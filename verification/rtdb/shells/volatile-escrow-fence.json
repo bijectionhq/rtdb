@@ -9,15 +9,6 @@
         "returning holds no spendable quota": "\\*self = Self::Returning \\{ granted \\};[\\s\\S]*?Share::Returning \\{ \\.\\. \\} => 0,",
         "taking a voluntary return statement uses the same admission lock": "pub fn fence_spending\\(&self\\) -> u64 \\{\\s*let live = self\\.live\\.lock\\(\\);\\s*self\\.quota\\.lock\\(\\)\\.fence\\(\\);\\s*Self::total\\(\\*live, &self\\.budget\\)"
       }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/owner/writer/system.rs"
-      ],
-      "require": {
-        "a borrow sends the fenced statement and only a committed block restores the local quota": "self\\.unpublished\\.take_shortfall\\(bytes, now\\.0\\)[\\s\\S]*?let receipt = self\\.system_xact\\(borrow\\)\\.await\\?;[\\s\\S]*?self\\.take_quota_block\\(\\)\\.await\\?;",
-        "an explicit return fences before giving any credit back to the parent": "let held = self\\.unpublished\\.fence_spending\\(\\);\\s*let reclaim = SystemOrigin::Reclaim \\{ bound: RuntimeBound::UnpublishedBytes, max, owner, held \\};\\s*let outcome = self\\.system_xact\\(reclaim\\)\\.await\\?;"
-      }
     }
   ]
 }

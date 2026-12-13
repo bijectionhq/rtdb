@@ -232,27 +232,6 @@ mod tests {
             "a home table's rows stay at Home whatever they are assigned");
     }
 
-    #[test]
-    fn an_update_moving_a_row_to_another_shard_s_place_spans_shards_and_within_one_shard_does_not() {
-        // Shard 1 owns prefixes `[0x40, 0x80)`, home the rest.
-        let placement = rtdb_shard::record_fixtures::place(&Default::default(), 1, ShardId(1), vec![
-            PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) },
-        ], 1, None);
-        let head = CapturedHead::empty_in_memory([1; 16]);
-        let meta = placement.view().to_head(&head.state().meta);
-        let head = CapturedHead::from(head.state().clone().with_meta(std::sync::Arc::new(meta)));
-        let rows = by_customer();
-        let owner = |name: &str| placement.owner(rows.place(&customer(name)).anchor_cell()).shard;
-        let names: Vec<String> = (0..).map(|index| format!("customer-{index}")).take(4096).collect();
-        let on_one: Vec<&String> = names.iter().filter(|name| owner(name) == ShardId(1)).take(2).collect();
-        let at_home = names.iter().find(|name| owner(name) == ShardId::HOME).unwrap();
-        let from = rows.place(&customer(on_one[0]));
-
-        let moved: BTreeSet<Place> = assigned_places(&rows, &assign("customer", at_home), &NoParameters).unwrap().into_iter().chain([from]).collect();
-        assert_eq!(head.read_shards(Some(&moved)), BTreeSet::from([ShardId::HOME, ShardId(1)]));
-        let kept: BTreeSet<Place> = assigned_places(&rows, &assign("customer", on_one[1]), &NoParameters).unwrap().into_iter().chain([from]).collect();
-        assert_eq!(head.read_shards(Some(&kept)), BTreeSet::from([ShardId(1)]));
-    }
 
     #[test]
     fn a_delete_by_id_alone_of_a_table_placed_by_another_column_names_no_place() {

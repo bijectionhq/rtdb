@@ -21,13 +21,11 @@ mod generation_floors;
 mod global_generations;
 mod owner_counters;
 mod group_counts;
-mod kept_versions;
 mod lineage;
 mod missing_key;
 mod pins;
 mod principal_revocations;
 pub use principal_revocations::{PrincipalRevocationCheckpoint, TrustRevocations};
-mod purge;
 mod placed_decide;
 pub use placed_decide::HeadDecisions;
 mod reservation;
@@ -42,8 +40,6 @@ mod placement_values;
 pub use placement_values::{OwnerDatabases, PlaceOwner, PlacedRange};
 mod head_arm;
 pub use head_arm::{HeadArm, PlacedArm};
-mod anchor_attempts;
-pub use anchor_attempts::AnchorAttempts;
 mod snapshots;
 mod staging;
 mod text_epochs;
@@ -58,7 +54,6 @@ pub use text_epochs::{
     CorrectionKey, InheritedEraseMarks, InheritedTextErase, MaskedTextSubjects, MovedTextCorrections, TextSeat, masked_text_subjects, record_masked_text_subjects,
 };
 pub use text_sample::{HistoryCorrection, TextSamplePublished, published_digest};
-pub use purge::PurgeLogged;
 pub use generation_floors::GenerationFloorSection;
 pub use global_generations::{GlobalGenerations, SetGlobals};
 pub use owner_counters::{CounterDecision, CounterPage, OwnerCounterEdit, OwnerCounterSnapshot, decode_owner_counter_add,
@@ -66,9 +61,6 @@ pub use owner_counters::{CounterDecision, CounterPage, OwnerCounterEdit, OwnerCo
 pub use fence_floors::FenceFloors;
 pub use fence_edits::{FenceEdits, FoldedFences, decode_fence_operation, encode_fence_operation};
 pub use fences_enrolled::FencesEnrolled;
-pub use purge::PurgeFrontiers;
-pub use kept_versions::VersionedCarries;
-pub use kept_versions::CarriesFolded;
 pub use unit_scope::{
     AnchorAttempt,
     AnchorChange, AnchorRefusal, BindingPremises, CarriedScopes, Erasing, Registration, ScopedGrantEntry, UnitAnchor, UnitScopes, path_refusal,
@@ -142,7 +134,6 @@ pub struct IndexHead {
     pub(crate) staging: StagingRoot,
     pub(crate) catalog: CatalogHead,
     /// The purge frontier of each closed unit this owner logged a K11 completion of (R60 RE5(a)); empty at N = 1.
-    pub(crate) purge_frontiers: PurgeFrontiers,
     pub(crate) generation_floors: GenerationFloorSection,
     pub(crate) global_generations: GlobalGenerations,
     owner_counters: OwnerCounterSnapshot,
@@ -150,7 +141,6 @@ pub struct IndexHead {
     pub(crate) revocations: PrincipalRevocationCheckpoint,
     pub(crate) fence_floors: FenceFloors,
     /// The versioning of this owner's kept-count carries (SHARD-v2 R60 P1 K2); empty at N = 1.
-    pub(crate) versioned_carries: VersionedCarries,
     pub(crate) live: LiveRows,
     pub(crate) limits: crate::meta::HeadLimits,
 }
@@ -184,15 +174,13 @@ enum IndexFamily {
     ScopedHoldEdit(ScopedHoldEdit),
     StagingRootEdit(StagingRootEdit),
     TextSamplePublished(TextSamplePublished),
-    PurgeLogged(PurgeLogged),
-    GenerationFloors(GenerationFloorSection),
+        GenerationFloors(GenerationFloorSection),
     SetGlobals(SetGlobals),
     OwnerCounterEdit(OwnerCounterEdit),
     CustodyEdep(CustodyEdep),
     FenceEdits(FenceEdits),
     FencesEnrolled(FencesEnrolled),
-    CarriesFolded(CarriesFolded),
-}
+    }
 
 impl IndexFamily {
     fn decode(section: &Section) -> Result<Option<Self>> {
@@ -219,14 +207,12 @@ impl IndexFamily {
             ScopedHoldEdit::NAME => Ok(Some(Self::ScopedHoldEdit(section.decode()?))),
             StagingRootEdit::NAME => Ok(Some(Self::StagingRootEdit(section.decode()?))),
             TextSamplePublished::NAME => Ok(Some(Self::TextSamplePublished(section.decode()?))),
-            PurgeLogged::NAME => Ok(Some(Self::PurgeLogged(section.decode()?))),
             SetGlobals::NAME => Ok(Some(Self::SetGlobals(section.decode()?))),
             OwnerCounterEdit::NAME => Ok(Some(Self::OwnerCounterEdit(section.decode()?))),
             CustodyEdep::NAME => Ok(Some(Self::CustodyEdep(section.decode()?))),
             GenerationFloorSection::NAME => Ok(Some(Self::GenerationFloors(section.decode()?))),
             FenceEdits::NAME => Ok(Some(Self::FenceEdits(section.decode()?))),
             FencesEnrolled::NAME => Ok(Some(Self::FencesEnrolled(section.decode()?))),
-            CarriesFolded::NAME => Ok(Some(Self::CarriesFolded(section.decode()?))),
             _ => Ok(None),
         }
     }
@@ -256,13 +242,11 @@ impl IndexHead {
         ScopedHoldEdit::NAME,
         StagingRootEdit::NAME,
         TextSamplePublished::NAME,
-        PurgeLogged::NAME,
         GenerationFloorSection::NAME,
         SetGlobals::NAME,
         OwnerCounterEdit::NAME,
         FenceEdits::NAME,
         FencesEnrolled::NAME,
-        CarriesFolded::NAME,
     ];
     /// The section families the index folds from a log entry.
     pub fn families() -> &'static [&'static str] { Self::FAMILIES }
@@ -279,9 +263,7 @@ impl IndexHead {
         HistoryFloorRaised::NAME,
         StagingRootEdit::NAME,
         TextSamplePublished::NAME,
-        PurgeLogged::NAME,
         FencesEnrolled::NAME,
-        CarriesFolded::NAME,
     ];
 
     /// Whether `family` is a control section, which [`Head::fold_control`] folds at the head's cut.
@@ -301,9 +283,7 @@ impl IndexHead {
         CatalogHead::NAME,
         LiveRows::NAME,
         StagingRoot::NAME,
-        PurgeFrontiers::NAME,
         GenerationFloorSection::NAME,
-        VersionedCarries::NAME,
         FenceFloors::NAME,
         PrincipalRevocationCheckpoint::NAME,
         GlobalGenerations::NAME,
@@ -335,14 +315,12 @@ impl IndexHead {
             row_addresses: RowAddressHistory::default(),
             staging: StagingRoot::EMPTY,
             catalog: CatalogHead::default(),
-            purge_frontiers: PurgeFrontiers::default(),
             generation_floors: GenerationFloorSection::default(),
             global_generations: GlobalGenerations::default(),
             owner_counters: OwnerCounterSnapshot::default(),
             custody_edep: CustodyEdepHistory::default(),
             fence_floors: FenceFloors::default(),
             revocations: PrincipalRevocationCheckpoint::default(),
-            versioned_carries: VersionedCarries::default(),
             live: LiveRows::default(),
             limits: crate::meta::HeadLimits::default(),
         }
@@ -419,9 +397,6 @@ impl IndexHead {
 
     pub fn catalog(&self) -> &CatalogHead { &self.catalog }
 
-    /// The purge frontier of each closed unit this owner logged a K11 completion of (R60 RE5(a)): the version of the newest
-    /// [`PurgeLogged`] naming it. Empty at N = 1, and in a head no owner logged a completion into.
-    pub fn purge_frontiers(&self) -> &std::collections::BTreeMap<[u8; 32], u64> { self.purge_frontiers.frontiers() }
 
     /// The basis a positional lookup at `basis` reads at: at the head, everything folded; below it, what was set at or
     /// below `basis` ([`crate::history::DbHead`]'s lookup, which the switch retires).
@@ -590,7 +565,6 @@ impl IndexHead {
             }
             IndexFamily::RootPublish(root) => self.catalog.root_published(root),
             // An owner's log of a K11 completion (R60 RE5(a)): each unit it names is purged through the version it landed at.
-            IndexFamily::PurgeLogged(logged) => self.purge_frontiers.log(&logged, self.cut.basis.position()),
             IndexFamily::SetGlobals(change) => {
                 self.admitted = change.admit(&self.admitted, inventory)?;
                 self.global_generations.fold(&change, self.cut.basis.version());
@@ -612,7 +586,6 @@ impl IndexHead {
                 self.fence_floors.0 = enrolled.fold(&self.fence_floors.0, incarnation)?;
             }
             // SHARD-v2 R60 P1 K-a: home logged that P2′ holds at `through`⁺; the carries at or below it fold, never prune.
-            IndexFamily::CarriesFolded(folded) => self.fold_versioned_carries(folded.through)?,
         }
         Ok(())
     }
@@ -708,14 +681,6 @@ impl IndexHead {
         if !self.fence_floors.0.is_empty() {
             sections.push(Framed::encode(&self.fence_floors)?.into_untyped());
         }
-        // Only where an owner logged a K11 completion (R60 RE5(a)): a database that never splits writes what it always wrote.
-        if !self.purge_frontiers.is_empty() {
-            sections.push(Framed::encode(&self.purge_frontiers)?.into_untyped());
-        }
-        // Only where an owner carried a kept count (SHARD-v2 R60 P1 K2): a database that never splits writes what it always wrote.
-        if !self.versioned_carries.is_empty() {
-            sections.push(Framed::encode(&self.versioned_carries)?.into_untyped());
-        }
         Ok(sections)
     }
 
@@ -751,20 +716,6 @@ impl IndexHead {
             }
             None => GroupedExpiryCarries::default(),
         };
-        let purge_frontiers = match snapshots.decode_section::<PurgeFrontiers>()? {
-            Some(frontiers) => {
-                frontiers.validate(cut)?;
-                frontiers
-            }
-            None => PurgeFrontiers::default(),
-        };
-        let versioned_carries = match snapshots.decode_section::<VersionedCarries>()? {
-            Some(carries) => {
-                carries.validate()?;
-                carries
-            }
-            None => VersionedCarries::default(),
-        };
         let lineage: Lineage = snapshot(snapshots)?;
         let custody_edep: CustodyEdepHistory = snapshots.decode_section()?.unwrap_or_default();
         if !custody_edep.is_empty() {
@@ -791,14 +742,12 @@ impl IndexHead {
             row_addresses,
             staging,
             catalog: snapshot(snapshots)?,
-            purge_frontiers,
             generation_floors: snapshots.decode_section()?.unwrap_or_default(),
             global_generations: snapshots.decode_section()?.unwrap_or_default(),
             owner_counters,
             custody_edep,
             fence_floors: snapshots.decode_section()?.unwrap_or_default(),
             revocations: snapshots.decode_section()?.unwrap_or_default(),
-            versioned_carries,
             live: snapshot(snapshots)?,
             limits: crate::meta::HeadLimits::default(),
         })
@@ -981,9 +930,6 @@ impl Head<HostRegisters> {
 
     pub fn staging_root(&self) -> &StagingRoot { &self.index.staging }
 
-    /// The purge frontier of each closed unit this head's owner logged a K11 completion of (R60 RE5(a),
-    /// [`IndexHead::purge_frontiers`]): what a root cut from this head records, and what a successor that inherits it reads.
-    pub fn purge_frontiers(&self) -> &std::collections::BTreeMap<[u8; 32], u64> { self.index.purge_frontiers() }
 
     /// This head with no open publication and no retained abandonment: what a shard split off a giver starts from, whose
     /// staged parts reach it only by the range-filtered handoff of the `Place` that gave it its cells (SHARD-v2 R37, R57 §7).

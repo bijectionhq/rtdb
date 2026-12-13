@@ -683,11 +683,7 @@ pub(super) fn wire_head(
             })
         }
     };
-    let (placed_from, placement_mark) = observed.placement_mark()
-        .map(|mark| rtdb_adapter_api::evidence::certificate::encode_mark(&mark, db.db.0.to_be_bytes(), verifier))
-        .transpose().map_err(|error| super::refusal(&error))?.unzip();
     Ok(proto::PoolWatchHead {
-        placed_from, placement_mark,
         version: observed.head.version.0,
         head: Some(head),
         scope: Some(proto::ServingScope::placed(

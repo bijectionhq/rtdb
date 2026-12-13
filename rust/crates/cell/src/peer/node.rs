@@ -41,179 +41,14 @@ impl AdapterSession {
     }
 }
 
-/// The node's front for shard peers (SHARD-v2 R4): the node that holds a database's home admits a shard writer or a
-/// follower of it, from its verified certificate, and serves `rtdb.shard.v1.ShardPort` on its connection. There is no
-/// listener of its own: the connection is one of the node's peer front.
-#[async_trait::async_trait]
-pub trait ShardPorts: Send + Sync {
-    fn has_endpoint(&self, db_id: DatabaseId) -> bool;
-
-    /// Admits `peer` for `db_id`'s home as the shard `shard` names (`None` for a follower), or refuses it.
-    async fn admit(&self, peer: &Certified, db_id: DatabaseId, shard: Option<u32>) -> Result<Box<dyn ShardSession>>;
-}
-
-/// One admitted shard peer: it serves its connection until the peer closes it.
-#[async_trait::async_trait]
-pub trait ShardSession: Send {
-    async fn serve(self: Box<Self>, stream: NetStream);
-}
-
-struct ShardMembership {
-    node: Arc<crate::agent::Agent>,
-    records: crate::records::ControlRecords,
-    wall: Arc<dyn rtdb_effects::WallClock>,
-}
-
-/// The placed admission and front that share the idle-owner listener during the cutover.
-pub struct PlacedPorts {
-    access: Arc<ShardMembership>,
-    front: Option<Arc<dyn ShardPorts>>,
-}
-
-impl PlacedPorts {
-    pub(super) async fn admits_member(&self, peer: &Certified) -> Result<bool> {
-        self.access.admits_shard_member(peer).await
-    }
-
-    pub(super) fn front(&self) -> Option<&dyn ShardPorts> {
-        self.front.as_deref()
-    }
-}
-
-struct SeatProtocol {
-    access: Arc<ShardMembership>,
-    requests: Arc<crate::shard_node::forwarded::SeatedRequests>,
-}
-
-#[async_trait::async_trait]
-impl peer::ExtensionProtocol for SeatProtocol {
-    fn alpn(&self) -> &'static str { peer::seat::ALPN }
-
-    async fn serve(&self, own: &PoolAddress, peer: &Certified, mut stream: NetStream, monotonic: &dyn Monotonic) -> Result<()> {
-        if !peer::seat::admits(own, peer) {
-            return peer::seat::write_reply(&mut stream, Err(peer::open_forbidden())).await;
-        }
-        let open: peer::seat::ForwardSeat = peer::read_open(&mut stream, self.alpn(), monotonic).await?;
-        if self.access.admits_shard_member(peer).await? {
-            let cell = super::own_cell(&peer.scope);
-            let database = Db(open.database.uuid());
-            if peer.scope.pool() == self.access.node.pool().as_str()
-                || self.access.records.read_route(&cell, database).await?.is_some_and(|route| route.value.pool.as_str() == peer.scope.pool())
-            {
-                return self.requests.serve(open, &mut stream).await;
-            }
-        }
-        peer::seat::write_reply(&mut stream, Err(peer::open_forbidden())).await
-    }
-}
-
-pub fn placed_protocols(
-    node: Arc<crate::agent::Agent>, records: crate::records::ControlRecords, wall: Arc<dyn rtdb_effects::WallClock>,
-    front: Option<Arc<dyn ShardPorts>>, requests: Option<&Arc<crate::shard_node::forwarded::SeatedRequests>>,
-) -> (PlacedPorts, Vec<Arc<dyn peer::ExtensionProtocol>>) {
-    let access = Arc::new(ShardMembership { node, records, wall });
-    let protocols = requests.map(|requests| {
-        Arc::new(SeatProtocol { access: Arc::clone(&access), requests: Arc::clone(requests) }) as Arc<dyn peer::ExtensionProtocol>
-    }).into_iter().collect();
-    (PlacedPorts { access, front }, protocols)
-}
-
 pub struct NodeHandler {
     pub node: Arc<crate::agent::Agent>,
     pub records: crate::records::ControlRecords,
     pub wall: Arc<dyn rtdb_effects::WallClock>,
     pub extension_protocols: Vec<Arc<dyn peer::ExtensionProtocol>>,
-    pub seated_requests: Option<Arc<crate::shard_node::forwarded::SeatedRequests>>,
     pub flight: Option<Arc<dyn AdapterIngress>>,
     pub roots_rotated: Arc<dyn Fn(u64) + Send + Sync>,
     pub membership: Arc<crate::membership::Membership>,
-}
-
-impl NodeHandler {
-    async fn retire_index_stage(
-        &self, peer: &Certified, db: Db, seat: crate::routing::seats::ForwardedSeat,
-        through: rtdb_value::coord::Version, table: rtdb_value::id::TableRef,
-    ) -> Result<bool> {
-        let seated = self.seated_requests.as_ref().ok_or_else(peer::unauthenticated)?;
-        if !admits_shard_member(&self.node, &self.records, self.wall.as_ref(), peer).await? {
-            return Err(peer::unauthenticated());
-        }
-        let cell = super::own_cell(&peer.scope);
-        let route = self.records.read_route(&cell, db).await?.ok_or_else(peer::unauthenticated)?;
-        if route.value.pool.as_str() != peer.scope.pool() {
-            return Err(peer::unauthenticated());
-        }
-        let mut log = self.node.seats().pool_log().database(db.0);
-        log.db.pool = self.records.log_pool(&route.value.pool).await?;
-        let head = log.head().await.map_err(rtdb_log::log_error)?;
-        log.check_head(&head.value).map_err(rtdb_log::log_error)?;
-        if !matches!(head.value, logkeeper_contract::Head::Hot { writer, .. } if writer == peer.key) {
-            return Err(peer::unauthenticated());
-        }
-        seated.retire_index_stage(db, seat, through, table, self.node.residency().domain_jobs().clone()).await
-    }
-    async fn owner_scope_job(
-        &self, peer: &Certified, db: Db, seat: crate::routing::seats::ForwardedSeat, due: crate::due::ScopeJobDue,
-    ) -> Result<crate::due_runner::node_executor::ScopeJobLeft> {
-        let seated = self.seated_requests.as_ref().ok_or_else(peer::unauthenticated)?;
-        let issuer_pool = self.admit_owner_job(peer, db).await?;
-        let marker = crate::due_queue::DueMarker::scope_job(issuer_pool, 0, db, &due);
-        let claimant = NodeId::new(peer.node.to_string());
-        let now = crate::wall_millis(self.wall.as_ref());
-        if !self.node.seats().registers().timers().holds_job_claim(&marker, &claimant, now).await? {
-            return Err(peer::unauthenticated());
-        }
-        seated.run_scope_job(db, seat, due).await
-    }
-
-    async fn owner_after_erase(
-        &self, peer: &Certified, db: Db, seat: crate::routing::seats::ForwardedSeat, after: crate::due::AfterErase,
-    ) -> Result<()> {
-        let seated = self.seated_requests.as_ref().ok_or_else(peer::unauthenticated)?;
-        let issuer_pool = self.admit_owner_job(peer, db).await?;
-        let claimant = NodeId::new(peer.node.to_string());
-        let now = crate::wall_millis(self.wall.as_ref());
-        let timers = self.node.seats().registers().timers();
-        if !timers.holds_after_erase_claim(issuer_pool, db, &after, &claimant, now).await? {
-            return Err(peer::unauthenticated());
-        }
-        seated.run_after_erase(db, seat, after, self.node.seats().opener()).await
-    }
-
-    async fn admit_owner_job(&self, peer: &Certified, db: Db) -> Result<Pool> {
-        if !admits_shard_member(&self.node, &self.records, self.wall.as_ref(), peer).await? {
-            return Err(peer::unauthenticated());
-        }
-        let cell = super::own_cell(&peer.scope);
-        let route = self.records.read_route(&cell, db).await?.ok_or_else(peer::unauthenticated)?;
-        let issuer_pool = route.value.pool;
-        if issuer_pool.as_str() != peer.scope.pool() || !self.records.same_shard_scope(self.node.seats().pool(), &issuer_pool).await? {
-            return Err(peer::unauthenticated());
-        }
-        Ok(issuer_pool)
-    }
-}
-
-impl ShardMembership {
-    async fn admits_shard_member(&self, peer: &Certified) -> Result<bool> {
-        admits_shard_member(&self.node, &self.records, self.wall.as_ref(), peer).await
-    }
-}
-
-async fn admits_shard_member(
-    node: &crate::agent::Agent, records: &crate::records::ControlRecords, wall: &dyn rtdb_effects::WallClock, peer: &Certified,
-) -> Result<bool> {
-    let pool = Pool::new(peer.scope.pool());
-    if &pool == node.pool() {
-        return node.admits_pool_node(peer).await;
-    }
-    if !records.same_shard_scope(node.pool(), &pool).await? {
-        return Ok(false);
-    }
-    let now = crate::wall_millis(wall);
-    let Some(view) = Membership::published(records, &pool).await? else { return Ok(false) };
-    Ok(matches!(view.by_node(&NodeId::new(peer.node.to_string()), now), MemberStatus::Live(record)
-        if record.writer_key() == Some(peer.key)))
 }
 
 #[async_trait::async_trait]
@@ -289,24 +124,6 @@ impl Handler for NodeHandler {
                 let claimant = NodeId::new(peer.node.to_string());
                 match self.node.mover().scope_job_here(db, &due, &claimant).await {
                     Ok(left) => Answer::ScopeJob(left),
-                    Err(error) => Answer::refused(&error),
-                }
-            }
-            Request::RunOwnerAfterErase { db, seat, after } => {
-                match self.owner_after_erase(&peer, db, seat, after).await {
-                    Ok(()) => Answer::Done,
-                    Err(error) => Answer::refused(&error),
-                }
-            }
-            Request::RunOwnerScopeJob { db, seat, due } => {
-                match self.owner_scope_job(&peer, db, seat, due).await {
-                    Ok(left) => Answer::ScopeJob(left),
-                    Err(error) => Answer::refused(&error),
-                }
-            }
-            Request::RetireIndexStage { db, seat, through, table } => {
-                match self.retire_index_stage(&peer, db, seat, through, table).await {
-                    Ok(owed) => Answer::Maintenance { owed },
                     Err(error) => Answer::refused(&error),
                 }
             }
@@ -460,8 +277,7 @@ impl Handler for FollowerHandler {
             }
             Request::Move { .. } | Request::Takeover { .. } | Request::SealHandoff { .. } | Request::Drain
             | Request::Act(_) | Request::Read(_) | Request::FenceRecovery(_) | Request::Maintain { .. }
-            | Request::RunScopeJob { .. } | Request::RunOwnerScopeJob { .. } | Request::RunOwnerAfterErase { .. }
-            | Request::RetireIndexStage { .. } => {
+            | Request::RunScopeJob { .. } => {
                 Answer::refused(&Anomaly::from_code(crate::errors::FOLLOWER_READS, "A read follower writes, holds and moves no database"))
             }
             Request::Admin(_) | Request::DisposeRegisters { .. } | Request::RetirePool { .. } | Request::RotateGrantRoot(_)

@@ -89,19 +89,6 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/owner/writer.rs",
-        "rust/crates/shard/src/owner/writer/cross.rs"
-      ],
-      "require": {
-        "a shard's own write is decided as a single shard's, so a bound row another shard holds is never staged there (SHARD-v2 R59)": "\\.with_typed_places\\(typed_places\\)\\.with_single_shard\\(self\\.shard\\)",
-        "a write whose spend moves a bound row elsewhere runs again as an Xact with the parent's owner (SHARD-v2 R59)": "error\\.context\\.get\\(\"shard\"\\)\\.and_then\\(\\|owner\\| owner\\.as_u64\\(\\)\\)\\s*\\.and_then\\(\\|owner\\| u32::try_from\\(owner\\)\\.ok\\(\\)\\)\\.map_or\\(ShardId::HOME, ShardId\\);\\s*\\*reply = self\\.transact_cross\\(ready, self\\.xact_parties\\(BTreeSet::from\\(\\[owner\\]\\), BTreeSet::new\\(\\)\\)\\)\\.await;",
-        "a block is read at the deciding shard and, across shards, at every participant (SHARD-v2 R59)": "ReadKey::Point\\s+\\{\\s+table,\\s+\\.\\.\\s+\\}\\s+if\\s+\\*table\\s+==\\s+blocks\\s+=>\\s+local\\.iter\\(\\)\\.copied\\(\\)\\.chain\\(\\[own\\]\\)\\.collect\\(\\),",
-        "a shard without peers never reads a foreign bound parent as absent (R59 and R87 §2.7.1)": "let placed = \\|table: &rtdb_value::id::TableRef\\| !head\\.snapshot\\(\\)\\.placement\\(table\\)\\.is_home\\(\\) \\|\\| \\*table == deadlines;\\s*let reaches_placed = \\|key: &ReadKey\\| match key \\{[\\s\\S]*?let blind = split\\.iter\\(\\)\\.any\\(\\|\\(shard, owned\\)\\| \\*shard != own && owned\\.iter\\(\\)\\.any\\(&reaches_placed\\)\\);",
-        "a reclaim that reads an owner outside the transaction is a miss, and the retry names every shard (SHARD-v2 R59)": "if\\s+let\\s+Err\\(error\\)\\s+=\\s+&decided\\s+&&\\s+error\\.code\\s+==\\s+rtdb_tx::errors::BOUND_ELSEWHERE\\s+\\{[\\s\\S]*?return\\s+Ok\\(Decided::Missed\\(owners\\)\\);"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/transact/outcome.rs",
         "rust/crates/adapter-server/src/protocol/native.rs"
       ],
@@ -112,15 +99,10 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact.rs",
-        "rust/crates/shard/src/owner/writer.rs",
-        "rust/crates/shard/src/multi/writer/resolve.rs",
-        "rust/crates/shard/src/owner/reads/exact.rs"
+        "rust/crates/tx/src/transact.rs"
       ],
       "require": {
-        "a shard folding a definition deletes exactly the parents and blocks it holds (R59 and R87 §2.7.1)": "\\.filter\\(\\|effect\\| crate::typed::bound_places::definition_delete\\(head, effect\\) == Some\\(own\\)\\)",
-        "a live shard deletes its bound rows as it folds the definition at its version (R59 and R87 §2.7.1)": "self\\.fold_bound_deletes\\(&tx,\\s+global\\.version\\)\\.await\\?;",
-        "a replayed shard deletes its bound rows as it folds the definition at its version (R59 and R87 §2.7.1)": "fold_bound_deletes\\(state,\\s+buffers,\\s+global\\.version,\\s+&global\\.sections,\\s+own\\)\\.await"
+        "a shard folding a definition deletes exactly the parents and blocks it holds (R59 and R87 §2.7.1)": "\\.filter\\(\\|effect\\| crate::typed::bound_places::definition_delete\\(head, effect\\) == Some\\(own\\)\\)"
       }
     },
     {
@@ -132,14 +114,6 @@
         "a debt lapses every block's lease at its cut, so no refund's headroom is spent locally while the debt stands (SHARD-v2 R59, R45)": "parent\\.mode = Mode::Exact;\\s+block\\.lapse\\(i64::MIN\\);\\s+others\\.values_mut\\(\\)\\.for_each\\(\\|other\\|\\s+other\\.lapse\\(i64::MIN\\)\\);\\s+Judged::Owed\\s+\\{",
         "an owed spend takes what is free and owes the rest as debt, all spent at its block, so the account stays conserved (SHARD-v2 R59, R45)": "pub fn overdraw\\([\\s\\S]+?let mut candidate = self\\.clone\\(\\);\\s*let mut after = \\*block;\\s*candidate\\.fold\\(owner, &mut after\\);\\s*let taken = add\\.min\\(candidate\\.free\\);\\s*candidate\\.free -= taken;\\s*candidate\\.debt = candidate\\.debt\\.checked_add\\(add - taken\\)\\?;\\s*let granted = candidate\\.granted\\(owner\\)\\.checked_add\\(add\\)\\?;\\s*candidate\\.blocks\\.insert\\(owner, granted\\);\\s*after\\.spent = after\\.spent\\.checked_add\\(add\\)\\?;\\s*if !candidate\\.accounts\\(\\)\\?\\.conserved\\(\\) \\{ return None; \\}\\s*\\*self = candidate;\\s*\\*block = after;\\s*Some\\(add - taken\\)",
         "the fit/full bit says whether the bound has room for any spend, nothing of the total (SHARD-v2 R59, R45)": "pub\\s+const\\s+fn\\s+full\\(&self\\)\\s+->\\s+bool\\s+\\{\\s+self\\.spent\\s+>=\\s+self\\.max\\s+\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/owner/writer/cross.rs"
-      ],
-      "require": {
-        "a recorded refusal of a total bound installs no owner's staging settlement, so a denied Publish leaves its parts staged (SHARD-v2 R65)": "let\\s+settlements\\s+=\\s+if\\s+recorded\\s+\\{\\s+Default::default\\(\\)\\s+\\}\\s+else\\s+\\{\\s+request\\.owner_settlements\\(\\)\\.cloned\\(\\)\\.unwrap_or_default\\(\\)\\s+\\};"
       }
     },
     {
@@ -198,22 +172,6 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/writer/cross_attempt.rs"
-      ],
-      "require": {
-        "a recorded refusal of a total bound closes no share: a refused scoped erase closes nothing (SHARD-v2 R65)": "if\\s+!rtdb_tx::transact::recorded_total_bound_refusal\\(\\&receipt\\)\\s+=>\\s+\\{"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/staging.rs"
-      ],
-      "require": {
-        "each owner's settlement checks its own directory and erasures at its granted predecessor (P11, R37)": "fn judge_owner_settlement\\(head: &HeadState, settlement: &OwnerSettlement\\) -> Result<\\(\\)> \\{\\s*if head\\.meta\\.staging_root\\(\\) != &settlement\\.edit\\.predecessor \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_writer::errors::STAGING_ROOT_MOVED,[\\s\\S]+?match closed_since_stage\\(head\\.meta\\.shard_placement\\(\\), &closed, settlement\\) \\{\\s*Some\\(unit\\) => Err\\(Anomaly::erased\\(unit\\.to_vec\\(\\)\\)\\),"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/budget/src/escrow/bound.rs"
       ],
       "require": {
@@ -238,22 +196,6 @@
       ],
       "require": {
         "native bound block effects follow their durable block holder": "(?s)if bound_blocks\\.as_ref\\(\\) == Some\\(table\\) \\{.*?block_owner_of_key\\(key\\).*?runtime\\.block_holder\\(view, ShardId\\(holder\\)\\) == owner"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/owner/writer.rs"
-      ],
-      "require": {
-        "the pregrant plan collects typed write cells from the shared reach": "cells\\.extend\\(rtdb_tx::typed::spread::reach\\(head\\.snapshot\\(\\), submit\\)\\.cells\\(\\)\\.iter\\(\\)\\.copied\\(\\)\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/owner/writer/cross.rs"
-      ],
-      "require": {
-        "the holder prediction follows the current owner of each cell": "let mut shards: BTreeSet<ShardId> = row_cells\\(&ready\\.transact, self\\.head\\(\\)\\)\\.into_iter\\(\\)\\s*\\.map\\(\\|cell\\| placement\\.owner\\(cell\\)\\.shard\\)\\.collect\\(\\);"
       }
     }
   ]

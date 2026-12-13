@@ -247,7 +247,6 @@ impl Runner for Adapter {
                 owner_scope: None,
                 through: None,
                 pin_id: None,
-                reuse_certificates: false,
             })),
         })
         .await?;
@@ -445,7 +444,6 @@ impl Runner for Adapter {
             mode: cell::LifecycleMode::Order as i32,
             parent_cut: Some(cut),
             parent_seal: Some(seal),
-            parent_certificate: None,
             child_database_id: Bytes::copy_from_slice(id.as_bytes()),
             feed_key: Bytes::new(),
             filter: vec![],

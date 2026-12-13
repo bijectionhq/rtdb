@@ -43,14 +43,6 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/serving.rs"
-      ],
-      "require": {
-        "the fence page captures one committed home head (R84 Section 3.1)": "pub async fn confirmed_fences\\([\\s\\S]*?let head = self\\.linearizable_head\\(\\)\\.await\\?;\\s*let \\(cut, head\\) = if !head\\.fold\\(\\)\\.meta\\.placed\\(\\) \\{\\s*\\(head\\.cut\\(\\), head\\)\\s*\\} else \\{\\s*let witnessed = self\\.adapter_witness_head\\(\\)\\.await\\?;\\s*\\(witnessed\\.cut, witnessed\\.head\\)\\s*\\};\\s*let meta = &head\\.state\\(\\)\\.meta;\\s*Ok\\(\\(cut, meta\\.fence_incarnation\\(\\), meta\\.fence_floors\\(\\)\\.clone\\(\\)\\)\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/adapter-server/src/data/service/fences.rs"
       ],
       "require": {
@@ -179,14 +171,6 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/seats.rs"
-      ],
-      "require": {
-        "a fence birth enrolls before the cold head is published (R84 F5)": "enroll_birth\\(DatabaseId::from_uuid\\(db\\.0\\), folded\\.fence_floors\\(\\)\\)\\.await\\?;\\s*let deadlines = self\\.fork_reaction_roots\\(&registered, &folded, successor\\.as_ref\\(\\)\\)\\.await\\?;[\\s\\S]*?log\\.adopt_fork_with_evidence\\(image\\.root\\.clone\\(\\), image\\.basis\\.clone\\(\\), deadlines, certificate\\.as_ref\\(\\)\\)\\.await"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell/src/fences.rs"
       ],
       "require": {
@@ -209,6 +193,22 @@
       ],
       "require": {
         "each open replaces claim tags even if its enrollment is empty (R84 Appendix F T1)": "let mut register = before\\.clone\\(\\);\\s*register\\.clear_claim_enrollments\\(\\);\\s*for \\(&\\(namespace, ledger\\), &issuer\\) in &self\\.tags"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/serving.rs"
+      ],
+      "require": {
+        "the fence page captures one committed home head (R84 Section 3.1)": "pub async fn confirmed_fences\\([\\s\\S]*?let head = self\\.linearizable_head\\(\\)\\.await\\?;\\s*let cut = head\\.cut\\(\\);\\s*let meta = &head\\.state\\(\\)\\.meta;\\s*Ok\\(\\(cut, meta\\.fence_incarnation\\(\\), meta\\.fence_floors\\(\\)\\.clone\\(\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats.rs"
+      ],
+      "require": {
+        "a fence birth enrolls before the cold head is published (R84 F5)": "enroll_birth\\(DatabaseId::from_uuid\\(db\\.0\\), folded\\.fence_floors\\(\\)\\)\\.await\\?;\\s*let deadlines = self\\.fork_reaction_roots\\(&registered, &folded\\)\\.await\\?;[\\s\\S]*?log\\.adopt_fork_with_deadlines\\(image\\.root\\.clone\\(\\), image\\.basis\\.clone\\(\\), deadlines\\)\\.await"
       }
     }
   ]

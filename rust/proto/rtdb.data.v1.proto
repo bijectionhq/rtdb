@@ -694,7 +694,8 @@ message RowDueEvent {
   // COSE_Sign1 over the deterministic CBOR row-deadline attestation.
   bytes ticket = 6;
   optional uint64 sequence = 8;
-  optional string range_shard = 9;
+  reserved 9;
+  reserved "range_shard";
   sint64 at_micros = 10;
   sint64 fired_at_micros = 11;
   // The shard whose slot the read accepted, including explicit zero for home.
@@ -1425,12 +1426,9 @@ message GlobalChangesPage {
 message EdepEvidence {
   oneof observation {
     uint64 base = 1;
-    PlacedEdepEvidence critical_placed = 2;
   }
-}
-
-message PlacedEdepEvidence {
-  optional uint64 version = 1;
+  reserved 2;
+  reserved "critical_placed";
 }
 
 // Retired structured dependency. Its names and tags cannot be reused.
@@ -1726,9 +1724,8 @@ message Applied {
   repeated FenceState fences = 12;
   reserved 13;
   reserved "escrow";
-  // A critical extension of the Exact receipt.
-  optional bytes extension = 14;
-  reserved "xact_opening";
+  reserved 14;
+  reserved "extension", "xact_opening";
   // One 16-byte erasure id per erase in the selected arm, in ordinal order:
   // the batch position (8 bytes) then the erase's ordinal (4 bytes), big-endian,
   // then four zero bytes. erase_status answers for it.
@@ -2371,8 +2368,8 @@ message PlaceRequest {
 message PlaceReply {
   // A 64-bit placement cell, absent for a row in Home.
   optional fixed64 cell = 1;
-  // Advisory only. The processing owner still checks placement at the decision cut.
-  uint32 owner_hint = 2;
+  reserved 2;
+  reserved "owner_hint";
   // The first eight bytes, big-endian, of a unit anchored with this row.
   // This is cell for a placed row and HOME_UNIT_PREFIX for a row in Home.
   // Present whenever the feature units.home-prefix is advertised.
@@ -2420,23 +2417,13 @@ message CutCertificate {
   oneof opening {
     // The Exact frame and seal for a single-log owner page or strict scan.
     OwnerFrame.Sealed single_log = 16;
-    PlacedCutCertificate critical_placed = 17;
   }
+  reserved 17;
+  reserved "critical_placed";
 }
 
 // R79 proof interpreted by the placed-cut extension.
-message PlacedCutCertificate {
-  HomeProof judge = 5;
-  TrailProof at_version = 6;
-  repeated OwnerRow rows = 7;
-  repeated OwnerFrame owners = 8;
-  RangeProof placement = 9;
-  TableProof tables = 10;
-  // Digest of the immediately preceding verified page certificate on the same trail entry.
-  optional bytes reuse_of = 13;
-  // Owners found unchanged in that certificate, in increasing shard order.
-  repeated uint32 reused_owners = 14;
-}
+
 
 message ReadSelectionBindings {
   message TableBinding {
@@ -2463,11 +2450,7 @@ message ReadSelectionBindings {
   bytes seal = 2;
 }
 
-message HomeProof {
-  SealEvidence sealed = 1;
-  FrameEvidence frame = 2;
-  bytes fold = 3;
-}
+
 
 // Canonical leaf encodings for the relevant tree and the two boundary paths.
 message RangeProof {
@@ -2477,47 +2460,23 @@ message RangeProof {
   repeated bytes right = 4;
 }
 
-message TrailProof {
-  RangeProof run = 1;
-}
 
-message OwnerRow {
-  RangeProof at_version = 1;
-  RangeProof at_judge = 2;
-}
+
+
 
 message OwnerFrame {
-  message HistoricalRow {
-    TrailProof trail = 1;
-    RangeProof row = 2;
-  }
+  reserved 1, 2, 3;
+  reserved "shard", "sealed", "fenced";
 
   message Sealed {
     SealEvidence sealed = 1;
     FrameEvidence frame = 2;
-    HistoricalRow row_at_frame = 3;
-    RangeProof segment = 4;
-    RangeProof tenure = 5;
-  }
-
-  // The shard must match the corresponding OwnerRow's authenticated shard.
-  uint32 shard = 1;
-  oneof evidence {
-    Sealed sealed = 2;
-    Empty fenced = 3;
+    reserved 3, 4, 5;
+    reserved "row_at_frame", "segment", "tenure";
   }
 }
 
-message TableProof {
-  message Class {
-    uint32 oid = 1;
-    RangeProof run = 2;
-  }
 
-  repeated Class classes = 1;
-  // Every retained undone interval, in canonical tree order.
-  repeated bytes undone = 2;
-}
 
 // One measure of physical work, with how far it is known.
 
@@ -2861,9 +2820,8 @@ message ReadPage {
   repeated QueryWork work = 10;
   // Present on speculative answers. Position is the same as cut.position.
   SpeculativeReadHeader speculative = 11;
-  optional uint64 placed_from = 12;
-  // An evidenced zero-query head read refreshes the authenticated Exact acknowledgement roster.
-  AckRoster ack_roster = 13;
+  reserved 12, 13;
+  reserved "placed_from", "ack_roster";
   reserved 14;
   reserved "edep_max";
   reserved 15;
@@ -2871,14 +2829,7 @@ message ReadPage {
   EdepEvidence edep_evidence = 16;
 }
 
-message AckRoster {
-  repeated bytes owners = 1;
-  repeated bytes segments = 2;
-  repeated bytes tenures = 3;
-  RangeProof trail = 4;
-  message OwnerRows { repeated bytes rows = 1; }
-  repeated OwnerRows historical = 5;
-}
+
 
 message ReadReply {
   bytes database_id = 100;
@@ -3018,8 +2969,8 @@ message ChangesOpen {
   optional uint64 through = 11;
   // A named PinFeed hold of the opener, already admitted through the selected history.
   optional uint64 pin_id = 12;
-  // Accept reuse of preceding placed certificates on this stream.
-  bool reuse_certificates = 13;
+  reserved 13;
+  reserved "reuse_certificates";
 }
 
 message ChangePageOptions {
@@ -3217,8 +3168,8 @@ message RowChangePage {
   FrameEvidence frame = 8;
   // The frame's Exact seal when sealed is a requested Covering seal.
   SealEvidence frame_sealed = 9;
-  // A dedicated single-version page at a roster change.
-  bool placement_boundary = 10;
+  reserved 10;
+  reserved "placement_boundary";
   // Single-owner feed progress. On these pages the certificate, if requested, is inside this field.
   OwnerCompleteThrough owner_complete_through = 12;
   reserved 13;
@@ -3929,11 +3880,8 @@ enum FloorHolder {
   FLOOR_HOLDER_PINNED_CUT = 3;
   // A fork child's birth cut, pending or linked.
   FLOOR_HOLDER_FORK_BIRTH = 4;
-  // SHARD-v2 R60 RC5, additive: an owner's durable root at more than one shard, which a declared loss of that owner may cut
-  // back to; the clamp names the shard, or none for home.
-  FLOOR_HOLDER_OWNER_ROOT = 5;
-  // An Xact still owes a holder terminal. The shard names its coordinator, or is absent for Home.
-  FLOOR_HOLDER_OPEN_XACT = 6;
+  reserved 5, 6;
+  reserved "FLOOR_HOLDER_OWNER_ROOT", "FLOOR_HOLDER_OPEN_XACT";
   // The cut snapped to the end of a complete time group or below an undone interval.
   FLOOR_HOLDER_TIE_GROUP = 7;
 }
@@ -3943,9 +3891,8 @@ message FloorClamp {
   FloorHolder holder = 1;
   // The binding cut to which the raise went.
   uint64 at = 2;
-  // The owner whose hold clamped the raise, or the coordinator of an open Xact.
-  // Absent for Home and for a tie group.
-  optional uint32 shard = 3;
+  reserved 3;
+  reserved "shard";
 }
 
 message RaisedFloor {

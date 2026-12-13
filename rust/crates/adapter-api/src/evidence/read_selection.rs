@@ -191,7 +191,7 @@ pub fn verify(
     cell: &str,
     pool: &str,
     slot: &PoolSignerSlot,
-    verifier: Option<&'static dyn super::certificate::CutVerifier>,
+    _verifier: Option<&'static dyn super::certificate::CutVerifier>,
 ) -> Result<BoundSelection> {
     let invalid = || Invalid::Malformed.anomaly();
     let bindings = certificate.read_selection.as_ref().ok_or_else(invalid)?;
@@ -206,14 +206,6 @@ pub fn verify(
     {
         return Err(invalid());
     }
-    let placed = match &certificate.opening {
-        Some(proto::cut_certificate::Opening::CriticalPlaced(opening)) => match &opening.tables {
-            // The R79 verifier checks this positive table opening against the authenticated trail.
-            Some(tables) => super::certificate::require(verifier)?.placed_tables(tables)?,
-            None => BTreeSet::new(),
-        },
-        _ => BTreeSet::new(),
-    };
     let mut oids = BTreeMap::new();
     let bindings = queries
         .iter()
@@ -248,19 +240,10 @@ pub fn verify(
             {
                 return Err(invalid());
             }
-            let expected_keys = point_keys(&query, tables.iter().any(|(name, oid)| {
-                *name == query.predicate.table && placed.contains(oid)
-            }));
             let row_cells: Vec<_> = binding.row_cells.iter().map(|row| RowCell {
                 place: row.place.to_vec(), id: row.id.to_vec(), cell: row.cell,
             }).collect();
-            if let Some(keys) = expected_keys {
-                if !row_cells.iter().map(|row| (&row.place, &row.id)).eq(keys.iter().map(|(place, id)| (place, id)))
-                    || windows != RowCell::windows(&row_cells)
-                {
-                    return Err(invalid());
-                }
-            } else if !row_cells.is_empty() {
+            if !row_cells.is_empty() {
                 return Err(invalid());
             }
             match &query.shape {

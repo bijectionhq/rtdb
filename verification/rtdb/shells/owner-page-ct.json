@@ -2,14 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/multi/reads/certificate.rs"
-      ],
-      "require": {
-        "OP3 an outstanding grant caps the archive at the sealed owner frame": "let\\ cut\\ =\\ if\\ idle\\ \\{\\ limit\\ \\}\\ else\\ \\{\\ limit\\.min\\(sealed\\)\\ \\};"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs"
       ],
       "require": {

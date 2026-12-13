@@ -3,7 +3,7 @@
 //! `rtdb-erasure` depends only on storage, index, maintenance, and `rtdb-reclaim`, never on
 //! `rtdb-writer` or `rtdb-tx` (Pass D §1.2, §3.1, §3.2).
 
-use std::{collections::BTreeSet, sync::Arc, time::Duration};
+use std::{sync::Arc, time::Duration};
 
 use logkeeper_contract::{Head, Versioned};
 use rtdb_budget::memory::MemoryBudget;
@@ -18,7 +18,7 @@ use {
     rtdb_keys::{KeyService, StorageDomain},
     rtdb_unit_store::{cache::BufferPool, reclaim_ledger::CollectionRecords, crypt::lineage_secrets::KeyHomeLineageSecrets, retirement::ObjectRetirement, unit_store::UnitStore},
 };
-use rtdb_value::{error::Result, timestamp::Timestamp, unit_digest::UnitAnchorKey};
+use rtdb_value::{error::Result, timestamp::Timestamp};
 use uuid::Uuid;
 
 /// What one disposal step reported to the cell's due runner.
@@ -40,12 +40,6 @@ pub trait ParkedFloorReader: Send + Sync {
     ) -> Result<RestorableFloor>;
 
     async fn retains_terminal_root(&self, database: Uuid, through: u64) -> Result<bool>;
-}
-
-/// The hosted pool's callback after a durable purge-settlement input changed.
-#[async_trait::async_trait]
-pub trait SettlementInputs: Send + Sync {
-    async fn written(&self, issuer: Uuid, erase: u64, retired_anchors: Option<&BTreeSet<UnitAnchorKey>>) -> Result<()>;
 }
 
 /// Domain options consumed by the erasure, collection, and disposal executors.
@@ -79,7 +73,6 @@ pub struct ErasureStorage {
     incidents: Arc<dyn IncidentSink>,
     parked_floor: Arc<dyn ParkedFloorReader>,
     object_retirement: ObjectRetirement,
-    settlement_inputs: Option<Arc<dyn SettlementInputs>>,
 }
 
 impl ErasureStorage {
@@ -111,13 +104,7 @@ impl ErasureStorage {
             incidents,
             parked_floor,
             object_retirement,
-            settlement_inputs: None,
         }
-    }
-
-    pub fn with_settlement_inputs(mut self, inputs: Arc<dyn SettlementInputs>) -> Self {
-        self.settlement_inputs = Some(inputs);
-        self
     }
 
     pub fn with_frame_facts(mut self, facts: &'static dyn rtdb_history::frame_facts::FrameFacts) -> Self {
@@ -138,13 +125,6 @@ impl ErasureStorage {
 
     pub(crate) fn frame_facts(&self) -> &'static dyn rtdb_history::frame_facts::FrameFacts {
         self.frame_facts
-    }
-
-    pub(crate) async fn after_settlement_input(&self, issuer: Uuid, erase: u64, retired_anchors: Option<&BTreeSet<UnitAnchorKey>>) -> Result<()> {
-        if let Some(inputs) = &self.settlement_inputs {
-            inputs.written(issuer, erase, retired_anchors).await?;
-        }
-        Ok(())
     }
 
     pub fn with_masking_marks(mut self, marks: Option<MaskingMarks>) -> Self {

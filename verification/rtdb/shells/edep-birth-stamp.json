@@ -26,14 +26,6 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/writer/adoption.rs"
-      ],
-      "require": {
-        "R123 a placed restore rewinds before it joins the client stamp": "let\\s*restored\\s*=\\s*durable\\.head\\(\\)\\.restored_shard\\(restore\\.clone\\(\\)\\)\\?;\\s*let\\s*meta\\s*=\\s*crate::head_extension::fold_restored\\(restored\\.meta\\.as_ref\\(\\)\\.clone\\(\\),\\s*rtdb_fold_persisted::HeadRestore\\s*\\{\\s*marker:\\s*version,\\s*cap:\\s*position,\\s*cap_time:\\s*Timestamp\\(cap\\),\\s*home_position:\\s*None,\\s*\\}\\);\\s*let\\s*restored\\s*=\\s*restored\\.with_meta\\(std::sync::Arc::new\\(meta\\)\\)\\.with_restored_custody_edep\\(version,\\s*sections\\)\\?;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/fold-persisted/src/durable_roots.rs"
       ],
       "require": {

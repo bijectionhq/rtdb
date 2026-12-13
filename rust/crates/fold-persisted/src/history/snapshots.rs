@@ -339,12 +339,7 @@ impl Schema for Erasure {
                 generation: Some(key.generation), projection: Some(key.identity.to_vec()),
                 place: Some(place.clone()), time: Some(time.0), admitted_version: Some(*at), rows: Some(*rows),
                 origin_shard: None, origin_version: None,
-            }).chain(self.absorbed_counts.iter().map(|((key, place, shard, version, (time, at)), rows)| proto::erasure_snapshot::KeptCount {
-                schema: Some(key.table.schema.clone()), table: Some(key.table.table.clone()),
-                generation: Some(key.generation), projection: Some(key.identity.to_vec()),
-                place: Some(place.clone()), time: Some(time.0), admitted_version: Some(*at), rows: Some(*rows),
-                origin_shard: Some(*shard), origin_version: Some(*version),
-            })).collect(),
+            }).collect(),
             settled_events: self.settled_events.iter().map(|((key, place, event), (time, at))| proto::erasure_snapshot::SettledEvent {
                 schema: key.table.schema.clone(), table: key.table.table.clone(), generation: key.generation,
                 projection: key.identity.to_vec(), place: place.clone(), event: event.to_vec(), time: time.0, admitted_version: Some(*at),
@@ -386,7 +381,6 @@ impl Schema for Erasure {
             previous = Some((key, reflected));
         }
         let mut kept_counts = Map::new();
-        let mut absorbed_counts = Map::new();
         for count in snapshot.kept_counts {
             let key = rtdb_index::section::SectionKey {
                 table: TableRef::new(&required(count.schema, "a kept count's schema")?, &required(count.table, "a kept count's table")?),
@@ -397,12 +391,10 @@ impl Schema for Erasure {
             let at = (Timestamp(required(count.time, "a kept count's time")?),
                 required(count.admitted_version, "a kept count's admission version")?);
             let rows = required(count.rows, "a kept count's rows")?;
-            let repeated = match (count.origin_shard, count.origin_version) {
-                (None, None) => kept_counts.insert((key, place, at), rows).is_some(),
-                (Some(shard), Some(version)) => absorbed_counts.insert((key, place, shard, version, at), rows).is_some(),
-                _ => return Err(invalid("An absorbed kept count names its origin shard and its Place version, or neither")),
-            };
-            if rows == 0 || repeated {
+            if count.origin_shard.is_some() || count.origin_version.is_some() {
+                return Err(rtdb_history::frame_header::extension_unsupported());
+            }
+            if rows == 0 || kept_counts.insert((key, place, at), rows).is_some() {
                 return Err(invalid("An erasure snapshot has an empty or repeated kept count"));
             }
         }
@@ -425,7 +417,7 @@ impl Schema for Erasure {
             }
         }
         Ok(Self {
-            deadlines, closed_through: snapshot.closed_through, applied_lineage_erases, kept_counts, absorbed_counts, settled_events,
+            deadlines, closed_through: snapshot.closed_through, applied_lineage_erases, kept_counts, settled_events,
             settled_corrections,
         })
     }

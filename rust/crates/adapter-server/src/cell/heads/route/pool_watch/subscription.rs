@@ -381,7 +381,7 @@ mod tests {
             pool.as_str(), host.acts.cell().as_str(),
         );
         let mut subscriber = Subscriber {
-            node: NodeHeads::new(HeadAccess::new(registers, Arc::new(TestLogs(host.log.clone())), None, host.acts.cell().clone()), Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts),
+            node: NodeHeads::new(HeadAccess::new(registers, Arc::new(TestLogs(host.log.clone())), None, host.acts.cell().clone()), None, &rtdb_history::frame_facts::AlignedFacts),
             principal: crate::cell::heads::route::tests::reader(&["orders"]).await,
             database: db.0, database_id: database_id.clone(), interval: database_interval(database_id.to_vec()),
             from: 0, resume: Resume::default(), prior: None, scope: Some(wire_scope.clone()), pending: VecDeque::new(), ended: false,

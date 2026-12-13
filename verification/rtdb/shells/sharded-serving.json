@@ -2,34 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/database/src/read_capture.rs"
-      ],
-      "require": {
-        "the captured head routes read places through the shard runtime": "self\\.0\\.meta\\.placed_decide\\(\\)\\.read_shards\\(places\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/session/src/serving/multi.rs"
-      ],
-      "require": {
-        "at one shard a query is admitted on today's path, across shards only through admit_sharded": "if\\s+let\\s+Some\\(read\\)\\s*=\\s*self\\.admit_sharded\\(at,\\s*statements\\)\\.await\\?\\s*\\{\\s*return\\s+Ok\\(read\\);\\s*\\}\\s*Ok\\(HeldRead::from\\(self\\.placed\\.handle\\(\\)\\.admit_read\\(self\\.placed\\.files\\(\\),\\s*at\\)\\.await\\?\\)\\)",
-        "a read across shards routes its statements, every shard for a read held for any statement, and is admitted at the selected cuts": "let\\s+Some\\(reads\\)\\s*=\\s*self\\.placed\\.handle\\(\\)\\.shard_reads\\(\\)\\.await\\?\\s*else\\s*\\{\\s*return\\s+Ok\\(None\\)\\s*\\};\\s*let\\s+every\\s*=\\s*reads\\.every_shard\\(\\);\\s*let\\s+shards\\s*=\\s*match\\s+statements\\s*\\{\\s*Some\\(\\(database,\\s*sql\\)\\)\\s*=>\\s*\\{\\s*let\\s+home\\s*=\\s*self\\.sharded_home\\(at\\)\\.await\\?;\\s*cut::statement_shards\\(&home,\\s*database,\\s*sql,\\s*&every,\\s*self\\.placed\\.memory\\(\\)\\)\\?\\s*\\}\\s*None\\s*=>\\s*every,\\s*\\};\\s*let\\s+cuts\\s*=\\s*sharded_read::select\\(&reads,\\s*&shards,\\s*self\\.placed\\.files\\(\\),\\s*at\\)\\.await\\?;\\s*let admission = self\\.placed\\.handle\\(\\)\\.admit_replica_read\\(Some\\(cuts\\.cut\\.basis\\.position\\(\\)\\)\\)\\.await\\?;\\s*let mut cuts = cuts;\\s*for part in &mut cuts\\.parts \\{\\s*part\\.head = admission\\.admit_owner\\(&part\\.head\\);\\s*\\}\\s*cuts\\.admitted\\(\\)\\.map\\(\\|read\\|\\s*Some\\(HeldRead::from\\(read\\)\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/database/src/sharded_read.rs"
-      ],
-      "require": {
-        "a writer's read across shards answers at the version fresh answered, every part at its own cut at or below it": "let\\s+fresh\\s*=\\s*reads\\.fresh\\(shards,\\s*basis\\)\\.await\\?;[\\s\\S]*?ReadPoint::Head\\s*\\|\\s*ReadPoint::Linearizable\\s*=>\\s*fresh\\.version\\.0,\\s*\\};\\s*(?://[^\\n]*\\s*)*reads\\.require_not_retired\\(rtdb_value::coord::Version\\(version\\)\\)\\?;\\s*let\\s+mut\\s+cuts\\s*=\\s*cuts_at\\(heads,\\s*storage,\\s*version,\\s*version,\\s*selector\\)\\.await",
-        "each part reads at its own last batch at or below the read's version": "let\\s+current\\s*=\\s*head\\.cut\\(\\);\\s*let\\s+cut\\s*=\\s*if\\s+current\\.basis\\.position\\(\\)\\s*<=\\s*version\\s*\\{\\s*current\\s*\\}\\s*else\\s*\\{\\s*exact\\(&head,\\s*storage,\\s*Basis::new\\(current\\.basis\\.database_id\\(\\),\\s*version\\)\\)\\.await\\?\\s*\\};",
-        "the read's cut is its version at the latest part time, taken at the provable version where the version is above it": "let\\s+system_time\\s*=\\s*if\\s+provable\\s*>=\\s*version\\s*\\{\\s*parts\\.iter\\(\\)\\.map\\(\\|part\\|\\s*part\\.cut\\.system_time\\)\\.max\\(\\)\\.unwrap_or\\(first\\.system_time\\)\\s*\\}\\s*else\\s*\\{[\\s\\S]*?latest\\s*=\\s*latest\\.max\\(Some\\(cut\\.system_time\\)\\);[\\s\\S]*?\\};\\s*Ok\\(ShardCuts\\s*\\{\\s*cut:\\s*Cut\\s*\\{\\s*basis:\\s*Basis::new\\(first\\.basis\\.database_id\\(\\),\\s*version\\),\\s*system_time\\s*\\},\\s*parts,\\s*pinned:\\s*None,\\s*lease:\\s*None\\s*\\}\\)",
-        "every part is admitted at its own cut": "\\.map\\(\\|part\\|\\s*Ok\\(\\(part\\.shard,\\s*admit_cut\\(&part\\.head,\\s*part\\.cut\\)\\?\\)\\)\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/fold-persisted/src/read/capture.rs"
       ],
       "require": {
@@ -42,14 +14,6 @@
       ],
       "require": {
         "the read law checks pending erasures before it opens a table": "pub\\s+async\\s+fn\\s+open\\(head:\\s*&HeadState,\\s*cut:\\s*Cut,\\s*tables:\\s*&\\[TableRef\\]\\)\\s*->\\s*Result<Read>\\s*\\{\\s*check_erasure_pending\\(head,\\s*cut,\\s*tables\\)\\.await\\?;\\s*read\\(&head\\.make_resident\\(tables\\)\\.await\\?,\\s*None,\\s*cut\\)\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/session/src/cut.rs"
-      ],
-      "require": {
-        "a statement that is not a query routes to every shard, a query to its scans' places, and no shard to home": "let\\s+Statement::Query\\(relation\\)\\s*=\\s*&prepared\\.statement\\s*else\\s*\\{\\s*return\\s+Ok\\(every\\.clone\\(\\)\\)\\s*\\};\\s*let\\s+relation\\s*=\\s*rtdb_plan::prepare\\(Arc::clone\\(relation\\),\\s*false\\)\\?;\\s*let\\s+keys\\s*=\\s*ScanKeys::of\\(&relation,\\s*&NoParameters,\\s*\\|name\\|\\s*Ok\\(Arc::new\\(head\\.row_iids\\(&name\\.table\\)\\)\\)\\)\\?;\\s*shards\\.extend\\(head\\.read_shards\\(keys\\.places\\(\\)\\.as_ref\\(\\)\\)\\);\\s*\\}[\\s\\S]*?Ok\\(if\\s+shards\\.is_empty\\(\\)\\s*\\{\\s*BTreeSet::from\\(\\[ShardId::HOME\\]\\)\\s*\\}\\s*else\\s*\\{\\s*shards\\s*\\}\\)"
       }
     },
     {
@@ -67,50 +31,6 @@
       "require": {
         "point access names each iid's place for a table placed by a column, Home for a table placed at home": "if\\s+let\\s+Some\\(iids\\)\\s*=\\s*scan\\.access\\.points\\(\\)\\s*\\{\\s*let\\s+places\\s*=\\s*if\\s+locality_column\\.is_none\\(\\)\\s*\\{\\s*BTreeSet::from\\(\\[Place::Home\\]\\)\\s*\\}\\s*else\\s*\\{\\s*iids\\.iter\\(\\)\\s*\\.map\\(\\|iid\\|\\s*\\{\\s*let\\s+\\[a,\\s*b,\\s*c,\\s*d,\\s*\\.\\.\\]\\s*=\\s*iid\\.0;\\s*Place::At\\(\\[a,\\s*b,\\s*c,\\s*d\\]\\)\\s*\\}\\)\\s*\\.collect\\(\\)\\s*\\};",
         "the places of a statement are none where any scanned table's keys are unbounded": "pub\\s+fn\\s+places\\(&self\\)\\s*->\\s*Option<BTreeSet<Place>>\\s*\\{\\s*let\\s+mut\\s+places\\s*=\\s*BTreeSet::new\\(\\);\\s*for\\s+keys\\s+in\\s+self\\.stored\\.values\\(\\)\\.chain\\(self\\.system_places\\.as_ref\\(\\)\\)\\s*\\{\\s*places\\.extend\\(keys\\.places\\(\\)\\?\\.iter\\(\\)\\.copied\\(\\)\\);\\s*\\}\\s*Some\\(places\\)\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/database/src/feeds/merged.rs"
-      ],
-      "require": {
-        "a stream contributes only versions above its birth": "pub\\s+fn\\s+owned_window\\(after:\\s*u64,\\s*upper:\\s*u64,\\s*born:\\s*u64\\)\\s*->\\s*Option<\\(u64,\\s*u64\\)>\\s*\\{\\s*let\\s+after\\s*=\\s*after\\.max\\(born\\);\\s*\\(after\\s*<\\s*upper\\)\\.then_some\\(\\(after,\\s*upper\\)\\)\\s*\\}",
-        "the feed's progress is the least completeness of its streams and bounds every page": "let\\s+head\\s*=\\s*streams\\.iter\\(\\)\\.map\\(\\|stream\\|\\s*stream\\.complete\\)\\.min\\(\\)\\.unwrap_or\\(0\\);\\s*if\\s+after\\s*>\\s*head\\s*\\{[^}]*\\}\\s*let\\s+bound\\s*=\\s*FeedHistory::from_head\\(home\\.source\\.head\\)\\.bound\\(after,\\s*until\\.unwrap_or\\(u64::MAX\\)\\.min\\(head\\)\\)\\?;\\s*let\\s+upper\\s*=\\s*bound\\.through;",
-        "each stream is read in its owned window and the streams are merged by version": "let\\s+Some\\(\\(from,\\s*to\\)\\)\\s*=\\s*owned_window\\(after,\\s*upper,\\s*stream\\.born\\)\\s*else\\s*\\{[\\s\\S]*?let\\s+merged\\s*=\\s*merge_by_version::<\\(usize,\\s*AppliedBatch\\)>\\(read\\);",
-        "a page holds at most limit versions, its cursor the last version it emitted where more remain": "if\\s+page\\.len\\(\\)\\s*==\\s*request\\.limit\\s*\\{\\s*next\\s*=\\s*Some\\(\\*version\\);\\s*break;\\s*\\}[\\s\\S]*?let\\s+through\\s*=\\s*match\\s*\\(descending,\\s*next,\\s*page\\.last\\(\\)\\)\\s*\\{\\s*\\(true,\\s*Some\\(next\\),\\s*_\\)\\s*=>\\s*next,\\s*\\(false,\\s*Some\\(_\\),\\s*Some\\(group\\)\\)\\s*=>\\s*group\\.cut\\.basis\\.position\\(\\),\\s*\\(true,\\s*None,\\s*_\\)\\s*=>\\s*after,\\s*_\\s*=>\\s*upper\\.max\\(after\\),\\s*\\};",
-        "a part emits every write of a key no earlier part of the version emitted, and only then marks its keys": "let\\s+mut\\s+emitted\\s*=\\s*BTreeSet::new\\(\\);\\s*for\\s+\\(index,\\s*batch\\)\\s+in\\s+parts\\s*\\{\\s*let\\s+source\\s*=\\s*&streams\\[\\*index\\]\\.source;\\s*let\\s+writes:\\s*Vec<_>\\s*=\\s*batch\\.writes\\.iter\\(\\)\\s*\\.filter\\(\\|write\\|\\s*!emitted\\.contains\\(&\\(write\\.table\\.clone\\(\\),\\s*write\\.event\\.iid\\)\\)\\)\\s*\\.filter\\(\\|write\\|\\s*source\\.exposes_table\\(scope,\\s*&write\\.table,\\s*batch\\.cut\\.system_time\\)\\)\\s*\\.collect\\(\\);[^{}]*?for\\s+write\\s+in\\s+&writes\\s*\\{[^{}]*?let mut written = write\\.event\\.clone\\(\\);\\s*crate::visibility::project_event_at_cut\\(source\\.head, &write\\.table, batch\\.cut\\.basis, &mut written, scope\\);\\s*append_change_rows\\(&mut\\s+rows,\\s*&write\\.table,\\s*&write\\.id,\\s*&written,\\s*&previous,\\s*request\\.images\\)\\?;\\s*\\}\\s*emitted\\.extend\\(writes\\.iter\\(\\)\\.map\\(\\|write\\|\\s*\\(write\\.table\\.clone\\(\\),\\s*write\\.event\\.iid\\)\\)\\);\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/owner/reads/fresh.rs"
-      ],
-      "require": {
-        "a read or feed covers every owner shard of the ranges it touches": "std::iter::once\\(ShardId::HOME\\)\\s*\\.chain\\(self\\.placement\\.shards\\(\\)\\.filter\\(\\|shard\\|\\s*!self\\.placement\\.ranges_of\\(\\*shard\\)\\.is_empty\\(\\)\\)\\)\\s*\\.collect\\(\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/database/src/serving.rs"
-      ],
-      "require": {
-        "at one shard the feed is today's change page, across shards the merged feed": "if\\s+let\\s+Some\\(reads\\)\\s*=\\s*self\\.handle\\.shard_reads\\(\\)\\.await\\?\\s*\\{[\\s\\S]*?\\|\\|\\s*async\\s+move\\s*\\{\\s*self\\.merged_changes\\(reads,\\s*request,\\s*storage,\\s*scope\\)\\.await\\s*\\}\\)\\.await;\\s*\\}\\s*request\\.poll_attachment\\(self\\.watch_applied\\(\\),[^;]*?\\{\\s*let\\s+head\\s*=\\s*self\\.admitted_feed_head\\(\\)\\.await\\?;\\s*let page = change_page\\(self\\.change_source_with\\(&head, storage\\),\\s*request,\\s*scope\\)\\.await\\?;\\s*self\\.handle\\.require_current_family\\(&InflightBasis::of\\(&head\\)\\)\\.await\\?;\\s*Ok\\(page\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/database/src/serving.rs"
-      ],
-      "require": {
-        "the merged feed's progress is bounded by every placed owner's provable version": "let\\s+fresh\\s*=\\s*reads\\.fresh\\(&reads\\.every_shard\\(\\),\\s*None\\)\\.await\\?;[\\s\\S]*?complete:\\s*fresh\\.version\\.0"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/database/src/serving.rs"
-      ],
-      "require": {
-        "the merged feed reads every shard at one fresh version, each stream above its birth and complete through it": "let\\s+fresh\\s*=\\s*reads\\.fresh\\(&reads\\.every_shard\\(\\),\\s*None\\)\\.await\\?;\\s*let\\s+heads:\\s*Vec<\\(u64,\\s*CapturedHead\\)>\\s*=\\s*fresh\\.heads\\.into_iter\\(\\)\\s*\\.map\\(\\|part\\|\\s*\\(reads\\.born\\(part\\.shard\\)\\.0,\\s*CapturedHead::from\\(part\\.head\\)\\)\\)\\.collect\\(\\);\\s*let\\s+streams:\\s*Vec<StreamFeed<'_>>\\s*=\\s*heads\\.iter\\(\\)\\s*\\.map\\(\\|\\(born,\\s*head\\)\\|\\s*StreamFeed\\s*\\{\\s*source:\\s*self\\.change_source_with\\(head,\\s*storage\\),\\s*born:\\s*\\*born,\\s*complete:\\s*fresh\\.version\\.0\\s*\\}\\)\\s*\\.collect\\(\\);\\s*merged_change_page\\(&streams,\\s*request,\\s*scope,\\s*\\|after,\\s*through\\|\\s*reads\\.placement\\.changes\\(after,\\s*through\\)\\)\\.await"
       }
     }
   ]

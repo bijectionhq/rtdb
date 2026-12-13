@@ -394,7 +394,6 @@ impl SealedSubmits {
             erasures: vec![],
             cancelled_deadlines: vec![],
             fit_denials: vec![],
-            extension: None,
         }))
     }
 }
@@ -468,7 +467,6 @@ fn an_applied_receipt_sealed_below_its_cut_is_refused() {
         erasures: vec![],
         cancelled_deadlines: vec![],
         fit_denials: vec![],
-        extension: None,
     };
     assert!(data::applied(&applied(3), &DATABASE, None).is_ok());
     assert!(data::applied(&applied(4), &DATABASE, None).is_ok(), "a covering seal of a later batch end");
@@ -504,7 +502,6 @@ fn an_applied_exact_seal_carries_the_inclusion_proof_of_the_submits_own_frame() 
         erasures: vec![],
         cancelled_deadlines: vec![],
         fit_denials: vec![],
-        extension: None,
     };
 
     for at in 1..=3 {
@@ -1140,7 +1137,6 @@ fn adapter_contract_applied_receipt_requires_time_and_frame_digest() {
         erasures: vec![],
         cancelled_deadlines: vec![],
         fit_denials: vec![],
-        extension: None,
     };
     assert!(data::applied(&applied, &DATABASE, None).is_ok());
     let mut untimed = applied.clone();
@@ -1220,7 +1216,7 @@ impl verbs::ChangeFeedPort for FeedBackend {
     fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic> { Arc::new(rtdb_effects::system::SystemEffects::new()) }
 
     fn cut_verifier(&self) -> Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier> {
-        Some(&rtdb_shard_proof::PlacedCutVerifier)
+        None
     }
 
     async fn update_cursor_pin(
@@ -1333,7 +1329,7 @@ impl verbs::ChangeFeedPort for FeedBackend {
         Ok(verbs::FeedPage::Read(RowChangeResponse::Page(proto::RowChangePage {
             edep_evidence: None,
             certificate: read.open.through.map(|_| proto::CutCertificate { version: head, ..Default::default() }),
-            frame: None, frame_sealed: None, placement_boundary: false, owner_complete_through: None,
+            frame: None, frame_sealed: None, owner_complete_through: None,
             after: read.after, through: Some(cut(head)), groups, rows: Vec::new(), sealed: None,
             after_event: None, through_event: None,
             range_completeness: Vec::new(),
@@ -2019,7 +2015,7 @@ fn adapter_feed_reply_rejects_mismatched_change_coverage() {
     let interests = SealedInterests::decode(&[proto::Interest { id: 7, target: Some(proto::interest::Target::Selection(proto::Selection { ids_only: true, ..items_selection() })) }]).unwrap().admit(ReaderScope::Unrestricted).0;
     let mut page = proto::RowChangePage {
         edep_evidence: None,
-        certificate: None, frame: None, frame_sealed: None, placement_boundary: false, owner_complete_through: None,
+        certificate: None, frame: None, frame_sealed: None, owner_complete_through: None,
         after: 4,
         through: Some(cut(7)),
         groups: vec![],
@@ -2633,8 +2629,6 @@ fn parked(byte: u8) -> proto::HeadEvidence {
         birth: None,
         last_restore: None,
         incarnation_generation: None,
-        placed_from: None,
-        placement_mark: None,
     }
 }
 
@@ -2645,9 +2639,9 @@ fn a_heads_read_names_each_database_once_and_is_answered_in_its_order() {
     assert!(crate::cell::decode::DecodedHeadsRequest::try_from(&request(vec![head_query(1), head_query(1)])).is_err(), "a database named twice");
     assert!(crate::cell::decode::DecodedHeadsRequest::try_from(&request((0..=directory::MAX_HEADS).map(|_| head_query(1)).collect())).is_err(), "past the most one read names");
     let asked = request(vec![head_query(1), head_query(2)]);
-    assert!(directory::head_evidence(&asked, &[parked(1), parked(2)], Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_ok());
-    assert!(directory::head_evidence(&asked, &[parked(2), parked(1)], Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_err(), "out of order");
-    assert!(directory::head_evidence(&asked, &[parked(1)], Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_err(), "one evidence per query");
+    assert!(directory::head_evidence(&asked, &[parked(1), parked(2)], None, &rtdb_history::frame_facts::AlignedFacts).is_ok());
+    assert!(directory::head_evidence(&asked, &[parked(2), parked(1)], None, &rtdb_history::frame_facts::AlignedFacts).is_err(), "out of order");
+    assert!(directory::head_evidence(&asked, &[parked(1)], None, &rtdb_history::frame_facts::AlignedFacts).is_err(), "one evidence per query");
 }
 
 #[test]
@@ -2655,9 +2649,9 @@ fn a_parked_head_refuses_missing_floor_evidence_and_accepts_an_annex_only_versio
     let request = proto::HeadsRequest { databases: vec![head_query(1)], writer_epoch: None };
     let mut evidence = parked(1);
     evidence.version = 2;
-    assert!(directory::head_evidence(&request, std::slice::from_ref(&evidence), Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_ok());
+    assert!(directory::head_evidence(&request, std::slice::from_ref(&evidence), None, &rtdb_history::frame_facts::AlignedFacts).is_ok());
     evidence.restorable_floor = None;
-    assert!(directory::head_evidence(&request, &[evidence], Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_err());
+    assert!(directory::head_evidence(&request, &[evidence], None, &rtdb_history::frame_facts::AlignedFacts).is_err());
 }
 
 #[test]
@@ -2674,13 +2668,13 @@ fn heads_refuses_a_missing_or_mismatched_fork_floor() {
         evidence: Some(Evidence::ForkBirth(crate::protocol::seal_evidence::tests::birth_evidence([1; 16], [2; 16], 7, Some(70), None))),
         exact_frame: None,
     });
-    assert!(directory::head_evidence(&request, std::slice::from_ref(&evidence), Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_ok());
+    assert!(directory::head_evidence(&request, std::slice::from_ref(&evidence), None, &rtdb_history::frame_facts::AlignedFacts).is_ok());
     let mut changed = evidence.clone();
     changed.restorable_floor.as_mut().unwrap().cut.as_mut().unwrap().position = 6;
-    assert!(directory::head_evidence(&request, &[changed], Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_err());
+    assert!(directory::head_evidence(&request, &[changed], None, &rtdb_history::frame_facts::AlignedFacts).is_err());
     evidence.restorable_floor = None;
     let legacy = proto::HeadEvidence::decode(evidence.encode_to_vec().as_slice()).unwrap();
-    assert!(directory::head_evidence(&request, &[legacy], Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_err());
+    assert!(directory::head_evidence(&request, &[legacy], None, &rtdb_history::frame_facts::AlignedFacts).is_err());
 }
 
 #[test]
@@ -2691,7 +2685,7 @@ fn heads_validates_created_birth_evidence_and_refuses_mismatches() {
     evidence.scope.as_mut().unwrap().r#ref.as_mut().unwrap().writer_epoch = 2;
     let created = crate::protocol::seal_evidence::tests::created_birth_evidence([1; 16], 2, "p", "c");
     evidence.birth = Some(proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Created(created)) });
-    assert!(directory::head_evidence(&request, std::slice::from_ref(&evidence), Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_ok());
+    assert!(directory::head_evidence(&request, std::slice::from_ref(&evidence), None, &rtdb_history::frame_facts::AlignedFacts).is_ok());
 
     let mut wrong_db = evidence.clone();
     wrong_db.birth = Some(proto::BirthEvidence {
@@ -2699,7 +2693,7 @@ fn heads_validates_created_birth_evidence_and_refuses_mismatches() {
             crate::protocol::seal_evidence::tests::created_birth_evidence([2; 16], 2, "p", "c"),
         )),
     });
-    assert!(directory::head_evidence(&request, &[wrong_db], Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_err());
+    assert!(directory::head_evidence(&request, &[wrong_db], None, &rtdb_history::frame_facts::AlignedFacts).is_err());
 
     let mut wrong_cell = evidence.clone();
     wrong_cell.birth = Some(proto::BirthEvidence {
@@ -2707,7 +2701,7 @@ fn heads_validates_created_birth_evidence_and_refuses_mismatches() {
             crate::protocol::seal_evidence::tests::created_birth_evidence([1; 16], 2, "p", "other"),
         )),
     });
-    assert!(directory::head_evidence(&request, &[wrong_cell], Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_err());
+    assert!(directory::head_evidence(&request, &[wrong_cell], None, &rtdb_history::frame_facts::AlignedFacts).is_err());
 }
 
 #[test]
@@ -2733,7 +2727,7 @@ fn heads_validation_refuses_the_reserved_retired_head_tag() {
 
     assert!(reply.head.is_none());
     let request = proto::HeadsRequest { databases: vec![head_query(1)], writer_epoch: None };
-    assert!(directory::head_evidence(&request, &[reply], Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_err());
+    assert!(directory::head_evidence(&request, &[reply], None, &rtdb_history::frame_facts::AlignedFacts).is_err());
 }
 
 #[test]
@@ -3077,9 +3071,9 @@ async fn undone_read_refusal_sets_not_applied_and_validates_bounds_and_head_last
         ..Default::default()
     };
     let asked = proto::HeadsRequest { databases: vec![head_query(1)], writer_epoch: None };
-    assert!(directory::head_evidence(&asked, &[refused_head.clone()], Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_ok());
+    assert!(directory::head_evidence(&asked, &[refused_head.clone()], None, &rtdb_history::frame_facts::AlignedFacts).is_ok());
     refused_head.last_restore = Some(proto::LastRestoreEvidence::default());
-    assert!(directory::head_evidence(&asked, &[refused_head], Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_err());
+    assert!(directory::head_evidence(&asked, &[refused_head], None, &rtdb_history::frame_facts::AlignedFacts).is_err());
 }
 
 #[test]
@@ -3545,9 +3539,8 @@ fn an_owner_archive_requires_epochless_scope_and_nested_certificate() {
     assert!(directory::sealed_change_page(&page, range, &interests).is_err());
     page.owner_complete_through = None;
     page.through = Some(cut(3));
-    page.placement_boundary = true;
     page.certificate = Some(proto::CutCertificate { version: 3, ..Default::default() });
-    assert!(directory::sealed_change_page(&page, range, &interests).is_ok());
+    assert!(directory::sealed_change_page(&page, range, &interests).is_err());
 }
 
 #[test]
@@ -3585,7 +3578,7 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
     };
     let page = |sealed| proto::RowChangePage {
         edep_evidence: None,
-        certificate: None, frame: None, frame_sealed: None, placement_boundary: false, owner_complete_through: None,
+        certificate: None, frame: None, frame_sealed: None, owner_complete_through: None,
         after: 1,
         through: Some(cut(3)),
         groups: vec![proto::RowChangeGroup {
@@ -3626,7 +3619,7 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
     let zero_request = SealedChangeRange { after: 0, through: Some(0), ..range };
     let zero_page = proto::RowChangePage {
         edep_evidence: None,
-        certificate: None, frame: None, frame_sealed: None, placement_boundary: false, owner_complete_through: None,
+        certificate: None, frame: None, frame_sealed: None, owner_complete_through: None,
         after: 0, through: Some(proto::Cut { database_id: to_wire(BOUND), position: 0, time_micros: None }),
         groups: Vec::new(), rows: Vec::new(), sealed: None,
         after_event: None, through_event: None,
@@ -3913,7 +3906,7 @@ async fn a_raise_answers_where_it_went_and_refuses_an_answer_above_its_ask_or_of
     use proto::raise_floor_reply::Outcome;
     let request = proto::RaiseFloorRequest { database_id: Bytes::copy_from_slice(&DATABASE), floor: 9, ..Default::default() };
     let decoded = DecodedRaiseFloor::try_from(&request).unwrap();
-    let hold = Some(proto::FloorClamp { holder: proto::FloorHolder::Hold as i32, at: 5, shard: None });
+    let hold = Some(proto::FloorClamp { holder: proto::FloorHolder::Hold as i32, at: 5 });
 
     let reply = verbs::raise_floor(BOUND, decoded, |requested| async move {
         assert_eq!(requested, Version(9));
@@ -3922,7 +3915,7 @@ async fn a_raise_answers_where_it_went_and_refuses_an_answer_above_its_ask_or_of
     assert!(matches!(reply.outcome, Some(Outcome::Raised(ref answer)) if answer.clamp == hold));
 
     for wrong in [raised(10, 10, None), raised(9, 10, None), raised(9, 5, None), raised(9, 4, hold),
-                  raised(9, 5, Some(proto::FloorClamp { holder: proto::FloorHolder::Unspecified as i32, at: 5, shard: None }))] {
+                  raised(9, 5, Some(proto::FloorClamp { holder: proto::FloorHolder::Unspecified as i32, at: 5 }))] {
         assert!(verbs::raise_floor(BOUND, decoded, |_| async move { Ok(wrong) }).await.is_err());
     }
     let other = proto::RaiseFloorRequest { database_id: Bytes::from_static(&[3; 16]), ..request };

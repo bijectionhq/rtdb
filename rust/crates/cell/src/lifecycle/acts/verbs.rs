@@ -798,13 +798,6 @@ impl LifecycleActs {
                 *identity.database_id.as_bytes(), identity.writer_epoch, Some((cut.head_position, cut.time_micros)),
             ).with_context("pool", self.pool.as_str().into()).with_context("cell", self.cell.as_str().into()));
         }
-        // SHARD-v2 R60 §4: a database of shards this node serves rewinds awake, in place to the version asked on home's line, and
-        // its receipt names that version and the marker's home LSN. Keeping the undone head forks it first, through the cold path.
-        if keep_as.is_none()
-            && let Some(outcome) = self.rewind_served_shards(db, target_position, retry_digest, custody_edep).await?
-        {
-            return Ok(outcome);
-        }
         let (frontier, writer_epoch) = self.heads.restore_frontier(db, logkeeper_contract::HeadVersion(version)).await?;
         if target_position > frontier {
             return Err(Anomaly::from_code(crate::errors::RESTORE_TARGET, format!("{db} cannot restore to version {target_position}, past its head at {frontier}")));
@@ -823,7 +816,7 @@ impl LifecycleActs {
                 pool: self.pool.clone(),
                 cell: self.cell.clone(),
             };
-            let receipt = RestoreReceipt { predecessor: scope.clone(), successor: scope, restored: None, cut: None, undone: None, cause: Vec::new(), marker_home_lsn: None, certificate: None };
+            let receipt = RestoreReceipt { predecessor: scope.clone(), successor: scope, restored: None, marker_home_lsn: None, };
             return Ok(LifecycleOutcome::Restored {
                 database: db,
                 writer_epoch: epoch,

@@ -29,7 +29,6 @@ use rtdb_fold_persisted::durable_roots::{BirthEvidence, CappedFork, ColdImage, C
 use rtdb_fold_persisted::durable_roots::retained::{RegisteredForkBirth, RegisteredRetainedRoot};
 
 mod census;
-pub(crate) mod placed;
 
 /// What a fork child is born on: the point it inherits, and `parent`, the checkpoint of the parent root object holding
 /// that point's publication, which the child's `RootBasis::Fork` names, capped at its `through`.
@@ -114,9 +113,6 @@ impl Forks<'_> {
 
         filter.check()?;
         let registered = origin.registered(self.database.store.as_ref()).await?;
-        if let Some(composed) = self.compose_basis(child, origin).await? {
-            return self.filtered_composed(child, composed, Some(window), window, origin.birth_time, filter, cut, staging).await;
-        }
         let window = rtdb_fold_persisted::durable_roots::birth_window(window)?;
         let fork = origin.fork(origin.cut(), window);
         let (parent_root, _) = registered.image(self.database.store.as_ref()).await?;
@@ -218,19 +214,10 @@ impl Forks<'_> {
         let registered = origin.registered(self.database.store.as_ref()).await?;
         // SHARD-v2 R60 P1 §4, §8: a parent whose root places owners other than home composes the child's birth from every owner's
         // root, never cloning home's root alone.
-        if let Some(composed) = self.compose_basis(child, origin).await? {
-            return self.composed_root(child, composed, window, origin.birth_time, staging).await;
-        }
         let window = rtdb_fold_persisted::durable_roots::birth_window(window)?;
         let mut fork = origin.fork(origin.cut(), window);
         // SHARD-v2 R60 P1 §6, §8: a parked database that ran shards holds files of owner databases its merges composed by
         // reference, so its child references each before any catalog naming them is durable. A database never placed names none.
-        let head = self.database.state().transactions.head();
-        let owners = self.database.options.database_runtimes.retained_forks(head)?
-            .map_or_else(Vec::new, |runtime| runtime.referenced_owners(head));
-        rtdb_unit_store::crypt::lineage::reference_owners(
-            self.database.store.as_ref(), child, owners,
-        ).await?;
         if matches!(fork.cut, ForkCut::Head) {
             return ColdImage::of(&ColdRoot::Fork(fork), origin.basis());
         }
@@ -273,10 +260,6 @@ impl Forks<'_> {
     /// root. A root at or before `at` is one home's log published, read as at N = 1.
     pub async fn retained_root(&mut self, at: Option<u64>) -> Result<(u64, [u8; 32])> {
         Box::pin(async move {
-            if self.database.is_sharded() && at.is_none() {
-                let point = self.database.order_fork_point(ForkFrom::Head).await?;
-                return Ok((point.at.0, point.root));
-            }
             let (registered, _) = self.local_retained_root(at.map(rtdb_value::coord::Lsn)).await?;
             let (at, root) = registered.identity();
             Ok((at.0, root))
@@ -311,16 +294,6 @@ impl Forks<'_> {
     /// (SHARD-v2 R60 S1, P1 §4): its history floor is home's, and the cap applies below the line's time at that root.
     pub async fn fork_point(&mut self, time: Timestamp) -> Result<PinnedRoot> {
         Box::pin(async move {
-            if self.database.is_sharded() {
-                let seated = self.database.seated_access.capture().ok_or_else(rtdb_log::no_writer)?;
-                let home = seated.reader().applied_head()?;
-                let floor = home.catalog().fold().read_floor();
-                if time < floor {
-                    return Err(before_history(floor));
-                }
-                let point = self.database.order_fork_point(ForkFrom::AsOf(time)).await?;
-                return point.pinned(time);
-            }
             let (registered, cap) = self.local_fork_point(time).await?;
             let (at, root) = registered.identity();
             let meta = &self.database.state().transactions.head().meta;
@@ -377,11 +350,7 @@ impl Forks<'_> {
     pub async fn fork(&mut self, child: DatabaseId, at: u64) -> Result<(u64, [u8; 32])> {
         Box::pin(async move {
             self.database.refresh().await?;
-            let writer_epoch = if self.database.is_sharded() {
-                self.database.retention_authority()?
-            } else {
-                self.database.authority()?
-            };
+            let writer_epoch = self.database.authority()?;
             if rtdb_unit_store::reclaim_ledger::CollectionRecords::new(self.database.store.as_ref()).is_disposed(child.uuid()).await? {
                 return Err(Anomaly::from_code(crate::errors::FORK_CHILD_DISPOSED, "The fork child has been disposed"));
             }
@@ -402,10 +371,6 @@ impl Forks<'_> {
             let section = rtdb_value::schema::Framed::encode(&pinned)?.into_untyped();
             let meta = &self.database.state().transactions.head().meta;
             meta.fold_control(&section, meta.head().basis.position())?;
-            if self.database.is_sharded() {
-                self.database.order_fork_pin(pinned).await?;
-                return Ok((through, root));
-            }
             rtdb_unit_store::crypt::lineage::open_edge(
                 self.database.store.as_ref(), registered.database(), child.uuid(), self.database.options.wall.now().as_micros(), Some((through, root)),
             ).await?;
@@ -518,12 +483,7 @@ impl<'a> ForkHistory<'a> {
         for restore in head.meta.restores() {
             if restore.position < position && position < restore.at { position = restore.at; }
         }
-        let head_version = if state.sharded() {
-            state.stream_top().into_iter().chain(state.newest_root().map(|root| root.root_publish.frontier))
-                .max().unwrap_or_else(|| head.cut().basis.version())
-        } else {
-            state.stream.version(state.head)?
-        };
+        let head_version = state.stream.version(state.head)?;
         if Version(position) > head_version {
             return Ok(RestorableFloor::default());
         }
@@ -549,9 +509,6 @@ impl Forks<'_> {
     /// the line; a birth from the basis composes every owner's root ([`Forks::shared_birth`], [`Forks::filtered_birth`]).
     pub async fn fork_root(&mut self, child: Uuid, from: ForkFrom) -> Result<ChildBasis> {
         Box::pin(async move {
-            if self.database.is_sharded() {
-                return self.sharded_fork_root(child, from).await;
-            }
             let rolled = match self.database.seat_lifecycle().roll().await? {
                 super::seat::Roll::InPlace(end) => Some(end),
                 super::seat::Roll::NotDue | super::seat::Roll::Fenced => None,
@@ -608,22 +565,57 @@ impl Forks<'_> {
         Ok((self.shared_birth(child, &basis, window, None).await?, basis.basis()))
     }
 
-    /// Writes the declared-loss successor's fork root before the cell adopts its head: it inherits the lost database's root object
-    /// that `durable`, the lost database's newest checkpoint, names, and its basis is `Fork { durable, cap: durable.through }`.
-    ///
-    /// The placement at the lost head is the checkpoint's plus what `lost`, the lost database's log, appended past it (SHARD-v2 R60
-    /// H3, G2). Where it places a cell the lost database was the home of a database of shards, and its successor `D′` is composed by
-    /// the shard runtime ([`super::plane::Plane::compose_successor`]) and written by [`Forks::successor_birth`]; otherwise it inherits
-    /// the root whole, at N = 1, as it always did. A writer whose shard runtime runs here is the database's live home, and is refused
-    /// [`RESTORE_AWAKE`](crate::errors::RESTORE_AWAKE) before any read.
+    /// Refuses any extension in the authenticated suffix of the lost log before opening a child edge.
+    pub async fn require_aligned_loss_tail(&self, log: &rtdb_log::DatabaseLog, after: Lsn) -> Result<()> {
+        use futures::StreamExt;
+        use rtdb_log::seat::Seat;
+        use rtdb_log::segment_log::{ScanError, SeatedLog, segment_log_error};
+        use rtdb_tx::log_entry::RecordLog;
+
+        let observed = log.head().await.map_err(rtdb_log::log_anomaly)?;
+        rtdb_log::checked_head(log, &observed.value)?;
+        let incomplete = || Anomaly::from_code(crate::errors::FORK_UNCHECKED, "The lost database's suffix cannot be checked");
+        let retained_end = match &observed.value {
+            logkeeper_contract::Head::Hot { .. } => None,
+            logkeeper_contract::Head::Cold(_) | logkeeper_contract::Head::End { .. } => Some(observed.value.recorded()),
+        };
+        if retained_end == Some(after) { return Ok(()); }
+        if retained_end.is_some_and(|end| end < after) { return Err(incomplete()); }
+        let segment = match retained_end {
+            Some(end) => log.segment_holding_from(&observed.value, end).await.map_err(rtdb_log::log_anomaly)?,
+            None => observed.value.segment(),
+        }.ok_or_else(incomplete)?;
+        let (_, tail) = rtdb_fold_persisted::durable_roots::recovery::walk_through(log, self.database.store.as_ref(), &segment, Some(after)).await?;
+        let monotonic = self.database.monotonic();
+        let reader = self.database.db_log.clone().seated(SeatedLog {
+            log: log.clone(),
+            writer: Arc::new(Seat::reading(segment, tail, move || monotonic.now().into_std())),
+            epoch: rtdb_value::coord::WriterEpoch(observed.version.0),
+            witnessed: Arc::clone(&self.database.seat.witnessed),
+        });
+        let end = match retained_end {
+            Some(end) => end,
+            None => reader.head().await.map_err(segment_log_error)?,
+        };
+        if end < after { return Err(incomplete()); }
+        if end == after { return Ok(()); }
+        let mut tail = reader.records(rtdb_log::segment_log::next(after)?..=end);
+        while let Some(record) = tail.next().await {
+            let (at, frame) = match record {
+                Ok(opened) => opened,
+                Err(ScanError::Read(error)) => return Err(segment_log_error(error)),
+                Err(ScanError::Trimmed { .. } | ScanError::Gap | ScanError::Regressed) => return Err(incomplete()),
+            };
+            reader.decode(at, &frame)?;
+        }
+        Ok(())
+    }
+
+    /// Inherits the lost database's newest authenticated checkpoint at its durable cut.
     pub async fn fork_lost(
         &mut self, lost: &rtdb_log::DatabaseLog, durable: &Checkpoint, child: Uuid, birth_time: Timestamp, custody_edep: Option<u64>,
-    ) -> Result<(ColdImage, RootBasis, Option<crate::runtime::SuccessorSources>)> {
+    ) -> Result<(ColdImage, RootBasis)> {
         Box::pin(async move {
-            if self.database.is_sharded() {
-                return Err(Anomaly::from_code(crate::errors::RESTORE_AWAKE,
-                    "A declared-loss successor continues a home that runs nowhere; this writer runs the database's shards"));
-            }
             if Uuid::from_u128(durable.db.db.0) != self.database.options.database || lost.database() != self.database.options.database {
                 return Err(Anomaly::from_code(crate::errors::FORK_PARENT, "A loss successor inherits another database's root"));
             }
@@ -632,23 +624,9 @@ impl Forks<'_> {
                 return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH, "The lost database's root object is not the root its checkpoint names"));
             }
             let ColdRoot::Root(root) = image.decode()? else { return Err(unrooted()) };
-            let (at, digest, frontier) = (root.root_publish.through.0, root.root_publish.root, root.root_publish.frontier);
-            let registered = self.registered_root(root.root_publish.through, digest).await?;
+            let registered = self.registered_root(root.root_publish.through, root.root_publish.root).await?;
+            self.require_aligned_loss_tail(lost, durable.through).await?;
             let (point, _) = self.fork_over(registered, &image, child, ForkFrom::Head).await?;
-            // SHARD-v2 R60 §2 H1–H5, S5: the lost database's placement decides which successor it has. The edge is open and the root
-            // read: a refusal closes the edge, as `fork_over`'s own does.
-            let plane = self.database.plane();
-            let ask = crate::runtime::LostHome { log: lost.clone(), durable: durable.clone(), at, root: digest, frontier, child };
-            let composed = match plane.compose_successor(self.database, ask).await {
-                Ok(composed) => composed,
-                Err(refused) => {
-                    rtdb_unit_store::crypt::lineage::close_edge(self.database.store.as_ref(), self.database.options.database, child).await?;
-                    return Err(refused);
-                }
-            };
-            if let Some(successor) = composed {
-                return self.successor_birth(lost, durable, child, point, successor, birth_time, custody_edep).await;
-            }
             let basis = ChildBasis { point, parent: durable.clone(), exact: None, birth_time };
             // The successor continues the lost database's history, so it keeps its window.
             let cold = basis.child_root(ForkCut::DeclaredLoss { lost: self.database.options.database }, point.window)?.with_birth_custody_edep(custody_edep)?;
@@ -656,7 +634,7 @@ impl Forks<'_> {
             rtdb_fold_persisted::durable_roots::put_birth_root(
                 self.database.store.as_ref(), child, &cold, Some(BirthEvidence::Witnessed(witnessed)),
             ).await?;
-            Ok((cold, basis.basis(), None))
+            Ok((cold, basis.basis()))
         }).await
     }
 
@@ -700,14 +678,7 @@ impl Forks<'_> {
         let result = async {
             self.database.install_committed(state?);
             // SHARD-v2 R60 P1 §8: a root placing other owners resolves on the version line over every listed root.
-            let head = self.database.state().transactions.head();
-            let runtime = self.database.options.database_runtimes.retained_forks(head)?;
-            let (cap, exact) = if let Some(runtime) = runtime.filter(|runtime| runtime.places_owners(head)) {
-                let cut = runtime.listed_cut(crate::runtime::RetainedForkSource { head, root: registered, buffers: &self.database.buffers, from }).await?;
-                (Some(cut.system_time), Some((cut.basis.version(), cut.system_time)))
-            } else {
-                self.fork_cut(from).await?
-            };
+            let (cap, exact) = self.fork_cut(from).await?;
             let window = self.database.state().transactions.head().meta.readable_window();
             Ok((PinnedRoot { at: point.0, root: point.1, cap, depth, window }, exact))
         }.await;

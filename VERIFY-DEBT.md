@@ -6510,3 +6510,32 @@ Implementation only under owner items 31 and 33. The following commands and reca
 ### Cell head tenant non-disclosure
 
 - Updated and unrun: `cargo test --locked -p rtdb-adapter-server default_closed_heads_hide_unprovisioned_databases_from_routes_and_sealed_reads` compares absent, unprovisioned and denied births at route and sealed-read admission.
+## S3E deletion
+
+- Written and unrun: `cargo test --locked -p rtdb-writer --lib a_page_between_two_restores_uses_frame_ten_for_owner_time`.
+  Verify the retained signed frame and the decoded `owner_complete_through` for 20 through 21 across the two restores.
+- Written and unrun: `cargo test --locked -p rtdb-writer --lib a_base_installation_refuses_a_child_with_an_inherited_placed_catalog`.
+  Re-run the first-open tail admission regression in the same crate.
+- Written and unrun: `cargo test --locked -p rtdb-database --lib a_followed_reader_refuses_a_placed_held_manifest`.
+- Updated and unrun: `cargo test --locked -p rtdb-cell --lib only_a_same_pool_unseated_opening_can_reach_owner_time`, `cargo test --locked -p rtdb-host --features hosted --test cell a_pool_member_requests_an_idle_beacon_from_the_remote_held_owner`, and `cargo test --locked -p rtdb-host --features hosted --test sealed_changes remote_idle_beacon_requires_an_eligible_checked_archive_and_an_advanced_reply`.
+- Updated and unrun: `cargo test --locked -p rtdb-log --lib retired_placement_evidence_is_refused_in_both_head_scope_envelopes`.
+- Compare never-placed bytes against the pre-S3E shard build, including the two empty v15 slots, frame and restore encodings, and the original Mark protocol.
+
+### s3e judgement
+
+- P5's restored witness eligibility is the approved D3 delta from rv-p5 finding 1.
+  The frame at 21 survives restores at 20 and 40, and frame 11 falls in the first restore's undone interval.
+  The page's time and witness use signed frame 10, which changes `owner_complete_through`.
+- Before first Place, P3 changed the placed owner counter response when `Stream` had folded.
+  This placed behavior is GONE-WITH-MECHANISM.
+- D2 retains the Home ordinal and the wrong-hint error text and kind.
+  The public owner hint and wrong-hint response cover an existing never-placed request.
+
+
+- S3E judgement (D2): keep `ERROR_KIND_CONFLICT_SHARD_LATE = 98` and `rtdb.shard/late`.
+  The ordinary writer sets the same append admission deadline for a cursor pin and can reach that refusal.
+  Public `PlaceReply.owner_hint` was an implicit scalar zero for Home and is reserved.
+- D2 retains both native anchor fields because the single-log transaction path writes anchor-addressed receipts.
+  Its recovery looks up the same anchor.
+- D2 retains TxBatch `Effect.binding_premise=15`.
+  The aligned candidate emits it for binding admission and the aligned fold reads it.

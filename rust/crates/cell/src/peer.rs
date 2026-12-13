@@ -27,7 +27,6 @@ use tokio_util::sync::CancellationToken;
 
 pub mod idle_owner;
 pub mod node;
-pub mod seat;
 
 /// Protocol identifier carried on cell peer frames (`peer_protocol`).
 const CELL_PEER_PROTOCOL: &str = "rtdb.peer.cell.v1";
@@ -145,10 +144,6 @@ pub enum Request {
     FenceRecovery(crate::fences::rebuild::peer::FenceRecoveryRequest),
     Maintain { db: Db, work: crate::due_runner::MaintenanceWork },
     RunScopeJob { db: Db, due: crate::due::ScopeJobDue },
-    /// Deliver the issuer pool's claimed erasure follow-up to the currently seated writer.
-    RunOwnerAfterErase { db: Db, seat: crate::routing::seats::ForwardedSeat, after: crate::due::AfterErase },
-    RunOwnerScopeJob { db: Db, seat: crate::routing::seats::ForwardedSeat, due: crate::due::ScopeJobDue },
-    RetireIndexStage { db: Db, seat: crate::routing::seats::ForwardedSeat, through: rtdb_value::coord::Version, table: rtdb_value::id::TableRef },
 }
 
 /// A node another process can dial: its id and, when known, its peer address.
@@ -205,7 +200,6 @@ pub fn admits(own: &PoolAddress, peer: &Certified, request: &Request) -> bool {
     match request {
         Request::Takeover { .. } | Request::SealHandoff { .. } | Request::Maintain { .. } | Request::RunScopeJob { .. } =>
             !own.is_control() && peer.scope.same_pool(own),
-        Request::RetireIndexStage { .. } | Request::RunOwnerScopeJob { .. } | Request::RunOwnerAfterErase { .. } => !own.is_control() && data_pool(peer.scope.pool()).is_ok(),
         Request::DisposeRegisters { .. } | Request::RetirePool { .. } | Request::RotateGrantRoot(_)
         | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } | Request::CreatePlaced { .. } | Request::AttachPlaced(_) =>
             own.is_control() && data_pool(peer.scope.pool()).is_ok(),
@@ -225,10 +219,6 @@ fn admits_adapter(own: &PoolAddress, peer: &Certified) -> bool {
     peer.role == PoolRole::Member && !own.is_control() && peer.scope.same_pool(own)
 }
 
-fn admits_shard(own: &PoolAddress, peer: &Certified, shard: Option<u32>) -> bool {
-    !own.is_control() && !peer.scope.is_control() && peer.scope.cell == own.cell
-        && (peer.role == PoolRole::Member || (peer.scope.same_pool(own) && shard.is_none()))
-}
 
 fn admits_ingress_http2(own: &PoolAddress, peer: &Certified) -> bool {
     own.is_data() && own.cell == peer.scope.cell && peer.scope.is_ingress() && peer.role == PoolRole::Member
@@ -624,14 +614,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn only_a_member_of_the_owning_pool_can_forward_a_seat_request() {
-        let member = certified("pool-a");
-        assert!(seat::admits(&member.scope, &member));
-        assert!(!seat::admits(&member.scope, &certified("pool-b")));
-        assert!(!seat::admits(&member.scope, &certified(CONTROL_POOL)));
-        assert!(!seat::admits(&member.scope, &Certified { role: PoolRole::Follower, ..member.clone() }));
-    }
 
     #[test]
     fn only_a_control_certificate_of_this_cell_reaches_operator_flight() {
@@ -657,8 +639,6 @@ mod tests {
         }
         assert!(!admits_ingress_http2(&control.scope, &ingress));
         assert!(!admits_adapter(&pool.scope, &ingress));
-        assert!(!admits_shard(&pool.scope, &ingress, None));
-        assert!(!seat::admits(&pool.scope, &ingress));
         assert!(!admits_operator_http2(&control.scope, &ingress.scope));
         assert!(!admits(&pool.scope, &ingress, &Request::Drain));
     }
@@ -675,18 +655,22 @@ mod tests {
         assert!(!admits(&own, &follower, &Request::RootsRotated { version: 1 }));
     }
 
+
     #[test]
-    fn a_shard_port_connection_is_admitted_from_the_pool_s_members_and_followers_only() {
+    fn the_shared_listener_admits_only_same_pool_unseated_idle_owner_callers() {
         let own = PoolAddress::new("cell-a", "pool-a").unwrap();
-        let follower = Certified { role: rtdb_identity::PoolRole::Follower, ..certified("pool-a") };
-        assert!(admits_shard(&own, &certified("pool-a"), Some(1)));
-        assert!(admits_shard(&own, &follower, None));
-        assert!(!admits_shard(&own, &follower, Some(1)));
-        assert!(admits_shard(&own, &certified("pool-b"), Some(1)));
-        // an unseated member names no shard and is a follower at home; one of another pool is refused all the same
-        assert!(admits_shard(&own, &certified("pool-a"), None));
-        assert!(admits_shard(&own, &certified("pool-b"), None));
-        assert!(!admits_shard(&PoolAddress::new("cell-a", CONTROL_POOL).unwrap(), &certified(CONTROL_POOL), None));
+        let member = certified("pool-a");
+        let follower = Certified { role: rtdb_identity::PoolRole::Follower, ..member.clone() };
+        let open = |shard| serde_json::from_value::<idle_owner::OwnerOpen>(serde_json::json!({
+            "db_id": DatabaseId::from_log_number(7), "shard": shard,
+        })).unwrap();
+        assert!(idle_owner::admits_idle_owner(&own, &member, &open(None)));
+        assert!(idle_owner::admits_idle_owner(&own, &follower, &open(None)));
+        assert!(!idle_owner::admits_idle_owner(&own, &follower, &open(Some(0_u32))));
+        assert!(!idle_owner::admits_idle_owner(&own, &certified("pool-b"), &open(None)));
+        assert!(!idle_owner::admits_idle_owner(&own, &certified(INGRESS_POOL), &open(None)));
+        let control = certified(CONTROL_POOL);
+        assert!(!idle_owner::admits_idle_owner(&control.scope, &control, &open(None)));
     }
 
     #[test]
@@ -879,72 +863,10 @@ mod tests {
         server.await.unwrap().unwrap();
     }
 
-    struct ServiceRefusals(Vec<Arc<dyn ExtensionProtocol>>);
 
-    struct RefusedShardPort;
 
-    #[async_trait::async_trait]
-    impl Handler for ServiceRefusals {
-        fn serves_adapter(&self) -> bool { true }
 
-        fn extension_protocols(&self) -> &[Arc<dyn ExtensionProtocol>] { &self.0 }
 
-        async fn admit_adapter(&self, _: &Certified) -> Result<node::AdapterSession> {
-            panic!("A different pool must be refused before consulting adapter admission");
-        }
-
-        async fn handle(&self, _: Certified, _: Request, _: NetStream) {
-            panic!("A follower must be refused before dispatch");
-        }
-    }
-
-    #[async_trait::async_trait]
-    impl node::ShardPorts for RefusedShardPort {
-        fn has_endpoint(&self, _: DatabaseId) -> bool { true }
-
-        async fn admit(&self, peer: &Certified, _: DatabaseId, shard: Option<u32>) -> Result<Box<dyn node::ShardSession>> {
-            assert_eq!(peer.role, PoolRole::Follower);
-            assert_eq!(shard, None);
-            Err(Anomaly::overloaded(rtdb_value::error::Overload::Connections, "Home is busy"))
-        }
-    }
-
-    #[tokio::test]
-    async fn adapter_and_shard_alpn_apply_certificate_admission_on_one_listener() {
-        let wall = rtdb_effects::system::wall();
-        let authority = rtdb_identity::local::LocalAuthority::new(
-            wall.clone(), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb(),
-        ).unwrap();
-        let pool = PoolAddress::new("cell-a", "pool-a").unwrap();
-        let other_pool = PoolAddress::new("cell-a", "pool-b").unwrap();
-        let node = |number| NodeId::new(uuid::Uuid::from_u128(number)).unwrap();
-        let now = wall.now().to_system_time().unwrap();
-        let server = NodeIdentity::obtain(&authority.caller(rtdb_identity::NodeSubject::member(node(1), pool.clone())), authority.trust(), now).await.unwrap();
-        let foreign = NodeIdentity::obtain(&authority.caller(rtdb_identity::NodeSubject::member(node(2), other_pool)), authority.trust(), now).await.unwrap();
-        let follower = NodeIdentity::obtain(&authority.caller(rtdb_identity::NodeSubject::follower(node(3), pool).unwrap()), authority.trust(), now).await.unwrap();
-        let clock = rtdb_effects::system::monotonic();
-        let net = Arc::new(rtdb_net::MemoryNetwork::new(clock.clone()));
-        let bound = net.bind(NetAddress::ephemeral_memory()).await.unwrap();
-        let addr = bound.local_addr().to_string();
-        let cancel = CancellationToken::new();
-        let task = tokio::spawn(serve(bound, clock, server, wall.clone(), Arc::new(ServiceRefusals(vec![Arc::new(idle_owner::IdleOwnerProtocol::with_ports(Arc::new(RefusedShardPort)))])), cancel.clone()));
-
-        let other_pool = Dialer::new(net.clone(), foreign, REQUEST_WITHIN, wall.clone()).unwrap();
-        let (stream, _) = other_pool.dial_alpn(&addr, ADAPTER_ALPN).await.unwrap();
-        let opening = AdapterOpen { proof: rtdb_crypto::ConnectionProof::Anonymous, client_addr: None };
-        let Err(refusal) = other_pool.open(stream, &addr, ADAPTER_ALPN, &opening).await else { panic!("Cross-pool adapter open was accepted") };
-        assert_eq!(refusal.kind, open_forbidden().kind);
-
-        let follower = Dialer::new(net, follower, REQUEST_WITHIN, wall).unwrap();
-        let db_id = DatabaseId::from_log_number(7);
-        let Err(refusal) = follower.open_shard(&addr, &Pool::new(follower.identity().scope().pool()), db_id, Some(1)).await else { panic!("Follower opened a writer shard") };
-        assert_eq!(refusal.kind, open_forbidden().kind);
-        let Err(refusal) = follower.open_shard(&addr, &Pool::new(follower.identity().scope().pool()), db_id, None).await else { panic!("The simulated home is busy") };
-        assert_eq!(refusal.kind, Anomaly::overloaded(rtdb_value::error::Overload::Connections, "busy").kind);
-        assert!(matches!(follower.request(&addr, &Request::Drain).await.unwrap().0, Answer::Refused(_)));
-        cancel.cancel();
-        task.await.unwrap().unwrap();
-    }
 
     #[test]
     fn former_peer_upgrade_frames_are_refused() {

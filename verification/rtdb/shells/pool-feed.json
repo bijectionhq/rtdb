@@ -2,14 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard-proof/src/frame.rs"
-      ],
-      "require": {
-        "only committed data frames contribute a placed batch time": "\\(FrameStream::Home \\| FrameStream::Shard \\{ \\.\\. \\}, PlacedTime::Committed\\(time\\)\\) => FrameClock::Batch\\(time\\),\\s+_ => FrameClock::Untimed"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell/src/pool_feed.rs"
       ],
       "require": {

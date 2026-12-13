@@ -2,30 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/owner/reads/pinned.rs"
-      ],
-      "require": {
-        "CO-EDEP takes each selected owner at the read cut": "let\\s*owners\\s*=\\s*self\\.parts\\.values\\(\\)\\.filter_map\\(\\|part\\|\\s*part\\.head\\(\\)\\.meta\\.index\\(\\)\\.edep_at\\(self\\.version\\)\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/owner/reads/pinned.rs"
-      ],
-      "require": {
-        "CO-EDEP joins selected owner and admitted mask contributions": "(?s)owners\\.chain\\(masks\\)\\.chain\\(self\\.family\\.admitted_custody_edeps\\(\\)\\)\\.max\\(\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/owner/reads/pinned.rs"
-      ],
-      "require": {
-        "CO-EDEP keeps refusing registry-owner evidence before resolving the section": "(?s)report\\.observe_registry_cover\\(part\\.shard\\(\\)\\.0,\\s+cover\\)\\?;.*?let\\s+sections\\s+=\\s+part\\.index\\(source,\\s+\\&membership\\.section,\\s+\\&membership\\.range\\)\\.await\\?;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/fold-core/src/erasure/mask.rs"
       ],
       "require": {

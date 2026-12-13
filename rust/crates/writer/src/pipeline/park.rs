@@ -34,18 +34,8 @@ pub struct ColdParked {
 impl WriterCore {
     /// Returns the single writer's authority once home holds the full history for a park.
     pub(super) async fn prepare_park(&mut self) -> Result<AppendAuthority> {
-        if self.is_sharded() {
-            self.order_park().await?;
-        } else {
-            self.refresh().await?;
-        }
-        let writer_epoch = self.authority()?;
-        let head = self.state().transactions.head();
-        if !head.meta.placed_decide().held_by_home() || !head.catalog().shard_roots().is_empty() {
-            return Err(Anomaly::from_code(crate::errors::PARK_UNSETTLED,
-                "Parking waits until home holds every shard's history"));
-        }
-        Ok(writer_epoch)
+        self.refresh().await?;
+        self.authority()
     }
 }
 
@@ -66,7 +56,7 @@ impl SeatLifecycle<'_> {
     /// An end past the root, which an append that timed out yet reached a keeper causes, refuses
     /// `rtdb/park-tail-moving`: the fenced writer cannot fold it, so the database fails over instead.
     pub async fn park_cold(&mut self) -> Result<ColdParked> {
-        let merged_owners = self.database.is_sharded();
+        let merged_owners = false;
         let writer_epoch = match self.database.prepare_park().await {
             Ok(writer_epoch) => writer_epoch,
             Err(error) => return Err(self.tail_moving_or(error).await),

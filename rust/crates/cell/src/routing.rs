@@ -20,7 +20,6 @@ use crate::registers::Registers;
 
 pub use crate::rank::Candidate;
 
-pub mod seats;
 
 /// A name as the router resolved it: its pool, its database, and the members to try, best first.
 #[derive(Clone, Debug, PartialEq)]

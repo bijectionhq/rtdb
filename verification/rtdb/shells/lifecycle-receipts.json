@@ -142,18 +142,10 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/due_runner/node_executor.rs"
+        "rust/crates/cell/src/due_runner/firing.rs"
       ],
       "require": {
-        "the due runner uses the named Cell code when its extension is missing": "let extension = self\\.extension\\.ok_or_else\\(\\|\\| Anomaly::from_code\\(\\s*crate::errors::EXTENSION_UNSUPPORTED,[^)]*\\)\\)\\?;\\s*extension\\.fire\\(self, issuer, due\\)\\.await"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/host/src/database_runtime/placed_operator.rs"
-      ],
-      "require": {
-        "the host refuses an unknown operator extension family with the shared refusal": "let \\(family, bytes\\) = payload\\.parts\\(\\);\\s*if family != FAMILY \\{\\s*return Err\\(unsupported\\(\\)\\);\\s*\\}"
+        "the due runner uses the named Cell code when its extension is missing": "fn scope_extension_refused\\(\\) -> Anomaly \\{\\s*Anomaly::from_code\\(crate::errors::EXTENSION_UNSUPPORTED,"
       }
     }
   ]

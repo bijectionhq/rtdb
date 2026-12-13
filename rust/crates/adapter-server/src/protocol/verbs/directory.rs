@@ -55,7 +55,7 @@ pub(crate) fn sealed_change_page(
     }
     if request.owner_scoped {
         if !owner_change_evidence(page, through, request.through)
-            || (through == page.after && rtdb_adapter_api::evidence::certificate::idle_owner_page_time(page).is_none())
+            || through == page.after
         {
             return Err(invalid());
         }
@@ -64,12 +64,9 @@ pub(crate) fn sealed_change_page(
     if page.owner_complete_through.is_some() { return Err(invalid()); }
     if let Some(certificate) = &page.certificate {
         if certificate.version != through || page.sealed.is_some() || page.frame.is_some() || page.frame_sealed.is_some()
-            || page.placement_boundary && page.after.checked_add(1) != Some(through)
         {
             return Err(invalid());
         }
-    } else if page.placement_boundary {
-        return Err(invalid());
     } else if through > 0 {
         sealed(page.sealed.as_ref(), through)?;
         seal_kind(page.sealed.as_ref(), proto::SealKind::Exact)?;
@@ -79,21 +76,15 @@ pub(crate) fn sealed_change_page(
     change_groups(page, interests, through, false)
 }
 
-/// Owner pages carry their own proof of completeness or a dedicated boundary proof.
+/// Owner pages carry their own proof of completeness.
 pub(super) fn owner_change_evidence(
     page: &proto::RowChangePage, through: u64, limit: Option<u64>,
 ) -> bool {
-    let certified = if page.placement_boundary {
-        page.owner_complete_through.is_none()
-            && page.after.checked_add(1) == Some(through)
-            && page.certificate.as_ref().is_some_and(|certificate| certificate.version == through)
-    } else {
-        page.certificate.is_none() && page.owner_complete_through.as_ref().is_some_and(|progress| {
-            progress.version >= through && limit.is_none_or(|target| progress.version <= target)
-                && progress.certificate.as_ref().is_some_and(|proof| proof.version == progress.version)
-                && progress.time_micros.is_some() == progress.time_witness.is_some()
-        })
-    };
+    let certified = page.certificate.is_none() && page.owner_complete_through.as_ref().is_some_and(|progress| {
+        progress.version >= through && limit.is_none_or(|target| progress.version <= target)
+            && progress.certificate.as_ref().is_some_and(|proof| proof.version == progress.version)
+            && progress.time_micros.is_some() == progress.time_witness.is_some()
+    });
     certified && page.sealed.is_none() && page.frame.is_none() && page.frame_sealed.is_none()
         && page.range_completeness.is_empty()
 }
@@ -347,7 +338,7 @@ pub(crate) fn head_evidence(
         if let Some(Head::Refusal(refused)) = &evidence.head {
             if evidence.version != 0 || evidence.scope.is_some() || evidence.cut.is_some() || evidence.frame_digest.is_some()
                 || evidence.restorable_floor.is_some() || evidence.birth.is_some() || evidence.last_restore.is_some()
-                || evidence.incarnation_generation.is_some() || evidence.placed_from.is_some() || evidence.placement_mark.is_some()
+                || evidence.incarnation_generation.is_some()
                 || refused.reason.is_none()
                 || refused.effect() == proto::refusal::Effect::Unspecified
             { return Err(invalid()); }

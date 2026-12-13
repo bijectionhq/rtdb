@@ -83,9 +83,7 @@
         "rust/crates/adapter-server/src/protocol/seal_evidence.rs"
       ],
       "require": {
-        "custody checks the signed birth before opening its filter digest": "let\\s+birth\\s+=\\s+verify_fork_birth\\(evidence,\\s+verifier\\)\\?;\\s+let\\s+digest\\s+=\\s+birth\\.point\\(\\)\\.and_then\\(\\|point\\|\\s+point\\.filter\\)\\.ok_or\\(SealRefused::Malformed\\)\\?;\\s+let\\s+filter\\s+=\\s+ForkFilter::from_split_bytes\\(\\&opening\\.canonical_filter\\)\\.map_err\\(\\|_\\|\\s+SealRefused::Malformed\\)\\?;\\s+let\\s+salt\\s+=\\s+opening\\.salt\\.as_ref\\(\\)\\.try_into\\(\\)\\.map_err\\(\\|_\\|\\s+SealRefused::Malformed\\)\\?;\\s+let\\s+opening\\s+=\\s+ForkFilterOpening\\s+\\{\\s+filter,\\s+salt\\s+\\};\\s+if\\s+!opening\\.verifies\\(digest\\)\\.map_err\\(\\|_\\|\\s+SealRefused::Malformed\\)\\?\\s+\\{\\s+return\\s+Err\\(SealRefused::BadSignature\\);\\s+\\}\\s+Ok\\(opening\\.filter\\)",
-        "public birth evidence only copies the checked opening and seal": "header:\\s+frame\\.opening\\.header\\.encode\\(\\)\\?\\.into\\(\\),\\s+record_leaf:\\s+bytes::Bytes::copy_from_slice\\(\\&frame\\.opening\\.record_leaf\\),\\s+batch_index:\\s+frame\\.path\\.index,\\s+siblings:\\s+frame\\.path\\.siblings\\.iter\\(\\)\\.map\\(\\|value\\|\\s+bytes::Bytes::copy_from_slice\\(value\\)\\)\\.collect\\(\\),\\s+\\}\\)\\s+\\}\\s+pub\\s+fn\\s+created_birth\\(birth:\\s+\\&rtdb_log::sealed_frame::SealedBirth\\)\\s+\\->\\s+rtdb_value::error::Result<proto::CreatedBirthEvidence>\\s+\\{\\s+if\\s+!birth\\.is_created\\(\\)\\s+\\{\\s+return\\s+Err\\(rtdb_log::seal_pack::malformed\\(\\)\\);\\s+\\}\\s+Ok\\(proto::CreatedBirthEvidence\\s+\\{\\s+sealed:\\s+Some\\(seal_evidence\\(\\&birth\\.witness\\.genesis,\\s+birth\\.witness\\.seal\\.as_ref\\(\\),\\s+proto::SealKind::Exact\\)\\),\\s+frame:\\s+Some\\(frame_evidence\\(\\&birth\\.frame\\)\\?\\),\\s+\\}\\)\\s+\\}\\s+(?:///[^\\n]*\\n\\s*)*pub\\s+fn\\s+fork_birth\\(\\s*birth:\\s+\\&rtdb_log::sealed_frame::SealedBirth,\\s+verifier:\\s+Option<\\&'static\\s+dyn\\s+CutVerifier>,\\s*\\)\\s+\\->\\s+rtdb_value::error::Result<proto::ForkBirthEvidence>\\s+\\{\\s+let facts = verifier\\.map_or\\([^;]+;\\s+if\\s+birth\\.forked\\(facts\\)\\?\\.is_none\\(\\)\\s+\\{\\s+return\\s+Err\\(rtdb_log::seal_pack::malformed\\(\\)\\);\\s+\\}\\s+Ok\\(proto::ForkBirthEvidence\\s+\\{\\s+sealed:\\s+Some\\(seal_evidence\\(\\&birth\\.witness\\.genesis,\\s+birth\\.witness\\.seal\\.as_ref\\(\\),\\s+proto::SealKind::Exact\\)\\),\\s+frame:\\s+Some\\(frame_evidence\\(\\&birth\\.frame\\)\\?\\),\\s+parent_certificate:\\s+birth\\.parent_certificate\\.as_ref\\(\\)\\s+\\.map\\(\\|certificate\\|\\s+rtdb_adapter_api::evidence::certificate::encode_evidence\\(certificate,\\s+verifier\\)\\)\\.transpose\\(\\)\\?,\\s+\\}\\)\\s+\\}",
-        "custody verifies the singleton birth at the genesis position": "let\\s+batch\\s+=\\s+batch\\.ok_or\\(SealRefused::Malformed\\)\\?;\\s+if\\s+batch\\.last\\s+!=\\s+genesis\\.base\\s+\\|\\|\\s+batch\\.previous_last\\s+!=\\s+genesis\\.predecessor_end\\(\\)\\s+\\{\\s+return\\s+Err\\(SealRefused::Discontinuous\\);\\s+\\}\\s+let\\s+header\\s+=\\s+verify_frame\\(frame,\\s+sealed,\\s+genesis\\.base\\)\\?;\\s+let facts = verifier\\.map_or\\([^;]+;\\s+let\\s+birth\\s+=\\s+facts\\.birth\\(&header\\)\\.map_err\\(\\|error\\| frame_fact_error\\(error, SealRefused::Malformed\\)\\)\\?\\s*\\.and_then\\(Birth::forked\\)\\.ok_or\\(SealRefused::Malformed\\)\\?;\\s+if\\s+birth\\.child\\(\\)\\.0\\s+!=\\s+genesis\\.db\\.db\\.0\\.to_be_bytes\\(\\)\\s+\\{\\s+return\\s+Err\\(SealRefused::Discontinuous\\);\\s+\\}\\s+if\\s+let\\s+Some\\(certificate\\)\\s+=\\s+\\&evidence\\.parent_certificate\\s+\\{[\\s\\S]*?verify_fork_birth\\(evidence,\\s+birth\\.child\\(\\)\\.0,\\s+\\&mut state\\)[\\s\\S]*?\\}\\s+Ok\\(\\(birth,\\s+genesis\\)\\)"
+        "custody checks the signed birth before opening its filter digest": "let\\s+birth\\s+=\\s+verify_fork_birth\\(evidence,\\s+verifier\\)\\?;\\s+let\\s+digest\\s+=\\s+birth\\.point\\(\\)\\.and_then\\(\\|point\\|\\s+point\\.filter\\)\\.ok_or\\(SealRefused::Malformed\\)\\?;\\s+let\\s+filter\\s+=\\s+ForkFilter::from_split_bytes\\(\\&opening\\.canonical_filter\\)\\.map_err\\(\\|_\\|\\s+SealRefused::Malformed\\)\\?;\\s+let\\s+salt\\s+=\\s+opening\\.salt\\.as_ref\\(\\)\\.try_into\\(\\)\\.map_err\\(\\|_\\|\\s+SealRefused::Malformed\\)\\?;\\s+let\\s+opening\\s+=\\s+ForkFilterOpening\\s+\\{\\s+filter,\\s+salt\\s+\\};\\s+if\\s+!opening\\.verifies\\(digest\\)\\.map_err\\(\\|_\\|\\s+SealRefused::Malformed\\)\\?\\s+\\{\\s+return\\s+Err\\(SealRefused::BadSignature\\);\\s+\\}\\s+Ok\\(opening\\.filter\\)"
       }
     },
     {
@@ -143,8 +141,7 @@
         "rust/proto/rtdb.cell.v1.proto"
       ],
       "require": {
-        "fork and split wire messages reserve the clear filter fields": "message\\s+Forked\\s+\\{\\s+reserved\\s+5,\\s+6;\\s+reserved\\s+\"key_prefix\",\\s+\"key_range\";[\\s\\S]*?message\\s+SplitChild\\s+\\{\\s+reserved\\s+2,\\s+3;\\s+reserved\\s+\"key_prefix\",\\s+\"key_range\";[\\s\\S]*?bytes\\s+filter_digest\\s+=\\s+4;\\s+\\}",
-        "fork request reserves the retired filter fields and carries typed filter entries": "message\\s+ForkRequest\\s+\\{\\s+reserved\\s+1,\\s+3,\\s+4,\\s+9,\\s+10,\\s+12;\\s+reserved\\s+\"database_id\",\\s+\"child_name\",\\s+\"at\",\\s+\"key_prefix\",\\s+\"key_range\",\\s+\"key_ranges\";\\s+//\\s+32\\s+bytes\\.\\s+The\\s+first\\s+eight\\s+encode\\s+issuance\\s+time\\s+as\\s+big\\-endian\\s+Unix\\s+milliseconds\\s+\\(0\\s+through\\s+INT64_MAX\\)\\.\\s+//\\s+Choose\\s+the\\s+remaining\\s+24\\s+bytes\\s+uniquely\\s+for\\s+each\\s+request\\s+and\\s+reuse\\s+the\\s+whole\\s+key\\s+on\\s+replay\\s+and\\s+Attach\\.\\s+//\\s+The\\s+key\\s+expires\\s+24\\s+hours\\s+after\\s+issuance\\s+and\\s+issuance\\s+must\\s+be\\s+no\\s+later\\s+than\\s+witnessed\\s+Store\\s+time\\.\\s+bytes\\s+retry_key\\s+=\\s+2;\\s+LifecycleMode\\s+mode\\s+=\\s+5;\\s+rtdb\\.data\\.v1\\.Cut\\s+parent_cut\\s+=\\s+6;\\s+//\\s+Exact\\s+writer\\s+seal\\s+of\\s+an\\s+unplaced\\s+parent\\s+cut,\\s+with\\s+its\\s+segment\\s+genesis\\s+inline\\.\\s+rtdb\\.data\\.v1\\.SealEvidence\\s+parent_seal\\s+=\\s+7;\\s+bytes\\s+child_database_id\\s+=\\s+8;\\s+//\\s+Immutable\\s+byte\\s+key\\s+of\\s+the\\s+child\\.\\s+Empty\\s+selects\\s+the\\s+child\\s+database\\s+id\\.\\s+bytes\\s+feed_key\\s+=\\s+11;\\s+//\\s+Selects\\s+the\\s+inherited\\s+rows\\s+at\\s+parent_cut:\\s+a\\s+row\\s+is\\s+inherited\\s+when\\s+some\\s+//\\s+entry\\s+names\\s+its\\s+table,\\s+its\\s+selector\\s+admits\\s+the\\s+row's\\s+place,\\s+and\\s+its\\s+id\\s+//\\s+range,\\s+if\\s+any,\\s+holds\\s+the\\s+row's\\s+id\\.\\s+At\\s+most\\s+64\\s+entries,\\s+in\\s+any\\s+order;\\s+RTDB\\s+//\\s+keeps\\s+them\\s+in\\s+canonical\\s+sorted\\s+order\\.\\s+Entries\\s+of\\s+one\\s+table\\s+with\\s+the\\s+same\\s+//\\s+selector\\s+must\\s+carry\\s+id\\s+ranges\\s+that\\s+neither\\s+overlap\\s+nor\\s+touch;\\s+entries\\s+of\\s+//\\s+one\\s+table\\s+with\\s+different\\s+selectors\\s+must\\s+admit\\s+no\\s+common\\s+place\\.\\s+//\\s+Empty\\s+inherits\\s+the\\s+whole\\s+database\\.\\s+repeated\\s+ForkFilterEntry\\s+filter\\s+=\\s+13;\\s+//\\s+Full\\-coverage\\s+proof\\s+of\\s+the\\s+parent's\\s+database\\s+version\\s+in\\s+parent_cut\\.\\s+//\\s+Set\\s+exactly\\s+one\\s+of\\s+parent_seal\\s+and\\s+parent_certificate\\.\\s+rtdb\\.data\\.v1\\.CutCertificate\\s+parent_certificate\\s+=\\s+14;\\s+reserved\\s+15;\\s+reserved\\s+\"edep_stamp\";\\s+optional\\s+uint64\\s+custody_edep\\s+=\\s+16;\\s+\\}"
+        "fork and split wire messages reserve the clear filter fields": "message\\s+Forked\\s+\\{\\s+reserved\\s+5,\\s+6;\\s+reserved\\s+\"key_prefix\",\\s+\"key_range\";[\\s\\S]*?message\\s+SplitChild\\s+\\{\\s+reserved\\s+2,\\s+3;\\s+reserved\\s+\"key_prefix\",\\s+\"key_range\";[\\s\\S]*?bytes\\s+filter_digest\\s+=\\s+4;\\s+\\}"
       }
     },
     {
@@ -177,14 +174,6 @@
       ],
       "require": {
         "filtered birth materialization validates the entries and selects rows by table and key": "pub\\s+async\\s+fn\\s+filtered_fork_rows\\([\\s\\S]*?filter\\.check\\(\\)\\?;[\\s\\S]*?binary_cell\\(cells\\.get\\(\\\"_id\\\"\\)\\)\\.is_some_and\\(\\|key\\|\\s+filter\\.contains\\(table,\\s+key\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/adapter-server/src/cell/decode.rs"
-      ],
-      "require": {
-        "fork admission constructs the filter before returning the decoded order": "let filter = decode_fork_filter\\(&request\\.filter\\)\\?;\\s*let evidence = match \\(&request\\.parent_seal, &request\\.parent_certificate\\) \\{[\\s\\S]*?Ok\\(Self \\{\\s*child,\\s*parent,\\s*cut:\\s*TerminalCut\\s*\\{[^}]*\\},\\s*filter,"
       }
     },
     {
@@ -241,6 +230,38 @@
       ],
       "require": {
         "FORK_RANGE is declared rtdb/fork-range with kind Kind::Incorrect(IncorrectKind::Invalid)": "pub\\s+const\\s+FORK_RANGE:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb/fork\\-range\",\\s*Kind::Incorrect\\(IncorrectKind::Invalid\\),?\\s*\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/seal_evidence.rs"
+      ],
+      "require": {
+        "custody verifies the singleton birth at the genesis position": "(?s)pub fn verify_fork_birth_with_genesis\\(.*?let batch = batch\\.ok_or\\(SealRefused::Malformed\\)\\?;\\s*if batch\\.last != genesis\\.base \\|\\| batch\\.previous_last != genesis\\.predecessor_end\\(\\).*?let header = verify_frame\\(frame, sealed, genesis\\.base\\)\\?;.*?facts\\.birth\\(&header\\).*?and_then\\(Birth::forked\\).*?birth\\.child\\(\\)\\.0 != genesis\\.db\\.db\\.0\\.to_be_bytes\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/seal_evidence.rs"
+      ],
+      "require": {
+        "public birth evidence only copies the checked opening and seal": "(?s)pub fn fork_birth\\(.*?if birth\\.forked\\(facts\\)\\?\\.is_none\\(\\).*?Ok\\(proto::ForkBirthEvidence \\{\\s*sealed: Some\\(seal_evidence\\(&birth\\.witness\\.genesis, birth\\.witness\\.seal\\.as_ref\\(\\), proto::SealKind::Exact\\)\\),\\s*frame: Some\\(frame_evidence\\(&birth\\.frame\\)\\?\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/proto/rtdb.cell.v1.proto"
+      ],
+      "require": {
+        "fork request reserves the retired filter fields and carries typed filter entries": "(?s)message ForkRequest \\{\\s*reserved 1, 3, 4, 9, 10, 12;\\s*reserved \"database_id\", \"child_name\", \"at\", \"key_prefix\", \"key_range\", \"key_ranges\";[^}]*?repeated ForkFilterEntry filter = 13;\\s*(?://[^\\n]*\\n\\s*)?reserved 14;\\s*reserved \"parent_certificate\";"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/decode.rs"
+      ],
+      "require": {
+        "fork admission constructs the filter before returning the decoded order": "(?s)let filter = decode_fork_filter\\(&request\\.filter\\)\\?;.*?let evidence = ForkParentEvidence::LogSeal\\(writer\\.bytes\\(\\).ok_or_else\\(invalid\\)\\?\\);\\s*Ok\\(Self \\{\\s*child,\\s*parent,\\s*cut: TerminalCut \\{[^}]*\\},\\s*filter,"
       }
     }
   ]

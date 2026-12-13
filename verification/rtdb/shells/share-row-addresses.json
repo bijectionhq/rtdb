@@ -18,14 +18,6 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/outcome.rs"
-      ],
-      "require": {
-        "an encoded share carries its row addresses and a decoded one restores them (fd-cursor 394d9647cf, SHARD-v2 R61)": "row_addresses:\\s+tx\\.row_addresses\\(\\)\\.map\\(super::entry::owner_section\\)\\.transpose\\(\\)\\?,[\\s\\S]*?appended:\\s+super::entry::MetadataSections::of_owner_share\\(message\\.text_erase,\\s+message\\.row_addresses\\)\\?"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/transact/state.rs"
       ],
       "require": {

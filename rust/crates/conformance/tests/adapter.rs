@@ -118,7 +118,7 @@ async fn adapter_server() -> Result<()> {
                 target.clone(),
                 metadata.clone(),
                 &[case.feature()],
-                Some(&rtdb_shard_proof::PlacedCutVerifier),
+                None,
             )?;
             runner.require_revision(revision).await?;
             case.run(&mut runner, &fixture.pool).await
@@ -182,7 +182,7 @@ async fn adapter_server() -> Result<()> {
                 target.clone(),
                 metadata.clone(),
                 vector.features,
-                Some(&rtdb_shard_proof::PlacedCutVerifier),
+                None,
             )?;
             runner.require_revision(revision).await?;
             runner.serving_epoch(&fixture.pool).await?;

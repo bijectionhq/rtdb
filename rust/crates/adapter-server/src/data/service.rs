@@ -430,9 +430,9 @@ impl DataService {
         if let Some(requested) = &body.database_id {
             crate::protocol::database::admit(call.database_id(), requested).map_err(refused)?;
         }
-        let (cell, owner_hint) = run(&admitted, call.place_row(&table, &body.key), RefusalEffect::NotApplied).await?.map_err(refused)?;
+        let cell = run(&admitted, call.place_row(&table, &body.key), RefusalEffect::NotApplied).await?.map_err(refused)?;
         self.check(&admitted, call.database(), RefusalEffect::NotApplied)?;
-        Ok(Response::new(place_reply(cell, owner_hint)))
+        Ok(Response::new(place_reply(cell)))
     }
 
     async fn place_census(&self, request: Request<proto::PlaceCensusRequest>) -> Result<Response<proto::PlaceCensusReply>, Status> {
@@ -484,7 +484,7 @@ impl DataService {
             Some(place_census_request::Start::At(at)) => Start::At(at),
             Some(place_census_request::Start::Continuation(token)) => Start::Resume(token.to_vec()),
         };
-        let (ObservedPage { page, custody_edep, placed }, delivery) = run(&admitted, call.place_census(table, start, limit, body.pin_id, report), RefusalEffect::NotApplied)
+        let (ObservedPage { page, custody_edep }, delivery) = run(&admitted, call.place_census(table, start, limit, body.pin_id, report), RefusalEffect::NotApplied)
             .await?.map_err(refused)?;
         let grant = read_grant(&admitted, delivery.as_ref()).await?;
         self.check_read(&admitted, call.database())?;
@@ -499,7 +499,7 @@ impl DataService {
             cut: Some(proto::Cut { database_id: to_wire(database), position: page.cut.basis.position(), time_micros: Some(page.cut.system_time.0) }),
             places: page.places.into_iter().map(Into::into).collect(), next,
             range_witness,
-            edep_evidence: edep::encode(custody_edep, edep::Opening::from_placed(placed), self.cut_verifier()).map_err(member_edep_status)?,
+            edep_evidence: edep::encode(custody_edep, edep::Opening::SingleLog, self.cut_verifier()).map_err(member_edep_status)?,
         });
         let cutoff = if admitted.routed_delivery() {
             let cutoff = routed_answer_cutoff(grant.transport().transport_deadline(), true,
@@ -1427,13 +1427,13 @@ fn place_right(table: &rtdb_typed::model::TableName, key: &[u8], visibility: &De
     }
 }
 
-fn place_reply(cell: Cell, owner_hint: u32) -> proto::PlaceReply {
+fn place_reply(cell: Cell) -> proto::PlaceReply {
     let unit_prefix = verbs::advertises_home_unit_prefix().then(|| Cell::unit_prefix(cell));
     let cell = match cell {
         Cell::Home => None,
         Cell::At(cell) => Some(cell),
     };
-    proto::PlaceReply { cell, owner_hint, unit_prefix }
+    proto::PlaceReply { cell, unit_prefix }
 }
 
 /// The answer to a path this service does not serve.
@@ -1846,15 +1846,15 @@ mod tests {
     fn place_reply_unit_prefix_is_the_cell_or_the_home_prefix() {
         use rtdb_value::unit_digest::HOME_UNIT_PREFIX;
 
-        for (cell, owner, expected_cell, expected_prefix) in [
-            (Cell::Home, 0, None, HOME_UNIT_PREFIX),
-            (Cell::At(0), 1, Some(0), 0),
-            (Cell::At(7), 2, Some(7), 7),
-            (Cell::At(u64::MAX), 3, Some(u64::MAX), u64::MAX),
+        for (cell, expected_cell, expected_prefix) in [
+            (Cell::Home, None, HOME_UNIT_PREFIX),
+            (Cell::At(0), Some(0), 0),
+            (Cell::At(7), Some(7), 7),
+            (Cell::At(u64::MAX), Some(u64::MAX), u64::MAX),
         ] {
-            let reply = place_reply(cell, owner);
+            let reply = place_reply(cell);
             let decoded = proto::PlaceReply::decode(reply.encode_to_vec().as_slice()).unwrap();
-            assert_eq!((decoded.cell, decoded.owner_hint, decoded.unit_prefix), (expected_cell, owner, Some(expected_prefix)));
+            assert_eq!((decoded.cell, decoded.unit_prefix), (expected_cell, Some(expected_prefix)));
         }
     }
 

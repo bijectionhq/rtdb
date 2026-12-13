@@ -21,14 +21,6 @@ use rtdb_value::{
 
 use crate::replay::{Committed, ReplayError};
 
-#[async_trait::async_trait]
-pub trait ReplayHandover: Send + Sync {
-    fn replay_selector(&self) -> Option<std::sync::Arc<dyn crate::replay::SelectPlacedReplay>>;
-
-    async fn resume(
-        &self, log: &mut SegmentLog, catalogs: &Catalogs, retention: Duration, at: Lsn, through: Lsn, kind: rtdb_log::segment_log::ExtensionKind, prefix: Committed,
-    ) -> std::result::Result<Committed, ReplayError>;
-}
 
 /// Passive replay fold for a single database, owned by a `Replica` while
 /// following and moved into `Writer::open` on promotion.
@@ -38,7 +30,6 @@ pub struct Follower {
     receipt_retention: Duration,
     committed: Option<Committed>,
     regressed: Option<Anomaly>,
-    handover: Option<std::sync::Arc<dyn ReplayHandover>>,
 }
 
 impl Follower {
@@ -50,7 +41,6 @@ impl Follower {
             receipt_retention,
             committed: None,
             regressed: None,
-            handover: None,
         }
     }
 
@@ -68,7 +58,6 @@ impl Follower {
             receipt_retention,
             committed: Some(committed),
             regressed: None,
-            handover: None,
         }
     }
 
@@ -83,24 +72,8 @@ impl Follower {
         Ok(Self::from_committed(committed, db_log, catalogs, receipt_retention))
     }
 
-    pub fn with_handover(mut self, handover: std::sync::Arc<dyn ReplayHandover>) -> Self {
-        self.handover = Some(handover);
-        self
-    }
 
-    fn replay_selector(&self) -> Option<std::sync::Arc<dyn crate::replay::SelectPlacedReplay>> {
-        self.handover.as_deref().and_then(ReplayHandover::replay_selector)
-    }
 
-    async fn resume_extension(
-        &mut self, result: std::result::Result<Committed, ReplayError>,
-    ) -> std::result::Result<Committed, ReplayError> {
-        match (result, &self.handover) {
-            (Err(ReplayError::Extension { at, through, kind, resume }), Some(handover)) =>
-                handover.resume(&mut self.db_log, &self.catalogs, self.receipt_retention, at, through, kind, *resume).await,
-            (result, _) => result,
-        }
-    }
 
     /// Advances the follower to the current log head.
     ///
@@ -112,8 +85,7 @@ impl Follower {
             return Ok(self.committed.as_ref().expect("checked above"));
         }
         let previous = self.committed.take();
-        let result = Committed::read_head(&self.db_log, &self.catalogs, self.receipt_retention, previous, self.replay_selector()).await;
-        let result = self.resume_extension(result).await;
+        let result = Committed::read_head(&self.db_log, &self.catalogs, self.receipt_retention, previous).await;
         self.finish_step(result)
     }
 
@@ -121,8 +93,7 @@ impl Follower {
     pub async fn catch_up_to(&mut self, end: Lsn) -> Result<&Committed> {
         self.require_clear()?;
         let previous = self.committed.take();
-        let result = Committed::read_through(&self.db_log, &self.catalogs, self.receipt_retention, end, previous, self.replay_selector()).await;
-        let result = self.resume_extension(result).await;
+        let result = Committed::read_through(&self.db_log, &self.catalogs, self.receipt_retention, end, previous).await;
         self.finish_step(result)
     }
 

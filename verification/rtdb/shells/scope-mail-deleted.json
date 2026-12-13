@@ -10,18 +10,6 @@
     },
     {
       "paths": [
-        "rust/proto/rtdb.shard.placed.proto"
-      ],
-      "forbid": {
-        "D4 retired scope mail has no RPC declaration": "^\\s*rpc\\s+Scope(?:Work|Done)\\("
-      },
-      "require": {
-        "D4 both retired RPC names remain reserved": "// rpc ScopeWork and rpc ScopeDone \\(R87 C\\.11 D4\\) are retired: reserved, never to be reused\\.",
-        "D4 the five retained protobuf messages contain only reserved numbers and names": "(?=(?:[\\s\\S]*?message Scope(?:Job(?:Report)?|Work(?:Request|Reply)|DoneRequest) \\{\\s*reserved [^;]+;\\s*reserved \\\"[^;]+;\\s*\\}){5})"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell/src/due_runner.rs"
       ],
       "require": {

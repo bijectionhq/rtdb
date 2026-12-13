@@ -1,7 +1,5 @@
 #![recursion_limit = "256"]
 
-#[cfg(feature = "shard")]
-use rtdb_shard::WriterShards as _;
 use rtdb_cell::seat::Seat;
 use rtdb_database::serving::{HostedDatabase, WriterWorkGate};
 mod fixtures;
@@ -1861,10 +1859,6 @@ async fn typed_fuse_resumes_the_two_section_rankings_at_their_shared_cut() {
 }
 
 #[tokio::test]
-#[cfg(feature = "shard")]
-async fn sharded_typed_fuse_resumes_from_its_owner_at_the_retained_cut() {
-    fuse_resumes_the_two_section_rankings(true).await;
-}
 
 async fn fuse_resumes_the_two_section_rankings(sharded: bool) {
     use rtdb_adapter_api::typed::{ranked_cursor, ranked_cursor_to_wire};
@@ -1905,14 +1899,6 @@ async fn fuse_resumes_the_two_section_rankings(sharded: bool) {
     let both = submit_typed!(&writer, epoch, 1, vec![vector(b"a", b"west", [0.0, 1.0]), vector(b"b", b"east", [1.0, 0.0])]);
     clock.fetch_add(61_000_000, Ordering::SeqCst);
     assert!(writer.flush().await.unwrap().is_some());
-    #[cfg(feature = "shard")]
-    if sharded {
-        use rtdb_format::log_record::shard::{PlaceRange, ShardId};
-        writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
-        writer.split_shard(ShardId::HOME, ShardId(1), vec![
-            PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) },
-        ]).await.unwrap();
-    }
     let epoch = writer.adapter_writer().await.unwrap().epoch;
     submit_typed!(&writer, epoch, 2, vec![Mutation::Delete { table: notes(), place: b"west".to_vec(), id: b"a".to_vec() }]);
     let driver = HostedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(writer)), Arc::clone(&cell.memory));

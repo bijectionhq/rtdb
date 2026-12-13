@@ -5,9 +5,9 @@
         "rust/crates/history/src/merkle.rs"
       ],
       "require": {
-        "a range proof verifies only when the recomputed root is the committed root, the run lies inside the committed size and every proof hash is used (R79 §3.3)": "if\\s+n\\s+==\\s+0\\s+\\|\\|\\s+end\\s+>\\s+tree\\.size\\s+\\|\\|\\s+tree\\.size\\s+>\\s+MAX_LEAVES\\s+\\{\\s*return\\s+false;\\s*\\}[\\s\\S]*?computed\\s+==\\s+Some\\(tree\\.root\\)\\s+\\&\\&\\s+left\\.next\\(\\)\\.is_none\\(\\)\\s+\\&\\&\\s+right\\.next\\(\\)\\.is_none\\(\\)",
-        "a leaf and a node hash under distinct prefixes (R79 §3.1)": "hash\\.update\\(\\[0x00\\]\\);\\s*hash\\.update\\(domain\\);[\\s\\S]*?hash\\.update\\(\\[0x01\\]\\);\\s*hash\\.update\\(left\\);\\s*hash\\.update\\(right\\);",
-        "the trail's peaks merge once per trailing set bit of its size (R79 §3.1)": "for\\s+_\\s+in\\s+0\\.\\.self\\.size\\.trailing_ones\\(\\)\\s+\\{"
+        "a range proof verifies only when the recomputed root is the committed root, the run lies inside the committed size and every proof hash is used (R79 \u00a73.3)": "if\\s+n\\s+==\\s+0\\s+\\|\\|\\s+end\\s+>\\s+tree\\.size\\s+\\|\\|\\s+tree\\.size\\s+>\\s+MAX_LEAVES\\s+\\{\\s*return\\s+false;\\s*\\}[\\s\\S]*?computed\\s+==\\s+Some\\(tree\\.root\\)\\s+\\&\\&\\s+left\\.next\\(\\)\\.is_none\\(\\)\\s+\\&\\&\\s+right\\.next\\(\\)\\.is_none\\(\\)",
+        "a leaf and a node hash under distinct prefixes (R79 \u00a73.1)": "hash\\.update\\(\\[0x00\\]\\);\\s*hash\\.update\\(domain\\);[\\s\\S]*?hash\\.update\\(\\[0x01\\]\\);\\s*hash\\.update\\(left\\);\\s*hash\\.update\\(right\\);",
+        "the trail's peaks merge once per trailing set bit of its size (R79 \u00a73.1)": "for\\s+_\\s+in\\s+0\\.\\.self\\.size\\.trailing_ones\\(\\)\\s+\\{"
       }
     },
     {
@@ -15,8 +15,8 @@
         "rust/crates/history/src/mark_fold.rs"
       ],
       "require": {
-        "a fold decodes only its one encoding: peaks matching the trail's size and no trailing byte (R79 §3.1, CR6)": "let\\s+trail\\s+=\\s+Peaks::from_parts\\(peaks,\\s+trail_size\\)\\?;[\\s\\S]*?cursor\\.is_empty\\(\\)\\.then_some\\(Self\\s+\\{",
-        "a Mark's digest is the domain-separated hash of its fold's canonical bytes (R79 §3.1)": "pub\\s+fn\\s+digest\\(\\&self\\)\\s+\\->\\s+\\[u8;\\s+32\\]\\s+\\{\\s*mark_fold_digest\\(\\&self\\.encode\\(\\)\\)"
+        "a fold decodes only its one encoding: peaks matching the trail's size and no trailing byte (R79 \u00a73.1, CR6)": "let\\s+trail\\s+=\\s+Peaks::from_parts\\(peaks,\\s+trail_size\\)\\?;[\\s\\S]*?cursor\\.is_empty\\(\\)\\.then_some\\(Self\\s+\\{",
+        "a Mark's digest is the domain-separated hash of its fold's canonical bytes (R79 \u00a73.1)": "pub\\s+fn\\s+digest\\(\\&self\\)\\s+\\->\\s+\\[u8;\\s+32\\]\\s+\\{\\s*mark_fold_digest\\(\\&self\\.encode\\(\\)\\)"
       }
     },
     {
@@ -24,15 +24,7 @@
         "rust/crates/history/src/frame_header.rs"
       ],
       "require": {
-        "the variant byte carries PLACED only for continuing placed frames and the critical successor genesis (R79 revised §3.1)": "\\[GENESIS\\]\\s+=>\\s+\\(false,\\s+false,\\s+false\\),\\s*\\[CONTINUING\\]\\s+=>\\s+\\(true,\\s+false,\\s+false\\),\\s*\\[variant\\] if variant == GENESIS \\| PLACED => \\(false, true, false\\),\\s*\\[variant\\]\\s+if\\s+variant\\s+==\\s+CONTINUING\\s+\\|\\s+PLACED\\s+=>\\s+\\(true,\\s+true,\\s+false\\),"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard-proof/src/frame/codec.rs"
-      ],
-      "require": {
-        "a header carries at most one commitment, and a restore commitment only untimed (R79 §3.1)": "let\\s+commitment\\s+=\\s+match\\s+bytes\\.split_first\\(\\)\\s+\\{\\s+None\\s+=>\\s+None,\\s+Some\\(\\(\\&RESTORE,\\s+digest\\)\\)\\s+if\\s+time\\s+==\\s+PlacedTime::Untimed\\s+=>\\s+Some\\(PlacedCommitment::Restore\\(digest\\.try_into\\(\\)\\.map_err\\(\\|_\\|\\s+malformed\\(\\)\\)\\?\\)\\),\\s+Some\\(\\(\\&kind,\\s+digest\\)\\)\\s+if\\s+matches!\\(kind,\\s+MARK\\s+\\|\\s+XACT\\)\\s+=>\\s+Some\\(PlacedCommitment::Control\\(ControlCommitment\\s+\\{\\s+kind:\\s+if\\s+kind\\s+==\\s+MARK\\s+\\{\\s+ControlKind::Mark\\s+\\}\\s+else\\s+\\{\\s+ControlKind::Xact\\s+\\},\\s+digest:\\s+digest\\.try_into\\(\\)\\.map_err\\(\\|_\\|\\s+malformed\\(\\)\\)\\?,\\s+\\}\\)\\),\\s+_\\s+=>\\s+return\\s+Err\\(malformed\\(\\)\\),\\s+\\};"
+        "the variant byte carries PLACED only for continuing placed frames and the critical successor genesis (R79 revised \u00a73.1)": "\\[GENESIS\\]\\s+=>\\s+\\(false,\\s+false,\\s+false\\),\\s*\\[CONTINUING\\]\\s+=>\\s+\\(true,\\s+false,\\s+false\\),\\s*\\[variant\\] if variant == GENESIS \\| PLACED => \\(false, true, false\\),\\s*\\[variant\\]\\s+if\\s+variant\\s+==\\s+CONTINUING\\s+\\|\\s+PLACED\\s+=>\\s+\\(true,\\s+true,\\s+false\\),"
       }
     }
   ]

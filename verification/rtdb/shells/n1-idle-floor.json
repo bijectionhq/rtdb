@@ -2,11 +2,13 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs"
+        "rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs",
+        "rust/crates/writer/src/pipeline/tests.rs"
       ],
       "require": {
         "An idle time witness comes from a committed checkpointed Beacon": "if !partial && after >= limit && top > after \\{\\s*let checkpoint = self\\.idle_time_checkpoint\\(\\)\\.await\\?;\\s*self\\.latest_home_certificate_frame\\(home, top, limit\\.max\\(after\\)\\.max\\(marker\\), checkpoint\\)\\s*\\.await\\?\\.filter\\(\\|frame\\| frame\\.opening\\.header\\.idle_witness\\(\\)\\.zip\\(home\\.meta\\.witnessed_lo\\(\\)\\)\\s*\\.is_some_and\\(\\|\\(sealed, folded\\)\\| sealed <= folded\\)\\)",
-        "A timed witness has its own time or a checkpointed Beacon and lies outside undone history": "let idle = idle_through\\.is_some_and\\(\\|checkpoint\\| at <= checkpoint\\)\\s*&& frame\\.frame\\.opening\\.header\\.idle_witness\\(\\)\\.is_some\\(\\);\\s*if \\(time\\.is_none\\(\\) && !idle\\) \\|\\| home\\.meta\\.undone_restore\\(version\\.0\\)\\.is_some\\(\\) \\{ continue; \\}"
+        "A timed witness has its own time or a checkpointed Beacon and lies outside undone history": "let idle = idle_through\\.is_some_and\\(\\|checkpoint\\| at <= checkpoint\\)\\s*&& frame\\.frame\\.opening\\.header\\.idle_witness\\(\\)\\.is_some\\(\\);\\s*if \\(time\\.is_none\\(\\) && !idle\\) \\|\\| home\\.meta\\.undone_restore\\(version\\.0\\)\\.is_some\\(\\) \\{ continue; \\}",
+        "The two-restore regression opens the signed frame ten and the verified time": "a_page_between_two_restores_uses_frame_ten_for_owner_time"
       }
     },
     {
@@ -22,7 +24,7 @@
         "rust/crates/writer/src/speculation.rs"
       ],
       "require": {
-        "A later grant includes the durable folded HeadWitness": "\\(predecessor\\.basis\\.position\\(\\) > 0\\)\\.then_some\\(predecessor\\.system_time\\)\\.max\\(mark_floor\\)\\.max\\(meta\\.witnessed_lo\\(\\)\\)"
+        "A later grant includes the durable folded HeadWitness": "\\(predecessor\\.basis\\.position\\(\\) > 0\\)\\.then_some\\(predecessor\\.system_time\\)\\.max\\(meta\\.witnessed_lo\\(\\)\\)"
       }
     },
     {
@@ -75,7 +77,7 @@
         "rust/crates/cell/src/head_access.rs"
       ],
       "require": {
-        "The checked archive gates idle time before requesting a remote Beacon": "if archive\\.terminal \\|\\| after < archive\\.home\\.cut\\(\\)\\.basis\\.version\\(\\) \\|\\| after > archive\\.applied \\|\\| through <= archive\\.applied\\s*\\|\\| archive\\.home\\.placed_from\\(\\)\\.is_some\\(\\)\\s*\\{\\s*return Ok\\(false\\);[\\s\\S]*?seats\\.pool\\(\\)\\.as_str\\(\\) == pool[\\s\\S]*?seats\\.held\\(Db\\(database\\)\\)[\\s\\S]*?seat\\.advance_idle_owner_time\\(after, through\\)\\.await\\?\\.is_some\\(\\)[\\s\\S]*?let Some\\(beacon\\) = &archive\\.idle_beacon else \\{ return Ok\\(false\\); \\};[\\s\\S]*?if !matches!\\(observed\\.value, Head::Hot \\{ \\.\\. \\}\\) \\{\\s*return Ok\\(false\\);\\s*\\}\\s*Ok\\(beacon\\.request\\(DatabaseId::from\\(database\\), through\\)\\.await\\? > archive\\.applied\\)"
+        "The checked archive gates idle time before requesting a remote Beacon": "if archive\\.terminal \\|\\| after < archive\\.home\\.cut\\(\\)\\.basis\\.version\\(\\) \\|\\| after > archive\\.applied \\|\\| through <= archive\\.applied\\s*\\{\\s*return Ok\\(false\\);[\\s\\S]*?seats\\.pool\\(\\)\\.as_str\\(\\) == pool[\\s\\S]*?seats\\.held\\(Db\\(database\\)\\)[\\s\\S]*?seat\\.advance_idle_owner_time\\(after, through\\)\\.await\\?\\.is_some\\(\\)[\\s\\S]*?let Some\\(beacon\\) = &archive\\.idle_beacon else \\{ return Ok\\(false\\); \\};[\\s\\S]*?if !matches!\\(observed\\.value, Head::Hot \\{ \\.\\. \\}\\) \\{\\s*return Ok\\(false\\);\\s*\\}\\s*Ok\\(beacon\\.request\\(DatabaseId::from\\(database\\), through\\)\\.await\\? > archive\\.applied\\)"
       },
       "forbid": {
         "The idle Beacon has no legacy follower Home port": "\\b(?:FollowerHome|owner_time_home)\\b"
@@ -98,9 +100,9 @@
         "rust/crates/cell/src/peer/idle_owner.rs"
       ],
       "require": {
-        "The authenticated opening keeps the original ALPN and JSON fields": "const IDLE_OWNER_ALPN: &str = \"rtdb-shard/1\";[\\s\\S]*?#\\[serde\\(deny_unknown_fields\\)\\]\\s*struct OwnerOpen \\{\\s*db_id: DatabaseId,\\s*shard: Option<u32>,\\s*\\}[\\s\\S]*?OwnerOpen \\{ db_id, shard: None \\}[\\s\\S]*?dial_alpn\\(addr, IDLE_OWNER_ALPN\\)\\.await\\?;\\s*if peer\\.role != PoolRole::Member \\|\\| peer\\.scope\\.pool\\(\\) != pool\\.as_str\\(\\)[\\s\\S]*?self\\.open\\(stream, addr, IDLE_OWNER_ALPN, &opening\\)\\.await",
-        "An unseated same-pool caller reaches only a held seat unless a placed endpoint takes precedence": "if peer\\.role == PoolRole::Member && !self\\.admits_member\\(peer\\)\\.await\\? \\{\\s*return Err\\(super::open_forbidden\\(\\)\\);\\s*\\}\\s*if shard\\.is_none\\(\\) && peer\\.scope\\.pool\\(\\) == self\\.node\\.pool\\(\\)\\.as_str\\(\\) && !self\\.has_endpoint\\(db_id\\)\\s*&& let Some\\(seat\\) = self\\.node\\.seats\\(\\)\\.held\\(Db\\(db_id\\.uuid\\(\\)\\)\\)\\s*\\{\\s*return Ok\\(Box::new\\(IdleOwnerSession\\(seat\\)\\)\\);",
-        "The base peer session refuses non-Mark paths and encodes the seat reply in-band": "if request\\.uri\\(\\)\\.path\\(\\) != IDLE_OWNER_TIME_PATH \\{\\s*return Box::pin\\(async \\{ Ok\\(Status::permission_denied\\(\"This Home serves owner time\"\\)\\.into_http\\(\\)\\) \\}\\);[\\s\\S]*?match seat\\.advance_idle_owner_time\\(Version\\(0\\), through\\)\\.await \\{\\s*Ok\\(w\\) => MarkReply \\{ w: w\\.map_or\\(0, \\|version\\| version\\.0\\), error: None \\},\\s*Err\\(error\\) => MarkReply \\{ w: 0, error: Some\\(encode_anomaly\\(&error\\)\\) \\}"
+        "The authenticated opening keeps the original ALPN and JSON fields": "const IDLE_OWNER_ALPN: &str = \"rtdb-shard/1\";[\\s\\S]*?#\\[serde\\(deny_unknown_fields\\)\\]\\s*(?:pub\\(super\\) )?struct OwnerOpen \\{\\s*db_id: DatabaseId,\\s*shard: Option<u32>,\\s*\\}[\\s\\S]*?OwnerOpen \\{ db_id, shard: None \\}[\\s\\S]*?dial_alpn\\(addr, IDLE_OWNER_ALPN\\)\\.await\\?;\\s*if peer\\.role != PoolRole::Member \\|\\| peer\\.scope\\.pool\\(\\) != pool\\.as_str\\(\\)[\\s\\S]*?self\\.open\\(stream, addr, IDLE_OWNER_ALPN, &opening\\)\\.await",
+        "The base peer session refuses non-Mark paths and encodes the seat reply in-band": "if request\\.uri\\(\\)\\.path\\(\\) != IDLE_OWNER_TIME_PATH \\{\\s*return Box::pin\\(async \\{ Ok\\(non_mark_refusal\\(\\)\\.into_http\\(\\)\\) \\}\\);[\\s\\S]*?match seat\\.advance_idle_owner_time\\(Version\\(0\\), through\\)\\.await \\{\\s*Ok\\(w\\) => MarkReply \\{ w: w\\.map_or\\(0, \\|version\\| version\\.0\\), error: None \\},\\s*Err\\(error\\) => MarkReply \\{ w: 0, error: Some\\(encode_anomaly\\(&error\\)\\) \\}[\\s\\S]*?fn non_mark_refusal\\(\\) -> Status \\{\\s*Status::permission_denied\\(\"This Home serves owner time\"\\)",
+        "An unseated same-pool caller must find a held seat after the live member check": "if !admits_idle_owner\\(own, peer, &opening\\) \\{\\s*return Err\\(super::open_forbidden\\(\\)\\);\\s*\\}\\s*if peer\\.role == PoolRole::Member && !self\\.0\\.admits_pool_node\\(peer\\)\\.await\\? \\{\\s*return Err\\(super::open_forbidden\\(\\)\\);\\s*\\}\\s*self\\.0\\.seats\\(\\)\\.held\\(Db\\(opening\\.db_id\\.uuid\\(\\)\\)\\)\\.map\\(IdleOwnerSession\\)\\.ok_or_else\\(owner_unavailable\\)[\\s\\S]*?own\\.is_data\\(\\) && peer\\.scope\\.same_pool\\(own\\) && opening\\.shard\\.is_none\\(\\)"
       }
     },
     {
@@ -108,7 +110,7 @@
         "rust/crates/host/src/process.rs"
       ],
       "require": {
-        "The node installs the owner-time client and protocol independently of the placed extension": "let beacon = Arc::new\\(RemoteIdleBeacon::new\\(route, dial\\)\\);\\s*if let Some\\(extension\\) = &mut extension \\{\\s*extension\\.attach_readers\\([^;]+;\\s*\\}\\s*let reader = SealedChangesReader::new\\([^;]+\\.with_idle_beacon\\(beacon\\);\\s*settings\\.heads\\.attach_sealed_changes_reader\\(reader\\);[\\s\\S]*?let mut peers = match extension \\{[\\s\\S]*?None => database_runtime::PeerServices::default\\(\\),\\s*\\};\\s*peers\\.protocols\\.push\\(Arc::new\\(IdleOwnerProtocol::new\\(Arc::clone\\(&agent\\), peers\\.placed\\)\\)\\);[\\s\\S]*?extension_protocols: peers\\.protocols"
+        "The node installs the owner-time client and protocol": "let beacon = Arc::new\\(RemoteIdleBeacon::new\\(route, dial\\)\\);\\s*let reader = SealedChangesReader::new\\(pool\\.clone\\(\\), databases\\.opener\\(\\)\\.clone\\(\\)\\)\\.with_idle_beacon\\(beacon\\);\\s*settings\\.heads\\.attach_sealed_changes_reader\\(reader\\);[\\s\\S]*?extension_protocols: vec!\\[Arc::new\\(IdleOwnerProtocol::new\\(Arc::clone\\(&agent\\)\\)\\)\\]"
       }
     },
     {
@@ -132,7 +134,7 @@
         "rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs"
       ],
       "require": {
-        "A live owner refreshes its archive only on eligible idle advance": "if !partial && snapshot\\.seat\\.shard == ShardId::HOME\\s*&& self\\.heads\\.access\\.advance_idle_owner_time\\([\\s\\S]*?\\{\\s*return self\\.capture\\(after\\)\\.await;"
+        "A live owner refreshes its archive only on eligible idle advance": "if !partial\\s*&& self\\.heads\\.access\\.advance_idle_owner_time\\([\\s\\S]*?\\{\\s*return self\\.capture\\(after\\)\\.await;"
       }
     },
     {
@@ -140,7 +142,15 @@
         "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs"
       ],
       "require": {
-        "A unary owner refreshes its archive after eligible idle advance": "if owner\\.hint\\.is_none_or\\(\\|hint\\| hint == ShardId::HOME\\)\\s*&& self\\.heads\\.access\\.advance_idle_owner_time\\(pool, &archive, after, target\\)\\.await\\.map_err\\(archive_refusal\\)\\?\\s*\\{\\s*archive = self\\.heads\\.access\\.open_owner_archive\\(reader, pool, id\\).await"
+        "A unary owner refreshes its archive after eligible idle advance": "if owner\\.hint\\.is_none_or\\(\\|hint\\| hint == rtdb_history::certificate::SINGLE_LOG_TILE\\.shard\\)\\s*&& self\\.heads\\.access\\.advance_idle_owner_time\\(pool, &archive, after, target\\)\\.await\\.map_err\\(archive_refusal\\)\\?\\s*\\{\\s*archive = self\\.heads\\.access\\.open_owner_archive\\(reader, pool, id\\).await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/peer.rs"
+      ],
+      "require": {
+        "The shared peer listener checks the base idle-owner certificate scope": "fn the_shared_listener_admits_only_same_pool_unseated_idle_owner_callers\\([\\s\\S]*?assert!\\(idle_owner::admits_idle_owner\\(&own, &follower, &open\\(None\\)\\)\\);[\\s\\S]*?assert!\\(!idle_owner::admits_idle_owner\\(&own, &certified\\(\"pool-b\"\\), &open\\(None\\)\\)\\);"
       }
     }
   ]

@@ -6,8 +6,6 @@ use rtdb_format::log_record::shard::{PlaceRange, ShardId};
 use rtdb_adapter_api::evidence::certificate::ClientState;
 use rtdb_history::certificate::{ReadKind, Verdict};
 use rtdb_net::Network;
-#[cfg(feature = "shard")]
-use rtdb_shard::WriterShards as _;
 use rtdb_trust::{
     capability::{Chain, Coverage, Leaf, PoolRoots, PoolSigner, RootCeiling, RootRef, RootRule, RootSet, RootTransition},
     rights::{Right, RightSet},
@@ -102,8 +100,6 @@ impl ScanFixture {
         let database = uuid::Uuid::from_bytes(TENANT.0);
         cell.create(database).await;
         let writer = cell.writer(database, 1).await;
-        #[cfg(feature = "shard")]
-        writer.start_shards_with(NonZeroU32::new(shards).unwrap()).await.unwrap();
         let epoch = writer.adapter_writer().await.unwrap().epoch;
         let definition = TableDef {
             table: TableName::new("public", "scan_rows").unwrap(), columns: vec![], indexes: vec![],
@@ -114,10 +110,6 @@ impl ScanFixture {
                 ops, guards: vec![], alternative: None, within: None }, SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(),
         );
         send(1, vec![Mutation::Define(definition.clone())]).await.unwrap();
-        #[cfg(feature = "shard")]
-        if shards > 1 {
-            writer.split_shard(ShardId::HOME, ShardId(1), vec![PlaceRange::of_cells(1 << 62, 1 << 63)]).await.unwrap();
-        }
         for number in 0..24 {
             send(2 + number, vec![Mutation::Put {
                 table: definition.table.clone(),
@@ -203,51 +195,8 @@ fn scan_certificate(page: &proto::ReadPage) -> &proto::CutCertificate {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[cfg(feature = "shard")]
-async fn strict_scan_across_two_owners_verifies_with_the_client() {
-    let mut fixture = ScanFixture::start(2).await;
-    let query = fixture.query(64);
-    let page = fixture.page(&query).await;
-    assert!(page.complete);
-    assert_eq!(scan_certificate(&page).scan_window, Some(proto::CellWindow { start: 0, end: None }));
-    let Verdict::Certified(verified) = fixture.verify(&page, &query, 0, &mut rtdb_host::database_runtime::install().evidence_client()) else {
-        panic!("expected a verified Mark");
-    };
-    assert_eq!(verified.owners, vec![0, 1]);
-    let Answer::Rows { rows, resume: None } = rtdb_adapter_api::typed::answer(&fixture.definition, &page.answers[0]).unwrap().answer else {
-        panic!("expected a complete scan of rows");
-    };
-    assert_eq!(rows.len(), 24);
-    let mut missing = scan_certificate(&page).clone();
-    missing.scan_window = None;
-    assert!(read_selection::verify(page.cut.as_ref().unwrap(), &missing, &[query], "cell", "pool", &fixture.signer, rtdb_host::database_runtime::install().cut_verifier()).is_err());
-    fixture.stop().await;
-}
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[cfg(feature = "shard")]
-async fn strict_scan_reuses_the_preceding_windows_certificate() {
-    let mut fixture = ScanFixture::start(2).await;
-    let mut query = fixture.query(1);
-    let first = fixture.page(&query).await;
-    assert!(!first.complete);
-    let mut client = rtdb_host::database_runtime::install().evidence_client();
-    fixture.verify(&first, &query, 0, &mut client);
-    let end = scan_certificate(&first).scan_window.as_ref().unwrap().end.unwrap();
-    let Some(proto::answer::Answer::SectionPage(section)) = &first.answers[0].answer else {
-        panic!("expected a section continuation");
-    };
-    query.section_after = section.resume.clone();
-    let next = fixture.page(&query).await;
-    assert_eq!(next.cut, first.cut);
-    let proof = scan_certificate(&next);
-    assert_eq!(proof.scan_window.as_ref().unwrap().start, end);
-    let Some(proto::cut_certificate::Opening::CriticalPlaced(proof)) = &proof.opening else { panic!("expected placed evidence") };
-    assert!(proof.reuse_of.is_some());
-    assert!(proof.reused_owners.contains(&0));
-    fixture.verify(&next, &query, end, &mut client);
-    fixture.stop().await;
-}
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn strict_scan_on_one_log_verifies_home_and_its_window() {

@@ -14,7 +14,6 @@ path = "src/main.rs"
 [features]
 # The release image uses this feature to publish cloud nodes' metrics, including the read demand that scales followers.
 cloudwatch = ["rtdb-host/cloudwatch"]
-shard = ["rtdb-host/shard", "rtdb-deploy/shard"]
 
 [dependencies]
 rtdb-net.workspace = true

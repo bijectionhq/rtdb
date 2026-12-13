@@ -14,7 +14,7 @@ use rtdb_value::coord::{Version, WriterEpoch};
 use std::sync::Arc;
 
 mod home_archive;
-pub use home_archive::{
+pub use home_archive::{HOME_OWNER,
     CertifiedHomePage, HomeArchive, as_certificate_frame, certificate_log_end, home_certificate_extent,
     owner_certificate_required, single_log_page_cut, single_log_scope_owner,
 };
@@ -46,10 +46,6 @@ impl WriteView<'_> {
     /// carries the version, at the position home appended it in arrival order, which no one offset gives.
     pub(super) fn cut_lsn(&self, version: Version) -> Result<Lsn> {
         let state = self.database.state();
-        if state.sharded() {
-            return state.home.lsn(version)
-                .ok_or_else(|| Anomaly::from_code(rtdb_tx::errors::VERSION_UNMAPPED, "A version names no record of home's log"));
-        }
         state.stream.own_lsn(version)
     }
 

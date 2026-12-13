@@ -18,9 +18,9 @@ pub struct ScanPage {
 }
 
 pub(crate) async fn read_strict_scan_at(
-    head: &CapturedHead, storage: &DatabaseFiles, query: &Query, mut cut: Cut,
+    head: &CapturedHead, storage: &DatabaseFiles, query: &Query, cut: Cut,
     register: rtdb_format::census::CensusRegister, scope: &ReaderScope,
-    shard_read: Option<(&ShardReads, &ReadAdmission)>, report: &read::ReadReport,
+    report: &read::ReadReport,
 ) -> Result<AdapterRows> {
     let Shape::StrictScan { cells, project, limit } = &query.shape else {
         return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "The physical scan needs a strict scan query"));
@@ -30,12 +30,7 @@ pub(crate) async fn read_strict_scan_at(
     let table = query.predicate.table.table_ref();
     let version = cut.basis.version();
     let evidence = head.owner_read_evidence();
-    let cover = if shard_read.is_none() {
-        evidence.edep_at(version)?
-    } else {
-        evidence.mask_covers().max()
-    };
-    if shard_read.is_some() { report.observe_placed_edep(cover)?; } else { report.observe_cover(cover)?; };
+    report.observe_cover(evidence.edep_at(version)?)?;
     let context = SectionCursor::scan_context(query, scope.read_fingerprint(), head.erasure_fingerprint(),
         head.incarnation_at(head.cut().basis.position()));
     let (start, predecessor) = match &query.section_after {
@@ -46,22 +41,6 @@ pub(crate) async fn read_strict_scan_at(
         Some(_) => return Err(rtdb_index::read_token::SectionCursorToken::invalid()),
     };
     let remaining = CellRange::new(start, cells.end)?;
-    let runs = match shard_read {
-        Some((reads, _)) if !head.row_iids(&table).class().is_home() =>
-            reads.placement.scan_runs_at(remaining, version.0, RUNS_PER_PAGE)?,
-        _ => vec![(remaining, ShardId::HOME)],
-    };
-    let pin = if let Some((reads, _)) = shard_read {
-        let owners = runs.iter().map(|(_, owner)| *owner).collect();
-        let pin = reads.pin_cut(&owners, version).await?;
-        pin.require_held()?;
-        crate::read_capture::observe_pinned_edep(report, &pin)?;
-        cut.system_time = pin.time(&shard_sections(storage, &budget)).await?;
-        Some(pin)
-    } else {
-        None
-    };
-
     let defined = registry_definitions(head, storage, cut, &mut budget).await?
         .remove(&query.predicate.table).ok_or_else(|| unknown_table(&query.predicate.table))?;
     query.check(&defined.def).map_err(|detail| Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, detail))?;
@@ -74,18 +53,10 @@ pub(crate) async fn read_strict_scan_at(
     let mut end = Some(start);
     let mut examined = 0;
     let mut delivered = Vec::new();
-    for (run, owner) in runs {
-        let Some(target) = NonZeroUsize::new(limit.saturating_sub(examined)) else { break; };
-        let held = match (&pin, shard_read) {
-            (Some(pin), Some((_, admission))) => {
-                let part = pin.part(owner).ok_or_else(missing_rank_owner)?;
-                admission.admit_owner(&CapturedHead::from(part.head().clone()))
-            }
-            _ => head.clone(),
-        };
-        report.observe_placed_edep(held.owner_read_evidence().edep_at(version)?)?;
-        let captured = OrderedRanges::open(&held, storage, at_owner(&held, cut), &tables).await?;
-        let rows = captured.seek_iid_window(&table, run, target, &mut budget).await?;
+    {
+        let run = remaining;
+        let captured = OrderedRanges::open(head, storage, at_owner(head, cut), &tables).await?;
+        let rows = captured.seek_iid_window(&table, run, NonZeroUsize::new(limit).expect("positive scan limit"), &mut budget).await?;
         end = rows.next.or(run.end);
         examined += rows.histories.len();
         for (_, events) in rows.histories {
@@ -106,10 +77,8 @@ pub(crate) async fn read_strict_scan_at(
                 }
             }
         }
-        if rows.next.is_some() { break; }
     }
 
-    if let Some(pin) = &pin { pin.require_held()?; }
     let window = CellRange::new(start, end)?;
     let work = started.map(|started| QueryWork {
         access: AccessPath::WholeTable, index: None, secondary_index: None, index_entries: 0,
@@ -130,11 +99,11 @@ pub(crate) async fn read_strict_scan_at(
         uncovered_fields: BTreeSet::new(), answer, section_footprint: None, row_erasure: None, count_contributors: None,
     }];
     Ok(AdapterRows {
-        cut, incarnation: head.incarnation_at(version.0), local_sections: shard_read.is_none(), custody_edep: report.evidence().cover,
+        cut, incarnation: head.incarnation_at(version.0), local_sections: true, custody_edep: report.evidence().cover,
         register, answers, recorded_answers: Vec::new(), fuse_records: Default::default(), frame_digest: None, exact_seal: None, certificate: None,
         read_bindings: certificate_bindings(head, std::slice::from_ref(query), cut)?,
         scan: Some(ScanPage { window, predecessor }), coverage_publications: Vec::new(), frame: None,
         placed_from: None, ack_roster: None, work, global_generations: None,
-        memory: Arc::new(budget), _ranked_pins: Vec::new(), _placed_pin: pin, answer_owners: None,
+        memory: Arc::new(budget),
     })
 }

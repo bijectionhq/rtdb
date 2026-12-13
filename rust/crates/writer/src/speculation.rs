@@ -329,10 +329,8 @@ impl SpeculativeHead {
 
     pub(crate) fn grant_predecessor_time(&self) -> Option<Timestamp> {
         let predecessor = self.predecessor();
-        // A placed database can hand the log back to the aligned writer when it parks.
         let meta = &self.durable.head().meta;
-        let mark_floor = meta.placed_decide().mark_time_floor();
-        (predecessor.basis.position() > 0).then_some(predecessor.system_time).max(mark_floor).max(meta.witnessed_lo())
+        (predecessor.basis.position() > 0).then_some(predecessor.system_time).max(meta.witnessed_lo())
     }
 
     fn require_after_decided(&self, position: u64) -> Result<()> {

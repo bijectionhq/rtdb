@@ -37,15 +37,6 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/sharded/custody.rs"
-      ],
-      "require": {
-        "H.19 G4 a hold's mask publishes only through the publication its granted instance becomes (\u00a72.10-H.19 G4)": "let\\s*owed\\s*=\\s*home\\.await_scoped_owed\\(through\\)\\.await\\?;\\s*if\\s*owed\\.is_empty\\(\\)\\s*\\{\\s*return\\s*Ok\\(\\(\\)\\);\\s*\\}\\s*(?://[^\\n]*\\n\\s*)*settle_granted_holds\\(core,\\s*\\&owed\\)\\.await\\?;",
-        "H.19 G4 the due replaces a committed Granted{v} before it drives the publication (\u00a72.10-H.19 G4)": "Some\\(crate::XactEnd::Commit\\)\\s*=>\\s*\\{\\s*fence\\.publish_hold\\(\\&store,\\s*\\|phase\\|\\s*\\*phase\\s*==\\s*FencePhase::Granted\\s*\\{\\s*v\\s*\\},\\s*v\\.0\\)\\.await\\?;\\s*standing\\s*\\|=\\s*!drive_publication\\(core,\\s*v\\)\\.await\\?;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/writer/src/pipeline/writer/decisions.rs"
       ],
       "require": {

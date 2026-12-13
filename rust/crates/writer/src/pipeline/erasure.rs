@@ -125,24 +125,16 @@ impl ErasureWork<'_> {
             return Ok(());
         }
         // A placed member needs its shard runtime to run the derived erase.
-        let sharded = self.database.is_sharded();
-        if !sharded && self.database.options.shards.get() > 1 {
+        if self.database.options.shards.get() > 1 {
             return Ok(());
         }
         // SHARD-v2 R52, §5.1 K12: a placed database resolves only by a scoped member's derived erase; one never placed
         // resolves nothing, its reads admitting the committed family mask and its versions leaving through the normal purge.
-        if sharded && !self.database.plane().scopes_erasure(self.database.state().transactions.head()) {
-            return Ok(());
-        }
         self.finish_owed_erasure().await?;
         let resolved = async {
             for erase in self.database.erasure_reader.current().unresolved() {
                 let resolution = rtdb_tx::request::FamilyResolution { erase };
-                let receipt = if sharded {
-                    self.database.plane().resolve_family(self.database, &resolution).await?
-                } else {
-                    Box::pin(self.database.writes().apply_resolution(&resolution)).await?
-                };
+                let receipt = Box::pin(self.database.writes().apply_resolution(&resolution)).await?;
                 self.database.discard_stages_closed_at(receipt.basis.position()).await?;
                 self.database.erasure().ensure_owed_ledger_entry(receipt.basis.position()).await?;
             }
@@ -165,10 +157,6 @@ impl ErasureWork<'_> {
     async fn refresh_ledgers_reading(&mut self, ancestor_marks: rtdb_fold_persisted::ledger::erase_ledger::AncestorMarks) -> Result<()> {
         self.refresh_stream_masks(ancestor_marks).await?;
         // The shards' flushes mask their files under what was read here (SHARD-v1 §8).
-        if self.database.is_sharded() {
-            let reader = &self.database.erasure_reader;
-            self.database.plane().erasures(self.database, reader.current(), reader.read_mark());
-        }
         self.database.publish_exact_mirror();
         Ok(())
     }
@@ -346,30 +334,20 @@ impl ErasureView<'_> {
         ).await
     }
 
-    /// Arms each follow-up the erase at `position` owes as a due of this database targeted at the owner that owes it
-    /// (SHARD-v2 R52, R53): a router retirement where its entry names router models, and a kept-total confirmation of each
-    /// shard database where it kept totals, and a mask fence of each shard database where it closed units ([`AfterErase::owed`]). The owners are read from home's placement, the one the
-    /// entry's shard databases were read from; at N = 1 the one owner is unsharded. The due runner fires each at its
-    /// owner's writer, so nothing else wakes the database for them. Armed before the masking mark passes the erase, so a
-    /// writer that stops in between arms them again; arming one again arms the same due.
+    /// Arms router retirement for a recorded erase before publishing its masking mark.
     pub async fn arm_after_erase(&self, position: u64) -> Result<()> {
-        use crate::due::{AfterErase, OwesAfterErase};
+        use crate::due::AfterErase;
         let Some(reporter) = &self.database.options.due_reporter else { return Ok(()) };
         let issuer = self.database.options.database;
         let entry = rtdb_fold_persisted::ledger::erase_ledger::entry(
             self.database.store.as_ref(), &self.database.options.domain, issuer, position,
         ).await?;
+        if !entry.shards().is_empty() {
+            return Err(rtdb_format::log_record::extension_unsupported());
+        }
         let model_table = rtdb_tx::typed::routers::router_models_table();
-        let routers = entry.tables.iter().any(|(table, _)| *table == model_table);
-        let head = self.database.state().transactions.head();
-        let owners = if head.meta.placed() {
-            self.database.plane().erasure_owners(head)?
-        } else {
-            crate::due::ErasureOwners::default()
-        };
-        let shards = entry.shards().into_iter().collect();
-        for after in AfterErase::owed(issuer, position, OwesAfterErase { routers, kept_totals: !entry.kept_totals.is_empty(), fence: !entry.units.is_empty() }, &shards, &owners) {
-            reporter.arm_after_erase(issuer, after).await?;
+        if entry.tables.iter().any(|(table, _)| *table == model_table) {
+            reporter.arm_after_erase(issuer, AfterErase::router_retirement(issuer, position)).await?;
         }
         Ok(())
     }
@@ -386,12 +364,7 @@ impl ErasureView<'_> {
         let scope: Vec<uuid::Uuid> = std::iter::once(database)
             .chain(rtdb_unit_store::crypt::lineage::descendants(store, database).await?).collect();
         // Each shard stream's database holds rows of its own the erase reaches (SHARD-v2 §2); none at N = 1.
-        let head = self.database.state().transactions.head();
-        let shards = if head.meta.placed() {
-            self.database.plane().erasure_owner_databases(head)?
-        } else {
-            Vec::new()
-        };
+        let shards = Vec::new();
         let publication = self.database.flush_read().publications()?.publication();
         ledger.write_with_kept_totals(publication.store.as_ref(), rtdb_fold_persisted::ledger::erase_ledger::OwedEntry {
             position, t_e: owed.t_e(), erase_by, erased: owed.erased(), versions: owed.versions(), units: owed.units(), anchors: owed.anchors().clone(),

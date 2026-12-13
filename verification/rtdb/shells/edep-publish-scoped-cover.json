@@ -2,22 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/multi/sharded.rs"
-      ],
-      "require": {
-        "R123 erase evidence takes the stamp from the admitted share before extracting rows": "(?s)custody_edep:\\s+share\\.custody_edep\\(\\),"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/sharded/scoped_erasure.rs"
-      ],
-      "require": {
-        "R123 a scoped erase joins the stamp of every granted report including empty owners": "(?s)custody_edep:\\s+reports\\(\\)\\.filter_map\\(\\|report\\|\\s+report\\.custody_edep\\)\\.max\\(\\),"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/fold-persisted/src/ledger/erase_ledger.rs"
       ],
       "require": {
@@ -38,14 +22,6 @@
       ],
       "require": {
         "R123 a holder that closes the unit takes the admitted cover even when its row effects are empty": "(?s)self\\.effects\\.push\\(Effect::Closure\\s+\\{\\s+units:\\s+units\\.to_vec\\(\\)\\s+\\}\\);.*?let\\s+cover\\s+=\\s+self\\.request\\.as_ref\\(\\)\\.map\\(CanonicalRequest::custody_edep\\)\\.transpose\\(\\)\\?\\.flatten\\(\\);.*?self\\.metadata\\.set_custody_edep\\(cover,\\s+\\&self\\.effects\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/sharded/publication.rs"
-      ],
-      "require": {
-        "R123 Publish binds its cover before routing to owners": "(?s)\\)\\.await\\?\\.with_custody_edep\\(custody_edep\\)\\?;"
       }
     }
   ]

@@ -273,20 +273,12 @@ fn a_fork_of_a_known_placed_cut_cannot_strip_the_parent_certificate() {
     assert_eq!(state.history, before.history);
 }
 
-#[test]
-fn a_placed_parent_certificate_without_an_installed_verifier_is_refused_typed() {
-    let child = [7; 16];
-    let mut birth = birth_evidence(child, [3; 16], 20, Some(21), None);
-    birth.parent_certificate = Some(placed_cut_certificate([3; 16], 20, rtdb_history::mark_fold::Incarnation::default()));
-    assert!(matches!(verify_fork_birth(&birth, None), Err(SealRefused::UnsupportedExtension)));
-    assert!(matches!(verify_fork_birth_with_genesis(&birth, None), Err(SealRefused::UnsupportedExtension)));
-}
 
 #[test]
 fn a_created_birth_evidence_binds_database_epoch_and_scope() {
     let created = created_birth_evidence([6; 16], 2, "p", "c");
     let wrapped = proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Created(created.clone())) };
-    let (birth, genesis) = verify_birth(&wrapped, Some(&rtdb_shard_proof::PlacedCutVerifier)).unwrap();
+    let (birth, genesis) = verify_birth(&wrapped, None).unwrap();
     let opened = birth.created().unwrap();
     assert_eq!(opened, (DatabaseId([6; 16]), WriterEpoch(2)));
     assert_eq!((genesis.db.pool.name.as_str(), genesis.db.cell.as_str()), ("p", "c"));
@@ -302,7 +294,7 @@ fn a_created_birth_evidence_binds_database_epoch_and_scope() {
 #[test]
 fn a_birth_header_verifies_without_the_record_key_or_salt() {
     let receipt = birth_evidence([6; 16], [8; 16], 21, Some(77), Some(rtdb_history::fork_filter::ForkFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"orders/").unwrap()));
-    let opened = verify_fork_birth(&receipt, Some(&rtdb_shard_proof::PlacedCutVerifier)).unwrap();
+    let opened = verify_fork_birth(&receipt, None).unwrap();
     let cut = opened.branch().unwrap();
     assert_eq!((opened.child().0, cut.cut.basis.database.0, cut.cut.basis.version.0, cut.time_micros()), ([6; 16], [8; 16], 21, Some(77)));
     let mut edited = receipt.clone();
@@ -311,7 +303,7 @@ fn a_birth_header_verifies_without_the_record_key_or_salt() {
     let rtdb_history::frame_header::FrameHeader::Genesis { digest, .. } = &mut header else { panic!("genesis header") };
     digest[0] ^= 1;
     frame.header = header.encode().unwrap().into();
-    assert!(matches!(verify_fork_birth(&edited, Some(&rtdb_shard_proof::PlacedCutVerifier)), Err(SealRefused::BadSignature)));
+    assert!(matches!(verify_fork_birth(&edited, None), Err(SealRefused::BadSignature)));
 }
 
 #[test]
@@ -325,31 +317,19 @@ fn a_fork_filter_opens_only_with_its_record_salt_and_canonical_selection() {
     ]).unwrap();
     let evidence = birth_evidence([6; 16], [8; 16], 21, Some(77), Some(filter.clone()));
     let opening = proto::ForkFilterOpening { canonical_filter: filter.split_bytes().unwrap().into(), salt: vec![4; 32].into() };
-    assert_eq!(verify_fork_filter_opening(&evidence, &opening, Some(&rtdb_shard_proof::PlacedCutVerifier)).unwrap(), filter);
+    assert_eq!(verify_fork_filter_opening(&evidence, &opening, None).unwrap(), filter);
     let different_filter = ForkFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"patient-100").unwrap();
     let edited = proto::ForkFilterOpening { canonical_filter: different_filter.split_bytes().unwrap().into(), ..opening.clone() };
-    assert_eq!(verify_fork_filter_opening(&evidence, &edited, Some(&rtdb_shard_proof::PlacedCutVerifier)), Err(SealRefused::BadSignature));
+    assert_eq!(verify_fork_filter_opening(&evidence, &edited, None), Err(SealRefused::BadSignature));
     let edited = proto::ForkFilterOpening { salt: vec![5; 32].into(), ..opening };
-    assert_eq!(verify_fork_filter_opening(&evidence, &edited, Some(&rtdb_shard_proof::PlacedCutVerifier)), Err(SealRefused::BadSignature));
+    assert_eq!(verify_fork_filter_opening(&evidence, &edited, None), Err(SealRefused::BadSignature));
     let retired_single = proto::ForkFilterOpening {
         canonical_filter: br#"{"Prefix":[112,97,116,105,101,110,116]}"#.as_slice().into(),
         salt: vec![4; 32].into(),
     };
-    assert_eq!(verify_fork_filter_opening(&evidence, &retired_single, Some(&rtdb_shard_proof::PlacedCutVerifier)), Err(SealRefused::Malformed));
+    assert_eq!(verify_fork_filter_opening(&evidence, &retired_single, None), Err(SealRefused::Malformed));
 }
 
-/// The signed `SucceedsLoss` birth of the loss successor `child`, its frame placed at the version `first` above its genesis base 1
-/// (SHARD-v2 R60 RV2): `F′`, the first version of its own line.
-fn succession_birth_evidence(child: [u8; 16], first: u64) -> proto::ForkBirthEvidence {
-    use rtdb_history::frame_header::SuccessorGenesis;
-    use rtdb_value::coord::Version;
-
-    seal_succession_birth(child, |birth, segment| {
-        rtdb_shard_proof::encode_successor_genesis(SuccessorGenesis {
-            at: Lsn(1), first: Version(first), composed_root: [7; 32], birth,
-        }, segment, [3; 32]).unwrap()
-    }, Some(&rtdb_shard_proof::PlacedCutVerifier))
-}
 
 fn seal_succession_birth(
     child: [u8; 16],
@@ -399,7 +379,7 @@ fn an_aligned_loss_successor_restore_chain_opens_its_exact_birth_without_an_exte
         entries: vec![sealed_aligned_restore_entry(&signer, &seg, fields, [0xc3; 32])],
         end: Some(End::Succession(birth.clone())),
     };
-    for facts in [&AlignedFacts as &dyn FrameFacts, &rtdb_shard_proof::PlacedFrameFacts] {
+    for facts in [&AlignedFacts as &dyn FrameFacts, &rtdb_history::frame_facts::AlignedFacts] {
         assert_eq!(
             verify_restore_chain_page(&child, RestoreChainStart::FromHead(Some(&fields)), &page_from_head, None, facts),
             Ok((vec![fields], VerifiedChainEnd::Succession(4))),
@@ -410,89 +390,11 @@ fn an_aligned_loss_successor_restore_chain_opens_its_exact_birth_without_an_exte
         verify_restore_chain_page(&child, RestoreChainStart::FromMarker(4), &page, None, &AlignedFacts),
         Ok((Vec::new(), VerifiedChainEnd::Succession(4))),
     );
-    assert_eq!(verify_succession_birth(&child, &birth, &rtdb_shard_proof::PlacedFrameFacts), Ok(4));
+    assert_eq!(verify_succession_birth(&child, &birth, &rtdb_history::frame_facts::AlignedFacts), Ok(4));
     assert!(verify_restore_chain_page(&child, RestoreChainStart::FromMarker(5), &page, None, &AlignedFacts).is_err());
     assert!(verify_succession_birth(&[9; 16], &birth, &AlignedFacts).is_err());
 }
 
-#[test]
-fn a_loss_successor_restore_chain_ends_at_its_signed_birth_at_its_first_version() {
-    use proto::restore_chain_page::End;
-    use rtdb_history::frame_header::RestoredControlFields;
-
-    let writer = Signer::generate().unwrap();
-    let seg = genesis(&writer, 1, Predecessor::Empty);
-    let db_id = seg.db.db.0.to_be_bytes();
-    let fields = RestoredControlFields {
-        marker_position: Lsn(9),
-        marker_version: rtdb_value::coord::Version(9),
-        cap_position: rtdb_value::coord::Version(6),
-        cap_time_micros: Some(6),
-        previous_marker: Some(rtdb_value::coord::Version(4)),
-        restore_time_micros: Some(6),
-    };
-    let entry = sealed_restore_entry(&writer, &seg, fields, [0xc3; 32]);
-    let page = |end| proto::RestoreChainPage { entries: vec![entry.clone()], end: Some(end) };
-    let succession = succession_birth_evidence(db_id, 4);
-    assert_eq!(
-        verify_succession_birth(&db_id, &succession, &rtdb_history::frame_facts::AlignedFacts),
-        Err(SealRefused::UnsupportedExtension),
-    );
-
-    assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&fields)), &page(End::Succession(succession.clone())), Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts),
-        Ok((vec![fields], VerifiedChainEnd::Succession(4))),
-    );
-    assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromMarker(4), &proto::RestoreChainPage {
-            entries: Vec::new(), end: Some(End::Succession(succession.clone())),
-        }, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts),
-        Ok((Vec::new(), VerifiedChainEnd::Succession(4))),
-        "a page asked from F′ itself ends at the birth",
-    );
-    for (end, why) in [
-        (End::Succession(succession_birth_evidence(db_id, 5)), "a successor birth at another first version"),
-        (End::Succession(succession_birth_evidence([8; 16], 4)), "another database's successor birth"),
-        (End::Succession(birth_evidence(db_id, [9; 16], 4, Some(4), None)), "a fork child's birth, which starts no line above"),
-        (End::Birth(proto::Empty {}), "a plain birth after an entry that names a predecessor"),
-    ] {
-        assert_eq!(
-            verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&fields)), &page(end), Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts),
-            Err(SealRefused::Discontinuous),
-            "{why}",
-        );
-    }
-    assert_eq!(
-        verify_restore_chain_reply(&db_id, None, &proto::RestoreChainPage { entries: Vec::new(), end: Some(End::Succession(succession)) },
-            Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts),
-        Err(SealRefused::Discontinuous),
-        "a page read from the head with no entry never ends at a successor's birth",
-    );
-}
-
-pub(crate) fn sealed_restore_entry(
-    signer: &Signer,
-    seg: &SegmentGenesis,
-    fields: rtdb_history::frame_header::RestoredControlFields,
-    record_salt: [u8; 32],
-) -> proto::SealedRestore {
-    use rtdb_history::frame_header::{FrameHeader, FrameOpening, RestoredRecordOpening, restore_open_salt};
-
-    let opening = RestoredRecordOpening { fields, salt: restore_open_salt(&record_salt) };
-    let frame_opening = FrameOpening {
-        header: FrameHeader::decode(&rtdb_shard_proof::PlacedFrameHeader { segment: seg.id(),
-            time: rtdb_shard_proof::PlacedTime::Untimed,
-            coordinates: rtdb_history::frame_header::FrameCoordinates::aligned(
-                i64::try_from(fields.marker_version.0).unwrap() - i64::try_from(fields.marker_position.0).unwrap(),
-            ),
-            digest: [3; 32],
-            commitment: Some(rtdb_shard_proof::PlacedCommitment::Restore(opening.digest().unwrap())),
-            placed: true,
-        }.encode().unwrap()).unwrap(),
-        record_leaf: [5; 32],
-    };
-    seal_restore_entry(signer, seg, frame_opening, opening)
-}
 
 pub(crate) fn sealed_aligned_restore_entry(
     signer: &Signer,
@@ -550,9 +452,10 @@ fn exact_floor_evidence(signer: &Signer, seg: &SegmentGenesis, floor_pos: u64) -
     use rtdb_log::{sealed_frame::SealedFrames, writer_seal::WriterSeal};
     let database_id = Bytes::copy_from_slice(&seg.db.db.0.to_be_bytes());
     let opening = FrameOpening {
-        header: FrameHeader::decode(&rtdb_shard_proof::PlacedFrameHeader { segment: seg.id(),
-            time: rtdb_shard_proof::PlacedTime::Untimed, coordinates: Default::default(), digest: [3; 32], commitment: None, placed: true,
-        }.encode().unwrap()).unwrap(),
+        header: FrameHeader::Continuing(rtdb_history::frame_header::ContinuingHeader {
+            segment: seg.id(), idle_rounds: Vec::new(), time: rtdb_history::frame_header::ContinuingTime::Untimed,
+            coordinates: Default::default(), digest: [3; 32], commitment: None,
+        }),
         record_leaf: [5; 32],
     };
     let at = Lsn(floor_pos);
@@ -592,23 +495,23 @@ fn restore_chain_refuses_entry_after_birth_terminated_link() {
         previous_marker: None,
         restore_time_micros: Some(6),
     };
-    let entry_a = sealed_restore_entry(&writer, &seg, fields_a, [0xa1; 32]);
-    let entry_b = sealed_restore_entry(&writer, &seg, fields_b, [0xb2; 32]);
+    let entry_a = sealed_aligned_restore_entry(&writer, &seg, fields_a, [0xa1; 32]);
+    let entry_b = sealed_aligned_restore_entry(&writer, &seg, fields_b, [0xb2; 32]);
 
     let counterexample = proto::RestoreChainPage {
         entries: vec![entry_a.clone(), entry_b],
         end: Some(End::Birth(proto::Empty {})),
     };
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&fields_a)), &counterexample, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&fields_a)), &counterexample, None, &rtdb_history::frame_facts::AlignedFacts),
         Err(SealRefused::Discontinuous),
     );
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromMarker(5), &counterexample, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromMarker(5), &counterexample, None, &rtdb_history::frame_facts::AlignedFacts),
         Err(SealRefused::Discontinuous),
     );
     assert_eq!(
-        verify_restore_chain_reply(&db_id, None, &counterexample, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts),
+        verify_restore_chain_reply(&db_id, None, &counterexample, None, &rtdb_history::frame_facts::AlignedFacts),
         Err(SealRefused::Discontinuous),
     );
 
@@ -617,7 +520,7 @@ fn restore_chain_refuses_entry_after_birth_terminated_link() {
         end: Some(End::Birth(proto::Empty {})),
     };
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&fields_a)), &single_birth, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&fields_a)), &single_birth, None, &rtdb_history::frame_facts::AlignedFacts),
         Ok((vec![fields_a], VerifiedChainEnd::Birth)),
     );
 
@@ -626,7 +529,7 @@ fn restore_chain_refuses_entry_after_birth_terminated_link() {
         end: Some(End::Floor(exact_floor_evidence(&writer, &seg, 10))),
     };
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&fields_a)), &birth_with_floor, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&fields_a)), &birth_with_floor, None, &rtdb_history::frame_facts::AlignedFacts),
         Err(SealRefused::Discontinuous),
     );
 
@@ -635,7 +538,7 @@ fn restore_chain_refuses_entry_after_birth_terminated_link() {
         end: Some(End::NextMarker(1)),
     };
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&fields_a)), &birth_with_next, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&fields_a)), &birth_with_next, None, &rtdb_history::frame_facts::AlignedFacts),
         Err(SealRefused::Discontinuous),
     );
 }
@@ -665,15 +568,15 @@ fn restore_chain_from_head_refuses_first_entry_differing_from_last_restore() {
         previous_marker: Some(rtdb_value::coord::Version(4)),
         restore_time_micros: Some(1),
     };
-    let first_entry = sealed_restore_entry(&writer, &seg, first_fields, [0xc1; 32]);
-    let second_entry = sealed_restore_entry(&writer, &seg, second_fields, [0xc2; 32]);
+    let first_entry = sealed_aligned_restore_entry(&writer, &seg, first_fields, [0xc1; 32]);
+    let second_entry = sealed_aligned_restore_entry(&writer, &seg, second_fields, [0xc2; 32]);
 
     let full_page = proto::RestoreChainPage {
         entries: vec![second_entry, first_entry.clone()],
         end: Some(End::Birth(proto::Empty {})),
     };
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&second_fields)), &full_page, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&second_fields)), &full_page, None, &rtdb_history::frame_facts::AlignedFacts),
         Ok((vec![second_fields, first_fields], VerifiedChainEnd::Birth)),
     );
 
@@ -682,11 +585,11 @@ fn restore_chain_from_head_refuses_first_entry_differing_from_last_restore() {
         end: Some(End::Birth(proto::Empty {})),
     };
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&second_fields)), &older_first_page, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&second_fields)), &older_first_page, None, &rtdb_history::frame_facts::AlignedFacts),
         Err(SealRefused::Discontinuous),
     );
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(None), &older_first_page, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(None), &older_first_page, None, &rtdb_history::frame_facts::AlignedFacts),
         Err(SealRefused::Discontinuous),
     );
 
@@ -695,11 +598,11 @@ fn restore_chain_from_head_refuses_first_entry_differing_from_last_restore() {
         end: Some(End::Birth(proto::Empty {})),
     };
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&second_fields)), &empty_birth, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&second_fields)), &empty_birth, None, &rtdb_history::frame_facts::AlignedFacts),
         Err(SealRefused::Discontinuous),
     );
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(None), &empty_birth, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(None), &empty_birth, None, &rtdb_history::frame_facts::AlignedFacts),
         Ok((Vec::new(), VerifiedChainEnd::Birth)),
     );
 
@@ -708,7 +611,7 @@ fn restore_chain_from_head_refuses_first_entry_differing_from_last_restore() {
         end: Some(End::Floor(exact_floor_evidence(&writer, &seg, 8))),
     };
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&second_fields)), &empty_above_last_floor, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&second_fields)), &empty_above_last_floor, None, &rtdb_history::frame_facts::AlignedFacts),
         Ok((Vec::new(), VerifiedChainEnd::Floor(8))),
     );
 
@@ -717,180 +620,11 @@ fn restore_chain_from_head_refuses_first_entry_differing_from_last_restore() {
         end: Some(End::Floor(exact_floor_evidence(&writer, &seg, 7))),
     };
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&second_fields)), &empty_at_last_floor, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&second_fields)), &empty_at_last_floor, None, &rtdb_history::frame_facts::AlignedFacts),
         Err(SealRefused::Discontinuous),
     );
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromMarker(0), &empty_above_last_floor, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromMarker(0), &empty_above_last_floor, None, &rtdb_history::frame_facts::AlignedFacts),
         Err(SealRefused::Discontinuous),
     );
-}
-
-#[test]
-fn a_delivered_feed_certificate_reuses_only_an_adjacent_verified_page() {
-    use rtdb_adapter_api::evidence::certificate::{ClientState, PageCertificates, verify_wire};
-    use rtdb_history::certificate::{ReadKind, Selection};
-    use rtdb_adapter_api::data::v1::cut_certificate::Opening;
-
-    fn placed(wire: &proto::CutCertificate) -> &proto::PlacedCutCertificate {
-        let Some(Opening::CriticalPlaced(placed)) = &wire.opening else { panic!("expected placed evidence") };
-        placed
-    }
-
-    let database = [9; 16];
-    let certificate = |version| {
-        let mut wire = placed_cut_certificate(database, version, rtdb_history::mark_fold::Incarnation::default());
-        let Some(Opening::CriticalPlaced(placed)) = &mut wire.opening else { panic!("expected placed evidence") };
-        placed.rows.truncate(1);
-        placed.owners.truncate(1);
-        placed.placement = None;
-        wire
-    };
-    let mut pages = PageCertificates::new(Some(&rtdb_shard_proof::PlacedCutVerifier));
-    let selection = Selection::default();
-    let mut state = ClientState::with_verifier(&rtdb_shard_proof::PlacedCutVerifier, Default::default());
-    let mut first = certificate(35);
-    pages.reduce_feed(&mut first, 34).unwrap();
-    assert!(placed(&first).judge.is_some());
-    verify_wire(&first, database, 35, &selection, &ReadKind::Feed { after: 34 }, &mut state).unwrap();
-
-    let mut second = certificate(36);
-    pages.reduce_feed(&mut second, 35).unwrap();
-    assert!(placed(&second).judge.is_none() && placed(&second).reuse_of.is_some());
-    assert_eq!(placed(&second).reused_owners, [0]);
-    let kind = ReadKind::Feed { after: 35 };
-    assert!(verify_wire(&second, database, 36, &selection, &kind, &mut ClientState::with_verifier(&rtdb_shard_proof::PlacedCutVerifier, Default::default())).is_err());
-    verify_wire(&second, database, 36, &selection, &kind, &mut state).unwrap();
-
-    pages.at_boundary();
-    let mut boundary = certificate(37);
-    pages.reduce_feed(&mut boundary, 36).unwrap();
-    assert!(placed(&boundary).judge.is_some() && placed(&boundary).reuse_of.is_none());
-}
-
-/// A full-coverage Mark in a physical batch whose LSN differs from the certified version and judge version.
-pub(crate) fn placed_cut_certificate(
-    database: [u8; 16], version: u64, incarnation: rtdb_history::mark_fold::Incarnation,
-) -> proto::CutCertificate {
-    use rtdb_history::{
-        certificate::SealedFrame,
-        frame_header::{ContinuingHeader, ContinuingTime, ControlCommitment, ControlKind, FrameCoordinates, FrameHeader, FrameOpening, HeaderCommitment},
-        mark_fold::{FoldLeaf, MarkFold, OwnerRow, PlacementLeaf, TrailKind, TrailLeaf, UndoneLeaf, tree_of},
-        merkle::{Peaks, RangeProof},
-    };
-    use rtdb_shard_proof::{Certificate, HomeProof, OwnerEvidence, OwnerProof, PlacementProof, ProvenRow, TrailProof};
-
-    fn prove<L: FoldLeaf>(leaves: &[L], first: u64, len: u64) -> RangeProof {
-        RangeProof::prove(&leaves.iter().map(FoldLeaf::leaf).collect::<Vec<_>>(), first, len).unwrap()
-    }
-
-    let signer = Signer::from_seed(&[4; 32]);
-    let mut seg = genesis(&signer, 1, Predecessor::Empty);
-    seg.db.db = DbId(u128::from_be_bytes(database));
-    let rows = [
-        OwnerRow { shard: 0, database, epoch: 0, epoch_from: 0, fenced_through: 40, last_grant: 40 },
-        OwnerRow { shard: 2, database: [2; 16], epoch: 1, epoch_from: 10, fenced_through: 40, last_grant: 40 },
-    ];
-    let tiling = [
-        PlacementLeaf { start: 0, end: Some(1 << 63), shard: 0 },
-        PlacementLeaf { start: 1 << 63, end: None, shard: 2 },
-    ];
-    let empty = rtdb_history::merkle::TreeRoot::empty();
-    let trail = [TrailLeaf { version: 10, kind: TrailKind::Place, placement: tree_of(&tiling), tables: empty, owners: tree_of(&rows) }];
-    let undone = if incarnation.marker_lsn == 0 { Vec::new() } else {
-        vec![UndoneLeaf { cap_version: incarnation.cap_version, marker_version: incarnation.marker_version }]
-    };
-    let fold = MarkFold {
-        w: 60, lease_v: 90, lease_t: 0, home_epoch: 7, placed_from: 10,
-        tenures: empty, trail: Peaks::of(&[trail[0].leaf()]), owners: tree_of(&rows),
-        segments: empty, tables: empty, incarnation, undone: tree_of(&undone), restoring: None,
-    };
-    let mark_lsn = Lsn(21);
-    let opening = FrameOpening {
-        header: FrameHeader::decode(&rtdb_shard_proof::PlacedFrameHeader { segment: seg.id(),
-            time: rtdb_shard_proof::PlacedTime::Untimed,
-            coordinates: FrameCoordinates::aligned(39),
-            digest: [3; 32],
-            placed: true,
-            commitment: Some(rtdb_shard_proof::PlacedCommitment::Control(ControlCommitment { kind: ControlKind::Mark, digest: fold.digest() })),
-        }.encode().unwrap()).unwrap(),
-        record_leaf: [5; 32],
-    };
-    let commitment = opening.commitment().unwrap();
-    let root = logkeeper_contract::plain_root(mark_lsn, [commitment].into_iter()).unwrap();
-    let chain = chain_base(seg.id());
-    let seal = BatchSeal::sign_batch(&signer, seg.id(), mark_lsn, Lsn(20), chain, chain, root, mark_lsn);
-    let path = logkeeper_contract::PlainBatch { seal, commits: vec![commitment] }.path(mark_lsn).unwrap();
-    let frame = SealedFrame { genesis: seg, seal, opening, path };
-    let certificate = Certificate {
-        version,
-        judge: HomeProof { frame, fold },
-        at_version: TrailProof { leaves: trail.to_vec(), proof: prove(&trail, 0, 1) },
-        tables: Vec::new(),
-        placement: Some(PlacementProof { leaves: tiling.to_vec(), proof: prove(&tiling, 0, 2) }),
-        owners: rows.iter().enumerate().map(|(index, row)| {
-            let row = ProvenRow { row: *row, proof: prove(&rows, index as u64, 1) };
-            OwnerProof { at_v: row.clone(), at_j: row, evidence: OwnerEvidence::Fenced }
-        }).collect(),
-        undone,
-    };
-    use rtdb_adapter_api::evidence::certificate::CutVerifier as _;
-    rtdb_shard_proof::PlacedCutVerifier.encode(&certificate.evidence().unwrap()).unwrap()
-}
-
-/// Moved from adapter-api with the placed table-class decoder: a signed read selection reads a placed opening's positive
-/// table classes only through the installed verifier.
-#[test]
-fn exact_point_footprint_refuses_a_signed_missing_key_or_different_cell_window() {
-    use std::collections::{BTreeMap, BTreeSet};
-    use rtdb_adapter_api::evidence::read_selection::{query_digest, seal, verify};
-    use rtdb_adapter_api::typed;
-    use rtdb_trust::capability::PoolSigner;
-    use rtdb_typed::{model::TableName, read::{ReadBinding, RowCell}};
-    use rtdb_value::cell::CellRange;
-    use rtdb_typed::{filter::{Column, Compare, Filter, Predicate, ValidSelect},
-        model::Value, query::{Projection, Query, Shape}};
-
-    let table = TableName::new("app", "rows").unwrap();
-    let query = Query {
-        predicate: Predicate {
-            table: table.clone(), places: [b"tenant-a".to_vec()].into(),
-            families: BTreeSet::new(), valid: ValidSelect::All,
-            filter: Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(b"target".to_vec()) }),
-        },
-        shape: Shape::Rows { project: Projection::All, order: vec![], limit: 1, after: None },
-        staged: Default::default(), section_after: None,
-    };
-    let request = [typed::query_to_wire(&query, None).unwrap()];
-    let cut = rtdb_adapter_api::data::v1::Cut { database_id: bytes::Bytes::from_static(&[5; 16]), position: 7, time_micros: Some(42) };
-    let signer = PoolSigner::new(1, &[7; 32]);
-    let binding = ReadBinding {
-        tables: BTreeMap::from([(table, 19)]),
-        windows: vec![CellRange::new(1, Some(2)).unwrap()],
-        row_cells: vec![RowCell { place: b"tenant-a".to_vec(), id: b"target".to_vec(), cell: 1 }],
-    };
-    let opening = |binding: &ReadBinding| {
-        let mut proof = rtdb_adapter_api::data::v1::CutCertificate {
-            version: 7,
-            opening: Some(rtdb_adapter_api::data::v1::cut_certificate::Opening::CriticalPlaced(rtdb_adapter_api::data::v1::PlacedCutCertificate {
-                tables: Some(rtdb_adapter_api::data::v1::TableProof {
-                    classes: vec![rtdb_adapter_api::data::v1::table_proof::Class { oid: 19, run: Some(rtdb_adapter_api::data::v1::RangeProof {
-                        leaves: vec![bytes::Bytes::copy_from_slice(&19u32.to_be_bytes())], ..Default::default()
-                    }) }],
-                    ..Default::default()
-                }),
-                ..Default::default()
-            })),
-            ..Default::default()
-        };
-        seal(&cut, &mut proof, query_digest(&request), std::slice::from_ref(binding), "cell", "pool", &signer).unwrap();
-        let Err(uninstalled) = verify(&cut, &proof, &request, "cell", "pool", &signer.slot(), None) else {
-            panic!("a placed proof requires the installed verifier");
-        };
-        assert_eq!(uninstalled.code, rtdb_adapter_api::evidence::certificate::UNSUPPORTED_CUT_EXTENSION);
-        verify(&cut, &proof, &request, "cell", "pool", &signer.slot(), Some(&rtdb_shard_proof::PlacedCutVerifier))
-    };
-    assert!(opening(&binding).unwrap().cell_bound());
-    assert!(opening(&ReadBinding { row_cells: vec![], ..binding.clone() }).is_err());
-    assert!(opening(&ReadBinding { windows: vec![CellRange::ALL], ..binding }).is_err());
 }

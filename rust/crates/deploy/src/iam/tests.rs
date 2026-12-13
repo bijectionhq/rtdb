@@ -78,8 +78,8 @@ fn r88_seat_discovery_lists_pool_names_and_mirrors_within_the_storage_domain() {
     assert_eq!(family.write_discipline(), WriteDiscipline::CreateThenDelete);
     assert_eq!(grant(Principal::Node, family.grant_class()).write, Some((Write::Conditional, Reach::Scope)));
     assert_eq!(grant(Principal::Ingress, family.grant_class()).read, None);
-    assert_eq!(terraform_template(Root::Pool).contains("NodeShardPoolDiscovery"), cfg!(feature = "shard"));
-    assert_eq!(terraform_template(Root::Pool).contains("NodePoolSeatHintsRead"), cfg!(feature = "shard"));
+    assert!(!terraform_template(Root::Pool).contains("NodeShardPoolDiscovery"));
+    assert!(!terraform_template(Root::Pool).contains("NodePoolSeatHintsRead"));
 }
 
 #[test]

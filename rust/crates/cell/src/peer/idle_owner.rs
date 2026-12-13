@@ -14,15 +14,15 @@ use tonic::{Request, Response, Status, body::Body, server::{Grpc, NamedService, 
 use tonic_prost::ProstCodec;
 use tower::Service;
 
-use super::{Dialer, ExtensionProtocol, node::{PlacedPorts, ShardPorts, ShardSession}};
+use super::{Dialer, ExtensionProtocol};
 use crate::{agent::Agent, seat::Seat};
 
-const IDLE_OWNER_ALPN: &str = "rtdb-shard/1";
+pub(super) const IDLE_OWNER_ALPN: &str = "rtdb-shard/1";
 pub(crate) const MAX_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct OwnerOpen {
+pub(super) struct OwnerOpen {
     db_id: DatabaseId,
     shard: Option<u32>,
 }
@@ -32,9 +32,6 @@ impl Dialer {
         self.open_owner(addr, pool, OwnerOpen { db_id, shard: None }).await
     }
 
-    pub async fn open_shard(&self, addr: &str, pool: &Pool, db_id: DatabaseId, shard: Option<u32>) -> Result<NetStream> {
-        self.open_owner(addr, pool, OwnerOpen { db_id, shard }).await
-    }
 
     async fn open_owner(&self, addr: &str, pool: &Pool, opening: OwnerOpen) -> Result<NetStream> {
         let (stream, peer) = self.dial_alpn(addr, IDLE_OWNER_ALPN).await?;
@@ -46,15 +43,26 @@ impl Dialer {
 }
 
 /// Registers the common wire opening once, with a Mark-only session for a held idle owner.
-pub struct IdleOwnerProtocol(Arc<dyn ShardPorts>);
+pub struct IdleOwnerProtocol(Arc<Agent>);
 
 impl IdleOwnerProtocol {
-    pub fn new(node: Arc<Agent>, placed: Option<PlacedPorts>) -> Self {
-        Self(Arc::new(IdleOwnerPorts { node, placed }))
+    pub fn new(node: Arc<Agent>) -> Self {
+        Self(node)
     }
 
-    #[cfg(test)]
-    pub(super) fn with_ports(ports: Arc<dyn ShardPorts>) -> Self { Self(ports) }
+    async fn admit(&self, own: &PoolAddress, peer: &Certified, opening: OwnerOpen) -> Result<IdleOwnerSession> {
+        if !admits_idle_owner(own, peer, &opening) {
+            return Err(super::open_forbidden());
+        }
+        if peer.role == PoolRole::Member && !self.0.admits_pool_node(peer).await? {
+            return Err(super::open_forbidden());
+        }
+        self.0.seats().held(Db(opening.db_id.uuid())).map(IdleOwnerSession).ok_or_else(owner_unavailable)
+    }
+}
+
+pub(super) fn admits_idle_owner(own: &PoolAddress, peer: &Certified, opening: &OwnerOpen) -> bool {
+    own.is_data() && peer.scope.same_pool(own) && opening.shard.is_none()
 }
 
 #[async_trait::async_trait]
@@ -63,54 +71,10 @@ impl ExtensionProtocol for IdleOwnerProtocol {
 
     async fn serve(&self, own: &PoolAddress, peer: &Certified, mut stream: NetStream, monotonic: &dyn Monotonic) -> Result<()> {
         let open: OwnerOpen = super::read_open(&mut stream, self.alpn(), monotonic).await?;
-        let admitted = if super::admits_shard(own, peer, open.shard) {
-            self.0.admit(peer, open.db_id, open.shard).await
-        } else {
-            Err(super::open_forbidden())
-        };
+        let admitted = self.admit(own, peer, open).await;
         let session = super::answer_open(&mut stream, self.alpn(), admitted).await?;
         session.serve(stream).await;
         Ok(())
-    }
-}
-
-struct IdleOwnerPorts {
-    node: Arc<Agent>,
-    placed: Option<PlacedPorts>,
-}
-
-impl IdleOwnerPorts {
-    async fn admits_member(&self, peer: &Certified) -> Result<bool> {
-        match &self.placed {
-            Some(placed) => placed.admits_member(peer).await,
-            None => self.node.admits_pool_node(peer).await,
-        }
-    }
-
-    fn front(&self) -> Option<&dyn ShardPorts> {
-        self.placed.as_ref().and_then(PlacedPorts::front)
-    }
-}
-
-#[async_trait::async_trait]
-impl ShardPorts for IdleOwnerPorts {
-    fn has_endpoint(&self, db_id: DatabaseId) -> bool {
-        self.front().is_some_and(|front| front.has_endpoint(db_id))
-    }
-
-    async fn admit(&self, peer: &Certified, db_id: DatabaseId, shard: Option<u32>) -> Result<Box<dyn ShardSession>> {
-        if peer.role == PoolRole::Member && !self.admits_member(peer).await? {
-            return Err(super::open_forbidden());
-        }
-        if shard.is_none() && peer.scope.pool() == self.node.pool().as_str() && !self.has_endpoint(db_id)
-            && let Some(seat) = self.node.seats().held(Db(db_id.uuid()))
-        {
-            return Ok(Box::new(IdleOwnerSession(seat)));
-        }
-        if let Some(front) = self.front() {
-            return front.admit(peer, db_id, shard).await;
-        }
-        Err(owner_unavailable())
     }
 }
 
@@ -124,9 +88,8 @@ pub fn owner_unavailable() -> Anomaly {
 
 struct IdleOwnerSession(Arc<Seat>);
 
-#[async_trait::async_trait]
-impl ShardSession for IdleOwnerSession {
-    async fn serve(self: Box<Self>, stream: NetStream) {
+impl IdleOwnerSession {
+    async fn serve(self, stream: NetStream) {
         let incoming = tokio_stream::once(Ok::<_, io::Error>(PeerStream(stream)));
         if let Err(error) = tonic::transport::Server::builder()
             .add_service(IdleOwnerService(self.0)).serve_with_incoming(incoming).await
@@ -156,7 +119,7 @@ impl Service<http::Request<Body>> for IdleOwnerService {
 
     fn call(&mut self, request: http::Request<Body>) -> Self::Future {
         if request.uri().path() != IDLE_OWNER_TIME_PATH {
-            return Box::pin(async { Ok(Status::permission_denied("This Home serves owner time").into_http()) });
+            return Box::pin(async { Ok(non_mark_refusal().into_http()) });
         }
         let method = IdleOwnerMark(Arc::clone(&self.0));
         Box::pin(async move {
@@ -211,5 +174,36 @@ impl AsyncWrite for PeerStream {
 
     fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         Pin::new(&mut self.0).poll_shutdown(cx)
+    }
+}
+
+fn non_mark_refusal() -> Status {
+    Status::permission_denied("This Home serves owner time")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_same_pool_unseated_opening_can_reach_owner_time() {
+        let own = PoolAddress::new("cell-a", "pool-a").unwrap();
+        let member = Certified {
+            node: rtdb_identity::NodeId::new(uuid::Uuid::from_u128(1)).unwrap(),
+            scope: own.clone(),
+            role: PoolRole::Member,
+            not_after: std::time::SystemTime::UNIX_EPOCH,
+            key: [0; 32],
+        };
+        let open = |shard| serde_json::from_value::<OwnerOpen>(serde_json::json!({
+            "db_id": DatabaseId::from_log_number(7), "shard": shard,
+        })).unwrap();
+        assert!(admits_idle_owner(&own, &member, &open(None)));
+        assert!(!admits_idle_owner(&own, &member, &open(Some(1_u32))));
+        for scope in [PoolAddress::new("cell-a", "pool-b").unwrap(), PoolAddress::new("cell-b", "pool-a").unwrap()] {
+            let outsider = Certified { scope, ..member.clone() };
+            assert!(!admits_idle_owner(&own, &outsider, &open(None)));
+        }
+        assert_eq!(non_mark_refusal().code(), tonic::Code::PermissionDenied);
     }
 }

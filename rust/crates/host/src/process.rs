@@ -16,7 +16,7 @@ use rtdb_identity::{NodeIdentity, Standing, PeerPolicy};
 use crate::driver::{Addresses, HostDriver, Supervision};
 use crate::handle::{HostHandle, NodeParts};
 use crate::providers::{DomainMedia, IngressProviders, Keys, NodeProviders, OpenedObjects, StorageMedia};
-use crate::database_runtime::{self, Installation, NodeExtension, PoolRuntime};
+use crate::database_runtime::{self, Installation};
 use crate::spec::{IngressSections, NodeSections};
 use crate::logkeeper_logs::LogkeeperLogs;
 use crate::read_demand::{PoolReadDemand, ReadPlace, register_pool_read_demand};
@@ -286,7 +286,6 @@ struct NodeSettings {
     heads: Arc<rtdb_adapter_server::cell::heads::route::NodeHeads>,
     own_log: rtdb_log::PoolLog,
     runtime: Installation,
-    extension: Option<Box<dyn NodeExtension>>,
     /// The certificate's renewal standing, from `rtdb_identity::Renewal::standing`.
     standing: watch::Receiver<Standing>,
     /// Also opens the pool's storage domain (`databases::writer_databases`), once the serving node exists: its writers
@@ -539,7 +538,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
     let standing = certification.standing();
     let NodeSections {
         mut configuration, allocation_limit_bytes, memory, limits, scale, peer, client, advertise_host, peer_cache, cache_dir,
-        local_compaction, agent, history_policy, pool_class, max_nodes, follower_read_target, database_runtime: runtime_options,
+        local_compaction, agent, history_policy, pool_class, max_nodes, follower_read_target,
     } = sections;
     let registers = Registers::new(store.clone()).with_unprovisioned_access(configuration.unprovisioned_attachments);
     let cell = rtdb_store::register::Cell::new(identity.scope().cell.to_string());
@@ -555,9 +554,6 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
     }
     let lifecycle_logs = logs.lifecycle_logs();
     let own_log = lifecycle_logs.pools.of(&pool).await?;
-    let extension = runtime.connect_node(PoolRuntime {
-        network: &network, identity: &identity, registers: &registers, log: &own_log, pool: &pool, effects: &effects,
-    }, runtime_options)?;
     let access = rtdb_cell::head_access::HeadAccess::new(
         registers.clone(), logs.clone(), Some((pool, logs.pool_feed())),
         cell,
@@ -573,7 +569,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
     };
     let follower_read_target = follower_read_target.unwrap_or(std::num::NonZeroU32::new(200).unwrap());
     let settings = NodeSettings {
-        effects, network, identity, registers, logs: lifecycle_logs, heads, own_log, runtime, extension, standing, configuration, allocation_limit_bytes, memory,
+        effects, network, identity, registers, logs: lifecycle_logs, heads, own_log, runtime, standing, configuration, allocation_limit_bytes, memory,
         peer, client, client_tls, advertise_host, peer_cache, cache_dir, local_compaction, agent, history_policy,
         pool_limits, pool_class, follower_read_target,
     };
@@ -643,15 +639,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         Arc::new(AllowAuthorized),
         lifecycle_acts.clone(),
         storage_configuration.domain_storage.legal_erasure_bound,
-    ).with_extension(settings.runtime.lifecycle_extension()));
-    let pool_runtime = PoolRuntime {
-        network: &settings.network, identity: &settings.identity, registers: &settings.registers,
-        log: &settings.own_log, pool: &pool, effects: &effects,
-    };
-    let mut extension = settings.extension;
-    if let Some(extension) = &mut extension {
-        extension.prepare_listener();
-    }
+    ));
     let demand = Arc::new(PoolReadDemand::new(effects.monotonic().now(), settings.follower_read_target, settings.agent.admission.max_open));
     let adapter = Arc::new(PoolAdapter {
         pool: pool.as_str().to_owned(), memory: Arc::clone(&settings.memory), agent: Default::default(), demand: Arc::clone(&demand),
@@ -698,13 +686,6 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         // SHARD-v2 R59: the cell's per-database quota, as the node is configured, backstops the U its databases open under;
         // a node configured otherwise starts nothing. Each database's writer open checks it again (`open_writer`).
         rtdb_log::backstop(own_log.limits.quota_bytes, opener.settings().limits.unpublished_bytes)?;
-        let owner_pools = Arc::new(rtdb_cell::owner_pools::OwnerPools::new(
-            &settings.registers, own_log.clone(), Arc::clone(&settings.logs.pools), opener.store().as_ref().clone(),
-        ));
-        let mut opener = opener.reattached(|ports| ports.owner_pools = Some(owner_pools));
-        if let Some(extension) = &mut extension {
-            opener = extension.attach_opener(opener, &node_id, pool_runtime, &membership);
-        }
         let cell = rtdb_store::register::Cell::new(own_log.scope.cell.as_str());
         let demand_registration = register_pool_read_demand(server.metrics(), &cell, &pool, Arc::clone(&demand))?;
         let grants = rtdb_cell::grant_roots::GrantSource::new(settings.registers.shared().clone(), cell.clone(), pool.clone());
@@ -718,9 +699,6 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         let route = Arc::new(HomeRoute::new(pool.clone(), own_log.clone(), settings.registers.control_records(), Arc::clone(effects.wall())));
         let dial = Dialer::new(settings.network.clone(), settings.identity.clone(), Duration::from_secs(10), Arc::clone(effects.wall()))?;
         let beacon = Arc::new(RemoteIdleBeacon::new(route, dial));
-        if let Some(extension) = &mut extension {
-            extension.attach_readers(&settings.heads, databases.opener(), pool_runtime);
-        }
         let reader = SealedChangesReader::new(pool.clone(), databases.opener().clone()).with_idle_beacon(beacon);
         settings.heads.attach_sealed_changes_reader(reader);
         Ok::<_, Anomaly>((databases, roots, rotations, demand_registration))
@@ -757,10 +735,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         driver.spawn(async move { roots.follow(rotations, cancellation).await; Ok(()) });
     }
     {
-        let mut routes = settings.heads.route_view_follower();
-        if extension.as_ref().is_some_and(|extension| extension.remote_seats()) {
-            routes = routes.for_seated_pool(pool.clone());
-        }
+        let routes = settings.heads.route_view_follower();
         let clock = Arc::clone(effects.monotonic());
         let cancellation = cancellation.clone();
         driver.spawn(async move { routes.run(clock, cancellation).await; Ok(()) });
@@ -782,15 +757,10 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
             agent_options.peer_cache = join(peer, cancellation.clone(), driver.components()).await?;
         }
     }
-    let mut attachments = server.node().clone();
-    if let Some(extension) = &extension {
-        attachments = extension.attach_router(attachments, &settings.heads, pool_runtime, &membership, &settings.memory)?;
-    }
-    let buffers = databases.opener().buffers();
+    let attachments = server.node().clone();
     let read_clock = Arc::clone(effects.monotonic());
     let agent = Agent::new(AgentParts {
-        lifecycle_extension: settings.runtime.lifecycle_extension(),
-        due_extension: settings.runtime.due_handler(),
+        lifecycle_extension: None,
         network: settings.network.clone(),
         monotonic: Arc::clone(effects.monotonic()),
         wall: Arc::clone(effects.wall()),
@@ -801,9 +771,6 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         read_placement: Some(Arc::new(move || demand.placement(read_clock.now()))),
     }).await?;
     let _ = adapter.agent.set(Arc::downgrade(&agent));
-    if let Some(extension) = &extension {
-        extension.attach_agent(&agent);
-    }
     agent.bind_pool_acts(&lifecycle_acts);
     settings.heads.access().install_deadline_owners(agent.deadline_owners());
     settings.heads.access().install_owner_time_seats(agent.seats());
@@ -833,14 +800,9 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     driver.spawn(rtdb_edge::front::serve(client, front, effects.monotonic().clone(), cancellation.clone()));
     let heads = Arc::clone(&settings.heads);
     let roots_rotated = Arc::new(move |version| heads.roots_rotated(version));
-    let mut peers = match extension {
-        Some(extension) => extension.launch(&mut driver, pool_runtime, &agent, buffers, &settings.memory)?,
-        None => database_runtime::PeerServices::default(),
-    };
-    peers.protocols.push(Arc::new(IdleOwnerProtocol::new(Arc::clone(&agent), peers.placed)));
     let handler = Arc::new(NodeHandler {
         node: agent.clone(), records: registers.control_records(), wall: Arc::clone(effects.wall()),
-        extension_protocols: peers.protocols, seated_requests: peers.requests,
+        extension_protocols: vec![Arc::new(IdleOwnerProtocol::new(Arc::clone(&agent)))],
         flight: flight.map(|flight| flight as Arc<dyn AdapterIngress>), roots_rotated, membership,
     });
     driver.spawn(rtdb_cell::peer::serve(peer, effects.monotonic().clone(), settings.identity, Arc::clone(effects.wall()), handler, cancellation.clone()));

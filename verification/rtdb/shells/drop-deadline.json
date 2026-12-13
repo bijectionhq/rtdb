@@ -193,14 +193,6 @@
     },
     {
       "paths": [
-        "rust/crates/host/src/control.rs"
-      ],
-      "require": {
-        "the control process's desk takes the deployment's stated legal erasure bound (K11)": "Arc::clone\\(&peer_wall\\),\\s*legal_erasure_bound,\\s*runtime\\.admin\\(\\),\\s*\\);"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/deploy/src/config.rs"
       ],
       "require": {
@@ -231,7 +223,6 @@
         "rust/crates/deploy/src/**/*.rs",
         "rust/crates/writer/src/**/*.rs",
         "rust/crates/tx/src/**/*.rs",
-        "rust/crates/shard/src/**/*.rs",
         "rust/crates/maintenance/src/**/*.rs",
         "rust/crates/erasure/src/**/*.rs",
         "rust/crates/fold-persisted/src/**/*.rs"
@@ -251,6 +242,14 @@
       ],
       "forbid": {
         "no erase or drop deadline path has a default: the bound is stated by the deployment, never inherited (K11)": "legal_erasure_bound[^\\n]*(?:unwrap_or|map_or|unwrap_or_default|Default::default|default\\(\\))|(?:unwrap_or|map_or)[^\\n]*legal_erasure_bound|legal_erasure_bound_secs|serde\\(default[^\\n]*\\)\\]\\s*pub\\s+legal_erasure_bound"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/control.rs"
+      ],
+      "require": {
+        "the control process's desk takes the deployment's stated legal erasure bound (K11)": "ControlSections \\{[^}]*legal_erasure_bound \\} = sections;[\\s\\S]*?Arc::clone\\(&peer_wall\\), legal_erasure_bound, None,"
       }
     }
   ]

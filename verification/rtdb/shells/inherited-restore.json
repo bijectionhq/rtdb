@@ -14,7 +14,6 @@
         "rust/crates/adapter-server/src/cell/heads.rs"
       ],
       "require": {
-        "every successful head reports its floor": "let\\s+floor\\s+=\\s+floor_evidence\\(\\&database_id,\\s+floor,\\s+verifier\\)\\.map_err\\(\\|_\\|\\s+Reason::Unavailable\\(proto::Empty\\s+\\{\\}\\)\\)\\?;\\s+let\\s+birth\\s+=\\s+head\\.birth\\.as_ref\\(\\)\\.map\\(\\|birth\\|\\s+birth_evidence\\(birth,\\s+verifier\\)\\)\\.transpose\\(\\)\\.map_err\\(\\|_\\|\\s+Reason::Unavailable\\(proto::Empty\\s+\\{\\}\\)\\)\\?;[\\s\\S]*?Ok\\(proto::HeadEvidence\\s+\\{\\s+database_id,\\s+version:\\s+head\\.version,\\s+head:\\s+Some\\(kind\\),\\s+scope:\\s+Some\\(scope\\),\\s+cut:\\s+Some\\(cut\\),\\s+frame_digest:\\s+head\\.frame_digest\\.map\\(\\|digest\\|\\s+Bytes::copy_from_slice\\(\\&digest\\)\\),\\s+incarnation_generation:\\s+None,\\s+restorable_floor:\\s+Some\\(floor\\),\\s+birth,\\s+last_restore,\\s+placed_from,\\s+placement_mark,\\s+\\}\\)",
         "the reported inherited cut comes from its own evidence": "FloorEvidence::Fork\\(birth\\)\\s+=>\\s+\\{[\\s\\S]*?let\\s+\\(position,\\s+time_micros\\)\\s+=\\s+birth\\.forked\\(facts\\)\\?\\s*\\.ok_or_else\\(rtdb_log::seal_pack::malformed\\)\\?\\s*\\.point\\(\\)\\s*\\.map_or\\(\\(0,\\s+None\\),\\s+\\|cut\\|\\s+\\(cut\\.cut\\.basis\\.version\\.0,\\s+cut\\.time_micros\\(\\)\\)\\);\\s+\\(position,\\s+time_micros,\\s+Evidence::ForkBirth\\(fork_birth\\(\\&birth,\\s+verifier\\)\\?\\),\\s+None\\)\\s+\\}\\s+\\};"
       }
     },
@@ -112,8 +111,6 @@
         "rust/crates/log/src/scoped_head.rs"
       ],
       "require": {
-        "a scoped head encodes birth and restore evidence slots": "fn\\s+split_birth\\(bytes:\\s+\\&\\[u8\\]\\)\\s+\\->\\s+Option<\\(BirthEvidence<'_>,\\s+\\&\\[u8\\]\\)>\\s+\\{\\s+let\\s+\\(extended, has_epoch_predecessor, bytes\\)\\s+=\\s+if let Some\\(bytes\\) = bytes\\.strip_prefix\\(TAG_EPOCH_PREDECESSOR\\)\\s+\\{\\s+\\(true, true, bytes\\)\\s+\\}\\s+else if let Some\\(bytes\\) = bytes\\.strip_prefix\\(TAG_R79\\)\\s+\\{\\s+\\(true, false, bytes\\)\\s+\\}\\s+else\\s+\\{\\s+\\(false, false, bytes\\.strip_prefix\\(TAG\\)\\?\\)\\s+\\};\\s+let\\s+\\(_,\\s+bytes\\)\\s+=\\s+bytes\\.split_first_chunk::<HEADER_SIZE>\\(\\)\\?;\\s+let\\s+\\(birth,\\s+bytes\\)\\s+=\\s+take_evidence\\(bytes\\)\\?;\\s+let\\s+\\(restores,\\s+bytes\\)\\s+=\\s+take_evidence\\(bytes\\)\\?;[\\s\\S]*?Some\\(\\(BirthEvidence\\s+\\{\\s+birth,\\s+restores,\\s+placement_mark,\\s+parent_certificate, epoch_predecessor\\s+\\},\\s+bytes\\)\\)",
-        "the scoped codec writes evidence in the same birth then restores order": "let\\s+sections\\s+=\\s+\\[birth\\.birth,\\s+birth\\.restores,\\s+birth\\.placement_mark,\\s+birth\\.parent_certificate\\];\\s+let\\s+predecessor\\s+=\\s+birth\\.epoch_predecessor\\.filter\\(\\|\\(bound, _\\)\\| \\*bound == epoch\\);\\s+let\\s+extended\\s+=\\s+predecessor\\.is_some\\(\\) \\|\\| !birth\\.placement_mark\\.is_empty\\(\\)\\s+\\|\\|\\s+!birth\\.parent_certificate\\.is_empty\\(\\);\\s+bytes\\.extend_from_slice\\(if predecessor\\.is_some\\(\\) \\{ TAG_EPOCH_PREDECESSOR \\} else if extended \\{ TAG_R79 \\} else \\{ TAG \\}\\);\\s+bytes\\.extend_from_slice\\(Uuid::new_v4\\(\\)\\.as_bytes\\(\\)\\);\\s+for evidence in &sections\\[\\.\\.if extended \\{ 4 \\} else \\{ 2 \\}\\]\\s+\\{\\s+bytes\\.extend_from_slice\\(\\&\\(evidence\\.len\\(\\)\\s+as\\s+u32\\)\\.to_be_bytes\\(\\)\\);\\s+bytes\\.extend_from_slice\\(evidence\\);\\s+\\}\\s+if let Some\\(\\(epoch, digest\\)\\) = predecessor \\{\\s*bytes\\.extend_from_slice\\(&epoch\\.to_be_bytes\\(\\)\\);\\s*bytes\\.extend_from_slice\\(&digest\\);\\s*\\}\\s+bytes\\.extend_from_slice\\(\\&epoch\\.to_be_bytes\\(\\)\\);",
         "the scoped birth decoder accepts the verified singleton for the same database across pools": "fn\\s+decode_birth\\(db:\\s+\\&DbRef,\\s+bytes:\\s+\\&\\[u8\\]\\)\\s+\\->\\s+ReadResult<Option<SealedBirth>>\\s+\\{\\s+if\\s+bytes\\.is_empty\\(\\)\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\}\\s+let\\s+birth\\s+=\\s+SealedBirth::decode\\(bytes\\)\\.map_err\\(\\|_\\|\\s+Refusal::Corrupted\\)\\?;\\s+if\\s+!birth\\.witness\\.genesis\\.db\\.same_database\\(db\\)\\s+\\{\\s+return\\s+Err\\(Refusal::Corrupted\\);\\s+\\}\\s+Ok\\(Some\\(birth\\)\\)\\s+\\}",
         "a pool move carries the source's birth slot to the destination head": "Condition::Matches\\(expected\\)[\\s\\S]*?if\\ \\&tag\\ !=\\ expected\\ \\{\\ return\\ Err\\(RegisterError::Lost\\);\\ \\}[\\s\\S]*?if\\ !head\\.db\\.same_database\\(\\&next\\.db\\)\\ \\{\\ return\\ Err\\(malformed\\(\\)\\);\\ \\}[\\s\\S]*?if\\ !self\\.move_admitted\\(\\&next\\.db,\\ head\\.version\\)\\ \\{\\ return\\ Err\\(RegisterError::Lost\\);\\ \\}[\\s\\S]*?split_birth\\(working\\)\\.ok_or_else\\(malformed\\)\\?\\.0[\\s\\S]*?self\\.write_head\\(key,\\ encode_with_birth\\(epoch,\\ cut,\\ \\&bytes,\\ birth,\\ next\\.version\\),\\ condition\\)\\.await"
       }
@@ -141,6 +138,30 @@
       ],
       "require": {
         "RESTORE_SCOPE is declared rtdb.multi/restore-scope with kind Kind::Fault(FaultKind::Internal)": "pub\\s+const\\s+RESTORE_SCOPE:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb\\.multi/restore\\-scope\",\\s*Kind::Fault\\(FaultKind::Internal\\),?\\s*\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/scoped_head.rs"
+      ],
+      "require": {
+        "a scoped head encodes birth and restore evidence slots": "for evidence in \\[birth\\.birth, birth\\.restores\\] \\{\\s*bytes\\.extend_from_slice\\(&\\(evidence\\.len\\(\\) as u32\\)\\.to_be_bytes\\(\\)\\);\\s*bytes\\.extend_from_slice\\(evidence\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/scoped_head.rs"
+      ],
+      "require": {
+        "the scoped codec writes evidence in the same birth then restores order": "for evidence in \\[birth\\.birth, birth\\.restores\\] \\{\\s*bytes\\.extend_from_slice\\(&\\(evidence\\.len\\(\\) as u32\\)\\.to_be_bytes\\(\\)\\);\\s*bytes\\.extend_from_slice\\(evidence\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads.rs"
+      ],
+      "require": {
+        "every successful head reports its floor": "(?s)let \\(kind, floor\\) = match head\\.kind \\{.*?let floor = floor_evidence\\(&database_id, floor, verifier\\).*?restorable_floor: Some\\(floor\\),"
       }
     }
   ]

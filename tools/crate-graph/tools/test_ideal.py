@@ -18,7 +18,7 @@ def package(dependencies=()):
 class Architecture(unittest.TestCase):
     def test_adapter_server_production_edges_reach_the_protocol_rule(self):
         packages = {name: package() for name in ideal.MAP}
-        implementation_crates = ('identity', 'shard', 'store', 'writer')
+        implementation_crates = ('identity', 'store', 'writer')
         packages['rtdb-adapter-server'] = package(
             [(dst, None) for dst in ('value', 'database', 'cell', *implementation_crates)]
             + [(dst, 'dev') for dst in implementation_crates]

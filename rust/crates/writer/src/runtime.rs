@@ -32,23 +32,13 @@ use uuid::Uuid;
 
 use crate::{Parked, Restored, WriterHandle, adapter_submit::SpeculativeSubmit, turns::TurnAuthority};
 
-mod retained_fork;
-pub use retained_fork::{BirthLayoutStorage, RetainedForks, RetainedForkSource};
-
-mod hold;
-pub use hold::FamilyHold;
 
 mod order;
-pub use order::{ExactStream, LifecycleStream, SeatedOrder, WriteStream};
+pub use order::ExactStream;
 
 mod codecs;
 pub use codecs::{ContinuingAppender, RuntimeCodecs};
 
-mod cursors;
-pub use cursors::{CursorCover, CursorPinOrder, CursorRetention, HoldBound};
-
-mod loss;
-pub use loss::{ComposedSuccessor, LostHome, SuccessorOwner, SuccessorSources};
 
 mod stream;
 pub use stream::{SeatedPrefix, SeatedStream};
@@ -57,7 +47,7 @@ mod seated_access;
 pub use seated_access::{HomeReceipt, SeatedRead, SeatedBinding, SeatedCapture, SeatedAccess};
 
 mod followed;
-pub use followed::{CertificateFrames, FollowedOwners, FollowedPrefix, FollowedServices, FollowedStream};
+pub use followed::FollowedServices;
 
 /// Selection evidence issued by a writer or reader after opening its checked prefix.
 #[derive(Clone)]
@@ -88,17 +78,17 @@ impl AuthenticatedOpening {
 /// The passive registry installed at composition.
 #[derive(Clone, Default)]
 pub struct DatabaseRuntimes {
-    placed: Option<Arc<dyn RuntimeFactory>>,
+    extension_factory: Option<Arc<dyn RuntimeFactory>>,
 }
 
 impl DatabaseRuntimes {
-    pub fn with_placed(factory: Arc<dyn RuntimeFactory>) -> Self {
-        Self { placed: Some(factory) }
+    pub fn with_extension_factory(factory: Arc<dyn RuntimeFactory>) -> Self {
+        Self { extension_factory: Some(factory) }
     }
 
     /// The catalog admission established by this opening includes inherited birth admissions.
     pub fn select(&self, opening: &AuthenticatedOpening) -> Option<Arc<dyn RuntimeFactory>> {
-        opening.admits_placed_family().then(|| self.placed.clone()).flatten()
+        opening.admits_placed_family().then(|| self.extension_factory.clone()).flatten()
     }
 
     pub fn open(&self, base: BaseCapabilities) -> Result<RuntimeBundle> {
@@ -116,8 +106,6 @@ impl DatabaseRuntimes {
 pub trait RuntimeFactory: Send + Sync {
     fn open(&self, base: BaseCapabilities) -> Result<RuntimeBundle>;
     fn codecs(&self) -> Option<&'static dyn RuntimeCodecs> { None }
-    fn family_hold(&self) -> Option<&'static dyn FamilyHold> { None }
-    fn retained_forks(&self) -> Option<&'static dyn RetainedForks> { None }
 }
 
 /// Identity of one installation. Captures retain it while they use any of the three pipelines.
@@ -265,26 +253,10 @@ pub enum ForkRequest<'a> {
         archive: &'a Archive<'a>,
         version: Version,
     },
-    Certified(CertifiedFork<'a>),
+    Certified,
 }
 
-pub struct CertifiedFork<'a> {
-    pub storage: &'a crate::DatabaseOpener,
-    pub log: DatabaseLog,
-    pub parent: CertifiedForkParent,
-    pub child: Uuid,
-    pub proof: &'a CarriedVersionCut,
-    pub time: Timestamp,
-    pub window: Duration,
-    pub filter: Option<ForkFilter>,
-    pub staging: WritingForkStaging,
-}
 
-#[derive(Clone, Copy)]
-pub enum CertifiedForkParent {
-    Live,
-    Retained { birth_time: Timestamp },
-}
 
 pub struct RegisteredForkFloor<'a> {
     pub log: &'a DatabaseLog,
@@ -303,13 +275,6 @@ pub enum ForkImageRequest {
         staging: WritingForkStaging,
         birth_time: Timestamp,
     },
-    Checked {
-        child: Uuid,
-        cut: rtdb_value::coord::TimedCut,
-        window: Duration,
-        filter: Option<ForkFilter>,
-        staging: WritingForkStaging,
-    },
     Ordinary {
         child: Uuid,
         from: ForkFrom,
@@ -320,36 +285,14 @@ pub enum ForkImageRequest {
     },
 }
 
-/// The cut selected by the birth, with the loss procedure's contemporaneous owner roots.
-pub enum ForkDeadlineOrigin<'a> {
-    Fork(rtdb_value::coord::TimedCut),
-    Loss { lost: Uuid, successor: Option<&'a SuccessorSources> },
-}
 
-pub struct ForkDeadlineRequest<'a> {
-    pub storage: &'a crate::DatabaseOpener,
-    pub logs: &'a rtdb_log::PoolLog,
-    pub pool: &'a rtdb_store::register::Pool,
-    pub birth: &'a RegisteredForkBirth,
-    pub origin: ForkDeadlineOrigin<'a>,
-}
 
-pub struct RetainedForkCertificate<'a> {
-    pub storage: &'a crate::DatabaseOpener,
-    pub log: DatabaseLog,
-    pub cut: Version,
-}
 
-pub enum LiveForkCertificate {
-    Checked(Option<PlacedEvidence>),
-    InspectRetained,
-}
 
 pub enum ForkComposition {
     LogPosition(Lsn),
     RequiresCertificate,
-    Image(ColdImage),
-}
+    }
 
 #[async_trait]
 pub trait LifecyclePipeline: Send + Sync {
@@ -360,10 +303,6 @@ pub trait LifecyclePipeline: Send + Sync {
     async fn fork(&self, request: ForkRequest<'_>) -> Result<ForkComposition>;
     async fn check_registered_fork_floor(&self, request: RegisteredForkFloor<'_>) -> Result<()>;
     async fn fork_image(&self, request: ForkImageRequest) -> Result<ColdImage>;
-    async fn live_fork_certificate(&self, cut: Version) -> Result<LiveForkCertificate>;
-    async fn retained_fork_certificate(&self, request: RetainedForkCertificate<'_>) -> Result<Option<PlacedEvidence>>;
-    /// Returns composed roots when multiple owner listings supply the birth.
-    async fn fork_deadlines(&self, request: ForkDeadlineRequest<'_>) -> Result<Option<rtdb_log::deadline::RowDeadlineRoots>>;
 }
 
 #[async_trait]
@@ -407,9 +346,7 @@ pub trait ReadPipeline: FloorFrameRead {
 
     async fn applied_head(&self) -> Result<rtdb_fold_persisted::head::HeadState>;
 
-    async fn followed_stream(&self) -> Result<Option<FollowedStream>> { Ok(None) }
 
-    async fn followed_owners(&self) -> Result<Option<FollowedOwners>> { Ok(None) }
 
     fn owner_feed(&self) -> Option<&dyn OwnerFeed> { None }
 }
@@ -493,26 +430,14 @@ impl LifecyclePipeline for BasePipeline {
                     None => self.0.shared_birth(child, &origin, window, Some(staging)).await,
                 }
             }
-            ForkImageRequest::Checked { child, cut, window, filter, staging } => {
-                self.0.fork_image_at_checked_cut(child, cut, window, filter, staging).await
-            }
             ForkImageRequest::Ordinary { child, from, window, window_cap, selection, staging } => {
                 self.0.fork_image(child, from, window, window_cap, selection, staging).await
             }
         }
     }
 
-    async fn live_fork_certificate(&self, _: Version) -> Result<LiveForkCertificate> {
-        Ok(LiveForkCertificate::InspectRetained)
-    }
 
-    async fn retained_fork_certificate(&self, _: RetainedForkCertificate<'_>) -> Result<Option<PlacedEvidence>> {
-        Ok(None)
-    }
 
-    async fn fork_deadlines(&self, _: ForkDeadlineRequest<'_>) -> Result<Option<rtdb_log::deadline::RowDeadlineRoots>> {
-        Ok(None)
-    }
 }
 
 #[async_trait]
@@ -621,7 +546,7 @@ mod tests {
 
     #[test]
     fn only_a_placed_catalog_family_selects_the_runtime() {
-        let runtimes = DatabaseRuntimes::with_placed(Arc::new(Installed));
+        let runtimes = DatabaseRuntimes::with_extension_factory(Arc::new(Installed));
         let database = [1; 16];
         let inventory = base_inventory();
         let head = DbHead::genesis(database);
@@ -648,7 +573,7 @@ mod tests {
         assert!(!aligned.admits_placed_family());
         let placed_birth = rtdb_fold_persisted::history::test_head::admit_for_routing(&DbHead::genesis(aligned.database())).unwrap();
         let placed = AuthenticatedOpening::from_head(aligned.database(), &placed_birth);
-        let runtimes = DatabaseRuntimes::with_placed(Arc::new(Installed));
+        let runtimes = DatabaseRuntimes::with_extension_factory(Arc::new(Installed));
         let mut slot = RuntimeSlot::default();
         let base = |opening| BaseCapabilities { opening, stream: stream.clone(), reader: None };
 
@@ -660,6 +585,33 @@ mod tests {
         let error = slot.open(&runtimes, base(aligned)).err().unwrap();
         assert_eq!(error.code, rtdb_log::errors::LOG_REGRESSED);
         assert!(promoted.generation == slot.open(&runtimes, base(placed)).unwrap().generation);
+    }
+
+    #[tokio::test]
+    async fn a_base_installation_refuses_a_child_with_an_inherited_placed_catalog() {
+        use crate::pipeline::test_support::{Cell, DATABASE};
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let stream = Arc::new(WriterHandle::new(cell.writer(DATABASE, 1).await));
+        let admitted = rtdb_fold_persisted::history::test_head::admit_for_routing(&DbHead::genesis(DATABASE.into_bytes())).unwrap();
+        let opening = AuthenticatedOpening::from_head(DATABASE.into_bytes(), &admitted);
+        let result = DatabaseRuntimes::default().open(BaseCapabilities { opening, stream, reader: None });
+        assert_eq!(result.err().unwrap().code, rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED);
+    }
+
+    #[tokio::test]
+    async fn a_certified_fork_is_refused_by_the_single_log_lifecycle() {
+        use crate::pipeline::test_support::{Cell, DATABASE};
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let stream = Arc::new(WriterHandle::new(cell.writer(DATABASE, 1).await));
+        let base = BaseCapabilities::authenticated(stream).await.unwrap();
+        let runtime = DatabaseRuntimes::default().open(base).unwrap();
+
+        let refused = runtime.lifecycle.fork(ForkRequest::Certified).await.err().unwrap();
+        assert_eq!(refused.code, crate::errors::SHARD_UNSUPPORTED);
     }
 
     #[test]

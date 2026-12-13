@@ -3,7 +3,7 @@
 use std::{any::Any, collections::BTreeSet};
 
 use rtdb_format::log_record::shard::{PlaceRange, ShardId};
-use rtdb_history::{Entry, Section, admission::SchemaAdmitted, lineage::RestoreCause};
+use rtdb_history::{Entry, Section, admission::SchemaAdmitted};
 use rtdb_typed::erase::binding::{BindingPoint, BoundUnit};
 use rtdb_value::{cell::Cell, coord::Version, error::Result, id::Place, schema::Schema, unit_digest::UnitAnchorKey};
 
@@ -51,8 +51,8 @@ pub fn transfer(
 
 pub fn admit_for_routing(head: &DbHead) -> Result<DbHead> {
     let mut inventory = crate::catalog::roots::base_inventory();
-    inventory.add_lazy::<RestoreCause>()?;
-    head.admit_schemas(SchemaAdmitted::from_single(RestoreCause::NAME, RestoreCause::ID), &inventory)
+    inventory.add_lazy::<TestRoutingAdmission>()?;
+    head.admit_schemas(SchemaAdmitted::from_single(TestRoutingAdmission::NAME, TestRoutingAdmission::ID), &inventory)
 }
 
 impl HeadDecisions for TestRouting {
@@ -110,7 +110,7 @@ impl HeadDecisions for TestRouting {
 }
 
 impl HeadArm for TestRouting {
-    fn schema(&self) -> (&'static str, rtdb_value::schema::SchemaId) { (RestoreCause::NAME, RestoreCause::ID) }
+    fn schema(&self) -> (&'static str, rtdb_value::schema::SchemaId) { (TestRoutingAdmission::NAME, TestRoutingAdmission::ID) }
 
     fn codec(&self) -> &'static dyn crate::HeadExtension { &TestRoutingCodec }
 
@@ -151,7 +151,7 @@ impl crate::HeadExtension for TestRoutingCodec {
     }
 
     fn register_schemas(&self, inventory: &mut rtdb_history::admission::SchemaInventory) -> Result<()> {
-        inventory.add_lazy::<RestoreCause>()
+        inventory.add_lazy::<TestRoutingAdmission>()
     }
 
     fn open(&self, snapshots: &Entry, inventory: &rtdb_history::admission::SchemaInventory, frontier: Version) -> Result<DbHead> {
@@ -261,5 +261,22 @@ impl crate::catalog::CatalogExtension for TestCatalogCodec {
                 count, pages: masks.into_iter().map(|(prefix, page)| (prefix, from_test_ref(page))).collect(),
             })).collect(),
         })
+    }
+}
+
+struct TestRoutingAdmission;
+
+impl rtdb_value::schema::Schema for TestRoutingAdmission {
+    const NAME: &'static str = crate::catalog::RETIRED_RESTORE_CAUSE;
+    const ID: rtdb_value::schema::SchemaId = rtdb_value::schema::SchemaId([0x83; 32]);
+
+    fn encode(&self) -> Result<Vec<u8>> { Ok(Vec::new()) }
+
+    fn try_decode(bytes: &[u8]) -> Result<Self> {
+        if bytes.is_empty() {
+            Ok(Self)
+        } else {
+            Err(rtdb_value::schema::behind_schema(Self::NAME, Self::ID))
+        }
     }
 }

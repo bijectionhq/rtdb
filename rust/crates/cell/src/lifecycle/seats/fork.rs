@@ -23,8 +23,7 @@ use rtdb_value::coord::{Cut, DatabaseId, TimedCut, Version};
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::timestamp::Timestamp;
 use rtdb_writer::runtime::{
-    CertifiedFork, CertifiedForkParent, DatabaseRuntimes, ForkComposition, ForkDeadlineOrigin, ForkDeadlineRequest, ForkImageRequest, ForkRequest,
-    LiveForkCertificate, RegisteredForkFloor, RetainedForkCertificate, RuntimeBundle,
+    ForkComposition, ForkImageRequest, ForkRequest, RegisteredForkFloor, RuntimeBundle,
 };
 
 use super::Seats;
@@ -48,42 +47,8 @@ pub(super) fn require_fork_parent_unsuspended(log: &DatabaseLog, head: &Versione
     standing_of(head, None)?.writer_admission().require_unsuspended(&log.db)
 }
 
-/// Admits the carried parent certificate (SHARD decision 1): the shard runtime opens it, refusing malformed content typed, and
-/// this checks it certifies the parent's exact cut in the expected incarnation.
-fn require_incarnation(
-    runtimes: &DatabaseRuntimes,
-    certificate: Option<&rtdb_history::evidence::PlacedEvidence>, cut: Version,
-    incarnation: Option<rtdb_value::coord::Lsn>,
-) -> Result<()> {
-    match (certificate, incarnation) {
-        (None, None) => Ok(()),
-        (Some(evidence), Some(expected)) => {
-            if runtimes.certified_cut(evidence)? == (cut, expected) {
-                Ok(())
-            } else {
-                Err(evidence_mismatch())
-            }
-        }
-        _ => Err(evidence_mismatch()),
-    }
-}
 
 impl Seats {
-    pub(super) async fn parent_certificate(
-        &self, parent: Db, cut: Version,
-    ) -> Result<Option<rtdb_history::evidence::PlacedEvidence>> {
-        let storage = self.databases.opener();
-        if let Some(serving) = self.held(parent) {
-            let runtime = serving.runtime(storage).await?;
-            if let LiveForkCertificate::Checked(evidence) = runtime.lifecycle.live_fork_certificate(cut).await? {
-                return Ok(evidence);
-            }
-        }
-        let reader = self.databases.reader_database(DatabaseId::from(parent.0)).await?;
-        reader.load_newest_root().await?;
-        let runtime = storage.runtime(Arc::new(reader)).await?;
-        runtime.lifecycle.retained_fork_certificate(RetainedForkCertificate { storage, log: self.log(parent), cut }).await
-    }
 
     /// Prepares a two-phase fork (`PrepareFork` / `PrepareFilteredFork`): checks an existing child birth
     /// idempotently, verifies signed parent cut evidence and exact cut time (including a retained terminal
@@ -95,18 +60,12 @@ impl Seats {
             return Err(Anomaly::from_code(crate::errors::FORK, "A fork requires a distinct child database"));
         }
         let version = Version(fork.cut.position);
-        let certified = match &fork.evidence {
-            ForkParentEvidence::LogSeal(_) => None,
-            ForkParentEvidence::Certified(proof) => {
-                if proof.basis() != Cut::new(*parent.0.as_bytes(), version.0) || fork.cut.time_micros.is_none() {
-                    return Err(evidence_mismatch());
-                }
-                Some(proof)
-            }
+        let seal = match &fork.evidence {
+            ForkParentEvidence::LogSeal(seal) => seal,
+            ForkParentEvidence::Certified(_) => return Err(Anomaly::from_code(
+                rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED, "This process has no verifier for a placed cut",
+            )),
         };
-        let runtimes = self.databases.opener().database_runtimes();
-        let incarnation = certified.map(|proof| runtimes.certified_cut(proof.certificate()).map(|(_, incarnation)| incarnation))
-            .transpose()?;
         let selection = fork
             .filter
             .as_ref()
@@ -124,13 +83,7 @@ impl Seats {
                 return Err(Anomaly::from_code(crate::errors::PLANNED_ENDED, format!("{child} ended; no database is born under it again")));
             }
             if self.matches_existing_fork(parent, child, fork.cut, selection.as_ref(), &existing.head.value).await? {
-                match &fork.evidence {
-                    ForkParentEvidence::LogSeal(seal) => self.verify_fork_log_cut(parent, fork.cut, seal).await?,
-                    ForkParentEvidence::Certified(_) => {
-                        let held = existing.parent_certificate().map_err(log_error)?;
-                        require_incarnation(runtimes, held.as_ref(), version, incarnation)?;
-                    }
-                }
+                self.verify_fork_log_cut(parent, fork.cut, seal).await?;
                 return self.born(child, existing).await;
             }
             return Err(Anomaly::from_code(crate::errors::CLAIMED_ID_TAKEN, "The child id already belongs to another birth"));
@@ -159,15 +112,12 @@ impl Seats {
             return Err(Anomaly::cut_undone(*parent.0.as_bytes(), mark.at, mark.position, cap_time));
         }
 
-        if let ForkParentEvidence::LogSeal(seal) = &fork.evidence {
-            self.verify_fork_log_cut_at(parent, &observed, fork.cut, seal).await?;
-        }
+        self.verify_fork_log_cut_at(parent, &observed, fork.cut, seal).await?;
 
-        if certified.is_none()
-            && let Some((filter, position, time_micros)) = &selection
+        if let Some((filter, position, time_micros)) = &selection
             && let Some((root, basis)) = self.prepared_filtered_fork(parent, child, filter, *position, *time_micros).await?
         {
-            self.adopt_fork_head(parent, child, version, root, basis, incarnation).await?;
+            self.adopt_fork_head(parent, child, version, root, basis).await?;
             if let Err(error) = self.databases.collection().close_fork_edge(self.databases.opener(), &self.log(parent), child.0).await {
                 tracing::warn!(target: "rtdb_multi::cell", %child, code = %error.code.name, "A settled fork's edge stays open until its timer");
             }
@@ -200,30 +150,12 @@ impl Seats {
         });
         let (root, basis) = self
             .write_fork_staging(child, |staging| async move {
-                let cold = if let Some(proof) = certified {
-                    let time = Timestamp(fork.cut.time_micros.ok_or_else(evidence_mismatch)?);
-                    let opener = self.databases.opener();
-                    let (runtime, source) = if let Some(serving) = self.held(parent) {
-                        (serving.runtime(opener).await?, CertifiedForkParent::Live)
-                    } else {
-                        let reader = self.databases.reader_database(DatabaseId::from(parent.0)).await?;
-                        reader.load_newest_root().await?;
-                        let birth_time = rtdb_log::KeeperTime::new(&self.own.database(parent.0)).witness().await?.upper();
-                        (opener.runtime(Arc::new(reader)).await?, CertifiedForkParent::Retained { birth_time })
-                    };
-                    let ForkComposition::Image(image) = runtime.lifecycle.fork(ForkRequest::Certified(CertifiedFork {
-                        storage: opener, log: self.log(parent), parent: source, child: child.0, proof,
-                        time, window: fork.window, filter: fork.filter.clone(), staging: staging.clone(),
-                    })).await? else { return Err(evidence_mismatch()); };
-                    image
-                } else {
-                    self.ordinary_fork_image(parent, child, from, fork.window, filter_arg, staging.clone()).await?
-                };
+                let cold = self.ordinary_fork_image(parent, child, from, fork.window, filter_arg, staging.clone()).await?;
                 self.publish_staged_fork_birth(parent, child, cold.with_birth_custody_edep(fork.custody_edep)?, selection.as_ref(), Some(staging)).await
             })
             .await?;
 
-        self.adopt_fork_head(parent, child, version, root, basis, incarnation).await?;
+        self.adopt_fork_head(parent, child, version, root, basis).await?;
         if self.databases.collection().close_fork_edge(self.databases.opener(), &self.log(parent), child.0).await.is_ok() {
             let _ = self.registers.timers().clear(&edge).await;
         }
@@ -258,18 +190,14 @@ impl Seats {
 
     async fn adopt_fork_head(
         &self, parent: Db, child: Db, cut: Version, root: Bytes, basis: RootBasis,
-        incarnation: Option<rtdb_value::coord::Lsn>,
     ) -> Result<()> {
         let registered = self.registered_fork_image(child, &root, &basis).await?;
         self.check_registered_fork_floor(parent, &registered, cut).await?;
         let log = self.log(child);
         let folded = self.fold_fork_birth(&registered).await?;
-        let roots = self.fork_reaction_roots(&registered, &folded, None).await?;
-        let certificate = self.parent_certificate(parent, cut).await?;
-        let runtimes = self.databases.opener().database_runtimes();
-        require_incarnation(runtimes, certificate.as_ref(), cut, incarnation)?;
+        let roots = self.fork_reaction_roots(&registered, &folded).await?;
         let image = registered.image();
-        match log.adopt_fork_with_evidence(image.root.clone(), image.basis.clone(), roots, certificate.as_ref()).await {
+        match log.adopt_fork_with_deadlines(image.root.clone(), image.basis.clone(), roots).await {
             Ok(_) => Ok(()),
             Err(error @ WriteError::Unknown(_)) => {
                 self.observe(child).await?.ok_or_else(|| write_error(error))?;
@@ -314,11 +242,8 @@ impl Seats {
         self.databases.opener().reader_state(registered.database()).await?.folded_fork_birth(registered).await
     }
 
-    /// `successor` is what `D′`'s composition answered (SHARD-v2 R60 P1 §4, `u = C`): the cut and every owner's root at it, `None`
-    /// for every other birth.
     pub(super) async fn fork_reaction_roots(
         &self, registered: &RegisteredForkBirth, folded: &rtdb_fold_persisted::history::DbHead,
-        successor: Option<&rtdb_writer::runtime::SuccessorSources>,
     ) -> Result<rtdb_log::deadline::RowDeadlineRoots> {
         use rtdb_fold_persisted::{durable_roots::ForkCut, row_deadlines::RowDeadlineIndex};
         use rtdb_log::deadline::RowDeadlineRoots;
@@ -329,38 +254,6 @@ impl Seats {
         let child = Db(registered.database());
         let fork = registered.fork();
         let root = registered.image().root.as_ref();
-        let source = match fork.cut {
-            ForkCut::Exact { position, time, .. }
-                if fork.shared.as_ref().is_some_and(|shared| shared.owner == child.0)
-                    || fork.filtered_child(fork.parent, child.0).is_some() =>
-            {
-                let cut = TimedCut { basis: Cut::new(*fork.parent.as_bytes(), position), system_time: time };
-                Some((fork.parent, ForkDeadlineOrigin::Fork(cut)))
-            }
-            ForkCut::DeclaredLoss { lost } => {
-                Some((lost, ForkDeadlineOrigin::Loss { lost, successor }))
-            }
-            _ => None,
-        };
-        if let Some((source, origin)) = source {
-            let held = match &origin {
-                ForkDeadlineOrigin::Fork(_) => self.held(Db(source)),
-                ForkDeadlineOrigin::Loss { .. } => None,
-            };
-            let runtime = match held {
-                Some(serving) => serving.runtime(storage).await?,
-                None => {
-                    let reader = self.databases.reader_database(DatabaseId::from(source)).await?;
-                    reader.load_newest_root().await?;
-                    storage.runtime(Arc::new(reader)).await?
-                }
-            };
-            if let Some(roots) = runtime.lifecycle.fork_deadlines(ForkDeadlineRequest {
-                storage, logs: &self.own, pool: &self.pool, birth: registered, origin,
-            }).await? {
-                return Ok(roots);
-            }
-        }
         let parent = Db(match fork.cut {
             ForkCut::DeclaredLoss { lost } => lost,
             _ => fork.parent,
@@ -516,7 +409,7 @@ impl Seats {
             log: &log, observed, archive: &archive, version: Version(cut.position),
         }).await? {
             ForkComposition::LogPosition(at) => at,
-            ForkComposition::RequiresCertificate | ForkComposition::Image(_) => return Err(evidence_mismatch()),
+            ForkComposition::RequiresCertificate => return Err(evidence_mismatch()),
         };
         let exact = if let Head::End { end, .. } = head {
             if at > *end {

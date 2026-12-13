@@ -29,17 +29,9 @@
         "a table's class is the one declared earlier in the transaction, else the head's": "declared\\.get\\(table\\)\\.cloned\\(\\)\\.unwrap_or_else\\(\\|\\|\\s*head\\.snapshot\\(\\)\\.placement\\(table\\)\\.clone\\(\\)\\)",
         "a home table's row lies at Home, a placed table's at its iid's cell": "if\\s+class\\.is_home\\(\\)\\s*\\{\\s*return\\s+Ok\\(RowCell::Home\\);\\s*\\}\\s*Ok\\(RowCell::At\\(rtdb_fold_persisted::live::row_iid\\(keys,\\s*table,\\s*class,\\s*id,\\s*cells\\)\\?\\.cell\\(\\)\\)\\)",
         "a retained typed text transition counts into the partial of the shard that applies it and follows the transaction placement": "(?s)let keep_text_place = \\|key: &rtdb_index::section::SectionKey, place: &\\[u8\\]\\| \\{\\s*let place = crate::typed::placer::place_in\\(keys, &class_of\\(&declared, head, &key\\.table\\), place\\);\\s*Ok\\(keep_text_evidence\\(placement, owns, place\\)\\)\\s*\\};\\s*.*?let text_writes = self\\.text_writes\\(\\)\\.map\\(\\|updates\\| \\{\\s*updates\\.retaining_places\\(keep_text_place, keep_sql_text_place, &row\\)\\s*\\}\\)\\.transpose\\(\\)\\?\\.flatten\\(\\);\\s*let text_erase = self\\.text_erase\\(\\)\\.map\\(\\|erase\\| erase\\.retaining_places\\(\\|key, place\\| \\{\\s*if rtdb_typed::model::typed_table\\(&key\\.table\\.schema, &key\\.table\\.table\\) \\{\\s*keep_text_place\\(key, place\\)\\s*\\} else \\{\\s*keep_sql_text_place\\(key, place\\)\\s*\\}\\s*\\}, &row\\)\\)\\.transpose\\(\\)\\?\\.flatten\\(\\);",
-        "a retained SQL text transition follows the SQL locality and the owner's share of the place (SHARD-v2 R57 §3.1)": "(?s)let keep_sql_text_place = \\|key: &rtdb_index::section::SectionKey, place: &\\[u8\\]\\| \\{\\s*let class = class_of\\(&declared, head, &key\\.table\\);\\s*let place = rtdb_fold_persisted::live::sql_place\\(keys, &class, place\\);\\s*Ok\\(keep_text_evidence\\(placement, owns, place\\)\\)\\s*\\};.*?updates\\.retaining_places\\(keep_text_place, keep_sql_text_place, &row\\)",
-        "a place's text evidence is the owner's whole where one shard owns the place and split by cell where several do (SHARD-v2 R57 §3.1)": "(?s)fn keep_text_evidence\\(.*?if !owns\\.partial_place\\(place\\) \\{ return TextEvidenceShare::Nothing; \\}\\s*if placement\\.is_split\\(place\\) \\{ TextEvidenceShare::Cells \\} else \\{ TextEvidenceShare::Whole \\}",
-        "a shared place's evidence keeps the records of the rows at this owner's cells (SHARD-v2 R57 §3.1)": "let row = \\|iid: \\[u8; 16\\]\\| owns\\.cell\\(RowCell::At\\(rtdb_value::id::Iid\\(iid\\)\\.cell\\(\\)\\)\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/writer/adoption.rs"
-      ],
-      "require": {
-        "apply_tail restricts to the moved cells or those the receiver's placement map gives it": "fn\\s+cell\\(&self,\\s*cell:\\s*RowCell\\)\\s*->\\s*bool\\s*\\{\\s*self\\.moved\\.iter\\(\\)\\.any\\(\\|range\\|\\s*range\\.holds\\(cell\\)\\)\\s*\\|\\|\\s*self\\.owned\\.cell\\(cell\\)\\s*\\}[\\s\\S]*?let\\s+owns\\s*=\\s*OwnedOrMoved\\s*\\{\\s*moved:\\s*&moved,\\s*owned:\\s*OwnedBy\\s*\\{\\s*placement:\\s*&placement,\\s*shard:\\s*self\\.shard\\s*\\}\\s*\\};\\s*let\\s+record\\s*=\\s*TransactionRecord::Tx\\(tx\\.retaining_places_and_routers\\(&head,\\s*&owns,\\s*self\\.typed_places\\)\\?\\);"
+        "a retained SQL text transition follows the SQL locality and the owner's share of the place (SHARD-v2 R57 \u00a73.1)": "(?s)let keep_sql_text_place = \\|key: &rtdb_index::section::SectionKey, place: &\\[u8\\]\\| \\{\\s*let class = class_of\\(&declared, head, &key\\.table\\);\\s*let place = rtdb_fold_persisted::live::sql_place\\(keys, &class, place\\);\\s*Ok\\(keep_text_evidence\\(placement, owns, place\\)\\)\\s*\\};.*?updates\\.retaining_places\\(keep_text_place, keep_sql_text_place, &row\\)",
+        "a place's text evidence is the owner's whole where one shard owns the place and split by cell where several do (SHARD-v2 R57 \u00a73.1)": "(?s)fn keep_text_evidence\\(.*?if !owns\\.partial_place\\(place\\) \\{ return TextEvidenceShare::Nothing; \\}\\s*if placement\\.is_split\\(place\\) \\{ TextEvidenceShare::Cells \\} else \\{ TextEvidenceShare::Whole \\}",
+        "a shared place's evidence keeps the records of the rows at this owner's cells (SHARD-v2 R57 \u00a73.1)": "let row = \\|iid: \\[u8; 16\\]\\| owns\\.cell\\(RowCell::At\\(rtdb_value::id::Iid\\(iid\\)\\.cell\\(\\)\\)\\);"
       }
     },
     {
@@ -48,70 +40,6 @@
       ],
       "require": {
         "a shard root's head opens its cut at the root's frontier": "let\\s+tx_id\\s*=\\s*i64::try_from\\(root\\.frontier\\.0\\)\\.map\\(TxId\\)[\\s\\S]{0,200}?let\\s+flushed\\s*=\\s*TransactionKey\\s*\\{\\s*tx_id,"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/own/own_log.rs"
-      ],
-      "require": {
-        "adopt takes the giver's frames above its root through the Place, and drops what the receiver's head holds": "let\\s+frames\\s*=\\s*own_tail\\(giver_log,\\s*handoff\\.giver,\\s*frontier,\\s*handoff\\.place\\)\\.await\\?;\\s*let\\s+tail\\s*=\\s*copied_within\\(\\&frames,\\s*unpublished\\)\\?;\\s*let\\s+carried\\s*=\\s*stage_received\\(home_log,\\s*Some\\(giver_log\\),\\s*giver_head,\\s*handoff,\\s*receiver,\\s*frontier,\\s*&frames,\\s*floors\\)\\.await\\?;[\\s\\S]*?async\\s+fn\\s+stage_received\\([\\s\\S]*?\\{\\s*let\\s+applied\\s*=\\s*receiver\\.applied_through\\(\\);\\s*let\\s+unapplied:\\s*Vec<CommittedFrame>\\s*=\\s*frames\\.iter\\(\\)\\.filter\\(\\|frame\\|\\s*frame\\.version\\s*>\\s*applied\\)\\.cloned\\(\\)\\.collect\\(\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/replay.rs"
-      ],
-      "require": {
-        "a replay of an Adopted skips a frame the opened root or the moving cut already holds": "for\\s+\\(held,\\s*at,\\s*record\\)\\s+in\\s+frames\\s*\\{\\s*if\\s+prefix\\.rooted\\(held\\)\\s*\\|\\|\\s*at\\.0\\s*<=\\s*prefix\\.transactions\\.head\\(\\)\\.cut\\(\\)\\.basis\\.position\\(\\)\\s*\\{\\s*continue;\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/replay.rs"
-      ],
-      "require": {
-        "a merge's Adopted drops the giver's entry from the root of roots and keeps every other": "let\\s+roots\\s*=\\s*head\\.catalog\\(\\)\\.shard_roots\\(\\)\\.iter\\(\\)\\.filter\\(\\|root\\|\\s*root\\.shard\\s*!=\\s*from\\)\\.cloned\\(\\)\\.collect\\(\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/replay.rs"
-      ],
-      "require": {
-        "the Adopted arm folds only on a multiplexed log and only above the opened root": "Record::Shard\\(ShardRecord::Adopted\\s*\\{\\s*place,\\s*from,\\s*root,\\s*tail,\\s*giver_edep\\s*\\}\\)\\s*=>\\s*\\{\\s*if\\s+prefix\\.sharded\\(\\)\\s*&&\\s*!prefix\\.rooted\\(frame_version\\)\\s*\\{\\s*fold_adopted\\(prefix,\\s*Version\\(\\*place\\),\\s*\\*from,\\s*root\\.is_some\\(\\),\\s*tail\\)\\.await\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/replay.rs"
-      ],
-      "require": {
-        "a replay of an Adopted restricts each frame to home's own cells by the placement map at the fold": "let\\s+mut\\s+frames\\s*=\\s*Vec::new\\(\\);[\\s\\S]*?let\\s+placement\\s*=\\s*head\\.meta\\.shard_placement\\(\\)\\.clone\\(\\);\\s*let\\s+retained\\s*=\\s*tx\\.retaining_places_and_routers\\(&head,\\s*&rtdb_tx::transact::OwnedBy\\s*\\{\\s*placement:\\s*&placement,\\s*shard:\\s*ShardId::HOME\\s*\\},\\s*rtdb_tx::typed::placer::declared_place\\)\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/replay.rs"
-      ],
-      "require": {
-        "home's cut time covers every adopted frame": "for\\s+\\(held,\\s*at,\\s*record\\)\\s+in\\s+frames\\s*\\{\\s*if\\s+prefix\\.rooted\\(held\\)\\s*\\|\\|\\s*at\\.0\\s*<=\\s*prefix\\.transactions\\.head\\(\\)\\.cut\\(\\)\\.basis\\.position\\(\\)\\s*\\{\\s*continue;\\s*\\}\\s*let\\s+TransactionRecord::Tx\\(tx\\)\\s*=\\s*record;\\s*let\\s+head\\s*=\\s*prefix\\.transactions\\.head\\(\\)\\.clone\\(\\);[\\s\\S]*?let\\s+retained\\s*=\\s*tx\\.retaining_places_and_routers\\(&head,\\s*&rtdb_tx::transact::OwnedBy\\s*\\{\\s*placement:\\s*&placement,\\s*shard:\\s*ShardId::HOME\\s*\\},\\s*rtdb_tx::typed::placer::declared_place\\)\\?;\\s*prefix\\.apply_copied\\(at,\\s*TransactionRecord::Tx\\(retained\\)\\)\\.await\\?;\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/replay.rs"
-      ],
-      "require": {
-        "a merge composes the root the root of roots lists under the giver and the digest, refused otherwise, at the Adopted's version (SHARD-v2 R60 P1)": "let\\s+listed\\s*=\\s*head\\.catalog\\(\\)\\.shard_roots\\(\\)\\.iter\\(\\)\\.find\\(\\|root\\|\\s*root\\.shard\\s*==\\s*\\*from\\s*&&\\s*root\\.root\\.digest\\s*==\\s*\\*digest\\)\\.cloned\\(\\)\\s*\\.ok_or_else\\(\\|\\|\\s*invalid\\(\\\"An Adopted names a merged shard's root the root of roots does not list\\\"\\)\\)\\?;\\s*let\\s+giver\\s*=\\s*head\\.shard_root_head\\(&listed, &crate::PlacedHead\\)\\.await\\?;\\s*let\\s+composed\\s*=\\s*head\\.composed\\(Version\\(\\*place\\),\\s*version,\\s*&giver\\)\\.await\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/replay.rs"
-      ],
-      "require": {
-        "the merge's composition runs only for an unrooted, uncomposed Adopted of home's log of a database of shards (SHARD-v2 R60 P1)": "if\\s+prefix\\.sharded\\(\\)\\s*&&\\s*let\\s+Record::Shard\\(ShardRecord::Adopted\\s*\\{\\s*place,\\s*from,\\s*root:\\s*Some\\(digest\\),\\s*\\.\\.\\s*\\}\\)\\s*=\\s*&record\\s*\\{\\s*let\\s+version\\s*=\\s*prefix\\.version_of\\(lsn,\\s*entry\\)\\?;\\s*if\\s*!prefix\\.rooted\\(version\\)\\s*&&\\s*!prefix\\.transactions\\.head\\(\\)\\.catalog\\(\\)\\.merge_composed\\(Version\\(\\*place\\)\\)\\s*\\{"
       }
     }
   ]

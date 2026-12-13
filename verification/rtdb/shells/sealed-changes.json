@@ -10,14 +10,6 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/lifecycle.rs"
-      ],
-      "require": {
-        "the shard runtime certifies Home history only when the placement is held and the root lists no other owner": "fn home_holds_history\\(head: &HeadState\\) -> bool \\{\\s*head\\.meta\\.shard_placement\\(\\)\\.held_by_home\\(\\) && head\\.catalog\\(\\)\\.shard_roots\\(\\)\\.is_empty\\(\\)\\s*\\}"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell/src/lifecycle/node_heads.rs"
       ],
       "require": {
@@ -29,7 +21,7 @@
         "rust/crates/cell/src/lifecycle/seats/terminal.rs"
       ],
       "require": {
-        "terminal certification checks the exact Cold head and refuses any outside history": "if head\\.version\\.0 != version \\|\\| !matches!\\(&head\\.value, Head::Cold\\(_\\)\\) \\{\\s*return Err\\(head_moved\\(db, [^\\n]+\\)\\);\\s*\\}\\s*let reader = self\\.databases\\.opener\\(\\)\\.recorded_reader_at_head\\(log, head\\)\\.await\\?;\\s*let folded = reader\\.applied_head\\(\\)\\.await\\?;\\s*let holds_history = if folded\\.meta\\.placed\\(\\) \\{\\s*folded\\.meta\\.placed_decide\\(\\)\\.held_by_home\\(\\) && folded\\.catalog\\(\\)\\.shard_roots\\(\\)\\.is_empty\\(\\)\\s*\\} else \\{\\s*folded\\.holds_full_history\\(\\)\\s*\\};\\s*if !holds_history \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_database::errors::BASIS_UNRETAINED,"
+        "terminal certification checks the exact Cold head and refuses any outside history": "if head\\.version\\.0 != version \\|\\| !matches!\\(&head\\.value, Head::Cold\\(_\\)\\) \\{\\s*return Err\\(head_moved\\(db, [^\\n]+\\)\\);\\s*\\}\\s*let reader = self\\.databases\\.opener\\(\\)\\.recorded_reader_at_head\\(log, head\\)\\.await\\?;\\s*let folded = reader\\.applied_head\\(\\)\\.await\\?;\\s*if !folded\\.holds_full_history\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_database::errors::BASIS_UNRETAINED,"
       }
     },
     {
@@ -63,7 +55,7 @@
         "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs"
       ],
       "require": {
-        "sealed changes read refuses above terminal, enforces the pinned floor, attaches Exact seals, and re-confirms hold and auth before replying": "if\\s+request\\.after\\s+>\\s+terminal\\s+\\{\\s+return\\s+Err\\(unsealable\\(database,\\s+request\\.after\\)\\);\\s+\\}\\s+if\\s+let\\s+Some\\(requested\\)\\s+=\\s+request\\.through\\.filter\\(\\|&through\\|\\s+through\\s+>\\s+terminal\\)\\s+\\{\\s+return\\s+Err\\(unsealable\\(database,\\s+requested\\)\\);\\s+\\}[\\s\\S]*?let\\s+source\\s*=\\s*SealedChanges\\s*\\{\\s*sealed:\\s*&sealed,\\s*verifier:\\s*self\\.cut_verifier\\(\\)\\s*\\};[\\s\\S]*?project_typed_changes\\(&source,[\\s\\S]*?if\\s+placed_from != 0 && cut\\.position >= placed_from \\{[\\s\\S]*?archive\\.certify_feed\\(Version\\(cut\\.position\\), &selection, &kind\\)[\\s\\S]*?else if\\s+cut\\.position\\s+>\\s+0\\s+\\{\\s+page\\.sealed\\s*=\\s*Some\\(exact_at\\(&sealed,\\s*&cut\\)\\.await\\?\\);\\s+\\}[\\s\\S]*?sealed\\.check_family_closure\\(None\\)\\.await\\.map_err\\(\\|error\\|\\s*refusal\\(&error\\)\\)\\?;\\s+self\\.heads\\.access\\.confirm_sealed_hold\\(reader,\\s+&pool,\\s+id\\)\\.await\\.map_err\\(sealed_error\\(self\\.cut_verifier\\(\\)\\)\\)\\?;\\s+let \\(current_pool, current_scope\\) = self\\.sealed_read_scope\\(id\\)\\.await\\?;\\s*if current_pool != pool \\|\\| current_scope != scope\\s+\\{\\s+return\\s+Err\\(Reason::Unavailable\\(Empty\\s*\\{\\}\\)\\);\\s+\\}\\s+if\\s+let\\s+Some\\(expected\\)\\s+=\\s+pin\\s+&&\\s+self\\.archive_pin\\(request,\\s*&pool,\\s*sealed\\.head\\(\\)\\)\\.await\\?\\.as_ref\\(\\)\\s*!=\\s*Some\\(&expected\\)\\s*\\{\\s*return\\s+Err\\(feed_pin_replaced\\(database,\\s*expected\\.from\\.0\\)\\);\\s*\\}\\s+Ok\\(\\(response,\\s*interests\\)\\)[\\s\\S]*?async fn exact_at\\([^\\n]*\\n\\s*let exact = sealed\\.exact_seal\\(cut\\.position\\)\\.await[\\s\\S]*?sealed_exactly\\(exact, cut\\)[\\s\\S]*?impl\\s+TypedChangeSource\\s+for\\s+SealedChanges<'_>\\s*\\{[\\s\\S]*?async\\s+fn\\s+touches\\(&self,\\s*request:\\s*AdapterChangesRequest\\)[^{]*\\{\\s*read_adapter_changes_from_floor\\(self\\.sealed\\.head\\(\\),\\s*&self\\.sealed\\.files\\(\\),\\s*&request,\\s*self\\.sealed\\.pinned_floor\\(\\)\\.position\\)",
+        "sealed changes read refuses above terminal, enforces the pinned floor, attaches Exact seals, and re-confirms hold and auth before replying": "if\\s+request\\.after\\s+>\\s+terminal\\s+\\{\\s+return\\s+Err\\(unsealable\\(database,\\s+request\\.after\\)\\);\\s+\\}\\s+if\\s+let\\s+Some\\(requested\\)\\s+=\\s+request\\.through\\.filter\\(\\|&through\\|\\s+through\\s+>\\s+terminal\\)\\s+\\{\\s+return\\s+Err\\(unsealable\\(database,\\s+requested\\)\\);\\s+\\}[\\s\\S]*?let\\s+source\\s*=\\s*SealedChanges\\s*\\{\\s*sealed:\\s*&sealed,\\s*verifier:\\s*self\\.cut_verifier\\(\\)\\s*\\};[\\s\\S]*?project_typed_changes\\(&source,[\\s\\S]*?if\\s+cut\\.position\\s+>\\s+0\\s+\\{\\s+page\\.sealed\\s*=\\s*Some\\(exact_at\\(&sealed,\\s*&cut\\)\\.await\\?\\);\\s+\\}[\\s\\S]*?sealed\\.check_family_closure\\(None\\)\\.await\\.map_err\\(\\|error\\|\\s*refusal\\(&error\\)\\)\\?;\\s+self\\.heads\\.access\\.confirm_sealed_hold\\(reader,\\s+&pool,\\s+id\\)\\.await\\.map_err\\(sealed_error\\(self\\.cut_verifier\\(\\)\\)\\)\\?;\\s+let \\(current_pool, current_scope\\) = self\\.sealed_read_scope\\(id\\)\\.await\\?;\\s*if current_pool != pool \\|\\| current_scope != scope\\s+\\{\\s+return\\s+Err\\(Reason::Unavailable\\(Empty\\s*\\{\\}\\)\\);\\s+\\}\\s+if\\s+let\\s+Some\\(expected\\)\\s+=\\s+pin\\s+&&\\s+self\\.archive_pin\\(request,\\s*&pool,\\s*sealed\\.head\\(\\)\\)\\.await\\?\\.as_ref\\(\\)\\s*!=\\s*Some\\(&expected\\)\\s*\\{\\s*return\\s+Err\\(feed_pin_replaced\\(database,\\s*expected\\.from\\.0\\)\\);\\s*\\}\\s+Ok\\(\\(response,\\s*interests\\)\\)[\\s\\S]*?async fn exact_at\\([^\\n]*\\n\\s*let exact = sealed\\.exact_seal\\(cut\\.position\\)\\.await[\\s\\S]*?sealed_exactly\\(exact, cut\\)[\\s\\S]*?impl\\s+TypedChangeSource\\s+for\\s+SealedChanges<'_>\\s*\\{[\\s\\S]*?async\\s+fn\\s+touches\\(&self,\\s*request:\\s*AdapterChangesRequest\\)[^{]*\\{\\s*read_adapter_changes_from_floor\\(self\\.sealed\\.head\\(\\),\\s*&self\\.sealed\\.files\\(\\),\\s*&request,\\s*self\\.sealed\\.pinned_floor\\(\\)\\.position\\)",
         "indexed rows are projected only through the affirmed registry prefix": "if let Some\\(rows\\) = window\\.opening\\.rows\\(id\\)\\s*\\{[\\s\\S]*?through: Some\\(window\\.through\\.basis\\.position\\(\\)\\),\\s*limit_groups: request\\.limit_groups,[\\s\\S]*?project_typed_changes\\(&source, database, read\\)\\.await\\?[\\s\\S]*?window\\.frontier\\(through\\)\\.ok_or\\(Reason::IncompleteHistory\\(Empty \\{\\}\\)\\)\\?[\\s\\S]*?let seal = exact_at\\(&sealed, &wire_cut\\(changed\\.cut\\)\\)\\.await\\?;"
       }
     },
@@ -81,7 +73,7 @@
         "rust/crates/host/src/process.rs"
       ],
       "require": {
-        "production node attaches sealed changes reader from the configured writer storage": "let\\s+databases\\s+=\\s+rtdb_cell::databases::writer_databases\\([\\s\\S]*?\\);\\s+let route = Arc::new\\(HomeRoute::new\\(pool\\.clone\\(\\), own_log\\.clone\\(\\), settings\\.registers\\.control_records\\(\\), Arc::clone\\(effects\\.wall\\(\\)\\)\\)\\);[\\s\\S]*?let beacon = Arc::new\\(RemoteIdleBeacon::new\\(route, dial\\)\\);\\s*if let Some\\(extension\\) = &mut extension \\{\\s*extension\\.attach_readers\\(&settings\\.heads, databases\\.opener\\(\\), pool_runtime\\);\\s*\\}\\s*let reader = SealedChangesReader::new\\(pool\\.clone\\(\\), databases\\.opener\\(\\)\\.clone\\(\\)\\)\\.with_idle_beacon\\(beacon\\);\\s*settings\\.heads\\.attach_sealed_changes_reader\\(reader\\);"
+        "production node attaches sealed changes reader from the configured writer storage": "let\\s+databases\\s+=\\s+rtdb_cell::databases::writer_databases\\([\\s\\S]*?\\);\\s+let route = Arc::new\\(HomeRoute::new\\(pool\\.clone\\(\\), own_log\\.clone\\(\\), settings\\.registers\\.control_records\\(\\), Arc::clone\\(effects\\.wall\\(\\)\\)\\)\\);[\\s\\S]*?let beacon = Arc::new\\(RemoteIdleBeacon::new\\(route, dial\\)\\);\\s*let reader = SealedChangesReader::new\\(pool\\.clone\\(\\), databases\\.opener\\(\\)\\.clone\\(\\)\\)\\.with_idle_beacon\\(beacon\\);\\s*settings\\.heads\\.attach_sealed_changes_reader\\(reader\\);"
       }
     },
     {
@@ -113,7 +105,7 @@
         "rust/crates/database/src/feeds/adapter_changes.rs"
       ],
       "require": {
-        "placed indexed sealed changes read home alone only after certifying that home holds every owner's cells, streams and roots (SHARD-v2 \u00a72, R46, R60 P1 \u00a74)": "(?s)pub async fn read_sealed_registry_window\\(.*?\\{\\s*certify_home_history\\(head\\)\\?;\\s*let through = match change_window.*?pub\\(crate\\) fn certify_home_history\\(head: &CapturedHead\\) -> Result<\\(\\)> \\{\\s*let state = head\\.state\\(\\);\\s*let holds_history = if state\\.meta\\.placed\\(\\) \\{\\s*rtdb_shard::home_holds_history\\(state\\)\\s*\\} else \\{\\s*state\\.holds_full_history\\(\\)\\s*\\};\\s*if !holds_history \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::BASIS_UNRETAINED,"
+        "Indexed sealed changes check that Home holds the complete history": "(?s)pub async fn read_sealed_registry_window\\(.*?\\{\\s*certify_home_history\\(head\\)\\?;\\s*let through = match change_window.*?fn certify_home_history\\(head: &CapturedHead\\).*?state\\.holds_full_history\\(\\);\\s*if !holds_history \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::BASIS_UNRETAINED,"
       }
     },
     {
@@ -121,15 +113,7 @@
         "rust/crates/database/src/feeds/adapter_read.rs"
       ],
       "require": {
-        "every registry cut of a sealed window is read from home's sections after home's history is certified": "(?s)pub\\(super\\) async fn capture_indexed_registry\\(.*?super::adapter_changes::certify_home_history\\(head\\)\\?;.*?open_typed_sections\\(head, storage, cut, scope, None, &names, false, admission\\)\\.await\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/shard_placement.rs"
-      ],
-      "require": {
-        "home holds a database's history only when no shard owns a range and no shard's stream lies in its own database": "pub fn held_by_home\\(&self\\) -> bool \\{\\s*self\\.independent_streams\\(\\)\\.next\\(\\)\\.is_none\\(\\) && self\\.shards\\(\\)\\.all\\(\\|shard\\| self\\.ranges_of\\(shard\\)\\.is_empty\\(\\)\\)\\s*\\}"
+        "every registry cut of a sealed window is read from home's sections after home's history is certified": "(?s)pub\\(super\\) async fn capture_indexed_registry\\(.*?super::adapter_changes::certify_home_history\\(head\\)\\?;.*?open_typed_sections\\(head, storage, cut, scope, &names, admission\\)\\.await\\?;"
       }
     },
     {
@@ -137,7 +121,7 @@
         "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs"
       ],
       "require": {
-        "SHARD-v2 \u00a79 a retained owner page is certified through the checked archive before its wire proof is emitted": "let mut archive = self\\.heads\\.access\\.open_owner_archive\\(reader, pool, id\\)\\.await[\\s\\S]*?archive\\.certify\\([\\s\\S]*?ArchiveOwnerProof::SingleLog \\{ frame, witness \\}"
+        "SHARD-v2 \u00a79 a retained owner page is certified through the checked archive before its wire proof is emitted": "let mut archive = self\\.heads\\.access\\.open_owner_archive\\(reader, pool, id\\)\\.await[\\s\\S]*?archive\\.certify\\([\\s\\S]*?wire::encode_single_log\\(version, opening_proof.frame\\)"
       }
     }
   ]

@@ -15,7 +15,6 @@
 //! committed. A quarantined or ended database has no writer, and a suspended one holds only a transient
 //! erase-only seat (Amendment 8).
 
-use rtdb_shard::CapturedPlacement as _;
 use std::collections::BTreeSet;
 use std::future::Future;
 use std::sync::Arc;
@@ -42,7 +41,6 @@ use rtdb_value::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, HEAD_MOVED, NOT_HELD, Result};
 use rtdb_value::timestamp::Timestamp;
 use rtdb_writer::{Roll, SeatGrant, runtime::ReadPipeline};
-use rtdb_shard::WriterShards as _;
 use sha2::{Digest, Sha256};
 
 use rtdb_format::census::CensusRegister;
@@ -56,7 +54,6 @@ use crate::decide::{self, AfterUnknown, Continued, Loss, LossEvidence, Place, Re
 use crate::due::{Disposition, DueReporter, DueSet, EndDisposition, ReportPosition};
 use crate::due_queue::{DueKind, DueMarker};
 use crate::fresh::FreshProbes;
-use crate::owner_pools::OwnerPools;
 use crate::records::{
     ControlRecords, ForkDiscardTarget, ParkedSeal, RestoreReceipt, RestoredCut, ScopeRef, ServingScope,
 };
@@ -74,7 +71,6 @@ struct MoveMembership {
     read: Arc<dyn ReadPipeline>,
     inherited_version: Option<Version>,
     members: BTreeSet<Db>,
-    ended_owners: Vec<uuid::Uuid>,
 }
 
 /// What a seat is for.
@@ -732,8 +728,8 @@ impl Seats {
                 cell: self.cell.clone(),
             };
             return Ok(Some((None, RestoreReceipt {
-                predecessor: scope.clone(), successor: scope, restored: None, cut: None, undone: None,
-                cause: Vec::new(), marker_home_lsn: Some(rtdb_value::coord::Lsn(recorded.at)), certificate: None,
+                predecessor: scope.clone(), successor: scope, restored: None,
+                marker_home_lsn: Some(rtdb_value::coord::Lsn(recorded.at)),
             })));
         }
         let Some(recorded) = reader.recorded_restore(retry_digest).await? else {
@@ -770,11 +766,7 @@ impl Seats {
                 sealed_restore: recorded.sealed_restore,
             }),
             // A cold restore is one log's (SHARD-v2 R60 S7: the fields of a restore of shards stay absent).
-            cut: None,
-            undone: None,
-            cause: Vec::new(),
             marker_home_lsn: None,
-            certificate: None,
         };
         let kept = scope.kept_database.map(|bytes| Db(uuid::Uuid::from_bytes(bytes)));
         Ok(Some((kept, receipt)))
@@ -919,7 +911,7 @@ impl Seats {
         else {
             return Err(log_error(Refusal::InvalidBasis));
         };
-        let MoveMembership { members, ended_owners, inherited_version, read } = self.move_membership(&from_log, &old.head).await?;
+        let MoveMembership { members, inherited_version, read } = self.move_membership(&from_log, &old.head).await?;
         if log.scoped_heads.is_some() {
             let floor = rtdb_log::restorable_floor::RestorableFloor::from_head(&old.head).map_err(log_error)?;
             let floor_frame = if floor.position > 0 {
@@ -935,12 +927,8 @@ impl Seats {
             };
             old.verify_move_evidence(&from_log.db, inherited_version, self.birth_origin(db).await?, floor_frame.as_ref())?;
         }
-        self.owner_pools(pools).carry(db, from, ended_owners).await?;
         let timers = self.registers.timers();
         for member in &members {
-            if *member != db {
-                Self::require_shard_pool(&from_log, *member, &log.db.pool).await?;
-            }
             timers.stage_database_move(from, &self.pool, *member).await?;
         }
         crate::due_runner::row_deadlines::stage_move(&self.registers, from, &self.pool, db, roots, self.node.as_str()).await?;
@@ -974,20 +962,11 @@ impl Seats {
             log.scope().cell.as_str(), self.own.scope.cell.as_str(), folded.meta.fence_floors(),
         )?;
         let home = Db(log.database());
-        let (members, ended_owners) = if folded.meta.placed() {
-            let placement = folded.meta.placement_view();
-            let members = std::iter::once(home).chain(
-                placement.independent_streams().map(|(_, stream)| Db(stream.database())),
-            ).collect();
-            (members, placement.ended_owners().collect())
-        } else {
-            (BTreeSet::from([home]), Vec::new())
-        };
+        let members = BTreeSet::from([home]);
         Ok(MoveMembership {
             read,
             inherited_version: folded.meta.inherited_birth_version(),
             members,
-            ended_owners,
         })
     }
 
@@ -1015,45 +994,22 @@ impl Seats {
         Ok(())
     }
 
-    /// The shard mover must fence every independent source stream before the home can move.
-    pub(super) async fn require_moved_shards(
+    /// Confirms the parked source cut before the destination adopts it.
+    pub(super) async fn prepare_pool_move(
         &self, db: Db, version: u64, to: &Pool, pools: Arc<dyn crate::PoolLogs>,
     ) -> Result<SealOutcome> {
         let log = self.log(db);
-        let to = pools.of(to).await?.scope.pool;
+        pools.of(to).await?;
         let observed = log.observe_head().await.map_err(log_error)?;
         let head = observed.head;
         if head.pool != log.db.pool || head.version.0 != version || !matches!(head.value, Head::Cold(_)) {
             return Err(head_moved(db, "the move's parked cut changed"));
         }
-        let MoveMembership { members, ended_owners, .. } = self.move_membership(&log, &head).await?;
-        for member in members {
-            if member != db {
-                Self::require_shard_pool(&log, member, &to).await?;
-            }
-        }
-        // An owner database that holds nothing must end in its own pool before the route leaves (R46).
-        let owner_pools = self.owner_pools(pools);
-        for owner in ended_owners {
-            let owner_log = owner_pools.owner_pool(db, owner).await?.database(owner);
-            decide::owner_ended(owner, owner_log.head().await)?;
-        }
+        self.move_membership(&log, &head).await?;
         Ok(SealOutcome::Sealed { version, lsn: head.value.recorded().0, writer_epoch: observed.writer_epoch })
     }
 
-    fn owner_pools(&self, pools: Arc<dyn crate::PoolLogs>) -> OwnerPools {
-        OwnerPools::new(&self.registers, self.own.clone(), pools, self.databases.opener().store().as_ref().clone())
-    }
 
-    async fn require_shard_pool(log: &DatabaseLog, member: Db, destination: &logkeeper_contract::PoolId) -> Result<()> {
-        let shard = log.sibling(member.0);
-        let head = shard.head().await.map_err(log_error)?;
-        rtdb_log::checked_head(&shard, &head.value)?;
-        if head.pool != *destination || matches!(head.value, Head::End { .. }) {
-            return Err(log_error(Refusal::Busy));
-        }
-        Ok(())
-    }
 
     /// Called in the source pool after the route has published the destination.
     pub(super) async fn retire_moved_dues(&self, db: Db, destination: &PoolLog) -> Result<()> {
@@ -1201,17 +1157,17 @@ impl Seats {
         if self.databases.opener().disposed(db.0).await? {
             return Err(Anomaly::from_code(crate::errors::PLANNED_ENDED, format!("{db} is disposed")));
         }
-        let (root, basis, successor) = match plan {
+        let (root, basis) = match plan {
             BirthPlan::Created { window, census, custody_edep } => {
                 let cold = RootImage::empty_birth(*window, census.clone())?.with_birth_custody_edep(*custody_edep)?;
                 // Before the head: a failover finds the birth window only in this object.
                 let buffers = self.databases.opener().buffers();
                 rtdb_fold_persisted::durable_roots::put_birth_root(buffers.object_store().as_ref(), db.0, &cold, None).await?;
-                (cold.root, RootBasis::Empty, None)
+                (cold.root, RootBasis::Empty)
             }
             BirthPlan::Forked { parent, cut_position, filter, window, custody_edep } => {
                 let (root, basis) = self.fork_root(*parent, db, *cut_position, filter.as_ref(), *window, *custody_edep).await?;
-                (root, basis, None)
+                (root, basis)
             }
             BirthPlan::LossSuccessor { lost, custody_edep, .. } => self.loss_successor_root(*lost, db, *custody_edep).await?,
         };
@@ -1226,15 +1182,9 @@ impl Seats {
                 let folded = self.fold_fork_birth(&registered).await?;
                 crate::fences::FenceEnrollments::new(self.registers.shared().objects().clone(), self.cell.clone())
                     .enroll_birth(DatabaseId::from_uuid(db.0), folded.fence_floors()).await?;
-                let deadlines = self.fork_reaction_roots(&registered, &folded, successor.as_ref()).await?;
-                let certificate = match plan {
-                    BirthPlan::Forked { parent, cut_position, .. } =>
-                        self.parent_certificate(*parent, rtdb_value::coord::Version(*cut_position)).await?,
-                    BirthPlan::LossSuccessor { .. } => successor.as_ref().and_then(|sources| sources.certificate.clone()),
-                    BirthPlan::Created { .. } => None,
-                };
+                let deadlines = self.fork_reaction_roots(&registered, &folded).await?;
                 let image = registered.image();
-                log.adopt_fork_with_evidence(image.root.clone(), image.basis.clone(), deadlines, certificate.as_ref()).await
+                log.adopt_fork_with_deadlines(image.root.clone(), image.basis.clone(), deadlines).await
             }
         };
         match created {
@@ -1258,32 +1208,11 @@ impl Seats {
         }
         let birth = log.birth_evidence(&observed.head.value).await?;
         let birth_bytes = birth.as_ref().map(|birth| birth.encode()).transpose()?.unwrap_or_default();
-        let parent_certificate = observed.parent_certificate().map_err(log_error)?;
-        let loss_cut = if let Some(certificate) = parent_certificate
-            && matches!(self.birth_origin(db).await?, Some(rtdb_log::scoped_head::BirthOrigin::DeclaredLoss(_)))
-        {
-            let time_micros = match &birth {
-                Some(birth) => birth.forked(log.facts())?.and_then(|fork| fork.point()).and_then(|point| point.time_micros()),
-                None => observed.cut.time_micros,
-            };
-            // The surviving version the carried certificate certifies, read by the shard runtime where it is admitted (SHARD
-            // decisions 1 and 3), so a malformed certificate is refused typed before the loss receipt is built.
-            let runtimes = self.databases.opener().database_runtimes();
-            let (rtdb_value::coord::Version(version), _) = runtimes.certified_cut(&certificate)?;
-            Some(crate::records::LossRecord {
-                successor: db,
-                surviving: crate::records::SurvivingCut { position: version, time_micros },
-                stage: crate::records::LossStage::Decided,
-                certificate: Some(certificate),
-            })
-        } else {
-            None
-        };
         Ok(super::acts::Born {
             version: observed.head.version.0,
             lsn: observed.head.value.recorded().0,
             writer_epoch: observed.writer_epoch,
-            birth_bytes, loss_cut,
+            birth_bytes, loss_cut: None,
         })
     }
 
@@ -1387,12 +1316,12 @@ impl Seats {
     /// every owner's root the composition flushed or listed, which home's checkpoint alone does not list.
     async fn loss_successor_root(
         &self, lost: Db, successor: Db, custody_edep: Option<u64>,
-    ) -> Result<(Bytes, RootBasis, Option<rtdb_writer::runtime::SuccessorSources>)> {
+    ) -> Result<(Bytes, RootBasis)> {
         let (durable, _) = self.durable(lost).await?
             .ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::LOSS_DURABLE_PENDING, format!("{lost} has no durable point a successor can continue; retry")))?;
         let lost_log = self.own.database(lost.0);
         let witnessed = rtdb_log::KeeperTime::new(&lost_log).witness().await?;
-        let (cold, basis, sources) = match &durable {
+        let (cold, basis) = match &durable {
             DurablePoint::Checkpoint { checkpoint, .. } => {
                 self.databases.reader_database(DatabaseId::from(lost.0)).await?.fork_lost(&lost_log, checkpoint, successor.0, witnessed.upper(), custody_edep).await?
             }
@@ -1402,10 +1331,10 @@ impl Seats {
                 // its split published, and is refused, retryably, until that root is its durable point (SHARD-v2 R60 H3, G2).
                 // A birth root that is a full root is refused by the unflushed successor's own read of it.
                 let born_at = match &durable { DurablePoint::Fork { cap, .. } => logkeeper_contract::Lsn(cap.0), _ => logkeeper_contract::Lsn(0) };
-                self.databases.reader_database(DatabaseId::from(lost.0)).await?.require_unplaced_since(&lost_log, born_at).await?;
+                self.databases.reader_database(DatabaseId::from(lost.0)).await?.require_aligned_loss_tail(&lost_log, born_at).await?;
                 let buffers = self.databases.opener().buffers();
                 rtdb_fold_persisted::durable_roots::put_unflushed_loss_successor(buffers.object_store().as_ref(), lost.0, successor.0, witnessed, custody_edep).await
-                    .map(|(cold, basis)| (cold, basis, None))?
+                    ?
             }
         };
         if let RootBasis::Fork { parent, .. } = &basis
@@ -1414,7 +1343,7 @@ impl Seats {
         {
             self.databases.opener().parent_roots().remember_object(parent.db.clone(), &image);
         }
-        Ok((cold.root, basis, sources))
+        Ok((cold.root, basis))
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -1454,19 +1383,6 @@ impl Seats {
         self.writer_for(db)?.writer().edit_census_register(declaration).await
     }
 
-    /// Rewinds `db` in place to `version` of home's line on the writer this node holds, where it runs a shard runtime (SHARD-v2 R60
-    /// §4): the runtime pauses, flushes every owner, appends home's `Restored` at the version and publishes its marker. Answers the
-    /// writer's epoch, which a restore in place keeps, and what the rewind did; `None` where the writer runs one shard.
-    pub async fn restore_shards(&self, db: Db, version: Version, retry_digest: [u8; 32], custody_edep: Option<u64>) -> Result<Option<(u64, rtdb_shard::RestoredShards)>> {
-        use rtdb_shard::WriterShards as _;
-        let serving = self.writer_for(db)?;
-        if !serving.writer().is_sharded() {
-            return Ok(None);
-        }
-        let restored = serving.writer().restore_shards_to(version, retry_digest, custody_edep).await?;
-        let observed = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
-        Ok(Some((observed.writer_epoch, restored)))
-    }
 
     /// The signed birth `child`'s head carries, once it has one.
     pub async fn fork_birth(&self, child: Db) -> Result<Option<Vec<u8>>> {

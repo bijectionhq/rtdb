@@ -13,7 +13,7 @@
         "rust/crates/writer/src/pipeline/writer/ports.rs"
       ],
       "require": {
-        "Maintenance uses the local retirement owner before the shard runtime runs (S3-R9 R6)": "Self::RetirementOwners\\(reply\\)\\s+=>\\s+\\{\\s+let\\s+result\\s+=\\s+if\\s+db\\.is_sharded\\(\\)\\s+\\{\\s+db\\.plane\\(\\)\\.retirement_owners\\(db\\)\\s+\\}\\s+else\\s+\\{\\s+Ok\\(db\\.flush_read\\(\\)\\.retirement_owners\\(\\)\\)\\s+\\};"
+        "Maintenance uses its local retirement owner": "Self::RetirementOwners\\(reply\\) => \\{\\s*let result = Ok\\(db\\.flush_read\\(\\)\\.retirement_owners\\(\\)\\);"
       }
     },
     {
@@ -21,7 +21,7 @@
         "rust/crates/writer/src/pipeline.rs"
       ],
       "require": {
-        "A never-placed census folds only its home head (S3-R9 R7)": "let\\s+mut\\s+shard_heads\\s+=\\s+vec!\\[home\\.clone\\(\\)\\];\\s+if\\s+home\\.meta\\.placed\\(\\)\\s+\\{\\s+let\\s+through\\s+=\\s+state\\.stream\\.version\\(state\\.head\\)\\?;\\s+shard_heads\\.extend\\(self\\.plane\\(\\)\\.shard_heads_through\\(self,\\s+home,\\s+state\\.head,\\s+through\\)\\.await\\?\\);\\s+\\}"
+        "The census folds the local head under the current erase mask": "let home = state\\.transactions\\.head\\(\\);[\\s\\S]*?let mut fold = home\\.meta\\.census_fold\\(\\)\\.clone\\(\\);\\s*fold\\.advance_at\\(time, moment_time\\)\\?;[\\s\\S]*?let placed_masks = home\\.meta\\.source_erasures\\(&masks\\);"
       }
     },
     {
@@ -29,7 +29,7 @@
         "rust/crates/writer/src/pipeline/backup.rs"
       ],
       "require": {
-        "The local pin register already holds the named floors (SHARD-v2 R76)": "async\\s+fn\\s+spread_named_floors\\(\\&mut\\s+self\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+if\\s+self\\.database\\.is_sharded\\(\\)\\s+\\{\\s+self\\.database\\.plane\\(\\)\\.named_floors\\(self\\.database\\)\\.await\\?;\\s+\\}\\s+Ok\\(\\(\\)\\)\\s+\\}"
+        "A named pin checks its local floor before appending the hold": "let floor = RestorableFloor::from_head\\(&log\\.head\\(\\)\\.await\\.map_err\\(log_error\\)\\?\\)\\.map_err\\(log_error\\)\\?;\\s*if cut < floor\\.position \\{ return Err\\(basis_retired\\(\\)\\); \\}[\\s\\S]*?self\\.database\\.writes\\(\\)\\.append_sections\\(writer_epoch, rtdb_history::Entry::new\\(vec!\\[section\\]\\)\\?\\)\\.await\\?;"
       }
     }
   ]

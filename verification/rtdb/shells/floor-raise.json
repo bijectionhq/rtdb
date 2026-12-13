@@ -4,7 +4,7 @@
       "paths": [
         "rust/crates/writer/src/pipeline/floor_raise.rs"
       ],
-      "note": "SHARD-v2 \u00a71 and R60 S1. Before its checkpoint is stored, a placed Home pin authenticates the RootPublish following its beacon.",
+      "note": "SHARD-v2 §1 and R60 S1. Before its checkpoint is stored, a placed Home pin authenticates the RootPublish following its beacon.",
       "require": {
         "the selected fork version comes from the exact publication": "registered\\.image\\(self\\.store\\.as_ref\\(\\)\\)\\.await[\\s\\S]*?return Ok\\(root\\.root_publish\\.frontier\\)[\\s\\S]*?let publish_at = next\\(logkeeper_contract::Lsn\\(root_lsn\\.0\\)\\)\\?;[\\s\\S]*?log\\.records\\(publish_at\\.\\.=publish_at\\)[\\s\\S]*?\\(publish\\.through, publish\\.root\\) == \\(root_lsn, digest\\)[\\s\\S]*?return Ok\\(publish\\.frontier\\)"
       }
@@ -13,7 +13,7 @@
       "paths": [
         "rust/crates/writer/src/pipeline/floor_raise.rs"
       ],
-      "note": "SHARD-v2 \u00a71 and R60 RC5. A pending fork clamps retention at the frontier of its admitted root.",
+      "note": "SHARD-v2 §1 and R60 RC5. A pending fork clamps retention at the frontier of its admitted root.",
       "require": {
         "a pending fork clamps the version floor at its exact registered catalog's frontier": "for \\(_, pinned\\) in head\\.meta\\.fork_pins\\(\\) \\{\\s*let registered = RegisteredRetainedRoot::require\\(\\s*self\\.store\\.as_ref\\(\\), self\\.options\\.database, logkeeper_contract::Lsn\\(pinned\\.at\\.0\\), pinned\\.root,\\s*\\)\\.await\\?;\\s*let selected = self\\.fork_pin_version\\(registered\\)\\.await\\?;\\s*hold\\(FloorHolder::ForkBirth, selected\\.0\\);"
       }
@@ -22,7 +22,7 @@
       "paths": [
         "rust/crates/history/src/lineage.rs"
       ],
-      "note": "SHARD-v2 \u00a71. The existing ForkPinned record stores the physical root LSN and digest.",
+      "note": "SHARD-v2 §1. The existing ForkPinned record stores the physical root LSN and digest.",
       "require": {
         "the pin record preserves the existing physical coordinate on disk": "pub struct ForkPinned \\{\\s*pub child: DatabaseId,\\s*pub pin: PinnedRoot,[\\s\\S]*?at: Some\\(self\\.pin\\.at\\.0\\),\\s*root: Some\\(self\\.pin\\.root\\.to_vec\\(\\)\\),[\\s\\S]*?Ok\\(Self::new\\(child, Lsn\\(at\\), root\\)\\)"
       }
@@ -31,7 +31,7 @@
       "paths": [
         "rust/crates/fold-persisted/src/durable_roots/retained.rs"
       ],
-      "note": "SHARD-v2 \u00a71 and R104 RC-K11 G1. The selected frontier is read through the exact registered position and digest.",
+      "note": "SHARD-v2 §1 and R104 RC-K11 G1. The selected frontier is read through the exact registered position and digest.",
       "require": {
         "a registered root opens its exact digest-bound catalog": "pub async fn open_catalog\\(self, from: &BoundedCatalog\\) -> Result<BoundedCatalog> \\{\\s*let \\(through, digest\\) = self\\.identity\\(\\);\\s*from\\.install_listed\\(root_ref\\(self\\.database\\(\\), through, digest\\)\\)\\.await"
       }
@@ -46,126 +46,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/owner/writer.rs"
-      ],
-      "require": {
-        "a shard folds a history floor raise at home's version, before any later version (SHARD-v2 A13)": "HistoryFloorRaised\\s+as\\s+Schema>::NAME\\s+=>\\s+\\{\\s+self\\.pipeline\\.fold_control\\(\\|meta\\|\\s+meta\\.fold_control_with\\(section,\\s+global\\.version\\.0, &crate::PlacedHead\\)\\)\\?;\\s+\\}",
-        "a shard acknowledges the globals it folded to home through its next forwarded call (SHARD-v2 A13)": "if\\s+applied_globals\\s+&&\\s+self\\.shard\\s+!=\\s+ShardId::HOME\\s+\\{\\s+self\\.port\\.forwarded\\(self\\.shard,\\s+self\\.stream_applied\\(\\),\\s+self\\.globals_through\\)\\.await\\?;\\s+\\}",
-        "home's own writer appends a raise as a global ask, which gates": "append_control_frame\\(Record::Beacon,\\s+sections,\\s+true\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/owner/reads/exact.rs"
-      ],
-      "require": {
-        "an exact read's fold of home's globals folds a history floor raise at home's version (SHARD-v2 A13)": "HistoryFloorRaised\\s+as\\s+Schema>::NAME\\s+=>\\s+\\{\\s+state\\.fold_control\\(\\|meta\\|\\s+meta\\.fold_control_with\\(section,\\s+global\\.version\\.0, &crate::PlacedHead\\)\\)\\?;\\s+\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/home.rs"
-      ],
-      "require": {
-        "home takes a shard's forwarded call as its acknowledgement of the globals through globals_after, never the reader's none (SHARD-v2 A13)": "if\\s+shard\\s+!=\\s+ShardId::HOME\\s+&&\\s+globals_after\\.0\\s+!=\\s+u64::MAX\\s+\\{",
-        "a raise's wait for the shards' acknowledgements is bounded by the detection interval and refused FLOOR_UNACKED (SHARD-v2 A13, \u00a77)": "wait_for_owner_globals\\(through,\\s*patience,\\s*\\|shard\\|\\s*\\{\\s*Anomaly::from_code\\(rtdb_writer::errors::FLOOR_UNACKED,[\\s\\S]*?tokio::time::timeout\\(patience,\\s*wait\\)\\.await\\s*\\{[\\s\\S]*?Err\\(missed\\(silent\\[0\\]\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/sharded.rs"
-      ],
-      "require": {
-        "a raise is answered only after every shard acknowledged folding it (SHARD-v2 A13, A21)": "append_global_sections\\(sections\\)\\.await\\?;\\s+self\\.acknowledge_globals\\(\\)\\.await\\?;\\s+Ok\\(version\\)",
-        "an idle shard folds the raise before it is acknowledged, and home waits for every placed shard's acknowledgement": "if\\s+\\*shard\\s+!=\\s+ShardId::HOME\\s+\\{\\s+writer\\.catch_up\\(\\)\\.await\\?;\\s+\\}\\s+\\}\\s+self\\.home\\.await_globals_applied\\(self\\.home\\.last_global\\(\\),\\s+crate::owner::reads::fresh::READ_PATIENCE\\)\\.await"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/writer/src/pipeline/floor_raise.rs"
-      ],
-      "require": {
-        "a database of shards raises through the sharded path and the global gating raise, never a bare append (SHARD-v2 A13, A21)": "if\\s+self\\.is_sharded\\(\\)\\s+\\{\\s+return\\s+self\\.order_raise_floor\\(Version\\(requested\\)\\)\\.await;\\s+\\}"
-      },
-      "forbid": {
-        "no raise logs the global through a bare control append that waits for nobody (SHARD-v2 A13)": "FLOOR_RAISE_SHARDED|append_home_sections|append_control_sections"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/owner/reads/pinned.rs"
-      ],
-      "require": {
-        "a pinned cut below the history floor in force is refused CutRetired (SHARD-v2 A13)": "self\\.require_not_retired\\(at\\)\\?;[\\s\\S]{0,300}?let\\s+readers"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/owner/reads/fresh.rs"
-      ],
-      "require": {
-        "the floor in force now across a shard runtime is the highest raise a shard folded: the follower seam (SHARD-v2 A13)": "readers\\.values\\(\\)\\.filter_map\\(ShardReader::raised_floor\\)\\.max_by_key\\(\\|raised\\|\\s+raised\\.position\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/errors.rs"
-      ],
-      "require": {
-        "an unacknowledged raise is Busy and a repeat finishes it": "FLOOR_UNACKED:\\s+Code\\s+=\\s+Code::new\\(\"rtdb\\.shard/floor-unacked\",\\s+Kind::Busy\\(BusyKind::Busy\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/sharded/submission.rs"
-      ],
-      "require": {
-        "the plane's sharded raise goes through the global gating raise, never a bare append (SHARD-v2 A13, A21)": "async fn raise_floor\\(&mut self, stream: &mut dyn LifecycleStream, requested: Version\\) -> Result<rtdb_tx::floor::FloorRaise> \\{\\s*self\\.raise_ordered_floor\\(stream, requested\\)\\.await\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/sharded/floor_cut.rs"
-      ],
-      "require": {
-        "a database of shards raises by one global gating record, never a bare append (SHARD-v2 A13, A21)": "self\\.raise_floor_global\\(rtdb_history::Entry::new\\(vec!\\[section\\]\\)\\?\\)\\.await\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/sharded/floor_cut.rs"
-      ],
-      "require": {
-        "a placed floor takes the time of its cut on the shared line (SHARD-v2 \u00a76, R1)": "let cut = reads\\.pin_cut\\(&BTreeSet::from\\(\\[ShardId::HOME\\]\\), raised_to\\)\\.await\\?;\\s*cut\\.time\\(&source\\)\\.await\\?"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/sharded/floor_cut.rs"
-      ],
-      "require": {
-        "a placed floor preserves the raised version when installing the annex (SHARD-v2 R1, A21)": "let version = Version\\(raised\\.position\\);\\s*let floor = RestorableFloor \\{ position: version\\.0, time_micros: Some\\(raised\\.time\\.0\\) \\};\\s*let home_rose = core\\.raise_home_floor\\(floor\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/sharded/floor_cut.rs"
-      ],
-      "require": {
-        "each shard clamps the raise by its own pins and the reply names the shard (SHARD-v2 A21)": "for\\s+\\(shard,\\s+at\\)\\s+in\\s+self\\.shard_pins\\(\\)\\s+\\{\\s+if\\s+clamp\\.is_none_or\\(\\|held\\|\\s+at\\s+<\\s+Version\\(held\\.at\\)\\)\\s+\\{\\s+clamp\\s+=\\s+Some\\(FloorClamp\\s+\\{\\s+holder:\\s+FloorHolder::PinnedCut,\\s+at:\\s+at\\.0,\\s+shard:\\s+Some\\(shard\\.0\\)\\s+\\}\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/sharded/floor_cut.rs"
-      ],
-      "require": {
-        "home's and each shard database's restorable floor are raised and their roots published after a raise (SHARD-v2 R1, A21)": "raise_home_floor\\(floor\\)\\.await\\?;\\s+let\\s+shards_rose\\s+=\\s+self\\.raise_shard_floors\\(version\\)\\.await\\?;(?:\\s*//[^\\n]*)*\\s+let\\s+home_database\\s+=\\s+core\\.database\\(\\);\\s+self\\.retire_held_answers\\(home_database,\\s+version\\)\\.await\\?;\\s+if\\s+home_rose\\s+\\|\\|\\s+shards_rose\\s+\\{[\\s\\S]*?\\.flush_all\\(\\)\\.await\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/plane.rs"
       ],
       "require": {},
       "forbid": {
@@ -174,18 +55,10 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/sharded.rs"
+        "rust/crates/writer/src/errors.rs"
       ],
       "require": {
-        "an owner floor passes both coordinates of the first frame kept (SHARD-v2 R1, A21)": "let Some\\(first\\) = frames\\.iter\\(\\)\\.find\\(\\|frame\\| frame\\.version >= keep_from\\) else \\{ continue \\};\\s*if log\\.raise_restorable_floor\\(first\\.version, first\\.lsn\\)\\.await\\? \\{"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/owner/home/log.rs"
-      ],
-      "require": {
-        "the owner annex records a version and the keeper judges an LSN (SHARD-v2 R1, A21)": "async fn raise_restorable_floor\\(&self, version: Version, at: Lsn\\) -> Result<bool> \\{\\s*let seat = self\\.db_log\\.seat\\(\\)\\.ok_or_else\\(rtdb_log::no_writer\\)\\?;\\s*let floor = rtdb_log::restorable_floor::RestorableFloor \\{ position: version\\.0, time_micros: None \\};\\s*rtdb_writer::flush::raise_log_floor\\(&seat\\.log, floor, at\\)\\.await"
+        "an unacknowledged raise is Busy and a repeat finishes it": "FLOOR_UNACKED:\\s+Code\\s+=\\s+Code::new\\(\"rtdb\\.shard/floor-unacked\",\\s+Kind::Busy\\(BusyKind::Busy\\)\\)"
       }
     }
   ]

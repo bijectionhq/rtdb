@@ -130,14 +130,7 @@ pub(crate) fn forked(
     {
         return Err(internal("adapter fork birth evidence names another decision"));
     }
-    let birth_incarnation = match &forked.birth.parent_certificate {
-        Some(wire) => {
-            let verifier = verifier.ok_or_else(|| internal("adapter fork has a placed parent certificate and no cut verifier"))?;
-            Some(verifier.incarnation(wire).map_err(|_| internal("adapter fork has invalid parent certificate"))?)
-        }
-        None => None,
-    };
-    if birth_incarnation != certified_incarnation {
+    if certified_incarnation.is_some() {
         return Err(internal("adapter fork answered with evidence of a different parent incarnation"));
     }
     Ok(())
@@ -236,19 +229,9 @@ pub(crate) fn restore_done(
     let matches_target = |cut: &proto::Cut| cut.database_id.as_ref() == database.as_slice()
         && Version(cut.position) == Version(to.position)
         && to.time_micros.is_none_or(|time| cut.time_micros == Some(time));
-    let in_place = done.cut.is_some() || done.undone.is_some() || done.marker_home_lsn.is_some()
-        || done.certificate.is_some() || !done.cause.is_empty();
     match (&done.restored, &done.cut_evidence, &done.marker_evidence) {
-        (None, None, None) if predecessor == successor => {
-            if in_place {
-                done.cut.as_ref().filter(|cut| matches_target(cut)).ok_or_else(invalid)?;
-                let mut state = rtdb_adapter_api::evidence::certificate::ClientState::installed(verifier, Default::default());
-                rtdb_adapter_api::evidence::certificate::verify_restore(done, database, &mut state)
-                    .map_err(|_| invalid())?.ok_or_else(invalid)?;
-            }
-            Ok(())
-        }
-        (Some(marker), Some(evidence), Some(marker_evidence)) if !in_place && predecessor.writer_epoch < successor.writer_epoch => {
+        (None, None, None) if predecessor == successor => Ok(()),
+        (Some(marker), Some(evidence), Some(marker_evidence)) if predecessor.writer_epoch < successor.writer_epoch => {
             let cut = evidence.surviving_cut.as_ref().filter(|cut| matches_target(cut)).ok_or_else(invalid)?;
             let successor = done.successor.as_ref().ok_or_else(invalid)?;
             cold_restore_marker(marker, evidence, marker_evidence, cut, successor, &database, verifier, facts)
@@ -338,22 +321,6 @@ mod restore_tests {
         assert_eq!(proto::RestoreDone::decode(expected.as_slice()).unwrap(), done);
     }
 
-    #[test]
-    fn a_sharded_restore_receipt_carries_a_version_cut_and_a_home_lsn() {
-        use prost::Message as _;
-
-        let cut = proto::Cut { database_id: vec![1; 16].into(), position: 40, time_micros: Some(12) };
-        let done = proto::RestoreDone {
-            cut: Some(cut.clone()),
-            undone: Some(proto::RestoreUndone { after: 40, through: 52, owners: vec![0, 2] }),
-            marker_home_lsn: Some(15),
-            ..Default::default()
-        };
-        let read = proto::RestoreDone::decode(done.encode_to_vec().as_slice()).unwrap();
-        assert_eq!(read.cut, Some(cut));
-        assert_eq!(read.marker_home_lsn, Some(15));
-        assert_eq!(read.undone.unwrap().through, 52);
-    }
 
     #[test]
     fn legacy_restore_by_time_without_a_scope_is_refused() {
@@ -383,21 +350,21 @@ mod restore_tests {
         }).unwrap();
         let scope = proto::ServingScope::placed(reference.clone(), "p", "c");
         let mut done = proto::RestoreDone { predecessor: Some(scope.clone()), successor: Some(scope), ..Default::default() };
-        assert!(restore_done(&done, asked.scope, asked.target, false, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_ok());
-        assert!(restore_done(&done, asked.scope, asked.target, true, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_err());
+        assert!(restore_done(&done, asked.scope, asked.target, false, None, &rtdb_history::frame_facts::AlignedFacts).is_ok());
+        assert!(restore_done(&done, asked.scope, asked.target, true, None, &rtdb_history::frame_facts::AlignedFacts).is_err());
         done.successor.as_mut().unwrap().r#ref.as_mut().unwrap().writer_epoch += 1;
-        assert!(restore_done(&done, asked.scope, asked.target, false, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_err());
+        assert!(restore_done(&done, asked.scope, asked.target, false, None, &rtdb_history::frame_facts::AlignedFacts).is_err());
         done.restored = Some(proto::ChangesRestored { cap: Some(0), at: Some(9), cap_time_micros: None });
         done.cut_evidence = Some(proto::RestoreCutEvidence {
             surviving_cut: Some(to.clone()), source_through: 8, source_root: vec![2; 32].into(), proof: None, exact_frame: None,
         });
-        assert!(restore_done(&done, asked.scope, asked.target, false, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_err());
+        assert!(restore_done(&done, asked.scope, asked.target, false, None, &rtdb_history::frame_facts::AlignedFacts).is_err());
         done.cut_evidence.as_mut().unwrap().proof = Some(proto::restore_cut_evidence::Proof::Exact(proto::ReadCutEvidence {
             frame: None, frame_sealed: None,
             anchor: Some(proto::read_cut_evidence::Anchor::Genesis(proto::Empty {})), sealed: None, certificate: None,
         }));
-        assert!(restore_done(&done, asked.scope, asked.target, false, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_err());
-        use crate::protocol::seal_evidence::tests::{genesis, sealed_restore_entry};
+        assert!(restore_done(&done, asked.scope, asked.target, false, None, &rtdb_history::frame_facts::AlignedFacts).is_err());
+        use crate::protocol::seal_evidence::tests::{genesis, sealed_aligned_restore_entry};
         use logkeeper_contract::{CellId, DbId, Predecessor, Signer};
         use rtdb_history::frame_header::RestoredControlFields;
         let signer = Signer::generate().unwrap();
@@ -405,7 +372,7 @@ mod restore_tests {
         segment.db.db = DbId(u128::from_be_bytes([1; 16]));
         segment.db.pool = logkeeper_testkit::test_pool("p");
         segment.db.cell = CellId::new("c").unwrap();
-        let signed = sealed_restore_entry(&signer, &segment, RestoredControlFields {
+        let signed = sealed_aligned_restore_entry(&signer, &segment, RestoredControlFields {
             marker_position: Lsn(9), marker_version: Version(52), cap_position: Version(0),
             cap_time_micros: None, previous_marker: None, restore_time_micros: None,
         }, [1; 32]);
@@ -420,13 +387,13 @@ mod restore_tests {
             }),
             opening: signed.opening,
         });
-        assert!(restore_done(&done, asked.scope, asked.target, false, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_ok());
+        assert!(restore_done(&done, asked.scope, asked.target, false, None, &rtdb_history::frame_facts::AlignedFacts).is_ok());
         let other_cut = TerminalCut { position: 1, ..asked.target };
-        assert!(restore_done(&done, asked.scope, other_cut, false, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_err());
+        assert!(restore_done(&done, asked.scope, other_cut, false, None, &rtdb_history::frame_facts::AlignedFacts).is_err());
         let other_epoch = ScopeRef { writer_epoch: 6, ..asked.scope };
-        assert!(restore_done(&done, other_epoch, asked.target, false, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_err());
+        assert!(restore_done(&done, other_epoch, asked.target, false, None, &rtdb_history::frame_facts::AlignedFacts).is_err());
         done.cut_evidence.as_mut().unwrap().source_through = 51;
-        assert!(restore_done(&done, asked.scope, asked.target, false, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_err());
+        assert!(restore_done(&done, asked.scope, asked.target, false, None, &rtdb_history::frame_facts::AlignedFacts).is_err());
     }
 
     #[test]
@@ -494,37 +461,6 @@ mod restore_tests {
         assert!(restore_done(&read, asked, target, false, None, &AlignedFacts).is_err());
     }
 
-    #[test]
-    fn placed_rewind_admits_only_the_signed_versions_and_home_incarnation() {
-        use crate::protocol::seal_evidence::tests::placed_cut_certificate;
-        use rtdb_history::mark_fold::Incarnation;
-
-        let database = [1; 16];
-        let reference = proto::ScopeRef { database_id: database.to_vec().into(), writer_epoch: 7 };
-        let asked = ScopeRef { database_id: Db(uuid::Uuid::from_bytes(database)), writer_epoch: 7 };
-        let scope = proto::ServingScope::placed(reference.clone(), "p", "c");
-        let cut = proto::Cut { database_id: reference.database_id, position: 40, time_micros: Some(12) };
-        let target = TerminalCut { position: 40, time_micros: Some(12) };
-        let mut done = proto::RestoreDone {
-            predecessor: Some(scope.clone()),
-            successor: Some(scope),
-            cut: Some(cut),
-            undone: Some(proto::RestoreUndone { after: 40, through: 52, owners: vec![2] }),
-            marker_home_lsn: Some(15),
-            certificate: Some(placed_cut_certificate(database, 40, Incarnation { marker_lsn: 15, cap_version: 40, marker_version: 52 })),
-            ..Default::default()
-        };
-        assert!(restore_done(&done, asked, target, false, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_ok());
-        done.marker_home_lsn = Some(52);
-        assert!(restore_done(&done, asked, target, false, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_err());
-        done.marker_home_lsn = Some(15);
-        done.undone.as_mut().unwrap().through = 15;
-        assert!(restore_done(&done, asked, target, false, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_err());
-        done.undone.as_mut().unwrap().through = 52;
-        assert!(restore_done(&done, asked, TerminalCut { position: 41, ..target }, false, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_err());
-        done.certificate = None;
-        assert!(restore_done(&done, asked, target, false, Some(&rtdb_shard_proof::PlacedCutVerifier), &rtdb_shard_proof::PlacedFrameFacts).is_err());
-    }
 
 }
 
@@ -535,7 +471,7 @@ mod seal_terminal_tests {
 
     /// A fork order decoded by a composition that installs the placed cut verifier.
     pub(super) fn decoded_fork(request: &proto::ForkRequest) -> Result<DecodedFork, tonic::Status> {
-        DecodedFork::decode(request, Some(&rtdb_shard_proof::PlacedCutVerifier))
+        DecodedFork::decode(request, None)
     }
     use crate::cell::lifecycle::ForkedChild;
     use proto::terminal_sealed::Evidence;
@@ -695,56 +631,12 @@ mod seal_terminal_tests {
         let requested = fork(3, exact.clone());
         let receipt = reply(&requested);
         let decoded = decoded_fork(&requested).unwrap();
-        assert!(forked(&receipt, decoded.child, decoded.parent, decoded.cut, true, None, Some(&rtdb_shard_proof::PlacedCutVerifier)).is_ok());
-        assert!(forked(&receipt, decoded.child, decoded.parent, decoded.cut, false, None, Some(&rtdb_shard_proof::PlacedCutVerifier)).is_err());
+        assert!(forked(&receipt, decoded.child, decoded.parent, decoded.cut, true, None, None).is_ok());
+        assert!(forked(&receipt, decoded.child, decoded.parent, decoded.cut, false, None, None).is_err());
         assert!(decoded_fork(&fork(3, other_batch)).is_ok());
         assert!(decoded_fork(&fork(5, exact)).is_ok());
     }
 
-    #[test]
-    fn a_placed_fork_admits_the_certified_version_without_a_home_cut_anchor() {
-        use rtdb_cell::lifecycle::acts::ForkParentEvidence;
-        use rtdb_history::mark_fold::Incarnation;
-        use rtdb_value::coord::Lsn as HistoryLsn;
-        use seal_evidence::tests::{birth_evidence, placed_cut_certificate};
-
-        let parent = [1; 16];
-        let child = [3; 16];
-        let certificate = placed_cut_certificate(parent, 40, Incarnation::default());
-        let mut request = proto::ForkRequest {
-            parent_cut: Some(proto::Cut { database_id: parent.to_vec().into(), position: 40, time_micros: Some(12) }),
-            child_database_id: child.to_vec().into(),
-            retry_key: vec![1; 32].into(),
-            parent_certificate: Some(certificate.clone()),
-            ..Default::default()
-        };
-        let decoded = decoded_fork(&request).unwrap();
-        let ForkParentEvidence::Certified(proof) = &decoded.evidence else { panic!("a certified version") };
-        assert_eq!(proof.basis().version(), Version(40));
-        assert_eq!(rtdb_shard_proof::admit_for_decision(&rtdb_shard_proof::Certificate::open(proof.certificate()).unwrap().judge.frame).unwrap().at().0, 21);
-        assert!(request.parent_seal.is_none());
-
-        let mut reply = ForkedChild {
-            child: decoded.child,
-            scope: proto::ServingScope::placed(proto::ScopeRef { database_id: child.to_vec().into(), writer_epoch: 1 }, "p", "c"),
-            birth: birth_evidence(child, parent, 40, Some(12), None),
-        };
-        let verify_reply = |reply: &ForkedChild| forked(reply, decoded.child, decoded.parent, decoded.cut, false, Some(HistoryLsn(0)), Some(&rtdb_shard_proof::PlacedCutVerifier));
-        assert!(verify_reply(&reply).is_err());
-        reply.birth.parent_certificate = Some(certificate);
-        assert!(verify_reply(&reply).is_ok());
-        reply.birth.parent_certificate = Some(placed_cut_certificate(parent, 40, Incarnation { marker_lsn: 15, cap_version: 40, marker_version: 52 }));
-        assert!(verify_reply(&reply).is_err());
-
-        request.parent_cut.as_mut().unwrap().position = 21;
-        assert!(decoded_fork(&request).is_err());
-        request.parent_cut.as_mut().unwrap().position = 40;
-        request.parent_seal = Some(Default::default());
-        assert!(decoded_fork(&request).is_err());
-        request.parent_certificate = None;
-        request.parent_seal = None;
-        assert!(decoded_fork(&request).is_err());
-    }
 
     #[test]
     fn a_terminal_receipt_refuses_a_bad_seal_signature() {
@@ -979,7 +871,6 @@ mod suspension_tests {
                 time_micros: Some(10),
             }),
             parent_seal: Some(parent_seal.clone()),
-            parent_certificate: None,
             child_database_id: vec![3; 16].into(),
             feed_key: Default::default(),
             filter,

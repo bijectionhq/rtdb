@@ -95,17 +95,7 @@ enum Submission {
     RetireRouters {
         erased_at: Version, members: BTreeSet<Uuid>, models: BTreeSet<rtdb_value::id::Iid>, reply: Reply<BTreeSet<RouterRetirement>>,
     },
-    ConfirmKeptTotals {
-        erased_at: Version, members: BTreeSet<Uuid>, carried: BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
-        reply: Reply<BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>>,
-    },
-    FenceOwners { erased_at: Version, members: BTreeSet<Uuid>, reply: Reply<BTreeSet<rtdb_fold_persisted::ledger::erase_ledger::OwnerFence>> },
-    /// The K11 completions of an erase the owners that run here log and root (R60 RE5(a)).
-    LogPurges {
-        erased_at: Version, units: BTreeSet<[u8; 32]>, owed: BTreeMap<Uuid, BTreeSet<[u8; 16]>>,
-        reply: Reply<BTreeSet<rtdb_fold_persisted::ledger::erase_ledger::PurgeMark>>,
-    },
-    /// One pass of each shard writer's exact-cosine calibration (SHARD-v2 ix-routers): how many calibrations it published.
+                /// One pass of each shard writer's exact-cosine calibration (SHARD-v2 ix-routers): how many calibrations it published.
     CalibrateRouters { reply: Reply<usize> },
 }
 
@@ -307,7 +297,6 @@ pub struct WriterHandle {
     memory: Arc<rtdb_budget::memory::MemoryBudget>,
     applied: rtdb_log::AppliedWatch,
     restorable_floor: watch::Receiver<u64>,
-    checked_read_floor: Option<u64>,
     pub(crate) seated_access: crate::runtime::SeatedAccess,
     database_runtimes: crate::runtime::DatabaseRuntimes,
 }
@@ -321,7 +310,6 @@ pub struct WriterStatus {
     pub needs_reseal: bool,
     pub roll_due: Option<tokio::time::Instant>,
     pub handed_off: bool,
-    pub plane_running: bool,
 }
 
 impl WriterStatus {
@@ -335,7 +323,6 @@ impl WriterStatus {
             needs_reseal: seat.needs_reseal(),
             roll_due: seat.roll_due(),
             handed_off: seat.handed_off(),
-            plane_running: database.is_sharded(),
         }
     }
 }
@@ -367,7 +354,7 @@ impl Observations {
     fn publish_snapshot(&self, database: &WriterCore) {
         let snapshot = (|| {
             let writer = database.write_state.writer.as_ref().filter(|writer| !writer.recovering)?;
-            if database.is_sharded() || database.require_locally_clear().is_err() { return None; }
+            if database.require_locally_clear().is_err() { return None; }
             let decision = writer.pipeline.decision_snapshot().ok()?;
             Some(Arc::new(PublishedSnapshot {
                 decision,
@@ -436,21 +423,7 @@ impl WriterHandle {
         self.request(|reply| Submission::Control(Box::new(ports::WriterControl::JobRoot(reply)))).await
     }
 
-    /// The newest root of each shard other than home that runs under this writer, in its own catalog (SHARD-v2 §2, §5.1 K11);
-    /// none at N = 1.
-    pub async fn owner_job_roots(&self) -> Result<Vec<rtdb_maintenance::jobs::JobRoot>> {
-        self.request(|reply| Submission::Control(Box::new(ports::WriterControl::OwnerJobRoots(reply)))).await
-    }
 
-    /// Publishes a job's output planned at the own root of `owner`, a shard other than home, into that shard's catalog, planned
-    /// against the chain's ledgers as `planned` records them (SHARD-v2 §2, §5.1 K11).
-    pub async fn publish_owner_job(
-        &self, owner: rtdb_format::log_record::shard::ShardId, record: PublishRecord, planned: rtdb_fold_core::erasure::LedgerMark,
-    ) -> Result<CatalogDecision> {
-        self.request(|reply| Submission::Control(Box::new(ports::WriterControl::OwnerPublication {
-            owner, request: Box::new(PublicationRequest::new(record, planned)), reply,
-        }))).await
-    }
 
     /// Runs a flush cut between ordered writes if policy calls for one, and reports the position of its `RootPublish`.
     pub async fn flush(&self) -> Result<Option<LogPosition>> {
@@ -581,7 +554,6 @@ impl WriterHandle {
         let fresh = Arc::new(std::sync::Mutex::new(database.seat_status().fresh_probe()));
         let applied = database.watch_applied();
         let restorable_floor = database.watch_restorable_floor();
-        let checked_read_floor = database.seat.checked_read_floor.map(|floor| floor.0);
         let seated_access = database.seated_access.clone();
         let database_runtimes = database.options.database_runtimes.clone();
         let (input, receive) = mpsc::channel(SUBMISSION_QUEUE_CAPACITY);
@@ -618,7 +590,6 @@ impl WriterHandle {
             memory,
             applied,
             restorable_floor,
-            checked_read_floor,
             seated_access,
             database_runtimes,
         }
@@ -629,14 +600,7 @@ impl WriterHandle {
         let _ = self.answer_holds.set(holds);
     }
 
-    /// Whether the writer published a running shard runtime.
-    pub fn plane_running(&self) -> bool { self.status.borrow().plane_running }
 
-    /// Carries a request of the shard runtime's handle to the actor task, which hands it to `Plane::call`
-    /// between two of the writer's own requests, and brings the answer back. The writer interprets neither.
-    pub async fn plane_call(&self, request: super::plane::PlaneRequest) -> Result<super::plane::PlaneAnswer> {
-        self.request(|reply| Submission::Control(Box::new(ports::WriterControl::Plane { request, reply }))).await
-    }
 
     pub async fn transact(&self, request: GuardedWrite) -> Result<Receipt> {
         self.submit(request, None).await
@@ -908,30 +872,8 @@ impl WriterHandle {
         self.request(|reply| Submission::CalibrateRouters { reply }).await
     }
 
-    /// Confirms, on every shard that runs here, the totals an erase at `erased_at` kept: one confirmation per total for each
-    /// shard database of `members` that holds the carries of the places it owns, which the purge receipt lists and waits
-    /// for (SHARD-v2 ix-guard, R28). A database of one shard has no shard to confirm and answers nothing.
-    pub async fn confirm_kept_totals(
-        &self, erased_at: Version, members: BTreeSet<Uuid>, carried: BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
-    ) -> Result<BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>> {
-        self.request(|reply| Submission::ConfirmKeptTotals { erased_at, members, carried, reply }).await
-    }
 
-    /// Fences, on every shard that runs here, the writes and flush of each shard database of `members` against the committed
-    /// family mask of the erase by unit at `erased_at`, once the shard applied it, and answers each database's witness
-    /// (SHARD-v2 R52, R53). A database of one shard has no shard to fence and answers nothing.
-    pub async fn fence_owners(&self, erased_at: Version, members: BTreeSet<Uuid>) -> Result<BTreeSet<rtdb_fold_persisted::ledger::erase_ledger::OwnerFence>> {
-        self.request(|reply| Submission::FenceOwners { erased_at, members, reply }).await
-    }
 
-    /// Logs, on every shard that runs here, the K11 completions `owed` names by owner database, purge passes of the erase by
-    /// unit at `erased_at` that closed `units`, into each owner's own head, and writes the roots that record them (R60
-    /// RE5(a)); answers one mark per (owner, pass) logged. A database of one shard owes none and answers nothing.
-    pub async fn log_purges(
-        &self, erased_at: Version, units: BTreeSet<[u8; 32]>, owed: BTreeMap<Uuid, BTreeSet<[u8; 16]>>,
-    ) -> Result<BTreeSet<rtdb_fold_persisted::ledger::erase_ledger::PurgeMark>> {
-        self.request(|reply| Submission::LogPurges { erased_at, units, owed, reply }).await
-    }
 
     /// Publishes a job's output, planned against the chain's ledgers as `planned` records them, ordered between writes
     /// like a flush cut. Every derived publication of a Multi writer comes this way.
@@ -953,9 +895,6 @@ impl rtdb_maintenance::jobs::JobWriter for WriterHandle {
         WriterHandle::job_root(self).await
     }
 
-    async fn owner_roots(&self) -> Result<Vec<rtdb_maintenance::jobs::JobRoot>> {
-        WriterHandle::owner_job_roots(self).await
-    }
 
     async fn retirement_owners(&self) -> Result<Vec<rtdb_maintenance::jobs::RetirementOwner>> {
         self.request(|reply| Submission::Control(Box::new(ports::WriterControl::RetirementOwners(reply)))).await
@@ -963,12 +902,9 @@ impl rtdb_maintenance::jobs::JobWriter for WriterHandle {
 
     /// Home's root's jobs through the pipeline; a shard's into its own catalog, by its writer (SHARD-v2 §2, §5.1 K11).
     async fn publish_job(
-        &self, root: &rtdb_maintenance::jobs::JobRoot, record: PublishRecord, planned: rtdb_fold_core::erasure::LedgerMark,
+        &self, _root: &rtdb_maintenance::jobs::JobRoot, record: PublishRecord, planned: rtdb_fold_core::erasure::LedgerMark,
     ) -> Result<CatalogDecision> {
-        match root.owner {
-            None => WriterHandle::publish_job(self, record, planned).await,
-            Some(owner) => self.publish_owner_job(rtdb_format::log_record::shard::ShardId(owner), record, planned).await,
-        }
+        WriterHandle::publish_job(self, record, planned).await
     }
 
     async fn maintain_routers(&self, cancellation: &CancellationToken) -> Result<bool> {
@@ -978,9 +914,6 @@ impl rtdb_maintenance::jobs::JobWriter for WriterHandle {
         }
         // A database of shards: each owner plans, measures and publishes its own places' calibrations through its own router port
         // (SHARD-v2 ix-routers); staging and activation of generations at N > 1 are not scheduled here.
-        if self.plane_running() {
-            return self.calibrate_shard_routers().await.map(|count| count > 0);
-        }
         let Role::Writer(epoch) = self.status().role else { return Ok(false) };
         let mut activation_pin = None;
         loop {
@@ -1086,10 +1019,9 @@ impl Writer {
             // lane ask a flush; at N = 1 no runtime is running.
             let hold_gate = database.write_state.writer.as_ref().and_then(|writer| writer.hold_gate.clone());
             let hold_idle = match &hold_gate {
-                Some(gate) if !database.is_sharded() => gate.idle_deadline().await,
+                Some(gate) => gate.idle_deadline().await,
                 _ => None,
             };
-            let flush_due = database.resume_order();
             let expiry_delay = database.row_expiry_delay();
             let monotonic = database.monotonic();
             let recovery = database.db_log.seat().and_then(|seat| {
@@ -1138,7 +1070,7 @@ impl Writer {
                         continue;
                     }
                     Some((receipt, reply)) = seals.recv() => {
-                        let result = Box::pin(database.order_exact(receipt)).await;
+                        let result = Box::pin(database.ordered_exact(receipt)).await;
                         let _ = reply.send(result);
                         continue;
                     }
@@ -1179,13 +1111,6 @@ impl Writer {
                         if recovery_stand.as_ref().is_some_and(|stand| stand.tail.iter().any(|segment| segment.id == id)) {
                             shipments.insert(id, shipment);
                         }
-                        continue;
-                    }
-                    () = async { flush_due.as_ref().expect("guarded by the branch condition").notified().await }, if flush_due.is_some() => {
-                        if let Err(error) = Box::pin(database.order_enforce_flush()).await {
-                            tracing::warn!(code = %error.code.name, "A shard's flush its own bytes asked did not finish; the next batch asks it again");
-                        }
-                        status.publish(&database);
                         continue;
                     }
                     () = async { tokio::time::sleep_until(hold_idle.expect("armed hold lease")).await }, if hold_idle.is_some() => {
@@ -1242,26 +1167,7 @@ impl Writer {
             // A database of more than one shard routes its writes to the queues of the shard writers, each running as its
             // own task and answering for itself, and flushes and parks through them (SHARD-v1 §3, §8); at N = 1 no runtime
             // is running and every submission takes today's path.
-            let submission = if database.is_sharded() {
-                match submission {
-                    Submission::Write(Work { request, origin, .. }) => {
-                        match database.require_speculative_basis(origin.basis_generation()) {
-                            Ok(()) => Box::pin(database.order_submit(&seal_jobs, request, origin)).await,
-                            Err(error) => origin.refuse(error),
-                        }
-                        continue;
-                    }
-                    Submission::Flush(reply) => {
-                        let result = Box::pin(database.order_flush()).await;
-                        status.publish(&database);
-                        let _ = reply.send(result);
-                        continue;
-                    }
-                    submission => submission,
-                }
-            } else {
-                submission
-            };
+            let submission = submission;
             match submission {
                 Submission::RevocationPoll(..) => unreachable!("readiness handled before dispatch"),
                 Submission::Write(work) if work.batchable() => {
@@ -1342,21 +1248,6 @@ impl Writer {
                 }
                 Submission::CalibrateRouters { reply } => {
                     let result = Box::pin(database.writes().calibrate_shard_routers()).await;
-                    status.publish(&database);
-                    let _ = reply.send(result);
-                }
-                Submission::ConfirmKeptTotals { erased_at, members, carried, reply } => {
-                    let result = Box::pin(database.writes().confirm_kept_totals(erased_at, members, carried)).await;
-                    status.publish(&database);
-                    let _ = reply.send(result);
-                }
-                Submission::FenceOwners { erased_at, members, reply } => {
-                    let result = Box::pin(database.writes().fence_owners(erased_at, members)).await;
-                    status.publish(&database);
-                    let _ = reply.send(result);
-                }
-                Submission::LogPurges { erased_at, units, owed, reply } => {
-                    let result = Box::pin(database.writes().log_purges(erased_at, units, owed)).await;
                     status.publish(&database);
                     let _ = reply.send(result);
                 }
@@ -1654,16 +1545,12 @@ impl Writes<'_> {
     /// to run in a database of one shard. The measurement is bounded by the calibration sample, so the pass holds this writer's
     /// task for a bounded time.
     async fn calibrate_shard_routers(&mut self) -> Result<usize> {
-        if !self.database.is_sharded() { return Ok(0); }
-        self.database.require_admitted(RequestKind::Write)?;
-        let plane = self.database.plane();
-        plane.calibrate_routers(self.database).await
+        Ok(0)
     }
 
     async fn retire_erased_routers(
         &mut self, erased_at: Version, members: BTreeSet<Uuid>, models: BTreeSet<rtdb_value::id::Iid>,
     ) -> Result<BTreeSet<RouterRetirement>> {
-        if self.database.is_sharded() { return self.retire_sharded_routers(erased_at, &members, &models).await; }
         self.database.refresh_for_write().await?;
         let Role::Writer(epoch) = self.database.role() else { return Err(no_writer()); };
         let authority = self.database.authority()?;
@@ -1707,70 +1594,9 @@ impl Writes<'_> {
         Ok(retired)
     }
 
-    /// The carry confirmations of the shards that run here for an erase at `erased_at` that kept `carried` totals (SHARD-v2
-    /// ix-guard, R28); none at N = 1, where the issuer's own entry holds them.
-    async fn confirm_kept_totals(
-        &mut self, erased_at: Version, members: BTreeSet<Uuid>,
-        carried: BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
-    ) -> Result<BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>> {
-        if !self.database.is_sharded() { return Ok(BTreeSet::new()); }
-        self.database.refresh_for_write().await?;
-        let Role::Writer(_) = self.database.role() else { return Err(no_writer()); };
-        let issuer = self.database.options.database;
-        let plane = self.database.plane();
-        plane.confirm_kept_totals(self.database, erased_at, issuer, &members, &carried).await
-    }
 
-    /// The mask fences of the shards that run here for the erase by unit at `erased_at` (SHARD-v2 R52, R53); none at N = 1,
-    /// where the issuer's own writer holds the mask in its markers.
-    async fn fence_owners(&mut self, erased_at: Version, members: BTreeSet<Uuid>) -> Result<BTreeSet<rtdb_fold_persisted::ledger::erase_ledger::OwnerFence>> {
-        if !self.database.is_sharded() { return Ok(BTreeSet::new()); }
-        self.database.refresh_for_write().await?;
-        let Role::Writer(_) = self.database.role() else { return Err(no_writer()); };
-        let issuer = self.database.options.database;
-        let plane = self.database.plane();
-        plane.fence_owners(self.database, erased_at, issuer, &members).await
-    }
 
-    /// The K11 completions the shards that run here log and root for the erase by unit at `erased_at` (R60 RE5(a)); none at
-    /// N = 1, where no owner awaits a checkpoint.
-    async fn log_purges(
-        &mut self, erased_at: Version, units: BTreeSet<[u8; 32]>, owed: BTreeMap<Uuid, BTreeSet<[u8; 16]>>,
-    ) -> Result<BTreeSet<rtdb_fold_persisted::ledger::erase_ledger::PurgeMark>> {
-        if !self.database.is_sharded() { return Ok(BTreeSet::new()); }
-        self.database.refresh_for_write().await?;
-        let Role::Writer(_) = self.database.role() else { return Err(no_writer()); };
-        let issuer = self.database.options.database;
-        let plane = self.database.plane();
-        plane.log_purges(self.database, erased_at, issuer, &units, &owed).await
-    }
 
-    /// [`Self::retire_erased_routers`] on a database of shards: every shard that holds a copy of a model retires it in its
-    /// own stream, each behind the purge the erase's ledger entry records for the shard's own database, and the witnesses
-    /// name each database the erase reached (SHARD-v2 ix-routers).
-    async fn retire_sharded_routers(
-        &mut self, erased_at: Version, members: &BTreeSet<Uuid>, models: &BTreeSet<rtdb_value::id::Iid>,
-    ) -> Result<BTreeSet<RouterRetirement>> {
-        use rtdb_fold_persisted::ledger::erase_ledger;
-        self.database.refresh_for_write().await?;
-        let Role::Writer(_) = self.database.role() else { return Err(no_writer()); };
-        self.database.erasure_work().refresh_ledgers_now().await?;
-        let issuer = self.database.options.database;
-        for model in models {
-            self.require_router_purge(erased_at, *model).await?;
-        }
-        for member in members.iter().filter(|member| **member != issuer) {
-            let unlogged = erase_ledger::unlogged_punctures(
-                self.database.store.as_ref(), &self.database.options.domain, issuer, *member,
-            ).await?;
-            if unlogged.contains(erased_at.0) {
-                return Err(Anomaly::from_code(rtdb_index::errors::STAGED_INDEX_UNCOVERED,
-                    "The erase has not settled a shard database's stored router model"));
-            }
-        }
-        let plane = self.database.plane();
-        plane.retire_routers(self.database, erased_at, issuer, members, models).await
-    }
 
     async fn apply_router(
         &mut self, writer_epoch: u64, planned: &rtdb_fold_core::erasure::LedgerMark, request: Request,
@@ -1805,16 +1631,6 @@ impl Writes<'_> {
     ) -> Result<Receipt> {
         self.database.refresh_for_write().await?;
         self.database.write_view().require_adapter_epoch(writer_epoch)?;
-        if self.database.is_sharded() {
-            // The owner orders lifecycle writes behind its own epoch, seat and planned ledgers.
-            self.database.require_admitted(RequestKind::Write)?;
-            if let Request::Router(request) = kernel {
-                let plane = self.database.plane();
-                return plane.commit_router(self.database, planned.clone(), request).await;
-            }
-            return Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED,
-                "Router calibration requires the shard owner's retained activation cut"));
-        }
         self.database.erasure_work().hold_family_closure().await?;
         let view = self.database.write_view();
         view.require_available_for_admission()?;
@@ -1903,7 +1719,7 @@ impl WriteView<'_> {
             db_log: self.database.db_log.clone(),
             hold_gate: writer.hold_gate.clone(),
             row_deadline_store: self.database.options.row_deadline_store.clone(),
-            reaction_head: (!self.database.is_sharded()).then(|| self.database.head()),
+            reaction_head: true.then(|| self.database.head()),
             owner_reactions: None,
             restore: self.database.head().meta.restores().last().map_or(0, |mark| mark.at),
             census_fence_reader: self.database.options.census_fence_reader.clone(),
@@ -1953,12 +1769,6 @@ impl Writes<'_> {
     pub(super) async fn anchored_receipt(
         &mut self, key: &[u8], namespace: Option<[u8; 32]>, anchor: rtdb_value::id::Place, wanted: rtdb_tx::transact::ReceiptMatch,
     ) -> Result<Receipt> {
-        if self.database.is_sharded() && !anchor.is_home() {
-            let plane = self.database.plane();
-            if let Some(receipt) = plane.tx_status_at(self.database, key, namespace, anchor, wanted).await? {
-                return Ok(receipt);
-            }
-        }
         self.base_anchored_receipt(crate::runtime::AnchoredReceipt { key, namespace, anchor, wanted }).await
     }
 
@@ -2016,15 +1826,12 @@ impl Writes<'_> {
     }
 
     async fn advance_idle_owner_time(&mut self, after: Version, through: Version) -> Result<Option<Version>> {
-        if self.database.is_sharded() {
-            return Ok(None);
-        }
         self.database.refresh_for_write().await?;
         let epoch = self.database.authority()?;
         let state = self.database.state();
         let top = state.stream.version(state.head)?;
         let head = state.transactions.head();
-        if self.database.options.database_runtimes.placed_from(&head.meta).is_some() || after > top || through <= top {
+        if after > top || through <= top {
             return Ok(None);
         }
         let writer = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?;
@@ -2054,7 +1861,7 @@ impl Writes<'_> {
     pub(super) async fn append_genesis(
         &mut self, writer_epoch: AppendAuthority, genesis: rtdb_tx::log_entry::GenesisAppend,
     ) -> Result<()> {
-        let inherited = if matches!(genesis, rtdb_tx::log_entry::GenesisAppend::Forked { .. } | rtdb_tx::log_entry::GenesisAppend::ComposedSuccessor { .. }) {
+        let inherited = if matches!(genesis, rtdb_tx::log_entry::GenesisAppend::Forked { .. }) {
             self.database.state().transactions.head().meta.inherited_birth_admission(self.database.catalogs.head_codec())?
         } else {
             None
@@ -2588,7 +2395,6 @@ mod waiting_tests {
         assert_eq!(binding_park_end(now, 101, None, None) - now, Duration::from_secs(15));
     }
 
-    /// SHARD-v2 R73, R37: the admission a database of shards stages and publishes reaction edits under, as `Plane::write_reaction`
     /// admits an inline Submit's: a writer with no durable deadline index refuses them. GUESSED: the test cell's writer is unsharded,
     /// and the predicate is exercised directly.
     #[tokio::test]
@@ -3281,14 +3087,14 @@ mod waiting_tests {
         let place = b"singleton".to_vec();
         let subject = [7; 32];
         let binding_key = rtdb_value::place::row_key(&place, &subject);
-        let (rtdb_value::cell::Cell::At(binding_cell), _) =
+        let rtdb_value::cell::Cell::At(binding_cell) =
             rtdb_tx::typed::placer::place_row(&writer.head(), &binding::table(), &binding_key).unwrap()
             else { panic!("binding point has a numeric cell"); };
         let unit = BoundUnit::new_dated(binding_cell, 0, [5; 10]).unwrap();
         let closed = BindingRef { place: place.clone(), subject, intent: BindingIntent::Existing(unit) };
         let first_subject = [8; 32];
         let first_key = rtdb_value::place::row_key(&place, &first_subject);
-        let (rtdb_value::cell::Cell::At(first_cell), _) =
+        let rtdb_value::cell::Cell::At(first_cell) =
             rtdb_tx::typed::placer::place_row(&writer.head(), &binding::table(), &first_key).unwrap()
             else { panic!("binding point has a numeric cell"); };
         let first = BindingRef {
@@ -3370,8 +3176,8 @@ mod waiting_tests {
         let place = b"singleton".to_vec();
         let proposal = |subject: [u8; 32], nonce: u8| {
             let key = rtdb_value::place::row_key(&place, &subject);
-            let (CellAddress::At(cell), _) =
-                rtdb_tx::typed::placer::place_row(&writer.head(), &binding::table(), &key).unwrap()
+            let CellAddress::At(cell) =
+            rtdb_tx::typed::placer::place_row(&writer.head(), &binding::table(), &key).unwrap()
                 else { panic!("binding point has a numeric cell"); };
             BindingRef { place: place.clone(), subject, intent: BindingIntent::Propose(BoundUnit::new_dated(cell, 0, [nonce; 10]).unwrap()) }
         };
@@ -3506,25 +3312,6 @@ mod waiting_tests {
         assert_eq!(writer.head().meta.staging_root().charged_bytes(), charge);
     }
 
-    #[tokio::test]
-    async fn a_never_placed_parent_with_an_unavailable_seat_still_uses_retained_fork_evidence() {
-        use crate::runtime::{BaseCapabilities, DatabaseRuntimes, LiveForkCertificate};
-        use crate::test_support::{Cell, DATABASE};
-
-        let cell = Cell::new();
-        cell.create(DATABASE).await;
-        let mut core = cell.writer(DATABASE, 1).await;
-        let prefix = core.seat.health.take_ready().unwrap();
-        assert!(!prefix.transactions.head().meta.placed());
-        core.seat.health = super::super::seat::Health::Unavailable(Some(prefix));
-        let stream = Arc::new(WriterHandle::new(core));
-
-        let base = BaseCapabilities::authenticated(stream).await.unwrap();
-        assert_eq!(base.require_placed_opening().unwrap_err().code, crate::errors::CUT_NOT_APPLIED);
-        let runtime = DatabaseRuntimes::default().open(base).unwrap();
-        assert!(matches!(runtime.lifecycle.live_fork_certificate(rtdb_value::coord::Version(0)).await.unwrap(),
-            LiveForkCertificate::InspectRetained));
-    }
 
     #[tokio::test]
     async fn row_retries_need_an_available_durable_prefix() {

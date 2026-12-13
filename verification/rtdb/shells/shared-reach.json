@@ -16,8 +16,7 @@
       "require": {
         "every collector reaches a root's files through the one reachable_files (SHARD-v2 §2, K11)": "async fn visit_catalog_objects<F>\\([\\s\\S]*?let\\s+files\\s+=\\s+BoundedCatalog::reachable_files\\(\\*root,\\s+storage\\.store\\(\\)\\.clone\\(\\),\\s+names,\\s+Arc::clone\\(cache\\),\\s*storage\\.head_codec\\(\\)\\);\\s+futures::pin_mut!\\(files\\);\\s+while\\s+let\\s+Some\\(descriptor\\)\\s+=\\s+files\\.next\\(\\)\\.await\\s+\\{\\s+let\\s+descriptor\\s+=\\s+descriptor\\?;",
         "no object a root of the database still reaches is retired or collected (SHARD-v2 §2, K11)": "if added\\.contains\\(&key\\) \\{\\s*kept\\.insert\\(key\\);\\s*\\} else if sharded && family\\.own_roots_reach\\(db, &key\\)\\.await\\? \\{[\\s\\S]*?kept\\.insert\\(key\\);\\s*\\} else \\{\\s*candidates\\.push\\(key\\);\\s*\\}\\s*\\}\\s*let retired = candidates;",
-        "an object collection keeps is never punctured (SHARD-v2 §2, K11)": "\\.filter\\(\\|\\(key, _\\)\\| !kept\\.contains\\(key\\) && \\(!left \\|\\| deleted\\.contains\\(key\\)\\)\\)",
-        "a database of shards is judged by the authenticated admission of its newest root (SHARD-v2 §2, K11)": "let catalog = self\\.collection_catalog\\(db, &root\\)\\.await\\?;\\s*Ok\\(catalog\\.requires_catalog_extension\\(\\)\\)"
+        "an object collection keeps is never punctured (SHARD-v2 §2, K11)": "\\.filter\\(\\|\\(key, _\\)\\| !kept\\.contains\\(key\\) && \\(!left \\|\\| deleted\\.contains\\(key\\)\\)\\)"
       },
       "forbid": {
         "collection keeps no file reach of its own beside reachable_files (SHARD-v2 §2, K11)": "\\.live_files\\(\\)|\\.descriptors\\(\\)"
@@ -38,15 +37,6 @@
       ],
       "require": {
         "a retirement record never retires a key it adds (SHARD-v2 §2, K11)": "\\.filter\\(\\|object\\| !object\\.as_ref\\(\\)\\.is_ok_and\\(\\|object\\| added\\.contains\\(object\\)\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/erasure/src/passes/collection/history_floor.rs"
-      ],
-      "require": {
-        "a placed database cannot wake a cold aligned history writer": "if meta\\.placed\\(\\) \\{\\s*return Ok\\(false\\);\\s*\\}",
-        "the placed collection floor awaits the matching signed time": "let required = if !meta\\.placed\\(\\) \\{\\s*raised\\.position\\.min\\(history\\.in_force\\.position\\)\\s*\\} else if history\\.in_force\\.time_micros == Some\\(raised\\.time\\.0\\) \\{"
       }
     },
     {

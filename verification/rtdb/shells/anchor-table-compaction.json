@@ -5,10 +5,10 @@
         "rust/crates/fold-persisted/src/catalog/anchor_table.rs"
       ],
       "require": {
-        "a tombstone is never purged: a row that is already its tombstone is no hit, and the rewrite keeps the row rather than removing it (SHARD-v2 §5.1 §2)": "purged\\.iter\\(\\)\\.filter\\(\\|\\(unit, tombstone\\)\\| self\\.0\\.get\\(\\*unit\\)\\.is_some_and\\(\\|row\\| row != \\*tombstone\\)\\)",
-        "a compacted row decodes only as the tombstone of a closed unit (SHARD-v2 §5.1 §2)": "if rows\\.values\\(\\)\\.any\\(\\|row\\| row\\.compacted && !is_tombstone\\(row\\)\\) \\{",
-        "a tombstone holds no place, parent, child or freeze (SHARD-v2 §5.1 §2)": "row\\.closed\\.is_some\\(\\) && row\\.compacted && row\\.places\\.is_empty\\(\\) && row\\.parent\\.is_none\\(\\) && row\\.children\\.is_empty\\(\\) && row\\.erasing\\.is_none\\(\\)",
-        "a fork anchor page retains only Home anchors (SHARD-v2 §5.1 §2, R56, HP-2)": "pub fn for_birth\\(&self\\) -> Self \\{\\s*Self\\(self\\.0\\.iter\\(\\)\\.filter\\(\\|\\(unit, _\\)\\| unit\\.cell\\(\\)\\.is_home\\(\\)\\)"
+        "a tombstone is never purged: a row that is already its tombstone is no hit, and the rewrite keeps the row rather than removing it (SHARD-v2 \u00a75.1 \u00a72)": "purged\\.iter\\(\\)\\.filter\\(\\|\\(unit, tombstone\\)\\| self\\.0\\.get\\(\\*unit\\)\\.is_some_and\\(\\|row\\| row != \\*tombstone\\)\\)",
+        "a compacted row decodes only as the tombstone of a closed unit (SHARD-v2 \u00a75.1 \u00a72)": "if rows\\.values\\(\\)\\.any\\(\\|row\\| row\\.compacted && !is_tombstone\\(row\\)\\) \\{",
+        "a tombstone holds no place, parent, child or freeze (SHARD-v2 \u00a75.1 \u00a72)": "row\\.closed\\.is_some\\(\\) && row\\.compacted && row\\.places\\.is_empty\\(\\) && row\\.parent\\.is_none\\(\\) && row\\.children\\.is_empty\\(\\) && row\\.erasing\\.is_none\\(\\)",
+        "a fork anchor page retains only Home anchors (SHARD-v2 \u00a75.1 \u00a72, R56, HP-2)": "pub fn for_birth\\(&self\\) -> Self \\{\\s*Self\\(self\\.0\\.iter\\(\\)\\.filter\\(\\|\\(unit, _\\)\\| unit\\.cell\\(\\)\\.is_home\\(\\)\\)"
       }
     },
     {
@@ -16,19 +16,11 @@
         "rust/crates/fold-persisted/src/catalog/pages/root.rs"
       ],
       "require": {
-        "a root records its head's anchor table on a page of its own whenever it records the head (SHARD-v2 §5.1 §2, R56)": "let snapshots = extension\\.checkpoint\\(head, inventory\\)\\?;\\s*self\\.record_anchors\\(extension\\.checkpoint_anchors\\(head\\)\\?\\);",
-        "a root names a new anchor-table page only where the head's rows changed, and none where it anchors no unit (SHARD-v2 §5.1 §2, R56)": "if table == \\*self\\.anchors\\.table && \\(table\\.is_empty\\(\\) \\|\\| self\\.anchors\\.page\\.is_some\\(\\)\\) \\{ return; \\}\\s*self\\.set_anchors\\(table\\);\\s*\\}\\s*fn set_anchors\\(&mut self, table: AnchorTable\\) \\{\\s*self\\.anchors = if table\\.is_empty\\(\\) \\{ AnchorImage::default\\(\\) \\} else \\{",
-        "an install restores the head's anchors from the anchor-table page its root names (SHARD-v2 §5.1 §2, R56)": "let mut head = extension\\.open\\(&snapshots, inventory, frontier\\)\\?;\\s*head\\.census_fold_mut\\(\\)\\.install_rows\\(self\\.census\\.rows\\(\\)\\.clone\\(\\)\\)\\?;\\s*extension\\.open_anchors\\(head, &self\\.anchors\\.table\\)\\.map\\(Some\\)",
-        "an install refuses an anchor-table page that anchors no unit, which no root names (SHARD-v2 §5.1 §2)": "let\\s+table\\s*=\\s*AnchorTable::decode\\(&bytes\\)\\?;\\s*if\\s+table\\.is_empty\\(\\)\\s*\\{\\s*return\\s+Err\\(corrupt\\(",
-        "a fork catalog keeps Home anchors and rebuilds any mixed page for the child (SHARD-v2 §5.1 §2, R56, HP-2)": "let anchors = self\\.root\\.anchors\\.table\\.for_birth\\(\\);\\s*if anchors != \\*self\\.root\\.anchors\\.table \\{\\s*next\\.root\\.anchors = AnchorImage \\{ table: Arc::new\\(anchors\\), \\.\\.AnchorImage::default\\(\\) \\};"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/head_extension.rs"
-      ],
-      "require": {
-        "the head installs the anchor page rows and requires admission for attempt-bearing rows (SHARD-v2 §5.1 §2, R56)": "if anchors\\.rows\\(\\)\\.values\\(\\)\\.any\\(\\|anchor\\| anchor\\.erasing\\.is_some_and\\(\\|freeze\\| freeze\\.attempt\\.is_some\\(\\)\\)\\)\\s*&& !AnchorAttempts::is_admitted\\(&head\\)\\s*\\{[^}]+\\}\\s*let placement = head\\.shard_placement\\(\\)\\.with_anchors\\(anchors\\.rows\\(\\)\\.clone\\(\\)\\);\\s*Ok\\(head\\.with_shard_placement\\(placement\\)\\)"
+        "a root records its head's anchor table on a page of its own whenever it records the head (SHARD-v2 \u00a75.1 \u00a72, R56)": "let snapshots = extension\\.checkpoint\\(head, inventory\\)\\?;\\s*self\\.record_anchors\\(extension\\.checkpoint_anchors\\(head\\)\\?\\);",
+        "a root names a new anchor-table page only where the head's rows changed, and none where it anchors no unit (SHARD-v2 \u00a75.1 \u00a72, R56)": "if table == \\*self\\.anchors\\.table && \\(table\\.is_empty\\(\\) \\|\\| self\\.anchors\\.page\\.is_some\\(\\)\\) \\{ return; \\}\\s*self\\.set_anchors\\(table\\);\\s*\\}\\s*fn set_anchors\\(&mut self, table: AnchorTable\\) \\{\\s*self\\.anchors = if table\\.is_empty\\(\\) \\{ AnchorImage::default\\(\\) \\} else \\{",
+        "an install restores the head's anchors from the anchor-table page its root names (SHARD-v2 \u00a75.1 \u00a72, R56)": "let mut head = extension\\.open\\(&snapshots, inventory, frontier\\)\\?;\\s*head\\.census_fold_mut\\(\\)\\.install_rows\\(self\\.census\\.rows\\(\\)\\.clone\\(\\)\\)\\?;\\s*extension\\.open_anchors\\(head, &self\\.anchors\\.table\\)\\.map\\(Some\\)",
+        "an install refuses an anchor-table page that anchors no unit, which no root names (SHARD-v2 \u00a75.1 \u00a72)": "let\\s+table\\s*=\\s*AnchorTable::decode\\(&bytes\\)\\?;\\s*if\\s+table\\.is_empty\\(\\)\\s*\\{\\s*return\\s+Err\\(corrupt\\(",
+        "a fork catalog keeps Home anchors and rebuilds any mixed page for the child (SHARD-v2 \u00a75.1 \u00a72, R56, HP-2)": "let anchors = self\\.root\\.anchors\\.table\\.for_birth\\(\\);\\s*if anchors != \\*self\\.root\\.anchors\\.table \\{\\s*next\\.root\\.anchors = AnchorImage \\{ table: Arc::new\\(anchors\\), \\.\\.AnchorImage::default\\(\\) \\};"
       }
     },
     {
@@ -36,7 +28,7 @@
         "rust/crates/fold-persisted/src/catalog/pages/read.rs"
       ],
       "require": {
-        "a root reaches its anchor-table page, which is collected only once no retained root names it (SHARD-v2 §5.1 §2)": "let dependencies = top\\.dependencies\\(refs\\.roots\\.into_iter\\(\\)\\.map\\(\\|listed\\| listed\\.root\\)\\.collect\\(\\)\\);[\\s\\S]*?self\\.ready\\.extend\\(dependencies\\.anchors\\);"
+        "a root reaches its anchor-table page, which is collected only once no retained root names it (SHARD-v2 \u00a75.1 \u00a72)": "let dependencies = top\\.dependencies\\(refs\\.roots\\.into_iter\\(\\)\\.map\\(\\|listed\\| listed\\.root\\)\\.collect\\(\\)\\);[\\s\\S]*?self\\.ready\\.extend\\(dependencies\\.anchors\\);"
       }
     },
     {
@@ -44,34 +36,8 @@
         "rust/crates/fold-persisted/src/catalog/pages/codec.rs"
       ],
       "require": {
-        "the top's authenticated anchor reference is a page-walk dependency (SHARD-v2 §5.1 §2)": "fn dependencies\\(self, roots: Vec<ObjectRef>\\) -> TopDependencies \\{[\\s\\S]*?anchors: self\\.anchors\\.map\\(WireRef::into_ref\\),",
-        "a top page writes its anchor-table reference last and only where it names one, so a database never placed writes the bytes it wrote before (SHARD-v2 §5.1 §2, N = 1)": "if\\s+let\\s+Some\\(anchors\\)\\s*=\\s*&page\\.anchors\\s*\\{\\s*bincode::serialize_into\\(&mut\\s+bytes,\\s*anchors\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/proto/placement.proto"
-      ],
-      "require": {
-        "the placement snapshot carries no anchor: its field is reserved (SHARD-v2 §5.1 §2)": "reserved\\s+17;\\s*reserved\\s+\\\"anchors\\\";"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/writer/scope_jobs.rs"
-      ],
-      "require": {
-        "an owner's current root owes the compaction while the anchor table it names holds a purged unit's row other than its tombstone (SHARD-v2 §5.1 §2)": "listed\\.catalog\\(\\)\\.anchor_table\\(\\)\\.compactable\\(&tombstones\\)\\.next\\(\\)\\.is_some\\(\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/sharded.rs",
-        "rust/crates/shard/src/multi/remote/seated.rs"
-      ],
-      "require": {
-        "a compaction is answered only once the owner's current root holds no older anchor row of a purged unit: the owner writes its root first (SHARD-v2 §5.1 §2) [home]": "let debt = self\\.listed_compaction_debt\\(shard, Version\\(due\\.erase\\)\\)\\.await\\?;\\s*if debt == crate::CompactionDebt::Reroot \\{\\s*if shard != ShardId::HOME \\{\\s*self\\.flush_shard\\(shard\\)\\.await\\?;\\s*\\}\\s*self\\.publish\\(\\)\\.await\\?;\\s*\\}\\s*let left = self\\.listed_compaction_debt\\(shard, Version\\(due\\.erase\\)\\)\\.await\\? != crate::CompactionDebt::Clean;",
-        "a compaction is answered only once the owner's current root holds no older anchor row of a purged unit: the owner writes its root first (SHARD-v2 §5.1 §2) [seat]": "if\\s+due\\.job\\s+==\\s+OwedScope::Compaction\\s+\\&\\&\\s+!report\\.waiting\\s+\\{\\s+return\\s+rerooted\\(\\&mut\\s+writer,\\s+flushing\\.as_ref\\(\\),\\s+Version\\(due\\.erase\\),\\s+report\\)\\.await;[\\s\\S]*?let debt = listed_compaction_debt\\(&home, writer\\.head\\(\\), writer\\.shard\\(\\), erase\\)\\.await\\?;\\s*if debt == CompactionDebt::Reroot \\{\\s*flushing\\.publish\\(writer\\)\\.await\\?;\\s*let listed = flushing\\.flush\\.listed\\.at\\(writer\\.epoch\\(\\)\\);[\\s\\S]*?let debt = listed_compaction_debt\\(&home, writer\\.head\\(\\), writer\\.shard\\(\\), erase\\)\\.await\\?;"
+        "the top's authenticated anchor reference is a page-walk dependency (SHARD-v2 \u00a75.1 \u00a72)": "fn dependencies\\(self, roots: Vec<ObjectRef>\\) -> TopDependencies \\{[\\s\\S]*?anchors: self\\.anchors\\.map\\(WireRef::into_ref\\),",
+        "a top page writes its anchor-table reference last and only where it names one, so a database never placed writes the bytes it wrote before (SHARD-v2 \u00a75.1 \u00a72, N = 1)": "if\\s+let\\s+Some\\(anchors\\)\\s*=\\s*&page\\.anchors\\s*\\{\\s*bincode::serialize_into\\(&mut\\s+bytes,\\s*anchors\\)"
       }
     }
   ]

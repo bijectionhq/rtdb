@@ -2,39 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/multi/home/cursor_holds.rs"
-      ],
-      "require": {
-        "a cursor hold only moves up (SHARD-v2 R62)": "hold\\.after = hold\\.after\\.max\\(after\\);",
-        "a lapsed or foreign enrollment is refused cut-retired": "\\.ok_or_else\\(\\|\\| Anomaly::from_code\\(rtdb_writer::errors::CUT_RETIRED, \\\"The cursor pin has lapsed\\\"\\)\\)\\?;",
-        "only a live hold clamps, on the keepers' witnessed lower bound": "\\.filter\\(\\|hold\\| lo < hold\\.window\\.expires\\)\\.map\\(\\|hold\\| hold\\.after\\)\\.min\\(\\)",
-        "the pre-lapse signal is a function of the keepers' clock alone": "Some\\(hold\\) if lo >= hold\\.window\\.warn_at => Standing::Warn \\{ expires: hold\\.window\\.expires \\},",
-        "a later enrollment supersedes a live hold only from a cut no lower, ending no sooner (SHARD-v2 R62)": "Some\\(held\\) if enrollment > held\\.enrollment && after >= held\\.after && window\\.expires >= held\\.window\\.expires => \\{"
-      },
-      "forbid": {
-        "an acknowledgement never renews the fixed deadline": "hold\\.window\\s*=[^=]",
-        "a re-enrollment never extends the old hold's deadline: the old window is dropped with the hold, never written": "held\\.window\\s*=[^=]"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/home.rs"
-      ],
-      "require": {
-        "a shard's read floor is the lower of its leases and the cursor holds": "\\[state\\.read_leases\\.floor\\(shard, std::time::Instant::now\\(\\)\\), state\\.cursors\\.floor\\(lo\\)\\]\\.into_iter\\(\\)\\.flatten\\(\\)\\.min\\(\\)",
-        "a live cursor hold is a floor on every shard the placement names, home included": "for shard in state\\.meta\\.shard_placement\\(\\)\\.shards\\(\\)\\.chain\\(std::iter::once\\(ShardId::HOME\\)\\) \\{"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/sharded/custody.rs"
-      ],
-      "require": {
-        "what a shard certifies as collected never passes a live cursor hold": "let\\s+collected_before\\s+=\\s+self\\.home\\.cursor_floor\\(\\)\\.map_or\\(collected_before,\\s+\\|cursor\\|\\s+collected_before\\.min\\(cursor\\)\\);\\s+evidence\\.push\\(shard_evidence_at_home_version\\(shard,\\s+owner_epoch,\\s+collected_before\\)\\);"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/history/src/history_pin.rs"
       ],
       "require": {
@@ -52,75 +19,10 @@
         "rust/crates/writer/src/pipeline/backup.rs"
       ],
       "require": {
-        "inside its notice a repeat enrollment is a fresh hold, never the old grant": "witnessed\\.lower\\(\\) < CursorPinWindow::from_expiry\\(pin\\.expires\\)\\.warn_at",
-        "the ordered cursor pin is installed on every owner when the shard runtime runs (SHARD-v2 R62)": "if\\s+self\\.database\\.is_sharded\\(\\)\\s+\\{\\s+let\\s+ordered\\s+=\\s+match\\s+command\\s+\\{[\\s\\S]*?self\\.database\\.plane\\(\\)\\.cursor_pin\\(self\\.database,\\s+\\&name,\\s+ordered\\)\\.await\\?;\\s+\\}"
+        "inside its notice a repeat enrollment is a fresh hold, never the old grant": "witnessed\\.lower\\(\\) < CursorPinWindow::from_expiry\\(pin\\.expires\\)\\.warn_at"
       },
       "forbid": {
         "a sharded database is no longer refused a cursor pin": "is_sharded\\(\\)\\s*\\|\\|\\s*self\\.database\\.placed_shards\\(\\)\\.is_some\\(\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/plane.rs"
-      ],
-      "require": {
-        "the plane routes an enrollment to home's cursor holds": "CursorPinOrder::Enroll \\{ enrollment, after, window \\} => home\\.hold_cursor\\(name, enrollment, after, window\\),",
-        "the plane routes an acknowledgement to home's cursor holds": "CursorPinOrder::Acknowledge \\{ enrollment, after \\} => home\\.advance_cursor\\(name, enrollment, after\\)\\.map\\(drop\\),"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/home/cursor_holds.rs"
-      ],
-      "require": {
-        "home resumes the live cursor pins of its head, at their last acknowledged cut and fixed deadline": "window: CursorPinWindow::from_expiry\\(pin\\.expires\\),"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/home.rs"
-      ],
-      "require": {
-        "a home that starts or takes over holds the cursor pins its head already records": "let cursors = cursor_holds::CursorHolds::resumed\\(meta\\.pins\\(\\)\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/pipeline/backup.rs"
-      ],
-      "require": {
-        "every owner is covered before the pin is ordered (SHARD-v2 R62)": "let\\s+cover\\s+=\\s+if\\s+self\\.database\\.is_sharded\\(\\)\\s+\\{\\s+self\\.database\\.plane\\(\\)\\.cursor_cover\\(self\\.database,\\s+after\\)\\.await\\?\\s+\\}\\s+else\\s+\\{\\s+CursorCover::local\\(\\)\\s+\\};\\s+let\\s+grant\\s+=\\s+self\\.order_cursor_pin\\(\\&name,\\s+command,\\s+cover\\.certified,\\s+cover\\.time\\)\\.await\\?;",
-        "the cover is held until the ordered pin is installed on every owner": "\\.cursor_pin\\(self\\.database,\\s+\\&name,\\s+ordered\\)\\.await\\?;\\s+\\}\\s+drop\\(cover\\);",
-        "a version only a remote owner holds is bounded by the retained certified cut, not by this head": "let newest = certified\\.map_or\\(head\\.cut\\(\\)\\.basis\\.position\\(\\), \\|certified\\| certified\\.0\\);\\s*if after\\.0 < floor\\.position \\|\\| after\\.0 > newest \\{",
-        "its time is the version line's time across the owners where the runtime resolved one": "match covered_time \\{\\s*Some\\(time\\) => Some\\(time\\),"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/reads/cursor_cover.rs"
-      ],
-      "require": {
-        "a position no certified cut covers is refused, home certifying a newer cut only for a position above the newest durable Mark": "let mut certified = home\\.marked_through\\(\\);\\s*if after > certified \\{\\s*certified = self\\.certify\\(\\)\\.await\\?;\\s*\\}\\s*if after > certified \\{\\s*return Err\\(basis_retired\\(\\)\\);",
-        "every owner the placement names, home included, is pinned at the cut through home's read leases": "let cut = self\\.pin_cut\\(&self\\.every_shard\\(\\), after\\)\\.await\\?;",
-        "an owner whose own folded floor retired the cut refuses the enrollment": "reader\\.require_not_retired\\(after\\)\\?;",
-        "the cut's time is the line's time from home's ledger or the owners' durable streams": "let time = cut\\.time\\(source\\)\\.await\\?;",
-        "a lease that lapsed during the cover refuses it": "cut\\.require_held\\(\\)\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/plane.rs"
-      ],
-      "require": {
-        "the plane covers a cursor pin through the running shard runtime (SHARD-v2 R62)": "let\\s+sharded\\s+=\\s+core\\.sharded\\(\\)\\.ok_or_else\\(no_runtime\\)\\?;\\s+let\\s+source\\s+=\\s+SectionSource::new\\(core\\.buffers\\(\\),\\s+Arc::clone\\(\\&core\\.options\\(\\)\\.memory\\)\\);\\s+sharded\\.cover_cursor\\(\\&source,\\s+after\\)\\.await"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/runtime/cursors.rs"
-      ],
-      "require": {
-        "the cursor cover owns its retention until the ordered hold is installed": "_held: Option<Box<dyn CursorRetention>>,[\\s\\S]*?pub fn across_owners\\(time: Timestamp, certified: Version, held: impl CursorRetention \\+ 'static\\) -> Self \\{\\s*Self \\{ time: Some\\(time\\), certified: Some\\(certified\\), _held: Some\\(Box::new\\(held\\)\\) \\}"
       }
     }
   ]

@@ -39,18 +39,6 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/sharded_read.rs"
-      ],
-      "require": {
-        "an owner's pin is held only while the cut's lease and the part's both are (SHARD-v2 ix-cut)": "self\\.cut\\.require_held\\(\\)\\?;",
-        "a read across shards pins every owner it touches at the version it answers at (SHARD-v2 ix-cut)": "cuts\\.pinned\\s+=\\s+reads\\.pin_cut\\(shards,\\s+rtdb_value::coord::Version\\(cuts\\.cut\\.basis\\.position\\(\\)\\)\\)\\.await\\.ok\\(\\)\\.map\\(std::sync::Arc::new\\);",
-        "a session write's read across shards carries the pins its basis took (SHARD-v2 ix-cut)": "DatabaseRead::sharded\\(self\\.cut,\\s+placement,\\s+parts,\\s+self\\.capture_pins\\(\\)\\)",
-        "a follower's cut is held by a read lease at the cut's version over every owner it reads (SHARD-v2 ix-cut)": "ReadLease::take\\(std::sync::Arc::clone\\(home\\),\\s+shards,\\s+at\\)",
-        "a follower owner's pin is held while its read lease is (SHARD-v2 ix-cut)": "fn\\s+require_held\\(\\&self\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+self\\.lease\\.require_held\\(\\)\\s+\\}"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/query/src/text_scores.rs"
       ],
       "require": {
@@ -104,14 +92,6 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/serving.rs"
-      ],
-      "require": {
-        "a follower's read across shards takes its lease at home before it is admitted (SHARD-v2 ix-cut)": "Some\\(home\\)\\s+=>\\s+cuts\\.leased\\(\\&home\\)\\.await,"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell/src/followers.rs"
       ],
       "require": {
@@ -123,107 +103,11 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/pool_reads.rs"
-      ],
-      "require": {
-        "a followed pool handle takes its port to home when it is opened (SHARD-v2 ix-interface 2)": "let followed = open_pool_follower\\(pool, log, opener, db_id\\)\\.await\\?;\\s*attach_home_port\\(followed,\\s+db_id,\\s+home\\)\\.await"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/pool_reads/placed.rs"
-      ],
-      "require": {
-        "a database whose placement places no shard gets no port to home (SHARD-v2 ix-interface 2)": "if\\s+!head\\.placed_decide\\(\\)\\.has_placed_owners\\(\\)\\s+\\{\\s+return\\s+false;\\s+\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/pool_reads/placed.rs"
-      ],
-      "require": {
-        "a follower of a database with placed shards holds the port to home of its database (SHARD-v2 ix-interface 2)": "followed\\.attach_home_port\\(home\\.port_of\\(db_id\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/host/src/follower.rs"
-      ],
-      "require": {
-        "a read follower process hands its pool reads the port to home (SHARD-v2 ix-interface 2)": "let installed = runtime\\.connect_follower\\(PoolRuntime \\{[^}]+\\}\\)\\?;\\s*let \\(opener, home\\) = match installed \\{\\s*Some\\(install\\) => \\(opener\\.reattached\\(\\|ports\\| ports\\.database_runtimes = install\\.runtimes\\), Some\\(install\\.home\\)\\),\\s*None => \\(opener, None\\),\\s*\\};\\s*let _ = adapter\\.reads\\.set\\(PoolReads::new\\(PoolReadsParts \\{[^}]*max_followed,\\s*home,"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/host/src/database_runtime/shard_front.rs"
-      ],
-      "require": {
-        "a follower dials home as a follower, naming no shard, through the peer front (SHARD-v2 ix-interface 2)": "PeerDial::new\\(self\\.dialer\\.clone\\(\\),\\s+addr,\\s+pool,\\s+self\\.db_id,\\s+None\\)\\.dial\\(\\)\\.await"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/database/src/lib.rs"
-      ],
-      "require": {
-        "a follower's port to home is set at most once, so an attach that races another is a no-op (SHARD-v2 ix-interface 2)": "followed\\.home\\.set\\(port\\)\\.is_ok\\(\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/pool_reads/placed.rs"
-      ],
-      "require": {
-        "a handle that holds its port to home asks for no second (SHARD-v2 ix-interface 2)": "if\\s+!followed\\.follows\\(\\)\\s+\\|\\|\\s+followed\\.home_port\\(\\)\\.is_some\\(\\)\\s+\\{\\s+return\\s+false;\\s+\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/pool_reads.rs"
-      ],
-      "require": {
-        "a read of a followed handle attaches its port to home once placement places a shard, without reopening it (SHARD-v2 ix-interface 2)": "ensure_home_port\\(&handle,\\s+db_id,\\s+self\\.home\\.get\\(\\)\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/shard_node.rs"
-      ],
-      "require": {
-        "a seated follower's handle attaches its port to home once placement places a shard, without reopening it (SHARD-v2 ix-interface 2)": "ensure_home_port\\(&handle,\\s+db_id,\\s+self\\.home\\.as_ref\\(\\)\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/host/src/database_runtime/placed.rs"
-      ],
-      "require": {
-        "a node's pool reads are given their route to home (SHARD-v2 ix-interface 2)": "if self\\.remote_seats\\(\\) \\{\\s*agent\\.residency\\(\\)\\.reads\\(\\)\\.attach_home\\(self\\.home\\.clone\\(\\)\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/host/src/database_runtime/placed.rs"
-      ],
-      "require": {
-        "a node's seated followers are given their route to home (SHARD-v2 ix-interface 2)": "SeatedFollowers::new\\(\\s*pool\\.pool\\.clone\\(\\),\\s*Arc::clone\\(&self\\.route\\),\\s*opener\\.clone\\(\\),\\s*pool\\.registers\\.control_records\\(\\),\\s*heads\\.access\\(\\)\\.seat_view\\(\\),\\s*Some\\(self\\.home\\.clone\\(\\)\\),"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/query/src/context.rs"
       ],
       "require": {
         "a placed SQL scan uses the pinned time and keeps the statement cap": "if partition\\.owner\\(\\)\\.is_some\\(\\) && !snapshot\\.placement\\(table\\)\\.is_home\\(\\) && !snapshot\\.has_overlays\\(\\) \\{\\s*let cut = partition\\.cut_time\\(\\);\\s*return Some\\(self\\.system_time_cap\\.map_or\\(cut, \\|cap\\| cap\\.min\\(cut\\)\\)\\);",
         "the SQL planner reads claims from the captured declarations": "self\\.partitions\\(\\)\\.iter\\(\\)\\.flat_map\\(Partition::index_declarations\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/shard_placement.rs"
-      ],
-      "require": {
-        "a captured cell range comes from the same historical map as point ownership": "fn cell_ranges_at\\([^\\n]*\\n\\s*let ranges = self\\.step_at\\(at\\)\\?\\.map_or\\(&self\\.ranges, \\|step\\| &step\\.ranges\\);"
       }
     }
   ]

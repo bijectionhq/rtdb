@@ -8,7 +8,6 @@ publish = false
 description = "RTDB deployment assembly: the configuration document, the real providers of each deployment and the IAM policy"
 
 [features]
-shard = ["rtdb-host/shard"]
 
 [dependencies]
 async-trait.workspace = true

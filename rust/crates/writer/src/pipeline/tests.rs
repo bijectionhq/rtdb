@@ -392,36 +392,7 @@ async fn a_fenced_old_segment_never_answers_the_exact_head() {
     assert!(head.head >= Lsn(after.basis.position()) && head.head > fenced_at, "the successor's head, never {fenced_at:?}");
 }
 
-#[tokio::test]
-async fn base_fork_decisions_refuse_a_catalog_that_requires_the_placed_runtime() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let writer = cell.writer(DATABASE, 1).await;
-    let base = writer.plane();
-    let head = writer.head();
-    assert!(!base.fork_places_owners(&head).unwrap());
-    assert!(base.fork_referenced_owners(&head).unwrap().is_empty());
 
-    let placed = rtdb_fold_persisted::history::test_head::admit_for_routing(&head.meta).unwrap();
-    let placed = head.with_meta(Arc::new(placed));
-    assert_eq!(base.fork_places_owners(&placed).unwrap_err().code, crate::errors::SHARD_UNSUPPORTED);
-    assert_eq!(base.fork_referenced_owners(&placed).unwrap_err().code, crate::errors::SHARD_UNSUPPORTED);
-}
-
-#[tokio::test]
-async fn an_uninstalled_erasure_plane_refuses_a_placed_catalog() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let writer = cell.writer(DATABASE, 1).await;
-    let base = writer.plane();
-    let head = writer.head();
-    assert!(!base.scopes_erasure(&head));
-
-    let placed = rtdb_fold_persisted::history::test_head::admit_for_routing(&head.meta).unwrap();
-    let placed = head.with_meta(Arc::new(placed));
-    assert_eq!(base.erasure_owners(&placed).unwrap_err().code, crate::errors::SHARD_UNSUPPORTED);
-    assert_eq!(base.erasure_owner_databases(&placed).unwrap_err().code, crate::errors::SHARD_UNSUPPORTED);
-}
 
 #[tokio::test]
 async fn a_fork_child_writes_from_the_pinned_parent_root_and_the_parent_is_unaffected() {
@@ -4598,4 +4569,83 @@ async fn witnessed_write_grant_tracks_last_version_and_does_not_advance_on_non_a
     spec.next = before_next;
     let err = spec.grant_witnessed(stream, &witnessed, census_floor, window).unwrap_err();
     assert_eq!(err.code.name, "rtdb/transaction-order");
+}
+
+#[tokio::test]
+async fn a_page_between_two_restores_uses_frame_ten_for_owner_time() {
+    use std::collections::BTreeMap;
+    use rtdb_fold_persisted::history::{DbHead, RestoreRecord};
+    use rtdb_history::certificate::{Selection, SingleLogTimeWitness};
+    use rtdb_value::{cell::CellRange, coord::{Cut, TimedCut}};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let authority = writer.authority().unwrap();
+    let mut commits = BTreeMap::new();
+    let begin = writer.db_log.head().await.unwrap().0 + 1;
+    assert!(begin <= 10);
+    for at in begin..=40 {
+        if matches!(at, 10 | 11 | 30 | 31) {
+            let receipt = writer.apply_transaction(&put(at as u8, at as i64, "timed commit")).await.unwrap();
+            assert_eq!(receipt.basis.position(), at);
+            commits.insert(at, receipt.system_time);
+        } else {
+            writer.writes().append_control(authority, Record::Beacon).await.unwrap();
+            assert_eq!(writer.db_log.head().await.unwrap(), Lsn(at));
+        }
+    }
+
+    let cut = |position, system_time| TimedCut { basis: Cut::new(DATABASE.into_bytes(), position), system_time };
+    let meta = DbHead::genesis(DATABASE.into_bytes()).advance(cut(19, commits[&11])).unwrap()
+        .restored(RestoreRecord {
+            position: 10, cap: commits[&10], at: 20, through: 19, root: [19; 32],
+            kept: None, scope_change: None, previous_marker: None,
+        }).unwrap().advance(cut(39, commits[&31])).unwrap()
+        .restored(RestoreRecord {
+            position: 30, cap: commits[&30], at: 40, through: 39, root: [39; 32],
+            kept: None, scope_change: None, previous_marker: Some(20),
+        }).unwrap().advance(cut(40, commits[&31])).unwrap();
+    assert!(meta.undone_restore(11).is_some());
+    assert!(meta.check_not_undone(21).is_ok());
+    let head = writer.head().with_meta(Arc::new(meta));
+    let source = cell.storage.archive_source(DATABASE).await.unwrap();
+    let archive = cut_evidence::HomeArchive::new(writer.db_log.seat().unwrap().log.clone(), source);
+    let selection = Selection { tables: vec![1], windows: vec![CellRange::ALL] };
+    let page = archive.certify(&head, Version(40), Version(20), Version(21), &selection, Some(0), false).await.unwrap();
+    assert_eq!(page.version, Version(21));
+    assert_eq!(page.owner.time, Some(commits[&10]));
+    let Some(SingleLogTimeWitness::OwnerFrame(frame)) = page.witness else {
+        panic!("the untimed frame needs a retained timed witness");
+    };
+    assert_eq!(frame.open().unwrap().version, 10);
+    assert_ne!(page.owner.time, Some(commits[&11]));
+}
+
+#[tokio::test]
+async fn the_loss_tail_refuses_a_signed_placed_operation_on_the_home_stream() {
+    use rtdb_format::log_record::Record as Operation;
+    use rtdb_history::frame_header::HeaderInput;
+    use rtdb_value::schema::Schema;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let log = writer.db_log.seat().unwrap().log.clone();
+    let after = writer.db_log.head().await.unwrap();
+    writer.forks().require_aligned_loss_tail(&log, after).await.unwrap();
+
+    let operation = Operation::try_decode(&[0xc2, 0x03, 0x02, 0xff, 0x00]).unwrap();
+    let payload = rtdb_tx::log_entry::encode_continuing(
+        &Record::Extension(operation), &rtdb_history::Entry::default(),
+    ).unwrap();
+    let at = rtdb_log::segment_log::next(after).unwrap();
+    let frame = writer.db_log.frame(
+        at, writer.state().stream, writer.authority().unwrap().epoch, &payload, false, false,
+        HeaderInput::Continuing { time: rtdb_history::frame_header::ContinuingTime::Untimed },
+    ).await.unwrap();
+    assert_eq!(writer.db_log.append(vec![(at, frame.record)]).await.unwrap(), at);
+
+    let refusal = writer.forks().require_aligned_loss_tail(&log, after).await.unwrap_err();
+    assert_eq!(refusal.code, rtdb_format::errors::RECORD_EXTENSION_UNSUPPORTED);
 }

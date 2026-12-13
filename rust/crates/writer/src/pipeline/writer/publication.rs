@@ -69,7 +69,7 @@ impl WriterCore {
     /// The caller holds the single-log order point after settling all ambiguous appends.
     /// Compare custody with the installed root so a prepared edit, lost reply or older checkpoint cannot retire a live part.
     pub(in crate::pipeline) async fn retire_staged_payload_keys(&self) -> Result<()> {
-        if self.is_sharded() || self.options.shards.get() != 1 { return Ok(()); }
+        if self.options.shards.get() != 1 { return Ok(()); }
         let authority = self.authority()?;
         if !self.flush_read().settled_for_flush(authority)? { return Err(rtdb_log::no_writer()); }
         let root = self.state().transactions.head().meta.staging_root().clone();
@@ -78,7 +78,7 @@ impl WriterCore {
 
     /// Removes active parts that carry a unit closed by an ordered erase, then settles their keys and orphan allocations.
     pub(in crate::pipeline) async fn discard_stages_closed_at(&mut self, position: u64) -> Result<()> {
-        if self.is_sharded() || self.options.shards.get() != 1 { return Ok(()); }
+        if self.options.shards.get() != 1 { return Ok(()); }
         let Some(owed) = self.state().transactions.owed_notice().filter(|owed| owed.at().0 == position) else {
             return Ok(());
         };
@@ -155,7 +155,7 @@ impl AllocatedPageStore for PublicationPages {
 }
 
 /// The writer's allocated-page port as the staging ground it supplies the shard runtime of a database of shards with
-/// ([`crate::plane::Plane::publication`], SHARD-v2 R37): the same tail claim and sealed upload as its own staging.
+
 #[async_trait::async_trait]
 impl crate::publication::StagingPages for PublicationPages {
     fn store(&self) -> &dyn AllocatedPageStore { self }
@@ -219,7 +219,7 @@ pub(super) enum StagingRootInstall<'a> {
 
 impl WriterCore {
     /// Refuses reaction edits where the database settles no row deadlines durably (SHARD-v2 R73): the enrollments and custody
-    /// slots they edit live in the durable deadline index, as `Plane::write_reaction` requires of an inline Submit.
+
     pub(super) fn require_reaction_index(&self) -> Result<()> {
         if self.options.row_deadline_store.is_none() {
             return Err(Anomaly::from_code(crate::errors::ROW_DEADLINE_TIMER, "Reaction edits require a durable deadline index"));
@@ -239,11 +239,8 @@ impl WriterCore {
         self.begin_publication(admission, id).await?;
         self.require_open_publication(id).await?;
         // SHARD-v2 R73, R37, R57 §7: a database of shards stages a part carrying reaction edits at its owner under the admission
-        // inline Submit takes at N > 1 (`Plane::write_reaction`); the edits settle at Publish, in the one `Xact` over every custody
+
         // owner, whose assembled decision judges the publisher's read authority.
-        if self.is_sharded() && part.has_reaction_edits() {
-            self.require_reaction_index()?;
-        }
         // A lease is admitted here, on the keepers' witness, before the part is staged anywhere; a database of shards enforces its
         // cutoff at the owner's own append, judged on home's witnessed grant time (SHARD-v2 R37, R71).
         let part = if let Some(lease) = part.stage_lease() {
@@ -286,24 +283,6 @@ impl WriterCore {
         // A database of shards stages the part at the owner of its cells, through its shard runtime (SHARD-v2 R37, R57 §7).
         // A protected part attaches its units at their anchors and captures its decision fold set at its owner there (R56 K3, K9);
         // the marks are read after its units were checked open, as at one owner.
-        if self.is_sharded() {
-            let protected = if staged_units.is_empty() {
-                None
-            } else {
-                let registrations = staged_units.anchored_registrations().collect();
-                let anchor_keys = staged_units.anchor_keys().collect();
-                let units = staged_units.into_units();
-                let lineage = self.erasure_reader.read_mark().ok_or_else(no_writer)?;
-                let database_mark = lineage.newest(*self.options.database.as_bytes());
-                Some(crate::publication::ProtectedStage { units, registrations, anchor_keys, database_mark, lineage })
-            };
-            let ground = self.ground_of(pages, staging_limit);
-            let op = crate::publication::PublicationOp::Stage { id: id.clone(), key, expected, part, protected };
-            return match self.plane().publication(self, ground, op).await? {
-                crate::publication::PublicationAnswer::Staged(staged) => Ok(staged),
-                _ => Err(misanswered()),
-            };
-        }
         let directory = crate::publication::Directory::new(&pages, &self.options.memory);
         let meta = &self.state().transactions.head().meta;
         let predecessor = meta.staging_root().clone();
@@ -351,14 +330,6 @@ impl WriterCore {
         let micros = i64::try_from(retention.as_micros()).unwrap_or(i64::MAX);
         let expires_at = Timestamp(witnessed.upper().0.saturating_add(micros));
         // A database of shards releases the parts at every owner that holds them (SHARD-v2 R37, R57 §7).
-        if self.is_sharded() {
-            let ground = self.ground_of(pages, 0);
-            let op = crate::publication::PublicationOp::Abandon { id: id.clone(), manifest, witnessed_lo: witnessed.lower(), expires_at };
-            return match self.plane().publication(self, ground, op).await? {
-                crate::publication::PublicationAnswer::Abandoned(released) => Ok(released),
-                _ => Err(misanswered()),
-            };
-        }
         let (released, edit) = directory.abandon(meta.staging_root(), id, manifest, witnessed.lower(), expires_at).await?;
         if let Some(edit) = edit {
             pages.finish().await?;
@@ -408,7 +379,7 @@ impl WriterCore {
 
         self.refresh_publication(admission, id).await.map_err(Anomaly::with_prior_use_unknown)?;
         self.require_locally_clear().map_err(Anomaly::with_prior_use_unknown)?;
-        if !self.is_sharded() && !matches!(self.role(), crate::pipeline::Role::Writer(_)) {
+        if !matches!(self.role(), crate::pipeline::Role::Writer(_)) {
             return Err(no_writer().with_prior_use_unknown());
         }
         let key = receipt_key(&id.principal, &id.key);
@@ -423,9 +394,6 @@ impl WriterCore {
             self.require_admitted(RequestKind::Write).map_err(Anomaly::with_prior_use_unknown)?;
             // A database of shards answers a retry of a Publish that erased by unit once the masking mark passed its scoped
             // erase, as it answered the first time (SHARD-v2 §5.1 K8).
-            if self.is_sharded() && receipt.erasure.is_some() {
-                return self.plane().ledger_erase(self, receipt).await.map_err(Anomaly::with_prior_use_unknown);
-            }
             self.erasure_work().finish_owed_erasure().await.map_err(Anomaly::with_prior_use_unknown)?;
             self.retire_staged_payload_keys().await.map_err(Anomaly::with_prior_use_unknown)?;
             return Ok(receipt);
@@ -438,31 +406,6 @@ impl WriterCore {
         let pages = self.publication_pages()?;
         // A database of shards publishes the parts every owner holds as one `Xact` decision, home's receipt, settled at each
         // owner in its share (SHARD-v2 R37, R57 §7).
-        if self.is_sharded() {
-            if tail.is_some_and(rtdb_tx::publication::Part::has_reaction_edits) {
-                self.require_reaction_index()?;
-            }
-            if let Some(tail) = tail {
-                tail.require_reaction_admission(self.head().meta.placed())?;
-            }
-            let ground = self.ground_of(pages, self.options.staging_stock_bytes);
-            let expiry = match order {
-                TransactionOrder::Granted { expiry, .. } => Some(expiry),
-                _ => None,
-            };
-            let op = crate::publication::PublicationOp::Publish {
-                id: id.clone(), manifest, tail: tail.cloned(), within, visibility, expiry, turn, custody_edep, adoption,
-            };
-            // A Publish whose terminal part erased by unit committed one scoped erase `Xact`: it is acknowledged only once its ledger
-            // entry is written and the masking mark passed it, in version order (SHARD-v2 §5.1 K7, K8).
-            return match self.plane().publication(self, ground, op).await.map_err(publish_order_failure)? {
-                crate::publication::PublicationAnswer::Published(receipt) if receipt.erasure.is_some() => {
-                    self.plane().ledger_erase(self, receipt).await.map_err(Anomaly::with_prior_use_unknown)
-                }
-                crate::publication::PublicationAnswer::Published(receipt) => Ok(receipt),
-                _ => Err(misanswered()),
-            };
-        }
         let directory = crate::publication::Directory::new(&pages, &self.options.memory);
         let current = self.state().transactions.head();
         let holds = rtdb_unit_store::held_answers::HeldAnswers::new(Arc::clone(self.buffers.object_store()), self.options.database);
@@ -496,7 +439,7 @@ impl WriterCore {
         self.refresh_for_write().await?;
         // A database of shards stages and publishes through its running shard runtime (SHARD-v2 R37); one configured for shards
         // whose runtime has not started has no owner to stage at yet.
-        if !self.is_sharded() && self.options.shards.get() != 1 {
+        if self.options.shards.get() != 1 {
             return Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, "A sharded publication requires its running shard runtime"));
         }
         if !(16..=64).contains(&id.key.len()) {

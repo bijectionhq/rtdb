@@ -1,7 +1,6 @@
 {
   "requires": [
     "family-subjects",
-    "placed-family-member-point",
     "unit-binding-retirement"
   ],
   "checks": [

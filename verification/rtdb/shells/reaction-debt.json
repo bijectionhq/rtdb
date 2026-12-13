@@ -69,7 +69,7 @@
         "rust/crates/cell/src/head_access/row_deadlines.rs"
       ],
       "require": {
-        "hosted checks live custody and returns the same slot root and cut that supplied both states": "(?s)pub async fn reaction_debt\\(.*?self\\.row_deadline_read\\(reader, pool, database, false\\)\\.await\\?.*?let SlotHolders::One\\(_, holder\\) = holders_of\\(&head, database, place\\.ordinary\\(\\)\\)\\? else \\{\\s*return Err\\(Anomaly::from_code\\(Kind::Unsupported\\(UnsupportedKind::Unsupported\\)\\.code\\(\\),.*?let \\(holder_read, holder_head\\) = owner\\.as_ref\\(\\)\\.map_or\\(\\(&read, &head\\), \\|\\(held, owner\\)\\| \\(held, owner\\)\\);\\s*let roots = holder_read\\.roots;\\s*let through = holder_head\\.cut\\(\\);.*?let debt = index\\.reaction_debt\\(roots, place\\)\\.await\\?;.*?read\\.confirm\\(\\)\\.await\\?;\\s*read\\.handle\\.require_current_family\\(&InflightBasis::of\\(&head\\)\\)\\.await\\?;\\s*if let Some\\(\\(held, owner\\)\\) = owner \\{\\s*held\\.confirm\\(\\)\\.await\\?;\\s*held\\.handle\\.require_current_family\\(&InflightBasis::of\\(&owner\\)\\)\\.await\\?;\\s*\\}\\s*Ok\\(ReactionDebtRead \\{ holder, through, slots_root: roots\\.slots, debt \\}\\)"
+        "hosted checks live custody and returns the same slot root and cut that supplied both states": "let roots = read\\.roots;[\\s\\S]*?let debt = index\\.reaction_debt\\(roots, place\\)\\.await\\?;\\s*read\\.confirm\\(\\)\\.await\\?;\\s*read\\.handle\\.require_current_family\\(&InflightBasis::of\\(&head\\)\\)\\.await\\?;\\s*Ok\\(ReactionDebtRead \\{ holder, through: head\\.cut\\(\\), slots_root: roots\\.slots, debt \\}\\)"
       }
     }
   ]

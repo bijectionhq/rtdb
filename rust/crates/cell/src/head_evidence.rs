@@ -284,7 +284,6 @@ pub struct ConfirmedHead {
     pub birth: Option<SealedBirth>,
     pub last_restore: Option<rtdb_log::scoped_head::LastRestoreEvidence>,
     /// The retained first placed Mark, carried opaque; it is re-admitted by the placed verifier where it is rendered.
-    pub placement_mark: Option<rtdb_history::evidence::PlacedEvidence>,
     pub kind: ConfirmedKind,
 }
 
@@ -319,7 +318,7 @@ pub async fn read(
         return Ok(ConfirmedHead {
             version: observed.head.version.0, writer_epoch: observed.writer_epoch,
             position: observed.head.value.recorded().0, time_micros: None, frame_digest: None,
-            birth: None, last_restore: None, placement_mark: None, kind,
+            birth: None, last_restore: None, kind,
         });
     }
     if !matches!(observed.head.value, Head::End { .. }) && let Some(epoch) = writer_epoch {
@@ -353,7 +352,6 @@ pub async fn read(
     Ok(ConfirmedHead {
         version: observed.head.version.0, writer_epoch: observed.writer_epoch, position,
         time_micros: observed.cut.time_micros, frame_digest: observed.cut.frame_digest, birth, last_restore, kind,
-        placement_mark: observed.placement_mark(),
     })
 }
 

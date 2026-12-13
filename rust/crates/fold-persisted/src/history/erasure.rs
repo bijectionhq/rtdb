@@ -38,7 +38,6 @@ pub(crate) struct Erasure {
     /// keyed by projection section, place, origin shard, the version of the `Place` that moved them, and admission time: the
     /// key is never the origin alone, so a G to S to G to S round trip never overwrites, and a replayed handoff sets the same
     /// entries. Summed with `kept_counts` at the place, never carried apart from it.
-    pub(crate) absorbed_counts: Map<(SectionKey, Vec<u8>, u32, u64, (Timestamp, u64)), u64>,
     /// The settle-once ledger (SHARD-v2 R44): each kept event this head's partial settled, keyed by projection section,
     /// logical place and the event's identity ([`rtdb_index::kept_total::KeptEvent::id`]), with the system time it was
     /// settled at. An event it holds is never counted again at the place: not by a replay, a repeated copy or share, nor
@@ -259,12 +258,11 @@ impl DbHead {
         ))?;
         let section = SectionKey { table: table.clone(), identity: projection, generation: definition.generation };
         let key = (section, place.to_vec(), (cut.system_time, cut.basis.position()));
-        let current = self.superseded_through(&key.0, place, u64::MAX);
         let mut next = self.clone();
         let kept = &mut next.index_mut().erasure.kept_counts;
         let rows = kept.get(&key).copied().unwrap_or_default().checked_add(count).ok_or_else(kept_count_overflow)?;
         if Projection::is_expiry_folded_count(&projection) {
-            compact_folded_place(kept, &key.0, place, floor.min(key.2.0), current);
+            compact_folded_place(kept, &key.0, place, floor.min(key.2.0));
         }
         kept.insert(key, rows);
         Ok(next)
@@ -276,11 +274,11 @@ impl DbHead {
         let floor = floor.min(self.head().system_time);
         let places: std::collections::BTreeSet<_> = self.index.erasure.kept_counts.iter()
             .filter(|((section, _, at), _)| at.0 < floor && Projection::is_expiry_folded_count(&section.identity))
-            .map(|((section, place, _), _)| (section.clone(), place.clone(), self.superseded_through(section, place, u64::MAX)))
+            .map(|((section, place, _), _)| (section.clone(), place.clone()))
             .collect();
         let mut next = self.clone();
-        for (section, place, current) in places {
-            compact_folded_place(&mut next.index_mut().erasure.kept_counts, &section, &place, floor, current);
+        for (section, place) in places {
+            compact_folded_place(&mut next.index_mut().erasure.kept_counts, &section, &place, floor);
         }
         if !self.index.grouped_expiry_carries.is_empty() {
             next.index_mut().grouped_expiry_carries.compact_below(floor);
@@ -288,30 +286,8 @@ impl DbHead {
         next
     }
 
-    /// The version of the latest replace carry of `place` at or below `u` (SHARD-v2 R60 P1 K2), `None` where no carry replaced
-    /// the place by then: entries of the place older than it are stale copies of an earlier ownership. `None` at N = 1.
-    fn superseded_through(&self, section: &SectionKey, place: &[u8], u: u64) -> Option<u64> {
-        let superseded = &self.index.versioned_carries.superseded;
-        if superseded.is_empty() {
-            return None;
-        }
-        let lo = (section.clone(), place.to_vec(), 0u64);
-        let hi = (section.clone(), place.to_vec(), u);
-        superseded.range(lo..=hi).next_back().map(|((_, _, version), _)| *version)
-    }
 
-    /// Whether the partial as of `u` (the head's with `u64::MAX`) counts the own entry of `place` admitted at log position `at`
-    /// (SHARD-v2 R60 P1 K2): unless a replace carry of the place at or below `u` superseded it, being older.
-    fn own_counts(&self, section: &SectionKey, place: &[u8], at: u64, u: u64) -> bool {
-        self.superseded_through(section, place, u).is_none_or(|replaced| at >= replaced)
-    }
 
-    /// Whether the partial as of `u` (the head's with `u64::MAX`) counts the entry of `place` absorbed under the `Place` at
-    /// `version` (SHARD-v2 R60 P1 K2): that `Place` lies at or below `u`, and no later replace carry of the place at or below
-    /// `u` superseded it. A replace carry's own entries lie under its own version, and count.
-    fn absorbed_counts_at(&self, section: &SectionKey, place: &[u8], version: u64, u: u64) -> bool {
-        version <= u && self.superseded_through(section, place, u).is_none_or(|replaced| version >= replaced)
-    }
 
     pub fn kept_erased_total(
         &self, section: &SectionKey, place: &[u8], through: (Timestamp, u64), valid_until: Timestamp,
@@ -319,217 +295,46 @@ impl DbHead {
         rtdb_index::total::kept_total(self.kept_count_timeline(section, place, through), valid_until)
     }
 
-    /// The kept counts of `place` up to `through`, own and absorbed, in time order: this owner's partial of the place, whole
-    /// (SHARD-v2 R57 §3.1), less what a replace carry superseded (R60 P1 K2). A reader sums the partials of every owner of the
-    /// place at the cut, never one owner's alone.
+    /// The kept counts of `place` up to `through`, in time order.
     pub fn kept_count_timeline(&self, section: &SectionKey, place: &[u8], through: (Timestamp, u64)) -> impl Iterator<Item = (Timestamp, u64)> + '_ {
         let lo = (section.clone(), place.to_vec(), (Timestamp::MIN, 0));
         let hi = (section.clone(), place.to_vec(), through);
         let mut merged: std::collections::BTreeMap<Timestamp, u64> = std::collections::BTreeMap::new();
         for ((_, _, at), count) in self.index.erasure.kept_counts.range(lo..=hi) {
-            if self.own_counts(section, place, at.1, u64::MAX) {
-                *merged.entry(at.0).or_default() += count;
-            }
-        }
-        for ((_, _, _, version, at), count) in self.absorbed_in(section, place) {
-            if *at <= through && self.absorbed_counts_at(section, place, *version, u64::MAX) {
-                *merged.entry(at.0).or_default() += count;
-            }
+            *merged.entry(at.0).or_default() += count;
         }
         merged.into_iter()
     }
 
-    /// The partials absorbed at `place` of `section`, whatever their origin.
-    fn absorbed_in<'a>(&'a self, section: &SectionKey, place: &[u8]) -> impl Iterator<Item = (&'a (SectionKey, Vec<u8>, u32, u64, (Timestamp, u64)), &'a u64)> + 'a {
-        let lo = (section.clone(), place.to_vec(), 0u32, 0u64, (Timestamp::MIN, 0));
-        let hi = (section.clone(), place.to_vec(), u32::MAX, u64::MAX, (Timestamp::MAX, u64::MAX));
-        self.index.erasure.absorbed_counts.range(lo..=hi)
-    }
 
-    /// The count that transferred to the carry at this commit's exact system time: own and absorbed, as the head counts them.
+    /// The count at the exact admission coordinate.
     pub fn kept_count_at(&self, section: &SectionKey, place: &[u8], at: (Timestamp, u64)) -> Option<u64> {
-        let own = self.index.erasure.kept_counts.get(&(section.clone(), place.to_vec(), at)).copied()
-            .filter(|_| self.own_counts(section, place, at.1, u64::MAX));
-        let absorbed: u64 = self.absorbed_in(section, place)
-            .filter(|((_, _, _, version, coordinate), _)| *coordinate == at && self.absorbed_counts_at(section, place, *version, u64::MAX))
-            .map(|(_, count)| *count).sum();
-        match (own, absorbed) {
-            (None, 0) => None,
-            (own, absorbed) => Some(own.unwrap_or_default() + absorbed),
-        }
+        self.index.erasure.kept_counts.get(&(section.clone(), place.to_vec(), at)).copied()
     }
 
-    /// The kept counts at the logical places `keep` holds, as this head's root and tail hold them now (SHARD-v2 ix-guard,
-    /// R28, SHARD-v1 V8): what a handoff of those places carries, whether the erase that counted them lies in the log tail
-    /// or was trimmed below the giver's root. A logical place is named under its table, whose placement locates it. The
-    /// head's view: what a replace carry superseded is not carried (R60 P1 K2).
     pub fn moved_carries(&self, keep: impl Fn(&TableRef, &[u8]) -> bool) -> KeptCarries {
-        self.carries_as_of(u64::MAX, None, keep)
+        self.kept_carries_as_of((Timestamp::MAX, u64::MAX), keep)
     }
 
-    /// The partial at the logical places `holds` names as it stood at version `u` (SHARD-v2 R60 P1 K2), each entry admitted at or
-    /// below `through` (a birth's cut C, as its `(time, version)` coordinate): the own entries no replace carry at or below `u`
-    /// superseded, and the entries absorbed under a `Place` at or below `u` that no later replace carry at or below `u`
-    /// superseded. Keyed as a carry is: own and absorbed joined at each admission coordinate.
-    ///
-    /// K-b: `holds` is the caller's holder filter, whether this listing held a cell of the place at `u` (`owners_at(P, u)`): a
-    /// giver still listed for other places keeps stale entries of a place it handed away, and they are not its partial at `u`.
-    /// The sum of every holder's partial at `u` is the place's total at `u` (R57 §3.1): a partial moves with the last cell, and
-    /// every carry after `u` is versioned above it. At N = 1 this is the head's own entries through `through`.
-    pub fn kept_carries_as_of(&self, u: Version, through: (Timestamp, u64), holds: impl Fn(&TableRef, &[u8]) -> bool) -> KeptCarries {
-        self.carries_as_of(u.0, Some(through), holds)
+    /// The kept counts at the selected logical places through the admission coordinate.
+    pub fn kept_carries_as_of(&self, through: (Timestamp, u64), holds: impl Fn(&TableRef, &[u8]) -> bool) -> KeptCarries {
+        self.index.erasure.kept_counts.iter()
+            .filter(|((section, place, at), _)| *at <= through && holds(&section.table, place))
+            .map(|(key, rows)| (key.clone(), *rows)).collect()
     }
 
-    /// A birth's child (SHARD-v2 R60 P1 §4, K2) with its kept counts made the sum over `listings` of each listing's partial as of
-    /// `u` through `through` ([`Self::kept_carries_as_of`]), each listing read only at the places its holder filter names (K-b):
-    /// home's image and every `P*` owner's root, each with whether it held a cell of the place at `u`. The child holds the sum as
-    /// its own, nothing absorbed and nothing superseded, as a fork child of one root holds its parent's as-of view.
-    pub fn with_birth_kept_counts(
-        &self, listings: &[(&DbHead, &dyn Fn(&TableRef, &[u8]) -> bool)], u: Version, through: (Timestamp, u64),
-    ) -> Self {
-        let mut counts = KeptCarries::new();
-        for (listing, holds) in listings {
-            for (key, rows) in listing.kept_carries_as_of(u, through, |table, place| holds(table, place)) {
-                *counts.entry(key).or_default() += rows;
-            }
-        }
-        let mut next = self.clone();
-        next.index_mut().erasure.kept_counts = counts.into_iter().collect();
-        next
-    }
 
-    fn carries_as_of(&self, u: u64, through: Option<(Timestamp, u64)>, holds: impl Fn(&TableRef, &[u8]) -> bool) -> KeptCarries {
-        let within = |at: &(Timestamp, u64)| through.is_none_or(|through| *at <= through);
-        let mut carries: KeptCarries = self.index.erasure.kept_counts.iter()
-            .filter(|((section, place, at), _)| holds(&section.table, place) && within(at) && self.own_counts(section, place, at.1, u))
-            .map(|(key, rows)| (key.clone(), *rows)).collect();
-        for ((section, place, _, _, at), rows) in self.index.erasure.absorbed_counts.iter()
-            .filter(|((section, place, _, version, at), _)| holds(&section.table, place) && within(at) && self.absorbed_counts_at(section, place, *version, u))
-        {
-            *carries.entry((section.clone(), place.clone(), *at)).or_default() += rows;
-        }
-        carries
-    }
 
-    /// This head with the kept counts at the places `keep` holds made exactly `carries`, the giver's, handed by the `Place` that
-    /// `origin` names (giver shard, `Place` version): the receiver's state for the moved places equals the giver's. For a
-    /// receiver that held no cell of the place before its `Place`, its own and its absorbed partials of the place are stale
-    /// copies of an earlier ownership.
-    ///
-    /// SHARD-v2 R60 P1 K2: the carry is **versioned**, never destructive. The giver's partial is absorbed under `origin`, as an
-    /// absorb is, and each place it touches is recorded superseded at the `Place`'s version, so the head view (own entries not
-    /// superseded and every absorbed entry not superseded) is exactly `carries`, today's answer, while the partial as of a
-    /// version below the `Place` keeps the entries it held then ([`Self::kept_carries_as_of`]). Idempotent: a handoff repeated
-    /// changes nothing. A receiver that already holds other cells of the place absorbs instead ([`Self::with_absorbed_carries`]).
-    pub fn with_handed_carries(&self, keep: impl Fn(&TableRef, &[u8]) -> bool, origin: (u32, u64), carries: &KeptCarries) -> Result<Self> {
-        if self.moved_carries(&keep) == *carries {
-            return Ok(self.clone());
-        }
-        let mut next = self.clone();
-        let index = next.index_mut();
-        let (erasure, versions) = (&mut index.erasure, &mut index.versioned_carries);
-        let mut places: std::collections::BTreeSet<(SectionKey, Vec<u8>)> = erasure.kept_counts.keys()
-            .filter(|(section, place, _)| keep(&section.table, place))
-            .map(|(section, place, _)| (section.clone(), place.clone())).collect();
-        places.extend(erasure.absorbed_counts.keys()
-            .filter(|(section, place, ..)| keep(&section.table, place))
-            .map(|(section, place, ..)| (section.clone(), place.clone())));
-        places.extend(carries.iter()
-            .filter(|(key, rows)| keep(&key.0.table, &key.1) && **rows != 0)
-            .map(|((section, place, _), _)| (section.clone(), place.clone())));
-        for (section, place) in places {
-            versions.superseded.insert((section, place, origin.1), ());
-        }
-        let stale: Vec<_> = erasure.absorbed_counts.keys()
-            .filter(|(section, place, shard, version, _)| keep(&section.table, place) && (*shard, *version) == origin)
-            .cloned().collect();
-        for key in stale {
-            erasure.absorbed_counts.remove(&key);
-        }
-        for ((section, place, at), rows) in carries {
-            if keep(&section.table, place) && *rows != 0 {
-                erasure.absorbed_counts.insert((section.clone(), place.clone(), origin.0, origin.1, *at), *rows);
-            }
-        }
-        versions.since.get_or_insert(Version(origin.1));
-        Ok(next)
-    }
 
-    /// This head with the giver's partial at the places `keep` holds absorbed under `(origin, version)`, the giver's shard and
-    /// the version of the `Place` that moved it (SHARD-v2 R57 §3.1): added to the partial this head already holds at the place,
-    /// which is the receiver's own because it owns other cells of it. The entries under that key are **set** to `carries`, so a
-    /// replayed handoff changes nothing, and an absorption under another `Place` version never overwrites this one.
-    pub fn with_absorbed_carries(
-        &self, keep: impl Fn(&TableRef, &[u8]) -> bool, origin: (u32, u64), carries: &KeptCarries,
-    ) -> Self {
-        let held = |head: &Self| head.index.erasure.absorbed_counts.iter()
-            .filter(|((section, place, shard, version, _), _)| keep(&section.table, place) && (*shard, *version) == origin)
-            .map(|((section, place, _, _, at), rows)| ((section.clone(), place.clone(), *at), *rows)).collect::<KeptCarries>();
-        let carries: KeptCarries = carries.iter().filter(|(key, rows)| keep(&key.0.table, &key.1) && **rows != 0).map(|(key, rows)| (key.clone(), *rows)).collect();
-        if held(self) == carries {
-            return self.clone();
-        }
-        let mut next = self.clone();
-        let index = next.index_mut();
-        let (erasure, versions) = (&mut index.erasure, &mut index.versioned_carries);
-        let stale: Vec<_> = erasure.absorbed_counts.iter()
-            .filter(|((section, place, shard, version, _), _)| keep(&section.table, place) && (*shard, *version) == origin)
-            .map(|(key, _)| key.clone()).collect();
-        for key in stale {
-            erasure.absorbed_counts.remove(&key);
-        }
-        for ((section, place, at), rows) in carries {
-            erasure.absorbed_counts.insert((section, place, origin.0, origin.1, at), rows);
-        }
-        versions.since.get_or_insert(Version(origin.1));
-        next
-    }
 
-    /// This head with every carry of a `Place` at or below `version` folded (SHARD-v2 R60 P1 K-a), once P2′ holds at `version`⁺
-    /// (every owner's durable root frontier at or above the first version whose time exceeds `version`'s): no D′ cut can lie
-    /// below `version` any more, so its partial need not stay exact there. Each place's own entries older than its latest
-    /// replace at or below `version` are deleted, and so are its entries absorbed under an earlier `Place`; every other entry
-    /// absorbed under a `Place` at or below `version` is **folded** into the own entry at its admission coordinate, never
-    /// pruned; the replaces at or below `version` are forgotten. The head view is unchanged, and so is the as-of view at or
-    /// above `version`. The caller decides P2′. Nothing to fold at N = 1.
-    pub fn fold_versioned_carries(&self, version: Version) -> Result<Self> {
-        if !self.index.carries_through(version) {
-            return Ok(self.clone());
-        }
-        let mut next = self.clone();
-        next.index_mut().fold_versioned_carries(version)?;
-        Ok(next)
-    }
 
-    /// Refuses `rtdb.shard/carry-unversioned` (SHARD-v2 R60 P1 K-c) for a D′ birth at `u` when one of `replaces`, the versions of
-    /// the `Place` records of this owner's trail that handed it a place, lies above `u` and below the first carry made under K2
-    /// ([`Self::versioned_carries_since`]): that carry overwrote the partial as of `u`. The refusal names the `Place`.
-    pub fn require_versioned_carries(&self, u: Version, replaces: impl IntoIterator<Item = Version>) -> Result<()> {
-        let since = self.index.versioned_carries.since;
-        match replaces.into_iter().find(|place| *place > u && since.is_none_or(|since| *place < since)) {
-            None => Ok(()),
-            Some(place) => Err(Anomaly::from_code(
-                crate::errors::CARRY_UNVERSIONED,
-                format!("A kept-count carry of the Place at version {} predates versioned carries, so the partial at version {} is gone", place.0, u.0),
-            ).with_context("place", place.0.into())),
-        }
-    }
 
-    /// The version of the first carry this head made under K2 (SHARD-v2 R60 P1 K-c), `None` before any.
-    pub fn versioned_carries_since(&self) -> Option<Version> { self.index.versioned_carries.since }
 
     pub fn kept_erased_places<'a>(&'a self, section: &'a SectionKey, through: (Timestamp, u64)) -> impl Iterator<Item = &'a [u8]> {
         let lo = (section.clone(), Vec::new(), (Timestamp::MIN, 0));
-        let absorbed_lo = (section.clone(), Vec::new(), 0u32, 0u64, (Timestamp::MIN, 0));
-        let own = self.index.erasure.kept_counts.range(lo..)
+        self.index.erasure.kept_counts.range(lo..)
             .take_while(move |((key, _, _), _)| key == section)
-            .filter_map(move |((_, place, time), _)| (*time <= through && self.own_counts(section, place, time.1, u64::MAX)).then_some(place.as_slice()));
-        let absorbed = self.index.erasure.absorbed_counts.range(absorbed_lo..)
-            .take_while(move |((key, ..), _)| key == section)
-            .filter_map(move |((_, place, _, version, time), _)| {
-                (*time <= through && self.absorbed_counts_at(section, place, *version, u64::MAX)).then_some(place.as_slice())
-            });
-        own.chain(absorbed)
+            .filter_map(move |((_, place, time), _)| (*time <= through).then_some(place.as_slice()))
     }
 
     /// Records an erase committed at the head with `erase_by`, the legal deadline its receipt stated: the head's system time
@@ -556,13 +361,13 @@ impl DbHead {
 /// latest replace carry (SHARD-v2 R60 P1 K2): an entry older than it is superseded and kept apart, so the fold never lifts a
 /// stale entry into the head's view.
 fn compact_folded_place(
-    kept: &mut Map<(SectionKey, Vec<u8>, (Timestamp, u64)), u64>, section: &SectionKey, place: &[u8], floor: Timestamp, current: Option<u64>,
+    kept: &mut Map<(SectionKey, Vec<u8>, (Timestamp, u64)), u64>, section: &SectionKey, place: &[u8], floor: Timestamp,
 ) {
     let start = (section.clone(), place.to_vec(), (Timestamp::MIN, 0));
     let end = (section.clone(), place.to_vec(), (floor, 0));
     let mut keys = Vec::new();
     let mut total = 0u64;
-    for (key, &rows) in kept.range(start..end).filter(|((_, _, at), _)| current.is_none_or(|replaced| at.1 >= replaced)) {
+    for (key, &rows) in kept.range(start..end) {
         // Keep separate contributions if their full count exceeds the supported result domain.
         let Some(sum) = total.checked_add(rows) else { return; };
         total = sum;
@@ -713,101 +518,19 @@ mod tests {
         assert_eq!(head.kept_count_at(&key, b"home", (Timestamp(100), 5)), Some(3));
     }
 
-    /// SHARD-v2 R57 §3.1: a receiver that owns other cells of a place absorbs the giver's partial beside its own, keyed by
-    /// (origin shard, Place version); a replayed absorption sets the same entries, and the owner's total is the sum of both.
-    #[test]
-    fn an_absorbed_partial_is_added_to_the_owners_own_and_is_set_not_added_by_a_replay() {
-        use rtdb_value::schema::Schema;
-        let key = SectionKey { table: TableRef::new("app", "rows"), generation: 1, identity: [7; 32] };
-        let at = |place: &[u8], time: i64| (key.clone(), place.to_vec(), (Timestamp(time), 0));
-        let mut meta = erase(&DbHead::genesis(INC), 5, 100);
-        meta.index_mut().erasure.kept_counts.insert(at(b"home", 100), 2);
-        let everywhere = |_: &TableRef, _: &[u8]| true;
-        let giver = KeptCarries::from([(at(b"home", 100), 3), (at(b"home", 150), 1)]);
 
-        let absorbed = meta.with_absorbed_carries(everywhere, (1, 10), &giver);
-        let total = |head: &DbHead| head.kept_erased_total(&key, b"home", (Timestamp(200), u64::MAX), Timestamp::MAX).unwrap().count;
-        assert_eq!(total(&meta), 2);
-        assert_eq!(total(&absorbed), 2 + 3 + 1, "the owner's total is its own partial and the absorbed one");
-        assert_eq!(absorbed.kept_count_at(&key, b"home", (Timestamp(100), 0)), Some(5));
-        assert_eq!(total(&absorbed.with_absorbed_carries(everywhere, (1, 10), &giver)), 6, "a replayed absorption sets the same entries");
-        assert_eq!(total(&absorbed.with_absorbed_carries(everywhere, (1, 20), &giver)), 10, "another Place version of the same shards adds, never overwrites");
-        assert_eq!(total(&absorbed.with_absorbed_carries(everywhere, (1, 10), &KeptCarries::new())), 2, "an absorption under its own key is set to what the giver holds");
 
-        let restored = Erasure::try_decode(&absorbed.erasure().encode().unwrap()).unwrap();
-        assert_eq!(restored.absorbed_counts, absorbed.erasure().absorbed_counts, "an absorbed partial is durable with its origin");
-        assert_eq!(absorbed.moved_carries(everywhere), KeptCarries::from([(at(b"home", 100), 5), (at(b"home", 150), 1)]),
-            "a head's carries of a place are its partial, absorbed included");
-    }
-
-    /// SHARD-v2 R60 P1 §4, K2, K-b (unrun; guessed fixture: kept-count entries inserted directly, as the test above does): a birth's
-    /// child holds the sum of every listing's partial as of u, each listing read only at the places its holder filter names, so a
-    /// giver's stale entry of a place it handed away is not counted.
-    #[test]
-    fn a_birth_sums_each_listing_s_partial_at_the_places_it_held() {
-        let key = SectionKey { table: TableRef::new("app", "rows"), generation: 1, identity: [7; 32] };
-        let at = |place: &[u8], time: i64, position: u64| (key.clone(), place.to_vec(), (Timestamp(time), position));
-        let mut home = erase(&DbHead::genesis(INC), 5, 100);
-        home.index_mut().erasure.kept_counts.insert(at(b"p", 100, 0), 2);
-        home.index_mut().erasure.kept_counts.insert(at(b"q", 100, 0), 9);
-        let mut owner = DbHead::genesis(INC);
-        owner.index_mut().erasure.kept_counts.insert(at(b"p", 100, 0), 3);
-        let everywhere = |_: &TableRef, _: &[u8]| true;
-        let only_p = |_: &TableRef, place: &[u8]| place == b"p";
-        let through = (Timestamp::MAX, u64::MAX);
-        let (all, p): (&dyn Fn(&TableRef, &[u8]) -> bool, &dyn Fn(&TableRef, &[u8]) -> bool) = (&everywhere, &only_p);
-        let child = DbHead::genesis(INC).with_birth_kept_counts(&[(&home, all), (&owner, p)], Version(5), through);
-        assert_eq!(child.moved_carries(everywhere), KeptCarries::from([(at(b"p", 100, 0), 5), (at(b"q", 100, 0), 9)]),
-            "a place two listings held sums their partials");
-        let filtered = DbHead::genesis(INC).with_birth_kept_counts(&[(&home, p), (&owner, p)], Version(5), through);
-        assert_eq!(filtered.moved_carries(everywhere), KeptCarries::from([(at(b"p", 100, 0), 5)]),
-            "a listing's entries of a place it did not hold at u are not counted (K-b)");
-    }
-
-    /// SHARD-v2 R60 P1 K2 (unrun): a receiver that held no cell of the place takes the giver's partial as its own in the head
-    /// view, dropping what it held of the place before, absorbed copies included; the carry is versioned, so the partial as of
-    /// a version below the `Place` keeps what it held then. Guessed fixture: positions 0 and 7 for the receiver's own erases.
-    #[test]
-    fn a_handed_carry_is_versioned_its_head_view_is_the_givers_partial_and_its_past_stays_exact() {
-        let key = SectionKey { table: TableRef::new("app", "rows"), generation: 1, identity: [7; 32] };
-        let at = |place: &[u8], time: i64, position: u64| (key.clone(), place.to_vec(), (Timestamp(time), position));
-        let mut meta = erase(&DbHead::genesis(INC), 5, 100);
-        meta.index_mut().erasure.kept_counts.insert(at(b"home", 100, 0), 2);
-        let everywhere = |_: &TableRef, _: &[u8]| true;
-        let stale = meta.with_absorbed_carries(everywhere, (4, 3), &KeptCarries::from([(at(b"home", 100, 0), 7)]));
-        let giver = KeptCarries::from([(at(b"home", 100, 0), 3)]);
-        let replaced = stale.with_handed_carries(everywhere, (1, 6), &giver).unwrap();
-        assert_eq!(replaced.moved_carries(everywhere), giver, "the head view is the giver's partial, today's answer");
-        assert_eq!(replaced.with_handed_carries(everywhere, (1, 6), &giver).unwrap().moved_carries(everywhere), giver, "a repeat changes nothing");
-        assert!(!replaced.erasure().kept_counts.is_empty(), "the replace deletes nothing");
-        let through = (Timestamp::MAX, u64::MAX);
-        assert_eq!(replaced.kept_carries_as_of(Version(5), through, everywhere), KeptCarries::from([(at(b"home", 100, 0), 9)]),
-            "as of a version below the Place, the receiver's own and absorbed entries count");
-        assert_eq!(replaced.kept_carries_as_of(Version(2), through, everywhere), KeptCarries::from([(at(b"home", 100, 0), 2)]),
-            "an absorb under a Place above the version does not count yet");
-        assert_eq!(replaced.kept_carries_as_of(Version(6), through, everywhere), giver, "from the Place on, the giver's partial");
-        let mut later = replaced.clone();
-        later.index_mut().erasure.kept_counts.insert(at(b"home", 120, 7), 4);
-        assert_eq!(later.moved_carries(everywhere), KeptCarries::from([(at(b"home", 100, 0), 3), (at(b"home", 120, 7), 4)]),
-            "an own entry admitted after the replace counts in the head view");
-        assert_eq!(later.versioned_carries_since(), Some(Version(3)), "the first carry under K2 is the absorb at version 3");
-    }
 
     /// SHARD-v2 R60 P1 K2 (unrun): the as-of view takes only entries at or below the birth's cut C, so an absorb and a replace
     /// above C leave the partial at C as it was.
     #[test]
-    fn the_partial_as_of_a_cut_ignores_an_absorb_and_a_replace_above_it() {
+    fn a_cut_keeps_only_counts_admitted_through_its_coordinate() {
         let key = SectionKey { table: TableRef::new("app", "rows"), generation: 1, identity: [7; 32] };
-        let at = |place: &[u8], time: i64, position: u64| (key.clone(), place.to_vec(), (Timestamp(time), position));
-        let mut meta = erase(&DbHead::genesis(INC), 5, 100);
-        meta.index_mut().erasure.kept_counts.insert(at(b"home", 100, 2), 2);
-        let everywhere = |_: &TableRef, _: &[u8]| true;
-        let c = (Timestamp(110), 4);
-        let absorbed = meta.with_absorbed_carries(everywhere, (2, 8), &KeptCarries::from([(at(b"home", 130, 7), 5)]));
-        let replaced = absorbed.with_handed_carries(everywhere, (3, 9), &KeptCarries::from([(at(b"home", 140, 8), 1)])).unwrap();
-        let expected = KeptCarries::from([(at(b"home", 100, 2), 2)]);
-        assert_eq!(replaced.kept_carries_as_of(Version(4), c, everywhere), expected, "nothing carried above C counts at C");
-        assert_eq!(meta.kept_carries_as_of(Version(4), c, everywhere), expected, "N = 1: the own entries through C, as before");
+        let first = (key.clone(), b"home".to_vec(), (Timestamp(100), 5));
+        let next = (key, b"home".to_vec(), (Timestamp(100), 6));
+        let mut meta = DbHead::genesis(INC);
+        meta.index_mut().erasure.kept_counts.extend([(first.clone(), 2), (next, 7)]);
+        assert_eq!(meta.kept_carries_as_of((Timestamp(100), 5), |_, _| true), KeptCarries::from([(first, 2)]));
     }
 
     /// SHARD-v2 R60 P1 K-b (unrun): a listing's entries of a place count only where the listing held a cell of it at u: a giver
@@ -820,90 +543,13 @@ mod tests {
         giver.index_mut().erasure.kept_counts.insert(at(b"kept"), 2);
         giver.index_mut().erasure.kept_counts.insert(at(b"handed"), 3);
         let holds = |_: &TableRef, place: &[u8]| place == b"kept";
-        assert_eq!(giver.kept_carries_as_of(Version(5), (Timestamp::MAX, u64::MAX), holds), KeptCarries::from([(at(b"kept"), 2)]));
-        assert_eq!(giver.kept_carries_as_of(Version(5), (Timestamp::MAX, u64::MAX), |_, _| true).len(), 2, "without the filter both count");
+        assert_eq!(giver.kept_carries_as_of((Timestamp::MAX, u64::MAX), holds), KeptCarries::from([(at(b"kept"), 2)]));
+        assert_eq!(giver.kept_carries_as_of((Timestamp::MAX, u64::MAX), |_, _| true).len(), 2, "without the filter both count");
     }
 
-    /// SHARD-v2 R60 P1 K-a (unrun): once P2′ holds at a version, the carries at or below it are folded into own entries, never
-    /// pruned: the head view is unchanged, absorbed and superseded entries at or below it are gone, and those above it stay.
-    #[test]
-    fn folding_versioned_carries_keeps_the_head_view_and_never_prunes() {
-        let key = SectionKey { table: TableRef::new("app", "rows"), generation: 1, identity: [7; 32] };
-        let at = |place: &[u8], time: i64, position: u64| (key.clone(), place.to_vec(), (Timestamp(time), position));
-        let mut meta = erase(&DbHead::genesis(INC), 5, 100);
-        meta.index_mut().erasure.kept_counts.insert(at(b"home", 100, 0), 2);
-        meta.index_mut().erasure.kept_counts.insert(at(b"other", 100, 0), 1);
-        let everywhere = |_: &TableRef, _: &[u8]| true;
-        let home = |_: &TableRef, place: &[u8]| place == b"home";
-        let other = |_: &TableRef, place: &[u8]| place == b"other";
-        let carried = meta.with_absorbed_carries(other, (4, 3), &KeptCarries::from([(at(b"other", 90, 0), 7)]))
-            .with_handed_carries(home, (1, 6), &KeptCarries::from([(at(b"home", 100, 0), 3)])).unwrap()
-            .with_absorbed_carries(other, (2, 9), &KeptCarries::from([(at(b"other", 95, 0), 4)]));
-        let head = carried.moved_carries(everywhere);
-        for version in [2, 3, 6, 8, 9, 12] {
-            let folded = carried.fold_versioned_carries(Version(version)).unwrap();
-            assert_eq!(folded.moved_carries(everywhere), head, "folding at {version} keeps the head view");
-            assert!(folded.erasure().absorbed_counts.keys().all(|(_, _, _, at, _)| *at > version), "folding at {version} leaves no carry at or below it");
-            assert!(folded.index.versioned_carries.superseded.keys().all(|(_, _, at)| *at > version));
-            let total: u64 = folded.moved_carries(everywhere).values().sum();
-            assert_eq!(total, 3 + 1 + 7 + 4, "nothing is pruned");
-        }
-        let folded = carried.fold_versioned_carries(Version(6)).unwrap();
-        assert_eq!(folded.kept_carries_as_of(Version(8), (Timestamp::MAX, u64::MAX), everywhere),
-            carried.kept_carries_as_of(Version(8), (Timestamp::MAX, u64::MAX), everywhere), "the as-of view above the fold is unchanged");
-        assert_eq!(meta.fold_versioned_carries(Version(12)).unwrap().moved_carries(everywhere), meta.moved_carries(everywhere), "nothing to fold at N = 1");
-    }
 
-    /// SHARD-v2 R60 P1 K-a (unrun): home's `CarriesFolded` control section folds an owner's carries exactly as the direct fold does, so
-    /// the live owner and every replay of its stream reach the same head; folded again it changes nothing.
-    #[test]
-    fn a_carries_folded_control_section_folds_as_the_direct_fold_does() {
-        use rtdb_value::schema::Framed;
-        let key = SectionKey { table: TableRef::new("app", "rows"), generation: 1, identity: [7; 32] };
-        let at = |place: &[u8], time: i64, position: u64| (key.clone(), place.to_vec(), (Timestamp(time), position));
-        let everywhere = |_: &TableRef, _: &[u8]| true;
-        let mut meta = erase(&DbHead::genesis(INC), 5, 100);
-        meta.index_mut().erasure.kept_counts.insert(at(b"home", 100, 0), 2);
-        let carried = meta.with_absorbed_carries(everywhere, (4, 3), &KeptCarries::from([(at(b"home", 90, 0), 7)]));
-        let section = Framed::encode(&super::super::CarriesFolded { through: Version(3) }).unwrap().into_untyped();
-        let logged = carried.fold_control(&section, 20).unwrap();
-        let direct = carried.fold_versioned_carries(Version(3)).unwrap();
-        assert_eq!(logged.erasure().kept_counts, direct.erasure().kept_counts, "the record folds as the direct fold");
-        assert!(logged.erasure().absorbed_counts.is_empty(), "the absorbed entry at the settled Place is folded");
-        assert_eq!(logged.moved_carries(everywhere), carried.moved_carries(everywhere), "the head view is unchanged");
-        assert_eq!(logged.fold_control(&section, 21).unwrap().erasure().kept_counts, logged.erasure().kept_counts, "a repeat folds nothing more");
-    }
 
-    /// SHARD-v2 R60 P1 K-c (unrun): a D′ at u below a replace carry made before the first carry under K2 is refused
-    /// `rtdb.shard/carry-unversioned`, naming the Place; one at or above it, or below a versioned carry only, is not.
-    #[test]
-    fn a_birth_below_an_unversioned_replace_carry_is_refused() {
-        let key = SectionKey { table: TableRef::new("app", "rows"), generation: 1, identity: [7; 32] };
-        let at = (key, b"home".to_vec(), (Timestamp(100), 0));
-        let meta = erase(&DbHead::genesis(INC), 5, 100);
-        let refused = meta.require_versioned_carries(Version(3), [Version(4)]).unwrap_err();
-        assert_eq!(refused.code.name, crate::errors::CARRY_UNVERSIONED.name, "no carry was ever versioned: the Place at 4 overwrote");
-        let versioned = meta.with_handed_carries(|_, _| true, (1, 6), &KeptCarries::from([(at, 1)])).unwrap();
-        assert_eq!(versioned.versioned_carries_since(), Some(Version(6)));
-        assert!(versioned.require_versioned_carries(Version(3), [Version(4)]).is_err(), "a carry below the first versioned one");
-        assert!(versioned.require_versioned_carries(Version(4), [Version(4)]).is_ok(), "u at the carry's Place");
-        assert!(versioned.require_versioned_carries(Version(3), [Version(6), Version(8)]).is_ok(), "only versioned carries above u");
-    }
 
-    /// SHARD-v2 R60 P1 K2, §8 (unrun): a head that never carried writes no versioned-carries snapshot, so N = 1 bytes are
-    /// unchanged; one that carried writes it, and a restored head reads it back.
-    #[test]
-    fn a_head_that_never_carried_writes_no_versioned_carries_snapshot() {
-        use rtdb_value::schema::Schema;
-        let key = SectionKey { table: TableRef::new("app", "rows"), generation: 1, identity: [7; 32] };
-        let meta = erase(&DbHead::genesis(INC), 5, 100);
-        let families = |head: &DbHead| head.index.snapshots().unwrap().iter().map(|section| section.family().to_owned()).collect::<Vec<_>>();
-        assert!(!families(&meta).contains(&super::super::VersionedCarries::NAME.to_owned()));
-        let carried = meta.with_handed_carries(|_, _| true, (1, 5), &KeptCarries::from([((key, b"home".to_vec(), (Timestamp(100), 0)), 1)])).unwrap();
-        assert!(families(&carried).contains(&super::super::VersionedCarries::NAME.to_owned()));
-        let restored = super::super::VersionedCarries::try_decode(&carried.index.versioned_carries.encode().unwrap()).unwrap();
-        assert_eq!(restored, carried.index.versioned_carries);
-    }
 
     #[test]
     fn expiry_folded_counts_compact_only_below_the_retained_floor() {
@@ -1114,51 +760,5 @@ mod tests {
         assert_eq!(erasure.settled_events.len(), 2, "compaction is idempotent");
         erasure.compact_settlements(Timestamp::MIN);
         assert_eq!(erasure.settled_events.len(), 2, "a lower floor removes nothing");
-    }
-}
-
-impl super::IndexHead {
-    /// Whether this head holds a carry of a `Place` at or below `version` (SHARD-v2 R60 P1 K-a): an absorbed entry or a replace.
-    pub(crate) fn carries_through(&self, version: Version) -> bool {
-        self.erasure.absorbed_counts.keys().any(|(_, _, _, at, _)| *at <= version.0)
-            || self.versioned_carries.superseded.keys().any(|(_, _, at)| *at <= version.0)
-    }
-
-    /// [`DbHead::fold_versioned_carries`] on this register set: what a [`super::CarriesFolded`] control section folds at every owner,
-    /// on the live head and on every replay alike.
-    pub(crate) fn fold_versioned_carries(&mut self, version: Version) -> Result<()> {
-        if !self.carries_through(version) {
-            return Ok(());
-        }
-        let replaced: std::collections::BTreeMap<(SectionKey, Vec<u8>), u64> = self.versioned_carries.superseded.keys()
-            .filter(|(_, _, at)| *at <= version.0)
-            .map(|(section, place, at)| ((section.clone(), place.clone()), *at))
-            .collect();
-        let through = |section: &SectionKey, place: &[u8]| replaced.get(&(section.clone(), place.to_vec())).copied();
-        let (erasure, versions) = (&mut self.erasure, &mut self.versioned_carries);
-        let stale_own: Vec<_> = erasure.kept_counts.keys()
-            .filter(|(section, place, at)| through(section, place).is_some_and(|replaced| at.1 < replaced))
-            .cloned().collect();
-        for key in stale_own {
-            erasure.kept_counts.remove(&key);
-        }
-        let folded: Vec<_> = erasure.absorbed_counts.iter()
-            .filter(|((_, _, _, at, _), _)| *at <= version.0)
-            .map(|(key, rows)| (key.clone(), *rows)).collect();
-        for (key, rows) in folded {
-            erasure.absorbed_counts.remove(&key);
-            let (section, place, _, at, coordinate) = key;
-            if through(&section, &place).is_some_and(|replaced| at < replaced) {
-                continue;
-            }
-            let own = (section, place, coordinate);
-            let total = erasure.kept_counts.get(&own).copied().unwrap_or_default().checked_add(rows).ok_or_else(kept_count_overflow)?;
-            erasure.kept_counts.insert(own, total);
-        }
-        let forgotten: Vec<_> = versions.superseded.keys().filter(|(_, _, at)| *at <= version.0).cloned().collect();
-        for key in forgotten {
-            versions.superseded.remove(&key);
-        }
-        Ok(())
     }
 }

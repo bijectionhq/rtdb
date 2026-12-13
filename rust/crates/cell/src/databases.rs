@@ -71,8 +71,6 @@ pub fn pool_ports(
         row_deadline_store: Some(registers.shared().objects().clone()),
         fence_registers: Some(Arc::new(crate::fences::HostedFenceRegisters::new(registers.shared().objects().clone()))),
         principal_revocations: Some(Arc::new(registers.control_records())),
-        owner_pools: None,
-        plane: None,
     }
 }
 

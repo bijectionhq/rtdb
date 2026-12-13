@@ -87,11 +87,10 @@ impl DataService {
                     .and_then(address_from_wire)
             })
             .transpose()?;
-        let owner = rtdb_format::log_record::shard::ShardId(body.owner);
         let held = run(
             &admitted,
             call.attachment().owner_counter_page(
-                owner,
+                body.owner,
                 body.writer_epoch,
                 due_through,
                 after.as_ref(),
@@ -159,7 +158,7 @@ impl DataService {
                 at: Some(restore.at),
                 cap_time_micros: (restore.position != 0).then_some(restore.cap.0),
             }),
-            edep_evidence: edep::encode(held.erasure_dependency, edep::Opening::from_placed(held.placed), self.cut_verifier())
+            edep_evidence: edep::encode(held.erasure_dependency, edep::Opening::SingleLog, self.cut_verifier())
                 .map_err(super::member_edep_status)?,
             counters: held
                 .page

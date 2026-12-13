@@ -19,7 +19,7 @@ BANDS = {
     'Foundation': 'budget columnar crypto effects format geometry history index observe pg-codec seal sql-syntax text typed value wire',
     'Storage and log': 'azure blob gcs identity identity-aws keys log net outbound read-tiers reclaim s3 scratch store store-fs tls trust unit-store',
     'Index': 'fold-core fold-persisted',
-    'Write path': 'erasure maintenance shard shard-api shard-proof tx writer',
+    'Write path': 'erasure maintenance tx writer',
     'Query engine': 'eval lang ordered-index plan query '
                     'query-operators query-scan resolve search spatial sql vector xtql',
     'Database serving': 'database embedded',
@@ -83,8 +83,6 @@ USES = {
     'session': 'auth database keys log tx',
     'adapter-api': 'trust',
     'adapter-server': 'grpc trust log net tx',  # Peer relays carry NetStream.
-    'shard': 'maintenance tx writer',
-    'shard-api': 'shard tx',
     'flight-sql': 'grpc lang net outbound trust',
     'pgwire': 'net',  # NetStream carries PostgreSQL and performs SSLRequest TLS upgrades.
     'grpc': 'tx',
@@ -122,10 +120,6 @@ def points_upward(src, dst):
 def permits(src_crate, dst_crate, kind):
     source, target = MAP[src_crate], MAP[dst_crate]
     src, dst = src_crate.removeprefix('rtdb-'), dst_crate.removeprefix('rtdb-')
-    if dst == 'shard-proof':
-        return src in {'shard', 'shard-api', 'host'} or kind == 'dev' and src in {'adapter-server', 'conformance'}
-    if src == 'shard-proof':
-        return target == 'Foundation' or dst in {'adapter-api', 'log'}
     if dst in TEST_SUPPORT:
         return kind == 'dev'
     if points_upward(src_crate, dst_crate):

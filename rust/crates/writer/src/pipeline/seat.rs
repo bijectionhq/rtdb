@@ -54,7 +54,6 @@ pub(super) struct WriterState {
     pub(super) assigned_follower: std::sync::Weak<()>,
     /// The cold root a read-only seat opened from, used when handing a [`rtdb_tx::follower::Follower`] to a `Replica`.
     pub(super) opening_root: Option<ColdRoot>,
-    pub(super) checked_read_floor: Option<Version>,
     /// What the writer this database opens admits under its suspension register ([`super::suspension`]).
     pub(super) admission: AdmissionState,
     /// Control-plane grant handed at `open_writer_with_grant` and narrowed via `restrict` (Pass C §3.4).
@@ -81,7 +80,6 @@ impl WriterState {
             fresh: None,
             assigned_follower: std::sync::Weak::new(),
             opening_root: None,
-            checked_read_floor: None,
             admission: AdmissionState::default(),
             grant: super::SeatGrant::default(),
             equivocation: None,
@@ -94,7 +92,6 @@ impl WriterState {
     pub(super) fn seat(&mut self, version: HeadVersion, opened: Lsn) {
         self.seat_opened = Some((version, opened));
         self.opening_root = None;
-        self.checked_read_floor = None;
         self.parking = false;
         self.parked = false;
         self.handed_off = false;
@@ -247,17 +244,7 @@ impl WriterCore {
                 let catalog = rtdb_history::lineage::ForkCatalog {
                     through: rtdb_value::coord::Lsn(fork.at), root: fork.root, cap_time: fork.as_of().map(|cap| cap.0),
                 };
-                if let Some(first) = self.state().transactions.head().meta.birth_succession() {
-                    if !self.state().transactions.head().meta.placed()
-                        || !matches!(fork.cut, rtdb_fold_persisted::durable_roots::ForkCut::DeclaredLoss { .. })
-                        || fork.shared.is_none() || opening.is_some()
-                    {
-                        return Err(rtdb_tx::log_entry::invalid_genesis());
-                    }
-                    Some(rtdb_tx::log_entry::GenesisAppend::ComposedSuccessor { catalog, first, root: fork.catalog_root().digest })
-                } else {
-                    Some(rtdb_tx::log_entry::GenesisAppend::Forked { catalog, opening })
-                }
+                Some(rtdb_tx::log_entry::GenesisAppend::Forked { catalog, opening })
             }
             _ => None,
         })
@@ -307,13 +294,12 @@ impl SeatLifecycle<'_> {
             },
             _ => recorded,
         };
-        database.check_placed_open(&log, seated, &state, through).await?;
         database.seat.opening_root = Some(root);
         database.install_committed(state);
         database.seat_lifecycle().read_fresh(rtdb_log::FreshProbe::new(log.clone()));
         if read_head == ReadHead::Recorded {
             if database.db_log.seat().is_some() && database.state().head < through {
-                database.catch_up_first_open(&log, through).await?;
+                database.catch_up(through).await?;
             }
             if database.state().head != through {
                 return Err(Anomaly::from_code(crate::errors::RECORDED_CUT, "The read prefix does not match the recorded head cut"));
@@ -321,11 +307,11 @@ impl SeatLifecycle<'_> {
             database.erasure_work().refresh_ledgers_now().await?;
         } else if database.db_log.seat().is_some() {
             if database.state().head != through {
-                database.catch_up_first_open(&log, through).await?;
+                database.catch_up(through).await?;
             }
             database.erasure_work().refresh_ledgers().await?;
         }
-        database.seat_lifecycle().finish_checked_read(&log).await
+        Ok(())
     }
 
     /// Opens a read-only seat at a checked terminal `Head::End` that retains its closing root, refreshing all
@@ -340,11 +326,10 @@ impl SeatLifecycle<'_> {
         let state = Committed::from_cold(
             log.database(), &database.catalogs, database.options.adapter_receipt_retention, &root,
         ).await?;
-        database.check_placed_open(&log, None, &state, head.value.recorded()).await?;
         database.seat.opening_root = Some(root);
         database.install_committed(state);
         database.erasure_work().refresh_ledgers_now().await?;
-        database.seat_lifecycle().finish_checked_read(&log).await
+        Ok(())
     }
 
     /// Opens an ended member whose checked final cut names a fenced suffix instead of a root.
@@ -365,38 +350,21 @@ impl SeatLifecycle<'_> {
         let state = Committed::from_cold(log.database(), &database.catalogs, database.options.adapter_receipt_retention, &root).await?;
         let monotonic = Arc::clone(&database.options.monotonic);
         database.configure_frame_runtime(&state.transactions.head().meta);
-        let mut reader = database.db_log.clone().seated(SeatedLog {
+        let reader = database.db_log.clone().seated(SeatedLog {
             log: log.clone(), writer: Arc::new(Seat::reading(segment, tail, move || monotonic.now().into_std())),
             epoch: WriterEpoch(head.version.0), witnessed: Arc::clone(&database.seat.witnessed),
         });
-        database.check_placed_open(&log, Some(&reader), &state, through).await?;
-        let aligned_opening = !state.transactions.head().meta.placed();
         use rtdb_tx::replay::ReplayError;
         let retention = database.options.adapter_receipt_retention;
-        let runtimes = &database.options.database_runtimes;
-        let result = Committed::read_through(&reader, &database.catalogs, retention, through, Some(state), Some(Arc::new(runtimes.clone()))).await;
-        if aligned_opening {
-            database.check_opening_handoff(&log, &reader, &result).await?;
-        }
-        let state = runtimes.resume_extension(&mut reader, &database.base_protection, &database.catalogs, retention, result)
+        let state = Committed::read_through(&reader, &database.catalogs, retention, through, Some(state))
             .await.map_err(ReplayError::into_anomaly)?;
         if state.head != through { return Err(incomplete()); }
         database.seat.opening_root = Some(root);
         database.install_committed(state);
         database.erasure_work().refresh_ledgers_now().await?;
-        database.seat_lifecycle().finish_checked_read(&log).await
-    }
-
-    async fn finish_checked_read(&mut self, log: &DatabaseLog) -> Result<()> {
-        let database = &mut *self.database;
-        let floor = if database.durable_transactions().head().meta.placed() {
-            database.plane().checked_read_floor(database, log).await?
-        } else {
-            None
-        };
-        database.seat.checked_read_floor = floor;
         Ok(())
     }
+
 
     pub fn seat_grant(&self) -> super::SeatGrant { self.database.seat.grant }
 
@@ -513,7 +481,6 @@ impl SeatLifecycle<'_> {
         self.database.configure_frame_runtime(&state.transactions.head().meta);
         let through = self.database.db_log.head().await.map_err(rtdb_log::segment_log::segment_log_error)?;
         let log = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log.clone();
-        self.database.check_placed_open(&log, Some(&self.database.db_log), &state, through).await?;
         let cold_birth_version = state.transactions.head().meta.inherited_birth_version();
         let cold_cut_time = {
             let cut = state.transactions.head().cut();
@@ -524,7 +491,7 @@ impl SeatLifecycle<'_> {
             self.check_root_basis(&cold, basis).await?;
         }
         self.database.recover_archive_prefix(opened).await?;
-        self.database.catch_up_first_open(&log, through).await?;
+        self.database.catch_up(through).await?;
         self.database.erasure_work().refresh_ledgers().await?;
         self.database.seat.witnessed.resume(self.database.state().witnessed.clone());
         if self.database.state().epoch > writer_epoch.epoch {
@@ -544,67 +511,10 @@ impl SeatLifecycle<'_> {
         let first = self.database.prepare_birth_append(&cold, cold_birth_version, cold_cut_time, unwritten).await?;
         let birth_at = is_birth.then(|| rtdb_log::segment_log::next(opened)).transpose()?;
         self.database.start_writer(writer_epoch, first, birth_at).await?;
-        // Home takes the log over at the width recorded by its durable Prepare.
-        // Before Prepare the base writer keeps serving, including for a catalog that already admits placement.
-        // An unplaced database folds the blocks it inherited before it serves, as the shard runtime's home does over a placement
-        // (SHARD-v2 R59): no write is admitted before the inherited fold.
-        match self.database.placed_shards() {
-            Some(shards) => self.database.start_shards_with(shards).await?,
-            None => {
-                self.fold_inherited_blocks().await?;
-                self.database.start_fence_open();
-            }
-        }
         let state = self.database.state();
         let version = state.stream.version(state.head)?;
         self.database.open_automatic_expiry().await?;
         Ok(version)
-    }
-
-    /// Folds into home's every escrow block the rows of an unplaced database list for an owner it does not have (SHARD-v2 R59): a
-    /// fork's child or a declared loss inherits its ancestor's rows, whose other owners exist nowhere here. Home's own step when the
-    /// writer opens, by one system `Xact` per owner through the writer's own serial order, so what those owners spent is home's, their
-    /// headroom goes back to the parent, and no block stays listed for a shard that does not exist. A database that inherited none
-    /// writes nothing (N = 1 unchanged); a repeat finds none listed.
-    async fn fold_inherited_blocks(&mut self) -> Result<()> {
-        use rtdb_typed::submit::{Evidence, SYSTEM_PRINCIPAL, Submit, SystemOrigin};
-        use sha2::{Digest as _, Sha256};
-
-        use super::writer::TransactionOrder;
-
-        let home = 0u64;
-        let database = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(self.database.database_id())).bytes();
-        let epoch = self.database.seat.epoch.map_or(0, |authority| authority.epoch.0);
-        for (owner, bounds) in self.inherited_absent_owners().await? {
-            let mut digest = Sha256::new();
-            digest.update(b"rtdb.writer/inherited-fold\0");
-            digest.update(epoch.to_be_bytes());
-            digest.update(owner.to_be_bytes());
-            let submit = Submit::system(database, digest.finalize().to_vec(), SystemOrigin::Fold { from: owner, to: home, bounds });
-            let write = rtdb_tx::transact::GuardedWrite::adapter(SYSTEM_PRINCIPAL, submit);
-            let receipt = self.database.apply_serial_transaction(&write, TransactionOrder::Local, None).await?.receipt;
-            if !matches!(receipt.adapter, Some(Evidence::Applied { .. } | Evidence::Validated { .. })) {
-                return Err(Anomaly::from_code(crate::errors::INHERITED_FOLD_ANSWER,
-                    format!("A fold of the blocks of owner {owner} answered {:?}", receipt.adapter)));
-            }
-        }
-        Ok(())
-    }
-
-    /// The owners other than home that the escrow's parent rows of an unplaced database list, each with the bounds listing it
-    /// ([`rtdb_tx::typed::bound_places::absent_owners`]): empty once the inherited blocks are folded.
-    pub(super) async fn inherited_absent_owners(&mut self) -> Result<std::collections::BTreeMap<u64, Vec<[u8; 32]>>> {
-        use rtdb_fold_persisted::{catalog::Admission, persisted::{ReadKey, prefetch}};
-
-        let head = self.database.state().transactions.head().clone();
-        let table = rtdb_typed::bound::bounds_table();
-        let reference = table.table.table_ref();
-        let keys = std::collections::BTreeSet::from([ReadKey::Range { table: reference.clone(), lo: Vec::new(), hi: Vec::new() }]);
-        let mut admission = Admission::read(&self.database.options.memory)?;
-        let stored = prefetch(&head, &self.database.buffers(), &keys, head.cut(), &mut admission).await?;
-        let rows: Vec<_> = stored.range(&reference, &[], &[])?.iter().map(|(_, events)| events.clone()).collect();
-        let rows = rtdb_tx::typed::bound_places::stored_bound_rows(&table, &rows)?;
-        Ok(rtdb_tx::typed::bound_places::absent_owners(&rows, |owner| owner == 0))
     }
 
     /// What Logkeeper's check of `basis`, the basis `cold` was installed on, cannot see, with `cold`'s fold installed:

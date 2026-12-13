@@ -758,43 +758,6 @@ async fn a_declared_loss_past_its_seals_disposes_its_dead_tail_while_a_drop_of_t
     assert!(!collection.is_disposed(DROPPED).await.unwrap(), "the drop waits for its range to be archived");
 }
 
-/// SHARD-v2 R60 §2 H5, R1 (unrun): the history floor receipt of the successor of a lost home of shards waits on every retired owner of
-/// that home: a database that succeeds none waits on nothing, and an owner with no published disposal receipt holds it.
-#[tokio::test]
-async fn a_successors_floor_receipt_waits_on_every_retired_owner_of_the_lost_home_it_succeeds() {
-    use std::collections::BTreeSet;
-    use rtdb_fold_persisted::{HeadExtension, SuccessorLineage};
-    use rtdb_value::{coord::Version, error::Result};
-
-    struct LineageFixture;
-    impl HeadExtension for LineageFixture {
-        fn register_schemas(&self, _: &mut rtdb_history::admission::SchemaInventory) -> Result<()> { Ok(()) }
-        fn successor_lineage(&self) -> Option<&'static dyn SuccessorLineage> { Some(&LineageFixture) }
-    }
-    #[async_trait::async_trait]
-    impl SuccessorLineage for LineageFixture {
-        async fn register_retirements(
-            &self, _: &UnitStore, _: Uuid, _: Uuid, _: Version, _: BTreeSet<Uuid>,
-        ) -> Result<()> {
-            unreachable!("the fixture only opens a manifest")
-        }
-
-        async fn retired_members(&self, _: &UnitStore, successor: Uuid, lost: Uuid) -> Result<Vec<Uuid>> {
-            assert_eq!((successor, lost), (CHILD, DATABASE));
-            Ok(vec![Uuid::from_u128(7)])
-        }
-    }
-
-    let (mut cell, _) = fixture();
-    let time = cell.keeper_time(CHILD);
-    let predecessor = Some(DATABASE.into_bytes());
-    assert_eq!(Reclamation::over(&cell.erasure, time.clone()).lost_owners_settled(CHILD, predecessor).await.unwrap_err().code,
-        rtdb_fold_persisted::errors::FORMAT_UNSUPPORTED);
-    cell.erasure = cell.erasure.with_head_codec(&LineageFixture);
-    let reclamation = Reclamation::over(&cell.erasure, time);
-    assert!(reclamation.lost_owners_settled(CHILD, None).await.unwrap());
-    assert!(!reclamation.lost_owners_settled(CHILD, predecessor).await.unwrap());
-}
 #[test]
 fn collection_refuses_an_inventory_that_exceeds_its_workspace() {
     assert_eq!(super::admit_reach_entries(super::REACH_ENTRIES - 2, 2).unwrap(), super::REACH_ENTRIES);

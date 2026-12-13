@@ -2,77 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/multi/sharded.rs",
-        "rust/crates/shard/src/multi/sharded/roots.rs"
-      ],
-      "require": {
-        "the wake takes each shard database over, then reads its stream by version above the listed root's frontier, with home's global records over the same versions": "async fn open_independent_owner\\([\\s\\S]*?let frontier = listed\\.as_ref\\(\\)\\.map_or\\(Version\\(0\\), \\|root\\| root\\.frontier\\);\\s*let trim_floor = self\\.own\\.retained_floor\\(database\\)\\.await\\?;\\s*let frames = own_tail\\(log\\.as_ref\\(\\), shard, frontier, Version\\(u64::MAX\\)\\)\\.await\\?;\\s*let globals_through = home\\.stream_head\\(ShardId::HOME\\)\\.unwrap_or\\(Version\\(0\\)\\);\\s*let globals = super::topology::global_records\\(self\\.log\\.as_ref\\(\\), frontier, globals_through\\)\\.await\\?;[\\s\\S]*?let log = match sealed \\{\\s*Some\\(log\\) => log,\\s*None => databases\\.take_over\\(database\\)\\.await\\?,\\s*\\};\\s*self\\.open_independent_owner\\(home_head, shard, database, epoch, since, log\\)\\.await\\?;",
-        "the woken writer replays its stream with the global records, and home learns the replayed head": "writer\\.replay_stream\\(&frames,\\s*globals,\\s*globals_through\\)\\.await\\?;\\s*home\\.raise_time\\(writer\\.head\\(\\)\\.cut\\(\\)\\.system_time\\);\\s*home\\.raise_commit_ts\\(writer\\.head\\(\\)\\.meta\\.census_fold\\(\\)\\.moment_time\\(\\)\\);\\s*home\\.resumed_own\\(shard,\\s*writer\\.stream_through\\(\\)\\);",
-        "a woken root above Stream is the own log's and one at or below it is home's log's": "let covers_own_log = listed\\.as_ref\\(\\)\\.is_some_and\\(\\|root\\| writer\\.note_listed_root\\(root, since\\)\\);[\\s\\S]*?if let Some\\(root\\) = listed \\{\\s*if covers_own_log \\{\\s*self\\.gate_of\\(shard\\)\\.rooted\\(&root\\);",
-        "the wake ends with home's beacon": "home\\.beacon\\(\\)\\.await\\s*\\}",
-        "the one trim floor (a pin, the Stream, once per root) is shared by home's trim and a seated node's (SHARD-v2 R1)": "pub\\(crate\\)\\s+fn\\s+trim_due\\(root:\\s*&ShardRoot,\\s*since:\\s*Version,\\s*trimmed:\\s*Option<Lsn>,\\s*pinned:\\s*bool,\\s*open:\\s*Option<Version>\\)\\s*->\\s*bool\\s*\\{\\s*!pinned\\s*&&\\s*root\\.frontier\\s*>\\s*since\\s*&&\\s*root\\.through\\.0\\s*>\\s*0\\s*&&\\s*trimmed\\.is_none_or\\(\\|through\\|\\s*through\\s*<\\s*root\\.through\\)",
-        "every shard trim, home's and a seated node's, keeps a segment holding an Xact its shard coordinates until every participant's copy is durable (SHARD-v2 §4 X9)": "&&\\s*open\\.is_none_or\\(\\|v\\|\\s*root\\.frontier\\s*<=\\s*v\\)\\s*\\}",
-        "home's own log is not trimmed while home coordinates a transaction a participant has not copied (SHARD-v2 §4 X9)": "if let Err\\(error\\) = self\\.check_home_xact_trim\\(\\)\\.await\\s*\\{[^}]*return;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/sharded/roots.rs"
-      ],
-      "require": {
-        "an own log is trimmed only after the root of roots listing its root is published": "let\\s+root\\s*=\\s*self\\.flush\\.publish_roots\\(home_writer,\\s*roots\\.clone\\(\\)\\)\\.await\\?;\\s*let placement = self\\.home\\.placement\\(\\);[\\s\\S]*?self\\.home\\.roots_listed\\(\\&roots\\);\\s*self\\.gate_of\\(ShardId::HOME\\)\\.rooted_at\\(root\\.through\\);\\s*self\\.trim_own\\(\\)\\.await;\\s*Ok\\(root\\)",
-        "an own log's trimmed-through advances only after its drop succeeded": "match\\s+databases\\.trim\\(database,\\s*&root,\\s*&home_head\\)\\.await\\s*\\{\\s*Ok\\(\\(\\)\\)\\s*=>\\s*\\{\\s*self\\.trimmed\\.insert\\(shard,\\s*root\\.through\\);\\s*\\}",
-        "an own-log gate counts only frames its own log holds: a root names the own log only above Stream, and only such a root is the own gate's": "if\\s*!self\\.own_ports\\.contains_key\\(&shard\\)\\s*\\|\\|\\s*self\\.root_in_own_log\\(shard,\\s*&root\\)\\s*\\{\\s*self\\.gate_of\\(shard\\)\\.rooted\\(&root\\);\\s*\\}",
-        "an own-log gate counts only frames its own log holds: the own log's root is one above the shard's Stream": "fn root_in_own_log\\(&self, shard: ShardId, root: &ShardRoot\\) -> bool \\{\\s*self\\.home\\.placement\\(\\)\\.stream_of\\(shard\\)\\.is_some_and\\(\\|stream\\| root\\.frontier > Version\\(stream\\.since\\)\\)\\s*\\}",
-        "an own-log gate counts only frames its own log holds: a shard over U asks its own flush": "self\\.gates\\(\\)\\.iter\\(\\)\\.filter\\(\\|\\(_,\\s*gate\\)\\|\\s*gate\\.must_flush\\(\\)\\)\\.map\\(\\|\\(shard,\\s*_\\)\\|\\s*\\*shard\\)\\.collect\\(\\)",
-        "an own log is trimmed only through a listed root above Stream, once per root": "let \\(root, stream\\) = \\(self\\.roots\\.get\\(shard\\)\\?, placement\\.stream_of\\(\\*shard\\)\\?\\);\\s*let since = Version\\(stream\\.since\\);\\s*let last = self\\.trimmed\\.get\\(shard\\)\\.copied\\(\\);\\s*let reader = self\\.writers\\.get\\(shard\\)[^;]*;\\s*\\(trim_due\\(root, since, last, false, None\\)[\\s\\S]*?let mut trim_floor = reader\\.lock_trim\\(\\)\\.await;[\\s\\S]*?if !trim_due\\(&root, since, last, reader\\.pinned\\(\\), open\\)"
-      },
-      "note": "Rebound for R104 RC-K11 G1 (scale limits rev 3 §7.1) on the SHARD-v2 lifecycle."
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/own/own_log.rs"
-      ],
-      "require": {
-        "an own tail reads the stream's frames above a version through another, by version": "log\\.stream_end\\(shard,\\s*after\\)\\.await\\?\\.into_iter\\(\\)\\.filter\\(\\|frame\\|\\s*frame\\.version\\s*<=\\s*through\\)\\.collect\\(\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/writer/adoption.rs"
-      ],
-      "require": {
-        "a replayed stream applies every global record below a frame before it, then the rest": "for\\s+frame\\s+in\\s+frames\\s*\\{\\s*while\\s+let\\s+Some\\(global\\)\\s*=\\s*globals\\.next_if\\(\\|global\\|\\s*global\\.version\\s*<\\s*frame\\.fold_version\\(\\)\\)\\s*\\{\\s*self\\.apply_global\\(&global\\)\\.await\\?;\\s*\\}[\\s\\S]*?for\\s+global\\s+in\\s+globals\\s*\\{\\s*self\\.apply_global\\(&global\\)\\.await\\?;\\s*\\}",
-        "a copied adopted tail folds only the giver frames at or below its Place": "let\\s+\\(held,\\s*record,\\s*sections\\)\\s*=\\s*crate::write::records::decode_copied\\(bytes\\)\\?;\\s*if\\s+held\\.0\\s*<=\\s*\\*place\\s*\\{\\s*self\\.fold_copied\\(held,\\s*&record,\\s*&sections\\)\\.await\\?;\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/home/own.rs"
-      ],
-      "require": {
-        "resumed_own raises the stream's head to the replayed head": "pub\\(crate\\)\\s+fn\\s+resumed_own\\(&self,\\s*shard:\\s*ShardId,\\s*last:\\s*Version\\)\\s*\\{\\s*if\\s+last\\s*==\\s*Version\\(0\\)\\s*\\{\\s*return;\\s*\\}\\s*let\\s+mut\\s+state\\s*=\\s*self\\.lock\\(\\);\\s*let\\s+head\\s*=\\s*state\\.streams\\.entry\\(shard\\)\\.or_insert\\(last\\);\\s*\\*head\\s*=\\s*\\(\\*head\\)\\.max\\(last\\);\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/home.rs"
-      ],
-      "require": {
-        "a home over a lease resumes above its version and time": "let\\s+lease\\s*=\\s*meta\\.shard_placement\\(\\)\\.lease\\(\\);\\s*let\\s+last\\s*=\\s*lease\\.map_or\\(last,\\s*\\|lease\\|\\s*last\\.max\\(Version\\(lease\\.through_version\\)\\)\\);\\s*(?://[^\\n]*\\n\\s*)*let\\s+last_time\\s*=\\s*last_time\\.into_iter\\(\\)\\s*\\.chain\\(lease\\.map\\(\\|lease\\| Timestamp\\(lease\\.through_micros\\)\\)\\)\\s*\\.chain\\(meta\\.shard_placement\\(\\)\\.mark_time_floor\\(\\)\\.map\\(Timestamp\\)\\)\\s*\\.chain\\(meta\\.shard_placement\\(\\)\\.xact_cutover\\(\\)\\.map\\(\\|\\(_, time\\)\\| time\\)\\)\\s*\\.chain\\(meta\\.witnessed_lo\\(\\)\\)\\s*\\.max\\(\\);",
-        "a version of the old lease above the stream's head is not complete": "let needed = v\\.min\\(\\*floor\\);\\s*needed > state\\.streams\\.get\\(&shard\\)\\.copied\\(\\)\\.unwrap_or\\(Version\\(0\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/owner/flush.rs"
-      ],
-      "require": {
-        "a root never moves back and covers only the frames at or below it": "pub\\s+fn\\s+rooted\\(&mut\\s+self,\\s*through:\\s*Lsn\\)\\s*\\{\\s*self\\.through\\s*=\\s*self\\.through\\.max\\(through\\);\\s*self\\.frames\\s*=\\s*self\\.frames\\.split_off\\(&Lsn\\(self\\.through\\.0\\.saturating_add\\(1\\)\\)\\);\\s*\\}"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
@@ -85,14 +14,6 @@
       ],
       "require": {
         "COPIED_FRAME_AMBIGUOUS is declared rtdb.shard/copied-frame-ambiguous with kind Kind::Incorrect(IncorrectKind::Invalid)": "pub\\s+const\\s+COPIED_FRAME_AMBIGUOUS:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb\\.shard/copied\\-frame\\-ambiguous\",\\s*Kind::Incorrect\\(IncorrectKind::Invalid\\),?\\s*\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/owner/writer.rs"
-      ],
-      "require": {
-        "a listed root seeds a local LSN only above the current stream's registration (SHARD-v2 §2, R60 L4)": "self\\.note_rooted\\(root\\.frontier\\);\\s*let covers_own_log = root\\.frontier > own_since;\\s*if covers_own_log \\{\\s*self\\.note_frame\\(root\\.frontier, logkeeper_contract::Lsn\\(root\\.through\\.0\\)\\);"
       }
     }
   ]

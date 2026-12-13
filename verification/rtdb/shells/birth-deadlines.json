@@ -2,20 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/owner/reads/fresh.rs"
-      ],
-      "require": {
-        "a birth judges a deadline's custody at its version u, never at the map's head (SHARD-v2 R60 P1 §4 D-a)": "let\\s+mut\\s+at\\s*=\\s*u;\\s*loop\\s*\\{\\s*let\\s+custody\\s*=\\s*birth_custody\\(placement,\\s*cell,\\s*at,\\s*u,\\s*&at_u,\\s*unadopted\\)\\?;[\\s\\S]*?let\\s+custody\\s*=\\s*placement\\.custody_judged\\(cell,\\s*at\\.0,\\s*u\\.0,\\s*at_u\\)",
-        "at a birth's u only a root of the owner at or below u proves its adoption (SHARD-v2 R60 P1 §4 D-a)": "roots\\.iter\\(\\)\\.filter\\(\\|root\\|\\ root\\.frontier\\ <=\\ u\\)\\.cloned\\(\\)\\.collect\\(\\);",
-        "a birth's reaction custodians are the member place's owners at u (SHARD-v2 R60 P1 §4 D-a)": "let\\s+runs\\s*=\\s*placement\\.owners_at\\(place,\\s*u\\.0\\)",
-        "at D′ a cell whose owner had not adopted its Place by C takes the giver's slots, the owner just below that Place (SHARD-v2 R60 P1 §4, owner's ruling)": "Unadopted::Giver\\s*=>\\s*at\\s*=\\s*Version\\(place\\.checked_sub\\(1\\)\\.ok_or_else\\(\\|\\|\\s*undeterminable_at\\(u\\)\\)\\?\\),",
-        "a fork refuses a cell whose owner had not adopted its Place at u, retryably (SHARD-v2 R60 P1 §4)": "Unadopted::Refuse\\s*=>\\s*\\{\\s*let\\s+refused\\s*=\\s*Anomaly::from_code\\(crate::errors::DEADLINE_HOLDER_UNADOPTED,",
-        "at D′ a holder that cannot be determined is refused retryably, never guessed (SHARD-v2 R60 P1 §4, owner's ruling)": "if\\s+unadopted\\s*==\\s*Unadopted::Giver\\s*&&\\s*custody\\.owner\\.shard\\s*!=\\s*ShardId::HOME\\s*&&\\s*custody\\.place\\.is_none\\(\\)\\s*\\{\\s*let\\s+floor\\s*=\\s*placement\\.trail_floor\\(\\);\\s*if\\s*!at_u\\.iter\\(\\)\\.any\\(\\|root\\|\\s*root\\.shard\\s*==\\s*custody\\.owner\\.shard\\s*&&\\s*root\\.frontier\\.0\\s*>\\s*floor\\)\\s*\\{\\s*return\\s+Err\\(undeterminable_at\\(u\\)[\\s\\S]*?if\\s+unadopted\\s*==\\s*Unadopted::Giver\\s*&&\\s*error\\.code\\s*==\\s*rtdb_fold_persisted::errors::PLACEMENT_TRIMMED\\s*\\{\\s*undeterminable_at\\(u\\)\\s*\\}\\s*else\\s*\\{\\s*error\\s*\\}",
-        "a birth's holder reads the database that held its stream at u (SHARD-v2 R60 P1 §4)": "let\\s+database\\s*=\\s*placement\\.database_at\\(owner\\.shard,\\s*u\\.0\\)\\.unwrap_or\\(home\\);"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/fold-persisted/src/row_deadlines.rs"
       ],
       "require": {
@@ -36,74 +22,10 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/birth_deadlines.rs"
-      ],
-      "require": {
-        "a birth's deadline holders at u take an unadopted owner's cells from its giver at D′ and refuse them at a fork (SHARD-v2 R60 P1 §4, owner's ruling)": "let\\s+custody\\s*=\\s*birth_custody\\(placement,\\s*cell,\\s*at,\\s*u,\\s*&at_u,\\s*unadopted\\)\\?;\\s*match\\s+custody\\.place\\.filter\\(\\|_\\|\\s*!custody\\.adopted\\)\\s*\\{\\s*None\\s*=>\\s*held\\.entry\\(custody\\.owner\\.shard\\)[\\s\\S]*?Unadopted::Refuse\\s*=>\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::DEADLINE_HOLDER_UNADOPTED,[\\s\\S]*?Unadopted::Giver\\s*=>\\s*work\\.push\\(\\(a,\\s*b,\\s*Version\\(place\\.checked_sub\\(1\\)",
-        "only a root at or below u proves an adoption at a birth's u (SHARD-v2 R60 P1 §4 D-a) (holders)": "let\\s+at_u:\\s*Vec<ShardRoot>\\s*=\\s*roots\\.iter\\(\\)\\.filter\\(\\|root\\|\\s*root\\.frontier\\s*<=\\s*u\\)\\.cloned\\(\\)\\.collect\\(\\);",
-        "a birth's holders are each cell's at u, judged on pieces no Place bound cuts (SHARD-v2 R60 P1 §4)": "for\\s+\\(from,\\s*to,\\s*shard\\)\\s+in\\s+owner_runs\\(placement,\\s*start,\\s*end,\\s*at\\)[\\s\\S]*?for\\s+\\(a,\\s*b\\)\\s+in\\s+split_by_places\\(placement,\\s*from,\\s*to,\\s*at\\)",
-        "a fork's deadline holders refuse an unadopted owner and D′'s take the giver (SHARD-v2 R60 P1 §4, owner's ruling)": "BirthDeadlines::at\\(&placement, root\\.catalog\\(\\)\\.shard_roots\\(\\), parent, u, Unadopted::Refuse\\)[\\s\\S]*?BirthDeadlines::at\\(&placement, &evidence, lost, u, Unadopted::Giver\\)",
-        "a reaction custody slot is held by every holder of a cell of its member place at u (SHARD-v2 R60 P1 §4)": "self\\.listings\\.iter\\(\\)\\.filter\\(\\|listing\\|\\s*listing\\.share\\.meets\\(&window\\)\\)\\.map\\(\\|listing\\|\\s*listing\\.shard\\)\\.collect\\(\\)",
-        "a row's folded deadlines at the cut are read from the listing that holds its slots, home's at Cell::Home, a holder with no catalog listing leaving its cells to the listing that owns them (SHARD-v2 R60 P1 §4)": "let\\s+from\\s*=\\s*if\\s+listing\\.home\\s*\\{\\s*Some\\(FoldFrom::Home\\)\\s*\\}\\s*else\\s*\\{\\s*owners\\.iter\\(\\)\\.position\\(\\|\\(shard,\\s*_\\)\\|\\s*\\*shard\\s*==\\s*listing\\.shard\\)\\.map\\(FoldFrom::Owner\\)\\s*\\};[\\s\\S]*?covered\\s*=\\s*covered\\.union\\(&listing\\.share\\);[\\s\\S]*?let\\s+rest\\s*=\\s*share\\.minus\\(&covered\\);\\s*if\\s*!rest\\.is_empty\\(\\)\\s*\\{",
-        "the custody a Place carried after a holder's newest reaction checkpoint is carried again from each giver at the Place, up to u (SHARD-v2 R60 P1 §4, R73)": "placement\\.changes\\(after\\.0,\\s*u\\.0\\)\\.into_iter\\(\\)\\.filter\\(\\|change\\|\\s*change\\.to\\.shard\\s*==\\s*shard\\)\\s*\\{\\s*for\\s+giver\\s+in\\s+change\\.from\\.iter\\(\\)\\.copied\\(\\)\\.filter\\(\\|giver\\|\\s*\\*giver\\s*!=\\s*shard\\)\\s*\\{[\\s\\S]*?placement\\.database_at\\(giver,\\s*change\\.version\\)",
-        "a holder whose checkpoint the trail does not reach is refused, never carried without a Place (SHARD-v2 R60 P1 §4, R73)": "Some\\(checkpoint\\)\\s*=>\\s*\\{\\s*placement\\.owner_at\\(Cell::Home,\\s*checkpoint\\.0\\)\\?;\\s*checkpoint\\s*\\}",
-        "the physical root address and digest select the folded placement version (SHARD-v2 R60 P1 §4 D-a)": "let root = crate::multi::registered_roots::RegisteredHomeRoot::open\\(catalog, registered\\)\\.await\\?;\\s*let head = crate::PlacedHead::open_catalog\\(root\\.catalog\\(\\)\\)\\?\\.ok_or_else\\([\\s\\S]*?Ok\\(Self\\(Version\\(head\\.shard_placement\\(\\)\\.version\\(\\)\\), registered\\)\\)"
-      },
-      "note": "Rebound for R104 RC-K11 G1 (scale limits rev 3 §7.1) on the SHARD-v2 lifecycle."
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/shard_placement.rs"
-      ],
-      "require": {
-        "a birth judges a giver's adoption at its u, not at the version below the Place it is asked at (SHARD-v2 R60 P1 §4, owner's ruling)": "places\\.get\\(&place\\)\\)\\.is_some_and\\(\\|recorded\\|\\s*\\*recorded\\s*<=\\s*judged\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/database_runtime/birth_deadlines.rs"
-      ],
-      "require": {
-        "a child born where owners other than home held cells at u composes its deadline state from every listing; N = 1 takes the parent's log alone (SHARD-v2 R60 P1 §4, seam D)": "let Some\\(sources\\) = sources else \\{ return Ok\\(None\\); \\};[\\s\\S]*?composition\\.compose_birth_deadlines\\(child, birth\\.image\\(\\)\\.root\\.as_ref\\(\\), &sources\\)\\.await\\.map\\(Some\\)",
-        "a row's folded deadlines at the cut are read from the catalog listing whose share holds its cell (SHARD-v2 R60 P1 §4) (runtime)": "for\\s+\\(head,\\s*share,\\s*home\\)\\s+in\\s+sources\\.folds\\(\\)\\s*\\{[\\s\\S]*?folded\\.extend\\(listed\\.into_iter\\(\\)\\.filter\\(\\|\\(row,\\s*_\\)\\|\\s*share\\.selects\\(row\\)\\s*&&\\s*selected\\(row\\)\\)\\);",
-        "each holder listing gives the slots of the cells it held at u, rewound to exactly the cut (SHARD-v2 R60 P1 §4) (runtime)": "let\\s+cells\\s*=\\s*RowSelector::Cells\\s*\\{\\s*ranges:\\s*&listing\\.share,\\s*home:\\s*listing\\.home,\\s*cell_of:\\s*&\\*cell_of\\s*\\};[\\s\\S]*?stage_fork_row_deadlines_into\\(\\s*acc,\\s*&source,\\s*roots,\\s*folded\\.clone\\(\\),\\s*cut,",
-        "each holder listing gives the custody slots of the member places it held a cell of at u, one reaction cut at the end (SHARD-v2 R60 P1 §4) (runtime)": "let\\s+holds\\s*=\\s*\\|row:\\s*&RowAddress\\|\\s*sources\\.deadlines\\.holds_reaction\\(listing\\.shard,\\s*&sources\\.locator,\\s*row\\);[\\s\\S]*?acc\\s*=\\s*target\\.stage_fork_reactions_into\\(acc,\\s*&source,\\s*roots,\\s*position,\\s*birth,\\s*filter,\\s*&RowSelector::Rows\\(&holds\\)\\)\\.await\\?;\\s*\\}\\s*target\\.finish_fork_reactions\\(acc,\\s*position\\)\\.await",
-        "a holder's custody carried by a Place above its newest reaction checkpoint is read again from each giver's checkpoint at the Place, before the holder's own (SHARD-v2 R60 P1 §4, R73) (runtime)": "for\\s+carry\\s+in\\s+sources\\.recarries\\(listing\\.shard,\\s*checkpoint\\)\\?\\s*\\{[\\s\\S]*?stage_fork_reactions_into\\(acc,\\s*&giver,\\s*giver_roots,\\s*carry\\.at,\\s*birth,\\s*filter,\\s*&RowSelector::Rows\\(&holds\\)\\)\\.await\\?;\\s*\\}\\s*if\\s+roots\\.slots\\.is_none\\(\\)\\s*\\{\\s*continue;\\s*\\}\\s*acc\\s*=\\s*target\\.stage_fork_reactions_into\\(acc,\\s*&source,\\s*roots,\\s*position,",
-        "a fork reads the placement version from the digest-pinned root of roots (SHARD-v2 R60 P1 §4 D-a) (runtime)": "(?s)async fn fork_sources.*?let retained = RegisteredRetainedRoot::require\\(store, parent, at, root\\)\\.await\\?;\\s*let placement = BirthPlacementVersion::from_root\\(home\\.catalog\\(\\), retained\\)\\.await\\?;\\s*BirthDeadlineSources::of_fork\\(home, parent, placement, cut\\).*?ForkDeadlineOrigin::Fork\\(cut\\) => fork_sources\\(\\s*storage\\.buffers\\(\\)\\.object_store\\(\\)\\.as_ref\\(\\), home, fork\\.parent, Lsn\\(fork\\.at\\), fork\\.root, cut,"
-      },
-      "note": "MOVED to the selected shard lifecycle under decision 12 and SHARD-v2 R60 P1 §4."
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/database_runtime/birth_deadlines.rs"
-      ],
-      "require": {
-        "a fork child born on a composed catalog is re-purged before its head is adopted (SHARD-v2 R60 RE5(b), P1 §4)": "if\\s+matches!\\(fork\\.cut,\\s*ForkCut::Exact\\s*\\{\\s*\\.\\.\\s*\\}\\)\\s*&&\\s*fork\\.shared\\.as_ref\\(\\)\\.is_some_and\\(\\|shared\\|\\s*shared\\.owner\\s*==\\s*child\\.0\\)\\s*\\{\\s*composition\\.repurge_composed_birth\\(child,\\s*fork,\\s*&sources\\)\\.await\\?;\\s*\\}\\s*composition\\.compose_birth_deadlines",
-        "every listing's database is a predecessor of a composed child's re-purge, over the child's own root (SHARD-v2 R60 RE5(b), P1 §4)": "for\\s+predecessor\\s+in\\s+std::iter::once\\(fork\\.parent\\)\\.chain\\(owners\\)\\s*\\{\\s*let\\s+inherited\\s*=\\s*InheritedRoot\\s*\\{\\s*predecessor,\\s*successor:\\s*child\\.0,\\s*root:\\s*fork\\.catalog_root\\(\\),\\s*root_lsn:\\s*rtdb_value::coord::Lsn\\(fork\\.at\\),\\s*keys:\\s*fork\\.parent,\\s*chain:\\s*chain\\.clone\\(\\),\\s*placed:\\s*false,\\s*\\};\\s*storage\\.repurge_inherited\\(&time,\\s*&inherited\\)\\.await\\?;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell/src/lifecycle/seats/fork.rs"
       ],
       "require": {
-        "the parent's selected lifecycle composes birth deadlines before the aligned log fallback (SHARD-v2 R60 P1 §4, seam D)": "let runtime = match held \\{[\\s\\S]*?serving\\.runtime\\(storage\\)\\.await\\?[\\s\\S]*?storage\\.runtime\\(Arc::new\\(reader\\)\\)\\.await\\?[\\s\\S]*?runtime\\.lifecycle\\.fork_deadlines\\(ForkDeadlineRequest \\{[\\s\\S]*?\\}\\)\\.await\\? \\{\\s*return Ok\\(roots\\);\\s*\\}[\\s\\S]*?target\\.stage_fork_reactions\\("
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/runtime.rs"
-      ],
-      "require": {
-        "the base lifecycle leaves birth deadlines to the parent's aligned log (SHARD-v2 R60 P1 §4, seam D)": "async fn fork_deadlines\\(&self, _: ForkDeadlineRequest<'_>\\) -> Result<Option<rtdb_log::deadline::RowDeadlineRoots>> \\{\\s*Ok\\(None\\)\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/database_runtime.rs"
-      ],
-      "require": {
-        "the selected lifecycle composes deadlines from its own opened reader": "birth_deadlines::compose\\(self\\.read\\.applied_head\\(\\)\\.await\\?, request\\)\\.await"
+        "the base lifecycle leaves birth deadlines to the parent's aligned log (SHARD-v2 R60 P1 §4, seam D)": "let parent_log = self\\.log\\(parent\\);\\s*let observed = parent_log\\.head\\(\\)\\.await\\.map_err\\(log_error\\)\\?;\\s*let Some\\(slots\\) = parent_log\\.retained_deadline_slots\\(&observed\\)"
       }
     }
   ]

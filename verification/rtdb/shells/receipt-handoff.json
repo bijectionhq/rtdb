@@ -12,14 +12,6 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/outcome.rs"
-      ],
-      "require": {
-        "the receipt flag is not encoded, so every record a log holds decodes it clear": "request:\\s*Some\\(CanonicalRequest\\(required\\(message\\.request,\\s*\"a record's canonical request\"\\)\\?\\)\\),\\s*adapter_frame:\\s*message\\.adapter_frame,\\s*receipt_elsewhere:\\s*false,\\s*foreign_deadlines:\\s*Default::default\\(\\),\\s*kept_owner:\\s*None,\\s*appended:\\s*super::entry::MetadataSections::of_owner_share\\(message\\.text_erase,\\s*message\\.row_addresses\\)\\?,"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/proto/outcome.proto"
       ],
       "forbid": {
@@ -36,26 +28,18 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/replay.rs"
-      ],
-      "require": {
-        "a replay of an Adopted tail restricts each transaction to the cells home owns by the placement at the fold": "let\\s+placement\\s*=\\s*head\\.meta\\.shard_placement\\(\\)\\.clone\\(\\);\\s*let\\s+retained\\s*=\\s*tx\\.retaining_places_and_routers\\(&head,\\s*&rtdb_tx::transact::OwnedBy\\s*\\{\\s*placement:\\s*&placement,\\s*shard:\\s*ShardId::HOME\\s*\\},\\s*rtdb_tx::typed::placer::declared_place\\)\\?;\\s*prefix\\.apply_copied\\(at,\\s*TransactionRecord::Tx\\(retained\\)\\)\\.await\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/writer/adoption.rs"
-      ],
-      "require": {
-        "a live receiver restricts each adopted transaction to the cells it owns by the placement at the fold": "let\\s+own\\s*=\\s*self\\.shard;\\s*let\\s+retained\\s*=\\s*tx\\.retaining_places_and_routers\\(&head,\\s*&OwnedBy\\s*\\{\\s*placement:\\s*&placement,\\s*shard:\\s*own\\s*\\},\\s*self\\.typed_places\\)\\?;\\s*self\\.pipeline\\.durable_mut\\(\\)\\.apply_prefetched\\(&self\\.buffers,\\s*at\\.0,\\s*TransactionRecord::Tx\\(retained\\)\\)\\.await\\?;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/**/*.rs"
       ],
       "forbid": {
         "a constructor that sets the receipt flag": "receipt_elsewhere:\\s*true"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/outcome.rs"
+      ],
+      "require": {
+        "the receipt flag is not encoded, so every record a log holds decodes it clear": "request: Some\\(CanonicalRequest\\(required\\(message\\.request, \"a record\\x27s canonical request\"\\)\\?\\)\\),\\s*adapter_frame: message\\.adapter_frame,\\s*receipt_elsewhere: false, foreign_deadlines: Default::default\\(\\), kept_owner: None,\\s*appended: None,"
       }
     }
   ]

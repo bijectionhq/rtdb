@@ -10,13 +10,11 @@ pub use family_member::{
 };
 pub use work_gate::WriterWorkGate;
 
-use rtdb_shard::CapturedPlacement as _;
 use rtdb_typed::{filter::WitnessSelection, summary_witness::SummaryWitness};
 use std::future::Future;
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::{
     coord::{Cut as Basis, TimedCut as Cut, Version},
     error::{Anomaly, Result},
@@ -36,7 +34,6 @@ use crate::{
     read_progress::{AppliedProgress, FeedActivity, FeedAdvance, FeedFamilyBasis, FeedTouch, FeedWatch, InflightBasis},
     read_selector::{ReadPoint, ReadSelector},
     read_tokens::ReadTokens,
-    sharded_read,
     transaction::{AnchorRouter, OrderedReceipt, OrderedTransaction},
 };
 use work_gate::{GateEntry, WritePermit, closing_anomaly};
@@ -112,7 +109,6 @@ impl crate::delivery::PlaintextReleaseCheck for SpeculativeReadRelease {
     }
 }
 
-const SHARD_READ_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 
 #[derive(Clone, Copy)]
 enum TypedCut {
@@ -125,55 +121,17 @@ enum TypedCut {
     /// One exact position a followed replica answers once it has applied it.
     ExactApplied(MinCut),
     /// A head cut home certified on its database-wide version line.
-    Certified(MinCut),
 }
 
 /// One version of the database line for all witnesses on a feed page.
 pub struct AdapterWitnessHead {
     head: CapturedHead,
     cut: Cut,
-    placed: Option<PlacedWitnessCut>,
 }
 
-struct PlacedWitnessCut {
-    reads: rtdb_shard::ShardReads,
-    source: rtdb_shard::SectionSource,
-    _home: rtdb_shard::PinnedCut,
-}
 
-impl PlacedWitnessCut {
-    async fn pin_membership_union(
-        &self, witness: &rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>,
-        locate: &(dyn Fn(&TableRef, &[u8]) -> rtdb_value::id::Place + Sync), registry: &mut dyn rtdb_shard::RegistryAdmission,
-        cut: Cut, report: &rtdb_typed::read::ReadReport,
-    ) -> Result<rtdb_shard::PinnedCut> {
-        let at = cut.basis.version();
-        let since = witness.cut().basis.position().min(at.0);
-        let data = witness.selection().table.table_ref();
-        let registry_places = witness.footprint().memberships()
-            .map(|membership| locate(&membership.section.table, &membership.place)).collect();
-        let registry_pin = self.reads.pin_cut_for(&registry_places, at).await?;
-        let mut owners: BTreeSet<_> = registry_pin.shards().collect();
-        let mut discovery = vec![registry_pin];
-        for membership in witness.footprint().memberships() {
-            let pin = self.reads.pin_cut_for_membership(
-                &self.source, &data, &witness.selection().places, Some(membership), locate, &mut *registry, since, at, report,
-            ).await?;
-            if pin.time(&self.source).await? != cut.system_time { return Err(missing_witness_owner()); }
-            owners.extend(pin.shards());
-            discovery.push(pin);
-        }
-        let pin = self.reads.pin_cut(&owners, at).await?;
-        pin.require_held()?;
-        drop(discovery);
-        Ok(pin)
-    }
-}
 
 impl AdapterWitnessHead {
-    pub fn placed_from(&self) -> Option<u64> {
-        self.head.placed_from()
-    }
 
     pub fn cut(&self) -> Cut { self.cut }
 
@@ -324,15 +282,13 @@ impl HostedDatabase {
             cancellation.run_until_cancelled(async {
                 let admission = self.handle.admit_replica_read(Some(at)).await?;
                 let admission = &admission;
-                let ((interest, _owner_pin), delivery) = self.handle.protected_answer(Arc::clone(&self.memory), admission,
+                let (interest, delivery) = self.handle.protected_answer(Arc::clone(&self.memory), admission,
                     self.handle.current_head(), None, None, |head, read_ctx| async move {
                         let storage = self.storage.with_read_context(&read_ctx);
                         let cut = crate::ordered_reads::adapter_read_cut(&head, &storage, Some(at)).await?;
                         admission.require_cut(cut.basis.position())?;
-                        let owners = if !head.fold().meta.placed() { None }
-                            else { self.handle.shard_reads_under(admission).await? };
                         crate::feeds::capture_indexed_interest(&head, &storage, cut, scope,
-                            owners.as_ref().map(|reads| (reads, admission)), selection, positioned, now, report).await
+                            selection, positioned, now, report).await
                     }).await?;
                 let _grant = delivery.grant().await?;
                 Ok(interest)
@@ -593,15 +549,6 @@ impl HostedDatabase {
         self.serve(async {
             request.require_limit()?;
             let request = &request;
-            if let Some(reads) = self.handle.shard_reads().await? {
-                let reads = &reads;
-                // SHARD-v2 §3: home writes its backstop Mark while this feed is registered; a feed that cannot reach home
-                // is no worse off than one unregistered, which still asks for a Mark on demand.
-                let _registered = reads.attach().await.ok();
-                let watch = async move { self.watch_applied().await.with_shards(reads.readers.values().cloned()) };
-                return request.poll_attachment(watch, || self.runtime_now(), cancellation, interrupted,
-                    || async move { self.merged_changes(reads, request, storage, scope).await }).await;
-            }
             request.poll_attachment(self.watch_applied(), || self.runtime_now(), cancellation, interrupted, || async move {
                 let head = self.admitted_feed_head().await?;
                 let page = change_page(self.change_source_with(&head, storage), request, scope).await?;
@@ -611,20 +558,6 @@ impl HostedDatabase {
         }).await
     }
 
-    /// A page of the feed of a database this node writes across shards (SHARD-v1 §4): every shard's stream read at one
-    /// version `v_r`, home's first, each contributing above the version it was born at, merged by version under
-    /// version cursors, which resume across a split and a merge alike.
-    async fn merged_changes(
-        &self, reads: &sharded_read::ShardReads, request: &Changes, storage: &DatabaseFiles, scope: &ReaderScope,
-    ) -> Result<ChangePage> {
-        let fresh = reads.fresh(&reads.every_shard(), None).await?;
-        let heads: Vec<(u64, CapturedHead)> = fresh.heads.into_iter()
-            .map(|part| (reads.born(part.shard).0, CapturedHead::from(part.head))).collect();
-        let streams: Vec<StreamFeed<'_>> = heads.iter()
-            .map(|(born, head)| StreamFeed { source: self.change_source_with(head, storage), born: *born, complete: fresh.version.0 })
-            .collect();
-        merged_change_page(&streams, request, scope, |after, through| reads.placement.changes(after, through)).await
-    }
 
 }
 
@@ -666,20 +599,7 @@ impl HostedDatabase {
         require_scope(scope)?;
         self.serve(async {
             let progress = self.watch_applied().await;
-            if let Some(reads) = self.handle.shard_reads().await? {
-                let home = reads.readers.get(&ShardId::HOME).ok_or_else(|| Anomaly::from_code(
-                    rtdb_writer::errors::INCOMPLETE, "Home is not serving named global changes"))?;
-                let progress = progress.with_shards([home.clone()]);
-                let admission = self.handle.admit_replica_read(None).await?;
-                let floor = Version(admission.floor_in_force().unwrap_or(0));
-                let page = home.named_global_changes(keys, floor, after).await?;
-                return Ok((page, progress));
-            }
             let head = self.linearizable_head().await?;
-            // If placement started during head capture, reopen through the Home stream publication.
-            if head.fold().meta.placed() {
-                return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "Home placement changed during the subscription read"));
-            }
             let admission = self.handle.admit_replica_read(None).await?;
             let birth = head.fold().meta.inherited_birth_version().unwrap_or_default();
             let floor = Version(admission.floor_in_force().unwrap_or(0)).max(birth);
@@ -736,15 +656,8 @@ impl HostedDatabase {
                         let storage = self.storage.with_read_context(&read_ctx);
                         let cut = crate::ordered_reads::adapter_read_cut(&head, &storage, at).await?;
                         admission.require_cut(cut.basis.position())?;
-                        // R77 at N > 1: a placed database's census is read across every owner under one pinned cut, each page of a
-                        // census under a named hold (R81) at a fresh one.
-                        let owners = if !head.fold().meta.placed() {
-                            None
-                        } else {
-                            self.handle.shard_reads().await?
-                        };
                         crate::place_census::page(&head, &storage, &self.tokens, scope, request.table,
-                            cut, cursor, request.limit, request.hold, owners.as_ref(), report).await
+                            cut, cursor, request.limit, request.hold, report).await
                     }).await?;
                 Ok((page, delivery as Arc<dyn crate::feeds::AdapterReadDelivery>))
             }).await.ok_or_else(interrupted)?
@@ -777,7 +690,7 @@ impl HostedDatabase {
                 if basis.database_id() != self.database_id() {
                     return Err(Anomaly::from_code(rtdb_fold_persisted::errors::FOREIGN_BASIS, "The read index belongs to another database"));
                 }
-                TypedCut::Certified(min_cut)
+                TypedCut::ExactApplied(min_cut)
             }
         };
         self.typed_read(queries, &[], at, evidence, authority.into(), cancellation, work.into()).await
@@ -808,7 +721,7 @@ impl HostedDatabase {
                     let storage = self.storage.with_read_context(&read_ctx);
                     let cut = crate::ordered_reads::adapter_read_cut(&head, &storage, None).await?;
                     let register = head.census_register().clone();
-                    let rows = crate::feeds::read_typed_at(&head, &storage, &queries, cut, register, scope, None, false, None, work).await;
+                    let rows = crate::feeds::read_typed_at(&head, &storage, &queries, cut, register, scope, false, None, work).await;
                     if rows.is_err() && work.enabled()
                         && let Err(error) = self.handle.check_current_family(&InflightBasis::of(head.as_ref()), Some(work)).await
                     {
@@ -835,22 +748,13 @@ impl HostedDatabase {
         let work = &work;
         self.serve(async {
             let (rows, view) = cancellation.run_until_cancelled(async {
-                let at = if matches!(at, TypedCut::Head)
-                    && let Some(reads) = self.handle.shard_reads().await?.filter(|reads| reads.placement.first_place() > 0)
-                {
-                    let version = self.handle.mark_rounds.certify_for(&reads, authority.mark_principal).await?;
-                    let until = self.monotonic.now().saturating_add(SHARD_READ_WAIT);
-                    TypedCut::Certified(MinCut { position: version.0, until })
-                } else {
-                    at
-                };
                 let admission = match at {
                     TypedCut::Head => {
                         self.handle.confirm_head_read().await?;
                         self.handle.admit_replica_read(None).await?
                     }
                     TypedCut::Exact(position) => self.handle.admit_replica_read(Some(position)).await?,
-                    TypedCut::AtLeast(min_cut) | TypedCut::ExactApplied(min_cut) | TypedCut::Certified(min_cut) => {
+                    TypedCut::AtLeast(min_cut) | TypedCut::ExactApplied(min_cut) => {
                         let admission = self.handle.admit_replica_read(Some(min_cut.position)).await?;
                         self.handle.admitted_head(min_cut.position, min_cut.until).await?;
                         admission
@@ -862,7 +766,7 @@ impl HostedDatabase {
                     let storage = self.storage.with_read_context(&read_ctx);
                     let exact = match at {
                         TypedCut::Head => None,
-                        TypedCut::Exact(position) | TypedCut::ExactApplied(MinCut { position, .. }) | TypedCut::Certified(MinCut { position, .. }) => Some(position),
+                        TypedCut::Exact(position) | TypedCut::ExactApplied(MinCut { position, .. }) => Some(position),
                         TypedCut::AtLeast(min_cut) => {
                             min_cut.admits(&head)?;
                             None
@@ -875,33 +779,16 @@ impl HostedDatabase {
                     };
                     let position = cut.basis.position();
                     admission.require_cut(position)?;
-                    let placed_from = head.placed_from();
-                    let certified = placed_from.is_some_and(|first| position >= first)
-                        && (strict_scan || evidence != AdapterReadEvidence::None);
-                    let needs_shards = !strict_scan && head.fold().meta.placed() && queries.iter().any(|query| {
-                        query.predicate.has_membership() || rtdb_typed::read::is_ranked_query(query)
-                            || (query.predicate.table.is_legal_hold() && rtdb_typed::read::query_unit(query).is_some())
-                            || !head.row_iids(&query.predicate.table.table_ref()).class().is_home()
-                    });
                     let required = || Anomaly::from_code(rtdb_history::errors::CERTIFICATE_REQUIRED, "The selected cut has no verifying certificate")
                         .with_context("cut", position.into());
-                    let mut shard_reads = if needs_shards || certified {
-                        self.handle.shard_reads_under(admission).await?
-                    } else { None };
-                    if strict_scan && certified {
-                        let reads = shard_reads.as_ref().ok_or_else(required)?;
-                        self.handle.mark_rounds.mark_for(reads, cut.basis.version(), authority.mark_principal).await?;
-                        shard_reads = Some(self.handle.shard_reads_under(admission).await?.ok_or_else(required)?);
-                    }
-                    let shard_read = shard_reads.as_ref().map(|reads| (reads, admission));
                     let rows = if strict_scan {
                         if position == 0 { return Err(required()); }
                         crate::feeds::read_strict_scan_at(
-                            &head, &storage, &queries[0], cut, register, authority.scope, shard_read, work,
+                            &head, &storage, &queries[0], cut, register, authority.scope, work,
                         ).await
                     } else {
                         read_typed_at(
-                            &head, &storage, &queries, cut, register, authority.scope, shard_read, true, Some(&self.tokens), work,
+                            &head, &storage, &queries, cut, register, authority.scope, true, Some(&self.tokens), work,
                         ).await
                     };
                     if rows.is_err() && work.enabled()
@@ -911,45 +798,8 @@ impl HostedDatabase {
                         return Err(error);
                     }
                     let mut rows = rows?;
-                    rows.placed_from = placed_from;
                     let position = rows.cut.basis.position();
-                    if certified {
-                        let version = rows.cut.basis.version();
-                        if !strict_scan {
-                            let reads = shard_reads.as_ref().ok_or_else(required)?;
-                            self.handle.mark_rounds.mark_for(reads, version, authority.mark_principal).await?;
-                            shard_reads = self.handle.shard_reads_under(admission).await?;
-                            rows.read_bindings = crate::feeds::certificate_bindings(&head, &queries, rows.cut)?;
-                        }
-                        let reads = shard_reads.as_ref().ok_or_else(required)?;
-                        let (tables, windows) = rtdb_typed::read::ReadBinding::coverage(&rows.read_bindings);
-                        let selection = rtdb_history::certificate::Selection { tables, windows };
-                        let kind = match at {
-                            TypedCut::Exact(_) | TypedCut::ExactApplied(_)
-                                if rtdb_typed::read::ReadBinding::all_cell_bound(&rows.read_bindings) =>
-                                rtdb_history::certificate::ReadKind::Pinned,
-                            TypedCut::Exact(_) | TypedCut::ExactApplied(_) => rtdb_history::certificate::ReadKind::Exact,
-                            _ => rtdb_history::certificate::ReadKind::Head,
-                        };
-                        let database = uuid::Uuid::from_bytes(self.handle.database_id());
-                        let incarnation = head.placement_view().incarnation_position();
-                        let scanned = rows.scan.as_ref().map(|scan| scan.window);
-                        let certificate = reads.authenticated_evidence(database, version, &selection, &kind, scanned, incarnation).await
-                            .map_err(|error| {
-                                tracing::debug!(%error, "The admitted placed cut has no verifying certificate");
-                                required()
-                            })?;
-                        if queries.is_empty() && kind == rtdb_history::certificate::ReadKind::Head {
-                            rows.ack_roster = Some(reads.ack_roster_evidence(&certificate)?);
-                        }
-                        if !globals.is_empty() {
-                            let home = reads.pin_cut(&BTreeSet::from([ShardId::HOME]), version).await?;
-                            home.require_held()?;
-                            let held = home.part(ShardId::HOME).ok_or_else(required)?;
-                            rows.global_generations = Some(global_generations_at(&held.head().meta, rows.cut, globals));
-                        }
-                        rows.certificate = Some(certificate);
-                    } else if position != 0 && (strict_scan || evidence != AdapterReadEvidence::None) {
+                    if position != 0 && (strict_scan || evidence != AdapterReadEvidence::None) {
                         let exact = self.handle.adapter_cut_evidence(position).await?
                             .ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::CUT_UNSEALABLE, "The cut's Exact frame is unavailable")
                                 .with_context("position", position.into()))?;
@@ -961,7 +811,7 @@ impl HostedDatabase {
                         rows.exact_seal = Some(exact.witness);
                         rows.frame = Some(exact.frame);
                     }
-                    if !certified && !globals.is_empty() {
+                    if !globals.is_empty() {
                         rows.global_generations = Some(global_generations_at(&head.fold().meta, rows.cut, globals));
                     }
                     Ok::<_, Anomaly>(rows)
@@ -973,49 +823,11 @@ impl HostedDatabase {
 
     /// Certifies a pool reader at the current home, retaining the single-log read index for a Never database.
     pub async fn adapter_read_index(
-        &self, scope: Option<rtdb_typed::read::ReadIndexScope>, principal: Option<[u8; 32]>,
+        &self, scope: Option<rtdb_typed::read::ReadIndexScope>, _principal: Option<[u8; 32]>,
     ) -> Result<rtdb_value::coord::Cut> {
-        self.serve(async {
-            let reads = self.handle.shard_reads().await?;
-            match reads.filter(|reads| reads.placement.first_place() > 0) {
-                Some(reads) => {
-                    let (epoch, pool) = match scope.as_ref() {
-                        Some(scope) => (scope.epoch.0, scope.pool.as_deref()),
-                        None => (self.handle.adapter_writer().await?.epoch, None),
-                    };
-                    self.handle.adapter_scope(epoch, pool).await?;
-                    let version = self.handle.mark_rounds.certify_for(&reads, principal).await?;
-                    self.handle.adapter_scope(epoch, pool).await?;
-                    Ok(rtdb_value::coord::Cut::new(self.database_id, version.0))
-                }
-                None => self.handle.certify_read_index(scope).await.map(rtdb_writer::ReadIndex::basis),
-            }
-        }).await
+        self.serve(self.handle.certify_read_index(scope)).await.map(rtdb_writer::ReadIndex::basis)
     }
 
-    /// Authenticates an admitted adapter cut under home's durable Mark, carried opaque to the transport edge.
-    pub async fn adapter_evidence(
-        &self, position: u64, selection: &rtdb_history::certificate::Selection, kind: &rtdb_history::certificate::ReadKind,
-        principal: Option<[u8; 32]>,
-    ) -> Result<rtdb_history::evidence::PlacedEvidence> {
-        self.serve(async {
-            let admission = self.handle.admit_replica_read(Some(position)).await?;
-            let version = rtdb_value::coord::Version(position);
-            let required = || Anomaly::from_code(rtdb_history::errors::CERTIFICATE_REQUIRED, "The selected placed cut has no verifying certificate")
-                .with_context("cut", position.into());
-            let mut reads = self.handle.shard_reads_under(&admission).await?.ok_or_else(required)?;
-            if reads.placement.mark_w().unwrap_or(0) < position {
-                self.handle.mark_rounds.mark_for(&reads, version, principal).await?;
-                reads = self.handle.shard_reads_under(&admission).await?.ok_or_else(required)?;
-            }
-            let incarnation = reads.placement.incarnation_position();
-            reads.authenticated_evidence(uuid::Uuid::from_bytes(self.handle.database_id()), version, selection, kind, None, incarnation).await
-                .map_err(|error| {
-                    tracing::debug!(%error, "The adapter cut has no verifying certificate");
-                    required()
-                })
-        }).await
-    }
 
     /// The retained Exact anchor used by a single-log adapter reply.
     pub async fn adapter_cut_frame(&self, position: u64) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>> {
@@ -1029,10 +841,6 @@ impl HostedDatabase {
     ) -> Result<crate::feeds::AdapterChanges> {
         self.serve(async {
             let head = self.current_head().await?;
-            // The changes of a table placed across shards lie at its owners: the feed merges every owner's by version.
-            if head.fold().meta.placed() && !head.row_iids(&request.table).class().is_home() {
-                return self.merged_adapter_changes(&request, &head).await;
-            }
             let admission = self.handle.admit_replica_read(None).await?;
             let head = admission.mask(&head);
             let page = crate::feeds::read_adapter_changes_from_floor(
@@ -1080,17 +888,7 @@ impl HostedDatabase {
     pub async fn reaction_lane_for_firing(
         &self, firing: rtdb_typed::submit::reaction::ReactionFiring, principal: rtdb_value::hash::Digest,
     ) -> Result<rtdb_typed::submit::reaction::ReactionLaneLookup<rtdb_typed::changes::WriterChangeCursor>> {
-        self.serve(async {
-            let head = self.current_head().await?;
-            if head.placed_from().is_none() {
-                return self.handle.writes.reaction_lane_for_firing(firing, principal).await;
-            }
-            let readers = async || self.handle.shard_reads().await?.ok_or_else(|| Anomaly::from_code(
-                rtdb_history::errors::CERTIFICATE_REQUIRED, "A placed reaction lane requires certified owner readers",
-            ));
-            let reads = readers().await?;
-            reads.reaction_lane_for_firing(&self.handle.mark_rounds, &firing, principal, readers).await
-        }).await
+        self.serve(self.handle.writes.reaction_lane_for_firing(firing, principal)).await
     }
 
     /// Checks the current signed-history enrollment for a standalone declared-column filter.
@@ -1115,75 +913,6 @@ impl HostedDatabase {
         }).await
     }
 
-    /// The typed change feed of a table placed across shards (SHARD-v2): every shard's stream read complete through one
-    /// version (home's Mark, V5'), with touches read from their original owners or from the current custodians of carried
-    /// history, merged by version, and the placement changes of the window beside them.
-    async fn merged_adapter_changes(&self, request: &crate::feeds::AdapterChangesRequest, home: &CapturedHead) -> Result<crate::feeds::AdapterChanges> {
-        use rtdb_format::log_record::shard::ShardId;
-        let reads = self.handle.shard_reads().await?.ok_or_else(|| Anomaly::from_code(
-            rtdb_writer::errors::INCOMPLETE, "No reader of every shard runs on this node for the feed of a placed table",
-        ))?;
-        // SHARD-v2 section 3: home writes its backstop Mark while a feed is registered, as the SQL feed asks.
-        let _registered = reads.attach().await.ok();
-        let admission = self.handle.admit_replica_read(None).await?;
-        let row_iids = home.row_iids(&request.table);
-        // SHARD-v2 R58: a feed over explicit places is bounded by those places' owners alone, and an idle owner advances by
-        // observation: it is complete through the newest durable Mark once home's accounting lists no grant of it unframed
-        // (V5'), with nothing written. A feed over keys, or of the whole table, follows every shard as before.
-        let selected: Option<std::collections::BTreeSet<rtdb_value::id::Place>> = rtdb_value::place::places_of_ranges(&request.ranges)
-            .map(|names| names.into_iter().map(|name| row_iids.place(&rtdb_value::id::EntityId::Binary(name))).collect());
-        let after = rtdb_value::coord::Version(request.after);
-        let window_end = rtdb_value::coord::Version(reads.placement.version().max(request.after));
-        let mut scope = reads.owners_of_places(selected.as_ref(), after, window_end)?;
-        if selected.is_none() {
-            for change in reads.placement.changes(after.0, window_end.0) {
-                scope.extend(change.from);
-            }
-        }
-        let carried: BTreeSet<_> = scope.iter().copied()
-            .filter(|giver| !reads.readers.contains_key(giver) && reads.history_carried(*giver))
-            .collect();
-        let scoped = scope != reads.every_shard();
-        let basis = if scoped { reads.placement.mark_w().map(rtdb_value::coord::Version) } else { None };
-        let through_all = reads.fresh(&scope, basis).await?;
-        let mut heads = Vec::with_capacity(through_all.heads.len());
-        for part in through_all.heads {
-            let head = CapturedHead::from(part.head);
-            // SHARD-v2 R52: every owner, home included, reads under this read's committed family mask, never a resolution.
-            let head = admission.admit_owner(&head);
-            heads.push((part.shard, head));
-        }
-        let owners: Vec<_> = heads.iter().map(|(shard, head)| crate::feeds::OwnerFeed { shard: *shard, head }).collect();
-        // Home's own head holds the restores and the floor, read as home published it where home is not an owner of the feed.
-        let home_head = match heads.iter().find(|(shard, _)| *shard == ShardId::HOME) {
-            Some((_, head)) => head.clone(),
-            None => admission.mask(home),
-        };
-        let line = HomeLine { reads: &reads };
-        let owns = |shard: ShardId, touch: &crate::feeds::AdapterTouch| -> Result<bool> {
-            // A touch of no place (a range erase named by no key) is home's alone.
-            let Some((name, _)) = rtdb_value::place::split_key(&touch.key) else { return Ok(shard == ShardId::HOME) };
-            // Row-scoped (SHARD-v2 R57): the touch belongs to one cell. When its original owner retired, the current
-            // owner serves the adopted copy at the original position, even on a page ending before the handoff.
-            let locality = rtdb_value::id::EntityId::Binary(name.to_vec());
-            let cell = row_iids.cell(&rtdb_value::id::EntityId::Binary(touch.key.clone()), Some(&locality)).ok_or_else(|| {
-                Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_LOCALITY, "A touch of a placed table names no row place")
-            })?;
-            let original = reads.owner_at(cell, rtdb_value::coord::Version(touch.at))?.shard;
-            let owner = if carried.contains(&original) {
-                reads.owner_at(cell, window_end)?.shard
-            } else {
-                original
-            };
-            Ok(owner == shard)
-        };
-        let page = crate::feeds::read_adapter_changes_merged(
-            &home_head, &owners, scoped.then_some(&line as &dyn crate::feeds::LineClock), &self.storage, request, through_all.version.0, owns,
-            &reads.placement.view(), admission.floor_in_force().unwrap_or(0),
-        ).await?;
-        self.handle.require_current_family(&InflightBasis::of(&home_head)).await?;
-        Ok(page)
-    }
 
     pub async fn live_feed_hold(&self, name: &str, after: u64) -> Result<rtdb_index::witness::PlaceCensusHold> {
         self.serve(async {
@@ -1200,28 +929,14 @@ impl HostedDatabase {
     pub async fn adapter_witness_head(&self) -> Result<AdapterWitnessHead> {
         self.serve(async {
             let head = self.admitted_feed_head().await?;
-            if !head.fold().meta.placed() {
-                return Ok(AdapterWitnessHead { cut: head.cut(), head, placed: None });
-            }
-            let reads = self.handle.shard_reads().await?.ok_or_else(missing_witness_owner)?;
-            let at = reads.readers.get(&ShardId::HOME).ok_or_else(missing_witness_owner)?.certify_cut().await?;
-            let source = rtdb_shard::SectionSource::new(
-                Arc::clone(self.storage.engine_files()), Arc::clone(self.storage.engine_files().read_memory()),
-            );
-            let home = reads.pin_cut(&BTreeSet::from([ShardId::HOME]), at).await?;
-            home.require_held()?;
-            let head = CapturedHead::from(home.part(ShardId::HOME).ok_or_else(missing_witness_owner)?.head().clone());
-            let cut = Cut { basis: Basis::new(head.cut().basis.database_id(), at.0), system_time: home.time(&source).await? };
-            Ok(AdapterWitnessHead { head, cut, placed: Some(PlacedWitnessCut { reads, source, _home: home }) })
+            Ok(AdapterWitnessHead { cut: head.cut(), head })
         }).await
     }
 
     pub async fn adapter_changes_progress(
         &self, observed: &AdapterWitnessHead, after: u64, include_after: bool, through: Option<u64>,
     ) -> Result<crate::feeds::AdapterChanges> {
-        let line = observed.placed.as_ref().map(|placed| (placed as &dyn crate::feeds::LineClock, observed.cut));
-        let floor = observed.placed.as_ref().and_then(|placed| placed.reads.floor_in_force()).map_or(0, |floor| floor.position);
-        self.serve(crate::feeds::read_adapter_progress(&observed.head, &self.storage, after, include_after, through, floor, line)).await
+        self.serve(crate::feeds::read_adapter_progress(&observed.head, &self.storage, after, include_after, through, 0, None)).await
     }
 
     /// One activity window at the same judged cut, before selecting which witnesses to evaluate.
@@ -1231,14 +946,7 @@ impl HostedDatabase {
         let mut activity = FeedActivity::default();
         let through = observed.cut.basis.position();
         if through <= after { return activity; }
-        let mut heads = vec![observed.head.state().clone()];
-        if let Some(placed) = &observed.placed {
-            match placed.reads.fresh(&placed.reads.every_shard(), Some(Version(through))).await {
-                Ok(fresh) => heads.extend(fresh.heads.into_iter().filter(|part| part.shard != ShardId::HOME).map(|part| part.head)),
-                Err(_) => activity.require_judgment(),
-            }
-        }
-        for head in heads {
+        for head in [observed.head.state().clone()] {
             activity.add_applied(&head, after, through);
             if activity.is_uncertain() { break; }
             if router_rows_changed(&head, after) {
@@ -1263,49 +971,10 @@ impl HostedDatabase {
     ) -> Result<(rtdb_tx::transact::LiveWitness, Option<u64>)> {
         self.serve(async {
             let head = &observed.head;
-            let mut memberships = witness.footprint().memberships().peekable();
-            // R86: named and dynamic places require every owner at the judged cut.
-            let requires_owners = memberships.peek().is_some() || !witness.selection().places.is_empty()
-                || !witness.selection().families.is_empty();
-            let Some(placed) = observed.placed.as_ref().filter(|_| requires_owners) else {
-                let dependency = head.owner_read_evidence().edep_at(observed.cut.basis.version())?;
-                if observed.placed.is_some() {
-                    report.observe_placed_edep(dependency)?;
-                } else {
-                    report.observe_cover(dependency)?;
-                }
-                let judged = head.live_witness(&self.storage, witness, scope, now).await?;
-                return Ok((judged, dependency));
-            };
-            witness.check_context(observed.cut.basis.database_id(), observed.incarnation(), scope)?;
-            let tables: Vec<_> = std::iter::once(witness.selection().table.table_ref())
-                .chain(memberships.map(|membership| membership.section.table.clone())).collect();
-            let locate = |table: &TableRef, name: &[u8]| head.row_iids(table).place(&EntityId::Binary(name.to_vec()));
-            // The registry's reader scope applies while the witness's members are discovered (ix-placeset).
-            let mut budget = self.storage.read_budget()?;
-            let definitions = crate::feeds::registry_definitions(head, &self.storage, observed.cut, &mut budget).await?;
-            let mut registry = crate::feeds::ScopedRegistry {
-                storage: &self.storage, scope, definitions: &definitions, cut: observed.cut, budget: &mut budget,
-            };
-            let pin = if witness.selection().families.is_empty() && witness.footprint().memberships().nth(1).is_some() {
-                placed.pin_membership_union(witness, &locate, &mut registry, observed.cut, report).await?
-            } else {
-                placed.reads.pin_cut_for_witness(&placed.source, witness, &locate, &mut registry, observed.cut.basis.version(), report).await?
-            };
-            if pin.time(&placed.source).await? != observed.cut.system_time {
-                return Err(missing_witness_owner());
-            }
-            for part in pin.parts() {
-                let part = part.head();
-                let cut = Cut { basis: Basis::new(part.cut().basis.database_id(), pin.version().0), ..observed.cut };
-                rtdb_fold_persisted::read::check_erasure_pending(part, cut, &tables).await?;
-            }
-            // R86: clock-only expiry across owners is judged at the caller's admitted instant where no newer commit advanced the
-            // pinned line past it.
-            let judged = placed.reads.live_witness_at(&pin, &placed.source, witness, scope, &locate, now).await?;
-            self.handle.require_current_family(&InflightBasis::of(head)).await?;
-            report.observe_placed_edep(pin.erasure_dependency()?)?;
-            Ok((judged, report.evidence().cover))
+            let dependency = head.owner_read_evidence().edep_at(observed.cut.basis.version())?;
+            report.observe_cover(dependency)?;
+            let judged = head.live_witness(&self.storage, witness, scope, now).await?;
+            Ok((judged, dependency))
         }).await
     }
 
@@ -1341,24 +1010,14 @@ impl HostedDatabase {
     /// Waits for a watched applied touch, a progress boundary, or a new ancestor mask.
     pub async fn adapter_wait_applied(
         &self, observed: u64, witnessed: Option<u64>, through: Option<u64>, watch: &FeedWatch,
-        require_control_progress: bool, family: Option<&FeedFamilyBasis>, cancellation: &CancellationToken,
+        family: Option<&FeedFamilyBasis>, cancellation: &CancellationToken,
     ) -> Result<FeedAdvance> {
         cancellation.run_until_cancelled(async {
             let opening = self.current_head().await?;
-            let placed = watch.has_placed_table(opening.state());
-            let shards = if placed || witnessed.is_some() { self.handle.shard_reads().await? } else { None };
-            let _registered = match &shards {
-                Some(reads) => Some(reads.attach().await?),
-                None => None,
-            };
             let mut applied = self.handle.watch_applied().await;
-            if let Some(reads) = &shards {
-                applied = applied.with_shards(reads.readers.values().cloned());
-            }
-            let control_progress = require_control_progress || watch.control_progress;
+            let control_progress = watch.control_progress;
             let watch = watch.applied(opening.state());
             let mut scanned = observed.min(witnessed.unwrap_or(observed));
-            let mut owners = std::collections::BTreeMap::new();
             loop {
                 applied.mark_seen();
                 if let Some(basis) = family && self.adapter_feed_family_advanced(basis).await? {
@@ -1372,7 +1031,6 @@ impl HostedDatabase {
                         || head.raised_floor().is_some_and(|floor| observed < floor.position)
                         || fold.meta.restores().last().is_some_and(|restore| restore.at > observed)
                         || fold.meta.routing_generation().unwrap_or_default() > observed
-                        || (placed && shards.is_none())
                 ) {
                     return Ok(FeedAdvance::Applied);
                 }
@@ -1380,22 +1038,6 @@ impl HostedDatabase {
                     return Ok(FeedAdvance::Applied);
                 }
                 scanned = scanned.max(local);
-                if let Some(reads) = &shards {
-                    let mark = fold.meta.placement_view().mark_w().unwrap_or(local);
-                    for (&shard, reader) in &reads.readers {
-                        if shard == ShardId::HOME { continue; }
-                        let seen = owners.entry(shard).or_insert(observed.min(witnessed.unwrap_or(observed)));
-                        if let Some(head) = reader.head() {
-                            let available = head.cut().basis.position().min(mark);
-                            if watch.touched(&head, *seen, available)
-                                || self.applied_router_touches(&watch, &head, *seen, available).await
-                            {
-                                return Ok(FeedAdvance::Applied);
-                            }
-                            *seen = (*seen).max(available);
-                        }
-                    }
-                }
                 applied.changed(self.runtime_now() + Duration::from_secs(30)).await?;
             }
         }).await.unwrap_or_else(|| Err(Anomaly::from_code(crate::errors::OPERATION_CANCELLED, "Operation was cancelled")))
@@ -1660,12 +1302,7 @@ impl HostedDatabase {
         Cut, rtdb_typed::fence::FenceIncarnation, rtdb_typed::fence::FenceRegister,
     )> {
         let head = self.linearizable_head().await?;
-        let (cut, head) = if !head.fold().meta.placed() {
-            (head.cut(), head)
-        } else {
-            let witnessed = self.adapter_witness_head().await?;
-            (witnessed.cut, witnessed.head)
-        };
+        let cut = head.cut();
         let meta = &head.state().meta;
         Ok((cut, meta.fence_incarnation(), meta.fence_floors().clone()))
     }
@@ -1698,57 +1335,31 @@ impl HostedFollower {
         }).await
     }
 
-    /// Admits the selected cut at the replica, asking the caller which of the captured shards it needs.
-    pub async fn admit(
-        &self, at: ReadSelector, cancellation: &CancellationToken,
-        select: impl FnOnce(&CapturedHead, BTreeSet<ShardId>) -> Result<BTreeSet<ShardId>> + Send,
-    ) -> Result<HeldRead> {
+    /// Admits the selected cut at the replica.
+    pub async fn admit(&self, at: ReadSelector, cancellation: &CancellationToken) -> Result<HeldRead> {
         self.serving.serve(async {
-            cancellation.run_until_cancelled(self.admitted(at, select)).await.ok_or_else(interrupted)?
+            cancellation.run_until_cancelled(self.admitted(at)).await.ok_or_else(interrupted)?
         }).await
     }
 
-    /// At a sharded cut, every selected stream is complete through one version.
-    async fn admitted(
-        &self, at: ReadSelector, select: impl FnOnce(&CapturedHead, BTreeSet<ShardId>) -> Result<BTreeSet<ShardId>>,
-    ) -> Result<HeldRead> {
+    async fn admitted(&self, at: ReadSelector) -> Result<HeldRead> {
         let at = self.confirmed(at).await?;
         if !matches!(at.point, ReadPoint::Head | ReadPoint::Exact(_)) {
             return Err(Anomaly::from_code(crate::errors::FOLLOWER_SOURCE, "The follower selects Latest, AtLeast or Exactly"));
         }
         let admission = self.serving.handle.admit_replica_read(at.required_basis().map(|basis| basis.position())).await?;
         let head = admission.mask(&self.follower_head()?);
-        if head.state().meta.placed_decide().has_placed_owners() {
-            let parts = self.serving.handle.follower_shard_heads().await?;
-            let every: BTreeSet<ShardId> = parts.iter().map(|part| part.shard).collect();
-            let touched = select(&head, every)?;
-            let parts = parts.into_iter().filter(|part| touched.contains(&part.shard)).collect();
-            let cuts = sharded_read::complete_cuts(parts, &self.serving.storage, at, &admission).await?;
-            admission.require_cut(cuts.cut.basis.position())?;
-            // SHARD-v2 ix-cut: the cut is held by one read lease at home, as a pinned cut over a remote owner is.
-            let cuts = match self.serving.handle.home_port() {
-                Some(home) => cuts.leased(&home).await,
-                None => cuts,
-            };
-            return cuts.admitted().map(HeldRead::from);
-        }
         let selected = crate::read_capture::resolve(&head, &self.serving.storage, at).await?;
         admission.require_cut(selected.basis.position())?;
         HeldRead::at(&head, selected)
     }
 
-    /// Whether the follower can read exactly at `basis`. Across shards (SHARD-v1 §4) a basis is a version of the
-    /// shared order, which may be another shard's write above home's head, so it is delivered once every shard is
-    /// complete through it (V5, [`sharded_read::complete_cuts`]) and refused `rtdb.shard/incomplete` until then.
+    /// Refuses delivery when the selected basis is no longer readable.
     pub async fn check_delivery(&self, basis: Basis, _now: Timestamp, cancellation: &CancellationToken) -> Result<()> {
         self.serving.serve(async {
             cancellation.run_until_cancelled(async {
                 let admission = self.serving.handle.admit_replica_read(Some(basis.position())).await?;
                 let head = admission.mask(&self.follower_head()?);
-                if head.state().meta.placed_decide().has_placed_owners() {
-                    let parts = self.serving.handle.follower_shard_heads().await?;
-                    return sharded_read::complete_cuts(parts, &self.serving.storage, ReadSelector::exact(basis), &admission).await.map(drop);
-                }
                 crate::read_capture::exact(&head, &self.serving.storage, basis).await.map(drop)
             }).await.ok_or_else(interrupted)?
         }).await
@@ -1772,34 +1383,5 @@ impl HostedFollower {
         }
         self.serving.confirm_linearizable().await?;
         Ok(ReadSelector { point: ReadPoint::Head, ..at })
-    }
-}
-
-/// Home's clock over the version line for a feed that reads some owners only (SHARD-v2 R58): the time home granted at a version,
-/// whichever stream holds the batch there, as a pinned cut reads it (`ShardReader::cut_time`).
-struct HomeLine<'a> {
-    reads: &'a rtdb_shard::ShardReads,
-}
-
-fn missing_witness_owner() -> Anomaly {
-    Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "The owners of the witnessed cut are incomplete")
-}
-
-#[async_trait::async_trait]
-impl crate::feeds::LineClock for PlacedWitnessCut {
-    async fn time_at(&self, version: u64) -> Result<Option<Timestamp>> {
-        let pin = self.reads.pin_cut(&BTreeSet::from([ShardId::HOME]), Version(version)).await?;
-        pin.require_held()?;
-        Ok(Some(pin.time(&self.source).await?))
-    }
-}
-
-#[async_trait::async_trait]
-impl crate::feeds::LineClock for HomeLine<'_> {
-    async fn time_at(&self, version: u64) -> Result<Option<Timestamp>> {
-        match self.reads.readers.values().next() {
-            Some(reader) => reader.cut_time(rtdb_value::coord::Version(version)).await,
-            None => Ok(None),
-        }
     }
 }

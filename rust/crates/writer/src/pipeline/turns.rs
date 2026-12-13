@@ -1,10 +1,10 @@
-//! The reservation authority a database's writer reaches through its [`Plane`](super::plane::Plane) (SHARD-v2 R40, Bijection K1).
+
 //!
-//! Hosted Submit redeems a deciding guard conflict at the writer (N = 1) or at Home (N > 1).
+//! Hosted Submit redeems a deciding guard conflict at the writer.
 //! The durable grant supplies the ticket that travels with the next ordered Submit.
 //! The ordering authority judges on its own clock, floored at its keeper witness.
 //! The caller's deadline can only shorten the attempt lease.
-//! The low-level plane interface also supplies an in-process book for local callers.
+//! The in-process authority supplies a book for local callers.
 
 use std::sync::{Arc, Mutex};
 
@@ -16,19 +16,13 @@ use rtdb_value::{error::Result, hash::Digest, timestamp::Timestamp};
 /// The instant a turn is judged at: the effects port's time, floored at the keepers' witnessed lower bound.
 pub type TurnClock = Arc<dyn Fn() -> Timestamp + Send + Sync>;
 
-/// Tenure-bound plane access to Home's reservation book, or the in-process authority when there is no shard runtime.
+/// Tenure-bound access to the writer's reservation book.
 #[async_trait]
 pub trait TurnAuthority: Send + Sync {
     /// Reserves the next attempt of the caller whose last attempt conflicted (`conflict`):
     /// its footprint holds a turn in the database's one sequence, lapsing at the earlier of `deadline` and the attempt lease.
     /// `deadline` only shortens the turn; the instant the book judges is the authority's own.
     async fn reserve(&self, conflict: AfterConflict, deadline: Timestamp) -> Result<Grant>;
-
-    /// Issues or replays the one durable grant of a deciding conflict. A Home implementation must append a
-    /// redemption and settle stock under the same authority before answering.
-    async fn redeem_conflict(&self, _conflict: AfterConflict, _deadline: Timestamp) -> Result<Grant> {
-        Err(rtdb_tx::transact::reservation_refused(Refusal::Disabled))
-    }
 
     /// What the book answers one decision of `principal` that carries `turn` (`CheckTurn`): the attempt it holds, admitted (a
     /// lapsed one is refused `Expired`, a ticket the book holds no live turn for `InvalidTicket`), and every earlier live turn
@@ -169,12 +163,12 @@ impl super::WriterCore {
         let head = self.head();
         let basis = head.cut().basis;
         let incarnation = head.meta.incarnation_at(basis.position());
-        if !self.is_sharded() && conflict.database() != basis.database_id()
+        if conflict.database() != basis.database_id()
             && let Some(succession) = self.turns.succession().filter(|succession| succession.predecessor == conflict.database())
         {
             return Err(rtdb_tx::transact::reservation_succeeded(succession));
         }
-        if self.is_sharded() || conflict.database() != basis.database_id() || deciding.predecessor > basis.position() {
+        if conflict.database() != basis.database_id() || deciding.predecessor > basis.position() {
             return Err(rtdb_tx::transact::reservation_refused(Refusal::InvalidTicket));
         }
         // SHARD-v2 R60 §3: a conflict of an incarnation a restore ended is refused naming the restore's marker, before any
@@ -228,8 +222,7 @@ impl super::WriterCore {
         self.reservation_limits_source().read().await
     }
 
-    /// Where this database's ordering authority reads its live stock policy before each fresh grant (SHARD-v2 R40): the
-    /// single-log writer here, and Home at N > 1 for every redemption it records, local or forwarded by a remote owner.
+    /// The policy the writer reads before issuing each fresh grant.
     pub fn reservation_limits_source(&self) -> ReservationLimitsSource {
         ReservationLimitsSource {
             policy: self.options.reservation_policy.clone(),
@@ -265,7 +258,6 @@ impl super::WriterCore {
     /// (SHARD-v2 R60 §3, "Reservation book"), at every number of shards:
     /// - Single-log issuance reserves a sequence above the current head, so a restore's marker separates every earlier ticket from
     ///   every ticket issued in the restored incarnation, settled tickets included.
-    /// - Home's sequence is its own, so at N > 1 the restore fence the reservation register folds at the `Restored` separates them.
     /// - A ticket of the database this one succeeded (a fork child or a home-loss successor) names the succession.
     ///
     /// Each is refused [`rtdb_tx::errors::RESERVATION_RESTORED`] naming the restore's marker, or
@@ -282,12 +274,6 @@ impl super::WriterCore {
                 Some(succession) if succession.predecessor == ticket.database() => Err(rtdb_tx::transact::reservation_succeeded(succession)),
                 _ => Ok(()),
             };
-        }
-        if self.is_sharded() {
-            if let Some(fence) = head.meta.reservation_register().reservation_fence() && ticket.sequence() <= fence.through {
-                return Err(rtdb_tx::transact::reservation_refused(Refusal::Restored { database: basis.database_id(), fence }));
-            }
-            return Ok(());
         }
         if let RestoreCoverage::Last(mark) = head.meta.restore_coverage(basis.position()) && ticket.sequence() <= mark.at {
             return Err(rtdb_tx::transact::reservation_restored(basis.database_id(), mark.at, mark.position, Some(mark.cap.0)));
@@ -306,9 +292,7 @@ impl super::WriterCore {
         Timestamp(self.options.wall.now().as_micros()).max(lower)
     }
 
-    /// The reservation authority of a database of one shard: this writer's own book, judged on its effects port's wall clock
-    /// floored at the newest instant the keepers witnessed at its appends (SHARD-v2 R40; N = 1). The runtime of a database of
-    /// shards answers [`Plane::turns`](super::plane::Plane::turns) with home's book instead.
+    /// The writer's book judges on its wall clock after applying the latest witnessed keeper lower bound.
     pub fn local_turns(&self) -> Arc<dyn TurnAuthority> {
         let head = self.head();
         let cut = head.cut();

@@ -9,7 +9,7 @@ pub use directory::{Directory, Holding, PreparedStagePart, Reach, StagedPart, St
 
 /// Where staged pages are allocated during one ordered staging edit, and how their keyring is published before any edit that
 /// references them is ordered: the writer's own allocated-page port at N = 1, and the one the writer supplies through
-/// [`crate::plane::Plane::publication`] to the shard runtime of a database of shards (SHARD-v2 R37).
+
 #[async_trait::async_trait]
 pub trait StagingPages: Send + Sync {
     /// The store the directory, its custody tree and the part bodies are allocated in, and any shard's objects read from.
@@ -62,7 +62,7 @@ impl StagingGround {
 }
 
 /// A staged-publication verb of a database of shards, which its writer runs through the shard runtime
-/// ([`crate::plane::Plane::publication`]) once it has checked the caller's binding, the publication's database and key, and a
+
 /// Publish retry or a completed key at home's receipt: each part lives at the owner of its cells (SHARD-v2 R37, R57 §7).
 #[derive(Debug)]
 pub enum PublicationOp {

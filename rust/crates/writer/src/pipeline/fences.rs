@@ -78,9 +78,7 @@ impl super::WriterCore {
     }
 
     pub(super) async fn drain_fence_lineage(&mut self, namespace: FenceNamespace, rebuild: Uuid) -> Result<logkeeper_contract::Lsn> {
-        if !self.is_sharded() {
-            self.authority()?;
-        }
+        self.authority()?;
         let drain = self.seat.fence_drains.entry(namespace).or_default();
         if drain.rebuild.is_some_and(|active| active != rebuild) {
             return Err(register_rebuilt());
@@ -92,9 +90,6 @@ impl super::WriterCore {
             let mut ready = self.seat.fence_open.enrolled.lock().expect("fence enrollment lock");
             ready.counts.insert(namespace, drain.count);
             ready.tags.retain(|(ns, _), _| *ns != namespace);
-        }
-        if self.is_sharded() {
-            return self.plane().drain_fence_lineage(self, namespace, rebuild).await;
         }
         Ok(self.state().head)
     }
@@ -108,15 +103,9 @@ impl super::WriterCore {
             return Err(register_rebuilt());
         }
         self.seat.fence_drains.get_mut(&namespace).expect("an active drain").rebuild = None;
-        if self.is_sharded() {
-            if let Err(error) = self.plane().resume_fence_lineage(self, namespace, rebuild).await {
-                self.seat.fence_drains.get_mut(&namespace).expect("resume retains its drain").rebuild = Some(rebuild);
-                return Err(error);
-            }
-        }
         let drain = self.seat.fence_drains.get_mut(&namespace).expect("resume retains its drain");
         drain.completed = Some(rebuild);
-        if !self.is_sharded() {
+        {
             let meta = Arc::clone(&self.durable_transactions().head().meta);
             if let Some(ledgers) = enrollment_namespaces(&meta).remove(&namespace) {
                 self.start_fence_open_namespace(meta.fence_incarnation(), namespace, ledgers);
@@ -238,7 +227,7 @@ impl super::WriterCore {
             seat.log.mark_lineage_stamp(seat.epoch.0, namespace.0).await.map_err(rtdb_log::write_error)?;
         }
 
-        if !self.is_sharded() && self.seat.fence_open.incarnation == Some(incarnation) {
+        if self.seat.fence_open.incarnation == Some(incarnation) {
             for operation in operations {
                 let ledger = operation.ledger();
                 if current_lineage.admit(operation, enrolled.contains(&ledger)).is_ok() {

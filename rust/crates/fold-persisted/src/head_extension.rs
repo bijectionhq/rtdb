@@ -1,10 +1,9 @@
 //! The section schemas, snapshot fold and root obligations installed for a database.
 
-use rtdb_format::log_record::shard::ShardId;
 use rtdb_history::{Entry, admission::SchemaInventory};
 use rtdb_value::{coord::{Lsn, Version}, error::Result, object::ObjectRef, schema::Schema, timestamp::Timestamp};
 
-use crate::{catalog::{AnchorTable, BoundedCatalog, placed, roots::base_inventory}, history::{AnchorAttempts, DbHead, HeadDecisions, OwnerDatabases, PlacedArm}};
+use crate::{catalog::{AnchorTable, BoundedCatalog, placed, roots::base_inventory}, history::{DbHead, HeadDecisions, OwnerDatabases, PlacedArm}};
 
 /// The authenticated marker and cut of a restore that has just folded.
 #[derive(Clone, Copy)]
@@ -23,22 +22,7 @@ pub struct ErasureCatalogRoot {
     pub through: Lsn,
 }
 
-/// The installed runtime's indexed lineage effects for a composed loss successor.
-#[async_trait::async_trait]
-pub trait SuccessorLineage: Send + Sync {
-    async fn register_retirements(
-        &self, store: &rtdb_unit_store::unit_store::UnitStore, lost: uuid::Uuid, successor: uuid::Uuid,
-        cut: Version, owners: std::collections::BTreeSet<uuid::Uuid>,
-    ) -> Result<()>;
-
-    async fn retired_members(
-        &self, store: &rtdb_unit_store::unit_store::UnitStore, successor: uuid::Uuid, lost: uuid::Uuid,
-    ) -> Result<Vec<uuid::Uuid>>;
-}
-
 pub trait HeadExtension: std::any::Any + Send + Sync {
-    fn successor_lineage(&self) -> Option<&'static dyn SuccessorLineage> { None }
-
     fn catalog_extension(&self) -> Option<&'static dyn crate::catalog::CatalogExtension> { None }
 
     fn decisions<'a>(&self, _arm: &'a PlacedArm) -> &'a dyn HeadDecisions { &BaseHead }
@@ -61,10 +45,6 @@ pub trait HeadExtension: std::any::Any + Send + Sync {
     /// The independent owner streams an erase can read through the roots Home lists.
     fn erasure_roots(&self, _head: &DbHead, _catalog: &BoundedCatalog) -> Vec<ErasureCatalogRoot> { Vec::new() }
 
-    /// Current epochs for every owner that must prove collection. A missing epoch blocks certification.
-    fn collection_epochs(&self, _head: &DbHead, catalog: &BoundedCatalog) -> Option<Vec<(ShardId, u64)>> {
-        (!catalog.requires_catalog_extension()).then(Vec::new)
-    }
 
     fn register_schemas(&self, inventory: &mut SchemaInventory) -> Result<()>;
 
@@ -92,7 +72,7 @@ pub trait HeadExtension: std::any::Any + Send + Sync {
 
     fn open_anchors(&self, head: DbHead, anchors: &AnchorTable) -> Result<DbHead> {
         if !anchors.is_empty() {
-            return Err(rtdb_value::schema::behind_schema(AnchorAttempts::NAME, AnchorAttempts::ID));
+            return Err(rtdb_history::frame_header::extension_unsupported());
         }
         Ok(head)
     }
@@ -141,12 +121,11 @@ mod tests {
     use super::*;
     use rtdb_history::admission::{AdmittedSchemas, SchemaAdmitted};
     use rtdb_value::error::{Kind, UnsupportedKind};
-    use rtdb_history::lineage::RestoreCause;
 
     #[test]
     fn head_decisions_and_generation_come_from_the_installed_codec() {
         use crate::history::test_head::TestRouting;
-        use rtdb_format::log_record::shard::PlaceRange;
+        use rtdb_format::log_record::shard::{PlaceRange, ShardId};
         use rtdb_value::cell::Cell;
 
         let base = DbHead::genesis([1; 16]);
@@ -163,10 +142,26 @@ mod tests {
     }
 
     #[test]
+    fn base_head_open_and_checkpoint_refuse_retired_family_sections() {
+        let inventory = base_inventory();
+        let admitted = crate::history::test_head::admit_for_routing(&DbHead::genesis([1; 16])).unwrap();
+        let write = BaseHead.checkpoint(&admitted, &inventory).unwrap_err();
+        assert!(write.is(&Kind::Unsupported(UnsupportedKind::BehindSchema)));
+
+        let snapshot = BaseHead.checkpoint(&DbHead::genesis([1; 16]), &inventory).unwrap();
+        let section = rtdb_value::schema::Framed::from_parts(
+            "rtdb.fold.PlacedHeadSnapshot".into(), rtdb_value::schema::SchemaId([0x83; 32]), Vec::new(),
+        );
+        let placed = Entry::new(snapshot.sections().iter().cloned().chain([section]).collect()).unwrap();
+        let read = BaseHead.open(&placed, &inventory, Version(0)).err().unwrap();
+        assert!(read.is(&Kind::Unsupported(UnsupportedKind::BehindSchema)));
+    }
+
+    #[test]
     fn the_base_head_refuses_an_authenticated_unavailable_section_family() {
         let extension: &dyn HeadExtension = &BaseHead;
         let inventory = extension.inventory().unwrap();
-        let admission = SchemaAdmitted::from_single(RestoreCause::NAME, RestoreCause::ID);
+        let admission = SchemaAdmitted::from_single(crate::catalog::RETIRED_RESTORE_CAUSE, rtdb_value::schema::SchemaId([0x83; 32]));
         let head = DbHead::genesis([1; 16]);
         let snapshots = extension.checkpoint(&head, &inventory).unwrap();
         let admitted = admission.encode().unwrap();

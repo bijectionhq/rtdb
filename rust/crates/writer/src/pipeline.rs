@@ -51,7 +51,6 @@ pub use fresh::ReadIndex;
 pub(crate) mod test_support;
 pub mod writer;
 pub mod sequencer;
-pub mod plane;
 mod ordered_stream;
 pub mod turns;
 pub mod read_pins;
@@ -142,7 +141,6 @@ pub struct WriterOptions {
     pub fence_registers: Option<Arc<dyn fences::FenceRegisters>>,
     pub principal_revocations: Option<Arc<dyn fences::PrincipalRevocationReader>>,
     /// The hosted resolver used to construct the owner database runtime.
-    pub owner_pools: Option<Arc<dyn crate::OwnerPoolResolver>>,
     /// The node's reclaim incident counters.
     pub incidents: Arc<dyn rtdb_observe::IncidentSink>,
     /// The domain's roots, which the writer remembers fork parents' roots in for Logkeeper's `RootFetch`.
@@ -157,13 +155,10 @@ pub struct WriterOptions {
     /// The key of the database's lineage, which every iid it writes or reads is derived under.
     pub lineage_keys: rtdb_keys::lineage::LineageKeys,
     /// The number of shards the database runs, home included (SHARD-v1 §0). At 1, the default, its writer is today's and
-    /// no shard runtime is built; above 1, [`plane::Plane::start`] hands the seated log to home, which appends
+
     /// every shard's frames (stage 1).
     pub shards: std::num::NonZeroU32,
     pub database_runtimes: crate::runtime::DatabaseRuntimes,
-    /// The shard runtime this database's writer starts when it runs more than one shard (SHARD-v2 §2): the one the node
-    /// seats every database with, N = 1 included, where it starts nothing.
-    pub plane: Arc<dyn plane::Plane>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -315,9 +310,7 @@ pub struct WriterCore {
     restorable_floor: tokio::sync::watch::Sender<u64>,
     on_progress: Arc<std::sync::Mutex<Option<Arc<dyn Fn() + Send + Sync>>>>,
     /// The active ordering state of the seated stream.
-    plane_state: ordered_stream::InstalledOrder,
     seated_access: runtime::SeatedAccess,
-    requested_shards: std::num::NonZeroU32,
     /// The reads pinned on this database's retention at N = 1 (SHARD-v2 ix-interface 2); at N > 1 each shard holds its own.
     read_pins: Arc<read_pins::ReadPins>,
     /// The reservation book of a database of one shard (SHARD-v2 R40); at N > 1 home's durable book answers instead.
@@ -350,12 +343,6 @@ impl WriterCore {
 
     pub fn unpublished_budget(&self) -> &Arc<UnpublishedBudget> { &self.write_state.unpublished }
 
-    pub fn start_sharded_reads(&mut self) {
-        self.write_state.writer = None;
-        if let Some(state) = self.seat.health.ready_mut() {
-            state.read_sharded();
-        }
-    }
 
     pub fn bind_seated_runtime(
         &self, reader: Arc<dyn runtime::SeatedRead>, turns: Arc<dyn turns::TurnAuthority>,
@@ -422,9 +409,7 @@ impl WriterCore {
             applied: tokio::sync::watch::channel(Lsn(0)).0,
             restorable_floor: tokio::sync::watch::channel(0).0,
             on_progress: Arc::new(std::sync::Mutex::new(None)),
-            plane_state: ordered_stream::InstalledOrder::Aligned,
             seated_access: runtime::SeatedAccess::default(),
-            requested_shards: std::num::NonZeroU32::MIN,
             read_pins: Arc::default(),
             turns,
         })
@@ -469,9 +454,6 @@ impl WriterCore {
 
     pub async fn edit_census_register(&mut self, declaration: rtdb_format::census::CensusRegister) -> Result<()> {
         self.require_admitted(rtdb_tx::request::RequestKind::Write)?;
-        if self.is_sharded() {
-            return self.plane().edit_census(self, declaration).await;
-        }
         self.refresh().await?;
         let epoch = self.authority()?;
         let head = self.head();
@@ -506,10 +488,6 @@ impl WriterCore {
 
     pub fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic> { Arc::clone(&self.options.monotonic) }
 
-    /// The hosted resolver used when the owner database runtime is constructed.
-    pub fn owner_pool_resolver(&self) -> Option<&Arc<dyn crate::OwnerPoolResolver>> {
-        self.options.owner_pools.as_ref()
-    }
     pub fn wall(&self) -> Arc<dyn rtdb_effects::WallClock> { Arc::clone(&self.options.wall) }
 
     pub fn database_id(&self) -> [u8; 16] {
@@ -652,7 +630,7 @@ impl WriterCore {
                 catalogs,
                 self.options.adapter_receipt_retention,
             ),
-        }.with_handover(Arc::new(replay::FollowerReplay { runtimes: self.options.database_runtimes.clone(), protection: Arc::clone(&self.base_protection) }));
+        };
         if self.db_log.seat().is_some() && target_head > follower.position() {
             follower.catch_up_to(target_head).await?;
         }
@@ -663,7 +641,6 @@ impl WriterCore {
                     store: self.store.clone(), domain: self.options.domain.clone(), units: self.options.units.clone(),
                 },
                 protection: self.base_protection.clone(),
-                owner_pools: self.owner_pool_resolver().cloned(),
                 monotonic: self.monotonic(),
                 buffers: self.buffers(),
                 memory: self.options.memory.clone(),
@@ -674,21 +651,9 @@ impl WriterCore {
         })
     }
 
-    pub fn request_shard_capacity(&mut self, capacity: std::num::NonZeroU32) {
-        self.requested_shards = capacity;
-    }
 
-    pub fn requested_shard_capacity(&self) -> std::num::NonZeroU32 { self.requested_shards }
 
-    /// Names the shards the runtime about to start runs (SHARD-v1 §0, SHARD-v2 R4).
-    pub fn set_shards(&mut self, shards: std::num::NonZeroU32) { self.options.shards = shards; }
 
-    /// Sets the shards this database runs (SHARD-v1 §0): read when its seat wakes, and by
-    /// [`plane::Plane::start`], which refuses one shard. A database a node places runs one today.
-    pub fn with_shards(mut self, shards: std::num::NonZeroU32) -> Self {
-        self.requested_shards = shards;
-        self
-    }
 
     pub async fn recorded_census(
         &self, time: Option<Timestamp>,
@@ -703,46 +668,27 @@ impl WriterCore {
 
         let state = self.state();
         let home = state.transactions.head();
-        let mut shard_heads = vec![home.clone()];
-        if home.meta.placed() {
-            let through = state.stream.version(state.head)?;
-            shard_heads.extend(self.plane().shard_heads_through(self, home, state.head, through).await?);
-        }
-        let time = time.unwrap_or_else(|| shard_heads.iter().map(|head| head.meta.census_fold().time()).max().unwrap_or(Timestamp::MIN));
-        let moment_time = shard_heads.iter().map(|head| head.meta.census_fold().moment_time()).max().unwrap_or(Timestamp::MIN);
+        let time = time.unwrap_or_else(|| home.meta.census_fold().time());
+        let moment_time = home.meta.census_fold().moment_time();
         let mut aggregate = Aggregate::empty(home.meta.census_register().clone());
         let masks = self.erasure_reader.current();
-        for head in shard_heads {
-            let mut fold = head.meta.census_fold().clone();
-            fold.advance_at(time, moment_time)?;
-            let catalog = head.snapshot().table_catalog();
-            let placed_masks = head.meta.source_erasures(&masks);
-            let totals = fold.aggregate_with_erases(head.snapshot().lineage_keys(), catalog.entries().map(|entry| &entry.table), &placed_masks)?;
-            aggregate.merge(&totals)?;
-        }
+
+        let mut fold = home.meta.census_fold().clone();
+        fold.advance_at(time, moment_time)?;
+        let catalog = home.snapshot().table_catalog();
+        let placed_masks = home.meta.source_erasures(&masks);
+        let totals = fold.aggregate_with_erases(home.snapshot().lineage_keys(), catalog.entries().map(|entry| &entry.table), &placed_masks)?;
+        aggregate.merge(&totals)?;
         Ok((aggregate, moment_time))
     }
 
-    /// The width the database's durable Prepare supplies at writable open.
-    /// Before Prepare, an admitted catalog still uses the base writer.
-    pub fn placed_shards(&self) -> Option<std::num::NonZeroU32> {
-        self.state().transactions.head().meta.placed_decide().prepared_width()
-    }
 
-    /// Starts the shard runtime of this seated writer for a database of `shards` shards, home included: the one
-    /// constructor of it, which tests, the host's start from placement and an operator's first split all call
-    /// (SHARD-v2 R4). Asked again for as many shards as it runs, it is done; for more, it is refused. A live cursor pin of the
-    /// single-owner history is not a refusal: home resumes its holds from the pin register it starts over (R62).
-    pub async fn start_shards_with(&mut self, shards: std::num::NonZeroU32) -> Result<()> {
-        self.plane().start(self, shards).await
-    }
 
     /// The lowest system time a pinned reader holds on this database's own retention: the bound its history floor and
     /// compaction horizon stay at or below. A database of shards holds home's pins here; each other shard's own
     /// database drops nothing a pin names (its roots publish the lowest floor).
     pub fn pinned_floor_time(&self) -> Option<Timestamp> {
-        let sharded = if self.is_sharded() { self.plane().pinned_floor_time(self) } else { None };
-        [self.read_pins.floor_time(), sharded].into_iter().flatten().min()
+        self.read_pins.floor_time()
     }
 
     /// Pins this database's retention at `at` and returns the state it reads there: a database of one shard's
@@ -759,15 +705,6 @@ impl WriterCore {
         Ok((self.read_pins.pin(at, time), head))
     }
 
-    /// Brings the database's merged view of home's log through the frame at `position`, which home has appended: a
-    /// read of that frame's evidence (an adapter submission's Exact seal) finds it at the position its stream map
-    /// gives. A view that maps it already reads nothing.
-    pub async fn applied_through(&mut self, position: u64) -> Result<()> {
-        if self.state().home.lsn(Version(position)).is_some() || !self.state().sharded() {
-            return Ok(());
-        }
-        self.refresh().await
-    }
 
     pub fn follower_state(&self, owner: &Arc<()>) -> Result<&Committed> {
         self.require_locally_clear()?;
@@ -826,10 +763,7 @@ impl WriterCore {
         let Role::Writer(epoch) = self.role() else { return Err(no_writer()) };
         let state = self.state();
         let (head, stream) = (state.head, state.stream);
-        let last = match state.stream_top() {
-            Some(last) => last,
-            None => stream.version(head)?,
-        };
+        let last = stream.version(head)?;
         Ok(SeatedStream {
             log: self.db_log.clone().with_record_protection(self.stream_protection(agreement)),
             epoch,
@@ -862,7 +796,7 @@ impl WriterCore {
 
     fn install_committed(&mut self, state: Committed) {
         self.configure_frame_runtime(&state.transactions.head().meta);
-        let state = state.with_frame_facts(self.db_log.facts()).with_placed_replay(Some(Arc::new(self.options.database_runtimes.clone())));
+        let state = state.with_frame_facts(self.db_log.facts());
         let head = state.head;
         let advanced = self.applied.send_if_modified(|applied| std::mem::replace(applied, head) != head);
         self.write_state.unpublished.set_live(state.transactions.head().live().live_batch_bytes());

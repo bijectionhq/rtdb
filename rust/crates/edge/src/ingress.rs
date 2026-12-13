@@ -13,7 +13,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 
-use rtdb_cell::{head_access::SeatView, routing::{Candidate, CellRouter, seats::{SeatReply, SeatRoute}}};
+use rtdb_cell::routing::{Candidate, CellRouter};
 
 
 /// The port a node accepts client TLS on (`front`), on the host its member record advertises.
@@ -59,28 +59,6 @@ impl Default for IngressOptions {
             route_ttl: Duration::from_secs(2),
             node_client_port: NODE_CLIENT_PORT,
         }
-    }
-}
-
-pub struct Ingress {
-    router: CellRouter,
-    seats: SeatView,
-}
-
-impl Ingress {
-    pub fn new(router: CellRouter, seats: SeatView) -> Self {
-        Self { router, seats }
-    }
-
-    /// Forwards an admitted request using its resolved pool and database and the cell of its logical anchor place
-    /// ([`rtdb_value::id::Place::anchor_cell`]).
-    /// The forward operation authenticates the selected member and preserves the request's authorization.
-    pub async fn forward_by_hint<T, F, Sent>(&self, pool: &str, database: DatabaseId, cell: Cell, forward: F) -> Result<SeatReply<T>>
-    where
-        F: FnMut(SeatRoute) -> Sent,
-        Sent: Future<Output = Result<SeatReply<T>>>,
-    {
-        self.router.forward_by_hint(&self.seats, pool, database, cell, forward).await
     }
 }
 

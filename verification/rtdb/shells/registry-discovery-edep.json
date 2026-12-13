@@ -10,14 +10,6 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/owner/reads/pinned.rs"
-      ],
-      "require": {
-        "R103 discovery records the pinned owner and admitted mask before the posting section can refuse": "(?s)edep_at\\(part\\.version\\(\\)\\).*?admitted_custody_edeps\\(\\).*?report\\.observe_registry_cover\\(part\\.shard\\(\\)\\.0,\\s+cover\\)\\?;.*?let\\s+sections\\s+=\\s+part\\.index\\(source,\\s+\\&membership\\.section,\\s+\\&membership\\.range\\)\\.await\\?;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/typed/src/read/work.rs"
       ],
       "require": {

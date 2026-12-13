@@ -34,8 +34,8 @@ async fn ordered_binding_survives_retry_and_refuses_the_erased_incarnation() {
     let place = b"singleton".to_vec();
     let subject = [42; 32];
     let key = rtdb_value::place::row_key(&place, &subject);
-    let (rtdb_value::cell::Cell::At(binding_cell), _) =
-        rtdb_tx::typed::placer::place_row(&writer.head(), &binding::table(), &key).unwrap()
+    let rtdb_value::cell::Cell::At(binding_cell) =
+            rtdb_tx::typed::placer::place_row(&writer.head(), &binding::table(), &key).unwrap()
         else { panic!("the binding has a numeric cell"); };
     let old = BoundUnit::new_dated(binding_cell, 0, [1; 10]).unwrap();
     let fresh = BoundUnit::new_dated(binding_cell, 0, [2; 10]).unwrap();
@@ -4385,27 +4385,6 @@ async fn the_committed_family_mask_precedes_local_unsharded_resolutions() {
     assert!(second.erasure().read_masks().await.unwrap().closes(&unit));
     second.erasure_work().hold_family_closure().await.unwrap();
     assert!(family().await.unwrap().iter().all(|(_, resolved)| resolved.is_some()));
-}
-
-/// R59: a fork's child inherits the escrow rows of owners that exist only in its parent, and folds them into home's in its open, before
-/// it admits a write. Fixtures are guesses (unrun): owner 3's block of `U` is borrowed by a system `Xact` at the parent.
-#[tokio::test]
-async fn a_fork_child_folds_the_blocks_it_inherited_before_it_admits_its_first_write() {
-    use rtdb_fold_persisted::persisted::history::ForkFrom;
-    use rtdb_typed::{bound::RuntimeBound, submit::{SYSTEM_PRINCIPAL, Submit, SystemOrigin}};
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut root, root_epoch) = writer_with_history(&cell).await;
-    let database = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(root.database_id())).bytes();
-    let borrow = SystemOrigin::EscrowBorrow { bound: RuntimeBound::UnpublishedBytes, max: 1 << 20, owner: 3, held: 0, need: 1 };
-    let lent = root.writes().adapter_submit(root_epoch, SYSTEM_PRINCIPAL, Submit::system(database, vec![1; 32], borrow), rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
-    assert!(matches!(lent.adapter, Some(Evidence::Applied { .. })), "{lent:?}");
-    let parent_blocks = root.seat_lifecycle().inherited_absent_owners().await.unwrap();
-    assert!(parent_blocks.contains_key(&3));
-    let (mut child, _) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
-    assert!(child.placed_shards().is_none());
-    assert!(child.seat_lifecycle().inherited_absent_owners().await.unwrap().is_empty());
-    assert_eq!(root.seat_lifecycle().inherited_absent_owners().await.unwrap(), parent_blocks);
 }
 
 #[tokio::test]

@@ -151,9 +151,7 @@ pub enum GrantClass {
     PoolCreateOnly,
     /// Pool-scoped CAS and deletable records (e.g. due reports, receipts, names).
     PoolMutable,
-    /// Pool-scoped advisory routing records readable by the trusted edge.
-    PoolSeatHints,
-    /// Cell-scoped create-only records (e.g. route/birth claims, terminal and quarantine evidence).
+        /// Cell-scoped create-only records (e.g. route/birth claims, terminal and quarantine evidence).
     CellCreateOnly,
     /// Cell-scoped CAS and deletable records written by pool nodes (e.g. census fence).
     CellMutable,
@@ -171,7 +169,6 @@ impl GrantClass {
             Self::SelfOwned => "self",
             Self::PoolCreateOnly => "pool-create",
             Self::PoolMutable => "pool-mutable",
-            Self::PoolSeatHints => "pool-seat-hints",
             Self::CellCreateOnly => "cell-create",
             Self::CellMutable => "cell-mutable",
             Self::CellAdmin => "cell-admin",

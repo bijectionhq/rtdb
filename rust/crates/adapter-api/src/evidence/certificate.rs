@@ -51,76 +51,34 @@ pub trait CutVerifier: Send + Sync {
         &rtdb_history::frame_facts::AlignedFacts
     }
 
-    fn carry_edep(&self, version: u64) -> PlacedEvidence;
-    fn encode_edep(&self, evidence: &PlacedEvidence) -> Result<proto::PlacedEdepEvidence>;
-    fn admit_edep(&self, wire: &proto::PlacedEdepEvidence) -> Result<(PlacedEvidence, u64)>;
 
-    /// Admits a delivered first placement Mark for `database` and answers the first placed version it authenticates.
-    fn admit_mark(&self, mark: &proto::HomeProof, database: [u8; 16]) -> Result<u64>;
-    /// Re-admits a retained first placement Mark (the log's bytes) for `database`, answering its first placed version and
-    /// its wire form.
-    fn encode_mark(&self, mark: &PlacedEvidence, database: [u8; 16]) -> Result<(u64, proto::HomeProof)>;
     /// The incarnation a delivered placed certificate names, unverified; the caller binds it to what it verifies next.
     fn incarnation(&self, wire: &proto::CutCertificate) -> Result<Lsn>;
-    /// Verifies a delivered placed page (R79 §3.3, R105 reuse), raising `state` only on success and remembering its opening
-    /// for the adjacent page.
-    fn verify_page(
-        &self, wire: &proto::CutCertificate, database: [u8; 16], v: u64, selection: &Selection, kind: &ReadKind,
-        state: &mut HistoryState,
-    ) -> Result<Verified>;
     /// Verifies a carried placed certificate (R79 §3.3), raising `state` only on success.
     fn verify_evidence(
         &self, evidence: &PlacedEvidence, database: [u8; 16], v: u64, selection: &Selection, kind: &ReadKind,
         state: &mut HistoryState,
     ) -> Result<Verified>;
-    /// Checks that an Exact read's frame, at the read's own cut `position`, is a sealed owner of its placed certificate.
-    fn verify_exact(&self, wire: &proto::CutCertificate, evidence: &proto::ReadCutEvidence, position: u64) -> Result<()>;
-    /// Converts the retained extension to the corresponding wire payload.
-    fn encode_applied_extension(&self, extension: &[u8], version: u64) -> Result<Vec<u8>>;
-    /// Opens an Exact Applied's placed frame and its coordinator receipt before roster verification.
-    fn open_applied(
-        &self, frame: &SealedFrame, extension: Option<&[u8]>, cut: &proto::Cut, database: [u8; 16],
-    ) -> Result<AppliedOpening>;
-    /// Authenticates an evidenced zero-query head's roster under its placed certificate's Mark (R79 §3.5).
-    fn verify_ack_refresh(
-        &self, opening: &proto::CutCertificate, roster: &Option<proto::AckRoster>, database: [u8; 16], version: u64,
-        state: &mut HistoryState,
-    ) -> Result<Box<dyn VerifiedRoster>>;
-    /// Verifies a sharded restore's full surviving cut and the incarnation its signed Mark names (R79 §6).
-    fn verify_restore(
-        &self, wire: &proto::CutCertificate, cut: &proto::Cut, undone: &crate::cell::v1::RestoreUndone, marker_lsn: Lsn,
-        database: [u8; 16], state: &mut HistoryState,
-    ) -> Result<Verified>;
     /// Admits a full-coverage placed certificate at the cut's logical coordinate, carried opaque.
     fn certified_version_cut(&self, cut: rtdb_value::coord::Cut, wire: &proto::CutCertificate) -> Result<CarriedVersionCut>;
     /// The incarnation a carried placed certificate names: its Mark's home log position.
     fn certified_incarnation(&self, certificate: &PlacedEvidence) -> Result<Lsn>;
-    /// The placed reduction of one ordered feed stream.
-    fn feed_reducer(&self) -> Box<dyn FeedReducer>;
-    /// The time witness of a placed owner page, carried opaque for the request that names it.
-    fn decode_time_witness(&self, wire: &proto::TimeWitness) -> Result<PlacedEvidence>;
-    /// The tables a placed opening's table proof classes as placed (unverified: the cut verifier checks them against the
-    /// authenticated trail).
-    fn placed_tables(&self, tables: &proto::TableProof) -> Result<std::collections::BTreeSet<u32>>;
     /// The server side of [`Self::decode`]: a carried certificate's authenticated wire fields.
     fn encode(&self, evidence: &PlacedEvidence) -> Result<proto::CutCertificate>;
     /// The sealed owner frame at a carried certificate's own version, which an Exact named cut ships beside it.
     fn exact_owner(&self, evidence: &PlacedEvidence) -> Result<Option<SealedFrame>>;
-    /// A carried acknowledgement roster's wire form.
-    fn encode_roster(&self, roster: &PlacedEvidence) -> Result<proto::AckRoster>;
     /// The server side of [`Self::decode_time_witness`].
     fn encode_time_witness(&self, witness: &PlacedEvidence) -> Result<proto::TimeWitness>;
 }
 
-/// The placed reduction of one ordered page stream (R105), owned by the installed verifier: it shortens an already verified
-/// full feed certificate against the stream's previous page and remembers this one.
-pub trait FeedReducer: Send + Sync {
-    fn reduce(&mut self, wire: &mut proto::CutCertificate, after: u64) -> Result<()>;
-}
 
 /// The installed verifier, or the typed refusal of a composition that installs none.
 pub(crate) fn require(verifier: Option<&'static dyn CutVerifier>) -> Result<&'static dyn CutVerifier> {
-    verifier.ok_or_else(|| Anomaly::from_code(UNSUPPORTED_CUT_EXTENSION, "The cut requires an installed cut verifier"))
+    verifier.ok_or_else(unsupported_extension)
+}
+
+pub(crate) fn unsupported_extension() -> Anomaly {
+    Anomaly::from_code(UNSUPPORTED_CUT_EXTENSION, "The cut requires an installed cut verifier")
 }
 
 /// Evidence verification for an ordered client stream.
@@ -158,18 +116,7 @@ impl ClientState {
     }
 }
 
-/// The critical placed arm of a cut certificate, unopened. Its fields are decoded only by the installed verifier.
-pub fn placed_opening(wire: &proto::CutCertificate) -> Result<&proto::PlacedCutCertificate> {
-    match &wire.opening {
-        Some(Opening::CriticalPlaced(opening)) => Ok(opening),
-        Some(Opening::SingleLog(_)) | None => Err(Invalid::Malformed.anomaly()),
-    }
-}
 
-/// Encodes the carried extension through the installed placed verifier.
-pub fn encode_applied_extension(extension: &[u8], version: u64, verifier: Option<&'static dyn CutVerifier>) -> Result<Vec<u8>> {
-    require(verifier)?.encode_applied_extension(extension, version)
-}
 
 /// The authenticated Exact Applied address and the optional opening for comparison with a placed roster.
 #[derive(Debug)]
@@ -182,7 +129,7 @@ pub struct AppliedOpening {
 
 /// Opens the frame of an Exact Applied reply and verifies that it names the cut.
 pub fn exact_applied_frame(
-    applied: &proto::Applied, database: [u8; 16], verifier: Option<&'static dyn CutVerifier>,
+    applied: &proto::Applied, database: [u8; 16], _verifier: Option<&'static dyn CutVerifier>,
 ) -> Result<AppliedOpening> {
     use rtdb_history::frame_facts::{AlignedFacts, FrameClock, FrameFacts};
 
@@ -195,9 +142,9 @@ pub fn exact_applied_frame(
     let frame = sealed_frame(required(&applied.sealed)?, required(&applied.frame)?)?;
     let opening = frame.verified_opening().map_err(Invalid::anomaly)?;
     if opening.opening().header.requires_extension() {
-        return require(verifier)?.open_applied(&frame, applied.extension.as_deref(), cut, database);
+        return Err(unsupported_extension());
     }
-    if applied.extension.is_some() || frame.genesis.db.db.0.to_be_bytes() != database
+    if frame.genesis.db.db.0.to_be_bytes() != database
         || AlignedFacts.line(&opening)?.version.0 != cut.position
         || AlignedFacts.clock(&opening)? != FrameClock::Batch(rtdb_value::timestamp::Timestamp(time))
     {
@@ -222,24 +169,7 @@ pub fn verify_applied(
     Ok(AckVerdict::Verified)
 }
 
-/// Verifies an evidenced zero-query head reply and authenticates the roster
-/// for local verification of Exact acknowledgements.
-pub fn verify_ack_refresh(
-    page: &proto::ReadPage, database: [u8; 16], state: &mut ClientState,
-) -> Result<Box<dyn VerifiedRoster>> {
-    let cut = required(&page.cut)?;
-    if cut.database_id.as_ref() != database || !page.answers.is_empty() || page.speculative.is_some() {
-        return Err(Invalid::Ack.anomaly());
-    }
-    let opening = required(&required(&page.evidence)?.certificate)?;
-    placed_opening(opening)?;
-    state.require_verifier()?.verify_ack_refresh(opening, &page.ack_roster, database, cut.position, &mut state.history)
-}
 
-/// Encodes a carried roster for the wire through the installed verifier, refused typed without one.
-pub fn encode_roster_evidence(roster: &PlacedEvidence, verifier: Option<&'static dyn CutVerifier>) -> Result<proto::AckRoster> {
-    require(verifier)?.encode_roster(roster)
-}
 
 /// The frame `frame` opens under `sealed`, which must be an Exact seal with its segment's genesis inlined (a certificate
 /// judges an owner's segment by that genesis). Decoding verifies nothing; [`verify_wire`] and [`judge`] do.
@@ -259,31 +189,18 @@ pub fn verify_head_observation(
     if head.database_id.as_ref() != database {
         return Err(Invalid::Malformed.anomaly());
     }
-    verify_head_placement(head.placed_from, head.placement_mark.as_ref(), database, state)
+    verify_head_placement(None, state)
 }
 
-/// Shared by Heads and PoolWatch. The first Mark authenticates placement,
-/// and its historical tenure never advances a current-head watermark.
-pub fn verify_head_placement(
-    placed_from: Option<u64>, mark: Option<&proto::HomeProof>, database: [u8; 16], state: &mut ClientState,
-) -> Result<()> {
-    match (placed_from, mark) {
-        (None, None) if state.history.placed_from.is_none() => Ok(()),
-        (Some(first), Some(mark)) => {
-            // The installed verifier authenticates the Mark for `database` and refuses a fold that names no placement or does
-            // not cover it (`0 < placed_from <= w`).
-            let placed_from = state.require_verifier()?.admit_mark(mark, database)?;
-            if placed_from != first || state.history.placed_from.is_some_and(|known| first != known) {
-                return Err(Invalid::Membership.anomaly());
-            }
-            if state.history.single_log_high >= first {
-                return Err(Invalid::Downgrade.anomaly());
-            }
-            state.history.placed_from = Some(first);
-            Ok(())
-        }
-        _ => Err(Invalid::Downgrade.anomaly()),
+/// Refuses a retired placement indication before updating the single-log history.
+pub fn verify_head_placement(placed_from: Option<u64>, state: &ClientState) -> Result<()> {
+    if placed_from.is_some() {
+        return Err(unsupported_extension());
     }
+    if state.history.placed_from.is_some() {
+        return Err(Invalid::Downgrade.anomaly());
+    }
+    Ok(())
 }
 
 /// Verifies a singleton fork or loss successor birth and its predecessor's full placed cut.
@@ -303,16 +220,10 @@ pub fn verify_fork_birth(
     );
     let birth = frame.forked_birth(facts)?;
     if birth.child().0 != child { return Err(Invalid::Identity.anomaly()); }
-    match (birth.point(), evidence.parent_certificate.as_ref()) {
-        (Some(point), Some(certificate)) => {
-            let parent = point.cut.basis.database_id();
-            verify_wire(certificate, parent, point.cut.basis.position(), &coverage(), &ReadKind::Coverage, parent_state)?;
-        }
-        (Some(point), None) if parent_state.history.placed_from.is_some_and(|first| point.cut.basis.position() >= first) => {
-            return Err(Invalid::Downgrade.anomaly());
-        }
-        (None, Some(_)) => return Err(Invalid::Malformed.anomaly()),
-        (_, None) => {}
+    if birth.point().is_some_and(|point| {
+        parent_state.history.placed_from.is_some_and(|first| point.cut.basis.position() >= first)
+    }) {
+        return Err(Invalid::Downgrade.anomaly());
     }
     Ok(birth)
 }
@@ -350,40 +261,6 @@ pub fn certified_incarnation(certificate: &PlacedEvidence, verifier: Option<&'st
     require(verifier)?.certified_incarnation(certificate)
 }
 
-/// Verifies a sharded restore's full surviving cut and the new incarnation named by the signed Mark.
-pub fn verify_restore(
-    done: &crate::cell::v1::RestoreDone, database: [u8; 16], state: &mut ClientState,
-) -> Result<Option<Verified>> {
-    let Some(wire) = &done.certificate else {
-        if done.cut.as_ref().is_some_and(|cut| state.history.placed_from.is_some_and(|first| cut.position >= first)) {
-            return Err(Invalid::Downgrade.anomaly());
-        }
-        return Ok(None);
-    };
-    let cut = required(&done.cut)?;
-    let undone = required(&done.undone)?;
-    let marker_lsn = done.marker_home_lsn.map(Lsn).filter(|marker| *marker > Lsn(0))
-        .ok_or_else(|| Invalid::Incarnation.anomaly())?;
-    if let Some(Opening::SingleLog(frame)) = &wire.opening {
-        // SHARD decision 11.1: a cut before the first Place is Home's own frame at it, accepted only while the authenticated
-        // first Place, if any is known, is later than the cut.
-        if cut.database_id.as_ref() != database || wire.version != cut.position || cut.position != undone.after
-            || undone.through <= cut.position || marker_lsn < state.history.incarnation_lsn
-        {
-            return Err(Invalid::Incarnation.anomaly());
-        }
-        state.history.require_single_log(cut.position).map_err(Invalid::anomaly)?;
-        let frame = decode_single_log(wire, frame)?;
-        let mut next = state.clone();
-        let verified = core::verify_single_log_owner_cut(
-            &frame, database, cut.position, &coverage(), &ReadKind::Coverage, &mut next.history,
-            next.keepers.as_deref(),
-        ).map_err(Invalid::anomaly)?;
-        *state = next;
-        return Ok(Some(verified));
-    }
-    state.require_verifier()?.verify_restore(wire, cut, undone, marker_lsn, database, &mut state.history).map(Some)
-}
 
 fn coverage() -> Selection {
     Selection { tables: Vec::new(), windows: vec![rtdb_value::cell::CellRange::ALL] }
@@ -411,13 +288,6 @@ pub fn range<L: FoldLeaf>(wire: &proto::RangeProof) -> Result<(Vec<L>, RangeProo
     Ok((leaves(&wire.leaves)?, RangeProof { first: wire.first, left: hashes(&wire.left)?, right: hashes(&wire.right)? }))
 }
 
-/// Renders a retained first placement Mark through the installed verifier, which re-admits it for `database`; refused typed
-/// without one.
-pub fn encode_mark(
-    mark: &PlacedEvidence, database: [u8; 16], verifier: Option<&'static dyn CutVerifier>,
-) -> Result<(u64, proto::HomeProof)> {
-    require(verifier)?.encode_mark(mark, database)
-}
 
 pub fn page_digest(wire: &proto::CutCertificate) -> [u8; 32] {
     let mut digest = Sha256::new();
@@ -457,7 +327,6 @@ pub fn verify_wire(
             core::verify_single_log_owner_cut(&frame, database, v, selection, kind, &mut state.history, state.keepers.as_deref())
                 .map_err(Invalid::anomaly)
         }
-        Opening::CriticalPlaced(_) => state.require_verifier()?.verify_page(wire, database, v, selection, kind, &mut state.history),
     }
 }
 
@@ -475,8 +344,7 @@ pub fn verify_read_page(
     super::edep::check_footprints(page, Some(opening), state.verifier)?;
     if let Some(wire) = &evidence.certificate {
         if matches!(kind, ReadKind::Exact) {
-            placed_opening(wire)?;
-            state.require_verifier()?.verify_exact(wire, evidence, cut.position)?;
+            return Err(unsupported_extension());
         }
         if matches!(kind, ReadKind::ScanPage { .. }) {
             if evidence.anchor.is_some() || evidence.frame.is_some() || evidence.sealed.is_some() || evidence.frame_sealed.is_some() {
@@ -643,18 +511,13 @@ pub fn verify_change_page(
     {
         return Err(invalid());
     }
-    let kind = if page.placement_boundary {
-        ReadKind::FeedBoundary { after }
-    } else {
-        ReadKind::Feed { after }
-    };
+    let kind = ReadKind::Feed { after };
     let opening = page.certificate.as_ref().map(super::edep::Opening::of).transpose()?
         .unwrap_or(super::edep::Opening::SingleLog);
     super::edep::admit(page.edep_evidence.as_ref(), Some(opening), state.verifier)?;
     if let Some(certificate) = &page.certificate {
         return verify_wire(certificate, database, cut.position, selection, &kind, state).map(Verdict::Certified).map(Some);
     }
-    if page.placement_boundary { return Err(invalid()); }
     if cut.position == 0 && page.frame.is_none() && page.frame_sealed.is_none() && page.sealed.is_none() {
         return Ok(None);
     }
@@ -678,21 +541,8 @@ pub fn encode_single_log_time_witness(witness: &core::SingleLogTimeWitness) -> R
     Ok(proto::TimeWitness { source: Some(source) })
 }
 
-/// Recognizes the wire shape of a placed owner's time-only page. The caller still verifies its certificate.
-pub fn idle_owner_page_time(page: &proto::RowChangePage) -> Option<i64> {
-    let progress = page.owner_complete_through.as_ref()?;
-    if page.through.as_ref()?.position != page.after || progress.version != page.after
-        || !page.groups.is_empty() || page.after_event.is_some() || page.through_event.is_some()
-        || placed_opening(progress.certificate.as_ref()?).ok()?.judge.is_none()
-        || !matches!(&progress.time_witness.as_ref()?.source, Some(proto::time_witness::Source::Judge(_)))
-    {
-        return None;
-    }
-    progress.time_micros
-}
 
 /// Verifies an owner page against the caller's single table and cell window and the expected owner.
-/// A placement boundary uses `verify_change_page` at the handoff version.
 pub fn verify_owner_change_page(
     page: &proto::RowChangePage, database: [u8; 16], after: u64, selection: &Selection, owner: u32, state: &mut ClientState,
 ) -> Result<Verified> {
@@ -700,13 +550,12 @@ pub fn verify_owner_change_page(
     let cut = required(&page.through)?;
     let complete = required(&page.owner_complete_through)?;
     if cut.database_id.as_ref() != database || page.after != after || cut.position < after || cut.position > complete.version
-        || (cut.position == after && idle_owner_page_time(page).is_none() && page.after_event.as_ref().is_none_or(|start| {
+        || (cut.position == after && page.after_event.as_ref().is_none_or(|start| {
             start.event_key.len() != 32 || page.through_event.as_ref().is_some_and(|end| {
                 end.event_key.len() != 32 || (&end.event_key, end.interest) <= (&start.event_key, start.interest)
             })
         }))
         || complete.owner != owner || page.certificate.is_some()
-        || page.placement_boundary
         || page.sealed.is_some() || page.frame.is_some() || page.frame_sealed.is_some()
     {
         return Err(invalid());
@@ -715,17 +564,8 @@ pub fn verify_owner_change_page(
     let opening = Some(super::edep::Opening::of(certificate)?);
     super::edep::admit(page.edep_evidence.as_ref(), opening, state.verifier)?;
     super::edep::admit(complete.edep_evidence.as_ref(), opening, state.verifier)?;
-    let kind = match required(&certificate.opening)? {
-        Opening::SingleLog(_) => {
-            let witness = complete.time_witness.as_ref().map(|wire| decode_single_log_time_witness(wire)).transpose()?;
-            ReadKind::OwnerPage { after, owner, witness }
-        }
-        Opening::CriticalPlaced(_) => {
-            let verifier = state.require_verifier()?;
-            let witness = complete.time_witness.as_ref().map(|wire| verifier.decode_time_witness(wire)).transpose()?;
-            ReadKind::PlacedOwnerPage { after, owner, witness }
-        }
-    };
+    let witness = complete.time_witness.as_ref().map(decode_single_log_time_witness).transpose()?;
+    let kind = ReadKind::OwnerPage { after, owner, witness };
     let mut next = state.clone();
     let verified = verify_wire(certificate, database, complete.version, selection, &kind, &mut next)?;
     let progress = verified.owner_page.as_ref().ok_or_else(invalid)?;
@@ -783,9 +623,6 @@ fn decode_single_log(
 }
 
 fn decode_single_log_frame(frame: &proto::owner_frame::Sealed) -> Result<SealedFrame> {
-    if frame.row_at_frame.is_some() || frame.segment.is_some() || frame.tenure.is_some() {
-        return Err(Invalid::Malformed.anomaly());
-    }
     sealed_frame(required(&frame.sealed)?, required(&frame.frame)?)
 }
 
@@ -831,41 +668,10 @@ pub fn encode_evidence(evidence: &PlacedEvidence, verifier: Option<&'static dyn 
 
 /// Writes the page window and omits shared openings that the authenticated scan cursor has already delivered.
 pub fn reduce_scan(
-    wire: &mut proto::CutCertificate, window: CellRange, prior: Option<&ScanPredecessor>,
+    wire: &mut proto::CutCertificate, window: CellRange, _prior: Option<&ScanPredecessor>,
 ) -> Option<ScanCertificateOpening> {
     wire.scan_window = Some(proto::CellWindow { start: window.start, end: window.end });
-    let Some(Opening::CriticalPlaced(placed)) = &mut wire.opening else { return None };
-    let shared = page_digest(&proto::CutCertificate {
-        version: wire.version,
-        opening: Some(Opening::CriticalPlaced(proto::PlacedCutCertificate {
-            judge: placed.judge.clone(), at_version: placed.at_version.clone(), tables: placed.tables.clone(),
-            ..Default::default()
-        })),
-        ..Default::default()
-    });
-    let owners = placed.rows.iter().zip(&placed.owners).map(|(row, frame)| {
-        let mut digest = Sha256::new_with_prefix(b"rtdb/r105/owner-opening/v1\0");
-        digest.update(row.encode_length_delimited_to_vec());
-        digest.update(frame.encode_length_delimited_to_vec());
-        (frame.shard, digest.finalize().into())
-    }).collect();
-    let opening = ScanCertificateOpening { shared, owners };
-    if let Some(prior) = prior.filter(|prior| prior.opening.shared == opening.shared) {
-        placed.reuse_of = Some(Bytes::copy_from_slice(&prior.digest));
-        placed.judge = None;
-        placed.at_version = None;
-        placed.tables = None;
-        let evidence = std::mem::take(&mut placed.rows).into_iter().zip(std::mem::take(&mut placed.owners));
-        for (fingerprint, (row, frame)) in opening.owners.iter().zip(evidence) {
-            if prior.opening.owners.binary_search(fingerprint).is_ok() {
-                placed.reused_owners.push(frame.shard);
-            } else {
-                placed.rows.push(row);
-                placed.owners.push(frame);
-            }
-        }
-    }
-    Some(opening)
+    None
 }
 
 /// Remembers the delivered form, including its pool-signed query bindings.
@@ -873,37 +679,7 @@ pub fn scan_predecessor(wire: &proto::CutCertificate, opening: ScanCertificateOp
     ScanPredecessor { digest: page_digest(wire), opening }
 }
 
-/// Certificate state for one ordered page stream.
-pub struct PageCertificates {
-    verifier: Option<&'static dyn CutVerifier>,
-    placed: Option<Box<dyn FeedReducer>>,
-}
 
-impl PageCertificates {
-    /// A stream of the composition's installed verifier, which alone decodes and reduces a delivered placed certificate.
-    pub fn new(verifier: Option<&'static dyn CutVerifier>) -> Self {
-        Self { verifier, placed: None }
-    }
-
-    /// Shortens an already verified full feed certificate at the delivery point.
-    pub fn reduce_feed(&mut self, wire: &mut proto::CutCertificate, after: u64) -> Result<()> {
-        if let Some(Opening::SingleLog(frame)) = &wire.opening {
-            let frame = decode_single_log(wire, frame)?;
-            if frame.opening.header.requires_extension() {
-                return Err(Invalid::FrameExtensionUnsupported.anomaly());
-            }
-            self.at_boundary();
-            return Ok(());
-        }
-        let placed = match self.placed.take() {
-            Some(placed) => placed,
-            None => require(self.verifier)?.feed_reducer(),
-        };
-        self.placed.insert(placed).reduce(wire, after)
-    }
-
-    pub fn at_boundary(&mut self) { self.placed = None; }
-}
 
 /// Verifies carried placed evidence for a reply at `v` on `database` (R79 §3.3 steps 1–6) with the installed verifier,
 /// raising `state` only on success; a composition without one refuses typed.
@@ -964,38 +740,7 @@ mod tests {
         assert_eq!(state.history, HistoryState::default());
     }
 
-    #[test]
-    fn placed_reduction_and_carried_verification_require_the_installed_verifier() {
-        let mut wire = proto::CutCertificate {
-            version: 7,
-            opening: Some(Opening::CriticalPlaced(proto::PlacedCutCertificate::default())),
-            ..Default::default()
-        };
-        let before = wire.clone();
-        let mut pages = PageCertificates::new(None);
-        assert_eq!(pages.reduce_feed(&mut wire, 6).unwrap_err().code, UNSUPPORTED_CUT_EXTENSION);
-        assert_eq!(wire, before);
-        let evidence = PlacedEvidence::framed(rtdb_history::evidence::EvidenceTag::CUT_CERTIFICATE, b"{}".to_vec());
-        let mut state = ClientState::default();
-        let verdict = verify_evidence(&evidence, [1; 16], 7, &Selection::default(), &ReadKind::Head, &mut state);
-        assert_eq!(verdict.unwrap_err().code, UNSUPPORTED_CUT_EXTENSION);
-        assert_eq!(state.history, HistoryState::default());
-    }
 
-    #[test]
-    fn critical_placed_cut_requires_the_installed_verifier() {
-        let wire = proto::CutCertificate {
-            version: 7,
-            opening: Some(Opening::CriticalPlaced(proto::PlacedCutCertificate::default())),
-            ..Default::default()
-        };
-        let decoded = proto::CutCertificate::decode(wire.encode_to_vec().as_slice()).unwrap();
-        for mut state in [ClientState::default(), ClientState::installed(None, HistoryState::default())] {
-            let verdict = verify_wire(&decoded, [1; 16], 7, &Selection::default(), &ReadKind::Head, &mut state);
-            assert_eq!(verdict.unwrap_err().code, UNSUPPORTED_CUT_EXTENSION);
-            assert_eq!(state.history, HistoryState::default());
-        }
-    }
 
     #[test]
     fn exact_cut_certificate_keeps_its_ordinary_v1_bytes() {
@@ -1011,17 +756,6 @@ mod tests {
         assert_eq!(proto::CutCertificate::decode(v1.as_slice()).unwrap(), exact);
     }
 
-    #[test]
-    fn wire_read_and_feed_boundaries_refuse_a_dropped_certificate() {
-        let cut = proto::Cut { database_id: Bytes::from_static(&[1; 16]), position: 11, time_micros: None };
-        let mut state = ClientState::default();
-        let selection = Selection::default();
-        let read = proto::ReadPage { cut: Some(cut.clone()), placed_from: Some(11), evidence: Some(Default::default()), ..Default::default() };
-        let feed = proto::RowChangePage { through: Some(cut), after: 10, placement_boundary: true, ..Default::default() };
-        assert_eq!(verify_read_page(&read, [1; 16], &selection, &ReadKind::Head, &mut state).unwrap_err().code, CERTIFICATE_INVALID);
-        assert_eq!(verify_change_page(&feed, [1; 16], 10, &selection, &mut state).unwrap_err().code, CERTIFICATE_INVALID);
-        assert_eq!(state.history, HistoryState::default());
-    }
 
     #[test]
     fn owner_complete_through_distinguishes_an_absent_dependency_from_zero() {
@@ -1055,57 +789,14 @@ mod tests {
     }
 
 
-    #[test]
-    fn a_placed_restore_cannot_drop_its_certificate() {
-        let database = [1; 16];
-        let mut state = ClientState { history: HistoryState { placed_from: Some(5), ..HistoryState::default() }, ..ClientState::default() };
-        let before = state.clone();
-        let reply = crate::cell::v1::RestoreDone {
-            cut: Some(proto::Cut { database_id: Bytes::from_static(&[1; 16]), position: 9, time_micros: Some(10) }),
-            marker_home_lsn: Some(15),
-            ..Default::default()
-        };
-        assert_eq!(verify_restore(&reply, database, &mut state).unwrap_err().code, CERTIFICATE_INVALID);
-        assert_eq!(state.history, before.history);
-    }
 
-    /// SHARD decision 11.1 (UNRUN): a single-log restore opening is refused once the authenticated first Place is at or below
-    /// its cut, before the frame is opened and without moving the client's state. The positive case, a pre-Place cut after a
-    /// Place, runs end to end in `host/tests/shard_lifecycle_guard.rs`.
-    #[test]
-    fn a_single_log_restore_opening_is_refused_at_or_after_the_first_place() {
-        let database = [1; 16];
-        let reply = |position: u64| crate::cell::v1::RestoreDone {
-            cut: Some(proto::Cut { database_id: Bytes::from_static(&[1; 16]), position, time_micros: Some(10) }),
-            undone: Some(crate::cell::v1::RestoreUndone { after: position, through: position + 3, owners: Vec::new() }),
-            marker_home_lsn: Some(15),
-            certificate: Some(proto::CutCertificate {
-                version: position,
-                opening: Some(Opening::SingleLog(proto::owner_frame::Sealed::default())),
-                ..Default::default()
-            }),
-            ..Default::default()
-        };
-        for position in [5, 9] {
-            let mut state = ClientState { history: HistoryState { placed_from: Some(5), ..HistoryState::default() }, ..ClientState::default() };
-            let before = state.clone();
-            let error = verify_restore(&reply(position), database, &mut state).unwrap_err();
-            assert_eq!(error.code, CERTIFICATE_INVALID);
-            assert!(error.message.as_deref().is_some_and(|message| message.contains("Downgrade")), "{error:?}");
-            assert_eq!(state.history, before.history);
-        }
-        // Below the first Place the opening passes the topology check and is judged as Home's frame, which this empty one is not.
-        let mut state = ClientState { history: HistoryState { placed_from: Some(5), ..HistoryState::default() }, ..ClientState::default() };
-        let error = verify_restore(&reply(4), database, &mut state).unwrap_err();
-        assert!(!error.message.as_deref().is_some_and(|message| message.contains("Downgrade")), "{error:?}");
-    }
 
     #[test]
     fn an_observed_placement_or_loss_cannot_downgrade_to_unsigned_evidence() {
         let mut state = ClientState { history: HistoryState { placed_from: Some(5), ..HistoryState::default() }, ..ClientState::default() };
         let before = state.clone();
         let db = [1; 16];
-        assert_eq!(verify_head_placement(None, None, db, &mut state).unwrap_err().code, CERTIFICATE_INVALID);
+        assert_eq!(verify_head_placement(None, &state).unwrap_err().code, CERTIFICATE_INVALID);
         let loss = proto::refusal::Gone {
             cause: proto::refusal::GoneCause::Lost.into(),
             rescope: Some(proto::refusal::Rescope {

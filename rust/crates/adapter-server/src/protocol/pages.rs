@@ -300,17 +300,13 @@ async fn project_change_window<A>(
     }
     let time = times.get(&last).ok_or_else(incomplete)?;
     let range_completeness = read.interests.range_completeness(last, through_event.is_some()).collect();
-    let opening = if owners.iter().any(|evidence| evidence.placed_at(last)) {
-        edep::Opening::CriticalPlaced
-    } else {
-        source.edep_opening(last)
-    };
+    let opening = source.edep_opening(last);
     let page = proto::RowChangePage {
         edep_evidence: edep::encode(
             owners.iter().flat_map(|owner| owner.covers_at(Version(last))).chain(mask_covers.iter().copied()).max(),
             opening, source.cut_verifier(),
         ).map_err(|error| crate::cell::lifecycle::refusal(&error))?,
-        certificate: None, frame: None, frame_sealed: None, placement_boundary: false, owner_complete_through: None,
+        certificate: None, frame: None, frame_sealed: None, owner_complete_through: None,
         after: read.after,
         through: Some(proto::Cut { database_id: to_wire(database), position: last, time_micros: (last > 0).then_some(time.0) }),
         groups: encoded.groups,
@@ -437,7 +433,7 @@ pub async fn typed_read_page(
     use rtdb_typed::query::Answer;
     let opening = match evidence.as_ref().and_then(|evidence| evidence.certificate.as_ref()) {
         Some(certificate) => edep::Opening::of(certificate).map_err(|error| crate::cell::lifecycle::refusal(&error))?,
-        None => edep::Opening::from_placed(read.placed_from.is_some_and(|at| cut.position >= at)),
+        None => edep::Opening::SingleLog,
     };
     let edep_evidence = edep::encode(read.custody_edep, opening, verifier)
         .map_err(|error| crate::cell::lifecycle::refusal(&error))?;
@@ -470,10 +466,6 @@ pub async fn typed_read_page(
         register_digest: bytes::Bytes::copy_from_slice(&read.register.digest()),
         definitions,
         speculative: None,
-        placed_from: read.placed_from,
-        ack_roster: read.ack_roster.as_ref()
-            .map(|roster| rtdb_adapter_api::evidence::certificate::encode_roster_evidence(roster, verifier)).transpose()
-            .map_err(|error| crate::cell::lifecycle::refusal(&error))?,
         edep_evidence,
     })
 }
@@ -625,7 +617,7 @@ mod tests {
             Ok(AdapterChanges::Touches {
                 seen: through, through, through_event: None, touches: self.1.clone(), markers: self.2.clone(), times,
                 owner_evidence: None,
-                memory: Arc::new(rtdb_database::read_files::ReadBudget::new(1024).unwrap()), placements: Vec::new(),
+                memory: Arc::new(rtdb_database::read_files::ReadBudget::new(1024).unwrap()),
             })
         }
     }
@@ -783,7 +775,7 @@ mod tests {
             Ok(AdapterChanges::Touches {
                 seen: 1, through: 1, through_event: None, touches, markers: Vec::new(), times: BTreeMap::from([(1, Timestamp(7))]),
                 owner_evidence: None,
-                memory: Arc::new(rtdb_database::read_files::ReadBudget::new(1024).unwrap()), placements: Vec::new(),
+                memory: Arc::new(rtdb_database::read_files::ReadBudget::new(1024).unwrap()),
             })
         }
     }
@@ -1020,7 +1012,7 @@ mod tests {
             Ok(AdapterChanges::Touches {
                 seen: 1, through: 1, through_event, touches: Vec::new(), markers, times: BTreeMap::from([(1, Timestamp(7))]),
                 owner_evidence: None,
-                memory: Arc::new(rtdb_database::read_files::ReadBudget::new(1024).unwrap()), placements: Vec::new(),
+                memory: Arc::new(rtdb_database::read_files::ReadBudget::new(1024).unwrap()),
             })
         }
     }

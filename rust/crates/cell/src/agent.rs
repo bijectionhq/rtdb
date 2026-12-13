@@ -343,7 +343,6 @@ pub struct Agent {
 
 pub struct AgentParts {
     pub lifecycle_extension: Option<&'static dyn crate::lifecycle::extension::LifecycleExtension>,
-    pub due_extension: Option<&'static dyn crate::due_runner::DueExtension>,
     pub network: Arc<dyn rtdb_net::Network>,
     pub monotonic: Arc<dyn rtdb_effects::Monotonic>,
     pub wall: Arc<dyn rtdb_effects::WallClock>,
@@ -361,7 +360,7 @@ pub struct AgentParts {
 impl Agent {
     pub async fn new(parts: AgentParts) -> Result<Arc<Self>> {
         let AgentParts {
-            lifecycle_extension, due_extension,
+            lifecycle_extension,
             network, monotonic, wall, identity, registers, logs, databases,
             attachments, addr, standing, options, read_placement,
         } = parts;
@@ -425,7 +424,6 @@ impl Agent {
             Arc::clone(residency.acts()),
         ).with_family_peers(Arc::clone(&mover)));
         let executor = Arc::new(NodeDueExecutor::new(NodeDueParts {
-            extension: due_extension,
             cell: cell_id,
             pool: pool.clone(),
             acts: Arc::clone(residency.acts()),

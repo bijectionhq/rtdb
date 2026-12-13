@@ -1,11 +1,9 @@
 pub mod fork_pins;
 pub mod restore;
-pub mod restore_cause;
 
 use crate::fork_filter::ForkFilter;
 use fork_pins::PinnedRoot;
 pub use restore::{KeptFork, RestoreCutProof, RestoreScopeChange, Restored, RestoredCutSeal, restore_cap_time_micros};
-pub use restore_cause::{Cause, RestoreCause};
 
 use prost::Message;
 use serde::{Deserialize, Serialize};

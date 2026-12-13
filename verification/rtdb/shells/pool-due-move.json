@@ -10,40 +10,6 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/owner_pools.rs"
-      ],
-      "require": {
-        "an owner retains its first physical pool across moves": "for owner in owners \\{\\s*let key = self\\.key\\(db, owner\\)\\?;\\s*let location = match self\\.locations\\.read\\(&key\\)\\.await\\? \\{\\s*existing @ Some\\(_\\) => existing,\\s*None if self\\.disposal_settled\\(owner\\)\\.await\\? => None,\\s*None => match self\\.locations\\.create\\(&key, source\\)\\.await\\?",
-        "owner pools retire only after the permanent disposal receipt and elapsed key leases": "if self\\.disposal_settled\\(owner\\)\\.await\\? \\{\\s*self\\.locations\\.delete_tagged\\(key, &location\\.tag\\)\\.await\\?;\\s*return Ok\\(None\\);\\s*\\}[\\s\\S]*?let Some\\(receipt\\) = records\\.disposal_settled\\(owner\\)\\.await\\? else \\{ return Ok\\(false\\) \\};\\s*let now = KeeperTime::new\\(&self\\.home\\.database\\(owner\\)\\)\\.witness\\(\\)\\.await\\?;\\s*Ok\\(receipt\\.lease_deadline\\.judge\\(now\\) == Verdict::Past\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/lifecycle/seats.rs"
-      ],
-      "require": {
-        "a move carries every undisposed owner's pool": "let\\ MoveMembership\\ \\{\\ members,\\ ended_owners,\\ inherited_version,\\ read\\ \\}\\ =\\ self\\.move_membership\\(\\&from_log,\\ \\&old\\.head\\)\\.await\\?;[\\s\\S]*?self\\.owner_pools\\(pools\\)\\.carry\\(db,\\ from,\\ ended_owners\\)\\.await\\?;[\\s\\S]*?log\\.seal\\(old\\.head\\.version,\\ Next::Move\\ \\{\\ to:\\ log\\.db\\.pool\\.clone\\(\\)\\ \\}\\)\\.await"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/lifecycle/seats.rs"
-      ],
-      "require": {
-        "a move adopts only after staging every source database's dues": "let\\ MoveMembership\\ \\{\\ members,\\ ended_owners,\\ inherited_version,\\ read\\ \\}\\ =\\ self\\.move_membership\\(\\&from_log,\\ \\&old\\.head\\)\\.await\\?;[\\s\\S]*?for\\ member\\ in\\ \\&members\\ \\{[\\s\\S]*?timers\\.stage_database_move\\(from,\\ \\&self\\.pool,\\ \\*member\\)\\.await\\?;[\\s\\S]*?log\\.seal\\(old\\.head\\.version,\\ Next::Move\\ \\{\\ to:\\ log\\.db\\.pool\\.clone\\(\\)\\ \\}\\)\\.await",
-        "the sealed cut supplies the physical shard database subjects": "let home = Db\\(log\\.database\\(\\)\\);\\s*let \\(members, ended_owners\\) = if folded\\.meta\\.placed\\(\\) \\{\\s*let placement = folded\\.meta\\.placement_view\\(\\);\\s*let members = std::iter::once\\(home\\)\\.chain\\(\\s*placement\\.independent_streams\\(\\)\\.map\\(\\|\\(_, stream\\)\\| Db\\(stream\\.database\\(\\)\\)\\),\\s*\\)\\.collect\\(\\);\\s*\\(members, placement\\.ended_owners\\(\\)\\.collect\\(\\)\\)\\s*\\} else \\{\\s*\\(BTreeSet::from\\(\\[home\\]\\), Vec::new\\(\\)\\)\\s*\\};\\s*Ok\\(MoveMembership \\{\\s*read,\\s*inherited_version: folded\\.meta\\.inherited_birth_version\\(\\),\\s*members,\\s*ended_owners,"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/lifecycle/seats.rs"
-      ],
-      "require": {
-        "preparing the move checks every independent stream and ended owner at its recorded pool": "let\\ MoveMembership\\ \\{\\ members,\\ ended_owners,\\ \\.\\.\\ \\}\\ =\\ self\\.move_membership\\(\\&log,\\ \\&head\\)\\.await\\?;[\\s\\S]*?Self::require_shard_pool\\(\\&log,\\ member,\\ \\&to\\)\\.await\\?;[\\s\\S]*?let\\ owner_pools\\ =\\ self\\.owner_pools\\(pools\\);[\\s\\S]*?let\\ owner_log\\ =\\ owner_pools\\.owner_pool\\(db,\\ owner\\)\\.await\\?\\.database\\(owner\\);[\\s\\S]*?decide::owner_ended\\(owner,\\ owner_log\\.head\\(\\)\\.await\\)\\?;[\\s\\S]*?if\\ head\\.pool\\ !=\\ \\*destination\\ \\|\\|\\ matches!\\(head\\.value,\\ Head::End\\ \\{\\ \\.\\.\\ \\}\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell/src/decide.rs"
       ],
       "require": {
@@ -52,52 +18,10 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/topology/park.rs"
-      ],
-      "note": "SHARD-v2 §2 and R46: the park uses the same home-history predicate as SealedChanges.",
-      "require": {
-        "a park leaves no independent stream for a move to carry": "if !home\\.placement\\(\\)\\.held_by_home\\(\\) \\|\\| !home_writer\\.head\\(\\)\\.catalog\\(\\)\\.shard_roots\\(\\)\\.is_empty\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::TOPOLOGY_INVALID,"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/shard_placement.rs"
-      ],
-      "require": {
-        "home history for a park excludes independent streams and non-home ranges": "pub fn held_by_home\\(&self\\) -> bool \\{\\s*self\\.independent_streams\\(\\)\\.next\\(\\)\\.is_none\\(\\) && self\\.shards\\(\\)\\.all\\(\\|shard\\| self\\.ranges_of\\(shard\\)\\.is_empty\\(\\)\\)\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/pipeline/park.rs"
-      ],
-      "require": {
-        "a Cold park merges and certifies home history before cutting or fencing": "pub async fn park_cold\\(&mut self\\) -> Result<ColdParked> \\{\\s*let merged_owners = self\\.database\\.is_sharded\\(\\);\\s*let writer_epoch = match self\\.database\\.prepare_park\\(\\)\\.await \\{\\s*Ok\\(writer_epoch\\) => writer_epoch,\\s*Err\\(error\\) => return Err\\(self\\.tail_moving_or\\(error\\)\\.await\\),\\s*\\};\\s*let seat =",
-        "park preparation merges a running plane and refuses a head home does not hold": "pub\\(super\\) async fn prepare_park\\(&mut self\\) -> Result<AppendAuthority> \\{\\s*if self\\.is_sharded\\(\\) \\{\\s*self\\.order_park\\(\\)\\.await\\?;\\s*\\} else \\{\\s*self\\.refresh\\(\\)\\.await\\?;\\s*\\}\\s*let writer_epoch = self\\.authority\\(\\)\\?;\\s*let head = self\\.state\\(\\)\\.transactions\\.head\\(\\);\\s*if !head\\.meta\\.placed_decide\\(\\)\\.held_by_home\\(\\) \\|\\| !head\\.catalog\\(\\)\\.shard_roots\\(\\)\\.is_empty\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::PARK_UNSETTLED,"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "require": {
         "the writer park uses the same merge and home-history certification as the Cold park": "pub async fn park\\(&mut self\\) -> Result<Parked> \\{\\s*let writer_epoch = self\\.database\\.prepare_park\\(\\)\\.await\\?;\\s*self\\.database\\.seat_lifecycle\\(\\)\\.begin_parking\\(\\)\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/pipeline/ordered_stream.rs"
-      ],
-      "require": {
-        "a park returns aligned authority only after every owner has merged": "\\.prepare_park\\(&mut \\*transfer\\.stream\\)\\.await\\?;\\s*drop\\(transfer\\.order\\.take\\(\\)\\);\\s*transfer\\.stream\\.plane_state = InstalledOrder::Aligned;\\s*transfer\\.stream\\.refresh\\(\\)\\.await\\?;\\s*transfer\\.stream\\.writes\\(\\)\\.install_writer\\(epoch\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/sharded/submission.rs"
-      ],
-      "require": {
-        "a park merges remote owners and checks the local merge before dropping the shard runtime": "let remote: Vec<ShardId> = self\\.placement\\(\\)\\.own_streams\\(\\)\\s*\\.map\\(\\|\\(shard, _\\)\\| shard\\)\\s*\\.filter\\(\\|&shard\\| self\\.seated_elsewhere\\(shard\\)\\)\\.collect\\(\\);\\s*for shard in remote \\{\\s*self\\.merge_seated_owner\\(shard, Arc::clone\\(stream\\.memory\\(\\)\\), stream\\.buffers\\(\\)\\)\\.await\\?;\\s*\\}\\s*self\\.merge_for_park\\(\\)\\.await"
       }
     },
     {
@@ -136,22 +60,6 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/node_heads.rs"
-      ],
-      "require": {
-        "a pool move seals only a parked head with no independent streams": "SealOp::PrepareMove\\ \\{\\ expected_version,\\ to_pool\\ \\}\\ =>\\ \\{[\\s\\S]*?self\\.seats\\.require_hold_drained\\(db\\)\\.await\\?;[\\s\\S]*?let\\ version\\ =\\ self\\.parked_version\\(db,\\ expected_version\\)\\.await\\?;[\\s\\S]*?self\\.seats\\.require_moved_shards\\(db,\\ version,\\ \\&to_pool,\\ Arc::clone\\(\\&self\\.pools\\)\\)\\.await"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/lifecycle/seats.rs"
-      ],
-      "require": {
-        "a pool move seals only a parked head with no independent streams: the fence reads the parked version it seals": "if\\ head\\.pool\\ !=\\ log\\.db\\.pool\\ \\|\\|\\ head\\.version\\.0\\ !=\\ version\\ \\|\\|\\ !matches!\\(head\\.value,\\ Head::Cold\\(_\\)\\)\\ \\{[\\s\\S]*?return\\ Err\\(head_moved\\(db,\\ \"the\\ move's\\ parked\\ cut\\ changed\"\\)\\);[\\s\\S]*?let\\ MoveMembership\\ \\{\\ members,\\ ended_owners,\\ \\.\\.\\ \\}\\ =\\ self\\.move_membership\\(\\&log,\\ \\&head\\)\\.await\\?;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell/src/lifecycle/seats.rs"
       ],
       "require": {
@@ -160,10 +68,10 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/sharded.rs"
+        "rust/crates/cell/src/lifecycle/seats.rs"
       ],
       "require": {
-        "a sharded database parks only through merge_for_park, which checks it parks as one": "merged\\.push\\(self\\.merge\\(shard\\)\\.await\\?\\);\\s*\\}\\s*if !self\\.home\\.placement\\(\\)\\.is_absent\\(\\) \\{\\s*self\\.resume\\(\\);\\s*self\\.home\\.await_park_settled\\([^;]*;\\s*\\}\\s*self\\.rest\\(\\)\\.await\\?;\\s*let home_writer = [^\\n]*;\\s*parks_as_one\\(&self\\.home, home_writer\\)\\?;"
+        "a move stages source timers and row deadlines before adopting": "(?s)for member in &members \\{\\s*timers\\.stage_database_move\\(from, &self\\.pool, \\*member\\)\\.await\\?;\\s*\\}\\s*crate::due_runner::row_deadlines::stage_move\\(&self\\.registers, from, &self\\.pool, db, roots, self\\.node\\.as_str\\(\\)\\)\\.await\\?;.*?adopt"
       }
     }
   ]

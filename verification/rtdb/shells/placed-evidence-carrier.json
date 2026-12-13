@@ -11,34 +11,10 @@
     },
     {
       "paths": [
-        "rust/crates/shard-proof/src/certificate.rs"
-      ],
-      "require": {
-        "a malformed parent certificate is refused at admission (SHARD decision 1)": "pub fn open\\(evidence: &PlacedEvidence\\) -> Result<Self, Invalid> \\{\\s*if evidence\\.tag\\(\\) != EvidenceTag::CUT_CERTIFICATE \\{ return Err\\(Invalid::Malformed\\); \\}\\s*serde_json::from_slice\\(evidence\\.bytes\\(\\)\\)\\.map_err\\(\\|_\\| Invalid::Malformed\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/log/src/sealed_frame.rs"
       ],
       "require": {
         "the sealed birth keeps only the length framing of the parent certificate (SHARD decision 1)": "let \\(certificate, bytes\\) = rest\\.split_at_checked\\(u32::from_be_bytes\\(\\*length\\) as usize\\)\\.ok_or_else\\(malformed\\)\\?;\\s*let certificate = rtdb_history::evidence::PlacedEvidence::framed\\(rtdb_history::evidence::EvidenceTag::CUT_CERTIFICATE, certificate\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/lifecycle/seats/fork.rs"
-      ],
-      "require": {
-        "fork admission opens the carried parent certificate before any decision on it (SHARD decision 1)": "\\(None, None\\) => Ok\\(\\(\\)\\),\\s*\\(Some\\(evidence\\), Some\\(expected\\)\\) => \\{\\s*if runtimes\\.certified_cut\\(evidence\\)\\? == \\(cut, expected\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/lifecycle/seats.rs"
-      ],
-      "require": {
-        "a loss successor's surviving version is read where its parent certificate is admitted (SHARD decision 1)": "let \\(rtdb_value::coord::Version\\(version\\), _\\) = runtimes\\.certified_cut\\(&certificate\\)\\?;"
       }
     },
     {
@@ -51,27 +27,10 @@
         "rust/crates/cell/src/head_evidence.rs",
         "rust/crates/cell/src/head_access.rs",
         "rust/crates/database/src/feeds/adapter_read.rs",
-        "rust/crates/writer/src/pipeline/plane.rs",
-        "rust/crates/writer/src/runtime/loss.rs"
+        "rust/crates/writer/src/runtime.rs"
       ],
       "forbid": {
         "base carriers hold a cut certificate or roster only as the opaque PlacedEvidence (seam revision R)": "certificate::(?:Certificate|AckRoster)\\b"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/reads/certificate.rs"
-      ],
-      "require": {
-        "the shard runtime opens a carried certificate for base through the placed verifier, refusing it typed (SHARD decisions 1, 3)": "pub fn certified_cut\\(evidence: &PlacedEvidence\\) -> Result<\\(Version, Lsn\\)> \\{\\s*rtdb_shard_proof::certified_cut\\(evidence\\)\\.map\\(\\|\\(version, incarnation\\)\\| \\(Version\\(version\\), incarnation\\)\\)\\s*\\.map_err\\(certificate::Invalid::anomaly\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/runtime/codecs.rs"
-      ],
-      "require": {
-        "the installed evidence interpreter refuses an uninstalled placed certificate": "let codecs = self\\.placed\\.as_ref\\(\\)\\.and_then\\(\\|factory\\| factory\\.codecs\\(\\)\\)\\.ok_or_else\\(\\|\\| \\{\\s*Anomaly::from_code\\(rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED,[\\s\\S]*?\\}\\)\\?;\\s*codecs\\.certified_cut\\(evidence\\)"
       }
     }
   ]

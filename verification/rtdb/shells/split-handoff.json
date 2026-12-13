@@ -2,67 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/owner/writer.rs"
-      ],
-      "require": {
-        "a shard routes only the work whose anchor's first cell the placement map gives it": "let\\s*anchor\\s*=\\s*request\\.anchor\\.anchor_cell\\(\\);[\\s\\S]{0,400}?let\\s*owner\\s*=\\s*placement\\.owner\\(anchor\\);\\s*if\\s*owner\\.shard\\s*!=\\s*self\\.shard\\s*\\{\\s*return\\s*Err\\(moved\\(Version\\(placement\\.version\\(\\)\\),\\s*owner\\.shard\\)\\);\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/topology.rs"
-      ],
-      "require": {
-        "a split's giver applies the Place before it decides again": "let\\s+Bound\\s*\\{\\s*through,\\s*\\.\\.\\s*\\}\\s*=\\s*arm\\.place\\(epoch,\\s*seat\\)\\.await\\?;\\s*giver\\.catch_up\\(\\)\\.await\\?;\\s*(?://[^\\n]*\\n\\s*)*(?:giver\\.fold_own_headroom\\(\\)\\.await\\?;\\s*)?Ok\\(Handoff\\s*\\{",
-        "a shard ends only once it owns no place": "if\\s+giver\\.shard\\(\\)\\s*==\\s*ShardId::HOME\\s*\\|\\|\\s*!giver\\.places\\(\\)\\.is_empty\\(\\)\\s*\\{\\s*return\\s+Err\\(invalid\\("
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/writer/adoption.rs"
-      ],
-      "require": {
-        "a tail holding a transaction at or below the head is refused before anything is applied": "let\\s+applied\\s*=\\s*self\\.applied_through\\(\\);\\s*if\\s+frames\\.iter\\(\\)\\.any\\(\\|frame\\|\\s*frame\\.version\\s*<=\\s*applied\\s*\\&\\&\\s*holds_transaction\\(\\&frame\\.sections\\)\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::SHARD_TAIL_BELOW_HEAD,",
-        "each adopted transaction is restricted to the moved cells and those the receiver owned": "let\\s+owns\\s*=\\s*OwnedOrMoved\\s*\\{\\s*moved:\\s*&moved,\\s*owned:\\s*OwnedBy\\s*\\{\\s*placement:\\s*&placement,\\s*shard:\\s*self\\.shard\\s*\\}\\s*\\};\\s*let\\s+record\\s*=\\s*TransactionRecord::Tx\\(tx\\.retaining_places_and_routers\\(&head,\\s*&owns,\\s*self\\.typed_places\\)\\?\\);",
-        "Adopted is appended once per Place": "if\\s+self\\.adopted\\(place\\)\\s*\\{\\s*return\\s+Ok\\(None\\);\\s*\\}\\s*let giver_edep = merge\\.and_then\\(MergeRoot::final_edep\\);\\s*let record = Record::Shard\\(ShardRecord::Adopted \\{ place: place\\.0, from, root, tail, giver_edep \\}\\);\\s*let bound = self\\.submit_adoption\\(record\\)\\.await\\?;\\s*if\\s+let\\s+Some\\(bound\\)\\s*=\\s*\\&bound\\s*\\{\\s*self\\.fold_merge_edep\\(bound\\.through, giver_edep\\)\\?;\\s*self\\.note_frame\\(bound\\.through,\\s*bound\\.lsn\\);\\s*match\\s+merge\\s*\\{\\s*Some\\(merge\\)\\s*=>\\s*\\{\\s*(?://[^\\n]*\\s*)*self\\.adopted\\.insert\\(place\\);[\\s\\S]*?\\}\\s*None\\s*=>\\s*self\\.note_adopted\\(place\\),\\s*\\}\\s*(?://[^\\n]*\\s*)?self\\.reopen_row_expiry\\(\\);\\s*\\}",
-        "an adopted row is kept at a cell inside a moved range or one the receiver owns": "fn\\s+cell\\(&self,\\s*cell:\\s*RowCell\\)\\s*->\\s*bool\\s*\\{\\s*self\\.moved\\.iter\\(\\)\\.any\\(\\|range\\|\\s*range\\.holds\\(cell\\)\\)\\s*\\|\\|\\s*self\\.owned\\.cell\\(cell\\)\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard-proof/src/record.rs"
-      ],
-      "require": {
-        "Adopted has no row share and is structural": "ShardRecord::Adopted \\{ \\.\\. \\} \\| ShardRecord::Prepare[\\s\\S]*?\\| ShardRecord::CutoverChecked \\{ \\.\\. \\} => Structural \\{ visible: false \\},"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/own/own_log.rs"
-      ],
-      "require": {
-        "a receiver adopts once, and only once the giver is complete through the Place": "if\\s+receiver\\.adopted\\(handoff\\.place\\)\\s*\\{\\s*return\\s+Ok\\(None\\);\\s*\\}\\s*adopt_tail\\(home\\.complete_through\\(handoff\\.giver,\\s*handoff\\.place\\),",
-        "a receiver adopts only a giver complete through the Place, in process or over the wire": "if\\s*!complete\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::GIVER_INCOMPLETE,"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/own/own_log.rs"
-      ],
-      "require": {
-        "the receiver takes the giver's frames in (frontier, Place] with home's global records and copies them": "let\\s+frames\\s*=\\s*own_tail\\(giver_log,\\s*handoff\\.giver,\\s*frontier,\\s*handoff\\.place\\)\\.await\\?;\\s*let\\s+tail\\s*=\\s*copied_within\\(&frames,\\s*unpublished\\)\\?;\\s*let\\s+carried\\s*=\\s*stage_received\\(home_log,\\s*Some\\(giver_log\\),\\s*giver_head,\\s*handoff,\\s*receiver,\\s*frontier,\\s*&frames,\\s*floors\\)\\.await\\?;\\s*Ok\\(\\(tail,\\s*carried\\)\\)[\\s\\S]*?global_records\\(home_log,\\s*frontier\\.max\\(applied\\),\\s*handoff\\.place\\)\\.await\\?\\s*\\};\\s*receiver\\.apply_tail\\(\\&unapplied,\\s*globals,\\s*handoff\\.place,\\s*\\&handoff\\.places\\)\\.await\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/own/own_log.rs"
-      ],
-      "require": {
-        "a merge takes the tail only once the giver is complete through the Place": "if\\s*!home\\.complete_through\\(shard,\\s*handoff\\.place\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::GIVER_INCOMPLETE,\\s*\\\"The\\s+giver\\s+holds\\s+a\\s+version\\s+below\\s+the\\s+Place\\s+it\\s+has\\s+not\\s+written;\\s*merge\\s+once\\s+it\\s+is\\s+complete\\\"\\)\\);\\s*\\}\\s*(?://[^\\n]*\\s*)*giver\\.catch_up\\(\\)\\.await\\?;\\s*let\\s+merge\\s*=\\s*MergeRoot[^;]*;\\s*let\\s+adopted\\s*=\\s*if\\s+home_writer\\.adopted\\(handoff\\.place\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/format/src/log_record.rs"
       ],
       "require": {

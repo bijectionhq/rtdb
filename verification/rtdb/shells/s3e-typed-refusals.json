@@ -1,0 +1,44 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/runtime.rs"
+      ],
+      "require": {
+        "An admitted retired catalog has no base runtime": "None if base\\.opening\\(\\)\\.admits_placed_family\\(\\) => Err\\(Anomaly::from_code\\(\\s*rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
+      "require": {
+        "An unreadable tail admission refuses before the entry advances the replay": "let mut admission = entry\\.sections\\.decode_section::<SchemaAdmitted>\\(\\)\\?;\\s*if let Some\\(admission\\) = &admission \\{\\s*self\\.readable_schemas\\.require_reads\\(admission\\)\\?;\\s*\\}\\s*require_base_entry\\(&entry\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/fork.rs"
+      ],
+      "require": {
+        "A loss fork decodes each authenticated tail record before opening the child edge": "let mut tail = reader\\.records\\(rtdb_log::segment_log::next\\(after\\)\\?\\.\\.=end\\);[\\s\\S]*?while let Some\\(record\\) = tail\\.next\\(\\)\\.await \\{[\\s\\S]*?reader\\.decode\\(at, &frame\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/due_runner/firing.rs"
+      ],
+      "require": {
+        "Retired scope work refuses before its invitation is claimed": "if work\\.marker\\.requires_scope_extension\\(\\) \\{\\s*return Err\\(scope_extension_refused\\(\\)\\);\\s*\\}[\\s\\S]*?let Some\\(claim\\) = timers\\.retime\\(work, [^\\n]*?Attempt::Claim"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-api/src/evidence/retired_wire.rs"
+      ],
+      "require": {
+        "A retired critical wire field refuses before Prost can discard it": "let \\(tag, wire\\) = decode_key\\(&mut fields\\)\\.map_err\\(malformed_reply\\)\\?;\\s*if schema\\.critical\\.contains\\(&tag\\) \\{\\s*return Err\\(crate::status::edep_refusal\\(super::certificate::unsupported_extension\\(\\)\\)\\);"
+      }
+    }
+  ]
+}

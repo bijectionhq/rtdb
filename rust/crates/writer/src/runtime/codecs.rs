@@ -6,7 +6,6 @@ use async_trait::async_trait;
 use logkeeper_contract::Lsn;
 use rtdb_fold_persisted::{catalog::roots::Catalogs, history::DbHead};
 use rtdb_log::segment_log::{ExtensionKind, SegmentLog};
-use rtdb_tx::replay::{Committed, PlacedReplay, ReplayError, SelectPlacedReplay};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 use rtdb_history::evidence::PlacedEvidence;
 
@@ -28,19 +27,14 @@ pub trait ContinuingAppender: Send + Sync {
 pub trait RuntimeCodecs: Send + Sync {
     fn agreement(&self) -> &'static dyn FrameAgreement;
     fn appender(&self, head: &DbHead) -> Option<&'static dyn ContinuingAppender>;
-    fn placed_from(&self, head: &DbHead) -> Option<Version>;
-    fn replay(&self) -> &'static dyn PlacedReplay;
     fn certified_cut(&self, evidence: &PlacedEvidence) -> Result<(Version, rtdb_value::coord::Lsn)>;
 
-    async fn resume(
-        &self, log: &SegmentLog, catalogs: &Catalogs, retention: Duration, at: Lsn, through: Lsn, kind: ExtensionKind, prefix: Committed,
-    ) -> std::result::Result<Committed, ReplayError>;
 }
 
 impl DatabaseRuntimes {
     /// Opens the opaque evidence arm for a caller that has no authenticated database opening.
     pub fn certified_cut(&self, evidence: &PlacedEvidence) -> Result<(Version, rtdb_value::coord::Lsn)> {
-        let codecs = self.placed.as_ref().and_then(|factory| factory.codecs()).ok_or_else(|| {
+        let codecs = self.extension_factory.as_ref().and_then(|factory| factory.codecs()).ok_or_else(|| {
             Anomaly::from_code(rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED,
                 "This process has no verifier for a placed cut")
         })?;
@@ -59,31 +53,10 @@ impl DatabaseRuntimes {
         self.codecs_for(head)?.appender(head)
     }
 
-    pub(crate) fn placed_from(&self, head: &DbHead) -> Option<Version> {
-        self.codecs_for(head)?.placed_from(head)
-    }
 
-    pub(crate) async fn resume_extension(
-        &self, log: &mut SegmentLog, protection: &LogRecordProtection, catalogs: &Catalogs, retention: Duration,
-        stopped: std::result::Result<Committed, ReplayError>,
-    ) -> std::result::Result<Committed, ReplayError> {
-        let (at, through, kind, resume) = match stopped {
-            Err(ReplayError::Extension { at, through, kind, resume }) => (at, through, kind, resume),
-            result => return result,
-        };
-        let Some(codecs) = self.codecs_for(&resume.transactions.head().meta) else {
-            return Err(ReplayError::Extension { at, through, kind, resume });
-        };
-        *log = log.clone().with_record_protection(Arc::new(protection.with_agreement(codecs.agreement())));
-        codecs.resume(log, catalogs, retention, at, through, kind, *resume).await
-    }
+
 }
 
-impl SelectPlacedReplay for DatabaseRuntimes {
-    fn placed_replay(&self, head: &DbHead) -> Option<&'static dyn PlacedReplay> {
-        self.codecs_for(head).map(RuntimeCodecs::replay)
-    }
-}
 
 #[cfg(test)]
 mod tests {

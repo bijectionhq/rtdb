@@ -107,14 +107,7 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             ).await?;
             print(&serde_json::json!({"node_pools": bindings}))
         }
-        _ => {
-            let extension = arguments.extension()
-                .ok_or_else(|| usage(format!("Unknown command {command}")))?;
-            let request = (extension.decode)(arguments.flags()).map_err(usage)?;
-            let reply = operator_dialer(&arguments, &effects).await?
-                .request_admin(arguments.required("control")?, request).await?;
-            print(&(extension.render)(reply)?)
-        }
+        _ => Err(usage(format!("Unknown command {command}"))),
     }
 }
 

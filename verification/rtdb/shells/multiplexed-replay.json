@@ -5,21 +5,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "a stream's index reads the frame's version from its own header and pushes it on its own stream": "let\\s*version\\s*=\\s*coordinates\\.version\\(lsn\\)\\?;\\s*self\\.push\\(lsn,\\s*version\\)\\?;\\s*Ok\\(version\\)",
-        "a multiplexed frame's version is its header's, an aligned one's the stream's": "if\\s*self\\.sharded\\s*\\{\\s*entry\\.coordinates\\.version\\(lsn\\)\\s*\\}\\s*else\\s*\\{\\s*self\\.stream\\.version\\(lsn\\)\\s*\\}",
-        "the Tx arm applies the record at the frame's own version unless the opened root holds it": "if\\s*!self\\.rooted\\(frame_version\\)\\s*\\{\\s*receipt\\s*=\\s*self\\.transactions\\.apply_prefetched\\(&self\\.buffers, frame_version\\.0,\\s*record\\)\\.await\\?;\\s*\\}",
-        "replay indexes Home, folds Control separately and refuses another shard's frames (R87 HC2)": "if\\s*self\\.sharded\\s*\\{\\s*let\\s*version\\s*=\\s*coordinates\\.version\\(lsn\\)\\?;[\\s\\S]*?FrameStream::Home\\s*=>\\s*\\{\\s*self\\.home\\.push_frame\\(lsn,\\s*coordinates\\)\\?;\\s*\\}[\\s\\S]*?FrameStream::Shard\\s*\\{\\s*\\.\\.\\s*\\}\\s*=>\\s*return\\s*Err\\(Anomaly::from_code\\(crate::errors::SHARD_FRAME_STALE,[\\s\\S]*?return\\s*Ok\\(version\\);\\s*\\}\\s*let\\s*stream\\s*=\\s*coordinates\\.require_aligned\\(\\)\\?;\\s*let\\s*version\\s*=\\s*stream\\.version\\(lsn\\)\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/owner/home/log.rs"
-      ],
-      "require": {
-        "home seals each frame under its writer epoch at the coordinates it placed the frame at": "let\\s*mut\\s*entry\\s*=\\s*Entry\\s*\\{\\s*epoch:\\s*self\\.epoch,\\s*record:\\s*frame\\.record,\\s*fork:\\s*None,\\s*sections:\\s*frame\\.sections,\\s*witnessed:\\s*Vec::new\\(\\),\\s*coordinates:\\s*frame\\.coordinates,\\s*\\};\\s*(?://[^\\n]*\\n\\s*)*let placed = frame\\.time\\.is_some\\(\\) \\|\\| matches!\\(frame\\.placement, FramePlacement::Placed\\);\\s+let prepared = crate::write::appender::append_frame\\(&self\\.db_log, segment, at, frame\\.coordinates, &mut entry, frame\\.time, placed\\)\\.await\\?;",
-        "a group takes consecutive log positions from one past the acknowledged head": "let\\s*first\\s*=\\s*HomeLog::next\\(self\\);\\s*let segment = self\\.db_log\\.seat\\(\\)\\.ok_or_else\\(rtdb_log::no_writer\\)\\?\\.segment\\(\\)\\.id;\\s*let\\s*mut\\s*at\\s*=\\s*first;[\\s\\S]*?\\(at,\\s*prepared\\.record\\)[\\s\\S]*?at\\s*=\\s*next\\(at\\)\\?;",
-        "an acknowledged group moves next past it, and another head or an error past the head the log holds": "Ok\\(\\(head,\\s*upper\\)\\)\\s*if\\s*head\\s*==\\s*last\\s*=>\\s*\\{\\s*self\\.set_next\\(next\\(last\\)\\?\\);[\\s\\S]*?Ok\\(\\(head,\\s*_\\)\\)\\s*=>\\s*\\{\\s*self\\.set_next\\(next\\(head\\)\\?\\);[\\s\\S]*?Err\\(error\\)\\s*=>\\s*\\{[\\s\\S]*?if\\s*let\\s*Ok\\(head\\)\\s*=\\s*self\\.db_log\\.head\\(\\)\\.await\\s*\\{\\s*self\\.set_next\\(next\\(head\\)\\?\\);\\s*\\}",
-        "the group answers the keepers' committed seal over its last frame": "let\\s*seal\\s*=\\s*seat\\.writer\\.committed_seal\\(last\\)\\.await\\.map_err\\(\\|error\\|\\s*segment_log_error\\(log_error\\(error\\)\\)\\)\\?;\\s*Ok\\(HomeAppended\\s*\\{\\s*seal:\\s*seal\\.chain,\\s*upper\\s*\\}\\)"
+        "the Tx arm applies the record at the frame's own version unless the opened root holds it": "if\\s*!self\\.rooted\\(frame_version\\)\\s*\\{\\s*receipt\\s*=\\s*self\\.transactions\\.apply_prefetched\\(&self\\.buffers, frame_version\\.0,\\s*record\\)\\.await\\?;\\s*\\}"
       }
     },
     {

@@ -10,17 +10,6 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/owner/home/log.rs"
-      ],
-      "require": {
-        "a shard's append settles the deadline edits of its frames through the shared deadline writer, which reserves each keeper append's roots over the earlier ones' and settles them in order once acknowledged (SHARD-v2 R12, R16)": "DeadlineEdits::of_owner_frame\\(&frame\\.record\\.encode_opaque\\(\\)\\?,\\s*&frame\\.sections,\\s*&frame\\.expiries,\\s*facts,\\s*&sink\\.keys,\\s*sink\\.reporter\\.is_some\\(\\),\\s*&frame\\.guarded\\)\\?[\\s\\S]*?DeadlineBatch::from_frames\\(edited\\)[\\s\\S]*?DeadlineWriter::of_shard\\([\\s\\S]*?\\);\\s*match writer\\.append\\(&batch,\\s*&records,\\s*AppendKind::Other\\)\\.await \\{[\\s\\S]*?result => result\\.map_err\\(\\|error\\|\\s*attempt_anomaly\\(error\\.into_attempt\\(\\)\\)\\),",
-        "every frame joins the one ordered append in arrival order, whatever it edits: a frame that edits row deadlines is no group of its own (SHARD-v2 R16)": "edited\\.push\\(DeadlineEdits::of_owner_frame[\\s\\S]*?records\\.push\\(\\(at,\\s*prepared\\.record\\)\\);\\s*at\\s*=\\s*next\\(at\\)\\?;\\s*\\}\\s*if\\s+at\\s*==\\s*first",
-        "a reservation an earlier seat left on the head is decided before a new one is made (SHARD-v2 R12)": "settle_deadlines\\(&seat\\.log\\)\\.await\\?;\\s*(?://[^\\n]*\\n\\s*)*let\\s+writer",
-        "a memory log settles the deadline edits of the frames it appends in the same append, in frame order (SHARD-v2 R12)": "if let Some\\(edited\\) = DeadlineEdits::of_owner_frame\\(&frame\\.record\\.encode_opaque\\(\\)\\?,\\s*&frame\\.sections,\\s*&frame\\.expiries,\\s*&rtdb_shard_proof::PlacedRecordFacts,\\s*&self\\.keys,\\s*true,\\s*&frame\\.guarded\\)\\?\\s*\\{\\s*edits\\.push\\(edited\\.by_shard\\(shard\\)\\);\\s*\\}\\s*\\}\\s*let ended = self\\.deadlines\\.settle_all\\(&edits\\)\\?;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/writer/src/pipeline/writer/row_deadlines.rs"
       ],
       "require": {
@@ -28,38 +17,6 @@
         "both deadline paths settle the transaction selected from their own frame": "pub fn of_frame\\([\\s\\S]*?let projection = rtdb_format::log_record::record_projection\\(record, facts\\)\\?;\\s*let Some\\(tx\\) = rtdb_tx::log_entry::frame_transaction\\(&projection, sections, facts\\)\\? else \\{ return Ok\\(None\\) \\};\\s*Self::of_frame_transaction\\(&tx, staged\\)[\\s\\S]*?pub fn of_owner_frame\\([\\s\\S]*?let projection = rtdb_format::log_record::record_projection\\(record, facts\\)\\?;\\s*let Some\\(tx\\) = rtdb_tx::log_entry::frame_transaction\\(&projection, sections, facts\\)\\? else \\{ return Ok\\(None\\) \\};[\\s\\S]*?Self::of_frame_transaction\\(&tx, staged\\)\\?",
         "a removal ends every slot on its rows before the record's own edits arm theirs (SHARD-v2 R12)": "let\\s*\\(mut\\s*rows,\\s*mut\\s+cancelled\\)\\s*=\\s*index\\.removed\\(roots,\\s*&self\\.removals\\)\\.await\\?;[\\s\\S]*?for\\s*\\(edit,\\s*receipt\\)\\s*in\\s*&self\\.edits",
         "an in-memory ledger ends the slots a removal names, then applies the frame's own edits (SHARD-v2 R12)": "let\\s*removed\\s*=\\s*edits\\.removals\\.removes\\(&RowAddress\\s*\\{\\s*table:\\s*table\\.clone\\(\\),\\s*row_key:\\s*row_key\\.clone\\(\\)\\s*\\}\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/owner/writer/cross.rs"
-      ],
-      "require": {
-        "the folded deadline table is read on every shard, since each shard folds the markers of the rows it owns (SHARD-v2 R12)": "ReadKey::Range\\s*\\{\\s*table,\\s*\\.\\.\\s*\\}\\s*\\|\\s*ReadKey::Seek\\s*\\{\\s*table,\\s*\\.\\.\\s*\\}\\s*if\\s*\\*table\\s*==\\s*deadlines\\s*=>\\s*every\\.iter\\(\\)\\.copied\\(\\)\\.collect\\(\\),"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/own/own_db.rs"
-      ],
-      "require": {
-        "a shard database settles into the deadline sink its owner gave it (SHARD-v2 R12)": "if let Some\\(deadlines\\) = &self\\.deadlines \\{\\s*segment = segment\\.with_deadlines\\(deadlines\\.clone\\(\\)\\);\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/owner/runtime.rs"
-      ],
-      "require": {
-        "home's own log settles the deadlines its frames edit (SHARD-v2 R12)": "if let Some\\(deadlines\\) = deadlines \\{\\s*segment = segment\\.with_deadlines\\(deadlines\\);\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/owner/home/log.rs"
-      ],
-      "require": {
-        "the placed append obtains its deadline projection from its installed record facts": "let facts = self\\.db_log\\.record_facts\\(\\);[\\s\\S]*?DeadlineEdits::of_owner_frame\\(&frame\\.record\\.encode_opaque\\(\\)\\?, &frame\\.sections, &frame\\.expiries, facts,"
       }
     }
   ]

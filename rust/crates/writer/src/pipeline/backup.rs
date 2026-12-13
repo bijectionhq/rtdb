@@ -17,39 +17,12 @@ use rtdb_value::{
 use rtdb_fold_persisted::persisted::history::basis_retired;
 
 use super::fork::{ForkHistory, Forks};
-use crate::runtime::{CursorCover, CursorPinOrder, HoldBound};
 
 impl Forks<'_> {
     /// Admits or advances a cursor pin on the writer's ordered cut line.
-    /// The local pin register holds single-log history. A running shard runtime also holds the pin on every owner.
-    /// A consumer whose pin is near its lapse enrolls again at its current cursor ([`CursorPinCommand::Enroll`]): the new enrollment
-    /// supersedes the old one, which it never extends (R62).
+    /// A consumer whose pin is near its lapse enrolls again at its current cursor.
+    /// The new enrollment supersedes its earlier acknowledgment window.
     pub async fn update_cursor_pin(&mut self, name: String, command: CursorPinCommand) -> Result<CursorPinGrant> {
-        // Every owner the cut touches is secured first and stays held until the ordered pin is installed on all of them (R62), so a
-        // trim, a floor raise or a handoff between the record and its hold cannot take the history it names.
-        let (CursorPinCommand::Enroll { after } | CursorPinCommand::Acknowledge { after, .. }) = command;
-        let cover = if self.database.is_sharded() {
-            self.database.plane().cursor_cover(self.database, after).await?
-        } else {
-            CursorCover::local()
-        };
-        let grant = self.order_cursor_pin(&name, command, cover.certified, cover.time).await?;
-        if self.database.is_sharded() {
-            let ordered = match command {
-                CursorPinCommand::Enroll { after } => CursorPinOrder::Enroll { enrollment: grant.enrollment, after, window: grant.window },
-                CursorPinCommand::Acknowledge { enrollment, after } => CursorPinOrder::Acknowledge { enrollment, after },
-            };
-            self.database.plane().cursor_pin(self.database, &name, ordered).await?;
-        }
-        drop(cover);
-        Ok(grant)
-    }
-
-    /// The writer's ordered record of a cursor pin, the part of [`Forks::update_cursor_pin`] every database shares.
-    async fn order_cursor_pin(
-        &mut self, name: &str, command: CursorPinCommand, certified: Option<rtdb_value::coord::Version>, covered_time: Option<Timestamp>,
-    ) -> Result<CursorPinGrant> {
-        let name = name.to_owned();
         self.database.refresh().await?;
         self.database.require_admitted(rtdb_tx::request::RequestKind::Write)?;
         let epoch = self.database.authority()?;
@@ -86,17 +59,12 @@ impl Forks<'_> {
         let head = self.database.head();
         let log = &self.database.db_log.seat().ok_or_else(no_writer)?.log;
         let floor = RestorableFloor::from_head(&log.head().await.map_err(log_error)?).map_err(log_error)?;
-        // A version only a remote owner holds is bounded by the retained certified cut the runtime vouched for, never by this head's own
-        // position; its time is the version line's time there, resolved across the owners (R62).
-        let newest = certified.map_or(head.cut().basis.position(), |certified| certified.0);
+        let newest = head.cut().basis.position();
         if after.0 < floor.position || after.0 > newest {
             return Err(basis_retired());
         }
         let time = if after.0 == 0 { None } else {
-            match covered_time {
-                Some(time) => Some(time),
-                None => Some(self.database.fork_history().basis_time(Basis::new(self.database.database_id(), after.0)).await?),
-            }
+            Some(self.database.fork_history().basis_time(Basis::new(self.database.database_id(), after.0)).await?)
         };
         if time.unwrap_or(Timestamp::MIN) < self.database.fork_history().restorable_range().await?.from {
             return Err(basis_retired());
@@ -130,28 +98,14 @@ impl Forks<'_> {
     /// time, and `CapacityExceeded` once the database's pin quota is full.
     pub async fn pin_time(&mut self, name: &str, time: Timestamp, expires: Timestamp) -> Result<HistoryPinState> {
         self.database.refresh().await?;
-        let held = self.pin_from(name, time, expires, None).await?;
-        self.spread_named_floors().await?;
-        Ok(held)
-    }
-
-    /// Has every owner of the database durably take its live named holds, the whole set as home's head now holds them, before the verb
-    /// that changed them answers (R76, [`Plane::named_floors`](super::plane::Plane::named_floors)): a hold is admitted only once every
-    /// owner covering the database keeps it, and a release is done only once every owner let it go. At one shard it answers at once.
-    /// Refused Busy where an owner did not take it in time; the set stays posted and a repeat of the verb finishes it.
-    async fn spread_named_floors(&mut self) -> Result<()> {
-        if self.database.is_sharded() {
-            self.database.plane().named_floors(self.database).await?;
-        }
-        Ok(())
+        self.pin_from(name, time, expires, None).await
     }
 
     async fn pin_from(&mut self, name: &str, time: Timestamp, expires: Timestamp, after: Option<u64>) -> Result<HistoryPinState> {
         Box::pin(async move {
             let writer_epoch = self.database.authority()?;
             let range = self.database.fork_history().restorable_range().await?;
-            // A feed hold's upper bound is its cursor's, which the caller checked against the head or, across owners, the retained
-            // certified cut (R76): a version only a remote owner holds lies above home's own range.
+            // A feed hold's cursor was checked against the current log cut by its caller.
             if time < range.from || (after.is_none() && time > range.through) {
                 return Err(basis_retired());
             }
@@ -194,8 +148,6 @@ impl Forks<'_> {
                 })?.into_untyped();
                 self.database.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![section])?).await?;
             }
-            // Every owner lets it go before the release answers (R76): a repeat after a Busy refusal finishes it.
-            self.spread_named_floors().await?;
             self.database.flush_read().advance_history_floor(writer_epoch).await.map(drop)
         }).await
     }
@@ -207,17 +159,7 @@ impl Forks<'_> {
     /// Refuses as [`Forks::pin_time`] does, and `rtdb/pin-conflict` for a name held from another `after`, matched
     /// exactly rather than by the cursor's batch time.
     ///
-    /// Across owners the hold is admitted by every owner's durable floor, never by a reader (R76): `after` is bounded by the retained
-    /// certified cut and its time is the version line's ([`Plane::hold_bound`](super::plane::Plane::hold_bound)), so a hold over an owner
-    /// seated where no reader of it runs is ordered all the same. Every owner covering the database then takes the hold as its own floor
-    /// ([`Forks::spread_named_floors`]), refusing `CUT_RETIRED` where it already retired the hold's history, and only then is the hold
-    /// answered. A new hold an owner refuses that way is released again, so no record outlives a refused admission.
     pub async fn pin_feed(&mut self, name: &str, after: u64, until: Timestamp) -> Result<rtdb_value::coord::TimedCut> {
-        let bound = if self.database.is_sharded() {
-            self.database.plane().hold_bound(self.database, rtdb_value::coord::Version(after)).await?
-        } else {
-            HoldBound::local()
-        };
         self.database.refresh().await?;
         let existing = self.database.head().meta.pin(name);
         let held = match existing {
@@ -228,24 +170,11 @@ impl Forks<'_> {
                 held
             }
             None => {
-                if bound.certified.is_some_and(|certified| after > certified.0) {
-                    return Err(basis_retired());
-                }
-                let time = match bound.time {
-                    Some(time) => time,
-                    None => self.database.fork_history().basis_time(Basis::new(self.database.database_id(), after)).await?,
-                };
+                let time = self.database.fork_history().basis_time(Basis::new(self.database.database_id(), after)).await?;
                 self.pin_from(name, time, until, Some(after)).await?;
                 self.database.head().meta.pin(name).ok_or_else(pin_unknown)?
             }
         };
-        if let Err(refused) = self.spread_named_floors().await {
-            if existing.is_none() && refused.code == crate::errors::CUT_RETIRED {
-                // An owner already retired the history the new hold names: it is not admitted, and its record goes.
-                let _ = self.release_pin(name).await;
-            }
-            return Err(refused);
-        }
         let at = held.at.ok_or_else(|| Anomaly::from_code(crate::errors::PIN_POSITION, "A logged pin carries its record's position"))?;
         let system_time = rtdb_fold_persisted::persisted::batch_time(&self.database.head(), &self.database.buffers, rtdb_value::coord::Version(at)).await?;
         Ok(rtdb_value::coord::TimedCut { basis: Basis::new(self.database.database_id(), at), system_time })

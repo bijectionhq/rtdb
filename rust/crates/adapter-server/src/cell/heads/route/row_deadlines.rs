@@ -45,8 +45,8 @@ impl pool_watch::PoolWatch {
             }),
             at_micros: statement.at_micros, fired_at_micros: statement.fired_at_micros,
             event_id: Bytes::copy_from_slice(&statement.event_id), edit_generation: Bytes::copy_from_slice(&statement.edit_generation),
-            ticket, sequence: None, range_shard: None,
-            owner: Some(owner.0), lineage_id: Some(Bytes::copy_from_slice(&lineage)),
+            ticket, sequence: None,
+            owner: Some(owner), lineage_id: Some(Bytes::copy_from_slice(&lineage)),
         })
     }
 }
@@ -401,7 +401,7 @@ fn selection_binding(request: &DecodedPendingRowDues, pool: &str, cell: &str) ->
     }
     if let Some(owner) = request.owner {
         digest.update(b"\0owner\0");
-        digest.update(owner.0.to_be_bytes());
+        digest.update(owner.to_be_bytes());
     }
     Bytes::copy_from_slice(&digest.finalize())
 }

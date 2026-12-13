@@ -278,14 +278,9 @@ pub enum ConflictKind {
     /// A route admission targets a pool that has closed permanently.
     PoolClosed,
     GrantRootRotationStale,
-    /// Home refused a shard's call: the shard's or home's epoch is no longer current, and nothing of it was applied
-    /// (SHARD-v1 §4).
-    ShardStale,
-    /// Home refused a shard's batch that missed its admission deadline; nothing of it was applied.
+        /// Home refused a shard's batch that missed its admission deadline; nothing of it was applied.
     ShardLate,
-    /// Home refused a home-only transaction whose anchor another shard owns; nothing of it was applied.
-    ShardAnchorElsewhere,
-    /// A shard writer refused a request whose place another shard or seat epoch owns now; nothing of it was applied
+        /// A shard writer refused a request whose place another shard or seat epoch owns now; nothing of it was applied
     /// and the refusal carries the placement the caller resends by, once (SHARD-v2 R4).
     ShardMoved,
     FenceValueChanged,
@@ -532,10 +527,8 @@ impl Kind {
                 | ConflictKind::PoolNotEmpty
                 | ConflictKind::PoolClosed
                 | ConflictKind::GrantRootRotationStale
-                | ConflictKind::ShardStale
                 | ConflictKind::ShardLate
                 | ConflictKind::HoldGated
-                | ConflictKind::ShardAnchorElsewhere
                 | ConflictKind::ShardMoved
                 | ConflictKind::FenceValueChanged
                 | ConflictKind::FencesUnconfirmed
@@ -719,10 +712,8 @@ impl Kind {
             Self::Conflict(ConflictKind::PoolNotEmpty) => "rtdb.error/conflict-pool-not-empty",
             Self::Conflict(ConflictKind::PoolClosed) => "rtdb.error/conflict-pool-closed",
             Self::Conflict(ConflictKind::GrantRootRotationStale) => "rtdb.error/conflict-grant-root-rotation-stale",
-            Self::Conflict(ConflictKind::ShardStale) => "rtdb.error/conflict-shard-stale",
             Self::Conflict(ConflictKind::ShardLate) => "rtdb.error/conflict-shard-late",
             Self::Conflict(ConflictKind::HoldGated) => "rtdb/hold-gated",
-            Self::Conflict(ConflictKind::ShardAnchorElsewhere) => "rtdb.error/conflict-shard-anchor-elsewhere",
             Self::Conflict(ConflictKind::LayoutGenerationStale) => "rtdb.reaction/layout-generation-stale",
             Self::Conflict(ConflictKind::ReactionFiringNotPending) => "rtdb.error/conflict-reaction-firing-not-pending",
             Self::Conflict(ConflictKind::GlobalChanged) => "rtdb/global-changed",
@@ -1337,9 +1328,7 @@ mod tests {
             (Kind::Conflict(ConflictKind::Expired), Kind::Conflict(ConflictKind::Conflict)),
             (Kind::Conflict(ConflictKind::RowAbsent), Kind::Conflict(ConflictKind::Conflict)),
             (Kind::Conflict(ConflictKind::CapacityExceeded), Kind::Conflict(ConflictKind::Conflict)),
-            (Kind::Conflict(ConflictKind::ShardStale), Kind::Conflict(ConflictKind::Conflict)),
             (Kind::Conflict(ConflictKind::ShardLate), Kind::Conflict(ConflictKind::Conflict)),
-            (Kind::Conflict(ConflictKind::ShardAnchorElsewhere), Kind::Conflict(ConflictKind::Conflict)),
             (Kind::Conflict(ConflictKind::ShardMoved), Kind::Conflict(ConflictKind::Conflict)),
             (Kind::Forbidden(ForbiddenKind::NotOwner), Kind::Forbidden(ForbiddenKind::PermissionDenied)),
             (Kind::Busy(BusyKind::FlushPressure), Kind::Busy(BusyKind::Busy)),

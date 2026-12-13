@@ -2,30 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/multi/sharded.rs"
-      ],
-      "require": {
-        "home resumes its lanes after Prepare and holds the catalog before launching the scan (R87 §8(b))": "records\\.hold_first_split_root\\(self\\.database, epoch, root\\)\\.await\\?;[\\s\\S]*?self\\.resume\\(\\);\\s*let scan = RunningScan::spawn[\\s\\S]*?prepare\\.commit\\(\\)\\.await\\?;\\s*\\}[\\s\\S]*?home\\.catch_up\\(\\)\\.await\\?;\\s*let head = home\\.head\\(\\)\\.clone\\(\\);\\s*self\\.resume\\(\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/sharded/topology_control.rs"
-      ],
-      "require": {
-        "the split caller waits outside the writer control handler while the scan runs (R87 §8(b))": "core\\.split_scan_wait\\(giver, receiver, arm\\.places\\(\\)\\)\\.await\\? \\{\\s*Some\\(scan\\) => Answer::SplitScanning\\(arm, scan\\),[\\s\\S]*?match ask\\(writer, request\\)\\.await\\? \\{\\s*Answer::Split\\(handoff\\) => return Ok\\(handoff\\),\\s*Answer::SplitScanning\\(admitted, scan\\) => \\{\\s*scan\\.await\\?;\\s*arm = admitted;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/writer/first_split.rs"
-      ],
-      "require": {
-        "the scan releases the catalog only after the snapshot work stops (R87 §8(b))": "result = scan_snapshot\\(&head, &files, staging\\.as_ref\\(\\), scan_staged, &mut registrations\\) => result,[\\s\\S]*?Ok\\(_\\) => routes\\.home\\(\\)\\.cover_first_split\\(work\\.places, &cancelled\\)\\.await,[\\s\\S]*?let release = records\\.release_first_split_root\\(held\\.database, held\\.epoch, held\\.root\\)\\.await;\\s*let result = scan\\.and\\(release\\);"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/unit-store/src/reclaim_ledger.rs"
       ],
       "require": {
@@ -46,38 +22,6 @@
       ],
       "require": {
         "a scan registration skips units closed at the decision cut (R87 §8(b))": "if !closed_refuses && \\(view\\.head\\.snapshot\\(\\)\\.lineage_erasures\\(\\)\\.closes\\(&digest\\)\\s*\\|\\| view\\.meta\\(\\)\\.placed_decide\\(\\)\\.is_unit_erased\\(&digest\\)\\)\\s*\\{\\s*continue;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard-proof/src/record/wire/shard.rs"
-      ],
-      "require": {
-        "Prepare refuses absent capacity or a receiver outside capacity (SHARD decision 10)": "let capacity = prepare\\.capacity\\.filter\\(\\|&capacity\\| prepare\\.shard != 0 && prepare\\.shard < capacity\\)\\s*\\.ok_or_else\\(\\|\\| invalid\\(\"A Prepare requires a capacity that includes its receiver\"\\)\\)\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/shard_placement.rs"
-      ],
-      "require": {
-        "the Prepare capacity survives a checkpoint and later Prepare cannot change it (SHARD decision 10)": "if next\\.capacity\\.is_some_and\\(\\|held\\| held != capacity\\) \\{\\s*return Err\\(invalid_snapshot\\(\"A Prepare cannot change Home\\x27s capacity\"\\)\\);\\s*\\}[\\s\\S]*?next\\.capacity = Some\\(capacity\\);[\\s\\S]*?capacity: self\\.capacity\\.map\\(NonZeroU32::get\\),[\\s\\S]*?let capacity = snapshot\\.capacity\\.map[\\s\\S]*?\\bcapacity,\\s*lease:"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/pipeline.rs"
-      ],
-      "require": {
-        "writable reopen uses recorded Prepare capacity (SHARD decision 10)": "pub fn placed_shards\\(&self\\) -> Option<[^>]+> \\{\\s*self\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.placed_decide\\(\\)\\.prepared_width\\(\\)\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/plane.rs"
-      ],
-      "require": {
-        "retrying Split starts with the recorded Prepare capacity and refuses growth (SHARD decision 10)": "let\\s+capacity\\s+=\\s+match\\s+core\\.sharded\\(\\)\\s+\\{\\s+Some\\(running\\)\\s+=>\\s+running\\.placement\\(\\)\\.capacity\\(\\),\\s+None\\s+=>\\s+core\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.shard_placement\\(\\)\\.capacity\\(\\),\\s+\\};\\s+let\\s+Some\\(capacity\\)\\s+=\\s+capacity\\s+else\\s+\\{\\s+core\\.request_shard_capacity\\(shards\\);\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\};\\s+if\\s+shards\\s+>\\s+capacity\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(crate::errors::RUNTIME_RUNNING,\\s+\"Home's\\s+Prepare\\s+recorded\\s+fewer\\s+shards\\s+than\\s+asked\"\\)\\);\\s+\\}\\s+if\\s+core\\.sharded\\(\\)\\.is_some\\(\\)\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}\\s+core\\.set_shards\\(capacity\\);\\s+core\\.start_shards\\(self\\)\\.await"
       }
     }
   ]

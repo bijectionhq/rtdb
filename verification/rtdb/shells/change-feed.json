@@ -20,14 +20,6 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/adapter/change_feed.rs"
-      ],
-      "require": {
-        "a family advance invalidates live change delivery and the idle wait under the original baseline": "self\\.family_basis\\.get_or_try_init\\(\\|\\| attachment\\.adapter_feed_family_basis\\(\\)\\)\\.await[\\s\\S]*?attachment\\.adapter_feed_family_advanced\\(basis\\)\\.await\\.map_err\\([^;]+?\\)\\?\\s*\\{\\s*return Err\\(Reason::IncompleteHistory\\(proto::Empty \\{\\}\\)\\);[\\s\\S]*?async fn advanced\\(&self, read: FeedRead<'_, ReadCall>, witnessed: Option<u64>\\) -> Outcome<\\(\\)> \\{\\s*let family = self\\.family_basis\\.get\\(\\)\\.and_then\\(Option::as_ref\\);[\\s\\S]*?adapter_wait_applied\\(\\s*read\\.after, witnessed, through, watch, read\\.open\\.reuse_certificates, family, &self\\.opened\\.cancellation,\\s*\\)[\\s\\S]*?FeedAdvance::FamilyMaskAdvanced => Err\\(Reason::IncompleteHistory\\(proto::Empty \\{\\}\\)\\),"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/embedded/src/memory.rs"
       ],
       "require": {
@@ -57,22 +49,6 @@
       ],
       "require": {
         "a durable cursor pin moves a live generation forward without changing its deadline": "(?s)pub fn fold_cursor_pin.*?if after >= position \\|\\| enrolled > position \\|\\| !pin\\.holds\\(witnessed\\).*?if window\\.expires != pin\\.expires.*?\\(false, Some\\(held\\)\\) if held\\.at == pin\\.at && held\\.cursor_started == pin\\.cursor_started\\s*&& held\\.expires == pin\\.expires && held\\.after\\.is_some_and\\(\\|previous\\| after > previous\\)\\s*&& pin\\.time >= held\\.time => Ok\\(pin\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/pipeline/backup.rs"
-      ],
-      "require": {
-        "the single-owner writer admits cursor pins at a retained cut against fresh keeper time": "(?s)async fn order_cursor_pin.*?let witnessed = self\\.database\\.keeper_time\\(\\)\\.await\\?;.*?if after\\.0 < floor\\.position \\|\\| after\\.0 > newest.*?if window\\.warn_at <= witnessed\\.upper\\(\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/pipeline/writer/ports.rs"
-      ],
-      "require": {
-        "the writer orders cursor enrollment and first activation on its own task": "(?s)Self::StartShards \\{ shards, reply \\} => \\{\\s*let result = db\\.start_shards_with\\(shards\\)\\.await;.*?Self::UpdateCursorPin \\{ name, command, reply \\} => \\{\\s*let result = db\\.forks\\(\\)\\.update_cursor_pin\\(name, command\\)\\.await;"
       }
     },
     {
@@ -136,11 +112,6 @@
       "require": {
         "hosted redacted events keep the receipt of the writer event without reading its images": "(?s)let receipt = writer_change_key\\(table, event\\.header\\(\\)\\);\\s*if !request\\.retains_event\\(at, receipt\\) \\{ continue; \\}\\s*if !within_frontier\\(at, receipt\\) \\{ continue; \\}\\s*let disclose_redaction = redaction_disclosed\\(.*?\\);\\s*let change = match &event\\.operation \\{\\s*StoredOperation::Put\\(_\\) if hidden && disclose_redaction => AdapterChange::ErasedImage,\\s*StoredOperation::Delete if hidden && disclose_redaction => AdapterChange::ErasedDelete,\\s*StoredOperation::Redacted if disclose_redaction => AdapterChange::ErasedImage,.*?admits_reader\\(scope, &Access \\{ governed \\}\\).*?AdapterChange::ErasedImage \\| AdapterChange::ErasedDelete => admits_marker\\(\\).*?if matches!\\(change, AdapterChange::Put \\{ \\.\\. \\} \\| AdapterChange::Delete\\).*?touches\\.push\\(AdapterTouch \\{ at, event_key: receipt,",
         "a hosted history resume keeps the boundary receipt for other interests": "fn retains_event\\(&self, at: u64, receipt: \\[u8; 32\\]\\) -> bool \\{\\s*at > self\\.after \\|\\| \\(at == self\\.after && self\\.after_event\\.is_some_and\\(\\|after\\| receipt >= after\\)\\)",
-        "a local slot requires its original table visibility and an absent image": "(?s)if cells\\.is_none\\(\\) && shard == ShardId::HOME && admits_local_marker\\(head, commit, request\\).*?if slot\\.table != request\\.table \\|\\| !request\\.retains_event\\(at\\.0, slot\\.writer_receipt\\)\\s*\\|\\| touches\\.binary_search_by_key\\(&\\(at\\.0, slot\\.writer_receipt\\).*?let basis = Basis::new\\(commit\\.database\\(\\), commit\\.version\\(\\)\\.0\\);\\s*head\\.definition\\(&request\\.table, basis\\).*?!definition\\.dropped && admits_reader\\(&request\\.scope, &Access \\{ governed: definition\\.visibility\\.is_some\\(\\) \\}\\)",
-        "the signed address supplies a missing event only for its owner table and admitted reader": "(?s)let Some\\(rows\\) = commit\\.positioned_writer_rows_from\\(after\\) else \\{ continue; \\};.*?row\\.table != request\\.table \\|\\| row\\.owner != shard\\.0 \\|\\| !request\\.retains_event\\(at\\.0, key\\)\\s*\\|\\| cells\\.is_some_and\\(\\|cells\\| !cells\\.contains\\(row\\.cell\\)\\)\\s*\\|\\| !admits_reader\\(&request\\.scope, &Access \\{ governed: row\\.governed \\}\\)\\s*\\|\\| touches\\.binary_search_by_key\\(&\\(at\\.0, key\\), \\|touch\\| \\(touch\\.at, touch\\.event_key\\)\\)\\.is_ok\\(\\).*?slot\\.insert\\(Marker \\{ position, table: row\\.table\\.clone\\(\\) \\}\\);",
-        "positioned feed scans signed historical owners at its inclusive receipt with bounded work": "(?s)let examined = requested\\.saturating_add\\(1\\)\\.max\\(2\\);.*?PageLimits \\{ events: examined, bytes: u64::MAX, examined \\}.*?let after = request\\.after_event\\.filter\\(\\|_\\| at\\.0 == request\\.after\\);\\s*commit\\.positioned_writer_rows_from\\(after\\).*?placement\\.scan_historical_change_owner\\(shard, custody, events, None, limits, &ReaderScope::Unrestricted\\)",
-        "an owner page that stops early bounds the positioned feed before image materialization": "(?s)let routed = scan\\.as_ref\\(\\)\\.filter\\(\\|scan\\| !scan\\.exhausted\\)\\.and_then\\(\\|scan\\| scan\\.through\\);\\s*let frontier = local\\.into_iter\\(\\)\\.chain\\(routed\\)\\.min\\(\\);\\s*let through = frontier\\.map_or\\(through, \\|position\\| position\\.at\\.0\\);.*?collect_touches\\(owner\\.head, storage, request, &mut budget, after, after_time, through, through_time, frontier, &time, home\\.fold\\(\\), cells\\).*?let within_frontier = \\|at, key\\| frontier\\.is_none_or\\(\\|end\\| \\(EventPosition \\{ at: Version\\(at\\), key \\}\\) <= end\\);.*?project_row_touches\\(.*?through, &includes, &includes_time, &within_frontier, time_at, &mut touches, placed_history,.*?let receipt = writer_change_key\\(table, event\\.header\\(\\)\\);\\s*if !request\\.retains_event\\(at, receipt\\) \\{ continue; \\}\\s*if !within_frontier\\(at, receipt\\) \\{ continue; \\}\\s*let disclose_redaction = redaction_disclosed\\(.*?\\);\\s*let change = match &event\\.operation",
-        "a routed marker requires a whole table read and scope and has no competing row image": "(?s)Some\\(scan\\) if request\\.ranges\\.is_empty\\(\\) => \\{.*?if frontier\\.is_some_and\\(\\|end\\| position > end\\)\\s*\\|\\| event\\.table != request\\.table \\|\\| !admits_reader\\(&request\\.scope, &event\\.access\\)\\s*\\|\\| unique\\.binary_search_by_key\\(&\\(position\\.at\\.0, position\\.key\\), \\|touch\\| \\(touch\\.at, touch\\.event_key\\)\\)\\.is_ok\\(\\).*?markers\\.push\\(event\\.marker\\(\\)\\);",
         "a row range is never matched from a routing cell alone": "if !request\\.ranges\\.is_empty\\(\\) \\|\\| first > through \\{\\s*return Ok\\(Vec::new\\(\\)\\);"
       }
     },
@@ -282,6 +253,70 @@
       ],
       "require": {
         "a table-only marker requires a whole table interest with no row filter": "(?s)fn reading_markers.*?flat_map\\(\\|interests\\| interests\\.every_place\\.iter\\(\\)\\.copied\\(\\)\\).*?selection\\.filter\\.is_none\\(\\)\\.then_some\\(\\(id, &registered\\.admission\\.scope\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/adapter/change_feed.rs"
+      ],
+      "require": {
+        "a family advance invalidates live change delivery and the idle wait under the original baseline": "(?s)self\\.family_basis\\.get_or_try_init\\(\\|\\| attachment\\.adapter_feed_family_basis\\(\\)\\).*?adapter_feed_family_advanced\\(basis\\).*?Reason::IncompleteHistory.*?let family = self\\.family_basis\\.get\\(\\).and_then\\(Option::as_ref\\);.*?read\\.after, witnessed, through, watch, family, &self\\.opened\\.cancellation,.*?FeedAdvance::FamilyMaskAdvanced => Err\\(Reason::IncompleteHistory"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/feeds/adapter_changes.rs"
+      ],
+      "require": {
+        "a local slot requires its original table visibility and an absent image": "(?s)if cells\\.is_none\\(\\) && admits_local_marker\\(head, commit, request\\).*?slot\\.table != request\\.table \\|\\| !request\\.retains_event\\(at\\.0, slot\\.writer_receipt\\).*?touches\\.binary_search_by_key\\(&\\(at\\.0, slot\\.writer_receipt\\).*?let basis = Basis::new\\(commit\\.database\\(\\), commit\\.version\\(\\)\\.0\\);\\s*head\\.definition\\(&request\\.table, basis\\).*?!definition\\.dropped && admits_reader\\(&request\\.scope"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/feeds/adapter_changes.rs"
+      ],
+      "require": {
+        "a routed marker requires a whole table read and scope and has no competing row image": "(?s)Some\\(scan\\) if request\\.ranges\\.is_empty\\(\\) => \\{.*?if frontier\\.is_some_and\\(\\|end\\| position > end\\)\\s*\\|\\| event\\.table != request\\.table \\|\\| !admits_reader\\(&request\\.scope, &access\\)\\s*\\|\\| unique\\.binary_search_by_key.*?markers\\.push\\(event\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/feeds/adapter_changes.rs"
+      ],
+      "require": {
+        "an owner page that stops early bounds the positioned feed before image materialization": "(?s)let routed = scan\\.as_ref\\(\\)\\.filter\\(\\|scan\\| !scan\\.exhausted\\)\\.and_then\\(\\|scan\\| scan\\.through\\);\\s*let frontier = local\\.into_iter\\(\\)\\.chain\\(routed\\)\\.min\\(\\);\\s*let through = frontier\\.map_or\\(through, \\|position\\| position\\.at\\.0\\);.*?collect_touches\\(owner, storage, request, &mut budget, after, after_time, through, through_time,\\s*frontier, &time, home\\.fold\\(\\), cells\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/feeds/adapter_changes.rs"
+      ],
+      "require": {
+        "the positioned feed scans signed Home addresses from its inclusive receipt with bounded work": "(?s)let examined = requested\\.saturating_add\\(1\\)\\.max\\(2\\);.*?let after = request\\.after_event\\.filter\\(\\|_\\| at\\.0 == request\\.after\\);\\s*commit\\.positioned_writer_rows_from\\(after\\).*?for \\(position, table, access\\) in rows\\.by_ref\\(\\)\\.take\\(examined\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/feeds/adapter_changes.rs"
+      ],
+      "require": {
+        "the signed address supplies a missing event only for its owner table and admitted reader": "(?s)let Some\\(rows\\) = commit\\.positioned_writer_rows_from\\(after\\) else \\{ continue; \\};.*?row\\.table != request\\.table \\|\\| row\\.owner != rtdb_writer::cut_evidence::HOME_OWNER \\|\\| !request\\.retains_event\\(at\\.0, key\\)\\s*\\|\\| cells\\.is_some_and\\(\\|cells\\| !cells\\.contains\\(row\\.cell\\)\\)\\s*\\|\\| !admits_reader\\(&request\\.scope, &Access \\{ governed: row\\.governed \\}\\)\\s*\\|\\| touches\\.binary_search_by_key.*?slot\\.insert\\(Marker \\{ position, table: row\\.table\\.clone\\(\\) \\}\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/backup.rs"
+      ],
+      "require": {
+        "the single-owner writer admits cursor pins at a retained cut against fresh keeper time": "(?s)async fn update_cursor_pin.*?let witnessed = self\\.database\\.keeper_time\\(\\)\\.await\\?;.*?if after\\.0 < floor\\.position \\|\\| after\\.0 > newest.*?if window\\.warn_at <= witnessed\\.upper\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer/ports.rs"
+      ],
+      "require": {
+        "the writer orders cursor enrollment on its own task": "Self::UpdateCursorPin \\{ name, command, reply \\} => \\{\\s*let result = db\\.forks\\(\\)\\.update_cursor_pin\\(name, command\\)\\.await;"
       }
     }
   ]

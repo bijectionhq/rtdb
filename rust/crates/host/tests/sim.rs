@@ -56,7 +56,6 @@ fn minimal_node_spec(cell: &CellMedia, cache_dir: std::path::PathBuf) -> Process
             pool_class: None,
             max_nodes: None,
             follower_read_target: None,
-            database_runtime: Default::default(),
         }),
     }
 }

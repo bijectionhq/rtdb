@@ -2,22 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard-proof/src/record/wire.rs"
-      ],
-      "require": {
-        "X.11 reads Held at its placed ShardRecord tag": "#\\[prost\\(message, tag = \"67\"\\)\\]\\s*Held\\(shard::Held\\)[\\s\\S]*Kind::Held\\(held\\) => shard::held\\(held\\)\\?"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard-proof/src/record/wire/shard.rs"
-      ],
-      "require": {
-        "X1-S reads the terminal slot only after the decision slot": "held\\.v\\.checked_add\\(1\\)\\.is_none_or\\(\\|decision\\| held\\.terminal_at <= decision\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
@@ -26,50 +10,10 @@
     },
     {
       "paths": [
-        "rust/crates/shard-proof/src/record/position.rs"
-      ],
-      "require": {
-        "X.11 and XT-TIME open Held only on a timed placed data frame": "if let ShardRecord::Held \\{ v, \\.\\. \\} = operation \\{\\s*return next\\.placed && next\\.coordinates\\.stream != FrameStream::Control\\s*&& matches!\\(next\\.time, PlacedTime::Committed\\(_\\)\\) && next\\.commitment\\.is_none\\(\\)\\s*&& next\\.coordinates\\.version\\(at\\)\\.is_ok_and\\(\\|held_at\\| held_at\\.0 < \\*v\\);[\\s\\S]*operation @ ShardRecord::Held \\{ \\.\\. \\} => \\{\\s*if !agrees_with_shard_header\\(operation, next, at\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/writer/src/record_protection.rs"
       ],
       "require": {
         "X1-S opens the protected Held body at its authenticated position": "self\\.keys\\.open\\(coordinates\\.address\\(at\\)\\?,\\s+\\&opening\\.header,\\s+commit,\\s+sealed\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\};[\\s\\S]*?let\\s+body\\s+=\\s+self\\.agreement\\.admit\\(self\\.keys\\.database\\(\\),\\s+at,\\s+\\&opening\\.header,\\s+\\&payload,\\s+facts\\)\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/replay.rs"
-      ],
-      "require": {
-        "X.11 records Home's Held at its sealed version without folding a transaction": "if let Record::Shard\\(ShardRecord::Held \\{ v, \\.\\. \\}\\) = &record\\s*&& \\(!home_prepared\\(prefix\\) \\|\\| entry\\.coordinates\\.version\\(lsn\\)\\?\\.0 >= \\*v\\)[\\s\\S]*Ok\\(\\(\\)\\)[\\s\\S]*Record::Shard\\(ShardRecord::Held \\{ \\.\\. \\}\\) => \\{\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/write/agreement.rs"
-      ],
-      "require": {
-        "the shard agreement applies the same positioned body check on both read paths": "let operation = open_extension\\(&opaque\\)\\?;\\s*check_positioned_operation\\(&operation, next, at\\)\\?;[\\s\\S]*?let body = open_placed_body\\(&framed\\.record, &next, at, \\|operation\\| \\{[\\s\\S]*?PlacedRecordFacts\\.open\\(operation\\)[\\s\\S]*?Some\\(next\\) => decode_placed_body\\(bytes, &next, at\\)\\.map\\(PlacedBody::into_opened\\),"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/write/placement.rs"
-      ],
-      "require": {
-        "X.11 Held folds no placement change": "ShardRecord::Xact \\{ \\.\\. \\} \\| ShardRecord::Held \\{ \\.\\. \\} \\| ShardRecord::Copy \\{ \\.\\. \\} \\| ShardRecord::Adopted \\{ \\.\\. \\} => Ok\\(placement\\.clone\\(\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard-proof/src/record.rs"
-      ],
-      "require": {
-        "retained operations use the same positioned check as protected openings": "fn validate_positioned\\(&self, operation: &Record, header: &crate::PlacedFrameHeader, at: logkeeper_contract::Lsn\\) -> Result<\\(\\)> \\{\\s*position::check_positioned_operation\\(&self\\.open\\(operation\\)\\?, header, at\\)"
       }
     }
   ]

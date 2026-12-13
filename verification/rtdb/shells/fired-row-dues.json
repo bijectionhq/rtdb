@@ -57,15 +57,6 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/head_access/row_deadlines.rs"
-      ],
-      "require": {
-        "unrestricted pending dues check masked liveness at HOME without a declaration": "async fn row_visible\\([^\\n]+\\n\\s*if \\*self\\.scope\\.reader == ReaderScope::Unrestricted \\{\\s*return if shard == ShardId::HOME \\{\\s*row_is_visible\\(&self\\.head, &self\\.read\\.handle\\.files\\(\\), row, None\\)\\.await\\s*\\} else \\{\\s*Ok\\(true\\)\\s*\\};\\s*\\}\\s*let \\(handle, head\\)",
-        "pending due disclosure uses the selected owner image and its captured reader scope": "row_is_visible\\(head, &handle\\.files\\(\\), row, Some\\(self\\.scope\\.reader\\)\\)\\.await"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs"
       ],
       "require": {
@@ -90,6 +81,22 @@
       ],
       "require": {
         "watch session pool feeds admit deadline disclosure before reading feed evidence": "let capability = self\\.admit\\([^\\n]*\\)\\?;\\s*row_deadlines::admit_deadline_disclosure\\(&capability\\)\\?;\\s*let feed"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/head_access/row_deadlines.rs"
+      ],
+      "require": {
+        "pending due disclosure uses the selected owner image and its captured reader scope": "let scope = \\(\\*self\\.scope\\.reader != ReaderScope::Unrestricted\\)\\.then_some\\(self\\.scope\\.reader\\);\\s*row_is_visible\\(&self\\.head, &self\\.read\\.handle\\.files\\(\\), row, scope\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/head_access/row_deadlines.rs"
+      ],
+      "require": {
+        "unrestricted pending dues check the captured Home row without requiring a declaration": "let scope = \\(\\*self\\.scope\\.reader != ReaderScope::Unrestricted\\)\\.then_some\\(self\\.scope\\.reader\\);\\s*row_is_visible\\(&self\\.head, &self\\.read\\.handle\\.files\\(\\), row, scope\\)\\.await"
       }
     }
   ]

@@ -8,7 +8,6 @@ use super::read_capture::CapturedHead;
 use super::DatabaseHandle;
 use super::read_progress::{self, InflightBasis};
 
-mod placed;
 
 /// The least cut a read must see, and until when a followed database may take to apply it.
 #[derive(Clone, Copy, Debug)]

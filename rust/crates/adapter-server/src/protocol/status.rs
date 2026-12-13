@@ -529,7 +529,7 @@ pub(crate) fn observe_read_edep(
     let normalize = |error| status_from_anomaly(error, RefusalEffect::NotApplied);
     let opening = match page.evidence.as_ref().and_then(|evidence| evidence.certificate.as_ref()) {
         Some(certificate) => Some(edep::Opening::of(certificate).map_err(normalize)?),
-        None => page.cut.as_ref().map(|cut| edep::Opening::from_placed(page.placed_from.is_some_and(|at| cut.position >= at))),
+        None => page.cut.as_ref().map(|_| edep::Opening::SingleLog),
     };
     rtdb_adapter_api::evidence::edep::check_footprints(page, opening, verifier).map_err(normalize)?;
     observe_wire_edep(report, page.edep_evidence.as_ref(), opening, verifier)

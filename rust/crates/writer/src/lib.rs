@@ -11,20 +11,19 @@ pub mod runtime;
 mod pipeline;
 pub mod speculation;
 
-pub use opener::{CensusFenceReader, DatabaseOpener, DatabaseSettings, OpenerParts, OwnerPoolResolver, PoolPorts, ReservationLimitsReader, ReservationPolicy};
+pub use opener::{CensusFenceReader, DatabaseOpener, DatabaseSettings, OpenerParts, PoolPorts, ReservationLimitsReader, ReservationPolicy};
 pub use pipeline::{
     CommittedErase, Drained, EquivocationReport, FollowerSeed, Narrowing, ScopeRef, SeatGrant, WriterAdmission, DEFAULT_ADAPTER_RECEIPT_RETENTION, DEFAULT_ERASE_AUDIT_PAGES, DEFAULT_ERASE_BACKLOG, DEFAULT_ERASE_LEDGER_BYTES, DEFAULT_LEGAL_ERASURE_BOUND, EraseSite, WriterOptions, Parked, PlannedPublisher, Role, WriterHandle, WriterStatus,
 };
 pub use pipeline::page_cache;
 pub use pipeline::ReadIndex;
 pub use pipeline::fork::{FORK_UNCHECKPOINTED, ChildBasis, PinnedRoot};
-pub use pipeline::fork::placed::{ComposedChild, ShardedPoint};
 pub use pipeline::seat::SeatStatus;
 pub use pipeline::suspension::{ReadTo, SegmentReading, UnreadSegment};
 pub use pipeline::fences::{FenceRegisters, PrincipalRevocationReader};
 pub use pipeline::{ColdParked, Roll};
 pub use pipeline::{AppendAuthority, WriterCore};
-pub use pipeline::{adapter_submit, cut_evidence, erasure, expiry, flush, plane, read_pins, sequencer, turns, writer};
+pub use pipeline::{adapter_submit, cut_evidence, erasure, expiry, flush, read_pins, sequencer, turns, writer};
 #[cfg(test)]
 use pipeline::test_support;
 #[cfg(test)]

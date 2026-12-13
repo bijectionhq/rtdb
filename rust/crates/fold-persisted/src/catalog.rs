@@ -21,6 +21,7 @@ mod unit_set;
 pub use extension::{CatalogExtension, CatalogMasks, CatalogRefs, CatalogScope};
 pub use page_view::{page_overlay, page_view};
 pub use placed::{placed, selects_placed};
+pub(crate) use placed::RETIRED_RESTORE_CAUSE;
 pub use pages::{
     AbsorbedSketches, BoundedCatalog, CatalogChanges, ComposedBirth, CatalogDelta, FoldImage, OutputSketches,
     CatalogFile, ShardRoot, TableTries, catalog_id, database_id, exact_read_root, page_key, root_key,

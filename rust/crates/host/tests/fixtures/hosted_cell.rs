@@ -123,7 +123,7 @@ impl HostedCell {
             ..PoolPorts::default()
         };
         #[cfg(feature = "hosted")]
-        let ports = rtdb_host::database_runtime::install().writer_ports(ports, None);
+        let ports = rtdb_host::database_runtime::install().writer_ports(ports);
         let opener = DatabaseOpener::new(OpenerParts {
             domain: domain.clone(),
             units: units.clone(),

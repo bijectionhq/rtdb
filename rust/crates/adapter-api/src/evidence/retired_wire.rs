@@ -19,6 +19,7 @@ use crate::data::v1 as data;
 type AdmitReply = fn(&[u8], Option<&'static dyn CutVerifier>) -> Result<(), Status>;
 
 struct MessageSchema {
+    critical: Vec<u32>,
     reserved: Vec<ReservedRange>,
     children: HashMap<u32, String>,
     admit: Option<AdmitReply>,
@@ -75,7 +76,20 @@ fn register(
         register(schemas, admission, &name, nested);
     }
     let admit = admission.get(&name).copied();
-    schemas.insert(name, MessageSchema { reserved: message.reserved_range, children, admit });
+    let critical = match name.as_str() {
+        ".rtdb.data.v1.EdepEvidence" => vec![2],
+        ".rtdb.data.v1.CutCertificate" => vec![17],
+        ".rtdb.data.v1.ReadPage" => vec![12, 13],
+        ".rtdb.data.v1.OwnerFrame.Sealed" => vec![3, 4, 5],
+        ".rtdb.data.v1.Applied" => vec![14],
+        ".rtdb.cell.v1.PoolWatchHead" => vec![12, 13],
+        ".rtdb.cell.v1.HeadEvidence" => vec![14, 15],
+        ".rtdb.cell.v1.ForkBirthEvidence" => vec![3],
+        ".rtdb.cell.v1.ForkRequest" => vec![14],
+        ".rtdb.cell.v1.RestoreDone" => vec![7, 8, 9, 10, 11],
+        _ => Vec::new(),
+    };
+    schemas.insert(name, MessageSchema { critical, reserved: message.reserved_range, children, admit });
 }
 
 fn schema<M: Name>() -> Result<&'static MessageSchema, Status> {
@@ -101,6 +115,9 @@ fn check(bytes: &[u8], schema: &MessageSchema, mode: Check, depth: usize) -> Res
     let mut fields = bytes;
     while !fields.is_empty() {
         let (tag, wire) = decode_key(&mut fields).map_err(malformed_reply)?;
+        if schema.critical.contains(&tag) {
+            return Err(crate::status::edep_refusal(super::certificate::unsupported_extension()));
+        }
         if schema.reserved.iter().any(|range| (range.start()..range.end()).contains(&(tag as i32))) {
             return Err(Status::invalid_argument("Message carries a retired protobuf field"));
         }
@@ -203,9 +220,6 @@ mod tests {
 
     #[test]
     fn client_checks_dependency_evidence_before_yielding_pages_witnesses_or_refusals() {
-        let placed = data::EdepEvidence {
-            observation: Some(Observation::CriticalPlaced(data::PlacedEdepEvidence { version: Some(0) })),
-        };
         let base = data::EdepEvidence { observation: Some(Observation::Base(0)) };
         let replies = |edep_evidence: Option<data::EdepEvidence>| {
             [
@@ -229,9 +243,17 @@ mod tests {
         for result in replies(None).into_iter().chain(replies(Some(base))) {
             result.unwrap();
         }
-        for result in replies(Some(placed)) {
-            assert_unsupported_cut(result.unwrap_err());
-        }
+        let placed = [18, 2, 8, 0];
+        let field = |tag, bytes: &[u8]| {
+            let mut out = Vec::new();
+            encode(tag, &bytes.to_vec(), &mut out);
+            out
+        };
+        assert_unsupported_cut(check_request_fields::<data::PlaceCensusReply>(&field(8, &placed)).unwrap_err());
+        assert_unsupported_cut(check_request_fields::<data::FamilyMemberPageReply>(&field(10, &placed)).unwrap_err());
+        assert_unsupported_cut(check_request_fields::<data::OwnerCounterPage>(&field(10, &placed)).unwrap_err());
+        assert_unsupported_cut(check_request_fields::<data::WitnessInvalidated>(&field(5, &placed)).unwrap_err());
+        assert_unsupported_cut(check_request_fields::<data::Refusal>(&field(141, &placed)).unwrap_err());
     }
 
     #[test]
@@ -245,12 +267,14 @@ mod tests {
             refusal.admitted_edep(None).unwrap_err().code,
             super::super::certificate::CERTIFICATE_INVALID,
         );
-        refusal.registry_owners[0] = owner(Observation::CriticalPlaced(data::PlacedEdepEvidence { version: Some(0) }));
-        assert_unsupported_cut(check_reply(data::ReadReply {
-            outcome: Some(data::read_reply::Outcome::Refusal(refusal.clone())),
-            ..Default::default()
-        }).unwrap_err());
-        let details = Status::with_details(tonic::Code::InvalidArgument, "Refused", refusal.encode_to_vec().into());
+        let mut owner = Vec::new();
+        encode(4, &vec![18, 2, 8, 0], &mut owner);
+        let mut bytes = Vec::new();
+        encode(135, &owner, &mut bytes);
+        let mut reply = Vec::new();
+        encode(2, &bytes, &mut reply);
+        assert_unsupported_cut(check_request_fields::<data::ReadReply>(&reply).unwrap_err());
+        let details = Status::with_details(tonic::Code::InvalidArgument, "Refused", bytes.into());
         assert_unsupported_cut(status::decode_refusal(&details, None).unwrap_err());
     }
 
@@ -313,5 +337,37 @@ mod tests {
 
         assert!(data::ChangesReply::decode(reply.as_slice()).is_ok());
         assert!(check_request_fields::<data::ChangesReply>(&reply).is_err());
+    }
+}
+
+#[cfg(test)]
+mod placed_wire_tests {
+    use super::*;
+    use crate::{cell::v1 as cell, data::v1 as data};
+
+    fn rejected<M: Name>(tag: u32) {
+        let mut bytes = Vec::new();
+        prost::encoding::bytes::encode(tag, &Vec::new(), &mut bytes);
+        let refused = check_request_fields::<M>(&bytes).unwrap_err();
+        assert_eq!(refused.code(), tonic::Code::Unimplemented);
+        let reason = crate::status::decode_refusal(&refused, None).unwrap().unwrap().reason;
+        assert_eq!(reason, Some(data::refusal::Reason::Unsupported(data::refusal::Unsupported {
+            feature: super::super::certificate::UNSUPPORTED_CUT_EXTENSION.name.to_owned(),
+        })));
+    }
+
+    #[test]
+    fn retired_placed_openings_refuse_before_prost_discards_them() {
+        rejected::<data::CutCertificate>(17);
+        rejected::<data::EdepEvidence>(2);
+        rejected::<data::ReadPage>(12);
+        rejected::<data::ReadPage>(13);
+        for tag in [3, 4, 5] { rejected::<data::owner_frame::Sealed>(tag); }
+        rejected::<data::Applied>(14);
+        for tag in [12, 13] { rejected::<cell::PoolWatchHead>(tag); }
+        for tag in [14, 15] { rejected::<cell::HeadEvidence>(tag); }
+        rejected::<cell::ForkBirthEvidence>(3);
+        rejected::<cell::ForkRequest>(14);
+        for tag in 7..=11 { rejected::<cell::RestoreDone>(tag); }
     }
 }

@@ -1,52 +1,10 @@
 {
   "requires": [
-    "cross-coordinator",
     "time-window",
     "window-pending",
     "witnessed-assignment"
   ],
   "checks": [
-    {
-      "paths": [
-        "rust/crates/shard/src/owner/home/log.rs"
-      ],
-      "require": {
-        "R127 keeps the latest Keeper lower bound and raises the upper bound over it": "let\\s+lower\\s+=\\s+fresh\\.lower\\(\\)\\.max\\(self\\.witnessed_lower\\(\\)\\);\\s+Ok\\(\\(lower,\\s+fresh\\.upper\\(\\)\\.max\\(fence\\)\\.max\\(lower\\)\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/home/grants.rs"
-      ],
-      "require": {
-        "R127 floors every owner grant at the ask and all Home time bounds": "let\\s+commit_ts\\s+=\\s+witnessed\\.max\\(witnessed_lo\\)\\.max\\(state\\.commit_ts\\);\\s+let\\s+requests\\s+=\\s+ask\\.asks\\.iter\\(\\)\\.map\\(\\|ask\\|\\s+GrantRequest\\s+\\{\\s+floor:\\s+ask\\.floor\\.max\\(commit_ts\\),[\\s\\S]*?self\\.take\\(\\&mut\\s+state,\\s+seat,\\s+gate,\\s+\\&requests,\\s+true,\\s+\\&\\[\\]\\)",
-        "R127 floors joined writes and the framed grant at the witnessed interval and census bound": "let\\s+commit_ts\\s+=\\s+allocation_hi\\.max\\(allocation_lo\\)\\.max\\(state\\.commit_ts\\);[\\s\\S]*?floor:\\s+joined\\.floor\\.max\\(commit_ts\\),[\\s\\S]*?floor:\\s+ask\\.ask\\.floor\\.max\\(commit_ts\\),"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/writer/cross_attempt.rs"
-      ],
-      "forbid": {
-        "R127 independent deadline refusal against the carried census timestamp": "before\\s*<=\\s*grant\\.commit_ts|grant\\.commit_ts\\s*>=\\s*before"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/home/control.rs"
-      ],
-      "require": {
-        "X.19 floors the marker at the predecessor: its time is Home's own timed grant of its version, taken under the same lock (R87 X.37.4 point 3)": "let\\s+mut\\s+state\\s+=\\s+self\\.lock\\(\\);[\\s\\S]*?let\\s+ask\\s+=\\s+\\[GrantRequest::observed\\(state\\.previous\\.unwrap_or\\(Timestamp::MIN\\),\\s+false\\)\\];\\s+let\\s+grant\\s+=\\s+self\\.take\\(&mut\\s+state,\\s+seat,\\s+GlobalGate::Owner,\\s+&ask,\\s+true,\\s+&\\[\\]\\)\\?\\.remove\\(0\\);\\s+let\\s+time\\s+=\\s+grant\\.time\\.ok\\(\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/home.rs"
-      ],
-      "require": {
-        "X.19 Home resumes at or above the checked marker time": "\\.chain\\(meta\\.shard_placement\\(\\)\\.xact_cutover\\(\\)\\.map\\(\\|\\(_,\\s+time\\)\\|\\s+time\\)\\)"
-      }
-    },
     {
       "paths": [
         "rust/crates/log/src/time.rs"
@@ -67,9 +25,6 @@
       "paths": [
         "rust/crates/tx/src/decide.rs",
         "rust/crates/tx/src/transact/decide.rs",
-        "rust/crates/shard/src/owner/writer.rs",
-        "rust/crates/shard/src/multi/home/grants.rs",
-        "rust/crates/shard/src/multi/writer/cross_attempt.rs",
         "rust/crates/writer/src/pipeline.rs",
         "rust/crates/writer/src/speculation.rs",
         "rust/crates/writer/src/pipeline/writer/decisions.rs"

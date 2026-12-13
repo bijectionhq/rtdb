@@ -2,15 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/owner/writer/cross.rs"
-      ],
-      "require": {
-        "refused cross transactions without a terminal typed receipt return without appending": "let recorded = refused && tx\\.is_recorded_total_bound_refusal\\(\\);\\s*if refused && !recorded \\{\\s*return Ok\\(Decided::Answered",
-        "index stage metadata goes to every owner": "let\\s+writes\\s*=\\s*index_metadata\\s+\\|\\|\\s+\\(global && participants\\.contains\\(&shard\\)\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/transact/candidate.rs"
       ],
       "require": {

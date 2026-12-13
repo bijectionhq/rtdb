@@ -13,7 +13,7 @@
 use prost::Message;
 use rtdb_value::schema::{Framed, Schema, SchemaId};
 use rtdb_fold_persisted::{
-    history::{Addresses, AnchorAttempt, AnchorAttempts, AnchorChange, DbHead, FenceEdits, GenerationFloorSection, ScopedHoldEdit, OwnerCounterEdit, SetGlobals, StagingRootEdit, TableDefinitions, TrustRevocations},
+    history::{Addresses, FenceEdits, GenerationFloorSection, ScopedHoldEdit, OwnerCounterEdit, SetGlobals, StagingRootEdit, TableDefinitions, TrustRevocations},
     history::custody_edep::{CustodyEdep, EdepHeadRestore},
     scoped_hold::{HoldRequest, PublicationRow, ScopedHoldCommand},
     sections::{RowAddresses, TextEraseCorrections, TextWriteUpdates, TxBatch},
@@ -418,13 +418,6 @@ fn writes_edep(effects: &[Effect]) -> bool {
     })
 }
 
-fn attempt_qualifier(effect: &mut Effect) -> Option<&mut AnchorAttempt> {
-    match effect {
-        Effect::Anchor { change: AnchorChange::Erasing { attempt, .. }
-            | AnchorChange::Clear { attempt, .. } | AnchorChange::Close { attempt, .. }, .. } => Some(attempt),
-        _ => None,
-    }
-}
 
 impl ResolvedTransact {
     pub fn custody_edep(&self) -> Option<u64> {
@@ -457,47 +450,8 @@ impl ResolvedTransact {
         Ok(())
     }
 
-    /// PO-2: once the family is admitted, each freeze, clear and close needs an ordinal qualifier.
-    pub(super) fn check_anchor_attempts(&self, head: &DbHead) -> Result<()> {
-        let admitted = AnchorAttempts::is_admitted(head);
-        for effect in &self.effects {
-            if let Effect::Anchor { change: AnchorChange::Erasing { attempt, .. }
-                | AnchorChange::Clear { attempt, .. } | AnchorChange::Close { attempt, .. }, .. } = effect
-                && admitted != (*attempt != AnchorAttempt::Unqualified)
-            {
-                return Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "An anchor effect must carry its attempt once admitted"));
-            }
-        }
-        Ok(())
-    }
 
-    fn anchor_attempts_section(&self) -> Result<Option<Section>> {
-        let mut entries = std::collections::BTreeMap::new();
-        for (ordinal, effect) in self.effects.iter().enumerate() {
-            if let Effect::Anchor { change: AnchorChange::Erasing { attempt, .. }
-                | AnchorChange::Clear { attempt, .. } | AnchorChange::Close { attempt, .. }, .. } = effect
-                && *attempt != AnchorAttempt::Unqualified
-            {
-                entries.insert(u32::try_from(ordinal).map_err(|_| invalid_record())?, attempt.identity());
-            }
-        }
-        if entries.is_empty() {
-            return Ok(None);
-        }
-        Ok(Some(Framed::encode(&AnchorAttempts(entries))?.into_untyped()))
-    }
 
-    fn pair_anchor_attempts(&mut self, attempts: AnchorAttempts) -> Result<()> {
-        for (ordinal, attempt) in attempts.0 {
-            let effect = self.effects.get_mut(ordinal as usize).ok_or_else(invalid_record)?;
-            if attempt.is_none() && !matches!(effect, Effect::Anchor { change: AnchorChange::Clear { .. }, .. }) {
-                return Err(invalid_record());
-            }
-            *attempt_qualifier(effect).ok_or_else(invalid_record)? =
-                attempt.map_or(AnchorAttempt::Attemptless, AnchorAttempt::Known);
-        }
-        Ok(())
-    }
 }
 
 impl TransactionRecord {
@@ -505,7 +459,7 @@ impl TransactionRecord {
     /// role in its `Xact` (R87 X.37.1).
     pub fn carried_payload(&self) -> Result<rtdb_format::log_record::TransactionPayload> {
         let Self::Tx(tx) = self;
-        let mut sections: Vec<_> = tx.anchor_attempts_section()?.into_iter().collect();
+        let mut sections = Vec::new();
         let mut record = tx.clone();
         if let Some(stamp) = record.metadata.custody_edep.take() {
             sections.push(Framed::encode(&stamp)?.into_untyped());
@@ -522,11 +476,8 @@ impl TransactionRecord {
             Anomaly::from_code(crate::errors::SHARE_INVALID, "A cross-shard share is one resolved transaction")
         })?;
         let entry = Entry::new(share.sections.to_vec())?;
-        if let Some(attempts) = entry.decode_section::<AnchorAttempts>()? {
-            tx.pair_anchor_attempts(attempts)?;
-        }
         tx.metadata.custody_edep = entry.decode_section::<CustodyEdep>()?;
-        if let Some(section) = share.sections.iter().find(|section| !matches!(section.family(), AnchorAttempts::NAME | CustodyEdep::NAME)) {
+        if let Some(section) = share.sections.iter().find(|section| section.family() != CustodyEdep::NAME) {
             return Err(Anomaly::from_code(rtdb_value::errors::BEHIND_SCHEMA,
                 format!("Unknown cross-shard transaction section {}", section.family())));
         }
@@ -545,7 +496,6 @@ impl TransactionRecord {
         }
         let batch = ResolvedTransact { metadata: Metadata::default(), appended: None, ..tx.clone() };
         let mut entry = sections.encode()?;
-        entry.extend(tx.anchor_attempts_section()?);
         let batch = TxBatch { payload: Self::Tx(batch).encode()?.to_vec(), objects: Vec::new() };
         entry.push(Framed::encode(&batch)?.into_untyped());
         Entry::new(entry)
@@ -555,9 +505,11 @@ impl TransactionRecord {
     /// remembering those sections for the replay that stages it to check. A batch that carries metadata of its own is
     /// refused: an entry carries it only as sections.
     pub fn from_entry(entry: &Entry, facts: &dyn RecordFacts) -> Result<Option<Self>> {
+        if entry.section("rtdb.fold.AnchorAttempts").is_some() {
+            return Err(rtdb_format::log_record::extension_unsupported());
+        }
         let Some(batch) = entry.decode_section::<TxBatch>()? else {
-            if entry.section(AnchorAttempts::NAME).is_some()
-                || (entry.section(CustodyEdep::NAME).is_some() && entry.section(rtdb_history::lineage::Restored::NAME).is_none()
+            if (entry.section(CustodyEdep::NAME).is_some() && entry.section(rtdb_history::lineage::Restored::NAME).is_none()
                     && entry.section(EdepHeadRestore::NAME).is_none())
                 || entry.section(OwnerCounterEdit::NAME).is_some()
             {
@@ -571,9 +523,6 @@ impl TransactionRecord {
         let Self::Tx(mut tx) = Self::decode(&batch.payload, facts)?;
         if !tx.metadata.is_empty() {
             return Err(invalid_record());
-        }
-        if let Some(attempts) = entry.decode_section::<AnchorAttempts>()? {
-            tx.pair_anchor_attempts(attempts)?;
         }
         let sections = MetadataSections::from_entry(entry)?;
         tx.metadata = sections.metadata()?;

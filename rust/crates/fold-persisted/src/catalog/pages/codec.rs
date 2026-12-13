@@ -322,13 +322,6 @@ pub(super) fn decode<T: for<'de> Deserialize<'de>>(bytes: &[u8]) -> Result<T> {
 pub(super) fn encode_top(page: &TopPage) -> Result<Bytes> {
     let fault = |error: bincode::Error| Anomaly::from_code(crate::errors::PAGE_ENCODE, error.to_string());
     let mut bytes = bincode::serialize(page).map_err(fault)?;
-    if let Some(refs) = &page.extension_refs {
-        bincode::serialize_into(&mut bytes, &page.tail.frontier).map_err(fault)?;
-        bincode::serialize_into(&mut bytes, &page.pruning_frontiers).map_err(fault)?;
-        bincode::serialize_into(&mut bytes, &page.anchors).map_err(fault)?;
-        bincode::serialize_into(&mut bytes, refs.as_ref()).map_err(fault)?;
-        return Ok(Bytes::from(bytes));
-    }
     if !page.tail.is_empty() || !page.pruning_frontiers.is_empty() || page.anchors.is_some() {
         bincode::serialize_into(&mut bytes, &page.tail).map_err(fault)?;
     }
@@ -346,27 +339,14 @@ pub(super) fn encode_top(page: &TopPage) -> Result<Bytes> {
 pub(super) fn decode_top(bytes: &[u8]) -> Result<TopPage> {
     let mut rest = bytes;
     let format: u32 = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
-    if format == RETIRED_MASKED_FORMAT {
+    if matches!(format, RETIRED_MASKED_FORMAT | RETIRED_EXTENSION_FORMAT) {
         return Err(super::super::extension::retired_layout());
     }
-    if !matches!(format, PAGE_FORMAT | PAGE_FORMAT_EXTENSION) {
+    if format != PAGE_FORMAT {
         return Err(Anomaly::from_code(crate::errors::FORMAT_UNSUPPORTED, "The catalog uses an unsupported top page format"));
     }
     let mut rest = bytes;
     let mut page: TopPage = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
-    if format == PAGE_FORMAT_EXTENSION {
-        page.tail.frontier = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
-        page.pruning_frontiers = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
-        page.anchors = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
-        let length: u64 = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
-        if rest.is_empty() || u64::try_from(rest.len()).ok() != Some(length)
-            || !page.pruning_frontiers.windows(2).all(|pair| pair[0].0 < pair[1].0)
-        {
-            return Err(corrupt("The catalog extension has invalid framing"));
-        }
-        page.extension_refs = Some(Bytes::copy_from_slice(rest));
-        return Ok(page);
-    }
     if !rest.is_empty() {
         page.tail.frontier = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
         for _ in 0..2 {

@@ -2,20 +2,8 @@
 
 use std::sync::Arc;
 
-use rtdb_format::log_record::shard::ShardId;
-use rtdb_value::{coord::{Lsn, Version}, error::Result};
+use rtdb_value::error::Result;
 use uuid::Uuid;
-
-/// What one shard of a database of more than one shard has collected, on Home's version line (SHARD-v2 R1, A21): every
-/// copy of the shard's stream strictly below `collected_before` is dropped and settled, in every storage incarnation of
-/// the shard through `owner_epoch`. Collection joins them with its own bound for a history floor receipt; a shard
-/// without one, or one at another epoch, leaves the receipt pending.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ShardEvidence {
-    pub shard: ShardId,
-    pub owner_epoch: u64,
-    pub collected_before: Version,
-}
 
 /// What one pass of disposing an ended database reported (SHARD-v2 R1): [`Self::Gone`] once every segment drop settled,
 /// cleanup finished and its permanent disposal receipt is published with its key leases past; otherwise [`Self::Pending`],
@@ -26,31 +14,7 @@ pub enum DisposalProgress {
     Pending,
 }
 
-/// A root a successor inherited, which the erase job re-purges before the successor serves anything (SHARD-v2 R60 RE5(b)):
-/// the writer's side of `rtdb_erasure::InheritedRoot`, field for field.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct InheritedRoot {
-    /// The database whose root it is: the lost shard's own database for an owner's successor `s′`.
-    pub predecessor: Uuid,
-    /// The database that serves the root's files.
-    pub successor: Uuid,
-    /// The inherited catalog root the successor installs.
-    pub root: rtdb_value::object::ObjectRef,
-    /// Physical position at which the inherited catalog root was published.
-    pub root_lsn: Lsn,
-    /// The database whose lineage keys name and key the root's objects: home's, for a shard's catalog.
-    pub keys: Uuid,
-    /// Every database whose erase reaches the root, nearest first.
-    pub chain: Vec<Uuid>,
-    /// Whether the successor is an owner of a placed database (RE5(a)).
-    pub placed: bool,
-}
 
-/// The code of a re-purge a domain does not run: the successor serves nothing until one runs (R60 RE5(b)).
-pub fn repurge_unavailable() -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::from_code(crate::errors::REPURGE_UNAVAILABLE,
-        "This storage domain runs no re-purge of an inherited root; a loss successor serves nothing until one runs")
-}
 
 /// The collection and erase passes a writer asks for: after it raises its restorable floor, and once an erase it
 /// admitted needs its pass.
@@ -66,11 +30,6 @@ pub trait WriterReclaim: Send + Sync {
         &self, log: &rtdb_log::DatabaseLog, head: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
     ) -> Result<()>;
 
-    /// [`Self::collect`] of a database of more than one shard, which also names what each shard has collected: its history
-    /// floor receipt settles only with the evidence of every shard (SHARD-v2 R1).
-    async fn collect_with_shard_evidence(
-        &self, log: &rtdb_log::DatabaseLog, head: &logkeeper_contract::Versioned<logkeeper_contract::Head>, evidence: &[ShardEvidence],
-    ) -> Result<()>;
 
     /// Runs the erase jobs `issuer`'s erase ledger owes, judged on `time`.
     async fn run_erasures(&self, time: &rtdb_log::KeeperTime, issuer: Uuid) -> Result<()>;
@@ -84,9 +43,6 @@ pub trait WriterReclaim: Send + Sync {
     /// Every step resumes after a crash, so the call is repeated until it answers [`DisposalProgress::Gone`].
     async fn dispose_ended(&self, pool: &rtdb_log::PoolLog, ended: rtdb_log::ended::LogEnded) -> Result<DisposalProgress>;
 
-    /// Re-purges `inherited`, judged on `time`, before its successor serves anything (SHARD-v2 R60 RE5(b)): K11 re-run over the
-    /// inherited files for every closed unit the root may predate. Idempotent; while it fails the successor serves nothing.
-    async fn repurge_inherited(&self, time: &rtdb_log::KeeperTime, inherited: &InheritedRoot) -> Result<()>;
 }
 
 /// The domain's collection and erase passes, as a [`crate::DatabaseOpener`]'s databases ask for them through
@@ -104,15 +60,6 @@ pub trait DomainReclaim: rtdb_maintenance::jobs::SuccessorSource {
         head: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
     ) -> Result<()>;
 
-    /// [`Self::collect`] of a database of more than one shard, given what each shard has collected. A domain that certifies
-    /// no shard's collection leaves `evidence` unused, so the history floor receipt of such a database stays pending.
-    async fn collect_with_shard_evidence(
-        &self, opener: &crate::DatabaseOpener, log: &rtdb_log::DatabaseLog,
-        head: &logkeeper_contract::Versioned<logkeeper_contract::Head>, evidence: &[ShardEvidence],
-    ) -> Result<()> {
-        let _ = evidence;
-        self.collect(opener, log, head).await
-    }
 
     /// Runs the erase jobs `issuer`'s erase ledger owes, judged on `time`.
     async fn run_erasures(&self, opener: &crate::DatabaseOpener, time: &rtdb_log::KeeperTime, issuer: Uuid) -> Result<()>;
@@ -124,8 +71,7 @@ pub trait DomainReclaim: rtdb_maintenance::jobs::SuccessorSource {
         Arc::default()
     }
 
-    /// [`WriterReclaim::dispose_ended`] over `opener`. A domain that disposes of no database leaves it pending, so the
-    /// receipt of a sharded database's history floor stays pending too.
+    /// [`WriterReclaim::dispose_ended`] over `opener`. A domain that disposes of no database leaves the disposal pending.
     async fn dispose_ended(
         &self, opener: &crate::DatabaseOpener, pool: &rtdb_log::PoolLog, ended: rtdb_log::ended::LogEnded,
     ) -> Result<DisposalProgress> {
@@ -133,12 +79,4 @@ pub trait DomainReclaim: rtdb_maintenance::jobs::SuccessorSource {
         Ok(DisposalProgress::Pending)
     }
 
-    /// [`WriterReclaim::repurge_inherited`] over `opener`. A domain that runs no erase job re-purges nothing, and refuses
-    /// [`repurge_unavailable`], so no successor serves an inherited root it could not re-purge.
-    async fn repurge_inherited(
-        &self, opener: &crate::DatabaseOpener, time: &rtdb_log::KeeperTime, inherited: &InheritedRoot,
-    ) -> Result<()> {
-        let _ = (opener, time, inherited);
-        Err(repurge_unavailable())
-    }
 }

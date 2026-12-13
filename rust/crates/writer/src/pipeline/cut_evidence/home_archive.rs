@@ -2,7 +2,6 @@
 
 use logkeeper_contract::{Head, Lsn};
 use rtdb_fold_persisted::head::HeadState;
-use rtdb_format::log_record::shard::ShardId;
 use rtdb_history::{
     certificate::{self, ClientState, Invalid, ReadKind, Selection, SingleLogTimeWitness, VerifiedOwnerPage},
     errors::{CERTIFICATE_REQUIRED, SHARD_MOVED},
@@ -34,7 +33,7 @@ impl HomeArchive {
     #[allow(clippy::too_many_arguments)]
     pub async fn certify(
         &self, home: &HeadState, applied: Version, after: Version, through: Version, selection: &Selection,
-        hint: Option<ShardId>, partial: bool,
+        hint: Option<u32>, partial: bool,
     ) -> Result<CertifiedHomePage> {
         let missing = || owner_certificate_required(through);
         let [window] = selection.windows.as_slice() else { return Err(missing()) };
@@ -76,7 +75,7 @@ impl HomeArchive {
             }
         };
         let mut client = ClientState::default();
-        let kind = ReadKind::OwnerPage { after: after.0, owner: owner.0, witness: witness.clone() };
+        let kind = ReadKind::OwnerPage { after: after.0, owner, witness: witness.clone() };
         let verified = certificate::verify_single_log_owner_cut(
             &frame, self.log.database().into_bytes(), version.0, selection, &kind,
             &mut client, Some(self.log.verifier.as_ref()),
@@ -181,12 +180,15 @@ pub fn owner_certificate_required(version: Version) -> Anomaly {
         .with_context("cut", version.0.into())
 }
 
-/// Home owns the whole implicit tile below the first Place.
-pub fn single_log_scope_owner(window: &CellRange, hint: Option<ShardId>) -> Result<ShardId> {
-    if !CellRange::ALL.overlaps(window) || hint.is_some_and(|hint| hint != ShardId::HOME) {
+/// The ordinal authenticated by the single-log certificate.
+pub const HOME_OWNER: u32 = certificate::SINGLE_LOG_TILE.shard;
+
+/// Home owns the entire address space.
+pub fn single_log_scope_owner(window: &CellRange, hint: Option<u32>) -> Result<u32> {
+    if !CellRange::ALL.overlaps(window) || hint.is_some_and(|hint| hint != HOME_OWNER) {
         return Err(Anomaly::from_code(SHARD_MOVED, "The archive scope does not have one matching owner"));
     }
-    Ok(ShardId::HOME)
+    Ok(HOME_OWNER)
 }
 
 pub fn single_log_page_cut(after: Version, limit: Version, partial: bool) -> Option<Version> {
@@ -200,8 +202,8 @@ mod tests {
     #[test]
     fn single_log_owner_pages_use_home_and_finish_a_partial_commit_before_advancing() {
         let part = CellRange::new(1, Some(2)).unwrap();
-        assert_eq!(single_log_scope_owner(&part, None).unwrap(), ShardId::HOME);
-        assert_eq!(single_log_scope_owner(&part, Some(ShardId(1))).unwrap_err().code, SHARD_MOVED);
+        assert_eq!(single_log_scope_owner(&part, None).unwrap(), HOME_OWNER);
+        assert_eq!(single_log_scope_owner(&part, Some(1)).unwrap_err().code, SHARD_MOVED);
         assert_eq!(single_log_page_cut(Version(2), Version(4), true), Some(Version(2)));
         assert_eq!(single_log_page_cut(Version(2), Version(4), false), Some(Version(4)));
         assert_eq!(single_log_page_cut(Version(4), Version(4), false), None);

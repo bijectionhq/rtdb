@@ -1,20 +1,10 @@
 use logkeeper_contract::{Head, Versioned};
 use rtdb_fold_persisted::durable_roots::{self, ColdRoot, RootRef};
-use rtdb_format::log_record::shard::ShardId;
 use rtdb_log::{DatabaseLog, restorable_floor::RetainedHistory};
 use rtdb_unit_store::reclaim_ledger::segment_collection_frontier;
 use rtdb_value::coord::Version;
 
 use super::*;
-
-/// A shard's settled prefix on Home's version line.
-/// SHARD supplies this after joining all storage incarnations of the shard through the named placement epoch.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ShardCollectionEvidence {
-    pub shard: ShardId,
-    pub owner_epoch: u64,
-    pub collected_before: Version,
-}
 
 fn certified_collection_version(
     candidate: Version, already_collected: Version, settled: logkeeper_contract::Lsn, bound: logkeeper_contract::Lsn,
@@ -36,9 +26,6 @@ impl ByReachability {
         let catalog = reader.collection_catalog(db, &root).await?;
         let Some(meta) = storage.open_head(&catalog)? else { return Ok(false) };
         let Some(raised) = meta.raised_floor() else { return Ok(false) };
-        if meta.placed() {
-            return Ok(false);
-        }
         let at = raised.position.min(history.in_force.position);
         if at <= history.collected_before { return Ok(false); }
         if !root_serves_pruned_floor(&root, &catalog, at, raised.time).await? || meta.fork_edge().is_some() {
@@ -56,7 +43,6 @@ impl Reclamation<'_> {
     /// Returns whether collection still owes work on the explicit raise in that head's catalog.
     pub(super) async fn certify_history_collection(
         &self, log: &DatabaseLog, head: &Versioned<Head>, retirements_pending: usize,
-        shards: &[ShardCollectionEvidence],
     ) -> Result<bool> {
         if matches!(head.value, Head::End { .. }) { return Ok(false); }
         let history = RetainedHistory::from_head(head).map_err(rtdb_log::log_error)?;
@@ -73,17 +59,8 @@ impl Reclamation<'_> {
         let catalog = self.collection_catalog(db, newest).await?;
         let Some(meta) = self.storage.open_head(&catalog)? else { return Ok(false) };
         let Some(raised) = meta.raised_floor() else { return Ok(false) };
-        let required = if !meta.placed() {
-            raised.position.min(history.in_force.position)
-        } else if history.in_force.time_micros == Some(raised.time.0) {
-            history.in_force.position
-        } else {
-            return Ok(true);
-        };
+        let required = raised.position.min(history.in_force.position);
         if required <= history.collected_before { return Ok(false); }
-        if meta.placed() && !self.lost_owners_settled(db, meta.succeeds_loss()).await? {
-            return Ok(true);
-        }
         let archive = rtdb_unit_store::seal_archive::Archive::new(store, self.storage.domain_name(), db);
         let Some(archive_bound) = archive_floor_bound(&archive, Some(head), self.storage.frame_facts()).await? else { return Ok(true); };
         if retirements_pending != 0
@@ -114,50 +91,16 @@ impl Reclamation<'_> {
                 ColdRoot::Fork(_) => return Ok(true),
             }
         }
-        let mut candidate = Version(required);
-        let Some(epochs) = self.storage.head_codec().collection_epochs(&meta, &catalog) else {
-            return Ok(true);
-        };
-        for (shard, epoch) in epochs {
-            let Some(evidence) = shards.iter().find(|proof| proof.shard == shard && proof.owner_epoch == epoch) else {
-                return Ok(true);
-            };
-            candidate = candidate.min(evidence.collected_before);
-        }
         let now = self.time.witness_scope().await?;
         let retirements = records.segment_retirements(db).await?.into_iter().map(|(_, record)| record).collect();
         let settled_lsn = segment_collection_frontier(logkeeper_contract::Lsn(0), now, retirements);
         let Some(candidate) = certified_collection_version(
-            candidate, Version(history.collected_before), settled_lsn, archive_bound,
+            Version(required), Version(history.collected_before), settled_lsn, archive_bound,
         ) else { return Ok(true); };
         let settled = log.record_collection(head, candidate.0).await.map_err(rtdb_log::write_error)?;
         Ok(settled.collected_before < required)
     }
 
-    /// Whether every retired owner of the lost home `db` succeeds has a published disposal receipt whose key leases are past (SHARD-v2
-    /// R60 §2 H5, R1): the receipt of `db`'s history floor claims no copy below it is readable, and an undisposed owner of the lost home
-    /// still holds files `db`'s catalog named. True for a database that succeeds no lost home of shards.
-    pub(super) async fn lost_owners_settled(&self, db: Uuid, predecessor: Option<[u8; 16]>) -> Result<bool> {
-        let Some(lost) = predecessor.map(Uuid::from_bytes) else { return Ok(true); };
-        let lineage = self.storage.head_codec().successor_lineage().ok_or_else(|| {
-            rtdb_value::error::Anomaly::from_code(rtdb_fold_persisted::errors::FORMAT_UNSUPPORTED,
-                "The collection proof requires its installed lineage interpreter")
-        })?;
-        let store = self.storage.store().as_ref();
-        let retired = lineage.retired_members(store, db, lost).await?;
-        if retired.is_empty() {
-            return Ok(true);
-        }
-        let records = CollectionRecords::new(store);
-        let now = self.time.witness_scope().await?;
-        for owner in retired {
-            match records.disposal_settled(owner).await? {
-                Some(settled) if settled.lease_deadline.judge(now) == rtdb_log::Verdict::Past => {}
-                _ => return Ok(false),
-            }
-        }
-        Ok(true)
-    }
 
     pub(super) async fn collection_catalog(&self, db: Uuid, root: &RootRef) -> Result<BoundedCatalog> {
         let cache = crate::storage::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);

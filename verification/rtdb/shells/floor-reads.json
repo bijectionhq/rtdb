@@ -2,41 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/owner/reads/fresh.rs"
-      ],
-      "require": {
-        "a read at a version below the history floor is refused CutRetired, and a read at the floor is answered (SHARD-v2 R1)": "Some\\(raised\\)\\s+if\\s+at\\.0\\s+<\\s+raised\\.position\\s+=>\\s+Err\\(Anomaly::from_code\\(rtdb_writer::errors::CUT_RETIRED,",
-        "the reads of every shard and one shard's reader take their floor through the one rule (SHARD-v2 R1)": "fn\\s+require_not_retired\\(&self,\\s+at:\\s+Version\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+retired_below\\(self\\.raised_floor\\(\\),\\s+at\\)\\s+\\}[\\s\\S]*?fn\\s+require_not_retired\\(&self,\\s+at:\\s+Version\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+retired_below\\(self\\.floor_in_force\\(\\),\\s+at\\)\\s+\\}",
-        "a fresh read of shards answers at a version at or above the floor in force (SHARD-v2 R1)": "let\\s+version\\s+=\\s+fresh_across\\(&readers,\\s+basis\\)\\.await\\?;\\s+self\\.require_not_retired\\(version\\)\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/owner/writer/cross.rs"
-      ],
-      "require": {
-        "a coordinator refuses a decision whose v-1 lies below the floor it folded (SHARD-v2 R1, X2)": "if let Some\\(peers\\) = peers \\{ retired_below\\(head\\.meta\\.raised_floor\\(\\),\\s+peers\\.before\\)\\?; \\}\\s*let\\s+cut\\s+=\\s+head\\.cut\\(\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/owner/reads/peers.rs"
-      ],
-      "require": {
-        "a cross-shard decision refuses a participant read at v-1 below the floor, before the wait and on the head it reads (SHARD-v2 R1, X2)": "reader\\.require_not_retired\\(self\\.before\\)\\?;[\\s\\S]*?retired_below\\(head\\.meta\\.raised_floor\\(\\),\\s+self\\.before\\)\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/database/src/sharded_read.rs"
-      ],
-      "require": {
-        "an exact, as-of or head read across shards is refused CutRetired below the floor in force before it opens its cuts (SHARD-v2 R1)": "reads\\.require_not_retired\\(rtdb_value::coord::Version\\(version\\)\\)\\?;\\s+let\\s+mut\\s+cuts\\s+=\\s+cuts_at\\(heads,\\s+storage,\\s+version,\\s+version,\\s+selector\\)",
-        "a follower's read across shards is refused CutRetired below the floor in force now, taken from the one replica-read admission and not from what the follower folded (SHARD-v2 R1)": "admission\\.require_cut\\(version\\)\\?;\\s+let heads = heads\\.into_iter\\(\\)\\.map\\(\\|\\(shard, head\\)\\| \\(shard, admission\\.admit_owner\\(&head\\)\\)\\)\\.collect\\(\\);\\s+cuts_at\\(heads,\\s+storage,\\s+version,\\s+complete,\\s+selector\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/fold-persisted/src/history/retention.rs"
       ],
       "require": {

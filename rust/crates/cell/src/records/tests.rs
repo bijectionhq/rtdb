@@ -131,7 +131,7 @@ fn one_log_receipt() -> RestoreReceipt {
         pool: Pool::new("p1"),
         cell: Cell::new("c1"),
     };
-    RestoreReceipt { predecessor: scope.clone(), successor: scope, restored: None, cut: None, undone: None, cause: Vec::new(), marker_home_lsn: None, certificate: None }
+    RestoreReceipt { predecessor: scope.clone(), successor: scope, restored: None, marker_home_lsn: None, }
 }
 
 #[test]
@@ -145,20 +145,6 @@ fn a_receipt_of_one_log_keeps_its_bytes_without_the_fields_of_a_restore_of_shard
     assert_eq!(serde_json::from_value::<RestoreReceipt>(earlier).unwrap(), receipt, "a receipt written before S7 reads as one log's");
 }
 
-#[test]
-fn a_receipt_of_a_restore_of_shards_names_its_cut_its_undone_interval_and_every_cause() {
-    let receipt = RestoreReceipt {
-        cut: Some(LossCut { version: 40, time_micros: Some(7) }),
-        marker_home_lsn: Some(rtdb_value::coord::Lsn(15)),
-        undone: Some(UndoneInterval { after: 40, through: 52, owners: vec![0, 2] }),
-        cause: vec![rtdb_history::lineage::Cause::OwnerLost {
-            shard: 2, lost: Uuid::from_u128(5), successor: Uuid::from_u128(6), frontier: 40,
-        }],
-        ..one_log_receipt()
-    };
-    let read: RestoreReceipt = serde_json::from_slice(&serde_json::to_vec(&receipt).unwrap()).unwrap();
-    assert_eq!(read, receipt);
-}
 
 #[test]
 fn every_control_family_has_unique_name_and_rtdb_cell_owner() {
@@ -907,4 +893,13 @@ async fn delete_unfinished_receipt_keeps_receipt_finished_between_read_and_delet
     assert!(seed.begin_receipt(&pool, &clean_key, &initial).await.unwrap().is_ok());
     seed.delete_unfinished_receipt(&pool, &clean_key, fingerprint).await.unwrap();
     assert!(seed.receipts().read(&seed.receipt_key(&pool, &clean_key).unwrap()).await.unwrap().is_none());
+}
+
+#[test]
+fn the_single_log_receipt_refuses_retired_restore_members() {
+    for name in ["cut", "undone", "cause", "certificate"] {
+        let mut stored = serde_json::to_value(one_log_receipt()).unwrap();
+        stored.as_object_mut().unwrap().insert(name.into(), serde_json::Value::Null);
+        assert!(serde_json::from_value::<RestoreReceipt>(stored).is_err());
+    }
 }

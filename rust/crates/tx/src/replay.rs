@@ -26,112 +26,6 @@ use rtdb_history::{admission::{SchemaAdmitted, SchemaInventory}, frame_header::{
 use crate::log_entry::{AppliedLogHead, RecordLog};
 use rtdb_log::segment_log::{SegmentLog, ScanError, segment_log_error, log_head_regressed, log_record_regressed, log_regressed, next, replay_order};
 
-mod placed;
-pub use placed::PlacedReplay;
-
-/// The code of the definite refusal replay gives a frame of another shard that lies in home's log (SHARD-v2 §2): every
-/// shard other than home writes its own database, so home appends no such frame and a log holding one is not home's.
-pub const SHARD_FRAME_STALE: &str = "rtdb/shard-frame-stale";
-
-/// The code of the fault a stream's frame gives when it does not follow the stream's last frame in both its log
-/// position and its version (V1).
-pub const STREAM_REGRESSED: &str = "rtdb/stream-regressed";
-
-/// One stream's map on a log of a database of shards (SHARD-v1 §0, SHARD-v2 §2): home's stream holds the versions home
-/// took, which are not consecutive, so no one offset maps the stream's log positions to its versions. The index holds
-/// the stream's frames in log order, which is also their version order, so either coordinate finds the other.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct StreamIndex {
-    frames: Vec<(Lsn, Version)>,
-}
-
-impl StreamIndex {
-    /// The stream's last frame: its log position and its version.
-    pub fn last(&self) -> Option<(Lsn, Version)> {
-        self.frames.last().copied()
-    }
-
-    /// Records the stream's frame at `lsn`, holding `version`: both lie above the stream's last frame.
-    pub fn push(&mut self, lsn: Lsn, version: Version) -> Result<()> {
-        if let Some((at, last)) = self.last().filter(|&(at, last)| lsn <= at || version <= last) {
-            return Err(Anomaly::from_code(crate::errors::STREAM_REGRESSED, format!(
-                "A stream's frame at log position {} holds version {}, not above its last frame's {} at {}",
-                lsn.0, version.0, last.0, at.0,
-            )));
-        }
-        self.frames.push((lsn, version));
-        Ok(())
-    }
-
-    /// The log position of the stream's frame at `version`, or `None` when no frame of this stream holds it: a hole,
-    /// another stream's version, or one below the trim floor.
-    pub fn lsn(&self, version: Version) -> Option<Lsn> {
-        self.frames.binary_search_by_key(&version, |&(_, held)| held).ok().map(|found| self.frames[found].0)
-    }
-
-    /// The log position of the stream's last frame at or below `version`, or `None` where the index holds none: the
-    /// physical boundary of a cut at `version`, since every frame of the stream at or below it lies at or below that
-    /// position and every one above it after.
-    pub fn lsn_at_or_below(&self, version: Version) -> Option<Lsn> {
-        let found = self.frames.partition_point(|&(_, held)| held <= version);
-        found.checked_sub(1).map(|index| self.frames[index].0)
-    }
-
-    /// The log position of `version`, which a frame of this stream holds. A version the stream does not hold is a
-    /// fault.
-    pub fn own_lsn(&self, version: Version) -> Result<Lsn> {
-        self.lsn(version).ok_or_else(|| Anomaly::from_code(crate::errors::VERSION_UNMAPPED, "A version names no record of this stream"))
-    }
-
-    /// The version of the stream's frame at `lsn`, or `None` when another stream's frame is there.
-    pub fn version(&self, lsn: Lsn) -> Option<Version> {
-        self.frames.binary_search_by_key(&lsn, |&(at, _)| at).ok().map(|found| self.frames[found].1)
-    }
-
-    /// The stream's frames whose versions lie in `(after, through]`, in log order, which is also their version order:
-    /// the suffix an exact read at `through` adds to a root covering `after` (SHARD-v1 §4).
-    pub fn frames_in(&self, after: Version, through: Version) -> &[(Lsn, Version)] {
-        let start = self.frames.partition_point(|&(_, held)| held <= after);
-        let end = self.frames.partition_point(|&(_, held)| held <= through).max(start);
-        &self.frames[start..end]
-    }
-
-    /// Forgets the frames below `floor`, the log's trim floor. The last frame is kept, so the stream's order still
-    /// holds for the frames above it.
-    pub fn trim_below(&mut self, floor: Lsn) {
-        let below = self.frames.partition_point(|&(at, _)| at < floor).min(self.frames.len().saturating_sub(1));
-        self.frames.drain(..below);
-    }
-
-    /// Records the frame at `lsn` on home's stream and returns its version, which lies above the stream's last. A second
-    /// frame at one version (a nonzero ordinal) is not built yet.
-    pub fn push_frame(&mut self, lsn: Lsn, coordinates: &FrameCoordinates) -> Result<Version> {
-        if coordinates.ordinal != 0 {
-            return Err(Anomaly::from_code(crate::errors::SHARD_FRAME_UNSUPPORTED, "A second frame at one version is not supported"));
-        }
-        let version = coordinates.version(lsn)?;
-        self.push(lsn, version)?;
-        Ok(version)
-    }
-}
-
-/// An applied `RootPublish` and its log position.
-#[derive(Clone)]
-pub struct RootPublished {
-    pub at: Lsn,
-    pub root_publish: RootPublish,
-    /// The top page the publication names.
-    pub root: ObjectRef,
-}
-
-impl RootPublished {
-    /// Whether `publish` names this root again: a root is its `through` and its digest together, and an equal image
-    /// published at a later `through` is another root.
-    fn names_root_of(&self, root_publish: &RootPublish) -> bool {
-        (self.root_publish.through, self.root_publish.root) == (root_publish.through, root_publish.root)
-    }
-}
-
 /// Why a replay stopped short of the position it was asked to reach.
 pub enum ReplayError {
     Extension { at: Lsn, through: Lsn, kind: rtdb_log::segment_log::ExtensionKind, resume: Box<Committed> },
@@ -170,17 +64,12 @@ fn replay_scan_failure(error: ScanError, resume: Option<Committed>) -> ReplayErr
 /// The buffers those reads go through.
 const INDEX_READ_BUFFER_BYTES: usize = 4 << 20;
 
-/// Selects the replay interpreter from the checked catalog at the point it is needed.
-pub trait SelectPlacedReplay: Send + Sync {
-    fn placed_replay(&self, head: &DbHead) -> Option<&'static dyn PlacedReplay>;
-}
 
 /// The folded writer state through `head`: the transaction state over the head (live index, bounded catalog, fold metadata) and the control state of the retained log.
 /// Its memory is bounded by the unpublished budget: the live index holds only rows above the newest absorb, and `records` only the log above the trim floor, which trails the newest `RootPublish` by at most one flush cut.
 pub struct Committed {
     pub transactions: TransactState,
     frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
-    placed_replay: Option<Arc<dyn SelectPlacedReplay>>,
     head_extension: &'static dyn rtdb_fold_persisted::HeadExtension,
     readable_schemas: SchemaInventory,
     prepared_census: Option<(Version, rtdb_fold_persisted::census::CensusFold)>,
@@ -203,14 +92,6 @@ pub struct Committed {
     pub stream: FrameCoordinates,
     /// Whether a root or an applied frame has fixed `stream`.
     stream_fixed: bool,
-    /// Whether the log is home's log of a database of shards (N > 1), which holds home's stream alone: each frame's
-    /// version is read from its own header rather than from `stream`'s one offset, since the versions home's stream
-    /// holds are not consecutive.
-    sharded: bool,
-    /// The map of versioned Home frames. Control positions are outside this index (R87 HC2).
-    pub home: StreamIndex,
-    /// Physical positions and independently ordered addresses of retained Control frames.
-    control: Vec<(Lsn, (Version, u32))>,
     /// The `RootPublish` this state was opened from, whose `through` bounds the records replay skipped.
     pub root: Option<RootPublished>,
     /// The previous and the newest applied `RootPublish`: the two recovery roots (K = 2).
@@ -243,6 +124,23 @@ pub struct PendingCut {
     pub seal: logkeeper_contract::BatchSeal,
 }
 
+/// An applied `RootPublish` and its log position.
+#[derive(Clone)]
+pub struct RootPublished {
+    pub at: Lsn,
+    pub root_publish: RootPublish,
+    /// The top page the publication names.
+    pub root: ObjectRef,
+}
+
+impl RootPublished {
+    /// Whether `publish` names this root again: a root is its `through` and its digest together, and an equal image
+    /// published at a later `through` is another root.
+    fn names_root_of(&self, root_publish: &RootPublish) -> bool {
+        (self.root_publish.through, self.root_publish.root) == (root_publish.through, root_publish.root)
+    }
+}
+
 impl PendingCut {
     /// The committed tip `T` the cut's root covers: the record its `FlushCut` follows.
     pub fn through(&self) -> u64 { self.at - 1 }
@@ -259,34 +157,10 @@ fn root_reader_pin(
 }
 
 impl Committed {
-    pub fn with_placed_replay(mut self, replay: Option<Arc<dyn SelectPlacedReplay>>) -> Self {
-        self.set_placed_replay(replay);
-        self
-    }
 
-    fn set_placed_replay(&mut self, replay: Option<Arc<dyn SelectPlacedReplay>>) {
-        self.placed_replay = replay;
-        self.install_receipt_replay();
-    }
 
-    fn install_receipt_replay(&mut self) {
-        let receipt_replay = self.admitted_placed_replay().map_or(
-            &crate::transact::AlignedReceiptReplay, PlacedReplay::receipt_replay,
-        );
-        self.transactions.set_receipt_replay(receipt_replay);
-    }
 
-    fn admitted_placed_replay(&self) -> Option<&'static dyn PlacedReplay> {
-        self.placed_replay.as_ref()?.placed_replay(&self.transactions.head().meta)
-    }
 
-    fn placed_replay_for(&self, entry: &Entry<Record>) -> Result<Option<&'static dyn PlacedReplay>> {
-        let placed = self.admitted_placed_replay();
-        if placed.is_none() && (matches!(entry.record, Record::Extension(_)) || entry.coordinates.stream != FrameStream::Home) {
-            return Err(rtdb_format::log_record::extension_unsupported());
-        }
-        Ok(placed)
-    }
 
     pub fn with_frame_facts(mut self, facts: &'static dyn rtdb_history::frame_facts::FrameFacts) -> Self {
         self.frame_facts = facts;
@@ -350,7 +224,6 @@ impl Committed {
             transactions: TransactState::new(head, Arc::clone(&catalogs.memory))
                 .with_adapter_receipt_retention(receipt_retention),
             frame_facts: &rtdb_history::frame_facts::AlignedFacts,
-            placed_replay: None,
             head_extension: catalogs.head_extension,
             readable_schemas: catalogs.schemas()?,
             prepared_census: None,
@@ -369,9 +242,6 @@ impl Committed {
             retained_bytes_complete: true,
             stream: fixed.unwrap_or_default(),
             stream_fixed: fixed.is_some(),
-            sharded: false,
-            home: StreamIndex::default(),
-            control: Vec::new(),
             root,
             root_publishes,
             cut: None,
@@ -410,9 +280,6 @@ impl Committed {
                 state.transactions.rebase(head.with_catalog(catalog))?;
                 state.require_depth(cold)?;
                 state.opened_before_publish = true;
-                if state.head_extension.reads_multiplexed_home(state.transactions.head()) {
-                    state.read_sharded();
-                }
                 Ok(state)
             }
             ColdRoot::Fork(fork) => {
@@ -472,20 +339,18 @@ impl Committed {
         catalogs: &Catalogs, receipt_retention: std::time::Duration,
         end: Lsn,
         previous: Option<Self>,
-        placed_replay: Option<Arc<dyn SelectPlacedReplay>>,
     ) -> std::result::Result<Self, ReplayError> {
-        Self::read_prefix(db_log, catalogs, receipt_retention, end, previous, placed_replay).await
+        Self::read_prefix(db_log, catalogs, receipt_retention, end, previous).await
     }
 
     pub async fn read_head(
         db_log: &SegmentLog, catalogs: &Catalogs, receipt_retention: std::time::Duration, previous: Option<Self>,
-        placed_replay: Option<Arc<dyn SelectPlacedReplay>>,
     ) -> std::result::Result<Self, ReplayError> {
         let end = match db_log.head().await {
             Ok(end) => end,
             Err(error) => return Err(ReplayError::failed(segment_log_error(error), previous)),
         };
-        Self::read_prefix(db_log, catalogs, receipt_retention, end, previous, placed_replay).await
+        Self::read_prefix(db_log, catalogs, receipt_retention, end, previous).await
     }
 
     /// Continues `previous` to `end`, or opens per §2.9 when there is none: the newest `RootPublish` at or below `end`, `BoundedCatalog::install` of its root, then the retained records above it.
@@ -494,16 +359,14 @@ impl Committed {
         catalogs: &Catalogs, receipt_retention: std::time::Duration,
         end: Lsn,
         mut previous: Option<Self>,
-        placed_replay: Option<Arc<dyn SelectPlacedReplay>>,
     ) -> std::result::Result<Self, ReplayError> {
         if let Some(state) = previous.as_ref().filter(|state| state.head > end) {
             return Err(ReplayError::Regressed(log_head_regressed(end, state.head)));
         }
         let Some(mut state) = previous.take() else {
-            return Self::open(db_log, catalogs, receipt_retention, end, placed_replay).await;
+            return Self::open(db_log, catalogs, receipt_retention, end).await;
         };
         state.frame_facts = db_log.facts();
-        state.set_placed_replay(placed_replay.clone());
         let mut verify = (!state.records.is_empty()).then_some(state.head);
         let mut from = match verify {
             Some(head) => head,
@@ -527,7 +390,7 @@ impl Committed {
                                 state.trim_to(floor);
                                 continue 'rescan;
                             }
-                            replay_order::TrimProgress::Restart => return Self::open(db_log, catalogs, receipt_retention, end, placed_replay).await,
+                            replay_order::TrimProgress::Restart => return Self::open(db_log, catalogs, receipt_retention, end).await,
                             replay_order::TrimProgress::Unavailable => return Err(replay_scan_failure(ScanError::Trimmed { floor }, Some(state))),
                         }
                     }
@@ -578,7 +441,6 @@ impl Committed {
     /// The retained suffix is at most one flush cut plus the unpublished budget, so reading all of it before choosing the root is bounded by configuration.
     async fn open(
         db_log: &SegmentLog, catalogs: &Catalogs, receipt_retention: std::time::Duration, end: Lsn,
-        placed_replay: Option<Arc<dyn SelectPlacedReplay>>,
     ) -> std::result::Result<Self, ReplayError> {
         let (floor, decoded, retained_end) = db_log.read_retained_prefix(end, |lsn, bytes| {
             let (entry, charge) = db_log.decode_charged(lsn, bytes)?;
@@ -627,20 +489,8 @@ impl Committed {
         let mut state = Self::over(head, catalogs, receipt_retention, floor, root).await
             .map_err(|error| ReplayError::failed(error, None))?;
         state.frame_facts = db_log.facts();
-        state.set_placed_replay(placed_replay);
         state.expected_fork_filter_digest = expected_fork_filter_digest;
         state.expected_composed_birth = expected_composed_birth;
-        // The installed interpreter selects retained Home coordinates from authenticated admission.
-        // An older aligned root can also retain the frame that switched the log to those coordinates.
-        if state.head_extension.reads_multiplexed_home(state.transactions.head()) {
-            state.read_sharded();
-        }
-        if let Some(replay) = state.admitted_placed_replay()
-            && !state.sharded
-            && decoded.iter().any(|decoded| replay.only_placed(&decoded.entry.0))
-        {
-            state.read_sharded();
-        }
         if let Some(root) = &state.root {
             // The opened root's own `RootPublish` is rooted, so it is folded here, as the writer folded it on applying it.
             let head = state.transactions.head().clone();
@@ -670,8 +520,6 @@ impl Committed {
         Ok(state)
     }
 
-    /// Whether this replay reads home's log of a database of shards, whose frame versions come from their headers.
-    pub fn sharded(&self) -> bool { self.sharded }
 
     /// The log position a restorable floor at `version` lies at in this database's own log (engine audit A9): the physical
     /// boundary a raise of the floor is judged at ([`rtdb_log::DatabaseLog::raise_restorable_floor`]). Home's log of a
@@ -680,10 +528,6 @@ impl Committed {
     pub fn floor_lsn(&self, version: Version) -> Result<Lsn> {
         if version == Version(0) {
             return Ok(Lsn(0));
-        }
-        if self.sharded {
-            return self.home.lsn_at_or_below(version)
-                .ok_or_else(|| Anomaly::from_code(crate::errors::VERSION_UNMAPPED, "A floor's version lies below every frame home's log holds"));
         }
         self.stream.own_lsn(version)
     }
@@ -698,9 +542,6 @@ impl Committed {
         self.retained_bytes_complete = true;
         self.floor = floor;
         self.log_floor = floor;
-        self.home.trim_below(floor);
-        let older = self.control.partition_point(|(at, _)| *at < floor).min(self.control.len().saturating_sub(1));
-        self.control.drain(..older);
         let older = std::mem::take(&mut self.archived_frames);
         for (first, mut bytes) in older {
             let records = floor.0.saturating_sub(first.0);
@@ -774,29 +615,15 @@ impl Committed {
     }
 
     /// The version of the frame `entry` at `lsn`.
-    pub fn version_of(&self, lsn: Lsn, entry: &Entry<Record>) -> Result<Version> {
-        if self.sharded { entry.coordinates.version(lsn) } else { self.stream.version(lsn) }
+    fn version_of(&self, lsn: Lsn) -> Result<Version> {
+        self.stream.version(lsn)
     }
 
-    /// The greatest header version held by either stream of a sharded home.
-    pub fn stream_top(&self) -> Option<Version> {
-        self.home.last().map(|(_, version)| version)
-            .into_iter().chain(self.control.last().map(|(_, (version, _))| *version)).max()
-    }
 
-    /// Applies a copied transaction after the installed runtime has restricted it to the receiving owner.
-    pub async fn apply_copied(&mut self, version: Version, record: TransactionRecord) -> Result<()> {
-        self.transactions.apply_prefetched(&self.buffers, version.0, record).await.map(drop)
-    }
 
     /// The version of the applied frame at `lsn`.
     pub fn version_at(&self, lsn: Lsn) -> Result<Version> {
-        if !self.sharded {
-            return self.stream.version(lsn);
-        }
-        self.home.version(lsn).or_else(|| {
-            self.control.binary_search_by_key(&lsn, |(at, _)| *at).ok().map(|index| self.control[index].1.0)
-        }).ok_or_else(|| Anomaly::from_code(crate::errors::VERSION_UNMAPPED, "A log position names no applied frame of any stream"))
+        self.stream.version(lsn)
     }
 
     /// Moves the applied position past the record at `lsn`.
@@ -846,16 +673,9 @@ impl Committed {
     /// Ahead of an `RootPublish`, a head naming a sketch page it does not hold as stored takes the page the published root
     /// names, since only the writer that stored it knows its digest.
     pub async fn make_resident(&mut self, lsn: Lsn, entry: &Entry<Record>) -> Result<()> {
-        let placed_replay = self.placed_replay_for(entry)?;
-        if let Some(replay) = placed_replay {
-            replay.begin(self, entry)?;
-        }
-        let control = entry.coordinates.stream == FrameStream::Control;
-        if control {
-            return Ok(());
-        }
+        require_base_entry(entry)?;
         if let Some(section) = entry.sections.section(<rtdb_history::lineage::Restored as rtdb_value::schema::Schema>::NAME) {
-            let version = self.version_of(lsn, entry)?;
+            let version = self.version_of(lsn)?;
             if !self.rooted(version) {
                 let rtdb_history::lineage::Restored { cap, position, at, root, kept, scope_change, previous_marker } = section.decode()?;
                 let snapshot: rtdb_fold_persisted::sections::CensusSnapshot = entry.sections
@@ -869,26 +689,24 @@ impl Committed {
                     previous_marker: previous_marker.map(|marker| marker.0),
                 };
                 let restored = self.transactions.head().restored(restore.clone())?;
-                let shard = self.sharded.then_some(ShardId::HOME);
-                let census = restored.load_restore_census(&restore, &snapshot.entries, shard).await?;
+                let census = restored.load_restore_census(&restore, &snapshot.entries, None).await?;
                 self.prepared_census = Some((version, census));
             }
         }
         if let Some(section) = entry.sections.section(<rtdb_fold_persisted::sections::CensusRegisterEdit as rtdb_value::schema::Schema>::NAME) {
-            let version = self.version_of(lsn, entry)?;
+            let version = self.version_of(lsn)?;
             if !self.rooted(version) {
                 let edit: rtdb_fold_persisted::sections::CensusRegisterEdit = section.decode()?;
                 let snapshot: rtdb_fold_persisted::sections::CensusSnapshot = entry.sections
                     .section(<rtdb_fold_persisted::sections::CensusSnapshot as rtdb_value::schema::Schema>::NAME)
                     .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::MISSING_SNAPSHOT, "The census register edit carries no persisted census snapshot"))?
                     .decode()?;
-                let shard = self.sharded.then_some(ShardId::HOME);
-                let census = self.transactions.head().load_edited_census(edit.previous, &edit.declaration, &snapshot.entries, shard).await?;
+                let census = self.transactions.head().load_edited_census(edit.previous, &edit.declaration, &snapshot.entries, None).await?;
                 self.prepared_census = Some((version, census));
             }
         }
         if entry.sections.section(<rtdb_fold_persisted::sections::LineageMask as rtdb_value::schema::Schema>::NAME).is_some() {
-            let version = self.version_of(lsn, entry)?;
+            let version = self.version_of(lsn)?;
             if !self.rooted(version) {
                 let snapshot: rtdb_fold_persisted::sections::CensusSnapshot = entry.sections
                     .section(<rtdb_fold_persisted::sections::CensusSnapshot as rtdb_value::schema::Schema>::NAME)
@@ -904,7 +722,7 @@ impl Committed {
             self.transactions.rebase(resident)?;
         }
         if let Some(section) = entry.sections.section(<rtdb_history::lineage::ForkMaterialized as rtdb_value::schema::Schema>::NAME)
-            && !self.rooted(self.version_of(lsn, entry)?)
+            && !self.rooted(self.version_of(lsn)?)
         {
             let materialized: rtdb_history::lineage::ForkMaterialized = section.decode()?;
             let head = self.transactions.head();
@@ -916,19 +734,6 @@ impl Committed {
             }
         }
         let root_publish = entry.sections.decode_section::<rtdb_fold_persisted::sections::RootPublish>()?;
-        // Home's root of a database of shards is the root of roots: the other shards' roots it lists were written by those
-        // shards and never folded from home's stream, so they are read from the published top page ahead of the
-        // synchronous apply, which then checks the whole image against it (SHARD-v1 §8 "Root of roots").
-        if self.sharded
-            && let Some(root_publish) = root_publish.as_ref()
-            && !self.rooted_catalog(lsn)
-        {
-            let replay = placed_replay.ok_or_else(rtdb_format::log_record::extension_unsupported)?;
-            replay.install_root_listing(self, &root_publish.0).await?;
-        }
-        if let Some(replay) = placed_replay {
-            replay.compose_adopted(self, lsn, entry).await?;
-        }
         if let Some(root_publish) = root_publish.as_ref() && self.transactions.head().catalog().adopts_sketches() {
             let head = self.transactions.head();
             let root = ObjectRef { name: rtdb_fold_persisted::catalog::root_name(head.catalog().database_id(), root_publish.0.through), digest: root_publish.0.root };
@@ -937,15 +742,12 @@ impl Committed {
         }
         // Last, at the head the record applies to: the reads its index entries derive from (wave 46 I1).
         if entry.sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_value::schema::Schema>::NAME).is_some()
-            && !self.rooted(self.version_of(lsn, entry)?)
+            && !self.rooted(self.version_of(lsn)?)
             && let Some(record) = TransactionRecord::from_entry(&entry.sections, self.transactions.record_facts())?
         {
             let TransactionRecord::Tx(tx) = &record;
             crate::typed::bound_places::check_replay_bounds(self.transactions.head(), tx)?;
             self.prepare_index_reads(&record).await?;
-        }
-        if let Some(replay) = placed_replay {
-            replay.prepare_share(self, lsn, entry).await?;
         }
         Ok(())
     }
@@ -992,42 +794,9 @@ impl Committed {
         self.transactions.rebase(stepped)
     }
 
-    /// Builds the stream map from the frames (SHARD-v1 §11 F2) and returns the frame's version. Aligned: the first frame
-    /// applied over no root fixes the offset, and every later frame, like every frame above a root, must sit at it.
-    /// Home's log of a database of shards: the frame's version is its own header's and lies above the stream's last (V1),
-    /// and a frame of another stream is refused (SHARD-v2 §2). The replay also keeps `stream` at the aligned map the park
-    /// hand-back resumes on (SHARD-v1 §9): offset `d = v − lsn` of the frame holding the log's highest version `v`, so
-    /// the single-stream writer's next frame, of stream 0 at ordinal 0, holds `v + 1` at the next log position, above
-    /// every version the log holds (V1).
+    /// The first frame applied over no root fixes the offset.
     fn read_stream(&mut self, lsn: Lsn, entry: &Entry<Record>) -> Result<Version> {
-        let coordinates = &entry.coordinates;
-        if self.sharded {
-            let version = coordinates.version(lsn)?;
-            let top = self.stream_top().map_or(version, |held| held.max(version));
-            let aligned = if top.0 < lsn.0 {
-                FrameCoordinates::default()
-            } else {
-                FrameCoordinates::aligned_at(lsn, top)?
-            };
-            match coordinates.stream {
-                FrameStream::Home => {
-                    self.home.push_frame(lsn, coordinates)?;
-                }
-                FrameStream::Control => {
-                    let address = (version, coordinates.ordinal);
-                    if self.control.last().is_some_and(|(_, previous)| address <= *previous) {
-                        return Err(Anomaly::from_code(crate::errors::STREAM_REGRESSED, "Control frames must advance in version and ordinal order"));
-                    }
-                    self.control.push((lsn, address));
-                }
-                FrameStream::Shard { .. } => return Err(Anomaly::from_code(crate::errors::SHARD_FRAME_STALE, format!(
-                    "A shard frame lies in home's log at log position {}: each other shard writes its own database", lsn.0,
-                ))),
-            }
-            self.stream = aligned;
-            return Ok(version);
-        }
-        let stream = coordinates.require_aligned()?;
+        let stream = entry.coordinates.require_aligned()?;
         let version = stream.version(lsn)?;
         if self.stream_fixed {
             self.stream.check_aligned(lsn, version)?;
@@ -1070,10 +839,7 @@ impl Committed {
         if let Some(admission) = &admission {
             self.readable_schemas.require_reads(admission)?;
         }
-        let placed_replay = self.placed_replay_for(&entry)?;
-        if let Some(replay) = placed_replay {
-            replay.admit(self, lsn, &entry)?;
-        }
+        require_base_entry(&entry)?;
         let frame_version = resolve_version(self, lsn, &entry)?;
         for folded in &entry.witnessed {
             let witness = folded.interval();
@@ -1083,14 +849,6 @@ impl Committed {
             // Keeper witnesses are physical facts about the log. Each shard's witnesses belong to its own database's log,
             // and home's log holds home's frames alone, so home folds only its own log's, as the single writer does.
             self.transactions.fold_control(|meta| Ok(meta.witnessed(Timestamp(witness.lo))))?;
-        }
-        if entry.coordinates.stream == FrameStream::Control {
-            let covered = self.root.as_ref().is_some_and(|root| lsn.0 <= root.root_publish.through.0);
-            if !covered {
-                placed_replay.expect("authorised control entry").fold_control(self, &entry.record, frame_version)?;
-            }
-            self.advance(lsn, entry.epoch, entry.record, entry.sections, charge);
-            return Ok(None);
         }
         let is_unwritten_birth = self.root.is_none() && lsn == self.log_floor;
         if is_unwritten_birth && self.expected_composed_birth.is_some() && entry.fork.is_none() {
@@ -1136,7 +894,6 @@ impl Committed {
                     let mut head = self.transactions.head().clone();
                     head.meta = Arc::new(head.meta.admit_schemas(admission, &self.readable_schemas)?);
                     self.transactions.rebase(head)?;
-                    self.install_receipt_replay();
                 }
                 // The control sections: fork pins, their release and materialization, history pins and their release,
                 // and the history window, folded at the head's cut through the index's own routing.
@@ -1215,13 +972,8 @@ impl Committed {
                 <rtdb_fold_persisted::sections::CensusSnapshot as rtdb_value::schema::Schema>::NAME => {
                     let _: rtdb_fold_persisted::sections::CensusSnapshot = section.decode()?;
                 }
-                // Why a restore of a database of shards happened (SHARD-v2 R60 S7): a sibling of its `Restored`, which folds the
-                // restore; the cause folds nothing and is read back only for the receipt.
-                <rtdb_history::lineage::RestoreCause as rtdb_value::schema::Schema>::NAME => {
-                    let _: rtdb_history::lineage::RestoreCause = section.decode()?;
-                    if entry.sections.section(<rtdb_history::lineage::Restored as rtdb_value::schema::Schema>::NAME).is_none() {
-                        return Err(invalid("A restore's cause is carried only by its restore"));
-                    }
+                family if rtdb_fold_persisted::catalog::selects_placed(family) => {
+                    return Err(rtdb_value::schema::behind_schema(family, section.schema()));
                 }
                 <rtdb_fold_persisted::sections::CatalogPublish as rtdb_value::schema::Schema>::NAME => {
                     let publication = section.decode::<rtdb_fold_persisted::sections::CatalogPublish>()?.0;
@@ -1368,7 +1120,6 @@ impl Committed {
                 }
                 // A transaction's definitions and scoped hold, which fold with its batch.
                 <rtdb_fold_persisted::history::TableDefinitions as rtdb_value::schema::Schema>::NAME
-                | <rtdb_fold_persisted::history::AnchorAttempts as rtdb_value::schema::Schema>::NAME
                 | <rtdb_fold_persisted::history::ScopedHoldEdit as rtdb_value::schema::Schema>::NAME
                 | <rtdb_fold_persisted::sections::TextWriteUpdates as rtdb_value::schema::Schema>::NAME
                 | <rtdb_fold_persisted::sections::RowAddresses as rtdb_value::schema::Schema>::NAME => {
@@ -1414,14 +1165,23 @@ impl Committed {
                     self.transactions.fold_control(|meta| meta.fold_reservation(record))?;
                 }
             }
-            Record::Extension(_) => {
-                receipt = placed_replay.expect("authorised placed entry").fold(self, &entry.record, frame_version).await?;
-            }
+            Record::Extension(_) => return Err(rtdb_format::log_record::extension_unsupported()),
             Record::Beacon => {}
         }
         self.advance(lsn, entry.epoch, entry.record, entry.sections, charge);
         Ok(receipt)
     }
+}
+
+fn require_base_entry(entry: &Entry<Record>) -> Result<()> {
+    if entry.coordinates.stream != FrameStream::Home || entry.coordinates.ordinal != 0 {
+        return Err(rtdb_history::frame_header::extension_unsupported());
+    }
+    entry.coordinates.require_aligned()?;
+    if matches!(entry.record, Record::Extension(_)) {
+        return Err(rtdb_format::log_record::extension_unsupported());
+    }
+    Ok(())
 }
 
 pub(crate) fn invalid(message: &str) -> Anomaly {
@@ -1436,14 +1196,13 @@ mod schema_admission_tests {
     #[tokio::test]
     async fn base_replay_refuses_the_first_required_extension_admission() {
         use super::*;
-        use rtdb_history::lineage::RestoreCause;
         use rtdb_value::{error::{Kind, UnsupportedKind}, schema::Schema};
 
         let database = Uuid::from_u128(42);
         let catalogs = crate::follower::tests::test_catalogs();
         let head = rtdb_fold_persisted::catalog::roots::empty(database, &catalogs);
         let mut state = Committed::over(head, &catalogs, std::time::Duration::from_secs(60), Lsn(1), None).await.unwrap();
-        let admission = SchemaAdmitted::from_single(RestoreCause::NAME, RestoreCause::ID);
+        let admission = SchemaAdmitted::from_single("rtdb.history.RestoreCause", rtdb_value::schema::SchemaId([0x83; 32]));
         let entry = Entry {
             record: Record::Beacon, epoch: WriterEpoch(1), coordinates: FrameCoordinates::aligned(17),
             sections: rtdb_history::Entry::single(&admission).unwrap(), fork: None, witnessed: Vec::new(),
@@ -1655,45 +1414,6 @@ mod stream_index_tests {
         assert_eq!(state.transactions.head().meta.last_restore_marker(), Some(marker_version));
     }
 
-    #[test]
-    fn a_frame_of_another_stream_lies_in_no_home_log() {
-        use rtdb_history::frame_header::FrameStream;
-        let foreign = FrameStream::Shard { shard: std::num::NonZeroU32::new(1).unwrap(), epoch: 1, home_epoch: 7 };
-        assert_ne!(foreign, FrameStream::Home);
-        assert_eq!(SHARD_FRAME_STALE, "rtdb/shard-frame-stale");
-    }
 
-    #[test]
-    fn home_s_stream_maps_log_positions_to_versions_that_are_not_consecutive() {
-        let mut home = StreamIndex::default();
-        for (at, version) in [(4, 9), (6, 10), (9, 14)] {
-            let offset = i64::try_from(version).unwrap() - i64::try_from(at).unwrap();
-            let coordinates = FrameCoordinates { stream: rtdb_history::frame_header::FrameStream::Home, offset, ordinal: 0 };
-            assert_eq!(home.push_frame(Lsn(at), &coordinates).unwrap(), Version(version));
-        }
-        assert_eq!(home.own_lsn(Version(10)).unwrap(), Lsn(6));
-        assert_eq!(home.own_lsn(Version(11)).unwrap_err().code.name, "rtdb/version-unmapped");
-        assert_eq!(home.version(Lsn(9)), Some(Version(14)));
-        assert_eq!(home.version(Lsn(5)), None, "no frame lies at log position 5");
-        let regressed = FrameCoordinates { stream: rtdb_history::frame_header::FrameStream::Home, offset: 8 - 12, ordinal: 0 };
-        assert_eq!(home.push_frame(Lsn(12), &regressed).unwrap_err().code.name, STREAM_REGRESSED);
-        let second = FrameCoordinates { stream: rtdb_history::frame_header::FrameStream::Home, offset: 0, ordinal: 1 };
-        assert_eq!(home.push_frame(Lsn(20), &second).unwrap_err().code, rtdb_history::errors::SHARD_FRAME_UNSUPPORTED);
-        home.trim_below(Lsn(7));
-        assert_eq!(home.lsn(Version(9)), None);
-        assert_eq!(home.last(), Some((Lsn(9), Version(14))));
-    }
 
-    #[test]
-    fn a_floor_version_lies_at_home_s_last_frame_at_or_below_it() {
-        let mut home = StreamIndex::default();
-        for (at, version) in [(4_u64, 9_u64), (6, 10), (9, 14)] {
-            home.push(Lsn(at), Version(version)).unwrap();
-        }
-        assert_eq!(home.lsn_at_or_below(Version(8)), None, "no home frame lies at or below version 8");
-        assert_eq!(home.lsn_at_or_below(Version(9)), Some(Lsn(4)));
-        assert_eq!(home.lsn_at_or_below(Version(13)), Some(Lsn(6)), "versions 11 to 13 are other streams': home's frame at 10 bounds them");
-        assert_eq!(home.lsn_at_or_below(Version(14)), Some(Lsn(9)));
-        assert_eq!(home.lsn_at_or_below(Version(u64::MAX)), Some(Lsn(9)));
-    }
 }

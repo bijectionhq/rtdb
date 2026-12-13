@@ -53,19 +53,25 @@
       }
     },
     {
-      "paths": ["rust/crates/database/src/visibility.rs"],
+      "paths": [
+        "rust/crates/database/src/visibility.rs"
+      ],
       "require": {
         "typed exact visibility selects the declaration by version": "meta\\.definition_at_version\\(table, basis\\.version\\(\\)\\)\\?\\.visibility\\.as_ref\\(\\)"
       }
     },
     {
-      "paths": ["rust/crates/database/src/ordered_reads.rs"],
+      "paths": [
+        "rust/crates/database/src/ordered_reads.rs"
+      ],
       "require": {
         "typed exact generation selects the declaration by version": "self\\.head\\.meta\\.definition_at_version\\(table, self\\.cut\\.basis\\.version\\(\\)\\)\\.map_or\\(0, \\|definition\\| definition\\.generation\\)"
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact/db_writer.rs"],
+      "paths": [
+        "rust/crates/tx/src/transact/db_writer.rs"
+      ],
       "require": {
         "a positioned row change is after a SQL claim only by version": "position\\.map_or\\(time > cut\\.system_time, \\|position\\| position > cut\\.basis\\.position\\(\\)\\)",
         "the SQL claim tests an erase by its recorded version too": "matches!\\(event\\.operation, StoredOperation::Erase\\) && written_after\\(event_version\\(event\\), event\\.system_from, at\\)"
@@ -237,15 +243,6 @@
       ],
       "require": {
         "scoped SQL changes classify an image at the batch version": "event_visible\\(head, &write\\.table, batch\\.cut\\.basis, event, &self\\.labels\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/tests/model/laws.rs"
-      ],
-      "require": {
-        "the model's V11 refuses a time that falls with its version and no other": "if\\s+high_time\\s*<\\s*low_time\\s*\\{",
-        "the model's time lookup answers the last version at or below the time": "timed\\[\\.\\.timed\\.partition_point\\(\\|&\\(_,\\s*at\\)\\|\\s*at\\s*<=\\s*time\\)\\]\\.last\\(\\)"
       }
     },
     {

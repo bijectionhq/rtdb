@@ -52,7 +52,6 @@ pub use routes::{
     ClosedRoutePool, ROUTE_JOURNAL_RETAINED, RouteChange, RouteChanges, RouteEntry, RouteEvent, RouteJournalBounds, RouteJournalPage, RoutePosition,
     RouteSlot, RouteSnapshot,
 };
-pub use routes::seats::{Routes, SeatHint};
 pub use routes::appender::{JournalReply, JournalRequest, RouteAppender};
 pub(crate) use routes::appender::RouteAppends;
 pub(crate) use routes::Relocation;
@@ -96,10 +95,7 @@ pub enum ControlFamily {
     RouteJournal,
     /// Control-owned route journal CAS tip and retention floor for each pool.
     RouteJournalBounds,
-    /// Internal seat-intent journal records in one pool's route partition.
-    RouteSeatHint,
-    DomainSeatHint,
-    /// The permanent cell-scoped projection of a pool closure.
+            /// The permanent cell-scoped projection of a pool closure.
     RoutePoolClosure,
     /// The permanent admission fence set before draining a pool.
     RoutePoolDrain,
@@ -151,9 +147,7 @@ pub enum ControlFamily {
     CensusFence,
     /// Cell-scoped evidence of a database's newest parked end.
     ParkedSeal,
-    /// Physical pools of owner databases left behind by a move, keyed by home database and owner database.
-    OwnerPool,
-    /// Cell-scoped create-only reverse index `(db -> pool/name)` used by register disposal.
+        /// Cell-scoped create-only reverse index `(db -> pool/name)` used by register disposal.
     NameIndex,
     /// Cell-scoped mutable writer equivocation quarantine record (`Pending | Verified | Accepted`).
     Quarantine,
@@ -180,15 +174,13 @@ pub enum ControlFamily {
 }
 
 impl ControlFamily {
-    pub const ALL: [Self; 47] = [
+    pub const ALL: [Self; 44] = [
         Self::Route,
         Self::RouteName,
         Self::PoolClass,
         Self::PoolClassBalance,
         Self::RouteJournal,
         Self::RouteJournalBounds,
-        Self::RouteSeatHint,
-        Self::DomainSeatHint,
         Self::RoutePoolClosure,
         Self::RoutePoolDrain,
         Self::RoutePoolReference,
@@ -215,7 +207,6 @@ impl ControlFamily {
         Self::PoolDomain,
         Self::CensusFence,
         Self::ParkedSeal,
-        Self::OwnerPool,
         Self::NameIndex,
         Self::Quarantine,
         Self::Suspension,
@@ -259,8 +250,6 @@ impl ControlFamily {
             Self::RoutePoolDrain => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CreateOnly, OWNER, "route-pool-drain", 1),
             Self::GenesisDatabase => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "genesis-database", 1),
             Self::RouteJournalBounds => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "route-journal-bounds", 6),
-            Self::RouteSeatHint => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolSeatHints, WriteDiscipline::CreateThenDelete, OWNER, "route-seat-hint", 1),
-            Self::DomainSeatHint => RegisterFamily::new(ScopeKind::Domain, GrantClass::DomainMutable, WriteDiscipline::CreateThenDelete, OWNER, "domain-seat-hint", 1),
             Self::Name => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "name", 2),
             Self::NameBinding => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "name-binding", 9),
             Self::DropEvidence => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "dropped", 1),
@@ -283,7 +272,6 @@ impl ControlFamily {
             Self::PoolDomain => Self::create_only(CreateOnlyScope::Pool, WriteDiscipline::CreateOnly, "pool-domain", 1),
             Self::CensusFence => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "census-fence", 1),
             Self::ParkedSeal => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "parked-seal", 2),
-            Self::OwnerPool => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellMutable, WriteDiscipline::CreateThenDelete, OWNER, "owner-pool", 1),
             Self::NameIndex => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "name-index", 1),
             Self::Quarantine => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "quarantine", 1),
             Self::Suspension => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "suspension", 2),
@@ -791,9 +779,6 @@ impl ControlRecords {
     pub fn store(&self) -> &RegisterStore { &self.store }
 
     pub fn routes(&self) -> Register<RouteSlot> { self.store.family(ControlFamily::Route.declaration()) }
-    pub fn seat_routes(&self) -> Routes { Routes::new(
-        self.store.family(ControlFamily::RouteSeatHint.declaration()), self.store.family(ControlFamily::DomainSeatHint.declaration()),
-    ) }
     fn route_journal(&self) -> Register<RouteJournalPage> { self.store.family(ControlFamily::RouteJournal.declaration()) }
     pub fn route_pool_closures(&self) -> Register<ClosedRoutePool> {
         self.store.family(ControlFamily::RoutePoolClosure.declaration())

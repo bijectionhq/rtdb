@@ -105,17 +105,6 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/owner/writer.rs"
-      ],
-      "require": {
-        "a DeletePlaced is routed to the cell of its row's iid at its locality value": "RowEffect::DeletePlaced\\s+\\{\\s+table,\\s+rows,\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{\\s+let\\s+iids\\s+=\\s+rows_of\\(table\\);\\s+if\\s+!iids\\.class\\(\\)\\.is_home\\(\\)\\s+\\{\\s+cells\\.extend\\(rows\\.iter\\(\\)\\.filter_map\\(\\|row\\|\\s+iids\\.cell\\(&row\\.id,\\s+Some\\(&row\\.locality\\)\\)\\)\\);",
-        "a placed delete is row work, not home's alone": "pub\\(crate\\)\\s+fn\\s+home_only\\(request:\\s+&GuardedWrite\\)\\s+->\\s+bool\\s+\\{\\s+request\\.adapter_submit\\(\\)\\.is_some_and\\(\\|\\(_,\\s*submit\\)\\|\\s*submit\\.sweep_entries\\(\\)\\.is_none\\(\\)\\s+&&\\s+request\\.anchor\\.is_home\\(\\)\\)\\s+\\|\\|\\s+request\\.adapter_submit\\(\\)\\.is_some_and\\(\\|\\(_, submit\\)\\| submit\\.has_fence_writes\\(\\) \\|\\| submit\\.sets_global\\(\\)\\)\\s+\\|\\|\\s+!request\\.then\\.catalog\\.is_empty\\(\\)\\s+\\|\\|\\s+!request\\.otherwise\\.catalog\\.is_empty\\(\\)\\s+\\}",
-        "a placed delete never gates a grant": "fn\\s+may_gate\\(request:\\s+&GuardedWrite\\)\\s+->\\s+bool\\s+\\{\\s+request\\.adapter\\.is_some\\(\\)\\s+\\|\\|\\s+!request\\.then\\.catalog\\.is_empty\\(\\)\\s+\\|\\|\\s+!request\\.otherwise\\.catalog\\.is_empty\\(\\)\\s+\\|\\|\\s+request\\.then\\.rows\\.iter\\(\\)\\.chain\\(&request\\.otherwise\\.rows\\)\\s+\\.any\\(\\|effect\\|\\s+!matches!\\(effect,\\s+RowEffect::Put\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+RowEffect::Delete\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+RowEffect::DeletePlaced\\s+\\{\\s+\\.\\.\\s+\\}\\)\\)",
-        "a write deciding alone is refused for a row at a cell another shard owns": "if\\s+let\\s+Some\\(cell\\)\\s+=\\s+misplaced_row\\(request,\\s+self\\.head\\(\\),\\s+self\\.shard\\)\\s+\\{\\s+return\\s+Err\\(misrouted\\("
-      }
-    },
-    {
-      "paths": [
         "rust/crates/resolve/src/resolver/mutation_encoding.rs"
       ],
       "require": {
@@ -158,15 +147,6 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/owner/writer/cross.rs"
-      ],
-      "require": {
-        "R87 X22 a cross-shard plan names the coordinator and every possible writer, with read-only owners classified as guards": "let\\s+mut\\s+shards:\\s+BTreeSet<ShardId>\\s+=\\s+row_cells\\(&ready\\.transact,\\s+self\\.head\\(\\)\\)\\.into_iter\\(\\)\\s+\\.map\\(\\|cell\\|\\s+placement\\.owner\\(cell\\)\\.shard\\)\\.collect\\(\\);\\s+(?://[^\\n]*\\n\\s*)*let mut guards = claimed\\.clone\\(\\);\\s*if ready\\.transact\\.span_grant\\(\\)\\.is_some\\(\\) \\{\\s*guards\\.extend\\(super::custody_owners\\(placement\\)\\);\\s*\\}\\s*(?://[^\\n]*\\n\\s*)*if\\s+let\\s+Some\\(settlements\\)\\s*=\\s*ready\\.transact\\.owner_settlements\\(\\)\\s*\\{\\s*shards\\.extend\\(settlements\\.keys\\(\\)\\.copied\\(\\)\\);\\s*\\}\\s*(?:(?://[^\\n]*\\n\\s*)*if\\s+super::reacts\\(&ready\\.transact\\)\\s*\\{[^}]*\\}\\s*)?if\\s+shards\\.iter\\(\\)\\.chain\\(&guards\\)\\.all\\(\\|shard\\|\\s+\\*shard\\s+==\\s+self\\.shard\\)\\s+\\{\\s+return\\s+None;\\s+\\}\\s+if global_xact\\(&ready\\.transact\\) \\{\\s*shards\\.extend\\(super::custody_owners\\(placement\\)\\);\\s*\\}\\s*[\\s\\S]*?Some\\(self\\.xact_parties\\(shards, guards\\)\\)",
-        "each shard's share is the decision retained to its cells, and no share is written while a writing shard is no participant": "let\\s+share\\s+=\\s+tx\\.retaining_places_and_routers\\(head,\\s+&rtdb_tx::transact::OwnedBy\\s+\\{\\s+placement:\\s+&placement,\\s+shard\\s+\\},\\s+self\\.typed_places\\)\\?;[\\s\\S]*?if\\s+!participants\\.contains\\(&shard\\)\\s+\\{\\s+missed\\.insert\\(shard\\);\\s+continue;\\s+\\}\\s+shares\\.push\\(\\(shard,\\s+share\\.retain_owner_counter_edit\\(shard\\)\\)\\);\\s+\\}\\s+if\\s+!missed\\.is_empty\\(\\)\\s+\\{\\s+return\\s+Ok\\(Err\\(Decided::Missed\\(missed\\)\\)\\);\\s+\\}"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/session/src/connection/placed_route.rs"
       ],
       "forbid": {
@@ -180,18 +160,6 @@
       "require": {
         "PLACEMENT_LOCALITY is declared PLACEMENT_LOCALITY with kind Kind::Incorrect(IncorrectKind::Invalid)": "pub\\s+const\\s+PLACEMENT_LOCALITY:\\s*Code\\s*=\\s*Code::new\\(\\s*rtdb_value::id::PLACEMENT_LOCALITY,\\s*Kind::Incorrect\\(IncorrectKind::Invalid\\),?\\s*\\);"
       }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/home/grants.rs"
-      ],
-      "require": {
-        "home grants a participant no version while it holds an open cross-shard transaction, so a one-shard write at a moved row's old place decides before the move or after its ending": "state\\.require_unheld\\(ask\\.shard\\)\\?;\\s*if !windowed && !state\\.armed\\.gates\\(ask\\.shard\\) \\{\\s*\\s*let commit_ts = witnessed\\.max\\(witnessed_lo\\)\\.max\\(state\\.commit_ts\\);\\s*let requests = ask\\.asks\\.iter\\(\\)\\.map\\(\\|ask\\| GrantRequest \\{[\\s\\S]*?\\}\\)\\.collect::<Vec<_>>\\(\\);\\s*let seat = Seat \\{ shard: ask\\.shard, epoch: ask\\.epoch \\};\\s*let grants = match self\\.take\\(&mut state, seat, gate, &requests, true, &\\[\\]\\)",
-        "home grants a coordinator no slot while it holds an open cross-shard transaction": "state\\.require_unheld\\(ask\\.shard\\)\\?;\\s*let blocked = std::iter::once\\(ask\\.shard\\)\\.chain\\(participants\\.iter\\(\\)\\.copied\\(\\)\\)\\.find\\(\\|&shard\\| \\{\\s*state\\.armed\\.gates\\(shard\\) \\|\\| \\(shard != ask\\.shard && state\\.intake_closed\\(shard\\)\\)\\s*\\}\\)\\.or_else\\(\\|\\| ask\\.guards\\.iter\\(\\)\\.copied\\(\\)\\.find\\(\\|&shard\\| state\\.intake_closed\\(shard\\)\\)\\);\\s*if let Some\\(blocked\\) = blocked \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::TAKE_DEFERRED,[\\s\\S]*?\\}\\s*let disposition = if let Some\\(erase\\) = &erase \\{[\\s\\S]*?let seat = Seat \\{ shard: ask\\.shard, epoch: ask\\.epoch \\};\\s*if let Some\\(disposition\\) = disposition \\{[\\s\\S]*?let grants = if ask\\.joined\\.is_empty\\(\\) \\{\\s*Vec::new\\(\\)\\s*\\} else \\{\\s*match self\\.take\\(&mut state, seat, gate, &request\\[\\.\\.ask\\.joined\\.len\\(\\)\\], true, &\\[\\]\\) \\{[\\s\\S]*?return Ok\\(Some\\(EraseGrant::Deferred \\{ disposition, joined \\}\\)\\);\\s*\\}\\s*(?://[^\\n]*\\n\\s*)*let holders: BTreeMap<ShardId, u64> = ask\\.participants\\.iter\\(\\)\\.copied\\(\\)\\.filter\\(\\|holder\\| \\*holder != ask\\.shard\\)[\\s\\S]*?let \\(taken, reserved\\) = match self\\.take_reserved_xact\\(&mut state, seat, joined, \\*decision, &holders\\) \\{"
-      }
     }
-  ],
-  "requires": [
-    "xact-guard-parties"
   ]
 }

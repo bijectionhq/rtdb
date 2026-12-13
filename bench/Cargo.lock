@@ -3997,7 +3997,6 @@ dependencies = [
  "rtdb-observe",
  "rtdb-read-tiers",
  "rtdb-reclaim",
- "rtdb-shard",
  "rtdb-store",
  "rtdb-trust",
  "rtdb-tx",
@@ -4091,7 +4090,6 @@ dependencies = [
  "rtdb-log",
  "rtdb-observe",
  "rtdb-reclaim",
- "rtdb-shard",
  "rtdb-tx",
  "rtdb-typed",
  "rtdb-unit-store",
@@ -5150,56 +5148,6 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
- "uuid",
-]
-
-[[package]]
-name = "rtdb-shard"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "bytes",
- "futures",
- "logkeeper-contract",
- "rtdb-budget",
- "rtdb-effects",
- "rtdb-fold-core",
- "rtdb-fold-persisted",
- "rtdb-format",
- "rtdb-history",
- "rtdb-index",
- "rtdb-keys",
- "rtdb-log",
- "rtdb-maintenance",
- "rtdb-shard-proof",
- "rtdb-store",
- "rtdb-tx",
- "rtdb-typed",
- "rtdb-unit-store",
- "rtdb-value",
- "rtdb-writer",
- "serde_json",
- "sha2 0.10.9",
- "tokio",
- "tokio-util",
- "tracing",
- "uuid",
-]
-
-[[package]]
-name = "rtdb-shard-proof"
-version = "0.1.0"
-dependencies = [
- "bytes",
- "logkeeper-contract",
- "prost",
- "rtdb-adapter-api",
- "rtdb-format",
- "rtdb-history",
- "rtdb-log",
- "rtdb-value",
- "serde",
- "serde_json",
  "uuid",
 ]
 

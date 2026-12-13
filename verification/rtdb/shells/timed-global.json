@@ -37,46 +37,10 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/owner/writer.rs"
-      ],
-      "require": {
-        "a live shard applies a shipped transaction's metadata that names no row and its declared placements": "if\\s*let\\s*Some\\(TransactionRecord::Tx\\(tx\\)\\)\\s*=\\s*TransactionRecord::from_entry\\(\\&global\\.sections, &rtdb_shard_proof::PlacedRecordFacts\\)\\?\\s*\\{\\s*self\\.pipeline\\.fold_global\\(tx\\.metadata\\(\\),\\s*global\\.version\\.0,\\s*tx\\.receipt\\(\\)\\.system_time\\)\\?;[\\s\\S]*?let\\s*placements\\s*=\\s*tx\\.declared_placements\\(\\);\\s*if\\s*!placements\\.is_empty\\(\\)\\s*\\{\\s*self\\.rebase\\(self\\.pipeline\\.durable\\(\\)\\.head\\(\\)\\.with_declared_placements\\(\\&placements\\)\\?\\)\\?;\\s*\\}",
-        "home's write that is not only puts and deletes may write a global record": "fn\\s*may_gate\\(request:\\s*\\&GuardedWrite\\)\\s*\\->\\s*bool\\s*\\{\\s*request\\.adapter\\.is_some\\(\\)\\s*\\|\\|\\s*!request\\.then\\.catalog\\.is_empty\\(\\)\\s*\\|\\|\\s*!request\\.otherwise\\.catalog\\.is_empty\\(\\)\\s*\\|\\|\\s*request\\.then\\.rows\\.iter\\(\\)\\.chain\\(\\&request\\.otherwise\\.rows\\)\\s*\\.any\\(\\|effect\\|\\s*!matches!\\(effect,\\s*RowEffect::Put\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*RowEffect::Delete\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*RowEffect::DeletePlaced\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/home.rs",
-        "rust/crates/shard/src/multi/home/grants.rs"
-      ],
-      "require": {
-        "home's own global ask is outstanding and armed at its version": "outstanding\\.insert\\(grant\\.terminal\\.unwrap_or\\(grant\\.version\\)\\);[\\s\\S]*?if\\s*ask\\.shard\\s*==\\s*ShardId::HOME\\s*\\{\\s*for\\s*\\(grant,\\s*ask\\)\\s*in\\s*grants\\.iter\\(\\)\\.zip\\(\\&ask\\.asks\\)\\s*\\{\\s*if\\s*ask\\.global\\s*\\{[\\s\\S]*?state\\.armed\\.insert\\(grant\\.version,\\s*Reach::Visible\\);",
-        "a transaction frame ships exactly when it gates shard grants or a shard's replay folds it": "pub\\(crate\\)\\s*fn\\s*ships_to_shards\\(record:\\s*\\&Record,\\s*sections:\\s*\\&rtdb_history::Entry\\)\\s*\\->\\s*bool\\s*\\{[\\s\\S]*?rtdb_tx::log_entry::gates_shard_grants\\(\\&entry, &rtdb_shard_proof::PlacedRecordFacts\\)\\.unwrap_or\\(true\\)\\s*\\|\\|\\s*rtdb_tx::log_entry::folds_on_shards\\(\\&entry, &rtdb_shard_proof::PlacedRecordFacts\\)\\.unwrap_or\\(true\\)\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/home/resume.rs"
-      ],
-      "require": {
-        "a resumed home ships home's frames that ship, in version order": "FrameStream::Home\\s*=>\\s*\\{\\s*if\\s*frame\\.coordinates\\.ordinal\\s*!=\\s*0\\s*\\|\\|\\s*resume\\.stream\\.is_some_and\\(\\|previous\\|\\s*version\\s*<=\\s*previous\\)\\s*\\{[\\s\\S]*?resume\\.stream\\s*=\\s*Some\\(version\\);[\\s\\S]*?if\\s*ships_to_shards\\(\\&frame\\.record,\\s*\\&frame\\.sections\\)\\s*\\{\\s*resume\\.globals\\.push\\(GlobalRecord\\s*\\{\\s*version,\\s*record:\\s*frame\\.record\\.clone\\(\\),\\s*sections:\\s*frame\\.sections\\.clone\\(\\)\\s*\\}\\);\\s*\\}"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/transact/entry.rs"
       ],
       "require": {
-        "a transaction's entry is its metadata and placed qualifier sections, then its TxBatch, and nothing else": "let batch = ResolvedTransact \\{ metadata: Metadata::default\\(\\), appended: None, \\.\\.tx\\.clone\\(\\) \\};\\s*let mut entry = sections\\.encode\\(\\)\\?;\\s*entry\\.extend\\(tx\\.anchor_attempts_section\\(\\)\\?\\);\\s*let batch = TxBatch \\{ payload: Self::Tx\\(batch\\)\\.encode\\(\\)\\?\\.to_vec\\(\\), objects: Vec::new\\(\\) \\};\\s*entry\\.push\\(Framed::encode\\(&batch\\)\\?\\.into_untyped\\(\\)\\);\\s*Entry::new\\(entry\\)",
         "a transaction's metadata folds on shards for definitions, hold releases, generation floors and fence edits": "pub\\s+fn\\s+folds_globally\\(&self\\)\\s+->\\s+bool\\s+\\{\\s*!self\\.defines\\.is_empty\\(\\)\\s+\\|\\|\\s*self\\.generation_floors\\.is_some\\(\\)\\s*\\|\\|\\s*self\\.fence_edits\\.is_some\\(\\)\\s*\\|\\|\\s*self\\.set_globals\\.is_some\\(\\)\\s*\\|\\|\\s*self\\.hold\\.as_ref\\(\\)\\.is_some_and\\(\\|hold\\|\\s+matches!\\(hold\\.command,\\s+ScopedHoldCommand::Release\\s+\\{\\s+\\.\\.\\s+\\}\\)\\)\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/owner/reads/exact.rs"
-      ],
-      "require": {
-        "a replay folds a global transaction's metadata that names no row and its declared placements": "let\\s+Some\\(TransactionRecord::Tx\\(tx\\)\\)\\s*=\\s*rtdb_tx::transact::TransactionRecord::from_entry\\(sections, &rtdb_shard_proof::PlacedRecordFacts\\)\\?\\s*else\\s*\\{\\s*if let Some\\(edit\\) = rtdb_tx::transact::read_trust_only\\(sections\\)\\? \\{\\s*state\\.fold_control\\(\\|head\\| head\\.with_trust_revocations\\(&edit, version\\)\\)\\?;\\s*\\}\\s*return\\s*Ok\\(\\(\\)\\);\\s*\\};\\s*state\\.fold_global\\(tx\\.metadata\\(\\),\\s*version\\.0,\\s*tx\\.receipt\\(\\)\\.system_time\\)\\?;\\s*state\\.fold_declared_placements\\(&tx\\)\\?;"
       }
     },
     {
@@ -85,22 +49,6 @@
       ],
       "require": {
         "WINDOW_EXPIRED is declared rtdb/window-expired with kind Kind::Conflict(ConflictKind::Conflict)": "pub\\s+const\\s+WINDOW_EXPIRED:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb/window\\-expired\",\\s*Kind::Conflict\\(ConflictKind::Conflict\\),?\\s*\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/home.rs"
-      ],
-      "require": {
-        "a frame of home's passes its outstanding holes out of the gate before settling its own": "fn\\s+passed\\([^{}]+\\)\\s*->\\s*bool\\s*\\{[^}]+\\};[^}]+shard\\s+==\\s+ShardId::HOME\\s+\\&\\&\\s+self\\.settle_home\\(holes\\.into_iter\\(\\)\\.filter\\(\\|hole\\|\\s+\\*hole\\s+<\\s+version\\)\\)\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/home/appender.rs"
-      ],
-      "require": {
-        "the Home appender passes older holes before settling the landed Home version": "state\\.streams\\.insert\\(shard,\\s*version\\);\\s*resumed\\s+\\|=\\s+state\\.passed\\(shard,\\s+version\\);[\\s\\S]*?if\\s+shard\\s+==\\s+ShardId::HOME\\s+\\{\\s+resumed\\s+=\\s+true;[\\s\\S]*?resumed\\s+\\|=\\s+state\\.settle_home\\(\\[version\\]\\);"
       }
     }
   ]

@@ -108,23 +108,6 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/peer/seat.rs"
-      ],
-      "require": {
-        "seated writes and status carry the same mandatory namespace field (F2)": "pub enum SeatAction \\{\\s*Transact \\{ scope: ReaderScope, namespace: \\[u8; 32\\] \\},\\s*Status \\{ key: Vec<u8>, namespace: \\[u8; 32\\] \\},\\s*InternalTransact \\{ scope: ReaderScope \\},\\s*\\}[\\s\\S]*?AnchoredRequest::Transact \\{ visibility, namespace, \\.\\. \\} => SeatAction::Transact \\{\\s*scope: visibility\\.read_scope\\(\\)\\.clone\\(\\), namespace: \\*namespace,\\s*\\},\\s*AnchoredRequest::Status \\{ key, namespace \\} => SeatAction::Status \\{ key: key\\.clone\\(\\), namespace: \\*namespace \\}",
-        "internal peer writes carry their own action and never a principal namespace": "AnchoredRequest::InternalTransact \\{ visibility, \\.\\. \\} => SeatAction::InternalTransact \\{\\s*scope: visibility\\.as_ref\\(\\)\\.map_or\\(ReaderScope::Unrestricted, \\|visibility\\| visibility\\.read_scope\\(\\)\\.clone\\(\\)\\),\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/shard_node/forwarded.rs"
-      ],
-      "require": {
-        "seated status reads only the admitted principal slot at its anchor (F2)": "fn read_anchored_status\\([\\s\\S]*?let first = BTreeSet::from\\(\\[TransactState::anchored_receipt_read_key\\(key, Some\\(namespace\\), place\\)\\]\\);\\s*read_until\\(state\\.head\\(\\), buffers, &mut admission, first,\\s*\\|reads\\| state\\.anchored_tx_status\\(reads, key, Some\\(namespace\\), place, rtdb_tx::transact::ReceiptMatch::Key\\)\\)\\.await\\.map\\(\\|\\(receipt, _\\)\\| receipt\\)\\s*\\}"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/transact/receipts.rs"
       ],
       "require": {
@@ -133,28 +116,10 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/sharded/submission.rs"
-      ],
-      "require": {
-        "typed retries answer retained receipts before fresh placement (receipt anchor ruling)": "fn shard_adapter\\([^)]*\\)\\s*->\\s*Result<AdapterOrder>\\s*\\{\\s*if let Some\\(receipt\\) = retained_adapter_receipt\\(sharded, core, &transact\\)\\.await\\? \\{\\s*return Ok\\(AdapterOrder::Retained\\(receipt\\)\\);\\s*\\}\\s*match &grant \\{[\\s\\S]*?let transact = anchor_typed\\(core, transact\\)\\?;",
-        "pre-Place decisions keep their Home receipt and placed retries search stored identities (receipt anchor ruling)": "if let Some\\(receipt\\) = receipt_at\\(core, home_head, request, Place::Home\\)\\.await\\? \\{\\s*return Ok\\(Some\\(receipt\\)\\);\\s*\\}[\\s\\S]*?let anchors = stored_receipt_anchors\\(&owner\\.head, &buffers, namespace, &request\\.key, owner\\.head\\.cut\\(\\), &mut admission\\)\\.await\\?;[\\s\\S]*?receipt_at\\(core, &owner\\.head, request, anchor\\)",
-        "a pending merge reads the retained anchor from its giver until composition": "if receipt_holder\\(&reads\\.placement, pending, anchor\\)\\? != owner\\.shard \\{\\s*continue;\\s*\\}[\\s\\S]*?pending\\.iter\\(\\)\\.rev\\(\\)\\.find\\(\\|\\(_, moved\\)\\| moved\\.holds\\(cell\\)\\) \\{\\s*return Ok\\(placement\\.owner_at\\(cell, at\\.0 - 1\\)\\?\\.shard\\);"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/database/src/transaction.rs"
       ],
       "require": {
         "anchored status carries the recorded coordinator opening into and out of the database port": "(?s)impl From<Receipt> for OrderedReceipt.*?Self \\{ key, basis, system_time, outcome, replayed, erasure, adapter, extension, cancelled_deadlines, not_after \\}.*?pub fn into_kernel_receipt.*?Receipt \\{ key, basis, system_time, outcome, replayed, erasure, adapter, reservation_guard: None, extension, cancelled_deadlines, not_after \\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/pipeline/writer/ports.rs"
-      ],
-      "require": {
-        "placed recovery uses the same original owner-frame opener as an Exact Submit": "Self::ReopenAdapterFrame \\{ receipt, reply \\} => \\{\\s*let result = if db\\.is_sharded\\(\\) \\{\\s*db\\.order_exact\\(receipt\\)\\.await\\.map\\(\\|\\(_, frame\\)\\| frame\\)\\s*\\} else \\{\\s*db\\.write_view\\(\\)\\.adapter_exact_seal\\(&receipt\\)\\.await"
       }
     },
     {
@@ -178,31 +143,7 @@
         "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "require": {
-        "recovery propagates the fingerprint to the owner or durable Home lookup": "(?s)async fn anchored_receipt\\(.*?plane\\.tx_status_at\\(self\\.database, key, namespace, anchor, wanted\\)\\.await\\?.*?self\\.base_anchored_receipt\\(crate::runtime::AnchoredReceipt \\{ key, namespace, anchor, wanted \\}\\)\\.await.*?async fn base_anchored_receipt\\(.*?anchor\\.is_home\\(\\) && matches!\\(wanted, rtdb_tx::transact::ReceiptMatch::Key\\).*?self\\.database\\.refresh\\(\\)\\.await\\?;.*?\\.durable_lookup\\(first, \\|state, set\\| state\\.anchored_tx_status\\(set, key, namespace, anchor, wanted\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/write/receipt.rs"
-      ],
-      "require": {
-        "recovery checks the same exact receipt on the fresh placed owner": "(?s)async fn owner_receipt\\(.*?reader\\.fresh\\(None\\)\\.await\\?;.*?\\.with_adapter_receipt_retention\\(retention\\).*?state\\.anchored_tx_status\\(set, key, namespace, anchor, wanted\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/database_runtime/seated_reads.rs"
-      ],
-      "require": {
-        "selected receipt status reads the current anchor with its namespace and fingerprint and rechecks placement": "let owner = placement\\.owner\\(cell\\);\\s*let result = if owner\\.shard == ShardId::HOME \\{\\s*home\\.await\\s*\\} else \\{[\\s\\S]*?owner_receipt\\(owner\\.shard, reader\\.as_ref\\(\\), query,[\\s\\S]*?if current\\.owner\\(cell\\) != owner \\|\\| current\\.version\\(\\) != placement\\.version\\(\\) \\{"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/plane.rs"
-      ],
-      "require": {
-        "the legacy owner and selected reader use the same anchored receipt lookup": "let query = rtdb_writer::runtime::AnchoredReceipt \\{ key, namespace, anchor, wanted \\};\\s*crate::write::receipt::owner_receipt\\(shard, reads\\.readers\\.get\\(&shard\\), query,"
+        "An anchor-addressed recovery checks its receipt and fingerprint in the durable lookup": "let crate::runtime::AnchoredReceipt \\{ key, namespace, anchor, wanted \\} = query;[\\s\\S]*?\\.durable_lookup\\(first, \\|state, set\\| state\\.anchored_tx_status\\(set, key, namespace, anchor, wanted\\)\\)"
       }
     },
     {

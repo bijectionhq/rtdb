@@ -198,63 +198,11 @@ impl Mover {
         self.residency.run_scope_job(hold, due).await
     }
 
-    pub(crate) async fn scope_job_at_seat(
-        &self, db: Db, owner: rtdb_maintenance::jobs::CatalogSeat, due: crate::due::PlacedScopeJobDue,
-    ) -> Result<crate::due_runner::node_executor::ScopeJobLeft> {
-        let due = crate::due::ScopeJobDue::Placed(due);
-        match self.request_at_seat(db, owner, |seat| Request::RunOwnerScopeJob { db, seat, due }).await? {
-            Answer::ScopeJob(left) => Ok(left),
-            Answer::Refused(error) => Err(error),
-            _ => Err(not_held()),
-        }
-    }
 
     pub(crate) fn node_name(&self) -> &str { self.presence.node().as_str() }
 
-    pub(crate) async fn after_erase_at_seat(
-        &self, db: Db, owner: rtdb_maintenance::jobs::CatalogSeat, after: crate::due::AfterErase,
-    ) -> Result<()> {
-        match self.request_at_seat(db, owner, |seat| Request::RunOwnerAfterErase { db, seat, after }).await? {
-            Answer::Done => Ok(()),
-            Answer::Refused(error) => Err(error),
-            _ => Err(not_held()),
-        }
-    }
 
-    pub(super) async fn retire_at_seat(
-        &self, db: Db, owner: rtdb_maintenance::jobs::CatalogSeat, through: rtdb_value::coord::Version,
-        table: rtdb_value::id::TableRef,
-    ) -> Result<bool> {
-        match self.request_at_seat(db, owner, |seat| Request::RetireIndexStage { db, seat, through, table }).await? {
-            Answer::Maintenance { owed } => Ok(owed),
-            Answer::Refused(error) => Err(error),
-            _ => Err(not_held()),
-        }
-    }
 
-    async fn request_at_seat(
-        &self, db: Db, owner: rtdb_maintenance::jobs::CatalogSeat,
-        request: impl FnOnce(crate::routing::seats::ForwardedSeat) -> Request,
-    ) -> Result<Answer> {
-        use crate::membership::{MemberStatus, Membership};
-        use rtdb_store::register::NodeId;
-
-        let seats = self.residency.seats();
-        let home = seats.pool();
-        let records = seats.registers().control_records();
-        let pool = records.seat_routes().seat_destination(home, db, owner.shard, owner.epoch, &owner.node).await?
-            .unwrap_or_else(|| home.clone());
-        if !records.same_shard_scope(home, &pool).await? {
-            return Err(not_held());
-        }
-        let membership = Membership::published(&records, &pool).await?.ok_or_else(not_held)?;
-        let MemberStatus::Live(member) = membership.by_node(&NodeId::new(owner.node), crate::wall_millis(self.wall.as_ref())) else {
-            return Err(not_held());
-        };
-        let key = member.writer_key().ok_or_else(not_held)?;
-        let seat = crate::routing::seats::ForwardedSeat { shard: owner.shard, seat_epoch: owner.epoch };
-        self.dialer.request_member(member.addr(), &pool, &member.node, key, &request(seat)).await
-    }
 
     /// The current local writer serves the pool's already-claimed obligation.
     pub(crate) async fn maintain_here(

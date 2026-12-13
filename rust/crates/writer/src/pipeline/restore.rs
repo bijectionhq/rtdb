@@ -51,11 +51,7 @@ impl Forks<'_> {
     /// A database of more than one shard appends its `Restored` through home's log, whose append keeps no opening, so its
     /// restore (SHARD-v2 R60 §4, L6) reads the opening back from the frame it appended and publishes it here.
     pub async fn publish_restore_marker(&mut self, at: Lsn) -> Result<()> {
-        let writer_epoch = if self.database.is_sharded() {
-            self.database.retention_authority()?
-        } else {
-            self.database.authority()?
-        };
+        let writer_epoch = self.database.authority()?;
         let seat = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
         let segment = seat.log.segment_holding(at).await.map_err(log_anomaly)?.ok_or_else(invalid_restore)?;
         let page = seat.log.segments.read(&segment, at, 1).await.map_err(log_anomaly)?;
@@ -86,7 +82,7 @@ impl Forks<'_> {
     }
 
     /// Restores this database in place to system time `time` in its restorable range. A database of more than one shard restores
-    /// through its shard runtime ([`super::plane::Plane::restore`], SHARD-v2 R60 §4); what follows is the one log's restore.
+
     ///
     /// The writer flushes and publishes its head and then appends `Restored`: from that record on, every batch after
     /// `time` reads as never written, at the head and in any as-of read between `time` and the restore, and writes go
@@ -116,9 +112,6 @@ impl Forks<'_> {
         // SHARD-v2 R60 §4: a database of more than one shard restores across every owner, through its shard runtime. One woken at
         // N = 1 after merging every owner back keeps only the trail of its `Place`s and the masks of its merges, and restores its own
         // root as any database of one shard does (R60 P1 §8).
-        if self.database.is_sharded() {
-            return self.database.order_restore(time, keep_undone).await;
-        }
         Box::pin(async move {
             self.database.refresh().await?;
             let writer_epoch = self.database.authority()?;
@@ -642,7 +635,7 @@ impl Forks<'_> {
             let seat = Self::reserve_restore_segment(log, working.version, at).await?;
             let frame_log = self.restore_frame_log(log, seat.1.segment(), entry.epoch);
             let frame = if let Some(first) = first {
-                if matches!(first, rtdb_tx::log_entry::GenesisAppend::Forked { .. } | rtdb_tx::log_entry::GenesisAppend::ComposedSuccessor { .. })
+                if matches!(first, rtdb_tx::log_entry::GenesisAppend::Forked { .. })
                     && let Some(admission) = self.database.head().meta.inherited_birth_admission(self.database.catalogs.head_codec())?
                 {
                     let mut sections = entry.sections.sections().to_vec();
@@ -852,10 +845,6 @@ impl Forks<'_> {
         // so its root restores as a database of one shard's, its masks admitted. A root still placing owners other than home holds
         // their rows only in the roots it lists, and a restore in place rewinds every owner: its runtime runs it, awake.
         let head = self.database.state().transactions.head();
-        if self.database.options.database_runtimes.retained_forks(head)?.is_some_and(|runtime| runtime.places_owners(head)) {
-            return Err(Anomaly::from_code(crate::errors::RESTORE_AWAKE,
-                "The parked root still places owners other than home; seat the database and restore it awake, through its shard runtime"));
-        }
         let database = &mut self.database;
         let Some(parked) = parked else { return Ok(None); };
         database.options.parent_roots.remember(log.db.clone(), &head.value, log.verifier.as_ref());

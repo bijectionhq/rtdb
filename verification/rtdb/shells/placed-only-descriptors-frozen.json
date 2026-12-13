@@ -36,7 +36,7 @@
         "rust/crates/fold-persisted/proto/edits.proto": "4af55e94f285a2d1d2927d4a948cd003591b79f1f86289a87f624732b7f74485",
         "rust/crates/fold-persisted/proto/erasure.proto": "874d8c699bd5ccdc41ffc74b6d195687b87f0c9260b61825aa6cb24b02f79a44",
         "rust/crates/fold-persisted/proto/expiry_carries.proto": "013c3738faf3b31de0b495ea97cdf683ed435f0476a7522838cc36524d3f2358",
-        "rust/crates/fold-persisted/proto/fence_edits.proto": "a5445fb269ba2919a2129aad5bac9985a0a9410448f983ecc999958abf9b9c2c",
+        "rust/crates/fold-persisted/proto/fence_edits.proto": "621d85a4a41c6ac3532531f89095c163721e40acd04d53595426439187380a39",
         "rust/crates/fold-persisted/proto/fence_floors.proto": "8e3eda9cc54a7b2f83a96e94996e2c83aab9106a911cf8d7fdef2105e379b391",
         "rust/crates/fold-persisted/proto/publication.proto": "38c9eaa752131df75d3f00d73aa7948897aeeba4d597f2c284dc6ecfcd209cc4",
         "rust/crates/fold-persisted/proto/registers.proto": "04e9155824886efafdae7c692fa3655ff9d60738d23f9ac736854bb05cdb930d",
@@ -53,7 +53,7 @@
         "rust/crates/history/proto/entry.proto": "ae009f5e40a08886d3edf326fe5cea1b80281987af3df71b46d812ee215a9818",
         "rust/crates/history/proto/fork_entry.proto": "ec3e26ca0842c238061a777d0f2ecaea6537e07fc089ac915ccd905c7795bc7a",
         "rust/crates/history/proto/lineage.proto": "1f170431484ab1c7526cbf6be03b92e0c5bfe4a2d94adbc6626028d7e5b7f759",
-        "rust/crates/tx/proto/outcome.proto": "872a15bff9cbf9fb0094b3581e237e8f6fdd76211779a1a5139a7ddea2affd5e"
+        "rust/crates/tx/proto/outcome.proto": "c7bad463f957f7ea868dbe3ecb5026482076d321e128983bc64248c69ed9eec6"
       },
       "note": "Frozen non-lazy descriptor source closures, including TxBatch through outcome.proto (PO-1). CU1 changes the shared transaction descriptor for single-owner and placed adoption. LW adds the shared lineage-attachment verdict. R74 fixed fan-out replaces the shared keyed reaction edit."
     },

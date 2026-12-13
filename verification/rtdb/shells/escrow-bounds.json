@@ -20,21 +20,6 @@
         "an owner asked for its headroom gives it back at its next movement (SHARD-v2 R59, U)": "if\\s+parent\\.asked\\.contains\\(&owner\\)\\s+\\|\\|\\s+parent\\.mode\\s*==\\s*Mode::Closed\\s+\\{\\s+parent\\.give_back\\(owner,\\s+&mut\\s+block,\\s+held\\);",
         "an owner spends a volatile block for only two thirds of its lease, so it stops before the parent may reclaim it (SHARD-v2 R59, asymmetric lease)": "pub\\s+const\\s+SPEND_MICROS:\\s+i64\\s+=\\s+LEASE_MICROS\\s+/\\s+3\\s+\\*\\s+2;"
       }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/topology/handoff.rs",
-        "rust/crates/shard/src/claims.rs",
-        "rust/crates/shard/src/placement/footprint.rs",
-        "rust/crates/shard/src/multi/gate.rs",
-        "rust/crates/shard/src/multi/xacts.rs",
-        "rust/crates/shard/src/multi/marks.rs",
-        "rust/crates/shard/src/multi/home/mark.rs",
-        "rust/crates/shard/src/owner/home/times.rs"
-      ],
-      "forbid": {
-        "escrow lease time never decides an ordering, a grant or a serializability outcome: a transient over-admission is the only effect of a lease drift (SHARD-v2 R59)": "rtdb_budget::escrow|\\bLEASE_MICROS\\b|\\bSPEND_MICROS\\b"
-      }
     }
   ]
 }

@@ -442,7 +442,6 @@ fn busy_refusals_keep_their_code_or_dedicated_arm_in_hosted_replies_and_grpc() {
         (rtdb_writer::errors::STAGING_EXHAUSTED, Reason::StagingExhausted(Empty {})),
         (rtdb_fold_persisted::errors::ERASURE_BEHIND, Reason::ErasureBehind(Empty {})),
         (rtdb_erasure::errors::ERASE_STAGING_HELD, Reason::EraseStagingHeld(Empty {})),
-        (rtdb_shard::SPAN_BUSY, Reason::SpanBusy(Empty {})),
     ];
     for leaf in [
         BusyKind::BasisAhead, BusyKind::ErasurePending, BusyKind::FlushPressure, BusyKind::LogFull,
@@ -816,7 +815,7 @@ fn adapter_server_production_code_constructs_status_and_refusal_only_through_pro
 #[test]
 fn read_status_preserves_and_joins_refusal_evidence() {
     use rtdb_adapter_api::evidence::edep;
-    let verifier = Some(&rtdb_shard_proof::PlacedCutVerifier as &'static dyn CutVerifier);
+    let verifier = None;
     let status = status_from_refusal(Refusal::new(Reason::Withheld(Empty {}), RefusalEffect::NotApplied), "withheld");
     let refused = |status| decode_status_refusal(&status).unwrap();
     assert_eq!(refused(read_status(status.clone(), &ReadReport::default(), verifier)).edep_evidence, None);

@@ -202,22 +202,6 @@
       "require": {
         "the aligned restore commitment uses the verified untimed frame's position and version": "fn\\s+restore_commitment\\(\\&self,\\s+frame:\\s+\\&VerifiedOpening\\)\\s+\\->\\s+Result<Option<RestoreCommitment>>\\s+\\{\\s+let header = &frame\\.opening\\(\\)\\.header;\\s+require_aligned\\(header\\)\\?;[\\s\\S]*?let\\s+FrameHeader::Continuing\\(next\\)\\s+=\\s+header\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\)\\s+\\};[\\s\\S]*?let\\s+Some\\(digest\\)\\s+=\\s+next\\.restore_digest\\(\\)\\.filter\\(\\|_\\|\\s+next\\.time\\s+==\\s+ContinuingTime::Untimed\\)\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\)\\s+\\};[\\s\\S]*?Ok\\(Some\\(RestoreCommitment\\s+\\{\\s+at:\\s+frame\\.at\\(\\),\\s+version:\\s+next\\.coordinates\\.version\\(frame\\.at\\(\\)\\)\\?,\\s+digest\\s+\\}\\)\\)"
       }
-    },
-    {
-      "paths": [
-        "rust/crates/shard-proof/src/frame.rs"
-      ],
-      "require": {
-        "the placed restore commitment uses a verified untimed Home frame": "fn\\s+restore_commitment\\(\\&self,\\s+frame:\\s+\\&VerifiedOpening\\)\\s+\\->\\s+Result<Option<RestoreCommitment>>\\s+\\{[\\s\\S]*?let\\s+placed\\s+=\\s+PlacedFrameHeader::decode\\(bytes\\)\\?;[\\s\\S]*?if\\s+placed\\.coordinates\\.stream\\s+!=\\s+FrameStream::Home\\s+\\|\\|\\s+placed\\.time\\s+!=\\s+PlacedTime::Untimed\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\}[\\s\\S]*?let\\s+Some\\(PlacedCommitment::Restore\\(digest\\)\\)\\s+=\\s+placed\\.commitment\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\)\\s+\\};[\\s\\S]*?Ok\\(Some\\(RestoreCommitment\\s+\\{\\s+at:\\s+frame\\.at\\(\\),\\s+version:\\s+placed\\.coordinates\\.version\\(frame\\.at\\(\\)\\)\\?,\\s+digest\\s+\\}\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/write/agreement.rs"
-      ],
-      "require": {
-        "the placed reader admits the opened body and rechecks the signed restore or control commitment": "let\\s+body\\s+=\\s+open_placed_body\\(\\&framed\\.record,\\s+\\&next,\\s+at,\\s+\\|operation\\|\\s+\\{[\\s\\S]*?PlacedRecordFacts\\.open\\(operation\\)[\\s\\S]*?Some\\(fields\\)\\s+=>\\s+next\\.coordinates\\.stream\\s+==\\s+FrameStream::Home\\s+\\&\\&\\s+next\\.time\\s+==\\s+PlacedTime::Untimed[\\s\\S]*?\\&\\&\\s+next\\.commitment\\s+==\\s+Some\\(PlacedCommitment::Restore\\(payload\\.restore_digest\\(\\&fields\\)\\?\\)\\),[\\s\\S]*?None\\s+=>\\s+next\\.time\\s+==\\s+placed_time\\(sections_time\\(sections, &PlacedRecordFacts\\)\\?\\)\\?\\s+\\&\\&\\s+next\\.commitment\\.is_none\\(\\),[\\s\\S]*?PlacedBody::Extension \\{ operation, \\.\\. \\}\\s+=>\\s+agrees_with_shard_header\\(operation,\\s+\\&next,\\s+at\\),[\\s\\S]*?if\\s+!agrees\\s+\\{\\s+return\\s+Err\\(rtdb_writer::record_protection::invalid_opening\\(\\)\\);\\s+\\}"
-      }
     }
   ]
 }

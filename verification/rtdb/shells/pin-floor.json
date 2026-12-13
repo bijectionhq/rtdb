@@ -14,27 +14,10 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/sharded_read.rs"
-      ],
-      "require": {
-        "pin_cut exists for every N: across shards it delegates to ShardReads::pin_cut_for": "return reads\\.pin_cut_for\\(places,\\s*at\\)\\.await;",
-        "pin_cut at one shard is home's single part over the writer's pinned state": "let \\(pin,\\s*head\\)\\s*=\\s*self\\.writes\\.pin_read\\(at\\)\\.await\\?;\\s*Ok\\(PinnedCut::single\\(at,\\s*head,\\s*pin\\)\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/writer/src/pipeline.rs"
       ],
       "require": {
         "a pin at one shard holds the head's time at the head and every time below it": "let time = if cut\\.basis\\.position\\(\\) == at\\.0 \\{ cut\\.system_time \\} else \\{ Timestamp::MIN \\};\\s*Ok\\(\\(self\\.read_pins\\.pin\\(at,\\s*time\\),\\s*head\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/owner/reads/index_read.rs"
-      ],
-      "require": {
-        "a pinned shard's index sections come from the one read path, repaired_sections_at, over its head's snapshot at the cut": "repaired_sections_at\\(head\\.snapshot\\(\\),\\s*&self\\.storage,\\s*key,\\s*range,\\s*cut\\.0,\\s*repair\\)\\.await"
       }
     },
     {
@@ -52,18 +35,6 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/owner/reads/index_read.rs"
-      ],
-      "require": {
-        "a pinned cut repairs sections with the definitions at the cut, not the head's (SHARD-v2 ix-cut)": "let maintained = self\\.maintained_at\\(head,\\s*cut\\)\\.await\\?;",
-        "the definitions at the cut are the typed registry read at the cut's own position and system time": "TypedProjections\\.maintained_at\\(head,\\s*&self\\.storage,\\s*at\\)\\.await"
-      },
-      "forbid": {
-        "no pinned cut derives with the head's definitions": "TypedProjections\\.maintained\\("
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/typed/derive.rs"
       ],
       "require": {
@@ -76,18 +47,10 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/pipeline.rs"
+        "rust/crates/writer/src/pipeline/fork.rs"
       ],
       "require": {
-        "a database's pinned floor is the lowest of its own pins and home's": "let\\s+sharded\\s*=\\s*if\\s+self\\.is_sharded\\(\\)\\s*\\{\\s*self\\.plane\\(\\)\\.pinned_floor_time\\(self\\)\\s*\\}\\s*else\\s*\\{\\s*None\\s*\\};\\s*\\[self\\.read_pins\\.floor_time\\(\\),\\s*sharded\\]\\s*\\.into_iter\\(\\)\\.flatten\\(\\)\\.min\\(\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/plane.rs"
-      ],
-      "require": {
-        "the shard plane's pinned floor is home's pins": "fn\\s+pinned_floor_time\\(&self,\\s*core:\\s*&WriterCore\\)\\s*->\\s*Option<Timestamp>\\s*\\{\\s*core\\.sharded\\(\\)\\.and_then\\(\\|sharded\\|\\s*sharded\\.pinned_floor_time\\(ShardId::HOME\\)\\)\\s*\\}"
+        "the history floor keeps the oldest live pin and the reaction lane hold": "let oldest_pin = head\\.meta\\.live_pins\\(witnessed\\)\\.map\\(\\|\\(_, pin\\)\\| pin\\.time\\)\\.chain\\(lane_time\\)\\.min\\(\\);\\s*let mut history = head\\.catalog\\(\\)\\.fold\\(\\)\\.clone\\(\\);\\s*history\\.fold_publish\\(through, window, oldest_pin\\);"
       }
     }
   ]

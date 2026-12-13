@@ -2445,16 +2445,16 @@ verification/rtdb/dependencies/logkeeper-split-digests.json	-	shell	keep	lk-w9	t
 verification/rtdb/dependencies/logkeeper-unborn-retirement.json	-	shell	keep	lk-w9	the retirement receipt is derived from the child, feed key, reservation and decision at head version one [Logkeeper]	design	active
 verification/rtdb/shells/adapter-controls.json	-	shell	keep	r-w11-adapter	handoff dispatches the admitted predecessor and checks the returned successor [rtdb-adapter-server]	design	active
 verification/rtdb/shells/adapter-erase.json	-	shell	keep	r-w6-tenure	a recorded retry denies a frame and needs a clear scan from its stored attempt [rtdb-writer, rtdb-typed, rtdb-database]	design	active
-verification/rtdb/shells/adapter-judge-step.json	-	shell	keep	r-shard-xact	indexed absence checks only the resolved data destinations [rtdb-typed, rtdb-tx, rtdb-adapter-server, rtdb-embedded, rtdb-shard]	design	active
+verification/rtdb/shells/adapter-judge-step.json	-	shell	keep	r-shard-xact	indexed absence checks only the resolved data destinations [rtdb-typed, rtdb-tx, rtdb-adapter-server, rtdb-embedded]	design	active
 verification/rtdb/shells/adapter-window.json	-	shell	keep	r-shard-xact	a history window refuses an assigned time below not_before as Early and at or past before as Late [rtdb-typed, rtdb-tx]	design	active
-verification/rtdb/shells/adopted-replay.json	-	shell	keep	r-shard-xact	owner metadata sections keep the selected text and row addresses and default the other fields [rtdb-tx, rtdb-shard, rtdb-fold-persisted]	design	active
-verification/rtdb/shells/age-flush.json	-	shell	keep	r-shard-xact	a full Mark that lands makes the previous full Mark's w the age-bounded flush's bound (SHARD-v2 R60 F2) [rtdb-shard]	design	active
-verification/rtdb/shells/aligned-switch.json	-	shell	keep	r-shard-xact	an aligned home replay switches at the first multiplexing frame, before anything of it is read [rtdb-shard, rtdb-tx]	design	active
-verification/rtdb/shells/anchor-attempt-qualifiers.json	-	shell	keep	r-shard-xact	PO-2 replay requires the ordinal row once the family is admitted [rtdb-tx, rtdb-fold-persisted, rtdb-shard]	design	active
-verification/rtdb/shells/anchor-table-compaction.json	-	shell	keep	r-w2-fold	a tombstone is never purged: a row that is already its tombstone is no hit, and the rewrite keeps the row rather than removing it (SHARD-v2 §5.1 §2) [rtdb-fold-persisted, rtdb-shard]	design	active
+verification/rtdb/shells/adopted-replay.json	-	shell	keep	r-shard-xact	owner metadata sections keep the selected text and row addresses and default the other fields [rtdb-tx, rtdb-fold-persisted]	design	active
+verification/rtdb/shells/age-flush.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/aligned-switch.json	-	shell	keep	r-shard-xact	an aligned home replay switches at the first multiplexing frame, before anything of it is read [rtdb-tx]	design	active
+verification/rtdb/shells/anchor-attempt-qualifiers.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/anchor-table-compaction.json	-	shell	keep	r-w2-fold	a tombstone is never purged: a row that is already its tombstone is no hit, and the rewrite keeps the row rather than removing it (SHARD-v2 §5.1 §2) [rtdb-fold-persisted]	design	active
 verification/rtdb/shells/anchored-receipts.json	-	shell	keep	r-shard-xact	a home request's canonical bytes are its encoding and an anchored one's are the tag, its place and its encoding [rtdb-tx, rtdb-fold-persisted, rtdb-fold-core, rtdb-value]	design	active
 verification/rtdb/shells/answer-guard.json	-	shell	keep	r-shard-xact	count redemption binds its exact cut scope selection and replay [rtdb-typed, rtdb-tx, rtdb-embedded, rtdb-database, rtdb-adapter-server, rtdb-index, rtdb-unit-store, rtdb-erasure, rtdb-adapter-api, rtdb-fold-persisted]	design	active
-verification/rtdb/shells/answer-owners.json	-	shell	keep	r-shard-xact	an answer guard's witness is judged by the common merge over every owner at the one pinned predecessor (SHARD-v2 R38) [rtdb-tx, rtdb-shard, rtdb-database]	design	active
+verification/rtdb/shells/answer-owners.json	-	shell	keep	r-shard-xact	an answer guard's witness is judged by the common merge over every owner at the one pinned predecessor (SHARD-v2 R38) [rtdb-tx, rtdb-database]	design	active
 verification/rtdb/shells/append-witness.json	-	shell	keep	r-w6-tenure	the placed append updates the witness at the acknowledged end and checks that end [rtdb-writer, rtdb-log]	design	active
 verification/rtdb/shells/archive-floor-coordinates.json	-	shell	keep	r-w1-log-link	archive floor matching authenticates line then requires a Home anchor [rtdb-log, rtdb-unit-store, rtdb-erasure, rtdb-cell]	design	active
 verification/rtdb/shells/arm-observations.json	-	shell	keep	r-shard-xact	only the selected arm contributes observation dependencies [rtdb-tx, rtdb-typed, rtdb-embedded]	design	active
@@ -2462,499 +2462,500 @@ verification/rtdb/shells/attemptless-freeze-never-matches.json	-	shell	keep	r-w2
 verification/rtdb/shells/automatic-expiry.json	-	shell	keep	r-w2-fold	the expiry page seeks only the owner time index through the witnessed deadline (R69) [rtdb-fold-persisted, rtdb-writer]	design	active
 verification/rtdb/shells/aws-sdk-https.json	-	shell	keep	r-w0-infra	AWS SDK clients use the RTDB-owned HTTPS connector [RTDB Cargo manifests]	design	active
 verification/rtdb/shells/binding-copy-vacancy.json	-	shell	keep	r-shard-xact	UB5 the owner faults before applying a create with an occupied predecessor [rtdb-tx]	design	active
-verification/rtdb/shells/binding-cross-owner.json	-	shell	keep	r-shard-xact	UB1 the predecessor evidence agrees with the granted cut and tenure [rtdb-shard, rtdb-tx, rtdb-typed]	design	active
+verification/rtdb/shells/binding-cross-owner.json	-	shell	keep	r-shard-xact	UB1 the predecessor evidence agrees with the granted cut and tenure [rtdb-tx, rtdb-typed]	design	active
 verification/rtdb/shells/birth-compose.json	-	shell	keep	r-w2-fold	a birth reads each listing's file at the listing's own mask within its share (SHARD-v2 R60 P1 §4) [rtdb-fold-persisted]	design	active
-verification/rtdb/shells/birth-deadlines.json	-	shell	keep	r-w2-fold	a birth judges a deadline's custody at its version u, never at the map's head (SHARD-v2 R60 P1 §4 D-a) [rtdb-fold-persisted, rtdb-shard, rtdb-cell]	design	active
-verification/rtdb/shells/birth-root-coordinates.json	-	shell	keep	r-shard-xact	the placed birth refuses a home image beyond the root version (§5.0) [rtdb-shard, rtdb-fold-persisted]	design	active
-verification/rtdb/shells/both-parties-lost-unmarked.json	-	shell	keep	r-shard-xact	Clamp the holder root after joining the log and applied frontiers [rtdb-shard]	design	active
+verification/rtdb/shells/birth-deadlines.json	-	shell	keep	r-w2-fold	a birth judges a deadline's custody at its version u, never at the map's head (SHARD-v2 R60 P1 §4 D-a) [rtdb-fold-persisted, rtdb-cell]	design	active
+verification/rtdb/shells/birth-root-coordinates.json	-	shell	keep	r-shard-xact	the placed birth refuses a home image beyond the root version (§5.0) [rtdb-fold-persisted]	design	active
+verification/rtdb/shells/both-parties-lost-unmarked.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/bound-attribution.json	-	shell	keep	r-shard-xact	an above-bound reply records the chosen arm at its decided cut [rtdb-typed, rtdb-tx, rtdb-adapter-server]	design	active
 verification/rtdb/shells/bound-fit-condition.json	-	shell	keep	r-shard-xact	fit admission requires the admitted token to clear every target (R59) [rtdb-typed, rtdb-tx]	design	active
-verification/rtdb/shells/bound-judge.json	-	shell	keep	r-shard-xact	a unique condition reaches the owners of the whole place even if its writes reach one cell [rtdb-tx, rtdb-typed, rtdb-shard, rtdb-fold-persisted, rtdb-embedded, rtdb-index, rtdb-adapter-server, rtdb-budget, rtdb-writer]	design	active
+verification/rtdb/shells/bound-judge.json	-	shell	keep	r-shard-xact	a unique condition reaches the owners of the whole place even if its writes reach one cell [rtdb-tx, rtdb-typed, rtdb-fold-persisted, rtdb-embedded, rtdb-index, rtdb-adapter-server, rtdb-budget, rtdb-writer]	design	active
 verification/rtdb/shells/bounds-parents-placed-iid.json	-	shell	keep	r-shard-xact	the system definition places parent IIDs from creation (R87 §2.7.2) [rtdb-tx, rtdb-typed, rtdb-fold-persisted]	design	active
-verification/rtdb/shells/bulk-mask-before-unfence.json	-	shell	keep	r-w2-fold	BK1 publish every digest page before the mark that admits it [rtdb-fold-persisted, rtdb-shard]	design	active
-verification/rtdb/shells/bulk-mask-refuses-write.json	-	shell	keep	r-w2-fold	BK1 family membership consults the live bulk set [rtdb-fold-core, rtdb-shard, rtdb-unit-store, rtdb-fold-persisted]	design	active
+verification/rtdb/shells/bulk-mask-before-unfence.json	-	shell	keep	r-w2-fold	BK1 publish every digest page before the mark that admits it [rtdb-fold-persisted]	design	active
+verification/rtdb/shells/bulk-mask-refuses-write.json	-	shell	keep	r-w2-fold	BK1 family membership consults the live bulk set [rtdb-fold-core, rtdb-unit-store, rtdb-fold-persisted]	design	active
 verification/rtdb/shells/bulk-retire-after-resolution.json	-	shell	keep	r-w2-fold	BK2 ordinary retirement requires an entry without a bulk closure [rtdb-fold-persisted, rtdb-erasure, rtdb-database]	design	active
 verification/rtdb/shells/capacity-refusal.json	-	shell	keep	r-shard-xact	an ordered range bound uses the shared fit or full refusal [rtdb-tx, rtdb-fold-persisted, rtdb-value, rtdb-history]	design	active
 verification/rtdb/shells/captured-erasure.json	-	shell	keep	r-w2-fold	a projected whole ledger mask uses the issuer order on the shared prefix and excludes the receiving reflection on a divergent tie [rtdb-fold-persisted, rtdb-database, rtdb-fold-core, rtdb-erasure, rtdb-writer, rtdb-query-scan, rtdb-cell, rtdb-tx]	design	active
-verification/rtdb/shells/carried-delete-before-image.json	-	shell	keep	r-shard-xact	R113 binds both original cell owners and requires adoption for carried history [rtdb-shard, rtdb-database]	design	active
-verification/rtdb/shells/carried-freeze-cleared.json	-	shell	keep	r-shard-xact	E.9 carries arm a freeze clear before the receiver submits Adopted [rtdb-shard]	design	active
+verification/rtdb/shells/carried-delete-before-image.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/carried-freeze-cleared.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/cell-aligned.json	-	shell	keep	r-w2-fold	a Place range boundary is a whole 64-bit cell, and a Prefixes range is the cells its prefixes name (SHARD-v2 R57 §1, §2) [rtdb-fold-persisted]	design	active
 verification/rtdb/shells/cell-ingress.json	-	shell	keep	r-w11-adapter	pool authority requires a signed client certificate of this cell [rtdb-grpc, rtdb-identity, rtdb-cell, rtdb-wire, rtdb-host, rtdb-edge]	design	active
 verification/rtdb/shells/cell-lifecycle-requests.json	-	shell	keep	r-w11-adapter	drop dispatches the decoded serving scope [rtdb-adapter-server]	design	active
-verification/rtdb/shells/cell-owner.json	-	shell	keep	r-w2-fold	a cell is never owned by two shards at one cut: a Place carves its cells out of the map before it gives them to its shard (SHARD-v2 R57 §4) [rtdb-fold-persisted]	design	active
-verification/rtdb/shells/cell-partials.json	-	shell	keep	r-shard-xact	a giver's partial of a place moves only when every cell it owned of the place just below the Place lies in the moved ranges (SHARD-v2 R57 §3.1) [rtdb-shard, rtdb-fold-persisted, rtdb-database, rtdb-tx]	design	active
-verification/rtdb/shells/cell-tiling.json	-	shell	keep	r-shard-xact	each owner's answer names exactly the cells it owns at the pinned cut (SHARD-v2 R57 §4) [rtdb-shard, rtdb-fold-persisted]	design	active
-verification/rtdb/shells/certificate-reuse-across-leaf.json	-	shell	keep	r-shard-placement	R105 a reused certificate binds the preceding digest, database and unchanged trail leaf [rtdb-shard-proof, rtdb-adapter-server]	design	active
-verification/rtdb/shells/certified-cut.json	-	shell	keep	r-shard-xact	a certification round starts only once the round before it ended (SHARD-v2 R49) [rtdb-shard, rtdb-shard-api]	design	active
+verification/rtdb/shells/cell-owner.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/cell-partials.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/cell-tiling.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/certificate-reuse-across-leaf.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/certified-cut.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/certified-read-index.json	-	shell	keep	r-w11-adapter	a read index submits the result of its shared fresh probe [rtdb-adapter-server, rtdb-writer, rtdb-log, rtdb-database, rtdb-cell, rtdb-host]	design	active
 verification/rtdb/shells/change-feed.json	-	shell	keep	r-w11-adapter	a positioned page merges only through the earliest table or scope frontier [rtdb-adapter-server, rtdb-database, rtdb-embedded, rtdb-history, rtdb-writer, rtdb-session, rtdb-adapter-api, rtdb-format, rtdb-native-api]	design	active
 verification/rtdb/shells/change-scan.json	-	shell	keep	r-shard-xact	a page resumes strictly after the last event it returned, inside a commit as at its edge (SHARD-v2 R61) [rtdb-shard]	design	active
-verification/rtdb/shells/child-floor-is-birth.json	-	shell	keep	r-shard-xact	a placed member refuses a cut below its birth [rtdb-shard, rtdb-fold-persisted, rtdb-cell]	design	active
-verification/rtdb/shells/claim-across.json	-	shell	keep	r-shard-xact	a claim's cut time is read on every placed shard, home and the decider [rtdb-shard, rtdb-fold-persisted]	design	active
+verification/rtdb/shells/child-floor-is-birth.json	-	shell	keep	r-shard-xact	a placed member refuses a cut below its birth [rtdb-fold-persisted, rtdb-cell]	design	active
+verification/rtdb/shells/claim-across.json	-	shell	keep	r-shard-xact	a claim's cut time is read on every placed shard, home and the decider [rtdb-fold-persisted]	design	active
 verification/rtdb/shells/collector.json	-	shell	keep	r-w3-reclaim	collection key decode refuses keys of another database [rtdb-erasure, rtdb-unit-store]	design	active
-verification/rtdb/shells/completeness-cache-proves-or-asks.json	-	shell	keep	r-shard-xact	a gap clears the owner vector before its next ask (R87 T5) [rtdb-shard]	design	active
-verification/rtdb/shells/condemned-holder-slots.json	-	shell	keep	r-shard-xact	Only versions above the lost coordinator's declared cut are condemned [rtdb-shard]	design	active
-verification/rtdb/shells/control-header-time-cross-stream.json	-	shell	keep	r-shard-xact	HC3 composes the Mark at the version stamped under the Control lock [rtdb-shard, rtdb-tx, rtdb-history, rtdb-shard-proof, rtdb-log]	design	active
-verification/rtdb/shells/control-only-after-prepare.json	-	shell	keep	r-shard-xact	replay refuses Control when the predecessor placement fold is absent [rtdb-tx, rtdb-shard, rtdb-fold-persisted]	design	active
-verification/rtdb/shells/control-stream-sites.json	-	shell	keep	r-shard-xact	Control reserves its own stream ordinal [rtdb-shard, rtdb-tx, rtdb-history, rtdb-shard-proof, rtdb-fold-persisted, rtdb-log]	design	active
-verification/rtdb/shells/control-writer.json	-	shell	keep	r-shard-xact	Control allocates its address from the granted top and its own ordinal (R87 HC1, HC2) [rtdb-shard, rtdb-log]	design	active
-verification/rtdb/shells/coordinator-trim-x9.json	-	shell	keep	r-shard-xact	the coordinator batches one durable observation per named participant (R87 X9) [rtdb-shard, rtdb-shard-api]	design	active
-verification/rtdb/shells/copied-tail.json	-	shell	keep	r-shard-xact	a copied Adopted folds only the giver frames at or below its Place [rtdb-tx, rtdb-shard]	design	active
-verification/rtdb/shells/cross-coordinator.json	-	shell	keep	r-shard-xact	each round reads its own keys at its head and every other shard's at that shard's state below the decision [rtdb-shard, rtdb-tx]	design	active
-verification/rtdb/shells/cross-fold.json	-	shell	keep	r-shard-xact	outside a multiplexed log a cross-shard record is refused before the frame's stream is read and its witness folds [rtdb-tx, rtdb-shard]	design	active
-verification/rtdb/shells/cursor-hold.json	-	shell	keep	r-shard-xact	a cursor hold only moves up (SHARD-v2 R62) [rtdb-shard, rtdb-writer, rtdb-history]	design	active
+verification/rtdb/shells/completeness-cache-proves-or-asks.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/condemned-holder-slots.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/control-header-time-cross-stream.json	-	shell	keep	r-shard-xact	HC3 composes the Mark at the version stamped under the Control lock [rtdb-tx, rtdb-history, rtdb-log]	design	active
+verification/rtdb/shells/control-only-after-prepare.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/control-stream-sites.json	-	shell	keep	r-shard-xact	Control reserves its own stream ordinal [rtdb-tx, rtdb-history, rtdb-fold-persisted, rtdb-log]	design	active
+verification/rtdb/shells/control-writer.json	-	shell	keep	r-shard-xact	Control allocates its address from the granted top and its own ordinal (R87 HC1, HC2) [rtdb-log]	design	active
+verification/rtdb/shells/coordinator-trim-x9.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/copied-tail.json	-	shell	keep	r-shard-xact	a copied Adopted folds only the giver frames at or below its Place [rtdb-tx]	design	active
+verification/rtdb/shells/cross-coordinator.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/cross-fold.json	-	shell	keep	r-shard-xact	outside a multiplexed log a cross-shard record is refused before the frame's stream is read and its witness folds [rtdb-tx]	design	active
+verification/rtdb/shells/cursor-hold.json	-	shell	keep	r-shard-xact	a cursor hold only moves up (SHARD-v2 R62) [rtdb-writer, rtdb-history]	design	active
 verification/rtdb/shells/custody-destroy.json	-	shell	keep	r-w2-fold	fork staging writers precede any disposal pass deletion [rtdb-fold-persisted, rtdb-erasure, rtdb-writer]	design	active
-verification/rtdb/shells/cut-certificate.json	-	shell	keep	r-shard-xact	a placed read reply that asked for evidence encodes its authenticated certificate (R79 §3.5) [rtdb-shard, rtdb-adapter-server, rtdb-shard-proof, rtdb-database, rtdb-fold-persisted, rtdb-history]	design	active
+verification/rtdb/shells/cut-certificate.json	-	shell	keep	r-shard-xact	a placed read reply that asked for evidence encodes its authenticated certificate (R79 §3.5) [rtdb-adapter-server, rtdb-database, rtdb-fold-persisted, rtdb-history]	design	active
 verification/rtdb/shells/cut-coordinate-ports.json	-	shell	keep	r-w1-log-link	fork birth evidence authenticates a logical version [rtdb-log, rtdb-tx, rtdb-writer, rtdb-cell]	design	active
-verification/rtdb/shells/cut-time.json	-	shell	keep	r-shard-xact	the time at a cut is that of the last timed grant at or below it on the one version line (SHARD-v2 ix-interface 2, R36) [rtdb-shard]	design	active
-verification/rtdb/shells/cut-verifier.json	-	shell	keep	r-w11-adapter	single-log evidence is home's frame at v and never PLACED (CR5) [rtdb-shard-proof, rtdb-adapter-server, rtdb-adapter-api, rtdb-embedded, rtdb-history, RTDB protobuf, rtdb-writer, rtdb-typed, rtdb-host]	design	active
+verification/rtdb/shells/cut-time.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/cut-verifier.json	-	shell	keep	r-w11-adapter	single-log evidence is home's frame at v and never PLACED (CR5) [rtdb-adapter-server, rtdb-adapter-api, rtdb-embedded, rtdb-history, RTDB protobuf, rtdb-writer, rtdb-typed, rtdb-host]	design	active
 verification/rtdb/shells/cutover-before-open-replay.json	-	shell	keep	r-w6-tenure	Latest and recorded reads replay the scanned prefix [rtdb-writer]	design	active
-verification/rtdb/shells/cutover-checked-snapshot.json	-	shell	keep	r-w2-fold	Only prepared snapshots can acquire the checked marker [rtdb-fold-persisted]	design	active
-verification/rtdb/shells/cutover-is-a-floor.json	-	shell	keep	r-shard-xact	The cutover floor is at or above the checked marker [rtdb-shard]	design	active
-verification/rtdb/shells/cutover-marker-home-data.json	-	shell	keep	r-shard-xact	A cutover marker has its exact signed time on Home data [rtdb-tx]	design	active
-verification/rtdb/shells/cutover-open-finishes-after-crash.json	-	shell	keep	r-shard-xact	A previously checked open finishes every missing owner root and floor raise [rtdb-shard]	design	active
-verification/rtdb/shells/cutover-owner-roster.json	-	shell	keep	r-shard-xact	The projection uses only authenticated Home data after the selected checkpoint [rtdb-shard]	design	active
-verification/rtdb/shells/cutover-reader-selected-prefix.json	-	shell	keep	r-shard-xact	The read-only scanner uses the selected Home prefix [rtdb-shard]	design	active
-verification/rtdb/shells/cutover-refuses-orphan-mark-debt.json	-	shell	keep	r-shard-xact	A cutover propagates read and decode errors [rtdb-shard]	design	active
-verification/rtdb/shells/cutover-scan-classifies-kind-absent.json	-	shell	keep	r-w2-fold	The cutover scan reads only the known placed operation schema [rtdb-format]	design	active
-verification/rtdb/shells/cutover-scan-covers-retained-givers.json	-	shell	keep	r-shard-xact	the cutover scan covers every merged giver's retained database that merged_streams still lists (R87 X.37.4 point 1) [rtdb-shard, rtdb-tx]	design	active
-verification/rtdb/shells/cutover-scan-gates-every-unmarked-open.json	-	shell	keep	r-shard-xact	Only never-placed or already marked opens bypass the scan [rtdb-shard]	design	active
-verification/rtdb/shells/cutover-scoped-ledger-debt.json	-	shell	keep	r-shard-xact	The scan starts scoped debt from the checkpoint and adds its suffix before inspecting decisions [rtdb-shard]	design	active
-verification/rtdb/shells/db-references.json	-	shell	keep	r-w3-reclaim	a reference between databases never names its own owner (SHARD-v2 R60 P1 §6) [rtdb-shard, rtdb-reclaim, rtdb-unit-store, rtdb-erasure]	design	active
-verification/rtdb/shells/deadline-adopted.json	-	shell	keep	r-shard-xact	a deadline holder is answered for a moved cell only once its owner's stream holds the Adopted of the Place that gave it the cell, else retryably (SHARD-v2 R63) [rtdb-shard, rtdb-fold-persisted, rtdb-cell, rtdb-tx, rtdb-format]	design	active
+verification/rtdb/shells/cutover-checked-snapshot.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/cutover-is-a-floor.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/cutover-marker-home-data.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/cutover-open-finishes-after-crash.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/cutover-owner-roster.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/cutover-reader-selected-prefix.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/cutover-refuses-orphan-mark-debt.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/cutover-scan-classifies-kind-absent.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/cutover-scan-covers-retained-givers.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/cutover-scan-gates-every-unmarked-open.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/cutover-scoped-ledger-debt.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/db-references.json	-	shell	keep	r-w3-reclaim	a reference between databases never names its own owner (SHARD-v2 R60 P1 §6) [rtdb-reclaim, rtdb-unit-store, rtdb-erasure]	design	active
+verification/rtdb/shells/deadline-adopted.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/decision-checks-attempt.json	-	shell	keep	r-shard-xact	E.9 the predecessor read checks the decision's exact freeze [rtdb-tx]	design	active
 verification/rtdb/shells/decisions-refuse.json	-	shell	keep	r-shard-xact	typed guards and read-modify-write require the same effective visibility [rtdb-session, rtdb-typed, rtdb-adapter-server, rtdb-value, rtdb-resolve, rtdb-query-scan, rtdb-tx]	design	active
 verification/rtdb/shells/default-writer.json	-	shell	keep	r-w1-log-link	uncommitted trim on the generic log port [rtdb-log]	design	active
-verification/rtdb/shells/derived-read-footprint.json	-	shell	keep	r-shard-xact	complete groups must use a covered ordered plan and fold all prefixes before issuing value evidence [rtdb-typed, rtdb-index, rtdb-tx, rtdb-adapter-server, rtdb-database, rtdb-unit-store, rtdb-shard, rtdb-embedded]	design	active
+verification/rtdb/shells/derived-read-footprint.json	-	shell	keep	r-shard-xact	complete groups must use a covered ordered plan and fold all prefixes before issuing value evidence [rtdb-typed, rtdb-index, rtdb-tx, rtdb-adapter-server, rtdb-database, rtdb-unit-store, rtdb-embedded]	design	active
 verification/rtdb/shells/disposal-tombstone.json	-	shell	keep	r-w3-reclaim	CondemnedSeries has a private field and only a module-private from_gone constructor [rtdb-reclaim, rtdb-cell, rtdb-erasure, rtdb-unit-store, rtdb-log]	design	active
-verification/rtdb/shells/dprime-after-cutover-reads-kinded-only.json	-	shell	keep	r-shard-xact	A birth requires all the lost database listed roots to cover the marker [rtdb-shard]	design	active
-verification/rtdb/shells/dprime-birth-copy-is-not-a-terminal.json	-	shell	keep	r-shard-xact	Only the transient seat appends a birth copy at its fold version [rtdb-shard]	design	active
-verification/rtdb/shells/dprime-cut-at-v-keeps-coordinator-share.json	-	shell	keep	r-shard-xact	CUT-T selects the coordinator Xact at an inclusive decision cut and replays appended participant copies [rtdb-shard, rtdb-format]	design	active
-verification/rtdb/shells/dprime-cut-keeps-copy-above-cut.json	-	shell	keep	r-shard-xact	CUT-T keeps an above-cut Copy at its decision version and reuses the base only if replay is empty [rtdb-shard, rtdb-format]	design	active
-verification/rtdb/shells/drop-deadline.json	-	shell	keep	eg-multi-route	the drop plan records drop evidence and seals via SealPlan::for_drop [rtdb-cell, rtdb-host, rtdb-adapter-server, rtdb-erasure, rtdb-deploy, rtdb-writer, rtdb-tx, rtdb-shard, rtdb-maintenance, rtdb-fold-persisted]	design	active
+verification/rtdb/shells/dprime-after-cutover-reads-kinded-only.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/dprime-birth-copy-is-not-a-terminal.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/dprime-cut-at-v-keeps-coordinator-share.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/dprime-cut-keeps-copy-above-cut.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/drop-deadline.json	-	shell	keep	eg-multi-route	the drop plan records drop evidence and seals via SealPlan::for_drop [rtdb-cell, rtdb-host, rtdb-adapter-server, rtdb-erasure, rtdb-deploy, rtdb-writer, rtdb-tx, rtdb-maintenance, rtdb-fold-persisted]	design	active
 verification/rtdb/shells/due-coordinates.json	-	shell	keep	eg-multi-route	pending dues retain the source index owner and the captured home lineage (R82) [rtdb-cell, rtdb-adapter-server]	design	active
-verification/rtdb/shells/due-inventory.json	-	shell	keep	r-shard-xact	the inventory coverage is home and every shard with cells at the cut, tiling every cell (R82, R79 CR1) [rtdb-shard]	design	active
+verification/rtdb/shells/due-inventory.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/due-report.json	-	shell	keep	eg-multi-route	the exact reporting port accepts a typed physical LSN [rtdb-cell, rtdb-writer]	design	active
-verification/rtdb/shells/e11-budget-counts-voids.json	-	shell	keep	r-shard-xact	E12 a same-Home void ends a budgeted turn [rtdb-shard]	design	active
-verification/rtdb/shells/edep-birth-stamp.json	-	shell	keep	r-shard-xact	R123 a fork or a successor joins the client cover at the new stream's first version [rtdb-tx, rtdb-fold-persisted, rtdb-shard]	design	active
-verification/rtdb/shells/edep-carried-on-place.json	-	shell	keep	r-w2-fold	R103 the receiver joins the giver register as of the handoff version [rtdb-fold-persisted, rtdb-shard]	design	active
-verification/rtdb/shells/edep-cross-owner-max.json	-	shell	keep	r-shard-xact	R103 the cut takes the maximum of every admitted selected owner at the read version [rtdb-shard]	design	active
+verification/rtdb/shells/e11-budget-counts-voids.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/edep-birth-stamp.json	-	shell	keep	r-shard-xact	R123 a fork or a successor joins the client cover at the new stream's first version [rtdb-tx, rtdb-fold-persisted]	design	active
+verification/rtdb/shells/edep-carried-on-place.json	-	shell	keep	r-w2-fold	R103 the receiver joins the giver register as of the handoff version [rtdb-fold-persisted]	design	active
+verification/rtdb/shells/edep-cross-owner-max.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/edep-mask-hit.json	-	shell	keep	r-w6-tenure	R103 a scoped ledger entry carries its trusted stamp before raising the mark [rtdb-writer, rtdb-adapter-server]	design	active
-verification/rtdb/shells/edep-merge-final-register.json	-	shell	keep	r-shard-xact	RG-merge carries the giver register at its installed end [rtdb-shard, rtdb-fold-persisted, rtdb-tx]	design	active
-verification/rtdb/shells/edep-pinned-cover.json	-	shell	keep	r-shard-xact	CO-EDEP takes each selected owner at the read cut [rtdb-shard, rtdb-fold-core, rtdb-typed]	design	active
-verification/rtdb/shells/edep-publish-scoped-cover.json	-	shell	keep	r-shard-xact	R123 erase evidence takes the stamp from the admitted share before extracting rows [rtdb-shard, rtdb-tx, rtdb-writer, rtdb-fold-persisted]	design	active
-verification/rtdb/shells/edep-restore-head-stamp.json	-	shell	keep	r-shard-xact	R123b a placed restore appends its admitted stamp once after the head [rtdb-shard, rtdb-writer, rtdb-tx]	design	active
+verification/rtdb/shells/edep-merge-final-register.json	-	shell	keep	r-shard-xact	RG-merge carries the giver register at its installed end [rtdb-fold-persisted, rtdb-tx]	design	active
+verification/rtdb/shells/edep-pinned-cover.json	-	shell	keep	r-shard-xact	CO-EDEP takes each selected owner at the read cut [rtdb-fold-core, rtdb-typed]	design	active
+verification/rtdb/shells/edep-publish-scoped-cover.json	-	shell	keep	r-shard-xact	R123 erase evidence takes the stamp from the admitted share before extracting rows [rtdb-tx, rtdb-writer, rtdb-fold-persisted]	design	active
+verification/rtdb/shells/edep-restore-head-stamp.json	-	shell	keep	r-shard-xact	R123b a placed restore appends its admitted stamp once after the head [rtdb-writer, rtdb-tx]	design	active
 verification/rtdb/shells/edep-upper-bound.json	-	shell	keep	r-w2-fold	D5 records first presence and only strict increases [rtdb-fold-persisted]	design	active
 verification/rtdb/shells/edep-wire-cutover.json	-	shell	keep	r-w11-adapter	D5 SubmitRequest retires 26 and carries 27 [RTDB protobuf, rtdb-adapter-api, rtdb-adapter-server]	design	active
-verification/rtdb/shells/edep-xact-share.json	-	shell	keep	r-w2-fold	R123 the Xact author writes a cover only as an optional framed owner share section [rtdb-fold-persisted, rtdb-format, rtdb-tx, rtdb-shard]	design	active
+verification/rtdb/shells/edep-xact-share.json	-	shell	keep	r-w2-fold	R123 the Xact author writes a cover only as an optional framed owner share section [rtdb-fold-persisted, rtdb-format, rtdb-tx]	design	active
 verification/rtdb/shells/embedded-reservation.json	-	shell	keep	r-shard-xact	the embedded conflict constructor keeps the deciding attempt identity and its guard footprint [rtdb-typed, rtdb-embedded, rtdb-tx]	design	active
 verification/rtdb/shells/erase-follow-up-dues.json	-	shell	keep	eg-multi-route	the writer that writes an erase's ledger entry arms each follow-up it owes as a due of the issuer targeted at its owner (SHARD-v2 R52, R53) [rtdb-cell, rtdb-writer]	design	active
-verification/rtdb/shells/erase-home-failover-matrix.json	-	shell	keep	r-shard-xact	E10 an unknown ticket is submitted as a fresh turn ask [rtdb-shard]	design	active
-verification/rtdb/shells/erase-joined-writes.json	-	shell	keep	r-shard-xact	R56 the ordered prefix reaches the scoped erase coordinator [rtdb-shard]	design	active
-verification/rtdb/shells/erase-park-fifo.json	-	shell	keep	r-shard-xact	E5 TC excludes every live drain and any earlier requested arm intersecting the reservation [rtdb-shard]	design	active
+verification/rtdb/shells/erase-home-failover-matrix.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/erase-joined-writes.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/erase-park-fifo.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/erase-retirement-refused-until-safe.json	-	shell	keep	r-w0-infra	erase-retirement-refused-until-safe [rtdb-host, rtdb-fold-persisted, rtdb-writer]	design	active
 verification/rtdb/shells/erase-retirement.json	-	shell	keep	r-w2-fold	only a position strictly below the signed family floor can retire [rtdb-fold-persisted, rtdb-erasure, rtdb-database]	design	active
-verification/rtdb/shells/erase-run-joins.json	-	shell	keep	r-shard-xact	E1 Home inserts at most one ticket for a coordinator and plan [rtdb-shard]	design	active
+verification/rtdb/shells/erase-run-joins.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/erase-shards.json	-	shell	keep	r-w3-reclaim	the purge plans objects through every retained home root and its listed shards [rtdb-erasure, rtdb-fold-persisted]	design	active
-verification/rtdb/shells/erase-turn-calls.json	-	shell	keep	r-shard-xact	T2 AskEraseTurn repeats its first answer under its own independent key [rtdb-shard]	design	active
-verification/rtdb/shells/erase-writer-yield.json	-	shell	keep	r-shard-xact	E5 a parked attempt returns ownership to the writer loop [rtdb-shard]	design	active
-verification/rtdb/shells/erased-units.json	-	shell	keep	r-shard-xact	steady binding reads the carrier's fold before the binding-owner path [rtdb-tx, rtdb-fold-persisted, rtdb-typed, rtdb-shard, rtdb-writer, rtdb-adapter-server, rtdb-value, rtdb-fold-core, rtdb-database]	design	active
-verification/rtdb/shells/erasure-removal.json	-	shell	keep	r-shard-xact	every observed unit enters the exact fingerprint set a Bloom hit is checked against (K11) [rtdb-fold-persisted, rtdb-maintenance, rtdb-tx, rtdb-writer, rtdb-shard, rtdb-host, rtdb-fold-core, rtdb-cell]	design	active
-verification/rtdb/shells/escrow-bounds.json	-	shell	keep	r-shard-xact	a bound's rows conserve: the blocks' spent plus headroom, plus the parent's free amount, equal the maximum plus the debt of an unreclaimed lowering, at every cut (SHARD-v2 R59 conservation) [rtdb-shard, rtdb-budget]	design	active
-verification/rtdb/shells/escrow-fold-merge-after-adopted.json	-	shell	keep	r-shard-xact	the merge cannot fold until durable adoption is composed (R87 §2.7.3) [rtdb-shard, rtdb-tx, rtdb-fold-persisted]	design	active
-verification/rtdb/shells/escrow-fold-split-before-place.json	-	shell	keep	r-shard-xact	the giver folds before either split Place and then applies the Place (R87 §2.7.3, R59 MOVED) [rtdb-shard, rtdb-fold-persisted]	design	active
-verification/rtdb/shells/escrow-merge-completion.json	-	shell	keep	r-shard-xact	a successful merge reply requires durable stream retirement (R60 P1, R87 §2.7.3) [rtdb-shard]	design	active
-verification/rtdb/shells/escrow-parent-placed.json	-	shell	keep	r-shard-xact	a parent's owner is the owner of its key cell (R87 §2.7.1) [rtdb-tx, rtdb-shard]	design	active
-verification/rtdb/shells/escrow-reservation-placement.json	-	shell	keep	r-shard-xact	a linked redemption predicts the exact installation parent cell before the grant [rtdb-shard, rtdb-tx]	design	active
+verification/rtdb/shells/erase-turn-calls.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/erase-writer-yield.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/erased-units.json	-	shell	keep	r-shard-xact	steady binding reads the carrier's fold before the binding-owner path [rtdb-tx, rtdb-fold-persisted, rtdb-typed, rtdb-writer, rtdb-adapter-server, rtdb-value, rtdb-fold-core, rtdb-database]	design	active
+verification/rtdb/shells/erasure-removal.json	-	shell	keep	r-shard-xact	every observed unit enters the exact fingerprint set a Bloom hit is checked against (K11) [rtdb-fold-persisted, rtdb-maintenance, rtdb-tx, rtdb-writer, rtdb-host, rtdb-fold-core, rtdb-cell]	design	active
+verification/rtdb/shells/escrow-bounds.json	-	shell	keep	r-shard-xact	a bound's rows conserve: the blocks' spent plus headroom, plus the parent's free amount, equal the maximum plus the debt of an unreclaimed lowering, at every cut (SHARD-v2 R59 conservation) [rtdb-budget]	design	active
+verification/rtdb/shells/escrow-fold-merge-after-adopted.json	-	shell	keep	r-shard-xact	the merge cannot fold until durable adoption is composed (R87 §2.7.3) [rtdb-tx, rtdb-fold-persisted]	design	active
+verification/rtdb/shells/escrow-fold-split-before-place.json	-	shell	keep	r-shard-xact	the giver folds before either split Place and then applies the Place (R87 §2.7.3, R59 MOVED) [rtdb-fold-persisted]	design	active
+verification/rtdb/shells/escrow-merge-completion.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/escrow-parent-placed.json	-	shell	keep	r-shard-xact	a parent's owner is the owner of its key cell (R87 §2.7.1) [rtdb-tx]	design	active
+verification/rtdb/shells/escrow-reservation-placement.json	-	shell	keep	r-shard-xact	a linked redemption predicts the exact installation parent cell before the grant [rtdb-tx]	design	active
 verification/rtdb/shells/every-place-authority.json	-	shell	keep	r-w11-adapter	the live every-place read requires the current writer epoch or unrestricted Read over the database (R79 §3.6) [rtdb-adapter-server]	design	active
-verification/rtdb/shells/exact-before-fence.json	-	shell	keep	r-shard-xact	R127 keeps the latest Keeper lower bound and raises the upper bound over it [rtdb-shard, rtdb-writer, rtdb-tx, rtdb-log]	design	active
-verification/rtdb/shells/exact-read-cell-footprint.json	-	shell	keep	r-w11-adapter	RF4 exact row bindings use the shared keys and one window per distinct cell [rtdb-adapter-api, rtdb-database, rtdb-typed]	design	active
+verification/rtdb/shells/exact-before-fence.json	-	shell	keep	r-shard-xact	R127 keeps the latest Keeper lower bound and raises the upper bound over it [rtdb-writer, rtdb-tx, rtdb-log]	design	active
+verification/rtdb/shells/exact-read-cell-footprint.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/expiry-folded-total.json	-	shell	keep	r-shard-xact	uncovered fields are fixed at the birth of their table generation [rtdb-tx, rtdb-fold-persisted, rtdb-typed, rtdb-index]	design	active
 verification/rtdb/shells/expiry-sweep.json	-	shell	keep	r-shard-xact	only the writer submits a canonical sweep on its own [rtdb-tx, rtdb-typed]	design	active
 verification/rtdb/shells/external-escrow-authenticated-tenure.json	-	shell	retire	eg-w8-access	P9 GONE BY DESIGN after Bijection round 66; shared laws moved in the retirement commit	design	retired
 verification/rtdb/shells/external-escrow-capacity.json	-	shell	retire	r-shard-xact	P9 GONE BY DESIGN after Bijection round 66; shared laws moved in the retirement commit	design	retired
 verification/rtdb/shells/external-escrow-reclaim.json	-	shell	retire	r-shard-xact	P9 GONE BY DESIGN after Bijection round 66; shared laws moved in the retirement commit	design	retired
 verification/rtdb/shells/external-escrow-reservation.json	-	shell	retire	r-shard-xact	P9 GONE BY DESIGN after Bijection round 66; shared laws moved in the retirement commit	design	retired
-verification/rtdb/shells/fail-over-writes-fence-intent-before-rest.json	-	shell	keep	r-shard-xact	The local failover persists the old owner intent before resting [rtdb-shard]	design	active
+verification/rtdb/shells/fail-over-writes-fence-intent-before-rest.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/family-pool-relay.json	-	shell	keep	r-w11-adapter	FX1 choose the member's route before constructing a same-pool delegation [rtdb-adapter-server, rtdb-grpc, rtdb-cell, rtdb-host, rtdb-wire]	design	active
 verification/rtdb/shells/family-subjects.json	-	shell	keep	eg-multi-holder	FS1 serves hits only to clients that require the hit reply [rtdb-cell, rtdb-database, rtdb-adapter-server, rtdb-adapter-api, rtdb-embedded, rtdb-fold-persisted, rtdb-erasure, rtdb-typed]	design	active
-verification/rtdb/shells/feed-stream-markers.json	-	shell	keep	r-shard-placement	SF1 exposes the authenticated boundary kind [rtdb-shard-proof, rtdb-adapter-api]	design	active
-verification/rtdb/shells/fence-intent-before-keeper-seal.json	-	shell	keep	r-shard-xact	Keeper takeover follows successful durable intent and the same placed database [rtdb-shard]	design	active
-verification/rtdb/shells/fence-intent-replayed-before-registration.json	-	shell	keep	r-shard-xact	A FenceIntent opens only from an untimed placed Control header [rtdb-tx, rtdb-fold-persisted]	design	active
-verification/rtdb/shells/fence-place.json	-	shell	keep	r-shard-xact	the fence places without waiting on home's open slot [rtdb-shard]	design	active
+verification/rtdb/shells/feed-stream-markers.json	-	shell	keep	r-shard-placement	SF1 exposes the authenticated boundary kind [rtdb-adapter-api]	design	active
+verification/rtdb/shells/fence-intent-before-keeper-seal.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/fence-intent-replayed-before-registration.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/fence-place.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/fired-row-dues.json	-	shell	keep	eg-multi-route	a fire records its fired index entry before the head CAS that publishes it [rtdb-cell, rtdb-writer, rtdb-fold-persisted]	design	active
-verification/rtdb/shells/first-placement-junction.json	-	shell	keep	r-w1-log-link	MB2 every opened single-log cut is below the known first Place [rtdb-history, rtdb-adapter-api, rtdb-shard, rtdb-shard-proof]	design	active
-verification/rtdb/shells/first-split-cell-coverage.json	-	shell	keep	r-shard-xact	the split scans only the uncovered ranges it is about to move (R87 §8(b)) [rtdb-shard, rtdb-fold-persisted, rtdb-writer, rtdb-maintenance]	design	active
-verification/rtdb/shells/first-split-live-scan.json	-	shell	keep	r-shard-xact	home resumes its lanes after Prepare and holds the catalog before launching the scan (R87 §8(b)) [rtdb-shard, rtdb-unit-store, rtdb-erasure, rtdb-tx, rtdb-format, rtdb-fold-persisted, rtdb-writer]	design	active
+verification/rtdb/shells/first-placement-junction.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/first-split-cell-coverage.json	-	shell	keep	r-shard-xact	the split scans only the uncovered ranges it is about to move (R87 §8(b)) [rtdb-fold-persisted, rtdb-writer, rtdb-maintenance]	design	active
+verification/rtdb/shells/first-split-live-scan.json	-	shell	keep	r-shard-xact	home resumes its lanes after Prepare and holds the catalog before launching the scan (R87 §8(b)) [rtdb-unit-store, rtdb-erasure, rtdb-tx, rtdb-format, rtdb-fold-persisted, rtdb-writer]	design	active
 verification/rtdb/shells/first-split-scan-skips-only-proven-retired.json	-	shell	keep	r-w6-tenure	an unreadable staged part is skipped only with proof of retirement (R87 §8(b).1) [rtdb-writer]	design	active
-verification/rtdb/shells/first-split.json	-	shell	keep	eg-multi-route	the first Place of a database never appends before its registration scan completes (SHARD-v2 §5.1 X12, R56) [rtdb-cell, rtdb-shard, rtdb-fold-persisted, rtdb-writer]	design	active
-verification/rtdb/shells/floor-evidence.json	-	shell	keep	r-shard-xact	the signed version of every history boundary is checked for undo [rtdb-shard, rtdb-cell, rtdb-fold-persisted, rtdb-writer, rtdb-erasure, rtdb-unit-store]	design	active
-verification/rtdb/shells/floor-raise-normalised-over-batch-times.json	-	shell	keep	r-shard-xact	Cap the raise below the first unsettled Xact [rtdb-shard]	design	active
-verification/rtdb/shells/floor-raise.json	-	shell	keep	r-shard-xact	the selected fork version comes from the exact publication [rtdb-shard, rtdb-writer, rtdb-history, rtdb-fold-persisted, rtdb-tx]	design	active
-verification/rtdb/shells/floor-reads.json	-	shell	keep	r-w2-fold	a read at a version below the history floor is refused CutRetired, and a read at the floor is answered (SHARD-v2 R1) [rtdb-fold-persisted, rtdb-shard, rtdb-database]	design	active
-verification/rtdb/shells/floor-receipt-names-xact-and-tie-clamps.json	-	shell	keep	r-w11-adapter	An open Xact cap succeeds and names its coordinator [rtdb-shard, RTDB protobuf, rtdb-adapter-server]	design	active
-verification/rtdb/shells/flush-mail.json	-	shell	keep	r-shard-xact	a seat pulls the flush home owes it only under the epoch home's placement seats it at, and any other seat is refused stale (SHARD-v2 R60 S3, R4, V9) [rtdb-shard, rtdb-shard-api]	design	active
+verification/rtdb/shells/first-split.json	-	shell	keep	eg-multi-route	the first Place of a database never appends before its registration scan completes (SHARD-v2 §5.1 X12, R56) [rtdb-cell, rtdb-fold-persisted, rtdb-writer]	design	active
+verification/rtdb/shells/floor-evidence.json	-	shell	keep	r-shard-xact	the signed version of every history boundary is checked for undo [rtdb-cell, rtdb-fold-persisted, rtdb-writer, rtdb-erasure, rtdb-unit-store]	design	active
+verification/rtdb/shells/floor-raise-normalised-over-batch-times.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/floor-raise.json	-	shell	keep	r-shard-xact	the selected fork version comes from the exact publication [rtdb-writer, rtdb-history, rtdb-fold-persisted, rtdb-tx]	design	active
+verification/rtdb/shells/floor-reads.json	-	shell	keep	r-w2-fold	a read at a version below the history floor is refused CutRetired, and a read at the floor is answered (SHARD-v2 R1) [rtdb-fold-persisted, rtdb-database]	design	active
+verification/rtdb/shells/floor-receipt-names-xact-and-tie-clamps.json	-	shell	keep	r-w11-adapter	An open Xact cap succeeds and names its coordinator [RTDB protobuf, rtdb-adapter-server]	design	active
+verification/rtdb/shells/flush-mail.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/fold-meta.json	-	shell	keep	r-w2-fold	a framed payload opens only at its current schema identity [rtdb-fold-persisted, rtdb-history, rtdb-tx, rtdb-value]	design	active
 verification/rtdb/shells/fold-subfolds.json	-	shell	keep	r-w2-fold	closed erasure positions never regress and open coalescing can only tighten [rtdb-fold-persisted, rtdb-history, rtdb-writer]	design	active
 verification/rtdb/shells/fork-discard-fence.json	-	shell	keep	eg-multi-route	the unborn fence is the matching receipt of the retirement derived from the child, reserved feed key and discard order [rtdb-cell, rtdb-log, rtdb-adapter-server, rtdb-erasure]	design	active
 verification/rtdb/shells/fork-filter-opening.json	-	shell	keep	r-w11-adapter	the birth digest and leaf share the record salt [rtdb-adapter-server, rtdb-log, rtdb-writer, rtdb-history, rtdb-cell, rtdb-fold-persisted, rtdb-unit-store, rtdb-adapter-api]	design	active
 verification/rtdb/shells/fork-reaction-version.json	-	shell	keep	eg-multi-route	single stream fork reactions select the inherited version of the registered image [rtdb-cell, rtdb-writer]	design	active
-verification/rtdb/shells/fork-settles-holders-before-rest.json	-	shell	keep	r-shard-xact	Direct fork roots settle their cut while lanes run [rtdb-shard]	design	active
+verification/rtdb/shells/fork-settles-holders-before-rest.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/frame-address.json	-	shell	keep	r-w1-log-link	a frame's version is its log position plus its signed offset [rtdb-writer, rtdb-tx, rtdb-history, rtdb-unit-store, rtdb-log]	design	active
 verification/rtdb/shells/frame-commitment.json	-	shell	keep	r-w3-reclaim	genesis requires the signed filter opening [rtdb-history, rtdb-keys, rtdb-unit-store, rtdb-writer, rtdb-log, rtdb-tx, rtdb-maintenance, rtdb-format, rtdb-adapter-server]	design	active
-verification/rtdb/shells/frame-extension.json	-	shell	keep	r-w1-log-link	opaque frame refusal, typed replay handover and private restore evidence [rtdb-log, rtdb-tx, rtdb-writer, rtdb-shard]	design	active
-verification/rtdb/shells/frame-facts.json	-	shell	keep	r-w1-log-link	a verified opening has private fields and is built after seal authentication [rtdb-history, rtdb-log, rtdb-shard-proof, rtdb-adapter-server, rtdb-cell, rtdb-host]	design	active
+verification/rtdb/shells/frame-extension.json	-	shell	keep	r-w1-log-link	opaque frame refusal, typed replay handover and private restore evidence [rtdb-log, rtdb-tx, rtdb-writer]	design	active
+verification/rtdb/shells/frame-facts.json	-	shell	keep	r-w1-log-link	a verified opening has private fields and is built after seal authentication [rtdb-history, rtdb-log, rtdb-adapter-server, rtdb-cell, rtdb-host]	design	active
 verification/rtdb/shells/frame-overhead.json	-	shell	keep	r-w1-log-link	the genesis birth bound includes a loss successor with a fully encoded filtered point [rtdb-history, rtdb-log]	design	active
-verification/rtdb/shells/framed-grant.json	-	shell	keep	r-shard-xact	no batch grant is framed: an ask carries no framed flag, and only a cross-shard slot takes (v, v + 1) [rtdb-shard]	design	active
-verification/rtdb/shells/freeze-clear-armed-at-seat-open.json	-	shell	keep	r-shard-xact	E.9 F2 an open remote seat rearms after replay and catch-up [rtdb-shard]	design	active
-verification/rtdb/shells/freeze-durable-before-v.json	-	shell	keep	r-shard-xact	E2 the coordinator obtains a turn before it freezes [rtdb-shard]	design	active
-verification/rtdb/shells/fresh-read.json	-	shell	keep	r-shard-xact	a request is counted and unsettled before it leaves the writer [rtdb-shard]	design	active
-verification/rtdb/shells/funded-clock-range.json	-	shell	keep	r-shard-xact	the placed writer assigns time after the applied predecessor [rtdb-writer, rtdb-tx, rtdb-session, rtdb-fold-persisted, rtdb-database, rtdb-shard, rtdb-resolve]	design	active
+verification/rtdb/shells/framed-grant.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/freeze-clear-armed-at-seat-open.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/freeze-durable-before-v.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/fresh-read.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/funded-clock-range.json	-	shell	keep	r-shard-xact	the placed writer assigns time after the applied predecessor [rtdb-writer, rtdb-tx, rtdb-session, rtdb-fold-persisted, rtdb-database, rtdb-resolve]	design	active
 verification/rtdb/shells/generation-floor.json	-	shell	keep	r-shard-xact	an owner's generation floor never decreases [rtdb-tx, rtdb-typed, rtdb-fold-persisted, rtdb-adapter-server, rtdb-value, RTDB protobuf, rtdb-adapter-api]	design	active
 verification/rtdb/shells/global-expectation.json	-	shell	keep	r-shard-xact	a mismatched folded generation refuses the guard before staging (R87 R94) [rtdb-tx, rtdb-adapter-server, rtdb-typed, rtdb-fold-persisted, rtdb-database, rtdb-adapter-api]	design	active
-verification/rtdb/shells/global-gate.json	-	shell	keep	r-shard-xact	home's gate has no ceiling and another shard's stops below the oldest uncommitted global record [rtdb-shard, rtdb-writer, rtdb-fold-persisted]	design	active
-verification/rtdb/shells/global-stamp.json	-	shell	keep	r-w2-fold	a global fold is stamped at home's version and time and the shard's cut is put back [rtdb-fold-persisted, rtdb-tx, rtdb-shard, rtdb-writer]	design	active
-verification/rtdb/shells/global-xact-atomic.json	-	shell	keep	r-shard-xact	a mixed global uses the one Home entry point before taking a framed grant (R114 GX1) [rtdb-shard]	design	active
-verification/rtdb/shells/global-xact-gate.json	-	shell	keep	r-shard-xact	the full gate requires every active owner regardless of footprint (R114 GX2-A) [rtdb-shard]	design	active
-verification/rtdb/shells/group-commit.json	-	shell	keep	r-shard-xact	a group holds at most today's group size [rtdb-shard, rtdb-writer, rtdb-fold-persisted, rtdb-log]	design	active
-verification/rtdb/shells/handed-trim.json	-	shell	keep	r-shard-xact	a receiver's checkpoint covers its Adopted only with a listed root above the Place (SHARD-v2 R60 §1 F1, R63) [rtdb-shard]	design	active
-verification/rtdb/shells/hash-range-owner-split.json	-	shell	keep	r-shard-placement	R112 expose only placement clipped from the authenticated tiling [rtdb-shard-proof, rtdb-adapter-api]	design	active
-verification/rtdb/shells/held-across-owners.json	-	shell	keep	r-shard-xact	an owner's part is written to its own database, framed as a part, before home's manifest names that database (SHARD-v2 R42, R66) [rtdb-shard, rtdb-unit-store, rtdb-database]	design	active
-verification/rtdb/shells/held-copy-subject-erase.json	-	shell	keep	r-shard-xact	every judged held put checks attachment membership before its unit closures [rtdb-shard, rtdb-tx, rtdb-typed, rtdb-maintenance, rtdb-fold-persisted]	design	active
+verification/rtdb/shells/global-gate.json	-	shell	keep	r-shard-xact	home's gate has no ceiling and another shard's stops below the oldest uncommitted global record [rtdb-writer, rtdb-fold-persisted]	design	active
+verification/rtdb/shells/global-stamp.json	-	shell	keep	r-w2-fold	a global fold is stamped at home's version and time and the shard's cut is put back [rtdb-fold-persisted, rtdb-tx, rtdb-writer]	design	active
+verification/rtdb/shells/global-xact-atomic.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/global-xact-gate.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/group-commit.json	-	shell	keep	r-shard-xact	a group holds at most today's group size [rtdb-writer, rtdb-fold-persisted, rtdb-log]	design	active
+verification/rtdb/shells/handed-trim.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/hash-range-owner-split.json	-	shell	keep	r-shard-placement	R112 expose only placement clipped from the authenticated tiling [rtdb-adapter-api]	design	active
+verification/rtdb/shells/held-across-owners.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/held-copy-subject-erase.json	-	shell	keep	r-shard-xact	every judged held put checks attachment membership before its unit closures [rtdb-tx, rtdb-typed, rtdb-maintenance, rtdb-fold-persisted]	design	active
 verification/rtdb/shells/held-data-frame-reader.json	-	shell	keep	r-w2-fold	X.11 reads Held at its placed ShardRecord tag [rtdb-format, rtdb-tx, rtdb-writer, rtdb-fold-persisted]	design	active
 verification/rtdb/shells/held-image-erasure.json	-	shell	keep	r-shard-xact	native row and catalog effects cannot bypass the typed hold judge [rtdb-typed, rtdb-tx, rtdb-fold-persisted, rtdb-value, rtdb-embedded, rtdb-maintenance, rtdb-erasure]	design	active
-verification/rtdb/shells/held-terminal-trim-same-commit.json	-	shell	keep	r-shard-xact	R87 X.19 durable Held: every Xact take reserves each holder's slots and owes its Held, acknowledged only by it [rtdb-shard]	design	active
+verification/rtdb/shells/held-terminal-trim-same-commit.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/history-evidence-requests.json	-	shell	keep	r-w11-adapter	history evidence directory calls pass decoded database identities [rtdb-adapter-server]	design	active
-verification/rtdb/shells/hold-after-older-erase.json	-	shell	keep	r-shard-xact	G9 the copies at x exclude versions closed by an issuer erase decided below x, read from the decided state at x-1, and by the fresh family closure (§2.10-H.19 G9) [rtdb-shard, rtdb-typed]	design	active
-verification/rtdb/shells/hold-capture-awaits-descendant-terminals.json	-	shell	keep	r-shard-xact	H.4 waits for the terminal selected from the fixed capture prefix [rtdb-shard, rtdb-unit-store]	design	active
-verification/rtdb/shells/hold-capture-givers.json	-	shell	keep	r-shard-xact	U11 a placed descendant is captured over every owner of its retained window, HT checked for it first (§2.10-H.19 U11, H.2.4) [rtdb-shard, rtdb-writer]	design	active
-verification/rtdb/shells/hold-capture-large.json	-	shell	keep	r-shard-xact	H.15.7 an inline delta over HOLD_INLINE_BYTES refuses v retryably, and the third round raises CaptureTooLarge (§2.10-H.15.7, H.2.6) [rtdb-tx, rtdb-shard, rtdb-typed, rtdb-writer]	design	active
-verification/rtdb/shells/hold-capture-remote-seat.json	-	shell	keep	r-shard-xact	H.15.9 a coordinator seated on another node captures through that node's family reader (§2.10-H.15.9) [rtdb-shard, rtdb-writer]	design	active
-verification/rtdb/shells/hold-capture-settled-owner.json	-	shell	keep	r-shard-xact	H.13.2 the capture cut is read after every owner stream of the member is settled, at or above every version a settled stream landed (§2.10-H.13.2) [rtdb-shard]	design	active
+verification/rtdb/shells/hold-after-older-erase.json	-	shell	keep	r-shard-xact	G9 the copies at x exclude versions closed by an issuer erase decided below x, read from the decided state at x-1, and by the fresh family closure (§2.10-H.19 G9) [rtdb-typed]	design	active
+verification/rtdb/shells/hold-capture-awaits-descendant-terminals.json	-	shell	keep	r-shard-xact	H.4 waits for the terminal selected from the fixed capture prefix [rtdb-unit-store]	design	active
+verification/rtdb/shells/hold-capture-givers.json	-	shell	keep	r-shard-xact	U11 a placed descendant is captured over every owner of its retained window, HT checked for it first (§2.10-H.19 U11, H.2.4) [rtdb-writer]	design	active
+verification/rtdb/shells/hold-capture-large.json	-	shell	keep	r-shard-xact	H.15.7 an inline delta over HOLD_INLINE_BYTES refuses v retryably, and the third round raises CaptureTooLarge (§2.10-H.15.7, H.2.6) [rtdb-tx, rtdb-typed, rtdb-writer]	design	active
+verification/rtdb/shells/hold-capture-remote-seat.json	-	shell	keep	r-shard-xact	H.15.9 a coordinator seated on another node captures through that node's family reader (§2.10-H.15.9) [rtdb-writer]	design	active
+verification/rtdb/shells/hold-capture-settled-owner.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/hold-claims-swept.json	-	shell	keep	r-w3-reclaim	HG4 the first renewal sweeps and no later renewal does (§2.10-H.1.2) [rtdb-unit-store]	design	active
-verification/rtdb/shells/hold-close-due.json	-	shell	keep	r-shard-xact	H.2.5 the due removes an instance below Granted only when its ticket holds no live turn at this Home (§2.10-H.2.5) [rtdb-shard, rtdb-cell]	design	active
-verification/rtdb/shells/hold-copy-owner-in-p.json	-	shell	keep	r-shard-xact	H.15.0 P adds the owners of the cells the held copies are written at, bound to the instance (§2.10-H.15.0, H.15.5) [rtdb-shard, rtdb-tx]	design	active
-verification/rtdb/shells/hold-erases-fifo.json	-	shell	keep	r-shard-xact	H.15.3 hold erases of a family hold a turn one at a time, the eldest first: the virtual party HOLD(lineage) (§2.10-H.15.3) [rtdb-shard]	design	active
-verification/rtdb/shells/hold-fence-cas-binds-decision.json	-	shell	keep	r-shard-xact	HC2 the instance is bound to v by one CAS of its own identity before any X2 read; a lost CAS refuses v (§2.10-H.2.3) [rtdb-shard, rtdb-unit-store]	design	active
-verification/rtdb/shells/hold-fence-n1-split.json	-	shell	keep	r-shard-xact	H.15.8 the first split waits while an instance this database issued stands (§2.10-H.15.8, H.19.0) [rtdb-shard, rtdb-writer]	design	active
-verification/rtdb/shells/hold-fence-ticket-follows.json	-	shell	keep	r-shard-xact	H.15.4 the run's instance follows it onto a new turn, or is re-opened and captured again (§2.10-H.15.4) [rtdb-shard, rtdb-unit-store]	design	active
-verification/rtdb/shells/hold-fence-turn-first.json	-	shell	keep	r-shard-xact	HC1 a hold instance opens only inside its turn, once the attempt's freeze landed and the family was read under it (§2.10-H.2.2) [rtdb-shard]	design	active
+verification/rtdb/shells/hold-close-due.json	-	shell	keep	r-shard-xact	H.2.5 the due removes an instance below Granted only when its ticket holds no live turn at this Home (§2.10-H.2.5) [rtdb-cell]	design	active
+verification/rtdb/shells/hold-copy-owner-in-p.json	-	shell	keep	r-shard-xact	H.15.0 P adds the owners of the cells the held copies are written at, bound to the instance (§2.10-H.15.0, H.15.5) [rtdb-tx]	design	active
+verification/rtdb/shells/hold-erases-fifo.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/hold-fence-cas-binds-decision.json	-	shell	keep	r-shard-xact	HC2 the instance is bound to v by one CAS of its own identity before any X2 read; a lost CAS refuses v (§2.10-H.2.3) [rtdb-unit-store]	design	active
+verification/rtdb/shells/hold-fence-n1-split.json	-	shell	keep	r-shard-xact	H.15.8 the first split waits while an instance this database issued stands (§2.10-H.15.8, H.19.0) [rtdb-writer]	design	active
+verification/rtdb/shells/hold-fence-ticket-follows.json	-	shell	keep	r-shard-xact	H.15.4 the run's instance follows it onto a new turn, or is re-opened and captured again (§2.10-H.15.4) [rtdb-unit-store]	design	active
+verification/rtdb/shells/hold-fence-turn-first.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/hold-fork-issuer-commits.json	-	shell	keep	r-w6-tenure	G2 a fork issues a hold as the founder does, at N = 1 (§2.10-H.19 G2) [rtdb-writer, rtdb-unit-store]	design	active
-verification/rtdb/shells/hold-gate-exempt-frames.json	-	shell	keep	r-shard-xact	HG1 the Control stream cannot enter the hold gate [rtdb-shard, rtdb-tx, rtdb-unit-store]	design	active
+verification/rtdb/shells/hold-gate-exempt-frames.json	-	shell	keep	r-shard-xact	HG1 the Control stream cannot enter the hold gate [rtdb-tx, rtdb-unit-store]	design	active
 verification/rtdb/shells/hold-gate-no-append-io.json	-	shell	keep	r-w3-reclaim	HG4 a current lease returns an in-memory ticket before renewal (§2.10-H.1.2, H.13.1) [rtdb-unit-store]	design	active
-verification/rtdb/shells/hold-gate-per-unit.json	-	shell	keep	r-shard-xact	H.9.1 an EraseVersions batch without a bound family erase intersects every fence [rtdb-unit-store, rtdb-tx, rtdb-shard]	design	active
+verification/rtdb/shells/hold-gate-per-unit.json	-	shell	keep	r-shard-xact	H.9.1 an EraseVersions batch without a bound family erase intersects every fence [rtdb-unit-store, rtdb-tx]	design	active
 verification/rtdb/shells/hold-gate-store-down.json	-	shell	keep	r-w3-reclaim	H.15.10 a renewal that fails refuses gated sends Busy until one succeeds; no gated send is admitted on a stale view (§2.10-H.15.10) [rtdb-unit-store]	design	active
-verification/rtdb/shells/hold-issuer-handoff.json	-	shell	keep	eg-multi-route	U7 End refused while an instance its database issued stands; a loss alone is exempt (§2.10-H.19 U7, HC7) [rtdb-cell, rtdb-unit-store, rtdb-writer, rtdb-shard]	design	active
+verification/rtdb/shells/hold-issuer-handoff.json	-	shell	keep	eg-multi-route	U7 End refused while an instance its database issued stands; a loss alone is exempt (§2.10-H.19 U7, HC7) [rtdb-cell, rtdb-unit-store, rtdb-writer]	design	active
 verification/rtdb/shells/hold-lease-before-fence.json	-	shell	keep	r-w3-reclaim	HG3 announce Opening before reading the slot (§2.10-H.8, H.19 G5) [rtdb-unit-store, rtdb-writer]	design	active
 verification/rtdb/shells/hold-lease-settle.json	-	shell	keep	r-w3-reclaim	HG3′ (c) a lease settles an instance it saw at or after the add, through its sent extent (REDESIGNED §2.10-H.19 G1) [rtdb-unit-store, rtdb-writer]	design	active
 verification/rtdb/shells/hold-lease-unknown-tail.json	-	shell	keep	r-w6-tenure	H.15.1 publishing a lease never waits on the stream: it records the sent extent every released ticket raised (§2.10-H.15.1) [rtdb-writer, rtdb-unit-store]	design	active
-verification/rtdb/shells/hold-no-rest.json	-	shell	keep	r-shard-xact	H.2.8 (b) a retried hold erase answers from its receipt on the coordinator's durable head before it asks a turn (§2.10-H.2.8) [rtdb-shard, rtdb-writer]	design	active
-verification/rtdb/shells/hold-p-exact.json	-	shell	keep	r-shard-xact	H.15.0 P gains no owner for being a hold: reaction folds and SPAN reads are classified separately (§2.10-H.15.0, X22) [rtdb-shard]	design	active
+verification/rtdb/shells/hold-no-rest.json	-	shell	keep	r-shard-xact	H.2.8 (b) a retried hold erase answers from its receipt on the coordinator's durable head before it asks a turn (§2.10-H.2.8) [rtdb-writer]	design	active
+verification/rtdb/shells/hold-p-exact.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/hold-private-rewind.json	-	shell	keep	r-w6-tenure	G11 a rewind is gated after its seal, and a refused one returns the register to its base (§2.10-H.19 G11 steps 1 and 4) [rtdb-writer, rtdb-log]	design	active
-verification/rtdb/shells/hold-publish-cu1.json	-	shell	keep	r-shard-xact	H.2.9 a Publish keeps CU1 adopt's two lines verbatim, then is coordinated as any erase and acknowledged after its mark (§2.10-H.2.9) [rtdb-shard]	design	active
-verification/rtdb/shells/hold-sibling-issuers.json	-	shell	keep	r-shard-xact	G3 a Home's due acts only on instances its own database issued (§2.10-H.19 G3, HC7) [rtdb-shard, rtdb-unit-store]	design	active
-verification/rtdb/shells/hold-stream-takeover.json	-	shell	keep	r-w6-tenure	G6 a lease of the head's tenure that outlived HOLD_ARM_WAIT asks the pool for a successor seat (§2.10-H.19 G6) [rtdb-writer, rtdb-shard]	design	active
+verification/rtdb/shells/hold-publish-cu1.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/hold-sibling-issuers.json	-	shell	keep	r-shard-xact	G3 a Home's due acts only on instances its own database issued (§2.10-H.19 G3, HC7) [rtdb-unit-store]	design	active
+verification/rtdb/shells/hold-stream-takeover.json	-	shell	keep	r-w6-tenure	G6 a lease of the head's tenure that outlived HOLD_ARM_WAIT asks the pool for a successor seat (§2.10-H.19 G6) [rtdb-writer]	design	active
 verification/rtdb/shells/hold-trail-floor.json	-	shell	keep	r-w2-fold	HT trail trimming clamps to the raised history floor [rtdb-fold-persisted]	design	active
-verification/rtdb/shells/hold-undone-everywhere.json	-	shell	keep	r-shard-xact	the signed version of every history boundary is checked for undo [rtdb-shard, rtdb-writer, rtdb-cell, rtdb-unit-store]	design	active
-verification/rtdb/shells/holder-lost-mid-hold.json	-	shell	keep	r-shard-xact	A lost holder or coordinator bounds the cut at its unsettled Hold [rtdb-shard]	design	active
-verification/rtdb/shells/home-failover.json	-	shell	keep	r-shard-xact	V9': a frame the old home granted is valid only at or below the lease's version and time, and below no uncommitted gating global (SHARD-v2 §7 conditions 1 and 4) [rtdb-shard]	design	active
-verification/rtdb/shells/home-log-owner-fence-intent.json	-	shell	keep	r-w2-fold	The home-log intent carries no independent target and checks the physical stream after durability [rtdb-fold-persisted, rtdb-shard]	design	active
-verification/rtdb/shells/home-mark.json	-	shell	keep	r-shard-xact	no shard writer or home appends an idle marker, and no replay or read knows one (SHARD-v2 §3) [rtdb-shard, rtdb-fold-persisted, rtdb-tx, rtdb-shard-api, rtdb-writer, rtdb-database]	design	active
-verification/rtdb/shells/home-resume.json	-	shell	keep	r-shard-xact	a home resumed below the home epoch its log names is refused [rtdb-shard, rtdb-writer]	design	active
-verification/rtdb/shells/home-terminal-from-keeper-end.json	-	shell	keep	r-shard-xact	The sealed read names the original coordinator, epoch, database and installed end [rtdb-shard]	design	active
-verification/rtdb/shells/home-unit-prefix.json	-	shell	keep	r-w2-fold	the Home unit prefix is the published all-ones value (HP-1) [rtdb-fold-persisted, rtdb-value, rtdb-tx, rtdb-adapter-server, rtdb-shard, RTDB release, RTDB protobuf]	design	active
+verification/rtdb/shells/hold-undone-everywhere.json	-	shell	keep	r-shard-xact	the signed version of every history boundary is checked for undo [rtdb-writer, rtdb-cell, rtdb-unit-store]	design	active
+verification/rtdb/shells/holder-lost-mid-hold.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/home-failover.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/home-log-owner-fence-intent.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/home-mark.json	-	shell	keep	r-shard-xact	no shard writer or home appends an idle marker, and no replay or read knows one (SHARD-v2 §3) [rtdb-fold-persisted, rtdb-tx, rtdb-writer, rtdb-database]	design	active
+verification/rtdb/shells/home-resume.json	-	shell	keep	r-shard-xact	a home resumed below the home epoch its log names is refused [rtdb-writer]	design	active
+verification/rtdb/shells/home-terminal-from-keeper-end.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/home-unit-prefix.json	-	shell	keep	r-w2-fold	the Home unit prefix is the published all-ones value (HP-1) [rtdb-fold-persisted, rtdb-value, rtdb-tx, rtdb-adapter-server, RTDB release, RTDB protobuf]	design	active
 verification/rtdb/shells/image-frontier.json	-	shell	keep	r-w2-fold	image_complete compares versions against the root's frontier [rtdb-fold-persisted, rtdb-writer, rtdb-maintenance]	design	active
-verification/rtdb/shells/index-prefetch.json	-	shell	keep	r-shard-xact	adapter activation uses guarded section coverage [rtdb-tx, rtdb-shard, rtdb-fold-persisted]	design	active
-verification/rtdb/shells/inherited-fold.json	-	shell	keep	r-w6-tenure	an unplaced writer folds the blocks its fork inherited right after it installs its writer, before its open returns and so before any write is admitted (SHARD-v2 R59) [rtdb-writer, rtdb-tx]	design	active
+verification/rtdb/shells/index-prefetch.json	-	shell	keep	r-shard-xact	adapter activation uses guarded section coverage [rtdb-tx, rtdb-fold-persisted]	design	active
+verification/rtdb/shells/inherited-fold.json	-	shell	retire	s3e	GONE-WITH-MECHANISM · inherited distributed escrow folding	design	retired
 verification/rtdb/shells/inherited-restore.json	-	shell	keep	eg-multi-route	a committed owned floor precedes the inherited evidence [rtdb-cell, rtdb-writer, rtdb-log, rtdb-adapter-server, rtdb-tx, rtdb-fold-persisted, rtdb-history]	design	active
-verification/rtdb/shells/issued-bounds.json	-	shell	keep	r-shard-xact	a take stays within the durable issued bound of every shard writing its own log that its versions name (SHARD-v2 R60 §1 F1) [rtdb-shard, rtdb-fold-persisted, rtdb-format]	design	active
-verification/rtdb/shells/k12-refreeze-after-clear.json	-	shell	keep	r-shard-xact	E.9 K12 re-freezes after the member's own decision refuses [rtdb-shard, rtdb-writer, rtdb-fold-core]	design	active
+verification/rtdb/shells/issued-bounds.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/k12-refreeze-after-clear.json	-	shell	keep	r-shard-xact	E.9 K12 re-freezes after the member's own decision refuses [rtdb-writer, rtdb-fold-core]	design	active
 verification/rtdb/shells/keeper-certified-zones.json	-	shell	keep	r-w0-infra	the ASG keys and tags use subnet AZ IDs [rtdb-cell, rtdb-log, rtdb-deploy]	design	active
 verification/rtdb/shells/keeper-zone-issuance.json	-	shell	keep	r-w0-infra	the signed CSR supplies the zone claim before attestation and signing [rtdb-identity-aws, rtdb-identity]	design	active
 verification/rtdb/shells/keeper-zone-placement.json	-	shell	keep	r-w1-log-link	in-process keeper members carry regional AZ IDs [rtdb-log, rtdb-deploy]	design	active
-verification/rtdb/shells/kept-settlement.json	-	shell	keep	r-shard-xact	embedded reflection admits each ancestor's mask at the original erase time in family order [rtdb-shard, rtdb-fold-persisted, rtdb-tx, rtdb-embedded]	design	active
+verification/rtdb/shells/kept-settlement.json	-	shell	keep	r-shard-xact	embedded reflection admits each ancestor's mask at the original erase time in family order [rtdb-fold-persisted, rtdb-tx, rtdb-embedded]	design	active
 verification/rtdb/shells/kept-total-erasure.json	-	shell	keep	r-shard-xact	kept totals exclude every field covered by erasable units, including keys [rtdb-tx, rtdb-typed, rtdb-index, rtdb-adapter-api, rtdb-fold-persisted]	design	active
 verification/rtdb/shells/kept-versioned.json	-	shell	keep	r-w2-fold	a replace carry is versioned: the giver's partial is absorbed under the Place that moved it and the first carry under K2 is recorded, nothing deleted (SHARD-v2 R60 P1 K2, K-c) [rtdb-fold-persisted]	design	active
-verification/rtdb/shells/keyed-certified-history.json	-	shell	keep	r-shard-xact	the oldest keyed frontier bounds the R62 pin and the exact R79 basis [rtdb-shard]	design	active
+verification/rtdb/shells/keyed-certified-history.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/keyed-changes.json	-	shell	keep	r-shard-xact	the hosted predecessor binds declared keys from the captured deadline register (R74) [rtdb-fold-persisted, rtdb-tx, rtdb-embedded, rtdb-adapter-server, rtdb-typed, rtdb-writer, rtdb-index, rtdb-database]	design	active
 verification/rtdb/shells/keyed-merge-carriage.json	-	shell	keep	r-w2-fold	the merge checkpoint composes signed addresses from the same giver as its files [rtdb-fold-persisted]	design	active
 verification/rtdb/shells/keyed-placed-erasure.json	-	shell	keep	r-shard-xact	placed exact erasure routes carry the row cell, owner and marker admission at the erase version [rtdb-tx, rtdb-fold-persisted]	design	active
 verification/rtdb/shells/keyring-lease.json	-	shell	keep	r-w3-reclaim	the cached lease keeps its original expiry [rtdb-unit-store, rtdb-keys]	design	active
 verification/rtdb/shells/lazy-mask-per-unit.json	-	shell	keep	r-w2-fold	LF1 the committed prefix must cover the anchor closing position [rtdb-fold-persisted]	design	active
-verification/rtdb/shells/lease-vs-trim-race.json	-	shell	keep	r-shard-xact	the seated owner checks local retention before registering at Home (R107) [rtdb-shard, rtdb-shard-api]	design	active
+verification/rtdb/shells/lease-vs-trim-race.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/ledger-partition-follows-place.json	-	shell	keep	r-w2-fold	K7 the scoped publisher is the owner of the anchor at the grant predecessor [rtdb-fold-persisted]	design	active
 verification/rtdb/shells/lifecycle-receipts.json	-	shell	keep	eg-multi-route	hosted database lifecycle binds only a capability admitted on its pool [rtdb-cell, rtdb-adapter-server, rtdb-trust]	design	active
 verification/rtdb/shells/log-progress-coordinates.json	-	shell	keep	r-w1-log-link	log waiters take the applied and target LSN [rtdb-log, rtdb-writer, rtdb-database, rtdb-fold-persisted]	design	active
 verification/rtdb/shells/logkeeper-domain-issuance.json	-	shell	keep	r-w0-infra	only a data pool can receive the domain SAN [rtdb-identity-aws, rtdb-identity, rtdb-identity-issuer, rtdb-cell]	design	active
 verification/rtdb/shells/logkeeper-head-domains.json	-	shell	keep	r-w0-infra	head resources derive only from the registered domain [rtdb-deploy, rtdb-cell, rtdb-pool]	design	active
-verification/rtdb/shells/loss-batch-control-wire.json	-	shell	keep	r-shard-xact	The roster and outcomes open only as untimed placed Control [rtdb-tx, rtdb-format]	design	active
-verification/rtdb/shells/loss-batch-per-owner.json	-	shell	keep	r-shard-xact	An owner refusal is collected and the remaining seals are attempted [rtdb-shard]	design	active
-verification/rtdb/shells/loss-batch-roster.json	-	shell	keep	r-shard-xact	Live loss appends the roster before its gate bars any owner [rtdb-shard]	design	active
-verification/rtdb/shells/loss-preflight-after-home-failover.json	-	shell	keep	r-shard-xact	A checked floor admits loss using the original version bound and the joined time [rtdb-shard]	design	active
-verification/rtdb/shells/loss-preflight-waits-survivor-registration.json	-	shell	keep	r-shard-xact	Only owners of this loss with a durable current-epoch barrier are excused [rtdb-shard]	design	active
-verification/rtdb/shells/loss-quiesce-excludes-condemned.json	-	shell	keep	r-shard-xact	The loss quiescence waits on pre-cut grants only, including at the boundary [rtdb-shard]	design	active
-verification/rtdb/shells/loss-refutation-receipt.json	-	shell	keep	r-shard-xact	Keeper NotLost yields a refuted per-owner receipt [rtdb-shard]	design	active
-verification/rtdb/shells/loss-refuted-owner-held-evidence.json	-	shell	keep	r-shard-xact	The bar admits Held evidence without registering an owner seat [rtdb-shard]	design	active
-verification/rtdb/shells/loss-seal-requires-checked-head.json	-	shell	keep	r-shard-xact	Resume reads the named successor only from the checked physical head [rtdb-shard]	design	active
-verification/rtdb/shells/loss-settles-before-rest.json	-	shell	keep	r-shard-xact	Loss pauses new grants and starts lanes before preflight [rtdb-shard]	design	active
-verification/rtdb/shells/lost-copy.json	-	shell	keep	r-shard-xact	a refused copy is owed again at once at most IMMEDIATE_RETRIES times in a row [rtdb-shard]	design	active
-verification/rtdb/shells/lost-giver-fold-after-restored.json	-	shell	keep	r-shard-xact	home adopts a succeeded merge giver with an ordinary copied tail (R87 §2.7.4) [rtdb-shard, rtdb-tx]	design	active
-verification/rtdb/shells/lost-holder-unacked-coordinator-refuses.json	-	shell	keep	r-shard-xact	A durable FenceIntent marks unacknowledged holds under the Home lock [rtdb-shard]	design	active
-verification/rtdb/shells/lost-own.json	-	shell	keep	r-shard-xact	an unresolved lost append at or below a version blocks completeness through it [rtdb-shard]	design	active
-verification/rtdb/shells/lost-resolution.json	-	shell	keep	r-shard-xact	a reopen refuses a writer whose epochs are not current, and fences a shard other than home before it reads the stream's end [rtdb-shard]	design	active
+verification/rtdb/shells/loss-batch-control-wire.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/loss-batch-per-owner.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/loss-batch-roster.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/loss-preflight-after-home-failover.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/loss-preflight-waits-survivor-registration.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/loss-quiesce-excludes-condemned.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/loss-refutation-receipt.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/loss-refuted-owner-held-evidence.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/loss-seal-requires-checked-head.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/loss-settles-before-rest.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/lost-copy.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/lost-giver-fold-after-restored.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/lost-holder-unacked-coordinator-refuses.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/lost-own.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/lost-resolution.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/lost-roots.json	-	shell	keep	r-w3-reclaim	the loss witness requires a checked loss naming a successor [rtdb-log, rtdb-erasure, rtdb-unit-store, rtdb-reclaim]	design	active
-verification/rtdb/shells/mark-admission.json	-	shell	keep	r-shard-xact	home binds the epoch-free principal before asking for a Mark (R79 §3.6) [rtdb-shard, rtdb-shard-api, rtdb-database]	design	active
-verification/rtdb/shells/mark-below-pending-terminal.json	-	shell	keep	r-shard-xact	X.36 every holder whose terminal has not landed caps the certified cut one below its reserved terminal slot, including Home and fenced holders, and below v for a holder of unknown slots [rtdb-shard, rtdb-shard-proof, rtdb-fold-persisted]	design	active
+verification/rtdb/shells/mark-admission.json	-	shell	keep	r-shard-xact	home binds the epoch-free principal before asking for a Mark (R79 §3.6) [rtdb-database]	design	active
+verification/rtdb/shells/mark-below-pending-terminal.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/mark-compose-incremental-same-root.json	-	shell	keep	r-w2-fold	R105 a changed owner leaf replaces its hash while historical openings retain theirs [rtdb-fold-persisted, rtdb-history]	design	active
-verification/rtdb/shells/mark-fold-header.json	-	shell	keep	r-shard-xact	CONTROL appears only on Mark and Xact frames and commits to the record (R79 §3.1) [rtdb-writer, rtdb-tx, rtdb-shard]	design	active
-verification/rtdb/shells/mark-fold-inputs.json	-	shell	keep	r-shard-xact	a replay that folds a Restored marker names the marker's home log position as the fold's incarnation (R79 §6) [rtdb-shard, rtdb-tx, rtdb-history, rtdb-fold-persisted, rtdb-writer]	design	active
-verification/rtdb/shells/mark-fold-replay.json	-	shell	keep	r-shard-xact	every replay of home's log recomputes a Mark's fold and refuses a digest it does not compute (R79 §3.1, CR6) [rtdb-shard, rtdb-fold-persisted]	design	active
+verification/rtdb/shells/mark-fold-header.json	-	shell	keep	r-shard-xact	CONTROL appears only on Mark and Xact frames and commits to the record (R79 §3.1) [rtdb-writer, rtdb-tx]	design	active
+verification/rtdb/shells/mark-fold-inputs.json	-	shell	keep	r-shard-xact	a replay that folds a Restored marker names the marker's home log position as the fold's incarnation (R79 §6) [rtdb-tx, rtdb-history, rtdb-fold-persisted, rtdb-writer]	design	active
+verification/rtdb/shells/mark-fold-replay.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/mark-fold.json	-	shell	keep	r-w1-log-link	a range proof verifies only when the recomputed root is the committed root, the run lies inside the committed size and every proof hash is used (R79 §3.3) [rtdb-history]	design	active
-verification/rtdb/shells/mark-only-xact-discharged-never-held.json	-	shell	keep	r-shard-xact	A fenced Mark provides no digest [rtdb-shard]	design	active
-verification/rtdb/shells/mark-time-floor.json	-	shell	keep	r-w2-fold	a Mark carries the timed grant at its own cut, and a Mark certifying below its position carries and reserves none (R87 §2.3 R96, X.36.1) [rtdb-shard, rtdb-fold-persisted, rtdb-format]	design	active
+verification/rtdb/shells/mark-only-xact-discharged-never-held.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/mark-time-floor.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/member-account-control.json	-	shell	keep	eg-multi-route	the operator listener requires the same cell's control certificate [rtdb-cell, rtdb-identity]	design	active
 verification/rtdb/shells/member-account-issuer.json	-	shell	keep	r-w0-infra	every member issuance reads the current account and requires Open [rtdb-deploy, rtdb-identity-aws, rtdb-cell]	design	active
 verification/rtdb/shells/member-account-readback.json	-	shell	keep	r-w11-adapter	operator HTTP2 admits only both control pools in the same cell [rtdb-adapter-server, rtdb-cell, rtdb-identity]	design	active
 verification/rtdb/shells/member-network-ipv6.json	-	shell	keep	r-w0-infra	the transit contract validates only canonical IPv6 aggregates [rtdb-cell, rtdb-pool, rtdb-net, rtdb-deploy]	design	active
 verification/rtdb/shells/member-storage.json	-	shell	keep	r-w0-infra	storage membership is scoped to the cell OU [rtdb-cell, rtdb-identity-aws]	design	active
 verification/rtdb/shells/membership.json	-	shell	keep	eg-multi-route	a displaced agent plans no renewal write and active writes expect their own tag [rtdb-cell]	design	active
-verification/rtdb/shells/merge-drain-yields-to-fence.json	-	shell	keep	r-shard-xact	FIFO admission has a deadline even without an expiring erase ticket [rtdb-shard]	design	active
-verification/rtdb/shells/merge-fenced-at-adopted.json	-	shell	keep	r-shard-xact	build requires adoption before using a merge giver's fence (R79 CR2, certified fork design §5.N8-a) [rtdb-shard]	design	active
+verification/rtdb/shells/merge-drain-yields-to-fence.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/merge-fenced-at-adopted.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/merge-readmission.json	-	shell	keep	r-w2-fold	a fork starts a separate version line and persists it in the root [rtdb-fold-persisted, rtdb-fold-core, rtdb-tx]	design	active
-verification/rtdb/shells/merge-readmit-order.json	-	shell	keep	r-shard-xact	the own merge ends the giver only once home's catalog composed the merge (SHARD-v2 R60 P1) [rtdb-shard]	design	active
-verification/rtdb/shells/merged-back-erase-scoped.json	-	shell	keep	r-shard-xact	E.9 a placed erase stays scoped whether the owner has peers [rtdb-shard]	design	active
-verification/rtdb/shells/model-laws.json	-	shell	keep	r-shard-xact	V5' no owed copy or committed frame at or below a reported version lands after the report [rtdb-shard]	design	active
+verification/rtdb/shells/merge-readmit-order.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/merged-back-erase-scoped.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/model-laws.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/multi-replay.json	-	shell	keep	r-w6-tenure	a trimmed prefix needs a published root or a fork basis at its floor [rtdb-writer, rtdb-tx, rtdb-fold-persisted, rtdb-log, rtdb-history]	design	active
-verification/rtdb/shells/multiplexed-replay.json	-	shell	keep	r-shard-xact	a stream's index reads the frame's version from its own header and pushes it on its own stream [rtdb-tx, rtdb-shard]	design	active
-verification/rtdb/shells/n1-idle-floor.json	-	shell	keep	r-w1-log-link	A checked owner archive requests a checkpointed Beacon through the single-log queue or authenticated Mark-only route [rtdb-history, rtdb-writer, rtdb-shard, rtdb-fold-persisted, rtdb-log, rtdb-cell, rtdb-host, rtdb-adapter-server]	design	active
-verification/rtdb/shells/named-floor.json	-	shell	keep	r-shard-xact	no owner trims below an admitted named floor: a trim waits while its root's frontier lies above the lowest cursor a named hold the owner keeps (R76) [rtdb-shard, rtdb-writer, rtdb-erasure]	design	active
-verification/rtdb/shells/named-global-stream.json	-	shell	keep	eg-multi-holder	the placed subscription watches and pages the same Home reader (SHARD-v2 A13, R94) [rtdb-database, rtdb-shard, rtdb-fold-persisted]	design	active
-verification/rtdb/shells/no-place-owner.json	-	shell	keep	r-shard-xact	the owner of a row is asked by its cell (SHARD-v2 R57 §2) [rtdb-shard, rtdb-fold-persisted, rtdb-tx, rtdb-cell, rtdb-database, rtdb-host, rtdb-edge]	design	active
-verification/rtdb/shells/no-slotless-holder.json	-	shell	keep	r-shard-xact	R87 X.37.3 the one terminal at a fresh version is X.4's, of a held holder whose slots a fence released; no terminal is owed before the round folds, and a slotless holder under its live epoch is LOG_CORRUPTED [rtdb-shard]	design	active
-verification/rtdb/shells/one-placer.json	-	shell	keep	r-shard-xact	a typed row's cell is its place and its coordinate, from the one placer (SHARD-v2 R57 §1) [rtdb-tx, rtdb-value, rtdb-cell, rtdb-database, rtdb-shard, rtdb-crypto, rtdb-keys]	design	active
+verification/rtdb/shells/multiplexed-replay.json	-	shell	keep	r-shard-xact	a stream's index reads the frame's version from its own header and pushes it on its own stream [rtdb-tx]	design	active
+verification/rtdb/shells/n1-idle-floor.json	-	shell	keep	r-w1-log-link	A checked owner archive requests a checkpointed Beacon through the single-log queue or authenticated Mark-only route [rtdb-history, rtdb-writer, rtdb-fold-persisted, rtdb-log, rtdb-cell, rtdb-host, rtdb-adapter-server]	design	active
+verification/rtdb/shells/named-floor.json	-	shell	keep	r-shard-xact	no owner trims below an admitted named floor: a trim waits while its root's frontier lies above the lowest cursor a named hold the owner keeps (R76) [rtdb-writer, rtdb-erasure]	design	active
+verification/rtdb/shells/named-global-stream.json	-	shell	keep	eg-multi-holder	the placed subscription watches and pages the same Home reader (SHARD-v2 A13, R94) [rtdb-database, rtdb-fold-persisted]	design	active
+verification/rtdb/shells/no-place-owner.json	-	shell	keep	r-shard-xact	the owner of a row is asked by its cell (SHARD-v2 R57 §2) [rtdb-fold-persisted, rtdb-tx, rtdb-cell, rtdb-database, rtdb-host, rtdb-edge]	design	active
+verification/rtdb/shells/no-slotless-holder.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/one-placer.json	-	shell	keep	r-shard-xact	a typed row's cell is its place and its coordinate, from the one placer (SHARD-v2 R57 §1) [rtdb-tx, rtdb-value, rtdb-cell, rtdb-database, rtdb-crypto, rtdb-keys]	design	active
 verification/rtdb/shells/ordered-packs.json	-	shell	keep	r-w2-fold	tree verifies page length and digest before decoding [rtdb-fold-persisted, rtdb-format, rtdb-unit-store, rtdb-index]	design	active
 verification/rtdb/shells/ordered-tuple-key.json	-	shell	keep	r-shard-xact	an ordered tuple encodes the place and indexed values (R87 §5) [rtdb-typed]	design	active
-verification/rtdb/shells/own-wake.json	-	shell	keep	r-shard-xact	the wake takes each shard database over, then reads its stream by version above the listed root's frontier, with home's global records over the same versions [rtdb-shard, rtdb-tx]	design	active
-verification/rtdb/shells/owned-mask.json	-	shell	keep	r-w2-fold	composition step 1 narrows each file admitted before the Place to its cells less the moved ones (SHARD-v2 R60 P1 §3) [rtdb-fold-persisted, rtdb-shard, rtdb-maintenance, rtdb-writer, rtdb-tx]	design	active
-verification/rtdb/shells/owner-archive-passive.json	-	shell	keep	eg-multi-route	OP2 a placed archive opens only the retained terminal or passive confirmed head [rtdb-cell, rtdb-shard, rtdb-database, rtdb-adapter-server]	design	active
-verification/rtdb/shells/owner-catalog-maintenance.json	-	shell	keep	r-w5-compaction	a shard's job root is read under the shard's own catalog id, home's under the database's (SHARD-v2 §2, §5.1 K11) [rtdb-maintenance, rtdb-shard, rtdb-writer]	design	active
-verification/rtdb/shells/owner-census-fence.json	-	shell	keep	r-shard-xact	the owner reads the durable census fence in its append round, releasing rejected versions (R87 §2.1 M5a) [rtdb-shard]	design	active
-verification/rtdb/shells/owner-copy-reseal.json	-	shell	keep	r-shard-xact	a participant batch with a Copy or Held uses same-seat settlement (R87 SL prime, X1-D) [rtdb-shard]	design	active
-verification/rtdb/shells/owner-edep.json	-	shell	keep	r-w2-fold	R103 only a strictly greater stamp raises the owner register [rtdb-fold-persisted, rtdb-tx, rtdb-database, rtdb-shard, rtdb-adapter-server]	design	active
-verification/rtdb/shells/owner-family-admission.json	-	shell	keep	r-shard-xact	a fresh read admits every owner's state under the committed family mask it read once the owners were complete (SHARD-v2 R52) [rtdb-database, rtdb-shard, rtdb-session, rtdb-writer]	design	active
+verification/rtdb/shells/own-wake.json	-	shell	keep	r-shard-xact	the wake takes each shard database over, then reads its stream by version above the listed root's frontier, with home's global records over the same versions [rtdb-tx]	design	active
+verification/rtdb/shells/owned-mask.json	-	shell	keep	r-w2-fold	composition step 1 narrows each file admitted before the Place to its cells less the moved ones (SHARD-v2 R60 P1 §3) [rtdb-fold-persisted, rtdb-maintenance, rtdb-writer, rtdb-tx]	design	active
+verification/rtdb/shells/owner-archive-passive.json	-	shell	keep	eg-multi-route	OP2 a placed archive opens only the retained terminal or passive confirmed head [rtdb-cell, rtdb-database, rtdb-adapter-server]	design	active
+verification/rtdb/shells/owner-catalog-maintenance.json	-	shell	keep	r-w5-compaction	a shard's job root is read under the shard's own catalog id, home's under the database's (SHARD-v2 §2, §5.1 K11) [rtdb-maintenance, rtdb-writer]	design	active
+verification/rtdb/shells/owner-census-fence.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/owner-copy-reseal.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/owner-edep.json	-	shell	keep	r-w2-fold	R103 only a strictly greater stamp raises the owner register [rtdb-fold-persisted, rtdb-tx, rtdb-database, rtdb-adapter-server]	design	active
+verification/rtdb/shells/owner-family-admission.json	-	shell	keep	r-shard-xact	a fresh read admits every owner's state under the committed family mask it read once the owners were complete (SHARD-v2 R52) [rtdb-database, rtdb-session, rtdb-writer]	design	active
 verification/rtdb/shells/owner-feed-routed.json	-	shell	keep	r-w11-adapter	RX1 the authorized pool must equal the logical route [rtdb-adapter-server, RTDB release]	design	active
-verification/rtdb/shells/owner-idle-time-floor.json	-	shell	keep	r-shard-xact	R96 a quiet placed Home submits a time-floor Mark and live Changes keeps one selected backstop registration [rtdb-shard, rtdb-cell, rtdb-adapter-server]	design	active
-verification/rtdb/shells/owner-lease-install.json	-	shell	keep	r-shard-xact	The retention epoch records both placement and the installed writer epoch [rtdb-shard]	design	active
-verification/rtdb/shells/owner-loss-evidence-admission.json	-	shell	keep	r-shard-xact	The complete batch checks evidence before its first bar [rtdb-shard]	design	active
-verification/rtdb/shells/owner-loss-l8.json	-	shell	keep	r-shard-xact	a receiver whose giver was declared lost after the Place adopts with no tail, before it reads any giver log (SHARD-v2 R60 L8, S4) [rtdb-shard, rtdb-format, rtdb-tx]	design	active
-verification/rtdb/shells/owner-mask-fence.json	-	shell	keep	r-shard-xact	an owner's fence is the committed family mask read afresh through every ledger's masking mark, with the mark it was read at (SHARD-v2 R52, R53) [rtdb-shard, rtdb-database, rtdb-erasure, rtdb-fold-persisted, rtdb-cell, rtdb-unit-store, rtdb-value]	design	active
-verification/rtdb/shells/owner-page-ct.json	-	shell	keep	r-w11-adapter	OP3 an outstanding grant caps the archive at the sealed owner frame [rtdb-adapter-server, rtdb-shard]	design	active
-verification/rtdb/shells/owner-page-handoff.json	-	shell	keep	r-shard-placement	OP6 proves the scope owner under the placement at the page end [rtdb-shard-proof, rtdb-shard]	design	active
-verification/rtdb/shells/owner-page-mark.json	-	shell	keep	r-shard-xact	HC3 prime raises the sequencer floor to the maximum of the line and witnessed lower bound [rtdb-shard, rtdb-writer]	design	active
-verification/rtdb/shells/owner-page-routing.json	-	shell	keep	r-w11-adapter	OP1 the archive request carries its owner scope at tag 12 [rtdb-adapter-server, RTDB protobuf, rtdb-shard-proof]	design	active
-verification/rtdb/shells/owner-page-sealed-judge-time.json	-	shell	keep	r-shard-placement	R96-E opens judge time from the authenticated Mark header [rtdb-shard-proof, rtdb-history]	design	active
-verification/rtdb/shells/owner-page-time-three-valued.json	-	shell	keep	r-w11-adapter	OP4 absent evidence supplies no time [rtdb-shard, rtdb-shard-proof, RTDB protobuf, rtdb-adapter-api]	design	active
-verification/rtdb/shells/owner-pool-resolution.json	-	shell	keep	r-shard-xact	a shard database's log is where the hosted resolver says it lies under the logical database, never a sibling assumed in home's pool (rt-movedues 6993ff71c6) [rtdb-shard]	design	active
-verification/rtdb/shells/owner-read-lease-pins.json	-	shell	keep	r-shard-xact	The owner trim check refuses to advance past any local pin [rtdb-shard]	design	active
-verification/rtdb/shells/owner-root-floor.json	-	shell	keep	r-shard-xact	a history floor raise at N > 1 is clamped to the lowest durable root among the owners whose root does not cover it (SHARD-v2 R60 RC5) [rtdb-shard]	design	active
-verification/rtdb/shells/owner-scoped-reads.json	-	shell	keep	eg-multi-holder	a feed or read over places waits on the owners of those places over its window, and over no places on every shard (SHARD-v2 R58) [rtdb-database, rtdb-shard, rtdb-fold-persisted, rtdb-value]	design	active
-verification/rtdb/shells/owner-seal-archive.json	-	shell	keep	r-w6-tenure	certified archive ranges preserve physical endpoints [rtdb-writer, rtdb-shard, rtdb-unit-store]	design	active
-verification/rtdb/shells/owner-segments.json	-	shell	keep	r-shard-xact	an owner's seat sends no frame to a segment home has not registered (R79 §3.2, CR9) [rtdb-shard, rtdb-log, rtdb-fold-persisted]	design	active
-verification/rtdb/shells/owner-single-log.json	-	shell	keep	r-w11-adapter	SHARD-v2 §9 owner reads do not refuse never-placed databases [rtdb-adapter-server, rtdb-shard, rtdb-history, rtdb-adapter-api]	design	active
+verification/rtdb/shells/owner-idle-time-floor.json	-	shell	keep	r-shard-xact	R96 a quiet placed Home submits a time-floor Mark and live Changes keeps one selected backstop registration [rtdb-cell, rtdb-adapter-server]	design	active
+verification/rtdb/shells/owner-lease-install.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/owner-loss-evidence-admission.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/owner-loss-l8.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/owner-mask-fence.json	-	shell	keep	r-shard-xact	an owner's fence is the committed family mask read afresh through every ledger's masking mark, with the mark it was read at (SHARD-v2 R52, R53) [rtdb-database, rtdb-erasure, rtdb-fold-persisted, rtdb-cell, rtdb-unit-store, rtdb-value]	design	active
+verification/rtdb/shells/owner-page-ct.json	-	shell	keep	r-w11-adapter	OP3 an outstanding grant caps the archive at the sealed owner frame [rtdb-adapter-server]	design	active
+verification/rtdb/shells/owner-page-handoff.json	-	shell	keep	r-shard-placement	OP6 proves the scope owner under the placement at the page end [rtdb-shard-proof]	design	active
+verification/rtdb/shells/owner-page-mark.json	-	shell	keep	r-shard-xact	HC3 prime raises the sequencer floor to the maximum of the line and witnessed lower bound [rtdb-writer]	design	active
+verification/rtdb/shells/owner-page-routing.json	-	shell	keep	r-w11-adapter	OP1 the archive request carries its owner scope at tag 12 [rtdb-adapter-server, RTDB protobuf]	design	active
+verification/rtdb/shells/owner-page-sealed-judge-time.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/owner-page-time-three-valued.json	-	shell	keep	r-w11-adapter	OP4 absent evidence supplies no time [RTDB protobuf, rtdb-adapter-api]	design	active
+verification/rtdb/shells/owner-pool-resolution.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/owner-read-lease-pins.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/owner-root-floor.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/owner-scoped-reads.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/owner-seal-archive.json	-	shell	keep	r-w6-tenure	certified archive ranges preserve physical endpoints [rtdb-writer, rtdb-unit-store]	design	active
+verification/rtdb/shells/owner-segments.json	-	shell	keep	r-shard-xact	an owner's seat sends no frame to a segment home has not registered (R79 §3.2, CR9) [rtdb-log, rtdb-fold-persisted]	design	active
+verification/rtdb/shells/owner-single-log.json	-	shell	keep	r-w11-adapter	SHARD-v2 §9 owner reads do not refuse never-placed databases [rtdb-adapter-server, rtdb-history, rtdb-adapter-api]	design	active
 verification/rtdb/shells/page-successors.json	-	shell	keep	r-w3-reclaim	the collector and audit resolve a fresh view [rtdb-erasure, rtdb-writer, rtdb-fold-persisted, rtdb-keys, rtdb-maintenance, rtdb-unit-store, rtdb-blob]	design	active
 verification/rtdb/shells/page-values.json	-	shell	keep	r-w2-fold	the rebuilt block uses the original schema and both footer lengths [rtdb-format, rtdb-maintenance]	design	active
-verification/rtdb/shells/park-settles-home-holds.json	-	shell	keep	r-shard-xact	Park lets Home settle its work before resting the lane and publishing the park Mark [rtdb-shard]	design	active
-verification/rtdb/shells/partials-sum.json	-	shell	keep	r-w2-fold	no consumer reads one owner's own or absorbed text partial on its own: a share is read only through the sum over own and absorbed partials (SHARD-v2 R57 §3.1) [rtdb-fold-persisted, rtdb-tx, rtdb-shard, rtdb-database, rtdb-writer, rtdb-cell]	design	active
-verification/rtdb/shells/pending-dues-scope.json	-	shell	keep	r-shard-xact	a pending read reads only the owner its scope names, so one owner's pass neither waits for nor expires on another's (R78) [rtdb-shard, rtdb-adapter-server, rtdb-cell]	design	active
-verification/rtdb/shells/pin-floor.json	-	shell	keep	r-shard-xact	a flush's history floor never rises above the lowest pinned read's time (SHARD-v2 ix-interface 2) [rtdb-writer, rtdb-shard, rtdb-database, rtdb-fold-persisted, rtdb-tx]	design	active
-verification/rtdb/shells/place-census.json	-	shell	keep	r-shard-xact	every retained put contributes even when its table declares no indexes (R77) [rtdb-shard, rtdb-database, rtdb-typed, rtdb-embedded, rtdb-tx, rtdb-fold-persisted, rtdb-index, rtdb-writer]	design	active
+verification/rtdb/shells/park-settles-home-holds.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/partials-sum.json	-	shell	keep	r-w2-fold	no consumer reads one owner's own or absorbed text partial on its own: a share is read only through the sum over own and absorbed partials (SHARD-v2 R57 §3.1) [rtdb-fold-persisted, rtdb-tx, rtdb-database, rtdb-writer, rtdb-cell]	design	active
+verification/rtdb/shells/pending-dues-scope.json	-	shell	keep	r-shard-xact	a pending read reads only the owner its scope names, so one owner's pass neither waits for nor expires on another's (R78) [rtdb-adapter-server, rtdb-cell]	design	active
+verification/rtdb/shells/pin-floor.json	-	shell	keep	r-shard-xact	a flush's history floor never rises above the lowest pinned read's time (SHARD-v2 ix-interface 2) [rtdb-writer, rtdb-database, rtdb-fold-persisted, rtdb-tx]	design	active
+verification/rtdb/shells/place-census.json	-	shell	keep	r-shard-xact	every retained put contributes even when its table declares no indexes (R77) [rtdb-database, rtdb-typed, rtdb-embedded, rtdb-tx, rtdb-fold-persisted, rtdb-index, rtdb-writer]	design	active
 verification/rtdb/shells/placed-erase-receipt.json	-	shell	keep	r-w6-tenure	retirement uses the minimum timestamp for an elapsed deadline only [rtdb-writer, rtdb-database, rtdb-reclaim, rtdb-fold-persisted, rtdb-unit-store, rtdb-erasure]	design	active
-verification/rtdb/shells/placed-ever.json	-	shell	keep	r-shard-xact	Prepare waits for durable placement on its own family before the append [rtdb-shard, rtdb-unit-store]	design	active
-verification/rtdb/shells/placed-evidence-carrier.json	-	shell	keep	eg-multi-route	the carrier's one byte constructor frames the bytes without reading them (seam revision R, SHARD decision 1) [rtdb-cell, rtdb-log, rtdb-history, rtdb-shard-proof, rtdb-database, rtdb-writer, rtdb-shard]	design	active
-verification/rtdb/shells/placed-family-member-point.json	-	shell	keep	r-shard-xact	CU1 POINT proves every requested singleton at the member ceiling before dispatch [rtdb-shard, rtdb-database, rtdb-adapter-server, rtdb-tx, rtdb-typed]	design	active
-verification/rtdb/shells/placed-family-member-read.json	-	shell	keep	r-shard-xact	CU0-S selects the current tile at the fixed ceiling and reports every remaining certified tile [rtdb-shard, rtdb-database]	design	active
-verification/rtdb/shells/placed-feed-edep.json	-	shell	keep	eg-multi-holder	R103 a merged Changes page folds every admitted owner contribution [rtdb-database, rtdb-adapter-server]	design	active
-verification/rtdb/shells/placed-hold-spec.json	-	shell	keep	r-w2-fold	The Xact share and the owner Held both round-trip the exact spec [rtdb-format, rtdb-shard]	design	active
-verification/rtdb/shells/placed-membership-narrowing.json	-	shell	keep	r-shard-xact	only a selector with neither places nor a membership group reads the whole data table; an indexed selector opens its group's owners and its admitted members' (ix-placeset a88ca2c04f, SHARD-v2 R41/R43) [rtdb-shard]	design	active
+verification/rtdb/shells/placed-ever.json	-	shell	keep	r-shard-xact	Prepare waits for durable placement on its own family before the append [rtdb-unit-store]	design	active
+verification/rtdb/shells/placed-evidence-carrier.json	-	shell	keep	eg-multi-route	the carrier's one byte constructor frames the bytes without reading them (seam revision R, SHARD decision 1) [rtdb-cell, rtdb-log, rtdb-history, rtdb-database, rtdb-writer]	design	active
+verification/rtdb/shells/placed-family-member-point.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/placed-family-member-read.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/placed-feed-edep.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/placed-hold-spec.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/placed-membership-narrowing.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/placed-only-descriptors-frozen.json	-	shell	keep	r-w2-fold	Placed-only protobuf descriptors preserve their declared identities [rtdb-fold-persisted, rtdb-history, rtdb-format, rtdb-tx]	design	active
-verification/rtdb/shells/placed-publication-edep.json	-	shell	keep	r-w6-tenure	R103 the writer sends the checked stamp with its placed publication [rtdb-writer, rtdb-shard]	design	active
-verification/rtdb/shells/placed-reaction-lane.json	-	shell	keep	r-shard-xact	sampled deadline roots bracket one verified cut and use its adopted owner databases [rtdb-shard]	design	active
-verification/rtdb/shells/placed-registered-roots.json	-	shell	keep	r-shard-xact	Home registers its root before publication and promotes it after append [rtdb-shard]	design	active
-verification/rtdb/shells/placed-row-keys.json	-	shell	keep	r-shard-xact	the buffer keys a row under the class it declares, else its base's [rtdb-tx, rtdb-resolve, rtdb-fold-persisted, rtdb-shard, rtdb-session, rtdb-value]	design	active
-verification/rtdb/shells/placed-stage-binding.json	-	shell	keep	r-shard-xact	Placed Stage carries only its sealed proposals through both ordered attempts [rtdb-shard, rtdb-tx, rtdb-writer, rtdb-adapter-server]	design	active
+verification/rtdb/shells/placed-publication-edep.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/placed-reaction-lane.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/placed-registered-roots.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/placed-row-keys.json	-	shell	keep	r-shard-xact	the buffer keys a row under the class it declares, else its base's [rtdb-tx, rtdb-resolve, rtdb-fold-persisted, rtdb-session, rtdb-value]	design	active
+verification/rtdb/shells/placed-stage-binding.json	-	shell	keep	r-shard-xact	Placed Stage carries only its sealed proposals through both ordered attempts [rtdb-tx, rtdb-writer, rtdb-adapter-server]	design	active
 verification/rtdb/shells/placed-typed-reads.json	-	shell	keep	r-shard-xact	unlimited typed seeks resolve a bounded live prefix at a time (R75) [rtdb-typed, rtdb-fold-persisted, rtdb-database, rtdb-embedded, rtdb-adapter-server]	design	active
-verification/rtdb/shells/placement-drain.json	-	shell	keep	r-shard-xact	A20-P a Place or Stream arm includes the receiver, every giver and Home [rtdb-shard]	design	active
-verification/rtdb/shells/pool-due-move.json	-	shell	keep	eg-multi-route	a parked move independently authenticates an Anchor at its floor [rtdb-cell, rtdb-shard, rtdb-writer, rtdb-log, rtdb-fold-persisted]	design	active
-verification/rtdb/shells/pool-feed.json	-	shell	keep	r-w11-adapter	only committed data frames contribute a placed batch time [rtdb-adapter-server, rtdb-cell, rtdb-shard-proof, rtdb-host]	design	active
+verification/rtdb/shells/placement-drain.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/pool-due-move.json	-	shell	keep	eg-multi-route	a parked move independently authenticates an Anchor at its floor [rtdb-cell, rtdb-writer, rtdb-log, rtdb-fold-persisted]	design	active
+verification/rtdb/shells/pool-feed.json	-	shell	keep	r-w11-adapter	only committed data frames contribute a placed batch time [rtdb-adapter-server, rtdb-cell, rtdb-host]	design	active
 verification/rtdb/shells/predicate-erasure.json	-	shell	keep	r-w2-fold	root resolution visits the newest and every registered root [rtdb-fold-persisted, rtdb-fold-core, rtdb-erasure, rtdb-value, rtdb-database, rtdb-writer, rtdb-history, rtdb-host, rtdb-log]	design	active
 verification/rtdb/shells/prepared-execution.json	-	shell	keep	r-shard-xact	prepared rows bind and resolve settings before the execution context starts [rtdb-session]	design	active
-verification/rtdb/shells/primary-row-page.json	-	shell	keep	r-shard-xact	a Rows window cannot materialize beyond the limit plus one block [rtdb-typed, rtdb-database, rtdb-fold-persisted, rtdb-embedded, rtdb-shard]	design	active
+verification/rtdb/shells/primary-row-page.json	-	shell	keep	r-shard-xact	a Rows window cannot materialize beyond the limit plus one block [rtdb-typed, rtdb-database, rtdb-fold-persisted, rtdb-embedded]	design	active
 verification/rtdb/shells/publication-pages.json	-	shell	keep	r-w11-adapter	publication pages use the same ordered receipt and bind its request [rtdb-adapter-server, rtdb-adapter-api]	design	active
-verification/rtdb/shells/purge-frontier.json	-	shell	keep	r-w3-reclaim	re-purge carries the inherited catalog's explicit physical position [rtdb-erasure, rtdb-shard, rtdb-fold-persisted, rtdb-cell, rtdb-writer]	design	active
+verification/rtdb/shells/purge-frontier.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/purge-receipt.json	-	shell	keep	r-w3-reclaim	a receipt is attributed the erase's own position and each later one whose erase closes every unit it closes (SHARD-v2 R53) [rtdb-erasure, rtdb-database, rtdb-adapter-api, rtdb-cell, rtdb-writer]	design	active
 verification/rtdb/shells/queries-filter.json	-	shell	keep	r-w4-query	a plain query filters a hidden winning version [rtdb-value, rtdb-query-scan, rtdb-query]	design	active
-verification/rtdb/shells/quota-backstop.json	-	shell	keep	r-w1-log-link	the backstop admits a cell quota at or above U and refuses one below it with quota-below-unpublished (SHARD-v2 R59, the Logkeeper backstop) [rtdb-log, rtdb-writer, rtdb-shard, rtdb-host, rtdb-deploy, rtdb-cell, rtdb-adapter-server, rtdb-tx]	design	active
-verification/rtdb/shells/r60-birth.json	-	shell	keep	r-shard-xact	a fork needs each owner's root at the fork's version or the owner's last adopted Place, whichever is later (SHARD-v2 R60 P1 §4) [rtdb-shard, rtdb-writer, rtdb-fold-persisted, rtdb-tx]	design	active
-verification/rtdb/shells/r60-dprime.json	-	shell	keep	r-shard-xact	the retired-database pass disposes of a merged giver only once P2′ holds over it, on v_m⁺ home's line answers (SHARD-v2 R60 P1 §4) [rtdb-shard, rtdb-fold-persisted, rtdb-writer, rtdb-tx, rtdb-cell, rtdb-erasure, rtdb-unit-store]	design	active
-verification/rtdb/shells/r60-fork-paths.json	-	shell	keep	r-shard-xact	a catalog-admitted pre-Place fork finds the signed Home anchor at its cut [rtdb-shard, rtdb-writer]	design	active
-verification/rtdb/shells/r79-applied.json	-	shell	keep	r-shard-xact	conformance checks the neutral owner of the verified opening [rtdb-shard, rtdb-shard-proof, rtdb-conformance, rtdb-adapter-server, rtdb-adapter-api, rtdb-database]	design	active
-verification/rtdb/shells/r79-certified-fork.json	-	shell	keep	r-w11-adapter	a catalog-admitted pre-Place fork finds the signed Home anchor at its cut [rtdb-adapter-server, rtdb-shard, rtdb-cell, rtdb-writer]	design	active
-verification/rtdb/shells/r79-lineage-head.json	-	shell	keep	r-shard-xact	the fold retains its first Mark after Place independently of the newest judge (R79 §3.5) [rtdb-shard, rtdb-shard-proof, rtdb-fold-persisted, rtdb-log, rtdb-cell, rtdb-adapter-api]	design	active
-verification/rtdb/shells/r79-restore-certificate.json	-	shell	keep	r-w11-adapter	a placed restore or owner loss opens all owners in a Mark through its marker (R79 §3.5, §6) [rtdb-shard, rtdb-cell, rtdb-adapter-api, rtdb-shard-proof, rtdb-adapter-server]	design	active
-verification/rtdb/shells/r88-split-seat.json	-	shell	keep	r-shard-xact	a split receiver pool shares the source storage domain and class and is Open [rtdb-shard, rtdb-cell, rtdb-host]	design	active
-verification/rtdb/shells/r97-shard-anchor.json	-	shell	keep	r-w2-fold	R97 scoped erases take bound anchor keys from typed admission [rtdb-fold-persisted, rtdb-shard, rtdb-format, rtdb-tx, rtdb-shard-api, rtdb-value]	design	active
-verification/rtdb/shells/reaction-custody.json	-	shell	keep	r-shard-xact	an owner's append projects each frame's own share against the enrollments its custody root holds at that frame's record offset (SHARD-v2 R73) [rtdb-shard, rtdb-writer, rtdb-cell, rtdb-history, rtdb-typed, rtdb-fold-persisted, rtdb-shard-api]	design	active
+verification/rtdb/shells/quota-backstop.json	-	shell	keep	r-w1-log-link	the backstop admits a cell quota at or above U and refuses one below it with quota-below-unpublished (SHARD-v2 R59, the Logkeeper backstop) [rtdb-log, rtdb-writer, rtdb-host, rtdb-deploy, rtdb-cell, rtdb-adapter-server, rtdb-tx]	design	active
+verification/rtdb/shells/r60-birth.json	-	shell	keep	r-shard-xact	a fork needs each owner's root at the fork's version or the owner's last adopted Place, whichever is later (SHARD-v2 R60 P1 §4) [rtdb-writer, rtdb-fold-persisted, rtdb-tx]	design	active
+verification/rtdb/shells/r60-dprime.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/r60-fork-paths.json	-	shell	keep	r-shard-xact	a catalog-admitted pre-Place fork finds the signed Home anchor at its cut [rtdb-writer]	design	active
+verification/rtdb/shells/r79-applied.json	-	shell	keep	r-shard-xact	conformance checks the neutral owner of the verified opening [rtdb-conformance, rtdb-adapter-server, rtdb-adapter-api, rtdb-database]	design	active
+verification/rtdb/shells/r79-certified-fork.json	-	shell	keep	r-w11-adapter	a catalog-admitted pre-Place fork finds the signed Home anchor at its cut [rtdb-adapter-server, rtdb-cell, rtdb-writer]	design	active
+verification/rtdb/shells/r79-lineage-head.json	-	shell	keep	r-shard-xact	the fold retains its first Mark after Place independently of the newest judge (R79 §3.5) [rtdb-fold-persisted, rtdb-log, rtdb-cell, rtdb-adapter-api]	design	active
+verification/rtdb/shells/r79-restore-certificate.json	-	shell	keep	r-w11-adapter	a placed restore or owner loss opens all owners in a Mark through its marker (R79 §3.5, §6) [rtdb-cell, rtdb-adapter-api, rtdb-adapter-server]	design	active
+verification/rtdb/shells/r88-split-seat.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/r97-shard-anchor.json	-	shell	keep	r-w2-fold	R97 scoped erases take bound anchor keys from typed admission [rtdb-fold-persisted, rtdb-format, rtdb-tx, rtdb-value]	design	active
+verification/rtdb/shells/reaction-custody.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/read-consistency.json	-	shell	keep	r-w11-adapter	indexed Changes captures registry dependencies and the distinct row selection separately [rtdb-adapter-server, rtdb-typed, rtdb-database, rtdb-adapter-api, rtdb-tx, rtdb-index, rtdb-cell, rtdb-writer]	design	active
-verification/rtdb/shells/read-lease.json	-	shell	keep	r-shard-xact	a selected owner below the retained floor is refused before a lease is installed (SHARD-v2 R1, A13) [rtdb-shard, rtdb-shard-api]	design	active
-verification/rtdb/shells/read-only-participant.json	-	shell	keep	r-shard-xact	a cross-shard transaction names as participants only the shards owning a cell it writes, never one it only reads [rtdb-shard, rtdb-tx]	design	active
+verification/rtdb/shells/read-lease.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/read-only-participant.json	-	shell	keep	r-shard-xact	a cross-shard transaction names as participants only the shards owning a cell it writes, never one it only reads [rtdb-tx]	design	active
 verification/rtdb/shells/read-reply-edep.json	-	shell	keep	r-w11-adapter	R103 both live refusal exits carry examined evidence [rtdb-adapter-server, rtdb-database, rtdb-embedded, RTDB protobuf]	design	active
-verification/rtdb/shells/reader-epoch.json	-	shell	keep	r-shard-xact	a shard reader holds no epoch of its own, only its writer's progress [rtdb-shard]	design	active
-verification/rtdb/shells/reader-refuses-below-cutover-floor.json	-	shell	keep	r-shard-xact	Exact retained cuts honor the checked marker while its floor is being published [rtdb-shard, rtdb-writer, rtdb-fold-persisted, rtdb-cell]	design	active
-verification/rtdb/shells/receipt-handoff.json	-	shell	keep	r-shard-xact	retaining_places marks the receipt elsewhere iff the applying shard does not own the anchor's first cell, keeping an earlier mark [rtdb-tx, rtdb-shard]	design	active
-verification/rtdb/shells/receiver-placed.json	-	shell	keep	r-shard-xact	a receiver's deadline slots are carried only once the Place that names its shard is durable and folded (SHARD-v2 §2) [rtdb-shard, rtdb-fold-persisted]	design	active
+verification/rtdb/shells/reader-epoch.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/reader-refuses-below-cutover-floor.json	-	shell	keep	r-shard-xact	Exact retained cuts honor the checked marker while its floor is being published [rtdb-writer, rtdb-fold-persisted, rtdb-cell]	design	active
+verification/rtdb/shells/receipt-handoff.json	-	shell	keep	r-shard-xact	retaining_places marks the receipt elsewhere iff the applying shard does not own the anchor's first cell, keeping an earlier mark [rtdb-tx]	design	active
+verification/rtdb/shells/receiver-placed.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/reclaim-kernel-step.json	-	shell	keep	r-w3-reclaim	removal_step keeps in order and deletes only with nothing holding the object [rtdb-reclaim]	design	active
 verification/rtdb/shells/reclaim-wiring.json	-	shell	keep	r-w3-reclaim	no production erasure code constructs Known coverage from a literal [rtdb-erasure, rtdb-log]	design	active
-verification/rtdb/shells/recovered-xact-hold.json	-	shell	keep	r-shard-xact	Recovery retains the original durable hold with its authenticated slot [rtdb-shard]	design	active
-verification/rtdb/shells/refreeze-after-clear.json	-	shell	keep	r-shard-xact	E.9 each freeze retry key covers its attempt [rtdb-shard, rtdb-tx]	design	active
-verification/rtdb/shells/refused-holes.json	-	shell	keep	r-shard-xact	a landed frame passes every outstanding version of its stream at or below it and becomes the stream's last [rtdb-shard]	design	active
+verification/rtdb/shells/recovered-xact-hold.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/refreeze-after-clear.json	-	shell	keep	r-shard-xact	E.9 each freeze retry key covers its attempt [rtdb-tx]	design	active
+verification/rtdb/shells/refused-holes.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/registered-retained-roots.json	-	shell	keep	r-w2-fold	registered catalog identity stays on the beacon's physical line [rtdb-fold-persisted, rtdb-writer, rtdb-cell, rtdb-tx, rtdb-erasure, rtdb-embedded]	design	active
-verification/rtdb/shells/registry-discovery-edep.json	-	shell	keep	r-w11-adapter	R103 a refused live witness carries the report of its own discovery [rtdb-adapter-server, rtdb-shard, rtdb-typed]	design	active
-verification/rtdb/shells/remote-port.json	-	shell	keep	r-shard-xact	a grant is answered from home's memo under its call key [rtdb-shard, rtdb-host, rtdb-shard-api, rtdb-cell, rtdb-writer]	design	active
-verification/rtdb/shells/replica-restore.json	-	shell	keep	r-w2-fold	apply_global folds at home's version and time and puts the shard's own cut back [rtdb-fold-persisted, rtdb-shard, rtdb-tx, rtdb-writer]	design	active
-verification/rtdb/shells/reseat-lease-wait.json	-	shell	keep	r-shard-xact	The predecessor TTL is thirty seconds [rtdb-shard]	design	active
-verification/rtdb/shells/reservation-order.json	-	shell	keep	r-shard-xact	a fresh single-log grant reads its own database policy after deciding replay [rtdb-shard, rtdb-writer, rtdb-adapter-server, rtdb-shard-api, rtdb-typed, rtdb-fold-persisted, rtdb-tx, rtdb-database, rtdb-value, rtdb-cell, rtdb-format]	design	active
-verification/rtdb/shells/reserved-holder-protocol.json	-	shell	keep	r-shard-xact	R87 X.19 X1-D a reserved holder acknowledges only by its durable Held, and a barred holder's late Held acknowledges nothing [rtdb-shard]	design	active
-verification/rtdb/shells/rest-quiesce-bounded.json	-	shell	keep	r-shard-xact	The coordinator bounds the existing Xact wait at X8 [rtdb-shard]	design	active
-verification/rtdb/shells/rest-quiesce-completes-acked-xact.json	-	shell	keep	r-shard-xact	Halt closes client intake while obligation delivery remains enabled [rtdb-shard]	design	active
-verification/rtdb/shells/restorable-floor.json	-	shell	keep	r-w3-reclaim	the signed version of every history boundary is checked for undo [rtdb-log, rtdb-writer, rtdb-erasure, rtdb-cell, rtdb-shard, rtdb-unit-store, rtdb-reclaim, rtdb-tx]	design	active
+verification/rtdb/shells/registry-discovery-edep.json	-	shell	keep	r-w11-adapter	R103 a refused live witness carries the report of its own discovery [rtdb-adapter-server, rtdb-typed]	design	active
+verification/rtdb/shells/remote-port.json	-	shell	keep	r-shard-xact	a grant is answered from home's memo under its call key [rtdb-host, rtdb-cell, rtdb-writer]	design	active
+verification/rtdb/shells/replica-restore.json	-	shell	keep	r-w2-fold	apply_global folds at home's version and time and puts the shard's own cut back [rtdb-fold-persisted, rtdb-tx, rtdb-writer]	design	active
+verification/rtdb/shells/reseat-lease-wait.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/reservation-order.json	-	shell	keep	r-shard-xact	a fresh single-log grant reads its own database policy after deciding replay [rtdb-writer, rtdb-adapter-server, rtdb-typed, rtdb-fold-persisted, rtdb-tx, rtdb-database, rtdb-value, rtdb-cell, rtdb-format]	design	active
+verification/rtdb/shells/reserved-holder-protocol.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/rest-quiesce-bounded.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/rest-quiesce-completes-acked-xact.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/restorable-floor.json	-	shell	keep	r-w3-reclaim	the signed version of every history boundary is checked for undo [rtdb-log, rtdb-writer, rtdb-erasure, rtdb-cell, rtdb-unit-store, rtdb-reclaim, rtdb-tx]	design	active
 verification/rtdb/shells/restore-chain.json	-	shell	keep	r-w1-log-link	a restore marker verifies the seal then the commitment of its frame arm [rtdb-log, rtdb-adapter-server, rtdb-cell]	design	active
-verification/rtdb/shells/restore-fork-cut-t-regression.json	-	shell	keep	r-w2-fold	CUT-T restore judges the folded head's cut and passes the restore cap through [rtdb-fold-persisted, rtdb-shard]	design	active
+verification/rtdb/shells/restore-fork-cut-t-regression.json	-	shell	keep	r-w2-fold	CUT-T restore judges the folded head's cut and passes the restore cap through [rtdb-fold-persisted]	design	active
 verification/rtdb/shells/restore-mark-versions.json	-	shell	keep	eg-multi-route	a restore marker verifies the seal then the commitment of its frame arm [rtdb-cell, rtdb-log, rtdb-adapter-server]	design	active
 verification/rtdb/shells/restore-receipt-coordinates.json	-	shell	keep	eg-multi-route	restore source admission propagates the interpreter refusal before matching the cut [rtdb-cell, rtdb-tx, rtdb-writer, rtdb-adapter-server]	design	active
-verification/rtdb/shells/restore-scales.json	-	shell	keep	r-w6-tenure	awake restore does not compare the head version with the catalog LSN [rtdb-writer, rtdb-cell, rtdb-fold-persisted, rtdb-tx, rtdb-shard, rtdb-unit-store, rtdb-history, rtdb-log]	design	active
-verification/rtdb/shells/restore-settles-holders-before-rest.json	-	shell	keep	r-shard-xact	Keyed settlement includes Home and every independent owner [rtdb-shard]	design	active
+verification/rtdb/shells/restore-scales.json	-	shell	keep	r-w6-tenure	awake restore does not compare the head version with the catalog LSN [rtdb-writer, rtdb-cell, rtdb-fold-persisted, rtdb-tx, rtdb-unit-store, rtdb-history, rtdb-log]	design	active
+verification/rtdb/shells/restore-settles-holders-before-rest.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/resumable-tokens.json	-	shell	keep	r-w11-adapter	cell continuations admit the maximum register key width (R83) [rtdb-adapter-server, rtdb-cell]	design	active
-verification/rtdb/shells/resumed-home-relearns-slots.json	-	shell	keep	r-shard-xact	R87 X.37.2 a resumed home grants nothing until every owner answered and the round's answers are folded [rtdb-shard]	design	active
-verification/rtdb/shells/retain-giver-batch-times-before-floor.json	-	shell	keep	r-shard-xact	A post-cutover giver retains its batch times while the checked floor precedes its Place [rtdb-shard]	design	active
+verification/rtdb/shells/resumed-home-relearns-slots.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/retain-giver-batch-times-before-floor.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/retained-root-after-purge.json	-	shell	keep	r-w2-fold	validation follows the provisional pin and precedes its admission [rtdb-fold-persisted, rtdb-unit-store]	design	active
-verification/rtdb/shells/retired-grant-ask-field.json	-	shell	keep	r-w11-adapter	GrantAsk reserves both the old name and tag 13 [rtdb-shard-api]	design	active
-verification/rtdb/shells/retired-history.json	-	shell	keep	r-shard-xact	a giver is carried only when it owns nothing, a merge retired its database and every Place that took cells from it reached an adopting receiver (fd-cursor 9de1b204a9, SHARD-v2 R61) [rtdb-shard]	design	active
+verification/rtdb/shells/retired-grant-ask-field.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/retired-history.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/retirement-gate.json	-	shell	keep	r-w2-fold	only the checked constructor can issue retirement authority [rtdb-fold-persisted, rtdb-cell, rtdb-erasure]	design	active
 verification/rtdb/shells/reverse-birth.json	-	shell	keep	r-w3-reclaim	a sharing probe uses the birth catalog and historical erasure successors [rtdb-erasure, rtdb-unit-store, rtdb-reclaim, rtdb-writer, rtdb-log, rtdb-fold-persisted]	design	active
-verification/rtdb/shells/root-chain.json	-	shell	keep	r-shard-xact	only a group closing with a RootPublish after other records is rooted [rtdb-shard, rtdb-writer]	design	active
-verification/rtdb/shells/root-of-roots-retirement.json	-	shell	keep	r-shard-xact	a root of roots records what it retires before its RootPublish is appended (SHARD-v2 §2, K11) [rtdb-shard, rtdb-fold-persisted]	design	active
-verification/rtdb/shells/root-publication-exclusive.json	-	shell	keep	r-w6-tenure	HG6 every mask publication adds its own Publishing instance and settles the issuer's subtree before the mark (§2.10-H.16.1) [rtdb-writer, rtdb-unit-store, rtdb-shard]	design	active
+verification/rtdb/shells/root-chain.json	-	shell	keep	r-shard-xact	only a group closing with a RootPublish after other records is rooted [rtdb-writer]	design	active
+verification/rtdb/shells/root-of-roots-retirement.json	-	shell	keep	r-shard-xact	a root of roots records what it retires before its RootPublish is appended (SHARD-v2 §2, K11) [rtdb-fold-persisted]	design	active
+verification/rtdb/shells/root-publication-exclusive.json	-	shell	keep	r-w6-tenure	HG6 every mask publication adds its own Publishing instance and settles the issuer's subtree before the mark (§2.10-H.16.1) [rtdb-writer, rtdb-unit-store]	design	active
 verification/rtdb/shells/root-ranking-coordinates.json	-	shell	keep	r-w3-reclaim	root ranking admits the published version frontier with the physical root coordinates [rtdb-erasure, rtdb-reclaim]	design	active
-verification/rtdb/shells/root-sketches.json	-	shell	keep	r-shard-xact	a shard's flush folds its publications into the head it planned them at [rtdb-shard, rtdb-writer]	design	active
+verification/rtdb/shells/root-sketches.json	-	shell	keep	r-shard-xact	a shard's flush folds its publications into the head it planned them at [rtdb-writer]	design	active
 verification/rtdb/shells/route-journal.json	-	shell	keep	eg-multi-route	the named incarnation orders the same observed restore marker below the durable birth generation [rtdb-cell, rtdb-adapter-server]	design	active
 verification/rtdb/shells/row-addresses.json	-	shell	keep	r-w2-fold	a local slot carries only its table and receipt [rtdb-fold-persisted, rtdb-tx]	design	active
 verification/rtdb/shells/row-deadline-head.json	-	shell	keep	r-shard-xact	a custody duty's rows use its placed key and have no lifetime (R63) [rtdb-typed, rtdb-log, rtdb-embedded, rtdb-adapter-api, rtdb-history, rtdb-writer, rtdb-fold-persisted, rtdb-adapter-server, rtdb-cell]	design	active
 verification/rtdb/shells/row-deadline-move.json	-	shell	keep	eg-multi-route	a parked move independently authenticates an Anchor at its floor [rtdb-cell, rtdb-log, rtdb-fold-persisted]	design	active
 verification/rtdb/shells/row-expiry.json	-	shell	keep	r-shard-xact	an arm with no writes or results validates at the predecessor [rtdb-typed, rtdb-tx, rtdb-adapter-server, rtdb-database]	design	active
 verification/rtdb/shells/row-lifetime.json	-	shell	keep	r-shard-xact	a deadline is armed only on a row live at the commit in the batch's own overlay [rtdb-typed, rtdb-adapter-server]	design	active
-verification/rtdb/shells/row-settle.json	-	shell	keep	r-shard-xact	a participant's copy and a coordinator's Xact settle the share they carry, which holds the rows their shard owns alone (SHARD-v2 R12) [rtdb-shard, rtdb-tx, rtdb-writer]	design	active
+verification/rtdb/shells/row-settle.json	-	shell	keep	r-shard-xact	a participant's copy and a coordinator's Xact settle the share they carry, which holds the rows their shard owns alone (SHARD-v2 R12) [rtdb-tx, rtdb-writer]	design	active
+verification/rtdb/shells/s3e-typed-refusals.json	-	shell	keep	s3e	Typed refusals before runtime use, log replay, due claims and public wire decode	S3-R9	active
 verification/rtdb/shells/same-plan-other-coordinator-refused.json	-	shell	keep	r-w2-fold	E.9 only the same coordinator may replace its old attempt [rtdb-format, rtdb-tx]	design	active
 verification/rtdb/shells/saturating-adds.json	-	shell	keep	r-shard-xact	a counter created from zero starts with its supplied erasure units [rtdb-typed, rtdb-tx, rtdb-adapter-server]	design	active
-verification/rtdb/shells/scan-page-window-proof.json	-	shell	keep	r-w1-log-link	R105 every scan proof starts at the covered boundary and stays within the requested cells [rtdb-history, rtdb-shard]	design	active
+verification/rtdb/shells/scan-page-window-proof.json	-	shell	keep	r-w1-log-link	R105 every scan proof starts at the covered boundary and stays within the requested cells [rtdb-history]	design	active
 verification/rtdb/shells/scan.json	-	shell	keep	r-w2-fold	a captured database is masked by the erasures its admission admits [rtdb-fold-persisted, rtdb-query-scan]	design	active
-verification/rtdb/shells/scope-compaction-erase.json	-	shell	keep	r-shard-xact	SJ1 selects the named erase from the owner's uncompacted anchors [rtdb-shard, rtdb-tx]	design	active
-verification/rtdb/shells/scope-due-pending-purge.json	-	shell	keep	eg-multi-route	a missing or unreadable purge receipt waits before Home wakes [rtdb-cell]	design	active
-verification/rtdb/shells/scope-due-reseat.json	-	shell	keep	r-shard-xact	SJ2 the receiver arms its folded scope jobs before Adopted [rtdb-shard]	design	active
-verification/rtdb/shells/scope-mail-deleted.json	-	shell	keep	eg-multi-route	D4 retired scope mail has no Rust entry point [rtdb-cell, RTDB Rust workspace, rtdb-shard-api]	design	active
-verification/rtdb/shells/scope-rearm-on-settlement-input.json	-	shell	keep	eg-multi-route	SJ5 a durable receipt read precedes advancing existing due keys [rtdb-cell, rtdb-erasure]	design	active
-verification/rtdb/shells/scope-remote.json	-	shell	keep	eg-multi-route	SJ4 the seated owner folds its durable prefix before running a job [rtdb-cell, rtdb-shard]	design	active
-verification/rtdb/shells/scope-root-settlement.json	-	shell	keep	r-shard-xact	SJ6 the clean decision checks the home listed catalog after the owner head [rtdb-shard, rtdb-cell]	design	active
-verification/rtdb/shells/scoped-cursor-floor.json	-	shell	keep	r-shard-xact	Owner floors include each live cursor copy judged at the owner's keeper bound [rtdb-shard]	design	active
+verification/rtdb/shells/scope-compaction-erase.json	-	shell	keep	r-shard-xact	SJ1 selects the named erase from the owner's uncompacted anchors [rtdb-tx]	design	active
+verification/rtdb/shells/scope-due-pending-purge.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/scope-due-reseat.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/scope-mail-deleted.json	-	shell	keep	eg-multi-route	D4 retired scope mail has no Rust entry point [rtdb-cell, RTDB Rust workspace]	design	active
+verification/rtdb/shells/scope-rearm-on-settlement-input.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/scope-remote.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/scope-root-settlement.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/scoped-cursor-floor.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/scoped-delivery.json	-	shell	keep	eg-multi-route	a declared loss derives its quiet window from the keepers' required limits [rtdb-cell, rtdb-log, rtdb-writer, rtdb-adapter-server]	design	active
 verification/rtdb/shells/scoped-erase-publication.json	-	shell	keep	r-w6-tenure	recovery starts with the live mark and the installed grants [rtdb-writer, rtdb-fold-persisted, rtdb-database]	design	active
-verification/rtdb/shells/scoped-erase.json	-	shell	keep	r-shard-xact	every put registers each unit it lands at the owner of its cell (SHARD-v2 §5.1 K3) [rtdb-shard, rtdb-tx, rtdb-fold-persisted, rtdb-cell, rtdb-database, rtdb-writer]	design	active
-verification/rtdb/shells/scoped-grant-control-slot.json	-	shell	keep	r-shard-xact	E6 unacknowledged holds exclude unrecorded scoped grants [rtdb-shard]	design	active
-verification/rtdb/shells/scoped-grant-narrow.json	-	shell	keep	r-shard-xact	E4 Home parks or refreezes a ticket before it takes its framed grant [rtdb-shard]	design	active
+verification/rtdb/shells/scoped-erase.json	-	shell	keep	r-shard-xact	every put registers each unit it lands at the owner of its cell (SHARD-v2 §5.1 K3) [rtdb-tx, rtdb-fold-persisted, rtdb-cell, rtdb-database, rtdb-writer]	design	active
+verification/rtdb/shells/scoped-grant-control-slot.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/scoped-grant-narrow.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/scoped-head-cas.json	-	shell	keep	r-w1-log-link	the ambiguous scoped head is won only on exact readback [rtdb-log]	design	active
-verification/rtdb/shells/scoped-history-hold-pin.json	-	shell	keep	r-shard-xact	One matching terminal at or above the reserved slot must fold before the pin releases [rtdb-shard]	design	active
+verification/rtdb/shells/scoped-history-hold-pin.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/seal-evidence.json	-	shell	keep	r-w1-log-link	a restore marker verifies the seal then the commitment of its frame arm [rtdb-adapter-server, rtdb-cell, rtdb-log, rtdb-writer, rtdb-history, rtdb-fold-persisted, rtdb-unit-store, rtdb-erasure, rtdb-value, RTDB protobuf, rtdb-adapter-api]	design	active
 verification/rtdb/shells/sealed-changes.json	-	shell	keep	eg-multi-holder	a terminal seal certifies merged home history at the parked version it seals [rtdb-database, rtdb-cell, rtdb-adapter-server, rtdb-writer, rtdb-host, rtdb-typed, rtdb-embedded, rtdb-fold-persisted]	design	active
-verification/rtdb/shells/seat-candidates.json	-	shell	keep	r-shard-xact	seat candidates come from the node's followed pool membership through the writer's port (SHARD-v2 §7) [rtdb-shard, rtdb-cell, rtdb-host]	design	active
+verification/rtdb/shells/seat-candidates.json	-	shell	keep	r-shard-xact	seat candidates come from the node's followed pool membership through the writer's port (SHARD-v2 §7) [rtdb-cell, rtdb-host]	design	active
 verification/rtdb/shells/seat-roll.json	-	shell	keep	r-w1-log-link	only a definite expiry gets a single resend at the same position [rtdb-log, rtdb-writer, rtdb-cell]	design	active
-verification/rtdb/shells/seated-adopt.json	-	shell	keep	r-shard-xact	a seated start adopts the Place its shard was seated by before it replays the rest and before it hands the writer to its task, so no moved place is served before its Adopted (SHARD-v2 §2, R4) [rtdb-shard]	design	active
-verification/rtdb/shells/seated-root.json	-	shell	keep	r-shard-xact	home accepts a published shard root only from the seated writer at the current seat epoch, and refuses any other stale (SHARD-v2 R4, V9) [rtdb-shard, rtdb-shard-api]	design	active
-verification/rtdb/shells/seated-trim.json	-	shell	keep	r-shard-xact	a seated node trims its shard's own log only below a root home's root of roots lists, held with the seat epoch it was published at, and only as that seat (SHARD-v2 R1, R4) [rtdb-shard]	design	active
-verification/rtdb/shells/section-coverage.json	-	shell	keep	r-shard-xact	SQL ordered reads use the claimed range and captured temporal bounds [rtdb-tx, rtdb-fold-persisted, rtdb-shard, rtdb-typed, rtdb-ordered-index, rtdb-index]	design	active
+verification/rtdb/shells/seated-adopt.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/seated-root.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/seated-trim.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/section-coverage.json	-	shell	keep	r-shard-xact	SQL ordered reads use the claimed range and captured temporal bounds [rtdb-tx, rtdb-fold-persisted, rtdb-typed, rtdb-ordered-index, rtdb-index]	design	active
 verification/rtdb/shells/segment-unit-filter.json	-	shell	keep	r-w2-fold	every flushed data page supplies its attached units [rtdb-erasure, rtdb-maintenance, rtdb-fold-persisted, rtdb-writer, rtdb-fold-core]	design	active
-verification/rtdb/shells/shard-areas.json	-	shell	keep	r-shard-xact	Shard areas obey the declared direction of dependencies [rtdb-shard]	design	active
-verification/rtdb/shells/shard-arm-observations.json	-	shell	keep	r-shard-xact	owner witness collection uses only the requested guard round (SHARD-v2 R38, R43) [rtdb-tx, rtdb-shard]	design	active
-verification/rtdb/shells/shard-calibration.json	-	shell	keep	r-shard-xact	a calibration is ordered by the place's owner only, as every router change but a retirement is (SHARD-v2 ix-routers) [rtdb-shard, rtdb-tx, rtdb-writer, rtdb-index]	design	active
-verification/rtdb/shells/shard-capacity.json	-	shell	keep	r-shard-xact	a shard's own-log seat feeds the node's capacity estimator, so the node's published capacity covers the shards it seats (SHARD-v2 R16) [rtdb-shard, rtdb-log]	design	active
-verification/rtdb/shells/shard-catalogs.json	-	shell	keep	r-shard-xact	a shard's root is written under its own catalog id [rtdb-shard, rtdb-fold-persisted, rtdb-writer, rtdb-tx]	design	active
+verification/rtdb/shells/shard-areas.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/shard-arm-observations.json	-	shell	keep	r-shard-xact	owner witness collection uses only the requested guard round (SHARD-v2 R38, R43) [rtdb-tx]	design	active
+verification/rtdb/shells/shard-calibration.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/shard-capacity.json	-	shell	keep	r-shard-xact	a shard's own-log seat feeds the node's capacity estimator, so the node's published capacity covers the shards it seats (SHARD-v2 R16) [rtdb-log]	design	active
+verification/rtdb/shells/shard-catalogs.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/shard-clock.json	-	shell	keep	r-shard-xact	no shard decision reads a wall clock [rtdb-shard]	design	active
-verification/rtdb/shells/shard-completeness.json	-	shell	keep	r-shard-xact	completeness answers from the stream head, or from the sequencer's last and no unwritten grant at or below [rtdb-shard, rtdb-writer]	design	active
-verification/rtdb/shells/shard-disposal.json	-	shell	keep	r-shard-xact	every segment a shard's trim drops is journalled through the drop-intent path, after a pending drop resumes (SHARD-v2 R1) [rtdb-shard, rtdb-writer, rtdb-cell]	design	active
-verification/rtdb/shells/shard-due-route.json	-	shell	keep	eg-multi-route	a deadline-only submit names the deadline row's table for owner routing [rtdb-cell, rtdb-shard, rtdb-writer, rtdb-typed, rtdb-fold-persisted]	design	active
-verification/rtdb/shells/shard-dynamic-family-witness.json	-	shell	keep	r-shard-xact	a witness naming a dynamic place family pins every owner of its window (R86) [rtdb-shard, rtdb-database, rtdb-adapter-server]	design	active
-verification/rtdb/shells/shard-expiry.json	-	shell	keep	r-shard-xact	a typed submission is judged at the time its grant assigned, so an expired row is absent at the granted time and never at a caller's clock (SHARD-v2 §6) [rtdb-tx, rtdb-shard]	design	active
-verification/rtdb/shells/shard-fence.json	-	shell	keep	r-shard-xact	a batch or grant is current only under the placement map's epoch and home's epoch, home's own under the writer epoch [rtdb-shard, rtdb-fold-persisted]	design	active
-verification/rtdb/shells/shard-flush-erasure.json	-	shell	keep	r-shard-xact	the erasures a ledger read hands are held whole with the mark they stand at, and take_unrooted takes the flush's mark [rtdb-shard, rtdb-writer, rtdb-fold-core, rtdb-reclaim]	design	active
-verification/rtdb/shells/shard-fork-child.json	-	shell	keep	r-shard-xact	a catalog-admitted pre-Place fork finds the signed Home anchor at its cut [rtdb-shard]	design	active
-verification/rtdb/shells/shard-generation-floor.json	-	shell	keep	r-shard-xact	a scoped erase's participant report carries the exact generations its authenticated copy purged (R80) [rtdb-shard]	design	active
-verification/rtdb/shells/shard-holder-reads.json	-	shell	keep	r-shard-xact	the typed held table uses the canonical sys.held identity (SHARD-v2 R33, R75) [rtdb-tx, rtdb-typed, rtdb-value, rtdb-cell, rtdb-shard]	design	active
-verification/rtdb/shells/shard-home-loss.json	-	shell	keep	r-shard-xact	R60 §1: a home loss cuts at C = min(f_H, f_s of each other lost owner and of each shard lost with home) [rtdb-shard]	design	active
-verification/rtdb/shells/shard-image.json	-	shell	keep	r-w2-fold	a shard root serves an exact read at v only if it covers no version above v [rtdb-fold-persisted, rtdb-shard, rtdb-tx]	design	active
-verification/rtdb/shells/shard-kept-totals.json	-	shell	keep	r-shard-xact	a shard database confirms each kept total under its own database name (SHARD-v2 ix-guard, R28) [rtdb-shard, rtdb-cell, rtdb-fold-persisted, rtdb-erasure, rtdb-database]	design	active
-verification/rtdb/shells/shard-lanes.json	-	shell	keep	r-shard-xact	a lane checks its stop first, at the top of each iteration, between two batches [rtdb-shard, rtdb-writer]	design	active
-verification/rtdb/shells/shard-lifecycle-guard.json	-	shell	keep	r-w6-tenure	the retired sharded refusal rtdb.shard/restore-unsupported-sharded has no constant: every fork, restore and declared-loss path at N > 1 runs for real (SHARD-v2 R60, R60 P1) [rtdb-writer, rtdb-fold-persisted, rtdb-shard, rtdb-cell]	design	active
-verification/rtdb/shells/shard-loss.json	-	shell	keep	r-shard-xact	a gating global waits on A20 unless it is a loss record, which decides what A20 waits for (SHARD-v2 R60 R1) [rtdb-shard, rtdb-fold-persisted]	design	active
-verification/rtdb/shells/shard-owner-loss.json	-	shell	keep	r-shard-xact	c_s is the line's head where the issued bound is at or below the durable frontier, else that frontier (SHARD-v2 R60 §1, F1) [rtdb-shard]	design	active
+verification/rtdb/shells/shard-completeness.json	-	shell	keep	r-shard-xact	completeness answers from the stream head, or from the sequencer's last and no unwritten grant at or below [rtdb-writer]	design	active
+verification/rtdb/shells/shard-disposal.json	-	shell	keep	r-shard-xact	every segment a shard's trim drops is journalled through the drop-intent path, after a pending drop resumes (SHARD-v2 R1) [rtdb-writer, rtdb-cell]	design	active
+verification/rtdb/shells/shard-due-route.json	-	shell	keep	eg-multi-route	a deadline-only submit names the deadline row's table for owner routing [rtdb-cell, rtdb-writer, rtdb-typed, rtdb-fold-persisted]	design	active
+verification/rtdb/shells/shard-dynamic-family-witness.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/shard-expiry.json	-	shell	keep	r-shard-xact	a typed submission is judged at the time its grant assigned, so an expired row is absent at the granted time and never at a caller's clock (SHARD-v2 §6) [rtdb-tx]	design	active
+verification/rtdb/shells/shard-fence.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/shard-flush-erasure.json	-	shell	keep	r-shard-xact	the erasures a ledger read hands are held whole with the mark they stand at, and take_unrooted takes the flush's mark [rtdb-writer, rtdb-fold-core, rtdb-reclaim]	design	active
+verification/rtdb/shells/shard-fork-child.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/shard-generation-floor.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/shard-holder-reads.json	-	shell	keep	r-shard-xact	the typed held table uses the canonical sys.held identity (SHARD-v2 R33, R75) [rtdb-tx, rtdb-typed, rtdb-value, rtdb-cell]	design	active
+verification/rtdb/shells/shard-home-loss.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/shard-image.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/shard-kept-totals.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/shard-lanes.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/shard-lifecycle-guard.json	-	shell	keep	r-w6-tenure	the retired sharded refusal rtdb.shard/restore-unsupported-sharded has no constant: every fork, restore and declared-loss path at N > 1 runs for real (SHARD-v2 R60, R60 P1) [rtdb-writer, rtdb-fold-persisted, rtdb-cell]	design	active
+verification/rtdb/shells/shard-loss.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/shard-owner-loss.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/shard-placement.json	-	shell	keep	r-w2-fold	place refuses a version at or below the map's and a lower epoch before it changes anything [rtdb-fold-persisted, rtdb-history, rtdb-tx]	design	active
-verification/rtdb/shells/shard-quota.json	-	shell	keep	r-shard-xact	an owner's bound is the least of U and the block its row grants, so a shard refuses on its own only while its block is full (SHARD-v2 R59) [rtdb-shard, rtdb-fold-persisted, rtdb-shard-api, rtdb-typed, rtdb-budget]	design	active
-verification/rtdb/shells/shard-ranked-merge.json	-	shell	keep	r-shard-xact	the shard layer never orders or merges ranked results itself; it hands out sources and the typed engine is the only comparator (SHARD-v2 ix-stats, R34) [rtdb-shard, rtdb-index, rtdb-typed]	design	active
+verification/rtdb/shells/shard-quota.json	-	shell	keep	r-shard-xact	an owner's bound is the least of U and the block its row grants, so a shard refuses on its own only while its block is full (SHARD-v2 R59) [rtdb-fold-persisted, rtdb-typed, rtdb-budget]	design	active
+verification/rtdb/shells/shard-ranked-merge.json	-	shell	keep	r-shard-xact	the shard layer never orders or merges ranked results itself; it hands out sources and the typed engine is the only comparator (SHARD-v2 ix-stats, R34) [rtdb-index, rtdb-typed]	design	active
 verification/rtdb/shells/shard-records.json	-	shell	keep	r-w6-tenure	reserve_control refuses every shard record but Place, Adopted and Reservation before reserving a position [rtdb-writer, rtdb-tx, rtdb-fold-persisted]	design	active
-verification/rtdb/shells/shard-remote-run.json	-	shell	keep	r-w0-infra	a wake with a shard seated on another node opens the front before the runtime serves [rtdb-host, rtdb-shard, rtdb-cell, rtdb-writer]	design	active
-verification/rtdb/shells/shard-restore-in-place.json	-	shell	keep	r-shard-xact	while home is Restoring no grant is given, home's own included (SHARD-v2 R60 A1, L1) [rtdb-shard]	design	active
-verification/rtdb/shells/shard-restore-receipt.json	-	shell	keep	r-shard-xact	restore source admission propagates the interpreter refusal before matching the cut [rtdb-tx, rtdb-cell, rtdb-adapter-server, rtdb-history]	design	active
+verification/rtdb/shells/shard-remote-run.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/shard-restore-in-place.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/shard-restore-receipt.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/shard-restore.json	-	shell	keep	r-w2-fold	home's restore records its mark, evicts past MAX_RESTORES with the kept name, and names the kept fork [rtdb-fold-persisted]	design	active
-verification/rtdb/shells/shard-routers.json	-	shell	keep	r-shard-xact	only an owner of a cell of the place, at its own epoch, orders its router change (SHARD-v2 ix-routers I3, R57 §3) [rtdb-shard, rtdb-tx, rtdb-writer, rtdb-erasure, rtdb-cell, rtdb-database]	design	active
-verification/rtdb/shells/shard-runtime.json	-	shell	keep	r-shard-xact	a request answered Moved is routed again at most REROUTES times [rtdb-shard, rtdb-writer]	design	active
-verification/rtdb/shells/shard-seat.json	-	shell	keep	r-shard-xact	a Place's seat is recorded by the fold of the Place, in the same record as its ranges and epoch [rtdb-shard, rtdb-writer, rtdb-fold-persisted, rtdb-adapter-api]	design	active
+verification/rtdb/shells/shard-routers.json	-	shell	keep	r-shard-xact	only an owner of a cell of the place, at its own epoch, orders its router change (SHARD-v2 ix-routers I3, R57 §3) [rtdb-tx, rtdb-writer, rtdb-erasure, rtdb-cell, rtdb-database]	design	active
+verification/rtdb/shells/shard-runtime.json	-	shell	keep	r-shard-xact	a request answered Moved is routed again at most REROUTES times [rtdb-writer]	design	active
+verification/rtdb/shells/shard-seat.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/shard-shares.json	-	shell	keep	r-w4-query	the cell space ends at 2^64 [rtdb-fold-persisted, rtdb-query, rtdb-query-scan]	design	active
-verification/rtdb/shells/shard-slots-move.json	-	shell	keep	r-shard-xact	a parked move independently authenticates an Anchor at its floor [rtdb-shard, rtdb-cell, rtdb-log, rtdb-fold-persisted, rtdb-writer, rtdb-host]	design	active
-verification/rtdb/shells/shard-sweep.json	-	shell	keep	r-shard-xact	an owner nominates only rows whose cell it owns at its cut (SHARD-v2 R11, R57, R69) [rtdb-shard, rtdb-writer, rtdb-tx]	design	active
-verification/rtdb/shells/shard-tenure-fences.json	-	shell	keep	r-shard-xact	tenure fence mutations cannot be decided in an Xact (R84 Section 3.1) [rtdb-shard, rtdb-shard-api]	design	active
-verification/rtdb/shells/shard-text-epochs.json	-	shell	keep	r-shard-xact	each owner publishes the label epochs of the places it holds in its own head on apply, placed or not (SHARD-v2 ix-stats, R36) [rtdb-tx, rtdb-shard, rtdb-index, rtdb-fold-persisted, rtdb-database]	design	active
-verification/rtdb/shells/shard-total-clearance-transfer.json	-	shell	keep	r-shard-xact	a split hands every moved contribution exactly once and keeps every held section on both sides (R85) [rtdb-shard, rtdb-tx, rtdb-index, rtdb-fold-persisted]	design	active
-verification/rtdb/shells/shard-turn-occupancy.json	-	shell	keep	r-shard-xact	an owner judges home's book with the certified predecessor occupancy of its census probes (R81) [rtdb-shard]	design	active
-verification/rtdb/shells/shard-unreachable.json	-	shell	keep	r-shard-xact	no gating global begins while an undecided Xact names an owner past X8 (SHARD-v2 R60 M2) [rtdb-shard]	design	active
-verification/rtdb/shells/sharded-serving.json	-	shell	keep	eg-multi-holder	at one shard a query is admitted on today's path, across shards only through admit_sharded [rtdb-database, rtdb-session, rtdb-fold-persisted, rtdb-plan, rtdb-shard]	design	active
-verification/rtdb/shells/share-kind-strict.json	-	shell	keep	r-shard-xact	R87 X.37.1 the encoder writes exactly one kind on every share, and checks the role table as every decoder does [rtdb-shard, rtdb-format]	design	active
+verification/rtdb/shells/shard-slots-move.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/shard-sweep.json	-	shell	keep	r-shard-xact	an owner nominates only rows whose cell it owns at its cut (SHARD-v2 R11, R57, R69) [rtdb-writer, rtdb-tx]	design	active
+verification/rtdb/shells/shard-tenure-fences.json	-	shell	keep	r-shard-xact	tenure fence mutations cannot be decided in an Xact (R84 Section 3.1) [rtdb-shard]	design	active
+verification/rtdb/shells/shard-text-epochs.json	-	shell	keep	r-shard-xact	each owner publishes the label epochs of the places it holds in its own head on apply, placed or not (SHARD-v2 ix-stats, R36) [rtdb-tx, rtdb-index, rtdb-fold-persisted, rtdb-database]	design	active
+verification/rtdb/shells/shard-total-clearance-transfer.json	-	shell	keep	r-shard-xact	a split hands every moved contribution exactly once and keeps every held section on both sides (R85) [rtdb-tx, rtdb-index, rtdb-fold-persisted]	design	active
+verification/rtdb/shells/shard-turn-occupancy.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/shard-unreachable.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/sharded-serving.json	-	shell	keep	eg-multi-holder	at one shard a query is admitted on today's path, across shards only through admit_sharded [rtdb-database, rtdb-session, rtdb-fold-persisted, rtdb-plan]	design	active
+verification/rtdb/shells/share-kind-strict.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/share-row-addresses.json	-	shell	keep	r-shard-xact	owner metadata sections keep the selected text and row addresses and default the other fields [rtdb-tx]	design	active
 verification/rtdb/shells/shared-reach.json	-	shell	keep	r-w2-fold	the one file reach of a root follows every shard root a root of roots lists (SHARD-v2 §2, K11) [rtdb-fold-persisted, rtdb-erasure, rtdb-unit-store]	design	active
-verification/rtdb/shells/slice-handoff.json	-	shell	keep	r-shard-xact	a handoff moves a row, its deadline slot and its index entries by the cell of the base row, never by file prefix (SHARD-v2 R57 §7, §1) [rtdb-shard, rtdb-tx]	design	active
-verification/rtdb/shells/snapshot-under-attempt.json	-	shell	keep	r-shard-xact	E3 the grant carries the attempt of the freeze used to read the family [rtdb-shard]	design	active
+verification/rtdb/shells/slice-handoff.json	-	shell	keep	r-shard-xact	a handoff moves a row, its deadline slot and its index entries by the cell of the base row, never by file prefix (SHARD-v2 R57 §7, §1) [rtdb-tx]	design	active
+verification/rtdb/shells/snapshot-under-attempt.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/sort-cutoff.json	-	shell	keep	r-w4-query	a sorted run stops early only when its prefix precedes the remaining bound [rtdb-query-operators, rtdb-search, rtdb-text]	design	active
-verification/rtdb/shells/span-admission.json	-	shell	keep	r-shard-xact	only Write with explicit SPAN and unrestricted Read admits the epoch-free guard (R79 S4) [rtdb-shard, rtdb-adapter-server]	design	active
-verification/rtdb/shells/span-guard-no-global-cap.json	-	shell	keep	r-shard-xact	Distinct principals share no semaphore or global availability check [rtdb-shard]	design	active
-verification/rtdb/shells/split-arms-before-rest.json	-	shell	keep	r-shard-xact	E14 a local split asks and waits for its Place arm before resting [rtdb-shard]	design	active
-verification/rtdb/shells/split-handoff.json	-	shell	keep	r-shard-xact	a shard routes only the work whose anchor's first cell the placement map gives it [rtdb-shard, rtdb-tx]	design	active
+verification/rtdb/shells/span-admission.json	-	shell	keep	r-shard-xact	only Write with explicit SPAN and unrestricted Read admits the epoch-free guard (R79 S4) [rtdb-adapter-server]	design	active
+verification/rtdb/shells/span-guard-no-global-cap.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/split-arms-before-rest.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/split-handoff.json	-	shell	keep	r-shard-xact	a shard routes only the work whose anchor's first cell the placement map gives it [rtdb-tx]	design	active
 verification/rtdb/shells/sql-pinned-capture.json	-	shell	keep	eg-multi-route	every partition of a read across shards holds its owner's pin at the one cut, or is marked missing (SHARD-v2 ix-cut) [rtdb-cell, rtdb-host, rtdb-database, rtdb-fold-persisted, rtdb-query, rtdb-vector, rtdb-search, rtdb-resolve]	design	active
 verification/rtdb/shells/sql-preparation-handoff.json	-	shell	keep	r-shard-xact	the idle session captures and restores its own SQL preparations [rtdb-session, rtdb-pgwire]	design	active
-verification/rtdb/shells/sql-stage-shares.json	-	shell	keep	r-shard-xact	refused cross transactions without a terminal typed receipt return without appending [rtdb-tx, rtdb-shard]	design	active
-verification/rtdb/shells/stage-leases.json	-	shell	keep	r-shard-xact	a stage lease is admitted at the writer on the keepers' witnessed upper bound and within thirty seconds of their lower bound, never on a wall clock (SHARD-v2 R71) [rtdb-writer, rtdb-shard, rtdb-shard-api, rtdb-tx]	design	active
-verification/rtdb/shells/staged-handoff.json	-	shell	keep	r-shard-xact	a handed part is authenticated against the giver's sealed leaf before it is charged or installed (SHARD-v2 R37, R57 §7) [rtdb-shard, rtdb-writer, rtdb-fold-persisted]	design	active
+verification/rtdb/shells/sql-stage-shares.json	-	shell	keep	r-shard-xact	refused cross transactions without a terminal typed receipt return without appending [rtdb-tx]	design	active
+verification/rtdb/shells/stage-leases.json	-	shell	keep	r-shard-xact	a stage lease is admitted at the writer on the keepers' witnessed upper bound and within thirty seconds of their lower bound, never on a wall clock (SHARD-v2 R71) [rtdb-writer, rtdb-tx]	design	active
+verification/rtdb/shells/staged-handoff.json	-	shell	keep	r-shard-xact	a handed part is authenticated against the giver's sealed leaf before it is charged or installed (SHARD-v2 R37, R57 §7) [rtdb-writer, rtdb-fold-persisted]	design	active
 verification/rtdb/shells/staged-publication.json	-	shell	keep	r-shard-xact	a stage folds only on its publication and predecessor manifest [rtdb-tx, rtdb-writer, rtdb-fold-persisted, rtdb-adapter-server, rtdb-database, rtdb-erasure, rtdb-unit-store, rtdb-adapter-api]	design	active
-verification/rtdb/shells/staged-remote.json	-	shell	keep	r-shard-xact	a seat pulls and acknowledges staging edits only under the epoch home's placement seats it at, and any other seat is refused stale (SHARD-v2 R37, V9) [rtdb-shard, rtdb-shard-api, rtdb-writer]	design	active
-verification/rtdb/shells/staged-sharded.json	-	shell	keep	r-shard-xact	a publication across owners holds every owner that settles a part as a participant (SHARD-v2 R37, R57 §7) [rtdb-shard, rtdb-tx, rtdb-writer]	design	active
+verification/rtdb/shells/staged-remote.json	-	shell	keep	r-shard-xact	a seat pulls and acknowledges staging edits only under the epoch home's placement seats it at, and any other seat is refused stale (SHARD-v2 R37, V9) [rtdb-writer]	design	active
+verification/rtdb/shells/staged-sharded.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/staging-disposal.json	-	shell	keep	eg-multi-route	the staging timer is durable before admission and the write precedes its completion [rtdb-cell, rtdb-erasure, rtdb-store, rtdb-unit-store, rtdb-azure, rtdb-gcs, rtdb-log]	design	active
 verification/rtdb/shells/standing.json	-	shell	keep	r-w6-tenure	an ended standing refuses every event with its decision before any event is read [rtdb-writer, rtdb-cell]	design	active
-verification/rtdb/shells/stream-merge.json	-	shell	keep	r-shard-xact	a stream is complete through its last frame or its newest fence [rtdb-shard]	design	active
-verification/rtdb/shells/stream-order.json	-	shell	keep	r-shard-xact	each appended frame becomes its stream's last version [rtdb-shard, rtdb-tx, rtdb-history]	design	active
-verification/rtdb/shells/strict-scan-producer.json	-	shell	keep	r-w11-adapter	R105 a placed strict scan certifies its completed physical window [rtdb-adapter-api, rtdb-database, rtdb-adapter-server, rtdb-shard]	design	active
+verification/rtdb/shells/stream-merge.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/stream-order.json	-	shell	keep	r-shard-xact	each appended frame becomes its stream's last version [rtdb-tx, rtdb-history]	design	active
+verification/rtdb/shells/strict-scan-producer.json	-	shell	keep	r-w11-adapter	R105 a placed strict scan certifies its completed physical window [rtdb-adapter-api, rtdb-database, rtdb-adapter-server]	design	active
 verification/rtdb/shells/sub-reader-common-to.json	-	shell	keep	r-w11-adapter	SR1 cap the read at through [rtdb-adapter-server, rtdb-host]	design	active
 verification/rtdb/shells/sub-reader-pin-bound.json	-	shell	keep	r-w11-adapter	R112 resolve the named enrollment against keeper expiry and the pinned cursor [rtdb-adapter-server, rtdb-database]	design	active
 verification/rtdb/shells/submit-reader-scope.json	-	shell	keep	r-w11-adapter	only the effective assertion right admits the submitted scope [rtdb-adapter-server, rtdb-auth, rtdb-tx, rtdb-writer, rtdb-typed]	design	active
-verification/rtdb/shells/successor-repins-hold.json	-	shell	keep	r-shard-xact	The successor re-pins the time and cut from its own installed Held before returning the token [rtdb-shard]	design	active
-verification/rtdb/shells/suspension.json	-	shell	keep	r-w6-tenure	only suspending and suspended block commits [rtdb-writer, rtdb-cell, rtdb-adapter-server, rtdb-log, rtdb-tx, rtdb-typed, rtdb-shard, rtdb-erasure]	design	active
-verification/rtdb/shells/system-xact.json	-	shell	keep	r-shard-xact	only the shard runtime moves escrowed bounds, alone in its submission under its own receipt scope (SHARD-v2 R59) [rtdb-tx, rtdb-typed, rtdb-adapter-api, rtdb-shard]	design	active
+verification/rtdb/shells/successor-repins-hold.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/suspension.json	-	shell	keep	r-w6-tenure	only suspending and suspended block commits [rtdb-writer, rtdb-cell, rtdb-adapter-server, rtdb-log, rtdb-tx, rtdb-typed, rtdb-erasure]	design	active
+verification/rtdb/shells/system-xact.json	-	shell	keep	r-shard-xact	only the shard runtime moves escrowed bounds, alone in its submission under its own receipt scope (SHARD-v2 R59) [rtdb-tx, rtdb-typed, rtdb-adapter-api]	design	active
 verification/rtdb/shells/tenure-fences.json	-	shell	keep	r-shard-xact	the pool seals only a positively absent observed writer epoch (R84 Appendix F R1) [rtdb-cell, rtdb-tx, rtdb-typed, rtdb-adapter-server, rtdb-fold-persisted, rtdb-database, rtdb-log, rtdb-writer]	design	active
-verification/rtdb/shells/terminal-at-slot-after-same-epoch-takeover.json	-	shell	keep	r-w2-fold	The placed Held requires the encoded terminal time even when zero [rtdb-format, rtdb-shard]	design	active
+verification/rtdb/shells/terminal-at-slot-after-same-epoch-takeover.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/terminal-cut-time.json	-	shell	keep	eg-multi-route	a terminal timestamp is available only at the observed physical position [rtdb-cell, rtdb-writer]	design	active
 verification/rtdb/shells/terminal-disposal.json	-	shell	keep	r-w3-reclaim	only absent or refused can begin another decision [rtdb-log, rtdb-erasure, rtdb-cell, rtdb-adapter-server, rtdb-unit-store, rtdb-writer, rtdb-reclaim, rtdb-keys]	design	active
 verification/rtdb/shells/terminal-retention.json	-	shell	keep	r-w3-reclaim	held disposal defers before releasing or retiring roots [rtdb-cell, rtdb-erasure, rtdb-log, rtdb-reclaim]	design	active
@@ -2962,50 +2963,50 @@ verification/rtdb/shells/terminal-split.json	-	shell	keep	eg-multi-route	each sp
 verification/rtdb/shells/terminal-successor.json	-	shell	keep	eg-multi-route	a head birth takes the frontier only from the exact named checkpoint [rtdb-cell, rtdb-log, rtdb-fold-persisted, rtdb-unit-store, rtdb-writer, rtdb-history, rtdb-database]	design	active
 verification/rtdb/shells/terraform-outputs.json	-	shell	keep	r-w0-infra	Terraform output boundaries match their consumers [RTDB Terraform modules]	design	active
 verification/rtdb/shells/text-labels.json	-	shell	keep	r-shard-xact	a text contribution is counted under the label its own source version's stored cells carry (SHARD-v2 R57 §3.1) [rtdb-tx]	design	active
-verification/rtdb/shells/text-partials.json	-	shell	keep	r-shard-xact	only the owner of the place's anchor cell at the cut advances its published history (SHARD-v2 R57 §3.1) [rtdb-fold-persisted, rtdb-shard, rtdb-tx, rtdb-index, rtdb-writer]	design	active
+verification/rtdb/shells/text-partials.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/text-statistics-epoch.json	-	shell	keep	r-shard-xact	a routed share stages correction authoring at its own predecessor [rtdb-tx, rtdb-index, rtdb-fold-persisted, rtdb-typed, rtdb-text, rtdb-query, rtdb-writer]	design	active
 verification/rtdb/shells/threshold-root.json	-	shell	keep	r-w11-adapter	a threshold root needs k distinct signers [rtdb-adapter-server, rtdb-trust, rtdb-grpc]	design	active
-verification/rtdb/shells/ticket-lapse.json	-	shell	keep	r-shard-xact	E9 and E11 a turn lapses on silence and has a cap under renewal [rtdb-shard]	design	active
-verification/rtdb/shells/time-window.json	-	shell	keep	r-shard-xact	a window is half-open: an instant at or past before is late, and one below not_before is early [rtdb-shard, rtdb-tx, rtdb-writer, rtdb-shard-api]	design	active
-verification/rtdb/shells/timed-global.json	-	shell	keep	r-shard-xact	SHARD-v2 §6 and R127 judge an append deadline at its granted instant [rtdb-shard, rtdb-tx, rtdb-value, rtdb-writer]	design	active
-verification/rtdb/shells/timed-holder-data-frames.json	-	shell	keep	r-shard-xact	Only a placed data Held or terminal uses its granted time [rtdb-tx]	design	active
+verification/rtdb/shells/ticket-lapse.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/time-window.json	-	shell	keep	r-shard-xact	a window is half-open: an instant at or past before is late, and one below not_before is early [rtdb-tx, rtdb-writer]	design	active
+verification/rtdb/shells/timed-global.json	-	shell	keep	r-shard-xact	SHARD-v2 §6 and R127 judge an append deadline at its granted instant [rtdb-tx, rtdb-value, rtdb-writer]	design	active
+verification/rtdb/shells/timed-holder-data-frames.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/total-bound.json	-	shell	keep	r-shard-xact	a total's bound is validated against the total it is declared on (SHARD-v2 R59, R45) [rtdb-typed, rtdb-adapter-api, rtdb-tx]	design	active
-verification/rtdb/shells/trim-waits-home-settled.json	-	shell	keep	r-shard-xact	An older Home report or open debt cannot certify settlement [rtdb-shard]	design	active
-verification/rtdb/shells/turn-budget-survives-park.json	-	shell	keep	r-shard-xact	E13 only a requeue resets the number of turns consumed [rtdb-shard]	design	active
+verification/rtdb/shells/trim-waits-home-settled.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/turn-budget-survives-park.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/typed-busy.json	-	shell	keep	r-w11-adapter	hosted Busy names its producer and only a dimensioned overload uses Overloaded [rtdb-adapter-server, rtdb-wire, rtdb-pgwire]	design	active
 verification/rtdb/shells/typed-place-hint.json	-	shell	keep	r-w11-adapter	the hint derives the base row cell and its owner from one catalog (R87 R91) [rtdb-adapter-server, rtdb-tx, RTDB protobuf]	design	active
-verification/rtdb/shells/typed-place.json	-	shell	keep	r-shard-xact	a table's placement is part of its definition and never changes: a define that adds, changes or drops it is refused (SHARD-v2 typed place_by) [rtdb-tx, rtdb-shard, rtdb-typed, rtdb-database, rtdb-fold-persisted, rtdb-adapter-api, rtdb-writer, rtdb-cell]	design	active
-verification/rtdb/shells/unit-binding-retirement.json	-	shell	keep	r-shard-xact	AD1 an undated binding is refused on every wire intent [rtdb-writer, rtdb-typed, rtdb-tx, rtdb-adapter-server, rtdb-shard, rtdb-fold-persisted, rtdb-adapter-api, rtdb-embedded]	design	active
+verification/rtdb/shells/typed-place.json	-	shell	keep	r-shard-xact	a table's placement is part of its definition and never changes: a define that adds, changes or drops it is refused (SHARD-v2 typed place_by) [rtdb-tx, rtdb-typed, rtdb-database, rtdb-fold-persisted, rtdb-adapter-api, rtdb-writer, rtdb-cell]	design	active
+verification/rtdb/shells/unit-binding-retirement.json	-	shell	keep	r-shard-xact	AD1 an undated binding is refused on every wire intent [rtdb-writer, rtdb-typed, rtdb-tx, rtdb-adapter-server, rtdb-fold-persisted, rtdb-adapter-api, rtdb-embedded]	design	active
 verification/rtdb/shells/unit-lineage-attach.json	-	shell	keep	eg-multi-holder	LW the exact descendant witness precedes ordered closure and attachment [rtdb-embedded, rtdb-database, rtdb-typed, rtdb-tx]	design	active
-verification/rtdb/shells/unscoped-erase-mixed-unreachable.json	-	shell	keep	r-shard-xact	scope-first dispatch handles placed erases before classifying a cross-owner write (R114 §4.2 and SHARD-v2 §5.1) [rtdb-tx, rtdb-shard]	design	active
-verification/rtdb/shells/version-ceiling.json	-	shell	keep	r-shard-xact	an annex with no version ceiling encodes the v4 tag and body, and one with a ceiling the v5 tag and the ceiling ahead of the same body [rtdb-shard, rtdb-log]	design	active
-verification/rtdb/shells/version-lease.json	-	shell	keep	r-shard-xact	check_lease admits a grant only within the lease home holds, and refuses it before the first [rtdb-shard]	design	active
+verification/rtdb/shells/unscoped-erase-mixed-unreachable.json	-	shell	keep	r-shard-xact	scope-first dispatch handles placed erases before classifying a cross-owner write (R114 §4.2 and SHARD-v2 §5.1) [rtdb-tx]	design	active
+verification/rtdb/shells/version-ceiling.json	-	shell	keep	r-shard-xact	an annex with no version ceiling encodes the v4 tag and body, and one with a ceiling the v5 tag and the ceiling ahead of the same body [rtdb-log]	design	active
+verification/rtdb/shells/version-lease.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/version-ordinal-index.json	-	shell	keep	r-shard-xact	an ordered index may order by the version filled at commit as well as by declared columns, and no other kind may (SHARD-v2 R60) [rtdb-typed, rtdb-tx, rtdb-embedded]	design	active
-verification/rtdb/shells/version-time.json	-	shell	keep	r-w2-fold	shared time lookup accepts only a logical version [rtdb-fold-persisted, rtdb-tx, rtdb-database, rtdb-writer, rtdb-maintenance, rtdb-fold-core, rtdb-query-scan, rtdb-session, rtdb-shard]	design	active
+verification/rtdb/shells/version-time.json	-	shell	keep	r-w2-fold	shared time lookup accepts only a logical version [rtdb-fold-persisted, rtdb-tx, rtdb-database, rtdb-writer, rtdb-maintenance, rtdb-fold-core, rtdb-query-scan, rtdb-session]	design	active
 verification/rtdb/shells/view-cache.json	-	shell	keep	eg-multi-holder	a waiting round leaves the monitor before its refresh result is published [rtdb-database, rtdb-session, rtdb-writer, rtdb-native-api, rtdb-fold-persisted, rtdb-query, rtdb-adapter-server]	design	active
-verification/rtdb/shells/void-never-from-trimmed-read.json	-	shell	keep	r-shard-xact	A trimmed decision slot fails closed without an explicit successor Void [rtdb-shard]	design	active
-verification/rtdb/shells/void-run-across-successor-chain.json	-	shell	keep	r-shard-xact	The successor run crosses later epochs and ignores Control [rtdb-shard]	design	active
-verification/rtdb/shells/volatile-escrow-fence.json	-	shell	keep	r-w2-fold	taking a borrow statement fences the spent grant under the admission lock [rtdb-fold-persisted, rtdb-shard]	design	active
-verification/rtdb/shells/volatile-escrow-restatement.json	-	shell	keep	r-shard-xact	the holder pulls its request from the bound parent at its exact key cell [rtdb-shard]	design	active
-verification/rtdb/shells/window-pending.json	-	shell	keep	r-shard-xact	the window opens only once the witnessed lower bound reaches not_before, and retry_after is the remaining gap [rtdb-writer, rtdb-tx, rtdb-shard]	design	active
-verification/rtdb/shells/witness-owners.json	-	shell	keep	r-shard-xact	the membership group's owners are pinned first and held while the data owners are discovered (SHARD-v2 R43) [rtdb-shard, rtdb-tx]	design	active
+verification/rtdb/shells/void-never-from-trimmed-read.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/void-run-across-successor-chain.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/volatile-escrow-fence.json	-	shell	keep	r-w2-fold	taking a borrow statement fences the spent grant under the admission lock [rtdb-fold-persisted]	design	active
+verification/rtdb/shells/volatile-escrow-restatement.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/window-pending.json	-	shell	keep	r-shard-xact	the window opens only once the witnessed lower bound reaches not_before, and retry_after is the remaining gap [rtdb-writer, rtdb-tx]	design	active
+verification/rtdb/shells/witness-owners.json	-	shell	keep	r-shard-xact	the membership group's owners are pinned first and held while the data owners are discovered (SHARD-v2 R43) [rtdb-tx]	design	active
 verification/rtdb/shells/witnessed-assignment.json	-	shell	keep	r-w6-tenure	a witnessed time is the verified automatic assignment over the witnessed upper bound and the predecessor [rtdb-writer, rtdb-tx]	design	active
-verification/rtdb/shells/write-kinds.json	-	shell	keep	r-shard-xact	a write is decided at its grant, its window judged on the witnessed lower bound where it names a not_before and its floor raised to it otherwise [rtdb-shard, rtdb-writer, rtdb-tx, rtdb-shard-api]	design	active
-verification/rtdb/shells/x6-coordinator-read.json	-	shell	keep	r-shard-xact	X6 selects the coordinator reader and requires a successful read before applying the installed end [rtdb-shard]	design	active
-verification/rtdb/shells/x9-live.json	-	shell	keep	r-shard-xact	a seated shard's start replays its stream and catches up on what home owes it before its writer is handed to the task that serves (SHARD-v2 §4 X6, X9) [rtdb-shard]	design	active
-verification/rtdb/shells/xact-authenticated-decision-slot.json	-	shell	keep	r-shard-xact	The decision's authenticated epoch follows its data stream [rtdb-shard]	design	active
-verification/rtdb/shells/xact-coordinator-lineage.json	-	shell	keep	r-shard-xact	Home uses its own data stream without consulting a shard roster [rtdb-shard]	design	active
-verification/rtdb/shells/xact-grouped.json	-	shell	keep	r-shard-xact	a write that may gate, an unsettled writer or an inadmissible transaction shares nothing: the writes run as the batch they were [rtdb-shard, rtdb-writer, rtdb-shard-api]	design	active
-verification/rtdb/shells/xact-guard-parties.json	-	shell	keep	r-shard-xact	The coordinator cannot also be a holder or guard [rtdb-shard]	design	active
-verification/rtdb/shells/xact-guard-point-predecessor.json	-	shell	keep	r-shard-xact	A read-only owner revalidates point keys before prefetch [rtdb-shard]	design	active
-verification/rtdb/shells/xact-hold.json	-	shell	keep	r-shard-xact	a shard is held while an open transaction names it and it has not copied it [rtdb-shard]	design	active
-verification/rtdb/shells/xact-holder-append-plan.json	-	shell	keep	r-shard-xact	The offer first checks the Home epoch and excludes the coordinator [rtdb-shard]	design	active
-verification/rtdb/shells/xact-holder-settlement.json	-	shell	keep	r-shard-xact	The durable holder frontier covers the terminal slot [rtdb-shard]	design	active
-verification/rtdb/shells/xact-ledger.json	-	shell	keep	r-shard-xact	opening a transaction holds every participant and owes nothing before the decision [rtdb-shard]	design	active
-verification/rtdb/shells/xact-refuse.json	-	shell	keep	r-shard-xact	every exit after a cross-shard grant appends its Xact, a Refuse where it does not commit [rtdb-shard]	design	active
-verification/rtdb/shells/xact-take-layout.json	-	shell	keep	r-shard-xact	X.17 the coordinator takes no holder slots [rtdb-shard]	design	active
-verification/rtdb/shells/xact-take-parks-during-rest.json	-	shell	keep	r-shard-xact	A held writer gets the blocking Xact version before any new grant [rtdb-shard]	design	active
-verification/rtdb/shells/xact-take-respects-global-gate.json	-	shell	keep	r-shard-xact	A gated coordinator or holder parks the entire take before it reserves any slot [rtdb-shard]	design	active
-verification/rtdb/shells/xact-take-terminal-bounds.json	-	shell	keep	r-shard-xact	Every slot including the last holder terminal must fit the lease and time ceiling [rtdb-shard]	design	active
-verification/rtdb/shells/xact-void-reader.json	-	shell	keep	r-w2-fold	Void has its own placed Xact outcome code [rtdb-format, rtdb-tx, rtdb-shard]	design	active
+verification/rtdb/shells/write-kinds.json	-	shell	keep	r-shard-xact	a write is decided at its grant, its window judged on the witnessed lower bound where it names a not_before and its floor raised to it otherwise [rtdb-writer, rtdb-tx]	design	active
+verification/rtdb/shells/x6-coordinator-read.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/x9-live.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/xact-authenticated-decision-slot.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/xact-coordinator-lineage.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/xact-grouped.json	-	shell	keep	r-shard-xact	a write that may gate, an unsettled writer or an inadmissible transaction shares nothing: the writes run as the batch they were [rtdb-writer]	design	active
+verification/rtdb/shells/xact-guard-parties.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/xact-guard-point-predecessor.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/xact-hold.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/xact-holder-append-plan.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/xact-holder-settlement.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/xact-ledger.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/xact-refuse.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/xact-take-layout.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/xact-take-parks-during-rest.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/xact-take-respects-global-gate.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/xact-take-terminal-bounds.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
+verification/rtdb/shells/xact-void-reader.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/selftest-stale.allow	-	shell	keep	r-w0-infra	Negative controls clear their stale exceptions when they bind again [RTDB shell gate]	design	active

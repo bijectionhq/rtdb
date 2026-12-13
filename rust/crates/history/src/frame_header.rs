@@ -1200,6 +1200,27 @@ mod tests {
     }
 
     #[test]
+    fn aligned_frame_coordinates_refuse_retired_stream_bits_and_controls() {
+        let header = continuing(ContinuingTime::Untimed, FrameCoordinates::default()).encode().unwrap();
+        let coordinate_tag = 2 + 16 + 32;
+        for bit in [CONTROL, SHARD, ORDINAL] {
+            let mut placed = header.clone();
+            placed[coordinate_tag] |= bit;
+            let read = FrameHeader::decode(&placed).unwrap();
+            assert!(read.requires_extension());
+            assert_eq!(read.coordinates().unwrap_err().code, crate::errors::FRAME_EXTENSION_UNSUPPORTED);
+        }
+        for tag in [CONTROL_MARK, CONTROL_XACT] {
+            let mut placed = header.clone();
+            placed.push(tag);
+            let read = FrameHeader::decode(&placed).unwrap();
+            assert!(read.requires_extension());
+            assert_eq!(read.coordinates().unwrap_err().code, crate::errors::FRAME_EXTENSION_UNSUPPORTED);
+        }
+        assert_eq!(FrameHeader::decode(&header).unwrap().coordinates().unwrap(), FrameCoordinates::default());
+    }
+
+    #[test]
     fn placed_is_bit_0x80_and_separates_critical_genesis_from_continuing() {
         let header = continuing(ContinuingTime::Committed(Timestamp(3)), FrameCoordinates::aligned(2));
         let mut bytes = header.encode().unwrap();

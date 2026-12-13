@@ -17,9 +17,9 @@
         "D5 PlaceCensusReply retires 7 and carries 8": "(?s)message\\s+PlaceCensusReply\\s+\\{.*?reserved\\s+7;.*?reserved\\s+\"edep_cover\";.*?EdepEvidence\\s+edep_evidence\\s+=\\s+8;",
         "D5 FamilyMemberPageReply retires 9 and carries 10": "(?s)message\\s+FamilyMemberPageReply\\s+\\{.*?reserved\\s+9;.*?reserved\\s+\"edep_cover\";.*?EdepEvidence\\s+edep_evidence\\s+=\\s+10;",
         "D5 OwnerCounterPage retires 9 and carries 10": "(?s)message\\s+OwnerCounterPage\\s+\\{.*?reserved\\s+9;.*?reserved\\s+\"edep_cover\";.*?EdepEvidence\\s+edep_evidence\\s+=\\s+10;",
-        "D5 oneof preserves scalar presence": "(?s)message\\s+EdepEvidence\\s+\\{.*?oneof\\s+observation\\s+\\{.*?uint64\\s+base\\s+=\\s+1;.*?PlacedEdepEvidence\\s+critical_placed\\s+=\\s+2;.*?message\\s+PlacedEdepEvidence\\s+\\{.*?optional\\s+uint64\\s+version\\s+=\\s+1;",
         "D5 refuses reuse of floor refusal": "(?s)reserved\\s+139;.*?reserved\\s+\"edep_floor_unwitnessed\";",
-        "D5 preserves the registry owner envelope": "repeated\\s+RegistryOwnerEvidence\\s+registry_owners\\s+=\\s+135;"
+        "D5 preserves the registry owner envelope": "repeated\\s+RegistryOwnerEvidence\\s+registry_owners\\s+=\\s+135;",
+        "D5 oneof preserves scalar presence": "message EdepEvidence \\{\\s*oneof observation \\{\\s*uint64 base = 1;\\s*\\}\\s*reserved 2;\\s*reserved \"critical_placed\";"
       }
     },
     {
@@ -42,18 +42,18 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-api/src/evidence/edep.rs"
-      ],
-      "require": {
-        "D5 admits only matching cut and dependency openings": "(?s)if\\s+opening\\s+==\\s+Some\\(Opening::SingleLog\\)\\s+\\{.*?require\\(verifier\\)\\?\\.admit_edep\\(wire\\)\\?;.*?if\\s+opening\\.is_some_and\\(\\|expected\\|\\s+actual\\s+!=\\s+expected\\)\\s+\\{"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/adapter-server/src/data/decode.rs"
       ],
       "require": {
         "D5 rejects old write input before decoding": "(?s)fn decode_checked_request[^\\n]*\\n\\s*check_request_fields::<M>\\(&frame\\).*?\\?;\\s*M::decode\\(frame\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-api/src/evidence/edep.rs"
+      ],
+      "require": {
+        "D5 admits only matching cut and dependency openings": "Some\\(edep_evidence::Observation::Base\\(version\\)\\) => \\(Opening::SingleLog, \\*version\\),\\s*None => return Err\\(invalid\\(\"[^\"]+\"\\)\\),\\s*\\};\\s*if opening\\.is_some_and\\(\\|expected\\| actual != expected\\) \\{"
       }
     }
   ]

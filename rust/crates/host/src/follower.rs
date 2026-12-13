@@ -28,7 +28,7 @@ use rtdb_identity::Certified;
 use rtdb_store::register::{Cell, NodeId, Pool};
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::database_runtime::{self, PoolRuntime};
+use crate::database_runtime;
 use crate::driver::{Addresses, HostDriver, Supervision};
 use crate::handle::HostHandle;
 use crate::logkeeper_logs::LogkeeperLogs;
@@ -187,15 +187,8 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
             return Err(error);
         }
     };
-    let installed = runtime.connect_follower(PoolRuntime {
-        network: &network, identity: &identity, registers: &registers, log: &own_log, pool: &pool, effects: &effects,
-    })?;
-    let (opener, home) = match installed {
-        Some(install) => (opener.reattached(|ports| ports.database_runtimes = install.runtimes), Some(install.home)),
-        None => (opener, None),
-    };
     let _ = adapter.reads.set(PoolReads::new(PoolReadsParts {
-        cell, pool: pool.clone(), registers: registers.clone(), log: own_log, opener, max_followed, home,
+        cell, pool: pool.clone(), registers: registers.clone(), log: own_log, opener, max_followed,
         unprovisioned_access: storage_configuration.unprovisioned_attachments,
     }));
     let flight = server.flight().map(|handle| Arc::new(PoolFlight(handle.clone())) as Arc<dyn AdapterIngress>);

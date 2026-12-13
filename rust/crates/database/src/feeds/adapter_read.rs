@@ -16,7 +16,7 @@ use crate::{
     read_files::{DatabaseFiles, ReadBudget},
     visibility::visibility_at_cut,
 };
-use rtdb_format::{event::{StoredEvent, StoredOperation}, log_record::shard::ShardId};
+use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_tx::typed::{cells, derive::{RoutedDerivation, TypedDerivation}};
 use rtdb_fold_persisted::index::{SectionCoverage as PersistedCoverage, derive::version_of, section_coverage};
 use rtdb_fold_persisted::persisted::RowWindowAllowance;
@@ -43,7 +43,6 @@ use rtdb_value::{
 };
 use sha2::Digest as _;
 use tokio_util::sync::CancellationToken;
-use rtdb_shard::{PinnedCut, RankedCut, SectionSource as ShardSections, ShardReads};
 
 use crate::feeds::{AdapterChanges, AdapterChangesRequest};
 
@@ -69,7 +68,7 @@ pub struct AdapterRows {
     pub read_bindings: Vec<rtdb_typed::read::ReadBinding>,
     pub scan: Option<ScanPage>,
     /// Catalog publications captured for Describe, including all held placed owners.
-    pub coverage_publications: Vec<(ShardId, rtdb_value::coord::Version)>,
+    pub coverage_publications: Vec<(u32, rtdb_value::coord::Version)>,
     pub frame: Option<rtdb_log::sealed_frame::FrameProof>,
     pub placed_from: Option<u64>,
     /// The evidenced head refresh's roster, carried opaque to the transport edge.
@@ -78,16 +77,13 @@ pub struct AdapterRows {
     pub global_generations: Option<rtdb_typed::submit::GlobalGenerationsAt>,
     /// Holds the read's memory admission through response projection.
     pub memory: Arc<ReadBudget>,
-    pub(crate) _ranked_pins: Vec<RankedPin>,
-    _placed_pin: Option<PinnedCut>,
-    answer_owners: Option<crate::read_tokens::AnswerOwners>,
 }
 
 impl AdapterRows {
     pub async fn hold_answer(
         &self, tokens: &crate::read_tokens::ReadTokens, answer: &rtdb_typed::recorded_answer::RecordedAnswer,
     ) -> Result<rtdb_typed::recorded_answer::AnswerObservation> {
-        tokens.seal_answer_at(answer, self.answer_owners.as_ref()).await
+        tokens.seal_answer(answer).await
     }
 }
 
@@ -98,7 +94,7 @@ pub async fn read_typed(head: &CapturedHead, storage: &DatabaseFiles, queries: &
         Some(position) => head.census_register_at(position).clone(),
         None => head.census_register().clone(),
     };
-    read_typed_at(head, storage, queries, cut, register, scope, None, true, None, &work.into()).await
+    read_typed_at(head, storage, queries, cut, register, scope, true, None, &work.into()).await
 }
 
 fn whole() -> Result<TypedRange> {
@@ -128,8 +124,7 @@ async fn seek_limited_ranges(
 
 pub(crate) async fn read_typed_at(
     head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], cut: Cut,
-    register: rtdb_format::census::CensusRegister, scope: &ReaderScope,
-    shard_read: Option<(&ShardReads, &ReadAdmission)>, record_answers: bool,
+    register: rtdb_format::census::CensusRegister, scope: &ReaderScope, record_answers: bool,
     tokens: Option<&crate::read_tokens::ReadTokens>, work: &read::ReadReport,
 ) -> Result<AdapterRows> {
     for query in queries {
@@ -138,7 +133,6 @@ pub(crate) async fn read_typed_at(
         }
         read::require_primary_ranges(query)?;
     }
-    let placed_database = head.state().meta.placed();
     use rtdb_index::read_token::{AnswerReadToken, TokenPayload};
     use rtdb_typed::count_contributors;
 
@@ -147,16 +141,7 @@ pub(crate) async fn read_typed_at(
     let version = cut.basis.version();
     if !queries.is_empty() {
         let evidence = head.owner_read_evidence();
-        let cover = if placed_database {
-            evidence.mask_covers().max()
-        } else {
-            evidence.edep_at(version)?
-        };
-        if placed_database {
-            work.observe_placed_edep(cover)?;
-        } else {
-            work.observe_cover(cover)?;
-        }
+        work.observe_cover(evidence.edep_at(version)?)?;
     }
     let mut redemption = match queries {
         [query @ Query { shape: rtdb_typed::query::Shape::CountContributors(request), .. }] => {
@@ -173,44 +158,13 @@ pub(crate) async fn read_typed_at(
     let routing: Vec<_> = queries.iter().flat_map(|query| {
         query.fuse_queries().map_or_else(|| vec![query.clone()], Iterator::collect)
     }).collect();
-    let indexed = routing.iter().any(|query| query.predicate.has_membership());
     let names = selection_tables(routing.iter().map(|query| &query.predicate));
     let home = names.iter().any(|name| head.row_iids(&name.table_ref()).class().is_home())
         .then(|| head.fold().meta.index().edep_at(version)).flatten();
-    if placed_database {
-        work.observe_placed_edep(home)?;
-    } else {
-        work.observe_cover(home)?;
-    }
-    let (mut source, definitions, _membership_clock) = open_typed_sections(
-        head, storage, cut, scope, shard_read, &names, indexed, &mut admission,
-    ).await?;
-    for query in routing.iter().filter(|query| placed_database && query.predicate.has_membership()) {
-        let data = definitions.get(&query.predicate.table).ok_or_else(|| unknown_table(&query.predicate.table))?;
-        query.check(&data.def).map_err(|detail| Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, detail))?;
-    }
-    let mut cut = source.cut;
-    let mut erasures = head.erasure_fingerprint();
-    // The rows and index entries of a table placed across owners lie at its owners' places, so a read of it that spans
-    // shards reads every owner at one pinned cut (SHARD-v2): a database of one shard reads its one head, as before.
-    let placed_tables: Vec<TableRef> = names.iter().map(TableName::table_ref)
-        .filter(|table| !head.row_iids(table).class().is_home() || routing.iter().any(|query| {
-            query.predicate.table.is_legal_hold() && query.predicate.table.table_ref() == *table && read::query_unit(query).is_some()
-        })).collect();
-    if placed_database && (indexed || !placed_tables.is_empty()) {
-        source.open_placed(&routing, routing.iter().map(|query| &query.predicate), &placed_tables, &mut admission, work).await?;
-        // One pinned cut, one time: expiry and visibility are judged at the version line's time at the cut, the same for
-        // every owner (SHARD-v2 R36), and a cursor binds the state of every owner it read, not home's alone.
-        cut = source.cut;
-        erasures = source.bound_erasures(erasures);
-        // A held count's occurrences are judged against the committed masks of every owner the read pinned, each admitted under
-        // the family mask, not home's head alone (SHARD-v2 R52, ix-placeset): a selective erase an owner folded names its unit there.
-        if let (Some(([_], observation, _)), Some(placed)) = (&redemption, &source.placed) {
-            for owner in placed.heads.values() {
-                owner.fold().check_answer_erasure(observation.erasure())?;
-            }
-        }
-    }
+    work.observe_cover(home)?;
+    let (mut source, definitions) = open_typed_sections(head, storage, cut, scope, &names, &mut admission).await?;
+    let cut = source.cut;
+    let erasures = head.erasure_fingerprint();
     let now = || storage.engine_files().monotonic().now().into_std();
     let clock = work.enabled().then_some(&now as read::WorkClock<'_>);
     let incarnation = head.incarnation_at(cut.basis.position());
@@ -229,7 +183,6 @@ pub(crate) async fn read_typed_at(
             &source, defined, &mut admission, scope, query, cut, answer, observation, request,
         ).await?);
     }
-    let local_sections = !head.state().meta.placed();
     let mut recorded_answers = Vec::new();
     let mut fuse_records = BTreeMap::new();
     if record_answers && redemption.is_none() {
@@ -248,23 +201,15 @@ pub(crate) async fn read_typed_at(
             recorded_answers.push(recorded);
         }
     }
-    let answer_owners = source.placed.as_ref().map(|placed| {
-        crate::read_tokens::AnswerOwners::at(placed.heads.iter().map(|(shard, _)| *shard))
-    });
     let mut coverage_publications = Vec::new();
     if queries.iter().any(Query::is_describe) {
-        coverage_publications.push((ShardId::HOME, head.state().catalog().at()));
-        if let Some(placed) = &source.placed {
-            coverage_publications.extend(placed.heads.iter().map(|(shard, head)| (*shard, head.state().catalog().at())));
-        }
+        coverage_publications.push((rtdb_writer::cut_evidence::HOME_OWNER, head.state().catalog().at()));
     }
     Ok(AdapterRows {
-        cut, incarnation, local_sections, custody_edep: work.evidence().cover,
+        cut, incarnation, local_sections: true, custody_edep: work.evidence().cover,
         register, answers: result.answers, recorded_answers, fuse_records, frame_digest: None, exact_seal: None, certificate: None, frame: None, placed_from: None, ack_roster: None, work: result.work,
         global_generations: None, read_bindings: Vec::new(), scan: None, coverage_publications,
-        memory: Arc::new(admission), _ranked_pins: source.ranked_pins,
-        _placed_pin: source.placed.map(|placed| placed.pin),
-        answer_owners,
+        memory: Arc::new(admission),
     })
 }
 
@@ -273,22 +218,9 @@ fn selection_tables<'p>(predicates: impl Iterator<Item = &'p Predicate>) -> BTre
 }
 
 async fn open_typed_sections<'a>(
-    head: &'a CapturedHead, storage: &'a DatabaseFiles, mut cut: Cut, scope: &'a ReaderScope,
-    shard_read: Option<(&'a ShardReads, &'a ReadAdmission)>, names: &BTreeSet<TableName>, indexed: bool,
-    admission: &mut ReadBudget,
-) -> Result<(DurableSections<'a>, BTreeMap<TableName, Defined>, Option<PinnedCut>)> {
-    // The registry's generation and default valid instant both depend on the exact time of the version line.
-    let membership_clock = if head.state().meta.placed() && indexed {
-        let (reads, read_admission) = shard_read.ok_or_else(missing_rank_owner)?;
-        let at = cut.basis.version();
-        read_admission.require_cut(at.0)?;
-        let home = reads.pin_cut(&BTreeSet::from([ShardId::HOME]), at).await?;
-        home.require_held()?;
-        cut.system_time = home.time(&shard_sections(storage, admission)).await?;
-        Some(home)
-    } else {
-        None
-    };
+    head: &'a CapturedHead, storage: &'a DatabaseFiles, cut: Cut, scope: &'a ReaderScope,
+    names: &BTreeSet<TableName>, admission: &mut ReadBudget,
+) -> Result<(DurableSections<'a>, BTreeMap<TableName, Defined>)> {
     let visible_table = |name: &TableName| {
         scope.for_table(visibility_at_cut(head, &name.table_ref(), cut.basis).is_some()) != RowAccess::Hidden
     };
@@ -299,9 +231,9 @@ async fn open_typed_sections<'a>(
     let source = DurableSections {
         head, storage, cut, scope, range: captured, units: None,
         derivation: TypedDerivation { cut_time: cut.system_time, definitions: definitions.clone() },
-        shard_read, ranked: None, ranked_pins: Vec::new(), placed: None, owner_window: None,
+        owner_window: None,
     };
-    Ok((source, definitions, membership_clock))
+    Ok((source, definitions))
 }
 
 pub(crate) struct SubjectPart {
@@ -322,8 +254,8 @@ pub(crate) async fn family_subject_rows(
 
     let mut budget = storage.read_budget()?;
     let names = selection_tables(std::iter::once(&query.predicate));
-    let (mut source, definitions, _) =
-        open_typed_sections(home, storage, cut, scope, None, &names, false, &mut budget).await?;
+    let (mut source, definitions) =
+        open_typed_sections(home, storage, cut, scope, &names, &mut budget).await?;
     if let Some(window) = window {
         let owner_cut = at_owner(owner, cut);
         let tables = names.iter().map(TableName::table_ref).collect();
@@ -398,21 +330,13 @@ async fn next_binding_place(
 
 pub(crate) async fn capture_indexed_interest(
     head: &CapturedHead, storage: &DatabaseFiles, cut: Cut, scope: &ReaderScope,
-    shard_read: Option<(&ShardReads, &ReadAdmission)>, selection: IndexedSelection, positioned: bool, now: Timestamp,
-    report: &read::ReadReport,
-) -> Result<(WitnessInterest, Option<PinnedCut>)> {
+    selection: IndexedSelection, positioned: bool, now: Timestamp, _report: &read::ReadReport,
+) -> Result<WitnessInterest> {
     let mut admission = storage.read_budget()?;
     let names = selection_tables(std::iter::once(selection.predicate()));
-    let (mut source, definitions, _membership_clock) = open_typed_sections(
-        head, storage, cut, scope, shard_read, &names, true, &mut admission,
-    ).await?;
-    if head.state().meta.placed() {
-        source.open_placed(&[], std::iter::once(selection.predicate()), &[], &mut admission, report).await?;
-    }
-    let cut = source.cut;
-    let witness = selection.capture(&source, &definitions, cut, head.incarnation_at(cut.basis.position()),
-        scope, now, positioned, &mut admission).await?;
-    Ok((witness, source.placed.map(|placed| placed.pin)))
+    let (source, definitions) = open_typed_sections(head, storage, cut, scope, &names, &mut admission).await?;
+    selection.capture(&source, &definitions, cut, head.incarnation_at(cut.basis.position()),
+        scope, now, positioned, &mut admission).await
 }
 
 /// The scoped registry selections at a sealed history's complete cut `cut`, read from home alone. The caller certified that home
@@ -425,7 +349,7 @@ pub(super) async fn capture_indexed_registry(
     super::adapter_changes::certify_home_history(head)?;
     let names = selection_tables(selections.values().map(IndexedSelection::predicate));
     // `cut` already carries home's batch time, the version line's: no owner is pinned for the membership clock.
-    let (source, definitions, _) = open_typed_sections(head, storage, cut, scope, None, &names, false, admission).await?;
+    let (source, definitions) = open_typed_sections(head, storage, cut, scope, &names, admission).await?;
     let mut registry = BTreeMap::new();
     for (&id, selection) in selections {
         registry.insert(id, selection.registry_at(&source, &definitions, cut, scope, admission).await?);
@@ -433,31 +357,7 @@ pub(super) async fn capture_indexed_registry(
     Ok(RegistrySnapshot::new(cut, registry))
 }
 
-#[derive(Default)]
-struct Footprint {
-    places: BTreeSet<Place>,
-    cells: BTreeSet<u64>,
-}
 
-/// Explicit places and row cells of the placed queries outside membership discovery.
-fn read_footprint(head: &CapturedHead, queries: &[Query], placed: &[TableRef]) -> Result<Option<Footprint>> {
-    let mut footprint = Footprint::default();
-    for query in queries {
-        let predicate = &query.predicate;
-        let table = predicate.table.table_ref();
-        if !placed.contains(&table) || predicate.has_membership() { continue; }
-        if predicate.every_place() || !predicate.families.is_empty() { return Ok(None); }
-        if predicate.table.is_legal_hold() { return Ok(None); }
-        let iids = head.row_iids(&table);
-        let rows = point_row_cells(head, query)?;
-        if rows.is_empty() {
-            footprint.places.extend(predicate.places.iter().map(|name| iids.place(&EntityId::Binary(name.clone()))));
-        } else {
-            footprint.cells.extend(rows.into_iter().map(|row| row.cell));
-        }
-    }
-    Ok(Some(footprint))
-}
 
 /// Resolves each original query against the catalog held by the answer.
 pub(crate) fn certificate_bindings(
@@ -538,57 +438,13 @@ struct DurableSections<'a> {
     range: OrderedRanges<'a>,
     units: Option<OrderedRanges<'a>>,
     derivation: TypedDerivation,
-    shard_read: Option<(&'a ShardReads, &'a ReadAdmission)>,
-    ranked: Option<RoutedRank>,
-    ranked_pins: Vec<RankedPin>,
     /// The owners' heads at one pinned cut, for a read of placed tables that is not ranked.
-    placed: Option<PlacedCut>,
     /// The physical window of a single certified family member owner page.
     owner_window: Option<CellRange>,
 }
 
-/// The pinned cut of every shard a read of placed tables reads, and each shard's head at it: a placed table's rows and
-/// index entries are read from the owner of their place at the cut, never from home's head alone.
-struct PlacedCut {
-    pin: PinnedCut,
-    heads: BTreeMap<ShardId, CapturedHead>,
-    /// Home tables read as part of a membership join on this cut.
-    home_tables: BTreeSet<TableRef>,
-    held_units: bool,
-}
 
-/// The registry rows a reader is admitted to while a membership's owners are discovered (ix-placeset; R18 under the committed
-/// R52 mask): the row admission the typed evaluator gives the answer's destinations, read at each discovery owner's own head,
-/// so a grant hidden from the reader never nominates a destination owner.
-pub(crate) struct ScopedRegistry<'a> {
-    pub(crate) storage: &'a DatabaseFiles,
-    pub(crate) scope: &'a ReaderScope,
-    pub(crate) definitions: &'a BTreeMap<TableName, Defined>,
-    /// The discovery's cut and its line time.
-    pub(crate) cut: Cut,
-    pub(crate) budget: &'a mut ReadBudget,
-}
 
-#[async_trait]
-impl rtdb_shard::RegistryAdmission for ScopedRegistry<'_> {
-    async fn admitted(
-        &mut self, part: &rtdb_shard::PinnedShard, family: &Arc<rtdb_fold_core::erasure::LineageErasures>, registry: &TableRef,
-        rows: BTreeSet<Vec<u8>>,
-    ) -> Result<Option<BTreeSet<VersionId>>> {
-        let head = CapturedHead::from(part.head().admit_lineage_erasures(family));
-        let cut = at_owner(&head, self.cut);
-        let access = self.scope.for_table(visibility_at_cut(&head, registry, cut.basis).is_some());
-        if access == RowAccess::All { return Ok(None); }
-        if access == RowAccess::Hidden { return Ok(Some(BTreeSet::new())); }
-        let name = TableName::new(&registry.schema, &registry.table)
-            .ok_or_else(|| Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "The membership registry is not a typed table"))?;
-        let defined = self.definitions.get(&name).ok_or_else(|| unknown_table(&name))?;
-        let captured = OrderedRanges::open(&head, self.storage, cut, &BTreeSet::from([registry.clone()])).await?;
-        let ranges = rows.iter().map(|row| rtdb_typed::seek::row_point(row)).collect();
-        let found = seek_rank_rows(&head, &captured, cut, self.scope, defined, ranges, cut.system_time, self.budget).await?;
-        Ok(Some(found.into_iter().flatten().map(|(version, _)| version).collect()))
-    }
-}
 
 /// The typed definitions `head` holds at `cut`, which a registry's rows are read under while a witness's membership is
 /// discovered ([`ScopedRegistry`]).
@@ -599,257 +455,25 @@ pub(crate) async fn registry_definitions(
     registered(&captured, budget).await
 }
 
-fn shard_sections(storage: &DatabaseFiles, budget: &ReadBudget) -> ShardSections {
-    ShardSections::new(Arc::clone(storage.engine_files()), Arc::clone(budget.0.reservation().budget()))
-}
 
 impl DurableSections<'_> {
-    /// Whether `table` is placed in this read's catalog and the read spans shards.
-    fn placed_read(&self, table: &TableRef) -> bool {
-        self.placed.as_ref().is_some_and(|placed| {
-            placed.home_tables.contains(table) || !self.head.row_iids(table).class().is_home()
-                || placed.held_units && (legal_hold_definition().table.table_ref() == *table || rtdb_typed::seek::is_held_units(table))
-        })
-    }
 
-    fn owns_held_source(&self, owner: ShardId, table: &TableRef, key: &[u8]) -> Result<bool> {
-        let (reads, _) = self.shard_read.ok_or_else(missing_rank_owner)?;
-        let source_cell = rtdb_tx::typed::placer::declared_cell(self.head.fold(), table, key);
-        Ok(reads.placement.owner_at(source_cell, self.cut.basis.position())?.shard == owner)
-    }
 
-    /// The shards that owned a cell of the logical place `name` of `table` at this read's cut, in shard order (SHARD-v2 R57
-    /// §3): one for a place never split, every owner of it otherwise. A ranked or placed read reads each owner's sections
-    /// of the place, which hold the entries of the rows the owner owns.
-    fn owners_of(&self, table: &TableRef, name: &[u8]) -> Result<BTreeSet<ShardId>> {
-        let (reads, _) = self.shard_read.ok_or_else(missing_rank_owner)?;
-        let place = self.head.row_iids(table).place(&EntityId::Binary(name.to_vec()));
-        reads.placement.owner_shards_at(place, self.cut.basis.version().0)
-    }
 
-    /// Whether `owner` owned a cell of the logical place `name` of `table` at this read's cut.
-    fn owned_by(&self, owner: ShardId, table: &TableRef, name: &[u8]) -> Result<bool> {
-        Ok(self.owners_of(table, name)?.contains(&owner))
-    }
 
-    fn owns_version(&self, owner: ShardId, table: &TableRef, name: &[u8], version: VersionId) -> Result<bool> {
-        let place = rtdb_tx::typed::placer::declared_place(self.head.fold(), table, name);
-        let cell = if place == Place::Home { Cell::Home } else { Cell::At(Iid(version.iid).cell()) };
-        if cell.place() != place {
-            return Err(Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A row version and its signed place disagree"));
-        }
-        let (reads, _) = self.shard_read.ok_or_else(missing_rank_owner)?;
-        Ok(reads.placement.owner_at(cell, self.cut.basis.position())?.shard == owner)
-    }
 
-    /// Whether `owner` owned `row` of `table` at this read's cut: a held copy by its source row's cell (R75), any other row by the
-    /// cell of its version.
-    fn owns_delivered(&self, owner: ShardId, table: &TableRef, held: bool, row: &AdapterRow, version: VersionId) -> Result<bool> {
-        if !held {
-            return self.owns_version(owner, table, &row.0.place, version);
-        }
-        use rtdb_typed::model::Value;
-        let (Some(Value::Utf8(source)), Some(Value::Binary(place)), Some(Value::Id(id))) = (
-            row.0.columns.get("source_table"), row.0.columns.get("source_place"), row.0.columns.get("source_id"),
-        ) else { return Err(missing_rank_owner()); };
-        let source = TableName::try_from(source.clone()).map_err(|_| missing_rank_owner())?.table_ref();
-        self.owns_held_source(owner, &source, &row_key(place, id))
-    }
 
-    /// Holds the union of the request's owners at the admitted version.
-    async fn open_placed<'p>(
-        &mut self, queries: &[Query], predicates: impl Iterator<Item = &'p Predicate>, placed_tables: &[TableRef], budget: &mut ReadBudget,
-        report: &read::ReadReport,
-    ) -> Result<()> {
-        let (reads, admission) = self.shard_read.ok_or_else(missing_rank_owner)?;
-        let at = self.cut.basis.version();
-        admission.require_cut(at.0)?;
-        let source = shard_sections(self.storage, budget);
-        let head = self.head;
-        let locate = |table: &TableRef, name: &[u8]| head.row_iids(table).place(&EntityId::Binary(name.to_vec()));
-        let mut owners = BTreeSet::new();
-        let mut membership_pins = Vec::new();
-        let mut home_tables = BTreeSet::new();
-        let mut selected_tables: BTreeSet<_> = placed_tables.iter().cloned().collect();
-        for predicate in predicates {
-            if !predicate.has_membership() { continue; }
-            let definitions = &self.derivation.definitions;
-            let data = definitions.get(&predicate.table).ok_or_else(|| unknown_table(&predicate.table))?;
-            predicate.check_read(&data.def).map_err(|detail| Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, detail))?;
-            let data = predicate.table.table_ref();
-            let destinations: BTreeSet<_> = predicate.exact_destinations().cloned().collect();
-            if !destinations.is_empty() {
-                let roots = destinations.iter().map(|name| locate(&data, name)).collect();
-                let exact_pin = reads.pin_cut_for(&roots, at).await?;
-                crate::read_capture::observe_pinned_edep(report, &exact_pin)?;
-                owners.extend(exact_pin.shards());
-                membership_pins.push(exact_pin);
-                if head.row_iids(&data).class().is_home() { home_tables.insert(data.clone()); }
-                selected_tables.insert(data.clone());
-            }
-            for (family, membership) in predicate.memberships() {
-                let registry = definitions.get(&membership.registry.table).ok_or_else(|| unknown_table(&membership.registry.table))?;
-                let dependency = read::membership_dependency(
-                    &registry.def, membership, family, self.generation(&membership.registry.table.table_ref()), self.cut.system_time,
-                )?;
-                let mut registry_scope = ScopedRegistry {
-                    storage: self.storage, scope: self.scope, definitions, cut: self.cut, budget: &mut *budget,
-                };
-                let pin = reads.pin_cut_for_membership(
-                    &source, &data, &predicate.places, Some(&dependency), &locate, &mut registry_scope, at.0, at, report,
-                ).await?;
-                crate::read_capture::observe_pinned_edep(report, &pin)?;
-                if pin.time(&source).await? != self.cut.system_time { return Err(membership_time_mismatch()); }
-                owners.extend(pin.shards());
-                membership_pins.push(pin);
-                for table in [data.clone(), dependency.section.table] {
-                    if head.row_iids(&table).class().is_home() { home_tables.insert(table.clone()); }
-                    selected_tables.insert(table);
-                }
-            }
-        }
-        if queries.iter().any(|query| !query.predicate.has_membership() && placed_tables.contains(&query.predicate.table.table_ref())) {
-            match read_footprint(head, queries, placed_tables)? {
-                Some(footprint) => owners.extend(reads.owners_of_footprint(&footprint.places, &footprint.cells, at)?),
-                None => owners.extend(reads.every_shard()),
-            }
-        }
-        // Keep the registry and its nominated owner pins while assembling a batch's common cut.
-        let membership_time = membership_pins.first().map(|_| self.cut.system_time);
-        let point_cut = head.placed_from().is_some_and(|first| at.0 >= first) && !queries.is_empty() && queries.iter().all(|query| {
-            let iids = head.row_iids(&query.predicate.table.table_ref());
-            read::point_keys(query, !iids.class().is_home()).is_some()
-        });
-        let cut = match membership_pins.iter().position(|pin| pin.shards().eq(owners.iter().copied())) {
-            Some(index) => membership_pins.swap_remove(index),
-            None if point_cut => reads.pin_point_cut(&owners, at, &source).await?,
-            None => reads.pin_cut(&owners, at).await?,
-        };
-        crate::read_capture::observe_pinned_edep(report, &cut)?;
-        let time = cut.time(&source).await?;
-        if membership_time.is_some_and(|expected| time != expected) {
-            return Err(membership_time_mismatch());
-        }
-        cut.require_held()?;
-        self.cut.system_time = time;
-        self.derivation.cut_time = self.cut.system_time;
-        let mut heads = BTreeMap::new();
-        let tables: Vec<_> = selected_tables.into_iter().collect();
-        for part in cut.parts() {
-            let head = CapturedHead::from(part.head().clone());
-            let head = admission.admit_owner(&head);
-            report.observe_placed_edep(head.owner_read_evidence().edep_at(at)?)?;
-            head.check_erasure_pending(at_owner(&head, self.cut), &tables).await?;
-            heads.insert(part.shard(), head);
-        }
-        let held_units = placed_tables.contains(&legal_hold_definition().table.table_ref());
-        self.placed = Some(PlacedCut { pin: cut, heads, home_tables, held_units });
-        Ok(())
-    }
 
-    /// `home`'s erasure fingerprint bound with every owner's, in shard order, so a cursor names the state of each owner.
-    fn bound_erasures(&self, home: [u8; 32]) -> [u8; 32] {
-        let Some(placed) = &self.placed else { return home };
-        let mut digest = sha2::Sha256::new_with_prefix(b"rtdb.typed-placed.cursor.owners\0");
-        digest.update(home);
-        for (owner, head) in &placed.heads {
-            digest.update(owner.0.to_be_bytes());
-            digest.update(head.erasure_fingerprint());
-        }
-        digest.finalize().into()
-    }
 
-    /// Keeps the signed entries of each owner whose rows it owned at the cut before the query merges the owner runs.
-    async fn placed_sections(&self, key: &SectionKey, range: &KeyRange, budget: &mut ReadBudget) -> Result<Vec<IndexSections>> {
-        let placed = self.placed.as_ref().ok_or_else(missing_rank_owner)?;
-        let tables = BTreeSet::from([key.table.clone()]);
-        let mut parts = Vec::with_capacity(placed.heads.len());
-        for (owner, head) in &placed.heads {
-            if placed.home_tables.contains(&key.table) && *owner != ShardId::HOME { continue; }
-            let captured = OrderedRanges::open(head, self.storage, at_owner(head, self.cut), &tables).await?;
-            let sections = captured.index_sections(key, range, &self.derivation, budget).await?;
-            let mut refused = None;
-            let owned = |entry: &rtdb_index::section::SignedEntry| {
-                let (place, _) = split_ordered_place(&entry.key).ok_or_else(|| {
-                    Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A signed index entry names no place")
-                })?;
-                self.owns_version(*owner, &key.table, &place, entry.version)
-            };
-            let kept = sections.retaining(|entry| match owned(entry) {
-                Ok(kept) => kept,
-                Err(error) => {
-                    refused.get_or_insert(error);
-                    false
-                }
-            });
-            if let Some(error) = refused { return Err(error); }
-            parts.push(kept);
-        }
-        Ok(parts)
-    }
 }
 
-/// Retains the owners' cuts through answer projection.
-pub(crate) struct RankedPin(Arc<RankedCut>);
 
-impl std::fmt::Debug for RankedPin {
-    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        out.debug_tuple("RankedPin").field(&self.0.version()).finish()
-    }
-}
 
-/// The passive ranked view binds each name to one admitted owner for the life of the query.
-struct RoutedRank {
-    cut: Arc<RankedCut>,
-    primary: SectionKey,
-    /// Every owner of each place the read selected, at the cut.
-    owners: BTreeMap<Vec<u8>, BTreeSet<ShardId>>,
-    heads: BTreeMap<ShardId, CapturedHead>,
-}
 
-enum RankedViews {
-    Local(LocalRankedSections<IndexSections>),
-    Routed {
-        cut: Arc<RankedCut>,
-        /// The first projection lives on the cut. Other projections are repaired under its existing pins.
-        additional: Option<BTreeMap<ShardId, IndexSections>>,
-        admitted: BTreeMap<ShardId, BTreeSet<VersionId>>,
-    },
-}
 
-impl RankedSectionViews for RankedViews {
-    fn sources<'a>(&'a self, places: &'a BTreeSet<Vec<u8>>) -> Vec<RankedSectionsAtPlace<'a>> {
-        match self {
-            Self::Local(sections) => sections.sources(places),
-            Self::Routed { cut, additional, admitted } => routed_sources(cut, additional.as_ref(), admitted)
-                .into_iter().map(|(_, source)| source)
-                .filter(|source| places.contains(source.place)).collect(),
-        }
-    }
-}
 
-fn routed_sources<'a>(
-    cut: &'a RankedCut, additional: Option<&'a BTreeMap<ShardId, IndexSections>>,
-    admitted: &'a BTreeMap<ShardId, BTreeSet<VersionId>>,
-) -> Vec<(ShardId, RankedSectionsAtPlace<'a>)> {
-    match additional {
-        None => cut.sources(admitted),
-        Some(parts) => parts.iter().flat_map(|(owner, sections)| {
-            cut.places_of(*owner).into_iter().flatten().map(move |place| (*owner, RankedSectionsAtPlace {
-                place,
-                sections: sections.read().with_admitted_versions(admitted.get(owner)),
-            }))
-        }).collect(),
-    }
-}
 
-fn missing_rank_owner() -> Anomaly {
-    Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "The ranked cut does not hold a selected place's owner")
-}
 
-fn membership_time_mismatch() -> Anomaly {
-    Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "Membership routing and the held read disagree on the frame time")
-}
 
 fn at_owner(head: &CapturedHead, cut: Cut) -> Cut {
     Cut { basis: Basis::new(head.cut().basis.database_id(), cut.basis.position()), system_time: cut.system_time }
@@ -870,28 +494,16 @@ impl OwnerSectionSource for DurableSections<'_> {
     type Sections = IndexSections;
 
     async fn owner_sections(&self, key: &SectionKey, range: &KeyRange, budget: &mut ReadBudget) -> Result<Vec<IndexSections>> {
-        if self.ranked.is_none() && self.placed_read(&key.table) {
-            return self.placed_sections(key, range, budget).await;
-        }
         Ok(vec![self.sections(key, range, &[], budget).await?])
     }
 }
 
 impl SectionSource for DurableSections<'_> {
-    type RankedSections = RankedViews;
+    type RankedSections = LocalRankedSections<IndexSections>;
 
     fn text_statistics(
         &self, key: &SectionKey, place: &[u8], terms: &[&[u8]], access: rtdb_value::labels::RowAccess<'_>, limit: usize,
     ) -> std::result::Result<Option<rtdb_index::text::epochs::PublishedStatistics>, rtdb_index::text::epochs::PartitionLimit> {
-        if let Some(ranked) = &self.ranked {
-            // A place's published statistics are its anchor cell's owner's at the cut: for a place several shards own, the
-            // history only the anchor advances from every owner's exact partials, never summed or recounted here (SHARD-v2 R57
-            // §3.1).
-            let Some(owner) = ranked.cut.anchor_of(place) else { return Ok(None) };
-            let Some(head) = ranked.heads.get(&owner) else { return Ok(None) };
-            let erasures = rtdb_fold_persisted::read::masks(head.fold());
-            return text_statistics(head.fold(), &erasures, self.cut, key, place, terms, access, limit);
-        }
         self.range.text_statistics(key, place, terms, access, limit)
     }
 
@@ -900,67 +512,24 @@ impl SectionSource for DurableSections<'_> {
     }
 
     fn kept_erased_total(&self, key: &SectionKey, place: &[u8], valid_until: Timestamp) -> Result<rtdb_index::total::KeptTotal> {
-        if let Some(placed) = self.placed.as_ref().filter(|_| self.placed_read(&key.table)) {
-            // The residue of a place is the sum of the partials of every owner it had at the cut (SHARD-v2 R57 §3.1): each
-            // owner's kept counts over time, own and absorbed, merged by admission time, never one owner's alone.
-            let mut merged: BTreeMap<Timestamp, u64> = BTreeMap::new();
-            for owner in self.owners_of(&key.table, place)? {
-                let head = placed.heads.get(&owner).ok_or_else(missing_rank_owner)?;
-                for (at, count) in head.fold().meta.kept_count_timeline(key, place, (self.cut.system_time, self.cut.basis.position())) {
-                    *merged.entry(at).or_default() += count;
-                }
-            }
-            return rtdb_index::total::kept_total(merged.into_iter(), valid_until);
-        }
         self.range.kept_erased_total(key, place, valid_until)
     }
 
     fn kept_erased_places<'a>(&'a self, key: &'a SectionKey) -> impl Iterator<Item = &'a [u8]> {
-        if let Some(placed) = self.placed.as_ref().filter(|_| self.placed_read(&key.table)) {
-            let cut = (self.cut.system_time, self.cut.basis.position());
-            let places = placed.heads.iter().flat_map(move |(owner, head)| {
-                head.fold().meta.kept_erased_places(key, cut)
-                    // Listed once, at the first owner of the place: each owner of a split place holds a partial of it.
-                    .filter(move |place| self.owners_of(&key.table, place).is_ok_and(|owners| owners.first() == Some(owner)))
-            });
-            return Box::new(places) as Box<dyn Iterator<Item = &'a [u8]> + 'a>;
-        }
         Box::new(self.range.kept_erased_places(key)) as Box<dyn Iterator<Item = &'a [u8]> + 'a>
     }
 
     fn grouped_carries(
         &self, key: &SectionKey, prefix: &[u8], valid_until: Timestamp, width: usize,
     ) -> Result<(rtdb_index::section::WideSummary, Option<Timestamp>)> {
-        let Some(placed) = self.placed.as_ref().filter(|_| self.placed_read(&key.table)) else {
-            return self.range.grouped_carries(key, prefix, valid_until, width);
-        };
-        let (place, _) = split_ordered_place(prefix).ok_or_else(missing_rank_owner)?;
-        let mut total = rtdb_index::section::WideSummary::zero(width);
-        let mut next = None;
-        for owner in self.owners_of(&key.table, &place)? {
-            let head = placed.heads.get(&owner).ok_or_else(missing_rank_owner)?;
-            let (summary, boundary) = head.fold().meta.grouped_carries_at(key, prefix, self.cut, valid_until, width)?;
-            total = total.add_expiry(&summary)?;
-            next = next.into_iter().chain(boundary).min();
-        }
-        Ok((total, next))
+        self.range.grouped_carries(key, prefix, valid_until, width)
     }
 
     fn generation(&self, table: &TableRef) -> u64 { self.range.generation(table) }
 
     async fn stage_progress(&self, key: &SectionKey) -> Result<StageProgress> {
         let position = self.cut.basis.position();
-        let coverage = if self.placed_read(&key.table) {
-            let placed = self.placed.as_ref().ok_or_else(missing_rank_owner)?;
-            let mut owners = placed.heads.values();
-            let mut coverage = owner_coverage(owners.next().ok_or_else(missing_rank_owner)?, key, position).await?;
-            for head in owners {
-                coverage = coverage.and(owner_coverage(head, key, position).await?);
-            }
-            coverage
-        } else {
-            owner_coverage(self.head, key, position).await?
-        };
+        let coverage = owner_coverage(self.head, key, position).await?;
         Ok(StageProgress {
             coverage: SectionCoverage { held: coverage.held, missing: coverage.missing, owners: coverage.owners },
             stall_code: coverage.stalled.map(|failure| failure.code.to_string()),
@@ -970,9 +539,6 @@ impl SectionSource for DurableSections<'_> {
     fn applied_version(&self) -> Option<rtdb_value::coord::Version> { Some(self.head.cut().basis.version()) }
 
     async fn admit_empty_range_history(&self, key: &SectionKey, _range: &KeyRange, after: rtdb_value::coord::Version) -> Result<()> {
-        if self.head.state().meta.placed() {
-            return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "The hash interval has no historical owner certificate"));
-        }
         let head = self.head.fold();
         let meta = &head.meta;
         let through = self.cut.basis.position();
@@ -1011,43 +577,6 @@ impl SectionSource for DurableSections<'_> {
             Ok(())
         };
         let table = index.table(table);
-        if let Some(placed) = self.placed.as_ref().filter(|_| self.placed_read(&table)) {
-            // Each owner answers for the places it owned at the cut: an entry of a place that moved away stays in the giver's head.
-            let tables = BTreeSet::from([table.clone()]);
-            let mut found = Vec::new();
-            for (owner, head) in &placed.heads {
-                let captured = OrderedRanges::open(head, self.storage, at_owner(head, self.cut), &tables).await?;
-                let seek = seek_limited_ranges(&captured, &table, ranges.clone(), wanted, budget).await?;
-                for range in &seek { complete_places(range.len())?; }
-                for (id, history) in seek.into_iter().flatten() {
-                    if wanted.is_some() && index == KeyIndex::Units {
-                        // Keep the owner's full key prefix. Row hydration checks current cell ownership before delivery.
-                        if captured.visible(&table, &history).is_some() && let EntityId::Binary(bytes) = id {
-                            found.push(bytes);
-                        }
-                        continue;
-                    }
-                    if rtdb_typed::seek::is_held_units(&table) {
-                        let Some(event) = captured.visible(&table, &history) else { continue; };
-                        let StoredOperation::Put(cells) = &event.operation else { continue; };
-                        let (source, key) = rtdb_tx::typed::hold_places::hold_source_cells(cells).ok_or_else(missing_rank_owner)?;
-                        if self.owns_held_source(*owner, &source, &key)? && let EntityId::Binary(bytes) = id {
-                            found.push(bytes);
-                        }
-                        continue;
-                    }
-                    if index == KeyIndex::Units && captured.visible(&table, &history).is_none() { continue; }
-                    let EntityId::Binary(bytes) = id else { continue };
-                    let place = match index {
-                        KeyIndex::Places => split_ordered_place(&bytes).map(|(place, _)| place),
-                        KeyIndex::Units => rtdb_typed::seek::unit_row(&bytes).and_then(|row| split_key(&row).map(|(place, _)| place.to_vec())),
-                    };
-                    if let Some(place) = place && !self.owned_by(*owner, &table, &place)? { continue; }
-                    found.push(bytes);
-                }
-            }
-            return Ok(found);
-        }
         let place_range;
         let captured = match index {
             KeyIndex::Places => {
@@ -1068,65 +597,15 @@ impl SectionSource for DurableSections<'_> {
     async fn rows(&self, def: &Defined, ranges: Vec<KeyRange>, live_at: Option<Timestamp>, budget: &mut ReadBudget)
         -> Result<Vec<Vec<(VersionId, AdapterRow)>>>
     {
-        let Some(ranked) = &self.ranked else {
-            let table = def.def.table.table_ref();
-            let Some(placed) = self.placed.as_ref().filter(|_| self.placed_read(&table)) else {
-                let mut rows = seek_rank_rows(self.head, &self.range, self.cut, self.scope, def, ranges, live_at.unwrap_or(self.cut.system_time), budget).await?;
-                if let Some(window) = self.owner_window {
-                    for group in &mut rows {
-                        group.retain(|(version, _)| window.contains(Cell::At(Iid(version.iid).cell())));
-                    }
-                }
-                return Ok(rows);
-            };
-            // A range of one place is its owner's; a range of no one place, every owner's, whose rows are kept where the
-            // owner owned their place at the cut.
-            let tables = BTreeSet::from([table.clone()]);
-            let held = def.def.table.is_legal_hold() && placed.held_units;
-            let mut found = Vec::new();
-            for (owner, head) in &placed.heads {
-                if !held && placed.home_tables.contains(&table) && *owner != ShardId::HOME { continue; }
-                let mut mine = Vec::new();
-                for range in &ranges {
-                    match split_key(&range.0) {
-                        Some((place, _)) if !held && !self.owned_by(*owner, &table, place)? => {}
-                        _ => mine.push(range.clone()),
-                    }
-                }
-                if mine.is_empty() { continue; }
-                let captured = OrderedRanges::open(head, self.storage, at_owner(head, self.cut), &tables).await?;
-                let rows = seek_rank_rows(head, &captured, self.cut, self.scope, def, mine, live_at.unwrap_or(self.cut.system_time), budget).await?;
-                for group in rows {
-                    let mut kept = Vec::with_capacity(group.len());
-                    for (version, row) in group {
-                        if self.owns_delivered(*owner, &table, held, &row, version)? { kept.push((version, row)); }
-                    }
-                    found.push(kept);
-                }
-            }
-            return Ok(found);
-        };
-        let mut by_owner = BTreeMap::<_, Vec<_>>::new();
-        for range in ranges {
-            let (place, _) = split_key(&range.0).ok_or_else(missing_rank_owner)?;
-            for owner in ranked.owners.get(place).ok_or_else(missing_rank_owner)? {
-                by_owner.entry(*owner).or_default().push(range.clone());
+        let mut rows = seek_rank_rows(self.head, &self.range, self.cut, self.scope, def, ranges, live_at.unwrap_or(self.cut.system_time), budget).await?;
+        if let Some(window) = self.owner_window {
+            for group in &mut rows {
+                group.retain(|(version, _)| window.contains(Cell::At(Iid(version.iid).cell())));
             }
         }
-        let tables = BTreeSet::from([def.def.table.table_ref()]);
-        let mut found = Vec::new();
-        for (owner, ranges) in by_owner {
-            let head = ranked.heads.get(&owner).ok_or_else(missing_rank_owner)?;
-            let captured = OrderedRanges::open(head, self.storage, at_owner(head, self.cut), &tables).await?;
-            let rows = seek_rank_rows(head, &captured, self.cut, self.scope, def, ranges, live_at.unwrap_or(self.cut.system_time), budget).await?;
-            found.extend(rows);
-        }
-        Ok(found)
+        Ok(rows)
     }
 
-    fn reads_point_cells(&self, table: &TableRef) -> bool {
-        self.placed_read(table) && !self.head.row_iids(table).class().is_home()
-    }
 
     async fn primary_rows(&self, def: &Defined, ranges: &[RowRange], limit: NonZeroUsize, budget: &mut ReadBudget) -> Result<RowWindow> {
         let table = def.def.table.table_ref();
@@ -1135,84 +614,19 @@ impl SectionSource for DurableSections<'_> {
         let visibility = visibility_at_cut(self.head, &table, self.cut.basis);
         let access = self.scope.for_table(visibility.is_some());
         let visible = |cells: &StructFields<Value>| access.admits(visibility.and_then(|column| column.label(cells)));
-        let tables = BTreeSet::from([table.clone()]);
-        let Some(placed) = self.placed.as_ref().filter(|_| self.placed_read(&table)) else {
-            let mut allowance = RowWindowAllowance::new(limit);
-            for range in ranges {
-                let Some(remaining) = NonZeroUsize::new(wanted - window.keys_examined) else { break; };
-                let keys = byte_range(range.keys.clone())?;
-                let found = self.range.seek_row_window(&table, &keys, range.reverse, remaining, &mut allowance, budget).await?;
-                window.keys_examined += found.len();
-                for (id, events) in found {
-                    let EntityId::Binary(key) = &id else { return Err(not_typed(&def.def.table)); };
-                    window.set_frontier(key.clone());
-                    visit_row_versions(&self.range, self.cut, self.cut.system_time, def, &id, &events, access, visible, |version, row| {
-                        budget.charge(row.0.charged_bytes() as u64)?;
-                        window.push(version, row)
-                    }).await?;
-                }
-            }
-            return Ok(window);
-        };
-        // A range of a placed table lies at every owner of its cells at the pinned cut (SHARD-v2 R57 §3): each owner seeks its own
-        // bounded window at its root under the one pinned cut, with an allowance of its own for the page, and the page reads the
-        // prefix every owner vouches for ([`rtdb_shard::merge_key_frontiers`]). A range one owner holds is that owner's window.
-        let held = def.def.table.is_legal_hold() && placed.held_units;
-        let mut opened: BTreeMap<ShardId, OrderedRanges<'_>> = BTreeMap::new();
-        let mut allowances: BTreeMap<ShardId, RowWindowAllowance> = BTreeMap::new();
+        let mut allowance = RowWindowAllowance::new(limit);
         for range in ranges {
             let Some(remaining) = NonZeroUsize::new(wanted - window.keys_examined) else { break; };
-            let owners: BTreeSet<ShardId> = match &range.place {
-                Some(place) if !held => {
-                    let iids = self.head.row_iids(&table);
-                    if !iids.class().is_home()
-                        && let Some((key_place, id)) = split_key(&range.keys.0)
-                        && key_place == place.as_slice()
-                        && range.keys == rtdb_typed::seek::row_point(&range.keys.0)
-                    {
-                        let (reads, _) = self.shard_read.ok_or_else(missing_rank_owner)?;
-                        let cell = point_cell(self.head, &table, key_place, id)?;
-                        BTreeSet::from([reads.owner_at(Cell::At(cell), self.cut.basis.version())?.shard])
-                    } else {
-                        self.owners_of(&table, place)?
-                    }
-                },
-                _ => placed.heads.keys().copied()
-                    .filter(|owner| held || !placed.home_tables.contains(&table) || *owner == ShardId::HOME).collect(),
-            };
             let keys = byte_range(range.keys.clone())?;
-            let mut frontiers = Vec::with_capacity(owners.len());
-            let mut events_at: BTreeMap<(ShardId, Vec<u8>), (EntityId, Vec<StoredEvent>)> = BTreeMap::new();
-            for owner in owners {
-                if !opened.contains_key(&owner) {
-                    let head = placed.heads.get(&owner).ok_or_else(missing_rank_owner)?;
-                    opened.insert(owner, OrderedRanges::open(head, self.storage, at_owner(head, self.cut), &tables).await?);
-                }
-                let captured = opened.get(&owner).expect("opened above");
-                let allowance = allowances.entry(owner).or_insert_with(|| RowWindowAllowance::new(limit));
-                let found = captured.seek_row_window(&table, &keys, range.reverse, remaining, allowance, budget).await?;
-                let exhausted = found.len() < remaining.get();
-                let mut owned = Vec::with_capacity(found.len());
-                for (id, events) in found {
-                    let EntityId::Binary(key) = &id else { return Err(not_typed(&def.def.table)); };
-                    owned.push(key.clone());
-                    events_at.insert((owner, key.clone()), (id, events));
-                }
-                frontiers.push(rtdb_shard::OwnerKeys { shard: owner, keys: owned, exhausted });
-            }
-            let merged = rtdb_shard::merge_key_frontiers(frontiers, range.reverse, remaining)?;
-            window.keys_examined += merged.keys.len();
-            for (key, holders) in merged.keys {
+            let found = self.range.seek_row_window(&table, &keys, range.reverse, remaining, &mut allowance, budget).await?;
+            window.keys_examined += found.len();
+            for (id, events) in found {
+                let EntityId::Binary(key) = &id else { return Err(not_typed(&def.def.table)); };
                 window.set_frontier(key.clone());
-                for owner in holders {
-                    let (id, events) = events_at.remove(&(owner, key.clone())).expect("a merged key's holder returned it");
-                    let captured = opened.get(&owner).expect("a holder's root was opened");
-                    visit_row_versions(captured, self.cut, self.cut.system_time, def, &id, &events, access, visible, |version, row| {
-                        if !self.owns_delivered(owner, &table, held, &row, version)? { return Ok(()); }
-                        budget.charge(row.0.charged_bytes() as u64)?;
-                        window.push(version, row)
-                    }).await?;
-                }
+                visit_row_versions(&self.range, self.cut, self.cut.system_time, def, &id, &events, access, visible, |version, row| {
+                    budget.charge(row.0.charged_bytes() as u64)?;
+                    window.push(version, row)
+                }).await?;
             }
         }
         Ok(window)
@@ -1224,10 +638,6 @@ impl SectionSource for DurableSections<'_> {
         // The sections of a placed table lie at its owners. A read that is not ranked reads each owner's, kept to the places it
         // owned at the cut, as one set: the typed read merges their runs in the index's own order, and the shard layer
         // orders nothing.
-        if self.ranked.is_none() && self.placed_read(&key.table) {
-            let parts = self.placed_sections(key, range, budget).await?;
-            return IndexSections::union(parts).ok_or_else(missing_rank_owner);
-        }
         if routers.is_empty() {
             let sections = self.range.index_sections(key, range, &self.derivation, budget).await?;
             Ok(match self.owner_window {
@@ -1246,86 +656,16 @@ impl SectionSource for DurableSections<'_> {
     }
 
     async fn routers(&self, budget: &mut ReadBudget) -> Result<Vec<CommittedRouter>> {
-        let Some(ranked) = &self.ranked else { return self.range.vector_routers(budget).await };
-        let mut routers = Vec::new();
-        for (&owner, head) in &ranked.heads {
-            let captured = OrderedRanges::open(head, self.storage, at_owner(head, self.cut), &BTreeSet::new()).await?;
-            let held = captured.vector_routers(budget).await?;
-            // Each owner's router of a place is its own (SHARD-v2 R57 §3): the read routes through every owner's at the cut.
-            routers.extend(held.into_iter().filter(|router| ranked.owners.get(&router.generation.id().scope.place).is_some_and(|owners| owners.contains(&owner))));
-        }
-        Ok(routers)
+        self.range.vector_routers(budget).await
     }
 
-    async fn open_ranked(&mut self, key: &SectionKey, places: &BTreeSet<Vec<u8>>, budget: &mut ReadBudget) -> Result<()> {
-        if places.is_empty() || !self.head.state().meta.placed() { return Ok(()) };
-        let (reads, admission) = self.shard_read.ok_or_else(missing_rank_owner)?;
-        admission.require_cut(self.cut.basis.position())?;
-        let mut bounds = places.iter().map(|place| prefix_range(ordered_place(place)));
-        let first = bounds.next().expect("nonempty selection");
-        let range = bounds.fold(first, |(lo, hi), (next_lo, next_hi)| (lo.min(next_lo), hi.max(next_hi)));
-        let storage = ShardSections::new(Arc::clone(self.storage.engine_files()), Arc::clone(budget.0.reservation().budget()));
-        // Each place name lies where its table's placement puts it: the one placer, over this head's catalog.
-        let head = self.head;
-        let locate = move |table: &TableRef, name: &[u8]| head.row_iids(table).place(&EntityId::Binary(name.to_vec()));
-        let cut = reads.ranked_cut(places, &locate, self.cut.basis.version(), &storage, key, &range).await?;
-        let mut heads = BTreeMap::new();
-        let mut owners: BTreeMap<Vec<u8>, BTreeSet<ShardId>> = BTreeMap::new();
-        for part in cut.pinned().parts() {
-            let owner = part.shard();
-            let head = CapturedHead::from(part.head().clone());
-            let head = admission.admit_owner(&head);
-            rtdb_fold_persisted::read::check_erasure_pending(
-                head.fold(), at_owner(&head, self.cut), std::slice::from_ref(&key.table),
-            ).await?;
-            heads.insert(owner, head);
-            for place in cut.places_of(owner).into_iter().flatten() {
-                owners.entry(place.clone()).or_insert_with(BTreeSet::new).insert(owner);
-            }
-        }
-        self.ranked = Some(RoutedRank { cut: Arc::new(cut), primary: key.clone(), owners, heads });
-        Ok(())
-    }
 
-    fn finish_ranked(&mut self) {
-        if let Some(rank) = self.ranked.take() { self.ranked_pins.push(RankedPin(rank.cut)); }
-    }
 
     async fn ranked_sections(
         &self, key: &SectionKey, range: &KeyRange, places: &BTreeSet<Vec<u8>>,
         routers: &[CommittedRouter], budget: &mut ReadBudget,
-    ) -> Result<RankedViews> {
-        let Some(rank) = &self.ranked else {
-            return self.sections(key, range, routers, budget).await
-                .map(|sections| RankedViews::Local(LocalRankedSections(sections)));
-        };
-        let additional = if rank.primary == *key { None } else {
-            let owners = places.iter().map(|place| rank.owners.get(place).cloned().ok_or_else(missing_rank_owner))
-                .collect::<Result<Vec<_>>>()?.into_iter().flatten().collect::<BTreeSet<_>>();
-            let storage = ShardSections::new(Arc::clone(self.storage.engine_files()), Arc::clone(budget.0.reservation().budget()));
-            let mut sections = BTreeMap::new();
-            for owner in owners {
-                let part = rank.cut.pinned().part(owner).ok_or_else(missing_rank_owner)?;
-                sections.insert(owner, part.index(&storage, key, range).await?);
-            }
-            Some(sections)
-        };
-        let mut admitted: BTreeMap<ShardId, BTreeSet<VersionId>> = BTreeMap::new();
-        let empty = BTreeMap::new();
-        for (owner, source) in routed_sources(&rank.cut, additional.as_ref(), &empty) {
-            if !places.contains(source.place) { continue; }
-            let head = rank.heads.get(&owner).ok_or_else(missing_rank_owner)?;
-            let masks = rtdb_fold_persisted::read::masks(head.fold());
-            if masks.table(&key.table).is_none() { continue; }
-            let allowed = admitted.entry(owner).or_default();
-            let place_range = prefix_range(ordered_place(source.place));
-            for entry in source.sections.entries(&place_range, ScanDirection::Forward) {
-                if !rtdb_fold_persisted::index::hidden(&masks, &key.table, &entry.version) && allowed.insert(entry.version) {
-                    budget.charge(2 * std::mem::size_of::<VersionId>() as u64)?;
-                }
-            }
-        }
-        Ok(RankedViews::Routed { cut: Arc::clone(&rank.cut), additional, admitted })
+    ) -> Result<LocalRankedSections<IndexSections>> {
+        self.sections(key, range, routers, budget).await.map(LocalRankedSections)
     }
 }
 

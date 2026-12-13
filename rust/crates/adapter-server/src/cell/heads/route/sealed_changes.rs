@@ -1,10 +1,9 @@
 use rtdb_adapter_api::evidence::{certificate::CutVerifier, edep};
 use rtdb_value::labels::ReaderScope;
-use rtdb_cell::head_access::{ArchiveOwnerCertificate, ArchiveOwnerCut, ArchiveOwnerProof, OwnerArchive, SealedChangesError, SealedChangesReader, SealedDatabase};
-use rtdb_database::feeds::{AdapterChanges, AdapterChangesRequest, LineClock, OwnerFeed, read_adapter_changes_from_floor, read_adapter_owner_changes,
+use rtdb_cell::head_access::{ArchiveOwnerCertificate, ArchiveOwnerCut, OwnerArchive, SealedChangesError, SealedChangesReader, SealedDatabase};
+use rtdb_database::feeds::{AdapterChanges, AdapterChangesRequest, LineClock, read_adapter_changes_from_floor, read_adapter_owner_changes,
     read_definition, read_sealed_registry_window};
 use rtdb_database::read_capture::CapturedHead;
-use rtdb_format::log_record::shard::ShardId;
 use rtdb_history::certificate::{ReadKind, Selection};
 use rtdb_value::cell::CellRange;
 use rtdb_typed::interest::RegistryPin;
@@ -12,7 +11,7 @@ use rtdb_typed::model::{Defined, TableName};
 use rtdb_value::coord::{Cut, TimedCut, Version};
 use rtdb_value::timestamp::Timestamp;
 
-use crate::data::{adapter::{feed_certificate_selection, principal_pin_name}, decode::SealedChangeRange};
+use crate::data::{adapter::principal_pin_name, decode::SealedChangeRange};
 use crate::protocol::pages::{TypedChangeSource, TypedChangesRead, cursor_expired, feed_pin_refusal, feed_pin_replaced,
     frame_sealed_exactly, project_typed_changes, sealed_exactly};
 use crate::protocol::{RowChangeResponse, SealedChangeResponse, interests::InterestIndex};
@@ -84,17 +83,7 @@ impl BoundHeads {
         if let Some(requested) = request.through {
             sealed.head().check_not_undone(requested).map_err(|error| refusal(&error))?;
         }
-        let placement = sealed.feed_placement(request.after).await.map_err(|error| refusal(&error))?;
-        let placed_from = placement.first.map_or(0, |first| first.0);
-        let mut target = request.through.unwrap_or(terminal);
-        let boundary = placement.first.and(placement.next_boundary).map(|boundary| boundary.0);
-        if placed_from != 0 && request.after.saturating_add(1) < placed_from {
-            target = target.min(placed_from - 1);
-        }
-        if let Some(at) = boundary {
-            let cap = if request.after.checked_add(1) == Some(at) { at } else { at - 1 };
-            target = target.min(cap);
-        }
+        let target = request.through.unwrap_or(terminal);
         let source = SealedChanges { sealed: &sealed, verifier: self.cut_verifier() };
         let registry = if indexed.is_empty() {
             None
@@ -149,23 +138,7 @@ impl BoundHeads {
         let response = match rows {
             RowChangeResponse::Page(mut page) => {
                 let cut = page.through.clone().ok_or(Reason::IncompleteHistory(Empty {}))?;
-                if placed_from != 0 && cut.position >= placed_from {
-                    let archive = self.heads.access.open_owner_archive(reader, &pool, id).await.map_err(sealed_error(self.cut_verifier()))?;
-                    let selection = feed_certificate_selection(sealed.head(), &interests)?;
-                    page.placement_boundary = boundary == Some(cut.position) && request.after.checked_add(1) == Some(cut.position);
-                    let kind = if page.placement_boundary {
-                        ReadKind::FeedBoundary { after: request.after }
-                    } else {
-                        ReadKind::Feed { after: request.after }
-                    };
-                    let certificate = archive.certify_feed(Version(cut.position), &selection, &kind).await.map_err(archive_refusal)?;
-                    page.certificate = Some(rtdb_adapter_api::evidence::certificate::encode_evidence(&certificate, self.cut_verifier()).map_err(archive_refusal)?);
-                } else if placed_from != 0 && cut.position > 0 {
-                    let exact = sealed.exact_cut_frame(cut.position).await.map_err(archive_refusal)?;
-                    let (seal, frame) = frame_sealed_exactly(exact, &cut)?;
-                    page.sealed = Some(seal);
-                    page.frame = Some(frame);
-                } else if cut.position > 0 {
+                if cut.position > 0 {
                     page.sealed = Some(exact_at(&sealed, &cut).await?);
                 }
                 if let Some((window, _memory)) = &registry {
@@ -224,7 +197,7 @@ impl BoundHeads {
         let selection = Selection { tables: vec![oid], windows: vec![owner.cells] };
         let after = Version(request.after);
         let target = Version(request.through.unwrap_or(u64::MAX));
-        if owner.hint.is_none_or(|hint| hint == ShardId::HOME)
+        if owner.hint.is_none_or(|hint| hint == rtdb_history::certificate::SINGLE_LOG_TILE.shard)
             && self.heads.access.advance_idle_owner_time(pool, &archive, after, target).await.map_err(archive_refusal)?
         {
             archive = self.heads.access.open_owner_archive(reader, pool, id).await.map_err(sealed_error(self.cut_verifier()))?;
@@ -257,25 +230,11 @@ pub(super) async fn render_owner_page<A: Sync>(
     owner: &crate::data::decode::DecodedOwnerScope, read: TypedChangesRead<'_, A>,
     live: Option<(&rtdb_cell::head_access::LiveOwner, &CapturedHead)>, verifier: Option<&'static dyn CutVerifier>,
 ) -> Reply<RowChangeResponse> {
-    let boundary_page = |evidence: rtdb_history::evidence::PlacedEvidence| -> Reply<RowChangeResponse> {
-        // The boundary's cut is rendered from the certificate's own version, which the installed verifier encodes.
-        let certificate = rtdb_adapter_api::evidence::certificate::encode_evidence(&evidence, verifier).map_err(archive_refusal)?;
-        Ok(RowChangeResponse::Page(proto::RowChangePage {
-            after: read.after,
-            through: Some(proto::Cut { database_id: Bytes::copy_from_slice(&database.0), position: certificate.version, time_micros: None }),
-            placement_boundary: true,
-            edep_evidence: None,
-            certificate: Some(certificate),
-            ..Default::default()
-        }))
-    };
-    Ok(match certificate {
-        ArchiveOwnerCut::Boundary(certificate) => boundary_page(certificate)?,
-        ArchiveOwnerCut::Page { certificate, owner: verified } => {
-            let owner_id = ShardId(verified.owner);
+    let ArchiveOwnerCut { certificate, owner: verified } = certificate;
+    let owner_id = verified.owner;
             let version = certificate.version();
             let head = if let Some((seat, head)) = live {
-                if seat.shard != owner_id || Some(seat.database) != certificate.owner_database(owner_id) {
+                if seat.ordinal != owner_id || Some(seat.database) != certificate.owner_database(owner_id) {
                     return Err(Reason::IncompleteHistory(Empty {}));
                 }
                 head.clone()
@@ -284,32 +243,23 @@ pub(super) async fn render_owner_page<A: Sync>(
             };
             let dependency = head.owner_read_evidence().edep_at(Version(version)).map_err(archive_refusal)?;
             let catalog = if live.is_some() { &head } else { archive.home() };
-            let (cells, opening) = match certificate.proof().map_err(archive_refusal)? {
-                ArchiveOwnerProof::SingleLog { .. } => ((owner.cells != CellRange::ALL).then_some(owner.cells), edep::Opening::SingleLog),
-                ArchiveOwnerProof::Placed { .. } => (Some(owner.cells), edep::Opening::CriticalPlaced),
-            };
-            let source = OwnerChanges { archive, head: &head, catalog, owner: owner_id, cells, certificate: &certificate, opening, verifier };
+            let cells = (owner.cells != CellRange::ALL).then_some(owner.cells);
+            let opening = edep::Opening::SingleLog;
+            let source = OwnerChanges { archive, head: &head, catalog, cells, certificate: &certificate, opening, verifier };
             let response = project_typed_changes(&source, database, TypedChangesRead {
                 through: Some(version), ..read
             }).await?;
-            match response {
+            Ok(match response {
                 RowChangeResponse::Page(mut page) => {
                     let through = page.through.as_mut().ok_or(Reason::IncompleteHistory(Empty {}))?;
-                    through.time_micros = archive.cursor_time(&certificate, owner_id, Version(through.position))
+                    through.time_micros = archive.cursor_time(Version(through.position))
                         .await.map_err(archive_refusal)?.map(|time| time.0);
                     // Cell completeness is carried by the owner proof, not by an interest's lexical row ranges.
                     page.range_completeness.clear();
                     use rtdb_adapter_api::evidence::certificate as wire;
-                    let (proof, time_witness) = match certificate.proof().map_err(archive_refusal)? {
-                        ArchiveOwnerProof::SingleLog { frame, witness } => (
-                            wire::encode_single_log(version, frame),
-                            witness.map(wire::encode_single_log_time_witness).transpose(),
-                        ),
-                        ArchiveOwnerProof::Placed { certificate, witness } => (
-                            wire::encode_evidence(&certificate, verifier),
-                            witness.as_ref().map(|witness| wire::encode_time_witness(witness, verifier)).transpose(),
-                        ),
-                    };
+                    let opening_proof = certificate.proof();
+                    let proof = wire::encode_single_log(version, opening_proof.frame);
+                    let time_witness = opening_proof.witness.map(wire::encode_single_log_time_witness).transpose();
                     page.owner_complete_through = Some(proto::OwnerCompleteThrough {
                         owner: verified.owner, epoch: verified.epoch, version,
                         time_micros: verified.time.map(|time| time.0),
@@ -320,9 +270,7 @@ pub(super) async fn render_owner_page<A: Sync>(
                     RowChangeResponse::Page(page)
                 }
                 restored => restored,
-            }
-        }
-    })
+            })
 }
 
 fn wire_cut(cut: TimedCut) -> proto::Cut {
@@ -354,7 +302,7 @@ struct SealedChanges<'a> {
 #[async_trait::async_trait]
 impl TypedChangeSource for SealedChanges<'_> {
     fn edep_opening(&self, version: u64) -> edep::Opening {
-        edep::Opening::from_placed(self.sealed.head().placed_from().is_some_and(|first| version >= first))
+        edep::Opening::SingleLog
     }
     fn cut_verifier(&self) -> Option<&'static dyn CutVerifier> { self.verifier }
 
@@ -372,7 +320,6 @@ struct OwnerChanges<'a> {
     archive: &'a OwnerArchive,
     head: &'a CapturedHead,
     catalog: &'a CapturedHead,
-    owner: ShardId,
     cells: Option<CellRange>,
     certificate: &'a ArchiveOwnerCertificate,
     opening: edep::Opening,
@@ -386,7 +333,7 @@ impl LineClock for OwnerChanges<'_> {
         if let Some(time) = files.recorded_time(self.head, version).await? {
             return Ok(Some(time));
         }
-        self.archive.cursor_time(self.certificate, self.owner, Version(version)).await
+        self.archive.cursor_time(Version(version)).await
     }
 }
 
@@ -400,7 +347,7 @@ impl TypedChangeSource for OwnerChanges<'_> {
     }
 
     async fn touches(&self, request: AdapterChangesRequest) -> crate::protocol::Outcome<AdapterChanges> {
-        read_adapter_owner_changes(self.archive.home(), OwnerFeed { shard: self.owner, head: self.head },
+        read_adapter_owner_changes(self.archive.home(), self.head,
             self.cells, &self.archive.files(), &request, self.certificate.version(), self.archive.floor().position, self)
             .await.map_err(archive_refusal)
     }

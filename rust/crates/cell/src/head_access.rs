@@ -26,17 +26,13 @@ pub use remote_idle_beacon::RemoteIdleBeacon;
 mod row_deadlines;
 pub(crate) use row_deadlines::deadline_holders_at_head;
 mod route_view;
-pub use route_view::{RouteViewFollower, SeatView};
-pub(crate) use route_view::SeatSnapshot;
+pub use route_view::RouteViewFollower;
 use route_view::RouteView;
 mod footprint;
 mod logical_census;
 mod floors;
-mod live_owner_feed;
 mod owner_archive;
 pub use owner_archive::{ArchiveOwnerCertificate, ArchiveOwnerCut, ArchiveOwnerProof, LiveOwner, OwnerArchive};
-use owner_archive::ArchiveStreams;
-pub use live_owner_feed::{LiveOwnerFeed, LiveOwnerRead};
 pub use floors::{Incarnation, IncarnationFloor, IncarnationFloors, MAX_INCARNATIONS, MAX_RESTORE_TARGETS, Retirement};
 pub use footprint::{FootprintBound, FootprintInventory, FootprintUnknown, RetainedFootprint};
 pub use logical_census::{Census, CensusAt, CensusContents, CensusHead, HeldSuspension};
@@ -128,9 +124,6 @@ pub struct SealedDatabase {
 impl SealedDatabase {
     pub fn head(&self) -> &CapturedHead { &self.head }
 
-    pub async fn feed_placement(&self, after: u64) -> Result<rtdb_writer::runtime::FeedPlacement> {
-        self.handle.feed_placement(&self.head, after).await
-    }
 
     /// An encoded page may have taken long enough for a new closure to overtake its read.
     pub async fn check_family_closure(&self, report: Option<&rtdb_typed::read::ReadReport>) -> Result<()> {
@@ -315,11 +308,9 @@ impl HeadAccess {
             records: self.registers.control_records(),
             cell: self.cell.clone(),
             view: Arc::clone(&self.route_view),
-            seated_pool: None,
         }
     }
 
-    pub fn seat_view(&self) -> SeatView { self.route_view.seats.clone() }
 
     /// Replay from durable storage once. A caught-up read parks on the node's shared route view.
     pub async fn route_changes(
@@ -462,7 +453,6 @@ impl HeadAccess {
         &self, pool: &str, archive: &OwnerArchive, after: Version, through: Version,
     ) -> Result<bool> {
         if archive.terminal || after < archive.home.cut().basis.version() || after > archive.applied || through <= archive.applied
-            || archive.home.placed_from().is_some()
         {
             return Ok(false);
         }
@@ -516,15 +506,11 @@ impl HeadAccess {
         }
         let (applied, home) = opened.replayed_head().await?;
         let home = admission.mask(&CapturedHead::from(home));
-        let streams = if home.placed_from().is_some() {
-            ArchiveStreams::Placed(rtdb_shard::shard_databases(&reader.opener, database, log).await?)
-        } else {
-            let source = reader.opener.archive_source(database).await?;
-            ArchiveStreams::SingleLog(rtdb_writer::cut_evidence::HomeArchive::new(log, source))
-        };
+        let source = reader.opener.archive_source(database).await?;
+        let archive = rtdb_writer::cut_evidence::HomeArchive::new(log, source);
         Ok(OwnerArchive {
             home, home_pool: Pool::new(home_pool), applied, stream: opened, handle, opener: reader.opener.clone(),
-            streams, admission, floor, terminal,
+            archive, admission, floor, terminal,
             idle_beacon: reader.idle_beacon.clone(),
         })
     }

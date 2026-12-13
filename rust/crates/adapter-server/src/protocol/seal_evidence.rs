@@ -176,11 +176,15 @@ pub fn fork_birth(
 ) -> rtdb_value::error::Result<proto::ForkBirthEvidence> {
     let facts = verifier.map_or(&rtdb_history::frame_facts::AlignedFacts as &dyn FrameFacts, CutVerifier::frame_facts);
     if birth.forked(facts)?.is_none() { return Err(rtdb_log::seal_pack::malformed()); }
+    if birth.parent_certificate.is_some() {
+        return Err(rtdb_value::error::Anomaly::from_code(
+            rtdb_adapter_api::evidence::certificate::UNSUPPORTED_CUT_EXTENSION,
+            "The cut requires an installed cut verifier",
+        ));
+    }
     Ok(proto::ForkBirthEvidence {
         sealed: Some(seal_evidence(&birth.witness.genesis, birth.witness.seal.as_ref(), proto::SealKind::Exact)),
         frame: Some(frame_evidence(&birth.frame)?),
-        parent_certificate: birth.parent_certificate.as_ref()
-            .map(|certificate| rtdb_adapter_api::evidence::certificate::encode_evidence(certificate, verifier)).transpose()?,
     })
 }
 
@@ -287,16 +291,6 @@ pub fn verify_fork_birth_with_genesis(
     let birth = facts.birth(&header).map_err(|error| frame_fact_error(error, SealRefused::Malformed))?
         .and_then(Birth::forked).ok_or(SealRefused::Malformed)?;
     if birth.child().0 != genesis.db.db.0.to_be_bytes() { return Err(SealRefused::Discontinuous); }
-    if let Some(certificate) = &evidence.parent_certificate {
-        let verifier = verifier.ok_or(SealRefused::UnsupportedExtension)?;
-        let incarnation_lsn = verifier.incarnation(certificate).map_err(|_| SealRefused::Discontinuous)?;
-        let mut state = rtdb_adapter_api::evidence::certificate::ClientState::with_verifier(
-            verifier,
-            rtdb_history::certificate::ClientState { incarnation_lsn, ..Default::default() },
-        );
-        rtdb_adapter_api::evidence::certificate::verify_fork_birth(evidence, birth.child().0, &mut state)
-            .map_err(|_| SealRefused::Discontinuous)?;
-    }
     Ok((birth, genesis))
 }
 

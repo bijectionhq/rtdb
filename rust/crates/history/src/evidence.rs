@@ -71,7 +71,7 @@ fn digest(tag: EvidenceTag, bytes: &[u8]) -> [u8; 32] {
 }
 
 /// A full-coverage certified version cut as base carriers hold it (a fork order, a fork image): the logical cut and the
-/// opaque certificate the installed verifier admitted (`rtdb_shard_proof::CertifiedVersionCut::carried`). Base reads the
+
 /// basis only; the certificate's incarnation and content are read by the placed verifier. The encoding is the admitted
 /// cut's, byte for byte: `{"basis": …, "certificate": {…}}`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -804,18 +804,7 @@ impl ReadCall {
         } else {
             None
         };
-        let placement = match &evidence_head {
-            Some(head) => self.attachment().handle().feed_placement(head, request.after).await
-                .map_err(|error| refusal_of(&error))?,
-            None => Default::default(),
-        };
-        let selection = evidence_head.as_ref().filter(|_| placement.first.is_some())
-            .map(|head| feed_certificate_selection(head, request.interests)).transpose()?;
-        let boundary = selection.as_ref().and(placement.next_boundary).map(|at| at.0);
-        let proof_boundary = placement.next_boundary.filter(|_| request.open.reuse_certificates).map(|at| at.0);
-        let cap = boundary.into_iter().chain(proof_boundary).min()
-            .map(|at| if request.after.checked_add(1) == Some(at) { at } else { at - 1 });
-        let cap = cap.into_iter().chain(request.open.through).min();
+        let cap = request.open.through;
         let polled = if request.interests.tables().next().is_none() && request.interests.keyed().next().is_none() {
             use rtdb_database::feeds::AdapterChanges;
             let head = witness_head.ok_or(Reason::IncompleteHistory(proto::Empty {}))?;
@@ -832,9 +821,9 @@ impl ReadCall {
                     edep_evidence: edep::encode(
                         owner_evidence.as_ref().map(|owner| owner.edep_at(Version(through)))
                             .transpose().map_err(|error| refusal_of(&error))?.flatten(),
-                        edep::Opening::from_placed(head.placed_from().is_some_and(|first| through >= first)), self.cut_verifier,
+                        edep::Opening::SingleLog, self.cut_verifier,
                     ).map_err(|error| refusal_of(&error))?,
-                    certificate: None, frame: None, frame_sealed: None, placement_boundary: false, owner_complete_through: None,
+                    certificate: None, frame: None, frame_sealed: None, owner_complete_through: None,
                     after: request.after,
                     through: Some(proto::Cut {
                         database_id: to_wire(database), position: through,
@@ -861,21 +850,9 @@ impl ReadCall {
             pause.hold().await;
         }
         let RowChangeResponse::Page(mut page) = polled else { return Ok(polled) };
-        if let Some((kind, head)) = request.open.seal.zip(evidence_head.as_ref()) {
+        if let Some((kind, _)) = request.open.seal.zip(evidence_head.as_ref()) {
             let through = page.through.clone().ok_or_else(|| Reason::IncompleteHistory(proto::Empty {}))?;
-            if let Some(selection) = selection.as_ref().filter(|_| placement.first.is_some_and(|first| through.position >= first.0)) {
-                use rtdb_history::certificate::ReadKind;
-                page.placement_boundary = boundary == Some(through.position) && request.after.checked_add(1) == Some(through.position);
-                let kind = if page.placement_boundary {
-                    ReadKind::FeedBoundary { after: request.after }
-                } else {
-                    ReadKind::Feed { after: request.after }
-                };
-                let certificate = self.attachment().adapter_evidence(through.position, selection, &kind, self.mark_principal()).await
-                    .map_err(|error| read_cut_refusal(database, Some(through.position), &error))?;
-                page.certificate = Some(rtdb_adapter_api::evidence::certificate::encode_evidence(&certificate, self.cut_verifier)
-                    .map_err(|error| read_cut_refusal(database, Some(through.position), &error))?);
-            } else if through.position > 0 {
+            if through.position > 0 {
                 let exact = self.attachment().adapter_cut_frame(through.position).await
                     .map_err(|error| read_cut_refusal(database, Some(through.position), &error))?;
                 if exact.as_ref().is_some_and(|frame| frame.frame.opening.header.requires_extension()) {
@@ -898,34 +875,6 @@ impl ReadCall {
 
 }
 
-pub(crate) fn feed_certificate_selection<A>(
-    head: &rtdb_database::read_capture::CapturedHead, interests: &InterestIndex<A>,
-) -> Outcome<rtdb_history::certificate::Selection> {
-    use crate::protocol::interests::TableRead;
-    use rtdb_history::certificate::Selection;
-    use rtdb_value::cell::CellRange;
-
-    let mut selection = Selection::default();
-    for table in interests.tables() {
-        let table_ref = table.table_ref();
-        let Some(entry) = head.state().snapshot().table_entry(&table_ref) else {
-            return Err(Reason::IncompleteHistory(proto::Empty {}));
-        };
-        selection.tables.push(entry.oid);
-        let iids = head.row_iids(&table_ref);
-        if !iids.class().is_home() {
-            let windows = match interests.table_read(table) {
-                TableRead::Whole => vec![CellRange::ALL],
-                TableRead::Places(ranges) => rtdb_value::place::places_of_ranges(&ranges).map_or_else(
-                    || vec![CellRange::ALL],
-                    |names| names.into_iter().filter_map(|name| iids.place(&rtdb_value::id::EntityId::Binary(name)).cells()).collect(),
-                ),
-            };
-            selection.windows.extend(windows);
-        }
-    }
-    Ok(selection)
-}
 
 impl WriteCall {
     /// The adapter's lifecycle verbs: only a catalog write call obtains them.
@@ -933,12 +882,12 @@ impl WriteCall {
 
     pub(crate) async fn place_row(
         &self, table: &rtdb_typed::model::TableName, key: &[u8],
-    ) -> Outcome<(rtdb_value::cell::Cell, u32)> {
+    ) -> Outcome<rtdb_value::cell::Cell> {
         self.bound_scope().await?;
         let head = self.attachment().current_head().await.map_err(|error| refusal_of(&error))?;
-        let (cell, owner) = rtdb_tx::typed::placer::place_row(head.state(), table, key).map_err(|error| refusal_of(&error))?;
+        let cell = rtdb_tx::typed::placer::place_row(head.state(), table, key).map_err(|error| refusal_of(&error))?;
         self.bound_scope().await?;
-        Ok((cell, owner.0))
+        Ok(cell)
     }
 
     /// Locates the serving writer and checks a scope when the caller supplied one for the binding itself.
@@ -1112,17 +1061,20 @@ impl WriteCall {
         match receipt_submit(database, receipt)? {
             SubmitResult::Applied(applied) => {
                 let cut = applied.cut.clone().ok_or(Reason::Unavailable(proto::Empty {}))?;
-                let (sealed, frame, extension) = match kind {
-                    proto::SealKind::Covering => (tip_evidence(self.attachment(), &self.cancellation).await, None, None),
+                if receipt.extension.is_some() {
+                    return Err(refusal_of(&Anomaly::from_code(
+                        rtdb_adapter_api::evidence::certificate::UNSUPPORTED_CUT_EXTENSION,
+                        "The cut requires an installed cut verifier",
+                    )));
+                }
+                let (sealed, frame) = match kind {
+                    proto::SealKind::Covering => (tip_evidence(self.attachment(), &self.cancellation).await, None),
                     proto::SealKind::Exact => {
                         let (sealed, frame) = frame_sealed_exactly(exact, &cut)?;
-                        let opening = receipt.extension.as_deref().map(|bytes| {
-                            rtdb_adapter_api::evidence::certificate::encode_applied_extension(bytes, cut.position, self.cut_verifier).map(Into::into)
-                        }).transpose().map_err(|error| refusal_of(&error))?;
-                        (Some(sealed), Some(frame), opening)
+                        (Some(sealed), Some(frame))
                     }
                 };
-                Ok(SubmitResult::Applied(proto::Applied { sealed, frame, extension, ..applied }))
+                Ok(SubmitResult::Applied(proto::Applied { sealed, frame, ..applied }))
             }
             answered => Ok(answered),
         }
@@ -1173,8 +1125,6 @@ impl WriteCall {
             FloorHolder::ScopedHold => proto::FloorHolder::ScopedHold,
             FloorHolder::PinnedCut => proto::FloorHolder::PinnedCut,
             FloorHolder::ForkBirth => proto::FloorHolder::ForkBirth,
-            FloorHolder::OwnerRoot => proto::FloorHolder::OwnerRoot,
-            FloorHolder::OpenXact => proto::FloorHolder::OpenXact,
             FloorHolder::TieGroup => proto::FloorHolder::TieGroup,
         };
         let database = to_wire(self.database_id());
@@ -1186,7 +1136,7 @@ impl WriteCall {
                 position: raise.floor.position,
                 time_micros: raise.floor.time_micros,
             }),
-            clamp: raise.clamp.map(|clamp| proto::FloorClamp { holder: holder(clamp.holder) as i32, at: clamp.at, shard: clamp.shard }),
+            clamp: raise.clamp.map(|clamp| proto::FloorClamp { holder: holder(clamp.holder) as i32, at: clamp.at }),
             seal: bytes::Bytes::new(),
         };
         if let Some(capability) = self.principal.capability() {
@@ -1355,7 +1305,7 @@ fn unsealable_cut(cut: proto::Cut) -> Reason {
 
 fn coverage_revision(
     position: u64, incarnation: u64,
-    publications: &[(rtdb_format::log_record::shard::ShardId, rtdb_value::coord::Version)],
+    publications: &[(u32, rtdb_value::coord::Version)],
     staged: Option<&proto::described::PreparedIndex>,
 ) -> [u8; 32] {
     use prost::Message as _;
@@ -1367,7 +1317,7 @@ fn coverage_revision(
     digest.update(incarnation.to_be_bytes());
     digest.update((publications.len() as u64).to_be_bytes());
     for (shard, version) in publications {
-        digest.update(shard.0.to_be_bytes());
+        digest.update(shard.to_be_bytes());
         digest.update(version.0.to_be_bytes());
     }
     if let Some(staged) = staged {
@@ -1379,11 +1329,10 @@ fn coverage_revision(
 #[cfg(test)]
 #[test]
 fn index_coverage_cursor_advances_with_a_catalog_publication_at_the_same_commit() {
-    use rtdb_format::log_record::shard::ShardId;
     use rtdb_value::coord::Version;
 
     let stage = proto::described::PreparedIndex::default();
-    let revision = |published| coverage_revision(5, 1, &[(ShardId::HOME, Version(published))], Some(&stage));
+    let revision = |published| coverage_revision(5, 1, &[(rtdb_history::certificate::SINGLE_LOG_TILE.shard, Version(published))], Some(&stage));
     assert_ne!(revision(7), revision(8));
     assert_eq!(revision(8), revision(8));
 }
@@ -1501,7 +1450,6 @@ mod tests {
         use prost::Message as _;
         use crate::protocol::proto::refusal::WriterEpochStale;
         use rtdb_cell::{registers::Registers, seat::Seat};
-        use rtdb_shard::WriterShards as _;
         use rtdb_typed::submit::AdapterReceipt;
         use rtdb_value::timestamp::Timestamp;
         use uuid::Uuid;
@@ -1658,264 +1606,12 @@ mod tests {
             }
         }
 
-        #[tokio::test]
-        async fn a_count_answer_from_two_owners_guards_a_submit_until_an_owner_part_lapses() {
-            use rtdb_database::DatabaseHandle;
-            use rtdb_format::log_record::shard::{PlaceRange, ShardId};
-            use rtdb_index::read_token::{AnswerHandle, AnswerReadToken};
-            use rtdb_shard::WriterShards;
-            use rtdb_typed::{model::{PlaceBy, TableDef, TableName}, submit as typed};
-            use rtdb_unit_store::{crypt::tokens::open_read_token, held_answers::{HeldAnswers, HeldManifest}};
 
-            let cell = HostedCell::new(Arc::new(|| Timestamp(100)));
-            cell.create(DATABASE).await;
-            let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
-                ports.plane = Some(Arc::new(rtdb_shard::ShardPlane::default()));
-                ports.head_extension = Some(&rtdb_shard::PlacedHead);
-                ports.database_runtimes = rtdb_writer::runtime::DatabaseRuntimes::with_placed(Arc::new(rtdb_shard::ShardRuntimeFactory::default()));
-                ports.record_facts = Some(&rtdb_shard_proof::PlacedRecordFacts);
-            }));
-            let raw = Arc::new(logs.writer(DATABASE, 1).await.unwrap());
-            raw.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
-            raw.split_shard(ShardId::HOME, ShardId(1), vec![PlaceRange::Prefixes {
-                start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]),
-            }]).await.unwrap();
-            let epoch = raw.adapter_writer().await.unwrap().epoch;
-            let table = TableName::new("app", "rows").unwrap();
-            let send = |retry, ops, guard: Option<typed::Guard>| {
-                let raw = Arc::clone(&raw);
-                async move {
-                    let request = typed::Submit {
-                        database_id: rtdb_value::coord::LogId::of(TENANT).bytes(),
-                        retry_key: vec![retry; 16], guards: guard.into_iter().collect(), ops,
-                        alternative: None, within: None,
-                    };
-                    raw.adapter_submit(
-                        epoch, [7; 32], request, typed::SubmitSeal::ReceiptOnly, None, ReaderScope::Unrestricted.for_decision(),
-                    ).await.unwrap()
-                }
-            };
-            send(1, vec![typed::Mutation::Define(TableDef {
-                table: table.clone(), columns: Vec::new(), indexes: Vec::new(), valid_time: false,
-                expires: false, place_by: Some(PlaceBy::place()),
-            })], None).await;
-            let head = raw.confirmed_head().await.unwrap();
-            let placement = head.meta.placed_decide();
-            let by_owner: std::collections::BTreeMap<_, _> = (0..256).map(|id| format!("place-{id}").into_bytes())
-                .map(|name| {
-                    let key = rtdb_value::place::row_key(&name, b"row");
-                    let cell = rtdb_tx::typed::placer::declared_cell(&head, &table.table_ref(), &key);
-                    (placement.owner_shard(cell), name)
-                }).collect();
-            let home = by_owner[&ShardId::HOME].clone();
-            let remote = by_owner[&ShardId(1)].clone();
-            let put = |place| typed::Mutation::Put {
-                table: table.clone(),
-                row: typed::PutRow {
-                    bound_debits: Default::default(),
-                    id: b"row".to_vec(), place, units: Default::default(), valid_from: None, valid_to: None,
-                    expires: None, columns: Default::default(),
-                },
-            };
-            send(2, vec![put(home.clone())], None).await;
-            raw.flush().await.unwrap();
-            let writer = Arc::new(HostedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&raw))), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open));
-            let mut request = typed_read();
-            request.queries[0].predicate.as_mut().unwrap().places = vec![home.clone().into(), remote.clone().into()];
-            let mut replies = reading(&writer, epoch).await.checked_read(DecodedRead::try_from(&request).unwrap()).await.unwrap().chunks;
-            let page = replies.next().await.unwrap().unwrap();
-            let sealed = page.answers[0].recorded_answer.to_vec();
-            let address = open_read_token::<AnswerReadToken>(DATABASE, raw.token_keys().as_ref(), &sealed).await.unwrap();
-            let handle = AnswerHandle::from_bytes(&address).unwrap();
-            let at_home = HeldAnswers::new(Arc::clone(cell.store()), DATABASE);
-            let manifest = HeldManifest::decode(handle, &at_home.get(handle).await.unwrap()).unwrap();
-            assert_eq!(manifest.parts().map(|(shard, _)| ShardId(shard)).collect::<Vec<_>>(), vec![ShardId::HOME, ShardId(1)]);
-            let reads = raw.shard_reads().await.unwrap().unwrap();
-            let owner_database = reads.placement.own_streams().find(|(shard, _)| *shard == ShardId(1)).unwrap().1.database();
-            let at_owner = HeldAnswers::new(Arc::clone(cell.store()), owner_database);
-            assert_eq!(manifest.part(1).unwrap().database, owner_database, "the manifest names the database its part was written to");
-            assert!(!at_owner.get(manifest.part(1).unwrap().handle).await.unwrap().is_empty());
-            let guard = || Some(typed::Guard::Answer {
-                sealed: sealed.clone(), recipe: page.answers[0].answer_recipe.to_vec(),
-            });
-            let delete = typed::Mutation::Delete { table: table.clone(), place: home.clone(), id: b"row".to_vec() };
-            send(3, vec![delete, put(remote)], None).await;
-            let (stable, _) = send(4, Vec::new(), guard()).await;
-            assert!(matches!(stable.adapter, Some(typed::Evidence::Validated { .. })));
-            send(5, vec![put(home)], None).await;
-            let (stale, _) = send(6, Vec::new(), guard()).await;
-            assert_eq!(stale.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::AssertFailed { guard: 0 })));
-            at_owner.purge().await.unwrap();
-            assert!(at_home.get(handle).await.is_ok());
-            let (lapsed, _) = send(7, Vec::new(), guard()).await;
-            assert_eq!(lapsed.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::InvalidReadWitness)));
-        }
-
-        /// ix-placeset: a Count of named places across two owners is certified: it returns a derived witness whose cardinality and
-        /// contributor digest every owner's part authenticates, beside its held handle. GUESSED fixture: the two-owner setup of the
-        /// guard test above, one row at each owner's place, read as one Count over both places.
-        #[tokio::test]
-        async fn a_count_of_places_across_two_owners_is_certified_with_its_contributor_digest() {
-            use rtdb_database::DatabaseHandle;
-            use rtdb_format::log_record::shard::{PlaceRange, ShardId};
-            use rtdb_typed::{model::{PlaceBy, TableDef, TableName}, submit as typed};
-
-            let cell = HostedCell::new(Arc::new(|| Timestamp(100)));
-            cell.create(DATABASE).await;
-            let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
-                ports.plane = Some(Arc::new(rtdb_shard::ShardPlane::default()));
-                ports.head_extension = Some(&rtdb_shard::PlacedHead);
-                ports.database_runtimes = rtdb_writer::runtime::DatabaseRuntimes::with_placed(Arc::new(rtdb_shard::ShardRuntimeFactory::default()));
-                ports.record_facts = Some(&rtdb_shard_proof::PlacedRecordFacts);
-            }));
-            let raw = Arc::new(logs.writer(DATABASE, 1).await.unwrap());
-            raw.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
-            raw.split_shard(ShardId::HOME, ShardId(1), vec![PlaceRange::Prefixes {
-                start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]),
-            }]).await.unwrap();
-            let epoch = raw.adapter_writer().await.unwrap().epoch;
-            let table = TableName::new("app", "rows").unwrap();
-            let request = |retry, ops| typed::Submit {
-                database_id: rtdb_value::coord::LogId::of(TENANT).bytes(),
-                retry_key: vec![retry; 16], guards: Vec::new(), ops, alternative: None, within: None,
-            };
-            let send = |retry, ops| {
-                let raw = Arc::clone(&raw);
-                let request = request(retry, ops);
-                async move {
-                    let evidence = if retry == 2 { typed::SubmitSeal::Exact } else { typed::SubmitSeal::ReceiptOnly };
-                    raw.adapter_submit(epoch, [7; 32], request, evidence, None, ReaderScope::Unrestricted.for_decision())
-                        .await.unwrap()
-                }
-            };
-            send(1, vec![typed::Mutation::Define(TableDef {
-                table: table.clone(), columns: Vec::new(), indexes: Vec::new(), valid_time: false,
-                expires: false, place_by: Some(PlaceBy::place()),
-            })]).await;
-            let head = raw.confirmed_head().await.unwrap();
-            let placement = head.meta.placed_decide();
-            let by_owner: std::collections::BTreeMap<_, _> = (0..256).map(|id| format!("place-{id}").into_bytes())
-                .map(|name| {
-                    let key = rtdb_value::place::row_key(&name, b"row");
-                    let cell = rtdb_tx::typed::placer::declared_cell(&head, &table.table_ref(), &key);
-                    (placement.owner_shard(cell), name)
-                }).collect();
-            let (home, remote) = (by_owner[&ShardId::HOME].clone(), by_owner[&ShardId(1)].clone());
-            let put = |place: &Vec<u8>| typed::Mutation::Put {
-                table: table.clone(),
-                row: typed::PutRow {
-                    bound_debits: Default::default(),
-                    id: b"row".to_vec(), place: place.clone(), units: Default::default(), valid_from: None, valid_to: None,
-                    expires: None, columns: Default::default(),
-                },
-            };
-            let (receipt, exact) = send(2, vec![put(&home), put(&remote)]).await;
-            let (retry, repeated) = send(2, vec![put(&home), put(&remote)]).await;
-            assert_eq!(receipt.extension, retry.extension);
-            assert_eq!(exact, repeated);
-            let adapter_receipt = AdapterReceipt {
-                basis: receipt.basis, system_time: receipt.system_time, adapter: receipt.adapter.clone(),
-                reservation_guard: None, extension: receipt.extension.clone(),
-            };
-            let SubmitResult::Applied(mut applied) = receipt_submit(TENANT, &adapter_receipt).unwrap() else { panic!("applied") };
-            let (sealed, frame) = frame_sealed_exactly(exact.clone(), applied.cut.as_ref().unwrap()).unwrap();
-            let opening = receipt.extension.unwrap();
-            applied.sealed = Some(sealed);
-            applied.frame = Some(frame);
-            let verifier: &dyn rtdb_adapter_api::evidence::certificate::CutVerifier = &rtdb_shard_proof::PlacedCutVerifier;
-            applied.extension = Some(verifier.encode_applied_extension(&opening, receipt.basis.position()).unwrap().into());
-            let verifier = Some(verifier);
-            assert!(crate::protocol::verbs::data::applied(&applied, &TENANT.0, verifier).is_ok());
-            assert!(crate::protocol::verbs::data::applied(&applied, &TENANT.0, None).is_err());
-            raw.flush().await.unwrap();
-            let writer = Arc::new(HostedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&raw))), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open));
-            let original = request(2, vec![put(&home), put(&remote)]);
-            let anchor = rtdb_tx::typed::spread::reach(head.snapshot(), &original).anchor(placement).unwrap();
-            let key = typed::receipt_key(&[7; 32], &original.retry_key);
-            let before = raw.confirmed_head().await.unwrap().cut();
-            let fences = rtdb_tx::transact::FencePremises::default();
-            let fingerprint = rtdb_tx::adapter::submit_fingerprint(&original, &fences, None).unwrap();
-            let mut changed = original.clone();
-            changed.within = Some(typed::HistoryWindow::NotBefore(Timestamp::MIN));
-            let changed = rtdb_tx::adapter::submit_fingerprint(&changed, &fences, None).unwrap();
-            let cancellation = CancellationToken::new();
-            let conflict = writer.recover_adapter_receipt_at(&key, anchor, changed, &cancellation).await.unwrap_err();
-            assert!(matches!(refusal_of(&conflict), Reason::KeyConflict(_)));
-            let retained = writer.recover_adapter_receipt_at(&key, anchor, fingerprint, &cancellation).await.unwrap();
-            assert!(retained.replayed);
-            assert_eq!(retained.basis, receipt.basis);
-            assert_eq!(retained.extension.as_ref(), Some(&opening));
-            assert_eq!(
-                writer.reopen_adapter_frame(retained, &CancellationToken::new()).await.unwrap(),
-                exact,
-            );
-            assert_eq!(raw.confirmed_head().await.unwrap().cut(), before);
-
-            let mut refresh = typed_read();
-            refresh.queries.clear();
-            refresh.require_cut_evidence = true;
-            let mut pages = reading(&writer, epoch).await.checked_read(DecodedRead::try_from(&refresh).unwrap()).await.unwrap().chunks;
-            let refreshed = pages.next().await.unwrap().unwrap();
-            use rtdb_adapter_api::evidence::certificate::{AckVerdict, ClientState, verify_ack_refresh, verify_applied};
-            let mut ack_state = ClientState::with_verifier(&rtdb_shard_proof::PlacedCutVerifier, Default::default());
-            assert_eq!(verify_applied(&applied, writer.database_id(), None, &mut ack_state).unwrap(), AckVerdict::Provisional);
-            assert_eq!(ack_state.history.head_watermark, 0);
-            let roster = verify_ack_refresh(&refreshed, writer.database_id(), &mut ack_state).unwrap();
-            assert_eq!(verify_applied(&applied, writer.database_id(), Some(roster.as_ref()), &mut ack_state).unwrap(), AckVerdict::Verified);
-            let mut forged = applied.clone();
-            forged.extension = Some(bytes::Bytes::new());
-            assert!(verify_applied(&forged, writer.database_id(), Some(roster.as_ref()), &mut ack_state).is_err());
-            let mut request = typed_read();
-            request.queries[0].predicate.as_mut().unwrap().places = vec![home.clone().into(), remote.clone().into()];
-            request.require_cut_evidence = true;
-            let queries = typed_wire::queries(&request.queries).unwrap().into_iter().map(|query| query.query).collect();
-            let (certified, _) = writer.adapter_read(
-                queries, None, rtdb_database::feeds::AdapterReadEvidence::Digest,
-                rtdb_database::serving::AdapterReadAuthority { scope: &ReaderScope::Unrestricted, mark_principal: None },
-                &CancellationToken::new(), false,
-            ).await.unwrap();
-            let evidence = certified.certificate.unwrap();
-            let certificate = rtdb_shard_proof::Certificate::open(&evidence).unwrap();
-            let bindings = &certified.read_bindings;
-            assert_eq!(bindings[0].tables[&table], head.snapshot().table_entry(&table.table_ref()).unwrap().oid);
-            let (_, windows) = rtdb_typed::read::ReadBinding::coverage(bindings);
-            let expected: std::collections::BTreeSet<_> = [home, remote].into_iter().map(|place| {
-                head.snapshot().row_iids(&table.table_ref()).unwrap()
-                    .place(&rtdb_value::id::EntityId::Binary(place)).cells().unwrap()
-            }).collect();
-            assert_eq!(windows, expected.into_iter().collect::<Vec<_>>());
-            assert_eq!(certificate.owners.iter().map(|owner| owner.at_v.row.shard).collect::<Vec<_>>(), [0, 1]);
-            assert!(matches!(
-                reading(&writer, epoch).await.checked_read(DecodedRead::try_from(&request).unwrap()).await,
-                Err(Reason::CertificateRequired(_)),
-            ));
-            request.require_cut_evidence = false;
-            let mut replies = reading(&writer, epoch).await.checked_read(DecodedRead::try_from(&request).unwrap()).await.unwrap().chunks;
-            let page = replies.next().await.unwrap().unwrap();
-            assert!(matches!(page.answers[0].answer, Some(proto::answer::Answer::Count(2))), "one row at each owner");
-            let footprint = page.answers[0].summary_footprint.as_ref().expect("the Count's footprint");
-            assert!(matches!(footprint.dependency, Some(proto::read_footprint::Dependency::Derived(_))),
-                "a Count across owners is sealed as a derived witness");
-            assert_eq!(footprint.count_contributor_digest.as_ref().map(|digest| digest.len()), Some(32),
-                "its contributor digest is exposed beside the witness");
-            assert!(!page.answers[0].recorded_answer.is_empty(), "and its held handle is issued across the owners");
-        }
-
-        #[tokio::test]
-        async fn placed_membership_seal_wakes_on_a_registry_owner_commit_without_data_writes() {
-            membership_interests_wake_on_a_registry_commit(true).await;
-        }
 
         #[tokio::test]
         async fn unsharded_held_membership_interest_wakes_and_checks_scoped_erasure() {
-            membership_interests_wake_on_a_registry_commit(false).await;
-        }
-
-        async fn membership_interests_wake_on_a_registry_commit(placed_database: bool) {
             use crate::protocol::{ChangeFeedPort, interests::Target};
             use rtdb_database::DatabaseHandle;
-            use rtdb_format::log_record::shard::{PlaceRange, ShardId};
-            use rtdb_shard::WriterShards as _;
             use rtdb_typed::{
                 filter::{Filter, IndexedMembership, MembershipRegistry, MembershipSelector, PlaceSetSelector, PlaceSetUnion, Predicate, ValidSelect},
                 model::{ColumnDef, ColumnType, IndexDef, IndexKind, PlaceBy, TableDef, TableName, Value},
@@ -1925,19 +1621,7 @@ mod tests {
 
             let cell = HostedCell::new(Arc::new(|| Timestamp(100)));
             cell.create(DATABASE).await;
-            let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
-                ports.plane = Some(Arc::new(rtdb_shard::ShardPlane::default()));
-                ports.head_extension = Some(&rtdb_shard::PlacedHead);
-                ports.database_runtimes = rtdb_writer::runtime::DatabaseRuntimes::with_placed(Arc::new(rtdb_shard::ShardRuntimeFactory::default()));
-                ports.record_facts = Some(&rtdb_shard_proof::PlacedRecordFacts);
-            }));
-            let raw = Arc::new(logs.writer(DATABASE, 1).await.unwrap());
-            if placed_database {
-                raw.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
-                raw.split_shard(ShardId::HOME, ShardId(1), vec![PlaceRange::Prefixes {
-                    start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]),
-                }]).await.unwrap();
-            }
+            let raw = Arc::new(cell.logs().writer(DATABASE, 1).await.unwrap());
             let epoch = raw.adapter_writer().await.unwrap().epoch;
             let send = |retry, ops, guards| raw.adapter_submit(
                 epoch, [7; 32],
@@ -1963,22 +1647,15 @@ mod tests {
                 indexes: vec![IndexDef { name: "by_member".into(), kind: IndexKind::Ordered { columns: vec!["member".into()] } }],
                 valid_time: false, expires: false, place_by: Some(PlaceBy::place()),
             })], Vec::new()).await.unwrap();
-            let head = raw.confirmed_head().await.unwrap();
-            let registry_place = |owner| (0..256).map(|id| format!("registry-{id}").into_bytes()).find(|place| {
-                let key = rtdb_value::place::row_key(place, b"grant");
-                let cell = rtdb_tx::typed::placer::declared_cell(&head, &registry.table_ref(), &key);
-                head.meta.placed_decide().owner_shard(cell) == owner
-            }).unwrap();
-            let membership = |owner, member: &[u8]| IndexedMembership {
+            let membership = |member: &[u8]| IndexedMembership {
                 registry: MembershipRegistry {
-                    table: registry.clone(), index: "by_member".into(), place: registry_place(owner),
+                    table: registry.clone(), index: "by_member".into(), place: b"registry-0".to_vec(),
                     valid: None, member_column: "member".into(),
                 },
                 selector: MembershipSelector::Group(vec![Value::Binary(member.to_vec())]),
             };
-            let home = membership(ShardId::HOME, b"other\0empty");
-            let registry_owner = if placed_database { ShardId(1) } else { ShardId::HOME };
-            let remote = membership(registry_owner, b"team\0empty");
+            let home = membership(b"other\0empty");
+            let remote = membership(b"team\0empty");
             let base = Query {
                 predicate: Predicate {
                     table: table.clone(), places: Default::default(), families: [b"other".to_vec()].into(), valid: ValidSelect::All,

@@ -17,14 +17,6 @@
       "require": {
         "G6 the takeover is the pool's failover wake, due now (\u00a72.10-H.19 G6)": "fn arm_hold_takeover\\(&self, database: Uuid\\)[\\s\\S]*?DuePurpose::Awake \\{ at_micros: 0 \\}"
       }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/family_hold.rs"
-      ],
-      "require": {
-        "G6 a placed owner stream is taken over by its Home's owner failover (\u00a72.10-H.19 G6)": "settle_stream\\(capture\\.store\\(\\), family, instance, &physical, capture\\.hold_lease\\(\\), StreamTakeover::OwnerFailover\\)"
-      }
     }
   ]
 }

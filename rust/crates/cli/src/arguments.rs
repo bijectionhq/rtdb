@@ -61,23 +61,14 @@ const OPERATOR_FLAGS: &[&str] = &["trust", "identity-url", "identity-ca", "certi
 
 pub(crate) struct Arguments {
     flags: BTreeMap<String, Option<String>>,
-    extension: Option<&'static rtdb_host::database_runtime::OperatorCommand>,
 }
 
 pub(crate) fn help() -> String {
-    let runtime = rtdb_host::database_runtime::install();
-    let mut help = HELP.to_owned();
-    for command in runtime.operator_commands() {
-        help.push_str(command.usage);
-        help.push('\n');
-    }
-    help
+    HELP.to_owned()
 }
 
 impl Arguments {
     pub(crate) fn parse(command: &str, arguments: &[String]) -> Result<Self> {
-        let runtime = rtdb_host::database_runtime::install();
-        let extension = runtime.operator_commands().iter().find(|extension| extension.name == command);
         let (own, operator): (&[&str], bool) = match command {
             "help" | "--help" | "-h" => (&[], false),
             "run" => (&["config", "ready-file", "parent-stdin"], false),
@@ -91,10 +82,7 @@ impl Arguments {
             "due-signing-key" => (&["config", "cell", "pool", "version"], false),
             "bind-pool-domain" => (&["config", "pool"], false),
             "pool-domains" => (&["config", "pools"], false),
-            _ => (
-                extension.ok_or_else(|| usage(format!("Unknown command {command}")))?.flags,
-                true,
-            ),
+            _ => return Err(usage(format!("Unknown command {command}"))),
         };
         let mut flags = BTreeMap::new();
         let mut iterator = arguments.iter().peekable();
@@ -106,7 +94,7 @@ impl Arguments {
             let value = if iterator.peek().is_some_and(|next| !next.starts_with("--")) { iterator.next().cloned() } else { None };
             flags.insert(name.to_owned(), value);
         }
-        Ok(Self { flags, extension })
+        Ok(Self { flags })
     }
 
     pub(crate) fn optional(&self, name: &str) -> Option<&str> { self.flags.get(name).and_then(|value| value.as_deref()) }
@@ -117,9 +105,7 @@ impl Arguments {
         self.required(name)?.parse().map_err(|_| usage(format!("--{name} must be a number")))
     }
 
-    pub(crate) fn extension(&self) -> Option<&'static rtdb_host::database_runtime::OperatorCommand> { self.extension }
 
-    pub(crate) fn flags(&self) -> &rtdb_host::database_runtime::OperatorFlags { &self.flags }
 
     /// The configuration document `--config` names, resolving `SecretRef::Env` fields against the process environment.
     pub(crate) fn config(&self) -> Result<rtdb_deploy::config::Config> {
@@ -168,41 +154,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn topology_options_follow_the_installed_command() {
-        let runtime = rtdb_host::database_runtime::install();
-        let split = parsed("split", &["--trust", "/t.pem", "--identity-url", "u", "--control", "a:1", "--name", "orders", "--receiver", "1",
-            "--ranges", "0x40000000:0x80000000,3221225472:"]);
-        let Some(command) = runtime.operator_commands().iter().find(|command| command.name == "split") else {
-            assert!(split.is_err());
-            return;
-        };
-        let rtdb_cell::admin::Request::Extension(payload) = (command.decode)(split.unwrap().flags()).unwrap() else {
-            panic!("expected an extension request");
-        };
-        let (family, bytes) = payload.parts();
-        assert_eq!(family, "rtdb.shard/lifecycle/v1");
-        let order: serde_json::Value = serde_json::from_slice(bytes).unwrap();
-        assert_eq!(order["verb"], "split");
-        assert_eq!(order["ranges"], serde_json::json!([
-            {"start": 0x4000_0000, "end": 0x8000_0000_u32},
-            {"start": 0xc000_0000_i64}
-        ]));
-        assert!((command.decode)(parsed("split", &["--name", "orders", "--receiver", "1", "--ranges", "5"]).unwrap().flags()).is_err());
-        assert!(parsed("merge", &["--shard", "1", "--giver", "0"]).is_err());
-        let command = runtime.operator_commands().iter().find(|command| command.name == "declare-owner-loss").unwrap();
-        let mut flags = parsed(command.name, &[
-            "--name", "orders", "--shard", "1", "--keepers", "1,2", "--terminated", "i-1,i-2", "--statement", "terminated",
-        ]).unwrap().flags;
-        assert!((command.decode)(&flags).is_err());
-        flags.insert("confirmed".into(), Some("true".into()));
-        let rtdb_cell::admin::Request::Extension(payload) = (command.decode)(&flags).unwrap() else {
-            panic!("expected an extension request");
-        };
-        let order: serde_json::Value = serde_json::from_slice(payload.parts().1).unwrap();
-        assert_eq!(order["verb"], "declare_owner_lost");
-        assert_eq!(order["confirmed"], true);
-    }
 
     #[test]
     fn a_retired_follower_flag_is_refused_by_name_with_no_alias() {

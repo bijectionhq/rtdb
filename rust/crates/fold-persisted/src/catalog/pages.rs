@@ -74,7 +74,7 @@ pub const LEAF_PAGE_SEQ: u64 = 1 << 63;
 pub const TOP_PAGE_SEQ: u64 = 3 << 62;
 const PAGE_FORMAT: u32 = 27;
 const RETIRED_MASKED_FORMAT: u32 = 28;
-const PAGE_FORMAT_EXTENSION: u32 = 29;
+const RETIRED_EXTENSION_FORMAT: u32 = 29;
 
 fn hex(bytes: &[u8]) -> String { bytes.iter().map(|byte| format!("{byte:02x}")).collect() }
 

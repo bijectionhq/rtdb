@@ -183,7 +183,7 @@ impl FeedPort {
                 let report = ReadReport::default();
                 match self.opened.attachment().adapter_live_witness(head, witness, scope, now, &report).await {
                     Ok((LiveWitness::Invalidated, dependency)) => {
-                        let opening = edep::Opening::from_placed(head.placed_from().is_some_and(|first| cut.basis.position() >= first));
+                        let opening = edep::Opening::SingleLog;
                         match edep::encode(dependency, opening, self.opened.cut_verifier) {
                             Ok(edep_evidence) => advances.invalidated.push(proto::WitnessInvalidated {
                                 id, observed: Some(reported_cut.clone()), edep_evidence,
@@ -398,7 +398,7 @@ impl ChangeFeedPort for FeedPort {
         let watch = read.interests.applied_watch();
         let through = read.open.through.into_iter().chain(read.drain_through).min();
         match self.opened.attachment().adapter_wait_applied(
-            read.after, witnessed, through, watch, read.open.reuse_certificates, family, &self.opened.cancellation,
+            read.after, witnessed, through, watch, family, &self.opened.cancellation,
         ).await.map_err(|error| refusal_of(&error))? {
             FeedAdvance::Applied => Ok(()),
             FeedAdvance::FamilyMaskAdvanced => Err(Reason::IncompleteHistory(proto::Empty {})),

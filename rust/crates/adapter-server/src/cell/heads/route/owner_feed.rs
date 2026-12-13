@@ -4,15 +4,13 @@ use std::{future::pending, time::Duration};
 
 use rtdb_adapter_api::typed::changes::keyed::KeyedRows;
 use rtdb_auth::chain::ChainAdmission;
-use rtdb_cell::head_access::{LiveOwner, LiveOwnerFeed, LiveOwnerRead, OwnerArchive};
+use rtdb_cell::head_access::{LiveOwner, OwnerArchive};
 use rtdb_database::read_capture::CapturedHead;
 use rtdb_effects::{Monotonic, WallClock, WallTime};
-use rtdb_format::log_record::shard::ShardId;
 use rtdb_grpc::origin::RequestOrigin;
 use rtdb_auth::RightSet;
 use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant};
 use rtdb_index::witness::PlaceCensusHold;
-use rtdb_writer::runtime::OwnerFeed;
 use rtdb_trust::capability::RootRef;
 use rtdb_typed::{
     changes::{WriterChangeCursor, lanes::Lane},
@@ -45,7 +43,6 @@ pub(crate) struct OwnerFeedPort {
     opener: Arc<Principal>,
     monotonic: Arc<dyn Monotonic>,
     wall: Arc<dyn WallClock>,
-    live: Option<LiveOwnerFeed>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -140,7 +137,7 @@ impl OwnerSnapshot {
                 database_id: to_wire(authority.database()), position: floor.position, time_micros: floor.time_micros,
             }, None));
         }
-        let seat = archive.live_owner(Version(after), &scope.cells).await.map_err(archive_refusal)?;
+        let seat = archive.live_owner(&scope.cells).await.map_err(archive_refusal)?;
         authority.require_local_owner(&seat, local_pool)?;
         let head = archive.live_owner_head(&seat).await.map_err(archive_refusal)?;
         Ok(Self { archive, seat, head })
@@ -166,8 +163,7 @@ impl OwnerFeedPort {
         heads: Arc<NodeHeads>, open: OwnerFeedOpen<'_>, authorized_pool: &str,
         opener: Arc<Principal>, origin: RequestOrigin, chains: Option<ChainAdmission>,
     ) -> Reply<Self> {
-        let (mut port, snapshot) = Self::open_archive(heads, open, authorized_pool, opener, origin, chains).await?;
-        port.live = Some(LiveOwnerFeed::open(&snapshot.archive).await.map_err(archive_refusal)?);
+        let (port, _) = Self::open_archive(heads, open, authorized_pool, opener, origin, chains).await?;
         Ok(port)
     }
 
@@ -185,7 +181,7 @@ impl OwnerFeedPort {
         let OwnerFeedOpen { after, scope, .. } = open;
         let snapshot = OwnerSnapshot::capture(&heads, &authority, &local_pool, &scope, after).await?;
         snapshot.selection(&scope)?;
-        if scope.hint.is_some_and(|hint| hint != snapshot.seat.shard) {
+        if scope.hint.is_some_and(|hint| hint != snapshot.seat.ordinal) {
             return Err(authority.moved(&snapshot.seat));
         }
         let pin = if let Some(id) = open.pin_id {
@@ -194,8 +190,7 @@ impl OwnerFeedPort {
         } else {
             None
         };
-        let port = Self { heads, authority, scope, opening_seat: snapshot.seat, local_pool, pin, chains, origin, opener, monotonic, wall,
-            live: None };
+        let port = Self { heads, authority, scope, opening_seat: snapshot.seat, local_pool, pin, chains, origin, opener, monotonic, wall };
         let checked = port.check_snapshot(after, &port.opening_seat).await?;
         Ok((port, checked))
     }
@@ -219,7 +214,7 @@ impl OwnerFeedPort {
         let snapshot = port.capture_for_time(request.after, request.through, false).await?;
         let certificate = snapshot.archive.certify(
             Version(request.after), Version(request.through.unwrap_or(u64::MAX)), &snapshot.selection(&port.scope)?,
-            Some(snapshot.seat.shard), false,
+            Some(snapshot.seat.ordinal), false,
         ).await.map_err(archive_refusal)?;
         let page = render_owner_page(&snapshot.archive, certificate, request.database, &port.scope, TypedChangesRead {
             interests: &interests, after: request.after, through: request.through, limit_groups: request.limit_groups,
@@ -233,7 +228,7 @@ impl OwnerFeedPort {
 
     async fn capture_for_time(&self, after: u64, through: Option<u64>, partial: bool) -> Reply<OwnerSnapshot> {
         let snapshot = self.capture(after).await?;
-        if !partial && snapshot.seat.shard == ShardId::HOME
+        if !partial
             && self.heads.access.advance_idle_owner_time(
                 &self.local_pool, &snapshot.archive, Version(after), Version(through.unwrap_or(u64::MAX)),
             ).await.map_err(archive_refusal)?
@@ -246,7 +241,7 @@ impl OwnerFeedPort {
     async fn capture(&self, after: u64) -> Reply<OwnerSnapshot> {
         self.require_current_route().await?;
         let snapshot = OwnerSnapshot::capture(&self.heads, &self.authority, &self.local_pool, &self.scope, after).await?;
-        if snapshot.seat.shard != self.opening_seat.shard || snapshot.seat.database != self.opening_seat.database {
+        if snapshot.seat.ordinal != self.opening_seat.ordinal || snapshot.seat.database != self.opening_seat.database {
             return Err(self.authority.moved(&snapshot.seat));
         }
         if let Some(expected) = &self.pin {
@@ -267,12 +262,6 @@ impl OwnerFeedPort {
         Ok(current)
     }
 
-    async fn live_read(&self, snapshot: &OwnerSnapshot) -> Reply<Option<LiveOwnerRead<'_>>> {
-        match &self.live {
-            Some(live) => live.read(&snapshot.archive).await.map_err(archive_refusal),
-            None => Ok(None),
-        }
-    }
 
     async fn require_current_route(&self) -> Reply<()> {
         let route = self.heads.owner_authority(&self.opener, self.authority.database(), Some(self.authority.name())).await?;
@@ -293,27 +282,16 @@ impl OwnerFeedPort {
     }
 
     async fn read_page(
-        &self, read: FeedRead<'_, Arc<Principal>>, snapshot: &OwnerSnapshot, feed: Option<&dyn OwnerFeed>,
+        &self, read: FeedRead<'_, Arc<Principal>>, snapshot: &OwnerSnapshot,
     ) -> Reply<FeedPage> {
         let target = Version(read.open.through.unwrap_or(u64::MAX));
         let certificate = snapshot.archive.certify(
-            Version(read.after), target, &snapshot.selection(&self.scope)?, Some(snapshot.seat.shard),
+            Version(read.after), target, &snapshot.selection(&self.scope)?, Some(snapshot.seat.ordinal),
             read.after_event.is_some(),
         ).await;
         let certificate = match certificate {
             Ok(certificate) => certificate,
             Err(error) if rtdb_database::errors::needs_cut_certificate(&error) => {
-                if let Some(feed) = feed
-                    && let Some((_, principal, _)) = read.interests.active_authorities().next()
-                {
-                    let principal = principal.user_id().map_or_else(
-                        || principal.receipt_namespace().into_bytes(), |user| rtdb_typed::submit::principal_digest(user),
-                    );
-                    // A read already admitted at this owner can ask Home for a Mark via the follower port.
-                    // A transient refusal leaves the cursor still and the driver polls again.
-                    let through = target.min(snapshot.archive.home().cut().basis.version());
-                    let _ = feed.request_mark(through, Some(principal)).await;
-                }
                 return Ok(FeedPage::Waiting);
             }
             Err(error) => return Err(archive_refusal(error)),
@@ -407,29 +385,16 @@ impl ChangeFeedPort for OwnerFeedPort {
         let lapsed = read.interests.authorities_lapsed(|principal| async move { self.check_interest(principal).await.map(|_| ()) }).await;
         if !lapsed.is_empty() { return Ok(FeedPage::AuthorityLapsed(lapsed)); }
         let snapshot = self.capture_for_time(read.after, read.open.through, read.after_event.is_some()).await?;
-        let selected = self.live_read(&snapshot).await?;
-        let feed = selected.as_ref().and_then(LiveOwnerRead::feed);
-        if let Some(selected) = &selected
-            && let Err(error) = selected.ensure_registered().await
-        {
-            tracing::debug!(%error, "The owner feed could not register with Home");
-        }
-        let page = self.read_page(read, &snapshot, feed).await;
+        let page = self.read_page(read, &snapshot).await;
         let lapsed = read.interests.authorities_lapsed(|principal| async move { self.check_interest(principal).await.map(|_| ()) }).await;
         if !lapsed.is_empty() { return Ok(FeedPage::AuthorityLapsed(lapsed)); }
         snapshot.archive.check_family_closure().await.map_err(|error| refusal(&error))?;
-        let checked = self.check_snapshot(read.after, &snapshot.seat).await?;
-        let current = self.live_read(&checked).await?;
-        match (&selected, &current) {
-            (None, None) => {}
-            (Some(selected), Some(current)) if selected.same_installation(current) => {}
-            _ => return Err(Reason::Unavailable(Empty {})),
-        }
+        self.check_snapshot(read.after, &snapshot.seat).await?;
         page
     }
 
     async fn advanced(&self, _: FeedRead<'_, Self::Authority>, _: Option<u64>) -> Reply<()> {
-        rtdb_database::feeds::wait_for_certificate_retry(self.monotonic.as_ref()).await;
+        self.monotonic.sleep(Duration::from_millis(100)).await;
         Ok(())
     }
 
@@ -553,7 +518,7 @@ mod tests {
 
         let owner_db = uuid::Uuid::from_u128(2);
         let mut seat = LiveOwner {
-            shard: rtdb_format::log_record::shard::ShardId(1), database: owner_db,
+            ordinal: 0, database: owner_db,
             pool: logkeeper_testkit::test_pool("third"), installed_head: Some(5),
         };
         assert_eq!(authority.require_local_owner(&seat, "owner"), Err(Reason::Moved(proto::refusal::Moved {

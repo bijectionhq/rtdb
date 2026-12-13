@@ -233,16 +233,12 @@ where
                 Err(internal_status("adapter read answered at the wrong speculative cut", RefusalEffect::NotApplied))?;
             }
             fields::read_provenance(cut, evidence, require_cut_evidence)?;
-            let placed = page.placed_from.is_some_and(|placed_from| cut.position >= placed_from);
-            if require_cut_evidence && placed && evidence.is_none_or(|evidence| evidence.certificate.is_none()) {
-                Err(internal_status("placed read is missing its cut certificate", RefusalEffect::NotApplied))?;
-            }
             if strict_scan && evidence.and_then(|evidence| evidence.certificate.as_ref())
                 .is_none_or(|certificate| certificate.scan_window.is_none())
             {
                 Err(internal_status("strict scan is missing its window certificate", RefusalEffect::NotApplied))?;
             }
-            if let Some(seal_kind) = seal_kind.filter(|_| cut.position > 0 && !placed && !strict_scan) {
+            if let Some(seal_kind) = seal_kind.filter(|_| cut.position > 0 && !strict_scan) {
                 fields::seal_kind(evidence.and_then(|evidence| evidence.sealed.as_ref()), seal_kind)?;
             }
             let admitted = basis.get_or_insert_with(|| {
@@ -536,14 +532,12 @@ pub fn change_feed<P: ChangeFeedPort>(
             None
         };
         let feed_reply = reply.clone();
-        let feed_clock = Arc::clone(&monotonic);
         let mut feed: BoxStream<'_, Result<proto::ChangesReply, Status>> = async_stream::try_stream! {
         let reply = feed_reply;
         let mut commands = Box::pin(commands);
         let mut interests = InterestIndex::<P::Authority>::default();
         let mut position = starting.position;
         let mut after_event = starting.event.clone();
-        let mut owner_time = None;
         let mut acknowledged = starting;
         // The floors the feed last read, the baseline each advance is compared with; `None` when it carries none.
         let mut floors = match port.floors().await {
@@ -569,8 +563,6 @@ pub fn change_feed<P: ChangeFeedPort>(
         let mut owed = false;
         let mut witness_position = position;
         let mut pending_invalidations = BTreeMap::<InterestId, proto::WitnessInvalidated>::new();
-        let mut certificate_pages = rtdb_adapter_api::evidence::certificate::PageCertificates::new(port.cut_verifier());
-        let mut awaiting_certificate = false;
         loop {
             let reading = !interests.is_empty();
             let lapse = interests.next_lapse();
@@ -588,8 +580,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                 () = port.lapse(lapse.unwrap_or(WallTime::MAX)), if lapse.is_some() => Step::Lapsed(lapse.unwrap_or(WallTime::MAX)),
                 () = port.lapse(witness_expiry.unwrap_or(WallTime::MAX)), if reading && !owed && witness_expiry.is_some() => Step::Read,
                 advanced = &mut collection_update, if reading && retained.is_some() => Step::RetainedFloorAdvanced(advanced),
-                () = std::future::ready(()), if reading && owed && !awaiting_certificate => Step::Read,
-                () = rtdb_database::feeds::wait_for_certificate_retry(feed_clock.as_ref()), if reading && awaiting_certificate => Step::Read,
+                () = std::future::ready(()), if reading && owed => Step::Read,
                 raised = port.floor_raised(floor_seen), if floors.is_some() => Step::FloorRaised(raised),
                 advanced = port.advanced(read, witnessed), if reading && !owed => Step::Advanced(advanced),
             };
@@ -760,19 +751,13 @@ pub fn change_feed<P: ChangeFeedPort>(
                     }
                     Ok(FeedPage::Waiting) => {
                         owed = false;
-                        awaiting_certificate = false;
                     }
-                    Ok(FeedPage::Read(RowChangeResponse::Page(mut page), advances)) => {
+                    Ok(FeedPage::Read(RowChangeResponse::Page(page), advances)) => {
                         data::change_page(&page, &open, position, after_event.as_ref(), &interests)?;
-                        awaiting_certificate = false;
                         let through = page.through.as_ref().map_or(position, |cut| cut.position);
                         let progressed = through > position || page.through_event != after_event;
                         owed = progressed && page.through_event.is_some();
-                        if progressed || rtdb_adapter_api::evidence::certificate::idle_owner_page_time(&page) > owner_time {
-                            owner_time = owner_time.max(page.owner_complete_through.as_ref().and_then(|owner| owner.time_micros));
-                            if open.reuse_certificates {
-                                reduce_feed_certificate(&mut page, &mut certificate_pages)?;
-                            }
+                        if progressed {
                             position = through;
                             after_event = page.through_event.clone();
                             yield reply(Reply::Page(page));
@@ -811,11 +796,6 @@ pub fn change_feed<P: ChangeFeedPort>(
                         }
                         yield reply(Reply::Restored(proto::ChangesRestored { cap: Some(cap), at: Some(at), cap_time_micros }));
                         break;
-                    }
-                    Err(proto::refusal::Reason::CertificateRequired(required)) if open.through.is_some()
-                        && required.cut.as_ref().is_some_and(|cut| open.through == Some(cut.position)) =>
-                    {
-                        awaiting_certificate = true;
                     }
                     Err(reason) => {
                         yield reply(refused(reason));
@@ -1291,32 +1271,6 @@ pub async fn pool_envelope(
     Ok(proto::PoolEnvelopeReply { outcome: Some(outcome) })
 }
 
-fn reduce_feed_certificate(
-    page: &mut proto::RowChangePage, pages: &mut rtdb_adapter_api::evidence::certificate::PageCertificates,
-) -> Result<(), Status> {
-    if page.placement_boundary {
-        pages.at_boundary();
-        return Ok(());
-    }
-    // A continuation inside this commit needs a full owner proof.
-    if page.owner_complete_through.as_ref().is_some_and(|owner| owner.version == page.after) {
-        pages.at_boundary();
-        return Ok(());
-    }
-    let evidence = match &mut page.certificate {
-        Some(certificate) => Some(certificate),
-        None => page.owner_complete_through.as_mut().and_then(|owner| owner.certificate.as_mut()),
-    };
-    if let Some(certificate) = evidence {
-        pages.reduce_feed(certificate, page.after).map_err(|error| {
-            tracing::debug!(%error, "could not reduce a delivered change certificate");
-            internal_status("invalid delivered change certificate", RefusalEffect::NotApplied)
-        })?;
-    } else {
-        pages.at_boundary();
-    }
-    Ok(())
-}
 
 /// One pool's route changes after an exclusive pool-local cursor (`rtdb.cell.v1` `RouteChanges`, wave 46 R14).
 pub async fn route_changes(

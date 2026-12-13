@@ -691,7 +691,7 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
     let commands = [
         Command::Open(proto::ChangesOpen {
             database: "tenant".into(), database_id: Bytes::copy_from_slice(&database.0), after: opening.version,
-            through: Some(ceiling.version), reuse_certificates: true,
+            through: Some(ceiling.version),
             owner_scope: Some(proto::OwnerScope {
                 table: Some(table.clone()), cells: Some(proto::CellWindow { start: tile.start, end: tile.end }),
                 owner_hint: Some(tile.shard),

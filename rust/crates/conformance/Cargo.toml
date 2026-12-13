@@ -28,7 +28,6 @@ uuid = { workspace = true, optional = true }
 
 [dev-dependencies]
 rtdb-adapter-server.workspace = true
-rtdb-shard-proof.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

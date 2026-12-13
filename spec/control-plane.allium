@@ -546,7 +546,7 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- The checked owner reader requests an idle Beacon from a held same-pool seat or through the authenticated Home route's Mark-only request after observing a hot log.
 -- A remote idle response advances the archive only when its version exceeds the checked applied version.
 -- The caller resolves the current Home on every dial and retries a lost reply up to five total attempts.
--- A placed remote Home can serve placed calls on the same opening when the placed installation has its front.
+-- The peer refuses an opening that names a placed owner and refuses every request other than Mark in-band.
 -- A control peer's Drain request starts the node's normal drain and acknowledges the request without waiting for that drain to finish.
 -- A verified current node can open an adapter relay to its own pool, and followers may receive relayed reads until they drain.
 -- A non-overload Busy anomaly keeps its originating RTDB code through native gRPC and peer error carriage.
@@ -554,8 +554,7 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- A pgwire ErrorResponse reports the originating Busy code independently of the detail format.
 -- A hosted reply or gRPC status with adapter details uses the Busy code or the operation's dedicated typed refusal arm.
 -- Overload requires an exhausted admission limit and names its dimension.
--- Followers issue no cell acts and open only read-only shard streams in their pool.
--- A verified pool member opens a remote shard stream only where home seats that node on the claimed shard.
+-- Followers issue no cell acts and use the read-only owner service in their pool.
 -- A parked home wakes through the writer's existing front lifecycle and can answer with a typed retry.
 -- A hosted wake holds its writer through admission and hands that use to the requesting operation.
 -- A shard peer connection holds the home writer through admission and until the connection ends.

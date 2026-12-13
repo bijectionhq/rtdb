@@ -89,7 +89,7 @@
         "rust/crates/writer/src/pipeline/writer/ports.rs"
       ],
       "require": {
-        "planned head control confirms the same settled writer head it returns": "(?s)Self::PlannedHead \\{ cut, reply \\} => \\{.*?if let Some\\(home\\) = database\\.is_sharded\\(\\)\\.then\\(\\|\\| database\\.plane\\(\\)\\.home_head\\(database\\)\\)\\.flatten\\(\\) \\{\\s*return Ok\\(\\(home, database\\.erasure_reader\\.mark\\(\\)\\)\\);\\s*\\}\\s*if !matches!\\(database\\.role\\(\\), Role::Writer\\(_\\)\\) \\{\\s*return Err\\(no_writer\\(\\)\\);\\s*\\}\\s*database\\.seat_lifecycle\\(\\)\\.confirm_cut\\(cut\\)\\.await\\?;\\s*Ok\\(\\(database\\.head\\(\\), database\\.erasure_reader\\.mark\\(\\)\\)\\)"
+        "planned head control confirms the same settled writer head it returns": "database\\.seat_lifecycle\\(\\)\\.confirm_cut\\(cut\\)\\.await\\?;\\s*Ok\\(\\(database\\.head\\(\\), database\\.erasure_reader\\.mark\\(\\)\\)\\)"
       }
     },
     {
@@ -156,8 +156,6 @@
         "rust/crates/session/src/serving/multi.rs"
       ],
       "require": {
-        "the Multi query role takes the admitted read path": "(?s)impl QueryPort<'_> \\{(?:(?!\\n\\}).)*?pub async fn admit\\(&self, at: ReadSelector, _now: Timestamp, cancellation: &CancellationToken\\) -> Result<HeldRead> \\{\\s*self\\.0\\.admit_query\\(at, None, cancellation\\)\\.await",
-        "the Multi statement query role routes its statements on the admitted read path": "(?s)impl QueryPort<'_> \\{(?:(?!\\n\\}).)*?pub async fn admit_sql\\((?:(?!\\n    \\}).)*?let read = self\\.0\\.admit_query\\(at, Some\\(\\(database, sql\\)\\), cancellation\\)\\.await\\?;",
         "the Multi writer admits ordinary requests and submits them to its database under cancellation": "(?s)impl WritePort<'_> \\{(?:(?!\\n\\}).)*?async fn transact\\(\\s*&self,\\s*request: OrderedTransaction,\\s*cancellation: &CancellationToken,\\s*\\) -> Result<OrderedReceipt> \\{\\s*cancellation\\.run_until_cancelled\\(self\\.0\\.placed\\.serve\\(async \\{\\s*self\\.0\\.placed\\.transact\\(request\\)\\.await\\s*\\}\\)\\)\\.await\\.ok_or_else\\(interrupted\\)\\?",
         "the Multi writer looks up the receipt on its database": "(?s)impl WritePort<'_> \\{(?:(?!\\n\\}).)*?async fn tx_status\\(&self, key: &\\[u8\\], cancellation: &CancellationToken\\) -> Result<OrderedReceipt> \\{\\s*self\\.0\\.placed\\.serve\\(async \\{\\s*cancellation\\.run_until_cancelled\\(async \\{\\s*self\\.0\\.placed\\.handle\\(\\)\\.tx_status\\(key\\)\\.await",
         "the Multi workload watches the database applied head": "impl FeedPort<'_> \\{\\s*pub async fn watch_applied\\(&self\\) -> rtdb_database::read_progress::AppliedProgress \\{\\s*self\\.0\\.placed\\.watch_applied\\(\\)\\.await",
@@ -279,7 +277,7 @@
         "rust/crates/session/src/serving/multi.rs"
       ],
       "require": {
-        "an active query carries the captured head and its admission into its admitted read": "(?s)async fn admit_query\\b(?:(?!\\n    \\}).)*?if let Some\\(read\\) = self\\.admit_sharded\\(at, statements\\)\\.await\\? \\{\\s*return Ok\\(read\\);\\s*\\}\\s*Ok\\(HeldRead::from\\(self\\.placed\\.handle\\(\\)\\.admit_read\\(self\\.placed\\.files\\(\\), at\\)\\.await\\?\\)\\)"
+        "an active query carries the captured head and its admission into its admitted read": "HeldRead::from\\(self\\.placed\\.handle\\(\\)\\.admit_read\\(self\\.placed\\.files\\(\\), at\\)\\.await\\?\\)"
       }
     },
     {
@@ -312,6 +310,22 @@
       ],
       "require": {
         "a catalog attachment hands out the adapter lifecycle port": "pub fn adapter_lifecycle\\(&self\\) -> AdapterLifecyclePort<'_> \\{ AdapterLifecyclePort\\(self\\) \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/session/src/serving/multi.rs"
+      ],
+      "require": {
+        "The query role admits the selected cut": "pub async fn admit\\(&self, at: ReadSelector, [^\\n]*?\\{\\s*self\\.0\\.admit_query\\(at, cancellation\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/session/src/serving/multi.rs"
+      ],
+      "require": {
+        "SQL statements use the admitted cut": "let read = self\\.0\\.admit_query\\(at, cancellation\\)\\.await\\?;\\s*Ok\\(AdmittedQuery::unscoped\\(read, None\\)\\)"
       }
     }
   ]

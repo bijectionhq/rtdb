@@ -19,7 +19,6 @@ pub mod read_progress;
 pub mod read_selector;
 pub mod read_tokens;
 pub mod retained_batches;
-pub mod sharded_read;
 pub mod transaction;
 pub mod visibility;
 
@@ -78,7 +77,6 @@ pub struct DatabaseHandle {
     buffers: Arc<BufferPool>,
     exact_mirror: ExactQuorumMirror,
     heads: FreshViewCoalescer<Arc<CapturedHead>>,
-    mark_rounds: rtdb_shard::CertifiedRounds,
     quorum_head: FreshViewCoalescer<MirrorEvidence>,
     bound: Mutex<BoundTasks>,
     writes: Arc<WriterHandle>,
@@ -103,8 +101,6 @@ struct Followed {
     /// The port to home a read lease is taken through (SHARD-v2 ix-interface 2, A21): a follower pins what it reads of a placed
     /// table by one lease at home, which each owner's seat reads before it trims. `None` where the node reaches home by none, and
     /// its reads of a placed table's SQL sections then refuse `rtdb.shard/pin-missing`. Set at most once, so a handle opened before
-    /// its database was sharded gains its port without being reopened ([`DatabaseHandle::attach_home_port`]).
-    home: std::sync::OnceLock<Arc<dyn rtdb_shard::ShardPort>>,
 }
 
 /// What an attachment's database reports to the node's health checks.
@@ -137,18 +133,7 @@ impl DatabaseHandle {
         Self::followed(writes, None, runtimes).await
     }
 
-    /// This follower reaching home through `port`, so its reads across shards hold their cut by a read lease there.
-    pub fn with_home_port(self, port: Arc<dyn rtdb_shard::ShardPort>) -> Self {
-        self.attach_home_port(port);
-        self
-    }
 
-    /// Gives this follower its port to home, once: the first call wins and every later or concurrent call is a no-op, so a database
-    /// holds one port however many reads or placement changes race to attach it. Whether this call attached it; `false` for a handle
-    /// that follows none.
-    pub fn attach_home_port(&self, port: Arc<dyn rtdb_shard::ShardPort>) -> bool {
-        self.follower.as_ref().is_some_and(|followed| followed.home.set(port).is_ok())
-    }
 
     /// Follows a pool database under the scope authority that must check every scoped read.
     pub async fn follow_pool(
@@ -165,7 +150,6 @@ impl DatabaseHandle {
         let owner = Arc::new(());
         let seed = writes.assign_follower(&owner).await?;
         let replica = crate::replica::ReplicaHandle::spawn(seed, writes.monotonic());
-        let follower = Followed { owner, replica, runtimes, runtime: Mutex::default(), home: std::sync::OnceLock::new() };
         Ok(Self::assembled(writes, reader, Some(follower)))
     }
 
@@ -184,20 +168,6 @@ impl DatabaseHandle {
         current.open(&follower.runtimes, base).map(Some)
     }
 
-    /// Reads feed placement through the same installation used by this attachment.
-    pub async fn feed_placement(
-        &self, head: &CapturedHead, after: u64,
-    ) -> Result<rtdb_writer::runtime::FeedPlacement> {
-        let runtime = match self.follower_runtime()? {
-            Some(runtime) => runtime,
-            None => {
-                let mut runtime = self.stream_runtime.lock().await;
-                let base = BaseCapabilities::authenticated(self.writes.clone()).await?;
-                runtime.open(self.writes.database_runtimes(), base)?
-            }
-        };
-        Ok(runtime.read.feed_placement(&head.state().meta, rtdb_value::coord::Version(after)))
-    }
 
     fn assembled(writes: Arc<WriterHandle>, reader: Option<Arc<dyn ReaderScope>>, follower: Option<Followed>) -> Self {
         let database_id = writes.database_id();
@@ -213,7 +183,6 @@ impl DatabaseHandle {
         Self {
             writes, database_id, tokens, features, buffers, monotonic, wall, exact_mirror, reader, follower,
             bound: Mutex::default(), stream_runtime: Arc::default(),
-            mark_rounds: rtdb_shard::CertifiedRounds::new(),
             heads: FreshViewCoalescer::default(), quorum_head: FreshViewCoalescer::default(),
         }
     }

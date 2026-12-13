@@ -2,36 +2,9 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/multi/sharded.rs"
-      ],
-      "require": {
-        "the first Place of a database never appends before its registration scan completes (SHARD-v2 §5.1 X12, R56)": "pub async fn split\\([^\\n]*\\n\\s*let arm = self\\.request_split_arm\\(receiver, places\\)\\.admit\\(\\)\\.await\\?;\\s*while let Some\\(scan\\) = self\\.first_split_scan\\(giver, receiver, arm\\.places\\(\\)\\)\\.await\\? \\{\\s*scan\\.finished\\(\\)\\.await\\?;\\s*\\}[\\s\\S]*?let frontier = if giver == ShardId::HOME \\{ self\\.publish\\(\\)\\.await\\?\\.frontier \\}[\\s\\S]*?let handoff = split_armed\\(",
-        "a first split to another node registers home's rows between its Prepare and its seating Place (SHARD-v2 §5.1 X12, R56)": "pub async fn split_to_node\\([\\s\\S]*?\\n\\s*let arm = self\\.request_split_arm\\(receiver, places\\)\\.admit\\(\\)\\.await\\?;\\s*while let Some\\(scan\\) = self\\.first_split_scan\\(giver, receiver, arm\\.places\\(\\)\\)\\.await\\? \\{\\s*scan\\.finished\\(\\)\\.await\\?;\\s*\\}[\\s\\S]*?if giver == ShardId::HOME \\{ self\\.publish\\(\\)\\.await\\?; \\}[\\s\\S]*?let handoff = split_remote_armed\\(",
-        "home flushes every row below the Prepare into its files before the scan (SHARD-v2 §5.1 X12, R56)": "self\\.rest\\(\\)\\.await\\?;\\s*let snapshot = self\\.publish\\(\\)\\.await\\?;\\s*if !self\\.home\\.placement\\(\\)\\.registers_units\\(\\) && let Some\\(receiver\\) = receiver \\{\\s*self\\.home\\.admit_shard_schemas\\(\\)\\.await\\?;\\s*let \\(prepare, database\\) = self\\.home\\.begin_prepare\\(receiver, self\\.database, self\\.factory\\.shards\\(\\)\\.get\\(\\)\\)\\?;\\s*crate::multi::remote::topology::refuse_disposed\\(&self\\.home, self\\.own\\.as_ref\\(\\), database\\)\\.await\\?;\\s*prepare\\.commit\\(\\)\\.await\\?;\\s*\\}[\\s\\S]*?home\\.catch_up\\(\\)\\.await\\?;\\s*let head = home\\.head\\(\\)\\.clone\\(\\);",
-        "the first split and every outstanding scan range come from home (R87 §8(b), R56 X12)": "if giver != ShardId::HOME && placement\\.scopes_erasure\\(\\) \\{\\s*return Ok\\(None\\);\\s*\\}\\s*if giver != ShardId::HOME \\|\\| receiver == ShardId::HOME \\|\\| receiver\\.0 >= self\\.factory\\.shards\\(\\)\\.get\\(\\) \\{"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/writer/first_split.rs"
-      ],
-      "require": {
-        "the scan reads one head, every file it lists in one total order, and resumes strictly after the last it read (SHARD-v2 §5.1 X12, R56)": "while let Some\\(scan\\) = files\\.next\\(head, after\\.as_deref\\(\\)\\)\\.await\\? \\{\\s*report\\.registered \\+= registrations\\.register\\(&scan\\.attaches\\)\\.await\\?;\\s*report\\.files \\+= 1;\\s*after = Some\\(scan\\.name\\);",
-        "a scan with no staging ground is refused where home holds staged parts (SHARD-v2 §5.1 X12, R56)": "if\\s+scan_staged\\s*&&\\s*staging\\.is_none\\(\\)\\s*&&\\s*head\\.meta\\.staging_root\\(\\)\\.directory\\(\\)\\.is_some\\(\\)\\s*\\{\\s*return\\s+Err\\(unscanned\\(",
-        "the scan covers every open staged part of home's staging root after its files (SHARD-v2 §5.1 X12, R56)": "\\.staged_registrations\\(head\\.meta\\.staging_root\\(\\),\\s*head\\.snapshot\\(\\),\\s*after\\.as_deref\\(\\),\\s*STAGED_PAGE,\\s*staging\\.pages\\.as_ref\\(\\)\\)\\.await\\?;\\s*let\\s+Some\\(\\(last,\\s*_\\)\\)\\s*=\\s*page\\.last\\(\\)\\s*else\\s*\\{\\s*break\\s*\\};\\s*after\\s*=\\s*Some\\(last\\.clone\\(\\)\\);",
-        "the scan registers only the pairs home has not marked, once per place (SHARD-v2 §5.1 K3, X12)": "\\.filter\\(\\|\\(unit,\\s*cell\\)\\|\\s*!scopes\\.is_marked\\(&unit\\.digest\\(\\)\\.0,\\s*registered_place\\(\\*cell\\)\\)\\)\\s*\\.filter\\(\\|\\(unit,\\s*cell\\)\\|\\s*seen\\.insert\\(\\(unit\\.digest\\(\\)\\.0,\\s*registered_place\\(\\*cell\\)\\)\\)\\)",
-        "each batch the scan registers is one durable FirstSplitScan record, so its progress survives a crash (SHARD-v2 §5.1 X12, R56)": "for batch in group\\.chunks\\(REGISTRATION_BATCH\\) \\{\\s*loop \\{\\s*let \\(reply, answer\\) = oneshot::channel\\(\\);\\s*let commit = AnchorCommit::FirstSplitScan \\{ attaches: batch\\.to_vec\\(\\) \\};\\s*self\\.routes\\.dispatch\\(Job \\{\\s*request: Work::Anchors \\{ at: Cell::Home, commit \\},[\\s\\S]*?answer\\.await\\.map_err\\(",
-        "a file's rows are read as placed or unplaced by its table's placement at the scanned head (SHARD-v2 §5.1 X12)": "^[ \\t]*let\\s+locate\\s*=\\s*if\\s+table\\.is_legal_hold\\(\\)\\s*\\{\\s*Locate::HeldSource\\(&at_source\\)\\s*\\}\\s*else\\s+if\\s+head\\.snapshot\\(\\)\\.placement\\(table\\)\\.is_home\\(\\)\\s*\\{\\s*Locate::Home\\s*\\}\\s*else\\s*\\{\\s*Locate::Iid\\s*\\};\\s*let\\s+read\\s*=\\s*rtdb_maintenance::unit_backfill::scan_file\\(\\s*&self\\.storage,\\s*&entry\\.slug,\\s*trie,\\s*table,\\s*locate,",
-        "the files are listed in one total order by table oid and data key, strictly after the last read (SHARD-v2 §5.1 X12)": "let name = file_name\\(entry\\.oid, key\\.as_str\\(\\)\\);[\\s\\S]*?files\\.sort_unstable_by\\(\\|a, b\\| a\\.name\\.cmp\\(&b\\.name\\)\\);[\\s\\S]*?files\\.partition_point\\(\\|file\\| after\\.is_some_and\\(\\|after\\| file\\.name\\.as_str\\(\\) <= after\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/shard_placement.rs",
         "rust/crates/fold-persisted/src/history/unit_scope.rs"
       ],
       "require": {
-        "the first Prepare turns registration on and the first Place scopes the database (SHARD-v2 §5.1 K1, K3, R56)": "next\\.scopes\\s*=\\s*Arc::new\\(next\\.scopes\\.registered\\(Registration::Placed\\)\\);[\\s\\S]*?pub fn with_prepared_stream\\([\\s\\S]*?next\\.prepare\\(shard,\\s*database\\.into_bytes\\(\\),\\s*at\\)\\?;\\s*next\\.capacity = Some\\(capacity\\);\\s*//[^\\n]*\\n\\s*next\\.scopes\\s*=\\s*Arc::new\\(next\\.scopes\\.registered\\(Registration::Scanning\\)\\);",
         "registration is one-way: it never goes back, not even when the database is merged back to one shard (SHARD-v2 §5.1 R56)": "Self\\s*\\{\\s*registration:\\s*self\\.registration\\.max\\(registration\\),\\s*\\.\\.self\\.clone\\(\\)\\s*\\}",
         "a database registers from its first Prepare and scopes its erases from its first Place, never before (SHARD-v2 §5.1 K1, K3)": "pub\\s+fn\\s+registers\\(&self\\)\\s*->\\s*bool\\s*\\{\\s*self\\.registration\\s*>=\\s*Registration::Scanning\\s*\\}[\\s\\S]*?pub\\s+fn\\s+scoped\\(&self\\)\\s*->\\s*bool\\s*\\{\\s*self\\.registration\\s*>=\\s*Registration::Placed\\s*\\}"
       }
@@ -43,30 +16,6 @@
       "require": {
         "a staged part's registrations are its body's units at the cells its writes land, checked inside its part's cell range (SHARD-v2 §5.1 §6 step 2, R56)": "let\\s+body\\s*=\\s*match\\s+self\\.read_body\\(&part\\)\\.await\\s*\\{\\s*Ok\\(body\\)\\s*=>\\s*body,[\\s\\S]*?\\};\\s*let\\s+units\\s*=\\s*body\\.validate_stage\\(snapshot,\\s*address\\.cell\\)\\s*\\.map_err\\(\\|_\\|\\s*invalid\\(\"A staged part's writes lie outside its part's cell range\"\\)\\)\\?;\\s*parts\\.push\\(\\(row\\.key,\\s*units\\.anchored_registrations\\(\\)\\.collect\\(\\)\\)\\);",
         "the staged scan resumes strictly after the last part it read (SHARD-v2 §5.1 §6 step 2, R56)": "let\\s+start\\s*=\\s*after\\.map_or_else\\(Vec::new,\\s*\\|key\\|\\s*\\{\\s*let\\s+mut\\s+next\\s*=\\s*key\\.to_vec\\(\\);\\s*next\\.push\\(0\\);\\s*next\\s*\\}\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/due_runner/node_executor.rs"
-      ],
-      "require": {
-        "the node runs scope work through a current writer (R87 C.3)": "let\\s+local\\s+=\\s+self\\.acts\\.residency\\(\\)\\.get\\(issuer\\)\\.and_then\\(\\|tenancy\\|\\s+tenancy\\.held\\(\\)\\);\\s+let\\s+left\\s+=\\s+match\\s+\\(&local,\\s+&self\\.family_peers\\)\\s+\\{\\s+\\(Some\\(seated\\),\\s+_\\)\\s+=>\\s+super::scope_ground::run\\(seated\\.seat\\.writer\\(\\),\\s+self\\.databases\\.opener\\(\\),\\s+issuer\\.0,\\s+due\\)\\.await\\?,"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/due_runner/scope_ground.rs"
-      ],
-      "require": {
-        "the Home writer uses the issuers durable receipts (R87 C.3)": "let\\s+jobs\\s+=\\s+ScopeJobs\\s+\\{\\s+receipts:\\s+Arc::new\\(LedgerReceipts::for_issuer\\(opener\\.clone\\(\\),\\s+issuer\\)\\)\\s+\\};\\s+writer\\.run_scope_job\\(\\*due,\\s+jobs\\)\\.await\\.map\\(job_left\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/shard_node.rs"
-      ],
-      "require": {
-        "SJ4 a seated owner uses its issuers durable purge receipts": "receipts:\\ Arc::new\\(crate::due_runner::scope_ground::LedgerReceipts::for_issuer\\(opener\\.clone\\(\\),\\ database\\)\\),"
       }
     }
   ]

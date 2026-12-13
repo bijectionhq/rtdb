@@ -47,22 +47,6 @@
       "require": {
         "recorded Rows carry their bounded erasure evidence without a second data seek": "(?s)let erasure = if matches!\\(query\\.shape, Shape::Rows \\{ \\.\\. \\}\\) \\{\\s*let Some\\(erasure\\) = answer\\.row_erasure\\.clone\\(\\) else \\{ return Ok\\(None\\); \\};\\s*erasure\\s*\\} else \\{\\s*AnswerErasure::default\\(\\)\\s*\\};\\s*Ok\\(Some\\(Self \\{ witness, query, digest, spans_places, erasure, aggregate_page, signed_vector, live_summary \\}\\)\\).*?let mut erasure = self\\.erasure\\.clone\\(\\);.*?if access != RowAccess::Hidden && !matches!\\(self\\.query\\.shape, Shape::Rows \\{ \\.\\. \\}\\) \\{.*?source\\.rows"
       }
-    },
-    {
-      "paths": [
-        "rust/crates/database/src/feeds/adapter_read.rs"
-      ],
-      "require": {
-        "placed primary Rows merge every owner's bounded window of a range at the pinned cut (SHARD-v2 R57 §3, ix-paging)": "(?s)let mut allowances: BTreeMap<ShardId, RowWindowAllowance> = BTreeMap::new\\(\\);\\s*for range in ranges \\{\\s*let Some\\(remaining\\) = NonZeroUsize::new\\(wanted - window\\.keys_examined\\) else \\{ break; \\};\\s*let owners: BTreeSet<ShardId> = match &range\\.place \\{\\s*Some\\(place\\) if !held => \\{.*?reads\\.owner_at\\(Cell::At\\(cell\\), self\\.cut\\.basis\\.version\\(\\)\\)\\?\\.shard.*?else \\{\\s*self\\.owners_of\\(&table, place\\)\\?\\s*\\}\\s*\\},.*?OrderedRanges::open\\(head, self\\.storage, at_owner\\(head, self\\.cut\\), &tables\\)\\.await\\?.*?let allowance = allowances\\.entry\\(owner\\)\\.or_insert_with\\(\\|\\| RowWindowAllowance::new\\(limit\\)\\);\\s*let found = captured\\.seek_row_window\\(&table, &keys, range\\.reverse, remaining, allowance, budget\\)\\.await\\?;\\s*let exhausted = found\\.len\\(\\) < remaining\\.get\\(\\);.*?let merged = rtdb_shard::merge_key_frontiers\\(frontiers, range\\.reverse, remaining\\)\\?;\\s*window\\.keys_examined \\+= merged\\.keys\\.len\\(\\);.*?if !self\\.owns_delivered\\(owner, &table, held, &row, version\\)\\? \\{ return Ok\\(\\(\\)\\); \\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/owner/reads/key_frontier.rs"
-      ],
-      "require": {
-        "a merged owner key page never outruns an owner that stopped early and holds at most one window (SHARD-v2 R57 §3, ix-paging)": "(?s)let order = \\|left: &\\[u8\\], right: &\\[u8\\]\\| if reverse \\{ right\\.cmp\\(left\\) \\} else \\{ left\\.cmp\\(right\\) \\};.*?for window in windows\\.iter\\(\\)\\.filter\\(\\|window\\| !window\\.exhausted\\) \\{\\s*let frontier = window\\.keys\\.last\\(\\)\\.ok_or_else\\(blind_owner\\)\\?;\\s*if bound\\.as_deref\\(\\)\\.is_none_or\\(\\|bound\\| order\\(frontier\\.as_slice\\(\\), bound\\) == Ordering::Less\\) \\{\\s*bound = Some\\(frontier\\.clone\\(\\)\\);.*?if bound\\.as_deref\\(\\)\\.is_none_or\\(\\|bound\\| order\\(key\\.as_slice\\(\\), bound\\) != Ordering::Greater\\) \\{\\s*merged\\.entry\\(key\\)\\.or_default\\(\\)\\.insert\\(window\\.shard\\);.*?keys\\.truncate\\(wanted\\.get\\(\\)\\);\\s*Ok\\(MergedKeys \\{ exhausted: bound\\.is_none\\(\\) && keys\\.len\\(\\) == total, keys \\}\\)"
-      }
     }
   ]
 }

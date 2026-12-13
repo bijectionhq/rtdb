@@ -67,7 +67,6 @@ pub const CLASSES: [GrantClass; 9] = [
     GrantClass::SelfOwned,
     GrantClass::PoolCreateOnly,
     GrantClass::PoolMutable,
-    GrantClass::PoolSeatHints,
     GrantClass::CellCreateOnly,
     GrantClass::CellMutable,
     GrantClass::CellAdmin,
@@ -78,7 +77,7 @@ pub const CLASSES: [GrantClass; 9] = [
 /// The scope kind every key of `class` leads with.
 pub const fn scope_kind(class: GrantClass) -> ScopeKind {
     match class {
-        GrantClass::SelfOwned | GrantClass::PoolCreateOnly | GrantClass::PoolMutable | GrantClass::PoolSeatHints => ScopeKind::Pool,
+        GrantClass::SelfOwned | GrantClass::PoolCreateOnly | GrantClass::PoolMutable => ScopeKind::Pool,
         GrantClass::CellCreateOnly | GrantClass::CellMutable | GrantClass::CellAdmin | GrantClass::CellTrustCreateOnly => ScopeKind::Cell,
         GrantClass::DomainMutable => ScopeKind::Domain,
     }
@@ -89,7 +88,6 @@ const fn class_sid(class: GrantClass) -> &'static str {
         GrantClass::SelfOwned => "PoolSelf",
         GrantClass::PoolCreateOnly => "PoolCreate",
         GrantClass::PoolMutable => "PoolMutable",
-        GrantClass::PoolSeatHints => "PoolSeatHints",
         GrantClass::CellCreateOnly => "CellCreate",
         GrantClass::CellMutable => "CellMutable",
         GrantClass::CellAdmin => "CellAdmin",
@@ -146,19 +144,18 @@ pub const fn grant(principal: Principal, class: GrantClass) -> Grant {
         (Node | Follower | Worker, SelfOwned) => Grant::write(OwnPool, Write::OwnKey, OwnPool),
         (Node, PoolCreateOnly) => Grant::write(EveryPool, Write::CreateOnly, OwnPool),
         (Node, PoolMutable) => Grant::write(EveryPool, Write::Conditional, OwnPool),
-        (Node, PoolSeatHints) => Grant::write(OwnPool, Write::Conditional, OwnPool),
         (Node, CellCreateOnly) => Grant::write(Scope, Write::CreateOnly, Scope),
         (Node, CellMutable | DomainMutable) => Grant::write(Scope, Write::Conditional, Scope),
         (Node, CellAdmin | CellTrustCreateOnly) => Grant::read(Scope),
-        (Worker, PoolCreateOnly | PoolMutable | PoolSeatHints | CellCreateOnly | CellMutable | CellAdmin | CellTrustCreateOnly | DomainMutable) => Grant::NONE,
+        (Worker, PoolCreateOnly | PoolMutable | CellCreateOnly | CellMutable | CellAdmin | CellTrustCreateOnly | DomainMutable) => Grant::NONE,
         (Follower, PoolCreateOnly | PoolMutable) => Grant::read(EveryPool),
         (Follower, CellCreateOnly | CellMutable | CellAdmin | DomainMutable) => Grant::read(Scope),
-        (Follower, PoolSeatHints | CellTrustCreateOnly) => Grant::NONE,
-        (Ingress, SelfOwned | PoolSeatHints) => Grant::read(EveryPool),
+        (Follower, CellTrustCreateOnly) => Grant::NONE,
+        (Ingress, SelfOwned) => Grant::read(EveryPool),
         (Ingress, CellCreateOnly | CellAdmin) => Grant::read(Scope),
         (Ingress, PoolCreateOnly | PoolMutable | CellMutable | CellTrustCreateOnly | DomainMutable) => Grant::NONE,
         (Control, SelfOwned) => Grant::read(EveryPool),
-        (Control, PoolMutable | PoolSeatHints) => Grant::write(EveryPool, Write::Conditional, EveryPool),
+        (Control, PoolMutable) => Grant::write(EveryPool, Write::Conditional, EveryPool),
         (Control, CellCreateOnly | CellAdmin) => Grant::write(Scope, Write::Conditional, Scope),
         (Control, CellTrustCreateOnly) => Grant::write(Scope, Write::CreateOnly, Scope),
         (Control, PoolCreateOnly | CellMutable | DomainMutable) => Grant::NONE,
@@ -251,11 +248,8 @@ fn class_resource(class: GrantClass, reach: Reach, tail: String) -> Resource {
 
 /// The role statements of `principal`.
 pub fn role_statements(principal: Principal) -> Vec<Statement> {
-    let runtime = rtdb_host::database_runtime::install();
     let mut statements = Vec::new();
-    for class in CLASSES.into_iter().filter(|class| {
-        *class != GrantClass::PoolSeatHints || runtime.register_families().iter().any(|family| family.grant_class() == *class)
-    }) {
+    for class in CLASSES {
         let grant = grant(principal, class);
         if let Some(reach) = grant.read {
             let resource = class_resource(class, reach, format!("{}/*", class.as_str()));
@@ -296,10 +290,6 @@ pub fn role_statements(principal: Principal) -> Vec<Statement> {
         ));
     }
     if principal == Principal::Node {
-        statements.extend(runtime.node_list_grants().iter().map(|grant| Statement::allow(
-            grant.sid.into(), vec!["s3:ListBucket"], vec![Resource::Bucket],
-            Some(Condition::Prefixes(vec![Resource::Root(grant.root_prefix)])),
-        )));
         statements.push(Statement::allow(
             "NodeKeeperHeadCreate".into(), vec!["s3:PutObject"], vec![Resource::DomainHeads], Some(Condition::CreateOnly),
         ));

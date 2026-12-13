@@ -2,23 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/owner/writer/cross.rs"
-      ],
-      "require": {
-        "an answer guard's witness is judged by the common merge over every owner at the one pinned predecessor (SHARD-v2 R38)": "\\.chain\\(answered\\.iter\\(\\)\\.map\\(\\|\\(sealed, answer\\)\\| \\(\\*sealed, answer\\.witness\\(\\)\\)\\)\\);",
-        "the signed kept-count partials of the same owners at the same pin accompany an answer (SHARD-v2 R45)": "let partials = OwnerPartials \\{ heads, placement, locator: locator\\.clone\\(\\), before \\};",
-        "only the owners of a place at the pinned predecessor contribute its partial, never a giver's remnant": "if !owners\\.contains\\(shard\\) \\{\\s*continue;\\s*\\}",
-        "the owners of a place are named at the pinned predecessor, and a place whose owners cannot be named refuses": "let owners = self\\.placement\\.owner_shards_at\\(at, self\\.before\\.0\\)\\?;",
-        "every owner's partial of a place is summed, own and absorbed, merged by admission time": "\\*merged\\.entry\\(time\\)\\.or_default\\(\\) \\+= count;",
-        "a decision with peers serves its signed answer replays between its read rounds (SHARD-v2 R38)": "Decision::NeedReads\\(more\\) => \\{[\\s\\S]*?if let Some\\(ordered\\) = &mut ordered \\{\\s*ordered\\.answers\\.read_at\\(&head, buffers, admission\\)\\.await\\?;",
-        "every owner of a signed answer's places is named at the pinned predecessor (SHARD-v2 R38)": "shards\\.extend\\(self\\.placement\\.owner_shards_at\\(self\\.locator\\.place\\(table, place\\), self\\.before\\.0\\)\\?\\);",
-        "an owner of a place whose head the pin did not collect names no evidence, never a smaller set (SHARD-v2 R38)": "let Some\\(\\(_, head\\)\\) = self\\.heads\\.iter\\(\\)\\.find\\(\\|\\(held, _\\)\\| \\*held == shard\\) else \\{ return Ok\\(None\\) \\};",
-        "an owner answers for the places it held at the pinned predecessor, never a giver's remnant (SHARD-v2 R38, R30)": "Ok\\(placement\\.owner_shards_at\\(locator\\.place\\(&table, place\\), before\\)\\?\\.contains\\(&shard\\)\\)",
-        "a place's text statistics lie with the owner of its anchor cell at the pin (SHARD-v2 R38, R57 §3.1)": "Ok\\(placement\\.owner_at\\(locator\\.place\\(&table, place\\)\\.anchor_cell\\(\\), before\\)\\?\\.shard == shard\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/transact/adapter_resolve.rs",
         "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
       ],
@@ -53,8 +36,8 @@
       "require": {
         "a ranked replay across owners reads each owner kept to the places it held at the pin, as one set (SHARD-v2 R38, R30)": "sections\\.retaining_places\\(\\|place\\| part\\.owns\\(place\\)\\)\\?",
         "a ranked replay's rows come from every owner that holds cells of the place (SHARD-v2 R38)": "Some\\(\\(place, _\\)\\) => part\\.owns\\(place\\)\\?,",
-        "a place's published text statistics are its anchor owner's, never summed (SHARD-v2 R38, R57 §3.1)": "self\\.parts\\.iter\\(\\)\\.find\\(\\|part\\| part\\.anchors\\(place\\)\\.unwrap_or\\(false\\)\\)",
-        "a ranked replay's routers are each owner's own, for the places it held (SHARD-v2 R38, R57 §3)": "if part\\.owns\\(&router\\.generation\\.id\\(\\)\\.scope\\.place\\)\\? \\{ routers\\.push\\(router\\); \\}",
+        "a place's published text statistics are its anchor owner's, never summed (SHARD-v2 R38, R57 \u00a73.1)": "self\\.parts\\.iter\\(\\)\\.find\\(\\|part\\| part\\.anchors\\(place\\)\\.unwrap_or\\(false\\)\\)",
+        "a ranked replay's routers are each owner's own, for the places it held (SHARD-v2 R38, R57 \u00a73)": "if part\\.owns\\(&router\\.generation\\.id\\(\\)\\.scope\\.place\\)\\? \\{ routers\\.push\\(router\\); \\}",
         "every owner is read at the one pinned position (SHARD-v2 R38)": "repaired_sections_at\\(part\\.head\\.snapshot\\(\\), self\\.buffers, key, range, self\\.position,"
       }
     },

@@ -24,5 +24,5 @@ pub const SHARD_MOVED: Code = Code::new("rtdb.shard/moved", Kind::Conflict(Confl
 pub const SHARD_FRAME_UNSUPPORTED: Code = Code::new("rtdb/shard-frame-unsupported", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const STREAM_MISALIGNED: Code = Code::new("rtdb/stream-misaligned", Kind::Fault(FaultKind::Internal));
 pub const VERSION_UNMAPPED: Code = Code::new("rtdb/version-unmapped", Kind::Fault(FaultKind::Internal));
-/// R79 §3.3: a cut certificate, or single-log evidence, that fails any step of its verifier (`rtdb_shard_proof::verify`, or the base judge `certificate::judge`).
+
 pub const CERTIFICATE_INVALID: Code = Code::new("rtdb.shard/certificate-invalid", Kind::Incorrect(IncorrectKind::Invalid));

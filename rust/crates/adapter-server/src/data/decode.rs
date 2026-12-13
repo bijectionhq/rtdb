@@ -380,7 +380,6 @@ pub struct DecodedChangesOpen {
     pub(crate) owner_scope: Option<DecodedOwnerScope>,
     pub(crate) through: Option<u64>,
     pub(crate) pin_id: Option<u64>,
-    pub(crate) reuse_certificates: bool,
 }
 
 impl TryFrom<&proto::ChangesOpen> for DecodedChangesOpen {
@@ -397,7 +396,6 @@ impl TryFrom<&proto::ChangesOpen> for DecodedChangesOpen {
         let owner_scope = open.owner_scope.as_ref().map(DecodedOwnerScope::try_from).transpose()?;
         require(owner_scope.is_none() || open.cursor_pin_id.is_none(), "an owner feed uses an already admitted named pin")?;
         let evidence = open.require_seal_evidence || open.through.is_some() || owner_scope.is_some();
-        require(!open.reuse_certificates || evidence, "certificate reuse requires seal evidence")?;
         let seal = open.seal_evidence();
         require(seal == proto::SealKind::Covering || evidence,
             "an exact adapter seal is asked for with the seal evidence")?;
@@ -414,7 +412,6 @@ impl TryFrom<&proto::ChangesOpen> for DecodedChangesOpen {
             owner_scope,
             through: open.through,
             pin_id: open.pin_id,
-            reuse_certificates: open.reuse_certificates,
         })
     }
 }
@@ -563,7 +560,7 @@ pub(crate) struct SealedChangeRange {
 pub(crate) struct DecodedOwnerScope {
     pub(crate) table: rtdb_typed::model::TableName,
     pub(crate) cells: rtdb_value::cell::CellRange,
-    pub(crate) hint: Option<rtdb_format::log_record::shard::ShardId>,
+    pub(crate) hint: Option<u32>,
 }
 
 impl TryFrom<&proto::OwnerScope> for DecodedOwnerScope {
@@ -575,7 +572,7 @@ impl TryFrom<&proto::OwnerScope> for DecodedOwnerScope {
         let cells = scope.cells.as_ref().ok_or_else(|| invalid_request_status("an owner scope names a cell window"))?;
         let cells = rtdb_value::cell::CellRange::new(cells.start, cells.end)
             .map_err(|_| invalid_request_status("an owner scope names a nonempty cell window"))?;
-        Ok(Self { table, cells, hint: scope.owner_hint.map(rtdb_format::log_record::shard::ShardId) })
+        Ok(Self { table, cells, hint: scope.owner_hint })
     }
 }
 
@@ -724,7 +721,7 @@ pub(crate) struct DecodedPendingRowDues {
     /// The window of the placement coordinate the read is scoped to (SHARD-v2 R78); every coordinate when absent.
     pub(crate) place_hash: Option<rtdb_value::cell::KeyHashRange>,
     /// The one owner the read is scoped to (SHARD-v2 R78); every owner when absent.
-    pub(crate) owner: Option<rtdb_format::log_record::shard::ShardId>,
+    pub(crate) owner: Option<u32>,
     /// The watermark of an earlier page to resume after at any cut (SHARD-v2 R78); never with a continuation.
     pub(crate) watermark: Option<Bytes>,
     pub(crate) limit: usize,
@@ -767,7 +764,7 @@ impl TryFrom<proto::PendingRowDuesRequest> for DecodedPendingRowDues {
             .map(|window| rtdb_value::cell::KeyHashRange::new(window.start, window.end))
             .map(|window| window.ok_or_else(|| invalid_request_status("pending row due place hash window must be increasing within the placement coordinate")))
             .transpose()?;
-        let owner = request.owner.map(rtdb_format::log_record::shard::ShardId);
+        let owner = request.owner;
         let limit = if request.limit == 0 { 64 } else { request.limit as usize };
         Ok(Self { database, range, continuation: request.continuation, place_hash, owner, watermark: request.watermark, limit })
     }
@@ -977,7 +974,6 @@ mod tests {
             owner_scope: None,
             through: None,
             pin_id: None,
-            reuse_certificates: true,
             require_seal_evidence: true,
             seal_evidence: proto::SealKind::Exact.into(),
         };
@@ -989,7 +985,6 @@ mod tests {
         assert_eq!(admitted.event_limits, Some(ChangeLimits { groups: 0, events: 9, bytes: 4096 }));
         assert_eq!(admitted.cursor_pin_id, Some(0));
         assert_eq!(admitted.seal, Some(proto::SealKind::Exact));
-        assert!(admitted.reuse_certificates);
 
         open.after = 0;
         assert!(DecodedChangesOpen::try_from(&open).is_err());
@@ -1028,7 +1023,7 @@ mod tests {
         assert!(decoded.seal.is_some());
         let scope = decoded.owner_scope.unwrap();
         assert_eq!(scope.cells, rtdb_value::cell::CellRange::new(5, Some(9)).unwrap());
-        assert_eq!(scope.hint, Some(rtdb_format::log_record::shard::ShardId(2)));
+        assert_eq!(scope.hint, Some(2));
 
         open.pin_id = None;
         open.cursor_pin_id = Some(27);
@@ -1157,7 +1152,7 @@ mod tests {
         let decoded = DecodedPendingRowDues::try_from(request.clone()).unwrap();
         let window = decoded.place_hash.unwrap();
         assert_eq!((window.start(), window.end()), (4, 1 << 32));
-        assert_eq!(decoded.owner, Some(rtdb_format::log_record::shard::ShardId(3)));
+        assert_eq!(decoded.owner, Some(3));
         assert_eq!(decoded.watermark.as_deref(), Some(b"settled".as_slice()));
         for refused in [
             proto::PendingRowDuesRequest { place_hash: Some(proto::PlaceHashRange { start: 4, end: 4 }), ..request.clone() },

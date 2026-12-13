@@ -2,15 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard-proof/src/certificate.rs"
-      ],
-      "require": {
-        "SF1 exposes the authenticated boundary kind": "Some\\(VerifiedBoundary \\{\\s*version: e_v\\.version,\\s*kind: e_v\\.kind,\\s*first_placement: e_v\\.version == fold\\.placed_from && e_v\\.kind == TrailKind::Place,\\s*\\}\\)",
-        "SF2 exposes the cut row only after authentication": "!proves\\(&owner\\.at_v, &e_v\\.owners\\)[\\s\\S]*?let rows = certificate\\.owners\\.iter\\(\\)\\.map\\(\\|proof\\| \\{\\s*let row = proof\\.at_v\\.row;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/adapter-api/src/changes.rs"
       ],
       "require": {

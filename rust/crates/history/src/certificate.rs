@@ -7,7 +7,7 @@
 //! Foundation crates only: one code serves every path, and the embedded path names its absent frame
 //! ([`CutEvidence::Embedded`]) rather than skipping a check.
 //!
-//! A placed database's certificate (R79 §3.3) is admitted only by the placed verifier (`rtdb_shard_proof`), reached through
+
 //! the installed cut verifier; this module carries it opaque ([`crate::evidence::PlacedEvidence`]) and never opens it.
 //!
 //! Single-log evidence (CR5) is the anchor frame at `v` under its Exact seal, which must not carry `PLACED`: a placed
@@ -268,7 +268,7 @@ pub enum ReadKind {
     /// A page on the aligned version line.
     OwnerPage { after: u64, owner: u32, witness: Option<SingleLogTimeWitness> },
     /// A page of a single owner, across no boundary that changes its selected cells. Its time witness is carried opaque
-    /// (`rtdb_shard_proof::TimeWitness::evidence`) and judged only by the placed verifier.
+
     PlacedOwnerPage { after: u64, owner: u32, witness: Option<PlacedEvidence> },
     Ack(AckCommit),
 }
@@ -306,7 +306,7 @@ pub enum PageSequence {
 }
 
 /// The verified opening an adjacent page can cite by digest. Its certificate is carried opaque: only the installed placed
-/// verifier (`rtdb_shard_proof`) constructs a cached page and opens what it carries.
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CachedPage {
     pub digest: [u8; 32],
@@ -397,12 +397,12 @@ pub enum CutOpening {
         #[serde(serialize_with = "sealed_frame_serde::serialize", deserialize_with = "sealed_frame_serde::deserialize_boxed")]
         Box<SealedFrame>,
     ),
-    /// `C` is at or after the first Place: the full placed certificate, carried opaque (`rtdb_shard_proof::Certificate::evidence`).
+
     CriticalPlaced(#[serde(with = "crate::evidence::cut_certificate")] PlacedEvidence),
 }
 
 /// The base evidence a reply carries of its cut. A placed certificate is judged only by the installed cut verifier
-/// (`rtdb_shard_proof`), never here.
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CutEvidence {
     /// A single-log database's anchor frame at `v` under its Exact seal.

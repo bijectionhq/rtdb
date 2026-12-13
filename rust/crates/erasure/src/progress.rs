@@ -388,6 +388,7 @@ impl<'a> EraseProgressRecords<'a> {
 
     /// Writes `value` create-only under its canonical SHA-256 value-digest name.
     pub async fn write(&self, issuer: Uuid, position: u64, value: &EraseProgress) -> Result<()> {
+        require_base_progress(value)?;
         let (bytes, digest) = canonical_bytes(value)?;
         let key = self.record_key(issuer, position, &digest)?;
         match erase_ledger::put_unit(self.store, key, Bytes::from(bytes)).await {
@@ -537,7 +538,19 @@ fn verify_and_decode(key: &ObjectKey, expected_digest: [u8; 32], bytes: &[u8]) -
     if actual != expected_digest {
         return Err(fault(format!("Erase-progress unit {} digest does not match its value", key.as_str())));
     }
-    ciborium::from_reader(bytes).map_err(fault)
+    let record = ciborium::from_reader(bytes).map_err(fault)?;
+    require_base_progress(&record)?;
+    Ok(record)
+}
+
+fn require_base_progress(record: &EraseProgress) -> Result<()> {
+    match record {
+        EraseProgress::PurgeLogged(_) | EraseProgress::PurgeCheckpointed(_) =>
+            Err(rtdb_history::frame_header::extension_unsupported()),
+        EraseProgress::RewriteClaimed { checkpointed, .. } if !checkpointed.is_empty() =>
+            Err(rtdb_history::frame_header::extension_unsupported()),
+        _ => Ok(()),
+    }
 }
 
 #[cfg(test)]
@@ -796,24 +809,23 @@ mod tests {
 
     /// R60 RE5(a) (unrun): the owner's log, the job's checkpoint witness and a claim's checkpoint set read back as the receipt
     /// reads them.
-    #[tokio::test]
-    async fn purge_logs_checkpoints_and_a_claims_checkpoint_set_read_back() {
-        let (_raw, units) = sealed_store().await;
-        let issuer = Uuid::from_u128(7);
-        let (keys, sealing) = sealing_handle(&units, issuer).await;
-        let progress = EraseProgressRecords::new(sealing.as_ref(), "test");
+    #[test]
+    fn retained_placed_purge_progress_refuses_under_its_authenticated_address() {
         let mark = PurgeMark { database: [1; 16], pass: [7; 16], at: 40 };
-        progress.write(issuer, 4, &EraseProgress::RewriteClaimed {
-            pass: [7; 16], owners: BTreeSet::from([[1; 16]]), clear: BTreeSet::new(), retired: BTreeSet::new(), staged: BTreeSet::new(),
-            checkpointed: BTreeSet::from([[1; 16]]),
-        }).await.unwrap();
-        progress.write(issuer, 4, &EraseProgress::PurgeLogged(mark)).await.unwrap();
-        progress.write(issuer, 4, &EraseProgress::PurgeCheckpointed(mark)).await.unwrap();
-        keys.publish().await.unwrap();
-        let evidence = EraseProgressRecords::new(units.as_ref(), "test").evidence(issuer, 4).await.unwrap();
-        assert_eq!(evidence.rewrite_checkpointed, BTreeMap::from([([7; 16], BTreeSet::from([[1; 16]]))]));
-        assert_eq!(evidence.purge_logged, BTreeSet::from([mark]));
-        assert_eq!(evidence.purge_checkpointed, BTreeSet::from([mark]));
+        let records = [
+            EraseProgress::RewriteClaimed {
+                pass: [7; 16], owners: BTreeSet::from([[1; 16]]), clear: BTreeSet::new(),
+                retired: BTreeSet::new(), staged: BTreeSet::new(), checkpointed: BTreeSet::from([[1; 16]]),
+            },
+            EraseProgress::PurgeLogged(mark),
+            EraseProgress::PurgeCheckpointed(mark),
+        ];
+        for record in records {
+            let (bytes, digest) = canonical_bytes(&record).unwrap();
+            let key = ObjectKey::new("erase-progress").unwrap();
+            assert_eq!(verify_and_decode(&key, digest, &bytes).unwrap_err().code,
+                rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED);
+        }
     }
 
     #[tokio::test]

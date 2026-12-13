@@ -869,7 +869,7 @@ impl DataService {
                 ceiling: page.ceiling,
                 next: page.next.map(wire_position),
                 rows_scanned: page.rows_scanned,
-                edep_evidence: edep::encode(page.custody_edep, edep::Opening::from_placed(page.placed), self.cut_verifier())
+                edep_evidence: edep::encode(page.custody_edep, edep::Opening::SingleLog, self.cut_verifier())
                     .map_err(super::member_edep_status)?,
                 hits: page.hits.into_iter().map(|hit| proto::FamilySubjectHit {
                     member_database_id: to_wire(hit.member_database_id),

@@ -91,7 +91,6 @@ impl HeadAuthority for StubHeads {
     async fn derive(&self, _: Db, _: Disposition) -> Result<DueSet> { Ok(DueSet::default()) }
     async fn append_history_window(&self, _: Db, _: Duration) -> Result<u64> { Ok(0) }
     async fn edit_census_register(&self, _: Db, _: CensusRegister) -> Result<()> { Ok(()) }
-    async fn restore_shards(&self, _: Db, _: Version, _: [u8; 32], _: Option<u64>) -> Result<Option<(u64, rtdb_shard::RestoredShards)>> { Ok(None) }
     async fn restore_points(&self, _: Db) -> Result<RestorePoints> { unreachable!() }
     async fn head_view(&self, db: Db) -> Result<Option<HeadView>> {
         Ok(self.standings.lock().get(&db).cloned().map(|(v, p, s)| HeadView {

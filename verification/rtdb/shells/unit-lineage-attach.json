@@ -35,19 +35,18 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/serving/family_member.rs"
-      ],
-      "require": {
-        "LW hosted family pages scan bindings and lineage attachments under the same exclusive keyset": "let tables = \\[binding::table\\(\\), binding::attachment_table\\(\\)\\];\\s*let mut readable = \\[false; 2\\];\\s*for \\(index, name\\) in tables\\.iter\\(\\)\\.enumerate\\(\\) \\{[\\s\\S]*?require_subject_routes\\(&scope, label, &routes\\.places, &routes\\.families\\)\\?;[\\s\\S]*?readable\\[index\\] = exists\\(cut\\.basis\\);[\\s\\S]*?let MemberSubjectWork::Scan \\{ position, rows, \\.\\. \\} = work else \\{ return Ok\\(result\\) \\};\\s*let start = position\\.table as usize;\\s*if start >= tables\\.len\\(\\) \\{ return Err\\(incomplete\\(\\)\\); \\}\\s*for index in start\\.\\.tables\\.len\\(\\) \\{\\s*if !readable\\[index\\] \\{ continue; \\}\\s*let \\(part, after\\) = if index == start \\{\\s*\\(position\\.part, position\\.after\\.clone\\(\\)\\)\\s*\\} else \\{\\s*\\(0, None\\)\\s*\\};\\s*let scan = SubjectScan::for_table\\(\\s*tables\\[index\\]\\.clone\\(\\),\\s*routes\\.places\\.clone\\(\\),\\s*routes\\.families\\.clone\\(\\),\\s*subject,\\s*Version\\(ceiling\\),[\\s\\S]*?let query = scan\\.page\\(limit, None\\);[\\s\\S]*?let reader = OwnerReader \\{[^}]*?\\bcut,\\s*after,\\s*rows,\\s*\\};\\s*let request = FamilyMemberPage \\{\\s*ceiling: cut\\.basis,\\s*selection: &selection,\\s*query: &query,\\s*delegation: &grant,\\s*part: part as usize,\\s*\\};\\s*rtdb_shard::read_placed_family_member\\(\\s*databases\\.as_ref\\(\\),\\s*head\\.state\\(\\),\\s*request,\\s*&reader,\\s*\\)\\s*\\.await\\?\\s*\\} else \\{\\s*if part != 0 \\{ return Err\\(incomplete\\(\\)\\); \\}\\s*\\(family_subject_rows\\(\\s*&head, &head, &storage, cut, &scope, query, None, after, rows,\\s*\\)\\.await\\?, false\\)\\s*\\};[\\s\\S]*?result\\.next = if page\\.next\\.is_some\\(\\) \\{\\s*Some\\(MemberSubjectPosition \\{ table, part, after: page\\.next \\}\\)\\s*\\} else if more \\{\\s*Some\\(MemberSubjectPosition \\{ table, part: part \\+ 1, after: None \\}\\)\\s*\\} else if index == 0 && readable\\[1\\] \\{\\s*Some\\(MemberSubjectPosition \\{ table: 1, part: 0, after: None \\}\\)\\s*\\} else \\{\\s*None\\s*\\};",
-        "LW the selected owner reads at the supplied candidate position inside its window": "async fn read_owner\\([\\s\\S]*?family_subject_rows\\(\\s*self\\.home,\\s*&owner,\\s*&storage,\\s*cut,\\s*&scope,\\s*page\\.query\\.clone\\(\\),\\s*Some\\(page\\.window\\),\\s*self\\.after\\.clone\\(\\),\\s*self\\.rows,\\s*\\)\\s*\\.await"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/database/src/feeds/adapter_read.rs"
       ],
       "require": {
         "LW the hosted scan resumes candidates or advances past the exhausted place": "let \\(place, after\\) = match after \\{\\s*Some\\(after\\) if !after\\.suffix\\.is_empty\\(\\) => \\(Some\\(after\\.place\\.clone\\(\\)\\), Some\\(after\\)\\),\\s*after => \\(next_binding_place\\(&source, &query\\.predicate, after\\.as_ref\\(\\)\\.map\\(\\|after\\| after\\.place\\.as_slice\\(\\)\\),\\s*&mut budget\\)\\.await\\?, None\\),\\s*\\};[\\s\\S]*?let page = read::read_subject_candidates\\(\\s*&source, &mut budget, defined, &query, cut, scope, owner\\.erasure_fingerprint\\(\\),\\s*owner\\.incarnation_at\\(cut\\.basis\\.position\\(\\)\\), after, rows,\\s*\\)\\.await\\?;[\\s\\S]*?next: page\\.next\\.or_else\\(\\|\\| Some\\(read::SubjectCandidatePosition \\{ suffix: Vec::new\\(\\), place \\}\\)\\),[\\s\\S]*?async fn next_binding_place\\([\\s\\S]*?let mut next = predicate\\.places\\.iter\\(\\)\\.find\\(\\|place\\| after\\.is_none_or\\(\\|after\\| place\\.as_slice\\(\\) > after\\)\\)\\.cloned\\(\\);[\\s\\S]*?let start = after\\.map\\(\\|after\\| successor\\(&ordered_place\\(after\\)\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/serving/family_member.rs"
+      ],
+      "require": {
+        "LW hosted family pages scan bindings and lineage attachments under the same exclusive keyset": "(?s)let tables = \\[binding::table\\(\\), binding::attachment_table\\(\\)\\];.*?require_subject_routes\\(&scope, label, &routes\\.places, &routes\\.families\\)\\?;.*?readable\\[index\\] = exists\\(cut\\.basis\\);.*?let MemberSubjectWork::Scan \\{ position, rows, \\.\\. \\} = work else \\{ return Ok\\(result\\) \\};.*?let \\(part, after\\) = if index == start \\{\\s*\\(position\\.part, position\\.after\\.clone\\(\\)\\)\\s*\\} else \\{\\s*\\(0, None\\)\\s*\\};.*?let page = family_subject_rows\\(\\s*&head, &head, &storage, cut, &scope, query, None, after, rows,\\s*\\).await\\?;.*?result\\.next = if page\\.next\\.is_some\\(\\)"
       }
     }
   ]

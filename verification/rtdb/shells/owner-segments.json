@@ -5,9 +5,9 @@
         "rust/crates/log/src/seat.rs"
       ],
       "require": {
-        "an owner's seat sends no frame to a segment home has not registered (R79 §3.2, CR9)": "fn\\s+acknowledged_registration\\([\\s\\S]*?\\.acknowledged\\.filter\\(\\|\\(registered, _\\)\\| \\*registered == segment\\)[\\s\\S]*?if\\s+self\\.registration\\.is_some\\(\\)\\s+\\&\\&\\s+!records\\.is_empty\\(\\)\\s+\\&\\&\\s+self\\.acknowledged_registration\\(\\)\\.is_none\\(\\)\\s+\\{\\s*return\\s+Err\\(WriteError::Definite\\(Refusal::Fenced\\)\\);",
-        "the seat opens the installed segment, its genesis digest and its base (R79 §3.2, S1)": "impl From<&SegmentRef> for SegmentOpening\\s+\\{\\s+fn from\\(segment: &SegmentRef\\)\\s*-> Self\\s+\\{\\s*Self\\s+\\{\\s*segment:\\s+segment\\.id,\\s+base:\\s+segment\\.genesis\\.base,\\s+genesis_digest:\\s+segment_genesis_digest\\(&segment\\.genesis\\.bytes\\(\\)\\),",
-        "the first registration acknowledges the installed segment under the registrar binding only after durability (R79 §3.2, S2)": "pub async fn register_segment\\([\\s\\S]*?let binding = registrar\\.binding\\(\\);[\\s\\S]*?self\\.acknowledged_registration\\(\\) == Some\\(binding\\)[\\s\\S]*?let held = self\\.held\\.write\\(\\)\\.await;\\s*let writer = held\\.as_ref\\(\\)\\.ok_or_else\\(crate::no_writer\\)\\?;\\s*let segment = writer\\.segment\\(\\);\\s*if lock\\(registration\\)\\.acknowledged == Some\\(\\(segment\\.id, binding\\)\\)\\s*\\{\\s*return Ok\\(\\(\\)\\);\\s*\\}\\s*registrar\\.register\\(SegmentOpening::from\\(segment\\)\\)\\.await\\?;\\s*lock\\(registration\\)\\.acknowledged = Some\\(\\(segment\\.id, binding\\)\\);"
+        "an owner's seat sends no frame to a segment home has not registered (R79 \u00a73.2, CR9)": "fn\\s+acknowledged_registration\\([\\s\\S]*?\\.acknowledged\\.filter\\(\\|\\(registered, _\\)\\| \\*registered == segment\\)[\\s\\S]*?if\\s+self\\.registration\\.is_some\\(\\)\\s+\\&\\&\\s+!records\\.is_empty\\(\\)\\s+\\&\\&\\s+self\\.acknowledged_registration\\(\\)\\.is_none\\(\\)\\s+\\{\\s*return\\s+Err\\(WriteError::Definite\\(Refusal::Fenced\\)\\);",
+        "the seat opens the installed segment, its genesis digest and its base (R79 \u00a73.2, S1)": "impl From<&SegmentRef> for SegmentOpening\\s+\\{\\s+fn from\\(segment: &SegmentRef\\)\\s*-> Self\\s+\\{\\s*Self\\s+\\{\\s*segment:\\s+segment\\.id,\\s+base:\\s+segment\\.genesis\\.base,\\s+genesis_digest:\\s+segment_genesis_digest\\(&segment\\.genesis\\.bytes\\(\\)\\),",
+        "the first registration acknowledges the installed segment under the registrar binding only after durability (R79 \u00a73.2, S2)": "pub async fn register_segment\\([\\s\\S]*?let binding = registrar\\.binding\\(\\);[\\s\\S]*?self\\.acknowledged_registration\\(\\) == Some\\(binding\\)[\\s\\S]*?let held = self\\.held\\.write\\(\\)\\.await;\\s*let writer = held\\.as_ref\\(\\)\\.ok_or_else\\(crate::no_writer\\)\\?;\\s*let segment = writer\\.segment\\(\\);\\s*if lock\\(registration\\)\\.acknowledged == Some\\(\\(segment\\.id, binding\\)\\)\\s*\\{\\s*return Ok\\(\\(\\)\\);\\s*\\}\\s*registrar\\.register\\(SegmentOpening::from\\(segment\\)\\)\\.await\\?;\\s*lock\\(registration\\)\\.acknowledged = Some\\(\\(segment\\.id, binding\\)\\);"
       }
     },
     {
@@ -15,7 +15,7 @@
         "rust/crates/log/src/seat.rs"
       ],
       "require": {
-        "a roll in place registers its fresh segment after the head CAS and before the seat appends there, and a refused registration withdraws the seat (R79 §3.2, S2)": "match\\s+writer\\.reseal\\(checkpoint\\)\\.await\\s+\\{[\\s\\S]*?Ok\\(fresh\\)\\s+=>\\s+self\\.install_rolled[\\s\\S]*?async\\s+fn\\s+install_rolled\\([\\s\\S]*?let segment = fresh\\.segment\\(\\)\\.clone\\(\\);[\\s\\S]*?registrar\\.register\\(SegmentOpening::from\\(&segment\\)\\)\\.await\\.is_err\\(\\)\\s+\\{\\s+stand\\.mark_fenced\\(\\);\\s+return\\s+Err\\(Refusal::Fenced\\.into\\(\\)\\);\\s+\\}\\s*lock\\(registration\\)\\.acknowledged = Some\\(\\(segment\\.id, registrar\\.binding\\(\\)\\)\\);[\\s\\S]*?\\*held\\s+=\\s+Some\\(fresh\\);"
+        "a roll in place registers its fresh segment after the head CAS and before the seat appends there, and a refused registration withdraws the seat (R79 \u00a73.2, S2)": "match\\s+writer\\.reseal\\(checkpoint\\)\\.await\\s+\\{[\\s\\S]*?Ok\\(fresh\\)\\s+=>\\s+self\\.install_rolled[\\s\\S]*?async\\s+fn\\s+install_rolled\\([\\s\\S]*?let segment = fresh\\.segment\\(\\)\\.clone\\(\\);[\\s\\S]*?registrar\\.register\\(SegmentOpening::from\\(&segment\\)\\)\\.await\\.is_err\\(\\)\\s+\\{\\s+stand\\.mark_fenced\\(\\);\\s+return\\s+Err\\(Refusal::Fenced\\.into\\(\\)\\);\\s+\\}\\s*lock\\(registration\\)\\.acknowledged = Some\\(\\(segment\\.id, registrar\\.binding\\(\\)\\)\\);[\\s\\S]*?\\*held\\s+=\\s+Some\\(fresh\\);"
       }
     },
     {
@@ -23,76 +23,7 @@
         "rust/crates/history/src/writer_evidence.rs"
       ],
       "require": {
-        "registration and signed evidence share the canonical genesis digest (R79 §3.2, S1)": "fn segment_genesis_digest\\(genesis: &\\[u8\\]\\) -> Digest32 \\{[\\s\\S]*?Sha256::new_with_prefix\\(b\"rtdb/owner-genesis/v1\\\\0\"\\);\\s*hash\\.update\\(genesis\\);\\s*hash\\.finalize\\(\\)\\.into\\(\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/owner/home/log.rs"
-      ],
-      "require": {
-        "a registration names the segment, its genesis digest and its base (R79 §3.2, S1)": "impl SegmentRegistrar for OwnerSegmentRegistrar \\{[\\s\\S]*?\\(self\\.submit\\)\\(SegmentEntry \\{\\s*shard: self\\.owner\\.0,\\s*epoch: self\\.epoch,\\s*base_lsn: opening\\.base\\.0,\\s*segment: opening\\.segment\\.0\\.to_be_bytes\\(\\),\\s*genesis_digest: opening\\.genesis_digest,",
-        "the owner and epoch distinguish registrar bindings (R79 §3.2, S2)": "fn binding\\(&self\\) -> u128 \\{ \\(u128::from\\(self\\.owner\\.0\\) << 64\\) \\| u128::from\\(self\\.epoch\\) \\}",
-        "the owner's Logkeeper seat receives the bound registrar (R79 §3.2, CR9)": "async fn register_owner\\(&self, registrar: Arc<OwnerSegmentRegistrar>\\) -> Result<\\(\\)> \\{\\s*let seat = self\\.db_log\\.seat\\(\\)\\.ok_or_else\\(rtdb_log::no_writer\\)\\?;\\s*seat\\.writer\\.register_segment\\(registrar\\)\\.await"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/own/own_db.rs"
-      ],
-      "require": {
-        "every owner seat home can register with is an owner's seat (R79 §3.2, CR9)": "\\.with_append_capacity\\(append_capacity\\)[\\s\\S]*?if self\\.registering \\{ writer\\.with_segment_registration\\(\\) \\} else \\{ writer \\}[\\s\\S]*?writer: Arc::new\\(writer\\.attributed_to\\(Some\\(self\\.home\\.database\\(\\)\\)\\)\\),"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/own/own_log.rs"
-      ],
-      "require": {
-        "a port registers its segment under the batch's epoch before it appends the batch (R79 §3.2, CR9)": "let seat = self\\.seat\\.clone\\(\\);\\s*let registrar = Arc::new\\(OwnerSegmentRegistrar::new\\(batch\\.shard, batch\\.epoch, move \\|entry\\| \\{\\s*let home = Arc::clone\\(&home\\);\\s*let seat = seat\\.clone\\(\\);\\s*Box::pin\\(async move \\{ home\\.register_segment\\(entry, seat\\)\\.await \\}\\)\\s*\\}\\)\\);\\s*log\\.register_owner\\(registrar\\)\\.await\\?;\\s*let appended = if logged\\.iter\\(\\)\\.any\\(\\|frame\\| matches!\\(\\s*frame\\.record, Record::Shard\\(ShardRecord::Copy \\{ \\.\\. \\} \\| ShardRecord::Held \\{ \\.\\. \\}\\)\\s*\\)\\) \\{\\s*Self::append_xact_batch\\(log\\.as_ref\\(\\), first, logged\\)\\.await\\?\\s*\\} else \\{\\s*log\\.append\\(logged\\)\\.await\\?\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/shard_placement.rs"
-      ],
-      "require": {
-        "home accepts a segment only from a placed shard other than home, under its current epoch and recorded seat (R79 §3.2, S2)": "shard\\s+!=\\s+ShardId::HOME\\s+\\&\\&\\s+self\\.epochs\\.get\\(\\&shard\\.0\\)\\s+==\\s+Some\\(\\&epoch\\)\\s+\\&\\&\\s+self\\.seat_of\\(shard\\)\\s+==\\s+seat",
-        "an owner segment indexes only under its shard's current epoch (R79 §3.2, S2)": "if shard != ShardId::HOME && next\\.epoch\\(shard\\) == Some\\(epoch\\)\\s*&& !next\\.has_fence_intent\\(shard, epoch\\)\\s*\\{\\s*next = next\\.with_segment\\(entry\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/shard_placement/mark_fold.rs"
-      ],
-      "require": {
-        "a registration supersedes every entry of its shard and epoch at or above its base (R79 §3.2, S2)": "let first = held\\.partition_point\\(\\|segment\\| segment\\.key\\(\\) < entry\\.key\\(\\)\\);\\s*let end = held\\.partition_point\\(\\|segment\\| \\(segment\\.shard, segment\\.epoch\\) <= \\(entry\\.shard, entry\\.epoch\\)\\);[\\s\\S]*?held\\[\\.\\.first\\]\\.iter\\(\\)\\.copied\\(\\)\\.chain\\(\\[entry\\]\\)\\.chain\\(held\\[end\\.\\.\\]\\.iter\\(\\)\\.copied\\(\\)\\)",
-        "a frame lies in the entry at or below its position, bounded by the next (R79 §3.2, S1)": "rows\\.partition_point\\(\\|entry\\| entry\\.key\\(\\) <= \\(shard, epoch, at\\)\\)\\.checked_sub\\(1\\)\\?;\\s*rows\\.get\\(index\\)\\.filter\\(\\|entry\\| \\(entry\\.shard, entry\\.epoch\\) == \\(shard, epoch\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/home/control.rs"
-      ],
-      "require": {
-        "home refuses a stale epoch, a zombie seat and position 0, and appends the OwnerSegment as its own control record, outside the registration wait (R79 §3.2, S2, S3)": "if\\s+entry\\.base_lsn\\s+==\\s+0\\s+\\|\\|\\s+!placement\\.accepts_segment\\(shard,\\s+entry\\.epoch,\\s+seat\\.as_deref\\(\\)\\)\\s+\\{[\\s\\S]*?return\\s+Err\\(super::segments::refused\\(\\*entry,\\s+seat\\.as_deref\\(\\)\\)\\);[\\s\\S]*?ShardRecord::OwnerSegment\\s+\\{"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/home/control.rs"
-      ],
-      "require": {
-        "home answers a registration only once its fold indexed it (R79 §3.2, S2)": "let\\s+folded\\s+=\\s+prefix\\.fold_shard_control\\(\\&record,\\s+top\\.0\\)\\?;[\\s\\S]*?state\\.record_control\\(\\&frame\\);[\\s\\S]*?drop\\(frame\\.request\\.reply\\.send\\(bound\\)\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/own/own_log.rs"
-      ],
-      "require": {
-        "a memory owner seat gates each frame on durable registration of its shard and epoch (R79 §3.2, CR9)": "FrameStream::Shard \\{ shard, epoch, \\.\\. \\} => \\*registered != Some\\(\\(ShardId\\(shard\\.get\\(\\)\\), epoch\\)\\)",
-        "a memory seat records the registration after home accepts it (R79 §3.2, CR9)": "let \\(shard, epoch\\) = registrar\\.owner_epoch\\(\\);[\\s\\S]*?registrar\\.register\\(opening\\)\\.await\\?;\\s*let current = self\\.database\\.seat\\.lock\\(\\)\\.await;\\s*if \\*current != self\\.seat \\{[\\s\\S]*?\\*registered = Some\\(\\(shard, epoch\\)\\);"
+        "registration and signed evidence share the canonical genesis digest (R79 \u00a73.2, S1)": "fn segment_genesis_digest\\(genesis: &\\[u8\\]\\) -> Digest32 \\{[\\s\\S]*?Sha256::new_with_prefix\\(b\"rtdb/owner-genesis/v1\\\\0\"\\);\\s*hash\\.update\\(genesis\\);\\s*hash\\.finalize\\(\\)\\.into\\(\\)"
       }
     }
   ]

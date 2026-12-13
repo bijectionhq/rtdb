@@ -153,14 +153,6 @@
     },
     {
       "paths": [
-        "rust/crates/erasure/src/passes/erasure.rs"
-      ],
-      "require": {
-        "erasure rewrites and judges punctures against the ledger deadline even on held roots": "let mut outcome = swap\\.rebuild\\(&erased, &family, writer_epoch, &members, &covered, entry\\.erase_by, &mut content, &intent\\)\\.await\\?;\\s*if outcome\\.punctured > 0 \\{\\s*erase_ledger::record_punctured\\(marking\\.as_ref\\(\\), &domain, issuer, position\\)\\.await\\?;\\s*\\}\\s*//[^\\n]*\\s*if let Some\\(swept\\) = outcome\\.swept\\(pass, has_claim\\) \\{[^}]*?marks\\.publish\\(\\)\\.await\\?;\\s*if placed_settlement \\{ self\\.storage\\.after_settlement_input\\(issuer, position, None\\)\\.await\\?; \\}\\s*\\}\\s*swap\\.judge_punctures\\(marking\\.as_ref\\(\\), &domain, issuer, position, entry\\.erase_by, &mut outcome\\)\\.await\\?;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/erasure/src/passes/erasure/swap.rs"
       ],
       "require": {
@@ -224,6 +216,14 @@
       ],
       "require": {
         "proven database disposal clears unselected staging and retains the End's evidence": "(?s)async fn drop_proven\\(.*?terminal_predecessor\\(head\\.version\\.0\\)\\?.*?match LogEnded::read\\(self\\.shared\\(\\), cell, db\\.0, &head\\.value\\)\\.await \\{\\s*Ok\\(_\\) => Ok\\(DropProof::Proven \\{ selected_predecessor \\}\\).*?async fn dispose_registers\\(.*?if let Some\\(elsewhere\\) = named_elsewhere \\{\\s*return Err.*?self\\.forget_unselected_terminal_evidence\\(cell, db, selected_predecessor\\)\\.await\\?;.*?async fn forget_unselected_terminal_evidence\\(.*?ControlFamily::TerminalSealEvidence\\.prefix\\(cell\\.as_str\\(\\), &\\[&db\\.to_string\\(\\)\\]\\)\\?.*?records\\.terminal_evidence_key\\(cell, db, version\\).*?if selected\\.as_ref\\(\\)\\.is_none_or\\(\\|selected\\| selected\\.as_str\\(\\) != key\\) \\{\\s*records\\.store\\(\\)\\.delete\\(key\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/erasure.rs"
+      ],
+      "require": {
+        "erasure rewrites and judges punctures against the ledger deadline even on held roots": "(?s)let mut outcome = swap\\.rebuild\\(&erased, &family, writer_epoch, &members, &covered, entry\\.erase_by, &mut content, &intent\\)\\.await\\?;.*?erase_ledger::record_punctured\\(marking\\.as_ref\\(\\), &domain, issuer, position\\)\\.await\\?;.*?swap\\.judge_punctures\\(marking\\.as_ref\\(\\), &domain, issuer, position, entry\\.erase_by, &mut outcome\\)\\.await\\?;"
       }
     }
   ]

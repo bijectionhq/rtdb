@@ -511,36 +511,13 @@ impl LifecycleApi {
                     },
                     None => (None, None, None),
                 };
-                // SHARD-v2 R60 S7: the cut, the undone interval and the causes of a restore in place of a database of shards;
-                // a database of one shard's receipt carries none of them, and its reply's bytes are unchanged.
-                let cut = receipt.cut.map(|cut| proto::Cut {
-                    database_id: wire(*database),
-                    position: cut.version,
-                    time_micros: cut.time_micros,
-                });
-                let undone = receipt.undone.as_ref().map(|undone| proto::RestoreUndone {
-                    after: undone.after,
-                    through: undone.through,
-                    owners: undone.owners.clone(),
-                });
-                let cause = receipt.cause.iter().map(restore_cause).collect();
-                let certificate = match (&receipt.certificate, &cut) {
-                    (Some(opening), Some(cut)) => Some(rtdb_adapter_api::evidence::certificate::encode_opening(cut.position, opening, self.cut_verifier)?),
-                    (None, _) => None,
-                    (Some(_), None) => return Err(Anomaly::from_code(crate::errors::RESTORE_RECEIPT, "A restore receipt certifies no cut")),
-                };
                 Done::Restored(proto::RestoreDone {
-                    certificate,
                     restored,
                     cut_evidence,
                     marker_evidence,
                     kept_database_id: kept.map(wire),
-                    marker_home_lsn: receipt.marker_home_lsn.filter(|_| receipt.cut.is_some()).map(|at| at.0),
                     predecessor: Some(scope_proto(&receipt.predecessor)),
                     successor: Some(scope_proto(&receipt.successor)),
-                    cut,
-                    undone,
-                    cause,
                 })
             }
             LifecycleOutcome::Suspended { identity, cut } => {
@@ -777,20 +754,6 @@ fn scope_proto(scope: &ServingScope) -> proto::ServingScope {
     placed_scope(scope.r#ref, &scope.pool, &scope.cell)
 }
 
-/// One cause of a restore in place of a database of shards, as `rtdb.cell.v1.RestoreCause` carries it (SHARD-v2 R60 S7).
-fn restore_cause(cause: &rtdb_history::lineage::Cause) -> proto::RestoreCause {
-    use proto::restore_cause::Cause;
-    let cause = match *cause {
-        rtdb_history::lineage::Cause::Restore { to_micros } => Cause::RestoreToMicros(to_micros),
-        rtdb_history::lineage::Cause::OwnerLost { shard, lost, successor, frontier } => Cause::OwnerLost(proto::RestoreOwnerLost {
-            shard,
-            lost_database_id: Bytes::copy_from_slice(lost.as_bytes()),
-            successor_database_id: Bytes::copy_from_slice(successor.as_bytes()),
-            durable_frontier: frontier,
-        }),
-    };
-    proto::RestoreCause { cause: Some(cause) }
-}
 
 fn restore_cut_proof(
     proof: &rtdb_history::lineage::restore::RestoreCutProof,

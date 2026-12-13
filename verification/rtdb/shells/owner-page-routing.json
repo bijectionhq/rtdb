@@ -23,14 +23,6 @@
       "require": {
         "OP1 archive authorization precedes the passive owner open": "let\\ \\(pool,\\ scope\\)\\ =\\ self\\.sealed_read_scope\\(id\\)\\.await\\?;\\\n\\ \\ \\ \\ \\ \\ \\ \\ let\\ \\(mut\\ interests,\\ indexed\\)"
       }
-    },
-    {
-      "paths": [
-        "rust/crates/shard-proof/src/certificate.rs"
-      ],
-      "require": {
-        "OP5 an owner boundary opens exactly its next authenticated leaf": "ReadKind::FeedBoundary\\ \\{\\ after\\ \\}\\ if\\ after\\.checked_add\\(1\\)\\ !=\\ Some\\(v\\)\\ \\|\\|\\ e_v\\.version\\ !=\\ v\\ =>\\ return\\ Err\\(Invalid::Feed\\),"
-      }
     }
   ]
 }

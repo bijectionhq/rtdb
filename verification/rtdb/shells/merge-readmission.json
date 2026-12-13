@@ -59,14 +59,6 @@
       "require": {
         "a merge composed already composes nothing again, census included (SHARD-v2 R60 P1)": "pub\\s+async\\s+fn\\s+composed\\(&self,\\s*place:\\s*Version,\\s*at:\\s*Version,\\s*giver:\\s*&HeadState\\)\\s*->\\s*Result<Self>\\s*\\{\\s*if\\s+self\\.catalog\\(\\)\\.merge_composed\\(place\\)\\s*\\{\\s*return\\s+Ok\\(self\\.clone\\(\\)\\);\\s*\\}"
       }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/replay.rs"
-      ],
-      "require": {
-        "replay composes only for a multiplexed log's Adopted naming a merged shard's root (SHARD-v2 R60 P1)": "if\\s+prefix\\.sharded\\(\\)\\s*&&\\s*let\\s+Record::Shard\\(ShardRecord::Adopted\\s*\\{\\s*place,\\s*from,\\s*root:\\s*Some\\(digest\\),\\s*\\.\\.\\s*\\}\\)\\s*=\\s*&record[\\s\\S]*?let\\s+composed\\s*=\\s*head\\.composed\\(Version\\(\\*place\\),\\s*version,\\s*&giver\\)\\.await\\?;"
-      }
     }
   ]
 }

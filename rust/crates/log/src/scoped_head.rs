@@ -18,6 +18,7 @@ use crate::head_annex::HeadAnnex;
 use crate::segment_log::commitment::verify_opening;
 
 const TAG: &[u8] = b"rtdb/head-scope/v13\0";
+#[cfg(test)]
 const TAG_R79: &[u8] = b"rtdb/head-scope/v14\0";
 const TAG_EPOCH_PREDECESSOR: &[u8] = b"rtdb/head-scope/v15\0";
 
@@ -49,7 +50,7 @@ struct ActiveScopes {
     park_cuts: Vec<(u64, DbRef, HeadVersion, Lsn, RecordedCut)>,
     moves: Vec<(u64, DbRef, HeadVersion)>,
     restore_row_deadlines: Vec<(u64, DbRef, RowDeadlineRoots)>,
-    fork_row_deadlines: Vec<(u64, DbRef, Digest32, RowDeadlineRoots, Bytes)>,
+    fork_row_deadlines: Vec<(u64, DbRef, Digest32, RowDeadlineRoots)>,
     seal_read_heads: Vec<(u64, ObservedRegister)>,
 }
 
@@ -79,7 +80,7 @@ impl Drop for ScopedHeadGuard {
             ScopeKind::ParkCut => scopes.park_cuts.retain(|(id, _, _, _, _)| *id != self.id),
             ScopeKind::Move => scopes.moves.retain(|(id, _, _)| *id != self.id),
             ScopeKind::RestoreRowDeadlines => scopes.restore_row_deadlines.retain(|(id, _, _)| *id != self.id),
-            ScopeKind::ForkRowDeadlines => scopes.fork_row_deadlines.retain(|(id, _, _, _, _)| *id != self.id),
+            ScopeKind::ForkRowDeadlines => scopes.fork_row_deadlines.retain(|(id, _, _, _)| *id != self.id),
             ScopeKind::SealReadHead => scopes.seal_read_heads.retain(|(id, _)| *id != self.id),
         }
     }
@@ -194,8 +195,6 @@ struct ObservedRegister {
     raw: Bytes,
     birth: Bytes,
     restores: Bytes,
-    placement_mark: Bytes,
-    parent_certificate: Bytes,
     epoch_predecessor: Option<(u64, Digest32)>,
     tag: Tag,
 }
@@ -215,19 +214,7 @@ impl HeadObservation {
         (epoch == self.writer_epoch && matches!(&self.head.value, Head::Hot { .. })).then_some(digest)
     }
 
-    /// The first placed Mark retained beside this head, carried opaque: the log stores and compares its bytes only, and every
-    /// consumer re-admits it through the placed verifier (`rtdb_shard_proof::admit_mark`).
-    pub fn placement_mark(&self) -> Option<rtdb_history::evidence::PlacedEvidence> {
-        self.register.as_ref().filter(|register| !register.placement_mark.is_empty())
-            .map(|register| placement_mark(&register.placement_mark))
-    }
 
-    /// The parent's cut certificate retained beside a fork birth, carried opaque (SHARD decision 1): the extension refuses
-    /// malformed content where it admits the certificate.
-    pub fn parent_certificate(&self) -> ReadResult<Option<rtdb_history::evidence::PlacedEvidence>> {
-        Ok(self.register.as_ref().filter(|register| !register.parent_certificate.is_empty())
-            .map(|register| parent_certificate(&register.parent_certificate)))
-    }
 
     pub fn from_parts(head: Versioned<Head>, writer_epoch: u64, last_seal: HeadVersion, cut: RecordedCut) -> Self {
         Self { head, writer_epoch, last_seal, cut, register: None, facts: &AlignedFacts }
@@ -240,11 +227,7 @@ impl HeadObservation {
     }
 
     pub fn birth(&self, db: &DbRef) -> ReadResult<Option<SealedBirth>> {
-        let mut birth = decode_birth(db, self.register.as_ref().map_or(&[], |register| register.birth.as_ref()))?;
-        if let Some(birth) = &mut birth {
-            birth.parent_certificate = self.parent_certificate()?;
-        }
-        Ok(birth)
+        decode_birth(db, self.register.as_ref().map_or(&[], |register| register.birth.as_ref()))
     }
 
     pub fn fork_birth(&self, db: &DbRef) -> ReadResult<Option<SealedBirth>> {
@@ -501,18 +484,18 @@ impl ScopedHeadRegisters {
     }
 
     pub(crate) fn scope_fork_row_deadlines(
-        &self, db: DbRef, birth: Digest32, roots: RowDeadlineRoots, parent_certificate: Bytes,
+        &self, db: DbRef, birth: Digest32, roots: RowDeadlineRoots,
     ) -> ScopedHeadGuard {
         let mut scopes = self.scopes.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let id = Self::alloc_scope_id(&mut scopes);
-        scopes.fork_row_deadlines.push((id, db, birth, roots, parent_certificate));
+        scopes.fork_row_deadlines.push((id, db, birth, roots));
         ScopedHeadGuard { scopes: Arc::clone(&self.scopes), kind: ScopeKind::ForkRowDeadlines, id }
     }
 
-    fn fork_head_evidence(&self, db: &DbRef, birth: Digest32) -> Option<(RowDeadlineRoots, Bytes)> {
+    fn fork_head_evidence(&self, db: &DbRef, birth: Digest32) -> Option<RowDeadlineRoots> {
         let scopes = self.scopes.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        scopes.fork_row_deadlines.iter().rev().find(|(_, scoped, digest, _, _)| scoped == db && *digest == birth)
-            .map(|(_, _, _, roots, proof)| (*roots, proof.clone()))
+        scopes.fork_row_deadlines.iter().rev().find(|(_, scoped, digest, _)| scoped == db && *digest == birth)
+            .map(|(_, _, _, roots)| *roots)
     }
 
     fn scope_seal_read_head(&self, head: ObservedRegister) -> ScopedHeadGuard {
@@ -582,13 +565,7 @@ impl ScopedHeadRegisters {
         let Some((bytes, _)) = self.store.get(&head_key(db)).await.map_err(read_error)? else { return Ok(None); };
         let births = if let Some(pending) = PendingRestore::decode(&bytes) { pending.base } else { &bytes };
         let (birth, _) = split_birth(births).ok_or(Refusal::Corrupted)?;
-        let mut sealed = decode_birth(db, birth.birth)?;
-        if let Some(sealed) = &mut sealed
-            && !birth.parent_certificate.is_empty()
-        {
-            sealed.parent_certificate = Some(parent_certificate(birth.parent_certificate));
-        }
-        Ok(sealed)
+        decode_birth(db, birth.birth)
     }
 
     pub async fn fork_birth(&self, db: &DbRef) -> ReadResult<Option<crate::sealed_frame::SealedBirth>> {
@@ -640,33 +617,6 @@ impl ScopedHeadRegisters {
         Err(Refusal::Busy)
     }
 
-    /// Retains the first placed Mark from this database's own signed prefix, admitted by the placed verifier before it reaches
-    /// here (`rtdb_shard_proof::AdmittedMark::evidence`). The log writes it once and compares bytes only.
-    pub async fn publish_placement_mark(
-        &self, db: &DbRef, writer_epoch: u64, mark: &rtdb_history::evidence::PlacedEvidence,
-    ) -> ReadResult<()> {
-        if mark.tag() != rtdb_history::evidence::EvidenceTag::PLACEMENT_MARK || mark.bytes().is_empty() {
-            return Err(Refusal::Corrupted);
-        }
-        let evidence = mark.bytes();
-        let key = head_key(db);
-        for _ in 0..MAX_HEAD_CAS_ATTEMPTS {
-            let (bytes, tag) = self.store.get(&key).await.map_err(read_error)?.ok_or(Refusal::NotFound)?;
-            let (prior, _) = split_birth(&bytes).ok_or(Refusal::Busy)?;
-            let (head, epoch, cut, raw, last_seal) = decode(&bytes).ok_or(Refusal::Corrupted)?;
-            if head.db != *db || epoch != writer_epoch || !matches!(head.head, Head::Hot { .. }) { return Err(Refusal::Busy); }
-            if !prior.placement_mark.is_empty() {
-                return if prior.placement_mark == evidence { Ok(()) } else { Err(Refusal::Corrupted) };
-            }
-            let next = encode_with_birth(epoch, cut, raw, BirthEvidence { placement_mark: evidence, ..prior }, last_seal);
-            match self.write_head(&key, next, Condition::Matches(tag)).await {
-                Ok(_) => return Ok(()),
-                Err(RegisterError::Lost) => continue,
-                Err(error) => return Err(read_error(error)),
-            }
-        }
-        Err(Refusal::Busy)
-    }
 
     pub async fn publish_fork_birth(&self, birth: &crate::sealed_frame::SealedBirth) -> ReadResult<()> {
         if !birth.is_forked() {
@@ -700,8 +650,7 @@ impl ScopedHeadRegisters {
         let (birth, _) = split_birth(visible).ok_or(Refusal::Corrupted)?;
         let register = Some(ObservedRegister {
             key, raw: bytes.slice_ref(raw), birth: bytes.slice_ref(birth.birth),
-            restores: bytes.slice_ref(birth.restores), placement_mark: bytes.slice_ref(birth.placement_mark),
-            parent_certificate: bytes.slice_ref(birth.parent_certificate), epoch_predecessor: birth.epoch_predecessor, tag,
+            restores: bytes.slice_ref(birth.restores), epoch_predecessor: birth.epoch_predecessor, tag,
         });
         Ok(HeadObservation { head: record.into(), writer_epoch, cut, last_seal, register, facts: self.facts })
     }
@@ -946,22 +895,12 @@ fn put_option(out: &mut Vec<u8>, present: bool) {
     out.push(u8::from(present));
 }
 
-/// The retained first-Mark slot as the opaque carrier: its bytes are the slot's, unread.
-fn placement_mark(slot: &[u8]) -> rtdb_history::evidence::PlacedEvidence {
-    rtdb_history::evidence::PlacedEvidence::framed(rtdb_history::evidence::EvidenceTag::PLACEMENT_MARK, slot)
-}
 
-/// The retained parent-certificate slot as the opaque carrier: its bytes are the slot's, unread.
-fn parent_certificate(slot: &[u8]) -> rtdb_history::evidence::PlacedEvidence {
-    rtdb_history::evidence::PlacedEvidence::framed(rtdb_history::evidence::EvidenceTag::CUT_CERTIFICATE, slot)
-}
 
 #[derive(Clone, Copy, Default)]
 struct BirthEvidence<'a> {
     birth: &'a [u8],
     restores: &'a [u8],
-    placement_mark: &'a [u8],
-    parent_certificate: &'a [u8],
     epoch_predecessor: Option<(u64, Digest32)>,
 }
 
@@ -981,23 +920,19 @@ fn take_evidence(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
 }
 
 fn split_birth(bytes: &[u8]) -> Option<(BirthEvidence<'_>, &[u8])> {
-    let (extended, has_epoch_predecessor, bytes) = if let Some(bytes) = bytes.strip_prefix(TAG_EPOCH_PREDECESSOR) {
-        (true, true, bytes)
-    } else if let Some(bytes) = bytes.strip_prefix(TAG_R79) {
-        (true, false, bytes)
-    } else {
-        (false, false, bytes.strip_prefix(TAG)?)
+    let (has_epoch_predecessor, bytes) = if let Some(bytes) = bytes.strip_prefix(TAG_EPOCH_PREDECESSOR) {
+        (true, bytes)
+        } else {
+        (false, bytes.strip_prefix(TAG)?)
     };
     let (_, bytes) = bytes.split_first_chunk::<HEADER_SIZE>()?;
     let (birth, bytes) = take_evidence(bytes)?;
     let (restores, bytes) = take_evidence(bytes)?;
-    let (placement_mark, parent_certificate, bytes) = if extended {
-        let (placement_mark, bytes) = take_evidence(bytes)?;
-        let (parent_certificate, bytes) = take_evidence(bytes)?;
-        if !has_epoch_predecessor && placement_mark.is_empty() && parent_certificate.is_empty() { return None; }
-        (placement_mark, parent_certificate, bytes)
+    let bytes = if has_epoch_predecessor {
+        // The retired slots in v15 are present as two empty big-endian u32 lengths.
+        bytes.strip_prefix(&[0; 8])?
     } else {
-        (&bytes[..0], &bytes[..0], bytes)
+        bytes
     };
     let (epoch_predecessor, bytes) = if has_epoch_predecessor {
         let (epoch, bytes) = bytes.split_first_chunk::<8>()?;
@@ -1008,7 +943,7 @@ fn split_birth(bytes: &[u8]) -> Option<(BirthEvidence<'_>, &[u8])> {
     } else {
         (None, bytes)
     };
-    Some((BirthEvidence { birth, restores, placement_mark, parent_certificate, epoch_predecessor }, bytes))
+    Some((BirthEvidence { birth, restores, epoch_predecessor }, bytes))
 }
 
 fn decode_birth(db: &DbRef, bytes: &[u8]) -> ReadResult<Option<SealedBirth>> {
@@ -1096,16 +1031,15 @@ fn encode(epoch: u64, cut: RecordedCut, record: &[u8]) -> Bytes {
 
 fn encode_with_birth(epoch: u64, cut: RecordedCut, record: &[u8], birth: BirthEvidence<'_>, last_seal: HeadVersion) -> Bytes {
     let mut bytes = Vec::new();
-    let sections = [birth.birth, birth.restores, birth.placement_mark, birth.parent_certificate];
     let predecessor = birth.epoch_predecessor.filter(|(bound, _)| *bound == epoch);
-    let extended = predecessor.is_some() || !birth.placement_mark.is_empty() || !birth.parent_certificate.is_empty();
-    bytes.extend_from_slice(if predecessor.is_some() { TAG_EPOCH_PREDECESSOR } else if extended { TAG_R79 } else { TAG });
+    bytes.extend_from_slice(if predecessor.is_some() { TAG_EPOCH_PREDECESSOR } else { TAG });
     bytes.extend_from_slice(Uuid::new_v4().as_bytes());
-    for evidence in &sections[..if extended { 4 } else { 2 }] {
+    for evidence in [birth.birth, birth.restores] {
         bytes.extend_from_slice(&(evidence.len() as u32).to_be_bytes());
         bytes.extend_from_slice(evidence);
     }
     if let Some((epoch, digest)) = predecessor {
+        bytes.extend_from_slice(&[0; 8]);
         bytes.extend_from_slice(&epoch.to_be_bytes());
         bytes.extend_from_slice(&digest);
     }
@@ -1373,7 +1307,7 @@ impl ScopedHeadRegisters {
                 // Logkeeper may retry an End over a newer annex after losing its first CAS.
                 HeadAnnex::decode(&current.annex).ok_or_else(malformed)?;
             }
-            let mut birth = if let Some(prior) = prior.as_deref() {
+            let birth = if let Some(prior) = prior.as_deref() {
                 let working = PendingRestore::decode(prior).map_or(prior, |pending| pending.working);
                 split_birth(working).ok_or_else(malformed)?.0
             } else { BirthEvidence::default() };
@@ -1393,9 +1327,6 @@ impl ScopedHeadRegisters {
                     self.fork_head_evidence(&next.db, logkeeper_contract::root_digest(&image.root)),
                 _ => None,
             };
-            if let Some((_, certificate)) = &fork_evidence {
-                birth.parent_certificate = certificate;
-            }
             let bytes = if let Some(through) = terminal_end(&next.head) {
                 let (current, ..) = before.as_ref().ok_or_else(malformed)?;
                 self.retire_row_deadlines(&mut next, current, through).await?;
@@ -1406,7 +1337,7 @@ impl ScopedHeadRegisters {
                 && self.settle_row_deadline_reservation(&mut next, current).await?
             {
                 Bytes::from(next.bytes())
-            } else if let Some((roots, _)) = fork_evidence.as_ref() {
+            } else if let Some(roots) = fork_evidence.as_ref() {
                 let mut annex = HeadAnnex::decode(&next.annex).ok_or_else(malformed)?;
                 annex.row_deadlines = *roots;
                 next.annex = annex.encode();
@@ -1736,18 +1667,42 @@ mod tests {
         assert!(PendingRestore::decode(&legacy_restore).is_none());
     }
 
-    #[test]
-    fn placement_marks_and_parent_certificates_use_a_sparse_scoped_head_envelope() {
-        let sections = BirthEvidence {
-            placement_mark: &[1, 2, 3], parent_certificate: &[4, 5, 6], ..Default::default()
+    #[tokio::test]
+    async fn retired_placement_evidence_is_refused_in_both_head_scope_envelopes() {
+        let db = DbRef { cell: CellId::new("c").unwrap(), pool: logkeeper_testkit::test_pool("p"), db: DbId(1) };
+        let record = HeadRecord {
+            db: db.clone(), feed_key: logkeeper_contract::FeedKey::for_database(db.db),
+            version: HeadVersion(7), nonce: 0, annex: Bytes::new(),
+            head: Head::Cold(logkeeper_contract::ColdImage::empty(Bytes::new())),
         };
-        let wire = encode_with_birth(5, RecordedCut::default(), b"head", sections, HeadVersion(7));
-        assert!(wire.starts_with(TAG_R79));
-        let (opened, _) = split_birth(&wire).unwrap();
-        assert_eq!(opened.placement_mark, sections.placement_mark);
-        assert_eq!(opened.parent_certificate, sections.parent_certificate);
-        let empty = encode_with_birth(5, RecordedCut::default(), b"head", BirthEvidence::default(), HeadVersion(7));
-        assert!(empty.starts_with(TAG));
+        let raw = record.bytes();
+        let v13 = encode_with_birth(5, RecordedCut::default(), &raw, BirthEvidence::default(), HeadVersion(7));
+        let v15 = encode_with_birth(5, RecordedCut::default(), &raw, BirthEvidence {
+            epoch_predecessor: Some((5, [3; 32])), ..Default::default()
+        }, HeadVersion(7));
+        assert!(v13.starts_with(TAG));
+        let start = TAG_EPOCH_PREDECESSOR.len() + HEADER_SIZE + 8;
+        assert_eq!(&v15[start..start + 8], &[0; 8]);
+
+        for bytes in [&v13, &v15] {
+            let store = Arc::new(MemoryRegisters::new());
+            store.put_if(&head_key(&db), bytes.clone(), Condition::Absent).await.unwrap();
+            assert!(ScopedHeadRegisters::new(store).birth(&db).await.unwrap().is_none());
+        }
+
+        let mut v14 = TAG_R79.to_vec();
+        v14.extend_from_slice(&v13[TAG.len()..]);
+        let placed_slots = [start, start + 4].map(|slot| {
+            let mut placed = v15.to_vec();
+            placed[slot + 3] = 1;
+            placed.insert(slot + 4, 0x80);
+            placed
+        });
+        for bytes in std::iter::once(v14).chain(placed_slots) {
+            let store = Arc::new(MemoryRegisters::new());
+            store.put_if(&head_key(&db), Bytes::from(bytes), Condition::Absent).await.unwrap();
+            assert_eq!(ScopedHeadRegisters::new(store).birth(&db).await.err(), Some(Refusal::Corrupted));
+        }
     }
 
     #[test]

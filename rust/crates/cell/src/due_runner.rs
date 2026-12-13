@@ -50,10 +50,8 @@ mod firing;
 mod ranges;
 pub mod register_disposal;
 pub(crate) mod row_deadlines;
-pub mod scope_ground;
 
 pub use node_executor::{
-    DueExtension, PlacedScopeJobs,
     DeadlineHolder, NodeDueExecutor, NodeDueParts, NodePoolDueWork, PoolDueWork, ScopeJobLeft, SegmentDuePayload,
 };
 pub use register_disposal::{ControlRegisterDisposal, Disposal, RegisterDisposal};
@@ -728,20 +726,10 @@ impl DueReporter for CellDueReporter {
         Box::pin(async move { arm_after_erase(&self.registers, &self.pool, Db(issuer), &after, &self.armed_by).await })
     }
 
-    fn arm_scope_job(&self, issuer: Uuid, due: crate::due::PlacedScopeJobDue, at_micros: i64) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
-        Box::pin(async move {
-            arm_scope_job(&self.registers, &self.pool, Db(issuer), &crate::due::ScopeJobDue::Placed(due), at_micros, &self.armed_by).await
-        })
-    }
-
     fn arm_hold_fence_close(&self, due: crate::due::HoldFenceClose) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         Box::pin(async move {
             arm_scope_job(&self.registers, &self.pool, Db(due.0), &crate::due::ScopeJobDue::HoldFenceClose(due), 0, &self.armed_by).await
         })
-    }
-
-    fn armed_scope_jobs(&self, issuer: Uuid) -> Pin<Box<dyn Future<Output = Result<Vec<crate::due::PlacedScopeJobDue>>> + Send + '_>> {
-        Box::pin(async move { self.registers.timers().armed_scope_jobs(&self.pool, Db(issuer)).await })
     }
 
     fn report<'a>(

@@ -403,7 +403,7 @@ mod tests {
         assert!(inventory.reads(rtdb_history::Entry::NAME, rtdb_history::Entry::ID));
         assert!(inventory.reads(rtdb_history::admission::SchemaAdmitted::NAME, rtdb_history::admission::SchemaAdmitted::ID));
         assert!(inventory.reads(rtdb_history::lineage::Birth::NAME, rtdb_history::lineage::Birth::ID));
-        assert!(!inventory.reads(rtdb_history::lineage::RestoreCause::NAME, rtdb_history::lineage::RestoreCause::ID));
+        assert!(!inventory.reads(crate::catalog::RETIRED_RESTORE_CAUSE, rtdb_value::schema::SchemaId([0x83; 32])));
     }
 
     #[test]

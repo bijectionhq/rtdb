@@ -246,6 +246,12 @@ impl DueMarker {
         self.kind == DueKind::ScopeJob && self.id == Self::scope_job(self.pool.clone(), self.at, issuer, scope).id
     }
 
+    pub(crate) fn requires_scope_extension(&self) -> bool {
+        self.kind == DueKind::ScopeJob && self.id.split_once('.').is_some_and(|(_, job)| {
+            matches!(job.as_bytes().first(), Some(b'c' | b'z'))
+        })
+    }
+
     fn is_scope_job(&self) -> bool {
         self.kind == DueKind::ScopeJob && self.id.split_once('.').is_some_and(|(_, token)| {
             let mut parts = token.split('-');
@@ -1207,6 +1213,7 @@ impl DueRegisters<'_> {
         index.value.keys().map(|item| DueMarker::from_index(pool, id, item).ok_or_else(|| invalid_key(item))).collect()
     }
 
+    #[cfg(test)]
     pub(crate) async fn armed_scope_jobs(&self, pool: &Pool, issuer: Db) -> Result<Vec<crate::due::PlacedScopeJobDue>> {
         let subject = issuer.to_string();
         let Some(index) = read_env::<MarkerIndex>(self.store, &subject_key(pool, &subject)?, DUE_FORMAT).await? else {

@@ -668,3 +668,25 @@ async fn a_tenure_that_loses_its_shard_mid_batch_fires_nothing_more_from_it() {
     assert_eq!(left.len(), 1);
     assert_eq!(registers.timers().invitation(&left[0]).await.unwrap(), crate::due_queue::Invitation::Armed { claim: None });
 }
+
+#[tokio::test]
+async fn a_retired_scope_job_is_refused_without_claiming_its_invitation() {
+    use crate::due::{PlacedScopeJobDue, ScopeJobDue};
+    use crate::due_queue::Invitation;
+    use rtdb_format::log_record::shard::ShardId;
+
+    let exec = Arc::new(MockExecutor::default());
+    let (registers, runner) = runner(exec.clone());
+    let pool = Pool::new("p");
+    let timers = registers.timers();
+    let db = Db(Uuid::from_u128(8));
+    let due = ScopeJobDue::Placed(PlacedScopeJobDue::compaction(ShardId(1), Uuid::from_u128(9), 17));
+    let marker = DueMarker::scope_job(pool.clone(), 42, db, &due);
+    timers.advance(&marker, "n", &serde_json::to_string(&due).unwrap()).await.unwrap();
+    let work = timers.due(&pool, &marker.prefix(), 42, 8).await.unwrap().pop().unwrap();
+
+    let refusal = runner.fire_work(&work, false).await.unwrap_err();
+    assert_eq!(refusal.code, crate::errors::EXTENSION_UNSUPPORTED);
+    assert_eq!(timers.invitation(&marker).await.unwrap(), Invitation::Armed { claim: None });
+    assert!(exec.fired.lock().is_empty());
+}

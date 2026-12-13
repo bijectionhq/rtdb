@@ -1,33 +1,12 @@
-//! Routing a serving read's statements across shards (SHARD-v1 §4) by binding them against home's catalog at the
-//! admitted cut, before any table is opened.
+//! Statement bindings for the session write route.
 
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_database::read_capture::CapturedHead;
-use rtdb_format::log_record::shard::ShardId;
 use rtdb_plan::{Catalog, QualifiedTable, Statement, TableBinding};
-use rtdb_plan::access::{IdentityParameters, ScanKeys};
+use rtdb_plan::access::IdentityParameters;
 use rtdb_value::error::Result;
-
-/// The shards the statements of `sql` touch (SHARD-v1 §4), routed against home's `head`: each query by its scans'
-/// `PLACE BY` predicates ([`ScanKeys`]), and a statement that is not a query to `every` shard. Binding runs against the
-/// catalog at the admitted cut, before any table is opened (Pass J §3.1).
-pub fn statement_shards(
-    head: &CapturedHead, database: &str, sql: &str, every: &BTreeSet<ShardId>, memory: &Arc<MemoryBudget>,
-) -> Result<BTreeSet<ShardId>> {
-    let catalog = Lookups { head, database };
-    let mut shards = BTreeSet::new();
-    for statement in rtdb_sql::parse_in(sql, memory)? {
-        let prepared = statement.bind(&catalog, &rtdb_sql::PrepareOptions::default())?;
-        let Statement::Query(relation) = &prepared.statement else { return Ok(every.clone()) };
-        let relation = rtdb_plan::prepare(Arc::clone(relation), false)?;
-        let keys = ScanKeys::of(&relation, &NoParameters, |name| Ok(Arc::new(head.row_iids(&name.table))))?;
-        shards.extend(head.read_shards(keys.places().as_ref()));
-    }
-    // A shard the placement names that no writer runs for here is kept, so the read is refused rather than short.
-    Ok(if shards.is_empty() { BTreeSet::from([ShardId::HOME]) } else { shards })
-}
 
 /// The statements of `sql`, bound against `head`'s catalog: what a write's route reads (SHARD-v1 §3).
 pub(crate) fn bound_statements(head: &CapturedHead, database: &str, sql: &str, memory: &Arc<MemoryBudget>) -> Result<Vec<Statement>> {
@@ -74,17 +53,12 @@ impl Catalog for Lookups<'_> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
-
-    use rtdb_format::log_record::shard::ShardId;
-
-    use super::statement_shards;
+    use super::bound_statements;
 
     #[test]
     fn a_statement_that_does_not_bind_returns_its_bind_error() {
         let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
         let head = rtdb_database::read_capture::CapturedHead::empty_in_memory([7; 16]);
-        let every = BTreeSet::from([ShardId::HOME]);
-        assert!(statement_shards(&head, "xtdb", "SELECT * FROM missing", &every, &memory).is_err());
+        assert!(bound_statements(&head, "xtdb", "SELECT * FROM missing", &memory).is_err());
     }
 }

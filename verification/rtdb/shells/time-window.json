@@ -17,66 +17,6 @@
         "the sequencer judges the instant it assigned against the submission's window at grant, once": "let\\s+fit\\s+=\\s+time\\.map_or\\(WindowFit::Inside,\\s+\\|time\\|\\s+request\\.window\\.fit\\(time\\)\\);",
         "a grant request carries the window of its own submission": "Self\\s+\\{\\s+window:\\s+TimeWindow::of\\(request\\),\\s+\\.\\.Self::observed\\(floor,\\s+terminal\\)\\s+\\}"
       }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/owner/port.rs"
-      ],
-      "require": {
-        "an ask carries the window of its own submission to home": "Self\\s+\\{\\s+floor,\\s+time:\\s+TimeReq::Observed\\(floor\\.0\\),\\s+window:\\s+TimeWindow::of\\(request\\),\\s+global\\s+\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/home/grants.rs"
-      ],
-      "require": {
-        "home hands a batch ask's window to its sequencer": "time:\\s+ask\\.time,\\s+window:\\s+ask\\.window,\\s+slots:\\s+Slots::One,",
-        "home hands a transaction ask's window to its sequencer": "time:\\s+ask\\.ask\\.time,\\s+window:\\s+ask\\.ask\\.window,\\s+slots:\\s+Slots::Framed,\\s+\\}",
-        "home returns the sequencer's verdict on every batch grant": "time:\\s+grant\\.time,\\s+fit:\\s+grant\\.fit,\\s+commit_ts,\\s+witnessed_lo,\\s+shard:\\s+grant\\.shard,\\s+epoch:\\s+grant\\.epoch,\\s+home_epoch:\\s+grant\\.home_epoch,\\s+fence_enrollment:\\s+state\\.fences\\.grant\\(\\),\\s+\\}\\)\\.collect\\(\\);",
-        "home returns the sequencer's verdict on a transaction's grant": "let granted = Granted \\{\\s*grants: taken\\.iter\\(\\)\\.map\\(\\|grant\\| ShardGrant \\{\\s*version: grant\\.version,\\s*terminal:\\s+grant\\.terminal,\\s+time:\\s+grant\\.time,\\s+fit:\\s+grant\\.fit,\\s+commit_ts,\\s+witnessed_lo: allocation_lo,\\s+shard:\\s+grant\\.shard,\\s+epoch:\\s+grant\\.epoch,\\s+home_epoch,"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard-api/src/codec.rs"
-      ],
-      "require": {
-        "a window and its verdict cross the wire as optional bounds and a fit, absent when open": "not_before:\\s+ask\\.window\\.not_before\\.map\\(\\|time\\|\\s+time\\.0\\),\\s+before:\\s+ask\\.window\\.before\\.map\\(\\|time\\|\\s+time\\.0\\),"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/writer/cross_attempt.rs"
-      ],
-      "require": {
-        "a plain write whose window the line has passed is refused by kind without reading a peer, and its Xact is a Refuse": "let\\s+decide\\s+=\\s+async\\s*\\{\\s*if\\s+grant\\.fit\\s+==\\s+WindowFit::Late\\s+\\&\\&\\s+work\\.late_by_kind\\(\\)\\s+\\{\\s+Ok\\(Decided::Answered\\(Err\\(Anomaly::from_code\\(rtdb_tx::errors::WINDOW_EXPIRED,[\\s\\S]*?Ok\\(Decided::Answered\\(reply\\)\\) => \\(XactOutcome::Refuse, Vec::new\\(\\), Ok\\(Attempted::Answered\\(reply\\)\\)\\),"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/owner/writer/cross.rs"
-      ],
-      "require": {
-        "only a plain write is refused by kind when the line has passed its window; a typed submission and a router change are decided": "fn late_by_kind\\(&self\\) -> bool \\{\\s*matches!\\(self, Self::Write\\(ready\\) \\| Self::Scoped \\{ ready, \\.\\. \\} if ready\\.transact\\.adapter_submit\\(\\)\\.is_none\\(\\)\\)\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/owner/writer/cross.rs"
-      ],
-      "require": {},
-      "forbid": {
-        "a predecessor time derived from the grant (SHARD-v2 V11, R70)": "saturating_sub\\(1\\)\\) \\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/owner/reads/peers.rs"
-      ],
-      "require": {
-        "a peer read below an owner's head takes the version line's time at its predecessor by version, never the grant's time less one microsecond (SHARD-v2 V11, R70)": "system_time: self\\.predecessor_time\\(&state, buffers\\)\\.await\\?[\\s\\S]*?if let Some\\(time\\) = self\\.port\\.cut_time\\(self\\.before\\)\\.await\\? \\{\\s*return Ok\\(time\\);\\s*\\}\\s*Ok\\(rtdb_fold_persisted::persisted::recorded_time\\(state\\.head\\(\\), buffers, self\\.before\\)\\.await\\?\\.unwrap_or\\(Timestamp::MIN\\)\\)"
-      }
     }
   ]
 }

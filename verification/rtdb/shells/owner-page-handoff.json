@@ -2,44 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard-proof/src/certificate.rs"
-      ],
-      "require": {
-        "OP6 proves the scope owner under the placement at the page end": "\\(Some\\(placement\\), true\\) => tile\\(placement, &e_v\\.placement, &selection\\.windows\\)\\.ok_or\\(Invalid::Placement\\)\\?,[\\s\\S]*?owners\\.len\\(\\) != 1 \\|\\| !owners\\.contains\\(owner\\)",
-        "OP5 an owner page cannot cross the handoff": "ReadKind::Feed \\{ after \\} \\| ReadKind::PlacedOwnerPage \\{ after, \\.\\. \\} =>\\s*feed_entry\\(&certificate\\.at_version, &trail, v, \\*after\\)\\?,[\\s\\S]*?entry\\.version > after",
-        "OP6 the owner time frame is proven for the page owner": "let proof = certificate\\.owners\\.iter\\(\\)\\.find\\(\\|proof\\| proof\\.at_v\\.row\\.shard == \\*owner\\)[\\s\\S]*?let time = verify_placed_time_witness\\(certificate, proof, frames\\.get\\(owner\\), judge_time, database, v, witness\\.as_ref\\(\\)\\)\\?;[\\s\\S]*?fn verify_placed_time_witness\\([\\s\\S]*?owner_frame\\(&frame, sealed, row, fold, &fold\\.trail\\.tree_root\\(\\)\\)\\?;",
-        "OP6 the boundary page proves the new leaf at its own version": "ReadKind::FeedBoundary \\{ after \\} if after\\.checked_add\\(1\\) != Some\\(v\\) \\|\\| e_v\\.version != v => return Err\\(Invalid::Feed\\),"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard-proof/src/certificate.rs"
-      ],
-      "require": {
-        "OP6 a retired giver opens its historical row and respects its terminal fence": "let retired = current\\.database == \\[0; 16\\];\\s*if retired && frame\\.version > current\\.fenced_through \\{\\s*return Err\\(Invalid::Identity\\);\\s*\\}\\s*let row = if !retired && frame\\.version >= current\\.epoch_from \\{[\\s\\S]*?let at_u = sealed\\.row_at_u\\.as_ref\\(\\)\\.ok_or\\(Invalid::Identity\\)\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/own/own_db.rs"
-      ],
-      "require": {
-        "OP6 the archive reads an ended owner through its authenticated terminal": "certificate_log_end\\(&log, &observed\\.value\\)\\.await\\?;[\\s\\S]*?certificate_extent\\(database\\)\\.await\\?;[\\s\\S]*?self\\.archive\\.frame\\(&log, Lsn\\(at\\)\\)\\.await\\?"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/reads/certificate.rs"
-      ],
-      "require": {
-        "OP6 archive planning stops the giver before the boundary": "Some\\(at\\) if after\\.0\\.checked_add\\(1\\) == Some\\(at\\.0\\) => Some\\(\\(at, true\\)\\),\\s*Some\\(at\\) => Some\\(\\(Version\\(at\\.0 - 1\\), false\\)\\),\\s*None => Some\\(\\(limit, false\\)\\),",
-        "OP6 an unavailable archive cut never regresses a cursor": "let cut = if idle \\{ limit \\} else \\{ limit\\.min\\(sealed\\) \\};\\s*if cut < after \\{ return Err\\(missing\\(\\)\\); \\}",
-        "OP1 archive admission checks the scope and hint before opening a boundary": "let owner = archive_scope_owner\\(&opening\\.placement, window, owner_hint\\)\\?;[\\s\\S]*?if boundary \\{",
-        "OP1 archive admission refuses both a straddling scope and a stale hint": "if owners\\.any\\(\\|other\\| other != owner\\) \\|\\| hint\\.is_some_and\\(\\|hint\\| hint != owner\\) \\{\\s*return Err\\(moved\\(\\)\\);"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs"
       ],
       "require": {

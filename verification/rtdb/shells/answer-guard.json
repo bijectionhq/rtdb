@@ -156,7 +156,7 @@
         "rust/crates/database/src/read_tokens.rs"
       ],
       "require": {
-        "the database publishes the held ranges and seals only their authenticated address": "(?s)let \\(handle, body, recipe\\) = evidence\\.record_parts\\(\\)\\?;.*?issuer\\.seal_read_token::<AnswerRecipeToken>\\(&recipe\\)\\?;\\s*let handle = self\\.answers\\.hold\\(handle, body, evidence\\.erasure\\(\\), owners\\)\\.await\\?;\\s*let sealed = issuer\\.seal_read_token::<AnswerReadToken>\\(&handle\\.to_bytes\\(\\)\\)\\?;\\s*issuer\\.check_readable\\(\\)\\.await\\?;"
+        "the database publishes the held ranges and seals only their authenticated address": "(?s)let \\(handle, body, recipe\\) = evidence\\.record_parts\\(\\)\\?;.*?issuer\\.seal_read_token::<AnswerRecipeToken>\\(&recipe\\)\\?;\\s*let handle = self\\.answers\\.hold\\(handle, body\\)\\.await\\?;\\s*let sealed = issuer\\.seal_read_token::<AnswerReadToken>\\(&handle\\.to_bytes\\(\\)\\)\\?;\\s*issuer\\.check_readable\\(\\)\\.await\\?;"
       }
     },
     {
@@ -166,15 +166,6 @@
       "require": {
         "an absent held address lapses as an invalid read witness": "(?s)pub async fn get\\(&self, handle: AnswerHandle\\) -> Result<bytes::Bytes> \\{\\s*self\\.find\\(handle\\)\\.await\\?\\.ok_or_else\\(AnswerReadToken::invalid\\)\\s*\\}.*?Err\\(Error::MissingObject\\(_\\)\\) => return Ok\\(None\\),",
         "history collection preserves only held addresses in retained cuts": "self\\.retire\\(\\|position\\| position < floor, None::<fn\\(&\\[u8\\]\\) -> Result<bool>>\\)\\.await"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/database/src/read_tokens/custody.rs"
-      ],
-      "require": {
-        "placed issuance holds the captured owner set and checks its own dependencies before returning the address": "(?s)let pin = placed\\.reads\\.pin_cut\\(&owners\\.owners, at\\)\\.await\\.map_err\\(retired_as_invalid\\)\\?;.*?for part in pin\\.parts\\(\\) \\{\\s*part\\.head\\(\\)\\.check_answer_erasure\\(erasure\\)\\?;\\s*\\}.*?let handle = placed\\.custody\\.hold\\(handle\\.position, parts\\)\\.await\\?;\\s*pin\\.require_held\\(\\)\\.map_err\\(retired_as_invalid\\)\\?;\\s*placed\\.check_erasure_at\\(at, erasure\\)\\.await\\?;",
-        "placed redemption uses the authoritative floor and the dependency-scoped certificate of every current owner (SHARD-v2 R52)": "(?s)let \\(manifest, record\\) = placed\\.custody\\.redeem\\(handle\\)\\.await\\?;.*?placed\\.check_erasure_at\\(Version\\(manifest\\.position\\(\\)\\), &RecordedAnswer::recorded_erasure\\(&record\\)\\?\\.1\\)\\.await\\?;.*?self\\.reads\\.require_not_retired\\(at\\)\\.map_err\\(retired_as_invalid\\)\\?;\\s*let fresh = self\\.reads\\.fresh\\(&self\\.reads\\.every_shard\\(\\), Some\\(at\\)\\)\\.await\\.map_err\\(retired_as_invalid\\)\\?;\\s*for part in &fresh\\.heads \\{\\s*part\\.head\\.check_not_undone\\(at\\.0\\)\\.map_err\\(\\|_\\| AnswerReadToken::invalid\\(\\)\\)\\?;\\s*part\\.head\\.check_answer_erasure\\(erasure\\)\\?;"
       }
     },
     {

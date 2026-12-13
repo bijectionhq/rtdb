@@ -98,27 +98,7 @@ pub enum ReservationPolicy {
     Controlled(Arc<dyn ReservationLimitsReader>),
 }
 
-/// Resolves the pool of an owner database, including one left in a preceding home pool.
-#[async_trait::async_trait]
-pub trait OwnerPoolResolver: Send + Sync {
-    async fn owner_pool(&self, db: Db, owner: Uuid) -> Result<PoolLog>;
 
-    /// Records the node’s pool as the initial address before the first head is created.
-    async fn bind_owner_birth(&self, db: Db, owner: Uuid) -> Result<PoolLog>;
-
-    /// The authenticated pool in which this node can install a writer.
-    fn seat_pool(&self) -> PoolLog;
-}
-
-/// A standalone database's owners all use its one pool.
-#[async_trait::async_trait]
-impl OwnerPoolResolver for PoolLog {
-    async fn owner_pool(&self, _db: Db, _owner: Uuid) -> Result<PoolLog> { Ok(self.clone()) }
-
-    async fn bind_owner_birth(&self, _db: Db, _owner: Uuid) -> Result<PoolLog> { Ok(self.clone()) }
-
-    fn seat_pool(&self) -> PoolLog { self.clone() }
-}
 
 /// The pool's ports a database's writer reports through and reads from; a test opener may leave any of them out.
 #[derive(Clone, Default)]
@@ -142,11 +122,9 @@ pub struct PoolPorts {
     pub fence_registers: Option<Arc<dyn crate::FenceRegisters>>,
     pub principal_revocations: Option<Arc<dyn crate::PrincipalRevocationReader>>,
     /// Where hosted owner databases live after a pool move.
-    pub owner_pools: Option<Arc<dyn OwnerPoolResolver>>,
     /// The shard runtime the opener's writers start when a database runs more than one shard (SHARD-v2 §2): the node's, which
     /// carries its name, its peer front, its seat journal and the pool's live nodes. A test opener may leave it out, and its
     /// databases run one shard.
-    pub plane: Option<Arc<dyn crate::pipeline::plane::Plane>>,
 }
 
 /// What an opener is built from: each field is the assembly's.
@@ -381,7 +359,6 @@ impl DatabaseOpener {
             row_deadline_store: self.ports.row_deadline_store.clone(),
             fence_registers: self.ports.fence_registers.clone(),
             principal_revocations: self.ports.principal_revocations.clone(),
-            owner_pools: self.ports.owner_pools.clone(),
             incidents: Arc::clone(&self.incidents),
             parent_roots: Arc::clone(&self.parent_roots),
             domain_objects: Arc::clone(&self.store),
@@ -397,7 +374,6 @@ impl DatabaseOpener {
             erase_inflight: self.settings.erase_inflight,
             shards: std::num::NonZeroU32::MIN,
             database_runtimes: self.ports.database_runtimes.clone(),
-            plane: self.ports.plane.clone().unwrap_or_else(|| Arc::new(crate::pipeline::plane::NoPlane)),
         };
         let protection = options.record_keys.protection(db_id, founder);
         let db_log = SegmentLog::new(db_id).with_frame_facts(self.frame_facts())
@@ -434,8 +410,6 @@ impl DatabaseOpener {
     /// Where the writers stage row-deadline index pages.
     pub fn row_deadline_store(&self) -> Option<&RegisterStore> { self.ports.row_deadline_store.as_ref() }
 
-    /// The hosted resolver remote owner construction uses.
-    pub fn owner_pool_resolver(&self) -> Option<&Arc<dyn OwnerPoolResolver>> { self.ports.owner_pools.as_ref() }
 
     /// The writer's upward call to report its due set.
     pub fn due_reporter(&self) -> Option<&Arc<dyn crate::due::DueReporter>> { self.ports.due_reporter.as_ref() }
@@ -544,12 +518,6 @@ impl crate::reclaim::WriterReclaim for DatabaseOpener {
         self.reclaim.collect(self, log, head).await
     }
 
-    async fn collect_with_shard_evidence(
-        &self, log: &rtdb_log::DatabaseLog, head: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
-        evidence: &[crate::reclaim::ShardEvidence],
-    ) -> Result<()> {
-        self.reclaim.collect_with_shard_evidence(self, log, head, evidence).await
-    }
 
     async fn run_erasures(&self, time: &rtdb_log::KeeperTime, issuer: Uuid) -> Result<()> {
         self.reclaim.run_erasures(self, time, issuer).await
@@ -565,9 +533,6 @@ impl crate::reclaim::WriterReclaim for DatabaseOpener {
         self.reclaim.dispose_ended(self, pool, ended).await
     }
 
-    async fn repurge_inherited(&self, time: &rtdb_log::KeeperTime, inherited: &crate::reclaim::InheritedRoot) -> Result<()> {
-        self.reclaim.repurge_inherited(self, time, inherited).await
-    }
 }
 
 fn attach_root_objects(roots: &rtdb_fold_persisted::durable_roots::ParentRoots, store: Arc<UnitStore>) {

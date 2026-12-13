@@ -1,13 +1,7 @@
-use rtdb_history::lineage::restore_cause::RESTORE_CAUSE_NAME;
+pub const RETIRED_RESTORE_CAUSE: &str = "rtdb.history.RestoreCause";
 use rtdb_value::schema::SchemaId;
 
-use crate::{
-    history::DbHead,
-    schemas::{
-        ANCHOR_ATTEMPTS_NAME, CARRIES_FOLDED_NAME,
-        PURGE_FRONTIERS_NAME, PURGE_LOGGED_NAME, VERSIONED_CARRIES_NAME,
-    },
-};
+use crate::history::DbHead;
 
 /// Whether the authenticated admissions select the placed runtime.
 pub fn placed<'a>(admissions: impl IntoIterator<Item = (&'a str, SchemaId)>) -> bool {
@@ -17,8 +11,8 @@ pub fn placed<'a>(admissions: impl IntoIterator<Item = (&'a str, SchemaId)>) -> 
 /// The persisted admission vocabulary used to select the runtime before any checkpoint is decoded.
 pub fn selects_placed(family: &str) -> bool {
     matches!(family,
-        "rtdb.fold.PlacedHeadSnapshot" | "rtdb.fold.PlacementTrailSnapshot" | PURGE_LOGGED_NAME | PURGE_FRONTIERS_NAME
-        | CARRIES_FOLDED_NAME | VERSIONED_CARRIES_NAME | RESTORE_CAUSE_NAME | ANCHOR_ATTEMPTS_NAME
+        "rtdb.fold.PlacedHeadSnapshot" | "rtdb.fold.PlacementTrailSnapshot" | "rtdb.fold.PurgeLogged" | "rtdb.fold.PurgeFrontiers"
+        | "rtdb.fold.CarriesFolded" | "rtdb.fold.VersionedCarries" | RETIRED_RESTORE_CAUSE | "rtdb.fold.AnchorAttempts"
     )
 }
 

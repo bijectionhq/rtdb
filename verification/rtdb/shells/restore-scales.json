@@ -59,14 +59,6 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/pipeline/seat.rs"
-      ],
-      "require": {
-        "the writer signs the inherited version of its authenticated cold birth": "pub\\(super\\) async fn prepare_birth_append\\(\\s*&mut self, cold: &ColdRoot, cold_birth_version: Option<Version>,\\s*cold_cut_time: Option<Timestamp>, unwritten: bool,\\s*\\) -> Result<Option<rtdb_tx::log_entry::GenesisAppend>> \\{\\s+match cold \\{\\s+ColdRoot::Fork\\(fork\\) => \\{\\s+let version = cold_birth_version\\.ok_or_else\\([^\\n]+\\)\\?;(?s:(?:(?!\\n            \\}).)*?)let point = ForkPoint \\{\\s+cut: TimedCut \\{\\s+basis: Cut::new\\(fork\\.parent\\.into_bytes\\(\\), version\\.0\\),(?s:(?:(?!\\n            \\}).)*?)self\\.db_log\\.set_fork_birth\\(ForkedBirth::new\\(child\\.into\\(\\), origin\\)\\?, staged\\);[\\s\\S]*?pub async fn open_writer\\(&mut self, won: Won\\) -> Result<Version> \\{(?s:(?:(?!\\n    \\}|self\\.database\\.start_writer\\().)*?)let\\s+cold_birth_version\\s+=\\s+state\\.transactions\\.head\\(\\)\\.meta\\.inherited_birth_version\\(\\);\\s+let\\s+cold_cut_time\\s+=\\s+\\{\\s+let\\s+cut\\s+=\\s+state\\.transactions\\.head\\(\\)\\.cut\\(\\);\\s+\\(cut\\.basis\\.position\\(\\)\\s+>\\s+0\\s+\\&\\&\\s+cut\\.system_time\\s+!=\\s+Timestamp::MIN\\)\\.then_some\\(cut\\.system_time\\)\\s+\\};\\s+self\\.database\\.install_committed\\(state\\);\\s+if\\s+let\\s+Some\\(basis\\)\\s+=\\s+\\&named\\s+\\{\\s+self\\.check_root_basis\\(\\&cold,\\s+basis\\)\\.await\\?;\\s+\\}\\s+self\\.database\\.recover_archive_prefix\\(opened\\)\\.await\\?;\\s+self\\.database\\.catch_up_first_open\\(&log, through\\)\\.await\\?;\\s+self\\.database\\.erasure_work\\(\\)\\.refresh_ledgers\\(\\)\\.await\\?;\\s+self\\.database\\.seat\\.witnessed\\.resume\\(self\\.database\\.state\\(\\)\\.witnessed\\.clone\\(\\)\\);\\s+if\\s+self\\.database\\.state\\(\\)\\.epoch\\s+>\\s+writer_epoch\\.epoch\\s+\\{\\s+return\\s+Err\\(rtdb_log::no_writer\\(\\)\\);\\s+\\}\\s+self\\.database\\.write_view\\(\\)\\.keep_rolled_evidence\\(writer_epoch\\)\\.await\\?;\\s+self\\.database\\.seat\\.epoch\\s+=\\s+Some\\(writer_epoch\\);\\s+let\\s+unwritten\\s+=\\s+self\\.database\\.state\\(\\)\\.head\\s+==\\s+opened;\\s+if\\s+matches!\\(cold,\\s+ColdRoot::Empty\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+\\&\\&\\s+unwritten\\s+\\{\\s+//\\s+An\\s+empty\\s+birth\\s+has\\s+no\\s+inherited\\s+catalog\\s+to\\s+register\\s+before\\s+it\\s+opens\\.\\s+rtdb_fold_persisted::durable_roots::put_birth_root\\(self\\.database\\.store\\.as_ref\\(\\),\\s+self\\.database\\.options\\.database,\\s+\\&root,\\s+None\\)\\.await\\?;\\s+\\}\\s+if\\s+matches!\\(cold,\\s+ColdRoot::Root\\(_\\)\\)\\s+\\&\\&\\s+matches!\\(root\\.basis,\\s+RootBasis::Checkpoint\\(_\\)\\)\\s+\\{\\s+rtdb_fold_persisted::durable_roots::publication::put_cold_if_missing\\(self\\.database\\.store\\.as_ref\\(\\),\\s+self\\.database\\.options\\.database,\\s+writer_epoch\\.epoch\\.0,\\s+\\&root\\)\\.await\\?;\\s+\\}\\s+let\\s+is_birth\\s+=\\s+!matches!\\(cold,\\s+ColdRoot::Root\\(_\\)\\);\\s+let\\s+first\\s+=\\s+self\\.database\\.prepare_birth_append\\(\\&cold,\\s+cold_birth_version,\\s+cold_cut_time,\\s+unwritten\\)\\.await\\?;\\s+let\\s+birth_at\\s+=\\s+is_birth\\.then\\(\\|\\|\\s+rtdb_log::segment_log::next\\(opened\\)\\)\\.transpose\\(\\)\\?;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/writer/src/pipeline/restore.rs"
       ],
       "require": {
@@ -145,14 +137,6 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/pipeline/fork.rs"
-      ],
-      "require": {
-        "floor projection compares the requested version against the applied version frontier": "let\\s+head_version\\s*=\\s*if\\s+state\\.sharded\\(\\)\\s*\\{\\s*state\\.stream_top\\(\\)\\.into_iter\\(\\)\\.chain\\(state\\.newest_root\\(\\)\\.map\\(\\|root\\|\\s*root\\.root_publish\\.frontier\\)\\)\\s*\\.max\\(\\)\\.unwrap_or_else\\(\\|\\|\\s*head\\.cut\\(\\)\\.basis\\.version\\(\\)\\)\\s*\\}\\s*else\\s*\\{\\s*state\\.stream\\.version\\(state\\.head\\)\\?\\s*\\};\\s*if\\s+Version\\(position\\)\\s*>\\s*head_version\\s*\\{\\s*return\\s+Ok\\(RestorableFloor::default\\(\\)\\);"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/unit-store/src/receipt_seals.rs"
       ],
       "require": {
@@ -209,39 +193,6 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/sharded/restore.rs"
-      ],
-      "require": {
-        "a sharded Restored names the predecessor its restore authenticated, as a version of home's line (SHARD-v2 R60 §4, L6)": "let previous_marker = home_head\\.meta\\.last_restore_marker\\(\\);\\s+require_predecessor\\(previous_marker, context\\.predecessor\\)\\?;[\\s\\S]*?let section = rtdb_history::lineage::Restored \\{[\\s\\S]*?scope_change: None, previous_marker,\\s+\\};",
-        "a predecessor other than the authenticated one is refused before the record (SHARD-v2 R60 §4, L6)": "pub\\(crate\\) fn require_predecessor\\(folded: Option<Version>, authenticated: Option<Version>\\) -> Result<\\(\\)> \\{\\s+if folded != authenticated \\{\\s+return Err\\(Anomaly::from_code\\(crate::errors::RESTORE_PREDECESSOR,"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/sharded/restore.rs"
-      ],
-      "require": {
-        "the restore context carries the authenticated predecessor (SHARD-v2 R60 §4, L6)": "let\\s+predecessor\\s+=\\s+crate::multi::predecessor::resolve\\(core, head, log, &publication\\)\\.await\\?;\\s+Ok\\(RestoreContext\\s+\\{[\\s\\S]*?commit_time:\\s+core\\.commit_time\\(\\)\\.await\\?,\\s+predecessor,\\s+custody_edep: None,\\s+\\}\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/predecessor.rs"
-      ],
-      "require": {
-        "a sharded restore's predecessor resolves through the restore index to its signed opening, or is the successor's birth mark (SHARD-v2 R60 §4, L6, engine audit A9)": "\\}\\s+if\\s+marker\\s+==\\s+birth_succession\\s+=>\\s+Self::Adopt\\(marker\\),[\\s\\S]*?\\}\\s+=>\\s+Self::Authenticate\\(marker\\),[\\s\\S]*?authenticated:\\s+true,\\s+\\}\\s+=>\\s+Self::Adopt\\(Some\\(marker\\)\\),[\\s\\S]*?authenticated:\\s+false,\\s+\\}\\s+=>\\s+Self::Republish\\(marker\\),[\\s\\S]*?marker:\\s+head\\.meta\\.last_restore_marker\\(\\),\\s+birth_succession:\\s+head\\.meta\\.birth_succession\\(\\),[\\s\\S]*?PredecessorDecision::Adopt\\(marker\\)\\s+=>\\s+return\\s+Ok\\(marker\\),[\\s\\S]*?let\\s+authenticated\\s+=\\s+restore_marker\\(store,\\s+\\&domain,\\s+db,\\s+marker, &rtdb_shard_proof::PlacedFrameFacts\\)\\.await\\?\\.is_some\\(\\);\\s+decision\\s+=\\s+PredecessorDecision::decide\\(RestoreEvidence::Publication\\s+\\{\\s+marker,\\s+authenticated,\\s+\\}\\);[\\s\\S]*?republish\\(core, &log, marker\\)\\.await\\?;\\s+return\\s+restore_marker\\(store,\\s+\\&domain,\\s+db,\\s+marker, &rtdb_shard_proof::PlacedFrameFacts\\)\\s+\\.await\\?\\s+\\.map\\(\\|_\\|\\s+Some\\(marker\\)\\)\\s+\\.ok_or_else\\(\\|\\|\\s+unresolved\\(marker\\)\\);[\\s\\S]*?core\\.publish_restore_marker\\(lsn\\.ok_or_else\\(\\|\\|\\s+unresolved\\(marker\\)\\)\\?\\)\\s+\\.await"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard-proof/src/frame.rs"
-      ],
-      "require": {
-        "a loss successor's signed birth places its first version F′ above its log position, and only its (SHARD-v2 R60 RV2)": "fn succession_first\\(&self, frame: &VerifiedOpening\\) -> Result<Option<Version>> \\{\\s*if !frame\\.opening\\(\\)\\.header\\.requires_extension\\(\\) \\{\\s*return AlignedFacts\\.succession_first\\(frame\\);\\s*\\}\\s*Ok\\(checked_successor\\(frame\\)\\?\\.map\\(\\|birth\\| birth\\.first\\)\\)[\\s\\S]*?let Some\\(birth\\) = decode_successor_genesis\\(&frame\\.opening\\(\\)\\.header\\)\\? else \\{ return Ok\\(None\\); \\};\\s*if birth\\.at != frame\\.at\\(\\) \\|\\| !frame\\.opens_birth_of\\(birth\\.birth\\.child\\(\\)\\.0\\) \\{"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell/src/seal_history.rs"
       ],
       "require": {
@@ -258,44 +209,10 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/sharded/restore.rs"
-      ],
-      "require": {
-        "a rewind of shards cuts at the exact version asked, refusing one without a time or whose time a later batch shares (SHARD-v2 R60 §4, RC6)": "let time = line_time\\(heads, &context\\.buffers, version\\)\\.await\\?;\\s+if time == Timestamp::MIN \\{[\\s\\S]*?\\}\\s+if snap_ties\\(heads, &context\\.buffers, version\\)\\.await\\? != version \\{[\\s\\S]*?self\\.home\\.fix_cut\\(version\\);\\s+self\\.commit_restore\\(context, version, time, home_root, heads, vec!\\[Cause::Restore \\{ to_micros: time\\.0 \\}\\], &\\[\\], None\\)\\.await",
-        "a repeat of a landed rewind, nothing written above its record, answers the restore it made (SHARD-v2 R60 §4)": "let marker = Version\\(last\\.at\\);\\s+if last\\.position != version\\.0 \\|\\| marker != line_head \\{\\s+return Ok\\(None\\);\\s+\\}"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell/src/lifecycle/acts/verbs.rs"
       ],
       "require": {
-        "a database of shards served here rewinds in place to the version asked, before the one-log head check (SHARD-v2 R60 §4)": "if keep_as\\.is_none\\(\\)\\s+&& let Some\\(outcome\\) = self\\.rewind_served_shards\\(db, target_position, retry_digest, custody_edep\\)\\.await\\?\\s+\\{\\s+return Ok\\(outcome\\);\\s+\\}\\s+let \\(frontier, writer_epoch\\) = self\\.heads\\.restore_frontier\\(db, logkeeper_contract::HeadVersion\\(version\\)\\)\\.await\\?;\\s+if target_position > frontier \\{",
         "an unchanged restore and its optional kept fork use the recorded frontier version": "self\\.fork\\(db,\\s+kept,\\s+\\&name,\\s+frontier\\.0,\\s+None,\\s+window,\\s+None\\)\\.await\\?;\\s+Some\\(kept\\)\\s+\\}\\s+None\\s+=>\\s+None,\\s+\\};\\s+if\\s+target_position\\s+==\\s+frontier\\s+\\&\\&\\s+custody_edep\\.is_none\\(\\)\\s+\\{\\s+let\\s+epoch\\s+=\\s+writer_epoch\\.0;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/lifecycle/acts/on_writer.rs"
-      ],
-      "require": {
-        "an in-place restore uses the observed writer epoch to assemble the receipt (SHARD-v2 R60 S7)": "fn restored_in_place\\(&self, db: Db, writer_epoch: u64, restored: rtdb_shard::RestoredShards\\) -> LifecycleOutcome \\{\\s+let scope = crate::records::ServingScope \\{\\s+r#ref: crate::records::ScopeRef \\{ database_id: db, writer_epoch \\},[\\s\\S]*?RestoreReceipt::from_in_place\\(scope, restored\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/records/restore.rs"
-      ],
-      "require": {
-        "a restore in place of shards keeps the writer's epoch and names the marker's home LSN on its receipt (SHARD-v2 R60 S7)": "let marker = restored\\.marker\\.or\\(restored\\.stamped_head\\);[\\s\\S]*?predecessor: scope\\.clone\\(\\),\\s+successor: scope,[\\s\\S]*?marker_home_lsn: marker\\.map\\(\\|marker\\| Lsn\\(marker\\.0\\)\\),"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard-proof/src/frame/successor_genesis.rs"
-      ],
-      "require": {
-        "the critical successor carries only the canonical unfiltered loss birth and inherits below F′": "if !header\\.is_successor_genesis\\(\\) \\{ return Ok\\(None\\); \\}[\\s\\S]*?if wire\\.encode_to_vec\\(\\) != body \\{ return Err\\(invalid\\(\\)\\); \\}[\\s\\S]*?if first <= Version\\(version\\) \\{ return Err\\(invalid\\(\\)\\); \\}[\\s\\S]*?ForkedBirth::new\\(child, ForkOrigin::SucceedsLoss \\{ lost, start \\}\\)\\?[\\s\\S]*?opening\\.coordinates\\(\\)\\?;"
       }
     },
     {
@@ -312,6 +229,22 @@
       ],
       "require": {
         "replay ties the signed successor to the exact registered composed root and first version": "state\\.expected_composed_birth = succession\\.map\\(\\|_\\| fork\\.catalog_root\\(\\)\\.digest\\);[\\s\\S]*?if fork\\.composed_root\\(\\) != self\\.expected_composed_birth\\s*\\|\\| self\\.expected_composed_birth\\.is_some\\(\\) && meta\\.birth_succession\\(\\) != Some\\(frame_version\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/fork.rs"
+      ],
+      "require": {
+        "floor projection compares the requested version against the applied version frontier": "let head_version = state\\.stream\\.version\\(state\\.head\\)\\?;\\s*if Version\\(position\\) > head_version \\{\\s*return Ok\\(RestorableFloor::default\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/seat.rs"
+      ],
+      "require": {
+        "the writer signs the inherited version of its authenticated cold birth": "(?s)async fn prepare_birth_append\\(.*?let version = cold_birth_version\\.ok_or_else\\(.*?let point = ForkPoint \\{\\s*cut: TimedCut \\{\\s*basis: Cut::new\\(fork\\.parent\\.into_bytes\\(\\), version\\.0\\),.*?self\\.db_log\\.set_fork_birth\\(ForkedBirth::new\\(child\\.into\\(\\), origin\\)\\?, staged\\);.*?let cold_birth_version = state\\.transactions\\.head\\(\\).meta\\.inherited_birth_version\\(\\);.*?self\\.database\\.prepare_birth_append\\(&cold, cold_birth_version, cold_cut_time, unwritten\\)\\.await\\?;"
       }
     }
   ]

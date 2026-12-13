@@ -150,8 +150,7 @@ impl DbHead {
             generation_floors, // (1): an older data cut cannot lower the parent's admission floor
             revocations, // The parent carries its terminal Control facts at the authenticated head.
             fence_floors, // (1): the parent's fence floors at its head, with fresh admission at birth
-            purge_frontiers: _, // (2): the child's owners log the K11 completions of its own database
-            versioned_carries: _, // (2): the child's kept counts are the parent's partial as of the cut, its carries folded in
+
             live, // (1)
             limits: _, // (2)
         } = &**index;
@@ -209,7 +208,7 @@ impl DbHead {
         // The parent's partial as of the cut, own and absorbed, less what a replace carry at or below it superseded (SHARD-v2 R60
         // P1 K2): the child holds it as its own. At N = 1 nothing is absorbed or superseded, so these are the parent's own
         // entries through the cut, as before.
-        erasure_at_birth.kept_counts = parent.kept_carries_as_of(selected.basis.version(), through, |_, _| true).into_iter().collect();
+        erasure_at_birth.kept_counts = parent.kept_carries_as_of(through, |_, _| true).into_iter().collect();
         let index = IndexHead {
             witness: *witness,
             lineage: Lineage { id: *lineage, depth: fork_depth, caps: fork_caps, ..fresh.lineage.clone() },

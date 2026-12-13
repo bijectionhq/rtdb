@@ -13,19 +13,8 @@
         "rust/crates/writer/src/pipeline/erasure/hold.rs"
       ],
       "require": {
-        "G10 every settled descendant member's undone intervals are captured over its retained history at its settled cut (§2.10-H.19 G10)": "let\\s*head\\s*=\\s*with_capture_masks\\(head,\\s*\\&masks\\);[\\s\\S]*?self\\.capture_undone_cuts\\(member,\\s*\\&head,\\s*reader_log\\.as_ref\\(\\),\\s*units,\\s*admission,\\s*\\&mut\\s*captured\\)\\s*\\.await\\?;",
-        "G10 the issuer's undone intervals are captured as before (§2.10-H.19 G10)": "self\\.capture_undone_cuts\\(member,\\s*\\&head,\\s*Some\\(\\&self\\.home_log\\),\\s*units,\\s*admission,\\s*\\&mut\\s*captured\\)\\s*\\.await\\?;",
-        "G10 an undone placed incarnation's owners are read by the certified owner reader, never from the roots its root lists (§2.10-H.19 G10, H.3)": "if\\s*!before\\.meta\\.placed_decide\\(\\)\\.held_by_home\\(\\)\\s*\\{\\s*let\\s*placed\\s*=\\s*placed\\.ok_or_else\\(hold_fence::fenced\\)\\?;\\s*let\\s*owners\\s*=\\s*self\\.runtimes\\.family_hold\\(&before\\.meta\\)\\?\\s*\\.family_hold_undone_owner_heads\\(self,\\s*placed,\\s*\\&before,\\s*Lsn\\(restore\\.through\\),\\s*Version\\(restore\\.at\\)\\)\\s*\\.await\\?;",
         "G10 the restore's party is taken by the hold queue's CAS, after the descendant gate admits it (§2.10-H.19 G10, H.1.1)": "if\\s*let\\s*Some\\(gate\\)\\s*=\\s*self\\.seated_hold_gate\\(\\)\\s*\\{\\s*gate\\.admits_restore\\(\\)\\.await\\?;\\s*\\}\\s*let\\s*\\(store,\\s*family,\\s*issuer\\)\\s*=\\s*\\(Arc::clone\\(\\&self\\.store\\),\\s*self\\.family_lineage\\(\\),\\s*self\\.options\\.database\\);",
         "G10 a restore that waited its bound gives its place up, so it never blocks a hold it does not run beside (§2.10-H.19 G10, U6)": "if\\s*tokio::time::Instant::now\\(\\)\\s*>=\\s*until\\s*\\{\\s*HoldFence::release_restore_party\\(store\\.as_ref\\(\\),\\s*family,\\s*issuer\\)\\.await\\?;\\s*return\\s*Err\\(hold_fence::restore_hold_busy\\(\\)\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/family_hold.rs"
-      ],
-      "require": {
-        "G10 the undone incarnation is certified at the cut below its restore, over home's frames below that restore (§2.10-H.19 G10)": "let\\s*cut\\s*=\\s*Version\\(restore_at\\.0\\.checked_sub\\(1\\)\\.ok_or_else\\(fenced\\)\\?\\);[\\s\\S]*?if\\s*frame\\.version\\(lsn\\)\\?\\s*>=\\s*restore_at\\s*\\{\\s*break;\\s*\\}[\\s\\S]*?certified_owner_heads\\(\\&dbs,\\s*\\&undone,\\s*cut\\)\\.await"
       }
     },
     {
@@ -48,27 +37,18 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/sharded.rs"
+        "rust/crates/writer/src/pipeline/erasure/hold.rs"
       ],
       "require": {
-        "G10 a rewind of a database of shards takes HOLD(lineage) for its whole run (§2.10-H.19 G10, U13)": "let\\s+party\\s+=\\s+self\\.take_restore_hold_party\\(\\)\\.await\\?;\\s+let\\s+restored\\s+=\\s+rewind_shards_to\\(self,\\s+version,\\s+retry_digest,\\s+custody_edep\\)\\.await;\\s+party\\.release\\(\\)\\.await;",
-        "G10 a declared owner loss's restoration takes HOLD(lineage) as a restore does (§2.10-H.19 G10)": "let\\s*party\\s*=\\s*self\\.take_restore_hold_party\\(\\)\\.await\\?;\\s*let\\s*batch\\s*=\\s*lose_owners\\(self,\\s*losses\\)\\.await;\\s*party\\.release\\(\\)\\.await;"
+        "G10 every settled descendant member's undone intervals are captured over its retained history at its settled cut (§2.10-H.19 G10)": "(?s)let head = with_capture_masks\\(head, &masks\\);.*?self\\.capture_undone_cuts\\(member, &head, units, admission, &mut captured\\)\\.await\\?;"
       }
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/sharded/custody.rs"
+        "rust/crates/writer/src/pipeline/erasure/hold.rs"
       ],
       "require": {
-        "G10 the issuer's due, on its front, removes the party of a restorer that died (§2.10-H.19 G10, G3)": "HoldFence::release_restore_party\\(\\&store,\\s*family,\\s*issuer\\)\\.await\\?;\\s*let\\s*own:\\s*Vec<_>\\s*=\\s*SlotRecord::current\\(\\&store,\\s*family\\)\\.await\\?\\.instances\\.into_iter\\(\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/writer/hold.rs"
-      ],
-      "require": {
-        "G10 a hold behind its own issuer's stale instance or dead restore wakes its own due (§2.10-H.19 G10, H.15.3)": "\\}\\s*else\\s*\\{\\s*//\\s*H\\.15\\.3,\\s*H\\.19\\s*G10:\\s*a\\s*stale\\s*instance\\s*of\\s*this\\s*issuer,\\s*or\\s*the\\s*party\\s*of\\s*a\\s*restore\\s*of\\s*it\\s*that\\s*died,\\s*which\\s*only\\s*//\\s*its\\s*own\\s*due\\s*removes\\.\\s*self\\.wake_hold_issuer\\(port\\.hold_slot\\(\\)\\.issuer\\)\\.await;\\s*\\}"
+        "G10 the issuer's undone intervals are captured as before (§2.10-H.19 G10)": "let head = with_capture_masks\\(issuer, &self\\.erasure_reader\\.current\\(\\)\\);\\s*self\\.capture_undone_cuts\\(member, &head, units, admission, &mut captured\\)\\.await\\?;"
       }
     }
   ]

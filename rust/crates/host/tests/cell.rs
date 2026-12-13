@@ -46,7 +46,7 @@ async fn head(node: &Node, db: Db) -> Head {
 async fn a_pool_member_requests_an_idle_beacon_from_the_remote_held_owner() {
     use rtdb_cell::{
         head_access::{IdleBeacon, RemoteIdleBeacon, SealedChangesReader},
-        peer::{Dialer, idle_owner::owner_unavailable},
+        peer::Dialer,
         pool_reads::HomeRoute,
     };
     use rtdb_value::coord::{DatabaseId, Version};
@@ -65,10 +65,8 @@ async fn a_pool_member_requests_an_idle_beacon_from_the_remote_held_owner() {
     let dial = Dialer::new(network, reader.identity().clone(), Duration::from_secs(10), Arc::clone(effects.wall())).unwrap();
     let pool = reader.pool();
     let route = Arc::new(HomeRoute::new(pool.clone(), reader.log().clone(), reader.registers().control_records(), Arc::clone(effects.wall())));
-    let (routed_pool, addr) = route.addr_of(database).await.unwrap().unwrap();
+    let (routed_pool, _) = route.addr_of(database).await.unwrap().unwrap();
     assert_eq!(routed_pool, pool);
-    let Err(refusal) = dial.open_shard(&addr, &pool, database, Some(1)).await else { panic!("A seated opening reached the idle owner") };
-    assert_eq!(refusal.code, owner_unavailable().code);
 
     let beacon = Arc::new(RemoteIdleBeacon::new(route, dial));
     let access = reader.head_access();
@@ -83,149 +81,6 @@ async fn a_pool_member_requests_an_idle_beacon_from_the_remote_held_owner() {
     assert!(advanced.home().cut().basis.version() > at);
 }
 
-#[cfg(feature = "shard")]
-#[tokio::test(flavor = "multi_thread")]
-async fn a_custody_duty_fires_at_the_receiver_after_source_erase_and_closure() {
-    use rtdb_cell::{
-        due::{DueTarget, RowDeadlineDue},
-        due_runner::FireOutcome,
-        head_access::SealedChangesReader,
-    };
-    use rtdb_database::{DatabaseHandle, feeds::AdapterReadEvidence, serving::HostedDatabase};
-    use rtdb_format::log_record::shard::ShardId;
-    use rtdb_shard_api::admin::{PrefixRange, ShardSplit};
-    use rtdb_history::row_deadline::{RowAddress, RowRange};
-    use rtdb_typed::{
-        duty::{self, DutyAddress},
-        model::{TableName, Value},
-        query::Answer,
-        submit::{AdapterReceipt, EraseUnits, Evidence, Guard, Mutation, PutRow, Refusal, Submit, SubmitSeal, Term},
-    };
-    use rtdb_value::{coord::{DatabaseId, LogId}, labels::ReaderScope};
-    use tokio_util::sync::CancellationToken;
-
-    async fn submit(handle: &DatabaseHandle, retry: u8, guards: Vec<Guard>, ops: Vec<Mutation>) -> AdapterReceipt {
-        let epoch = handle.adapter_writer().await.unwrap().epoch;
-        let request = Submit {
-            database_id: LogId::of(DatabaseId(handle.database_id())).bytes(),
-            retry_key: vec![retry; 16], guards, ops, alternative: None, within: None,
-        };
-        handle.adapter_submit(epoch, [4; 32], request, SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted())
-            .await.unwrap().0
-    }
-
-    let cell = Cell::new();
-    let node = cell.start_node().await.unwrap();
-    let source = node.create("duty-source").await.unwrap();
-    node.put(source, &[(1, "source")]).await.unwrap();
-    let (custody, _) = node.fork(source, "duty-custody", None, None).await.unwrap();
-    assert!(matches!(node.wake(custody).await.unwrap(), Verdict::Accept { .. }));
-    let seat = node.seats().held(custody).unwrap();
-    let handle = seat.handle();
-    let driver = HostedDatabase::new(Arc::clone(handle), Arc::clone(&node.storage().settings().memory));
-    let table = TableName::new("app", "duties").unwrap();
-    let table_ref = table.table_ref();
-    let address = DutyAddress::new(table.clone(), b"custody-place".to_vec(), uuid::Uuid::from_u128(42)).unwrap();
-    let defined = submit(handle, 1, vec![], vec![Mutation::Define(duty::definition(table.clone()))]).await;
-    assert!(matches!(defined.adapter, Some(Evidence::Applied { .. })));
-
-    let at_micros = now_micros() + 120_000_000;
-    let unit = b"source-unit".to_vec();
-    let enrollment = address.enrollment(b"protected duty payload".to_vec(), [unit.clone()].into(), at_micros).unwrap();
-    let row = RowAddress {
-        table: table_ref.clone(), row_key: enrollment.deadline.address.key.bytes.to_vec(),
-    };
-    let mut ops = enrollment.rows.into_iter().map(|row| Mutation::Put {
-        table: table.clone(),
-        row: PutRow {
-            bound_debits: Default::default(),
-            id: row.id, place: row.place, units: row.units, valid_from: None, valid_to: None, expires: None,
-            columns: row.columns.into_iter().map(|(name, value)| (name, Term::Value(value))).collect(),
-        },
-    }).collect::<Vec<_>>();
-    ops.push(Mutation::RowDeadline(enrollment.deadline));
-    let enrolled = submit(handle, 2, vec![enrollment.guard], ops).await;
-    let Some(Evidence::Applied { row_deadlines, .. }) = &enrolled.adapter else { panic!("duty enrollment applied") };
-    let event_id = row_deadlines[0].armed.unwrap().event_id;
-
-    let cancellation = CancellationToken::new();
-    let read = |at| driver.adapter_read(
-        vec![address.query()], at, AdapterReadEvidence::None, &ReaderScope::Unrestricted, &cancellation, false,
-    );
-    let (before, delivery) = read(Some(enrolled.basis.position())).await.unwrap();
-    let Answer::Rows { rows, .. } = &before.answers[0].answer else { panic!("duty rows") };
-    assert_eq!(rows.len(), 2);
-    assert!(rows.iter().any(|(row, _)| row.columns.get(duty::PAYLOAD) == Some(&Value::Binary(b"protected duty payload".to_vec()))));
-    drop((before, delivery));
-
-    let split = node.split_shards(custody, ShardSplit {
-        giver: 0, receiver: 1, places: vec![PrefixRange { start: 0, end: None }], node: None, shards: 2,
-    }).await.unwrap();
-    assert_eq!(split["split"]["receiver"], 1);
-    let reads = handle.shard_reads().await.unwrap().unwrap();
-    let owner = *reads.deadline_holders(custody.0, &table_ref, &row.row_key).unwrap().one().expect("an ordinary row has one holder");
-    assert_eq!(owner.shard, ShardId(1));
-    assert_ne!(owner.database, custody.0);
-    drop(reads);
-
-    let source_seat = node.seats().held(source).unwrap();
-    let erased = submit(source_seat.handle(), 3, vec![], vec![Mutation::Erase(EraseUnits {
-        units: [unit].into(), permit: [9; 32], hold: None,
-    })]).await;
-    assert!(matches!(erased.adapter, Some(Evidence::Applied { ref erasures, .. }) if erasures.len() == 1));
-    let runner = node.agent().due_runner();
-    drop(source_seat);
-    assert!(matches!(node.drop_db(source, "duty-source").await.unwrap(), LifecycleOutcome::Dropped { .. }));
-    assert!(matches!(head(&node, source).await, Head::End { .. }));
-
-    cell.advance_witness(Duration::from_secs(121));
-    let due = DuePurpose::RowDeadline(RowDeadlineDue {
-        target: DueTarget::Unsharded, table: table_ref.clone(), row_key: row.row_key.clone(), role: duty::PURPOSE.into(),
-        at_micros, event_id,
-    });
-    assert_eq!(runner.fire_purpose(custody, &due).await.unwrap(), FireOutcome::Done);
-    let heads = node.head_access();
-    let pool = node.pool();
-    let listed = heads.fired_row_deadlines_of(pool.as_str(), custody, 2).await.unwrap();
-    assert_eq!(listed.len(), 1);
-    assert_eq!(listed[0].row.slot.armed.event_id, event_id);
-    assert_eq!(listed[0].row.row, row);
-
-    let reader = SealedChangesReader::new(pool.clone(), node.storage().clone());
-    let range = || rtdb_cell::head_access::PendingScope::of_rows(RowRange { table: Some(&table_ref), start: b"", end: None });
-    let page = heads.pending_row_dues(&reader, pool.as_str(), custody.0, range(), None, 2).await.unwrap();
-    assert_eq!(page.rows, listed);
-    let owner_scope = rtdb_cell::head_access::PendingScope { owner: Some(owner.shard), ..range() };
-    let owner_page = heads.pending_row_dues(&reader, pool.as_str(), custody.0, owner_scope, None, 2).await.unwrap();
-    let [pending] = owner_page.rows.as_slice() else { panic!("expected the receiver's pending row due") };
-    assert_eq!(pending.owner, owner.shard);
-    assert_eq!(pending.row, listed[0].row);
-    let (_, snapshot) = heads.snapshot_row_dues(&reader, pool.as_str(), custody.0, page.cut, [row.clone()]).await.unwrap();
-    assert_eq!(snapshot[&row], vec![page.rows[0].row.clone()]);
-
-    for at in [Some(enrolled.basis.position()), None] {
-        let (after, delivery) = read(at).await.unwrap();
-        let Answer::Rows { rows, .. } = &after.answers[0].answer else { panic!("surviving duty wake") };
-        let [(wake, _)] = rows.as_slice() else { panic!("exactly one surviving wake") };
-        assert_eq!(wake.id, address.row_ids()[0]);
-        let guard = address.completion_guard(wake, after.cut.basis.position()).unwrap();
-        drop((after, delivery));
-        if at.is_some() { continue; }
-
-        let deletes: Vec<_> = address.row_ids().into_iter().map(|id| Mutation::Delete {
-            table: table.clone(), place: address.place().to_vec(), id,
-        }).collect();
-        let completed = submit(handle, 4, vec![guard.clone()], deletes.clone()).await;
-        let Some(Evidence::Applied { cancelled, .. }) = completed.adapter else { panic!("duty completion applied") };
-        assert_eq!(cancelled[0].armed.event_id, event_id);
-        let replay = submit(handle, 5, vec![guard], deletes).await;
-        assert!(matches!(replay.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0 }))));
-    }
-    assert!(heads.fired_row_deadlines_of(pool.as_str(), custody, 2).await.unwrap().is_empty());
-    let page = heads.pending_row_dues(&reader, pool.as_str(), custody.0, range(), None, 2).await.unwrap();
-    assert!(page.rows.is_empty());
-    node.kill().await;
-}
 
 // ---------------------------------------------------------------------------------------------------------------------
 // M4 joint end-to-end plan (RTDB + Logkeeper, IDEAL §0).

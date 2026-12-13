@@ -2,18 +2,9 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/tx/src/replay.rs",
-        "rust/crates/tx/src/replay/placed.rs"
+        "rust/crates/tx/src/replay.rs"
       ],
-      "require": {
-        "a trimmed prefix needs a published root or a fork basis at its floor": "let\\s+root\\s+=\\s+decoded\\.iter\\(\\)\\.rev\\(\\)\\.find_map\\(\\|decoded\\|\\s+\\{\\s+decoded\\.entry\\.0\\.sections\\.decode_section::<rtdb_fold_persisted::sections::RootPublish>\\(\\)\\s+\\.transpose\\(\\)\\s+\\.map\\(\\|result\\|\\s+result\\.map\\(\\|root_publish\\|\\s+RootPublished\\s+\\{\\s+at:\\s+decoded\\.at,\\s+root:\\s+rtdb_fold_persisted::catalog::roots::root\\(db_log\\.database,\\s+\\&root_publish\\.0\\),\\s+root_publish:\\s+root_publish\\.0,\\s+\\}\\)\\)\\s+\\}\\)\\.transpose\\(\\)\\.map_err\\(\\|error\\|\\s+ReplayError::failed\\(error,\\s+None\\)\\)\\?;\\s+//\\s+A\\s+fork\\s+child\\s+with\\s+no\\s+root\\s+of\\s+its\\s+own\\s+opens\\s+from\\s+the\\s+parent\\s+root\\s+its\\s+first\\s+record\\s+pins:\\s+its\\s+log\\s+starts\\s+right\\s+//\\s+after\\s+that\\s+root's\\s+position\\.\\s+let\\s+forked\\s+=\\s+decoded\\.first\\(\\)\\.filter\\(\\|first\\|\\s+first\\.at\\s+==\\s+floor\\)\\.and_then\\(\\|first\\|\\s+first\\.entry\\.0\\.fork\\)\\s+\\.filter\\(\\|fork\\|\\s+fork\\.catalog\\(\\)\\.through\\.0\\.checked_add\\(1\\)\\s+==\\s+Some\\(floor\\.0\\)\\)\\s+\\.map\\(\\|fork\\|\\s+\\(Uuid::from\\(fork\\.parent\\(\\)\\),\\s+ForkPin\\s+\\{\\s+root_lsn:\\s+fork\\.catalog\\(\\)\\.through,\\s+root:\\s+fork\\.catalog\\(\\)\\.root,\\s+cap:\\s+fork\\.catalog\\(\\)\\.cap_time\\.map\\(Timestamp\\),\\s+exact:\\s+None,\\s+\\}\\)\\);\\s+if\\s+root\\.is_none\\(\\)\\s+\\&\\&\\s+forked\\.is_none\\(\\)\\s+\\&\\&\\s+floor\\s+!=\\s+Lsn\\(1\\)\\s+\\{\\s+if let RetainedEnd::Extension \\{ at, kind \\} = retained_end \\{\\s+return Err\\(ReplayError::failed\\(segment_log_error\\(SegmentLogError::Extension \\{ at, kind \\}\\), None\\)\\);\\s+\\}\\s+return\\s+Err\\(ReplayError::failed\\(invalid\\(\"The\\s+retained\\s+log\\s+names\\s+no\\s+published\\s+catalog\\s+root\"\\),\\s+None\\)\\);\\s+\\}",
-        "replay refuses until the applied position reaches the selected end": "(?s)for Retained \\{ at, entry: \\(entry, charge, exact\\), digest \\} in decoded \\{.*?state\\.apply_log\\(db_log, at, entry, charge\\).*?if state\\.head < end \\{\\s*return Err",
-        "resuming rechecks the applied record before extending the prefix": "if\\s+let\\s+Some\\(at\\)\\s+=\\s+verify\\.take\\(\\)\\s+\\{\\s+match\\s+state\\.replayed\\(db_log,\\s+lsn,\\s+\\&bytes\\)\\.await\\s+\\{\\s+Ok\\(true\\)\\s+=>\\s+state\\.tail\\s+=\\s+Some\\(Sha256::digest\\(\\&bytes\\)\\.into\\(\\)\\),\\s+Ok\\(false\\)\\s+=>\\s+return\\s+Err\\(ReplayError::Regressed\\(log_record_regressed\\(at\\)\\)\\),\\s+Err\\(error\\)\\s+=>\\s+return\\s+Err\\(ReplayError::failed\\(error,\\s+Some\\(state\\)\\)\\),\\s+\\}\\s+continue;\\s+\\}\\s+let\\s+\\(entry,\\s+charge\\)\\s+=\\s+match\\s+db_log\\.decode_charged\\(lsn,\\s+\\&bytes\\)\\s+\\{",
-        "replay uses the applied-record comparison": "async fn replayed\\(&self, db_log: &SegmentLog, lsn: Lsn, bytes: &\\[u8\\]\\) -> Result<bool> \\{\\s*self\\.applied_log_head\\(\\)\\.matches\\(db_log, lsn, bytes\\)\\s*\\}",
-        "continued replay checks its next position before decoding": "(?s)let mut records = db_log\\.records\\(from\\.\\.=end\\);\\s*while let Some\\(record\\) = records\\.next\\(\\)\\.await \\{\\s*let \\(lsn, bytes\\) = match record \\{\\s*Ok\\(record\\) => record,.*?Err\\(error\\) => return Err\\(replay_scan_failure\\(error, Some\\(state\\)\\)\\),.*?let \\(entry, charge\\) = match db_log\\.decode_charged\\(lsn, &bytes\\)",
-        "open chooses a root only after reading the bounded retained frames": "let \\(floor, decoded, retained_end\\) = db_log\\.read_retained_prefix\\(end, \\|lsn, bytes\\| \\{\\s*let \\(entry, charge\\) = db_log\\.decode_charged\\(lsn, bytes\\)\\?;\\s*Ok\\(\\(entry, charge, rtdb_log::segment_log::commitment::frame_digest\\(bytes\\)\\?\\)\\)\\s*\\}\\)\\.await\\s*\\.map_err\\(\\|error\\| ReplayError::failed\\(error, None\\)\\)\\?;\\s*let root = decoded\\.iter\\(\\)\\.rev\\(\\)\\.find_map",
-        "the continued replay checks the overlap and handles trim before applying a suffix": "Err\\(ScanError::Trimmed\\s+\\{\\s+floor\\s+\\}\\)\\s+=>\\s+\\{\\s+let\\s+unread\\s+=\\s+match\\s+verify\\s+\\{\\s+Some\\(at\\)\\s+=>\\s+at,\\s+None\\s+=>\\s+next\\(state\\.head\\)\\.map_err\\(\\|error\\|\\s+ReplayError::failed\\(error,\\s+None\\)\\)\\?,\\s+\\};\\s+match\\s+replay_order::after_trim\\(unread\\.0,\\s+verify\\.map\\(\\|at\\|\\s+at\\.0\\),\\s+end\\.0,\\s+floor\\.0\\)\\s+\\{\\s+replay_order::TrimProgress::RetainPrefix\\s+=>\\s+\\{\\s+verify\\s+=\\s+None;\\s+from\\s+=\\s+floor;\\s+state\\.trim_to\\(floor\\);\\s+continue\\s+'rescan;\\s+\\}\\s+replay_order::TrimProgress::Restart\\s+=>\\s+return\\s+Self::open\\(db_log,\\s+catalogs,\\s+receipt_retention,\\s+end,\\s+placed_replay\\)\\.await,\\s+replay_order::TrimProgress::Unavailable\\s+=>\\s+return\\s+Err\\(replay_scan_failure\\(ScanError::Trimmed\\s+\\{\\s+floor\\s+\\},\\s+Some\\(state\\)\\)\\),\\s+\\}\\s+\\}"
-      },
+      "require": {},
       "forbid": {
         "the retired branch index and whole-state checkpoint records": "\\b(?:BranchIndex|Record::Checkpoint|Record::RankedCatalog)\\b"
       }
@@ -78,8 +69,7 @@
       "require": {
         "checkpoint opening selects the installed placed interpreter from admitted schema families only": "let Some\\(snapshots\\) = self\\.head_sections\\(\\)\\? else \\{ return Ok\\(None\\) \\};[\\s\\S]*?let admitted = IndexHead::checkpoint_admissions\\(&snapshots, inventory\\)\\?;\\s*let extension = if crate::catalog::placed\\(admitted\\.schemas\\(\\)\\) \\{ extension \\} else \\{ &crate::BaseHead \\};\\s*let mut head = extension\\.open\\(&snapshots, inventory, frontier\\)\\?;",
         "the authenticated admission selects the catalog reference interpreter": "let \\(top, mut weight\\) = self\\.read_top\\(root\\)\\.await\\?;[\\s\\S]*?let sections = head_sections\\(&head, &schema_page\\)\\?;[\\s\\S]*?crate::catalog::placed\\(admission\\.schemas\\(\\)\\)[\\s\\S]*?open_catalog_refs\\(self\\.codec, scope, top\\.extension_refs\\.as_deref\\(\\), placed_admission\\)\\?;",
-        "the required section and admission must agree before the placed codec opens it": "\\(false, None\\) => Ok\\(CatalogRefs::default\\(\\)\\),\\s*\\(true, None\\) => Err\\(retired_layout\\(\\)\\),\\s*\\(false, Some\\(_\\)\\) => Err\\(crate::catalog::extension::missing_admission\\(\\)\\),\\s*\\(true, Some\\(bytes\\)\\) => codec\\.catalog_extension\\(\\)\\.ok_or_else\\(required_extension\\)\\?\\.open\\(scope, bytes\\)",
-        "an unadmitted image cannot publish placed references": "else if refs\\.is_empty\\(\\) \\{\\s*None\\s*\\} else \\{\\s*return Err\\(crate::catalog::extension::missing_admission\\(\\)\\);"
+        "the required section and admission must agree before the placed codec opens it": "\\(false, None\\) => Ok\\(CatalogRefs::default\\(\\)\\),\\s*\\(true, None\\) => Err\\(retired_layout\\(\\)\\),\\s*\\(false, Some\\(_\\)\\) => Err\\(crate::catalog::extension::missing_admission\\(\\)\\),\\s*\\(true, Some\\(bytes\\)\\) => codec\\.catalog_extension\\(\\)\\.ok_or_else\\(required_extension\\)\\?\\.open\\(scope, bytes\\)"
       }
     },
     {
@@ -87,8 +77,7 @@
         "rust/crates/writer/src/pipeline/seat.rs"
       ],
       "require": {
-        "a writer observes its exact won head before opening": "let\\s+observed\\s+=\\s+won\\.log\\.observe_head\\(\\)\\.await\\.map_err\\(log_anomaly\\)\\?;\\s+match\\s+observed\\.head\\.value\\s+\\{\\s+Head::Hot\\s+\\{\\s+segment,\\s+\\.\\.\\s+\\}\\s+if\\s+segment\\s+==\\s+won\\.segment\\(\\)\\.id\\s+\\&\\&\\s+observed\\.writer_epoch\\s+==\\s+won\\.version\\.0\\s+=>\\s+\\{\\}\\s+_\\s+=>\\s+return\\s+Err\\(rtdb_log::no_writer\\(\\)\\),\\s+\\}",
-        "writer activation follows replay and an epoch check": "pub async fn open_writer\\(&mut self, won: Won\\) -> Result<Version> \\{(?s:(?:(?!\\n    \\}|self\\.database\\.start_writer\\().)*?)self\\.database\\.catch_up_first_open\\(&log, through\\)\\.await\\?;\\s+self\\.database\\.erasure_work\\(\\)\\.refresh_ledgers\\(\\)\\.await\\?;\\s+self\\.database\\.seat\\.witnessed\\.resume\\(self\\.database\\.state\\(\\)\\.witnessed\\.clone\\(\\)\\);\\s+if\\s+self\\.database\\.state\\(\\)\\.epoch\\s+>\\s+writer_epoch\\.epoch\\s+\\{\\s+return\\s+Err\\(rtdb_log::no_writer\\(\\)\\);\\s+\\}\\s+self\\.database\\.write_view\\(\\)\\.keep_rolled_evidence\\(writer_epoch\\)\\.await\\?;\\s+self\\.database\\.seat\\.epoch\\s+=\\s+Some\\(writer_epoch\\);(?s:(?:(?!\\n    \\}).)*?)self\\.database\\.start_writer\\(writer_epoch,\\s+first,\\s+birth_at\\)\\.await\\?;"
+        "a writer observes its exact won head before opening": "let\\s+observed\\s+=\\s+won\\.log\\.observe_head\\(\\)\\.await\\.map_err\\(log_anomaly\\)\\?;\\s+match\\s+observed\\.head\\.value\\s+\\{\\s+Head::Hot\\s+\\{\\s+segment,\\s+\\.\\.\\s+\\}\\s+if\\s+segment\\s+==\\s+won\\.segment\\(\\)\\.id\\s+\\&\\&\\s+observed\\.writer_epoch\\s+==\\s+won\\.version\\.0\\s+=>\\s+\\{\\}\\s+_\\s+=>\\s+return\\s+Err\\(rtdb_log::no_writer\\(\\)\\),\\s+\\}"
       }
     },
     {
@@ -115,15 +104,6 @@
       "require": {
         "the shared scan validates each position against its page and selected end": "\\s*if !replay_order::admits_page_position\\(current\\.floor\\.0, current\\.head\\.0, end\\.0, expected\\.0, at\\.0\\) \\{\\s*return Err\\(match at\\.cmp\\(&expected\\) \\{\\s*Ordering::Less => ScanError::Regressed,\\s*Ordering::Greater => ScanError::Gap,\\s*Ordering::Equal => ScanError::Read\\(SegmentLogError::Corrupted\\),\\s*\\}\\);\\s*\\}\\s*let floor = current\\.floor;\\s*let cursor = match replay_order::after_page\\(expected\\.0, at\\.0, end\\.0\\) \\{\\s*replay_order::PageProgress::Complete => None,\\s*replay_order::PageProgress::Fetch\\(from\\) => Some\\(Lsn\\(from\\)\\),\\s*replay_order::PageProgress::Unavailable => return Err\\(ScanError::Gap\\),\\s*\\};\\s*Ok\\(Some\\(\\(\\(\\(at, bytes\\), floor\\), \\(read, cursor, page\\)\\)\\)\\)",
         "each scan iteration resumes at the stored cursor until the inclusive end": "let\\s+\\(start,\\s+end\\)\\s+=\\s+range\\.into_inner\\(\\);\\s+let\\s+cursor\\s+=\\s+\\(start\\s+<=\\s+end\\)\\.then_some\\(start\\);\\s+let\\s+scan\\s+=\\s+stream::try_unfold\\(\\(read,\\s+cursor,\\s+None::<ScanPage>\\),\\s+move\\s+\\|\\(mut\\s+read,\\s+cursor,\\s+mut\\s+page\\)\\|\\s+async\\s+move\\s+\\{\\s+let\\s+Some\\(expected\\)\\s+=\\s+cursor\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\)\\s+\\};\\s+if\\s+page\\.as_ref\\(\\)\\.is_none_or\\(\\|page\\|\\s+page\\.records\\.len\\(\\)\\s+==\\s+0\\)\\s+\\{\\s+let\\s+limit\\s+=\\s+\\(end\\.0\\s+\\-\\s+expected\\.0\\)\\.min\\(PAGE_SIZE\\s+as\\s+u64\\s+\\-\\s+1\\)\\s+as\\s+usize\\s+\\+\\s+1;\\s+let\\s+next\\s+=\\s+match\\s+read\\(expected,\\s+limit\\)\\.await\\s+\\{"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/replay.rs"
-      ],
-      "require": {
-        "a home replay hands back the aligned map at the highest version any stream holds, saturated at the frame's position": "let\\s+version\\s*=\\s*coordinates\\.version\\(lsn\\)\\?;\\s*let\\s+top\\s*=\\s*self\\.stream_top\\(\\)\\.map_or\\(version,\\s*\\|held\\|\\s*held\\.max\\(version\\)\\);\\s*let\\s+aligned\\s*=\\s*if\\s+top\\.0\\s*<\\s*lsn\\.0\\s*\\{\\s*FrameCoordinates::default\\(\\)\\s*\\}\\s*else\\s*\\{\\s*FrameCoordinates::aligned_at\\(lsn,\\s*top\\)\\?\\s*\\};",
-        "the hand-back is installed after the frame is pushed on its stream, and a one-stream replay keeps its fixed map": "match\\s*coordinates\\.stream\\s*\\{\\s*FrameStream::Home\\s*=>\\s*\\{\\s*self\\.home\\.push_frame\\(lsn,\\s*coordinates\\)\\?;\\s*\\}[\\s\\S]*?self\\.control\\.push\\(\\(lsn,\\s*address\\)\\);[\\s\\S]*?self\\.stream\\s*=\\s*aligned;\\s*return\\s*Ok\\(version\\);\\s*\\}\\s*let\\s*stream\\s*=\\s*coordinates\\.require_aligned\\(\\)\\?;"
       }
     },
     {
@@ -156,6 +136,62 @@
       ],
       "require": {
         "unadmitted placed catalog references return the typed format refusal": "fn missing_admission\\(\\) -> Anomaly \\{\\s*Anomaly::from_code\\(crate::errors::FORMAT_UNSUPPORTED,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
+      "require": {
+        "a trimmed prefix needs a published root or a fork basis at its floor": "let\\s+root\\s+=\\s+decoded\\.iter\\(\\)\\.rev\\(\\)\\.find_map\\(\\|decoded\\|\\s+\\{\\s+decoded\\.entry\\.0\\.sections\\.decode_section::<rtdb_fold_persisted::sections::RootPublish>\\(\\)\\s+\\.transpose\\(\\)\\s+\\.map\\(\\|result\\|\\s+result\\.map\\(\\|root_publish\\|\\s+RootPublished\\s+\\{\\s+at:\\s+decoded\\.at,\\s+root:\\s+rtdb_fold_persisted::catalog::roots::root\\(db_log\\.database,\\s+\\&root_publish\\.0\\),\\s+root_publish:\\s+root_publish\\.0,\\s+\\}\\)\\)\\s+\\}\\)\\.transpose\\(\\)\\.map_err\\(\\|error\\|\\s+ReplayError::failed\\(error,\\s+None\\)\\)\\?;\\s+//\\s+A\\s+fork\\s+child\\s+with\\s+no\\s+root\\s+of\\s+its\\s+own\\s+opens\\s+from\\s+the\\s+parent\\s+root\\s+its\\s+first\\s+record\\s+pins:\\s+its\\s+log\\s+starts\\s+right\\s+//\\s+after\\s+that\\s+root's\\s+position\\.\\s+let\\s+forked\\s+=\\s+decoded\\.first\\(\\)\\.filter\\(\\|first\\|\\s+first\\.at\\s+==\\s+floor\\)\\.and_then\\(\\|first\\|\\s+first\\.entry\\.0\\.fork\\)\\s+\\.filter\\(\\|fork\\|\\s+fork\\.catalog\\(\\)\\.through\\.0\\.checked_add\\(1\\)\\s+==\\s+Some\\(floor\\.0\\)\\)\\s+\\.map\\(\\|fork\\|\\s+\\(Uuid::from\\(fork\\.parent\\(\\)\\),\\s+ForkPin\\s+\\{\\s+root_lsn:\\s+fork\\.catalog\\(\\)\\.through,\\s+root:\\s+fork\\.catalog\\(\\)\\.root,\\s+cap:\\s+fork\\.catalog\\(\\)\\.cap_time\\.map\\(Timestamp\\),\\s+exact:\\s+None,\\s+\\}\\)\\);\\s+if\\s+root\\.is_none\\(\\)\\s+\\&\\&\\s+forked\\.is_none\\(\\)\\s+\\&\\&\\s+floor\\s+!=\\s+Lsn\\(1\\)\\s+\\{\\s+if let RetainedEnd::Extension \\{ at, kind \\} = retained_end \\{\\s+return Err\\(ReplayError::failed\\(segment_log_error\\(SegmentLogError::Extension \\{ at, kind \\}\\), None\\)\\);\\s+\\}\\s+return\\s+Err\\(ReplayError::failed\\(invalid\\(\"The\\s+retained\\s+log\\s+names\\s+no\\s+published\\s+catalog\\s+root\"\\),\\s+None\\)\\);\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
+      "require": {
+        "replay refuses until the applied position reaches the selected end": "(?s)for Retained \\{ at, entry: \\(entry, charge, exact\\), digest \\} in decoded \\{.*?state\\.apply_log\\(db_log, at, entry, charge\\).*?if state\\.head < end \\{\\s*return Err"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
+      "require": {
+        "resuming rechecks the applied record before extending the prefix": "if\\s+let\\s+Some\\(at\\)\\s+=\\s+verify\\.take\\(\\)\\s+\\{\\s+match\\s+state\\.replayed\\(db_log,\\s+lsn,\\s+\\&bytes\\)\\.await\\s+\\{\\s+Ok\\(true\\)\\s+=>\\s+state\\.tail\\s+=\\s+Some\\(Sha256::digest\\(\\&bytes\\)\\.into\\(\\)\\),\\s+Ok\\(false\\)\\s+=>\\s+return\\s+Err\\(ReplayError::Regressed\\(log_record_regressed\\(at\\)\\)\\),\\s+Err\\(error\\)\\s+=>\\s+return\\s+Err\\(ReplayError::failed\\(error,\\s+Some\\(state\\)\\)\\),\\s+\\}\\s+continue;\\s+\\}\\s+let\\s+\\(entry,\\s+charge\\)\\s+=\\s+match\\s+db_log\\.decode_charged\\(lsn,\\s+\\&bytes\\)\\s+\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
+      "require": {
+        "replay uses the applied-record comparison": "async fn replayed\\(&self, db_log: &SegmentLog, lsn: Lsn, bytes: &\\[u8\\]\\) -> Result<bool> \\{\\s*self\\.applied_log_head\\(\\)\\.matches\\(db_log, lsn, bytes\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
+      "require": {
+        "continued replay checks its next position before decoding": "(?s)let mut records = db_log\\.records\\(from\\.\\.=end\\);\\s*while let Some\\(record\\) = records\\.next\\(\\)\\.await \\{\\s*let \\(lsn, bytes\\) = match record \\{\\s*Ok\\(record\\) => record,.*?Err\\(error\\) => return Err\\(replay_scan_failure\\(error, Some\\(state\\)\\)\\),.*?let \\(entry, charge\\) = match db_log\\.decode_charged\\(lsn, &bytes\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
+      "require": {
+        "open chooses a root only after reading the bounded retained frames": "let \\(floor, decoded, retained_end\\) = db_log\\.read_retained_prefix\\(end, \\|lsn, bytes\\| \\{\\s*let \\(entry, charge\\) = db_log\\.decode_charged\\(lsn, bytes\\)\\?;\\s*Ok\\(\\(entry, charge, rtdb_log::segment_log::commitment::frame_digest\\(bytes\\)\\?\\)\\)\\s*\\}\\)\\.await\\s*\\.map_err\\(\\|error\\| ReplayError::failed\\(error, None\\)\\)\\?;\\s*let root = decoded\\.iter\\(\\)\\.rev\\(\\)\\.find_map"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/seat.rs"
+      ],
+      "require": {
+        "writer activation follows replay and an epoch check": "(?s)self\\.database\\.catch_up\\(through\\)\\.await\\?;.*?if self\\.database\\.state\\(\\)\\.epoch > writer_epoch\\.epoch \\{\\s*return Err\\(rtdb_log::no_writer\\(\\)\\);\\s*\\}.*?self\\.database\\.start_writer\\(writer_epoch, first, birth_at\\)\\.await\\?;"
       }
     }
   ]

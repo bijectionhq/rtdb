@@ -58,7 +58,6 @@ pub struct Page {
 pub struct ObservedPage {
     pub page: Page,
     pub custody_edep: Option<u64>,
-    pub placed: bool,
 }
 
 pub enum Next {

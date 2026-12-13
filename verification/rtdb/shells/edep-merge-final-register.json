@@ -2,58 +2,10 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/multi/writer/adoption.rs"
-      ],
-      "require": {
-        "RG-merge carries the giver register at its installed end": "self\\.census\\.meta\\.index\\(\\)\\.edep_at\\(Version\\(u64::MAX\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/remote/topology.rs"
-      ],
-      "require": {
-        "RG-merge replays the taken-over giver through its end": "let\\s*followed\\s*=\\s*home_writer\\.fold_merge_giver_end\\(home_log,\\s*log\\.as_ref\\(\\),\\s*giver,\\s*\\&listed\\)\\.await\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/writer/adoption.rs"
-      ],
-      "require": {
-        "RG-merge replays the suffix above the named root through the end": "self\\.head\\(\\),\\s*home_log,\\s*log,\\s*giver,\\s*root,\\s*Version\\(u64::MAX\\),"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/remote/peers.rs"
-      ],
-      "require": {
-        "RG-merge folds every suffix frame over the named root": "fold_exact\\(\\&mut\\s*state,\\s*buffers,\\s*\\&frames,\\s*\\&globals,\\s*through,\\s*shard\\)\\.await\\?;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/fold-persisted/src/history.rs"
       ],
       "require": {
         "PO-1 unenrolled owner checkpoints omit the register": "if\\s*!self\\.custody_edep\\.is_empty\\(\\)\\s*\\{"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/replay.rs"
-      ],
-      "require": {
-        "RG-merge replay joins the same saved cover at Adopted after the copied rows": "fold_adopted\\(prefix,\\s*Version\\(\\*place\\),\\s*\\*from,\\s*root\\.is_some\\(\\),\\s*tail\\)\\.await\\?;\\s*prefix\\.transactions\\.fold_control\\(\\|head\\|\\s*head\\.with_merge_custody_edep\\(frame_version,\\s*\\*giver_edep\\)\\)\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/own/own_log.rs"
-      ],
-      "require": {
-        "CO-CARRY a split checkpoints the giver's cut at Place before adoption": "let\\s*cover\\s*=\\s*receiver\\.carry_split_custody_edep\\(giver_head,\\s*handoff\\.place\\)\\?;"
       }
     }
   ]

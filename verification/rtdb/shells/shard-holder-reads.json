@@ -69,14 +69,6 @@
         "an event address takes the held source cell before its own row's cell (SHARD-v2 R61, R75)": "let cell = if let Some\\(source\\) = source \\{\\s*source\\s*\\} else if",
         "every routed address is given its held source cell (SHARD-v2 R61, R75)": "routed_row_address\\(before, &meta, &buffer, effect, table, header, held_cell\\(effect\\)\\)"
       }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/writer/scoped.rs"
-      ],
-      "require": {
-        "a scoped erase's participant with no share of its own keeps a held copy and its entries at their source row's cell (SHARD-v2 R33, R56 K6, R75)": "None => base\\.retaining_places_and_routers\\(self\\.head\\(\\), &OwnedBy \\{ placement: &placement, shard \\}, self\\.typed_places\\)\\?"
-      }
     }
   ]
 }

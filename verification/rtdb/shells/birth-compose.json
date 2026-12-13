@@ -20,14 +20,6 @@
         "a birth's child lists no shard root and owns every place (SHARD-v2 R60 P1 §4)": "self\\.reincarnate\\(child,\\s*basis\\)\\.with_places\\(None\\)\\?\\.with_shard_roots\\(Vec::new\\(\\)\\)\\?",
         "home's share at a birth is every cell no owner holds, and every cell of a table placed at Home (SHARD-v2 R60 P1 §4)": "let\\s+home_share\\s*=\\s*CellMask::all\\(\\)\\.minus\\(&placed\\);[\\s\\S]*?if\\s+at_home\\s*\\{\\s*CellMask::all\\(\\)\\s*\\}\\s*else\\s*\\{\\s*home_share\\.clone\\(\\)\\s*\\}"
       }
-    },
-    {
-      "paths": [
-        "rust/crates/fold-persisted/src/history/purge.rs"
-      ],
-      "require": {
-        "a birth inherits each unit's lowest purge frontier over its listings, none where one lacks it (SHARD-v2 R60 P1 §4, RE5(b))": "rest\\.iter\\(\\)\\.try_fold\\(\\*at,\\s*\\|lowest,\\s*listing\\|\\s*listing\\.get\\(unit\\)\\.map\\(\\|other\\|\\s*lowest\\.min\\(\\*other\\)\\)\\)"
-      }
     }
   ]
 }

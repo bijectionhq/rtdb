@@ -2,14 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/multi/writer/scoped.rs"
-      ],
-      "require": {
-        "E.9 K12 re-freezes after the member's own decision refuses": "self\\.run_scoped\\(ScopedWork::Derived\\(&kernel\\), run, &mut joined\\)\\.await[\\s\\S]*?Ok\\(EraseCross::Done\\(receipt\\)\\) if refused_retry\\(&receipt\\) => \\*snapshot = None,"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "require": {

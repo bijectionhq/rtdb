@@ -67,13 +67,17 @@
       }
     },
     {
-      "paths": ["rust/crates/index/src/section.rs"],
+      "paths": [
+        "rust/crates/index/src/section.rs"
+      ],
       "require": {
         "count contributors bind their places and immutable originating versions with both signs": "(?s)pub fn signed\\(entry: &SignedEntry\\) -> Self.*?let place = split_ordered_place\\(&entry\\.key\\).*?digest\\.update\\(entry\\.version\\.iid\\);\\s*digest\\.update\\(entry\\.version\\.system_from\\.to_be_bytes\\(\\)\\);\\s*digest\\.update\\(entry\\.version\\.ordinal\\.to_be_bytes\\(\\)\\);.*?digest\\.update\\(place\\);.*?Sign::Plus => contribution,\\s*Sign::Minus => i256::ZERO\\.wrapping_sub\\(contribution\\)"
       }
     },
     {
-      "paths": ["rust/crates/typed/src/read.rs"],
+      "paths": [
+        "rust/crates/typed/src/read.rs"
+      ],
       "require": {
         "a complete count crosses every ordinary section frontier in its signed fold": "(?s)let complete = matches!\\(query\\.shape, Shape::CompleteCount \\| Shape::CompleteGroups \\{ \\.\\. \\}\\);.*?if !complete && examined == SECTION_PAGE_WORK \\{\\s*resume = Some\\(SectionCursor",
         "the complete signed count captures and seals the digest of its admitted summary": "(?s)let \\(rows, selected\\) = read\\.count\\(range, window\\);\\s*contributors = contributors\\.combine\\(selected\\);.*?\\(Shape::Count \\| Shape::CompleteCount, None\\) => \\{\\s*count_contributor_digest = Some\\(contributors\\.bytes\\(\\)\\);\\s*\\(Answer::Count\\(count\\), SummaryWitness::Count \\{\\s*covered: \\(!plan\\.predicate_in_ranges\\)\\.then\\(covered\\), count, contributors,"
@@ -164,7 +168,9 @@
       }
     },
     {
-      "paths": ["rust/crates/adapter-server/src/data/adapter/change_feed.rs"],
+      "paths": [
+        "rust/crates/adapter-server/src/data/adapter/change_feed.rs"
+      ],
       "require": {
         "live registration redeems the seal under its own authority before admitting its read": "(?s)async fn admit_witness\\([^}]+let admission = self\\.admit_authority\\(authority\\)\\.await\\?;.*?\\.read_tokens\\(\\)\\.open_witness\\(\\s*sealed, head\\.incarnation\\(\\), &admission\\.scope,\\s*\\)\\.await\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;\\s*admission\\.authority\\.admit_every_place\\(\\s*witness\\.selection\\(\\)\\.places\\.is_empty\\(\\) && witness\\.selection\\(\\)\\.families\\.is_empty\\(\\),\\s*\\)\\?;\\s*attachment\\.adapter_live_witness\\(&head, &witness, &admission\\.scope, now, report\\)"
       }
@@ -222,18 +228,6 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/owner/reads/witness.rs"
-      ],
-      "require": {
-        "each place belongs to the part of the shard that owns it at the pinned cut (SHARD-v2 ix-guard)": "placement\\.owner_shards_at\\(place, version\\.0\\)\\.map\\(\\|owners\\| owners\\.contains\\(&shard\\)\\)",
-        "a row routes to the owner of its cell at the cut's own version (SHARD-v2 R57 \u00a73)": "placement\\.owner_at\\(cell, version\\.0\\)\\.map\\(\\|owner\\| owner\\.shard == shard\\)",
-        "every owning shard's part is read at the head the cut published for it": "for part in cut\\.parts\\(\\) \\{",
-        "an owner that cannot be named at the cut refuses the read instead of dropping its place": "if let Some\\(error\\) = refused\\.into_inner\\(\\)",
-        "the parts are judged together at the cut's version": "judge_witness_parts\\(witness, parts, version, now\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/typed/src/read.rs"
       ],
       "require": {
@@ -242,44 +236,58 @@
       }
     },
     {
-      "paths": ["rust/crates/typed/src/read.rs"],
+      "paths": [
+        "rust/crates/typed/src/read.rs"
+      ],
       "require": {
         "row-backed membership answers retain admitted destinations alongside every registry interval": "(?s)let data = footprint\\.derived\\.take\\(\\)\\.unwrap_or_else\\(\\|\\| DerivedFootprint::rows\\(places, expiry\\)\\);\\s*footprint\\.derived = Some\\(memberships\\.into_iter\\(\\)\\.fold\\(data, DerivedFootprint::with_membership\\)\\);.*?if let Some\\(\\(members, _\\)\\) = &indexed\\[number\\] \\{\\s*places\\.extend\\(members\\.iter\\(\\)\\.cloned\\(\\)\\);\\s*continue;\\s*\\}.*?membership\\.as_ref\\(\\)\\.is_none_or\\(\\|\\(places, _\\)\\| places\\.contains\\(&row\\.place\\)\\)"
       }
     },
     {
-      "paths": ["rust/crates/adapter-server/src/data/adapter.rs"],
+      "paths": [
+        "rust/crates/adapter-server/src/data/adapter.rs"
+      ],
       "require": {
         "positioned pages without row interests preserve the cursor and read progress at the witness head": "(?s)async fn poll_changes\\(.*?if request\\.interests\\.tables\\(\\)\\.next\\(\\)\\.is_none\\(\\).*?adapter_changes_progress\\(head, request\\.after, request\\.after_event\\.is_some\\(\\), cap\\)\\.await.*?after_event: request\\.after_event\\.cloned\\(\\), through_event: None,"
       }
     },
     {
-      "paths": ["rust/crates/adapter-server/src/data/adapter/change_feed.rs"],
+      "paths": [
+        "rust/crates/adapter-server/src/data/adapter/change_feed.rs"
+      ],
       "require": {
         "positioned pages judge a witnessed interest independently of its row receipt": "(?s)pub\\(crate\\) async fn change_page\\(.*?let head = if request\\.interests\\.witnesses\\(\\)\\.next\\(\\)\\.is_some\\(\\) \\{.*?attachment\\.adapter_witness_head\\(\\)\\.await.*?let page = self\\.opened\\.poll_changes\\(request, head\\.as_ref\\(\\)\\)\\.await;\\s*let lapsed = self\\.keyed_lapsed\\(request\\.interests\\)\\.await;\\s*if !lapsed\\.is_empty\\(\\) \\{ return Ok\\(FeedPage::lapsed\\(lapsed\\)\\); \\}\\s*let witness_head = head\\.as_ref\\(\\)\\.filter\\(\\|_\\| matches!\\(&page, Ok\\(RowChangeResponse::Page\\(_\\)\\)\\)\\);\\s*let \\(advances, invalid\\) = self\\.witness_advances\\(request\\.interests, witness_head\\)\\.await"
       }
     },
     {
-      "paths": ["rust/crates/typed/src/interest.rs"],
+      "paths": [
+        "rust/crates/typed/src/interest.rs"
+      ],
       "require": {
         "positioned membership events read captured data destinations, never the registry place or an empty whole table": "(?s)let rows = positioned\\.then.*?match evidence\\.footprint\\(\\)\\.membership_destinations\\(\\) \\{\\s*Some\\(places\\) if places\\.is_empty\\(\\) => return None,\\s*Some\\(places\\) => \\(places, BTreeSet::new\\(\\)\\),.*?Some\\(Selection \\{ table: selection\\.table\\.clone\\(\\), places, families, filter, ids_only: false \\}\\)",
         "partial positioned cursors still owe rows at the invalidating commit": "self\\.rows\\.is_none\\(\\) \\|\\| position > observed \\|\\| \\(position == observed && !partial\\)"
       }
     },
     {
-      "paths": ["rust/crates/adapter-server/src/protocol/verbs.rs"],
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/verbs.rs"
+      ],
       "require": {
         "positioned witnesses drain the observation before invalidation ends their row stream": "(?s)let delivered = pending_invalidations\\.extract_if.*?witness\\.drained\\(position, after_event\\.is_some\\(\\), observed\\).*?if interests\\.unregister\\(id\\) \\{\\s*yield reply\\(Reply::WitnessInvalidated\\(invalidated\\)\\);"
       }
     },
     {
-      "paths": ["rust/crates/embedded/src/memory.rs"],
+      "paths": [
+        "rust/crates/embedded/src/memory.rs"
+      ],
       "require": {
         "embedded positioned pages judge the witness and drain its selected rows at the observed cut": "(?s)pub fn positioned_witness_changes.*?let invalidated = self\\.witness_changes\\(registration, scope, now\\)\\?;\\s*let interest = &registration\\.0;\\s*if let Some\\(at\\) = invalidated\\s*&& interest\\.drained\\(cursor\\.version\\(\\)\\.0, cursor\\.ordinal\\(\\)\\.is_some\\(\\), at\\.0\\)\\s*\\{\\s*return Ok\\(WitnessChanges::Invalidated\\(at\\)\\);\\s*\\}\\s*let page = self\\.change_page\\(cursor, invalidated\\.map\\(\\|at\\| at\\.0\\), limits,\\s*interest\\.rows\\(\\), interest\\.evidence\\.selection\\(\\)\\.valid, scope\\)\\?;"
       }
     },
     {
-      "paths": ["rust/crates/typed/src/filter.rs"],
+      "paths": [
+        "rust/crates/typed/src/filter.rs"
+      ],
       "require": {
         "membership interval sets reject reversed and overlapping key ranges and keep each family": "(?s)for interval in &intervals .*?let \\(lower, upper\\) = interval\\.selector\\(\\)\\.key_range\\(&\\[\\]\\)\\.ok\\(\\)\\?;\\s*if previous_upper\\.is_some_and\\(\\|previous\\| previous > lower\\) \\{ return None; \\}\\s*previous_upper = Some\\(upper\\);.*?!intervals\\.is_empty\\(\\).*?if lo >= hi \\{ return Err\\(invalid\\(.*?intervals\\.iter\\(\\)\\.map\\(move \\|interval\\| \\(interval\\.family\\.as_slice\\(\\), MembershipOperand \\{\\s*registry, selector: interval\\.selector\\(\\),"
       }
@@ -307,9 +315,7 @@
         "rust/crates/database/src/serving.rs"
       ],
       "require": {
-        "a placed membership witness uses the certified line and the shared pin before judging its owners (R43)": "(?s)let at = reads\\.readers\\.get\\(&ShardId::HOME\\)\\.ok_or_else\\(missing_witness_owner\\)\\?\\.certify_cut\\(\\)\\.await\\?;.*?let cut = Cut \\{ basis: Basis::new\\(head\\.cut\\(\\)\\.basis\\.database_id\\(\\), at\\.0\\), system_time: home\\.time\\(&source\\)\\.await\\? \\};.*?witness\\.check_context\\(observed\\.cut\\.basis\\.database_id\\(\\), observed\\.incarnation\\(\\), scope\\)\\?;.*?let pin = if witness\\.selection\\(\\)\\.families\\.is_empty\\(\\) && witness\\.footprint\\(\\)\\.memberships\\(\\)\\.nth\\(1\\)\\.is_some\\(\\) \\{\\s*placed\\.pin_membership_union\\(witness, &locate, &mut registry, observed\\.cut, report\\)\\.await\\?\\s*\\} else \\{\\s*placed\\.reads\\.pin_cut_for_witness\\(&placed\\.source, witness, &locate, &mut registry, observed\\.cut\\.basis\\.version\\(\\), report\\)\\.await\\?\\s*\\};.*?rtdb_fold_persisted::read::check_erasure_pending\\(part, cut, &tables\\)\\.await\\?;.*?placed\\.reads\\.live_witness_at\\(&pin, &placed\\.source, witness, scope, &locate, now\\)\\.await\\?;",
-        "an owner advance can wake a witnessed feed even with no local row progress (R43)": "(?s)applied = applied\\.with_shards\\(reads\\.readers\\.values\\(\\)\\.cloned\\(\\)\\);.*?witnessed\\.is_some_and\\(\\|at\\| \\{.*?reads\\.readers\\.values\\(\\)\\.any\\(\\|reader\\| reader\\.applied\\(\\)\\.0 > at\\)",
-        "a placed union holds every registry and selector discovery through the combined pin": "(?s)async fn pin_membership_union.*?let at = cut\\.basis\\.version\\(\\);\\s*let since = witness\\.cut\\(\\)\\.basis\\.position\\(\\)\\.min\\(at\\.0\\);.*?let registry_places = witness\\.footprint\\(\\)\\.memberships\\(\\)\\s*\\.map\\(\\|membership\\| locate\\(&membership\\.section\\.table, &membership\\.place\\)\\)\\.collect\\(\\);\\s*let registry_pin = self\\.reads\\.pin_cut_for\\(&registry_places, at\\)\\.await\\?;\\s*let mut owners: BTreeSet<_> = registry_pin\\.shards\\(\\)\\.collect\\(\\);\\s*let mut discovery = vec!\\[registry_pin\\];\\s*for membership in witness\\.footprint\\(\\)\\.memberships\\(\\) \\{\\s*let pin = self\\.reads\\.pin_cut_for_membership\\(\\s*&self\\.source, &data, &witness\\.selection\\(\\)\\.places, Some\\(membership\\), locate, &mut \\*registry, since, at, report,\\s*\\)\\.await\\?;\\s*if pin\\.time\\(&self\\.source\\)\\.await\\? != cut\\.system_time \\{\\s*return Err\\(missing_witness_owner\\(\\)\\);\\s*\\}\\s*owners\\.extend\\(pin\\.shards\\(\\)\\);\\s*discovery\\.push\\(pin\\);\\s*\\}\\s*let pin = self\\.reads\\.pin_cut\\(&owners, at\\)\\.await\\?;\\s*pin\\.require_held\\(\\)\\?;\\s*drop\\(discovery\\);"
+        "an owner advance can wake a witnessed feed even with no local row progress (R43)": "(?s)applied = applied\\.with_shards\\(reads\\.readers\\.values\\(\\)\\.cloned\\(\\)\\);.*?witnessed\\.is_some_and\\(\\|at\\| \\{.*?reads\\.readers\\.values\\(\\)\\.any\\(\\|reader\\| reader\\.applied\\(\\)\\.0 > at\\)"
       }
     },
     {

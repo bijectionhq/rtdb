@@ -104,7 +104,8 @@ message ForkBirthEvidence {
   // The birth header carries the child, parent cut and optional hiding filter digest.
   rtdb.data.v1.FrameEvidence frame = 2;
   // The full placed predecessor selection at the signed parent cut.
-  rtdb.data.v1.CutCertificate parent_certificate = 3;
+  reserved 3;
+  reserved "parent_certificate";
 }
 
 // Every database has exactly one immutable signed singleton birth: either
@@ -589,7 +590,8 @@ message OwnerCounterWakeCursor {
   uint32 after_owner = 1;
   bytes incarnation = 2;
   uint64 writer_epoch = 3;
-  uint64 placement_version = 4;
+  reserved 4;
+  reserved "placement_version";
 }
 
 // A keeper feed shard is identified by its feed-key interval and birth view.
@@ -660,8 +662,8 @@ message PoolWatchHead {
     PoolWatchEnded ended = 7;
   }
   reserved 8 to 11;
-  optional uint64 placed_from = 12;
-  rtdb.data.v1.HomeProof placement_mark = 13;
+  reserved 12, 13;
+  reserved "placed_from", "placement_mark";
 }
 
 message PoolWatchEnded {
@@ -740,9 +742,8 @@ message HeadEvidence {
   // latest restore marker version in this head observation (zero at birth).
   // Compare only generations of the same cell-wide name.
   optional bytes incarnation_generation = 13;
-  // The first Place and the first durable Mark at or after it.
-  optional uint64 placed_from = 14;
-  rtdb.data.v1.HomeProof placement_mark = 15;
+  reserved 14, 15;
+  reserved "placed_from", "placement_mark";
 }
 
 // The newest in-place restore committed to a database, from the same head
@@ -999,8 +1000,8 @@ message ForkRequest {
   // Empty inherits the whole database.
   repeated ForkFilterEntry filter = 13;
   // Full-coverage proof of the parent's database version in parent_cut.
-  // Set exactly one of parent_seal and parent_certificate.
-  rtdb.data.v1.CutCertificate parent_certificate = 14;
+  reserved 14;
+  reserved "parent_certificate";
   reserved 15;
   reserved "edep_stamp";
   optional uint64 custody_edep = 16;
@@ -1021,7 +1022,7 @@ message Forked {
   reserved "key_prefix", "key_range";
   bytes database_id = 1;
   rtdb.data.v1.Cut at = 2;
-  // The Exact seal of an unplaced cut. A certified version cut uses birth.parent_certificate.
+  // The Exact seal of the cut.
   rtdb.data.v1.SealEvidence sealed = 3;
   rtdb.data.v1.ServingScope scope = 4;
   // The signed birth header carries the salted filter digest for a filtered fork.
@@ -1137,43 +1138,8 @@ message RestoreDone {
   RestoreCutEvidence cut_evidence = 5;
   // The committed marker's cut and its own Exact evidence for a cold rewind. A placed rewind uses the certificate instead.
   RestoreMarkerEvidence marker_evidence = 6;
-  // SHARD-v2 R60 S7: present only for a restore in place of a database of more than one shard, and absent, so the reply's
-  // bytes are unchanged, for a database of one shard.
-  // The cut C on home's version line and the time it reads at.
-  rtdb.data.v1.Cut cut = 7;
-  // The interval of the version line the restore undid and the owners with a write in it.
-  RestoreUndone undone = 8;
-  // Every cause of the one procedure that fixed the cut, in the order they joined it.
-  repeated RestoreCause cause = 9;
-  // The committed marker's physical home LSN. Present with the sharded cut and undone interval.
-  optional uint64 marker_home_lsn = 10;
-  // The full placed cut under the home Mark that follows the restore.
-  rtdb.data.v1.CutCertificate certificate = 11;
-}
-
-// The versions (after, through] of the line a restore in place undid, and the shards whose stream held one of them.
-message RestoreUndone {
-  uint64 after = 1;
-  uint64 through = 2;
-  repeated uint32 owners = 3;
-}
-
-// One cause of a restore in place of a database of shards.
-message RestoreCause {
-  oneof cause {
-    // The operator's restore to a system time.
-    sint64 restore_to_micros = 1;
-    // An owner declared lost while home survived.
-    RestoreOwnerLost owner_lost = 2;
-  }
-}
-
-// The lost owner, its lost and successor shard databases, and the frontier of the durable root the successor continues.
-message RestoreOwnerLost {
-  uint32 shard = 1;
-  bytes lost_database_id = 2;
-  bytes successor_database_id = 3;
-  uint64 durable_frontier = 4;
+  reserved 7 to 11;
+  reserved "cut", "undone", "cause", "marker_home_lsn", "certificate";
 }
 
 message RestoreMarkerEvidence {

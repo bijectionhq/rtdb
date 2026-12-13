@@ -21,7 +21,6 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/**/*.rs",
         "rust/crates/tx/src/**/*.rs",
         "rust/crates/fold-persisted/src/**/*.rs"
       ],
@@ -39,14 +38,6 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/shard_placement.rs"
-      ],
-      "require": {
-        "a Place refuses to move Home to any other shard (HP-2)": "PlacedRange::Home if shard == ShardId::HOME => continue,\\s*PlacedRange::Home => return Err\\(invalid\\(\"Home stays with home\"\\)\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/fold-persisted/src/catalog/pages/root.rs"
       ],
       "require": {
@@ -59,15 +50,6 @@
       ],
       "require": {
         "a minter writes the Home prefix or the exact row cell (HP-4)": "pub fn unit_prefix\\(self\\) -> u64 \\{\\s*match self \\{\\s*Self::Home => HOME_UNIT_PREFIX,\\s*Self::At\\(cell\\) => cell,"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/adapter-server/src/data/service.rs"
-      ],
-      "require": {
-        "Place publishes the prefix from the same authorized cell capture (HP-4)": "self\\.check\\(&admitted, call\\.database\\(\\), RefusalEffect::NotApplied\\)\\?;\\s*Ok\\(Response::new\\(place_reply\\(cell, owner_hint\\)\\)\\)",
-        "Place computes the advertised prefix before encoding the optional row cell (HP-4)": "let unit_prefix = verbs::advertises_home_unit_prefix\\(\\)\\.then\\(\\|\\| Cell::unit_prefix\\(cell\\)\\);\\s*let cell = match cell \\{\\s*Cell::Home => None,\\s*Cell::At\\(cell\\) => Some\\(cell\\),\\s*\\};\\s*proto::PlaceReply \\{ cell, owner_hint, unit_prefix \\}"
       }
     },
     {
@@ -105,10 +87,18 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/head_extension.rs"
+        "rust/crates/adapter-server/src/data/service.rs"
       ],
       "require": {
-        "a birth head inherits the Home anchors from its source image (HP-2)": "self\\.open_anchors\\(child, &self\\.checkpoint_anchors\\(parent\\)\\?\\.for_birth\\(\\)\\)"
+        "Place computes the advertised prefix before encoding the optional row cell (HP-4)": "fn place_reply\\(cell: Cell\\) -> proto::PlaceReply \\{\\s*let unit_prefix = verbs::advertises_home_unit_prefix\\(\\)\\.then\\(\\|\\| Cell::unit_prefix\\(cell\\)\\);\\s*let cell = match cell \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/service.rs"
+      ],
+      "require": {
+        "Place publishes the prefix from the same authorized cell capture (HP-4)": "let cell = run\\(&admitted, call\\.place_row\\(&table, &body\\.key\\), RefusalEffect::NotApplied\\)\\.await\\?\\.map_err\\(refused\\)\\?;\\s*self\\.check\\(&admitted, call\\.database\\(\\), RefusalEffect::NotApplied\\)\\?;\\s*Ok\\(Response::new\\(place_reply\\(cell\\)\\)\\)"
       }
     }
   ]

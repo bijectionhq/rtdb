@@ -19,14 +19,6 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/shard_placement.rs"
-      ],
-      "require": {
-        "changing a carrier place's owners invalidates old premises": "Arc::make_mut\\(\\&mut self\\.scopes\\)\\.displace_binding_premises\\(&changed_owners\\);\\s*self\\.ranges = next;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/typed/src/erase/binding.rs"
       ],
       "require": {
@@ -78,12 +70,10 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/unit_scope.rs",
-        "rust/crates/shard/src/shard_placement.rs"
+        "rust/crates/fold-persisted/src/history/unit_scope.rs"
       ],
       "require": {
-        "a carrier binding needs a positive premise and a marker at its place": "let unit = \\*self\\.binding_premises\\.by_point\\.get\\(point\\)\\?;\\s*self\\.is_marked\\(&unit\\.anchor\\(\\)\\.digest\\(\\)\\.0, carrier\\)\\.then_some\\(unit\\)",
-        "a closure deletes the positive binding premise in the same fold": "Arc::make_mut\\(\\&mut next\\.erased_units\\)\\.entry\\(\\*digest\\)\\.or_insert\\(at\\);\\s*Arc::make_mut\\(\\&mut next\\.scopes\\)\\.erase_binding\\(digest\\);"
+        "a carrier binding needs a positive premise and a marker at its place": "let unit = \\*self\\.binding_premises\\.by_point\\.get\\(point\\)\\?;\\s*self\\.is_marked\\(&unit\\.anchor\\(\\)\\.digest\\(\\)\\.0, carrier\\)\\.then_some\\(unit\\)"
       }
     },
     {
@@ -137,14 +127,6 @@
         "R97 reads the raw big-endian prefix from a unit id and rejects missing bytes": "fn unit_prefix_number\\(unit: &\\[u8\\]\\) -> Result<u64> \\{\\s*let prefix = unit\\.first_chunk::<8>\\(\\)\\.ok_or_else\\(unit_id_too_short\\)\\?;\\s*Ok\\(u64::from_be_bytes\\(\\*prefix\\)\\)",
         "R97 binds the raw prefix to the complete closure digest of the same unit": "Ok\\(Self::from_parts\\(unit_prefix_number\\(unit\\)\\?, UnitDigest::of\\(unit\\)\\)\\)",
         "the unit digest hashes the unit under its dedicated domain": "digest\\.update\\(b\\\"rtdb\\.erased-unit\\.v1\\\\0\\\"\\);\\s*digest\\.update\\(unit\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/shard_placement.rs"
-      ],
-      "require": {
-        "R97 resolves the anchor's cell at the decision cut": "pub fn unit_anchor_owner_at\\(&self, anchor: UnitAnchorKey, at: u64\\) -> Result<Owner> \\{\\s*self\\.owner_at\\(anchor\\.cell\\(\\), at\\)"
       }
     },
     {
@@ -257,33 +239,6 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/owner/reads/exact.rs"
-      ],
-      "require": {
-        "a replay of home's log folds each erase global into the shard's ledger at its version, as the live shard does": "state\\.fold_declared_placements\\(&tx\\)\\?;\\s*state\\.fold_erased_units\\(&tx,\\s*version\\.0\\)\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/owner/writer.rs"
-      ],
-      "require": {
-        "a shard applies an erase global to its ledger before any later version, in the durable head and every staged decision's metadata": "closed_by\\(tx\\.effects\\(\\)\\)\\.into_iter\\(\\)\\.map\\(\\|digest\\|\\s*digest\\.0\\)\\.collect\\(\\);\\s*self\\.close_units\\(&closed,\\s*global\\.version\\)\\?;",
-        "a shard's ledger folds through the pipeline's control fold, which updates the durable head and the staged metadata": "self\\.pipeline\\.fold_control\\(\\|meta\\| \\{\\s*let base = meta\\.close_units_base\\(digests\\);\\s*Ok\\(meta\\.head_codec\\(\\)\\.close_units\\(base, digests, at\\)\\)\\s*\\}\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/shard_placement.rs"
-      ],
-      "require": {
-        "a unit closed keeps its first version, so a record folded twice changes nothing": "Arc::make_mut\\(\\&mut next\\.erased_units\\)\\.entry\\(\\*digest\\)\\.or_insert\\(at\\);",
-        "the erased-unit ledger rests in the placement snapshot a root persists": "erased_units:\\s*self\\.erased_units\\.iter\\(\\)\\.map\\(\\|\\(digest,\\s*&version\\)\\|\\s*proto::ErasedUnitEntry\\s*\\{",
-        "a placement map holding an erased unit is not absent, so its root image carries it": "&&\\s*self\\.erased_units\\.is_empty\\(\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/fold-persisted/src/ledger/erase_ledger.rs"
       ],
       "require": {
@@ -325,8 +280,7 @@
       ],
       "require": {
         "the owed ledger entry carries the units the erase closed (R5b)": "versions:\\s*owed\\.versions\\(\\),\\s*units:\\s*owed\\.units\\(\\),",
-        "a family member reads every other chain ledger's masking mark afresh before it decides a write (R5b)": "pub\\(crate\\)\\s+async\\s+fn\\s+hold_family_closure\\(&mut\\s+self\\)\\s*->\\s*Result<\\(\\)>\\s*\\{[\\s\\S]*?self\\.refresh_ledgers_now\\(\\)\\.await\\?;\\s*self\\.resolve_family_erasures\\(\\)\\.await\\s*\\}",
-        "local member resolution uses ordered apply or a scoped derived erase and marks the result (R56 K12)": "pub\\s+async\\s+fn\\s+resolve_family_erasures\\(&mut\\s+self\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*if\\s+self\\.database\\.write_state\\.writer\\.is_none\\(\\)\\s*\\|\\|\\s*self\\.database\\.erasure_reader\\.current\\(\\)\\.unresolved\\(\\)\\.is_empty\\(\\)\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\);\\s*\\}(?:\\s*//[^\\n]*)*\\s*let\\s+sharded\\s*=\\s*self\\.database\\.is_sharded\\(\\);\\s*if\\s+!sharded\\s*&&\\s*self\\.database\\.options\\.shards\\.get\\(\\)\\s*>\\s*1\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\);\\s*\\}(?:\\s*//[^\\n]*)*\\s*if\\s+sharded\\s*&&\\s*!self\\.database\\.plane\\(\\)\\.scopes_erasure\\(self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\)\\)\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\);\\s*\\}\\s*self\\.finish_owed_erasure\\(\\)\\.await\\?;\\s*let\\s+resolved\\s*=\\s*async\\s*\\{\\s*for\\s+erase\\s+in\\s+self\\.database\\.erasure_reader\\.current\\(\\)\\.unresolved\\(\\)\\s*\\{\\s*let\\s+resolution\\s*=\\s*rtdb_tx::request::FamilyResolution\\s*\\{\\s*erase\\s*\\};\\s*let\\s+receipt\\s*=\\s*if\\s+sharded\\s*\\{\\s*self\\.database\\.plane\\(\\)\\.resolve_family\\(self\\.database,\\s*&resolution\\)\\.await\\?\\s*\\}\\s*else\\s*\\{\\s*Box::pin\\(self\\.database\\.writes\\(\\)\\.apply_resolution\\(&resolution\\)\\)\\.await\\?\\s*\\};\\s*self\\.database\\.discard_stages_closed_at\\(receipt\\.basis\\.position\\(\\)\\)\\.await\\?;\\s*self\\.database\\.erasure\\(\\)\\.ensure_owed_ledger_entry\\(receipt\\.basis\\.position\\(\\)\\)\\.await\\?;\\s*\\}\\s*self\\.refresh_ledgers_now\\(\\)\\.await\\?;"
+        "a family member reads every other chain ledger's masking mark afresh before it decides a write (R5b)": "pub\\(crate\\)\\s+async\\s+fn\\s+hold_family_closure\\(&mut\\s+self\\)\\s*->\\s*Result<\\(\\)>\\s*\\{[\\s\\S]*?self\\.refresh_ledgers_now\\(\\)\\.await\\?;\\s*self\\.resolve_family_erasures\\(\\)\\.await\\s*\\}"
       }
     },
     {
@@ -340,16 +294,6 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/owner/writer.rs"
-      ],
-      "require": {
-        "a shard writer's pipeline decides under the family closure it is built over, at home and at every other shard (R5b)": "let\\s+erasures\\s*=\\s*family\\.current\\(\\);\\s*pipeline\\.set_lineage_erasures\\(Arc::clone\\(&erasures\\)\\);\\s*Ok\\(Self\\s*\\{",
-        "a shard writer re-reads the family closure before a decision and sets its pipeline's lineage erasures to what it read (R5b)": "let\\s+erasures\\s*=\\s*self\\.family\\.fence\\(ancestors\\)\\.await\\?\\.for_write\\(\\);\\s*if\\s*!Arc::ptr_eq\\(&erasures,\\s*&self\\.erasures\\)\\s*\\{\\s*self\\.pipeline\\.set_lineage_erasures\\(Arc::clone\\(&erasures\\)\\);\\s*self\\.erasures\\s*=\\s*erasures;\\s*\\}",
-        "a shard writer's batch holds the family closure afresh before any attempt, and a failed hold answers every request (R5b)": "if\\s+let\\s+Err\\(error\\)\\s*=\\s*self\\.hold_family\\(\\)\\.await\\s*\\{\\s*return\\s+requests\\.iter\\(\\)\\.map\\(\\|_\\|\\s*Err\\(error\\.clone\\(\\)\\)\\)\\.collect\\(\\);\\s*\\}\\s*let\\s+mut\\s+readmissions\\s*=\\s*0;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/writer/src/pipeline/fresh.rs"
       ],
       "require": {
@@ -357,32 +301,6 @@
       },
       "forbid": {
         "a fresh confirmation never resolves a family erase before it serves (SHARD-v2 R52)": "resolve_family_erasures|require_family_resolved"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/owner/writer/cross.rs"
-      ],
-      "require": {
-        "a cross-shard coordinator holds the family closure before it decides, so a family-closed unit is a Refuse everywhere (R5b)": "async fn transact_cross_from\\([^\\n]*\\n\\s*self\\.hold_family\\(\\)\\.await\\?;[\\s\\S]*?self\\.cross_attempt\\(work, &parties, &mut alone\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/owner/family.rs"
-      ],
-      "require": {
-        "the family closure re-reads every other chain ledger's masking mark afresh from the object store, never through home (R5b)": "self\\.reader\\.refresh\\(&chain,\\s*self\\.limit,\\s*AncestorMarks::Fresh\\)\\.await"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/owner/runtime.rs"
-      ],
-      "require": {
-        "home's writer and every other shard's writer read the family closure over the database's erasure reader (R5b)": "let family = FamilyClosure::over\\(base\\.erasure_reader, base\\.domain_objects, database, base\\.erase_ledger_bytes\\);",
-        "the shard factory hands every writer it builds the database's family closure (R5b)": "family:\\s*Arc::clone\\(&self\\.family\\),",
-        "home's own writer is built over the database's family closure (R5b)": "family:\\s*Arc::clone\\(&family\\),\\s*\\}\\)\\?;"
       }
     },
     {
@@ -418,8 +336,7 @@
       ],
       "require": {
         "placement opens a binding address under its exact write grant": "(?s)let visibility = admitted\\.principal\\(\\)\\.decision_visibility\\(&body\\.database\\);\\s*let right = place_right\\(&table, &body\\.key, &visibility\\);\\s*let \\(call, _held\\) = match self\\.writer\\(&admitted, &body\\.database, None, right, WriterPurpose::Serving\\)",
-        "the binding mint address write exception is limited to the exact admitted key": "if \\*table == rtdb_typed::erase::binding::table\\(\\)\\s*&& let Some\\(\\(place, subject\\)\\) = rtdb_value::place::split_key\\(key\\)\\s*&& \\(1\\.\\.=rtdb_typed::model::MAX_KEY_BYTES\\)\\.contains\\(&place\\.len\\(\\)\\)\\s*&& subject\\.len\\(\\) == 32\\s*&& visibility\\.admits_write_label\\(place\\)\\s*\\{\\s*Right::Write\\s*\\} else \\{\\s*Right::Read",
-        "opening the minting cell reads only the captured catalog": "(?s)pub\\(crate\\) async fn place_row\\(.*?self\\.bound_scope\\(\\)\\.await\\?;\\s*let head = self\\.attachment\\(\\)\\.current_head\\(\\)\\.await\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;\\s*let \\(cell, owner\\) = rtdb_tx::typed::placer::place_row\\(head\\.state\\(\\), table, key\\)"
+        "the binding mint address write exception is limited to the exact admitted key": "if \\*table == rtdb_typed::erase::binding::table\\(\\)\\s*&& let Some\\(\\(place, subject\\)\\) = rtdb_value::place::split_key\\(key\\)\\s*&& \\(1\\.\\.=rtdb_typed::model::MAX_KEY_BYTES\\)\\.contains\\(&place\\.len\\(\\)\\)\\s*&& subject\\.len\\(\\) == 32\\s*&& visibility\\.admits_write_label\\(place\\)\\s*\\{\\s*Right::Write\\s*\\} else \\{\\s*Right::Read"
       }
     },
     {
@@ -430,6 +347,30 @@
       "require": {
         "a carrier-local binding consults an anchor only when its decoded owner is local": "let evidence = if placement\\.unit_anchor_shard_at\\(proposed\\.anchor\\(\\), before\\)\\? == coordinator \\{",
         "a binding at the numeric Home prefix needs Home anchor evidence for first attachment": "(?s)let owner = placement\\.owner_shard_at\\(Cell::At\\(cell\\), before\\)\\?;\\s*let anchor = placement\\.unit_anchor_shard_at\\(proposed\\.anchor\\(\\), before\\)\\?;.*?\\[owner, anchor, carrier_owner\\]"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/erasure.rs"
+      ],
+      "require": {
+        "local member resolution uses ordered apply or a scoped derived erase and marks the result (R56 K12)": "(?s)pub async fn resolve_family_erasures\\(&mut self\\).*?self\\.finish_owed_erasure\\(\\)\\.await\\?;.*?Box::pin\\(self\\.database\\.writes\\(\\)\\.apply_resolution\\(&resolution\\)\\)\\.await\\?;.*?self\\.database\\.discard_stages_closed_at\\(receipt\\.basis\\.position\\(\\)\\)\\.await\\?;.*?ensure_owed_ledger_entry\\(receipt\\.basis\\.position\\(\\)\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/adapter.rs"
+      ],
+      "require": {
+        "opening the minting cell reads only the captured catalog": "(?s)pub\\(crate\\) async fn place_row\\(.*?self\\.bound_scope\\(\\)\\.await\\?;\\s*let head = self\\.attachment\\(\\)\\.current_head\\(\\)\\.await\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;\\s*let cell = rtdb_tx::typed::placer::place_row\\(head\\.state\\(\\), table, key\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/db_writer.rs"
+      ],
+      "require": {
+        "a closure deletes the positive binding premise in the same fold": "meta\\.discard_binding_premises\\(crate::erased_units::closed_by\\(effects\\)\\.into_iter\\(\\).map\\(\\|digest\\| digest\\.0\\)\\);"
       }
     }
   ]

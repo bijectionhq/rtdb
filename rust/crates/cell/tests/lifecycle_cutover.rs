@@ -159,11 +159,7 @@ impl HeadAuthority for FakeHeads {
                         },
                         sealed_restore: Vec::new(),
                     }),
-                    cut: None,
-                    undone: None,
-                    cause: Vec::new(),
                     marker_home_lsn: None,
-                    certificate: None,
                 };
                 self.restores.lock().insert((db, retry_digest), (kept, receipt));
             }
@@ -213,7 +209,6 @@ impl HeadAuthority for FakeHeads {
 
     async fn append_history_window(&self, _db: Db, _window: Duration) -> Result<u64> { Ok(1) }
     async fn edit_census_register(&self, _db: Db, _declaration: CensusRegister) -> Result<()> { Ok(()) }
-    async fn restore_shards(&self, _: Db, _: Version, _: [u8; 32], _: Option<u64>) -> Result<Option<(u64, rtdb_shard::RestoredShards)>> { Ok(None) }
     async fn restore_points(&self, _db: Db) -> Result<RestorePoints> {
         Ok(RestorePoints {
             readable_floor: ReadableFloor { system_time_micros: 0, history_window_secs: 60 },
@@ -920,7 +915,6 @@ struct RecordingPoolWork {
     purged: Mutex<BTreeSet<u64>>,
     purge_unreadable: Mutex<bool>,
     scope_left: Mutex<Option<rtdb_cell::due_runner::node_executor::ScopeJobLeft>>,
-    scope_debt: Mutex<std::collections::VecDeque<rtdb_shard::CompactionDebt>>,
     /// Whether staging of the erase's family still holds an erased unit or an unretired payload key (SHARD-v2 R53).
     staging_held: Mutex<bool>,
 }
@@ -991,111 +985,32 @@ impl rtdb_cell::due_runner::PoolDueWork for RecordingPoolWork {
         self.ops.lock().push(format!("hold_fence_close:{}", Db(issuer.0)));
         Ok(self.scope_left.lock().take().unwrap_or(rtdb_cell::due_runner::node_executor::ScopeJobLeft::Nothing))
     }
-    async fn scope_freeze_debt(&self, _issuer: Db, _due: &rtdb_cell::due::PlacedScopeJobDue) -> Result<rtdb_shard::FreezeDebt> {
-        Ok(rtdb_shard::FreezeDebt::DueAt(rtdb_value::timestamp::Timestamp(0)))
-    }
     async fn scope_now(&self, _issuer: Db) -> Result<rtdb_value::timestamp::Timestamp> {
         Ok(rtdb_value::timestamp::Timestamp(0))
-    }
-    async fn scope_purge_ready(&self, _issuer: Db, due: &rtdb_cell::due::PlacedScopeJobDue) -> Result<bool> {
-        if *self.purge_unreadable.lock() {
-            return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "The receipt source could not be opened"));
-        }
-        Ok(due.job != rtdb_cell::due::OwedScope::Compaction || self.purged.lock().contains(&due.erase))
-    }
-    async fn scope_compaction_debt(&self, _issuer: Db, _due: &rtdb_cell::due::PlacedScopeJobDue) -> Result<rtdb_shard::CompactionDebt> {
-        Ok(self.scope_debt.lock().pop_front().unwrap_or(rtdb_shard::CompactionDebt::Owed))
-    }
-    async fn scope_job(&self, issuer: Db, due: &rtdb_cell::due::PlacedScopeJobDue) -> Result<rtdb_cell::due_runner::node_executor::ScopeJobLeft> {
-        self.ops.lock().push(format!("scope_job:{issuer}:{:?}:{}", due.job, due.erase));
-        Ok(self.scope_left.lock().take().unwrap_or(rtdb_cell::due_runner::node_executor::ScopeJobLeft::Nothing))
     }
 }
 
 #[tokio::test]
-async fn an_erase_follow_up_fires_at_a_cold_owner_and_a_replayed_one_wakes_nothing() {
-    use rtdb_cell::due::{AfterErase, DuePurpose, DueTarget, OwedAfterErase};
+async fn a_router_retirement_wakes_its_cold_issuer_once() {
+    use rtdb_cell::due::{AfterErase, DuePurpose};
     use rtdb_cell::due_runner::FireOutcome;
 
     let (_records, heads, _acts, work, _executor, runner) = due_harness();
     let db = Db(Uuid::from_u128(706));
     heads.insert_live(db, 2, 10, 1);
 
-    // The pool-level erase job wakes no database: an erase's router and kept-total follow-ups are dues of their own.
     assert_eq!(runner.fire_purpose(db, &DuePurpose::Erase { due_at_micros: None }).await.unwrap(), FireOutcome::Done);
     assert!(heads.wakes.lock().is_empty());
 
-    let after = AfterErase {
-        position: 4, owed: OwedAfterErase::KeptTotals, owner: DueTarget::Shard(rtdb_format::log_record::shard::ShardId(2)),
-        placed: 3, database: Uuid::from_u128(707),
-    };
-    assert_eq!(runner.fire_purpose(db, &DuePurpose::AfterErase(after)).await.unwrap(), FireOutcome::Done);
-    assert_eq!(*heads.wakes.lock(), vec![db], "the follow-up's own due wakes its cold owner");
+    let purpose = DuePurpose::AfterErase(AfterErase::router_retirement(db.0, 4));
+    assert_eq!(runner.fire_purpose(db, &purpose).await.unwrap(), FireOutcome::Done);
+    assert_eq!(*heads.wakes.lock(), vec![db]);
     assert_eq!(work.ops.lock().iter().filter(|op| op.starts_with("after_erase:")).count(), 1);
 
     heads.wakes.lock().clear();
-    assert_eq!(runner.fire_purpose(db, &DuePurpose::AfterErase(after)).await.unwrap(), FireOutcome::Done);
-    assert!(heads.wakes.lock().is_empty(), "a replayed follow-up whose witness is recorded wakes nothing");
-    assert_eq!(work.ops.lock().iter().filter(|op| op.starts_with("after_erase:")).count(), 1, "and runs nothing");
-
-    let unsharded = AfterErase { owner: DueTarget::Unsharded, placed: 0, owed: OwedAfterErase::RouterRetirement, database: db.0, ..after };
-    assert_eq!(runner.fire_purpose(db, &DuePurpose::AfterErase(unsharded)).await.unwrap(), FireOutcome::Done, "N = 1 fires the same due at home");
-    assert_eq!(work.ops.lock().iter().filter(|op| op.starts_with("after_erase:")).count(), 2);
-}
-
-/// SHARD-v2 §5.1 R56 (unrun): a scoped-erase job is a due of the issuer that reaches its owner's writer, waking a cold database for
-/// it as every due that reaches a writer does; a compaction waits, before anything is woken, for the purge receipt of the erase it
-/// follows; a job with work left asks again at the instant it comes due, or at the ceiling where it has none.
-#[tokio::test]
-async fn a_scoped_erase_job_fires_at_its_owner_and_a_compaction_waits_for_its_erase_s_purge_receipt() {
-    use rtdb_cell::due::{DuePurpose, PlacedScopeJobDue, ScopeJobDue};
-    use rtdb_cell::due_runner::{FireOutcome, node_executor::ScopeJobLeft};
-    use rtdb_format::log_record::shard::ShardId;
-
-    let (_records, heads, _acts, work, _executor, runner) = due_harness();
-    let db = Db(Uuid::from_u128(716));
-    heads.insert_live(db, 2, 10, 1);
-
-    let compaction = PlacedScopeJobDue::compaction(ShardId(2), Uuid::from_u128(717), 9);
-    let purpose = DuePurpose::ScopeJob { due: ScopeJobDue::Placed(compaction), at_micros: 0 };
-    assert_eq!(runner.fire_purpose(db, &purpose).await.unwrap(), FireOutcome::NotYet);
-    *work.purge_unreadable.lock() = true;
-    assert_eq!(runner.fire_purpose(db, &purpose).await.unwrap(), FireOutcome::NotYet);
-    *work.purge_unreadable.lock() = false;
-    assert!(heads.wakes.lock().is_empty());
-    assert!(work.ops.lock().iter().all(|op| !op.starts_with("scope_job:")));
-
-    use rtdb_shard::CompactionDebt;
-    work.purged.lock().insert(9);
-    work.scope_debt.lock().extend([CompactionDebt::Owed, CompactionDebt::Reroot, CompactionDebt::Clean]);
-    assert_eq!(runner.fire_purpose(db, &purpose).await.unwrap(), FireOutcome::NotYet);
     assert_eq!(runner.fire_purpose(db, &purpose).await.unwrap(), FireOutcome::Done);
-    assert_eq!(*heads.wakes.lock(), vec![db]);
-    assert_eq!(work.ops.lock().iter().filter(|op| op.starts_with("scope_job:")).count(), 1);
-
-    let freeze = PlacedScopeJobDue::freeze_clear(ShardId(2), Uuid::from_u128(717));
-    *work.scope_left.lock() = Some(ScopeJobLeft::Until(7_000_500));
-    assert_eq!(runner.fire_purpose(db, &DuePurpose::ScopeJob { due: ScopeJobDue::Placed(freeze), at_micros: 0 }).await.unwrap(), FireOutcome::Later { at: 7_001 },
-        "a freeze still standing asks again when it passes the bound, paced to the millisecond");
-    *work.scope_left.lock() = Some(ScopeJobLeft::Waiting);
-    let pending = PlacedScopeJobDue::freeze_clear(ShardId::HOME, db.0);
-    assert_eq!(runner.fire_purpose(db, &DuePurpose::ScopeJob { due: ScopeJobDue::Placed(pending), at_micros: 0 }).await.unwrap(), FireOutcome::NotYet,
-        "a job with work left and no instant of its own waits");
-}
-
-#[tokio::test]
-async fn a_live_remote_scope_owner_revisits_instead_of_settling_the_claim() {
-    use rtdb_cell::{due::{DuePurpose, PlacedScopeJobDue, ScopeJobDue}, due_runner::{FireOutcome, node_executor::ScopeJobLeft}};
-    use rtdb_format::log_record::shard::ShardId;
-
-    let (_records, heads, _acts, work, _executor, runner) = due_harness();
-    let db = Db(Uuid::from_u128(718));
-    heads.insert_live(db, 2, 10, 1);
-    let due = PlacedScopeJobDue::freeze_clear(ShardId(2), Uuid::from_u128(719));
-    *work.scope_left.lock() = Some(ScopeJobLeft::Elsewhere);
-    assert_eq!(runner.fire_purpose(db, &DuePurpose::ScopeJob { due: ScopeJobDue::Placed(due), at_micros: 0 }).await.unwrap(),
-        FireOutcome::Later { at: 5_000 });
-    assert_eq!(*heads.wakes.lock(), vec![db]);
+    assert!(heads.wakes.lock().is_empty());
+    assert_eq!(work.ops.lock().iter().filter(|op| op.starts_with("after_erase:")).count(), 1);
 }
 
 #[tokio::test]
@@ -1104,7 +1019,7 @@ async fn hold_close_wakes_only_its_issuer_and_retries_without_placed_due_dispatc
     use rtdb_cell::due_runner::{FireOutcome, node_executor::ScopeJobLeft};
 
     let registers = rtdb_cell::registers::Registers::in_memory();
-    let (_records, heads, _acts, work, _executor, runner) = due_harness_with_extension(registers, None);
+    let (_records, heads, _acts, work, _executor, runner) = due_harness_on(registers);
     let issuer = Db(Uuid::from_u128(720));
     let sibling = Db(Uuid::from_u128(721));
     heads.insert_live(issuer, 2, 10, 1);
@@ -1202,13 +1117,6 @@ type DueHarness = (
 fn due_harness() -> DueHarness { due_harness_on(rtdb_cell::registers::Registers::in_memory()) }
 
 fn due_harness_on(registers: rtdb_cell::registers::Registers) -> DueHarness {
-    due_harness_with_extension(registers, Some(&rtdb_cell::due_runner::PlacedScopeJobs))
-}
-
-fn due_harness_with_extension(
-    registers: rtdb_cell::registers::Registers,
-    extension: Option<&'static dyn rtdb_cell::due_runner::DueExtension>,
-) -> DueHarness {
     let records = registers.control_records();
     let heads = Arc::new(FakeHeads::default());
     let acts = Arc::new(LifecycleActs::new(
@@ -1222,7 +1130,6 @@ fn due_harness_with_extension(
     ));
     let work = Arc::new(RecordingPoolWork::default());
     let executor = Arc::new(rtdb_cell::due_runner::NodeDueExecutor::new(rtdb_cell::due_runner::NodeDueParts {
-        extension,
         cell: Cell::new("c1"),
         pool: Pool::new("p1"),
         acts: acts.clone(),

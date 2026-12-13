@@ -36,8 +36,8 @@ impl TransactionRecord {
             commit_ts: Some(tx.commit_ts.0),
             request: Some(request.as_bytes().to_vec()),
             adapter_frame: tx.adapter_frame.clone(),
-            text_erase: tx.text_erase().map(super::entry::owner_section).transpose()?,
-            row_addresses: tx.row_addresses().map(super::entry::owner_section).transpose()?,
+            text_erase: None,
+            row_addresses: None,
             authority: None,
         };
         Ok(Bytes::from(with_extension(&tx.receipt, message.encode_to_vec())))
@@ -48,6 +48,12 @@ impl TransactionRecord {
     pub fn decode(bytes: &[u8], facts: &dyn RecordFacts) -> Result<Self> {
         let (extension, bytes) = split_extension(bytes, facts)?;
         let message: proto::TransactionRecord = family::decode(bytes)?;
+        use proto::effect::Kind;
+        if message.text_erase.is_some() || message.row_addresses.is_some()
+            || message.effects.iter().any(|effect| matches!(effect.kind, Some(Kind::Anchor(_) | Kind::Marker(_) | Kind::Closure(_))))
+        {
+            return Err(rtdb_format::log_record::extension_unsupported());
+        }
         if message.authority.is_some() {
             return Err(invalid_record());
         }
@@ -72,7 +78,7 @@ impl TransactionRecord {
             request: Some(CanonicalRequest(required(message.request, "a record's canonical request")?)),
             adapter_frame: message.adapter_frame,
             receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None,
-            appended: super::entry::MetadataSections::of_owner_share(message.text_erase, message.row_addresses)?,
+            appended: None,
         };
         tx.validate_admission()?;
         Ok(Self::Tx(tx))
@@ -1110,58 +1116,7 @@ mod tests {
         assert_eq!(refused.code, crate::errors::KEPT_EVENT_FORGED);
     }
 
-    #[test]
-    fn anchor_attempt_ordinal_pairs_with_entries_and_carried_transactions_without_changing_the_payload() {
-        use rtdb_fold_persisted::history::{AnchorAttempt, AnchorAttempts, AnchorChange, DbHead};
-        use rtdb_format::log_record::shard::FreezeAttempt;
-        use rtdb_format::log_record::shard::ShardId;
 
-        let unit = UnitAnchorKey::from_parts(17, UnitDigest([17; 32]));
-        let plan = [22; 32];
-        let attempt = FreezeAttempt { coordinator: ShardId(1), epoch: 2, h: 3 };
-        let erasing = |attempt| AnchorChange::Erasing { plan, since_micros: 30, attempt };
-        let tx = |attempt| record(vec![
-            Effect::Anchor { unit, change: AnchorChange::Register { place: Place::Home } },
-            Effect::Anchor { unit, change: erasing(attempt) },
-        ], Metadata::default());
-        let qualified = TransactionRecord::Tx(tx(AnchorAttempt::Known(attempt)));
-        let old = TransactionRecord::Tx(tx(AnchorAttempt::Unqualified));
-        assert_eq!(qualified.encode().unwrap(), old.encode().unwrap());
-        let entry = qualified.entry(&Default::default()).unwrap();
-        assert_eq!(entry.decode_section::<AnchorAttempts>().unwrap().unwrap().0,
-            std::collections::BTreeMap::from([(1, Some(attempt))]));
-        let Some(TransactionRecord::Tx(decoded)) = TransactionRecord::from_entry(&entry, &rtdb_format::log_record::AlignedRecordFacts).unwrap() else { panic!("a transaction entry") };
-        assert_eq!(decoded.effects(), tx(AnchorAttempt::Known(attempt)).effects());
-
-        let inventory = rtdb_fold_persisted::catalog::roots::base_inventory();
-        let initial = DbHead::genesis([7; 16]);
-        let admission = initial.admitted_schemas().lazy_admissions(&inventory).unwrap().unwrap();
-        let admitted = initial.admit_schemas(admission, &inventory).unwrap();
-        assert!(decoded.check_anchor_attempts(&admitted).is_ok());
-        let TransactionRecord::Tx(missing) = old;
-        assert!(missing.check_anchor_attempts(&initial).is_ok());
-        assert_eq!(missing.check_anchor_attempts(&admitted).unwrap_err().code, crate::errors::ENTRY_METADATA);
-
-        let carried = qualified.carried_payload().unwrap();
-        let TransactionRecord::Tx(transaction) = crate::log_entry::share_transaction(carried.as_ref(), &rtdb_format::log_record::AlignedRecordFacts).unwrap();
-        assert_eq!(transaction.effects(), tx(AnchorAttempt::Known(attempt)).effects());
-    }
-
-    /// SHARD-v2 R51: an owner's share carries its text-erase corrections in the encoded record, additively: a share without
-    /// them encodes as before, and a decoded one restores the section the owner's apply settles once. GUESSED fixture (unrun):
-    /// `record` is decided at a version above 0.
-    #[test]
-    fn an_owner_share_carries_its_text_erase_corrections_through_the_encoding() {
-        let mut share = record(Vec::new(), Metadata::default());
-        let cut = rtdb_value::coord::TimedCut { basis: share.receipt.basis, system_time: share.receipt.system_time };
-        let TransactionRecord::Tx(plain) = TransactionRecord::decode(&TransactionRecord::Tx(share.clone()).encode().unwrap(), &rtdb_format::log_record::AlignedRecordFacts).unwrap();
-        assert!(plain.text_erase().is_none(), "a share without corrections decodes with none");
-
-        let evidence = rtdb_fold_persisted::sections::TextEraseCorrections::new(cut, Default::default()).unwrap();
-        share.appended = Some(crate::transact::MetadataSections::of_owner_share(Some(crate::transact::entry::owner_section(&evidence).unwrap()), None).unwrap().unwrap());
-        let TransactionRecord::Tx(decoded) = TransactionRecord::decode(&TransactionRecord::Tx(share).encode().unwrap(), &rtdb_format::log_record::AlignedRecordFacts).unwrap();
-        assert_eq!(decoded.text_erase().map(|section| section.cut()), Some(cut), "the owner's section survives the encoding");
-    }
 
     /// SHARD-v2 R61 (unrun; fixture guessed): an owner's share carries the row addresses of its events, each with the writer receipt
     /// its coordinator signed over the whole decision, in the encoded record, additively: a share without them decodes with none.
@@ -1182,5 +1137,22 @@ mod tests {
         let TransactionRecord::Tx(decoded) = crate::log_entry::share_transaction(carried.as_ref(), &rtdb_format::log_record::AlignedRecordFacts).unwrap();
         assert_eq!(decoded.row_addresses(), Some(&addresses), "the signed receipts survive the encoding and the copy");
         assert!(decoded.text_erase().is_none());
+    }
+}
+
+#[cfg(test)]
+mod retired_wire {
+    use super::*;
+
+    #[test]
+    fn a_frozen_placed_effect_is_refused_before_replay() {
+        let wire = proto::TransactionRecord {
+            effects: vec![proto::Effect { kind: Some(proto::effect::Kind::Anchor(Default::default())) }],
+            ..Default::default()
+        };
+        let refused = TransactionRecord::decode(
+            &wire.encode_to_vec(), &rtdb_format::log_record::AlignedRecordFacts,
+        ).err().unwrap();
+        assert_eq!(refused.code, rtdb_format::errors::RECORD_EXTENSION_UNSUPPORTED);
     }
 }

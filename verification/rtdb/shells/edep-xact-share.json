@@ -13,30 +13,6 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/xacts.rs"
-      ],
-      "require": {
-        "R123 Home puts the committed share sections on the holder terminal": "CopyKind::Xact \\{ share: share\\.payload\\.clone\\(\\), sections: share\\.sections\\.clone\\(\\) \\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard-proof/src/record/operation.rs"
-      ],
-      "require": {
-        "R123 the terminal and coordinator use logical Xact v to fold": "Self::Copy \\{ v, kind: CopyKind::Xact \\{ share, sections \\} \\} if !share\\.is_empty\\(\\) => Some\\(\\(\\*v, TransactionPayloadRef \\{ payload: share, sections \\}\\)\\),\\s*Self::Xact \\{ v, outcome: XactOutcome::Commit, coordinator, writes, \\.\\. \\} => writes\\.iter\\(\\)\\s*\\.find\\(\\|share\\| share\\.shard == \\*coordinator && !share\\.payload\\.is_empty\\(\\)\\)\\s*\\.map\\(\\|share\\| \\(\\*v, share\\.as_ref\\(\\)\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard-proof/src/record/wire/shard.rs"
-      ],
-      "forbid": {
-        "R123 Held has no erasure dependency field": "pub\\(super\\) struct Held \\{[^}]*\\bedep\\w*\\s*:"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/fold-persisted/src/catalog/roots.rs"
       ],
       "require": {

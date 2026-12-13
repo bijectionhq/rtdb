@@ -52,7 +52,7 @@
         "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
-        "a genesis frame is sealed under home's aligned coordinates": "let\\s+coordinates\\s+=\\s+stream\\.require_aligned\\(\\)\\?;[\\s\\S]*?let\\s+header\\s+=\\s+successor\\.map_or\\(HeaderInput::Genesis \\{ birth, filter \\}, HeaderInput::SuccessorGenesis\\);\\s*let\\s+frame\\s+=\\s+self\\.frame\\(lsn,\\s+coordinates,\\s+entry\\.epoch,\\s+\\&body\\.encode\\(\\)\\?,\\s+true,\\s+false,\\s+header\\)\\.await\\?;"
+        "every genesis (created, forked or empty-loss) is sealed at offset 0, the birth address its filter is staged at, but a birth forked at an unfiltered point whose line its birth root places above its log position: a lost home's successor at F′ (SHARD-v2 R60 RV2), a fork child of a database of shards above its birth cap (R60 P1 §4)": "let\\s+placed_at_point\\s+=\\s+birth\\.forked\\(\\)\\.is_some_and\\(\\|fork\\|\\s+fork\\.point\\(\\)\\.is_some_and\\(\\|point\\|\\s+point\\.filter\\.is_none\\(\\)\\)\\);\\s+let\\s+version\\s+=\\s+coordinates\\.version\\(lsn\\)\\?\\.0;\\s+let\\s+at_birth\\s+=\\s+version\\s+==\\s+lsn\\.0\\s+\\|\\|\\s+\\(placed_at_point\\s+\\&\\&\\s+version\\s+>\\s+lsn\\.0\\);\\s+if\\s+!matches!\\(entry\\.record,\\s+Record::Beacon\\)[\\s\\S]*?checked_add\\(1\\)\\s+!=\\s+Some\\(lsn\\.0\\)\\)\\)\\s+\\|\\|\\s+!at_birth\\s+\\{\\s+return\\s+Err\\(invalid_genesis\\(\\)\\);\\s+\\}"
       }
     },
     {
@@ -60,15 +60,7 @@
         "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
-        "every genesis (created, forked or empty-loss) is sealed at offset 0, the birth address its filter is staged at, but a birth forked at an unfiltered point whose line its birth root places above its log position: a lost home's successor at F′ (SHARD-v2 R60 RV2), a fork child of a database of shards above its birth cap (R60 P1 §4)": "let\\s+placed_at_point\\s+=\\s+birth\\.forked\\(\\)\\.is_some_and\\(\\|fork\\|\\s+fork\\.point\\(\\)\\.is_some_and\\(\\|point\\|\\s+point\\.filter\\.is_none\\(\\)\\)\\);\\s+let\\s+version\\s+=\\s+coordinates\\.version\\(lsn\\)\\?\\.0;\\s+let\\s+at_birth\\s+=\\s+version\\s+==\\s+lsn\\.0\\s+\\|\\|\\s+\\(placed_at_point\\s+\\&\\&\\s+version\\s+>\\s+lsn\\.0\\);\\s+if\\s+!matches!\\(entry\\.record,\\s+Record::Beacon\\)[\\s\\S]*?checked_add\\(1\\)\\s+!=\\s+Some\\(lsn\\.0\\)\\)\\)\\s+\\|\\|\\s+!at_birth\\s+\\{\\s+return\\s+Err\\(invalid_genesis\\(\\)\\);\\s+\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/write/appender.rs"
-      ],
-      "require": {
-        "the placed appender binds the same coordinates in its address and signed header": "let\\s+address\\s+=\\s+coordinates\\.address\\(at\\)\\?;[\\s\\S]*?let\\s+placed\\s+=\\s+PlacedFrameHeader\\s+\\{\\s+segment,\\s+digest,\\s+coordinates,\\s+time,\\s+commitment,\\s+placed\\s+\\};[\\s\\S]*?FrameHeader::decode\\(\\&placed\\.encode\\(\\)\\?\\)[\\s\\S]*?log\\.seal_prepared\\(at,\\s+address,\\s+plain,\\s+masks,\\s+SealHeader::Continuing\\(\\&encode\\)\\)\\.await\\?[\\s\\S]*?log\\.seal_prepared\\(at,\\s+address,\\s+plain,\\s+masks,\\s+SealHeader::Restored\\s+\\{\\s+fields,\\s+encode:\\s+\\&encode\\s+\\}\\)\\.await\\?"
+        "a genesis frame is sealed under home's aligned coordinates": "(?s)impl RecordLog for SegmentLog \\{.*?async fn encode_genesis\\(.*?let coordinates = stream\\.require_aligned\\(\\)\\?;.*?let header = HeaderInput::Genesis \\{ birth, filter \\};\\s*let frame = self\\.frame\\(lsn, coordinates, entry\\.epoch, &body\\.encode\\(\\)\\?, true, false, header\\)\\.await\\?;"
       }
     }
   ]

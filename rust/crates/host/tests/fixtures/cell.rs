@@ -721,7 +721,7 @@ pub fn node(
         Arc::clone(&acts),
     ));
     #[cfg(feature = "hosted")]
-    let extension = rtdb_host::database_runtime::install().due_handler();
+    let extension = None;
     #[cfg(not(feature = "hosted"))]
     let extension = None;
     let executor = Arc::new(NodeDueExecutor::new(NodeDueParts {

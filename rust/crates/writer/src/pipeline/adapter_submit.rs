@@ -37,9 +37,9 @@ impl super::WriterCore {
     /// Called by the writer before receipt lookup, retry joining or allocating a position.
     pub(super) fn require_speculative_basis(&self, basis: Option<SpeculativeGeneration>) -> Result<()> {
         if let Some(basis) = basis
-            && (self.is_sharded() || !self.write_state.writer.as_ref().is_some_and(|writer| {
+            && !self.write_state.writer.as_ref().is_some_and(|writer| {
                 !writer.recovering && writer.pipeline.generation() == basis
-            }))
+            })
         {
             return Err(generation_ended());
         }
@@ -258,7 +258,7 @@ impl super::erasure::ErasureView<'_> {
             erase_backlog: self.database.options.erase_backlog,
             erase_inflight: self.database.options.erase_inflight,
             masking_marks: self.database.options.masking_marks.clone(),
-            retirement_due: if self.database.options.reclaim.retires_erase_ledger() && !self.database.is_sharded() {
+            retirement_due: if self.database.options.reclaim.retires_erase_ledger() {
                 self.database.options.due_reporter.clone()
             } else {
                 None

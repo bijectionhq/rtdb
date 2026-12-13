@@ -134,19 +134,19 @@ enum ErrorKind {
   ERROR_KIND_UNSUPPORTED_BEHIND_SCHEMA = 95;
   // The write lands a row already expired at its commit time. Nothing was applied, and the same write is refused again.
   ERROR_KIND_CONFLICT_EXPIRED = 96;
-  // Home refused a shard's call: the shard's or home's epoch is no longer current. Nothing was applied.
-  ERROR_KIND_CONFLICT_SHARD_STALE = 97;
+  reserved 97;
+  reserved "ERROR_KIND_CONFLICT_SHARD_STALE";
   // Home refused a shard's batch that missed its admission deadline. Nothing was applied.
   ERROR_KIND_CONFLICT_SHARD_LATE = 98;
-  // Home refused a home-only transaction whose anchor another shard owns. Nothing was applied.
-  ERROR_KIND_CONFLICT_SHARD_ANCHOR_ELSEWHERE = 99;
+  reserved 99;
+  reserved "ERROR_KIND_CONFLICT_SHARD_ANCHOR_ELSEWHERE";
   // The answering node does not own what the request names; the caller asks the owner.
   ERROR_KIND_FORBIDDEN_NOT_OWNER = 100;
   // A shard writer refused a request whose place another shard or seat epoch owns now. Nothing was applied; the refusal
   // carries the placement the caller resends by, once.
   ERROR_KIND_CONFLICT_SHARD_MOVED = 101;
   ERROR_KIND_CONFLICT_GLOBAL_CHANGED = 102;
-  // 103-119 are reserved for the SHARD session.
+  reserved 103 to 119;
   // The batch arms a row deadline on a row absent at its commit time (never put, removed, or expired). Nothing was
   // applied, and the same batch is refused again.
   ERROR_KIND_CONFLICT_ROW_ABSENT = 120;

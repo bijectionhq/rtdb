@@ -273,9 +273,6 @@ impl Residency {
             cell: seats.cell().clone(), pool: seats.pool().clone(), registers: seats.registers().clone(),
             log: seats.pool_log().clone(), opener: databases.opener().clone(), max_followed: options.admission.max_followed,
             unprovisioned_access: options.unprovisioned_access,
-            // A node's route to home is attached once its process built it ([`PoolReads::attach_home`]): it dials as a member that
-            // names no shard, which home serves the follower calls alone.
-            home: None,
         });
         Self {
             me, monotonic, acts, seats, presence, standing, databases, jobs, attachments, reads,
@@ -613,9 +610,8 @@ impl Residency {
                 Some(Evidence::Applied { .. } | Evidence::Validated { .. }) => {
                     let cancellation = seat.bind_maintenance()?;
                     seat.writer().flush().await?;
-                    let through = receipt.basis.version();
                     let owed = self.jobs.retire_index_stage(db.0, seat.writer(), &expiry.table.table_ref(), &cancellation,
-                        |owner, table| mover.retire_at_seat(db, owner, through, table)).await?;
+                        |_, _| async { Err(Anomaly::from_code(crate::errors::EXTENSION_UNSUPPORTED, "The maintenance work requires its runtime extension")) }).await?;
                     if cancellation.is_cancelled() { return Err(not_held()); }
                     Ok(owed)
                 }
@@ -637,10 +633,9 @@ impl Residency {
             crate::due::ScopeJobDue::HoldFenceClose(_) => {
                 crate::due_runner::node_executor::close_issued_hold_fences(seat.writer()).await
             }
-            crate::due::ScopeJobDue::Placed(due) => {
-                let opener = self.databases.opener();
-                crate::due_runner::scope_ground::run(seat.writer(), opener, hold.db_id.uuid(), due).await
-            }
+            crate::due::ScopeJobDue::Placed(_) => Err(Anomaly::from_code(
+                crate::errors::EXTENSION_UNSUPPORTED, "The due work requires its runtime extension",
+            )),
         }
     }
 
@@ -794,9 +789,7 @@ impl Residency {
         let Some(tenancy) = self.acts.residency().get(db) else { return Ok(()); };
         let _turn = tenancy.lock_turn().await;
         let home = serving.writer().job_root().await?;
-        let mut owners = serving.writer().owner_job_roots().await?;
-        owners.sort_unstable_by_key(|root| root.owner());
-        let inputs = JobInputs { home, owners, appended };
+        let inputs = JobInputs { home, owners: Vec::new(), appended };
         {
             let holdings = self.holdings.lock();
             let Some(current) = holdings.get(&db_id).filter(|tenancy| Arc::ptr_eq(&tenancy.serving, &serving)) else {

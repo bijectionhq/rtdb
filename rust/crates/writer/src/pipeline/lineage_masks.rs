@@ -75,11 +75,6 @@ impl WriterCore {
         let erases = self.unapplied_lineage_masks(&ledgers);
         if !erases.is_empty() {
             let masks = self.erasure_reader.current();
-            if self.is_sharded() {
-                let subjects = self.lineage_text_subjects(&self.head().meta, &erases).await?;
-                self.plane().lineage_mask(self, erases, &masks, subjects).await?;
-                return Ok(true);
-            }
             use rtdb_fold_persisted::sections::{CensusSnapshot, LineageMask, PersistedCensus, TextEraseCorrections};
             use rtdb_format::log_record::shard::ShardId;
             use rtdb_value::schema::{Framed, Schema};

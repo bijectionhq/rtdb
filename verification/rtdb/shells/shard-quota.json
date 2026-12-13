@@ -12,44 +12,6 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/owner/writer.rs"
-      ],
-      "require": {
-        "a batch holds its spend of U in its owner's block before any of it is admitted (SHARD-v2 R59)": "if\\s+let\\s+Err\\(error\\)\\s+=\\s+self\\.hold_quota_for\\(requests\\.iter\\(\\)\\.map\\(\\|ready\\|\\s+&\\*ready\\.transact\\)\\)\\.await\\s+\\{",
-        "only a system Xact, which moves the block itself, is admitted outside it (SHARD-v2 R59)": "if\\s+system::is_system\\(request\\)\\s+\\{\\s+return\\s+self\\.unpublished\\.admit_system\\("
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/owner/writer/system.rs"
-      ],
-      "require": {
-        "a block of U moves only by a system Xact that states what the owner holds (SHARD-v2 R59)": "SystemOrigin::EscrowBorrow\\s+\\{\\s+bound:\\s+RuntimeBound::UnpublishedBytes,\\s+max,\\s+owner:\\s+u64::from\\(self\\.shard\\.0\\),\\s+held,\\s+need\\s+\\}",
-        "a shard refuses Overloaded only on the escrow's refusal, which comes only once no other owner holds headroom, and waits while asked owners give theirs back (SHARD-v2 R59)": "Some\\(Evidence::Unrecorded\\(Refusal::CapacityExceeded\\(_\\)\\)\\)\\s+=>\\s+return\\s+Err\\(WritePressure::UnpublishedBytes\\.into_anomaly\\(\\)\\),[\\s\\S]*?tokio::time::sleep\\(pause\\)\\.await;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/own/own_log.rs",
-        "rust/crates/shard/src/multi/topology.rs",
-        "rust/crates/shard/src/multi/remote/topology.rs"
-      ],
-      "require": {
-        "a colocated merge folds its blocks after composition and before retirement, outside Restoring (R87 §2.7.3–§2.7.4)": "if !home_writer\\.composed\\(handoff\\.place\\) \\{[^}]*\\}\\s*if home\\.restoring_cut\\(\\)\\.is_none\\(\\) \\{\\s*home_writer\\.fold_merged_blocks\\(handoff\\.place, shard\\)\\.await\\?;\\s*\\}\\s*let ended = retire\\(",
-        "a remote merge folds its blocks after composition and before retirement (R87 §2.7.3)": "if !home_writer\\.composed\\(handoff\\.place\\) \\{[^}]*\\}\\s*home_writer\\.fold_merged_blocks\\(handoff\\.place, giver\\)\\.await\\?;\\s*drop_shard_root\\(home_writer, giver\\)\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/fork.rs",
-        "rust/crates/shard/src/multi/sharded.rs"
-      ],
-      "require": {
-        "a fork's child and a declared loss fold the inherited blocks of absent owners into home's before serving (SHARD-v2 R59)": "home_writer\\.fold_absent_owners\\(\\)\\.await\\?;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/typed/src/judge/bounds.rs"
       ],
       "require": {
@@ -58,9 +20,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/pressure.rs",
-        "rust/crates/shard/src/shard_placement.rs",
-        "rust/crates/shard/src/owner/writer.rs"
+        "rust/crates/fold-persisted/src/catalog/pressure.rs"
       ],
       "forbid": {
         "no static share of U: the even split is deleted, one mechanism remains (SHARD-v2 R59, from R60 item 6)": "owner_count(?!er_(?:settlement|edit)\\b)|admit_within|fn\\s+share_of\\(u:|share:\\s+AtomicU64"
@@ -69,52 +29,10 @@
     {
       "paths": [
         "rust/crates/budget/src/escrow.rs",
-        "rust/crates/fold-persisted/src/catalog/pressure.rs",
-        "rust/crates/shard/src/multi/home.rs",
-        "rust/crates/shard/src/multi/remote/home_side.rs",
-        "rust/crates/shard/src/owner/port.rs",
-        "rust/crates/shard/src/multi/port.rs",
-        "rust/crates/shard/src/owner/writer.rs",
-        "rust/crates/shard/src/owner/writer/system.rs",
-        "rust/crates/shard-api/src/service.rs",
-        "rust/crates/shard-api/src/client.rs"
+        "rust/crates/fold-persisted/src/catalog/pressure.rs"
       ],
       "forbid": {
         "one escrow mechanism: no in-memory parent of U and no call on one; the escrow's rows are the only account (SHARD-v2 R59)": "\\bParent<|quota::Quota|EscrowAsk|fn\\s+escrow\\(|paths::ESCROW|escrow::\\{?(Block|Ask|Reply|Lent)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/owner/writer/cross.rs",
-        "rust/crates/shard/src/owner/writer/routers.rs",
-        "rust/crates/shard/src/multi/writer/resolve.rs"
-      ],
-      "forbid": {
-        "no admission of a shard writer bypasses its block (SHARD-v2 R59)": "self\\.unpublished\\.admit\\("
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/writer/adoption.rs"
-      ],
-      "require": {
-        "a restore folds every owner's headroom and every absent owner's block, each by a system Xact (SHARD-v2 R59, fork and restore)": "self\\.restored_fold_due\\s+=\\s+true;[\\s\\S]*?pub\\s+async\\s+fn\\s+fold_after_restore\\(&mut\\s+self\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+if\\s+!self\\.restored_fold_due\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}\\s+self\\.fold_absent_owners\\(\\)\\.await\\?;\\s+self\\.fold_own_headroom\\(\\)\\.await\\?;\\s+self\\.restored_fold_due\\s+=\\s+false;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/fork.rs"
-      ],
-      "require": {
-        "a writer here runs its restore fold right after the restore (SHARD-v2 R60 §3, R59)": "for\\s+writer\\s+in\\s+writers\\.iter_mut\\(\\)\\s+\\{\\s+writer\\.fold_after_restore\\(\\)\\.await\\?;\\s+\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/remote/seated.rs"
-      ],
-      "require": {
-        "a seat on another node runs its restore fold once home's shipped Restored is applied, after a push and after a batch (SHARD-v2 R60 §3, S2)": "pushed = home\\.pushed_after\\(seen\\)[\\s\\S]*?writer\\.catch_up\\(\\)\\.await \\{[\\s\\S]*?if let Err\\(error\\) = writer\\.fold_after_restore\\(\\)\\.await[\\s\\S]*?let outcomes = writer\\.run_queued\\(&requests\\)\\.await;[\\s\\S]*?after_writer_batch\\(&mut writer, flushing\\.as_ref\\(\\)\\)\\.await;[\\s\\S]*?async fn after_writer_batch\\(writer: &mut ShardWriter, flushing: Option<&Flushing>\\) \\{\\s*if let Err\\(error\\) = writer\\.fold_after_restore\\(\\)\\.await"
       }
     }
   ]

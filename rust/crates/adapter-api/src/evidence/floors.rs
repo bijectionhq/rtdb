@@ -185,10 +185,6 @@ pub fn raised_floor_digest(database_id: &[u8], raised: &proto::RaisedFloor) -> [
     if let Some(clamp) = &raised.clamp {
         hash.update(clamp.holder.to_be_bytes());
         hash.update(clamp.at.to_be_bytes());
-        // Absent for a database of one shard, whose seal bytes are unchanged.
-        if let Some(shard) = clamp.shard {
-            hash.update(shard.to_be_bytes());
-        }
     }
     hash.finalize().into()
 }
@@ -362,7 +358,7 @@ mod tests {
             requested: 40,
             raised_to: 30,
             floor: cut(30),
-            clamp: Some(proto::FloorClamp { holder: proto::FloorHolder::Hold as i32, at: 30, shard: None }),
+            clamp: Some(proto::FloorClamp { holder: proto::FloorHolder::Hold as i32, at: 30 }),
             seal: Bytes::new(),
         }
     }
@@ -381,9 +377,7 @@ mod tests {
         assert_ne!(base, changed(|raised| raised.raised_to = 29));
         assert_ne!(base, changed(|raised| raised.floor = cut(31)));
         assert_ne!(base, changed(|raised| raised.clamp = None));
-        assert_ne!(base, changed(|raised| raised.clamp = Some(proto::FloorClamp { holder: proto::FloorHolder::ForkBirth as i32, at: 30, shard: None })));
-        assert_ne!(base, changed(|raised| raised.clamp = Some(proto::FloorClamp { holder: proto::FloorHolder::Hold as i32, at: 30, shard: Some(2) })),
-            "a seal binds the shard whose hold clamped the raise");
+        assert_ne!(base, changed(|raised| raised.clamp = Some(proto::FloorClamp { holder: proto::FloorHolder::ForkBirth as i32, at: 30 })));
         assert_eq!(base, changed(|raised| raised.seal = Bytes::from_static(b"x")));
 
         let signer = PoolSigner::new(1, &[7; 32]);
@@ -396,17 +390,17 @@ mod tests {
     }
 
     #[test]
-    fn a_raise_seal_authenticates_the_open_xact_and_tie_group_clamps() {
+    fn a_raise_seal_authenticates_the_tie_group_clamp() {
         let database = [7u8; 16];
         let signer = PoolSigner::new(1, &[7; 32]);
         let mut receipt = raised();
         receipt.clamp = Some(proto::FloorClamp {
-            holder: proto::FloorHolder::OpenXact as i32, at: receipt.raised_to, shard: Some(2),
+            holder: proto::FloorHolder::Hold as i32, at: receipt.raised_to,
         });
         seal_raise(&mut receipt, &database, "cell", "pool", &signer).unwrap();
         assert!(verify_raise(&receipt, &database, &signer.slot()).is_ok());
         receipt.clamp = Some(proto::FloorClamp {
-            holder: proto::FloorHolder::TieGroup as i32, at: receipt.raised_to, shard: None,
+            holder: proto::FloorHolder::TieGroup as i32, at: receipt.raised_to,
         });
         assert!(verify_raise(&receipt, &database, &signer.slot()).is_err());
         seal_raise(&mut receipt, &database, "cell", "pool", &signer).unwrap();

@@ -67,7 +67,6 @@ pub fn complete_submit(database: DatabaseId, recorded: tx::Recorded) -> SubmitRe
             batch_digest: Bytes::copy_from_slice(&batch_digest),
             sealed: None,
             frame: None,
-            extension: None,
             fences: fences.into_iter().map(typed_wire::fences::state_to_wire).collect(),
             fit_denials: fit_denials.iter().map(typed_wire::bound_group_to_wire).collect(),
             adds: adds.into_iter().map(add_result).collect(),

@@ -38,39 +38,7 @@
         "rust/crates/adapter-server/src/data/service.rs"
       ],
       "require": {
-        "R103 census status and page carry the admitted maximum": "(?s)self\\.place_census_with_report\\(request,\\s+\\&report\\)\\.await\\.map_err\\(\\|error\\|\\s+read_status\\(error,\\s+\\&report,\\s+self\\.cut_verifier\\(\\)\\)\\).*?let\\s+\\(ObservedPage\\s+\\{\\s+page,\\s+custody_edep,\\s+placed\\s+\\},\\s+delivery\\).*?Response::new\\(proto::PlaceCensusReply\\s+\\{.*?edep::encode\\(custody_edep,\\s+edep::Opening::from_placed\\(placed\\),\\s+self\\.cut_verifier\\(\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/adapter-server/src/data/service.rs"
-      ],
-      "require": {
         "R103 a relayed point read requires and carries its peer maximum": "(?s)Some\\(proto::read_reply::Outcome::Page\\(page\\)\\)\\s+=>\\s+\\{.*?observe_read_edep\\(\\&report,\\s+page,\\s+verifier\\)\\?;.*?Some\\(proto::read_reply::Outcome::Refusal\\(refusal\\)\\)\\s+=>\\s+\\{.*?observe_wire_edep\\(\\&report,\\s+refusal\\.edep_evidence\\.as_ref\\(\\),\\s+None,\\s+verifier\\)\\?;.*?yield\\s+reply;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/database/src/place_census.rs"
-      ],
-      "require": {
-        "R103 placed census observes its pin before reading occupancy": "(?s)let\\s+pinned\\s+=\\s+match\\s+\\&hold.*?observe_pinned_edep\\(report,\\s+\\&pinned\\)\\?;.*?offer_owner_occupancy\\(.*?Ok\\(ObservedPage\\s+\\{\\s+page,\\s+custody_edep:\\s+report\\.evidence\\(\\)\\.cover,"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/database/src/feeds/adapter_read.rs"
-      ],
-      "require": {
-        "R103 a refused point read has already observed its cut and mask": "(?s)let\\s+cover\\s+=\\s+if\\s+placed_database.*?evidence\\.mask_covers\\(\\)\\.max\\(\\).*?evidence\\.edep_at\\(version\\)\\?.*?work\\.observe_placed_edep\\(cover\\)\\?;.*?work\\.observe_cover\\(cover\\)\\?;.*?source\\.open_placed\\(.*?let\\s+mut\\s+result\\s+=\\s+read::answer\\("
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/database/src/feeds/adapter_read.rs"
-      ],
-      "require": {
-        "R103 the selected owner cut is recorded before checking for erased inputs": "(?s)let\\s+cut\\s+=\\s+match\\s+membership_pins.*?observe_pinned_edep\\(report,\\s+\\&cut\\)\\?;.*?admission\\.admit_owner\\(\\&head\\);.*?report\\.observe_placed_edep\\(head\\.owner_read_evidence\\(\\)\\.edep_at\\(at\\)\\?\\)\\?;.*?head\\.check_erasure_pending"
       }
     },
     {
@@ -79,14 +47,6 @@
       ],
       "require": {
         "R103 embedded point reads and refusals observe the same retained register and mask": "(?s)report\\.observe_cover\\(state\\.custody_edep\\)\\?;.*?report\\.observe_cover\\(family\\.mask_cover\\(id\\)\\?\\)\\?;.*?let\\s+mut\\s+result\\s+=\\s+read::answer\\(.*?custody_edep:\\s+report\\.evidence\\(\\)\\.cover.*?\\.await\\.map_err\\(\\|reason\\|\\s+report\\.refusal\\(reason\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/embedded/src/memory/place_census.rs"
-      ],
-      "require": {
-        "R103 embedded census pages and refusals use the same report": "(?s)\\.await\\.map_err\\(\\|reason\\|\\s+report\\.refusal\\(reason\\)\\).*?report\\.observe_cover\\(state\\.custody_edep\\)\\?;.*?report\\.observe_cover\\(family\\.mask_cover\\(id\\)\\?\\)\\?;.*?Ok\\(ObservedPage\\s+\\{\\s+page,\\s+custody_edep:\\s+report\\.evidence\\(\\)\\.cover,\\s+placed:\\s+false\\s+\\}\\)"
       }
     },
     {
@@ -103,6 +63,30 @@
       ],
       "require": {
         "R103 an overtaking committed mask is observed before the refusal": "(?s)let\\s+current\\s+=\\s+basis\\.require_family_unchanged\\(\\&admitted\\.masks\\);.*?if\\s+current\\.is_err\\(\\)\\s+\\&\\&\\s+let\\s+Some\\(report\\)\\s+=\\s+report\\s+\\{.*?report\\.observe_cover\\(admitted\\.masks\\.admitted_custody_edeps\\(\\)\\.max\\(\\)\\)\\?;.*?current"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/feeds/adapter_read.rs"
+      ],
+      "require": {
+        "R103 a refused point read has already observed its cut and mask": "(?s)let version = cut\\.basis\\.version\\(\\);\\s*if !queries\\.is_empty\\(\\) \\{\\s*let evidence = head\\.owner_read_evidence\\(\\);\\s*work\\.observe_cover\\(evidence\\.edep_at\\(version\\)\\?\\)\\?;\\s*\\}.*?let observation = tokens\\.open_count_answer\\(request, &mut admission\\)\\.await\\?;\\s*head\\.fold\\(\\).check_answer_erasure\\(observation\\.erasure\\(\\)\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/service.rs"
+      ],
+      "require": {
+        "R103 census status and page carry the admitted maximum": "(?s)self\\.place_census_with_report\\(request, &report\\)\\.await\\.map_err\\(\\|error\\| read_status\\(error, &report, self\\.cut_verifier\\(\\)\\)\\).*?let \\(ObservedPage \\{ page, custody_edep \\}, delivery\\).*?Response::new\\(proto::PlaceCensusReply \\{.*?edep::encode\\(custody_edep, edep::Opening::SingleLog, self\\.cut_verifier\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/embedded/src/memory/place_census.rs"
+      ],
+      "require": {
+        "R103 embedded census pages and refusals use the same report": "(?s)\\.await\\.map_err\\(\\|reason\\| report\\.refusal\\(reason\\)\\).*?report\\.observe_cover\\(state\\.custody_edep\\)\\?;.*?report\\.observe_cover\\(family\\.mask_cover\\(id\\)\\?\\)\\?;.*?Ok\\(ObservedPage \\{ page, custody_edep: report\\.evidence\\(\\).cover \\}\\)"
       }
     }
   ]

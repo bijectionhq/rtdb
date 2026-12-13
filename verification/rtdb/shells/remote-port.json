@@ -2,79 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/multi/remote/home_side.rs"
-      ],
-      "require": {
-        "a grant is answered from home's memo under its call key": "cell\\.get_or_try_init\\(\\|\\| self\\.local\\.grant\\(key, ask\\)\\)\\.await",
-        "a cross-shard grant is answered from home's memo under its call key": "cell\\.get_or_try_init\\(\\|\\| self\\.local\\.grant_xact\\(key, ask\\)\\)\\.await",
-        "home forgets a memoed grant only below the oldest call in flight": "let memo = ledger\\.grants\\.entry\\(shard\\)\\.or_default\\(\\);\\s*let kept = memo\\.split_off\\(&key\\.after\\);\\s*\\*memo = kept;[\\s\\S]*?let memo = ledger\\.erase_grants\\.entry\\(ask\\.xact\\.shard\\)\\.or_default\\(\\);\\s*\\*memo = memo\\.split_off\\(&key\\.after\\);",
-        "home hands again every batch no report settled": "pending\\.extend\\(fresh\\);\\s*Ok\\(pending\\.clone\\(\\)\\)",
-        "a report settles only the batches still pending": "found\\.push\\(pending\\.remove\\(at\\)\\)",
-        "a landed copy settles the mail it names": "landed\\.contains\\(&frame\\.version\\)",
-        "a lost grant is repeated with the same key": "resending\\(self\\.attempts, \\|\\| self\\.inner\\.grant\\(key, ask\\.clone\\(\\)\\)\\)",
-        "a lost cross-shard grant is repeated with the same key": "resending\\(self\\.attempts, \\|\\| self\\.inner\\.grant_xact\\(key, ask\\.clone\\(\\)\\)\\)",
-        "a batch grant answers the grant already made under its key before anything else": "let remembered = self\\.remembered\\(ask\\.shard, key\\);\\s*let mut reply = grant_batch_over\\(self, key, ask, reports, remembered\\)",
-        "a batch grant makes its grant under its key": "granted: home\\.grant\\(key, ask\\)\\.await\\?",
-        "a lost batch grant is repeated with the same key": "resending\\(self\\.attempts, \\|\\| self\\.inner\\.grant_batch\\(key, ask\\.clone\\(\\), reports\\.clone\\(\\)\\)\\)",
-        "a lost submit is repeated": "resending\\(self\\.attempts, \\|\\| self\\.inner\\.submit_batch\\(batch\\.clone\\(\\), reports\\.clone\\(\\)\\)\\)",
-        "only a lost call is repeated": "Err\\(error\\) if is_peer_lost\\(&error\\) && tried < attempts",
-        "a submit applies reports, settles owed work and admits under the current epoch (R87 \u00a72.1, census moved to owner)": "report\\.send\\(home, shard\\)\\.await\\?;\\s*\\}\\s*let owing = home\\.owed\\(shard\\)\\.await\\?;[\\s\\S]*?if owing\\.owes && batch\\.home_epoch >= home\\.home_epoch\\(\\)\\.await\\? \\{\\s*let mail = home\\.mail\\(shard\\)\\.await\\?;[\\s\\S]*?home\\.admit\\(&batch, false\\)\\.await\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/own/own_log.rs"
-      ],
-      "require": {
-        "a port keys each batch grant under its own call number": "self\\.keyed\\(\\|key\\| home\\.grant_batch\\(key, ask, reports\\)\\)",
-        "a port keys each cross-shard grant under its own call number": "self\\.keyed\\(\\|key\\| home\\.grant_xact\\(key, request\\)\\)",
-        "a keyed call names the oldest call still in flight": "after: flying\\.first\\(\\)\\.copied\\(\\)\\.unwrap_or\\(id\\)",
-        "a port submits through the one call and asks again after what home owes first": "self\\.submitting\\(&home, &batch\\)\\.await",
-        "what home was not told goes first at the port's next call": "async fn deliver\\(&self\\) -> Result<\\(\\)> \\{\\s*self\\.flush\\(\\)\\.await\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/remote/topology.rs"
-      ],
-      "require": {
-        "Prepare is appended only while the shard is not already prepared": "Some\\(database\\)\\s+if\\s+databases\\.reader\\(database\\)\\.await\\.is_ok\\(\\)\\s*=>\\s*database,\\s*_\\s*=>\\s*\\{\\s*let\\s+\\(pending",
-        "a database that opens for reading is not created again": "if databases\\.reader\\(database\\)\\.await\\.is_err\\(\\) \\{\\s*databases\\.create\\(database\\)",
-        "a stream already named in the database is a prepare done": "if\\s+let\\s+Some\\(own\\)\\s*=\\s*placement\\.stream_of\\(shard\\)\\s*\\{\\s*return\\s+Ok\\(own\\.database\\(\\)\\);",
-        "an adopt over the wire is keyed by the Place": "if receiver\\.adopted\\(handoff\\.place\\) \\{\\s*return Ok\\(None\\);\\s*\\}\\s*let complete",
-        "a failover is keyed by the failed epoch": "Some\\(epoch\\) if epoch > failed_epoch => return Ok\\(FailedOver",
-        "a failover fences only the epoch it was asked to fail": "Some\\(epoch\\) if epoch == failed_epoch => \\{\\}",
-        "a registration round fails over only the shards that did not register": "for shard in home\\.await_registration\\(detection\\)\\.await\\?",
-        "a split asked again answers the Place already appended": "if placed\\.places == named && same_giver \\{\\s*return Ok\\(Some\\(placed\\.version\\)\\);",
-        "a repeat is found in home's own stream, not only in the placement trail": "for frame in home_log\\.tail\\(ShardId::HOME, after, Version\\(u64::MAX\\)\\)\\.await\\? \\{",
-        "a receiver the map holds with no record naming its Place is never split again": "if placement\\.epoch\\(receiver\\)\\.is_some\\(\\) \\{\\s*return Err\\(place_trimmed",
-        "a shard is given back once: the Place is made only while it owns places": "let ranges = placement\\.ranges_of\\(giver\\);\\s*if !ranges\\.is_empty\\(\\) \\{",
-        "a merge adopts once, keyed by the Place": "if !home_writer\\.adopted\\(handoff\\.place\\) \\{",
-        "a merge waits for the giver to be complete through the Place": "if !home\\.complete_through\\(giver, handoff\\.place\\) \\{",
-        "a merge fences the giver's seat before it reads its tail": "let log = databases\\.take_over\\(database\\)\\.await\\?;\\s*(?://[^\\n]*\\s*)*let listed",
-        "a tail over U is refused before anything is adopted": "copied_within\\(&frames, unpublished\\)\\?;\\s*home_writer\\.note_census_before",
-        "a merge ends the stream once, only while the map still names it": "let mut adopted = None;\\s*(?://[^\\n]*\\s*)*if home\\.placement\\(\\)\\.stream_of\\(giver\\)\\.is_some\\(\\) \\{"
-      },
-      "forbid": {
-        "remote topology decides on no clock": "Instant::now|SystemTime|tokio::time::timeout|tokio::time::sleep"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/remote/peers.rs"
-      ],
-      "require": {
-        "a remote participant is read at its durable end, above its root's frontier": "own_tail\\(log, shard, listed\\.frontier, limit\\)",
-        "the X2 answer for a remote participant is home's, after home's Mark": "port\\.mark\\(v, None\\)\\.await\\?;\\s*port\\.completeness\\(shard, v\\)\\.await",
-        "a remote participant is read through its own database's read seat, not through a call to it": "self\\.databases\\.reader\\(stream\\.database\\(\\)\\)\\.await\\?"
-      },
-      "forbid": {
-        "a coordinator's reads of a remote participant grant and submit nothing": "\\.grant\\(|\\.grant_xact\\(|\\.submit\\(|\\.admit\\(",
-        "remote participant reads decide on no clock": "Instant::now|SystemTime|tokio::time::timeout|tokio::time::sleep"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/writer/src/pipeline/writer/ports.rs"
       ],
       "forbid": {
@@ -83,50 +10,10 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/sharded.rs"
-      ],
-      "require": {
-        "home's endpoint is built once, when the writer opens the front for a shard seated elsewhere": "self\\.endpoint\\.get_or_init\\(\\|\\| Arc::new\\(crate::HomeEndpoint::new\\("
-      },
-      "forbid": {
-        "home's runtime hands out no endpoint on request": "pub\\s+fn\\s+shard_endpoint"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/host/src/database_runtime/placed.rs"
-      ],
-      "require": {
-        "a node whose shards run in process builds no shard peer front": "Options::Local => None,",
-        "a node serving home to remote shards builds the one shard peer front": "Options::Remote => Some\\(Arc::new\\(ShardFront::new\\(\\)\\)\\)"
-      },
-      "forbid": {
-        "the host builds no endpoint of its own": "HomeEndpoint::new"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/host/src/database_runtime/shard_front.rs"
-      ],
-      "require": {
-        "a follower certificate is a follower and may not name a shard": "\\(PoolRole::Follower, None\\) => Ok\\(CallerRole::Follower\\),\\s*\\(PoolRole::Follower, Some\\(_\\)\\) => Err",
-        "a member is a shard's writer only where the placement seats this node": "if placement\\.is_seated\\(shard, node\\) \\{\\s*Ok\\(CallerRole::Shard\\(shard\\)\\)",
-        "a member's claim is checked against home's placement": "placement\\.stream_of\\(shard\\)",
-        "a node admits a shard peer only to a home its writer opened, waking a parked one first": "async fn endpoint_or_wake\\([^\\n]*\\{\\s*let wake = self\\.wake\\.get\\(\\)\\.ok_or_else\\(no_home\\)\\?;\\s*let hold = wake\\.hold\\(db_id\\)\\.await\\?;\\s*let endpoint = self\\.endpoint\\(db_id\\)\\.ok_or_else\\(no_home\\)\\?;\\s*Ok\\(\\(endpoint, hold\\)\\)[\\s\\S]*?async fn admit\\([^\\n]*\\{[\\s\\S]*?let \\(endpoint, hold\\) = self\\.endpoint_or_wake\\(db_id\\)\\.await\\?;\\s*let role = caller_role\\(peer, shard, &endpoint\\)\\?;[\\s\\S]*?Ok\\(Box::new\\(Session \\{ endpoint, role, _hold: hold \\}\\)\\)",
-        "an unseated member is a follower and never reaches a call that writes, adopts, publishes or grants (SHARD-v2 ix-interface 2)": "\\(PoolRole::Member, None\\) => Ok\\(CallerRole::Follower\\),"
-      },
-      "forbid": {
-        "the shard peer front binds no listener of its own": "TcpListener|UnixListener|\\.bind\\(",
-        "the front opens no endpoint on a request: only the writer's wake does": "shard_endpoint|HomeEndpoint::new\\(Arc"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell/src/peer.rs"
       ],
       "require": {
         "a follower is refused every one-shot cell act": "pub fn admits\\(own: &PoolAddress, peer: &Certified, request: &Request\\) -> bool \\{\\s*if peer\\.role == rtdb_identity::PoolRole::Follower \\{\\s*return false;",
-        "a follower opens only a read-only shard connection in its own pool": "fn admits_shard\\(own: &PoolAddress, peer: &Certified, shard: Option<u32>\\) -> bool \\{\\s*!own\\.is_control\\(\\) && !peer\\.scope\\.is_control\\(\\) && peer\\.scope\\.cell == own\\.cell\\s*&& \\(peer\\.role == PoolRole::Member \\|\\| \\(peer\\.scope\\.same_pool\\(own\\) && shard\\.is_none\\(\\)\\)\\)",
         "the shard ALPN is offered on the node peer listener": "protocols\\.extend\\(handler\\.extension_protocols\\(\\)\\.iter\\(\\)\\.map\\(\\|protocol\\| protocol\\.alpn\\(\\)\\.as_bytes\\(\\)\\.to_vec\\(\\)\\)\\);"
       },
       "forbid": {
@@ -135,72 +22,11 @@
     },
     {
       "paths": [
-        "rust/crates/shard-api/src/client.rs"
-      ],
-      "require": {
-        "the client sends a batch grant with its call key": "pb::GrantBatchRequest \\{ key: call_of\\(key\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard-api/src/service.rs"
-      ],
-      "require": {
-        "the service hands a batch grant its call key": "endpoint\\.grant_batch\\(key\\(q\\.key\\.as_ref\\(\\)\\)\\?, ask, reports\\)",
-        "a batch's reports must name the caller's own shard": "for batch in named \\{\\s*role\\.owns\\(batch\\.shard\\.0\\)\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard-api/src/**/*.rs"
-      ],
-      "forbid": {
-        "no shard peer call decides on a clock or a timeout": "Instant::now|SystemTime|tokio::time::timeout|\\.timeout\\(",
-        "the shard peer service binds no listener of its own": "TcpListener|UnixListener|\\.bind\\("
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/owner/runtime.rs"
-      ],
-      "require": {
-        "a database of one shard builds no shard runtime, so no endpoint and no listener": "if shards\\.get\\(\\) == 1 \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_writer::errors::SHARD_UNSUPPORTED"
-      },
-      "forbid": {
-        "the shard runtime builds no peer endpoint": "HomeEndpoint|ShardService|serve_connection"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/owner/reads/peers.rs"
-      ],
-      "require": {
-        "a cross-shard decision asks X2 through home's Mark and completeness, as for a participant on another machine": "while !crate::multi::remote::peers::answers\\(self\\.port\\.as_ref\\(\\), shard, self\\.before\\)\\.await\\?"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell/src/peer/idle_owner.rs"
       ],
-      "require": {
-        "a shard writer certificate names a current pool member before the front checks its seat": "if peer\\.role == PoolRole::Member && !self\\.admits_member\\(peer\\)\\.await\\? \\{\\s*return Err\\(super::open_forbidden\\(\\)\\);\\s*\\}[\\s\\S]*?if let Some\\(front\\) = self\\.front\\(\\) \\{\\s*return front\\.admit\\(peer, db_id, shard\\)\\.await;",
-        "the shard ALPN passes only an admitted certificate to the shard handler": "impl ExtensionProtocol for IdleOwnerProtocol \\{\\s*fn alpn\\(&self\\) -> &\\x27static str \\{ IDLE_OWNER_ALPN \\}[\\s\\S]*?let open: OwnerOpen = super::read_open\\([^;]+;\\s*let admitted = if super::admits_shard\\(own, peer, open\\.shard\\) \\{\\s*self\\.0\\.admit\\(peer, open\\.db_id, open\\.shard\\)\\.await"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/host/src/database_runtime/placed.rs"
-      ],
-      "require": {
-        "the installed runtime registers the shard peer protocols on the common listener": "let \\(placed, protocols\\) = placed_protocols\\(\\s*Arc::clone\\(agent\\), pool\\.registers\\.control_records\\(\\), Arc::clone\\(pool\\.effects\\.wall\\(\\)\\), front, requests\\.as_ref\\(\\),\\s*\\);\\s*Ok\\(PeerServices \\{ placed: Some\\(placed\\), protocols, requests \\}\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/host/src/process.rs"
-      ],
-      "require": {
-        "the host forwards the installed shard peers to the common listener": "Some\\(extension\\) => extension\\.launch\\([^;]+\\)\\?,[\\s\\S]*?peers\\.protocols\\.push\\(Arc::new\\(IdleOwnerProtocol::new\\(Arc::clone\\(&agent\\), peers\\.placed\\)\\)\\);[\\s\\S]*?extension_protocols: peers\\.protocols"
+      "forbid": {
+        "no shard peer call decides on a clock or a timeout": "Instant::now|SystemTime::now|tokio::time::timeout|\\.timeout\\(",
+        "the shard peer service binds no listener of its own": "TcpListener|UnixListener|\\.bind\\("
       }
     }
   ]

@@ -11,7 +11,6 @@ use super::{ControlFamily, ControlRecords, ReceiptKey, RouteGeneration, RouteRec
 
 mod feed;
 pub(crate) mod appender;
-pub(super) mod seats;
 mod transition;
 
 /// The newest route changes each pool keeps.

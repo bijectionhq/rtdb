@@ -2,7 +2,6 @@
 
 use prost::Message;
 use rtdb_cell::head_access::{OwnerArchive, ServingEpoch};
-use rtdb_format::log_record::shard::ShardId;
 use rtdb_typed::owner_counter::Tenure;
 use rtdb_value::labels::ReaderScope;
 
@@ -62,7 +61,6 @@ impl BoundHeads {
         let archive = self.heads.counter_archive(&pool, id).await?;
         let meta = &archive.home().state().meta;
         let incarnation = meta.fence_incarnation().bytes();
-        let placement_version = meta.routing_generation().unwrap_or_default();
         let tokens = archive.read_tokens();
         let after = if request.continuation.is_empty() {
             None
@@ -74,7 +72,6 @@ impl BoundHeads {
             let cursor = proto::OwnerCounterWakeCursor::decode(opened.as_slice())
                 .map_err(|_| incomplete())?;
             if cursor.incarnation.as_ref() != incarnation
-                || cursor.placement_version != placement_version
                 || cursor.writer_epoch != epoch
             {
                 return Err(crate::protocol::pages::cursor_expired(
@@ -86,15 +83,14 @@ impl BoundHeads {
                     None,
                 ));
             }
-            Some(ShardId(cursor.after_owner))
+            Some(cursor.after_owner)
         };
         let (wakes, next) = wake_page(&archive, serving.clone(), after, VISITS).await?;
         let continuation = if let Some(after) = next {
             let cursor = proto::OwnerCounterWakeCursor {
-                after_owner: after.0,
+                after_owner: after,
                 incarnation: incarnation.to_vec().into(),
                 writer_epoch: epoch,
-                placement_version,
             };
             tokens
                 .seal_owner_counter_cursor(&cursor.encode_to_vec())
@@ -178,56 +174,20 @@ pub(super) async fn watch_wakes<'a>(
 async fn wake_page(
     archive: &OwnerArchive,
     scope: proto::ServingScope,
-    after: Option<ShardId>,
+    after: Option<u32>,
     limit: usize,
-) -> Reply<(Vec<proto::OwnerCounterWake>, Option<ShardId>)> {
+) -> Reply<(Vec<proto::OwnerCounterWake>, Option<u32>)> {
     let binding = scope.r#ref.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
-    let database = DatabaseId(
-        binding
-            .database_id
-            .as_ref()
-            .try_into()
-            .map_err(|_| incomplete())?,
-    );
-    let home = archive.home();
-    let placement = home.placed_from().map(|_| home.placement_view());
-    let mut owners = after
-        .is_none()
-        .then_some((ShardId::HOME, uuid::Uuid::from_bytes(database.0)))
-        .into_iter()
-        .chain(placement.into_iter().flat_map(|placed| placed.counter_owners_after(after)));
+    let database = DatabaseId(binding.database_id.as_ref().try_into().map_err(|_| incomplete())?);
     let mut wakes = Vec::new();
-    let mut last = None;
-    // Even when every visited owner is empty, the page has a bounded visit budget.
-    for (owner, storage) in owners.by_ref().take(limit) {
-        let (head, epoch) = if owner == ShardId::HOME {
-            (home.clone(), binding.writer_epoch)
-        } else {
-            let epoch = placement.and_then(|placed| placed.epoch(owner)).ok_or_else(incomplete)?;
-            (
-                archive
-                    .current_counter_owner(owner, storage)
-                    .await
-                    .map_err(|error| refusal(&error))?,
-                epoch,
-            )
-        };
-        let tenure = Tenure {
-            database,
-            owner: owner.0,
-            epoch,
-        };
-        if let Some(due) = head.state().meta.owner_counter_due(tenure) {
-            wakes.push(proto::OwnerCounterWake {
-                scope: Some(scope.clone()),
-                owner: owner.0,
-                due_at_micros: due,
-            });
+    if after.is_none() && limit > 0 {
+        let owner = rtdb_history::certificate::SINGLE_LOG_TILE.shard;
+        let tenure = Tenure { database, owner, epoch: binding.writer_epoch };
+        if let Some(due) = archive.home().state().meta.owner_counter_due(tenure) {
+            wakes.push(proto::OwnerCounterWake { scope: Some(scope), owner, due_at_micros: due });
         }
-        last = Some(owner);
     }
-    let next = if owners.next().is_some() { last } else { None };
-    Ok((wakes, next))
+    Ok((wakes, None))
 }
 
 fn incomplete() -> Reason {

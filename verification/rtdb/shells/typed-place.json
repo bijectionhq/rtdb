@@ -36,8 +36,7 @@
     {
       "paths": [
         "rust/crates/typed/src/**/*.rs",
-        "rust/crates/adapter-api/src/**/*.rs",
-        "rust/crates/tx/src/typed/**/*.rs"
+        "rust/crates/adapter-api/src/**/*.rs"
       ],
       "forbid": {
         "a typed definition declares no catalog placement of its own: the one declaration is lowered in the adapter's lower (SHARD-v2 typed place_by)": "^[^/\\n]*(Declaration::Place\\(|Effect::Place\\s*\\{)"
@@ -47,7 +46,6 @@
       "paths": [
         "rust/crates/tx/src/**/*.rs",
         "rust/crates/writer/src/**/*.rs",
-        "rust/crates/shard/src/**/*.rs",
         "rust/crates/database/src/**/*.rs",
         "rust/crates/cell/src/**/*.rs"
       ],
@@ -69,75 +67,10 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/owner/writer.rs"
-      ],
-      "require": {
-        "a typed submission uses its anchor owner after scope-first and R114 reach classification (SHARD-v2 §4, §5.1 and R114 §4.2)": "let\\s*anchor\\s*=\\s*reach\\.anchor\\(placement\\)\\.ok_or_else\\(typed_global_mixed\\)\\?;\\s*let\\s*owner\\s*=\\s*placement\\.owner\\(anchor\\.anchor_cell\\(\\)\\)\\.shard;\\s*if\\s*owner\\s*!=\\s*self\\.shard\\s*\\{\\s*return\\s*Err\\(misrouted\\(Version\\(placement\\.version\\(\\)\\),\\s*owner\\)\\);\\s*\\}",
-        "a shard writer with no peers refuses a typed submission that reaches another shard (SHARD-v2 §4)": "if\\s*self\\.peers\\.is_none\\(\\)\\s*\\&\\&\\s*reach\\.reaches_beyond\\(placement,\\s*self\\.shard\\)\\s*\\{",
-        "a typed submission's rows lie at the cells it reaches (SHARD-v2 typed place_by)": "cells\\.extend\\(rtdb_tx::typed::spread::reach\\(head\\.snapshot\\(\\),\\s*submit\\)\\.cells\\(\\)\\.iter\\(\\)\\.copied\\(\\)\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/sharded.rs",
-        "rust/crates/shard/src/multi/sharded/submission.rs"
-      ],
-      "require": {
-        "admission uses the Home anchor for a mixed R114 global and the reach anchor for other typed submissions (R114 §4.2)": "transact\\.anchor\\s*=\\s*reach\\.anchor\\(head\\.meta\\.shard_placement\\(\\)\\)\\.ok_or_else\\(crate::owner::writer::typed_global_mixed\\)\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/owner/writer/cross.rs"
-      ],
-      "require": {
-        "an expiry sweep alone is its owner's, and every other typed submission is row work at the places it names (SHARD-v2 §4)": "if\\s*ready\\.transact\\.adapter_submit\\(\\)\\.is_some_and\\(\\|\\(_,\\s*submit\\)\\|\\s*submit\\.sweep_entries\\(\\)\\.is_some\\(\\)\\)\\s*\\{\\s*return\\s*None;\\s*\\}",
-        "cross-owner admission preserves the scope-first refusal outside mixed-global reach (SHARD-v2 §5.1 and R114 §4.2)": "reach\\.anchor\\(placement\\)\\.ok_or_else\\(super::typed_global_mixed\\)\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/database/src/feeds/adapter_read.rs"
-      ],
-      "require": {
-        "a point read or scan of a placed table reads each owner at one pinned cut and keeps the places that owner owned at it (SHARD-v2 typed place_by)": "if\\s+let\\s+Some\\(placed\\)\\s+=\\s+self\\.placed\\.as_ref\\(\\)\\.filter\\(\\|_\\|\\s+self\\.placed_read\\(&table\\)\\)\\s+\\{[\\s\\S]*?!self\\.owned_by\\(\\*owner,\\s+&table,\\s+&place\\)\\?",
-        "a read of a placed table's index sections that is not ranked reads each owner's, never home's head alone (SHARD-v2 typed place_by, R30)": "if\\s+self\\.ranked\\.is_none\\(\\)\\s+\\&\\&\\s+self\\.placed_read\\(\\&key\\.table\\)\\s+\\{\\s+let\\s+parts\\s+=\\s+self\\.placed_sections\\(key,\\s+range,\\s+budget\\)\\.await\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/write/records.rs"
-      ],
-      "require": {
-        "a participant of a cross-shard share arms only the deadlines of the rows it owns (SHARD-v2 R12, §4)": "let\\s*foreign\\s*=\\s*foreign_deadlines\\(\\&tx,\\s*head,\\s*own\\)\\?;\\s*Ok\\(TransactionRecord::Tx\\(tx\\.with_receipt_elsewhere\\(elsewhere\\)\\.with_foreign_deadlines\\(foreign\\)\\.with_kept_owner\\(own\\)\\)\\)",
-        "a row's deadline is foreign to the shard the placement map of its table gives the row's cell to another (SHARD-v2 R12, §4)": "let cell = match \\(declared\\.get\\(&row\\.table\\), rtdb_value::place::split_key\\(&row\\.row_key\\)\\) \\{[\\s\\S]*?placement\\.owner_shard\\(cell\\)\\s*!=\\s*own"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/transact/db_writer.rs"
       ],
       "require": {
         "staging a share skips the deadlines of rows another shard owns (SHARD-v2 R12, §4)": "if\\s*foreign_deadlines\\.contains\\(\\&row\\)\\s*\\{\\s*continue;\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/typed/**/*.rs",
-        "rust/crates/shard/src/multi/sharded.rs"
-      ],
-      "forbid": {
-        "no typed write is refused SHARD_CROSS_SHARD: a submission across owners is a cross-shard transaction (SHARD-v2 §4)": "^[^/\\n]*\\bSHARD_CROSS_SHARD\\b"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/owner/writer.rs",
-        "rust/crates/shard/src/owner/writer/cross.rs",
-        "rust/crates/shard/src/multi/sharded.rs"
-      ],
-      "forbid": {
-        "no typed submission is refused for spanning owners: the refusal of a global mixed with placed writes is the only one (SHARD-v2 §4, §5)": "^[^/\\n]*\\btyped_cross_shard\\b"
       }
     },
     {

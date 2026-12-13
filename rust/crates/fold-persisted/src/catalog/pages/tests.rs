@@ -859,79 +859,23 @@ fn placed_registry() -> TableCatalog {
     registry().with_placement(&table(), &rtdb_value::id::PlacementClass::PlaceBy { column: "customer".into() }).unwrap()
 }
 
-fn placed_checkpoint(catalog: &BoundedCatalog) -> BoundedCatalog {
-    use crate::history::test_head::{TestRoutingCodec, admit_for_routing};
-
-    let codec: &'static dyn crate::HeadExtension = &TestRoutingCodec;
-    let head = admit_for_routing(&DbHead::genesis([1; 16])).unwrap();
-    catalog.with_head_image_with(&head, codec, &codec.inventory().unwrap()).unwrap()
-}
 
 /// The upper half of the cell space.
 fn upper_cells() -> CellMask { CellMask::of([rtdb_value::cell::CellRange::new(1 << 63, None).unwrap()]) }
 
-#[tokio::test]
-async fn placed_catalog_format_binds_admission_and_both_publication_coordinates() {
-    use futures::TryStreamExt;
-    use crate::{BaseHead, history::test_head::TestRoutingCodec};
 
-    let store = rtdb_unit_store::memory::writer();
-    let names = rtdb_keys::memory::object_name_key();
-    let cache = PageCache::new(MemoryBudget::new(1 << 20));
-    let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), names.clone(), Arc::clone(&cache));
-    let image = placed_checkpoint(&empty).with_frontier(Version(35), Lsn(3));
-    let delta = image.write_delta(&empty, Lsn(3)).unwrap();
-    let root = delta.root().unwrap();
-    let (_, bytes) = delta.pages.last().unwrap();
-    let mut top = decode_top(bytes).unwrap();
-    assert_eq!(top.format, PAGE_FORMAT_EXTENSION);
-    assert!(top.extension_refs.as_ref().is_some_and(|refs| !refs.is_empty()));
-    for (key, bytes) in delta.objects().unwrap() { put_unit(&store, &key, bytes).await; }
-    BoundedCatalog::install(root, store.clone(), names.clone(), Arc::clone(&cache), &TestRoutingCodec).await.unwrap();
-    let refusal = BoundedCatalog::install(root, store.clone(), names.clone(), Arc::clone(&cache), &BaseHead).await.unwrap_err();
-    assert_eq!(refusal.code, crate::errors::FORMAT_UNSUPPORTED);
+#[test]
+fn placed_references_without_authenticated_admission_are_refused() {
+    use crate::BaseHead;
 
-    let wrong = ObjectRef { name: root_name(database_id(), Lsn(4)), ..root };
-    put_unit(&store, &root_key(&wrong, &names).unwrap(), bytes.clone()).await;
-    let refusal = read::reachable_pages(wrong, store.clone(), names.clone(), Arc::clone(&cache), &TestRoutingCodec)
-        .try_collect::<Vec<_>>().await.unwrap_err();
-    assert_eq!(refusal.code, crate::errors::CORRUPT_PAGE);
-
-    top.format = PAGE_FORMAT;
-    top.extension_refs = None;
-    let old = encode_top(&top).unwrap();
-    let old_root = ObjectRef { digest: sha256(&old), ..root };
-    put_unit(&store, &root_key(&old_root, &names).unwrap(), old).await;
-    let refusal = BoundedCatalog::install(old_root, store, names, cache, &TestRoutingCodec).await.unwrap_err();
-    assert_eq!(refusal.code, crate::errors::FORMAT_UNSUPPORTED);
-}
-
-#[tokio::test]
-async fn placed_references_without_authenticated_admission_are_refused() {
-    use crate::{BaseHead, history::test_head::TestRoutingCodec};
-
-    let store = rtdb_unit_store::memory::writer();
-    let names = rtdb_keys::memory::object_name_key();
-    let cache = PageCache::new(MemoryBudget::new(1 << 20));
-    let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), names.clone(), Arc::clone(&cache));
-    let base = empty.with_head_image_with(&DbHead::genesis([1; 16]), &BaseHead, &BaseHead.inventory().unwrap()).unwrap();
+    let empty = BoundedCatalog::empty(
+        database_id(), registry(), rtdb_unit_store::memory::writer(), rtdb_keys::memory::object_name_key(),
+        PageCache::new(MemoryBudget::new(1 << 20)),
+    );
+    let base = empty.with_head_image_with(&DbHead::genesis([1; 16]), &BaseHead, &crate::catalog::roots::base_inventory()).unwrap();
     let places = vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x50, 0, 0, 0]) }];
-    let unadmitted = base.with_places(Some(places.clone())).unwrap();
+    let unadmitted = base.with_places(Some(places)).unwrap();
     assert_eq!(unadmitted.top_digest(Lsn(3)).unwrap_err().code, crate::errors::FORMAT_UNSUPPORTED);
-
-    let placed = placed_checkpoint(&empty).with_places(Some(places)).unwrap();
-    let placed_delta = placed.write_delta(&empty, Lsn(3)).unwrap();
-    let placed_top = decode_top(&placed_delta.pages.last().unwrap().1).unwrap();
-    let base_delta = base.write_delta(&empty, Lsn(3)).unwrap();
-    let mut base_top = decode_top(&base_delta.pages.last().unwrap().1).unwrap();
-    for (key, bytes) in base_delta.objects().unwrap() { put_unit(&store, &key, bytes).await; }
-    base_top.format = PAGE_FORMAT_EXTENSION;
-    base_top.extension_refs = placed_top.extension_refs;
-    let bytes = encode_top(&base_top).unwrap();
-    let root = ObjectRef { name: root_name(database_id(), Lsn(3)), digest: sha256(&bytes) };
-    put_unit(&store, &root_key(&root, &names).unwrap(), bytes).await;
-    let refusal = BoundedCatalog::install(root, store, names, cache, &TestRoutingCodec).await.unwrap_err();
-    assert_eq!(refusal.code, crate::errors::FORMAT_UNSUPPORTED);
 }
 
 #[test]
@@ -943,6 +887,8 @@ fn legacy_placed_tails_are_refused_with_the_typed_format_anomaly() {
     let mut masked = bytes.to_vec();
     masked[..4].copy_from_slice(&RETIRED_MASKED_FORMAT.to_le_bytes());
     assert_eq!(decode_top(&masked).err().unwrap().code, crate::errors::FORMAT_UNSUPPORTED);
+    masked[..4].copy_from_slice(&RETIRED_EXTENSION_FORMAT.to_le_bytes());
+    assert_eq!(decode_top(&masked).err().unwrap().code, crate::errors::FORMAT_UNSUPPORTED);
     for legacy_tail_prefix in [[0, 1, 0], [0, 0, 1]] {
         let mut placed = bytes.to_vec();
         placed.extend(legacy_tail_prefix);
@@ -950,81 +896,7 @@ fn legacy_placed_tails_are_refused_with_the_typed_format_anomaly() {
     }
 }
 
-#[tokio::test]
-async fn a_merge_composes_once_at_its_adopted_and_its_masks_and_merges_survive_a_round_trip() {
-    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
-    let cache = PageCache::new(MemoryBudget::new(1 << 20));
-    let names = rtdb_keys::memory::object_name_key();
-    let giver = BoundedCatalog::empty(shard_catalog_id(database_id(), ShardId(1)), placed_registry(), store.clone(), names.clone(), Arc::clone(&cache))
-        .step(Version(3), &flush(0, 1, 100)).unwrap();
-    let empty = BoundedCatalog::empty(database_id(), placed_registry(), store.clone(), names.clone(), Arc::clone(&cache));
-    let home = empty.step(Version(2), &flush(0, 1, 101)).unwrap();
-    assert_eq!(home.compose_merge(Version(5), Version(4), &giver).unwrap_err(), CatalogRefusal(Decision::MergeNotPending(Version(4))),
-        "an Adopted composes only a merge whose Place folded");
-    let pending = home.with_pending_merge(Version(4), upper_cells());
-    let compaction = Publication { table_oid: oid(&table()), base: Lsn(4), inputs: vec![output(101).name], tail: None,
-        outputs: vec![output(102)], drop_markers_below: None, absorbs_erase: None, horizon: None };
-    let compaction = PublishRecord::new(&compaction, vec![l0(102)]).unwrap();
-    assert_eq!(pending.decide(Version(5), &compaction), Decision::MergePending(Version(4)),
-        "a publication over a file from before the Place is fenced while the merge is pending");
-    let merged = placed_checkpoint(&(pending.compose_merge(Version(5), Version(4), &giver).unwrap()));
-    assert!(merged.merge_composed(Version(4)) && merged.pending_merges().is_empty());
-    assert_eq!(merged.at(), Version(5));
-    let tries = merged.tries(&table()).await.unwrap();
-    let admitted: BTreeMap<u64, Version> = tries.files().iter().map(|file| (file.meta.object.name.seq, file.admitted)).collect();
-    assert_eq!(admitted, BTreeMap::from([(100, Version(5)), (101, Version(2))]), "the giver's file is admitted here at the Adopted");
-    assert_eq!(merged.compose_merge(Version(6), Version(4), &giver).unwrap().top_digest(Lsn(5)).unwrap(), merged.top_digest(Lsn(5)).unwrap(),
-        "a merge composed already composes nothing again");
 
-    let root = written(&merged, &empty, &store).await;
-    let installed = BoundedCatalog::install(root, store.clone(), names, Arc::clone(&cache), &crate::history::test_head::TestRoutingCodec).await.unwrap();
-    assert!(installed.merge_composed(Version(4)));
-    assert_eq!(installed.top_digest(Lsn(5)).unwrap(), merged.top_digest(Lsn(5)).unwrap(), "the critical section reads back to the image it wrote");
-    let view = installed.tries(&table()).await.unwrap();
-    let owned: BTreeMap<u64, Option<CellMask>> = view.files().iter().map(|file| (file.meta.object.name.seq, file.serving_cells.clone())).collect();
-    assert_eq!(owned, BTreeMap::from([(100, Some(upper_cells())), (101, Some(CellMask::of([rtdb_value::cell::CellRange::new(0, Some(1 << 63)).unwrap()])))]),
-        "each file reads back the cells it is read at");
-}
-
-#[tokio::test]
-async fn a_birth_composes_home_and_each_owner_at_their_shares_and_lists_no_shard_root() {
-    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
-    let cache = PageCache::new(MemoryBudget::new(1 << 20));
-    let names = rtdb_keys::memory::object_name_key();
-    let empty = BoundedCatalog::empty(database_id(), placed_registry(), store.clone(), names.clone(), Arc::clone(&cache));
-    let home = empty.step(Version(2), &flush(0, 1, 101)).unwrap();
-    let owner_id = shard_catalog_id(database_id(), ShardId(1));
-    let owner_base = home.with_catalog_id(owner_id);
-    let places = vec![PlaceRange::Prefixes { start: [0x80, 0, 0, 0], end: None }];
-    let owner = placed_checkpoint(&(owner_base.step(Version(3), &flush(1, 2, 100)).unwrap()
-        .with_places(Some(places.clone())).unwrap()));
-    let root = written(&owner, &owner_base, &store).await;
-    let home = home.with_shard_roots(vec![ShardRoot {
-        shard: ShardId(1), places, root, frontier: Version(3), through: Lsn(3),
-    }]).unwrap();
-    assert_eq!(home.shard_roots().len(), 1);
-    let child = SpaceId([4; 32]);
-    let born = home.compose_birth(child, Version(5), &[(&owner, upper_cells())]).await.unwrap();
-    let catalog = &placed_checkpoint(&born.catalog);
-    assert!(catalog.shard_roots().is_empty() && catalog.places().is_none() && catalog.pending_merges().is_empty(),
-        "the child is born at one shard: no root of roots, every place its own, no merge");
-    assert_eq!(catalog.database_id(), child);
-    let tries = catalog.tries(&table()).await.unwrap();
-    let owned: BTreeMap<u64, Option<CellMask>> = tries.files().iter().map(|file| (file.meta.object.name.seq, file.serving_cells.clone())).collect();
-    assert_eq!(owned, BTreeMap::from([(100, Some(upper_cells())), (101, None)]),
-        "the owner's file at its share alone; the file both list, home's lower cells joined with the owner's upper ones, whole");
-    assert!(tries.files().iter().all(|file| file.admitted == Version(0)), "every composed file stays inherited");
-    let producers: BTreeMap<u64, SpaceId> = tries.files().iter()
-        .map(|file| (file.meta.object.name.seq, file.producer))
-        .collect();
-    assert_eq!(producers, BTreeMap::from([(100, owner_id), (101, database_id())]), "a birth keeps each file's producer");
-    assert_eq!(born.cap_floor, Version(101), "the cap reaches home's file, whose data-through is the highest");
-
-    let root = written(catalog, &empty.reincarnate(child, Version(5)), &store).await;
-    let installed = BoundedCatalog::install(root, store, names, cache, &crate::history::test_head::TestRoutingCodec).await.unwrap();
-    let view = installed.tries(&table()).await.unwrap();
-    assert_eq!(view.files().iter().find(|file| file.meta.object.name == output(100).name).and_then(|file| file.serving_cells.clone()), Some(upper_cells()), "a composed child writes and reads back its masks");
-}
 
 /// SHARD-v2 R60 P1 §4 (unrun): a file is not admitted where no listing's share reads a cell of it, a mask a listing
 /// already holds narrows what it gives, and a name two listings hold is admitted once at the lower admission and first.
@@ -1071,29 +943,6 @@ async fn a_birth_refuses_owners_whose_shares_overlap_or_are_empty() {
     assert_eq!(alone.cap_floor, Version(101), "home's image alone still bounds the cap");
 }
 
-#[tokio::test]
-async fn collection_walks_a_composed_root_s_mask_pages_and_reaches_its_masked_files() {
-    use futures::TryStreamExt as _;
-    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
-    let cache = PageCache::new(MemoryBudget::new(1 << 20));
-    let names = rtdb_keys::memory::object_name_key();
-    let giver = BoundedCatalog::empty(shard_catalog_id(database_id(), ShardId(1)), placed_registry(), store.clone(), names.clone(), Arc::clone(&cache))
-        .step(Version(3), &flush(0, 1, 100)).unwrap();
-    let empty = BoundedCatalog::empty(database_id(), placed_registry(), store.clone(), names.clone(), Arc::clone(&cache));
-    let home = empty.step(Version(2), &flush(0, 1, 101)).unwrap();
-    let merged = placed_checkpoint(&(home.with_pending_merge(Version(4), upper_cells()).compose_merge(Version(5), Version(4), &giver).unwrap()));
-    let delta = merged.write_delta(&empty, Lsn(merged.at().0)).unwrap();
-    let plain = home.write_delta(&empty, Lsn(home.at().0)).unwrap();
-    assert!(delta.objects().unwrap().len() > plain.objects().unwrap().len(), "the composed root names a mask page");
-    let root = written(&merged, &empty, &store).await;
-    let pages: std::collections::BTreeSet<_> = delta.objects().unwrap().into_iter().map(|(key, _)| key).collect();
-    let reached = read::reachable_pages(root, store.clone(), names.clone(), PageCache::new(MemoryBudget::new(0)), &crate::history::test_head::TestRoutingCodec)
-        .try_collect::<std::collections::BTreeSet<_>>().await.unwrap();
-    assert_eq!(reached, pages, "collection reaches every page of the composed root, its mask pages among them");
-    let files: std::collections::BTreeSet<u64> = BoundedCatalog::reachable_files(root, store.clone(), names, PageCache::new(MemoryBudget::new(0)), &crate::history::test_head::TestRoutingCodec)
-        .try_collect::<Vec<_>>().await.unwrap().iter().map(|file| ObjectRef::try_from(file.as_ref()).unwrap().name.seq).collect();
-    assert_eq!(files, std::collections::BTreeSet::from([100, 101]), "a masked file is reached whole, whatever cells it is read at");
-}
 
 #[tokio::test]
 async fn a_never_placed_catalog_writes_the_unmasked_format() {
@@ -1109,28 +958,6 @@ async fn a_never_placed_catalog_writes_the_unmasked_format() {
         "a Place that moves no cell pends no merge");
 }
 
-#[tokio::test]
-async fn a_file_keeps_its_source_catalog_across_composition_reopen_and_fork() {
-    let store = rtdb_unit_store::memory::writer();
-    let cache = PageCache::new(MemoryBudget::new(1 << 20));
-    let names = rtdb_keys::memory::object_name_key();
-    let origin = shard_catalog_id(database_id(), ShardId(1));
-    let home = BoundedCatalog::empty(database_id(), placed_registry(), store.clone(), names.clone(), Arc::clone(&cache));
-    let giver = home.with_catalog_id(origin).step(Version(3), &flush(0, 1, 100)).unwrap();
-    let merged = placed_checkpoint(&(home.with_pending_merge(Version(4), CellMask::all()).compose_merge(Version(5), Version(4), &giver).unwrap()));
-    let root = written(&merged, &home, &store).await;
-    let reopened = BoundedCatalog::install(root, store, names, cache, &crate::history::test_head::TestRoutingCodec).await.unwrap();
-    let name = output(100).name;
-    let tries = reopened.tries(&table()).await.unwrap();
-    assert_eq!(tries.files().iter().map(|file| file.admitted).collect::<Vec<_>>(), &[Version(5)]);
-    assert_eq!(tries.files().iter().find(|file| file.meta.object.name == name).map(|file| file.source_catalog), Some(database_id()));
-    let child = SpaceId([7; 32]);
-    let fork = reopened.reincarnate(child, Version(5)).step(Version(7), &flush(0, 6, 200)).unwrap();
-    let tries = fork.tries(&table()).await.unwrap();
-    assert_eq!(tries.files().iter().map(|file| file.admitted).collect::<Vec<_>>(), &[Version(0), Version(7)]);
-    assert_eq!(tries.files().iter().find(|file| file.meta.object.name == name).map(|file| file.source_catalog), Some(database_id()));
-    assert_eq!(tries.files().iter().find(|file| file.meta.object.name == output(200).name).map(|file| file.source_catalog), Some(child));
-}
 
 /// SHARD-v2 R60 P1 §3 (unrun; GUESSED fixture: the merge's placement and stream transitions fold directly): a root's image
 /// keeps a composed merge until the head shows its procedure finished, then names none of it, and the image is the same
@@ -1179,81 +1006,7 @@ async fn a_range_filtered_catalog_keeps_each_file_s_segment_unit_filter() {
     assert_eq!(held.files()[0].descriptor.unit_filter, Some(filter), "the by-reference file keeps its filter under the receiver's places");
 }
 
-#[tokio::test]
-async fn the_root_of_roots_lists_each_shard_s_root_and_reaches_its_pages() {
-    use futures::TryStreamExt as _;
-    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
-    let cache = PageCache::new(MemoryBudget::new(1 << 20));
-    let names = rtdb_keys::memory::object_name_key();
-    let places = vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }];
-    let shard_empty = BoundedCatalog::empty(shard_catalog_id(database_id(), ShardId(1)), registry(), store.clone(), names.clone(), Arc::clone(&cache));
-    let shard = placed_checkpoint(&(shard_empty.step(Version(3), &flush(0, 1, 100)).unwrap()
-        .with_places(Some(places.clone())).unwrap().with_frontier(Version(40), Lsn(3))));
-    let shard_root = written(&shard, &shard_empty, &store).await;
-    let reopened = BoundedCatalog::install(shard_root, store.clone(), names.clone(), Arc::clone(&cache), &crate::history::test_head::TestRoutingCodec).await.unwrap();
-    assert_eq!(reopened.places(), Some(places.as_slice()));
-    assert_eq!(reopened.fold().frontier(Lsn(3)), Version(40));
-    assert!(reopened.shard_roots().is_empty());
 
-    let entry = ShardRoot { shard: ShardId(1), places, root: shard_root, frontier: Version(40), through: Lsn(3) };
-    let home_empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), names.clone(), Arc::clone(&cache));
-    let home = placed_checkpoint(&(home_empty.step(Version(2), &flush(0, 1, 101)).unwrap().with_shard_roots(vec![entry.clone()]).unwrap()));
-    let home_root = written(&home, &home_empty, &store).await;
-    let installed = BoundedCatalog::install(home_root, store.clone(), names.clone(), Arc::clone(&cache), &crate::history::test_head::TestRoutingCodec).await.unwrap();
-    assert_eq!(installed.shard_roots(), std::slice::from_ref(&entry));
-    assert_eq!(installed.places(), None);
-    assert_eq!(installed.fold().frontier, None);
-    assert_eq!(installed.shard_roots_at(Version(40)).collect::<Vec<_>>(), vec![(ShardId(1), Some(&entry))]);
-    assert_eq!(installed.shard_roots_at(Version(39)).collect::<Vec<_>>(), vec![(ShardId(1), None)],
-        "a shard root covering a version above the read does not serve it");
-
-    let reach = |root| read::reachable_pages(root, store.clone(), names.clone(), PageCache::new(MemoryBudget::new(0)), &crate::history::test_head::TestRoutingCodec)
-        .try_collect::<std::collections::BTreeSet<_>>();
-    let (home_pages, shard_pages) = (reach(home_root).await.unwrap(), reach(shard_root).await.unwrap());
-    assert!(shard_pages.is_subset(&home_pages), "a root of roots reaches every page of each shard root it lists");
-    assert!(home_pages.contains(&root_key(&shard_root, &names).unwrap()));
-    let delta = home.with_sealed_sketches(store.as_ref()).await.unwrap().write_delta(&home_empty, Lsn(2)).unwrap();
-    assert!(delta.life_edges(&crate::history::test_head::TestRoutingCodec).unwrap()[&home_root.name].contains(&shard_root));
-
-    assert!(home.with_shard_roots(vec![entry.clone(), entry.clone()]).is_err(), "one root per shard");
-    assert!(home.with_shard_roots(vec![ShardRoot { shard: ShardId::HOME, ..entry.clone() }]).is_err());
-    assert!(home.with_shard_roots(vec![ShardRoot { through: Lsn(4), ..entry }]).is_err());
-    assert!(shard.with_places(Some(Vec::new())).is_err());
-}
-
-/// SHARD-v2 §2, K11 (unrun): a root of roots reaches the files of every shard root it lists, beside its own, as it reaches
-/// their pages, so collection's reach of home's root keeps a file a shard image lists after home's own image dropped it.
-#[tokio::test]
-async fn the_root_of_roots_reaches_the_files_of_each_shard_root_it_lists() {
-    use futures::TryStreamExt as _;
-
-    let media = rtdb_unit_store::memory::MemoryUnits::new();
-    let store = Arc::clone(media.writer());
-    let cache = PageCache::new(MemoryBudget::new(1 << 20));
-    let names = rtdb_keys::memory::object_name_key();
-    let places = vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }];
-    let shard_empty = BoundedCatalog::empty(shard_catalog_id(database_id(), ShardId(1)), registry(), store.clone(), names.clone(), Arc::clone(&cache));
-    let shard = placed_checkpoint(&(shard_empty.step(Version(3), &flush(0, 1, 100)).unwrap()
-        .with_places(Some(places.clone())).unwrap().with_frontier(Version(40), Lsn(3))));
-    let shard_root = written(&shard, &shard_empty, &store).await;
-    let entry = ShardRoot { shard: ShardId(1), places, root: shard_root, frontier: Version(40), through: Lsn(3) };
-    let home_empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), names.clone(), Arc::clone(&cache));
-    let home = placed_checkpoint(&(home_empty.step(Version(2), &flush(0, 1, 101)).unwrap().with_shard_roots(vec![entry]).unwrap()));
-    let home_root = written(&home, &home_empty, &store).await;
-
-    let files = BoundedCatalog::reachable_files(home_root, store.clone(), names.clone(), Arc::clone(&cache), &crate::history::test_head::TestRoutingCodec).try_collect::<Vec<_>>().await.unwrap();
-    assert_eq!(files.len(), 2, "home's file and the listed shard's: {files:?}");
-    assert!(files.contains(&Arc::new(l0(101))), "home's own file");
-    assert!(files.contains(&Arc::new(l0(100))), "the file of the shard root home's root of roots lists");
-    assert_eq!(BoundedCatalog::reachable_files(shard_root, store.clone(), names.clone(), cache, &crate::history::test_head::TestRoutingCodec).try_collect::<Vec<_>>().await.unwrap(), vec![Arc::new(l0(100))],
-        "a shard root lists no other root and reaches its own files alone");
-
-    media.retire(&root_key(&shard_root, &names).unwrap()).await.unwrap();
-    let files = BoundedCatalog::reachable_files(home_root, store, names, PageCache::new(MemoryBudget::new(0)), &crate::history::test_head::TestRoutingCodec);
-    futures::pin_mut!(files);
-    assert_eq!(files.try_next().await.unwrap(), Some(Arc::new(l0(101))));
-    assert!(files.try_next().await.is_err());
-}
 
 /// The published key of `output(seq)`, the data object of `l0(seq)`.
 fn data_key(seq: u64) -> ObjectKey {
@@ -1269,149 +1022,11 @@ fn compaction(base: u64, inputs: &[u64], out: u64) -> CatalogEvent {
     CatalogEvent::Publish(PublishRecord::new(&publication, vec![l0(out)]).unwrap())
 }
 
-/// A split's two images over one store: home flushed file 100 at version 2, shard 1 split off it then, taking file 100 over
-/// by reference under its own catalog id, and home flushed file 101 at version 3 into the root of roots that lists shard 1.
-/// Answers home's image at 3, its root, shard 1's image and its listed entry.
-async fn split_images(store: &Arc<UnitStore>, names: &ObjectNameKey, cache: &Arc<PageCache>)
-    -> (BoundedCatalog, ObjectRef, BoundedCatalog, ShardRoot)
-{
-    let places = vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }];
-    let home_empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), names.clone(), Arc::clone(cache));
-    let giver = placed_checkpoint(&(home_empty.step(Version(2), &flush(0, 1, 100)).unwrap()));
-    written(&giver, &home_empty, store).await;
-    let shard = giver.with_catalog_id(shard_catalog_id(database_id(), ShardId(1))).with_places(Some(places.clone())).unwrap()
-        .with_shard_roots(Vec::new()).unwrap().with_frontier(Version(2), Lsn(2));
-    let shard_root = written(&shard, &shard.empty_fork_image(), store).await;
-    let entry = ShardRoot { shard: ShardId(1), places, root: shard_root, frontier: Version(2), through: Lsn(2) };
-    let home = giver.step(Version(3), &flush(1, 2, 101)).unwrap().with_shard_roots(vec![entry.clone()]).unwrap();
-    let home_root = written(&home, &giver, store).await;
-    (home, home_root, shard, entry)
-}
 
-/// SHARD-v2 §2, K11 (unrun): after a split, home's compaction of a file shard 1 still lists by reference does not retire it,
-/// and the file only home's image reached is retired. Fails before `root_changes` judged the root of roots whole.
-#[tokio::test]
-async fn a_file_home_compacts_away_is_not_retired_while_a_split_receiver_lists_it() {
-    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
-    let cache = PageCache::new(MemoryBudget::new(1 << 20));
-    let names = rtdb_keys::memory::object_name_key();
-    let (home, home_root, _, _) = split_images(&store, &names, &cache).await;
-    let compacted = home.step(Version(4), &compaction(3, &[100, 101], 102)).unwrap();
-    let root = written(&compacted, &home, &store).await;
 
-    let changes = crate::catalog::retirement::root_changes(&home, &compacted, Some(home_root), &root, &names, store.as_ref())
-        .await.unwrap();
-    assert!(!changes.retired.contains(&data_key(100)), "shard 1 still lists file 100: {:?}", changes.retired);
-    assert!(changes.retired.contains(&data_key(101)), "file 101 only home's image reached");
-    assert!(changes.added.contains(&data_key(102)));
-    assert!(changes.retired.contains(&root_key(&home_root, &names).unwrap()), "the superseded top page is retired");
-}
 
-/// SHARD-v2 §2, K11 (unrun): after a split, shard 1's compaction of a file it took over from home does not retire it while
-/// home's image still lists it.
-#[tokio::test]
-async fn a_file_a_split_receiver_compacts_away_is_not_retired_while_home_lists_it() {
-    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
-    let cache = PageCache::new(MemoryBudget::new(1 << 20));
-    let names = rtdb_keys::memory::object_name_key();
-    let (home, home_root, shard, entry) = split_images(&store, &names, &cache).await;
-    let compacted = shard.step(Version(4), &compaction(2, &[100], 103)).unwrap().with_frontier(Version(4), Lsn(4));
-    let shard_root = written(&compacted, &shard, &store).await;
-    let next = home.step(Version(5), &flush(2, 3, 104)).unwrap()
-        .with_shard_roots(vec![ShardRoot { root: shard_root, frontier: Version(4), through: Lsn(4), ..entry.clone() }]).unwrap();
-    let root = written(&next, &home, &store).await;
 
-    let changes = crate::catalog::retirement::root_changes(&home, &next, Some(home_root), &root, &names, store.as_ref())
-        .await.unwrap();
-    assert!(!changes.retired.contains(&data_key(100)), "home still lists file 100: {:?}", changes.retired);
-    assert!(changes.added.contains(&data_key(103)));
-    assert!(changes.retired.contains(&root_key(&entry.root, &names).unwrap()), "shard 1's superseded root is retired");
-}
 
-#[tokio::test]
-async fn retirement_compares_both_digests_when_an_owner_republishes_at_the_same_position() -> Result<()> {
-    let store = rtdb_unit_store::memory::writer();
-    let cache = PageCache::new(MemoryBudget::new(1 << 20));
-    let names = rtdb_keys::memory::object_name_key();
-    let (home, home_root, shard, listed) = split_images(&store, &names, &cache).await;
-    let mut fold = shard.fold().clone();
-    fold.history_floor = 1;
-    let republished = shard.with_fold(fold);
-    let new_owner = written(&republished, &shard, &store).await;
-    assert_eq!(new_owner.name, listed.root.name);
-    assert_ne!(new_owner.digest, listed.root.digest);
-    let next = home.with_shard_roots(vec![ShardRoot { root: new_owner, ..listed.clone() }])?;
-    let root = written(&next, &home, &store).await;
-
-    let changes = crate::catalog::retirement::root_changes(&home, &next, Some(home_root), &root, &names, store.as_ref()).await?;
-    assert!(changes.retired.contains(&root_key(&listed.root, &names)?));
-    assert!(changes.added.contains(&root_key(&new_owner, &names)?));
-    assert!(!changes.retired.contains(&data_key(100)));
-    assert!(!changes.added.contains(&data_key(100)));
-    Ok(())
-}
-
-/// SHARD-v2 §2, K11 (unrun): a merge that drops shard 1 from the root of roots while home re-admits its file retires shard
-/// 1's root and not the re-admitted file, which the record names as added.
-#[tokio::test]
-async fn a_merge_retires_the_merged_shard_s_root_and_not_the_files_home_readmits() {
-    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
-    let cache = PageCache::new(MemoryBudget::new(1 << 20));
-    let names = rtdb_keys::memory::object_name_key();
-    let (home, _, shard, entry) = split_images(&store, &names, &cache).await;
-    let flushed = shard.step(Version(4), &flush(3, 4, 200)).unwrap().with_frontier(Version(4), Lsn(4));
-    let shard_root = written(&flushed, &shard, &store).await;
-    let listed = ShardRoot { root: shard_root, frontier: Version(4), through: Lsn(4), ..entry };
-    let before = home.step(Version(5), &flush(2, 3, 104)).unwrap().with_shard_roots(vec![listed.clone()]).unwrap();
-    let before_root = written(&before, &home, &store).await;
-    // Home re-admits shard 1's file under its own name, and its root of roots lists no shard any more.
-    let merged = before.step(Version(6), &flush(4, 5, 200)).unwrap().with_shard_roots(Vec::new()).unwrap();
-    let root = written(&merged, &before, &store).await;
-
-    let changes = crate::catalog::retirement::root_changes(&before, &merged, Some(before_root), &root, &names, store.as_ref())
-        .await.unwrap();
-    assert!(!changes.retired.contains(&data_key(200)), "home re-admitted file 200: {:?}", changes.retired);
-    assert!(changes.added.contains(&data_key(200)));
-    assert!(changes.retired.contains(&root_key(&shard_root, &names).unwrap()), "the merged shard's root is retired");
-}
-
-/// SHARD-v2 R4: a receiver that takes over its giver's files by reference (`with_catalog_id`, no copy) reaches each of
-/// them through its own root, by the same `ObjectRef` life edges the giver's root does, so a file a live receiver
-/// references is reachable and the giver's disposal cannot reclaim it.
-#[tokio::test]
-async fn a_receiver_that_adopted_its_givers_files_by_reference_reaches_them_through_its_own_root() {
-    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
-    let cache = PageCache::new(MemoryBudget::new(1 << 20));
-    let names = rtdb_keys::memory::object_name_key();
-    let giver_empty = BoundedCatalog::empty(shard_catalog_id(database_id(), ShardId(1)), registry(), store.clone(), names.clone(), Arc::clone(&cache));
-    let giver = placed_checkpoint(&(giver_empty.step(Version(3), &flush(0, 1, 100)).unwrap()));
-    let receiver = giver.with_catalog_id(shard_catalog_id(database_id(), ShardId(2)))
-        .with_places(Some(vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x60, 0, 0, 0]) }])).unwrap()
-        .with_shard_roots(Vec::new()).unwrap();
-    let files = |root: ObjectName, graph: &BTreeMap<ObjectName, Vec<ObjectRef>>| {
-        let mut pending = graph[&root].clone();
-        let mut visited = BTreeSet::new();
-        let mut files = Vec::new();
-        while let Some(edge) = pending.pop() {
-            if visited.insert(edge.name) {
-                match graph.get(&edge.name) {
-                    Some(children) => pending.extend(children.iter().copied()),
-                    None => files.push(edge),
-                }
-            }
-        }
-        files.sort_by_key(|file| file.name);
-        files
-    };
-    let giver = giver.write_delta(&giver_empty, Lsn(3)).unwrap();
-    let receiver = receiver.write_delta(&receiver.empty_fork_image(), Lsn(3)).unwrap();
-    let mut graph = giver.life_edges(&crate::history::test_head::TestRoutingCodec).unwrap();
-    let giver_files = files(giver.root().unwrap().name, &graph);
-    graph.extend(receiver.life_edges(&crate::history::test_head::TestRoutingCodec).unwrap());
-    let receiver_files = files(receiver.root().unwrap().name, &graph);
-    assert_eq!(giver_files, [output(100), output(1100)]);
-    assert_eq!(receiver_files, giver_files, "the receiver's root holds an edge to every file the giver's root does");
-}
 
 #[tokio::test]
 async fn fold_metadata_reopens_a_catalog_without_a_read_floor() {

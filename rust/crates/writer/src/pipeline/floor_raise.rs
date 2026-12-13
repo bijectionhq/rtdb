@@ -24,7 +24,7 @@ impl WriterCore {
     /// Admitted as erasure, so a suspended database is still purged. Refuses `rtdb.multi/floor-past-head` for a cut past
     /// the head.
     ///
-    /// A database of more than one shard raises through [`Plane::raise_floor`](super::plane::Plane::raise_floor), under one guarantee
+
     /// (SHARD-v2 A13, A21, V6'): the raise is one global `HistoryFloorRaised` on home's stream at the version `vg` it
     /// takes, stamped at `vg` on every shard, and **it is visible-class**: no shard other than home is granted above `vg`
     /// before it folded it. It is answered only once home and **every** shard acknowledged folding it, so after the
@@ -35,9 +35,6 @@ impl WriterCore {
     /// (a repeat finishes the raise). A database of one shard is unchanged.
     pub async fn raise_floor(&mut self, requested: u64) -> Result<FloorRaise> {
         self.require_admitted(rtdb_tx::request::RequestKind::Erasure)?;
-        if self.is_sharded() {
-            return self.order_raise_floor(Version(requested)).await;
-        }
         self.refresh().await?;
         let writer_epoch = self.authority()?;
         let head = self.state().transactions.head().clone();
@@ -126,7 +123,7 @@ impl WriterCore {
         let mut lowest = None::<FloorClamp>;
         let mut hold = |holder, at: u64| {
             if lowest.is_none_or(|clamp| at < clamp.at) {
-                lowest = Some(FloorClamp { holder, at, shard: None });
+                lowest = Some(FloorClamp { holder, at });
             }
         };
         if let Some(after) = self.reaction_history_after().await? {
@@ -164,7 +161,6 @@ impl WriterCore {
     async fn fork_pin_version(&self, registered: RegisteredRetainedRoot) -> Result<Version> {
         match registered.image(self.store.as_ref()).await {
             Ok((_, root)) => return Ok(root.root_publish.frontier),
-            Err(error) if self.is_sharded() && error.code == rtdb_blob::error::MISSING_OBJECT => {}
             Err(error) => return Err(error),
         }
         let (root_lsn, digest) = registered.identity();

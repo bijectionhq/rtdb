@@ -60,7 +60,7 @@ fn incomplete() -> Anomaly {
 
 impl PoolReads {
     pub fn family_subject_history(&self, member: DatabaseId) -> FamilySubjectHistory {
-        FamilySubjectHistory::new(self.opener.clone(), self.log.database(member.uuid()))
+        FamilySubjectHistory::new(self.log.database(member.uuid()))
     }
 
     pub async fn member_read_skew(

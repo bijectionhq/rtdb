@@ -174,14 +174,12 @@
         "rust/crates/session/src/serving/multi.rs"
       ],
       "require": {
-        "a session write resolves at a linearizable read with every table resident, across shards every part at one version": "(?s)async fn write_read\\(&self, cancellation: &CancellationToken\\) -> Result<DatabaseRead> \\{(?:(?!\\n    \\}).)*?let at = ReadSelector::linearizable\\(\\);\\s*if let Some\\(reads\\) = self\\.placed\\.handle\\(\\)\\.shard_reads\\(\\)\\.await\\? \\{\\s*let tables = self\\.sharded_home\\(at\\)\\.await\\?\\.all_tables\\(\\)\\?;\\s*let cuts = sharded_read::select\\(&reads, &reads\\.every_shard\\(\\), self\\.placed\\.files\\(\\), at\\)\\.await\\?;\\s*return cuts\\.read\\(&tables\\)\\.await;\\s*\\}"
+        "a session write resolves at a linearizable read with every table resident": "let at = ReadSelector::linearizable\\(\\);\\s*let admitted = self\\.placed\\.handle\\(\\)\\.admit_read\\(self\\.placed\\.files\\(\\), at\\)\\.await\\?;\\s*let head = CapturedHead::from\\(admitted\\.head\\(\\)\\.clone\\(\\)\\);\\s*head\\.read\\(admitted\\.cut\\(\\), &head\\.all_tables\\(\\)\\?\\)\\.await"
       }
     },
     {
       "paths": [
-        "rust/crates/writer/src/pipeline/sequencer.rs",
-        "rust/crates/shard/src/owner/port.rs",
-        "rust/crates/shard/src/multi/port.rs"
+        "rust/crates/writer/src/pipeline/sequencer.rs"
       ],
       "forbid": {
         "the writer's grant asks carry no explicit time and no lead": "\\bTimeReq::Explicit\\b|\\blead:\\s*Option<u64>"

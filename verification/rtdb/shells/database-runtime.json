@@ -6,7 +6,6 @@
       ],
       "note": "SHARD revision R decisions 5, 16 and 17.",
       "require": {
-        "only the authenticated opening selects the factory": "pub fn select\\(&self, opening: &AuthenticatedOpening\\) -> Option<Arc<dyn RuntimeFactory>> \\{\\s*opening\\.admits_placed_family\\(\\)\\.then\\(\\|\\| self\\.placed\\.clone\\(\\)\\)\\.flatten\\(\\)\\s*\\}",
         "the placed decision comes from an admitted catalog family": "Self \\{ database, admits_placed_family: head\\.placed\\(\\) \\}",
         "a factory without the placed implementation refuses placed openings": "None if base\\.opening\\(\\)\\.admits_placed_family\\(\\) => Err\\(Anomaly::from_code\\(\\s*rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED,"
       },
@@ -37,53 +36,10 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/sharded.rs"
-      ],
-      "note": "SHARD revision R decisions 5, 6, 9 and 10.",
-      "require": {
-        "the aligned writer admits the placed families before handing the stream to Home": "pub\\(crate\\) async fn prepare_first_split\\([\\s\\S]*?let codec: &dyn rtdb_fold_persisted::HeadExtension = &crate::PlacedHead;\\s*let inventory = codec\\.inventory\\(\\)\\?;\\s*core\\.writes\\(\\)\\.admit_runtime_families\\(&inventory\\)\\.await\\?;\\s*core\\.set_shards\\(capacity\\);\\s*let result = async \\{\\s*core\\.start_shards\\(config\\)\\.await\\?;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "require": {
         "runtime admission appends the checked lazy schema section on the base stream": "pub async fn admit_runtime_families\\([\\s\\S]*?let writer_epoch = self\\.database\\.authority\\(\\)\\?;\\s*let admitted = self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.admitted_schemas\\(\\);\\s*if let Some\\(admission\\) = admitted\\.lazy_admissions\\(inventory\\)\\? \\{\\s*admitted\\.apply\\(admission\\.clone\\(\\), &self\\.database\\.catalogs\\.schemas\\(\\)\\?\\)\\?;\\s*self\\.append_sections\\(writer_epoch, rtdb_history::Entry::single\\(&admission\\)\\?\\)\\.await\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/owner/runtime.rs"
-      ],
-      "require": {
-        "the shard factory constructs Home from the base stream before releasing aligned append authority": "let stream = self\\.seated_stream\\(&crate::write::agreement::PlacedAgreement\\)\\?;[\\s\\S]*?let runtime = crate::ShardRuntimeFactory::seated_home\\(stream, shards, resume, deadlines\\)\\.await\\?;\\s*(?://[^\\n]*\\n\\s*)?self\\.bind_stream_agreement\\(&crate::write::agreement::PlacedAgreement\\);\\s*self\\.start_sharded_reads\\(\\);\\s*Ok\\(runtime\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/database_runtime.rs"
-      ],
-      "note": "SHARD revision R decision 9.",
-      "require": {
-        "a selected one-stream database uses the base writer and preserves the base lifecycle effects": "let mut bundle = base\\.open\\(\\);\\s*bundle\\.write = Arc::new\\(ShardWrite \\{ base: bundle\\.write, seated: seated\\.clone\\(\\) \\}\\);[\\s\\S]*?bundle\\.read = Arc::new\\(PlacedRead \\{ base: bundle\\.read, feed, seated: seated\\.clone\\(\\) \\}\\);\\s*bundle\\.lifecycle = Arc::new\\(ShardLifecycle \\{ base: bundle\\.lifecycle, read: bundle\\.read\\.clone\\(\\), database, seated \\}\\);[\\s\\S]*?Ok\\(bundle\\)[\\s\\S]*?self\\.base\\.flush\\(\\)\\.await[\\s\\S]*?self\\.base\\.park\\(\\)\\.await[\\s\\S]*?self\\.base\\.raise_floor\\(requested\\)\\.await[\\s\\S]*?self\\.base\\.restore\\(time, keep_undone\\)\\.await[\\s\\S]*?self\\.base\\.fork_image\\(request\\)\\.await"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/lifecycle/seats/fork.rs"
-      ],
-      "require": {
-        "a seated or certified fork image goes through the selected lifecycle": "let \\(runtime, source\\) = if let Some\\(serving\\) = self\\.held\\(parent\\) \\{\\s*\\(serving\\.runtime\\(opener\\)\\.await\\?, CertifiedForkParent::Live\\)[\\s\\S]*?runtime\\.lifecycle\\.fork\\(ForkRequest::Certified\\(CertifiedFork \\{[\\s\\S]*?serving\\.runtime\\(opener\\)\\.await\\?;\\s*runtime\\.lifecycle\\.fork_image\\(ForkImageRequest::Ordinary \\{"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/lifecycle/seats.rs"
-      ],
-      "note": "Revision R read pipeline and decision 12.",
-      "require": {
-        "a parked move resolves the floor through the reader selected at the checked source opening": "let MoveMembership \\{ members, ended_owners, inherited_version, read \\} = self\\.move_membership\\(&from_log, &old\\.head\\)\\.await\\?;[\\s\\S]*?exact_floor_frame\\(\\s*read\\.as_ref\\(\\), &from_log, &old, Some\\(&history\\), Version\\(floor\\.position\\),\\s*\\)\\.await\\?[\\s\\S]*?let read = opener\\.runtime\\(Arc::new\\(reader\\)\\)\\.await\\?\\.read;\\s*let folded = read\\.applied_head\\(\\)\\.await\\?;"
       }
     },
     {
@@ -105,40 +61,10 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/runtime/codecs.rs"
-      ],
-      "note": "Revision R and decision 15.",
-      "require": {
-        "a replay handoff requires the catalog admission in its last verified prefix": "let Some\\(codecs\\) = self\\.codecs_for\\(&resume\\.transactions\\.head\\(\\)\\.meta\\) else \\{\\s*return Err\\(ReplayError::Extension \\{ at, through, kind, resume \\}\\);\\s*\\};\\s*\\*log = log\\.clone\\(\\)\\.with_record_protection\\(Arc::new\\(protection\\.with_agreement\\(codecs\\.agreement\\(\\)\\)\\)\\);\\s*codecs\\.resume\\(log, catalogs, retention, at, through, kind, \\*resume\\)\\.await"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/writer/src/pipeline/replay.rs"
       ],
-      "require": {
-        "writer and follower give extension replay to the same runtime registry": "self\\.options\\.database_runtimes\\.resume_extension\\(\\s*&mut self\\.db_log, &self\\.base_protection, &catalogs, self\\.options\\.adapter_receipt_retention, result,\\s*\\)\\.await;[\\s\\S]*?self\\.runtimes\\.resume_extension\\(log, &self\\.protection, catalogs, retention,"
-      },
       "forbid": {
         "replay takes no route through the old writer plane": "\\.plane\\.(?:frame_agreement|continue_replay|placed_replay)\\("
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/replay.rs"
-      ],
-      "require": {
-        "the receipt interpreter changes only after the catalog admission folds": "fn install_receipt_replay\\(&mut self\\) \\{\\s*let receipt_replay = self\\.admitted_placed_replay\\(\\)\\.map_or\\([\\s\\S]*?set_receipt_replay\\(receipt_replay\\);\\s*\\}\\s*fn admitted_placed_replay\\([^\\n]*\\{\\s*self\\.placed_replay\\.as_ref\\(\\)\\?\\.placed_replay\\(&self\\.transactions\\.head\\(\\)\\.meta\\)[\\s\\S]*?head\\.meta = Arc::new\\(head\\.meta\\.admit_schemas\\(admission, &self\\.readable_schemas\\)\\?\\);\\s*self\\.transactions\\.rebase\\(head\\)\\?;\\s*self\\.install_receipt_replay\\(\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/database_runtime.rs"
-      ],
-      "note": "Revision R B4. A selected follower scope owns its Home lease, resolved within the shared reader bundle.",
-      "require": {
-        "a placed reader resolves its Home lazily once and owns the registration lease": "impl AddressedOwnerFeed \\{\\s*fn port\\(&self\\)[^\\n]*\\{\\s*self\\.port\\.get_or_init\\(\\|\\| self\\.ports\\.port_of\\(self\\.database\\)\\)[\\s\\S]*?self\\.base\\.applied_head\\(\\)\\.await\\?;\\s*let lease = crate::HomeRegistration::open\\(self\\.port\\(\\)\\.clone\\(\\)\\)\\.await\\?;\\s*self\\.base\\.applied_head\\(\\)\\.await\\?;\\s*Ok\\(Box::new\\(lease\\)\\)",
-        "the selected reader forwards the admitted principal and validates its generation on each side of the Mark": "self\\.base\\.applied_head\\(\\)\\.await\\?;\\s*let marked = self\\.port\\(\\)\\.mark\\(through, principal\\)\\.await\\?;\\s*self\\.base\\.applied_head\\(\\)\\.await\\?;\\s*Ok\\(marked\\)"
       }
     },
     {
@@ -159,47 +85,10 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/database_runtime.rs"
-      ],
-      "require": {
-        "the selected writer takes the current Home turn authority or delegates to the aligned turn authority": "if let Some\\(home\\) = self\\.seated\\.turns\\(\\) \\{\\s*return Ok\\(home\\);\\s*\\}\\s*let aligned = self\\.base\\.turns\\(\\)\\.await\\?;\\s*Ok\\(self\\.seated\\.turns\\(\\)\\.unwrap_or\\(aligned\\)\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/writer/src/runtime.rs"
       ],
       "require": {
         "the aligned bundle invokes aligned turn admission directly": "async fn turns\\(&self\\) -> Result<Arc<dyn TurnAuthority>> \\{ self\\.0\\.base_turns\\(\\)\\.await \\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/database/src/replica.rs"
-      ],
-      "require": {
-        "the followed bundle captures the checked prefix on the original replica task": "Some\\(ReplicaCommand::Prefix\\(reply\\)\\) => \\{\\s*let _ = reply\\.send\\(FollowedPrefix::capture\\(&self\\.follower\\)\\);",
-        "the replica reader revalidates the catalog generation around the prefix capture": "async fn followed_stream\\(&self\\) -> Result<Option<FollowedStream>> \\{\\s*self\\.head\\(\\)\\?;\\s*let stream = self\\.replica\\.followed_stream\\(\\)\\.await\\?;\\s*self\\.head\\(\\)\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/database_runtime/followed.rs"
-      ],
-      "require": {
-        "the placed follower folds owner streams at the captured Home prefix": "history\\.head_through\\(&prefix\\.home, prefix\\.end, shard, prefix\\.through\\)\\.await\\?;\\s*let reached = streamed\\.max\\(Version\\(placement\\.fenced_through\\(shard\\)\\)\\);\\s*heads\\.push\\(\\(shard, services\\.masked\\(&head\\), reached\\)\\);",
-        "the follower does not use a Mark as Home's streamed position": "!matches!\\(PlacedRecord::open_opaque\\(record\\)\\?, PlacedRecord::Shard\\(ShardRecord::Mark \\{ \\.\\. \\}\\)\\)\\s*&& let Some\\(version\\) = version\\s*\\{\\s*home_streamed = \\*version;"
-      },
-      "forbid": {
-        "the selected follower owns the base replay capture without a Plane call": "\\b(?:Plane|WriterShards|plane_call|WriterCore)\\b"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/database_runtime.rs"
-      ],
-      "require": {
-        "the seated owner feed checks its binding after a lease or Mark": "let lease = capture\\.reader\\(\\)\\.register\\(\\)\\.await\\?;\\s*capture\\.is_current\\(\\)\\.then_some\\(lease\\)\\.ok_or_else\\(seat_withdrawn\\)[\\s\\S]*?let marked = capture\\.reader\\(\\)\\.request_mark\\(through, principal\\)\\.await\\?;\\s*capture\\.is_current\\(\\)\\.then_some\\(marked\\)\\.ok_or_else\\(seat_withdrawn\\)"
       }
     },
     {
@@ -220,65 +109,8 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/database_runtime.rs"
-      ],
-      "require": {
-        "the selected reader uses the seated Home head and rechecks its binding": "let head = capture\\.reader\\(\\)\\.applied_head\\(\\);\\s*if capture\\.is_current\\(\\) \\{ head \\} else \\{ Err\\(seat_withdrawn\\(\\)\\) \\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/database_runtime/seated_reads.rs"
-      ],
-      "require": {
-        "Home applies the stream's family erasures before returning its head": "let head = self\\.reader\\.head\\(\\)\\.ok_or_else\\([\\s\\S]*?mask_applied_head\\(&head, &self\\.erasure_reader, self\\.erase_ledger_bytes\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/database/src/read/placed.rs"
-      ],
-      "require": {
-        "followed serving uses one selected runtime capture for its owner heads and certificate frames": "let Some\\(FollowedOwners \\{ heads, epoch, certificates \\}\\) = runtime\\.read\\.followed_owners\\(\\)\\.await\\? else \\{ return Ok\\(None\\); \\};[\\s\\S]*?reads\\.certificate_logs = Some\\(certificates\\);"
-      },
-      "forbid": {
-        "followed serving does not choose owner history through the legacy writer facade": "\\b(?:WriterShards|Plane|plane_call)\\b"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/database_runtime.rs"
-      ],
-      "require": {
-        "the placed factory checks seat readiness before opening": "fn open\\(&self, base: BaseCapabilities\\) -> Result<RuntimeBundle> \\{\\s*base\\.require_placed_opening\\(\\)\\?;",
-        "an unsized runtime delegates its fork position to base": "let Some\\(mark\\) = observed\\.placement_mark\\(\\) else \\{\\s*return self\\.base\\.fork\\(ForkRequest::Position \\{ log, observed, archive, version \\}\\)\\.await;\\s*\\};",
-        "an unsized runtime delegates its retained fork floor and unseated certificate probes to base": "if request\\.observed\\.placement_mark\\(\\)\\.is_none\\(\\) \\{\\s*return self\\.base\\.check_registered_fork_floor\\(request\\)\\.await;[\\s\\S]*?let Some\\(capture\\) = self\\.seated\\.capture\\(\\) else \\{ return self\\.base\\.live_fork_certificate\\(cut\\)\\.await; \\};",
-        "an inherited loss birth uses the base deadline path even with placed admission": "if matches!\\(&request\\.origin, ForkDeadlineOrigin::Loss \\{ \\.\\. \\}\\)\\s*&& !request\\.birth\\.fork\\(\\)\\.shared\\.as_ref\\(\\)\\.is_some_and\\(\\|shared\\| shared\\.owner == request\\.birth\\.database\\(\\)\\)\\s*\\{\\s*return self\\.base\\.fork_deadlines\\(request\\)\\.await;\\s*\\}\\s*birth_deadlines::compose\\("
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/database_runtime/birth_deadlines.rs"
-      ],
-      "require": {
-        "the shard lifecycle refuses a missing loss composition": "let sources = successor\\.ok_or_else\\(\\|\\| rtdb_value::error::Anomaly::from_code\\(\\s*rtdb_writer::errors::LOSS_DURABLE_PENDING,"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/runtime/codecs.rs"
-      ],
-      "require": {
-        "replay resolves the interpreter through the catalog selector": "impl SelectPlacedReplay for DatabaseRuntimes \\{\\s*fn placed_replay\\([^\\n]*\\{\\s*self\\.codecs_for\\(head\\)\\.map\\(RuntimeCodecs::replay\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/writer/src/pipeline/erasure/hold.rs"
       ],
-      "require": {
-        "family hold recovery uses the same replay handoff": "let replayed = Committed::read_through\\([\\s\\S]*?Some\\(Arc::new\\(self\\.runtimes\\.clone\\(\\)\\)\\),\\s*\\)\\.await;\\s*state = self\\.runtimes\\.resume_extension\\("
-      },
       "forbid": {
         "family hold recovery has no legacy dispatch": "\\b[Pp]lane\\b"
       }
@@ -293,34 +125,10 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/sharded.rs"
-      ],
-      "require": {
-        "the seated Home and its owner logs share their deadline sink": "let runtime = self\\.shard_runtime_with_deadlines\\(databases\\.reaction_deadlines\\(\\)\\.cloned\\(\\)\\)\\.await\\?;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell/src/seat.rs"
       ],
       "require": {
         "a seat and its reader share the same installation slot": "DatabaseHandle::open_seated\\(Arc::clone\\(&writes\\), Arc::clone\\(&runtime\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/database/src/lib.rs"
-      ],
-      "require": {
-        "the feed judges placement through the read pipeline selected for its attachment": "let runtime = match self\\.follower_runtime\\(\\)\\? \\{[\\s\\S]*?runtime\\.open\\(self\\.writes\\.database_runtimes\\(\\), base\\)\\?[\\s\\S]*?runtime\\.read\\.feed_placement\\(&head\\.state\\(\\)\\.meta, rtdb_value::coord::Version\\(after\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/database_runtime.rs"
-      ],
-      "require": {
-        "the placed reader projects the first Place and next boundary from one captured head": "first: crate::placed_from\\(head\\),\\s*next_boundary: crate::feed_boundary\\(head, after\\),"
       }
     },
     {
@@ -341,11 +149,26 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/pipeline/ordered_stream.rs"
+        "rust/crates/writer/src/runtime.rs"
       ],
       "require": {
-        "an interrupted operation returns its ordering state to the seat": "impl Drop for Ordered<\\x27_> \\{\\s*fn drop\\(&mut self\\) \\{\\s*if let Some\\(order\\) = self\\.order\\.take\\(\\) \\{\\s*self\\.stream\\.plane_state = InstalledOrder::Sized\\(order\\);",
-        "the queued write orders through the installed state": "transfer\\.order\\.as_mut\\(\\)\\.expect\\(\"the ordering state was taken\"\\)\\.submit\\(&mut \\*transfer\\.stream, seals, request, origin\\)\\.await"
+        "only the authenticated opening selects the factory": "pub fn select\\(&self, opening: &AuthenticatedOpening\\) -> Option<Arc<dyn RuntimeFactory>> \\{\\s*opening\\.admits_placed_family\\(\\)\\.then\\(\\|\\| self\\.extension_factory\\.clone\\(\\)\\)\\.flatten\\(\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats.rs"
+      ],
+      "require": {
+        "a parked move resolves the floor through the reader selected at the checked source opening": "(?s)let MoveMembership \\{ members, inherited_version, read \\} = self\\.move_membership\\(&from_log, &old\\.head\\)\\.await\\?;.*?exact_floor_frame\\(\\s*read\\.as_ref\\(\\), &from_log, &old, Some\\(&history\\), Version\\(floor\\.position\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats/fork.rs"
+      ],
+      "require": {
+        "seated and cold ordinary forks use the checked lifecycle": "(?s)pub\\(super\\) async fn ordinary_fork_image\\(.*?Some\\(serving\\) => \\{\\s*let runtime = serving\\.runtime\\(opener\\)\\.await\\?;\\s*runtime\\.lifecycle\\.fork_image\\(ForkImageRequest::Ordinary.*?None => \\{.*?database\\.load_newest_root\\(\\)\\.await\\?;\\s*let runtime = opener\\.runtime\\(Arc::new\\(database\\)\\)\\.await\\?;\\s*runtime\\.lifecycle\\.fork_image\\(ForkImageRequest::Cold"
       }
     }
   ]

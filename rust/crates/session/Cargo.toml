@@ -45,7 +45,6 @@ tokio-util.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
-rtdb-shard = { workspace = true, features = ["test-support"] }
 prost-types.workspace = true
 rtdb-unit-store.workspace = true
 bytes.workspace = true

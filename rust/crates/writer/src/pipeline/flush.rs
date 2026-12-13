@@ -285,7 +285,7 @@ impl FlushWriter<'_> {
 
     /// Publishes a replayed floor raise that a previous writer did not finish.
     pub(super) async fn finish_raised_floor(&mut self, writer_epoch: AppendAuthority) -> Result<Option<Lsn>> {
-        if self.database.is_sharded() || !self.database.floor_raise_pending().await? {
+        if !self.database.floor_raise_pending().await? {
             return Ok(None);
         }
         self.database.flush_read().advance_history_floor(writer_epoch).await?;
@@ -662,15 +662,6 @@ impl FlushWriter<'_> {
         Ok(decision)
     }
 
-    /// Publishes a job's output planned at a shard's own root into that shard's catalog, `owner` being the shard (SHARD-v2 §2, §5.1
-    /// K11): the shard runtime decides it at the shard's writer and roots it ([`super::plane::Plane::publish_owner_job`]), under this
-    /// writer's compaction horizon. Refused at N = 1, where no shard other than home exists.
-    pub async fn publish_owner_job(&mut self, owner: rtdb_format::log_record::shard::ShardId, request: PublicationRequest) -> Result<Decision> {
-        self.database.refresh().await?;
-        let horizon = self.database.flush_read().compaction_horizon();
-        let plane = self.database.plane();
-        plane.publish_owner_job(self.database, owner, request, horizon).await
-    }
 
     /// Flushes until `image_complete` holds, then publishes a root covering the first publication.
     /// Admission refuses new batches with `rtdb/parking` until this returns.
@@ -898,15 +889,8 @@ impl FlushRead<'_> {
         let reclaim = &self.database.options.reclaim;
         // The retired owners of a lost home this database succeeds are driven to their disposal receipts (SHARD-v2 R60 §2 H5, R1) before
         // the pass that certifies this database's history floor, which waits on them.
-        if self.database.state().transactions.head().meta.placed() {
-            self.database.plane().dispose_lost_owners(self.database, reclaim.as_ref()).await;
-        }
         // N > 1: each shard's own database is collected first, then every shard's collected prefix on home's line joins
         // home's own bound (SHARD-v2 R1, A21). N = 1 passes no evidence, and collects as before.
-        if self.database.is_sharded() {
-            let evidence = self.database.plane().collection_evidence(self.database, reclaim.as_ref()).await;
-            return reclaim.collect_with_shard_evidence(&seat.log, &head, &evidence).await;
-        }
         reclaim.collect(&seat.log, &head).await
     }
 
@@ -946,16 +930,6 @@ impl FlushRead<'_> {
         Ok(self.database.pinned_floor_time().map_or(floor, |pin| floor.min(pin)))
     }
 
-    /// The newest root of each shard other than home that runs under this writer, each in the shard's own catalog, as the job loop
-    /// plans that shard's maintenance at it (SHARD-v2 §2, §5.1 K11): under this writer's compaction horizon and epoch, which every
-    /// shard's pinned reads already hold the horizon at or below. None at N = 1.
-    pub fn owner_job_roots(&self) -> Vec<JobRoot> {
-        let Some(writer_epoch) = self.database.seat.epoch else { return Vec::new() };
-        if !self.database.is_sharded() {
-            return Vec::new();
-        }
-        self.database.plane().owner_job_roots(self.database, self.compaction_horizon(), writer_epoch.epoch.0)
-    }
 
     /// The single log's retirement owner, including an unavailable Home before it has a seated job root.
     pub fn retirement_owners(&self) -> Vec<RetirementOwner> {

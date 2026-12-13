@@ -42,50 +42,10 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/home.rs"
-      ],
-      "require": {
-        "home folds a lost transaction's table placement only after reading it back (R79 §3.1, CR6)": "fn recovered_global\\([^\\n]*\\{\\s*let Some\\(lost\\) = self\\.lost_globals\\.remove\\(&version\\) else \\{ return \\};\\s*if let Some\\(frame\\) = landed \\{\\s*self\\.fold_placed_tables\\(global::placement_version\\(version, &frame\\.record\\), lost\\.placed_tables\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/home/appender.rs"
-      ],
-      "require": {
-        "home folds the staged table placement with a durable transaction (R79 §3.1, CR6)": "let HomeAppended \\{ seal, upper \\} = match appended \\{\\s*Ok\\(appended\\) => appended,\\s*Err\\(error\\) if is_hold_gate_refusal\\(&error\\) => \\{[\\s\\S]*?return;\\s*\\}\\s*Err\\(error\\) => \\{[\\s\\S]*?return;\\s*\\}\\s*\\};[\\s\\S]*?for \\(offset, \\(version, index, record, sections, _, _, placed_tables, _, _\\)\\) in frames\\.into_iter\\(\\)\\.enumerate\\(\\) \\{[^{}]*?if shard == ShardId::HOME \\{[^{}]*?state\\.fold_placed_tables\\(global::placement_version\\(version, &record\\), placed_tables\\);\\s*committed_globals \\|= state\\.fold_home_meta\\(version, lsn, &record, &sections\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/home/global.rs"
-      ],
-      "require": {
-        "the Home table projection uses the logical Xact version or the ordinary frame version (R114 §4.2 GX1)": "fn placement_version\\(frame: Version, record: &Record\\) -> Version \\{\\s*match record \\{\\s*Record::Shard\\(ShardRecord::Xact \\{ v, \\.\\. \\}\\) => Version\\(\\*v\\),\\s*_ => frame,\\s*\\}\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/placement/apply.rs"
-      ],
-      "require": {
-        "the first Place's trail leaf commits to the tables placed before it (R79 §3.1)": "let\\s+seeded\\s+=\\s+if\\s+head\\.meta\\.shard_placement\\(\\)\\.mark_fold_state\\(\\)\\.placed_from\\(\\)\\s+==\\s+0\\s+\\{\\s*let\\s+placement\\s+=\\s+head\\.meta\\.shard_placement\\(\\)\\.with_placed_tables\\(head\\.placed_table_oids\\(\\),\\s+version\\);"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/fold-persisted/src/head_extension.rs"
       ],
       "require": {
         "the aligned codec leaves applied tables unchanged (R79 CR8)": "fn fold_owner_tables\\(&self, head: crate::head::HeadState, _at: Version\\) -> crate::head::HeadState \\{ head \\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/head_extension.rs"
-      ],
-      "require": {
-        "a database never placed folds no placed tables (R79 CR8)": "fn fold_owner_tables\\(&self, head: HeadState, at: Version\\) -> HeadState \\{\\s*let placement = head\\.meta\\.shard_placement\\(\\);\\s*let mark = placement\\.mark_fold_state\\(\\);\\s*if mark\\.placed_from\\(\\) == 0 \\{ return head; \\}"
       }
     }
   ]

@@ -1,10 +1,9 @@
 //! Custody dependency observations use the same opening as their admitted cut.
 
-use rtdb_history::evidence::{EvidenceTag, PlacedEvidence};
 use rtdb_value::error::{Anomaly, Result};
 
-use super::certificate::{CERTIFICATE_INVALID, CutVerifier, require};
-use crate::data::v1::{self as wire, CutCertificate, EdepEvidence, PlacedEdepEvidence, cut_certificate, edep_evidence};
+use super::certificate::{CERTIFICATE_INVALID, CutVerifier, unsupported_extension};
+use crate::data::v1::{self as wire, CutCertificate, EdepEvidence, cut_certificate, edep_evidence};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Opening {
@@ -20,32 +19,19 @@ impl Opening {
     pub fn of(cut: &CutCertificate) -> Result<Self> {
         match &cut.opening {
             Some(cut_certificate::Opening::SingleLog(_)) => Ok(Self::SingleLog),
-            Some(cut_certificate::Opening::CriticalPlaced(_)) => Ok(Self::CriticalPlaced),
             None => Err(invalid("The custody dependency's cut has no opening")),
         }
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum Observation {
-    Base(u64),
-    CriticalPlaced(PlacedEvidence),
-}
 
 /// Opens the envelope after the caller has bound its cut and selection to the reply.
 pub fn admit(
-    evidence: Option<&EdepEvidence>, opening: Option<Opening>, verifier: Option<&'static dyn CutVerifier>,
+    evidence: Option<&EdepEvidence>, opening: Option<Opening>, _verifier: Option<&'static dyn CutVerifier>,
 ) -> Result<Option<(Opening, u64)>> {
     let Some(evidence) = evidence else { return Ok(None) };
     let (actual, version) = match evidence.observation.as_ref() {
         Some(edep_evidence::Observation::Base(version)) => (Opening::SingleLog, *version),
-        Some(edep_evidence::Observation::CriticalPlaced(wire)) => {
-            if opening == Some(Opening::SingleLog) {
-                return Err(invalid("The custody dependency disagrees with its cut opening"));
-            }
-            let (_, version) = require(verifier)?.admit_edep(wire)?;
-            (Opening::CriticalPlaced, version)
-        }
         None => return Err(invalid("The custody dependency has no observation")),
     };
     if opening.is_some_and(|expected| actual != expected) {
@@ -92,20 +78,11 @@ admit_coordinate_evidence!(
 
 /// Renders the version observed by the cut's authenticated runtime.
 pub fn encode(
-    dependency: Option<u64>, opening: Opening, verifier: Option<&'static dyn CutVerifier>,
+    dependency: Option<u64>, opening: Opening, _verifier: Option<&'static dyn CutVerifier>,
 ) -> Result<Option<EdepEvidence>> {
     let Some(version) = dependency else { return Ok(None) };
-    let observation = match opening {
-        Opening::SingleLog => Observation::Base(version),
-        Opening::CriticalPlaced => Observation::CriticalPlaced(require(verifier)?.carry_edep(version)),
-    };
-    let wire = match observation {
-        Observation::Base(version) => edep_evidence::Observation::Base(version),
-        Observation::CriticalPlaced(evidence) => {
-            edep_evidence::Observation::CriticalPlaced(require(verifier)?.encode_edep(&evidence)?)
-        }
-    };
-    Ok(Some(EdepEvidence { observation: Some(wire) }))
+    if opening != Opening::SingleLog { return Err(unsupported_extension()); }
+    Ok(Some(EdepEvidence { observation: Some(edep_evidence::Observation::Base(version)) }))
 }
 
 /// A read's dependency-bearing footprints belong to its own opening.
@@ -140,10 +117,6 @@ pub(super) fn invalid(message: &str) -> Anomaly {
     Anomaly::from_code(CERTIFICATE_INVALID, message)
 }
 
-pub fn carry_wire(wire: &PlacedEdepEvidence) -> PlacedEvidence {
-    use prost::Message;
-    PlacedEvidence::framed(EvidenceTag::CUSTODY_EDEP, wire.encode_to_vec())
-}
 
 #[cfg(test)]
 mod tests {
@@ -198,11 +171,7 @@ mod tests {
         assert_eq!(admit(None, Some(Opening::SingleLog), None).unwrap(), None);
         assert_eq!(admit(Some(&wire), Some(Opening::CriticalPlaced), None).unwrap_err().code, CERTIFICATE_INVALID);
         assert_eq!(admit(Some(&EdepEvidence::default()), None, None).unwrap_err().code, CERTIFICATE_INVALID);
-        let placed = EdepEvidence {
-            observation: Some(edep_evidence::Observation::CriticalPlaced(PlacedEdepEvidence { version: Some(0) })),
-        };
-        assert_eq!(placed.encode_to_vec(), [18, 2, 8, 0]);
-        assert_eq!(admit(Some(&placed), Some(Opening::SingleLog), None).unwrap_err().code, CERTIFICATE_INVALID);
-        assert_eq!(admit(Some(&placed), Some(Opening::CriticalPlaced), None).unwrap_err().code, super::super::certificate::UNSUPPORTED_CUT_EXTENSION);
+        let refusal = encode(Some(0), Opening::CriticalPlaced, None).unwrap_err();
+        assert_eq!(refusal.code, super::super::certificate::UNSUPPORTED_CUT_EXTENSION);
     }
 }

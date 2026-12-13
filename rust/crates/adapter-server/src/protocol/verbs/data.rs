@@ -65,7 +65,7 @@ pub(crate) fn applied(
             rtdb_adapter_api::evidence::certificate::exact_applied_frame(applied, database, verifier)
                 .map(|_| ()).map_err(|_| internal("adapter frame proof does not open its cut under its Exact seal"))
         }
-        (None, None) if applied.extension.is_none() => sealed(applied.sealed.as_ref(), cut.position),
+        (None, None) => sealed(applied.sealed.as_ref(), cut.position),
         _ => Err(internal(
             "an applied submit's frame proof comes exactly with its Exact seal",
         )),
@@ -80,7 +80,7 @@ pub(crate) fn fence_noop(applied: &proto::Applied, database: &[u8]) -> Result<()
     if !applied.batch_digest.is_empty() || applied.sealed.is_some() || applied.frame.is_some()
         || applied.took_alternative || !applied.adds.is_empty() || !applied.condition_adds.is_empty()
         || !applied.row_deadlines.is_empty() || !applied.cancelled_deadlines.is_empty()
-        || !applied.erasures.is_empty() || !applied.fit_denials.is_empty() || applied.extension.is_some()
+        || !applied.erasures.is_empty() || !applied.fit_denials.is_empty()
     {
         return Err(internal("a fence no-op must carry only the committed cut and fence values"));
     }
@@ -173,7 +173,6 @@ pub(crate) fn change_page<A>(
                 && page.frame_sealed.as_ref().or(page.sealed.as_ref()).is_some_and(|seal| seal.kind() == proto::SealKind::Exact)))
         || (open.limit_groups != 0 && page.groups.len() > open.limit_groups as usize)
         || ((page.sealed.is_some() || page.certificate.is_some() || page.frame.is_some() || page.frame_sealed.is_some()) && open.seal.is_none())
-        || (page.placement_boundary && (page.certificate.is_none() || page.after.checked_add(1) != Some(through)))
     {
         return Err(invalid());
     }
@@ -189,9 +188,7 @@ pub(crate) fn change_page<A>(
     }
     if open.owner_scope.is_some() {
         if !super::directory::owner_change_evidence(page, through, open.through)
-            || page.placement_boundary && page.after_event.is_some()
             || through == page.after && (page.after_event.is_none() || page.through_event == page.after_event)
-                && rtdb_adapter_api::evidence::certificate::idle_owner_page_time(page).is_none()
         {
             return Err(invalid());
         }
@@ -216,7 +213,7 @@ pub(crate) fn raised_floor(request: DecodedRaiseFloor, raised: &proto::RaisedFlo
     match &raised.clamp {
         Some(clamp) => {
             answer(clamp.at < raised.requested && clamp.at == raised.raised_to, "a clamped raise did not go to its clamp")?;
-            answer(clamp.holder != proto::FloorHolder::Unspecified as i32, "a clamp names no holder")?;
+            answer(proto::FloorHolder::try_from(clamp.holder).is_ok_and(|holder| holder != proto::FloorHolder::Unspecified), "a clamp names no holder")?;
         }
         None => answer(raised.raised_to == raised.requested, "an unclamped raise did not go where it asked")?,
     }

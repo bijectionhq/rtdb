@@ -18,14 +18,6 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/pipeline/restore.rs"
-      ],
-      "require": {
-        "an awake restore of a running database of shards goes through the shard runtime's restore before it reads the head (SHARD-v2 R60 §4)": "pub\\s+async\\s+fn\\s+restore_to\\(\\&mut\\s+self,\\s+time:\\s+Timestamp,\\s+keep_undone:\\s+Option<String>\\)\\s+\\->\\s+Result<Restored>\\s+\\{\\s+(?://[^\\n]*\\n\\s+)*let\\s+party\\s+=\\s+self\\.database\\.take_restore_hold_party\\(\\)\\.await\\?;\\s+let\\s+restored\\s+=\\s+self\\.restore_under_party\\(time,\\s+keep_undone\\)\\.await;\\s+party\\.release\\(\\)\\.await;\\s+restored\\s+\\}\\s+async\\s+fn\\s+restore_under_party\\(\\&mut\\s+self,\\s+time:\\s+Timestamp,\\s+keep_undone:\\s+Option<String>\\)\\s+\\->\\s+Result<Restored>\\s+\\{\\s+self\\.database\\.require_admitted\\(rtdb_tx::request::RequestKind::Write\\)\\?;\\s+(?://[^\\n]*\\n\\s+)*if\\s+self\\.database\\.is_sharded\\(\\)\\s+\\{\\s+return\\s+self\\.database\\.order_restore\\(time,\\s+keep_undone\\)\\.await;\\s+\\}\\s+Box::pin\\(async\\s+move\\s+\\{"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/fold-persisted/src/history/fork_child.rs"
       ],
       "require": {
@@ -42,80 +34,18 @@
     },
     {
       "paths": [
-        "rust/crates/host/src/database_runtime/placed_operator.rs"
+        "rust/crates/fold-persisted/src/catalog/placed.rs"
       ],
       "require": {
-        "an owner's declared loss is lifted from the guard: it takes the shard runtime's in-place procedure, never the one-log loss successor (SHARD-v2 R60 S4)": "pub\\(super\\) struct Admin;[\\s\\S]*?Self::DeclareOwnerLost \\{ \\.\\. \\} => LifecycleVerb::DeclareLost,[\\s\\S]*?Self::DeclareOwnerLost \\{ shard, evidence, \\.\\. \\} => \\{\\s*check_loss_evidence\\(evidence\\)\\?;[\\s\\S]*?let batch = writer\\.writer\\(\\)\\.declare_owners_lost\\(vec!\\[loss\\]\\)\\.await\\?;\\s*let restored = batch\\.into_owner_restore\\(owner, successor\\.0\\)\\?;\\s*let \\(receipt, marker_position\\) = RestoreReceipt::from_in_place\\(writer\\.scope\\(\\)\\.await\\?, restored\\);"
+        "runtime selection reads the catalog admissions including inherited families (seam decision 5)": "pub fn placed\\(&self\\) -> bool \\{\\s*placed\\(self\\.admitted_schemas\\(\\)\\.schemas\\(\\)\\)\\s*\\}"
       }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/pipeline/fork.rs"
-      ],
-      "require": {
-        "a declared-loss successor of a database whose shard runtime runs here is refused RESTORE_AWAKE before any read: a home declared lost runs nowhere (SHARD-v2 R60 §2 H1)": "Box::pin\\(async\\s+move\\s+\\{\\s+if\\s+self\\.database\\.is_sharded\\(\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(crate::errors::RESTORE_AWAKE,",
-        "a loss successor's placement decides its path: the shard runtime composes D′ where the lost root or its log places a cell, and a refusal closes the opened edge (SHARD-v2 R60 §2 H3, S5)": "let\\s+composed\\s+=\\s+match\\s+plane\\.compose_successor\\(self\\.database,\\s+ask\\)\\.await\\s+\\{\\s+Ok\\(composed\\)\\s+=>\\s+composed,\\s+Err\\(refused\\)\\s+=>\\s+\\{\\s+rtdb_unit_store::crypt::lineage::close_edge\\([^;]*;\\s+return\\s+Err\\(refused\\);\\s+\\}\\s+\\};\\s+if\\s+let\\s+Some\\(successor\\)\\s+=\\s+composed\\s+\\{\\s+return\\s+self\\.successor_birth\\("
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/loss/home_loss/successor.rs"
-      ],
-      "require": {
-        "the lost head's placement is the checkpoint's plus the placement records its log holds past it, and a database never placed has the N = 1 successor (SHARD-v2 R60 H3, G2)": "let\\s+tail:\\s+Vec<CommittedFrame>\\s+=\\s+retained\\.iter\\(\\)\\.filter\\(\\|frame\\|\\s+frame\\.version\\s+>\\s+lost\\.frontier\\)\\.cloned\\(\\)\\.collect\\(\\);\\s+let past = match SuccessorPath::from_history\\(&opening\\.meta, &tail\\)\\? \\{\\s+SuccessorPath::InheritCheckpoint => return Ok\\(None\\),\\s+SuccessorPath::AdmissionWithoutPrepare => return Ok\\(None\\),\\s+SuccessorPath::Placed\\(past\\) => past,",
-        "a suffix Prepare or other placed record selects composed loss before the suffix admission can be discarded (SHARD decision 6, R60 H3, G2)": "\\| ShardRecord::Prepare \\{ \\.\\. \\} \\| ShardRecord::Stream[\\s\\S]*?if let ShardRecord::Prepare \\{ shard, database, \\.\\. \\} = record \\{\\s+prepared.push\\(\\(\\*shard, \\*database\\)\\);\\s+\\}\\s+placement = placement.fold_record\\(record, frame.version.0\\)\\?;[\\s\\S]*?let past = PlacementPast::fold\\(checkpoint.shard_placement\\(\\), tail\\)\\?;\\s+if !past.placement.is_absent\\(\\) \\|\\| tail.iter\\(\\).any\\(\\|frame\\| \\{\\s+matches!\\(&frame.record, Record::Shard\\(_\\)\\)\\s+\\}\\) \\{\\s+return Ok\\(Self::Placed\\(past\\)\\);\\s+\\}",
-        "a suffix-only placed admission without Prepare follows the original checkpoint (SHARD decision 6, R60 H3, G2)": "if !checkpoint\\.placed\\(\\) \\{\\s+for frame in tail \\{\\s+if let Some\\(admission\\) = frame.sections.decode_section::<SchemaAdmitted>\\(\\)\\?\\s+&& rtdb_fold_persisted::catalog::placed\\(admission\\.schemas\\(\\)\\)\\s+\\{\\s+return Ok\\(Self::AdmissionWithoutPrepare\\);[\\s\\S]*?SuccessorPath::AdmissionWithoutPrepare => return Ok\\(None\\),",
-        "a never-flushed loss whose log places a cell past its birth is refused successor-unrooted, retryably, before its successor root is written; a reservation event places nothing (SHARD-v2 R60 H3, G2)": "let\\s+\\(_,\\s+prefix\\)\\s*=\\s*databases\\.retained_home\\(\\)\\.await\\?;\\s*check_unplaced_tail\\(&prefix,\\s*after\\)[\\s\\S]*?let\\s+tail\\s*=\\s*&prefix\\[prefix\\.partition_point\\(\\|\\(at,\\s*_\\)\\|\\s*\\*at\\s*<=\\s*birth\\)\\.\\.\\];\\s*let\\s+placed\\s*=\\s*tail\\.iter\\(\\)\\.find\\(\\|\\(_,\\s*frame\\)\\|\\s*\\{\\s*frame\\.coordinates\\.stream\\s*!=\\s*FrameStream::Home\\s*\\|\\|\\s*matches!\\(&frame\\.record,\\s+Record::Shard\\(_\\)\\)\\s*\\}\\);\\s+match\\s+placed\\s+\\{\\s+None\\s+=>\\s+Ok\\(\\(\\)\\),\\s+Some\\(\\(at,\\s+frame\\)\\)\\s+=>\\s+Err\\(Anomaly::from_code\\(crate::errors::SUCCESSOR_UNROOTED,"
-      },
-      "note": "Rebound for R104 RC-K11 G1 (scale limits rev 3 §7.1) on the SHARD-v2 lifecycle."
     },
     {
       "paths": [
         "rust/crates/cell/src/lifecycle/seats.rs"
       ],
       "require": {
-        "a loss successor of a Fork or Empty durable point passes the lost log through the unplaced proof before its successor root is written (SHARD-v2 R60 H3)": "DurablePoint::Fork\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+DurablePoint::Empty\\s+=>\\s+\\{[\\s\\S]*?\\.require_unplaced_since\\(&lost_log,\\s+born_at\\)\\.await\\?;\\s+let\\s+buffers\\s+=[^;]*;\\s+rtdb_fold_persisted::durable_roots::put_unflushed_loss_successor\\("
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/loss/home_loss.rs"
-      ],
-      "require": {
-        "a composed loss admits placed families in the child catalog (SHARD decision 7, R60 P1 §4)": "let head = crate::birth_head_at\\(home, listings, composed, placement, locator, point, child, limits, cut\\)\\?;\\s*crate::multi::fork::admit_placed_birth\\(head\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/fork.rs"
-      ],
-      "require": {
-        "a composed fork records placed families only when it has placed state or inherited admissions (SHARD decisions 5 and 7)": "let head = birth_head_at\\([^;]+\\)\\?;\\s*if placement\\.is_absent\\(\\) && owners\\.is_empty\\(\\) \\{\\s*return Ok\\(head\\);\\s*\\}\\s*admit_placed_birth\\(head\\)[\\s\\S]*?let meta = crate::PlacedHead::admit_birth\\(&head\\.meta\\)\\?;\\s*Ok\\(head\\.with_meta\\(Arc::new\\(meta\\)\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/head_extension.rs"
-      ],
-      "require": {
-        "a composed birth records the placed inventory in its own schema admissions (SHARD decision 7)": "let inventory = Self::schemas\\(\\)\\?;\\s*match head\\.admitted_schemas\\(\\)\\.lazy_admissions_for\\(&inventory, \\|family\\| \\{\\s*family == <rtdb_format::log_record::Record as Schema>::NAME\\s*\\|\\| rtdb_fold_persisted::catalog::selects_placed\\(family\\)\\s*\\}\\)\\? \\{\\s*Some\\(admission\\) => head\\.admit_schemas\\(admission, &inventory\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/pipeline/fork/placed.rs"
-      ],
-      "require": {
-        "the composed loss birth binds the projected head and its admissions in the fork digest (SHARD decision 7)": "async fn successor_birth\\([\\s\\S]*?let ComposedChild \\{ at, root, cut, head, owners \\} = composed;[\\s\\S]*?let \\(written, _\\) = write_root\\(&self\\.database\\.catalogs\\(\\)\\.checkpoint\\(head\\.catalog\\(\\), &head\\.meta\\)\\?, head\\.catalog\\(\\), at, &output\\)\\.await\\?;[\\s\\S]*?cut: ForkCut::DeclaredLoss[^;]*digest: written\\.digest[\\s\\S]*?put_birth_root\\(store\\.as_ref\\(\\), child, &cold, Some\\(evidence\\)\\)\\.await\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/fold-persisted/src/catalog/placed.rs"
-      ],
-      "require": {
-        "only admitted placed lazy families select shard (seam decisions 5, 16 Q2 and 17 Q3)": "admissions\\.into_iter\\(\\)\\.any\\(\\|\\(family, _\\)\\| selects_placed\\(family\\)\\)[\\s\\S]*?pub fn selects_placed\\(family: &str\\) -> bool \\{\\s*matches!\\(family,\\s*\"rtdb\\.fold\\.PlacedHeadSnapshot\" \\| \"rtdb\\.fold\\.PlacementTrailSnapshot\" \\| PURGE_LOGGED_NAME \\| PURGE_FRONTIERS_NAME\\s*\\| CARRIES_FOLDED_NAME \\| VERSIONED_CARRIES_NAME \\| RESTORE_CAUSE_NAME \\| ANCHOR_ATTEMPTS_NAME\\s*\\)",
-        "runtime selection reads the catalog admissions including inherited families (seam decision 5)": "pub fn placed\\(&self\\) -> bool \\{\\s*placed\\(self\\.admitted_schemas\\(\\)\\.schemas\\(\\)\\)\\s*\\}"
+        "a loss successor of a Fork or Empty durable point passes the lost log through the unplaced proof before its successor root is written (SHARD-v2 R60 H3)": "(?s)DurablePoint::Fork\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*DurablePoint::Empty\\s*=>\\s*\\{.*?require_aligned_loss_tail\\(&lost_log, born_at\\)\\.await\\?;.*?put_unflushed_loss_successor\\("
       }
     }
   ]

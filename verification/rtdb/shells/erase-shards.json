@@ -17,14 +17,6 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/head_extension.rs"
-      ],
-      "require": {
-        "a shard stream's database is a member of its own, named by its stream's database and read through its listed root (SHARD-v2 R5c)": "head\\.shard_placement\\(\\)\\.own_streams\\(\\)\\.filter_map\\(\\|\\(shard, stream\\)\\| \\{\\s*let listed = catalog\\.shard_roots\\(\\)\\.iter\\(\\)\\.find\\(\\|listed\\| listed\\.shard == shard\\)\\?;\\s*Some\\(ErasureCatalogRoot \\{ database: stream\\.database\\(\\), root: listed\\.root, through: listed\\.through \\}\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/erasure/src/passes/erasure.rs"
       ],
       "require": {
@@ -48,14 +40,6 @@
       ],
       "require": {
         "a shard member's keys and successor scopes are those of the database whose keyring published it (SHARD-v2 R5c)": "lineage_keys\\(member\\.keys\\)[\\s\\S]*?follows\\(member\\.keys,\\s*&member\\.chain\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/shard_placement.rs"
-      ],
-      "require": {
-        "the owner inventory names every current owner database and every retired one not yet collected (SHARD-v2 R53)": "let current: BTreeSet<uuid::Uuid> = self\\.own_streams\\(\\)\\.map\\(\\|\\(_, stream\\)\\| stream\\.database\\(\\)\\)\\.collect\\(\\);\\s*let retired = self\\.retired\\(\\)\\.map\\(\\|\\(_, database\\)\\| database\\)\\.filter\\(\\|database\\| !current\\.contains\\(database\\)\\)\\.collect\\(\\);"
       }
     }
   ]

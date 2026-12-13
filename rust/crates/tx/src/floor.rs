@@ -13,12 +13,7 @@ pub enum FloorHolder {
     PinnedCut,
     /// A fork child's birth cut, its own or a pending fork's, which a restore may promote in its place.
     ForkBirth,
-    /// An owner's durable root at N > 1 (SHARD-v2 R60 RC5): a declared loss of that owner may cut the database back to it, so
-    /// the history above it stays restorable until the owner's next root covers the raise.
-    OwnerRoot,
-    /// An Xact with a holder whose terminal remains unsettled.
-    OpenXact,
-    /// The end of a complete time group or the cut below an undone interval.
+            /// The end of a complete time group or the cut below an undone interval.
     TieGroup,
 }
 
@@ -27,9 +22,6 @@ pub enum FloorHolder {
 pub struct FloorClamp {
     pub holder: FloorHolder,
     pub at: u64,
-    /// The owner whose hold clamped the raise, or the coordinator of an open Xact.
-    /// Absent for Home and for a tie group.
-    pub shard: Option<u32>,
 }
 
 /// What a raise left in force.

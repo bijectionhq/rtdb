@@ -77,7 +77,6 @@ pub enum GenesisAppend {
     Created,
     EmptyLoss,
     Forked { catalog: ForkCatalog, opening: Option<ForkFilterOpening> },
-    ComposedSuccessor { catalog: ForkCatalog, first: Version, root: [u8; 32] },
 }
 
 /// The verified plaintext layout selected by the signed frame header.
@@ -143,36 +142,27 @@ impl RecordLog for SegmentLog {
         &self, lsn: Lsn, stream: FrameCoordinates, entry: &mut Entry<Record>, genesis: &GenesisAppend,
     ) -> Result<PreparedFrame> {
         let coordinates = stream.require_aligned()?;
-        let sections = genesis_qualifiers(&entry.sections, matches!(genesis, GenesisAppend::Forked { .. } | GenesisAppend::ComposedSuccessor { .. }))?;
-        let (birth, fork, body, filter, successor) = match genesis {
+        let sections = genesis_qualifiers(&entry.sections, matches!(genesis, GenesisAppend::Forked { .. }))?;
+        let (birth, fork, body, filter) = match genesis {
             GenesisAppend::Created => (
-                Birth::Created { database: self.database.into(), writer_epoch: entry.epoch }, None, sections, None, None,
+                Birth::Created { database: self.database.into(), writer_epoch: entry.epoch }, None, sections, None,
             ),
             GenesisAppend::EmptyLoss => {
                 let birth = self.fork_birth().ok_or_else(|| Anomaly::from_code(crate::errors::FORK_HEADER, "The loss successor has no authenticated birth"))?;
                 if !matches!(birth.origin(), rtdb_history::lineage::ForkOrigin::SucceedsLoss { start: rtdb_history::lineage::LossStart::Empty, .. }) {
                     return Err(invalid_genesis());
                 }
-                (Birth::Forked(birth), None, sections, None, None)
+                (Birth::Forked(birth), None, sections, None)
             }
             GenesisAppend::Forked { catalog, opening } => {
                 let birth = self.fork_birth().ok_or_else(|| Anomaly::from_code(crate::errors::FORK_HEADER, "The fork has no authenticated parent cut"))?;
                 let (fork, body) = ForkGenesis::encode(birth, *catalog, opening.as_ref())?;
                 let body = HistoryEntry::new(body.sections().iter().cloned().chain(sections.sections().iter().cloned()).collect())?;
-                (Birth::Forked(birth), Some(fork), body, opening.as_ref().map(|opening| &opening.filter), None)
-            }
-            GenesisAppend::ComposedSuccessor { catalog, first, root } => {
-                let birth = self.fork_birth().ok_or_else(invalid_genesis)?;
-                let successor = rtdb_history::frame_header::SuccessorGenesis { birth, at: lsn, first: *first, composed_root: *root };
-                if successor.coordinates()? != coordinates { return Err(invalid_genesis()); }
-                let (fork, body) = ForkGenesis::encode(birth, *catalog, None)?;
-                let body = HistoryEntry::new(body.sections().iter().cloned().chain(sections.sections().iter().cloned()).collect())?;
-                (Birth::Forked(birth), Some(fork.with_composed_root(*root)), body, None, Some(successor))
+                (Birth::Forked(birth), Some(fork), body, opening.as_ref().map(|opening| &opening.filter))
             }
         };
         let is_empty_loss = birth.forked().is_some_and(|fork| fork.point().is_none());
         // A fork at an unfiltered point can start above its physical birth position.
-        // A composed loss successor independently binds its first version in the critical genesis.
         let placed_at_point = birth.forked().is_some_and(|fork| fork.point().is_some_and(|point| point.filter.is_none()));
         let version = coordinates.version(lsn)?.0;
         let at_birth = version == lsn.0 || (placed_at_point && version > lsn.0);
@@ -184,7 +174,7 @@ impl RecordLog for SegmentLog {
         {
             return Err(invalid_genesis());
         }
-        let header = successor.map_or(HeaderInput::Genesis { birth, filter }, HeaderInput::SuccessorGenesis);
+        let header = HeaderInput::Genesis { birth, filter };
         let frame = self.frame(lsn, coordinates, entry.epoch, &body.encode()?, true, false, header).await?;
         entry.witnessed = frame.witnessed.clone();
         entry.coordinates = coordinates;

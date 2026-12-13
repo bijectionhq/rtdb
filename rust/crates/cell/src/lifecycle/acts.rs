@@ -242,10 +242,6 @@ pub trait HeadAuthority: Send + Sync {
     async fn append_history_window(&self, db: Db, window: Duration) -> Result<u64>;
     /// Edits the census register on the writer this node holds of `db`.
     async fn edit_census_register(&self, db: Db, declaration: CensusRegister) -> Result<()>;
-    /// Rewinds `db`, served here as a database of shards, in place to `version` of home's line on the writer this node holds
-    /// (SHARD-v2 R60 §4), answering the writer's epoch, which a restore in place keeps, and what the rewind did; `None` where the
-    /// writer this node holds runs one shard, whose rewind is the cold restore of its log.
-    async fn restore_shards(&self, db: Db, version: Version, retry_digest: [u8; 32], custody_edep: Option<u64>) -> Result<Option<(u64, rtdb_shard::RestoredShards)>>;
     /// The readable floor and restorable range, read on the writer this node holds of `db`.
     async fn restore_points(&self, db: Db) -> Result<RestorePoints>;
     /// The committed head of `db` and the `Standing` it carries; `None` before its birth.
@@ -807,9 +803,6 @@ mod tests {
             Ok(())
         }
 
-        async fn restore_shards(&self, _db: Db, _version: Version, _retry_digest: [u8; 32], _custody_edep: Option<u64>) -> Result<Option<(u64, rtdb_shard::RestoredShards)>> {
-            Ok(None)
-        }
 
         async fn restore_points(&self, _db: Db) -> Result<RestorePoints> {
             self.events.lock().push("points".into());

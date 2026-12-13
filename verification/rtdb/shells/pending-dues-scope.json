@@ -5,35 +5,10 @@
         "rust/crates/cell/src/head_access/row_deadlines.rs"
       ],
       "require": {
-        "a pending read reads only the owner its scope names, so one owner's pass neither waits for nor expires on another's (R78)": "let shards = self\\.shard_deadlines\\(reader, &head, scope\\.owner\\)\\.await\\?;",
-        "never-placed deadline reads open no shard roots": "async fn shard_deadlines\\([^{]*\\{\\s*if !head\\.state\\(\\)\\.meta\\.placed\\(\\) \\{\\s*return Ok\\(Vec::new\\(\\)\\);\\s*\\}\\s*let mut shards = Vec::new\\(\\);\\s*for \\(shard, db\\) in shard_databases\\(head\\.placement_view\\(\\)\\)\\.into_iter\\(\\)\\.filter\\(\\|\\(shard, _\\)\\| owner\\.is_none_or\\(\\|owner\\| owner == \\*shard\\)\\)",
-        "a snapshot checks the visibility of each pending home slot before keeping it": "if !held\\.is_empty\\(\\) && \\(owner != ShardId::HOME \\|\\| row_is_visible\\(&head, &files, &row, None\\)\\.await\\?\\) \\{\\s*fired\\.extend\\(held\\);\\s*\\}",
-        "a pending continuation binds the roots of the owners in its scope alone (R78)": "let\\ cursor_root\\ =\\ pending_cursor_root\\(home_roots,\\ \\&shard_roots,\\ suspended\\);",
         "only a continuation is bound to its cut and roots; a watermark resumes at any cut (R78)": "if\\ raw_progress\\ \\&\\&\\ let\\ Some\\(PendingResume::Cursor\\(position\\)\\)\\ =\\ \\&resume",
         "a restore folded above a watermark's cut is reported, not resumed over (R78)": "if\\ raw_progress\\ \\&\\&\\ let\\ Some\\(resumed_cut\\)\\ =\\ resumed_cut\\ \\&\\&\\ let\\ Some\\(mark\\)\\ =\\ last_restore\\ \\&\\&\\ mark\\.at\\ >\\ rtdb_value::coord::Version\\(resumed_cut\\)\\ \\{",
-        "a due outside the scope's coordinate window is skipped before it is judged (R78)": "if !scope\\.admits_coordinate\\(due_coordinate\\(head, &row\\.row\\)\\?\\) \\{ continue; \\}",
-        "a due fired by a suspended write's armed deadline obeys the same coordinate window (R78)": "let selected = due_coordinate\\(head, &row\\.row\\)\\.and_then\\(\\|coordinate\\| \\{\\s*if !scope\\.admits_coordinate\\(coordinate\\) \\{ return Ok\\(false\\); \\}\\s*Ok\\(holders_of\\(head, database, &row\\.row\\)\\?\\.holds\\(shard\\)\\)\\s*\\}\\);\\s*match selected \\{\\s*Ok\\(true\\) => deferred\\.push\\(\\(shard, row\\)\\)",
-        "a pending due shares its declared cell with deadline owner routing (M13)": "let cell = row_cell_at_head\\(head, table, row_key\\)\\?;\\s*rtdb_shard::DeadlineAddress::Row\\(cell\\)[\\s\\S]*?address\\.holders_at\\(head\\.state\\(\\), home\\)[\\s\\S]*?head\\.row_iids\\(table\\)\\.cell\\(&rtdb_value::id::EntityId::Binary\\(row_key\\.to_vec\\(\\)\\), Some\\(&locality\\)\\)[\\s\\S]*?Ok\\(row_cell_at_head\\(head, &row\\.table, &row\\.row_key\\)\\?\\.coordinate\\(\\)\\.unwrap_or\\(0\\)\\)",
-        "pending dues authorize the captured row before collecting a page": "if !self\\.row_visible\\(shard, &row\\.row\\)\\.await\\? \\{ continue; \\}\\s*rows\\.push\\(list\\(shard, row\\)\\);",
-        "suspended pending dues authorize the captured row before collecting a page": "if !self\\.row_visible\\(shard, &row\\.row\\)\\.await\\? \\{ continue; \\}\\s*visible_deferred\\.push\\(list\\(shard, row\\)\\);",
         "a watermark advances only to the last disclosed row": "let watermark = rows\\.last\\(\\)\\.map\\(\\|last\\| PendingWatermark \\{ cut: position, after: last\\.row\\.key\\(\\) \\}\\);",
         "paging context binds scope and masks independently of raw progress": "digest\\.update\\(self\\.scope\\.reader\\.read_fingerprint\\(\\)\\);\\s*digest\\.update\\(self\\.head\\.incarnation_at\\(self\\.head\\.cut\\(\\)\\.basis\\.position\\(\\)\\)\\.to_be_bytes\\(\\)\\);\\s*digest\\.update\\(self\\.head\\.erasure_fingerprint\\(\\)\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/owner/writer/row_expiry.rs"
-      ],
-      "require": {
-        "the owner's expiry sweep follows the declared row cell (M13)": "Ok\\(Locator::new\\(head, places\\)\\.cell\\(table, row_key\\)\\)[\\s\\S]*?let cell = row_cell_by\\(head, self\\.typed_places, &deadline\\.row\\.table, &deadline\\.row\\.row_key\\)\\?;\\s*Ok\\(placement\\.owner\\(cell\\)\\.shard == self\\.shard\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/owner/reads/fresh.rs"
-      ],
-      "require": {
-        "live deadline holders route the same declared cell as pending deadlines (M13)": "Some\\(head\\) => crate::owner::writer::row_cell\\(&head, table, row_key\\)\\?,\\s*None => rtdb_value::cell::Cell::Home,\\s*\\};\\s*self\\.deadline_owner_of\\(home, cell\\)\\.map\\(DeadlineHolders::One\\)"
       }
     },
     {
@@ -42,7 +17,6 @@
       ],
       "require": {
         "a pending selection binds its coordinate window and a watermark with it (R78)": "digest\\.update\\(window\\.end\\(\\)\\.to_be_bytes\\(\\)\\);",
-        "a pending selection binds its owner, and a watermark with it (R78)": "digest\\.update\\(owner\\.0\\.to_be_bytes\\(\\)\\);",
         "a watermark is read back only under the selection it was issued for (R78)": "if\\ \\&watermark\\.selection_digest\\ !=\\ binding\\ \\|\\|\\ watermark\\.after\\.is_empty\\(\\)\\ \\{\\ return\\ Err\\(invalid_cursor\\(\\)\\);\\ \\}",
         "a pending continuation or watermark is opened only through its authenticated envelope": "let payload = tokens\\.open_pending_dues\\(bytes\\)\\.await\\.map_err\\(\\|_\\| reopen_pending_dues\\(\\)\\)\\?;",
         "a pending continuation or watermark leaves through its authenticated envelope": "\\.seal_pending_dues\\(&payload\\)\\.map\\(Bytes::from\\)",
@@ -56,6 +30,86 @@
       ],
       "require": {
         "a pending read resumes from a continuation or a watermark, never both (R78)": "require\\(request\\.continuation\\.is_none\\(\\)\\ \\|\\|\\ request\\.watermark\\.is_none\\(\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/head_access/row_deadlines.rs"
+      ],
+      "require": {
+        "a pending continuation binds the roots of the owners in its scope alone (R78)": "let home_roots = scope\\.admits_home\\(\\)\\.then_some\\(read\\.roots\\);[\\s\\S]*?let cursor_root = home_roots\\.and_then\\(\\|roots\\| home_cursor_root\\(roots, suspended\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/head_access/row_deadlines.rs"
+      ],
+      "require": {
+        "a pending due shares its declared cell with deadline owner routing (M13)": "scope\\.admits_coordinate\\(due_coordinate\\(head, &row\\.row\\)\\?\\) && self\\.row_visible\\(&row\\.row\\)\\.await\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/head_access/row_deadlines.rs"
+      ],
+      "require": {
+        "a pending read reads only the owner its scope names, so one owner's pass neither waits for nor expires on another's (R78)": "fn admits_home\\(&self\\) -> bool \\{ self\\.owner\\.is_none_or\\(\\|owner\\| owner == HOME_OWNER\\) \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/head_access/row_deadlines.rs"
+      ],
+      "require": {
+        "never-placed deadline reads open no shard roots": "if let Some\\(roots\\) = home_roots \\{\\s*let index = RowDeadlineIndex::new\\(access\\.registers\\.shared\\(\\)\\.objects\\(\\), memory, &reader\\.pool, Db\\(database\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/head_access/row_deadlines.rs"
+      ],
+      "require": {
+        "a due fired by a suspended write's armed deadline obeys the same coordinate window (R78)": "(?s)index\\.visit_armed\\(roots, \\|timer\\| \\{.*?if timer\\.at_micros <= now_micros.*?selection\\.contains\\(&row\\.row\\).*?Ok\\(coordinate\\) if scope\\.admits_coordinate\\(coordinate\\) => deferred\\.push\\(row\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/head_access/row_deadlines.rs"
+      ],
+      "require": {
+        "a due outside the scope's coordinate window is skipped before it is judged (R78)": "if scope\\.admits_coordinate\\(due_coordinate\\(head, &row\\.row\\)\\?\\) && self\\.row_visible\\(&row\\.row\\)\\.await\\? \\{\\s*rows\\.push\\(list\\(row\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs"
+      ],
+      "require": {
+        "a pending selection binds its owner, and a watermark with it (R78)": "(?s)if let Some\\(owner\\) = request\\.owner \\{\\s*digest\\.update\\(b\"\\\\0owner\\\\0\"\\);\\s*digest\\.update\\(owner\\.to_be_bytes\\(\\)\\);\\s*\\}.*?fn encode_watermark\\(watermark: PendingWatermark, binding: Bytes\\).*?selection_digest: binding, through: watermark\\.cut"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/head_access/row_deadlines.rs"
+      ],
+      "require": {
+        "a snapshot checks the visibility of each pending home slot before keeping it": "(?s)let home_roots = scope\\.admits_home\\(\\)\\.then_some\\(read\\.roots\\);.*?if let Some\\(roots\\) = home_roots \\{.*?index\\.visit_fired\\(roots\\.fired, selection, fired_after\\.as_ref\\(\\).*?scope\\.admits_coordinate\\(due_coordinate\\(head, &row\\.row\\)\\?\\) && self\\.row_visible\\(&row\\.row\\)\\.await\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/head_access/row_deadlines.rs"
+      ],
+      "require": {
+        "pending dues authorize the captured row before collecting a page": "if scope\\.admits_coordinate\\(due_coordinate\\(head, &row\\.row\\)\\?\\) && self\\.row_visible\\(&row\\.row\\)\\.await\\? \\{\\s*rows\\.push\\(list\\(row\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/head_access/row_deadlines.rs"
+      ],
+      "require": {
+        "suspended pending dues authorize the captured row before collecting a page": "deferred\\.sort_by_key\\(FiredRow::key\\);\\s*let mut visible_deferred = Vec::new\\(\\);\\s*for row in deferred \\{\\s*if self\\.row_visible\\(&row\\.row\\)\\.await\\? \\{\\s*visible_deferred\\.push\\(list\\(row\\)\\);"
       }
     }
   ]

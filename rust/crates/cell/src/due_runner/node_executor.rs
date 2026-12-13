@@ -2,7 +2,6 @@
 //! [`PoolLog`], [`Registers`], and node-level
 //! pool maintenance work (Pass C §1.5, §3.3, T11, T11a, T34, T39a, X7-r', X12, Amendment 7).
 
-use rtdb_shard::CapturedPlacement as _;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -23,7 +22,6 @@ use super::{
 use crate::agent::disposal::DisposalRunner;
 use crate::databases::WriterDatabases;
 use rtdb_writer::reclaim::DomainReclaim as _;
-use rtdb_shard::WriterShards as _;
 use crate::decide::{Outcome, Place};
 use crate::due::{AfterErase, AppDue, DuePurpose, DueTarget, HoldFenceClose, OwedAfterErase, OwedScope, PlacedScopeJobDue, RowDeadlineDue, ScopeJobDue};
 use crate::due_queue::SegmentSubject;
@@ -92,18 +90,8 @@ pub trait PoolDueWork: Send + Sync {
     /// witnessed among the erase's progress records (SHARD-v2 R52, R53). Refused retryably where no writer is held here,
     /// and while the owner's witness is not recorded. Route a remote owner through its current seat.
     async fn after_erase(&self, issuer: Db, after: &AfterErase) -> Result<()>;
-    /// Reads the owner's open freezes at its durable end.
-    async fn scope_freeze_debt(&self, issuer: Db, due: &PlacedScopeJobDue) -> Result<rtdb_shard::FreezeDebt>;
     /// Witnessed lower bound for judging when the next scope visit is due.
     async fn scope_now(&self, issuer: Db) -> Result<rtdb_value::timestamp::Timestamp>;
-    /// Reads the scoped job's purge premise from the issuer's durable ledger and progress records.
-    async fn scope_purge_ready(&self, issuer: Db, due: &PlacedScopeJobDue) -> Result<bool>;
-    /// Reads the current owner's sealed head and its authoritative root from Home's durable listing.
-    async fn scope_compaction_debt(&self, issuer: Db, due: &PlacedScopeJobDue) -> Result<rtdb_shard::CompactionDebt>;
-    /// Runs the scoped-erase job `due` on the writer of `issuer` this node holds, at the shard that owes it (SHARD-v2 §5.1 R56):
-    /// answers what it left to a later fire ([`ScopeJobLeft`]): nothing, work that comes due at an instant of the keeper-witnessed
-    /// clock, or work with no instant of its own. Refused retryably where no writer is held here.
-    async fn scope_job(&self, issuer: Db, due: &PlacedScopeJobDue) -> Result<ScopeJobLeft>;
     /// Closes the issuer's legal-hold fences at its currently held writer.
     async fn hold_fence_close(&self, issuer: HoldFenceClose) -> Result<ScopeJobLeft>;
     /// Runs an application-contributed [`AppDue`] entry.
@@ -125,11 +113,8 @@ pub enum ScopeJobLeft {
     Elsewhere,
 }
 
-pub(crate) async fn close_issued_hold_fences(writer: &rtdb_writer::WriterHandle) -> Result<ScopeJobLeft> {
-    if !writer.plane_running() {
-        return Ok(ScopeJobLeft::Nothing);
-    }
-    Ok(if writer.close_issued_hold_fences().await? { ScopeJobLeft::Waiting } else { ScopeJobLeft::Nothing })
+pub(crate) async fn close_issued_hold_fences(_writer: &rtdb_writer::WriterHandle) -> Result<ScopeJobLeft> {
+    Ok(ScopeJobLeft::Nothing)
 }
 
 /// Encoded subject payload carried by [`DuePurpose::Fence`] and [`DuePurpose::Orphan`].
@@ -166,17 +151,9 @@ impl NodePoolDueWork {
     async fn current_deadline_owner(
         &self, home: Db, table: &rtdb_value::id::TableRef, row_key: &[u8],
     ) -> Result<Option<SlotHolders>> {
-        if let Some(seated) = self.acts.residency().get(home).and_then(|tenancy| tenancy.held()) {
-            let writer = seated.seat.writer();
-            if !writer.plane_running() {
-                return Ok(Some(SlotHolders::One(ShardId::HOME, home)));
-            }
-            return match writer.shard_reads().await? {
-                Some(reads) => Ok(Some(SlotHolders::of(&reads.deadline_holders(home.0, table, row_key)?))),
-                None => Ok(Some(SlotHolders::One(ShardId::HOME, home))),
-            };
+        if self.acts.residency().get(home).and_then(|tenancy| tenancy.held()).is_some() {
+            return Ok(Some(SlotHolders::One(rtdb_writer::cut_evidence::HOME_OWNER, home)));
         }
-
         let log = self.log.database(home.0);
         let observed = match log.head().await {
             Ok(observed) => observed,
@@ -185,7 +162,7 @@ impl NodePoolDueWork {
         };
         if matches!(&observed.value, Head::Cold(_) | Head::End { .. }) {
             // Parking merges all shards into home; a terminal home has no live slots.
-            return Ok(Some(SlotHolders::One(ShardId::HOME, home)));
+            return Ok(Some(SlotHolders::One(rtdb_writer::cut_evidence::HOME_OWNER, home)));
         }
         let opener = self.databases.opener();
         let buffers = opener.buffers();
@@ -249,29 +226,13 @@ async fn erased_models(
     Ok(subjects.reach(&model_table).unwrap_or_default().into_keys().collect())
 }
 
-/// Whether `after` is still owed: the database its owner's stream lives in has not recorded its retirement of every model
-/// the erase names (`models`), or its confirmation of every total the erase kept (`kept`) (SHARD-v2 R52, R53). The witness
-/// is keyed by the erase and the owner's database, so a follow-up fired again finds it and owes nothing.
-pub(crate) fn owed_after_erase(
+/// A repeated retirement finds its issuer's witness under the same erase.
+fn owed_after_erase(
     after: &AfterErase, evidence: &rtdb_erasure::progress::EraseEvidence,
     models: &std::collections::BTreeSet<rtdb_value::id::Iid>,
-    kept: &std::collections::BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
 ) -> bool {
     let owner = std::collections::BTreeSet::from([*after.database.as_bytes()]);
-    match after.owed {
-        OwedAfterErase::RouterRetirement => {
-            evidence.retired_routers(&owner, rtdb_value::coord::Version(after.position), models.iter().copied()).is_none()
-        }
-        OwedAfterErase::KeptTotals => evidence.confirmed_kept_totals(&owner, kept).is_none(),
-        OwedAfterErase::OwnerFence => evidence.fenced_owners(&owner, rtdb_value::coord::Version(after.position)).is_none(),
-        OwedAfterErase::PurgeLog => evidence.purge_log_owed(after.database.as_bytes()),
-    }
-}
-
-/// The databases an erase of `issuer` reached, whose owners each retire the router models they hold: the issuer and
-/// every shard database its ledger entry names (SHARD-v2 ix-routers I3).
-fn erase_members(issuer: Db, entry: &rtdb_fold_persisted::ledger::erase_ledger::Entry) -> std::collections::BTreeSet<Uuid> {
-    std::iter::once(issuer.0).chain(entry.shards()).collect()
+    evidence.retired_routers(&owner, rtdb_value::coord::Version(after.position), models.iter().copied()).is_none()
 }
 
 /// Whether the erase reached what a router retirement waits on (SHARD-v2 ix-routers I3): it covered every database of
@@ -282,95 +243,8 @@ pub(crate) fn retirement_ready(
     members.iter().all(|member| evidence.covered.contains_key(member)) && evidence.landings_judged() && evidence.recovery_settled()
 }
 
-fn after_erase_pending(owed: OwedAfterErase) -> Anomaly {
-    match owed {
-        OwedAfterErase::RouterRetirement => router_retirement_pending(),
-        OwedAfterErase::KeptTotals => carry_confirmation_pending(),
-        OwedAfterErase::OwnerFence => owner_fence_pending(),
-        OwedAfterErase::PurgeLog => purge_log_pending(),
-    }
-}
-
-/// Records the exact witness a remotely seated shard owes on a claimed after-erase job.
-pub(crate) async fn run_shard_after_erase(
-    opener: &rtdb_writer::DatabaseOpener, shard: &mut rtdb_shard::ShardWriter, issuer: Db, after: &AfterErase,
-) -> Result<()> {
-    use rtdb_erasure::progress::{EraseProgress, EraseProgressRecords};
-    use rtdb_fold_persisted::ledger::erase_ledger;
-    use rtdb_unit_store::{crypt::lineage_secrets, keyrings::PublicationKeys, publication::UploadTag};
-    use rtdb_value::coord::Version;
-
-    let store = opener.store();
-    let domain = opener.domain_name();
-    let entry = erase_ledger::written_entry(store.as_ref(), domain, issuer.0, after.position).await?
-        .filter(|entry| entry.shards.contains(after.database.as_bytes()))
-        .ok_or_else(|| after_erase_pending(after.owed))?;
-    let evidence = EraseProgressRecords::new(store.as_ref(), domain).evidence(issuer.0, after.position).await?;
-    let models = if after.owed == OwedAfterErase::RouterRetirement {
-        erased_models(opener, issuer, after.position, &entry).await?
-    } else {
-        Default::default()
-    };
-    if !owed_after_erase(after, &evidence, &models, &entry.kept_totals) {
-        return Ok(());
-    }
-
-    let database = after.database;
-    let erased_at = Version(after.position);
-    let reports: Vec<_> = match after.owed {
-        OwedAfterErase::RouterRetirement => {
-            if !retirement_ready(&erase_members(issuer, &entry), &evidence) {
-                return Err(router_retirement_pending());
-            }
-            shard.router_witnesses(database, erased_at, &models).await?
-                .into_iter().map(EraseProgress::RouterRetired).collect()
-        }
-        OwedAfterErase::KeptTotals => {
-            shard.kept_total_witnesses(database, erased_at, &entry.kept_totals).await?
-                .into_iter().map(EraseProgress::KeptTotal).collect()
-        }
-        OwedAfterErase::OwnerFence => {
-            if entry.units.is_empty() {
-                return Err(owner_fence_pending());
-            }
-            vec![EraseProgress::OwnerFenced(shard.owner_fence_witness(database, erased_at).await?)]
-        }
-        OwedAfterErase::PurgeLog => {
-            let passes = evidence.owed_purge_logs(database.as_bytes());
-            if passes.is_empty() {
-                return Err(purge_log_pending());
-            }
-            let units = entry.units.iter().copied().collect();
-            shard.log_purge_completions(database, issuer.0, erased_at, units, &passes).await?
-                .into_iter().map(EraseProgress::PurgeLogged).collect()
-        }
-    };
-    let lineage = lineage_secrets::lineage_of(store.as_ref(), issuer.0).await?;
-    let keys = Arc::new(PublicationKeys::new(Arc::clone(opener.units().keys()), rtdb_keys::names::LineageId(*lineage.as_bytes())));
-    let marking = opener.units().sealing(Arc::clone(&keys), UploadTag::erase_job(Arc::clone(store), issuer.0, after.position));
-    let records = EraseProgressRecords::new(&marking, domain);
-    for report in reports {
-        records.write(issuer.0, after.position, &report).await?;
-    }
-    keys.publish().await?;
-    super::scope_ground::after_settlement_input(opener, issuer.0, after.position, None).await
-}
-
 fn scope_job_pending(what: &str) -> Anomaly {
     Anomaly::from_code(crate::errors::SCOPE_JOB_PENDING, format!("A scoped-erase job waits: {what}"))
-}
-
-fn owner_fence_pending() -> Anomaly {
-    Anomaly::from_code(rtdb_writer::errors::OWNER_FENCE_PENDING, "The erase still needs every shard database to fence its writes and flush against the committed family mask")
-}
-
-fn carry_confirmation_pending() -> Anomaly {
-    Anomaly::from_code(rtdb_writer::errors::KEPT_TOTAL_UNCONFIRMED, "The erase still needs its kept totals confirmed by every shard database")
-}
-
-fn purge_log_pending() -> Anomaly {
-    Anomaly::from_code(rtdb_erasure::errors::ERASE_CHECKPOINT_PENDING,
-        "The erase still needs each placed owner it rewrote to log the rewrite and a durable root of the owner to record it")
 }
 
 fn router_retirement_pending() -> Anomaly {
@@ -407,6 +281,7 @@ impl PoolDueWork for NodePoolDueWork {
     }
 
     async fn after_erase_owed(&self, issuer: Db, after: &AfterErase) -> Result<bool> {
+        require_base_erase_follow_up(issuer, after)?;
         use rtdb_erasure::progress::EraseProgressRecords;
         use rtdb_fold_persisted::ledger::erase_ledger;
 
@@ -415,28 +290,21 @@ impl PoolDueWork for NodePoolDueWork {
         let domain = opener.domain_name();
         let Some(entry) = erase_ledger::written_entry(store.as_ref(), domain, issuer.0, after.position).await? else { return Ok(false) };
         let evidence = EraseProgressRecords::new(store.as_ref(), domain).evidence(issuer.0, after.position).await?;
-        let models = match after.owed {
-            OwedAfterErase::RouterRetirement => erased_models(opener, issuer, after.position, &entry).await?,
-            OwedAfterErase::KeptTotals | OwedAfterErase::OwnerFence | OwedAfterErase::PurgeLog => Default::default(),
-        };
-        if !owed_after_erase(after, &evidence, &models, &entry.kept_totals) {
+        if !entry.shards().is_empty() {
+            return Err(super::firing::scope_extension_refused());
+        }
+        let models = erased_models(opener, issuer, after.position, &entry).await?;
+        if !owed_after_erase(after, &evidence, &models) {
             return Ok(false);
         }
-        if after.owed == OwedAfterErase::RouterRetirement && !retirement_ready(&erase_members(issuer, &entry), &evidence) {
+        if !retirement_ready(&std::collections::BTreeSet::from([issuer.0]), &evidence) {
             return Err(router_retirement_pending());
-        }
-        // R60 RE5(a): a purge log is owed only while the erase's purge receipt has not landed, which a rewrite recorded at a
-        // later position of the issuer may have settled.
-        if after.owed == OwedAfterErase::PurgeLog {
-            let site = opener.reader_database(issuer.0).await?.erase_site().await?;
-            if rtdb_database::purge_landed(&site, after.position).await? {
-                return Ok(false);
-            }
         }
         Ok(true)
     }
 
     async fn after_erase(&self, issuer: Db, after: &AfterErase) -> Result<()> {
+        require_base_erase_follow_up(issuer, after)?;
         use rtdb_erasure::progress::{EraseProgress, EraseProgressRecords};
         use rtdb_fold_persisted::ledger::erase_ledger;
         use rtdb_unit_store::{keyrings::PublicationKeys, publication::UploadTag};
@@ -446,136 +314,39 @@ impl PoolDueWork for NodePoolDueWork {
         let store = opener.store();
         let domain = opener.domain_name();
         let entry = erase_ledger::written_entry(store.as_ref(), domain, issuer.0, after.position).await?
-            .ok_or_else(|| after_erase_pending(after.owed))?;
+            .ok_or_else(router_retirement_pending)?;
+        if !entry.shards().is_empty() {
+            return Err(super::firing::scope_extension_refused());
+        }
         let seated = self.acts.residency().get(issuer).and_then(|tenancy| tenancy.held())
-            .ok_or_else(|| after_erase_pending(after.owed))?;
+            .ok_or_else(router_retirement_pending)?;
         let writer = seated.seat.writer();
         let head = writer.confirmed_head().await?;
-        let remote = if let DueTarget::Shard(shard) = after.owner
-            && shard != ShardId::HOME
-            && let Some(peers) = &self.family_peers
         {
-            let placement = head.meta.placement_view();
-            if placement.stream_of(shard).is_some_and(|stream| stream.database() == after.database)
-                && !placement.ranges_of(shard).is_empty()
-                && let (Some(node), Some(epoch)) = (placement.seat_of(shard), placement.epoch(shard))
-                && node != peers.node_name()
-            {
-                let owner = rtdb_maintenance::jobs::CatalogSeat { shard, epoch, node: node.to_owned() };
-                Some((peers, owner))
-            } else {
-                None
-            }
-        } else {
-            None
-        };
-        if let Some((peers, owner)) = remote {
-            peers.after_erase_at_seat(issuer, owner, *after).await?;
-        } else {
             let keys = Arc::new(PublicationKeys::new(Arc::clone(opener.units().keys()), head.meta.lineage_id()));
             let marking = opener.units().sealing(Arc::clone(&keys), UploadTag::erase_job(Arc::clone(store), issuer.0, after.position));
             let progress = EraseProgressRecords::new(&marking, domain);
             let erased_at = Version(after.position);
-            match after.owed {
-                OwedAfterErase::RouterRetirement => {
-                    // The issuer and every shard database the entry names each retire the models they hold (SHARD-v2
-                    // ix-routers): the writer retires on every shard it runs, home included, and witnesses each database.
-                    let models = erased_models(opener, issuer, after.position, &entry).await?;
-                    for witness in writer.retire_erased_routers(erased_at, erase_members(issuer, &entry), models).await? {
-                        progress.write(issuer.0, after.position, &EraseProgress::RouterRetired(witness)).await?;
-                    }
-                }
-                OwedAfterErase::KeptTotals => {
-                    // Each owner shard confirms the totals for the places it owns (SHARD-v2 ix-guard, R28).
-                    let shards = entry.shards().into_iter().collect();
-                    for total in writer.confirm_kept_totals(erased_at, shards, entry.kept_totals.clone()).await? {
-                        progress.write(issuer.0, after.position, &EraseProgress::KeptTotal(total)).await?;
-                    }
-                }
-                OwedAfterErase::OwnerFence => {
-                    // Each owner shard fences its writes and flush against the committed family mask once it applied the erase
-                    // (SHARD-v2 R52, R53), and witnesses it under the database its stream lives in.
-                    let shards = entry.shards().into_iter().collect();
-                    for fence in writer.fence_owners(erased_at, shards).await? {
-                        progress.write(issuer.0, after.position, &EraseProgress::OwnerFenced(fence)).await?;
-                    }
-                }
-                OwedAfterErase::PurgeLog => {
-                    // R60 RE5(a): the owner logs each completed rewrite of it that awaits a checkpoint into its own head, the
-                    // writer roots it, and the log is recorded; a later pass of the erase job witnesses the root.
-                    let evidence = EraseProgressRecords::new(store.as_ref(), domain).evidence(issuer.0, after.position).await?;
-                    let passes = evidence.owed_purge_logs(after.database.as_bytes());
-                    if !passes.is_empty() {
-                        let units = entry.units.iter().copied().collect();
-                        let owed = std::collections::BTreeMap::from([(after.database, passes)]);
-                        for mark in writer.log_purges(erased_at, units, owed).await? {
-                            progress.write(issuer.0, after.position, &EraseProgress::PurgeLogged(mark)).await?;
-                        }
-                    }
-                }
+            let models = erased_models(opener, issuer, after.position, &entry).await?;
+            let member = std::collections::BTreeSet::from([issuer.0]);
+            for witness in writer.retire_erased_routers(erased_at, member, models).await? {
+                progress.write(issuer.0, after.position, &EraseProgress::RouterRetired(witness)).await?;
             }
             keys.publish().await?;
-            super::scope_ground::after_settlement_input(opener, issuer.0, after.position, None).await?;
         }
         if self.after_erase_owed(issuer, after).await? {
-            return Err(after_erase_pending(after.owed));
+            return Err(router_retirement_pending());
         }
         Ok(())
     }
 
-    async fn scope_freeze_debt(&self, issuer: Db, due: &PlacedScopeJobDue) -> Result<rtdb_shard::FreezeDebt> {
-        rtdb_shard::read_freeze_debt(self.databases.opener(), self.log.database(issuer.0), due).await
-    }
 
     async fn scope_now(&self, issuer: Db) -> Result<rtdb_value::timestamp::Timestamp> {
         Ok(KeeperTime::new(&self.log.database(issuer.0)).witness().await?.lower())
     }
 
-    async fn scope_purge_ready(&self, issuer: Db, due: &PlacedScopeJobDue) -> Result<bool> {
-        if due.job != OwedScope::Compaction {
-            return Ok(true);
-        }
-        // A compaction follows the erase it was armed for, once its purge receipt landed: read from the ledger and the progress
-        // records through a reader of the issuer, so a database that is parked stays so until the receipt is there.
-        let site = self.databases.opener().reader_database(issuer.0).await?.erase_site().await?;
-        rtdb_database::purge_landed(&site, due.erase).await
-    }
 
-    async fn scope_compaction_debt(&self, issuer: Db, due: &PlacedScopeJobDue) -> Result<rtdb_shard::CompactionDebt> {
-        rtdb_shard::read_compaction_debt(self.databases.opener(), self.log.database(issuer.0), due).await
-    }
 
-    async fn scope_job(&self, issuer: Db, due: &PlacedScopeJobDue) -> Result<ScopeJobLeft> {
-        let local = self.acts.residency().get(issuer).and_then(|tenancy| tenancy.held());
-        let left = match (&local, &self.family_peers) {
-            (Some(seated), _) => super::scope_ground::run(seated.seat.writer(), self.databases.opener(), issuer.0, due).await?,
-            (None, Some(peers)) => peers.scope_job_at_home(issuer, &ScopeJobDue::Placed(*due)).await?,
-            (None, None) => return Err(scope_job_pending("the due has no route to the current Home writer")),
-        };
-        if left != ScopeJobLeft::Elsewhere || due.owner == ShardId::HOME {
-            return Ok(left);
-        }
-        let Some(peers) = &self.family_peers else { return Ok(left) };
-        let placement = if let Some(seated) = local {
-            let Some(reads) = seated.seat.writer().shard_reads().await? else { return Ok(left) };
-            reads.placement
-        } else {
-            let log = self.log.database(issuer.0);
-            let observed = log.head().await.map_err(log_error)?;
-            if !matches!(&observed.value, Head::Hot { .. }) { return Ok(left) }
-            let opener = self.databases.opener();
-            let buffers = opener.buffers();
-            let reader = opener.reader_at_head(log, observed, buffers.object_store().as_ref(), None).await?;
-            reader.confirmed_head().await?.meta.placement_view().clone()
-        };
-        if placement.stream_of(due.owner).is_none_or(|stream| stream.database() != due.database) {
-            return Ok(left);
-        }
-        let (Some(node), Some(epoch)) = (placement.seat_of(due.owner), placement.epoch(due.owner))
-            else { return Ok(left) };
-        let owner = rtdb_maintenance::jobs::CatalogSeat { shard: due.owner, epoch, node: node.to_owned() };
-        peers.scope_job_at_seat(issuer, owner, *due).await
-    }
 
     async fn hold_fence_close(&self, due: HoldFenceClose) -> Result<ScopeJobLeft> {
         let issuer = Db(due.0);
@@ -624,27 +395,8 @@ impl PoolDueWork for NodePoolDueWork {
                 format!("The head of {home} could not resolve the row deadline's owner"),
             ));
         };
-        let armed_by = match row.target {
-            DueTarget::Unsharded => ShardId::HOME,
-            DueTarget::Shard(shard) => shard,
-        };
-        match holders {
-            SlotHolders::One(shard, database) => Ok(DeadlineHolder { database, moved: shard != armed_by }),
-            // SHARD-v2 R73: a split reaction member place's custody slots are each custodian's own, and the due's event lies
-            // in at most one of them: the due fires there. Where none holds it, its firing ended (consumed, covered, or
-            // reconciled away by a handoff), a quiet end at the armer's custodian, or the first where the armer holds none.
-            SlotHolders::Custodians(custodians) => {
-                let timer = rtdb_fold_persisted::row_deadlines::RowDeadlineTimer::from(row);
-                for (_, database) in &custodians {
-                    if row_deadlines::holds_event(&self.registers, &self.log, &self.pool, *database, &timer).await? {
-                        return Ok(DeadlineHolder::at(*database));
-                    }
-                }
-                let quiet = custodians.iter().find(|(shard, _)| *shard == armed_by).or(custodians.first())
-                    .map(|(_, database)| *database).unwrap_or(home);
-                Ok(DeadlineHolder::at(quiet))
-            }
-        }
+        let SlotHolders::One(_, database) = holders;
+        Ok(DeadlineHolder::at(database))
     }
 
     async fn close_fork_edge(&self, parent: Db, child: Db) -> Result<()> {
@@ -726,25 +478,11 @@ impl PoolDueWork for NodePoolDueWork {
     }
 }
 
-/// A due handler supplied by the database runtime.
-#[async_trait::async_trait]
-pub trait DueExtension: Send + Sync {
-    async fn fire(&self, executor: &NodeDueExecutor, issuer: Db, due: &PlacedScopeJobDue) -> Result<FireOutcome>;
-}
 
-/// The existing placed scoped-erase handler.
-pub struct PlacedScopeJobs;
 
-#[async_trait::async_trait]
-impl DueExtension for PlacedScopeJobs {
-    async fn fire(&self, executor: &NodeDueExecutor, issuer: Db, due: &PlacedScopeJobDue) -> Result<FireOutcome> {
-        executor.fire_placed_scope_job(issuer, due).await
-    }
-}
 
 /// Construction parts for [`NodeDueExecutor`].
 pub struct NodeDueParts {
-    pub extension: Option<&'static dyn DueExtension>,
     pub cell: Cell,
     pub pool: Pool,
     pub acts: Arc<LifecycleActs>,
@@ -758,7 +496,6 @@ pub struct NodeDueParts {
 
 /// Passive node [`DueExecutor`] wired into [`DueRunner`](super::DueRunner).
 pub struct NodeDueExecutor {
-    extension: Option<&'static dyn DueExtension>,
     cell: Cell,
     pool: Pool,
     acts: Arc<LifecycleActs>,
@@ -771,7 +508,6 @@ pub struct NodeDueExecutor {
 impl NodeDueExecutor {
     pub fn new(parts: NodeDueParts) -> Self {
         Self {
-            extension: parts.extension,
             cell: parts.cell,
             pool: parts.pool,
             acts: parts.acts,
@@ -857,95 +593,7 @@ impl NodeDueExecutor {
         Ok(FireOutcome::Done)
     }
 
-    /// Fires `due`, a scoped-erase job of `issuer` (SHARD-v2 §5.1 R56), at the writer of the owner that owes it: the issuer's writer,
-    /// which runs every shard of its process and home, is reached here, waking a cold or suspended database for it as a due that
-    /// reaches a writer does, under a transient erase-only seat that parks again once the job ran. A compaction whose erase has not
-    /// purged waits before anything is woken. A job with work left asks again at the instant it comes due on the
-    /// keeper-witnessed clock, or at the escalation ceiling where it has none.
-    async fn fire_scope_job(&self, issuer: Db, due: &PlacedScopeJobDue) -> Result<FireOutcome> {
-        match self.classify_head(issuer).await? {
-            HeadFireState::EndDropped | HeadFireState::EndMoved | HeadFireState::OtherEnd => return Ok(FireOutcome::Superseded),
-            HeadFireState::Hot | HeadFireState::Cold | HeadFireState::Suspended => {}
-        }
-        let extension = self.extension.ok_or_else(|| Anomaly::from_code(
-            crate::errors::EXTENSION_UNSUPPORTED, "The due work requires its runtime extension",
-        ))?;
-        extension.fire(self, issuer, due).await
-    }
 
-    async fn fire_placed_scope_job(&self, issuer: Db, due: &PlacedScopeJobDue) -> Result<FireOutcome> {
-        use rtdb_shard::{CompactionDebt, FreezeDebt};
-        let compaction = due.job == OwedScope::Compaction;
-        let already_clean = if compaction {
-            match self.work.scope_compaction_debt(issuer, due).await {
-                Ok(CompactionDebt::Superseded) => return Ok(FireOutcome::Superseded),
-                Ok(CompactionDebt::AwaitingListing) => return Ok(FireOutcome::NotYet),
-                Ok(CompactionDebt::Clean) => true,
-                Ok(CompactionDebt::Owed | CompactionDebt::Reroot) => false,
-                Err(error) => {
-                    tracing::debug!(%issuer, erase = due.erase, code = error.code.name, "Scope job awaits the durable owner head and root");
-                    return Ok(FireOutcome::NotYet);
-                }
-            }
-        } else {
-            match self.work.scope_freeze_debt(issuer, due).await {
-                Ok(FreezeDebt::Superseded) => return Ok(FireOutcome::Superseded),
-                Ok(FreezeDebt::AwaitingListing) | Err(_) => return Ok(FireOutcome::NotYet),
-                Ok(FreezeDebt::Clean) => return Ok(FireOutcome::Done),
-                Ok(FreezeDebt::DueAt(at)) if at > self.work.scope_now(issuer).await? => {
-                    return Ok(FireOutcome::Later { at: crate::due_queue::pacing_millis(at.0) });
-                }
-                Ok(FreezeDebt::DueAt(_)) => false,
-            }
-        };
-        match self.work.scope_purge_ready(issuer, due).await {
-            Ok(true) => {}
-            Ok(false) => return Ok(FireOutcome::NotYet),
-            Err(error) => {
-                tracing::debug!(%issuer, erase = due.erase, code = error.code.name, "Scope job awaits readable purge evidence");
-                return Ok(FireOutcome::NotYet);
-            }
-        }
-        if already_clean {
-            return Ok(FireOutcome::Done);
-        }
-        if self.acts.residency().get(issuer).and_then(|tenancy| tenancy.held()).is_none() {
-            self.acts.wake(issuer, false, SeatKind::Erasure).await?;
-        }
-        let ran = self.work.scope_job(issuer, due).await;
-        let transient = self.acts.residency().get(issuer).and_then(|tenancy| tenancy.held()).is_some_and(|seated| seated.transient_erase());
-        let left = if transient {
-            let parking = self.acts.park(issuer).await;
-            let left = ran?;
-            parking?;
-            left
-        } else {
-            ran?
-        };
-        if compaction && left == ScopeJobLeft::Nothing {
-            return Ok(match self.work.scope_compaction_debt(issuer, due).await? {
-                CompactionDebt::Superseded => FireOutcome::Superseded,
-                CompactionDebt::Clean => FireOutcome::Done,
-                CompactionDebt::Owed | CompactionDebt::Reroot | CompactionDebt::AwaitingListing => FireOutcome::NotYet,
-            });
-        }
-        if !compaction && left == ScopeJobLeft::Nothing {
-            return Ok(match self.work.scope_freeze_debt(issuer, due).await? {
-                FreezeDebt::Superseded => FireOutcome::Superseded,
-                FreezeDebt::Clean => FireOutcome::Done,
-                FreezeDebt::DueAt(at) => FireOutcome::Later { at: crate::due_queue::pacing_millis(at.0) },
-                FreezeDebt::AwaitingListing => FireOutcome::NotYet,
-            });
-        }
-        if left == ScopeJobLeft::Elsewhere {
-            return self.later_owner_scope_job(issuer).await;
-        }
-        Ok(match left {
-            ScopeJobLeft::Nothing => FireOutcome::Done,
-            ScopeJobLeft::Until(micros) => FireOutcome::Later { at: crate::due_queue::pacing_millis(micros) },
-            ScopeJobLeft::Waiting | ScopeJobLeft::Elsewhere => FireOutcome::NotYet,
-        })
-    }
 
     /// §2.10-H.2.5: the issuer's Home runs its `HoldFenceClose` firing, woken for it under a transient erase-only seat where it is
     /// parked; while an instance of the issuer still stands, the due fires again after ρ. An ended issuer holds none (H.19 U7),
@@ -1102,7 +750,7 @@ impl DueExecutor for NodeDueExecutor {
             }
             DuePurpose::AfterErase(after) => self.fire_after_erase(db, after).await,
             DuePurpose::ScopeJob { due, .. } => match due {
-                ScopeJobDue::Placed(due) => self.fire_scope_job(db, due).await,
+                ScopeJobDue::Placed(_) => Err(super::firing::scope_extension_refused()),
                 ScopeJobDue::HoldFenceClose(due) => self.fire_hold_fence_close(db, *due).await,
             },
             DuePurpose::Collect { .. } => {
@@ -1214,7 +862,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     use rtdb_erasure::progress::EraseEvidence;
-    use rtdb_index::{generation::RouterRetirement, kept_total::KeptTotalIdentity};
+    use rtdb_index::generation::RouterRetirement;
     use rtdb_value::{coord::Version, id::{Iid, TableRef}};
 
     use super::*;
@@ -1287,39 +935,29 @@ mod tests {
         assert!(SlotRecord::current(store, issuer).await.unwrap().instances.is_empty());
     }
 
-    fn after(owed: OwedAfterErase, database: Uuid) -> AfterErase {
-        AfterErase { position: 9, owed, owner: DueTarget::Shard(ShardId(2)), placed: 7, database }
-    }
-
-    fn total(database: Uuid) -> KeptTotalIdentity {
-        KeptTotalIdentity { database: *database.as_bytes(), table: TableRef::new("public", "t"), index: "count".into(), generation: 1, projection: [3; 32] }
-    }
-
     #[test]
     fn a_replayed_router_retirement_is_settled_by_its_owners_witness_alone() {
         let (owner, other) = (Uuid::from_u128(2), Uuid::from_u128(3));
         let model = Iid([5; 16]);
         let models = BTreeSet::from([model]);
-        let retirement = after(OwedAfterErase::RouterRetirement, owner);
+        let retirement = AfterErase::router_retirement(owner, 9);
         let mut evidence = EraseEvidence::default();
-        assert!(owed_after_erase(&retirement, &evidence, &models, &BTreeSet::new()));
+        assert!(owed_after_erase(&retirement, &evidence, &models));
         evidence.router_retirements.insert(RouterRetirement { database: *other.as_bytes(), model, retired_at: Version(10) });
-        assert!(owed_after_erase(&retirement, &evidence, &models, &BTreeSet::new()), "another database's witness is not the owner's");
+        assert!(owed_after_erase(&retirement, &evidence, &models), "another database's witness is not the owner's");
         evidence.router_retirements.insert(RouterRetirement { database: *owner.as_bytes(), model, retired_at: Version(9) });
-        assert!(owed_after_erase(&retirement, &evidence, &models, &BTreeSet::new()), "a retirement at the erase's own version is not after it");
+        assert!(owed_after_erase(&retirement, &evidence, &models), "a retirement at the erase's own version is not after it");
         evidence.router_retirements.insert(RouterRetirement { database: *owner.as_bytes(), model, retired_at: Version(10) });
-        assert!(!owed_after_erase(&retirement, &evidence, &models, &BTreeSet::new()), "the due fired again finds the witness: a no-op");
+        assert!(!owed_after_erase(&retirement, &evidence, &models), "the due fired again finds the witness: a no-op");
     }
 
     #[test]
-    fn a_replayed_kept_total_confirmation_is_settled_by_its_owners_confirmation() {
-        let owner = Uuid::from_u128(2);
-        let kept = BTreeSet::from([total(Uuid::from_u128(1))]);
-        let confirmation = after(OwedAfterErase::KeptTotals, owner);
-        let mut evidence = EraseEvidence::default();
-        assert!(owed_after_erase(&confirmation, &evidence, &BTreeSet::new(), &kept));
-        evidence.kept_totals.insert(total(owner));
-        assert!(!owed_after_erase(&confirmation, &evidence, &BTreeSet::new(), &kept), "the owner's confirmation settles it");
+    fn a_placed_erase_follow_up_refuses_before_using_its_owner() {
+        let issuer = Db(Uuid::from_u128(1));
+        let base = AfterErase::router_retirement(issuer.0, 9);
+        let placed = AfterErase { owner: DueTarget::Shard(ShardId(2)), placed: 7, ..base };
+        assert!(require_base_erase_follow_up(issuer, &base).is_ok());
+        assert_eq!(require_base_erase_follow_up(issuer, &placed).unwrap_err().code, crate::errors::EXTENSION_UNSUPPORTED);
     }
 
     #[test]
@@ -1334,4 +972,13 @@ mod tests {
         evidence.landed.insert("landing".into());
         assert!(!retirement_ready(&members, &evidence), "an unjudged landing");
     }
+}
+
+fn require_base_erase_follow_up(issuer: Db, after: &AfterErase) -> Result<()> {
+    if after.owner == DueTarget::Unsharded && after.owed == OwedAfterErase::RouterRetirement
+        && after.placed == 0 && after.database == issuer.0
+    {
+        return Ok(());
+    }
+    Err(super::firing::scope_extension_refused())
 }

@@ -5,7 +5,7 @@ use rtdb_database::{
     feeds::{ChangePage, Changes, MultiFollowerProgress},
     held_read::HeldRead, read_capture::{CapturedHead, DatabaseRead},
     read_selector::ReadSelector,
-    serving::{HostedFollower, HostedDatabase}, sharded_read,
+    serving::{HostedFollower, HostedDatabase},
     transaction::{OrderedReceipt, OrderedTransaction},
 };
 use rtdb_value::{
@@ -14,7 +14,7 @@ use rtdb_value::{
 };
 use tokio_util::sync::CancellationToken;
 
-use crate::{AdmittedQuery, ServingScope, connection::Writer, cut};
+use crate::{AdmittedQuery, ServingScope, connection::Writer};
 
 /// A placed database with the SQL admission and write-resolution ports.
 pub struct Attachment {
@@ -50,70 +50,25 @@ impl FollowerQuery {
     pub async fn query(
         &self, at: ReadSelector, _now: Timestamp, observe_progress: bool, cancellation: &CancellationToken,
     ) -> Result<(HeldRead, Option<MultiFollowerProgress>)> {
-        let read = self.0.admit(at, cancellation, |_, every| Ok(every)).await?;
+        let read = self.0.admit(at, cancellation).await?;
         let progress = self.0.progress(read.cut(), observe_progress, cancellation).await?;
         Ok((read, progress))
-    }
-
-    pub async fn query_sql(
-        &self, at: ReadSelector, database: &str, sql: &str, _now: Timestamp, cancellation: &CancellationToken,
-    ) -> Result<HeldRead> {
-        self.0.admit(at, cancellation, |head, every| {
-            cut::statement_shards(head, database, sql, &every, self.0.placed().memory())
-        }).await
     }
 
     pub fn placed(&self) -> &HostedFollower { &self.0 }
 }
 
 impl Attachment {
-    /// The read `at` admits for its statements (Pass J §3.1 stage 1): a cut of one head, or across shards (SHARD-v1 §4)
-    /// the version `v_r` of the shards `statements` route to, every shard for a read held for any statement.
-    async fn admit_query(
-        &self, at: ReadSelector, statements: Option<(&str, &str)>, cancellation: &CancellationToken,
-    ) -> Result<HeldRead> {
+    /// Admits a statement cut and retains its captured head through execution.
+    async fn admit_query(&self, at: ReadSelector, cancellation: &CancellationToken) -> Result<HeldRead> {
         self.placed.serve(async {
             cancellation.run_until_cancelled(async {
-                if let Some(read) = self.admit_sharded(at, statements).await? {
-                    return Ok(read);
-                }
                 Ok(HeldRead::from(self.placed.handle().admit_read(self.placed.files(), at).await?))
             }).await.ok_or_else(interrupted)?
         }).await
     }
 
-    /// A read of a database this node writes across shards (SHARD-v1 §4), `None` at one shard, whose reads take
-    /// today's path. Routed against home's head, the shards it touches answer at one version `v_r`, each part at its
-    /// own last batch at or below it, and their rows are unioned: one shard where `PLACE BY` predicates bound every
-    /// scan to its places, every shard where none does or the statements are not yet known.
-    async fn admit_sharded(&self, at: ReadSelector, statements: Option<(&str, &str)>) -> Result<Option<HeldRead>> {
-        let Some(reads) = self.placed.handle().shard_reads().await? else { return Ok(None) };
-        let every = reads.every_shard();
-        let shards = match statements {
-            Some((database, sql)) => {
-                let home = self.sharded_home(at).await?;
-                cut::statement_shards(&home, database, sql, &every, self.placed.memory())?
-            }
-            None => every,
-        };
-        let cuts = sharded_read::select(&reads, &shards, self.placed.files(), at).await?;
-        let admission = self.placed.handle().admit_replica_read(Some(cuts.cut.basis.position())).await?;
-        let mut cuts = cuts;
-        for part in &mut cuts.parts {
-            part.head = admission.admit_owner(&part.head);
-        }
-        cuts.admitted().map(|read| Some(HeldRead::from(read)))
-    }
 
-    /// Home's head a read across shards routes and answers its catalog against: the writer's own for a linearizable
-    /// read, the coalesced one otherwise.
-    async fn sharded_home(&self, at: ReadSelector) -> Result<Arc<CapturedHead>> {
-        if at.is_linearizable() {
-            Ok(Arc::new(self.placed.linearizable_head().await?))
-        } else {
-            self.placed.handle().coalesced_head().await
-        }
-    }
 
     /// The read a session write resolves against (SHARD-v1 §3, §4): a linearizable read with every table resident under
     /// the residency budget of a read that names none, across shards every part at one version.
@@ -121,11 +76,6 @@ impl Attachment {
         self.placed.serve(async {
             cancellation.run_until_cancelled(async {
                 let at = ReadSelector::linearizable();
-                if let Some(reads) = self.placed.handle().shard_reads().await? {
-                    let tables = self.sharded_home(at).await?.all_tables()?;
-                    let cuts = sharded_read::select(&reads, &reads.every_shard(), self.placed.files(), at).await?;
-                    return cuts.read(&tables).await;
-                }
                 let admitted = self.placed.handle().admit_read(self.placed.files(), at).await?;
                 let head = CapturedHead::from(admitted.head().clone());
                 head.read(admitted.cut(), &head.all_tables()?).await
@@ -152,17 +102,16 @@ impl QueryPort<'_> {
         }).await
     }
 
-    /// A read held for any statement (Pass J §3.1 stage 1), across shards every shard's cut at one version.
+    /// Admits a cut for a statement.
     pub async fn admit(&self, at: ReadSelector, _now: Timestamp, cancellation: &CancellationToken) -> Result<HeldRead> {
-        self.0.admit_query(at, None, cancellation).await
+        self.0.admit_query(at, cancellation).await
     }
 
-    /// A read for the statements of `sql` against `database`: across shards (SHARD-v1 §4) the shards their bound scans'
-    /// places route to, at one version.
+    /// Admits SQL statements at the selected cut.
     pub async fn admit_sql(
-        &self, at: ReadSelector, database: &str, sql: &str, _now: Timestamp, cancellation: &CancellationToken,
+        &self, at: ReadSelector, _database: &str, _sql: &str, _now: Timestamp, cancellation: &CancellationToken,
     ) -> Result<AdmittedQuery> {
-        let read = self.0.admit_query(at, Some((database, sql)), cancellation).await?;
+        let read = self.0.admit_query(at, cancellation).await?;
         Ok(AdmittedQuery::unscoped(read, None))
     }
 

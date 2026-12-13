@@ -145,7 +145,6 @@ impl MemoryMedia {
                 pool_class: None,
                 max_nodes: None,
                 follower_read_target: None,
-                database_runtime: Default::default(),
             }),
         })
     }

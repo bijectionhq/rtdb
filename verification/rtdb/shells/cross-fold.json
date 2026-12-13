@@ -2,22 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/multi/replay.rs"
-      ],
-      "require": {
-        "an Xact folds its coordinator's share and a Copy the participant's, at the decision's version, unless a root holds the frame": "Record::Shard\\(shard_record\\s*@\\s*\\(ShardRecord::Xact\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Copy\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\s*=>\\s*\\{\\s*if\\s*let\\s*Some\\(\\(v,\\s*share\\)\\)\\s*=\\s*shard_record\\.share_of\\(\\)\\s*\\&\\&\\s*!prefix\\.rooted\\(frame_version\\)\\s*\\{\\s*let\\s*record\\s*=\\s*crate::write::records::share_for\\(share,\\s*prefix\\.transactions\\.head\\(\\),\\s*ShardId::HOME, prefix\\.transactions\\.record_facts\\(\\)\\)\\?;\\s*receipt\\s*=\\s*prefix\\.transactions\\.apply\\(v,\\s*record\\)\\?;\\s*\\}\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/replay.rs"
-      ],
-      "require": {
-        "an adopted share is held at its giver frame's version and folds at the decision's version": "Record::Shard\\(record\\)\\s*=>\\s*match\\s*record\\.share_of\\(\\)\\s*\\{\\s*Some\\(\\(v,\\s*share\\)\\)\\s*=>\\s*Some\\(\\(held,\\s*Version\\(v\\),\\s*rtdb_tx::log_entry::share_transaction\\(share, &rtdb_shard_proof::PlacedRecordFacts\\)\\?\\)\\),\\s*None\\s*=>\\s*None,\\s*\\},"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
@@ -25,22 +9,6 @@
         "a transaction's batch masks by its effects, as an Apply's share does": "Ok\\(match\\s*TransactionRecord::from_entry\\(sections, facts\\)\\?\\s*\\{\\s*Some\\(TransactionRecord::Tx\\(tx\\)\\)\\s*=>\\s*tx\\.effects\\(\\)\\.iter\\(\\)\\.any\\(effect_masks\\),\\s*None\\s*=>\\s*false,\\s*\\}\\)",
         "a refused or voided decision commits nothing beyond erasure, and an Xact or a Copy commits as the shares it carries do": "pub fn commits_beyond_erasure\\(entry: &Entry<Record>, facts: &dyn RecordFacts\\) -> Result<bool> \\{\\s*let projection = record_projection\\(&entry\\.record, facts\\)\\?;(?:(?!\\n\\}\\n)[\\s\\S])*?let\\s*mut\\s*beyond\\s*=\\s*false;\\s*for\\s*transaction\\s*in\\s*projection\\.transactions\\(\\)\\s*\\{\\s*let\\s*TransactionRecord::Tx\\(tx\\)\\s*=\\s*share_transaction\\(transaction\\.as_ref\\(\\), facts\\)\\?;\\s*beyond\\s*\\|=\\s*tx_commits_beyond_erasure\\(\\&tx\\);\\s*\\}\\s*Ok\\(beyond\\)",
         "a share that is not one resolved transaction is refused share-invalid, and the share a participant folds is decoded so": "pub\\s*fn\\s*share_transaction\\(share:\\s*TransactionPayloadRef<'_>, facts: &dyn RecordFacts\\)\\s*->\\s*Result<TransactionRecord>\\s*\\{\\s*TransactionRecord::from_share\\(share, facts\\)\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/owner/writer.rs"
-      ],
-      "require": {
-        "a shard writer folds a share at the decision's version": "Record::Shard\\(record\\)\\s*=>\\s*match\\s*record\\.share_of\\(\\)\\s*\\{\\s*Some\\(\\(v,\\s*share\\)\\)\\s*=>\\s*\\{\\s*let transaction = crate::write::records::share_for\\(share, head, own, facts\\)\\?;[\\s\\S]*?Some\\(\\(Version\\(v\\), transaction\\)\\)\\s*\\}\\s*None\\s*=>\\s*None,\\s*\\},"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/owner/reads/exact.rs"
-      ],
-      "require": {
-        "an exact read places a share at its decision's version and folds it there": "frame\\.fold_version\\(\\) <= v && frame\\.fold_version\\(\\) > folded[\\s\\S]*?Record::Shard\\(record\\s*@\\s*\\(ShardRecord::Xact\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Copy\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\s*=>\\s*\\{\\s*if\\s*let\\s*Some\\(\\(v,\\s*share\\)\\)\\s*=\\s*record\\.share_of\\(\\)\\s*\\{\\s*let\\s*record\\s*=\\s*crate::write::records::share_for\\(share,\\s*state\\.head\\(\\),\\s*own, state\\.record_facts\\(\\)\\)\\?;\\s*state\\.apply_prefetched\\(buffers,\\s*v,\\s*record\\)\\.await\\?;\\s*\\}\\s*\\}"
       }
     },
     {
@@ -61,43 +29,10 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/replay.rs"
-      ],
-      "require": {
-        "outside a multiplexed log a cross-shard record is refused before the frame's stream is read and its witness folds": "if\\s*let\\s*Record::Shard\\(record\\)\\s*=\\s*&record\\s*&&\\s*!matches!\\(record,\\s*ShardRecord::Place\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Adopted\\s*\\{\\s*\\.\\.\\s*\\}\\)\\s*&&\\s*!\\(prefix\\.sharded\\(\\)\\s*&&\\s*\\(cross_shard\\(record\\)\\s*\\|\\|\\s*stage_2\\(record\\)\\s*\\|\\|\\s*\\(control\\s*&&\\s*record\\.is_control_entry\\(\\)\\)\\)\\)\\s*\\{\\s*return\\s*Err\\(record\\.unsupported\\(\\)\\);\\s*\\}\\s*Ok\\(\\(\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/replay.rs"
-      ],
-      "require": {
-        "the cross-shard records are Xact, Copy and Held (R87 X.11)": "fn\\s*cross_shard\\(record:\\s*\\&ShardRecord\\)\\s*\\->\\s*bool\\s*\\{\\s*matches!\\(record,\\s*ShardRecord::Xact\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Copy\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Held\\s*\\{\\s*\\.\\.\\s*\\}\\)\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard-proof/src/record.rs"
-      ],
-      "require": {
-        "only a committed decision exposes nonempty participant shares": "ShardRecord::Xact\\ \\{\\ outcome:\\ XactOutcome::Commit,\\ writes,\\ coordinator,\\ \\.\\.\\ \\}\\ =>\\ \\{[\\s\\S]*?let\\ transactions\\ =\\ writes\\.into_iter\\(\\)\\.filter\\(\\|share\\|\\ !share\\.payload\\.is_empty\\(\\)\\)\\.enumerate\\(\\)[\\s\\S]*?Commit\\ \\{\\ local,\\ transactions\\ \\}[\\s\\S]*?ShardRecord::Copy\\ \\{\\ kind,\\ \\.\\.\\ \\}\\ =>\\ Copy\\(match\\ kind\\ \\{\\s*CopyKind::Xact\\ \\{\\ share,\\ sections\\ \\}\\ if\\ !share\\.is_empty\\(\\)\\ =>[\\s\\S]*?ShardRecord::Xact\\ \\{\\ \\.\\.\\ \\}\\ \\|\\ ShardRecord::Held\\ \\{\\ \\.\\.\\ \\}\\ =>\\ None,",
-        "the local transaction selects only the coordinator’s nonempty share or an installed nonempty copy": "let\\ transactions\\ =\\ writes\\.into_iter\\(\\)\\.filter\\(\\|share\\|\\ !share\\.payload\\.is_empty\\(\\)\\)\\.enumerate\\(\\)\\s*\\.map\\(\\|\\(index,\\ share\\)\\|\\ \\{\\s*if\\ share\\.shard\\ ==\\ coordinator\\ \\{\\ local\\ =\\ Some\\(index\\);\\ \\}[\\s\\S]*?Commit\\ \\{\\ local,\\ transactions\\ \\}[\\s\\S]*?CopyKind::Xact\\ \\{\\ share,\\ sections\\ \\}\\ if\\ !share\\.is_empty\\(\\)\\ =>"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/format/src/log_record.rs"
       ],
       "require": {
         "only committed decisions and nonempty copies expose shares for effects": "pub fn transactions\\(&self\\) -> &\\[TransactionPayload\\] \\{\\s*match self \\{\\s*Self::Commit \\{ transactions, \\.\\. \\} => transactions,\\s*Self::Copy\\(transaction\\) => transaction\\.as_slice\\(\\),\\s*Self::None \\| Self::Structural \\{ \\.\\. \\} => &\\[\\],"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/write/records.rs"
-      ],
-      "require": {
-        "the participant decodes a share through its installed record facts": "pub\\(crate\\)\\s*fn\\s*share_for\\((?:(?!\\n\\}\\n)[\\s\\S])*?\\{\\s*let\\s*TransactionRecord::Tx\\(tx\\)\\s*=\\s*share_transaction\\(share, facts\\)\\?;"
       }
     }
   ]

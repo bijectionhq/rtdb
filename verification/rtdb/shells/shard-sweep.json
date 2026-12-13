@@ -2,81 +2,11 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/owner/writer/row_expiry.rs"
-      ],
-      "require": {
-        "an owner nominates only rows whose cell it owns at its cut (SHARD-v2 R11, R57, R69)": "for deadline in fired \\{\\s*if self\\.owns_row\\(&head, &deadline\\)\\? \\{\\s*owned\\.push\\(deadline\\);\\s*\\}\\s*\\}",
-        "an owner judges a nominated row by the owner of its row's cell at its placement (SHARD-v2 R57 §1, R69)": "placement\\.owner\\(cell\\)\\.shard\\s*==\\s*self\\.shard",
-        "an owner nominates one time page of its own index through the keepers' witnessed lower bound (SHARD-v2 R69, §6)": "let\\s+through\\s*=\\s*self\\.port\\.keeper_lower\\(\\)\\.await\\?;\\s*let\\s+fired\\s*=\\s*self\\.port\\.fired_automatic_expiries\\(through,\\s*PAGE,\\s*self\\.row_expiry\\.after\\.as_ref\\(\\)\\)\\.await\\?;",
-        "a page is decided as an ordinary write at the grant the shard takes, never at a clock (SHARD-v2 R11, §6)": "self\\.run\\(&\\[ShardRequest::Plain\\(write\\)\\]\\)\\.await\\.remove\\(0\\)\\?",
-        "a page is anchored at the place of its entries, so the shard that owns it runs it (SHARD-v2 R11)": "write\\.anchor\\s*=\\s*anchor;",
-        "a page that only validates retires exactly its nominations (SHARD-v2 R69)": "Some\\(Evidence::Validated\\s*\\{\\s*\\.\\.\\s*\\}\\)\\s*=>\\s*\\{\\s*self\\.port\\.stage_automatic_expiries\\(vec!\\[AutomaticExpiryEdits::retiring\\(owned\\)\\]\\)\\.await\\?;",
-        "an owner arms its timer at its own index's minimum after each page (SHARD-v2 R69)": "let\\s+next\\s*=\\s*self\\.port\\.next_automatic_expiry\\(\\)\\.await\\?;\\s*self\\.row_expiry\\.observed\\(next\\);",
-        "an owner's timer only lowers when an append or a publication arms an earlier deadline (SHARD-v2 R69)": "next\\.is_none_or\\(\\|known\\|\\s*deadline\\s*<\\s*known\\)",
-        "an owner's decision carries the delta its staging derived at the decision's own version (SHARD-v2 R69)": "self\\.pipeline\\.newest_staged\\(\\)\\.filter\\(\\|\\(staged,\\s*_\\)\\|\\s*\\*staged\\s*==\\s*version\\.0\\)",
-        "what an owner folds is published by one head CAS, and a failed publication is kept ahead of later edits (SHARD-v2 R69)": "if\\s+let\\s+Err\\(error\\)\\s*=\\s*self\\.port\\.stage_automatic_expiries\\(edits\\.clone\\(\\)\\)\\.await\\s*\\{\\s*let\\s+later\\s*=\\s*std::mem::replace\\(&mut\\s+self\\.folded_expiries,\\s*edits\\);\\s*self\\.folded_expiries\\.extend\\(later\\);\\s*return\\s+Err\\(error\\);\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/owner/writer.rs"
-      ],
-      "require": {
-        "an adapter submission is home's alone unless it is an expiry sweep or a typed submission anchored at its owner's place (SHARD-v2 R11)": "request\\.adapter_submit\\(\\)\\.is_some_and\\(\\|\\(_,\\s*submit\\)\\|\\s*submit\\.sweep_entries\\(\\)\\.is_none\\(\\)\\s+&&\\s+request\\.anchor\\.is_home\\(\\)\\)",
-        "a decided frame carries its owner's staged automatic-expiry delta to the owner's own append (SHARD-v2 R69)": "let\\s+expiries\\s*=\\s*self\\.staged_expiries\\(grant\\.version\\)\\?;[\\s\\S]*?let\\s+mut\\s+frame\\s*=\\s*ShardFrame::sections\\(grant\\.version,\\s*entry\\)\\.with_expiries\\(expiries\\);[\\s\\S]*?frames\\.push\\(frame\\);",
-        "an owner publishes what it folded before it decides above it (SHARD-v2 R69)": "self\\.fold_witnessed\\(\\)\\?;\\s*(?://[^\\n]*\\s*)?self\\.publish_folded_expiries\\(\\)\\.await\\?;",
-        "a copy an owner folds from a grant notes its staged delta and publishes it before the grant's decisions (SHARD-v2 R69)": "let\\s+applied\\s*=\\s*self\\.pipeline\\.durable_mut\\(\\)\\.apply_prefetched_staged\\(&self\\.buffers,\\s*at\\.0,\\s*record\\)\\.await\\?;\\s*self\\.note_folded\\(&applied\\);\\s*self\\.arm_applied_scope_jobs\\(&applied\\)\\.await;\\s*\\}\\s*else\\s*\\{\\s*self\\.fold_own_controls\\(frame\\.version,\\s*&frame\\.sections\\)\\?;\\s*\\}\\s*self\\.note_frame\\(frame\\.version, frame\\.lsn\\);\\s*\\}\\s*for\\s+global\\s+in\\s+globals\\s*\\{\\s*self\\.apply_global\\(global\\)\\.await\\?;\\s*\\}\\s*if\\s+folded\\s*\\{\\s*self\\.settle_live\\(\\);\\s*\\}\\s*(?://[^\\n]*\\s*)?self\\.publish_folded_expiries\\(\\)\\.await",
-        "a global record's drop ends the dropped tables' automatic expiries on every owner other than home (SHARD-v2 R69)": "if\\s+self\\.shard\\s*!=\\s*ShardId::HOME\\s*\\{\\s*self\\.note_dropped\\(tx\\.row_removals\\(\\)\\.tables\\);\\s*\\}",
-        "an owner's timer arms at the earliest deadline its durable append armed (SHARD-v2 R69)": "receipts\\s*=\\s*self\\.pipeline\\.acknowledge\\(bound\\.through\\.0\\)\\?;\\s*self\\.settle_live\\(\\);\\s*self\\.arm_appended\\(armed\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/owner/writer/cross.rs"
-      ],
-      "require": {
-        "a coordinator's own Xact share, folded after its append, publishes its delta as a copy does (SHARD-v2 R69)": "apply_prefetched_staged\\(\\&self\\.buffers,\\s+v\\.0,\\s+share\\)\\.await\\s+\\{\\s+Ok\\(applied\\)\\s+=>\\s+\\{\\s+self\\.note_folded\\(\\&applied\\);\\s+self\\.arm_applied_scope_jobs\\(\\&applied\\)\\.await;\\s+Ok\\(\\(\\)\\)\\s+\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/owner/home/log.rs"
-      ],
-      "require": {
-        "an owner's append stages its frame's automatic-expiry delta under that append's reservation (SHARD-v2 R69)": "DeadlineEdits::of_owner_frame\\(&frame\\.record\\.encode_opaque\\(\\)\\?,\\s*&frame\\.sections,\\s*&frame\\.expiries,\\s*facts,\\s*&sink\\.keys,\\s*sink\\.reporter\\.is_some\\(\\),\\s*&frame\\.guarded\\)\\?\\s*\\.map\\(\\|edits\\|\\s*edits\\.by_shard\\(shard\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/own/own_log.rs"
-      ],
-      "require": {
-        "an own-log append carries each frame's automatic-expiry delta to its log (SHARD-v2 R69)": "sections:\\s*frame\\.sections\\.clone\\(\\),\\s*expiries:\\s*frame\\.expiries\\.clone\\(\\),"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/writer/adoption.rs"
-      ],
-      "require": {
-        "a handoff carries the moved cells' automatic expiries in its slot snapshot, and the giver releases them once the receiver holds them (SHARD-v2 R69, R57 §1)": "let\\s+expiries\\s*=\\s*giver\\.moved_expiries\\(&moved\\)\\.await\\?;\\s*self\\.port\\.adopt_slots\\(&moved,\\s*slots\\.clone\\(\\),\\s*lanes\\.clone\\(\\)\\)\\.await\\?;\\s*self\\.port\\.adopt_expiries\\(&moved,\\s*expiries\\.clone\\(\\)\\)\\.await\\?;\\s*if\\s+giver\\.moved_slots\\(&moved\\)\\.await\\?\\s*==\\s*slots\\s*&&\\s*giver\\.moved_expiries\\(&moved\\)\\.await\\?\\s*==\\s*expiries\\s*&&\\s*giver\\.moved_reaction_lanes\\(&\\|address\\| moved\\.touches_reaction\\(address\\)\\)\\.await\\?\\s*==\\s*lanes\\s*\\{\\s*giver\\.stage_automatic_expiries\\(vec!\\[AutomaticExpiryEdits::retiring\\(expiries\\)\\]\\)\\.await\\?;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/writer/src/pipeline/writer/row_deadlines.rs"
       ],
       "require": {
         "a receiver's adoption of moved expiries only adds, so a handoff repeated after the giver's release loses nothing (SHARD-v2 R69)": "pub fn adopting\\(deadlines: impl IntoIterator<Item = ExpiryDeadline>\\) -> Self \\{\\s*Self::staged\\(deadlines\\.into_iter\\(\\)\\.map\\(\\|deadline\\|\\s*\\(deadline,\\s*true\\)\\)\\.collect\\(\\),\\s*0\\)",
         "a shard frame's edits take the owner's staged delta with the frame's own removals and sweep (SHARD-v2 R69)": "let\\s+automatic\\s*=\\s*AutomaticExpiryEdits::of_transaction\\(tx,\\s*staged\\.entries\\.clone\\(\\),\\s*staged\\.restore\\)\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/lane.rs"
-      ],
-      "require": {
-        "each owner's lane runs its own sweep when its own next expiry is due (SHARD-v2 R11, R69)": "if\\s*accepting && expiry\\.is_some\\(\\)\\s*=>\\s*\\{\\s*match\\s*writer\\.sweep_row_expiry_page\\(\\)\\.await"
       }
     },
     {
@@ -89,7 +19,6 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/**/*.rs",
         "rust/crates/writer/src/pipeline/expiry.rs"
       ],
       "forbid": {

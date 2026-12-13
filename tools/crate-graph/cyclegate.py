@@ -7,7 +7,7 @@ The gated scenario checks the writer and erasure boundary with shared fixtures i
 import argparse, json, os, sys
 from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import cg, modgraph, shard_areas
+import cg, modgraph
 
 GATED = 'check the writer and erasure boundary (crate-graph.md §7)'
 
@@ -37,9 +37,6 @@ def main(argv=None, loaded=None):
             details.append(f"  cut {e['src']} -> {e['dst']} ({e['refs']} refs): {', '.join(e['names'])}")
             details.extend(f"    {k:3} {s}" for s, k in e['sample'][:4])
         diagnostics[problem] = "\n".join(details)
-    root = Path(model.root)
-    for failure in shard_areas.failures(root, (root / shard_areas.SOURCE).rglob("*.rs")):
-        diagnostics[failure] = failure
     if a.json:
         print(json.dumps(diagnostics))
     else:

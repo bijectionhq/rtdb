@@ -15,7 +15,7 @@ use {
 use serde::Serialize;
 
 use super::{
-    BoundedCatalog, CatalogDelta, ColumnTypes, FoldImage, LEAF_PAGE_SEQ, LeafPage, MetaPage, PAGE_FORMAT, PAGE_FORMAT_EXTENSION, PageCache,
+    BoundedCatalog, CatalogDelta, ColumnTypes, FoldImage, LEAF_PAGE_SEQ, LeafPage, MetaPage, PAGE_FORMAT, PageCache,
     PageRef, PageStore, SchemaPage, SchemaTable, SketchImages, StatsPage, StatsTable, TablePage, encode_table,
     masks::{MaskPage, MergeImage},
     TOP_PAGE_SEQ, TopMeta, TopPage, WireRef, decode_table,
@@ -745,19 +745,14 @@ impl BoundedCatalog {
             composed: self.root.merges.composed.clone(),
             masks: self.tables.masks(&self.schema)?,
         };
-        let extension_refs = if self.root.placed_admission {
-            let codec = self.store.codec.catalog_extension().ok_or_else(required_extension)?;
-            Some(codec.encode(CatalogScope {
-                space: self.root.database_id, version_line: self.root.version_line, through,
-                frontier: self.frontier(),
-            }, &refs)?)
-        } else if refs.is_empty() {
-            None
-        } else {
+        if self.root.placed_admission {
+            return Err(required_extension());
+        }
+        if !refs.is_empty() {
             return Err(crate::catalog::extension::missing_admission());
-        };
+        }
         let top = TopPage {
-            format: if extension_refs.is_some() { PAGE_FORMAT_EXTENSION } else { PAGE_FORMAT }, database_id: self.root.database_id.0, version_line: self.root.version_line.0,
+            format: PAGE_FORMAT, database_id: self.root.database_id.0, version_line: self.root.version_line.0,
             at: self.root.at.0, next_page: self.root.next_page,
             fold: self.root.fold.clone(),
             head: if self.root.head.pages.is_empty() { TopMeta::Inline(self.root.head.bytes.as_ref().clone()) }
@@ -770,7 +765,7 @@ impl BoundedCatalog {
             tail: TopTail::with_frontier(self.root.fold.frontier),
             pruning_frontiers: self.tables.pruning_frontiers(&self.schema),
             anchors: self.root.anchors.page.map(WireRef::of),
-            extension_refs,
+            extension_refs: None,
         };
         let bytes = encode_top(&top)?;
         let digest = sha256(&bytes);

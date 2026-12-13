@@ -14,7 +14,7 @@
       ],
       "require": {
         "the predecessor is the newest staged decision while any is staged": "pub\\(crate\\)\\s*fn\\s*predecessor\\(\\&self\\)\\s*\\->\\s*Cut\\s*\\{\\s*if\\s*self\\.staged\\.is_empty\\(\\)\\s*\\{\\s*self\\.durable\\.head\\(\\)\\.cut\\(\\)\\s*\\}\\s*else\\s*\\{\\s*self\\.meta\\.head\\(\\)\\s*\\}\\s*\\}",
-        "a witnessed time steps past the pipeline's predecessor": "pub\\(crate\\)\\s*fn\\s*grant_predecessor_time\\(&self\\)\\s*->\\s*Option<Timestamp>\\s*\\{\\s*let\\s+predecessor\\s*=\\s*self\\.predecessor\\(\\);[\\s\\S]*?let\\s+meta\\s*=\\s*&self\\.durable\\.head\\(\\)\\.meta;\\s*let\\s+mark_floor\\s*=\\s*meta\\.placed_decide\\(\\)\\.mark_time_floor\\(\\);\\s*\\(predecessor\\.basis\\.position\\(\\)\\s*>\\s*0\\)\\.then_some\\(predecessor\\.system_time\\)\\.max\\(mark_floor\\)\\.max\\(meta\\.witnessed_lo\\(\\)\\)\\s*\\}"
+        "a witnessed time steps past the pipeline's predecessor": "pub\\(crate\\)\\s*fn\\s*grant_predecessor_time\\(&self\\)\\s*->\\s*Option<Timestamp>\\s*\\{\\s*let\\s+predecessor\\s*=\\s*self\\.predecessor\\(\\);[\\s\\S]*?let\\s+meta\\s*=\\s*&self\\.durable\\.head\\(\\)\\.meta;\\s*\\(predecessor\\.basis\\.position\\(\\)\\s*>\\s*0\\)\\.then_some\\(predecessor\\.system_time\\)\\.max\\(meta\\.witnessed_lo\\(\\)\\)\\s*\\}"
       }
     },
     {

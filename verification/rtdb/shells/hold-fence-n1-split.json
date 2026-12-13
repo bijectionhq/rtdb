@@ -2,14 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/multi/sharded.rs"
-      ],
-      "require": {
-        "H.15.8 the first split waits while an instance this database issued stands (\u00a72.10-H.15.8, H.19.0)": "if\\s*!self\\.sharded_or_refuse\\(\\)\\?\\.placement\\(\\)\\.scopes_erasure\\(\\)\\s*\\{\\s*let\\s*issuer\\s*=\\s*self\\.options\\(\\)\\.database;\\s*let\\s*slot\\s*=\\s*rtdb_unit_store::crypt::lineage::hold_fence::SlotRecord::current\\(self\\.unit_store\\(\\),\\s*self\\.family_lineage\\(\\)\\)\\.await\\?;\\s*if\\s*slot\\.instances\\.iter\\(\\)\\.any\\(\\|instance\\|\\s*instance\\.identity\\.issuer\\s*==\\s*issuer\\)\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(crate::errors::PLACE_DRAINING,"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/writer/src/pipeline/erasure/hold.rs"
       ],
       "require": {

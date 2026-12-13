@@ -2,14 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/multi/sharded/restore.rs"
-      ],
-      "require": {
-        "R123b a placed restore appends its admitted stamp once after the head": "(?s)self\\.stamped_head_retry\\(cut,\\s+retry_digest,\\s+through,\\s+cover\\)\\.await\\?.*?if\\s+let\\s+Some\\(cover\\)\\s+=\\s+context\\.custody_edep\\s+\\{.*?let\\s+marker\\s+=\\s+EdepHeadRestore\\s+\\{\\s+cut,\\s+retry_digest\\s+\\};.*?self\\.home\\.begin_global_after_slot\\(marker\\.entry\\(cover\\)\\?\\)\\.await\\?\\.commit\\(\\)\\.await\\?;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/writer/src/pipeline/restore.rs"
       ],
       "require": {

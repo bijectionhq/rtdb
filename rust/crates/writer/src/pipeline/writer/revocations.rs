@@ -56,9 +56,6 @@ impl RevocationPoll {
 
 impl WriterCore {
     fn revocation_head(&self) -> HeadState {
-        if self.is_sharded() && let Some(home) = self.plane().home_head(self) {
-            return home;
-        }
         self.durable_transactions().head().clone()
     }
 
@@ -84,9 +81,6 @@ impl WriterCore {
         self.refresh_for_write().await?;
         if self.authority()?.epoch != epoch.epoch {
             return Err(no_writer());
-        }
-        if self.is_sharded() {
-            return self.plane().ingest_principal_revocations(self, observed).await;
         }
         if let Some(edit) = self.durable_transactions().head().meta.principal_revocations().delta(observed)? {
             self.writes().append_trust_only(epoch, &edit).await?;

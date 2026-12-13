@@ -2,14 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/multi/sharded/custody.rs"
-      ],
-      "require": {
-        "G3 a Home's due acts only on instances its own database issued (\u00a72.10-H.19 G3, HC7)": "let\\s*own:\\s*Vec<_>\\s*=\\s*SlotRecord::current\\(\\&store,\\s*family\\)\\.await\\?\\.instances\\.into_iter\\(\\)\\s*\\.filter\\(\\|instance\\|\\s*instance\\.identity\\.issuer\\s*==\\s*issuer\\)\\.collect\\(\\);"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/unit-store/src/crypt/lineage/hold_fence.rs"
       ],
       "require": {
@@ -18,14 +10,6 @@
         "U6 a create is admitted only while the queue is empty or headed by this request (\u00a72.10-H.19 U6)": "if\\s*let\\s*Some\\(head\\)\\s*=\\s*slot\\.hold_queue\\.first\\(\\)\\s*&&\\s*!head\\.is_create\\(issuer,\\s*request\\)",
         "U6 a queue head that did not create within TURN_CAP + X8 of its first sight is removed (\u00a72.10-H.19 U6)": "let HoldParty::Create \\{ eligibility, \\.\\. \\} = &mut head\\.party else \\{ return false \\};\\s*match \\*eligibility \\{\\s*HoldEligibility::Unobserved => \\{\\s*\\*eligibility = HoldEligibility::ExpiresAt\\(now_micros\\.saturating_add\\(HOLD_HEAD_GRACE_MICROS\\)\\);\\s*true\\s*\\}\\s*HoldEligibility::ExpiresAt\\(deadline\\) if now_micros >= deadline => \\{\\s*self\\.hold_queue\\.remove\\(0\\);",
         "ordinary queue progress is part of the slot CAS for a hold create": "let \\(open, slot\\) = SlotRecord::update\\(store, self\\.family, SlotDuty::Admission, \\|slot\\| \\{[\\s\\S]*?slot\\.advance_hold_queue\\(now_micros\\(\\), Some\\(\\(issuer, request\\)\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/writer/hold.rs"
-      ],
-      "require": {
-        "U6 a hold waiting behind another issuer wakes that issuer's due (\u00a72.10-H.19 U6, U7)": "HoldOpen::Busy\\s*\\{\\s*issuer,\\s*foreign\\s*\\}\\s*=>\\s*\\{\\s*if\\s*foreign\\s*\\{\\s*self\\.wake_hold_issuer\\(issuer\\)\\.await;\\s*\\}"
       }
     }
   ]

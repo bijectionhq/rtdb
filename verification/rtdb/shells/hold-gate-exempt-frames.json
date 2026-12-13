@@ -16,22 +16,6 @@
       "require": {
         "HG1 exempt groups take no lease or guard (REDESIGNED \u00a72.10-H.1.2)": "if frames\\.is_exempt\\(\\) \\{ return Ok\\(GateCheck::Exempt\\); \\}[\\s\\S]*?read_owned\\(\\)"
       }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/owner/port.rs"
-      ],
-      "require": {
-        "HX hold-gated is definite and preserves the coordinator terminal": "is_hold_gate_refusal\\(error\\)[\\s\\S]*?ConflictKind::HoldGated[\\s\\S]*?\\(!matches!\\(frame.record, Record::Shard\\(ShardRecord::Xact \\{ outcome: XactOutcome::Commit, \\.\\. \\}\\)\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/writer/cross_attempt.rs"
-      ],
-      "require": {
-        "HX a definite Commit refusal submits Refuse in its original slot": "Err\\(error\\) if is_definite\\(&error\\) => \\{[\\s\\S]*?if committing \\{\\s*let refuse = xact_record\\(v, transaction, XactOutcome::Refuse,[\\s\\S]*?ShardFrame::record\\(xact_at, refuse\\)[\\s\\S]*?self.port.submit\\(batch\\).await"
-      }
     }
   ]
 }

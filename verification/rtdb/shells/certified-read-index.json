@@ -26,14 +26,6 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/serving.rs"
-      ],
-      "require": {
-        "a certified replica read admits the live floor and family closure and must apply and select its exact cut": "(?s)let admission = match at \\{(?:(?!\\n                \\};).)*?TypedCut::AtLeast\\(min_cut\\) \\| TypedCut::ExactApplied\\(min_cut\\) \\| TypedCut::Certified\\(min_cut\\) => \\{\\s*let admission = self\\.handle\\.admit_replica_read\\(Some\\(min_cut\\.position\\)\\)\\.await\\?;\\s*self\\.handle\\.admitted_head\\(min_cut\\.position, min_cut\\.until\\)\\.await\\?;\\s*admission\\s*\\}\\s*\\};\\s*let admission = &admission;\\s*let capture = self\\.handle\\.current_head\\(\\);\\s*self\\.handle\\.protected_answer\\(Arc::clone\\(&self\\.memory\\), admission, capture, None, Some\\(work\\), \\|head, read_ctx\\| async move \\{.*?TypedCut::Exact\\(position\\) \\| TypedCut::ExactApplied\\(MinCut \\{ position, \\.\\. \\}\\) \\| TypedCut::Certified\\(MinCut \\{ position, \\.\\. \\}\\) => Some\\(position\\),.*?let cut = crate::ordered_reads::adapter_read_cut\\(&head, &storage, exact\\)\\.await\\?;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/adapter-server/src/data/service.rs"
       ],
       "require": {
@@ -78,6 +70,14 @@
       ],
       "require": {
         "the certifying call checks the caller and passes managed scope into its one round": "(?ms)^impl ReadCall \\{(?:(?!^\\}).)*?^[ \\t]+pub\\(crate\\) async fn certify_read_index\\(&self\\) -> Outcome<rtdb_value::coord::Cut> \\{\\s*self\\.check_reader_authority\\(\\)\\.await\\?;\\s*let scope = self\\.writer_epoch\\.map\\(\\|epoch\\| rtdb_typed::read::ReadIndexScope \\{\\s*epoch: WriterEpoch\\(epoch\\),\\s*pool: self\\.principal\\.capability\\(\\)\\.map\\(\\|capability\\| capability\\.pool\\(\\)\\.as_str\\(\\)\\.to_owned\\(\\)\\),\\s*\\}\\);\\s*self\\.attachment\\(\\)\\.adapter_read_index\\(scope, self\\.mark_principal\\(\\)\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/serving.rs"
+      ],
+      "require": {
+        "a certified replica read admits the live floor and family closure and must apply and select its exact cut": "(?s)ReplicaCut::Certified\\(basis\\).*?self\\.handle\\.require_follows\\(\\)\\?;.*?basis\\.database_id\\(\\) != self\\.database_id\\(\\).*?TypedCut::ExactApplied\\(min_cut\\).*?let admission = self\\.handle\\.admit_replica_read\\(Some\\(min_cut\\.position\\)\\)\\.await\\?;\\s*self\\.handle\\.admitted_head\\(min_cut\\.position, min_cut\\.until\\)\\.await\\?;.*?TypedCut::Exact\\(position\\) \\| TypedCut::ExactApplied\\(MinCut \\{ position, \\.\\. \\}\\) => Some\\(position\\),.*?let cut = crate::ordered_reads::adapter_read_cut\\(&head, &storage, exact\\)\\.await\\?;"
       }
     }
   ]

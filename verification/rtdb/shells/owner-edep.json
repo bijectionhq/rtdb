@@ -35,26 +35,18 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/read_capture.rs"
-      ],
-      "require": {
-        "R103 a read joins the owner value at its cut with the admitted mask": "self\\.owners\\.iter\\(\\)\\.filter\\(move\\s*\\|\\(first,\\s*_\\)\\|\\s*\\*first\\s*<=\\s*cut\\)\\s+\\.filter_map\\(move\\s*\\|\\(_,\\s*owner\\)\\|\\s*owner\\.edep_at\\(cut\\)\\)\\.chain\\(self\\.mask_covers\\(\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/owner/reads/pinned.rs"
-      ],
-      "require": {
-        "R103 a placed read joins the selected registers with their admitted masks": "(?s)owners\\.chain\\(masks\\)\\.chain\\(self\\.family\\.admitted_custody_edeps\\(\\)\\)\\.max\\(\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/adapter-server/src/protocol/pages.rs"
       ],
       "require": {
         "R103 the changes page uses the delivered through cut and every admitted mask": "(?s)owners\\.iter\\(\\)\\.flat_map\\(\\|owner\\|\\s+owner\\.covers_at\\(Version\\(last\\)\\)\\)\\.chain\\(mask_covers\\.iter\\(\\)\\.copied\\(\\)\\)\\.max\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/read_capture.rs"
+      ],
+      "require": {
+        "R103 a read joins the owner value at its cut with the admitted mask": "(?s)pub fn covers_at\\(&self, cut: Version\\) -> impl Iterator<Item = u64> \\{\\s*self\\.owner\\.edep_at\\(cut\\).into_iter\\(\\).chain\\(self\\.mask_covers\\(\\)\\)\\s*\\}.*?Ok\\(self\\.covers_at\\(cut\\).max\\(\\)\\)"
       }
     }
   ]

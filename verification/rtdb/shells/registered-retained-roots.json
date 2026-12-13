@@ -4,7 +4,7 @@
       "paths": [
         "rust/crates/fold-persisted/src/durable_roots/retained.rs"
       ],
-      "note": "SHARD-v2 \u00a71 and R104 RC-K11 G1. The Home beacon and its following checkpoint occupy distinct LSNs.",
+      "note": "SHARD-v2 §1 and R104 RC-K11 G1. The Home beacon and its following checkpoint occupy distinct LSNs.",
       "require": {
         "registered catalog identity stays on the beacon's physical line": "pub fn identity\\(self\\) -> \\(CatalogLsn, \\[u8; 32\\]\\)[\\s\\S]*?root\\.root_publish\\.through, root\\.root_publish\\.root\\) == self\\.identity\\(\\)[\\s\\S]*?root\\.through == self\\.through \\|\\| root\\.through\\.0\\.checked_sub\\(1\\) == Some\\(self\\.through\\.0\\)"
       }
@@ -12,7 +12,6 @@
     {
       "paths": [
         "rust/crates/writer/src/pipeline/fork.rs",
-        "rust/crates/writer/src/pipeline/fork/placed.rs",
         "rust/crates/writer/src/pipeline/restore.rs"
       ],
       "forbid": {
@@ -28,15 +27,14 @@
         "cold selection takes a published identity from the inventory": "read_root_register\\(database\\)\\.await\\?;\\s*Ok\\(register\\.and_then\\(\\|register\\| register\\.root_published\\(\\)\\.max\\(\\)\\)",
         "an image must match the admitted physical position and catalog digest": "\\(root\\.root_publish\\.through, root\\.root_publish\\.root\\) == self\\.identity\\(\\)\\s*&& \\(root\\.through == self\\.through \\|\\| root\\.through\\.0\\.checked_sub\\(1\\) == Some\\(self\\.through\\.0\\)\\)"
       },
-      "note": "Rebound for R104 RC-K11 G1 (scale limits rev 3 \u00a77.1) on the SHARD-v2 lifecycle."
+      "note": "Rebound for R104 RC-K11 G1 (scale limits rev 3 §7.1) on the SHARD-v2 lifecycle."
     },
     {
       "paths": [
         "rust/crates/writer/src/pipeline/fork.rs"
       ],
       "require": {
-        "the cold fork pins and rechecks its registered image before installing the catalog": "async fn fork_over\\(\\s*&mut self, registered: RegisteredRetainedRoot, image: &ColdImage,[\\s\\S]*?\\blet root = registered\\.bind\\(image\\)\\?;[\\s\\S]*?registered\\.pin_fork\\([^;]*\\)\\.await\\?;[\\s\\S]*?self\\.database\\.install_committed",
-        "the declared-loss checkpoint passes the inventory guard before fork or D prime composition": "let registered = self\\.registered_root\\(root\\.root_publish\\.through, digest\\)\\.await\\?;\\s*let \\(point, _\\) = self\\.fork_over\\(registered, &image, child, ForkFrom::Head\\)\\.await\\?;[\\s\\S]*?plane\\.compose_successor\\(self\\.database, ask\\)\\.await"
+        "the cold fork pins and rechecks its registered image before installing the catalog": "async fn fork_over\\(\\s*&mut self, registered: RegisteredRetainedRoot, image: &ColdImage,[\\s\\S]*?\\blet root = registered\\.bind\\(image\\)\\?;[\\s\\S]*?registered\\.pin_fork\\([^;]*\\)\\.await\\?;[\\s\\S]*?self\\.database\\.install_committed"
       }
     },
     {
@@ -115,18 +113,26 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/seats/fork.rs"
+        "rust/crates/cell/src/lifecycle/seats.rs"
       ],
       "require": {
-        "normal and retried cell fork adoption use the registered birth image": "let registered = self\\.registered_fork_image\\(child, &root, &basis\\)\\.await\\?;[\\s\\S]*?let folded = self\\.fold_fork_birth\\(&registered\\)\\.await\\?;[\\s\\S]*?self\\.fork_reaction_roots\\(&registered, &folded, None\\)\\.await\\?;[\\s\\S]*?let image = registered\\.image\\(\\);\\s*match log\\.adopt_fork_with_evidence\\(image\\.root\\.clone\\(\\), image\\.basis\\.clone\\(\\), roots, certificate\\.as_ref\\(\\)\\)\\.await"
+        "cell lifecycle births and loss successors adopt the registered image": "(?s)let registered = self\\.registered_fork_image\\(db, &root, &basis\\)\\.await\\?;.*?let folded = self\\.fold_fork_birth\\(&registered\\)\\.await\\?;.*?self\\.fork_reaction_roots\\(&registered, &folded\\)\\.await\\?;.*?let image = registered\\.image\\(\\);\\s*log\\.adopt_fork_with_deadlines\\(image\\.root\\.clone\\(\\), image\\.basis\\.clone\\(\\), deadlines\\)\\.await"
       }
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/seats.rs"
+        "rust/crates/cell/src/lifecycle/seats/fork.rs"
       ],
       "require": {
-        "cell lifecycle births and loss successors adopt the registered image": "let registered = self\\.registered_fork_image\\(db, &root, &basis\\)\\.await\\?;[\\s\\S]*?let folded = self\\.fold_fork_birth\\(&registered\\)\\.await\\?;[\\s\\S]*?self\\.fork_reaction_roots\\(&registered, &folded, successor\\.as_ref\\(\\)\\)\\.await\\?;[\\s\\S]*?let image = registered\\.image\\(\\);\\s*log\\.adopt_fork_with_evidence\\(image\\.root\\.clone\\(\\), image\\.basis\\.clone\\(\\), deadlines, certificate\\.as_ref\\(\\)\\)\\.await"
+        "normal and retried cell fork adoption use the registered birth image": "(?s)let registered = self\\.registered_fork_image\\(child, &root, &basis\\)\\.await\\?;.*?let folded = self\\.fold_fork_birth\\(&registered\\)\\.await\\?;.*?self\\.fork_reaction_roots\\(&registered, &folded\\)\\.await\\?;.*?let image = registered\\.image\\(\\);\\s*match log\\.adopt_fork_with_deadlines\\(image\\.root\\.clone\\(\\), image\\.basis\\.clone\\(\\), roots\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/fork.rs"
+      ],
+      "require": {
+        "declared loss checks the registered checkpoint and the tail before creating a successor": "let registered = self\\.registered_root\\(root\\.root_publish\\.through, root\\.root_publish\\.root\\)\\.await\\?;\\s*self\\.require_aligned_loss_tail\\(lost, durable\\.through\\)\\.await\\?;\\s*let \\(point, _\\) = self\\.fork_over\\(registered, &image, child, ForkFrom::Head\\)\\.await\\?;"
       }
     }
   ]

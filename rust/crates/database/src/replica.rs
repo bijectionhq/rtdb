@@ -31,7 +31,7 @@ use rtdb_value::{
 };
 use rtdb_writer::{
     FollowerSeed,
-    runtime::{AuthenticatedOpening, FloorFrameRead, FollowedPrefix, FollowedServices, FollowedStream, ReadPipeline, VerifiedFloorFrames},
+    runtime::{AuthenticatedOpening, FloorFrameRead, FollowedServices, ReadPipeline, VerifiedFloorFrames},
 };
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio_util::task::AbortOnDropHandle;
@@ -82,8 +82,7 @@ impl AppliedHead {
 enum ReplicaCommand {
     Progress(oneshot::Sender<Result<(Basis, u64)>>),
     Promote(oneshot::Sender<Follower>),
-    Prefix(oneshot::Sender<Result<FollowedPrefix>>),
-}
+    }
 
 /// Active Object driving a single database's passive [`Follower`] over its log.
 struct Replica {
@@ -138,9 +137,6 @@ impl Replica {
                         let result = self.progress().await;
                         self.publish();
                         let _ = reply.send(result);
-                    }
-                    Some(ReplicaCommand::Prefix(reply)) => {
-                        let _ = reply.send(FollowedPrefix::capture(&self.follower));
                     }
                 },
                 waited = next_record, if following => {
@@ -226,12 +222,6 @@ impl ReplicaHandle {
         self.applied.borrow().clone()
     }
 
-    async fn followed_stream(&self) -> Result<FollowedStream> {
-        let (reply, result) = oneshot::channel();
-        self.commands.send(ReplicaCommand::Prefix(reply)).await.map_err(|_| replica_closed())?;
-        let prefix = result.await.map_err(|_| replica_closed())??;
-        Ok(FollowedStream { prefix, services: self.services.clone() })
-    }
 
     pub(crate) fn runtime_opening(&self) -> Result<AuthenticatedOpening> {
         let applied = self.applied.borrow();
@@ -348,10 +338,4 @@ impl FloorFrameRead for FollowedRead {
 impl ReadPipeline for FollowedRead {
     async fn applied_head(&self) -> Result<HeadState> { self.head() }
 
-    async fn followed_stream(&self) -> Result<Option<FollowedStream>> {
-        self.head()?;
-        let stream = self.replica.followed_stream().await?;
-        self.head()?;
-        Ok(Some(stream))
-    }
 }

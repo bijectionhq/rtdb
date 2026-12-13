@@ -59,7 +59,6 @@ mod history_floor;
 mod erase_retirement;
 mod disposed_log;
 
-pub use history_floor::ShardCollectionEvidence;
 pub use erase_retirement::SignedLineageFloor;
 
 pub use loss::LossReleaseRefusal;
@@ -259,13 +258,6 @@ impl ByReachability {
         Reclamation::over(storage, KeeperTime::new(log)).with_retirement_opt(self.retirement.as_ref()).collect_confirmed(log, head).await.map(drop)
     }
 
-    /// [`Self::collect`] of a database of more than one shard, given what each shard has collected (SHARD-v2 R1).
-    pub async fn collect_with_shard_evidence(
-        &self, storage: &ErasureStorage, log: &DatabaseLog, head: &Versioned<Head>, evidence: &[ShardCollectionEvidence],
-    ) -> Result<()> {
-        Reclamation::over(storage, KeeperTime::new(log)).with_retirement_opt(self.retirement.as_ref())
-            .collect_confirmed_with_shard_evidence(log, head, evidence).await.map(drop)
-    }
 
     pub async fn run_erasures(&self, storage: &ErasureStorage, time: &KeeperTime, issuer: Uuid) -> Result<()> {
         Collector::over(storage, time.clone()).run_erasures(issuer).await.map(drop)
@@ -753,13 +745,6 @@ impl Reclamation<'_> {
     }
 
     async fn collect_confirmed(&self, log: &DatabaseLog, head: &Versioned<Head>) -> Result<Collected> {
-        self.collect_confirmed_with_shard_evidence(log, head, &[]).await
-    }
-
-    /// SHARD supplies the cryptographically collected prefix of each required shard.
-    pub async fn collect_confirmed_with_shard_evidence(
-        &self, log: &DatabaseLog, head: &Versioned<Head>, evidence: &[ShardCollectionEvidence],
-    ) -> Result<Collected> {
         log.check_head(&head.value).map_err(rtdb_log::log_error)?;
         let pending_keys = CollectionRecords::new(self.storage.store().as_ref()).reconcile_segment_drops(log).await?;
         if let Ok(lost) = rtdb_log::lost_end::LostEnd::checked(log.database(), &head.value) {
@@ -779,10 +764,10 @@ impl Reclamation<'_> {
         }
         let lost = rtdb_log::lost_end::LostEnd::is_lost(&head.value);
         let mut collected = self.collect_after_head(log.database(), lost, Some(head), Some(log)).await?;
-        if !lost && self.certify_history_collection(log, head, collected.pending, evidence).await? {
+        if !lost && self.certify_history_collection(log, head, collected.pending).await? {
             collected.pending += 1;
         }
-        if evidence.is_empty() && !matches!(head.value, Head::End { .. }) {
+        if !matches!(head.value, Head::End { .. }) {
             let retired = self.retire_erases(log).await?;
             collected.deleted += retired.deleted;
             collected.pending += retired.pending;
@@ -915,7 +900,6 @@ impl Reclamation<'_> {
                 }
             }
         }
-        let sharded = self.is_sharded(db).await?;
         let mut collected = Collected::default();
         for (record_key, record) in records {
             if family.root_set.holds_before(db, record.at) {
@@ -933,7 +917,7 @@ impl Reclamation<'_> {
             retired.extend(recorded);
             let record_database = rtdb_unit_store::reclaim_ledger::CollectionKey::parse(&record_key, db)?.database();
             let (deleted, left) = self.settle_retired_objects(
-                family, db, record_database, Some(record.at), retired, seals, &claims, &added, sharded,
+                family, db, record_database, Some(record.at), retired, seals, &claims, &added, false,
             ).await?;
             collected.deleted += deleted;
             if left {
@@ -1049,18 +1033,6 @@ impl Reclamation<'_> {
         Ok((deleted.len(), left))
     }
 
-    /// Whether the newest root admits the placed runtime.
-    /// The admission remains after merging back to Home (SHARD-v2 §2).
-    /// An ended database is judged by its final record alone.
-    async fn is_sharded(&self, db: Uuid) -> Result<bool> {
-        let store = self.storage.store().as_ref();
-        if CollectionRecords::new(store).has_final_retirement(db).await? {
-            return Ok(false);
-        }
-        let Some(root) = rtdb_fold_persisted::durable_roots::newest_root(store, db).await? else { return Ok(false) };
-        let catalog = self.collection_catalog(db, &root).await?;
-        Ok(catalog.requires_catalog_extension())
-    }
 
     /// The roots of `db`'s retirement `records` whose `RootPublish` landed: those its root register records as
     /// published, and each one a cut's record retires the top page of.

@@ -2,31 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/multi/home/control.rs"
-      ],
-      "require": {
-        "HC3 composes the Mark at the version stamped under the Control lock": "let mut state = self\\.lock\\(\\);\\s*let top = state\\.sequencer\\.last\\(\\);[\\s\\S]*?frame_coordinates\\(FrameStream::Control, top, ordinal, at\\)\\?;\\s*let Some\\(record\\) = state\\.compose_control\\(&prefix, &request\\.entry, top\\)\\?",
-        "HC3 takes the composed Mark record from the stamped top": "Control::Mark \\{ purpose, witnessed \\} => \\{[\\s\\S]*?self\\.compose_mark\\(prefix, top, \\*witnessed, matches!\\(purpose, MarkPurpose::Park\\)\\)\\?"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard-proof/src/record/position.rs"
-      ],
-      "require": {
-        "HC3 replay and record opening accept legacy Untimed and require matching committed time and commitment": "fn agrees_with_shard_header\\([\\s\\S]*?\\(next\\.time == PlacedTime::Untimed \\|\\| next\\.time == shard_header_time\\(operation, next\\.coordinates\\.stream\\)\\)\\s*&& next\\.commitment == shard_control\\(operation\\)\\.map\\(PlacedCommitment::Control\\)[\\s\\S]*?if !agrees_with_shard_header\\(operation, next, at\\)\\s*\\{\\s*return Err\\(Anomaly::from_code\\(rtdb_log::errors::LOG_CORRUPTED,"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard-proof/src/record/position.rs"
-      ],
-      "require": {
-        "HC3 encodes only the optional line time of the Control Mark": "fn shard_header_time\\([\\s\\S]*?\\{\\s*if stream == FrameStream::Control\\s*&& let ShardRecord::Mark \\{ time_floor: Some\\(time\\), \\.\\. \\} = operation\\s*\\{\\s*return PlacedTime::Committed\\(rtdb_value::timestamp::Timestamp\\(\\*time\\)\\);\\s*\\}\\s*PlacedTime::Untimed\\s*\\}"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/history/src/frame_facts.rs"
       ],
       "require": {
@@ -35,26 +10,10 @@
     },
     {
       "paths": [
-        "rust/crates/shard-proof/src/frame.rs"
-      ],
-      "require": {
-        "HC3 keeps sealed Control time out of the recovered batch time": "fn fence_time\\(&self, frame: &VerifiedOpening\\) -> Result<FenceTime> \\{[\\s\\S]*?return AlignedFacts\\.fence_time\\(frame\\)\\s*\\};[\\s\\S]*?if placed\\.coordinates\\.stream == FrameStream::Control \\{\\s+return Ok\\(FenceTime::Skip\\);\\s+\\}[\\s\\S]*?PlacedTime::Committed\\(time\\) => FenceTime::Batch\\(time\\.0\\),"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/log/src/seal_pack.rs"
       ],
       "require": {
         "HC3 authenticates physically interleaved streams without a log-wide time order": "if openings\\.iter\\(\\)\\.skip\\(1\\)\\.any\\(\\|opening\\| opening\\.header\\.is_genesis\\(\\)\\) \\{ return Err\\(malformed\\(\\)\\); \\}\\s*let start = first_batch\\.previous_last;[\\s\\S]*?for opening in openings \\{\\s*payload\\.extend\\(opening\\.encode\\(\\)\\?\\);\\s*offsets\\.push\\(u32::try_from\\(payload\\.len\\(\\)\\)\\.map_err\\(\\|_\\| malformed\\(\\)\\)\\?\\);\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/write/agreement.rs"
-      ],
-      "require": {
-        "HC3 uses the Control Mark time when preparing its frame": "time: match timed_xact \\{\\s*Some\\(time\\) => time,\\s*None => match &entry\\.record \\{\\s*Record::Shard\\(operation\\) => shard_header_time\\(operation, coordinates\\.stream\\),\\s*Record::Beacon\\s*\\|\\s*Record::Reservation\\(_\\) => placed_time\\(sections_time\\(&entry\\.sections, &PlacedRecordFacts\\)\\?\\)\\?,\\s*\\},"
       }
     }
   ]

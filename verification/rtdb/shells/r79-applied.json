@@ -15,62 +15,6 @@
       "require": {
         "the server requires its Exact Applied frame to open through its verifier": "exact_applied_frame\\(applied, database, verifier\\)\\s+\\.map\\(\\|_\\| \\(\\)\\)\\.map_err"
       }
-    },
-    {
-      "paths": [
-        "rust/crates/adapter-api/src/evidence/certificate.rs"
-      ],
-      "require": {
-        "placed Exact Applied opens through the installed verifier": "let opening = frame\\.verified_opening\\(\\)\\.map_err\\(Invalid::anomaly\\)\\?;\\s+if opening\\.opening\\(\\)\\.header\\.requires_extension\\(\\) \\{\\s+return require\\(verifier\\)\\?\\.open_applied\\(&frame, applied\\.extension\\.as_deref\\(\\), cut, database\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/owner/writer/cross.rs"
-      ],
-      "require": {
-        "the placed coordinator records its ordered participants in each retained copy (R79 §3.5)": "participants: participants\\.iter\\(\\)\\.map\\(\\|shard\\| shard\\.0\\)\\.collect\\(\\),[\\s\\S]*?install_xact_opening\\(&mut receipt, opening\\)\\?;[\\s\\S]*?share\\.with_extension\\(receipt\\.extension\\.clone\\(\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/sharded/submission.rs"
-      ],
-      "require": {
-        "an Exact placed receipt opens its owner's original archive or log (R79 §3.5)": "stream\\.apply_through\\(receipt\\.basis\\.position\\(\\)\\)\\.await\\?;\\s*let reads = self\\.reads\\(\\);\\s*let seal = match &receipt\\.adapter \\{\\s*Some\\(rtdb_typed::submit::Evidence::Applied \\{ \\.\\. \\}\\) if reads\\.placement\\.mark_fold_state\\(\\)\\.placed_from\\(\\) > 0\\s*&& receipt\\.basis\\.position\\(\\) >= reads\\.placement\\.mark_fold_state\\(\\)\\.placed_from\\(\\) =>\\s*\\{\\s*reads\\.exact_applied_frame\\(self\\.database, &receipt\\)\\.await\\?"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard-proof/src/frame.rs"
-      ],
-      "require": {
-        "the Xact opens at v plus one under the coordinator's control commitment (R79 §3.5)": "version\\.checked_add\\(1\\) == Some\\(self\\.version\\)[\\s\\S]*?self\\.owner\\(\\) == opening\\.coordinator && self\\.placed\\(\\)[\\s\\S]*?control\\.digest == xact_control_digest"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard-proof/src/certificate.rs"
-      ],
-      "require": {
-        "the placed watermark rises only after the actual acknowledgement frame verifies (R79 §3.5)": "cache\\.fold\\.w >= frame\\.version[\\s\\S]*?\\(row\\.epoch, row\\.database\\) != \\(epoch, frame\\.database\\)[\\s\\S]*?entry\\.segment != frame\\.segment \\|\\| entry\\.genesis_digest != frame\\.genesis_digest[\\s\\S]*?state\\.head_watermark = state\\.head_watermark\\.max\\(v\\);\\s*Ok\\(AckVerdict::Verified\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/reads/certificate.rs"
-      ],
-      "require": {
-        "the evidenced zero-query head opens the same Mark's roster (R79 §3.5)": "pub fn ack_roster_evidence\\(&self, certificate: &PlacedEvidence\\) -> Result<PlacedEvidence> \\{\\s*let opened = Certificate::open\\(certificate\\)\\.map_err\\(certificate::Invalid::anomaly\\)\\?;\\s*self\\.ack_roster\\(&opened\\.judge\\.fold\\)\\?\\.evidence\\(\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/database/src/serving.rs"
-      ],
-      "require": {
-        "base serving forwards the evidenced zero-query head's roster beneath its own carried certificate (R79 §3.5)": "if queries\\.is_empty\\(\\) && kind == rtdb_history::certificate::ReadKind::Head \\{\\s*rows\\.ack_roster = Some\\(reads\\.ack_roster_evidence\\(&certificate\\)\\?\\);"
-      }
     }
   ]
 }

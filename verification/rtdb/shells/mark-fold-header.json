@@ -2,54 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/owner/home/log.rs"
-      ],
-      "require": {
-        "PLACED marks Home from first Place and every other stream (R79 \u00a73.1 and \u00a7R6.2)": "let\\s+placed\\s+=\\s+frame\\.time\\.is_some\\(\\)\\s+\\|\\|\\s+matches!\\(frame\\.placement,\\s+FramePlacement::Placed\\);[\\s\\S]*?crate::write::appender::append_frame\\(\\&self\\.db_log,\\s+segment,\\s+at,\\s+frame\\.coordinates,\\s+\\&mut\\s+entry,\\s+frame\\.time,\\s+placed\\)\\.await\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard-proof/src/record/position.rs"
-      ],
-      "require": {
-        "CONTROL appears only on Mark and Xact frames and commits to the record (R79 \u00a73.1)": "fn agrees_with_shard_header\\([\\s\\S]*?&&\\s+next\\.commitment\\s+==\\s+shard_control\\(operation\\)\\.map\\(PlacedCommitment::Control\\)\\s*\\}[\\s\\S]*?ShardRecord::Mark\\s+\\{\\s+fold,\\s+\\.\\.\\s+\\}\\s+=>\\s+Some\\(ControlCommitment\\s+\\{\\s+kind:\\s+ControlKind::Mark,\\s+digest:\\s+\\*fold\\s+\\}\\),[\\s\\S]*?ShardRecord::Xact\\s+\\{[\\s\\S]*?kind:\\s+ControlKind::Xact,[\\s\\S]*?_\\s+=>\\s+None,\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/home/appender.rs"
-      ],
-      "require": {
-        "PLACED follows each Place in the group and the committed prefix (R79 \u00a73.1 and \u00a7R6.2)": "if\\s+self\\.lock\\(\\)\\.meta\\.shard_placement\\(\\)\\.mark_fold_state\\(\\)\\.placed_from\\(\\)\\s+==\\s+0\\s+\\{[\\s\\S]*?if\\s+matches!\\(frame\\.record,\\s+Record::Shard\\(ShardRecord::Place\\s+\\{\\s+\\.\\.\\s+\\}\\)\\)\\s+\\{\\s+break;\\s+\\}[\\s\\S]*?frame\\.placement\\s+=\\s+FramePlacement::BeforeFirstPlace;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/home/appender.rs"
-      ],
-      "require": {
-        "Home chooses each frame encoding against the first Place before any append or retry": "(?s)if self\\.lock\\(\\)\\.meta\\.shard_placement\\(\\)\\.mark_fold_state\\(\\)\\.placed_from\\(\\) == 0 \\{\\s*for frame in &mut frames \\{\\s*if frame\\.coordinates\\.stream != FrameStream::Home \\{\\s*continue;\\s*\\}\\s*if matches!\\(frame\\.record, Record::Shard\\(ShardRecord::Place \\{ \\.\\. \\}\\)\\) \\{\\s*break;\\s*\\}\\s*frame\\.placement = FramePlacement::BeforeFirstPlace;\\s*\\}\\s*\\}\\s*loop \\{.*?self\\.log\\.append\\(frames\\.clone\\(\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/write/agreement.rs"
-      ],
-      "require": {
-        "positioned admission checks the record's Control commitment": "PlacedBody::Extension \\{ operation, \\.\\. \\} => agrees_with_shard_header\\(operation, &next, at\\),"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/replay.rs"
-      ],
-      "require": {
-        "a writer whose replay folded a Place seals every later home frame PLACED (R79 \u00a73.1)": "fn appender\\(&self, head: &rtdb_fold_persisted::history::DbHead\\) -> Option<&\\x27static dyn rtdb_writer::runtime::ContinuingAppender> \\{\\s*crate::placed_from\\(head\\)\\.is_some\\(\\)\\.then_some\\(&crate::write::appender::PlacedAppender\\)\\s*\\}"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/writer/src/runtime/codecs.rs"
       ],
       "require": {

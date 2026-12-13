@@ -36,20 +36,10 @@ use crate::publication::StagedPart;
 /// Typed immediate control and query operations executed on the writer actor task.
 pub(super) enum WriterControl {
     JobRoot(Reply<Option<JobRoot>>),
-    /// The newest root of each shard other than home that runs here, in its own catalog (SHARD-v2 §2, §5.1 K11).
-    OwnerJobRoots(Reply<Vec<JobRoot>>),
-    RetirementOwners(Reply<Vec<rtdb_maintenance::jobs::RetirementOwner>>),
-    /// A job's output published into the own catalog of the shard `owner` by its writer (SHARD-v2 §2, §5.1 K11).
-    OwnerPublication {
-        owner: rtdb_format::log_record::shard::ShardId,
-        request: Box<rtdb_fold_persisted::catalog::PublicationRequest>,
-        reply: Reply<Decision>,
-    },
-    Plane { request: super::super::plane::PlaneRequest, reply: Reply<super::super::plane::PlaneAnswer> },
-    RequireDedicatedTurn { epoch: u64, reply: Reply<()> },
+        RetirementOwners(Reply<Vec<rtdb_maintenance::jobs::RetirementOwner>>),
+            RequireDedicatedTurn { epoch: u64, reply: Reply<()> },
     BaseTurns(Reply<Arc<dyn super::super::turns::TurnAuthority>>),
-    StartShards { shards: std::num::NonZeroU32, reply: Reply<()> },
-    ConfirmRead { cut: rtdb_log::FreshCut, reply: Reply<()> },
+        ConfirmRead { cut: rtdb_log::FreshCut, reply: Reply<()> },
     CertifyReadIndex { cut: rtdb_log::FreshCut, scope: Option<rtdb_typed::read::ReadIndexScope>, reply: Reply<super::super::ReadIndex> },
     PlannedHead { cut: rtdb_log::FreshCut, reply: Reply<(HeadState, rtdb_fold_core::erasure::LedgerMark)> },
     TxStatus { key: Vec<u8>, reply: Reply<Receipt> },
@@ -59,8 +49,7 @@ pub(super) enum WriterControl {
     BaseReceiptAt {
         key: Vec<u8>, namespace: Option<[u8; 32]>, anchor: rtdb_value::id::Place, wanted: rtdb_tx::transact::ReceiptMatch, reply: Reply<Receipt>,
     },
-    SettleShardErase { receipt: Receipt, reply: Reply<Receipt> },
-    TxStatusScoped { key: Vec<u8>, labels: LabelScope, receipt_namespace: [u8; 32], reply: Reply<Receipt> },
+        TxStatusScoped { key: Vec<u8>, labels: LabelScope, receipt_namespace: [u8; 32], reply: Reply<Receipt> },
     AppliedHead(Reply<HeadState>),
     AuthenticatedRuntimeOpening(Reply<(crate::runtime::AuthenticatedOpening, Result<()>)>),
     PinRead { at: Version, reply: Reply<(super::super::read_pins::ReadPin, HeadState)> },
@@ -129,8 +118,8 @@ pub(super) enum WriterControl {
     ColdForkPoint { child: Uuid, from: ForkFrom, reply: Reply<ChildBasis> },
     FilteredBirth { child: Uuid, origin: Box<ChildBasis>, window: Duration, filter: ForkFilter, cut: Cut, staging: Option<WritingForkStaging>, reply: Reply<ColdImage> },
     SharedBirth { child: Uuid, origin: Box<ChildBasis>, window: Duration, staging: Option<WritingForkStaging>, reply: Reply<ColdImage> },
-    RequireUnplacedSince { log: DatabaseLog, after: Lsn, reply: Reply<()> },
-    ForkLost { log: DatabaseLog, durable: Checkpoint, child: Uuid, birth_time: Timestamp, custody_edep: Option<u64>, reply: Reply<(ColdImage, RootBasis, Option<crate::runtime::SuccessorSources>)> },
+    RequireAlignedLossTail { log: DatabaseLog, after: Lsn, reply: Reply<()> },
+    ForkLost { log: DatabaseLog, durable: Checkpoint, child: Uuid, birth_time: Timestamp, custody_edep: Option<u64>, reply: Reply<(ColdImage, RootBasis)> },
     ResolveRestoreTime { log: DatabaseLog, time: Timestamp, reply: Reply<TerminalCut> },
     RecordedHeadRestore { log: DatabaseLog, retry: [u8; 32], reply: Reply<Option<RecordedHeadRestore>> },
     RecordedRestore { retry: [u8; 32], reply: Reply<Option<RecordedRestore>> },
@@ -151,18 +140,13 @@ pub(super) enum WriterControl {
 }
 
 /// Typed control operations that wait for any in-flight flush cut upload to finish before running.
-pub(super) enum ConflictAuthority {
-    Local(rtdb_typed::reservation::Grant),
-    Home(Arc<dyn super::super::turns::TurnAuthority>),
-}
-
 pub(super) enum AfterCutControl {
     RedeemConflict {
         epoch: u64,
         conflict: rtdb_typed::reservation::AfterConflict,
 
         deadline: Timestamp,
-        reply: Reply<ConflictAuthority>,
+        reply: Reply<rtdb_typed::reservation::Grant>,
     },
     StagePart {
         admission: PublicationAdmission,
@@ -199,7 +183,6 @@ pub(super) enum AfterCutControl {
     ForkImage {
         child: Uuid,
         from: ForkFrom,
-        expected: Option<Cut>,
         window: Option<Duration>,
         window_cap: Duration,
         selection: Option<(ForkFilter, Cut)>,
@@ -226,34 +209,13 @@ impl WriterControl {
                 let result = Ok(db.flush_read().job_root());
                 finish(db, status, reply, result);
             }
-            Self::OwnerJobRoots(reply) => {
-                let result = Ok(db.flush_read().owner_job_roots());
-                finish(db, status, reply, result);
-            }
             Self::RetirementOwners(reply) => {
-                let result = if db.is_sharded() {
-                    db.plane().retirement_owners(db)
-                } else {
-                    Ok(db.flush_read().retirement_owners())
-                };
-                finish(db, status, reply, result);
-            }
-            Self::OwnerPublication { owner, request, reply } => {
-                let result = db.flush_writer().publish_owner_job(owner, *request).await;
-                finish(db, status, reply, result);
-            }
-            Self::Plane { request, reply } => {
-                let plane = db.plane();
-                let result = plane.call(db, request).await;
+                let result = Ok(db.flush_read().retirement_owners());
                 finish(db, status, reply, result);
             }
             Self::BaseTurns(reply) => finish(db, status, reply, Ok(db.local_turns())),
             Self::RequireDedicatedTurn { epoch, reply } => {
                 let result = db.write_view().require_adapter_epoch(epoch).and_then(|()| db.require_dedicated_turn());
-                finish(db, status, reply, result);
-            }
-            Self::StartShards { shards, reply } => {
-                let result = db.start_shards_with(shards).await;
                 finish(db, status, reply, result);
             }
             Self::ConfirmRead { cut, reply } => {
@@ -267,9 +229,6 @@ impl WriterControl {
             Self::PlannedHead { cut, reply } => {
                 let database = db;
                 let result = async {
-                    if let Some(home) = database.is_sharded().then(|| database.plane().home_head(database)).flatten() {
-                        return Ok((home, database.erasure_reader.mark()));
-                    }
                     if !matches!(database.role(), Role::Writer(_)) {
                         return Err(no_writer());
                     }
@@ -290,10 +249,6 @@ impl WriterControl {
             Self::BaseReceiptAt { key, namespace, anchor, wanted, reply } => {
                 let query = crate::runtime::AnchoredReceipt { key: &key, namespace, anchor, wanted };
                 let result = db.writes().base_anchored_receipt(query).await;
-                finish(db, status, reply, result);
-            }
-            Self::SettleShardErase { receipt, reply } => {
-                let result = db.plane().ledger_erase(db, receipt).await;
                 finish(db, status, reply, result);
             }
             Self::TxStatusScoped { key, labels, receipt_namespace, reply } => {
@@ -366,11 +321,7 @@ impl WriterControl {
                 finish(db, status, reply, result);
             }
             Self::ReopenAdapterFrame { receipt, reply } => {
-                let result = if db.is_sharded() {
-                    db.order_exact(receipt).await.map(|(_, frame)| frame)
-                } else {
-                    db.write_view().adapter_exact_seal(&receipt).await
-                };
+                let result = db.write_view().adapter_exact_seal(&receipt).await;
                 finish(db, status, reply, result);
             }
             Self::ExactSeal { position, reply } => {
@@ -572,8 +523,8 @@ impl WriterControl {
                 let result = db.forks().shared_birth(child, &origin, window, staging.as_ref()).await;
                 finish(db, status, reply, result);
             }
-            Self::RequireUnplacedSince { log, after, reply } => {
-                let result = db.forks().require_unplaced_since(&log, after).await;
+            Self::RequireAlignedLossTail { log, after, reply } => {
+                let result = db.forks().require_aligned_loss_tail(&log, after).await;
                 finish(db, status, reply, result);
             }
             Self::ForkLost { log, durable, child, birth_time, custody_edep, reply } => {
@@ -633,14 +584,7 @@ impl AfterCutControl {
     pub(super) async fn execute(self, db: &mut WriterCore, status: &Observations) {
         match self {
             Self::RedeemConflict { epoch, conflict, deadline, reply } => {
-                let result = if db.is_sharded() {
-                    match db.write_view().require_adapter_epoch(epoch).and_then(|()| db.require_dedicated_turn()) {
-                        Ok(()) => db.plane().turns(db).await.map(ConflictAuthority::Home),
-                        Err(error) => Err(error),
-                    }
-                } else {
-                    db.redeem_local_conflict(epoch, conflict, deadline).await.map(ConflictAuthority::Local)
-                };
+                let result = db.redeem_local_conflict(epoch, conflict, deadline).await;
                 finish(db, status, reply, result);
             }
             Self::StagePart { admission, id, key, expected, part, reply } => {
@@ -652,12 +596,6 @@ impl AfterCutControl {
                 let result = async {
                     let receipt = db.publish_publication_ordered(admission, &id, manifest, tail.as_ref(), within, visibility, turn, require_turn_support, custody_edep, adoption).await?;
                     // A database of shards seals its receipt as every sharded typed submit's (SHARD-v2 R37).
-                    if db.is_sharded() {
-                        return match seal {
-                            rtdb_typed::submit::SubmitSeal::ReceiptOnly => Ok((receipt, None)),
-                            rtdb_typed::submit::SubmitSeal::Exact => db.order_exact(receipt).await.map_err(Anomaly::with_prior_use_unknown),
-                        };
-                    }
                     db.write_view().submit_seal(receipt, seal).await.map_err(Anomaly::with_prior_use_unknown)
                 }.await;
                 finish(db, status, reply, result);
@@ -678,32 +616,14 @@ impl AfterCutControl {
                 let result = db.seat_lifecycle().park_cold().await;
                 finish(db, status, reply, result);
             }
-            Self::ForkImage { child, from, expected, window, window_cap, selection, staging, reply } => {
+            Self::ForkImage { child, from, window, window_cap, selection, staging, reply } => {
                 let result = async {
-                    let composed = if db.is_sharded() {
-                        db.order_fork(child, from).await?
-                    } else {
-                        if expected.is_some() {
-                            return Err(no_writer());
-                        }
-                        let mut forks = db.forks();
-                        let origin = forks.fork_root(child, from).await?;
-                        let window = window.unwrap_or(origin.point.window).min(window_cap);
-                        return match selection {
-                            Some((filter, cut)) => forks.filtered_birth(child, &origin, window, &filter, cut, staging.as_ref()).await,
-                            None => forks.shared_birth(child, &origin, window, staging.as_ref()).await,
-                        };
-                    };
-                    if expected.is_some_and(|expected| expected != composed.cut) {
-                        return Err(Anomaly::from_code(rtdb_fold_persisted::errors::FORK_POSITION,
-                            "The parent's composed cut has another version or system time"));
-                    }
+                    let mut forks = db.forks();
+                    let origin = forks.fork_root(child, from).await?;
+                    let window = window.unwrap_or(origin.point.window).min(window_cap);
                     match selection {
-                        Some((filter, cut)) => {
-                            let birth_time = db.keeper_time().await?.upper();
-                            db.forks().filtered_composed(child, composed, window, window_cap, birth_time, &filter, cut, staging.as_ref()).await
-                        }
-                        None => db.forks().composed_birth(child, composed, window, window_cap, staging.as_ref()).await,
+                        Some((filter, cut)) => forks.filtered_birth(child, &origin, window, &filter, cut, staging.as_ref()).await,
+                        None => forks.shared_birth(child, &origin, window, staging.as_ref()).await,
                     }
                 }.await;
                 finish(db, status, reply, result);
@@ -831,12 +751,9 @@ impl WriterHandle {
         &self, epoch: u64, conflict: rtdb_typed::reservation::AfterConflict,
         deadline: Timestamp,
     ) -> Result<rtdb_typed::reservation::Grant> {
-        match self.call_after_cut(|reply| AfterCutControl::RedeemConflict {
-            epoch, conflict: conflict.clone(), deadline, reply,
-        }).await? {
-            ConflictAuthority::Local(grant) => Ok(grant),
-            ConflictAuthority::Home(home) => home.redeem_conflict(conflict, deadline).await,
-        }
+        self.call_after_cut(|reply| AfterCutControl::RedeemConflict {
+            epoch, conflict, deadline, reply,
+        }).await
     }
 
     pub(crate) async fn base_turns(&self) -> Result<Arc<dyn super::super::turns::TurnAuthority>> {
@@ -847,11 +764,6 @@ impl WriterHandle {
         self.call_control(|reply| WriterControl::RequireDedicatedTurn { epoch, reply }).await
     }
 
-    /// Starts shard ownership under the same ordering as cursor-pin admission.
-    pub async fn start_shards_with(&self, shards: std::num::NonZeroU32) -> Result<()> {
-        self.call_control(|reply| WriterControl::StartShards { shards, reply }).await?;
-        Ok(())
-    }
 
     async fn call_control<T>(&self, control: impl FnOnce(Reply<T>) -> WriterControl) -> Result<T> {
         self.request(|reply| Submission::Control(Box::new(control(reply)))).await
@@ -884,10 +796,6 @@ impl WriterHandle {
         self.call_control(|reply| WriterControl::BaseReceiptAt { key, namespace, anchor, wanted, reply }).await
     }
 
-    /// Completes home's erase settlement before returning a seated shard's receipt.
-    pub async fn settle_shard_erase(&self, receipt: Receipt) -> Result<Receipt> {
-        self.call_control(|reply| WriterControl::SettleShardErase { receipt, reply }).await
-    }
 
     pub async fn tx_status_scoped(&self, key: &[u8], labels: &LabelScope, receipt_namespace: [u8; 32]) -> Result<Receipt> {
         let (key, labels) = (key.to_vec(), labels.clone());
@@ -1028,7 +936,7 @@ impl WriterHandle {
             Some(probe) => Some(super::super::flush::history_floor_in_force(probe.log()).await?),
             None => None,
         };
-        Ok(durable.max(self.checked_read_floor))
+        Ok(durable)
     }
 
     pub async fn observe_head(&self) -> Result<()> {
@@ -1056,19 +964,10 @@ impl WriterHandle {
         selection: Option<(ForkFilter, Cut)>, staging: Option<WritingForkStaging>,
     ) -> Result<ColdImage> {
         self.call_after_cut(|reply| AfterCutControl::ForkImage {
-            child, from, expected: None, window, window_cap, selection, staging, reply,
+            child, from, window, window_cap, selection, staging, reply,
         }).await
     }
 
-    pub(crate) async fn fork_image_at_checked_cut(
-        &self, child: Uuid, cut: Cut, window: Duration, filter: Option<ForkFilter>, staging: WritingForkStaging,
-    ) -> Result<ColdImage> {
-        let selection = filter.map(|filter| (filter, cut));
-        self.call_after_cut(|reply| AfterCutControl::ForkImage {
-            child, from: ForkFrom::Position(cut.basis.position()), expected: Some(cut),
-            window: Some(window), window_cap: window, selection, staging: Some(staging), reply,
-        }).await
-    }
 
     pub async fn restore_cap_time(&self, version: Version) -> Result<Option<Timestamp>> {
         self.call_control(|reply| WriterControl::RestoreCapTime { version, reply }).await
@@ -1223,15 +1122,15 @@ impl WriterHandle {
 
     /// The proof a never-flushed declared loss of `log`'s database is of a database of one shard (SHARD-v2 R60 H3): its log past
     /// `after`, its birth position, holds no record a database of shards appends. One that split after its birth is refused,
-    /// retryably, until the checkpointed root of roots its split published is its durable point ([`crate::Forks::require_unplaced_since`]).
-    pub async fn require_unplaced_since(&self, log: &DatabaseLog, after: Lsn) -> Result<()> {
+    /// retryably, until the checkpointed root of roots its split published is its durable point ([`crate::Forks::require_aligned_loss_tail`]).
+    pub async fn require_aligned_loss_tail(&self, log: &DatabaseLog, after: Lsn) -> Result<()> {
         let log = log.clone();
-        self.call_control(|reply| WriterControl::RequireUnplacedSince { log, after, reply }).await
+        self.call_control(|reply| WriterControl::RequireAlignedLossTail { log, after, reply }).await
     }
 
     /// The declared-loss successor `child` of `log`'s database, born on `durable`, its newest checkpoint ([`crate::Forks::fork_lost`]):
     /// at N = 1 the checkpoint's root inherited whole, and for a lost home of a database of shards `D′`, composed at its cut.
-    pub async fn fork_lost(&self, log: &DatabaseLog, durable: &Checkpoint, child: Uuid, birth_time: Timestamp, custody_edep: Option<u64>) -> Result<(ColdImage, RootBasis, Option<crate::runtime::SuccessorSources>)> {
+    pub async fn fork_lost(&self, log: &DatabaseLog, durable: &Checkpoint, child: Uuid, birth_time: Timestamp, custody_edep: Option<u64>) -> Result<(ColdImage, RootBasis)> {
         let (log, durable) = (log.clone(), durable.clone());
         self.call_control(|reply| WriterControl::ForkLost { log, durable, child, birth_time, custody_edep, reply }).await
     }

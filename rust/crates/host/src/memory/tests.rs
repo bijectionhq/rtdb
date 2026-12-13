@@ -31,7 +31,6 @@ async fn embedded_node_spec_uses_memory_limits_and_disables_client_services() {
     assert!(node.configuration.health.is_none());
     assert_eq!(node.peer, std::net::SocketAddr::from(([127, 0, 0, 1], 0)));
     assert_eq!(node.client, node.peer);
-    assert_eq!(node.database_runtime, crate::database_runtime::Options::Local);
 }
 
 fn minimal_configuration() -> crate::config::NodeConfiguration {
@@ -86,7 +85,6 @@ fn node_spec(media: &MemoryMedia, cache: &std::path::Path) -> ProcessSpec {
         pool_class: None,
         max_nodes: None,
         follower_read_target: None,
-        database_runtime: Default::default(),
     }) }
 }
 

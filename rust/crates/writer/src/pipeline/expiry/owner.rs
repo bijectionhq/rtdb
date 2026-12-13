@@ -38,7 +38,7 @@ impl OwnerExpiry {
 
 impl WriterCore {
     fn owns_automatic_expiry(&self) -> bool {
-        self.options.shards.get() == 1 && !self.is_sharded()
+        self.options.shards.get() == 1
     }
 
     /// The serving timer or the invitation that a park hands to the cell.

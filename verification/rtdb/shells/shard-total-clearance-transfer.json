@@ -2,8 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/multi/writer/adoption.rs",
-        "rust/crates/shard/src/multi/own/own_log.rs",
         "rust/crates/tx/src/replay.rs"
       ],
       "forbid": {

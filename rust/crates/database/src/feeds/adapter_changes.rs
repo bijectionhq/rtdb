@@ -14,15 +14,10 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, ops::{Bound, RangeInclusive}, sync::Arc};
 
-use rtdb_format::{event::{ChangeEventOrder, StoredEvent, StoredOperation, change_event_key, is_exact_image_change_key, writer_change_key}, log_record::shard::ShardId};
+use rtdb_format::event::{ChangeEventOrder, StoredEvent, StoredOperation, change_event_key, is_exact_image_change_key, writer_change_key};
 use rtdb_value::id::RowIids;
-use rtdb_shard::PlacementView;
 use rtdb_fold_persisted::{history::IndexHead, sections::{KeyedRowAddress, RowAddresses}};
 use super::events::{Access, EventPosition, Marker, admits_reader};
-use rtdb_shard::{
-    EventAddress, MergedPage, PageLimits, PlacementChange, ScanEvent,
-    SectionSource as ShardSections, authenticate_carried_predecessor, merge_change_pages,
-};
 use rtdb_value::coord::Version;
 use rtdb_typed::{changes::{CHANGE_WINDOW, KeySelector, PriorImage, WriterChangeCursor, change_before_images, lanes::Lane}, interest::{IndexedChangeWindow, IndexedSelection, RegistryHistory, RegistrySnapshot, indexed_change_window}, model::ValidTime};
 use crate::read_capture::CapturedHead;
@@ -210,7 +205,7 @@ pub async fn read_keyed_owner_touches<Fut: Future<Output = Result<Timestamp>> + 
         let selected_receipt = |at, key| selected.contains(&EventPosition { at: Version(at), key });
         project_row_touches(
             head, storage, request, budget, key, events, &erasures, &mut positions, &mut erase_times,
-            through, &includes, &includes_time, &selected_receipt, time_at, &mut touches, None,
+            through, &includes, &includes_time, &selected_receipt, time_at, &mut touches,
         ).await?;
     }
     touches.sort_by_key(|touch| (touch.at, touch.event_key));
@@ -252,9 +247,6 @@ pub enum AdapterChanges {
         through_event: Option<[u8; 32]>,
         /// Signed positions whose row histories no longer contain an event.
         markers: Vec<Marker>,
-        /// The placement changes of the `Place` records at versions in `(after, through]` (SHARD-v2 ix-interface 3): a place that
-        /// moved owners, ordered at its version, each emitted once across pages. Empty at one shard.
-        placements: Vec<PlacementChange>,
     },
 }
 
@@ -283,10 +275,10 @@ pub async fn read_adapter_changes_from_floor(
         through_time = time(through).await?;
     }
     let touches = collect_touches(head, storage, request, &mut budget, after, after_time, through, through_time, frontier, &time, head.fold(), None).await?;
-    let markers = read_address_markers([(ShardId::HOME, index)], request, through, frontier, &touches, &mut budget, None)?;
+    let markers = read_address_markers(index, request, through, frontier, &touches, &mut budget, None)?;
     let times = page_times(&touches, &markers, through, through_time, &time).await?;
     Ok(AdapterChanges::Touches {
-        seen, through, touches, markers, times, memory: Arc::new(budget), placements: Vec::new(),
+        seen, through, touches, markers, times, memory: Arc::new(budget),
         owner_evidence: Some(head.owner_read_evidence()),
         through_event: frontier.map(|position| position.key),
     })
@@ -330,7 +322,7 @@ pub(crate) async fn read_adapter_keyed_changes(
     Ok(AdapterChanges::Touches {
         seen, through: at, touches: page.touches, markers: page.markers, times,
         owner_evidence: Some(head.owner_read_evidence()),
-        memory: Arc::new(budget), placements: Vec::new(), through_event: page.through.receipt(),
+        memory: Arc::new(budget), through_event: page.through.receipt(),
     })
 }
 
@@ -375,11 +367,7 @@ pub async fn read_sealed_registry_window(
 /// holds everything, as before.
 pub(crate) fn certify_home_history(head: &CapturedHead) -> Result<()> {
     let state = head.state();
-    let holds_history = if state.meta.placed() {
-        rtdb_shard::home_holds_history(state)
-    } else {
-        state.holds_full_history()
-    };
+    let holds_history = state.holds_full_history();
     if !holds_history {
         return Err(Anomaly::from_code(crate::errors::BASIS_UNRETAINED,
             "The sealed history's shards were not merged into home, which holds no other owner's registry or rows"));
@@ -404,11 +392,6 @@ impl RegistryHistory for SealedRegistryHistory<'_> {
     }
 }
 
-/// One stream of a feed across shards: a shard and the head it published once it was complete.
-pub struct OwnerFeed<'a> {
-    pub shard: ShardId,
-    pub head: &'a CapturedHead,
-}
 
 /// The version line's system time as home keeps it, for a feed over some owners only (SHARD-v2 R58): a stream outside the
 /// feed may hold the batch a window's end names, so the feed asks home, which grants every version, rather than the streams
@@ -419,74 +402,33 @@ pub trait LineClock: Send + Sync {
     async fn time_at(&self, version: u64) -> Result<Option<Timestamp>>;
 }
 
-/// The system time of the version line at `version`: the greatest time any stream records at it (SHARD-v2 ix-cut, R36),
-/// the one answer every owner's part of a page agrees on, whichever streams hold a batch at the version itself. A feed over
-/// some owners asks home's `line` first, since the batch at `version` may lie on a stream it does not read.
-async fn line_time(source: &ShardSections, owners: &[OwnerFeed<'_>], line: Option<&dyn LineClock>, version: u64) -> Result<Timestamp> {
+async fn owner_time(head: &CapturedHead, storage: &DatabaseFiles, line: &dyn LineClock, version: u64) -> Result<Timestamp> {
     if version == 0 { return Ok(Timestamp::MIN); }
-    if let Some(line) = line
-        && let Some(time) = line.time_at(version).await?
-    {
+    if let Some(time) = line.time_at(version).await? {
         return Ok(time);
     }
-    let mut time = Timestamp::MIN;
-    for owner in owners {
-        time = time.max(source.cut_time(owner.head.fold(), rtdb_value::coord::Version(version)).await?);
+    let current = head.cut();
+    if current.basis.position() == version {
+        return Ok(current.system_time);
     }
-    Ok(time)
-}
-
-/// The touches of a table placed across shards in `(request.after, through]`, `owners` being the streams the feed reads: every
-/// stream of the database, or only the owners of the places it selects (SHARD-v2 R58), each complete through `complete` (V5',
-/// the version home's Mark vouches for: the page passes no version a stream may still write at or below). `home` is home's
-/// head, which holds the restores and the history floor whether or not home is among `owners`; `line` is `Some` for a feed over
-/// some owners only, whose window ends may lie on a stream it does not read.
-///
-/// - One version line: each owner's touches are read in the one window (its ends' times are the line's, not a stream's), kept
-///   only where `owns` admits the original owner or the custodian of carried history, and merged by version. A touch two streams
-///   both hold (a receiver's adopted tail, a copy home took back after a merge) is emitted once.
-/// - Restores, the floor and the window's end are home's (its head carries the global records).
-///   Positioned feeds also stop at the owner scans' common receipt frontier.
-/// - The placement changes of the window come with the page, so a reader re-routes its places by them.
-///
-/// The shard layer orders nothing here: the order is each touch's own position.
-pub async fn read_adapter_changes_merged(
-    home: &CapturedHead, owners: &[OwnerFeed<'_>], line: Option<&dyn LineClock>, storage: &DatabaseFiles,
-    request: &AdapterChangesRequest, complete: u64,
-    owns: impl Fn(ShardId, &AdapterTouch) -> Result<bool>, placement: &PlacementView, min_floor: u64,
-) -> Result<AdapterChanges> {
-    read_adapter_change_window(home, owners, line, storage, request, complete, owns, placement, min_floor, None).await
+    Ok(storage.recorded_time(head, version).await?.unwrap_or(Timestamp::MIN))
 }
 
 /// Projects a single certified owner archive. Cell membership comes from the stored IID or the signed row address before
 /// the page strips erased coordinates. A carried owner head can hold other owners' rows.
 pub async fn read_adapter_owner_changes(
-    home: &CapturedHead, owner: OwnerFeed<'_>, cells: Option<rtdb_value::cell::CellRange>, storage: &DatabaseFiles,
+    home: &CapturedHead, owner: &CapturedHead, cells: Option<rtdb_value::cell::CellRange>, storage: &DatabaseFiles,
     request: &AdapterChangesRequest, complete: u64, min_floor: u64, line: &dyn LineClock,
 ) -> Result<AdapterChanges> {
-    read_adapter_change_window(home, &[owner], Some(line), storage, request, complete, |_, _| Ok(true),
-        home.placement_view(), min_floor, cells).await
-}
-
-async fn read_adapter_change_window(
-    home: &CapturedHead, owners: &[OwnerFeed<'_>], line: Option<&dyn LineClock>, storage: &DatabaseFiles,
-    request: &AdapterChangesRequest, complete: u64,
-    owns: impl Fn(ShardId, &AdapterTouch) -> Result<bool>, placement: &PlacementView, min_floor: u64,
-    cells: Option<rtdb_value::cell::CellRange>,
-) -> Result<AdapterChanges> {
-    if owners.is_empty() {
-        return Err(Anomaly::from_code(crate::errors::READ_EMPTY, "A feed reads at least one stream"));
-    }
     let after = request.after;
     if after > complete {
         return Err(Anomaly::from_code(crate::errors::BASIS_UNRETAINED, "The cursor is past the version every shard is complete through"));
     }
     let mut budget = storage.read_budget()?;
-    let source = ShardSections::new(Arc::clone(storage.engine_files()), Arc::clone(budget.0.reservation().budget()));
-    let time = |position| line_time(&source, owners, line, position);
+    let time = |position| owner_time(owner, storage, line, position);
     let upper = request.through.unwrap_or(complete).min(complete).min(after.saturating_add(CHANGE_WINDOW));
     let history = FeedHistory::from_head(home);
-    let heads = || owners.iter().map(|owner| owner.head).chain([home]);
+    let heads = || [owner, home].into_iter();
     let min_floor = heads().filter_map(CapturedHead::raised_floor).map(|floor| floor.position)
         .max().unwrap_or(0).max(min_floor);
     let floor_time = heads().map(CapturedHead::history_floor).max().unwrap_or(Timestamp::MIN);
@@ -497,38 +439,33 @@ async fn read_adapter_change_window(
     let restore = history.restore(after, upper.max(after));
     let finishes_cap = request.after_event.is_some() && restore.is_some_and(|mark| mark.position == after);
     if let Some(mark) = restore.filter(|_| !finishes_cap) {
-        let cap_time = if mark.position == 0 { None } else { Some(line_time(&source, owners, line, mark.position).await?) };
+        let cap_time = if mark.position == 0 { None } else { Some(time(mark.position).await?) };
         return Ok(AdapterChanges::Restored { cap: mark.position, at: mark.at, cap_time });
     }
-    let after_time = line_time(&source, owners, line, after).await?;
+    let after_time = time(after).await?;
     if after != 0 && after_time < floor_time {
         let floor = merged_floor(&time, complete, min_floor, floor_time).await?;
         return expired_floor(&history, floor, &time).await;
     }
     let through = if finishes_cap { after } else { history.bound(after, upper.max(after))?.through };
     let scan = request.scan_events.map(|requested| {
-        scan_routed_addresses(
-            owners.iter().map(|owner| (owner.shard, owner.head.fold().meta.index().as_ref())),
-            placement, request, Version(through), requested, cells,
-        )
-    }).transpose()?;
+        scan_owner_addresses(owner.fold().meta.index().as_ref(), request, Version(through), requested, cells)
+    });
     let index = home.fold().meta.index().as_ref();
     let local = request.scan_events.filter(|_| cells.is_none())
         .and_then(|limit| local_slot_frontier(index, request, through, limit));
     let routed = scan.as_ref().filter(|scan| !scan.exhausted).and_then(|scan| scan.through);
     let frontier = local.into_iter().chain(routed).min();
     let through = frontier.map_or(through, |position| position.at.0);
-    let through_time = line_time(&source, owners, line, through).await?;
-    let mut touches = Vec::new();
-    for owner in owners {
-        for touch in collect_touches(owner.head, storage, request, &mut budget, after, after_time, through, through_time, frontier, &time, home.fold(), cells).await? {
-            if owns(owner.shard, &touch)? { touches.push(touch); }
-        }
-    }
+    let through_time = time(through).await?;
+    let mut touches = collect_touches(owner, storage, request, &mut budget, after, after_time, through, through_time,
+        frontier, &time, home.fold(), cells).await?;
     touches.sort_by_key(|touch| (touch.at, touch.event_key));
     let mut unique: Vec<AdapterTouch> = Vec::with_capacity(touches.len());
     for touch in touches {
-        if !unique.iter().rev().take_while(|held| held.at == touch.at).any(|held| *held == touch) { unique.push(touch); }
+        if !unique.iter().rev().take_while(|held| held.at == touch.at).any(|held| *held == touch) {
+            unique.push(touch);
+        }
     }
     let markers = match scan {
         Some(scan) if request.ranges.is_empty() => {
@@ -536,87 +473,44 @@ async fn read_adapter_change_window(
             let mut markers = if first <= Version(through) {
                 collect_address_markers(
                     index.row_addresses(first..=Version(through))
-                        .filter(|commit| commit.local_slots().is_some()).map(|commit| (ShardId::HOME, commit, index)),
+                        .filter(|commit| commit.local_slots().is_some()), index,
                     request, frontier, &unique, &mut budget, cells,
                 )?
             } else {
                 Vec::new()
             };
-            for event in scan.events {
-                let position = event.address.position;
+            for (event, access) in scan.events {
+                let position = event.position;
                 if frontier.is_some_and(|end| position > end)
-                    || event.table != request.table || !admits_reader(&request.scope, &event.access)
+                    || event.table != request.table || !admits_reader(&request.scope, &access)
                     || unique.binary_search_by_key(&(position.at.0, position.key), |touch| (touch.at, touch.event_key)).is_ok()
                 {
                     continue;
                 }
                 budget.charge((std::mem::size_of::<Marker>() + event.table.schema.len() + event.table.table.len()) as u64)?;
-                markers.push(event.marker());
+                markers.push(event);
             }
             markers
         }
         Some(_) => Vec::new(),
         None => read_address_markers(
-            owners.iter().map(|owner| (owner.shard, owner.head.fold().meta.index().as_ref())),
+            owner.fold().meta.index().as_ref(),
             request, through, None, &unique, &mut budget, cells,
         )?,
     };
     let mut times = BTreeMap::from([(through, through_time)]);
     for at in unique.iter().map(|touch| touch.at).chain(markers.iter().map(|marker| marker.position.at.0)) {
         if let std::collections::btree_map::Entry::Vacant(entry) = times.entry(at) {
-            entry.insert(line_time(&source, owners, line, at).await?);
+            entry.insert(time(at).await?);
         }
     }
-    let owner_starts = if cells.is_none() {
-        rtdb_value::place::places_of_ranges(&request.ranges).map(|names| {
-            let iids = home.row_iids(&request.table);
-            let places: Vec<_> = names.into_iter().map(|name| iids.place(&EntityId::Binary(name))).collect();
-            let read = owners.iter().map(|owner| owner.shard).collect();
-            change_window_owner_starts(placement, &places, &read, after)
-        }).transpose()?
-    } else {
-        None
-    };
     Ok(AdapterChanges::Touches {
-        seen: complete, through, touches: unique, markers, times, memory: Arc::new(budget), placements: placement.changes(after, through),
-        owner_evidence: owners.iter().map(|owner| {
-            let first = owner_starts.as_ref().map_or(Some(Version(0)), |starts| starts.get(&owner.shard).copied());
-            owner.head.owner_read_evidence_from(first).at_placement(placement.first_place())
-        }).reduce(crate::read_capture::OwnerReadEvidence::join),
+        seen: complete, through, touches: unique, markers, times, memory: Arc::new(budget),
+        owner_evidence: Some(owner.owner_read_evidence()),
         through_event: frontier.map(|position| position.key),
     })
 }
 
-/// A named-place scan can consult streams beyond the delivered window to resolve custody after a handoff.
-/// An owner's register is relevant when the window reaches its first tenure, or earlier when it carries a retired giver.
-fn change_window_owner_starts(
-    placement: &PlacementView, places: &[Place], read: &BTreeSet<ShardId>, after: u64,
-) -> Result<BTreeMap<ShardId, Version>> {
-    use rtdb_fold_persisted::history::PlacedRange;
-
-    let mut starts = BTreeMap::new();
-    for &place in places {
-        for owner in placement.owners_between(place, after, after)? {
-            starts.insert(owner, Version(after));
-        }
-    }
-
-    let ranges: Vec<_> = places.iter().copied().filter_map(|place| {
-        let Place::At(prefix) = place else { return None };
-        let start = u32::from_be_bytes(prefix);
-        Some(PlacedRange::Prefixes { start, end: start.checked_add(1) })
-    }).collect();
-    for change in placement.changes(after, placement.version()) {
-        if !change.places.iter().any(|moved| ranges.iter().any(|selected| moved.overlaps(selected))) {
-            continue;
-        }
-        let first = change.from.difference(read).filter_map(|giver| starts.get(giver).copied())
-            .min().unwrap_or(Version(change.version));
-        let entered = starts.entry(change.to.shard).or_insert(first);
-        *entered = (*entered).min(first);
-    }
-    Ok(starts)
-}
 
 fn local_slot_frontier(
     index: &IndexHead, request: &AdapterChangesRequest, through: u64, requested: usize,
@@ -634,47 +528,41 @@ fn local_slot_frontier(
     positions.next().map(|_| last)
 }
 
-fn scan_routed_addresses<'a>(
-    heads: impl IntoIterator<Item = (ShardId, &'a IndexHead)>, placement: &PlacementView,
-    request: &AdapterChangesRequest, through: Version, requested: usize,
-    cells: Option<rtdb_value::cell::CellRange>,
-) -> Result<MergedPage> {
-    let first = Version(request.after.saturating_add(u64::from(request.after_event.is_none())));
-    if first > through {
-        return Ok(MergedPage { events: Vec::new(), through: None, exhausted: true });
-    }
-    // The inclusive resume receipt may already have reached an interest. Keep room for the next receipt.
-    let examined = requested.saturating_add(1).max(2);
-    let limits = PageLimits { events: examined, bytes: u64::MAX, examined };
-    let pages = heads.into_iter().map(|(shard, head)| {
-        let events = head.row_addresses(first..=through).flat_map(|commit| {
-            let at = commit.version();
-            let after = request.after_event.filter(|_| at.0 == request.after);
-            commit.positioned_writer_rows_from(after).into_iter().flatten()
-                .filter(move |(row, _)| cells.is_none_or(|cells| cells.contains(row.cell)))
-                .map(move |(row, key)| {
-                ScanEvent {
-                    address: EventAddress { position: EventPosition { at, key }, cell: row.cell },
-                    table: row.table.clone(),
-                    access: Access { governed: row.governed },
-                    bytes: (row.table.schema.len() + row.table.table.len() + 32) as u64,
-                }
-            })
-        });
-        // The page bounds the events' commits. A later adoption can supply the receipts for those commits.
-        let custody = through.max(Version(placement.version()));
-        placement.scan_historical_change_owner(shard, custody, events, None, limits, &ReaderScope::Unrestricted)
-    }).collect::<Result<Vec<_>>>()?;
-    let common = pages.iter().filter(|page| !page.exhausted).filter_map(|page| page.through).min();
-    let mut merged = merge_change_pages(pages, limits);
-    if !merged.exhausted && merged.events.len() < limits.events {
-        merged.through = common.or(merged.through);
-    }
-    Ok(merged)
+struct OwnerAddressPage {
+    events: Vec<(Marker, Access)>,
+    through: Option<EventPosition>,
+    exhausted: bool,
 }
 
-fn read_address_markers<'a>(
-    heads: impl IntoIterator<Item = (ShardId, &'a IndexHead)>, request: &AdapterChangesRequest,
+fn scan_owner_addresses(
+    head: &IndexHead, request: &AdapterChangesRequest, through: Version, requested: usize,
+    cells: Option<rtdb_value::cell::CellRange>,
+) -> OwnerAddressPage {
+    let first = Version(request.after.saturating_add(u64::from(request.after_event.is_none())));
+    let mut events = BTreeMap::new();
+    if first > through {
+        return OwnerAddressPage { events: Vec::new(), through: None, exhausted: true };
+    }
+    let examined = requested.saturating_add(1).max(2);
+    let mut rows = head.row_addresses(first..=through).flat_map(|commit| {
+        let at = commit.version();
+        let after = request.after_event.filter(|_| at.0 == request.after);
+        commit.positioned_writer_rows_from(after).into_iter().flatten()
+            .filter(move |(row, _)| cells.is_none_or(|cells| cells.contains(row.cell)))
+            .map(move |(row, key)| (EventPosition { at, key }, row.table.clone(), Access { governed: row.governed }))
+    });
+    let mut last = None;
+    for (position, table, access) in rows.by_ref().take(examined) {
+        last = Some(position);
+        events.insert(position, (Marker { position, table }, access));
+    }
+    let exhausted = rows.next().is_none();
+    let through = if exhausted { events.last_key_value().map(|(&at, _)| at) } else { last };
+    OwnerAddressPage { events: events.into_values().collect(), through, exhausted }
+}
+
+fn read_address_markers(
+    index: &IndexHead, request: &AdapterChangesRequest,
     through: u64, frontier: Option<EventPosition>, touches: &[AdapterTouch], budget: &mut ReadBudget,
     cells: Option<rtdb_value::cell::CellRange>,
 ) -> Result<Vec<Marker>> {
@@ -683,22 +571,20 @@ fn read_address_markers<'a>(
     if !request.ranges.is_empty() || first > through {
         return Ok(Vec::new());
     }
-    let commits = heads.into_iter().flat_map(|(shard, head)| {
-        head.row_addresses(Version(first)..=Version(through)).map(move |commit| (shard, commit, head))
-    });
-    collect_address_markers(commits, request, frontier, touches, budget, cells)
+    let commits = index.row_addresses(Version(first)..=Version(through));
+    collect_address_markers(commits, index, request, frontier, touches, budget, cells)
 }
 
 fn collect_address_markers<'a>(
-    commits: impl IntoIterator<Item = (ShardId, &'a RowAddresses, &'a IndexHead)>, request: &AdapterChangesRequest,
+    commits: impl IntoIterator<Item = &'a RowAddresses>, head: &IndexHead, request: &AdapterChangesRequest,
     frontier: Option<EventPosition>, touches: &[AdapterTouch], budget: &mut ReadBudget,
     cells: Option<rtdb_value::cell::CellRange>,
 ) -> Result<Vec<Marker>> {
     let mut markers = BTreeMap::new();
-    for (shard, commit, head) in commits {
+    for commit in commits {
         let at = commit.version();
         if let Some(slots) = commit.local_writer_slots() {
-            if cells.is_none() && shard == ShardId::HOME && admits_local_marker(head, commit, request) {
+            if cells.is_none() && admits_local_marker(head, commit, request) {
                 let start = request.after_event.filter(|_| at.0 == request.after)
                     .map_or(0, |key| slots.partition_point(|slot| slot.writer_receipt < key));
                 for slot in &slots[start..] {
@@ -722,7 +608,7 @@ fn collect_address_markers<'a>(
         for (row, key) in rows {
             let position = EventPosition { at, key };
             if frontier.is_some_and(|end| position > end) { break; }
-            if row.table != request.table || row.owner != shard.0 || !request.retains_event(at.0, key)
+            if row.table != request.table || row.owner != rtdb_writer::cut_evidence::HOME_OWNER || !request.retains_event(at.0, key)
                 || cells.is_some_and(|cells| !cells.contains(row.cell))
                 || !admits_reader(&request.scope, &Access { governed: row.governed })
                 || touches.binary_search_by_key(&(at.0, key), |touch| (touch.at, touch.event_key)).is_ok()
@@ -775,7 +661,6 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
     let mut seen_keys = BTreeSet::new();
     let erasures = RangeErasures::new(head, &order.meta, table);
     let row_iids = head.row_iids(table);
-    let placed_history = (order.meta.placed() && !row_iids.class().is_home()).then_some(order);
     let withheld = false;
     for (lo, hi, held) in ranges {
         let mut latest_erasures = BTreeMap::<&[u8], Option<u64>>::new();
@@ -786,7 +671,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
             if !seen_keys.insert(key.clone()) { continue; }
             let latest = project_row_touches(
                 head, storage, request, budget, key, events, &erasures, &mut positions, &mut erase_times,
-                through, &includes, &includes_time, &within_frontier, time_at, &mut touches, placed_history,
+                through, &includes, &includes_time, &within_frontier, time_at, &mut touches,
             ).await?;
             if !events.is_empty() { latest_erasures.insert(key.as_slice(), latest); }
         }
@@ -854,7 +739,6 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
     erase_times: &mut BTreeMap<u64, Timestamp>, through: u64, includes: &(impl Fn(u64) -> bool + Sync),
     includes_time: &(impl Fn(Timestamp) -> bool + Sync), within_frontier: &(impl Fn(u64, [u8; 32]) -> bool + Sync),
     time_at: &(impl Fn(u64) -> Fut + Sync), touches: &mut Vec<AdapterTouch>,
-    placed_history: Option<&rtdb_fold_persisted::HeadState>,
 ) -> Result<Option<u64>> {
     let (table, scope) = (&request.table, &request.scope);
     let withheld = false;
@@ -975,13 +859,7 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
                         if erasures.hides(previous) || erased_from.covers(previous) =>
                             disclose_redaction.then_some(PriorImage::Masked),
                     StoredOperation::Put(cells) => {
-                        let admits = match placed_history.filter(|_| deleting) {
-                            Some(home) => readable_carried_predecessor(
-                                home, head, table, event.iid, EventPosition { at: Version(at), key: receipt }, previous, cells, scope,
-                            ),
-                            None => Ok(readable(head, table, previous, scope)),
-                        };
-                        Some(PriorImage::Readable(admits.map(|admits| admits.then_some(cells))))
+                        Some(PriorImage::Readable(Ok(readable(head, table, previous, scope).then_some(cells))))
                     }
                     _ => None,
                 };
@@ -1009,27 +887,6 @@ fn redaction_disclosed(access: RowAccess<'_>) -> bool {
     rtdb_fold_persisted::snapshot::project_read_op(EventOp::Redacted, access) == EventOp::Redacted
 }
 
-/// R18 uses the global definition at the predecessor's recorded version.
-/// The current R52 mask has already classified the candidate slice at this delete's receipt.
-fn readable_carried_predecessor(
-    home: &rtdb_fold_persisted::HeadState, head: &CapturedHead, table: &TableRef, iid: Iid,
-    delete: EventPosition, previous: &StoredEvent, cells: &StructFields<Value>, scope: &ReaderScope,
-) -> Result<bool> {
-    let Some(at) = recorded_position(previous).map(Version) else { return Ok(false); };
-    if previous.iid != iid || at > delete.at {
-        return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "A delete's predecessor has an inconsistent row or version"));
-    }
-    authenticate_carried_predecessor(home, head.fold().meta.index(), table, rtdb_value::cell::Cell::At(iid.cell()), delete,
-        EventPosition { at, key: writer_change_key(table, previous.header()) })?;
-    let visibility = match rtdb_value::labels::Visibility::builtin(table) {
-        Some(visibility) => Some(visibility),
-        None => match home.meta.definition_at_version(table, at).filter(|definition| !definition.dropped) {
-            Some(definition) => definition.visibility.as_ref(),
-            None => return Ok(false),
-        },
-    };
-    Ok(readable_cells(cells, scope, visibility))
-}
 
 /// A point names one IID, and a range contained in a key-placed table's place is confined to that place's IID prefix.
 /// Without either bound, the ledger IID alone cannot rule any key out of the range.
@@ -1142,7 +999,7 @@ pub(crate) async fn read_adapter_progress(
             markers: Vec::new(),
             times: BTreeMap::from([(through, through_time)]),
             memory: Arc::new(storage.read_budget()?),
-            placements: Vec::new(),
+
         }),
     }
 }
@@ -1382,7 +1239,7 @@ mod tests {
             project_row_touches(&head, &storage, &request, &mut storage.read_budget().unwrap(), &key,
                 &[delete.clone(), row(2, latest.clone()), row(1, put(7))], &erasures, &mut BTreeMap::new(), &mut BTreeMap::new(),
                 3, &|at| at == 3 || matches!(latest, StoredOperation::Redacted) && at == 2, &|_| false, &|_, _| true,
-                &|_| async { Ok(Timestamp(50)) }, &mut touches, None,
+                &|_| async { Ok(Timestamp(50)) }, &mut touches,
             ).await.unwrap();
             assert_eq!(touches.len(), if matches!(latest, StoredOperation::Redacted) { 2 } else { 1 });
             if matches!(latest, StoredOperation::Redacted) {
@@ -1620,12 +1477,12 @@ mod tests {
         let table = TableRef::new("app", "rows");
         let row = |table, owner, governed| RowAddress { table, owner, governed, cell: Cell::At(9) };
         let commit = RowAddresses::from_writer([1; 16], Version(6), vec![
-            (row(table.clone(), 2, false), [1; 32]),
-            (row(table.clone(), 2, true), [3; 32]),
-            (row(table.clone(), 2, false), [5; 32]),
-            (row(TableRef::new("app", "different"), 2, false), [6; 32]),
-            (row(table.clone(), 3, false), [7; 32]),
-            (row(table.clone(), 2, false), [9; 32]),
+            (row(table.clone(), 0, false), [1; 32]),
+            (row(table.clone(), 0, true), [3; 32]),
+            (row(table.clone(), 0, false), [5; 32]),
+            (row(TableRef::new("app", "different"), 0, false), [6; 32]),
+            (row(table.clone(), 1, false), [7; 32]),
+            (row(table.clone(), 0, false), [9; 32]),
         ]).unwrap();
         let surviving = AdapterTouch {
             at: 6, event_key: [5; 32], key: row_key(b"place", b"id"), change: AdapterChange::Delete,
@@ -1638,7 +1495,7 @@ mod tests {
         let head = rtdb_fold_persisted::history::DbHead::genesis([1; 16]);
         let markers = |request: &AdapterChangesRequest, cells, frontier| {
             collect_address_markers(
-                [(ShardId(1), &commit, head.index().as_ref()), (ShardId(2), &commit, head.index().as_ref()), (ShardId(2), &commit, head.index().as_ref())],
+                [&commit, &commit], head.index().as_ref(),
                 request, frontier, std::slice::from_ref(&surviving), &mut ReadBudget::new(1024).unwrap(), cells,
             ).unwrap().into_iter().map(|marker| (marker.position, marker.table)).collect::<Vec<_>>()
         };
@@ -1654,68 +1511,7 @@ mod tests {
         assert_eq!(markers(&request, None, None), vec![public]);
     }
 
-    #[test]
-    fn a_named_change_window_qualifies_the_receiver_at_the_handoff_or_from_carried_history() {
-        use rtdb_format::log_record::shard::PlaceRange;
-        use rtdb_shard::record_fixtures::place_view;
 
-        let prefix = |start: u8, end: u8| vec![PlaceRange::Prefixes { start: [start, 0, 0, 0], end: Some([end, 0, 0, 0]) }];
-        let (giver, receiver) = (ShardId(1), ShardId(2));
-        let placed = place_view(&PlacementView::default(), 5, giver, prefix(0x10, 0x20), 1, None);
-        let placed = place(&placed, 7, receiver, prefix(0x20, 0x30), 1, None);
-        let placement = place(&placed, 11, receiver, prefix(0x10, 0x20), 1, None);
-        let places = [Place::At([0x15, 0, 0, 0])];
-        let starts = |read| change_window_owner_starts(&placement, &places, &read, 6).unwrap();
-        assert_eq!(starts(BTreeSet::from([giver, receiver])),
-            BTreeMap::from([(giver, Version(6)), (receiver, Version(11))]));
-        assert_eq!(starts(BTreeSet::from([receiver])),
-            BTreeMap::from([(giver, Version(6)), (receiver, Version(6))]));
-    }
-
-    #[test]
-    fn historical_address_scan_keeps_the_giver_and_resumes_at_the_original_receipt() {
-        use rtdb_fold_persisted::{history::DbHead, sections::RowAddress};
-        use rtdb_format::log_record::shard::PlaceRange;
-        use rtdb_shard::record_fixtures::place_view;
-        use rtdb_value::{cell::Cell, coord::TimedCut};
-
-        let moved = PlaceRange::Cells { start: 5u64.to_be_bytes(), end: Some(6u64.to_be_bytes()) };
-        let giver_placement = place_view(&PlacementView::default(), 12, ShardId(1), vec![moved.clone()], 1, None);
-        let placement = place(&giver_placement, 20, ShardId(2), vec![moved], 1, None);
-        let table = TableRef::new("public", "notes");
-        let row = || RowAddress { table: table.clone(), cell: Cell::At(5), owner: 1, governed: true };
-        let record = |keys: &[u8]| RowAddresses::from_writer(
-            [1; 16], Version(15), keys.iter().map(|&key| (row(), [key; 32])).collect(),
-        ).unwrap();
-        let head = |keys: &[u8]| {
-            let mut head = DbHead::genesis([1; 16]).advance_at(
-                TimedCut { basis: Basis::new([1; 16], 15), system_time: Timestamp(10) }, Timestamp(10),
-            ).unwrap();
-            head.record_row_addresses(record(keys)).unwrap();
-            head
-        };
-        let giver = head(&[1, 3, 5]);
-        let receiver = head(&[3, 5]);
-        let mut request = AdapterChangesRequest {
-            table, ranges: Vec::new(), after: 12, after_event: None, scan_events: Some(1), through: Some(20),
-            scope: ReaderScope::Unrestricted,
-        };
-        let scan = |request: &AdapterChangesRequest| {
-            scan_routed_addresses(
-                [(ShardId(1), giver.index().as_ref()), (ShardId(2), receiver.index().as_ref())],
-                &placement, request, Version(20), 1, None,
-            ).unwrap()
-        };
-        let page = scan(&request);
-        assert_eq!(page.through, Some(EventPosition { at: Version(15), key: [3; 32] }));
-        assert!(!page.exhausted);
-        assert_eq!(page.events.iter().map(|event| event.address.position.key).collect::<Vec<_>>(), vec![[1; 32], [3; 32]]);
-        request.after = 15;
-        request.after_event = Some([3; 32]);
-        let resumed = scan(&request);
-        assert_eq!(resumed.events.iter().map(|event| event.address.position.key).collect::<Vec<_>>(), vec![[3; 32], [5; 32]]);
-        assert_eq!(resumed.through.unwrap().key, [5; 32]);
-    }
 
     fn row_iids(class: PlacementClass) -> RowIids {
         let keys = LineageKeys::derive(&[0x5a; 32]).unwrap();
@@ -1759,30 +1555,4 @@ mod tests {
         assert_eq!(possible_erasure_iids(&rows, &lo, hi.as_deref()), Iid::MIN..=Iid::MAX);
     }
 
-    /// ix-placeset SHARD handoff (SHARD-v2 §2, R46, R60 P1 §4): indexed SealedChanges reads a sealed history from home alone only
-    /// while home holds every owner's cells and streams. A trail that still names another owner is unretained, never read short,
-    /// and a trail merged back into home is home's history. Fixtures are guesses (unrun): prefixes `[0x4000_0000, 0x8000_0000)` go
-    /// to shard 1 at version 4 and back to home at 5, with no stream of its own named.
-    #[test]
-    fn a_sealed_history_is_read_from_home_only_once_every_owner_merged_back() {
-        use rtdb_format::log_record::shard::PlaceRange;
-        use rtdb_shard::record_fixtures::place_view;
-
-        let empty = CapturedHead::empty_in_memory([1; 16]);
-        let under = |placement: PlacementView| {
-            let state = empty.state().clone();
-            let meta = placement.to_head(&state.meta);
-            CapturedHead::from(state.with_meta(Arc::new(meta)))
-        };
-        let ranges = || vec![PlaceRange::Prefixes { start: 0x4000_0000u32.to_be_bytes(), end: Some(0x8000_0000u32.to_be_bytes()) }];
-        assert!(certify_home_history(&under(PlacementView::default())).is_ok(), "one shard: home holds everything");
-
-        let placed = place_view(&PlacementView::default(), 4, ShardId(1), ranges(), 1, None);
-        let refused = certify_home_history(&under(placed.clone())).expect_err("shard 1 still owns a range");
-        assert_eq!(refused.code, crate::errors::BASIS_UNRETAINED);
-
-        let merged = place(&placed, 5, ShardId::HOME, ranges(), 0, None);
-        assert!(!merged.is_absent(), "the placement trail remains");
-        assert!(certify_home_history(&under(merged)).is_ok(), "a trail merged back into home is home's history");
-    }
 }

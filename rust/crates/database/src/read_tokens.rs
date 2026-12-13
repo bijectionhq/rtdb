@@ -1,6 +1,6 @@
 use rtdb_typed::summary_witness::SummaryWitness;
 use rtdb_typed::filter::{Filter, WitnessSelection};
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 
 use {
     rtdb_keys::{claims::{Claim, ClaimEvidence}, tokens::TokenKeyRing},
@@ -16,7 +16,6 @@ use uuid::Uuid;
 use rtdb_typed::place_census::{Cursor as PlaceCensusCursor, PageToken as PlaceCensusPageToken};
 
 mod custody;
-pub(crate) use custody::AnswerOwners;
 use custody::AnswerCustody;
 
 /// A database's paging and claim evidence, bound to its [`TokenKeyRing`] port.
@@ -111,12 +110,11 @@ impl ReadTokens {
     pub fn new(database_id: Uuid, keys: Arc<dyn TokenKeyRing>, store: Arc<UnitStore>) -> Self {
         Self {
             database_id, keys,
-            answers: AnswerCustody { home: HeldAnswers::new(store, database_id), writer: Weak::new() },
+            answers: AnswerCustody { home: HeldAnswers::new(store, database_id) },
         }
     }
 
-    pub(crate) fn with_writer(mut self, writer: &Arc<rtdb_writer::WriterHandle>) -> Self {
-        self.answers.writer = Arc::downgrade(writer);
+    pub(crate) fn with_writer(self, writer: &Arc<rtdb_writer::WriterHandle>) -> Self {
         writer.bind_answer_holds(Arc::new(self.answers.clone()));
         self
     }
@@ -184,17 +182,13 @@ impl ReadTokens {
     }
 
     pub async fn seal_answer(&self, evidence: &RecordedAnswer) -> Result<AnswerObservation> {
-        self.seal_answer_at(evidence, None).await
-    }
-
-    pub(crate) async fn seal_answer_at(&self, evidence: &RecordedAnswer, owners: Option<&AnswerOwners>) -> Result<AnswerObservation> {
         if evidence.witness().cut().basis.database_id() != *self.database_id.as_bytes() {
             return Err(AnswerReadToken::invalid());
         }
         let (handle, body, recipe) = evidence.record_parts()?;
         let issuer = tokens::issuer(self.database_id, Arc::clone(&self.keys)).await?;
         let recipe = issuer.seal_read_token::<AnswerRecipeToken>(&recipe)?;
-        let handle = self.answers.hold(handle, body, evidence.erasure(), owners).await?;
+        let handle = self.answers.hold(handle, body).await?;
         let sealed = issuer.seal_read_token::<AnswerReadToken>(&handle.to_bytes())?;
         issuer.check_readable().await?;
         Ok(AnswerObservation { sealed, recipe })

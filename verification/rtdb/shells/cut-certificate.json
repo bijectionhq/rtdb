@@ -10,55 +10,6 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/reads/certificate.rs"
-      ],
-      "require": {
-        "the reply certificate is verified for the requested selection before serving (R79 §3.3, CR1–CR4)": "rtdb_shard_proof::verify\\(&certificate, database.into_bytes\\(\\), version.0, selection, kind, &mut client\\)[\\s\\S]*?Ok\\(certificate\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/database/src/serving.rs"
-      ],
-      "require": {
-        "a requested placed cut is certified and a placed anchor cannot be served as single-log evidence (R79 §3.5, CR5)": "let placed_from = head\\.placed_from\\(\\);\\s*let certified = placed_from\\.is_some_and\\(\\|first\\| position >= first\\)\\s*&& \\(strict_scan \\|\\| evidence != AdapterReadEvidence::None\\);[\\s\\S]*?reads\\.authenticated_evidence\\([\\s\\S]*?rows\\.certificate = Some\\(certificate\\);[\\s\\S]*?if exact.frame.opening.header.requires_extension\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_history::errors::CERTIFICATE_REQUIRED"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/shard_placement/mark_fold.rs"
-      ],
-      "require": {
-        "the retained trail proof opens the same tiling, tables, and owner rows as the durable trail (R79 §3.1, CR6)": "placement: opening\\.placement_tree\\.tree_root\\(\\), tables: self\\.mark_fold\\.table_root,\\s*owners: opening\\.owners\\.tree\\.tree_root\\(\\)[\\s\\S]*?Arc::make_mut\\(&mut self\\.mark_fold\\.openings\\)\\.insert\\(index, Arc::new\\(opening\\)\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/adapter-server/src/data/adapter.rs"
-      ],
-      "require": {
-        "a placed feed caps each page before the next trail leaf or serves that leaf on a single-version boundary page (R79 §3.3)": "let cap = boundary\\.into_iter\\(\\)\\.chain\\(proof_boundary\\)\\.min\\(\\)\\s*\\.map\\(\\|at\\| if request.after.checked_add\\(1\\) == Some\\(at\\) \\{ at \\} else \\{ at - 1 \\}\\);[\\s\\S]*?through: cap,[\\s\\S]*?ReadKind::FeedBoundary \\{ after: request.after \\}[\\s\\S]*?page.certificate = Some\\(rtdb_adapter_api::evidence::certificate::encode",
-        "R112 SF1 stops at the next retained placement boundary": "let boundary = selection\\.as_ref\\(\\)\\.and\\(placement\\.next_boundary\\)\\.map\\(\\|at\\| at\\.0\\);[\\s\\S]*?adapter_evidence\\(through\\.position, selection, &kind,"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard-proof/src/certificate.rs"
-      ],
-      "require": {
-        "a feed boundary proof covers one version and the trail leaf at that version (R79 §3.3)": "ReadKind::FeedBoundary \\{ after \\} if after.checked_add\\(1\\) != Some\\(v\\) \\|\\| e_v.version != v => return Err\\(Invalid::Feed\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/due_inventory.rs"
-      ],
-      "require": {
-        "the inventory publishes client state only after the shared verifier and the authenticated coverage agree (R79 CR1)": "rtdb_shard_proof::verify\\(proof, self\\.database, version\\.0, &selection, &ReadKind::Coverage, &mut next\\)[\\s\\S]*?verified.owners != owners[\\s\\S]*?CellRange::coalesce\\(cells\\) != owner.cells[\\s\\S]*?\\*state = next;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/history/src/mark_fold.rs"
       ],
       "require": {
@@ -67,28 +18,10 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/reads/certificate.rs"
+        "rust/crates/database/src/serving.rs"
       ],
       "require": {
-        "the certificate producer takes an incarnation LSN separately from the cut version (R79 §3.3 and §6)": "pub async fn authenticated_cut\\(\\s*&self, database: Uuid, version: Version, selection: &Selection, kind: &ReadKind, incarnation_lsn: Lsn,\\s*\\) -> Result<Certificate>",
-        "a retained cut takes its incarnation from the folded marker position (R79 §6)": "build\\(logs, database, placement, None, version, &selection, &ReadKind::Coverage, state\\.incarnation\\(\\)\\.marker_position\\(\\)\\)",
-        "the incarnation reaches the verifier unchanged (R79 §6)": "let mut client = ClientState \\{ incarnation_lsn, \\.\\.ClientState::default\\(\\) \\};"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard-proof/src/certificate.rs"
-      ],
-      "require": {
-        "a reused judge checks the same physical marker as a fresh judge (R79 §6)": "cache\\.fold\\.incarnation\\.marker_position\\(\\) == state\\.incarnation_lsn"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/lifecycle.rs"
-      ],
-      "require": {
-        "R112 SF1 stops at the next retained placement boundary in the captured Mark trail": "next_feed_boundary\\(state\\.trail\\(\\)\\.values\\(\\), after\\.0, state\\.placed_from\\(\\)\\)[\\s\\S]*?leaves\\.find\\(\\|leaf\\| leaf\\.version > after && leaf\\.version >= placed_from\\)"
+        "a critical frame cannot be returned as aligned Exact evidence": "if exact\\.frame\\.opening\\.header\\.requires_extension\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_history::errors::CERTIFICATE_REQUIRED"
       }
     }
   ]

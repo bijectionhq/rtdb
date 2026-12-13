@@ -74,7 +74,6 @@ pub struct NodeSections {
     pub max_nodes: Option<std::num::NonZeroU32>,
     /// Reads per second per follower in this pool's capacity band.
     pub follower_read_target: Option<std::num::NonZeroU32>,
-    pub database_runtime: crate::database_runtime::Options,
 }
 
 /// A compaction worker's sections.

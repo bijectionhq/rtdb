@@ -108,7 +108,6 @@ impl DomainCollection {
         ).with_masking_marks(opener.masking_marks().cloned()).with_retirement_windows(self.retirement_windows)
             .with_frame_facts(opener.frame_facts())
             .with_head_codec(opener.head_codec())
-            .with_settlement_inputs(Arc::new(crate::due_runner::scope_ground::ScopeSettlement::over(opener.clone())))
     }
 
     /// The standing of every database's physical removal: the registry the domain's removal job writes and its writers' admission
@@ -168,34 +167,11 @@ impl DomainReclaim for DomainCollection {
         self.reach.collect(&self.erasure(opener), log, head).await
     }
 
-    async fn collect_with_shard_evidence(
-        &self, opener: &DatabaseOpener, log: &DatabaseLog, head: &Versioned<Head>, evidence: &[rtdb_writer::reclaim::ShardEvidence],
-    ) -> Result<()> {
-        let evidence: Vec<_> = evidence.iter().map(|proof| rtdb_erasure::ShardCollectionEvidence {
-            shard: proof.shard, owner_epoch: proof.owner_epoch, collected_before: proof.collected_before,
-        }).collect();
-        self.reach.collect_with_shard_evidence(&self.erasure(opener), log, head, &evidence).await
-    }
 
     async fn run_erasures(&self, opener: &DatabaseOpener, time: &KeeperTime, issuer: Uuid) -> Result<()> {
         self.reach.run_erasures(&self.erasure(opener), time, issuer).await
     }
 
-    /// SHARD-v2 R60 RE5(b): the erase job's re-purge of a root a loss successor inherited, before the successor serves.
-    async fn repurge_inherited(
-        &self, opener: &DatabaseOpener, time: &KeeperTime, inherited: &rtdb_writer::reclaim::InheritedRoot,
-    ) -> Result<()> {
-        let inherited = rtdb_erasure::repurge::InheritedRoot {
-            predecessor: inherited.predecessor,
-            successor: inherited.successor,
-            root: inherited.root.clone(),
-            root_lsn: inherited.root_lsn,
-            keys: inherited.keys,
-            chain: inherited.chain.clone(),
-            placed: inherited.placed,
-        };
-        rtdb_erasure::Collector::over(&self.erasure(opener), time.clone()).repurge_inherited(&inherited).await.map(drop)
-    }
 
     fn erasure_behind(&self, database: Uuid) -> Arc<rtdb_fold_persisted::catalog::ErasureBehind> {
         self.reach.behind().of(database)

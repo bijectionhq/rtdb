@@ -2,48 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/multi/sharded/custody.rs"
-      ],
-      "require": {
-        "H.2.5 the due removes an instance below Granted only when its ticket holds no live turn at this Home (\u00a72.10-H.2.5)": "\\(Some\\(coordinator\\),\\s*Some\\(ticket\\)\\)\\s*if\\s*home\\.erase_ticket_live\\(coordinator,\\s*ticket\\)\\s*=>\\s*standing\\s*=\\s*true,\\s*_\\s*=>\\s*fence\\.close_ungranted\\(\\&store\\)\\.await\\?,",
-        "HC2 the due leaves Granted{v} standing while v is undecided (\u00a72.10-H.2.5)": "FencePhase::Granted\\s*\\{\\s*v\\s*\\}\\s*=>\\s*match\\s*home\\.scoped_owed\\(v\\)\\s*\\{\\s*None\\s*=>\\s*standing\\s*=\\s*true,",
-        "HC2 a Granted{v} is removed undecided never: only once the mark passed v, or v is decided (\u00a72.10-H.2.5, H.2.3)": "None if home\\.scoped_marked_through\\(\\) >= v => fence\\.close\\(&store\\)\\.await\\?,\\s*(?://[^\\n]*\\n\\s*)*None => standing = true,"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/sharded.rs"
-      ],
-      "require": {
-        "H.2.5 Home's seat open runs the due over the instances this issuer left (\u00a72.10-H.2.5)": "if\\s*placement\\.scopes_erasure\\(\\)\\s*\\&\\&\\s*let\\s*Err\\(error\\)\\s*=\\s*self\\.close_hold_fences\\(\\)\\.await\\s*\\{"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/home/drains/tickets.rs"
-      ],
-      "require": {
-        "H.2.5 a ticket is live only in Turn or Granted at its own coordinator epoch (\u00a72.10-H.2.5)": "plan\\.coordinator\\s*==\\s*coordinator\\.0\\s*\\&\\&\\s*held\\.epoch\\s*==\\s*coordinator\\.1\\s*\\&\\&\\s*held\\.id\\.home_epoch\\.0\\s*==\\s*ticket\\.0\\s*\\&\\&\\s*held\\.id\\.seq\\s*==\\s*ticket\\.1\\s*\\&\\&\\s*matches!\\(held\\.state,\\s*TicketState::Turn\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*TicketState::Granted\\(_\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/writer/hold.rs"
-      ],
-      "require": {
-        "H.2.2 an instance's create arms its issuer's HoldFenceClose due, so a parked Home is woken for it (\u00a72.10-H.2.2, H.2.5)": "HoldOpen::Opened\\(instance\\)\\s*=>\\s*\\{\\s*//\\s*H\\.2\\.2:\\s*the\\s*instance's\\s*owed\\s*close\\s*is\\s*its\\s*issuer's\\s*due,\\s*armed\\s*with\\s*the\\s*create,\\s*so\\s*a\\s*parked\\s*Home\\s*is\\s*woken\\s*for\\s*it\\.\\s*self\\.wake_hold_issuer\\(slot\\.issuer\\)\\.await;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/writer/scope_jobs.rs"
-      ],
-      "require": {
-        "H.2.5 the due is a scope job of the issuer's Home, armed now (\u00a72.10-H.2.5)": "self\\.reporter\\.arm_hold_fence_close\\(HoldFenceClose\\(issuer\\)\\)\\.await"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/writer/src/pipeline/erasure/hold.rs"
       ],
       "require": {
@@ -55,29 +13,10 @@
         "rust/crates/cell/src/due_runner/node_executor.rs"
       ],
       "require": {
-        "H.2.5 the pool fires the due at the issuer's Home, woken where parked, again after rho while an instance stands (\u00a72.10-H.2.5)": "ScopeJobDue::HoldFenceClose\\(due\\)\\s*=>\\s*self\\.fire_hold_fence_close\\(db,\\s*\\*due\\)\\.await",
-        "H.2.5 a firing that leaves an instance standing fires again after rho (\u00a72.10-H.2.5)": "ScopeJobLeft::Waiting\\s*=>\\s*\\{\\s*let\\s*now\\s*=\\s*self\\.work\\.scope_now\\(issuer\\)\\.await\\?;\\s*FireOutcome::Later\\s*\\{\\s*at:\\s*crate::due_queue::pacing_millis\\(now\\.0\\.saturating_add\\(HOLD_FENCE_CLOSE_EVERY_MICROS\\)\\)\\s*\\}",
-        "H.2.5 a standing fence is waiting work and a clear writer leaves nothing": "Ok\\(if\\s+writer\\.close_issued_hold_fences\\(\\)\\.await\\?\\s*\\{\\s*ScopeJobLeft::Waiting\\s*\\}\\s*else\\s*\\{\\s*ScopeJobLeft::Nothing\\s*\\}\\)",
-        "a one-log hold close leaves nothing without a running hold-closing runtime": "async fn close_issued_hold_fences\\([^{]*\\{\\s*if !writer\\.plane_running\\(\\) \\{\\s*return Ok\\(ScopeJobLeft::Nothing\\);\\s*\\}\\s*Ok\\(if writer\\.close_issued_hold_fences\\(\\)\\.await\\?",
+        "H.2.5 the pool fires the due at the issuer's Home, woken where parked, again after rho while an instance stands (§2.10-H.2.5)": "ScopeJobDue::HoldFenceClose\\(due\\)\\s*=>\\s*self\\.fire_hold_fence_close\\(db,\\s*\\*due\\)\\.await",
+        "H.2.5 a firing that leaves an instance standing fires again after rho (§2.10-H.2.5)": "ScopeJobLeft::Waiting\\s*=>\\s*\\{\\s*let\\s*now\\s*=\\s*self\\.work\\.scope_now\\(issuer\\)\\.await\\?;\\s*FireOutcome::Later\\s*\\{\\s*at:\\s*crate::due_queue::pacing_millis\\(now\\.0\\.saturating_add\\(HOLD_FENCE_CLOSE_EVERY_MICROS\\)\\)\\s*\\}",
         "H.2.5 local hold-close dispatch returns the seated issuer's closure result": "match\\s*\\(local,\\s*&self\\.family_peers\\)\\s*\\{\\s*\\(Some\\(seated\\),\\s*_\\)\\s*=>\\s*close_issued_hold_fences\\(seated\\.seat\\.writer\\(\\)\\)\\.await,",
         "H.2.5 the hold close binds its issuer before waking and visits the issuer's writer": "async fn fire_hold_fence_close\\(&self, issuer: Db, due: HoldFenceClose\\)[\\s\\S]*?if issuer != Db\\(due\\.0\\) \\{\\s*return Err\\([\\s\\S]*?acts\\.wake\\(issuer, false, SeatKind::Erasure\\)\\.await\\?;\\s*\\}\\s*let ran = self\\.work\\.hold_fence_close\\(due\\)\\.await;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/plane.rs"
-      ],
-      "require": {
-        "H.2.5 the due runs Home's own firing on the front (\u00a72.10-H.2.5)": "Request::CloseHoldFences\\s*=>\\s*Answer::HoldFencesStanding\\(core\\.close_hold_fences\\(\\)\\.await\\?\\)",
-        "H.2.5 the writer front returns Home's standing-fence result": "match\\s+ask\\(self,\\s*Request::CloseHoldFences\\)\\.await\\?\\s*\\{\\s*Answer::HoldFencesStanding\\(standing\\)\\s*=>\\s*Ok\\(standing\\),"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/sharded.rs"
-      ],
-      "require": {
-        "H.2.5 the serialized writer delegates hold closure to the custody owner": "async fn close_hold_fences\\(&mut self\\) -> Result<bool> \\{\\s*custody::close_hold_fences\\(self\\)\\.await\\s*\\}"
       }
     },
     {
@@ -110,6 +49,22 @@
       ],
       "require": {
         "H.2.5 the hold close retains the issuer's h-token queue identity": "ScopeJobDue::HoldFenceClose\\(HoldFenceClose\\(issuer\\)\\) => \\{\\s*format!\\(\"\\{\\}\\.h0000000000000000-s00000000-\\{\\}\", Db\\(\\*issuer\\), issuer\\.simple\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/due_runner/node_executor.rs"
+      ],
+      "require": {
+        "a hold-close due classifies remaining base work after its fire": "(?s)async fn fire_hold_fence_close\\(&self, issuer: Db, due: HoldFenceClose\\).*?self\\.work\\.hold_fence_close\\(due\\)\\.await.*?let left = if transient.*?ScopeJobLeft::Nothing.*?ScopeJobLeft::Waiting"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/due_runner/node_executor.rs"
+      ],
+      "require": {
+        "a one-log hold close leaves no placed fence work": "pub\\(crate\\) async fn close_issued_hold_fences\\(_writer: &rtdb_writer::WriterHandle\\) -> Result<ScopeJobLeft> \\{\\s*Ok\\(ScopeJobLeft::Nothing\\)"
       }
     }
   ]

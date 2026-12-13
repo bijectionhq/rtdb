@@ -14,23 +14,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "replay refuses a shard record one stream never appends before its witness folds": "pub async fn apply\\(&mut self, lsn: Lsn, entry: Entry<Record>, charge: u64\\) -> Result<Option<Receipt>> \\{\\s+self\\.apply_with_version\\(lsn, entry, charge, None, Self::read_stream\\)\\.await\\s+\\}[\\s\\S]*?async fn apply_with_version\\(\\s*&mut self, lsn: Lsn, entry: Entry<Record>, charge: u64,\\s+cell: Option<&str>,\\s+resolve_version: impl FnOnce\\(&mut Self, Lsn, &Entry<Record>\\) -> Result<Version> \\+ Send,\\s+\\) -> Result<Option<Receipt>> \\{\\s+if\\s*!replay_order::admits_entry\\(next\\(self\\.head\\)\\?\\.0,\\s*lsn\\.0,\\s*self\\.epoch\\.0,\\s*entry\\.epoch\\.0\\)\\s*\\{\\s*return\\s+Err\\(invalid\\(\"The\\s+log\\s+records\\s+are\\s+out\\s+of\\s+order\"\\)\\);\\s*\\}\\s*let mut admission = entry\\.sections\\.decode_section::<SchemaAdmitted>\\(\\)\\?;\\s+if let Some\\(admission\\) = &admission \\{\\s+self\\.readable_schemas\\.require_reads\\(admission\\)\\?;\\s+\\}\\s*let placed_replay = self\\.placed_replay_for\\(&entry\\)\\?;\\s*if let Some\\(replay\\) = placed_replay \\{\\s*replay\\.admit\\(self, lsn, &entry\\)\\?;\\s*\\}\\s*let\\s+frame_version\\s*=\\s*resolve_version\\(self,\\s*lsn,\\s*\\&entry\\)\\?;\\s*for\\s+folded\\s*in\\s*\\&entry\\.witnessed\\s*\\{"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/replay.rs"
-      ],
-      "require": {
-        "replay folds the stage-2 records Prepare, Stream and Mark into the placement map and no other shard kind": "Record::Shard\\(record\\s*@\\s*\\(ShardRecord::Prepare\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Stream\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Mark\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Adoption\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\s*=>\\s*\\{\\s*if\\s*!prefix\\.rooted\\(frame_version\\)\\s*\\{\\s*prefix\\.transactions\\.fold_control\\(\\|meta\\|\\s*meta\\.fold_shard_record\\(record,\\s*frame_version\\.0\\)\\)\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/write/placement.rs"
-      ],
-      "require": {
-        "the placement register folds legacy placement records and a Lease on Control (R87 §2.10.7)": "ShardRecord::Prepare[\\s\\S]*?placement\\.with_prepared_stream\\(\\*shard,\\ \\*database,\\ \\*capacity,\\ at\\)[\\s\\S]*?ShardRecord::ScanCovered\\ \\{\\ places\\ \\}\\ =>\\ placement\\.with_scan_coverage\\(places\\)[\\s\\S]*?ShardRecord::Stream\\ \\{\\ shard,\\ database\\ \\}\\ =>\\ placement\\.with_stream\\(\\*shard,\\ \\*database,\\ at\\)[\\s\\S]*?placement\\.with_mark\\(\\*w,\\ lease,\\ grant_listing\\(last_grant,\\ \\&bounds\\),\\ \\&issued_bounds\\(issued\\),[\\s\\S]*?\\*home_epoch,\\ \\*fold,\\ \\*time_floor,\\ \\*tenure_from,\\ at,\\ control\\)[\\s\\S]*?ShardRecord::Lease\\ \\{\\ lease_v,\\ lease_t,\\ lease_r,\\ issued,\\ home_epoch,\\ tenure_from\\ \\}\\ =>\\ \\{[\\s\\S]*?if\\ !control\\ \\{[\\s\\S]*?placement\\.with_lease\\(lease,\\ \\&issued_bounds\\(issued\\),\\ \\*home_epoch,\\ \\*tenure_from\\)[\\s\\S]*?ShardRecord::Adoption\\ \\{\\ place,\\ shard\\ \\}\\ =>\\ placement\\.with_adoption\\(\\*shard,\\ \\*place,\\ at\\)[\\s\\S]*?ShardRecord::Xact\\ \\{\\ \\.\\.\\ \\}\\ \\|\\ ShardRecord::Held\\ \\{\\ \\.\\.\\ \\}\\ \\|\\ ShardRecord::Copy\\ \\{\\ \\.\\.\\ \\}\\ \\|\\ ShardRecord::Adopted\\ \\{\\ \\.\\.\\ \\}\\ =>\\ Ok\\(placement\\.clone\\(\\)\\)"
+        "replay refuses a shard record one stream never appends before its witness folds": "(?s)async fn apply_with_version\\(.*?require_base_entry\\(&entry\\)\\?;.*?for folded in &entry\\.witnessed.*?fn require_base_entry\\(entry: &Entry<Record>\\).*?matches!\\(entry\\.record, Record::Extension\\(_\\)\\).*?rtdb_format::log_record::extension_unsupported\\(\\)"
       }
     }
   ]

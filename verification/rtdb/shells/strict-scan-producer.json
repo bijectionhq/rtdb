@@ -2,19 +2,10 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/database/src/serving.rs"
-      ],
-      "require": {
-        "R105 a placed strict scan certifies its completed physical window": "let scanned = rows\\.scan\\.as_ref\\(\\)\\.map\\(\\|scan\\| scan\\.window\\);\\s*let certificate = reads\\.authenticated_evidence\\(database, version, &selection, &kind, scanned, incarnation\\)\\.await"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/adapter-api/src/evidence/certificate.rs"
       ],
       "require": {
-        "R105 every strict scan page carries the completed window": "wire\\.scan_window = Some\\(proto::CellWindow \\{ start: window\\.start, end: window\\.end \\}\\);",
-        "R105 reuse requires the predecessor's unchanged Mark and trail opening": "prior\\.filter\\(\\|prior\\| prior\\.opening\\.shared == opening\\.shared\\)"
+        "R105 every strict scan page carries the completed window": "wire\\.scan_window = Some\\(proto::CellWindow \\{ start: window\\.start, end: window\\.end \\}\\);"
       }
     },
     {
@@ -32,14 +23,6 @@
       "require": {
         "R105 a strict scan supports its sealed section cursor": "fn supports_section_cursor\\(shape: &Shape\\) -> bool \\{\\s*matches!\\(shape, Shape::Rows \\{ \\.\\. \\} \\| Shape::StrictScan \\{ \\.\\. \\}",
         "R105 a strict scan continuation routes to the sealed cut": "\\(None, Some\\(after\\)\\) if matches!\\(query\\.shape, Some\\(Shape::Rows\\(_\\) \\| Shape::StrictScan\\(_\\)[^\\n]*\\)\\) =>\\s*SealedSectionCursor::from_wire\\(after\\)\\?\\.cut\\(\\),"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/reads/certificate.rs"
-      ],
-      "require": {
-        "R105 the shard runtime certifies a strict scan page over exactly its completed window": "Some\\(window\\) => self\\.authenticated_scan_page\\(database, version, selection, window, window\\.start, incarnation_lsn\\)\\.await\\?,"
       }
     }
   ]

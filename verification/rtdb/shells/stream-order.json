@@ -2,30 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/multi/home/appender.rs"
-      ],
-      "require": {
-        "each appended frame becomes its stream's last version": "state\\.streams\\.insert\\(shard,\\s*version\\);\\s*resumed\\s*\\|=\\s*state\\.passed\\(shard,\\s*version\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/home/appender.rs"
-      ],
-      "require": {
-        "a group lands in version order": "frames\\.sort_by_key\\(\\|\\(version,\\s*\\.\\.\\)\\|\\s*\\*version\\);\\s*let\\s+first\\s*=\\s*self\\.log\\.next\\(\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/home/appender.rs"
-      ],
-      "require": {
-        "V1-H defers a Home frame above any lower outstanding version outside its group": "\\&\\&\\s+state\\.outstanding\\.get\\(\\&ShardId::HOME\\)\\.is_some_and\\(\\|outstanding\\|\\s+\\{[\\s\\S]*?outstanding\\.range\\(\\.\\.first\\.version\\)\\.any\\(\\|version\\|\\s+!in_group\\.contains\\(version\\)\\)[\\s\\S]*?state\\.deferred\\.push\\(Queued\\s+\\{\\s+batch,\\s+reply,\\s+on_behalf,\\s+fence_read\\s+\\}\\);"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/history/src/frame_header.rs"
       ],
       "require": {
@@ -34,50 +10,10 @@
     },
     {
       "paths": [
-        "rust/crates/shard-proof/src/frame/codec.rs"
-      ],
-      "require": {
-        "a sign with no offset and a zero magnitude are refused": "let\\s+offset\\s+=\\s+match\\s+\\(tag\\s+\\&\\s+OFFSET\\s+!=\\s+0,\\s+tag\\s+\\&\\s+NEGATIVE\\s+!=\\s+0\\)\\s+\\{\\s+\\(false,\\s+false\\)\\s+=>\\s+0,\\s+\\(false,\\s+true\\)\\s+=>\\s+return\\s+Err\\(malformed\\(\\)\\),\\s+\\(true,\\s+negative\\)\\s+=>\\s+\\{\\s+let\\s+magnitude\\s+=\\s+u64::from_be_bytes\\(take\\(\\&mut\\s+bytes\\)\\?\\);\\s+if\\s+magnitude\\s+==\\s+0\\s+\\{\\s+return\\s+Err\\(malformed\\(\\)\\);\\s+\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard-proof/src/frame/codec.rs"
-      ],
-      "require": {
-        "a nonzero offset sets OFFSET, a negative one NEGATIVE, over its unsigned magnitude": "if\\s+offset\\s*!=\\s*0\\s*\\{\\s*tag\\s*\\|=\\s*OFFSET;\\s*\\}\\s*if\\s+offset\\s*<\\s*0\\s*\\{\\s*tag\\s*\\|=\\s*NEGATIVE;\\s*\\}[\\s\\S]*?if\\s+offset\\s*!=\\s*0\\s*\\{\\s*bytes\\.extend\\(offset\\.unsigned_abs\\(\\)\\.to_be_bytes\\(\\)\\);\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard-proof/src/frame/codec.rs"
-      ],
-      "require": {
-        "a magnitude no i64 of its sign holds is refused": "if\\s+negative\\s+\\{\\s+0_i64\\.checked_sub_unsigned\\(magnitude\\)\\.ok_or_else\\(malformed\\)\\?\\s+\\}\\s+else\\s+\\{\\s+i64::try_from\\(magnitude\\)\\.map_err\\(\\|_\\|\\s+malformed\\(\\)\\)\\?\\s+\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/replay.rs"
-      ],
-      "require": {
-        "a stream's index refuses a frame not above its last in both coordinates": "pub\\s+fn\\s+push\\(\\&mut\\s+self,\\s*lsn:\\s*Lsn,\\s*version:\\s*Version\\)\\s*\\->\\s*Result<\\(\\)>\\s*\\{\\s*if\\s+let\\s+Some\\(\\(at,\\s*last\\)\\)\\s*=\\s*self\\.last\\(\\)\\.filter\\(\\|\\&\\(at,\\s*last\\)\\|\\s*lsn\\s*<=\\s*at\\s*\\|\\|\\s*version\\s*<=\\s*last\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::STREAM_REGRESSED,"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/errors.rs"
       ],
       "require": {
         "STREAM_REGRESSED is declared rtdb/stream-regressed with kind Kind::Fault(FaultKind::Internal)": "pub\\s+const\\s+STREAM_REGRESSED:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb/stream\\-regressed\",\\s*Kind::Fault\\(FaultKind::Internal\\),?\\s*\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/home/appender.rs"
-      ],
-      "require": {
-        "a frame is admitted only above the last version appended for its own stream": "let\\s+mut\\s+previous\\s+=\\s+state\\.streams\\.get\\(\\&batch\\.shard\\)\\.copied\\(\\);[\\s\\S]*?if\\s+previous\\.is_some_and\\(\\|previous\\|\\s+frame\\.version\\s+<=\\s+previous\\)\\s+\\{[\\s\\S]*?return\\s+Err\\(stale\\(\"The\\s+frame's\\s+version\\s+is\\s+not\\s+above\\s+the\\s+last\\s+one\\s+appended\\s+for\\s+its\\s+stream\"\\)\\);[\\s\\S]*?previous\\s+=\\s+Some\\(frame\\.version\\);"
       }
     }
   ]

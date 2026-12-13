@@ -38,23 +38,10 @@
     },
     {
       "paths": [
-        "rust/crates/maintenance/src/unit_backfill.rs",
-        "rust/crates/shard/src/multi/writer/first_split.rs"
+        "rust/crates/maintenance/src/unit_backfill.rs"
       ],
       "require": {
-        "no subject erase masks, purges or refuses a held copy: the first split names each file's table to the selector (R75, SHARD-v2 §5.1 K3, X12)": "trie, table, locate,",
         "no subject erase masks, purges or refuses a held copy: the first split registers a held file's copies by their stored attachments, by the table's erasure selector (R75, SHARD-v2 §5.1 K3, X12)": "for unit in unit_anchor_keys_of\\(table, event, memory\\)\\? \\{"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/tests/placed.rs"
-      ],
-      "require": {
-        "no subject erase masks, purges or refuses a held copy: a subject erase leaves each owner's copy readable and selected by no subject unit": "async fn a_subject_erase_leaves_its_held_copy_readable_and_unpurged_at_every_owner\\(\\)[\\s\\S]*?assert_eq!\\(copies\\.len\\(\\), 1,[\\s\\S]*?assert!\\(!units\\.contains\\(&subject\\),",
-        "no subject erase masks, purges or refuses a held copy: erasing the hold's own unit removes its copies at every owner": "async fn erasing_the_hold_s_own_unit_removes_its_copies_at_every_owner\\(\\)[\\s\\S]*?for writer in \\[&two, &home\\] \\{\\s*assert!\\(held_copies\\(writer\\)\\.await\\.is_empty\\(\\),",
-        "no subject erase masks, purges or refuses a held copy: lifting a hold removes exactly its copies": "async fn lifting_a_hold_removes_its_copies_and_leaves_another_hold_s\\(\\)[\\s\\S]*?assert!\\(held_copies\\(&two\\)\\.await\\.is_empty\\(\\),[\\s\\S]*?assert_eq!\\(kept\\.len\\(\\), 1,",
-        "no subject erase masks, purges or refuses a held copy: an exact generation erase keeps its own capture under the hold unit": "async fn a_generation_erase_registers_the_capture_at_the_source_row_owner\\(\\)[\\s\\S]*?assert_eq!\\(copies\\[0\\]\\.1, vec!\\[held\\]\\);"
       }
     },
     {
@@ -80,29 +67,12 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/writer/first_split.rs"
-      ],
-      "require": {
-        "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: the first split locates a held file's copies by the placer of the head it scans (K3, R57 §6)": "let at_source = \\|source: &TableRef, key: &\\[u8\\]\\| rtdb_tx::typed::placer::declared_cell\\(head, source, key\\);\\s*let locate = if table\\.is_legal_hold\\(\\) \\{\\s*Locate::HeldSource\\(&at_source\\)",
-        "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: a held file with no evidence of its holds' units is refused before it is read (no backfill)": "descriptor\\.require_held_unit_evidence\\(table\\)\\?;[\\s\\S]*?let\\s+read\\s*=\\s*rtdb_maintenance::unit_backfill::scan_file\\("
-      }
-    },
-    {
-      "paths": [
         "rust/crates/fold-persisted/src/catalog/unit_filter.rs"
       ],
       "require": {
         "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: a held copy is current only when its attachments name its hold's unit (R75)": "encoded_unit_digests\\(event, &\\[UNITS\\], memory\\)\\?\\.contains\\(&UnitDigest::of\\(&hold_unit\\(&hold\\)\\)\\)",
         "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: a held posting is current only when it names an erasure unit (R75)": "!encoded_unit_digests\\(event, &\\[HELD_POSTING_UNITS\\], memory\\)\\?\\.is_empty\\(\\)",
         "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: the refusal is the typed code, bound to its kind (SHARD-v2 R75)": "Anomaly::from_code\\(crate::errors::PRE_CUTOVER_HELD, message\\.to_owned\\(\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/tests/placed.rs"
-      ],
-      "require": {
-        "a held copy is registered, indexed and selected by its hold's unit at its source row's cell, and held state that predates it is refused, never backfilled: a hold survives its subject's erase across a split and the receiver holds its registrations": "async fn a_hold_survives_its_subject_s_erase_across_a_split_and_the_receiver_holds_its_registrations\\(\\)[\\s\\S]*?for unit in \\[hold_digest\\(&hold\\), digest\\(&generation\\)\\] \\{\\s*assert!\\(receiver\\.unit_scopes\\(\\)\\.is_marked\\(&unit, place\\),"
       }
     },
     {

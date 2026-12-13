@@ -11,14 +11,6 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/plane.rs"
-      ],
-      "require": {
-        "a reopened prepared Home resumes shard-owned K3 and X12 registration at its recorded capacity": "(?x)\nasync\\s+fn\\s+start\\(&self,\\s*core:\\s*&mut\\s+WriterCore,\\s*shards:\\s*NonZeroU32\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*\nlet\\s+capacity\\s*=\\s*match\\s+core\\.sharded\\(\\)\\s*\\{\\s*\nSome\\(running\\)\\s*=>\\s*running\\.placement\\(\\)\\.capacity\\(\\),\\s*\nNone\\s*=>\\s*core\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.shard_placement\\(\\)\\.capacity\\(\\),\\s*\\};\\s*\nlet\\s+Some\\(capacity\\)\\s*=\\s*capacity\\s+else\\s*\\{\\s*core\\.request_shard_capacity\\(shards\\);\\s*return\\s+Ok\\(\\(\\)\\);\\s*\\};[\\s\\S]*?\nif\\s+core\\.sharded\\(\\)\\.is_some\\(\\)\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\);\\s*\\}\\s*\ncore\\.set_shards\\(capacity\\);\\s*core\\.start_shards\\(self\\)\\.await\\s*\\}"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/log/src/segment_log.rs"
       ],
       "require": {
@@ -55,30 +47,6 @@
       ],
       "require": {
         "base replay carries the authenticated prefix and exact stop position to its caller": "Err\\(ScanError::Read\\(SegmentLogError::Extension\\s+\\{\\s+at,\\s+kind\\s+\\}\\)\\)\\s+=>\\s+return\\s+Err\\(ReplayError::Extension\\s+\\{\\s+at,\\s+through:\\s+end,\\s+kind,\\s+resume:\\s+Box::new\\(state\\)\\s+\\}\\),[\\s\\S]*?if\\s+let\\s+RetainedEnd::Extension\\s+\\{\\s+at,\\s+kind\\s+\\}\\s+=\\s+retained_end\\s+\\{\\s+return\\s+Err\\(ReplayError::Extension\\s+\\{\\s+at,\\s+through:\\s+end,\\s+kind,\\s+resume:\\s+Box::new\\(state\\)\\s+\\}\\);\\s+\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/replay.rs"
-      ],
-      "require": {
-        "Home replay only resumes at the checked boundary of a catalog-selected prefix": "if\\s+!prefix\\.transactions\\.head\\(\\)\\.meta\\.placed\\(\\)\\s+\\{\\s+return\\s+Err\\(ReplayError::Extension\\s+\\{\\s+at,\\s+through,\\s+kind,\\s+resume:\\s+Box::new\\(prefix\\)\\s+\\}\\);\\s+\\}[\\s\\S]*?if\\s+at\\s+>\\s+through\\s+\\|\\|\\s+at\\s+!=\\s+prefix\\.head\\s+\\&\\&\\s+prefix\\.head\\.0\\.checked_add\\(1\\)\\s+!=\\s+Some\\(at\\.0\\)\\s+\\{\\s+return\\s+Err\\(ReplayError::Regressed\\(log_record_regressed\\(at\\)\\)\\);\\s+\\}\\s+Committed::read_through\\(log,\\s+catalogs,\\s+retention,\\s+through,\\s+Some\\(prefix\\), Some\\(Arc::new\\(HomeReplay\\)\\)\\)\\.await"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/pipeline/writer.rs"
-      ],
-      "require": {
-        "the unsized Home uses the base dispatcher even when its catalog selects the placed codec": "let\\s+submission\\s+=\\s+if\\s+database\\.is_sharded\\(\\)\\s+\\{[\\s\\S]*?Box::pin\\(database\\.order_submit\\(\\&seal_jobs,\\s+request,\\s+origin\\)\\)\\.await[\\s\\S]*?Submission::Write\\(work\\)\\s+if\\s+work\\.batchable\\(\\)\\s+=>\\s+\\{[\\s\\S]*?let\\s+result\\s+=\\s+Box::pin\\(async\\s+\\{\\s+database\\.flush_writer\\(\\)\\.flush\\(\\)\\.await\\s+\\}\\)\\.await;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard-api/src/admin.rs"
-      ],
-      "require": {
-        "the first Split carries its own capacity to the writer turn": "let capacity = NonZeroU32::new\\(self\\.shards\\)[\\s\\S]*?Ok\\(PreparedSplit \\{[\\s\\S]*?capacity,\\s*\\}\\)[\\s\\S]*?writer\\.split_shard_to\\(self\\.giver, self\\.receiver, self\\.places, self\\.node, self\\.capacity\\)\\.await\\?;"
       }
     },
     {

@@ -7,14 +7,6 @@
       "require": {
         "R103 the receiver joins the giver register as of the handoff version": "let\\s+Some\\(carried\\)\\s+=\\s+giver\\.edep_at\\(place\\)\\s+else\\s+\\{\\s+return\\s+Ok\\(self\\.clone\\(\\)\\);\\s+\\};"
       }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/own/own_log.rs"
-      ],
-      "require": {
-        "R103 a carried dependency requires the pre-Adopted carry publication": "Ok\\(cover\\ \\|\\|\\ carried\\ \\|\\|\\ staged\\)"
-      }
     }
   ]
 }

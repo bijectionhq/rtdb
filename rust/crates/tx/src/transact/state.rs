@@ -650,7 +650,6 @@ impl TransactState {
     /// The checks a record must pass at the committed position. A follower holds no read set,
     /// so a check that needs prior rows or receipts is the leader's, made when it resolved.
     fn check_record(&self, position: u64, tx: &ResolvedTransact) -> Result<()> {
-        tx.check_anchor_attempts(&self.head.meta)?;
         tx.check_custody_edep()?;
         let receipt = &tx.receipt;
         let head = self.cut();

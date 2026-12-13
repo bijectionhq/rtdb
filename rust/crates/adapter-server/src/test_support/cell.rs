@@ -721,7 +721,6 @@ pub fn node(
         Arc::clone(&acts),
     ));
     let executor = Arc::new(NodeDueExecutor::new(NodeDueParts {
-        extension: Some(&rtdb_cell::due_runner::PlacedScopeJobs),
         cell,
         pool: pool.clone(),
         acts: Arc::clone(&acts),

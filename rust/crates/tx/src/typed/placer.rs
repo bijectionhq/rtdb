@@ -73,9 +73,9 @@ pub fn declared_cell(head: &HeadState, table: &TableRef, key: &[u8]) -> Cell {
     }
 }
 
-/// A typed base row's cell and advisory owner at the same captured catalog (R87 §5).
+/// A typed base row's cell at the captured catalog.
 /// This derives a route for the storage key even if the row has never been written.
-pub fn place_row(head: &HeadState, table: &rtdb_typed::model::TableName, key: &[u8]) -> Result<(Cell, rtdb_format::log_record::shard::ShardId)> {
+pub fn place_row(head: &HeadState, table: &rtdb_typed::model::TableName, key: &[u8]) -> Result<Cell> {
     use rtdb_typed::model::MAX_KEY_BYTES;
     if !rtdb_value::place::split_key(key).is_some_and(|(place, id)| {
         (1..=MAX_KEY_BYTES).contains(&place.len()) && (1..=MAX_KEY_BYTES).contains(&id.len())
@@ -89,8 +89,7 @@ pub fn place_row(head: &HeadState, table: &rtdb_typed::model::TableName, key: &[
     {
         return Err(Anomaly::from_code(crate::errors::UNKNOWN_TABLE, format!("The catalog has no table {table}")));
     }
-    let cell = declared_cell(head, &table, key);
-    Ok((cell, head.meta.placed_decide().owner_shard(cell)))
+    Ok(declared_cell(head, &table, key))
 }
 
 /// The iid of the typed row stored at `key` of `table`, whose placement class is `class`: its 16-byte iid at `Home`, and
@@ -244,21 +243,5 @@ mod tests {
         assert_eq!(refused.code, rtdb_fold_persisted::errors::PLACEMENT_LOCALITY);
     }
 
-    #[test]
-    fn a_place_hint_follows_handoff_while_a_base_rows_cell_stays_the_same() {
-        use rtdb_fold_persisted::{catalog::PageCache, history::DbHead};
-        use rtdb_format::log_record::shard::{PlaceRange, ShardId};
-        let store = rtdb_unit_store::memory::writer();
-        let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
-        let table = rtdb_typed::bound::bounds_table().table;
-        let before = HeadState::empty(rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
-            PageCache::new(budget), rtdb_format::trie::TrieConfig::default(), LineageKeys::derive(&KEYS_SECRET).unwrap());
-        let key = rtdb_value::place::row_key(b"bound", b"unwritten-parent");
-        let (Cell::At(cell), ShardId::HOME) = place_row(&before, &table, &key).unwrap() else { panic!("a placed key at home's range") };
-        let moved = rtdb_fold_persisted::history::test_head::transfer(&before.meta, &[PlaceRange::Cells { start: cell.to_be_bytes(), end: cell.checked_add(1).map(u64::to_be_bytes) }], ShardId(1), 1, 1).unwrap();
-        let after = before.with_meta(std::sync::Arc::new(moved));
-        assert_eq!(place_row(&after, &table, &key).unwrap(), (Cell::At(cell), ShardId(1)));
-        assert_eq!(place_row(&after, &table, b"bad").unwrap_err().code, rtdb_fold_persisted::errors::PLACEMENT_LOCALITY);
-    }
 
 }

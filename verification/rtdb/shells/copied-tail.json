@@ -2,14 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/multi/replay.rs"
-      ],
-      "require": {
-        "each adopted frame folds at its own version above the head, restricted to home's cells": "for\\s*\\(held,\\s*at,\\s*record\\)\\s*in\\s*frames\\s*\\{\\s*if\\s*prefix\\.rooted\\(held\\)\\s*\\|\\|\\s*at\\.0\\s*<=\\s*prefix\\.transactions\\.head\\(\\)\\.cut\\(\\)\\.basis\\.position\\(\\)\\s*\\{\\s*continue;\\s*\\}[\\s\\S]*?let\\s*retained\\s*=\\s*tx\\.retaining_places_and_routers\\(\\&head,\\s*&rtdb_tx::transact::OwnedBy\\s*\\{\\s*placement:\\s*&placement,\\s*shard:\\s*ShardId::HOME\\s*\\},\\s*rtdb_tx::typed::placer::declared_place\\)\\?;\\s*prefix\\.apply_copied\\(at,\\s*TransactionRecord::Tx\\(retained\\)\\)\\.await\\?;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
@@ -19,53 +11,10 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/own/own_log.rs"
-      ],
-      "require": {
-        "the merge back copies the frames it applies, read from its own log, up to the Place": "let\\s*frames\\s*=\\s*own_tail\\(port\\.log\\(\\)\\.as_ref\\(\\),\\s*shard,\\s*giver_root\\.frontier,\\s*handoff\\.place\\)\\.await\\?;\\s*let\\s*tail\\s*=\\s*copied_within\\(\\&frames,\\s*unpublished\\)\\?;[\\s\\S]*?home_writer\\.apply_tail\\(\\&frames,\\s*Vec::new\\(\\),\\s*handoff\\.place,\\s*\\&handoff\\.places\\)\\.await\\?;[\\s\\S]*?if home\\.restoring_cut\\(\\)\\.is_some\\(\\) \\{[\\s\\S]*?AdoptedTail::Copied\\(copied\\) = tail[\\s\\S]*?home_writer\\.append_lost_merge_adopted\\(home, handoff\\.place, shard, &merge, copied\\)\\.await\\?\\)\\s*\\} else \\{\\s*home_writer\\.append_merge_adopted\\(handoff\\.place,\\s*shard,\\s*&merge,\\s*tail\\)\\.await\\?\\s*\\}\\s*\\};",
-        "the merge ends the giver after its Adopted and appends Stream nil, and disposes of no database: P2′ keeps the giver (SHARD-v2 R60 P1 §4)": "if home\\.restoring_cut\\(\\)\\.is_some\\(\\) \\{[\\s\\S]*?AdoptedTail::Copied\\(copied\\) = tail[\\s\\S]*?home_writer\\.append_lost_merge_adopted\\(home, handoff\\.place, shard, &merge, copied\\)\\.await\\?\\)\\s*\\} else \\{\\s*home_writer\\.append_merge_adopted\\(handoff\\.place,\\s*shard,\\s*&merge,\\s*tail\\)\\.await\\?\\s*\\}\\s*\\};[\\s\\S]*?let\\s*ended\\s*=\\s*retire\\(giver,\\s*home_writer\\)\\?;\\s*change_stream\\(home,\\s*shard,\\s*uuid::Uuid::nil\\(\\),\\s*arm\\)\\.await\\?;\\s*Ok\\(Merged\\s*\\{\\s*handoff,\\s*adopted,\\s*ended\\s*\\}\\)",
-        "a failover takes the own database over before home's fence": "let\\s*log\\s*=\\s*databases\\.take_over\\(database\\)\\.await\\?;[\\s\\S]*?let\\s*epoch\\s*=\\s*home\\.fence\\(shard,\\s*failed_epoch,\\s*None\\)\\.await\\?;",
-        "only a prepared database no Stream names is disposed of": "let\\s*named:\\s*std::collections::BTreeSet<uuid::Uuid>\\s*=\\s*placement\\.own_streams\\(\\)\\.map\\(\\|\\(_,\\s*own\\)\\|\\s*own\\.database\\(\\)\\)\\.collect\\(\\);[\\s\\S]*?for\\s*\\(_,\\s*prepared\\)\\s*in\\s*placement\\.prepared\\(\\)\\s*\\{\\s*let\\s*database\\s*=\\s*prepared\\.database\\(\\);\\s*if\\s*named\\.contains\\(\\&database\\)\\s*\\{\\s*continue;\\s*\\}\\s*match\\s*databases\\.dispose\\(database\\)\\.await\\s*\\{"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/errors.rs"
       ],
       "require": {
         "COPIED_FRAME_AMBIGUOUS is declared rtdb.shard/copied-frame-ambiguous with kind Kind::Incorrect(IncorrectKind::Invalid)": "pub\\s+const\\s+COPIED_FRAME_AMBIGUOUS:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb\\.shard/copied\\-frame\\-ambiguous\",\\s*Kind::Incorrect\\(IncorrectKind::Invalid\\),?\\s*\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/replay.rs"
-      ],
-      "require": {
-        "a copied Adopted folds only the giver frames at or below its Place": "AdoptedTail::Copied\\(copied\\)\\s*=>\\s*\\{\\s*for\\s*bytes\\s*in\\s*copied\\s*\\{\\s*let\\s*\\(held,\\s*record,\\s*sections\\)\\s*=\\s*crate::write::records::decode_copied\\(bytes\\)\\?;\\s*if\\s*held\\s*<=\\s*place\\s*\\{\\s*frames\\.extend\\(adopted_frame\\(held,\\s*\\&record,\\s*\\&sections\\)\\?\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/write/agreement.rs"
-      ],
-      "require": {
-        "a unit test pins that decode_copied inverts copied_frame on records, beacons and sections entries": "#\\[test\\]\\s*fn\\s+a_copied_adopted_frame_round_trips_its_version_record_and_sections\\(\\)\\s*\\{[\\s\\S]*?for\\s*\\(version,\\s*record,\\s*sections\\)\\s*in\\s*frames\\s*\\{\\s*let\\s+bytes\\s*=\\s*copied_frame\\(version,\\s*&record,\\s*&sections\\)\\.unwrap\\(\\);\\s*assert_eq!\\(decode_copied\\(&bytes\\)\\.unwrap\\(\\),\\s*\\(version,\\s*record,\\s*sections\\)\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/write/agreement.rs"
-      ],
-      "require": {
-        "a unit test pins that copied_frame refuses a record with sections and round-trips a Beacon with sections": "assert_eq!\\(copied_frame\\(Version\\(4\\),\\s*&place,\\s*&window\\)\\.unwrap_err\\(\\)\\.code,\\s*rtdb_tx::errors::COPIED_FRAME_AMBIGUOUS\\);[\\s\\S]*?let\\s+bytes\\s*=\\s*copied_frame\\(Version\\(4\\),\\s*&Record::Beacon,\\s*&window\\)\\.unwrap\\(\\);\\s*assert_eq!\\(decode_copied\\(&bytes\\)\\.unwrap\\(\\),\\s*\\(Version\\(4\\),\\s*Record::Beacon,\\s*window\\),"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/write/records.rs"
-      ],
-      "require": {
-        "the placed copied frame opens the complete canonical body after its version": "let\\ \\(version,\\ body\\)\\ =\\ rtdb_tx::log_entry::copied_parts\\(bytes\\)\\?;[\\s\\S]*?ContinuingBody::Extension\\(operation\\)\\ =>\\ \\(PlacedRecord::open_opaque\\(\\&ContinuingRecord::Extension\\(operation\\)\\)\\?,\\ Sections::default\\(\\)\\),[\\s\\S]*?Ok\\(\\(version,\\ record,\\ sections\\)\\)"
       }
     }
   ]

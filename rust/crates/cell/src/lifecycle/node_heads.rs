@@ -142,7 +142,7 @@ impl HeadAuthority for NodeHeads {
             SealOp::PrepareMove { expected_version, to_pool } => {
                 self.seats.require_hold_drained(db).await?;
                 let version = self.parked_version(db, expected_version).await?;
-                self.seats.require_moved_shards(db, version, &to_pool, Arc::clone(&self.pools)).await
+                self.seats.prepare_pool_move(db, version, &to_pool, Arc::clone(&self.pools)).await
             }
             SealOp::Adopt { expected_version, from_pool, next_standing } => {
                 let adopted = self.seats.adopt(db, expected_version, &from_pool, Arc::clone(&self.pools)).await?;
@@ -182,9 +182,6 @@ impl HeadAuthority for NodeHeads {
         self.seats.edit_census_register(db, declaration).await
     }
 
-    async fn restore_shards(&self, db: Db, version: Version, retry_digest: [u8; 32], custody_edep: Option<u64>) -> Result<Option<(u64, rtdb_shard::RestoredShards)>> {
-        self.seats.restore_shards(db, version, retry_digest, custody_edep).await
-    }
 
     async fn restore_points(&self, db: Db) -> Result<RestorePoints> {
         self.seats.restore_points(db).await
