@@ -84,6 +84,12 @@ struct InputSegment {
     redaction_input: crate::job::RedactionInput,
 }
 
+impl InputSegment {
+    fn positioned(&self) -> bool {
+        self.data.reader.schema().index_of(rtdb_format::event::EVENT_POSITION_FIELD).is_ok()
+    }
+}
+
 struct InputMetadata {
     file: MetadataFile,
     _reservation: Arc<MemoryReservation>,
@@ -586,18 +592,15 @@ impl SegmentCompactor {
         if inputs.iter().any(|input| input.data.reader.schema().index_of(rtdb_format::event::ENTITY_KEY_FIELD).is_ok()) {
             return Err(crate::invalid("Compaction input carries the retired owned event layout"));
         }
-        let include_positions = inputs.iter().any(|input| input.data.reader.schema().index_of(rtdb_format::event::EVENT_POSITION_FIELD).is_ok());
-        if include_positions && inputs.iter().any(|input| input.data.reader.schema().index_of(rtdb_format::event::EVENT_POSITION_FIELD).is_err()) {
-            return Err(crate::invalid("Positioned history cannot mix with unpositioned primary pages"));
-        }
+        let tasks = planner::plan(&metadata, &job.part)?;
+        drop(metadata);
+        let include_positions = self.require_position_layout(job, &mut inputs, &tasks, cancellation)?;
         let redacted_leg = inputs.iter().any(|input| {
             let schema = input.data.reader.schema();
             let Ok(op) = schema.field_with_name("op") else { return false };
             matches!(op.data_type(), DataType::Union(legs, _) if legs.iter().any(|(_, leg)| leg.name() == "redacted"))
         });
         let put = merged_put_schema(&inputs)?.map(Arc::new);
-        let tasks = planner::plan(&metadata, &job.part)?;
-        drop(metadata);
         let mut sources: Vec<_> = (0..inputs.len()).collect();
         sources.sort_by(|&left, &right| inputs[left].key.scan_precedence().cmp(&inputs[right].key.scan_precedence()));
         let mut source_precedence = vec![0; inputs.len()];
@@ -639,6 +642,27 @@ impl SegmentCompactor {
                 result => return result,
             }
         }
+    }
+
+    fn require_position_layout(
+        &self, job: &CompactionJob, inputs: &mut [InputSegment], tasks: &[planner::Task], cancellation: &CancellationToken,
+    ) -> Result<bool> {
+        let positioned = inputs.iter().any(InputSegment::positioned);
+        if !positioned || inputs.iter().all(InputSegment::positioned) { return Ok(positioned); }
+        // A mixed layout still refuses. Identify a closed legacy assertion before returning the layout error.
+        if job.mask.as_ref().is_some_and(|mask| mask.has_closed_units()) {
+            for task in tasks {
+                let path = if job.part.len() > task.path.len() { &job.part } else { &task.path };
+                for page in &task.pages {
+                    if cancellation.is_cancelled() { return Err(crate::closed()); }
+                    let input = &mut inputs[page.segment];
+                    if !input.positioned() {
+                        self.masked_page(job, input, page.page, path, &mut Vec::new())?;
+                    }
+                }
+            }
+        }
+        Err(crate::invalid("Positioned history cannot mix with unpositioned primary pages"))
     }
 
     fn masked_page(
@@ -1062,7 +1086,7 @@ mod tests {
     #[tokio::test]
     async fn a_closed_legacy_assertion_refuses_its_input_before_publication() -> Result<()> {
         use rtdb_fold_core::erasure::LineageErasures;
-        use rtdb_value::{coord::Version, error::{Anomaly, IncorrectKind}, unit_digest::UnitDigest};
+        use rtdb_value::{coord::Version, error::{Anomaly, IncorrectKind}, position::TxId, time::EventPosition, unit_digest::UnitDigest};
 
         let memory = MemoryBudget::new(8 << 20);
         let compactor = SegmentCompactor::new(
@@ -1077,7 +1101,7 @@ mod tests {
             commit_position: 0, valid_time: Interval::from_micros(20, 30)?, recency: None,
             operation: StoredOperation::Put(StructFields::from([(UNITS_COLUMN.into(), units)])),
         };
-        let batch = build_event_batch(&[event], Some(fields.clone()), None)?;
+        let batch = build_event_batch(std::slice::from_ref(&event), Some(fields.clone()), None)?;
         let bytes: Arc<[u8]> = rtdb_format::ipc::write_file(batch.schema_ref(), std::slice::from_ref(&batch))?.into();
         let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: ArrowFile::open(bytes, None)? };
         let input = redaction_input();
@@ -1094,7 +1118,7 @@ mod tests {
             absorbs_erase: None, horizon: None, certifies_pruning: false, mask: Some(Arc::new(mask)), purge: Some(Timestamp(30)),
         };
         let schema = OutputSchema {
-            put: Some(Arc::new(fields)), iid_encoding: None, recency: false,
+            put: Some(Arc::new(fields.clone())), iid_encoding: None, recency: false,
             include_origins: false, include_positions: false, redacted_leg: false,
         }.with_unit_redaction(&job);
         let initial = MergeOutput::pending(spill_region(u64::MAX), None, &[], schema);
@@ -1103,6 +1127,15 @@ mod tests {
         assert_eq!(refused.kind, Kind::Incorrect(IncorrectKind::UnidentifiedRedaction));
         let carried: Anomaly = serde_json::from_slice(&serde_json::to_vec(&refused).unwrap()).unwrap();
         assert_eq!(crate::job::RedactionInput::refused(&carried), Some(input));
+
+        let positioned = StoredEvent { position: Some(EventPosition { transaction: TxId(4), ordinal: 1 }), ..event };
+        let batch = build_event_batch(&[positioned], Some(fields), None)?;
+        let bytes: Arc<[u8]> = rtdb_format::ipc::write_file(batch.schema_ref(), std::slice::from_ref(&batch))?.into();
+        let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: ArrowFile::open(bytes, None)? };
+        let [legacy] = inputs;
+        let mut mixed = [legacy, InputSegment { data, key: TrieKey::l0(Version(4))?, cap: None, owned: None, redaction_input: input }];
+        let refused = compactor.require_position_layout(&job, &mut mixed, &plan.tasks, &CancellationToken::new()).unwrap_err();
+        assert_eq!(crate::job::RedactionInput::refused(&refused), Some(input));
         Ok(())
     }
 

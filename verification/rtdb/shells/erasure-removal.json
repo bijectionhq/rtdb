@@ -185,7 +185,7 @@
       "require": {
         "each database is evaluated against its own standing (K11)": "let database = standing_database\\(db_id, root, &catalog, self\\.head_codec\\)\\?;\\s*let witnessed = time\\.witnessed_lower\\(database\\)\\.await;[\\s\\S]*?\\(hits, Some\\(\\(database, registry\\.of\\(database\\), witnessed\\)\\)\\)",
         "the throttle is judged by the earliest-deadline-first projection of the rewrites owed (K11)": "witnessed\\.map\\(\\|now\\| behind\\.evaluate\\(!blocked && hits\\.finish_within\\(now, policy\\)\\)\\)",
-        "only a reprioritized removal withholds the database's other jobs (K11)": "if behind\\.reprioritized\\(\\) && runnable\\.iter\\(\\)\\.any\\(\\|job\\| job\\.purge_deadline\\(\\)\\.is_some\\(\\)\\) \\{\\s*runnable\\.retain\\(\\|job\\| job\\.purge_deadline\\(\\)\\.is_some\\(\\)\\);",
+        "only a reprioritized removal withholds the database's other jobs (K11)": "if behind\\.reprioritized\\(\\) && runnable\\.iter\\(\\)\\.any\\(\\|job\\| job\\.purge_deadline\\(\\)\\.is_some\\(\\)\\) \\{\\s*runnable\\.retain\\(\\|job\\| job\\.purge_deadline\\(\\)\\.is_some\\(\\)\\);[\\s\\S]*?runnable\\.into_iter\\(\\)\\s*\\.filter\\(\\|job\\| includes\\(job\\)\\)",
         "a planning round evaluates the removal once, and a pruning round never does (K11)": "self\\.plan_compactions\\(db_id,\\ root,\\ \\|job\\|\\ job\\.certifies_pruning,\\ false\\)\\.await"
       }
     },
@@ -371,7 +371,7 @@
         "rust/crates/maintenance/src/jobs/domain.rs"
       ],
       "require": {
-        "a parked input is excluded while its due rewrite still counts toward the deadline": "parked\\.contains\\(&\\(db_id, root\\.owner\\(\\), \\*input\\)\\)[\\s\\S]*?blocked_due \\+= usize::from\\(job\\.purge_deadline\\(\\)\\.is_some\\(\\) \\|\\| hits\\.get\\(&input\\.name\\(\\)\\)\\.is_some\\(\\)\\);\\s*\\} else if includes\\(job\\) \\{\\s*runnable\\.push\\(job\\);[\\s\\S]*?judge_standing\\(&behind, &hits, witnessed, self\\.removal\\.purge\\.policy\\(\\), blocked_due != 0\\)",
+        "a parked input is excluded while its due rewrite still counts toward the deadline": "parked\\.contains\\(&\\(db_id, root\\.owner\\(\\), \\*input\\)\\)[\\s\\S]*?blocked_due \\+= usize::from\\(job\\.purge_deadline\\(\\)\\.is_some\\(\\) \\|\\| hits\\.get\\(&input\\.name\\(\\)\\)\\.is_some\\(\\)\\);\\s*\\} else \\{\\s*runnable\\.push\\(job\\);[\\s\\S]*?judge_standing\\(&behind, &hits, witnessed, self\\.removal\\.purge\\.policy\\(\\), blocked_due != 0\\)",
         "a witnessed deadline cannot project completion for a parked rewrite": "witnessed\\.map\\(\\|now\\| behind\\.evaluate\\(!blocked && hits\\.finish_within\\(now, policy\\)\\)\\)"
       }
     },
@@ -381,6 +381,14 @@
       ],
       "require": {
         "a worker refusal parks its exact input while other requests continue": "if let Some\\(input\\) = crate::job::RedactionInput::refused\\(&error\\) \\{\\s*self\\.jobs\\.park_redaction\\(Uuid::from_bytes\\(request\\.database_id\\), request\\.root, input, &error\\);\\s*refused\\.get_or_insert\\(error\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/maintenance/src/merge.rs"
+      ],
+      "require": {
+        "mixed-position history still refuses after checking legacy pages for closed redactions": "let include_positions = self\\.require_position_layout\\(job, &mut inputs, &tasks, cancellation\\)\\?;[\\s\\S]*?if !positioned \\|\\| inputs\\.iter\\(\\)\\.all\\(InputSegment::positioned\\) \\{ return Ok\\(positioned\\); \\}[\\s\\S]*?job\\.mask\\.as_ref\\(\\)\\.is_some_and\\(\\|mask\\| mask\\.has_closed_units\\(\\)\\)[\\s\\S]*?if !input\\.positioned\\(\\) \\{\\s*self\\.masked_page\\(job, input, page\\.page, path, &mut Vec::new\\(\\)\\)\\?;[\\s\\S]*?Err\\(crate::invalid\\(\\\"Positioned history cannot mix with unpositioned primary pages\\\"\\)\\)"
       }
     }
   ]

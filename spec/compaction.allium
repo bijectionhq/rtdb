@@ -5,6 +5,7 @@
 -- Unavailable workers are skipped, other errors are returned, and a domain with no workers builds locally.
 -- Compaction subsystem: job selection over Rust available_jobs and answer-preserving bitemporal merge.
 -- A closed assertion in a legacy input with neither position nor authenticated origin refuses with Incorrect(UnidentifiedRedaction) before publication.
+-- A mixed-position merge still refuses incompatible layouts, after checking the relevant unpositioned pages for an unidentified redaction when a unit closure applies.
 -- The input stays live under the read mask, and the planner parks jobs for those same input bytes in that catalog while it continues independent jobs.
 -- A parked rewrite still counts as outstanding physical removal at the keeper-witnessed deadline evaluation.
 

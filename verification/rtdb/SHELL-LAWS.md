@@ -543,6 +543,7 @@ Their runtime and proof verification is recorded in `VERIFY-DEBT.md`.
 | Redaction keeps authenticated identity or refuses the source before encoding any replacement row. | NEW | `held-image-erasure` and `erasure-removal` bind the position and origin check inside the shared mask consumer. |
 | A definite worker refusal parks its exact source and its due rewrite remains in the keeper-witnessed deadline report. | NEW | `erasure-removal` binds dispatch and planning separately and checks that parked work cannot project timely completion. |
 | The deadline throttle evaluates each owner with the same keeper witness and retains erasure-first ordering. | MOVED | `erasure-removal` follows standing into the planner that also excludes parked work. |
+| Mixed-position layout still refuses, with the input-specific redaction refusal available before that layout decision. | NEW | `erasure-removal` binds the ordinary page mask for the selected legacy pages and retains the mixed-layout check. |
 
 ## D21 post-review attachment column reservation
 

@@ -320,7 +320,7 @@ impl DomainJobs {
                 {
                     if !evaluate && includes(job) { return Err(input.refusal()); }
                     blocked_due += usize::from(job.purge_deadline().is_some() || hits.get(&input.name()).is_some());
-                } else if includes(job) {
+                } else {
                     runnable.push(job);
                 }
             }
@@ -341,6 +341,7 @@ impl DomainJobs {
             }
         }
         Ok(runnable.into_iter()
+            .filter(|job| includes(job))
             .map(|job| JobRequest::compaction(*db_id.as_bytes(), root, ledger.clone(), job)).collect())
     }
 
