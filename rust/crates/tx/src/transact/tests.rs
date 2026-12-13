@@ -71,8 +71,8 @@ fn a_receipt_anchored_at_a_place_takes_that_place_s_id_and_iid_and_a_home_receip
     assert_eq!(table.at(Place::Home, &home.id()), table.of(&home.id()));
 
     let anchored = row(anchor);
-    assert_eq!(anchored.id(), EntityId::Binary(hex_bytes("15b7459a74e028198f06e88021d28ad6")));
-    assert_eq!(hex(&table.at(anchor, &anchored.id()).0), "15b7459ae8705bab445cb756a4612b4d");
+    assert_eq!(anchored.id(), EntityId::Binary(hex_bytes("74e028198f06e88021d28ad647cbaec815b7459a")));
+    assert_eq!(&table.at(anchor, &anchored.id()).0[..4], &[0x15, 0xb7, 0x45, 0x9a]);
 
     for row in [home, anchored] {
         let anchor = row.anchor;

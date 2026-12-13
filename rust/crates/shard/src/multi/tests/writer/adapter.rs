@@ -222,6 +222,50 @@ async fn a_receipt_decided_before_the_first_place_retries_at_its_recorded_anchor
     assert_eq!(retry.key, first.key);
 }
 
+#[tokio::test]
+async fn a_placed_receipt_replays_after_its_anchor_range_splits_away() {
+    use crate::multi::sharded::submission::{AdapterOrder, shard_adapter};
+    use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+    use rtdb_typed::model::PlaceBy;
+    use rtdb_tx::transact::GuardedWrite;
+    use rtdb_value::id::Place;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    let mut definition = adapter_definition();
+    definition.place_by = Some(PlaceBy::place());
+    let definition = submission(&cell, &writer, 1, vec![], vec![adapter::Mutation::Define(definition)]);
+    assert!(matches!(submit(&mut writer, epoch, definition).await.adapter, Some(Evidence::Applied { .. })));
+
+    let write = submission(&cell, &writer, 2, vec![], vec![put_value(b"k", b"one")]);
+    let head = writer.head();
+    let reach = rtdb_tx::typed::spread::reach(head.snapshot(), &write);
+    let Some(Place::At(prefix)) = reach.anchor(head.meta.placed_decide()) else { panic!("a placed row has an anchor"); };
+    let other = u32::from_be_bytes(prefix) ^ 1;
+    let range = |start: u32| PlaceRange::Prefixes { start: start.to_be_bytes(), end: start.checked_add(1).map(u32::to_be_bytes) };
+    ShardPlane::default().start_fixture(&mut writer, std::num::NonZeroU32::new(4).unwrap()).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), vec![range(other)], None).await.unwrap();
+    let epoch = writer.sharded().unwrap().home().home_epoch().0;
+    let request = GuardedWrite::adapter_admitted(PRINCIPAL, write.clone(), DecisionVisibility::unrestricted());
+    let AdapterOrder::Fresh(decision) = shard_adapter(&writer, epoch, request, None).await.unwrap() else {
+        panic!("this retry key has no prior use");
+    };
+    assert_eq!(decision.transact().anchor, Place::At(prefix));
+    let first = writer.sharded_or_refuse().unwrap().transact(decision.transact()).await.unwrap();
+    assert!(matches!(first.adapter, Some(Evidence::Applied { .. })));
+    assert!(!first.replayed);
+
+    writer.split_shard(ShardId::HOME, ShardId(2), vec![range(u32::from_be_bytes(prefix))], None).await.unwrap();
+    assert_eq!(writer.sharded().unwrap().placement().owner(Place::At(prefix).anchor_cell()).shard, ShardId(2));
+    let pipeline = rtdb_writer::WriterHandle::fixture(writer);
+    let (retry, _) = pipeline.adapter_submit(epoch, PRINCIPAL, write, adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+    assert!(retry.replayed);
+    assert_eq!(retry.basis, first.basis);
+    assert_eq!(retry.key, first.key);
+}
+
 /// At N = 2 a granted write's expiry is judged on the keepers' witnessed upper bound, never on a wall clock. A grant
 /// whose expiry the witnessed interval may already have reached is refused, even while the wall clock stands before it.
 /// A grant is never honoured at or past its expiry.

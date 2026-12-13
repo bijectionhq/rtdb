@@ -45,7 +45,7 @@ impl BoundedCatalog {
         let blocks = rtdb_typed::bound::bound_blocks_table().table.table_ref();
         for table in &tables {
             if self.retirement(table).is_some() { continue; }
-            let moved = if next.schema.placement(table).is_home() { CellMask::default() } else { moved.clone() };
+            let table_moved = if next.schema.placement(table).is_home() { CellMask::default() } else { moved.clone() };
             let given = match giver.tables.get(table) {
                 Some(slot) if slot.scalars.retired.is_none() => Some(giver.tables.table_cat(table, &giver.store, &giver.cache)?),
                 _ => None,
@@ -54,8 +54,10 @@ impl BoundedCatalog {
             let given = given.as_ref().map(|given| (given, giver.root.database_id));
             let cat = if *table == blocks {
                 own.compose_merge_blocks(at, place, self.root.database_id, given)
+            } else if *table == rtdb_fold_core::temporal::time_map::receipts_table() {
+                own.compose_merge_receipts(at, place, self.root.database_id, &moved, given)
             } else {
-                own.compose_merge(at, place, self.root.database_id, &moved, given)
+                own.compose_merge(at, place, self.root.database_id, &table_moved, given)
             };
             if cat == own { continue; }
             next.tables.put_table(table, cat, &mut next.root, &next.store, &next.cache);

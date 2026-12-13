@@ -137,19 +137,22 @@ async fn retained_adapter_receipt(core: &WriterCore, request: &GuardedWrite) -> 
 
     // Every receipt decided before the first Place is at the unchanged Home identity.
     let home = reads.fresh(&BTreeSet::from([ShardId::HOME]), None).await?;
-    for owner in &home.heads {
-        if let Some(receipt) = receipt_at(core, &owner.head, request, Place::Home).await? {
-            return Ok(Some(receipt));
-        }
+    let home_head = &home.heads.iter().find(|owner| owner.shard == ShardId::HOME)
+        .ok_or_else(|| crate::owner::reads::fresh::not_running(ShardId::HOME))?.head;
+    if let Some(receipt) = receipt_at(core, home_head, request, Place::Home).await? {
+        return Ok(Some(receipt));
     }
 
     if reads.placement.mark_fold_state().placed_from() == 0 {
         return Ok(None);
     }
 
-    // Only the recorded receipt identity supplies the anchor for a placed decision.
-    // The map identifies which authenticated reader currently keeps that identity.
+    // A placed retry uses the receipt's stored key. Until a merge composes,
+    // Home's pending masks leave the moved cells in the giver's custody.
+    let pending = home_head.catalog().pending_merges();
     let owners = reads.placement.shards().filter(|shard| !reads.placement.ranges_of(*shard).is_empty())
+        .chain(reads.placement.merged_streams().filter(|(_, merge)| pending.contains_key(&Version(merge.place())))
+            .map(|(_, merge)| merge.shard()))
         .chain([ShardId::HOME]).collect();
     let fresh = reads.fresh(&owners, Some(home.version)).await?;
     let buffers = core.buffers();
@@ -158,7 +161,7 @@ async fn retained_adapter_receipt(core: &WriterCore, request: &GuardedWrite) -> 
         let mut admission = Admission::read(&core.options().memory)?;
         let anchors = stored_receipt_anchors(&owner.head, &buffers, namespace, &request.key, owner.head.cut(), &mut admission).await?;
         for anchor in anchors {
-            if reads.placement.owner(anchor.anchor_cell()).shard != owner.shard {
+            if receipt_holder(&reads.placement, pending, anchor)? != owner.shard {
                 continue;
             }
             if let Some(receipt) = receipt_at(core, &owner.head, request, anchor).await? {
@@ -170,6 +173,18 @@ async fn retained_adapter_receipt(core: &WriterCore, request: &GuardedWrite) -> 
         }
     }
     Ok(found)
+}
+
+fn receipt_holder(
+    placement: &crate::shard_placement::ShardPlacement,
+    pending: &BTreeMap<Version, rtdb_value::cell::CellMask>,
+    anchor: Place,
+) -> Result<ShardId> {
+    let cell = anchor.anchor_cell();
+    if let Some((at, _)) = pending.iter().rev().find(|(_, moved)| moved.holds(cell)) {
+        return Ok(placement.owner_at(cell, at.0 - 1)?.shard);
+    }
+    Ok(placement.owner(cell).shard)
 }
 
 async fn receipt_at(core: &WriterCore, head: &HeadState, request: &GuardedWrite, anchor: Place) -> Result<Option<Receipt>> {

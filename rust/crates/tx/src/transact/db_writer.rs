@@ -1264,7 +1264,7 @@ fn renewed_tables(before: &DbHead, metadata: &super::Metadata) -> BTreeSet<Table
 }
 
 /// One `rtdb$receipts` row: its `_id` is `hash(namespace ‖ key)`, so a lookup is a point read. A row anchored at a
-/// place has `place ‖ hash(namespace ‖ key)[..12]` as its `_id` and is keyed at that place (SHARD-v1 §11 F8).
+/// place has `hash(namespace ‖ key) ‖ place` as its `_id` and is keyed at that place.
 #[derive(Clone)]
 pub(crate) struct ReceiptRow {
     pub(crate) namespace: Option<[u8; 32]>,

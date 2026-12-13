@@ -69,25 +69,32 @@ pub fn receipt_id(namespace: Option<[u8; 32]>, key: &[u8]) -> EntityId {
     EntityId::Binary(hash.finalize()[..16].to_vec())
 }
 
-/// The `_id` of a receipt's row anchored at `anchor` (SHARD-v1 §11 F8): at `Home` it is [`receipt_id`] unchanged, and
-/// at a place it is that place's 4 bytes followed by the first 12 bytes of the home id, so the row's iid lies in the
-/// place's key range like any row placed there.
+/// Home keeps its original retry identity. A placed identity appends its recorded
+/// anchor to that same digest so every possible anchor is covered by one key seek.
 pub fn anchored_receipt_id(anchor: Place, namespace: Option<[u8; 32]>, key: &[u8]) -> EntityId {
     let home = receipt_id(namespace, key);
     match (anchor, home) {
-        (Place::At(place), EntityId::Binary(digest)) => EntityId::Binary([place.as_slice(), &digest[..12]].concat()),
+        (Place::At(place), EntityId::Binary(mut digest)) => {
+            digest.extend_from_slice(&place);
+            EntityId::Binary(digest)
+        }
         (_, home) => home,
     }
 }
 
-/// The anchor a receipt row's `_id` names: `Home` where it is the home id of `(namespace, key)`, a place where its last
-/// 12 bytes are the home id's first 12; `None` for any other `_id`.
+/// The retry key's non-empty prefix range over the ordered receipt identities.
+pub fn receipt_key_range(namespace: Option<[u8; 32]>, key: &[u8]) -> rtdb_value::index_key::KeyRange {
+    let EntityId::Binary(digest) = receipt_id(namespace, key) else { unreachable!() };
+    rtdb_value::index_key::prefix_range(digest)
+}
+
+/// The anchor recorded in the receipt identity for exactly this namespace and retry key.
 pub fn receipt_anchor(id: &EntityId, namespace: Option<[u8; 32]>, key: &[u8]) -> Option<Place> {
-    let home = receipt_id(namespace, key);
-    if *id == home { return Some(Place::Home); }
-    let (EntityId::Binary(bytes), EntityId::Binary(digest)) = (id, home) else { return None; };
-    let (place, rest) = bytes.split_first_chunk::<4>()?;
-    (rest.len() == 12 && *rest == digest[..12]).then_some(Place::At(*place))
+    let (EntityId::Binary(bytes), EntityId::Binary(digest)) = (id, receipt_id(namespace, key)) else { return None; };
+    match bytes.strip_prefix(digest.as_slice())? {
+        [] => Some(Place::Home),
+        place => <[u8; 4]>::try_from(place).ok().map(Place::At),
+    }
 }
 
 /// Where the system time of a cut comes from.

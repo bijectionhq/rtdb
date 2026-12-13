@@ -440,6 +440,13 @@ impl TableCat {
         self.compose_merge_share(at, place, own, &CellMask::default(), &CellMask::all(), giver)
     }
 
+    /// Carries the moved receipt cells while preserving Home's retry-key rows.
+    pub(super) fn compose_merge_receipts(
+        &self, at: Version, place: Version, own: SpaceId, moved: &CellMask, giver: Option<(&TableCat, SpaceId)>,
+    ) -> Self {
+        self.compose_merge_share(at, place, own, &CellMask::default(), moved, giver)
+    }
+
     fn compose_merge_share(&self, at: Version, place: Version, own: SpaceId, replaced: &CellMask, received: &CellMask, giver: Option<(&TableCat, SpaceId)>) -> Self {
         if self.retired.is_some() || received.is_empty() { return self.clone(); }
         let mut next = self.clone();

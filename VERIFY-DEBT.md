@@ -6178,3 +6178,12 @@ Implementation only under owner items 31 and 33. The following commands and reca
 ## Head and record post-review share fold
 
 - RF-1. Run `cargo test --locked -p rtdb-shard --lib a_shard_stream_folds_a_cross_shard_share_at_its_version_and_nothing_else_of_the_protocol`, `cargo test --locked -p rtdb-tx --lib r123_xact_cover_folds_at_the_logical_cut_on_coordinator_and_terminal_replay`, and the placed deadline transfer and retained replay regressions.
+
+## Head and record post-review receipt lookup
+
+- HR-1. Run `cargo test --locked -p rtdb-shard --lib a_placed_receipt_replays_after_its_anchor_range_splits_away`, `cargo test --locked -p rtdb-shard --lib a_receipt_decided_before_the_first_place_retries_at_its_recorded_anchor`, `cargo test --locked -p rtdb-tx --lib a_receipt_anchored_at_a_place_takes_that_place_s_id_and_iid_and_a_home_receipt_keeps_its_own`, and the GiveBack and adopted-tail regressions.
+  Qualify the live and flushed retry-key seek at a populated cut and during pending merge-back.
+  The split fixture uses two successive splits and dispatches its initial placed decision through the local shard writer.
+- head-rec judgement. The placed receipt identity uses the complete existing Home digest followed by its anchor.
+  Home identities and persisted encoding are unchanged.
+  The placed row encoding cuts over once, with the receipt row supplying the anchor.

@@ -34,9 +34,9 @@
         "rust/crates/fold-core/src/temporal/time_map.rs"
       ],
       "require": {
-        "an anchored receipt id is the home id at Home and the place and the home id's first 12 bytes at a place": "let\\s+home\\s+=\\s+receipt_id\\(namespace,\\s+key\\);\\s*match\\s+\\(anchor,\\s+home\\)\\s+\\{\\s*\\(Place::At\\(place\\),\\s+EntityId::Binary\\(digest\\)\\)\\s+=>\\s+EntityId::Binary\\(\\[place\\.as_slice\\(\\),\\s+\\&digest\\[\\.\\.12\\]\\]\\.concat\\(\\)\\),\\s+\\(_,\\s+home\\)\\s+=>\\s+home,",
-        "receipt_anchor reads Home from the home id and a place from a 16-byte id ending in the home id's first 12 bytes": "if\\s+\\*id\\s+==\\s+home\\s+\\{\\s+return\\s+Some\\(Place::Home\\);\\s+\\}\\s*let\\s+\\(EntityId::Binary\\(bytes\\),\\s+EntityId::Binary\\(digest\\)\\)\\s+=\\s+\\(id,\\s+home\\)\\s+else\\s+\\{\\s+return\\s+None;\\s+\\};\\s*let\\s+\\(place,\\s+rest\\)\\s+=\\s+bytes\\.split_first_chunk::<4>\\(\\)\\?;\\s*\\(rest\\.len\\(\\)\\s+==\\s+12\\s+\\&\\&\\s+\\*rest\\s+==\\s+digest\\[\\.\\.12\\]\\)\\.then_some\\(Place::At\\(\\*place\\)\\)",
-        "the home receipt id is a 16-byte digest": "EntityId::Binary\\(hash\\.finalize\\(\\)\\[\\.\\.16\\]\\.to_vec\\(\\)\\)"
+        "the home receipt id is a 16-byte digest": "EntityId::Binary\\(hash\\.finalize\\(\\)\\[\\.\\.16\\]\\.to_vec\\(\\)\\)",
+        "a placed receipt appends its recorded anchor to the unchanged Home digest": "match \\(anchor, home\\) \\{\\s*\\(Place::At\\(place\\), EntityId::Binary\\(mut digest\\)\\) => \\{\\s*digest\\.extend_from_slice\\(&place\\);\\s*EntityId::Binary\\(digest\\)\\s*\\}\\s*\\(_, home\\) => home,",
+        "receipt_anchor requires the exact digest and reads its suffix as the recorded anchor": "match bytes\\.strip_prefix\\(digest\\.as_slice\\(\\)\\)\\? \\{\\s*\\[\\] => Some\\(Place::Home\\),\\s*place => <\\[u8; 4\\]>::try_from\\(place\\)\\.ok\\(\\)\\.map\\(Place::At\\),"
       }
     },
     {
@@ -137,7 +137,8 @@
       ],
       "require": {
         "typed retries answer retained receipts before fresh placement (receipt anchor ruling)": "fn shard_adapter\\([^)]*\\)\\s*->\\s*Result<AdapterOrder>\\s*\\{\\s*if let Some\\(receipt\\) = retained_adapter_receipt\\(core, &transact\\)\\.await\\? \\{\\s*return Ok\\(AdapterOrder::Retained\\(receipt\\)\\);\\s*\\}\\s*match &grant \\{[\\s\\S]*?let transact = anchor_typed\\(core, transact\\)\\?;",
-        "pre-Place decisions keep their Home receipt and placed retries search stored identities (receipt anchor ruling)": "if let Some\\(receipt\\) = receipt_at\\(core, &owner\\.head, request, Place::Home\\)\\.await\\? \\{\\s*return Ok\\(Some\\(receipt\\)\\);\\s*\\}[\\s\\S]*?let anchors = stored_receipt_anchors\\(&owner\\.head, &buffers, namespace, &request\\.key, owner\\.head\\.cut\\(\\), &mut admission\\)\\.await\\?;[\\s\\S]*?receipt_at\\(core, &owner\\.head, request, anchor\\)"
+        "pre-Place decisions keep their Home receipt and placed retries search stored identities (receipt anchor ruling)": "if let Some\\(receipt\\) = receipt_at\\(core, home_head, request, Place::Home\\)\\.await\\? \\{\\s*return Ok\\(Some\\(receipt\\)\\);\\s*\\}[\\s\\S]*?let anchors = stored_receipt_anchors\\(&owner\\.head, &buffers, namespace, &request\\.key, owner\\.head\\.cut\\(\\), &mut admission\\)\\.await\\?;[\\s\\S]*?receipt_at\\(core, &owner\\.head, request, anchor\\)",
+        "a pending merge reads the retained anchor from its giver until composition": "if receipt_holder\\(&reads\\.placement, pending, anchor\\)\\? != owner\\.shard \\{\\s*continue;\\s*\\}[\\s\\S]*?pending\\.iter\\(\\)\\.rev\\(\\)\\.find\\(\\|\\(_, moved\\)\\| moved\\.holds\\(cell\\)\\) \\{\\s*return Ok\\(placement\\.owner_at\\(cell, at\\.0 - 1\\)\\?\\.shard\\);"
       }
     },
     {
@@ -202,6 +203,17 @@
       ],
       "require": {
         "the legacy owner and selected reader use the same anchored receipt lookup": "let query = rtdb_writer::runtime::AnchoredReceipt \\{ key, namespace, anchor, wanted \\};\\s*crate::write::receipt::owner_receipt\\(shard, reads\\.readers\\.get\\(&shard\\), query,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/persisted/read_set.rs"
+      ],
+      "require": {
+        "a placed retry seeks only its digest range in the receipt rows": "fn stored_receipt_anchors\\([\\s\\S]*?let \\(lo, hi\\) = time_map::receipt_key_range\\(namespace, key\\);\\s*let lookup = ReadKey::Seek \\{ table: table\\.clone\\(\\), lo: lo\\.clone\\(\\), hi: hi\\.clone\\(\\) \\};\\s*let reads = prefetch\\(head, storage, &BTreeSet::from\\(\\[lookup\\]\\), at, admission\\)\\.await\\?;"
+      },
+      "forbid": {
+        "a placed retry never visits every receipt": "(?s)fn stored_receipt_anchors\\((?:(?!\\n\\}).)*EventSelection::Span\\(Iid::MIN, Iid::MAX\\)"
       }
     }
   ]

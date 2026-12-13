@@ -38,7 +38,7 @@ pub struct LiveTable {
     located: LocatedLeaves,
 }
 
-/// Ordered nominations of binary entity identities held by a live typed table.
+/// Ordered nominations of binary entity identities held by a live table.
 /// The immutable directory shares its prefix between versions of the live relation.
 #[derive(Clone, Debug, Default)]
 struct BinaryKeys {
@@ -49,7 +49,8 @@ struct BinaryKeys {
 impl BinaryKeys {
     fn for_table(table: &TableRef) -> Option<Self> {
         let name = table.table.strip_suffix("$units").unwrap_or(&table.table);
-        rtdb_typed::model::typed_table(&table.schema, name).then(Self::default)
+        (rtdb_typed::model::typed_table(&table.schema, name)
+            || *table == rtdb_fold_core::temporal::time_map::receipts_table()).then(Self::default)
     }
 
     fn append(&mut self, batch: &IndexBatch) -> Result<bool> {

@@ -795,35 +795,19 @@ fn bring_forward_range(
 
 fn miss() -> Anomaly { Anomaly::from_code(crate::errors::READ_SET_MISS, "The resolve read a key its read set does not hold") }
 
-/// Locates a retained receipt by its exact key using the anchor in its persisted row identity.
+/// Locates retained placed identities in the ordered range of this retry key.
 pub async fn stored_receipt_anchors(
     head: &impl ReadBasis, storage: &Arc<BufferPool>, namespace: Option<[u8; 32]>, key: &[u8],
     at: Cut, admission: &mut Admission,
 ) -> Result<BTreeSet<rtdb_value::id::Place>> {
-    head.check_not_undone(at.basis.position())?;
     let table = receipts_table();
-    let missing = head.unresident(std::iter::once(&table));
-    let resident;
-    let head = if missing.is_empty() { head } else {
-        resident = head.make_resident(&missing).await?;
-        &resident
-    };
-    let memory = Arc::clone(admission.reservation_mut().budget());
-    let reader = Reader::new(head, storage, at, memory)?;
-    let columns = ["_id".to_owned()];
-    let mut anchors = BTreeSet::new();
-    let mut charge = Charge { admission, bytes: 0 };
-    reader.visit_selected(&table, EventSelection::Span(Iid::MIN, Iid::MAX), Some(&columns), &mut |event| {
-        if let StoredOperation::Put(cells) = &event.operation
-            && let Some(Value::Binary(id)) = cells.get("_id")
-            && let Some(anchor) = time_map::receipt_anchor(&EntityId::Binary(id.clone()), namespace, key)
-            && anchors.insert(anchor)
-        {
-            charge.hold(std::mem::size_of::<rtdb_value::id::Place>())?;
-        }
-        Ok(())
-    }).await?;
-    Ok(anchors)
+    let (lo, hi) = time_map::receipt_key_range(namespace, key);
+    let lookup = ReadKey::Seek { table: table.clone(), lo: lo.clone(), hi: hi.clone() };
+    let reads = prefetch(head, storage, &BTreeSet::from([lookup]), at, admission).await?;
+    Ok(reads.seek(&table, &lo, &hi)?.iter().filter_map(|(id, _)| {
+        let anchor = time_map::receipt_anchor(&EntityId::Binary(id.clone()), namespace, key)?;
+        (anchor != rtdb_value::id::Place::Home).then_some(anchor)
+    }).collect())
 }
 
 /// Fetches `keys` at `at`, charging every retained event to `admission`.
