@@ -2930,6 +2930,9 @@ mod waiting_tests {
         assert!(receipt.erasure.is_some());
         assert_eq!(writer.state().head.0, previous.0 + 1);
         assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
+        drop(writer);
+        let mut writer = cell.writer(DATABASE, 3).await;
+        let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None };
         let release = writer.abandon_publication(admission, &publication(3), erased.manifest).await.unwrap_err();
         assert!(matches!(release.kind, Kind::Conflict(ConflictKind::StagedErased { position, released_bytes: Some(bytes) })
             if position == receipt.basis.position() && bytes > 0));

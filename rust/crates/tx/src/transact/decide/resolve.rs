@@ -29,7 +29,8 @@ pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<(
         || tx.receipt_namespace != Some(resolution_namespace())
         || tx.adapter_frame.is_some()
         || tx.admitted_at > tx.receipt.system_time
-        || !tx.metadata.is_empty_except_custody_edep()
+        || tx.metadata.has_non_staging_edits() || tx.metadata.generation_floors().is_some()
+        || (tx.staging_settlement().is_some() && !tx.has_erasure_staging_release())
     {
         return Err(invalid_record());
     }

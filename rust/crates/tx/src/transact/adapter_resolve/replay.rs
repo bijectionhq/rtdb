@@ -11,7 +11,8 @@ pub(in crate::transact) fn check_record(
     let meta = &view.meta;
     let route = runtime.route(view, &tx.receipt, tx.anchor())?;
     let Some(frame_bytes) = &tx.adapter_frame else {
-        return if tx.receipt.adapter.is_some() || tx.metadata.staging().is_some() || tx.metadata.generation_floors().is_some()
+        return if tx.receipt.adapter.is_some() || (tx.staging_settlement().is_some() && !tx.has_erasure_staging_release())
+            || tx.metadata.generation_floors().is_some()
             || tx.metadata.fence_edits().is_some() || tx.metadata.sets_globals() || tx.metadata.owner_counter_edit().is_some()
             || tx.effects.iter().any(|effect| matches!(effect, Effect::LineageAttach(_)))
         { Err(invalid_record()) } else { Ok(()) };
@@ -38,7 +39,10 @@ pub(in crate::transact) fn check_record(
     if predecessor < head.basis.position()
         || request.key != crate::adapter::submission_key(principal, &submit.retry_key, manifest) || receipt.key != request.key
         || frame.publication_manifest() != manifest
-        || tx.metadata.staging().is_some_and(|edit| manifest.is_none() || edit.next.charged_bytes() >= edit.predecessor.charged_bytes())
+        || tx.staging_settlement().is_some_and(|edit| {
+            edit.decision_time().is_some() || edit.next.charged_bytes() >= edit.predecessor.charged_bytes()
+                || (manifest.is_none() && !tx.has_erasure_staging_release())
+        })
         || ((manifest.is_some() || submit.has_fence_writes() || !adapter.fences.is_empty()
             || submit.binding_points().next().is_some() || adapter.custody_edep.is_some()
             || submit.fit_condition().is_some()
@@ -106,7 +110,9 @@ pub(in crate::transact) fn check_record(
             // One owner's share of a publication settled across the owners of a database of shards settles that owner's edit,
             // or none where the owner holds no part (SHARD-v2 R37); a record a log holds whole always settles one.
             let share_settles_none = manifest.is_some() && tx.kept_owner.is_some();
-            if manifest.is_some() != tx.metadata.staging().is_some() && !share_settles_none { return Err(invalid_record()); }
+            if manifest.is_some() && tx.staging_settlement().is_none() && !share_settles_none {
+                return Err(invalid_record());
+            }
             let page = submit.sweep_entries();
             let ops = match branch {
                 adapter::Branch::Primary => submit.ops.as_slice(),

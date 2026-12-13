@@ -15467,7 +15467,7 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
         self.check_rejected_replacements(
             "suspension", "the scan classifies resolved writes history windows and restores",
-            "&& tx_commits_beyond_erasure(&tx)\n    {\n        return Ok(true);",
+            "Some(TransactionRecord::Tx(tx)) if tx_commits_beyond_erasure(&tx) => return Ok(true),",
             ("&& false\n    {\n        return Ok(true);",),
         )
 

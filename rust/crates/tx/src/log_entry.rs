@@ -618,7 +618,14 @@ pub(crate) fn effects_commit_beyond_erasure(request: Option<&crate::transact::Gu
 /// step), or an effect that does ([`effects_commit_beyond_erasure`]); its canonical request is decoded only when an
 /// effect would otherwise commit, and one that does not decode derives nothing, so the record commits.
 fn tx_commits_beyond_erasure(tx: &crate::transact::ResolvedTransact) -> bool {
-    if !tx.metadata().is_empty_except_generation_floors() {
+    if tx.metadata().has_non_staging_edits() || tx.custody_edep().is_some() {
+        return true;
+    }
+    if tx.staging_settlement().is_some()
+        && (!tx.has_erasure_staging_release() || tx.adapter_frame().is_some_and(|frame| {
+            crate::adapter::SubmitFrame::decode(frame).map_or(true, |frame| frame.publication_manifest().is_some())
+        }))
+    {
         return true;
     }
     if tx.metadata().generation_floors().is_some()
@@ -641,16 +648,16 @@ pub fn commits_beyond_erasure(entry: &Entry<Record>, facts: &dyn RecordFacts) ->
     let projection = record_projection(&entry.record, facts)?;
     if entry.sections.sections().iter().any(|section| matches!(section.family(),
         <rtdb_fold_persisted::sections::HistoryWindow as Schema>::NAME
-        | <rtdb_fold_persisted::history::StagingRootEdit as Schema>::NAME
         | <rtdb_fold_persisted::sections::CensusRegisterEdit as Schema>::NAME
         | <rtdb_history::lineage::Restored as Schema>::NAME))
     {
         return Ok(true);
     }
-    if let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(&entry.sections, facts)?
-        && tx_commits_beyond_erasure(&tx)
-    {
-        return Ok(true);
+    match TransactionRecord::from_entry(&entry.sections, facts)? {
+        Some(TransactionRecord::Tx(tx)) if tx_commits_beyond_erasure(&tx) => return Ok(true),
+        None if entry.sections.section(<rtdb_fold_persisted::history::StagingRootEdit as Schema>::NAME).is_some() =>
+            return Ok(true),
+        _ => {}
     }
     if matches!(entry.record, Record::Reservation(_)) || matches!(projection, RecordProjection::Structural { .. }) {
         return Ok(true);

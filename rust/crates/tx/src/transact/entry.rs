@@ -55,20 +55,13 @@ impl Metadata {
     pub fn defines(&self) -> &[(TableRef, BranchTable)] { &self.defines }
 
     pub fn is_empty(&self) -> bool {
-        self.is_empty_except_generation_floors() && self.generation_floors.is_none()
+        !self.has_non_staging_edits() && self.staging.is_none() && self.custody_edep.is_none()
+            && self.generation_floors.is_none()
     }
 
-    pub(crate) fn is_empty_except_generation_floors(&self) -> bool {
-        self.has_no_metadata_edits() && self.custody_edep.is_none()
-    }
-
-    fn has_no_metadata_edits(&self) -> bool {
-        self.defines.is_empty() && self.hold.is_none() && self.staging.is_none()
-            && self.fence_edits.is_none() && self.set_globals.is_none() && self.owner_counter_edit.is_none()
-    }
-
-    pub(super) fn is_empty_except_custody_edep(&self) -> bool {
-        self.has_no_metadata_edits() && self.generation_floors.is_none()
+    pub(crate) fn has_non_staging_edits(&self) -> bool {
+        !self.defines.is_empty() || self.hold.is_some() || self.fence_edits.is_some()
+            || self.set_globals.is_some() || self.owner_counter_edit.is_some()
     }
 
     pub(super) fn set_custody_edep(&mut self, cover: Option<u64>, effects: &[Effect]) {
@@ -219,7 +212,7 @@ impl Metadata {
         if self.custody_edep.is_some() {
             return Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "Owner metadata requires its transaction entry or owner share"));
         }
-        if self.is_empty_except_custody_edep() {
+        if self.is_empty() {
             return Ok(None);
         }
         Ok(Some(proto::TransactionMetadata {
@@ -438,6 +431,17 @@ impl ResolvedTransact {
 
 impl ResolvedTransact {
     pub fn staging_settlement(&self) -> Option<&StagingRootEdit> { self.metadata.staging() }
+
+    /// The only staging edit allowed by a non-Publish closing decision.
+    pub(crate) fn has_erasure_staging_release(&self) -> bool {
+        self.staging_settlement().is_some_and(|edit| {
+            edit.decision_time().is_none()
+                && edit.next.charged_bytes() < edit.predecessor.charged_bytes()
+                && edit.next.release_ledger().is_some()
+                && edit.next.release_ledger() != edit.predecessor.release_ledger()
+                && !crate::erased_units::closed_by(&self.effects).is_empty()
+        })
+    }
 
     /// Finalizes the staged root after the selected effects have named the units they close.
     pub fn settle_erased_staging(&mut self, entry: &Entry, edit: StagingRootEdit) -> Result<Entry> {

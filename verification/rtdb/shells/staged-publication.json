@@ -470,6 +470,30 @@
       "require": {
         "restoring clears pending stock and retains the release ledger": "pub\\(crate\\) fn without_pending\\(&self\\) -> Self \\{\\s*Self \\{ open: None, release_ledger: self\\.release_ledger\\.clone\\(\\) \\}"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/entry.rs"
+      ],
+      "require": {
+        "an erase settlement must close a unit and advance the release ledger while decreasing stock": "(?s)fn has_erasure_staging_release\\(&self\\) -> bool \\{.*?edit\\.next\\.charged_bytes\\(\\) < edit\\.predecessor\\.charged_bytes\\(\\).*?edit\\.next\\.release_ledger\\(\\) != edit\\.predecessor\\.release_ledger\\(\\).*?!crate::erased_units::closed_by\\(&self\\.effects\\)\\.is_empty\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
+      ],
+      "require": {
+        "an ordinary erase replay permits only proven release metadata while Publish requires its settlement": "(?s)\\|\\| \\(manifest\\.is_none\\(\\) && !tx\\.has_erasure_staging_release\\(\\)\\).*?if manifest\\.is_some\\(\\) && tx\\.staging_settlement\\(\\)\\.is_none\\(\\) && !share_settles_none \\{\\s*return Err\\(invalid_record\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/decide/resolve.rs"
+      ],
+      "require": {
+        "family erase replay admits only its usual metadata and the committed erase release": "(?s)\\|\\| tx\\.metadata\\.has_non_staging_edits\\(\\) \\|\\| tx\\.metadata\\.generation_floors\\(\\)\\.is_some\\(\\)\\s*\\|\\| \\(tx\\.staging_settlement\\(\\)\\.is_some\\(\\) && !tx\\.has_erasure_staging_release\\(\\)\\)"
+      }
     }
   ]
 }
