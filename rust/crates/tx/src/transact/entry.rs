@@ -528,7 +528,10 @@ impl TransactionRecord {
         }
         tx.check_custody_edep()?;
         tx.check_custody_edep_binding()?;
-        Ok(Self::Tx(tx))
+        let record = Self::Tx(tx);
+        // A share carries no authenticated log scope for a recorded issuer.
+        record.check_escrow_replay_scope(None)?;
+        Ok(record)
     }
 
     /// The entry this record appends, `sections` the owner sections the staged write that resolved it built of its

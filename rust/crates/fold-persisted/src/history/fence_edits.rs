@@ -237,6 +237,9 @@ pub fn decode_fence_operation(operation: wire::Operation) -> Result<FenceWrite> 
                 stamp: stamp_of(&stamp)?,
                 ledger: operation.ledger_stamp,
             },
+            Kind::OperatorSealFenceRange(_) => {
+                return Err(invalid("An operator range seal is not admitted before terminal revocation ingestion"));
+            }
         },
     )
 }

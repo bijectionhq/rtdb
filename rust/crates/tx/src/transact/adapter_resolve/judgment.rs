@@ -44,6 +44,9 @@ pub(in crate::transact) struct AdapterResolve<'a> {
 pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Result<Decision> {
     let AdapterResolve { request, principal, submit, stored, position, time, commit_ts, witnessed_lower, now, canonical_request, receipt_retention, typed_places, single_shard, binding_xact, counter_epoch, answer_replays, committed_fence_head, scoped_attempt } = input;
     let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;
+    if stored.is_none() {
+        request.admit_fresh_escrow_issue()?;
+    }
     let escrow_issuer = adapter.escrow_issuer.as_ref().and_then(|opening| opening.authority().term())
         .filter(|term| term.database == view.cut.basis.database_id()
             && counter_epoch.is_some_and(|epoch| term.writer_epoch.get() == epoch.0))

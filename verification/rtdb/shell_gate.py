@@ -19186,6 +19186,44 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_p9_escrow_activation_fails_closed(self):
+        for law, original, mutants in (
+            ("external escrow stays closed until all prerequisites land",
+             "    // atomic refunds on fence ends, and ordered reads of principal revocations.\n    false",
+             ("    // atomic refunds on fence ends, and ordered reads of principal revocations.\n    true",)),
+            ("Control gates issuer designation before reserving any birth",
+             "admit_escrow_issuer_designation(request.escrow_issuer_principal)?;", ("",)),
+            ("the writer gates fresh Issue after retained receipts and before issuer authority",
+             "request.admit_fresh_escrow_issue()?;\n        let mut admission",
+             ("let mut admission",)),
+            ("the grouped writer gates fresh Issue before taking a grant",
+             "request.admit_fresh_escrow_issue()?;\n                let mut admission",
+             ("let mut admission",)),
+            ("the ordered judge refuses a fresh Issue before interpreting issuer authority",
+             "request.admit_fresh_escrow_issue()?;", ("",)),
+            ("the fence decoder refuses the operator seal arm before terminal revocation ingestion",
+             'Kind::OperatorSealFenceRange(_) => {\n'
+             '                return Err(invalid("An operator range seal is not admitted before terminal revocation ingestion"));\n'
+             '            }', ("",)),
+            ("replay takes the issuer cell from the log scope and epoch from the frame",
+             "record.check_escrow_replay_scope(cell.map(|cell| (cell, entry.epoch)))?;", ("",)),
+            ("the recorded issuer opening must match both log cell and writer epoch",
+             "cell != authority.cell().as_str()", ("false",)),
+            ("the recorded issuer opening must match both log cell and writer epoch",
+             "term.writer_epoch.get() == epoch.0", ("true",)),
+            ("a share without original log scope cannot replay an issuer opening",
+             "record.check_escrow_replay_scope(None)?;", ("",)),
+            ("a copied transaction without original log scope cannot replay an issuer opening",
+             "transaction.check_escrow_replay_scope(None)?;", ("",)),
+            ("both typed judge arms refuse deferred abandonment as Unsupported",
+             "Action::AbandonCharge(_) => return Err(abandon_unsupported()),\n        Action::Issue",
+             ("Action::AbandonCharge(_) => return Err(unauthorized()),\n        Action::Issue",)),
+            ("both typed judge arms refuse deferred abandonment as Unsupported",
+             "Action::AbandonCharge(_) => return Err(abandon_unsupported()),\n    };",
+             ("Action::AbandonCharge(_) => return Err(unauthorized()),\n    };",)),
+        ):
+            self.check_rejected_replacements("p9-escrow-activation", law, original, mutants)
+
     def test_hosted_external_escrow_requires_ordered_issuer_or_exact_holder(self):
         for law, original, mutants in (
             ("holding requires a live assignment grant for the exact database and birth key",

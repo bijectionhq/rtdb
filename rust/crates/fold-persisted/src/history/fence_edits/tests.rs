@@ -6,6 +6,18 @@ use rtdb_value::coord::DatabaseId;
 use super::*;
 
 #[test]
+fn operator_range_seal_is_refused_before_terminal_revocation_ingestion() {
+    let operation = wire::Operation {
+        kind: Some(wire::operation::Kind::OperatorSealFenceRange(wire::OperatorSealFenceRange {
+            namespace: vec![5; 32],
+            id_end: Some(fence_floors::Sealed {}),
+        })),
+        ledger_stamp: false,
+    };
+    assert_eq!(decode_fence_operation(operation).unwrap_err().code, crate::errors::FOLD_INVALID_SNAPSHOT);
+}
+
+#[test]
 fn a_fence_edit_folds_its_enrollment_issuer_and_point_once() -> Result<()> {
     let namespace = FenceNamespace([5; 32]);
     let database = DatabaseId([6; 16]);

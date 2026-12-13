@@ -771,6 +771,7 @@ pub(super) fn external<V: Predecessor>(
     let key = movement.bound.bound_key();
     let invalid = || Refusal::ExternalEscrow(Denied::Invalid);
     let unauthorized = || Refusal::ExternalEscrow(Denied::Unauthorized);
+    let abandon_unsupported = || Refusal::Unsupported { feature: crate::escrow::ABANDON_FEATURE };
     let action = movement.request.action;
     let authority = view.visibility.bound_authority();
     let may_release = authority == BoundAuthority::EscrowRelease && matches!(action, Action::Release(_));
@@ -782,7 +783,7 @@ pub(super) fn external<V: Predecessor>(
             if !current_issuer || principal != movement.request.account.issuer => return Err(unauthorized()),
         Action::Redeem { .. } if !holder => return Err(unauthorized()),
         Action::Release(_) if !current_issuer && !holder && due.is_none() => return Err(unauthorized()),
-        Action::AbandonCharge(_) => return Err(unauthorized()),
+        Action::AbandonCharge(_) => return Err(abandon_unsupported()),
         Action::Issue { .. } | Action::SettleCapacity { .. } | Action::Redeem { .. } | Action::Release(_) => {}
     }
     let selected = match action {
@@ -838,7 +839,7 @@ pub(super) fn external<V: Predecessor>(
             (Vec::new(), parent.release_external(&block, charge.reservation, view.time, effect, authority)
                 .map_err(Refusal::ExternalEscrow)?)
         }
-        Action::AbandonCharge(_) => return Err(unauthorized()),
+        Action::AbandonCharge(_) => return Err(abandon_unsupported()),
     };
     writes.push(Write::Put { table: bound::bounds_table().table, row: bound::parent_row(&key, &parent) });
     Ok((writes, receipt))

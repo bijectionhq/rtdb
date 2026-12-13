@@ -82,6 +82,8 @@ pub(super) fn adopted_frame(
     held: Version, record: &Record, sections: &rtdb_history::Entry,
 ) -> Result<Option<(Version, Version, TransactionRecord)>> {
     if let Some(transaction) = TransactionRecord::from_entry(sections)? {
+        // A copied entry lacks the original issuer's authenticated log scope.
+        transaction.check_escrow_replay_scope(None)?;
         return Ok(Some((held, held, transaction)));
     }
     Ok(match record {

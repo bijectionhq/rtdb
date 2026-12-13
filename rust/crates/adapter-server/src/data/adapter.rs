@@ -1072,7 +1072,10 @@ impl WriteCall {
             Action::Issue { .. } | Action::SettleCapacity { .. } | Action::Release(_)
                 if authority == BoundAuthority::Write => Ok(BoundAuthority::Write),
             Action::Issue { .. } | Action::SettleCapacity { .. } | Action::Redeem { .. }
-            | Action::Release(_) | Action::AbandonCharge(_) => Err(escrow_denied(rtdb_typed::escrow::Refusal::Unauthorized)),
+            | Action::Release(_) => Err(escrow_denied(rtdb_typed::escrow::Refusal::Unauthorized)),
+            Action::AbandonCharge(_) => Err(Reason::Unsupported(proto::refusal::Unsupported {
+                feature: rtdb_typed::escrow::ABANDON_FEATURE.into(),
+            })),
         }
     }
 

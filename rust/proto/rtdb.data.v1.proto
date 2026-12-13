@@ -1368,12 +1368,6 @@ message DedicatedTurnTicket {
   optional sint64 lapse_micros = 3;
 }
 
-// A nonempty set of opaque 32-byte tokens.
-
-// A reservation names public explicitly or supplies a nonempty conjunction.
-
-// A caller that wants its next attempt reserved if a guard conflicts.
-
 message DedicatedTurnGrant {
   DedicatedTurnTicket ticket = 1;
   uint64 lease_micros = 2;

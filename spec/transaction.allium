@@ -297,8 +297,10 @@ rule CommitTransaction {
 -- Exact credits pay parent debt before adding to free capacity.
 -- A credit leaving debt zero and more than one eighth of the maximum free reopens lending.
 -- A fence-owned external block shares the parent balance with native owner blocks.
+-- A fresh Issue is refused with Unsupported until the loss barrier and restore and loss reconciliation, atomic fence-end refunds and ordered principal revocation reads are installed.
 -- Issue requires the database Write right and the authenticated Submit principal matching the Control-signed founder issuer term for the deciding database and writer epoch.
 -- The signed founder revision must meet the authenticated head floor before the writer uses it.
+-- Replay of a recorded issuer opening requires the original log cell and writer epoch as well as the founder, database and Submit principal.
 -- A fresh Issue names one authenticated holder and requires an exact live claim in the issuer's namespace and the current Store incarnation.
 -- A fresh Redeem always uses a signed assignment EscrowHold grant for the exact database and birth key.
 -- The Redeem decision checks the exact block's HoldGrant, live fence claim, incarnation and remaining capacity, and transfers the requested units to a Held charge.
@@ -311,6 +313,7 @@ rule CommitTransaction {
 -- A Release that carries holder authority uses holder disclosure on its reply.
 -- A linked charge can refund only with removal of the same original reservation or with an absent reservation at or past its exclusive expiry.
 -- A different version at the same address supplies no evidence for a refund.
+-- AbandonCharge is refused with Unsupported while its operator decision is unavailable.
 -- Released and Abandoned charge records preserve exact prior settlements.
 -- Retiring a terminal charge requires permanent retirement of its exact block key and an elapsed retry horizon.
 -- A linked charge also requires its elapsed reservation deadline and a restore floor later than the settlement.

@@ -1,6 +1,43 @@
 //! Validate a resolved record against its authenticated typed submit frame.
 
 use super::*;
+use rtdb_value::coord::WriterEpoch;
+
+impl TransactionRecord {
+    /// Check the recorded issuer against the authenticated log coordinates of the original decision.
+    pub(crate) fn check_escrow_replay_scope(&self, log: Option<(&str, WriterEpoch)>) -> Result<()> {
+        let Self::Tx(tx) = self;
+        if let Some(opening) = &tx.escrow_issuer {
+            check_issuer_scope(opening.authority(), log)?;
+        }
+        Ok(())
+    }
+}
+
+fn check_issuer_scope(
+    authority: &crate::founder_authority::FounderAuthority,
+    log: Option<(&str, WriterEpoch)>,
+) -> Result<()> {
+    let (cell, epoch) = log.ok_or_else(invalid_record)?;
+    if cell != authority.cell().as_str()
+        || !authority.term().is_some_and(|term| term.writer_epoch.get() == epoch.0)
+    {
+        return Err(invalid_record());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn recorded_issuer_opening_requires_the_log_cell_and_writer_epoch() {
+    use crate::founder_authority::FounderAuthority;
+
+    let authority = FounderAuthority::birth("blue".to_owned().try_into().unwrap(), [1; 16], Some([2; 32])).unwrap();
+    assert!(check_issuer_scope(&authority, Some(("blue", WriterEpoch(1)))).is_ok());
+    for log in [Some(("green", WriterEpoch(1))), Some(("blue", WriterEpoch(2))), None] {
+        assert_eq!(check_issuer_scope(&authority, log).unwrap_err().code, invalid_record().code);
+    }
+}
 
 /// The checks a follower makes of an adapter record against the submit frame it carries, with no prior rows: the
 /// frame decodes and binds the request, the receipt is the frame's, and the record writes exactly the frame's keys.

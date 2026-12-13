@@ -15,6 +15,24 @@ pub use rtdb_budget::escrow::tenure::{
     Reservation, ReservationEffect, SettlementReason,
 };
 
+fn escrow_activation_complete() -> bool {
+    // Activation requires the loss barrier and restore/loss reconciliation,
+    // atomic refunds on fence ends, and ordered reads of principal revocations.
+    false
+}
+
+pub fn require_escrow_activation() -> rtdb_value::error::Result<()> {
+    if escrow_activation_complete() {
+        return Ok(());
+    }
+    let code = crate::errors::ESCROW_ACTIVATION_INCOMPLETE;
+    let feature = code.name;
+    Err(rtdb_value::error::Anomaly::from_code(code, "External escrow activation is incomplete")
+        .with_context("feature", feature.into()))
+}
+
+pub const ABANDON_FEATURE: &str = "escrow-abandon";
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 pub struct Request {
     pub account: AccountId,

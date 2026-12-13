@@ -661,7 +661,10 @@ fn external_escrow_movement_requires_the_current_issuer_or_the_exact_holder() {
     assert_eq!(parent.external.spent(), Some(2));
     assert_eq!(parent.external.granted(), Some(7));
     with_parent(&mut predecessor, &bound.bound_key(), &parent);
-    let release = Action::Release(ChargeRef { reservation, original_claim: claim, original_incarnation: incarnation });
+    let charge = ChargeRef { reservation, original_claim: claim, original_incarnation: incarnation };
+    assert_eq!(judge(&predecessor, BoundAuthority::Write, issuer, Action::AbandonCharge(charge)),
+        Err(Refusal::Unsupported { feature: rtdb_typed::escrow::ABANDON_FEATURE }));
+    let release = Action::Release(charge);
     let replacement = [9; 32];
     predecessor.escrow_issuer = None;
     assert_eq!(judge(&predecessor, BoundAuthority::EscrowRelease, replacement, release),

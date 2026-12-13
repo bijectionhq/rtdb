@@ -5699,3 +5699,12 @@ Runtime, placement, admission, loss and replay regressions listed in the design 
 - Run `cargo test --locked -p rtdb-host --features shard --test sealed_changes configured_read_cannot_open_governed_census_or_footprint_evidence` and `cargo test --locked -p rtdb-host --features shard --test sealed_changes pending_row_dues_survive_a_cold_owner_and_a_split_freezes_the_fired_rows` for direct Data admission, paging, terminal evidence and mask advance.
 - Run `cargo test --locked -p rtdb-adapter-server --lib footprint_`, `cargo test --locked -p rtdb-adapter-server --lib moved_at_admission_returns_gone_moved_for_covered_credentials_and_unauthorized_for_uncovered`, and `cargo test --locked -p rtdb-adapter-server --lib pending_row_due` for shared route admission and opaque handle bounds.
 - Run `cargo test --locked -p rtdb-cell --lib pending_row_dues` for durable pending slots, suspension and owner selection.
+
+## P9 escrow activation gate
+
+- Run `cargo test --locked -p rtdb-cell --lib create_refuses_escrow_issuer_designation_until_activation`.
+- Run `cargo test --locked -p rtdb-writer --lib first_external_issue_is_refused_before_opening_the_founder`.
+- Run `cargo test --locked -p rtdb-tx --lib recorded_issuer_opening_requires_the_log_cell_and_writer_epoch`.
+- Run `cargo test --locked -p rtdb-tx --lib external_escrow_movement_requires_the_current_issuer_or_the_exact_holder` for deferred abandonment.
+- Run `cargo test --locked -p rtdb-fold-persisted --lib operator_range_seal_is_refused_before_terminal_revocation_ingestion`.
+- Run the Cargo-backed vocabulary lint in a verification pass.

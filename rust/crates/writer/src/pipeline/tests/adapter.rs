@@ -14,6 +14,41 @@ use super::*;
 
 crate::pipeline::test_support::cases::typed_submission_fixture!();
 
+#[tokio::test]
+async fn first_external_issue_is_refused_before_opening_the_founder() {
+    use std::num::NonZeroU64;
+
+    use rtdb_typed::{
+        escrow::{AccountId, Action, Movement, Request},
+        fence::{FenceId, FenceKey, FenceLineage, FenceNamespace},
+    };
+    use rtdb_value::{coord::DatabaseId, error::AnomalyCategory};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    let before = writer.head().cut();
+    let request = submission(&cell, &writer, 93, vec![], vec![adapter::Mutation::ExternalEscrow(Movement {
+        bound: adapter::BoundGroup { table: adapter_table(), index: "budget".into(), scope: Vec::new() },
+        request: Request {
+            account: AccountId { issuer: PRINCIPAL, account: [6; 32] },
+            declaration_generation: NonZeroU64::MIN,
+            action: Action::Issue {
+                holder: [7; 32],
+                units: 1,
+                fence: FenceId {
+                    namespace: FenceNamespace::of_principal(PRINCIPAL),
+                    key: FenceKey { lineage: FenceLineage::first(DatabaseId(*DATABASE.as_bytes())), slot: 1 },
+                },
+            },
+        },
+    })]);
+    let error = writer.writes().adapter_submit(epoch, PRINCIPAL, request, DecisionVisibility::unrestricted()).await.unwrap_err();
+    assert_eq!(error.code, rtdb_typed::errors::ESCROW_ACTIVATION_INCOMPLETE);
+    assert_eq!(error.category(), AnomalyCategory::Unsupported);
+    assert_eq!(writer.head().cut(), before);
+}
+
 /// The erasure unit the versions an erase reaches carry.
 const UNIT: &[u8] = b"unit/subject";
 

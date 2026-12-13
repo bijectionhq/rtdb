@@ -484,6 +484,18 @@ impl GuardedWrite {
         self.adapter.as_ref().map(|submission| (&submission.principal, &submission.submit))
     }
 
+    /// A fresh Issue cannot consume capacity until external escrow is active.
+    pub fn admit_fresh_escrow_issue(&self) -> Result<()> {
+        use rtdb_typed::escrow::{Action, require_escrow_activation};
+
+        if self.adapter_submit().and_then(|(_, submit)| submit.external_escrow())
+            .is_some_and(|order| matches!(order.movement().request.action, Action::Issue { .. }))
+        {
+            require_escrow_activation()?;
+        }
+        Ok(())
+    }
+
     pub fn requires_escrow_issuer(&self) -> bool {
         use rtdb_typed::{escrow::Action, submit::SWEEP_PRINCIPAL};
         use rtdb_value::labels::BoundAuthority;

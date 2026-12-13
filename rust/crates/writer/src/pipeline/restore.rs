@@ -481,7 +481,7 @@ impl Forks<'_> {
         let digest = rtdb_log::segment_log::commitment::frame_digest(&accepted)?;
         let state = self.database.seat.health.ready_mut().ok_or_else(rtdb_log::no_writer)?;
         state.make_resident(at, &entry).await?;
-        state.apply(at, entry, charge).await?;
+        state.apply_log(&self.database.db_log, at, entry, charge).await?;
         state.read_back(stored, digest);
 
         let (hot, segment, keeper_chain) = match recovered {
@@ -659,7 +659,7 @@ impl Forks<'_> {
         let digest = rtdb_log::segment_log::commitment::frame_digest(&accepted)?;
         let state = self.database.seat.health.ready_mut().ok_or_else(rtdb_log::no_writer)?;
         state.make_resident(at, &entry).await?;
-        state.apply(at, entry, charge).await?;
+        state.apply_log(&self.database.db_log, at, entry, charge).await?;
         state.read_back(stored, digest);
         let (hot, segment, keeper_chain) = match recovered {
             Some((segment, chain, _)) => {

@@ -1,7 +1,7 @@
 //! Anomalies raised by the typed table engine.
 
 use rtdb_value::error::{Code, FaultKind, IncorrectKind, Kind};
-use rtdb_value::error::{BusyKind, ConflictKind};
+use rtdb_value::error::{BusyKind, ConflictKind, UnsupportedKind};
 
 pub const ORDERED_SUMMARY: Code = Code::new(
     "rtdb.adapter/ordered-summary",
@@ -18,5 +18,6 @@ pub const FENCE_LINEAGE_SUPERSEDED: Code = Code::new("rtdb/fence-lineage-superse
 pub const FENCE_REGISTER_BEHIND: Code = Code::new("rtdb/fence-register-behind", Kind::Busy(BusyKind::FenceRegisterBehind));
 pub const FENCE_REGISTER_REBUILT: Code = Code::new("rtdb/fence-register-rebuilt", Kind::Busy(BusyKind::FenceRegisterRebuilt));
 pub const FENCE_REGISTERS_UNAVAILABLE: Code = Code::new("rtdb/fence-registers-unavailable", Kind::Busy(BusyKind::FenceRegistersUnavailable));
+pub const ESCROW_ACTIVATION_INCOMPLETE: Code = Code::new("rtdb/escrow-activation-incomplete", Kind::Unsupported(UnsupportedKind::Unsupported));
 
 pub const GLOBAL_CHANGED: Code = Code::new("rtdb/global-changed", Kind::Conflict(ConflictKind::GlobalChanged));

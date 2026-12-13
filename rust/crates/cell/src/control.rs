@@ -72,6 +72,13 @@ pub struct PlacedCreate {
     pub feed_key: Vec<u8>,
 }
 
+fn admit_escrow_issuer_designation(principal: Option<[u8; 32]>) -> Result<()> {
+    if principal.is_some() {
+        rtdb_typed::escrow::require_escrow_activation()?;
+    }
+    Ok(())
+}
+
 #[async_trait]
 pub trait BirthPlacement: Send + Sync {
     async fn create(&self, order: &ReceiptKey, request: PlacedCreate) -> Result<LifecycleOutcome>;
@@ -318,6 +325,7 @@ impl ControlPlane {
     }
 
     async fn create_placed(&self, order: ReceiptKey, request: PlacedCreate) -> Result<LifecycleOutcome> {
+        admit_escrow_issuer_designation(request.escrow_issuer_principal)?;
         let now = crate::wall_millis(self.wall.as_ref());
         self.desk.policy().resolve(request.history_window)?;
         let records = self.desk.records();
@@ -1213,6 +1221,14 @@ async fn served_domain(registers: &Registers, pool: &Pool) -> Result<Domain> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn create_refuses_escrow_issuer_designation_until_activation() {
+        assert!(admit_escrow_issuer_designation(None).is_ok());
+        let error = admit_escrow_issuer_designation(Some([7; 32])).unwrap_err();
+        assert_eq!(error.code, rtdb_typed::errors::ESCROW_ACTIVATION_INCOMPLETE);
+        assert_eq!(error.category(), AnomalyCategory::Unsupported);
+    }
 
     #[test]
     fn missing_terminal_evidence_is_retryable_through_the_lifecycle() {

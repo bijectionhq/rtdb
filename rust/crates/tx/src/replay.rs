@@ -501,7 +501,7 @@ impl Committed {
                 let stored = Sha256::digest(&bytes).into();
                 let exact = rtdb_log::segment_log::commitment::frame_digest(&bytes)
                     .map_err(|error| ReplayError::failed(error, None))?;
-                state.apply(lsn, entry, charge).await.map_err(|error| ReplayError::failed(error, None))?;
+                state.apply_log(db_log, lsn, entry, charge).await.map_err(|error| ReplayError::failed(error, None))?;
                 state.read_back(stored, exact);
             }
             return Ok(state);
@@ -578,7 +578,7 @@ impl Committed {
         }
         for Retained { at, entry: (entry, charge, exact), digest } in decoded {
             state.make_resident(at, &entry).await.map_err(|error| ReplayError::failed(error, None))?;
-            state.apply(at, entry, charge).await.map_err(|error| ReplayError::failed(error, None))?;
+            state.apply_log(db_log, at, entry, charge).await.map_err(|error| ReplayError::failed(error, None))?;
             state.read_back(digest, exact);
         }
         if let RetainedEnd::Extension(at) = retained_end {
@@ -1037,18 +1037,28 @@ impl Committed {
     }
 
     pub async fn apply(&mut self, lsn: Lsn, entry: Entry<Record>, charge: u64) -> Result<Option<Receipt>> {
-        self.apply_with_version(lsn, entry, charge, Self::read_stream).await
+        self.apply_with_version(lsn, entry, charge, None, Self::read_stream).await
+    }
+
+    /// Applies a frame through its log, which supplies the cell for recorded issuer openings.
+    pub async fn apply_log(
+        &mut self, log: &SegmentLog, lsn: Lsn, entry: Entry<Record>, charge: u64,
+    ) -> Result<Option<Receipt>> {
+        let scope = log.seat().map(|seat| seat.log.scope());
+        let cell = scope.as_ref().map(|scope| scope.cell.as_str());
+        self.apply_with_version(lsn, entry, charge, cell, Self::read_stream).await
     }
 
     /// Applies a record at the version already authenticated and ordered by the caller's stream.
     pub async fn apply_at(
         &mut self, lsn: Lsn, version: Version, entry: Entry<Record>, charge: u64,
     ) -> Result<Option<Receipt>> {
-        self.apply_with_version(lsn, entry, charge, |_, _, _| Ok(version)).await
+        self.apply_with_version(lsn, entry, charge, None, |_, _, _| Ok(version)).await
     }
 
     async fn apply_with_version(
         &mut self, lsn: Lsn, entry: Entry<Record>, charge: u64,
+        cell: Option<&str>,
         resolve_version: impl FnOnce(&mut Self, Lsn, &Entry<Record>) -> Result<Version> + Send,
     ) -> Result<Option<Receipt>> {
         if !replay_order::admits_entry(next(self.head)?.0, lsn.0, self.epoch.0, entry.epoch.0) {
@@ -1347,6 +1357,7 @@ impl Committed {
                 <rtdb_fold_persisted::sections::TxBatch as rtdb_value::schema::Schema>::NAME => {
                     let record = TransactionRecord::from_entry(&entry.sections)?.ok_or_else(|| invalid("A transaction batch decodes to no transaction"))?;
                     if !self.rooted(frame_version) {
+                        record.check_escrow_replay_scope(cell.map(|cell| (cell, entry.epoch)))?;
                         receipt = self.transactions.apply(frame_version.0, record)?;
                     }
                 }

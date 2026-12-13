@@ -116,6 +116,7 @@ impl Writes<'_> {
         if basis.is_some() && let Some(receipt) = self.database.write_view().retry_receipt(request, scope).await? {
             return Ok(Planned::Answer(receipt));
         }
+        request.admit_fresh_escrow_issue()?;
         let mut admission = self.database.write_view().admit(request)?;
         let reaction_edits = request.adapter_submit().is_some_and(|(_, submit)| submit.has_reaction_edits());
         if reaction_edits {
@@ -252,6 +253,7 @@ impl Writes<'_> {
                 if let Some(receipt) = self.database.write_view().retry_receipt(request, None).await? {
                     return Ok(Planned::Answer(receipt));
                 }
+                request.admit_fresh_escrow_issue()?;
                 let mut admission = self.database.write_view().admit(request)?;
                 let writer_epoch = self.database.authority()?;
                 let witnessed = self.database.write_view().write_witness(request).await?.ok_or_else(no_writer)?;
