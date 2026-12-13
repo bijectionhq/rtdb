@@ -23,7 +23,7 @@
         "rust/crates/shard/src/owner/writer/row_expiry.rs"
       ],
       "require": {
-        "the owner's expiry sweep follows the declared row cell (M13)": "Ok\\(Locator::new\\(head, places\\)\\.cell\\(table, row_key\\)\\)[\\s\\S]*?None => row_cell_by\\(head, self\\.typed_places, &deadline\\.row\\.table, &deadline\\.row\\.row_key\\)\\?,\\s*\\};\\s*Ok\\(placement\\.owner\\(cell\\)\\.shard == self\\.shard\\)"
+        "the owner's expiry sweep follows the declared row cell (M13)": "Ok\\(Locator::new\\(head, places\\)\\.cell\\(table, row_key\\)\\)[\\s\\S]*?let cell = row_cell_by\\(head, self\\.typed_places, &deadline\\.row\\.table, &deadline\\.row\\.row_key\\)\\?;\\s*Ok\\(placement\\.owner\\(cell\\)\\.shard == self\\.shard\\)"
       }
     },
     {

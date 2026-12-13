@@ -994,20 +994,8 @@ async fn a_split_carries_the_moved_cells_automatic_expiries_to_the_receiver_and_
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
     let mut one = database.writer(ShardId(1), 1).await.with_typed_places(slot_places);
     let giver_log = own_log_of(&database, ShardId(1)).await;
-    let linked = rtdb_fold_persisted::row_deadlines::ExpiryDeadline {
-        escrow: Some(rtdb_fold_persisted::row_deadlines::EscrowDeadline {
-            cell: rtdb_value::cell::Cell::At(0x4000_0000_0000_0001),
-            account: rtdb_typed::escrow::AccountId { issuer: [1; 32], account: [2; 32] },
-            declaration_generation: std::num::NonZeroU64::MIN,
-            owner: rtdb_typed::escrow::FenceOwner {
-                namespace: [1; 32], fence: [5; 32], generation: std::num::NonZeroU64::MIN, incarnation: [6; 24],
-            },
-            reservation: [3; 32], role_bound: [4; 32], authored: 7, bound: Vec::new(),
-        }),
-        ..expiry(b"kept", 30)
-    };
     giver_log.stage_automatic_expiries(vec![rtdb_writer::writer::row_deadlines::AutomaticExpiryEdits::adopting([
-        expiry(b"moved", 10), expiry(b"moved", 40), expiry(b"kept", 20), linked.clone(),
+        expiry(b"moved", 10), expiry(b"moved", 40), expiry(b"kept", 20),
     ])]).await.unwrap();
 
     let handoff = split(&database.home, &mut one, ShardId(2), vec![prefixes(0x40, 0x60)]).await.unwrap();
@@ -1016,7 +1004,7 @@ async fn a_split_carries_the_moved_cells_automatic_expiries_to_the_receiver_and_
     assert!(expiries_of(receiver_log.as_ref()).await.is_empty(), "the receiver holds no expiry before the handoff");
 
     two.carry_slots(giver_log.as_ref(), handoff.place, &handoff.places).await.unwrap();
-    let moved = crate::HandedExpiries::from([expiry(b"moved", 10), expiry(b"moved", 40), linked]);
+    let moved = crate::HandedExpiries::from([expiry(b"moved", 10), expiry(b"moved", 40)]);
     assert_eq!(expiries_of(receiver_log.as_ref()).await, moved, "the moved cells' automatic expiries travel with their slots, by cell (R69, R57)");
     assert_eq!(receiver_log.next_automatic_expiry().await.unwrap(), Some(rtdb_value::timestamp::Timestamp(10)), "the receiver arms from its own index's minimum");
     assert_eq!(expiries_of(giver_log.as_ref()).await, crate::HandedExpiries::from([expiry(b"kept", 20)]),

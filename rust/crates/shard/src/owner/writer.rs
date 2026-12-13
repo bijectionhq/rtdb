@@ -1237,16 +1237,6 @@ impl ShardWriter {
                 planned[index] = Some(Planned::Reply(Err(error)));
                 continue;
             }
-            if let Some((deadline, _)) = row_expiry::linked_due(request)
-                && (grant.witnessed_lo < deadline || grant.time.ok().is_none_or(|time| time < deadline))
-            {
-                released.push(grant.version);
-                released.extend(grant.terminal);
-                planned[index] = Some(Planned::Reply(Err(rtdb_tx::decide::window_pending(std::time::Duration::from_micros(
-                    rtdb_writer::expiry::CLOCK_RETRY_MICROS as u64,
-                )))));
-                continue;
-            }
             // A claim this writer cannot read is refused before the decision, definitely, as every other cross-shard
             // refusal is (SHARD-v1 §13 A3): its versions are released and no receipt is written.
             if self.peers.is_none()
@@ -1418,9 +1408,6 @@ impl ShardWriter {
     /// placement map's version, and so is any operation but row work on a shard other than home. The anchor is not
     /// trusted for the rows: a row at a place another shard owns is refused [`SHARD_MISROUTED`](crate::SHARD_MISROUTED).
     fn route(&self, request: &GuardedWrite) -> Result<()> {
-        if let Some((_, order)) = row_expiry::linked_due(request) {
-            return self.route_escrow_due(order);
-        }
         let placement = self.head().meta.shard_placement();
         if let Some(settlement) = request.owner_counter_settlement() {
             let owner = ShardId(settlement.serving_owner);

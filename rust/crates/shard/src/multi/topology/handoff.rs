@@ -123,10 +123,7 @@ impl MovedPlaces {
     }
 
     pub fn holds_expiry(&self, expiry: &rtdb_fold_persisted::row_deadlines::ExpiryDeadline) -> bool {
-        match &expiry.escrow {
-            Some(escrow) => matches!(self.slots, HandoffSlots::All) && self.holds_cell(escrow.cell),
-            None => self.holds(&expiry.row),
-        }
+        self.holds(&expiry.row)
     }
 
     /// Whether the handoff moves some cell of `place`, whole or in part.

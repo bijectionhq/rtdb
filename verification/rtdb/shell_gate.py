@@ -18907,45 +18907,15 @@ class ShellTests(unittest.TestCase):
             self.check_forbidden_replacements(shell, law, original, mutants)
 
 
-    def test_linked_escrow_due_carries_original_owner(self):
-        for law, original, mutants in (
-            ("the linked nomination binds the original request claim and declaration",
-             "movement.selected_owner(&premises.claims, premises.expected_incarnation)",
-             ("movement.selected_owner(&premises.claims, None)", "movement.selected_owner(&[], premises.expected_incarnation)")),
-            ("the linked nomination binds the original request claim and declaration",
-             "declaration_generation: movement.request.declaration_generation, owner,",
-             ("declaration_generation: NonZeroU64::MIN, owner,",)),
-            ("the due release uses the original charge owner and generation",
-             "ChargeRef::from_owner(escrow.reservation, escrow.owner)",
-             ("ChargeRef::from_owner([0; 32], escrow.owner)", "ChargeRef::from_owner(escrow.reservation, current_owner)")),
-        ):
-            self.check_rejected_replacements("escrow-linked-due", law, original, mutants)
-
-    def test_escrow_linked_due_mutants(self):
+    def test_remote_writer_arms_and_sweeps_its_own_row_expiry(self):
         for law, original, mutated in (
-            ("placed linked redemptions arm from their own reservation put",
-             "before.shard_placement().version() != 0", "true"),
-            ("the reservation write alone replaces the ordinary sweep nomination",
-             "expiries.insert(plain.clone(), false);", "expiries.insert(plain.clone(), true);"),
-            ("a linked deadline travels with the exact reservation cell",
-             "self.holds_cell(escrow.cell)", "self.holds(&expiry.row)"),
-            ("ordinary expiry removals cannot remove linked charge nominations",
-             "key[0] = ESCROW_BY_ROW;", "key[0] = AUTOMATIC_BY_ROW;"),
-            ("the linked release checks the row cell owner before the role parent",
-             "if parent != owner {", "if false {"),
-            ("the release goes through the local write path under the exact due bound",
-             "self.transact_batch_once(&[ready]).await", "self.transact_batch(&[ready]).await"),
-            ("a completed charge receipt retires the exact linked nomination",
-             "if reservation == escrow.reservation =>", "if true =>"),
-            ("the granted append needs a keeper witness reaching the linked expiry",
-             "grant.witnessed_lo < deadline", "(self.clock)() < deadline"),
             ("a remotely seated owner wakes for its own deadlines even without a client submission",
              'if expiry.is_some() => {\n                match writer.sweep_row_expiry_page().await',
              'if false => {\n                match writer.sweep_row_expiry_page().await'),
             ("the production remote writer arms from its own clock",
              'let writer = writer.with_arming_clock(Arc::clone(&factory.arming));', 'let writer = writer;'),
         ):
-            self.check_rejected_replacements("escrow-linked-due", law, original, (mutated,))
+            self.check_rejected_replacements("automatic-expiry", law, original, (mutated,))
 
     def test_an_owner_stages_transfers_and_arms_its_own_automatic_expiry_and_sweeps_only_its_rows(self):
         shell = "shard-sweep"

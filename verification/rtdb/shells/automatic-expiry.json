@@ -1,6 +1,15 @@
 {
   "checks": [
     {
+      "paths": [
+        "rust/crates/shard/src/multi/remote/seated.rs"
+      ],
+      "require": {
+        "a remotely seated owner wakes for its own deadlines even without a client submission": "(?s)let expiry = writer\\.row_expiry_delay\\(\\);.*?if expiry\\.is_some\\(\\) => \\{\\s*match writer\\.sweep_row_expiry_page\\(\\)\\.await",
+        "the production remote writer arms from its own clock": "let writer = writer\\.with_arming_clock\\(Arc::clone\\(&factory\\.arming\\)\\);\\s*Ok\\(RunningShard::spawn_flushing\\(writer,"
+      }
+    },
+    {
       "paths": ["rust/crates/fold-persisted/src/row_deadlines.rs"],
       "require": {
         "the expiry page seeks only the owner time index through the witnessed deadline (R69)": "let start = after\\.map_or_else\\(\\|\\| vec!\\[AUTOMATIC_BY_TIME\\], \\|entry\\| strictly_after\\(entry\\.time_key\\(\\)\\)\\);[\\s\\S]*?if let Some\\(next\\) = through\\.checked_add\\(1\\) \\{\\s*end = vec!\\[AUTOMATIC_BY_TIME\\];\\s*end\\.extend_from_slice\\(&ordered_instant\\(next\\)\\);\\s*\\}\\s*if start >= end \\{ return Ok\\(Vec::new\\(\\)\\); \\}\\s*let mut deadlines = Vec::new\\(\\);\\s*cow_tree::visit\\(&self\\.pages, &root, start\\.\\.end,",
