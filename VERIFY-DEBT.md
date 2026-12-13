@@ -6441,7 +6441,8 @@ Rust regressions and the new static mutation control are written and remain unru
 ### S3E P4 change-feed event values
 
 - Both Typed `changes::events` tests passed in the crate run at `e8181989b8`.
-  Run `cargo test --locked -p rtdb-adapter-server protocol::pages` on main and the retired `rtdb-shard change_scan` at its pre-land revision.
+  The Adapter Server `protocol::pages` cases passed in the crate run at `19a813c803`.
+  Run the retired `rtdb-shard change_scan` at its pre-land revision.
 
 ### s3e judgement
 
@@ -6489,7 +6490,7 @@ Rust regressions and the new static mutation control are written and remain unru
 - The pre-S3E shard build is D3's never-placed baseline.
   The base build now recognizes an aligned `SucceedsLoss` birth at a surviving cut when its signed version is strictly above its physical position, so restore history can end at `Succession(F′)`.
   The frame and evidence encodings stay byte-exact.
-- Updated and unrun from `rust/`: `cargo test --locked -p rtdb-adapter-server --lib loss_successor_restore_chain` covers the aligned chain from its signed last restore at a version distinct from its LSN, and the typed refusal of the composed birth in the base interpreter.
+- The Adapter Server crate run at `19a813c803` passed `an_aligned_loss_successor_restore_chain_opens_its_exact_birth_without_an_extension`, covering the aligned chain from its signed last restore at a version distinct from its LSN and refusal of the composed birth in the base interpreter.
   Qualify the composed path at owner verification with `cargo test --locked -p rtdb-host --features shard --test shard_home_loss a_restore_of_the_loss_successor_names_the_first_version_its_signed_birth_places` while that target is present.
 
 #### s3e judgement
@@ -6588,7 +6589,7 @@ Rust regressions and the new static mutation control are written and remain unru
 - Passed in the Fold Persisted crate run at `7962a7747b`: `base_head_open_and_checkpoint_refuse_retired_family_sections`.
 - S3E's `retained_placed_purge_progress_refuses_under_its_authenticated_address` was superseded by `ce74b16f27`.
   Its successor `progress::tests::retired_progress_cannot_supply_a_rewrite_or_settlement_fact` passed in the Erasure lib run at `e8181989b8`.
-- Written and unrun: `cargo test --locked -p rtdb-adapter-api --lib retired_placed_openings_refuse_before_prost_discards_them`.
+- `cargo test --locked -p rtdb-adapter-api --lib retired_placed_openings_refuse_before_prost_discards_them` passed at `ce3cb4b0ed`.
 - Passed in the Writer lib run at `1abe3ce1ab`: `the_loss_tail_refuses_a_signed_placed_operation_on_the_home_stream`.
 
 - C3 Lean qualification passed with the pinned Lean 4.35.0: `cd verification/rtdb && lake build RTDB.Repr.HomeFlush RTDB.Multi.IdleCover RTDB.Multi.MarkerBasis RTDB.Writer.Window RTDB.Repr.All RTDB` (323 jobs).
@@ -6596,7 +6597,9 @@ Rust regressions and the new static mutation control are written and remain unru
   The build completed after updating those references to `ite_eq_left` and `ite_eq_right`.
 - Never-placed Writer byte comparison remains open.
   At `7962a7747b`, the four committed fixture blobs match `c5a9606b11` and the Fold Persisted tests `a_never_placed_catalog_writes_the_unmasked_format`, `a_schema_page_that_places_no_table_keeps_its_bytes` and `catalog_page_and_root_keys_preserve_persisted_bytes` passed.
-  Runtime capture of stored and reply bytes and the immediate-input format-27 golden comparison remain owed.
+  The independent format-27 immediate-input comparison passed as recorded under Revision R A1 above.
+  The post-cutover Writer capture at `e8181989b8` was deterministic across the four workloads, including 21 encoded native transaction replies, 37 normalized frame records and 25 Store units.
+  The pre-cutover Writer capture remains owed.
   Set `s3e_before_tree` to an absolute path for a checkout at `c5a9606b11` and `s3e_after_tree` to an absolute path for the qualification checkout.
   The deterministic writer capture compares requests, frames, keyring unit names and store units.
 
