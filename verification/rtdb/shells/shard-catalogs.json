@@ -59,7 +59,15 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "the root-of-roots read installs the published page's shard roots and nothing else": "let\\s*listed\\s*=\\s*head\\.catalog\\(\\)\\.install_listed\\(published\\)\\.await\\?;\\s*if\\s*listed\\.shard_roots\\(\\)\\s*!=\\s*head\\.catalog\\(\\)\\.shard_roots\\(\\)\\s*\\{\\s*let\\s*catalog\\s*=\\s*head\\.catalog\\(\\)\\.with_shard_roots\\(listed\\.shard_roots\\(\\)\\.to_vec\\(\\)\\)\\?;\\s*self\\.transactions\\.rebase\\(head\\.with_catalog\\(Arc::new\\(catalog\\)\\)\\)\\?;"
+        "only a placed replay with an unapplied root publication installs its owner listing": "if self\\.sharded\\s*&& let Some\\(root_publish\\) = root_publish\\.as_ref\\(\\)\\s*&& !self\\.rooted_catalog\\(lsn\\)\\s*\\{\\s*let replay = placed_replay\\.ok_or_else\\(rtdb_format::log_record::extension_unsupported\\)\\?;\\s*replay\\.install_root_listing\\(self, &root_publish\\.0\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/replay.rs"
+      ],
+      "require": {
+        "the root-of-roots read installs the published page's shard roots and nothing else": "let published = ObjectRef \\{ name: root_name\\(head\\.catalog\\(\\)\\.database_id\\(\\), publish\\.through\\), digest: publish\\.root \\};\\s*let listed = head\\.catalog\\(\\)\\.install_listed\\(published\\)\\.await\\?;\\s*if listed\\.shard_roots\\(\\) != head\\.catalog\\(\\)\\.shard_roots\\(\\) \\{\\s*let catalog = head\\.catalog\\(\\)\\.with_shard_roots\\(listed\\.shard_roots\\(\\)\\.to_vec\\(\\)\\)\\?;\\s*let head = head\\.clone\\(\\)\\.with_catalog\\(Arc::new\\(catalog\\)\\);\\s*prefix\\.transactions\\.rebase\\(head\\)\\?;"
       }
     }
   ]

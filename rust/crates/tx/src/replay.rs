@@ -907,15 +907,8 @@ impl Committed {
             && let Some(root_publish) = root_publish.as_ref()
             && !self.rooted_catalog(lsn)
         {
-            let head = self.transactions.head().clone();
-            let published = ObjectRef {
-                name: rtdb_fold_persisted::catalog::root_name(head.catalog().database_id(), root_publish.0.through), digest: root_publish.0.root,
-            };
-            let listed = head.catalog().install_listed(published).await?;
-            if listed.shard_roots() != head.catalog().shard_roots() {
-                let catalog = head.catalog().with_shard_roots(listed.shard_roots().to_vec())?;
-                self.transactions.rebase(head.with_catalog(Arc::new(catalog)))?;
-            }
+            let replay = placed_replay.ok_or_else(rtdb_format::log_record::extension_unsupported)?;
+            replay.install_root_listing(self, &root_publish.0).await?;
         }
         if let Some(replay) = placed_replay {
             replay.compose_adopted(self, lsn, entry).await?;

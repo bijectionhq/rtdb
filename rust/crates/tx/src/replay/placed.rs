@@ -2,6 +2,7 @@
 
 use logkeeper_contract::Lsn;
 use rtdb_format::log_record::ContinuingRecord as Record;
+use rtdb_fold_persisted::catalog::publish::RootPublish;
 use rtdb_log::segment_log::Entry;
 use rtdb_value::{coord::Version, error::Result};
 
@@ -44,6 +45,7 @@ pub trait PlacedReplay: Send + Sync {
     fn only_placed(&self, entry: &Entry<Record>) -> bool;
     fn begin(&self, prefix: &mut Committed, entry: &Entry<Record>) -> Result<()>;
     fn admit(&self, prefix: &Committed, lsn: Lsn, entry: &Entry<Record>) -> Result<()>;
+    async fn install_root_listing(&self, prefix: &mut Committed, publish: &RootPublish) -> Result<()>;
     async fn compose_adopted(&self, prefix: &mut Committed, lsn: Lsn, entry: &Entry<Record>) -> Result<()>;
     async fn prepare_share(&self, prefix: &mut Committed, lsn: Lsn, entry: &Entry<Record>) -> Result<()>;
     fn fold_control(&self, prefix: &mut Committed, record: &Record, version: Version) -> Result<()>;

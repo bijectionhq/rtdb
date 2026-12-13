@@ -6054,6 +6054,11 @@ Rust regressions are written and remain unrun under resume item 31.
 - Run `cargo test --locked -p rtdb-fold-persisted --lib catalog_delta_and_install_refuse_valid_top_bytes_in_another_physical_scope`.
 - Run `cargo test --locked -p rtdb-fold-persisted --lib catalog_open_uses_the_installed_extension_only_after_placed_admission` and the existing catalog admission and inherited-root regressions.
 
+## Seam R A1 replayed root listings
+
+- Run `cargo test --locked -p rtdb-shard --lib root_listing_replay_keeps_the_home_image_and_adopts_only_the_published_owner`.
+- Run `cargo test --locked -p rtdb-shard --lib shards_flush_into_their_own_catalogs_and_home_publishes_the_root_of_roots_a_replay_opens` and the installed replay handover checks.
+
 ## S2 parked Move floor evidence
 
 - Run the hosted parked Move floor-evidence and sealed-history reader regressions and the pool Move ownership and floor mutants.

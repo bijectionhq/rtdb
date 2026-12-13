@@ -4,6 +4,8 @@
 -- A root publication records a logical version frontier and the physical log position it covers.
 -- Installation and publication-delta checking both authenticate the top's digest and physical catalog name.
 -- The checked checkpoint's admitted schema families select the placed interpreter before any placed registers are opened.
+-- Replaying an unapplied Home RootPublish opens its authenticated owner listing through the selected placed runtime.
+-- This replay step replaces the listing and retains the replayed Home image until the common publication fold checks it.
 -- Staging reach follows the staging directory of each authenticated root, including every owner root listed by Home.
 -- The staging walk decodes its own register while other checkpoint sections remain opaque.
 -- A retained erase walk deduplicates catalog dependencies by physical name and digest and opens each through the referring catalog.

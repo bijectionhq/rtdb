@@ -6,14 +6,14 @@ use std::{sync::Arc, time::Duration};
 use logkeeper_contract::Lsn;
 use rtdb_format::log_record::ContinuingRecord;
 use crate::placement::apply::fold_place;
-use rtdb_fold_persisted::catalog::roots::Catalogs;
+use rtdb_fold_persisted::catalog::{publish::RootPublish, root_name, roots::Catalogs};
 
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_shard_proof::record::{PlacedRecord as Record, AdoptedTail, ShardRecord};
 use rtdb_history::frame_header::FrameStream;
 use rtdb_log::segment_log::{Entry, ExtensionKind, SegmentLog, log_record_regressed};
 use rtdb_tx::transact::{Receipt, TransactionRecord};
-use rtdb_value::{coord::Version, error::{Anomaly, Result as TxResult}};
+use rtdb_value::{coord::Version, error::{Anomaly, Result as TxResult}, object::ObjectRef};
 use rtdb_tx::replay::{Committed, PlacedReplay, ReplayError};
 
 pub(super) async fn resume_home(
@@ -108,6 +108,18 @@ impl PlacedReplay for HomeReplay {
             && !(prefix.sharded() && (cross_shard(record) || stage_2(record) || (control && record.is_control_entry())))
         {
             return Err(record.unsupported());
+        }
+        Ok(())
+    }
+
+    async fn install_root_listing(&self, prefix: &mut Committed, publish: &RootPublish) -> TxResult<()> {
+        let head = prefix.transactions.head();
+        let published = ObjectRef { name: root_name(head.catalog().database_id(), publish.through), digest: publish.root };
+        let listed = head.catalog().install_listed(published).await?;
+        if listed.shard_roots() != head.catalog().shard_roots() {
+            let catalog = head.catalog().with_shard_roots(listed.shard_roots().to_vec())?;
+            let head = head.clone().with_catalog(Arc::new(catalog));
+            prefix.transactions.rebase(head)?;
         }
         Ok(())
     }
@@ -371,6 +383,39 @@ mod tests {
         let head = rtdb_fold_persisted::catalog::roots::empty(database, catalogs);
         let meta = rtdb_fold_persisted::catalog::roots::admit_placed_birth(&head.meta).unwrap();
         head.with_meta(Arc::new(meta))
+    }
+
+    #[tokio::test]
+    async fn root_listing_replay_keeps_the_home_image_and_adopts_only_the_published_owner() -> TxResult<()> {
+        use rtdb_fold_persisted::catalog::{ShardRoot, catalog_id, roots::write_root};
+        use rtdb_format::log_record::shard::PlaceRange;
+        use rtdb_value::coord::Lsn as RootLsn;
+
+        let database = Uuid::from_u128(42);
+        let catalogs = test_catalogs();
+        let head = placed_head(database, &catalogs);
+        let shard = ShardId(1);
+        let places = vec![PlaceRange::Prefixes { start: [1, 0, 0, 0], end: Some([2, 0, 0, 0]) }];
+        let owner_catalog = head.catalog().with_catalog_id(catalog_id(database, shard)).with_places(Some(places.clone()))?;
+        let (root, _) = write_root(&owner_catalog, &owner_catalog, RootLsn(3), &catalogs.store).await?;
+        let listing = ShardRoot { shard, places, root, frontier: Version(3), through: RootLsn(3) };
+        let mut published_fold = head.catalog().fold().clone();
+        published_fold.history_floor = 11;
+        let published = head.catalog().with_shard_roots(vec![listing.clone()])?.with_fold(published_fold);
+        let (published, _) = write_root(&published, head.catalog(), RootLsn(4), &catalogs.store).await?;
+        let publish = RootPublish {
+            frontier: Version(4), through: RootLsn(4), root: published.digest, codec: 0, chain: [0; 32], fold: [0; 32],
+            t_through: Timestamp::MIN, reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,
+        };
+        let mut state = Committed::over(head, &catalogs, Duration::from_secs(60), Lsn(1), None).await?
+            .with_placed_replay(Some(&HomeReplay));
+        state.read_sharded();
+
+        HomeReplay.install_root_listing(&mut state, &publish).await?;
+        let result = state.transactions.head().catalog();
+        assert_eq!(result.shard_roots(), &[listing]);
+        assert_eq!(result.fold().history_floor, 0);
+        Ok(())
     }
 
     #[tokio::test]

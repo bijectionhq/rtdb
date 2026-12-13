@@ -13859,8 +13859,15 @@ class ShellTests(unittest.TestCase):
              'Version(self.last.0).max(stream.version(after.next_lsn)?)'),
             (law17, 'let taken = request.slots.count();',
              'let taken = request.slots.count() + 1;'),
-            (law18, 'with_shard_roots(listed.shard_roots().to_vec())?;\n                self.transactions',
-             'with_shard_roots(head.catalog().shard_roots().to_vec())?;\n                self.transactions'),
+            (law18, 'let catalog = head.catalog().with_shard_roots(listed.shard_roots().to_vec())?;',
+             'let catalog = head.catalog().with_shard_roots(head.catalog().shard_roots().to_vec())?;'),
+            (law18, 'let catalog = head.catalog().with_shard_roots(listed.shard_roots().to_vec())?;',
+             'let catalog = listed;'),
+            (law18, 'root_name(head.catalog().database_id(), publish.through), digest: publish.root',
+             'root_name(head.catalog().database_id(), rtdb_value::coord::Lsn(publish.frontier.0)), digest: publish.root'),
+            ("only a placed replay with an unapplied root publication installs its owner listing",
+             '&& !self.rooted_catalog(lsn)\n        {\n            let replay = placed_replay',
+             '&& self.rooted_catalog(lsn)\n        {\n            let replay = placed_replay'),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
