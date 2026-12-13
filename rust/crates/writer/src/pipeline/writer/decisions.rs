@@ -123,10 +123,6 @@ impl Writes<'_> {
         let closure = self.database.erasure_work().hold_family_closure().await;
         self.database.require_speculative_basis(basis)?;
         closure?;
-        request.admit_fresh_escrow_issue()?;
-        if request.needs_fresh_revocations() && request.observed_revocations().is_none() {
-            return Err(revocations::unavailable());
-        }
         let mut admission = self.database.write_view().admit(request)?;
         let reaction_edits = request.adapter_submit().is_some_and(|(_, submit)| submit.has_reaction_edits());
         if reaction_edits {
@@ -142,7 +138,6 @@ impl Writes<'_> {
         let write = self.database.erasure().admit_erase_ancestry(request).await?;
         let head = self.database.write_state.writer.as_ref().map(|writer| writer.pipeline.meta())
             .unwrap_or_else(|| self.database.durable_transactions().head().meta.as_ref());
-        let write = self.database.authorize_escrow_issuer(write, head).await?;
         let write = if write.adapter_submit().is_some_and(|(_, submit)| submit.has_issued_fence_writes()) {
             self.database.authorize_fence_writes(write, head).await?
         } else {
@@ -263,7 +258,6 @@ impl Writes<'_> {
                 self.database.require_speculative_basis(basis)?;
                 closure.as_ref().map_err(Clone::clone)?;
                 let authority = order.authority();
-                request.admit_fresh_escrow_issue()?;
                 let mut admission = self.database.write_view().admit(request)?;
                 let writer_epoch = self.database.authority()?;
                 let witnessed = self.database.write_view().write_witness(request).await?.ok_or_else(no_writer)?;
@@ -466,20 +460,13 @@ impl WriterCore {
         &mut self, request: &GuardedWrite, order: TransactionOrder<'_>, basis: Option<SpeculativeGeneration>,
     ) -> Result<SerialReceipt> {
         let mut attempts = 0usize;
-        let observation_epoch = request.observed_revocations().and_then(|_| self.authority().ok());
         let mut resolved = loop {
             match Box::pin(self.resolve_serial_transaction(request, order, basis)).await {
                 Ok(resolved) => break resolved,
                 Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => return Err(error),
                 Err(error) => {
                     Box::pin(self.writes().recover_after_failure()).await;
-                    if let Some((epoch, observed)) = observation_epoch.zip(request.observed_revocations())
-                        && self.authority().is_ok_and(|current| current.epoch == epoch.epoch)
-                    {
-                        // Settle an ambiguous append before inspecting its fold.
-                        Box::pin(self.ingest_principal_revocations(epoch, observed)).await?;
-                    }
-                    if !request.needs_fresh_revocations() && error.is(&Kind::Conflict(ConflictKind::ReadFenceAdvanced)) && attempts < 3 {
+                    if error.is(&Kind::Conflict(ConflictKind::ReadFenceAdvanced)) && attempts < 3 {
                         attempts += 1;
                         continue;
                     }
@@ -578,7 +565,7 @@ impl WriterCore {
         )
         .await;
         let planned = match self.writes().decide_fresh(request, order, &claims, None, basis).await {
-            Err(error) if !request.needs_fresh_revocations() && error.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::KeyLost)) => {
+            Err(error) if error.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::KeyLost)) => {
                 self.erasure_work().follow_successors().await?;
                 // A key an ancestor's erase or revocation removed while this writer's read of its mark was leased.
                 self.erasure_work().refresh_ledgers_now().await?;
@@ -598,13 +585,6 @@ impl WriterCore {
         }
         let write = match planned {
             Planned::Answer(receipt) => {
-                if !receipt.replayed && let Some(observed) = request.observed_revocations() {
-                    let epoch = self.authority()?;
-                    let edit = self.durable_transactions().head().meta.principal_revocations().delta(observed)?;
-                    if let Some(edit) = edit {
-                        self.writes().append_trust_only(epoch, &edit).await?;
-                    }
-                }
                 if matches!(&receipt.adapter, Some(rtdb_typed::submit::Evidence::Unrecorded(
                     rtdb_typed::submit::Refusal::DescendantBindingUnread { .. },
                 ))) {

@@ -30,7 +30,31 @@
         "rust/crates/tx/src/founder_authority.rs"
       ],
       "require": {
-        "founder edits preserve the other field and each change advances the one revision by exactly one": "(?s)let mut next = current\\.clone\\(\\);\\s*match self \\{\\s*Self::RaiseStaleWorkBound\\(requested\\) => \\{.*?if requested == held \\{ return Ok\\(None\\); \\}\\s*if requested < held \\{.*?next\\.stale_work_bound_micros = Some\\(requested\\);\\s*\\}\\s*Self::BindEscrowIssuer \\{ departing, successor, predecessor_end \\} => \\{\\s*if current\\.escrow_issuer != Some\\(departing\\) \\{.*?if database == departing\\.database && writer_epoch <= departing\\.writer_epoch \\{.*?next\\.escrow_issuer = Some\\(EscrowIssuerTerm \\{\\s*database, writer_epoch, principal, revision: advance\\(departing\\.revision\\)\\?,\\s*predecessor_end: Some\\(predecessor_end\\),\\s*\\}\\);\\s*\\}\\s*\\}\\s*next\\.entry_revision = advance\\(current\\.entry_revision\\)\\?;.*?fn advance\\(revision: NonZeroU64\\) -> Result<NonZeroU64> \\{\\s*revision\\.checked_add\\(1\\)"
+        "a stale-work raise only changes the bound and advances the one revision by exactly one": "(?s)let mut next = current\\.clone\\(\\);\\s*match self \\{\\s*Self::RaiseStaleWorkBound\\(requested\\) => \\{.*?if requested == held \\{ return Ok\\(None\\); \\}\\s*if requested < held \\{.*?next\\.stale_work_bound_micros = Some\\(requested\\);\\s*\\}\\s*\\}\\s*next\\.entry_revision = advance\\(current\\.entry_revision\\)\\?;.*?fn advance\\(revision: NonZeroU64\\) -> Result<NonZeroU64> \\{\\s*revision\\.checked_add\\(1\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/scoped_head.rs"
+      ],
+      "require": {
+        "the head binds its logical predecessor from its keeper seal and retains it across physical rolls": "(?s)pub fn epoch_predecessor.*?epoch == self.writer_epoch && matches!\\(&self.head.value, Head::Hot \\{ \\.\\. \\}\\).*?Head::Hot \\{ genesis, \\.\\. \\} => Some\\(\\(epoch, genesis.predecessor.digest\\(\\)\\)\\).*?let birth = if roll.is_none\\(\\) \\{ birth.after_seal\\(&next.head, epoch\\) \\} else \\{ birth \\};\\s*self.write_head\\(key, encode_with_birth\\(epoch, cut, &bytes, birth, next.version\\), condition\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history.rs"
+      ],
+      "require": {
+        "a root records a historical founder floor and refuses a missing or foreign admitted snapshot": "(?s)if let Some\\(floor\\) = self.founder_revision \\{\\s*sections.push\\(Framed::encode\\(&floor\\)\\?.into_untyped\\(\\)\\);.*?let founder_revision: Option<FounderRevisionFloor> = snapshots.decode_section\\(\\)\\?;.*?floor.require_founder\\(lineage.id.0\\)\\?;\\s*require_admitted_family::<FounderRevisionFloor>\\(&admitted\\)\\?;.*?return Err\\(invalid\\(\"The admitted founder revision snapshot is absent\"\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/fences.rs"
+      ],
+      "require": {
+        "recovery joins the authenticated founder floors after replay": "(?s)fn recover_founder_floor.*?historical_founder_revision\\(\\).*?ancestors\\(\\).*?succeeds_loss\\(\\).*?for \\(founder, candidate\\) in annex\\.founder_revisions.*?candidate\\.advances\\(known\\)\\?.*?seat\\.log\\.advance_founder_revision\\(seat\\.epoch\\.0, founder, candidate\\)\\.await\\?;"
       }
     }
   ]

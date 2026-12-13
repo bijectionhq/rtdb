@@ -3,7 +3,6 @@
 #![forbid(unsafe_code)]
 
 pub mod bound;
-pub mod escrow;
 pub mod duty;
 pub mod errors;
 pub mod index_projection;

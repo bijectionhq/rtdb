@@ -55,7 +55,6 @@ pub fn bounds_table() -> TableDef {
         column("blocks", ColumnType::Binary),
         column("asked", ColumnType::Binary),
         column("mode", ColumnType::Int64),
-        column("external_accounts", ColumnType::Binary),
     ]);
     def.place_by = Some(PlaceBy::place());
     def
@@ -76,47 +75,9 @@ pub fn bound_blocks_table() -> TableDef {
     ])
 }
 
-/// Home's reverse index from an exact fence-owned block to its owning parent row.
-pub fn fence_blocks_table() -> TableDef {
-    def("fence_blocks", vec![column("parent", ColumnType::Id)])
-}
-
-pub fn is_fence_blocks_table(table: &TableName) -> bool { table.schema == "sys" && table.name == "fence_blocks" }
-
 /// Whether `table` holds bounds, which only the commit judge writes.
 pub fn is_bound_table(table: &TableName) -> bool {
     *table == bounds_table().table || *table == bound_blocks_table().table
-}
-
-pub fn fence_block_prefix(namespace: crate::fence::FenceNamespace, suffix: &[u8]) -> Vec<u8> {
-    let id = [namespace.0.as_slice(), suffix].concat();
-    row_key(BOUND_PLACE, &id)
-}
-
-fn fence_block_id(block: &crate::escrow::BlockKey) -> Vec<u8> {
-    let owner = &block.owner;
-    [owner.namespace.as_slice(), &owner.fence, &owner.incarnation, &block.canonical_bytes()].concat()
-}
-
-pub fn fence_block_row(block: &crate::escrow::BlockKey, parent: &BoundKey) -> Row {
-    row(BOUND_PLACE, fence_block_id(block), vec![("parent", Value::Id(parent.id().to_vec()))])
-}
-
-pub fn fence_block_key(block: &crate::escrow::BlockKey) -> Vec<u8> {
-    row_key(BOUND_PLACE, &fence_block_id(block))
-}
-
-pub fn fence_block_of_key(key: &[u8]) -> Option<crate::escrow::BlockKey> {
-    const OWNER_PREFIX_LEN: usize = 32 + 32 + 24;
-    let (place, id) = rtdb_value::place::split_key(key)?;
-    let block = crate::escrow::BlockKey::from_canonical_bytes(id.get(OWNER_PREFIX_LEN..)?)?;
-    (place == BOUND_PLACE && id == fence_block_id(&block)).then_some(block)
-}
-
-pub fn read_fence_block(row: &Row) -> Option<(crate::escrow::BlockKey, [u8; 32])> {
-    let block = fence_block_of_key(&row.key())?;
-    let Some(Value::Id(parent)) = row.columns.get("parent") else { return None };
-    Some((block, parent.as_slice().try_into().ok()?))
 }
 
 /// A bound the shard runtime holds over a quantity no table declares (SHARD-v2 R59): volatile, its spends are admissions an owner
@@ -203,13 +164,8 @@ pub fn require_fit_authority(submit: &Submit, authority: BoundAuthority) -> Resu
     if submit.fit_condition().is_none() {
         return Ok(());
     }
-    let admitted = match authority {
-        BoundAuthority::Write => true,
-        BoundAuthority::EscrowHold => matches!(submit.external_escrow(), Some(crate::escrow::Order::Reservation { .. })),
-        BoundAuthority::None | BoundAuthority::EscrowRelease | BoundAuthority::EscrowOperator => false,
-    };
-    if !admitted {
-        return Err(Refusal::ExternalEscrow(crate::escrow::Refusal::Unauthorized).at(SubmitSite::Condition));
+    if authority != BoundAuthority::Write {
+        return Err(Refusal::Unauthorized.at(SubmitSite::Condition));
     }
     Ok(())
 }
@@ -361,7 +317,6 @@ pub fn parent_row(key: &BoundKey, bound: &BoundRow) -> Row {
         ("blocks", Value::Binary(encode_blocks(&bound.blocks))),
         ("asked", Value::Binary(encode_owners(&bound.asked))),
         ("mode", Value::Int64(match bound.mode { Mode::Lending => 0, Mode::Exact => 1, Mode::Closed => 2 })),
-        ("external_accounts", Value::Binary(bound.external.encode())),
     ])
 }
 
@@ -382,18 +337,8 @@ pub fn read_parent(row: &Row) -> Option<BoundRow> {
         Some(Value::Int64(2)) => Mode::Closed,
         _ => return None,
     };
-    let external = match row.columns.get("external_accounts") {
-        None | Some(Value::Null) => Default::default(),
-        Some(Value::Binary(bytes)) => rtdb_budget::escrow::tenure::Accounts::decode(bytes)?,
-        _ => return None,
-    };
-    let key = read_parent_key(row)?.canonical_bytes();
-    if external.blocks().any(|block| block.grant.block.bound != key)
-        || external.charges().any(|(block, _, _)| block.bound != key)
-    {
-        return None;
-    }
-    let parent = BoundRow { mode, external, max: read_int(row, "max")?, free: read_int(row, "free")?, debt: read_int(row, "debt")?, blocks, asked };
+    read_parent_key(row)?;
+    let parent = BoundRow { mode, max: read_int(row, "max")?, free: read_int(row, "free")?, debt: read_int(row, "debt")?, blocks, asked };
     parent.accounts()?.conserved().then_some(parent)
 }
 
@@ -449,7 +394,7 @@ mod tests {
 
     #[test]
     fn a_parent_and_a_block_round_trip_through_their_rows_and_conform_to_their_tables() {
-        let bound = BoundRow { mode: Mode::Lending, external: Default::default(), max: 10, free: 4, debt: 0, blocks: BTreeMap::from([(0, 6)]), asked: BTreeSet::from([0]) };
+        let bound = BoundRow { mode: Mode::Lending, max: 10, free: 4, debt: 0, blocks: BTreeMap::from([(0, 6)]), asked: BTreeSet::from([0]) };
         let parent = parent_row(&key(), &bound);
         parent.conforms(&bounds_table()).expect("a parent row conforms");
         assert_eq!(read_parent(&parent), Some(bound));

@@ -211,7 +211,7 @@ mod tests {
         let evidence = |branch| Evidence::Applied {
             head: Head { cut: LogCut { log, through: Version(1) }, time: Some(Timestamp(10)) },
             branch, batch_digest: [8; 32], adds: vec![], condition_adds: vec![], row_deadlines: vec![], cancelled: vec![],
-            erasures: vec![], fit_denials: vec![], fences: vec![], escrow: None,
+            erasures: vec![], fit_denials: vec![], fences: vec![],
         };
         let digest = unit.anchor().digest().0;
         receipt.adapter = Some(evidence(Branch::Primary));

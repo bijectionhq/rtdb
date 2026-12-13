@@ -7,7 +7,6 @@ mod submission;
 
 pub use decisions::{resolve_prefetched, resolve_rounds};
 use submission::burst;
-use futures::StreamExt;
 use revocations::{Observation, RevocationPoll};
 #[cfg(test)]
 use submission::{JoinedRetries, Staged, stage_batch};
@@ -77,13 +76,8 @@ pub const FEATURES: &[&str] = &[LINEARIZABLE, TIMED_TRANSACT, TRANSACT_REQUIRES,
 pub(super) const SCOPED_FEATURES: &[&str] = &[LINEARIZABLE, TIMED_TRANSACT, TRANSACT_REQUIRES, PHYSICAL_ERASURE, "row-visibility"];
 pub type Reply<T> = oneshot::Sender<Result<T>>;
 
-type RareRevocations = futures::stream::FuturesUnordered<
-    futures::future::BoxFuture<'static, (Work, AppendAuthority, Observation)>
->;
-
 enum Submission {
     RevocationPoll(AppendAuthority, Observation),
-    RareRevocations(Work, AppendAuthority, Observation),
     Write(Work),
     Control(Box<ports::WriterControl>),
     AfterCut(Box<ports::AfterCutControl>),
@@ -287,7 +281,6 @@ impl Work {
 
     fn batchable(&self) -> bool {
         !self.request.uses_erasure() && !self.request.validates_only() && self.request.turn().is_none()
-            && !self.request.opens_escrow_issuer() && !self.request.needs_fresh_revocations()
             && !self.request.adapter_submit().is_some_and(|(_, submit)| submit.has_reaction_edits()
                 || submit.has_issued_fence_writes())
     }
@@ -1067,7 +1060,6 @@ impl Writer {
         let mut barrier = None;
         let mut pending = None;
         let mut revocations = RevocationPoll::new(database.monotonic().now());
-        let mut rare_revocations = RareRevocations::new();
         // The Exact seals of a database of shards: a typed submit's task sends its receipt here once its answer, which
         // follows durability, arrived, and the actor seals it between submissions (SHARD-v2 GroupCommitQueuedWrites).
         let (seal_jobs, mut seals) = mpsc::unbounded_channel::<SealJob>();
@@ -1134,8 +1126,6 @@ impl Writer {
             } else {
                 tokio::select! {
                     (epoch, observation) = revocations.next(&database) => Submission::RevocationPoll(epoch, observation),
-                    Some((work, epoch, observation)) = rare_revocations.next(), if !rare_revocations.is_empty() =>
-                        Submission::RareRevocations(work, epoch, observation),
                     submission = input.recv() => match submission {
                         Some(submission) => submission,
                         None => return,
@@ -1228,58 +1218,6 @@ impl Writer {
                     }
                     continue;
                 }
-                Submission::RareRevocations(mut work, epoch, observation) => {
-                    let result = async {
-                        if database.retry_transaction(&work.request, work.origin.transaction()).await?.is_some() {
-                            return Ok(work.request.clone());
-                        }
-                        if database.authority()?.epoch != epoch.epoch { return Err(no_writer().with_prior_use_unknown()); }
-                        work.request.clone().with_observed_revocations(observation?)
-                    }.await;
-                    match result {
-                        Ok(request) => {
-                            work.request = request;
-                            Submission::Write(work)
-                        }
-                        Err(error) => {
-                            work.origin.refuse(error);
-                            continue;
-                        }
-                    }
-                }
-                Submission::Write(work) if work.request.needs_fresh_revocations() => {
-                    let order = work.origin.transaction();
-                    let preflight = async {
-                        database.require_speculative_basis(work.origin.basis_generation())?;
-                        let retained = database.retry_transaction(&work.request, order).await?;
-                        if retained.is_none() {
-                            work.request.admit_fresh_escrow_issue()?;
-                        }
-                        Ok(retained)
-                    }.await;
-                    match preflight {
-                        Ok(Some(_)) => Submission::Write(work),
-                        Ok(None) if rare_revocations.len() >= SUBMISSION_QUEUE_CAPACITY => {
-                            work.origin.refuse(Anomaly::from_code(Kind::Busy(BusyKind::Busy).code(),
-                                "The writer's pending terminal revocation reads are full"));
-                            continue;
-                        }
-                        Ok(None) => {
-                            match database.authority() {
-                                Ok(epoch) => {
-                                    let read = database.observe_principal_revocations();
-                                    rare_revocations.push(Box::pin(async move { (work, epoch, read.await) }));
-                                }
-                                Err(error) => work.origin.refuse(error),
-                            }
-                            continue;
-                        }
-                        Err(error) => {
-                            work.origin.refuse(error);
-                            continue;
-                        }
-                    }
-                }
                 submission => submission,
             };
             match &submission {
@@ -1325,10 +1263,10 @@ impl Writer {
                 submission
             };
             match submission {
-                Submission::RevocationPoll(..) | Submission::RareRevocations(..) => unreachable!("readiness handled before dispatch"),
+                Submission::RevocationPoll(..) => unreachable!("readiness handled before dispatch"),
                 Submission::Write(work) if work.batchable() => {
                     Box::pin(burst(&mut database, &status, &mut input, &mut barrier, &mut controls, &mut pending,
-                        &mut revocations, &mut rare_revocations, work)).await;
+                        &mut revocations, work)).await;
                     if upload.is_none() {
                         upload = start_cut(&mut database).await;
                         status.publish(&database);

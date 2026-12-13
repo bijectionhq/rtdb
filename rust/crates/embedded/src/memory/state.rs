@@ -63,7 +63,6 @@ impl State {
                     condition_adds: condition_adds.clone(),
                     cancelled: cancelled.clone(), erasures: erasures.clone(), fit_denials: fit_denials.clone(),
                     fences: Vec::new(),
-                    escrow: batch.escrow(),
                 })
             }
             BatchOutcome::Refused(cause) => (batch.reclaimed_bounds(), Evidence::Refused(cause.clone())),

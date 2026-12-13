@@ -74,32 +74,6 @@ pub(super) fn denial(evidence: &Evidence) -> Option<(Branch, &CapacityDisclosure
 }
 
 #[tokio::test]
-async fn a_placed_predecessor_refuses_fresh_external_redemption() {
-    use rtdb_typed::{escrow::{AccountId, Action, Movement, Request}, fence::{FenceId, FenceKey, FenceLineage, FenceNamespace}};
-    use rtdb_value::labels::{BoundAuthority, DecisionVisibility};
-
-    let (_database, home, mut two) = defined(10).await;
-    let issuer = super::expiring::PRINCIPAL;
-    let fence = FenceId {
-        namespace: FenceNamespace::of_principal(issuer),
-        key: FenceKey { lineage: FenceLineage::first(home.head().cut().basis.database), slot: 1 },
-    };
-    let ShardRequest::Plain(write) = typed(&two, 2, Vec::new(), vec![adapter::Mutation::ExternalEscrow(Movement {
-        bound: group("rows", Vec::new()),
-        request: Request {
-            account: AccountId { issuer, account: [6; 32] },
-            declaration_generation: std::num::NonZeroU64::MIN,
-            action: Action::Redeem { reservation: [2; 32], units: 1, fence },
-        },
-    })]) else { unreachable!() };
-    let submit = write.adapter_submit().unwrap().1.clone();
-    let admitted = DecisionVisibility::unrestricted().with_bound_authority(BoundAuthority::EscrowHold);
-    let request = anchored(&two, ShardRequest::Plain(GuardedWrite::adapter_admitted([7; 32], submit, admitted)));
-    let evidence = judged(&mut two, request).await;
-    assert_eq!(evidence, Evidence::Unrecorded(adapter::Refusal::ExternalEscrow(rtdb_typed::escrow::Refusal::Fenced)));
-}
-
-#[tokio::test]
 async fn a_spend_past_the_block_borrows_by_xact_with_home_and_a_spend_within_it_is_the_owners_own_write() {
     let (database, _home, mut two) = defined(8).await;
     let far = name_in(two.head().snapshot().lineage_keys(), 0x80);

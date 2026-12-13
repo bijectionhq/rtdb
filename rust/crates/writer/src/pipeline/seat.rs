@@ -65,7 +65,6 @@ pub(super) struct WriterState {
     /// drops ([`WriterCore::drop_limit`](super::WriterCore)).
     pub(super) segments_read: u64,
     pub(super) fence_open: super::fences::FenceOpen,
-    pub(super) issuer_opening: std::sync::Mutex<Option<super::fences::CachedIssuerOpening>>,
     pub(super) fence_drains: std::collections::BTreeMap<rtdb_typed::fence::FenceNamespace, super::fences::FenceDrain>,
 }
 
@@ -88,7 +87,6 @@ impl WriterState {
             equivocation: None,
             segments_read: 0,
             fence_open: Default::default(),
-            issuer_opening: Default::default(),
             fence_drains: Default::default(),
         }
     }
@@ -104,7 +102,6 @@ impl WriterState {
 
     pub(super) fn unseat(&mut self) {
         self.fence_open = Default::default();
-        self.issuer_opening = Default::default();
         self.seat_opened = None;
         self.parking = false;
         self.parked = false;
@@ -515,7 +512,7 @@ impl SeatLifecycle<'_> {
         }
         self.database.recover_archive_prefix(opened).await?;
         self.database.catch_up(through).await?;
-        self.database.recover_issuer_floor().await?;
+        self.database.recover_founder_floor().await?;
         self.database.erasure_work().refresh_ledgers().await?;
         self.database.seat.witnessed.resume(self.database.state().witnessed.clone());
         if self.database.state().epoch > writer_epoch.epoch {

@@ -26,18 +26,6 @@ const CLEARED: ReaderScopeToken = ReaderScopeToken([11; 32]);
 const NOW: i64 = 120;
 const ALIVE: i64 = NOW + LEASE_MICROS;
 
-fn escrow_claim(issuer: [u8; 32]) -> (rtdb_typed::fence::FenceClaim, rtdb_typed::fence::FenceIncarnation) {
-    use rtdb_typed::fence::{FenceClaim, FenceId, FenceIncarnation, FenceKey, FenceLineage, FenceNamespace};
-    use rtdb_value::coord::{DatabaseId, Version};
-
-    let database = DatabaseId([3; 16]);
-    let fence = FenceId {
-        namespace: FenceNamespace::of_principal(issuer),
-        key: FenceKey { lineage: FenceLineage::first(database), slot: 1 },
-    };
-    (FenceClaim { fence, value: NonZeroU64::MIN }, FenceIncarnation { database, marker: Version(2) })
-}
-
 fn seats() -> TableName { TableName::new("app", "seats").unwrap() }
 
 fn total_bound(max: u64, sum: &str) -> TotalBound {
@@ -248,7 +236,7 @@ fn at_one_owner_a_first_spend_borrows_from_the_parent_at_home_and_the_next_is_a_
 #[test]
 fn a_spend_past_the_bound_refuses_capacity_exceeded_and_a_refund_is_never_refused() {
     let mut full = view(2, "", &[seat(b"a", 1), seat(b"b", 1)]);
-    with_parent(&mut full, &key(2, ""), &BoundRow { mode: Mode::Lending, external: Default::default(), max: 2, free: 0, debt: 0, blocks: [(0, 2)].into(), asked: Default::default() });
+    with_parent(&mut full, &key(2, ""), &BoundRow { mode: Mode::Lending, max: 2, free: 0, debt: 0, blocks: [(0, 2)].into(), asked: Default::default() });
     with_block(&mut full, &key(2, ""), 0, &BlockRow { spent: 2, headroom: 0, lease_until: ALIVE, lent_under: 2 });
     assert_eq!(denied(decide(&full, &submit(vec![put_seat(b"c", 1)]))), capacity(true, &[0], (0, 0)).at(SubmitSite::Primary), "2 of 2 spent: full");
     let (_, blocks) = moved(&writes(&full, vec![delete_seat(b"a")]));
@@ -262,7 +250,7 @@ fn two_owners() -> View { two_owners_for("") }
 
 fn two_owners_for(sum: &str) -> View {
     let mut view = view(10, sum, &[]);
-    with_parent(&mut view, &key(10, sum), &BoundRow { mode: Mode::Lending, external: Default::default(), max: 10, free: 0, debt: 0, blocks: [(0, 4), (7, 6)].into(), asked: Default::default() });
+    with_parent(&mut view, &key(10, sum), &BoundRow { mode: Mode::Lending, max: 10, free: 0, debt: 0, blocks: [(0, 4), (7, 6)].into(), asked: Default::default() });
     with_block(&mut view, &key(10, sum), 0, &BlockRow { spent: 4, headroom: 0, lease_until: ALIVE, lent_under: 10 });
     with_block(&mut view, &key(10, sum), 7, &BlockRow { spent: 2, headroom: 4, lease_until: ALIVE, lent_under: 10 });
     view
@@ -300,7 +288,7 @@ fn a_bound_row_the_judge_has_not_read_re_plans_the_batch_and_refuses_nothing() {
 fn lowering_the_maximum_owes_debt_and_refuses_new_spends_until_the_total_is_back_under_it() {
     let rows = [seat(b"a", 1), seat(b"b", 1), seat(b"c", 1), seat(b"d", 1), seat(b"e", 1)];
     let mut lowered = view(3, "", &rows);
-    with_parent(&mut lowered, &key(3, ""), &BoundRow { mode: Mode::Lending, external: Default::default(), max: 10, free: 4, debt: 0, blocks: [(0, 6)].into(), asked: Default::default() });
+    with_parent(&mut lowered, &key(3, ""), &BoundRow { mode: Mode::Lending, max: 10, free: 4, debt: 0, blocks: [(0, 6)].into(), asked: Default::default() });
     with_block(&mut lowered, &key(3, ""), 0, &BlockRow { spent: 5, headroom: 1, lease_until: ALIVE, lent_under: 10 });
     assert_eq!(denied(decide(&lowered, &submit(vec![put_seat(b"f", 1)]))), capacity(true, &[0], (0, 0)).at(SubmitSite::Primary),
         "headroom lent under 10 does not spend under 3");
@@ -308,7 +296,7 @@ fn lowering_the_maximum_owes_debt_and_refuses_new_spends_until_the_total_is_back
     assert_eq!(parent, None, "a refund asks nobody");
     assert_eq!((blocks[&0].spent, blocks[&0].headroom), (2, 4), "the 5 spent above the new maximum were never refused retroactively");
     let mut refunded = view(3, "", &rows[3..]);
-    with_parent(&mut refunded, &key(3, ""), &BoundRow { mode: Mode::Lending, external: Default::default(), max: 10, free: 4, debt: 0, blocks: [(0, 6)].into(), asked: Default::default() });
+    with_parent(&mut refunded, &key(3, ""), &BoundRow { mode: Mode::Lending, max: 10, free: 4, debt: 0, blocks: [(0, 6)].into(), asked: Default::default() });
     with_block(&mut refunded, &key(3, ""), 0, &blocks[&0]);
     let (parent, blocks) = moved(&writes(&refunded, vec![put_seat(b"f", 1)]));
     let parent = parent.expect("the spend re-lends under the lowered maximum");
@@ -321,7 +309,7 @@ fn lowering_to_zero_invalidates_a_live_lease_and_refunds_still_fit() {
     let existing = seat(b"existing", 1);
     let mut held = view(4, "amount", &[existing]);
     let key = key(4, "amount");
-    with_parent(&mut held, &key, &BoundRow { mode: Mode::Lending, external: Default::default(), max: 4, free: 2, debt: 0, blocks: [(0, 2)].into(), asked: Default::default() });
+    with_parent(&mut held, &key, &BoundRow { mode: Mode::Lending, max: 4, free: 2, debt: 0, blocks: [(0, 2)].into(), asked: Default::default() });
     with_block(&mut held, &key, 0, &BlockRow { spent: 1, headroom: 1, lease_until: ALIVE, lent_under: 4 });
 
     let redefine = writes(&held, vec![Mutation::Define(bounded(0, "amount"))]);
@@ -339,7 +327,7 @@ fn lowering_to_zero_invalidates_a_live_lease_and_refunds_still_fit() {
 #[test]
 fn a_bounded_add_spends_its_delta_on_a_sum_bound() {
     let mut view = view(10, "amount", &[seat(b"a", 3)]);
-    with_parent(&mut view, &key(10, "amount"), &BoundRow { mode: Mode::Lending, external: Default::default(), max: 10, free: 5, debt: 0, blocks: [(0, 5)].into(), asked: Default::default() });
+    with_parent(&mut view, &key(10, "amount"), &BoundRow { mode: Mode::Lending, max: 10, free: 5, debt: 0, blocks: [(0, 5)].into(), asked: Default::default() });
     with_block(&mut view, &key(10, "amount"), 0, &BlockRow { spent: 3, headroom: 2, lease_until: ALIVE, lent_under: 10 });
     let add = |delta| Mutation::Add(BoundedAdd {
         bound_debits: Default::default(),
@@ -394,7 +382,7 @@ fn governed(scope: &[&str]) -> View {
         view.rows.insert((seats(), row.key()), vec![row.clone()]);
     }
     let key = BoundKey::of(&seats(), "charges", &bound, &rows[0]);
-    with_parent(&mut view, &key, &BoundRow { mode: Mode::Lending, external: Default::default(), max: 2, free: 0, debt: 0, blocks: [(0, 2)].into(), asked: Default::default() });
+    with_parent(&mut view, &key, &BoundRow { mode: Mode::Lending, max: 2, free: 0, debt: 0, blocks: [(0, 2)].into(), asked: Default::default() });
     with_block(&mut view, &key, 0, &BlockRow { spent: 2, headroom: 0, lease_until: ALIVE, lent_under: 2 });
     view
 }
@@ -517,7 +505,7 @@ fn a_later_cleared_spend_is_judged_against_max_plus_debt() {
 fn only_the_arm_a_condition_selects_is_judged_against_a_bound() {
     // `seats` is full at 2. The condition adds 1 to seat `a`'s amount, true while it stays at most `max`; it changes no count.
     let mut full = view(2, "", &[seat(b"a", 1), seat(b"b", 1)]);
-    with_parent(&mut full, &key(2, ""), &BoundRow { mode: Mode::Lending, external: Default::default(), max: 2, free: 0, debt: 0, blocks: [(0, 2)].into(), asked: Default::default() });
+    with_parent(&mut full, &key(2, ""), &BoundRow { mode: Mode::Lending, max: 2, free: 0, debt: 0, blocks: [(0, 2)].into(), asked: Default::default() });
     with_block(&mut full, &key(2, ""), 0, &BlockRow { spent: 2, headroom: 0, lease_until: ALIVE, lent_under: 2 });
     let condition = |max| BoundedAdd {
         bound_debits: Default::default(),
@@ -559,7 +547,7 @@ fn a_bound_denial_attributes_the_net_overlay_and_condition_adds_separately() {
     let rows = [seat(b"a", 3), seat(b"b", 2)];
     let mut full = view(6, "amount", &rows);
     let key = key(6, "amount");
-    with_parent(&mut full, &key, &BoundRow { mode: Mode::Lending, external: Default::default(), max: 6, free: 0, debt: 0, blocks: [(0, 6)].into(), asked: Default::default() });
+    with_parent(&mut full, &key, &BoundRow { mode: Mode::Lending, max: 6, free: 0, debt: 0, blocks: [(0, 6)].into(), asked: Default::default() });
     with_block(&mut full, &key, 0, &BlockRow { spent: 5, headroom: 1, lease_until: ALIVE, lent_under: 6 });
     let add = |id: &[u8], delta| BoundedAdd {
         bound_debits: Default::default(),
@@ -604,334 +592,6 @@ fn a_failed_reclaim_records_only_escrow_and_the_next_denial_reads_only_the_paren
     assert!(batch.reclaimed_bounds().is_empty());
     let BatchOutcome::Refused(cause) = batch.outcome() else { panic!("a capacity refusal") };
     assert!(cause.bound_denial().unwrap().1.exact_bound);
-}
-
-#[test]
-fn external_escrow_movement_requires_the_current_issuer_or_the_exact_holder() {
-    use std::num::NonZeroU64;
-    use rtdb_typed::{
-        escrow::{AccountId, Action, ChargeRef, Movement, Receipt, Refusal as Denied, Request, fence_owner},
-        fence::{FenceClaim, FenceId, FenceIncarnation, FenceKey, FenceLineage, FenceNamespace},
-        judge::SubmitJudge,
-    };
-    use rtdb_value::{coord::{DatabaseId, Version}, labels::BoundAuthority, timestamp::Timestamp};
-
-    let issuer = super::PRINCIPAL;
-    let holder = [7; 32];
-    let database = DatabaseId([3; 16]);
-    let fence = FenceId {
-        namespace: FenceNamespace::of_principal(issuer),
-        key: FenceKey { lineage: FenceLineage::first(database), slot: 1 },
-    };
-    let claim = FenceClaim { fence, value: NonZeroU64::MIN };
-    let incarnation = FenceIncarnation { database, marker: Version(2) };
-    let bound = BoundGroup { table: seats(), index: "charges".into(), scope: vec![Value::Utf8("l".into())] };
-    let order = |account_issuer, action| submit(vec![Mutation::ExternalEscrow(Movement {
-        bound: bound.clone(),
-        request: Request { account: AccountId { issuer: account_issuer, account: [6; 32] }, declaration_generation: NonZeroU64::MIN, action },
-    })]);
-    let judge = |view: &View, authority, principal, action| {
-        let visibility = DecisionVisibility::unrestricted().with_bound_authority(authority);
-        let at = Timestamp(NOW);
-        let account_issuer = if matches!(action, Action::SettleCapacity { .. }) { principal } else { issuer };
-        SubmitJudge::judge_at(view, &visibility, principal, &order(account_issuer, action), at, super::super::fingerprint, |_| Ok(at))
-    };
-    let issue = Action::Issue { holder, units: 7, fence };
-    let mut predecessor = view(10, "", &[]);
-    predecessor.escrow_claim = Some(fence_owner(claim, incarnation));
-    assert_eq!(judge(&predecessor, BoundAuthority::Write, issuer, issue), Err(Refusal::ExternalEscrow(Denied::Unauthorized)));
-    predecessor.escrow_issuer = Some(issuer);
-    let Resolution::Append(issued) = judge(&predecessor, BoundAuthority::Write, issuer, issue).unwrap()
-        else { panic!("issued block") };
-    assert_eq!(issued.escrow(), Some(Receipt::Issued { units: 7 }));
-    let BatchOutcome::Writes { writes, .. } = issued.into_outcome() else { panic!("issued accounting") };
-    let parent = moved(&writes).0.unwrap();
-    with_parent(&mut predecessor, &bound.bound_key(), &parent);
-
-    let replacement = [9; 32];
-    predecessor.escrow_issuer = Some(replacement);
-    assert_eq!(judge(&predecessor, BoundAuthority::Write, issuer, issue), Err(Refusal::ExternalEscrow(Denied::Unauthorized)));
-    let capacity = Action::SettleCapacity { units: 4 };
-    assert_eq!(judge(&predecessor, BoundAuthority::Write, issuer, capacity), Err(Refusal::ExternalEscrow(Denied::Unauthorized)));
-    let Resolution::Append(settled) = judge(&predecessor, BoundAuthority::Write, replacement, capacity).unwrap()
-        else { panic!("ordered capacity answer") };
-    assert_eq!(settled.escrow(), Some(Receipt::CapacitySettled { fits: false }));
-    let reservation = [5; 32];
-    let redeem = Action::Redeem { reservation, units: 2, fence };
-    assert_eq!(judge(&predecessor, BoundAuthority::Write, holder, redeem), Err(Refusal::ExternalEscrow(Denied::Unauthorized)));
-    assert_eq!(judge(&predecessor, BoundAuthority::EscrowHold, issuer, redeem), Err(Refusal::ExternalEscrow(Denied::Unauthorized)));
-    let Resolution::Append(redeemed) = judge(&predecessor, BoundAuthority::EscrowHold, holder, redeem).unwrap()
-        else { panic!("redeemed charge") };
-    let frame = crate::adapter::SubmitFrame::from_batch(redeemed);
-    let frame = crate::adapter::SubmitFrame::decode(&frame.encode().unwrap()).unwrap();
-    assert_eq!(frame.escrow(), Some(Receipt::Redeemed { reservation, units: 2 }));
-    let BatchOutcome::Writes { writes, .. } = frame.outcome() else { panic!("redeemed accounting") };
-    let parent = moved(writes).0.unwrap();
-    assert_eq!(parent.external.spent(), Some(2));
-    assert_eq!(parent.external.granted(), Some(7));
-    with_parent(&mut predecessor, &bound.bound_key(), &parent);
-    let charge = ChargeRef { reservation, original_claim: claim, original_incarnation: incarnation };
-    assert_eq!(judge(&predecessor, BoundAuthority::Write, issuer, Action::AbandonCharge(charge)),
-        Err(Refusal::ExternalEscrow(Denied::Unauthorized)));
-    let release = Action::Release(charge);
-    predecessor.escrow_issuer = None;
-    assert_eq!(judge(&predecessor, BoundAuthority::EscrowRelease, replacement, release),
-        Err(Refusal::ExternalEscrow(Denied::Unauthorized)));
-    let Resolution::Append(holder_release) = judge(&predecessor, BoundAuthority::EscrowRelease, holder, release).unwrap()
-        else { panic!("matching holder settles without an issuer opening") };
-    assert_eq!(holder_release.escrow(), Some(Receipt::Released { reservation, returned: 2 }));
-    predecessor.escrow_issuer = Some(replacement);
-    assert_eq!(judge(&predecessor, BoundAuthority::Write, issuer, release), Err(Refusal::ExternalEscrow(Denied::Unauthorized)));
-    let Resolution::Append(issuer_release) = judge(&predecessor, BoundAuthority::EscrowRelease, replacement, release).unwrap()
-        else { panic!("current issuer settles the original issuer's charge") };
-    assert_eq!(issuer_release.escrow(), holder_release.escrow());
-
-    let operator = rtdb_typed::escrow::OPERATOR_PRINCIPAL;
-    let action = Action::AbandonCharge(charge);
-    for (number, target) in [issuer, holder].into_iter().enumerate() {
-        assert_eq!(judge(&predecessor, BoundAuthority::EscrowOperator, operator, action),
-            Err(Refusal::ExternalEscrow(Denied::Unauthorized)));
-        let row = rtdb_value::principal_revocation::TerminalPrincipalRevocation::new(
-            "cell".into(), target, uuid::Uuid::from_u128(number as u128 + 1),
-        ).unwrap();
-        predecessor.terminal_revocations.insert(target, row);
-    }
-    let Resolution::Append(abandonment) = judge(&predecessor, BoundAuthority::EscrowOperator, operator, action).unwrap()
-        else { panic!("ordered abandonment") };
-    assert_eq!(abandonment.escrow(), Some(Receipt::Abandoned { reservation, units: 2 }));
-    let BatchOutcome::Writes { writes, .. } = abandonment.into_outcome() else { panic!("abandonment accounting") };
-    let (abandoned, native) = moved(&writes);
-    let abandoned = abandoned.unwrap();
-    assert_eq!(abandoned.free, parent.free);
-    assert_eq!(abandoned.debt, parent.debt);
-    assert_eq!(native[&0].spent, 2);
-    with_parent(&mut predecessor, &bound.bound_key(), &abandoned);
-    assert_eq!(judge(&predecessor, BoundAuthority::Write, replacement, release), Err(Refusal::ExternalEscrow(Denied::Invalid)));
-
-}
-
-#[test]
-fn external_redemption_and_installation_fit_share_the_create_once_decision() {
-    use rtdb_typed::{
-        escrow::{AccountId, Action, ChargeRef, Movement, Receipt, Request, fence_owner, reservation_address},
-        filter::{Column, Compare, Filter, Predicate, ValidSelect},
-        submit::{Guard, Instant},
-    };
-
-    let role = TableName::new("app", "roles").unwrap();
-    let mut role_def = bounded(10, "");
-    role_def.table = role.clone();
-    let group = |table| BoundGroup { table, index: "charges".into(), scope: vec![Value::Utf8("l".into())] };
-    let role_bound = group(role.clone());
-    let installation = group(seats());
-    let holder = [7; 32];
-    let account = AccountId { issuer: super::PRINCIPAL, account: [6; 32] };
-    let (claim, incarnation) = escrow_claim(account.issuer);
-    let fence = claim.fence;
-    let movement = |action| Mutation::ExternalEscrow(Movement {
-        bound: role_bound.clone(), request: Request { account, declaration_generation: NonZeroU64::MIN, action },
-    });
-    let setup = |max| {
-        let mut predecessor = view(max, "", &[]);
-        predecessor.escrow_issuer = Some(account.issuer);
-        predecessor.escrow_claim = Some(fence_owner(claim, incarnation));
-        predecessor.definitions.get_mut(&seats()).unwrap().def.expires = true;
-        predecessor.definitions.insert(role.clone(), Defined::fresh(role_def.clone()));
-        let BatchOutcome::Writes { writes, .. } = outcome(&predecessor, &submit(vec![movement(Action::Issue { holder, units: 7, fence })]))
-            else { panic!("issued") };
-        with_parent(&mut predecessor, &role_bound.bound_key(), &moved(&writes).0.unwrap());
-        predecessor
-    };
-    let order = |id: &[u8]| {
-        let reservation = reservation_address(&seats(), &rtdb_value::place::row_key(b"home", id));
-        let mut put = put_seat(id, 1);
-        let Mutation::Put { row, .. } = &mut put else { unreachable!() };
-        row.expires = Some(Instant::At(NOW + 100));
-        row.columns.insert("amount".into(), Term::CommitPosition);
-        Submit {
-            guards: vec![Guard::Absent { predicate: Predicate {
-                table: seats(), places: BTreeSet::from([b"home".to_vec()]), families: BTreeSet::new(),
-                valid: ValidSelect::All, filter: Some(Filter::Compare {
-                    column: Column::Id, op: Compare::Eq, value: Value::Id(id.to_vec()),
-                }),
-            } }],
-            alternative: Some(Alternative {
-                condition: Condition::AdmittedBoundFit(AdmittedBoundFit::new(vec![installation.clone()]).unwrap()),
-                on_false: Vec::new(),
-            }),
-            ..submit(vec![movement(Action::Redeem { reservation, units: 2, fence }), put])
-        }
-    };
-    let judge = |view: &View, request: &Submit| {
-        let visibility = DecisionVisibility::unrestricted().with_bound_authority(rtdb_value::labels::BoundAuthority::EscrowHold);
-        let at = rtdb_value::timestamp::Timestamp(NOW);
-        rtdb_typed::judge::SubmitJudge::judge_at_with_fences(view, &visibility, holder, request, at,
-            super::super::fingerprint, |_| Ok(at), Some(rtdb_value::coord::Version(9)), None, || Ok(()))
-    };
-    let request = order(b"attempt");
-    let reservation = reservation_address(&seats(), &rtdb_value::place::row_key(b"home", b"attempt"));
-    for (max, expected, booked) in [(1, Branch::Primary, true), (0, Branch::Alternative, false)] {
-        let Resolution::Append(batch) = judge(&setup(max), &request).unwrap() else { panic!("recorded decision") };
-        assert_eq!(batch.escrow_installation().cloned(), booked.then(|| installation.bound_key()));
-        let frame = crate::adapter::SubmitFrame::from_batch(batch.at_log_position(rtdb_value::coord::Version(9)).unwrap());
-        let frame = crate::adapter::SubmitFrame::decode(&frame.encode().unwrap()).unwrap();
-        let BatchOutcome::Writes { branch, writes, fit_denials, .. } = frame.outcome() else { panic!("writes") };
-        assert_eq!(*branch, expected);
-        assert_eq!(frame.escrow(), booked.then_some(Receipt::Redeemed { reservation, units: 2 }));
-        assert_eq!(writes.iter().any(|write| matches!(write, Write::Put { table, row }
-            if *table == seats() && row.id == b"attempt" && row.columns.get("amount") == Some(&Value::Int64(9)))), booked);
-        assert_eq!(writes.iter().any(|write| matches!(write, Write::Put { table, row }
-            if *table == bound::bounds_table().table && row.key() == role_bound.bound_key().parent_key())), booked);
-        assert_eq!(fit_denials.as_slice(), if booked { &[][..] } else { std::slice::from_ref(&installation) });
-    }
-
-    let mut held = setup(1);
-    let Resolution::Append(batch) = judge(&held, &request).unwrap() else { panic!("booked reservation") };
-    let BatchOutcome::Writes { writes, .. } = batch.into_outcome() else { panic!("reserved rows") };
-    for write in writes {
-        let Write::Put { table, row } = write else { panic!("initial acquisition puts only") };
-        if table == seats() {
-            held.expiry_versions.insert((table.clone(), row.key()), rtdb_index::projection::VersionId {
-                iid: [1; 16], system_from: NOW, version: 9, ordinal: 1,
-            });
-        }
-        held.rows.insert((table, row.key()), vec![row]);
-    }
-    let release = movement(Action::Release(ChargeRef { reservation, original_claim: claim, original_incarnation: incarnation }));
-    assert_eq!(judge(&held, &submit(vec![release.clone()])), Err(Refusal::ExternalEscrow(rtdb_typed::escrow::Refusal::Invalid)));
-    let end = submit(vec![release, delete_seat(b"attempt")]);
-    let Resolution::Append(batch) = judge(&held, &end).unwrap() else { panic!("ordered release") };
-    assert_eq!(batch.escrow_installation(), Some(&installation.bound_key()));
-    assert_eq!(batch.escrow(), Some(Receipt::Released { reservation, returned: 2 }));
-    assert!(matches!(batch.outcome(), BatchOutcome::Writes { writes, .. } if writes.iter()
-        .any(|write| matches!(write, Write::Delete { table, .. } if *table == seats()))));
-    held.expiry_versions.values_mut().next().unwrap().system_from += 1;
-    assert_eq!(judge(&held, &end), Err(Refusal::ExternalEscrow(rtdb_typed::escrow::Refusal::Invalid)));
-
-    let mut occupied = setup(1);
-    let existing = seat(b"attempt", 1);
-    occupied.rows.insert((seats(), existing.key()), vec![existing]);
-    assert_eq!(judge(&occupied, &request), Err(Refusal::AssertFailed { guard: 0 }));
-    let mut unguarded = request;
-    unguarded.guards.clear();
-    assert_eq!(judge(&occupied, &unguarded), Err(Refusal::InvalidMutation { mutation: 0 }));
-}
-
-#[test]
-fn escrow_capacity_decides_after_settling_all_headroom() {
-    use rtdb_typed::escrow::{AccountId, Action, Movement, Receipt, Request};
-    let mut predecessor = two_owners();
-    predecessor.escrow_issuer = Some(super::PRINCIPAL);
-    let bound = BoundGroup { table: seats(), index: "charges".into(), scope: vec![Value::Utf8("l".into())] };
-    let request = |action| submit(vec![Mutation::ExternalEscrow(Movement {
-        bound: bound.clone(),
-        request: Request { account: AccountId { issuer: super::PRINCIPAL, account: [6; 32] }, declaration_generation: NonZeroU64::MIN, action },
-    })]);
-    let unread = bound.bound_key().block_key(7);
-    predecessor.bounds_unread.insert(unread.clone());
-    assert_eq!(
-        decide(&predecessor, &request(Action::SettleCapacity { units: 5 })),
-        Err(Refusal::BoundUnread { keys: vec![(bound::bound_blocks_table().table, unread)] }),
-    );
-    predecessor.bounds_unread.clear();
-
-    for (units, fits, mode) in [(4, true, Mode::Lending), (5, false, Mode::Exact)] {
-        let Resolution::Append(batch) = decide(&predecessor, &request(Action::SettleCapacity { units })).unwrap()
-            else { panic!("ordered settlement") };
-        let frame = crate::adapter::SubmitFrame::from_batch(batch);
-        let frame = crate::adapter::SubmitFrame::decode(&frame.encode().unwrap()).unwrap();
-        assert_eq!(frame.escrow(), Some(Receipt::CapacitySettled { fits }));
-        let BatchOutcome::Writes { writes, .. } = frame.outcome() else { panic!("settled rows") };
-        let (parent, blocks) = moved(writes);
-        let parent = parent.unwrap();
-        assert_eq!((parent.mode, parent.free, parent.debt), (mode, 4, 0));
-        assert!(parent.accounts().is_some_and(|accounts| accounts.conserved()));
-        assert_eq!((blocks[&0].spent, blocks[&7].spent), (4, 2));
-        assert!(blocks.values().all(|block| block.headroom == 0 && block.lease_until == i64::MIN));
-    }
-}
-
-#[test]
-fn escrow_capacity_defers_a_negative_verdict_for_overdue_reservations() {
-    use rtdb_typed::escrow::{AccountId, Action, ChargeRef, Movement, Receipt, Refusal as Denied, Request, Reservation, ReservationEffect, ReleaseAuthority};
-    let mut predecessor = view(10, "", &[]);
-    let bound = BoundGroup { table: seats(), index: "charges".into(), scope: vec![Value::Utf8("l".into())] };
-    let account = AccountId { issuer: super::PRINCIPAL, account: [6; 32] };
-    let request = |action| Request { account, declaration_generation: NonZeroU64::MIN, action };
-    let holder = [7; 32];
-    let reservation = [8; 32];
-    let (claim, incarnation) = escrow_claim(account.issuer);
-    let block = Movement { bound: bound.clone(), request: request(Action::SettleCapacity { units: 1 }) }
-        .block_key(claim, incarnation);
-    let mut parent = BoundRow::new(10);
-    parent.issue_external(block.clone(), holder, 7).unwrap();
-    parent.redeem_external(&block, holder, reservation, 2, 1,
-        ReservationEffect::Create(Reservation { address: reservation, created_at: 1, deadline: 10,
-            installation_bound: [5; 32] })).unwrap();
-    predecessor.escrow_issuer = Some(account.issuer);
-    let settle = submit(vec![Mutation::ExternalEscrow(Movement {
-        bound: bound.clone(), request: request(Action::SettleCapacity { units: 9 }),
-    })]);
-    with_parent(&mut predecessor, &bound.bound_key(), &parent);
-    assert_eq!(decide(&predecessor, &settle), Err(Refusal::ExternalEscrow(Denied::SettlementRequired { reason: rtdb_typed::escrow::SettlementReason::DueCharges })));
-
-    parent.release_external(&block, reservation, NOW,
-        ReservationEffect::End { address: reservation, stored: None }, ReleaseAuthority::CurrentIssuer).unwrap();
-    with_parent(&mut predecessor, &bound.bound_key(), &parent);
-    let Resolution::Append(batch) = decide(&predecessor, &settle).unwrap() else { panic!("settled demand") };
-    assert_eq!(batch.escrow(), Some(Receipt::CapacitySettled { fits: true }));
-}
-
-#[test]
-fn placed_escrow_due_releases_the_sealed_charge_under_its_exact_deadline() {
-    use rtdb_typed::{
-        escrow::{AccountId, Action, ChargeRef, Movement, Receipt, Refusal as Denied, Request, Reservation, ReservationEffect, ReleaseAuthority, reservation_address},
-        submit::{HistoryWindow, SWEEP_PRINCIPAL},
-    };
-    use rtdb_value::timestamp::Timestamp;
-
-    let mut predecessor = view(10, "", &[]);
-    let group = BoundGroup { table: seats(), index: "charges".into(), scope: vec![Value::Utf8("l".into())] };
-    let account = AccountId { issuer: super::PRINCIPAL, account: [6; 32] };
-    let holder = [7; 32];
-    let (claim, incarnation) = escrow_claim(account.issuer);
-    let request = |action| Request { account, declaration_generation: NonZeroU64::MIN, action };
-    let address = reservation_address(&seats(), &rtdb_value::place::row_key(b"home", b"attempt"));
-    let binding = Reservation { address, created_at: 1, deadline: NOW, installation_bound: [5; 32] };
-    let block = Movement { bound: group.clone(), request: request(Action::SettleCapacity { units: 1 }) }
-        .block_key(claim, incarnation);
-    let mut parent = BoundRow::new(10);
-    parent.issue_external(block.clone(), holder, 7).unwrap();
-    parent.redeem_external(&block, holder, address, 2, 1,
-        ReservationEffect::Create(binding)).unwrap();
-    parent.end_external_blocks([&block]).unwrap();
-    with_parent(&mut predecessor, &group.bound_key(), &parent);
-
-    let release = |deadline| Submit {
-        within: Some(HistoryWindow::NotBefore(Timestamp(deadline))),
-        ..submit(vec![
-            Mutation::ExternalEscrow(Movement { bound: group.clone(), request: request(Action::Release(ChargeRef { reservation: address, original_claim: claim, original_incarnation: incarnation })) }),
-            delete_seat(b"attempt"),
-        ])
-    };
-    assert_eq!(super::decide_with_principal(&predecessor, SWEEP_PRINCIPAL, &release(NOW)), Err(Refusal::InvalidMutation { mutation: 0 }));
-    predecessor.placed_escrow_due = true;
-    let Resolution::Append(early) = super::decide_with_principal(&predecessor, SWEEP_PRINCIPAL, &release(NOW + 1)).unwrap() else { panic!("ordered early refusal"); };
-    assert!(matches!(early.outcome(), BatchOutcome::Refused(Refusal::OutsideWindow(rtdb_typed::submit::WindowSide::Early))));
-    assert_eq!(super::decide_with_principal(&predecessor, SWEEP_PRINCIPAL, &release(NOW - 1)), Err(Refusal::ExternalEscrow(Denied::Unauthorized)));
-    assert_eq!(super::decide_with_principal(&predecessor, [5; 32], &release(NOW)), Err(Refusal::ExternalEscrow(Denied::Unauthorized)));
-
-    let Resolution::Append(batch) = super::decide_with_principal(&predecessor, SWEEP_PRINCIPAL, &release(NOW)).unwrap() else { panic!("ordered linked release"); };
-    let frame = crate::adapter::SubmitFrame::from_batch(batch);
-    let frame = crate::adapter::SubmitFrame::decode(&frame.encode().unwrap()).unwrap();
-    assert_eq!(frame.escrow(), Some(Receipt::Released { reservation: address, returned: 2 }));
-    let BatchOutcome::Writes { writes, .. } = frame.outcome() else { panic!("settled role debit"); };
-    let settled = moved(writes).0.unwrap();
-    assert_eq!(settled.external.spent(), Some(0));
-    assert!(settled.accounts().is_some_and(|accounts| accounts.conserved()));
-    with_parent(&mut predecessor, &group.bound_key(), &settled);
-    let Resolution::Append(retry) = super::decide_with_principal(&predecessor, SWEEP_PRINCIPAL, &release(NOW)).unwrap() else { panic!("ordered linked retry"); };
-    assert_eq!(retry.escrow(), Some(Receipt::Released { reservation: address, returned: 0 }));
 }
 
 #[test]
@@ -1111,7 +771,7 @@ fn a_system_borrow_of_a_runtime_bound_writes_its_parent_and_block_alone() {
 fn a_system_fold_moves_the_ended_owner_s_spent_to_the_receiver_and_deletes_its_block() {
     let key = key(10, "");
     let mut view = view(10, "", &[]);
-    with_parent(&mut view, &key, &BoundRow { mode: Mode::Lending, external: Default::default(), max: 10, free: 2, debt: 0, blocks: [(0, 3), (4, 5)].into(), asked: Default::default() });
+    with_parent(&mut view, &key, &BoundRow { mode: Mode::Lending, max: 10, free: 2, debt: 0, blocks: [(0, 3), (4, 5)].into(), asked: Default::default() });
     with_block(&mut view, &key, 0, &BlockRow { spent: 3, headroom: 0, lease_until: ALIVE, lent_under: 10 });
     with_block(&mut view, &key, 4, &BlockRow { spent: 2, headroom: 3, lease_until: ALIVE, lent_under: 10 });
     let writes = system_writes(&view, SystemOrigin::Fold { from: 4, to: 0, bounds: vec![key.id()] });
@@ -1209,7 +869,7 @@ fn a_drop_and_a_fresh_define_start_a_fresh_bound() {
 #[test]
 fn a_reclaim_that_empties_a_block_deletes_it_and_its_parent_no_longer_lists_it() {
     let mut view = view(10, "", &[]);
-    with_parent(&mut view, &key(10, ""), &BoundRow { mode: Mode::Lending, external: Default::default(), max: 10, free: 0, debt: 0, blocks: [(0, 4), (7, 6)].into(), asked: Default::default() });
+    with_parent(&mut view, &key(10, ""), &BoundRow { mode: Mode::Lending, max: 10, free: 0, debt: 0, blocks: [(0, 4), (7, 6)].into(), asked: Default::default() });
     with_block(&mut view, &key(10, ""), 0, &BlockRow { spent: 4, headroom: 0, lease_until: ALIVE, lent_under: 10 });
     with_block(&mut view, &key(10, ""), 7, &BlockRow { spent: 0, headroom: 6, lease_until: ALIVE, lent_under: 10 });
     let writes = writes(&view, vec![put_seat(b"c", 1)]);

@@ -26,8 +26,6 @@ impl TransactionRecord {
         let Some(request) = &tx.request else {
             return Err(Anomaly::from_code(crate::errors::RECORD_ENCODING, "An admitted transaction needs its canonical request"));
         };
-        let rows = tx.metadata.trust_revocations();
-        let operator = tx.metadata.operator_revocations();
         let message = proto::TransactionRecord {
             fingerprint: Some(tx.fingerprint.to_vec()),
             receipt: Some(receipt(&Receipt { adapter: None, ..tx.receipt.clone() })?),
@@ -40,11 +38,7 @@ impl TransactionRecord {
             adapter_frame: tx.adapter_frame.clone(),
             text_erase: tx.text_erase().map(super::entry::owner_section).transpose()?,
             row_addresses: tx.row_addresses().map(super::entry::owner_section).transpose()?,
-            escrow_authority: (tx.escrow_issuer.is_some() || rows.is_some() || operator.is_some()).then(|| proto::EscrowAuthority {
-                issuer_opening: tx.escrow_issuer.as_ref().map(|opening| opening.message()),
-                terminal_revocations: operator.map_or_else(Vec::new, |rows| trust_message(rows).rows),
-                trust_revocations: rows.map(trust_message),
-            }),
+            authority: None,
         };
         Ok(Bytes::from(with_extension(&tx.receipt, message.encode_to_vec())))
     }
@@ -54,22 +48,10 @@ impl TransactionRecord {
     pub fn decode(bytes: &[u8], facts: &dyn RecordFacts) -> Result<Self> {
         let (extension, bytes) = split_extension(bytes, facts)?;
         let message: proto::TransactionRecord = family::decode(bytes)?;
-        let (escrow_issuer, trust_revocations, operator_revocations) = match message.escrow_authority {
-            Some(authority) => {
-                if authority.terminal_revocations.is_empty()
-                    && authority.issuer_opening.is_none() && authority.trust_revocations.is_none()
-                {
-                    return Err(invalid_record());
-                }
-                (authority.issuer_opening.map(crate::founder_authority::FounderOpening::of_message).transpose()?,
-                    authority.trust_revocations.map(trust_of).transpose()?,
-                    revocation_rows_of(authority.terminal_revocations)?)
-            }
-            None => (None, None, None),
-        };
-        let mut metadata = message.metadata.map(Metadata::of_message).transpose()?.unwrap_or_default();
-        metadata.set_trust_revocations(trust_revocations);
-        metadata.set_operator_revocations(operator_revocations);
+        if message.authority.is_some() {
+            return Err(invalid_record());
+        }
+        let metadata = message.metadata.map(Metadata::of_message).transpose()?.unwrap_or_default();
         let mut receipt = receipt_of(message.receipt)?;
         receipt.extension = extension;
         if receipt.adapter.is_some() {
@@ -89,7 +71,6 @@ impl TransactionRecord {
             commit_ts: timestamp_of(message.commit_ts, "a record's commit time")?,
             request: Some(CanonicalRequest(required(message.request, "a record's canonical request")?)),
             adapter_frame: message.adapter_frame,
-            escrow_issuer,
             receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None,
             appended: super::entry::MetadataSections::of_owner_share(message.text_erase, message.row_addresses)?,
         };
@@ -107,16 +88,12 @@ pub(super) fn trust_message(edit: &rtdb_fold_persisted::history::TrustRevocation
 }
 
 pub(super) fn trust_of(message: proto::TrustRevocations) -> Result<rtdb_fold_persisted::history::TrustRevocations> {
-    revocation_rows_of(message.rows)?.ok_or_else(invalid_record)
-}
-
-fn revocation_rows_of(rows: Vec<proto::TerminalPrincipalRevocation>) -> Result<Option<rtdb_fold_persisted::history::TrustRevocations>> {
-    let rows = rows.into_iter().map(|row| {
+    let rows = message.rows.into_iter().map(|row| {
         let principal = array(row.principal, "revoked principal")?;
         let id = uuid::Uuid::from_slice(&row.revocation_id).map_err(|_| invalid_record())?;
         rtdb_value::principal_revocation::TerminalPrincipalRevocation::new(row.cell, principal, id)
     }).collect::<Result<_>>()?;
-    rtdb_fold_persisted::history::TrustRevocations::new(rows)
+    rtdb_fold_persisted::history::TrustRevocations::new(rows)?.ok_or_else(invalid_record)
 }
 
 impl ResolvedTransact {
@@ -252,11 +229,10 @@ fn outcome_of(outcome: Option<proto::Outcome>) -> Result<Outcome> {
 fn evidence(evidence: &Evidence) -> Result<proto::AdapterEvidence> {
     use proto::adapter_evidence::Kind;
     let kind = match evidence {
-        Evidence::Applied { branch: applied, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials, fences, escrow, .. } => Kind::Applied(proto::adapter_evidence::Applied {
+        Evidence::Applied { branch: applied, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials, fences, .. } => Kind::Applied(proto::adapter_evidence::Applied {
             branch: Some(branch(*applied)),
             batch_digest: Some(batch_digest.to_vec()),
             fit_denials: fit_denials.iter().map(family::typed::bound_group).collect(),
-            escrow: escrow.map(family::typed::escrow_receipt_to_wire),
             adds: adds.iter().map(add_result).collect(),
             condition_adds: condition_adds.iter().map(add_result).collect(),
             row_deadlines: row_deadlines.iter().map(row_deadline).collect(),
@@ -286,7 +262,6 @@ fn evidence_of(evidence: proto::AdapterEvidence, head: Head) -> Result<Evidence>
             head,
             branch: branch_of(applied.branch)?,
             fit_denials: applied.fit_denials.into_iter().map(family::typed::bound_group_of).collect::<Result<_>>()?,
-            escrow: applied.escrow.as_ref().map(family::typed::escrow_receipt_from_wire).transpose()?,
             batch_digest: array(required(applied.batch_digest, "an applied batch's digest")?, "batch digest")?,
             adds: applied.adds.into_iter().map(add_result_of).collect::<Result<_>>()?,
             condition_adds: applied.condition_adds.into_iter().map(add_result_of).collect::<Result<_>>()?,
@@ -366,7 +341,6 @@ pub(crate) fn adapter_refusal(refusal: &Refusal) -> Result<proto::AdapterRefusal
         }
         Refusal::Erased { mutation, ref unit } => Kind::Erased(proto::adapter_refusal::Erased { mutation: Some(mutation as u64), unit: Some(unit.clone()) }),
         Refusal::Fence(cause) => Kind::Fence(family::fences::refusal(cause)),
-        Refusal::ExternalEscrow(rtdb_typed::escrow::Refusal::Unauthorized) => Kind::EscrowUnauthorized(proto::Empty {}),
         Refusal::Duplicate { table: ref name, ref index } => Kind::Duplicate(proto::adapter_refusal::Duplicate {
             table: Some(table(name)), index: Some(index.clone()),
         }),
@@ -388,7 +362,7 @@ pub(crate) fn adapter_refusal(refusal: &Refusal) -> Result<proto::AdapterRefusal
         ),
         Refusal::HistoryRegressed { .. } | Refusal::ProtectedRowUnreadable | Refusal::InvalidReadWitness | Refusal::ErasedAggregateField
         | Refusal::BoundUnread { .. } | Refusal::UniqueUnread(_) | Refusal::ArmObservationsUnread(_) | Refusal::ConstraintAboveWriter | Refusal::Reaction(_) | Refusal::IncarnationChanged | Refusal::GlobalChanged | Refusal::GlobalChangedAt { .. }
-        | Refusal::ExternalEscrow(_) | Refusal::Unsupported { .. } | Refusal::BindingClosed { .. } | Refusal::BindingConflict { .. } | Refusal::BindingProposalExpired { .. }
+        | Refusal::Unauthorized | Refusal::Unsupported { .. } | Refusal::BindingClosed { .. } | Refusal::BindingConflict { .. } | Refusal::BindingProposalExpired { .. }
         | Refusal::BindingUnread { .. } | Refusal::BindingParked | Refusal::DescendantBindingUnread { .. } | Refusal::BindingProbeRetired
         | Refusal::UnitIdTooShort => {
             return Err(Anomaly::from_code(crate::errors::RECORD_ENCODING, "An admission refusal is answered without a record"));
@@ -451,7 +425,6 @@ pub(crate) fn adapter_refusal_of(refusal: proto::AdapterRefusal) -> Result<Refus
         Kind::KeyExpired(_) => Refusal::KeyExpired,
         Kind::InvalidKey(_) => Refusal::InvalidKey,
         Kind::Fence(cause) => Refusal::Fence(family::fences::refusal_of(cause)?),
-        Kind::EscrowUnauthorized(_) => Refusal::ExternalEscrow(rtdb_typed::escrow::Refusal::Unauthorized),
         Kind::EvidenceUnavailable(_) => Refusal::EvidenceUnavailable,
         Kind::Duplicate(duplicate) => Refusal::Duplicate {
             table: table_name_of(duplicate.table)?,
@@ -823,7 +796,7 @@ mod tests {
                 cancelled_deadlines: Vec::new(), not_after: Some(Timestamp(50)),
             },
             metadata, effects, receipt_namespace: Some([1; 32]), admitted_at: Timestamp(20), commit_ts: Timestamp(30),
-            request: Some(request), adapter_frame: None, escrow_issuer: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
+            request: Some(request), adapter_frame: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
         }
     }
 
@@ -1043,7 +1016,6 @@ mod tests {
             erasures: vec![[1; 16]],
             fit_denials: Vec::new(),
             fences: Vec::new(),
-            escrow: None,
         };
         let conditional_denial = Evidence::Applied {
             head: super::evidence_head(original.basis, original.system_time),
@@ -1054,7 +1026,6 @@ mod tests {
                 index: "ceiling".into(), scope: Vec::new(),
             }],
             fences: Vec::new(),
-            escrow: None,
         };
         for adapter in [
             applied, conditional_denial,

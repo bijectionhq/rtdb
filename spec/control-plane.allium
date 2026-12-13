@@ -14,12 +14,11 @@
 -- The DedicatedFifo provision supplies positive attempt lease, live count and live lease-time limits.
 -- A continuing successor carries the predecessor's provision, and an independent fork has its own provision.
 -- Control writes the signed founder entry before name publication and starts its entry revision at one.
--- The body, including the stale-work bound and optional issuer term, belongs to one whole-entry compare-and-swap revision.
+-- The signed founder body includes the stale-work bound and uses one whole-entry compare-and-swap revision.
 -- The first comparison requires the caller's expected entry revision.
 -- On a racing compare-and-swap, Control verifies the latest whole entry and rechecks the edit against it.
--- A stale-work-bound raise preserves the latest issuer term, and an equal bound keeps the entry revision.
--- Rebinding, rotating or transferring the issuer compares the departing term, preserves the latest stale-work bound and binds the authenticated predecessor end.
--- Each change advances the entry revision by exactly one, with a second revision on the issuer term advancing only when that term changes.
+-- An equal stale-work bound keeps the entry revision.
+-- Each change advances the entry revision by exactly one.
 -- Control conditionally creates a terminal principal revocation in its own cell on an admitted mTLS operator request.
 -- Repeats return the first committed row identity.
 -- The operator receipt identifies the Control register row.

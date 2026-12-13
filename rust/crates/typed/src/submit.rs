@@ -399,7 +399,6 @@ pub enum Mutation {
     /// A movement of escrowed bounds the shard runtime issues outside any client submission (SHARD-v2 R59): a system `Xact`, alone
     /// in its submission under [`SYSTEM_PRINCIPAL`], which writes only `sys.bounds` and `sys.bound_blocks`.
     MoveBounds(SystemOrigin),
-    ExternalEscrow(crate::escrow::Movement),
     /// Require at most one live row for the indexed tuple after the selected arm's writes.
     RequireUnique(UniqueCondition),
     /// Authorizes expiry summaries over the named uncovered fields at table creation.
@@ -715,7 +714,7 @@ pub fn row_addresses<'a>(
             Mutation::SweepExpired(entries) => rows.extend(entries.iter().map(|entry| (entry.table.clone(), entry.key.clone()))),
             Mutation::Add(add) => { rows.insert((add.table.clone(), row_key(&add.place, &add.id))); }
             Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. } | Mutation::ExpireIndexStage(_) | Mutation::DropTable { .. } | Mutation::Erase(_)
-            | Mutation::MoveBounds(_) | Mutation::ExternalEscrow(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_) | Mutation::RaiseGenerationFloor { .. }
+            | Mutation::MoveBounds(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_) | Mutation::RaiseGenerationFloor { .. }
             | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) | Mutation::Observe(_) => {}
         }
     }
@@ -898,7 +897,6 @@ impl Submit {
                 Mutation::Reaction(reaction::ReactionMutation::Withdraw(_) | reaction::ReactionMutation::Advance { .. } | reaction::ReactionMutation::Lane(_)) => {}
                 Mutation::RequireUnique(condition) => { tables.insert(condition.table.clone()); }
                 Mutation::MoveBounds(_) => tables.extend([crate::bound::bounds_table().table, crate::bound::bound_blocks_table().table]),
-                Mutation::ExternalEscrow(movement) => tables.extend([movement.bound.table.clone(), crate::bound::bounds_table().table]),
                 Mutation::Add(_) | Mutation::Erase(_) | Mutation::RaiseGenerationFloor { .. } | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) | Mutation::Observe(_) => {}
             }
         }
@@ -934,29 +932,6 @@ impl Submit {
 
     pub fn sets_global(&self) -> bool {
         self.all_ops().any(|op| matches!(op, Mutation::SetGlobal { .. }))
-    }
-
-    pub fn needs_fresh_revocations(&self) -> bool {
-        use crate::escrow::Action;
-        self.all_ops().any(|op| match op {
-            Mutation::ExternalEscrow(movement) => matches!(movement.request.action,
-                Action::Issue { .. } | Action::SettleCapacity { .. } | Action::AbandonCharge(_)),
-            _ => false,
-        })
-    }
-
-    pub fn names_escrow_operator_action(&self) -> bool {
-        use crate::escrow::Action;
-        self.all_ops().any(|op| match op {
-            Mutation::ExternalEscrow(movement) => matches!(movement.request.action, Action::AbandonCharge(_)),
-            _ => false,
-        })
-    }
-
-    pub fn escrow_operator_action(&self) -> Option<&Mutation> {
-        let [action] = self.ops.as_slice() else { return None };
-        (self.guards.is_empty() && self.alternative.is_none() && self.within.is_none()
-            && self.names_escrow_operator_action()).then_some(action)
     }
 
     pub fn has_fence_writes(&self) -> bool {
@@ -1004,7 +979,7 @@ impl Submit {
                 Some((table.clone(), Some(row_key(place, id)))),
             Mutation::DropTable { table, .. } => Some((table.clone(), None)),
             Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. } | Mutation::Put { .. } | Mutation::PutBound { .. } | Mutation::Add(_) | Mutation::Erase(_)
-            | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::ExpireIndexStage(_) | Mutation::MoveBounds(_) | Mutation::ExternalEscrow(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_)
+            | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::ExpireIndexStage(_) | Mutation::MoveBounds(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_)
             | Mutation::RaiseGenerationFloor { .. } | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) | Mutation::Observe(_) => None,
         }).chain(self.sweep_entries().into_iter().flatten().map(|entry| (entry.table.clone(), Some(entry.key.clone()))))
             .collect()
@@ -1071,47 +1046,6 @@ impl Submit {
     /// The ordinal of an operation of either branch that moves bounds, which only the runtime's system `Xact` carries, alone.
     pub fn names_system(&self) -> Option<usize> {
         self.all_ops().position(|op| matches!(op, Mutation::MoveBounds(_)))
-    }
-
-    pub fn names_external_escrow(&self) -> Option<usize> {
-        self.all_ops().position(|op| matches!(op, Mutation::ExternalEscrow(_)))
-    }
-
-    pub fn external_escrow(&self) -> Option<crate::escrow::Order<'_>> {
-        use crate::escrow::{Action, Order};
-        use crate::filter::{Column, Compare, Filter, ValidSelect};
-        match (self.ops.as_slice(), self.alternative.as_ref()) {
-            ([Mutation::ExternalEscrow(movement)], None) => Some(Order::Standalone(movement)),
-            ([Mutation::ExternalEscrow(movement), Mutation::Delete { table, place, id }], None)
-                if matches!(movement.request.action, Action::Release(_)) =>
-            {
-                Some(Order::Release { movement, table, place, id })
-            }
-            ([Mutation::ExternalEscrow(movement), Mutation::Put { table, row }],
-                Some(Alternative { condition: Condition::AdmittedBoundFit(fit), on_false }))
-                if matches!(movement.request.action, Action::Redeem { .. })
-                    && on_false.is_empty()
-                    && fit.groups().len() == 1
-                    && self.guards.len() == 1
-                    && self.guards.iter().any(|guard| matches!(guard, Guard::Absent { predicate }
-                        if &predicate.table == table
-                            && predicate.places.len() == 1 && predicate.places.contains(&row.place)
-                            && predicate.families.is_empty() && predicate.valid == ValidSelect::All
-                            && matches!(&predicate.filter,
-                                Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: crate::model::Value::Id(id) })
-                                    if id == &row.id))) =>
-            {
-                Some(Order::Reservation { movement, table, row, fit: fit.groups().next()? })
-            }
-            _ => None,
-        }
-    }
-
-    /// The witnessed lower bound of a runtime linked release, carried in the existing Submit window.
-    pub fn escrow_due_deadline(&self) -> Option<Timestamp> {
-        let Some(HistoryWindow::NotBefore(deadline)) = self.within else { return None; };
-        (self.guards.is_empty() && matches!(self.external_escrow(), Some(crate::escrow::Order::Release { .. })))
-            .then_some(deadline)
     }
 
     pub fn expire_index_stage(database_id: [u8; 32], expiry: crate::model::IndexStageExpiry, attempt: [u8; 32]) -> Self {
@@ -1271,7 +1205,7 @@ pub enum Refusal {
     /// the spend as debt instead, and is never refused on fit). It names the bound and carries the one fit/full bit, nothing of the
     /// total ([`Capacity`]).
     CapacityExceeded(Box<Capacity>),
-    ExternalEscrow(crate::escrow::Refusal),
+    Unauthorized,
     #[serde(skip)]
     Unsupported { feature: Cow<'static, str> },
     /// Not an answer: the judge needs the bound rows at these storage keys, which the predecessor has not read. The resolver reads
@@ -1426,7 +1360,6 @@ pub enum Recorded {
         erasures: Vec<[u8; 16]>,
         fit_denials: Vec<BoundGroup>,
         fences: Vec<crate::fence::FenceState>,
-        escrow: Option<crate::escrow::Receipt>,
     },
     Refused {
         head: Head,
@@ -1518,14 +1451,6 @@ pub trait Predecessor: crate::erase::ErasedUnits {
     fn arm_observations_loaded(&self, _branch: Branch) -> bool { true }
 
     fn head(&self) -> Head;
-    fn escrow_claim(&self) -> Option<crate::escrow::FenceOwner> { None }
-    fn escrow_issuer(&self) -> Option<Digest> { None }
-
-    fn terminal_revocation(&self, _principal: &Digest) -> Option<&rtdb_value::principal_revocation::TerminalPrincipalRevocation> {
-        None
-    }
-    /// Runtime escrow deadlines are available only after the database has entered placed state.
-    fn admits_escrow_due(&self) -> bool { false }
     fn global_generation(&self, _record: &GlobalRef) -> Option<Version> { None }
     /// Attributes a common guard at an owner that judged the complete submission order.
     fn global_guard_ordinal(&self, index: usize) -> Option<usize> { Some(index) }
@@ -1594,8 +1519,6 @@ pub enum Evidence {
         fit_denials: Vec<BoundGroup>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         fences: Vec<crate::fence::FenceState>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        escrow: Option<crate::escrow::Receipt>,
     },
     Refused(Refusal),
     #[serde(skip)]
@@ -1614,11 +1537,11 @@ impl Evidence {
     /// The recorded outcome. A refused batch takes its cut from the enclosing receipt.
     pub fn recorded(&self, head: Head) -> Option<Recorded> {
         match self {
-            Self::Applied { head, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials, fences, escrow } => Some(Recorded::Applied {
+            Self::Applied { head, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials, fences } => Some(Recorded::Applied {
                 head: *head, branch: *branch, batch_digest: *batch_digest, adds: adds.clone(), row_deadlines: row_deadlines.clone(),
                 condition_adds: condition_adds.clone(),
                 cancelled: cancelled.clone(), erasures: erasures.clone(), fit_denials: fit_denials.clone(),
-                fences: fences.clone(), escrow: *escrow,
+                fences: fences.clone(),
             }),
             Self::Refused(cause) => Some(Recorded::Refused { head, cause: cause.clone() }),
             Self::Validated { .. } | Self::Unrecorded(_) => None,
@@ -1629,8 +1552,8 @@ impl Evidence {
 impl From<Recorded> for Evidence {
     fn from(recorded: Recorded) -> Self {
         match recorded {
-            Recorded::Applied { head, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials, fences, escrow } =>
-                Self::Applied { head, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials, fences, escrow },
+            Recorded::Applied { head, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials, fences } =>
+                Self::Applied { head, branch, batch_digest, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials, fences },
             Recorded::Refused { cause, .. } => Self::Refused(cause),
         }
     }

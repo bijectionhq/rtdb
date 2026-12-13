@@ -281,7 +281,7 @@ fn scope_control(record: &ShardRecord) -> bool {
 fn adopted_frame(
     held: Version, record: &Record, sections: &rtdb_history::Entry,
 ) -> TxResult<Option<(Version, Version, TransactionRecord)>> {
-    if let Some(transaction) = rtdb_tx::log_entry::copied_transaction(sections, &rtdb_shard_proof::PlacedRecordFacts)? {
+    if let Some(transaction) = TransactionRecord::from_entry(sections, &rtdb_shard_proof::PlacedRecordFacts)? {
         return Ok(Some((held, held, transaction)));
     }
     Ok(match record {

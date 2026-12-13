@@ -78,7 +78,7 @@ pub(crate) fn decide_resolution(view: &View<'_>, resolution: &FamilyResolution, 
         commit_ts,
         request: Some(request),
         adapter_frame: None,
-        escrow_issuer: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None,
+        receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None,
         appended: None,
     };
     Ok(Decision::Append { position, tx, cut })

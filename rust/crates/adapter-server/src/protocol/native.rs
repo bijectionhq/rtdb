@@ -285,8 +285,7 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
         // A bound row the judge had not read is re-read and judged again before any answer; one that reaches here is evidence
         // the resolver could not gather, as `EvidenceUnavailable` is.
         tx::Refusal::ReservationDeferred { .. } => Reason::Unavailable(Empty {}),
-        tx::Refusal::ExternalEscrow(cause) =>
-            Reason::EscrowDenied(typed_wire::escrow::escrow_denied_to_wire(cause)),
+        tx::Refusal::Unauthorized => Reason::Forbidden(Empty {}),
         tx::Refusal::Unsupported { ref feature } => Reason::Unsupported(refusal::Unsupported { feature: feature.to_string() }),
         tx::Refusal::Reaction(ref error) => super::status::reason_for_anomaly(error),
         tx::Refusal::Fence(cause) => {

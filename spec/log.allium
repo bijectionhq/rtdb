@@ -62,7 +62,7 @@
 -- A version ceiling uses v5, with the big-endian ceiling before the unchanged v4 body.
 -- Stamp namespaces add a single v6 prefix with a nonzero big-endian count and strictly ascending 32-byte names before the complete v4 or v5 encoding.
 -- The founder revision annex keeps the highest verified entry revision per founder with its canonical body digest.
--- A writer advances the floor under an exact live writer epoch before using a newer opening.
+-- A writer advances the floor under an exact live writer epoch when joining authenticated predecessor floors after replay.
 -- A lower revision and a different canonical body at the same revision both refuse.
 -- The revision floor is absent from heads that have never verified a founder entry.
 -- A nonempty floor adds one v9 prefix ordered by founder database ID ahead of the remaining annex.

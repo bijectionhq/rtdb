@@ -462,6 +462,8 @@ enum SubmitSite {
 
 // Why an adapter submission was refused.
 message AdapterRefusal {
+  reserved 29;
+  reserved "escrow_unauthorized";
   message GenerationBelowFloor {
     optional uint64 mutation = 1;
     optional bytes protection = 2;
@@ -542,7 +544,6 @@ message AdapterRefusal {
     Duplicate duplicate = 26;
     GenerationBelowFloor generation_below_floor = 27;
     FenceRefusal fence = 28;
-    Empty escrow_unauthorized = 29;
   }
   optional SubmitSite site = 23;
 }
@@ -550,6 +551,8 @@ message AdapterRefusal {
 // What a receipt says of an adapter submission beyond its cut: only a recorded outcome is stored.
 message AdapterEvidence {
   message Applied {
+    reserved 10;
+    reserved "escrow";
     optional Branch branch = 1;
     optional bytes batch_digest = 2;
     repeated AddResult adds = 3;
@@ -559,7 +562,6 @@ message AdapterEvidence {
     repeated AddResult condition_adds = 7;
     repeated BoundGroup fit_denials = 8;
     repeated FenceState fences = 9;
-    EscrowReceipt escrow = 10;
   }
   oneof kind {
     Applied applied = 1;
@@ -655,31 +657,22 @@ message TransactionRecord {
   // the coordinator signed over the whole decision, so an owner's address register and a later adoption keep the original
   // positions. As `rtdb.fold.RowAddresses`. Absent at N = 1 and in every record a log holds.
   optional OwnerSection row_addresses = 11;
-  EscrowAuthority escrow_authority = 12;
+  // Used by the trust-only log batch.
+  TransactionAuthority authority = 12;
+  reserved "escrow_authority";
 }
 
 // The Cell Control–signed founder register and its shared compare-and-swap revision.
 message FounderAuthority {
+  reserved 4;
+  reserved "escrow_issuer";
   string cell = 1;
   bytes founder_database_id = 2;
   optional uint64 stale_work_bound_micros = 3;
-  EscrowIssuerTerm escrow_issuer = 4;
   uint64 entry_revision = 5;
 }
 
-message EscrowIssuerTerm {
-  bytes database_id = 1;
-  optional uint64 writer_epoch = 2;
-  bytes principal = 3;
-  uint64 revision = 4;
-  optional bytes predecessor_end_sha256 = 5;
-}
-
-message FounderAuthorityOpening {
-  bytes canonical_body = 1;
-  bytes control_signature = 2;
-  repeated bytes control_certificate_chain = 3;
-}
+// Retired P9 scopes: EscrowIssuerTerm and FounderAuthorityOpening.
 
 message TerminalPrincipalRevocation {
   string cell = 1;
@@ -691,9 +684,10 @@ message TrustRevocations {
   repeated TerminalPrincipalRevocation rows = 1;
 }
 
-message EscrowAuthority {
-  FounderAuthorityOpening issuer_opening = 1;
-  repeated TerminalPrincipalRevocation terminal_revocations = 2;
+// Formerly EscrowAuthority. Tags 12 (carrier) and 3 (trust observation) preserve the existing encoding.
+message TransactionAuthority {
+  reserved 1, 2;
+  reserved "issuer_opening", "terminal_revocations";
   TrustRevocations trust_revocations = 3;
 }
 
@@ -1185,75 +1179,11 @@ message ReactionEdit {
   }
 }
 
-// A movement on a declared bound by its external issuer or its authenticated holder.
-message EscrowTenure {
-  BoundGroup bound = 1;
-  bytes issuer = 2;
-  bytes account = 3;
-  reserved 4, 7;
-  reserved "generation", "reclaim";
-  message Issue {
-    bytes holder = 1;
-    uint64 units = 2;
-    FenceId fence = 3;
-  }
-  message Redeem {
-    bytes reservation = 1;
-    uint64 units = 2;
-    FenceId fence = 3;
-  }
-  message Release {
-    bytes reservation = 1;
-    FenceClaim original_claim = 2;
-    bytes original_incarnation = 3;
-  }
-  message SettleCapacity { uint64 units = 1; }
-  message AbandonCharge {
-    bytes reservation = 1;
-    FenceClaim original_claim = 2;
-    bytes original_incarnation = 3;
-  }
-  oneof action {
-    Issue issue = 5;
-    Redeem redeem = 6;
-    Release release = 8;
-    SettleCapacity settle_capacity = 9;
-    AbandonCharge abandon_charge = 11;
-  }
-  uint64 declaration_generation = 10;
-}
-
-message EscrowReceipt {
-  reserved 3;
-  reserved "reclaimed";
-  message Issued {
-    uint64 units = 1;
-    reserved 2;
-    reserved "expires_micros";
-  }
-  message Redeemed {
-    bytes reservation = 1;
-    uint64 units = 2;
-  }
-  message Released {
-    bytes reservation = 1;
-    uint64 returned = 2;
-  }
-  message CapacitySettled { bool fits = 1; }
-  message Abandoned {
-    bytes reservation = 1;
-    uint64 units = 2;
-  }
-  oneof outcome {
-    Issued issued = 1;
-    Redeemed redeemed = 2;
-    Released released = 4;
-    CapacitySettled capacity_settled = 5;
-    Abandoned abandoned = 6;
-  }
-}
+// Retired P9 scopes: EscrowTenure and EscrowReceipt, including their nested messages.
 
 message Mutation {
+  reserved 16;
+  reserved "escrow_tenure";
   message RaiseGenerationFloor {
     optional bytes protection = 1;
     optional uint64 minimum = 2;
@@ -1358,7 +1288,6 @@ message Mutation {
     ReactionEdit reaction = 13;
     RaiseGenerationFloor raise_generation_floor = 14;
     rtdb.fold.FenceEdits.Operation fence = 15;
-    EscrowTenure escrow_tenure = 16;
     SetGlobal set_global = 17;
     TypedGuard observe = 18;
     PutBound put_bound = 19;
@@ -1854,6 +1783,8 @@ enum TimeRefusal {
 // A durable Submit payload with its predecessor, position, times, principal, retry key and fingerprint.
 // An explicit Stage records the ordinary applied writes; a time refusal has its own outcome.
 message SubmitFrame {
+  reserved 18, 19;
+  reserved "escrow", "escrow_unauthorized";
   // The retired Staged outcome recorded effects of an implicit stage on a refused Define.
   reserved 12;
   reserved "staged";
@@ -1878,15 +1809,13 @@ message SubmitFrame {
   optional bytes fingerprint = 9;
   optional bytes publication_manifest = 13;
   FenceOutcome fences = 16;
-  // Escrow-only effects ordered with a capacity refusal.
+  // Native bound reclaim effects ordered with a capacity refusal.
   repeated Write reclaimed_bounds = 17;
-  EscrowReceipt escrow = 18;
   oneof outcome {
     Writes writes = 10;
     TimeRefusal refused = 11;
     AdapterRefusal capacity_refused = 14;
     FenceRefusal fence_refused = 15;
-    Empty escrow_unauthorized = 19;
   }
 }
 

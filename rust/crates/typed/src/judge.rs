@@ -18,19 +18,6 @@ mod fence;
 pub use fence::judge_fence_claims;
 mod bounds;
 
-/// The exact linked-reservation row read by Release and verified by replay.
-pub fn escrow_reservation_binding(
-    def: &TableDef, row: &Row, address: [u8; 32], created_at: i64,
-) -> Option<(crate::escrow::Reservation, crate::bound::BoundKey)> {
-    if def.valid_time { return None; }
-    let mut bounds = crate::bound::bounded(def).filter(|(_, total)| bounds::quantity(total, row) != 0);
-    let (index, total) = bounds.next()?;
-    if bounds.next().is_some() { return None; }
-    let installation = crate::bound::BoundKey::of(&def.table, index, total, row);
-    let binding = crate::escrow::Reservation { address, created_at, deadline: row.expires?, installation_bound: installation.id() };
-    Some((binding, installation))
-}
-
 pub mod judge_step;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -62,24 +49,11 @@ pub struct PreparedBatch {
     fingerprint: Digest,
     outcome: BatchOutcome,
     reclaimed_bounds: Vec<Write>,
-    escrow: Option<AppliedEscrow>,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-struct AppliedEscrow {
-    receipt: crate::escrow::Receipt,
-    installation: Option<crate::bound::BoundKey>,
 }
 
 impl PreparedBatch {
-    /// Escrow-only maintenance committed with a capacity refusal.
+    /// Native bound maintenance committed with a capacity refusal.
     pub fn reclaimed_bounds(&self) -> &[Write] { &self.reclaimed_bounds }
-    pub fn escrow(&self) -> Option<crate::escrow::Receipt> { self.escrow.as_ref().map(|escrow| escrow.receipt) }
-    /// The bound the applied linked put or delete affected at the ordered predecessor.
-    pub fn escrow_installation(&self) -> Option<&crate::bound::BoundKey> {
-        self.escrow.as_ref()?.installation.as_ref()
-    }
-
     /// Binds the decided batch to its reserved log position without changing the cut its guards observed.
     pub fn at_log_position(mut self, position: Version) -> Option<Self> {
         if position < self.position { return None; }
@@ -551,11 +525,6 @@ fn resolve_put(put: &PutRow, time: Timestamp, position: Version, valid: ValidTim
     }
 }
 
-/// The exact non-temporal row image of a reservation, including commit-relative terms.
-pub fn escrow_reservation_row(put: &PutRow, time: Timestamp, position: Version) -> Row {
-    resolve_put(put, time, position, ValidTime::ALWAYS)
-}
-
 /// The batch's view of definitions and rows: the predecessor at the commit's time overlaid with the batch's earlier
 /// writes.
 struct Overlay<'v, V> {
@@ -780,7 +749,7 @@ fn writes_bounds(op: &Mutation) -> bool {
         Mutation::DropTable { table, .. } | Mutation::Put { table, .. } | Mutation::PutBound { table, .. }
         | Mutation::Delete { table, .. } | Mutation::Retract { table, .. } => table,
         Mutation::Add(add) => &add.table,
-        Mutation::Erase(_) | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::ExpireIndexStage(_) | Mutation::MoveBounds(_) | Mutation::ExternalEscrow(_) | Mutation::RequireUnique(_) | Mutation::Observe(_) | Mutation::Reaction(_)
+        Mutation::Erase(_) | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::ExpireIndexStage(_) | Mutation::MoveBounds(_) | Mutation::RequireUnique(_) | Mutation::Observe(_) | Mutation::Reaction(_)
         | Mutation::RaiseGenerationFloor { .. } | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) => return false,
     };
     crate::bound::is_bound_table(table)
@@ -1185,11 +1154,7 @@ fn materialize<'v, V: Predecessor>(
                 if crate::erase::binding::is_system_table(table) { return Err(Refusal::InvalidMutation { mutation }); }
                 let def = overlay.defined(table)?;
                 let key = row_key(place, id);
-                if matches!(submit.external_escrow(), Some(crate::escrow::Order::Release { .. })) {
-                    if overlay.stored(table, &key)?.is_some() {
-                        emitted.push(Write::Delete { table: table.clone(), key, valid: DeleteValidTime::FromCommit });
-                    }
-                } else if overlay.row(table, &key)?.is_some() {
+                if overlay.row(table, &key)?.is_some() {
                     let valid = if def.valid_time { DeleteValidTime::FromCommit } else { DeleteValidTime::All };
                     emitted.push(Write::Delete { table: table.clone(), key, valid });
                 }
@@ -1332,7 +1297,7 @@ fn materialize<'v, V: Predecessor>(
                 }
                 emitted.push(Write::SetGlobal { key: key.clone(), value_digest: *value_digest });
             }
-            Mutation::RequireUnique(_) | Mutation::Observe(_) | Mutation::Fence(_) | Mutation::ExternalEscrow(_) => {}
+            Mutation::RequireUnique(_) | Mutation::Observe(_) | Mutation::Fence(_) => {}
             Mutation::RaiseGenerationFloor { .. } => {
                 if *judged.visibility.read_scope() != rtdb_value::labels::ReaderScope::Unrestricted {
                     return Err(Refusal::InvalidMutation { mutation });
@@ -1641,18 +1606,6 @@ impl SubmitJudge {
         if principal == SYSTEM_PRINCIPAL && submit.system_move().is_none() {
             return Err(Refusal::InvalidMutation { mutation: 0 });
         }
-        if let Some(mutation) = submit.names_external_escrow() && submit.external_escrow().is_none() {
-            return Err(Refusal::InvalidMutation { mutation });
-        }
-        if submit.tables().iter().any(crate::bound::is_fence_blocks_table) {
-            return Err(Refusal::EvidenceUnavailable);
-        }
-        let due = if principal == SWEEP_PRINCIPAL && submit.names_external_escrow().is_some() {
-            Some(submit.escrow_due_deadline().filter(|_| view.admits_escrow_due())
-                .ok_or(Refusal::InvalidMutation { mutation: 0 })?)
-        } else {
-            None
-        };
         if submit.alternative.as_ref().is_some_and(|arm| matches!(&arm.condition,
             crate::submit::Condition::Guards(group) if group.guards().iter().any(|guard| matches!(guard, Guard::Global { .. }))
         )) {
@@ -1661,15 +1614,6 @@ impl SubmitJudge {
         unique_schema_ops(submit)?;
         if let Some(recorded) = Self::compare_receipt(view.receipt(&principal, &submit.retry_key)?, work, || fingerprint(submit))? {
             return Ok(Resolution::Replay(recorded));
-        }
-        let operator = principal == crate::escrow::OPERATOR_PRINCIPAL
-            && visibility.bound_authority() == rtdb_value::labels::BoundAuthority::EscrowOperator;
-        if submit.names_escrow_operator_action() {
-            if !operator || submit.escrow_operator_action().is_none() {
-                return Err(Refusal::ExternalEscrow(crate::escrow::Refusal::Unauthorized));
-            }
-        } else if operator || principal == crate::escrow::OPERATOR_PRINCIPAL {
-            return Err(Refusal::ExternalEscrow(crate::escrow::Refusal::Unauthorized));
         }
         crate::bound::require_fit_authority(submit, visibility.bound_authority())?;
         let position = judge_step::next_position(head.cut.through.0, head.time.map(|time| time.0))
@@ -1699,7 +1643,6 @@ impl SubmitJudge {
                 fingerprint,
                 outcome: BatchOutcome::Refused(Refusal::OutsideWindow(side.into())),
                 reclaimed_bounds: Vec::new(),
-                escrow: None,
             }));
         }
         if let Err(cause) = fences() {
@@ -1709,14 +1652,12 @@ impl SubmitJudge {
                 retry_key: submit.retry_key.clone(), fingerprint,
                 outcome: BatchOutcome::Refused(refusal),
                 reclaimed_bounds: Vec::new(),
-                escrow: None,
             }));
         }
         // Every row the batch's guards, adds, condition and writes read is judged live or expired at its own time.
         let judged = AtCommit { view, visibility, work, time: time.0 };
         let (branch, writes, ops) = selected(&judged, head, submit)?;
         crate::bound::require_admitted_fit(submit, view)?;
-        let escrow_order = submit.external_escrow();
         // Some mutations order metadata outside the materialized writes and results.
         let may_validate_without_append = |op: &Mutation| match op {
             Mutation::Define(_)
@@ -1734,7 +1675,6 @@ impl SubmitJudge {
             | Mutation::ExpireIndexStage(_)
             | Mutation::Retract { .. }
             | Mutation::MoveBounds(_)
-            | Mutation::ExternalEscrow(_)
             | Mutation::RequireUnique(_) | Mutation::Observe(_) => true,
             Mutation::RaiseGenerationFloor { .. } | Mutation::Reaction(_) | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) => false,
         };
@@ -1742,31 +1682,9 @@ impl SubmitJudge {
             return Ok(Resolution::Validated { head, branch });
         }
         let identity = BatchIdentity { fingerprint: &fingerprint, time, position };
-        use crate::escrow::{Order, ReservationEffect};
-        let movement = escrow_order.map(|order| {
-            let (effect, installation) = match &order {
-                Order::Reservation { movement, table, row, fit } => {
-                    let defined = judged.definition(table)?.ok_or_else(|| Refusal::UnknownTable { table: (*table).clone() })?;
-                    let row = identity.row(&defined.def, row, 1)?;
-                    let effect = bounds::require_reservation_fit(&judged, movement, fit, &defined.def, &row)?;
-                    (effect, Some(fit.bound_key()))
-                }
-                Order::Release { table, place, id, .. } => bounds::reservation_end(&judged, table, &row_key(place, id))?,
-                Order::Standalone(_) => (ReservationEffect::Standalone, None),
-            };
-            let (writes, receipt) = bounds::external(&judged, principal, order.movement(), effect, due)?;
-            Ok::<_, Refusal>((writes, receipt, installation))
-        }).transpose()?;
         let mut reclaims = bounds::Reclaims::default();
-        let mut outcome = judge_arm(&judged, submit, branch, writes, ops, identity, &mut reclaims)?;
+        let outcome = judge_arm(&judged, submit, branch, writes, ops, identity, &mut reclaims)?;
         require_arm_observations(&judged, head, submit, &outcome)?;
-        let escrow = match (movement, &mut outcome) {
-            (Some((escrow_writes, receipt, installation)), BatchOutcome::Writes { branch: Branch::Primary, writes, .. }) => {
-                writes.extend(escrow_writes);
-                Some(AppliedEscrow { receipt, installation })
-            }
-            _ => None,
-        };
         if let BatchOutcome::Writes { branch, writes, adds, row_deadlines, cancelled, erasures, fit_denials, .. } = &outcome
             && ops.iter().all(may_validate_without_append)
             && writes.is_empty() && adds.is_empty() && row_deadlines.is_empty() && cancelled.is_empty() && erasures.is_empty() && fit_denials.is_empty()
@@ -1788,7 +1706,6 @@ impl SubmitJudge {
             fingerprint,
             outcome,
             reclaimed_bounds,
-            escrow,
         }))
     }
 }

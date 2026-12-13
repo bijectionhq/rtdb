@@ -139,9 +139,6 @@ pub(super) struct ViewPredecessor<'view, 'reads> {
     head: Head,
     key: Vec<u8>,
     publication_manifest: Option<[u8; 32]>,
-    escrow_claim: Option<rtdb_typed::escrow::FenceOwner>,
-    pub(super) escrow_issuer: Option<[u8; 32]>,
-    pub(super) revocations: rtdb_fold_persisted::history::PrincipalRevocationCheckpoint,
     definitions: BTreeMap<TableName, Defined>,
     reaction_keys: BTreeMap<TableName, Vec<rtdb_typed::changes::DeclaredReactionKey>>,
     label_columns: BTreeMap<TableName, String>,
@@ -184,10 +181,6 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             global_through: head.cut.through, observed_arm: None,
             family_erasures: view.head.snapshot().lineage_erasures().clone(),
             head, key, publication_manifest: request.publication_manifest,
-            escrow_claim: submit.external_escrow().and_then(|order| order.movement()
-                .selected_owner(&request.fences.claims, request.fences.expected_incarnation)),
-            escrow_issuer: None,
-            revocations: view.meta().principal_revocations().clone(),
             definitions: BTreeMap::new(), reaction_keys: BTreeMap::new(), label_columns: BTreeMap::new(), rows: BTreeMap::new(), expiry_versions: BTreeMap::new(),
             bindings: BTreeMap::new(),
             binding_time: Default::default(),
@@ -227,17 +220,6 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         }).collect();
         predecessor.coverage = definition_coverage(view, &predecessor.definitions, submit)?;
         predecessor.read_guards(request, submit.selection_guards(), assigned, answer_replays, submit.rows())?;
-        if let (Some(at), Some(rtdb_typed::escrow::Order::Release { table, place, id, .. })) = (assigned, submit.external_escrow()) {
-            let key = rtdb_value::place::row_key(place, id);
-            if predecessor.rows.get(&(table.clone(), key.clone())).is_some_and(|rows| rows.iter().any(|row| row.valid.contains(at.0))) {
-                let table_ref = table.table_ref();
-                let iid = view.reads.entity_iid(&table_ref, &entity_id(&key))?;
-                let events = unmasked(view, &table_ref, view.reads.point(&table_ref, iid)?);
-                let event = events.iter().find(|event| matches!(event.operation, StoredOperation::Erase) || event.valid_time.contains(at))
-                    .filter(|event| matches!(event.operation, StoredOperation::Put(_))).ok_or_else(invalid_record)?;
-                predecessor.expiry_versions.insert((table.clone(), key), expiry_event_version(event));
-            }
-        }
         // The parents of every bound of a table a definition names, read whole: the judge deletes those the definition ends, and every
         // block they list, in the same commit (SHARD-v2 R59).
         let parents = predecessor.definitions.get(&rtdb_typed::bound::bounds_table().table).ok_or_else(invalid_record)?;
@@ -604,15 +586,6 @@ impl Predecessor for ViewPredecessor<'_, '_> {
         Some(index)
     }
 
-
-    fn escrow_claim(&self) -> Option<rtdb_typed::escrow::FenceOwner> { self.escrow_claim }
-    fn escrow_issuer(&self) -> Option<[u8; 32]> { self.escrow_issuer }
-
-    fn terminal_revocation(&self, principal: &[u8; 32]) -> Option<&rtdb_value::principal_revocation::TerminalPrincipalRevocation> {
-        self.revocations.get(principal)
-    }
-
-    fn admits_escrow_due(&self) -> bool { self.view.meta().placed() }
 
     fn generation_floor(&self, protection: &[u8; 32]) -> rtdb_typed::generation_floor::GenerationFloor {
         self.generation_floors.get(protection).including_purge(self.family_erasures.purged_generation(protection))

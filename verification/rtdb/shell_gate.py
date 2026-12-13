@@ -2798,28 +2798,19 @@ class ShellTests(unittest.TestCase):
              "|| (revision == previous.entry_revision() && &current != previous)", ("|| false",)),
             ("Control checks the caller revision once and reapplies the edit to each verified whole-entry CAS predecessor",
              "let next = edit.apply(&current)?;", ("let next = edit.apply(observed.as_ref().unwrap_or(&current))?;",)),
-            ("founder edits preserve the other field and each change advances the one revision by exactly one",
-             "let mut next = current.clone();", ("let mut next = FounderAuthority::birth(current.cell.clone(), current.founder, None)?;",)),
-            ("founder edits preserve the other field and each change advances the one revision by exactly one",
-             "if current.escrow_issuer != Some(departing) {", ("if false {",)),
-            ("founder edits preserve the other field and each change advances the one revision by exactly one",
+            ("a stale-work raise only changes the bound and advances the one revision by exactly one",
+             "let mut next = current.clone();", ("let mut next = FounderAuthority::birth(current.cell.clone(), current.founder)?;",)),
+            ("a stale-work raise only changes the bound and advances the one revision by exactly one",
              "revision.checked_add(1)", ("revision.checked_add(2)",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
-    def test_logical_predecessor_and_founder_opening_are_authenticated(self):
-        shell = "escrow-issuer-rotation"
+    def test_logical_predecessor_and_founder_floor_are_authenticated(self):
+        shell = "founder-revision-floor"
         for law, original, mutants in (
             ("the head binds its logical predecessor from its keeper seal and retains it across physical rolls",
              "let birth = if roll.is_none() { birth.after_seal(&next.head, epoch) } else { birth };",
              ("let birth = birth.after_seal(&next.head, epoch);",)),
-            ("a cached opening remains scoped to its exact logical epoch and authenticated floor",
-             "cached.epoch == epoch && cached.opening.authority().founder() == founder",
-             ("cached.opening.authority().founder() == founder",)),
-            ("replay checks the opening at the frame epoch before folding the transaction",
-             "record.check_escrow_replay_scope(cell.map(|cell| (cell, entry.epoch)))?;", ("",)),
-            ("an authenticated opening must clear the original predecessor revision before it advances the floor",
-             "authority.revision_floor().advances(floor)?;", ("",)),
             ("a root records a historical founder floor and refuses a missing or foreign admitted snapshot",
              "floor.require_founder(lineage.id.0)?;", ("",)),
         ):
@@ -8772,7 +8763,7 @@ class ShellTests(unittest.TestCase):
              "let closure = self.database.erasure_work().hold_family_closure().await;\n        self.database.require_speculative_basis(basis)?;\n        closure?;",
              "self.database.require_speculative_basis(basis)?;"),
             ("a serial write decision holds the family closure before it reads (R5b)",
-             "closure?;\n        request.admit_fresh_escrow_issue()", "let _ = closure;\n        request.admit_fresh_escrow_issue()"),
+             "closure?;\n        let mut admission", "let _ = closure;\n        let mut admission"),
             ("a grouped decision holds the family closure before any of its writes (R5b)",
              "closure.as_ref().map_err(Clone::clone)?;", "let _ = &closure;"),
             ("a grouped decision holds the family closure before any of its writes (R5b)",
@@ -13574,8 +13565,8 @@ class ShellTests(unittest.TestCase):
             (retain, "let receipt_elsewhere = self.receipt_elsewhere || !owns.cell(self.anchor().anchor_cell());",
              "let receipt_elsewhere = !owns.cell(self.anchor().anchor_cell());"),
             ("the receipt flag is not encoded, so every record a log holds decodes it clear",
-             "adapter_frame: message.adapter_frame,\n            escrow_issuer,\n            receipt_elsewhere: false,",
-             "adapter_frame: message.adapter_frame,\n            escrow_issuer,\n            receipt_elsewhere: message.metadata.is_some(),"),
+             "adapter_frame: message.adapter_frame,\n            receipt_elsewhere: false,",
+             "adapter_frame: message.adapter_frame,\n            receipt_elsewhere: message.metadata.is_some(),"),
             ("publish stages the receipt row only where the receipt is not elsewhere",
              "let row = if tx.receipt_elsewhere() { None }", "let row = if false { None }"),
             ("a later mark never clears an earlier one",
@@ -16878,8 +16869,8 @@ class ShellTests(unittest.TestCase):
 
     def test_publication_replay_binds_the_manifest_and_fence_premises(self):
         condition = (
-            "|| ((manifest.is_some() || !adapter.fences.is_empty()\n"
-            "            || submit.names_external_escrow().is_some() || submit.binding_points().next().is_some() || adapter.custody_edep.is_some()\n"
+            "|| ((manifest.is_some() || submit.has_fence_writes() || !adapter.fences.is_empty()\n"
+            "            || submit.binding_points().next().is_some() || adapter.custody_edep.is_some()\n"
             "            || submit.fit_condition().is_some()\n"
             "            || [adapter::Branch::Primary, adapter::Branch::Alternative].into_iter()\n"
             "                .flat_map(|branch| submit.selected_adds(branch)).any(|add| !add.bound_debits.is_empty())\n"
@@ -19318,55 +19309,6 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
-    def test_p9_escrow_activation_fails_closed(self):
-        for law, original, mutants in (
-            ("external escrow stays closed until all prerequisites land",
-             "const ORDERED_PRINCIPAL_REVOCATION_ADMISSION_COMPLETE: bool = false;",
-             ("const ORDERED_PRINCIPAL_REVOCATION_ADMISSION_COMPLETE: bool = true;",)),
-            ("the writer gates fresh Issue after retained receipts and before issuer authority",
-             "request.admit_fresh_escrow_issue()?;\n        if request.needs_fresh_revocations()",
-             ("if request.needs_fresh_revocations()",)),
-            ("the grouped writer gates fresh Issue before taking a grant",
-             "request.admit_fresh_escrow_issue()?;\n                let mut admission",
-             ("let mut admission",)),
-            ("the ordered judge refuses a fresh Issue before interpreting issuer authority",
-             "request.admit_fresh_escrow_issue()?;", ("",)),
-            ("the ordered judge refuses a fresh Issue before interpreting issuer authority",
-             "let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;\n    if let Some(stored) = stored {",
-             ("let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;\n"
-              "    request.admit_fresh_escrow_issue()?;\n    if let Some(stored) = stored {",)),
-            ("replay takes the issuer cell from the log scope and epoch from the frame",
-             "record.check_escrow_replay_scope(cell.map(|cell| (cell, entry.epoch)))?;", ("",)),
-            ("the recorded issuer opening must match both log cell and writer epoch",
-             "cell != authority.cell().as_str()", ("false",)),
-            ("the recorded issuer opening must match both log cell and writer epoch",
-             "term.writer_epoch.get() == epoch.0", ("true",)),
-            ("a share without original log scope cannot replay an issuer opening",
-             "record.check_escrow_replay_scope(None)?;", ("",)),
-            ("a copied transaction without original log scope cannot replay an issuer opening",
-             "transaction.check_escrow_replay_scope(None)?;", ("",)),
-            ("the typed abandonment requires operator authority and both exact terminal principals",
-             "Action::AbandonCharge(_) if authority != BoundAuthority::EscrowOperator => return Err(unauthorized()),",
-             ("Action::AbandonCharge(_) if false => return Err(unauthorized()),",)),
-            ("the typed abandonment requires operator authority and both exact terminal principals",
-             "|principal| view.view.terminal_revocation(principal),", ("|_| None,",)),
-        ):
-            self.check_rejected_replacements("p9-escrow-activation", law, original, mutants)
-
-    def test_p9_rare_revocation_refusal_commits_its_trust_delta(self):
-        for law, original, mutants in (
-            ("a rare revocation refusal with new rows appends at its decision",
-             "if let Some(edit) = trust_edit {\n            return record_revoked(view, input, adapter, edit);\n        }",
-             ("",)),
-            ("the recorded revocation refusal carries its trust delta and no application effects",
-             "metadata.set_trust_revocations(Some(edit));", ("metadata.set_trust_revocations(None);",)),
-            ("replay checks the recorded refusal against its carried trust delta",
-             "trust.is_some() && revoked && tx.metadata.is_empty_except_trust_revocations()",
-             ("revoked && tx.metadata.is_empty_except_trust_revocations()",
-              "trust.is_some() && tx.metadata.is_empty_except_trust_revocations()")),
-        ):
-            self.check_rejected_replacements("ordered-principal-revocations", law, original, mutants)
-
     def test_hosted_submit_binds_write_visibility_and_the_authenticated_principal(self):
         law = "a typed submit places the admitted principal scope on the writer decision"
         self.check_rejected_replacements(
@@ -19378,35 +19320,6 @@ class ShellTests(unittest.TestCase):
             "decisions-refuse", law, "let principal = self.receipt_principal();",
             ("let principal = [0; 32];",),
         )
-
-    def test_hosted_external_escrow_requires_ordered_issuer_or_exact_holder(self):
-        for law, original, mutants in (
-            ("the live issuer opening binds the cell founder database epoch and advances the authenticated floor",
-             "term.writer_epoch.get() != epoch", ("false",)),
-            ("the live issuer opening binds the cell founder database epoch and advances the authenticated floor",
-             "seat.log.advance_founder_revision(epoch, founder, authority.revision_floor()).await?;",
-             ("seat.log.advance_founder_revision(epoch, [0; 16], authority.revision_floor()).await?;",)),
-            ("fresh issuer identity and epoch match the ordered database before the fence or capacity gates",
-             "escrow_issuer != Some(*principal)", ("escrow_issuer.is_none()",)),
-            ("fresh issuer identity and epoch match the ordered database before the fence or capacity gates",
-             "term.database == view.cut.basis.database_id()", ("true",)),
-            ("a durable retry is resolved before opening the issuer authority",
-             "if let Some(receipt) = self.database.retry_transaction(request, order).await? {",
-             ("if false && let Some(receipt) = self.database.retry_transaction(request, order).await? {",)),
-            ("Write alone never issues or settles capacity and the account agrees with the current issuer",
-             "!current_issuer || principal != movement.request.account.issuer",
-             ("principal != movement.request.account.issuer", "!current_issuer")),
-        ):
-            self.check_rejected_replacements("external-escrow-authenticated-tenure", law, original, mutants)
-
-    def test_a_dual_release_keeps_holder_authority_and_disclosure(self):
-        shell = "external-escrow-authenticated-tenure"
-        for law, original, mutants in (
-            ("only a dual grant Release can proceed to the holder judge without the issuer opening",
-             "Err(_) if request.allows_escrow_holder_release() => Ok(request),",
-             ("Err(_) => Ok(request),", "Err(_) if false => Ok(request),")),
-        ):
-            self.check_rejected_replacements(shell, law, original, mutants)
 
     def test_anchored_receipt_recovery_rejects_substitution(self):
         for law, original, mutants in (
@@ -19431,51 +19344,33 @@ class ShellTests(unittest.TestCase):
              "db.plane().seal(db, receipt).await.map(|(_, frame)| frame)",
              ("db.write_view().adapter_exact_seal(&receipt).await",)),
         ):
-            self.check_rejected_replacements("external-escrow-authenticated-tenure", law, original, mutants)
+            self.check_rejected_replacements("anchored-receipts", law, original, mutants)
 
-    def test_external_escrow_reservation_predicts_its_writing_owners(self):
+    def test_holder_prediction_uses_current_owners(self):
         for law, original, mutants in (
-            ("a linked redemption predicts the exact installation parent cell before the grant",
-             "let (_, installation_cell) = bound_parent(fit);",
-             ("let (_, installation_cell) = bound_parent(&submit.external_escrow().unwrap().movement().bound);",)),
-            ("a linked redemption predicts the exact installation parent cell before the grant",
-             "reach.cells.insert(installation_cell);", ("let _ = installation_cell;",)),
-            ("the role parent is predicted separately from installation capacity",
-             "reach.cells.insert(role_cell);", ("let _ = role_cell;",)),
             ("the holder prediction follows the current owner of each cell",
              "row_cells(&ready.transact, self.head()).into_iter()\n            .map(|cell| placement.owner(cell).shard).collect();",
              ("row_cells(&ready.transact, self.head()).into_iter().map(|_| ShardId::HOME).collect();",)),
         ):
-            self.check_rejected_replacements("escrow-reservation-placement", law, original, mutants)
+            self.check_rejected_replacements("bound-judge", law, original, mutants)
 
-    def test_external_escrow_reservation_orders_and_replays_both_effects(self):
+    def test_bound_frame_payload_and_granted_position_mutants(self):
         for law, original, mutants in (
-            ("external debit is staged after the common point guard and appended only with the successful primary arm",
-             "(Some((escrow_writes, receipt, installation)), BatchOutcome::Writes { branch: Branch::Primary, writes, .. }) => {",
-             ("(Some((escrow_writes, receipt, installation)), BatchOutcome::Writes { writes, .. }) => {",)),
-            ("the create-once row spends against its independent installation bound only",
-             "contributes |= key == expected && units > 0;",
-             ("contributes |= key == expected;", "contributes |= units > 0;")),
-            ("replay binds the successful debit to the exact reservation in the shared frame",
-             "actual != &expected", ("false",)),
-            ("replay binds the successful debit to the exact reservation in the shared frame",
-             "parent.external.charge(block, reservation)", ("parent.external.charge(block, [0; 32])",)),
-            ("replay binds the successful debit to the exact reservation in the shared frame",
-             "installation_bound: fit.bound_key().id(),", ("installation_bound: movement.bound.bound_key().id(),",)),
-            ("each escrow share checks the payload of every local put against the full frame",
+            ("a fenced record checks exact bound put payloads where the owner keeps them",
              "(None, None) if !required => Ok(()),", ("(None, None) => Ok(()),",)),
-            ("each escrow share checks the payload of every local put against the full frame",
+            ("a fenced record checks exact bound put payloads where the owner keeps them",
              "&& *cells == expected => Ok(()),", ("=> Ok(()),",)),
-            ("escrow block effects follow their durable block holder",
-             "block_holder(placement, ShardId(holder)) == owner", ("ShardId(holder) == owner",)),
-            ("reservation terms use the granted position when it skips the predecessor",
+            ("native bound block effects follow their durable block holder",
+             "runtime.block_holder(view, ShardId(holder)) == owner", ("ShardId(holder) == owner",)),
+            ("commit-position terms use the granted position when it skips the predecessor",
              "let position = granted;",
              ("let _ = granted;",)),
             ("the hosted resolver supplies the append position to the same judge",
              "Some(Version(position)), adapter.work.as_ref(),",
              ("None, adapter.work.as_ref(),",)),
         ):
-            self.check_rejected_replacements("external-escrow-reservation", law, original, mutants)
+            shell = "bound-judge" if law.startswith(("a fenced record", "native bound block")) else "adapter-judge-step"
+            self.check_rejected_replacements(shell, law, original, mutants)
 
     def test_loss_and_restore_validate_the_exact_annex_before_register_writes(self):
         for law, original, mutant in (
@@ -19488,100 +19383,13 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("scoped-delivery", law, original, (mutant,))
 
-    def test_external_escrow_reclaim_binds_the_generation_and_never_credits_twice(self):
+    def test_exact_settlement_lapses_all_native_blocks(self):
         for law, original, mutants in (
-            ("an ended block refunds its remaining units once and removes the block and its grant (P9)",
-             "self.external.blocks.remove(key);", ("let _ = key;",)),
-            ("an ended block refunds its remaining units once and removes the block and its grant (P9)",
-             "ended.iter().filter_map(|key| self.external.blocks.get(*key))\n            .try_fold(0u64, |total, block| total.checked_add(block.remaining))",
-             ("ended.iter().filter_map(|key| self.external.blocks.get(*key)).try_fold(0u64, |total, _| Some(total))",)),
-            ("a release returns the charge once",
-             "ChargeState::Released { .. } => return Ok(Receipt::Released { reservation, returned: 0 }),",
-             ("ChargeState::Released { .. } => {},",)),
-            ("retirement preserves held charges and requires terminal fence evidence and elapsed retry and linked horizons (P9)",
-             "at >= retry_floor || !permanently_retired(key)", ("at >= retry_floor", "!permanently_retired(key)")),
-            ("retirement preserves held charges and requires terminal fence evidence and elapsed retry and linked horizons (P9)",
-             "|| charge.reservation.is_some_and(|binding| witnessed_now < binding.deadline || at >= restore_floor)",
-             ("", "|| charge.reservation.is_some_and(|binding| witnessed_now < binding.deadline)",
-              "|| charge.reservation.is_some_and(|_| at >= restore_floor)")),
-            ("a linked charge refunds only against its exact ending row or when absent at the deadline",
-             "stored.map_or(now >= binding.deadline, |stored| stored == binding)",
-             ("stored.map_or(now >= binding.deadline, |_| true)", "stored.map_or(true, |stored| stored == binding)")),
-            ("external credits pay debt before free and then test for reopening (P9)",
-             "let paid = units.min(self.debt);", ("let paid = 0;",)),
-            ("external credits pay debt before free and then test for reopening (P9)",
-             "if units != 0 { self.reopen_after_credit(); }", ("",)),
-            ("the runtime can release only a linked charge at its exact elapsed deadline",
-             "binding.deadline == deadline && now >= deadline",
-             ("now >= deadline", "binding.deadline == deadline")),
-            ("only the placed runtime uses the witnessed due release",
-             "principal == SWEEP_PRINCIPAL && submit.names_external_escrow().is_some()",
-             ("submit.names_external_escrow().is_some()",)),
-            ("only the placed runtime uses the witnessed due release",
-             ".filter(|_| view.admits_escrow_due())", ("",)),
-            ("a due receipt binds the deadline in the committed charge and ordered window",
-             "deadline.0 != binding.deadline || deadline > cut.system_time",
-             ("deadline > cut.system_time", "deadline.0 != binding.deadline")),
-            ("replay binds a release receipt to the original exact charge and its terminal credit",
-             "parent.external.charge(&block_key, reservation).is_some_and(|charge| {",
-             ("parent.external.charge(&block_key, [0; 32]).is_some_and(|charge| {",)),
-            ("replay binds a release receipt to the original exact charge and its terminal credit",
-             "block.grant.block == block_key && block.grant.holder == *principal",
-             ("block.grant.block == block_key", "block.grant.holder == *principal")),
-            ("replay binds a release receipt to the original exact charge and its terminal credit",
-             "returned == charge.units && at == cut.system_time.0",
-             ("returned == charge.units", "at == cut.system_time.0")),
-        ):
-            self.check_rejected_replacements("external-escrow-reclaim", law, original, mutants)
-
-    def test_escrow_fence_end_binds_the_ordered_refund_and_original_release_credit(self):
-        for law, original, mutants in (
-            ("the selected changed fence fold credits parents before the frame encodes",
-             "super::fence_refunds::refund(view, &edits, &folded.register, batch.fence_end_writes().ok_or_else(invalid_record)?)?;", ("",)),
-            ("the same retained prefix walk distinguishes permanent end from suspension",
-             "if !escrow::fence_ended(block.owner, before, incarnation) && escrow::fence_ended(block.owner, after, incarnation)",
-             ("if escrow::fence_ended(block.owner, after, incarnation)", "if !escrow::fence_ended(block.owner, before, incarnation)")),
-            ("retained fence edits compare complete index membership and exact fence-only parent accounting",
-             "if removed != expected { return Err(invalid_record()); }", ("if !removed.is_subset(&expected) { return Err(invalid_record()); }",)),
-            ("retained fence edits compare complete index membership and exact fence-only parent accounting",
-             "after.external != refunded.external || (submit.fence_only() && after != refunded)", ("after.external != refunded.external",)),
-            ("retained Release compares its exact predecessor charge credit and parent image",
-             "if reply != (escrow::Receipt::Released { reservation, returned }) || after != parent",
-             ("if after != parent", "if reply != (escrow::Receipt::Released { reservation, returned })")),
-            ("the replica prefetches at its predecessor and verifies escrow before publication",
-             "keys.extend(super::adapter_resolve::fence_refunds::replay_reads(&self.head.meta, tx)?);", ("",)),
-        ):
-            self.check_rejected_replacements("escrow-fence-end", law, original, mutants)
-
-    def test_external_escrow_exhaustion_requires_settlement(self):
-        for law, original, mutants in (
-            ("only settled headroom can decide whether actual demand fits",
-             "let before = state.read_blocks(view, &key, parent.owners()).map_err(refusal)?;",
-             ("let before = state.read_blocks(view, &key, parent.owners().take(1)).map_err(refusal)?;",)),
-            ("only settled headroom can decide whether actual demand fits",
-             "parent.enter_exact(&mut blocks).map_err(|_| Refusal::EvidenceUnavailable)?;\n                writes = moved_blocks",
-             ("let _ = &mut blocks;\n                writes = moved_blocks",)),
-            ("Issue refuses non-Lending before checking stock and never allocates a short block (P9)",
-             "if self.mode != Mode::Lending {", ("if false {",)),
-            ("Issue refuses non-Lending before checking stock and never allocates a short block (P9)",
-             "self.free.checked_sub(units).ok_or(Refusal::Exhausted)?", ("self.free.saturating_sub(units)",)),
-            ("Redeem exhausts on debt or a short block before creating its charge (P9)",
-             "if self.debt != 0 { return Err(Refusal::Exhausted); }", ("",)),
-            ("Redeem exhausts on debt or a short block before creating its charge (P9)",
-             "block.remaining.checked_sub(units).ok_or(Refusal::Exhausted)?", ("block.remaining.saturating_sub(units)",)),
-            ("replay binds the fit bit to the selected demand, native mode and due charge check",
-             "fits == (units <= parent.free)", ("fits",)),
-            ("a negative verdict waits until due reservations settle",
-             "if !fits && parent.external.has_due_reservations(view.time) {",
-             ("if false {",)),
-            ("replay binds the fit bit to the selected demand, native mode and due charge check",
-             "&& (fits || !parent.external.has_due_reservations(cut.system_time.0))",
-             ("",)),
             ("Exact settlement lapses only the complete set of native blocks",
-             "self.mode = Mode::Exact;\n        Ok(())",
-             ("self.external = Default::default();\n        self.mode = Mode::Exact;\n        Ok(())",)),
+             "block.lapse(i64::MIN);\n        }\n        self.mode = Mode::Exact;",
+             ("block.lapse(i64::MAX);\n        }\n        self.mode = Mode::Exact;",)),
         ):
-            self.check_rejected_replacements("external-escrow-capacity", law, original, mutants)
+            self.check_rejected_replacements("bound-judge", law, original, mutants)
 
     def test_escrow_lease_time_never_decides_an_ordering(self):
         # SHARD-v2 R59: the in-memory parent of U is retired; every bound is held in the escrow's rows, whose laws the row test binds.
@@ -19624,8 +19432,8 @@ class ShellTests(unittest.TestCase):
             (conserve, "self.blocks.checked_add(self.free).is_some_and(|sum| Some(sum) == self.max.checked_add(self.debt))",
              ("self.blocks.checked_add(self.free).is_some_and(|sum| Some(sum) <= self.max.checked_add(self.debt))",
               "self.blocks.saturating_add(self.free) == self.max.saturating_add(self.debt)")),
-            (conserve, "try_fold(self.external.granted()?, |sum, granted| sum.checked_add(*granted))",
-             ("try_fold(0u64, |sum, granted| sum.checked_add(*granted))",)),
+            (conserve, "try_fold(0u64, |sum, granted| sum.checked_add(*granted))",
+             ("try_fold(0u64, |_, granted| Some(*granted))",)),
             (spent, "let back = block.headroom;\n        block.headroom = 0;",
              ("let back = block.granted();\n        block.headroom = 0;\n        block.spent = 0;",)),
             (leased, "if now < self.lease_until && self.lent_under <= max { self.headroom } else { 0 }",
@@ -19656,10 +19464,10 @@ class ShellTests(unittest.TestCase):
              ('let crossing = delta > 0 && ordered > i128::from(max);',
               'let crossing = disposition == BoundDisposition::Refuse && ordered > i128::from(max);',
               'let crossing = delta > 0 && disposition == BoundDisposition::Refuse && ordered >= i128::from(max);')),
-            ("initial exposure includes external obligations and every listed native owner's committed spend (P9/P11)",
-             'let mut spent = parent.external.granted().ok_or(Refusal::EvidenceUnavailable)?;',
-             ('let mut spent = 0u64;',)),
-            ("initial exposure includes external obligations and every listed native owner's committed spend (P9/P11)",
+            ("initial exposure includes every listed owner's committed spend (P11)",
+             'let mut spent = 0u64;',
+             ('let mut spent = parent.free;',)),
+            ("initial exposure includes every listed owner's committed spend (P11)",
              'spent = spent.checked_add(block.spent)', ('spent = Some(block.spent)', 'spent = spent.checked_add(block.granted())')),
             ('the earliest crossing across groups wins before net settlement with canonical tie breaking (P11)',
              '(denial.order, &group.key) < (other.order, &previous.key)',
@@ -19690,11 +19498,11 @@ class ShellTests(unittest.TestCase):
 
     def test_fit_requires_authority_complete_named_evidence_and_selected_arm(self):
         for law, original, mutants in (
-            ('fit admission requires a write grant or the linked holder request and exact preserved groups (P11)',
-             'BoundAuthority::None => false,', ('BoundAuthority::None => true,',)),
-            ('fit admission requires a write grant or the linked holder request and exact preserved groups (P11)',
+            ('fit admission requires a write grant and exact preserved groups (P11)',
+             'if authority != BoundAuthority::Write {', ('if false {',)),
+            ('fit admission requires a write grant and exact preserved groups (P11)',
              'if !valid_group(def, group) { return Err(invalid()); }', ('',)),
-            ('fit admission requires a write grant or the linked holder request and exact preserved groups (P11)',
+            ('fit admission requires a write grant and exact preserved groups (P11)',
              'name == group.index && next_bound == bound', ('name == group.index',)),
             ('fresh fit checks request authority before guards and the definitions before either arm (P11)',
              'crate::bound::require_fit_authority(submit, visibility.bound_authority())?;', ('',)),
@@ -19710,8 +19518,6 @@ class ShellTests(unittest.TestCase):
             ('only named groups can select the false arm and any unread target delays its selection (P11)',
              'Ok(Some(_)) => failed.push(group),\n            Ok(None) => {}\n            Err(Unread::Keys(keys)) => unread.extend(keys),',
              ('Ok(Some(_)) => failed.push(group),\n            Ok(None) => {}\n            Err(Unread::Keys(_)) => {},',)),
-            ("a holder's fit names exactly the groups of its actual positive debits (P11)",
-             'if positive != plan.fit_keys {', ('if !positive.is_subset(&plan.fit_keys) {',)),
             ('an effect-free fit denial still appends its audit receipt (R59)',
              '&& fit_denials.is_empty()', ('',)),
             ("the alternative's ordered frame records its fit audit and rejects primary fit denials (R59)",
@@ -23044,9 +22850,6 @@ class ShellTests(unittest.TestCase):
             ("only a retained receipt miss requires the fresh transaction order (F1)",
              "if receipt.is_none() {\n            self.require_fresh_transaction_order(request, order).await?;\n        }",
              "self.require_fresh_transaction_order(request, order).await?;"),
-            ("rare revocations read fresh authority only for a receipt miss (F1)",
-             "let retained = database.retry_transaction(&work.request, order).await?;",
-             "let retained = database.write_view().retry_receipt(&work.request, order.authority()).await?;"),
             ("the actor orders typed submits, erases included, in its write queue behind every write before them",
              "let submitted = self.order(request.clone().with_binding_adoption(probes.evidence()), claims, |reply| Origin::Typed {\n                epoch, grant, seal, speculation: attempt, reply,",
              "let submitted = self.order(request.clone().with_binding_adoption(probes.evidence()), claims, |reply| Origin::Typed {\n                epoch: 0, grant, seal, speculation: attempt, reply,"),
@@ -24548,7 +24351,7 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             "tenure-fences", "every retained keyed Submit reaches exact receipt comparison before fresh fence admission (F1)",
             "    if let Some(stored) = stored {\n        return retry_adapter",
-            ("    if let Some(stored) = stored.filter(|_| submit.external_escrow().is_some()) {\n        return retry_adapter",),
+            ("    if let Some(stored) = stored.filter(|_| submit.has_fence_writes()) {\n        return retry_adapter",),
         )
 
     def test_live_keyed_receipts_preserve_effect_and_namespace(self):
@@ -27629,9 +27432,6 @@ class ShellTests(unittest.TestCase):
             ("a logged folded count exactly matches its submit frame",
              "|| !effects_match || !folds_match",
              "|| !effects_match"),
-            ("an escrow release projects expiry evidence to the event's owner",
-             "meta.shard_placement().owner(cell).shard == owner",
-             "true"),
             ("a family resolution transfers only its current expired event into the same lowered effects",
              ".filter(|event| versions.contains(&VersionAt { system_from: event.system_from, version: event.header().version().transaction_version().0, ordinal: event.header().ordinal() }))",
              ".filter(|_| true)"),
@@ -29193,9 +28993,9 @@ class ShellTests(unittest.TestCase):
     def test_r94_placed_global_guard_ordinal(self):
         self.check_rejected_replacements(
             "global-expectation", "the placed judge preserves the complete request guard ordinal (R94)",
-            "Some(index)\n    }\n\n\n    fn escrow_incarnation",
-            ("self.view.meta().shard_placement().is_absent().then_some(index)\n    }\n\n\n    fn escrow_incarnation",
-             "Some(0)\n    }\n\n\n    fn escrow_incarnation"),
+            "Some(index)\n    }\n\n\n    fn generation_floor",
+            ("self.view.meta().shard_placement().is_absent().then_some(index)\n    }\n\n\n    fn generation_floor",
+             "Some(0)\n    }\n\n\n    fn generation_floor"),
         )
 
     def test_r94_placed_home_stream(self):

@@ -153,16 +153,6 @@ pub fn reach(snapshot: &Snapshot, submit: &Submit) -> Reach {
     let place_of = |places: &mut BTreeSet<Place>, table: &TableName, place: &[u8]| {
         places.insert(place_in(keys, &class(table), place));
     };
-    let bound_parent = |bound: &rtdb_typed::submit::BoundGroup| {
-        let table = rtdb_typed::bound::bounds_table().table;
-        let place = place_in(keys, &class(&table), rtdb_typed::bound::BOUND_PLACE);
-        (place, cell_in(keys, &table.table_ref(), place, &bound.bound_key().parent_key()))
-    };
-    if let Some(rtdb_typed::escrow::Order::Reservation { fit, .. }) = submit.external_escrow() {
-        // Either branch may move installation capacity. Only application reach and the role parent anchor the receipt.
-        let (_, installation_cell) = bound_parent(fit);
-        reach.cells.insert(installation_cell);
-    }
     for condition in submit.unique_conditions() {
         place_of(&mut reach.reads, &condition.table, &condition.place);
     }
@@ -209,11 +199,6 @@ pub fn reach(snapshot: &Snapshot, submit: &Submit) -> Reach {
                 reach.cells.insert(Cell::Home);
             }
             Mutation::RequireUnique(condition) => place_of(&mut reach.reads, &condition.table, &condition.place),
-            Mutation::ExternalEscrow(movement) => {
-                let (place, role_cell) = bound_parent(&movement.bound);
-                reach.places.insert(place);
-                reach.cells.insert(role_cell);
-            }
             Mutation::Put { .. } | Mutation::PutBound { .. } | Mutation::Delete { .. } | Mutation::Add(_) | Mutation::Erase(_)
             | Mutation::RowDeadline(_) | Mutation::Reaction(_) | Mutation::SweepExpired(_) | Mutation::ExpireIndexStage(_) | Mutation::Retract { .. } | Mutation::MoveBounds(_)
             | Mutation::RaiseGenerationFloor { .. } | Mutation::Fence(_) | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) | Mutation::Observe(_) => {}
@@ -291,79 +276,6 @@ mod tests {
         assert_eq!(reach.cells().iter().next().unwrap().place(), anchor, "in its place");
         assert_eq!(reach.anchor(&two), Some(anchor));
         assert_eq!(reach.owners(&two), BTreeSet::from([ShardId(2)]));
-    }
-
-    #[test]
-    fn external_redemption_predicts_the_role_reservation_and_installation_cells_together() {
-        use rtdb_typed::{
-            escrow::{AccountId, Action, Movement, Request, reservation_address},
-            filter::{Column, Compare, Filter, Predicate, ValidSelect},
-            model::Value,
-            submit::{Alternative, BoundGroup, Condition, AdmittedBoundFit, Instant, PutRow},
-        };
-
-        let store = rtdb_unit_store::memory::writer();
-        let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
-        let head = crate::transact::HeadState::empty(
-            rtdb_value::coord::SpaceId([3; 32]), DbHead::genesis([1; 16]), &store,
-            rtdb_fold_persisted::catalog::PageCache::new(budget), rtdb_format::trie::TrieConfig::default(),
-            rtdb_keys::memory::lineage_keys(),
-        );
-        let role = TableName::new("app", "roles").unwrap();
-        let bookings = TableName::new("app", "bookings").unwrap();
-        let group = |table| BoundGroup { table, index: "charges".into(), scope: Vec::new() };
-        let role = group(role);
-        let installation = group(bookings.clone());
-        let class = PlacementClass::PlaceBy { column: KEY_PLACE_COLUMN.into() };
-        let snapshot = head.snapshot().with_declared_placements(&[(bookings.table_ref(), class.clone())].into()).unwrap();
-        let keys = snapshot.lineage_keys();
-        let row = PutRow {
-            bound_debits: Default::default(),
-            id: b"one".to_vec(), place: b"attempt".to_vec(), units: Default::default(), valid_from: None, valid_to: None,
-            expires: Some(Instant::At(100)), columns: Default::default(),
-        };
-        let key = row_key(&row.place, &row.id);
-        let table = rtdb_typed::bound::bounds_table().table.table_ref();
-        let bound_place = place_in(keys, snapshot.placement(&table), rtdb_typed::bound::BOUND_PLACE);
-        let attempt_place = place_in(keys, &class, &row.place);
-        let Cell::At(role_cell) = cell_in(keys, &table, bound_place, &role.bound_key().parent_key()) else { panic!("placed bound") };
-        let Cell::At(installation_cell) = cell_in(keys, &table, bound_place, &installation.bound_key().parent_key()) else { panic!("placed bound") };
-        let Cell::At(reservation_cell) = cell_in(keys, &bookings.table_ref(), attempt_place, &key) else { panic!("placed row") };
-        let placement = [role_cell, installation_cell, reservation_cell].into_iter().enumerate()
-            .fold(ShardPlacement::default(), |placement, (i, cell)| {
-                placement.with_transfer(&[PlaceRange::Cells { start: cell.to_be_bytes(), end: cell.checked_add(1).map(u64::to_be_bytes) }], ShardId(i as u32 + 1), 1, None, i as u64 + 1).unwrap()
-            });
-        let submit = Submit {
-            database_id: [0; 32], retry_key: vec![1; 16], within: None,
-            guards: vec![Guard::Absent { predicate: Predicate {
-                table: bookings.clone(), places: BTreeSet::from([row.place.clone()]), families: BTreeSet::new(),
-                valid: ValidSelect::All, filter: Some(Filter::Compare {
-                    column: Column::Id, op: Compare::Eq, value: Value::Id(row.id.clone()),
-                }),
-            } }],
-            ops: vec![
-                Mutation::ExternalEscrow(Movement {
-                    bound: role,
-                    request: Request { account: AccountId { issuer: [1; 32], account: [2; 32] }, declaration_generation: std::num::NonZeroU64::MIN,
-                        action: Action::Redeem { reservation: reservation_address(&bookings, &key), units: 1,
-                            fence: rtdb_typed::fence::FenceId {
-                                namespace: rtdb_typed::fence::FenceNamespace::of_principal([1; 32]),
-                                key: rtdb_typed::fence::FenceKey { lineage: rtdb_typed::fence::FenceLineage::first(rtdb_value::coord::DatabaseId([1; 16])), slot: 1 },
-                            },
-                        } },
-                }),
-                Mutation::Put { table: bookings, row },
-            ],
-            alternative: Some(Alternative {
-                condition: Condition::AdmittedBoundFit(AdmittedBoundFit::new(vec![installation]).unwrap()),
-                on_false: Vec::new(),
-            }),
-        };
-        let reach = reach(&snapshot, &submit);
-        assert_eq!(reach.cells(), &BTreeSet::from([Cell::At(role_cell), Cell::At(installation_cell), Cell::At(reservation_cell)]));
-        assert_eq!(reach.owners(&placement), BTreeSet::from([ShardId::HOME, ShardId(1), ShardId(2), ShardId(3)]));
-        assert_eq!(reach.owners(&ShardPlacement::default()), BTreeSet::from([ShardId::HOME]));
-        assert_eq!(reach.anchor(&placement), Some(bound_place.min(attempt_place)));
     }
 
     #[test]

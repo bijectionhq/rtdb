@@ -62,7 +62,7 @@ pub(crate) fn decide_hold_copies(view: &View<'_>, commit: &HoldCopyCommit, frame
     let tx = ResolvedTransact {
         fingerprint, receipt, metadata, effects, receipt_namespace: Some(hold_copy_namespace()),
         admitted_at: now, commit_ts, request: Some(CanonicalRequest([ADMISSION_DOMAIN, &canonical].concat())),
-        adapter_frame: None, escrow_issuer: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
+        adapter_frame: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     };
     Ok(Decision::Append { position: at.0, tx, cut })
 }

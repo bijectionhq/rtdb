@@ -70,7 +70,6 @@ pub fn pool_ports(
         reservation_limits: Some(Arc::new(registers.control_records())),
         row_deadline_store: Some(registers.shared().objects().clone()),
         fence_registers: Some(Arc::new(crate::fences::HostedFenceRegisters::new(registers.shared().objects().clone()))),
-        founder_authority: Some(Arc::new(registers.control_records())),
         principal_revocations: Some(Arc::new(registers.control_records())),
         owner_pools: None,
         plane: None,

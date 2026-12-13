@@ -1,146 +1,15 @@
 use super::*;
-use rtdb_typed::escrow::{AccountId, Action, Movement, Request};
-use rtdb_typed::fence::{FenceId, FenceKey, FenceLineage, FenceNamespace};
-use rtdb_value::{coord::DatabaseId, labels::{BoundAuthority, DecisionVisibility}};
 
 fn table() -> TableName { TableName::new("app", "accounts").unwrap() }
-
-const ESCROW_DATABASE: DatabaseId = DatabaseId([6; 16]);
-const ISSUER: [u8; 32] = [7; 32];
-const HOLDER: [u8; 32] = [8; 32];
-
-fn escrow_fence() -> FenceId {
-    FenceId {
-        namespace: FenceNamespace::of_principal(ISSUER),
-        key: FenceKey { lineage: FenceLineage::first(ESCROW_DATABASE), slot: 1 },
-    }
-}
-
-fn escrow_request(principal: [u8; 32], action: Action, retry: u8, authority: BoundAuthority) -> GuardedWrite {
-    let movement = Movement {
-        bound: adapter::BoundGroup { table: table(), index: "cap".into(), scope: Vec::new() },
-        request: Request {
-            account: AccountId { issuer: ISSUER, account: [1; 32] },
-            declaration_generation: std::num::NonZeroU64::MIN,
-            action,
-        },
-    };
-    let submit = adapter::Submit {
-        database_id: LogId::of(ESCROW_DATABASE).bytes(),
-        retry_key: vec![retry; 16],
-        guards: Vec::new(),
-        ops: vec![adapter::Mutation::ExternalEscrow(movement)],
-        alternative: None,
-        within: None,
-    };
-    GuardedWrite::adapter_admitted(principal, submit, DecisionVisibility::unrestricted().with_bound_authority(authority))
-}
-
-fn escrow_test_state() -> TransactState {
-    use rtdb_fold_persisted::{catalog::PageCache, head::HeadState, history::DbHead};
-    use rtdb_value::coord::SpaceId;
-
-    let store = rtdb_unit_store::memory::writer();
-    let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
-    let cut = Cut { basis: Basis::new(ESCROW_DATABASE.0, 2), system_time: Timestamp(2) };
-    let meta = DbHead::genesis(ESCROW_DATABASE.0).advance(cut).unwrap();
-    let head = HeadState::empty(
-        SpaceId([3; 32]), meta, &store,
-        PageCache::new(Arc::clone(&memory)), rtdb_format::trie::TrieConfig::default(),
-        rtdb_keys::memory::lineage_keys(),
-    );
-    TransactState::new(head, memory)
-}
-
-fn order_escrow(state: &TransactState, request: &GuardedWrite, stored: Option<&StoredReceipt>) -> Result<Resolved> {
-    let (principal, submit) = request.adapter_submit().unwrap();
-    let position = state.cut().basis.position() + 1;
-    let now = Timestamp(position as i64);
-    let set = rtdb_fold_persisted::persisted::ReadSet::empty(state.cut());
-    super::super::state::prepare(state.head(), state.memory(), &set, Some(submit), state.record_facts(), |view| {
-        resolve_adapter(view, AdapterResolve {
-            request, principal, submit, stored, position, now, canonical_request: request.canonical_request()?,
-            receipt_retention: ADAPTER_RECEIPT_RETENTION, typed_places: crate::typed::placer::declared_place,
-            counter_epoch: None, time: None, commit_ts: None, witnessed_lower: None, single_shard: None,
-            binding_xact: None, answer_replays: None, committed_fence_head: None, scoped_attempt: None,
-        })
-    })
-}
-
 #[test]
-fn refused_as_revoked_issue_refuses_the_same_holders_next_redeem() -> Result<()> {
-    use rtdb_value::principal_revocation::{PrincipalRevocations, TerminalPrincipalRevocation};
+fn bound_put_checks_its_exact_payload_on_the_owner_and_in_a_carried_subset() -> Result<()> {
+    use rtdb_typed::bound;
 
-    let mut state = escrow_test_state();
-    let row = TerminalPrincipalRevocation::new("cell".into(), HOLDER, uuid::Uuid::from_u128(42))?;
-    let mut observed = PrincipalRevocations::empty("cell".into());
-    observed.observe(row.clone())?;
-    let issue = escrow_request(ISSUER, Action::Issue { holder: HOLDER, units: 7, fence: escrow_fence() }, 1, BoundAuthority::Write)
-        .with_observed_revocations(Arc::new(observed))?;
-    let refused = Refusal::ExternalEscrow(rtdb_typed::escrow::Refusal::Unauthorized);
-    let Resolved::Decided(plan, _) = order_escrow(&state, &issue, None)? else { panic!("expected a recorded refusal"); };
-    let at = plan.cut().basis.version();
-    assert_eq!(plan.meta().principal_revocations().receipt(&HOLDER), Some((&row, at)));
-    let entry = plan.entry()?;
-    let record = TransactionRecord::from_entry(&entry, &rtdb_format::log_record::AlignedRecordFacts)?.unwrap();
-    let TransactionRecord::Tx(tx) = &record;
-    assert_eq!(tx.metadata().trust_revocations().unwrap().rows(), std::slice::from_ref(&row));
-    assert!(tx.effects().is_empty());
-    assert_eq!(tx.receipt().adapter, Some(Evidence::Refused(refused.clone())));
-
-    let mut missing_trust = tx.clone();
-    missing_trust.metadata.set_trust_revocations(None);
-    assert_eq!(state.apply(at.0, TransactionRecord::Tx(missing_trust)).unwrap_err().code, invalid_record().code);
-
-    let receipt = state.apply(at.0, record)?.unwrap();
-    assert_eq!(receipt.basis.version(), at);
-    assert_eq!(receipt.adapter, Some(Evidence::Refused(refused.clone())));
-    assert_eq!(state.head().meta.principal_revocations().receipt(&HOLDER), Some((&row, at)));
-
-    let redeem = escrow_request(HOLDER, Action::Redeem { reservation: [2; 32], units: 2, fence: escrow_fence() },
-        2, BoundAuthority::EscrowHold);
-    let Resolved::Answered(receipt) = order_escrow(&state, &redeem, None)? else { panic!("the next Redeem should refuse"); };
-    assert_eq!(receipt.adapter, Some(Evidence::Unrecorded(refused)));
-    assert_eq!(receipt.basis.version(), at);
-    Ok(())
-}
-
-#[test]
-fn retained_issue_receipt_replays_before_the_activation_gate() -> Result<()> {
-    let state = escrow_test_state();
-    let issue = escrow_request(ISSUER, Action::Issue { holder: HOLDER, units: 7, fence: escrow_fence() }, 1, BoundAuthority::Write);
-    assert_eq!(order_escrow(&state, &issue, None).err().unwrap().code, rtdb_typed::errors::ESCROW_ACTIVATION_INCOMPLETE);
-
-    let original_cut = Cut { basis: Basis::new(ESCROW_DATABASE.0, 1), system_time: Timestamp(1) };
-    let mut receipt = judgment::answer(&issue.key, original_cut, Evidence::Applied {
-        head: Head { cut: LogCut { log: LogId::of(ESCROW_DATABASE), through: Version(1) }, time: Some(Timestamp(1)) },
-        branch: adapter::Branch::Primary, batch_digest: [4; 32], adds: Vec::new(), condition_adds: Vec::new(),
-        row_deadlines: Vec::new(), cancelled: Vec::new(), erasures: Vec::new(), fit_denials: Vec::new(),
-        fences: Vec::new(), escrow: Some(rtdb_typed::escrow::Receipt::Issued { units: 7 }),
-    });
-    let submission = issue.adapter.as_ref().unwrap();
-    let fingerprint = crate::adapter::ordered_fingerprint(submission, &submission.submit).unwrap();
-    let stored = StoredReceipt {
-        receipt: receipt.clone(), fingerprint: submission.visibility.bind_submit_fingerprint(fingerprint).into(),
-        receipt_namespace: None, publication_intent: None, anchor: Place::Home,
+    let table = bound::bounds_table().table;
+    let group = adapter::BoundGroup {
+        table: TableName::new("app", "accounts").unwrap(), index: "total".into(), scope: Vec::new(),
     };
-    let Resolved::Answered(replayed) = order_escrow(&state, &issue, Some(&stored))? else { panic!("expected an exact replay"); };
-    receipt.replayed = true;
-    assert_eq!(replayed, receipt);
-    Ok(())
-}
-
-#[test]
-fn escrow_put_checks_its_exact_payload_on_the_owner_and_in_a_carried_subset() -> Result<()> {
-    let table = table();
-    let row = typed::Row {
-        id: b"reservation".to_vec(),
-        place: b"site".to_vec(),
-        units: BTreeSet::new(),
-        columns: [("units".to_owned(), typed::Value::Int64(2))].into(),
-        valid: typed::ValidTime::ALWAYS,
-        expires: Some(200),
-    };
+    let row = bound::parent_row(&group.bound_key(), &rtdb_budget::escrow::bound::BoundRow::new(2));
     let cut = Cut { basis: Basis::new([1; 16], 7), system_time: Timestamp(100) };
     let cells = cells::cells(&row)?;
     let mut stored = cells.clone();
@@ -149,12 +18,12 @@ fn escrow_put_checks_its_exact_payload_on_the_owner_and_in_a_carried_subset() ->
     let valid = rtdb_value::time::Interval::new(cut.system_time, Timestamp::MAX)?;
     let put = |cells| Effect::Put { table: table.table_ref(), valid, cells };
     let exact = put(stored.clone());
-    assert!(check_escrow_put(&table, &row, cells.clone(), std::slice::from_ref(&exact), cut, true).is_ok());
-    assert!(check_escrow_put(&table, &row, cells.clone(), &[], cut, true).is_err());
-    assert!(check_escrow_put(&table, &row, cells.clone(), &[], cut, false).is_ok());
-    stored.insert("units".to_owned(), Value::I64(3));
-    assert!(check_escrow_put(&table, &row, cells.clone(), &[put(stored)], cut, false).is_err());
-    assert!(check_escrow_put(&table, &row, cells, &[exact.clone(), exact], cut, true).is_err());
+    assert!(check_bound_put(&table, &row, cells.clone(), std::slice::from_ref(&exact), cut, true).is_ok());
+    assert!(check_bound_put(&table, &row, cells.clone(), &[], cut, true).is_err());
+    assert!(check_bound_put(&table, &row, cells.clone(), &[], cut, false).is_ok());
+    stored.insert("free".to_owned(), Value::I64(3));
+    assert!(check_bound_put(&table, &row, cells.clone(), &[put(stored)], cut, false).is_err());
+    assert!(check_bound_put(&table, &row, cells, &[exact.clone(), exact], cut, true).is_err());
     Ok(())
 }
 

@@ -42,7 +42,6 @@ use rtdb_value::labels::BoundAuthority;
 use super::{AtCommit, Overlay};
 use crate::{
     bound::{self, BoundKey},
-    escrow::{Reservation, ReservationEffect, reservation_address},
     model::{IndexKind, Row, TableDef, TableName, TotalBound, Value},
     submit::{
         AdmittedBoundFit, BoundContributors, BoundCrossing, BoundDebits, BoundDisposition, BoundGroup, BoundedAdd,
@@ -154,7 +153,7 @@ impl Held {
     /// Exact exposure at the common predecessor after folding native headroom.
     fn exposure<V: Predecessor>(&mut self, view: &AtCommit<'_, V>, key: &BoundKey) -> Result<u64, Unread> {
         let parent = self.parent(view, key)?;
-        let mut spent = parent.external.granted().ok_or(Refusal::EvidenceUnavailable)?;
+        let mut spent = 0u64;
         let mut unread = Vec::new();
         for owner in parent.owners() {
             match self.block(view, key, owner, true) {
@@ -302,10 +301,9 @@ impl<'v, V: Predecessor> Plan<'v, V> {
         site: SubmitSite, ordinal: usize, order: usize,
     ) -> Result<(), Refusal> {
         let invalid = || Refusal::InvalidMutation { mutation: ordinal }.at(site);
-        let denied = || Refusal::ExternalEscrow(crate::escrow::Refusal::Unauthorized);
         let entries = debits.entries();
         if self.authority != BoundAuthority::Write && entries.iter().any(|debit| debit.disposition == BoundDisposition::OweDebt) {
-            return Err(denied());
+            return Err(Refusal::Unauthorized);
         }
         for debit in entries {
             if table != Some(&debit.group.table) { return Err(invalid()); }
@@ -363,7 +361,7 @@ impl<'v, V: Predecessor> Plan<'v, V> {
             let group = &mut self.groups[index];
             let disposition = if delta > 0 && table.is_some() {
                 let supplied = entries.iter().find(|debit| debit.group.bound_key() == group.key)
-                    .ok_or_else(|| if self.authority == BoundAuthority::EscrowHold { denied() } else { invalid() })?;
+                    .ok_or_else(invalid)?;
                 if supplied.disposition == BoundDisposition::OweDebt && self.fit_keys.contains(&group.key) {
                     return Err(invalid());
                 }
@@ -418,13 +416,6 @@ impl OrderedWrites<'_> {
             let (table, debits) = client.map_or((None, &empty), |(table, debits)| (Some(table), debits));
             plan.record(&self.writes[start..*end], table, debits, self.branch.into(), i, self.condition.len() + i)?;
             start = *end;
-        }
-        if authority == BoundAuthority::EscrowHold && fit.is_some() {
-            let positive = plan.groups.iter().filter(|group| group.steps.iter().any(|step| step.delta > 0))
-                .map(|group| group.key.clone()).collect::<BTreeSet<_>>();
-            if positive != plan.fit_keys {
-                return Err(Refusal::ExternalEscrow(crate::escrow::Refusal::Unauthorized));
-            }
         }
         Ok(plan.groups)
     }
@@ -648,9 +639,6 @@ pub(super) fn ended<V: Predecessor>(view: &AtCommit<'_, V>, overlay: &Overlay<'_
             let Some(key) = bound::read_parent_key(&row).filter(|key| key.table == *table && row.key() == key.parent_key()) else { continue };
             if !ending.contains(key.index.as_str()) { continue; }
             let parent = bound::read_parent(&row).ok_or(Refusal::EvidenceUnavailable)?;
-            if parent.external.has_open_obligations() {
-                return Err(Refusal::ExternalEscrow(crate::escrow::Refusal::Invalid));
-            }
             deletes.push(delete(bound::bounds_table().table, key.parent_key()));
             deletes.extend(parent.owners().map(|owner| delete(bound::bound_blocks_table().table, key.block_key(owner))));
         }
@@ -714,142 +702,6 @@ fn refusal(unread: Unread) -> Refusal {
         Unread::Keys(keys) => Refusal::BoundUnread { keys },
         Unread::Refused(refusal) => refusal,
     }
-}
-
-pub(super) fn require_reservation_fit<V: Predecessor>(
-    view: &AtCommit<'_, V>, movement: &crate::escrow::Movement, fit: &BoundGroup, def: &TableDef, row: &Row,
-) -> Result<ReservationEffect, Refusal> {
-    let invalid = || Refusal::InvalidMutation { mutation: 1 };
-    if def.valid_time || view.stored_row(&def.table, &row.key())?.is_some() {
-        return Err(invalid());
-    }
-    let expected = fit.bound_key();
-    let mut contributes = false;
-    if expected == movement.bound.bound_key() { return Err(invalid()); }
-    for (index, total) in bound::bounded(def) {
-        let key = BoundKey::of(&def.table, index, total, row);
-        let units = quantity(total, row);
-        if key != expected && units != 0 {
-            return Err(invalid());
-        }
-        contributes |= key == expected && units > 0;
-    }
-    if !contributes { return Err(invalid()); }
-    let deadline = row.expires.filter(|deadline| *deadline > view.time).ok_or_else(invalid)?;
-    Ok(ReservationEffect::Create(Reservation {
-        address: reservation_address(&def.table, &row.key()), created_at: view.time, deadline,
-        installation_bound: expected.id(),
-    }))
-}
-
-pub(super) fn reservation_end<V: Predecessor>(
-    view: &AtCommit<'_, V>, table: &TableName, key: &[u8],
-) -> Result<(ReservationEffect, Option<BoundKey>), Refusal> {
-    let invalid = || Refusal::InvalidMutation { mutation: 1 };
-    let defined = view.definition(table)?.ok_or_else(invalid)?;
-    if defined.def.valid_time { return Err(invalid()); }
-    let address = reservation_address(table, key);
-    let Some(row) = view.stored_row(table, key)? else {
-        return Ok((ReservationEffect::End { address, stored: None }, None));
-    };
-    view.require_visible(table, &row)?;
-    let created_at = view.view.expiry_version(table, key, view.time)?.system_from;
-    let (binding, installation) = super::escrow_reservation_binding(&defined.def, &row, address, created_at).ok_or_else(invalid)?;
-    Ok((ReservationEffect::End { address, stored: Some(binding) }, Some(installation)))
-}
-
-pub(super) fn external<V: Predecessor>(
-    view: &AtCommit<'_, V>, principal: [u8; 32], movement: &crate::escrow::Movement, effect: ReservationEffect,
-    due: Option<rtdb_value::timestamp::Timestamp>,
-) -> Result<(Vec<Write>, crate::escrow::Receipt), Refusal> {
-    use crate::escrow::{Action, Receipt, Refusal as Denied, ReleaseAuthority, SettlementReason};
-    let key = movement.bound.bound_key();
-    let invalid = || Refusal::ExternalEscrow(Denied::Invalid);
-    let unauthorized = || Refusal::ExternalEscrow(Denied::Unauthorized);
-    let action = movement.request.action;
-    let authority = view.visibility.bound_authority();
-    let may_release = authority == BoundAuthority::EscrowRelease && matches!(action, Action::Release(_));
-    let current_issuer = (authority == BoundAuthority::Write || may_release)
-        && view.view.escrow_issuer() == Some(principal);
-    let holder = authority == BoundAuthority::EscrowHold || may_release;
-    match action {
-        Action::Issue { .. } | Action::SettleCapacity { .. }
-            if !current_issuer || principal != movement.request.account.issuer => return Err(unauthorized()),
-        Action::Redeem { .. } if !holder => return Err(unauthorized()),
-        Action::Release(_) if !current_issuer && !holder && due.is_none() => return Err(unauthorized()),
-        Action::AbandonCharge(_) if authority != BoundAuthority::EscrowOperator => return Err(unauthorized()),
-        Action::Issue { .. } | Action::SettleCapacity { .. } | Action::Redeem { .. } | Action::Release(_) | Action::AbandonCharge(_) => {}
-    }
-    let selected = match action {
-        Action::Issue { .. } | Action::Redeem { .. } => Some(movement.key_for_owner(
-            view.view.escrow_claim().ok_or_else(invalid)?,
-        )),
-        Action::Release(_) | Action::SettleCapacity { .. } | Action::AbandonCharge(_) => None,
-    };
-    let defined = view.definition(&key.table)?.ok_or_else(invalid)?;
-    if !bound::valid_group(&defined.def, &movement.bound) {
-        return Err(invalid());
-    }
-    let (_, total) = bound::bounded(&defined.def)
-        .find(|(index, total)| *index == key.index.as_str() && total.scope.len() == movement.bound.scope.len())
-        .ok_or_else(invalid)?;
-    let mut state = Held::new(total.max, false);
-    let mut parent = state.parent(view, &key).map_err(refusal)?;
-    parent.set_max(total.max);
-    let (mut writes, receipt) = match action {
-        Action::SettleCapacity { units } => {
-            if units == 0 || parent.mode == Mode::Closed {
-                return Err(invalid());
-            }
-            let mut writes = Vec::new();
-            let was_lending = parent.mode == Mode::Lending;
-            if was_lending {
-                let before = state.read_blocks(view, &key, parent.owners()).map_err(refusal)?;
-                let mut blocks = before.clone();
-                parent.enter_exact(&mut blocks).map_err(|_| Refusal::EvidenceUnavailable)?;
-                writes = moved_blocks(&key, &before, &blocks);
-            }
-            let fits = units <= parent.free;
-            if !fits && parent.external.has_due_reservations(view.time) {
-                return Err(Refusal::ExternalEscrow(Denied::SettlementRequired { reason: SettlementReason::DueCharges }));
-            }
-            if fits && was_lending {
-                parent.mode = Mode::Lending;
-            }
-            (writes, Receipt::CapacitySettled { fits })
-        }
-        Action::Issue { holder, units, .. } => {
-            let block = selected.ok_or_else(invalid)?;
-            let index = Write::Put { table: bound::fence_blocks_table().table, row: bound::fence_block_row(&block, &key) };
-            (vec![index], parent.issue_external(block, holder, units).map_err(Refusal::ExternalEscrow)?)
-        }
-        Action::Redeem { reservation, units, .. } => (Vec::new(), parent
-            .redeem_external(&selected.ok_or_else(invalid)?, principal, reservation, units, view.time, effect)
-            .map_err(Refusal::ExternalEscrow)?),
-        Action::Release(charge) => {
-            let authority = match due {
-                Some(deadline) => ReleaseAuthority::Due { deadline: deadline.0 },
-                None if current_issuer => ReleaseAuthority::CurrentIssuer,
-                None => ReleaseAuthority::Holder(principal),
-            };
-            let block = movement.key_for_owner(charge.owner());
-            (Vec::new(), parent.release_external(&block, charge.reservation, view.time, effect, authority)
-                .map_err(Refusal::ExternalEscrow)?)
-        }
-        Action::AbandonCharge(reference) => {
-            let abandonment = crate::escrow::StandaloneAbandonment::select(
-                movement.key_for_owner(reference.owner()), reference.reservation, &parent.external,
-                |principal| view.view.terminal_revocation(principal),
-            ).map_err(Refusal::ExternalEscrow)?;
-            let mut home = state.block(view, &key, 0, parent.granted(0) != 0).map_err(refusal)?;
-            let receipt = abandonment.settle(&mut parent, &mut home, rtdb_value::timestamp::Timestamp(view.time))
-                .map_err(Refusal::ExternalEscrow)?;
-            let write = Write::Put { table: bound::bound_blocks_table().table, row: bound::block_row(&key, 0, &home) };
-            (vec![write], receipt)
-        }
-    };
-    writes.push(Write::Put { table: bound::bounds_table().table, row: bound::parent_row(&key, &parent) });
-    Ok((writes, receipt))
 }
 
 /// The rows a system `Xact` moves (SHARD-v2 R59): the runtime's own movement of escrowed bounds, decided alone in its submission and

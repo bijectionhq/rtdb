@@ -72,8 +72,6 @@ pub(crate) fn guarded_write_of(message: proto::GuardedWrite) -> Result<GuardedWr
                 fence_gate: None,
                 fence_admission: None,
                 fence_read_count: None,
-                escrow_issuer: None,
-                observed_revocations: None,
                 publication_manifest: adapter.publication_manifest.map(|digest| array(digest, "publication manifest")).transpose()?,
                 publication_intent: adapter.publication_intent.map(|digest| array(digest, "publication intent")).transpose()?,
                 publication_settlement: None, publication_live_until: None, owner_settlements: None,

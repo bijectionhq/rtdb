@@ -176,7 +176,7 @@
         "rust/crates/writer/src/pipeline/writer/decisions.rs"
       ],
       "require": {
-        "AD1 a probe replan keeps its reservation": "let write = match planned \\{\\s*Planned::Answer\\(receipt\\) => \\{\\s*if !receipt\\.replayed && let Some\\(observed\\) = request\\.observed_revocations\\(\\) \\{[\\s\\S]+?self\\.writes\\(\\)\\.append_trust_only\\(epoch, &edit\\)\\.await\\?;\\s*\\}\\s*\\}\\s*if matches!\\(&receipt\\.adapter, Some\\(rtdb_typed::submit::Evidence::Unrecorded\\(\\s*rtdb_typed::submit::Refusal::DescendantBindingUnread \\{ \\.\\. \\},\\s*\\)\\)\\) \\{\\s*return Ok\\(SerialReceipt \\{ receipt, new_position: None \\}\\);\\s*\\}\\s*if !receipt\\.replayed && let Some\\(ticket\\)"
+        "AD1 a probe replan keeps its reservation": "let write = match planned \\{\\s*Planned::Answer\\(receipt\\) => \\{\\s*if matches!\\(&receipt\\.adapter, Some\\(rtdb_typed::submit::Evidence::Unrecorded\\(\\s*rtdb_typed::submit::Refusal::DescendantBindingUnread \\{ \\.\\. \\},\\s*\\)\\)\\) \\{\\s*return Ok\\(SerialReceipt \\{ receipt, new_position: None \\}\\);\\s*\\}\\s*if !receipt\\.replayed && let Some\\(ticket\\)"
       }
     },
     {

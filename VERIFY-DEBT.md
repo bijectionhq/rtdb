@@ -6003,3 +6003,11 @@ Rust regressions are written and remain unrun under resume item 31.
 ## Head register H10 staging closure input
 
 - Run `cargo test --locked -p rtdb-fold-persisted --lib staged_fold_set`, `cargo test --locked -p rtdb-shard --lib k9_a_staged_part_is_refused_for_a_closure_its_fold_set_misses_and_for_any_closure_of_its_units` and the staged-publication source mutants.
+## P9 fence-owned escrow hard cutover
+
+- Supersedes the escrow-only test entries above for Issue, Redeem, Release, AbandonCharge, SettleCapacity, the protected holder route, the activation gate and the namespace operator.
+- Run `cargo test --locked -p rtdb-tx retired_escrow_refusal_tag_cannot_supply_a_submit_outcome` and `cargo test --locked -p rtdb-tx founder_` for the private tag, canonical founder body and revision checks.
+- Run `cargo test --locked -p rtdb-tx an_ordered_fence_end_has_no_row_writes_and_replays_its_receipt` and `cargo test --locked -p rtdb-tx bound_put_checks_its_exact_payload_on_the_owner_and_in_a_carried_subset` for retained transaction and frame behaviour.
+- Run `cargo test --locked -p rtdb-writer fence_first_raise_enrolls_before_reading_lineage_and_later_raises_need_no_cell_store` for ordinary fence receipts, namespace drain and durable terminal revocation.
+- Run `cargo test --locked -p rtdb-tx a_fit_condition_spends_or_records_the_denial_arm_at_the_same_cut` and `cargo test --locked -p rtdb-budget escrow::bound` for commit-judged fit and native R59 accounting.
+- The implementation lane ran the Cargo-free static shell checks. The checkpoint lane owns Rust builds and test execution.

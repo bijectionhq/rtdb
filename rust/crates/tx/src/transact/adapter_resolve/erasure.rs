@@ -42,7 +42,7 @@ pub async fn retained_hold_versions(
     for table in tables {
         let Some(name) = TableName::new(&table.schema, &table.table) else { continue };
         if name.is_legal_hold() || rtdb_typed::erase::binding::is_system_table(&name)
-            || rtdb_typed::bound::is_bound_table(&name) || rtdb_typed::bound::is_fence_blocks_table(&name)
+            || rtdb_typed::bound::is_bound_table(&name)
         {
             continue;
         }

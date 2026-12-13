@@ -546,13 +546,6 @@ pub fn copied_parts(bytes: &[u8]) -> Result<(rtdb_value::coord::Version, &[u8])>
     Ok((rtdb_value::coord::Version(u64::from_be_bytes(*version)), body))
 }
 
-/// Opens a copied transaction without an authenticated issuer log scope.
-pub fn copied_transaction(sections: &HistoryEntry, facts: &dyn RecordFacts) -> Result<Option<TransactionRecord>> {
-    let Some(transaction) = TransactionRecord::from_entry(sections, facts)? else { return Ok(None); };
-    transaction.check_escrow_replay_scope(None)?;
-    Ok(Some(transaction))
-}
-
 /// The transaction a participant's share folds, with its placed-only sections paired.
 pub fn share_transaction(share: TransactionPayloadRef<'_>, facts: &dyn RecordFacts) -> Result<TransactionRecord> {
     TransactionRecord::from_share(share, facts)
@@ -772,7 +765,7 @@ pub fn gates_shard_grants(entry: &Entry<Record>, facts: &dyn RecordFacts) -> Res
         return Ok(true);
     }
     if let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(&entry.sections, facts)?
-        && (tx.metadata().trust_revocations().is_some() || !tx.metadata().defines().is_empty() || tx.metadata().sets_globals()
+        && (!tx.metadata().defines().is_empty() || tx.metadata().sets_globals()
             || tx.effects().iter().any(|effect| effect_masks(effect) || matches!(effect, Effect::Place { .. }))
             || !crate::erased_units::closed_by(tx.effects()).is_empty())
     {

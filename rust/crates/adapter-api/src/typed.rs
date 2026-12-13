@@ -22,7 +22,6 @@ pub mod owner_counter;
 pub mod rows;
 pub mod changes;
 pub mod duty;
-pub mod escrow;
 pub mod fences;
 pub mod purge;
 mod retention;

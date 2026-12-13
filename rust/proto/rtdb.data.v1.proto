@@ -4080,8 +4080,8 @@ message OrderedBoundAttempt {
 }
 
 message Refusal {
-  reserved 96;
-  reserved "invalid_reservation_descriptor";
+  reserved 96, 111;
+  reserved "invalid_reservation_descriptor", "escrow_denied";
   reserved 125, 126, 128, 130 to 133;
   reserved "slice_coordinate_malformed", "iid_collision", "tenancy_cut",
       "tenancy_tenure", "tenancy_unseated", "tenancy_claim_missing", "tenancy_claim_outside";
@@ -4106,26 +4106,7 @@ message Refusal {
     optional uint32 mutation_ordinal = 1;
     optional uint32 binding_ref_index = 2;  // Zero-based index in the carrier's PutBound.bindings.
   }
-  message EscrowDenied {
-    enum Kind {
-      KIND_UNSPECIFIED = 0;
-      KIND_UNAUTHORIZED = 1;
-      KIND_FENCED = 2;
-      KIND_EXHAUSTED = 3;
-      KIND_INVALID = 4;
-      reserved 5;
-      reserved "KIND_LEASE_UNAVAILABLE";
-      KIND_RECEIPT_UNKNOWN = 6;
-      KIND_SETTLEMENT_REQUIRED = 7;
-    }
-    enum SettlementReason {
-      SETTLEMENT_REASON_UNSPECIFIED = 0;
-      SETTLEMENT_REASON_NOT_LENDING = 1;
-      SETTLEMENT_REASON_DUE_CHARGES = 2;
-    }
-    Kind kind = 1;
-    optional SettlementReason reason = 2;
-  }
+  // Retired P9 scope: EscrowDenied, including Kind and SettlementReason.
 
   message Unauthorized {
     // The rejected chain's root as named by GrantRoots, when the chain was decoded.
@@ -4672,7 +4653,6 @@ message Refusal {
     // NOT_APPLIED: an erasure unit id cannot supply its eight-byte anchor.
     Empty unit_id_too_short = 99;
     CertificateRequired certificate_required = 110;
-    EscrowDenied escrow_denied = 111;
     // NOT_APPLIED: an outstanding background turn holds the principal's slot or the request ran out of patience.
     Empty span_busy = 112;
     FencesUnconfirmed fences_unconfirmed = 113;

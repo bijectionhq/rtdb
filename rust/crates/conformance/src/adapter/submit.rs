@@ -317,7 +317,7 @@ fn cause(reason: Reason) -> Result<Refusal> {
             index: reason.index,
         },
         Reason::ConstraintAboveWriter(_) => Refusal::ConstraintAboveWriter,
-        Reason::EscrowDenied(reason) => Refusal::ExternalEscrow(typed::escrow::escrow_denied_from_wire(&reason)?),
+        Reason::Forbidden(_) => Refusal::Unauthorized,
         Reason::CapacityExceeded(reason) => {
             let disclosure = match reason.full {
                 Some(full) => Some(CapacityDisclosure {

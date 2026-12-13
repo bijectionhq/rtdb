@@ -34,10 +34,6 @@ impl ReceiptReplay for PlacedReceiptReplay {
     fn block_holder(&self, head: &HeadState, holder: ShardId) -> ShardId {
         head.meta.placed_decide().block_holder(holder)
     }
-
-    fn prepared(&self, head: &HeadState) -> bool {
-        !head.meta.shard_placement().is_absent()
-    }
 }
 
 pub(crate) fn placed_state(head: HeadState, memory: Arc<MemoryBudget>) -> TransactState {

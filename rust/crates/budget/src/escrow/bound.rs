@@ -120,7 +120,6 @@ pub enum Mode {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BoundRow {
     pub mode: Mode,
-    pub external: super::tenure::Accounts,
     pub max: u64,
     /// What the parent can lend now.
     pub free: u64,
@@ -183,7 +182,7 @@ impl BoundRow {
 
     /// The parent's account at this cut.
     pub fn accounts(&self) -> Option<Accounts> {
-        let blocks = self.blocks.values().try_fold(self.external.granted()?, |sum, granted| sum.checked_add(*granted))?;
+        let blocks = self.blocks.values().try_fold(0u64, |sum, granted| sum.checked_add(*granted))?;
         Some(Accounts { max: self.max, blocks, free: self.free, debt: self.debt })
     }
 

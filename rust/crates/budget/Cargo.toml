@@ -8,7 +8,6 @@ publish.workspace = true
 
 [dependencies]
 allocator-api2.workspace = true
-prost.workspace = true
 rtdb-value.workspace = true
 serde.workspace = true
 sha2.workspace = true

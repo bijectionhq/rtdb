@@ -32,11 +32,6 @@
 -- The single-log writer compares retained Submit and granted transaction receipts before requiring the bound epoch, granted scope or grant expiry for fresh work.
 -- After a miss, a stale order gate preserves its typed reason and leaves prior use of the key unknown.
 -- The Submit session routes to the serving writer while preserving the requested epoch for that writer's fresh-order check.
--- The writer refuses a fresh escrow Issue before opening founder authority while escrow activation is incomplete.
--- Before an applied Issue or linked Redeem or Release appends, the writer records the external parent and any linked row's contributing installation bound together in the live head annex.
--- Each membership uses the exact bound key and the table declaration generation at the ordered predecessor.
--- The live writer's annex CAS adds every missing membership for the decision, and an append requires a confirmed CAS or a live head already containing them.
--- Membership survives an interrupted append, a refund, release, failover, park and pool move.
 -- An erasure receipt still waits for home to settle the erase ledger before it is returned at ingress.
 -- A cold park archives Exact evidence through the proposed cut while the seated segment is still readable.
 -- The park invalidates the segment lease before asking the keepers to fence and returns a parked root only if the fence recovers the archived end.
@@ -218,12 +213,12 @@ use "./read.allium" as read
 
 -- The database's seated ordering task polls the cell's authenticated terminal revocation prefix at mount and periodically while it owns the writer epoch.
 -- A completed observation reserves the next unassigned position when it exposes new rows.
--- A ready rare decision can carry its own verified rows at that position, and otherwise the writer appends a trust-only TxBatch.
--- Holder work can order while a passive Control read is pending.
+-- The writer appends the new rows at that position in a trust-only TxBatch.
+-- Submission work can order while the background Control read is pending.
 -- Each decision uses the trust fold at its exact ordered predecessor, including preceding sealed positions of a submitted pipeline.
 -- An append lost with its predecessor or epoch is judged again under a fresh attempt.
 -- A failed background observation is retried while the writer owns the seat.
--- The next writer resumes polling on reopen or takeover, including a database with escrow disabled.
+-- The next writer resumes polling on reopen or takeover.
 
 value RetryKey {
     namespace: String

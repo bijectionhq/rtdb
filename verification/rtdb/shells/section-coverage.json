@@ -144,7 +144,7 @@
         "rust/crates/tx/src/transact/state.rs"
       ],
       "require": {
-        "a refused record cannot carry write effects or metadata": "matches!\\(&receipt\\.outcome, Outcome::Refused \\{ \\.\\. \\}\\)\\s*&& \\(!tx\\.effects\\.is_empty\\(\\) \\|\\| !tx\\.metadata\\.is_empty_except_trust_revocations\\(\\)\\)"
+        "a refused record cannot carry write effects or metadata": "matches!\\(&receipt\\.outcome, Outcome::Refused \\{ \\.\\. \\}\\)\\s*&& \\(!tx\\.effects\\.is_empty\\(\\) \\|\\| !tx\\.metadata\\.is_empty\\(\\)\\)"
       }
     },
     {

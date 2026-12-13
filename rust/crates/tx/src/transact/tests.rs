@@ -111,7 +111,7 @@ fn transaction_entries_use_one_schema_and_refuse_a_retired_descriptor() -> Resul
         let tx = ResolvedTransact {
             fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), receipt_namespace: None,
             effects: effects.clone(), admitted_at: Timestamp(30), commit_ts: Timestamp(30),
-            request: Some(request(b"key")), adapter_frame: None, escrow_issuer: None, receipt_elsewhere: false,
+            request: Some(request(b"key")), adapter_frame: None, receipt_elsewhere: false,
             foreign_deadlines: Default::default(), kept_owner: None, appended: None,
         };
         let record = TransactionRecord::Tx(tx);
@@ -138,7 +138,7 @@ fn a_transaction_and_its_dedicated_turn_end_share_one_continuing_entry() -> Resu
     let tx = ResolvedTransact {
         fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), receipt_namespace: None,
         effects: Vec::new(), admitted_at: Timestamp(30), commit_ts: Timestamp(30),
-        request: Some(request(b"key")), adapter_frame: None, escrow_issuer: None, receipt_elsewhere: false,
+        request: Some(request(b"key")), adapter_frame: None, receipt_elsewhere: false,
         foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     };
     let payload = TransactionRecord::Tx(tx).encode()?.to_vec();
@@ -226,7 +226,7 @@ fn request_value(key: Vec<u8>) -> GuardedWrite {
         otherwise: Effects::rows(vec![RowEffect::Delete { table, ids: vec![EntityId::String("b".into())], valid: Some(Interval::new(Timestamp(1), Timestamp(2)).unwrap().into()) }]),
         requires: Vec::new(),
         adapter: Some(AdapterSubmission { principal: [6; 32], span: None, custody_edep: None, visibility: rtdb_value::labels::DecisionVisibility::unrestricted(),
-            fences: FencePremises::default(), fence_gate: None, fence_admission: None, fence_read_count: None, escrow_issuer: None, observed_revocations: None,
+            fences: FencePremises::default(), fence_gate: None, fence_admission: None, fence_read_count: None,
             work: None,
             publication_manifest: None, publication_intent: None, publication_settlement: None, publication_live_until: None,
             owner_settlements: None, staged_unchanged: Default::default(),
@@ -278,7 +278,7 @@ fn owner_custody_edep_is_canonical_and_required_on_the_matching_record() -> Resu
         fingerprint: [9; 32], receipt: receipt(&decoded.key), metadata: Metadata::default(), receipt_namespace: None,
         effects: vec![Effect::Delete { table: TableRef::new("app", "notes"), id: EntityId::String("a".into()), valid: Interval::ALL }],
         admitted_at: Timestamp(30), commit_ts: Timestamp(30), request: Some(stamped),
-        adapter_frame: Some(Vec::new()), escrow_issuer: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
+        adapter_frame: Some(Vec::new()), receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     };
     assert!(tx.check_custody_edep_binding().is_err());
     tx.metadata.set_custody_edep(Some(wrong), &tx.effects);
@@ -535,7 +535,7 @@ async fn k3_an_attach_s_registration_and_marker_are_each_kept_and_folded_at_thei
             Effect::Marker { unit: digest, cell },
         ],
         admitted_at: Timestamp(30), commit_ts: Timestamp(30), request: Some(request(idempotency_key)),
-        adapter_frame: None, escrow_issuer: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
+        adapter_frame: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     };
     assert_eq!(head.meta.shard_placement().owner(unit.cell()).shard, ShardId(1));
     let placement = head.meta.shard_placement();
@@ -640,7 +640,7 @@ fn retaining_places_marks_the_receipt_elsewhere_only_where_the_anchor_is_not_own
     let table = TableRef::new("public", "docs");
     let tx = |effects: Vec<Effect>| ResolvedTransact {
         fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), effects, receipt_namespace: None, admitted_at: Timestamp(30),
-        commit_ts: Timestamp(30), request: Some(request(b"key")), adapter_frame: None, escrow_issuer: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
+        commit_ts: Timestamp(30), request: Some(request(b"key")), adapter_frame: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     };
     let paths = [
         Effect::Place { table: table.clone(), placement: rtdb_value::id::PlacementClass::default() },
@@ -690,7 +690,7 @@ fn a_shard_folds_only_its_bound_deletes_from_a_definition() -> Result<()> {
     metadata.define(key.table.table_ref(), BranchTable { dropped: true, ..BranchTable::default() });
     let tx = ResolvedTransact {
         fingerprint: [9; 32], receipt: receipt(b"key"), metadata, effects, receipt_namespace: None, admitted_at: Timestamp(30),
-        commit_ts: Timestamp(30), request: Some(request(b"key")), adapter_frame: None, escrow_issuer: None, receipt_elsewhere: false,
+        commit_ts: Timestamp(30), request: Some(request(b"key")), adapter_frame: None, receipt_elsewhere: false,
         foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     };
     let at_five = tx.bound_deletes_at(&head, ShardId(5)).unwrap();
@@ -722,7 +722,7 @@ fn replay_requires_the_authored_placed_iid_for_a_bound_parent_put() -> Result<()
             cells: StructFields::from([("_id".into(), Value::Binary(key.clone()))]) }];
         Ok(ResolvedTransact { fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), effects,
             receipt_namespace: None, admitted_at: Timestamp(30), commit_ts: Timestamp(30), request: None, adapter_frame: None,
-            escrow_issuer: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None,
+            receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None,
             appended: Some(MetadataSections::routed(None, None, Some(addresses))) })
     };
     assert_eq!(crate::typed::bound_places::check_replay_bounds(&head, &tx(legacy)?).unwrap_err().code, crate::errors::FORMAT_UNSUPPORTED);
@@ -746,7 +746,7 @@ fn retaining_places_keeps_a_version_erase_of_a_placed_table_where_its_iid_lies()
     iid[..4].copy_from_slice(&[7, 7, 7, 7]);
     let tx = |effects: Vec<Effect>| ResolvedTransact {
         fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), effects, receipt_namespace: None, admitted_at: Timestamp(30),
-        commit_ts: Timestamp(30), request: Some(request(b"key")), adapter_frame: None, escrow_issuer: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
+        commit_ts: Timestamp(30), request: Some(request(b"key")), adapter_frame: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     };
     let erase = Effect::EraseVersions {
         table: table.clone(), id: EntityId::Binary(b"key".to_vec()), iid: rtdb_value::id::Iid(iid), versions: Vec::new(),
@@ -791,7 +791,7 @@ fn a_router_row_is_retained_where_its_generation_s_place_lies() -> Result<()> {
     let tx = ResolvedTransact {
         fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), effects: vec![alpha.clone(), beta.clone()],
         receipt_namespace: None, admitted_at: Timestamp(30), commit_ts: Timestamp(30), request: Some(request(b"key")),
-        adapter_frame: None, escrow_issuer: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
+        adapter_frame: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     };
     let elsewhere = Place::At([1; 4]);
     let places: crate::typed::placer::TypedPlaces = |_, _, name| if name == b"alpha" { Place::At([1; 4]) } else { Place::Home };
@@ -828,7 +828,7 @@ fn a_held_copy_is_retained_where_its_source_place_lies() -> Result<()> {
     let tx = ResolvedTransact {
         fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), effects: vec![alpha.clone(), beta.clone()],
         receipt_namespace: None, admitted_at: Timestamp(30), commit_ts: Timestamp(30), request: Some(request(b"key")),
-        adapter_frame: None, escrow_issuer: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
+        adapter_frame: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     };
     let two = Place::At([2; 4]);
     let places: crate::typed::placer::TypedPlaces = |_, _, name| if name == b"alpha" { Place::At([2; 4]) } else { Place::Home };
@@ -880,7 +880,7 @@ fn held_record(place: &[u8], key: &[u8], cell: rtdb_value::cell::Cell) -> Result
     let tx = ResolvedTransact {
         fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), effects: effects.clone(),
         receipt_namespace: None, admitted_at: Timestamp(30), commit_ts: Timestamp(30), request: Some(request(b"key")),
-        adapter_frame: None, escrow_issuer: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: Some(appended),
+        adapter_frame: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: Some(appended),
     };
     Ok((tx, effects))
 }
@@ -962,7 +962,7 @@ fn a_kept_total_carry_follows_its_row_s_cell_and_is_not_counted_again_by_a_shard
     let tx = ResolvedTransact {
         fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), effects: vec![alpha.clone(), beta.clone()],
         receipt_namespace: None, admitted_at: Timestamp(30), commit_ts: Timestamp(30), request: Some(request(b"key")),
-        adapter_frame: None, escrow_issuer: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
+        adapter_frame: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     };
     let held = |owned: Place| -> Result<Vec<Effect>> {
         Ok(tx.retaining_places(&head, &crate::transact::ByPlace::new(|place| place == owned))?.effects().to_vec())
@@ -1010,7 +1010,7 @@ fn an_expiry_fold_is_kept_by_the_owner_that_swept_and_not_replayed_by_a_receiver
     let tx = ResolvedTransact {
         fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), effects: vec![fold.clone()],
         receipt_namespace: None, admitted_at: Timestamp(30), commit_ts: Timestamp(30), request: Some(request(b"key")),
-        adapter_frame: None, escrow_issuer: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
+        adapter_frame: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     };
     let at_home = tx.retaining_places(&head, &crate::transact::ByPlace::new(|place| place == Place::Home))?;
     assert!(at_home.effects().contains(&fold));
@@ -1031,7 +1031,7 @@ fn a_record_declaring_or_writing_a_typed_table_reads_the_registry_and_each_writt
     let state = TransactState::new(head.clone(), Arc::clone(&budget));
     let tx = |effects: Vec<Effect>| TransactionRecord::Tx(ResolvedTransact {
         fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), effects, receipt_namespace: None, admitted_at: Timestamp(30),
-        commit_ts: Timestamp(30), request: Some(request(b"key")), adapter_frame: None, escrow_issuer: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
+        commit_ts: Timestamp(30), request: Some(request(b"key")), adapter_frame: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     });
     let typed = TableRef::new("app", "parts");
     let registry = super::db_writer::whole_table(&crate::typed::cells::definitions());
@@ -1126,7 +1126,7 @@ async fn placed_owner_authors_and_replays_its_own_text_erase() -> Result<()> {
             table: table.clone(), id, iid, versions: vec![mark], ends_visible: false, kept_counts: Default::default(),
         }],
         admitted_at: erase.system_time, commit_ts: erase.system_time, request: Some(request(idempotency_key)),
-        adapter_frame: None, escrow_issuer: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
+        adapter_frame: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     };
     let placement = head.meta.shard_placement();
     let elsewhere = tx.retaining_places(&head, &OwnedBy { placement, shard: ShardId::HOME })?;
@@ -1231,7 +1231,7 @@ fn ordered_erase_replay(
             table: table.clone(), id, iid, versions: vec![mark], ends_visible: false, kept_counts: Default::default(),
         }],
         admitted_at: erase.system_time, commit_ts: erase.system_time, request: Some(request(idempotency_key)), adapter_frame: None,
-        escrow_issuer: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
+        receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     };
     let resolved = super::state::prepare(&head, &memory, &ReadSet::empty(before), None, &rtdb_format::log_record::AlignedRecordFacts, |_| {
         Ok(super::decide::Decision::Append { position: erase.basis.position(), tx: record, cut: erase })
@@ -1321,7 +1321,7 @@ fn an_ordered_erase_replays_text_corrections_without_the_masked_versions() -> Re
     )]))?);
     let record = TransactionRecord::Tx(ResolvedTransact {
         fingerprint: [9; 32], receipt, metadata, effects, receipt_namespace: None, admitted_at: Timestamp(30),
-        commit_ts: Timestamp(30), request: Some(request(idempotency_key)), adapter_frame: None, escrow_issuer: None, receipt_elsewhere: false,
+        commit_ts: Timestamp(30), request: Some(request(idempotency_key)), adapter_frame: None, receipt_elsewhere: false,
         foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     });
     let decoded = TransactionRecord::from_entry(&record.entry(&sections)?, &rtdb_format::log_record::AlignedRecordFacts)?.unwrap();
@@ -1349,7 +1349,7 @@ fn a_hold_release_gates_no_grant_and_is_folded_on_shards() -> Result<()> {
         let sections = metadata.sections(Timestamp(0), &head.snapshot().addresses())?;
         let tx = ResolvedTransact {
             fingerprint: [9; 32], receipt: receipt(b"key"), metadata, effects: Vec::new(), receipt_namespace: None, admitted_at: Timestamp(30),
-            commit_ts: Timestamp(30), request: Some(request(b"key")), adapter_frame: None, escrow_issuer: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
+            commit_ts: Timestamp(30), request: Some(request(b"key")), adapter_frame: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
         };
         Ok(rtdb_log::segment_log::Entry {
             epoch: rtdb_value::coord::WriterEpoch(1), record: rtdb_format::log_record::ContinuingRecord::Beacon, fork: None,
@@ -1580,7 +1580,7 @@ fn retaining_places_carries_the_decisions_original_writer_receipts_to_each_owner
     appended.row_addresses = Some(whole);
     let tx = ResolvedTransact {
         fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), effects: Vec::new(), receipt_namespace: None,
-        admitted_at: Timestamp(30), commit_ts: Timestamp(30), request: Some(request(b"key")), adapter_frame: None, escrow_issuer: None, receipt_elsewhere: false,
+        admitted_at: Timestamp(30), commit_ts: Timestamp(30), request: Some(request(b"key")), adapter_frame: None, receipt_elsewhere: false,
         foreign_deadlines: Default::default(), kept_owner: None,
         appended: Some(appended),
     };
@@ -1708,7 +1708,7 @@ fn r123_xact_cover_folds_at_the_logical_cut_on_coordinator_and_terminal_replay()
         fingerprint, receipt: Receipt { basis: Basis::new([1; 16], 3), ..receipt(&request.key) },
         metadata, receipt_namespace: Some(principal), effects,
         admitted_at: Timestamp(30), commit_ts: Timestamp(30), request: Some(request.canonical_request()?),
-        adapter_frame: Some(frame), escrow_issuer: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
+        adapter_frame: Some(frame), receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     });
     let holder = ShardId(1);
     let payload = tx.carried_payload()?;
@@ -1730,11 +1730,11 @@ fn r123_xact_cover_folds_at_the_logical_cut_on_coordinator_and_terminal_replay()
 }
 
 #[tokio::test]
-async fn an_ordered_fence_end_refunds_and_replays_its_exact_predecessor() -> Result<()> {
+async fn an_ordered_fence_end_has_no_row_writes_and_replays_its_receipt() -> Result<()> {
     use std::num::NonZeroU64;
     use rtdb_fold_persisted::{head::HeadState, history::DbHead, persisted::{ReadSet, prefetch, read_admission}};
-    use rtdb_typed::{bound, escrow, fence::{FenceClaim, FenceId, FenceIssuer, FenceKey, FenceLineage, FenceNamespace, FenceRegister, FenceValue, FenceWrite}};
-    use rtdb_value::{coord::{DatabaseId, LogId, TimedCut}, time::Interval};
+    use rtdb_typed::fence::{FenceId, FenceIssuer, FenceKey, FenceLineage, FenceNamespace, FenceRegister, FenceValue, FenceWrite};
+    use rtdb_value::coord::{DatabaseId, LogId, TimedCut};
 
     let database = DatabaseId([7; 16]);
     let principal = [8; 32];
@@ -1742,11 +1742,10 @@ async fn an_ordered_fence_end_refunds_and_replays_its_exact_predecessor() -> Res
     let lineage = FenceLineage::first(database);
     let key = FenceKey { lineage, slot: 1 };
     let fence = FenceId { namespace, key };
-    let claim = FenceClaim { fence, value: NonZeroU64::MIN };
     let issuer = FenceIssuer { store_epoch: 0, generation: NonZeroU64::MIN, lineage };
     let mut floors = FenceRegister::default();
     floors.mark_enrolled(namespace, database, issuer).unwrap();
-    floors.raise(fence, FenceValue::At(claim.value), rtdb_value::coord::Version(1));
+    floors.raise(fence, FenceValue::At(NonZeroU64::MIN), rtdb_value::coord::Version(0));
     floors.clear_claim_enrollments();
     let meta = DbHead::genesis(database.0).with_fence_floors(floors);
     let incarnation = meta.fence_incarnation();
@@ -1756,38 +1755,6 @@ async fn an_ordered_fence_end_refunds_and_replays_its_exact_predecessor() -> Res
     let head = HeadState::empty(rtdb_value::coord::SpaceId([3; 32]), meta, &store,
         rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)), Default::default(), rtdb_keys::memory::lineage_keys());
     let mut state = TransactState::new(head, memory);
-    let group = rtdb_typed::submit::BoundGroup { table: rtdb_typed::model::TableName::new("app", "jobs").unwrap(),
-        index: "count".into(), scope: Vec::new() };
-    let bound = group.bound_key();
-    let account = escrow::AccountId { issuer: principal, account: [3; 32] };
-    let block = escrow::BlockKey { bound: bound.canonical_bytes(), declaration_generation: NonZeroU64::MIN,
-        account, owner: escrow::fence_owner(claim, incarnation) };
-    let mut parent = rtdb_budget::escrow::bound::BoundRow::new(10);
-    parent.issue_external(block.clone(), [4; 32], 10).unwrap();
-    parent.redeem_external(&block, [4; 32], [5; 32], 3, 10, escrow::ReservationEffect::Standalone).unwrap();
-    parent.mode = rtdb_budget::escrow::bound::Mode::Exact;
-    parent.set_max(7);
-    assert_eq!((parent.free, parent.debt), (0, 3));
-    let seed_time = Timestamp(10);
-    let put = |table: rtdb_typed::model::TableDef, row: rtdb_typed::model::Row| -> Result<_> {
-        let mut cells = crate::typed::cells::cells(&row)?;
-        cells.insert("_id".into(), Value::Binary(row.key()));
-        cells.insert(SystemColumn::WrittenBasis.name().into(), Value::Binary(Basis::new(database.0, 1).to_bytes().to_vec()));
-        Ok(Effect::Put { table: table.table.table_ref(), valid: Interval::new(seed_time, Timestamp::MAX)?, cells })
-    };
-    let seed_key = [6; 16];
-    let seed = ResolvedTransact {
-        receipt: Receipt { key: seed_key.to_vec(), basis: Basis::new(database.0, 1), system_time: seed_time,
-            outcome: Outcome::Then, replayed: false, erasure: None, adapter: None, reservation_guard: None,
-            extension: None, cancelled_deadlines: Vec::new(), not_after: None },
-        request: Some(request(&seed_key)), fingerprint: [2; 32], metadata: Metadata::default(),
-        effects: vec![put(bound::bounds_table(), bound::parent_row(&bound, &parent))?,
-            put(bound::fence_blocks_table(), bound::fence_block_row(&block, &bound))?],
-        receipt_namespace: None, admitted_at: seed_time, commit_ts: seed_time, adapter_frame: None, escrow_issuer: None,
-        receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
-    };
-    state.apply_prefetched(&buffers, 1, TransactionRecord::Tx(seed)).await?;
-
     let submit = rtdb_typed::submit::Submit {
         database_id: LogId::of(database).bytes(), retry_key: vec![9; 16], guards: Vec::new(),
         ops: vec![rtdb_typed::submit::Mutation::Fence(FenceWrite::Raise { key, value: FenceValue::Sealed, issued_under: None })],
@@ -1799,30 +1766,22 @@ async fn an_ordered_fence_end_refunds_and_replays_its_exact_predecessor() -> Res
     let mut reads = ReadSet::empty(predecessor);
     let mut budget = read_admission(4 << 20)?;
     let append = loop {
-        match state.resolve(&request, &reads, 2, Timestamp(20), &[], &claims)? {
+        match state.resolve(&request, &reads, 1, Timestamp(20), &[], &claims)? {
             Resolved::NeedReads(keys) => reads.merge(prefetch(state.head(), &buffers, &keys, predecessor, &mut budget).await?)?,
             Resolved::Decided(append, _) => break append,
-            _ => panic!("the fence end orders its refund"),
+            _ => panic!("the fence end orders a new floor"),
         }
     };
     let record = append.into_record();
     let TransactionRecord::Tx(tx) = &record;
     let frame = crate::adapter::SubmitFrame::decode(tx.adapter_frame().unwrap())?;
-    let rtdb_typed::judge::BatchOutcome::Writes { writes, .. } = frame.outcome() else { panic!("fence refund writes") };
-    let mut expected = parent;
-    assert_eq!(expected.end_external_blocks([&block]), Ok(7));
-    assert_eq!((expected.free, expected.debt), (4, 0));
-    assert_eq!(expected.mode, rtdb_budget::escrow::bound::Mode::Lending);
-    assert_eq!(writes.as_slice(), [
-        rtdb_typed::submit::Write::Put { table: bound::bounds_table().table, row: bound::parent_row(&bound, &expected) },
-        rtdb_typed::submit::Write::Delete { table: bound::fence_blocks_table().table, key: bound::fence_block_key(&block),
-            valid: rtdb_typed::submit::DeleteValidTime::FromCommit },
-    ]);
-    let receipt = state.apply_prefetched(&buffers, 2, record).await?.unwrap();
+    let rtdb_typed::judge::BatchOutcome::Writes { writes, .. } = frame.outcome() else { panic!("the frame carries fence evidence") };
+    assert!(writes.is_empty());
+    let receipt = state.apply_prefetched(&buffers, 1, record).await?.unwrap();
     let cut = TimedCut { basis: receipt.basis, system_time: receipt.system_time };
     assert_eq!(state.head().meta.fence_floors().get(fence).unwrap().value, FenceValue::Sealed);
     let retry_reads = prefetch(state.head(), &buffers, &state.read_keys(&request, None), cut, &mut budget).await?;
-    let Resolved::Answered(replayed) = state.resolve(&request, &retry_reads, 3, Timestamp(30), &[], &claims)?
+    let Resolved::Answered(replayed) = state.resolve(&request, &retry_reads, 2, Timestamp(30), &[], &claims)?
         else { panic!("a retained fence end answers before a fresh decision") };
     assert!(replayed.replayed);
     assert_eq!(replayed.basis, receipt.basis);

@@ -34,7 +34,6 @@ use crate::erased_units;
 use rtdb_index::{footprint::{Effect as Matched, Use}, section::{SectionKey, SignedEntry}, witness::WitnessEvidence};
 use rtdb_typed::recorded_answer::RecordedAnswer;
 
-pub(in crate::transact) mod fence_refunds;
 
 /// How long an adapter receipt answers a retry by default, as the lifecycle's retry keys do.
 pub const ADAPTER_RECEIPT_RETENTION: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
@@ -75,7 +74,7 @@ use lowering::reclaim_effects;
 use predecessor::{GuardSeek, ViewPredecessor, definitions_at, head};
 
 #[cfg(test)]
-use {binding::check_binding_copy_vacancy, predecessor::change_keys, replay::check_escrow_put};
+use {binding::check_binding_copy_vacancy, predecessor::change_keys, replay::check_bound_put};
 
 pub(super) mod erasure;
 mod witness;
@@ -89,7 +88,7 @@ mod staged;
 pub(super) use deadlines::cancelled_deadlines;
 pub(super) use expiry::{expired_event, verify_expiry_transfers};
 use deadlines::{deadline_ranges, held_deadlines};
-use expiry::{expired_put, expiry_event_version, expiry_group, expiring_rows};
+use expiry::{expired_put, expiry_group, expiring_rows};
 use rows::{
     change_basis_time, changed_rows, definition_at_or_before, entity_rows, family_members, place_changes,
     points, prefix_eligible, seeks, selected_rows, sought_rows, staged_absence_rows,

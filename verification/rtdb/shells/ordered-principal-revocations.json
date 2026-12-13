@@ -1,41 +1,51 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/writer/src/pipeline/writer/submission.rs"],
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer/submission.rs"
+      ],
       "require": {
         "ready trust observations stop later pipeline decisions": "revocations\\.next\\(database\\), if pending\\.is_none\\(\\) && barrier\\.is_none\\(\\) => \\{\\s*\\*barrier = Some\\(Submission::RevocationPoll"
       }
     },
     {
-      "paths": ["rust/crates/writer/src/pipeline/writer/decisions.rs"],
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve/judgment.rs"
+      ],
       "require": {
-        "an unrecorded rare outcome commits the new rows before replying": "let write = match planned \\{\\s*Planned::Answer\\(receipt\\) => \\{\\s*if !receipt\\.replayed && let Some\\(observed\\) = request\\.observed_revocations\\(\\) \\{[\\s\\S]+?principal_revocations\\(\\)\\.delta\\(observed\\)\\?;\\s*if let Some\\(edit\\) = edit \\{\\s*self\\.writes\\(\\)\\.append_trust_only\\(epoch, &edit\\)\\.await\\?;"
+        "fresh namespace actors use the ordered revocation checkpoint after exact receipt comparison": "if\\s+let\\s+Some\\(stored\\)\\s+=\\s+stored\\s+\\{\\s+return\\s+retry_adapter\\(view\\.cut,\\s+view\\.meta\\(\\),\\s+request,\\s+stored,\\s+receipt_retention\\)\\.map\\(Decision::Answer\\);\\s+\\}\\s*if\\s+revoked_action\\(view\\.meta\\(\\)\\.principal_revocations\\(\\),\\s+principal,\\s+submit,\\s+\\&adapter\\.fences\\)\\s+\\{\\s+return\\s+Ok\\(Decision::Answer\\(answer\\(\\&request\\.key,\\s+view\\.cut,\\s+Evidence::Unrecorded\\(\\s+Refusal::Unauthorized,\\s+\\)\\)\\)\\);\\s+\\}[\\s\\S]*?\\(submit\\.has_fence_writes\\(\\)\\s+\\|\\|\\s+!fences\\.claims\\.is_empty\\(\\)\\)\\s+\\&\\&\\s+revocations\\.get\\(principal\\)\\.is_some\\(\\)"
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact/adapter_resolve/judgment.rs"],
-      "require": {
-        "fresh actions use their ordered predecessor and their own trust rows": "if let Some\\(stored\\) = stored \\{\\s*return retry_adapter\\(view\\.cut, view\\.meta\\(\\), request, stored, receipt_retention\\)\\.map\\(Decision::Answer\\);\\s*\\}\\s*let trust_edit = adapter\\.observed_revocations\\.as_deref\\(\\)[\\s\\S]+?view\\.meta\\(\\)\\.principal_revocations\\(\\)\\.delta\\(observed\\)[\\s\\S]+?view\\.meta\\(\\)\\.with_trust_revocations\\(edit, Version\\(position\\)\\)[\\s\\S]+?if revoked_action\\(revocations, principal, submit, &adapter\\.fences\\)[\\s\\S]+?metadata\\.set_trust_revocations\\(trust_edit\\)",
-        "a rare revocation refusal with new rows appends at its decision": "if revoked_action\\(revocations, principal, submit, &adapter\\.fences\\) \\{\\s*if let Some\\(edit\\) = trust_edit \\{\\s*return record_revoked\\(view, input, adapter, edit\\);",
-        "the recorded revocation refusal carries its trust delta and no application effects": "fn record_revoked\\([\\s\\S]+?Some\\(Evidence::Refused\\(cause\\)\\)[\\s\\S]+?metadata\\.set_trust_revocations\\(Some\\(edit\\)\\);[\\s\\S]+?Decision::Append \\{\\s*position,\\s*cut,\\s*tx: ResolvedTransact \\{\\s*fingerprint, receipt, metadata, effects: Vec::new\\(\\)"
-      }
-    },
-    {
-      "paths": ["rust/crates/tx/src/transact/adapter_resolve/replay.rs"],
-      "require": {
-        "replay checks the recorded refusal against its carried trust delta": "let effective = trust\\.map\\(\\|rows\\| meta\\.with_trust_revocations\\(rows, tx\\.receipt\\.basis\\.version\\(\\)\\)\\)\\.transpose\\(\\)\\?;[\\s\\S]+?let revoked = super::judgment::revoked_action\\(revocations, principal, submit, &adapter\\.fences\\);[\\s\\S]+?trust.is_some\\(\\) && revoked && tx.metadata.is_empty_except_trust_revocations\\(\\)"
-      }
-    },
-    {
-      "paths": ["rust/crates/tx/src/replay.rs"],
+      "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
       "require": {
         "replay installs an untimed trust-only batch at its own position": "let edit = crate::transact::read_trust_only\\(&entry\\.sections\\)\\?[\\s\\S]+?if !self\\.rooted\\(frame_version\\) \\{\\s*self\\.transactions\\.fold_control\\(\\|head\\| head\\.with_trust_revocations\\(&edit, frame_version\\)\\)\\?;"
       }
     },
     {
-      "paths": ["rust/crates/fold-persisted/src/history/principal_revocations.rs"],
+      "paths": [
+        "rust/crates/fold-persisted/src/history/principal_revocations.rs"
+      ],
       "require": {
         "an identical row keeps its original local position": "Entry::Vacant\\(slot\\) => \\{ slot\\.insert\\(\\(row, at\\)\\); \\}\\s*Entry::Occupied\\(slot\\) if slot\\.get\\(\\)\\.0 == row => \\{\\}\\s*Entry::Occupied\\(_\\) => return Err\\(invalid\\(\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
+      ],
+      "require": {
+        "replay cannot apply fence actions by a revoked principal": "if\\s+matches!\\(tx\\.receipt\\.outcome,\\s+Outcome::Then\\)\\s+\\&\\&\\s+super::judgment::revoked_action\\(meta\\.principal_revocations\\(\\),\\s+principal,\\s+submit,\\s+\\&adapter\\.fences\\)\\s+\\{\\s+return\\s+Err\\(invalid_record\\(\\)\\);\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer/revocations.rs"
+      ],
+      "require": {
+        "new rows append as a trust-only batch in the current writer epoch": "if\\s+self\\.authority\\(\\)\\?\\.epoch\\s+!=\\s+epoch\\.epoch\\s+\\{\\s+return\\s+Err\\(no_writer\\(\\)\\);\\s+\\}[\\s\\S]*?if\\s+let\\s+Some\\(edit\\)\\s+=\\s+self\\.durable_transactions\\(\\)\\.head\\(\\)\\.meta\\.principal_revocations\\(\\)\\.delta\\(observed\\)\\?\\s+\\{\\s+self\\.writes\\(\\)\\.append_trust_only\\(epoch,\\s+\\&edit\\)\\.await\\?;\\s+\\}"
       }
     }
   ]

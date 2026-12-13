@@ -5,4 +5,3 @@
 //! commit judge, in a client's commit or in the shard runtime's system `Xact`.
 
 pub mod bound;
-pub mod tenure;

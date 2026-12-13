@@ -139,7 +139,6 @@ pub struct WriterOptions {
     /// Where the writer stages Amendment 7 row-deadline index pages, when attached.
     pub row_deadline_store: Option<rtdb_store::register::RegisterStore>,
     pub fence_registers: Option<Arc<dyn fences::FenceRegisters>>,
-    pub founder_authority: Option<Arc<dyn fences::FounderAuthorityReader>>,
     pub principal_revocations: Option<Arc<dyn fences::PrincipalRevocationReader>>,
     /// The hosted resolver used to construct the owner database runtime.
     pub owner_pools: Option<Arc<dyn crate::OwnerPoolResolver>>,

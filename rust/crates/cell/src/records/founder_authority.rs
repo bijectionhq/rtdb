@@ -3,7 +3,7 @@
 use std::num::NonZeroU64;
 
 use rtdb_identity::NodeIdentity;
-use rtdb_tx::founder_authority::{FounderAuthority, FounderEdit, FounderOpening, signing_bytes};
+use rtdb_tx::founder_authority::{FounderAuthority, FounderEdit, signing_bytes};
 use rtdb_value::{error::{ConflictKind, Kind}, names::CellName};
 use serde::{Deserialize, Serialize};
 
@@ -54,18 +54,6 @@ impl ControlRecords {
         self.store().family(ControlFamily::FounderAuthority.declaration())
     }
 
-    pub(crate) async fn founder_authority(&self, cell: &Cell, db: Db) -> Result<FounderOpening> {
-        let register = self.founders();
-        let key = register.key(cell.as_str(), &[&db.to_string()])?;
-        let signed = register.read(&key).await?.ok_or_else(|| unavailable("The founder entry is unavailable"))?.value;
-        signed.verify(cell, db)?;
-        let leaf = signed.control_certificate_chain.first().ok_or_else(|| unavailable("The founder entry has no Control certificate"))?;
-        if rtdb_crypto::PublicKey::from_x509_der(leaf)?.spki() != signed.signer_spki.as_slice() {
-            return Err(unavailable("The founder certificate differs from the register signing key"));
-        }
-        FounderOpening::verify(&signed.canonical_body, signed.control_signature, signed.control_certificate_chain)
-    }
-
     pub(crate) async fn create_founder_authority(
         &self, cell: &Cell, db: Db, control: &NodeIdentity,
     ) -> Result<()> {
@@ -75,7 +63,7 @@ impl ControlRecords {
             record.value.verify(cell, db)?;
             return Ok(());
         }
-        let value = FounderAuthority::birth(CellName::try_from(cell.as_str().to_owned())?, *db.0.as_bytes(), None)?;
+        let value = FounderAuthority::birth(CellName::try_from(cell.as_str().to_owned())?, *db.0.as_bytes())?;
         let signed = SignedFounder::sign(&value, control)?;
         if let CasOutcome::Conflict = register.create(&key, &signed).await? {
             let existing = register.read(&key).await?.ok_or_else(|| unavailable("The founder authority disappeared after its create"))?;
@@ -121,11 +109,4 @@ impl ControlRecords {
 
 fn unavailable(message: &'static str) -> Anomaly {
     Anomaly::from_code(rtdb_store::errors::STORE, message)
-}
-
-#[async_trait::async_trait]
-impl rtdb_writer::FounderAuthorityReader for ControlRecords {
-    async fn read_founder_authority(&self, cell: &Cell, founder: Db) -> Result<FounderOpening> {
-        self.founder_authority(cell, founder).await
-    }
 }

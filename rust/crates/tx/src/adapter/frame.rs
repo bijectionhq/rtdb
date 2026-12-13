@@ -22,7 +22,6 @@ pub struct SubmitFrame {
     fences: Option<Vec<rtdb_typed::fence::FenceState>>,
     outcome: BatchOutcome,
     reclaimed_bounds: Vec<Write>,
-    escrow: Option<rtdb_typed::escrow::Receipt>,
 }
 
 impl SubmitFrame {
@@ -38,7 +37,6 @@ impl SubmitFrame {
             publication_manifest: None,
             fences: None,
             reclaimed_bounds: batch.reclaimed_bounds().to_vec(),
-            escrow: batch.escrow(),
             outcome: batch.into_outcome(),
         }
     }
@@ -52,37 +50,8 @@ impl SubmitFrame {
         self.fences = Some(states);
     }
 
-    pub(crate) fn fence_end_writes(&mut self) -> Option<&mut Vec<Write>> {
-        match &mut self.outcome {
-            BatchOutcome::Writes { writes, .. } => Some(writes),
-            BatchOutcome::Refused(_) => None,
-        }
-    }
-
     pub(crate) fn fences(&self) -> Option<&[rtdb_typed::fence::FenceState]> {
         self.fences.as_deref()
-    }
-
-    /// Records a rare action refused by the trust fold, with no application effects.
-    pub(crate) fn revoked(
-        mut predecessor: Head, position: Version, time: Timestamp, observed: Timestamp,
-        submission: &crate::transact::AdapterSubmission,
-    ) -> Result<Self> {
-        if position <= predecessor.cut.through {
-            return Err(invalid_frame());
-        }
-        predecessor.cut.through = Version(position.0 - 1);
-        Ok(Self {
-            predecessor, position, time, observed, principal: submission.principal, retry_key: submission.submit.retry_key.clone(),
-            publication_manifest: submission.publication_manifest,
-            fences: None,
-            reclaimed_bounds: Vec::new(),
-            escrow: None,
-            fingerprint: super::ordered_fingerprint(submission, &submission.submit)
-                .map(|digest| submission.visibility.bind_submit_fingerprint(digest))
-                .map_err(|_| invalid_frame())?,
-            outcome: BatchOutcome::Refused(Refusal::ExternalEscrow(rtdb_typed::escrow::Refusal::Unauthorized)),
-        })
     }
 
     /// Records a publication whose selected branch validated without row effects.
@@ -101,7 +70,6 @@ impl SubmitFrame {
             publication_manifest: submission.publication_manifest,
             fences: None,
             reclaimed_bounds: Vec::new(),
-            escrow: None,
             fingerprint: super::ordered_fingerprint(submission, &submission.submit)
                 .map(|digest| submission.visibility.bind_submit_fingerprint(digest))
                 .map_err(|_| invalid_frame())?,
@@ -133,8 +101,6 @@ impl SubmitFrame {
             BatchOutcome::Refused(cause) if cause.bound_denial().is_some() =>
                 Outcome::CapacityRefused(crate::transact::adapter_refusal(cause)?),
             BatchOutcome::Refused(Refusal::Fence(cause)) => Outcome::FenceRefused(crate::family::fences::refusal(*cause)),
-            BatchOutcome::Refused(Refusal::ExternalEscrow(rtdb_typed::escrow::Refusal::Unauthorized)) =>
-                Outcome::EscrowUnauthorized(proto::Empty {}),
             BatchOutcome::Refused(_) => return Err(invalid_frame()),
         };
         Ok(proto::SubmitFrame {
@@ -152,7 +118,6 @@ impl SubmitFrame {
                 states: states.iter().map(crate::family::fences::state).collect(),
             }),
             reclaimed_bounds: self.reclaimed_bounds.iter().map(typed::write).collect(),
-            escrow: self.escrow.map(typed::escrow_receipt_to_wire),
             outcome: Some(outcome),
         }.encode_to_vec())
     }
@@ -241,8 +206,6 @@ impl SubmitFrame {
                 BatchOutcome::Refused(cause)
             }
             Outcome::FenceRefused(refusal) => BatchOutcome::Refused(Refusal::Fence(crate::family::fences::refusal_of(refusal)?)),
-            Outcome::EscrowUnauthorized(_) =>
-                BatchOutcome::Refused(Refusal::ExternalEscrow(rtdb_typed::escrow::Refusal::Unauthorized)),
         };
         let fences = frame.fences.map(|fences| fences.states.into_iter().map(crate::family::fences::state_of)
             .collect::<Result<Vec<_>>>()).transpose()?;
@@ -257,10 +220,6 @@ impl SubmitFrame {
         {
             return Err(invalid_frame());
         }
-        let escrow = frame.escrow.as_ref().map(typed::escrow_receipt_from_wire).transpose()?;
-        if escrow.is_some() && !matches!(&outcome, BatchOutcome::Writes { branch: rtdb_typed::submit::Branch::Primary, .. }) {
-            return Err(invalid_frame());
-        }
         Ok(Self {
             predecessor,
             position: Version(position),
@@ -273,7 +232,6 @@ impl SubmitFrame {
             fences,
             outcome,
             reclaimed_bounds,
-            escrow,
         })
     }
 
@@ -306,7 +264,6 @@ impl SubmitFrame {
     pub(crate) fn publication_manifest(&self) -> Option<Digest> { self.publication_manifest }
 
     pub(crate) fn reclaimed_bounds(&self) -> &[Write] { &self.reclaimed_bounds }
-    pub(crate) fn escrow(&self) -> Option<rtdb_typed::escrow::Receipt> { self.escrow }
 
     /// The receipt evidence this frame's record carries, its batch named by `frame_digest`.
     pub fn evidence(&self, frame_digest: Digest) -> Evidence {
@@ -317,7 +274,6 @@ impl SubmitFrame {
                 condition_adds: condition_adds.clone(),
                 fit_denials: fit_denials.clone(),
                 fences: self.fences.clone().unwrap_or_default(),
-                escrow: self.escrow,
                 head: self.head(),
             },
             BatchOutcome::Refused(cause) => Evidence::Refused(cause.clone()),
@@ -389,7 +345,6 @@ mod tests {
             publication_manifest: None,
             fences: None,
             reclaimed_bounds: Vec::new(),
-            escrow: None,
             outcome: Some(proto::submit_frame::Outcome::Refused(proto::TimeRefusal::ClockExhausted as i32)),
         }
     }
@@ -420,6 +375,14 @@ mod tests {
         assert_eq!(opened.publication_manifest(), Some([7; 32]));
         assert!(matches!(opened.evidence([8; 32]), Evidence::Applied { adds, .. } if adds.is_empty()));
         assert!(SubmitFrame::decode(&applied(Vec::new(), Vec::new()).encode_to_vec()).is_err());
+    }
+
+    #[test]
+    fn retired_escrow_refusal_tag_cannot_supply_a_submit_outcome() {
+        let wire = proto::SubmitFrame { outcome: None, ..valid() };
+        let mut bytes = wire.encode_to_vec();
+        bytes.extend([0x9a, 0x01, 0x00]);
+        assert!(SubmitFrame::decode(&bytes).is_err());
     }
 
     #[test]

@@ -137,8 +137,6 @@ pub struct AdapterSubmission {
     pub(crate) fence_gate: Option<FenceGate>,
     pub(crate) fence_admission: Option<FenceAdmission>,
     pub(crate) fence_read_count: Option<u64>,
-    pub(crate) escrow_issuer: Option<crate::founder_authority::FounderOpening>,
-    pub(crate) observed_revocations: Option<std::sync::Arc<rtdb_value::principal_revocation::PrincipalRevocations>>,
     pub(crate) work: Option<rtdb_typed::submit::SubmitWork>,
     /// The exact ordered parts of a publication, when it is this submission's source.
     pub(crate) publication_manifest: Option<[u8; 32]>,
@@ -494,62 +492,6 @@ impl GuardedWrite {
         self.adapter.as_ref().map(|submission| (&submission.principal, &submission.submit))
     }
 
-    /// A fresh Issue cannot consume capacity until external escrow is active.
-    pub fn admit_fresh_escrow_issue(&self) -> Result<()> {
-        use rtdb_typed::escrow::{Action, require_escrow_activation};
-
-        if self.adapter_submit().and_then(|(_, submit)| submit.external_escrow())
-            .is_some_and(|order| matches!(order.movement().request.action, Action::Issue { .. }))
-        {
-            require_escrow_activation()?;
-        }
-        Ok(())
-    }
-
-    pub fn requires_escrow_issuer(&self) -> bool {
-        use rtdb_typed::{escrow::Action, submit::SWEEP_PRINCIPAL};
-        use rtdb_value::labels::BoundAuthority;
-
-        self.adapter.as_ref().is_some_and(|adapter| {
-            adapter.principal != SWEEP_PRINCIPAL && adapter.visibility.bound_authority() == BoundAuthority::Write
-                && adapter.submit.external_escrow().is_some_and(|order| matches!(order.movement().request.action,
-                    Action::Issue { .. } | Action::SettleCapacity { .. } | Action::Release(_)))
-        })
-    }
-
-    pub fn allows_escrow_holder_release(&self) -> bool {
-        self.adapter.as_ref().is_some_and(|adapter| {
-            adapter.visibility.bound_authority() == rtdb_value::labels::BoundAuthority::EscrowRelease
-                && adapter.submit.external_escrow().is_some_and(|order| {
-                    matches!(order.movement().request.action, rtdb_typed::escrow::Action::Release(_))
-                })
-        })
-    }
-
-    pub fn needs_fresh_revocations(&self) -> bool {
-        self.adapter_submit().is_some_and(|(_, submit)| submit.needs_fresh_revocations())
-    }
-
-    pub fn with_observed_revocations(mut self, observed: std::sync::Arc<rtdb_value::principal_revocation::PrincipalRevocations>) -> Result<Self> {
-        if !self.needs_fresh_revocations() { return Err(invalid_record()); }
-        self.adapter.as_mut().ok_or_else(invalid_record)?.observed_revocations = Some(observed);
-        Ok(self)
-    }
-
-    pub fn observed_revocations(&self) -> Option<&rtdb_value::principal_revocation::PrincipalRevocations> {
-        self.adapter.as_ref()?.observed_revocations.as_deref()
-    }
-
-    pub fn opens_escrow_issuer(&self) -> bool {
-        self.requires_escrow_issuer() || self.allows_escrow_holder_release()
-    }
-
-    pub fn with_escrow_issuer(mut self, opening: crate::founder_authority::FounderOpening) -> Result<Self> {
-        if !self.opens_escrow_issuer() { return Err(invalid_record()); }
-        self.adapter.as_mut().ok_or_else(invalid_record)?.escrow_issuer = Some(opening);
-        Ok(self)
-    }
-
     /// Carries the trusted adapter's authorization to request a SPAN turn.
     pub fn with_span(mut self, span: bool) -> Self {
         if let Some(submission) = &mut self.adapter {
@@ -693,7 +635,7 @@ impl GuardedWrite {
             requires: Vec::new(),
             adapter: Some(AdapterSubmission {
                 principal, span: None, submit, custody_edep: None, work: None, publication_manifest, publication_intent, publication_settlement: None,
-                fences: FencePremises::default(), fence_gate: None, fence_admission: None, fence_read_count: None, escrow_issuer: None, observed_revocations: None,
+                fences: FencePremises::default(), fence_gate: None, fence_admission: None, fence_read_count: None,
                 publication_live_until: None, owner_settlements: None,
                 staged_unchanged: Default::default(), staged_absent: Default::default(), visibility,
                 guard_opening: None, witnesses: Default::default(), answers: Default::default(), owner_judgments: Default::default(), owner_indexed_guards: Default::default(), owner_kept: None,
@@ -1415,7 +1357,6 @@ pub struct ResolvedTransact {
     /// The encoded submit frame of an adapter submission, which its record carries beside the transaction.
     adapter_frame: Option<Vec<u8>>,
     /// The Control-signed authority used at the original issuer decision.
-    escrow_issuer: Option<crate::founder_authority::FounderOpening>,
     /// Whether its receipt row lies at a place the applying shard does not own, so applying it writes no receipt row
     /// (SHARD-v1 §9 step 2): set only by [`ResolvedTransact::retaining_places`]; false in every record a log holds.
     receipt_elsewhere: bool,

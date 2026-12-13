@@ -9,7 +9,7 @@ pub(super) fn expired_put(key: &[u8], event: &StoredEvent, at: Timestamp) -> Res
     Ok(Some(ExpiredEvent { key: key.to_vec(), version, deadline, group: None }))
 }
 
-pub(super) fn expiry_event_version(event: &StoredEvent) -> rtdb_index::projection::VersionId {
+fn expiry_event_version(event: &StoredEvent) -> rtdb_index::projection::VersionId {
     rtdb_index::projection::VersionId {
         iid: event.iid.0, system_from: event.system_from.0, version: event.header().version().transaction_version().0, ordinal: event.header().ordinal(),
     }

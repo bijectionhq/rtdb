@@ -470,7 +470,7 @@ impl AutomaticExpiryEdits {
 
     /// These edits applied to `held`, as [`Self::stage`] applies them to an index.
     fn apply_to(&self, held: &mut std::collections::BTreeSet<ExpiryDeadline>) {
-        held.retain(|deadline| deadline.escrow.is_some() || !self.removals.removes(&deadline.row));
+        held.retain(|deadline| !self.removals.removes(&deadline.row));
         for (deadline, armed) in &self.entries {
             if *armed { held.insert(deadline.clone()); } else { held.remove(deadline); }
         }

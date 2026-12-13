@@ -358,9 +358,6 @@ impl<'a> Candidate<'a> {
         if effects.tables().any(crate::typed::hold_places::is_legal_hold_storage) {
             return Err(Anomaly::from_code(crate::errors::SYSTEM_TABLE, "Legal hold storage requires the typed hold judge"));
         }
-        if effects.tables().any(|table| table.schema == "sys" && table.table == "fence_blocks") {
-            return Err(Anomaly::from_code(crate::errors::SYSTEM_TABLE, "Fence block storage requires the typed escrow judge"));
-        }
         if effects.tables().any(|table| rtdb_typed::model::TableName::new(&table.schema, &table.table)
             .is_some_and(|table| rtdb_typed::erase::binding::is_system_table(&table)))
         {

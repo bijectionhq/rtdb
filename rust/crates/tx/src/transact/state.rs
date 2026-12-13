@@ -77,7 +77,6 @@ pub trait ReceiptReplay: Send + Sync {
     fn rechecks_binding_predecessor(&self, receipt: &Receipt) -> Result<bool>;
     fn owner(&self, head: &HeadState, cell: rtdb_value::cell::Cell) -> ShardId;
     fn block_holder(&self, head: &HeadState, holder: ShardId) -> ShardId;
-    fn prepared(&self, head: &HeadState) -> bool;
 }
 
 pub struct AlignedReceiptReplay;
@@ -101,7 +100,6 @@ impl ReceiptReplay for AlignedReceiptReplay {
 
     fn owner(&self, _: &HeadState, _: rtdb_value::cell::Cell) -> ShardId { ShardId::HOME }
     fn block_holder(&self, _: &HeadState, _: ShardId) -> ShardId { ShardId::HOME }
-    fn prepared(&self, _: &HeadState) -> bool { false }
 }
 
 /// State folded from a single stream. A caller resolves at its fresh committed prefix.
@@ -370,8 +368,7 @@ impl TransactState {
     /// ([`Self::index_reads`]) through `buffers` and hands them over ([`Self::with_index_reads`]).
     pub async fn prefetch_index_reads(&mut self, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, record: &TransactionRecord) -> Result<()> {
         let TransactionRecord::Tx(tx) = record;
-        let mut keys = self.index_reads(record);
-        keys.extend(super::adapter_resolve::fence_refunds::replay_reads(&self.head.meta, tx)?);
+        let keys = self.index_reads(record);
         if keys.is_empty() {
             return Ok(());
         }
@@ -383,21 +380,6 @@ impl TransactState {
         }
         if !bootstrap.is_empty() {
             reads.merge(prefetch(&self.head, buffers, &bootstrap, self.head.cut(), &mut admission).await?)?;
-        }
-        loop {
-            let (checked, missing) = {
-                let accessed = Reads::new(&reads, &self.head, self.record_facts());
-                let view = View { head: &self.head, cut: self.cut(), reads: &accessed };
-                let checked = super::adapter_resolve::fence_refunds::check_predecessor(&view, tx)
-                    .and_then(|()| super::adapter_resolve::fence_refunds::check_release(&view, tx))
-                    .and_then(|()| super::adapter_resolve::fence_refunds::check_abandonment(&view, tx));
-                (checked, accessed.misses())
-            };
-            if missing.is_empty() {
-                checked?;
-                break;
-            }
-            reads.merge(prefetch(&self.head, buffers, &missing, self.cut(), &mut admission).await?)?;
         }
         self.with_index_reads(reads);
         Ok(())
@@ -662,15 +644,6 @@ impl TransactState {
     pub fn apply_staged(&mut self, position: u64, record: TransactionRecord) -> Result<Applied> {
         let TransactionRecord::Tx(tx) = record;
         self.check_record(position, &tx)?;
-        if tx.adapter_frame().is_some() {
-            let cut = self.cut();
-            let empty = ReadSet::empty(cut);
-            let reads = Reads::new(self.index_reads.as_ref().unwrap_or(&empty), &self.head, self.record_facts());
-            let view = View { head: &self.head, cut, reads: &reads };
-            super::adapter_resolve::fence_refunds::check_predecessor(&view, &tx)?;
-            super::adapter_resolve::fence_refunds::check_release(&view, &tx)?;
-            super::adapter_resolve::fence_refunds::check_abandonment(&view, &tx)?;
-        }
         self.publish(tx.receipt.clone(), &tx, tx.effects.clone())
     }
 
@@ -731,17 +704,12 @@ impl TransactState {
             || (head.basis.position() > 0 && receipt.system_time < head.system_time)
             || receipt.replayed || validate_key(&receipt.key).is_err()
             || (matches!(&receipt.outcome, Outcome::Refused { .. })
-                && (!tx.effects.is_empty() || !tx.metadata.is_empty_except_trust_revocations()))
+                && (!tx.effects.is_empty() || !tx.metadata.is_empty()))
             || !erasure_stated
         {
             return Err(invalid_record());
         }
         super::adapter_resolve::check_record(tx, &self.head, head, self.receipt_replay)?;
-        if let Some(authority) = tx.escrow_issuer.as_ref().map(|opening| opening.authority())
-            && let Some(floor) = self.head.meta.historical_founder_revision()
-        {
-            authority.revision_floor().advances(floor)?;
-        }
         Ok(())
     }
 
@@ -757,7 +725,6 @@ impl TransactState {
         if cut != (Cut { basis: tx.receipt.basis, system_time: tx.receipt.system_time }) {
             return Err(invalid_record());
         }
-        let meta = fold_issuer_revision(meta, tx)?;
         let (taints, owed) = taints(&meta, tx, &tx.effects, &write, position)?;
         let head = HeadState::new(self.head.snapshot().with_applied(&write)?, Arc::clone(self.head.catalog()), meta);
         self.head = fold_placed_tables(head, position);
@@ -788,7 +755,6 @@ impl TransactState {
         }
         let Staged { write, meta, sections } =
             stage(&self.head, cut, tx.commit_ts, record, row, floor, &self.memory, tx.adapter_frame.as_deref(), &reads)?;
-        let meta = fold_issuer_revision(meta, tx)?;
         if tx.appended.as_ref().is_some_and(|appended| !appended.routed && *appended != sections) {
             return Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "An entry's metadata sections differ from those staging its record builds"));
         }
@@ -995,7 +961,6 @@ pub(crate) fn prepare(
                 return Ok(Resolved::NeedReads(misses));
             }
             let Staged { write, meta, sections } = staged?;
-            let meta = fold_issuer_revision(meta, &tx)?;
             if sections.text_writes.is_some() || sections.text_erase.is_some() || sections.row_addresses.is_some() {
                 tx.appended = Some(sections.clone());
             }
@@ -1003,14 +968,6 @@ pub(crate) fn prepare(
             Ok(Resolved::Decided(PreparedAppend { position, record, meta, sections, cut }, write))
         }
     }
-}
-
-fn fold_issuer_revision(mut meta: Arc<DbHead>, tx: &ResolvedTransact) -> Result<Arc<DbHead>> {
-    if let Some(opening) = &tx.escrow_issuer {
-        let authority = opening.authority();
-        Arc::make_mut(&mut meta).fold_founder_revision(authority.founder(), authority.revision_floor())?;
-    }
-    Ok(meta)
 }
 
 fn needs_legacy_typed_erase(tx: &ResolvedTransact, effect: &Effect) -> bool {

@@ -1326,7 +1326,6 @@ impl Committed {
                 <rtdb_fold_persisted::sections::TxBatch as rtdb_value::schema::Schema>::NAME => {
                     if let Some(record) = TransactionRecord::from_entry(&entry.sections, self.transactions.record_facts())? {
                         if !self.rooted(frame_version) {
-                            record.check_escrow_replay_scope(cell.map(|cell| (cell, entry.epoch)))?;
                             receipt = self.transactions.apply_prefetched(&self.buffers, frame_version.0, record).await?;
                         }
                     } else {
