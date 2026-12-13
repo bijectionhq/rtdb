@@ -25103,6 +25103,25 @@ class ShellTests(unittest.TestCase):
              "    pub fn admit_writes() {}",),
         )
 
+    def test_prepared_fork_replays_before_parent_suspension_refusal(self):
+        source = (ROOT / "rust/crates/cell/src/lifecycle/seats/fork.rs").read_text()
+        reopen = "        if let Some(existing) = self.observe(child).await? {"
+        parent = (
+            "        let parent_log = self.log(parent);\n"
+            "        let observed = self.observe(parent).await?.ok_or_else(|| {\n"
+            '            Anomaly::from_code(crate::errors::UNKNOWN_DATABASE, format!("{parent} does not exist"))\n'
+            "        })?;\n"
+            "        require_fork_parent_unsuspended(&parent_log, &observed.head)?;"
+        )
+        start = source.index(reopen, source.index("pub async fn prepare_fork("))
+        end = source.index(parent, start)
+        replay = source[start:end].rstrip()
+        self.check_rejected_replacements(
+            "suspension", "prepared fork replay reopens the existing child before checking parent suspension",
+            source[start:end] + parent,
+            (f"{parent}\n\n{replay}",),
+        )
+
     def test_suspension_routes_retries_and_retires_the_observed_head(self):
         for law, original, replacement in (
             ("a retained retry outcome is returned before the lifecycle request drives again",

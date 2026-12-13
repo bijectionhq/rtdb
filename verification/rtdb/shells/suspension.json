@@ -2,6 +2,14 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/cell/src/lifecycle/seats/fork.rs"
+      ],
+      "require": {
+        "prepared fork replay reopens the existing child before checking parent suspension": "pub async fn prepare_fork\\([^}]*?\\{(?:(?!require_fork_parent_unsuspended)[\\s\\S])*?if let Some\\(existing\\) = self\\.observe\\(child\\)\\.await\\? \\{(?:(?!require_fork_parent_unsuspended)[\\s\\S])*?if self\\.matches_existing_fork\\([\\s\\S]*?return self\\.born\\(child, existing\\)\\.await;\\s*\\}[\\s\\S]*?let observed = self\\.observe\\(parent\\)\\.await\\?[\\s\\S]*?require_fork_parent_unsuspended\\(&parent_log, &observed\\.head\\)\\?;"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/cell/src/records/suspension.rs"
       ],
       "require": {
