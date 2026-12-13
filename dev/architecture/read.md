@@ -588,6 +588,8 @@ Queries without ReadProtected filter the rows of governed tables.
 A decision uses the same visibility rule through `DecisionVisibility`, which returns a typed refusal when it encounters an unreadable version.
 The typed submission judge applies this to the rows and change images read by guards and to the predecessor of a bounded add.
 SQL mutation resolution and reads recorded in a read-write transaction's OCC claim use decision visibility.
+Session uses the same `Principal::decision_visibility` projection as typed Submit and Publish for native transactions, SQL write admission and tracked reads.
+The effective reader scope determines row readability, while the Write right and raw write-label coverage determine write authority.
 The ordered writer applies the same authority when it checks an OCC claim, so a change that introduces an unreadable version cannot produce a usable write decision.
 
 

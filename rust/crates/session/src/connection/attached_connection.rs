@@ -169,13 +169,12 @@ impl Node {
         let held = self.admit_attached(database, Right::Read, principal, placement, cancellation).await?;
         let build = |snapshot: DatabaseSnapshot, guard| {
             basis.require_applied(database, snapshot.partitions().first().and_then(|partition| partition.snapshot().tx_basis()))?;
-            let scope = principal.reader_scope(database);
             let settings = basis.read_settings(Some(guard));
             if basis.capture.as_ref().and_then(QueryCapture::claim_reads).is_some() {
-                let settings = settings.for_decision(scope.for_decision());
+                let settings = settings.for_decision(principal.decision_visibility(database));
                 self.build_query_admission(database, &held, snapshot, settings, system_reader, application_name, cancellation)
             } else {
-                let settings = ReadSettings { reader_scope: scope, ..settings };
+                let settings = ReadSettings { reader_scope: principal.reader_scope(database), ..settings };
                 self.build_query_admission(database, &held, snapshot, settings, system_reader, application_name, cancellation)
             }
         };
@@ -202,7 +201,7 @@ impl Node {
     #[allow(clippy::too_many_arguments)]
     async fn submit(&self, database: &str, operations: Vec<TxOp>, mut options: SubmitOptions, open: Option<OpenWrite>, commit: CommitKey, principal: &Principal, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<SubmittedTx> {
         self.admit_attached(database, Right::Write, principal, placement, cancellation).await?;
-        let visibility = principal.reader_scope(database).for_decision();
+        let visibility = principal.decision_visibility(database);
         let database = self.writable_database(database, placement)?;
         options.user = principal.user_id().map(str::to_owned);
         options.default_tz = rtdb_lang::normalize_timezone(&options.default_tz)?;
@@ -218,7 +217,7 @@ impl Node {
     async fn open_write(&self, database: &str, mut options: SubmitOptions, principal: &Principal, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<OpenWrite> {
         self.admit_attached(database, Right::Read, principal, placement, cancellation).await?;
         self.admit_attached(database, Right::Write, principal, placement, cancellation).await?;
-        let visibility = principal.reader_scope(database).for_decision();
+        let visibility = principal.decision_visibility(database);
         let database = self.writable_database(database, placement)?;
         options.user = principal.user_id().map(str::to_owned);
         options.default_tz = rtdb_lang::normalize_timezone(&options.default_tz)?;

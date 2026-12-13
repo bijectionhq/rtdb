@@ -6680,3 +6680,8 @@ Rust regressions and the new static mutation control are written and remain unru
 - Written and unrun: `cargo test --locked -p rtdb-typed --lib exact_generation_selectors_keep_distinct_closure_digests_and_raise_the_floor`.
 - Updated and unrun: `cargo test --locked -p rtdb-adapter-server --lib stage_echoes_the_closed_reference_from_the_original_part`.
 - Recheck selected-arm Submit and Stage/Publish while an exact Home binding closes, including rejection of an unrelated unit and retention of every staged part.
+
+### pc-d3 principal decision visibility
+
+- Written and unrun: `cargo test --locked -p rtdb-auth --lib decision_write_coverage_is_independent_of_protected_read_access`.
+- Recheck native guard and tracked SQL decision regressions with `cargo test --locked -p rtdb-host --test session_serving native_decisions_refuse_unreadable_versions_and_occ_conflicts` and `cargo test --locked -p rtdb-host --test flight a_labelled_principals_tx_status_finds_its_own_write`.

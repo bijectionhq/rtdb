@@ -1402,6 +1402,43 @@ mod tests {
         assert!(!principal.may_handoff_writer("catalog"));
         assert!(!principal.may_handoff_writer("read-only"));
     }
+
+    #[test]
+    fn decision_write_coverage_is_independent_of_protected_read_access() {
+        use rtdb_value::labels::{BoundAuthority, ProtectedRowUnreadable};
+
+        let read = RightSet::only(Right::Read);
+        let write = read.with(Right::Write);
+        let labels = LabelScope { read: [b"private".to_vec()].into(), write: [b"team".to_vec()].into() };
+        let grants = BTreeMap::from([
+            ("whole".to_owned(), PolicyGrant::rights(write)),
+            ("limited".to_owned(), PolicyGrant::scoped(write, labels)),
+            ("reader".to_owned(), PolicyGrant::rights(read.with(Right::ReadProtected))),
+        ]);
+        let principal = Principal::configured(
+            AccountIdentity::Local(UserName::new("writer").unwrap()),
+            AccessPolicy::for_account(Some(&grants)),
+            &MemoryBudget::new(1 << 20),
+        ).unwrap();
+
+        let whole = principal.decision_visibility("whole");
+        assert_eq!(whole.read_scope(), &ReaderScope::PublicOnly);
+        assert_eq!(whole.bound_authority(), BoundAuthority::Write);
+        assert!(whole.admits_write_label(b"private"));
+        assert_eq!(whole.require(true, Some(b"private")), Err(ProtectedRowUnreadable));
+
+        let limited = principal.decision_visibility("limited");
+        assert_eq!(limited.read_scope(), &ReaderScope::PublicOnly);
+        assert!(limited.admits_write_label(b"team"));
+        assert!(!limited.admits_write_label(b"private"));
+        assert_eq!(limited.require(true, Some(b"team")), Err(ProtectedRowUnreadable));
+
+        let reader = principal.decision_visibility("reader");
+        assert_eq!(reader.read_scope(), &ReaderScope::Unrestricted);
+        assert_eq!(reader.bound_authority(), BoundAuthority::None);
+        assert!(reader.require(true, Some(b"team")).is_ok());
+        assert!(!reader.admits_write_label(b"team"));
+    }
     #[test]
     fn plain_listener_refuses_reusable_secret_methods_at_decode() {
         assert!(ListenerAuth::plain_from_rules(&[MethodRule::any(Method::Trust), MethodRule::any(Method::DeviceAuth)]).is_ok());

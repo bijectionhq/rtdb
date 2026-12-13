@@ -311,7 +311,7 @@ impl Admitted<'_> {
     pub async fn transact(&self, request: NativeWrite) -> Result<NativeReceipt> {
         let ports = self.ports();
         self.check_still_attached()?;
-        let visibility = ports.principal.reader_scope(ports.database.name()).for_decision();
+        let visibility = ports.principal.decision_visibility(ports.database.name());
         let receipt = self.transaction_writer().transact(request, visibility, ports.cancellation).await?;
         self.check_still_attached()?;
         Ok(receipt)

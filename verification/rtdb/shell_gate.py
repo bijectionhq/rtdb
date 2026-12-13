@@ -15567,9 +15567,20 @@ class ShellTests(unittest.TestCase):
             ("decisions-refuse", "a restricted decision inspects winners before content pruning",
              "self.visibility.requires_inspection() || columns.has_redacted_assertions()", "columns.has_redacted_assertions()"),
             ("decisions-refuse", "a SQL read recorded in an OCC claim uses decision visibility",
-             "let settings = settings.for_decision(scope.for_decision());", "let settings = ReadSettings { reader_scope: scope, ..settings };"),
+             "let settings = settings.for_decision(principal.decision_visibility(database));",
+             "let settings = settings.for_decision(principal.reader_scope(database).for_decision());"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_sql_writes_use_the_principal_decision_projection(self):
+        for dispatch in (
+            "crate::connection::submit_placed_write(&database, operations, options, open, visibility,",
+            "crate::connection::open_placed_write(&database, options, visibility,",
+        ):
+            self.check_rejected_replacements(
+                "decisions-refuse", "SQL write admission uses the same decision visibility for open and submit",
+                dispatch, (dispatch.replace("visibility,", "rtdb_value::labels::DecisionVisibility::unrestricted(),"),),
+            )
 
     def test_native_decisions_refuse_unreadable_versions(self):
         for law, original, replacement in (
@@ -15580,7 +15591,7 @@ class ShellTests(unittest.TestCase):
              "require_version(visibility, rows.meta(), table, version)?;\n        }",
              "let _ = version;\n        }"),
             ("native transactions carry the admitted principal scope",
-             "ports.principal.reader_scope(ports.database.name()).for_decision()",
+             "ports.principal.decision_visibility(ports.database.name())",
              "rtdb_value::labels::DecisionVisibility::unrestricted()"),
         ):
             self.check_rejected_replacements("decisions-refuse", law, original, (replacement,))

@@ -5299,3 +5299,11 @@ No shared descriptor source changed in S3E.
 | Shell and law | Classification | Live binding and control |
 | --- | --- | --- |
 | `view-cache` · the domain opens a residence under its discovered fork family | MOVED | `writer/src/opener.rs::open` still checks erase retirement and confines units to the discovered founder. Record protection now goes directly into `WriterCore::open` with the same database and founder. Mutants substitute the database for the founder in each confinement path or pass unrelated protection. |
+
+## pc-d3 principal decision visibility
+
+| Law | Disposition | Binding and mutation |
+| --- | --- | --- |
+| `decisions-refuse` · Native transactions carry the admitted principal scope | **REBOUND** | Session dispatch uses `Principal::decision_visibility`. Replacing it with unrestricted visibility fails the check. |
+| `decisions-refuse` · A SQL read recorded in an OCC claim uses decision visibility | **REBOUND** | The tracked read uses the principal's decision projection. Rebuilding it from the reader scope fails the check. |
+| `decisions-refuse` · SQL write admission uses the same decision visibility for open and submit | **ADDED** | Both dispatches pass the decision projection derived after Write admission. Substituting unrestricted visibility at either dispatch fails the check. |

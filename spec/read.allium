@@ -515,6 +515,8 @@ entity SealedSnapshotRead {
 -- A read used for a transaction decision over a governed row outside the caller's visibility refuses the whole request with ProtectedRowUnreadable.
 -- A decision may not substitute absence for an unreadable row.
 -- SQL mutation inputs, assertions, and tracked reads of a read-write transaction are decision reads.
+-- Native transactions, SQL decision reads and typed mutations derive decision visibility from the admitted principal's authority.
+-- The effective reader scope governs decision reads and the Write right and raw write-label coverage govern write labels independently.
 -- SQL examines a restricted decision's winning version before applying data predicates or joins.
 -- A protected version filtered at the selected cut still shadows older versions it would otherwise displace.
 -- Typed read visibility and index generation select the declaration by the admitted cut's version.
