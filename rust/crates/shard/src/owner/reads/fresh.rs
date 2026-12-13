@@ -602,6 +602,25 @@ impl DeadlineHolders {
     }
 }
 
+/// An ordinary row's cell or a reaction address's member place.
+pub enum DeadlineAddress {
+    Row(rtdb_value::cell::Cell),
+    Reaction(Place),
+}
+
+impl DeadlineAddress {
+    /// Resolves holders using only the adoption evidence in this captured Home head.
+    pub fn holders_at(self, head: &HeadState, home: uuid::Uuid) -> Result<DeadlineHolders> {
+        let placement = head.meta.shard_placement();
+        let roots = head.catalog().shard_roots();
+        match self {
+            Self::Row(cell) => deadline_owner_in(placement, roots, home, cell, |_, _| false)
+                .map(DeadlineHolders::One),
+            Self::Reaction(place) => reaction_holders_in(placement, roots, home, place, |_, _| false),
+        }
+    }
+}
+
 /// The holders of the reaction custody slots at a synthetic reaction address whose member place lies at `place` (SHARD-v2
 /// R73): a reaction address names no row, so it is never located as an ordinary row's key would be. A place one shard owns
 /// whole has that shard as its one holder, answered with the custody verdict of the place's anchor cell

@@ -214,10 +214,9 @@ impl CapturedHead {
         self.0.meta.shard_placement()
     }
 
-    /// The shard roots this head's catalog lists: the second half of the one rule of adoption (SHARD-v2 R63,
-    /// [`ShardPlacement::custody_at`]), a root of a shard's own above a `Place` having been written after its adoption.
-    pub fn shard_roots(&self) -> &[rtdb_fold_persisted::catalog::ShardRoot] {
-        self.0.catalog().shard_roots()
+    /// Deadline holders judged from this head's placement and durable adoption evidence.
+    pub fn deadline_holders(&self, home: uuid::Uuid, address: rtdb_shard::DeadlineAddress) -> Result<rtdb_shard::DeadlineHolders> {
+        address.holders_at(&self.0, home)
     }
 
     pub fn all_tables(&self) -> Result<Vec<TableRef>> {

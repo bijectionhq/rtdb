@@ -370,6 +370,38 @@ async fn a_receiver_whose_listed_root_lies_above_the_place_has_adopted_it() {
     assert_eq!(reads_of(&database, [three.reader()]).deadline_owner_of(home, tail.anchor_cell()).unwrap().shard, ShardId(3));
 }
 
+#[tokio::test]
+async fn a_captured_deadline_holder_requires_a_listing_strictly_above_the_place() -> Result<()> {
+    use rtdb_fold_persisted::{
+        catalog::{PageCache, ShardRoot, catalog_id, root_name},
+        head::HeadState,
+    };
+    use rtdb_value::{coord::Lsn, object::ObjectRef};
+
+    let database = Database::new();
+    two_placed_shards(&database).await;
+    let home = uuid::Uuid::from_bytes([1; 16]);
+    let shard = ShardId(3);
+    let places = vec![tail_of_one()];
+    let split = database.home.place(places.clone(), shard, 1).await?.through;
+    let meta = DbHead::genesis(*home.as_bytes()).with_shard_placement(database.home.placement());
+    let head = HeadState::empty(catalog_id(home, ShardId::HOME), meta, &database.store,
+        PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)), Default::default(), rtdb_keys::memory::lineage_keys());
+    let cell = Place::At([0x70, 0, 0, 0]).anchor_cell();
+    let captured = |frontier| {
+        let through = Lsn(7);
+        let root = ObjectRef { name: root_name(catalog_id(home, shard), through), digest: [3; 32] };
+        let catalog = head.catalog().with_shard_roots(vec![ShardRoot { shard, places: places.clone(), root, frontier, through }])?;
+        Ok::<_, rtdb_value::error::Anomaly>(head.clone().with_catalog(Arc::new(catalog)))
+    };
+
+    let refused = crate::DeadlineAddress::Row(cell).holders_at(&captured(split)?, home).unwrap_err();
+    assert_eq!(refused.code, crate::errors::DEADLINE_HOLDER_UNADOPTED);
+    let holders = crate::DeadlineAddress::Row(cell).holders_at(&captured(Version(split.0 + 1))?, home)?;
+    assert_eq!(holders.one().unwrap().shard, shard);
+    Ok(())
+}
+
 /// Waits, in a few turns of the runtime, until home's placement map holds the adoption of `place` by `shard`: home records it
 /// in the background once the receiver's `Adopted` has landed (SHARD-v2 R63).
 async fn recorded(database: &Database, shard: ShardId, place: Version) -> bool {

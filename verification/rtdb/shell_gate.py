@@ -2622,6 +2622,9 @@ class ShellTests(unittest.TestCase):
             ("a pending due shares its declared cell with deadline owner routing (M13)",
              "head.row_iids(table).cell(&rtdb_value::id::EntityId::Binary(row_key.to_vec()), Some(&locality))",
              ("head.row_iids(table).cell(&rtdb_value::id::EntityId::Binary(row_key.to_vec()), None)",)),
+            ("a pending due shares its declared cell with deadline owner routing (M13)",
+             "rtdb_shard::DeadlineAddress::Row(cell)",
+             ("rtdb_shard::DeadlineAddress::Row(rtdb_value::cell::Cell::Home)",)),
             ("the owner's expiry sweep follows the declared row cell (M13)",
              "Ok(Locator::new(head, places).cell(table, row_key))",
              ("Ok(Cell::Home)",)),
@@ -17868,8 +17871,10 @@ class ShellTests(unittest.TestCase):
             ("fold_fn", ".entry(place).or_insert(at);", ".insert(place, at);"),
             ("encode", "adoptions: self.adoptions.iter().flat_map(", "adoptions: Vec::<proto::AdoptionEntry>::new().into_iter().chain(self.adoptions.iter().flat_map("),
             ("decode", "adoptions: Arc::new(adoptions),", "adoptions: Arc::new(BTreeMap::new()),"),
-            ("hot", "head.shard_roots(), home, cell, |_, _| false)?", "&[], home, cell, |_, _| false)?"),
-            ("hot", "|_, _| false)?", "|_, _| true)?"),
+            ("hot", "Self::Row(cell) => deadline_owner_in(placement, roots, home, cell, |_, _| false)",
+             "Self::Row(cell) => deadline_owner_in(placement, &[], home, cell, |_, _| false)"),
+            ("hot", "Self::Row(cell) => deadline_owner_in(placement, roots, home, cell, |_, _| false)",
+             "Self::Row(cell) => deadline_owner_in(placement, roots, home, cell, |_, _| true)"),
             ("record", "if shard == ShardId::HOME || self.placement().adopted(shard, place.0) {", "if shard == ShardId::HOME {"),
             ("record", "if shard == ShardId::HOME || self.placement().adopted(shard, place.0) {", "if self.placement().adopted(shard, place.0) {"),
             ("record", "self.begin_global(Record::Shard(ShardRecord::Adoption { place: place.0, shard }))?", "self.begin_global(Record::Shard(ShardRecord::Adoption { place: place.0 + 1, shard }))?"),
@@ -17965,6 +17970,11 @@ class ShellTests(unittest.TestCase):
 
     def test_a_shards_row_deadline_is_homes_and_resolved_to_its_owner_when_it_fires(self):
         shell = "shard-due-route"
+        self.check_rejected_replacements(
+            shell, "a captured deadline lookup passes the captured Home head to the holder judgment",
+            "address.holders_at(&self.0, home)",
+            ("address.holders_at(&self.0, uuid::Uuid::nil())",),
+        )
         for law, original, replacement in (
             ("a deadline-only submit names the deadline row's table for owner routing",
              "Mutation::RowDeadline(edit) => tables.extend(edit.address.key.typed_table()),", "Mutation::RowDeadline(_) => {},"),
@@ -25833,6 +25843,9 @@ class ShellTests(unittest.TestCase):
              ("Some(rtdb_history::row_deadline::Slot::FiredPending(_)) => false,",)),
             (replayed, "let place = head.row_iids(table).place(&rtdb_value::id::EntityId::Binary(member.to_vec()));",
              ("let place = rtdb_value::id::Place::Home;",)),
+            ("captured reaction custody is judged from the owner's listing in the captured Home head (SHARD-v2 R73)",
+             "Self::Reaction(place) => reaction_holders_in(placement, roots, home, place, |_, _| false)",
+             ("Self::Reaction(place) => reaction_holders_in(placement, &[], home, place, |_, _| false)",)),
             (reaches, "(reacts && participants.contains(&shard))", ("false",)),
             (reaches, "if super::reacts(&ready.transact) {\n            shards.extend(super::custody_owners(placement));",
              ("if super::reacts(&ready.transact) {",)),

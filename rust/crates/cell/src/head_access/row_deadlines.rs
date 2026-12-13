@@ -194,14 +194,14 @@ pub(crate) fn deadline_holders_at_head(
 ) -> Result<SlotHolders> {
     // A synthetic reaction address names no row: it resolves by its member place's custody (SHARD-v2 R73), the same
     // verdict the seat that runs the shards gives ([`rtdb_shard::reaction_holders_in`]): each custodian of a split place.
-    if let Some((member, _)) = rtdb_typed::submit::reaction::ReactionAddress::parts(row_key) {
+    let address = if let Some((member, _)) = rtdb_typed::submit::reaction::ReactionAddress::parts(row_key) {
         let place = head.row_iids(table).place(&rtdb_value::id::EntityId::Binary(member.to_vec()));
-        let holders = rtdb_shard::reaction_holders_in(head.shard_placement(), head.shard_roots(), home, place, |_shard, _place| false)?;
-        return Ok(SlotHolders::of(&holders));
-    }
-    let cell = row_cell_at_head(head, table, row_key)?;
-    let holder = rtdb_shard::deadline_owner_in(head.shard_placement(), head.shard_roots(), home, cell, |_, _| false)?;
-    Ok(SlotHolders::One(holder.shard, Db(holder.database)))
+        rtdb_shard::DeadlineAddress::Reaction(place)
+    } else {
+        let cell = row_cell_at_head(head, table, row_key)?;
+        rtdb_shard::DeadlineAddress::Row(cell)
+    };
+    head.deadline_holders(home, address).map(|holders| SlotHolders::of(&holders))
 }
 
 /// A typed row's cell, located by its table's placement in the head: `Home` for a table no placement declares.

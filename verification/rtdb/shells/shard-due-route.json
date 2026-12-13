@@ -62,6 +62,14 @@
     },
     {
       "paths": [
+        "rust/crates/database/src/read_capture.rs"
+      ],
+      "require": {
+        "a captured deadline lookup passes the captured Home head to the holder judgment": "pub fn deadline_holders\\([^{]*\\{\\s*address\\.holders_at\\(&self\\.0, home\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/shard/src/owner/reads/fresh.rs"
       ],
       "require": {

@@ -6029,6 +6029,12 @@ Rust regressions are written and remain unrun under resume item 31.
 
 - The installed checkpoint codec, restore and erasure hooks, staging closure projection, and SegmentEntry move are on main.
 - Move the concrete ShardPlacement and MarkFoldState ownership and placement protobufs into shard after converting the remaining concrete projections, and remove direct mixed-layout catalog utilities from production paths.
+
+## Seam R A1 captured deadline handoff
+
+- Run `cargo test --locked -p rtdb-shard --lib a_captured_deadline_holder_requires_a_listing_strictly_above_the_place`.
+- Run `cargo test --locked -p rtdb-cell --lib head_access::row_deadlines` for pending and fired lookup through the captured holder.
+
 ## S2 parked Move floor evidence
 
 - Run the hosted parked Move floor-evidence and sealed-history reader regressions and the pool Move ownership and floor mutants.

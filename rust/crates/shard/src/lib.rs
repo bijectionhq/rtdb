@@ -125,7 +125,7 @@ pub use multi::fork::{
 pub use multi::birth_deadlines::{BirthDeadlineSources, BirthDeadlines, BirthPlacementVersion, DeadlineListing, Recarry};
 pub use multi::loss::home_loss::{CarriedHold, HomeLossPlan, Survivor, carry_places, require_versioned_listings, successor_head, successor_listings};
 pub use owner::reads::fresh::{
-    FreshRead, HomeRegistration, READ_PATIENCE, SHARD_FRESH_BEHIND, SHARD_INCOMPLETE, ShardHead, ShardReader, ShardReads, DeadlineHolders, DeadlineOwner,
+    FreshRead, HomeRegistration, READ_PATIENCE, SHARD_FRESH_BEHIND, SHARD_INCOMPLETE, ShardHead, ShardReader, ShardReads, DeadlineAddress, DeadlineHolders, DeadlineOwner,
     BirthCellOf, Unadopted, birth_cell_of, deadline_owner_in, deadline_owner_in_at, fresh_across, reaction_holders_in, reaction_holders_in_at, retired_below,
 };
 pub use owner::reads::fresh::monitor::{GrantRequested, ShardProgress};
