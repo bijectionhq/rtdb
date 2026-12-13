@@ -33,7 +33,7 @@ use rtdb_history::certificate::{
 };
 use rtdb_history::evidence::{CarriedVersionCut, EvidenceTag, PlacedEvidence};
 use rtdb_history::frame_header::{ControlKind, FrameStream};
-use rtdb_history::mark_fold::{FoldLeaf, MarkFold, OwnerRow, PlacementLeaf, TrailKind, TrailLeaf, UndoneLeaf, tree_of};
+use rtdb_history::mark_fold::{FoldLeaf, MarkFold, OwnerRow, PlacementLeaf, SegmentEntry, TenureRow, TrailKind, TrailLeaf, UndoneLeaf, tree_of};
 use rtdb_history::merkle::TreeRoot;
 use rtdb_value::{cell::CellRange, coord::Lsn as HomeLsn, timestamp::Timestamp};
 
