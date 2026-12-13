@@ -5280,11 +5280,11 @@ class ShellTests(unittest.TestCase):
              "const FRAME_ENVELOPE_MAX_BYTES: usize = 12 + 4 + 4 + 32;",
              ("const FRAME_ENVELOPE_MAX_BYTES: usize = 12 + 4 + 32;",)),
             ("no stored frame exceeds its ciphertext and FRAME_OVERHEAD_MAX",
-             "FrameHeader::Genesis { .. } => FRAME_OVERHEAD_MAX,",
-             ("FrameHeader::Genesis { .. } => usize::MAX,",)),
+             "header if header.is_genesis() => FRAME_OVERHEAD_MAX,",
+             ("header if header.is_genesis() => usize::MAX,",)),
             ("no stored frame exceeds its ciphertext and FRAME_OVERHEAD_MAX",
-             "FrameHeader::Continuing(_) => CONTINUING_FRAME_OVERHEAD_MAX,",
-             ("FrameHeader::Continuing(_) => FRAME_OVERHEAD_MAX,",)),
+             "            _ => CONTINUING_FRAME_OVERHEAD_MAX,",
+             ("            _ => FRAME_OVERHEAD_MAX,",)),
             ("no stored frame exceeds its ciphertext and FRAME_OVERHEAD_MAX",
              "        if overhead > max_overhead {\n            return Err(invalid());\n        }",
              ("",)),
@@ -6359,9 +6359,9 @@ class ShellTests(unittest.TestCase):
             ("the restore frontier is opened at the expected head generation and projected in versions",
              "_ => head.cut().basis.version(),", "_ => Version(recorded_lsn.0),"),
             ("an unchanged restore and its optional kept fork use the recorded frontier version",
-             "if target_position == frontier {", "if target_position.0 == lsn {"),
+             "if target_position == frontier && custody_edep.is_none() {", "if target_position.0 == lsn && custody_edep.is_none() {"),
             ("an unchanged restore and its optional kept fork use the recorded frontier version",
-             "self.fork(db, kept, &name, frontier.0, None, window)", "self.fork(db, kept, &name, lsn, None, window)"),
+             "self.fork(db, kept, &name, frontier.0, None, window, None)", "self.fork(db, kept, &name, lsn, None, window, None)"),
         ):
             self.check_rejected_replacements("restore-scales", law, original, (mutant,))
 
@@ -6472,22 +6472,6 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
-    def test_a_rewind_of_shards_runs_in_place_at_the_version_asked(self):
-        """SHARD-v2 R60 §4, S7; rt-scales: the lifecycle Rewind of a database of shards, its receipt and its repeat."""
-        cut = 'a rewind of shards cuts at the exact version asked, refusing one without a time or whose time a later batch shares (SHARD-v2 R60 §4, RC6)'
-        repeat = 'a repeat of a landed rewind, nothing written above its record, answers the restore it made (SHARD-v2 R60 §4)'
-        cell = 'a database of shards served here rewinds in place to the version asked, before the one-log head check (SHARD-v2 R60 §4)'
-        receipt = "a restore in place of shards keeps the writer's epoch and names the marker's home LSN on its receipt (SHARD-v2 R60 S7)"
-        for law, original, replacement in (
-            (cut, "if snap_ties(heads, &context.buffers, version).await? != version {", "if false {"),
-            (cut, "self.commit_restore(context, version, time,", "self.commit_restore(context, line_head, time,"),
-            (repeat, "if last.position != version.0 || marker != line_head {", "if last.position != version.0 {"),
-            (cell, "self.rewind_served_shards(db, target_position, retry_digest, custody_edep)", "self.rewind_served_shards(db, lsn)"),
-            (receipt, "marker_home_lsn: restored.marker.map(|marker| rtdb_value::coord::Lsn(marker.0)),", "marker_home_lsn: None,"),
-            (receipt, "            successor: scope,\n", "            successor: crate::records::ServingScope { r#ref: crate::records::ScopeRef { database_id: db, writer_epoch: writer_epoch + 1 }, ..scope },\n"),
-        ):
-            self.check_rejected_replacements("restore-scales", law, original, (replacement,))
-
     def test_a_restore_chain_page_is_linked_from_its_start_to_an_authenticated_end(self):
         shell = "restore-chain"
         for law, original, replacement in (
@@ -6542,8 +6526,8 @@ class ShellTests(unittest.TestCase):
              "CreateOutcome::Occupied => Err(StorageError::ConflictingObject(key.to_string()).into()),",
              "CreateOutcome::Occupied => Ok(()),"),
             ("only the observed immutable tombstone version is deleted",
-             "match self.store.create(&key, bytes).await? {",
-             "match self.store.replace(&key, &rtdb_blob::Tag::new(\"\"), bytes).await? {"),
+             "        match self.store.create(&key, bytes).await? {",
+             "        match self.store.replace(&key, &rtdb_blob::Tag::new(\"\"), bytes).await? {"),
             ("a still marked disposal leaves its timer armed",
              "if opener.disposed(ended.db()).await? {", "if false {"),
         ):
@@ -8302,17 +8286,9 @@ class ShellTests(unittest.TestCase):
              "let shard = self.ranges.owner_at(Place::At([0; 4]), 0).unwrap().shard;"))
 
 
-    def test_a_handoff_moves_each_receipt_with_its_anchor_place(self):
+    def test_receipt_handoff_flag_is_not_stored(self):
         shell = "receipt-handoff"
-        retain = ("retaining_places marks the receipt elsewhere iff the applying shard does not own the anchor's first cell, "
-                  "keeping an earlier mark")
         for law, original, replacement in (
-            (retain, "let receipt_elsewhere = self.receipt_elsewhere || !owns.cell(self.anchor().anchor_cell());",
-             "let receipt_elsewhere = self.receipt_elsewhere;"),
-            (retain, "let receipt_elsewhere = self.receipt_elsewhere || !owns.cell(self.anchor().anchor_cell());",
-             "let receipt_elsewhere = self.receipt_elsewhere || owns.cell(self.anchor().anchor_cell());"),
-            (retain, "let receipt_elsewhere = self.receipt_elsewhere || !owns.cell(self.anchor().anchor_cell());",
-             "let receipt_elsewhere = !owns.cell(self.anchor().anchor_cell());"),
             ("the receipt flag is not encoded, so every record a log holds decodes it clear",
              "adapter_frame: message.adapter_frame,\n            receipt_elsewhere: false,",
              "adapter_frame: message.adapter_frame,\n            receipt_elsewhere: message.metadata.is_some(),"),
@@ -8371,87 +8347,17 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
-    def test_a_replay_follows_an_adopted_reference_restricted_to_the_moved_places(self):
+    def test_replay_bounds_rooted_versions_and_derives_row_cells(self):
         shell = "adopted-replay"
-        law1 = 'a replay of an Adopted skips a frame the opened root or the moving cut already holds'
-        law2 = "a replay of an Adopted restricts each frame to home's own cells by the placement map at the fold"
-        law3 = "a merge's Adopted drops the giver's entry from the root of roots and keeps every other"
-        law4 = "a merge composes the root the root of roots lists under the giver and the digest, refused otherwise, at the Adopted's version (SHARD-v2 R60 P1)"
-        law5 = 'the Adopted arm folds only on a multiplexed log and only above the opened root'
-        law7 = "a version is rooted iff it is at or below the opened root's frontier"
-        law10 = "retaining_places keeps the transaction's metadata and every placement class"
-        law11 = 'retaining_places keeps a group-count effect iff Home is owned'
-        law12 = "retaining_places keeps a put iff its row's cell is owned"
-        law13 = "retaining_places keeps a delete or erase iff its row's cell is owned"
-        law14 = "a Place effect declares its table's class for the effects after it"
-        law15 = "a table's class is the one declared earlier in the transaction, else the head's"
-        law16 = "a home table's row lies at Home, a placed table's at its iid's cell"
-        law17 = "adopt takes the giver's frames above its root through the Place, and drops what the receiver's head holds"
-        law18 = "apply_tail restricts to the moved cells or those the receiver's placement map gives it"
-        law19 = "a shard root's head opens its cut at the root's frontier"
-        law20 = "the merge's composition runs only for an unrooted, uncomposed Adopted of home's log of a database of shards (SHARD-v2 R60 P1)"
+        rooted = "a version is rooted iff it is at or below the opened root's frontier"
+        row_cell = "a home table's row lies at Home, a placed table's at its iid's cell"
         for law, original, replacement in (
-            (law1, 'if prefix.rooted(held) || at.0 <= prefix.transactions.head().cut().basis.position() {',
-             'if at.0 <= prefix.transactions.head().cut().basis.position() {'),
-            (law1, 'if prefix.rooted(held) || at.0 <= prefix.transactions.head().cut().basis.position() {',
-             'if prefix.rooted(held) {'),
-            (law2, '&rtdb_tx::transact::OwnedBy { placement: &placement, shard: ShardId::HOME }',
-             '&crate::transact::ByPlace::new(|_at| true)'),
-            (law2, 'tx.retaining_places_and_routers(&head, &rtdb_tx::transact::OwnedBy { placement: &placement, shard: ShardId::HOME }, rtdb_tx::typed::placer::declared_place)?',
-             'tx.retaining_places(&head, &rtdb_tx::transact::OwnedBy { placement: &placement, shard: ShardId::HOME })?'),
-            (law2, 'ShardId::HOME }, rtdb_tx::typed::placer::declared_place)?', 'ShardId::HOME }, |_, _, _| Place::At([1; 4]))?'),
-            (law3, '.filter(|root| root.shard != from)',
-             '.filter(|_root| true)'),
-            (law4, 'root.shard == *from && root.root.digest == *digest',
-             'root.shard == *from'),
-            (law5, 'if prefix.sharded() && !prefix.rooted(frame_version) {\n                    fold_adopted(prefix, ',
-             'if prefix.sharded() {\n                    fold_adopted(prefix, '),
-            (law5, 'if prefix.sharded() && !prefix.rooted(frame_version) {\n                    fold_adopted(prefix, ',
-             'if !prefix.rooted(frame_version) {\n                    fold_adopted(prefix, '),
-            (law7, 'self.rooted_through().is_some_and(|through| version.0 <= through)',
+            (rooted, 'self.rooted_through().is_some_and(|through| version.0 <= through)',
              'self.rooted_through().is_some_and(|through| version.0 < through)'),
-            (law10, 'Effect::Place { .. } => true,',
-             'Effect::Place { .. } => owns(Place::Home),'),
-            (law10, 'Ok(Self { metadata, effects, receipt_elsewhere, appended, ..self.clone() })',
-             'Ok(Self { effects, receipt_elsewhere, appended, metadata: Metadata::default(), ..self.clone() })'),
-             (law10, 'metadata.scope_custody_edep(&self.metadata, &effects);',
-             'metadata.custody_edep = None;'),
-            (law10, 'MetadataSections::routed(text_erase, text_writes, row_addresses)',
-             'self.appended.clone().unwrap_or_default()'),
-            (law11, 'Effect::CountGroup { .. } | Effect::FamilyErase { .. } => owns.cell(RowCell::Home),',
-             'Effect::CountGroup { .. } | Effect::FamilyErase { .. } => true,'),
-            (law12, 'owns.cell(row_cell(keys, table, &class(table), &id, Some(cells))?)',
-             'true'),
-            (law13, 'owns.cell(row_cell(keys, table, &class(table), id, None)?)',
-             'true'),
-            (law14, 'declared.insert(table.clone(), placement.clone());',
-             'let _ = (table, placement);'),
-            (law15, 'declared.get(table).cloned().unwrap_or_else(|| head.snapshot().placement(table).clone())',
-             'head.snapshot().placement(table).clone()'),
-            (law16, 'if class.is_home() {\n        return Ok(RowCell::Home);',
+            (row_cell, 'if class.is_home() {\n        return Ok(RowCell::Home);',
              'if false {\n        return Ok(RowCell::Home);'),
-            (law16, 'RowCell::At(rtdb_fold_persisted::live::row_iid(keys, table, class, id, cells)?.cell())',
+            (row_cell, 'RowCell::At(rtdb_fold_persisted::live::row_iid(keys, table, class, id, cells)?.cell())',
              'RowCell::At(rtdb_fold_persisted::live::row_iid(keys, table, class, id, cells)?.cell().next())'),
-            (law17, 'frames.iter().filter(|frame| frame.version > applied)',
-             'frames.iter().filter(|frame| frame.version >= applied)'),
-            (law17, 'own_tail(giver_log, handoff.giver, frontier, handoff.place)',
-             'own_tail(giver_log, handoff.giver, Version(0), handoff.place)'),
-            (law18, 'self.moved.iter().any(|range| range.holds(cell)) || self.owned.cell(cell)',
-             'self.moved.iter().any(|range| range.holds(cell))'),
-            (law18, 'self.moved.iter().any(|range| range.holds(cell)) || self.owned.cell(cell)',
-             'self.owned.cell(cell)'),
-            (law18, 'tx.retaining_places_and_routers(&head, &owns, self.typed_places)?',
-             'tx.retaining_places_and_routers(&head, &OwnedBy { placement: &placement, shard: self.shard }, self.typed_places)?'),
-            (law19, 'i64::try_from(root.frontier.0)',
-             'i64::try_from(0u64)'),
-            (law20, 'if !self.rooted(version) && !self.transactions.head().catalog().merge_composed(Version(*place)) {',
-             'if !self.rooted(version) {'),
-            (law20, 'if !self.rooted(version) && !self.transactions.head().catalog().merge_composed(Version(*place)) {',
-             'if !self.transactions.head().catalog().merge_composed(Version(*place)) {'),
-            (law20, 'if self.sharded\n            && let Record::Shard(ShardRecord::Adopted { place, from, root: Some(digest), .. }) = &entry.record\n        {',
-             'if let Record::Shard(ShardRecord::Adopted { place, from, root: Some(digest), .. }) = &entry.record\n        {'),
-            (law4, 'let composed = head.composed(Version(*place), version, &giver).await?;',
-             'let composed = head.composed(Version(*place), Version(*place), &giver).await?;'),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -12575,8 +12481,8 @@ class ShellTests(unittest.TestCase):
              "database: [u8; 16], version: Version, time_micros: Option<i64>",
              "database: [u8; 16], version: u64, time_micros: Option<i64>"),
             ("restore forwards its typed cut into birth evidence",
-             "SealedBirth::authenticates_fork_birth(proof, database, version, time_micros)",
-             "SealedBirth::authenticates_fork_birth(proof, database, version.0, time_micros)"),
+             "SealedBirth::authenticates_fork_birth(proof, database, version, time_micros, facts)",
+             "SealedBirth::authenticates_fork_birth(proof, database, version.0, time_micros, facts)"),
             ("receipt and restore project a version through the writer's stream map",
              "fn cut_lsn(&self, version: Version) -> Result<Lsn>",
              "fn cut_lsn(&self, version: u64) -> Result<Lsn>"),
@@ -14329,7 +14235,7 @@ class ShellTests(unittest.TestCase):
             ("a loss durable point comes only from the checked head RootBasis::Lost",
              "                    _ => None,\n                };", "                    _ => Some(end.0),\n                };"),
             ("a loss durable point comes only from the checked head RootBasis::Lost",
-             "DurablePoint::Checkpoint(checkpoint) => checkpoint.through.0,", "DurablePoint::Checkpoint(_) => 0,"),
+             "DurablePoint::Checkpoint { checkpoint, .. } => checkpoint.through.0,", "DurablePoint::Checkpoint { .. } => 0,"),
             ("root objects are kept while a stored generation is uncertified and retire only on the kernel ranking",
              ".stored() != Coverage::Known {\n        return Ok(0);\n    }", ".stored() != Coverage::Known {}"),
             ("root objects are kept while a stored generation is uncertified and retire only on the kernel ranking",
@@ -15010,8 +14916,8 @@ class ShellTests(unittest.TestCase):
 
     def test_multi_recovery_rejects_a_substituted_catalog_or_fold_digest(self):
         shell = "multi-replay"
-        top = "head.catalog().top_digest().map_err(|error| refused(&error))? != root_publish.root"
-        fold = "head.catalog().fold_digest().map_err(|error| refused(&error))? != root_publish.fold"
+        top = "head.catalog().top_digest(root_publish.through).map_err(|error| refused(&error))? != root_publish.root"
+        fold = "head.catalog().fold_digest(root_publish.through).map_err(|error| refused(&error))? != root_publish.fold"
         for comparison in (top, fold):
             self.check_rejected_replacements(
                 shell, "open checks the published catalog and fold digests after installation",

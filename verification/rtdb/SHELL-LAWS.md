@@ -5319,3 +5319,18 @@ No shared descriptor source changed in S3E.
 | Law | Disposition | Surviving coverage |
 | --- | --- | --- |
 | `restorable-floor` · Only a regional acknowledgement for the exact key enables recovery slot retirement and journal settlement | **MOVED** | Collection passes the sealed acknowledgement and recorded extent to the passive database log before storing a lease deadline and settling the row. The log checks the database, uses the acknowledged segment identity and requires the exact recovery slot effect to succeed. The controls bypass the database check, change the extent, ignore a recovery error, or expose the raw segment slot retirement port. |
+
+## Gate debt · history and reclamation
+
+| Shell and law | Classification | Live binding or retirement reason |
+| --- | --- | --- |
+| `restore-scales` · unchanged restore and optional kept fork use the recorded frontier | MOVED CONTROL | `cell/src/lifecycle/acts/verbs.rs` checks the same frontier alongside the custody EDep condition and passes that frontier through the fork port. Both version substitutions remain covered. |
+| `restore-scales` · R60 shard rewind cut, replay, serving branch and receipt | GONE WITH MECHANISM | S3E/P7 retired the in-place rewind of separately seated owners. Its four placed laws no longer have source. The Home restore controls remain. |
+| `adopted-replay` · placed `Adopted` fold, root composition, and selection of the mover's cells and effects | GONE WITH MECHANISM | S3E/P7 removed the placed handoff tail, root-of-roots merge and `retaining_places` fold path. The rooted frontier and typed row-cell controls still bind live code and were retained. |
+| `receipt-handoff` · retaining_places marks the receipt elsewhere | GONE WITH MECHANISM | The removed `retaining_places` filter no longer sets this flag. The live guards on receipt serialization and publication still have controls. |
+| `cut-coordinate-ports` · restore forwards its typed cut into birth evidence | MOVED CONTROL | `tx/src/restore_proof.rs` passes the typed version together with frame facts. The mutant still passes its raw number. |
+| `frame-overhead` · no stored frame exceeds its ciphertext and FRAME_OVERHEAD_MAX | MOVED CONTROL | `log/src/segment_log/commitment.rs` selects genesis by `is_genesis` and uses the ordinary continuing bound after the idle-witness case. Both cap substitution mutants still apply. |
+| `frame-commitment` · puncture names the unit at the frame's address | MOVED CONTROL | `writer/src/record_protection.rs` also propagates an unsupported record-extension refusal. The mutants still trust the clear digest or bypass the decoded restore-kind check. |
+| `multi-replay` · open checks the published catalog and fold digests after installation | MOVED CONTROL | `fold-persisted/src/catalog/roots.rs` computes both digests at the published position. The mutants still remove each comparison separately. |
+| `reclaim-wiring` · a loss durable point comes only from the checked head RootBasis::Lost | MOVED CONTROL | `log/src/lost_end.rs` matches the checkpoint as a struct variant and uses its authenticated position. The mutant still substitutes zero. |
+| `disposal-tombstone` · only the observed immutable tombstone version is deleted | MOVED CONTROL | The control targets the standalone create in `unit-store/src/reclaim_ledger.rs::write_tombstone` after the segment-drop claim added a second create. The mutant substitutes a replace on the tombstone only. |
