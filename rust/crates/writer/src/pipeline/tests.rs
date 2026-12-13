@@ -4053,10 +4053,10 @@ async fn each_root_cut_records_what_it_retires_until_a_pass_carries_it_out() {
         publish_root(&mut writer, key).await;
     }
     let pending = |audit: Audit| audit.retirements.get(&DATABASE).copied().unwrap_or(0);
-    let before = pending(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).audit(DATABASE).await.unwrap());
+    let before = pending(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).audit_for_test(DATABASE).await.unwrap());
     assert!(before >= 2, "a record per root cut");
     Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
-    let after = pending(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).audit(DATABASE).await.unwrap());
+    let after = pending(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).audit_for_test(DATABASE).await.unwrap());
     assert_eq!(after, 0, "only the newest root is current, so a pass carries out every record");
 }
 
@@ -4078,7 +4078,7 @@ async fn a_pass_and_an_audit_over_one_database_read_none_of_the_idle_ones() {
     }
 
     Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&cell.logs.observer(DATABASE)).await.expect("the pass reads only its own database's lineage");
-    let audit = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).audit(DATABASE).await.unwrap();
+    let audit = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).audit_for_test(DATABASE).await.unwrap();
     assert_eq!(audit.members, std::collections::BTreeSet::from([DATABASE]));
     assert!(audit.unreadable.is_empty() && audit.retirements.keys().all(|db| *db == DATABASE));
     assert!(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&cell.logs.observer(Uuid::from_u128(0x9000))).await.is_err(), "while a pass over an idle database reads its own");
@@ -4095,7 +4095,7 @@ async fn the_audit_leaves_a_fork_child_and_its_retirement_records_unread() {
     let bad_record = rtdb_blob::key::ObjectKey::new(format!("collection/retired/{}/{:020}-00", CHILD.simple(), 1)).unwrap();
     cell.plant(&bad_record, bytes::Bytes::from_static(b"not a record")).await;
 
-    let audit = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).audit(DATABASE).await.unwrap();
+    let audit = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).audit_for_test(DATABASE).await.unwrap();
     assert_eq!(audit.members, std::collections::BTreeSet::from([DATABASE]));
     assert!(audit.unreadable.is_empty());
 }
@@ -4115,7 +4115,7 @@ async fn the_audit_names_an_object_nothing_accounts_for_as_a_stray_and_deletes_n
         .claim(DATABASE, rtdb_unit_store::reclaim_ledger::Claimant::WriterEpoch(1), None, tagged.clone()).await.unwrap();
     cell.plant(&tagged, bytes::Bytes::from_static(b"tagged")).await;
 
-    let audit = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).audit(DATABASE).await.unwrap();
+    let audit = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).audit_for_test(DATABASE).await.unwrap();
     assert!(audit.unreadable.is_empty());
     assert_eq!(audit.strays, vec![stray.clone()], "only the untagged object no root reaches is a stray");
     assert!(cell.stored(&stray).await, "the audit deletes nothing");

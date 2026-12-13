@@ -1817,6 +1817,12 @@ impl Reclamation<'_> {
         Ok(audit)
     }
 
+    #[cfg(feature = "test-support")]
+    #[doc(hidden)]
+    pub async fn audit_for_test(&self, db: Uuid) -> Result<Audit> {
+        self.audit(db).await
+    }
+
     /// Looks for strays under the database's page prefix and allocations identified by its own upload tags.
     async fn strays(&self, db: Uuid, mut prefixes: BTreeSet<String>) -> Result<(Vec<ObjectKey>, BTreeSet<Uuid>)> {
         let store = self.storage.store().as_ref();
