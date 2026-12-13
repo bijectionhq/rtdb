@@ -471,7 +471,7 @@ pub enum Effect {
         table: rtdb_typed::model::TableName, place: Vec<u8>, projection: [u8; 32],
         events: BTreeSet<rtdb_typed::submit::ExpiredEvent>,
     },
-            /// The binding point and verdict the carrier owner folds with its registered write.
+    /// The binding point and verdict the carrier owner folds with its registered write.
     BindingPremise {
         carrier: rtdb_value::cell::Cell,
         point: rtdb_typed::erase::binding::BindingPoint,
@@ -480,7 +480,7 @@ pub enum Effect {
     },
     /// The recorded basis of a journal attachment, with no live binding premise.
     LineageAttach(rtdb_typed::erase::binding::LineageAttach),
-    }
+}
 
 impl Effect {
     pub(crate) fn row_key(&self) -> Option<(&TableRef, EntityId)> {
@@ -490,7 +490,7 @@ impl Effect {
             | Self::EraseVersions { table, id, .. } => Some((table, id.clone())),
             Self::EraseIid { .. }
             | Self::CountGroup { .. } | Self::Place { .. } | Self::CensusIndex { .. } | Self::FamilyErase { .. }
-            | Self::FoldExpired { .. } | Self::Anchor { .. } | Self::Marker { .. } | Self::Closure { .. } | Self::BindingPremise { .. } | Self::LineageAttach(_) => None,
+            | Self::FoldExpired { .. } | Self::BindingPremise { .. } | Self::LineageAttach(_) => None,
         }
     }
 
@@ -504,7 +504,7 @@ impl Effect {
             Self::Put { table, .. } | Self::Delete { table, .. } | Self::Erase { table, .. } | Self::EraseIid { table, .. }
             | Self::DeletePlaced { table, .. } | Self::EraseVersions { table, .. } | Self::Place { table, .. } => Some(table),
             Self::CountGroup { .. } | Self::CensusIndex { .. } | Self::FamilyErase { .. } | Self::FoldExpired { .. }
-            | Self::Anchor { .. } | Self::Marker { .. } | Self::Closure { .. } | Self::BindingPremise { .. } | Self::LineageAttach(_) => None,
+            | Self::BindingPremise { .. } | Self::LineageAttach(_) => None,
         }
     }
 

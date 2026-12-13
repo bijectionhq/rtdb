@@ -39,7 +39,6 @@ pub(super) struct Candidate<'a> {
     /// The units this arm closes in a database that scopes its erases (SHARD-v2 §5.1 K1): the scoped `Xact` carries their
     /// closure to every participant, so no marker row is written, and every later put of this arm carrying one is refused.
     closing: BTreeSet<[u8; 32]>,
-    /// Binding units whose selected verdict established vacancy or liveness at this predecessor.
 }
 
 

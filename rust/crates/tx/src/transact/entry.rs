@@ -13,7 +13,7 @@
 use prost::Message;
 use rtdb_value::schema::{Framed, Schema, SchemaId};
 use rtdb_fold_persisted::{
-    history::{Addresses, FenceEdits, GenerationFloorSection, ScopedHoldEdit, OwnerCounterEdit, SetGlobals, StagingRootEdit, TableDefinitions, TrustRevocations},
+    history::{Addresses, DbHead, FenceEdits, GenerationFloorSection, ScopedHoldEdit, OwnerCounterEdit, SetGlobals, StagingRootEdit, TableDefinitions, TrustRevocations},
     history::custody_edep::{CustodyEdep, EdepHeadRestore},
     scoped_hold::{HoldRequest, PublicationRow, ScopedHoldCommand},
     sections::{RowAddresses, TextEraseCorrections, TextWriteUpdates, TxBatch},
@@ -219,7 +219,7 @@ impl Metadata {
         if self.custody_edep.is_some() {
             return Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "Owner metadata requires its transaction entry or owner share"));
         }
-        if self.owner_sections_empty() {
+        if self.is_empty_except_custody_edep() {
             return Ok(None);
         }
         Ok(Some(proto::TransactionMetadata {
