@@ -4848,7 +4848,6 @@ No shared descriptor source changed in S3E.
 ### MOVED base bindings
 
 - `database-runtime` · seated and cold ordinary forks use the checked lifecycle · `rust/crates/cell/src/lifecycle/seats/fork.rs`
-- `erased-units` · a closure deletes the positive binding premise in the same fold · `rust/crates/tx/src/transact/db_writer.rs`
 - `family-subjects` · the family page admits the explicit ceiling before reading its history · `rust/crates/database/src/serving/family_member.rs`
 - `floor-evidence` · one-log collection uses the checked head without owner evidence · `rust/crates/writer/src/pipeline/flush.rs`
 - `restorable-floor` · awake collection waits for the raise and passes its returned head · `rust/crates/writer/src/pipeline/flush.rs`
@@ -5022,6 +5021,8 @@ No shared descriptor source changed in S3E.
 - `erased-units` / a carrier-local binding consults an anchor only when its decoded owner is local
 - `erased-units` / a binding at the numeric Home prefix needs Home anchor evidence for first attachment
 - `erased-units` / a closure deletes the positive binding premise in the same fold
+  Only the retired placed fold deleted a positive binding premise through `ShardPlacement::close_units`.
+  The aligned fold did not maintain that premise in state.
 - `escrow-parent-placed` / a parent's owner is the owner of its key cell (R87 §2.7.1)
 - `funded-clock-range` / a write is anchored at its first place, at home when home owns it
 - `head-decisions` / the deciding head asks its installed codec for ownership facts
@@ -5144,6 +5145,79 @@ No shared descriptor source changed in S3E.
 | `r97-shard-anchor` K12 · Carry issuer lookup anchors into a placed resolution | **GONE BY DESIGN** | `erased-units` retains exact digest closure and the distinct member-local resolution rule, and the ledger rejects the retired field. |
 | `scoped-erase-publication` R28 · Per-owner kept-total confirmations | **GONE BY DESIGN** | The original sealed issuer ledger contributes the kept totals to the Home receipt. |
 | `shard-routers` I3 · Wait for independent placed router owners | **GONE BY DESIGN** | Each model still requires a post-erase retirement from the exact issuer. |
+
+### S3E MOVED reworded base laws
+
+- `anchor-table-compaction` · the top's authenticated anchor reference is a page-walk dependency (SHARD-v2 §5.1 §2) moves to the top's authenticated anchor reference is a page-walk dependency · `rust/crates/fold-persisted/src/catalog/pages/codec.rs`
+- `anchored-receipts` · recovery propagates the fingerprint to the owner or durable Home lookup moves to An anchor-addressed recovery checks its receipt and fingerprint in the durable lookup · `rust/crates/writer/src/pipeline/writer.rs`
+- `answer-guard` · placed and local answers both seal the combined observation at the captured cut moves to A local answer seals the combined observation at the captured cut · `rust/crates/adapter-server/src/data/adapter.rs`
+- `change-feed` · positioned feed scans signed historical owners at its inclusive receipt with bounded work moves to the positioned feed scans signed Home addresses from its inclusive receipt with bounded work · `rust/crates/database/src/feeds/adapter_changes.rs`
+- `change-feed` · the writer orders cursor enrollment and first activation on its own task moves to the writer orders cursor enrollment on its own task · `rust/crates/writer/src/pipeline/writer/ports.rs`
+- `database-runtime` · a seated or certified fork image goes through the selected lifecycle moves to seated and cold ordinary forks use the checked lifecycle · `rust/crates/cell/src/lifecycle/seats/fork.rs`
+- `due-coordinates` · pending dues retain the source index owner and the captured home lineage (R82) moves to pending dues retain the Home ordinal and the captured lineage · `rust/crates/cell/src/head_access/row_deadlines.rs`
+- `due-coordinates` · the shared due event encoder emits the owner and lineage (R82) moves to the shared due event encoder emits the owner and lineage · `rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs`
+- `family-subjects` · MR fixes explicit subject ceilings before reading the selected owner's history moves to the family page admits the explicit ceiling before reading its history · `rust/crates/database/src/serving/family_member.rs`
+- `fired-row-dues` · unrestricted pending dues check masked liveness at HOME without a declaration moves to unrestricted pending dues check the captured Home row without requiring a declaration · `rust/crates/cell/src/head_access/row_deadlines.rs`
+- `fold-subfolds` · fork carries shared state and Home anchors and starts database local subfolds fresh (HP-2) moves to fork carries shared state at its selected cut and starts local state fresh · `rust/crates/fold-persisted/src/history/fork_child.rs`
+- `funded-clock-range` · a session write resolves at a linearizable read with every table resident, across shards every part at one version moves to a session write resolves at a linearizable read with every table resident · `rust/crates/session/src/serving/multi.rs`
+- `funded-clock-range` · materialization looks an entity up in the base and every other part holding its table, keeping the first found moves to materialization looks an entity and its locality up in the same base capture · `rust/crates/resolve/src/resolver/writer_batch.rs`
+- `funded-clock-range` · the anchor chooses only the request's place and the claim is sealed from the evidence alone moves to the attachment seals its recorded reads at the original linearizable cut · `rust/crates/session/src/connection/placed_write.rs`
+- `held-copy-subject-erase` · no subject erase masks, purges or refuses a held copy: a decision checks and registers every unit a held copy lands, none exempted by the erase that writes it (R75, SHARD-v2 §5.1 K3) moves to an ordinary write checks every unit it lands, including the units of a held row · `rust/crates/tx/src/transact/candidate.rs`
+- `hold-close-due` · H.2.5 a standing fence is waiting work and a clear writer leaves nothing moves to a hold-close due classifies remaining base work after its fire · `rust/crates/cell/src/due_runner/node_executor.rs`
+- `hold-close-due` · a one-log hold close leaves nothing without a running hold-closing runtime moves to a one-log hold close leaves no placed fence work · `rust/crates/cell/src/due_runner/node_executor.rs`
+- `multi-replay` · the authenticated admission selects the catalog reference interpreter moves to catalog opening refuses retired schema admission before walking references · `rust/crates/fold-persisted/src/catalog/pages/root.rs`
+- `n1-idle-floor` · An unseated same-pool caller reaches only a held seat unless a placed endpoint takes precedence moves to An unseated same-pool caller must find a held seat after the live member check · `rust/crates/cell/src/peer/idle_owner.rs`
+- `n1-idle-floor` · The node installs the owner-time client and protocol independently of the placed extension moves to The node installs the owner-time client and protocol · `rust/crates/host/src/process.rs`
+- `owned-mask` · the N = 1 structural law refuses a root in the critical placed format, holding a merge, or reading a file masked (SHARD-v2 R60 P1 §8, BYTES) moves to the aligned baseline rejects composed merges and reads of masked files · `rust/crates/writer/src/pipeline/tests/differential.rs`
+- `owner-single-log` · MB5 Home owns every window below the first Place moves to MB5 Home owns every window on the single-log line · `rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs`
+- `page-successors` · the final owed set retains audit failures, lagging regional copies and unsettled retired shards moves to the final owed set retains failed, unfinished, recovery, retirement and staging work · `rust/crates/erasure/src/passes/erasure.rs`
+- `pin-floor` · a database's pinned floor is the lowest of its own pins and home's moves to the history floor keeps the oldest live pin and the reaction lane hold · `rust/crates/writer/src/pipeline/fork.rs`
+- `pool-due-move` · a move adopts only after staging every source database's dues moves to a move stages source timers and row deadlines before adopting · `rust/crates/cell/src/lifecycle/seats.rs`
+- `registered-retained-roots` · the declared-loss checkpoint passes the inventory guard before fork or D prime composition moves to declared loss checks the registered checkpoint and the tail before creating a successor · `rust/crates/writer/src/pipeline/fork.rs`
+- `reservation-order` · a Shared Home refuses a dedicated request before reading its book (P11) moves to A shared database refuses dedicated redemption before reading the book · `rust/crates/writer/src/pipeline/turns.rs`
+- `reservation-order` · a lapsed turn is recorded lapsed (SHARD-v2 R40) moves to Redemption records a lapsed turn before its grant · `rust/crates/writer/src/pipeline/turns.rs`
+- `reservation-order` · a redemption holds the one guard its deciding attempt conflicted on (SHARD-v2 R40) moves to The redemption's recorded footprint comes from the authenticated conflict · `rust/crates/writer/src/pipeline/turns.rs`
+- `reservation-order` · a redemption is judged by the one rule the single-log writer shares: the same attempt of the same caller replays its original grant, live, settled or lapsed, and any other caller is refused, before any limit or lease (SHARD-v2 R40) moves to A deciding conflict replays its original grant only for its caller before any live limit or lease · `rust/crates/writer/src/pipeline/turns.rs`
+- `reservation-order` · a redemption is one Redeemed record that grants the turn and consumes the identity together (SHARD-v2 R40) moves to One Redeemed record binds the grant sequence, caller and deciding conflict · `rust/crates/writer/src/pipeline/turns.rs`
+- `reservation-order` · a turn is durable in home's log before its ticket is answered (SHARD-v2 R40) moves to The writer makes the redemption durable before answering its grant · `rust/crates/writer/src/pipeline/turns.rs`
+- `reservation-order` · a turn lapses on the time the effects port witnessed, never below the keepers' witness (SHARD-v2 R40) moves to The reservation clock applies the keeper lower bound · `rust/crates/writer/src/pipeline/turns.rs`
+- `reservation-order` · conflict redemption reaches the Home authority only through the running runtime (SHARD-v2 R40) moves to Conflict redemption goes through the writer's after-cut control · `rust/crates/writer/src/pipeline/writer/ports.rs`
+- `restorable-floor` · the floor's log position is home's last frame at or below it at N > 1, the stream's own position at one stream (engine audit A9) moves to the signed floor uses the aligned stream position for its version · `rust/crates/tx/src/replay.rs`
+- `sealed-changes` · an aligned head holds the full history only without placed admissions or owner roots (S3-R9) moves to an aligned head holds the full history without a retired admission · `rust/crates/fold-persisted/src/head.rs`
+- `shard-runtime` · home resumes after the newest version replay found on its stream moves to the writer resumes after the aligned replay version · `rust/crates/writer/src/pipeline.rs`
+- `typed-place-hint` · the hint derives the base row cell and its owner from one catalog (R87 R91) moves to the hint derives the base row cell from one catalog (R87 R91) · `rust/crates/tx/src/typed/placer.rs`
+- `view-cache` · the Multi query role takes the admitted read path moves to The query role admits the selected cut · `rust/crates/session/src/serving/multi.rs`
+- `view-cache` · the Multi statement query role routes its statements on the admitted read path moves to SQL statements use the admitted cut · `rust/crates/session/src/serving/multi.rs`
+- `writer-base-homes` · A never-placed census folds only its home head (S3-R9 R7) moves to The census folds the local head under the current erase mask · `rust/crates/writer/src/pipeline.rs`
+- `writer-base-homes` · Maintenance uses the local retirement owner before the shard runtime runs (S3-R9 R6) moves to Maintenance uses its local retirement owner · `rust/crates/writer/src/pipeline/writer/ports.rs`
+- `writer-base-homes` · The local pin register already holds the named floors (SHARD-v2 R76) moves to A named pin checks its local floor before appending the hold · `rust/crates/writer/src/pipeline/backup.rs`
+
+### S3E GONE-WITH-MECHANISM additional placed laws
+
+- `cut-certificate` / a requested placed cut is certified and a placed anchor cannot be served as single-log evidence (R79 §3.5, CR5)
+  Placed certification is retired. The aligned Exact evidence path binds the refusal of critical frames.
+- `cut-verifier` / a critical placed opening requires the installed verifier before verification
+  The installed verifier is retired. The retired critical placed opening now refuses before protobuf decoding.
+- `erase-follow-up-dues` / a router retirement is owed for the issuer and every shard database the entry names (SHARD-v2 ix-routers I3, R52)
+  Per-shard router retirement routing is retired. The issuer still arms the Home follow-up.
+- `erase-shards` / the purge plans objects through every retained home root and its listed shards
+  Traversal of listed shard roots is retired. The purge still walks the retained roots of each family member.
+- `floor-evidence` / a database of shards collects with every shard's evidence, and a database of one shard with none (SHARD-v2 R1, N = 1)
+  Collection no longer assembles per-shard evidence. The checked-head collection law binds the surviving single-log pass.
+- `funded-clock-range` / the placed resolver uses the supplied read and the attachment resources
+  The placed resolver is retired. Session writes use their admitted linearizable read.
+- `home-mark` / no shard lane or unsharded writer runs an idle timer (SHARD-v2 §3 and R96)
+  The shard lane and its idle timer machinery were deleted.
+- `model-laws` / the model's grant takes no lease, registry or gate at N = 1
+  The placed grant model was deleted with the lease, registry and gate it modeled.
+- `sealed-changes` / placed indexed sealed changes read home alone only after certifying that home holds every owner's cells, streams and roots (SHARD-v2 §2, R46, R60 P1 §4)
+  Certification of placed cells, owner streams and roots is retired. The indexed feed still checks complete Home history.
+- `shard-due-route` / the seated one-log writer resolves every deadline to home before any placed read
+  The preflight between local and placed resolution is retired. A seated database owns its own row deadline slots.
+- `shard-routers` / a follow-up stays owed until its owner's witness is recorded, a shard another node runs included (SHARD-v2 ix-routers I3, R52)
+  Remote shard-owner follow-up is retired. The Home retirement witness still settles the follow-up.
+- `stage-leases` / a database of shards refuses no lease at the writer: its owner enforces the cutoff at its own append (SHARD-v2 R37, R71)
+  The placed owner's append and lease-cutoff route is retired.
 
 ## K11 E3 erase due disposition
 
