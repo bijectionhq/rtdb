@@ -39,6 +39,14 @@
       "require": {
         "runtime admission appends the checked lazy schema section on the base stream": "pub async fn admit_runtime_families\\([\\s\\S]*?let writer_epoch = self\\.database\\.authority\\(\\)\\?;\\s*let admitted = self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.admitted_schemas\\(\\);\\s*if let Some\\(admission\\) = admitted\\.lazy_admissions\\(inventory\\)\\? \\{\\s*self\\.append_sections\\(writer_epoch, rtdb_history::Entry::single\\(&admission\\)\\?\\)\\.await\\?;"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/owner/runtime.rs"
+      ],
+      "require": {
+        "the shard factory constructs Home from the base stream before releasing aligned append authority": "let stream = self\\.seated_stream\\(&crate::write::agreement::PlacedAgreement\\)\\?;\\s*let runtime = crate::ShardRuntimeFactory::seated_home\\(stream, shards\\)\\.await\\?;\\s*(?://[^\\n]*\\n\\s*)?self\\.bind_stream_agreement\\(&crate::write::agreement::PlacedAgreement\\);\\s*self\\.start_sharded_reads\\(\\);\\s*Ok\\(runtime\\)"
+      }
     }
   ]
 }

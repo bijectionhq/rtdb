@@ -51,7 +51,7 @@
         "rust/crates/shard/src/owner/runtime.rs"
       ],
       "require": {
-        "home's own log settles the deadlines its frames edit (SHARD-v2 R12)": "if let Some\\(deadlines\\) = self\\.shard_deadlines\\(\\) \\{\\s*segment = segment\\.with_deadlines\\(deadlines\\);\\s*\\}"
+        "home's own log settles the deadlines its frames edit (SHARD-v2 R12)": "if let Some\\(objects\\) = base\\.deadline_store \\{\\s*let deadlines = crate::DeadlineSink::new\\(\\s*objects, base\\.memory, base\\.due_reporter, rtdb_store::register::Db\\(database\\),\\s*durable\\.head\\(\\)\\.snapshot\\(\\)\\.lineage_keys\\(\\)\\.clone\\(\\),\\s*\\);\\s*segment = segment\\.with_deadlines\\(deadlines\\);\\s*\\}"
       }
     },
     {

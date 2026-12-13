@@ -263,3 +263,5 @@ Host registers the shard factory beside its evidence interpreters during S2.
 Fork coordinate selection and the registered fork's floor check use the lifecycle pipeline.
 The ordered writer and owner-follower installs continue through their existing entry points until S3.
 Floor evidence keeps the seal-only read available to directory and Move clients.
+The seated Home constructor receives an owned `SeatedStream` with its authenticated prefix, log, retention and storage services.
+The legacy ordered writer transfers append authority only after that constructor succeeds.

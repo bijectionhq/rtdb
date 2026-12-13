@@ -11,8 +11,7 @@ use rtdb_tx::transact::TransactState;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp};
 
-use rtdb_writer::{Role, WriterCore};
-use crate::multi::own::own_db::OwnDbCore as _;
+use rtdb_writer::{WriterCore, runtime::{SeatedPrefix, SeatedStream}};
 use crate::{ClaimOpener, FamilyClosure, Home, HomeLog, HomeResume, SHARD_UNSUPPORTED, SegmentHomeLog, ShardPort, ShardWriter, ShardWriterParts, TokenClaims};
 
 /// Home over the database's seated log, home's own shard writer, and what every other shard's writer is built from.
@@ -108,83 +107,72 @@ impl RuntimeCore for WriterCore {
         if shards.get() == 1 {
             return Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "A database of one shard runs today's writer and no shard runtime"));
         }
-        let Role::Writer(epoch) = self.role() else { return Err(rtdb_log::no_writer()) };
-        let (head, stream) = (self.state().head, self.state().stream);
-        let home_stream = if self.state().sharded() {
-            // The Home index excludes Control positions.
-            self.state().home.last().map(|(_, version)| version)
-        } else {
-            None
-        };
-        let last = match self.state().stream_top() {
-            Some(last) => last,
-            None => stream.version(head)?,
-        };
-        let durable = self.durable_transactions().clone().with_legal_erasure_bound(self.options().legal_erasure_bound);
+        let stream = self.seated_stream(&crate::write::agreement::PlacedAgreement)?;
+        let runtime = crate::ShardRuntimeFactory::seated_home(stream, shards).await?;
+        // Home now owns appends. The base seat continues reading the sealed stream.
+        self.bind_stream_agreement(&crate::write::agreement::PlacedAgreement);
+        self.start_sharded_reads();
+        Ok(runtime)
+    }
+}
+
+impl crate::ShardRuntimeFactory {
+    async fn seated_home(base: SeatedStream, shards: NonZeroU32) -> Result<ShardRuntime> {
+        let SeatedPrefix { through, coordinates, last_version, home_version, control_tail, durable } = base.prefix;
+        let durable = durable.with_legal_erasure_bound(base.legal_erasure_bound);
+        let database = base.log.database;
+        let epoch = base.epoch;
         let head_state = durable.head();
         let meta = head_state.meta.as_ref();
         let meta = if meta.shard_placement().mark_fold_state().placed_from() == 0 {
             let oids = head_state.snapshot().table_catalog().placements_by_oid()
                 .into_iter().map(|(oid, _)| oid).collect();
-            meta.with_shard_placement(meta.shard_placement().with_placed_tables(oids, last.0))
+            meta.with_shard_placement(meta.shard_placement().with_placed_tables(oids, last_version.0))
         } else {
             meta.clone()
         };
-        // Home's own state holds the newest time of its stream; a shard opened later reports its own
-        // (`Home::raise_time`), so home resumes above the log's maximum `(v, t)` (SHARD-v1 §5).
-        // SHARD-v2 §5.1 K9: the grant's mark starts from the newest entry of the database's own ledger the writer last read; a
-        // ledger it never read leaves it unknown, and every shard reads its ledger again at its append until home learns it.
-        let erased_through = self.erasure_reader().read_mark()
-            .map(|mark| Version(mark.newest(*self.options().database.as_bytes()).unwrap_or(0)));
+        // Home resumes above both physical streams. The grant's masking mark starts from the ledger already read by the base seat.
+        let erased_through = base.erasure_reader.read_mark()
+            .map(|mark| Version(mark.newest(*database.as_bytes()).unwrap_or(0)));
         let resume = HomeResume {
-            stream: home_stream, control_tail: self.state().control_tail(), erased_through,
+            stream: home_version, control_tail, erased_through,
             home_epoch: meta.shard_placement().mark_fold_state().tenures().last().map_or(0, |row| row.home_epoch),
-            ..HomeResume::after(last, Some(durable.head().cut().system_time))
+            ..HomeResume::after(last_version, Some(durable.head().cut().system_time))
         };
-        let archive = rtdb_writer::cut_evidence::ArchiveSource {
-            store: Arc::clone(self.unit_store()), domain: self.options().domain.clone(), units: self.options().units.clone(),
-        };
-        let protection = self.stream_protection(&crate::write::agreement::PlacedAgreement);
-        let home_log = self.segment_log().clone().with_record_protection(protection);
-        let mut segment = SegmentHomeLog::new(home_log, Arc::clone(self.unit_store()), epoch, head)?
-            .with_hold_gate(self.seated_hold_gate())
-            .with_archive(archive.feed(self.options().database, epoch));
-        if let Some(seat) = self.segment_log().seat() {
-            segment = segment.with_census_fence_reader(&seat.log, self.options().census_fence_reader.clone());
+        let seat = base.log.seat().cloned();
+        let mut segment = SegmentHomeLog::new(base.log, base.archive.store.clone(), epoch, through)?
+            .with_hold_gate(base.hold_gate)
+            .with_archive(base.archive.feed(database, epoch));
+        if let Some(seat) = seat {
+            segment = segment.with_census_fence_reader(&seat.log, base.census_fence_reader);
         }
-        if let Some(deadlines) = self.shard_deadlines() {
+        if let Some(objects) = base.deadline_store {
+            let deadlines = crate::DeadlineSink::new(
+                objects, base.memory, base.due_reporter, rtdb_store::register::Db(database),
+                durable.head().snapshot().lineage_keys().clone(),
+            );
             segment = segment.with_deadlines(deadlines);
         }
         let log = Arc::new(segment);
-        // Home's epoch is the writer epoch it was seated under: a reseated writer's is the next.
-        let home = Home::resuming(Arc::clone(&log) as Arc<dyn HomeLog>, stream, epoch, meta, resume)?;
-        let claims: Arc<dyn ClaimOpener> = Arc::new(TokenClaims {
-            database_id: self.options().database,
-            keys: self.token_keys(),
-        });
-        // Production shard grants derive system time strictly from keeper-witnessed bounds (`Home::grant_for`),
-        // never from a local wall clock.
+        let home = Home::resuming(Arc::clone(&log) as Arc<dyn HomeLog>, coordinates, epoch, meta, resume)?;
+        let claims: Arc<dyn ClaimOpener> = Arc::new(TokenClaims { database_id: database, keys: base.tokens });
+        // Production shard grants derive system time strictly from keeper-witnessed bounds (`Home::grant_for`).
         let clock: Arc<dyn Fn() -> Timestamp + Send + Sync> = Arc::new(|| Timestamp::MIN);
-        let family = FamilyClosure::over(
-            Arc::clone(self.erasure_reader()), Arc::clone(&self.options().domain_objects), self.options().database, self.options().erase_ledger_bytes,
-        );
+        let family = FamilyClosure::over(base.erasure_reader, base.domain_objects, database, base.erase_ledger_bytes);
         let home_writer = ShardWriter::new(ShardWriterParts {
             shard: ShardId::HOME, epoch: epoch.0, home_epoch: epoch, durable,
-            unpublished: Arc::clone(self.unpublished_budget()),
-            buffers: self.buffers(),
+            unpublished: base.unpublished,
+            buffers: base.buffers.clone(),
             port: Arc::clone(&home) as Arc<dyn ShardPort>,
             claims: Arc::clone(&claims),
             clock: Arc::clone(&clock),
-            globals_through: last,
+            globals_through: last_version,
             family: Arc::clone(&family),
         })?;
         home_writer.reader().install_retention(Version(0), log.installed_epoch()).await;
-        // From here home is the one appender of the log.
-        self.bind_stream_agreement(&crate::write::agreement::PlacedAgreement);
-        self.start_sharded_reads();
         let factory = ShardFactory {
-            home: Arc::clone(&home), shards, buffers: self.buffers(), clock, claims, family,
-            legal_erasure_bound: self.options().legal_erasure_bound,
+            home: Arc::clone(&home), shards, buffers: base.buffers, clock, claims, family,
+            legal_erasure_bound: base.legal_erasure_bound,
         };
         Ok(ShardRuntime { home, log, home_writer, factory })
     }

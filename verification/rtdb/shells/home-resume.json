@@ -45,7 +45,7 @@
         "rust/crates/shard/src/owner/runtime.rs"
       ],
       "require": {
-        "the runtime's home resumes above the newest stream head at its head's time, and not at one shard": "if\\s+shards\\.get\\(\\)\\s+==\\s+1\\s+\\{[\\s\\S]*?let\\s+last\\s+=\\s+match\\s+self\\.state\\(\\)\\.stream_top\\(\\)\\s+\\{\\s+Some\\(last\\)\\s+=>\\s+last,\\s+None\\s+=>\\s+stream\\.version\\(head\\)\\?,\\s+\\};[\\s\\S]*?stream:\\s+home_stream,\\s+control_tail:\\s+self\\.state\\(\\)\\.control_tail\\(\\),\\s+erased_through,[\\s\\S]*?\\.\\.HomeResume::after\\(last,\\s+Some\\(durable\\.head\\(\\)\\.cut\\(\\)\\.system_time\\)\\)[\\s\\S]*?Home::resuming\\(Arc::clone\\(\\&log\\)\\s+as\\s+Arc<dyn\\s+HomeLog>,\\s+stream,\\s+epoch,\\s+meta,\\s+resume\\)\\?;"
+        "the runtime's home resumes above the newest stream head at its head's time, and not at one shard": "if\\s+shards\\.get\\(\\)\\s+==\\s+1\\s+\\{[\\s\\S]*?let stream = self\\.seated_stream\\(&crate::write::agreement::PlacedAgreement\\)\\?;\\s*let runtime = crate::ShardRuntimeFactory::seated_home\\(stream, shards\\)\\.await\\?;[\\s\\S]*?let SeatedPrefix \\{ through, coordinates, last_version, home_version, control_tail, durable \\} = base\\.prefix;[\\s\\S]*?stream: home_version, control_tail, erased_through,[\\s\\S]*?\\.\\.HomeResume::after\\(last_version,\\s+Some\\(durable\\.head\\(\\)\\.cut\\(\\)\\.system_time\\)\\)[\\s\\S]*?Home::resuming\\(Arc::clone\\(&log\\) as Arc<dyn HomeLog>, coordinates, epoch, meta, resume\\)\\?;"
       }
     },
     {

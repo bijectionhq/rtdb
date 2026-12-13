@@ -21,6 +21,9 @@ use uuid::Uuid;
 
 use crate::{Parked, Restored, WriterHandle, turns::TurnAuthority};
 
+mod stream;
+pub use stream::{SeatedPrefix, SeatedStream};
+
 /// Selection evidence issued by a writer or reader after opening its checked prefix.
 pub struct AuthenticatedOpening {
     database: [u8; 16],

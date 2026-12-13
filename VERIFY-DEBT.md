@@ -5995,3 +5995,6 @@ Rust regressions are written and remain unrun under resume item 31.
 ## Head register H10 runtime checkpoint codec
 
 - Run `cargo test --locked -p rtdb-fold-persisted --lib catalog_io_uses_only_the_installed_head_codec`, `cargo test --locked -p rtdb-shard --test placed_head`, and the targeted runtime checkpoint codec shell mutants.
+## S2 seated stream construction
+
+- Run `cargo test --locked -p rtdb-shard --lib a_database_of_one_shard_builds_no_shard_runtime_and_one_of_two_hands_home_its_log`, `cargo test --locked -p rtdb-shard --lib a_wake_before_the_first_place_uses_the_durable_prepare_width`, and the Home resume, legal-erasure-bound and deadline-index regressions.

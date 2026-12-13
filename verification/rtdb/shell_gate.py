@@ -3273,8 +3273,8 @@ class ShellTests(unittest.TestCase):
              'state.transactions.clone().with_legal_erasure_bound(self.database.options.legal_erasure_bound);',
              ('state.transactions.clone();',)),
             ('every shard writer of a sharded database stamps the configured legal erasure bound at home (K11)',
-             'let durable = self.durable_transactions().clone().with_legal_erasure_bound(self.options().legal_erasure_bound);',
-             ('let durable = self.durable_transactions().clone();',)),
+             'let durable = durable.with_legal_erasure_bound(base.legal_erasure_bound);',
+             ('let durable = durable;',)),
             ('every other shard writer stamps the configured legal erasure bound (K11)',
              'let durable = durable.with_legal_erasure_bound(self.legal_erasure_bound);',
              ('',)),
@@ -8833,7 +8833,7 @@ class ShellTests(unittest.TestCase):
             ("the family closure re-reads every other chain ledger's masking mark afresh from the object store, never through home (R5b)",
              "self.reader.refresh(&chain, self.limit, AncestorMarks::Fresh).await", "self.reader.refresh(&chain, self.limit, AncestorMarks::Leased).await"),
             ("home's writer and every other shard's writer read the family closure over the database's erasure reader (R5b)",
-             "let family = FamilyClosure::over(\n            Arc::clone(self.erasure_reader())", "let family = FamilyClosure::alone();\n        let _ = FamilyClosure::over(\n            Arc::clone(self.erasure_reader())"),
+             "let family = FamilyClosure::over(base.erasure_reader, base.domain_objects, database, base.erase_ledger_bytes);", "let family = FamilyClosure::alone();"),
             ("the shard factory hands every writer it builds the database's family closure (R5b)",
              "            family: Arc::clone(&self.family),\n", "            family: FamilyClosure::alone(),\n"),
             ("home's own writer is built over the database's family closure (R5b)",
@@ -9227,9 +9227,9 @@ class ShellTests(unittest.TestCase):
         shell = "home-resume"
         for law, original, replacement in (
             ("the runtime's home resumes above the newest stream head at its head's time, and not at one shard",
-             "HomeResume::after(last, Some(durable.head().cut().system_time))", "HomeResume::after(last, None)"),
+             "HomeResume::after(last_version, Some(durable.head().cut().system_time))", "HomeResume::after(last_version, None)"),
             ("the runtime's home resumes above the newest stream head at its head's time, and not at one shard",
-             "let last = match self.state().stream_top() {", "let last = match None::<Version> {"),
+             "HomeResume::after(last_version,", "HomeResume::after(Version(0),"),
             ("a home resumed below the home epoch its log names is refused",
              "if home_epoch.0 < resume.home_epoch {", "if false {"),
             ("a reseated home runs above the old home's epoch and every epoch the log names",
@@ -13939,7 +13939,7 @@ class ShellTests(unittest.TestCase):
              'let shards: Vec<ShardId> = self.own_ports.keys().copied().take(1).collect();'),
             (law17, 'if shards.get() == 1 {\n            return Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED,',
              'if shards.get() == 0 {\n            return Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED,'),
-            (law18, 'let last = match self.state().stream_top() {',
+            (law18, 'let last = match state.stream_top() {',
              'let last = match None::<Version> {'),
             (law19, 'let submission = if database.is_sharded() {',
              'let submission = if true {'),
@@ -21477,6 +21477,14 @@ class ShellTests(unittest.TestCase):
             "staging-disposal", "the unsealed fork witness takes the inherited source cut",
             "if Lsn(end_position) == root_lsn",
             ("if end_position == target.cut.position", "if true"),
+        )
+
+    def test_home_construction_precedes_release_of_base_append_authority(self):
+        self.check_rejected_replacements(
+            "database-runtime", "the shard factory constructs Home from the base stream before releasing aligned append authority",
+            "let runtime = crate::ShardRuntimeFactory::seated_home(stream, shards).await?;",
+            ("self.start_sharded_reads();\n        let runtime = crate::ShardRuntimeFactory::seated_home(stream, shards).await?;",
+             "let runtime = crate::ShardRuntimeFactory::seated_home(stream, shards).await;"),
         )
 
     def test_first_split_admits_the_catalog_on_the_aligned_stream(self):

@@ -27,9 +27,7 @@ owner/reads/peers.rs	answers	1
 owner/reads/peers.rs	multi	1
 owner/runtime.rs	Home	1
 owner/runtime.rs	HomeResume	1
-owner/runtime.rs	OwnDbCore	1
 owner/runtime.rs	ShardPort	3
-owner/runtime.rs	multi	1
 owner/writer.rs	Adoption	2
 owner/writer.rs	AppendFolds	1
 owner/writer.rs	JobsReport	1

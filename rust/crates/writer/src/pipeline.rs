@@ -793,6 +793,51 @@ impl WriterCore {
         Arc::new(self.base_protection.with_agreement(agreement))
     }
 
+    /// Captures the seated stream at the writer's quiescent order point for runtime construction.
+    pub fn seated_stream(&self, agreement: &'static dyn crate::record_protection::FrameAgreement) -> Result<crate::runtime::SeatedStream> {
+        use crate::runtime::{SeatedPrefix, SeatedStream};
+
+        let Role::Writer(epoch) = self.role() else { return Err(no_writer()) };
+        let state = self.state();
+        let (head, stream) = (state.head, state.stream);
+        let last = match state.stream_top() {
+            Some(last) => last,
+            None => stream.version(head)?,
+        };
+        let home_version = if state.sharded() {
+            state.home.last().map(|(_, version)| version)
+        } else {
+            None
+        };
+        Ok(SeatedStream {
+            log: self.db_log.clone().with_record_protection(self.stream_protection(agreement)),
+            epoch,
+            prefix: SeatedPrefix {
+                through: head,
+                coordinates: stream,
+                last_version: last,
+                home_version,
+                control_tail: state.control_tail(),
+                durable: self.durable_transactions().clone(),
+            },
+            archive: crate::cut_evidence::ArchiveSource {
+                store: self.store.clone(), domain: self.options.domain.clone(), units: self.options.units.clone(),
+            },
+            hold_gate: self.seated_hold_gate(),
+            census_fence_reader: self.options.census_fence_reader.clone(),
+            deadline_store: self.options.row_deadline_store.clone(),
+            due_reporter: self.options.due_reporter.clone(),
+            memory: self.options.memory.clone(),
+            tokens: self.token_keys(),
+            buffers: self.buffers(),
+            unpublished: self.write_state.unpublished.clone(),
+            erasure_reader: self.erasure_reader.clone(),
+            domain_objects: self.options.domain_objects.clone(),
+            erase_ledger_bytes: self.options.erase_ledger_bytes,
+            legal_erasure_bound: self.options.legal_erasure_bound,
+        })
+    }
+
     /// Lets the seated reader interpret the stream just handed to the selected runtime.
     pub fn bind_stream_agreement(&mut self, agreement: &'static dyn crate::record_protection::FrameAgreement) {
         self.db_log = self.db_log.clone().with_record_protection(self.stream_protection(agreement));
