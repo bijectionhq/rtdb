@@ -7,61 +7,6 @@ use rtdb_value::index_key::{prefix_range, successor};
 
 type EndedBlocks = BTreeMap<[u8; 32], BTreeMap<escrow::BlockKey, Vec<u8>>>;
 
-/// Opens the exact charge from an already authorized, committed predecessor.
-pub async fn recover_charge(
-    head: &rtdb_fold_persisted::head::HeadState, buffers: &std::sync::Arc<rtdb_unit_store::cache::BufferPool>,
-    request: &escrow::ChargeRecovery, retention: std::time::Duration,
-) -> Result<std::result::Result<escrow::RecoveredCharge, escrow::Refusal>> {
-    use rtdb_fold_persisted::persisted::{prefetch, read_admission};
-    use rtdb_format::log_record::shard::ShardId;
-
-    let cut = head.cut();
-    let incarnation = head.meta.fence_incarnation();
-    let unknown = || Ok(Err(escrow::Refusal::ReceiptUnknown));
-    if request.fence_end.basis.database_id() != cut.basis.database_id()
-        || request.fence_end.basis.position() > cut.basis.position()
-        || request.charge.original_incarnation.database != incarnation.database
-        || request.charge.original_claim.fence.namespace.0 != request.account.issuer
-    {
-        return unknown();
-    }
-    let key = request.bound.bound_key();
-    let table = bound::bounds_table();
-    let table_ref = table.table.table_ref();
-    let parent_key = key.parent_key();
-    let cell = crate::typed::placer::declared_cell(head, &table_ref, &parent_key);
-    if head.meta.shard_placement().owner(cell).shard != ShardId::HOME
-        || head.catalog().pending_merges().values().any(|moved| moved.holds(cell))
-    {
-        return unknown();
-    }
-    let index = head.snapshot();
-    let read = typed_point(index.lineage_keys(), index.placement(&table_ref), &table_ref, &parent_key);
-    let mut admission = read_admission(1 << 20)?;
-    let fence_end = request.fence_end.basis.position();
-    let keys = BTreeSet::from([read, ReadKey::CutTime { pos: fence_end }]);
-    let held = prefetch(head, buffers, &keys, cut, &mut admission).await?;
-    if held.cut_time(fence_end)? != Some(request.fence_end.system_time) {
-        return unknown();
-    }
-    let reads = super::super::db_writer::Reads::new(&held, head);
-    let view = View { head, cut, reads: &reads };
-    let row = entity_rows(&view, &Defined::fresh(table), &parent_key)?.into_iter()
-        .find(|row| row.valid.contains(cut.system_time.0));
-    let accounts = match row {
-        Some(row) if bound::read_parent_key(&row).as_ref() == Some(&key) => {
-            bound::read_parent(&row).ok_or_else(invalid_record)?.external
-        }
-        None => Default::default(),
-        Some(_) => return Err(invalid_record()),
-    };
-    let retention = i64::try_from(retention.as_micros()).unwrap_or(i64::MAX);
-    let retry_floor = head.meta.witnessed_lo()
-        .map_or(Timestamp::MAX, |lo| Timestamp(lo.0.saturating_sub(retention)));
-    let reader = escrow::ChargeStateRead { accounts: &accounts, fences: head.meta.fence_floors(), incarnation, cut, retry_floor };
-    Ok(reader.recover(&request.block(), request.charge.reservation, request.fence_end, request.possible_since))
-}
-
 pub(super) fn redeem_is_terminal(
     view: &View<'_>, submit: &adapter::Submit, premises: &super::super::FencePremises,
 ) -> Result<bool> {

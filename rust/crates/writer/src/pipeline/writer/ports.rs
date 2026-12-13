@@ -56,10 +56,6 @@ pub(super) enum WriterControl {
     StartShards { shards: std::num::NonZeroU32, reply: Reply<()> },
     ConfirmRead { cut: rtdb_log::FreshCut, reply: Reply<()> },
     CertifyReadIndex { cut: rtdb_log::FreshCut, scope: Option<rtdb_typed::read::ReadIndexScope>, reply: Reply<super::super::ReadIndex> },
-    RecoverEscrowCharge {
-        fresh: rtdb_log::FreshCut, epoch: u64, principal: [u8; 32], recovery: rtdb_typed::escrow::ChargeRecovery,
-        reply: Reply<super::EscrowChargeRead>,
-    },
     PlannedHead { cut: rtdb_log::FreshCut, reply: Reply<(HeadState, rtdb_fold_core::erasure::LedgerMark)> },
     TxStatus { key: Vec<u8>, reply: Reply<Receipt> },
     TxStatusAt {
@@ -265,10 +261,6 @@ impl WriterControl {
             }
             Self::CertifyReadIndex { cut, scope, reply } => {
                 let result = db.seat_lifecycle().certify_read_index(cut, scope).await;
-                finish(db, status, reply, result);
-            }
-            Self::RecoverEscrowCharge { fresh, epoch, principal, recovery, reply } => {
-                let result = db.recover_escrow_charge(fresh, epoch, principal, &recovery).await;
                 finish(db, status, reply, result);
             }
             Self::PlannedHead { cut, reply } => {

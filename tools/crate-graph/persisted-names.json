@@ -15353,6 +15353,27 @@
     "proto.message rtdb.data.v1.XactOpening"
    ],
    "reason": "SHARD-v2 seam decision 16: the placed receipt opening codec moves out of rtdb.data.v1 and Applied tag 14 carries its original bytes."
+  },
+  {
+   "names": [
+    "proto.field rtdb.data.v1.EscrowChargeTerminal.at_micros=2",
+    "proto.field rtdb.data.v1.EscrowChargeTerminal.units=1",
+    "proto.field rtdb.data.v1.ReadEscrowChargeReply.abandoned=5",
+    "proto.field rtdb.data.v1.ReadEscrowChargeReply.absent=2",
+    "proto.field rtdb.data.v1.ReadEscrowChargeReply.cut=1",
+    "proto.field rtdb.data.v1.ReadEscrowChargeReply.held=3",
+    "proto.field rtdb.data.v1.ReadEscrowChargeReply.released=4",
+    "proto.field rtdb.data.v1.ReadEscrowChargeRequest.charge=4",
+    "proto.field rtdb.data.v1.ReadEscrowChargeRequest.database=1",
+    "proto.field rtdb.data.v1.ReadEscrowChargeRequest.database_id=2",
+    "proto.field rtdb.data.v1.ReadEscrowChargeRequest.fence_end=5",
+    "proto.field rtdb.data.v1.ReadEscrowChargeRequest.possible_since_micros=6",
+    "proto.field rtdb.data.v1.ReadEscrowChargeRequest.writer_epoch=3",
+    "proto.message rtdb.data.v1.EscrowChargeTerminal",
+    "proto.message rtdb.data.v1.ReadEscrowChargeReply",
+    "proto.message rtdb.data.v1.ReadEscrowChargeRequest"
+   ],
+   "reason": "P9 fence-owned escrow deleted: sole consumer withdrew (Bijection round 66)"
   }
  ]
 }

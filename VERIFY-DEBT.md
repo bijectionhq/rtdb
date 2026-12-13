@@ -5845,3 +5845,4 @@ Rust regressions are written and remain unrun under resume item 31.
 - Decision 17 Q1 names the pre-P11 reservation family, while landed P11 retires that family and refuses it on reopen.
   Keep P11's current `rtdb.fold.DedicatedTurnSnapshot` identity and bytes, and reject the retired shared family on both runtime paths.
   The placed codec owns the already separate placed snapshot and trail families.
+- `refactor(adapter): retire issuer charge reads` (escrow-delete). Run `cargo test --locked -p rtdb-adapter-server retired_charge_reads_have_no_data_route` and `cargo test --locked -p rtdb-tx an_ordered_fence_end_refunds_and_replays_its_exact_predecessor` while that scenario still exists. Rust unrun in the implementation lane.

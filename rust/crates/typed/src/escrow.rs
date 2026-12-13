@@ -3,7 +3,7 @@
 use std::num::NonZeroU64;
 
 use rtdb_budget::escrow::tenure::{Accounts, Charge};
-use rtdb_value::{coord::TimedCut, principal_revocation::TerminalPrincipalRevocation, timestamp::Timestamp};
+use rtdb_value::{principal_revocation::TerminalPrincipalRevocation, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -124,68 +124,6 @@ pub fn fence_permanently_retired(owner: FenceOwner, register: &FenceRegister, in
         || register.get(fence).is_some_and(|state| state.value > FenceValue::At(owner.generation))
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum RecoveredCharge {
-    Absent,
-    Present { units: u64, state: ChargeState },
-}
-
-/// The exact historical charge addressed by an issuer recovery query.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ChargeRecovery {
-    pub bound: BoundGroup,
-    pub account: AccountId,
-    pub declaration_generation: NonZeroU64,
-    pub charge: ChargeRef,
-    pub fence_end: TimedCut,
-    pub possible_since: Timestamp,
-}
-
-impl ChargeRecovery {
-    pub fn block(&self) -> BlockKey {
-        BlockKey {
-            bound: self.bound.bound_key().canonical_bytes(), declaration_generation: self.declaration_generation,
-            account: self.account, owner: self.charge.owner(),
-        }
-    }
-}
-
-/// The protected charge and fence state opened together at an authenticated cut.
-pub struct ChargeStateRead<'a> {
-    pub accounts: &'a Accounts,
-    pub fences: &'a FenceRegister,
-    pub incarnation: FenceIncarnation,
-    pub cut: TimedCut,
-    pub retry_floor: Timestamp,
-}
-
-impl ChargeStateRead<'_> {
-    /// `possible_since` is the earliest cut at which the authenticated attempt could have charged.
-    pub fn recover(
-        &self, block: &BlockKey, reservation: Identity, fence_end: TimedCut, possible_since: Timestamp,
-    ) -> Result<RecoveredCharge, Refusal> {
-        let owner = FenceIncarnation::from_bytes(block.owner.incarnation);
-        let fence = FenceId { namespace: FenceNamespace(block.owner.namespace), key: FenceKey::from_bytes(block.owner.fence) };
-        let ended_by_cut = owner.database == self.incarnation.database && owner.marker < self.incarnation.marker
-            && self.incarnation.marker <= fence_end.basis.version()
-            || self.fences.get(fence).is_some_and(|state| {
-                state.raised_at <= fence_end.basis.version() && state.value > FenceValue::At(block.owner.generation)
-            });
-        if fence_end.basis.database_id() != self.incarnation.database.0
-            || self.cut.basis.database_id() != self.incarnation.database.0
-            || self.cut.basis.position() < fence_end.basis.position() || self.cut.system_time < fence_end.system_time
-            || !ended_by_cut || self.accounts.block(block).is_some() || possible_since > fence_end.system_time
-        {
-            return Err(Refusal::ReceiptUnknown);
-        }
-        match self.accounts.charge(block, reservation) {
-            Some(charge) => Ok(RecoveredCharge::Present { units: charge.units, state: charge.state }),
-            None if possible_since >= self.retry_floor => Ok(RecoveredCharge::Absent),
-            None => Err(Refusal::ReceiptUnknown),
-        }
-    }
-}
-
 /// A checked standalone charge and the terminal rows the operator decision must retain.
 pub struct StandaloneAbandonment<'a> {
     block: BlockKey,
@@ -299,41 +237,11 @@ mod tests {
     use super::*;
     use crate::fence::{FenceLineage, FenceNamespace};
     use rtdb_budget::escrow::bound::BoundRow;
-    use rtdb_value::coord::{Basis, DatabaseId, Version};
+    use rtdb_value::coord::{DatabaseId, Version};
 
     #[test]
     fn fresh_escrow_stays_closed_pending_ordered_revocation_admission() {
         assert_eq!(require_escrow_activation().unwrap_err().code, crate::errors::ESCROW_ACTIVATION_INCOMPLETE);
-    }
-
-    #[test]
-    fn charge_recovery_requires_a_post_end_cut_and_a_retained_absence_horizon() {
-        let database = DatabaseId([4; 16]);
-        let incarnation = FenceIncarnation { database, marker: Version(2) };
-        let namespace = FenceNamespace([5; 32]);
-        let fence = FenceId { namespace, key: FenceKey { lineage: FenceLineage::first(database), slot: 2 } };
-        let owner = fence_owner(FenceClaim { fence, value: NonZeroU64::MIN }, incarnation);
-        let block = BlockKey {
-            bound: vec![1], declaration_generation: NonZeroU64::MIN,
-            account: AccountId { issuer: namespace.0, account: [6; 32] }, owner,
-        };
-        let holder = [7; 32];
-        let reservation = [8; 32];
-        let cut = |at| TimedCut { basis: Basis::new(database.0, at), system_time: Timestamp(at as i64) };
-        let mut fences = FenceRegister::default();
-        fences.raise(fence, FenceValue::At(owner.generation), Version(3));
-        let mut parent = BoundRow::new(10);
-        parent.issue_external(block.clone(), holder, 10).unwrap();
-        let before = ChargeStateRead { accounts: &parent.external, fences: &fences, incarnation, cut: cut(4), retry_floor: Timestamp(3) };
-        assert_eq!(before.recover(&block, reservation, cut(5), Timestamp(3)), Err(Refusal::ReceiptUnknown));
-
-        parent.redeem_external(&block, holder, reservation, 4, 4, ReservationEffect::Standalone).unwrap();
-        fences.raise(fence, FenceValue::Sealed, Version(5));
-        assert_eq!(parent.end_external_blocks([&block]), Ok(6));
-        let after = ChargeStateRead { accounts: &parent.external, fences: &fences, incarnation, cut: cut(5), retry_floor: Timestamp(3) };
-        assert_eq!(after.recover(&block, reservation, cut(5), Timestamp(3)), Ok(RecoveredCharge::Present { units: 4, state: ChargeState::Held }));
-        assert_eq!(after.recover(&block, [9; 32], cut(5), Timestamp(3)), Ok(RecoveredCharge::Absent));
-        assert_eq!(after.recover(&block, [9; 32], cut(5), Timestamp(2)), Err(Refusal::ReceiptUnknown));
     }
 
     #[test]

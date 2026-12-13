@@ -1021,32 +1021,7 @@ message EscrowTenure {
   uint64 declaration_generation = 10;
 }
 
-// A current issuer's protected charge read after a committed fence end.
-message ReadEscrowChargeRequest {
-  string database = 1;
-  bytes database_id = 2;
-  optional uint64 writer_epoch = 3;
-  // Must carry the Release arm identifying the original charge.
-  EscrowTenure charge = 4;
-  Cut fence_end = 5;
-  // Earliest possible time of the authenticated attempt that could have charged.
-  optional sint64 possible_since_micros = 6;
-}
-
-message EscrowChargeTerminal {
-  uint64 units = 1;
-  sint64 at_micros = 2;
-}
-
-message ReadEscrowChargeReply {
-  Cut cut = 1;
-  oneof state {
-    Empty absent = 2;
-    uint64 held = 3;
-    EscrowChargeTerminal released = 4;
-    EscrowChargeTerminal abandoned = 5;
-  }
-}
+// Retired P9 scopes: ReadEscrowChargeRequest, ReadEscrowChargeReply and EscrowChargeTerminal.
 
 message EscrowReceipt {
   reserved 3;
@@ -4859,7 +4834,7 @@ service Data {
   // Reads the authenticated holder's retained Redeem decision using the original
   // Submit body, retry key and incarnation. This method never orders a mutation.
   rpc RecoverEscrowReceipt(SubmitRequest) returns (SubmitReply);
-  rpc ReadEscrowCharge(ReadEscrowChargeRequest) returns (ReadEscrowChargeReply);
+  // Retired RPC: ReadEscrowCharge.
   rpc AdmitPublicationPart(AdmitPublicationPartRequest) returns (AdmitPublicationPartReply);
   rpc Publish(PublishRequest) returns (SubmitReply);
   rpc PublishPages(PublishRequest) returns (stream PublicationReplyPage);

@@ -129,14 +129,6 @@
       "require": {
         "operator seal replay checks the original namespace terminal row": "(?s)let row = revocations\\.get\\(&namespace\\.0\\)\\.ok_or_else\\(invalid_record\\)\\?;\\s*if operator_rows != Some\\(std::slice::from_ref\\(row\\)\\) \\{ return Err\\(invalid_record\\(\\)\\); \\}.*?&& edits\\.namespace\\(\\) == namespace"
       }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/pipeline/fences.rs"
-      ],
-      "require": {
-        "issuer recovery verifies the serving epoch, signed issuer and committed head before reading a charge": "(?s)fn recover_escrow_charge\\(.*?require_adapter_epoch\\(epoch\\)\\?;\\s*self\\.seat_lifecycle\\(\\)\\.confirm_cut\\(fresh\\)\\.await\\?;.*?let opening = self\\.open_escrow_issuer\\(head\\.meta\\.lineage_id\\(\\)\\.0\\)\\.await\\?;.*?term\\.database == cut\\.basis\\.database_id\\(\\) && term\\.writer_epoch\\.get\\(\\) == epoch && term\\.principal == principal.*?rtdb_tx::transact::recover_charge\\("
-      }
     }
   ]
 }

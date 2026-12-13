@@ -1853,11 +1853,6 @@ async fn an_ordered_fence_end_refunds_and_replays_its_exact_predecessor() -> Res
     ]);
     let receipt = state.apply_prefetched(&buffers, 2, record).await?.unwrap();
     let cut = TimedCut { basis: receipt.basis, system_time: receipt.system_time };
-    let recovery = escrow::ChargeRecovery { bound: group, account, declaration_generation: NonZeroU64::MIN,
-        charge: escrow::ChargeRef { reservation: [5; 32], original_claim: claim, original_incarnation: incarnation },
-        fence_end: cut, possible_since: seed_time };
-    assert_eq!(recover_charge(state.head(), &buffers, &recovery, ADAPTER_RECEIPT_RETENTION).await?,
-        Ok(escrow::RecoveredCharge::Present { units: 3, state: escrow::ChargeState::Held }));
     assert_eq!(state.head().meta.fence_floors().get(fence).unwrap().value, FenceValue::Sealed);
     let retry_reads = prefetch(state.head(), &buffers, &state.read_keys(&request, None), cut, &mut budget).await?;
     let Resolved::Answered(replayed) = state.resolve(&request, &retry_reads, 3, Timestamp(30), &[], &claims)?
