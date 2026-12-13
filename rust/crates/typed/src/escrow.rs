@@ -240,6 +240,27 @@ mod tests {
     use rtdb_value::coord::{DatabaseId, Version};
 
     #[test]
+    fn operator_abandonment_wire_round_trips_the_exact_original_charge() {
+        let database = DatabaseId([3; 16]);
+        let namespace = FenceNamespace([4; 32]);
+        let order = OperatorAction::Abandon {
+            bound: BoundGroup { table: TableName::new("app", "orders").unwrap(), index: "count".into(), scope: Vec::new() },
+            account: AccountId { issuer: namespace.0, account: [5; 32] },
+            declaration_generation: NonZeroU64::MIN,
+            charge: ChargeRef {
+                reservation: [6; 32],
+                original_claim: FenceClaim {
+                    fence: FenceId { namespace, key: FenceKey { lineage: FenceLineage::first(database), slot: 2 } },
+                    value: NonZeroU64::new(7).unwrap(),
+                },
+                original_incarnation: FenceIncarnation { database, marker: Version(8) },
+            },
+        };
+        let bytes = serde_json::to_vec(&order).unwrap();
+        assert_eq!(serde_json::from_slice::<OperatorAction>(&bytes).unwrap(), order);
+    }
+
+    #[test]
     fn fresh_escrow_stays_closed_pending_ordered_revocation_admission() {
         assert_eq!(require_escrow_activation().unwrap_err().code, crate::errors::ESCROW_ACTIVATION_INCOMPLETE);
     }

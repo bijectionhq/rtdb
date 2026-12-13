@@ -15,7 +15,7 @@ mod authority;
 pub use authority::{FenceAuthority, FenceAuthorityRefusal, FenceIssuer, FenceWrite, LineageStamp};
 
 /// Identifies the database incarnation even when a name has moved to a different history line.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
 pub struct FenceIncarnation {
     pub database: DatabaseId,
     pub marker: Version,
@@ -141,7 +141,7 @@ impl FenceValue {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct FenceClaim {
     pub fence: FenceId,
     pub value: NonZeroU64,
