@@ -32,7 +32,7 @@ use rtdb_value::{
 
 use crate::event::{
     COMMIT_POSITION_FIELD, ENTITY_KEY_FIELD,
-    EVENT_ORIGIN_FIELD, EVENT_POSITION_FIELD, EncodedEvent, EventPage, EventRef, PageEvent,
+    EVENT_ORIGIN_FIELD, EVENT_POSITION_FIELD, EncodedEvent, EventPage, EventPositionLayout, EventRef, PageEvent,
     PutColumn, PutFieldTypes, PutRef, PutText, StoredEvent, StoredOperation, commit_position_field, entity_key_field,
     event_origin_field, event_position_field, event_size, invalid,
 };
@@ -115,15 +115,22 @@ impl EventBatch {
         let commit_positions = schema.index_of(COMMIT_POSITION_FIELD).ok();
         let origins = schema.index_of(EVENT_ORIGIN_FIELD).ok();
         let event_positions = schema.index_of(EVENT_POSITION_FIELD).ok();
-        if let Some(index) = event_positions
-            && (schema.field(index).is_nullable()
-                || schema.field(index).data_type() != &DataType::FixedSizeBinary(EventPosition::WIDTH)
-                || batch.column(index).null_count() != 0)
-        {
-            return Err(invalid("Event positions require a non-null fixed-width binary column"));
-        }
         if let Some(index) = origins && schema.field(index).data_type() != &DataType::FixedSizeBinary(EventOrigin::WIDTH) {
             return Err(invalid("Event origins have an invalid binary width"));
+        }
+        if let Some(index) = event_positions {
+            let positions = batch.column(index);
+            if schema.field(index).data_type() != &DataType::FixedSizeBinary(EventPosition::WIDTH) {
+                return Err(invalid("Event positions require a fixed-width binary column"));
+            }
+            if positions.null_count() != 0
+                && (!schema.field(index).is_nullable() || origins.is_none_or(|origin| {
+                    let origins = batch.column(origin);
+                    (0..batch.num_rows()).any(|row| positions.is_null(row) && origins.is_null(row))
+                }))
+            {
+                return Err(invalid("A missing event position in a mixed page requires an event origin"));
+            }
         }
         if schema.index_of("_event_ordinal").is_ok() {
             return Err(invalid("Event pages require the current position encoding"));
@@ -272,7 +279,7 @@ impl EventBatch {
             });
             let valid_time = Interval::new(Timestamp(valid_from[row]), Timestamp(valid_to[row]))?;
             let iid = iids.get(row)?;
-            let position = event_positions.map(|positions| {
+            let position = event_positions.filter(|positions| positions.is_valid(row)).map(|positions| {
                 positions.value(row).try_into().map(EventPosition::from_bytes).map_err(invalid)
             }).transpose()?;
             Self::require_redacted_position(op, origin, position, valid_time)?;
@@ -384,6 +391,7 @@ impl EventBatch {
         let Some(index) = self.event_positions else { return Ok(None); };
         let positions = self.batch.column(index).as_any().downcast_ref::<FixedSizeBinaryArray>()
             .ok_or_else(|| invalid("Event position array type changed"))?;
+        if positions.is_null(row) { return Ok(None); }
         let bytes = positions.value(row).try_into().map_err(invalid)?;
         Ok(Some(EventPosition::from_bytes(bytes)))
     }
@@ -537,7 +545,7 @@ impl EventBatch {
 
 /// All rows must either carry recency or omit it; the caller supplies the put schema captured with the rows.
 pub fn build_event_batch(events: &[StoredEvent], put_fields: Option<StructFields<LogicalType>>, iid_encoding: Option<RunEndWidth>) -> Result<RecordBatch> {
-    event_batch(events, put_fields, iid_encoding, false, None, false)
+    event_batch(events, put_fields, iid_encoding, false, None, false, None)
 }
 
 #[test]
@@ -650,14 +658,14 @@ fn borrowed_events_validate_the_put_layout_when_a_put_is_read() {
 /// Every value must belong to that schema; no decimal parameter or coefficient is converted.
 /// The caller admits column construction and event-array overhead before calling.
 pub fn copy_event_batch(events: &[StoredEvent], put_fields: Option<StructFields<LogicalType>>, iid_encoding: Option<RunEndWidth>) -> Result<RecordBatch> {
-    event_batch(events, put_fields, iid_encoding, true, None, false)
+    event_batch(events, put_fields, iid_encoding, true, None, false, None)
 }
 
 /// Builds a funded index batch with scratch for one document column at a time, laid out as a live page.
 /// `copy` selects the stored-cell writer, which preserves existing decimal coefficients.
 pub fn owned_event_batch<E: EncodedEvent>(events: &[E], put_fields: Option<StructFields<LogicalType>>, copy: bool, memory: &Arc<MemoryBudget>) -> Result<FundedBatch> {
     let (header_charge, metadata) = event_charges(events.len(), put_fields.as_ref(), memory)?;
-    let batch = event_batch(events, put_fields, None, copy, Some(memory), false)?;
+    let batch = event_batch(events, put_fields, None, copy, Some(memory), false, None)?;
     finish_event_batch(batch, header_charge, metadata, memory)
 }
 
@@ -852,7 +860,7 @@ fn put_batch(
         columns.push(Arc::new(UInt32Array::from_iter_values(headers.iter().map(|header| header.commit_position))));
         batch = RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).map_err(invalid)?;
     }
-    let batch = with_event_positions(batch, headers.iter().map(|header| header.position))?;
+    let batch = with_event_positions(batch, headers.iter().map(|header| header.position), None)?;
     let retained = batch.get_array_memory_size().checked_sub(shared_bytes)
         .and_then(|bytes| bytes.checked_add(layout_bytes)).ok_or_else(event_size)?;
     Arc::get_mut(&mut reservation).expect("put construction owns its reservation").shrink_to(retained)?;
@@ -891,7 +899,7 @@ fn put_batch(
 }
 
 /// A batch has a `put` leg when it holds a put or declares document columns, as the reference's relation gains one.
-fn event_batch<E: EncodedEvent>(events: &[E], put_fields: Option<StructFields<LogicalType>>, iid_encoding: Option<RunEndWidth>, copy: bool, memory: Option<&Arc<MemoryBudget>>, redacted_leg: bool) -> Result<RecordBatch> {
+fn event_batch<E: EncodedEvent>(events: &[E], put_fields: Option<StructFields<LogicalType>>, iid_encoding: Option<RunEndWidth>, copy: bool, memory: Option<&Arc<MemoryBudget>>, redacted_leg: bool, positions: Option<EventPositionLayout>) -> Result<RecordBatch> {
     let mut puts = Vec::new();
     let mut deletes = 0usize;
     let mut erases = 0usize;
@@ -903,6 +911,9 @@ fn event_batch<E: EncodedEvent>(events: &[E], put_fields: Option<StructFields<Lo
     let redacted_id = if has_put { 3 } else { 2 };
     let headers: Vec<EventHeader> = events.iter().map(EncodedEvent::header).collect();
     for (event, header) in events.iter().zip(&headers) {
+        if positions == Some(EventPositionLayout::Mixed) && header.position.is_none() && event.origin().is_none() {
+            return Err(invalid("A missing event position in a mixed page requires an event origin"));
+        }
         let (id, offset) = match header.op {
             EventOp::Put => {
                 if !has_put { return Err(invalid("Put event has no declared put schema")); }
@@ -970,7 +981,7 @@ fn event_batch<E: EncodedEvent>(events: &[E], put_fields: Option<StructFields<Lo
         plain
     };
     let batch = with_event_origins(batch, events)?;
-    with_event_positions(batch, headers.iter().map(|header| header.position))
+    with_event_positions(batch, headers.iter().map(|header| header.position), positions)
 }
 
 pub fn origin_array(origins: impl IntoIterator<Item = Option<EventOrigin>>) -> Result<FixedSizeBinaryArray> {
@@ -1009,26 +1020,33 @@ pub fn append_origins(batch: &FundedBatch, origins: impl IntoIterator<Item = Opt
     batch.with_inserted_column(index, event_origin_field(), column)
 }
 
-fn positions_array(positions: impl IntoIterator<Item = EventPosition>) -> Result<FixedSizeBinaryArray> {
-    let positions = positions.into_iter();
+fn with_event_positions(
+    batch: RecordBatch, mut positions: impl Iterator<Item = Option<EventPosition>> + Clone,
+    layout: Option<EventPositionLayout>,
+) -> Result<RecordBatch> {
+    let layout = match layout {
+        Some(layout) => layout,
+        None if positions.clone().all(|position| position.is_none()) => return Ok(batch),
+        None => EventPositionLayout::Positioned,
+    };
+    let Some(field) = layout.field() else {
+        if positions.any(|position| position.is_some()) {
+            return Err(invalid("An unpositioned event batch carries assigned positions"));
+        }
+        return Ok(batch);
+    };
     let mut column = FixedSizeBinaryBuilder::with_capacity(positions.size_hint().0, EventPosition::WIDTH);
     for position in positions {
-        column.append_value(position.to_bytes()).map_err(invalid)?;
-    }
-    Ok(column.finish())
-}
-
-fn with_event_positions(
-    batch: RecordBatch, positions: impl Iterator<Item = Option<EventPosition>> + Clone,
-) -> Result<RecordBatch> {
-    if positions.clone().all(|position| position.is_none()) { return Ok(batch); }
-    if positions.clone().any(|position| position.is_none()) {
-        return Err(invalid("An event batch mixed assigned positions and pending events"));
+        match position {
+            Some(position) => column.append_value(position.to_bytes()).map_err(invalid)?,
+            None if layout == EventPositionLayout::Mixed => column.append_null(),
+            None => return Err(invalid("An event batch mixed assigned positions and pending events")),
+        }
     }
     let mut fields = batch.schema().fields().to_vec();
-    fields.push(Arc::new(event_position_field()));
+    fields.push(Arc::new(field));
     let mut columns = batch.columns().to_vec();
-    columns.push(Arc::new(positions_array(positions.flatten())?));
+    columns.push(Arc::new(column.finish()));
     RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).map_err(invalid)
 }
 
@@ -1175,17 +1193,17 @@ fn put_columns<E: EncodedEvent>(
 
 /// Keeps the declared recency column even when a page is empty.
 pub fn build_event_batch_with_recency(events: &[StoredEvent], put_fields: Option<StructFields<LogicalType>>, iid_encoding: Option<RunEndWidth>, recency: bool) -> Result<RecordBatch> {
-    event_batch_with_recency(events, put_fields, iid_encoding, recency, false, None, false)
+    event_batch_with_recency(events, put_fields, iid_encoding, recency, false, None, false, None)
 }
 
 /// Copies stored cells with the same ownership obligations as `copy_event_batch`, retaining empty-page recency metadata.
 pub fn copy_event_batch_with_recency(events: &[StoredEvent], put_fields: Option<StructFields<LogicalType>>, iid_encoding: Option<RunEndWidth>, recency: bool) -> Result<RecordBatch> {
-    event_batch_with_recency(events, put_fields, iid_encoding, recency, true, None, false)
+    event_batch_with_recency(events, put_fields, iid_encoding, recency, true, None, false, None)
 }
 
 /// As `copy_event_batch_with_recency`, for events of any kind that encode their own cells.
 pub fn copy_encoded_batch_with_recency<E: EncodedEvent>(events: &[E], put_fields: Option<StructFields<LogicalType>>, iid_encoding: Option<RunEndWidth>, recency: bool) -> Result<RecordBatch> {
-    event_batch_with_recency(events, put_fields, iid_encoding, recency, true, None, false)
+    event_batch_with_recency(events, put_fields, iid_encoding, recency, true, None, false, None)
 }
 
 /// Describes a compaction output's operation and recency layout before its first page.
@@ -1196,12 +1214,13 @@ pub fn compacted_event_schema(
 }
 
 /// Copies a compaction page under the declared operation layout and memory budget.
+/// With no declared position layout, the page must be uniformly positioned or uniformly unpositioned.
 pub fn copy_compaction_batch<E: EncodedEvent>(
     events: &[E], put_fields: Option<StructFields<LogicalType>>, iid_encoding: Option<RunEndWidth>, recency: bool,
-    redacted_leg: bool, memory: &Arc<MemoryBudget>,
+    redacted_leg: bool, positions: Option<EventPositionLayout>, memory: &Arc<MemoryBudget>,
 ) -> Result<FundedBatch> {
     let (charge, metadata) = event_charges(events.len(), put_fields.as_ref(), memory)?;
-    let batch = event_batch_with_recency(events, put_fields, iid_encoding, recency, true, Some(memory), redacted_leg)?;
+    let batch = event_batch_with_recency(events, put_fields, iid_encoding, recency, true, Some(memory), redacted_leg, positions)?;
     finish_event_batch(batch, charge, metadata, memory)
 }
 
@@ -1259,14 +1278,15 @@ pub fn copy_spill_event_ranges(
     Ok(Some(FundedBatch::from_columns(Arc::clone(schema), columns, count)?.with_schema_reservation(schema_charge)))
 }
 
-fn event_batch_with_recency<E: EncodedEvent>(events: &[E], put_fields: Option<StructFields<LogicalType>>, iid_encoding: Option<RunEndWidth>, recency: bool, copy: bool, memory: Option<&Arc<MemoryBudget>>, redacted_leg: bool) -> Result<RecordBatch> {
+fn event_batch_with_recency<E: EncodedEvent>(events: &[E], put_fields: Option<StructFields<LogicalType>>, iid_encoding: Option<RunEndWidth>, recency: bool, copy: bool, memory: Option<&Arc<MemoryBudget>>, redacted_leg: bool, positions: Option<EventPositionLayout>) -> Result<RecordBatch> {
     if events.iter().any(|event| event.recency().is_some() != recency) { return Err(invalid("Event recency does not match the declared schema")); }
-    let batch = event_batch(events, put_fields, iid_encoding, copy, memory, redacted_leg)?;
+    let batch = event_batch(events, put_fields, iid_encoding, copy, memory, redacted_leg, positions)?;
     if recency && events.is_empty() {
+        let index = batch.schema_ref().index_of(EVENT_POSITION_FIELD).unwrap_or(batch.num_columns());
         let mut fields = batch.schema().fields().to_vec();
-        fields.push(Arc::new(recency_field()));
+        fields.insert(index, Arc::new(recency_field()));
         let mut columns = batch.columns().to_vec();
-        columns.push(Arc::new(TimestampMicrosecondArray::from(Vec::<i64>::new()).with_timezone("UTC")));
+        columns.insert(index, Arc::new(TimestampMicrosecondArray::from(Vec::<i64>::new()).with_timezone("UTC")));
         return RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).map_err(invalid);
     }
     Ok(batch)
@@ -1398,6 +1418,38 @@ mod tests {
     }
 
     #[test]
+    fn a_mixed_event_page_keeps_positions_and_requires_origins_for_unpositioned_rows() {
+        let legacy = StoredEvent {
+            position: None, origin: Some(EventOrigin([1; 32])), entity_key: None, commit_position: 0,
+            iid: Iid([1; 16]), system_from: Timestamp(10), valid_time: Interval::ALL,
+            operation: StoredOperation::Delete, recency: None,
+        };
+        let positioned = StoredEvent {
+            position: Some(EventPosition { transaction: rtdb_value::position::TxId(17), ordinal: 2 }),
+            origin: None, iid: Iid([2; 16]), ..legacy.clone()
+        };
+        let rows = [legacy.clone(), positioned.clone()];
+        let memory = MemoryBudget::new(1 << 20);
+        assert!(build_event_batch(&rows, None, None).is_err());
+        let layout = Some(EventPositionLayout::Mixed);
+        let batch = copy_compaction_batch(&rows, None, None, false, false, layout, &memory).unwrap();
+        let page = EventBatch::new(batch.as_record_batch().clone()).unwrap();
+        for (index, event) in page.page_events().unwrap().iter().enumerate() {
+            assert_eq!(page.read_event(index).unwrap(), rows[index]);
+            assert_eq!(event.header(), rows[index].header());
+            assert_eq!(event.origin(), rows[index].origin);
+        }
+
+        let anonymous = StoredEvent { origin: None, ..legacy };
+        assert!(copy_compaction_batch(&[anonymous, positioned], None, None, false, false, layout, &memory).is_err());
+        let batch = batch.as_record_batch();
+        let mut columns = batch.columns().to_vec();
+        columns[batch.schema_ref().index_of(EVENT_ORIGIN_FIELD).unwrap()] = Arc::new(origin_array([None, None]).unwrap());
+        let anonymous = RecordBatch::try_new(batch.schema(), columns).unwrap();
+        assert!(EventBatch::new(anonymous).is_err());
+    }
+
+    #[test]
     fn compacted_declaration_matches_the_empty_event_writer() {
         let decimal = LogicalType::Scalar(ScalarType::Decimal { precision: 280, scale: -200, bit_width: 128 });
         let variants = LogicalType::from_legs([LogicalType::Scalar(ScalarType::Utf8), LogicalType::Null, decimal.clone()]);
@@ -1411,7 +1463,7 @@ mod tests {
         for put in [None, Some(StructFields::new()), Some(document)] {
             for iid in [None, Some(RunEndWidth::I16), Some(RunEndWidth::I32), Some(RunEndWidth::I64)] {
                 for (recency, redaction) in [(false, false), (true, false), (false, true), (true, true)] {
-                    let expected = event_batch_with_recency::<StoredEvent>(&[], put.clone(), iid, recency, false, None, redaction).unwrap();
+                    let expected = event_batch_with_recency::<StoredEvent>(&[], put.clone(), iid, recency, false, None, redaction, None).unwrap();
                     let declared = compacted_event_schema(put.clone(), iid, recency, redaction).unwrap();
                     assert_eq!(&declared, expected.schema_ref());
                 }
@@ -1424,7 +1476,7 @@ mod tests {
         let fields = Some(StructFields::from([
             ("invalid".into(), LogicalType::Scalar(ScalarType::FixedSizeBinary(-1))),
         ]));
-        let expected = event_batch_with_recency::<StoredEvent>(&[], fields.clone(), None, false, false, None, false).unwrap_err();
+        let expected = event_batch_with_recency::<StoredEvent>(&[], fields.clone(), None, false, false, None, false, None).unwrap_err();
         let actual = compacted_event_schema(fields, None, false, false).unwrap_err();
         assert_eq!(actual.code, expected.code);
         assert_eq!(actual.message, expected.message);

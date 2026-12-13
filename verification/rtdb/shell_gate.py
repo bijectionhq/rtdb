@@ -3372,7 +3372,7 @@ class ShellTests(unittest.TestCase):
 
     def test_legacy_redaction_uses_the_authenticated_input_row_address(self):
         shell = "erasure-removal"
-        origin_law = "a redaction preserves existing identity and derives a legacy origin from the digest, page, and row"
+        origin_law = "redaction and mixed compaction use the same origin derivation"
         for law, original, mutants in (
             (origin_law, 'if self.position.is_none() && self.origin.is_none() {',
              ('if self.position.is_none() {', 'if false {')),
@@ -3383,12 +3383,41 @@ class ShellTests(unittest.TestCase):
              'data_digest: data_object.sha256', ('data_digest: metadata_object.sha256',)),
             ('a redaction origin uses the authenticated input digest and the original page',
              'event.redact(input.data_digest, page);', ('event.redact(input.data_digest, row);',)),
-            ('unpositioned outputs admit an origin column whenever compaction can redact',
-             'self.include_origins |= masks_closed_units && !self.include_positions;', ('',)),
-            ('mixed-position history refuses an incompatible merge layout',
-             'if include_positions && !inputs.iter().all(InputSegment::positioned) {', ('if false {',)),
+            ('mixed output admits origins and encodes every page with the chosen position layout',
+             'self.include_origins |= self.positions == EventPositionLayout::Mixed\n            || (masks_closed_units && self.positions == EventPositionLayout::Unpositioned);', ('',)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_mixed_position_compaction_retains_both_layouts(self):
+        shell = "erasure-removal"
+        self.check_forbidden_replacements(shell, 'a mixed-position merge must not refuse on layout alone',
+            'let tasks = planner::plan(&metadata, &job.part)?;', (
+                'if positions == EventPositionLayout::Mixed {\n'
+                '    return Err(crate::invalid("Positioned history cannot mix with unpositioned primary pages"));\n'
+                '}\n'
+                'let tasks = planner::plan(&metadata, &job.part)?;',
+            ))
+        for law, original, mutant in (
+            ('mixed compaction selects a mixed position layout when input layouts differ',
+             'Some(_) => EventPositionLayout::Mixed,', 'Some(_) => EventPositionLayout::Positioned,'),
+            ('mixed compaction derives an origin for each retained identity-less event',
+             'event.identify_legacy(input.data_digest, page);', 'event.identify_legacy(input.data_digest, 0);'),
+            ('mixed output admits origins and encodes every page with the chosen position layout',
+             'self.redacted_leg, Some(self.positions), memory)?;', 'self.redacted_leg, None, memory)?;'),
+            ('the mixed layout uses nullable positions and survives later compaction',
+             'Ok(field) if field.is_nullable() => Self::Mixed,', ''),
+            ('mixed pages store original positions and encode absent positions as nulls',
+             'None if layout == EventPositionLayout::Mixed => column.append_null(),', ''),
+            ('both event readers decode null positions as absent',
+             '.filter(|positions| positions.is_valid(row))', ''),
+            ('both event readers decode null positions as absent',
+             'if positions.is_null(row) { return Ok(None); }', ''),
+            ('a mixed row with an absent position requires an origin on read and write',
+             'positions.is_null(row) && origins.is_null(row)', 'false'),
+            ('a mixed row with an absent position requires an origin on read and write',
+             'if positions == Some(EventPositionLayout::Mixed) && header.position.is_none() && event.origin().is_none() {', 'if false {'),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
 
     def test_erasure_deadlines_state_the_configured_bound_and_are_judged_on_witnessed_time(self):
         shell = "erasure-removal"

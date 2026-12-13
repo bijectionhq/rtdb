@@ -141,7 +141,7 @@ fn compaction_copies_evolving_nested_layouts_from_selected_arrow_positions() {
     let output = fields(Some(left.join(&right).maybe()));
     let memory = rtdb_budget::memory::MemoryBudget::new(1 << 18);
 
-    let actual = copy_compaction_batch(&events, Some(output.clone()), None, true, false, &memory).unwrap();
+    let actual = copy_compaction_batch(&events, Some(output.clone()), None, true, false, None, &memory).unwrap();
 
     let expected = copy_event_batch_with_recency(&[right_rows[0].clone(), absent[0].clone(), left_rows[1].clone()],
         Some(output), None, true).unwrap();
@@ -162,7 +162,7 @@ fn compaction_admits_typed_null_padding_before_allocating_it() {
     let output = StructFields::from([("v".into(), LogicalType::Scalar(ScalarType::FixedSizeBinary(1 << 20)).maybe())]);
     let memory = rtdb_budget::memory::MemoryBudget::new(1 << 18);
 
-    let error = copy_compaction_batch(&[ArrowEvent(page[0].clone())], Some(output), None, false, false, &memory).unwrap_err();
+    let error = copy_compaction_batch(&[ArrowEvent(page[0].clone())], Some(output), None, false, false, None, &memory).unwrap_err();
 
     assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
     assert_eq!(memory.used_bytes(), 0);
@@ -196,7 +196,7 @@ fn compaction_preserves_ipc_bytes_of_unions_below_null_parents() {
     let selection = [ArrowEvent(input[2].clone()), ArrowEvent(input[1].clone()), ArrowEvent(input[0].clone())];
     let memory = rtdb_budget::memory::MemoryBudget::new(1 << 18);
 
-    let actual = copy_compaction_batch(&selection, Some(fields.clone()), None, false, false, &memory).unwrap();
+    let actual = copy_compaction_batch(&selection, Some(fields.clone()), None, false, false, None, &memory).unwrap();
     let expected = copy_event_batch_with_recency(&[events[2].clone(), events[1].clone(), events[0].clone()], Some(fields), None, false).unwrap();
 
     assert_eq!(write_file(actual.as_record_batch().schema().as_ref(), std::slice::from_ref(actual.as_record_batch())).unwrap(),
@@ -226,7 +226,7 @@ fn compaction_preserves_bottom_fields_when_widening_a_visible_struct_to_a_union(
     let selection = [ArrowEvent(bottom[0].clone()), ArrowEvent(defined[0].clone()), ArrowEvent(defined[1].clone())];
     let memory = rtdb_budget::memory::MemoryBudget::new(1 << 19);
 
-    let actual = copy_compaction_batch(&selection, Some(target.clone()), None, false, false, &memory).unwrap();
+    let actual = copy_compaction_batch(&selection, Some(target.clone()), None, false, false, None, &memory).unwrap();
     let expected = copy_event_batch_with_recency(&events, Some(target), None, false).unwrap();
 
     assert_eq!(write_file(actual.as_record_batch().schema_ref(), std::slice::from_ref(actual.as_record_batch())).unwrap(),
@@ -296,7 +296,7 @@ fn compaction_keeps_canonical_union_offsets_when_widening_one_arrow_source() {
         let expected = copy_event_batch_with_recency(&[events[1].clone(), events[0].clone(), events[0].clone()],
             Some(target.clone()), None, false).unwrap();
         let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
-        let actual = copy_compaction_batch(&selected, Some(target), None, false, false, &memory).unwrap();
+        let actual = copy_compaction_batch(&selected, Some(target), None, false, false, None, &memory).unwrap();
         assert_eq!(write_file(actual.as_record_batch().schema_ref(), std::slice::from_ref(actual.as_record_batch())).unwrap(),
             write_file(expected.schema_ref(), std::slice::from_ref(&expected)).unwrap());
         drop(actual);

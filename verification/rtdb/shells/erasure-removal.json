@@ -371,9 +371,13 @@
         "rust/crates/maintenance/src/merge.rs"
       ],
       "require": {
-        "mixed-position history refuses an incompatible merge layout": "let include_positions = inputs\\.iter\\(\\)\\.any\\(InputSegment::positioned\\);\\s*if include_positions && !inputs\\.iter\\(\\)\\.all\\(InputSegment::positioned\\) \\{\\s*return Err\\(crate::invalid\\(\"Positioned history cannot mix with unpositioned primary pages\"\\)\\);",
-        "a redaction origin uses the authenticated input digest and the original page": "let \\(data_object, metadata_object\\) = \\(input\\.data_object\\(\\), input\\.metadata_object\\(\\)\\);[\\s\\S]*?PrimaryData::cached\\(&self\\.store, &data_key, Some\\(&data_object\\),[\\s\\S]*?data_digest: data_object\\.sha256[\\s\\S]*?let batch = read_page\\(&mut input\\.data\\.reader, page, &self\\.memory\\)\\?;[\\s\\S]*?event\\.redact\\(input\\.data_digest, page\\);[\\s\\S]*?self\\.masked_page\\(job, input, page\\.page, path, &mut charges\\)\\?;",
-        "unpositioned outputs admit an origin column whenever compaction can redact": "self\\.redacted_leg \\|= masks_closed_units;\\s*self\\.include_origins \\|= masks_closed_units && !self\\.include_positions;"
+        "mixed compaction selects a mixed position layout when input layouts differ": "let mut layouts = inputs\\.iter\\(\\)\\.map\\(InputSegment::position_layout\\);\\s*let positions = match layouts\\.next\\(\\) \\{\\s*Some\\(first\\) if layouts\\.all\\(\\|layout\\| layout == first\\) => first,\\s*Some\\(_\\) => EventPositionLayout::Mixed,",
+        "a redaction origin uses the authenticated input digest and the original page": "let \\(data_object, metadata_object\\) = \\(input\\.data_object\\(\\), input\\.metadata_object\\(\\)\\);[\\s\\S]*?PrimaryData::cached\\(&self\\.store, &data_key, Some\\(&data_object\\),[\\s\\S]*?data_digest: data_object\\.sha256[\\s\\S]*?let batch = read_page\\(&mut input\\.data\\.reader, page, &self\\.memory\\)\\?;[\\s\\S]*?event\\.redact\\(input\\.data_digest, page\\);[\\s\\S]*?self\\.masked_page\\(job, input, page\\.page, path, outputs\\[0\\]\\.schema\\.positions, &mut charges\\)\\?;",
+        "mixed compaction derives an origin for each retained identity-less event": "events\\.truncate\\(retained\\);\\s*\\}\\s*if positions == EventPositionLayout::Mixed \\{\\s*for event in &mut events \\{\\s*event\\.identify_legacy\\(input\\.data_digest, page\\);",
+        "mixed output admits origins and encodes every page with the chosen position layout": "self\\.redacted_leg \\|= masks_closed_units;\\s*self\\.include_origins \\|= self\\.positions == EventPositionLayout::Mixed\\s*\\|\\| \\(masks_closed_units && self\\.positions == EventPositionLayout::Unpositioned\\);[\\s\\S]*?self\\.redacted_leg, Some\\(self\\.positions\\), memory\\)\\?;[\\s\\S]*?if let Some\\(position\\) = self\\.positions\\.field\\(\\) \\{ fields\\.push\\(Arc::new\\(position\\)\\); \\}"
+      },
+      "forbid": {
+        "a mixed-position merge must not refuse on layout alone": "Positioned history cannot mix with unpositioned primary pages|if\\s+positions\\s*==\\s*EventPositionLayout::Mixed\\s*\\{\\s*return\\s+Err"
       }
     },
     {
@@ -381,7 +385,18 @@
         "rust/crates/format/src/event.rs"
       ],
       "require": {
-        "a redaction preserves existing identity and derives a legacy origin from the digest, page, and row": "pub fn redact\\(&mut self, data_digest: \\[u8; 32\\], page: usize\\) \\{\\s*if self\\.position\\.is_none\\(\\) && self\\.origin\\.is_none\\(\\) \\{\\s*use sha2::\\{Digest, Sha256\\};\\s*self\\.origin = Some\\(EventOrigin\\(Sha256::new\\(\\)\\s*\\.chain_update\\(b\"rtdb/legacy-redaction-origin/v1\"\\)\\s*\\.chain_update\\(data_digest\\)\\s*\\.chain_update\\(\\(page as u64\\)\\.to_be_bytes\\(\\)\\)\\s*\\.chain_update\\(\\(self\\.row as u64\\)\\.to_be_bytes\\(\\)\\)\\s*\\.finalize\\(\\)\\.into\\(\\)\\)\\);\\s*\\}\\s*self\\.op = EventOp::Redacted;"
+        "redaction and mixed compaction use the same origin derivation": "pub fn identify_legacy\\(&mut self, data_digest: \\[u8; 32\\], page: usize\\) \\{\\s*if self\\.position\\.is_none\\(\\) && self\\.origin\\.is_none\\(\\) \\{\\s*use sha2::\\{Digest, Sha256\\};\\s*self\\.origin = Some\\(EventOrigin\\(Sha256::new\\(\\)\\s*\\.chain_update\\(b\"rtdb/legacy-redaction-origin/v1\"\\)\\s*\\.chain_update\\(data_digest\\)\\s*\\.chain_update\\(\\(page as u64\\)\\.to_be_bytes\\(\\)\\)\\s*\\.chain_update\\(\\(self\\.row as u64\\)\\.to_be_bytes\\(\\)\\)\\s*\\.finalize\\(\\)\\.into\\(\\)\\)\\);\\s*\\}\\s*\\}\\s*(?://[^\\n]*\\n\\s*)?pub fn redact\\(&mut self, data_digest: \\[u8; 32\\], page: usize\\) \\{\\s*self\\.identify_legacy\\(data_digest, page\\);\\s*self\\.op = EventOp::Redacted;",
+        "the mixed layout uses nullable positions and survives later compaction": "Ok\\(field\\) if field\\.is_nullable\\(\\) => Self::Mixed,[\\s\\S]*?Self::Mixed => Some\\(event_position_field\\(\\)\\.with_nullable\\(true\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/format/src/batch.rs"
+      ],
+      "require": {
+        "mixed pages store original positions and encode absent positions as nulls": "match position \\{\\s*Some\\(position\\) => column\\.append_value\\(position\\.to_bytes\\(\\)\\)\\.map_err\\(invalid\\)\\?,\\s*None if layout == EventPositionLayout::Mixed => column\\.append_null\\(\\),\\s*None => return Err\\(invalid\\(",
+        "both event readers decode null positions as absent": "event_positions\\.filter\\(\\|positions\\| positions\\.is_valid\\(row\\)\\)\\.map[\\s\\S]*?if positions\\.is_null\\(row\\) \\{ return Ok\\(None\\); \\}",
+        "a mixed row with an absent position requires an origin on read and write": "positions\\.null_count\\(\\) != 0\\s*&& \\(!schema\\.field\\(index\\)\\.is_nullable\\(\\) \\|\\| origins\\.is_none_or\\(\\|origin\\| \\{\\s*let origins = batch\\.column\\(origin\\);\\s*\\(0\\.\\.batch\\.num_rows\\(\\)\\)\\.any\\(\\|row\\| positions\\.is_null\\(row\\) && origins\\.is_null\\(row\\)\\)[\\s\\S]*?if positions == Some\\(EventPositionLayout::Mixed\\) && header\\.position\\.is_none\\(\\) && event\\.origin\\(\\)\\.is_none\\(\\) \\{\\s*return Err\\(invalid\\("
       }
     },
     {

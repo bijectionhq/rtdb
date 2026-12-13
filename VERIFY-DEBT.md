@@ -6409,6 +6409,14 @@ Implementation only under owner items 31 and 33. The following commands and reca
   This replaces the retired certified follower redemption regression and checks that the same writer-issued held Count redeems at the writer and fails with the typed refusal at the follower.
 - Run the `held-across-owners` mutation controls during qualification.
   The full shell self-test and `dev/lint-vocabulary.sh` remain owed under the implementation-only rule.
+### Live D21D mixed-layout erasure rewrite
+
+- `cargo test --locked -p rtdb-maintenance --lib a_mixed_layout_erasure_rewrite_publishes_and_the_database_stays_on_track` remains unrun.
+  The fixture publishes both input layouts, selects a single erasure rewrite, installs its replacement, checks `OnTrack` and no remaining hits, and verifies both positioned identities and the derived legacy origins on redacted and open rows.
+- `cargo test --locked -p rtdb-format --lib a_mixed_event_page_keeps_positions_and_requires_origins_for_unpositioned_rows` remains unrun.
+  The fixture exercises both event decoders, the mixed writer and reader's rejection of an unidentified row, and the ordinary encoder's rejection of mixed assigned and pending positions.
+- `cargo test --locked -p rtdb-maintenance --lib a_legacy_redaction_is_rewritten_without_throttling_the_database` exercises the shared fixture with a legacy-only plan and remains unrun.
+
 ### Live D21C legacy redaction liveness
 
 - Written and unrun from `rust/`: `cargo test --locked -p rtdb-maintenance --lib a_legacy_redaction_is_rewritten_without_throttling_the_database`.

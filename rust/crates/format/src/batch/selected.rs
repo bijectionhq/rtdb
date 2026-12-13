@@ -887,7 +887,7 @@ mod tests {
         let fields = StructFields::from([("v".into(), logical)]);
         let expected = copy_event_batch_with_recency(&stored(values), Some(fields.clone()), None, false).unwrap();
         let memory = MemoryBudget::new(8 << 20);
-        let actual = copy_compaction_batch(events, Some(fields), None, false, false, &memory).unwrap();
+        let actual = copy_compaction_batch(events, Some(fields), None, false, false, None, &memory).unwrap();
         assert_eq!(write_stream(&expected.schema(), &[expected.clone()]).unwrap(),
             write_stream(&actual.as_record_batch().schema(), &[actual.as_record_batch().clone()]).unwrap());
         drop(actual);
@@ -991,7 +991,7 @@ mod tests {
             ArrowOnly(EncodedEvent::put_column(&row, "v").unwrap()),
         ];
         let expected = copy_event_batch_with_recency(&[input.read_event(0).unwrap(), input.read_event(0).unwrap()], fields.clone(), None, false).unwrap();
-        let actual = copy_compaction_batch(&events, fields, None, false, false, &memory).unwrap();
+        let actual = copy_compaction_batch(&events, fields, None, false, false, None, &memory).unwrap();
         let operation = actual.as_record_batch().column_by_name("op").unwrap().as_union();
         let list = operation.child(operation.type_id(0)).as_struct().column(0).as_list::<i32>();
         assert_eq!(list.values().as_union().type_ids().as_ref(), &[0, 1, 0, 1]);
@@ -1136,7 +1136,7 @@ mod tests {
         let memory = MemoryBudget::new(budget);
         let fields = Some(StructFields::from([("v".into(), target)]));
         let expected = copy_event_batch_with_recency(&stored(vec![value; events.len()]), fields.clone(), None, false).unwrap();
-        let actual = copy_compaction_batch(&events, fields, None, false, false, &memory).unwrap();
+        let actual = copy_compaction_batch(&events, fields, None, false, false, None, &memory).unwrap();
         assert_eq!(write_stream(expected.schema_ref(), std::slice::from_ref(&expected)).unwrap(),
             write_stream(actual.as_record_batch().schema_ref(), std::slice::from_ref(actual.as_record_batch())).unwrap());
         drop(actual);
@@ -1163,7 +1163,7 @@ mod tests {
         let refs = events.iter().collect::<Vec<_>>();
         assert!(super::super::columns::gather_column(&refs, &field, &target, Some(&memory)).unwrap().is_none());
         drop(charge);
-        let actual = copy_compaction_batch(&events, fields.clone(), None, false, false, &memory).unwrap();
+        let actual = copy_compaction_batch(&events, fields.clone(), None, false, false, None, &memory).unwrap();
         let expected = copy_event_batch_with_recency(&stored(values), fields, None, false).unwrap();
         assert_eq!(write_stream(expected.schema_ref(), std::slice::from_ref(&expected)).unwrap(),
             write_stream(actual.as_record_batch().schema_ref(), std::slice::from_ref(actual.as_record_batch())).unwrap());
@@ -1209,7 +1209,7 @@ mod tests {
             let (expected, actual) = if compact {
                 (
                     copy_event_batch_with_recency(&expected, Some(fields.clone()), None, false).unwrap(),
-                    copy_compaction_batch(&events, Some(fields.clone()), None, false, false, &memory).unwrap(),
+                    copy_compaction_batch(&events, Some(fields.clone()), None, false, false, None, &memory).unwrap(),
                 )
             } else {
                 (
@@ -1257,7 +1257,7 @@ mod tests {
             assert!(memory.try_reserve(64 << 10).is_none());
             drop(charge);
 
-            let actual = copy_compaction_batch(&events, Some(fields), None, false, false, &memory).unwrap();
+            let actual = copy_compaction_batch(&events, Some(fields), None, false, false, None, &memory).unwrap();
             assert_eq!(write_stream(expected.schema_ref(), std::slice::from_ref(&expected)).unwrap(),
                 write_stream(actual.as_record_batch().schema_ref(), std::slice::from_ref(actual.as_record_batch())).unwrap());
             let retained = actual.as_record_batch().clone();
@@ -1302,7 +1302,7 @@ mod tests {
         let expected = copy_event_batch_with_recency(&stored(vec![Value::Utf8("first".into()), normalized.clone(),
             Value::Utf8("first".into())]), Some(fields.clone()), None, false).unwrap();
         let memory = MemoryBudget::new(1 << 20);
-        let actual = copy_compaction_batch(&events, Some(fields), None, false, false, &memory).unwrap();
+        let actual = copy_compaction_batch(&events, Some(fields), None, false, false, None, &memory).unwrap();
         assert_eq!(write_stream(expected.schema_ref(), std::slice::from_ref(&expected)).unwrap(),
             write_stream(actual.as_record_batch().schema_ref(), std::slice::from_ref(actual.as_record_batch())).unwrap());
         assert!(plain_leaf_column(&[&pick(), &Mixed(&Value::I64(2), None)], &field, &ty, &memory).unwrap().is_none());
@@ -1350,7 +1350,7 @@ mod tests {
         let error = copy_encoded_batch_with_recency(&missing, Some(fields.clone()), None, false).unwrap_err();
         assert_eq!(error.code.name, "rtdb/column-type-mismatch");
         assert_eq!(error.message.as_deref(), Some("Value at row 0 does not belong to Scalar(I64)"));
-        let error = copy_compaction_batch(&missing, Some(fields.clone()), None, false, false, &memory).unwrap_err();
+        let error = copy_compaction_batch(&missing, Some(fields.clone()), None, false, false, None, &memory).unwrap_err();
         assert_eq!(error.code.name, "rtdb/column-type-mismatch");
         assert_eq!(error.message.as_deref(), Some("Allocation estimate requires values belonging to the declared logical type"));
 
@@ -1358,7 +1358,7 @@ mod tests {
         let array = arrow_array::StringArray::from(vec!["bad uri"]);
         let events = [ArrowOnly(PutColumn::Absent), ArrowOnly(PutColumn::Stored(&field, &array, 0))];
         let scalar = rtdb_columnar::read_value(&field, &array, 0).unwrap_err();
-        let typed = copy_compaction_batch(&events, Some(fields), None, false, false, &memory).unwrap_err();
+        let typed = copy_compaction_batch(&events, Some(fields), None, false, false, None, &memory).unwrap_err();
         assert_eq!((typed.code, typed.message), (scalar.code, scalar.message));
     }
 
@@ -1377,7 +1377,7 @@ mod tests {
         for target in [integer.clone(), LogicalType::Scalar(ScalarType::Utf8),
             LogicalType::RunEndEncoded { width: RunEndWidth::I32, value: Box::new(integer) }] {
             let fields = StructFields::from([("v".into(), target)]);
-            let error = copy_compaction_batch(&events, Some(fields), None, false, false, &memory).unwrap_err();
+            let error = copy_compaction_batch(&events, Some(fields), None, false, false, None, &memory).unwrap_err();
             assert_eq!(error.code.name, "rtdb.columnar/zero-leg-read");
             assert_eq!(error.message.as_deref(), Some("The bottom type has no values to read"));
         }

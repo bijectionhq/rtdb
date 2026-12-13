@@ -37,6 +37,32 @@ pub fn event_position_field() -> Field {
     Field::new(EVENT_POSITION_FIELD, DataType::FixedSizeBinary(EventPosition::WIDTH), false)
 }
 
+/// How an event segment stores assigned positions across all its pages.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum EventPositionLayout {
+    Unpositioned,
+    Positioned,
+    Mixed,
+}
+
+impl EventPositionLayout {
+    pub fn from_schema(schema: &arrow_schema::Schema) -> Self {
+        match schema.field_with_name(EVENT_POSITION_FIELD) {
+            Ok(field) if field.is_nullable() => Self::Mixed,
+            Ok(_) => Self::Positioned,
+            Err(_) => Self::Unpositioned,
+        }
+    }
+
+    pub fn field(self) -> Option<Field> {
+        match self {
+            Self::Unpositioned => None,
+            Self::Positioned => Some(event_position_field()),
+            Self::Mixed => Some(event_position_field().with_nullable(true)),
+        }
+    }
+}
+
 /// Reads the written-basis cut carried by a put event's protected written-basis column, if present.
 pub fn written_basis(event: &StoredEvent) -> Option<Basis> {
     let StoredOperation::Put(cells) = &event.operation else { return None; };
@@ -421,8 +447,8 @@ impl EncodedEvent for EventRef<'_> {
 impl PageEvent {
     pub fn page_ordinal(&self) -> usize { self.row }
 
-    /// Marks a closed assertion using its existing identity or its original address in the authenticated input.
-    pub fn redact(&mut self, data_digest: [u8; 32], page: usize) {
+    /// Identifies a legacy event by its original address in the authenticated input.
+    pub fn identify_legacy(&mut self, data_digest: [u8; 32], page: usize) {
         if self.position.is_none() && self.origin.is_none() {
             use sha2::{Digest, Sha256};
 
@@ -433,6 +459,11 @@ impl PageEvent {
                 .chain_update((self.row as u64).to_be_bytes())
                 .finalize().into()));
         }
+    }
+
+    /// Marks a closed assertion while retaining its event identity.
+    pub fn redact(&mut self, data_digest: [u8; 32], page: usize) {
+        self.identify_legacy(data_digest, page);
         self.op = EventOp::Redacted;
     }
 

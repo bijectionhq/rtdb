@@ -5,7 +5,8 @@
 -- Unavailable workers are skipped, other errors are returned, and a domain with no workers builds locally.
 -- Compaction subsystem: job selection over Rust available_jobs and answer-preserving bitemporal merge.
 -- The rewrite identifies a legacy redaction without a position or origin by the authenticated input data digest and the original zero-based page and row ordinals.
--- A mixed-position merge refuses incompatible layouts.
+-- A mixed-position merge derives the same identity for every retained legacy event without a position or origin.
+-- Mixed outputs retain positioned events' coordinates and store an absent position and a present origin for legacy events.
 
 use "./history.allium" as history
 use "./catalog.allium" as catalog

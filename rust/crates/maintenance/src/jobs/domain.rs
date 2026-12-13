@@ -587,11 +587,20 @@ mod tests {
 
     #[tokio::test]
     async fn a_legacy_redaction_is_rewritten_without_throttling_the_database() -> Result<()> {
+        check_legacy_erasure_rewrite(false).await
+    }
+
+    #[tokio::test]
+    async fn a_mixed_layout_erasure_rewrite_publishes_and_the_database_stays_on_track() -> Result<()> {
+        check_legacy_erasure_rewrite(true).await
+    }
+
+    async fn check_legacy_erasure_rewrite(mixed: bool) -> Result<()> {
         use rtdb_blob::{BlobStore, ReadContext, key::ObjectKey};
         use rtdb_fold_persisted::{PartitionState, catalog::{CatalogEvent, TableCatalog, publish::Publication}};
         use rtdb_format::{
             batch::{EventBatch, build_event_batch},
-            event::{StoredEvent, StoredOperation},
+            event::{EventPositionLayout, StoredEvent, StoredOperation},
             ipc::{ArrowFile, pages::ARROW_FILE, write_file},
             metadata::MetadataBuilder,
             table_keys::TrieKey,
@@ -600,7 +609,7 @@ mod tests {
         use rtdb_value::{
             coord::{Lsn, SpaceId, Version}, id::Iid,
             object::{ObjectName, PhysicalObjectName, published_object_key}, ordered::StructFields,
-            time::{EventOrigin, Interval}, unit_digest::{UNITS, UnitDigest}, value::Value,
+            position::TxId, time::{EventOrigin, EventPosition, Interval}, unit_digest::{UNITS, UnitDigest}, value::Value,
         };
         use sha2::{Digest, Sha256};
 
@@ -623,8 +632,14 @@ mod tests {
             commit_position: 0, valid_time, recency: None,
             operation: StoredOperation::Put(StructFields::from([(UNITS.into(), units.clone())])),
         };
+        let open = |iid| StoredEvent {
+            operation: StoredOperation::Put(StructFields::from([(UNITS.into(), Value::list(vec![Value::Binary(b"open".to_vec())]))])),
+            ..row(iid)
+        };
+        let mut right_rows = vec![row(64), row(65)];
+        if mixed { right_rows.push(open(66)); }
         let pages = [build_event_batch(&[row(1)], Some(fields.clone()), None)?,
-            build_event_batch(&[row(64), row(65)], Some(fields), None)?];
+            build_event_batch(&right_rows, Some(fields.clone()), None)?];
         let mut metadata = MetadataBuilder::new(false, true, seed);
         let left = metadata.write_leaf(&pages[0])?;
         let right = metadata.write_leaf(&pages[1])?;
@@ -635,17 +650,35 @@ mod tests {
         let object = |name: ObjectName, stored: StoredUnit| publication::PhysicalObject {
             name: Some(name.into()), sha256: Some(stored.sha256.to_vec()), length: Some(stored.length), ..Default::default()
         };
-        let data = store.put_unit(&unit(name(1))?, &ARROW_FILE, write_file(&pages[0].schema(), &pages)?.into()).await?;
-        let meta = store.put_unit(&unit(name(2))?, &rtdb_seal::layout::FIXED, metadata.write()?.into()).await?;
-        let legacy = publication::File {
-            data: Some(object(name(1), data)), metadata: Some(object(name(2), meta)),
-            trie_key: Some(TrieKey::l0(Version(1))?.to_string()), ..Default::default()
+        let flush = async |catalog: BoundedCatalog, sequence: u64, tail: (Version, Version),
+            pages: &[arrow_array::RecordBatch], metadata: Vec<u8>| -> Result<(BoundedCatalog, [u8; 32])> {
+            let data = store.put_unit(&unit(name(sequence))?, &ARROW_FILE, write_file(pages[0].schema_ref(), pages)?.into()).await?;
+            let meta = store.put_unit(&unit(name(sequence + 1))?, &rtdb_seal::layout::FIXED, metadata.into()).await?;
+            let file = publication::File {
+                data: Some(object(name(sequence), data)), metadata: Some(object(name(sequence + 1), meta)),
+                trie_key: Some(TrieKey::l0(tail.1)?.to_string()), ..Default::default()
+            };
+            let record = PublishRecord::new(&Publication {
+                table_oid: entry.oid, base: Lsn(tail.1.0), inputs: Vec::new(), tail: Some(tail),
+                outputs: vec![ObjectRef::try_from(&file)?], drop_markers_below: None, absorbs_erase: None, horizon: None,
+            }, vec![file])?;
+            Ok((catalog.step(Version(tail.1.0 + 1), &CatalogEvent::Publish(record)).unwrap(), data.sha256))
         };
-        let flush = PublishRecord::new(&Publication {
-            table_oid: entry.oid, base: Lsn(1), inputs: Vec::new(), tail: Some((Version(0), Version(1))),
-            outputs: vec![ObjectRef::try_from(&legacy)?], drop_markers_below: None, absorbs_erase: None, horizon: None,
-        }, vec![legacy])?;
-        let catalog = catalog.step(Version(2), &CatalogEvent::Publish(flush)).unwrap();
+        let (mut catalog, legacy_digest) = flush(catalog, 1, (Version(0), Version(1)), &pages, metadata.write()?).await?;
+        let positioned = [
+            StoredEvent { position: Some(EventPosition { transaction: TxId(3), ordinal: 7 }), ..row(2) },
+            StoredEvent { position: Some(EventPosition { transaction: TxId(3), ordinal: 8 }),
+                origin: Some(EventOrigin([42; 32])), ..open(3) },
+        ];
+        let mut inputs = vec![name(1)];
+        if mixed {
+            let pages = [build_event_batch(&positioned, Some(fields), None)?];
+            let mut metadata = MetadataBuilder::new(false, true, seed);
+            metadata.write_leaf(&pages[0])?;
+            let (metadata, _) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS)?;
+            (catalog, _) = flush(catalog, 3, (Version(1), Version(3)), &pages, metadata.write()?).await?;
+            inputs.push(name(3));
+        }
         let purge = UnitPurge::new(policy());
         let witnessed = Some(Timestamp(4 * DAY));
         let closed = UnitDigest::of(b"closed");
@@ -653,7 +686,7 @@ mod tests {
         erased.close_units([closed.0], Timestamp(10 * DAY));
         let erased = Arc::new(erased);
         let hits = purge.scan(&catalog, &erased, &store, &memory, witnessed).await?;
-        assert_eq!(hits.len(), 1);
+        assert_eq!(hits.len(), inputs.len());
         let behind = ErasureBehindRegistry::default().of(database);
         for _ in 0..2 {
             assert_eq!(judge_standing(&behind, &hits, witnessed, purge.policy()), Some(ErasureStep::Held(ErasureStage::OnTrack)));
@@ -666,8 +699,8 @@ mod tests {
         assert!(job.purge_deadline().is_some());
         let compactor = SegmentCompactor::new(Arc::clone(&store), state, Arc::clone(&memory), MergeConfig::default())?;
         let rewrite = compactor.execute(&job, &CancellationToken::new()).await?;
-        assert_eq!(rewrite.publication().inputs, [name(1)]);
-        let catalog = catalog.step(Version(3), &CatalogEvent::Publish(rewrite)).unwrap();
+        assert_eq!(rewrite.publication().inputs, inputs);
+        let catalog = catalog.step(Version(catalog.at().0 + 1), &CatalogEvent::Publish(rewrite)).unwrap();
         let hits = purge.scan(&catalog, &erased, &store, &memory, witnessed).await?;
         assert!(hits.is_empty());
         assert_eq!(judge_standing(&behind, &hits, witnessed, purge.policy()), Some(ErasureStep::Held(ErasureStage::OnTrack)));
@@ -677,6 +710,8 @@ mod tests {
         let key = rtdb_fold_persisted::catalog::CatalogTrie::published(&output.descriptor)?.data_key(&entry.slug)?;
         let bytes = store.read(&key, None, &ReadContext::foreground()).await?;
         let mut file = ArrowFile::open(bytes.to_vec().into(), None)?;
+        assert_eq!(EventPositionLayout::from_schema(&file.schema()),
+            if mixed { EventPositionLayout::Mixed } else { EventPositionLayout::Unpositioned });
         let mut events = Vec::new();
         for page in 0..file.page_count() {
             let events_on_page = EventBatch::new(file.read_page(page)?)?;
@@ -684,13 +719,22 @@ mod tests {
                 events.push(events_on_page.read_event(row)?);
             }
         }
-        let expected = [(1, 0u64, 0u64), (64, 1, 0), (65, 1, 1)].map(|(iid, page, index)| StoredEvent {
-            origin: Some(EventOrigin(Sha256::digest([
-                b"rtdb/legacy-redaction-origin/v1".as_slice(), &data.sha256, &page.to_be_bytes(), &index.to_be_bytes(),
-            ].concat()).into())),
+        let origin = |page: u64, index: u64| Some(EventOrigin(Sha256::digest([
+            b"rtdb/legacy-redaction-origin/v1".as_slice(), &legacy_digest, &page.to_be_bytes(), &index.to_be_bytes(),
+        ].concat()).into()));
+        let mut expected = Vec::from([(1, 0, 0), (64, 1, 0), (65, 1, 1)].map(|(iid, page, index)| StoredEvent {
+            origin: origin(page, index),
             operation: StoredOperation::Redacted,
             ..row(iid)
-        });
+        }));
+        if mixed {
+            expected.extend([
+                StoredEvent { operation: StoredOperation::Redacted, ..positioned[0].clone() },
+                positioned[1].clone(),
+                StoredEvent { origin: origin(1, 2), ..open(66) },
+            ]);
+            expected.sort_by_key(|event| event.iid);
+        }
         assert_eq!(events, expected);
         Ok(())
     }

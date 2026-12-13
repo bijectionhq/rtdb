@@ -549,7 +549,7 @@ impl BlockPages<'_> {
         }).collect::<Result<Vec<_>>>()?;
         let fields = Some(self.table.column_types.as_ref().clone());
         let batch = if self.redacted_leg {
-            rtdb_format::batch::copy_compaction_batch(&events, fields, None, self.recency, true, &self.memory)?
+            rtdb_format::batch::copy_compaction_batch(&events, fields, None, self.recency, true, None, &self.memory)?
         } else {
             owned_event_batch(&events, fields, true, &self.memory)?
         };

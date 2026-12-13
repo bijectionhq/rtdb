@@ -18,7 +18,7 @@ use bytes::Bytes;
 use rtdb_value::calendar::CivilDate;
 use rtdb_columnar::{FundedBatch, from_field};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_format::{event::{EncodedEvent, PageEvent}, batch::{EventBatch, compacted_event_schema, copy_compaction_batch}, ipc::{ArrowFile, ArrowFileWriter, inspect_file_reserved}, metadata::MetadataFile};
+use rtdb_format::{event::{EncodedEvent, EventPositionLayout, PageEvent}, batch::{EventBatch, compacted_event_schema, copy_compaction_batch}, ipc::{ArrowFile, ArrowFileWriter, inspect_file_reserved}, metadata::MetadataFile};
 use rtdb_format::table_keys::TrieKey;
 use rtdb_fold_persisted::PartitionValue;
 use rtdb_fold_persisted::index::Maintained;
@@ -85,8 +85,8 @@ struct InputSegment {
 }
 
 impl InputSegment {
-    fn positioned(&self) -> bool {
-        self.data.reader.schema().index_of(rtdb_format::event::EVENT_POSITION_FIELD).is_ok()
+    fn position_layout(&self) -> EventPositionLayout {
+        EventPositionLayout::from_schema(&self.data.reader.schema())
     }
 }
 
@@ -151,7 +151,7 @@ struct OutputSchema {
     iid_encoding: Option<RunEndWidth>,
     recency: bool,
     include_origins: bool,
-    include_positions: bool,
+    positions: EventPositionLayout,
     redacted_leg: bool,
 }
 
@@ -163,7 +163,8 @@ impl OutputSchema {
             })
         });
         self.redacted_leg |= masks_closed_units;
-        self.include_origins |= masks_closed_units && !self.include_positions;
+        self.include_origins |= self.positions == EventPositionLayout::Mixed
+            || (masks_closed_units && self.positions == EventPositionLayout::Unpositioned);
         self
     }
 
@@ -189,7 +190,8 @@ impl OutputSchema {
     }
 
     fn batch<E: EncodedEvent>(&self, events: &[E], memory: &Arc<MemoryBudget>) -> Result<FundedBatch> {
-        let batch = copy_compaction_batch(events, self.put.as_deref().cloned(), self.iid_encoding, self.recency, self.redacted_leg, memory)?;
+        let batch = copy_compaction_batch(events, self.put.as_deref().cloned(), self.iid_encoding, self.recency,
+            self.redacted_leg, Some(self.positions), memory)?;
         if self.include_origins && batch.as_record_batch().column_by_name(rtdb_format::event::EVENT_ORIGIN_FIELD).is_none() {
             return rtdb_format::batch::append_origins(&batch, std::iter::repeat_n(None, events.len()), memory);
         }
@@ -199,7 +201,7 @@ impl OutputSchema {
         let schema = compacted_event_schema(self.put.as_deref().cloned(), self.iid_encoding, self.recency, self.redacted_leg)?;
         let mut fields = schema.fields().to_vec();
         if self.include_origins { fields.push(Arc::new(rtdb_format::event::event_origin_field())); }
-        if self.include_positions { fields.push(Arc::new(rtdb_format::event::event_position_field())); }
+        if let Some(position) = self.positions.field() { fields.push(Arc::new(position)); }
         Ok(Arc::new(arrow_schema::Schema::new(fields)))
     }
 }
@@ -594,10 +596,12 @@ impl SegmentCompactor {
         if inputs.iter().any(|input| input.data.reader.schema().index_of(rtdb_format::event::ENTITY_KEY_FIELD).is_ok()) {
             return Err(crate::invalid("Compaction input carries the retired owned event layout"));
         }
-        let include_positions = inputs.iter().any(InputSegment::positioned);
-        if include_positions && !inputs.iter().all(InputSegment::positioned) {
-            return Err(crate::invalid("Positioned history cannot mix with unpositioned primary pages"));
-        }
+        let mut layouts = inputs.iter().map(InputSegment::position_layout);
+        let positions = match layouts.next() {
+            Some(first) if layouts.all(|layout| layout == first) => first,
+            Some(_) => EventPositionLayout::Mixed,
+            None => EventPositionLayout::Unpositioned,
+        };
         let tasks = planner::plan(&metadata, &job.part)?;
         drop(metadata);
         let redacted_leg = inputs.iter().any(|input| {
@@ -614,7 +618,7 @@ impl SegmentCompactor {
         }
         let initial_recency = if job.recency_mode == RecencyMode::Partition { None } else { job.output.recency() };
         let initial_schema = OutputSchema {
-            put, iid_encoding: None, recency: false, include_origins, include_positions, redacted_leg,
+            put, iid_encoding: None, recency: false, include_origins, positions, redacted_leg,
         }.with_unit_redaction(job).with_recency_layout(initial_recency);
         let retain_multiple = job.recency_mode == RecencyMode::Preserve
             && (2..=RETAINED_MERGE_TASKS).contains(&tasks.len());
@@ -651,7 +655,7 @@ impl SegmentCompactor {
 
     fn masked_page(
         &self, job: &CompactionJob, input: &mut InputSegment, page: usize, path: &[u8],
-        charges: &mut Vec<Arc<MemoryReservation>>,
+        positions: EventPositionLayout, charges: &mut Vec<Arc<MemoryReservation>>,
     ) -> Result<Vec<PageEvent>> {
         let batch = read_page(&mut input.data.reader, page, &self.memory)?;
         let _decoded = self.memory.reserve(decoded_bound(batch.as_record_batch())?)?;
@@ -690,6 +694,11 @@ impl SegmentCompactor {
             }
             events.truncate(retained);
         }
+        if positions == EventPositionLayout::Mixed {
+            for event in &mut events {
+                event.identify_legacy(input.data_digest, page);
+            }
+        }
         charges.push(event_reservation(&self.memory, &events, 2)?);
         Ok(events)
     }
@@ -709,7 +718,7 @@ impl SegmentCompactor {
             let path = if job.part.len() > task.path.len() { &job.part } else { &task.path };
             for page in &task.pages {
                 let input = &mut inputs[page.segment];
-                let events = self.masked_page(job, input, page.page, path, &mut charges)?;
+                let events = self.masked_page(job, input, page.page, path, outputs[0].schema.positions, &mut charges)?;
                 pages.push((page.segment, events));
             }
             for (segment, events) in pages {
@@ -940,7 +949,7 @@ mod tests {
 
     #[test]
     fn layout_uses_recency_and_iid_runs_for_every_historical_partition() {
-        let plain = OutputSchema { put: None, iid_encoding: None, recency: false, include_origins: false, include_positions: false, redacted_leg: false };
+        let plain = OutputSchema { put: None, iid_encoding: None, recency: false, include_origins: false, positions: EventPositionLayout::Unpositioned, redacted_leg: false };
         let partition = CivilDate::from_ymd(1970, 1, 5).unwrap();
         let historical = plain.clone().with_recency_layout(Some(partition)).schema().unwrap();
         let current = plain.with_recency_layout(None).schema().unwrap();
@@ -989,7 +998,7 @@ mod tests {
             }],
             source_precedence: vec![0],
         };
-        let schema = OutputSchema { put: None, iid_encoding: None, recency: false, include_origins: false, include_positions: false, redacted_leg: false };
+        let schema = OutputSchema { put: None, iid_encoding: None, recency: false, include_origins: false, positions: EventPositionLayout::Unpositioned, redacted_leg: false };
         for (table, recency_mode) in [
             (TableRef::new("xt", "idempotency_receipts"), RecencyMode::Preserve),
             (TableRef::new("public", "docs"), RecencyMode::Partition),
@@ -1038,7 +1047,7 @@ mod tests {
             source_precedence: vec![0],
         };
         let schema = OutputSchema { put: None, iid_encoding: None, recency: false, include_origins: false,
-            include_positions: rows.iter().any(|row| row.position.is_some()), redacted_leg: false };
+            positions: EventPositionLayout::from_schema(batch.schema_ref()), redacted_leg: false };
         let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: ArrowFile::open(Arc::clone(&bytes), None)? };
         let mut inputs = [InputSegment { data, key: TrieKey::l0(Version(3))?, cap, owned: None, data_digest: [0; 32] }];
         let job = CompactionJob {
@@ -1113,7 +1122,7 @@ mod tests {
         let cancellation = CancellationToken::new();
         let schema = OutputSchema {
             put: Some(Arc::new(fields)), iid_encoding: None, recency: false,
-            include_origins: false, include_positions: true, redacted_leg: false,
+            include_origins: false, positions: EventPositionLayout::Positioned, redacted_leg: false,
         }.with_unit_redaction(&job);
         let mut initial = MergeOutput::pending(spill_region(u64::MAX), None, &[], schema);
         initial.start_spill(&memory, &cancellation)?;
@@ -1182,7 +1191,7 @@ mod tests {
             tasks: vec![planner::Task { path: Vec::new(), pages: vec![planner::Page { segment: 0, page: 0 }] }],
             source_precedence: vec![0],
         };
-        let schema = OutputSchema { put: Some(Arc::new(fields)), iid_encoding: None, recency: false, include_origins: false, include_positions: false, redacted_leg: false };
+        let schema = OutputSchema { put: Some(Arc::new(fields)), iid_encoding: None, recency: false, include_origins: false, positions: EventPositionLayout::Unpositioned, redacted_leg: false };
         let table = TableRef::new("public", "docs");
         let mut erased = LineageErasures::default();
         erased.erase_through(&table, Iid([1; 16]), EraseMark { time: Timestamp(10), version: 0, ordinal: u64::MAX });
@@ -1376,7 +1385,7 @@ mod tests {
         let spilled = read_page(&mut second.reader, 0, &memory)?;
         assert_eq!(batch.as_record_batch(), spilled.as_record_batch());
         let events = EventBatch::new(batch.as_record_batch().clone())?.page_events()?;
-        let output = copy_compaction_batch(&events, Some(fields), None, false, false, &memory)?;
+        let output = copy_compaction_batch(&events, Some(fields), None, false, false, None, &memory)?;
         drop((first, second, batch, spilled));
         assert!(spill.check_capacity(size as u64).is_ok());
         assert_eq!(retained.used_bytes(), size);
@@ -1727,7 +1736,7 @@ mod tests {
         let schema = OutputSchema {
             put: Some(Arc::new(fields)),
             iid_encoding: None, recency: false,
-            include_origins: true, include_positions: true, redacted_leg: false,
+            include_origins: true, positions: EventPositionLayout::Positioned, redacted_leg: false,
         };
         let rows = [
             StoredOperation::Put(StructFields::from([("text".into(), Value::Utf8("a".into())), ("number".into(), Value::F64(-0.0))])),
@@ -1802,7 +1811,7 @@ mod tests {
             let config = MergeConfig { page_size: if recency { 4 } else { 8 }, ..Default::default() };
             let schema = OutputSchema {
                 put: None, iid_encoding: Some(RunEndWidth::I32), recency,
-                include_origins: false, include_positions: false, redacted_leg: false,
+                include_origins: false, positions: EventPositionLayout::Unpositioned, redacted_leg: false,
             };
             assert!(schema.supports_retention());
             let mut retained = MergeOutput::pending(spill_region(u64::MAX), Some(date), &[1], schema.clone());
@@ -1867,7 +1876,7 @@ mod tests {
         let schema = OutputSchema {
             put: Some(Arc::new(StructFields::from([("blob".into(), LogicalType::Scalar(ScalarType::Binary))]))),
             iid_encoding: None, recency: false,
-            include_origins: false, include_positions: false, redacted_leg: false,
+            include_origins: false, positions: EventPositionLayout::Unpositioned, redacted_leg: false,
         };
         assert!(schema.supports_retention());
         for (count, bytes) in [(1, RETAINED_MERGE_BYTES + 1), (2, RETAINED_MERGE_BYTES / 2 + 1)] {
@@ -1901,7 +1910,7 @@ mod tests {
         let cancellation = CancellationToken::new();
         let schema = OutputSchema {
             put: None, iid_encoding: None, recency: false,
-            include_origins: false, include_positions: false, redacted_leg: false,
+            include_origins: false, positions: EventPositionLayout::Unpositioned, redacted_leg: false,
         };
         let events = [0, 64].map(|bucket| StoredEvent {
             iid: Iid([bucket; 16]), system_from: Timestamp(1), valid_time: Interval::ALL,
@@ -1934,7 +1943,7 @@ mod tests {
         let cancellation = CancellationToken::new();
         let schema = OutputSchema {
             put: None, iid_encoding: None, recency: false,
-            include_origins: false, include_positions: false, redacted_leg: false,
+            include_origins: false, positions: EventPositionLayout::Unpositioned, redacted_leg: false,
         };
         let events = [StoredEvent {
             iid: Iid([1; 16]), system_from: Timestamp(1), valid_time: Interval::ALL,
@@ -1990,7 +1999,7 @@ mod tests {
             operation: StoredOperation::Put(StructFields::from([("v".into(), value)])),
         }).collect::<Vec<_>>();
         let input = EventBatch::new(build_event_batch(&events, fields.clone(), None).unwrap()).unwrap();
-        let schema = OutputSchema { put: fields.clone().map(Arc::new), iid_encoding: None, recency: false, include_origins: false, include_positions: false, redacted_leg: false };
+        let schema = OutputSchema { put: fields.clone().map(Arc::new), iid_encoding: None, recency: false, include_origins: false, positions: EventPositionLayout::Unpositioned, redacted_leg: false };
         assert!(!schema.supports_retention());
         let mut spill = spill(schema, &memory);
         spill.write(&input.page_events().unwrap(), vec![], &config, &memory, &cancellation).unwrap();
@@ -2049,7 +2058,7 @@ mod tests {
                 },
             }
         }).collect::<Vec<_>>();
-        let output_schema = OutputSchema { put: fields.clone().map(Arc::new), iid_encoding: None, recency: false, include_origins: false, include_positions: false, redacted_leg: false };
+        let output_schema = OutputSchema { put: fields.clone().map(Arc::new), iid_encoding: None, recency: false, include_origins: false, positions: EventPositionLayout::Unpositioned, redacted_leg: false };
         let schema = output_schema.schema().unwrap();
         for (name, page_size) in [("split", 2), ("coalesce", 4)] {
             let directory = directory.path().join(name);

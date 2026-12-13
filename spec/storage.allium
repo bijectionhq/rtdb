@@ -135,6 +135,7 @@ entity PublicationReceipt {
 -- Every unit publisher supplies a pager explicitly.
 -- Arrow IPC data uses schema, dictionary, record-batch and footer boundaries.
 -- Live, flushed and compacted event pages share one operation layout and one encoding of assigned event positions.
+-- A mixed compaction file uses a nullable position field with the same encoding for assigned positions and requires an origin on each row with a null position.
 -- The event reader refuses pages with a standalone ordinal column.
 -- Event-page operation unions use delete, erase, then put when declared, then redacted when declared, in live, flushed and compacted pages.
 -- A malformed Arrow IPC file is refused before publication.

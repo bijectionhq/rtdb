@@ -35,6 +35,12 @@ The never-placed Arrow event validation changed in `acd189d5459d5be0bc0655a59c9d
 A redacted row requires a nonempty valid slice and a position or authenticated origin.
 The legacy redaction origin is SHA-256 over the ASCII domain `rtdb/legacy-redaction-origin/v1`, the descriptor's 32-byte input data SHA-256 and the zero-based input page and row ordinals as big-endian unsigned 64-bit integers.
 The rewrite writes the result in the existing nullable event-origin column.
+A merge with positioned and pre-R70 input layouts uses the same derivation for every retained legacy row that lacks an origin.
+The mixed output stores both identity columns and makes `_event_position` nullable across every page of the file.
+A null position requires an event origin and decodes as an absent position, with the original legacy ordering semantics.
+Positioned rows retain their positions and any existing origin.
+Later compactions recognize mixed files by the position field's nullability and retain their existing identities.
+Readers predating mixed layouts refuse the nullable position field, so readers must support the mixed layout before workers publish it.
 The retired `rtdb.error.v1.ErrorKind.ERROR_KIND_INCORRECT_UNIDENTIFIED_REDACTION` name and number 172 are reserved.
 A positioned redaction can omit the entity key and origin columns.
 Binaries from before the change reject files with those newly admitted redactions on follower reads, rollback, restore and worker reads.
