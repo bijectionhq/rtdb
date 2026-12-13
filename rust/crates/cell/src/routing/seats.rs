@@ -124,7 +124,8 @@ mod tests {
 
     use rtdb_effects::system::SystemEffects;
     use rtdb_fold_persisted::history::PlacedRange;
-    use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+    use rtdb_format::log_record::shard::PlaceRange;
+    use rtdb_shard::record_fixtures;
     use rtdb_store::register::Cell;
     use uuid::Uuid;
 
@@ -160,10 +161,9 @@ mod tests {
     async fn a_wrong_hint_redirects_once_using_the_returned_placement() {
         let (router, seats, pool, database) = routed().await;
         let place = rtdb_value::cell::Cell::in_place(rtdb_value::id::Place::At(15u32.to_be_bytes()), 0);
-        let placement = ShardPlacement::default().fold_record(&ShardRecord::Place {
-            places: vec![PlaceRange::Prefixes { start: 10u32.to_be_bytes(), end: Some(20u32.to_be_bytes()) }],
-            shard: ShardId(1), epoch: 2, seat: Some("current".to_owned()),
-        }, 1).unwrap();
+        let placement = record_fixtures::place(&ShardPlacement::default(), 1, ShardId(1), vec![
+            PlaceRange::Prefixes { start: 10u32.to_be_bytes(), end: Some(20u32.to_be_bytes()) },
+        ], 2, Some("current"));
         let mut attempts = Vec::new();
         let result = router.forward_by_hint(&seats, pool.as_str(), database.0.into(), place, |route| {
             assert_eq!(route.pool, pool);
@@ -181,13 +181,9 @@ mod tests {
         use rtdb_value::{cell::Cell, id::Place};
         let place = Place::At(15u32.to_be_bytes());
         let half = 15u64 << 32 | 0x8000_0000;
-        let placed = |shard: u32, node: &str, start: u64, end: u64| ShardRecord::Place {
-            places: vec![PlaceRange::Cells { start: start.to_be_bytes(), end: Some(end.to_be_bytes()) }],
-            shard: ShardId(shard), epoch: 1, seat: Some(node.to_owned()),
-        };
-        let placement = ShardPlacement::default()
-            .fold_record(&placed(1, "node-a", 15 << 32, half), 1).unwrap()
-            .fold_record(&placed(2, "node-b", half, 16 << 32), 2).unwrap();
+        let range = |start: u64, end: u64| vec![PlaceRange::Cells { start: start.to_be_bytes(), end: Some(end.to_be_bytes()) }];
+        let lower = record_fixtures::place(&ShardPlacement::default(), 1, ShardId(1), range(15 << 32, half), 1, Some("node-a"));
+        let placement = record_fixtures::place(&lower, 2, ShardId(2), range(half, 16 << 32), 1, Some("node-b"));
         assert!(placement.is_split(place));
         let seat = ForwardedSeat { shard: ShardId(1), seat_epoch: 1 };
         let node = NodeId::new("node-a");

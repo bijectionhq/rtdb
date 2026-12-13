@@ -207,7 +207,8 @@ impl Routes {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+    use rtdb_format::log_record::shard::PlaceRange;
+    use rtdb_shard::record_fixtures;
     use rtdb_store::register::RegisterStore;
 
     use super::*;
@@ -234,15 +235,14 @@ mod tests {
     #[test]
     fn hints_compare_as_coalesced_ranges_and_a_givers_superset_hint_matches_until_its_place_folds() {
         let newer = hint(1, "node-b", 2);
-        let placed = |range: PlaceRange| ShardPlacement::default().fold_record(&ShardRecord::Place {
-            places: vec![range], shard: newer.shard, seat: Some(newer.node.to_string()), epoch: newer.seat_epoch,
-        }, 1).unwrap();
+        let placed = |range: PlaceRange| record_fixtures::place(
+            &ShardPlacement::default(), 1, newer.shard, vec![range], newer.seat_epoch, Some(&newer.node.to_string()),
+        );
         // The hint names prefixes [10, 20); the placement holds the same cells written as two adjacent cell ranges.
-        let split = placed(PlaceRange::Cells { start: (10u64 << 32).to_be_bytes(), end: Some((15u64 << 32 | 7).to_be_bytes()) })
-            .fold_record(&ShardRecord::Place {
-                places: vec![PlaceRange::Cells { start: (15u64 << 32 | 7).to_be_bytes(), end: Some((20u64 << 32).to_be_bytes()) }],
-                shard: newer.shard, seat: None, epoch: newer.seat_epoch,
-            }, 2).unwrap();
+        let lower = placed(PlaceRange::Cells { start: (10u64 << 32).to_be_bytes(), end: Some((15u64 << 32 | 7).to_be_bytes()) });
+        let split = record_fixtures::place(&lower, 2, newer.shard, vec![
+            PlaceRange::Cells { start: (15u64 << 32 | 7).to_be_bytes(), end: Some((20u64 << 32).to_be_bytes()) },
+        ], newer.seat_epoch, None);
         assert!(newer.matches_placement(&split), "the same cells under another spelling still match");
         // The giver's hint, recorded before the Place that gives away the upper half, still names every cell it holds.
         let giver = placed(PlaceRange::Cells { start: (10u64 << 32).to_be_bytes(), end: Some((14u64 << 32).to_be_bytes()) });
@@ -284,10 +284,9 @@ mod tests {
         assert_eq!(routes.seat_hints_in_pool(&pool).await.unwrap(), [orphan.clone()]);
         let newer = hint(1, "node-b", 2);
         routes.record_seat_hint(&pool, &newer).await.unwrap();
-        let placement = placement.fold_record(&ShardRecord::Place {
-            places: vec![PlaceRange::Prefixes { start: 10u32.to_be_bytes(), end: Some(20u32.to_be_bytes()) }],
-            shard: newer.shard, seat: Some(newer.node.to_string()), epoch: newer.seat_epoch,
-        }, 1).unwrap();
+        let placement = record_fixtures::place(&placement, 1, newer.shard, vec![
+            PlaceRange::Prefixes { start: 10u32.to_be_bytes(), end: Some(20u32.to_be_bytes()) },
+        ], newer.seat_epoch, Some(&newer.node.to_string()));
         assert!(!orphan.matches_placement(&placement));
         assert!(newer.matches_placement(&placement));
         let unrelated = SeatHint { places: vec![PlacedRange::Prefixes { start: 20, end: None }], ..newer.clone() };

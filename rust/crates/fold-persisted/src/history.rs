@@ -1670,30 +1670,6 @@ mod tests {
     }
 
     #[test]
-    fn a_db_head_restores_the_installed_placement_and_refuses_it_in_the_base_fold() {
-        use rtdb_format::log_record::shard::{PlaceRange, ShardId, ShardRecord};
-        let inventory = crate::catalog::roots::host_inventory();
-        let head = DbHead::new(TimedCut { basis: Cut::new([1; 16], 0), system_time: Timestamp(10) }, HostRegisters::default()).unwrap();
-        let place = ShardRecord::Place {
-            places: vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: None }], shard: ShardId(1), epoch: 1, seat: None,
-        };
-        let refused = head.fold_frame(Cut::new([1; 16], 1), None, None, &Entry::default(), &Record::Shard(place.clone()), &inventory).unwrap_err();
-        assert_eq!(refused.code, rtdb_format::errors::RECORD_EXTENSION_UNSUPPORTED);
-        let placed = head.fold(Cut::new([1; 16], 1), None, None, &Entry::default(), &inventory).unwrap()
-            .fold_shard_record(&place, 1).unwrap();
-        assert_eq!(placed.rest().1.version(), 1);
-        assert_eq!(placed.rest().1.owner(rtdb_value::cell::Cell::in_place(rtdb_value::id::Place::At([0x50, 0, 0, 0]), 9)).shard, ShardId(1));
-        let beacon = placed.fold_frame(Cut::new([1; 16], 2), None, None, &Entry::default(), &Record::Beacon, &inventory).unwrap();
-        assert_eq!(beacon.rest().1, placed.rest().1);
-        let restored = DbHead::restore(&beacon.snapshots().unwrap(), &inventory).unwrap();
-        assert_eq!(restored.rest(), beacon.rest());
-        let stale = ShardRecord::Place { places: vec![], shard: ShardId(1), epoch: 0, seat: None };
-        assert_eq!(beacon.fold_shard_record(&stale, 3).unwrap_err().code.name,
-            PLACEMENT_INVALID);
-        assert_eq!(beacon.index().cut().basis, Cut::new([1; 16], 2), "a refused frame leaves the head standing");
-    }
-
-    #[test]
     fn a_raised_floor_folds_as_a_control_section_survives_the_register_snapshot_and_never_falls() {
         let raise = |position, time| control_section(&HistoryFloorRaised { position: rtdb_value::coord::Version(position), time });
         assert!(IndexHead::is_control(HistoryFloorRaised::NAME));
@@ -1702,30 +1678,6 @@ mod tests {
         assert_eq!(head.fold_control(&raise(4, 60), 8).unwrap_err().code.name, crate::errors::HISTORY_FLOOR_LOWERED.name);
         let restored = DbHead::restore(&head.snapshots().unwrap(), &crate::catalog::roots::host_inventory()).unwrap();
         assert_eq!(restored.raised_floor(), head.raised_floor(), "a root image carries the raised floor");
-    }
-
-    /// R79 §3.1, CR6: a raised history floor prunes the Mark fold's trail leaves below the leaf in force at the floor, keeping
-    /// every hash so the trail's root is unchanged; a database never placed holds no fold and is unchanged.
-    #[test]
-    fn a_raised_floor_prunes_the_mark_fold_trail_and_keeps_its_root() {
-        use rtdb_format::log_record::shard::{PlaceRange, ShardId, ShardRecord};
-
-        let raise = |position, time| control_section(&HistoryFloorRaised { position: rtdb_value::coord::Version(position), time });
-        let never = DbHead::genesis([1; 16]);
-        assert_eq!(never.fold_control(&raise(5, 50), 7).unwrap().shard_placement(), never.shard_placement(), "N = 1: no fold to prune");
-
-        let place = |start: u32, epoch| ShardRecord::Place {
-            places: vec![PlaceRange::Prefixes { start: start.to_be_bytes(), end: Some((start + 1).to_be_bytes()) }],
-            shard: ShardId(1), epoch, seat: None,
-        };
-        let placed = never.fold_shard_record(&place(5, 1), 10).unwrap().fold_shard_record(&place(5, 2), 20).unwrap()
-            .fold_shard_record(&place(6, 2), 30).unwrap();
-        let before = placed.shard_placement();
-        assert_eq!(before.mark_fold_state().trail().len(), 3);
-        let pruned = placed.fold_control(&raise(25, 50), 31).unwrap();
-        let after = pruned.shard_placement();
-        assert_eq!(after.mark_fold_state().trail().keys().copied().collect::<Vec<_>>(), [1, 2], "the leaf in force at the floor stays");
-        assert_eq!(after.trail_root(), before.trail_root(), "pruning drops leaves, never hashes");
     }
 
     #[test]

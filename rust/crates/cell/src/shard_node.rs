@@ -586,11 +586,10 @@ mod tests {
     }
 
     fn placed_on(node: &str, epoch: u64) -> ShardPlacement {
-        use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
-        ShardPlacement::default().fold_record(&ShardRecord::Place {
-            places: vec![PlaceRange::Prefixes { start: 5u32.to_be_bytes(), end: None }],
-            shard: ShardId(1), epoch, seat: Some(node.to_owned()),
-        }, 1).unwrap()
+        use rtdb_format::log_record::shard::PlaceRange;
+        rtdb_shard::record_fixtures::place(&ShardPlacement::default(), 1, ShardId(1), vec![
+            PlaceRange::Prefixes { start: 5u32.to_be_bytes(), end: None },
+        ], epoch, Some(node))
     }
 
     #[tokio::test]

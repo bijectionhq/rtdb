@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 use rtdb_shard_api::admin::{PrefixRange, ShardSplit};
 use rtdb_cell::peer::Verdict;
 use rtdb_database::DatabaseHandle;
-use rtdb_format::log_record::shard::{PlaceRange, ShardId, ShardRecord};
+use rtdb_format::log_record::shard::{PlaceRange, ShardId};
 use rtdb_fold_persisted::{history::ShardPlacement, row_deadlines::{RowDeadlineIndex, RowSelector}};
 use rtdb_history::row_deadline::{RowAddress, RowRange, Slot};
 use rtdb_log::deadline::{RowDeadlineHead, RowDeadlineRoots};
@@ -349,13 +349,9 @@ async fn d_prime_reads_an_unadopted_cells_deadline_from_the_givers_listing() {
     let at = cut.basis.version();
     let cell_of = rtdb_tx::typed::placer::declared_cell(&home, &row.table, &row.row_key);
     let RowCell::At(cell) = cell_of else { panic!("the duty is placed") };
-    let placement = ShardPlacement::default()
-        .fold_record(&ShardRecord::Prepare { shard: ShardId(1), database: receiver, capacity: 16 }, 1).unwrap()
-        .fold_record(&ShardRecord::Stream { shard: ShardId(1), database: receiver }, 2).unwrap()
-        .fold_record(&ShardRecord::Place {
-            places: vec![PlaceRange::Cells { start: cell.to_be_bytes(), end: cell.checked_add(1).map(u64::to_be_bytes) }],
-            shard: ShardId(1), epoch: 1, seat: None,
-        }, at.0).unwrap();
+    use rtdb_shard::record_fixtures::{place, separate_stream};
+    let registered = separate_stream(&ShardPlacement::default(), 1, 2, ShardId(1), receiver, 16);
+    let placement = place(&registered, at.0, ShardId(1), vec![PlaceRange::Cells { start: cell.to_be_bytes(), end: cell.checked_add(1).map(u64::to_be_bytes) }], 1, None);
     assert_eq!(placement.owner_at(cell_of, at.0).unwrap().shard, ShardId(1));
     assert!(!placement.adopted(ShardId(1), at.0));
 

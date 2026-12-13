@@ -235,7 +235,9 @@ mod tests {
     #[test]
     fn an_update_moving_a_row_to_another_shard_s_place_spans_shards_and_within_one_shard_does_not() {
         // Shard 1 owns prefixes `[0x40, 0x80)`, home the rest.
-        let placement = rtdb_database::read_capture::single_shard_placement(&[PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1));
+        let placement = rtdb_shard::record_fixtures::place(&Default::default(), 1, ShardId(1), vec![
+            PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) },
+        ], 1, None);
         let head = CapturedHead::empty_in_memory([1; 16]);
         let meta = head.state().meta.with_shard_placement(placement.clone());
         let head = CapturedHead::from(head.state().clone().with_meta(std::sync::Arc::new(meta)));

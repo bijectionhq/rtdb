@@ -49,6 +49,8 @@ mod write {
 }
 #[cfg(test)]
 mod test_support;
+#[doc(hidden)]
+pub mod record_fixtures;
 
 use std::sync::Arc;
 

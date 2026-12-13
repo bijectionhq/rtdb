@@ -5462,6 +5462,7 @@ dependencies = [
  "rtdb-query-operators",
  "rtdb-query-scan",
  "rtdb-seal",
+ "rtdb-shard",
  "rtdb-sql",
  "rtdb-tx",
  "rtdb-unit-store",

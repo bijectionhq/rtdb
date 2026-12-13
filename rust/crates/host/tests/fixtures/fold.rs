@@ -9,12 +9,11 @@ use {rtdb_value::coord::SpaceId, rtdb_budget::memory::MemoryBudget};
 use rtdb_database::{read_capture::CapturedHead, read_files::DatabaseFiles};
 use rtdb_value::object::published_object_key;
 use {
-    rtdb_fold_persisted::{HeadState, PartitionState, catalog::{BoundedCatalog, CatalogEvent, PageCache, TableCatalog}, history::{Restore, ShardPlacement, DbHead}, live::{IndexBatch, LiveIndex, StagedWrite, TableWrite, TransactionBuffer}, read::{DatabaseCapture, Read}},
+    rtdb_fold_persisted::{HeadState, PartitionState, catalog::{BoundedCatalog, CatalogEvent, PageCache, TableCatalog}, history::{Restore, DbHead}, live::{IndexBatch, LiveIndex, StagedWrite, TableWrite, TransactionBuffer}, read::{DatabaseCapture, Read}},
     rtdb_value::labels::Visibility,
 };
 use rtdb_format::{
     event::{StoredEvent, StoredOperation},
-    log_record::shard::{PlaceRange, ShardId, ShardRecord},
     trie::TrieConfig,
 };
 use rtdb_query::DatabaseSnapshot;
@@ -60,12 +59,6 @@ pub fn empty_capture(database: [u8; 16]) -> DatabaseCapture {
     let head = empty_fold(database, &store);
     let read = rtdb_fold_persisted::read::read(&head, None, head.cut()).unwrap();
     DatabaseCapture::from_read(read, Arc::new(BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic()))).unwrap()
-}
-
-/// The placement in which shard `shard` owns `ranges` and home the rest, as one placement record at version 1 sets it.
-pub fn placement(ranges: &[PlaceRange], shard: ShardId) -> ShardPlacement {
-    let place = ShardRecord::Place { places: ranges.to_vec(), shard, epoch: 1, seat: None };
-    DbHead::genesis([1; 16]).fold_shard_record(&place, 1).unwrap().shard_placement().clone()
 }
 
 /// An in-memory database of committed writes with no store behind it, for statement tests that need rows.

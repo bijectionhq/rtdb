@@ -273,18 +273,6 @@ fn empty_fold(database: [u8; 16], store: &Arc<UnitStore>) -> HeadState {
     )
 }
 
-/// The placement in which `shard` owns `ranges` and home the rest, as one placement record at version 1 sets it.
-pub fn single_shard_placement(
-    ranges: &[rtdb_format::log_record::shard::PlaceRange],
-    shard: ShardId,
-) -> ShardPlacement {
-    rtdb_fold_persisted::history::DbHead::genesis([1; 16])
-        .fold_shard_record(&rtdb_format::log_record::shard::ShardRecord::Place { places: ranges.to_vec(), shard, epoch: 1, seat: None }, 1)
-        .unwrap()
-        .shard_placement()
-        .clone()
-}
-
 impl EraseBasis for CapturedHead {
     fn erase_position(&self) -> u64 {
         self.0.erase_position()

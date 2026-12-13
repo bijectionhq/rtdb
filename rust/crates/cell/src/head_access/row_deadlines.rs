@@ -913,7 +913,8 @@ async fn row_is_visible(
 
 #[cfg(test)]
 mod tests {
-    use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+    use rtdb_format::log_record::shard::PlaceRange;
+    use rtdb_shard::record_fixtures::{place, separate_stream};
     use rtdb_value::id::Place;
 
     use super::*;
@@ -923,18 +924,10 @@ mod tests {
 
     /// Shard 1, whose stream lives in its own database `OWN`, owns the prefixes `[0x40, 0x80)`.
     fn placement() -> ShardPlacement {
-        let mut placement = ShardPlacement::default();
-        for (at, record) in [
-            (1, ShardRecord::Prepare { shard: ShardId(1), database: OWN, capacity: 16 }),
-            (2, ShardRecord::Stream { shard: ShardId(1), database: OWN }),
-            (3, ShardRecord::Place {
-                places: vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }],
-                shard: ShardId(1), epoch: 1, seat: None,
-            }),
-        ] {
-            placement = placement.fold_record(&record, at).unwrap();
-        }
-        placement
+        let registered = separate_stream(&ShardPlacement::default(), 1, 2, ShardId(1), OWN, 16);
+        place(&registered, 3, ShardId(1), vec![
+            PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) },
+        ], 1, None)
     }
 
     fn roots(fired: u8) -> RowDeadlineRoots { RowDeadlineRoots { slots: None, fired: Some([fired; 32]) } }
@@ -950,11 +943,9 @@ mod tests {
 
         // A merge gives the places back: the shard owns none, and its database is read no more (its giver's stale copy is
         // never read as the owner's).
-        let merged = placement
-            .fold_record(&ShardRecord::Place {
-                places: vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }],
-                shard: ShardId::HOME, epoch: 0, seat: None,
-            }, 4).unwrap();
+        let merged = place(&placement, 4, ShardId::HOME, vec![
+            PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) },
+        ], 0, None);
         assert!(shard_databases(&merged).is_empty());
         assert_eq!(owner_at_cell(&merged, HOME, rtdb_value::cell::Cell::in_place(Place::At([0x50, 0, 0, 0]), 0)), (ShardId::HOME, Db(HOME)));
     }

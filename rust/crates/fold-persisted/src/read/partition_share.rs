@@ -69,52 +69,12 @@ impl PartitionShare {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_format::log_record::shard::PlaceRange;
-
-    use crate::history::DbHead;
-
     use super::*;
-
-    fn placement() -> ShardPlacement {
-        let meta = DbHead::genesis([1; 16]);
-        let place = |start, end, shard| rtdb_format::log_record::shard::ShardRecord::Place {
-            places: vec![PlaceRange::Prefixes { start, end: Some(end) }], shard: ShardId(shard), epoch: 1, seat: None,
-        };
-        let meta = meta.fold_shard_record(&place([0x40, 0, 0, 0], [0x80, 0, 0, 0], 1), 1).unwrap();
-        let meta = meta.fold_shard_record(&place([0x80, 0, 0, 0], [0xc0, 0, 0, 0], 2), 2).unwrap();
-        meta.shard_placement().clone()
-    }
 
     fn iid(prefix: [u8; 4], fill: u8) -> Iid {
         let mut bytes = [fill; 16];
         bytes[..4].copy_from_slice(&prefix);
         Iid(bytes)
-    }
-
-    #[test]
-    fn each_shard_s_partitions_serve_only_the_rows_it_owns() {
-        let placement = placement();
-        let placed = |start: [u8; 4], end: [u8; 4]| PartitionShare::Shard { placed: Some((iid(start, 0), iid(end, 0xff))), home: false };
-        assert_eq!(PartitionShare::shares_at(ShardId(1), &placement, 2).unwrap(), vec![placed([0x40, 0, 0, 0], [0x7f, 0xff, 0xff, 0xff])]);
-        assert_eq!(PartitionShare::shares_at(ShardId::HOME, &placement, 2).unwrap(), vec![
-            placed([0, 0, 0, 0], [0x3f, 0xff, 0xff, 0xff]),
-            placed([0xc0, 0, 0, 0], [0xff, 0xff, 0xff, 0xff]),
-            PartitionShare::Shard { placed: None, home: true },
-        ], "home owns every prefix no other shard's range covers, and every table placed at Home");
-        assert_eq!(PartitionShare::shares_at(ShardId::HOME, &ShardPlacement::default(), 0).unwrap(), vec![PartitionShare::Whole],
-            "home alone is read whole");
-    }
-
-    #[test]
-    fn partition_shares_follow_the_cut_across_a_placement_change() {
-        let placement = placement();
-        let share = PartitionShare::cells(0x8000_0000 << 32, 0xc000_0000 << 32);
-        assert!(PartitionShare::shares_at(ShardId(2), &placement, 1).unwrap().is_empty());
-        assert!(PartitionShare::shares_at(ShardId::HOME, &placement, 1).unwrap()
-            .contains(&PartitionShare::cells(0x8000_0000 << 32, TOP)));
-        assert_eq!(PartitionShare::shares_at(ShardId(2), &placement, 2).unwrap(), [share]);
-        assert!(PartitionShare::shares_at(ShardId::HOME, &placement, 2).unwrap()
-            .contains(&PartitionShare::cells(0xc000_0000 << 32, TOP)));
     }
 
     #[test]

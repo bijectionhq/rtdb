@@ -1632,17 +1632,14 @@ mod tests {
 
     #[test]
     fn a_named_change_window_qualifies_the_receiver_at_the_handoff_or_from_carried_history() {
-        use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+        use rtdb_format::log_record::shard::PlaceRange;
+        use rtdb_shard::record_fixtures::place;
 
-        let move_prefix = |start: u8, end: u8, owner: ShardId| ShardRecord::Place {
-            places: vec![PlaceRange::Prefixes { start: [start, 0, 0, 0], end: Some([end, 0, 0, 0]) }],
-            shard: owner, epoch: 1, seat: None,
-        };
+        let prefix = |start: u8, end: u8| vec![PlaceRange::Prefixes { start: [start, 0, 0, 0], end: Some([end, 0, 0, 0]) }];
         let (giver, receiver) = (ShardId(1), ShardId(2));
-        let placement = ShardPlacement::default()
-            .fold_record(&move_prefix(0x10, 0x20, giver), 5).unwrap()
-            .fold_record(&move_prefix(0x20, 0x30, receiver), 7).unwrap()
-            .fold_record(&move_prefix(0x10, 0x20, receiver), 11).unwrap();
+        let placed = place(&ShardPlacement::default(), 5, giver, prefix(0x10, 0x20), 1, None);
+        let placed = place(&placed, 7, receiver, prefix(0x20, 0x30), 1, None);
+        let placement = place(&placed, 11, receiver, prefix(0x10, 0x20), 1, None);
         let places = [Place::At([0x15, 0, 0, 0])];
         let starts = |read| change_window_owner_starts(&placement, &places, &read, 6).unwrap();
         assert_eq!(starts(BTreeSet::from([giver, receiver])),
@@ -1654,15 +1651,13 @@ mod tests {
     #[test]
     fn historical_address_scan_keeps_the_giver_and_resumes_at_the_original_receipt() {
         use rtdb_fold_persisted::{history::DbHead, sections::RowAddress};
-        use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+        use rtdb_format::log_record::shard::PlaceRange;
+        use rtdb_shard::record_fixtures::place;
         use rtdb_value::{cell::Cell, coord::TimedCut};
 
         let moved = PlaceRange::Cells { start: 5u64.to_be_bytes(), end: Some(6u64.to_be_bytes()) };
-        let placement = ShardPlacement::default().fold_record(&ShardRecord::Place {
-            places: vec![moved.clone()], shard: ShardId(1), epoch: 1, seat: None,
-        }, 12).unwrap().fold_record(&ShardRecord::Place {
-            places: vec![moved], shard: ShardId(2), epoch: 1, seat: None,
-        }, 20).unwrap();
+        let giver_placement = place(&ShardPlacement::default(), 12, ShardId(1), vec![moved.clone()], 1, None);
+        let placement = place(&giver_placement, 20, ShardId(2), vec![moved], 1, None);
         let table = TableRef::new("public", "notes");
         let row = || RowAddress { table: table.clone(), cell: Cell::At(5), owner: 1, governed: true };
         let record = |keys: &[u8]| RowAddresses::from_writer(
@@ -1746,7 +1741,8 @@ mod tests {
     /// to shard 1 at version 4 and back to home at 5, with no stream of its own named.
     #[test]
     fn a_sealed_history_is_read_from_home_only_once_every_owner_merged_back() {
-        use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+        use rtdb_format::log_record::shard::PlaceRange;
+        use rtdb_shard::record_fixtures::place;
 
         let empty = CapturedHead::empty_in_memory([1; 16]);
         let under = |placement: ShardPlacement| {
@@ -1754,17 +1750,14 @@ mod tests {
             let meta = state.meta.with_shard_placement(placement);
             CapturedHead::from(state.with_meta(Arc::new(meta)))
         };
-        let place = |shard: ShardId, epoch: u64| ShardRecord::Place {
-            places: vec![PlaceRange::Prefixes { start: 0x4000_0000u32.to_be_bytes(), end: Some(0x8000_0000u32.to_be_bytes()) }],
-            shard, epoch, seat: None,
-        };
+        let ranges = || vec![PlaceRange::Prefixes { start: 0x4000_0000u32.to_be_bytes(), end: Some(0x8000_0000u32.to_be_bytes()) }];
         assert!(certify_home_history(&under(ShardPlacement::default())).is_ok(), "one shard: home holds everything");
 
-        let placed = ShardPlacement::default().fold_record(&place(ShardId(1), 1), 4).unwrap();
+        let placed = place(&ShardPlacement::default(), 4, ShardId(1), ranges(), 1, None);
         let refused = certify_home_history(&under(placed.clone())).expect_err("shard 1 still owns a range");
         assert_eq!(refused.code, crate::errors::BASIS_UNRETAINED);
 
-        let merged = placed.fold_record(&place(ShardId::HOME, 0), 5).unwrap();
+        let merged = place(&placed, 5, ShardId::HOME, ranges(), 0, None);
         assert!(!merged.is_absent(), "the placement trail remains");
         assert!(certify_home_history(&under(merged)).is_ok(), "a trail merged back into home is home's history");
     }
