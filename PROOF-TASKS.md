@@ -6097,3 +6097,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: the raw checkpoint leaf opens to the same placed evidence, Merkle domain and byte encoding, and epoch ordering survives reopen.
 - maps-to: R79 §3.2 S1 and S2
 - mutation-controls: index a barred epoch, retain an entry superseded at its base and alter the segment-domain digest
+
+
+## Head register H10 restore hook
+
+- status: todo
+- files: rust/crates/fold-persisted/src/history/restore.rs, rust/crates/shard/src/head_extension.rs, rust/crates/tx/src/replay.rs
+- obligation: compose the base lineage rewind and reservation fence with the shard incarnation under the same authenticated marker on live and replay paths.
+- maps-to: SHARD-v2 R60 §3, R79 §6 and seam decision 17 Q2
+- mutation-controls: omit either shard or journal effect, replace the lease bound with zero, or use the logical version for the Home log position

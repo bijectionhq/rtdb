@@ -109,18 +109,7 @@ impl DbHead {
         index.row_addresses.rewind(rtdb_value::coord::Version(position));
         index.staging = super::StagingRoot::EMPTY;
         index.fence_floors.0.reset_confirmations();
-        // SHARD-v2 R60 §3: a placed database's reservation book is fenced at the restore itself; at N = 1 nothing changes.
-        next.fold_restore_fence(at, position, Some(cap.0));
         Ok(next)
-    }
-
-    /// This fold once the replay that folded the `Restored` marker at version `marker` names the marker's home log position
-    /// `position` (R79 §6): the Mark fold's incarnation id, as the marker's header commits to it
-    /// ([`rtdb_history::mark_fold::Incarnation::of_restored`]). A database never placed keeps no fold, and is unchanged.
-    pub fn restored_at_position(&self, marker: u64, position: u64) -> Self {
-        let mut next = self.clone();
-        next.rest.1 = next.rest.1.restored_at_position(marker, position);
-        next
     }
 
     /// This fold's global replica restored by home's `restore` (SHARD-v1 §8 "Restore", V6): the definitions go back to
@@ -133,7 +122,6 @@ impl DbHead {
     /// `(position, at)` reads as undone here as on home ([`DbHead::check_not_undone`]), and the shard's next restore
     /// names it as its predecessor.
     pub fn restored_global_replica(&self, restore: RestoreRecord) -> Result<Self> {
-        let (cap, position, at) = (restore.cap, restore.position, restore.at);
         let mut restored = self.clone();
         let changed = rtdb_value::coord::Cut::new(self.index.cut.basis.database_id(), restore.at);
         let index = restored.index_mut();
@@ -147,8 +135,6 @@ impl DbHead {
         index.staging = super::StagingRoot::EMPTY;
         index.fence_floors.0.reset_confirmations();
         index.lineage.record_restore(restore);
-        // Every owner's reservation register folds home's restore fence as home's does (SHARD-v2 R60 §3).
-        restored.fold_restore_fence(at, position, Some(cap.0));
         Ok(restored)
     }
 }

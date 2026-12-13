@@ -7532,15 +7532,12 @@ class ShellTests(unittest.TestCase):
         replica = "a replica restore records home's mark with the same eviction and kept name, and keeps the fork caps and pins"
         home = "home's restore records its mark, evicts past MAX_RESTORES with the kept name, and names the kept fork"
         push = "self.restores.push(Restore { position, cap, at, through, root, kept: kept.as_ref().map(|kept| kept.child), scope_change, previous_marker });"
-        # SHARD-v2 R60 §3: the replica restore also fences the reservation journal before it answers.
-        fence = ("        // Every owner's reservation register folds home's restore fence as home's does (SHARD-v2 R60 §3).\n"
-                 "        restored.fold_restore_fence(at, position, Some(cap.0));\n")
-        recorded = "        index.lineage.record_restore(restore);\n" + fence + "        Ok(restored)\n    }"
+        recorded = "        index.lineage.record_restore(restore);\n        Ok(restored)\n    }"
         for law, original, replacement in (
-            (replica, recorded, fence + "        Ok(restored)\n    }"),
+            (replica, recorded, "        Ok(restored)\n    }"),
             (replica, recorded,
              "        index.lineage.record_restore(restore);\n        index.lineage.caps.push(ForkCap { at: 0, position: 0, system_time: Timestamp::MIN });\n"
-             + fence + "        Ok(restored)\n    }"),
+             + "        Ok(restored)\n    }"),
             (replica, "        let mut restored = self.clone();\n        let changed",
              "        let mut restored = self.clone();\n        restored.index_mut().lineage.fork_pins = Default::default();\n        let changed"),
             (replica, push, push.replace("Restore { position,", "Restore { position: position.min(at),")),
@@ -22534,8 +22531,8 @@ class ShellTests(unittest.TestCase):
         """R79 §3.1, §6, CR6, CR8: the fold's incarnation, placed tables and pruning, and N = 1 header bytes."""
         for law, original, mutants in (
             ("a replay that folds a Restored marker names the marker's home log position as the fold's incarnation (R79 §6)",
-             "let meta = restored.meta.restored_at_position(frame_version.0, lsn.0);",
-             ("let meta = restored.meta.restored_at_position(frame_version.0, frame_version.0);", "")),
+             "home_position: Some(rtdb_value::coord::Lsn(lsn.0)),",
+             ("home_position: Some(rtdb_value::coord::Lsn(frame_version.0)),", "home_position: None,")),
             ("a replay that folds a Restored marker names the marker's home log position as the fold's incarnation (R79 §6)",
              "self.install_restore_census(frame_version, restored.with_meta(Arc::new(meta))).await?;",
              ("self.install_restore_census(frame_version, restored).await?;",)),
@@ -27845,9 +27842,9 @@ class ShellTests(unittest.TestCase):
     def test_the_reservation_base_seam_preserves_the_journal_and_wire(self):
         shell = "reservation-order"
         for law, original, mutants in (
-            ("a placed restore passes the durable lease bound to the reservation fence and folds the same marker (SHARD-v2 R60 §3)",
-             "self.rest.2.fence(marker, cap, cap_time, issued_floor);",
-             ("self.rest.2.fence(marker, cap, cap_time, 0);", "")),
+            ("the base restore fence uses the durable bound supplied by shard (SHARD-v2 R60 §3)",
+             "self.rest.2.fence(restore.marker.0, restore.cap.0, Some(restore.cap_time.0), issued_floor);",
+             ("self.rest.2.fence(restore.marker.0, restore.cap.0, Some(restore.cap_time.0), 0);", "")),
             ("the reservation book resumes above its supplied issued floor and installs the restore fence (SHARD-v2 R40, R60 §3 and V9′)",
              "book.resume_above(issued_floor.max(self.through_sequence));", ("book.resume_above(0);",)),
             ("replay folds a base Reservation only beyond the installed checkpoint (seam decision 4)",
@@ -27863,6 +27860,16 @@ class ShellTests(unittest.TestCase):
              ("snapshots.section(\"rtdb.fold.ReservationEntry\")",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_the_installed_restore_hook_supplies_the_reservation_bound(self):
+        law = "a placed restore passes the durable lease bound to the reservation fence and folds the same marker (SHARD-v2 R60 §3)"
+        for original, mutant in (
+            ("let issued_floor = placement.lease().map_or(0, |lease| lease.through_reservation);", "let issued_floor = 0;"),
+            ("placement.restored_fold(restore.marker.0, restore.cap.0);", ""),
+            ("placement = placement.restored_at_position(restore.marker.0, position.0);", ""),
+            ("head.with_shard_placement(placement).fence_reservations(restore, issued_floor)", "head.with_shard_placement(placement)"),
+        ):
+            self.check_rejected_replacements("reservation-order", law, original, (mutant,))
 
     def test_a_restore_fences_every_earlier_reservation_and_a_successor_names_its_predecessor(self):
         """SHARD-v2 R60 §3, "Reservation book": no fold, the incarnation rule holds at every N; each law with its mutants."""
@@ -27899,14 +27906,20 @@ class ShellTests(unittest.TestCase):
              ("if let Some(fence) = self.reservation_fence {\n            let _ = fence;",)),
             ("the restore fence round-trips a root and the rebuilt book refuses below it (SHARD-v2 R60 §3)",
              "            reservation_fence,\n        })", ("            reservation_fence: None,\n        })",)),
+            ("an in-place replay fences the reservation journal through its installed extension (SHARD-v2 R60 §3)",
+             "extension.restored(restored.meta.as_ref().clone(), rtdb_fold_persisted::HeadRestore {",
+             ("ignored(restored.meta.as_ref().clone(), rtdb_fold_persisted::HeadRestore {",)),
             ("every replay of a restore, in place or of a shard's global replica, fences the reservation journal (SHARD-v2 R60 §3)",
-             "next.fold_restore_fence(at, position, Some(cap.0));", ("",)),
-            ("every replay of a restore, in place or of a shard's global replica, fences the reservation journal (SHARD-v2 R60 §3)",
-             "restored.fold_restore_fence(at, position, Some(cap.0));", ("",)),
+             "marker: global.version, cap: position, cap_time: Timestamp(cap), home_position: None,",
+             ("marker: Version(0), cap: position, cap_time: Timestamp(cap), home_position: None,",)),
+            ("an owner's live restore installs the same reservation fence before rebasing (SHARD-v2 R60 §3)",
+             "marker: version, cap: position, cap_time: Timestamp(cap), home_position: None,",
+             ("marker: Version(0), cap: position, cap_time: Timestamp(cap), home_position: None,",)),
             ("home's live Restored fences its book at its own record (SHARD-v2 R60 §3)",
              "self.reservations.restored(fence);", ("",)),
             ("home's replayed Restored fences its book at its own record (SHARD-v2 R60 §3)",
-             "meta = meta.fence_reservations(version.0, restored.position.0, Some(restored.cap));", ("",)),
+             "marker: version, cap: restored.position, cap_time: Timestamp(restored.cap), home_position: Some(rtdb_value::coord::Lsn(lsn.0)),",
+             ("marker: version, cap: restored.position, cap_time: Timestamp(restored.cap), home_position: None,",)),
             ("a home that takes over installs the base register's restore fence (SHARD-v2 R60 §3)",
              "book: register.reservation_book(issued_floor)", ("book: Book::default()",)),
             ("a conflict of an incarnation a restore ended is refused reservation-restored at home, judged on the book's fence (SHARD-v2 R60 §3)",
@@ -29526,7 +29539,8 @@ class ShellTests(unittest.TestCase):
             ('R123 a composed birth selects every source at the certified cut',
              'let stamps = owners.into_iter().filter_map(|owner| owner.edep_at(cut));', ('let stamps = owners.into_iter().filter_map(|owner| owner.edep_at(Version(u64::MAX)));',)),
             ('R123 a placed restore rewinds before it joins the client stamp',
-             'let restored = durable.head().restored_shard(restore.clone())?;\n        let restored = restored.with_restored_custody_edep(version, sections)?;', ('let restored = durable.head().restored_shard(restore.clone())?;',)),
+             'restored.with_meta(std::sync::Arc::new(meta)).with_restored_custody_edep(version, sections)?;',
+             ('restored.with_meta(std::sync::Arc::new(meta));',)),
             ('PO-1 the client-cover birth envelope is omitted when unenrolled',
              'let Some(dependency) = dependency else { return Ok(bytes) };', ('let dependency = dependency.unwrap_or_default();',)),
         ):

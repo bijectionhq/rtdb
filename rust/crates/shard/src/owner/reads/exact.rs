@@ -145,7 +145,10 @@ async fn fold_global(state: &mut TransactState, buffers: &Arc<BufferPool>, globa
                     previous_marker: previous_marker.map(|marker| marker.0),
                 };
                 let restored = state.head().restored_shard(restore.clone())?;
-                let restored = restored.with_restored_custody_edep(global.version, &global.sections)?;
+                let meta = crate::head_extension::fold_restored(restored.meta.as_ref().clone(), rtdb_fold_persisted::HeadRestore {
+                    marker: global.version, cap: position, cap_time: Timestamp(cap), home_position: None,
+                });
+                let restored = restored.with_meta(std::sync::Arc::new(meta)).with_restored_custody_edep(global.version, &global.sections)?;
                 let census = restored.load_restore_census(&restore, &snapshot.entries, Some(own)).await?;
                 state.rebase(restored.with_census(census))?;
             }

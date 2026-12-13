@@ -366,8 +366,9 @@ impl HomeState {
             let cap = Timestamp(restored.cap);
             self.previous = Some(self.previous.map_or(cap, |previous| previous.max(cap)));
             // SHARD-v2 R60 §3: the restore fences the reservation book at its own record, as every replay does.
-            self.meta = self.meta.fence_reservations(version.0, restored.position.0, Some(restored.cap))
-                .restored_at_position(version.0, lsn.0);
+            self.meta = crate::head_extension::fold_restored(self.meta.clone(), rtdb_fold_persisted::HeadRestore {
+                marker: version, cap: restored.position, cap_time: cap, home_position: Some(rtdb_value::coord::Lsn(lsn.0)),
+            });
             if let Some(fence) = self.meta.reservation_register().reservation_fence() {
                 self.reservations.restored(fence);
             }

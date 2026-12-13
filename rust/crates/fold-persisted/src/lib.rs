@@ -48,7 +48,7 @@ pub mod table_history;
 mod transaction_tests;
 
 pub use head::{HeadState, IndexRows};
-pub use head_extension::{BaseHead, HeadExtension};
+pub use head_extension::{BaseHead, HeadExtension, HeadRestore};
 pub use partition::{PartitionState, PartitionValue, PreparedWrite};
 
 /// The table registry lookup used to address folded rows.

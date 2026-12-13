@@ -1181,7 +1181,10 @@ impl Committed {
                         // R79 §6: the incarnation is the marker's home log position, the one its header's control fields name.
                         let restored = self.transactions.head().restored(restore)?;
                         let restored = restored.with_restored_custody_edep(frame_version, &entry.sections)?;
-                        let meta = restored.meta.restored_at_position(frame_version.0, lsn.0);
+                        let extension = self.head_extension.unwrap_or(&rtdb_fold_persisted::BaseHead);
+                        let meta = extension.restored(restored.meta.as_ref().clone(), rtdb_fold_persisted::HeadRestore {
+                            marker: frame_version, cap: position, cap_time: Timestamp(cap), home_position: Some(rtdb_value::coord::Lsn(lsn.0)),
+                        });
                         self.install_restore_census(frame_version, restored.with_meta(Arc::new(meta))).await?;
                     }
                 }

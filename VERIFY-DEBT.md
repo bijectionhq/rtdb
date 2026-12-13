@@ -5986,3 +5986,7 @@ Rust regressions are written and remain unrun under resume item 31.
 ## S2 first split admission
 
 - Run `cargo test --locked -p rtdb-shard --lib base_replay_hands_its_authenticated_prefix_to_home_at_the_first_extension`, `cargo test --locked -p rtdb-shard --lib a_wake_before_the_first_place_uses_the_durable_prepare_width`, and the admission-only declared-loss and N = 1 golden regressions.
+
+## Head register H10 restore hook
+
+- Run `cargo test --locked -p rtdb-shard --lib the_restore_hook_fences_to_the_lease_and_keeps_aligned_bytes`, `cargo test --locked -p rtdb-shard --lib a_restore_lapses_every_live_turn_and_refuses_each_earlier_ticket`, and the targeted replica-restore and restore-fence shell mutants.

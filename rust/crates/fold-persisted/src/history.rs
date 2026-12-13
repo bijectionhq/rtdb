@@ -1087,20 +1087,10 @@ impl Head<HostRegisters> {
         Ok(self.with_shard_placement(placement.with_transfer(places, shard, epoch, seat, at)?))
     }
 
-    /// Fences the base reservation journal and folds the placed restore under the same marker (SHARD-v2 R60 §3, R79 §6).
-    pub fn fence_reservations(&self, marker: u64, cap: u64, cap_time: Option<i64>) -> Self {
-        let mut next = self.clone();
-        next.fold_restore_fence(marker, cap, cap_time);
-        next
-    }
-
-    fn fold_restore_fence(&mut self, marker: u64, cap: u64, cap_time: Option<i64>) {
-        if self.rest.1.is_absent() {
-            return;
-        }
-        let issued_floor = self.rest.1.lease().map_or(0, |lease| lease.through_reservation);
-        self.rest.2.fence(marker, cap, cap_time, issued_floor);
-        self.rest.1.restored_fold(marker, cap);
+    /// Fences the base reservation journal through the runtime's durable issuance bound (SHARD-v2 R60 §3).
+    pub fn fence_reservations(mut self, restore: crate::HeadRestore, issued_floor: u64) -> Self {
+        self.rest.2.fence(restore.marker.0, restore.cap.0, Some(restore.cap_time.0), issued_floor);
+        self
     }
 
     /// Removes contributions of closed units from the base clearance register.

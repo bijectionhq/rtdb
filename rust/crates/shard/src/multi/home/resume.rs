@@ -103,7 +103,9 @@ impl HomeResume {
                     fold_history_floor(&mut meta, version, &frame.sections)?;
                     // SHARD-v2 R60 §3: a `Restored` fences the reservation book at its own record.
                     if let Some(restored) = restored_section(&frame.sections)? {
-                        meta = meta.fence_reservations(version.0, restored.position.0, Some(restored.cap));
+                        meta = crate::head_extension::fold_restored(meta, rtdb_fold_persisted::HeadRestore {
+                            marker: version, cap: restored.position, cap_time: Timestamp(restored.cap), home_position: Some(rtdb_value::coord::Lsn(lsn.0)),
+                        });
                     }
                     if let Record::Reservation(record) = &frame.record {
                         meta = meta.fold_reservation(record)?;

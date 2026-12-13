@@ -353,16 +353,13 @@ mod tests {
     }
 
     #[test]
-    fn a_restore_fences_the_book_at_its_own_record_and_a_map_never_placed_is_unchanged() {
+    fn a_restore_fences_the_book_at_its_own_record() {
         use rtdb_typed::{filter::{Predicate, ValidSelect}, model::TableName, reservation::{ConflictId, Footprint, Refusal, RestoreFence, Ticket}};
 
         let footprint = || Footprint::Predicate(Predicate {
             table: TableName::new("app", "events").unwrap(), places: [b"one".to_vec()].into(),
             families: Default::default(), valid: ValidSelect::All, filter: None,
         });
-        let unplaced = super::super::DbHead::genesis([1; 16]).fold_reservation(&reserved(3, 900)).unwrap();
-        assert_eq!(unplaced.fence_reservations(40, 30, Some(300)).snapshots().unwrap(), unplaced.snapshots().unwrap());
-
         let mut restored = folded(&ReservationRegister::default(), &reserved(3, 900)).unwrap();
         restored.fold(&reserved(4, 950)).unwrap();
         restored.fence(40, 30, Some(300), 9);

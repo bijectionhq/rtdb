@@ -515,10 +515,34 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/restore.rs"
+        "rust/crates/shard/src/owner/reads/exact.rs"
       ],
       "require": {
-        "every replay of a restore, in place or of a shard's global replica, fences the reservation journal (SHARD-v2 R60 §3)": "(?s)pub\\s*fn\\s*restored\\(\\&self,\\s*restore:\\s*RestoreRecord\\).*?next\\.fold_restore_fence\\(at,\\s*position,\\s*Some\\(cap\\.0\\)\\);.*?pub\\s*fn\\s*restored_global_replica\\(.*?restored\\.fold_restore_fence\\(at,\\s*position,\\s*Some\\(cap\\.0\\)\\);"
+        "every replay of a restore, in place or of a shard's global replica, fences the reservation journal (SHARD-v2 R60 §3)": "let restored = state\\.head\\(\\)\\.restored_shard\\(restore\\.clone\\(\\)\\)\\?;\\s*let meta = crate::head_extension::fold_restored\\(restored\\.meta\\.as_ref\\(\\)\\.clone\\(\\),\\s*rtdb_fold_persisted::HeadRestore\\s*\\{\\s*marker:\\s*global\\.version,\\s*cap:\\s*position,\\s*cap_time:\\s*Timestamp\\(cap\\),\\s*home_position:\\s*None,\\s*\\}\\);\\s*let restored = restored\\.with_meta\\(std::sync::Arc::new\\(meta\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
+      "require": {
+        "an in-place replay fences the reservation journal through its installed extension (SHARD-v2 R60 §3)": "let\\s+extension\\s*=\\s*self\\.head_extension\\.unwrap_or\\(&rtdb_fold_persisted::BaseHead\\);\\s*let\\s+meta\\s*=\\s*extension\\.restored\\(restored\\.meta\\.as_ref\\(\\)\\.clone\\(\\),\\s*rtdb_fold_persisted::HeadRestore\\s*\\{\\s*marker:\\s*frame_version,\\s*cap:\\s*position,\\s*cap_time:\\s*Timestamp\\(cap\\),\\s*home_position:\\s*Some\\(rtdb_value::coord::Lsn\\(lsn\\.0\\)\\),\\s*\\}\\);\\s*self\\.install_restore_census\\(frame_version,\\s*restored\\.with_meta\\(Arc::new\\(meta\\)\\)\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/adoption.rs"
+      ],
+      "require": {
+        "an owner's live restore installs the same reservation fence before rebasing (SHARD-v2 R60 §3)": "let\\s*meta\\s*=\\s*crate::head_extension::fold_restored\\(restored\\.meta\\.as_ref\\(\\)\\.clone\\(\\),\\s*rtdb_fold_persisted::HeadRestore\\s*\\{\\s*marker:\\s*version,\\s*cap:\\s*position,\\s*cap_time:\\s*Timestamp\\(cap\\),\\s*home_position:\\s*None,\\s*\\}\\);\\s*let\\s*restored\\s*=\\s*restored\\.with_meta\\(std::sync::Arc::new\\(meta\\)\\)[\\s\\S]*?self\\.rebase\\(restored\\.with_census\\(census\\)\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history.rs"
+      ],
+      "require": {
+        "the base restore fence uses the durable bound supplied by shard (SHARD-v2 R60 §3)": "self\\.rest\\.2\\.fence\\(restore\\.marker\\.0,\\s*restore\\.cap\\.0,\\s*Some\\(restore\\.cap_time\\.0\\),\\s*issued_floor\\);"
       }
     },
     {
@@ -526,7 +550,7 @@
         "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
-        "home's live Restored fences its book at its own record (SHARD-v2 R60 §3)": "self\\.meta\\s*=\\s*self\\.meta\\.fence_reservations\\(version\\.0,\\s*restored\\.position\\.0,\\s*Some\\(restored\\.cap\\)\\)\\s*\\.restored_at_position\\(version\\.0,\\s*lsn\\.0\\);\\s*if\\s*let\\s*Some\\(fence\\)\\s*=\\s*self\\.meta\\.reservation_register\\(\\)\\.reservation_fence\\(\\)\\s*\\{\\s*self\\.reservations\\.restored\\(fence\\);"
+        "home's live Restored fences its book at its own record (SHARD-v2 R60 §3)": "self\\.meta\\s*=\\s*crate::head_extension::fold_restored\\(self\\.meta\\.clone\\(\\),\\s*rtdb_fold_persisted::HeadRestore\\s*\\{\\s*marker:\\s*version,\\s*cap:\\s*restored\\.position,\\s*cap_time:\\s*cap,\\s*home_position:\\s*Some\\(rtdb_value::coord::Lsn\\(lsn\\.0\\)\\),\\s*\\}\\);\\s*if\\s*let\\s*Some\\(fence\\)\\s*=\\s*self\\.meta\\.reservation_register\\(\\)\\.reservation_fence\\(\\)\\s*\\{\\s*self\\.reservations\\.restored\\(fence\\);"
       }
     },
     {
@@ -534,7 +558,7 @@
         "rust/crates/shard/src/multi/home/resume.rs"
       ],
       "require": {
-        "home's replayed Restored fences its book at its own record (SHARD-v2 R60 §3)": "if\\s*let\\s*Some\\(restored\\)\\s*=\\s*restored_section\\(&frame\\.sections\\)\\?\\s*\\{\\s*meta\\s*=\\s*meta\\.fence_reservations\\(version\\.0,\\s*restored\\.position\\.0,\\s*Some\\(restored\\.cap\\)\\);"
+        "home's replayed Restored fences its book at its own record (SHARD-v2 R60 §3)": "if\\s*let\\s*Some\\(restored\\)\\s*=\\s*restored_section\\(&frame\\.sections\\)\\?\\s*\\{\\s*meta\\s*=\\s*crate::head_extension::fold_restored\\(meta,\\s*rtdb_fold_persisted::HeadRestore\\s*\\{\\s*marker:\\s*version,\\s*cap:\\s*restored\\.position,\\s*cap_time:\\s*Timestamp\\(restored\\.cap\\),\\s*home_position:\\s*Some\\(rtdb_value::coord::Lsn\\(lsn\\.0\\)\\),\\s*\\}\\);"
       }
     },
     {
@@ -565,10 +589,10 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history.rs"
+        "rust/crates/shard/src/head_extension.rs"
       ],
       "require": {
-        "a placed restore passes the durable lease bound to the reservation fence and folds the same marker (SHARD-v2 R60 §3)": "fn\\s*fold_restore_fence\\(\\&mut\\s*self,\\s*marker:\\s*u64,\\s*cap:\\s*u64,\\s*cap_time:\\s*Option<i64>\\)\\s*\\{\\s*if\\s*self\\.rest\\.1\\.is_absent\\(\\)\\s*\\{\\s*return;\\s*\\}\\s*let\\s*issued_floor\\s*=\\s*self\\.rest\\.1\\.lease\\(\\)\\.map_or\\(0,\\s*\\|lease\\|\\s*lease\\.through_reservation\\);\\s*self\\.rest\\.2\\.fence\\(marker,\\s*cap,\\s*cap_time,\\s*issued_floor\\);\\s*self\\.rest\\.1\\.restored_fold\\(marker,\\s*cap\\);\\s*\\}"
+        "a placed restore passes the durable lease bound to the reservation fence and folds the same marker (SHARD-v2 R60 §3)": "fn fold_restored\\(head: DbHead, restore: HeadRestore\\) -> DbHead \\{\\s*let placement = head\\.shard_placement\\(\\);\\s*if placement\\.is_absent\\(\\) \\{\\s*return head;\\s*\\}\\s*let issued_floor = placement\\.lease\\(\\)\\.map_or\\(0, \\|lease\\| lease\\.through_reservation\\);[\\s\\S]*?placement\\.restored_fold\\(restore\\.marker\\.0, restore\\.cap\\.0\\);\\s*if let Some\\(position\\) = restore\\.home_position \\{\\s*placement = placement\\.restored_at_position\\(restore\\.marker\\.0, position\\.0\\);\\s*\\}\\s*head\\.with_shard_placement\\(placement\\)\\.fence_reservations\\(restore, issued_floor\\)"
       }
     },
     {

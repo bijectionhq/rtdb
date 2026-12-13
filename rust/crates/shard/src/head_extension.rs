@@ -1,7 +1,7 @@
 //! Checkpoint interpretation installed by the shard runtime.
 
 use rtdb_fold_persisted::{
-    HeadExtension,
+    HeadExtension, HeadRestore,
     catalog::{AnchorTable, BoundedCatalog, roots::register_placed_schemas},
     history::{AnchorAttempts, DbHead, ShardPlacement},
 };
@@ -18,6 +18,10 @@ impl PlacedHead {
 }
 
 impl HeadExtension for PlacedHead {
+    fn restored(&self, head: DbHead, restore: HeadRestore) -> DbHead {
+        fold_restored(head, restore)
+    }
+
     fn register_schemas(&self, inventory: &mut SchemaInventory) -> Result<()> {
         register_placed_schemas(inventory)
     }
@@ -74,12 +78,59 @@ impl HeadExtension for PlacedHead {
     }
 }
 
+/// Both folds use the same authenticated restore marker. Only shard determines its durable issuance bound.
+pub(crate) fn fold_restored(head: DbHead, restore: HeadRestore) -> DbHead {
+    let placement = head.shard_placement();
+    if placement.is_absent() {
+        return head;
+    }
+    let issued_floor = placement.lease().map_or(0, |lease| lease.through_reservation);
+    let mut placement = placement.clone();
+    placement.restored_fold(restore.marker.0, restore.cap.0);
+    if let Some(position) = restore.home_position {
+        placement = placement.restored_at_position(restore.marker.0, position.0);
+    }
+    head.with_shard_placement(placement).fence_reservations(restore, issued_floor)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use rtdb_fold_persisted::{BaseHead, catalog::roots::host_inventory, history::{AnchorAttempt, AnchorChange, DbHead}};
     use rtdb_format::log_record::shard::{FreezeAttempt, ShardId};
     use rtdb_value::unit_digest::UnitAnchorKey;
+
+    #[test]
+    fn the_restore_hook_fences_to_the_lease_and_keeps_aligned_bytes() -> Result<()> {
+        use rtdb_fold_persisted::history::VersionLease;
+        use rtdb_format::log_record::reservation::{ReservationEvent, ReservationRecord};
+        use rtdb_value::{coord::Lsn, timestamp::Timestamp};
+
+        let head = DbHead::genesis([1; 16]).fold_reservation(&ReservationRecord {
+            sequence: 3,
+            event: ReservationEvent::Reserved {
+                principal: [1; 32], lapse: 900, footprint: rtdb_typed::reservation::Footprint::encode_all(&[]).unwrap(),
+            },
+        })?;
+        let restore = HeadRestore {
+            marker: Version(40), cap: Version(30), cap_time: Timestamp(300), home_position: Some(Lsn(17)),
+        };
+        let codec: &dyn HeadExtension = &PlacedHead;
+        let inventory = codec.inventory()?;
+        let aligned = codec.restored(head.clone(), restore);
+        assert_eq!(codec.checkpoint(&aligned, &inventory)?.encode()?, codec.checkpoint(&head, &inventory)?.encode()?);
+
+        let placement = head.shard_placement().with_lease(VersionLease {
+            through_version: 50, through_micros: 900, through_reservation: 9,
+        }, &[], 1, Some(1))?;
+        let placed = codec.restored(head.with_shard_placement(placement), restore);
+        let fence = placed.reservation_register().reservation_fence().unwrap();
+        assert_eq!((fence.through, fence.marker, fence.cap, fence.cap_time), (9, 40, 30, Some(300)));
+        assert_eq!(placed.reservation_register().reservations().count(), 0);
+        let fold = placed.shard_placement().mark_fold(40, 50, 900, 1);
+        assert_eq!((fold.incarnation.marker_lsn, fold.incarnation.marker_version), (17, 40));
+        Ok(())
+    }
 
     #[test]
     fn an_attempt_bearing_birth_root_repeats_its_admission() -> Result<()> {

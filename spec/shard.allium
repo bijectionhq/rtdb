@@ -2440,6 +2440,8 @@ entity PendingOwnerHistoryHold {
 -- A refused or voided decision contributes no shares.
 -- A copied share consumes its holder's reaction custody.
 -- The DedicatedTurnEdit section owns reservation events under decision 16.1.
+-- The shard restore fold supplies the durable reservation lease bound to the base journal under the same authenticated marker that changes the placed incarnation.
+-- Home names the physical marker position when it folds or replays its own Restored record.
 
 -- Seam revision R selects a database runtime from checked admission of a placed lazy family in its catalog, including admissions inherited at birth.
 -- Base reservation families and ShardOperation admission alone leave the database on the aligned runtime.

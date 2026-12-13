@@ -5,7 +5,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "a replay that folds a Restored marker names the marker's home log position as the fold's incarnation (R79 §6)": "let\\s+restored\\s*=\\s*self\\.transactions\\.head\\(\\)\\.restored\\(restore\\)\\?;\\s*let restored = restored\\.with_restored_custody_edep\\(frame_version, &entry\\.sections\\)\\?;\\s*let\\s+meta\\s*=\\s*restored\\.meta\\.restored_at_position\\(frame_version\\.0,\\s+lsn\\.0\\);\\s*self\\.install_restore_census\\(frame_version,\\s+restored\\.with_meta\\(Arc::new\\(meta\\)\\)\\)\\.await\\?;"
+        "a replay that folds a Restored marker names the marker's home log position as the fold's incarnation (R79 §6)": "let\\s+restored\\s*=\\s*self\\.transactions\\.head\\(\\)\\.restored\\(restore\\)\\?;\\s*let restored = restored\\.with_restored_custody_edep\\(frame_version, &entry\\.sections\\)\\?;\\s*let\\s+extension\\s*=\\s*self\\.head_extension\\.unwrap_or\\(&rtdb_fold_persisted::BaseHead\\);\\s*let\\s+meta\\s*=\\s*extension\\.restored\\(restored\\.meta\\.as_ref\\(\\)\\.clone\\(\\),\\s*rtdb_fold_persisted::HeadRestore\\s*\\{\\s*marker:\\s*frame_version,\\s*cap:\\s*position,\\s*cap_time:\\s*Timestamp\\(cap\\),\\s*home_position:\\s*Some\\(rtdb_value::coord::Lsn\\(lsn\\.0\\)\\),\\s*\\}\\);\\s*self\\.install_restore_census\\(frame_version,\\s+restored\\.with_meta\\(Arc::new\\(meta\\)\\)\\)\\.await\\?;"
       }
     },
     {

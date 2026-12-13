@@ -824,7 +824,10 @@ impl ShardWriter {
         };
         let durable = self.pipeline.durable();
         let restored = durable.head().restored_shard(restore.clone())?;
-        let restored = restored.with_restored_custody_edep(version, sections)?;
+        let meta = crate::head_extension::fold_restored(restored.meta.as_ref().clone(), rtdb_fold_persisted::HeadRestore {
+            marker: version, cap: position, cap_time: Timestamp(cap), home_position: None,
+        });
+        let restored = restored.with_meta(std::sync::Arc::new(meta)).with_restored_custody_edep(version, sections)?;
         let census = restored.load_restore_census(&restore, &snapshot.entries, Some(self.shard)).await?;
         self.restore_row_deadlines(position, Timestamp(cap), version).await?;
         self.rebase(restored.with_census(census))?;

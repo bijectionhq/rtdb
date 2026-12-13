@@ -615,7 +615,7 @@ impl ShardPlacement {
     /// `(cap, marker]` are undone, the incarnation moves to the marker, and a declared loss it ends is over. The marker's
     /// home log position is the incarnation's id; it is 0 here until the replay that folds the marker passes its position
     /// ([`ShardPlacement::restored_at_position`]).
-    pub(in crate::history) fn restored_fold(&mut self, marker: u64, cap: u64) {
+    pub fn restored_fold(&mut self, marker: u64, cap: u64) {
         if cap < marker {
             // The undone tree is ordered by cap (R79 §3.1), so a later restore to an earlier cut lands in its place.
             let leaf = UndoneLeaf { cap_version: cap, marker_version: marker };

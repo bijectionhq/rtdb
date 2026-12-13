@@ -1,11 +1,21 @@
 //! The section schemas, snapshot fold and root obligations installed for a database.
 
 use rtdb_history::{Entry, admission::SchemaInventory};
-use rtdb_value::{coord::Version, error::Result, object::ObjectRef, schema::Schema};
+use rtdb_value::{coord::{Lsn, Version}, error::Result, object::ObjectRef, schema::Schema, timestamp::Timestamp};
 
 use crate::{catalog::{AnchorTable, placed, roots::base_inventory}, history::{AnchorAttempts, DbHead}};
 
+/// The authenticated marker and cut of a restore that has just folded.
+#[derive(Clone, Copy)]
+pub struct HeadRestore {
+    pub marker: Version,
+    pub cap: Version,
+    pub cap_time: Timestamp,
+    pub home_position: Option<Lsn>,
+}
+
 pub trait HeadExtension: Send + Sync {
+    fn restored(&self, head: DbHead, _restore: HeadRestore) -> DbHead { head }
     fn register_schemas(&self, inventory: &mut SchemaInventory) -> Result<()>;
 
     fn open(&self, snapshots: &Entry, inventory: &SchemaInventory, frontier: Version) -> Result<DbHead> {
