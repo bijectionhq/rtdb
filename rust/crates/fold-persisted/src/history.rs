@@ -31,12 +31,10 @@ mod retention;
 mod schema;
 mod scoped_hold;
 mod shard_placement;
-mod sliced;
 mod anchor_attempts;
 pub use anchor_attempts::AnchorAttempts;
 mod snapshots;
 mod staging;
-mod tenancy;
 mod text_epochs;
 mod text_sample;
 mod unit_scope;
@@ -79,14 +77,6 @@ pub use missing_key::{Absence, UNIT_UNREADABLE, explain_missing_key, unit_unread
 pub use restore::{FeedRestore, KeptFork, MAX_RESTORES, Restore, RestoreCoverage, RestoreRecord};
 pub use schema::{DeclaredSchema, TEMPORAL_COLUMNS, TableSchema};
 pub use snapshots::{CatalogHead, HeadCut, HeadWitness, logical_fields, logical_fields_of};
-pub use sliced::SlicedDefinitions;
-/// The two lazy families opened by an ordered seating edit.
-pub const TENANCY_FAMILIES: &[&str] = &[TenancyEdits::NAME, TenancySnapshot::NAME];
-/// The two lazy families opened by a sliced definition.
-pub const SLICED_DEFINITION_FAMILIES: &[&str] = &[SlicedDefinitions::NAME, SlicedDefinitionsSnapshot::NAME];
-pub use tenancy::TenancyEdits;
-pub(crate) use tenancy::TenancySnapshot;
-pub(crate) use sliced::SlicedDefinitionsSnapshot;
 pub use shard_placement::{
     Custody, LiveReservation, MarkOpening, MarkFoldState, TrailOpening, MergedStream, OwnStream, OwnerDatabases, Owner as PlaceOwner, PLACEMENT_INVALID, PlacedRange, PlacementChange, PlacementSnapshot, PlacementTrailSnapshot, RedemptionState, ReservationRedemption, ShardPlacement, Tenure,
     VersionLease,
@@ -149,7 +139,6 @@ pub struct IndexHead {
     owner_counters: OwnerCounterSnapshot,
     edep_cover: EdepRegister,
     pub(crate) fence_floors: FenceFloors,
-    pub(crate) tenancy: TenancySnapshot,
     /// The versioning of this owner's kept-count carries (SHARD-v2 R60 P1 K2); empty at N = 1.
     pub(crate) versioned_carries: VersionedCarries,
     pub(crate) live: LiveRows,
@@ -191,7 +180,6 @@ enum IndexFamily {
     OwnerCounterEdit(OwnerCounterEdit),
     EdepCoverStamp(EdepCoverSection),
     FenceEdits(FenceEdits),
-    TenancyEdits(TenancyEdits),
     FencesEnrolled(FencesEnrolled),
     CarriesFolded(CarriesFolded),
 }
@@ -227,7 +215,6 @@ impl IndexFamily {
             EdepCoverSection::NAME => Ok(Some(Self::EdepCoverStamp(section.decode()?))),
             GenerationFloorSection::NAME => Ok(Some(Self::GenerationFloors(section.decode()?))),
             FenceEdits::NAME => Ok(Some(Self::FenceEdits(section.decode()?))),
-            TenancyEdits::NAME => Ok(Some(Self::TenancyEdits(section.decode()?))),
             FencesEnrolled::NAME => Ok(Some(Self::FencesEnrolled(section.decode()?))),
             CarriesFolded::NAME => Ok(Some(Self::CarriesFolded(section.decode()?))),
             _ => Ok(None),
@@ -256,7 +243,6 @@ impl IndexHead {
         TxBatch::NAME,
         RowAddresses::NAME,
         TableDefinitions::NAME,
-        SlicedDefinitions::NAME,
         ScopedHoldEdit::NAME,
         StagingRootEdit::NAME,
         TextSamplePublished::NAME,
@@ -265,7 +251,6 @@ impl IndexHead {
         SetGlobals::NAME,
         OwnerCounterEdit::NAME,
         FenceEdits::NAME,
-        TenancyEdits::NAME,
         FencesEnrolled::NAME,
         CarriesFolded::NAME,
     ];
@@ -298,8 +283,6 @@ impl IndexHead {
         HeadWitness::NAME,
         Lineage::NAME,
         Definitions::NAME,
-        SlicedDefinitionsSnapshot::NAME,
-        TenancySnapshot::NAME,
         Retention::NAME,
         Erasure::NAME,
         GroupedExpiryCarries::NAME,
@@ -320,7 +303,7 @@ impl IndexHead {
     /// The register snapshots that carry names (table and index names, table definitions, history pin names and the
     /// names of kept forks): a root image keeps them on its schema page, the one catalog page that holds names, and
     /// every other snapshot on its top page.
-    const NAMED_SNAPSHOTS: &[&str] = &[Lineage::NAME, Definitions::NAME, SlicedDefinitionsSnapshot::NAME, Retention::NAME, RowAddressHistory::NAME, GroupedExpiryCarries::NAME];
+    const NAMED_SNAPSHOTS: &[&str] = &[Lineage::NAME, Definitions::NAME, Retention::NAME, RowAddressHistory::NAME, GroupedExpiryCarries::NAME];
 
     /// Whether the snapshot section `family` carries names, so a root image keeps it on its schema page.
     pub fn is_named_snapshot(family: &str) -> bool { Self::NAMED_SNAPSHOTS.contains(&family) }
@@ -347,7 +330,6 @@ impl IndexHead {
             owner_counters: OwnerCounterSnapshot::default(),
             edep_cover: EdepRegister::default(),
             fence_floors: FenceFloors::default(),
-            tenancy: TenancySnapshot::default(),
             versioned_carries: VersionedCarries::default(),
             live: LiveRows::default(),
             limits: crate::meta::HeadLimits::default(),
@@ -457,10 +439,6 @@ impl IndexHead {
     }
 
     /// Presence identifies a member-coordinate definition at the selected cut.
-    pub fn tenancy_namespace(&self, table: &TableRef, basis: Cut) -> Option<rtdb_typed::fence::FenceNamespace> {
-        self.definitions.tenancy_namespace(table, self.lookup_basis(basis))
-    }
-
     pub fn definition_at(&self, table: &TableRef, time: Timestamp) -> Option<&BranchTable> { self.definitions.definition_at(table, time) }
 
     pub fn tables(&self, basis: Cut) -> impl Iterator<Item = (&TableRef, &BranchTable)> { self.definitions.tables(self.lookup_basis(basis)) }
@@ -573,7 +551,6 @@ impl IndexHead {
                     position: record.position.0, time: Timestamp(record.time),
                 })?;
                 self.row_addresses.trim_below(record.position);
-                self.tenancy.trim_below(record.position);
                 self.edep_cover.trim_below(record.position);
                 self.owner_counters.trim_below(record.position);
                 self.erasure.compact_reflections(record.position);
@@ -589,7 +566,7 @@ impl IndexHead {
             | IndexFamily::TxBatch(_) => {}
             IndexFamily::FlushCut(cut) => self.catalog.flush_cut(cut),
             IndexFamily::TableDefinitions(TableDefinitions { floor, defines }) => {
-                self.fold_table_definitions(defines, None, floor)?;
+                self.fold_table_definitions(defines, floor)?;
             }
             IndexFamily::ScopedHoldEdit(edit) => self.retention.hold_scoped(&edit),
             IndexFamily::StagingRootEdit(edit) => self.staging = edit.apply(&self.staging)?,
@@ -615,7 +592,6 @@ impl IndexHead {
             IndexFamily::FenceEdits(edits) => {
                 self.fence_floors.0 = edits.fold(&self.fence_floors.0, self.cut.basis.version())?.register;
             }
-            IndexFamily::TenancyEdits(edits) => self.fold_tenancy(&edits)?,
             IndexFamily::FencesEnrolled(enrolled) => {
                 let incarnation = rtdb_typed::fence::FenceIncarnation {
                     database: self.cut.basis.database,
@@ -630,29 +606,18 @@ impl IndexHead {
     }
 
     fn fold_table_definitions(
-        &mut self, defines: impl IntoIterator<Item = (TableRef, BranchTable)>, sliced: Option<&SlicedDefinitions>, floor: Timestamp,
+        &mut self, defines: impl IntoIterator<Item = (TableRef, BranchTable)>, floor: Timestamp,
     ) -> Result<()> {
-        if sliced.is_some() {
-            self.require_sliced_definition_schemas()?;
-        }
-        for (ordinal, (table, definition)) in defines.into_iter().enumerate() {
-            self.fold_table_definition(ordinal, table, definition, sliced, floor)?;
+        for (table, definition) in defines {
+            self.fold_table_definition(table, definition, floor)?;
         }
         Ok(())
     }
 
-    pub(crate) fn require_sliced_definition_schemas(&self) -> Result<()> {
-        require_admitted_family::<SlicedDefinitions>(&self.admitted)?;
-        require_admitted_family::<SlicedDefinitionsSnapshot>(&self.admitted)
-    }
-
     pub(crate) fn fold_table_definition(
-        &mut self, ordinal: usize, table: TableRef, definition: BranchTable, sliced: Option<&SlicedDefinitions>, floor: Timestamp,
+        &mut self, table: TableRef, definition: BranchTable, floor: Timestamp,
     ) -> Result<()> {
-        self.definitions.define_qualified(
-            table, definition, self.cut, floor, self.limits.definitions_per_table,
-            sliced.and_then(|sliced| sliced.namespace(ordinal)),
-        )
+        self.definitions.define(table, definition, self.cut, floor, self.limits.definitions_per_table)
     }
 
     /// Home's restore folded into the index registers as [`crate::history::DbHead::restored`] folds it: the lineage
@@ -679,7 +644,6 @@ impl IndexHead {
         self.global_generations.rewind(position);
         self.owner_counters.rewind(position);
         self.edep_cover.rewind(position);
-        self.tenancy.rewind(position);
         self.text_epochs.rewind(position)?;
         self.total_clearance = Default::default();
         self.row_addresses.rewind(position);
@@ -728,12 +692,6 @@ impl IndexHead {
         }
         if !self.fence_floors.0.is_empty() {
             sections.push(Framed::encode(&self.fence_floors)?.into_untyped());
-        }
-        if !self.tenancy.is_empty() {
-            sections.push(Framed::encode(&self.tenancy)?.into_untyped());
-        }
-        if let Some(sliced) = SlicedDefinitionsSnapshot::capture(&self.definitions)? {
-            sections.push(Framed::encode(&sliced)?.into_untyped());
         }
         // Only where an owner logged a K11 completion (R60 RE5(a)): a database that never splits writes what it always wrote.
         if !self.purge_frontiers.is_empty() {
@@ -796,15 +754,6 @@ impl IndexHead {
             }
             None => VersionedCarries::default(),
         };
-        let tenancy = match snapshots.decode_section::<TenancySnapshot>()? {
-            Some(tenancy) => {
-                require_admitted_family::<TenancySnapshot>(&admitted)?;
-                require_admitted_family::<TenancyEdits>(&admitted)?;
-                tenancy.require_through(cut.basis.version().max(placement_version))?;
-                tenancy
-            }
-            None => TenancySnapshot::default(),
-        };
         let lineage: Lineage = snapshot(snapshots)?;
         let edep_cover: EdepRegister = snapshots.decode_section()?.unwrap_or_default();
         if !edep_cover.is_empty() {
@@ -813,11 +762,7 @@ impl IndexHead {
             let inherited = lineage.ancestors().first().map_or(Version(0), |parent| Version(parent.forked_at));
             edep_cover.require_through(cut.basis.version().max(placement_version).max(owner_frontier).max(inherited))?;
         }
-        let mut definitions: Definitions = snapshot(snapshots)?;
-        if let Some(sliced) = snapshots.decode_section::<SlicedDefinitionsSnapshot>()? {
-            require_admitted_family::<SlicedDefinitionsSnapshot>(&admitted)?;
-            sliced.install(&mut definitions)?;
-        }
+        let definitions: Definitions = snapshot(snapshots)?;
         let owner_counters: OwnerCounterSnapshot = snapshots.decode_section()?.unwrap_or_default();
         owner_counters.require_through(cut.basis.version())?;
         if !owner_counters.is_empty() {
@@ -843,7 +788,6 @@ impl IndexHead {
             owner_counters,
             edep_cover,
             fence_floors: snapshots.decode_section()?.unwrap_or_default(),
-            tenancy,
             versioned_carries,
             live: snapshot(snapshots)?,
             limits: crate::meta::HeadLimits::default(),
@@ -918,23 +862,9 @@ impl RegisterSet<IndexHead> for HostRegisters {
 pub type DbHead = Head<HostRegisters>;
 
 impl Head<HostRegisters> {
-    /// Whether a retained definition qualifies a table for sliced tenancy.
-    pub fn has_sliced_definitions(&self) -> bool {
-        self.index.definitions.tables.values().any(|history| {
-            history.iter().any(|defined| defined.tenancy_namespace.is_some())
-        })
-    }
-
     /// Repeats the lazy families the birth root carries in the new log's genesis.
     pub fn inherited_birth_admission(&self) -> Result<Option<SchemaAdmitted>> {
         let mut families = Vec::new();
-        if self.has_sliced_definitions() {
-            self.index.require_sliced_definition_schemas()?;
-            families.extend([SlicedDefinitions::NAME, SlicedDefinitionsSnapshot::NAME]);
-        }
-        if !self.index.tenancy.is_empty() {
-            families.extend([TenancyEdits::NAME, TenancySnapshot::NAME]);
-        }
         if !self.index.edep_cover.is_empty() {
             families.extend([EdepCoverSection::NAME, EdepRegister::NAME]);
         }
@@ -1039,15 +969,12 @@ impl Head<HostRegisters> {
     pub fn fold_shard_record(&self, record: &ShardRecord, version: u64) -> Result<Self> {
         let mut next = self.clone();
         // R79 §3.1: home's owner row names the database itself, which the head knows and the map learns at a `Place`.
-        let placement = if matches!(record, ShardRecord::Place { .. } | ShardRecord::FlushedPlace { .. }) {
+        let placement = if matches!(record, ShardRecord::Place { .. }) {
             self.rest.1.with_home_database(self.index.cut.basis.database_id())
         } else {
             self.rest.1.clone()
         };
         next.rest.1 = placement.fold_record(record, version)?;
-        if matches!(record, ShardRecord::Place { .. } | ShardRecord::FlushedPlace { .. }) && placement.mark_fold_state().placed_from() == 0 {
-            next.stamp_tenancy_trail_root(rtdb_history::mark_fold::TrailKind::Place, version, Version(version))?;
-        }
         Ok(next)
     }
 
@@ -1197,9 +1124,6 @@ impl<R: RegisterSet<IndexHead>> Head<R> {
         if entry.section(OwnerCounterEdit::NAME).is_some() && entry.section(TxBatch::NAME).is_none() {
             return Err(invalid("Owner counter adds require their ordered transaction batch"));
         }
-        if entry.section(TenancyEdits::NAME).is_some() && entry.section(TxBatch::NAME).is_none() {
-            return Err(invalid("Tenancy edits require their ordered transaction batch"));
-        }
         if entry.section(EdepCoverSection::NAME).is_some()
             && (entry.section(TxBatch::NAME).is_some() == entry.section(Restored::NAME).is_some())
         {
@@ -1214,21 +1138,10 @@ impl<R: RegisterSet<IndexHead>> Head<R> {
         if let Some(lo) = witness {
             index.witness(lo);
         }
-        let sliced = entry.decode_section::<SlicedDefinitions>()?;
-        if sliced.is_some() && (entry.section(TableDefinitions::NAME).is_none() || entry.section(TxBatch::NAME).is_none()) {
-            return Err(invalid("Sliced definitions require the companion definitions and transaction batch"));
-        }
         let mut remaining = Vec::new();
         for section in entry.sections() {
             match IndexFamily::decode(section)? {
-                Some(IndexFamily::TableDefinitions(edit)) => {
-                    if let Some(sliced) = &sliced {
-                        sliced.validate_count(edit.defines.len())?;
-                    }
-                    index.fold_table_definitions(edit.defines, sliced.as_ref(), edit.floor)?;
-                }
                 Some(record) => index.fold(record, current, inventory)?,
-                None if section.family() == SlicedDefinitions::NAME => {}
                 None => remaining.push(section),
             }
         }

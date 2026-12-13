@@ -5,9 +5,8 @@ use std::collections::BTreeSet;
 use rtdb_fold_persisted::{head::HeadState, history::ShardPlacement};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_history::{
-    certificate::{self, Certificate, ClientState, HomeProof, OwnerEvidence, OwnerProof, OwnerTenancy, ReadKind,
+    certificate::{self, Certificate, ClientState, HomeProof, OwnerEvidence, OwnerProof, ReadKind,
         SealedOwner, Selection, TrailProof},
-    mark_fold::TrailKind,
     merkle::RangeProof,
 };
 use rtdb_value::{cell::CellRange, coord::{Lsn, Version}, error::{Anomaly, Result}};
@@ -19,7 +18,7 @@ use crate::{CertificateFrames, ShardDatabases};
 use self::archive_plan::{
     archive_scope_owner, next_owner_boundary, plan_owner_page, single_log_page_limit, single_log_scope_owner,
 };
-use self::passive::{judge_row, owner_opening, required, row, selection_at, tenancy_proof, trail_at};
+use self::passive::{judge_row, owner_opening, required, row, selection_at, trail_at};
 
 pub(crate) struct LogCertificateFrames(pub std::sync::Arc<dyn ShardDatabases>);
 
@@ -38,15 +37,15 @@ pub(crate) mod passive {
 
     use std::collections::BTreeSet;
 
-    use rtdb_fold_persisted::{head::HeadState, history::{MarkFoldState, MarkOpening, TrailOpening}};
+    use rtdb_fold_persisted::history::{MarkFoldState, MarkOpening, TrailOpening};
     use rtdb_history::{
         certificate::{self, PlacementProof, ProvenRow, ReadKind, RowAtU, SealedOwner, SegmentProof, Selection,
-            TableClass, TenancyProof, TenureProof, TrailProof},
+            TableClass, TenureProof, TrailProof},
         frame_header::FrameStream,
-        mark_fold::{FoldLeaf, OwnerRow, TableLeaf, TenancyLeaf, tree_of},
-        merkle::{RangeProof, TreeRoot},
+        mark_fold::{FoldLeaf, OwnerRow, TableLeaf},
+        merkle::RangeProof,
     };
-    use rtdb_value::{cell::CellRange, coord::Version, error::{Anomaly, Result}};
+    use rtdb_value::{coord::Version, error::Anomaly};
 
     use crate::errors::CERTIFICATE_REQUIRED;
 
@@ -121,40 +120,6 @@ pub(crate) mod passive {
         let run = opening.placement.get(first..end)?;
         let placement = PlacementProof { proof: opening.prove_placement(first, run.len())?, leaves: run.to_vec() };
         Some((classes, Some(placement), owners))
-    }
-
-    /// The two neighbours of the selected hull establish vacant gaps as well as occupied cells.
-    pub(super) fn tenancy_proof(
-        leaves: &[TenancyLeaf], root: TreeRoot, windows: &[CellRange], family: rtdb_value::place::FamilyId,
-    ) -> Option<TenancyProof> {
-        let (key, hull) = certificate::tenancy_window(windows, family)?;
-        let first = leaves.partition_point(|leaf| (leaf.family_key(), leaf.cells.end_wide()) <= (key, u128::from(hull.start)))
-            .saturating_sub(1);
-        let end = (leaves.partition_point(|leaf| (leaf.family_key(), u128::from(leaf.cells.start)) < (key, hull.end_wide())) + 1)
-            .min(leaves.len());
-        let run = leaves.get(first..end)?;
-        let proof = proof(leaves, first, run.len())?;
-        let hashes = run.iter().map(FoldLeaf::leaf).collect::<Vec<_>>();
-        proof.verifies(&hashes, &root).then(|| TenancyProof { leaves: run.to_vec(), proof })
-    }
-
-    /// Opens the retained fold against a signed single-log root.
-    pub fn single_log_tenancy_proof(
-        home: &HeadState, version: Version, frame: &certificate::SealedFrame, selection: &Selection,
-        family: rtdb_value::place::FamilyId,
-    ) -> Result<Option<TenancyProof>> {
-        let leaves = home.meta.tenancy_leaves_at(version)?;
-        let root = tree_of(&leaves);
-        let commitment = frame.opening.header.tenancy();
-        if root.size == 0 && commitment.is_none() {
-            return Ok(None);
-        }
-        let commitment = commitment.ok_or_else(|| required(version))?;
-        if commitment.tree != root || commitment.incarnation_marker.0 != home.meta.incarnation_at(version.0) {
-            return Err(required(version));
-        }
-        tenancy_proof(&leaves, commitment.tree, &selection.windows, family)
-            .map(Some).ok_or_else(|| required(version))
     }
 
     pub(super) fn owner_opening(
@@ -293,7 +258,6 @@ pub async fn authenticate_retained_cut(
 pub enum ArchiveOwnerCut {
     Page { certificate: ArchiveOwnerCertificate, owner: certificate::VerifiedOwnerPage },
     Boundary(Certificate),
-    TenancyBoundary(Certificate),
 }
 
 pub enum ArchiveOwnerCertificate {
@@ -326,7 +290,7 @@ impl crate::LogShardDatabases {
     /// Plans and proves a page using a durable Home head and retained owner seals. This call never takes a writer seat.
     pub async fn certify_archive_owner_page(
         &self, home: &rtdb_fold_persisted::HeadState, applied: Version, after: Version, through: Version, selection: &Selection, owner_hint: Option<ShardId>,
-        tenancy: Option<OwnerTenancy>, partial: bool,
+        partial: bool,
     ) -> Result<ArchiveOwnerCut> {
         let missing = || required(through);
         let [window] = selection.windows.as_slice() else { return Err(missing()) };
@@ -371,10 +335,10 @@ impl crate::LogShardDatabases {
                         .map(|frame| certificate::SingleLogTimeWitness::OwnerFrame(Box::new(frame)))
                 }
             };
-            let kind = ReadKind::OwnerPage { after: after.0, owner: owner.0, witness: witness.clone(), tenancy };
+            let kind = ReadKind::OwnerPage { after: after.0, owner: owner.0, witness: witness.clone() };
             let mut client = ClientState::default();
             let log = self.log_of(database).await?;
-            let verified = certificate::verify_single_log_owner_cut(&frame, None, database.into_bytes(), cut.0, selection, &kind,
+            let verified = certificate::verify_single_log_owner_cut(&frame, database.into_bytes(), cut.0, selection, &kind,
                 &mut client, Some(log.verifier.as_ref()))
                 .map_err(certificate::Invalid::anomaly)?;
             let owner = verified.owner_page.ok_or_else(missing)?;
@@ -385,7 +349,7 @@ impl crate::LogShardDatabases {
         let top = Version(judge.fold.w);
         if after.0.checked_add(1) == Some(placed_from) {
             single_log_scope_owner(window, owner_hint)?;
-            if tenancy.is_some() { return Err(certificate::Invalid::Tenancy.anomaly()); }
+
             let at = Version(placed_from);
             if through.min(top) < at { return Err(missing()); }
             home.check_not_undone(after.0)?;
@@ -394,7 +358,7 @@ impl crate::LogShardDatabases {
                 judge.fold.incarnation.marker_position()).await?;
             return Ok(ArchiveOwnerCut::Boundary(proof));
         }
-        let next = next_owner_boundary(state.trail().range(..judge.fold.trail.size()).map(|(_, leaf)| leaf), after, window);
+        let next = next_owner_boundary(state.trail().range(..judge.fold.trail.size()).map(|(_, leaf)| leaf), after);
         let limit = through.min(top);
         let (limit, boundary) = if after == top && limit == top {
             (top, false)
@@ -404,28 +368,8 @@ impl crate::LogShardDatabases {
         let (opening, _) = trail_at(state, judge, after, None).ok_or_else(missing)?;
         if !opening.tables.iter().any(|table| table.oid == *oid) { return Err(missing()); }
         let owner = archive_scope_owner(&opening.placement, window, owner_hint)?;
-        if let Some(expected) = tenancy {
-            let table = home.catalog().table_catalog().table_of(*oid).ok_or_else(missing)?;
-            let basis = rtdb_value::coord::Cut::new(database.into_bytes(), after.0);
-            if home.meta.index().tenancy_namespace(table, basis).is_none() {
-                return Err(certificate::Invalid::Tenancy.anomaly());
-            }
-            let marker = judge.fold.incarnation.marker_version;
-            if !home.meta.tenancy_leaves_at(after)?.iter().any(|leaf| {
-                leaf.family == expected.family && leaf.cells.covers(window)
-                    && leaf.participant == expected.participant && leaf.tenure == expected.tenure
-                    && leaf.seated_database == database.into_bytes() && leaf.seated_marker == marker
-            }) {
-                return Err(certificate::Invalid::Tenancy.anomaly());
-            }
-        }
         let incarnation = judge.fold.incarnation.marker_position();
         if boundary {
-            if next.is_some_and(|leaf| matches!(leaf.kind, TrailKind::Tenancy { .. })) {
-                let kind = ReadKind::TenancyBoundary { after: after.0 };
-                let proof = build(self, database, placement, Some(home), limit, selection, &kind, incarnation).await?;
-                return Ok(ArchiveOwnerCut::TenancyBoundary(proof));
-            }
             let kind = ReadKind::FeedBoundary { after: after.0 };
             let proof = build(self, database, placement, Some(home), limit, selection, &kind, incarnation).await?;
             return Ok(ArchiveOwnerCut::Boundary(proof));
@@ -438,7 +382,7 @@ impl crate::LogShardDatabases {
         let idle = at_j.row.last_grant <= sealed.0;
         let cut = if idle { limit } else { limit.min(sealed) };
         if cut < after { return Err(missing()); }
-        let no_time = ReadKind::PlacedOwnerPage { after: after.0, owner: owner.0, witness: None, tenancy };
+        let no_time = ReadKind::PlacedOwnerPage { after: after.0, owner: owner.0, witness: None };
         let proof = build(self, database, placement, Some(home), cut, selection, &no_time, incarnation).await?;
         let witness = if cut == top && idle && rtdb_shard_proof::admit_for_decision(&proof.judge.frame)?.time().is_some() {
             Some(certificate::TimeWitness::Judge)
@@ -450,7 +394,7 @@ impl crate::LogShardDatabases {
                 None => None,
             }
         };
-        let kind = ReadKind::PlacedOwnerPage { after: after.0, owner: owner.0, witness: witness.clone(), tenancy };
+        let kind = ReadKind::PlacedOwnerPage { after: after.0, owner: owner.0, witness: witness.clone() };
         let mut client = ClientState { incarnation_lsn: incarnation, ..ClientState::default() };
         let verified = certificate::verify(&proof, database.into_bytes(), cut.0, selection, &kind, &mut client)
             .map_err(certificate::Invalid::anomaly)?;
@@ -557,10 +501,9 @@ mod archive_plan {
     use rtdb_value::{cell::CellRange, coord::Version, error::{Anomaly, Result}};
 
     pub(super) fn next_owner_boundary<'a>(
-        trail: impl Iterator<Item = &'a TrailLeaf>, after: Version, window: &CellRange,
+        mut trail: impl Iterator<Item = &'a TrailLeaf>, after: Version,
     ) -> Option<&'a TrailLeaf> {
-        trail.filter(|leaf| leaf.version > after.0)
-            .find(|leaf| certificate::affects_selection(leaf, std::slice::from_ref(window)))
+        trail.find(|leaf| leaf.version > after.0)
     }
 
     pub(super) fn archive_scope_owner(placement: &[PlacementLeaf], window: &CellRange, hint: Option<ShardId>) -> Result<ShardId> {
@@ -637,26 +580,6 @@ fn archive_owner_cut_stops_before_a_handoff_and_opens_the_boundary_on_the_next_p
 
 #[cfg(test)]
 #[test]
-fn archive_owner_cut_ignores_only_tenancy_edits_outside_the_window() {
-    let window = CellRange { start: 20, end: Some(40) };
-    use rtdb_history::mark_fold::TrailLeaf;
-
-    let root = rtdb_history::merkle::TreeRoot::empty();
-    let leaf = |version, kind| TrailLeaf { version, kind, tenancy: Some(root), placement: root, tables: root, owners: root };
-    let trail = [
-        leaf(10, TrailKind::Place),
-        leaf(30, TrailKind::Tenancy { changed: CellRange { start: 10, end: Some(20) } }),
-        leaf(40, TrailKind::Tenancy { changed: CellRange { start: 39, end: Some(40) } }),
-        leaf(50, TrailKind::Place),
-    ];
-    let next = |after| next_owner_boundary(trail.iter(), Version(after), &window).map(|leaf| leaf.version);
-    assert_eq!(next(10), Some(40));
-    assert_eq!(next(40), Some(50));
-    assert_eq!(next(50), None);
-}
-
-#[cfg(test)]
-#[test]
 fn archive_scope_refuses_straddling_or_stale_owner_hints() {
     use rtdb_history::mark_fold::PlacementLeaf;
 
@@ -689,18 +612,6 @@ pub(crate) async fn build(
     };
     let (opening, at_version) = trail_at(state, judge, version, feed_after).ok_or_else(missing)?;
     let (tables, placement_proof, selected) = selection_at(opening, selection, kind).ok_or_else(missing)?;
-    let tenancy = if let Some(family) = kind.tenancy_family() {
-        let entry = at_version.leaves.iter().rev().find(|entry| entry.version <= version.0).ok_or_else(missing)?;
-        match entry.tenancy.filter(|root| root.size != 0) {
-            Some(root) => {
-                let leaves = home.ok_or_else(missing)?.meta.tenancy_leaves_at(version)?;
-                Some(tenancy_proof(&leaves, root, &selection.windows, family).ok_or_else(missing)?)
-            }
-            None => None,
-        }
-    } else {
-        None
-    };
     // The Place already contributes a fence. Until home adopts, a pre-Place grant can still land.
     // Key this by shard since a succession can move the pending merge to another database.
     let home = home.map(HeadState::catalog);
@@ -740,7 +651,7 @@ pub(crate) async fn build(
     }
     let certificate = Certificate {
         version: version.0, judge: HomeProof { frame: judge_frame, fold: judge.fold.clone() },
-        at_version, tables, placement: placement_proof, owners, undone: judge.undone.to_vec(), tenancy,
+        at_version, tables, placement: placement_proof, owners, undone: judge.undone.to_vec(),
     };
     let mut client = ClientState { incarnation_lsn, ..ClientState::default() };
     certificate::verify(&certificate, database.into_bytes(), version.0, selection, kind, &mut client)
@@ -761,7 +672,7 @@ mod tests {
         certificate::SealedFrame,
         frame_header::{ContinuingHeader, ContinuingTime, ControlCommitment, ControlKind, FrameCoordinates, FrameHeader,
             FrameOpening, FrameStream, HeaderCommitment},
-        mark_fold::{FoldLeaf, PlacementLeaf, SegmentEntry, TenancyLeaf, segment_genesis_digest},
+        mark_fold::{FoldLeaf, PlacementLeaf, SegmentEntry, segment_genesis_digest},
     };
 
     use super::*;
@@ -793,7 +704,7 @@ mod tests {
             header: FrameHeader::Continuing(ContinuingHeader { segment: genesis.id(), idle_rounds: Vec::new(),
                 time: ContinuingTime::Untimed,
                 coordinates: FrameCoordinates { stream, ..FrameCoordinates::aligned_at(at, version).unwrap() },
-                digest: [0; 32], placed: true, commitment, tenancy: None,
+                digest: [0; 32], placed: true, commitment,
             }),
             record_leaf: [0; 32],
         };
@@ -852,29 +763,6 @@ mod tests {
         assert_eq!(owners, BTreeSet::from([0, GIVER_SHARD.0]));
         assert!(leaf.placement.size > 40);
         assert!(proof.proof.verifies(&[proof.leaves[0].leaf()], &leaf.placement));
-    }
-
-    #[test]
-    fn tenancy_certificate_opens_vacant_neighbours_and_rejects_another_edition() {
-        use rtdb_history::mark_fold::tree_of;
-
-        let cell = |start, end| CellRange { start, end: Some(end) };
-        let family = rtdb_value::place::FamilyId([1; 32]);
-        let leaf = |start, end, tenure| TenancyLeaf {
-            family,
-            cells: cell(start, end), participant: [1; 32], tenure, decision: [2; 32],
-            seated_database: [3; 16], seated_marker: 0, claims_required: true,
-        };
-        let leaves = [leaf(0, 10, 4), leaf(20, 40, 4), leaf(50, 60, 4), leaf(70, 90, 4)];
-        let root = tree_of(&leaves);
-        let vacant = tenancy_proof(&leaves, root, &[cell(43, 45)], family).unwrap();
-        assert_eq!(vacant.proof.first, 1);
-        assert_eq!(vacant.leaves, leaves[1..3]);
-        let clipped = tenancy_proof(&leaves, root, &[cell(54, 57)], family).unwrap();
-        assert!(clipped.leaves.contains(&leaves[2]));
-        let mut changed = leaves;
-        changed[2].tenure = 5;
-        assert!(tenancy_proof(&changed, root, &[cell(54, 57)], family).is_none());
     }
 
     #[tokio::test]
@@ -968,7 +856,7 @@ mod tests {
                 assert_eq!(after.0[0], Value::Int64(8));
                 let ArchiveOwnerCertificate::Placed { certificate: proof, .. } = page.certificate else { panic!("Expected a placed proof") };
                 let selection = Selection { tables: vec![page.table], windows: vec![page.window] };
-                let kind = ReadKind::PlacedOwnerPage { after: CUT.0, owner: page.owner.0, witness: None, tenancy: None };
+                let kind = ReadKind::PlacedOwnerPage { after: CUT.0, owner: page.owner.0, witness: None };
                 let mut client = ClientState::default();
                 let verified = certificate::verify(proof, HOME.into_bytes(), CUT.0, &selection, &kind, &mut client).unwrap();
                 assert_eq!(verified.owner_page.unwrap().owner, page.owner.0);
@@ -1064,7 +952,7 @@ mod tests {
                 assert_eq!(point.certificate.owner_database(admitted), Some(point.owner_database));
                 let ArchiveOwnerCertificate::Placed { certificate: proof, .. } = point.certificate else { panic!("Expected placed proof") };
                 let selected = Selection { tables: vec![point.table], windows: vec![point.point.window()] };
-                let kind = ReadKind::PlacedOwnerPage { after: CUT.0, owner: admitted.0, witness: None, tenancy: None };
+                let kind = ReadKind::PlacedOwnerPage { after: CUT.0, owner: admitted.0, witness: None };
                 let verified = certificate::verify(proof, HOME.into_bytes(), CUT.0, &selected, &kind, &mut ClientState::default()).unwrap();
                 assert_eq!(verified.owner_windows, [PlacementLeaf {
                     start: point.point.cell, end: point.point.cell.checked_add(1), shard: admitted.0,

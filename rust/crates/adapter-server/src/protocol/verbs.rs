@@ -1288,7 +1288,7 @@ pub async fn pool_envelope(
 fn reduce_feed_certificate(
     page: &mut proto::RowChangePage, pages: &mut rtdb_adapter_api::evidence::certificate::PageCertificates,
 ) -> Result<(), Status> {
-    if page.placement_boundary || page.tenancy_boundary {
+    if page.placement_boundary {
         pages.at_boundary();
         return Ok(());
     }

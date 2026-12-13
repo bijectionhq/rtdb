@@ -607,7 +607,6 @@ mod tests {
         let put = |at, zone: &str, location, valid_time| StoredEvent {
             position: Some(EventPosition { transaction: TxId(at), ordinal: 0 }),
             origin: None,
-            key_check: None,
             entity_key: None,
             iid: Iid([7; 16]),
             system_from: Timestamp(10 * at),
@@ -696,7 +695,6 @@ mod tests {
         let put = |at, vector: [f64; 2], valid_time| StoredEvent {
             position: Some(EventPosition { transaction: TxId(at), ordinal: 0 }),
             origin: None,
-            key_check: None,
             entity_key: None,
             iid: Iid([7; 16]),
             system_from: Timestamp(10 * at),
@@ -800,7 +798,6 @@ mod tests {
         let put = |at, title: &str, body: &str, valid_time| StoredEvent {
             position: Some(EventPosition { transaction: TxId(at), ordinal: 0 }),
             origin: None,
-            key_check: None,
             entity_key: None,
             iid: Iid([7; 16]),
             system_from: Timestamp(10 * at),
@@ -865,7 +862,6 @@ mod tests {
         let put = |at, score| StoredEvent {
             position: Some(EventPosition { transaction: TxId(at), ordinal: 0 }),
             origin: None,
-            key_check: None,
             entity_key: None,
             iid: Iid([7; 16]),
             system_from: Timestamp(10 * at),
@@ -920,7 +916,6 @@ mod tests {
         let put = |at, score, start, end| StoredEvent {
             position: Some(EventPosition { transaction: TxId(at), ordinal: 0 }),
             origin: None,
-            key_check: None,
             entity_key: None,
             iid: Iid([7; 16]),
             system_from: Timestamp(10 * at),

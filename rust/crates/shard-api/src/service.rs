@@ -14,6 +14,7 @@ use std::{
     task::{Context, Poll},
 };
 
+use prost::{Message, bytes::Buf};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::{coord::{Version, WriterEpoch}, error::{Anomaly, Result}};
 use rtdb_wire::{error_codec::encode_anomaly, shard::v1 as pb};
@@ -22,9 +23,10 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use tonic::{
     Request, Response, Status,
     body::Body,
+    codec::{Codec, DecodeBuf, Decoder},
     server::{Grpc, NamedService, UnaryService},
 };
-use tonic_prost::ProstCodec;
+use tonic_prost::{ProstCodec, ProstEncoder};
 use tower::Service;
 
 use crate::{
@@ -479,6 +481,31 @@ async fn register_segment(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::
     Ok(pb::Done::default())
 }
 
+struct GrantRequestCodec<Reply, Request>(ProstCodec<Reply, Request>);
+
+impl<Reply: Message + Send + 'static, Request: Message + Default + Send + 'static> Codec for GrantRequestCodec<Reply, Request> {
+    type Encode = Reply;
+    type Decode = Request;
+    type Encoder = ProstEncoder<Reply>;
+    type Decoder = GrantRequestDecoder<Request>;
+
+    fn encoder(&mut self) -> Self::Encoder { self.0.encoder() }
+
+    fn decoder(&mut self) -> Self::Decoder { GrantRequestDecoder(PhantomData) }
+}
+
+struct GrantRequestDecoder<Request>(PhantomData<Request>);
+
+impl<Request: Message + Default + Send + 'static> Decoder for GrantRequestDecoder<Request> {
+    type Item = Request;
+    type Error = Status;
+
+    fn decode(&mut self, frame: &mut DecodeBuf<'_>) -> std::result::Result<Option<Request>, Status> {
+        let frame = frame.copy_to_bytes(frame.remaining());
+        codec::decode_grant_request(&frame).map(Some)
+    }
+}
+
 /// One unary call: `handle` answers the decoded request, and its refusal becomes the reply's error.
 fn unary<E, Q, R, Fut>(
     endpoint: E, request: http::Request<Body>, handle: impl FnOnce(E, Q) -> Fut + Send + 'static,
@@ -515,11 +542,19 @@ where
         }
     }
 
+    let check_grant = matches!(request.uri().path(), paths::GRANT | paths::GRANT_BATCH);
     Box::pin(async move {
+        let method = Method(Some((endpoint, handle)), PhantomData);
+        if check_grant {
+            let mut grpc = Grpc::new(GrantRequestCodec(ProstCodec::default()))
+                .max_decoding_message_size(MAX_MESSAGE_BYTES)
+                .max_encoding_message_size(MAX_MESSAGE_BYTES);
+            return Ok(grpc.unary(method, request).await);
+        }
         let mut grpc = Grpc::new(ProstCodec::default())
             .max_decoding_message_size(MAX_MESSAGE_BYTES)
             .max_encoding_message_size(MAX_MESSAGE_BYTES);
-        Ok(grpc.unary(Method(Some((endpoint, handle)), PhantomData), request).await)
+        Ok(grpc.unary(method, request).await)
     })
 }
 

@@ -140,7 +140,7 @@
       ],
       "require": {
         "read byte overflow carries the typed limit and the maximum": "require_limit\\(bytes <= READ_ENVELOPE_BYTES, proto::refusal::LimitKind::ReadRequestBytes,\\s*READ_ENVELOPE_BYTES as u64,",
-        "a read frame checks its length before decoding protobuf": "(?s)impl<Request: ReadFrame> Decoder for ReadDecoder<Request> \\{.*?decode_read_frame\\(frame\\)\\.map\\(Some\\).*?fn decode_read_frame.*?let bytes = frame\\.remaining\\(\\);\\s*require_read_frame_budget\\(bytes, M::resume_budget\\(\\)\\)\\?;\\s*let request = M::decode\\(frame\\).*?request\\.check_bytes\\(bytes\\)\\?;",
+        "a read frame checks its length before decoding protobuf": "(?s)impl<Request: ReadFrame> Decoder for ReadDecoder<Request> \\{.*?decode_read_frame\\(frame\\)\\.map\\(Some\\).*?fn decode_read_frame.*?let bytes = frame\\.remaining\\(\\);\\s*require_read_frame_budget\\(bytes, M::resume_budget\\(\\)\\)\\?;.*?M::decode\\(frame\\).*?request\\.check_bytes\\(bytes\\)\\?;",
         "sealed read admits bytes before query decoding": "use SealedReadDecodeError::\\{InvalidPredicate, Malformed\\};\\s*request\\.check_bytes\\(request\\.encoded_len\\(\\)\\)\\.map_err\\(Malformed\\)\\?;"
       }
     },
@@ -210,13 +210,17 @@
       }
     },
     {
-      "paths": ["rust/crates/adapter-server/src/protocol/verbs.rs"],
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/verbs.rs"
+      ],
       "require": {
         "read refusals carry the same logical work projection as pages": "refusal\\.work = work\\.refused\\(\\)\\.iter\\(\\)\\.map\\(super::pages::query_work\\)\\.collect\\(\\);"
       }
     },
     {
-      "paths": ["rust/crates/typed/src/read/work.rs"],
+      "paths": [
+        "rust/crates/typed/src/read/work.rs"
+      ],
       "require": {
         "a refused read carries no returned row count": "(?s)pub fn refused.*?for report in &mut work \\{\\s*report\\.rows_returned = 0;\\s*\\}\\s*work"
       }

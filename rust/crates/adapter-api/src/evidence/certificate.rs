@@ -12,11 +12,11 @@ use rtdb_history::{
     AlignedFrames, FrameExtension,
     frame_header::FrameHeader,
     certificate::{self as core, Certificate, ClientState as HistoryState, CutEvidence, HomeProof, Invalid, OwnerEvidence, ReadKind, SealedFrame,
-        Selection, TableClass, TenancyProof, TrailProof, Verdict, Verified},
+        Selection, TableClass, TrailProof, Verdict, Verified},
     mark_fold::{FoldLeaf, UndoneLeaf},
     merkle::RangeProof,
 };
-use rtdb_value::{cell::CellRange, coord::{Lsn, Version}, error::{Anomaly, Code, Kind, Result, UnsupportedKind}, place::FamilyId};
+use rtdb_value::{cell::CellRange, coord::{Lsn, Version}, error::{Anomaly, Code, Kind, Result, UnsupportedKind}};
 
 use crate::data::v1::{self as proto, cut_certificate::Opening};
 
@@ -310,13 +310,10 @@ pub fn verify_restore(
             return Err(Invalid::Incarnation.anomaly());
         }
         state.history.require_single_log(cut.position).map_err(Invalid::anomaly)?;
-        if wire.tenancy.is_some() {
-            return Err(Invalid::Malformed.anomaly());
-        }
         let frame = decode_single_log(wire, frame, state.frames)?;
         let mut next = state.clone();
         let verified = core::verify_single_log_owner_cut(
-            &frame, None, database, cut.position, &coverage(), &ReadKind::Coverage, &mut next.history,
+            &frame, database, cut.position, &coverage(), &ReadKind::Coverage, &mut next.history,
             next.keepers.as_deref(),
         ).map_err(Invalid::anomaly)?;
         *state = next;
@@ -385,13 +382,6 @@ pub fn decode_table_classes(tables: &proto::TableProof) -> Result<Vec<TableClass
     }).collect()
 }
 
-pub fn decode_tenancy_proof(wire: &proto::CutCertificate) -> Result<Option<TenancyProof>> {
-    wire.tenancy.as_ref().map(|proof| {
-        let (leaves, proof) = range(proof)?;
-        Ok::<_, rtdb_value::error::Anomaly>(TenancyProof { leaves, proof })
-    }).transpose()
-}
-
 pub(super) fn page_digest(wire: &proto::CutCertificate) -> [u8; 32] {
     let mut digest = Sha256::new();
     digest.update(b"rtdb/r105/page-certificate/v1\0");
@@ -424,11 +414,10 @@ pub fn verify_wire(
             }
             let frame = match kind {
                 ReadKind::ScanPage { .. } => decode_single_log_frame(frame, state.frames)?,
-                ReadKind::OwnerPage { .. } | ReadKind::Tenancy { .. } => decode_single_log(wire, frame, state.frames)?,
+                ReadKind::OwnerPage { .. } => decode_single_log(wire, frame, state.frames)?,
                 _ => return Err(Invalid::Malformed.anomaly()),
             };
-            let tenancy = decode_tenancy_proof(wire)?;
-            core::verify_single_log_owner_cut(&frame, tenancy.as_ref(), database, v, selection, kind, &mut state.history, state.keepers.as_deref())
+            core::verify_single_log_owner_cut(&frame, database, v, selection, kind, &mut state.history, state.keepers.as_deref())
                 .map_err(Invalid::anomaly)
         }
         Opening::CriticalPlaced(_) => {
@@ -482,7 +471,7 @@ pub fn verify_read_page(
     if matches!(kind, ReadKind::ScanPage { .. }) {
         return Err(Invalid::ScanWindow.anomaly());
     }
-    if matches!(kind, ReadKind::OwnerPage { .. } | ReadKind::PlacedOwnerPage { .. } | ReadKind::Tenancy { .. }) {
+    if matches!(kind, ReadKind::OwnerPage { .. } | ReadKind::PlacedOwnerPage { .. }) {
         return Err(Invalid::Downgrade.anomaly());
     }
     state.history.require_single_log(cut.position).map_err(Invalid::anomaly)?;
@@ -490,7 +479,7 @@ pub fn verify_read_page(
         Some(proto::read_cut_evidence::Anchor::Genesis(_)) if cut.position == 0
             && evidence.frame.is_none() && evidence.sealed.is_none() && evidence.frame_sealed.is_none() => Ok(None),
         Some(proto::read_cut_evidence::Anchor::Record(_)) => {
-            let evidence = CutEvidence::SingleLog { frame: Box::new(read_cut_frame(evidence)?), tenancy: None };
+            let evidence = CutEvidence::SingleLog { frame: Box::new(read_cut_frame(evidence)?) };
             judge(&evidence, database, cut.position, selection, kind, &mut state.history).map(Some)
         }
         _ => Err(invalid()),
@@ -561,7 +550,7 @@ pub fn verify_owner_pass_cut(
     if frame.opening.header.system_time().is_some_and(|time| Some(time.0) != cut.time_micros) {
         return Err(Invalid::Judge.anomaly());
     }
-    core::verify_single_log_owner_cut(&frame, None, database, cut.position, selection, &kind, &mut state.history, state.keepers.as_deref()).map_err(Invalid::anomaly)
+    core::verify_single_log_owner_cut(&frame, database, cut.position, selection, &kind, &mut state.history, state.keepers.as_deref()).map_err(Invalid::anomaly)
 }
 
 /// The owner rows and placement authenticated immediately before a handoff.
@@ -608,7 +597,7 @@ pub fn verify_handoff_predecessor(
             return Err(Invalid::Judge.anomaly());
         }
         let selection = Selection { tables: Vec::new(), windows: vec![window] };
-        core::verify_single_log_owner_cut(&frame, None, database, after, &selection, &ReadKind::Coverage, &mut state.history, state.keepers.as_deref())
+        core::verify_single_log_owner_cut(&frame, database, after, &selection, &ReadKind::Coverage, &mut state.history, state.keepers.as_deref())
             .map_err(Invalid::anomaly)?
     };
     Ok(Predecessor { rows: verified.rows, owner_windows: verified.owner_windows })
@@ -621,13 +610,10 @@ pub fn verify_change_page(
     let invalid = || Invalid::Malformed.anomaly();
     let cut = required(&page.through)?;
     if cut.database_id.as_ref() != database || page.after != after || cut.position < after || page.owner_complete_through.is_some()
-        || (page.tenancy_boundary && (page.placement_boundary || !page.groups.is_empty()))
     {
         return Err(invalid());
     }
-    let kind = if page.tenancy_boundary {
-        ReadKind::TenancyBoundary { after }
-    } else if page.placement_boundary {
+    let kind = if page.placement_boundary {
         ReadKind::FeedBoundary { after }
     } else {
         ReadKind::Feed { after }
@@ -635,29 +621,13 @@ pub fn verify_change_page(
     if let Some(certificate) = &page.certificate {
         return verify_wire(certificate, database, cut.position, selection, &kind, state).map(Verdict::Certified).map(Some);
     }
-    if page.placement_boundary || page.tenancy_boundary { return Err(invalid()); }
+    if page.placement_boundary { return Err(invalid()); }
     if cut.position == 0 && page.frame.is_none() && page.frame_sealed.is_none() && page.sealed.is_none() {
         return Ok(None);
     }
     let sealed = page.frame_sealed.as_ref().or(page.sealed.as_ref()).ok_or_else(invalid)?;
-    let evidence = CutEvidence::SingleLog { frame: Box::new(sealed_frame(sealed, required(&page.frame)?)?), tenancy: None };
+    let evidence = CutEvidence::SingleLog { frame: Box::new(sealed_frame(sealed, required(&page.frame)?)?) };
     judge(&evidence, database, cut.position, selection, &kind, &mut state.history).map(Some)
-}
-
-pub fn decode_owner_tenancy(wire: &proto::TenancyRef) -> Result<core::OwnerTenancy> {
-    let invalid = || Invalid::Malformed.anomaly();
-    let participant = wire.participant.as_ref().try_into().map_err(|_| invalid())?;
-    let family = FamilyId(wire.family.as_ref().try_into().map_err(|_| invalid())?);
-    if wire.tenure == 0 { return Err(invalid()); }
-    Ok(core::OwnerTenancy { family, participant, tenure: wire.tenure })
-}
-
-pub fn encode_owner_tenancy(tenancy: core::OwnerTenancy) -> proto::TenancyRef {
-    proto::TenancyRef {
-        participant: Bytes::copy_from_slice(&tenancy.participant),
-        tenure: tenancy.tenure,
-        family: Bytes::copy_from_slice(&tenancy.family.0),
-    }
 }
 
 /// Encodes the three-valued time proof attached to a certified owner page.
@@ -680,22 +650,6 @@ pub fn encode_single_log_time_witness(witness: &core::SingleLogTimeWitness) -> R
     Ok(proto::TimeWitness { source: Some(source) })
 }
 
-/// Verifies an owner page against the caller's single table and cell window and the expected owner.
-/// A placement boundary uses `verify_change_page` at the handoff version.
-pub fn verify_owner_change_page(
-    page: &proto::RowChangePage, database: [u8; 16], after: u64, selection: &Selection, owner: u32, state: &mut ClientState,
-) -> Result<Verified> {
-    verify_owner_progress(page, database, after, selection, owner, None, state)
-}
-
-/// Verifies one owner's clipped window of a seated span. The caller supplies the requested tenancy.
-pub fn verify_tenancy_owner_change_page(
-    page: &proto::RowChangePage, database: [u8; 16], after: u64, selection: &Selection, owner: u32,
-    tenancy: &proto::TenancyRef, state: &mut ClientState,
-) -> Result<Verified> {
-    verify_owner_progress(page, database, after, selection, owner, Some(tenancy), state)
-}
-
 /// Recognizes the wire shape of a placed owner's time-only page. The caller still verifies its certificate.
 pub fn idle_owner_page_time(page: &proto::RowChangePage) -> Option<i64> {
     let progress = page.owner_complete_through.as_ref()?;
@@ -709,9 +663,10 @@ pub fn idle_owner_page_time(page: &proto::RowChangePage) -> Option<i64> {
     progress.time_micros
 }
 
-fn verify_owner_progress(
-    page: &proto::RowChangePage, database: [u8; 16], after: u64, selection: &Selection, owner: u32,
-    tenancy: Option<&proto::TenancyRef>, state: &mut ClientState,
+/// Verifies an owner page against the caller's single table and cell window and the expected owner.
+/// A placement boundary uses `verify_change_page` at the handoff version.
+pub fn verify_owner_change_page(
+    page: &proto::RowChangePage, database: [u8; 16], after: u64, selection: &Selection, owner: u32, state: &mut ClientState,
 ) -> Result<Verified> {
     let invalid = || Invalid::Malformed.anomaly();
     let cut = required(&page.through)?;
@@ -722,8 +677,8 @@ fn verify_owner_progress(
                 end.event_key.len() != 32 || (&end.event_key, end.interest) <= (&start.event_key, start.interest)
             })
         }))
-        || complete.owner != owner || complete.tenancy.as_ref() != tenancy || page.certificate.is_some()
-        || page.placement_boundary || page.tenancy_boundary
+        || complete.owner != owner || page.certificate.is_some()
+        || page.placement_boundary
         || page.sealed.is_some() || page.frame.is_some() || page.frame_sealed.is_some()
     {
         return Err(invalid());
@@ -732,14 +687,12 @@ fn verify_owner_progress(
     let kind = match required(&certificate.opening)? {
         Opening::SingleLog(_) => {
             let witness = complete.time_witness.as_ref().map(|wire| decode_single_log_time_witness(wire, state.frames)).transpose()?;
-            let tenancy = tenancy.map(decode_owner_tenancy).transpose()?;
-            ReadKind::OwnerPage { after, owner, witness, tenancy }
+            ReadKind::OwnerPage { after, owner, witness }
         }
         Opening::CriticalPlaced(_) => {
             let verifier = state.require_verifier()?;
             let witness = complete.time_witness.as_ref().map(|wire| verifier.decode_time_witness(wire)).transpose()?;
-            let tenancy = tenancy.map(decode_owner_tenancy).transpose()?;
-            ReadKind::PlacedOwnerPage { after, owner, witness, tenancy }
+            ReadKind::PlacedOwnerPage { after, owner, witness }
         }
     };
     let mut next = state.clone();
@@ -833,11 +786,10 @@ fn encode_single_log_frame(frame: &SealedFrame) -> Result<proto::owner_frame::Se
 }
 
 /// Encodes an owner cut using Home's existing single-log evidence.
-pub fn encode_single_log(version: u64, frame: &SealedFrame, tenancy: Option<&TenancyProof>) -> Result<proto::CutCertificate> {
+pub fn encode_single_log(version: u64, frame: &SealedFrame) -> Result<proto::CutCertificate> {
     Ok(proto::CutCertificate {
         version,
         opening: Some(Opening::SingleLog(encode_single_log_frame(frame)?)),
-        tenancy: tenancy.map(|run| encode_range(&run.leaves, &run.proof)),
         ..Default::default()
     })
 }
@@ -845,7 +797,7 @@ pub fn encode_single_log(version: u64, frame: &SealedFrame, tenancy: Option<&Ten
 /// Encodes a lifecycle receipt's opening of its cut at `version` (SHARD decision 11.1).
 pub fn encode_opening(version: u64, opening: &core::CutOpening) -> Result<proto::CutCertificate> {
     match opening {
-        core::CutOpening::SingleLog(frame) => encode_single_log(version, frame, None),
+        core::CutOpening::SingleLog(frame) => encode_single_log(version, frame),
         core::CutOpening::CriticalPlaced(evidence) => {
             let certificate = Certificate::open(evidence).map_err(Invalid::anomaly)?;
             if certificate.version != version { return Err(Invalid::Malformed.anomaly()); }
@@ -885,7 +837,7 @@ pub fn encode(certificate: &Certificate) -> Result<proto::CutCertificate> {
     };
     Ok(proto::CutCertificate {
         version: certificate.version,
-        tenancy: certificate.tenancy.as_ref().map(|at| encode_range(&at.leaves, &at.proof)),
+
         opening: Some(Opening::CriticalPlaced(proto::PlacedCutCertificate {
             judge: Some(judge), at_version: Some(encode_trail(&certificate.at_version)), rows, owners,
             placement: certificate.placement.as_ref().map(|at| encode_range(&at.leaves, &at.proof)), tables: Some(tables),
@@ -1079,15 +1031,14 @@ mod tests {
     }
 
     #[test]
-    fn exact_cut_certificate_keeps_its_v1_bytes() {
+    fn exact_cut_certificate_keeps_its_ordinary_v1_bytes() {
         let exact = proto::CutCertificate {
             version: 7,
-            tenancy: Some(proto::RangeProof::default()),
             scan_window: Some(proto::CellWindow { start: 5, end: Some(9) }),
             read_selection: Some(proto::ReadSelectionBindings::default()),
             opening: Some(Opening::SingleLog(proto::owner_frame::Sealed::default())),
         };
-        let v1 = [0x08, 7, 0x5a, 0, 0x62, 18, 0x09, 5, 0, 0, 0, 0, 0, 0, 0,
+        let v1 = [0x08, 7, 0x62, 18, 0x09, 5, 0, 0, 0, 0, 0, 0, 0,
             0x11, 9, 0, 0, 0, 0, 0, 0, 0, 0x7a, 0, 0x82, 0x01, 0];
         assert_eq!(exact.encode_to_vec(), v1);
         assert_eq!(proto::CutCertificate::decode(v1.as_slice()).unwrap(), exact);

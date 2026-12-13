@@ -1,8 +1,8 @@
 //! Serializes the Home and Control append groups and settles their acknowledgements.
 
 use super::*;
+use crate::owner::home::log::FramePlacement;
 use crate::owner::port::{hold_gate_releases, is_hold_gate_refusal};
-use rtdb_history::frame_header::TenancyCommitment;
 
 impl Home {
     pub(super) async fn submit_ordered(&self, batch: FrameBatch, fence_read: Option<FenceRead>) -> Result<Option<Bound>> {
@@ -124,9 +124,6 @@ impl Home {
                 let verdict = fence_verdict
                     .and_then(|()| state.admit_fence_enrollment(&batch, fence_read, grouped_fence_edit))
                     .and_then(|()| Self::admit_batch(&state, group_meta.as_ref().unwrap_or(&state.meta), &batch))
-                    .and_then(|()| Self::admit_home_tenancy(
-                        group_meta.as_ref().unwrap_or(&state.meta), state.fences.incarnation_marker(), &batch,
-                    ))
                     .and_then(|()| admit_terms(&batch, lower))
                     // The cross-shard records (SHARD-v2 §4): a writer appends only its coordinator's `Xact`.
                     .and_then(|()| if on_behalf {
@@ -168,7 +165,7 @@ impl Home {
                     state.settle_home(batch.released.iter().copied());
                     resumed |= !batch.released.is_empty();
                     for frame in &batch.frames {
-                        if let Record::Shard(place @ (ShardRecord::Place { .. } | ShardRecord::FlushedPlace { .. })) = &frame.record {
+                        if let Record::Shard(place @ ShardRecord::Place { .. }) = &frame.record {
                             let meta = group_meta.as_ref().unwrap_or(&state.meta);
                             if let Ok(next) = meta.fold_shard_record(place, frame.version.0) {
                                 group_meta = Some(next);
@@ -206,7 +203,7 @@ impl Home {
             // Home's own decisions carry their automatic-expiry delta to the append that holds them (SHARD-v2 R69).
             coordinates(batch, *version, at).map(|coordinates| LoggedFrame {
                 coordinates, record: record.clone(), sections: sections.clone(), expiries: expiries.clone(), guarded: guarded.clone(),
-                tenancy: None, hold_mask: hold_mask.clone(), time: *time,
+                placement: FramePlacement::Placed, hold_mask: hold_mask.clone(), time: *time,
             })
         }).collect::<Result<Vec<_>>>();
         let appended = match logged {
@@ -251,7 +248,7 @@ impl Home {
                             .map(|(offset, _)| Lsn(first.0 + offset as u64)).collect();
                         state.unknown_behalf.push(UnknownBehalf { batch: batch.clone(), lsns });
                     }
-                    for (version, index, record, sections, _, _, placed_tables, _, _) in &frames {
+                    for (version, index, _, _, _, _, placed_tables, _, _) in &frames {
                         if behalf[*index] {
                             continue;
                         }
@@ -265,9 +262,7 @@ impl Home {
                         if shard == ShardId::HOME {
                             // V6: an armed frame may have landed, so it keeps the gate shut until home reads it back
                             // ([`Home::recover_lost`]); a frame that gates nothing settles at once.
-                            if state.armed.contains(version) || placed_tables.is_some()
-                                || super::resume::has_home_tenancy_edits(record, sections)
-                            {
+                            if state.armed.contains(version) || placed_tables.is_some() {
                                 let after = before.get(&shard).copied().unwrap_or(Version(0));
                                 state.lost_globals.insert(*version, LostGlobal { after, placed_tables: placed_tables.clone() });
                                 lost = true;
@@ -319,8 +314,7 @@ impl Home {
                         state.globals.push(GlobalRecord { version, record: record.clone(), sections: sections.clone() });
                     }
                     // SHARD-v2 A13: a raise is pushed to every shard at once, so an idle shard folds it and acknowledges.
-                    pushed |= ships && (floor_raised(&sections)
-                        || matches!(&record, Record::Shard(ShardRecord::FlushedPlace { .. } | ShardRecord::AdoptedRoots { .. })));
+                    pushed |= ships && floor_raised(&sections);
                 }
                 // A cross-shard record (SHARD-v2 §4) wakes whoever waits on its transaction: a participant's grant on
                 // its copy, a gating global on every `Xact` below it.
@@ -329,7 +323,7 @@ impl Home {
                     committed_globals = true;
                 }
                 pushed |= behalf[index];
-                if shard != ShardId::HOME && let Record::Shard(ShardRecord::Adopted { place, .. } | ShardRecord::AdoptedRoots { place, .. }) = &record {
+                if shard != ShardId::HOME && let Record::Shard(ShardRecord::Adopted { place, .. }) = &record {
                     adopted.push((shard, Version(*place)));
                 }
                 state.forwarded.entry(shard).or_default().push(CommittedFrame { version, lsn, record, sections });
@@ -363,7 +357,17 @@ impl Home {
     /// can select a prefix of complete batches. Retry only the suffix, beginning at E + 1.
     pub(super) async fn append_versioned(&self, mut frames: Vec<LoggedFrame>) -> Result<HomeAppended> {
         let start = self.log.next();
-        self.stage_single_log_tenancy(start, &mut frames)?;
+        if self.lock().meta.shard_placement().mark_fold_state().placed_from() == 0 {
+            for frame in &mut frames {
+                if frame.coordinates.stream != FrameStream::Home {
+                    continue;
+                }
+                if matches!(frame.record, Record::Shard(ShardRecord::Place { .. })) {
+                    break;
+                }
+                frame.placement = FramePlacement::BeforeFirstPlace;
+            }
+        }
         loop {
             let first = self.log.next();
             let last = Lsn(first.0 + frames.len() as u64 - 1);
@@ -387,36 +391,6 @@ impl Home {
         }
     }
 
-    /// Sample each Home frame after its own effect, before an append or any retry consumes the group.
-    fn stage_single_log_tenancy(&self, first: Lsn, frames: &mut [LoggedFrame]) -> Result<()> {
-        let (mut meta, mut marker) = {
-            let state = self.lock();
-            if state.meta.shard_placement().mark_fold_state().placed_from() != 0 {
-                return Ok(());
-            }
-            (state.meta.clone(), state.fences.incarnation_marker())
-        };
-        for (offset, frame) in frames.iter_mut().enumerate() {
-            if frame.coordinates.stream != FrameStream::Home {
-                continue;
-            }
-            if matches!(frame.record, Record::Shard(ShardRecord::Place { .. } | ShardRecord::FlushedPlace { .. })) {
-                break;
-            }
-            let version = frame.version(Lsn(first.0 + offset as u64))?;
-            meta = super::admit_lazy_schemas(meta, &frame.sections)?;
-            if let Some((at, edits)) = super::home_tenancy_edits(version, &frame.record, &frame.sections)? {
-                meta = meta.fold_home_tenancy_at(at, marker, &edits)?;
-            }
-            if let Some(restored) = super::restored_section(&frame.sections)? {
-                meta = meta.rewind_home_tenancy(version, restored.position)?;
-                marker = version;
-            }
-            frame.tenancy = Some(TenancyCommitment { tree: meta.tenancy_tree(), incarnation_marker: marker });
-        }
-        Ok(())
-    }
-
     /// Requeues home's deferred submissions once a begun global record they waited on was appended or released; the
     /// leader drains them with the next group.
     fn resume_deferred(&self, resumed: bool) {
@@ -436,19 +410,6 @@ impl Home {
         if !Self::current(state, meta, batch.shard, batch.epoch, batch.home_epoch) {
             return Err(stale("The frame's shard epoch or home epoch is no longer current"));
         }
-        let pending = meta.shard_placement().flushed_places().find(|(_, receiver, _)| *receiver == batch.shard);
-        for frame in &batch.frames {
-            if let Record::Shard(ShardRecord::AdoptedRoots { place, givers }) = &frame.record {
-                meta.shard_placement().require_flushed_place(Version(*place), batch.shard, givers)?;
-                if batch.frames.len() != 1 || frame.version.0 <= *place {
-                    return Err(Anomaly::from_code(crate::errors::PLACE_DRAINING, "A closing Place takes one Adopted above it"));
-                }
-            } else if pending.is_some() && (batch.shard != ShardId::HOME
-                || !matches!(&frame.record, Record::Shard(ShardRecord::Adoption { .. })))
-            {
-                return Err(Anomaly::from_code(crate::errors::PLACE_DRAINING, "The receiving owner must append its adoption first"));
-            }
-        }
         let outstanding = state.outstanding.get(&batch.shard);
         let mut previous = state.streams.get(&batch.shard).copied();
         for frame in &batch.frames {
@@ -466,16 +427,28 @@ impl Home {
         Ok(())
     }
 
-    fn admit_home_tenancy(meta: &DbHead, marker: Version, batch: &FrameBatch) -> Result<()> {
-        if batch.shard != ShardId::HOME {
-            return Ok(());
-        }
-        let mut prefix = meta.clone();
-        for frame in &batch.frames {
-            if let Some((at, edits)) = super::home_tenancy_edits(frame.version, &frame.record, &frame.sections)? {
-                prefix = super::admit_lazy_schemas(prefix, &frame.sections)?.fold_home_tenancy_at(at, marker, &edits)?;
-            }
-        }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn home_frames_switch_encoding_at_the_first_place_in_an_append_group() -> Result<()> {
+        let log = Arc::new(crate::MemoryHomeLog::starting_at(Lsn(1)));
+        let coordinates = FrameCoordinates::default();
+        let home = Home::new(log.clone(), coordinates, WriterEpoch(7), Version(0), DbHead::genesis([1; 16]));
+        let place = Record::Shard(ShardRecord::Place {
+            places: vec![rtdb_format::log_record::shard::PlaceRange::of_cells(1, 2)],
+            shard: ShardId(1), epoch: 1, seat: None,
+        });
+        home.append_versioned(vec![
+            LoggedFrame::record(coordinates, Record::Beacon),
+            LoggedFrame::record(coordinates, place),
+            LoggedFrame::record(coordinates, Record::Beacon),
+        ]).await?;
+        assert_eq!(log.frames().iter().map(|(_, frame)| frame.placement).collect::<Vec<_>>(),
+            [FramePlacement::BeforeFirstPlace, FramePlacement::Placed, FramePlacement::Placed]);
         Ok(())
     }
 }

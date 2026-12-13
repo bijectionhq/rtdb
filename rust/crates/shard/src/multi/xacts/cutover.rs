@@ -392,7 +392,7 @@ mod tests {
         let coordinates = FrameCoordinates::aligned_at(at, Version(V.0 + 1))?;
         let body = rtdb_history::Entry::new(vec![home_commit(&[])])?.encode()?;
         let frame = log.frame(at, coordinates, epoch, &body, false, false, HeaderInput::Continuing {
-            time: ContinuingTime::Committed(Timestamp(200)), placed: true, control: None, tenancy: None,
+            time: ContinuingTime::Committed(Timestamp(200)), placed: true, control: None,
         }).await?;
         log.append(vec![(at, frame.record)]).await.map_err(rtdb_log::segment_log::segment_log_error)?;
 

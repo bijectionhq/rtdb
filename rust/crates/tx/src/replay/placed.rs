@@ -65,8 +65,7 @@ pub(super) fn only_shards_hold(entry: &Entry<Record>) -> bool {
 /// Whether `record` is one of the global records of a shard's own database (SHARD-v1 §9, V7), which only home's log of a
 /// database of shards holds.
 pub(super) fn stage_2(record: &ShardRecord) -> bool {
-    matches!(record, ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. }
-        | ShardRecord::FlushedPlace { .. } | ShardRecord::AdoptedRoots { .. })
+    matches!(record, ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. })
         || scope_control(record)
 }
 

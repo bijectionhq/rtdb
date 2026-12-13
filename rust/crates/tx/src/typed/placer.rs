@@ -18,7 +18,6 @@
 //! text statistics epochs and the ranked reads. A name is located by its table, never by its bytes alone.
 
 use rtdb_keys::lineage::LineageKeys;
-use rtdb_typed::fence::FenceNamespace;
 use rtdb_fold_persisted::live::sql_place;
 use rtdb_value::{
     cell::Cell,
@@ -43,45 +42,16 @@ pub fn place_in(keys: &LineageKeys, class: &PlacementClass, name: &[u8]) -> Plac
 pub fn declared_place(head: &HeadState, table: &TableRef, name: &[u8]) -> Place {
     let snapshot = head.snapshot();
     if rtdb_typed::model::typed_table(&table.schema, &table.table) {
-        family_place(snapshot.lineage_keys(), snapshot.placement(table), snapshot.tenancy_namespace(table), name)
+        place_in(snapshot.lineage_keys(), snapshot.placement(table), name)
     } else {
         sql_place(snapshot.lineage_keys(), snapshot.placement(table), name)
     }
 }
 
-/// The prefix of a declared typed place, including the namespace for a sliced family.
-pub(crate) fn family_place(keys: &LineageKeys, class: &PlacementClass, namespace: Option<FenceNamespace>, name: &[u8]) -> Place {
-    match namespace {
-        Some(namespace) => Place::At(keys.slice_place(class.group(), &namespace.0, rtdb_value::place::family_of(name))),
-        None => place_in(keys, class, name),
-    }
-}
-
 /// The cell of a typed storage key under an explicitly chosen placement declaration.
-pub(crate) fn cell_for_key(
-    keys: &LineageKeys, class: &PlacementClass, namespace: Option<FenceNamespace>, table: &TableRef, key: &[u8],
-) -> Result<Cell> {
-    if let Some(namespace) = namespace {
-        let (iid, _) = sliced_address(keys, class, namespace, table, key)?;
-        return Ok(Cell::At(iid.cell()));
-    }
-    let Some((name, _)) = rtdb_value::place::split_key(key) else { return Ok(Cell::Home); };
-    Ok(cell_in(keys, table, place_in(keys, class, name), key))
-}
-
-/// The declared row coordinate within its physical place.
-/// A sliced row requires the coordinate in its member name; a row of any other table uses the keyed digest.
-pub fn coordinate_of(keys: &LineageKeys, table: &TableRef, key: &[u8], sliced: bool) -> Result<u32> {
-    if sliced {
-        return rtdb_value::place::split_key(key).and_then(|(name, _)| rtdb_value::place::member_coordinate(name))
-            .ok_or_else(malformed_member);
-    }
-    Ok(keys.row_coordinate(table, key))
-}
-
-fn malformed_member() -> Anomaly {
-    Anomaly::from_code(crate::errors::SLICE_COORDINATE_MALFORMED,
-        "A sliced place requires a member beginning with eight lowercase hexadecimal digits")
+pub(crate) fn cell_for_key(keys: &LineageKeys, class: &PlacementClass, table: &TableRef, key: &[u8]) -> Cell {
+    let Some((name, _)) = rtdb_value::place::split_key(key) else { return Cell::Home; };
+    cell_in(keys, table, place_in(keys, class, name), key)
 }
 
 /// The cell of the typed row stored at `key` of `table` lying at `place`: `Home` at `Home`, otherwise `place` and the row's
@@ -89,7 +59,7 @@ fn malformed_member() -> Anomaly {
 pub fn cell_in(keys: &LineageKeys, table: &TableRef, place: Place, key: &[u8]) -> Cell {
     match place {
         Place::Home => Cell::Home,
-        Place::At(_) => Cell::in_place(place, coordinate_of(keys, table, key, false).expect("ordinary keys always have a digest coordinate")),
+        Place::At(_) => Cell::in_place(place, keys.row_coordinate(table, key)),
     }
 }
 
@@ -97,10 +67,6 @@ pub fn cell_in(keys: &LineageKeys, table: &TableRef, place: Place, key: &[u8]) -
 /// coordinate. A key that names no place lies at `Home`. A derived entry of the row lies at this cell too.
 pub fn declared_cell(head: &HeadState, table: &TableRef, key: &[u8]) -> Cell {
     let snapshot = head.snapshot();
-    if let Some(namespace) = snapshot.tenancy_namespace(table) {
-        return cell_for_key(snapshot.lineage_keys(), snapshot.placement(table), Some(namespace), table, key)
-            .unwrap_or(Cell::Home);
-    }
     match rtdb_value::place::split_key(key) {
         Some((name, _)) => cell_in(snapshot.lineage_keys(), table, declared_place(head, table, name), key),
         None => Cell::Home,
@@ -123,29 +89,8 @@ pub fn place_row(head: &HeadState, table: &rtdb_typed::model::TableName, key: &[
     {
         return Err(Anomaly::from_code(crate::errors::UNKNOWN_TABLE, format!("The catalog has no table {table}")));
     }
-    let cell = sliced_cell(head, &table, key)?.unwrap_or_else(|| declared_cell(head, &table, key));
+    let cell = declared_cell(head, &table, key);
     Ok((cell, head.meta.shard_placement().owner(cell).shard))
-}
-
-/// A sliced row's cell at the captured head, or `None` for a table with ordinary placement.
-pub fn sliced_cell(head: &HeadState, table: &TableRef, key: &[u8]) -> Result<Option<Cell>> {
-    let Some(namespace) = head.meta.index().tenancy_namespace(table, head.meta.head().basis) else {
-        return Ok(None);
-    };
-    let snapshot = head.snapshot();
-    let (iid, _) = sliced_address(snapshot.lineage_keys(), snapshot.placement(table), namespace, table, key)?;
-    Ok(Some(Cell::At(iid.cell())))
-}
-
-/// The checked physical address of a sliced typed row. The placement declaration remains separate from the TxBatch class.
-pub(crate) fn sliced_address(
-    keys: &LineageKeys, class: &PlacementClass, namespace: FenceNamespace, table: &TableRef, key: &[u8],
-) -> Result<(Iid, [u8; rtdb_format::event::KEY_CHECK_WIDTH])> {
-    if table.table.contains('$') {
-        let place = rtdb_typed::seek::posting_place(table, key).ok_or_else(malformed_member)?;
-        return keys.sliced_address_in(class.group(), &namespace.0, table, &place, key).ok_or_else(malformed_member);
-    }
-    keys.sliced_row_address(class.group(), &namespace.0, table, key).ok_or_else(malformed_member)
 }
 
 /// The iid of the typed row stored at `key` of `table`, whose placement class is `class`: its 16-byte iid at `Home`, and
@@ -176,9 +121,6 @@ impl Locator {
     /// The cell of the row stored at `key` of `table`, at the place this placer gives its key's logical place: the cell its
     /// derived entries lie at too (SHARD-v2 R57 §1). A key that names no place lies at `Home`.
     pub fn cell(&self, table: &TableRef, key: &[u8]) -> Cell {
-        if self.head.snapshot().tenancy_namespace(table).is_some() {
-            return declared_cell(&self.head, table, key);
-        }
         match rtdb_value::place::split_key(key) {
             Some((name, _)) => cell_in(self.head.snapshot().lineage_keys(), table, self.place(table, name), key),
             None => Cell::Home,
@@ -195,31 +137,6 @@ mod tests {
     use super::*;
     use rtdb_fold_persisted::live::sql_place_key;
 
-    #[test]
-    fn each_sliced_posting_uses_its_source_cell_and_its_own_digest() -> Result<()> {
-        use rtdb_typed::{model::TableName, seek::{self, Index}};
-
-        let keyring = rtdb_keys::memory::lineage_keys();
-        let table = TableName::new("app", "custody").unwrap();
-        let class = PlacementClass::PlaceBy { column: KEY_PLACE_COLUMN.into() };
-        let namespace = FenceNamespace([5; 32]);
-        let place = b"custody\0deadbeef";
-        let id = b"member";
-        let key = rtdb_value::place::row_key(place, id);
-        let (base, base_check) = sliced_address(&keyring, &class, namespace, &table.table_ref(), &key)?;
-        for (index, key) in [
-            (Index::Places, seek::places_key(place)),
-            (Index::Changes, seek::changes_key(place, 1, id)),
-            (Index::Expires, seek::expires_key(place, 41, id)),
-            (Index::Units, seek::units_key(b"unit", &key)),
-        ] {
-            let (posting, check) = sliced_address(&keyring, &class, namespace, &index.of(&table), &key)?;
-            assert_eq!(posting.cell(), base.cell());
-            assert_ne!(posting, base);
-            assert_ne!(check, base_check);
-        }
-        Ok(())
-    }
     use rtdb_value::{ordered::StructFields, value::Value};
 
     const KEYS_SECRET: [u8; 32] = [0x5a; 32];
@@ -347,57 +264,4 @@ mod tests {
         assert_eq!(place_row(&after, &table, b"bad").unwrap_err().code, rtdb_fold_persisted::errors::PLACEMENT_LOCALITY);
     }
 
-    #[test]
-    fn a_sliced_place_hint_uses_the_member_cell_even_for_an_unwritten_row() -> Result<()> {
-        use rtdb_fold_persisted::{catalog::{PageCache, roots::host_inventory}, history::{DbHead, SlicedDefinitions}, meta::BranchTable};
-        use rtdb_format::log_record::shard::{PlaceRange, ShardId, ShardRecord};
-        use rtdb_typed::{fence::FenceNamespace, model::TableName};
-        use rtdb_value::coord::{Cut, SpaceId, TimedCut};
-        use rtdb_value::timestamp::Timestamp;
-
-        let store = rtdb_unit_store::memory::writer();
-        let keys = LineageKeys::derive(&KEYS_SECRET)?;
-        let table = TableName::new("app", "custody").unwrap();
-        let table_ref = table.table_ref();
-        let inventory = host_inventory();
-        let meta = DbHead::genesis([1; 16]);
-        let admission = meta.admitted_schemas().lazy_admissions(&inventory)?.unwrap();
-        let sliced = SlicedDefinitions::new([(0, FenceNamespace([5; 32]))].into()).unwrap();
-        let meta = meta.admit_schemas(admission, &inventory)?
-            .advance(TimedCut { basis: Cut::new([1; 16], 1), system_time: Timestamp(10) })?
-            .with_table_definitions(&[(table_ref.clone(), BranchTable::default())], Some(&sliced), Timestamp::MIN)?;
-        let head = HeadState::empty(SpaceId([3; 32]), meta, &store,
-            PageCache::new(rtdb_budget::memory::MemoryBudget::new(1 << 20)), rtdb_format::trie::TrieConfig::default(), keys.clone())
-            .with_declared_placements(&[(table_ref, PlacementClass::PlaceBy { column: KEY_PLACE_COLUMN.into() })].into())?;
-        let key = rtdb_value::place::row_key(b"custody\0deadbeef~member", b"unwritten");
-        let expected = Cell::in_place(Place::At(keys.slice_place("", &[5; 32], b"custody")), 0xdead_beef);
-        let Cell::At(cell) = expected else { unreachable!() };
-        assert_eq!(place_row(&head, &table, &key)?, (expected, ShardId::HOME));
-        assert_eq!(declared_cell(&head, &table.table_ref(), &key), expected);
-        assert_eq!(Locator::new(&head, declared_place).cell(&table.table_ref(), &key), expected);
-        assert_eq!(declared_place(&head, &table.table_ref(), b"custody\0deadbeef"), expected.place());
-        let put = rtdb_typed::submit::Mutation::Put {
-            table: table.clone(),
-            row: rtdb_typed::submit::PutRow {
-                place: b"custody\0deadbeef~member".to_vec(), id: b"unwritten".to_vec(),
-                columns: Default::default(), units: Default::default(), valid_from: None, valid_to: None, expires: None,
-            },
-        };
-        let submit = rtdb_typed::submit::Submit {
-            database_id: [0; 32], retry_key: vec![1; 16], guards: vec![], ops: vec![put.clone()], alternative: None, within: None,
-        };
-        assert_eq!(crate::typed::spread::reach(head.snapshot(), &submit).cells(), &std::collections::BTreeSet::from([expected]));
-        let part = crate::publication::Part::new(vec![], vec![put], None).unwrap();
-        assert!(part.validate_stage(head.snapshot(), crate::publication::PartCell::at(expected)).is_ok());
-        assert!(part.validate_stage(head.snapshot(), crate::publication::PartCell::at(Cell::At(cell - 1))).is_err());
-        let moved = head.meta.fold_shard_record(&ShardRecord::Place {
-            places: vec![PlaceRange::Cells { start: cell.to_be_bytes(), end: cell.checked_add(1).map(u64::to_be_bytes) }],
-            shard: ShardId(1), epoch: 1, seat: None,
-        }, 2)?;
-        let head = head.with_meta(std::sync::Arc::new(moved));
-        assert_eq!(place_row(&head, &table, &key)?, (expected, ShardId(1)));
-        let malformed = rtdb_value::place::row_key(b"custody\0DEADBEEF", b"row");
-        assert_eq!(place_row(&head, &table, &malformed).unwrap_err().code, crate::errors::SLICE_COORDINATE_MALFORMED);
-        Ok(())
-    }
 }

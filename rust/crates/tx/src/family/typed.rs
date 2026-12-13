@@ -968,10 +968,9 @@ fn valid_global_key(key: Vec<u8>) -> Result<Vec<u8>> {
     Ok(key)
 }
 
-fn mutation(mutation: &Mutation) -> Option<proto::Mutation> {
+fn mutation(mutation: &Mutation) -> proto::Mutation {
     use proto::mutation::{Delete, DropTable, Kind, Put, Retract};
     let kind = match mutation {
-        Mutation::SetTenancy(_) => return None,
         Mutation::Define(def) => Kind::Define(table_def(def, None)),
         Mutation::DefineGoverned { def, visibility } => Kind::Define(table_def(def, Some(visibility))),
         Mutation::DefineWithCoverage { def, visibility, uncovered_fields } => Kind::Define(proto::TypedTableDef {
@@ -1042,7 +1041,7 @@ fn mutation(mutation: &Mutation) -> Option<proto::Mutation> {
             rtdb_fold_persisted::history::encode_owner_counter_settlement(settlement)),
         Mutation::Observe(observation) => Kind::Observe(guard(observation)),
     };
-    Some(proto::Mutation { kind: Some(kind) })
+    proto::Mutation { kind: Some(kind) }
 }
 
 fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
@@ -1323,7 +1322,7 @@ fn unique_of(condition: proto::UniqueCondition) -> Result<UniqueCondition> {
 fn alternative(alternative: &Alternative) -> proto::Alternative {
     proto::Alternative {
         condition: Some(condition(&alternative.condition)),
-        on_false: alternative.on_false.iter().filter_map(mutation).collect(),
+        on_false: alternative.on_false.iter().map(mutation).collect(),
     }
 }
 
@@ -1396,7 +1395,7 @@ pub(crate) fn submit(submit: &Submit) -> proto::Submit {
         database_id: Some(submit.database_id.to_vec()),
         retry_key: Some(submit.retry_key.clone()),
         guards: submit.guards.iter().map(guard).collect(),
-        ops: submit.ops.iter().filter_map(mutation).collect(),
+        ops: submit.ops.iter().map(mutation).collect(),
         alternative: submit.alternative.as_ref().map(alternative),
         within: submit.within.map(history_window),
     }
@@ -1417,10 +1416,10 @@ pub(crate) fn submit_of(submit: Option<proto::Submit>) -> Result<Submit> {
 pub(crate) fn publication_part(part: &crate::publication::Part) -> proto::PublicationPart {
     proto::PublicationPart {
         guards: part.guards.iter().map(guard).collect(),
-        ops: part.primary.iter().filter_map(mutation).collect(),
+        ops: part.primary.iter().map(mutation).collect(),
         alternative: (part.condition.is_some() || !part.on_false.is_empty()).then(|| proto::Alternative {
             condition: part.condition.as_ref().map(condition),
-            on_false: part.on_false.iter().filter_map(mutation).collect(),
+            on_false: part.on_false.iter().map(mutation).collect(),
         }),
         reader_scope_token: part.reader_scope_token().map(|token| token.0.to_vec()),
         standing: if part.standing().sets().is_empty() { Vec::new() } else { part.standing().encode() },

@@ -70,7 +70,6 @@ pub(crate) fn guarded_write_of(message: proto::GuardedWrite) -> Result<GuardedWr
                 submit: typed::submit_of(adapter.submit)?,
                 edep_cover: None,
                 fences: super::fences::premises_of(adapter.fences)?,
-                tenancy_claims: Vec::new(), tenancy_predecessor: None,
                 fence_gate: None,
                 fence_admission: None,
                 fence_read_count: None,

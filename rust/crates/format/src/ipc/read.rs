@@ -378,6 +378,9 @@ impl PageDecoder {
         let ipc_schema = footer.schema().ok_or_else(|| invalid("Arrow footer has no schema"))?;
         if !ipc_schema.endianness().equals_to_target_endianness() { return Err(invalid("Arrow file endianness differs from the host")); }
         let source_schema = Arc::new(crate::ipc_decimal::decode(ipc_schema)?);
+        if source_schema.index_of("_iid").is_ok() && source_schema.index_of("op").is_ok() {
+            crate::batch::reject_retired_event_fields(&source_schema)?;
+        }
         let decoded = decoded_schema::adapt(&source_schema)?;
         let (schema, projection) = ColumnProjection::prepare(&decoded, projection)?;
         let mut decoder = FileDecoder::new(Arc::clone(&decoded), footer.version());

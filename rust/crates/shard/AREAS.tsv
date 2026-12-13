@@ -317,7 +317,6 @@ rtdb_shard::multi::row_restore	rtdb_shard::multi::passive::row_restore	multi
 rtdb_shard::owner::reads::key_frontier	rtdb_shard::owner::passive::key_frontier	owner
 rtdb_shard::share_roles	rtdb_shard::owner::passive::share_roles	owner
 rtdb_shard::multi::reads::certificate::trail_at	rtdb_shard::multi::reads::certificate::passive::trail_at	multi
-rtdb_shard::multi::reads::certificate::single_log_tenancy_proof	rtdb_shard::multi::reads::certificate::passive::single_log_tenancy_proof	multi
 rtdb_shard::owner::reads::fresh::AppliedHead	rtdb_shard::owner::reads::fresh::monitor::AppliedHead	owner
 rtdb_shard::owner::reads::fresh::GrantRequested	rtdb_shard::owner::reads::fresh::monitor::GrantRequested	owner
 rtdb_shard::owner::reads::fresh::ShardProgress	rtdb_shard::owner::reads::fresh::monitor::ShardProgress	owner

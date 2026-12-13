@@ -307,10 +307,6 @@ impl WriterCore {
                 _ => Err(misanswered()),
             };
         }
-        let head = self.state().transactions.head();
-        if let Some(tenancy) = part.tenancy_stage(head.snapshot()) {
-            tenancy.judge(head, head.cut().basis)?;
-        }
         let directory = crate::publication::Directory::new(&pages, &self.options.memory);
         let meta = &self.state().transactions.head().meta;
         let lease_cutoff = directory.stage_lease_cutoff(meta.staging_root(), id, &key, &part).await?;

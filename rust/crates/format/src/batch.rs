@@ -31,10 +31,10 @@ use rtdb_value::{
 };
 
 use crate::event::{
-    COMMIT_POSITION_FIELD, ENTITY_KEY_FIELD, KEY_CHECK_FIELD, KEY_CHECK_WIDTH,
+    COMMIT_POSITION_FIELD, ENTITY_KEY_FIELD,
     EVENT_ORIGIN_FIELD, EVENT_POSITION_FIELD, EncodedEvent, EventPage, EventRef, PageEvent,
     PutColumn, PutFieldTypes, PutRef, PutText, StoredEvent, StoredOperation, commit_position_field, entity_key_field,
-    event_origin_field, event_position_field, event_size, invalid, key_check_field,
+    event_origin_field, event_position_field, event_size, invalid,
 };
 
 /// Whether selected puts can be copied directly under a compatible persisted layout.
@@ -88,7 +88,6 @@ pub struct EventBatch {
     op: usize,
     recency: Option<usize>,
     entity_keys: Option<usize>,
-    key_checks: Option<usize>,
     commit_positions: Option<usize>,
     origins: Option<usize>,
     event_positions: Option<usize>,
@@ -112,7 +111,7 @@ impl EventBatch {
         let op = field_index("op")?;
         let recency = schema.index_of("_recency").ok();
         let entity_keys = schema.index_of(ENTITY_KEY_FIELD).ok();
-        let key_checks = schema.index_of(KEY_CHECK_FIELD).ok();
+        reject_retired_event_fields(&schema)?;
         let commit_positions = schema.index_of(COMMIT_POSITION_FIELD).ok();
         let origins = schema.index_of(EVENT_ORIGIN_FIELD).ok();
         let event_positions = schema.index_of(EVENT_POSITION_FIELD).ok();
@@ -138,14 +137,6 @@ impl EventBatch {
                 || batch.column(index).null_count() != 0)
         {
             return Err(invalid("Governed events require non-null binary entity keys"));
-        }
-        if let Some(index) = key_checks
-            && (entity_keys.is_some()
-                || schema.field(index).is_nullable()
-                || schema.field(index).data_type() != &DataType::FixedSizeBinary(KEY_CHECK_WIDTH as i32)
-                || batch.column(index).null_count() != 0)
-        {
-            return Err(invalid("Sliced event pages require non-null 24-byte key checks and no entity keys"));
         }
         if let Some(index) = commit_positions
             && (schema.field(index).is_nullable()
@@ -179,11 +170,11 @@ impl EventBatch {
         }
         if let Some((id, field)) = operations.next()
             && (id != next_tag || field.name() != "redacted" || field.data_type() != &DataType::Null
-                || (entity_keys.is_none() && key_checks.is_none()) || origins.is_none() || operations.next().is_some())
+                || entity_keys.is_none() || origins.is_none() || operations.next().is_some())
         {
             return Err(invalid("The final operation can only be redacted with an owned identity and null payload"));
         }
-        Ok(Self { batch, iid, system_from, valid_from, valid_to, op, recency, entity_keys, key_checks, commit_positions, origins, event_positions, put_type: Default::default() })
+        Ok(Self { batch, iid, system_from, valid_from, valid_to, op, recency, entity_keys, commit_positions, origins, event_positions, put_type: Default::default() })
     }
 
     pub fn put_text_column(&self, name: &str) -> PutTextColumn<'_> {
@@ -256,7 +247,7 @@ impl EventBatch {
             }
             None => None,
         };
-        let page = Arc::new(EventPage { put, keys: self.keys().cloned(), key_checks: self.checks()?.cloned() });
+        let page = Arc::new(EventPage { put, keys: self.keys().cloned() });
         let mut ops = [None; 128];
         for (id, leg) in legs.iter() {
             let op = match leg.name().as_str() { "put" => EventOp::Put, "delete" => EventOp::Delete, "erase" => EventOp::Erase, "redacted" => EventOp::Redacted, name => return Err(invalid(format!("Unknown event operation: {name}"))) };
@@ -370,7 +361,6 @@ impl EventBatch {
     pub fn is_empty(&self) -> bool { self.len() == 0 }
 
     pub fn has_entity_keys(&self) -> bool { self.entity_keys.is_some() }
-    pub fn has_key_checks(&self) -> bool { self.key_checks.is_some() }
     pub fn has_redacted_leg(&self) -> bool {
         matches!(self.batch.schema_ref().field(self.op).data_type(),
             DataType::Union(legs, _) if legs.iter().any(|(_, leg)| leg.name() == "redacted"))
@@ -409,17 +399,6 @@ impl EventBatch {
     pub fn entity_key(&self, row: usize) -> Result<Option<&[u8]>> {
         if row >= self.len() { return Err(invalid("Event row exceeds batch length")); }
         Ok(self.keys().map(|keys| keys.value(row)))
-    }
-
-    /// Reads the retained keyed digest remainder, including on tombstones.
-    pub fn key_check(&self, row: usize) -> Result<Option<&[u8; KEY_CHECK_WIDTH]>> {
-        if row >= self.len() { return Err(invalid("Event row exceeds batch length")); }
-        self.checks()?.map(|checks| checks.value(row).try_into().map_err(invalid)).transpose()
-    }
-
-    fn checks(&self) -> Result<Option<&FixedSizeBinaryArray>> {
-        self.key_checks.map(|index| self.batch.column(index).as_any().downcast_ref::<FixedSizeBinaryArray>()
-            .ok_or_else(|| invalid("Event key check array type changed"))).transpose()
     }
 
     pub fn iids(&self) -> Result<IidView<'_>> {
@@ -487,7 +466,7 @@ impl EventBatch {
         } else { None };
         let recency = self.recency.map(|index| self.timestamp(index, row)).transpose()?;
         Ok(EventRef {
-            header, recency, put, entity_key: self.entity_key(row)?, key_check: self.key_check(row)?, origin: self.origin(row)?,
+            header, recency, put, entity_key: self.entity_key(row)?, origin: self.origin(row)?,
         })
     }
 
@@ -525,7 +504,7 @@ impl EventBatch {
             EventOp::Erase => StoredOperation::Erase,
             EventOp::Redacted => StoredOperation::Redacted,
         };
-        Ok(StoredEvent { position: header.position, origin: self.origin(row)?, commit_position: header.commit_position, entity_key: self.entity_key(row)?.map(Arc::from), key_check: self.key_check(row)?.copied(), iid: header.iid, system_from: header.system_from, valid_time: header.valid_time, operation,
+        Ok(StoredEvent { position: header.position, origin: self.origin(row)?, commit_position: header.commit_position, entity_key: self.entity_key(row)?.map(Arc::from), iid: header.iid, system_from: header.system_from, valid_time: header.valid_time, operation,
             recency: self.recency.map(|index| self.timestamp(index, row)).transpose()? })
     }
 
@@ -563,7 +542,6 @@ fn retained_and_header_only_fingerprints_match_the_canonical_event() {
     let mask = StoredEvent {
         position: Some(EventPosition { transaction: rtdb_value::position::TxId(5), ordinal: 1 }),
         origin: Some(EventOrigin([4; 32])),
-        key_check: None,
         entity_key: None, iid: Iid([9; 16]), system_from: Timestamp(12), commit_position: 0,
         valid_time: Interval::ALL, operation: StoredOperation::Delete, recency: Some(Timestamp(20)),
     };
@@ -599,7 +577,6 @@ fn validating_a_borrowed_document_keeps_errors_in_unread_fields() {
     let event = StoredEvent { position: None,
         origin: None,
         commit_position: 0,
-        key_check: None,
         entity_key: None,
         iid: Iid([0; 16]), system_from: Timestamp(10), valid_time: Interval::ALL, recency: None,
         operation: StoredOperation::Put(StructFields::from([
@@ -637,7 +614,6 @@ fn borrowed_events_validate_the_put_layout_when_a_put_is_read() {
     ]))].into_iter().map(|operation| StoredEvent { position: None,
         origin: None,
         commit_position: 0,
-        key_check: None,
         entity_key: None,
         iid: Iid([0; 16]), system_from: Timestamp(10), valid_time: Interval::ALL, recency: None, operation,
     }).collect::<Vec<_>>();
@@ -934,7 +910,7 @@ fn event_batch<E: EncodedEvent>(events: &[E], put_fields: Option<StructFields<Lo
             EventOp::Delete => { let offset = deletes; deletes += 1; (0, offset) }
             EventOp::Erase => { let offset = erases; erases += 1; (1, offset) }
             EventOp::Redacted => {
-                if event.entity_key().is_none() && event.key_check().is_none() {
+                if event.entity_key().is_none() {
                     return Err(invalid("A redacted assertion requires a retained identity"));
                 }
                 EventBatch::require_redacted_position(header.op, event.origin(), header.valid_time)?;
@@ -966,13 +942,9 @@ fn event_batch<E: EncodedEvent>(events: &[E], put_fields: Option<StructFields<Lo
     }).transpose()?;
     let plain = event_columns(&headers, op, iid_encoding, recencies)?;
     let has_entity_keys = events.iter().any(|event| event.entity_key().is_some());
-    let has_key_checks = events.iter().any(|event| event.key_check().is_some());
-    if has_entity_keys && has_key_checks {
-        return Err(invalid("A sliced event page cannot carry entity keys"));
-    }
     let has_commit_positions = has_entity_keys || headers.iter().any(|header| header.commit_position != 0);
 
-    let batch = if has_entity_keys || has_commit_positions || has_key_checks {
+    let batch = if has_entity_keys || has_commit_positions {
         let mut fields = plain.schema().fields().to_vec();
         let mut columns = plain.columns().to_vec();
         if has_entity_keys {
@@ -988,16 +960,6 @@ fn event_batch<E: EncodedEvent>(events: &[E], put_fields: Option<StructFields<Lo
             }
             fields.push(Arc::new(entity_key_field()));
             columns.push(Arc::new(keys.finish()));
-        }
-        if has_key_checks {
-            let width = KEY_CHECK_WIDTH as i32;
-            let mut checks = FixedSizeBinaryBuilder::with_capacity(events.len(), width);
-            for event in events {
-                checks.append_value(event.key_check().ok_or_else(|| invalid("A sliced page mixed checked and ordinary events"))?)
-                    .map_err(invalid)?;
-            }
-            fields.push(Arc::new(key_check_field()));
-            columns.push(Arc::new(checks.finish()));
         }
         if has_commit_positions {
             fields.push(Arc::new(commit_position_field()));
@@ -1341,76 +1303,17 @@ mod tests {
     }
 
     #[test]
-    fn sliced_key_checks_are_optional_but_present_on_every_row_of_a_sliced_page() {
-        let tombstone = StoredEvent {
-            position: None,
-            origin: None,
-            commit_position: 0,
-            key_check: None,
-            entity_key: None,
-            iid: Iid([1; 16]),
-            system_from: Timestamp(10),
-            valid_time: Interval::ALL,
-            operation: StoredOperation::Delete,
-            recency: None,
-        };
-        let page = build_event_batch(&[tombstone.clone(), tombstone], None, None).unwrap();
-        assert_eq!(EventBatch::new(page.clone()).unwrap().key_check(0).unwrap(), None);
-
-        let add_column = |values: FixedSizeBinaryArray, nullable: bool| {
-            let mut fields = page.schema().fields().to_vec();
-            fields.push(Arc::new(Field::new(KEY_CHECK_FIELD, values.data_type().clone(), nullable)));
-            let mut columns = page.columns().to_vec();
-            columns.push(Arc::new(values));
-            RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).unwrap()
-        };
-        let mut checks = FixedSizeBinaryBuilder::new(KEY_CHECK_WIDTH as i32);
-        checks.append_value([5; KEY_CHECK_WIDTH]).unwrap();
-        checks.append_value([6; KEY_CHECK_WIDTH]).unwrap();
-        let sliced = EventBatch::new(add_column(checks.finish(), false)).unwrap();
-        assert_eq!(sliced.key_check(1).unwrap(), Some(&[6; KEY_CHECK_WIDTH]));
-
-        checks.append_value([5; KEY_CHECK_WIDTH]).unwrap();
-        checks.append_null();
-        assert!(EventBatch::new(add_column(checks.finish(), true)).is_err());
-
-        let mut short = FixedSizeBinaryBuilder::new(8);
-        short.append_value([5; 8]).unwrap();
-        short.append_value([6; 8]).unwrap();
-        assert!(EventBatch::new(add_column(short.finish(), false)).is_err());
-    }
-
-    #[test]
-    fn sliced_key_checks_survive_borrowed_and_owned_page_rebuilds() {
-        let partial = StoredEvent {
-            position: None, origin: None, commit_position: 0, entity_key: None, key_check: None,
-            iid: Iid([1; 16]), system_from: Timestamp(10), valid_time: Interval::ALL,
-            operation: StoredOperation::Delete, recency: None,
-        };
-        let tombstone = StoredEvent { key_check: Some([7; KEY_CHECK_WIDTH]), ..partial.clone() };
-        let erasure = StoredEvent { operation: StoredOperation::Erase, ..tombstone.clone() };
-        let redacted = StoredEvent {
-            operation: StoredOperation::Redacted,
-            origin: Some(EventOrigin::at([1; 16], 2, rtdb_value::coord::Version(3))),
-            ..tombstone.clone()
-        };
-        assert!(build_event_batch(&[partial, tombstone.clone()], None, None).is_err());
-        let page = EventBatch::new(build_event_batch(&[tombstone, erasure, redacted], None, None).unwrap()).unwrap();
-
-        let check = |page: &EventBatch| {
-            assert_eq!(page.len(), 3);
-            for row in 0..page.len() {
-                assert_eq!(page.key_check(row).unwrap(), Some(&[7; KEY_CHECK_WIDTH]));
-                assert_eq!(page.entity_key(row).unwrap(), None);
-            }
-        };
-        check(&page);
-        let borrowed = (0..page.len()).map(|row| page.borrow_event(row).unwrap()).collect::<Vec<_>>();
-        let borrowed = copy_encoded_batch_with_recency(&borrowed, None, None, false).unwrap();
-        check(&EventBatch::new(borrowed).unwrap());
-        let owned = (0..page.len()).map(|row| page.read_event(row).unwrap()).collect::<Vec<_>>();
-        let owned = copy_event_batch(&owned, None, None).unwrap();
-        check(&EventBatch::new(owned).unwrap());
+    fn event_pages_refuse_the_retired_key_check_column() {
+        let page = build_event_batch(&[], None, None).unwrap();
+        let mut fields = page.schema().fields().to_vec();
+        let mut columns = page.columns().to_vec();
+        fields.push(Arc::new(Field::new("key_check", DataType::FixedSizeBinary(24), false)));
+        columns.push(Arc::new(FixedSizeBinaryBuilder::new(24).finish()));
+        let retired = RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).unwrap();
+        assert!(EventBatch::new(retired.clone()).is_err());
+        let bytes = crate::ipc::write_file(retired.schema_ref(), &[retired.clone()]).unwrap();
+        let projection = Some(vec![retired.schema().index_of("_iid").unwrap()]);
+        assert!(crate::ipc::ArrowFile::open(bytes.into(), projection).is_err());
     }
 
     use rtdb_value::{id::EntityId, logical::ScalarType};
@@ -1425,7 +1328,6 @@ mod tests {
                 }),
                 origin: None,
                 commit_position: 0,
-                key_check: None,
                 entity_key: None,
                 iid: Iid([1; 16]),
                 system_from: Timestamp(10),
@@ -1440,7 +1342,6 @@ mod tests {
                 }),
                 origin: None,
                 commit_position: 0,
-                key_check: None,
                 entity_key: None,
                 iid: Iid([3; 16]),
                 system_from: Timestamp(13),
@@ -1563,7 +1464,7 @@ mod tests {
 
     fn page(value: Value) -> Vec<PageEvent> {
         let document = StructFields::from([("v".into(), value.clone())]);
-        let event = StoredEvent { position: None, origin: None, commit_position: 0, key_check: None, entity_key: None, iid: doc_iid(1), system_from: Timestamp(1), valid_time: Interval::ALL, operation: StoredOperation::Put(document), recency: None };
+        let event = StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: doc_iid(1), system_from: Timestamp(1), valid_time: Interval::ALL, operation: StoredOperation::Put(document), recency: None };
         let types = StructFields::from([("v".into(), value.logical_type())]);
         EventBatch::new(build_event_batch(&[event], Some(types), None).unwrap()).unwrap().page_events().unwrap()
     }
@@ -1598,4 +1499,11 @@ mod tests {
 fn doc_iid(id: i64) -> rtdb_value::id::Iid {
     use sha2::Digest;
     rtdb_value::id::Iid(sha2::Sha256::digest(id.to_be_bytes())[..16].try_into().expect("sixteen bytes"))
+}
+
+pub(crate) fn reject_retired_event_fields(schema: &Schema) -> Result<()> {
+    if schema.index_of("key_check").is_ok() {
+        return Err(invalid("The event page carries the retired key_check column"));
+    }
+    Ok(())
 }

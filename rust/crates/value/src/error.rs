@@ -162,8 +162,6 @@ pub enum IncorrectKind {
     NotEnded,
     /// An erasure unit id must contain the eight bytes of its anchor cell.
     UnitIdTooShort,
-    SliceCoordinateMalformed,
-    TenancyClaimOutside,
     /// Cell member networking refuses IPv4 and IPv4-mapped IPv6.
     MemberIpv4,
     EdepFloorUnwitnessed,
@@ -228,7 +226,6 @@ pub enum ConflictKind {
     PreparedQueryOutOfDate,
     RankedContinuationStale,
     FusionImageConflict,
-    IidCollision,
     ReadExpired,
     KeyConflict,
     PublicationMoved,
@@ -304,10 +301,6 @@ pub enum ConflictKind {
     FenceLineageSuperseded,
     GlobalChanged,
     ReactionFiringNotPending,
-    TenancyCut,
-    TenancyTenure,
-    TenancyUnseated,
-    TenancyClaimMissing,
     /// A descendant coordinator’s commit writes a unit protected by a family hold.
     HoldGated,
 }
@@ -515,9 +508,6 @@ impl Kind {
                 | ConflictKind::PreparedQueryOutOfDate
                 | ConflictKind::RankedContinuationStale
                 | ConflictKind::FusionImageConflict
-                | ConflictKind::IidCollision
-                | ConflictKind::TenancyCut
-                | ConflictKind::TenancyTenure | ConflictKind::TenancyUnseated | ConflictKind::TenancyClaimMissing
                 | ConflictKind::KeyConflict
                 | ConflictKind::PublicationMoved
                 | ConflictKind::Suspended
@@ -644,7 +634,6 @@ impl Kind {
             Self::Incorrect(IncorrectKind::InvalidArgBinary) => "rtdb.error/incorrect-invalid-arg-binary",
             Self::Incorrect(IncorrectKind::UnknownBasis) => "rtdb.error/incorrect-unknown-basis",
             Self::Incorrect(IncorrectKind::InvalidReservationDescriptor) => "rtdb.error/incorrect-invalid-reservation-descriptor",
-            Self::Incorrect(IncorrectKind::SliceCoordinateMalformed) => "rtdb.place/slice-coordinate-malformed",
             Self::Incorrect(IncorrectKind::UnitIdTooShort) => "rtdb.error/incorrect-unit-id-too-short",
             Self::Incorrect(IncorrectKind::InvalidPredicate) => "rtdb.error/incorrect-invalid-predicate",
             Self::Incorrect(IncorrectKind::InvalidReadWitness) => "rtdb.error/incorrect-invalid-read-witness",
@@ -689,12 +678,6 @@ impl Kind {
             Self::Conflict(ConflictKind::SerializationFailure) => "rtdb.error/conflict-serialization-failure",
             Self::Conflict(ConflictKind::AssertFailed) => "rtdb.error/conflict-assert-failed",
             Self::Conflict(ConflictKind::PreparedQueryOutOfDate) => "rtdb.error/conflict-prepared-query-out-of-date",
-            Self::Conflict(ConflictKind::IidCollision) => "rtdb.place/iid-collision",
-            Self::Conflict(ConflictKind::TenancyCut) => "rtdb.shard/tenancy-cut",
-            Self::Conflict(ConflictKind::TenancyTenure) => "rtdb/tenancy-tenure",
-            Self::Conflict(ConflictKind::TenancyUnseated) => "rtdb/tenancy-unseated",
-            Self::Conflict(ConflictKind::TenancyClaimMissing) => "rtdb/tenancy-claim-missing",
-            Self::Incorrect(IncorrectKind::TenancyClaimOutside) => "rtdb/tenancy-claim-outside",
             Self::Incorrect(IncorrectKind::MemberIpv4) => "rtdb.net/member-ipv4",
             Self::Incorrect(IncorrectKind::EdepFloorUnwitnessed) => "rtdb.error/edep-floor-unwitnessed",
             Self::Conflict(ConflictKind::RankedContinuationStale) => "rtdb.error/conflict-ranked-continuation-stale",

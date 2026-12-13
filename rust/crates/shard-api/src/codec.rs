@@ -107,9 +107,36 @@ pub fn ask_from(wire: &pb::Ask) -> Result<Ask> {
     Ok(Ask { floor: Timestamp(wire.floor), time, window, global: wire.global })
 }
 
+/// Both Grant and GrantBatch carry their GrantAsk at field 2.
+pub(crate) fn decode_grant_request<M: prost::Message + Default>(frame: &[u8]) -> std::result::Result<M, tonic::Status> {
+    use prost::encoding::{DecodeContext, WireType, decode_key, decode_varint, skip_field};
+
+    let malformed = |error: prost::DecodeError| tonic::Status::invalid_argument(error.to_string());
+    let mut fields = frame;
+    while !fields.is_empty() {
+        let (tag, wire) = decode_key(&mut fields).map_err(malformed)?;
+        if tag != 2 || wire != WireType::LengthDelimited {
+            skip_field(wire, tag, &mut fields, DecodeContext::default()).map_err(malformed)?;
+            continue;
+        }
+        let length = usize::try_from(decode_varint(&mut fields).map_err(malformed)?)
+            .map_err(|_| tonic::Status::invalid_argument("Invalid GrantAsk length"))?;
+        let (mut ask, rest) = fields.split_at_checked(length)
+            .ok_or_else(|| tonic::Status::invalid_argument("Truncated GrantAsk"))?;
+        fields = rest;
+        while !ask.is_empty() {
+            let (tag, wire) = decode_key(&mut ask).map_err(malformed)?;
+            if tag == 13 {
+                return Err(tonic::Status::invalid_argument("GrantAsk.adopt_place is retired"));
+            }
+            skip_field(wire, tag, &mut ask, DecodeContext::default()).map_err(malformed)?;
+        }
+    }
+    M::decode(frame).map_err(malformed)
+}
+
 pub fn grant_ask(ask_: &GrantAsk) -> pb::GrantAsk {
     pb::GrantAsk {
-        adopt_place: ask_.adopt_place.map(|place| place.0),
         shard: ask_.shard.0, epoch: ask_.epoch, home_epoch: ask_.home_epoch.0, globals_through: ask_.globals_through.0,
         applied_through: ask_.applied_through.0, vector_seen: ask_.vector_seen, asks: ask_.asks.iter().map(ask).collect(),
     }
@@ -117,7 +144,6 @@ pub fn grant_ask(ask_: &GrantAsk) -> pb::GrantAsk {
 
 pub fn grant_ask_from(wire: &pb::GrantAsk) -> Result<GrantAsk> {
     Ok(GrantAsk {
-        adopt_place: wire.adopt_place.map(Version),
         shard: ShardId(wire.shard), epoch: wire.epoch, home_epoch: WriterEpoch(wire.home_epoch),
         globals_through: Version(wire.globals_through), applied_through: Version(wire.applied_through), vector_seen: wire.vector_seen,
         asks: wire.asks.iter().map(ask_from).collect::<Result<_>>()?,

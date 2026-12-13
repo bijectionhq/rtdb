@@ -68,7 +68,6 @@ mod floor_cut;
 mod retention;
 mod topology_control;
 mod roots;
-mod colocation;
 mod custody;
 mod loss;
 
@@ -154,7 +153,6 @@ pub struct Sharded {
     routes: Arc<Routes>,
     /// Signalled by a lane after a batch that left its shard over `U`.
     due: Arc<Notify>,
-    colocation_retry: Option<tokio_util::task::AbortOnDropHandle<()>>,
     /// The newest root of each shard other than home, which home's next root lists.
     roots: BTreeMap<ShardId, ShardRoot>,
     /// The `Place` version of each receiver split off here: the change feed takes from it only the versions above.
@@ -1862,7 +1860,7 @@ impl ShardedCore for WriterCore {
             database: self.options().database, home: Arc::clone(&home), log, factory, catalogs: self.catalogs().clone(), gates: Mutex::new(BTreeMap::from([(ShardId::HOME, home_gate)])), flush,
             writers: BTreeMap::from([(ShardId::HOME, home_writer)]), staging: None, first_split_scan: None, first_split_catalog: None,
             queues: BTreeMap::new(), lanes: BTreeMap::new(),
-            erase_runs: Arc::default(), routes, due: home.roots_due(), colocation_retry: None,
+            erase_runs: Arc::default(), routes, due: home.roots_due(),
             roots: BTreeMap::new(), born: BTreeMap::new(), policy: None,
             memory: Arc::clone(&self.options().memory), arming: self.arming_clock(), limits: self.options().limits,
             reclaim: Arc::clone(&self.options().reclaim),

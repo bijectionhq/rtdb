@@ -707,9 +707,10 @@ invariant ABoundHeldInRowsConservesAndRefusesExactly {
 -- A failed multi-holder reclaim closes lending and keeps every other account pending its restatement.
 -- Implemented in rtdb-budget escrow::bound (borrow, restate, reclaim_lapsed, give_back), the typed judge (judge::bounds::system) and the shard writer (writer::system); the shell is system-xact.
 -- R60 P1 and R87 §2.7.3: a merge reply confirms retirement only once the giver's Stream has ended durably.
--- A retry while the giver's stream still exists resumes the pending merge from the durable placement, including when the giver was colocated.
+-- A retry while the giver's stream still exists resumes the pending merge from the durable placement.
 -- A giver that has merged into home spends nothing after its Place, while the parent still counts its block.
 -- Home composes the block rows with the durable Adopted and folds them before retiring an ordinary merge's giver stream.
+-- A handoff from one giver refuses cells of different predecessor owners.
 -- R74 composes the signed address shares of the moved cells from the listed giver root with the files named by Adopted.
 -- At a shared decision version the receiver keeps both owners' receipts in their original order and rejects conflicting copies of a receipt.
 -- Composition adds no receipt below the receiver's history floor or at or above the merge's Place.
@@ -732,7 +733,7 @@ invariant ABoundHeldInRowsConservesAndRefusesExactly {
 -- The work follows the reservation row cell through handoff and remains pending when ordinary row expiry evidence is removed.
 -- A seated owner drives its own due index even while its client queue is idle.
 -- The cell owner reopens the charge at the ordered predecessor after keeper time reaches its exact exclusive expiry.
--- Colocated refunds close the charge and the exact reservation row in one owner decision.
+-- R59 linked reservation expiry (decision 4): when one owner holds both, its refund closes the charge and the exact reservation row in one decision.
 -- Split-owner work remains pending until R87 X.19 can order both effects in one Xact.
 invariant ASystemXactMovesOnlyTheEscrow {
     for xact in SystemXactAtCut:
@@ -1130,7 +1131,7 @@ entity OwnerCensusAppend {
 -- At N = 1 the strict scan uses the same window and cursor with Home as the single owner and its retained Exact frame as evidence.
 -- A resumed placed scan cites the signed digest in its authenticated predecessor cursor only when the judge, trail opening and table classes agree.
 -- Live change feeds opt in to reused evidence when they open.
--- An opted-in page stops at a trail leaf, and an explicit placement or tenancy boundary clears the reusable predecessor.
+-- An opted-in page stops at a trail leaf, and an explicit placement boundary clears the reusable predecessor.
 -- Only a delivered page changes the stream's preceding certificate.
 
 
@@ -1351,19 +1352,7 @@ entity DPrimeCopyAppend {
     }
 }
 
--- Custody tenancy §A.1 (SL1 and SL2): sliced placement primitives.
--- In a sliced logical place, the first eight lowercase hexadecimal digits following the first zero byte name the placement coordinate.
--- R5.2 (SL2′): A tenancy family is the SHA-256 digest of the length-framed placement group, its declared 32-byte namespace and its length-framed family name under rtdb/tenancy-family/v1.
--- The sliced prefix is keyed over the same inputs under rtdb/slice/v2.
--- The sliced row IID uses that prefix, its member coordinate and the first eight bytes of its keyed row digest.
--- A sliced posting decodes the source member from its own posting grammar.
--- It uses that member's cell and the posting's own keyed digest.
--- The remaining 24 bytes of the same keyed row digest give its key check.
--- The Place RPC locates a sliced row's cell from its retained declaration even when the row has no versions.
--- Submit routing and Stage scope admission use the same qualified cell as the Place RPC.
--- An explicit guard place uses its declared namespace's family prefix.
 -- Stage checks the cell of each part arm and records protected attachments at that cell.
--- A keyed row change or exact-erase route of a sliced table signs its member coordinate from the declaration at the written cut.
 -- A placed exact row erasure carries both signed positions in the share for the erased row's cell at the decision version.
 -- Each position preserves the cell, original owner, and marker admission of its table.
 -- Ordinary Changes still scans the physical writer receipts and obtains erase events from its ledger projection.
@@ -1379,25 +1368,8 @@ entity DPrimeCopyAppend {
 -- Before the first Place, Home alone holds that prefix of the receipt line.
 -- A receiver of any cell of a member carries the complete logical lane partition before Adopted, alongside the slot changes its custody handoff requires.
 -- A restore recarry publishes that partition under the restore's marker with the recovered custody slots.
--- Deadline owner routing and automatic expiry locate a sliced row by its declared cell.
--- Pending due windows, including suspended writes' armed deadlines, use the same cell's member coordinate (M13, R78).
+-- Pending due windows, including suspended writes' armed deadlines, use the cell's coordinate (M13, R78).
 -- A coordinate window is left-inclusive and right-exclusive, with the exclusive end at most 2^32.
--- The data API reserves fields 2 and 3 of PlaceBy for the slice and its tenancy namespace.
--- A sliced declaration requires a 32-byte tenancy namespace and member-coordinate placement.
--- Ordinary row placement admits no tenancy namespace.
--- The ordered definition writes its namespace beside every qualified backing-table definition, including the derived indexes.
--- The canonical Submit and Stage bytes bind every sliced definition to its operation and namespace.
--- The first single-log sliced write admits both lazy sliced definition families before the batch.
--- Custody tenancy §R4.2 (SL3): an event page may have a key_check column containing the 24-byte keyed digest remainder.
--- If present, every row has a check, including tombstones, and the page cannot also carry raw entity keys.
--- Event projections preserve the key check independently of the projected document fields.
--- Custody tenancy §R4.1 (PO-1, PO-2): sliced declarations pair a lazy qualifier with the ordinal of their table definition.
--- Both sliced definition families are admitted lazily.
--- A retained sliced definition keeps its qualifier in the lazy snapshot while its ordinary definition remains in DefinitionsSnapshot.
--- A later live definition of that table must retain the placement qualifier.
--- Transaction replay and an owner's replay of a global definition use the same ordinal pairing.
--- Custody tenancy §R4.3(c) (PO-3): a fork child or loss successor whose birth root keeps sliced definitions admits their families in its own genesis.
--- Genesis replay requires those inherited admissions before the new database can append updates to the definitions.
 
 -- R87 §2.4 X6 and SHARD-v2 §4 X7: read the coordinator's own stream at takeover before deciding an unresolved Xact.
 -- An absent or unreadable coordinator reader leaves the Xact unresolved.
@@ -1786,7 +1758,7 @@ entity PlacedFamilyMemberPage {
 -- CU1 extends CU0-S with exact binding points at one settled member ceiling.
 -- The member derives each cell from its authorized binding key at that ceiling.
 -- The verified tiling maps each singleton range to one owner and its authenticated database.
--- The owner admits the delegated write before reading the exact binding and its co-located anchor at the same cut.
+-- After admitting the delegated write, the owner reads the exact binding and the anchor it holds at the same cut.
 -- A freeze remains a freeze, and NotLive needs a successful exact read under the delegated authority.
 -- The reply releases all admitted verdicts in request order under one delivery bound.
 entity PlacedFamilyMemberPoints {
@@ -1802,140 +1774,23 @@ entity PlacedFamilyMemberPoints {
     }
 }
 
--- Custody tenancy §A.4 and §A.7 (SP6′ and SP7′): placed readers accept a legacy trail entry, an entry with a tenancy root, or a tenancy edit with its root and changed cell hull.
--- R5.2 (SP7″): The v2 tenancy leaf includes its family digest and the tree orders by prefix, family digest and span start.
--- A tenancy proof opens consecutive spans and the neighbours that establish vacancy at the selected window edges.
--- The verifier checks disjointness within one family key and returns only the named family, excluding neighbours of other keys.
--- An owner scope requests a seat with the 32-byte family digest, its participant digest and its tenure.
--- Owner progress echoes those three values and authenticates a seat of the requested family in the scoped window.
--- The verifier clips spans to the requested windows, tiles each clipped span with authenticated placement, and derives its owners and epochs from the same trail entry.
--- A span is seated when its database and restore marker version match the authenticated incarnation.
--- A certified feed opens the trail through its cut and crosses a tenancy edit only if its changed cell hull misses every selected window.
--- The first Place commits the retained single-log tenancy edition when one exists.
--- A home transaction copy of a tenancy edit commits the new edition and the changed cell hull at the transaction version.
--- Other roster leaves carry the current tenancy root, and a Restored leaf commits the edition at the restored cut.
--- The sequencer folds the same Home tenancy section in its live append and its resume.
--- A possibly landed Home tenancy copy keeps the fold blocked from publishing Marks until Home reads it back.
--- CR6′ (rebound by R87 X.36): a Home participant copy still owed caps every Mark's certified cut below its v, in every database.
--- The grant identifies the participant before it identifies the decided tenancy section, so the cap covers that whole class of copies.
+-- A framed write with only a read-only peer may name just its coordinator.
+-- The coordinator's decision closes that transaction without creating an owed copy.
 -- The Mark and every other control entry still append.
--- R87 X.36: a Mark certifies only below every holder's unfilled reserved terminal slot, live or fenced; a holder of unknown slots caps below its v.
+-- R87 X.36: a Mark certifies only below every holder's unfilled reserved terminal slot, including Home and fenced holders.
+-- A holder whose terminal slot is unknown caps the certified cut below its transaction version.
 -- R87 X.36.1: the Mark frame keeps its Control position t; its fold's w ≤ t is the certified cut, never below an earlier Mark's.
 -- Evidence searches apply version bounds within one stream and choose a Mark by its committed fold digest.
 -- A judge authenticates at w ≤ its version, only an untimed Control Mark stands below its position, and its rows answer through w only.
-
--- Custody tenancy §R4.2 (SL3): writing or rebuilding a checked event page preserves the keyed digest remainder for every event.
--- A checked page refuses ordinary events and carries no raw entity keys.
--- An event changed to a delete, erase or redaction keeps its digest remainder through block flush and compaction.
 
 -- R87 C.3 SJ2. Owners resume the dues for their folded erasing and closed anchors before opening the seat or acknowledging adoption.
 -- An uncompacted owned anchor still needs a compaction due even if its receipt is pending.
 -- A compacted owned anchor still needs a due on reopen when the starting root holds its older row.
 -- Recovery only arms a due. The passive fire's root and purge premises decide whether it settles.
 
--- Custody tenancy §A.2 through §A.6 (SP1′–SP3 and SP5′–SP6′): the per-family predecessor supplies the exact spans affected by an edit.
--- New seats and vacancies are disjoint, every replaced span is fully covered, and the resulting seat count stays within the tier limit.
--- R5.2 (SP2″): The physical prefix and FamilyId key each register independently, so two families at one prefix may hold overlapping seats.
--- The lazy edits and snapshots encode their family digests and refuse missing digests and unordered or duplicate keys.
--- R5.2 (SP9‴): The same declared namespace supplies the CAS key and the authority check.
--- A newly seated span carries the commit version, the declared incarnation and the server-computed digests.
--- The local authority judgement requires the declared namespace, the expected incarnation, and the issued lineage passing the ordered R84 P1 floor.
--- A claim names the exact span at the predecessor and the span must belong to this incarnation.
--- Every write in a claimed family is covered by some claim, and a span requiring claims refuses an uncovered write.
--- Data submit and publication-part claims name a sliced table and family, an exact range, the participant and a positive tenure.
--- The owner groups claims and selected row keys by the family derived from the table's placement group and declared namespace.
--- Each group uses its own tenancy edition at the predecessor and the owner's current incarnation.
--- Framing charges each claim and hashes its participant before ordered admission.
--- A Stage validates both arms at its custodian's ordered predecessor before installing the staged body.
--- The staged body carries a claims section when present, and its digest covers the claims.
--- Publish recovers those claims and judges them against the selected writes at the Publish predecessor.
--- An ordered write refuses a row in a claims-required span unless the selected write is covered.
--- A cross-owner write opens Home's complete register at the granted predecessor when the coordinator holds a partial edition.
--- Inline Submit carries its explicit claims through the ordered writer to the same predecessor judge.
-
 -- R87 C.11 D2 SJ5. Each durable settlement input rechecks the issuer's purge receipt after publication.
 -- A later discharge can satisfy an earlier erase and re-arms any earlier compaction dues whose receipts land.
 -- A landing receipt advances its existing due keys, then advances the current closed-anchor owners from fresh durable placement.
-
--- Custody tenancy §R6.2 (SP7′): Step 3′ opens the root and incarnation from the trail and Mark at a placed cut.
--- At an unplaced cut it opens the tenancy root and marker from the Exact Home frame's signed header and uses the one Home tile at epoch zero.
--- A signed header without the tenancy commitment denotes the empty tree.
--- The client admits a single-log tenancy certificate only below its known first Place.
--- Both modes use the same family-bound verifier.
--- Custody tenancy §R6.2 (SP7-N1): a Home frame before first Place commits the post-effect family-major tenancy root, size and incarnation marker exactly when the tree is nonempty.
--- A placed frame carries no tenancy header commitment.
--- The writer uses the resulting edition for each frame in append order, including inherited spans at birth and the rewound tree at a restore.
--- A retained nonempty edition written before emission cannot answer ReadTenancy without a signed commitment.
--- ReadTenancy requires Read on the declared sliced table, and the full read scope where the table is visibility-governed.
--- The selection binds the declared tenancy namespace and physical family prefix at the cut.
--- Each page opens its effective coordinate window under CutCertificate, including the final vacant suffix.
--- The exclusive continuation names the last emitted span's end and the original cut version.
--- The client checks the projected spans, owner cells and continuation against the authenticated family key and table selection.
--- The run includes the neighbouring leaves that prove vacant gaps and must open the tenancy root of the trail entry at the cut.
-
--- Custody tenancy §A.8 (SP8′): each certified owner page for a tenancy proves the requested seated participant and tenure over its whole clipped cell window.
--- The tenancy and its owner epoch come from the nested cut certificate and step 3′ before the page advances the verified state.
--- The complete-through of a straddling span is the minimum over its certified owner windows.
--- The archive opens the retained tenancy proof when an owner page requests a seat.
--- A tenancy edit that misses the selected cells leaves an owner page open.
--- The archive ends the page before an edit that reaches the selection and identifies that boundary independently of a placement boundary.
--- An owner scope that names a tenancy receives its echo only beside the certificate of that seat.
--- A tenancy boundary carries evidence of the intersecting edit at its own version and carries no owner completeness.
-
--- Custody tenancy §R5.3 (SP4′): after the Home drain, an ordinary Place refuses a move that would leave a changed owner boundary inside a seated span of any family at that prefix.
--- Local and remote split planners pre-check the same rule before preparing the receiver.
--- SP4″: Home derives components from all currently seated spans at a prefix and joins spans only when they overlap.
--- Home moves the component's cells outside its majority owner through the placement drain, breaking ties by the lowest shard id.
--- The plan partitions the moved cells by their predecessor givers.
--- Home rechecks the component, target and giver partitions after the drain, and re-derives the plan after tenancy folds, placement and stream commits, and resume.
--- A copy from a single giver refuses a handoff containing cells of different predecessor owners.
--- Custody tenancy §R5.5: the receiver replaces the moved cells with the disjoint shares of the flushed giver catalogs in one composition.
--- The composition admits existing files by reference and carries their retained row addresses and censuses without replaying transactions below the receiver head.
--- The closing Place binds the exact predecessors' ranges and catalog roots and a checkpoint retains this evidence until adoption.
--- Home stops new transaction grants to the givers while their outstanding versions settle under the placement drain.
--- Before the Place, Home verifies durable roots cover each drained giver and publishes their root listing.
--- The live receiver copies the moved side state through the existing handoff and takes only an adoption grant until the handoff is durable.
--- The retained root references protect the giver images while the receiver's adoption is being recovered.
--- An already live receiver adopts the full recorded tenure of each affected family span, preserving claims_required and the old decision.
--- Vacancy in any giver's selected cells replaces the receiver's stale tenancy in those cells.
--- A receiver opening from a checkpoint with the closing Place restores its pending handoff barrier before it serves.
--- Neither fresh reads nor deadline routing treat a checkpoint written before the closing Place's Adopted as evidence of adoption.
--- The receiver's one Adopted repeats the Place's complete root list and replay refuses a different list.
--- Existing Place and Adopted encodings remain readable and databases that never place emit neither new operation.
--- With fair drain service, a straddle closes within two co-location passes unless its component changes or its target becomes unavailable.
--- The pass re-targets an unavailable owner and persists no intent.
--- A boundary in a vacant range or at a span edge may move, and a move may eliminate an existing boundary.
--- TenancyCut is a definite conflict with its own public refusal and error kind.
-
--- The additive SetTenancy mutation carries the existing R84 lineage issuance and derives the retained participant and decision digests from the received bytes.
--- At the ordered home predecessor, the tenancy edit reads its immutable declared namespace and incarnation.
--- The issued lineage must equal the observed cell register's issuance and meet the ordered stamp floor before the edit checks the exact affected spans.
--- The seat edit does not consult the cell register store.
--- An accepted edit becomes an owner section carrying the predecessor incarnation, and the same CAS is checked when the section folds.
--- The coordinator assigns a decided tenancy edit to Home and to the owners of its changed cell ranges at the predecessor.
--- Each affected owner removes a replaced span whole and keeps each replacement that intersects its cells.
--- An owner without ordinary row effects still requires its tenancy copy.
--- A SetTenancy in the selected Submit or Publish arm uses the cell lineage witness and the ordered Home predecessor.
--- The Home coordinator gives the complete edit to Home and projects the change into each affected owner's share.
--- An ordered seat operation supplies a write even when it materializes no rows.
--- A framed seat local to Home or a framed write with only a read-only peer may name just its coordinator.
--- That coordinator's decision closes the transaction without creating an owed copy.
--- A seat in a database whose placement is still wholly Home uses the single-log order.
--- A closing Place may be issued to live owners only through a handoff which durably adopts every giver's cells.
--- The production topology runtime awaits a live multi-giver adoption path before starting the automatic pass.
-
--- Custody tenancy §R4.1 (PO-1 through PO-3): the lazy edit is part of an owner transaction and travels beside the record in its placed share.
--- Checkpoints retain the ordered editions above the history floor and the edition in force at the floor.
--- A fork or loss successor inherits the edition at the selected cut with its original seating identity and admits both lazy families in its own genesis.
-
--- Custody tenancy §R4.2 (SL3): a retained identity lookup goes through the sliced IID's owner at the ordered cut.
--- It takes the greatest event precedence among retained puts, tombstones and erases regardless of the visibility projection.
--- A different digest remainder is an IID collision, and only the absence of every retained event establishes vacancy.
--- An ordered write checks that retained identity before it can create a sliced version, including a tombstone.
--- Two writes at the same sliced IID in one arm must also agree on the digest remainder.
--- Staging and replay reconstruct the digest remainder for every whole-row put, delete and erase from the recorded typed storage key.
--- A recorded sliced tombstone or erase must name the IID derived from its recorded key.
--- A malformed member coordinate or a retained IID collision has its own typed data refusal and error kind.
 
 -- R87 C.11 D3 SJ6. A compaction answers done after a passive read proves both a clean owner head and a clean root listed at Home for its current epoch.
 -- An unlisted owner root cannot settle the job.
@@ -1982,7 +1837,7 @@ entity PlacedFamilyMemberPoints {
 -- Coverage and labels are judged against the logical database and its birth feed key.
 -- The owner reads one table and cell window using its own folded catalog and accepts only Selection and LatestRows on a live feed.
 -- An owner scope cannot carry a writer epoch, and a requested named pin binds on the owner's head and is checked again around page delivery.
--- A positioned page finishes the events of its current commit before emitting a later placement or tenancy boundary.
+-- A positioned page finishes the events of its current commit before emitting a later placement boundary.
 
 -- R87 X.21 XV-chain. Within the database that owns the decision slot, the coordinator's successor run spans any number of seat epochs.
 -- The first non-Void data frame ends the run, and an unended run keeps a missing decision pending.
@@ -2500,11 +2355,6 @@ entity PendingOwnerHistoryHold {
 -- Held, guards, refused decisions and void terminals contribute no stamp.
 -- A stamp joins the owner's surviving register by the cover-plus-floor upper-bound order.
 -- The lazy share section is absent on unstamped writes.
-
--- At a flushed Place, adoption joins the receiver's cover register with every sealed giver's value as of the Place.
--- It joins the giver contributions in the recorded giver order and installs them once at the Place version.
--- Replay opens the same sealed roots and uses the same boundary.
--- The giver retains its own register.
 
 -- R123 §10.x.1: an ordinary split copies the giver's as-of-Place cover into the new owner's checkpoint before Adopted.
 -- An ordinary merge reads the named giver root and folds the suffix through the giver's installed end.

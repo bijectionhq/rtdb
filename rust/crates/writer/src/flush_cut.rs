@@ -177,7 +177,6 @@ fn batch_time_rows(frozen: &FrozenLive, memory: &Arc<MemoryBudget>) -> Result<Li
                     ordinal: 0,
                 }),
                 origin: None,
-                key_check: None,
                 entity_key: None,
                 iid: batch_iid(at),
                 system_from: batch.t,

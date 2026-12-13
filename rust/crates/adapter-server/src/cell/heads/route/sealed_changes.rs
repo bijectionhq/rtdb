@@ -91,8 +91,7 @@ impl BoundHeads {
         let placed_from = state.placed_from();
         let mut target = request.through.unwrap_or(terminal);
         let boundary = if placed_from != 0 {
-            let selection = feed_certificate_selection(sealed.head(), &interests)?;
-            next_feed_boundary(state.trail().values(), request.after, placed_from, &selection)
+            next_feed_boundary(state.trail().values(), request.after, placed_from)
         } else {
             None
         };
@@ -230,12 +229,12 @@ impl BoundHeads {
         let selection = Selection { tables: vec![oid], windows: vec![owner.cells] };
         let after = Version(request.after);
         let target = Version(request.through.unwrap_or(u64::MAX));
-        if owner.tenancy.is_none() && owner.hint.is_none_or(|hint| hint == ShardId::HOME)
+        if owner.hint.is_none_or(|hint| hint == ShardId::HOME)
             && self.heads.access.advance_idle_owner_time(pool, &archive, after, target).await.map_err(archive_refusal)?
         {
             archive = self.heads.access.open_owner_archive(reader, pool, id).await.map_err(sealed_error)?;
         }
-        let certificate = archive.certify(after, target, &selection, owner.hint, owner.tenancy, false).await.map_err(archive_refusal)?;
+        let certificate = archive.certify(after, target, &selection, owner.hint, false).await.map_err(archive_refusal)?;
         let response = render_owner_page(&archive, certificate, request.database, &owner, TypedChangesRead {
             interests, after: after.0, through: request.through, limit_groups: request.limit_groups,
             after_event: None, event_pages: None,
@@ -263,23 +262,21 @@ pub(super) async fn render_owner_page<A: Sync>(
     owner: &crate::data::decode::DecodedOwnerScope, read: TypedChangesRead<'_, A>,
     live: Option<(&rtdb_cell::head_access::LiveOwner, &CapturedHead)>,
 ) -> Reply<RowChangeResponse> {
-    let boundary_page = |evidence: rtdb_history::evidence::PlacedEvidence, tenancy_boundary: bool| -> Reply<RowChangeResponse> {
+    let boundary_page = |evidence: rtdb_history::evidence::PlacedEvidence| -> Reply<RowChangeResponse> {
         // The boundary's cut is rendered from the certificate's own version, opened here at the transport edge.
         let certificate = rtdb_history::certificate::Certificate::open(&evidence)
             .map_err(|invalid| archive_refusal(invalid.anomaly()))?;
         Ok(RowChangeResponse::Page(proto::RowChangePage {
             after: read.after,
             through: Some(proto::Cut { database_id: Bytes::copy_from_slice(&database.0), position: certificate.version, time_micros: None }),
-            placement_boundary: !tenancy_boundary,
-            tenancy_boundary,
+            placement_boundary: true,
             edep_cover: None,
             certificate: Some(rtdb_adapter_api::evidence::certificate::encode(&certificate).map_err(archive_refusal)?),
             ..Default::default()
         }))
     };
     Ok(match certificate {
-        ArchiveOwnerCut::Boundary(certificate) => boundary_page(certificate, false)?,
-        ArchiveOwnerCut::TenancyBoundary(certificate) => boundary_page(certificate, true)?,
+        ArchiveOwnerCut::Boundary(certificate) => boundary_page(certificate)?,
         ArchiveOwnerCut::Page { certificate, owner: verified } => {
             let owner_id = ShardId(verified.owner);
             let version = certificate.version();
@@ -312,7 +309,7 @@ pub(super) async fn render_owner_page<A: Sync>(
                     use rtdb_adapter_api::evidence::certificate as wire;
                     let (proof, time_witness) = match certificate.proof().map_err(archive_refusal)? {
                         ArchiveOwnerProof::SingleLog { frame, witness } => (
-                            wire::encode_single_log(version, frame, None),
+                            wire::encode_single_log(version, frame),
                             witness.map(wire::encode_single_log_time_witness).transpose(),
                         ),
                         ArchiveOwnerProof::Placed { certificate, witness } => (
@@ -325,7 +322,6 @@ pub(super) async fn render_owner_page<A: Sync>(
                         time_micros: verified.time.map(|time| time.0),
                         certificate: Some(proof.map_err(archive_refusal)?),
                         time_witness: time_witness.map_err(archive_refusal)?,
-                        tenancy: owner.tenancy.map(rtdb_adapter_api::evidence::certificate::encode_owner_tenancy),
                         edep_cover,
                     });
                     RowChangeResponse::Page(page)

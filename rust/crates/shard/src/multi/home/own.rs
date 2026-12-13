@@ -158,9 +158,6 @@ impl Home {
         if placement.epoch(shard) != Some(epoch) || placement.seat_of(shard).is_none() {
             return Err(crate::stale("Home's placement no longer seats the shard's writer under this epoch"));
         }
-        if placement.flushed_places().any(|(_, _, givers)| givers.iter().any(|giver| giver.shard == shard && giver.root != root.root)) {
-            return Err(Anomaly::from_code(crate::errors::PLACE_DRAINING, "The closing Place still references the listed giver root"));
-        }
         let first_open = state.xacts.first_open_fold(shard, placement.mark_fold_state().undone());
         crate::catalog_flush::check_root_frontier(root.frontier, first_open)?;
         let key = (root.frontier, root.through);

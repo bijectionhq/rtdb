@@ -257,11 +257,6 @@ impl ShardWriter {
         let ShardWriterParts { shard, epoch, home_epoch, durable, unpublished, buffers, port, claims, clock, globals_through, family } = parts;
         let applied = durable.cut().basis.version();
         let progress = ShardProgress::new(applied, epoch);
-        for (place, receiver, _) in durable.head().meta.shard_placement().flushed_places() {
-            if receiver == shard && !durable.head().catalog().merge_composed(place) {
-                progress.flushed_handoff_pending(place);
-            }
-        }
         progress.publish(durable.head(), applied);
         let mut pipeline = SpeculativeHead::new(durable, BATCH)?;
         let erasures = family.current();
@@ -389,10 +384,6 @@ impl ShardWriter {
         for frame in forwarded.frames {
             while let Some(global) = globals.next_if(|global| global.version < frame.fold_version()) {
                 self.apply_global(&global).await?;
-            }
-            if self.fold_flushed_adoption(&frame).await? {
-                self.note_frame(frame.version, frame.lsn);
-                continue;
             }
             if let Record::Shard(ShardRecord::Adopted { place, root, giver_cover, .. }) = &frame.record {
                 self.fold_merge_cover(frame.version, giver_cover.as_ref())?;
@@ -753,7 +744,7 @@ impl ShardWriter {
             Ask::of(&ready.transact, admitted.floor, self.shard == ShardId::HOME && may_gate(&ready.transact))
         }).collect();
         let ask = GrantAsk {
-            adopt_place: None, vector_seen: 0,
+            vector_seen: 0,
             shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, globals_through: self.globals_through,
             applied_through: self.stream_applied(), asks,
         };
@@ -1068,7 +1059,6 @@ impl ShardWriter {
         let floor = (self.clock)();
         let window = rtdb_tx::time_window::TimeWindow { not_before: None, before: strictly_before };
         let ask = GrantAsk {
-            adopt_place: None,
             vector_seen: 0,
             shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, globals_through: self.globals_through,
             applied_through: self.stream_applied(),
@@ -1133,10 +1123,6 @@ impl ShardWriter {
                 self.pipeline.withdraw();
                 folded = true;
             }
-            if self.fold_flushed_adoption(frame).await? {
-                self.note_frame(frame.version, frame.lsn);
-                continue;
-            }
             if let Some((at, record)) = stream_record(frame.version, &frame.record, &frame.sections, self.head(), self.shard)? {
                 self.note_router_copy(&record);
                 self.note_closure(at, &record).await?;
@@ -1182,10 +1168,6 @@ impl ShardWriter {
         self.uncertain = true;
         let mut receipts = Vec::new();
         for frame in reopened.landed {
-            if self.fold_flushed_adoption(&frame).await? {
-                self.note_frame(frame.version, frame.lsn);
-                continue;
-            }
             if let Record::Shard(ShardRecord::Adopted { place, root, giver_cover, .. }) = &frame.record {
                 self.fold_merge_cover(frame.version, giver_cover.as_ref())?;
                 if root.is_some() && !self.composed(Version(*place)) {
@@ -1562,9 +1544,9 @@ impl ShardWriter {
         match &global.record {
             // A head carried over from an earlier writer of this shard may hold the `Place` at `v` already, above the
             // records it was handed over with: it folds once (SHARD-v1 §9 step 3), as `exact::fold_global` does.
-            Record::Shard(ShardRecord::Place { .. } | ShardRecord::FlushedPlace { .. })
+            Record::Shard(ShardRecord::Place { .. })
                 if global.version.0 <= self.pipeline.durable().head().meta.shard_placement().version() => {}
-            Record::Shard(place @ (ShardRecord::Place { .. } | ShardRecord::FlushedPlace { .. })) => {
+            Record::Shard(place @ ShardRecord::Place { .. }) => {
                 self.pipeline.withdraw();
                 self.pipeline.durable_mut().fold_place(place, global.version.0, self.shard)?;
                 self.pipeline.withdraw();
@@ -1578,18 +1560,11 @@ impl ShardWriter {
                 let receives = !self.adopted.contains(&version) && self.pipeline.durable().head().meta.shard_placement()
                     .changes(version.0.saturating_sub(1), version.0).iter()
                     .any(|change| change.to.shard == self.shard && change.from.iter().any(|from| *from != self.shard)
-                        && (self.shard == ShardId::HOME || matches!(place, ShardRecord::FlushedPlace { .. })
+                        && (self.shard == ShardId::HOME
                             || change.places.iter().filter_map(rtdb_fold_persisted::history::PlacedRange::cells).any(|range| !range.is_place_aligned())));
                 if receives {
-                    if matches!(place, ShardRecord::FlushedPlace { .. }) {
-                        self.progress.flushed_handoff_pending(global.version);
-                    } else {
-                        self.progress.handoff_pending(global.version);
-                    }
+                    self.progress.handoff_pending(global.version);
                 }
-            }
-            Record::Shard(adopted @ ShardRecord::AdoptedRoots { .. }) if self.shard != ShardId::HOME => {
-                self.pipeline.fold_control(|meta| meta.fold_shard_record(adopted, global.version.0))?;
             }
             // Stage 2: the prepared database, where a shard's stream lives and the version lease (SHARD-v1 §9, V7), which
             // every shard's placement map holds, as every replay of home's log folds them.

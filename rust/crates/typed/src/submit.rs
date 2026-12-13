@@ -401,7 +401,6 @@ pub enum Mutation {
     /// Authorizes expiry summaries over the named uncovered fields at table creation.
     DefineWithCoverage { def: TableDef, visibility: Option<rtdb_value::labels::Visibility>, uncovered_fields: BTreeSet<String> },
     Fence(crate::fence::FenceWrite),
-    SetTenancy(crate::tenancy::SetTenancy),
     SetGlobal { key: Vec<u8>, value_digest: Digest },
     AddOwnerCounter(crate::owner_counter::Add),
     SettleOwnerCounter(crate::owner_counter::Settlement),
@@ -412,14 +411,6 @@ pub enum Mutation {
 impl Mutation {
     /// The table definition carried by a schema mutation.
     pub fn definition(&self) -> Option<&TableDef> {
-        match self {
-            Self::Define(def) | Self::DefineGoverned { def, .. } | Self::DefineWithCoverage { def, .. }
-            | Self::PrepareIndex { def, .. } => Some(def),
-            _ => None,
-        }
-    }
-
-    pub fn definition_mut(&mut self) -> Option<&mut TableDef> {
         match self {
             Self::Define(def) | Self::DefineGoverned { def, .. } | Self::DefineWithCoverage { def, .. }
             | Self::PrepareIndex { def, .. } => Some(def),
@@ -687,7 +678,7 @@ pub fn row_addresses<'a>(
             Mutation::Add(add) => { rows.insert((add.table.clone(), row_key(&add.place, &add.id))); }
             Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. } | Mutation::ExpireIndexStage(_) | Mutation::DropTable { .. } | Mutation::Erase(_)
             | Mutation::MoveBounds(_) | Mutation::ExternalEscrow(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_) | Mutation::RaiseGenerationFloor { .. }
-            | Mutation::Fence(_) | Mutation::SetTenancy(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) | Mutation::Observe(_) => {}
+            | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) | Mutation::Observe(_) => {}
         }
     }
     rows
@@ -814,11 +805,6 @@ impl Submit {
         }
     }
 
-    pub fn declares_sliced_placement(&self) -> bool {
-        self.all_ops().any(|op| op.definition().and_then(|def| def.place_by.as_ref())
-            .and_then(crate::model::PlaceBy::tenancy_namespace).is_some())
-    }
-
     /// Every operation of either branch.
     pub fn all_ops(&self) -> impl Iterator<Item = &Mutation> {
         self.ops.iter().chain(self.alternative.iter().flat_map(|alternative| &alternative.on_false))
@@ -875,7 +861,7 @@ impl Submit {
                 Mutation::RequireUnique(condition) => { tables.insert(condition.table.clone()); }
                 Mutation::MoveBounds(_) => tables.extend([crate::bound::bounds_table().table, crate::bound::bound_blocks_table().table]),
                 Mutation::ExternalEscrow(movement) => tables.extend([movement.bound.table.clone(), crate::bound::bounds_table().table]),
-                Mutation::Add(_) | Mutation::Erase(_) | Mutation::RaiseGenerationFloor { .. } | Mutation::Fence(_) | Mutation::SetTenancy(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) | Mutation::Observe(_) => {}
+                Mutation::Add(_) | Mutation::Erase(_) | Mutation::RaiseGenerationFloor { .. } | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) | Mutation::Observe(_) => {}
             }
         }
         tables
@@ -895,13 +881,6 @@ impl Submit {
     /// Whether a branch explicitly raises a wrapping protection's floor.
     pub fn explicitly_raises_generation_floor(&self) -> bool {
         self.all_ops().any(|op| matches!(op, Mutation::RaiseGenerationFloor { .. }))
-    }
-
-    pub fn tenancy_edits(&self) -> impl Iterator<Item = &crate::tenancy::SetTenancy> {
-        self.all_ops().filter_map(|op| match op {
-            Mutation::SetTenancy(edit) => Some(edit),
-            _ => None,
-        })
     }
 
     pub fn has_owner_counter_effects(&self) -> bool {
@@ -965,7 +944,7 @@ impl Submit {
             Mutation::DropTable { table, .. } => Some((table.clone(), None)),
             Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. } | Mutation::Put { .. } | Mutation::PutBound { .. } | Mutation::Add(_) | Mutation::Erase(_)
             | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::ExpireIndexStage(_) | Mutation::MoveBounds(_) | Mutation::ExternalEscrow(_) | Mutation::RequireUnique(_) | Mutation::Reaction(_)
-            | Mutation::RaiseGenerationFloor { .. } | Mutation::Fence(_) | Mutation::SetTenancy(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) | Mutation::Observe(_) => None,
+            | Mutation::RaiseGenerationFloor { .. } | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) | Mutation::Observe(_) => None,
         }).chain(self.sweep_entries().into_iter().flatten().map(|entry| (entry.table.clone(), Some(entry.key.clone()))))
             .collect()
     }

@@ -5,7 +5,7 @@
 //! It keeps:
 //! - the placement trail: every trail leaf's hash, in order, and the leaves themselves (pruned below the history floor,
 //!   [`ShardPlacement::prune_mark_fold`]); a leaf per roster-changing home record (`Place`, failover and merge
-//!   included, `Stream`, `ShardLossDeclared`, `ShardSuccession`, `Restored`, and tenancy) and per change of the placed tables;
+//!   included, `Stream`, `ShardLossDeclared`, `ShardSuccession`, `Restored`) and per change of the placed tables;
 //! - the tenure table (V9′): a row per home epoch, opened by the first Mark of a new epoch, continued by a same-seat
 //!   resume under the same epoch, closed at the lease the tenure's last Mark held; a Mark of an older epoch than the
 //!   newest row is a zombie home's, and refused;
@@ -541,15 +541,10 @@ impl ShardPlacement {
     /// Appends the trail leaf of the roster-changing record of `kind` at version `at`: the tiling, the placed tables and
     /// the owner rows in force from it.
     pub(super) fn push_trail(&mut self, kind: TrailKind, at: u64) {
-        let tenancy = self.mark_fold.trail.last_key_value().and_then(|(_, leaf)| leaf.tenancy);
-        self.push_trail_with_tenancy(kind, at, tenancy);
-    }
-
-    fn push_trail_with_tenancy(&mut self, kind: TrailKind, at: u64, tenancy: Option<TreeRoot>) {
         let opening = TrailOpening::new(self.placement_leaves(), self.table_leaves(), self.owner_index().clone());
         let leaf = TrailLeaf {
             version: at, kind, placement: opening.placement_tree.tree_root(), tables: self.mark_fold.table_root,
-            owners: opening.owners.tree.tree_root(), tenancy,
+            owners: opening.owners.tree.tree_root(),
         };
         let index = self.mark_fold.trail_hashes.len() as u64;
         let hash = leaf.leaf();
@@ -557,21 +552,6 @@ impl ShardPlacement {
         self.mark_fold.trail_peaks.push(hash);
         Arc::make_mut(&mut self.mark_fold.trail).insert(index, leaf);
         Arc::make_mut(&mut self.mark_fold.openings).insert(index, Arc::new(opening));
-    }
-
-    pub(crate) fn push_tenancy_trail(&mut self, at: u64, changed: CellRange, root: TreeRoot) {
-        self.push_trail_with_tenancy(TrailKind::Tenancy { changed }, at, Some(root));
-    }
-
-    /// Set the root of the placement or restore leaf being folded, before it can enter a Mark.
-    pub(crate) fn set_tenancy_trail_root(&mut self, at: u64, kind: TrailKind, root: TreeRoot) {
-        if let Some(mut entry) = Arc::make_mut(&mut self.mark_fold.trail).last_entry()
-            && entry.get().version == at && entry.get().kind == kind
-        {
-            entry.get_mut().tenancy = Some(root);
-            Arc::make_mut(&mut self.mark_fold.trail_hashes)[*entry.key() as usize] = entry.get().leaf();
-            self.mark_fold.trail_peaks = Peaks::of(&self.mark_fold.trail_hashes);
-        }
     }
 
     /// Records that a `Place` at `at` set `shard`'s epoch to `epoch` (R79 §3.1): the version its epoch began at moves when

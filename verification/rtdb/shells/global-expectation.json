@@ -1,20 +1,28 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/typed/src/judge.rs"],
+      "paths": [
+        "rust/crates/typed/src/judge.rs"
+      ],
       "require": {
         "a mismatched folded generation refuses the guard before staging (R87 R94)": "view\\.view\\.global_generation\\(record\\) != Some\\(\\*generation\\) \\{\\s*return Err\\(match view\\.view\\.global_guard_ordinal\\(index\\) \\{\\s*Some\\(guard\\) => Refusal::GlobalChangedAt \\{ guard \\},\\s*None => Refusal::GlobalChanged,\\s*\\}\\);",
         "a selected named global emits a write at the decision (R87 R94)": "emitted\\.push\\(Write::SetGlobal \\{ key: key\\.clone\\(\\), value_digest: \\*value_digest \\}\\);"
       }
     },
     {
-      "paths": ["rust/crates/fold-persisted/src/history.rs"],
+      "paths": [
+        "rust/crates/fold-persisted/src/history.rs"
+      ],
       "require": {
         "an empty named globals map writes no section (R87 R94 N1)": "if !self\\.global_generations\\.is_empty\\(\\) \\{\\s*sections\\.push\\(Framed::encode\\(&self\\.global_generations\\)\\?\\.into_untyped\\(\\)\\);"
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs", "rust/crates/tx/src/transact/adapter_resolve/judgment.rs", "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"],
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/judgment.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
+      ],
       "require": {
         "the placed judge preserves the complete request guard ordinal (R94)": "fn global_guard_ordinal\\(&self, index: usize\\) -> Option<usize> \\{(?:\\s*//[^\\n]*\\n)?\\s*Some\\(index\\)\\s*\\}",
         "the predecessor uses the line position immediately below the decision (R87 R94)": "predecessor\\.global_through = Version\\(position\\.saturating_sub\\(1\\)\\);",
@@ -23,38 +31,50 @@
       }
     },
     {
-      "paths": ["rust/crates/tx/src/publication.rs"],
+      "paths": [
+        "rust/crates/tx/src/publication.rs"
+      ],
       "require": {
-        "a staged global mutation is restricted to the Home part (R94)": "(?s)if scope != PartCell::HOME && ops\\.iter\\(\\)\\.any\\(\\|op\\| matches!\\(op,.*?Mutation::Erase\\(_\\) \\| Mutation::SetGlobal \\{ \\.\\. \\} \\| Mutation::SetTenancy\\(_\\)\\)\\) \\{\\s*return Err\\(PartError::CellMismatch\\);",
+        "a staged global mutation is restricted to the Home part (R94)": "(?s)if scope != PartCell::HOME && ops\\.iter\\(\\)\\.any\\(\\|op\\| matches!\\(op,.*?Mutation::Erase\\(_\\) \\| Mutation::SetGlobal \\{ \\.\\. \\}\\)\\) \\{\\s*return Err\\(PartError::CellMismatch\\);",
         "only incarnation-bound common global guards join a publication (R94)": "(?s)if self\\.expected_incarnation\\.is_none\\(\\) && self\\.guards\\.iter\\(\\)\\.any\\(\\|guard\\| matches!\\(guard, Guard::Global \\{ \\.\\. \\}\\)\\) \\{\\s*return Err\\(PartError::MissingIncarnation\\);.*?for part in parts \\{\\s*part\\.require_expected_incarnation\\(\\)\\?;\\s*guards\\.extend_from_slice\\(&part\\.guards\\);"
       }
     },
     {
-      "paths": ["rust/crates/tx/src/family/typed.rs"],
+      "paths": [
+        "rust/crates/tx/src/family/typed.rs"
+      ],
       "require": {
         "the canonical part authenticates its required incarnation (R94)": "(?s)expected_incarnation: part\\.expected_incarnation\\(\\)\\.map\\(\\|incarnation\\| incarnation\\.bytes\\(\\)\\.to_vec\\(\\)\\),.*?wire\\.expected_incarnation\\.map.*?\\.with_expected_incarnation\\(incarnation\\)"
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact.rs"],
+      "paths": [
+        "rust/crates/tx/src/transact.rs"
+      ],
       "require": {
         "publication assembly carries one agreed incarnation to the deciding owner (R94)": "(?s)if let Some\\(expected\\) = part\\.expected_incarnation\\(\\) \\{\\s*if adapter\\.fences\\.expected_incarnation\\.is_some_and\\(\\|existing\\| existing != expected\\).*?INCARNATION_CHANGED.*?adapter\\.fences\\.expected_incarnation = Some\\(expected\\);"
       }
     },
     {
-      "paths": ["rust/crates/adapter-server/src/data/adapter/publication.rs"],
+      "paths": [
+        "rust/crates/adapter-server/src/data/adapter/publication.rs"
+      ],
       "require": {
         "stage and publish send global expectations through the shared append envelope (R94)": "(?s)expect_global: part\\.expect_global,\\s*expected_incarnation: target\\.expected_incarnation\\.map.*?terminal\\.get_or_insert_with\\(Default::default\\)\\.expect_global\\.extend\\(expectations\\);.*?publication_terminal\\(request\\.terminal, request\\.expect_global, target\\.expected_incarnation\\);"
       }
     },
     {
-      "paths": ["rust/crates/adapter-server/src/protocol/native.rs"],
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/native.rs"
+      ],
       "require": {
         "even a conditionless staged fragment lowers all common expectations (R94)": "(?s)Some\\(continuation\\) if continuation\\.condition\\.is_none\\(\\) => \\{.*?let guards = lower_common_guards\\(request\\)\\?;\\s*Part::fragment\\(guards, primary, None, on_false\\).*?request\\.expect_global\\.iter\\(\\)\\.map\\(typed_wire::expect_global_from_wire\\)"
       }
     },
     {
-      "paths": ["rust/crates/database/src/serving.rs"],
+      "paths": [
+        "rust/crates/database/src/serving.rs"
+      ],
       "require": {
         "the retained projection uses the generation and incarnation at its cut (R94)": "(?s)fn global_generations_at\\(.*?let version = cut\\.basis\\.version\\(\\);.*?marker: Version\\(meta\\.incarnation_at\\(version\\.0\\)\\),.*?meta\\.global_generation_at\\(record, version\\)",
         "only unrestricted readers can project Home generations (R94)": "(?s)pub async fn adapter_read_global_generations\\(.*?if \\*authority\\.scope != ReaderScope::Unrestricted \\{\\s*use .*?PermissionDenied.*?AdapterReadEvidence::Exact",
@@ -62,13 +82,17 @@
       }
     },
     {
-      "paths": ["rust/crates/adapter-api/src/evidence/globals.rs"],
+      "paths": [
+        "rust/crates/adapter-api/src/evidence/globals.rs"
+      ],
       "require": {
         "the pool seal authenticates the complete evidence and selection (R94)": "(?s)let canonical = proto::ReadGlobalGenerationsReply \\{ seal: Bytes::new\\(\\), \\.\\.reply\\.clone\\(\\) \\};\\s*Ok\\(Sha256::digest\\(canonical\\.encode_to_vec\\(\\)\\)\\.into\\(\\)\\).*?statement\\.reply != digest\\(reply\\)\\?.*?\\|\\| cut\\.database_id != request\\.database_id \\|\\| request\\.at\\.is_some_and\\(\\|at\\| at != cut\\.position\\).*?reply\\.entries\\.iter\\(\\)\\.map\\(\\|entry\\| entry\\.record\\.as_ref\\(\\)\\)\\.eq\\(request\\.records\\.iter\\(\\)\\.map\\(Some\\)\\)"
       }
     },
     {
-      "paths": ["rust/crates/adapter-server/src/data/adapter.rs"],
+      "paths": [
+        "rust/crates/adapter-server/src/data/adapter.rs"
+      ],
       "require": {
         "the projection is sealed and delivered under the bound scope (R94)": "(?s)pub\\(crate\\) async fn global_generations\\(.*?self\\.bound_scope\\(\\)\\.await\\?;.*?adapter_read_global_generations.*?globals::seal\\(&mut reply,.*?delivery\\.grant\\(&self\\.cancellation\\)\\.await.*?self\\.bound_scope_after_snapshot\\(self\\.monotonic\\.now\\(\\)\\)\\.await\\?;\\s*Ok\\(reply\\)"
       }

@@ -117,19 +117,9 @@ pub(super) fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         }),
         Kind::Conflict(ConflictKind::ReactionFiringNotPending) => Reason::ReactionFiringNotPending(Empty {}),
         Kind::Conflict(ConflictKind::GlobalChanged) => Reason::GlobalChanged(proto::refusal::GlobalChanged { guard_ordinal: None }),
-        Kind::Conflict(ConflictKind::IidCollision) => Reason::IidCollision(Empty {}),
         Kind::Conflict(ConflictKind::ShardMoved) => Reason::ShardMoved(Empty {}),
-        Kind::Conflict(ConflictKind::TenancyTenure) => {
-            let tenure = error.context.get("tenure").and_then(|value| value.as_u64());
-            let decision = error.context.get("decision").and_then(|value| serde_json::from_value::<[u8; 32]>(value.clone()).ok());
-            Reason::TenancyTenure(proto::refusal::TenancyTenure { tenure, decision: decision.map_or_else(Default::default, |bytes| bytes.to_vec().into()) })
-        }
-        Kind::Conflict(ConflictKind::TenancyUnseated) => Reason::TenancyUnseated(Empty {}),
-        Kind::Conflict(ConflictKind::TenancyClaimMissing) => Reason::TenancyClaimMissing(Empty {}),
-        Kind::Incorrect(IncorrectKind::TenancyClaimOutside) => Reason::TenancyClaimOutside(Empty {}),
         Kind::Incorrect(IncorrectKind::MemberIpv4) => Reason::MemberIpv4(Empty {}),
         Kind::Incorrect(IncorrectKind::EdepFloorUnwitnessed) => Reason::EdepFloorUnwitnessed(Empty {}),
-        Kind::Conflict(ConflictKind::TenancyCut) => Reason::TenancyCut(Empty {}),
         Kind::Conflict(ConflictKind::RankedContinuationStale) => Reason::RankedContinuationStale(Empty {}),
         Kind::Conflict(ConflictKind::FusionImageConflict) => Reason::FusionImageConflict(Empty {}),
         Kind::Conflict(ConflictKind::IncarnationChanged) => Reason::IncarnationChanged(Empty {}),
@@ -189,7 +179,6 @@ pub(super) fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         Kind::NotFound(NotFoundKind::KeyExpired) => Reason::KeyExpired(Empty {}),
         Kind::NotFound(NotFoundKind::IncompleteHistory) => Reason::IncompleteHistory(Empty {}),
         Kind::Incorrect(IncorrectKind::InvalidReservationDescriptor) => Reason::InvalidReservationDescriptor(Empty {}),
-        Kind::Incorrect(IncorrectKind::SliceCoordinateMalformed) => Reason::SliceCoordinateMalformed(Empty {}),
         Kind::Incorrect(IncorrectKind::UnitIdTooShort) => Reason::UnitIdTooShort(Empty {}),
         Kind::Incorrect(IncorrectKind::InvalidPredicate) => Reason::InvalidPredicate(Empty {}),
         Kind::Incorrect(IncorrectKind::InvalidReadWitness) => Reason::InvalidReadWitness(Empty {}),
@@ -297,16 +286,6 @@ mod tests {
     const ROW_DEADLINE_EDIT: Code = Code::new("rtdb.adapter/row-deadline-edit", Kind::Incorrect(IncorrectKind::Invalid));
     const ROW_DEADLINE_LIMIT: Code = Code::new("rtdb.adapter/row-deadline-limit", Kind::Incorrect(IncorrectKind::LimitExceeded(AnomalyLimit::RowDeadlines)));
     const WRITER_QUARANTINED: Code = Code::new("rtdb/writer-quarantined", Kind::Conflict(ConflictKind::Quarantined));
-
-    #[test]
-    fn tenancy_tenure_refusal_preserves_the_ordered_decision() {
-        let error = Anomaly::from_code(rtdb_typed::errors::TENANCY_TENURE, "Stale tenancy")
-            .with_context("tenure", 7u64.into())
-            .with_context("decision", serde_json::json!(vec![5u8; 32]));
-        assert_eq!(anomaly_refusal(&error), Some(Reason::TenancyTenure(proto::refusal::TenancyTenure {
-            tenure: Some(7), decision: vec![5; 32].into(),
-        })));
-    }
 
     #[test]
     fn quarantine_has_its_own_definite_refusal() {
@@ -563,11 +542,8 @@ mod tests {
             (Kind::Conflict(ConflictKind::AssertFailed), Reason::AssertFailed(Default::default())),
             (Kind::Unsupported(UnsupportedKind::ReservationDisabled), Reason::ReservationDisabled(Empty {})),
             (Kind::Incorrect(IncorrectKind::InvalidPredicate), Reason::InvalidPredicate(Empty {})),
-            (Kind::Incorrect(IncorrectKind::SliceCoordinateMalformed), Reason::SliceCoordinateMalformed(Empty {})),
             (Kind::Incorrect(IncorrectKind::MemberIpv4), Reason::MemberIpv4(Empty {})),
             (Kind::Incorrect(IncorrectKind::EdepFloorUnwitnessed), Reason::EdepFloorUnwitnessed(Empty {})),
-            (Kind::Conflict(ConflictKind::IidCollision), Reason::IidCollision(Empty {})),
-            (Kind::Conflict(ConflictKind::TenancyCut), Reason::TenancyCut(Empty {})),
             (Kind::Incorrect(IncorrectKind::UnitIdTooShort), Reason::UnitIdTooShort(Empty {})),
             (Kind::Incorrect(IncorrectKind::InvalidReadWitness), Reason::InvalidReadWitness(Empty {})),
             (Kind::Incorrect(IncorrectKind::ErasedAggregateField), Reason::ErasedAggregateField(Empty {})),

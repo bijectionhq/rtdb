@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex, enrollments::ReactionEnrollment};
 use rtdb_keys::lineage::LineageKeys;
 use rtdb_log::deadline::RowDeadlineRoots;
-use rtdb_tx::{transact::{Effect, ResolvedTransact}, typed::placer::coordinate_of};
+use rtdb_tx::transact::{Effect, ResolvedTransact};
 use rtdb_typed::submit::reaction::{AdmittedInterest, InterestIndex, ReactionAddress, ReactionDecision, ReactionInterest};
 use rtdb_value::{coord::Version, error::Result, hash::Digest, id::{EntityId, TableRef}, place::split_key, value::Value};
 
@@ -45,12 +45,12 @@ impl ReactionInterests {
     pub fn observe_rows<'a>(
         &self, rows: impl IntoIterator<Item = (&'a TableRef, &'a [u8])>, keys: &LineageKeys, decision: &mut ReactionDecision,
     ) -> Result<()> {
-        self.0.observe(decision, rows, |table, key| coordinate_of(keys, table, key, false).expect("ordinary keys always have a digest coordinate"))
+        self.0.observe(decision, rows, |table, key| keys.row_coordinate(table, key))
     }
 }
 
 pub(super) fn observe(index: &InterestIndex, owner: &ResolvedTransact, keys: &LineageKeys, decision: &mut ReactionDecision) -> Result<()> {
-    index.observe(decision, owner.effects().iter().filter_map(changed_key), |table, key| coordinate_of(keys, table, key, false).expect("ordinary keys always have a digest coordinate"))
+    index.observe(decision, owner.effects().iter().filter_map(changed_key), |table, key| keys.row_coordinate(table, key))
 }
 
 /// A decided frame's signed observations, before the deadline reservation resolves their current lanes.

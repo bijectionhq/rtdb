@@ -234,7 +234,6 @@ async fn drive(
     scope_timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     // The flush home owes the seat (SHARD-v2 R60 S3) is pulled likewise, where the seat flushes its own root.
     let mut flush_due = flushing.is_some();
-    let mut adoption_due = flushing.is_some();
     // The named history holds home's floor mail hands every owner (R76), pulled on start, so a seat that took over keeps what its
     // predecessor's stream holds and takes what it missed, and at every wake; a pull that failed is asked again after `HOME_RETRY`.
     let mut floors_due = true;
@@ -246,15 +245,6 @@ async fn drive(
     // every wake; one that failed is asked again after `HOME_RETRY`.
     let mut staging_due = true;
     loop {
-        if let (true, Some(flushing)) = (adoption_due, flushing.as_ref()) {
-            adoption_due = match flushing.finish_flushed_adoption(&mut writer).await {
-                Ok(()) => false,
-                Err(error) => {
-                    tracing::warn!(code = %error.code, "The seated receiver will retry its flushed adoption");
-                    true
-                }
-            };
-        }
         if staging_due {
             staging_due = deliver_staging(&mut writer, home.as_ref()).await.is_err();
         }
@@ -321,7 +311,7 @@ async fn drive(
                     tracing::debug!(code = %error.code, shard = writer.shard().0, "The seated owner will retry its scope jobs");
                 }
             }
-            () = tokio::time::sleep(HOME_RETRY), if staging_due || flush_due || adoption_due => {}
+            () = tokio::time::sleep(HOME_RETRY), if staging_due || flush_due => {}
             () = tokio::time::sleep(HOME_RETRY), if floors_due => {}
             () = async { tokio::time::sleep(expiry.expect("an armed expiry")).await }, if expiry.is_some() => {
                 match writer.sweep_row_expiry_page().await {
@@ -342,7 +332,6 @@ async fn drive(
                     seen = next;
                     staging_due = true;
                     flush_due = flushing.is_some();
-                    adoption_due = flushing.is_some();
                     floors_due = true;
                     if let Err(error) = writer.catch_up().await {
                         obligation_due = true;
@@ -563,21 +552,6 @@ pub(crate) struct Flushing {
 }
 
 impl Flushing {
-    async fn finish_flushed_adoption(&self, writer: &mut ShardWriter) -> Result<()> {
-        writer.catch_up().await?;
-        let Some((place, givers)) = writer.pending_flushed_adoption() else { return Ok(()) };
-        let home_log = self.trim.databases.reader(self.flush.database).await?;
-        let epoch = self.flush.home.home_epoch().await?;
-        writer.supply_staging(Some((self.flush.staging)(epoch, Lsn(home_log.next().0))));
-        let carried = writer.stage_flushed_adoption(self.trim.databases.as_ref(), self.flush.database, place, &givers).await;
-        writer.supply_staging(None);
-        if carried? {
-            self.publish(writer).await?;
-        }
-        writer.append_flushed_adoption(place, givers).await?;
-        self.publish(writer).await
-    }
-
     /// Flushes `writer` and publishes its root when its own frames above its root exceed `U`. A flush that fails is asked
     /// again after the next batch, as a shard of home's process asks it again.
     async fn enforce(&self, writer: &mut ShardWriter) {

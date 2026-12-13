@@ -361,10 +361,7 @@ pub fn lower_data_submit(
         return Err(invalid_request_status("adapter submission names another database").into());
     }
     let transaction = decode_transaction(request, frame.within, append_bytes)?;
-    if !transaction.fences.is_empty() || !transaction.tenancy_claims.is_empty()
-        || transaction.ops.iter().chain(transaction.alternative.iter().flat_map(|arm| &arm.on_false))
-            .any(|op| matches!(op, tx::Mutation::SetTenancy(_)))
-        || request.edep_cover.is_some() {
+    if !transaction.fences.is_empty() || request.edep_cover.is_some() {
         return Err(invalid_request_status("Fence premises and erasure dependency stamps require an ordered adapter submission").into());
     }
     Ok(transaction.bind(writer.db_log))
@@ -373,8 +370,6 @@ pub fn lower_data_submit(
 /// Decode a part under a publication target that admission has already decoded.
 pub(crate) fn lower_publication_part(request: &proto::SubmitRequest, wire_bytes: usize) -> Result<Part, DataSubmitError> {
     let append_bytes = append::framing(request, wire_bytes, AppendMode::PublicationPart)?.bytes;
-    let tenancy_claims = request.tenancy_claims.iter().map(typed_wire::tenancy::claim)
-        .collect::<Result<Vec<_>, _>>()?;
     let part = match &request.alternative {
         Some(continuation) if continuation.condition.is_none() => {
             let rows = bounded_rows(request, append_bytes)?;
@@ -390,7 +385,7 @@ pub(crate) fn lower_publication_part(request: &proto::SubmitRequest, wire_bytes:
     };
     let fence_claims = typed_wire::fences::claims(&request.fence_claims)?;
     let incarnation = request.expected_incarnation.as_deref().map(typed_wire::fences::incarnation).transpose()?;
-    part.and_then(|part| part.with_fence_claims(fence_claims).with_tenancy_claims(tenancy_claims).with_expected_incarnation(incarnation))
+    part.and_then(|part| part.with_fence_claims(fence_claims).with_expected_incarnation(incarnation))
         .map_err(|error| {
             let message = if error == PartError::MissingIncarnation {
                 "A global expectation needs the database incarnation"
@@ -480,7 +475,6 @@ pub(crate) struct SubmitTransaction {
     pub(crate) alternative: Option<tx::Alternative>,
     within: Option<tx::HistoryWindow>,
     pub(crate) fences: FencePremises,
-    pub(crate) tenancy_claims: Vec<rtdb_typed::tenancy::TenancyClaim>,
 }
 
 impl SubmitTransaction {
@@ -512,7 +506,6 @@ fn decode_transaction(
         ops,
         alternative,
         within,
-        tenancy_claims: request.tenancy_claims.iter().map(typed_wire::tenancy::claim).collect::<Result<_, _>>()?,
         fences: FencePremises {
             claims: typed_wire::fences::claims(&request.fence_claims)?,
             expected_incarnation: request.expected_incarnation.as_deref().map(typed_wire::fences::incarnation).transpose()?,
@@ -807,7 +800,6 @@ fn lower_mutations(
                 key: typed_wire::global_key(&change.key)?,
                 value_digest: change.value_digest.as_ref().try_into().map_err(|_| invalid_request_status("invalid global value digest"))?,
             }),
-            Some(Op::SetTenancy(wire)) => Ok(tx::Mutation::SetTenancy(typed_wire::tenancy::set_tenancy(wire)?)),
             Some(Op::Floor(_)) => Err(DataSubmitError::RequiresOrderedControl),
             None => Err(invalid_request_status("missing adapter mutation").into()),
         })
@@ -848,47 +840,6 @@ mod tests {
                 }
             )]
         ));
-    }
-
-    #[test]
-    fn set_tenancy_lowers_in_both_ordered_envelopes() {
-        let wire = proto::SetTenancy {
-            table: Some(proto::Table { schema: "app".into(), name: "custody".into() }),
-            family: Bytes::from_static(b"custody"),
-            decision: Bytes::copy_from_slice(&[7; 32]),
-            seats: vec![proto::TenancySeat {
-                range: Some(proto::CoordinateRange { start: 5, end: 15 }),
-                participant: Bytes::from_static(b"owner"), claims_required: true,
-            }],
-            ..Default::default()
-        };
-        let request = proto::SubmitRequest {
-            mutations: vec![proto::Mutation { op: Some(proto::mutation::Op::SetTenancy(wire.clone())) }],
-            ..Default::default()
-        };
-        let ordinary = decode_transaction(&request, None, 0).unwrap();
-        assert_eq!(ordinary.ops, vec![tx::Mutation::SetTenancy(typed_wire::tenancy::set_tenancy(&wire).unwrap())]);
-        let part = lower_publication_part(&request, 0).unwrap();
-        assert_eq!(Part::decode(&part.encode()).unwrap(), part);
-        let empty = proto::Mutation { op: Some(proto::mutation::Op::SetTenancy(proto::SetTenancy::default())) };
-        assert!(lower_mutations(&[empty], &Default::default()).is_err());
-    }
-
-    #[test]
-    fn publication_parts_keep_the_tenancy_claims_they_stage() {
-        let claim = proto::TenancyClaim {
-            table: Some(proto::Table { schema: "app".into(), name: "custody".into() }),
-            family: Bytes::from_static(b"custody"),
-            range: Some(proto::CoordinateRange { start: 5, end: 10 }),
-            participant: Bytes::from_static(b"participant"),
-            tenure: 7,
-        };
-        let request = proto::SubmitRequest { tenancy_claims: vec![claim], ..Default::default() };
-        let transaction = decode_transaction(&request, None, 0).unwrap();
-        assert_eq!(transaction.tenancy_claims.len(), 1);
-        let part = lower_publication_part(&request, 0).unwrap();
-        assert_eq!(part.tenancy_claims().len(), 1);
-        assert_eq!(Part::decode(&part.encode()).unwrap(), part);
     }
 
     #[test]

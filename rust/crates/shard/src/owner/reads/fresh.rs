@@ -73,7 +73,6 @@ pub(crate) mod monitor {
         /// read of a place it owns waits.
         handoffs: BTreeSet<Version>,
         /// A checkpoint can persist a closing Place and its side state before it contains the durable adoption.
-        flushed_handoffs: BTreeSet<Version>,
         /// The number of grant requests issued so far; each request is numbered by the count before it.
         issued: u64,
         /// The requests issued and not yet settled: committed, released, refused or voided.
@@ -182,10 +181,7 @@ pub(crate) mod monitor {
 
         /// Records that the shard's durable stream holds the `Adopted` of the `Place` at `place` (SHARD-v2 R63).
         pub fn note_adopted(&self, place: Version) {
-            self.progress.send_if_modified(|progress| {
-                let removed = progress.flushed_handoffs.remove(&place);
-                progress.adopted.insert(place) || removed
-            });
+            self.progress.send_if_modified(|progress| progress.adopted.insert(place));
         }
 
         /// Records the frontier of the newest root of the shard's own that home lists: every `Place` below it was adopted.
@@ -201,7 +197,7 @@ pub(crate) mod monitor {
         /// own above it is listed (the one rule a start's adoption judges, `adopt_received`).
         pub fn adopted(&self, place: Version) -> bool {
             let progress = self.progress.borrow();
-            progress.adopted.contains(&place) || (!progress.flushed_handoffs.contains(&place) && progress.rooted > place)
+            progress.adopted.contains(&place) || progress.rooted > place
         }
 
         /// Waits until the writer's acknowledged head moves above `seen`.
@@ -232,20 +228,13 @@ pub(crate) mod monitor {
             self.progress.send_modify(|progress| { progress.handoffs.insert(place); });
         }
 
-        pub(crate) fn flushed_handoff_pending(&self, place: Version) {
-            self.progress.send_modify(|progress| {
-                progress.handoffs.insert(place);
-                progress.flushed_handoffs.insert(place);
-            });
-        }
-
         /// Waits until no handoff at or below `through` is pending: every partial a `Place` at or below the cut moved here is held.
         pub async fn adopted_through(&self, through: Version) {
             let mut progress = self.progress.subscribe();
             // The sender lives as long as `self`, so the wait ends only once the predicate holds.
             drop(progress.wait_for(|progress| progress.handoffs.iter().all(|place| {
                 *place > through || progress.adopted.contains(place)
-                    || (!progress.flushed_handoffs.contains(place) && progress.rooted > *place)
+                    || progress.rooted > *place
             })).await);
         }
 
@@ -785,7 +774,6 @@ pub fn birth_cell_of(locator: &rtdb_tx::typed::placer::Locator, head: &HeadState
         if cfg!(debug_assertions)
             && let rtdb_value::cell::Cell::At(_) = cell
             && rtdb_typed::model::typed_table(&row.table.schema, &row.table.table)
-            && head.snapshot().tenancy_namespace(&row.table).is_none()
             && let Ok(iid) = rtdb_tx::typed::placer::row_iid(
                 head.snapshot().lineage_keys(), head.snapshot().placement(&row.table), &row.table, &row.row_key)
         {
@@ -1020,19 +1008,6 @@ pub(crate) fn not_running(shard: ShardId) -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    #[tokio::test]
-    async fn a_flushed_receivers_checkpoint_does_not_count_as_its_adoption() {
-        let progress = super::ShardProgress::new(super::Version(2), 1);
-        let place = super::Version(3);
-        progress.flushed_handoff_pending(place);
-        progress.note_rooted(super::Version(4));
-        assert!(!progress.adopted(place));
-        assert!(tokio::time::timeout(std::time::Duration::from_millis(1), progress.adopted_through(place)).await.is_err());
-        progress.note_adopted(place);
-        assert!(progress.adopted(place));
-        progress.adopted_through(place).await;
-    }
-
     use super::*;
 
     #[test]

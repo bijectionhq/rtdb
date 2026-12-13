@@ -41,7 +41,8 @@ impl Record {
         if bytes.is_empty() {
             return Ok(Self::Beacon);
         }
-        decode::<wire::Record>(RECORD_HEADER, bytes)?.try_into()
+        let payload = bytes.strip_prefix(RECORD_HEADER).ok_or_else(|| invalid("Unknown log format or version"))?;
+        wire::Record::decode_live(payload)?.try_into()
     }
 }
 
@@ -54,7 +55,7 @@ impl Schema for ShardRecord {
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
-        let wire = wire::Record::decode(bytes).map_err(|error| invalid(error.to_string()))?;
+        let wire = wire::Record::decode_live(bytes)?;
         let Record::Shard(record) = Record::try_from(wire)? else {
             return Err(invalid("A shard operation section lacks its operation"));
         };
@@ -85,7 +86,7 @@ impl ShardRecord {
             return Err(behind_schema(section.family(), section.schema()));
         }
         let bytes = section.bytes();
-        let wire = wire::Record::decode(bytes).map_err(|error| invalid(error.to_string()))?;
+        let wire = wire::Record::decode_live(bytes)?;
         if wire.encode_to_vec() != bytes {
             return Err(invalid("Noncanonical shard operation at the Xact cutover"));
         }
@@ -98,13 +99,6 @@ fn encode(header: &[u8], wire: impl Message) -> Vec<u8> {
     bytes.extend_from_slice(header);
     wire.encode_raw(&mut bytes);
     bytes
-}
-
-fn decode<T: Message + Default>(header: &[u8], bytes: &[u8]) -> Result<T> {
-    let payload = bytes
-        .strip_prefix(header)
-        .ok_or_else(|| invalid("Unknown log format or version"))?;
-    T::decode(payload).map_err(|err| invalid(err.to_string()))
 }
 
 pub(crate) fn invalid(message: impl Into<String>) -> Anomaly {

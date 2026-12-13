@@ -39,7 +39,6 @@ pub(super) struct Candidate<'a> {
     /// The placement class each table this arm declared placed holds (SHARD-v1 §7).
     placements: BTreeMap<TableRef, rtdb_value::id::PlacementClass>,
     /// Checked addresses this arm has already written, including its tombstones.
-    checked: BTreeMap<(TableRef, rtdb_value::id::Iid), [u8; rtdb_format::event::KEY_CHECK_WIDTH]>,
     /// The places this arm registered a unit at its anchor (SHARD-v2 §5.1 K3): one registration per `(unit, place)`.
     registered: BTreeSet<([u8; 32], rtdb_value::id::Place)>,
     /// The writing cells this arm checked or marked a unit at (K3): one marker read and one marker per `(unit, cell)`.
@@ -155,7 +154,7 @@ impl<'a> Candidate<'a> {
             touched: BTreeSet::new(), declared: BTreeSet::new(), scope,
             affected_labels: BTreeSet::new(), single_label: false, before: BTreeMap::new(), counts: BTreeMap::new(),
             census_indexes: BTreeMap::new(), placements: BTreeMap::new(), registered: BTreeSet::new(), marked: BTreeSet::new(),
-            closing: BTreeSet::new(), judged_bindings: BTreeSet::new(), checked: BTreeMap::new(), own_freeze: None,
+            closing: BTreeSet::new(), judged_bindings: BTreeSet::new(), own_freeze: None,
         })
     }
 
@@ -213,9 +212,6 @@ impl<'a> Candidate<'a> {
         {
             return Ok(crate::typed::placer::declared_cell(self.view.head, &source, &key));
         }
-        if let Some(namespace) = self.tenancy_namespace(table) {
-            return Ok(RowCell::At(self.view.reads.entity_iid(table, id)?.cell()));
-        }
         row_cell(self.view.head.snapshot().lineage_keys(), table, &self.placement(table), id, Some(cells))
     }
 
@@ -255,30 +251,6 @@ impl<'a> Candidate<'a> {
         self.placements.get(table).cloned().unwrap_or_else(|| self.view.head.snapshot().placement(table).clone())
     }
 
-    fn tenancy_namespace(&self, table: &TableRef) -> Option<rtdb_typed::fence::FenceNamespace> {
-        self.meta.index().tenancy_namespace(table, self.cut.basis)
-    }
-
-    fn check_sliced_address(
-        &mut self, table: &TableRef, id: &EntityId, class: &rtdb_value::id::PlacementClass,
-        namespace: rtdb_typed::fence::FenceNamespace,
-    ) -> Result<rtdb_value::id::Iid> {
-        use rtdb_fold_persisted::persisted::RetainedKeyCheck;
-
-        let EntityId::Binary(key) = id else {
-            return Err(Anomaly::from_code(crate::errors::SLICE_COORDINATE_MALFORMED, "A sliced row requires a binary key"));
-        };
-        let (iid, check) = crate::typed::placer::sliced_address(self.view.head.snapshot().lineage_keys(), class, namespace, table, key)?;
-        let address = (table.clone(), iid);
-        let retained = match self.checked.get(&address) {
-            Some(held) => RetainedKeyCheck::Checked(*held),
-            None => self.view.reads.retained_key_check(table, iid)?,
-        };
-        retained.require(check)?;
-        self.checked.insert(address, check);
-        Ok(iid)
-    }
-
     /// Keys `id`'s row of a placed `table` at the place of its locality value, which `cells` holds for a put, so that
     /// every read and write of the row in this decision names that iid; a put after a delete at another place moves the
     /// row there ([`Reads::note_keyed`]). A row of a home table needs nothing.
@@ -291,11 +263,7 @@ impl<'a> Candidate<'a> {
             return Err(Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_LOCALITY,
                 format!("A delete or erase of {table} by _id alone names no locality value")));
         }
-        let iid = if let Some(namespace) = self.tenancy_namespace(table) {
-            self.check_sliced_address(table, id, &class, namespace)?
-        } else {
-            rtdb_fold_persisted::live::row_iid(self.view.head.snapshot().lineage_keys(), table, &class, id, cells)?
-        };
+        let iid = rtdb_fold_persisted::live::row_iid(self.view.head.snapshot().lineage_keys(), table, &class, id, cells)?;
         let write = if cells.is_some() { PlacedWrite::Put } else { PlacedWrite::Other };
         self.view.reads.note_keyed(table, id, iid, write)
     }
@@ -307,11 +275,6 @@ impl<'a> Candidate<'a> {
     /// [`Self::key_placed`] keys them, and deleted by `_id`.
     fn key_placed_delete(&mut self, table: &TableRef, id: &EntityId, locality: Option<&EntityId>) -> Result<Option<rtdb_value::id::Iid>> {
         let class = self.placement(table);
-        if let Some(namespace) = self.tenancy_namespace(table) {
-            let iid = self.check_sliced_address(table, id, &class, namespace)?;
-            self.view.reads.note_keyed(table, id, iid, PlacedWrite::Delete)?;
-            return Ok(Some(iid));
-        }
         if class.column().is_none_or(|column| column == "_id") {
             return self.key_placed(table, id, None).map(|()| None);
         }
@@ -331,10 +294,6 @@ impl<'a> Candidate<'a> {
     /// table's row, and one of a table placed by id, are keyed as [`Self::key_placed`] keys them.
     fn key_placed_erase(&mut self, table: &TableRef, id: &EntityId, locality: Option<&EntityId>) -> Result<()> {
         let class = self.placement(table);
-        if let Some(namespace) = self.tenancy_namespace(table) {
-            let iid = self.check_sliced_address(table, id, &class, namespace)?;
-            return self.view.reads.note_placed(table, id, iid);
-        }
         if class.column().is_none_or(|column| column == "_id") { return self.key_placed(table, id, None); }
         let keys = self.view.head.snapshot().lineage_keys();
         match locality.and_then(|locality| rtdb_value::id::RowIids::new(keys.table(table), class).of(id, Some(locality))) {
@@ -383,22 +342,9 @@ impl<'a> Candidate<'a> {
 
     /// Sets `definition` of `table` at the arm's cut, above the head's history floor, as staging the record folds it.
     fn define(&mut self, table: &TableRef, definition: &BranchTable) -> Result<()> {
-        let namespace = self.tenancy_namespace(table).filter(|_| !definition.dropped);
-        self.define_qualified(table, definition, namespace)
-    }
-
-    fn define_qualified(
-        &mut self, table: &TableRef, definition: &BranchTable, namespace: Option<rtdb_typed::fence::FenceNamespace>,
-    ) -> Result<()> {
         let floor = self.view.head.catalog().fold().read_floor();
-        if let Some(namespace) = namespace {
-            let qualifiers = rtdb_fold_persisted::history::SlicedDefinitions::new([(0, namespace)].into());
-            self.meta = self.meta.with_table_definitions(&[(table.clone(), definition.clone())], qualifiers.as_ref(), floor)?;
-            self.metadata.define_sliced(table.clone(), definition.clone(), namespace)?;
-        } else {
-            self.meta = self.meta.define(table.clone(), definition.clone(), floor)?;
-            self.metadata.define(table.clone(), definition.clone());
-        }
+        self.meta = self.meta.define(table.clone(), definition.clone(), floor)?;
+        self.metadata.define(table.clone(), definition.clone());
         Ok(())
     }
 
@@ -441,7 +387,7 @@ impl<'a> Candidate<'a> {
         for op in ops {
             match op {
                 super::adapter_resolve::LoweredOp::Catalog(effect) => self.execute_catalog(effect, true)?,
-                super::adapter_resolve::LoweredOp::TypedStorage { table, columns, namespace } => self.define_typed_storage(table, columns, *namespace)?,
+                super::adapter_resolve::LoweredOp::TypedStorage { table, columns } => self.define_typed_storage(table, columns)?,
                 super::adapter_resolve::LoweredOp::Row(effect) => {
                     if let RowEffect::Put { table, rows, .. } = effect
                         && let Some(name) = rtdb_typed::model::TableName::new(&table.schema, &table.table)
@@ -906,7 +852,7 @@ impl<'a> Candidate<'a> {
     /// Installs the backing storage of a typed table or index without applying the document-schema key contract.
     /// Typed keys and user columns are admitted against their registry row.
     fn define_typed_storage(
-        &mut self, table: &TableRef, columns: &StructFields<LogicalType>, namespace: Option<rtdb_typed::fence::FenceNamespace>,
+        &mut self, table: &TableRef, columns: &StructFields<LogicalType>,
     ) -> Result<()> {
         self.require_unrestricted()?;
         validate_table(table)?;
@@ -917,7 +863,7 @@ impl<'a> Candidate<'a> {
             definition.history = rtdb_fold_persisted::meta::HistoryAccess::Current;
         }
         definition.erasable = true;
-        self.define_qualified(table, &definition, namespace)?;
+        self.define(table, &definition)?;
         self.declared.insert(table.clone());
         Ok(())
     }
@@ -1327,85 +1273,6 @@ mod registration_tests {
             candidate.closing.insert(unit.anchor().digest().0);
             assert!(candidate.is_erased(&unit.bytes()).unwrap());
         }
-    }
-
-    #[test]
-    fn sliced_lowering_folds_the_qualifier_for_the_table_and_each_index() -> Result<()> {
-        use rtdb_fold_persisted::{catalog::roots::host_inventory, history::SLICED_DEFINITION_FAMILIES, persisted::ReadSet};
-        use rtdb_typed::{fence::FenceNamespace, model::{PlaceBy, TableDef, TableName}, seek::Index, submit::{Lineage, Write}};
-        use super::super::adapter_resolve::{LoweredOp, lower};
-
-        let head = head(false, &[], false);
-        let inventory = host_inventory();
-        let admissions = head.meta.admitted_schemas().lazy_admissions_for(&inventory, |family| {
-            SLICED_DEFINITION_FAMILIES.contains(&family)
-        })?.unwrap();
-        let meta = Arc::new(head.meta.admit_schemas(admissions, &inventory)?);
-        let head = head.with_meta(meta);
-        let set = ReadSet::empty(head.cut());
-        let reads = Reads::new(&set, &head);
-        let view = View { head: &head, cut: head.cut(), reads: &reads };
-        let decided = Cut { basis: rtdb_value::coord::Cut::new([1; 16], 1), system_time: Timestamp(10) };
-        let table = TableName::new("app", "custody").unwrap();
-        let namespace = FenceNamespace([5; 32]);
-        let def = TableDef {
-            table: table.clone(), columns: vec![], indexes: vec![], valid_time: false, expires: false,
-            place_by: Some(PlaceBy::sliced(namespace)),
-        };
-        let ops = lower(&[Write::Define { def, lineage: Lineage::Fresh, visibility: None, uncovered_fields: Default::default() }],
-            &BTreeSet::new(), 1, decided.system_time, &|_| false)?;
-        let mut candidate = Candidate::new(&view, decided, None)?;
-        let storage: Vec<_> = ops.into_iter().filter(|op| matches!(op, LoweredOp::TypedStorage { .. })).collect();
-        candidate.execute_adapter(&storage, b"define", None)?;
-        let folded = candidate.into_decided().metadata.fold_global(&head.meta, 1, decided.system_time)?;
-        for storage in std::iter::once(table.table_ref()).chain(Index::ALL.map(|kind| kind.of(&table))) {
-            assert_eq!(folded.index().tenancy_namespace(&storage, decided.basis), Some(namespace));
-        }
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn a_sliced_candidate_refuses_an_iid_already_held_by_a_different_tombstone() -> Result<()> {
-        use rtdb_fold_persisted::{catalog::roots::host_inventory, history::SlicedDefinitions, live::TransactionBuffer};
-        use rtdb_format::event::{StoredEvent, StoredOperation};
-        use rtdb_typed::fence::FenceNamespace;
-        use rtdb_value::id::{KEY_PLACE_COLUMN, PlacementClass};
-
-        let head = head(false, &[], false);
-        let table = TableRef::new("app", "custody");
-        let class = PlacementClass::PlaceBy { column: KEY_PLACE_COLUMN.into() };
-        let key = rtdb_value::place::row_key(b"custody\0deadbeef", b"row");
-        let id = EntityId::Binary(key.clone());
-        let basis = rtdb_value::coord::Cut::new([1; 16], 1);
-        let cut = Cut { basis, system_time: Timestamp(10) };
-        let inventory = host_inventory();
-        let admissions = head.meta.admitted_schemas().lazy_admissions(&inventory)?.unwrap();
-        let sliced = SlicedDefinitions::new([(0, FenceNamespace([5; 32]))].into()).unwrap();
-        let meta = head.meta.admit_schemas(admissions, &inventory)?.advance(cut)?
-            .with_table_definitions(&[(table.clone(), BranchTable::default())], Some(&sliced), Timestamp::MIN)?;
-        let head = head.with_meta(Arc::new(meta)).with_declared_placements(&[(table.clone(), class.clone())].into())?;
-        let (iid, mut check) = crate::typed::placer::sliced_address(head.snapshot().lineage_keys(), &class, FenceNamespace([5; 32]), &table, &key)?;
-        check[0] ^= 1;
-        let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
-        let mut buffer = TransactionBuffer::new(head.snapshot().clone(), super::super::db_writer::tx_key(cut)?, Arc::clone(&budget))?;
-        buffer.append_to(&table, StoredEvent {
-            position: None, origin: None, commit_position: 0, key_check: Some(check), entity_key: None,
-            iid, system_from: cut.system_time, valid_time: Interval::ALL, operation: StoredOperation::Delete, recency: None,
-        })?;
-        let head = head.with_snapshot(buffer.snapshot()?);
-        let storage = Arc::new(rtdb_unit_store::cache::BufferPool::new(
-            rtdb_unit_store::memory::writer(), 1 << 20, rtdb_effects::system::monotonic(),
-        ));
-        let mut admission = rtdb_fold_persisted::catalog::Admission::read(&budget).unwrap();
-        let read = ReadKey::PointKeyCheck { table: table.clone(), iid };
-        let set = prefetch(&head, &storage, &[read].into(), cut, &mut admission).await?;
-        let reads = Reads::new(&set, &head);
-        let view = View { head: &head, cut, reads: &reads };
-        let mut candidate = Candidate::new(&view, cut, None)?;
-        let error = candidate.check_sliced_address(&table, &id, &class, FenceNamespace([5; 32])).unwrap_err();
-        assert_eq!(error.code, rtdb_fold_persisted::errors::IID_COLLISION);
-        assert!(candidate.effects.is_empty());
-        Ok(())
     }
 
     /// The effects `head`'s registration of the unit at [`CELL`] decides, its reads fetched at the head first.

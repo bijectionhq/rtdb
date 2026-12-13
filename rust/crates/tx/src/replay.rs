@@ -1328,8 +1328,6 @@ impl Committed {
                 }
                 // A transaction's definitions and scoped hold, which fold with its batch.
                 <rtdb_fold_persisted::history::TableDefinitions as rtdb_value::schema::Schema>::NAME
-                | <rtdb_fold_persisted::history::SlicedDefinitions as rtdb_value::schema::Schema>::NAME
-                | <rtdb_fold_persisted::history::TenancyEdits as rtdb_value::schema::Schema>::NAME
                 | <rtdb_fold_persisted::history::AnchorAttempts as rtdb_value::schema::Schema>::NAME
                 | <rtdb_fold_persisted::history::ScopedHoldEdit as rtdb_value::schema::Schema>::NAME
                 | <rtdb_fold_persisted::sections::TextWriteUpdates as rtdb_value::schema::Schema>::NAME
@@ -1371,7 +1369,7 @@ impl Committed {
             }
         }
         match &entry.record {
-            Record::Shard(place @ (ShardRecord::Place { .. } | ShardRecord::FlushedPlace { .. })) => {
+            Record::Shard(place @ ShardRecord::Place { .. }) => {
                 if !self.rooted(frame_version) {
                     self.transactions.fold_place(place, frame_version.0, ShardId::HOME)?;
                 }
@@ -1418,14 +1416,6 @@ impl Committed {
                 {
                     let record = crate::log_entry::share_for(share, self.transactions.head(), ShardId::HOME)?;
                     receipt = self.transactions.apply(v, record)?;
-                }
-            }
-            Record::Shard(ShardRecord::AdoptedRoots { place, givers }) => {
-                if !self.rooted(frame_version) {
-                    let composed = self.transactions.head().adopt_flushed_roots(
-                        Version(*place), frame_version, ShardId::HOME, givers,
-                    ).await?;
-                    self.transactions.rebase(composed)?;
                 }
             }
             Record::Shard(ShardRecord::Held { .. }) => {}

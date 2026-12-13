@@ -34,7 +34,6 @@ pub fn wire_kind(kind: &Kind) -> ErrorKind {
         Kind::Incorrect(IncorrectKind::UnknownBasis) => ErrorKind::IncorrectUnknownBasis,
         Kind::Incorrect(IncorrectKind::LimitExceeded(_)) => ErrorKind::IncorrectLimitExceeded,
         Kind::Incorrect(IncorrectKind::InvalidReservationDescriptor) => ErrorKind::IncorrectInvalidReservationDescriptor,
-        Kind::Incorrect(IncorrectKind::SliceCoordinateMalformed) => ErrorKind::IncorrectSliceCoordinateMalformed,
         Kind::Incorrect(IncorrectKind::UnitIdTooShort) => ErrorKind::IncorrectUnitIdTooShort,
         Kind::Incorrect(IncorrectKind::InvalidPredicate) => ErrorKind::IncorrectInvalidPredicate,
         Kind::Incorrect(IncorrectKind::InvalidReadWitness) => ErrorKind::IncorrectInvalidReadWitness,
@@ -72,14 +71,8 @@ pub fn wire_kind(kind: &Kind) -> ErrorKind {
         Kind::Conflict(ConflictKind::PreparedQueryOutOfDate) => {
             ErrorKind::ConflictPreparedQueryOutOfDate
         }
-        Kind::Conflict(ConflictKind::IidCollision) => ErrorKind::ConflictIidCollision,
-        Kind::Conflict(ConflictKind::TenancyTenure) => ErrorKind::ConflictTenancyTenure,
-        Kind::Conflict(ConflictKind::TenancyUnseated) => ErrorKind::ConflictTenancyUnseated,
-        Kind::Conflict(ConflictKind::TenancyClaimMissing) => ErrorKind::ConflictTenancyClaimMissing,
-        Kind::Incorrect(IncorrectKind::TenancyClaimOutside) => ErrorKind::IncorrectTenancyClaimOutside,
         Kind::Incorrect(IncorrectKind::MemberIpv4) => ErrorKind::IncorrectMemberIpv4,
         Kind::Incorrect(IncorrectKind::EdepFloorUnwitnessed) => ErrorKind::IncorrectEdepFloorUnwitnessed,
-        Kind::Conflict(ConflictKind::TenancyCut) => ErrorKind::ConflictTenancyCut,
         Kind::Conflict(ConflictKind::RankedContinuationStale) => ErrorKind::ConflictRankedContinuationStale,
         Kind::Conflict(ConflictKind::FusionImageConflict) => ErrorKind::ConflictFusionImage,
         Kind::Conflict(ConflictKind::ReadExpired) => ErrorKind::ConflictReadExpired,
@@ -388,7 +381,6 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
             Kind::Incorrect(IncorrectKind::LimitExceeded(limit.unwrap_or(NativeLimit::Program)))
         }
         ErrorKind::IncorrectInvalidReservationDescriptor => Kind::Incorrect(IncorrectKind::InvalidReservationDescriptor),
-        ErrorKind::IncorrectSliceCoordinateMalformed => Kind::Incorrect(IncorrectKind::SliceCoordinateMalformed),
         ErrorKind::IncorrectUnitIdTooShort => Kind::Incorrect(IncorrectKind::UnitIdTooShort),
         ErrorKind::IncorrectInvalidPredicate => Kind::Incorrect(IncorrectKind::InvalidPredicate),
         ErrorKind::IncorrectInvalidReadWitness => Kind::Incorrect(IncorrectKind::InvalidReadWitness),
@@ -426,14 +418,8 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
         ErrorKind::ConflictPreparedQueryOutOfDate => {
             Kind::Conflict(ConflictKind::PreparedQueryOutOfDate)
         }
-        ErrorKind::ConflictIidCollision => Kind::Conflict(ConflictKind::IidCollision),
-        ErrorKind::ConflictTenancyTenure => Kind::Conflict(ConflictKind::TenancyTenure),
-        ErrorKind::ConflictTenancyUnseated => Kind::Conflict(ConflictKind::TenancyUnseated),
-        ErrorKind::ConflictTenancyClaimMissing => Kind::Conflict(ConflictKind::TenancyClaimMissing),
-        ErrorKind::IncorrectTenancyClaimOutside => Kind::Incorrect(IncorrectKind::TenancyClaimOutside),
         ErrorKind::IncorrectMemberIpv4 => Kind::Incorrect(IncorrectKind::MemberIpv4),
         ErrorKind::IncorrectEdepFloorUnwitnessed => Kind::Incorrect(IncorrectKind::EdepFloorUnwitnessed),
-        ErrorKind::ConflictTenancyCut => Kind::Conflict(ConflictKind::TenancyCut),
         ErrorKind::ConflictRankedContinuationStale => Kind::Conflict(ConflictKind::RankedContinuationStale),
         ErrorKind::ConflictFusionImage => Kind::Conflict(ConflictKind::FusionImageConflict),
         ErrorKind::ConflictReadExpired => Kind::Conflict(ConflictKind::ReadExpired),
@@ -744,7 +730,6 @@ mod tests {
     fn every_decision_leaf_round_trips_on_its_own_error_kind() {
         let leaves = [
             (Kind::Incorrect(IncorrectKind::InvalidReservationDescriptor), ErrorKind::IncorrectInvalidReservationDescriptor),
-            (Kind::Incorrect(IncorrectKind::SliceCoordinateMalformed), ErrorKind::IncorrectSliceCoordinateMalformed),
             (Kind::Incorrect(IncorrectKind::UnitIdTooShort), ErrorKind::IncorrectUnitIdTooShort),
             (Kind::Incorrect(IncorrectKind::InvalidPredicate), ErrorKind::IncorrectInvalidPredicate),
             (Kind::Incorrect(IncorrectKind::InvalidReadWitness), ErrorKind::IncorrectInvalidReadWitness),
@@ -791,14 +776,8 @@ mod tests {
             (Kind::Conflict(ConflictKind::StandingState), ErrorKind::ConflictStandingState),
             (Kind::Conflict(ConflictKind::Expired), ErrorKind::ConflictExpired),
             (Kind::Conflict(ConflictKind::RowAbsent), ErrorKind::ConflictRowAbsent),
-            (Kind::Conflict(ConflictKind::IidCollision), ErrorKind::ConflictIidCollision),
-            (Kind::Conflict(ConflictKind::TenancyTenure), ErrorKind::ConflictTenancyTenure),
-            (Kind::Conflict(ConflictKind::TenancyUnseated), ErrorKind::ConflictTenancyUnseated),
-            (Kind::Conflict(ConflictKind::TenancyClaimMissing), ErrorKind::ConflictTenancyClaimMissing),
-            (Kind::Incorrect(IncorrectKind::TenancyClaimOutside), ErrorKind::IncorrectTenancyClaimOutside),
             (Kind::Incorrect(IncorrectKind::MemberIpv4), ErrorKind::IncorrectMemberIpv4),
             (Kind::Incorrect(IncorrectKind::EdepFloorUnwitnessed), ErrorKind::IncorrectEdepFloorUnwitnessed),
-            (Kind::Conflict(ConflictKind::TenancyCut), ErrorKind::ConflictTenancyCut),
             (Kind::Conflict(ConflictKind::RankedContinuationStale), ErrorKind::ConflictRankedContinuationStale),
             (Kind::Conflict(ConflictKind::FusionImageConflict), ErrorKind::ConflictFusionImage),
             (Kind::Conflict(ConflictKind::Duplicate), ErrorKind::ConflictDuplicate),

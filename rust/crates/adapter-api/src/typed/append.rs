@@ -124,9 +124,6 @@ fn mutations(
             Some(Op::ConfirmFences(wire)) => {
                 super::fences::confirm(wire)?;
             }
-            Some(Op::SetTenancy(wire)) => {
-                super::tenancy::set_tenancy(wire)?;
-            }
             Some(Op::AddOwnerCounter(wire)) => { super::owner_counter::add_from_wire(wire)?; }
             Some(Op::SettleOwnerCounter(wire)) => { super::owner_counter::settlement_from_wire(wire)?; }
             Some(Op::SetGlobal(wire)) => {
@@ -308,7 +305,6 @@ pub fn framing(
         .saturating_add(condition_guards)
         .saturating_add(observed)
         .saturating_add(request.fence_claims.len())
-        .saturating_add(request.tenancy_claims.len())
         .saturating_add(request.expect_global.len());
     let mutation_count = request
         .mutations
@@ -347,10 +343,6 @@ pub fn framing(
     }
     for claim in &request.fence_claims {
         budget.operation(claim)?;
-    }
-    for claim in &request.tenancy_claims {
-        budget.operation(claim)?;
-        super::tenancy::claim(claim)?;
     }
     for predicate in &request.guards {
         guard(predicate, &mut budget)?;

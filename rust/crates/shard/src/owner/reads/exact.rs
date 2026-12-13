@@ -101,26 +101,17 @@ pub async fn fold_exact(
                     state.apply_prefetched(buffers, v, record).await?;
                 }
             }
-            Record::Shard(ShardRecord::Place { .. } | ShardRecord::FlushedPlace { .. }) => {
+            Record::Shard(ShardRecord::Place { .. }) => {
                 fold_global(state, buffers, &GlobalRecord::record(frame.version, frame.record.clone()), own).await?;
             }
             Record::Shard(ShardRecord::Adopted { giver_cover, .. }) => {
                 state.fold_control(|head| head.with_merge_edep_cover(frame.version, giver_cover.as_ref()))?;
-            }
-            Record::Shard(ShardRecord::AdoptedRoots { place, givers }) => {
-                let composed = state.head().adopt_flushed_roots(Version(*place), frame.version, own, givers).await?;
-                state.rebase(composed)?;
             }
             _ => {}
         }
     }
     for global in globals {
         fold_global(state, buffers, global, own).await?;
-    }
-    if state.head().meta.shard_placement().flushed_places().any(|(place, receiver, _)| {
-        receiver == own && place <= v && !state.head().catalog().merge_composed(place)
-    }) {
-        return Err(Anomaly::from_code(crate::errors::PLACE_DRAINING, "The exact owner cut still awaits the closing Place's adoption"));
     }
     Ok(())
 }
@@ -193,8 +184,8 @@ async fn fold_global(state: &mut TransactState, buffers: &Arc<BufferPool>, globa
     match &global.record {
         // A head folds home's global records as they land, above its own cut: the `Place` at `v` is already in a head
         // whose placement map's version is `v` or later, and folds there once (SHARD-v1 §9 step 3).
-        Record::Shard(ShardRecord::Place { .. } | ShardRecord::FlushedPlace { .. }) if global.version.0 <= state.head().meta.shard_placement().version() => Ok(()),
-        Record::Shard(place @ (ShardRecord::Place { .. } | ShardRecord::FlushedPlace { .. })) => state.fold_place(place, global.version.0, own),
+        Record::Shard(ShardRecord::Place { .. }) if global.version.0 <= state.head().meta.shard_placement().version() => Ok(()),
+        Record::Shard(place @ ShardRecord::Place { .. }) => state.fold_place(place, global.version.0, own),
         _ => {
             fold_table_free_meta(state, global.version, &global.sections)?;
             fold_bound_deletes(state, buffers, global.version, &global.sections, own).await

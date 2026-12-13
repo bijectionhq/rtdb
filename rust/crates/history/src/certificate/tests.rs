@@ -47,7 +47,6 @@ fn sealed(signer: &Signer, db: u128, at: u64, header: ContinuingHeader) -> Seale
 
 fn header(version: u64, at: u64, stream: FrameStream, placed: bool, commitment: Option<HeaderCommitment>) -> ContinuingHeader {
     ContinuingHeader { segment: logkeeper_contract::SegmentId(0), idle_rounds: Vec::new(),
-        tenancy: None,
         time: ContinuingTime::Untimed,
         coordinates: FrameCoordinates { stream, offset: version as i64 - at as i64, ordinal: 0 },
         digest: [version as u8; 32],
@@ -89,7 +88,7 @@ struct World {
     home_version: u64,
     home_time: ContinuingTime,
     judge_time: ContinuingTime,
-    tenancy_trail: Vec<TrailLeaf>,
+    later_trail: Vec<TrailLeaf>,
 }
 
 impl World {
@@ -119,7 +118,7 @@ impl World {
             home_version: 50,
             home_time: ContinuingTime::Untimed,
             judge_time: ContinuingTime::Untimed,
-            tenancy_trail: Vec::new(),
+            later_trail: Vec::new(),
         }
     }
 
@@ -143,9 +142,9 @@ impl World {
     fn trail(&self) -> Vec<TrailLeaf> {
         let first = TrailLeaf {
             version: 10, kind: TrailKind::Place, placement: tree_of(&self.tiling),
-            tables: tree_of(&self.tables), owners: tree_of(&self.rows), tenancy: None,
+            tables: tree_of(&self.tables), owners: tree_of(&self.rows),
         };
-        std::iter::once(first).chain(self.tenancy_trail.iter().copied()).collect()
+        std::iter::once(first).chain(self.later_trail.iter().copied()).collect()
     }
 
     fn fold(&self) -> MarkFold {
@@ -218,7 +217,7 @@ impl World {
             tables: vec![TableClass { oid: 7, run: vec![TableLeaf { oid: 7 }], proof: Some(prove(&self.tables, 0, 1)) }],
             placement: Some(PlacementProof { leaves: self.tiling.clone(), proof: prove(&self.tiling, 0, self.tiling.len()) }),
             owners: vec![self.owner_proof(0, self.home_evidence()), self.owner_proof(1, self.sealed_owner(self.owner_frame()))],
-            undone: self.undone.clone(), tenancy: None,
+            undone: self.undone.clone(),
         }
     }
 }
@@ -310,11 +309,11 @@ fn scan_page_proves_its_scoped_owners_and_rejects_a_gap() {
 }
 
 #[test]
-fn certificate_reuse_stops_at_even_an_unselected_trail_leaf() {
+fn certificate_reuse_stops_at_the_next_trail_leaf() {
     let mut world = World::new();
-    world.tenancy_trail.push(TrailLeaf {
+    world.later_trail.push(TrailLeaf {
         version: 59,
-        kind: TrailKind::Tenancy { changed: CellRange { start: 0, end: Some(TOP) } },
+        kind: TrailKind::Stream,
         ..world.trail()[0]
     });
     let selection = owner_selection();
@@ -364,7 +363,7 @@ fn owner_page_time_uses_only_a_complete_mark_or_a_timed_frame_of_that_owner() {
     let check = |version, witness| {
         let mut proof = world.certificate(version);
         proof.judge = world.timed_control_judge();
-        let kind = ReadKind::PlacedOwnerPage { after: 50, owner: 2, witness, tenancy: None };
+        let kind = ReadKind::PlacedOwnerPage { after: 50, owner: 2, witness };
         let mut state = ClientState::default();
         let result = verify(&proof, database(HOME), version, &owner_selection(), &kind, &mut state);
         if result.is_err() { assert_eq!(state, ClientState::default()); }
@@ -394,7 +393,7 @@ fn owner_page_time_refuses_an_undone_frame_and_a_frame_at_the_incarnation_marker
     proof.judge = HomeProof { frame: sealed(&world.home, HOME, world.w, header(world.w, world.w, FrameStream::Control, true, Some(control))), fold };
     for (version, expected) in [(54, Invalid::Incarnation), (53, Invalid::Undone)] {
         let witness = owner_time_witness(&world, version, ContinuingTime::Committed(Timestamp(72)));
-        let kind = ReadKind::PlacedOwnerPage { after: 55, owner: 2, witness: Some(witness), tenancy: None };
+        let kind = ReadKind::PlacedOwnerPage { after: 55, owner: 2, witness: Some(witness) };
         let mut state = ClientState { incarnation_lsn: HomeLsn(12), ..Default::default() };
         assert_eq!(verify(&proof, database(HOME), 59, &owner_selection(), &kind, &mut state), Err(expected));
     }
@@ -419,11 +418,11 @@ fn owner_page_certifies_the_giver_before_the_handoff_and_the_boundary_certifies_
     let mut state = ClientState::default();
     let selection = owner_selection();
     let verified = verify(&giver, database(HOME), 59, &selection,
-        &ReadKind::PlacedOwnerPage { after: 55, owner: 2, witness: Some(timed), tenancy: None }, &mut state).unwrap();
+        &ReadKind::PlacedOwnerPage { after: 55, owner: 2, witness: Some(timed) }, &mut state).unwrap();
     assert_eq!(verified.owner_page, Some(VerifiedOwnerPage { owner: 2, epoch: 3, time: Some(Timestamp(72)) }));
     let OwnerEvidence::Sealed(receiver_time) = world.home_evidence() else { unreachable!() };
     assert_eq!(verify(&giver, database(HOME), 59, &selection,
-        &ReadKind::PlacedOwnerPage { after: 55, owner: 2, witness: Some(TimeWitness::OwnerFrame(receiver_time)), tenancy: None }, &mut state), Err(Invalid::Identity));
+        &ReadKind::PlacedOwnerPage { after: 55, owner: 2, witness: Some(TimeWitness::OwnerFrame(receiver_time)) }, &mut state), Err(Invalid::Identity));
 
     let mut boundary = world.certificate(60);
     boundary.judge = judge;
@@ -431,9 +430,9 @@ fn owner_page_certifies_the_giver_before_the_handoff_and_the_boundary_certifies_
     boundary.placement = Some(PlacementProof { leaves: receiver.to_vec(), proof: prove(&receiver, 0, 1) });
     boundary.owners.truncate(1);
     assert_eq!(verify(&boundary, database(HOME), 60, &selection,
-        &ReadKind::PlacedOwnerPage { after: 59, owner: 2, witness: None, tenancy: None }, &mut state), Err(Invalid::Feed));
+        &ReadKind::PlacedOwnerPage { after: 59, owner: 2, witness: None }, &mut state), Err(Invalid::Feed));
     assert_eq!(verify(&boundary, database(HOME), 60, &selection,
-        &ReadKind::PlacedOwnerPage { after: 59, owner: 0, witness: None, tenancy: None }, &mut state), Err(Invalid::Feed));
+        &ReadKind::PlacedOwnerPage { after: 59, owner: 0, witness: None }, &mut state), Err(Invalid::Feed));
     let verified = verify(&boundary, database(HOME), 60, &selection, &ReadKind::FeedBoundary { after: 59 }, &mut state).unwrap();
     assert_eq!(verified.owners, [0]);
 }
@@ -461,7 +460,7 @@ fn a_merged_givers_time_is_checked_under_its_historical_row_and_terminal_fence()
     let at = |version| {
         let TimeWitness::OwnerFrame(mut frame) = owner_time_witness(&world, version, ContinuingTime::Committed(Timestamp(72))) else { unreachable!() };
         frame.row_at_u = Some(RowAtU { trail: proof.at_version.clone(), row: proof.owners[1].at_v.clone() });
-        ReadKind::PlacedOwnerPage { after: 54, owner: 2, witness: Some(TimeWitness::OwnerFrame(frame)), tenancy: None }
+        ReadKind::PlacedOwnerPage { after: 54, owner: 2, witness: Some(TimeWitness::OwnerFrame(frame)) }
     };
     let selection = owner_selection();
     let accepted = verify(&proof, database(HOME), 58, &selection, &at(55), &mut ClientState::default()).unwrap();
@@ -495,7 +494,7 @@ fn an_old_owner_page_keeps_its_generation_under_a_successors_judge() {
         owner.at_j = ProvenRow { row: current[index], proof: prove(&current, index, 1) };
     }
     proof.owners[1].evidence = OwnerEvidence::Fenced;
-    let kind = ReadKind::PlacedOwnerPage { after: 57, owner: giver.shard, witness: None, tenancy: None };
+    let kind = ReadKind::PlacedOwnerPage { after: 57, owner: giver.shard, witness: None };
     let verified = verify(&proof, database(HOME), 58, &owner_selection(), &kind, &mut ClientState::default()).unwrap();
     assert_eq!(verified.version, 58);
     assert_eq!(verified.rows[1], OwnerIdentity {
@@ -755,11 +754,11 @@ fn single_log_evidence_is_home_s_unplaced_frame_and_the_embedded_database_has_no
     let unplaced = sealed(&home, HOME, 30, header(30, 30, FrameStream::Home, false, None));
     let mut state = ClientState::default();
     let judged = |evidence: CutEvidence, state: &mut ClientState| judge(&evidence, database(HOME), 30, &Selection::default(), &ReadKind::Head, state, None);
-    assert_eq!(judged(CutEvidence::SingleLog { frame: Box::new(unplaced.clone()), tenancy: None }, &mut state), Ok(Verdict::SingleLog { at: 30 }));
+    assert_eq!(judged(CutEvidence::SingleLog { frame: Box::new(unplaced.clone()) }, &mut state), Ok(Verdict::SingleLog { at: 30 }));
     let placed = sealed(&home, HOME, 30, header(30, 30, FrameStream::Home, true, None));
-    assert_eq!(judged(CutEvidence::SingleLog { frame: Box::new(placed), tenancy: None }, &mut state), Err(Invalid::Downgrade), "a dropped certificate");
+    assert_eq!(judged(CutEvidence::SingleLog { frame: Box::new(placed) }, &mut state), Err(Invalid::Downgrade), "a dropped certificate");
     let other = sealed(&home, HOME, 31, header(31, 31, FrameStream::Home, false, None));
-    assert_eq!(judged(CutEvidence::SingleLog { frame: Box::new(other), tenancy: None }, &mut state), Err(Invalid::SingleLog));
+    assert_eq!(judged(CutEvidence::SingleLog { frame: Box::new(other) }, &mut state), Err(Invalid::SingleLog));
     assert_eq!(judged(CutEvidence::Embedded, &mut state), Ok(Verdict::Embedded));
     assert_eq!(state, ClientState { single_log_high: 30, ..ClientState::default() },
         "Only the admitted single-log frame raises the single-log high-water mark");
@@ -873,168 +872,12 @@ fn a_placement_mark_authenticates_the_boundary_from_its_own_home() {
 }
 
 
-fn span(world: &World, cells: CellRange) -> TenancyLeaf {
-    TenancyLeaf {
-        cells, family: FamilyId([1; 32]), participant: [1; 32], tenure: 40, decision: [2; 32],
-        seated_database: world.rows[0].database, seated_marker: 0, claims_required: true,
-    }
-}
-
-#[test]
-fn tenancy_certificate_clips_one_span_to_two_owners_and_checks_the_incarnation() {
-    let mut world = World::new();
-    let split = TOP + 5;
-    world.tiling[0].end = Some(split);
-    world.tiling[1].start = split;
-    let cells = CellRange { start: TOP, end: Some(TOP + 10) };
-    let span = span(&world, cells);
-    let inherited = TenancyLeaf {
-        cells: CellRange { start: TOP + 11, end: Some(TOP + 20) },
-        seated_database: database(9),
-        ..span
-    };
-    let leaves = vec![span, inherited];
-    let base = world.trail()[0];
-    world.tenancy_trail.push(TrailLeaf {
-        version: 40, kind: TrailKind::Tenancy { changed: cells }, tenancy: Some(tree_of(&leaves)), ..base
-    });
-    let mut cert = world.certificate(55);
-    cert.at_version.leaves.remove(0);
-    cert.at_version.proof = prove(&world.trail(), 1, 1);
-    let selected = Selection { tables: vec![7], windows: vec![CellRange { start: TOP + 4, end: Some(TOP + 15) }] };
-    let check = |cert: &Certificate| verify(cert, database(HOME), 55, &selected, &ReadKind::Tenancy { family: span.family }, &mut ClientState::default());
-    assert_eq!(check(&cert), Err(Invalid::Tenancy));
-
-    cert.tenancy = Some(TenancyProof { proof: prove(&leaves, 0, 1), leaves: vec![span] });
-    assert_eq!(check(&cert), Err(Invalid::Tenancy));
-
-    cert.tenancy = Some(TenancyProof { proof: prove(&leaves, 0, 2), leaves });
-    let verified = check(&cert).unwrap();
-    assert_eq!(verified.tenancy, vec![
-        VerifiedTenancy { span, seated: true, owners: vec![
-            TenancyOwner { shard: 0, epoch: 0, cells: vec![CellRange { start: TOP + 4, end: Some(split) }] },
-            TenancyOwner { shard: 2, epoch: 3, cells: vec![CellRange { start: split, end: Some(TOP + 10) }] },
-        ] },
-        VerifiedTenancy { span: inherited, seated: false, owners: vec![
-            TenancyOwner { shard: 2, epoch: 3, cells: vec![CellRange { start: TOP + 11, end: Some(TOP + 15) }] },
-        ] },
-    ]);
-}
-
-#[test]
-fn tenancy_proofs_accept_overlapping_neighbours_and_return_only_the_requested_family() {
-    let world = World::new();
-    let window = CellRange { start: 5, end: Some(12) };
-    let seat = span(&world, CellRange { start: 4, end: Some(15) });
-    let earlier = TenancyLeaf { family: FamilyId([0; 32]), cells: CellRange { start: 7, end: Some(20) }, ..seat };
-    let later = TenancyLeaf { family: FamilyId([2; 32]), cells: CellRange { start: 0, end: Some(18) }, ..seat };
-    let leaves = [earlier, seat, later];
-    let encoded = seat.encode();
-    assert_eq!(encoded.len(), 146);
-    assert_eq!(&encoded[17..49], &seat.family.0);
-    assert_eq!(TenancyLeaf::decode(&encoded), Some(seat));
-    let old: Vec<_> = encoded[..17].iter().chain(&encoded[49..]).copied().collect();
-    assert!(TenancyLeaf::decode(&old).is_none());
-    let placement = PlacementProof { proof: prove(&world.tiling, 0, 1), leaves: world.tiling[..1].to_vec() };
-    let epochs = [(0, 0)].into();
-    let check = |leaves: &[TenancyLeaf], first, count, family| {
-        let run = TenancyProof { proof: prove(leaves, first, count), leaves: leaves[first..first + count].to_vec() };
-        tenancy_at(Some(&run), Some(tree_of(leaves)), &placement.leaves, &epochs, &[window], family, 55, database(HOME), 0)
-    };
-    assert_eq!(check(&leaves, 0, 3, seat.family).unwrap()[0].span, seat);
-    assert_eq!(check(&leaves, 0, 3, seat.family).unwrap().len(), 1);
-    assert!(check(&leaves, 0, 1, seat.family).is_none());
-    assert!(check(&[earlier, later], 0, 2, seat.family).unwrap().is_empty());
-    assert!(check(&[seat, earlier, later], 0, 3, seat.family).is_none());
-    assert!(check(&[seat, TenancyLeaf { family: seat.family, ..earlier }], 0, 2, seat.family).is_none());
-}
-
-#[test]
-fn tenancy_feed_proves_all_crossed_steps_before_ignoring_nonintersecting_edits() {
-    let mut world = World::new();
-    let base = world.trail()[0];
-    let far = CellRange { start: 5, end: Some(10) };
-    let near = CellRange { start: TOP, end: Some(TOP + 10) };
-    let root = tree_of(&[span(&world, far), span(&world, near)]);
-    world.tenancy_trail.extend([
-        TrailLeaf { version: 40, kind: TrailKind::Tenancy { changed: near }, tenancy: Some(root), ..base },
-        TrailLeaf { version: 45, kind: TrailKind::Tenancy { changed: far }, tenancy: Some(root), ..base },
-    ]);
-    let selected = Selection { tables: vec![7], windows: vec![near] };
-    let check = |proof: &Certificate, after| verify(
-        proof, database(HOME), 55, &selected, &ReadKind::Feed { after }, &mut ClientState::default(),
-    );
-    let mut proof = world.certificate(55);
-    assert_eq!(check(&proof, 39), Err(Invalid::Feed));
-    assert!(check(&proof, 40).is_ok());
-
-    proof.at_version.leaves = world.trail()[2..].to_vec();
-    proof.at_version.proof = prove(&world.trail(), 2, 1);
-    assert_eq!(check(&proof, 39), Err(Invalid::Membership));
-}
-
-#[test]
-fn owner_tenancy_pages_prove_a_clipped_seat_across_only_unrelated_edits() {
-    let mut world = World::new();
-    let other = CellRange { start: 5, end: Some(10) };
-    let seated = span(&world, CellRange { start: TOP, end: Some(TOP + 10) });
-    let spans = [span(&world, other), seated];
-    let root = tree_of(&spans);
-    let base = world.trail()[0];
-    world.tenancy_trail.extend([
-        TrailLeaf { version: 40, kind: TrailKind::Tenancy { changed: seated.cells }, tenancy: Some(root), ..base },
-        TrailLeaf { version: 45, kind: TrailKind::Tenancy { changed: other }, tenancy: Some(root), ..base },
-    ]);
-    let select = |end| Selection { tables: vec![7], windows: vec![CellRange { start: TOP, end: Some(end) }] };
-    let expected = OwnerTenancy { family: seated.family, participant: seated.participant, tenure: seated.tenure };
-    let check = |proof: &Certificate, after, end, tenancy| verify(
-        proof, database(HOME), 55, &select(end), &ReadKind::PlacedOwnerPage { after, owner: 2, witness: None, tenancy: Some(tenancy) },
-        &mut ClientState::default(),
-    );
-    let mut proof = world.certificate(55);
-    assert_eq!(check(&proof, 40, TOP + 10, expected), Err(Invalid::Tenancy));
-    proof.tenancy = Some(TenancyProof { proof: prove(&spans, 0, 2), leaves: spans.to_vec() });
-    let verified = check(&proof, 40, TOP + 10, expected).unwrap();
-    assert_eq!(verified.owner_page.unwrap().epoch, 3);
-    assert_eq!(check(&proof, 40, TOP + 11, expected), Err(Invalid::Tenancy));
-    assert_eq!(check(&proof, 40, TOP + 10, OwnerTenancy { tenure: expected.tenure + 1, ..expected }), Err(Invalid::Tenancy));
-    assert_eq!(check(&proof, 39, TOP + 10, expected), Err(Invalid::Feed));
-    proof.at_version.leaves = world.trail()[2..].to_vec();
-    proof.at_version.proof = prove(&world.trail(), 2, 1);
-    assert_eq!(check(&proof, 39, TOP + 10, expected), Err(Invalid::Membership));
-}
-
-#[test]
-fn a_tenancy_boundary_proves_the_intersecting_edit_at_its_version() {
-    let mut world = World::new();
-    let base = world.trail()[0];
-    let far = CellRange { start: TOP + 20, end: Some(TOP + 30) };
-    let near = CellRange { start: TOP, end: Some(TOP + 10) };
-    let spans = [span(&world, near), span(&world, far)];
-    world.tenancy_trail.push(TrailLeaf {
-        version: 40, kind: TrailKind::Tenancy { changed: near }, tenancy: Some(tree_of(&spans)), ..base
-    });
-    let trail = world.trail();
-    let mut proof = world.certificate(40);
-    proof.at_version = TrailProof { leaves: trail[1..].to_vec(), proof: prove(&trail, 1, 1) };
-    let check = |page, at, after, window| verify(page, database(HOME), at, &Selection { tables: vec![7], windows: vec![window] },
-        &ReadKind::TenancyBoundary { after }, &mut ClientState::default());
-    assert_eq!(check(&proof, 40, 39, near).unwrap().boundary,
-        Some(VerifiedBoundary { version: 40, kind: TrailKind::Tenancy { changed: near }, first_placement: false }));
-    assert_eq!(check(&proof, 40, 39, far), Err(Invalid::Tenancy));
-    assert_eq!(check(&proof, 40, 38, near), Err(Invalid::Tenancy));
-
-    let mut placement = world.certificate(base.version);
-    placement.at_version = TrailProof { leaves: trail.clone(), proof: prove(&trail, 0, 2) };
-    assert_eq!(check(&placement, base.version, base.version - 1, near), Err(Invalid::Feed));
-}
-
 #[test]
 fn first_placement_junction_refuses_a_previously_admitted_single_log_cut_at_place() {
     let world = World::new();
     let database = database(HOME);
     let at = |v| sealed(&world.home, HOME, v, header(v, v, FrameStream::Home, false, None));
-    let cut = |v| CutEvidence::SingleLog { frame: Box::new(at(v)), tenancy: None };
+    let cut = |v| CutEvidence::SingleLog { frame: Box::new(at(v)) };
     let mut state = ClientState::default();
     let selection = Selection { tables: vec![], windows: vec![CellRange::ALL] };
     assert!(matches!(judge(&cut(9), database, 9, &selection, &ReadKind::Exact, &mut state, None),
@@ -1042,7 +885,7 @@ fn first_placement_junction_refuses_a_previously_admitted_single_log_cut_at_plac
     assert_eq!(state.single_log_high, 9);
     check(&world.certificate(58), 58, &ReadKind::Pinned, &mut state).unwrap();
     assert_eq!(judge(&cut(10), database, 10, &selection, &ReadKind::Exact, &mut state, None), Err(Invalid::Downgrade));
-    assert!(verify_single_log_owner_cut(&at(9), None, database, 9, &selection, &ReadKind::Coverage, &mut state, None).is_ok());
+    assert!(verify_single_log_owner_cut(&at(9), database, 9, &selection, &ReadKind::Coverage, &mut state, None).is_ok());
 
     let mut unknown = ClientState::default();
     judge(&cut(10), database, 10, &selection, &ReadKind::Exact, &mut unknown, None).unwrap();
@@ -1060,8 +903,8 @@ fn first_placement_junction_accepts_a_home_subwindow_below_the_boundary() {
     let mut state = ClientState { placed_from: Some(10), ..ClientState::default() };
     let window = CellRange { start: 5, end: Some(12) };
     let selection = Selection { tables: vec![7], windows: vec![window] };
-    let kind = ReadKind::OwnerPage { after: 7, owner: 0, witness: None, tenancy: None };
-    let verified = verify_single_log_owner_cut(&frame, None, database(HOME), 9, &selection, &kind, &mut state, None).unwrap();
+    let kind = ReadKind::OwnerPage { after: 7, owner: 0, witness: None };
+    let verified = verify_single_log_owner_cut(&frame, database(HOME), 9, &selection, &kind, &mut state, None).unwrap();
     assert_eq!(verified.owner_windows, [PlacementLeaf { start: 5, end: Some(12), shard: 0 }]);
     assert_eq!(verified.owner_leaves, [SINGLE_LOG_TILE]);
     assert_eq!(state.single_log_high, 9);
@@ -1094,55 +937,4 @@ fn first_placement_junction_accepts_the_incarnation_of_an_earlier_single_log_res
     assert!(boundary.boundary.unwrap().first_placement);
     assert_eq!(boundary.incarnation_lsn, HomeLsn(7));
     assert_eq!(boundary.undone, world.undone);
-}
-
-#[test]
-fn single_log_tenancy_authenticates_the_family_run_and_reports_the_signed_incarnation() {
-    use crate::frame_header::TenancyCommitment;
-    use rtdb_value::coord::Version;
-
-    let world = World::new();
-    let database = database(HOME);
-    let window = CellRange { start: 5, end: Some(12) };
-    let seat = TenancyLeaf { seated_database: database, seated_marker: 3, tenure: 4, ..span(&world, window) };
-    let neighbour = TenancyLeaf { family: FamilyId([2; 32]), ..seat };
-    let leaves = vec![seat, neighbour];
-    let proof = TenancyProof { proof: prove(&leaves, 0, leaves.len()), leaves: leaves.clone() };
-    let selection = Selection { tables: vec![7], windows: vec![window] };
-    let kind = ReadKind::Tenancy { family: seat.family };
-    let owner = ReadKind::OwnerPage {
-        after: 7, owner: 0, witness: None,
-        tenancy: Some(OwnerTenancy { family: seat.family, participant: seat.participant, tenure: seat.tenure }),
-    };
-    let mut at = header(8, 8, FrameStream::Home, false, None);
-    let tree = tree_of(&leaves);
-    at.tenancy = Some(TenancyCommitment { tree, incarnation_marker: Version(3) });
-    let signed = sealed(&world.home, HOME, 8, at.clone());
-    let mut state = ClientState::default();
-    let evidence = CutEvidence::SingleLog { frame: Box::new(signed.clone()), tenancy: Some(proof.clone()) };
-    let Verdict::Certified(verified) = judge(&evidence, database, 8, &selection, &kind, &mut state, None).unwrap()
-        else { panic!("tenancy certificate") };
-    assert_eq!(state.single_log_high, 8);
-    assert_eq!(verified.tenancy, [VerifiedTenancy {
-        span: seat, seated: true, owners: vec![TenancyOwner { shard: 0, epoch: 0, cells: vec![window] }],
-    }]);
-    assert!(matches!(judge(&evidence, database, 8, &selection, &owner, &mut state, None), Ok(Verdict::Certified(_))));
-
-    let omit_run = CutEvidence::SingleLog { frame: Box::new(signed.clone()), tenancy: None };
-    assert_eq!(judge(&omit_run, database, 8, &selection, &kind, &mut state, None), Err(Invalid::Tenancy));
-
-    at.tenancy = Some(TenancyCommitment { tree, incarnation_marker: Version(7) });
-    let mut tampered = signed;
-    tampered.opening.header = FrameHeader::Continuing(at.clone());
-    assert!(verify_single_log_owner_cut(&tampered, Some(&proof), database, 8, &selection, &kind, &mut state, None).is_err());
-    let restored = sealed(&world.home, HOME, 8, at);
-    let verified = verify_single_log_owner_cut(&restored, Some(&proof), database, 8, &selection, &kind, &mut state, None).unwrap();
-    assert!(!verified.tenancy[0].seated);
-    assert_eq!(verify_single_log_owner_cut(&restored, Some(&proof), database, 8, &selection, &owner, &mut state, None),
-        Err(Invalid::Tenancy));
-
-    state.placed_from = Some(8);
-    let before = state.clone();
-    assert_eq!(judge(&evidence, database, 8, &selection, &kind, &mut state, None), Err(Invalid::Downgrade));
-    assert_eq!(state, before);
 }

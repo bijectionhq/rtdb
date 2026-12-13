@@ -44,7 +44,7 @@ use tokio::{
 
 use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 
-use rtdb_history::frame_header::{FrameCoordinates, TenancyCommitment};
+use rtdb_history::frame_header::FrameCoordinates;
 use rtdb_log::append_capacity::AppendKind;
 use crate::acknowledged::{self, Acknowledged};
 use rtdb_log::segment_log::{AppendFailure, Claim, retained_charge};
@@ -276,8 +276,7 @@ impl Work {
     fn batchable(&self) -> bool {
         !self.request.uses_erasure() && !self.request.validates_only() && self.request.turn().is_none()
             && !self.request.adapter_submit().is_some_and(|(_, submit)| submit.has_reaction_edits()
-                || submit.has_issued_fence_writes() || submit.declares_sliced_placement()
-                || submit.tenancy_edits().next().is_some())
+                || submit.has_issued_fence_writes())
     }
 }
 
@@ -477,14 +476,14 @@ impl WriterHandle {
         turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, speculation: SpeculativeSubmit,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         self.adapter_submit_with_fences(epoch, principal, submit, seal, grant, visibility, turn, work, speculation,
-            Default::default(), Vec::new(), None, None).await
+            Default::default(), None, None).await
     }
 
     pub async fn adapter_submit_with_fences(
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit, seal: rtdb_typed::submit::SubmitSeal,
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
         turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, speculation: SpeculativeSubmit,
-        fences: rtdb_tx::transact::FencePremises, tenancy_claims: Vec<rtdb_typed::tenancy::TenancyClaim>, edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
+        fences: rtdb_tx::transact::FencePremises, edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
         descendant_reader: Option<Arc<dyn rtdb_typed::erase::binding::DescendantBindingReader>>,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         use super::erasure::{ProbeProgress, ProbeRound};
@@ -495,7 +494,6 @@ impl WriterHandle {
         let request = GuardedWrite::adapter_admitted(principal, submit, visibility).with_turn(turn).with_submit_work(work)
             .with_span(speculation.span)
             .with_fence_premises(fences)?
-            .with_tenancy_claims(tenancy_claims)?
             .with_edep_cover(edep_cover)?
             .open_adapter_witnesses(database, self.tokens.as_ref(), holds).await;
         let mut speculation = speculation;
@@ -1788,7 +1786,7 @@ impl Writes<'_> {
             |pipeline, reads| into_tx_decision(pipeline.decide_router_kernel(&kernel, reads, context, &resident)?),
         ).await?;
         writer.took(stream, grant, &decision)?;
-        let write = match plan(decision, authority, stream, writer.pipeline.newest_staged(), writer.pipeline.meta(), family_mask_read)?.holding(admission) {
+        let write = match plan(decision, authority, stream, writer.pipeline.newest_staged(), family_mask_read)?.holding(admission) {
             Planned::Answer(receipt) => return Ok(receipt),
             Planned::Append(write) => write,
         };
@@ -2065,15 +2063,11 @@ impl Writes<'_> {
     }
 
     pub(super) async fn append_restore(
-        &mut self, writer_epoch: AppendAuthority, sections: rtdb_history::Entry, cap: Version,
+        &mut self, writer_epoch: AppendAuthority, sections: rtdb_history::Entry,
     ) -> Result<Option<rtdb_history::frame_header::RestoredRecordOpening>> {
         Box::pin(async move {
             let mut write = self.reserve_control(writer_epoch, Record::Beacon)?;
             write.entry.sections = sections;
-            write.tenancy = TenancyCommitment {
-                tree: self.database.head().meta.tenancy_tree_at(cap),
-                incarnation_marker: write.version,
-            };
             self.database.write_view().require_append_admitted(&write.entry)?;
             let mut authority = self.database.write_view().append_authority(writer_epoch.epoch)?;
             let Appended { accepted, frame_digests, restore_opening, .. } = match authority.append(vec![write], 0).await {
@@ -2098,11 +2092,9 @@ impl Writes<'_> {
         let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
         let at = writer.reserve()?;
         writer.pipeline.next_generation();
-        let tenancy = head_tenancy(writer.pipeline.meta());
         Ok(Append {
             genesis: None,
             idle_time: None,
-            tenancy,
             version: self.database.state().stream.version(at)?,
             at,
             admit_before: None,
@@ -2224,16 +2216,11 @@ pub fn into_tx_decision(decision: SpeculationDecision) -> Result<Decision> {
     }
 }
 
-fn head_tenancy(meta: &rtdb_fold_persisted::history::DbHead) -> TenancyCommitment {
-    TenancyCommitment { tree: meta.tenancy_tree(), incarnation_marker: meta.fence_incarnation().marker }
-}
-
 /// The append a decision plans. The entry carries the version the grant gave it (SHARD-v1 A17); its log position is
 /// where the stream holds that version, which at N = 1 is the next one the writer reserved.
 fn plan(
     decision: Decision, writer_epoch: AppendAuthority, stream: FrameCoordinates,
     staged: Option<(u64, &rtdb_fold_persisted::live::StagedWrite)>,
-    meta: &rtdb_fold_persisted::history::DbHead,
     family_mask_read: rtdb_fold_core::erasure::LedgerMark,
 ) -> Result<Planned> {
     Ok(match decision {
@@ -2242,7 +2229,6 @@ fn plan(
         Decision::NeedReads(_) => return Err(order_error("A decision asked for reads after its read rounds ended")),
         Decision::Append { position, entry } => Planned::Append(Append {
             genesis: None,
-            tenancy: head_tenancy(meta),
             idle_time: None,
             version: Version(position),
             at: stream.own_lsn(Version(position))?,
@@ -3528,7 +3514,7 @@ mod waiting_tests {
         for offset in [0, 9] {
             let stream = FrameCoordinates::aligned_at(Lsn(7), Version(7 + offset)).unwrap();
             let decided = Decision::Append { position: 7 + offset, entry: sample.entry.sections.clone() };
-            let Planned::Append(write) = plan(decided, epoch, stream, Some((7 + offset, staged)), pipeline.meta(), rtdb_fold_core::erasure::LedgerMark::empty()).unwrap()
+            let Planned::Append(write) = plan(decided, epoch, stream, Some((7 + offset, staged)), rtdb_fold_core::erasure::LedgerMark::empty()).unwrap()
             else { panic!("an append decision plans an append") };
             assert_eq!(write.version, Version(7 + offset));
             assert_eq!(write.at, Lsn(7), "at N = 1 the position is the stream's position of the version");

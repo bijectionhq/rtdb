@@ -139,7 +139,7 @@ pub(in crate) fn split_keys(head: &HeadState, keys: BTreeSet<ReadKey>, own: Shar
     for key in keys {
         let shards: Vec<ShardId> = match &key {
             // Row-scoped (SHARD-v2 R57 §3): a point lies at its iid's cell, which one owner holds.
-            ReadKey::Point { table, iid } | ReadKey::PointKeyCheck { table, iid } if placed(table) => vec![placement.owner(rtdb_value::cell::Cell::At(iid.cell())).shard],
+            ReadKey::Point { table, iid } if placed(table) => vec![placement.owner(rtdb_value::cell::Cell::At(iid.cell())).shard],
             // An escrowed bound's block lies at the shard its key names, routed by no placement (SHARD-v2 R59): it is read at this
             // shard and, in a cross-shard transaction, at every participant, each answering its own.
             ReadKey::Point { table, .. } if *table == blocks => local.iter().copied().chain([own]).collect(),
@@ -163,7 +163,7 @@ pub(in crate) fn split_keys(head: &HeadState, keys: BTreeSet<ReadKey>, own: Shar
             ReadKey::BindingPremise { carrier, .. } => vec![placement.owner(*carrier).shard],
             ReadKey::CutTime { .. } => every.iter().copied().collect(),
             ReadKey::BatchTime { .. } => vec![own],
-            ReadKey::Point { .. } | ReadKey::PointKeyCheck { .. } | ReadKey::Range { .. } | ReadKey::Seek { .. } | ReadKey::Count { .. } | ReadKey::Coverage { .. } =>
+            ReadKey::Point { .. } | ReadKey::Range { .. } | ReadKey::Seek { .. } | ReadKey::Count { .. } | ReadKey::Coverage { .. } =>
                 vec![placement.owner(rtdb_value::cell::Cell::Home).shard],
         };
         for shard in shards {
@@ -181,7 +181,7 @@ pub(in crate) fn require_peers_for(head: &HeadState, keys: &BTreeSet<ReadKey>, o
     let deadlines = rtdb_fold_persisted::row_deadlines::row_deadlines_table();
     let placed = |table: &rtdb_value::id::TableRef| !head.snapshot().placement(table).is_home() || *table == deadlines;
     let reaches_placed = |key: &ReadKey| match key {
-        ReadKey::Point { table, .. } | ReadKey::PointKeyCheck { table, .. } | ReadKey::Range { table, .. } | ReadKey::Seek { table, .. } | ReadKey::Count { table, .. }
+        ReadKey::Point { table, .. } | ReadKey::Range { table, .. } | ReadKey::Seek { table, .. } | ReadKey::Count { table, .. }
         | ReadKey::Coverage { table, .. } => placed(table),
         ReadKey::Receipt { anchor, .. } => !matches!(anchor, rtdb_value::id::Place::Home),
         ReadKey::CutTime { .. } => true,
@@ -915,25 +915,11 @@ impl ShardWriter {
         if super::reacts(&ready.transact) {
             shards.extend(super::custody_owners(placement));
         }
-        let tenancy = placement.has_placed_owners() && ready.transact.seats_tenancy();
-        if tenancy {
-            if let Some((_, submit)) = ready.transact.adapter_submit() {
-                for edit in submit.tenancy_edits() {
-                    if let Ok(owners) = self.head().tenancy_owners(edit) {
-                        shards.extend(owners);
-                    }
-                }
-            }
-        }
-        let claims_read_home = self.shard != ShardId::HOME && ready.transact.has_tenancy_claims();
-        if !tenancy && !claims_read_home && shards.iter().chain(&guards).all(|shard| *shard == self.shard) {
+        if shards.iter().chain(&guards).all(|shard| *shard == self.shard) {
             return None;
         }
         if global_xact(&ready.transact) {
             shards.extend(super::custody_owners(placement));
-        }
-        if claims_read_home {
-            guards.insert(ShardId::HOME);
         }
         if let Some((_, submit)) = ready.transact.adapter_submit() {
             guards.extend(rtdb_tx::typed::spread::reach(self.head().snapshot(), submit).read_owners(placement));
@@ -1332,15 +1318,6 @@ impl ShardWriter {
             (Some(_), _) => return Err(rtdb_unit_store::crypt::lineage::hold_fence::fenced()),
             (None, _) => request,
         };
-        let tenancy;
-        let request = if self.shard != ShardId::HOME && request.reads_tenancy(self.head()) {
-            let peers = peers.as_ref().ok_or_else(binding_incomplete)?;
-            let (home, before) = peers.state_at(ShardId::HOME, &buffers).await?;
-            tenancy = request.clone().with_tenancy_predecessor(home.head().clone(), before.basis)?;
-            &tenancy
-        } else {
-            request
-        };
         let request = match self.bind_tenure_fences(request, grant) {
             Ok(request) => request,
             Err(error) => return Ok(Decided::Answered(Err(error))),
@@ -1536,10 +1513,6 @@ impl ShardWriter {
             if reader.epoch() != epoch || state.cut().basis.position() > at { return Err(binding_incomplete()); }
             state.head().clone()
         };
-        if let Some(tenancy) = install.tenancy() {
-            let before = rtdb_value::coord::Cut::new(head.cut().basis.database_id(), at);
-            tenancy.judge(&head, before)?;
-        }
         if head.meta.staging_root() != &install.edit().predecessor {
             return Err(Anomaly::from_code(rtdb_writer::errors::STAGING_ROOT_MOVED, "The part custodian's directory moved"));
         }
@@ -1567,11 +1540,7 @@ impl ShardWriter {
         settling: &BTreeSet<ShardId>,
     ) -> Result<std::result::Result<Vec<(ShardId, rtdb_tx::transact::ResolvedTransact)>, Decided>> {
         let placement = head.meta.shard_placement().clone();
-        let before = Version(tx.receipt().basis.position().saturating_sub(1));
-        let mut tenancy = tx.metadata().tenancy_edits().map(|edits| edits.owner_copies(&placement, before))
-            .transpose()?.unwrap_or_default();
-        let every: BTreeSet<ShardId> = placement.shards().chain([ShardId::HOME, self.shard]).chain(participants.iter().copied())
-            .chain(tenancy.keys().copied()).collect();
+        let every: BTreeSet<ShardId> = placement.shards().chain([ShardId::HOME, self.shard]).chain(participants.iter().copied()).collect();
         // A reaction edit is every participant's to apply to its own custody root, whatever rows it writes (SHARD-v2 R73).
         let reacts = tx.receipt().adapter.is_some() && tx.canonical_request().map(|request| request.decode()).transpose()?
             .is_some_and(|request| request.adapter_submit().is_some_and(|(_, submit)| submit.has_reaction_edits()));
@@ -1579,10 +1548,9 @@ impl ShardWriter {
         let mut missed = BTreeSet::new();
         for shard in every {
             let share = tx.retaining_places_and_routers(head, &rtdb_tx::transact::OwnedBy { placement: &placement, shard }, self.typed_places)?;
-            let edits = tenancy.remove(&shard);
             let writes = index_metadata || (global && participants.contains(&shard)) || settling.contains(&shard)
                 || (reacts && participants.contains(&shard))
-                || edits.is_some() || share.effects().iter().any(|effect| !matches!(effect, Effect::Place { .. }));
+                || share.effects().iter().any(|effect| !matches!(effect, Effect::Place { .. }));
             if !writes && shard != self.shard {
                 continue;
             }
@@ -1590,7 +1558,7 @@ impl ShardWriter {
                 missed.insert(shard);
                 continue;
             }
-            shares.push((shard, share.with_owner_tenancy(edits).retain_owner_counter_edit(shard)));
+            shares.push((shard, share.retain_owner_counter_edit(shard)));
         }
         if !missed.is_empty() {
             return Ok(Err(Decided::Missed(missed)));

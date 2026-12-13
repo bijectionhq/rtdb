@@ -171,22 +171,12 @@ pub(super) fn require_carried_window(
 }
 
 pub(super) fn member_cells(home: &HeadState, table: &TableRef, name: &[u8]) -> Result<Vec<CellRange>> {
-    let storage_key = rtdb_value::place::row_key(name, b"");
-    if let Some(Cell::At(cell)) = rtdb_tx::typed::placer::sliced_cell(home, table, &storage_key)? {
-        let window = CellRange::wide(u128::from(cell), u128::from(cell) + 1).ok_or_else(incomplete)?;
-        return Ok(vec![window]);
-    }
     Ok(rtdb_tx::typed::placer::declared_place(home, table, name).cells().into_iter().collect())
 }
 
 fn physical_scope(
     home: &HeadState, table: &TableRef, name: &[u8], key: &KeySelector, lane: &Lane<WriterChangeCursor>,
 ) -> Result<(Place, Vec<CellRange>)> {
-    let storage_key = rtdb_value::place::row_key(name, b"");
-    if let Some(Cell::At(cell)) = rtdb_tx::typed::placer::sliced_cell(home, table, &storage_key)? {
-        let window = CellRange::wide(u128::from(cell), u128::from(cell) + 1).ok_or_else(incomplete)?;
-        return Ok((Cell::At(cell).place(), vec![window]));
-    }
     let place = rtdb_tx::typed::placer::declared_place(home, table, name);
     let Some(cells) = place.cells() else { return Ok((place, Vec::new())); };
     match key {

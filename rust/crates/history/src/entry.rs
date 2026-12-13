@@ -22,6 +22,12 @@ impl Entry {
             if section.family().is_empty() {
                 return Err(invalid("Section family is empty"));
             }
+            if matches!(section.family(),
+                "rtdb.fold.SlicedDefinitions" | "rtdb.fold.SlicedDefinitionsSnapshot"
+                | "rtdb.fold.TenancyEdits" | "rtdb.fold.TenancySnapshot")
+            {
+                return Err(invalid(format!("Retired C9 section family: {}", section.family())));
+            }
             if !families.insert(section.family()) {
                 return Err(invalid(format!("Duplicate section family: {}", section.family())));
             }
@@ -108,6 +114,17 @@ mod tests {
         let absent = proto::Entry { sections: vec![proto::Section { payload: None, ..section }] };
         for entry in [repeated, absent] {
             assert_eq!(Entry::try_decode(&entry.encode_to_vec()).unwrap_err().code.name, "rtdb.history/invalid-entry");
+        }
+    }
+
+    #[test]
+    fn retired_c9_families_are_refused_before_opening_their_payloads() {
+        for family in ["rtdb.fold.SlicedDefinitions", "rtdb.fold.SlicedDefinitionsSnapshot",
+            "rtdb.fold.TenancyEdits", "rtdb.fold.TenancySnapshot"] {
+            let frame = proto::Entry { sections: vec![proto::Section {
+                family: Some(family.into()), schema: Some(vec![1; 32]), payload: Some(vec![0xff]),
+            }] };
+            assert_eq!(Entry::try_decode(&frame.encode_to_vec()).unwrap_err().code, crate::errors::INVALID_ENTRY);
         }
     }
 

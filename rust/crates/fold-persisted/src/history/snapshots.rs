@@ -497,7 +497,6 @@ fn decode_defined(table: &TableRef, defined: proto::DefinedEntry) -> Result<Defi
         basis: basis(defined.basis)?,
         system_time: defined.system_time.map(Timestamp),
         definition: decode_branch_table(table, required(defined.definition, "a table definition")?)?,
-        tenancy_namespace: None,
         carried,
     })
 }

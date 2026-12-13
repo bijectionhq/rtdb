@@ -650,7 +650,7 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
             through: Some(ceiling.version), reuse_certificates: true,
             owner_scope: Some(proto::OwnerScope {
                 table: Some(table.clone()), cells: Some(proto::CellWindow { start: tile.start, end: tile.end }),
-                owner_hint: Some(tile.shard), tenancy: None,
+                owner_hint: Some(tile.shard),
             }), ..Default::default()
         }),
         Command::RegisterAuthority(proto::RegisterAuthority { handle: 1, credential: Some(proto::InterestAuthority::default()) }),
@@ -1236,7 +1236,6 @@ mod pool_desk {
         };
         let opening = FrameOpening {
             header: FrameHeader::Genesis { segment: genesis.id(),
-                tenancy: None,
                 coordinates: Default::default(),
                 digest: [3; 32],
                 birth: Birth::Created { database: database.into(), writer_epoch: WriterEpoch(1) },

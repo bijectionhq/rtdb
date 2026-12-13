@@ -45,7 +45,7 @@ mod test_support;
 
 use std::sync::Arc;
 
-pub use multi::home::{ATTACH_TTL, Attached, FLOOR_WAIT, FenceRead, Home, HomeResume, LEASE_MICROS, LEASE_VERSIONS, MARK_BACKSTOP, MARK_FULL_EVERY, PendingGlobal, SHARD_LEASE_DUE, STAGING_WAIT, ScopedOwed, Standing, StagingWork, TENANCY_COLOCATE_ROUNDS, TurnOrder};
+pub use multi::home::{ATTACH_TTL, Attached, FLOOR_WAIT, FenceRead, Home, HomeResume, LEASE_MICROS, LEASE_VERSIONS, MARK_BACKSTOP, MARK_FULL_EVERY, PendingGlobal, SHARD_LEASE_DUE, STAGING_WAIT, ScopedOwed, Standing, StagingWork, TurnOrder};
 pub use multi::own::own_log::{
     MemoryShardDatabases, OwnLogPort, OwnStorage, SHARD_TAIL_OVER_U, ShardDatabases, adopt_own, copied, copied_within, dispose_prepared, fail_over_own,
     merge_own_into_home, own_tail,
@@ -85,7 +85,6 @@ pub use multi::port::{CoordinationPort as ShardPort, ReadLeaseGrant, Registratio
 pub use multi::xacts::XactEnd;
 pub use multi::passive::marks::{MarkVector, Marks};
 pub use multi::reads::certificate::authenticate_retained_cut;
-pub use multi::reads::certificate::passive::single_log_tenancy_proof;
 pub use owner::reads::evidence::CertificateFrames;
 pub use due_inventory::{DueInventoryPage, InventoryCursor, OwnerCoverage, OwnerDueSource, OwnerDues, inventory_page};
 pub use placement::tiling::Answer;

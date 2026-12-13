@@ -301,7 +301,7 @@ async fn project_change_window<A>(
         edep_cover: EdepCoverStamp::join_all(
             owners.iter().flat_map(|owner| owner.covers_at(Version(last))).chain(mask_covers.iter()),
         ).map_err(|error| crate::cell::lifecycle::refusal(&error))?.as_ref().map(rtdb_adapter_api::evidence::edep::encode),
-        certificate: None, frame: None, frame_sealed: None, placement_boundary: false, owner_complete_through: None, tenancy_boundary: false,
+        certificate: None, frame: None, frame_sealed: None, placement_boundary: false, owner_complete_through: None,
         after: read.after,
         through: Some(proto::Cut { database_id: to_wire(database), position: last, time_micros: (last > 0).then_some(time.0) }),
         groups: encoded.groups,
@@ -542,7 +542,7 @@ pub(crate) fn strict_scan_evidence(
             let seal = witness.seal.clone().ok_or_else(|| Invalid::SingleLog.anomaly())?;
             certificate::encode_single_log(position, &SealedFrame {
                 genesis: witness.genesis.clone(), seal, opening: frame.opening.clone(), path: frame.path.clone(),
-            }, None)?
+            })?
         }
     };
     let opening = certificate::reduce_scan(&mut certificate, scan.window, scan.predecessor.as_ref());

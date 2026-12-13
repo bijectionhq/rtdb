@@ -712,186 +712,6 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
-    def test_sliced_declaration_mutants(self):
-        for law, original, mutant in (
-            ('SL1 the adapter requires a namespace for member-coordinate placement',
-             'Ok(PlaceBy::sliced(FenceNamespace(namespace)))', 'Ok(PlaceBy::place())'),
-            ('PO-2 the writer binds the sliced definition by its actual ordinal',
-             '.insert(ordinal, namespace);', '.insert(0, namespace);'),
-            ('SL1 the derived backing definitions keep the declared namespace',
-             'columns: index_schema(places_entries), namespace', 'columns: index_schema(places_entries), namespace: None'),
-            ('SL1 the posting keys its own digest in the member cell',
-             'table, &place, key).ok_or_else(malformed_member)', 'table, &place, &place).ok_or_else(malformed_member)'),
-            ('PO-2 canonical requests bind each sliced operation and namespace',
-             'qualifiers.extend_from_slice(&namespace.0);', 'qualifiers.extend_from_slice(&[0; 32]);'),
-        ):
-            self.check_rejected_replacements('sliced-places', law, original, (mutant,))
-
-    def test_colocation_adopts_flushed_roots_mutants(self):
-        shell = 'colocation-adopts-flushed-roots'
-        self.check_rejected_replacements(shell, 'R5.5 giver shares exactly tile the pending Place',
-            'if self.catalog().pending_merges().get(&place) != Some(&moved) {',
-            ('if moved.is_empty() {',))
-        self.check_rejected_replacements(shell, 'R5.5 one composition installs every giver share',
-            'for (giver, cells) in givers {',
-            ('for (giver, cells) in givers.iter().take(1) {',))
-
-        self.check_rejected_replacements(shell, 'R5.5 the placement fold checks each exact predecessor share',
-            'owners.get(&giver.shard) != Some(&mask(&giver.places))',
-            ('!owners.contains_key(&giver.shard)',))
-        self.check_rejected_replacements(shell, 'R5.5 the flushed Place survives a checkpoint until its adoption',
-            'if !flushed_places.is_empty() {', ('if false {',))
-        self.check_rejected_replacements(shell, 'R5.5 Home replay folds roots without replaying a giver tail',
-            'let composed = self.transactions.head().adopt_flushed_roots(',
-            ('let composed = self.transactions.head().replay_giver_tails(',))
-
-        self.check_rejected_replacements(shell, 'R5.5 Home takes the Place only after the drain and durable roots',
-            '|| (giver.shard != ShardId::HOME && !state.root_covers(giver.shard, through))', ('',))
-        self.check_rejected_replacements(shell, 'R5.5 one Adopted carries all givers',
-            'let record = Record::Shard(ShardRecord::AdoptedRoots { place: place.0, givers });',
-            ('for giver in givers { self.submit_adoption(Record::Shard(ShardRecord::AdoptedRoots { place: place.0, givers: vec![giver] }), Some(place)).await?; }',))
-        self.check_rejected_replacements(shell, 'R5.5 the durable listing precedes the closing Place',
-            'let home_root = self.publish().await?;', ('let home_root = self.planned_root()?;',))
-
-        self.check_rejected_replacements(shell, 'R5.5 the live receiver takes whole tenure shares at the Place',
-            'filter(|span| cells.meets(&span.range.in_place(key.prefix)))',
-            ('filter(|_| false)',))
-        self.check_rejected_replacements(shell, 'R5.5 the live receiver installs the recorded tenancy without reissuing tenure',
-            'let carried = composed.meta.with_flushed_tenancy_shares(place, &moved, &tenancies)?;',
-            ('let carried = composed.meta.as_ref().clone();',))
-
-        self.check_rejected_replacements(shell, 'R5.5 a root before Adopted cannot release a closing Place',
-            '|| (!progress.flushed_handoffs.contains(place) && progress.rooted > *place)',
-            ('|| progress.rooted > *place',))
-        self.check_rejected_replacements(shell, 'R5.5 a restarted writer restores its pending handoff barrier',
-            'progress.flushed_handoff_pending(place);',
-            ('progress.handoff_pending(place);',))
-
-    def test_tenancy_single_log_reader_mutants(self):
-        shell = 'tenancy-single-log'
-        for law, original, mutants in (
-            ('SP7-N1 uses frame header version ten and assigns one coordinate tag',
-             'const HEADER_VERSION: u8 = 10;', ('const HEADER_VERSION: u8 = 9;',)),
-            ('SP7-N1 refuses placed, foreign and empty commitments',
-             '!placed && stream == FrameStream::Home && (1..=MAX_LEAVES).contains(&self.tree.size)',
-             ('stream == FrameStream::Home && (1..=MAX_LEAVES).contains(&self.tree.size)',
-              '!placed && stream == FrameStream::Home && self.tree.size <= MAX_LEAVES')),
-            ('SP7-N1 opens root and marker inside the authenticated header',
-             'let incarnation_marker = Version(u64::from_be_bytes(take(&mut bytes)?));',
-             ('let incarnation_marker = Version(0);',)),
-            ('SP7′ verifies both modes with the signed tree and incarnation',
-             'proof, commitment.map(|commitment| commitment.tree), &[SINGLE_LOG_TILE]',
-             ('proof, None, &[SINGLE_LOG_TILE]', 'proof, previous_tree, &[SINGLE_LOG_TILE]')),
-            ('SP7′ uses the frame marker when deciding whether a span is seated',
-             'let marker = commitment.map_or(0, |commitment| commitment.incarnation_marker.0);',
-             ('let marker = 0;',)),
-            ('SP7′ verifies the unplaced frame and known placement bound before opening the tree',
-             'state.require_single_log(v)?;\n    let opened = open_single_log(frame, database, v)?;',
-             ('let opened = open_single_log(frame, database, v)?;',)),
-        ):
-            self.check_rejected_replacements(shell, law, original, mutants)
-
-    def test_tenancy_single_log_writer_mutants(self):
-        shell = 'tenancy-single-log'
-        for law, original, mutants in (
-            ('SP7-N1 the writer omits placed and empty commitments',
-             'tenancy.filter(|commitment| !placed && commitment.tree.size != 0)',
-             ('tenancy.filter(|commitment| commitment.tree.size != 0)',
-              'tenancy.filter(|_| !placed)')),
-            ('SP7-N1 Home samples each frame once before retrying and only before Place',
-             'self.stage_single_log_tenancy(start, &mut frames)?;\n        loop {',
-             ('loop {\n            self.stage_single_log_tenancy(start, &mut frames)?;',)),
-            ('SP7-N1 Home samples the resulting edition and new restore marker',
-             'meta = meta.fold_home_tenancy_at(at, marker, &edits)?;',
-             ('let _ = (at, marker, edits);',)),
-            ('SP7-N1 Home samples the resulting edition and new restore marker',
-             'marker = version;',
-             ('let _ = version;',)),
-            ('SP7-N1 the encoder gives normal and restored frames the selected commitment',
-             'control: control_of(&entry.record),\n            tenancy,',
-             ('control: control_of(&entry.record),\n            tenancy: None,',)),
-        ):
-            self.check_rejected_replacements(shell, law, original, mutants)
-
-    def test_read_tenancy_mutants(self):
-        shell = 'tenancy-single-log'
-        for law, original, mutants in (
-            ('SP7-N1 serves only the signed retained edition and marker',
-             'if root.size == 0 && commitment.is_none() {',
-             ('if commitment.is_none() {', 'if root.size == 0 {')),
-            ('SP7-N1 serves only the signed retained edition and marker',
-             'commitment.tree != root || commitment.incarnation_marker.0 != home.meta.incarnation_at(version.0)',
-             ('commitment.tree != previous_root', 'commitment.tree != root', 'false')),
-            ('SP7′ ReadTenancy judges both evidence carriers and matches the planned spans',
-             'if verified.tenancy.len() != count {', ('if false {',)),
-            ('SP7′ a terminal tenancy page proves the remaining window and matches its projection',
-             'None => query.window,', ('None => last_seat_window,',)),
-        ):
-            self.check_rejected_replacements(shell, law, original, mutants)
-
-    def test_tenancy_colocation_mutants(self):
-        shell = 'tenancy-colocation'
-        for law, original, mutant in (
-            ('R5.3 SP4″ Home issues the Place after the ordinary ordered drain',
-             'arm.close_colocation(&movement, givers).await?;', 'drop(givers);'),
-            ('R5.3 SP4″ the closing plan retains the predecessor giver partitions',
-             'let givers = meta.shard_placement().partition_cells_at(&moved, at.0)?;',
-             'let givers = BTreeMap::new();'),
-            ('R5.3 SP4″ partition every moved run at the predecessor',
-             'let (ranges, _) = self.maps_at(at)?;\n        let mut parts = BTreeMap::<ShardId, Vec<CellRange>>::new();',
-             'let (ranges, _) = self.maps_at(self.version())?;\n        let mut parts = BTreeMap::<ShardId, Vec<CellRange>>::new();'),
-            ('R5.3 SP4″ a single-giver copy cannot acknowledge a mixed handoff',
-             'if givers.len() > 1 {', 'if givers.is_empty() {'),
-            ('R5.3 SP4″ target the owner with most cells and break ties by shard id',
-             '(Reverse(*count), *shard)', '(*count, *shard)'),
-            ('R5.3 SP4″ move only the unowned part of the complete overlap component',
-             'let hulls = components(spans);', 'let hulls = spans;'),
-            ('R5.3 SP4″ every family participates only through its currently seated spans',
-             '.filter(|span| span.is_seated(incarnation))', '.filter(|_| true)'),
-            ('R5.3 SP4″ co-location rechecks the component after the drain',
-             'if let Some(movement) = colocation {\n                    state.require_current_colocation(movement)?;\n                }', ''),
-        ):
-            self.check_rejected_replacements(shell, law, original, (mutant,))
-        self.check_forbidden_replacements(
-            shell, 'R5.3 SP4″ intentions are derived from the fold and never persisted',
-            'pass.moves.push(ColocationMove { hull, receiver, epoch, places, givers });',
-            ('persist_colocation_intent(meta, hull, receiver)?;\n        pass.moves.push(ColocationMove { hull, receiver, epoch, places, givers });',),
-        )
-
-    def test_tenancy_family_scope_mutants(self):
-        for law, original in (
-            ('R5.2 SL2′ binds family identity to group, namespace and family', 'digest.update(namespace);'),
-            ('R5.2 SL2′ binds the v2 prefix to the namespace', 'context.update(namespace);'),
-        ):
-            self.check_rejected_replacements('tenancy-family-scope', law, original, ('',))
-        for law, original, mutant in (
-            ('R5.2 SP7″ the verifier orders by family then cell',
-             '(left_key, left.cells.start) >= (right_key, right.cells.start)',
-             'left.cells.start >= right.cells.start'),
-            ('R5.2 SP7″ only spans of the requested family key are returned',
-             'proof.leaves.iter().filter(|span| span.family_key() == key)', 'proof.leaves.iter()'),
-            ('R5.2 SP7″ overlap is rejected only within a family key',
-             'left_key == right_key && left.cells.end_wide()', 'left.cells.end_wide()'),
-            ('R5.2 archive seat matching includes the expected family',
-             'leaf.family == expected.family && leaf.cells.covers(window)', 'leaf.cells.covers(window)'),
-            ('R5.2 owner tenure decodes and echoes the requested family',
-             'let family = FamilyId(wire.family.as_ref().try_into().map_err(|_| invalid())?);',
-             'let family = FamilyId([0; 32]);'),
-            ('R5.3 SP4′ placement checks seated spans of every family at the prefix',
-             'let inside_seat = meta.tenancies_at(prefix, cut)',
-             'let inside_seat = meta.tenancies_at(prefix, cut).take(1)'),
-            ('R5.2 SP2″ the register is keyed by FamilyKey',
-             'editions: BTreeMap<FamilyKey, Arc<FamilyHistory>>,',
-             'editions: BTreeMap<[u8; 4], Arc<FamilyHistory>>,'),
-            ('R5.2 SP9‴ the authorized namespace supplies the CAS key',
-             'family: FamilyId::derive(group, &namespace.0, family),',
-             'family: requested_family,'),
-            ('R5.2 PO-2 replay requires the family digest and canonical key order',
-             'family: FamilyId(fixed(change.family)?)',
-             'family: FamilyId([0; 32])'),
-        ):
-            self.check_rejected_replacements('tenancy-family-scope', law, original, (mutant,))
-
     def test_r106_bulk_closure_mutants(self):
         for shell, law, original, mutant in (
             ('bulk-mask-before-unfence', 'BK1 publish every digest page before the mark that admits it',
@@ -967,8 +787,8 @@ class ShellTests(unittest.TestCase):
     def test_r103_placed_owner_edep_mutants(self):
         for shell, law, original, mutant in (
             ('edep-carried-on-place', 'R103 the receiver joins the giver register as of the handoff version',
-             'let mut stamps = givers.into_iter().filter_map(|giver| giver.edep_cover_at(place));',
-             'let mut stamps = givers.into_iter().filter_map(|giver| giver.edep_cover_at(Version(u64::MAX)));'),
+             'let Some(carried) = giver.edep_cover_at(place) else { return Ok(self.clone()); };',
+             'let Some(carried) = giver.edep_cover_at(Version(u64::MAX)) else { return Ok(self.clone()); };'),
             ('edep-carried-on-place', 'R103 a carried dependency requires the pre-Adopted carry publication',
              'Ok(cover || carried || clearance || staged)',
              'Ok(carried || clearance || staged)'),
@@ -980,9 +800,9 @@ class ShellTests(unittest.TestCase):
             ('scan-page-window-proof', 'R105 the prover opens only the leaves between the completed window boundaries',
              'let placement = PlacementProof { proof: opening.prove_placement(first, run.len())?, leaves: run.to_vec() };',
              'let placement = PlacementProof { proof: opening.prove_placement(0, opening.placement.len())?, leaves: opening.placement.clone() };'),
-            ('certificate-reuse-across-leaf', 'R105 stream delivery resets certificate evidence when a placement or tenancy boundary lands',
-             'if page.placement_boundary || page.tenancy_boundary {\n        pages.at_boundary();\n        return Ok(());',
-             'if page.placement_boundary || page.tenancy_boundary {\n        return Ok(());'),
+            ('certificate-reuse-across-leaf', 'R105 stream delivery resets certificate evidence when a placement boundary lands',
+             'if page.placement_boundary {\n        pages.at_boundary();\n        return Ok(());',
+             'if page.placement_boundary {\n        return Ok(());'),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
@@ -2749,12 +2569,12 @@ class ShellTests(unittest.TestCase):
             ("a due fired by a suspended write's armed deadline obeys the same coordinate window (R78)",
              "if !scope.admits_coordinate(coordinate) { return Ok(false); }",
              ("if false { return Ok(false); }",)),
-            ("a pending sliced due shares its declared cell with deadline owner routing (M13)",
-             "if let Some(cell) = rtdb_tx::typed::placer::sliced_cell(head.state(), table, row_key)? {",
-             ("if let Some(cell) = None {",)),
-            ("the owner's expiry sweep follows the sliced row cell (M13)",
-             "Ok(sliced_cell(head, table, row_key)?.unwrap_or_else(|| Locator::new(head, places).cell(table, row_key)))",
-             ("Ok(Locator::new(head, places).cell(table, row_key))",)),
+            ("a pending due shares its declared cell with deadline owner routing (M13)",
+             "head.row_iids(table).cell(&rtdb_value::id::EntityId::Binary(row_key.to_vec()), Some(&locality))",
+             ("head.row_iids(table).cell(&rtdb_value::id::EntityId::Binary(row_key.to_vec()), None)",)),
+            ("the owner's expiry sweep follows the declared row cell (M13)",
+             "Ok(Locator::new(head, places).cell(table, row_key))",
+             ("Ok(Cell::Home)",)),
             ("live deadline holders route the same declared cell as pending deadlines (M13)",
              "Some(head) => crate::owner::writer::row_cell(&head, table, row_key)?,",
              ("Some(_) => rtdb_value::cell::Cell::Home,",)),
@@ -6195,10 +6015,10 @@ class ShellTests(unittest.TestCase):
              "let point = database + (1 + 10) + (1 + 10) + (2 + 32);",
              ("let point = database + (1 + 10) + (1 + 10);",)),
             ("the continuing frame overhead is derived from the header's fields",
-             "const CONTINUING_FRAME_HEADER_MAX_BYTES: usize = (1 + 1 + 32) + 1 + 8 + 8 + (4 + 8 + 8) + 4 + TENANCY_BYTES + (1 + 32);",
-             ("const CONTINUING_FRAME_HEADER_MAX_BYTES: usize = (1 + 1 + 32) + 1 + 8 + 8 + (4 + 8 + 8) + 4;",)),
+             "const CONTINUING_FRAME_HEADER_MAX_BYTES: usize = (1 + 1 + 16 + 32) + 1 + 8 + 8 + (4 + 8 + 8) + 4 + (1 + 32);",
+             ("const CONTINUING_FRAME_HEADER_MAX_BYTES: usize = (1 + 1 + 16 + 32) + 1 + 8 + 8 + (4 + 8 + 8) + 4;",)),
             ("the genesis header overhead includes the coordinates and the canonical birth",
-             "+ 4 + TENANCY_BYTES + Birth::MAX_CANONICAL_BYTES;", ("+ 4;",)),
+             "+ 4 + Birth::MAX_CANONICAL_BYTES;", ("+ 4;",)),
             ("the universal header bound covers both header variants",
              "    GENESIS_FRAME_HEADER_MAX_BYTES\n} else {\n    CONTINUING_FRAME_HEADER_MAX_BYTES\n};",
              ("    CONTINUING_FRAME_HEADER_MAX_BYTES\n} else {\n    CONTINUING_FRAME_HEADER_MAX_BYTES\n};",)),
@@ -8360,7 +8180,7 @@ class ShellTests(unittest.TestCase):
              "if matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. }) || cross_shard",
              "if cross_shard"),
             ("another stream's frame, a split's Place or Adopted, a cross-shard record and each stage-2 record multiplex",
-             "ShardRecord::Adoption { .. }\n        | ShardRecord::FlushedPlace { .. } | ShardRecord::AdoptedRoots { .. })\n        || scope_control(record)",
+             "ShardRecord::Adoption { .. })\n        || scope_control(record)",
              "ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. })\n        || scope_control(record)"),
             ("a root of roots or an own stream opens a home replay multiplexed",
              "|| head.meta.shard_placement().own_streams().next().is_some() {", "{"),
@@ -10437,9 +10257,6 @@ class ShellTests(unittest.TestCase):
             ("an adopted place makes the receiver's calibration pass due: its generations moved with it",
              "self.calibration_due = true;\n        let mut globals = globals.into_iter().peekable();",
              ("let mut globals = globals.into_iter().peekable();",)),
-            ("a flushed adoption also makes the receiving owner's calibration pass due",
-             "self.note_adopted(place);\n        self.calibration_due = true;\n        self.reopen_row_expiry();",
-             ("self.note_adopted(place);\n        self.reopen_row_expiry();",)),
             ("a generation is calibrated only where the planner's owner test says its place is owned",
              "if !owns(&scope.table, &scope.place) { continue; }", ("",)),
             ("every shard writer that runs here, home's included, runs its own calibration pass",
@@ -11079,8 +10896,8 @@ class ShellTests(unittest.TestCase):
         for law, original, replacement in (
             (carry, "    pub(crate) async fn carry_slots(&self, giver: &dyn HomeLog, place: Version, places: &[PlaceRange]) -> Result<()> {\n        self.require_placed()?;\n",
              "    pub(crate) async fn carry_slots(&self, giver: &dyn HomeLog, place: Version, places: &[PlaceRange]) -> Result<()> {\n"),
-            (adopted, "async fn submit_adoption(&mut self, record: Record, adopt_place: Option<Version>) -> Result<Option<Bound>> {\n        self.require_placed()?;\n        self.arm_folded_scope_jobs().await?;\n        let floor = (self.clock)();",
-             "async fn submit_adoption(&mut self, record: Record, adopt_place: Option<Version>) -> Result<Option<Bound>> {\n        self.arm_folded_scope_jobs().await?;\n        let floor = (self.clock)();"),
+            (adopted, "async fn submit_adoption(&mut self, record: Record) -> Result<Option<Bound>> {\n        self.require_placed()?;\n        self.arm_folded_scope_jobs().await?;\n        let floor = (self.clock)();",
+             "async fn submit_adoption(&mut self, record: Record) -> Result<Option<Bound>> {\n        self.arm_folded_scope_jobs().await?;\n        let floor = (self.clock)();"),
             (readmit, "let Some(&at) = self.owed_compositions.get(&place) else { return Ok(()) };",
              "let at = self.owed_compositions.get(&place).copied().unwrap_or(place);"),
             (guard, body, "if true {"),
@@ -11520,8 +11337,8 @@ class ShellTests(unittest.TestCase):
             ("a part a split left whole at two owners is fixed until it settles (SHARD-v2 R37, R57 §7)",
              "if *shard != custodian && directory.held_part(meta.staging_root(), id, &key).await?.is_some() {", ("if false {",)),
             ("a staged edit's pages are published before the edit is ordered (SHARD-v2 R37)",
-             "                ground.pages.finish().await?;\n                if bindings.is_empty() && tenancy.is_none() {",
-             ("                if bindings.is_empty() && tenancy.is_none() {",)),
+             "                ground.pages.finish().await?;\n                if bindings.is_empty() {",
+             ("                if bindings.is_empty() {",)),
             ("a shard's staging edit installs only over the root it was built over (SHARD-v2 R37)",
              "if held != edit.predecessor {", ("if false {",)),
             ("a replay folds the staging edits of the shard's own stream (SHARD-v2 R37)",
@@ -12181,8 +11998,8 @@ class ShellTests(unittest.TestCase):
             ("hosted submit decodes the caller ticket and opaque standing once",
              "Ticket::new(database, ticket.sequence, lapse)", ("Ticket::new(database, ticket.sequence + 1, lapse)",)),
             ("the database adapter passes the turn to the writer",
-             "self.writes.adapter_submit_with_fences(epoch, principal, submit, seal, grant, visibility, turn, work, speculation, fences, tenancy_claims, edep_cover, descendant_reader).await?",
-             ("self.writes.adapter_submit_with_fences(epoch, principal, submit, seal, grant, visibility, Default::default(), work, speculation, fences, tenancy_claims, edep_cover, descendant_reader).await?",
+             "self.writes.adapter_submit_with_fences(epoch, principal, submit, seal, grant, visibility, turn, work, speculation, fences, edep_cover, descendant_reader).await?",
+             ("self.writes.adapter_submit_with_fences(epoch, principal, submit, seal, grant, visibility, Default::default(), work, speculation, fences, edep_cover, descendant_reader).await?",
               "self.writes.adapter_submit(epoch, principal, submit, seal, grant, visibility).await?")),
             ("every owner's decision that carries a turn is ordered by home's one reservation sequence (SHARD-v2 R40)",
              "Ok(TurnOrder { turn: check.turn, defer: check.defer(changes, delta) })",
@@ -12993,16 +12810,14 @@ class ShellTests(unittest.TestCase):
         shell = "one-placer"
         for law, original, mutants in (
             ("a typed row's cell is its place and its coordinate, from the one placer (SHARD-v2 R57 §1)",
-             "Place::At(_) => Cell::in_place(place, coordinate_of(keys, table, key, false).expect(\"ordinary keys always have a digest coordinate\")),",
-             ("Place::At(_) => Cell::in_place(place, 0),", "Place::At(_) => Cell::in_place(place, coordinate_of(keys, table, b\"\")),")),
+             "Place::At(_) => Cell::in_place(place, keys.row_coordinate(table, key)),",
+             ("Place::At(_) => Cell::in_place(place, 0),", "Place::At(_) => Cell::in_place(place, keys.row_coordinate(table, b\"\")),")),
             ("a row's coordinate is the first four bytes of its keyed digest, which a placed iid carries at iid[4..8]",
              'u32::from_be_bytes(digest[..4].try_into().expect("a row digest contains four bytes"))',
              ('u32::from_be_bytes(digest[4..8].try_into().expect("a row digest contains four bytes"))',
               "u32::from_be_bytes([digest[3], digest[2], digest[1], digest[0]])")),
             ("a row's coordinate is the first four bytes of its keyed digest, which a placed iid carries at iid[4..8]",
              "self.derive_digest(Self::IID_DOMAIN, table, tag, payload)", ("[0; 32]",)),
-            ("the typed placer uses the shared lineage row coordinate",
-             "keys.row_coordinate(table, key)", ("0",)),
             ("the lineage row coordinate and stored iid use the same derived key",
              "self.0.ids.iid.row_coordinate(table, key)", ("0",)),
             ("the locator's cell is the placer's cell of the place it locates",
@@ -13011,9 +12826,6 @@ class ShellTests(unittest.TestCase):
             ("a declared row's cell is the placer's cell of its declared place",
              "Some((name, _)) => cell_in(snapshot.lineage_keys(), table, declared_place(head, table, name), key),",
              ("Some((name, _)) => cell_in(snapshot.lineage_keys(), table, Place::Home, key),",)),
-            ("a declared row's cell is the placer's cell of its declared place",
-             "cell_for_key(snapshot.lineage_keys(), snapshot.placement(table), Some(namespace), table, key)",
-             ("cell_for_key(snapshot.lineage_keys(), snapshot.placement(table), None, table, key)",)),
             ("a derived row's iid is its base row's first eight iid bytes then eight bytes of its own digest, so its cell is its base row's",
              "bytes[..8].copy_from_slice(&base.0[..8]);\n        bytes[8..].copy_from_slice(&digest[..8]);",
              ("bytes[..8].copy_from_slice(&digest[..8]);\n        bytes[8..].copy_from_slice(&base.0[..8]);",
@@ -13025,10 +12837,8 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_forbidden_replacements(
             shell, "the coordinate of a row is derived in the one placer alone: no other site hashes a cell of its own",
-            "match cell_for_key(keys, &class(&table), namespace(&table), &table.table_ref(), &key) {",
-            ("let located = family_place(keys, &class(&table), namespace(&table), place);\n"
-             "                match Ok::<_, rtdb_value::error::Anomaly>(Cell::in_place(located, "
-             "super::placer::coordinate_of(keys, &table.table_ref(), &key, false).unwrap())) {",))
+            "reach.cells.insert(cell_for_key(keys, &class(&table), &table.table_ref(), &key));",
+            ("reach.cells.insert(Cell::in_place(place_in(keys, &class(&table), place), keys.row_coordinate(&table.table_ref(), &key)));",))
 
     def test_a_shard_s_writer_seat_is_recorded_in_the_same_record_as_its_place(self):
         shell = "shard-seat"
@@ -13630,10 +13440,8 @@ class ShellTests(unittest.TestCase):
              'let row = |_: [u8; 16]| true;'),
             (law11, 'Effect::CountGroup { .. } | Effect::FamilyErase { .. } => owns.cell(RowCell::Home),',
              'Effect::CountGroup { .. } | Effect::FamilyErase { .. } => true,'),
-            (law12, 'owns.cell(row_cell(keys, table, &class, &id, Some(cells))?)',
+            (law12, 'owns.cell(row_cell(keys, table, &class(table), &id, Some(cells))?)',
              'true'),
-            (law12, 'owns.cell(RowCell::At(iid.cell()))\n                    } else {',
-             'true\n                    } else {'),
             (law13, 'owns.cell(row_cell(keys, table, &class(table), id, None)?)',
              'true'),
             (law14, 'declared.insert(table.clone(), placement.clone());',
@@ -13703,7 +13511,6 @@ class ShellTests(unittest.TestCase):
              'let _ = changed;\n'),
             (law5, 'index.owner_counters.rewind(rtdb_value::coord::Version(restore.position));\n', ''),
             (law5, 'index.row_addresses.rewind(rtdb_value::coord::Version(restore.position));\n', ''),
-            (law5, 'index.tenancy.rewind(rtdb_value::coord::Version(restore.position));\n', ''),
             (law6, '.filter(|defined| defined.basis.position() <= cap)',
              ''),
             (law7, '|| (cap, position) >= (head.system_time, head.basis.position())',
@@ -14302,10 +14109,10 @@ class ShellTests(unittest.TestCase):
             ("the shares partition the decision's effects by owner, the coordinator always keeps one, and a share outside the participants is a miss",
              "if !participants.contains(&shard) {", "if false {"),
             ("the shares partition the decision's effects by owner, the coordinator always keeps one, and a share outside the participants is a miss",
-             "|| edits.is_some() || share.effects()", "|| share.effects()"),
+             "|| share.effects()", "|| false && share.effects()"),
             ("the shares partition the decision's effects by owner, the coordinator always keeps one, and a share outside the participants is a miss",
-             "shares.push((shard, share.with_owner_tenancy(edits).retain_owner_counter_edit(shard)));",
-             "shares.push((shard, share.retain_owner_counter_edit(shard)));"),
+             "shares.push((shard, share.retain_owner_counter_edit(shard)));",
+             "shares.push((shard, share));"),
             (outcome, "(Ok(()), Ok(())) => (XactOutcome::Commit,", "(Ok(()), _) => (XactOutcome::Commit,"),
             (outcome, "Ok(Decided::Writes { shares, receipt }) => match (answered, timed) {",
              "Ok(Decided::Writes { shares, receipt }) => match (Ok::<(), Anomaly>(()), timed) {"),
@@ -15151,8 +14958,6 @@ class ShellTests(unittest.TestCase):
              "Ok(Decision::Answer(receipt)) => {\n                    released.push(grant.version);",
              "Ok(Decision::Answer(receipt)) => {"),
             ("a possibly-landed home global keeps its version gating until recovery",
-             "|| super::resume::has_home_tenancy_edits(record, sections)", ""),
-            ("a possibly-landed home global keeps its version gating until recovery",
              "resumed |= state.settle_begun([*version]);", "resumed |= state.settle_home([*version]);"),
             ("a possibly-landed home global keeps its version gating until recovery",
              "state.lost_globals.insert(*version, LostGlobal { after, placed_tables: placed_tables.clone() });\n                                lost = true;",
@@ -15250,11 +15055,11 @@ class ShellTests(unittest.TestCase):
             ("a tail holding a transaction at or below the head is refused before anything is applied",
              "frame.version <= applied && holds_transaction(&frame.sections)", "false"),
             ("Adopted is appended once per Place",
-             "        if self.adopted(place) {\n            return Ok(None);\n        }\n        let record = Record::Shard(ShardRecord::Adopted { place: place.0, from, root, tail });",
-             "        let record = Record::Shard(ShardRecord::Adopted { place: place.0, from, root, tail });"),
+             "        if self.adopted(place) {\n            return Ok(None);\n        }\n        let giver_cover = merge.map(MergeRoot::final_cover).transpose()?.flatten();",
+             "        let giver_cover = merge.map(MergeRoot::final_cover).transpose()?.flatten();"),
             ("Adopted is appended once per Place",
-             "        if self.adopted(place) {\n            return Ok(None);\n        }\n        let record = Record::Shard(ShardRecord::Adopted { place: place.0, from, root, tail });",
-             "        let record = Record::Shard(ShardRecord::Adopted { place: place.0, from, root, tail });"),
+             "        if self.adopted(place) {\n            return Ok(None);\n        }\n        let giver_cover = merge.map(MergeRoot::final_cover).transpose()?.flatten();",
+             "        let giver_cover = merge.map(MergeRoot::final_cover).transpose()?.flatten();"),
             ("a shard ends only once it owns no place", " || !giver.places().is_empty()", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
@@ -15560,8 +15365,8 @@ class ShellTests(unittest.TestCase):
              "        self.publish().await"),
             (looked, "            .filter(|(shard, writer)| **shard == ShardId::HOME || !writer.places().is_empty())\n            .any(", "            .any("),
             ("a flush reads the ledgers before it flushes and cuts its roots again once overtaken",
-             "    core.resolve_family_before_flush().await?;\n    let staging = if colocating",
-             "    let staging = if colocating"),
+             "    core.resolve_family_before_flush().await?;\n    if let Some(root) = core.sharded_or_refuse()?.enforce_flush()",
+             "    if let Some(root) = core.sharded_or_refuse()?.enforce_flush()"),
             (again, "        core.erasure_work().refresh_ledgers_now().await?;\n        if !core.sharded_or_refuse()?.roots_overtaken() {",
              "        if !core.sharded_or_refuse()?.roots_overtaken() {"),
             ("today's drop attempts", "pub const DROP_ATTEMPTS: usize = 4;", "pub const DROP_ATTEMPTS: usize = 1;"),
@@ -15636,13 +15441,13 @@ class ShellTests(unittest.TestCase):
             ("key_placed notes nothing for a home row, refuses a delete by _id alone of a column-placed table and notes row_iid otherwise",
              "if cells.is_none() && !class.placed_by_id() {", "if false {"),
             ("staging writes puts and deletes by their _id and a placed delete at its iid",
-             "StoredOperation::Put(cells.clone())))?;", "StoredOperation::Delete))?;"),
+             "buffer.put(table.clone(), cells.clone(), *valid)?;", "buffer.delete(table.clone(), &EntityId::Null, *valid)?;"),
             ("staging writes puts and deletes by their _id and a placed delete at its iid",
-             "buffer.delete_iid(table, *iid, *valid)?;", "buffer.delete_iid(table, Iid::default(), *valid)?;"),
+             "buffer.delete_iid(table, *iid, *valid)?,", "buffer.delete_iid(table, Iid::default(), *valid)?,"),
             ("staging erases by _id at row_iid and an EraseIid at its iid",
              "buffer.erase_iid(table, *iid)?;", "buffer.erase_iid(table, Iid::default())?;"),
             ("staging erases by _id at row_iid and an EraseIid at its iid",
-             "Interval::ALL, StoredOperation::Erase))?;", "Interval::ALL, StoredOperation::Delete))?;"),
+             "buffer.erase(table.clone(), id)?;", "Interval::ALL, buffer.delete(table.clone(), &EntityId::Null, *valid)?;"),
             ("the TTL's trailing delete of a column-placed table is a DeletePlaced at the decision's entity_iid, else a Delete by _id",
              "None if by_column => Effect::DeletePlaced { table: table.clone(), id: id.clone(), iid: self.view.reads.entity_iid(table, &id)?, valid },",
              ""),
@@ -15689,8 +15494,8 @@ class ShellTests(unittest.TestCase):
              "Some(iid) => self.delete_at(table, row.id.clone(), iid, valid)?,",
              "Some(_) => self.write(table, row.id.clone(), valid, None)?,"),
             ("the buffer deletes a placed row at the iid it is given",
-             "self.append_to(table, StoredEvent { position: None, origin: None, commit_position: 0, key_check: None, entity_key: None, iid, system_from: self.tx_key.system_time, valid_time, operation: StoredOperation::Delete,",
-             "self.append_to(table, StoredEvent { position: None, origin: None, commit_position: 0, key_check: None, entity_key: None, iid: Iid::default(), system_from: self.tx_key.system_time, valid_time, operation: StoredOperation::Delete,"),
+             "self.append_to(table, StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from: self.tx_key.system_time, valid_time, operation: StoredOperation::Delete,",
+             "self.append_to(table, StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid::default(), system_from: self.tx_key.system_time, valid_time, operation: StoredOperation::Delete,"),
             ("a placed delete never masks",
              "Effect::Place { .. } | Effect::DeletePlaced { .. }\n        | Effect::CensusIndex { .. } => false,",
              "Effect::Place { .. }\n        | Effect::CensusIndex { .. } => false,\n        Effect::DeletePlaced { .. } => true,"),
@@ -15726,8 +15531,8 @@ class ShellTests(unittest.TestCase):
             ("an update names the places it reads and the place of the locality value it assigns",
              "places.insert(rows.place(&constant(expr, parameters)?));", "let _ = constant(expr, parameters)?;"),
             ("R87 X22 a cross-shard plan names the coordinator and every possible writer, with read-only owners classified as guards",
-             "if !tenancy && !claims_read_home && shards.iter().chain(&guards).all(|shard| *shard == self.shard) {",
-             "if !tenancy && !claims_read_home && shards.iter().chain(&guards).any(|shard| *shard == self.shard) {"),
+             "if shards.iter().chain(&guards).all(|shard| *shard == self.shard) {",
+             "if shards.iter().chain(&guards).any(|shard| *shard == self.shard) {"),
             ("R87 X22 a cross-shard plan names the coordinator and every possible writer, with read-only owners classified as guards",
              "shards.iter().chain(&guards).all(|shard| *shard == self.shard)",
              "shards.iter().all(|shard| *shard == self.shard)"),
@@ -16079,9 +15884,9 @@ class ShellTests(unittest.TestCase):
             ("a merge composes once: a composed one is the identity and an unpending one is refused (SHARD-v2 R60 P1 §3)",
              ".ok_or(CatalogRefusal(Decision::MergeNotPending(place)))?", ".unwrap_or_default()"),
             ("the composition moves the merge from pending to composed in the same fold (SHARD-v2 R60 P1 §3)",
-             "        next.root.merges.composed.insert(place, at);\n        Ok(next)\n    }\n\n    /// Atomically", "        Ok(next)\n    }\n\n    /// Atomically"),
+             "        next.root.merges.composed.insert(place, at);\n        Ok(next)\n    }\n\n    /// A birth", "        Ok(next)\n    }\n\n    /// Atomically"),
             ("the composition moves the merge from pending to composed in the same fold (SHARD-v2 R60 P1 §3)",
-             "        next.root.merges.pending.remove(&place);\n        next.root.merges.composed.insert(place, at);\n        Ok(next)\n    }\n\n    /// Atomically", "        next.root.merges.composed.insert(place, at);\n        Ok(next)\n    }\n\n    /// Atomically"),
+             "        next.root.merges.pending.remove(&place);\n        next.root.merges.composed.insert(place, at);\n        Ok(next)\n    }\n\n    /// A birth", "        next.root.merges.composed.insert(place, at);\n        Ok(next)\n    }\n\n    /// A birth"),
             ("the masked format is chosen exactly when the image holds a merge or a masked table, so N = 1 keeps its bytes (SHARD-v2 R60 P1 §8)",
              "format: if masked.is_some() { PAGE_FORMAT_MASKED } else { PAGE_FORMAT }", "format: PAGE_FORMAT"),
             ("a top page holding a mask or a merge is written in the masked format (SHARD-v2 R60 P1 §5)",
@@ -16101,7 +15906,7 @@ class ShellTests(unittest.TestCase):
              "        self.owed_compositions.remove(&place);\n        self.progress.note_adopted(place);\n",
              "        self.owed_compositions.remove(&place);\n"),
             ("a read of the cells a merge gives home waits for the merge's composition (SHARD-v2 R60 P1 M4)",
-             "(self.shard == ShardId::HOME || matches!(place, ShardRecord::FlushedPlace { .. })\n", "(false\n"),
+             "(self.shard == ShardId::HOME\n", "(false\n"),
             ("a merge composes from a listed root at or above the giver's last adopted Place, refused before its Place otherwise (SHARD-v2 R60 P1 M0)",
              "Some(root) if root.frontier.0 >= last_place => Ok(root),", "Some(root) => Ok(root),"),
             ("a masked file's index section answers only for its owned cells (SHARD-v2 R60 P1 §5)",
@@ -16711,7 +16516,6 @@ class ShellTests(unittest.TestCase):
         condition = (
             "|| ((manifest.is_some() || adapter.visibility.reader_scope_token().is_some() || !adapter.fences.is_empty()\n"
             "            || submit.names_external_escrow().is_some() || submit.binding_points().next().is_some() || adapter.edep_cover.is_some()\n"
-            "            || submit.declares_sliced_placement() || submit.tenancy_edits().next().is_some()\n"
             "            || submit.all_ops().any(|op| matches!(op, adapter::Mutation::AddOwnerCounter(_) | adapter::Mutation::SettleOwnerCounter(_))))\n"
             "            && crate::adapter::ordered_fingerprint(adapter, submit)\n"
             "                .map(|digest| adapter.visibility.bind_submit_fingerprint(digest)).ok().as_ref() != Some(&tx.fingerprint))"
@@ -17096,7 +16900,7 @@ class ShellTests(unittest.TestCase):
              "let anchor = UnitAnchorKey::of(&unit).map_err(|_| PartError::UnitIdTooShort)?;",
              "let anchor = UnitAnchorKey::of(b\"shared unit\").map_err(|_| PartError::UnitIdTooShort)?;"),
             ("Stage registrations are opaque digests at exact cells",
-             "let cell = crate::typed::placer::cell_for_key(keys, class, snapshot.tenancy_namespace(&table), &table, &key)", "let cell = crate::typed::placer::cell_for_key(keys, class, None, &table, &key)"),
+             "let cell = crate::typed::placer::cell_for_key(keys, class, &table, &key)", "let cell = rtdb_value::cell::Cell::Home"),
             ("Stage registers newly carried units in both arms and condition creates",
              "fn ops(&self) -> impl Iterator<Item = &Mutation> {\n        self.primary.iter().chain(&self.on_false)",
              "fn ops(&self) -> impl Iterator<Item = &Mutation> {\n        self.primary.iter()"),
@@ -17665,14 +17469,14 @@ class ShellTests(unittest.TestCase):
             ("attach", "                if let Err(error) = home.reconcile_adoptions().await {", "                if let Err(error) = Ok::<(), Anomaly>(()) {"),
             ("stage1_landed", "                home.adopted_places_landed(shard, vec![place]);", "            let _ = (shard, place);"),
             ("ships", "ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. })) {\n        return true;", "ShardRecord::Mark { .. })) {\n        return true;"),
-            ("replay_stage2", "matches!(record, ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. }\n        | ShardRecord::FlushedPlace { .. } | ShardRecord::AdoptedRoots { .. })", "matches!(record, ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. })"),
+            ("replay_stage2", "matches!(record, ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. })", "matches!(record, ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. })"),
             ("wire_tag", "#[prost(message, tag = \"58\")]\n    Adoption(shard::Adoption),", "#[prost(message, tag = \"57\")]\n    Adoption(shard::Adoption),"),
             ("snap", "if giver.moved_slots(&moved).await? == slots && giver.moved_expiries(&moved).await? == expiries\n                && giver.moved_reaction_lanes(&|address| moved.touches_reaction(address)).await? == lanes {", "if true {"),
             ("snap", "if giver.moved_slots(&moved).await? == slots && giver.moved_expiries(&moved).await? == expiries\n                && giver.moved_reaction_lanes(&|address| moved.touches_reaction(address)).await? == lanes {", "if giver.moved_slots(&moved).await? == slots {"),
             ("snap", "self.port.adopt_slots(&moved, slots.clone(), lanes.clone()).await?;", "self.port.adopt_slots(&moved, Default::default(), lanes.clone()).await?;"),
             ("note_writer", "        self.adopted.insert(place);\n        self.progress.note_adopted(place);\n", "        self.adopted.insert(place);\n"),
             ("note_writer", "        self.adopted.insert(place);\n        self.progress.note_adopted(place);\n", "        self.progress.note_adopted(place);\n"),
-            ("note_replay", "                self.note_adopted(Version(*place));\n                // The cells it holds changed: its expiry timer reads its index's minimum again (SHARD-v2 R69).\n                self.reopen_row_expiry();\n                if let AdoptedTail", "                self.adopted.insert(Version(*place));\n                // The cells it holds changed: its expiry timer reads its index's minimum again (SHARD-v2 R69).\n                self.reopen_row_expiry();\n                if let AdoptedTail"),
+            ("note_replay", "                self.fold_merge_cover(frame.version, giver_cover.as_ref())?;\n                self.note_adopted(Version(*place));\n                if *from != self.shard", "                self.fold_merge_cover(frame.version, giver_cover.as_ref())?;\n                self.adopted.insert(Version(*place));\n                if *from != self.shard"),
             ("remote", "progress.note_rooted(read.adoption.rooted);", ""),
             ("remote", "progress.note_adopted(*place);", ""),
             ("seated", "&& writer.note_listed_root(root, since)", "&& root.frontier > since"),
@@ -18518,10 +18322,6 @@ class ShellTests(unittest.TestCase):
             (f"a table's placement is part of its definition and never changes: a define that adds, changes or drops it is refused ({v})",
              'if self.place_by != current.place_by { return Err(format!("Table {table} cannot change how it is placed")); }',
              ("", 'if false { return Err(format!("Table {table} cannot change how it is placed")); }')),
-            ("a typed placement fixes the key place and carries a namespace only for member coordinates (custody tenancy §R4.1)",
-             ('pub struct PlaceBy {\n    #[serde(default, skip_serializing_if = "Option::is_none")]\n'
-              "    tenancy_namespace: Option<crate::fence::FenceNamespace>,\n}"),
-             ("pub struct PlaceBy {}", "pub struct PlaceBy { pub column: String }")),
             (f"a placed table declares the one catalog placement SQL PLACE BY declares, for itself and each index table ahead of their storage ({v})",
              "if def.place_by.is_some() || placed(&table) {", ("if placed(&table) {", "if def.place_by.is_some() && false {")),
             (f"a delete of a row of a placed table names its key's place as its locality value ({v})",
@@ -18534,13 +18334,13 @@ class ShellTests(unittest.TestCase):
             (f"a record declares only the placements its frame's defines declare ({v})",
              "|| tx.declared_placements().iter().any(|(table, class)| declared.get(table) != Some(class))", ("", "|| false")),
             (f"a decision prefetches a typed row at the iid of the place its key carries ({v})",
-             "let typed_point = |table: &TableRef, key: &[u8]| {\n        let placement = class(table);\n        if let Some(namespace) = meta.index().tenancy_namespace(table, meta.head().basis)\n            && let Ok((iid, _)) = crate::typed::placer::sliced_address(lineage_keys, &placement, namespace, table, key)\n        {\n            return ReadKey::Point { table: table.clone(), iid };\n        }\n        typed_point(lineage_keys, &placement, table, key)\n    };",
+             "let typed_point = |table: &TableRef, key: &[u8]| {\n        let placement = class(table);\n        typed_point(lineage_keys, &placement, table, key)\n    };",
              ("let typed_point = |table: &TableRef, key: &[u8]| point(lineage_keys, table, &entity_id(key));",)),
             (f"the one placer locates a logical place by the placement class of its table, as the lineage places a SQL locality value ({v})",
              "keys.place_of(class, &EntityId::Binary(name.to_vec()))", ("Place::Home", "keys.place_of(&PlacementClass::Home, &EntityId::Binary(name.to_vec()))")),
             (f"the declared placement of a table is read from the head's catalog ({v})",
-             "family_place(snapshot.lineage_keys(), snapshot.placement(table), snapshot.tenancy_namespace(table), name)",
-             ("family_place(snapshot.lineage_keys(), &PlacementClass::Home, None, name)",)),
+             "place_in(snapshot.lineage_keys(), snapshot.placement(table), name)",
+             ("place_in(snapshot.lineage_keys(), &PlacementClass::Home, name)",)),
             ("a SQL row's place key is empty at Home and otherwise the typed handle of the locality value its iid is keyed by (SHARD-v2 one SQL place key)",
              "locality_value(table, class, id, document)?.map_or_else(Vec::new, |locality| locality.handle_bytes())",
              ("locality_value(table, class, id, document)?.map_or_else(Vec::new, |_| Vec::new())",
@@ -18870,263 +18670,12 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
-    def test_tenancy_edits_are_lazy_and_replay_through_owner_shares_and_birth(self):
-        for law, original, mutant in (
-            ('PO-1 tenancy edit and snapshot families are lazy',
-             'inventory.add_lazy::<crate::history::TenancyEdits>()', 'inventory.add::<crate::history::TenancyEdits>()'),
-            ("PO-1 tenancy edits travel beside each owner share's transaction record",
-             'record.metadata.tenancy.take()', 'record.metadata.tenancy.clone()'),
-            ('PO-2 an independent tenancy edit refuses without the owning transaction',
-             'entry.section(TenancyEdits::NAME).is_some() && entry.section(TxBatch::NAME).is_none()', 'false'),
-            ('PO-3 a birth carrying tenancy repeats both lazy admissions',
-             'families.extend([TenancyEdits::NAME, TenancySnapshot::NAME]);', 'families.push(TenancySnapshot::NAME);'),
-            ('SP6′ a fork inherits only the tenancy of its cut',
-             'tenancy: tenancy.through(selected.basis.version()),', 'tenancy: tenancy.clone(),'),
-            ('SP6′ D prime rewinds tenancy at its preserved cut',
-             'next.index_mut().tenancy.rewind(rtdb_value::coord::Version(cut));', ''),
-        ):
-            self.check_rejected_replacements("tenancy", law, original, (mutant,))
-
-    def test_tenancy_mutation_reads_the_issuer_and_hashed_edit_before_activation(self):
-        for law, original, mutant in (
-            ("the seat edit operand hashes participant and decision bytes before retention",
-             "decision: digest(&wire.decision)", "decision: [0; 32]"),
-            ("the seat edit operand reuses the R84 issuer decoder",
-             "wire.issued_under.as_ref().map(|issuer| fences::issuer(Some(issuer))).transpose()?", "None"),
-            ("a tenancy edit is lowered as an ordered mutation",
-             "Some(Op::SetTenancy(wire)) => Ok(tx::Mutation::SetTenancy(typed_wire::tenancy::set_tenancy(wire)?)),",
-             "Some(Op::SetTenancy(_)) => Ok(ignored),"),
-            ("SP9″ the selected seat observes the ordered lineage and exact predecessor before recording",
-             "&current.current_lineage)", "&LineageStamp::default())"),
-            ("SP1′ a tenancy edit predicts its affected owners before the Xact grant",
-             "shards.extend(owners);", "shards.insert(ShardId::HOME);"),
-        ):
-            self.check_rejected_replacements("tenancy", law, original, (mutant,))
-
-    def test_tenancy_owner_judgement_cannot_invent_authority_or_skip_the_cas(self):
-        law = "the ordered seat edit reads the declared namespace and home stamp before an exact CAS"
-        for original, mutant in (
-            (".tenancy_namespace(&table, before)\n            .filter(|_| class.placed_by_key_place())",
-             ".namespace_from_principal(principal)\n            .filter(|_| class.placed_by_key_place())"),
-            (".authorize(principal, expected, issued_under, current)?;", ".authorize(namespace, expected, issued_under, current)?;"),
-            ("held.replace(&edit, version, incarnation, self.meta.limits().tenancy_spans_per_place)?;", "let _ = held;"),
-        ):
-            self.check_rejected_replacements("tenancy", law, original, (mutant,))
-
-    def test_tenancy_binds_the_cell_issuance_and_claim_family(self):
-        for law, original, mutant in (
-            ('SP9″ compares the issuer with the linearizable cell stamp before P1',
-             'current.admit_issuer(issued_under).map_err(TenancyRefusal::Authority)?;', 'let _ = current;'),
-            ('SP9″ a cell observation admits only its complete issuer',
-             'if issuer != self.issuer {', 'if issuer.generation != self.issuer.generation {'),
-            ('SL2′ claims and covered rows share the declared family key',
-             'let key = self.tenancy_family(table, declared, family_of(place));', 'let key = self.tenancy_family(table, FenceNamespace([0; 32]), family_of(place));'),
-            ('SP5′ claim comparison uses the owner register at the predecessor',
-             'held.judge_claims(incarnation, &claims, writes)?;', 'held.judge_claims(incarnation, &[], writes)?;'),
-        ):
-            self.check_rejected_replacements("tenancy", law, original, (mutant,))
-
-    def test_coordinator_only_tenancy_frame(self):
-        self.check_rejected_replacements(
-            'tenancy', 'SP1′ a framed seat may name its coordinator alone',
-            'if !participants.contains(&coordinator) {\n            return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "A framed transaction names its coordinator"));',
-            ('if !participants.contains(&coordinator) || participants.len() < 2 {\n            return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "A framed transaction names its coordinator"));',),
-        )
-
-    def test_publication_tenancy_premises_mutants(self):
-        for law, original, mutant in (
-            ('SP5′ a staged publication keeps every decoded tenancy claim',
-             '.with_tenancy_claims(tenancy_claims)', '.with_tenancy_claims(vec![])'),
-            ('SP5′ Stage retains the claims and judges writes from both arms',
-             'part.tenancy_claims = claims;', 'part.tenancy_claims.clear();'),
-            ('SP5′ the Stage custodian judges at its ordered install',
-             'tenancy.judge(&head, before)?;', 'tenancy.judge(&head, head.cut().basis)?;'),
-            ('SP5′ a remote coordinator opens the complete Home edition at its predecessor',
-             'let (home, before) = peers.state_at(ShardId::HOME, &buffers).await?;',
-             'let (home, before) = peers.state_at(self.shard, &buffers).await?;'),
-            ('SP5′ Publish rejudges the claims over the actual arm writes',
-              'tenancy_head.judge_tenancy_claims_at(tenancy_at, &adapter.tenancy_claims,\n                    rows.iter()',
-             'tenancy_head.judge_tenancy_claims_at(tenancy_at, &[],\n                    rows.iter()'),
-        ):
-            self.check_rejected_replacements('tenancy', law, original, (mutant,))
-
-    def test_tenancy_decisions_bind_spans_claims_and_the_ordered_stamp_floor(self):
-        for law, original, mutants in (
-            ('SP1′ the seat change replaces the exact predecessor spans and takes its tenure from the commit',
-             'tenure: version, decision: edit.decision', ('tenure: version.saturating_add(1), decision: edit.decision',)),
-            ('SP2′ occupied spans remain disjoint, and the space cap counts seats only',
-             'next.0.len().saturating_add(edit.seats.len()) > span_limit', ('next.0.len() > span_limit',)),
-            ('SP5′ checks exact live claims and coverage by any claim on every write',
-             'claims.iter().any(|claim| claim.range.contains(coordinate))', ('claims.first().is_some_and(|claim| claim.range.contains(coordinate))',)),
-            ("SP6′ a claim's span must match the database incarnation",
-             'self.seated_in == incarnation', ('self.seated_in.marker == incarnation.marker',)),
-            ('SP9″ the declared namespace and supplied incarnation precede an ordered P1 check',
-             'self.fences.authority(self.namespace).is_some_and(|floor| floor.admit_floor(issued_under).is_err())', ('false',)),
-        ):
-            self.check_rejected_replacements("tenancy", law, original, mutants)
-
-    def test_sliced_key_check_uses_retained_events_including_tombstones(self):
-        for law, original, mutant in (
-            ('SL3 the ordered lookup reads retained tombstones before visibility masking',
-             'if self.admits(&event) {\n                note_key_check(&mut latest, event.header(), event.key_check)?;', 'if self.admits(&event) && matches!(event.operation, StoredOperation::Put(_)) {\n                note_key_check(&mut latest, event.header(), event.key_check)?;'),
-            ('SL3 the retained check rejects a different digest and distinguishes an unchecked row from vacancy',
-             'Self::Checked(held) if held == proposed => Ok(()),', 'Self::Checked(_) => Ok(()),'),
-        ):
-            self.check_rejected_replacements("sliced-places", law, original, (mutant,))
-
-    def test_sliced_failures_keep_their_public_kinds(self):
-        for law, original, mutant in (
-            ("SL1 malformed member coordinates keep their public typed refusal",
-             "Reason::SliceCoordinateMalformed(Empty {}),", "Reason::InvalidRequest(Empty {}),"),
-            ("SL3 IID collisions keep their public typed refusal",
-             "Reason::IidCollision(Empty {}),", "Reason::Unavailable(Empty {}),"),
-        ):
-            self.check_rejected_replacements("sliced-places", law, original, (mutant,))
-
-    def test_sliced_writes_check_the_ordered_identity_and_replay_checked_deletes(self):
-        for law, original, mutant in (
-            ("SL3 a selected write checks both the retained and in-arm key identities",
-             "None => self.view.reads.retained_key_check(table, iid)?,", "None => RetainedKeyCheck::Vacant,"),
-            ("SL3 replay authenticates and preserves the key check on tombstones",
-             "buffer.append_to(table, checked_event(address, cut.system_time, *valid, StoredOperation::Delete))?;",
-             "buffer.delete_iid(table, *iid, *valid)?;"),
-            ("SL3 staged sliced events retain the digest remainder",
-             "key_check: Some(check), entity_key: None", "key_check: None, entity_key: None"),
-        ):
-            self.check_rejected_replacements("sliced-places", law, original, (mutant,))
-
-    def test_sliced_event_rebuilds_keep_key_checks(self):
-        for law, original, mutant in (
-            ('SL3 rebuilds every checked event with its original digest remainder',
-             'key_check: self.key_check(row)?.copied()', 'key_check: None'),
-            ('SL3 a flushed block declares its digest remainders',
-             'if include_key_checks { fields.push(Arc::new(rtdb_format::event::key_check_field())); }', ''),
-            ('SL3 compaction declares digest remainders in its spill and final layout',
-             'if self.include_key_checks { fields.push(Arc::new(key_check_field())); }', ''),
-        ):
-            self.check_rejected_replacements("sliced-places", law, original, (mutant,))
-
-    def test_tenancy_owner_completeness_requires_the_certified_clipped_seat(self):
-        for law, original, mutants in (
-            ("SP8′ an owner page echoes the requested tenure and is judged from its nested certificate",
-             "complete.tenancy.as_ref() != tenancy", ("false",)),
-            ("SP8′ the shared verifier checks the seat before returning owner progress",
-             "!tenancy_covers_owner(&tenancy, *expected, window, *owner, proof.at_v.row.epoch)", ("false",)),
-            ("SP8′ step 3′ must prove one seated span across the whole clipped window at the certified owner and epoch",
-             "owned.shard == owner && owned.epoch == epoch && owned.cells == [*window]",
-             ("owned.cells == [*window]", "owned.shard == owner && owned.epoch == epoch",)),
-            ("SP8′ step 3′ must prove one seated span across the whole clipped window at the certified owner and epoch",
-             "seat.seated && seat.span.family == expected.family", ("seat.span.family == expected.family", "seat.seated",)),
-            ("SP8′ archive certificates open tenancy for a requested owner seat",
-             "if let Some(family) = kind.tenancy_family()",
-             ("if let ReadKind::Tenancy { family } = kind",)),
-            ("SP8′ the archive clips the page before a relevant tenure boundary",
-             "next.map(|leaf| Version(leaf.version))", ("None",)),
-            ("SP8′ the boundary authenticates an intersecting edit at its own version",
-             "!matches!(e_v.kind, TrailKind::Tenancy { .. }) || !affects_selection(&e_v, &selection.windows)",
-             ("!affects_selection(&e_v, &selection.windows)", "!matches!(e_v.kind, TrailKind::Tenancy { .. })")),
-            ("SP8′ the normal archive route opens the requested tenancy",
-             "archive.certify(after, target, &selection, owner.hint, owner.tenancy, false)", ("archive.certify(after, target, &selection, owner.hint, None, false)",)),
-            ("SP8′ a wire page only echoes tenancy beside its proof",
-             "progress.tenancy.is_none() || progress.certificate.as_ref().is_some_and(|proof| proof.tenancy.is_some())",
-             ("true",)),
-            ("SP8′ a wire boundary carries no owner progress",
-             "&& page.owner_complete_through.is_none()", ("",)),
-        ):
-            self.check_rejected_replacements("tenancy-completeness", law, original, mutants)
-
-    def test_tenancy_proof_builder_opens_the_retained_edition_and_its_neighbours(self):
-        for law, original, mutant in (
-            ("step 3′ the proof builder opens vacant neighbours against the committed root",
-             "partition_point(|leaf| (leaf.family_key(), leaf.cells.end_wide()) <= (key, u128::from(hull.start)))\n        .saturating_sub(1)",
-             "partition_point(|leaf| (leaf.family_key(), leaf.cells.end_wide()) <= (key, u128::from(hull.start)))"),
-            ("step 3′ the proof builder opens vacant neighbours against the committed root",
-             "proof.verifies(&hashes, &root).then", "true.then"),
-            ("step 3′ the proof builder uses the retained edition at the requested version",
-             "home.ok_or_else(missing)?.meta.tenancy_leaves_at(version)?;",
-             "home.ok_or_else(missing)?.meta.tenancy_leaves_at(w)?;"),
-        ):
-            self.check_rejected_replacements("tenancy-trail", law, original, (mutant,))
-
-    def test_tenancy_trail_checks_roots_clips_proofs_and_keeps_unrelated_feeds_open(self):
-        for law, original, mutants in (
-            ('legacy trail bytes end before any tenancy root (SP7′)',
-             'if let Some(tenancy) = self.tenancy {\n            tenancy.encode_into(&mut bytes);', ('if let Some(tenancy) = Some(self.tenancy.unwrap_or_else(TreeRoot::empty)) {\n            tenancy.encode_into(&mut bytes);',)),
-            ('kind 7 opens the changed hull only after its committed tenancy root (SP7′)',
-             '57 if tag == 7 => Some(TreeRoot::take(&mut cursor)?),', ('40 if tag == 7 => Some(TreeRoot::take(&mut cursor)?),',)),
-            ('step 3′ authenticates the tenancy run and vacant neighbours',
-             'proof.proof.first != 0 && (first.family_key(), first.cells.start) > (key, hull.start)', ('false',)),
-            ('step 3′ tiles the clipped span with authenticated owner epochs',
-             'CellRange::tiles(&tiled, &clipped).ok()?;', ('CellRange::tiles(&tiled, &span.cells).ok()?;',)),
-            ('step 3′ seats spans in the authenticated database and marker version (SP6′)',
-             'span.seated_database == database && span.seated_marker == marker', ('span.seated_marker == marker', 'span.seated_database == database && span.tenure > 0')),
-            ('step 5′ ignores a tenancy edit only outside every selected window',
-             'windows.iter().any(|window| changed.overlaps(window))', ('true', 'false')),
-            ('step 5′ opens a consecutive trail run covering the feed window',
-             'first.version > after && proof.proof.first != 0', ('false',)),
-        ):
-            self.check_rejected_replacements("tenancy-trail", law, original, mutants)
-
-    def test_tenancy_trail_is_folded_at_home_and_follows_the_retained_edition(self):
-        for law, original, mutant in (
-            ("SP7′ only home's transaction copy publishes an edit leaf",
-             "head.with_tenancy_edits(edits)?", "head.with_home_tenancy_edits(edits)?"),
-            ("SP7′ the leaf opens the new edition and its edit hull",
-             "self.rest.1.push_tenancy_trail(at.0, edits.changed_cells()?, root);", "let _ = root;"),
-            ("SP7′ later roster leaves carry the current optional tenancy root",
-             "self.push_trail_with_tenancy(kind, at, tenancy);", "self.push_trail_with_tenancy(kind, at, None);"),
-            ("SP7′ the first Place commits the previously folded tenancy",
-             "TrailKind::Place, version, Version(version))?;", "TrailKind::Place, version, Version(0))?;"),
-            ("SP7′ the restore leaf opens the rewound tenancy edition",
-             "TrailKind::Restored, at, rtdb_value::coord::Version(position))?;", "TrailKind::Restored, at, rtdb_value::coord::Version(at))?;"),
-            ("SP7′ Home opens only the committed share it owes at its decision version",
-             "map(|edits| (Version(at), edits))", "map(|edits| (version, edits))"),
-            ("SP7′ live Home folds the committed tenancy section",
-             "|(at, edits)| self.meta.fold_home_tenancy_at(at, self.fences.incarnation_marker(), &edits)",
-             "|(at, edits)| self.meta.fold_home_tenancy_at(version, self.fences.incarnation_marker(), &edits)"),
-            ("SP7′ resumed Home folds the committed tenancy section",
-             "meta = meta.fold_home_tenancy_at(at, marker, &edits)?;\n                    }\n                    fold_history_floor",
-             "let _ = (at, edits);\n                    }\n                    fold_history_floor"),
-            ("SP7′ a possibly landed tenancy copy bars Marks until read back",
-             "super::resume::has_home_tenancy_edits(record, sections)", "false"),
-        ):
-            self.check_rejected_replacements("tenancy-trail", law, original, (mutant,))
-
-    def test_placement_boundaries_respect_seated_tenancy(self):
-        for law, original, mutants in (
-            ("SP4′ Home judges the prospective boundary after draining before allocating a Place",
-             "require_tenancy_boundaries(&state.meta, state.sequencer.last(), &record)?;", ("",)),
-            ("SP4′ only the interior of a seated span restricts a changed owner boundary",
-             "span.range.start() < coordinate && span.is_seated(incarnation)",
-             ("true", "span.range.start() < coordinate", "span.is_seated(incarnation)")),
-            ("SP4′ only the interior of a seated span restricts a changed owner boundary",
-             "after(left) != after(right) && (before(left) != after(left) || before(right) != after(right))",
-             ("false", "before(left) != after(left) || before(right) != after(right)")),
-            ("SP4′ placement cuts keep their public typed refusal",
-             "Kind::Conflict(ConflictKind::TenancyCut) => Reason::TenancyCut(Empty {}),", ("",)),
-        ):
-            self.check_rejected_replacements("tenancy", law, original, mutants)
-
-    def test_tenancy_home_copy_debt_caps_the_mark(self):
-        """CR6′, rebound by R87 X.36: a pending Home copy caps the certified cut below its v instead of deferring the Mark."""
-        for law, original, mutants in (
-            ("CR6′ (rebound by R87 X.36) a pending Home copy, which may hold tenancy, caps the certifiable cut below its v in every database",
-             "                .filter(|_| debt.holder != ShardId::HOME);",
-             ("                ;",)),
-            ("CR6′ (rebound by R87 X.36) a pending Home copy, which may hold tenancy, caps the certifiable cut below its v in every database",
-             "None => Version(debt.v.0.saturating_sub(1)),",
-             ("None => debt.v,", "None => Version(u64::MAX),")),
-            ("CR6′ (rebound by R87 X.36) every Mark certifies only the capped cut",
-             "let w = self.mark_cut(top);", ("let w = top;",)),
-        ):
-            self.check_rejected_replacements("tenancy", law, original, mutants)
-
     def test_x19_reserved_slot_time_is_sealed_by_the_appender(self):
         """R87 X.19, XT-TIME: a timed Held or terminal is sealed at its slot's granted time, never untimed."""
         self.check_rejected_replacements(
             "multiplexed-replay", "home seals each frame under its writer epoch at the coordinates it placed the frame at",
-            "Some(time) => self.db_log.encode_timed_xact(at, frame.coordinates, &mut entry, time).await?,",
-            ("Some(_) => self.db_log.encode_placed(at, frame.coordinates, &mut entry, frame.tenancy).await?,",))
+            "(Some(time), _) => self.db_log.encode_timed_xact(at, frame.coordinates, &mut entry, time).await?,",
+            ("(Some(_), _) => self.db_log.encode_placed(at, frame.coordinates, &mut entry).await?,",))
         self.check_rejected_replacements(
             "shard-fence", "a refused batch answers its refusal and appends nothing of itself",
             "frame.hold_mask.clone(), frame.time));", ("frame.hold_mask.clone(), None));",))
@@ -19283,7 +18832,7 @@ class ShellTests(unittest.TestCase):
         """R87 X.36 and X.36.1: a Mark keeps its Control position and certifies only below every unfilled terminal slot."""
         shell = "mark-below-pending-terminal"
         cap = ("X.36 every holder whose terminal has not landed caps the certified cut one below its reserved terminal slot, "
-               "a live holder as a fenced one, and home or a holder of unknown slots below its v (CR6′)")
+               "including Home and fenced holders, and below v for a holder of unknown slots")
         for law, original, mutants in (
             # Mark at the fence end over an unfilled reserved slot.
             ("X.36.1 a Mark composes its record and fold at the capped cut, never below the durable one",
@@ -19295,6 +18844,10 @@ class ShellTests(unittest.TestCase):
              ("self.unsettled_holders().filter(|debt| self.open.get(&debt.v).is_some_and(|open| open.dead.contains(&debt.holder))).map(|debt| {",)),
             (cap, "Some(slots) => Version(slots.terminal_at.0.saturating_sub(1)),",
              ("Some(slots) => slots.terminal_at,",)),
+            (cap, "and_then(|open| open.holder_slots.get(&debt.holder));",
+             ("and_then(|open| open.holder_slots.get(&debt.holder)).filter(|_| debt.holder != ShardId::HOME);",)),
+            (cap, "None => Version(debt.v.0.saturating_sub(1)),",
+             ("None => debt.v,",)),
             # The verifier accepts v > w.
             ("X.36 the verifier asserts v ≤ fold.w",
              "if certificate.version != v || v > fold.w {", ("if certificate.version != v {",)),
@@ -19324,32 +18877,6 @@ class ShellTests(unittest.TestCase):
              "if marked >= through.min(self.lock().sequencer.last()) {", ("if true {",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
-
-    def test_scoped_tenancy_copies_follow_the_deciding_placement(self):
-        for law, original, mutants in (
-            ("SP1′ the scoped edit reaches its predecessor owners and Home receives the whole decision",
-             "copies.insert(ShardId::HOME, self.clone());", ("",)),
-            ("SP1′ the scoped edit reaches its predecessor owners and Home receives the whole decision",
-             "placement.owners_at(place, before.0)?", ("placement.owners(place)",)),
-            ("SP1′ an owner edits every old or new span meeting its cells",
-             ".filter(|old| meets(old.range))", (".filter(|_| false)",)),
-            ("SP1′ the scoped writer requires even metadata-only tenancy participants",
-             "|| edits.is_some() || share.effects()", ("|| share.effects()",)),
-            ("SP1′ the scoped writer requires even metadata-only tenancy participants",
-             "share.with_owner_tenancy(edits)", ("share",)),
-        ):
-            self.check_rejected_replacements("tenancy", law, original, mutants)
-
-    def test_tenancy_claim_readers_cannot_discard_claims(self):
-        for law, original, mutants in (
-            ("SP5′ claim framing charges and validates every claim",
-             "budget.operation(claim)?;\n        super::tenancy::claim(claim)?;", ("super::tenancy::claim(claim)?;",)),
-            ("SP5′ claim admission hashes the participant and checks the exact range and tenure",
-             "participant: participant(&wire.participant)?,", ("participant: [0; 32],",)),
-            ("SP5′ a publication part forwards its claims to admission",
-             "tenancy_claims: part.tenancy_claims,", ("tenancy_claims: Vec::new(),",)),
-        ):
-            self.check_rejected_replacements("tenancy", law, original, mutants)
 
     def test_a_cut_across_owners_carries_a_certificate_that_checks_the_mark_and_every_owner_s_seal(self):
         shell = "cut-certificate"
@@ -21980,8 +21507,8 @@ class ShellTests(unittest.TestCase):
             ("a lifecycle cut before the first Place is certified with Home's own frame at it, never R79 (SHARD decision 11.1)",
              "return Ok(CutOpening::SingleLog(Box::new(frame)));", ("",)),
             ("a single-log restore opening is accepted only below the authenticated first Place (SHARD decision 11.1)",
-             "state.history.require_single_log(cut.position).map_err(Invalid::anomaly)?;\n        if wire.tenancy.is_some() {",
-             ("if wire.tenancy.is_some() {",)),
+             "state.history.require_single_log(cut.position).map_err(Invalid::anomaly)?;\n        let frame = decode_single_log(wire, frame, state.frames)?;",
+             ("let frame = decode_single_log(wire, frame, state.frames)?;",)),
             ("a single-log restore opening is accepted only below the authenticated first Place (SHARD decision 11.1)",
              "|| cut.position != undone.after", ("",)),
             ("the restore's Mark binds the cap version and the marker's home log position before changing incarnation (R79 §6)",
@@ -22196,10 +21723,10 @@ class ShellTests(unittest.TestCase):
              ("&& entry.segment == frame.segment", "&& entry.genesis_digest == frame.genesis_digest")),
             ("no client watermark, floor or known loss rises before every check passed (R79 §3.3 step 6)",
              "    // 1. The judge.\n", ("    state.head_watermark = state.head_watermark.max(v);\n    // 1. The judge.\n",)),
-            ("a head read stays above the watermark and a feed crosses no affecting trail leaf (R79 step 5 and Custody tenancy §A.7)",
+            ("a head read stays above the watermark and a feed crosses no placement trail leaf (R79 step 5)",
              "ReadKind::Head if v < state.head_watermark => return Err(Invalid::Head),",
              ("ReadKind::Head if false => return Err(Invalid::Head),",)),
-            ("a head read stays above the watermark and a feed crosses no affecting trail leaf (R79 step 5 and Custody tenancy §A.7)",
+            ("a head read stays above the watermark and a feed crosses no placement trail leaf (R79 step 5)",
              "ReadKind::Feed { after } | ReadKind::PlacedOwnerPage { after, .. } =>\n            feed_entry(",
              ("ReadKind::Feed { after } =>\n            feed_entry(",)),
             ("single-log evidence is home's frame at v and never PLACED (CR5)",
@@ -22223,8 +21750,8 @@ class ShellTests(unittest.TestCase):
         """R79 §3.1 and §R6.2: PLACED starts at first Place on Home and covers every other stream."""
         for law, original, mutants in (
             ("PLACED marks Home from first Place and every other stream (R79 §3.1 and §R6.2)",
-             "let placed = coordinates.stream != FrameStream::Home || tenancy.is_none()",
-             ("let placed = tenancy.is_none()", "let placed = true")),
+             "let placed = self.placed() || matches!(entry.record, Record::Shard(ShardRecord::Place { .. }));",
+             ("let placed = self.placed();", "let placed = true;")),
             ("PLACED follows each Place in the group and the committed prefix (R79 §3.1 and §R6.2)",
              "let mut placed = self.db_log.placed();", ("let mut placed = false;",)),
             ("CONTROL appears only on Mark and Xact frames and commits to the record (R79 §3.1)",
@@ -22232,6 +21759,11 @@ class ShellTests(unittest.TestCase):
              ("&& true",)),
             ("a writer whose replay folded a Place seals every later home frame PLACED (R79 §3.1)",
              "self.db_log.mark_placed();", ("",)),
+            ("Home chooses each frame encoding against the first Place before any append or retry",
+             "frame.placement = FramePlacement::BeforeFirstPlace;", ("frame.placement = FramePlacement::Placed;",)),
+            ("Home chooses each frame encoding against the first Place before any append or retry",
+             "if matches!(frame.record, Record::Shard(ShardRecord::Place { .. })) {\n                    break;",
+             ("if matches!(frame.record, Record::Shard(ShardRecord::Place { .. })) {\n                    continue;",)),
         ):
             self.check_rejected_replacements("mark-fold-header", law, original, mutants)
 
@@ -23136,10 +22668,10 @@ class ShellTests(unittest.TestCase):
     def test_a_shard_record_folds_only_into_the_placement_register(self):
         self.check_rejected_replacements(
             "shard-placement", "a database head folds a SHARD-v1 record into its placement register only, leaving its cut",
-            "next.rest.1 = placement.fold_record(record, version)?;\n        if matches!(record, ShardRecord::Place { .. } | ShardRecord::FlushedPlace { .. })",
+            "next.rest.1 = placement.fold_record(record, version)?;\n        Ok(next)",
             ("next.rest.1 = placement.fold_record(record, version)?;\n"
              "        Arc::make_mut(&mut next.index).cut.basis = Cut::new(self.index.cut.basis.database_id(), version);\n"
-             "        if matches!(record, ShardRecord::Place { .. } | ShardRecord::FlushedPlace { .. })",),
+             "        Ok(next)",),
         )
         self.check_rejected_replacements(
             "shard-records", "the placement register folds legacy placement records and a Lease on Control (R87 §2.10.7)",
@@ -23299,17 +22831,17 @@ class ShellTests(unittest.TestCase):
         order = "a transaction's metadata folds its definitions and then its hold over its write's addresses"
         self.check_rejected_replacements(
             "fold-meta", "the transaction folds each definition in order and checks the register limits after each definition",
-            "            next.index_mut().fold_table_definition(ordinal, table.clone(), definition.clone(), sliced, floor)?;\n            next.require_limits()?;",
+            "            next.index_mut().fold_table_definition(table.clone(), definition.clone(), floor)?;\n            next.require_limits()?;",
             ("            next.require_limits()?;",
-             "            next.index_mut().fold_table_definition(ordinal, table.clone(), definition.clone(), sliced, floor)?;"),
+             "            next.index_mut().fold_table_definition(table.clone(), definition.clone(), floor)?;"),
         )
         self.check_rejected_replacements(
             "fold-meta", order, "head = head.hold(command.clone(), *observed_at, *floor, Some(addresses))?;",
             ("head = head.hold(command.clone(), *observed_at, Timestamp::MIN, Some(addresses))?;",),
         )
         self.check_rejected_replacements(
-            "fold-meta", order, "head.with_table_definitions(&self.defines, self.sliced.as_ref(), floor)?;",
-            ("head.with_table_definitions(&self.defines, self.sliced.as_ref(), Timestamp::MIN)?;",),
+            "fold-meta", order, "head.with_table_definitions(&self.defines, floor)?;",
+            ("head.with_table_definitions(&self.defines, Timestamp::MIN)?;",),
         )
         self.check_rejected_replacements(
             "fold-meta", order,
@@ -24871,8 +24403,8 @@ class ShellTests(unittest.TestCase):
              "self.visibility.get(table).map(String::as_str).or_else(|| self.view.view.label_column(table))",
              "self.visibility.get(table).map(String::as_str)"),
             ("a typed submit places the admitted principal scope on the writer decision",
-             "self.principal.decision_visibility(self.database.name(), order.reader_scope_token), turn, work, speculation, fences, tenancy_claims, order.edep_cover.clone(), self.descendant_reader.clone(), &self.cancellation",
-             "ReaderScope::Unrestricted.for_decision(), turn, work, speculation, fences, tenancy_claims, order.edep_cover.clone(), self.descendant_reader.clone(), &self.cancellation"),
+             "self.principal.decision_visibility(self.database.name(), order.reader_scope_token), turn, work, Some(progress), fences, order.edep_cover.clone(), self.descendant_reader.clone(), &self.cancellation",
+             "ReaderScope::Unrestricted.for_decision(), turn, work, Some(progress), fences, order.edep_cover.clone(), self.descendant_reader.clone(), &self.cancellation"),
         ):
             self.check_rejected_replacements("decisions-refuse", law, original, (replacement,))
 
@@ -25231,11 +24763,11 @@ class ShellTests(unittest.TestCase):
              'reserved 4;\n  reserved "generation_unit";',
              ('GenerationUnit generation_unit = 4;', 'reserved 4;')),
             ("write frames reject the retired Put attachment before Prost discards it",
-             "require_current_puts(&frame, M::MESSAGE)?;",
+             "require_current_request_fields(&frame, M::MESSAGE)?;",
              ("",)),
             ("write frames reject the retired Put attachment before Prost discards it",
-             "(WriteMessage::Put, 4)",
-             ("(WriteMessage::Put, 5)",)),
+             "(Put, 4)",
+             ("(Put, 5)",)),
             ("the retired attachment check reaches both arms and bound carriers in submits and publication parts",
              "(Submit, 6) | (Part, 3) => Some(Alternative),",
              ("(Submit, 6) => Some(Alternative),", "(Part, 3) => Some(Alternative),", "")),
@@ -25243,20 +24775,24 @@ class ShellTests(unittest.TestCase):
              "(Mutation, 3) | (PutBound, 1) => Some(Put),",
              ("(Mutation, 3) => Some(Put),",)),
             ("submit ingress uses the write frame codec",
-             "let mut grpc = Grpc::new(WriteCodec::default())\n"
+             "Box::pin(async move { service.submit(request).await })\n"
+             "                    }\n                }\n                Box::pin(async move {\n"
+             "                    let mut grpc = Grpc::new(CheckedRequestCodec::default())\n"
              "                        .max_decoding_message_size(MAX_MESSAGE_BYTES)\n"
              "                        .max_encoding_message_size(MAX_MESSAGE_BYTES);\n"
              "                    Ok(grpc.streaming(Method(service), request).await)",
-             ("let mut grpc = Grpc::new(ProstCodec::default());\n"
+             ("Box::pin(async move { service.submit(request).await })\n"
+              "                    }\n                }\n                Box::pin(async move {\n"
+              "                    let mut grpc = Grpc::new(ProstCodec::default());\n"
               "                    Ok(grpc.streaming(Method(service), request).await)",)),
             ("publication ingress uses the write frame codec for stage and both publish forms",
-             "proto::AdmitPublicationPartReply, WriteCodec::default())",
+             "proto::AdmitPublicationPartReply, CheckedRequestCodec::default())",
              ("proto::AdmitPublicationPartReply, ProstCodec::default())",)),
             ("publication ingress uses the write frame codec for stage and both publish forms",
-             "proto::SubmitReply, WriteCodec::default())",
+             "proto::SubmitReply, CheckedRequestCodec::default())",
              ("proto::SubmitReply, ProstCodec::default())",)),
             ("publication ingress uses the write frame codec for stage and both publish forms",
-             "let mut grpc = Grpc::new(WriteCodec::default())\n"
+             "let mut grpc = Grpc::new(CheckedRequestCodec::default())\n"
              "                        .max_decoding_message_size(MAX_MESSAGE_BYTES)\n"
              "                        .max_encoding_message_size(MAX_MESSAGE_BYTES);\n"
              "                    Ok(grpc.server_streaming(Method(service), request).await)",
@@ -25565,9 +25101,9 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_forbidden_replacements(shell, "no sole-owner refusal of a split member place survives in the matcher (SHARD-v2 R73, R57 \u00a71)",
-            "    index.observe(decision, owner.effects().iter().filter_map(changed_key), |table, key| coordinate_of(keys, table, key, false).expect(\"ordinary keys always have a digest coordinate\"))",
+            "    index.observe(decision, owner.effects().iter().filter_map(changed_key), |table, key| keys.row_coordinate(table, key))",
             ("    rtdb_fold_persisted::history::ShardPlacement::default().require_sole_owner(rtdb_value::id::Place::Home)?;\n"
-             "    index.observe(decision, owner.effects().iter().filter_map(changed_key), |table, key| coordinate_of(keys, table, key, false).expect(\"ordinary keys always have a digest coordinate\"))",))
+             "    index.observe(decision, owner.effects().iter().filter_map(changed_key), |table, key| keys.row_coordinate(table, key))",))
 
     def test_a_staged_publication_carrying_reaction_edits_settles_in_one_xact_over_every_custody_owner(self):
         """SHARD-v2 R73, R37, R57 §7: sharded Stage and Publish admit reaction edits as inline Submit does and settle them in the reaction Xact."""
@@ -27787,10 +27323,6 @@ class ShellTests(unittest.TestCase):
             "an exact erase signs the ledger and repair routes before folding the receipt index (R74)",
             "route.column_coordinates = coordinates.clone();", ("",))
         self.check_rejected_replacements(shell,
-            "SL1 keyed row and exact-erase coordinates use the folded slice at the written cut",
-            "let row_hash = crate::typed::placer::coordinate_of(keys, table, key, sliced)?;",
-            ("let row_hash = keys.row_coordinate(table, key);",))
-        self.check_rejected_replacements(shell,
             "a possible survivor repair with no image does not produce a keyed marker (R74)",
             "!is_exact_image_change_key(&position.key) && admits_reader(&request.scope, &access)",
             ("admits_reader(&request.scope, &access)",))
@@ -28087,7 +27619,7 @@ class ShellTests(unittest.TestCase):
         append = "an accepted selected generation floor raise or reaction appends even without row writes or results"
         requires_append = (
             "Mutation::RaiseGenerationFloor { .. } | Mutation::Reaction(_) | Mutation::Fence(_) | "
-            "Mutation::SetTenancy(_) | Mutation::SetGlobal { .. } | "
+            "Mutation::SetGlobal { .. } | "
             "Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) => false,"
         )
         self.check_rejected_replacements(
@@ -28734,7 +28266,7 @@ class ShellTests(unittest.TestCase):
             ("a cross-shard transaction's versions name every participant (SHARD-v2 R60 §1 F1)",
              'let issued = state.issued_shards(coordinator.shard, &holders);', ('let issued = state.issued_shards(coordinator.shard, &[]);',)),
             ("a Place's version names its receiver (SHARD-v2 R60 §1 F1)",
-             'Record::Shard(ShardRecord::Place { shard, .. } | ShardRecord::FlushedPlace { shard, .. }) => vec![*shard],', ('Record::Shard(ShardRecord::Place { .. }) => Vec::new(),',)),
+             'Record::Shard(ShardRecord::Place { shard, .. }) => vec![*shard],', ('Record::Shard(ShardRecord::Place { .. }) => Vec::new(),',)),
             ("a shard's issued bound is raised to the lease's bound, once per lease (SHARD-v2 R60 §1 F1)",
              '*wanted = (*wanted).max(last).max(lease);', ('*wanted = (*wanted).max(last);',)),
             ('a raise rides the renewal Mark, to the bound of the lease it carries (SHARD-v2 R60 §1 F1)',
@@ -28836,8 +28368,8 @@ class ShellTests(unittest.TestCase):
         shell = "global-expectation"
         self.check_rejected_replacements(
             shell, "a staged global mutation is restricted to the Home part (R94)",
-            "Mutation::Erase(_) | Mutation::SetGlobal { .. } | Mutation::SetTenancy(_)))",
-            ("Mutation::Erase(_) | Mutation::SetTenancy(_)))",),
+            "Mutation::Erase(_) | Mutation::SetGlobal { .. }))",
+            ("Mutation::Erase(_)))",),
         )
         self.check_rejected_replacements(
             shell, "the selected global shares the publication's transaction metadata and row effects (R94)",
@@ -28968,77 +28500,6 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
-    def test_sliced_routing_uses_the_qualified_cells(self):
-        for law, original, mutant in (
-            ('SL1 Submit predicts the qualified owner cell',
-             'cell_for_key(keys, &class(&table), namespace(&table), &table.table_ref(), &key)', 'cell_for_key(keys, &class(&table), None, &table.table_ref(), &key)'),
-            ('SL2 explicit guards use the namespace family prefix',
-             'places.insert(family_place(keys, &class(table), namespace(table), place));', 'places.insert(place_in(keys, &class(table), place));'),
-            ('SL1 Stage attaches at the same qualified cell its scope tests',
-             'cell_for_key(keys, class, snapshot.tenancy_namespace(&table), &table, &key)', 'cell_for_key(keys, class, None, &table, &key)'),
-            ('SL1 Stage requires the exact qualified cell to lie within its scope',
-             'if !scope.contains(cell) {', 'if false {'),
-        ):
-            self.check_rejected_replacements("sliced-places", law, original, (mutant,))
-
-    def test_sliced_place_primitives(self):
-        for law, original, mutants in (
-            ("SL1 reads eight lowercase hexadecimal member digits in order",
-             "coordinate = (coordinate << 4) | u32::from(digit);", ("coordinate >>= 4;",)),
-            ("SL1 reads eight lowercase hexadecimal member digits in order",
-             "b'a'..=b'f' => digit - b'a' + 10,", ("b'A'..=b'F' => digit - b'A' + 10,",)),
-            ("SL2 uses the separate length-framed sliced family domain",
-             'context.update(b"rtdb/slice/v2\\0");', ('context.update(Self::PLACE_DOMAIN);',)),
-        ):
-            self.check_rejected_replacements("sliced-places", law, original, mutants)
-
-    def test_sliced_key_check_decoder(self):
-        for law, original, mutants in (
-            ("SL3 finds the optional digest remainder by column name",
-             "let key_checks = schema.index_of(KEY_CHECK_FIELD).ok();", ("let key_checks = None;",)),
-            ("SL3 refuses mixed or malformed digest remainders",
-             "schema.field(index).data_type() != &DataType::FixedSizeBinary(KEY_CHECK_WIDTH as i32)",
-             ("false", "schema.field(index).data_type() != &DataType::FixedSizeBinary(8)")),
-            ("SL3 refuses mixed or malformed digest remainders",
-             'return Err(invalid("Sliced event pages require non-null 24-byte key checks and no entity keys"));',
-             ("",)),
-            ("SL3 fixes the digest remainder at 24 bytes",
-             "pub const KEY_CHECK_WIDTH: usize = 24;", ("pub const KEY_CHECK_WIDTH: usize = 8;",)),
-            ("SL3 preserves the digest remainder under an event projection",
-             "EVENT_POSITION_FIELD | KEY_CHECK_FIELD => {", ("EVENT_POSITION_FIELD => {",)),
-        ):
-            self.check_rejected_replacements("sliced-places", law, original, mutants)
-
-    def test_sliced_row_address(self):
-        for law, original, mutants in (
-            ("SL1 the sliced row IID reuses the family prefix and member coordinate",
-             "let coordinate = member_coordinate(place)?;", ("let coordinate = self.row_coordinate(table, key);",)),
-            ("SL1 the sliced row IID reuses the family prefix and member coordinate",
-             "let prefix = self.slice_place(group, namespace, family_of(place));", ("let prefix = self.slice_place(group, namespace, place);",)),
-            ("SL3 the sliced row address keeps the keyed digest remainder",
-             "let key_check = digest[8..].try_into()", ("let key_check = digest[..24].try_into()",)),
-        ):
-            self.check_rejected_replacements("sliced-places", law, original, mutants)
-
-    def test_sliced_definition_qualifier(self):
-        for law, original, mutants in (
-            ("PO-1 registers both sliced definition families lazily",
-             "inventory.add_lazy::<crate::history::SlicedDefinitions>()", ("inventory.add::<crate::history::SlicedDefinitions>()",)),
-            ("PO-1 emits the sliced snapshot only for a nonempty definition projection",
-             "if let Some(sliced) = SlicedDefinitionsSnapshot::capture(&self.definitions)? {",
-             ("let sliced = SlicedDefinitionsSnapshot::capture(&self.definitions)?.unwrap(); {",)),
-            ("PO-2 applies the qualifier only to its companion definition ordinal",
-             "sliced.and_then(|sliced| sliced.namespace(ordinal))", ("sliced.and_then(|sliced| sliced.namespace(0))",)),
-            ("PO-2 a live table keeps its existing qualifier when defined again",
-             "prior.tenancy_namespace != namespace", ("false",)),
-            ("PO-2 the transaction entry reconstructs the qualifier with its definitions",
-             "sliced: entry.decode_section()?,", ("sliced: None,",)),
-            ("PO-2 the carried definition is judged by the global owner's fold",
-             "stamped.with_table_definitions(&self.defines, self.sliced.as_ref(), Timestamp::MIN)?",
-             ("stamped.with_table_definitions(&self.defines, None, Timestamp::MIN)?",)),
-        ):
-            self.check_rejected_replacements("sliced-places", law, original, mutants)
-
     def test_r123_edep_cover_mutants(self):
         for shell, law, original, mutant in (
             ("edep-join-canonical", "R123 join coarsens only above four entries",
@@ -29112,21 +28573,6 @@ class ShellTests(unittest.TestCase):
              ("self.join_edep_cover_at(Version(1), &stamp.0, inventory)",)),
         ):
             self.check_rejected_replacements("edep-xact-share", law, original, mutants)
-
-    def test_r123_flushed_place_mutants(self):
-        for law, original, mutants in (
-            ("R123 a flushed adoption installs only after validating the exact giver list and is keyed once by Place",
-             "self.meta.shard_placement().require_flushed_place(place, owner, givers)?;",
-             ("",)),
-            ("R123 every flushed giver contributes its own register as of Place and the receiver folds once at that version",
-             "giver.edep_cover_at(place)", ("giver.edep_cover_at(Version(u64::MAX))",)),
-            ("R123 every flushed giver contributes its own register as of Place and the receiver folds once at that version",
-             "stamps.try_fold(first.clone(), |carried, stamp| carried.join(stamp))?",
-             ("first.clone()",)),
-            ("R123 every flushed giver contributes its own register as of Place and the receiver folds once at that version",
-             "join_edep_cover_at(place, &carried,", ("join_edep_cover_at(Version(place.0 + 1), &carried,",)),
-        ):
-            self.check_rejected_replacements("edep-flushed-place", law, original, mutants)
 
     def test_r123_ordinary_handoff_mutants(self):
         for law, original, mutants in (
@@ -29343,20 +28789,20 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("read-reply-edep", law, original, (mutant,))
 
-    def test_sliced_declarations_leave_ordinary_descriptors_and_admission_frozen(self):
+    def test_placed_sections_leave_ordinary_descriptors_and_admission_frozen(self):
         manifest = RULES / "placed-only-descriptors-frozen.json"
         checks = json.loads(manifest.read_text())["checks"]
         for path, original, replacement, failure in (
             ("rust/crates/tx/proto/outcome.proto", "message PlacementClass {",
-             "message PlacementClass { bytes sliced = 98;", "PO-1 descriptor source changed"),
+             "message PlacementClass { bytes placed_extension = 98;", "PO-1 descriptor source changed"),
             ("rust/crates/tx/proto/outcome.proto", "message TransactionMetadata {",
-             "message TransactionMetadata { bytes sliced = 98;", "PO-1 descriptor source changed"),
+             "message TransactionMetadata { bytes placed_extension = 98;", "PO-1 descriptor source changed"),
             ("rust/crates/tx/proto/outcome.proto", "message Anchor {",
              "message Anchor { bytes attempt = 98;", "PO-1 descriptor source changed"),
             ("rust/crates/fold-persisted/proto/registers.proto", "message BranchTableEntry {",
              "message BranchTableEntry { bytes placed_stage = 98;", "PO-1 descriptor source changed"),
-            ("rust/crates/fold-persisted/src/catalog/roots.rs", "inventory.add_lazy::<crate::history::SlicedDefinitions>()",
-             "inventory.add::<crate::history::SlicedDefinitions>()", "PO-1 open admission set changed"),
+            ("rust/crates/fold-persisted/src/catalog/roots.rs", "inventory.add_lazy::<crate::history::FenceEdits>()",
+             "inventory.add::<crate::history::FenceEdits>()", "PO-1 open admission set changed"),
             ("rust/crates/fold-persisted/src/catalog/roots.rs", "inventory.add_lazy::<crate::history::edep_cover::EdepCoverSection>()",
              "inventory.add::<crate::history::edep_cover::EdepCoverSection>()", "PO-1 open admission set changed"),
             ("rust/crates/fold-persisted/src/catalog/roots.rs", "inventory.add_lazy::<crate::history::edep_cover::EdepRegister>()",
@@ -29389,16 +28835,6 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("multi-replay", law, original, mutants)
 
-    def test_sliced_birth_admissions(self):
-        for law, original, mutants in (
-            ("PO-3 records inherited sliced admission in the birth append",
-             "write.entry.sections = rtdb_history::Entry::single(&admission)?;", ("",)),
-            ("PO-3 replay requires the exact admissions of the inherited root",
-             "entry.sections.decode_section::<rtdb_history::admission::SchemaAdmitted>()? != inherited",
-             ("false", "inherited.is_none()")),
-        ):
-            self.check_rejected_replacements("sliced-places", law, original, mutants)
-
     def test_r91_ordered_tuple_key(self):
         for law, original, mutants in (
             ("an ordered tuple encodes the place and indexed values (R87 §5)",
@@ -29419,13 +28855,6 @@ class ShellTests(unittest.TestCase):
         for law, original, mutants in (
             ("the hint derives the base row cell and its owner from one catalog (R87 R91)",
              "head.meta.shard_placement().owner(cell).shard))", ("rtdb_format::log_record::shard::ShardId::HOME))",)),
-            ("SL1 Place uses the sliced definition before choosing the base row cell",
-             "let Some(namespace) = head.meta.index().tenancy_namespace(table, head.meta.head().basis) else {", ("let Some(namespace) = Some(FenceNamespace([0; 32])) else {",)),
-            ("SL1 Place uses the sliced definition before choosing the base row cell",
-             "sliced_address(snapshot.lineage_keys(), snapshot.placement(table), namespace, table, key)",
-             ("sliced_address(snapshot.lineage_keys(), &PlacementClass::Home, namespace, table, key)",)),
-            ("R5.2 SL2′ Place uses the retained placement group and namespace",
-             "sliced_row_address(class.group(), &namespace.0, table, key)", ("sliced_row_address(\"\", &namespace.0, table, key)", "sliced_row_address(class.group(), &[0; 32], table, key)")),
             ("the place hint rechecks the caller around the catalog capture (R87 R91)",
              "self.bound_scope().await?;\n        Ok((cell, owner.0))", ("Ok((cell, owner.0))",)),
             ("the Place call checks the database binding before returning a hint (R87 R91)",
@@ -30046,14 +29475,11 @@ class ShellTests(unittest.TestCase):
             ("The versionless Place drain refuses with the blocking party before taking a version",
              "if Instant::now() >= deadline && let Some(shard) = state.xacts.placement_blocker(&parties) {",
              "if false && let Some(shard) = state.xacts.placement_blocker(&parties) {", 1),
-            ("The co-location drain refuses when an incomplete owner reaches its deadline",
-             "if Instant::now() >= deadline {\n                    let blocked = state.xacts.placement_blocker(&parties)",
-             "if false {\n                    let blocked = state.xacts.placement_blocker(&parties)", 1),
             ("A refused versionless request gives up its FIFO position and wakes the next request",
              "state.drains.arms.remove(&self.seq);",
              "let _ = self.seq;", 1),
             ("admitted drains wake at the deadline without a Home event",
-             "() = tokio::time::sleep_until(deadline) => {},", "", 2),
+             "() = tokio::time::sleep_until(deadline) => {},", "", 1),
             ("Admission waits for the earliest intersecting erase ticket",
              "ticket.id.seq < seq && !ticket.reserved.is_disjoint(&arm.parties)",
              "ticket.id.seq < seq", 1),
@@ -31180,8 +30606,8 @@ class ShellTests(unittest.TestCase):
 
     def test_r112_feed_boundary_filters_the_certified_selection(self):
         self.check_rejected_replacements(
-            "cut-certificate", "R112 SF1 skips a leaf that misses the very selection certified by the page",
-            ".find(|leaf| rtdb_history::certificate::affects_selection(leaf, &selection.windows))",
+            "cut-certificate", "R112 SF1 stops at the next retained placement boundary",
+            "leaves.find(|leaf| leaf.version > after && leaf.version >= placed_from)",
             (".find(|_| true)",),
         )
 
@@ -31333,8 +30759,8 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             'first-placement-junction', 'MB2 every opened single-log cut is below the known first Place',
-            'CutEvidence::SingleLog { frame, tenancy } => {\n            state.require_single_log(v)?;',
-            ('CutEvidence::SingleLog { frame, tenancy } => {',),
+            'CutEvidence::SingleLog { frame } => {\n            state.require_single_log(v)?;',
+            ('CutEvidence::SingleLog { frame } => {',),
         )
 
     def test_owner_single_log_evidence_mutants(self):
@@ -31348,7 +30774,7 @@ class ShellTests(unittest.TestCase):
             ("SHARD-v2 §9 the single-log frame witnesses its own signed time",
              "(Some(time), Some(SingleLogTimeWitness::Judge)) => Ok(Some(time)),", "(Some(_), Some(SingleLogTimeWitness::Judge)) => Ok(Some(Timestamp(0))),"),
             ("SHARD-v2 §9 a pass with a single-log opening verifies the existing read frame",
-             "core::verify_single_log_owner_cut(&frame, None, database, cut.position, selection, &kind, &mut state.history)",
+             "core::verify_single_log_owner_cut(&frame, database, cut.position, selection, &kind, &mut state.history, state.keepers.as_deref())",
              "trust_owner_tiling(&frame, database, cut.position, selection, &kind, state)"),
         ):
             self.check_rejected_replacements("owner-single-log", law, original, (mutant,))
@@ -31359,8 +30785,8 @@ class ShellTests(unittest.TestCase):
              "clipped.push(PlacementLeaf { start: part.start, end: part.end, shard: leaf.shard })",
              ("clipped.push(*leaf)",)),
             ("hash-range-owner-split", "R112 expose only placement clipped from the authenticated tiling",
-             "owners: owners.into_iter().collect(), owner_windows, owner_leaves, owner_page, tenancy,",
-             ("owners: owners.into_iter().collect(), owner_windows: owner_leaves.clone(), owner_leaves, owner_page, tenancy,",)),
+             "owners: owners.into_iter().collect(), owner_windows, owner_leaves, owner_page,",
+             ("owners: owners.into_iter().collect(), owner_windows: owner_leaves.clone(), owner_leaves, owner_page,",)),
             ("hash-range-owner-split", "R112 split a hash range into proved owner scopes without a gap or overlap",
              "owned.intersect(&window).map(|cells| (leaf.shard, cells))",
              ("Some((leaf.shard, window))",)),
@@ -31386,7 +30812,7 @@ class ShellTests(unittest.TestCase):
             ("owner-page-handoff", "OP6 proves the scope owner under the placement at the page end",
              "owners.len() != 1 || !owners.contains(owner)", ("owners.len() != 1",)),
             ("owner-page-handoff", "OP5 an owner page cannot cross the handoff",
-             "entry.version > after && affects_selection(entry, windows)", ("false",)),
+             "entry.version > after", ("false",)),
             ("owner-page-handoff", "OP6 the owner time frame is proven for the page owner",
              "verify_placed_time_witness(certificate, proof, frames.get(owner), judge_time, database, v, witness.as_ref())?",
              ("verify_placed_time_witness(certificate, &certificate.owners[0], frames.get(owner), judge_time, database, v, witness.as_ref())?",)),

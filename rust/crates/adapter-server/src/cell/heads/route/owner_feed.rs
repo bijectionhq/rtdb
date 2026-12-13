@@ -210,7 +210,7 @@ impl OwnerFeedPort {
         let snapshot = port.capture_for_time(request.after, request.through, false).await?;
         let certificate = snapshot.archive.certify(
             Version(request.after), Version(request.through.unwrap_or(u64::MAX)), &snapshot.selection(&port.scope)?,
-            Some(snapshot.seat.shard), port.scope.tenancy, false,
+            Some(snapshot.seat.shard), false,
         ).await.map_err(archive_refusal)?;
         let page = render_owner_page(&snapshot.archive, certificate, request.database, &port.scope, TypedChangesRead {
             interests: &interests, after: request.after, through: request.through, limit_groups: request.limit_groups,
@@ -224,7 +224,7 @@ impl OwnerFeedPort {
 
     async fn capture_for_time(&self, after: u64, through: Option<u64>, partial: bool) -> Reply<OwnerSnapshot> {
         let snapshot = self.capture(after).await?;
-        if !partial && self.scope.tenancy.is_none() && snapshot.seat.shard == ShardId::HOME
+        if !partial && snapshot.seat.shard == ShardId::HOME
             && self.heads.access.advance_idle_owner_time(
                 &self.local_pool, &snapshot.archive, Version(after), Version(through.unwrap_or(u64::MAX)),
             ).await.map_err(archive_refusal)?
@@ -279,7 +279,7 @@ impl OwnerFeedPort {
         let target = Version(read.open.through.unwrap_or(u64::MAX));
         let certificate = snapshot.archive.certify(
             Version(read.after), target, &snapshot.selection(&self.scope)?, Some(snapshot.seat.shard),
-            self.scope.tenancy, read.after_event.is_some(),
+            read.after_event.is_some(),
         ).await;
         let certificate = match certificate {
             Ok(certificate) => certificate,

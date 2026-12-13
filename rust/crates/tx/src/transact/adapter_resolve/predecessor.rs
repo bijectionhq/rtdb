@@ -15,11 +15,6 @@ pub(in crate::transact) fn read_keys(
     let submit = &request.submit;
     let typed_point = |table: &TableRef, key: &[u8]| {
         let placement = class(table);
-        if let Some(namespace) = meta.index().tenancy_namespace(table, meta.head().basis)
-            && let Ok((iid, _)) = crate::typed::placer::sliced_address(lineage_keys, &placement, namespace, table, key)
-        {
-            return ReadKey::Point { table: table.clone(), iid };
-        }
         typed_point(lineage_keys, &placement, table, key)
     };
     if let Some(expiry) = submit.index_stage_expiry() {

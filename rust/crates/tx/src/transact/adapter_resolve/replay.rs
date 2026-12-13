@@ -25,8 +25,7 @@ pub(in crate::transact) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_
     let escrow_order = submit.external_escrow();
     let escrow_share = receipt.xact_opening.is_some() && escrow_order.is_some();
     let global_share = tx.carries_r114_global() && request.anchor.is_home();
-    let tenancy_share = receipt.xact_opening.is_some() && submit.tenancy_edits().next().is_some();
-    let routed = receipt.xact_opening.as_ref().filter(|_| global_share || escrow_share || tenancy_share || submit.binding_points().next().is_some());
+    let routed = receipt.xact_opening.as_ref().filter(|_| global_share || escrow_share || submit.binding_points().next().is_some());
     let partial = routed.is_some();
     let local_predecessor = routed.is_none_or(|opening| tx.kept_owner.is_some_and(|owner| owner.0 == opening.coordinator));
 
@@ -36,7 +35,6 @@ pub(in crate::transact) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_
         || tx.metadata.staging().is_some_and(|edit| manifest.is_none() || edit.next.charged_bytes() >= edit.predecessor.charged_bytes())
         || ((manifest.is_some() || adapter.visibility.reader_scope_token().is_some() || !adapter.fences.is_empty()
             || submit.names_external_escrow().is_some() || submit.binding_points().next().is_some() || adapter.edep_cover.is_some()
-            || submit.declares_sliced_placement() || submit.tenancy_edits().next().is_some()
             || submit.all_ops().any(|op| matches!(op, adapter::Mutation::AddOwnerCounter(_) | adapter::Mutation::SettleOwnerCounter(_))))
             && crate::adapter::ordered_fingerprint(adapter, submit)
                 .map(|digest| adapter.visibility.bind_submit_fingerprint(digest)).ok().as_ref() != Some(&tx.fingerprint))
@@ -123,18 +121,6 @@ pub(in crate::transact) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_
             };
             check_binding_writes(ops, writes, &tx.effects, receipt.basis.version(), view, partial,
                 tx.kept_owner.filter(|_| partial))?;
-            if !tenancy_share || tx.kept_owner.is_some() {
-                let mut expected = view.recorded_tenancy_edits(head.basis, ops.iter().filter_map(|op| match op {
-                    adapter::Mutation::SetTenancy(edit) => Some(edit),
-                    _ => None,
-                }))?;
-                if let Some(owner) = tx.kept_owner.filter(|_| tenancy_share)
-                    && let Some(edits) = expected.take()
-                {
-                    expected = edits.owner_copies(meta.shard_placement(), Version(predecessor))?.remove(&owner);
-                }
-                if tx.metadata.tenancy_edits() != expected.as_ref() { return Err(invalid_record()); }
-            }
             let operations = super::super::fences::selected_fence_operations(ops);
             match (tx.metadata.fence_edits(), frame.fences()) {
                 (Some(edits), Some(states)) if !operations.is_empty()
@@ -298,19 +284,7 @@ pub(in crate::transact) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_
                         _ => None,
                     }).ok_or_else(invalid_record)?;
                     let stored = cells::decode_definition(ground)?;
-                    let namespace = stored.def.place_by.as_ref().and_then(typed::PlaceBy::tenancy_namespace);
-                    if &stored.uncovered_fields != uncovered_fields
-                        || std::iter::once(def.table.table_ref()).chain(Index::ALL.map(|kind| kind.of(&def.table)))
-                            .any(|table| tx.metadata.definition_namespace(&table) != namespace)
-                    {
-                        return Err(invalid_record());
-                    }
-                    if let Some(requested) = ops.iter().filter_map(adapter::Mutation::definition)
-                        .find(|requested| requested.table == def.table)
-                        && requested.place_by.as_ref().and_then(typed::PlaceBy::tenancy_namespace) != namespace
-                    {
-                        return Err(invalid_record());
-                    }
+                    if &stored.uncovered_fields != uncovered_fields { return Err(invalid_record()); }
                 }
                 if let adapter::Write::Define { def, visibility: Some(expected), .. } = write {
                     let table = def.table.table_ref();
@@ -337,14 +311,7 @@ pub(in crate::transact) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_
                         .ok_or_else(invalid_record)?;
                     return Ok(crate::typed::bound_places::block_holder(placement, ShardId(holder)) == owner);
                 }
-                let cell = if let Some(namespace) = tx.metadata.definition_namespace(table)
-                    .or_else(|| meta.index().tenancy_namespace(table, head.basis)) {
-                    let EntityId::Binary(key) = id else { return Err(invalid_record()); };
-                    let (iid, _) = crate::typed::placer::sliced_address(snapshot.lineage_keys(), class, namespace, table, key)?;
-                    rtdb_value::cell::Cell::At(iid.cell())
-                } else {
-                    super::super::row_cell(snapshot.lineage_keys(), table, class, id, cells)?
-                };
+                let cell = super::super::row_cell(snapshot.lineage_keys(), table, class, id, cells)?;
                 Ok(placement.owner(cell).shard == owner)
             };
             if escrow {

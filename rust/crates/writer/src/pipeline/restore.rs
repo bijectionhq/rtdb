@@ -174,7 +174,7 @@ impl Forks<'_> {
                 rtdb_value::schema::Framed::encode(&restored_section)?.into_untyped(),
                 rtdb_value::schema::Framed::encode(&census_section)?.into_untyped(),
             ])?;
-            let restore_opening = self.database.writes().append_restore(writer_epoch, sections, Version(position)).await?;
+            let restore_opening = self.database.writes().append_restore(writer_epoch, sections).await?;
             if let Some(opening) = restore_opening
                 && let Some(seat) = self.database.db_log.seat()
                 && let Some(segment) = seat.log.segment_holding(at_lsn).await.map_err(log_anomaly)?
@@ -450,11 +450,7 @@ impl Forks<'_> {
                     epoch: WriterEpoch(scope.successor_epoch), witnessed: Vec::new(), fork: None, sections, coordinates: Default::default(),
                     record: Record::Beacon,
                 };
-                let tenancy = (!self.database.db_log.placed()).then(|| rtdb_history::frame_header::TenancyCommitment {
-                    tree: self.database.head().meta.tenancy_tree_at(Version(to.position)),
-                    incarnation_marker: version,
-                });
-                let frame = self.database.db_log.encode(at, self.database.state().stream, &mut entry, tenancy).await?;
+                let frame = self.database.db_log.encode(at, self.database.state().stream, &mut entry).await?;
                 let restore_opening = frame.restore_opening.ok_or_else(invalid_restore)?;
                 (frame.record, frame.accepted, restore_opening)
             }
@@ -629,10 +625,6 @@ impl Forks<'_> {
                 epoch: WriterEpoch(scope.successor_epoch), record: Record::Beacon, sections,
                 witnessed: Vec::new(), fork: None, coordinates: Default::default(),
             };
-            let tenancy = (!self.database.db_log.placed()).then(|| rtdb_history::frame_header::TenancyCommitment {
-                tree: self.database.head().meta.tenancy_tree_at(cut),
-                incarnation_marker: self.database.head().meta.fence_incarnation().marker,
-            });
             let birth_version = self.database.head().meta.inherited_birth_version();
             let first = self.database.prepare_birth_append(&cold, birth_version, time, parked.is_none()).await?;
             let stream = self.database.state().stream;
@@ -644,9 +636,9 @@ impl Forks<'_> {
                     sections.push(rtdb_value::schema::Framed::encode(&admission)?.into_untyped());
                     entry.sections = rtdb_history::Entry::new(sections)?;
                 }
-                self.database.db_log.encode_genesis(at, stream, &mut entry, &first, self.database.head().meta.tenancy_tree()).await?
+                self.database.db_log.encode_genesis(at, stream, &mut entry, &first).await?
             } else {
-                self.database.db_log.encode(at, stream, &mut entry, tenancy).await?
+                self.database.db_log.encode(at, stream, &mut entry).await?
             };
             (frame.record, frame.accepted)
         };

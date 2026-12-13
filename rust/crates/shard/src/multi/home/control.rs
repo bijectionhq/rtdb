@@ -580,42 +580,37 @@ mod tests {
 
     #[test]
     fn x36_an_owed_copy_caps_the_mark_instead_of_holding_it_back() -> Result<()> {
-        use rtdb_fold_persisted::{catalog::roots::host_inventory, history::SlicedDefinitions, meta::BranchTable};
-        use rtdb_format::log_record::shard::CopyKind;
-        use rtdb_typed::fence::FenceNamespace;
-        use rtdb_value::{coord::{Cut, TimedCut}, id::TableRef};
+        use crate::multi::xacts::take::{HolderSlots, TimedHolderSlots};
+        use std::collections::BTreeMap;
 
-        let database = [1; 16];
-        let inventory = host_inventory();
-        let root = DbHead::genesis(database);
-        let sliced = root.admit_schemas(root.admitted_schemas().lazy_admissions(&inventory)?.unwrap(), &inventory)?
-            .advance(TimedCut { basis: Cut::new(database, 1), system_time: Timestamp(10) })?
-            .with_table_definitions(
-                &[(TableRef::new("app", "custody"), BranchTable::default())],
-                SlicedDefinitions::new([(0, FenceNamespace([5; 32]))].into()).as_ref(),
-                Timestamp::MIN,
-            )?;
-        for root in [root, sliced] {
-            let log = Arc::new(crate::MemoryHomeLog::starting_at(Lsn(1)));
-            let home = Home::new(log, FrameCoordinates::default(), WriterEpoch(7), Version(20), root);
-            let mut state = home.lock();
-            let coordinator = ShardId(1);
-            state.xacts.open(Version(10), [3; 32], coordinator, 1, [ShardId::HOME, coordinator].into())?;
-            state.xacts.ack(ShardId::HOME, Version(10))?;
-            let (mark, _mark_reply) = oneshot::channel();
-            let (lease, _lease_reply) = oneshot::channel();
-            state.controls.push_back(Requested { entry: Control::Mark { purpose: MarkPurpose::Refresh, witnessed: Timestamp(20) }, reply: mark });
-            state.controls.push_back(Requested { entry: Control::Lease(Lease {
-                through: Version(21), time: Timestamp(30), reservation: 0,
-            }), reply: lease });
-            assert!(state.mark_admissible(), "an owed copy no longer holds the Mark back");
-            let round = state.take_controls();
-            assert!(matches!(&round[0].entry, Control::Lease(_)));
-            assert_eq!(round.len(), 2);
-            assert_eq!(state.mark_cut(Version(20)), Version(9), "home's owed copy at 10 caps the cut below 10 (CR6′)");
-            state.xacts.landed(ShardId::HOME, &Record::Shard(ShardRecord::Copy { v: 10, kind: CopyKind::Void }));
-            assert_eq!(state.mark_cut(Version(20)), Version(20), "the landed copy lifts the cap");
-        }
+        let log = Arc::new(crate::MemoryHomeLog::starting_at(Lsn(1)));
+        let home = Home::new(log, FrameCoordinates::default(), WriterEpoch(7), Version(20), DbHead::genesis([1; 16]));
+        let mut state = home.lock();
+        let coordinator = ShardId(1);
+        let v = Version(10);
+        state.xacts.open(v, [3; 32], coordinator, 1, [ShardId::HOME, coordinator].into())?;
+        assert_eq!(state.mark_cut(Version(20)), Version(9));
+
+        let slots = TimedHolderSlots {
+            seat_epoch: 7,
+            versions: HolderSlots { held_at: Version(8), terminal_at: Version(14) },
+            held_time: Timestamp(10),
+            terminal_time: Timestamp(12),
+        };
+        state.xacts.reserve(v, &BTreeMap::from([(ShardId::HOME, slots)]))?;
+        let (mark, _mark_reply) = oneshot::channel();
+        let (lease, _lease_reply) = oneshot::channel();
+        state.controls.push_back(Requested { entry: Control::Mark { purpose: MarkPurpose::Refresh, witnessed: Timestamp(20) }, reply: mark });
+        state.controls.push_back(Requested { entry: Control::Lease(Lease {
+            through: Version(21), time: Timestamp(30), reservation: 0,
+        }), reply: lease });
+        assert!(state.mark_admissible());
+        let round = state.take_controls();
+        assert!(matches!(&round[0].entry, Control::Lease(_)));
+        assert_eq!(round.len(), 2);
+        assert_eq!(state.mark_cut(Version(20)), Version(13));
+        state.xacts.landed(ShardId::HOME, &Record::Shard(ShardRecord::Copy { v: v.0, kind: CopyKind::Void }));
+        assert_eq!(state.mark_cut(Version(20)), Version(20));
         Ok(())
     }
 

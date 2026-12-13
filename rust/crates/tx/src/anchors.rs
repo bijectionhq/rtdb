@@ -62,16 +62,14 @@ pub struct StageInstall {
     edit: StagingRootEdit,
     lease_cutoff: Option<Timestamp>,
     bindings: StageBindings,
-    tenancy: Option<crate::publication::StageTenancy>,
     retry: [u8; 32],
 }
 
 impl StageInstall {
     pub fn new(
         cell: Cell, owner: ShardId, edit: StagingRootEdit, lease_cutoff: Option<Timestamp>, bindings: StageBindings,
-        tenancy: Option<crate::publication::StageTenancy>,
     ) -> Result<Self> {
-        if (bindings.is_empty() && tenancy.is_none()) || edit.next == edit.predecessor {
+        if bindings.is_empty() || edit.next == edit.predecessor {
             return Err(Anomaly::from_code(rtdb_fold_persisted::errors::INVALID_SECTION, "An ordered Stage install requires premises and a directory edit"));
         }
         let mut digest = Sha256::new();
@@ -89,14 +87,12 @@ impl StageInstall {
             // The reference index only locates a refusal. Retain the receipt key for the same install.
             digest.update(location.mutation_ordinal.to_be_bytes());
         }
-        Ok(Self { cell, owner, edit, lease_cutoff, bindings, tenancy, retry: digest.finalize().into() })
+        Ok(Self { cell, owner, edit, lease_cutoff, bindings, retry: digest.finalize().into() })
     }
 
     pub fn cell(&self) -> Cell { self.cell }
 
     pub fn owner(&self) -> ShardId { self.owner }
-
-    pub fn tenancy(&self) -> Option<&crate::publication::StageTenancy> { self.tenancy.as_ref() }
 
     pub fn edit(&self) -> &StagingRootEdit { &self.edit }
 

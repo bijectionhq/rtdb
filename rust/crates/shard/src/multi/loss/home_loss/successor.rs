@@ -68,7 +68,7 @@ impl PlacementPast {
         let mut prepared = Vec::new();
         for frame in tail {
             let Record::Shard(record) = &frame.record else { continue };
-            if !matches!(record, ShardRecord::Place { .. } | ShardRecord::FlushedPlace { .. } | ShardRecord::Prepare { .. } | ShardRecord::Stream { .. }
+            if !matches!(record, ShardRecord::Place { .. } | ShardRecord::Prepare { .. } | ShardRecord::Stream { .. }
                 | ShardRecord::ShardSuccession { .. } | ShardRecord::CutoverChecked { .. }) {
                 continue;
             }

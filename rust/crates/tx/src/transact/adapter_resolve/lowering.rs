@@ -8,7 +8,7 @@ pub(in crate::transact) enum LoweredOp {
     Catalog(CatalogEffect),
     /// A typed table's row or index storage uses binary keys and its own definition registry.
     TypedStorage {
-        table: TableRef, columns: StructFields<LogicalType>, namespace: Option<rtdb_typed::fence::FenceNamespace>,
+        table: TableRef, columns: StructFields<LogicalType>,
     },
     Row(RowEffect),
     EraseVersions {
@@ -113,15 +113,14 @@ pub(in crate::transact) fn lower(
                 }
                 if def.place_by.is_some() { defined_placed.insert(table.clone()); }
                 let places_entries = def.place_by.is_some() || placed(&table);
-                let namespace = def.place_by.as_ref().and_then(typed::PlaceBy::tenancy_namespace);
-                ops.push(LoweredOp::TypedStorage { table: table.clone(), columns: system_schema(), namespace });
+                ops.push(LoweredOp::TypedStorage { table: table.clone(), columns: system_schema() });
                 if let Some(visibility) = visibility {
                     ops.push(LoweredOp::Catalog(CatalogEffect::Declare {
                         table, change: Declaration::Visibility(visibility.clone()),
                     }));
                 }
                 for kind in Index::ALL {
-                    ops.push(LoweredOp::TypedStorage { table: kind.of(&def.table), columns: index_schema(places_entries), namespace });
+                    ops.push(LoweredOp::TypedStorage { table: kind.of(&def.table), columns: index_schema(places_entries) });
                 }
                 let id = cells::definition_id(&def.table);
                 let stored = cells::encode_definition(&lineage.defined(def.clone(), position, uncovered_fields.clone()))?;

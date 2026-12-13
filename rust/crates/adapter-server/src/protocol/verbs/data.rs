@@ -186,9 +186,9 @@ pub(crate) fn change_page<A>(
     } else if page.after_event.is_some() || page.through_event.is_some() {
         return Err(invalid());
     }
-    if let Some(owner) = &open.owner_scope {
-        if !super::directory::owner_change_evidence(page, through, open.through, owner.tenancy)
-            || (page.placement_boundary || page.tenancy_boundary) && page.after_event.is_some()
+    if open.owner_scope.is_some() {
+        if !super::directory::owner_change_evidence(page, through, open.through)
+            || page.placement_boundary && page.after_event.is_some()
             || through == page.after && (page.after_event.is_none() || page.through_event == page.after_event)
                 && rtdb_adapter_api::evidence::certificate::idle_owner_page_time(page).is_none()
         {
@@ -196,7 +196,7 @@ pub(crate) fn change_page<A>(
         }
         return change_groups(page, interests, through, open.event_limits.is_some());
     }
-    if page.owner_complete_through.is_some() || page.tenancy_boundary { return Err(invalid()); }
+    if page.owner_complete_through.is_some() { return Err(invalid()); }
     sealed(page.sealed.as_ref(), through)?;
     if let Some(kind) = open.seal.filter(|_| page.certificate.is_none() && through > 0) {
         seal_kind(page.sealed.as_ref(), kind)?;

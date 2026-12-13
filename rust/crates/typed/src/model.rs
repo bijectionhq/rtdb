@@ -541,22 +541,11 @@ impl std::fmt::Display for TableName {
 
 /// A typed table whose keys determine its placement.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PlaceBy {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    tenancy_namespace: Option<crate::fence::FenceNamespace>,
-}
+#[serde(deny_unknown_fields)]
+pub struct PlaceBy {}
 
 impl PlaceBy {
-    pub fn place() -> Self { Self { tenancy_namespace: None } }
-
-    /// The family prefix and member coordinate of a sliced placement belong to this namespace.
-    pub fn sliced(namespace: crate::fence::FenceNamespace) -> Self {
-        Self { tenancy_namespace: Some(namespace) }
-    }
-
-    pub fn tenancy_namespace(&self) -> Option<crate::fence::FenceNamespace> {
-        self.tenancy_namespace
-    }
+    pub fn place() -> Self { Self {} }
 }
 
 /// A table's whole definition.

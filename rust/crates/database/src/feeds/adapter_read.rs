@@ -518,8 +518,7 @@ fn point_row_cells(head: &CapturedHead, query: &Query) -> Result<Vec<read::RowCe
 
 fn point_cell(head: &CapturedHead, table: &TableRef, place: &[u8], id: &[u8]) -> Result<u64> {
     let key = row_key(place, id);
-    let cell = rtdb_tx::typed::placer::sliced_cell(head.fold(), table, &key)?
-        .unwrap_or_else(|| rtdb_tx::typed::placer::declared_cell(head.fold(), table, &key));
+    let cell = rtdb_tx::typed::placer::declared_cell(head.fold(), table, &key);
     cell.number().ok_or_else(missing_rank_owner)
 }
 
@@ -1438,7 +1437,7 @@ fn read_origin_uses_the_recorded_version_of_a_tied_row() {
     let own = [1; 16];
     let event = |version| StoredEvent {
         position: Some(EventPosition { transaction: TxId(version), ordinal: 1 }),
-        origin: None, commit_position: 0, key_check: None, entity_key: None, iid: Iid([3; 16]),
+        origin: None, commit_position: 0, entity_key: None, iid: Iid([3; 16]),
         system_from: Timestamp(10), valid_time: Interval::ALL, recency: None,
         operation: StoredOperation::Put(StructFields::new()),
     };

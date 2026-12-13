@@ -17,7 +17,7 @@ async fn r87_rewind_waits_for_homes_granted_work_before_resting() {
         applied_through: home.stream_head(ShardId::HOME).unwrap_or(Version(0)),
         asks: vec![Ask { floor: Timestamp(10), time: rtdb_tx::system_time::TimeReq::Observed(10),
             window: rtdb_tx::time_window::TimeWindow::OPEN, global: false }],
-        vector_seen: 0, adopt_place: None,
+        vector_seen: 0,
     }).await.unwrap();
     let mut rewinding = Box::pin(writer.restore_shards_to(Version(u64::MAX), [0; 32], None));
     tokio::time::timeout(Duration::from_secs(5), async {

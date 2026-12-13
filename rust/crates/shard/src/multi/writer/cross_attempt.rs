@@ -52,7 +52,7 @@ pub(super) fn check_remote_points(
     let observed = source.meta.shard_placement();
     let snapshot = planned.snapshot();
     for key in keys {
-        let (ReadKey::Point { table, iid } | ReadKey::PointKeyCheck { table, iid }) = key else { continue };
+        let ReadKey::Point { table, iid } = key else { continue };
         if snapshot.placement(table).is_home() {
             continue;
         }

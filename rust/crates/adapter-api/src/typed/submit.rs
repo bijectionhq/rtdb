@@ -218,7 +218,6 @@ pub fn submit_to_wire(
         reader_scope_token: reader_scope_token.map(|token| Bytes::copy_from_slice(&token.0)),
         report_work: false,
         fence_claims: Vec::new(),
-        tenancy_claims: Vec::new(),
         expected_incarnation: None,
         external_tenure: None,
     })
@@ -300,7 +299,6 @@ fn mutations_to_wire<'a>(
             Mutation::SetGlobal { key, value_digest } => Op::SetGlobal(proto::SetGlobal {
                 key: global_key(key)?.into(), value_digest: Bytes::copy_from_slice(value_digest),
             }),
-            Mutation::SetTenancy(_) => return Err(invalid("SetTenancy requires the original participant and decision operands")),
             Mutation::Fence(write) => super::fences::mutation_to_wire(write),
             Mutation::MoveBounds(_) => return Err(invalid("a movement of escrowed bounds is the shard runtime's system transaction")),
             Mutation::ExternalEscrow(movement) => Op::EscrowTenure(super::escrow::escrow_movement_to_wire(movement)),

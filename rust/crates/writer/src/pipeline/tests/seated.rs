@@ -221,11 +221,7 @@ async fn adopt_window(log: &Mem, handle: &DatabaseLog, writer: &WriterCore, micr
         sections: rtdb_history::Entry::new(vec![section]).unwrap(),
         coordinates: Default::default(),
     };
-    let meta = &writer.state().transactions.head().meta;
-    let tenancy = (!writer.db_log.placed()).then(|| rtdb_history::frame_header::TenancyCommitment {
-        tree: meta.tenancy_tree(), incarnation_marker: meta.fence_incarnation().marker,
-    });
-    log.accept_on_minority(segment.id, writer.db_log.encode(at, writer.state().stream, &mut entry, tenancy).await.unwrap().record);
+    log.accept_on_minority(segment.id, writer.db_log.encode(at, writer.state().stream, &mut entry).await.unwrap().record);
 }
 
 #[tokio::test]
@@ -2764,8 +2760,8 @@ async fn n1_idle_floor_read(writer: &crate::WriterHandle, handle: &DatabaseLog, 
         opening: sealed.frame.opening, path: sealed.frame.path,
     };
     let selection = Selection { tables: vec![1], windows: vec![rtdb_value::cell::CellRange::ALL] };
-    let kind = ReadKind::OwnerPage { after, owner: 0, witness: Some(SingleLogTimeWitness::Judge), tenancy: None };
-    let verified = verify_single_log_owner_cut(&frame, None, handle.database().into_bytes(), at.0, &selection, &kind,
+    let kind = ReadKind::OwnerPage { after, owner: 0, witness: Some(SingleLogTimeWitness::Judge) };
+    let verified = verify_single_log_owner_cut(&frame, handle.database().into_bytes(), at.0, &selection, &kind,
         &mut ClientState::default(), Some(handle.verifier.as_ref())).unwrap();
     let time = verified.owner_page.unwrap().time.unwrap();
     assert_eq!(frame.opening.header.idle_witness(), Some(time));

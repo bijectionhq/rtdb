@@ -158,14 +158,14 @@ impl DatabaseHandle {
         &self, epoch: u64, principal: [u8; 32], submit: Submit, seal: SubmitSeal,
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
     ) -> Result<(AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
-        self.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, Default::default(), None, None, Default::default(), Vec::new(), None, None).await
+        self.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, Default::default(), None, None, Default::default(), None, None).await
     }
 
     pub async fn adapter_submit_ordered(
         &self, epoch: u64, principal: [u8; 32], submit: Submit, seal: SubmitSeal,
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
         turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, progress: Option<crate::SubmitProgress>,
-        fences: rtdb_tx::transact::FencePremises, tenancy_claims: Vec<rtdb_typed::tenancy::TenancyClaim>, edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
+        fences: rtdb_tx::transact::FencePremises, edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
         descendant_reader: Option<Arc<dyn rtdb_typed::erase::binding::DescendantBindingReader>>,
     ) -> Result<(AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         let speculation = progress.map_or_else(SpeculativeSubmit::default, |progress| SpeculativeSubmit {
@@ -173,7 +173,7 @@ impl DatabaseHandle {
             basis_generation: progress.basis_generation,
             decided: Some(progress.decided),
         });
-        let (receipt, seal) = self.writes.adapter_submit_with_fences(epoch, principal, submit, seal, grant, visibility, turn, work, speculation, fences, tenancy_claims, edep_cover, descendant_reader).await?;
+        let (receipt, seal) = self.writes.adapter_submit_with_fences(epoch, principal, submit, seal, grant, visibility, turn, work, speculation, fences, edep_cover, descendant_reader).await?;
         Ok((AdapterReceipt {
             basis: receipt.basis, system_time: receipt.system_time, adapter: receipt.adapter, reservation_guard: receipt.reservation_guard,
             xact_opening: receipt.xact_opening,

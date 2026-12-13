@@ -23,15 +23,11 @@ impl Home {
     /// Appends the `Adoption` of the `Place` at `place` by `shard`, unless the placement map holds it: answers where it
     /// landed, `None` where there was nothing to write.
     pub async fn record_adoption(self: &Arc<Self>, shard: ShardId, place: Version) -> Result<Option<Bound>> {
-        let flushed = self.placement().flushed_places().any(|(held, receiver, _)| held == place && receiver == shard);
         if shard == ShardId::HOME || self.placement().adopted(shard, place.0) {
             return Ok(None);
         }
         let pending = self.begin_global(Record::Shard(ShardRecord::Adoption { place: place.0, shard }))?;
         let bound = pending.commit().await?;
-        if flushed {
-            self.flush_through(shard, Version(place.0.saturating_add(1)));
-        }
         Ok(Some(bound))
     }
 
@@ -40,7 +36,7 @@ impl Home {
     /// [`Self::reconcile_adoptions`]; no caller waits on it.
     pub(super) fn adopted_landed<'a>(self: &Arc<Self>, shard: ShardId, records: impl IntoIterator<Item = &'a Record>) {
         let places: Vec<Version> = records.into_iter().filter_map(|record| match record {
-            Record::Shard(ShardRecord::Adopted { place, .. } | ShardRecord::AdoptedRoots { place, .. }) => Some(Version(*place)),
+            Record::Shard(ShardRecord::Adopted { place, .. }) => Some(Version(*place)),
             _ => None,
         }).collect();
         self.adopted_places_landed(shard, places);
@@ -78,7 +74,7 @@ impl Home {
             let reader = self.stream_log(shard);
             let frames: Vec<CommittedFrame> = reader.stream_end(shard, Version(first.0.saturating_sub(1))).await?;
             let adopted: Vec<Version> = frames.iter().filter_map(|frame| match &frame.record {
-                Record::Shard(ShardRecord::Adopted { place, .. } | ShardRecord::AdoptedRoots { place, .. }) => Some(Version(*place)),
+                Record::Shard(ShardRecord::Adopted { place, .. }) => Some(Version(*place)),
                 _ => None,
             }).filter(|place| unrecorded.contains(place)).collect();
             for place in adopted {

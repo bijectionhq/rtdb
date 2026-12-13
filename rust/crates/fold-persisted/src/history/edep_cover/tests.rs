@@ -219,7 +219,7 @@ const WITNESS_DIGEST: [u8; 32] = [
 ];
 
 #[test]
-fn edep_cover_flushed_givers_join_at_place_and_leave_earlier_cuts_and_givers_intact() -> Result<()> {
+fn edep_cover_split_carries_the_giver_at_place_and_preserves_earlier_cuts() -> Result<()> {
     use rtdb_format::log_record::shard::{PlaceRange, ShardId, ShardRecord};
     use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
 
@@ -232,24 +232,20 @@ fn edep_cover_flushed_givers_join_at_place_and_leave_earlier_cuts_and_givers_int
     };
     let own = stamp(&[entry("000", 1), entry("01", 2), entry("1", 2)]);
     let first = stamp(&[entry("001", 2)]);
-    let second = stamp(&[entry("100", 3)]);
     let after_place = stamp(&[entry("0", 9)]);
     let giver_one = carried(&genesis, 2, &first)?;
     let giver_one = carried(&giver_one, 4, &after_place)?;
-    let giver_two = carried(&genesis, 2, &second)?;
     let receiver = carried(&genesis, 1, &own)?.fold_shard_record(&ShardRecord::Place {
         places: vec![PlaceRange::of_cells(1, 2)], shard: ShardId(1), epoch: 1, seat: None,
     }, place.0)?;
-    let givers = [giver_one.index().as_ref(), giver_two.index().as_ref()];
-    let joined = receiver.with_flushed_edep_cover(place, givers)?;
-    let expected = own.join(&first.join(&second)?)?;
+    let joined = receiver.with_split_edep_cover(giver_one.index(), place)?;
+    let expected = own.join(&first)?;
     assert_eq!(joined.index().edep_cover_at(Version(2)), Some(&own));
     assert_eq!(joined.index().edep_cover_at(place), Some(&expected));
-    assert!(first.covered_by(&expected) && second.covered_by(&expected));
+    assert!(first.covered_by(&expected));
     assert!(!after_place.covered_by(&expected));
     assert_eq!(giver_one.index().edep_cover_at(place), Some(&first));
-    assert_eq!(giver_two.index().edep_cover_at(place), Some(&second));
-    assert_eq!(joined.with_flushed_edep_cover(place, givers)?.index().edep_cover_at(place), Some(&expected));
+    assert_eq!(joined.with_split_edep_cover(giver_one.index(), place)?.index().edep_cover_at(place), Some(&expected));
     Ok(())
 }
 

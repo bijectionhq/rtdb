@@ -184,7 +184,6 @@ pub(crate) struct Reads<'a> {
     lineage_keys: LineageKeys,
     /// The head's table catalog, whose placement classes say where an entity's row is keyed.
     catalog: Arc<TableCatalog>,
-    meta: Arc<DbHead>,
     /// Where the decision keyed each placed row from its locality value, by table and `_id`.
     placed: RefCell<BTreeMap<(TableRef, EntityId), PlacedRow>>,
     misses: RefCell<BTreeSet<ReadKey>>,
@@ -216,7 +215,7 @@ impl<'a> Reads<'a> {
     pub(crate) fn new(set: &'a ReadSet, head: &HeadState) -> Self {
         Self {
             set, lineage_keys: head.snapshot().lineage_keys().clone(), catalog: Arc::clone(head.snapshot().shared_table_catalog()),
-            meta: Arc::clone(&head.meta), placed: RefCell::default(), misses: RefCell::default(),
+            placed: RefCell::default(), misses: RefCell::default(),
         }
     }
 
@@ -271,9 +270,6 @@ impl<'a> Reads<'a> {
         if let Some(iid) = self.placed_iid(table, id) { return Ok(iid); }
         let class = self.catalog.placement(table);
         if let (true, EntityId::Binary(key)) = (typed_data_table(table) && class.placed_by_key_place(), id) {
-            if let Some(namespace) = self.meta.index().tenancy_namespace(table, self.set.cut().basis) {
-                return crate::typed::placer::sliced_address(&self.lineage_keys, class, namespace, table, key).map(|(iid, _)| iid);
-            }
             return crate::typed::placer::row_iid(&self.lineage_keys, class, table, key);
         }
         rtdb_fold_persisted::live::row_iid(&self.lineage_keys, table, class, id, None)
@@ -290,11 +286,6 @@ impl<'a> Reads<'a> {
     pub(crate) fn point(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> {
         self.held(ReadKey::Point { table: table.clone(), iid })?;
         self.set.point(table, iid)
-    }
-
-    pub(crate) fn retained_key_check(&self, table: &TableRef, iid: Iid) -> Result<rtdb_fold_persisted::persisted::RetainedKeyCheck> {
-        self.held(ReadKey::PointKeyCheck { table: table.clone(), iid })?;
-        self.set.retained_key_check(table, iid)
     }
 
     pub(crate) fn range(&self, table: &TableRef, lo: &[u8], hi: &[u8]) -> Result<&[(Vec<u8>, Vec<StoredEvent>)]> {
@@ -785,14 +776,6 @@ fn qualify_escrow_expiry(
     Ok(())
 }
 
-fn checked_event(
-    (iid, check): (Iid, [u8; rtdb_format::event::KEY_CHECK_WIDTH]), system_from: Timestamp,
-    valid_time: Interval, operation: StoredOperation,
-) -> StoredEvent {
-    StoredEvent { position: None, origin: None, commit_position: 0, key_check: Some(check), entity_key: None,
-        iid, system_from, valid_time, operation, recency: None }
-}
-
 #[allow(clippy::too_many_arguments)]
 fn stage_over(
     base: &HeadState, catalog: &TableCatalog, cut: Cut, commit_ts: Timestamp, record: RecordBody<'_>, receipt: Option<ReceiptRow>,
@@ -803,10 +786,6 @@ fn stage_over(
     let adapter_batch = adapter_frame.is_some();
     let addresses = rtdb_fold_persisted::history::Addresses::new(catalog, base.snapshot().lineage_keys());
     let mut buffer = TransactionBuffer::new(base.snapshot().clone(), tx_key(cut)?, Arc::clone(memory))?;
-    let placed = effects.iter().filter_map(|effect| match effect {
-        Effect::Place { table, placement } => Some((table, placement)),
-        _ => None,
-    }).collect::<BTreeMap<_, _>>();
     let before = &*base.meta;
     let address_admitted = matches!(address_source, RecordRowAddresses::Author(_))
         && before.admitted_schemas().schemas().any(|(family, id)| family == RowAddresses::NAME && id == RowAddresses::ID);
@@ -840,11 +819,6 @@ fn stage_over(
         {
             continue;
         }
-        let sliced = effect.written_table().and_then(|table| meta.index().tenancy_namespace(table, cut.basis));
-        let sliced_address = |namespace, table: &TableRef, key: &[u8]| {
-            let class = placed.get(table).copied().unwrap_or_else(|| base.snapshot().placement(table));
-            crate::typed::placer::sliced_address(base.snapshot().lineage_keys(), class, namespace, table, key)
-        };
         match effect {
             // A marker row is addressed by its receipt IID, which `_id` alone would not derive.
             Effect::Put { table, cells, .. } if *table == receipts_table() => ReceiptRow::from_cells(cells)?.append(cut, &mut buffer)?,
@@ -857,48 +831,22 @@ fn stage_over(
                 if let Some(label) = meta.visibility(table).and_then(|visibility| visibility.label(cells)) {
                     labels.push(label.to_vec());
                 }
-                if let Some(namespace) = sliced {
-                    let Some(Value::Binary(key)) = cells.get("_id") else { return Err(super::invalid_record()); };
-                    buffer.append_to(table, checked_event(sliced_address(namespace, table, key)?, cut.system_time, *valid,
-                        StoredOperation::Put(cells.clone())))?;
-                } else if adapter_batch && *table != crate::typed::routers::router_generations_table() {
+                if adapter_batch && *table != crate::typed::routers::router_generations_table() {
                     buffer.put_byte_key(table.clone(), cells.clone(), *valid)?;
                 } else {
                     buffer.put(table.clone(), cells.clone(), *valid)?;
                 }
             }
             Effect::Delete { table, id, valid } => {
-                if sliced.is_some() {
-                    return Err(super::invalid_record());
-                }
                 buffer.delete(table.clone(), id, *valid)?;
             }
-            Effect::DeletePlaced { table, id, iid, valid } => {
-                if let Some(namespace) = sliced {
-                    let EntityId::Binary(key) = id else { return Err(super::invalid_record()); };
-                    let address = sliced_address(namespace, table, key)?;
-                    if address.0 != *iid { return Err(super::invalid_record()); }
-                    buffer.append_to(table, checked_event(address, cut.system_time, *valid, StoredOperation::Delete))?;
-                } else {
-                    buffer.delete_iid(table, *iid, *valid)?;
-                }
-            }
+            Effect::DeletePlaced { table, iid, valid, .. } => buffer.delete_iid(table, *iid, *valid)?,
             Effect::Erase { table, id } => {
-                if sliced.is_some() {
-                    return Err(super::invalid_record());
-                }
                 buffer.erase(table.clone(), id)?;
                 meta = meta.record_erase(erase_by()?)?;
             }
-            Effect::EraseIid { table, id, iid } => {
-                if let Some(namespace) = sliced {
-                    let EntityId::Binary(key) = id else { return Err(super::invalid_record()); };
-                    let address = sliced_address(namespace, table, key)?;
-                    if address.0 != *iid { return Err(super::invalid_record()); }
-                    buffer.append_to(table, checked_event(address, cut.system_time, Interval::ALL, StoredOperation::Erase))?;
-                } else {
-                    buffer.erase_iid(table, *iid)?;
-                }
+            Effect::EraseIid { table, iid, .. } => {
+                buffer.erase_iid(table, *iid)?;
                 meta = meta.record_erase(erase_by()?)?;
             }
             Effect::EraseVersions { table, id, iid, versions, ends_visible, kept_counts } => {
@@ -987,7 +935,7 @@ fn stage_over(
             let receipt = rtdb_format::event::writer_change_key(table, header);
             let lineage = base.snapshot().lineage_keys();
             if let Some(key) = keyed_effect_key(effect)
-                && let Some(mut address) = keyed_address_for_key(lineage, table, key, header.iid, receipt, sliced.is_some())?
+                && let Some(mut address) = keyed_address_for_key(lineage, table, key, header.iid, receipt)?
             {
                 if let Some(columns) = receipt_keys.and_then(|selected| selected.0.get(table)) {
                     let row = (table, header.iid);
@@ -1113,8 +1061,7 @@ fn stage_over(
     };
     crate::typed::derive::fold_total_clearance(base, &mut meta, effects, &index, histories)?;
     if address_admitted {
-        let sliced = |table: &TableRef| meta.index().tenancy_namespace(table, cut.basis).is_some();
-        for (table, key, mut routes) in keyed_exact_erase_addresses(keys, effects, sliced)? {
+        for (table, key, mut routes) in keyed_exact_erase_addresses(keys, effects)? {
             if let Some(columns) = receipt_keys.and_then(|selected| selected.0.get(table)) {
                 let coordinates = columns.predecessor_coordinates(base, histories, table, key, routes[0].iid)?;
                 for route in &mut routes {
@@ -1215,10 +1162,10 @@ fn keyed_effect_key(effect: &Effect) -> Option<&[u8]> {
 }
 
 fn keyed_address_for_key(
-    keys: &LineageKeys, table: &TableRef, key: &[u8], iid: Iid, writer_receipt: [u8; 32], sliced: bool,
+    keys: &LineageKeys, table: &TableRef, key: &[u8], iid: Iid, writer_receipt: [u8; 32],
 ) -> Result<Option<KeyedRowAddress>> {
     if !typed_data_table(table) { return Ok(None); }
-    let row_hash = crate::typed::placer::coordinate_of(keys, table, key, sliced)?;
+    let row_hash = keys.row_coordinate(table, key);
     let Some((place, _)) = rtdb_value::place::split_key(key) else { return Ok(None); };
     Ok(Some(KeyedRowAddress {
         writer_receipt, iid, place_digest: keys.change_place(table, place), row_hash,
@@ -1229,7 +1176,7 @@ fn keyed_address_for_key(
 /// Exact erasures have no buffered writer event. Sign their ledger position and the position of a possible
 /// survivor repair while the effect still holds the typed storage key. Projection decides whether a survivor exists.
 fn keyed_exact_erase_addresses<'a>(
-    keys: &LineageKeys, effects: &'a [Effect], sliced: impl Fn(&TableRef) -> bool,
+    keys: &LineageKeys, effects: &'a [Effect],
 ) -> Result<Vec<(&'a TableRef, &'a [u8], [KeyedRowAddress; 2])>> {
     let mut seen = BTreeSet::new();
     let mut addresses = Vec::new();
@@ -1238,26 +1185,11 @@ fn keyed_exact_erase_addresses<'a>(
         if versions.is_empty() || !seen.insert((table, *iid)) { continue; }
         let [ledger, repair] = [ChangeEventOrder::Ledger, ChangeEventOrder::ExactImage]
             .map(|order| change_event_key(table, order, &[&iid.0]));
-        let Some(ledger) = keyed_address_for_key(keys, table, key, *iid, ledger, sliced(table))? else { continue; };
+        let Some(ledger) = keyed_address_for_key(keys, table, key, *iid, ledger)? else { continue; };
         let repair = KeyedRowAddress { writer_receipt: repair, ..ledger.clone() };
         addresses.push((table, key.as_slice(), [ledger, repair]));
     }
     Ok(addresses)
-}
-
-#[cfg(test)]
-#[test]
-fn keyed_sliced_change_routes_use_member_coordinates() {
-    let keys = LineageKeys::derive(&[8; 32]).unwrap();
-    let table = TableRef::new("app", "custody");
-    let key = rtdb_value::place::row_key(b"custody\0deadbeef", b"row");
-    let (iid, _) = keys.sliced_row_address("", &[5; 32], &table, &key).unwrap();
-    let address = keyed_address_for_key(&keys, &table, &key, iid, [4; 32], true).unwrap().unwrap();
-    assert_eq!(address.row_hash, 0xdead_beef);
-    assert_eq!(address.place_digest, keys.change_place(&table, b"custody\0deadbeef"));
-    let malformed = rtdb_value::place::row_key(b"custody\0DEADBEEF", b"row");
-    assert_eq!(keyed_address_for_key(&keys, &table, &malformed, iid, [4; 32], true).unwrap_err().code,
-        crate::errors::SLICE_COORDINATE_MALFORMED);
 }
 
 #[cfg(test)]
@@ -1273,7 +1205,7 @@ fn keyed_exact_erasure_signs_the_ledger_and_repair_in_the_row_id_namespace() {
         ends_visible: false, kept_counts: BTreeSet::new(),
     };
     let effects = [erase.clone(), erase];
-    let pairs = keyed_exact_erase_addresses(&keys, &effects, |_| false).unwrap();
+    let pairs = keyed_exact_erase_addresses(&keys, &effects).unwrap();
     let [(held, key, routes)] = pairs.as_slice() else { panic!("expected one erased row"); };
     assert_eq!(*held, &table);
     assert_eq!(*key, row.as_slice());
@@ -1335,10 +1267,10 @@ fn keyed_row_address_uses_the_logical_place_and_the_r73_row_coordinate() {
     let row = rtdb_value::place::row_key(b"input", b"x");
     let iid = Iid([5; 16]);
     let effect = Effect::Delete { table: table.clone(), id: EntityId::Binary(row.clone()), valid: Interval::ALL };
-    let position = keyed_address_for_key(&keys, &table, keyed_effect_key(&effect).unwrap(), iid, [4; 32], false).unwrap().unwrap();
+    let position = keyed_address_for_key(&keys, &table, keyed_effect_key(&effect).unwrap(), iid, [4; 32]).unwrap().unwrap();
     assert_eq!(position.writer_receipt, [4; 32]);
     assert_eq!(position.iid, iid);
-    assert_eq!(position.row_hash, crate::typed::placer::coordinate_of(&keys, &table, &row, false).unwrap());
+    assert_eq!(position.row_hash, keys.row_coordinate(&table, &row));
     assert_eq!(position.place_digest, keys.change_place(&table, b"input"));
     assert_ne!(position.place_digest, keys.change_place(&table, b"output"));
 }
@@ -1429,7 +1361,6 @@ impl ReceiptRow {
             StoredEvent {
                 position: None,
                 origin: None,
-                key_check: None,
                 entity_key: None,
                 iid,
                 system_from: cut.system_time,

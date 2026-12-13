@@ -349,23 +349,12 @@ impl DbHead {
 
     /// Copies the giver's as-of-Place register to a newly split owner.
     pub fn with_split_edep_cover(&self, giver: &IndexHead, place: Version) -> Result<Self> {
-        self.with_flushed_edep_cover(place, [giver])
-    }
-
-    /// Folds the sealed giver stamps at their common Place before the receiver can write past it.
-    pub(crate) fn with_flushed_edep_cover<'a>(
-        &self, place: Version, givers: impl IntoIterator<Item = &'a IndexHead>,
-    ) -> Result<Self> {
         if place.0 == 0 || place.0 > self.shard_placement().version() {
             return Err(invalid("An erasure dependency carry requires a folded Place"));
         }
-        let mut stamps = givers.into_iter().filter_map(|giver| giver.edep_cover_at(place));
-        let Some(first) = stamps.next() else {
-            return Ok(self.clone());
-        };
-        let carried = stamps.try_fold(first.clone(), |carried, stamp| carried.join(stamp))?;
+        let Some(carried) = giver.edep_cover_at(place) else { return Ok(self.clone()); };
         let mut next = self.clone();
-        next.index_mut().join_edep_cover_at(place, &carried, &crate::catalog::roots::host_inventory())?;
+        next.index_mut().join_edep_cover_at(place, carried, &crate::catalog::roots::host_inventory())?;
         Ok(next)
     }
 }

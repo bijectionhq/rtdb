@@ -21,7 +21,7 @@
         "rust/crates/adapter-server/src/protocol/verbs.rs"
       ],
       "require": {
-        "R105 stream delivery resets certificate evidence when a placement or tenancy boundary lands": "if\\s+page\\.placement_boundary\\s+\\|\\|\\s+page\\.tenancy_boundary\\s+\\{\\s+pages\\.at_boundary\\(\\);\\s+return\\s+Ok\\(\\(\\)\\);"
+        "R105 stream delivery resets certificate evidence when a placement boundary lands": "if\\s+page\\.placement_boundary\\s+\\{\\s+pages\\.at_boundary\\(\\);\\s+return\\s+Ok\\(\\(\\)\\);"
       }
     }
   ]

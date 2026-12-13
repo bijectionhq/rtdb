@@ -56,7 +56,7 @@ impl From<PendingWatermark> for PendingResume {
 
 /// The dues a pending read selects (SHARD-v2 R78): the rows of `rows`, at the one owner `owner` names (every owner when
 /// absent; a database of one shard has the one owner, [`ShardId::HOME`]), whose placement coordinate lies in `hashes`
-/// (every coordinate when absent). The coordinate of a row is its cell's, including the member coordinate of a sliced row.
+/// (every coordinate when absent). A row's coordinate is the coordinate of its cell.
 /// A row at home, which names no cell, and a reaction custody address, which names a place and no row, lie at
 /// coordinate 0. A scoped read reads only its owner's head, so one owner's pass neither waits for nor expires on another's.
 #[derive(Clone, Copy, Debug)]
@@ -203,9 +203,6 @@ pub(crate) fn deadline_holders_at_head(
 
 /// A typed row's cell, located by its table's placement in the head: `Home` for a table no placement declares.
 fn row_cell_at_head(head: &rtdb_database::read_capture::CapturedHead, table: &rtdb_value::id::TableRef, row_key: &[u8]) -> Result<rtdb_value::cell::Cell> {
-    if let Some(cell) = rtdb_tx::typed::placer::sliced_cell(head.state(), table, row_key)? {
-        return Ok(cell);
-    }
     Ok(match rtdb_value::place::split_key(row_key) {
         Some((name, _)) => {
             let locality = rtdb_value::id::EntityId::Binary(name.to_vec());
@@ -846,39 +843,6 @@ mod tests {
 
     fn roots(fired: u8) -> RowDeadlineRoots { RowDeadlineRoots { slots: None, fired: Some([fired; 32]) } }
 
-    #[test]
-    fn sliced_due_windows_and_owner_routes_take_the_members_cell() -> Result<()> {
-        use rtdb_database::read_capture::CapturedHead;
-        use rtdb_fold_persisted::{catalog::roots::host_inventory, history::SlicedDefinitions, meta::BranchTable};
-        use rtdb_typed::fence::FenceNamespace;
-        use rtdb_value::{cell::Cell, coord::{Cut, TimedCut}, id::{KEY_PLACE_COLUMN, PlacementClass, TableRef}, place::row_key};
-
-        let empty = CapturedHead::empty_in_memory([1; 16]);
-        let table = TableRef::new("app", "jobs");
-        let inventory = host_inventory();
-        let before = &empty.state().meta;
-        let admission = before.admitted_schemas().lazy_admissions(&inventory)?.unwrap();
-        let definitions = SlicedDefinitions::new([(0, FenceNamespace([5; 32]))].into()).expect("one sliced definition");
-        let meta = before.admit_schemas(admission, &inventory)?
-            .advance(TimedCut { basis: Cut::new([1; 16], 1), system_time: Timestamp(10) })?
-            .with_table_definitions(&[(table.clone(), BranchTable::default())], Some(&definitions), Timestamp::MIN)?;
-        let head = empty.state().clone().with_meta(std::sync::Arc::new(meta))
-            .with_declared_placements(&[(table.clone(), PlacementClass::PlaceBy { column: KEY_PLACE_COLUMN.into() })].into())?;
-        let captured = CapturedHead::from(head.clone());
-        let prefix = head.snapshot().lineage_keys().slice_place("", &[5; 32], b"queue");
-        let expected = Cell::in_place(Place::At(prefix), 42);
-        for id in [b"first".as_slice(), b"second".as_slice()] {
-            let row = RowAddress { table: table.clone(), row_key: row_key(b"queue\x000000002a", id) };
-            assert_eq!(due_coordinate(&captured, &row)?, 42);
-            assert_eq!(row_cell_at_head(&captured, &row.table, &row.row_key)?, expected);
-            assert_eq!(rtdb_shard::row_cell(&head, &row.table, &row.row_key)?, expected);
-        }
-        let malformed = RowAddress { table, row_key: row_key(b"queue\x000000002A", b"first") };
-        let code = rtdb_tx::errors::SLICE_COORDINATE_MALFORMED;
-        assert_eq!(due_coordinate(&captured, &malformed).unwrap_err().code, code);
-        assert_eq!(rtdb_shard::row_cell(&head, &malformed.table, &malformed.row_key).unwrap_err().code, code);
-        Ok(())
-    }
 
     #[test]
     fn a_row_s_slots_are_read_at_the_database_of_the_shard_that_owns_its_place_now() {

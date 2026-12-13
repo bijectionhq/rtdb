@@ -444,7 +444,6 @@ async fn an_idle_owner_advances_the_archives_witness_at_the_same_version() {
         table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
         cells: Some(proto::CellWindow { start: fixture.cells.start, end: fixture.cells.end }),
         owner_hint: Some(seat.shard.0),
-        tenancy: None,
     });
     let page = tokio::time::timeout(std::time::Duration::from_secs(5), async {
         loop {
@@ -506,7 +505,6 @@ async fn never_placed_sealed_changes_certifies_home_from_the_retained_single_log
         table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
         cells: Some(proto::CellWindow { start: 0, end: None }),
         owner_hint: Some(0),
-        tenancy: None,
     });
     let page = sealed_changes(&authorized, request).await.unwrap();
     assert_eq!(events(&page), [(through, b"one".to_vec(), "put")]);
@@ -589,7 +587,6 @@ async fn parked_owner_archive_certifies_the_giver_before_returning_its_merge_bou
             table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
             cells: Some(proto::CellWindow { start: low, end: Some(high) }),
             owner_hint: Some(1),
-            tenancy: None,
         });
         request
     };

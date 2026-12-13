@@ -25,7 +25,6 @@ pub mod duty;
 pub mod escrow;
 pub mod fences;
 pub mod purge;
-pub mod tenancy;
 mod retention;
 mod answer;
 mod encode;
@@ -365,24 +364,10 @@ pub fn definition(def: &proto::TableDef) -> Result<DecodedDefinition, Status> {
         }).collect::<Result<_, Status>>()?,
         valid_time: def.valid_time,
         expires: def.expires,
-        place_by: def.place_by.as_ref().map(declared_placement).transpose()?,
+        place_by: def.place_by.as_ref().map(|_| PlaceBy::place()),
     };
     def.validate().map_err(|_| invalid("an invalid typed table definition"))?;
     Ok(DecodedDefinition { def, visibility, uncovered_fields })
-}
-
-fn declared_placement(placement: &proto::table_def::PlaceBy) -> Result<PlaceBy, Status> {
-    use proto::table_def::place_by::Slice;
-    use rtdb_typed::fence::FenceNamespace;
-
-    match (Slice::try_from(placement.slice), placement.tenancy_namespace.as_deref()) {
-        (Ok(Slice::Row), None) => Ok(PlaceBy::place()),
-        (Ok(Slice::MemberCoordinate), Some(namespace)) => {
-            let namespace = namespace.try_into().map_err(|_| invalid("A tenancy namespace holds 32 bytes"))?;
-            Ok(PlaceBy::sliced(FenceNamespace(namespace)))
-        }
-        _ => Err(invalid("Member-coordinate placement requires a tenancy namespace")),
-    }
 }
 
 pub fn definition_to_wire(def: &TableDef, visibility: Option<&str>) -> proto::TableDef {
@@ -455,16 +440,7 @@ pub fn definition_with_coverage_to_wire(def: &TableDef, visibility: Option<&str>
         valid_time: def.valid_time,
         expires: def.expires,
         visibility: visibility.map(|column| proto::table_def::Visibility { column: column.to_owned() }),
-        place_by: def.place_by.as_ref().map(|placement| {
-            use proto::table_def::place_by::Slice;
-            match placement.tenancy_namespace() {
-                Some(namespace) => proto::table_def::PlaceBy {
-                    slice: Slice::MemberCoordinate as i32,
-                    tenancy_namespace: Some(Bytes::copy_from_slice(&namespace.0)),
-                },
-                None => proto::table_def::PlaceBy::default(),
-            }
-        }),
+        place_by: def.place_by.as_ref().map(|_| proto::table_def::PlaceBy::default()),
         uncovered_fields: uncovered_fields.iter().cloned().collect(),
     }
 }
@@ -1083,34 +1059,6 @@ mod tests {
         assert_eq!(definition_to_wire(&def, None), wire);
         let unplaced = proto::TableDef { place_by: None, ..wire.clone() };
         assert_eq!(definition(&unplaced).unwrap().def.place_by, None);
-    }
-
-    #[test]
-    fn sliced_placement_wire_fields_cannot_silently_admit_an_ordinary_definition() {
-        use prost::Message;
-        use proto::table_def::{PlaceBy as WirePlaceBy, place_by::Slice};
-        assert_eq!(WirePlaceBy::default().encode_to_vec(), Vec::<u8>::new());
-
-        let namespaced = WirePlaceBy {
-            slice: Slice::MemberCoordinate as i32,
-            tenancy_namespace: Some(vec![7; 32].into()),
-        };
-        let bytes = namespaced.encode_to_vec();
-        assert_eq!(&bytes[..4], &[0x10, 1, 0x1a, 32]);
-        assert_eq!(WirePlaceBy::decode(bytes.as_slice()).unwrap(), namespaced);
-
-        let table = Some(table_to_wire(&TableName::new("app", "placed").unwrap()));
-        let sliced = proto::TableDef { table: table.clone(), place_by: Some(namespaced.clone()), ..Default::default() };
-        let def = definition(&sliced).unwrap().def;
-        assert_eq!(def.place_by, Some(PlaceBy::sliced(rtdb_typed::fence::FenceNamespace([7; 32]))));
-        assert_eq!(definition_to_wire(&def, None), sliced);
-
-        for placement in [WirePlaceBy { tenancy_namespace: None, ..namespaced.clone() },
-            WirePlaceBy { tenancy_namespace: Some(vec![7; 31].into()), ..namespaced.clone() },
-            WirePlaceBy { slice: Slice::Row as i32, ..namespaced }, WirePlaceBy { slice: 42, ..Default::default() }]
-        {
-            assert!(definition(&proto::TableDef { table: table.clone(), place_by: Some(placement), ..Default::default() }).is_err());
-        }
     }
 
     #[test]

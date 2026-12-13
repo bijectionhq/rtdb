@@ -16,7 +16,6 @@ mod owner_counters;
 mod index_coverage;
 mod reaction_lanes;
 mod family_subjects;
-mod tenancy;
 
 use rtdb_adapter_api::status::invalid_request_status;
 use crate::protocol::database::to_wire;
@@ -68,7 +67,7 @@ use tonic_prost::ProstCodec;
 use tower::Service;
 
 use super::adapter::{AdapterIngress, Call, FeedPort, FollowerFanout, PublicationTarget, ReadCall, ReadIndexRouting, ReaderTarget, Reading, WriteCall, WriterPurpose, WriterTarget, publication_target};
-use super::decode::{DecodedChangesOpen, DecodedSealedChanges, DecodedEraseStatus, DecodedHandoff, DecodedPinFeed, DecodedRaiseFloor, DecodedRead, DecodedReadIndex, DecodedReleaseFeedPin, ReadCodec, ReadFrame, WriteCodec, require_read_request_budget};
+use super::decode::{DecodedChangesOpen, DecodedSealedChanges, DecodedEraseStatus, DecodedHandoff, DecodedPinFeed, DecodedRaiseFloor, DecodedRead, DecodedReadIndex, DecodedReleaseFeedPin, ReadCodec, ReadFrame, CheckedRequestCodec, require_read_request_budget};
 use rtdb_adapter_api::typed::ReadAt;
 
 /// The largest request or reply message the service decodes or encodes.
@@ -145,7 +144,7 @@ impl AdmittedRoutes for DataService {
             | data_paths::HANDOFF | data_paths::RAISE_FLOOR | data_paths::READ_INDEX | data_paths::SWAP_FENCE_LINEAGE => Some(Route::Writer),
             data_paths::READ | data_paths::FAMILY_SCAN | data_paths::PLACE | data_paths::PLACE_CENSUS | data_paths::READ_FENCES
             | data_paths::OWNER_COUNTER_PAGE | data_paths::READ_GLOBAL_GENERATIONS | data_paths::SUBSCRIBE_GLOBAL_CHANGES
-            | data_paths::WATCH_INDEX_COVERAGE | data_paths::LOOKUP_REACTION_LANE | data_paths::READ_TENANCY => Some(Route::Read),
+            | data_paths::WATCH_INDEX_COVERAGE | data_paths::LOOKUP_REACTION_LANE => Some(Route::Read),
             data_paths::SEALED_READ | data_paths::PENDING_ROW_DUES
             | data_paths::RETAINED_FOOTPRINT | data_paths::RESTORABLE_FLOORS | data_paths::RETAINED_FLOOR | data_paths::LOGICAL_CENSUS
             | data_paths::CAPABILITIES | data_paths::LIST_FENCE_ENROLLMENTS => Some(Route::Ordinary),
@@ -1537,7 +1536,7 @@ impl Service<http::Request<Body>> for DataService {
                     }
                 }
                 Box::pin(async move {
-                    let mut grpc = Grpc::new(WriteCodec::default())
+                    let mut grpc = Grpc::new(CheckedRequestCodec::default())
                         .max_decoding_message_size(MAX_MESSAGE_BYTES)
                         .max_encoding_message_size(MAX_MESSAGE_BYTES);
                     Ok(grpc.streaming(Method(service), request).await)
@@ -1555,7 +1554,7 @@ impl Service<http::Request<Body>> for DataService {
                     }
                 }
                 Box::pin(async move {
-                    let mut grpc = Grpc::new(ProstCodec::default())
+                    let mut grpc = Grpc::new(CheckedRequestCodec::default())
                         .max_decoding_message_size(MAX_MESSAGE_BYTES)
                         .max_encoding_message_size(MAX_MESSAGE_BYTES);
                     Ok(grpc.streaming(Method(service), request).await)
@@ -1566,10 +1565,10 @@ impl Service<http::Request<Body>> for DataService {
             }
             data_paths::ADMIT_PUBLICATION_PART => {
                 unary!(service, request, admit_publication_part, proto::AdmitPublicationPartRequest,
-                    proto::AdmitPublicationPartReply, WriteCodec::default())
+                    proto::AdmitPublicationPartReply, CheckedRequestCodec::default())
             }
             data_paths::PUBLISH => {
-                unary!(service, request, publish, proto::PublishRequest, proto::SubmitReply, WriteCodec::default())
+                unary!(service, request, publish, proto::PublishRequest, proto::SubmitReply, CheckedRequestCodec::default())
             }
             data_paths::PUBLISH_PAGES => {
                 struct Method(DataService);
@@ -1583,14 +1582,13 @@ impl Service<http::Request<Body>> for DataService {
                     }
                 }
                 Box::pin(async move {
-                    let mut grpc = Grpc::new(WriteCodec::default())
+                    let mut grpc = Grpc::new(CheckedRequestCodec::default())
                         .max_decoding_message_size(MAX_MESSAGE_BYTES)
                         .max_encoding_message_size(MAX_MESSAGE_BYTES);
                     Ok(grpc.server_streaming(Method(service), request).await)
                 })
             }
             data_paths::ABANDON => unary!(service, request, abandon, proto::AbandonRequest, proto::AbandonReply),
-            data_paths::READ_TENANCY => unary!(service, request, read_tenancy, proto::ReadTenancyRequest, proto::TenancyPage),
             data_paths::READ_INDEX => unary!(service, request, read_index, proto::ReadIndexRequest, proto::ReadIndexReply),
             data_paths::FAMILY_RELAY_CAPABILITIES => unary!(service, request, family_relay_capabilities, proto::Empty, proto::Capabilities),
             data_paths::FAMILY_SCAN => {

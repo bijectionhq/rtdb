@@ -1335,7 +1335,7 @@ impl verbs::ChangeFeedPort for FeedBackend {
         Ok(verbs::FeedPage::Read(RowChangeResponse::Page(proto::RowChangePage {
             edep_cover: None,
             certificate: read.open.through.map(|_| proto::CutCertificate { version: head, ..Default::default() }),
-            frame: None, frame_sealed: None, placement_boundary: false, owner_complete_through: None, tenancy_boundary: false,
+            frame: None, frame_sealed: None, placement_boundary: false, owner_complete_through: None,
             after: read.after, through: Some(cut(head)), groups, rows: Vec::new(), sealed: None,
             after_event: None, through_event: None,
             range_completeness: Vec::new(),
@@ -2022,7 +2022,7 @@ fn adapter_feed_reply_rejects_mismatched_change_coverage() {
     let interests = SealedInterests::decode(&[proto::Interest { id: 7, target: Some(proto::interest::Target::Selection(proto::Selection { ids_only: true, ..items_selection() })) }]).unwrap().admit(ReaderScope::Unrestricted).0;
     let mut page = proto::RowChangePage {
         edep_cover: None,
-        certificate: None, frame: None, frame_sealed: None, placement_boundary: false, owner_complete_through: None, tenancy_boundary: false,
+        certificate: None, frame: None, frame_sealed: None, placement_boundary: false, owner_complete_through: None,
         after: 4,
         through: Some(cut(7)),
         groups: vec![],
@@ -3519,7 +3519,6 @@ fn an_owner_archive_requires_epochless_scope_and_nested_certificate() {
         through: Some(5),
         owner_scope: Some(proto::OwnerScope {
             table: Some(table.clone()), cells: Some(proto::CellWindow { start: 6, end: None }), owner_hint: Some(1),
-            tenancy: None,
         }),
         interests: vec![proto::Interest { id: 1, target: Some(proto::interest::Target::Selection(proto::Selection {
             table: Some(table), ..Default::default()
@@ -3550,68 +3549,6 @@ fn an_owner_archive_requires_epochless_scope_and_nested_certificate() {
     page.placement_boundary = true;
     page.certificate = Some(proto::CutCertificate { version: 3, ..Default::default() });
     assert!(directory::sealed_change_page(&page, range, &interests).is_ok());
-}
-
-#[test]
-fn owner_archive_tenancy_requires_the_echo_and_proof_and_uses_its_own_boundary() {
-    let table = proto::Table { schema: "app".into(), name: "bytes".into() };
-    let tenancy = proto::TenancyRef { participant: vec![6; 32].into(), tenure: 2, family: vec![7; 32].into() };
-    let request = proto::SealedChangesRequest {
-        database_id: to_wire(BOUND),
-        after: 2,
-        through: Some(5),
-        owner_scope: Some(proto::OwnerScope {
-            table: Some(table.clone()), cells: Some(proto::CellWindow { start: 6, end: Some(10) }),
-            owner_hint: Some(1), tenancy: Some(tenancy.clone()),
-        }),
-        interests: vec![proto::Interest { id: 1, target: Some(proto::interest::Target::Selection(proto::Selection {
-            table: Some(table), ..Default::default()
-        })) }],
-        ..Default::default()
-    };
-    let decoded = DecodedSealedChanges::try_from(request.clone()).unwrap();
-    let expected = decoded.range.owner_tenancy.unwrap();
-    assert_eq!(expected.tenure, tenancy.tenure);
-    assert_eq!(expected.family.0, [7; 32]);
-    for bad in [
-        proto::TenancyRef { tenure: 0, ..tenancy.clone() },
-        proto::TenancyRef { participant: vec![6; 31].into(), ..tenancy.clone() },
-        proto::TenancyRef { family: Bytes::new(), ..tenancy.clone() },
-        proto::TenancyRef { family: vec![7; 31].into(), ..tenancy.clone() },
-        proto::TenancyRef { family: vec![7; 33].into(), ..tenancy.clone() },
-    ] {
-        let mut invalid = request.clone();
-        invalid.owner_scope.as_mut().unwrap().tenancy = Some(bad);
-        assert!(DecodedSealedChanges::try_from(invalid).is_err());
-    }
-    let mut wrong_window = request;
-    wrong_window.owner_scope.as_mut().unwrap().cells.as_mut().unwrap().end = Some((1 << 32) + 1);
-    assert!(DecodedSealedChanges::try_from(wrong_window).is_err());
-
-    let (interests, _) = decoded.interests.admit(ReaderScope::Unrestricted);
-    let mut page = proto::RowChangePage {
-        after: 2, through: Some(cut(4)),
-        owner_complete_through: Some(proto::OwnerCompleteThrough {
-            owner: 1, epoch: 2, version: 5, tenancy: Some(tenancy),
-            certificate: Some(proto::CutCertificate { version: 5, ..Default::default() }),
-            ..Default::default()
-        }),
-        ..Default::default()
-    };
-    let check = |page: &proto::RowChangePage| directory::sealed_change_page(page, decoded.range, &interests);
-    assert!(check(&page).is_err());
-    let progress = page.owner_complete_through.as_mut().unwrap();
-    progress.certificate.as_mut().unwrap().tenancy = Some(proto::RangeProof::default());
-    assert!(check(&page).is_ok());
-    page.owner_complete_through.as_mut().unwrap().tenancy.as_mut().unwrap().family = vec![8; 32].into();
-    assert!(check(&page).is_err());
-    page.owner_complete_through = None;
-    page.through = Some(cut(3));
-    page.tenancy_boundary = true;
-    page.certificate = Some(proto::CutCertificate { version: 3, ..Default::default() });
-    assert!(check(&page).is_ok());
-    page.placement_boundary = true;
-    assert!(check(&page).is_err());
 }
 
 #[test]
@@ -3649,7 +3586,7 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
     };
     let page = |sealed| proto::RowChangePage {
         edep_cover: None,
-        certificate: None, frame: None, frame_sealed: None, placement_boundary: false, owner_complete_through: None, tenancy_boundary: false,
+        certificate: None, frame: None, frame_sealed: None, placement_boundary: false, owner_complete_through: None,
         after: 1,
         through: Some(cut(3)),
         groups: vec![proto::RowChangeGroup {
@@ -3690,7 +3627,7 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
     let zero_request = SealedChangeRange { after: 0, through: Some(0), ..range };
     let zero_page = proto::RowChangePage {
         edep_cover: None,
-        certificate: None, frame: None, frame_sealed: None, placement_boundary: false, owner_complete_through: None, tenancy_boundary: false,
+        certificate: None, frame: None, frame_sealed: None, placement_boundary: false, owner_complete_through: None,
         after: 0, through: Some(proto::Cut { database_id: to_wire(BOUND), position: 0, time_micros: None }),
         groups: Vec::new(), rows: Vec::new(), sealed: None,
         after_event: None, through_event: None,

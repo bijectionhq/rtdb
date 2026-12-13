@@ -420,11 +420,6 @@ impl Plane for ShardPlane {
                 let mut request = sharded.prepare_publish_across(
                     &ground, &buffers, &guards, &id, manifest, tail, within, visibility, expiry, turn, edep_cover,
                 ).await?;
-                if request.transact().seats_tenancy() {
-                    let meta = sharded.home_head().ok_or_else(rtdb_log::no_writer)?.meta;
-                    let authorized = core.authorize_fence_writes(request.transact().clone(), &meta).await?;
-                    *request.transact_mut() = authorized;
-                }
                 let transact = request.transact().clone().with_binding_adoption(adoption);
                 *request.transact_mut() = core.erasure().admit_erase_ancestry(&transact).await?;
                 // §2.10-H.2.9: a Publish carrying a hold erase is coordinated like any client hold erase; its coordinator owns the

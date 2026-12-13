@@ -51,9 +51,7 @@ impl Sharded {
                 due.push(shard);
             }
         }
-        let placement = self.home.placement();
-        for shard in due.into_iter().filter(|shard| *shard != ShardId::HOME
-            && !placement.flushed_places().any(|(_, _, givers)| givers.iter().any(|giver| giver.shard == *shard))) {
+        for shard in due.into_iter().filter(|shard| *shard != ShardId::HOME) {
             self.flush_shard(shard).await?;
         }
         let root = self.publish().await?;
@@ -225,19 +223,12 @@ pub(super) async fn shard_flush(core: &mut WriterCore) -> Result<Option<logkeepe
 
 pub(super) async fn shard_enforce_flush(core: &mut WriterCore) -> Result<()> {
     core.sharded_or_refuse()?.scan_unmoved_cells().await?;
-    let flush_pending = core.sharded_or_refuse()?.flush_pending();
-    let colocating = core.sharded_or_refuse()?.colocation_due();
-    if !flush_pending && !colocating {
+    if !core.sharded_or_refuse()?.flush_pending() {
         return Ok(());
     }
     core.erasure_work().refresh_ledgers_now().await?;
     core.resolve_family_before_flush().await?;
-    let staging = if colocating { core.staging_ground().ok() } else { None };
-    let sharded = core.sharded_or_refuse()?;
-    if colocating {
-        sharded.run_colocation(staging).await;
-    }
-    if let Some(root) = sharded.enforce_flush().await? {
+    if let Some(root) = core.sharded_or_refuse()?.enforce_flush().await? {
         cut_overtaken_roots(core, root).await?;
         shards_rooted(core).await;
         trim_home(core).await;

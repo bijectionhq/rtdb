@@ -184,11 +184,7 @@ async fn adopt_window(log: &Mem, handle: &DatabaseLog, writer: &WriterCore, micr
         sections: rtdb_history::Entry::new(vec![section]).unwrap(),
         coordinates: Default::default(),
     };
-    let meta = &writer.durable_transactions().head().meta;
-    let tenancy = (!writer.segment_log().placed()).then(|| rtdb_history::frame_header::TenancyCommitment {
-        tree: meta.tenancy_tree(), incarnation_marker: meta.fence_incarnation().marker,
-    });
-    log.accept_on_minority(segment.id, writer.segment_log().encode(at, writer.state().stream, &mut entry, tenancy).await.unwrap().record);
+    log.accept_on_minority(segment.id, writer.segment_log().encode(at, writer.state().stream, &mut entry).await.unwrap().record);
 }
 
 /// Parks a database rolled from S1 onto S2, with `after` written on S2, and checks that the park dropped S1 before its
@@ -469,7 +465,6 @@ async fn home_appends_only_its_own_stream_to_its_seated_log_and_refuses_another_
     assert_first_placement_admits_its_schema(writer.segment_log(), head, placed.lsn).await;
 
     let ask = |shard, shard_epoch| GrantAsk {
-        adopt_place: None,
         vector_seen: 0,
         shard, epoch: shard_epoch, home_epoch: epoch, globals_through: Version(0), applied_through: Version(0),
         asks: vec![Ask { floor: Timestamp(1_000), time: rtdb_tx::system_time::TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false }],

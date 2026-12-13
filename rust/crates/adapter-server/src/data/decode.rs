@@ -54,10 +54,16 @@ impl<Request: ReadFrame> Decoder for ReadDecoder<Request> {
     }
 }
 
-fn decode_read_frame<M: ReadFrame>(frame: impl Buf) -> std::result::Result<M, Status> {
+fn decode_read_frame<M: ReadFrame>(mut frame: impl Buf) -> std::result::Result<M, Status> {
     let bytes = frame.remaining();
     require_read_frame_budget(bytes, M::resume_budget())?;
-    let request = M::decode(frame).map_err(|error| internal_status(error.to_string(), RefusalEffect::NotApplied))?;
+    let request = if let Some(message) = M::CHECK_FIELDS {
+        let frame = frame.copy_to_bytes(bytes);
+        require_current_request_fields(&frame, message)?;
+        M::decode(frame)
+    } else {
+        M::decode(frame)
+    }.map_err(|error| internal_status(error.to_string(), RefusalEffect::NotApplied))?;
     request.check_bytes(bytes)?;
     Ok(request)
 }
@@ -69,6 +75,8 @@ fn require_read_frame_budget(bytes: usize, resume_budget: usize) -> std::result:
 }
 
 pub(crate) trait ReadFrame: Message + Default {
+    const CHECK_FIELDS: Option<RequestMessage> = None;
+
     fn resume_budget() -> usize { 0 }
 
     fn resume_bytes(&self) -> usize { 0 }
@@ -141,104 +149,134 @@ impl ReadFrame for proto::SealedReadRequest {
     fn resume_bytes(&self) -> usize { section_resume_bytes(&self.queries) }
 }
 
-impl ReadFrame for proto::SealedChangesRequest {}
+impl ReadFrame for proto::SealedChangesRequest {
+    const CHECK_FIELDS: Option<RequestMessage> = Some(RequestMessage::SealedChanges);
+}
 
-/// Inspect puts before Prost can discard their retired singular generation attachment.
-pub(crate) struct WriteCodec<Reply, Request>(ProstCodec<Reply, Request>);
+/// Inspect requests before Prost can discard retired fields.
+pub(crate) struct CheckedRequestCodec<Reply, Request>(ProstCodec<Reply, Request>);
 
-impl<Reply, Request> Default for WriteCodec<Reply, Request> {
+impl<Reply, Request> Default for CheckedRequestCodec<Reply, Request> {
     fn default() -> Self { Self(ProstCodec::new()) }
 }
 
-impl<Reply: Message + Send + 'static, Request: WriteFrame + Send + 'static> Codec for WriteCodec<Reply, Request> {
+impl<Reply: Message + Send + 'static, Request: CheckedRequest + Send + 'static> Codec for CheckedRequestCodec<Reply, Request> {
     type Encode = Reply;
     type Decode = Request;
     type Encoder = ProstEncoder<Reply>;
-    type Decoder = WriteDecoder<Request>;
+    type Decoder = CheckedRequestDecoder<Request>;
 
     fn encoder(&mut self) -> Self::Encoder { self.0.encoder() }
 
-    fn decoder(&mut self) -> Self::Decoder { WriteDecoder(PhantomData) }
+    fn decoder(&mut self) -> Self::Decoder { CheckedRequestDecoder(PhantomData) }
 }
 
-pub(crate) struct WriteDecoder<Request>(PhantomData<Request>);
+pub(crate) struct CheckedRequestDecoder<Request>(PhantomData<Request>);
 
-impl<Request: WriteFrame> Decoder for WriteDecoder<Request> {
+impl<Request: CheckedRequest> Decoder for CheckedRequestDecoder<Request> {
     type Item = Request;
     type Error = Status;
 
     fn decode(&mut self, frame: &mut DecodeBuf<'_>) -> std::result::Result<Option<Request>, Status> {
-        decode_write_frame(frame.copy_to_bytes(frame.remaining())).map(Some)
+        decode_checked_request(frame.copy_to_bytes(frame.remaining())).map(Some)
     }
 }
 
-pub(crate) trait WriteFrame: Message + Default {
-    const MESSAGE: WriteMessage;
+pub(crate) trait CheckedRequest: Message + Default {
+    const MESSAGE: RequestMessage;
 }
 
-impl WriteFrame for proto::SubmitRequest {
-    const MESSAGE: WriteMessage = WriteMessage::Submit;
+impl CheckedRequest for proto::SubmitRequest {
+    const MESSAGE: RequestMessage = RequestMessage::Submit;
 }
 
-impl WriteFrame for proto::AdmitPublicationPartRequest {
-    const MESSAGE: WriteMessage = WriteMessage::AdmitPart;
+impl CheckedRequest for proto::AdmitPublicationPartRequest {
+    const MESSAGE: RequestMessage = RequestMessage::AdmitPart;
 }
 
-impl WriteFrame for proto::PublishRequest {
-    const MESSAGE: WriteMessage = WriteMessage::Publish;
+impl CheckedRequest for proto::PublishRequest {
+    const MESSAGE: RequestMessage = RequestMessage::Publish;
+}
+
+impl CheckedRequest for proto::ChangesCommand {
+    const MESSAGE: RequestMessage = RequestMessage::ChangesCommand;
 }
 
 #[derive(Clone, Copy)]
-pub(crate) enum WriteMessage {
+pub(crate) enum RequestMessage {
     Submit,
     AdmitPart,
     Publish,
     Part,
     Alternative,
     Mutation,
+    TableDef,
+    PlaceBy,
     PutBound,
     Put,
+    SealedChanges,
+    ChangesCommand,
+    ChangesOpen,
+    OwnerScope,
 }
 
-impl WriteMessage {
-    /// Only descend through fields that can contain a Put.
+impl RequestMessage {
+    /// Only descend into messages that can contain a retired field.
     fn nested(self, tag: u32) -> Option<Self> {
-        use WriteMessage::*;
+        use RequestMessage::*;
         match (self, tag) {
             (Submit, 5) | (Part, 2) | (Alternative, 3) => Some(Mutation),
             (Submit, 6) | (Part, 3) => Some(Alternative),
             (AdmitPart, 5) | (Publish, 6) => Some(Part),
+            (Mutation, 1) => Some(TableDef),
+            (TableDef, 7) => Some(PlaceBy),
             (Mutation, 3) | (PutBound, 1) => Some(Put),
             (Mutation, 22) => Some(PutBound),
+            (ChangesCommand, 1) => Some(ChangesOpen),
+            (ChangesOpen, 10) | (SealedChanges, 12) => Some(OwnerScope),
+            _ => None,
+        }
+    }
+
+    fn retired_field(self, tag: u32) -> Option<&'static str> {
+        use RequestMessage::*;
+        match (self, tag) {
+            (Put, 4) => Some("Put.generation_unit is retired; use Put.generation_units"),
+            (Submit, 24) => Some("SubmitRequest.tenancy_claims is retired"),
+            (Part, 7) => Some("PublicationPart.tenancy_claims is retired"),
+            (Mutation, 23) => Some("Mutation.set_tenancy is retired"),
+            (PlaceBy, 2) => Some("TableDef.PlaceBy.slice is retired"),
+            (PlaceBy, 3) => Some("TableDef.PlaceBy.tenancy_namespace is retired"),
+            (OwnerScope, 4) => Some("OwnerScope.tenancy is retired"),
             _ => None,
         }
     }
 }
 
-fn decode_write_frame<M: WriteFrame>(frame: Bytes) -> std::result::Result<M, Status> {
-    require_current_puts(&frame, M::MESSAGE)?;
-    M::decode(frame).map_err(malformed_write_frame)
+fn decode_checked_request<M: CheckedRequest>(frame: Bytes) -> std::result::Result<M, Status> {
+    require_current_request_fields(&frame, M::MESSAGE)?;
+    M::decode(frame).map_err(malformed_request_frame)
 }
 
-fn malformed_write_frame(error: impl std::fmt::Display) -> Status {
-    invalid_request_status(format!("Malformed write request: {error}"))
+fn malformed_request_frame(error: impl std::fmt::Display) -> Status {
+    invalid_request_status(format!("Malformed request: {error}"))
 }
 
-fn require_current_puts(mut frame: &[u8], message: WriteMessage) -> std::result::Result<(), Status> {
+fn require_current_request_fields(mut frame: &[u8], message: RequestMessage) -> std::result::Result<(), Status> {
     while frame.has_remaining() {
-        let (tag, wire) = decode_key(&mut frame).map_err(malformed_write_frame)?;
-        if matches!((message, tag), (WriteMessage::Put, 4)) {
-            return Err(invalid_request_status("Put.generation_unit is retired; use Put.generation_units"));
+        let (tag, wire) = decode_key(&mut frame).map_err(malformed_request_frame)?;
+        if let Some(retired) = message.retired_field(tag) {
+            return Err(invalid_request_status(retired));
         }
         if wire == WireType::LengthDelimited && let Some(nested) = message.nested(tag) {
-            let length = usize::try_from(decode_varint(&mut frame).map_err(malformed_write_frame)?)
-                .map_err(malformed_write_frame)?;
+            let length = usize::try_from(decode_varint(&mut frame).map_err(malformed_request_frame)?)
+                .map_err(malformed_request_frame)?;
             let (body, rest) = frame.split_at_checked(length)
-                .ok_or_else(|| malformed_write_frame("truncated message"))?;
-            require_current_puts(body, nested)?;
+                .ok_or_else(|| malformed_request_frame("truncated message"))?;
+            require_current_request_fields(body, nested)?;
             frame = rest;
         } else {
-            skip_field(wire, tag, &mut frame, DecodeContext::default()).map_err(malformed_write_frame)?;
+            skip_field(wire, tag, &mut frame, DecodeContext::default()).map_err(malformed_request_frame)?;
         }
     }
     Ok(())
@@ -608,7 +646,6 @@ pub(crate) struct SealedChangeRange {
     pub(crate) limit_groups: u32,
     pub(crate) indexed: bool,
     pub(crate) owner_scoped: bool,
-    pub(crate) owner_tenancy: Option<rtdb_history::certificate::OwnerTenancy>,
     pub(crate) pin_id: Option<u64>,
 }
 
@@ -617,7 +654,6 @@ pub(crate) struct DecodedOwnerScope {
     pub(crate) table: rtdb_typed::model::TableName,
     pub(crate) cells: rtdb_value::cell::CellRange,
     pub(crate) hint: Option<rtdb_format::log_record::shard::ShardId>,
-    pub(crate) tenancy: Option<rtdb_history::certificate::OwnerTenancy>,
 }
 
 impl TryFrom<&proto::OwnerScope> for DecodedOwnerScope {
@@ -629,14 +665,7 @@ impl TryFrom<&proto::OwnerScope> for DecodedOwnerScope {
         let cells = scope.cells.as_ref().ok_or_else(|| invalid_request_status("an owner scope names a cell window"))?;
         let cells = rtdb_value::cell::CellRange::new(cells.start, cells.end)
             .map_err(|_| invalid_request_status("an owner scope names a nonempty cell window"))?;
-        let tenancy = scope.tenancy.as_ref().map(rtdb_adapter_api::evidence::certificate::decode_owner_tenancy)
-            .transpose().map_err(|_| invalid_request_status("an owner tenancy names 32-byte family and participant digests and a positive tenure"))?;
-        if let Some(seat) = tenancy
-            && rtdb_history::certificate::tenancy_window(&[cells], seat.family).is_none()
-        {
-            return Err(invalid_request_status("an owner tenancy window lies within one physical prefix"));
-        }
-        Ok(Self { table, cells, hint: scope.owner_hint.map(rtdb_format::log_record::shard::ShardId), tenancy })
+        Ok(Self { table, cells, hint: scope.owner_hint.map(rtdb_format::log_record::shard::ShardId) })
     }
 }
 
@@ -668,7 +697,7 @@ impl TryFrom<proto::SealedChangesRequest> for DecodedSealedChanges {
         });
         let range = SealedChangeRange { database, after: request.after, through: request.through,
             limit_groups: request.limit_groups, indexed: interests.is_indexed(), owner_scoped: owner_scope.is_some(),
-            owner_tenancy: owner_scope.as_ref().and_then(|owner| owner.tenancy), pin_id: request.pin_id };
+            pin_id: request.pin_id };
         Ok(Self { range, interests, owner_scope, expected_registry_digest })
     }
 }
@@ -853,12 +882,12 @@ mod tests {
         })
     }
 
-    fn assert_retired_generation_attachment_is_refused<M: WriteFrame>(tags: &[u32]) {
+    fn assert_retired_generation_attachment_is_refused<M: CheckedRequest>(tags: &[u32]) {
         let unit = proto::GenerationUnit { protection: Bytes::from_static(&[7; 32]), generation: 9 };
         let old_field = nested_fields(&[4], &unit.encode_to_vec());
         let frame = nested_fields(tags, &old_field);
         assert!(M::decode(frame.clone()).is_ok());
-        let status = decode_write_frame::<M>(frame).err().unwrap();
+        let status = decode_checked_request::<M>(frame).err().unwrap();
         let refusal = crate::protocol::status::decode_status_refusal(&status).unwrap();
         assert!(matches!(refusal.reason.as_ref(), Some(proto::refusal::Reason::InvalidRequest(_))));
         assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
@@ -877,6 +906,44 @@ mod tests {
         }
     }
 
+    fn assert_retired_custody_field_is_refused<M: CheckedRequest>(tags: &[u32]) {
+        let frame = nested_fields(tags, &[]);
+        assert!(M::decode(frame.clone()).is_ok());
+        let status = decode_checked_request::<M>(frame).err().unwrap();
+        let refusal = crate::protocol::status::decode_status_refusal(&status).unwrap();
+        assert!(matches!(refusal.reason.as_ref(), Some(proto::refusal::Reason::InvalidRequest(_))));
+        assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
+    }
+
+    #[test]
+    fn retired_custody_fields_refuse_all_write_carriers() {
+        for tags in [&[24][..], &[5, 23], &[6, 3, 23], &[5, 1, 7, 2], &[6, 3, 1, 7, 3]] {
+            assert_retired_custody_field_is_refused::<proto::SubmitRequest>(tags);
+        }
+        for tags in [&[5, 7][..], &[5, 2, 23], &[5, 3, 3, 1, 7, 3]] {
+            assert_retired_custody_field_is_refused::<proto::AdmitPublicationPartRequest>(tags);
+        }
+        for tags in [&[6, 7][..], &[6, 3, 3, 23], &[6, 2, 1, 7, 2]] {
+            assert_retired_custody_field_is_refused::<proto::PublishRequest>(tags);
+        }
+    }
+
+    #[test]
+    fn retired_owner_scope_field_is_refused_before_feed_admission() {
+        let live = nested_fields(&[1, 10, 4], &[]);
+        let sealed = nested_fields(&[12, 4], &[]);
+        assert!(proto::ChangesCommand::decode(live.clone()).is_ok());
+        assert!(proto::SealedChangesRequest::decode(sealed.clone()).is_ok());
+        for status in [
+            decode_checked_request::<proto::ChangesCommand>(live).unwrap_err(),
+            decode_read_frame::<proto::SealedChangesRequest>(sealed).unwrap_err(),
+        ] {
+            let refusal = crate::protocol::status::decode_status_refusal(&status).unwrap();
+            assert!(matches!(refusal.reason.as_ref(), Some(proto::refusal::Reason::InvalidRequest(_))));
+            assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
+        }
+    }
+
     #[test]
     fn repeated_generation_attachment_survives_write_frame_admission() {
         let unit = proto::GenerationUnit { protection: Bytes::from_static(&[7; 32]), generation: 9 };
@@ -884,7 +951,7 @@ mod tests {
         let mut frame = nested_fields(&[5, 3], &put.encode_to_vec()).to_vec();
         let old_field = nested_fields(&[4], &put.generation_units[0].encode_to_vec());
         frame.extend_from_slice(&nested_fields(&[10, 2], &old_field));
-        let decoded = decode_write_frame::<proto::SubmitRequest>(frame.into()).unwrap();
+        let decoded = decode_checked_request::<proto::SubmitRequest>(frame.into()).unwrap();
         assert_eq!(decoded.mutations[0].op.as_ref(), Some(&proto::mutation::Op::Put(put)));
         assert_eq!(decoded.rows[0].arrow_ipc, old_field);
     }
@@ -984,7 +1051,7 @@ mod tests {
             database: "orders".into(), database_id: Bytes::from_static(&[6; 16]), after: 12, pin_id: Some(27),
             owner_scope: Some(proto::OwnerScope {
                 table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
-                cells: Some(proto::CellWindow { start: 5, end: Some(9) }), owner_hint: Some(2), tenancy: None,
+                cells: Some(proto::CellWindow { start: 5, end: Some(9) }), owner_hint: Some(2),
             }),
             ..Default::default()
         };

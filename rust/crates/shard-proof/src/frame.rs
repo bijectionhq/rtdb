@@ -62,7 +62,7 @@ mod tests {
             last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS), time_floor: 0,
         };
         let header = ContinuingHeader {
-            segment: genesis.id(), idle_rounds: Vec::new(), tenancy: None, time,
+            segment: genesis.id(), idle_rounds: Vec::new(), time,
             coordinates: FrameCoordinates { stream: FrameStream::Home, offset: version as i64 - at as i64, ordinal: 0 },
             digest: [version as u8; 32], placed: true, commitment: None,
         };

@@ -94,7 +94,6 @@ mod tests {
             coordinates: FrameCoordinates::aligned(17),
             digest: [3; 32],
             placed: false,
-            tenancy: None,
             commitment: None,
         };
         let header = FrameHeader::Continuing(base.clone());

@@ -479,17 +479,13 @@ impl XactLedger {
 
     /// R87 X.36: the highest cut a Mark may certify, `None` where no holder's terminal is outstanding. Every holder of an open
     /// transaction whose terminal has not landed caps it one below its reserved terminal slot, a live holder as much as a fenced
-    /// one. Two holders cap it below the transaction's own `v` instead, below any slot they could hold:
-    /// - home (CR6′, rebound by X.36): its copy may carry the tenancy leaf home folds at `v`, so no certified cut reaches `v`
-    ///   before the leaf is in home's trail;
-    /// - a holder whose slots home has not learned (a resumed home before its V9′ round).
+    /// one, including Home. A holder whose slots Home has not learned caps it below the transaction's own `v`.
     ///
     /// An undone or condemned transaction leaves the open set once its cut is fixed ([`Self::undo_by_cut`]), and its released
     /// slots stop capping.
     pub(crate) fn certifiable_through(&self) -> Option<Version> {
         self.unsettled_holders().map(|debt| {
-            let slots = self.open.get(&debt.v).and_then(|open| open.holder_slots.get(&debt.holder))
-                .filter(|_| debt.holder != ShardId::HOME);
+            let slots = self.open.get(&debt.v).and_then(|open| open.holder_slots.get(&debt.holder));
             match slots {
                 Some(slots) => Version(slots.terminal_at.0.saturating_sub(1)),
                 None => Version(debt.v.0.saturating_sub(1)),
@@ -1275,11 +1271,11 @@ mod tests {
         ledger.undo_by_cut(ShardId(1), Version(11));
         assert_eq!(ledger.certifiable_through(), None, "a transaction undone by cut releases its slots");
 
-        // CR6′: home's own copy caps below v even with its slots known, since it may carry a tenancy leaf folded at v.
         open(&mut ledger, 20, 1, &[0, 1]);
+        assert_eq!(ledger.certifiable_through(), Some(Version(19)), "Home's unknown slots cap below its v");
         let xact = ledger.open.get_mut(&Version(20)).unwrap();
         xact.holder_slots.insert(ShardId::HOME, take::HolderSlots { held_at: Version(18), terminal_at: Version(23) });
-        assert_eq!(ledger.certifiable_through(), Some(Version(19)));
+        assert_eq!(ledger.certifiable_through(), Some(Version(22)), "Home's reserved terminal caps the cut");
     }
 
     #[test]

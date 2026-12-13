@@ -297,12 +297,8 @@ message TableDef {
   message PlaceBy {
     reserved 1;
     reserved "column";
-    enum Slice {
-      SLICE_ROW = 0;
-      SLICE_MEMBER_COORDINATE = 1;
-    }
-    Slice slice = 2;
-    optional bytes tenancy_namespace = 3;
+    reserved 2, 3;
+    reserved "slice", "tenancy_namespace";
   }
 
   Table table = 1;
@@ -1176,6 +1172,8 @@ message SwapFenceLineageReply {
 }
 
 message Mutation {
+  reserved 23;
+  reserved "set_tenancy";
   oneof op {
     TableDef define = 1;
     DropTable drop_table = 2;
@@ -1207,7 +1205,6 @@ message Mutation {
     Guard observe = 21;
     // Requires typed.ordered-unit-binding-proposals.
     PutBound put_bound = 22;
-    SetTenancy set_tenancy = 23;
     OwnerCounterAdd add_owner_counter = 24;
     OwnerCounterSettlement settle_owner_counter = 25;
   }
@@ -1282,38 +1279,6 @@ message OwnerCounterPage {
   bytes continuation = 6;
   bool deferred = 7;
   bytes incarnation = 8;
-}
-
-message TenancyClaim {
-  Table table = 1;
-  bytes family = 2;
-  CoordinateRange range = 3;
-  bytes participant = 4;
-  uint64 tenure = 5;
-}
-
-message SetTenancy {
-  Table table = 1;
-  bytes family = 2;
-  repeated TenancyCas replaced = 3;
-  repeated TenancySeat seats = 4;
-  repeated CoordinateRange vacate = 5;
-  // The 32-byte decision value, hashed again by RTDB before retention.
-  bytes decision = 6;
-  // Required at judgement against the ordered stamp floor. The request names its incarnation separately.
-  Lineage issued_under = 7;
-}
-
-message TenancyCas {
-  CoordinateRange range = 1;
-  bytes participant = 2;
-  uint64 tenure = 3;
-}
-
-message TenancySeat {
-  CoordinateRange range = 1;
-  bytes participant = 2;
-  bool claims_required = 3;
 }
 
 message BoundedAddGroup {
@@ -1550,8 +1515,8 @@ message SubmitRequest {
   // Required for hosted external escrow. Binds the operation to an
   // authenticated workload and a specific account generation.
   ExternalTenureAttestation external_tenure = 23;
-  // Common to both arms, judged at the ordered predecessor.
-  repeated TenancyClaim tenancy_claims = 24;
+  reserved 24;
+  reserved "tenancy_claims";
   reserved 25;
   reserved "edep_stamp";
   EdepStamp edep_cover = 26;
@@ -1591,8 +1556,8 @@ message PublicationPart {
   repeated FenceClaim fence_claims = 5;
   // Common guards, judged only at Publish against the deciding owner's predecessor.
   repeated ExpectGlobal expect_global = 6;
-  // Claims are judged at Stage and at Publish install.
-  repeated TenancyClaim tenancy_claims = 7;
+  reserved 7;
+  reserved "tenancy_claims";
 }
 
 message AdmitPublicationPartRequest {
@@ -2464,43 +2429,6 @@ message ReadCutEvidence {
   SealEvidence frame_sealed = 6;
 }
 
-// Authenticated tenancy spans of one declared sliced table's family.
-message ReadTenancyRequest {
-  bytes database_id = 1;
-  Table table = 2;
-  bytes family = 3;
-  CoordinateRange window = 4;
-  optional uint64 at = 5;
-  // Pass the preceding page's next token unchanged to continue at that version.
-  optional bytes after = 6;
-  // Zero uses the service default.
-  uint32 limit = 7;
-}
-
-message TenancyPage {
-  uint64 version = 1;
-  bytes family_id = 2;
-  repeated TenancyEntry spans = 3;
-  CutCertificate certificate = 4;
-  optional bytes next = 5;
-}
-
-message TenancyEntry {
-  CoordinateRange range = 1;
-  bytes participant_digest = 2;
-  uint64 tenure = 3;
-  bytes decision_digest = 4;
-  bool seated = 5;
-  bool claims_required = 6;
-  repeated TenancyOwner owners = 7;
-}
-
-message TenancyOwner {
-  uint32 shard = 1;
-  uint64 epoch = 2;
-  repeated CellWindow cells = 3;
-}
-
 // An authenticated cut on the version line.
 message CutCertificate {
   reserved 2 to 4;
@@ -2509,8 +2437,8 @@ message CutCertificate {
   reserved "judge", "at_version", "rows", "owners", "placement", "tables", "reuse_of", "reused_owners";
 
   uint64 version = 1;
-  // The tenancy run under the trail entry or Exact header, with neighbours proving vacancy.
-  RangeProof tenancy = 11;
+  reserved 11;
+  reserved "tenancy";
   // The portion of the requested cells completed by one strict scan page.
   CellWindow scan_window = 12;
   // The pool attests the original queries and these bindings at this cut.
@@ -2518,7 +2446,7 @@ message CutCertificate {
 
   // A verifier requires an opening and refuses a critical arm it does not support.
   oneof opening {
-    // The Exact frame and seal for a single-log owner page, strict scan or tenancy read.
+    // The Exact frame and seal for a single-log owner page or strict scan.
     OwnerFrame.Sealed single_log = 16;
     PlacedCutCertificate critical_placed = 17;
   }
@@ -3317,8 +3245,8 @@ message RowChangePage {
   bool placement_boundary = 10;
   // Single-owner feed progress. On these pages the certificate, if requested, is inside this field.
   OwnerCompleteThrough owner_complete_through = 12;
-  // An intersecting tenancy edit at through.position. This boundary does not advance owner completeness.
-  bool tenancy_boundary = 13;
+  reserved 13;
+  reserved "tenancy_boundary";
   reserved 14;
   reserved "edep_max";
   EdepStamp edep_cover = 15;
@@ -3334,19 +3262,11 @@ message OwnerCompleteThrough {
   optional sint64 time_micros = 4;
   CutCertificate certificate = 5;
   TimeWitness time_witness = 6;
-  // The seated span whose clipped cells the certificate covers.
-  TenancyRef tenancy = 7;
+  reserved 7;
+  reserved "tenancy";
   reserved 8;
   reserved "edep";
   EdepStamp edep_cover = 9;
-}
-
-message TenancyRef {
-  // The 32-byte RTDB digest of the participant.
-  bytes participant = 1;
-  uint64 tenure = 2;
-  // Required 32-byte FamilyId of the sliced family.
-  bytes family = 3;
 }
 
 message TimeWitness {
@@ -3473,7 +3393,8 @@ message OwnerScope {
   Table table = 1;
   CellWindow cells = 2;
   optional uint32 owner_hint = 3;
-  TenancyRef tenancy = 4;
+  reserved 4;
+  reserved "tenancy";
 }
 
 message SealedChangesRequest {
@@ -4229,6 +4150,9 @@ message ServingScope {
 }
 
 message Refusal {
+  reserved 125, 126, 128, 130 to 133;
+  reserved "slice_coordinate_malformed", "iid_collision", "tenancy_cut",
+      "tenancy_tenure", "tenancy_unseated", "tenancy_claim_missing", "tenancy_claim_outside";
   message GlobalChanged {
     // Zero-based ordinal in the common guards the single owner judged.
     // Submit orders guards before expect_global.
@@ -4381,10 +4305,6 @@ message Refusal {
   }
   message FencesUnconfirmed { FenceId fence = 1; }
   message FencesUnenrolled { FenceId fence = 1; }
-  message TenancyTenure {
-    optional uint64 tenure = 1;
-    bytes decision = 2;
-  }
   message FenceLineageSuperseded { Lineage current_lineage = 1; }
   // An operation temporarily refused before effect. Other Busy reasons with dedicated arms use those arms.
   message Busy {
@@ -4832,17 +4752,10 @@ message Refusal {
     BindingConflict binding_conflict = 123;
     // NOT_APPLIED: an open family legal-hold fence prevents the commit.
     Empty erasure_fenced = 124;
-    Empty slice_coordinate_malformed = 125;
-    Empty iid_collision = 126;
     // The requested owner scope no longer belongs to one matching owner. Reopen using the placement at the cursor.
     Empty shard_moved = 127;
-    Empty tenancy_cut = 128;
     // The exact keyed reaction firing is armed, settled, or absent from the current slot.
     Empty reaction_firing_not_pending = 129;
-    TenancyTenure tenancy_tenure = 130;
-    Empty tenancy_unseated = 131;
-    Empty tenancy_claim_missing = 132;
-    Empty tenancy_claim_outside = 133;
     // NOT_APPLIED: re-mint a dated unit and reseal the carrier. Never resend this proposal's unit bytes.
     BindingProposalExpired binding_proposal_expired = 136;
     // NOT_APPLIED: an endpoint admitted to Cell member networking must use native IPv6.
@@ -4893,7 +4806,6 @@ service Data {
   rpc SwapFenceLineage(SwapFenceLineageRequest) returns (SwapFenceLineageReply);
   rpc Read(ReadRequest) returns (stream ReadReply);
   rpc ReadIndex(ReadIndexRequest) returns (ReadIndexReply);
-  rpc ReadTenancy(ReadTenancyRequest) returns (TenancyPage);
   rpc FamilyRelayCapabilities(Empty) returns (.rtdb.data.v1.Capabilities);
   rpc FamilyScan(stream FamilyScanCommand) returns (stream FamilyScanStep);
   rpc FamilyMemberPage(FamilyMemberPageRequest) returns (FamilyMemberPageReply);

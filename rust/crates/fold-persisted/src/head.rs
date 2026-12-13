@@ -587,121 +587,6 @@ impl HeadState {
         Ok(Self::new(snapshot, Arc::new(catalog), Arc::new(meta)))
     }
 
-    /// Opens exactly the flushed giver image the closing Place bound, independently of newer published roots.
-    pub async fn flushed_giver_head(&self, giver: &rtdb_format::log_record::shard::FlushedGiver) -> Result<Self> {
-        let root = crate::catalog::ShardRoot {
-            shard: giver.shard, places: giver.places.clone(), root: giver.root, frontier: giver.frontier, through: giver.through,
-        };
-        let head = self.shard_root_head(&root).await?;
-        if (giver.shard != rtdb_format::log_record::shard::ShardId::HOME && head.catalog().frontier() != giver.frontier)
-            || crate::catalog::root_name(head.catalog().database_id(), giver.through) != giver.root.name
-        {
-            return Err(Anomaly::from_code(crate::errors::MERGE_COMPOSE, "A flushed giver root must match its catalog coordinates"));
-        }
-        Ok(head)
-    }
-
-    /// Replays one by-reference Adopted into the owner that received the Place.
-    pub async fn adopt_flushed_roots(
-        &self, place: Version, at: Version, owner: rtdb_format::log_record::shard::ShardId,
-        givers: &[rtdb_format::log_record::shard::FlushedGiver],
-    ) -> Result<Self> {
-        use rtdb_format::log_record::shard::{ShardId, ShardRecord};
-        use rtdb_value::cell::CellMask;
-
-        if at <= place {
-            return Err(Anomaly::from_code(crate::errors::MERGE_COMPOSE, "An Adopted must follow its flushed Place"));
-        }
-        if self.catalog().merge_composed(place) { return Ok(self.clone()); }
-        self.meta.shard_placement().require_flushed_place(place, owner, givers)?;
-        let mut opened = Vec::with_capacity(givers.len());
-        for giver in givers {
-            let cells = CellMask::of(giver.places.iter().filter_map(|range| crate::history::PlacedRange::from(range).cells()));
-            opened.push((self.flushed_giver_head(giver).await?, cells));
-        }
-        let shares: Vec<_> = opened.iter().map(|(head, cells)| (head, cells.clone())).collect();
-        let mut composed = self.composed_flushed_handoff(place, at, &shares).await?;
-        let mut inherited = composed.meta.with_flushed_edep_cover(
-            place, opened.iter().map(|(giver, _)| giver.meta.index().as_ref()),
-        )?;
-        for (giver, (head, _)) in givers.iter().zip(&opened) {
-            if giver.shard != ShardId::HOME && inherited.shard_placement().ranges_of(giver.shard).is_empty() {
-                inherited = inherited.inherit_owner_counters(&head.meta, place)?;
-            }
-        }
-        composed.meta = Arc::new(inherited);
-        if owner != ShardId::HOME {
-            let mut moved = CellMask::default();
-            let tenancies: Vec<_> = opened.iter().map(|(giver, cells)| {
-                moved = moved.union(cells);
-                (giver.meta.as_ref(), cells.clone())
-            }).collect();
-            let carried = composed.meta.with_flushed_tenancy_shares(place, &moved, &tenancies)?;
-            return Ok(composed.with_meta(Arc::new(carried)));
-        }
-        let meta = composed.meta.fold_shard_record(&ShardRecord::AdoptedRoots { place: place.0, givers: givers.to_vec() }, at.0)?;
-        Ok(composed.with_meta(Arc::new(meta)))
-    }
-
-    /// Adopts all the flushed shares of one Place, at the version of its one Adopted.
-    pub async fn composed_flushed_handoff(
-        &self, place: Version, at: Version, givers: &[(&HeadState, rtdb_value::cell::CellMask)],
-    ) -> Result<Self> {
-        use rtdb_value::cell::{Cell, CellMask};
-
-        if self.catalog().merge_composed(place) { return Ok(self.clone()); }
-        let refuse = |message| Anomaly::from_code(crate::errors::MERGE_COMPOSE, message);
-        let mut moved = CellMask::default();
-        for (_, cells) in givers {
-            if cells.is_empty() || !moved.intersect(cells).is_empty() {
-                return Err(refuse("The Adopted giver shares must be nonempty and disjoint"));
-            }
-            moved = moved.union(cells);
-        }
-        if self.catalog().pending_merges().get(&place) != Some(&moved) {
-            return Err(refuse("The Adopted giver shares must tile the pending Place"));
-        }
-
-        let tables: Vec<_> = self.catalog().tables()
-            .chain(givers.iter().flat_map(|(giver, _)| giver.catalog().tables()))
-            .cloned().collect::<BTreeSet<_>>().into_iter().collect();
-        let own = self.make_resident(&tables).await?;
-        let mut catalog = own.with_staged_allocations()?;
-        let mut snapshot = own.snapshot().clone();
-        let missing: Vec<_> = tables.into_iter().filter(|table| catalog.table_catalog().entry(table).is_none()).collect();
-        if !missing.is_empty() {
-            let schema = Arc::new(snapshot.table_catalog().with_entries_for(missing)?);
-            snapshot = snapshot.with_table_catalog(Arc::clone(&schema));
-            catalog = catalog.with_allocations_of(&schema)?;
-        }
-
-        let mut meta = own.meta.as_ref().clone();
-        let mut census = meta.census_fold().clone();
-        let mut resident = Vec::with_capacity(givers.len());
-        for (giver, cells) in givers {
-            let tables: Vec<_> = giver.catalog().tables().cloned().collect();
-            let giver = giver.make_resident(&tables).await?;
-            let share = giver.census_for_split_receiver(|cell| matches!(cell, Cell::At(cell) if cells.holds(Cell::At(cell))))?;
-            census.readmit(share.meta.census_fold())?;
-            meta = meta.with_generation_floors(giver.meta.generation_floors())
-                .with_merged_row_addresses(&giver.meta, cells, place)?;
-            resident.push((giver, cells.clone()));
-        }
-        let shares: Vec<_> = resident.iter().map(|(giver, cells)| (giver.catalog().as_ref(), cells.clone())).collect();
-        let catalog = catalog.compose_flushed_handoff(at, place, &shares).map_err(|CatalogRefusal(decision)| Anomaly::from_code(
-            crate::errors::MERGE_COMPOSE, format!("The catalog cannot compose flushed shares for Place {}: {decision:?}", place.0),
-        ))?;
-        let mut view = TrieCatalog::default().with_cataloged_retirements(catalog.retired_tables());
-        for table in catalog.tables() {
-            if let Some(tries) = catalog.resident_tries(table) {
-                view = view.with_live_tries(table.clone(), scan_tries(&tries, &meta)?, meta.head().system_time)?;
-            }
-        }
-        let snapshot = snapshot.with_trie_catalog(Arc::new(view));
-        let meta = meta.with_census_fold(census);
-        Ok(Self::new(snapshot, Arc::new(catalog), Arc::new(meta)))
-    }
-
     /// This head with the merge whose `Place` at `place` moves `moved` into it pending in its catalog (SHARD-v2 R60 P1 §3,
     /// [`BoundedCatalog::with_pending_merge`]): what home folds beside the `Place` in its placement map.
     pub fn with_pending_merge(&self, place: Version, moved: rtdb_value::cell::CellMask) -> Self {
@@ -948,7 +833,7 @@ mod tests {
     }
 
     fn event(table: &TableRef, id: i64) -> StoredEvent {
-        StoredEvent { position: None, origin: None, commit_position: 0, key_check: None, entity_key: None, iid: rtdb_keys::memory::lineage_keys().table(table).of(&EntityId::Integer(id)),
+        StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: rtdb_keys::memory::lineage_keys().table(table).of(&EntityId::Integer(id)),
             system_from: Timestamp(id), valid_time: Interval::ALL,
             operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(id))])), recency: None }
     }

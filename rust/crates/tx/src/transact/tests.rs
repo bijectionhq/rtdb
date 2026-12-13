@@ -202,7 +202,7 @@ fn request_value(key: Vec<u8>) -> GuardedWrite {
         otherwise: Effects::rows(vec![RowEffect::Delete { table, ids: vec![EntityId::String("b".into())], valid: Some(Interval::new(Timestamp(1), Timestamp(2)).unwrap().into()) }]),
         requires: Vec::new(),
         adapter: Some(AdapterSubmission { principal: [6; 32], span: None, edep_cover: None, visibility: rtdb_value::labels::DecisionVisibility::unrestricted(),
-            fences: FencePremises::default(), tenancy_claims: Vec::new(), tenancy_predecessor: None, fence_gate: None, fence_admission: None, fence_read_count: None,
+            fences: FencePremises::default(), fence_gate: None, fence_admission: None, fence_read_count: None,
             work: None,
             publication_manifest: None, publication_intent: None, publication_settlement: None, publication_live_until: None,
             owner_settlements: None, staged_unchanged: Default::default(),
@@ -1324,72 +1324,6 @@ fn an_ordered_erase_replays_text_corrections_without_the_masked_versions() -> Re
         let (_, stats) = corrected.statistics(version, &[]).unwrap();
         assert_eq!((stats.documents, stats.length), (9, 9));
     }
-    Ok(())
-}
-
-#[test]
-fn sliced_definition_entry_replay_and_global_folding_use_the_same_ordinal() -> Result<()> {
-    use rtdb_fold_persisted::{catalog::roots::host_inventory, history::SlicedDefinitions};
-    use rtdb_typed::fence::FenceNamespace;
-    use rtdb_value::schema::Framed;
-
-    let inventory = host_inventory();
-    let head = DbHead::genesis([1; 16]);
-    let admission = head.admitted_schemas().lazy_admissions(&inventory)?.unwrap();
-    let home = head.admit_schemas(admission, &inventory)?;
-    let plain = TableRef::new("app", "plain");
-    let sliced = TableRef::new("app", "custody");
-    let namespace = FenceNamespace([7; 32]);
-    let definitions = rtdb_fold_persisted::history::TableDefinitions {
-        floor: Timestamp::MIN,
-        defines: vec![(plain.clone(), BranchTable::default()), (sliced.clone(), BranchTable::default())],
-    };
-    let tx = TransactionRecord::Tx(ResolvedTransact {
-        fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), effects: Vec::new(), receipt_namespace: None,
-        admitted_at: Timestamp(30), commit_ts: Timestamp(30), request: Some(request(b"key")), adapter_frame: None,
-        receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
-    });
-    let batch = Framed::encode(&rtdb_fold_persisted::sections::TxBatch { payload: tx.encode()?.to_vec(), objects: vec![] })?.into_untyped();
-    let section = Framed::encode(&SlicedDefinitions::new([(1, namespace)].into()).unwrap())?.into_untyped();
-    let entry = rtdb_history::Entry::new(vec![Framed::encode(&definitions)?.into_untyped(), section.clone(), batch])?;
-    let record = TransactionRecord::from_entry(&entry)?.unwrap();
-    assert!(record.encode().is_err());
-    let TransactionRecord::Tx(replayed) = record;
-    let rebuilt = TransactionRecord::Tx(replayed.clone()).entry(replayed.appended.as_ref().unwrap())?;
-    assert_eq!(rebuilt, entry);
-    let at = Basis::new([1; 16], 3);
-    let owner = replayed.metadata().fold_global(&home, 3, Timestamp(30))?;
-    assert_eq!(owner.index().tenancy_namespace(&sliced, at), Some(namespace));
-    assert_eq!(owner.index().tenancy_namespace(&plain, at), None);
-    assert!(TransactionRecord::from_entry(&rtdb_history::Entry::new(vec![section])?).is_err());
-    Ok(())
-}
-
-#[test]
-fn tenancy_metadata_remains_outside_the_transaction_record_in_entries_and_shares() -> Result<()> {
-    use rtdb_fold_persisted::history::TenancyEdits;
-    use rtdb_typed::{fence::FenceIncarnation, tenancy::{SeatEdit, TenancySeat, digest}};
-    use rtdb_value::{cell::KeyHashRange, coord::{DatabaseId, Version}, schema::Schema};
-
-    let edits = TenancyEdits::new(FenceIncarnation { database: DatabaseId([1; 16]), marker: Version(0) }, [(rtdb_value::place::FamilyKey { prefix: [2; 4], family: rtdb_value::place::FamilyId([1; 32]) }, SeatEdit {
-        seats: vec![TenancySeat { range: KeyHashRange::new(0, 40).unwrap(), participant: digest(b"p"), claims_required: true }],
-        replaced: vec![], vacate: vec![], decision: digest(b"d"),
-    })].into()).unwrap();
-    let tx = ResolvedTransact {
-        fingerprint: [9; 32], receipt: receipt(b"key"), metadata: Metadata::default(), effects: Vec::new(), receipt_namespace: None,
-        admitted_at: Timestamp(30), commit_ts: Timestamp(30), request: Some(request(b"key")), adapter_frame: None,
-        receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
-    };
-    let ordinary = TransactionRecord::Tx(tx.clone()).to_share(ShardId::HOME, rtdb_format::log_record::shard::ShareKind::Coordinator)?;
-    let issued = TransactionRecord::Tx(ResolvedTransact { metadata: tx.metadata.clone().with_tenancy_edits(edits), ..tx });
-    assert!(issued.encode().is_err());
-    let share = issued.to_share(ShardId::HOME, rtdb_format::log_record::shard::ShareKind::Coordinator)?;
-    assert_eq!(share.payload, ordinary.payload);
-    assert_eq!(share.sections.len(), 1);
-    assert_eq!(share.sections[0].family(), TenancyEdits::NAME);
-    let restored = TransactionRecord::from_share(share.as_ref())?;
-    assert_eq!(restored.to_share(ShardId::HOME, rtdb_format::log_record::shard::ShareKind::Coordinator)?, share);
-    assert!(TransactionRecord::from_entry(&rtdb_history::Entry::new(share.sections)?).is_err());
     Ok(())
 }
 

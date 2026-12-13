@@ -645,7 +645,7 @@ impl SegmentLog {
     /// Seals a Beacon's checked time together with every unabsorbed append witness.
     pub async fn frame_idle_beacon(
         &self, at: Lsn, coordinates: rtdb_history::frame_header::FrameCoordinates, epoch: WriterEpoch,
-        record: &[u8], tenancy: Option<rtdb_history::frame_header::TenancyCommitment>, sample: IdleTimeSample,
+        record: &[u8], sample: IdleTimeSample,
     ) -> Result<PreparedFrame> {
         let seat = self.seated_on().map_err(segment_log_error)?;
         if sample.database != self.database || sample.stamps.segment != seat.segment().id || self.placed() {
@@ -660,7 +660,7 @@ impl SegmentLog {
             .map(|id| stand.tail.iter().find(|segment| segment.id == id)
                 .map(|segment| (id, segment.genesis.header())).ok_or_else(crate::no_writer))
             .collect::<Result<_>>()?;
-        let header = HeaderInput::Idle { time: rtdb_value::timestamp::Timestamp(lo), rounds, tail, tenancy };
+        let header = HeaderInput::Idle { time: rtdb_value::timestamp::Timestamp(lo), rounds, tail };
         let plain = PreparedPlain::new(epoch, record, Vec::new())?;
         self.seal_plain(at, coordinates, plain, false, header).await
     }
@@ -698,7 +698,7 @@ impl SegmentLog {
         let segment = genesis.id();
         let address = coordinates.address(lsn)?;
         let (opening, ciphertext, restore_opening) = match header {
-            HeaderInput::Genesis { birth, filter, tenancy } => {
+            HeaderInput::Genesis { birth, filter } => {
                 let filter = match filter {
                     Some(filter) => {
                         let staged = self.fork_birth.as_ref().and_then(|(_, staged)| staged.as_deref())
@@ -711,29 +711,29 @@ impl SegmentLog {
                     if birth.filter_digest() != derived {
                         return Err(crate::seal_pack::malformed());
                     }
-                    Ok(FrameHeader::Genesis { segment, tenancy, birth, coordinates, digest })
+                    Ok(FrameHeader::Genesis { segment, birth, coordinates, digest })
                 };
                 protection.seal(lsn, address, SealHeader::Genesis { filter, encode: &encode }, plain.bytes()).await?
             }
-            HeaderInput::Idle { time, rounds, tail, tenancy } => {
+            HeaderInput::Idle { time, rounds, tail } => {
                 let encode = |digest| {
                     let header = FrameHeader::Continuing(ContinuingHeader { segment, idle_rounds: rounds.clone(),
                         time: ContinuingTime::Idle(time), coordinates, digest, placed: false,
-                        commitment: HeaderCommitment::idle_tail(tail.clone()), tenancy });
+                        commitment: HeaderCommitment::idle_tail(tail.clone()) });
                     header.checked_idle_witness(&genesis.header(), lsn, seat.log.verifier.as_ref()).ok_or_else(invalid_entry)?;
                     Ok(header)
                 };
                 protection.seal(lsn, address, SealHeader::Continuing(&encode), plain.bytes()).await?
             }
-            HeaderInput::Continuing { time, placed, control, tenancy } => {
+            HeaderInput::Continuing { time, placed, control } => {
                 let encode = |digest| Ok(FrameHeader::Continuing(ContinuingHeader { segment, idle_rounds: Vec::new(),
-                    tenancy, time, coordinates, digest, placed, commitment: control.map(HeaderCommitment::Control),
+                    time, coordinates, digest, placed, commitment: control.map(HeaderCommitment::Control),
                 }));
                 protection.seal(lsn, address, SealHeader::Continuing(&encode), plain.bytes()).await?
             }
-            HeaderInput::Restored { fields, placed, tenancy } => {
+            HeaderInput::Restored { fields, placed } => {
                 let encode = |digest, restore| Ok(FrameHeader::Continuing(ContinuingHeader { segment, idle_rounds: Vec::new(),
-                    tenancy, time: ContinuingTime::Untimed, coordinates, digest, placed,
+                    time: ContinuingTime::Untimed, coordinates, digest, placed,
                     commitment: Some(HeaderCommitment::Restore(restore)),
                 }));
                 protection.seal(lsn, address, SealHeader::Restored { fields, encode: &encode }, plain.bytes()).await?
@@ -1355,11 +1355,8 @@ mod tests {
             CellId, DbId, DbRef, FeedKey, KeeperId, LOG_FORMAT, Member, NodeId, PositionState,
             SegmentHeader, SignedPosition, Zone,
         };
-        use rtdb_history::{
-            frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, HeaderCommitment, IdleRound, TenancyCommitment},
-            merkle::TreeRoot,
-        };
-        use rtdb_value::{coord::Version, timestamp::Timestamp};
+        use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, HeaderCommitment, IdleRound};
+        use rtdb_value::timestamp::Timestamp;
 
         let identities = logkeeper_testkit::TestIdentities::new();
         let db = DbRef { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool"), db: DbId(1) };
@@ -1381,19 +1378,27 @@ mod tests {
         let header = |idle_rounds, commitment| FrameHeader::Continuing(ContinuingHeader {
             segment: genesis.id(), idle_rounds, time: ContinuingTime::Idle(Timestamp(1_000)),
             coordinates: FrameCoordinates::default(), digest: [9; 32], placed: false, commitment,
-            tenancy: Some(TenancyCommitment { tree: TreeRoot { root: [1; 32], size: 1 }, incarnation_marker: Version(0) }),
         });
         let singleton = header(vec![fresh.clone()], None);
-        assert_eq!(singleton.encode().unwrap().len(), 666);
+        let singleton_bytes = singleton.encode().unwrap();
+        let mut prefix = vec![10, 0x41];
+        prefix.extend(genesis.id().0.to_be_bytes());
+        prefix.extend([9; 32]);
+        prefix.push(1);
+        prefix.extend(1_000_i64.to_be_bytes());
+        prefix.extend(0_u32.to_be_bytes());
+        assert!(singleton_bytes.starts_with(&prefix));
+        assert_eq!(singleton_bytes.len(), 618);
+        assert_eq!(FrameHeader::decode(&singleton_bytes).unwrap(), singleton);
 
         let append = round(&genesis, Lsn(8), Lsn(8), None, 700);
         let same_segment = header(vec![append, fresh.clone()], None);
         let encoded = same_segment.encode().unwrap();
-        assert_eq!(encoded.len(), 1_023);
+        assert_eq!(encoded.len(), 975);
         let opening = rtdb_history::frame_header::FrameOpening { header: same_segment.clone(), record_leaf: [0; 32] };
         let ciphertext = b"sealed bytes";
         let stored = commitment::StoredFrame { opening, ciphertext }.encode().unwrap();
-        assert_eq!(stored.len() - ciphertext.len(), 1_071);
+        assert_eq!(stored.len() - ciphertext.len(), 1_023);
         assert_eq!(FrameHeader::decode(&encoded).unwrap(), same_segment);
         assert_eq!(same_segment.checked_idle_witness(&genesis, at, &identities), Some(Timestamp(1_000)));
         for stamp in &fresh.stamps.stamps {
@@ -1406,7 +1411,7 @@ mod tests {
         let tail = HeaderCommitment::idle_tail([(prior.id(), prior.clone())].into_iter().collect());
         let rolled = header(vec![old_round.clone(), fresh.clone()], tail.clone());
         let rolled_bytes = rolled.encode().unwrap();
-        assert_eq!(rolled_bytes.len(), 1_300);
+        assert_eq!(rolled_bytes.len(), 1_252);
         assert_eq!(rolled_bytes.len(), encoded.len() + 4 + prior.bytes().len());
         let decoded = FrameHeader::decode(&rolled_bytes).unwrap();
         assert_eq!(decoded, rolled);

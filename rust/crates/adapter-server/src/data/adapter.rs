@@ -375,23 +375,6 @@ impl ReadCall {
         self.attachment().adapter_read_index(scope, self.mark_principal()).await.map_err(|error| refusal_of(&error))
     }
 
-    pub(crate) async fn read_tenancy(
-        &self, query: &rtdb_adapter_api::typed::tenancy::TenancyQuery,
-    ) -> Outcome<rtdb_database::serving::TenancyRead> {
-        self.bound_scope().await?;
-        let version = match query.at {
-            Some(at) => at,
-            None => self.certify_read_index().await?.position(),
-        };
-        let scope = self.principal.reader_scope(self.database.name());
-        let read = self.attachment().read_tenancy(
-            &query.table.table_ref(), &query.family, query.window, query.limit,
-            rtdb_value::coord::Version(version), &scope, self.mark_principal(),
-        ).await.map_err(|error| refusal_of(&error))?;
-        self.bound_scope().await?;
-        Ok(read)
-    }
-
     pub(crate) async fn confirmed_fences(&self) -> Outcome<(
         rtdb_value::coord::TimedCut,
         rtdb_typed::fence::FenceIncarnation,
@@ -809,9 +792,9 @@ impl ReadCall {
         };
         let selection = evidence_head.as_ref().filter(|head| head.shard_placement().mark_fold_state().placed_from() > 0)
             .map(|head| feed_certificate_selection(head, request.interests)).transpose()?;
-        let boundary = evidence_head.as_ref().zip(selection.as_ref()).and_then(|(head, selection)| {
+        let boundary = evidence_head.as_ref().zip(selection.as_ref()).and_then(|(head, _)| {
             let state = head.shard_placement().mark_fold_state();
-            next_feed_boundary(state.trail().values(), request.after, state.placed_from(), selection)
+            next_feed_boundary(state.trail().values(), request.after, state.placed_from())
         });
         let proof_boundary = if request.open.reuse_certificates {
             evidence_head.as_ref().and_then(|head| {
@@ -840,7 +823,7 @@ impl ReadCall {
                 AdapterChanges::Touches { through, times, owner_evidence, .. } => RowChangeResponse::Page(proto::RowChangePage {
                     edep_cover: owner_evidence.as_ref().map(|owner| owner.edep_at(Version(through)))
                         .transpose().map_err(|error| refusal_of(&error))?.flatten().as_ref().map(rtdb_adapter_api::evidence::edep::encode),
-                    certificate: None, frame: None, frame_sealed: None, placement_boundary: false, owner_complete_through: None, tenancy_boundary: false,
+                    certificate: None, frame: None, frame_sealed: None, placement_boundary: false, owner_complete_through: None,
                     after: request.after,
                     through: Some(proto::Cut {
                         database_id: to_wire(database), position: through,
@@ -932,11 +915,9 @@ pub(crate) fn feed_certificate_selection<A>(
 }
 
 pub(crate) fn next_feed_boundary<'a>(
-    leaves: impl Iterator<Item = &'a rtdb_history::mark_fold::TrailLeaf>, after: u64, placed_from: u64,
-    selection: &rtdb_history::certificate::Selection,
+    mut leaves: impl Iterator<Item = &'a rtdb_history::mark_fold::TrailLeaf>, after: u64, placed_from: u64,
 ) -> Option<u64> {
-    leaves.filter(|leaf| leaf.version > after && leaf.version >= placed_from)
-        .find(|leaf| rtdb_history::certificate::affects_selection(leaf, &selection.windows))
+    leaves.find(|leaf| leaf.version > after && leaf.version >= placed_from)
         .map(|leaf| leaf.version)
 }
 
@@ -1004,7 +985,6 @@ impl WriteCall {
             DataSubmitError::Malformed(_) => Reason::IncompleteHistory(proto::Empty {}),
         })?;
         let fences = std::mem::take(&mut transaction.fences);
-        let tenancy_claims = std::mem::take(&mut transaction.tenancy_claims);
         let submit = transaction.bind(writer.db_log);
         let mut fences = fences;
         let tenure = match self.external_tenure(&submit, order.external_tenure.as_ref())? {
@@ -1047,7 +1027,7 @@ impl WriteCall {
         let (receipt, exact) = self.attachment()
             .adapter_submit_ordered(
                 epoch, principal, submit, seal, grant,
-                self.principal.decision_visibility(self.database.name(), order.reader_scope_token), turn, work, Some(progress), fences, tenancy_claims, order.edep_cover.clone(), self.descendant_reader.clone(), &self.cancellation,
+                self.principal.decision_visibility(self.database.name(), order.reader_scope_token), turn, work, Some(progress), fences, order.edep_cover.clone(), self.descendant_reader.clone(), &self.cancellation,
             ).await
             .map_err(|error| refusal_of(&error))?;
         let mut reply = self.submit_receipt(writer.database, &receipt, exact, kind).await?;
@@ -1549,21 +1529,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn feed_caps_only_at_a_trail_leaf_that_affects_the_selection() {
-        use rtdb_history::{certificate::Selection, mark_fold::{TrailKind, TrailLeaf}, merkle::TreeRoot};
-        use rtdb_value::cell::CellRange;
+    fn feed_caps_at_the_next_placement_trail_leaf() {
+        use rtdb_history::{mark_fold::{TrailKind, TrailLeaf}, merkle::TreeRoot};
 
+        let empty = TreeRoot::empty();
         let leaf = TrailLeaf {
-            version: 6, kind: TrailKind::Tenancy { changed: CellRange { start: 5, end: Some(20) } },
-            placement: TreeRoot::empty(), tables: TreeRoot::empty(), owners: TreeRoot::empty(), tenancy: None,
+            version: 6, kind: TrailKind::Stream, placement: empty, tables: empty, owners: empty,
         };
         let leaves = [leaf, TrailLeaf { version: 8, kind: TrailKind::Place, ..leaf }];
-        let boundary = |start, end| next_feed_boundary(leaves.iter(), 5, 1, &Selection {
-            tables: vec![1], windows: vec![CellRange { start, end: Some(end) }],
-        });
-        assert_eq!(boundary(20, 30), Some(8));
-        assert_eq!(boundary(19, 30), Some(6));
-        assert_eq!(next_feed_boundary(leaves.iter(), 5, 1, &Selection { tables: vec![2], windows: Vec::new() }), Some(8));
+        assert_eq!(next_feed_boundary(leaves.iter(), 5, 1), Some(6));
+        assert_eq!(next_feed_boundary(leaves.iter(), 6, 1), Some(8));
+        assert_eq!(next_feed_boundary(leaves.iter(), 8, 1), None);
     }
 
     #[test]

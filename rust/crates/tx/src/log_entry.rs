@@ -4,8 +4,7 @@
 use rtdb_format::log_record::{Record, XactCutoverScan, shard::{Share, ShareRef, ShardRecord, XactOutcome}};
 use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{SegmentLog, Entry, PreparedFrame, commitment::StoredFrame, opened_charge, unframe}};
 use logkeeper_contract::Lsn;
-use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameStream, HeaderInput, TenancyCommitment};
-use rtdb_history::merkle::TreeRoot;
+use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameStream, HeaderInput};
 use rtdb_value::schema::Schema;
 use rtdb_history::{Entry as HistoryEntry, lineage::{Birth, ForkCatalog, ForkFilterOpening, ForkGenesis}};
 use crate::transact::{Effect, TransactionRecord};
@@ -100,15 +99,19 @@ pub trait RecordLog {
     /// A `RootPublish` carries none: its root was cut from the fold metadata before it, which replay checks it against
     /// after folding the entry's witness, so the next entry carries the witness instead.
     /// `stream` is the writer's map, which places the frame at `lsn` on the version line (SHARD-v1 §11 F2).
-    /// An unplaced Home frame supplies the tenancy edition after this entry's effect, even when empty.
     async fn encode(
-        &self, lsn: Lsn, stream: FrameCoordinates, entry: &mut Entry<Record>, tenancy: Option<TenancyCommitment>,
+        &self, lsn: Lsn, stream: FrameCoordinates, entry: &mut Entry<Record>,
+    ) -> Result<PreparedFrame>;
+
+    /// Seals a Home data frame below the first Place, using its Home sequencer coordinates.
+    async fn encode_before_first_place(
+        &self, lsn: Lsn, coordinates: FrameCoordinates, entry: &mut Entry<Record>,
     ) -> Result<PreparedFrame>;
 
     /// As [`Self::encode`], at the `coordinates` the appender places the frame at: on home's log,
     /// another shard's stream or a version no aligned map names (SHARD-v1 §0, §11 F2).
     async fn encode_placed(
-        &self, lsn: Lsn, coordinates: FrameCoordinates, entry: &mut Entry<Record>, tenancy: Option<TenancyCommitment>,
+        &self, lsn: Lsn, coordinates: FrameCoordinates, entry: &mut Entry<Record>,
     ) -> Result<PreparedFrame>;
 
     /// Seals a Held or its terminal with the original grant's time on a placed data stream.
@@ -118,7 +121,7 @@ pub trait RecordLog {
 
     /// Seals the first frame and its lineage sections under the signed birth.
     async fn encode_genesis(
-        &self, lsn: Lsn, stream: FrameCoordinates, entry: &mut Entry<Record>, genesis: &GenesisAppend, tenancy_tree: TreeRoot,
+        &self, lsn: Lsn, stream: FrameCoordinates, entry: &mut Entry<Record>, genesis: &GenesisAppend,
     ) -> Result<PreparedFrame>;
 
     fn decode(&self, at: Lsn, bytes: &[u8]) -> Result<Entry<Record>>;
@@ -131,25 +134,33 @@ pub trait RecordLog {
 #[async_trait::async_trait]
 impl RecordLog for SegmentLog {
     async fn encode(
-        &self, lsn: Lsn, stream: FrameCoordinates, entry: &mut Entry<Record>, tenancy: Option<TenancyCommitment>,
+        &self, lsn: Lsn, stream: FrameCoordinates, entry: &mut Entry<Record>,
     ) -> Result<PreparedFrame> {
-        self.encode_placed(lsn, stream.require_aligned()?, entry, tenancy).await
+        let coordinates = stream.require_aligned()?;
+        let placed = self.placed() || matches!(entry.record, Record::Shard(ShardRecord::Place { .. }));
+        encode_placed_entry(self, lsn, coordinates, entry, None, placed).await
+    }
+
+    async fn encode_before_first_place(
+        &self, lsn: Lsn, coordinates: FrameCoordinates, entry: &mut Entry<Record>,
+    ) -> Result<PreparedFrame> {
+        encode_placed_entry(self, lsn, coordinates, entry, None, false).await
     }
 
     async fn encode_placed(
-        &self, lsn: Lsn, coordinates: FrameCoordinates, entry: &mut Entry<Record>, tenancy: Option<TenancyCommitment>,
+        &self, lsn: Lsn, coordinates: FrameCoordinates, entry: &mut Entry<Record>,
     ) -> Result<PreparedFrame> {
-        encode_placed_entry(self, lsn, coordinates, entry, None, tenancy).await
+        encode_placed_entry(self, lsn, coordinates, entry, None, true).await
     }
 
     async fn encode_timed_xact(
         &self, lsn: Lsn, coordinates: FrameCoordinates, entry: &mut Entry<Record>, grant_time: Timestamp,
     ) -> Result<PreparedFrame> {
-        encode_placed_entry(self, lsn, coordinates, entry, Some(grant_time), None).await
+        encode_placed_entry(self, lsn, coordinates, entry, Some(grant_time), true).await
     }
 
     async fn encode_genesis(
-        &self, lsn: Lsn, stream: FrameCoordinates, entry: &mut Entry<Record>, genesis: &GenesisAppend, tenancy_tree: TreeRoot,
+        &self, lsn: Lsn, stream: FrameCoordinates, entry: &mut Entry<Record>, genesis: &GenesisAppend,
     ) -> Result<PreparedFrame> {
         let coordinates = stream.require_aligned()?;
         let sections = genesis_qualifiers(&entry.sections, matches!(genesis, GenesisAppend::Forked { .. }))?;
@@ -188,8 +199,7 @@ impl RecordLog for SegmentLog {
         {
             return Err(invalid_genesis());
         }
-        let tenancy = header_tenancy(false, Some(TenancyCommitment { tree: tenancy_tree, incarnation_marker: Version(0) }));
-        let header = HeaderInput::Genesis { birth, filter, tenancy };
+        let header = HeaderInput::Genesis { birth, filter };
         let frame = self.frame(lsn, coordinates, entry.epoch, &body.encode()?, true, false, header).await?;
         entry.witnessed = frame.witnessed.clone();
         entry.coordinates = coordinates;
@@ -215,7 +225,7 @@ impl RecordLog for SegmentLog {
 
 /// Encodes the singleton idle Beacon on the aligned Home stream.
 pub async fn encode_idle_beacon(
-    log: &SegmentLog, at: Lsn, stream: FrameCoordinates, entry: &mut Entry<Record>, tenancy: TenancyCommitment,
+    log: &SegmentLog, at: Lsn, stream: FrameCoordinates, entry: &mut Entry<Record>,
     sample: rtdb_log::segment_log::IdleTimeSample,
 ) -> Result<PreparedFrame> {
     let coordinates = stream.require_aligned()?;
@@ -223,7 +233,7 @@ pub async fn encode_idle_beacon(
         return Err(invalid_idle_witness());
     }
     let payload = encode_continuing(&entry.record, &entry.sections)?;
-    let frame = log.frame_idle_beacon(at, coordinates, entry.epoch, &payload, header_tenancy(false, Some(tenancy)), sample).await?;
+    let frame = log.frame_idle_beacon(at, coordinates, entry.epoch, &payload, sample).await?;
     entry.witnessed = frame.witnessed.clone();
     entry.coordinates = coordinates;
     Ok(frame)
@@ -248,7 +258,7 @@ fn invalid_idle_witness() -> Anomaly {
 
 async fn encode_placed_entry(
     log: &SegmentLog, lsn: Lsn, coordinates: FrameCoordinates, entry: &mut Entry<Record>, grant_time: Option<Timestamp>,
-    tenancy: Option<TenancyCommitment>,
+    placed: bool,
 ) -> Result<PreparedFrame> {
     let control = coordinates.stream == FrameStream::Control;
     let control_record = matches!(&entry.record, Record::Shard(record) if record.is_control_entry());
@@ -256,9 +266,6 @@ async fn encode_placed_entry(
         return Err(Anomaly::from_code(crate::errors::SHARD_FRAME_UNSUPPORTED, "Control carries only placement-control records"));
     }
     coordinates.version(lsn)?;
-    let placed = coordinates.stream != FrameStream::Home || tenancy.is_none()
-        || matches!(entry.record, Record::Shard(ShardRecord::Place { .. } | ShardRecord::FlushedPlace { .. }));
-    let tenancy = header_tenancy(placed, tenancy);
     if matches!(&entry.record, Record::Shard(ShardRecord::CutoverChecked { .. }))
         && (coordinates.stream != FrameStream::Home || !entry.sections.is_empty())
     {
@@ -268,7 +275,7 @@ async fn encode_placed_entry(
     let payload = encode_continuing(&entry.record, &entry.sections)?;
     let folds_witness = entry.sections.section(<rtdb_fold_persisted::sections::RootPublish as Schema>::NAME).is_none();
     let header = match restored_control_fields(lsn, coordinates, &entry.sections)? {
-        Some(fields) => HeaderInput::Restored { fields, placed, tenancy },
+        Some(fields) => HeaderInput::Restored { fields, placed },
         None => HeaderInput::Continuing {
             time: match timed_xact {
                 Some(time) => time,
@@ -279,7 +286,6 @@ async fn encode_placed_entry(
             },
             placed,
             control: control_of(&entry.record),
-            tenancy,
         },
     };
     let masks = masking(&entry.record)? || sections_masking(&entry.sections)?;
@@ -287,10 +293,6 @@ async fn encode_placed_entry(
     entry.witnessed = frame.witnessed.clone();
     entry.coordinates = coordinates;
     Ok(frame)
-}
-
-fn header_tenancy(placed: bool, tenancy: Option<TenancyCommitment>) -> Option<TenancyCommitment> {
-    tenancy.filter(|commitment| !placed && commitment.tree.size != 0)
 }
 
 fn placed_xact_time(
@@ -621,7 +623,7 @@ pub(crate) fn masking(record: &Record) -> Result<bool> {
         Record::Beacon => false,
         // A placement moves who writes a place, never a version a cut reads; an adoption takes over frames already in
         // the log, and hides none of them.
-        Record::Shard(ShardRecord::Place { .. } | ShardRecord::Adopted { .. } | ShardRecord::FlushedPlace { .. } | ShardRecord::AdoptedRoots { .. }) => false,
+        Record::Shard(ShardRecord::Place { .. } | ShardRecord::Adopted { .. }) => false,
         // Stage 2's records name where a shard's stream lives and how far home grants (SHARD-v1 §9, V7): no row of any
         // cut.
         Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. }) => false,
@@ -964,7 +966,7 @@ pub fn commits_beyond_erasure(entry: &Entry<Record>) -> Result<bool> {
     Ok(match &entry.record {
         Record::Beacon => false,
         Record::Shard(ShardRecord::Held { .. }) => false,
-        Record::Shard(ShardRecord::Place { .. } | ShardRecord::Adopted { .. } | ShardRecord::FlushedPlace { .. } | ShardRecord::AdoptedRoots { .. }) => true,
+        Record::Shard(ShardRecord::Place { .. } | ShardRecord::Adopted { .. }) => true,
         Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. }) => true,
         Record::Shard(ShardRecord::ScopedGrant { .. } | ShardRecord::Lease { .. } | ShardRecord::FenceIntent { .. }
             | ShardRecord::LossBatch { .. } | ShardRecord::LossOwnerDecided { .. }) => true,
@@ -1020,7 +1022,7 @@ pub fn gates_shard_grants(entry: &Entry<Record>) -> Result<bool> {
         return Ok(true);
     }
     Ok(match &entry.record {
-        Record::Shard(ShardRecord::Place { .. } | ShardRecord::Stream { .. } | ShardRecord::FlushedPlace { .. }) => true,
+        Record::Shard(ShardRecord::Place { .. } | ShardRecord::Stream { .. }) => true,
         Record::Shard(_) => false,
         record => masking(record)?,
     })
@@ -1163,7 +1165,6 @@ mod tests {
         let database = uuid::Uuid::from_u128(1);
         let epoch = WriterEpoch(2);
         let header = FrameHeader::Genesis { segment: logkeeper_contract::SegmentId(0),
-            tenancy: None,
             birth: Birth::Created { database: database.into(), writer_epoch: epoch },
             coordinates: FrameCoordinates::default(),
             digest: [0; 32],
@@ -1194,7 +1195,7 @@ mod tests {
         }).unwrap();
         let catalog = ForkCatalog { through: rtdb_value::coord::Lsn(4), root: [6; 32], cap_time: None };
         let (_, entry) = ForkGenesis::encode(filtered, catalog, Some(&opening)).unwrap();
-        let header = FrameHeader::Genesis { segment: logkeeper_contract::SegmentId(0), tenancy: None, birth: Birth::Forked(filtered), coordinates: FrameCoordinates::default(), digest: [0; 32] };
+        let header = FrameHeader::Genesis { segment: logkeeper_contract::SegmentId(0), birth: Birth::Forked(filtered), coordinates: FrameCoordinates::default(), digest: [0; 32] };
         let body = decode_body(&entry.encode().unwrap(), &header, Lsn(5)).unwrap();
         assert!(agrees_with_header(database, 5, WriterEpoch(2), &body, &header, || [2; 32], |_| unreachable!()).unwrap());
         assert!(!agrees_with_header(database, 5, WriterEpoch(2), &body, &header, || [9; 32], |_| unreachable!()).unwrap());
@@ -1216,21 +1217,21 @@ mod tests {
         let forked = || GenesisAppend::Forked { catalog, opening: None };
         // A filtered fork's genesis on a stream with a non-zero offset is refused: its filter is staged at the birth address.
         for offset in [1, 7] {
-            let error = log.encode_genesis(Lsn(5), FrameCoordinates::aligned(offset), &mut entry(), &forked(), TreeRoot::empty()).await.unwrap_err();
+            let error = log.encode_genesis(Lsn(5), FrameCoordinates::aligned(offset), &mut entry(), &forked()).await.unwrap_err();
             assert_eq!(error.code.name, "rtdb.history/invalid-birth", "offset {offset}");
         }
         // SHARD-v2 R60 P1 §4: an unfiltered fork child composed from a database of shards starts its line above its birth cap; its
         // genesis above its log position passes the genesis checks and reaches sealing, which this unprotected log refuses for
         // another reason.
         log.set_fork_birth(at_point(None), None);
-        let error = log.encode_genesis(Lsn(5), FrameCoordinates::aligned(7), &mut entry(), &forked(), TreeRoot::empty()).await.unwrap_err();
+        let error = log.encode_genesis(Lsn(5), FrameCoordinates::aligned(7), &mut entry(), &forked()).await.unwrap_err();
         assert_ne!(error.code.name, "rtdb.log/plain-commitment", "a composed child's line above its cap");
         // So is a created one.
-        let error = log.encode_genesis(Lsn(1), FrameCoordinates::aligned(1), &mut entry(), &GenesisAppend::Created, TreeRoot::empty()).await.unwrap_err();
+        let error = log.encode_genesis(Lsn(1), FrameCoordinates::aligned(1), &mut entry(), &GenesisAppend::Created).await.unwrap_err();
         assert_eq!(error.code.name, "rtdb.log/plain-commitment");
         // A fork at offset 0, as every existing fork is made, passes the genesis checks and reaches sealing, which this
         // unprotected log then refuses for another reason.
-        let error = log.encode_genesis(Lsn(5), FrameCoordinates::default(), &mut entry(), &forked(), TreeRoot::empty()).await.unwrap_err();
+        let error = log.encode_genesis(Lsn(5), FrameCoordinates::default(), &mut entry(), &forked()).await.unwrap_err();
         assert_ne!(error.code.name, "rtdb.log/plain-commitment");
     }
 
@@ -1248,10 +1249,10 @@ mod tests {
         let inventory = rtdb_fold_persisted::catalog::roots::host_inventory();
         let empty = AdmittedSchemas::default();
         let admitted = empty.apply(empty.lazy_admissions(&inventory)?.unwrap(), &inventory)?;
-        let admission = admitted.repeat_for_birth(&["rtdb.fold.SlicedDefinitions", "rtdb.fold.SlicedDefinitionsSnapshot"])?;
+        let admission = admitted.repeat_for_birth(&["rtdb.fold.EdepCoverStamp", "rtdb.fold.EdepCoverRegister"])?;
         let mut sections = base.sections().to_vec();
         sections.push(Framed::encode(&admission)?.into_untyped());
-        let header = FrameHeader::Genesis { segment: logkeeper_contract::SegmentId(0), tenancy: None, birth: Birth::Forked(birth), coordinates: FrameCoordinates::default(), digest: [0; 32] };
+        let header = FrameHeader::Genesis { segment: logkeeper_contract::SegmentId(0), birth: Birth::Forked(birth), coordinates: FrameCoordinates::default(), digest: [0; 32] };
 
         let body = decode_body(&HistoryEntry::new(sections.clone())?.encode()?, &header, Lsn(5))?;
         assert!(agrees_with_header(database, 5, WriterEpoch(2), &body, &header, || [0; 32], |_| unreachable!())?);
@@ -1276,7 +1277,7 @@ mod tests {
         let database = uuid::Uuid::from_u128(17);
         let epoch = WriterEpoch(2);
         let header = FrameHeader::Genesis { segment: logkeeper_contract::SegmentId(0),
-            coordinates: FrameCoordinates::default(), tenancy: None,
+            coordinates: FrameCoordinates::default(),
             birth: Birth::Created { database: database.into(), writer_epoch: epoch }, digest: [0; 32],
         };
         let order = EdepHeadRestore { cut: Version(0), retry_digest: [7; 32] };
@@ -1305,7 +1306,7 @@ mod tests {
         let entry = || Entry { epoch: WriterEpoch(2), record: Record::Beacon, witnessed: Vec::new(), fork: None, sections: HistoryEntry::default(), coordinates: FrameCoordinates::default() };
         let forked = || GenesisAppend::Forked { catalog, opening: None };
         // The aligned offset passes the genesis checks and reaches sealing, which this unprotected log refuses for another reason.
-        let error = log.encode_genesis(Lsn(5), FrameCoordinates::aligned(46), &mut entry(), &forked(), TreeRoot::empty()).await.unwrap_err();
+        let error = log.encode_genesis(Lsn(5), FrameCoordinates::aligned(46), &mut entry(), &forked()).await.unwrap_err();
         assert_ne!(error.code.name, "rtdb.log/plain-commitment", "F′ = 51 at log position 5");
     }
 
@@ -1316,7 +1317,7 @@ mod tests {
 
         let beacon = Record::Beacon;
         let time = sections_time(&HistoryEntry::default()).unwrap();
-        let header = FrameHeader::Continuing(rtdb_history::frame_header::ContinuingHeader { segment: logkeeper_contract::SegmentId(0), idle_rounds: Vec::new(), tenancy: None, time, coordinates: Default::default(), digest: [3; 32], placed: false, commitment: None });
+        let header = FrameHeader::Continuing(rtdb_history::frame_header::ContinuingHeader { segment: logkeeper_contract::SegmentId(0), idle_rounds: Vec::new(), time, coordinates: Default::default(), digest: [3; 32], placed: false, commitment: None });
         let opening = FrameOpening { header, record_leaf: [7; 32] };
         let frame = StoredFrame { opening, ciphertext: b"ciphertext" }.encode().unwrap();
         let FrameHeader::Continuing(decoded) = StoredFrame::decode(&frame).unwrap().opening.header else { panic!("continuing frame") };
@@ -1423,7 +1424,6 @@ mod tests {
         assert!(!log.placed(), "no Place precedes a fresh log's frames");
         assert_eq!(control_of(&Record::Beacon), None);
         let header = FrameHeader::Continuing(ContinuingHeader { segment: logkeeper_contract::SegmentId(0), idle_rounds: Vec::new(),
-            tenancy: None,
             time: ContinuingTime::Committed(rtdb_value::timestamp::Timestamp(5)), coordinates: FrameCoordinates::default(),
             digest: [3; 32], placed: log.placed(), commitment: None,
         });
@@ -1442,7 +1442,6 @@ mod tests {
         use rtdb_format::log_record::shard::{LastGrant, Share, ShardId, XactOutcome};
         use rtdb_history::frame_header::{ContinuingHeader, ControlCommitment, ControlKind, HeaderCommitment, xact_control_digest};
         let header = |commitment| FrameHeader::Continuing(ContinuingHeader { segment: logkeeper_contract::SegmentId(0), idle_rounds: Vec::new(),
-            tenancy: None,
             time: ContinuingTime::Untimed, coordinates: FrameCoordinates::default(), digest: [3; 32], placed: true, commitment,
         });
         let agrees = |record: Record, header: &FrameHeader| {
@@ -1558,7 +1557,6 @@ mod tests {
         let decode = |stream, placed, time| {
             let header = FrameHeader::Continuing(ContinuingHeader {
                 segment: logkeeper_contract::SegmentId(0), idle_rounds: Vec::new(),
-                tenancy: None,
                 time, coordinates: FrameCoordinates { stream, ..FrameCoordinates::default() },
                 digest: [0; 32], placed, commitment: None,
             });
@@ -1586,7 +1584,7 @@ mod tests {
         let decode = |stream, placed, time| {
             let header = FrameHeader::Continuing(ContinuingHeader {
                 segment: logkeeper_contract::SegmentId(0), idle_rounds: Vec::new(),
-                tenancy: None, time, coordinates: FrameCoordinates { stream, ..FrameCoordinates::default() },
+                time, coordinates: FrameCoordinates { stream, ..FrameCoordinates::default() },
                 digest: [0; 32], placed, commitment: None,
             });
             decode_body(&bytes, &header, Lsn(1))
@@ -1610,7 +1608,6 @@ mod tests {
         let decode = |stream, placed, time| {
             let header = FrameHeader::Continuing(ContinuingHeader {
                 segment: logkeeper_contract::SegmentId(0), idle_rounds: Vec::new(),
-                tenancy: None,
                 time, coordinates: FrameCoordinates { stream, ..FrameCoordinates::default() },
                 digest: [0; 32], placed, commitment: None,
             });
@@ -1636,7 +1633,6 @@ mod tests {
 
         let header = |stream, commitment| FrameHeader::Continuing(ContinuingHeader {
             segment: logkeeper_contract::SegmentId(0), idle_rounds: Vec::new(),
-            tenancy: None,
             time: ContinuingTime::Untimed, coordinates: FrameCoordinates { stream, ..FrameCoordinates::default() },
             digest: [0; 32], placed: true, commitment,
         });
@@ -1675,7 +1671,6 @@ mod tests {
         let bytes = HistoryEntry::new(vec![section]).unwrap().encode().unwrap();
         let header = |stream| FrameHeader::Continuing(ContinuingHeader {
             segment: logkeeper_contract::SegmentId(0), idle_rounds: Vec::new(),
-            tenancy: None,
             time: ContinuingTime::Untimed, coordinates: FrameCoordinates { stream, ..FrameCoordinates::default() },
             digest: [0; 32], placed: true, commitment: None,
         });
@@ -1702,7 +1697,6 @@ mod tests {
         let bytes = encode_continuing(&record, &HistoryEntry::default()).unwrap();
         let time = ContinuingTime::Committed(rtdb_value::timestamp::Timestamp(50));
         let header = |stream, placed, time, commitment| FrameHeader::Continuing(ContinuingHeader { segment: logkeeper_contract::SegmentId(0), idle_rounds: Vec::new(),
-            tenancy: None,
             time, coordinates: FrameCoordinates { stream, offset: 4, ordinal: 0 }, digest: [0; 32], placed, commitment,
         });
         let owner = FrameStream::Shard { shard: 1_u32.try_into().unwrap(), epoch: 5, home_epoch: 3 };
@@ -1743,7 +1737,6 @@ mod tests {
         } });
         let bytes = encode_continuing(&record, &HistoryEntry::default()).unwrap();
         let header = |coordinates, placed, time| FrameHeader::Continuing(ContinuingHeader { segment: logkeeper_contract::SegmentId(0), idle_rounds: Vec::new(),
-            tenancy: None,
             time, coordinates, placed, digest: [0; 32], commitment: None,
         });
         let control = FrameCoordinates { stream: FrameStream::Control, ..coordinates };
@@ -1784,7 +1777,6 @@ mod tests {
             let bytes = encode_continuing(&record, &HistoryEntry::default()).unwrap();
             let commitment = control_of(&record).map(HeaderCommitment::Control);
             let header = |stream, placed| FrameHeader::Continuing(ContinuingHeader { segment: logkeeper_contract::SegmentId(0), idle_rounds: Vec::new(),
-                tenancy: None,
                 time: ContinuingTime::Untimed, coordinates: FrameCoordinates { stream, offset: 4, ordinal: 0 },
                 digest: [0; 32], placed, commitment: commitment.clone(),
             });
@@ -1821,7 +1813,6 @@ mod tests {
         let payload = |mark| encode_continuing(&Record::Shard(mark), &HistoryEntry::default()).unwrap();
         let header = |time| FrameHeader::Continuing(ContinuingHeader {
             segment: logkeeper_contract::SegmentId(0), idle_rounds: Vec::new(),
-            tenancy: None,
             time, coordinates: FrameCoordinates { stream: FrameStream::Control, ..FrameCoordinates::default() },
             digest: [0; 32], placed: true, commitment: shard_control(&timed).map(HeaderCommitment::Control),
         });

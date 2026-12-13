@@ -99,43 +99,6 @@ impl LineageKeys {
         self.0.ids.place_prefix(group, locality)
     }
 
-    /// The physical prefix of a sliced family within its placement group and authority namespace.
-    pub fn slice_place(&self, group: &str, namespace: &[u8; 32], family: &[u8]) -> [u8; 4] {
-        let mut context = self.0.ids.place.hmac.context();
-        context.update(b"rtdb/slice/v2\0");
-        context.update(&(group.len() as u64).to_be_bytes());
-        context.update(group.as_bytes());
-        context.update(namespace);
-        context.update(&(family.len() as u64).to_be_bytes());
-        context.update(family);
-        let mut prefix = [0; 4];
-        prefix.copy_from_slice(&context.sign()[..4]);
-        prefix
-    }
-
-    /// The sliced IID and the retained suffix of the same keyed row digest.
-    pub fn sliced_row_address(&self, group: &str, namespace: &[u8; 32], table: &TableRef, key: &[u8]) -> Option<(Iid, [u8; 24])> {
-        let (place, _) = rtdb_value::place::split_key(key)?;
-        self.sliced_address_in(group, namespace, table, place, key)
-    }
-
-    /// Keys an entry in its source member's cell using the entry's own storage key.
-    pub fn sliced_address_in(
-        &self, group: &str, namespace: &[u8; 32], table: &TableRef, place: &[u8], key: &[u8],
-    ) -> Option<(Iid, [u8; 24])> {
-        use rtdb_value::place::{family_of, member_coordinate};
-
-        let coordinate = member_coordinate(place)?;
-        let prefix = self.slice_place(group, namespace, family_of(place));
-        let digest = self.0.ids.iid.row_digest(table, key);
-        let mut bytes = [0; 16];
-        bytes[..4].copy_from_slice(&prefix);
-        bytes[4..8].copy_from_slice(&coordinate.to_be_bytes());
-        let iid = Iid::derived(&Iid(bytes), &digest);
-        let key_check = digest[8..].try_into().expect("the row digest remainder is 24 bytes");
-        Some((iid, key_check))
-    }
-
     /// Where `class` puts a row whose locality value is `locality`: `Home` for the `Home` class.
     pub fn place_of(&self, class: &PlacementClass, locality: &EntityId) -> Place {
         self.0.ids.place_of(class, locality)
@@ -344,25 +307,6 @@ mod iid_tests {
         assert_eq!(keys.row_coordinate(&table, &key), u32::from_be_bytes(placed.0[4..8].try_into().unwrap()));
     }
 
-    #[test]
-    fn a_sliced_row_address_keeps_the_member_cell_and_the_entire_keyed_digest() {
-        let keys = LineageKeys::derive(&TEST_SECRET).unwrap();
-        let table = docs();
-        let key = rtdb_value::place::row_key(b"custody\0deadbeef~left", b"row");
-        let (iid, check) = keys.sliced_row_address("group", &[5; 32], &table, &key).unwrap();
-        assert_eq!(&iid.0[..4], &keys.slice_place("group", &[5; 32], b"custody"));
-        assert_eq!(&iid.0[4..8], &0xdead_beef_u32.to_be_bytes());
-        let original = keys.table(&table).of(&EntityId::Binary(key));
-        assert_eq!(&iid.0[8..16], &original.0[..8]);
-        assert_eq!(&check[..8], &original.0[8..16]);
-
-        let other = rtdb_value::place::row_key(b"custody\0deadbeef~right", b"row");
-        let (other_iid, other_check) = keys.sliced_row_address("group", &[5; 32], &table, &other).unwrap();
-        assert_eq!(other_iid.cell(), iid.cell());
-        assert_ne!((other_iid, other_check), (iid, check));
-        let malformed = rtdb_value::place::row_key(b"custody\0DEADBEEF", b"row");
-        assert!(keys.sliced_row_address("group", &[5; 32], &table, &malformed).is_none());
-    }
 
     #[test]
     fn a_place_is_stable_for_its_secret_group_and_locality_value() {
@@ -412,19 +356,6 @@ mod iid_tests {
             "an ungrouped placement is its own group");
     }
 
-    #[test]
-    fn a_sliced_place_has_its_own_length_framed_hmac_domain() {
-        let keys = LineageKeys::derive(&[0x5a; 32]).unwrap();
-        let namespace = [0x42; 32];
-        let family = b"a\0b";
-        let mut context = keys.0.ids.place.hmac.context();
-        context.update(b"rtdb/slice/v2\0\x00\x00\x00\x00\x00\x00\x00\x01g");
-        context.update(&namespace);
-        context.update(b"\x00\x00\x00\x00\x00\x00\x00\x03a\x00b");
-        assert_eq!(keys.slice_place("g", &namespace, family), context.sign()[..4]);
-        assert_ne!(keys.slice_place("g", &namespace, family), keys.slice_place("g", &[0x43; 32], family));
-        assert_ne!(keys.slice_place("g", &namespace, family), keys.place("g", &EntityId::Binary(family.to_vec())));
-    }
 
     #[test]
     fn row_iids_key_a_row_by_its_id_and_the_locality_value_its_class_names() {

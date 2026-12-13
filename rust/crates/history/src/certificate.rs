@@ -14,8 +14,6 @@
 //!    undone interval, and a known declared loss respected.
 //! 3. Membership (CR1): the trail entry `E_v` in force at `v`, each selected table classified under `E_v`, the placement
 //!    range proof tiling every cell window, and the owners exactly `{home}` ∪ the shards that meet a window.
-//! 3′. Tenancy: open the spans and adjoining vacant cells under `E_v`, clip to the selection, and identify their owners
-//!    and whether they were seated in this incarnation.
 //! 4. Completeness (CR2, by lemma L-V5) and identity (CR3): each owner sealed at `u` with `min(last_grant, v) ≤ u ≤ J.w`,
 //!    or fenced at or past that bound; a non-home owner's epoch and database judged by the row in force at `u`, its
 //!    segment at its log position under `J`'s segment index, and its home epoch by the tenure table at `u` (CR4). Home is
@@ -33,11 +31,11 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 pub use logkeeper_contract::IdentityVerifier;
 
 use logkeeper_contract::{BatchSeal, Lsn, PlainCommitmentPath, SegmentGenesis, SegmentId};
-use rtdb_value::{cell::CellRange, coord::{Lsn as HomeLsn, Version}, error::Anomaly, place::{FamilyId, FamilyKey}, timestamp::Timestamp};
+use rtdb_value::{cell::CellRange, coord::{Lsn as HomeLsn, Version}, error::Anomaly, timestamp::Timestamp};
 
 use crate::frame_header::{ControlKind, FrameHeader, FrameOpening, FrameStream, xact_control_digest};
 use crate::mark_fold::{
-    FoldLeaf, MarkFold, OwnerRow, PlacementLeaf, SegmentEntry, TableLeaf, TenancyLeaf, TenureRow, TrailKind, TrailLeaf, UndoneLeaf, segment_genesis_digest,
+    FoldLeaf, MarkFold, OwnerRow, PlacementLeaf, SegmentEntry, TableLeaf, TenureRow, TrailKind, TrailLeaf, UndoneLeaf, segment_genesis_digest,
     tree_of,
 };
 use crate::evidence::{EvidenceTag, PlacedEvidence};
@@ -67,8 +65,6 @@ pub enum Invalid {
     Tables,
     /// Step 3: the placement does not tile a window.
     Placement,
-    /// Step 3′: tenancy is not proven over the selection.
-    Tenancy,
     /// Step 3: the owner rows are not exactly `{home}` ∪ the shards meeting a window, each proven.
     Owners,
     /// Step 4: an owner is neither sealed in `[min(last_grant, v), J.w]` nor fenced at or past that bound.
@@ -305,13 +301,6 @@ pub struct PlacementProof {
     pub proof: RangeProof,
 }
 
-/// A contiguous run of the disjoint tenancy spans under `E_v`, including neighbours needed to prove vacancy.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct TenancyProof {
-    pub leaves: Vec<TenancyLeaf>,
-    pub proof: RangeProof,
-}
-
 /// An owner row and its inclusion in a tree of rows.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ProvenRow {
@@ -369,6 +358,7 @@ pub struct OwnerProof {
 
 /// The certificate of a cut on a placed database (R79 §3.3), as the wire's `CutCertificate` decodes.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Certificate {
     pub version: u64,
     pub judge: HomeProof,
@@ -380,8 +370,6 @@ pub struct Certificate {
     pub owners: Vec<OwnerProof>,
     /// Every retained undone interval, which the verifier hashes to the fold's `undone` root.
     pub undone: Vec<UndoneLeaf>,
-    #[serde(default)]
-    pub tenancy: Option<TenancyProof>,
 }
 
 impl Certificate {
@@ -579,37 +567,15 @@ pub enum ReadKind {
     Coverage,
     /// A strict scan page whose start must equal the end of the preceding page, or the requested start.
     ScanPage { covered_from: u64 },
-    /// A tenancy read. The selection names the table and the cell windows whose seats are requested.
-    Tenancy { family: FamilyId },
     /// A dedicated one-version feed page at a roster change.
     FeedBoundary { after: u64 },
-    /// A one-version notification at an intersecting edit of the selected tenancy.
-    TenancyBoundary { after: u64 },
     /// A feed page `(after, v]`.
     Feed { after: u64 },
     /// A page on the aligned version line.
-    OwnerPage { after: u64, owner: u32, witness: Option<SingleLogTimeWitness>, tenancy: Option<OwnerTenancy> },
+    OwnerPage { after: u64, owner: u32, witness: Option<SingleLogTimeWitness> },
     /// A page of a single owner, across no boundary that changes its selected cells.
-    PlacedOwnerPage { after: u64, owner: u32, witness: Option<TimeWitness>, tenancy: Option<OwnerTenancy> },
+    PlacedOwnerPage { after: u64, owner: u32, witness: Option<TimeWitness> },
     Ack(AckCommit),
-}
-
-impl ReadKind {
-    pub fn tenancy_family(&self) -> Option<FamilyId> {
-        match self {
-            Self::Tenancy { family } => Some(*family),
-            Self::OwnerPage { tenancy, .. } | Self::PlacedOwnerPage { tenancy, .. } => tenancy.map(|seat| seat.family),
-            _ => None,
-        }
-    }
-}
-
-/// The seat an owner page's clipped cell window must prove.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct OwnerTenancy {
-    pub family: FamilyId,
-    pub participant: [u8; 32],
-    pub tenure: u64,
 }
 
 /// A declared owner loss the client knows: its bound `c0` and the version of its declaration.
@@ -722,22 +688,6 @@ pub fn verify_and_remember_page(
     Ok(verified)
 }
 
-/// The cells of one verified span which the selection covers at an owner.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TenancyOwner {
-    pub shard: u32,
-    pub epoch: u64,
-    pub cells: Vec<CellRange>,
-}
-
-/// The membership, incarnation and owner information authenticated for a span at the cut.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct VerifiedTenancy {
-    pub span: TenancyLeaf,
-    pub seated: bool,
-    pub owners: Vec<TenancyOwner>,
-}
-
 /// What a verified certificate establishes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Verified {
@@ -761,7 +711,6 @@ pub struct Verified {
     /// Whole authenticated placement leaves meeting the selection.
     pub owner_leaves: Vec<PlacementLeaf>,
     pub owner_page: Option<VerifiedOwnerPage>,
-    pub tenancy: Vec<VerifiedTenancy>,
 }
 
 /// The selected trail leaf authenticated by a dedicated boundary page.
@@ -835,7 +784,7 @@ pub enum CutEvidence {
     /// A placed database's certificate.
     Certified(Box<Certificate>),
     /// A single-log database's anchor frame at `v` under its Exact seal.
-    SingleLog { frame: Box<SealedFrame>, tenancy: Option<TenancyProof> },
+    SingleLog { frame: Box<SealedFrame> },
     /// The embedded database: one stream and no log, so no frame by construction (N = 1).
     Embedded,
 }
@@ -856,25 +805,21 @@ pub fn judge(
 ) -> Result<Verdict, Invalid> {
     match evidence {
         CutEvidence::Certified(certificate) => verify(certificate, database, v, selection, kind, state).map(Verdict::Certified),
-        CutEvidence::SingleLog { frame, tenancy } => {
+        CutEvidence::SingleLog { frame } => {
             state.require_single_log(v)?;
-            if matches!(kind, ReadKind::Tenancy { .. } | ReadKind::OwnerPage { .. } | ReadKind::PlacedOwnerPage { .. }) {
-                return verify_single_log_owner_cut(frame, tenancy.as_ref(), database, v, selection, kind, state, keepers)
+            if matches!(kind, ReadKind::OwnerPage { .. } | ReadKind::PlacedOwnerPage { .. }) {
+                return verify_single_log_owner_cut(frame, database, v, selection, kind, state, keepers)
                     .map(Verdict::Certified);
             }
-            if matches!(kind, ReadKind::FeedBoundary { .. } | ReadKind::TenancyBoundary { .. } | ReadKind::ScanPage { .. }) {
+            if matches!(kind, ReadKind::FeedBoundary { .. } | ReadKind::ScanPage { .. }) {
                 return Err(Invalid::Downgrade);
-            }
-            if tenancy.is_some() {
-                return Err(Invalid::Tenancy);
             }
             let at = single_log(frame, database, v)?;
             state.single_log_high = state.single_log_high.max(v);
             state.page_certificate = None;
             Ok(Verdict::SingleLog { at })
         }
-        CutEvidence::Embedded if matches!(kind, ReadKind::OwnerPage { .. } | ReadKind::PlacedOwnerPage { .. } | ReadKind::FeedBoundary { .. }
-            | ReadKind::TenancyBoundary { .. } | ReadKind::ScanPage { .. } | ReadKind::Tenancy { .. }) =>
+        CutEvidence::Embedded if matches!(kind, ReadKind::OwnerPage { .. } | ReadKind::PlacedOwnerPage { .. } | ReadKind::FeedBoundary { .. } | ReadKind::ScanPage { .. }) =>
             Err(Invalid::Downgrade),
         CutEvidence::Embedded => Ok(Verdict::Embedded),
     }
@@ -900,9 +845,9 @@ fn open_single_log(frame: &SealedFrame, database: [u8; 16], v: u64) -> Result<Op
 /// The implicit placement authenticated by a Home frame on the single-log version line.
 pub const SINGLE_LOG_TILE: PlacementLeaf = PlacementLeaf { start: 0, end: None, shard: 0 };
 
-/// Admits the single-log instance of a tenancy read, an owner page or a pass's opening cut.
+/// Admits an owner page or a pass's opening cut on the single-log version line.
 pub fn verify_single_log_owner_cut(
-    frame: &SealedFrame, proof: Option<&TenancyProof>, database: [u8; 16], v: u64, selection: &Selection, kind: &ReadKind, state: &mut ClientState,
+    frame: &SealedFrame, database: [u8; 16], v: u64, selection: &Selection, kind: &ReadKind, state: &mut ClientState,
     keepers: Option<&dyn IdentityVerifier>,
 ) -> Result<Verified, Invalid> {
     state.require_single_log(v)?;
@@ -910,35 +855,14 @@ pub fn verify_single_log_owner_cut(
     if state.known_loss.is_some() {
         return Err(Invalid::Downgrade);
     }
-    let tenancy = if let Some(family) = kind.tenancy_family() {
-        let commitment = opened.header.tenancy();
-        let marker = commitment.map_or(0, |commitment| commitment.incarnation_marker.0);
-        if selection.tables.len() != 1 || marker > v {
-            return Err(Invalid::Tenancy);
-        }
-        tenancy_at(
-            proof, commitment.map(|commitment| commitment.tree), &[SINGLE_LOG_TILE], &BTreeMap::from([(0, 0)]),
-            &selection.windows, family, v, database, marker,
-        ).ok_or(Invalid::Tenancy)?
-    } else if proof.is_some() {
-        return Err(Invalid::Tenancy);
-    } else {
-        Vec::new()
-    };
     let line_time = opened.header.system_time();
     let (feed_after, owner_page) = match kind {
-        ReadKind::OwnerPage { after, owner, witness, tenancy: expected } => {
+        ReadKind::OwnerPage { after, owner, witness } => {
             if *after > v { return Err(Invalid::Feed); }
             if *owner != SINGLE_LOG_TILE.shard || selection.tables.len() != 1
                 || !matches!(selection.windows.as_slice(), [window] if window.end_wide() > u128::from(window.start))
             {
                 return Err(Invalid::Owners);
-            }
-            if let Some(expected) = *expected {
-                let [window] = selection.windows.as_slice() else { return Err(Invalid::Placement) };
-                if !tenancy_covers_owner(&tenancy, expected, window, *owner, 0) {
-                    return Err(Invalid::Tenancy);
-                }
             }
             let time = verify_single_log_time_witness(frame, &opened, state.incarnation_lsn, database, v, witness.as_ref(), keepers)?;
             (Some(*after), Some(VerifiedOwnerPage { owner: *owner, epoch: 0, time }))
@@ -948,11 +872,11 @@ pub fn verify_single_log_owner_cut(
             scan_page_selection(selection, *window, *covered_from)?;
             (None, None)
         }
-        ReadKind::Pinned | ReadKind::Coverage | ReadKind::Tenancy { .. } => (None, None),
+        ReadKind::Pinned | ReadKind::Coverage => (None, None),
         _ => return Err(Invalid::Downgrade),
     };
     let owner_windows = match kind {
-        ReadKind::OwnerPage { .. } | ReadKind::ScanPage { .. } | ReadKind::Tenancy { .. } =>
+        ReadKind::OwnerPage { .. } | ReadKind::ScanPage { .. } =>
             selection.windows.iter().map(|window|
             PlacementLeaf { start: window.start, end: window.end, shard: SINGLE_LOG_TILE.shard }).collect(),
         ReadKind::Pinned | ReadKind::Coverage => match selection.windows.as_slice() {
@@ -968,7 +892,7 @@ pub fn verify_single_log_owner_cut(
         database, version: v, placed_from: 0, incarnation_lsn: state.incarnation_lsn, undone: Vec::new(), feed_after, boundary: None,
         rows: vec![OwnerIdentity { shard: SINGLE_LOG_TILE.shard, database, epoch: 0, epoch_from: 0, fenced_through: 0 }],
         w: v, home_epoch: 0, judge_time: line_time, owners: vec![SINGLE_LOG_TILE.shard],
-        owner_windows, owner_leaves: vec![SINGLE_LOG_TILE], owner_page, tenancy,
+        owner_windows, owner_leaves: vec![SINGLE_LOG_TILE], owner_page,
     })
 }
 
@@ -1010,11 +934,11 @@ pub fn verify(
     }
     let e_v = match kind {
         ReadKind::Feed { after } | ReadKind::PlacedOwnerPage { after, .. } =>
-            feed_entry(&certificate.at_version, &trail, v, *after, &selection.windows)?,
+            feed_entry(&certificate.at_version, &trail, v, *after)?,
         _ => in_force(&certificate.at_version, &trail, v).ok_or(Invalid::Membership)?,
     };
     match kind {
-        ReadKind::Feed { after } | ReadKind::PlacedOwnerPage { after, .. } | ReadKind::TenancyBoundary { after }
+        ReadKind::Feed { after } | ReadKind::PlacedOwnerPage { after, .. }
             if *after < fold.placed_from => return Err(Invalid::Feed),
         ReadKind::FeedBoundary { after } if *after < fold.placed_from
             && (v != fold.placed_from || e_v.kind != TrailKind::Place) => return Err(Invalid::Feed),
@@ -1066,20 +990,6 @@ pub fn verify(
         }
     }
 
-    // 3′. Tenancy, using the placement and epochs just authenticated under E_v.
-    let tenancy = if let Some(family) = kind.tenancy_family() {
-        let placement = certificate.placement.as_ref().ok_or(Invalid::Tenancy)?;
-        let rows = certificate.owners.iter().map(|owner| (owner.at_v.row.shard, owner.at_v.row.epoch)).collect();
-        tenancy_at(
-            certificate.tenancy.as_ref(), e_v.tenancy, &placement.leaves, &rows, &selection.windows,
-            family, v, database, fold.incarnation.marker_version,
-        ).ok_or(Invalid::Tenancy)?
-    } else if certificate.tenancy.is_some() {
-        return Err(Invalid::Tenancy);
-    } else {
-        Vec::new()
-    };
-
     // 4. Completeness (L-V5) and identity.
     let mut frames = BTreeMap::new();
     for owner in &certificate.owners {
@@ -1119,20 +1029,11 @@ pub fn verify(
         ReadKind::FeedBoundary { after } if after.checked_add(1) != Some(v) || e_v.version != v => return Err(Invalid::Feed),
         ReadKind::FeedBoundary { after } if v == fold.placed_from && certificate.undone.iter().any(|interval| interval.holds(*after)) =>
             return Err(Invalid::Undone),
-        ReadKind::FeedBoundary { .. } if !affects_selection(&e_v, &selection.windows) => return Err(Invalid::Feed),
-        ReadKind::TenancyBoundary { after } if after.checked_add(1) != Some(v) || e_v.version != v
-            || !matches!(e_v.kind, TrailKind::Tenancy { .. }) || !affects_selection(&e_v, &selection.windows) => return Err(Invalid::Tenancy),
-        ReadKind::PlacedOwnerPage { after, owner, witness, tenancy: expected } => {
+        ReadKind::PlacedOwnerPage { after, owner, witness } => {
             if *after > v {
                 return Err(Invalid::Feed);
             }
             let proof = certificate.owners.iter().find(|proof| proof.at_v.row.shard == *owner).ok_or(Invalid::Owners)?;
-            if let Some(expected) = expected {
-                let [window] = selection.windows.as_slice() else { return Err(Invalid::Placement) };
-                if !tenancy_covers_owner(&tenancy, *expected, window, *owner, proof.at_v.row.epoch) {
-                    return Err(Invalid::Tenancy);
-                }
-            }
             let time = verify_placed_time_witness(certificate, proof, frames.get(owner), judge_time, database, v, witness.as_ref())?;
             owner_page = Some(VerifiedOwnerPage { owner: *owner, epoch: proof.at_v.row.epoch, time });
         }
@@ -1144,7 +1045,7 @@ pub fn verify(
                 return Err(Invalid::Ack);
             }
         }
-        ReadKind::Head | ReadKind::Pinned | ReadKind::Exact | ReadKind::Coverage | ReadKind::Tenancy { .. } | ReadKind::ScanPage { .. } | ReadKind::Feed { .. } | ReadKind::FeedBoundary { .. } | ReadKind::TenancyBoundary { .. }
+        ReadKind::Head | ReadKind::Pinned | ReadKind::Exact | ReadKind::Coverage | ReadKind::ScanPage { .. } | ReadKind::Feed { .. } | ReadKind::FeedBoundary { .. }
             | ReadKind::Ack(AckCommit::Single { .. }) => {}
     }
 
@@ -1161,7 +1062,7 @@ pub fn verify(
     state.w_cache = state.w_cache.max(fold.w);
     state.placed_from = Some(fold.placed_from);
     let (feed_after, boundary) = match kind {
-        ReadKind::FeedBoundary { after } | ReadKind::TenancyBoundary { after } =>
+        ReadKind::FeedBoundary { after } =>
             (Some(*after), Some(VerifiedBoundary {
                 version: e_v.version,
                 kind: e_v.kind,
@@ -1187,17 +1088,8 @@ pub fn verify(
     Ok(Verified {
         database, version: v, placed_from: fold.placed_from, incarnation_lsn: fold.incarnation.marker_position(),
         undone: certificate.undone.clone(), feed_after, boundary, rows,
-        w: fold.w, home_epoch: fold.home_epoch, judge_time, owners: owners.into_iter().collect(), owner_windows, owner_leaves, owner_page, tenancy,
+        w: fold.w, home_epoch: fold.home_epoch, judge_time, owners: owners.into_iter().collect(), owner_windows, owner_leaves, owner_page,
     })
-}
-
-fn tenancy_covers_owner(
-    spans: &[VerifiedTenancy], expected: OwnerTenancy, window: &CellRange, owner: u32, epoch: u64,
-) -> bool {
-    let [seat] = spans else { return false; };
-    matches!(seat.owners.as_slice(), [owned] if owned.shard == owner && owned.epoch == epoch && owned.cells == [*window])
-        && seat.seated && seat.span.family == expected.family
-        && seat.span.tenure == expected.tenure && seat.span.participant == expected.participant
 }
 
 fn verify_single_log_time_witness(
@@ -1267,7 +1159,7 @@ fn verify_placed_time_witness(
 }
 
 /// Step 5′ opens a consecutive trail run spanning the page, including its predecessor and successor when they exist.
-fn feed_entry(proof: &TrailProof, trail: &TreeRoot, v: u64, after: u64, windows: &[CellRange]) -> Result<TrailLeaf, Invalid> {
+fn feed_entry(proof: &TrailProof, trail: &TreeRoot, v: u64, after: u64) -> Result<TrailLeaf, Invalid> {
     let hashes: Vec<_> = proof.leaves.iter().map(FoldLeaf::leaf).collect();
     if after > v || !proof.proof.verifies(&hashes, trail)
         || proof.leaves.windows(2).any(|pair| pair[0].version >= pair[1].version)
@@ -1277,7 +1169,7 @@ fn feed_entry(proof: &TrailProof, trail: &TreeRoot, v: u64, after: u64, windows:
     let first = proof.leaves.first().ok_or(Invalid::Membership)?;
     let through = proof.leaves.partition_point(|entry| entry.version <= v);
     let at = through.checked_sub(1).ok_or(Invalid::Membership)?;
-    if proof.leaves[..through].iter().any(|entry| entry.version > after && affects_selection(entry, windows)) {
+    if proof.leaves[..through].iter().any(|entry| entry.version > after) {
         return Err(Invalid::Feed);
     }
     if (first.version > after && proof.proof.first != 0)
@@ -1286,84 +1178,6 @@ fn feed_entry(proof: &TrailProof, trail: &TreeRoot, v: u64, after: u64, windows:
         return Err(Invalid::Membership);
     }
     Ok(proof.leaves[at])
-}
-
-pub fn affects_selection(entry: &TrailLeaf, windows: &[CellRange]) -> bool {
-    match entry.kind {
-        TrailKind::Tenancy { changed } => windows.iter().any(|window| changed.overlaps(window)),
-        _ => true,
-    }
-}
-
-/// A tenancy selection lies within one physical prefix. Its hull bounds the consecutive proof run.
-pub fn tenancy_window(windows: &[CellRange], family: FamilyId) -> Option<(FamilyKey, CellRange)> {
-    if windows.iter().any(|window| u128::from(window.start) >= window.end_wide()) { return None; }
-    let start = windows.iter().map(|window| window.start).min()?;
-    let end = windows.iter().map(CellRange::end_wide).max()?;
-    if u128::from(start >> 32) != (end.checked_sub(1)? >> 32) { return None; }
-    let key = FamilyKey { prefix: ((start >> 32) as u32).to_be_bytes(), family };
-    Some((key, CellRange { start, end: u64::try_from(end).ok() }))
-}
-
-/// Step 3′ authenticates a family-major run, including the neighbours that establish vacancy at either edge.
-fn tenancy_at(
-    proof: Option<&TenancyProof>, root: Option<TreeRoot>, placement: &[PlacementLeaf], epochs: &BTreeMap<u32, u64>,
-    windows: &[CellRange], family: FamilyId, at: u64, database: [u8; 16], marker: u64,
-) -> Option<Vec<VerifiedTenancy>> {
-    let (key, hull) = tenancy_window(windows, family)?;
-    let root = root.unwrap_or_else(TreeRoot::empty);
-    if root == TreeRoot::empty() {
-        return proof.is_none().then(Vec::new);
-    }
-    let proof = proof?;
-    let hashes: Vec<_> = proof.leaves.iter().map(FoldLeaf::leaf).collect();
-    if !proof.proof.verifies(&hashes, &root)
-        || proof.leaves.windows(2).any(|pair| {
-            let [left, right] = [pair[0], pair[1]];
-            let (left_key, right_key) = (left.family_key(), right.family_key());
-            (left_key, left.cells.start) >= (right_key, right.cells.start)
-                || (left_key == right_key && left.cells.end_wide() > u128::from(right.cells.start))
-        })
-        || proof.leaves.iter().any(|span| {
-            let prefix_end = (u128::from(span.cells.start >> 32) + 1) << 32;
-            span.tenure == 0 || span.tenure > at
-                || span.cells.end_wide() <= u128::from(span.cells.start) || span.cells.end_wide() > prefix_end
-        })
-    {
-        return None;
-    }
-    let first = proof.leaves.first()?;
-    let last = proof.leaves.last()?;
-    if (proof.proof.first != 0 && (first.family_key(), first.cells.start) > (key, hull.start))
-        || (proof.proof.end(proof.leaves.len()) != Some(root.size)
-            && (last.family_key(), u128::from(last.cells.start)) < (key, hull.end_wide()))
-    {
-        return None;
-    }
-
-    let mut verified = Vec::new();
-    for span in proof.leaves.iter().filter(|span| span.family_key() == key) {
-        let mut owners = BTreeMap::<u32, Vec<CellRange>>::new();
-        for window in windows {
-            let Some(clipped) = span.cells.intersect(window) else { continue };
-            let mut tiled = Vec::new();
-            for leaf in placement {
-                if let Some(part) = (CellRange { start: leaf.start, end: leaf.end }).intersect(&clipped) {
-                    tiled.push(part);
-                    owners.entry(leaf.shard).or_default().push(part);
-                }
-            }
-            CellRange::tiles(&tiled, &clipped).ok()?;
-        }
-        if !owners.is_empty() {
-            let owners = owners.into_iter().map(|(shard, cells)| Some(TenancyOwner {
-                shard, epoch: *epochs.get(&shard)?, cells: CellRange::coalesce(cells),
-            })).collect::<Option<_>>()?;
-            let seated = span.seated_database == database && span.seated_marker == marker;
-            verified.push(VerifiedTenancy { span: *span, seated, owners });
-        }
-    }
-    Some(verified)
 }
 
 /// Home's carve-out (R79 §12.2): its genesis names `D` and the frame is no Mark, on home's own stream. Home is judged

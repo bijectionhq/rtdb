@@ -33,7 +33,7 @@ use {
     rtdb_typed::{model::TableName, submit::{Evidence, ExpiryEntry, Refusal, SWEEP_PAGE_SIZE, SWEEP_PRINCIPAL, Submit, WindowSide}},
     rtdb_tx::transact::GuardedWrite,
 };
-use rtdb_tx::{transact::HeadState, typed::placer::{Locator, TypedPlaces, sliced_cell}};
+use rtdb_tx::{transact::HeadState, typed::placer::{Locator, TypedPlaces}};
 use rtdb_value::{cell::Cell, coord::Version, error::Result, id::{Place, TableRef}, timestamp::Timestamp};
 use rtdb_writer::expiry::{ArmingClock, CLOCK_RETRY_MICROS, sweep_error};
 use rtdb_writer::writer::row_deadlines::AutomaticExpiryEdits;
@@ -52,7 +52,7 @@ pub fn row_cell(head: &HeadState, table: &TableRef, row_key: &[u8]) -> Result<Ce
 
 /// [`row_cell`] under the ordinary placer the writer holds.
 pub fn row_cell_by(head: &HeadState, places: TypedPlaces, table: &TableRef, row_key: &[u8]) -> Result<Cell> {
-    Ok(sliced_cell(head, table, row_key)?.unwrap_or_else(|| Locator::new(head, places).cell(table, row_key)))
+    Ok(Locator::new(head, places).cell(table, row_key))
 }
 
 pub(super) fn linked_due(request: &GuardedWrite) -> Option<(Timestamp, Order<'_>)> {

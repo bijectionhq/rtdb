@@ -5,7 +5,7 @@
         "rust/crates/fold-persisted/src/history/edep_cover.rs"
       ],
       "require": {
-        "R103 the receiver joins the giver register as of the handoff version": "let\\ mut\\ stamps\\ =\\ givers\\.into_iter\\(\\)\\.filter_map\\(\\|giver\\|\\ giver\\.edep_cover_at\\(place\\)\\);"
+        "R103 the receiver joins the giver register as of the handoff version": "let\\s+Some\\(carried\\)\\s+=\\s+giver\\.edep_cover_at\\(place\\)\\s+else\\s+\\{\\s+return\\s+Ok\\(self\\.clone\\(\\)\\);\\s+\\};"
       }
     },
     {

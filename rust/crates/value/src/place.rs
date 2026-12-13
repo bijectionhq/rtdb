@@ -4,49 +4,10 @@
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
-use sha2::{Digest as _, Sha256};
-
-/// The digest of a sliced family's placement group, authority namespace and family name.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
-pub struct FamilyId(pub crate::hash::Digest);
-
-impl FamilyId {
-    pub fn derive(group: &str, namespace: &[u8; 32], family: &[u8]) -> Self {
-        let mut digest = Sha256::new_with_prefix(b"rtdb/tenancy-family/v1\0");
-        digest.update((group.len() as u64).to_be_bytes());
-        digest.update(group.as_bytes());
-        digest.update(namespace);
-        digest.update((family.len() as u64).to_be_bytes());
-        digest.update(family);
-        Self(digest.finalize().into())
-    }
-}
-
-/// A tenancy register's logical identity at its physical cell prefix.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct FamilyKey {
-    pub prefix: [u8; 4],
-    pub family: FamilyId,
-}
 
 /// The family a place belongs to: its bytes up to the member separator, a zero byte.
 pub fn family_of(place: &[u8]) -> &[u8] {
     place.iter().position(|byte| *byte == 0).map_or(place, |end| &place[..end])
-}
-
-/// The first eight lowercase hex digits of the member of a sliced place name.
-pub fn member_coordinate(place: &[u8]) -> Option<u32> {
-    let member = place.get(family_of(place).len() + 1..)?;
-    let mut coordinate = 0;
-    for digit in member.get(..8)? {
-        let digit = match digit {
-            b'0'..=b'9' => digit - b'0',
-            b'a'..=b'f' => digit - b'a' + 10,
-            _ => return None,
-        };
-        coordinate = (coordinate << 4) | u32::from(digit);
-    }
-    Some(coordinate)
 }
 
 /// The storage key of the row `id` at `place`: a row's identity is its place and its id, so the same id at two places
@@ -217,18 +178,6 @@ mod tests {
         assert!(places(&[b""]).check().is_ok());
     }
 
-    #[test]
-    fn a_sliced_member_coordinate_is_ordered_and_requires_eight_lowercase_hex_digits() {
-        assert_eq!(member_coordinate(b"family\0"), None);
-        assert_eq!(member_coordinate(b"family"), None);
-        assert_eq!(member_coordinate(b"family\0ffffffFf"), None);
-        assert_eq!(member_coordinate(b"family\0fffffff"), None);
-        assert_eq!(member_coordinate(b"family\0+0000001"), None);
-        assert_eq!(member_coordinate(b"family\x0000000000"), Some(0));
-        assert_eq!(member_coordinate(b"family\x007fffffff"), Some(0x7fff_ffff));
-        assert_eq!(member_coordinate(b"family\x0080000000~left"), Some(0x8000_0000));
-        assert_eq!(member_coordinate(b"family\0ffffffff~right"), Some(u32::MAX));
-    }
 
     #[test]
     fn a_row_key_splits_back_into_its_place_and_id() {

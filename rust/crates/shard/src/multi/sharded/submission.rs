@@ -104,8 +104,7 @@ pub(super) async fn shard_adapter(
             }
         }
     }
-    let transact = if transact.seats_tenancy()
-        || transact.adapter_submit().is_some_and(|(_, submit)| submit.has_issued_fence_writes()) {
+    let transact = if transact.adapter_submit().is_some_and(|(_, submit)| submit.has_issued_fence_writes()) {
         let home = core.sharded().and_then(Sharded::home_head)
             .ok_or_else(|| invalid("Home's writer runs while shards do"))?;
         core.authorize_fence_writes(transact, &home.meta).await?

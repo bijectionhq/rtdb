@@ -34,7 +34,7 @@
         "rust/crates/fold-persisted/src/persisted/read_set.rs"
       ],
       "require": {
-        "a unique condition counts the exact signed ordered prefix at its predecessor and assigned instant": "(?s)if let CountRange::OrderedPrefix \\{ identity, generation, prefix, at, sliced \\} = range.*?prefix_range\\(prefix\\.clone\\(\\)\\).*?repaired_sections_at\\(&self\\.snapshot, self\\.storage, &key, &range, self\\.cut\\.basis\\.position\\(\\),.*?ValidSlice \\{ from: at\\.0, to: at\\.0\\.saturating_add\\(1\\) \\}.*?ordered_keys\\(&sections\\.read\\(\\), &range, ScanDirection::Forward, temporal\\)"
+        "a unique condition counts the exact signed ordered prefix at its predecessor and assigned instant": "(?s)if let CountRange::OrderedPrefix \\{ identity, generation, prefix, at, sliced: valid_time \\} = range.*?prefix_range\\(prefix\\.clone\\(\\)\\).*?repaired_sections_at\\(&self\\.snapshot, self\\.storage, &key, &range, self\\.cut\\.basis\\.position\\(\\),.*?let temporal = valid_time\\.then\\(\\|\\| \\(ValidSlice \\{ from: at\\.0, to: at\\.0\\.saturating_add\\(1\\) \\}.*?ordered_keys\\(&sections\\.read\\(\\), &range, ScanDirection::Forward, temporal\\)"
       }
     },
     {

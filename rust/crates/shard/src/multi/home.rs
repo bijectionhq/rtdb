@@ -70,7 +70,6 @@ mod tenure;
 pub use tenure::FenceRead;
 pub(crate) use tenure::FenceOpener;
 mod cursor_holds;
-pub(in crate::multi) mod colocation;
 mod control;
 mod commit;
 mod grants;
@@ -101,7 +100,6 @@ mod times;
 pub use scoped::ScopedOwed;
 pub(crate) use scoped::scoped_owners;
 
-pub use colocation::TENANCY_COLOCATE_ROUNDS;
 pub use flush_mail::FLUSH_RECHECK;
 pub use named_floors::FLOOR_WAIT;
 pub use mark::{ATTACH_TTL, Attached, MARK_BACKSTOP, MARK_FULL_EVERY};
@@ -323,29 +321,16 @@ impl HomeState {
             Ok(meta) => self.meta = meta,
             Err(error) => tracing::error!(%error, "Home's log holds a schema admission its inventory refuses"),
         }
-        let tenancy_folded = match home_tenancy_edits(version, record, sections).and_then(|edit| {
-            edit.map(|(at, edits)| self.meta.fold_home_tenancy_at(at, self.fences.incarnation_marker(), &edits)).transpose()
-        }) {
-            Ok(Some(meta)) => {
-                self.meta = meta;
-                true
-            }
-            Ok(None) => false,
-            Err(error) => {
-                tracing::error!(%error, "Home's log holds a tenancy edit its metadata refuses");
-                false
-            }
-        };
-        if let Record::Shard(place @ (ShardRecord::Place { .. } | ShardRecord::FlushedPlace { .. })) = record {
+        if let Record::Shard(place @ ShardRecord::Place { .. }) = record {
             match self.meta.fold_shard_record(place, version.0) {
                 Ok(meta) => self.meta = meta,
                 Err(error) => tracing::error!(%error, "Home's log holds a Place its placement map refuses"),
             }
         }
         // Stage 2's versioned placement records (SHARD-v1 §9).
-        let mut stage_2_record = tenancy_folded;
+        let mut stage_2_record = false;
         if let Record::Shard(stage_2 @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. }
-            | ShardRecord::Adoption { .. } | ShardRecord::AdoptedRoots { .. } | ShardRecord::Reservation { .. } | ShardRecord::ScanCovered { .. }
+            | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. } | ShardRecord::ScanCovered { .. }
             | ShardRecord::CutoverChecked { .. })) = record {
             match self.meta.fold_shard_record(stage_2, version.0) {
                 Ok(meta) => self.meta = meta,
@@ -376,10 +361,6 @@ impl HomeState {
                 .restored_at_position(version.0, lsn.0);
             if let Some(fence) = self.meta.shard_placement().reservation_fence() {
                 self.reservations.restored(fence);
-            }
-            match self.meta.rewind_home_tenancy(version, restored.position) {
-                Ok(meta) => self.meta = meta,
-                Err(error) => tracing::error!(%error, "Home's log holds a restore whose tenancy edition cannot be opened"),
             }
         }
         if let Err(error) = fold_history_floor(&mut self.meta, version, sections) {
@@ -563,7 +544,7 @@ impl Drop for PendingGlobal {
 
 mod resume;
 pub use resume::HomeResume;
-use resume::{admit_lazy_schemas, home_tenancy_edits};
+use resume::admit_lazy_schemas;
 
 /// `sections` with the chain of the `RootPublish` it carries set to `sealed`, as home seals a closing root; any other
 /// entry is kept as it is.
@@ -599,7 +580,7 @@ pub(crate) fn ships_to_shards(record: &Record, sections: &rtdb_history::Entry) -
     if matches!(record, Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. })) {
         return true;
     }
-    if matches!(record, Record::Shard(ShardRecord::ScanCovered { .. } | ShardRecord::AdoptedRoots { .. })) {
+    if matches!(record, Record::Shard(ShardRecord::ScanCovered { .. })) {
         return true;
     }
     // A `ScopedGrant` is home's own: no shard folds the entries home owes (SHARD-v2 §5.1 K7). So is a declared loss (SHARD-v2 R60
@@ -657,7 +638,7 @@ fn probe(record: &Record, sections: &rtdb_history::Entry) -> rtdb_log::segment_l
 /// - A record that only retention changes, and the version lease, hold nobody back (A21).
 pub(crate) fn reach_of(placement: &ShardPlacement, record: &Record, sections: &rtdb_history::Entry) -> Option<Reach> {
     match record {
-        Record::Shard(ShardRecord::Place { places, shard, epoch, .. } | ShardRecord::FlushedPlace { places, shard, epoch, .. }) => {
+        Record::Shard(ShardRecord::Place { places, shard, epoch, .. }) => {
             // A failover names the cells the shard holds, compared as joined ranges (SHARD-v2 R57 §2).
             let named: Vec<PlacedRange> = places.iter().map(PlacedRange::from).collect();
             if placement.epoch(*shard).is_some_and(|current| current.checked_add(1) == Some(*epoch))
@@ -1088,7 +1069,7 @@ impl Home {
         let ask = [GrantRequest::observed(state.previous.unwrap_or(Timestamp::MIN), false)];
         // SHARD-v2 R60 §1 F1: a `Place` is a version at which its receiver receives a record.
         let receiver: Vec<ShardId> = match &record {
-            Record::Shard(ShardRecord::Place { shard, .. } | ShardRecord::FlushedPlace { shard, .. }) => vec![*shard],
+            Record::Shard(ShardRecord::Place { shard, .. }) => vec![*shard],
             _ => Vec::new(),
         };
         let version = self.take(state, seat, GlobalGate::Owner, &ask, false, &receiver)?[0].version;

@@ -51,7 +51,6 @@ pub(crate) fn sealed_frame(
 
     let openings = (previous_last + 1..=last).map(|lsn| FrameOpening {
         header: FrameHeader::Continuing(ContinuingHeader { segment: genesis.id(), idle_rounds: Vec::new(),
-            tenancy: None,
             time: ContinuingTime::Committed(rtdb_value::timestamp::Timestamp(lsn as i64 + offset)),
             coordinates: FrameCoordinates::aligned(offset),
             digest: [lsn as u8; 32],
@@ -216,7 +215,7 @@ pub(crate) fn created_birth_evidence(
     genesis.feed_key = logkeeper_contract::FeedKey::for_database(genesis.db.db);
     let opening = FrameOpening {
         header: FrameHeader::Genesis { segment: genesis.id(),
-            tenancy: None, coordinates: Default::default(), digest: [3; 32],
+            coordinates: Default::default(), digest: [3; 32],
             birth: Birth::Created { database: DatabaseId(database), writer_epoch: WriterEpoch(writer_epoch) },
         },
         record_leaf: [5; 32],
@@ -241,7 +240,7 @@ pub(crate) fn birth_evidence(
     genesis.feed_key = logkeeper_contract::FeedKey::for_database(genesis.db.db);
     let opening = FrameOpening {
         header: FrameHeader::Genesis { segment: genesis.id(),
-            tenancy: None, coordinates: Default::default(), digest: [3; 32],
+            coordinates: Default::default(), digest: [3; 32],
             birth: Birth::Forked(ForkedBirth::new(DatabaseId(child), ForkOrigin::Branch {
                 from: ForkPoint {
                     cut: TimedCut { basis: Cut::new(parent, position), system_time: time_micros.map_or(Timestamp::MIN, Timestamp) },
@@ -353,7 +352,6 @@ fn succession_birth_evidence(child: [u8; 16], first: u64) -> proto::ForkBirthEvi
     let point = ForkPoint { cut: TimedCut { basis: Cut::new([1; 16], 2), system_time: Timestamp(20) }, filter: None };
     let opening = FrameOpening {
         header: FrameHeader::Genesis { segment: genesis.id(),
-            tenancy: None,
             coordinates: FrameCoordinates::aligned_at(Lsn(1), Version(first)).unwrap(), digest: [3; 32],
             birth: Birth::Forked(ForkedBirth::new(DatabaseId(child), ForkOrigin::SucceedsLoss {
                 lost: DatabaseId([1; 16]), start: LossStart::At(point),
@@ -429,7 +427,6 @@ pub(crate) fn sealed_restore_entry(
     let opening = RestoredRecordOpening { fields, salt: restore_open_salt(&record_salt) };
     let frame_opening = FrameOpening {
         header: FrameHeader::Continuing(ContinuingHeader { segment: seg.id(), idle_rounds: Vec::new(),
-            tenancy: None,
             time: ContinuingTime::Untimed,
             coordinates: rtdb_history::frame_header::FrameCoordinates::aligned(
                 i64::try_from(fields.marker_version.0).unwrap() - i64::try_from(fields.marker_position.0).unwrap(),
@@ -464,7 +461,6 @@ fn exact_floor_evidence(signer: &Signer, seg: &SegmentGenesis, floor_pos: u64) -
     let database_id = Bytes::copy_from_slice(&seg.db.db.0.to_be_bytes());
     let opening = FrameOpening {
         header: FrameHeader::Continuing(ContinuingHeader { segment: seg.id(), idle_rounds: Vec::new(),
-            tenancy: None,
             time: ContinuingTime::Untimed, coordinates: Default::default(), digest: [3; 32], placed: false, commitment: None,
         }),
         record_leaf: [5; 32],
@@ -709,7 +705,7 @@ pub(crate) fn placed_cut_certificate(
         PlacementLeaf { start: 1 << 63, end: None, shard: 2 },
     ];
     let empty = rtdb_history::merkle::TreeRoot::empty();
-    let trail = [TrailLeaf { version: 10, kind: TrailKind::Place, placement: tree_of(&tiling), tables: empty, owners: tree_of(&rows), tenancy: None }];
+    let trail = [TrailLeaf { version: 10, kind: TrailKind::Place, placement: tree_of(&tiling), tables: empty, owners: tree_of(&rows) }];
     let undone = if incarnation.marker_lsn == 0 { Vec::new() } else {
         vec![UndoneLeaf { cap_version: incarnation.cap_version, marker_version: incarnation.marker_version }]
     };
@@ -721,7 +717,6 @@ pub(crate) fn placed_cut_certificate(
     let mark_lsn = Lsn(21);
     let opening = FrameOpening {
         header: FrameHeader::Continuing(ContinuingHeader { segment: seg.id(), idle_rounds: Vec::new(),
-            tenancy: None,
             time: ContinuingTime::Untimed,
             coordinates: FrameCoordinates::aligned(39),
             digest: [3; 32],
@@ -747,71 +742,6 @@ pub(crate) fn placed_cut_certificate(
             OwnerProof { at_v: row.clone(), at_j: row, evidence: OwnerEvidence::Fenced }
         }).collect(),
         undone,
-        tenancy: None,
     };
     rtdb_adapter_api::evidence::certificate::encode(&certificate).unwrap()
-}
-
-#[test]
-fn read_tenancy_wire_authenticates_the_single_log_page_and_cursor() {
-    use rtdb_adapter_api::{
-        evidence::{certificate, tenancy::{tenancy_entry, verify_tenancy_page}},
-        typed::tenancy::{TenancyQuery, encode_tenancy_cursor},
-    };
-    use rtdb_history::{
-        certificate::{SealedFrame, TenancyOwner, TenancyProof, VerifiedTenancy},
-        frame_header::{ContinuingHeader, ContinuingTime, FrameHeader, FrameOpening, TenancyCommitment},
-        mark_fold::{FoldLeaf, TenancyLeaf, tree_of},
-        merkle::RangeProof,
-    };
-    use rtdb_value::{cell::{CellRange, KeyHashRange}, coord::Version, place::{FamilyId, FamilyKey}};
-
-    let signer = Signer::from_seed(&[9; 32]);
-    let genesis = genesis(&signer, 1, Predecessor::Empty);
-    let version = 9;
-    let database = genesis.db.db.0.to_be_bytes();
-    let family = FamilyId([1; 32]);
-    let key = FamilyKey { prefix: [0; 4], family };
-    let cells = CellRange { start: 5, end: Some(12) };
-    let seat = TenancyLeaf {
-        cells, family, participant: [2; 32], tenure: 4, decision: [3; 32],
-        seated_database: database, seated_marker: 0, claims_required: true,
-    };
-    let later = TenancyLeaf { cells: CellRange { start: 14, end: Some(16) }, ..seat };
-    let leaves = vec![seat, later];
-    let proof = RangeProof::prove(&[seat.leaf(), later.leaf()], 0, 2).unwrap();
-    let opening = FrameOpening {
-        header: FrameHeader::Continuing(ContinuingHeader { segment: genesis.id(), idle_rounds: Vec::new(),
-            time: ContinuingTime::Untimed, coordinates: Default::default(), digest: [7; 32], placed: false,
-            commitment: None, tenancy: Some(TenancyCommitment { tree: tree_of(&leaves), incarnation_marker: Version(0) }),
-        }),
-        record_leaf: [8; 32],
-    };
-    let commitment = opening.commitment().unwrap();
-    let root = logkeeper_contract::plain_root(Lsn(version), [commitment].into_iter()).unwrap();
-    let chain = chain_base(genesis.id());
-    let seal = BatchSeal::sign_batch(&signer, genesis.id(), Lsn(version), Lsn(version - 1), chain, chain, root, Lsn(version));
-    let path = logkeeper_contract::PlainBatch { seal, commits: vec![commitment] }.path(Lsn(version)).unwrap();
-    let signed = SealedFrame { genesis, seal, opening, path };
-    let wire = certificate::encode_single_log(version, &signed, Some(&TenancyProof { leaves, proof })).unwrap();
-    assert!(wire.tenancy.is_some() && matches!(wire.opening, Some(proto::cut_certificate::Opening::SingleLog(_))));
-    let span = VerifiedTenancy { span: seat, seated: true, owners: vec![TenancyOwner { shard: 0, epoch: 0, cells: vec![cells] }] };
-    let mut page = proto::TenancyPage {
-        version, family_id: Bytes::copy_from_slice(&family.0), spans: vec![tenancy_entry(&span)],
-        next: Some(encode_tenancy_cursor(version, 12)), certificate: Some(wire),
-    };
-    let query = TenancyQuery {
-        database, table: rtdb_typed::model::TableName::new("app", "sliced").unwrap(), family: b"seat".to_vec(),
-        window: KeyHashRange::new(0, 20).unwrap(), at: Some(version), limit: std::num::NonZeroUsize::MIN,
-    };
-    let mut state = certificate::ClientState::default();
-    assert_eq!(verify_tenancy_page(&query, 7, key, &page, &mut state).unwrap(), [span]);
-    assert_eq!(state.history.single_log_high, version);
-    let before = state.clone();
-    page.spans[0].seated = false;
-    assert!(verify_tenancy_page(&query, 7, key, &page, &mut state).is_err());
-    page.spans[0].seated = true;
-    page.next = None;
-    assert!(verify_tenancy_page(&query, 7, key, &page, &mut state).is_err());
-    assert_eq!(state.history, before.history);
 }

@@ -48,13 +48,9 @@
 -- Its time range nominates only deadlines at or below the witnessed cutoff.
 -- The row order locates the same deadlines when their rows or table are removed.
 
--- Custody tenancy §R6.2: version 8 reserves coordinate tag 0x04 for a tenancy root, tree size and incarnation marker.
--- A reader accepts the commitment only on an unplaced Home frame and only for a nonempty tree.
--- Its 48 bytes follow the ordinal and precede the restore or control commitment or the canonical birth.
--- A birth commitment uses marker zero.
--- The writer samples the tenancy tree after the frame's effect and omits the field if the tree is empty.
--- A Restored frame includes the rewound tree and uses its own version as the marker.
--- Home frames at and after first Place carry PLACED and omit the tenancy field.
+-- The coordinate flag 0x04 is reserved, and a frame with that flag is refused before its coordinate payload is decoded.
+-- The restore or control commitment or canonical birth follows the coordinates.
+-- Home frames at and after first Place carry PLACED.
 -- In frame header format 10 the idle Beacon uses variant bit 0x40 on a continuing single-log Home frame and opens the lower bound carried by its signed rounds.
 -- Rounds name their segment by ID, using the frame's genesis or a single membership header per earlier segment in the opening.
 -- Each certificate is carried once in the opening and referenced by its SHA-256 digest.

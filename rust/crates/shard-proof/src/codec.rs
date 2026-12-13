@@ -3,7 +3,7 @@
 //! this decoder through the installed [`crate::PlacedCutVerifier`].
 
 use rtdb_adapter_api::data::v1 as proto;
-use rtdb_adapter_api::evidence::certificate::{decode_table_classes, decode_tenancy_proof, leaves, placed_opening, range, required, sealed_frame};
+use rtdb_adapter_api::evidence::certificate::{decode_table_classes, leaves, placed_opening, range, required, sealed_frame};
 use rtdb_history::certificate::{
     Certificate, ClientState as HistoryState, HomeProof, Invalid, OwnerEvidence, OwnerProof, PlacementProof, ProvenRow, ReadKind, RowAtU,
     SealedOwner, SegmentProof, TenureProof, TimeWitness, TrailProof,
@@ -72,8 +72,7 @@ pub(crate) fn decode_placed(wire: &proto::CutCertificate) -> Result<Certificate>
     let tables = required(&opening.tables)?;
     let undone = leaves::<UndoneLeaf>(&tables.undone)?;
     let tables = decode_table_classes(tables)?;
-    let tenancy = decode_tenancy_proof(wire)?;
-    Ok(Certificate { version: wire.version, judge, at_version, tables, placement, owners, undone, tenancy })
+    Ok(Certificate { version: wire.version, judge, at_version, tables, placement, owners, undone })
 }
 
 fn decode_owners(wire: &proto::PlacedCutCertificate) -> Result<Vec<OwnerProof>> {
@@ -125,7 +124,7 @@ pub(crate) fn decode_page(
     Ok(Certificate {
         version: wire.version, judge: prior.judge.clone(), at_version: prior.at_version.clone(),
         tables: prior.tables.clone(), undone: prior.undone.clone(), owners,
-        placement: decode_placement(opening)?, tenancy: decode_tenancy_proof(wire)?,
+        placement: decode_placement(opening)?,
     })
 }
 

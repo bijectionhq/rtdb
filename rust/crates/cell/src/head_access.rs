@@ -167,7 +167,6 @@ impl SealedDatabase {
 pub enum ArchiveOwnerCut {
     Page { certificate: ArchiveOwnerCertificate, owner: VerifiedOwnerPage },
     Boundary(PlacedEvidence),
-    TenancyBoundary(PlacedEvidence),
 }
 
 /// The retained cut used to open an owner head and resolve its cursor time.
@@ -238,10 +237,10 @@ impl OwnerArchive {
     pub async fn certify(
         &self, after: rtdb_value::coord::Version, through: rtdb_value::coord::Version,
         selection: &rtdb_history::certificate::Selection, hint: Option<rtdb_format::log_record::shard::ShardId>,
-        tenancy: Option<rtdb_history::certificate::OwnerTenancy>, partial: bool,
+        partial: bool,
     ) -> Result<ArchiveOwnerCut> {
         let cut = self.databases.certify_archive_owner_page(
-            self.home.state(), self.applied, after, through, selection, hint, tenancy, partial,
+            self.home.state(), self.applied, after, through, selection, hint, partial,
         ).await?;
         Ok(match cut {
             rtdb_shard::ArchiveOwnerCut::Page { certificate, owner } => {
@@ -249,8 +248,6 @@ impl OwnerArchive {
             }
             rtdb_shard::ArchiveOwnerCut::Boundary(certificate) =>
                 ArchiveOwnerCut::Boundary(certificate.evidence().map_err(Invalid::anomaly)?),
-            rtdb_shard::ArchiveOwnerCut::TenancyBoundary(certificate) =>
-                ArchiveOwnerCut::TenancyBoundary(certificate.evidence().map_err(Invalid::anomaly)?),
         })
     }
 

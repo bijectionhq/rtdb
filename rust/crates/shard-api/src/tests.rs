@@ -39,7 +39,6 @@ fn client(endpoint: &Arc<HomeEndpoint>, role: CallerRole) -> GrpcHome { GrpcHome
 
 fn grant_ask(shard: u32) -> GrantAsk {
     GrantAsk {
-        adopt_place: None,
         vector_seen: 0,
         shard: ShardId(shard), epoch: 9, home_epoch: WriterEpoch(1), globals_through: Version(0), applied_through: Version(0),
         asks: vec![Ask {
@@ -50,11 +49,18 @@ fn grant_ask(shard: u32) -> GrantAsk {
 }
 
 #[test]
-fn an_adoption_grant_names_the_closing_place_and_plain_grants_omit_it() {
-    let ask = grant_ask(3);
-    assert_eq!(codec::grant_ask(&ask).adopt_place, None);
-    let adoption = GrantAsk { adopt_place: Some(Version(81)), ..ask };
-    assert_eq!(codec::grant_ask_from(&codec::grant_ask(&adoption)).unwrap(), adoption);
+fn the_retired_grant_ask_tag_refuses_both_grant_requests() {
+    use prost::Message;
+    use rtdb_wire::shard::v1 as pb;
+
+    let old = [0x12, 0x02, 0x68, 0x51];
+    assert!(pb::GrantRequest::decode(old.as_slice()).is_ok());
+    assert!(pb::GrantBatchRequest::decode(old.as_slice()).is_ok());
+    assert_eq!(codec::decode_grant_request::<pb::GrantRequest>(&old).unwrap_err().code(), tonic::Code::InvalidArgument);
+    assert_eq!(codec::decode_grant_request::<pb::GrantBatchRequest>(&old).unwrap_err().code(), tonic::Code::InvalidArgument);
+
+    let request = pb::GrantRequest { ask: Some(codec::grant_ask(&grant_ask(3))), ..Default::default() };
+    assert_eq!(codec::decode_grant_request::<pb::GrantRequest>(&request.encode_to_vec()).unwrap(), request);
 }
 
 #[test]

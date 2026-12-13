@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use rtdb_value::{coord::{Lsn, Version}, error::Anomaly, object::ObjectRef, timestamp::Timestamp};
+use rtdb_value::{coord::Version, error::Anomaly, timestamp::Timestamp};
 use uuid::Uuid;
 
 /// X8 bounds a coordinator's wait for participant answers.
@@ -196,16 +196,6 @@ pub enum AdoptedTail {
     Lost,
 }
 
-/// The exact share of one durably flushed giver used by a closing Place and its Adopted.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FlushedGiver {
-    pub shard: ShardId,
-    pub places: Vec<PlaceRange>,
-    pub root: ObjectRef,
-    pub frontier: Version,
-    pub through: Lsn,
-}
-
 /// What a participant's copy of the decision at `v` holds (SHARD-v2 §4 X4).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CopyKind {
@@ -353,8 +343,6 @@ pub enum ShardRecord {
     /// `Place` over the same ranges at `epoch + 1` that names the successor's node. `None` for a shard that runs in
     /// home's process (it has no node of its own) and at N = 1, where no `Place` is written.
     Place { places: Vec<PlaceRange>, shard: ShardId, epoch: u64, seat: Option<String> },
-    /// A closing Place into a live owner, backed by the flushed predecessor shares.
-    FlushedPlace { places: Vec<PlaceRange>, shard: ShardId, epoch: u64, givers: Vec<FlushedGiver> },
     /// The receiving shard takes over `from`'s unflushed tail for the places the `Place` at version `place` moved, and
     /// `root`, the top-page digest of `from`'s catalog root, on a merge. Idempotent, keyed by `place`.
     Adopted {
@@ -362,8 +350,6 @@ pub enum ShardRecord {
         /// R123: a merge's final giver register from its installed end, absent for an unenrolled giver.
         giver_cover: Option<rtdb_value::schema::Framed>,
     },
-    /// One by-reference adoption of every share named by the closing Place, without a replay tail.
-    AdoptedRoots { place: u64, givers: Vec<FlushedGiver> },
     /// Stage 2: home is about to create `shard`'s own database `database`. The first `Prepare` of a database is its first
     /// split's: from it on every write and stage registers the units it lands (SHARD-v2 §5.1 K3), for good, and home's
     /// registration scan runs before the first `Place` appends.
@@ -445,8 +431,8 @@ impl ShardRecord {
             Self::Xact { .. } => "Xact",
             Self::Held { .. } => "Held",
             Self::Copy { .. } => "Copy",
-            Self::Place { .. } | Self::FlushedPlace { .. } => "Place",
-            Self::Adopted { .. } | Self::AdoptedRoots { .. } => "Adopted",
+            Self::Place { .. } => "Place",
+            Self::Adopted { .. } => "Adopted",
             Self::Prepare { .. } => "Prepare",
             Self::Stream { .. } => "Stream",
             Self::Mark { .. } => "Mark",
@@ -469,10 +455,10 @@ impl ShardRecord {
     /// adopted tail belong to the stream that appends them.
     pub fn scope(&self) -> RecordScope {
         match self {
-            Self::Place { .. } | Self::FlushedPlace { .. } | Self::Prepare { .. } | Self::Stream { .. } | Self::Mark { .. } | Self::Adoption { .. } | Self::Reservation { .. }
+            Self::Place { .. } | Self::Prepare { .. } | Self::Stream { .. } | Self::Mark { .. } | Self::Adoption { .. } | Self::Reservation { .. }
             | Self::Lease { .. } | Self::ScopedGrant { .. } | Self::ShardLossDeclared { .. } | Self::ShardSuccession { .. } | Self::OwnerSegment { .. } | Self::FenceIntent { .. } | Self::ScanCovered { .. } => RecordScope::Global,
             Self::CutoverChecked { .. } | Self::LossBatch { .. } | Self::LossOwnerDecided { .. } => RecordScope::Global,
-            Self::Xact { .. } | Self::Held { .. } | Self::Copy { .. } | Self::Adopted { .. } | Self::AdoptedRoots { .. } => RecordScope::Stream,
+            Self::Xact { .. } | Self::Held { .. } | Self::Copy { .. } | Self::Adopted { .. } => RecordScope::Stream,
         }
     }
 

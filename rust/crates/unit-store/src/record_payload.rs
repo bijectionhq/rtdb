@@ -125,7 +125,6 @@ mod tests {
     fn timed_opening(payload: &RecordPayload, time: i64, coordinates: FrameCoordinates) -> FrameOpening {
         FrameOpening {
             header: FrameHeader::Continuing(ContinuingHeader { segment: logkeeper_contract::SegmentId(0), idle_rounds: Vec::new(),
-                tenancy: None,
                 time: ContinuingTime::Committed(Timestamp(time)), coordinates, digest: payload.digest(), placed: false, commitment: None,
             }),
             record_leaf: payload.leaf(),
@@ -136,7 +135,7 @@ mod tests {
         let point = ForkPoint { cut, filter: Some(payload.fork_filter_digest(filter).unwrap().into()) };
         let birth = Birth::Forked(ForkedBirth::new(child, ForkOrigin::Branch { from: point }).unwrap());
         FrameOpening {
-            header: FrameHeader::Genesis { segment: logkeeper_contract::SegmentId(0), tenancy: None, birth, coordinates: FrameCoordinates::default(), digest: payload.digest() },
+            header: FrameHeader::Genesis { segment: logkeeper_contract::SegmentId(0), birth, coordinates: FrameCoordinates::default(), digest: payload.digest() },
             record_leaf: payload.leaf(),
         }
     }
@@ -314,7 +313,6 @@ mod tests {
         let restored = payload.restored_opening(fields).unwrap();
         let frame_opening = FrameOpening {
             header: FrameHeader::Continuing(ContinuingHeader { segment: logkeeper_contract::SegmentId(0), idle_rounds: Vec::new(),
-                tenancy: None,
                 time: ContinuingTime::Untimed,
                 coordinates: FrameCoordinates::default(),
                 digest: payload.digest(),

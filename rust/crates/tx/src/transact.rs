@@ -133,8 +133,6 @@ pub struct AdapterSubmission {
     pub submit: rtdb_typed::submit::Submit,
     pub(crate) edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
     pub(crate) fences: FencePremises,
-    pub(crate) tenancy_claims: Vec<rtdb_typed::tenancy::TenancyClaim>,
-    pub(crate) tenancy_predecessor: Option<(HeadState, Basis)>,
     /// Ordered enrollment evidence supplied by an owner of a placed database.
     pub(crate) fence_gate: Option<FenceGate>,
     pub(crate) fence_admission: Option<FenceAdmission>,
@@ -443,30 +441,6 @@ impl GuardedWrite {
         Ok(self)
     }
 
-    pub fn with_tenancy_claims(mut self, claims: Vec<rtdb_typed::tenancy::TenancyClaim>) -> Result<Self> {
-        self.adapter.as_mut().ok_or_else(invalid_record)?.tenancy_claims = claims;
-        Ok(self)
-    }
-
-    pub fn has_tenancy_claims(&self) -> bool {
-        self.adapter.as_ref().is_some_and(|adapter| !adapter.tenancy_claims.is_empty())
-    }
-
-    pub fn seats_tenancy(&self) -> bool {
-        self.adapter_submit().is_some_and(|(_, submit)| submit.tenancy_edits().next().is_some())
-    }
-
-    pub fn reads_tenancy(&self, head: &HeadState) -> bool {
-        self.adapter.as_ref().is_some_and(|adapter| !adapter.tenancy_claims.is_empty()
-            || adapter.submit.rows().into_iter().any(|(table, _)| head.snapshot().tenancy_namespace(&table.table_ref()).is_some()))
-    }
-
-    /// The complete ordered tenancy edition at Home for a coordinator that owns a partial edition.
-    pub fn with_tenancy_predecessor(mut self, head: HeadState, before: Basis) -> Result<Self> {
-        self.adapter.as_mut().ok_or_else(invalid_record)?.tenancy_predecessor = Some((head, before));
-        Ok(self)
-    }
-
     pub fn with_fence_gate(mut self, gate: FenceGate) -> Result<Self> {
         self.adapter.as_mut().ok_or_else(invalid_record)?.fence_gate = Some(gate);
         Ok(self)
@@ -503,7 +477,6 @@ impl GuardedWrite {
                 adapter.fences.expected_incarnation = Some(expected);
             }
             adapter.fences.claims.extend_from_slice(part.fence_claims());
-            adapter.tenancy_claims.extend_from_slice(part.tenancy_claims());
         }
         Ok(self)
     }
@@ -671,7 +644,7 @@ impl GuardedWrite {
             requires: Vec::new(),
             adapter: Some(AdapterSubmission {
                 principal, span: None, submit, edep_cover: None, work: None, publication_manifest, publication_intent, publication_settlement: None,
-                fences: FencePremises::default(), tenancy_claims: Vec::new(), tenancy_predecessor: None, fence_gate: None, fence_admission: None, fence_read_count: None,
+                fences: FencePremises::default(), fence_gate: None, fence_admission: None, fence_read_count: None,
                 publication_live_until: None, owner_settlements: None,
                 staged_unchanged: Default::default(), staged_absent: Default::default(), visibility,
                 guard_opening: None, witnesses: Default::default(), answers: Default::default(), owner_judgments: Default::default(), owner_indexed_guards: Default::default(), owner_kept: None,
@@ -955,15 +928,6 @@ impl GuardedWrite {
 
     pub fn canonical_request(&self) -> Result<CanonicalRequest> {
         let payload = crate::family::request::guarded_write(self).encode_to_vec();
-        let payload = match self.adapter.as_ref() {
-            Some(adapter) => {
-                let submit = &adapter.submit;
-                let payload = crate::typed::sliced::qualify(submit.all_ops(), payload);
-                let fallback = submit.alternative.as_ref().map_or(&[][..], |arm| arm.on_false.as_slice());
-                crate::typed::tenancy::seat_bytes(&submit.ops, fallback, payload)
-            }
-            None => payload,
-        };
         let payload = cover_payload(payload, self.adapter.as_ref().and_then(|submission| submission.edep_cover.as_ref()))?;
         Ok(CanonicalRequest(match self.anchor {
             Place::Home => payload,
@@ -976,20 +940,13 @@ impl GuardedWrite {
     pub fn decode_canonical_request(bytes: &[u8]) -> Result<Self> {
         let (anchor, payload) = split_anchor(bytes);
         let (cover, payload) = split_cover(payload)?;
-        let (seats, payload) = crate::typed::tenancy::open_seats(payload).ok_or_else(invalid_record)?;
-        let (sliced, payload) = crate::typed::sliced::open(payload).ok_or_else(invalid_record)?;
+        if payload.first() == Some(&0) { return Err(invalid_record()); }
         let mut request = crate::family::proto::GuardedWrite::decode(payload)
             .map_err(|error| Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, error.to_string()))
             .and_then(|message| crate::family::request::guarded_write_of(message).map_err(|error| {
                 Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, error.message.unwrap_or_default())
             }))?;
         request.anchor = anchor;
-        if let Some(adapter) = &mut request.adapter {
-            let submit = &mut adapter.submit;
-            seats.restore(&mut submit.ops, submit.alternative.as_mut().map(|arm| &mut arm.on_false)).ok_or_else(invalid_record)?;
-            let ops = submit.ops.iter_mut().chain(submit.alternative.iter_mut().flat_map(|branch| &mut branch.on_false));
-            crate::typed::sliced::restore(ops, sliced).ok_or_else(invalid_record)?;
-        }
         if cover.is_some() {
             request = request.with_edep_cover(cover)?;
         }
@@ -1068,8 +1025,8 @@ impl CanonicalRequest {
 
     fn payload(&self) -> Result<&[u8]> {
         let payload = split_cover(split_anchor(&self.0).1)?.1;
-        let (_, payload) = crate::typed::tenancy::open_seats(payload).ok_or_else(invalid_record)?;
-        crate::typed::sliced::open(payload).map(|(_, payload)| payload).ok_or_else(invalid_record)
+        if payload.first() == Some(&0) { return Err(invalid_record()); }
+        Ok(payload)
     }
     fn edep_cover(&self) -> Result<Option<rtdb_history::edep::EdepCoverStamp>> {
         Ok(split_cover(split_anchor(&self.0).1)?.0)
@@ -1532,16 +1489,7 @@ impl ResolvedTransact {
                 Effect::Put { table, cells, .. } => {
                     let id = cells.get("_id")
                         .ok_or_else(|| Anomaly::from_code(crate::errors::TRANSACTION_ROW, "A put has no _id"))?.owned_entity_id()?;
-                    let class = class(table);
-                    if let Some(namespace) = self.metadata.definition_namespace(table)
-                        .or_else(|| head.meta.index().tenancy_namespace(table, head.cut().basis))
-                    {
-                        let EntityId::Binary(key) = &id else { return Err(invalid_record()); };
-                        let (iid, _) = crate::typed::placer::sliced_address(keys, &class, namespace, table, key)?;
-                        owns.cell(RowCell::At(iid.cell()))
-                    } else {
-                        owns.cell(row_cell(keys, table, &class, &id, Some(cells))?)
-                    }
+                    owns.cell(row_cell(keys, table, &class(table), &id, Some(cells))?)
                 }
                 Effect::Delete { table, id, .. } | Effect::Erase { table, id } => {
                     owns.cell(row_cell(keys, table, &class(table), id, None)?)
@@ -1687,12 +1635,6 @@ impl ResolvedTransact {
         if self.metadata.owner_counter_edit().is_some_and(|edit| edit.tenure.owner != owner.0) {
             self.metadata.set_owner_counter_edit(None);
         }
-        self
-    }
-
-    /// Installs the decided tenancy projection of this owner's share.
-    pub fn with_owner_tenancy(mut self, edits: Option<rtdb_fold_persisted::history::TenancyEdits>) -> Self {
-        self.metadata.set_tenancy_edits(edits);
         self
     }
 

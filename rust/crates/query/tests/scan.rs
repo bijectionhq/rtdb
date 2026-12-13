@@ -46,7 +46,7 @@ fn record_fixture_batch(write: &mut TransactionBuffer<Snapshot>, at: u64, micros
     use rtdb_format::event::{StoredEvent, StoredOperation};
 
     write.append(batches_table(), StoredEvent {
-        position: None, origin: None, key_check: None, entity_key: None, iid: batch_iid(at),
+        position: None, origin: None, entity_key: None, iid: batch_iid(at),
         system_from: Timestamp(micros), commit_position: 0, valid_time: Interval::ALL,
         operation: StoredOperation::Put(StructFields::from([(BATCH_T.into(), timestamp(micros))])),
         recency: None,

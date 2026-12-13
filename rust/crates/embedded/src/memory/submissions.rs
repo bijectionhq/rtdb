@@ -125,7 +125,7 @@ impl MemoryDatabase {
         &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp,
         turn: Option<u64>, standing: &Standing, cover: Option<&EdepCoverStamp>,
     ) -> Result<OrderedDecision, Refusal> {
-        if let Some(mutation) = request.all_ops().position(|op| matches!(op, Mutation::Fence(_) | Mutation::SetTenancy(_) | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_))
+        if let Some(mutation) = request.all_ops().position(|op| matches!(op, Mutation::Fence(_) | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_))
             || matches!(op, Mutation::SetGlobal { .. }) && *visibility.read_scope() != ReaderScope::Unrestricted) {
             return Err(Refusal::InvalidMutation { mutation });
         }

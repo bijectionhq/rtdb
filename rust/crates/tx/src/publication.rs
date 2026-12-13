@@ -96,7 +96,6 @@ pub struct Part {
     pub(crate) condition: Option<Condition>,
     pub(crate) on_false: Vec<Mutation>,
     fence_claims: Vec<rtdb_typed::fence::FenceClaim>,
-    tenancy_claims: Vec<rtdb_typed::tenancy::TenancyClaim>,
     expected_incarnation: Option<FenceIncarnation>,
     reader_scope_token: Option<ReaderScopeToken>,
     standing: rtdb_typed::reservation::Standing,
@@ -120,22 +119,6 @@ pub enum PartError {
     MissingCondition,
     MissingIncarnation,
     CellMismatch,
-}
-
-/// The tenancy premises of a Stage until its custodian installs the part.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct StageTenancy {
-    claims: Vec<rtdb_typed::tenancy::TenancyClaim>,
-    rows: Vec<(TableRef, Vec<u8>)>,
-}
-
-impl StageTenancy {
-    pub fn judge(
-        &self, head: &rtdb_fold_persisted::head::HeadState, before: rtdb_value::coord::Cut,
-    ) -> rtdb_value::error::Result<()> {
-        head.judge_tenancy_claims_at(before, &self.claims, self.rows.iter().map(|(table, key)| (table, key.as_slice())))
-            .map_err(crate::typed::tenancy::claim_refusal)
-    }
 }
 
 /// Protected staged rows grouped by unit and exact writing cell.
@@ -181,7 +164,7 @@ impl Part {
         for guard in &mut guards { guard.resolve_literal_union(); }
         for op in primary.iter_mut().chain(&mut on_false) { op.resolve_observation(); }
         if let Some(condition) = &mut condition { condition.resolve_literal_unions(); }
-        Ok(Self { guards, primary, condition, on_false, fence_claims: Vec::new(), tenancy_claims: Vec::new(), expected_incarnation: None, reader_scope_token: None, standing: Default::default(), stage_lease: None })
+        Ok(Self { guards, primary, condition, on_false, fence_claims: Vec::new(), expected_incarnation: None, reader_scope_token: None, standing: Default::default(), stage_lease: None })
     }
 
     pub fn with_fence_claims(mut self, claims: Vec<rtdb_typed::fence::FenceClaim>) -> Self {
@@ -191,24 +174,6 @@ impl Part {
 
     pub fn fence_claims(&self) -> &[rtdb_typed::fence::FenceClaim] {
         &self.fence_claims
-    }
-
-    pub fn with_tenancy_claims(mut self, claims: Vec<rtdb_typed::tenancy::TenancyClaim>) -> Self {
-        self.tenancy_claims = claims;
-        self
-    }
-
-    pub fn tenancy_claims(&self) -> &[rtdb_typed::tenancy::TenancyClaim] { &self.tenancy_claims }
-
-    /// Claims are common to the part. Stage checks all of its potential writes.
-    pub fn tenancy_stage(&self, snapshot: &Snapshot) -> Option<StageTenancy> {
-        let rows: Vec<_> = rtdb_typed::submit::row_addresses(self.ops(), self.condition_adds()).into_iter()
-            .map(|(table, key)| (table.table_ref(), key))
-            .collect();
-        if self.tenancy_claims.is_empty() && rows.iter().all(|(table, _)| snapshot.tenancy_namespace(table).is_none()) {
-            return None;
-        }
-        Some(StageTenancy { claims: self.tenancy_claims.clone(), rows })
     }
 
     pub fn with_expected_incarnation(mut self, incarnation: Option<FenceIncarnation>) -> Result<Self, PartError> {
@@ -263,24 +228,15 @@ impl Part {
     /// The canonical typed payload for durable part storage. Its enclosing stage record binds the publication and name.
     pub fn encode(&self) -> Vec<u8> {
         use prost::Message as _;
-        let payload = crate::family::typed::publication_part(self).encode_to_vec();
-        let payload = crate::typed::sliced::qualify(self.primary.iter().chain(&self.on_false), payload);
-        let payload = crate::typed::tenancy::seat_bytes(&self.primary, &self.on_false, payload);
-        crate::typed::tenancy::stage_bytes(&self.tenancy_claims, payload)
+        crate::family::typed::publication_part(self).encode_to_vec()
     }
 
     /// Open a durable part's exact canonical bytes.
     pub fn decode(bytes: &[u8]) -> Result<Self, PartError> {
         use prost::Message as _;
-        let (claims, payload) = crate::typed::tenancy::open_stage(bytes).ok_or(PartError::InvalidEncoding)?;
-        let (seats, payload) = crate::typed::tenancy::open_seats(payload).ok_or(PartError::InvalidEncoding)?;
-        let (sliced, payload) = crate::typed::sliced::open(payload).ok_or(PartError::InvalidEncoding)?;
-        let encoded = crate::family::proto::PublicationPart::decode(payload).map_err(|_| PartError::InvalidEncoding)?;
-        let mut part = crate::family::typed::publication_part_of(encoded)?;
-        seats.restore(&mut part.primary, Some(&mut part.on_false)).ok_or(PartError::InvalidEncoding)?;
-        crate::typed::sliced::restore(part.primary.iter_mut().chain(&mut part.on_false), sliced)
-            .ok_or(PartError::InvalidEncoding)?;
-        part.tenancy_claims = claims;
+        if bytes.first() == Some(&0) { return Err(PartError::InvalidEncoding); }
+        let encoded = crate::family::proto::PublicationPart::decode(bytes).map_err(|_| PartError::InvalidEncoding)?;
+        let part = crate::family::typed::publication_part_of(encoded)?;
         if part.encode() != bytes { return Err(PartError::InvalidEncoding); }
         Ok(part)
     }
@@ -366,8 +322,7 @@ impl Part {
             let table = table.table_ref();
             let key = rtdb_value::place::row_key(name, id);
             let class = stage_class(snapshot, scope, &table, &placed);
-            let cell = crate::typed::placer::cell_for_key(keys, class, snapshot.tenancy_namespace(&table), &table, &key)
-                .map_err(|_| PartError::InvalidEncoding)?;
+            let cell = crate::typed::placer::cell_for_key(keys, class, &table, &key);
             for unit in attached { units.entry(unit.clone()).or_default().insert(cell); }
             Ok(())
         };
@@ -411,15 +366,14 @@ impl Part {
         let ops: Vec<_> = ops.into_iter().collect();
         if scope != PartCell::HOME && ops.iter().any(|op| matches!(op,
             Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. }
-            | Mutation::DropTable { .. } | Mutation::Erase(_) | Mutation::SetGlobal { .. } | Mutation::SetTenancy(_))) {
+            | Mutation::DropTable { .. } | Mutation::Erase(_) | Mutation::SetGlobal { .. })) {
             return Err(PartError::CellMismatch);
         }
         let keys = snapshot.lineage_keys();
         for (table, key) in rtdb_typed::submit::row_addresses(ops, adds) {
             let table = table.table_ref();
             rtdb_value::place::split_key(&key).ok_or(PartError::InvalidEncoding)?;
-            let cell = crate::typed::placer::cell_for_key(keys, class(&table), snapshot.tenancy_namespace(&table), &table, &key)
-                .map_err(|_| PartError::InvalidEncoding)?;
+            let cell = crate::typed::placer::cell_for_key(keys, class(&table), &table, &key);
             if !scope.contains(cell) {
                 return Err(PartError::CellMismatch);
             }

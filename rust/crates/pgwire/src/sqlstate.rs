@@ -28,7 +28,6 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             | IncorrectKind::UnknownBasis
             | IncorrectKind::InvalidReservationDescriptor
             | IncorrectKind::UnitIdTooShort
-            | IncorrectKind::SliceCoordinateMalformed | IncorrectKind::TenancyClaimOutside
             | IncorrectKind::MemberIpv4
             | IncorrectKind::EdepFloorUnwitnessed
             | IncorrectKind::InvalidPredicate
@@ -88,15 +87,15 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             | ConflictKind::KeyConflict => SqlState("40001"),
             ConflictKind::AssertFailed => SqlState("P0004"),
             ConflictKind::GenerationEnded => SqlState("40001"),
-            ConflictKind::Duplicate | ConflictKind::IidCollision => SqlState("23505"),
+            ConflictKind::Duplicate => SqlState("23505"),
             ConflictKind::CapacityExceeded | ConflictKind::GenerationBelowFloor => SqlState("23514"),
             ConflictKind::ReservationStockExhausted(_) => SqlState("53400"),
             ConflictKind::PreparedQueryOutOfDate => SqlState("0A000"),
             ConflictKind::FusionImageConflict => SqlState("22023"),
             ConflictKind::FenceValueChanged | ConflictKind::FencesUnconfirmed
             | ConflictKind::IncarnationChanged | ConflictKind::FenceLineageSuperseded
-            | ConflictKind::GlobalChanged | ConflictKind::TenancyCut
-            | ConflictKind::TenancyTenure | ConflictKind::TenancyUnseated | ConflictKind::TenancyClaimMissing | ConflictKind::ReactionFiringNotPending => SqlState("55000"),
+            | ConflictKind::GlobalChanged
+            | ConflictKind::ReactionFiringNotPending => SqlState("55000"),
             ConflictKind::Conflict
             | ConflictKind::Suspended
             | ConflictKind::HeadMoved

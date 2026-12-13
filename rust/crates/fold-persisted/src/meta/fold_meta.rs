@@ -174,8 +174,6 @@ pub(crate) struct Defined {
     /// `None` only for a definition folded before definitions carried their time.
     pub(crate) system_time: Option<Timestamp>,
     pub(crate) definition: BranchTable,
-    /// Written only in the lazy sliced definitions companion.
-    pub(crate) tenancy_namespace: Option<rtdb_typed::fence::FenceNamespace>,
     /// What the evicted definitions before this one contributed to the runs that reach back through them; set only on
     /// the oldest retained definition.
     pub(crate) carried: Carried,
@@ -233,9 +231,9 @@ enum DefinedWire {
 impl From<DefinedWire> for Defined {
     fn from(wire: DefinedWire) -> Self {
         match wire {
-            DefinedWire::Carrying(basis, definition, time, carried) => Self { basis, system_time: Some(time), definition, tenancy_namespace: None, carried },
-            DefinedWire::Timed(basis, definition, time) => Self { basis, system_time: Some(time), definition, tenancy_namespace: None, carried: Carried::default() },
-            DefinedWire::Untimed(basis, definition) => Self { basis, system_time: None, definition, tenancy_namespace: None, carried: Carried::default() },
+            DefinedWire::Carrying(basis, definition, time, carried) => Self { basis, system_time: Some(time), definition, carried },
+            DefinedWire::Timed(basis, definition, time) => Self { basis, system_time: Some(time), definition, carried: Carried::default() },
+            DefinedWire::Untimed(basis, definition) => Self { basis, system_time: None, definition, carried: Carried::default() },
         }
     }
 }
@@ -257,7 +255,6 @@ pub struct HeadLimits {
     pub definitions_per_table: usize,
     pub scoped_holds: usize,
     pub pins: usize,
-    pub tenancy_spans_per_place: usize,
 }
 
 impl Default for HeadLimits {
@@ -265,7 +262,6 @@ impl Default for HeadLimits {
         Self {
             tables: 16_384, definitions_per_table: 256, scoped_holds: 256,
             pins: rtdb_history::history_pin::DEFAULT_PIN_LIMIT,
-            tenancy_spans_per_place: rtdb_typed::tenancy::DEFAULT_MAX_TENANCY_SPANS_PER_PLACE,
         }
     }
 }
@@ -471,17 +467,13 @@ impl DbHead {
         Ok(next)
     }
 
-    /// Folds one entry's definitions with their optional sliced placement qualifiers.
+    /// Folds one entry's table definitions.
     pub fn with_table_definitions(
-        &self, defines: &[(TableRef, BranchTable)], sliced: Option<&crate::history::SlicedDefinitions>, floor: Timestamp,
+        &self, defines: &[(TableRef, BranchTable)], floor: Timestamp,
     ) -> Result<Self> {
-        if let Some(sliced) = sliced {
-            sliced.validate_count(defines.len())?;
-            self.index.require_sliced_definition_schemas()?;
-        }
         let mut next = self.clone();
-        for (ordinal, (table, definition)) in defines.iter().enumerate() {
-            next.index_mut().fold_table_definition(ordinal, table.clone(), definition.clone(), sliced, floor)?;
+        for (table, definition) in defines {
+            next.index_mut().fold_table_definition(table.clone(), definition.clone(), floor)?;
             next.require_limits()?;
         }
         Ok(next)
@@ -852,7 +844,7 @@ mod tests {
     fn a_definition_keeps_its_time_through_the_root_encoding_and_an_untimed_one_still_decodes() {
         let defined = Defined {
             basis: Basis::new([1; 16], 2), system_time: Some(Timestamp(300)), definition: BranchTable::default(),
-            tenancy_namespace: None, carried: Carried::default(),
+            carried: Carried::default(),
         };
         let mut bytes = Vec::new();
         ciborium::into_writer(&defined, &mut bytes).unwrap();

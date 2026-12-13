@@ -95,7 +95,6 @@ pub fn hash_range_owner_scopes(
         table: Some(table.clone()),
         cells: Some(proto::CellWindow { start: cells.start, end: cells.end }),
         owner_hint: Some(owner),
-        tenancy: None,
     }).collect())
 }
 
@@ -107,7 +106,7 @@ mod tests {
         Verified {
             database: [1; 16], version, placed_from: 1, incarnation_lsn: Default::default(), undone: Vec::new(),
             feed_after, rows: vec![row], boundary,
-            w: 13, home_epoch: 4, judge_time: None, owners: vec![row.shard], owner_windows: Vec::new(), owner_leaves: Vec::new(), owner_page: None, tenancy: Vec::new(),
+            w: 13, home_epoch: 4, judge_time: None, owners: vec![row.shard], owner_windows: Vec::new(), owner_leaves: Vec::new(), owner_page: None,
         }
     }
 
@@ -126,11 +125,11 @@ mod tests {
         assert_eq!(scopes, [
             proto::OwnerScope {
                 table: Some(table.clone()), cells: Some(proto::CellWindow { start: last_place + 8, end: Some(last_place + 20) }),
-                owner_hint: Some(0), tenancy: None,
+                owner_hint: Some(0),
             },
             proto::OwnerScope {
                 table: Some(table.clone()), cells: Some(proto::CellWindow { start: last_place + 20, end: None }),
-                owner_hint: Some(2), tenancy: None,
+                owner_hint: Some(2),
             },
         ]);
         assert_eq!(hash_range_owner_scopes(&cut, &table, u32::MAX, KeyHashRange::new(6, 8).unwrap()).unwrap_err().code,

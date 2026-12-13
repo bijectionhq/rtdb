@@ -3746,7 +3746,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### Custody tenancy coordinate and prefix primitives
 
-- status: todo
+- status: GONE BY DESIGN (Bijection audit-16 stage 2 / C9, RTDB owner delegation 2026-12-12)
 - files: `rust/crates/{value/src/place.rs,keys/src/lineage.rs}`
 - obligation: Sliced member decoding preserves the ordering of every dyadic prefix through depth 32. The preimage framing and domain of sliced families differ from the unsliced place input.
 - maps-to: Custody tenancy rev 3 §A.1 SL1 and SL2, R57 §1, `spec/shard.allium`.
@@ -3788,7 +3788,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### Sliced definition qualifiers and ordinary descriptor identity
 
-- status: todo
+- status: GONE BY DESIGN (Bijection audit-16 stage 2 / C9, RTDB owner delegation 2026-12-12)
 - files: `rust/crates/fold-persisted/src/history/{sliced,definitions}.rs`, `rust/crates/fold-persisted/src/history.rs`, `verification/rtdb/shells/{sliced-places,placed-only-descriptors-frozen}.json`.
 - obligation: A sliced declaration qualifier applies only to its companion definition and follows that definition through a snapshot, rewind and fork cap. The extra families are lazy, preserving ordinary open admission and transaction framing.
 - maps-to: custody tenancy §R4.1, PO-1 and PO-2.
@@ -3802,7 +3802,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
   Every frame of a never-placed database is free of placed-only sections and their admissions.
 - maps-to: Placed-only encoding PO-1, NOTE-final §9, `spec/shard.allium`, the existing N=1 frame golden.
 - mutation-controls: Add a field to the existing Anchor effect descriptor, add a fixed owner section to transaction metadata, or move a placed-only family to the open inventory.
-- shell classifications: MOVED — `tenancy-descriptors-frozen` is shared as `placed-only-descriptors-frozen`, including its three existing mutants. LOST — none.
+- PO-1 remains bound by `placed-only-descriptors-frozen`, including the ordinary open admissions and TxBatch import closure.
 
 ## R87 §2.13-C.1 HC3′ and the park covering Mark
 
@@ -3815,7 +3815,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### Sliced definition birth admission
 
-- status: todo
+- status: GONE BY DESIGN (Bijection audit-16 stage 2 / C9, RTDB owner delegation 2026-12-12)
 - files: `rust/crates/{writer/src/multi/writer.rs,tx/src/{log_entry,replay}.rs,fold-persisted/src/history.rs}`.
 - obligation: A child retaining a sliced definition repeats exactly those lazy admissions alongside its authenticated genesis, before the first transaction. A fork that cuts before the definition and a database born without one keep the ordinary genesis bytes.
 - maps-to: custody tenancy §R4.3(c), PO-3, and SHARD-v2 R60 P1 §4.
@@ -3894,7 +3894,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## Custody tenancy SP7′, R79 verifier steps 3′ and 5′
 
-- status: todo
+- status: GONE BY DESIGN (Bijection audit-16 stage 2 / C9, RTDB owner delegation 2026-12-12)
 - files: `rust/crates/history/src/{mark_fold,certificate}.rs`, `rust/crates/adapter-api/src/evidence/certificate.rs`, `spec/shard.allium`.
 - obligation: Prove that a consecutive authenticated tenancy run establishes the occupied and vacant cells in a selection, that clipping and placement yield the owner epochs, and that crossing a tenancy trail entry preserves every selected cell when its changed hull is disjoint.
 - maps-to: NOTE-rev3 §A.4, §A.7 and §R4.3(e), R79 steps 3′ and 5′.
@@ -3942,7 +3942,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## Custody tenancy SL3, retained keyed event remainder
 
-- status: todo
+- status: GONE BY DESIGN (Bijection audit-16 stage 2 / C9, RTDB owner delegation 2026-12-12)
 - files: `rust/crates/format/src/{batch,event}.rs`, `rust/crates/fold-persisted/src/live/state.rs`, `rust/crates/maintenance/src/merge.rs`.
 - obligation: Preserve the optional fixed-width keyed digest remainder for every retained event through event materialization, erasure masking, flush and compaction.
 - maps-to: NOTE-rev3 §R4.2 and SL3, SHARD-v2 K11.
@@ -3959,7 +3959,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## Custody tenancy ordered predecessor judgement
 
-- status: todo
+- status: GONE BY DESIGN (Bijection audit-16 stage 2 / C9, RTDB owner delegation 2026-12-12)
 - files: `rust/crates/typed/src/tenancy.rs`, `spec/shard.allium`.
 - obligation: Preserve disjoint spans under exact compare-and-replace, check all selected writes under an exact live claim, and require the database incarnation and ordered R84 P1 floor for seating.
 - maps-to: NOTE-rev3 SP1′–SP3, SP5′, SP6′ and SP9″, with review-rev2 §Rev 3 rn1.
@@ -4014,7 +4014,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## Custody tenancy SL3 ordered identity lookup
 
-- status: todo
+- status: GONE BY DESIGN (Bijection audit-16 stage 2 / C9, RTDB owner delegation 2026-12-12)
 - files: `rust/crates/fold-persisted/src/persisted/read_set.rs`, `rust/crates/shard/src/owner/writer/cross.rs`, `spec/shard.allium`.
 - obligation: Route the check to the IID owner at the predecessor and compare the retained digest independently of the visible row operation.
 - maps-to: NOTE-rev3 §A.1 and §R4.2, SL3.
@@ -4022,7 +4022,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## Custody tenancy SL3 through ordered writes and replay
 
-- status: todo
+- status: GONE BY DESIGN (Bijection audit-16 stage 2 / C9, RTDB owner delegation 2026-12-12)
 - files: `rust/crates/tx/src/transact/{candidate,db_writer}.rs`, `rust/crates/tx/src/transact.rs`, `spec/shard.allium`.
 - obligation: Preserve retained sliced IID identity across each selected arm, persisted event replay and shard filtering.
 - maps-to: custody tenancy §R4.2 (SL3), SHARD-v2 R57 and X4.
@@ -4030,7 +4030,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## Custody tenancy step 3′ proof construction
 
-- status: todo
+- status: GONE BY DESIGN (Bijection audit-16 stage 2 / C9, RTDB owner delegation 2026-12-12)
 - files: `rust/crates/fold-persisted/src/history/tenancy.rs`, `rust/crates/shard/src/multi/reads/certificate.rs`, `spec/shard.allium`.
 - obligation: The home register at a retained cut opens exactly under that cut's trail root and the proof run contains both vacancy witnesses where they exist.
 - maps-to: custody tenancy §A.7 step 3′, SP7′ and R79 CR6.
@@ -4038,7 +4038,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## Custody tenancy SP8′ authenticated owner progress
 
-- status: todo
+- status: GONE BY DESIGN (Bijection audit-16 stage 2 / C9, RTDB owner delegation 2026-12-12)
 - files: `rust/crates/adapter-api/src/evidence/certificate.rs`, `rust/crates/history/src/certificate.rs`, `spec/shard.allium`.
 - obligation: An owner page proves one seated span covers every requested cell of its clipped window at the expected owner and epoch. The minimum over all clipped owner windows establishes the complete cut.
 - maps-to: custody tenancy §A.8 (SP8′), R87 §2.13.1 and R79 steps 3′ and 4.
@@ -4046,7 +4046,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## Custody tenancy SP1′ and SP9″ ordered seat authoring
 
-- status: todo
+- status: GONE BY DESIGN (Bijection audit-16 stage 2 / C9, RTDB owner delegation 2026-12-12)
 - files: `rust/crates/fold-persisted/src/history/tenancy.rs`, `rust/crates/typed/src/tenancy.rs`, `spec/shard.allium`.
 - obligation: Preserve the declared namespace and incarnation preconditions, use only the folded R84 P1 stamp, and prove that the authored edit repeats the decided CAS on replay.
 - maps-to: custody tenancy §A.3, P1-only review minor rn1, SP1′ and SP9″.
@@ -4054,7 +4054,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## Custody tenancy lazy sections and retained editions
 
-- status: todo
+- status: GONE BY DESIGN (Bijection audit-16 stage 2 / C9, RTDB owner delegation 2026-12-12)
 - files: `rust/crates/fold-persisted/src/history/{tenancy,fork_child,restore}.rs`, `rust/crates/fold-persisted/src/history.rs`, `rust/crates/tx/src/transact/entry.rs`, `spec/shard.allium`.
 - obligation: Preserve ordered tenancy at a retained cut and carry the selected edition into a new incarnation with its original seating identity. Preserve the legacy transaction record while owner shares and birth admission carry the lazy families.
 - maps-to: NOTE-rev3 §R4.1, §R4.3(c), SP6′, PO-1–PO-3.
@@ -4310,7 +4310,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## Custody tenancy trail publication
 
-- status: todo
+- status: GONE BY DESIGN (Bijection audit-16 stage 2 / C9, RTDB owner delegation 2026-12-12)
 - files: `rust/crates/fold-persisted/src/history/{tenancy.rs,restore.rs,shard_placement/mark_fold.rs}`, `rust/crates/tx/src/transact/entry.rs`, `spec/shard.allium`.
 - obligation: The first Place commits the previously folded tenancy, each placed home copy commits the new edition at its commit version, and a restore commits the edition at the restored cut.
   A subsequent roster entry carries the root even when the edition is vacant.
@@ -4319,7 +4319,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## Custody tenancy owner-page certificates
 
-- status: todo
+- status: GONE BY DESIGN (Bijection audit-16 stage 2 / C9, RTDB owner delegation 2026-12-12)
 - files: `rust/crates/{history,adapter-api}/src`, `rust/crates/shard/src/multi/reads/certificate.rs`, `spec/shard.allium`.
 - obligation: Each certified page covers exactly the clipped owner window of the requested seated tenancy.
   The page opens a consecutive trail run and stops before any intersecting edit or ownership change.
@@ -4328,7 +4328,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## Custody tenancy in Home recovery
 
-- status: todo
+- status: GONE BY DESIGN (Bijection audit-16 stage 2 / C9, RTDB owner delegation 2026-12-12)
 - files: `rust/crates/shard/src/multi/home/{appender.rs,resume.rs}`, `rust/crates/fold-persisted/src/history/tenancy.rs`, `spec/shard.allium`.
 - obligation: Home applies its own admitted tenancy edit at the transaction version in both live appends and recovery.
   An uncertain copy cannot open a Mark until Home resolves the append.
@@ -4337,7 +4337,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## Custody tenancy placement boundaries
 
-- status: todo
+- status: GONE BY DESIGN (Bijection audit-16 stage 2 / C9, RTDB owner delegation 2026-12-12)
 - files: `rust/crates/shard/src/multi/home/drains.rs`, `spec/shard.allium`.
 - obligation: A placement change passes the drain and leaves no changed owner boundary inside the current incarnation's seated spans.
   Vacant ranges can move and co-location can close a pre-existing boundary.
@@ -4346,7 +4346,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## Custody tenancy owner-archive wire
 
-- status: todo
+- status: GONE BY DESIGN (Bijection audit-16 stage 2 / C9, RTDB owner delegation 2026-12-12)
 - files: `rust/crates/{adapter-api,adapter-server,history}/src`, `rust/crates/shard/src/multi/reads/certificate.rs`, `spec/shard.allium`.
 - obligation: A tenancy boundary authenticates the intersecting tenure edit at its version without certifying owner progress.
   An ordinary page's tenure matches the request and its proof.
@@ -4355,11 +4355,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## Custody tenancy CR6′ Mark admission
 
-- status: todo
+- status: GONE BY DESIGN (Bijection audit-16 stage 2 / C9, RTDB owner delegation 2026-12-12)
 - files: `rust/crates/shard/src/multi/home/{control.rs,resume.rs}`, `spec/shard.allium`.
 - obligation: Once Home can grant a tenancy Xact, every Mark at or above its version waits for Home's durable copy.
   Lease and other Control entries remain admissible during that wait.
 - maps-to: NOTE-rev3 §A.3 CR6′, R79 CR6, R87 §2.10.7 HC2.
+- Surviving Mark caps follow R87 X.36 for every holder, including Home.
 - mutation-controls: Admit the Mark on the open copy, forget a sliced declaration on resume, or block the whole Control slot.
 
 ### R105 incremental Mark commitments
@@ -4373,7 +4374,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## Custody tenancy Xact copies
 
-- status: todo
+- status: GONE BY DESIGN (Bijection audit-16 stage 2 / C9, RTDB owner delegation 2026-12-12)
 - files: `rust/crates/shard/src/owner/writer/cross.rs`, `rust/crates/fold-persisted/src/history/tenancy.rs`, `spec/shard.allium`.
 - obligation: The scoped decision closes with Home and every owner of its affected cells at the deciding predecessor.
   Each non-home copy yields exactly the seats meeting its cells, including removing the entirety of a replaced straddling seat.
@@ -4411,7 +4412,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## Custody tenancy identity under a physical prefix collision
 
-- status: todo
+- status: GONE BY DESIGN (Bijection audit-16 stage 2 / C9, RTDB owner delegation 2026-12-12)
 - files: `rust/crates/fold-persisted/src/history/tenancy.rs`, `rust/crates/history/src/{certificate.rs,mark_fold.rs}`, `rust/crates/typed/src/tenancy.rs`.
 - obligation: Two distinct sliced families that map to the same physical cell prefix cannot observe or replace one another's tenancy.
   Their authenticated span evidence must admit the same retile operations as distinct families whose prefixes differ.
@@ -4744,7 +4745,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## Custody tenancy owner routing
 
-- status: todo
+- status: GONE BY DESIGN (Bijection audit-16 stage 2 / C9, RTDB owner delegation 2026-12-12)
 - files: `rust/crates/fold-persisted/src/snapshot/snapshot.rs`, `rust/crates/tx/src/typed/{placer,spread}.rs`, `rust/crates/tx/src/publication.rs`, `spec/shard.allium`.
 - obligation: Submit reach, Stage scope and protected attachments agree with the qualified Place cell at the deciding cut, and explicit guard places use the same family prefix.
 - maps-to: custody tenancy §A.1 SL1, §R5.2 SL2′, SHARD-v2 §4 X1–X2.
@@ -4752,7 +4753,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## Custody tenancy claim and lineage judgement
 
-- status: todo
+- status: GONE BY DESIGN (Bijection audit-16 stage 2 / C9, RTDB owner delegation 2026-12-12)
 - files: `rust/crates/typed/src/{fence/authority,tenancy}.rs`, `rust/crates/fold-persisted/src/history/tenancy.rs`, `spec/shard.allium`.
 - obligation: The exact issued lineage must satisfy both current-cell equality and the ordered stamp floor before CAS, and an owner's claim and write judgement can use only its exact family and predecessor edition.
 - maps-to: custody tenancy §A.3 SP9″, §A.5 SP5′–SP6′, §R5.2 SL2′, R84 D1 and P1.
@@ -4760,15 +4761,16 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### Custody tenancy drain-time flushing
 
-- status: todo
+- status: GONE BY DESIGN (Bijection audit-16 stage 2 / C9, RTDB owner delegation 2026-12-12)
 - files: rust/crates/shard/src/multi/home/drains.rs, rust/crates/shard/src/multi/sharded/colocation.rs, rust/crates/shard/src/multi/writer/adoption.rs, rust/crates/shard/src/multi/remote/seated.rs, spec/shard.allium
 - obligation: The A20-P drain stabilizes every giver prefix before Home selects its durable roots. Exactly one receiver append commits the matched manifest, and restart or re-seat composes it without replaying transactions or changing the receiver's unrelated cells. Prove the by-reference objects remain reachable between flushing, adoption and receiver checkpointing. The receiving register must take every moved family seat and vacancy at the Place without changing its tenure or affecting other families. Show that a checkpoint with the pending Place cannot release fresh reads or deadline holders before its durable adoption.
 - maps-to: custody tenancy §R5.3 SP4″ and §R5.5, SHARD-v2 §1 A20 and §4 X2.
+- R60 P1 and R63 still require ordinary adoption, including the Home-inclusive deadline-holder rule.
 - mutation-controls: authorize a Place before a giver's root covers the drain, emit one Adopted per giver, grant a receiver write before its adoption, or trim the only root protecting a pending handoff, or omit a moved tenancy share.
 
 ## Custody tenancy co-location
 
-- status: todo
+- status: GONE BY DESIGN (Bijection audit-16 stage 2 / C9, RTDB owner delegation 2026-12-12)
 - files: `rust/crates/shard/src/multi/home/{colocation,drains}.rs`, `rust/crates/shard/src/multi/topology/handoff.rs`, `rust/crates/fold-persisted/src/history/{shard_placement,tenancy}.rs`, `spec/shard.allium`.
 - obligation: Maximal strict-overlap components contain every seated span whose interior their hull touches, and their closing Place cannot cut one.
   Under fair drain service, close each straddle within TENANCY_COLOCATE_ROUNDS completed passes while its component and available target remain stable.
@@ -4888,7 +4890,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### Sliced definition lowering
 
-- status: todo
+- status: GONE BY DESIGN (Bijection audit-16 stage 2 / C9, RTDB owner delegation 2026-12-12)
 - files: rust/crates/tx/src/transact/entry.rs, rust/crates/tx/src/transact/adapter_resolve.rs, rust/crates/tx/src/typed/sliced.rs
 - obligation: Durable lowering binds each qualified backing definition to the selected declaration's namespace, with the same ordinal upon replay.
 - maps-to: custody tenancy §R4.1 PO-1 and PO-2, §A.1 SL1
@@ -4905,7 +4907,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### Sliced posting location
 
-- status: todo
+- status: GONE BY DESIGN (Bijection audit-16 stage 2 / C9, RTDB owner delegation 2026-12-12)
 - files: rust/crates/keys/src/lineage.rs, rust/crates/typed/src/seek.rs, rust/crates/tx/src/typed/placer.rs
 - obligation: Every posting of a sliced row takes the row's member cell and derives its own checked identity from its posting key.
 - maps-to: custody tenancy §A.1 SL1 and SL3
@@ -4915,7 +4917,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 - status: todo
 - files: `rust/crates/history/src/certificate.rs`, `rust/crates/shard/src/multi/reads/certificate.rs`, `rust/crates/adapter-api/src/evidence/certificate.rs`.
-- obligation: Specialize the owner-page and pass cut judgments to one Home stream, with its Exact frame furnishing completeness at the cut and authenticating the implicit whole-keyspace tile. The resulting time witness is the signed time of that frame or an earlier timed frame of that Home. This specialization cannot certify a placed frame, a non-Home owner or a tenancy.
+- obligation: Specialize the owner-page and pass cut judgments to one Home stream, with its Exact frame furnishing completeness at the cut and authenticating the implicit whole-keyspace tile. The resulting time witness is the signed time of that frame or an earlier timed frame of that Home. This specialization requires an unplaced frame and the Home owner.
 - maps-to: SHARD-v2 §3 and §9, R79 CR5, R87 C.1 OP1–OP6, `owner-single-log`.
 - mutation-controls: Refuse never-placed, advance beyond the captured Home head, accept a foreign tile, use an unsigned time or omit the pass's Exact opening.
 
@@ -4972,7 +4974,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### Custody tenancy by-reference composition
 
-- status: todo
+- status: GONE BY DESIGN (Bijection audit-16 stage 2 / C9, RTDB owner delegation 2026-12-12)
 - files: rust/crates/fold-persisted/src/catalog/pages/compose.rs, rust/crates/fold-persisted/src/head.rs, spec/shard.allium
 - obligation: Installing a complete disjoint partition of giver shares produces the same files, visible rows, and retained address evidence as reading the corresponding predecessor cells, and a repeated Adopted leaves the result unchanged.
 - maps-to: custody tenancy §R5.5 and R60 P1 §3.
@@ -5007,7 +5009,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### Custody tenancy by-reference adoption records
 
-- status: todo
+- status: GONE BY DESIGN (Bijection audit-16 stage 2 / C9, RTDB owner delegation 2026-12-12)
 - files: rust/crates/format/src/log_record/wire/shard.rs, rust/crates/fold-persisted/src/history/shard_placement.rs, rust/crates/tx/src/replay.rs
 - obligation: A closing Place binds exactly its predecessor owner partitions. A checkpoint keeps the whole manifest pending and replay accepts a by-reference Adopted only for that manifest on its receiver.
 - maps-to: custody tenancy §R5.5; PO-1 and PO-2.
@@ -5116,7 +5118,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### Single-log tenancy root
 
-- status: todo
+- status: GONE BY DESIGN (Bijection audit-16 stage 2 / C9, RTDB owner delegation 2026-12-12)
 - files: rust/crates/history/src/frame_header.rs, rust/crates/history/src/certificate.rs, rust/crates/fold-persisted/src/history/tenancy.rs, rust/crates/tx/src/log_entry.rs, rust/crates/writer/src/record_protection.rs, rust/crates/writer/src/multi/writer/append.rs, rust/crates/writer/src/multi/restore.rs, rust/crates/shard/src/multi/home/appender.rs, rust/crates/shard/src/multi/reads/certificate.rs, rust/crates/database/src/serving/tenancy_read.rs, rust/crates/adapter-api/src/evidence/tenancy.rs.
 - obligation: The unplaced Home frame at every version commits exactly the nonempty family-major tree and marker after its own effect, including on restores and births.
   The cached root equals the latest register edition across edits, rewinds, checkpoint opens and inherited births.
@@ -5124,6 +5126,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
   Step 3′ accepts the same leaves and owner epochs as the placed verifier over the trivial tiling and refuses single-log evidence at or above the known first Place.
   Concatenating ReadTenancy pages at one cut covers the requested coordinate window without skipped or repeated spans, including the proved empty regions.
 - maps-to: Custody tenancy §R6.2 SP7-N1, SP7′, and R79 CR5.
+- R79 CR5 still requires a single-log opening below the authenticated first Place.
 - mutation-controls: Omit a later nonempty commitment, use the predecessor tree on an edit, carry the old marker across restore, carry the field on a placed frame, bypass the first Place bound, set the bit for an empty tree, or bump header version.
 
 ### R87 X.28 Z11 gate covers every slot of a take

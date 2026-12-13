@@ -202,7 +202,7 @@ mod tests {
         let address = FrameCoordinates::default().address(at).unwrap();
         let encode = |digest, restore| Ok(rtdb_history::frame_header::FrameHeader::Continuing(
             rtdb_history::frame_header::ContinuingHeader {
-                segment: logkeeper_contract::SegmentId(1), idle_rounds: Vec::new(), tenancy: None,
+                segment: logkeeper_contract::SegmentId(1), idle_rounds: Vec::new(),
                 time: rtdb_history::frame_header::ContinuingTime::Untimed, coordinates: FrameCoordinates::default(),
                 digest, placed: false,
                 commitment: Some(rtdb_history::frame_header::HeaderCommitment::Restore(restore)),

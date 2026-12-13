@@ -7,7 +7,7 @@ use arrow_schema::{DataType, Schema, SchemaRef, UnionFields, UnionMode};
 use rtdb_value::error::Result;
 
 use super::{invalid, projection::{self, ConfiguredField, Descriptors, Preparation}};
-use crate::event::{COMMIT_POSITION_FIELD, ENTITY_KEY_FIELD, EVENT_ORIGIN_FIELD, EVENT_POSITION_FIELD, KEY_CHECK_FIELD};
+use crate::event::{COMMIT_POSITION_FIELD, ENTITY_KEY_FIELD, EVENT_ORIGIN_FIELD, EVENT_POSITION_FIELD};
 
 pub(super) struct EventProjection {
     pub(super) schema: SchemaRef,
@@ -59,7 +59,7 @@ impl EventProjection {
                     selections.push(Children(select_legs));
                 }
                 "_iid" | "_system_from" | "_valid_from" | "_valid_to" | "_recency" |
-                    ENTITY_KEY_FIELD | COMMIT_POSITION_FIELD | EVENT_ORIGIN_FIELD | EVENT_POSITION_FIELD | KEY_CHECK_FIELD => {
+                    ENTITY_KEY_FIELD | COMMIT_POSITION_FIELD | EVENT_ORIGIN_FIELD | EVENT_POSITION_FIELD => {
                     fields.push(Arc::clone(field));
                     selections.push(Keep);
                 }
@@ -133,16 +133,16 @@ mod tests {
     use std::io::Cursor;
     use std::sync::Arc;
 
-    use arrow_array::{Array, cast::AsArray, builder::FixedSizeBinaryBuilder, types::TimestampMicrosecondType};
+    use arrow_array::{Array, cast::AsArray, types::TimestampMicrosecondType};
     use arrow_buffer::Buffer;
     use rtdb_value::{time::{EventPosition, Interval}, id::Iid, logical::{LogicalType, ScalarType}, ordered::StructFields, timestamp::Timestamp, position::TxId, value::Value};
 
-    use crate::{event::{KEY_CHECK_FIELD, KEY_CHECK_WIDTH, PutText, StoredEvent, StoredOperation}, batch::{EventBatch, build_event_batch}, ipc::{ArrowFile, inspect_file}};
+    use crate::{event::{PutText, StoredEvent, StoredOperation}, batch::{EventBatch, build_event_batch}, ipc::{ArrowFile, inspect_file}};
 
     #[test]
     fn search_arrow_projection_decodes_only_selected_children_and_borrows_the_ipc_body() {
         let position = EventPosition { transaction: TxId(21), ordinal: 3 };
-        let rows = vec![StoredEvent { position: Some(position), iid: Iid([1; 16]), key_check: None, entity_key: None, origin: None, commit_position: 0,
+        let rows = vec![StoredEvent { position: Some(position), iid: Iid([1; 16]), entity_key: None, origin: None, commit_position: 0,
             system_from: Timestamp(57), valid_time: Interval::ALL, recency: None,
             operation: StoredOperation::Put(StructFields::from([
                 ("_id".into(), Value::I64(42)), ("body".into(), Value::Utf8("Indexed text".into())),
@@ -153,14 +153,6 @@ mod tests {
         let fields = StructFields::from([("_id".into(), LogicalType::Scalar(ScalarType::I64)),
             ("body".into(), LogicalType::Scalar(ScalarType::Utf8)), ("embedding".into(), LogicalType::list(double))]);
         let batch = build_event_batch(&rows, Some(fields), None).unwrap();
-        let mut keys = FixedSizeBinaryBuilder::new(KEY_CHECK_WIDTH as i32);
-        keys.append_value([7; KEY_CHECK_WIDTH]).unwrap();
-        let keys = keys.finish();
-        let mut fields = batch.schema().fields().to_vec();
-        fields.push(Arc::new(arrow_schema::Field::new(KEY_CHECK_FIELD, keys.data_type().clone(), false)));
-        let mut columns = batch.columns().to_vec();
-        columns.push(Arc::new(keys));
-        let batch = arrow_array::RecordBatch::try_new(Arc::new(arrow_schema::Schema::new(fields)), columns).unwrap();
         let mut writer = arrow_ipc::writer::FileWriter::try_new(Vec::new(), batch.schema_ref()).unwrap();
         writer.write(&batch).unwrap();
         let buffer = Buffer::from(writer.into_inner().unwrap());
@@ -177,7 +169,6 @@ mod tests {
         let page = projection.decode(&file.pages.decoded_schema, message, &encoded.slice(body), true)
             .expect("projection must decode before falling back to full-page reads")
             .expect("a plain event layout is projected rather than declined");
-        assert_eq!(EventBatch::new(page.clone()).unwrap().key_check(0).unwrap(), Some(&[7; KEY_CHECK_WIDTH]));
         assert_eq!(page.schema(), file.schema());
         drop(file);
         let start = buffer.as_ptr() as usize;
@@ -193,7 +184,7 @@ mod tests {
 
     #[test]
     fn event_payload_projection_preserves_reordered_and_subset_file_columns() {
-        let value = StoredEvent { position: None, iid: Iid([2; 16]), key_check: None, entity_key: None, origin: None, commit_position: 0,
+        let value = StoredEvent { position: None, iid: Iid([2; 16]), entity_key: None, origin: None, commit_position: 0,
             system_from: Timestamp(14), valid_time: Interval::ALL, recency: None,
             operation: StoredOperation::Put(StructFields::from([
                 ("_id".into(), Value::I64(31)), ("body".into(), Value::Utf8("keep".into())),
