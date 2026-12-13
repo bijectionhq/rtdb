@@ -326,8 +326,8 @@ impl Cell {
         let mut lifecycle = process.lifecycle();
         let control = TestControl { process, _standing: standing };
         tokio::spawn(driver.run());
+        // Serving starts after the Control lease is active in its roster.
         lifecycle.serving().await?;
-        self.wait_for_member(&pool, &rtdb_store::register::NodeId::new(node.to_string())).await?;
         Ok(control)
     }
 
