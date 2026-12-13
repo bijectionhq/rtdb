@@ -21310,8 +21310,9 @@ class ShellTests(unittest.TestCase):
              ("core.set_shards(capacity);",
               "core.set_shards(capacity);\n    core.writes().admit_runtime_families(&inventory).await?;")),
             ("runtime admission appends the checked lazy schema section on the base stream",
-             "if let Some(admission) = admitted.lazy_admissions(inventory)? {\n            self.append_sections(writer_epoch, rtdb_history::Entry::single(&admission)?).await?;",
-             ("if let Some(admission) = admitted.lazy_admissions(inventory)? { let _ = admission;",)),
+             "            admitted.apply(admission.clone(), &self.database.catalogs.schemas()?)?;\n            self.append_sections(writer_epoch, rtdb_history::Entry::single(&admission)?).await?;",
+             ("            let _ = admission;",
+              "            self.append_sections(writer_epoch, rtdb_history::Entry::single(&admission)?).await?;")),
         ):
             self.check_rejected_replacements("database-runtime", law, original, mutants)
 

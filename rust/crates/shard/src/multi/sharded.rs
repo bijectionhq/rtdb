@@ -2285,7 +2285,8 @@ pub(crate) async fn prepare_first_split(
             "The first split waits for this database's legal-hold fence instance to close"));
     }
     let writer_epoch = core.seated_authority().ok_or_else(rtdb_log::no_writer)?;
-    let inventory = rtdb_fold_persisted::HeadExtension::inventory(&crate::PlacedHead)?;
+    let codec: &dyn rtdb_fold_persisted::HeadExtension = &crate::PlacedHead;
+    let inventory = codec.inventory()?;
     core.writes().admit_runtime_families(&inventory).await?;
     core.set_shards(capacity);
     let result = async {

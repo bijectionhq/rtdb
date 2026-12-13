@@ -2123,6 +2123,7 @@ impl Writes<'_> {
         let writer_epoch = self.database.authority()?;
         let admitted = self.database.state().transactions.head().meta.admitted_schemas();
         if let Some(admission) = admitted.lazy_admissions(inventory)? {
+            admitted.apply(admission.clone(), &self.database.catalogs.schemas()?)?;
             self.append_sections(writer_epoch, rtdb_history::Entry::single(&admission)?).await?;
         }
         Ok(())

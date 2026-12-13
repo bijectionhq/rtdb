@@ -739,6 +739,8 @@ async fn private_restore_retry(placed: bool) {
     cell.create(db).await;
     let storage = cell.storage().reattached(|ports| {
         ports.plane = Some(Arc::new(rtdb_shard::ShardPlane::default()));
+        ports.head_extension = Some(&rtdb_shard::PlacedHead);
+        ports.database_runtimes = rtdb_writer::runtime::DatabaseRuntimes::with_placed(Arc::new(rtdb_shard::ShardRuntimeFactory));
         ports.frame_facts = Some(&PlacedFrameFacts);
         ports.record_facts = Some(&rtdb_shard_proof::PlacedRecordFacts);
     });

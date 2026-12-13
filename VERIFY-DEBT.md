@@ -6011,3 +6011,6 @@ Rust regressions are written and remain unrun under resume item 31.
 - Run `cargo test --locked -p rtdb-writer fence_first_raise_enrolls_before_reading_lineage_and_later_raises_need_no_cell_store` for ordinary fence receipts, namespace drain and durable terminal revocation.
 - Run `cargo test --locked -p rtdb-tx a_fit_condition_spends_or_records_the_denial_arm_at_the_same_cut` and `cargo test --locked -p rtdb-budget escrow::bound` for commit-judged fit and native R59 accounting.
 - The implementation lane ran the Cargo-free static shell checks. The checkpoint lane owns Rust builds and test execution.
+## S2 runtime schema preflight
+
+- Run `cargo test --locked -p rtdb-shard --lib first_split_admission_requires_the_installed_catalog_codec_before_append` and the hosted owner-feed and adapter write fixtures that install a placed catalog codec.

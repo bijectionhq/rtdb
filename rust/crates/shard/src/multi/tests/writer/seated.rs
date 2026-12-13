@@ -2588,6 +2588,26 @@ async fn a_wake_with_a_shard_seated_elsewhere_opens_the_front_before_it_serves_a
 }
 
 #[tokio::test]
+async fn first_split_admission_requires_the_installed_catalog_codec_before_append() {
+    use rtdb_value::error::{Kind, UnsupportedKind};
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let (head, authority) = seal_hot(&handle, cold.version).await;
+    let storage = cell.storage.reattached(|ports| ports.head_extension = None);
+    let mut writer = storage.fixture_writer(handle.database()).await.unwrap();
+    writer.seat_lifecycle().open_writer(woken(&handle, authority, head.version, &cold.value)).await.unwrap();
+    let before = writer.segment_log().head().await.unwrap();
+
+    let placed: &dyn rtdb_fold_persisted::HeadExtension = &crate::PlacedHead;
+    let error = writer.writes().admit_runtime_families(&placed.inventory().unwrap()).await.unwrap_err();
+    assert!(error.is(&Kind::Unsupported(UnsupportedKind::BehindSchema)));
+    assert_eq!(writer.segment_log().head().await.unwrap(), before);
+    assert!(!writer.state().transactions.head().meta.placed());
+}
+
+#[tokio::test]
 async fn base_replay_hands_its_authenticated_prefix_to_home_at_the_first_extension() {
     use rtdb_format::log_record::shard::ShardId;
     use rtdb_tx::replay::{Committed, ReplayError};

@@ -1661,6 +1661,8 @@ mod tests {
             cell.create(DATABASE).await;
             let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
                 ports.plane = Some(Arc::new(rtdb_shard::ShardPlane::default()));
+                ports.head_extension = Some(&rtdb_shard::PlacedHead);
+                ports.database_runtimes = rtdb_writer::runtime::DatabaseRuntimes::with_placed(Arc::new(rtdb_shard::ShardRuntimeFactory));
                 ports.record_facts = Some(&rtdb_shard_proof::PlacedRecordFacts);
             }));
             let raw = Arc::new(logs.writer(DATABASE, 1).await.unwrap());
@@ -1752,6 +1754,8 @@ mod tests {
             cell.create(DATABASE).await;
             let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
                 ports.plane = Some(Arc::new(rtdb_shard::ShardPlane::default()));
+                ports.head_extension = Some(&rtdb_shard::PlacedHead);
+                ports.database_runtimes = rtdb_writer::runtime::DatabaseRuntimes::with_placed(Arc::new(rtdb_shard::ShardRuntimeFactory));
                 ports.record_facts = Some(&rtdb_shard_proof::PlacedRecordFacts);
             }));
             let raw = Arc::new(logs.writer(DATABASE, 1).await.unwrap());
@@ -1913,6 +1917,8 @@ mod tests {
             cell.create(DATABASE).await;
             let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
                 ports.plane = Some(Arc::new(rtdb_shard::ShardPlane::default()));
+                ports.head_extension = Some(&rtdb_shard::PlacedHead);
+                ports.database_runtimes = rtdb_writer::runtime::DatabaseRuntimes::with_placed(Arc::new(rtdb_shard::ShardRuntimeFactory));
                 ports.record_facts = Some(&rtdb_shard_proof::PlacedRecordFacts);
             }));
             let raw = Arc::new(logs.writer(DATABASE, 1).await.unwrap());

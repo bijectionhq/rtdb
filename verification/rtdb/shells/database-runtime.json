@@ -31,13 +31,13 @@
       "paths": ["rust/crates/shard/src/multi/sharded.rs"],
       "note": "SHARD revision R decisions 5, 6, 9 and 10.",
       "require": {
-        "the aligned writer admits the placed families before handing the stream to Home": "pub\\(crate\\) async fn prepare_first_split\\([\\s\\S]*?let inventory = rtdb_fold_persisted::HeadExtension::inventory\\(&crate::PlacedHead\\)\\?;\\s*core\\.writes\\(\\)\\.admit_runtime_families\\(&inventory\\)\\.await\\?;\\s*core\\.set_shards\\(capacity\\);\\s*let result = async \\{\\s*core\\.start_shards\\(config\\)\\.await\\?;"
+        "the aligned writer admits the placed families before handing the stream to Home": "pub\\(crate\\) async fn prepare_first_split\\([\\s\\S]*?let codec: &dyn rtdb_fold_persisted::HeadExtension = &crate::PlacedHead;\\s*let inventory = codec\\.inventory\\(\\)\\?;\\s*core\\.writes\\(\\)\\.admit_runtime_families\\(&inventory\\)\\.await\\?;\\s*core\\.set_shards\\(capacity\\);\\s*let result = async \\{\\s*core\\.start_shards\\(config\\)\\.await\\?;"
       }
     },
     {
       "paths": ["rust/crates/writer/src/pipeline/writer.rs"],
       "require": {
-        "runtime admission appends the checked lazy schema section on the base stream": "pub async fn admit_runtime_families\\([\\s\\S]*?let writer_epoch = self\\.database\\.authority\\(\\)\\?;\\s*let admitted = self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.admitted_schemas\\(\\);\\s*if let Some\\(admission\\) = admitted\\.lazy_admissions\\(inventory\\)\\? \\{\\s*self\\.append_sections\\(writer_epoch, rtdb_history::Entry::single\\(&admission\\)\\?\\)\\.await\\?;"
+        "runtime admission appends the checked lazy schema section on the base stream": "pub async fn admit_runtime_families\\([\\s\\S]*?let writer_epoch = self\\.database\\.authority\\(\\)\\?;\\s*let admitted = self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.admitted_schemas\\(\\);\\s*if let Some\\(admission\\) = admitted\\.lazy_admissions\\(inventory\\)\\? \\{\\s*admitted\\.apply\\(admission\\.clone\\(\\), &self\\.database\\.catalogs\\.schemas\\(\\)\\?\\)\\?;\\s*self\\.append_sections\\(writer_epoch, rtdb_history::Entry::single\\(&admission\\)\\?\\)\\.await\\?;"
       }
     },
     {
