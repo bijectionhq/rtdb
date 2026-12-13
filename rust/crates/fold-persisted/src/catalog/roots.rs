@@ -419,7 +419,7 @@ mod tests {
         let database = Uuid::from_u128(42);
         let head = empty(database, &catalogs);
         let base = catalogs.checkpoint(head.catalog(), &head.meta)?;
-        let installed = head.catalog().with_head_image(&head.meta)?;
+        let installed = head.catalog().with_head_image_with(&head.meta, &crate::BaseHead, &base_inventory())?;
         assert_eq!(base.top_digest()?, installed.top_digest()?);
 
         let placed = crate::history::test_head::admit_for_routing(&head.meta)?;
@@ -540,7 +540,7 @@ mod tests {
 
     async fn pinned_at(catalogs: &Catalogs, meta: &DbHead, root_lsn: Lsn) -> ForkPin {
         let empty = BoundedCatalog::empty(database_id(PARENT), Default::default(), catalogs.store.clone(), catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache));
-        let (root, _) = write_root(&empty.with_head_image(meta).unwrap(), &empty, root_lsn, &catalogs.store).await.unwrap();
+        let (root, _) = write_root(&catalogs.checkpoint(&empty, meta).unwrap(), &empty, root_lsn, &catalogs.store).await.unwrap();
         rtdb_unit_store::reclaim_ledger::CollectionRecords::new(catalogs.store.as_ref())
             .write_root_register(PARENT, 1, [(root_lsn.0, root.digest)], None).await.unwrap();
         ForkPin { root_lsn, root: root.digest, cap: None, exact: None }
@@ -600,7 +600,7 @@ mod tests {
         let pin = ForkPin { exact: Some((Version(2), time)), ..pinned_at(&catalogs, &parent, Lsn(1)).await };
         let birth_time = Timestamp(900);
         let head = open_pinned_fork(pin, &catalogs).await.unwrap();
-        let image = head.catalog().with_head_image(&head.meta).unwrap();
+        let image = catalogs.checkpoint(head.catalog(), &head.meta).unwrap();
         let (root, _) = write_root(&image, head.catalog(), pin.root_lsn, &catalogs.store).await.unwrap();
         let projected = |position| ColdRoot::Fork(ForkRoot {
             parent: PARENT, at: pin.root_lsn.0, root: pin.root, cut: ForkCut::Exact { position, time, cap: Some(time) },

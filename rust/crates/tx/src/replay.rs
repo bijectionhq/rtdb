@@ -1543,7 +1543,7 @@ mod stream_index_tests {
         let parent_version = Version(47);
         let system_time = Timestamp(100);
         let meta = parent_head.meta.advance(TimedCut { basis: Cut::new(parent.into_bytes(), parent_version.0), system_time }).unwrap();
-        let image = parent_head.catalog().with_head_image(&meta).unwrap();
+        let image = parent_head.catalog().with_head_image_with(&meta, &rtdb_fold_persisted::BaseHead, &rtdb_fold_persisted::catalog::roots::base_inventory()).unwrap();
         let (root, _) = roots::write_root(&image, parent_head.catalog(), root_lsn, &catalogs.store).await.unwrap();
         let window = meta.readable_window();
         let store = catalogs.store.as_ref();

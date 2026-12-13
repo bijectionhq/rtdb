@@ -70,7 +70,7 @@ async fn installed_head() -> HeadState {
     let flushed = HeadState::from_parts(registered, Arc::clone(&empty.meta), live, rtdb_keys::memory::lineage_keys()).unwrap()
         .step(Version(3), &flush(docs(), 2, 10)).unwrap()
         .step(Version(4), &flush(other(), 2, 11)).unwrap();
-    let delta = flushed.image().unwrap().with_sealed_sketches(store.as_ref()).await.unwrap().write_delta(empty.catalog(), rtdb_value::coord::Lsn(4)).unwrap();
+    let delta = flushed.catalog().with_head_image_with(&flushed.meta, &rtdb_fold_persisted::BaseHead, &rtdb_fold_persisted::catalog::roots::base_inventory()).unwrap().with_sealed_sketches(store.as_ref()).await.unwrap().write_delta(empty.catalog(), rtdb_value::coord::Lsn(4)).unwrap();
     for (key, bytes) in delta.objects().unwrap() {
         store.put_unit(&rtdb_unit_store::unit_name::UnitName::new(key).unwrap(), &FIXED, bytes).await.unwrap();
     }

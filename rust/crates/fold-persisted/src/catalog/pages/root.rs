@@ -609,10 +609,6 @@ impl BoundedCatalog {
     /// before it writes the root and every replay computes before it compares the root's digest, so both prune alike; a replay
     /// that starts below the `Adopted` composes it again and drops it at the same root. A merge in flight, or finished above
     /// the root's position, is kept.
-    pub fn with_head_image(&self, head: &DbHead) -> Result<Self> {
-        self.with_head_image_with(head, &crate::BaseHead, &crate::catalog::roots::base_inventory())
-    }
-
     pub fn with_head_image_with(
         &self, head: &DbHead, extension: &dyn HeadExtension, inventory: &SchemaInventory,
     ) -> Result<Self> {
@@ -624,10 +620,6 @@ impl BoundedCatalog {
     }
 
     /// The head the installed image records, if one was recorded, restored from its register snapshots.
-    pub fn head_image(&self) -> Result<Option<DbHead>> {
-        self.head_image_with(&crate::BaseHead, &crate::catalog::roots::base_inventory())
-    }
-
     pub fn head_image_with(
         &self, extension: &dyn HeadExtension, inventory: &SchemaInventory,
     ) -> Result<Option<DbHead>> {

@@ -251,9 +251,6 @@ impl HeadState {
         self.clone().with_meta(Arc::new(self.meta.as_ref().clone().with_limits(limits)))
     }
 
-    /// The catalog image a flush writes and publishes: the folded catalog recording this head's register snapshots.
-    pub fn image(&self) -> Result<BoundedCatalog> { self.catalog().with_head_image(self.meta.as_ref()) }
-
     pub fn cut(&self) -> Cut { self.meta.head() }
 
     pub fn check_not_undone(&self, position: u64) -> Result<()> { self.meta.check_not_undone(position) }
@@ -1038,7 +1035,7 @@ mod tests {
         for (key, bytes) in bare.objects().unwrap() { put_unit(&store, &key, bytes).await; }
         assert!(HeadState::install(bare.root().unwrap(), &store, PageCache::new(MemoryBudget::new(1 << 20)), LiveIndex::new(None, TrieConfig::default()), rtdb_keys::memory::lineage_keys()).await.is_err(),
             "an image without fold metadata cannot be resumed");
-        let delta = both.image().unwrap().with_sealed_sketches(store.as_ref()).await.unwrap().write_delta(empty(&store).catalog(), rtdb_value::coord::Lsn(4)).unwrap();
+        let delta = both.catalog().with_head_image_with(&both.meta, &crate::BaseHead, &crate::catalog::roots::base_inventory()).unwrap().with_sealed_sketches(store.as_ref()).await.unwrap().write_delta(empty(&store).catalog(), rtdb_value::coord::Lsn(4)).unwrap();
         for (key, bytes) in delta.objects().unwrap() { put_unit(&store, &key, bytes).await; }
 
         let cache = PageCache::new(MemoryBudget::new(1 << 20));
