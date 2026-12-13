@@ -24,7 +24,7 @@ use crate::registers::Registers;
 mod family;
 mod placed;
 pub use family::{FamilyMember, FamilyRoster};
-pub use placed::{FollowerHome, OwnerFeedHome, OwnerFeedRegistration, attach_home_port, ensure_home_port};
+pub use placed::{FollowerHome, attach_home_port, ensure_home_port};
 
 /// What a pool member's reads are built over.
 pub struct PoolReadsParts {

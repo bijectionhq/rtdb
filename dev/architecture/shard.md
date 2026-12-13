@@ -238,6 +238,9 @@ Stream preparation, the Place, and any merge detachment drain and settle their o
 ## Routed owner changes
 
 An owner-scoped Changes open binds one table and cell window to the logical database's published route and the installed owner stream.
+The live subscription holds one selected read installation per catalog admission generation and one successful backstop registration.
+Each checked archive supplies its own certificate inputs and first-Place eligibility, and the subscription rechecks the installation before returning a page.
+Unary SealedChanges uses the checked archive without attaching the live placed reader.
 Before the first Place, owner-scoped Changes and SealedChanges use the same archive and page renderer with a single whole-keyspace Home tile.
 An Exact Home frame certifies that cut and its time witness comes from the signed single-log version line.
 The owner pass verifies its opening and upper cuts through the existing read evidence, so it can also open on that tile.

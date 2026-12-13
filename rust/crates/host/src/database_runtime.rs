@@ -12,7 +12,7 @@ use rtdb_cell::head_access::IdleBeacon;
 use rtdb_cell::lifecycle::extension::LifecycleExtension;
 use rtdb_cell::membership::Membership;
 use rtdb_cell::peer::ExtensionProtocol;
-use rtdb_cell::pool_reads::{FollowerHome, OwnerFeedHome};
+use rtdb_cell::pool_reads::FollowerHome;
 use rtdb_cell::registers::Registers;
 use rtdb_cell::shard_node::forwarded::SeatedRequests;
 use rtdb_effects::Effects;
@@ -184,7 +184,6 @@ impl Installation {
 }
 
 pub(crate) trait NodeExtension: Send + Sync {
-    fn owner_feed_home(&self) -> Option<OwnerFeedHome>;
     fn idle_beacon(&self) -> Arc<dyn IdleBeacon>;
     fn prepare_listener(&mut self);
     fn attach_opener(

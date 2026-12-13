@@ -550,8 +550,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
         registers.clone(), logs.clone(), Some((pool, logs.pool_feed())),
         rtdb_store::register::Cell::new(identity.scope().cell.to_string()),
     );
-    let owner_feed_home = extension.as_ref().and_then(|extension| extension.owner_feed_home());
-    let heads = rtdb_adapter_server::cell::heads::route::NodeHeads::new(access, owner_feed_home, runtime.cut_verifier(), runtime.frame_facts());
+    let heads = rtdb_adapter_server::cell::heads::route::NodeHeads::new(access, runtime.cut_verifier(), runtime.frame_facts());
     configuration = configuration.with_adapter_heads(Arc::clone(&heads));
     configuration.trust_roots = Some(heads.clone());
     let pool_limits = rtdb_cell::pool_envelope::PoolLimits {

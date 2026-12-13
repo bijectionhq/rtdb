@@ -46,7 +46,6 @@ pub struct NodeHeads {
     seal_history: OnceLock<rtdb_cell::seal_history::SealHistory>,
     fork_filter_reader: OnceLock<ForkFilterReader>,
     sealed_changes_reader: OnceLock<SealedChangesReader>,
-    owner_feed_home: Option<rtdb_cell::pool_reads::OwnerFeedHome>,
     footprint_inventory: OnceLock<rtdb_cell::head_access::FootprintInventory>,
     pool_envelope: OnceLock<rtdb_cell::pool_envelope::PoolEnvelopeSource>,
     /// The placed cut verifier the composition installs, or none: the heads and restore chain replies are checked with it.
@@ -66,7 +65,7 @@ impl NodeHeads {
     }
 
     pub fn new(
-        access: HeadAccess, owner_feed_home: Option<rtdb_cell::pool_reads::OwnerFeedHome>, cut_verifier: Option<&'static dyn CutVerifier>,
+        access: HeadAccess, cut_verifier: Option<&'static dyn CutVerifier>,
         frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
     ) -> Arc<Self> {
         Arc::new(Self {
@@ -75,7 +74,6 @@ impl NodeHeads {
             seal_history: OnceLock::new(),
             fork_filter_reader: OnceLock::new(),
             sealed_changes_reader: OnceLock::new(),
-            owner_feed_home,
             footprint_inventory: OnceLock::new(),
             pool_envelope: OnceLock::new(),
             cut_verifier,

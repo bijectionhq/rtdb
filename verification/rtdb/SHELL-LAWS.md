@@ -430,3 +430,14 @@ Retained R62, R73 and R79 admission, receipt identity, erasure-mask, pin and pla
 | Restore reopens checkpointed progress with fresh revisions and a fork seeds its own history | **REBOUND** to the R60 marker or child birth generation. The original run map and selected count survive restore, and a fork inherits the selected count with a complete child-birth frontier. |
 | A read-cut rebase invalidates the remembered predecessor key registry | **REBOUND** to clear both the protected columns and their witnessed layout authority. Ordered layout witnesses also recheck the read scope, enroller, incarnation and exact layout. |
 | Old topology message scopes and keyed address are recognized | **GONE BY DESIGN** at the zero-user cut. Retired tags are reserved by name and number and checked at nested ingress, and the keyed address and enclosing persisted schema reject pre-generation data. |
+
+## B4 pre-lands for the S3 reader cutover
+
+| Law | Disposition | Binding and rejected mutation |
+| --- | --- | --- |
+| The hosted sealed reader uses configured writer storage | **MOVED** in G3 | `sealed-changes` binds construction from the installed opener, the Beacon mount and attachment. The control substitutes the earlier opener. |
+| A never-placed owner requests idle time through the single-log queue or an authenticated Mark-only request | **MOVED** in G3 | `n1-idle-floor` binds the checked archive gates, same-pool held seat, lazy route and strict advancement before live and unary refresh. The controls remove the first-Place or hot-log gate, accept an equal reply, change the wire principal or skip eligibility and refresh. |
+| R96 live owner registration and principal-bound Marks | **MOVED** in G2 | `owner-idle-time-floor` binds the subscription's selected installation, first Place from the current archive, one successful registration, revalidation after the page, and the passive unary opening. The controls create a fresh route, bypass registration or first Place, skip the installation check, or send unary history through the subscription opening. |
+| R96 time-only pages require strictly newer time | **MOVED** in G2 | `owner-idle-time-floor` binds the driver's position/event progress predicate and the strict time comparison when that predicate is false. The control accepts any present time. |
+
+S3-R7 and reconciliation C.1 assign these moves to the B4 pre-lands.

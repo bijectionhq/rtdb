@@ -6236,3 +6236,7 @@ Implementation only under owner items 31 and 33. The following commands and reca
   In the catalog pages regression, require the same captured bytes and digests from both `BaseHead` and `PlacedHead` for the same input.
   Run `cargo test --locked -p rtdb-fold-persisted --lib a_never_placed_dedicated_turn_checkpoint_reopens_and_refuses_the_retired_format` and `cargo test --locked -p rtdb-shard --lib a_never_placed_database_with_reservations_stays_base` with the added pins.
   Capture from the H4 parent at qualification, when the owner builds and verifies the coordinated RTDB and Logkeeper versions.
+## B4 pre-land G2 live owner feed binding
+
+- Run `cargo test --locked -p rtdb-host --features shard --test sealed_changes live_owner_pages_share_one_selected_home_client_across_checked_archives`.
+- Qualify placed owner Changes across promotion, a moved route, and a terminal snapshot, with no placed registration on unary SealedChanges.

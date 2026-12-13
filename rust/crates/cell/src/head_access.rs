@@ -32,6 +32,8 @@ use route_view::RouteView;
 mod footprint;
 mod logical_census;
 mod floors;
+mod live_owner_feed;
+pub use live_owner_feed::{LiveOwnerFeed, LiveOwnerRead};
 pub use floors::{Incarnation, IncarnationFloor, IncarnationFloors, MAX_INCARNATIONS, MAX_RESTORE_TARGETS, Retirement};
 pub use footprint::{FootprintBound, FootprintInventory, FootprintUnknown, RetainedFootprint};
 pub use logical_census::{Census, CensusAt, CensusContents, CensusHead, HeldSuspension};
@@ -218,7 +220,9 @@ impl ArchiveOwnerCertificate {
 /// A passively opened Home and the retained sealed streams used for an owner archive.
 pub struct OwnerArchive {
     home: CapturedHead,
+    home_pool: Pool,
     applied: rtdb_value::coord::Version,
+    stream: Arc<rtdb_writer::WriterHandle>,
     handle: DatabaseHandle,
     opener: DatabaseOpener,
     databases: Arc<rtdb_shard::LogShardDatabases>,
@@ -662,7 +666,8 @@ impl HeadAccess {
         let home = admission.mask(&CapturedHead::from(home));
         let databases = rtdb_shard::shard_databases(&reader.opener, database, log).await?;
         Ok(OwnerArchive {
-            home, applied, handle, opener: reader.opener.clone(), databases, admission, floor, terminal,
+            home, home_pool: Pool::new(home_pool), applied, stream: opened, handle, opener: reader.opener.clone(),
+            databases, admission, floor, terminal,
             idle_beacon: reader.idle_beacon.clone(),
         })
     }

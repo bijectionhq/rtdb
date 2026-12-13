@@ -99,10 +99,6 @@ struct PlacedNode {
 }
 
 impl NodeExtension for PlacedNode {
-    fn owner_feed_home(&self) -> Option<OwnerFeedHome> {
-        self.remote_seats().then(|| OwnerFeedHome::new(self.home.clone()))
-    }
-
     fn idle_beacon(&self) -> Arc<dyn IdleBeacon> { self.home.clone() }
 
     fn prepare_listener(&mut self) {

@@ -39,7 +39,9 @@
         "rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs"
       ],
       "require": {
-        "R96 a live placed owner feed keeps a Home registration": "if snapshot\\.archive\\.home\\(\\)\\.placement_view\\(\\)\\.first_place\\(\\) > 0\\s*&& let Some\\(home\\) = self\\.heads\\.owner_feed_home\\.as_ref\\(\\)\\s*&& let Err\\(error\\) = self\\.registration\\.get_or_try_init\\(\\|\\| \\{\\s*home\\.register\\(self\\.authority\\.database\\(\\)\\)"
+        "R96 the live page uses the selected read for registration and revalidates it before return": "let selected = self\\.live_read\\(&snapshot\\)\\.await\\?;\\s*let feed = selected\\.as_ref\\(\\)\\.and_then\\(LiveOwnerRead::feed\\);\\s*if let Some\\(selected\\) = &selected\\s*&& let Err\\(error\\) = selected\\.ensure_registered\\(\\)\\.await[\\s\\S]*?self\\.read_page\\(read, &snapshot, feed\\)\\.await[\\s\\S]*?let checked = self\\.check_snapshot\\(read\\.after, &snapshot\\.seat\\)\\.await\\?;\\s*let current = self\\.live_read\\(&checked\\)\\.await\\?;[\\s\\S]*?if selected\\.same_installation\\(current\\)",
+        "R96 a unary owner page uses the passive opening": "pub\\(crate\\) async fn sealed\\([\\s\\S]*?let \\(port, _\\) = Self::open_archive\\(heads, OwnerFeedOpen \\{",
+        "R96 the selected read sends the admitted principal with a Mark": "if let Some\\(feed\\) = feed\\s*&& let Some\\(\\(_, principal, _\\)\\) = read\\.interests\\.active_authorities\\(\\)\\.next\\(\\)[\\s\\S]*?feed\\.request_mark\\(through, Some\\(principal\\)\\)\\.await"
       }
     },
     {
@@ -47,7 +49,16 @@
         "rust/crates/adapter-server/src/protocol/verbs.rs"
       ],
       "require": {
-        "R96 the live feed emits only a higher time at the same cut": "if owed \\|\\| rtdb_adapter_api::evidence::certificate::idle_owner_page_time\\(&page\\) > owner_time \\{\\s*owner_time = owner_time\\.max\\(page\\.owner_complete_through"
+        "R96 the live feed emits only a higher time at the same cut": "let progressed = through > position \\|\\| page\\.through_event != after_event;[\\s\\S]*?if progressed \\|\\| rtdb_adapter_api::evidence::certificate::idle_owner_page_time\\(&page\\) > owner_time \\{\\s*owner_time = owner_time\\.max\\(page\\.owner_complete_through"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/head_access/live_owner_feed.rs"
+      ],
+      "require": {
+        "R96 a live placed owner feed keeps a Home registration": "registration: &'a OnceCell<Box<dyn OwnerFeedLease>>[\\s\\S]*?if self\\.first_place\\.is_some\\(\\) \\{ self\\.reader\\.owner_feed\\(\\) \\} else \\{ None \\}[\\s\\S]*?if let Some\\(feed\\) = self\\.feed\\(\\) \\{\\s*self\\.registration\\.get_or_try_init\\(\\|\\| feed\\.register\\(\\)\\)\\.await\\?;",
+        "R96 the live route is scoped to the freshly checked archive and actual Place": "if archive\\.home\\.cut\\(\\)\\.basis\\.database_id\\(\\) != self\\.database\\.0 \\|\\| archive\\.home_pool != self\\.pool[\\s\\S]*?if archive\\.terminal\\(\\) \\{\\s*return Ok\\(None\\);\\s*\\}\\s*let base = BaseCapabilities::authenticated\\(Arc::clone\\(&archive\\.stream\\)\\)\\.await\\?;\\s*let bundle = self\\.runtime\\.lock\\(\\)\\.open\\(archive\\.opener\\.database_runtimes\\(\\), base\\)\\?;\\s*let first_place = bundle\\.read\\.feed_placement\\(&archive\\.home\\.state\\(\\)\\.meta, archive\\.applied\\)\\.first"
       }
     }
   ]
