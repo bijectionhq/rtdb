@@ -380,22 +380,12 @@ pub struct TotalBound {
     /// the whole total. It is a subset of the total's `group_by`, and a redefine cannot change it.
     #[serde(default)]
     pub scope: Vec<String>,
-    /// Opaque admitted scopes that may observe a fit refusal in every group.
-    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
-    pub cleared_reader_scopes: BTreeSet<ReaderScopeToken>,
-    /// A declared non-key Binary column holding each group's concatenated 32-byte tokens.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cleared_reader_scope_column: Option<String>,
+
 }
 
 impl TotalBound {
     pub fn new(sum: String, max: u64, scope: Vec<String>) -> Self {
-        Self { sum, max, scope, cleared_reader_scopes: BTreeSet::new(), cleared_reader_scope_column: None }
-    }
-
-    /// Whether the admitted token belongs to the declaration's static set.
-    pub(crate) fn clears(&self, token: Option<ReaderScopeToken>) -> bool {
-        token.is_some_and(|token| self.cleared_reader_scopes.contains(&token))
+        Self { sum, max, scope }
     }
 
     /// Whether the bound fits the total it is declared on: its sum is one of `sums` with an `Int64` type (or the row count), its scope
@@ -405,10 +395,7 @@ impl TotalBound {
             && i64::try_from(self.max).is_ok()
             && self.scope.iter().collect::<BTreeSet<_>>().len() == self.scope.len()
             && self.scope.iter().all(|scoped| group_by.contains(scoped))
-            && self.cleared_reader_scope_column.as_ref().is_none_or(|name| {
-                self.cleared_reader_scopes.is_empty() && !self.scope.contains(name) && !group_by.contains(name)
-                    && name != PLACE && column(name) == Some(ColumnType::Binary)
-            })
+
     }
 
     /// Whether `next` may replace this bound in a redefine: the `max` moves freely (lowering reclaims), the sum and the scope never do.

@@ -317,20 +317,7 @@ fn cause(reason: Reason) -> Result<Refusal> {
             index: reason.index,
         },
         Reason::ConstraintAboveWriter(_) => Refusal::ConstraintAboveWriter,
-        Reason::EscrowDenied(reason) => {
-            use wire::refusal::escrow_denied::Kind;
-            use rtdb_typed::escrow::Refusal as Denied;
-            Refusal::ExternalEscrow(match Kind::try_from(reason.kind)? {
-                Kind::Unauthorized => Denied::Unauthorized,
-                Kind::Fenced => Denied::Fenced,
-                Kind::Exhausted => Denied::Exhausted,
-                Kind::Invalid => Denied::Invalid,
-                Kind::LeaseUnavailable => Denied::LeaseUnavailable,
-                Kind::ReceiptUnknown => Denied::ReceiptUnknown,
-                Kind::SettlementRequired => Denied::SettlementRequired,
-                Kind::Unspecified => return Err("missing escrow refusal kind".into()),
-            })
-        }
+        Reason::EscrowDenied(reason) => Refusal::ExternalEscrow(typed::escrow::escrow_denied_from_wire(&reason)?),
         Reason::CapacityExceeded(reason) => {
             let disclosure = match reason.full {
                 Some(full) => Some(CapacityDisclosure {
@@ -343,10 +330,17 @@ fn cause(reason: Reason) -> Result<Refusal> {
                         mutations: reason.contributing_mutation_indices.into_iter().collect(),
                         condition_adds: reason.contributing_condition_add_indices.into_iter().collect(),
                     },
-                    first_crossing: reason.first_crossing.map(|crossing| BoundCrossing {
-                        mutation_index: crossing.mutation_index,
-                        headroom: crossing.headroom,
-                    }),
+                    first_crossing: reason.first_crossing.map(|crossing| {
+                        let site = match wire::SubmitSite::try_from(crossing.site)? {
+                            wire::SubmitSite::Condition => SubmitSite::Condition,
+                            wire::SubmitSite::Primary => SubmitSite::Primary,
+                            wire::SubmitSite::Alternative => SubmitSite::Alternative,
+                            wire::SubmitSite::Unspecified => return Err("missing crossing site".into()),
+                        };
+                        Ok::<_, Box<dyn std::error::Error + Send + Sync>>(BoundCrossing {
+                            site, mutation_index: crossing.mutation_index, headroom: crossing.headroom,
+                        })
+                    }).transpose()?,
                 }),
                 None if reason == wire::refusal::CapacityExceeded::default() => None,
                 None => return Err("invalid capacity disclosure".into()),

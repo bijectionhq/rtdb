@@ -18,7 +18,7 @@
         "rust/crates/fold-persisted/src/history/shard_placement.rs"
       ],
       "require": {
-        "an image records no placement snapshot of an absent placement map and restores a missing one absent": "fn restore_sections\\(sections: &Entry, reservation_bytes: usize\\) -> Result<Self> \\{[\\s\\S]*?else if sections.section\\(PlacementTrailSnapshot::NAME\\).is_some\\(\\) \\{[^}]*\\} else \\{\\s*Ok\\(Self::default\\(\\)\\)\\s*\\}\\s*\\}"
+        "an image records no placement snapshot of an absent placement map and restores a missing one absent": "fn restore_sections\\(sections: &Entry\\) -> Result<Self> \\{[\\s\\S]*?else if sections.section\\(PlacementTrailSnapshot::NAME\\).is_some\\(\\) \\{[^}]*\\} else \\{\\s*Ok\\(Self::default\\(\\)\\)\\s*\\}\\s*\\}"
       }
     },
     {

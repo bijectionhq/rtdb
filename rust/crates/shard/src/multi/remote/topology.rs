@@ -236,6 +236,7 @@ pub(crate) async fn split_remote_armed(
     }
     giving.catch_up().await?;
     giving.fold_own_headroom().await?;
+    giving.require_escrow_place(&places).await?;
     if let Some(seating) = seating {
         seating.record(receiver, named, seat, epoch).await?;
     }

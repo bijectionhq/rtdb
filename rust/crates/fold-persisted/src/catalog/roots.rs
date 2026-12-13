@@ -122,6 +122,7 @@ pub fn admit_placed_birth(head: &DbHead) -> Result<DbHead> {
 pub(crate) fn base_inventory() -> rtdb_history::admission::SchemaInventory {
     let mut inventory = rtdb_history::admission::SchemaInventory::default();
     inventory.add_lazy::<crate::history::ReservationSnapshot>().expect("unique schema family");
+    inventory.add_lazy::<rtdb_format::log_record::reservation::ReservationRecord>().expect("unique schema family");
     inventory.add_lazy::<rtdb_format::log_record::Record>().expect("unique schema family");
     inventory.add::<rtdb_history::Entry>().expect("unique schema family");
     inventory.add::<rtdb_history::admission::SchemaAdmitted>().expect("unique schema family");

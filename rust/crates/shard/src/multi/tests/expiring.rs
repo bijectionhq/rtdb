@@ -29,6 +29,7 @@ pub(super) fn put_lasting(id: &[u8], owner: &str, expires: Option<Instant>) -> a
     adapter::Mutation::Put {
         table: lasting(),
         row: adapter::PutRow {
+            bound_debits: Default::default(),
             id: id.to_vec(),
             place: b"home".to_vec(),
             units: Default::default(),

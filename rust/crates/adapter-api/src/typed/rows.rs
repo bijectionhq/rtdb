@@ -465,6 +465,7 @@ impl SubmitRow {
     pub fn put(&self) -> PutRow {
         let row = &self.row;
         PutRow {
+            bound_debits: Default::default(),
             id: row.id.clone(),
             place: row.place.clone(),
             units: row.units.clone(),

@@ -9,12 +9,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
 use rtdb_index::projection::RouterScheme;
-use rtdb_value::labels::{ReaderScopeToken, Visibility};
+use rtdb_value::labels::{Visibility};
 use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
 
 use super::{array, invalid, narrow, proto, required, table_of, table_ref, unboxed};
 use rtdb_typed::{bound::RuntimeBound, escrow};
-use rtdb_typed::submit::{BoundGroup, ExpiredEvent, FitCondition, UniqueCondition, UniqueGroup};
+use rtdb_typed::submit::{BoundGroup, ExpiredEvent, AdmittedBoundFit, UniqueCondition, UniqueGroup};
 use rtdb_typed::submit::{SystemOrigin, AddResult, Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Branch, Condition, DeleteValidTime, EraseUnits, Guard, HistoryWindow, Hold, HoldAt, Instant, Key, Lineage, Mutation, PutRow, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write};
 use rtdb_index::total::Overflow;
 use rtdb_typed::filter::{IndexedMembership, MembershipInterval, MembershipIntervalSet, MembershipRegistry, MembershipSelector, PlaceSetSelector, PlaceSetUnion};
@@ -168,8 +168,6 @@ fn index_def(index: &IndexDef) -> proto::TypedIndexDef {
                 group_by: group_by.clone(), sums: sums.clone(), keeps_erased: *keeps_erased,
                 bound: bound.as_ref().map(|bound| proto::typed_index_def::total::Bound {
                     sum: bound.sum.clone(), max: bound.max, scope: bound.scope.clone(),
-                    cleared_reader_scopes: bound.cleared_reader_scopes.iter().map(|token| token.0.to_vec()).collect(),
-                    cleared_reader_scope_column: bound.cleared_reader_scope_column.clone(),
                 }),
                 overflow: (*overflow == Overflow::Clamp).then_some(proto::Overflow::Clamp as i32),
                 on_expire: match on_expire {
@@ -226,17 +224,7 @@ fn index_def_of(index: proto::TypedIndexDef) -> Result<IndexDef> {
             Kind::Ordered(ordered) => IndexKind::Ordered { columns: ordered.columns },
             Kind::Total(total) => IndexKind::Total {
                 group_by: total.group_by, sums: total.sums, keeps_erased: total.keeps_erased,
-                bound: total.bound.map(|bound| {
-                    let tokens = bound.cleared_reader_scopes.into_iter()
-                        .map(|token| array(token, "cleared reader scope").map(ReaderScopeToken)).collect::<Result<Vec<_>>>()?;
-                    if tokens.windows(2).any(|pair| pair[0] >= pair[1]) {
-                        return Err(invalid("Cleared reader scopes must be sorted and distinct"));
-                    }
-                    Ok(rtdb_typed::model::TotalBound {
-                        sum: bound.sum, max: bound.max, scope: bound.scope, cleared_reader_scopes: tokens.into_iter().collect(),
-                        cleared_reader_scope_column: bound.cleared_reader_scope_column,
-                    })
-                }).transpose()?,
+                bound: total.bound.map(|bound| rtdb_typed::model::TotalBound::new(bound.sum, bound.max, bound.scope)),
                 on_expire: match proto::typed_index_def::total::OnExpire::try_from(total.on_expire) {
                     Ok(proto::typed_index_def::total::OnExpire::Drop) => rtdb_typed::model::OnExpire::Drop,
                     Ok(proto::typed_index_def::total::OnExpire::Fold) => rtdb_typed::model::OnExpire::Fold,
@@ -658,6 +646,7 @@ fn instant_of(instant: proto::Instant) -> Result<Instant> {
 fn put_row(row: &PutRow) -> proto::PutRow {
     use proto::term::Kind;
     proto::PutRow {
+        bound_debits: Default::default(),
         id: Some(row.id.clone()),
         place: Some(row.place.clone()),
         units: set(&row.units),
@@ -692,6 +681,7 @@ fn put_row_of(row: Option<proto::PutRow>) -> Result<PutRow> {
         }
     }
     Ok(PutRow {
+        bound_debits: Default::default(),
         id: required(row.id, "a put's id")?,
         place: required(row.place, "a put's place")?,
         units: set_of(row.units, "a put's units")?,
@@ -717,6 +707,7 @@ fn bounded_add(add: &BoundedAdd) -> proto::BoundedAdd {
         }) as i32),
         expires: add.expires,
         units_on_create: set(&add.units_on_create),
+        bound_debits: bound_debits(&add.bound_debits),
     }
 }
 
@@ -736,6 +727,7 @@ fn bounded_add_of(add: proto::BoundedAdd) -> Result<BoundedAdd> {
         },
         expires: add.expires,
         units_on_create: set_of(add.units_on_create, "a counter's creation units")?,
+        bound_debits: bound_debits_of(add.bound_debits)?,
     })
 }
 
@@ -1041,12 +1033,21 @@ fn mutation(mutation: &Mutation) -> proto::Mutation {
             rtdb_fold_persisted::history::encode_owner_counter_settlement(settlement)),
         Mutation::Observe(observation) => Kind::Observe(guard(observation)),
     };
-    proto::Mutation { kind: Some(kind) }
+    let bound_debits = match mutation {
+        Mutation::Put { row, .. } | Mutation::PutBound { row, .. } => bound_debits(&row.bound_debits),
+        _ => Vec::new(),
+    };
+    proto::Mutation { kind: Some(kind), bound_debits }
 }
 
 fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
     use proto::mutation::Kind;
-    Ok(match required(mutation.kind, "a mutation's kind")? {
+    let kind = required(mutation.kind, "a mutation's kind")?;
+    if !mutation.bound_debits.is_empty() && !matches!(&kind, Kind::Put(_) | Kind::PutBound(_)) {
+        return Err(invalid("Outer bound debits require a put"));
+    }
+    let debits = bound_debits_of(mutation.bound_debits)?;
+    Ok(match kind {
         Kind::Define(mut def) => {
             let visibility = def.visibility_column.take().map(|column| Visibility { column });
             let uncovered_fields = uncovered_fields(std::mem::take(&mut def.uncovered_fields))?;
@@ -1074,7 +1075,7 @@ fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
         Kind::DropTable(drop) => Mutation::DropTable {
             table: table_name_of(drop.table)?, permit: array(required(drop.permit, "a drop's permit")?, "drop permit")?,
         },
-        Kind::Put(put) => Mutation::Put { table: table_name_of(put.table)?, row: put_row_of(put.row)? },
+        Kind::Put(put) => Mutation::Put { table: table_name_of(put.table)?, row: PutRow { bound_debits: debits, ..put_row_of(put.row)? } },
         Kind::PutBound(bound) => {
             let carrier = required(bound.carrier, "a bound put's carrier")?;
             use rtdb_typed::erase::binding::{BindingIntent, BindingRef, BoundUnit};
@@ -1090,7 +1091,7 @@ fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
                     ).ok_or_else(|| invalid("A binding reference has incompatible intent fields"))?,
                 })
             }).collect::<Result<_>>()?;
-            Mutation::PutBound { table: table_name_of(carrier.table)?, row: put_row_of(carrier.row)?, bindings }
+            Mutation::PutBound { table: table_name_of(carrier.table)?, row: PutRow { bound_debits: debits, ..put_row_of(carrier.row)? }, bindings }
         }
         Kind::Delete(delete) => Mutation::Delete {
             table: table_name_of(delete.table)?,
@@ -1146,55 +1147,65 @@ fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
 
 
 pub(crate) fn escrow_movement_to_wire(movement: &escrow::Movement) -> proto::EscrowTenure {
-    use proto::escrow_tenure::{Action, Issue, Reclaim, Redeem, Release, SettleCapacity};
+    use proto::escrow_tenure::{AbandonCharge, Action, Issue, Redeem, Release, SettleCapacity};
     let request = movement.request;
     let action = match request.action {
-        escrow::Action::Issue { holder, units } => Action::Issue(Issue { holder: Vec::from(holder), units }),
-        escrow::Action::Redeem { reservation, units } => Action::Redeem(Redeem { reservation: Vec::from(reservation), units }),
-        escrow::Action::Reclaim => Action::Reclaim(Reclaim {}),
+        escrow::Action::Issue { holder, units, fence } => Action::Issue(Issue {
+            holder: Vec::from(holder), units, fence: Some(super::fences::id(fence)),
+        }),
+        escrow::Action::Redeem { reservation, units, fence } => Action::Redeem(Redeem {
+            reservation: Vec::from(reservation), units, fence: Some(super::fences::id(fence)),
+        }),
         escrow::Action::SettleCapacity { units } => Action::SettleCapacity(SettleCapacity { units }),
-        escrow::Action::Release { reservation } => Action::Release(Release { reservation: Vec::from(reservation) }),
+        escrow::Action::Release(escrow::ChargeRef { reservation, original_claim, original_incarnation }) => Action::Release(Release {
+            reservation: Vec::from(reservation), original_claim: Some(super::fences::claim(&original_claim)), original_incarnation: Vec::from(original_incarnation.bytes()),
+        }),
+        escrow::Action::AbandonCharge(escrow::ChargeRef { reservation, original_claim, original_incarnation }) => Action::AbandonCharge(AbandonCharge {
+            reservation: Vec::from(reservation), original_claim: Some(super::fences::claim(&original_claim)), original_incarnation: Vec::from(original_incarnation.bytes()),
+        }),
     };
     proto::EscrowTenure {
         bound: Some(bound_group(&movement.bound)), issuer: Vec::from(request.account.issuer),
-        account: Vec::from(request.account.account), generation: request.generation, action: Some(action),
+        account: Vec::from(request.account.account), declaration_generation: request.declaration_generation.get(), action: Some(action),
     }
 }
 
 pub(crate) fn escrow_movement_from_wire(wire: &proto::EscrowTenure) -> Result<escrow::Movement> {
     use proto::escrow_tenure::Action;
     let identity = |bytes: &[u8]| bytes.try_into().map_err(|_| invalid("An escrow identity has 32 bytes"));
-    let action = match wire.action.as_ref().ok_or_else(|| invalid("Missing escrow action"))? {
-        Action::Issue(issue) if issue.units != 0 => escrow::Action::Issue { holder: identity(&issue.holder)?, units: issue.units },
-        Action::Redeem(redeem) if redeem.units != 0 => escrow::Action::Redeem { reservation: identity(&redeem.reservation)?, units: redeem.units },
-        Action::Reclaim(_) => escrow::Action::Reclaim,
-        Action::SettleCapacity(settle) if settle.units != 0 => escrow::Action::SettleCapacity { units: settle.units },
-        Action::Release(release) => escrow::Action::Release { reservation: identity(&release.reservation)? },
-        Action::Issue(_) | Action::Redeem(_) | Action::SettleCapacity(_) => return Err(invalid("An escrow charge or issuance must be positive")),
+    let charge = |reservation: &[u8], original_claim: Option<proto::FenceClaim>, original_incarnation: &[u8]| -> Result<escrow::ChargeRef> {
+        let original_claim = super::fences::claim_of(required(original_claim, "the original escrow claim")?)?;
+        let original_incarnation = rtdb_typed::fence::FenceIncarnation::from_bytes(
+            original_incarnation.try_into().map_err(|_| invalid("A fence incarnation has 24 bytes"))?,
+        );
+        Ok(escrow::ChargeRef { reservation: identity(reservation)?, original_claim, original_incarnation })
     };
-    if wire.generation == 0 {
-        return Err(invalid("An escrow tenure must be positive"));
-    }
+    let action = match wire.action.as_ref().ok_or_else(|| invalid("Missing escrow action"))? {
+        Action::Issue(issue) => escrow::Action::Issue { holder: identity(&issue.holder)?, units: issue.units, fence: super::fences::id_of(issue.fence.clone())? },
+        Action::Redeem(redeem) => escrow::Action::Redeem {
+            reservation: identity(&redeem.reservation)?, units: redeem.units, fence: super::fences::id_of(redeem.fence.clone())?,
+        },
+        Action::SettleCapacity(settle) => escrow::Action::SettleCapacity { units: settle.units },
+        Action::Release(release) => escrow::Action::Release(charge(&release.reservation, release.original_claim.clone(), &release.original_incarnation)?),
+        Action::AbandonCharge(abandon) => escrow::Action::AbandonCharge(charge(&abandon.reservation, abandon.original_claim.clone(), &abandon.original_incarnation)?),
+    };
+    let declaration_generation = std::num::NonZeroU64::new(wire.declaration_generation)
+        .ok_or_else(|| invalid("An escrow declaration generation must be positive"))?;
     Ok(escrow::Movement {
         bound: bound_group_of(required(wire.bound.clone(), "an escrow bound")?)?,
         request: escrow::Request {
             account: escrow::AccountId { issuer: identity(&wire.issuer)?, account: identity(&wire.account)? },
-            generation: wire.generation, action,
+            declaration_generation, action,
         },
     })
 }
 
 pub(crate) fn escrow_receipt_to_wire(receipt: escrow::Receipt) -> proto::EscrowReceipt {
-    use proto::escrow_receipt::{CapacitySettled, Issued, Outcome, Reclaimed, Redeemed, Released};
+    use proto::escrow_receipt::{Abandoned, CapacitySettled, Issued, Outcome, Redeemed, Released};
     let outcome = match receipt {
-        escrow::Receipt::Issued { units, expires } => Outcome::Issued(Issued { units, expires_micros: expires }),
+        escrow::Receipt::Issued { units } => Outcome::Issued(Issued { units }),
         escrow::Receipt::Redeemed { reservation, units } => Outcome::Redeemed(Redeemed { reservation: Vec::from(reservation), units }),
-        escrow::Receipt::Reclaimed { returned, seal } => Outcome::Reclaimed(Reclaimed {
-            returned,
-            seal: seal.map(|seal| proto::escrow_receipt::reclaimed::Seal {
-                generation: seal.generation, reservations: Vec::from(seal.reservations),
-            }),
-        }),
+        escrow::Receipt::Abandoned { reservation, units } => Outcome::Abandoned(Abandoned { reservation: Vec::from(reservation), units }),
         escrow::Receipt::CapacitySettled { fits } => Outcome::CapacitySettled(CapacitySettled { fits }),
         escrow::Receipt::Released { reservation, returned } => Outcome::Released(Released { reservation: Vec::from(reservation), returned }),
     };
@@ -1205,24 +1216,18 @@ pub(crate) fn escrow_receipt_from_wire(wire: &proto::EscrowReceipt) -> Result<es
     use proto::escrow_receipt::Outcome;
     let identity = |bytes: &[u8]| bytes.try_into().map_err(|_| invalid("An escrow reservation has 32 bytes"));
     match wire.outcome.as_ref().ok_or_else(|| invalid("Missing escrow receipt"))? {
-        Outcome::Issued(issued) if issued.units != 0 => Ok(escrow::Receipt::Issued { units: issued.units, expires: issued.expires_micros }),
+        Outcome::Issued(issued) if issued.units != 0 => Ok(escrow::Receipt::Issued { units: issued.units }),
         Outcome::Redeemed(redeemed) if redeemed.units != 0 => Ok(escrow::Receipt::Redeemed {
             reservation: identity(&redeemed.reservation)?, units: redeemed.units,
         }),
-        Outcome::Reclaimed(reclaimed) => Ok(escrow::Receipt::Reclaimed {
-            returned: reclaimed.returned,
-            seal: reclaimed.seal.as_ref().map(|seal| {
-                if seal.generation == 0 {
-                    return Err(invalid("An escrow seal needs a positive generation"));
-                }
-                Ok::<_, rtdb_value::error::Anomaly>(escrow::ReclaimSeal { generation: seal.generation, reservations: identity(&seal.reservations)? })
-            }).transpose()?,
+        Outcome::Abandoned(abandoned) if abandoned.units != 0 => Ok(escrow::Receipt::Abandoned {
+            reservation: identity(&abandoned.reservation)?, units: abandoned.units,
         }),
         Outcome::CapacitySettled(settled) => Ok(escrow::Receipt::CapacitySettled { fits: settled.fits }),
         Outcome::Released(released) => Ok(escrow::Receipt::Released {
             reservation: identity(&released.reservation)?, returned: released.returned,
         }),
-        Outcome::Issued(_) | Outcome::Redeemed(_) => Err(invalid("An escrow charge or issuance receipt must be positive")),
+        Outcome::Issued(_) | Outcome::Redeemed(_) | Outcome::Abandoned(_) => Err(invalid("An escrow charge or issuance receipt must be positive")),
     }
 }
 
@@ -1342,6 +1347,31 @@ pub(crate) fn bound_group_of(group: proto::BoundGroup) -> Result<BoundGroup> {
     })
 }
 
+fn bound_debits(debits: &rtdb_typed::submit::BoundDebits) -> Vec<proto::BoundDebit> {
+    use rtdb_typed::submit::BoundDisposition;
+    debits.entries().iter().map(|debit| proto::BoundDebit {
+        group: Some(bound_group(&debit.group)),
+        disposition: match debit.disposition {
+            BoundDisposition::Refuse => proto::BoundDisposition::Refuse as i32,
+            BoundDisposition::OweDebt => proto::BoundDisposition::OweDebt as i32,
+        },
+    }).collect()
+}
+
+fn bound_debits_of(raw: Vec<proto::BoundDebit>) -> Result<rtdb_typed::submit::BoundDebits> {
+    use rtdb_typed::submit::{BoundDebit, BoundDebits, BoundDisposition};
+    let entries = raw.into_iter().map(|debit| {
+        let group = bound_group_of(required(debit.group, "a debit's bound group")?)?;
+        let disposition = match proto::BoundDisposition::try_from(debit.disposition) {
+            Ok(proto::BoundDisposition::Refuse) => BoundDisposition::Refuse,
+            Ok(proto::BoundDisposition::OweDebt) => BoundDisposition::OweDebt,
+            _ => return Err(invalid("A bound debit needs a recognized disposition")),
+        };
+        Ok(BoundDebit { group, disposition })
+    }).collect::<Result<_>>()?;
+    BoundDebits::new(entries).ok_or_else(|| invalid("Bound debits must name distinct groups"))
+}
+
 fn condition(condition: &Condition) -> proto::alternative::Condition {
     use proto::alternative::{Adds, Condition as ProtoCondition, Guards};
     match condition {
@@ -1351,11 +1381,8 @@ fn condition(condition: &Condition) -> proto::alternative::Condition {
         Condition::RequireUniqueAll(group) => ProtoCondition::RequireUniqueAll(proto::UniqueGroup {
             tuples: group.tuples().iter().map(unique).collect(),
         }),
-        Condition::FitsBound(condition) => ProtoCondition::FitsBound(proto::FitCondition {
-            table: Some(table(&condition.bound.table)),
-            index: Some(condition.bound.index.clone()),
-            scope: condition.bound.scope.iter().map(value).collect(),
-            additional_bounds: condition.additional_bounds.iter().map(bound_group).collect(),
+        Condition::AdmittedBoundFit(condition) => ProtoCondition::AdmittedBoundFit(proto::AdmittedBoundFit {
+            groups: condition.groups().map(bound_group).collect(),
         }),
     }
 }
@@ -1372,10 +1399,10 @@ fn condition_of(condition: proto::alternative::Condition) -> Result<Condition> {
             UniqueGroup::new(group.tuples.into_iter().map(unique_of).collect::<Result<_>>()?)
                 .ok_or_else(|| invalid("An adapter uniqueness group is non-empty"))?,
         ),
-        ProtoCondition::FitsBound(condition) => Condition::FitsBound(FitCondition {
-            bound: bound_group_of(proto::BoundGroup { table: condition.table, index: condition.index, scope: condition.scope })?,
-            additional_bounds: condition.additional_bounds.into_iter().map(bound_group_of).collect::<Result<_>>()?,
-        }),
+        ProtoCondition::AdmittedBoundFit(condition) => Condition::AdmittedBoundFit(
+            AdmittedBoundFit::new(condition.groups.into_iter().map(bound_group_of).collect::<Result<_>>()?)
+                .ok_or_else(|| invalid("An admitted fit names a nonempty set of distinct bound groups"))?,
+        ),
         ProtoCondition::Adds(group) => Condition::Adds(
             BoundedAddGroup::new(group.adds.into_iter().map(bounded_add_of).collect::<Result<_>>()?)
                 .ok_or_else(|| invalid("An adapter counter group names distinct cells that refuse overflow"))?,
@@ -1421,8 +1448,6 @@ pub(crate) fn publication_part(part: &crate::publication::Part) -> proto::Public
             condition: part.condition.as_ref().map(condition),
             on_false: part.on_false.iter().map(mutation).collect(),
         }),
-        reader_scope_token: part.reader_scope_token().map(|token| token.0.to_vec()),
-        standing: if part.standing().sets().is_empty() { Vec::new() } else { part.standing().encode() },
         fence_claims: part.fence_claims().iter().map(super::fences::claim).collect(),
         expected_incarnation: part.expected_incarnation().map(|incarnation| incarnation.bytes().to_vec()),
     }
@@ -1439,18 +1464,11 @@ pub(crate) fn publication_part_of(wire: proto::PublicationPart) -> std::result::
         ),
         None => (None, Vec::new()),
     };
-    let token = wire.reader_scope_token.map(|bytes| array(bytes, "staged reader scope").map(ReaderScopeToken))
-        .transpose().map_err(|_| PartError::InvalidEncoding)?;
-    let standing = if wire.standing.is_empty() {
-        rtdb_typed::reservation::Standing::default()
-    } else {
-        rtdb_typed::reservation::Standing::decode(&wire.standing).map_err(|_| PartError::InvalidEncoding)?
-    };
     let fence_claims = wire.fence_claims.into_iter().map(super::fences::claim_of)
         .collect::<Result<_>>().map_err(|_| PartError::InvalidEncoding)?;
     let incarnation = wire.expected_incarnation.map(|bytes| array(bytes, "publication incarnation")
         .map(rtdb_typed::fence::FenceIncarnation::from_bytes)).transpose().map_err(|_| PartError::InvalidEncoding)?;
-    Part::fragment(guards, ops, condition, on_false)?.with_reader_scope_token(token).with_standing(standing)
+    Part::fragment(guards, ops, condition, on_false)?
         .with_fence_claims(fence_claims).with_expected_incarnation(incarnation)
 }
 
@@ -1939,6 +1957,7 @@ mod tests {
             place_by: Some(rtdb_typed::model::PlaceBy::place()),
         };
         let add = BoundedAdd {
+            bound_debits: Default::default(),
             table: notes(), place: b"p".to_vec(), id: b"a".to_vec(), column: "n".into(), delta: -2, min: 0, max: 10, overflow: Overflow::Refuse,
             expires: Some(90),
             units_on_create: [b"subject".to_vec()].into(),
@@ -1954,6 +1973,7 @@ mod tests {
             ops: vec![
                 Mutation::DefineGoverned { def, visibility: Visibility { column: "_place".into() } },
                 Mutation::Put { table: notes(), row: PutRow {
+                    bound_debits: Default::default(),
                     id: b"a".to_vec(), place: b"p".to_vec(), units: [b"u".to_vec()].into(),
                     valid_from: Some(Instant::CommitTime { plus_micros: 5 }), valid_to: None, expires: Some(Instant::At(7)),
                     columns: [("n".to_owned(), Term::CommitPosition), ("t".to_owned(), Term::Value(Value::Point { lon: F64(1.0), lat: F64(2.0) }))].into(),
@@ -1991,6 +2011,7 @@ mod tests {
             let op = Mutation::PutBound {
                 table: notes(),
                 row: PutRow {
+                    bound_debits: Default::default(),
                     id: b"a".to_vec(), place: b"p".to_vec(), units: Default::default(),
                     valid_from: None, valid_to: None, expires: None, columns: Default::default(),
                 },

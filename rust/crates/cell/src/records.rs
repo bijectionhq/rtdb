@@ -33,6 +33,7 @@ use crate::pool_envelope::PoolClass;
 pub(crate) mod control_members;
 mod drop;
 mod fork;
+mod founder_authority;
 mod loss;
 mod names;
 mod quarantine;
@@ -42,12 +43,10 @@ pub use fork::{DiscardedBirth, ForkDiscard, ForkDiscardFence, ForkDiscardTarget,
 pub use loss::{LostHome, LossCut, LossRecord, LossStage, SurvivingCut, UndoneInterval};
 pub use quarantine::{QuarantineBound, QuarantineEvidenceRecord, QuarantineRecord, QuarantineStatus, quarantined};
 pub use restore::{RestoreReceipt, RestoredCut};
-mod reservation_limits;
 mod routes;
 pub mod suspension;
 mod terminal_principal_revocations;
 pub use names::{Departure, RouteClaim};
-pub use reservation_limits::{ReservationLimitEdit, ReservationLimitRecord};
 pub use routes::{
     ClosedRoutePool, ROUTE_JOURNAL_RETAINED, RouteChange, RouteChanges, RouteEntry, RouteEvent, RouteJournalBounds, RouteJournalPage, RoutePosition,
     RouteSlot, RouteSnapshot,
@@ -149,8 +148,6 @@ pub enum ControlFamily {
     PoolDomain,
     /// Cell-scoped monotone keeper-witnessed census read fence.
     CensusFence,
-    /// Control's absolute R40 charging policy for one database, read by its writer.
-    ReservationLimits,
     /// Cell-scoped evidence of a database's newest parked end.
     ParkedSeal,
     /// Physical pools of owner databases left behind by a move, keyed by home database and owner database.
@@ -165,6 +162,8 @@ pub enum ControlFamily {
     GrantRoots,
     /// Immutable terminal trust facts, keyed by authenticated Submit principal.
     TerminalPrincipalRevocation,
+    /// Control-signed authority for a founder family.
+    FounderAuthority,
     /// A pool's activated signer slot, which only that pool trusts.
     PoolSigner,
     /// Pool-scoped lifecycle request retry receipt.
@@ -214,7 +213,6 @@ impl ControlFamily {
         Self::ForkDisposition,
         Self::PoolDomain,
         Self::CensusFence,
-        Self::ReservationLimits,
         Self::ParkedSeal,
         Self::OwnerPool,
         Self::NameIndex,
@@ -222,6 +220,7 @@ impl ControlFamily {
         Self::Suspension,
         Self::GrantRoots,
         Self::TerminalPrincipalRevocation,
+        Self::FounderAuthority,
         Self::PoolSigner,
         Self::LifecycleRetry,
         Self::FenceEnrollment,
@@ -262,7 +261,7 @@ impl ControlFamily {
             Self::RouteSeatHint => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolSeatHints, WriteDiscipline::CreateThenDelete, OWNER, "route-seat-hint", 1),
             Self::DomainSeatHint => RegisterFamily::new(ScopeKind::Domain, GrantClass::DomainMutable, WriteDiscipline::CreateThenDelete, OWNER, "domain-seat-hint", 1),
             Self::Name => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "name", 2),
-            Self::NameBinding => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "name-binding", 8),
+            Self::NameBinding => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "name-binding", 9),
             Self::DropEvidence => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "dropped", 1),
             Self::TerminalSealEvidence => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "terminal-seal", 1),
             Self::QuarantineEvidence => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "quarantine-evidence", 1),
@@ -282,7 +281,6 @@ impl ControlFamily {
             Self::ForkDisposition => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "fork-disposition", 2),
             Self::PoolDomain => Self::create_only(CreateOnlyScope::Pool, WriteDiscipline::CreateOnly, "pool-domain", 1),
             Self::CensusFence => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "census-fence", 1),
-            Self::ReservationLimits => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "reservation-limits", 1),
             Self::ParkedSeal => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "parked-seal", 2),
             Self::OwnerPool => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellMutable, WriteDiscipline::CreateThenDelete, OWNER, "owner-pool", 1),
             Self::NameIndex => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "name-index", 1),
@@ -292,6 +290,7 @@ impl ControlFamily {
             Self::TerminalPrincipalRevocation => RegisterFamily::new(
                 ScopeKind::Cell, GrantClass::CellTrustCreateOnly, WriteDiscipline::CreateOnly, OWNER, "terminal-principal-revocation", 1,
             ),
+            Self::FounderAuthority => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "founder-authority", 1),
             Self::PoolSigner => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "pool-signer", 1),
             Self::LifecycleRetry => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "lifecycle-retry", 5),
             Self::FenceEnrollment => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "fence-enrollment", 1),
@@ -448,6 +447,7 @@ pub struct CensusFenceRecord {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NamedRecord {
+    pub ordering: rtdb_typed::reservation::DatabaseOrdering,
     pub name: Option<String>,
     pub feed_key: Vec<u8>,
     /// The class the database was created with, fixed at birth.
@@ -475,6 +475,7 @@ impl NamedRecord {
 
     pub fn at_birth(name: Option<String>) -> Self {
         Self {
+            ordering: rtdb_typed::reservation::DatabaseOrdering::Shared,
             name,
             feed_key: Vec::new(),
             class: DatabaseClass::Data,
@@ -895,6 +896,9 @@ impl ControlRecords {
             }
             if current.value.feed_key != record.feed_key {
                 return Err(Anomaly::from_code(crate::errors::FEED_KEY, "The birth feed key is immutable"));
+            }
+            if current.value.ordering != record.ordering {
+                return Err(Anomaly::from_code(crate::errors::CONFIGURATION, "The birth ordering provision is immutable"));
             }
         }
         self.name_bindings().cas(&key, observed, &record).await
@@ -1618,3 +1622,13 @@ impl rtdb_writer::CensusFenceReader for ControlRecords {
 
 #[cfg(test)]
 mod tests;
+
+#[async_trait::async_trait]
+impl rtdb_writer::ReservationLimitsReader for ControlRecords {
+    async fn read(&self, cell: &Cell, db: Db) -> Result<Option<rtdb_typed::reservation::ChargingLimits>> {
+        let named = self.named(cell, db).await?.ok_or_else(|| {
+            Anomaly::from_code(crate::errors::CONFIGURATION, "The database has no authoritative ordering provision")
+        })?;
+        Ok(named.value.ordering.dedicated())
+    }
+}

@@ -22,7 +22,7 @@
         "rust/crates/shard/src/write/agreement.rs"
       ],
       "require": {
-        "HC3 encodes only the optional line time of the Control Mark": "time: match timed_xact \\{\\s*Some\\(time\\) => time,\\s*None => match &entry\\.record \\{\\s*Record::Shard\\(operation\\) => shard_header_time\\(operation, coordinates\\.stream\\),\\s*Record::Reservation\\(_\\) => PlacedTime::Untimed,\\s*Record::Beacon => placed_time\\(sections_time\\(&entry\\.sections\\)\\?\\)\\?,\\s*\\},[\\s\\S]*?fn shard_header_time\\([\\s\\S]*?\\{\\s*if stream == FrameStream::Control\\s*&& let ShardRecord::Mark \\{ time_floor: Some\\(time\\), \\.\\. \\} = operation\\s*\\{\\s*return PlacedTime::Committed\\(rtdb_value::timestamp::Timestamp\\(\\*time\\)\\);\\s*\\}\\s*PlacedTime::Untimed\\s*\\}"
+        "HC3 encodes only the optional line time of the Control Mark": "time: match timed_xact \\{\\s*Some\\(time\\) => time,\\s*None => match &entry\\.record \\{\\s*Record::Shard\\(operation\\) => shard_header_time\\(operation, coordinates\\.stream\\),\\s*Record::Beacon\\s*\\|\\s*Record::Reservation\\(_\\) => placed_time\\(sections_time\\(&entry\\.sections\\)\\?\\)\\?,\\s*\\},[\\s\\S]*?fn shard_header_time\\([\\s\\S]*?\\{\\s*if stream == FrameStream::Control\\s*&& let ShardRecord::Mark \\{ time_floor: Some\\(time\\), \\.\\. \\} = operation\\s*\\{\\s*return PlacedTime::Committed\\(rtdb_value::timestamp::Timestamp\\(\\*time\\)\\);\\s*\\}\\s*PlacedTime::Untimed\\s*\\}"
       }
     },
     {

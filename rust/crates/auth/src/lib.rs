@@ -1147,20 +1147,17 @@ impl Principal {
         self.rights_on(database).contains(Right::HandoffWriter)
     }
 
-    /// An admitted database write may assert its commit scope only under its own effective right set.
-    pub fn decision_visibility(
-        &self, database: &str, asserted: Option<rtdb_value::labels::ReaderScopeToken>,
-    ) -> rtdb_value::labels::DecisionVisibility {
-        use rtdb_value::labels::WriteLabels;
+    pub fn decision_visibility(&self, database: &str) -> rtdb_value::labels::DecisionVisibility {
+        use rtdb_value::labels::{BoundAuthority, WriteLabels};
         let rights = self.capability().map_or_else(|| self.rights_on(database), AdmittedCapability::rights);
-        let writes = match (rights.contains(Right::Write), self.labels_on(database)) {
+        let write = rights.contains(Right::Write);
+        let writes = match (write, self.labels_on(database)) {
             (true, LabelCoverage::All) => WriteLabels::All,
             (true, LabelCoverage::Only(labels)) => WriteLabels::Only(labels.write.clone()),
             (false, _) => WriteLabels::Only(Default::default()),
         };
-        self.reader_scope(database).for_decision().with_write_labels(writes).with_reader_scope_token(
-            asserted.filter(|_| rights.contains(Right::AssertReaderScope)),
-        )
+        self.reader_scope(database).for_decision().with_write_labels(writes)
+            .with_bound_authority(if write { BoundAuthority::Write } else { BoundAuthority::None })
     }
 
     pub fn authorize_right(&self, database: &str, right: Right) -> Result<()> {
@@ -1316,26 +1313,6 @@ mod tests {
         assert!(!principal.may_handoff_writer("catalog"));
         assert!(!principal.may_handoff_writer("read-only"));
     }
-    #[test]
-    fn a_submit_scope_requires_the_right_on_its_own_database() {
-        use rtdb_value::labels::{ReaderScope, ReaderScopeToken};
-
-        let token = Some(ReaderScopeToken([9; 32]));
-        let principal = Principal::configured(
-            AccountIdentity::Local(UserName::new("writer").unwrap()),
-            AccessPolicy::for_account(Some(&BTreeMap::from([
-                ("trusted".into(), PolicyGrant::rights(RightSet::DATABASE_ALL.with(Right::AssertReaderScope))),
-                ("other".into(), PolicyGrant::rights(RightSet::DATABASE_ALL)),
-                ("assert-only".into(), PolicyGrant::rights(RightSet::only(Right::AssertReaderScope))),
-            ]))),
-            &MemoryBudget::new(1 << 20),
-        ).unwrap();
-        assert_eq!(principal.decision_visibility("trusted", token).reader_scope_token(), token);
-        assert_eq!(principal.decision_visibility("trusted", None).reader_scope_token(), None);
-        assert_eq!(principal.decision_visibility("other", token).reader_scope_token(), None);
-        assert_eq!(principal.decision_visibility("assert-only", token).read_scope(), &ReaderScope::PublicOnly);
-    }
-
     #[test]
     fn plain_listener_refuses_reusable_secret_methods_at_decode() {
         assert!(ListenerAuth::plain_from_rules(&[MethodRule::any(Method::Trust), MethodRule::any(Method::DeviceAuth)]).is_ok());

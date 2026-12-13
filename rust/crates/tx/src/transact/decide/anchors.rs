@@ -107,7 +107,7 @@ pub(crate) fn decide_anchors(view: &View<'_>, commit: &AnchorCommit, frame: Fram
     let tx = ResolvedTransact {
         fingerprint, receipt, metadata: Metadata::default(), effects, receipt_namespace: Some(anchor_namespace()),
         admitted_at: now, commit_ts, request: Some(CanonicalRequest([domain, &canonical].concat())),
-        adapter_frame: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
+        adapter_frame: None, escrow_issuer: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     };
     Ok(Decision::Append { position: at.0, tx, cut })
 }

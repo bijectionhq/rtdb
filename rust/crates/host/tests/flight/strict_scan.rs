@@ -116,6 +116,7 @@ impl ScanFixture {
             send(2 + number, vec![Mutation::Put {
                 table: definition.table.clone(),
                 row: PutRow {
+                    bound_debits: Default::default(),
                     id: vec![number + 1], place: format!("place-{number}").into_bytes(), units: BTreeSet::new(),
                     valid_from: None, valid_to: None, expires: None, columns: Default::default(),
                 },

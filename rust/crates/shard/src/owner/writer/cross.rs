@@ -946,7 +946,7 @@ impl ShardWriter {
             } else {
                 let mut local = ready.again();
                 if let Some(settlement) = ready.transact.owner_settlements().and_then(|owners| owners.get(&self.shard)) {
-                    crate::staging::judge_owner_settlement(self.head(), settlement, ready.transact.reader_scope_token())?;
+                    crate::staging::judge_owner_settlement(self.head(), settlement)?;
                     local.transact = std::borrow::Cow::Owned(ready.transact.as_ref().clone().settle_at_owner(self.shard)?);
                 }
                 self.transact_batch(&[local]).await.pop().expect("one binding reply")
@@ -1391,7 +1391,7 @@ impl ShardWriter {
         let settlements = if recorded { Default::default() } else { request.owner_settlements().cloned().unwrap_or_default() };
         if !settlements.is_empty() {
             let owners = peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, Arc::clone(self.pipeline.durable().memory()), participants.clone());
-            if let Err(error) = self.judge_settlements(&settlements, request, owners.as_ref(), &buffers).await {
+            if let Err(error) = self.judge_settlements(&settlements, owners.as_ref(), &buffers).await {
                 return Ok(Decided::Answered(Err(error)));
             }
         }
@@ -1569,10 +1569,9 @@ impl ShardWriter {
     /// Judges each owner's settlement of a publication across owners at that owner's state at the granted predecessor
     /// ([`crate::staging::judge_owner_settlement`]): this coordinator's own at its head, every other's through the peers.
     async fn judge_settlements(
-        &self, settlements: &BTreeMap<ShardId, rtdb_tx::transact::OwnerSettlement>, request: &GuardedWrite, peers: Option<&PeerContext<'_>>,
+        &self, settlements: &BTreeMap<ShardId, rtdb_tx::transact::OwnerSettlement>, peers: Option<&PeerContext<'_>>,
         buffers: &Arc<BufferPool>,
     ) -> Result<()> {
-        let clearance = request.reader_scope_token();
         for (shard, settlement) in settlements {
             let state = if *shard == self.shard {
                 TransactState::new(self.head().clone(), Arc::clone(self.pipeline.durable().memory()))
@@ -1580,7 +1579,7 @@ impl ShardWriter {
                 let Some(peers) = peers else { return Err(not_running(*shard)) };
                 peers.state_at(*shard, buffers).await?.0
             };
-            crate::staging::judge_owner_settlement(state.head(), settlement, clearance)?;
+            crate::staging::judge_owner_settlement(state.head(), settlement)?;
         }
         Ok(())
     }

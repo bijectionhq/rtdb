@@ -111,7 +111,6 @@ pub fn effect_for(verb: Verb, reason: &Reason, after_handoff: bool) -> RefusalEf
         | Reason::OutOfWindow(_)
         | Reason::UnknownTable(_)
         | Reason::NotErasable(_)
-        | Reason::InvalidReservationDescriptor(_)
         | Reason::InvalidPredicate(_)
         | Reason::MemberIpv4(_)
         | Reason::UnitIdTooShort(_)
@@ -178,7 +177,6 @@ pub fn status_code(reason: &Reason) -> Code {
         Reason::Forbidden(_) | Reason::LedgerClass(_) | Reason::GrantRootRotationNotAuthorized(_)
         | Reason::ProtectedRowUnreadable(_) | Reason::ConstraintAboveWriter(_) | Reason::FenceEnrolledCellMove(_) => Code::PermissionDenied,
         Reason::InvalidRequest(_)
-        | Reason::InvalidReservationDescriptor(_)
         | Reason::InvalidPredicate(_)
         | Reason::MemberIpv4(_)
         | Reason::UnitIdTooShort(_)

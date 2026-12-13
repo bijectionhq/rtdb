@@ -53,6 +53,7 @@ async fn enroll(handle: &DatabaseHandle, retry: u8, place: &[u8], at_micros: i64
     let mut ops = enrollment.rows.into_iter().map(|row| Mutation::Put {
         table: duties(),
         row: PutRow {
+            bound_debits: Default::default(),
             id: row.id, place: row.place, units: row.units, valid_from: None, valid_to: None, expires: None,
             columns: row.columns.into_iter().map(|(name, value)| (name, Term::Value(value))).collect(),
         },

@@ -46,6 +46,7 @@ fn put(place: &[u8], text: &str) -> Mutation {
     Mutation::Put {
         table: placed(),
         row: PutRow {
+            bound_debits: Default::default(),
             id: b"r".to_vec(), place: place.to_vec(), units: BTreeSet::new(), valid_from: None, valid_to: None, expires: None,
             columns: [("text".to_owned(), Term::Value(Value::Utf8(text.to_owned())))].into(),
         },

@@ -5,7 +5,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use rtdb_fold_persisted::{history::StagingPartRef, snapshot::Snapshot};
 use rtdb_typed::{erase::binding::{BindingRef, BoundUnit}, fence::FenceIncarnation, model::TableName, submit::{Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Branch, Condition, Guard, HistoryWindow, Mutation, Submit}};
 use rtdb_value::{cell::{Cell, CellRange}, coord::LogId, hash::Digest, id::{KEY_PLACE_COLUMN, PlacementClass, TableRef}, unit_digest::{UnitAnchorKey, UnitDigest}};
-use rtdb_value::labels::ReaderScopeToken;
 use rtdb_value::timestamp::Timestamp;
 use sha2::{Digest as _, Sha256};
 
@@ -97,8 +96,6 @@ pub struct Part {
     pub(crate) on_false: Vec<Mutation>,
     fence_claims: Vec<rtdb_typed::fence::FenceClaim>,
     expected_incarnation: Option<FenceIncarnation>,
-    reader_scope_token: Option<ReaderScopeToken>,
-    standing: rtdb_typed::reservation::Standing,
     stage_lease: Option<StageLease>,
 }
 
@@ -164,7 +161,7 @@ impl Part {
         for guard in &mut guards { guard.resolve_literal_union(); }
         for op in primary.iter_mut().chain(&mut on_false) { op.resolve_observation(); }
         if let Some(condition) = &mut condition { condition.resolve_literal_unions(); }
-        Ok(Self { guards, primary, condition, on_false, fence_claims: Vec::new(), expected_incarnation: None, reader_scope_token: None, standing: Default::default(), stage_lease: None })
+        Ok(Self { guards, primary, condition, on_false, fence_claims: Vec::new(), expected_incarnation: None, stage_lease: None })
     }
 
     pub fn with_fence_claims(mut self, claims: Vec<rtdb_typed::fence::FenceClaim>) -> Self {
@@ -198,24 +195,10 @@ impl Part {
 
     pub fn stage_lease(&self) -> Option<StageLease> { self.stage_lease }
 
-    pub fn with_reader_scope_token(mut self, admitted: Option<ReaderScopeToken>) -> Self {
-        self.reader_scope_token = admitted;
-        self
-    }
-
-    pub const fn reader_scope_token(&self) -> Option<ReaderScopeToken> { self.reader_scope_token }
-
-    pub fn with_standing(mut self, standing: rtdb_typed::reservation::Standing) -> Self {
-        self.standing = standing;
-        self
-    }
-
-    pub fn standing(&self) -> &rtdb_typed::reservation::Standing { &self.standing }
-
     pub fn guards(&self) -> impl Iterator<Item = &Guard> {
         let condition = match self.condition.as_ref() {
             Some(Condition::Guards(group)) => group.guards(),
-            Some(Condition::Adds(_) | Condition::RequireUnique(_) | Condition::RequireUniqueAll(_) | Condition::FitsBound(_)) | None => &[],
+            Some(Condition::Adds(_) | Condition::RequireUnique(_) | Condition::RequireUniqueAll(_) | Condition::AdmittedBoundFit(_)) | None => &[],
         };
         self.guards.iter().chain(condition)
     }
@@ -295,7 +278,7 @@ impl Part {
     fn condition_adds(&self) -> &[BoundedAdd] {
         match self.condition.as_ref() {
             Some(Condition::Adds(group)) => group.adds(),
-            Some(Condition::Guards(_) | Condition::RequireUnique(_) | Condition::RequireUniqueAll(_) | Condition::FitsBound(_)) | None => &[],
+            Some(Condition::Guards(_) | Condition::RequireUnique(_) | Condition::RequireUniqueAll(_) | Condition::AdmittedBoundFit(_)) | None => &[],
         }
     }
 
@@ -468,7 +451,7 @@ impl ConditionParts {
         match (self, condition) {
             (slot @ Self::None, Condition::Guards(group)) => *slot = Self::Guards(group.guards().to_vec()),
             (slot @ Self::None, Condition::Adds(group)) => *slot = Self::Adds(group.adds().to_vec()),
-            (slot @ Self::None, condition @ (Condition::RequireUnique(_) | Condition::RequireUniqueAll(_) | Condition::FitsBound(_))) => {
+            (slot @ Self::None, condition @ (Condition::RequireUnique(_) | Condition::RequireUniqueAll(_) | Condition::AdmittedBoundFit(_))) => {
                 *slot = Self::Complete(condition.clone());
             }
             (Self::Guards(guards), Condition::Guards(group)) => guards.extend_from_slice(group.guards()),
@@ -535,15 +518,6 @@ mod tests {
         assert_eq!(submit.decision_guards(Branch::Alternative).cloned().collect::<Vec<_>>(), vec![guard(1), guard(3)]);
     }
 
-    #[test]
-    fn staged_standing_is_bound_to_the_canonical_part() {
-        let part = Part::new(Vec::new(), Vec::new(), None).unwrap();
-        let standing = rtdb_typed::reservation::Standing::new(&[[[2; 32], [1; 32]]], |set| set).unwrap();
-        let admitted = part.clone().with_standing(standing.clone());
-        assert_ne!(StagingPartRef::digest_body(&part.encode()), StagingPartRef::digest_body(&admitted.encode()));
-        assert_eq!(Part::decode(&admitted.encode()).unwrap().standing(), &standing);
-        assert!(Part::decode(&part.encode()).unwrap().standing().sets().is_empty());
-    }
 
     #[test]
     fn a_publication_part_checks_condition_and_fallback_rows_against_its_cell() {
@@ -576,11 +550,13 @@ mod tests {
         let binding = BoundUnit::new_dated(37, 0, [5; 10]).unwrap();
         let part = Part::new(Vec::new(), Vec::new(), Some(Alternative {
             condition: Condition::Adds(BoundedAddGroup::new(vec![BoundedAdd {
+                bound_debits: Default::default(),
                 table: table.clone(), place: place.to_vec(), id: b"left".to_vec(), column: "count".into(),
                 delta: 1, min: 0, max: 10, overflow: Overflow::Refuse, expires: None,
                 units_on_create: [common.clone()].into(),
             }]).unwrap()),
             on_false: vec![Mutation::PutBound { table, row: rtdb_typed::submit::PutRow {
+                bound_debits: Default::default(),
                 id: b"right".to_vec(), place: place.to_vec(), units: [common.clone(), other.clone()].into(),
                 valid_from: None, valid_to: None, expires: None, columns: Default::default(),
             }, bindings: vec![BindingRef { place: place.to_vec(), subject: [7; 32], intent: BindingIntent::Existing(binding) }] }],
@@ -640,11 +616,11 @@ mod tests {
     #[test]
     fn a_staged_fit_condition_is_joined_with_both_arms() {
         let table = TableName::new("app", "registry").unwrap();
-        use rtdb_typed::submit::{BoundGroup, FitCondition};
-        let condition = Condition::FitsBound(FitCondition {
-            bound: BoundGroup { table: table.clone(), index: "limit".into(), scope: vec![rtdb_typed::model::Value::Binary(vec![9; 32])] },
-            additional_bounds: vec![BoundGroup { table: table.clone(), index: "ceiling".into(), scope: Vec::new() }],
-        });
+        use rtdb_typed::submit::{BoundGroup, AdmittedBoundFit};
+        let condition = Condition::AdmittedBoundFit(AdmittedBoundFit::new(vec![
+            BoundGroup { table: table.clone(), index: "limit".into(), scope: vec![rtdb_typed::model::Value::Binary(vec![9; 32])] },
+            BoundGroup { table: table.clone(), index: "ceiling".into(), scope: Vec::new() },
+            ]).unwrap());
         assert_staged_condition_joined(table, condition);
     }
 

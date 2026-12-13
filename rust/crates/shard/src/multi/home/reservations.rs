@@ -56,7 +56,7 @@ use rtdb_index::section::IndexDelta;
 use rtdb_typed::{
     model::TableName,
     reservation::{
-        AfterConflict, Book, Check, Requirement, ConflictId, Footprint, Grant, LiveCharge, Refusal, Reservation, RestoreFence, Succession,
+        AfterConflict, Book, Check, ConflictId, Footprint, Grant, LiveCharge, Refusal, Reservation, RestoreFence, Succession,
         Ticket, Turn,
     },
     submit::TableChanges,
@@ -156,7 +156,6 @@ impl Reservations {
     /// What every live turn of the book holds of the stocks at `now`: its charged lease, or what remains of a restored one's.
     fn charges(&self, now: Timestamp) -> Vec<LiveCharge> {
         self.book.live().filter(|(_, turn)| turn.lapse > now).map(|(sequence, turn)| LiveCharge {
-            principal: turn.principal, class: turn.requirement.digest(),
             lease_micros: self.leases.get(&sequence).copied().unwrap_or(turn.lapse.0.abs_diff(now.0)),
         }).collect()
     }
@@ -166,7 +165,6 @@ impl Reservations {
 fn restored(turn: &LiveReservation) -> std::result::Result<Reservation, Refusal> {
     Ok(Reservation {
         principal: turn.principal,
-        requirement: turn.requirement.clone(),
         footprint: Footprint::decode_all(&turn.footprint)?,
         lapse: Timestamp(turn.lapse),
     })
@@ -235,7 +233,7 @@ impl Home {
     /// bound of home's log, so a caller whose clock stands still cannot keep a turn alive. Home reads no wall clock.
     fn judged(&self, now: Timestamp) -> Timestamp { now.max(self.log.witnessed_lower()) }
 
-    /// Reserves the next attempt of the caller whose last attempt conflicted (`conflict`), under `requirement`
+    /// Reserves the next attempt of the caller whose last attempt conflicted (`conflict`)
     /// (K1 point 3): its footprint holds a turn in the database's one sequence, lapsing at the earlier of `deadline` and the
     /// attempt lease. The sequence is issued only under a durable lease bound: past it, the reservation waits for the Mark that
     /// renews it. The turn is durable in home's log before the ticket is answered ([`ReservationRecord`]), so a home that
@@ -253,8 +251,11 @@ impl Home {
     /// policy's turn limits and both its stocks before it records anything. A refused or failed redemption that left no record
     /// consumes nothing.
     pub async fn reserve(
-        self: &Arc<Self>, conflict: AfterConflict, requirement: Requirement, now: Timestamp, deadline: Timestamp,
+        self: &Arc<Self>, conflict: AfterConflict, now: Timestamp, deadline: Timestamp,
     ) -> Result<Grant> {
+        let policy = self.lock().reservations.policy.clone()
+            .filter(|policy| !policy.is_shared())
+            .ok_or_else(|| rtdb_tx::transact::reservation_refused(Refusal::Disabled))?;
         let now = self.judged(now);
         let footprint = match conflict.footprint() {
             // A redemption's record holds the one guard the deciding attempt conflicted on: the placement map refuses any other.
@@ -271,12 +272,7 @@ impl Home {
         if let Some(id) = redeeming && let Some(replayed) = self.redemption_replay(id, conflict_incarnation, caller)? {
             return Ok(replayed);
         }
-        // The live policy is read outside home's lock, since its Control record is remote, and judged under it.
-        let policy = self.lock().reservations.policy.clone();
-        let limits = match policy {
-            Some(policy) => policy.read().await?,
-            None => None,
-        };
+        let limits = policy.read().await?;
         let mut committed = self.globals_committed.subscribe();
         let mut conflict = Some(conflict);
         let (lapsed, granted, principal): (Vec<u64>, std::result::Result<Grant, Refusal>, Option<Digest>) = loop {
@@ -310,9 +306,9 @@ impl Home {
                     // that issues the sequence: two concurrent grants never spend the same stock.
                     let live = state.reservations.charges(now);
                     let granted = state.reservations.book
-                        .reserve(database, incarnation.0, conflict, requirement.clone(), now, deadline, limits.turn_limits())
+                        .reserve(database, incarnation.0, conflict, now, deadline, limits.turn_limits())
                         .and_then(|grant| {
-                            let proposed = LiveCharge { principal: caller, class: requirement.digest(), lease_micros: grant.lease_micros };
+                            let proposed = LiveCharge { lease_micros: grant.lease_micros };
                             match limits.require_stock(proposed, live) {
                                 Ok(()) => Ok(grant),
                                 Err(refusal) => {
@@ -353,10 +349,10 @@ impl Home {
         let sequence = grant.ticket.sequence();
         let event = match redeeming {
             Some(id) => ReservationEvent::Redeemed {
-                principal, requirement, lapse: grant.lapse.0, footprint, predecessor: id.predecessor, attempt: id.attempt,
+                principal, lapse: grant.lapse.0, footprint, predecessor: id.predecessor, attempt: id.attempt,
                 lease_micros: grant.lease_micros,
             },
-            None => ReservationEvent::Reserved { principal, requirement, lapse: grant.lapse.0, footprint },
+            None => ReservationEvent::Reserved { principal, lapse: grant.lapse.0, footprint },
         };
         match self.record_turn(sequence, event).await {
             Ok(_) => unconsume(&**self),
@@ -375,12 +371,12 @@ impl Home {
     /// grant is [`Home::reserve`]'s, and a conflict that carries no deciding identity is refused `InvalidTicket`. A second
     /// redemption of the same conflict, concurrent or after a failover, is refused [`rtdb_tx::errors::RESERVATION_REDEEMED`].
     pub async fn redeem_conflict(
-        self: &Arc<Self>, conflict: AfterConflict, requirement: Requirement, now: Timestamp, deadline: Timestamp,
+        self: &Arc<Self>, conflict: AfterConflict, now: Timestamp, deadline: Timestamp,
     ) -> Result<Grant> {
         if conflict.deciding().is_none() {
             return Err(rtdb_tx::transact::reservation_refused(Refusal::InvalidTicket));
         }
-        self.reserve(conflict, requirement, now, deadline).await
+        self.reserve(conflict, now, deadline).await
     }
 
     /// Appends one event of the book as a record of home's own stream, a control record that gates no grant, in home's own batch
@@ -424,15 +420,21 @@ impl Home {
 
     /// What home's book answers one decision that carries `turn` (SHARD-v2 R40): admits the attempt it holds, by `principal`, on
     /// `database`, at `now` (a lapsed attempt is refused `Expired`, a ticket home holds no live turn for `InvalidTicket`), and
-    /// answers every earlier live turn whose requirement its standing covers, with its footprint. Lapsed turns end first, wake their waiters and
+    /// answers every earlier live turn with their footprints. Lapsed turns end first, wake their waiters and
     /// are recorded. Everything a decision's owner needs of the book to order it, whether it is in this process or across a network.
     pub fn check_turn(&self, database: [u8; 16], principal: Digest, turn: &Turn, now: Timestamp) -> Result<Check> {
         let now = self.judged(now);
         let mut state = self.lock();
+        if state.reservations.policy.as_ref().is_none_or(ReservationLimitsSource::is_shared) {
+            if turn.attempt.is_some() {
+                return Err(rtdb_tx::transact::reservation_refused(Refusal::Disabled));
+            }
+            return Ok(Check { turn: None, lapse: None, rivals: Vec::new() });
+        }
         let lapsed = state.reservations.lapse(now);
         let admitted = state.reservations.book.admit(database, principal, turn.attempt.as_ref(), now);
         let check = admitted.map_err(rtdb_tx::transact::reservation_refused)
-            .map(|own| state.reservations.book.check(own, &turn.standing));
+            .map(|own| state.reservations.book.check(own));
         drop(state);
         self.turns_lapsed(lapsed);
         check
@@ -453,7 +455,9 @@ impl Home {
     /// does not hold (it lapsed, or was ended already) changes nothing.
     pub fn finish_turn(&self, ticket: &Ticket) {
         let mut state = self.lock();
-        if state.meta.head().basis.database_id() != ticket.database() {
+        if state.reservations.policy.as_ref().is_none_or(ReservationLimitsSource::is_shared)
+            || state.meta.head().basis.database_id() != ticket.database()
+        {
             return;
         }
         let live = state.reservations.book.len();
@@ -476,6 +480,9 @@ impl Home {
     pub fn require_current_turn(&self, turn: &Turn) -> Result<()> {
         let Some(ticket) = turn.attempt.as_ref() else { return Ok(()) };
         let state = self.lock();
+        if state.reservations.policy.as_ref().is_none_or(ReservationLimitsSource::is_shared) {
+            return Err(rtdb_tx::transact::reservation_refused(Refusal::Disabled));
+        }
         state.reservations.book.require_current(state.meta.head().basis.database_id(), ticket)
             .map_err(rtdb_tx::transact::reservation_refused)
     }

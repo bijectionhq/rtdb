@@ -26,7 +26,7 @@
         "rust/crates/format/src/log_record/wire.rs"
       ],
       "require": {
-        "An Xact reaches the dedicated scan before the normal record conversion": "if let Some\\(Kind::Xact\\(xact\\)\\) = self\\.kind \\{\\s*return shard::scan_xact\\(xact\\);\\s*\\}\\s*let record = match super::Record::try_from\\(self\\)\\? \\{\\s*super::Record::Shard\\(record\\) => record,\\s*super::Record::Reservation\\(_\\) => return Ok\\(XactCutoverScan::Ready\\),"
+        "An Xact reaches the dedicated scan before the normal record conversion": "if let Some\\(Kind::Xact\\(xact\\)\\) = self\\.kind \\{\\s*return shard::scan_xact\\(xact\\);\\s*\\}\\s*let record = match super::Record::try_from\\(self\\)\\? \\{\\s*super::Record::Shard\\(record\\) => record,\\s*super::Record::Reservation\\(_\\) => return Err\\(invalid\\(\"A shard operation cannot carry a dedicated turn edit\"\\)\\),"
       }
     }
   ]

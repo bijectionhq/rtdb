@@ -186,9 +186,6 @@ impl ShardWriter {
                 }
                 self.fold_merge_edep(frame.version, *giver_edep)?;
                 self.note_adopted(Version(*place));
-                if *from != self.shard && root.is_none() {
-                    self.restore_received_clearance(Version(*place)).await?;
-                }
                 let is_split = root.is_none() && self.shard != ShardId::HOME
                     && (*from == ShardId::HOME || !self.pipeline.durable().head().meta.shard_placement().ranges_of(*from).is_empty());
                 if is_split {
@@ -432,56 +429,9 @@ impl ShardWriter {
     ///
     /// The giver's generation floors travel in the same step too (R80, [`Self::carry_generation_floors`]).
     ///
-    /// So do the exact Total clearance contributions of the moved entities (SHARD-v2 R85, [`Self::receive_total_clearance`]).
     pub(crate) fn carry_kept_totals(&mut self, giver: &HeadState, place: Version, places: &[PlaceRange]) -> Result<bool> {
         let floors = self.carry_generation_floors(giver, place)?;
-        self.receive_total_clearance(giver, place)?;
-        // An open receiver can repeat this carry after a failed publication. Its signed sections still need that checkpoint.
-        let clearance = !self.adopted(place) && self.head().meta.total_clearance().keys().next().is_some();
-        Ok(self.carry_moved_state(giver, place, places)? || floors || clearance)
-    }
-
-    /// Installs at this receiver, before the `Adopted` of the `Place` at `place`, the exact Total clearance contributions
-    /// `giver` handed under it of the entities this owner now owns (SHARD-v2 R85), so the owner image answers again with each
-    /// moved contribution counted once, here, with its expiry instant and its row-version and unit-mask dependencies. Where the
-    /// giver held no handed image under the `Place`, the receiver opens its signed base and tail. Keyed by the `Place`: a repeat
-    /// finds no reception owed.
-    fn receive_total_clearance(&mut self, giver: &HeadState, place: Version) -> Result<bool> {
-        let head = self.pipeline.durable().head().clone();
-        let placement = head.meta.shard_placement().clone();
-        let owns = OwnedBy { placement: &placement, shard: self.shard };
-        let mut meta = head.meta.as_ref().clone();
-        let given = giver.meta.handed_total_clearance(place.0);
-        if !meta.receive_total_clearance(place.0, given, |key, iid| owns.cell(entity_cell(head.snapshot(), key, iid)))? {
-            return Ok(false);
-        }
-        self.rebase(head.with_meta(Arc::new(meta)))?;
-        Ok(true)
-    }
-
-    /// Rebuilds the reception from the receiver's signed base and applied tail when no live giver image is available.
-    pub(crate) async fn restore_received_clearance(&mut self, place: Version) -> Result<bool> {
-        if !self.head().meta.owes_total_clearance(place.0) {
-            return Ok(false);
-        }
-        let head = rtdb_tx::typed::derive::TypedProjections.restore_adopted_total_clearance(
-            self.head(), &self.buffers, self.pipeline.durable().memory(), self.shard, place,
-        ).await?;
-        let carried = head.meta.maintained_total_clearance().keys().next().is_some();
-        self.rebase(head)?;
-        Ok(carried)
-    }
-
-    /// Releases the Total clearance contributions this giver handed under the `Place` at `place`, once home's `Adoption`
-    /// records the receiver's `Adopted` durable (SHARD-v2 R85).
-    pub(crate) fn release_handed_clearance(&mut self, place: u64) -> Result<()> {
-        let head = self.pipeline.durable().head().clone();
-        if head.meta.handed_total_clearance(place).is_none() {
-            return Ok(());
-        }
-        let mut meta = head.meta.as_ref().clone();
-        meta.release_handed_total_clearance(place);
-        self.rebase(head.with_meta(Arc::new(meta)))
+        Ok(self.carry_moved_state(giver, place, places)? || floors)
     }
 
     /// The per-place part of [`Self::carry_kept_totals`]: the moved places' kept counts, text epochs and unit scopes.
@@ -822,9 +772,6 @@ impl ShardWriter {
                 None => head.meta.census_fold().clone(),
             };
             let composed = head.composed_with_census(place, at, &giver, census).await?;
-            let composed = rtdb_tx::typed::derive::TypedProjections.restore_adopted_total_clearance(
-                &composed, &self.buffers, self.pipeline.durable().memory(), self.shard, place,
-            ).await?;
             self.rebase(composed)?;
         }
         self.census_before_merge.remove(&place);

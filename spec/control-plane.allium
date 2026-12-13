@@ -10,15 +10,24 @@
 -- Heads decodes up to 1024 distinct database identities and answers in request order.
 -- A fork-filter opening is addressed by the child database's identity.
 -- Intra-database shard placement and seat hints are specified in shard.allium.
--- The cell operator sets absolute reservation limits for one routed database at an expected policy revision.
--- The control record retains the admitted revision and the enabled limits or disabled state under the database identity.
--- A stale revision cannot overwrite a later policy.
--- Nodes have read access to this register and the owning control plane can write it.
+-- Each birth carries an immutable Shared or DedicatedFifo ordering provision for that exact database.
+-- The DedicatedFifo provision supplies positive attempt lease, live count and live lease-time limits.
+-- A continuing successor carries the predecessor's provision, and an independent fork has its own provision.
+-- A placed Create can designate an escrow issuer by its exact authenticated Submit principal ID.
+-- The birth retry identity binds the designation.
+-- Control writes the signed founder entry before name publication and starts its entry revision at one.
+-- The body, including the stale-work bound and optional issuer term, belongs to one whole-entry compare-and-swap revision.
+-- The first comparison requires the caller's expected entry revision.
+-- On a racing compare-and-swap, Control verifies the latest whole entry and rechecks the edit against it.
+-- A stale-work-bound raise preserves the latest issuer term, and an equal bound keeps the entry revision.
+-- Rebinding, rotating or transferring the issuer compares the departing term, preserves the latest stale-work bound and binds the authenticated predecessor end.
+-- Each change advances the entry revision by exactly one, with a second revision on the issuer term advancing only when that term changes.
 -- Control conditionally creates a terminal principal revocation in its own cell on an admitted mTLS operator request.
 -- Repeats return the first committed row identity.
 -- The operator receipt identifies the Control register row.
 -- A terminal revocation observation requires two complete agreeing scans of the create-only prefix and verification of every referenced row.
 -- Control returns the verified observation in canonical principal order, bound to its cell even when empty.
+-- Replacing a database birth record to record or resolve a loss preserves its ordering provision.
 -- One Control action deadline covers the entire observation.
 -- An observation that exceeds it returns Unavailable.
 -- Fence enrollment conditionally creates a cell directory entry for the authenticated namespace, ledger and data database before a first fence append.

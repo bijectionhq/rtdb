@@ -753,6 +753,27 @@ async fn named_records_enforce_immutable_feed_key_formats_and_loss() {
 }
 
 #[tokio::test]
+async fn named_records_keep_the_birth_ordering_under_replacement() {
+    use std::num::{NonZeroU32, NonZeroU64};
+    use rtdb_typed::reservation::{ChargingLimits, DatabaseOrdering, StockLimit};
+
+    let records = ControlRecords::on(RegisterStore::in_memory());
+    let cell = Cell::new("c");
+    let db = Db(Uuid::from_u128(1));
+    let ordering = DatabaseOrdering::DedicatedFifo(ChargingLimits {
+        attempt_lease_micros: NonZeroU64::MIN,
+        stock: StockLimit { count: NonZeroU32::MIN, lease_micros: NonZeroU64::MIN },
+    });
+    let created = NamedRecord { ordering, ..NamedRecord::new("orders") };
+    records.create_named(&cell, db, &created).await.unwrap().applied().unwrap();
+    let observed = records.named(&cell, db).await.unwrap().unwrap();
+    let shared = NamedRecord { ordering: DatabaseOrdering::Shared, ..observed.value };
+    let error = records.replace_named(&cell, db, &observed.tag, &shared).await.unwrap_err();
+    assert_eq!(error.code, crate::errors::CONFIGURATION);
+    assert_eq!(records.named(&cell, db).await.unwrap().unwrap().value.ordering, ordering);
+}
+
+#[tokio::test]
 async fn quarantine_keeps_first_incident_and_rejects_same_segment_reopen_or_old_format() {
     let records = ControlRecords::on(RegisterStore::in_memory());
     let cell = Cell::new("cell");

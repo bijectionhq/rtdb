@@ -2,109 +2,12 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/index/src/total/clearance.rs"
-      ],
-      "require": {
-        "a split hands every moved contribution exactly once and keeps every held section on both sides (R85)": "pub fn split_off\\(&mut self, moved: impl Fn\\(&SectionKey, \\[u8; 16\\]\\) -> bool\\) -> Result<Self> \\{[\\s\\S]*?let slices: Vec<SliceKey> = section\\.slices\\.keys\\(\\)\\.filter\\(\\|slice\\| moved\\(&key, slice\\.version\\.iid\\)\\)\\.cloned\\(\\)\\.collect\\(\\);\\s*let given = taken\\.section_mut\\(key\\.clone\\(\\)\\);\\s*for slice in slices \\{\\s*if let Some\\(contribution\\) = section\\.slices\\.get\\(&slice\\)\\.cloned\\(\\) \\{\\s*section\\.remove\\(&slice\\)\\?;\\s*given\\.insert\\(slice, contribution\\)\\?;",
-        "a receiver never claims a section it did not hold unless it held no entity (R85)": "pub fn absorb\\(&mut self, other: &Self, fresh: bool\\) -> Result<\\(\\)> \\{\\s*for \\(key, given\\) in other\\.sections\\.iter\\(\\) \\{\\s*if !fresh && !self\\.sections\\.contains_key\\(key\\) \\{ continue; \\}",
-        "a carried slice is counted once with its unit attachments (R85)": "fn insert\\(&mut self, key: SliceKey, contribution: Arc<Contribution>\\) -> Result<\\(\\)> \\{\\s*if self\\.slices\\.contains_key\\(&key\\) \\{ return Ok\\(\\(\\)\\); \\}\\s*self\\.update\\(&contribution, Sign::Plus\\)\\?;\\s*for unit in contribution\\.units\\.iter\\(\\) \\{\\s*self\\.by_unit\\.entry\\(\\*unit\\)\\.or_default\\(\\)\\.insert\\(key\\.clone\\(\\)\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/fold-persisted/src/history/clearance.rs"
-      ],
-      "require": {
-        "a reader never judges an owner image with a reception owed (R85)": "pub fn total_clearance\\(&self\\) -> &ClearanceIndex \\{\\s*let held = &self\\.index\\.total_clearance;\\s*if held\\.placement == self\\.shard_placement\\(\\)\\.version\\(\\) && held\\.receiving\\.is_empty\\(\\) \\{ &held\\.index \\}",
-        "a receiving Place leaves the owner image owed until its carry (R85)": "if receives \\{\\s*held\\.receiving\\.insert\\(place, fresh\\);",
-        "an image unavailable before the Place hands nothing unless its owner held no cell (R85)": "if held\\.placement != before \\{\\s*if !fresh \\{\\s*if receives \\{\\s*held\\.receiving\\.insert\\(place, false\\);\\s*\\}\\s*return Ok\\(\\(\\)\\);",
-        "a reception installs the moved contributions the receiver owns and only then answers again (R85)": "let received = taken\\.split_off\\(owned\\)\\?;\\s*let held = &mut self\\.index_mut\\(\\)\\.total_clearance;\\s*held\\.index\\.absorb\\(&received, fresh\\)\\?;\\s*held\\.admitted = None;\\s*held\\.receiving\\.remove\\(&place\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/typed/derive.rs"
-      ],
-      "require": {
-        "a commit maintains the owner image across an owed reception (R85)": "let mut image = next\\.maintained_total_clearance\\(\\)\\.clone\\(\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/owner/writer.rs"
-      ],
-      "require": {
-        "every owner re-seats its clearance image at each Place it folds (R85)": "self\\.pipeline\\.withdraw\\(\\);\\s*self\\.pipeline\\.durable_mut\\(\\)\\.fold_place\\(place, global\\.version\\.0, self\\.shard\\)\\?;\\s*self\\.pipeline\\.withdraw\\(\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/writer/adoption.rs"
-      ],
-      "require": {
-        "a receiver installs the giver's handed contributions before its Adopted (R85)": "pub\\(crate\\)\\s+fn\\s+carry_kept_totals\\(\\&mut\\s+self,\\s+giver:\\s+\\&HeadState,\\s+place:\\s+Version,\\s+places:\\s+\\&\\[PlaceRange\\]\\)\\s+\\->\\s+Result<bool>\\s+\\{\\s+let\\s+floors\\s+=\\s+self\\.carry_generation_floors\\(giver,\\s+place\\)\\?;\\s+self\\.receive_total_clearance\\(giver,\\s+place\\)\\?;\\s+//\\s+An\\s+open\\s+receiver\\s+can\\s+repeat\\s+this\\s+carry\\s+after\\s+a\\s+failed\\s+publication\\.\\s+Its\\s+signed\\s+sections\\s+still\\s+need\\s+that\\s+checkpoint\\.\\s+let\\s+clearance\\s+=\\s+!self\\.adopted\\(place\\)\\s+\\&\\&\\s+self\\.head\\(\\)\\.meta\\.total_clearance\\(\\)\\.keys\\(\\)\\.next\\(\\)\\.is_some\\(\\);\\s+Ok\\(self\\.carry_moved_state\\(giver,\\s+place,\\s+places\\)\\?\\s+\\|\\|\\s+floors\\s+\\|\\|\\s+clearance\\)",
-        "a receiver installs only the handed entities whose row cell it now holds (R85)": "meta\\.receive_total_clearance\\(place\\.0, given, \\|key, iid\\| owns\\.cell\\(entity_cell\\(head\\.snapshot\\(\\), key, iid\\)\\)\\)\\?",
-        "an entry of a table placed at Home stays with home (R85)": "fn entity_cell\\([^)]*\\) -> RowCell \\{\\s*if snapshot\\.placement\\(&key\\.table\\)\\.is_home\\(\\) \\{ RowCell::Home \\} else \\{ RowCell::At\\(rtdb_value::id::Iid\\(iid\\)\\.cell\\(\\)\\) \\}",
-        "clearance-only adoptions require publishing the receiver's signed sections (R85)": "let\\s+clearance\\s+=\\s+!self\\.adopted\\(place\\)\\s+\\&\\&\\s+self\\.head\\(\\)\\.meta\\.total_clearance\\(\\)\\.keys\\(\\)\\.next\\(\\)\\.is_some\\(\\);\\s+Ok\\(self\\.carry_moved_state\\(giver,\\s+place,\\s+places\\)\\?\\s+\\|\\|\\s+floors\\s+\\|\\|\\s+clearance\\)",
-        "a replay completes an uncheckpointed reception before replaying later frames (R85)": "if \\*from != self\\.shard && root\\.is_none\\(\\) \\{\\s*self\\.restore_received_clearance\\(Version\\(\\*place\\)\\)\\.await\\?;\\s*\\}[\\s\\S]*?continue;[\\s\\S]*?self\\.pipeline\\.durable_mut\\(\\)\\.apply_prefetched_staged",
-        "a live merge installs the composed signed clearance before publishing its adopted state (R85)": "let composed = head\\.composed_with_census\\(place, at, &giver, census\\)\\.await\\?;\\s*let composed = rtdb_tx::typed::derive::TypedProjections\\.restore_adopted_total_clearance\\(\\s*&composed, &self\\.buffers, self\\.pipeline\\.durable\\(\\)\\.memory\\(\\), self\\.shard, place,\\s*\\)\\.await\\?;\\s*self\\.rebase\\(composed\\)\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/sharded.rs"
-      ],
-      "require": {
-        "an owner's clearance image is installed from its root before its tail replays (R85)": "let head = rtdb_tx::typed::derive::TypedProjections\\.restore_owner_total_clearance\\(&head, self\\.factory\\.buffers\\(\\), &self\\.memory, shard\\)\\.await\\?;[\\s\\S]*?writer\\.replay_stream\\(&frames, globals, globals_through\\)\\.await\\?;",
-        "the split lists the receiver checkpoint for its carries before recording Adopted (R85)": "if carried \\{\\s*(?://[^\\n]*\\n\\s*)*self\\.flush_shard\\(receiver\\)\\.await\\?;\\s*self\\.publish\\(\\)\\.await\\?;\\s*\\}[\\s\\S]*?writer\\.append_adopted\\(handoff\\.place, handoff\\.giver, None, tail\\)\\.await\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/transact/state.rs"
-      ],
-      "require": {
-        "a Place hands exactly the entities whose row cell the owner no longer holds (R85)": "meta\\.hand_total_clearance\\(before, version, receives, fresh, \\|key, iid\\| \\{\\s*let cell = if self\\.head\\.snapshot\\(\\)\\.placement\\(&key\\.table\\)\\.is_home\\(\\) \\{\\s*RowCell::Home\\s*\\} else \\{\\s*RowCell::At\\(rtdb_value::id::Iid\\(iid\\)\\.cell\\(\\)\\)\\s*\\};\\s*!owns\\.cell\\(cell\\)\\s*\\}\\)\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/remote/seated.rs"
-      ],
-      "require": {
-        "a seated receiver restores clearance from its root before adoption or participant replay (R85)": "let head = rtdb_tx::typed::derive::TypedProjections\\.restore_owner_total_clearance\\(\\s*head, &factory\\.buffers, &factory\\.memory, shard,\\s*\\)\\.await\\?;[\\s\\S]*?adopt_received\\(&received, &mut writer, &frames, listed\\.as_ref\\(\\), frontier\\)\\.await\\?;[\\s\\S]*?writer\\.replay_stream\\(&above, globals, globals_through\\)\\.await\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/remote/peers.rs"
-      ],
-      "require": {
-        "a followed participant installs the checkpoint clearance before folding any of its suffix (R85)": "let head = home\\.shard_root_head\\(listed\\)\\.await\\?;\\s*let head = rtdb_tx::typed::derive::TypedProjections\\.restore_owner_total_clearance\\(&head, buffers, memory, shard\\)\\.await\\?;[\\s\\S]*?let mut state = TransactState::new\\(head, Arc::clone\\(memory\\)\\);\\s*fold_exact\\(&mut state, buffers, &frames, &globals, through, shard\\)\\.await\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/typed/derive.rs"
-      ],
-      "require": {
-        "a reopened clearance image reads signed sections and keeps only its owner's cells (R85)": "let section = rtdb_fold_persisted::index::materialize_total_clearance\\(\\s*head\\.snapshot\\(\\), storage, &key, cut\\.basis\\.position\\(\\), budget,\\s*\\)\\.await\\?;\\s*image\\.install\\(key, section\\);[\\s\\S]*?image\\.split_off\\(\\|key, iid\\| \\{[\\s\\S]*?!owns\\.cell\\(cell\\)\\s*\\}\\)\\?;[\\s\\S]*?meta\\.record_total_clearance\\(image, None\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/own/own_log.rs"
-      ],
-      "require": {
-        "a receiver without the live carry rebuilds from signed sections before publishing the adoption (R85)": "let carried = receiver\\.carry_kept_totals\\(giver_head, handoff\\.place, &handoff\\.places\\)\\?;\\s*let clearance = receiver\\.restore_received_clearance\\(handoff\\.place\\)\\.await\\?;[\\s\\S]*?Ok\\(cover \\|\\| carried \\|\\| clearance \\|\\| staged\\)"
-      }
-    },
-    {
-      "paths": [
+        "rust/crates/shard/src/multi/writer/adoption.rs",
+        "rust/crates/shard/src/multi/own/own_log.rs",
         "rust/crates/tx/src/replay.rs"
       ],
-      "require": {
-        "home replay restores clearance from the merge and adopted tail before continuing (R85)": "async fn fold_adopted[\\s\\S]*?self\\.transactions\\.apply_prefetched\\(&self\\.buffers, at\\.0, TransactionRecord::Tx\\(retained\\)\\)\\.await\\?;\\s*\\}\\s*if merged \\{\\s*let head = crate::typed::derive::TypedProjections\\.restore_adopted_total_clearance\\(\\s*self\\.transactions\\.head\\(\\), &self\\.buffers, self\\.transactions\\.memory\\(\\), ShardId::HOME, place,\\s*\\)\\.await\\?;\\s*self\\.transactions\\.rebase\\(head\\)\\?;"
+      "forbid": {
+        "P11 does not reconstruct or transfer retired Total clearance during adoption or replay": "\\b(?:restore_adopted_total_clearance|restore_received_clearance|receive_total_clearance)\\("
       }
     }
   ]

@@ -14,8 +14,8 @@ use tonic::Status;
 use super::{definition_to_wire, guard_to_wire, invalid, proto, rows, SpeculativeGeneration, speculative_generation_to_wire, prepare_index_to_wire, table_to_wire};
 
 /// Wire form of an ordering owner's reservation ticket.
-pub fn reservation_ticket_to_wire(ticket: &rtdb_typed::reservation::Ticket) -> proto::ReservationTicket {
-    proto::ReservationTicket {
+pub fn dedicated_turn_to_wire(ticket: &rtdb_typed::reservation::Ticket) -> proto::DedicatedTurnTicket {
+    proto::DedicatedTurnTicket {
         database_id: Bytes::copy_from_slice(&ticket.database()),
         sequence: ticket.sequence(),
         lapse_micros: Some(ticket.lapse().0),
@@ -144,7 +144,7 @@ fn expect_to_wire(record: &GlobalRef, generation: Version) -> Result<proto::Expe
 /// Returns InvalidRequest for a mismatched log identity, unencodable rows or an internal expiry sweep.
 pub fn submit_to_wire(
     submit: &Submit, database: DatabaseId, name: &str, writer_epoch: Option<u64>, seal_evidence: proto::SealKind,
-    basis_generation: Option<SpeculativeGeneration>, reader_scope_token: Option<rtdb_value::labels::ReaderScopeToken>,
+    basis_generation: Option<SpeculativeGeneration>,
 ) -> Result<proto::SubmitRequest, Status> {
     if submit.database_id != LogId::of(database).bytes() {
         return Err(invalid("a typed submission must bind the routed database log"));
@@ -171,11 +171,8 @@ pub fn submit_to_wire(
             Condition::RequireUniqueAll(group) => Wire::RequireUniqueAll(proto::UniqueGroup {
                 tuples: group.tuples().iter().map(unique_to_wire).collect(),
             }),
-            Condition::FitsBound(condition) => Wire::FitsBound(proto::FitCondition {
-                table: Some(table_to_wire(&condition.bound.table)),
-                index: condition.bound.index.clone(),
-                scope: condition.bound.scope.iter().map(super::value_to_wire).collect(),
-                additional_bounds: condition.additional_bounds.iter().map(super::bound_group_to_wire).collect(),
+            Condition::AdmittedBoundFit(condition) => Wire::AdmittedBoundFit(proto::AdmittedBoundFit {
+                groups: condition.groups().map(super::bound_group_to_wire).collect(),
             }),
             Condition::Adds(group) => Wire::Adds(proto::BoundedAddGroup {
                 adds: group.adds().iter().map(add_to_wire).collect(),
@@ -212,14 +209,11 @@ pub fn submit_to_wire(
         seal_evidence: seal_evidence as i32,
         within,
         rows,
-        standing: Vec::new(),
-        reservation_ticket: None,
-        reserve_on_conflict: None,
-        reader_scope_token: reader_scope_token.map(|token| Bytes::copy_from_slice(&token.0)),
+        dedicated_turn: None,
+        reserve_dedicated_turn_before_micros: None,
         report_work: false,
         fence_claims: Vec::new(),
         expected_incarnation: None,
-        external_tenure: None,
     })
 }
 
@@ -307,7 +301,22 @@ fn mutations_to_wire<'a>(
             Mutation::SettleOwnerCounter(settlement) => Op::SettleOwnerCounter(super::owner_counter::settlement_to_wire(settlement)),
             Mutation::Observe(observation) => Op::Observe(guard_to_wire(observation)?),
         };
-        Ok(proto::Mutation { op: Some(op) })
+        let bound_debits = match mutation {
+            Mutation::Put { row, .. } | Mutation::PutBound { row, .. } => bound_debits_to_wire(&row.bound_debits),
+            _ => Vec::new(),
+        };
+        Ok(proto::Mutation { op: Some(op), bound_debits })
+    }).collect()
+}
+
+fn bound_debits_to_wire(debits: &rtdb_typed::submit::BoundDebits) -> Vec<proto::BoundDebit> {
+    use rtdb_typed::submit::BoundDisposition;
+    debits.entries().iter().map(|debit| proto::BoundDebit {
+        group: Some(super::bound_group_to_wire(&debit.group)),
+        disposition: match debit.disposition {
+            BoundDisposition::Refuse => proto::BoundDisposition::Refuse as i32,
+            BoundDisposition::OweDebt => proto::BoundDisposition::OweDebt as i32,
+        },
     }).collect()
 }
 
@@ -343,6 +352,7 @@ fn add_to_wire(add: &BoundedAdd) -> proto::BoundedAdd {
         } as i32,
         expires_at_micros: add.expires,
         units_on_create: add.units_on_create.iter().map(|unit| Bytes::copy_from_slice(unit)).collect(),
+        bound_debits: bound_debits_to_wire(&add.bound_debits),
     }
 }
 
@@ -503,6 +513,7 @@ mod tests {
         let mutations = [Mutation::Put {
             table: TableName::new("app", "rows").unwrap(),
             row: PutRow {
+                bound_debits: Default::default(),
                 id: b"one".to_vec(),
                 place: b"here".to_vec(),
                 units: [unit.to_unit()].into(),

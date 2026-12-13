@@ -506,8 +506,13 @@ impl TryFrom<proto::CreateRequest> for DecodedCreate {
 
         let invalid = |error| Invalid { database, error };
         let name = DatabaseName::parse(&request.name).map_err(invalid)?;
+        let escrow_issuer_principal = request.escrow_issuer_principal.as_deref().map(|principal| {
+            principal.try_into().map_err(|_| Malformed(invalid_request_status("The escrow issuer needs a 32-byte principal")))
+        }).transpose()?;
         let placement = PlacedCreate {
             custody_edep: request.custody_edep,
+            escrow_issuer_principal,
+            ordering: rtdb_typed::reservation::DatabaseOrdering::Shared,
             name,
             pool_class,
             history_window: request.window_micros.map(Duration::from_micros),

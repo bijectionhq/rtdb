@@ -32,7 +32,7 @@ use rtdb_typed::{
     model::{Defined, Row, SectionCoverage, TableName, ValidTime, Value, legal_hold_definition},
     query::{Query, Shape},
     read::{self, AdapterOrigin, ReadResult},
-    reservation::{self, AfterConflict, Requirement, Standing},
+    reservation::{self, AfterConflict},
     submit::{
         ChangeError, Evidence, ExpiryEntry, FamilyHoldVersion, Guard, Head, HeldDeadline, IndexedGuardBasis, IndexedGuardError,
         IndexedGuardSelection, Mutation, Predecessor, Refusal, RetainedReceipt,
@@ -50,7 +50,6 @@ use rtdb_index::{
     projection::VersionId,
     read_token::{AnswerHandle, AnswerReadToken, AnswerRecipeToken, DerivedReadToken, TokenPayload, TokenSealer},
     section::{IndexDelta, Section, SectionKey},
-    total::clearance::ClearanceIndex,
     witness::{SummaryClock, WitnessEvidence},
 };
 
@@ -147,8 +146,6 @@ struct State {
     incarnation: u64,
     tables: BTreeMap<TableName, Table>,
     sections: BTreeMap<rtdb_index::section::SectionKey, Section>,
-    clearance: ClearanceIndex,
-    clearance_erase_epoch: usize,
     deadlines: BTreeMap<RowAddress, Slots>,
     reactions: Arc<ReactionRegistry>,
     reaction_lane_origin: rtdb_typed::changes::lanes::LaneOrigin,
@@ -519,10 +516,6 @@ impl MemoryDatabase {
         }
         let marker = self.next_cut(time)?;
         let erased = family.closed_units(id);
-        if let Cow::Owned(clearance) = state.reflected_clearance(&erased, family.erase_epoch())? {
-            state.clearance = clearance;
-        }
-        state.clearance_erase_epoch = family.erase_epoch();
         self.restore_deadlines(&mut state, cap, marker, &erased);
         state.time = Some(time);
         state.incarnation = self.state.incarnation.saturating_add(1);

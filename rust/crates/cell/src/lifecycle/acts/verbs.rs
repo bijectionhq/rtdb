@@ -694,7 +694,8 @@ impl LifecycleActs {
         current.step(StandingEvent::End(decision)).map_err(|refusal| refusal.into_anomaly())?;
         self.records.require_rebuildable(&self.cell, db).await?;
         self.heads.await_quiet(db).await?;
-        let named = NamedRecord { succeeds: Some(db), ..NamedRecord::new(successor_name.as_str()) };
+        let ordering = self.records.named(&self.cell, db).await?.ok_or_else(|| birth_conflict(db))?.value.ordering;
+        let named = NamedRecord { succeeds: Some(db), ordering, ..NamedRecord::new(successor_name.as_str()) };
         let born = self.execute_birth(successor, BirthPlan::LossSuccessor { lost: db, window, custody_edep }, named, IdClaim::Again).await?;
         let standing = self.heads.derive(db, self.standing_disposition(db)).await?;
         let plan = SealPlan::bracketed(

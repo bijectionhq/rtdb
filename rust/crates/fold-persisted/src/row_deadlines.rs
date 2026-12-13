@@ -34,7 +34,7 @@ impl RowSelector<'_> {
     }
 }
 
-use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize, ops::Range, sync::{Arc, atomic::{AtomicU64, Ordering}}};
+use std::{collections::{BTreeMap, BTreeSet}, num::{NonZeroU64, NonZeroUsize}, ops::Range, sync::{Arc, atomic::{AtomicU64, Ordering}}};
 
 use bytes::Bytes;
 use rtdb_format::log_record::shard::ShardId;
@@ -66,7 +66,8 @@ const ESCROW_BY_ROW: u8 = 12;
 pub struct EscrowDeadline {
     pub cell: rtdb_value::cell::Cell,
     pub account: rtdb_typed::escrow::AccountId,
-    pub generation: u64,
+    pub declaration_generation: NonZeroU64,
+    pub owner: rtdb_typed::escrow::FenceOwner,
     pub reservation: [u8; 32],
     pub role_bound: [u8; 32],
     pub authored: i64,
@@ -110,7 +111,11 @@ impl ExpiryDeadline {
         if let Some(escrow) = &self.escrow {
             key.extend_from_slice(&escrow.account.issuer);
             key.extend_from_slice(&escrow.account.account);
-            key.extend_from_slice(&escrow.generation.to_be_bytes());
+            key.extend_from_slice(&escrow.declaration_generation.get().to_be_bytes());
+            key.extend_from_slice(&escrow.owner.namespace);
+            key.extend_from_slice(&escrow.owner.fence);
+            key.extend_from_slice(&escrow.owner.generation.get().to_be_bytes());
+            key.extend_from_slice(&escrow.owner.incarnation);
             key.extend_from_slice(&escrow.reservation);
             key.extend_from_slice(&escrow.role_bound);
             key.extend_from_slice(&escrow.authored.to_be_bytes());
@@ -938,7 +943,11 @@ mod tests {
         let linked = ExpiryDeadline {
             escrow: Some(EscrowDeadline {
                 cell: rtdb_value::cell::Cell::At(9), account: rtdb_typed::escrow::AccountId { issuer: [1; 32], account: [2; 32] },
-                generation: 1, reservation: [3; 32], role_bound: [4; 32], authored: 10, bound: b"test-bound".to_vec(),
+                declaration_generation: NonZeroU64::MIN,
+                owner: rtdb_typed::escrow::FenceOwner {
+                    namespace: [1; 32], fence: [5; 32], generation: NonZeroU64::MIN, incarnation: [6; 24],
+                },
+                reservation: [3; 32], role_bound: [4; 32], authored: 10, bound: b"test-bound".to_vec(),
             }),
             ..row.clone()
         };

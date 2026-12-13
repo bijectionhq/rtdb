@@ -373,7 +373,7 @@ impl Sharded {
         let binds = request.adapter_submit().is_some_and(|(_, submit)| submit.binding_points().next().is_some());
         let request = if !scoped && !binds && involved.iter().all(|shard| *shard == ShardId::HOME) {
             for (shard, settlement) in request.owner_settlements().into_iter().flatten() {
-                crate::staging::judge_owner_settlement(&self.writers[shard].head().clone(), settlement, request.reader_scope_token())?;
+                crate::staging::judge_owner_settlement(&self.writers[shard].head().clone(), settlement)?;
             }
             request.settle_at_owner(ShardId::HOME)?
         } else {

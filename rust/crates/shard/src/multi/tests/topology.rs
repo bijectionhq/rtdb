@@ -997,7 +997,11 @@ async fn a_split_carries_the_moved_cells_automatic_expiries_to_the_receiver_and_
         escrow: Some(rtdb_fold_persisted::row_deadlines::EscrowDeadline {
             cell: rtdb_value::cell::Cell::At(0x4000_0000_0000_0001),
             account: rtdb_typed::escrow::AccountId { issuer: [1; 32], account: [2; 32] },
-            generation: 1, reservation: [3; 32], role_bound: [4; 32], authored: 7, bound: Vec::new(),
+            declaration_generation: std::num::NonZeroU64::MIN,
+            owner: rtdb_typed::escrow::FenceOwner {
+                namespace: [1; 32], fence: [5; 32], generation: std::num::NonZeroU64::MIN, incarnation: [6; 24],
+            },
+            reservation: [3; 32], role_bound: [4; 32], authored: 7, bound: Vec::new(),
         }),
         ..expiry(b"kept", 30)
     };
@@ -1523,58 +1527,6 @@ async fn a_split_carries_the_givers_generation_floors_to_the_receiver() {
 /// receiver's before its `Adopted`, expiry and unit attachments with them: the giver stops counting them at the `Place`, and
 /// afterwards the two owners' answers sum to the one owner's.
 /// (Fixture guessed, unrun: the giver's image is recorded directly; iids `0x50…` lie in the moved range, `0x70…` stay with it.)
-#[tokio::test]
-async fn a_split_moves_the_exact_total_clearance_contributions_to_the_receiver() {
-    use rtdb_index::{projection::VersionId, section::{SectionKey, Sign, SignedEntry, Summary}, total::clearance::{ClearanceIndex, GroupSupport}};
-    use rtdb_value::{id::{KEY_PLACE_COLUMN, PlacementClass}, index_key::ordered_place, labels::ReaderScopeToken, timestamp::Timestamp};
-    let database = Database::new();
-    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
-    let mut one = database.writer(ShardId(1), 1).await.with_typed_places(slot_places);
-    let giver_log = own_log_of(&database, ShardId(1)).await;
-    let table = TableRef::new("app", "charges");
-    let declared = [(table.clone(), PlacementClass::PlaceBy { column: KEY_PLACE_COLUMN.into() })].into();
-    let declare = |head: &HeadState| head.with_declared_placements(&declared).unwrap();
-    one.rebase(declare(one.head())).unwrap();
-
-    let key = SectionKey { table: table.clone(), identity: [2; 32], generation: 1 };
-    let token = ReaderScopeToken([3; 32]);
-    let mut image = ClearanceIndex::default();
-    for (first, expires) in [(0x50u8, 50i64), (0x70, i64::MAX)] {
-        for slot in [vec![0], [vec![1], token.0.to_vec()].concat()] {
-            image.section_mut(key.clone()).apply(&SignedEntry {
-                key: [ordered_place(b"group"), slot].concat(),
-                version: VersionId { iid: [first; 16], system_from: 1, version: 1, ordinal: 0 },
-                at: 1, time: 1, sign: Sign::Plus,
-                payload: [[first; 32].as_slice(), expires.to_be_bytes().as_slice()].concat(),
-                summary: Summary { rows: 1, length: 0, sums: Vec::new() },
-            }).unwrap();
-        }
-    }
-    let head = one.head().clone();
-    let mut meta = head.meta.as_ref().clone();
-    meta.record_total_clearance(image, None);
-    one.rebase(head.with_meta(std::sync::Arc::new(meta))).unwrap();
-    let support = |head: &HeadState, at: i64| head.meta.total_clearance().section(&key)
-        .map(|section| section.support(b"group", token, Timestamp(at)));
-    assert_eq!(support(one.head(), 2), Some(GroupSupport { presence: 2, support: 2 }));
-
-    let handoff = split(&database.home, &mut one, ShardId(2), vec![prefixes(0x40, 0x60)]).await.unwrap();
-    assert_eq!(support(one.head(), 2), Some(GroupSupport { presence: 1, support: 1 }), "the giver stops counting the moved row at the Place");
-    assert!(one.head().meta.handed_total_clearance(handoff.place.0).is_some(), "the moved contributions are handed under the Place");
-
-    let mut two = ShardWriter::new(parts(&database, ShardId(2), 1).await).unwrap().with_typed_places(slot_places);
-    two.rebase(declare(two.head())).unwrap();
-    adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), one.head(), &handoff, &mut two, Version(0), ROOMY, None).await.unwrap().unwrap();
-    assert_eq!(support(two.head(), 2), Some(GroupSupport { presence: 1, support: 1 }), "the receiver counts the moved row once");
-    assert_eq!(support(two.head(), 60), Some(GroupSupport::default()), "with its expiry instant");
-    let mut closed = two.head().meta.total_clearance().clone();
-    closed.close_unit(&[0x50; 32]).unwrap();
-    assert_eq!(closed.section(&key).unwrap().support(b"group", token, Timestamp(2)), GroupSupport::default(), "and its unit attachment");
-    // Keyed by the Place: a repeat installs nothing twice.
-    two.carry_kept_totals(one.head(), handoff.place, &[prefixes(0x40, 0x60)]).unwrap();
-    assert_eq!(support(two.head(), 2), Some(GroupSupport { presence: 1, support: 1 }));
-}
-
 /// R86: a witness that names a dynamic place family is pinned at every owner of its window: the current owners and the giver of a
 /// `Place` inside it, which no longer owns any cell. A window with no `Place` holds the current owners alone.
 /// (Fixture guessed, unrun: the readers map is empty, as `owners_across` reads only the placement map.)
@@ -1597,23 +1549,6 @@ async fn a_dynamic_family_witness_pins_every_owner_of_its_window() {
 
 /// SHARD-v2 R85: a receiver whose giver handed nothing under the `Place` (its image was unavailable, or it reopened) holds no
 /// clearance section after the carry, rather than an image missing the moved rows: it fails closed. (Fixture guessed, unrun.)
-#[tokio::test]
-async fn a_receiver_without_the_givers_handed_clearance_fails_closed() {
-    let database = Database::new();
-    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
-    let mut one = database.writer(ShardId(1), 1).await.with_typed_places(slot_places);
-    let giver_log = own_log_of(&database, ShardId(1)).await;
-    let handoff = split(&database.home, &mut one, ShardId(2), vec![prefixes(0x40, 0x60)]).await.unwrap();
-    let mut two = ShardWriter::new(parts(&database, ShardId(2), 1).await).unwrap().with_typed_places(slot_places);
-    // The giver's head as a reopened giver holds it: nothing handed.
-    let mut reopened = one.head().meta.as_ref().clone();
-    reopened.release_handed_total_clearance(handoff.place.0);
-    let reopened = one.head().clone().with_meta(std::sync::Arc::new(reopened));
-    adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), &reopened, &handoff, &mut two, Version(0), ROOMY, None).await.unwrap().unwrap();
-    assert!(two.head().meta.total_clearance().keys().next().is_none(), "the reception stays owed: no section answers");
-    assert!(two.head().meta.maintained_total_clearance().keys().next().is_none());
-}
-
 /// What a flush saw in the head it published: the carries it held, and whether the `Place` at `place` was adopted yet.
 struct SnapshotFlush {
     place: Version,
@@ -2244,6 +2179,7 @@ async fn a_split_keeps_a_protected_part_s_keys_while_any_owner_holds_it_and_reti
         let (directory, id, table, cell, placement) = (&directory, &id, table.clone(), cell_of(&place), placement.clone());
         async move {
             let row = PutRow {
+                bound_debits: Default::default(),
                 id: b"row".to_vec(), place, units: [unit.to_vec()].into(), valid_from: None, valid_to: None, expires: None, columns: Default::default(),
             };
             let part = Part::new(Vec::new(), vec![Mutation::Put { table, row }], None).unwrap();

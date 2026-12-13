@@ -136,6 +136,7 @@ entity BatchGrant {
 -- The selection depends on the admitted family name independently of the database's present stream count or first Place.
 -- Admission of the base reservation snapshot or shared operation family alone selects the base runtime.
 -- A hosted writer that reopens after durable Prepare and before the first Place selects the placed runtime with the capacity recorded by Prepare.
+-- Home refuses a dedicated grant request or ticket for a Shared database before consulting its turn book.
 -- At N = 1 there is no home: no ceiling is written and the annex stays v4, byte for byte.
 entity LeaseUnderCeiling {
     lease_through: history/Version

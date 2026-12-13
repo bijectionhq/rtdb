@@ -50,30 +50,18 @@
         "only the commit judge writes the tables a bound is held in (SHARD-v2 R59)": "if\\s+writes_bounds\\(op\\)\\s+\\{\\s+return\\s+Err\\(Refusal::InvalidMutation",
         "a listed owner's block that reads as absent is unread, never an empty block a refusal could rest on (SHARD-v2 R59)": "Read::Row\\(None\\)\\s+if\\s+!listed\\s+=>\\s+BlockRow::default\\(\\),",
         "a batch's refunds are judged before its spends, so a refund in the batch funds them (SHARD-v2 R59)": "spends\\.sort_by_key\\(\\|\\(_,\\s+delta\\)\\|\\s+\\*delta\\);",
-        "a cleared debit within one owner's live block settles without a total guard or parent read (R85)": "let block = match state\\.block\\(view, key, owner, false\\) \\{\\s*Ok\\(block\\) => Some\\(block\\),\\s*Err\\(Unread::Keys\\(keys\\)\\) => match state\\.parent\\(view, key\\)\\? \\{\\s*parent if parent\\.mode == Mode::Exact => None,\\s*_ => return Err\\(Unread::Keys\\(keys\\)\\),\\s*\\},\\s*Err\\(refused\\) => return Err\\(refused\\),\\s*\\};\\s*let live = block\\.map_or\\(0, \\|block\\| block\\.live_headroom\\(state\\.max, view\\.time\\)\\);\\s*if peak <= i128::from\\(live\\) && let Some\\(block\\) = block && let Ok\\(net\\) = i64::try_from\\(net\\)\\s*&& let Ok\\(after\\) = block\\.spend\\(net, state\\.max, view\\.time\\)\\s*\\{\\s*state\\.settle_block\\(owner, block, after\\);\\s*return Ok\\(None\\);\\s*\\}\\s*live\\s*\\} else \\{\\s*0\\s*\\};\\s*if peak > i128::from\\(local\\) && state\\.clear_group\\(view, key\\)\\? \\{\\s*let headroom = state\\.headroom\\(view, key\\)\\?;",
         "a definition deletes every bound it ends in its own commit, before any spend starts one afresh (SHARD-v2 R59)": "let\\s+ended\\s+=\\s+bounds::ended\\(judged,\\s+&overlay,\\s+&writes\\)\\?;\\s+writes\\.extend\\(ended\\);[\\s\\S]{0,200}?let\\s+ordered\\s+=\\s+bounds::OrderedWrites\\s+\\{[^}]+\\};\\s*let\\s+fit\\s+=\\s+[^;]+;\\s*let\\s+bounded\\s+=\\s+match\\s+bounds::spend\\(judged,",
         "an ended bound's parent is deleted with every block it lists, each where its key names (SHARD-v2 R59)": "deletes\\.push\\(delete\\(bound::bounds_table\\(\\)\\.table,\\s+key\\.parent_key\\(\\)\\)\\);\\s+deletes\\.extend\\(parent\\.owners\\(\\)\\.map\\(\\|owner\\|\\s+delete\\(bound::bound_blocks_table\\(\\)\\.table,\\s+key\\.block_key\\(owner\\)\\)\\)\\);",
         "a drop, or a define anew, ends every bound of the table's committed definition (SHARD-v2 R59)": "let\\s+next\\s+=\\s+if\\s+overlay\\.fresh\\.contains\\(table\\)\\s+\\{\\s+None\\s+\\}\\s+else\\s+\\{\\s+overlay\\.definition\\(table\\)\\?\\s+\\};",
-        "a table the batch drops or defines anew spends against every bound unlent, reading no row of its earlier generation (SHARD-v2 R59)": "let mut state = Self::new\\(total\\.bound\\.max, scope, declared && total\\.bound\\.clears\\(token\\), fresh\\);\\s*if !declared && let Some\\(token\\) = token && !fresh && view\\.definition\\(&key\\.table\\)\\?\\.is_some_and\\(\\|defined\\| \\{\\s*bound::bounded\\(&defined\\.def\\)\\.any\\(\\|\\(name, prior\\)\\| name == total\\.index && prior\\.evolves_to\\(total\\.bound\\)\\s*&& prior\\.cleared_reader_scope_column == total\\.bound\\.cleared_reader_scope_column\\)[\\s\\S]*?state\\.pending_clearance = Some\\(token\\);[\\s\\S]*?let fresh = overlay\\.fresh\\.contains\\(table\\);\\s*for total in totals\\.iter\\(\\)\\.filter[\\s\\S]*?Held::for_group\\(view, entry\\.key\\(\\), total, row, fresh\\)\\?",
+        "a table the batch drops or defines anew spends against every bound unlent, reading no row of its earlier generation (SHARD-v2 R59)": "let before = if overlay\\.fresh\\.contains\\(table\\) \\{\\s*None\\s*\\} else \\{\\s*view\\.view\\.versions\\(table, key\\)\\?\\.iter\\(\\)\\.find\\(\\|row\\| row\\.valid\\.contains\\(time\\)\\)\\.cloned\\(\\)\\s*\\};[\\s\\S]+?let fresh = overlay\\.fresh\\.contains\\(table\\);[\\s\\S]+?let state = Held::new\\(total\\.bound\\.max, fresh\\);",
         "a fresh bound's parent is never lent and its blocks hold nothing (SHARD-v2 R59)": "if\\s+self\\.fresh\\s+\\{\\s+self\\.parent\\s+=\\s+Some\\(BoundRow::new\\(self\\.max\\)\\);",
         "an emptied block is deleted, never written empty, so a parent lists every block row there is (SHARD-v2 R59)": "let write = if\\s+block\\.granted\\(\\)\\s+==\\s+0\\s+\\{\\s+delete\\(bound::bound_blocks_table\\(\\)\\.table,\\s+key\\.block_key\\(\\*owner\\)\\)",
         "a redefine ends each bound it no longer declares under the same sum and scope, and moving the maximum ends none (SHARD-v2 R59)": "!next\\.is_some_and\\(\\|next\\|\\s+bounded\\(next\\)\\.any\\(\\|\\(kept,\\s+now\\)\\|\\s+kept\\s+==\\s+\\*index\\s+&&\\s+bound\\.evolves_to\\(now\\)\\)\\)",
         "a table's bound parents are one key range: a bound's identity starts with its table's prefix (SHARD-v2 R59)": "id\\[\\.\\.TABLE_PREFIX\\]\\.copy_from_slice\\(&table_prefix\\(&self\\.table\\)\\);",
-        "the writer's clearance decides what a spend past the reclaim does, never whether it is judged: refused for a writer cleared for the bound, owed as debt for one the bound is above (SHARD-v2 R59, R45)": "let token = view\\.visibility\\.reader_scope_token\\(\\);[\\s\\S]*?self\\.cleared = view\\.view\\.bound_group_clears\\(key, token, rtdb_value::timestamp::Timestamp\\(view\\.time\\)\\)\\?;[\\s\\S]*?const fn on_full\\(&self\\) -> OnFull \\{ if self\\.cleared \\{ OnFull::Refuse \\} else \\{ OnFull::Owe \\} \\}[\\s\\S]*?if state\\.spends\\.values\\(\\)\\.any\\(\\|net\\| \\*net > 0\\) \\{\\s*state\\.clear_group\\(view, key\\)\\?;[\\s\\S]*?ledger::judge\\(owner,\\s*block,\\s*delta,\\s*bound\\.max,\\s*view\\.time,\\s*parent\\.as_ref\\(\\),\\s*others\\.as_ref\\(\\),\\s*bound\\.on_full\\(\\)\\)",
-        "each bound group uses its own scope values and the admitted token (R64)": "let token = view\\.visibility\\.reader_scope_token\\(\\);[\\s\\S]*?state\\.pending_clearance = Some\\(token\\);[\\s\\S]*?if let Some\\(token\\) = self\\.pending_clearance \\{\\s*self\\.cleared = view\\.view\\.bound_group_clears\\(key, token, rtdb_value::timestamp::Timestamp\\(view\\.time\\)\\)\\?;",
-        "an admitted submit is cleared for a bound only by membership in its declared opaque scope set (R64)": "let Some\\(token\\) = token else \\{ return Ok\\(false\\) \\};\\s*if bound\\.cleared_reader_scope_column\\.is_none\\(\\) \\{\\s*return Ok\\(bound\\.clears\\(Some\\(token\\)\\)\\);\\s*\\}\\s*view\\.bound_group_clears\\(key, token, Timestamp\\(time\\)\\)",
+        "the exact positive operation debit carries its explicit disposition and only Write may owe debt (P11)": "if self\\.authority != BoundAuthority::Write && entries\\.iter\\(\\)\\.any\\(\\|debit\\| debit\\.disposition == BoundDisposition::OweDebt\\) \\{\\s*return Err\\(denied\\(\\)\\);\\s*\\}[\\s\\S]+?let disposition = if delta > 0 && table\\.is_some\\(\\) \\{\\s*let supplied = entries\\.iter\\(\\)\\.find\\(\\|debit\\| debit\\.group\\.bound_key\\(\\) == group\\.key\\)[\\s\\S]+?if supplied\\.disposition == BoundDisposition::OweDebt && self\\.fit_keys\\.contains\\(&group\\.key\\) \\{\\s*return Err\\(invalid\\(\\)\\);\\s*\\}\\s*supplied\\.disposition\\s*\\} else \\{\\s*BoundDisposition::OweDebt\\s*\\};\\s*group\\.steps\\.push\\(DebitStep \\{ order, site, ordinal: u32::try_from\\(ordinal\\)\\.map_err\\(\\|_\\| invalid\\(\\)\\)\\?, delta, disposition, max \\}\\);",
         "a spend owed as debt commits: its rows move as a reclaim's do (SHARD-v2 R59, R45)": "Judged::Reclaimed\\s+\\{\\s+bound:\\s+lent,\\s+block,\\s+others:\\s+folded\\s+\\}\\s+\\|\\s+Judged::Owed\\s+\\{\\s+bound:\\s+lent,\\s+block,\\s+others:\\s+folded\\s+\\}\\s+=>\\s+\\{\\s+bound\\.parent\\s+=\\s+Some\\(lent\\);\\s+bound\\.moved_parent\\s+=\\s+true;",
         "no fit bit to an uncleared caller: a capacity refusal carries the fit/full bit only for a writer cleared for the bound (SHARD-v2 R59, R45)": "disclosure:\\s+cleared\\.then_some\\(CapacityDisclosure\\s+\\{\\s+table,\\s+index,\\s+scope,\\s+full,\\s+contributors,\\s+first_crossing,\\s+exact_bound\\s+\\}\\),",
-        "a bound refuses CapacityExceeded on a cleared prefix crossing or where the ledger refused after reclaim (SHARD-v2 R59, R65)": "return Ok\\(Some\\(Denial \\{ full: headroom == 0, crossing: Some\\(BoundCrossing \\{ mutation_index, headroom \\}\\) \\}\\)\\);[\\s\\S]*?Ok\\(judge_bound\\(view, key, state\\)\\?\\.map\\(\\|refused\\| Denial \\{ full: refused\\.full\\(\\), crossing: None \\}\\)\\)[\\s\\S]*?return Ok\\(Spend::Refused\\(Capacity::with_contributors\\([\\s\\S]*?denial\\.full, contributors, denial\\.crossing,[\\s\\S]*?Judged::Refused\\(refused\\) => return Ok\\(Some\\(refused\\)\\),",
-        "a group clearance source is a declared Binary non-key column and exclusive with a static set (R64)": "self\\.cleared_reader_scopes\\.is_empty\\(\\) && !self\\.scope\\.contains\\(name\\) && !group_by\\.contains\\(name\\)\\s*&& name != PLACE && column\\(name\\) == Some\\(ColumnType::Binary\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/index/src/total.rs"
-      ],
-      "require": {
-        "group clearance comes only from the row's declared column, never from the requester or the bound key (R64)": "let Some\\(scope\\) = row\\.bound_scope\\(columns\\) else \\{ return Derived::default\\(\\) \\};[\\s\\S]*?let mut entries = vec!\\[entry\\(None\\)\\];\\s*if let FieldValue::Binary\\(bytes\\) = row\\.field\\(column\\) \\{\\s*let \\(tokens, trailing\\) = bytes\\.as_chunks::<32>\\(\\);\\s*if trailing\\.is_empty\\(\\) \\{\\s*let unique: BTreeSet<_> = tokens\\.iter\\(\\)\\.copied\\(\\)\\.collect\\(\\);\\s*entries\\.extend\\(unique\\.into_iter\\(\\)\\.map\\(\\|token\\| entry\\(Some\\(ReaderScopeToken\\(token\\)\\)\\)\\)\\);"
+        "a selected bound refuses CapacityExceeded on its earliest refusable signed-prefix crossing (P11)": "for group in plan\\.iter\\(\\)\\.filter\\(\\|group\\| !named\\.contains\\(&group\\.key\\)\\) \\{\\s*match group\\.first_crossing\\(view\\) \\{[\\s\\S]+?\\(denial\\.order, &group\\.key\\) < \\(other\\.order, &previous\\.key\\)[\\s\\S]+?if !unread\\.is_empty\\(\\) \\{ return Err\\(Refusal::BoundUnread \\{ keys: unread \\}\\); \\}\\s*if let Some\\(\\(group, denial\\)\\) = earliest \\{[\\s\\S]+?let exact = reclaims\\.close\\(view, &group\\.key, group\\.fresh\\)\\.map_err\\(refusal\\)\\?;\\s*return Ok\\(Spend::Refused\\(Capacity::with_contributors\\(\\s*group\\.group\\.table\\.clone\\(\\), group\\.group\\.index\\.clone\\(\\), group\\.group\\.scope\\.clone\\(\\), true,\\s*denial\\.full, contributors, Some\\(denial\\.crossing\\), exact,"
       }
     },
     {
@@ -108,10 +96,8 @@
         "a shard's own write is decided as a single shard's, so a bound row another shard holds is never staged there (SHARD-v2 R59)": "\\.with_typed_places\\(typed_places\\)\\.with_single_shard\\(self\\.shard\\)",
         "a write whose spend moves a bound row elsewhere runs again as an Xact with the parent's owner (SHARD-v2 R59)": "error\\.context\\.get\\(\"shard\"\\)\\.and_then\\(\\|owner\\| owner\\.as_u64\\(\\)\\)\\s*\\.and_then\\(\\|owner\\| u32::try_from\\(owner\\)\\.ok\\(\\)\\)\\.map_or\\(ShardId::HOME, ShardId\\);\\s*\\*reply = self\\.transact_cross\\(ready, self\\.xact_parties\\(BTreeSet::from\\(\\[owner\\]\\), BTreeSet::new\\(\\)\\)\\)\\.await;",
         "a block is read at the deciding shard and, across shards, at every participant (SHARD-v2 R59)": "ReadKey::Point\\s+\\{\\s+table,\\s+\\.\\.\\s+\\}\\s+if\\s+\\*table\\s+==\\s+blocks\\s+=>\\s+local\\.iter\\(\\)\\.copied\\(\\)\\.chain\\(\\[own\\]\\)\\.collect\\(\\),",
-        "a shard without peers never reads a foreign bound parent as absent (R59 and R87 §2.7.1)": "let placed = \\|table: &rtdb_value::id::TableRef\\| !head\\.snapshot\\(\\)\\.placement\\(table\\)\\.is_home\\(\\) \\|\\| \\*table == deadlines;\\s*let reaches_placed = \\|key: &ReadKey\\| match key \\{[\\s\\S]*?let blind = split\\.iter\\(\\)\\.any\\(\\|\\(shard, owned\\)\\| \\*shard != own && owned\\.iter\\(\\)\\.any\\(&reaches_placed\\)\\);",
-        "a reclaim that reads an owner outside the transaction is a miss, and the retry names every shard (SHARD-v2 R59)": "if\\s+let\\s+Err\\(error\\)\\s+=\\s+&decided\\s+&&\\s+error\\.code\\s+==\\s+rtdb_tx::errors::BOUND_ELSEWHERE\\s+\\{[\\s\\S]*?return\\s+Ok\\(Decided::Missed\\(owners\\)\\);",
-        "a bound group's clearance counts reach every owner at their common predecessor (SHARD-v2 R64, R85)": "ReadKey::Range\\s+\\{\\s+table,\\s+\\.\\.\\s+\\}\\s+\\|\\s+ReadKey::Seek\\s+\\{\\s+table,\\s+\\.\\.\\s+\\}\\s+\\|\\s+ReadKey::Count\\s+\\{\\s+table,\\s+\\.\\.\\s+\\}\\s+if\\s+placed\\(table\\)\\s+=>\\s+every\\.iter\\(\\)\\.copied\\(\\)\\.collect\\(\\),",
-        "a single shard's decision reads each owner's clearance counts through its grant's peers (SHARD-v2 R64, R85)": "let\\s+peers\\s+=\\s+peer_context\\(self\\.peers\\.as_ref\\(\\),\\s+&self\\.port,\\s+self\\.shard,\\s+grant\\.version,\\s+memory,\\s+BTreeSet::from\\(\\[self\\.shard\\]\\)\\);"
+        "a shard without peers never reads a foreign bound parent as absent (R59 and R87 \u00a72.7.1)": "let placed = \\|table: &rtdb_value::id::TableRef\\| !head\\.snapshot\\(\\)\\.placement\\(table\\)\\.is_home\\(\\) \\|\\| \\*table == deadlines;\\s*let reaches_placed = \\|key: &ReadKey\\| match key \\{[\\s\\S]*?let blind = split\\.iter\\(\\)\\.any\\(\\|\\(shard, owned\\)\\| \\*shard != own && owned\\.iter\\(\\)\\.any\\(&reaches_placed\\)\\);",
+        "a reclaim that reads an owner outside the transaction is a miss, and the retry names every shard (SHARD-v2 R59)": "if\\s+let\\s+Err\\(error\\)\\s+=\\s+&decided\\s+&&\\s+error\\.code\\s+==\\s+rtdb_tx::errors::BOUND_ELSEWHERE\\s+\\{[\\s\\S]*?return\\s+Ok\\(Decided::Missed\\(owners\\)\\);"
       }
     },
     {
@@ -132,9 +118,9 @@
         "rust/crates/shard/src/owner/reads/exact.rs"
       ],
       "require": {
-        "a shard folding a definition deletes exactly the parents and blocks it holds (R59 and R87 §2.7.1)": "\\.filter\\(\\|effect\\| crate::typed::bound_places::definition_delete\\(head, effect\\) == Some\\(own\\)\\)",
-        "a live shard deletes its bound rows as it folds the definition at its version (R59 and R87 §2.7.1)": "self\\.fold_bound_deletes\\(&tx,\\s+global\\.version\\)\\.await\\?;",
-        "a replayed shard deletes its bound rows as it folds the definition at its version (R59 and R87 §2.7.1)": "fold_bound_deletes\\(state,\\s+buffers,\\s+global\\.version,\\s+&global\\.sections,\\s+own\\)\\.await"
+        "a shard folding a definition deletes exactly the parents and blocks it holds (R59 and R87 \u00a72.7.1)": "\\.filter\\(\\|effect\\| crate::typed::bound_places::definition_delete\\(head, effect\\) == Some\\(own\\)\\)",
+        "a live shard deletes its bound rows as it folds the definition at its version (R59 and R87 \u00a72.7.1)": "self\\.fold_bound_deletes\\(&tx,\\s+global\\.version\\)\\.await\\?;",
+        "a replayed shard deletes its bound rows as it folds the definition at its version (R59 and R87 \u00a72.7.1)": "fold_bound_deletes\\(state,\\s+buffers,\\s+global\\.version,\\s+&global\\.sections,\\s+own\\)\\.await"
       }
     },
     {
@@ -142,9 +128,9 @@
         "rust/crates/budget/src/escrow/bound.rs"
       ],
       "require": {
-        "an uncleared debit never refuses on fit: past the reclaim at one cut it commits, owing what free cannot cover as debt (SHARD-v2 R59, R45)": "OnFull::Refuse\\s+=>\\s+Judged::Refused\\(refusal\\(&parent,\\s+&block,\\s+add\\)\\),\\s+OnFull::Owe\\s+=>\\s+\\{\\s+parent\\.overdraw\\(owner,\\s+&mut\\s+block,\\s+add\\);",
+        "the debt-permitted ledger branch settles and lapses headroom after the reclaim (P11, R59)": "match on_full \\{\\s*OnFull::Refuse => refusal\\(&parent, &block, add\\)\\.map_or\\(Judged::Unrepresentable, Judged::Refused\\),\\s*OnFull::Owe => \\{\\s*if parent\\.overdraw\\(owner, &mut block, add\\)\\.is_none\\(\\) \\{\\s*return Judged::Unrepresentable;\\s*\\}\\s*parent\\.mode = Mode::Exact;\\s*block\\.lapse\\(i64::MIN\\);\\s*others\\.values_mut\\(\\)\\.for_each\\(\\|other\\| other\\.lapse\\(i64::MIN\\)\\);\\s*Judged::Owed \\{ bound: parent, block, others \\}",
         "a debt lapses every block's lease at its cut, so no refund's headroom is spent locally while the debt stands (SHARD-v2 R59, R45)": "parent\\.mode = Mode::Exact;\\s+block\\.lapse\\(i64::MIN\\);\\s+others\\.values_mut\\(\\)\\.for_each\\(\\|other\\|\\s+other\\.lapse\\(i64::MIN\\)\\);\\s+Judged::Owed\\s+\\{",
-        "an owed spend takes what is free and owes the rest as debt, all spent at its block, so the account stays conserved (SHARD-v2 R59, R45)": "self\\.fold\\(owner,\\s+block\\);\\s+let\\s+taken\\s+=\\s+add\\.min\\(self\\.free\\);\\s+self\\.free\\s+-=\\s+taken;\\s+self\\.debt\\s+=\\s+self\\.debt\\.saturating_add\\(add\\s+-\\s+taken\\);\\s+self\\.credit\\(owner,\\s+add\\);\\s+block\\.spent\\s+=\\s+block\\.spent\\.saturating_add\\(add\\);",
+        "an owed spend takes what is free and owes the rest as debt, all spent at its block, so the account stays conserved (SHARD-v2 R59, R45)": "pub fn overdraw\\([\\s\\S]+?let mut candidate = self\\.clone\\(\\);\\s*let mut after = \\*block;\\s*candidate\\.fold\\(owner, &mut after\\);\\s*let taken = add\\.min\\(candidate\\.free\\);\\s*candidate\\.free -= taken;\\s*candidate\\.debt = candidate\\.debt\\.checked_add\\(add - taken\\)\\?;\\s*let granted = candidate\\.granted\\(owner\\)\\.checked_add\\(add\\)\\?;\\s*candidate\\.blocks\\.insert\\(owner, granted\\);\\s*after\\.spent = after\\.spent\\.checked_add\\(add\\)\\?;\\s*if !candidate\\.accounts\\(\\)\\?\\.conserved\\(\\) \\{ return None; \\}\\s*\\*self = candidate;\\s*\\*block = after;\\s*Some\\(add - taken\\)",
         "the fit/full bit says whether the bound has room for any spend, nothing of the total (SHARD-v2 R59, R45)": "pub\\s+const\\s+fn\\s+full\\(&self\\)\\s+->\\s+bool\\s+\\{\\s+self\\.spent\\s+>=\\s+self\\.max\\s+\\}"
       }
     },
@@ -153,35 +139,7 @@
         "rust/crates/shard/src/owner/writer/cross.rs"
       ],
       "require": {
-        "a recorded refusal of a total bound installs no owner's staging settlement, so a denied Publish leaves its parts staged (SHARD-v2 R65)": "let\\s+settlements\\s+=\\s+if\\s+recorded\\s+\\{\\s+Default::default\\(\\)\\s+\\}\\s+else\\s+\\{\\s+request\\.owner_settlements\\(\\)\\.cloned\\(\\)\\.unwrap_or_default\\(\\)\\s+\\};",
-        "each owner's settlement is judged against the clearance the request was admitted under, absent meaning the least (SHARD-v2 R64)": "let\\s+clearance\\s+=\\s+request\\.reader_scope_token\\(\\);\\s+for\\s+\\(shard,\\s+settlement\\)\\s+in\\s+settlements\\s+\\{",
-        "an owner's grant judges its settlement under the request's admitted clearance (SHARD-v2 R64)": "crate::staging::judge_owner_settlement\\(state\\.head\\(\\),\\s+settlement,\\s+clearance\\)\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/staging.rs"
-      ],
-      "require": {
-        "an owner refuses a token no part it holds was staged under, and the absence of a token is the least clearance and never refused (SHARD-v2 R64)": "Some\\(token\\)\\s+if\\s+staged\\.iter\\(\\)\\.any\\(\\|held\\|\\s+\\*held\\s+!=\\s+Some\\(token\\)\\)\\s+=>\\s+Err\\(Anomaly::from_code\\(crate::errors::READER_SCOPE_NOT_ADMITTED,",
-        "an owner's grant judges clearance before anything it installs (SHARD-v2 R64)": "require_clearance\\(\\&settlement\\.staged_tokens,\\s+clearance\\)\\?;\\s+if\\s+head\\.meta\\.staging_root\\(\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/publication/directory/across.rs"
-      ],
-      "require": {
-        "an owner's settlement carries the token of each part it holds, read from the authenticated parts (SHARD-v2 R64)": "let\\s+staged_tokens\\s+=\\s+holding\\.parts\\.keys\\(\\)\\.filter_map\\(\\|address\\|\\s+tokens\\.get\\(address\\)\\.copied\\(\\)\\)\\.collect\\(\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs",
-        "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
-      ],
-      "require": {
-        "only complete committed live group rows may clear the admitted token (R64)": "let coverage = self\\.view\\.reads\\.coverage\\(&table, identity, generation\\);[\\s\\S]*?CountRange::TotalClearance \\{\\s*identity, generation, scope: key\\.scope\\.clone\\(\\), token: token\\.0, at,[\\s\\S]*?if !coverage\\.map_err\\(unavailable\\)\\?\\.complete\\(\\) \\{ return Err\\(Refusal::EvidenceUnavailable\\); \\}\\s*Ok\\(support\\.map_err\\(unavailable\\)\\?\\.clears\\(\\)\\)"
+        "a recorded refusal of a total bound installs no owner's staging settlement, so a denied Publish leaves its parts staged (SHARD-v2 R65)": "let\\s+settlements\\s+=\\s+if\\s+recorded\\s+\\{\\s+Default::default\\(\\)\\s+\\}\\s+else\\s+\\{\\s+request\\.owner_settlements\\(\\)\\.cloned\\(\\)\\.unwrap_or_default\\(\\)\\s+\\};"
       }
     },
     {
@@ -204,38 +162,11 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/model.rs"
-      ],
-      "require": {
-        "the static scope set grants only opaque token membership (R64)": "token\\.is_some_and\\(\\|token\\| self\\.cleared_reader_scopes\\.contains\\(&token\\)\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/embedded/src/memory/predecessor.rs"
       ],
-      "require": {
-        "embedded clearance judges one committed Total group entry (R85)": "(?s)fn bound_group_clears\\(.*?let identity = rtdb_typed::index_projection::clearance_identity\\(&data\\.def\\.def, &group\\.index\\)\\s*\\.ok_or\\(Refusal::EvidenceUnavailable\\)\\?;\\s*let key = SectionKey \\{ table: group\\.table\\.table_ref\\(\\), identity, generation: data\\.generation \\};\\s*Ok\\(self\\.clearance\\.section\\(&key\\)\\.is_some_and\\(\\|entry\\| entry\\.support\\(&group\\.scope, token, at\\)\\.clears\\(\\)\\)\\)"
-      },
+      "require": {},
       "forbid": {
         "embedded clearance never walks signed postings (R85)": "fn bound_group_clears\\((?s:(?!\\n    fn ).)*\\.(?:entries|in_range|summary_slices)\\("
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/embedded/src/memory/state.rs"
-      ],
-      "require": {
-        "embedded apply folds the selected projection's assertions and retractions (R85)": "(?s)for table in changes\\.keys\\(\\)\\.filter_map\\(\\|name\\| self\\.tables\\.get\\(name\\)\\) \\{\\s*for \\(_, projection, _, key\\) in maintained_keys\\(&table\\.def, table\\.generation, time\\) \\{\\s*if matches!\\(projection\\.kind, rtdb_index::projection::Kind::Ordered\\(rtdb_index::projection::Ordered::TotalClearance \\{ \\.\\. \\}\\)\\)\\s*&& let Some\\(entries\\) = delta\\.remove\\(&key\\)\\s*\\{\\s*let section = self\\.clearance\\.section_mut\\(key\\);\\s*for entry in &entries \\{\\s*section\\.apply\\(entry\\)\\.map_err\\(\\|_\\| Refusal::EvidenceUnavailable\\)\\?;",
-        "embedded clearance reflects family unit closures before judgement (R85)": "fn reflected_clearance\\([^\\n]*\\{\\s*if self\\.clearance_erase_epoch == epoch \\{\\s*return Ok\\(Cow::Borrowed\\(&self\\.clearance\\)\\);\\s*\\}\\s*let mut clearance = self\\.clearance\\.clone\\(\\);\\s*for unit in erased \\{ clearance\\.close_unit\\(&unit\\.0\\)\\?; \\}\\s*Ok\\(Cow::Owned\\(clearance\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/embedded/src/memory/submissions.rs"
-      ],
-      "require": {
-        "the embedded judge consumes clearance reflected under the family epoch (R85)": "(?s)fn decide_ordered\\(.*?let erased = family\\.closed_units\\(id\\);\\s*let reflected = family\\.reflect\\(id, &self\\.state\\)\\.map_err\\(\\|_\\| Refusal::EvidenceUnavailable\\)\\?;\\s*let clearance = self\\.state\\.reflected_clearance\\(&erased, family\\.erase_epoch\\(\\)\\)\\.map_err\\(\\|_\\| Refusal::EvidenceUnavailable\\)\\?;\\s*let mut view = PredecessorView::new\\(self, &reflected, &clearance, request, &erased, &family, visibility, binding_time\\)\\?;\\s*let resolution = loop \\{\\s*let verdict = SubmitJudge::judge_at\\(&view, visibility, principal, request, time, \\|request\\| fingerprint\\(request, cover\\),"
       }
     },
     {
@@ -243,8 +174,6 @@
         "rust/crates/index/src/total/clearance.rs"
       ],
       "require": {
-        "a Total clearance entry reads only presence and the asserted token's support (R85)": "let Some\\(group\\) = self\\.groups\\.get\\(scope\\) else \\{ return GroupSupport::default\\(\\) \\};[\\s\\S]*?presence: group\\.presence\\.after\\(at\\),\\s*support: group\\.support\\.get\\(&token\\.0\\)\\.map_or\\(0, \\|support\\| support\\.after\\(at\\)\\),",
-        "a Total clearance counter excludes an expiry at its deciding instant (R85)": "if at >= self\\.max \\{ return 0; \\}",
         "a cleared group has positive presence and full token support (R64)": "self\\.presence > 0 && self\\.support == self\\.presence"
       }
     },
@@ -253,7 +182,6 @@
         "rust/crates/fold-persisted/src/persisted/read_set.rs"
       ],
       "require": {
-        "hosted clearance reads one owner group entry at its covered cut (R85)": "let entry = if summary_at_cut && reader\\.at_head \\{ index\\.section\\(&section\\) \\} else \\{ None \\}\\s*\\.ok_or_else\\(\\|\\| crate::index::section_missing\\(table\\)\\)\\?;\\s*let support = entry\\.support\\(scope, rtdb_value::labels::ReaderScopeToken\\(\\*token\\), \\*at\\);",
         "adoption adds both counts from every owner at the predecessor (R85)": "held\\.presence = held\\.presence\\.checked_add\\(support\\.presence\\)\\.ok_or_else\\(overflow\\)\\?;\\s*held\\.support = held\\.support\\.checked_add\\(support\\.support\\)\\.ok_or_else\\(overflow\\)\\?;"
       },
       "forbid": {
@@ -262,21 +190,10 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/typed/derive.rs"
-      ],
-      "require": {
-        "the owner commit folds its signed edits into the Total clearance entry (R85)": "let section = image\\.section_mut\\(key\\.clone\\(\\)\\);\\s*for entry in entries \\{\\s*if let Some\\(masks\\) = masks\\s*&& \\(rtdb_fold_persisted::index::hidden\\(masks, &key\\.table, &entry\\.version\\)\\s*\\|\\| rtdb_index::total::clearance_unit_closed\\(entry, \\|unit\\| masks\\.closes\\(unit\\)\\)\\?\\)\\s*\\{\\s*continue;\\s*\\}\\s*section\\.apply\\(entry\\)\\?;",
-        "the owner commit carries its exact admitted clearance view into the next snapshot (R85)": "let mut admitted = base\\.snapshot\\(\\)\\.total_clearance\\(\\)\\?\\.clone\\(\\);\\s*fold\\(&mut admitted, Some\\(mask\\)\\)\\?;\\s*Some\\(\\(std::sync::Arc::clone\\(mask\\), admitted\\)\\)\\s*\\};\\s*next\\.record_total_clearance\\(image, admitted\\);"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/fold-persisted/src/history/clearance.rs"
       ],
       "require": {
-        "the owner image is masked before judgement (R85)": "for unit in erasures\\.closed_units\\(\\) \\{ next\\.close_unit\\(&unit\\)\\?; \\}[\\s\\S]*?masks\\.erases\\(iid, Timestamp\\(version\\.system_from\\), version\\.version, version\\.ordinal\\)[\\s\\S]*?\\(held\\.system_from, held\\.version, held\\.ordinal\\) == \\(version\\.time\\.0, version\\.version, version\\.ordinal\\)",
-        "a prior placement cannot supply clearance for a new owner cut (R85)": "if held\\.placement == self\\.shard_placement\\(\\)\\.version\\(\\) \\{ &held\\.index \\}",
-        "an admitted clearance view can be reused only for its own mask capture (R85)": "if held\\.placement == self\\.shard_placement\\(\\)\\.version\\(\\)(?: && held\\.receiving\\.is_empty\\(\\))?\\s*&& let Some\\(admitted\\) = &held\\.admitted\\s*&& Arc::ptr_eq\\(&admitted\\.mask, erasures\\)\\s*\\{\\s*return Ok\\(admitted\\.index\\.clone\\(\\)\\);"
+        "the owner image is masked before judgement (R85)": "for unit in erasures\\.closed_units\\(\\) \\{ next\\.close_unit\\(&unit\\)\\?; \\}[\\s\\S]*?masks\\.erases\\(iid, Timestamp\\(version\\.system_from\\), version\\.version, version\\.ordinal\\)[\\s\\S]*?\\(held\\.system_from, held\\.version, held\\.ordinal\\) == \\(version\\.time\\.0, version\\.version, version\\.ordinal\\)"
       }
     },
     {
@@ -285,6 +202,14 @@
       ],
       "require": {
         "a recorded refusal of a total bound closes no share: a refused scoped erase closes nothing (SHARD-v2 R65)": "if\\s+!rtdb_tx::transact::recorded_total_bound_refusal\\(\\&receipt\\)\\s+=>\\s+\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/staging.rs"
+      ],
+      "require": {
+        "each owner's settlement checks its own directory and erasures at its granted predecessor (P11, R37)": "fn judge_owner_settlement\\(head: &HeadState, settlement: &OwnerSettlement\\) -> Result<\\(\\)> \\{\\s*if head\\.meta\\.staging_root\\(\\) != &settlement\\.edit\\.predecessor \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_writer::errors::STAGING_ROOT_MOVED,[\\s\\S]+?match closed_since_stage\\(head\\.meta\\.shard_placement\\(\\), &closed, settlement\\) \\{\\s*Some\\(unit\\) => Err\\(Anomaly::erased\\(unit\\.to_vec\\(\\)\\)\\),"
       }
     }
   ]

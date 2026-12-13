@@ -1368,11 +1368,11 @@ async fn fold_metadata_and_sigma_cat_are_restored_by_install() {
 }
 
 #[test]
-fn never_placed_reservation_checkpoint_keeps_pre_h10_ids() {
+fn a_never_placed_dedicated_turn_checkpoint_reopens_and_refuses_the_retired_format() {
     use crate::history::{PlacementSnapshot, PlacementTrailSnapshot, ReservationSnapshot};
     use rtdb_format::log_record::reservation::{ReservationEvent, ReservationRecord};
     use rtdb_history::{Entry, Section};
-    use rtdb_value::{reservation::Requirement, schema::SchemaId};
+    use rtdb_value::schema::SchemaId;
 
     // Descriptor and reservation payload emitted by placement.proto at ee06f10027, the parent of H.10.
     const PRE_H10_SCHEMA: SchemaId = SchemaId([
@@ -1389,31 +1389,23 @@ fn never_placed_reservation_checkpoint_keeps_pre_h10_ids() {
     let reserved = bare.fold_reservation(&ReservationRecord {
         sequence: 12,
         event: ReservationEvent::Reserved {
-            principal: [b'1'; 32], requirement: Requirement::Public, lapse: 90,
+            principal: [b'1'; 32], lapse: 90,
             footprint: rtdb_typed::reservation::Footprint::encode_all(&[]).unwrap(),
         },
     }).unwrap();
     let snapshots = reserved.snapshots().unwrap();
     assert!(snapshots.section(PlacementTrailSnapshot::NAME).is_none());
     assert!(snapshots.section(PlacementSnapshot::NAME).is_none());
-    let reservations = snapshots.section(ReservationSnapshot::NAME).unwrap();
-    assert_eq!(ReservationSnapshot::ID, PRE_H10_SCHEMA);
-    assert_eq!(reservations.schema(), PRE_H10_SCHEMA);
+    let inventory = crate::catalog::roots::host_inventory();
+    assert_ne!(ReservationSnapshot::ID, PRE_H10_SCHEMA);
+    let reopened = DbHead::restore(&snapshots, &inventory).unwrap();
+    assert_eq!(reopened.reservation_register(), reserved.reservation_register());
 
     let mut pre_h10_sections = bare.snapshots().unwrap().sections().to_vec();
     pre_h10_sections.push(Section::from_parts("rtdb.fold.ShardPlacementSnapshot".into(), PRE_H10_SCHEMA, pre_h10_reservation));
     let pre_h10 = Entry::new(pre_h10_sections).unwrap();
-    assert_eq!(snapshots, pre_h10);
-
-    let empty = BoundedCatalog::empty(
-        database_id(), registry(), rtdb_unit_store::memory::writer(), rtdb_keys::memory::object_name_key(),
-        PageCache::new(MemoryBudget::new(1 << 20)),
-    );
-    let current = empty.with_head_image(&reserved).unwrap();
-    let mut historical = empty;
-    historical.root.record_head_snapshots(&bare, &historical.schema, pre_h10).unwrap();
-    assert_eq!(current.top_digest().unwrap(), historical.top_digest().unwrap());
-    assert_eq!(current.fold_digest().unwrap(), historical.fold_digest().unwrap());
+    assert!(DbHead::restore(&pre_h10, &inventory).unwrap_err()
+        .is(&rtdb_value::error::Kind::Unsupported(rtdb_value::error::UnsupportedKind::BehindSchema)));
 }
 
 #[tokio::test]

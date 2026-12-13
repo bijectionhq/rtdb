@@ -1158,6 +1158,7 @@ fn define(def: &TableDef) -> Mutation {
 
 fn row(place: &[u8], id: u8, body: &str) -> PutRow {
     PutRow {
+        bound_debits: Default::default(),
         id: vec![id],
         place: place.to_vec(),
         units: BTreeSet::new(),
@@ -1191,6 +1192,7 @@ fn deadline(def: &TableDef, place: &[u8], id: u8, role: &str, at: Timestamp) -> 
 
 fn add(def: &TableDef, place: &[u8], column: &str, delta: i64, overflow: Overflow) -> BoundedAdd {
     BoundedAdd {
+        bound_debits: Default::default(),
         table: def.table.clone(),
         place: place.to_vec(),
         id: vec![1],

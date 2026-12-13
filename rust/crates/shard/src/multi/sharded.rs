@@ -262,7 +262,6 @@ impl Sharded {
         // SHARD-v2 R85: the owner's Total clearance image is installed from its admitted root before its tail replays, so
         // every owner edit the replay folds advances the exact image at the root's placement, which each `Place` of the
         // tail then re-seats (`TransactState::fold_place`).
-        let head = rtdb_tx::typed::derive::TypedProjections.restore_owner_total_clearance(&head, self.factory.buffers(), &self.memory, shard).await?;
         let frontier = listed.as_ref().map_or(Version(0), |root| root.frontier);
         let trim_floor = self.own.retained_floor(database).await?;
         let frames = own_tail(log.as_ref(), shard, frontier, Version(u64::MAX)).await?;

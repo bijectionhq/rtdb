@@ -192,6 +192,7 @@ macro_rules! writer_case_helpers {
             adapter::Mutation::Put {
                 table: adapter_table(),
                 row: adapter::PutRow {
+                    bound_debits: Default::default(),
                     id: id.to_vec(),
                     place: ADAPTER_PLACE.to_vec(),
                     units: units.iter().map(|unit| unit.to_vec()).collect(),
@@ -293,6 +294,7 @@ macro_rules! typed_submission_fixture {
         /// A bounded add of `delta` to the counter column of the adapter row `id`.
         fn add(id: &[u8], delta: i64, min: i64, max: i64, overflow: rtdb_index::total::Overflow) -> adapter::Mutation {
             adapter::Mutation::Add(adapter::BoundedAdd {
+                bound_debits: Default::default(),
                 table: adapter_table(),
                 place: ADAPTER_PLACE.to_vec(),
                 id: id.to_vec(),

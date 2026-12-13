@@ -4082,6 +4082,7 @@ name = "rtdb-budget"
 version = "0.1.0"
 dependencies = [
  "allocator-api2",
+ "prost",
  "rtdb-value",
  "serde",
  "sha2 0.10.9",
@@ -5703,6 +5704,7 @@ dependencies = [
  "protoc-bin-vendored",
  "rtdb-budget",
  "rtdb-columnar",
+ "rtdb-crypto",
  "rtdb-effects",
  "rtdb-fold-core",
  "rtdb-fold-persisted",

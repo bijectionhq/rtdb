@@ -41,6 +41,14 @@ pub struct DecisionVisibility {
     rows: ReaderScope,
     writes: WriteLabels,
     reader_scope_token: Option<ReaderScopeToken>,
+    bound_authority: BoundAuthority,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BoundAuthority {
+    None,
+    Write,
+    EscrowHold,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -84,7 +92,7 @@ impl ReaderScope {
             Self::Scoped { labels } => WriteLabels::Only(labels.write.clone()),
             Self::PublicOnly => WriteLabels::Only(BTreeSet::new()),
         };
-        DecisionVisibility { rows: self, writes, reader_scope_token: None }
+        DecisionVisibility { rows: self, writes, reader_scope_token: None, bound_authority: BoundAuthority::Write }
     }
 
     /// The effective read scope, including the distinction between public and
@@ -169,6 +177,13 @@ impl DecisionVisibility {
     }
 
     pub fn read_scope(&self) -> &ReaderScope { &self.rows }
+
+    pub fn bound_authority(&self) -> BoundAuthority { self.bound_authority }
+
+    pub fn with_bound_authority(mut self, admitted: BoundAuthority) -> Self {
+        self.bound_authority = admitted;
+        self
+    }
 
     pub fn with_write_labels(mut self, admitted: WriteLabels) -> Self {
         self.writes = admitted;

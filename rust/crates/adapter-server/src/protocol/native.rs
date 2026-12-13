@@ -10,8 +10,8 @@ use std::collections::BTreeMap;
 
 use bytes::Bytes;
 use prost::Message;
-use rtdb_typed::{model::TableName, reservation::{InvalidDescriptor, Requirement, Standing, Ticket, Turn}, submit as tx};
-use rtdb_value::{id::TableRef, labels::ReaderScopeToken, timestamp::Timestamp};
+use rtdb_typed::{model::TableName, reservation::{Ticket, Turn}, submit as tx};
+use rtdb_value::{id::TableRef, labels::timestamp::Timestamp};
 use tonic::Status;
 
 use crate::protocol::{
@@ -164,13 +164,17 @@ fn cut(database: DatabaseId, head: tx::Head) -> proto::Cut {
     }
 }
 
-fn refused_submit(database: DatabaseId, recorded_at: Option<proto::Cut>, refusal: &tx::Refusal) -> SubmitResult {
-    let (site, cause) = refusal.site_and_cause();
-    let site = site.map(|site| match site {
+fn wire_site(site: tx::SubmitSite) -> proto::SubmitSite {
+    match site {
         tx::SubmitSite::Condition => proto::SubmitSite::Condition,
         tx::SubmitSite::Primary => proto::SubmitSite::Primary,
         tx::SubmitSite::Alternative => proto::SubmitSite::Alternative,
-    });
+    }
+}
+
+fn refused_submit(database: DatabaseId, recorded_at: Option<proto::Cut>, refusal: &tx::Refusal) -> SubmitResult {
+    let (site, cause) = refusal.site_and_cause();
+    let site = site.map(wire_site);
     SubmitResult::Refused { recorded_at, reason: submit_refusal(database, cause), site }
 }
 
@@ -271,27 +275,17 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
                 first_crossing: disclosure.first_crossing.map(|crossing| refusal::capacity_exceeded::Crossing {
                     mutation_index: crossing.mutation_index,
                     headroom: crossing.headroom,
+                    site: wire_site(crossing.site) as i32,
                 }),
                 exact_bound: disclosure.exact_bound,
+                ordered_attempt: None,
             }),
         ),
         // A bound row the judge had not read is re-read and judged again before any answer; one that reaches here is evidence
         // the resolver could not gather, as `EvidenceUnavailable` is.
         tx::Refusal::ReservationDeferred { .. } => Reason::Unavailable(Empty {}),
-        tx::Refusal::ExternalEscrow(cause) => {
-            use proto::refusal::escrow_denied::Kind;
-            use rtdb_typed::escrow::Refusal;
-            let kind = match cause {
-                Refusal::Unauthorized => Kind::Unauthorized,
-                Refusal::Fenced => Kind::Fenced,
-                Refusal::Exhausted => Kind::Exhausted,
-                Refusal::Invalid => Kind::Invalid,
-                Refusal::LeaseUnavailable => Kind::LeaseUnavailable,
-                Refusal::ReceiptUnknown => Kind::ReceiptUnknown,
-                Refusal::SettlementRequired => Kind::SettlementRequired,
-            };
-            Reason::EscrowDenied(proto::refusal::EscrowDenied { kind: kind as i32 })
-        }
+        tx::Refusal::ExternalEscrow(cause) =>
+            Reason::EscrowDenied(typed_wire::escrow::escrow_denied_to_wire(cause)),
         tx::Refusal::Reaction(ref error) => super::status::reason_for_anomaly(error),
         tx::Refusal::Fence(cause) => {
             use rtdb_typed::fence::FenceRefusal;
@@ -403,35 +397,13 @@ pub(crate) struct DecodedSubmit {
     pub(crate) order: Option<SubmitOrder>,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct ConflictReservation {
-    pub(crate) requirement: Requirement,
-    pub(crate) deadline: Timestamp,
-}
-
-impl ConflictReservation {
-    pub(crate) fn decode(wire: &proto::ReserveOnConflict, verb: Verb) -> Result<Self, Status> {
-        use proto::reservation_requirement::Form;
-
-        let requirement = match wire.requirement.as_ref().and_then(|requirement| requirement.form.as_ref()) {
-            Some(Form::Public(_)) => Ok(Requirement::Public),
-            Some(Form::Clauses(clauses)) => Requirement::clauses(&clauses.sets, |set| &set.tokens),
-            None => Err(InvalidDescriptor),
-        }.map_err(|error| reservation_descriptor_status(verb, error))?;
-        let deadline = wire.deadline_micros.ok_or_else(|| invalid_request_status("A conflict reservation needs a deadline"))?;
-        Ok(Self { requirement, deadline: Timestamp(deadline) })
-    }
-}
-
 pub(crate) struct SubmitOrder {
     pub(crate) transaction: Result<SubmitTransaction, DataSubmitError>,
     pub(crate) turn: Outcome<Turn>,
     pub(crate) seal: proto::SealKind,
     pub(crate) basis: Option<SpeculativeGeneration>,
-    pub(crate) reader_scope_token: Option<ReaderScopeToken>,
-    pub(crate) reserve_on_conflict: Option<ConflictReservation>,
+    pub(crate) reserve_dedicated_turn_before: Option<Timestamp>,
     pub(crate) report_work: bool,
-    pub(crate) external_tenure: Option<proto::ExternalTenureAttestation>,
     pub(crate) custody_edep: Option<u64>,
 }
 
@@ -439,22 +411,14 @@ impl DecodedSubmit {
     pub(crate) fn decode(request: &proto::SubmitRequest, wire_bytes: usize) -> Result<Self, Status> {
         let frame = crate::protocol::verbs::data::submit(request, wire_bytes)?;
         let seal = request.seal_evidence();
-        let reader_scope_token = if frame.append_bytes.is_none() { None } else {
-            request.reader_scope_token.as_deref().map(typed_wire::reader_scope_token).transpose()?
-        };
-        let reserve_on_conflict = if frame.append_bytes.is_none() { None } else {
-            request.reserve_on_conflict.as_ref().map(|offer| ConflictReservation::decode(offer, Verb::Submit)).transpose()?
-        };
         let custody_edep = request.custody_edep;
         let order = frame.append_bytes.map(|append_bytes| SubmitOrder {
             transaction: decode_transaction(request, frame.within, append_bytes),
-            turn: reservation_turn(request.reservation_ticket.as_ref(), &request.standing),
+            turn: dedicated_turn(request.dedicated_turn.as_ref()),
             seal,
             basis: frame.basis,
-            reader_scope_token,
-            reserve_on_conflict,
+            reserve_dedicated_turn_before: request.reserve_dedicated_turn_before_micros.map(Timestamp),
             report_work: request.report_work,
-            external_tenure: request.external_tenure.clone(),
             custody_edep,
         });
         Ok(Self { database: frame.database, seal, basis: frame.basis, order })
@@ -512,19 +476,7 @@ fn decode_transaction(
     })
 }
 
-fn descriptor_refusal() -> proto::refusal::Reason {
-    proto::refusal::Reason::InvalidReservationDescriptor(proto::Empty {})
-}
-
-pub(crate) fn reservation_descriptor_status(verb: Verb, error: InvalidDescriptor) -> Status {
-    super::status::status_from_refusal(proto::Refusal::for_verb(verb, descriptor_refusal(), false), error.to_string())
-}
-
-pub(crate) fn reservation_standing(wire: &[proto::TokenSet]) -> Result<Standing, InvalidDescriptor> {
-    Standing::new(wire, |set| &set.tokens)
-}
-
-pub(crate) fn reservation_turn(ticket: Option<&proto::ReservationTicket>, standing: &[proto::TokenSet]) -> Outcome<Turn> {
+pub(crate) fn dedicated_turn(ticket: Option<&proto::DedicatedTurnTicket>) -> Outcome<Turn> {
     let invalid = || proto::refusal::Reason::InvalidRequest(proto::Empty {});
     let attempt = ticket.map(|ticket| {
         if ticket.sequence == 0 { return Err(invalid()); }
@@ -532,8 +484,7 @@ pub(crate) fn reservation_turn(ticket: Option<&proto::ReservationTicket>, standi
         let lapse = Timestamp(ticket.lapse_micros.ok_or_else(invalid)?);
         Ok(Ticket::new(database, ticket.sequence, lapse))
     }).transpose()?;
-    let standing = reservation_standing(standing).map_err(|_| descriptor_refusal())?;
-    Ok(Turn { attempt, standing })
+    Ok(Turn { attempt })
 }
 
 /// The operations of a typed submission's two branches, lowered as [`lower_data_submit`] lowers them: its primary
@@ -573,14 +524,10 @@ fn lower_branches(
                     let tuples = group.tuples.iter().map(lower_unique).collect::<Result<Vec<_>, _>>()?;
                     tx::Condition::RequireUniqueAll(tx::UniqueGroup::new(tuples).ok_or_else(invalid)?)
                 }
-                Condition::FitsBound(condition) => tx::Condition::FitsBound(tx::FitCondition {
-                    bound: tx::BoundGroup {
-                        table: typed_wire::table(condition.table.as_ref())?,
-                        index: condition.index.clone(),
-                        scope: condition.scope.iter().map(|value| typed_wire::value(Some(value))).collect::<Result<_, _>>()?,
-                    },
-                    additional_bounds: condition.additional_bounds.iter().map(typed_wire::bound_group).collect::<Result<_, _>>()?,
-                }),
+                Condition::AdmittedBoundFit(condition) => {
+                    let groups = condition.groups.iter().map(typed_wire::bound_group).collect::<Result<_, _>>()?;
+                    tx::Condition::AdmittedBoundFit(tx::AdmittedBoundFit::new(groups).ok_or_else(invalid)?)
+                }
                 Condition::Adds(group) => {
                     let adds = group.adds.iter().map(lower_add).collect::<Result<Vec<_>, _>>()?;
                     tx::Condition::Adds(tx::BoundedAddGroup::new(adds).ok_or_else(invalid)?)
@@ -611,8 +558,23 @@ fn lower_unique(wire: &proto::UniqueCondition) -> Result<tx::UniqueCondition, St
     })
 }
 
+fn lower_bound_debits(wire: &[proto::BoundDebit]) -> Result<tx::BoundDebits, Status> {
+    let invalid = || invalid_request_status("Each distinct bound debit needs a group and recognized disposition");
+    let entries = wire.iter().map(|debit| {
+        let group = typed_wire::bound_group(debit.group.as_ref().ok_or_else(invalid)?)?;
+        let disposition = match proto::BoundDisposition::try_from(debit.disposition) {
+            Ok(proto::BoundDisposition::Refuse) => tx::BoundDisposition::Refuse,
+            Ok(proto::BoundDisposition::OweDebt) => tx::BoundDisposition::OweDebt,
+            _ => return Err(invalid()),
+        };
+        Ok(tx::BoundDebit { group, disposition })
+    }).collect::<Result<_, Status>>()?;
+    tx::BoundDebits::new(entries).ok_or_else(invalid)
+}
+
 fn lower_add(add: &proto::BoundedAdd) -> Result<tx::BoundedAdd, Status> {
     Ok(tx::BoundedAdd {
+        bound_debits: lower_bound_debits(&add.bound_debits)?,
         table: typed_wire::table(add.table.as_ref())?,
         place: add.place.to_vec(),
         id: add.id.to_vec(),
@@ -740,7 +702,11 @@ fn lower_mutations(
 
     mutations
         .iter()
-        .map(|mutation| match &mutation.op {
+        .map(|mutation| {
+            if !mutation.bound_debits.is_empty() && !matches!(&mutation.op, Some(Op::Put(_) | Op::PutBound(_))) {
+                return Err(invalid_request_status("Outer bound debits require a put").into());
+            }
+            match &mutation.op {
             Some(Op::Define(wire)) => {
                 let typed_wire::DecodedDefinition { def, visibility, uncovered_fields } = typed_wire::definition(wire)?;
                 if !uncovered_fields.is_empty() {
@@ -762,12 +728,14 @@ fn lower_mutations(
                 permit: permit(&drop.permit_digest)?,
             }),
             Some(Op::Put(put)) => {
-                let (table, row) = lower_put(put, rows)?;
+                let (table, mut row) = lower_put(put, rows)?;
+                row.bound_debits = lower_bound_debits(&mutation.bound_debits)?;
                 Ok(tx::Mutation::Put { table, row })
             }
             Some(Op::PutBound(bound)) => {
                 let put = bound.carrier.as_ref().ok_or_else(|| invalid_request_status("missing bound put carrier"))?;
-                let (table, row) = lower_put(put, rows)?;
+                let (table, mut row) = lower_put(put, rows)?;
+                row.bound_debits = lower_bound_debits(&mutation.bound_debits)?;
                 Ok(tx::Mutation::PutBound { table, row, bindings: binding_refs(&bound.bindings)? })
             }
             Some(Op::Delete(row)) => Ok(tx::Mutation::Delete {
@@ -799,8 +767,9 @@ fn lower_mutations(
                 key: typed_wire::global_key(&change.key)?,
                 value_digest: change.value_digest.as_ref().try_into().map_err(|_| invalid_request_status("invalid global value digest"))?,
             }),
-            Some(Op::Floor(_)) => Err(DataSubmitError::RequiresOrderedControl),
+            Some(Op::Floor(_) | Op::OperatorSealFenceRange(_)) => Err(DataSubmitError::RequiresOrderedControl),
             None => Err(invalid_request_status("missing adapter mutation").into()),
+            }
         })
         .collect()
 }
@@ -1033,36 +1002,19 @@ mod tests {
 
 
     #[test]
-    fn a_submit_requests_a_bounded_reservation_on_conflict() {
-        use prost::Message as _;
-
-        use proto::reservation_requirement::{Clauses, Form};
-        let clauses = |sets| proto::ReservationRequirement { form: Some(Form::Clauses(Clauses { sets })) };
+    fn a_submit_decodes_the_dedicated_turn_deadline() {
         let request = proto::SubmitRequest {
             database_id: to_wire(DatabaseId([6; 16])),
             retry_key: Bytes::from_static(&[8; 16]),
-            reserve_on_conflict: Some(proto::ReserveOnConflict {
-                requirement: Some(proto::ReservationRequirement { form: Some(Form::Public(proto::Empty {})) }),
-                deadline_micros: Some(12),
-            }),
+            reserve_dedicated_turn_before_micros: Some(12),
             ..Default::default()
         };
         let order = DecodedSubmit::decode(&request, request.encoded_len()).unwrap().order.unwrap();
-        assert_eq!(order.reserve_on_conflict, Some(ConflictReservation {
-            requirement: Requirement::Public, deadline: Timestamp(12),
-        }));
-        for requirement in [None, Some(proto::ReservationRequirement::default()), Some(clauses(vec![])),
-            Some(clauses(vec![proto::TokenSet { tokens: vec![Bytes::from_static(&[5; 31])] }])),
-        ] {
-            let malformed = proto::ReserveOnConflict { requirement, deadline_micros: Some(12) };
-            let status = ConflictReservation::decode(&malformed, Verb::Submit).unwrap_err();
-            let refusal = proto::Refusal::decode(status.details()).unwrap();
-            assert!(matches!(refusal.reason, Some(proto::refusal::Reason::InvalidReservationDescriptor(_))));
-        }
+        assert_eq!(order.reserve_dedicated_turn_before, Some(Timestamp(12)));
     }
 
     #[test]
-    fn decoded_submit_orders_its_admitted_transaction_and_opaque_standing() {
+    fn decoded_submit_orders_its_admitted_transaction_and_dedicated_turn() {
         use prost::Message;
 
         let database = DatabaseId([6; 16]);
@@ -1072,9 +1024,7 @@ mod tests {
             retry_key: Bytes::from_static(&[8; 16]),
             seal_evidence: proto::SealKind::Exact.into(),
             basis_generation: Some(typed_wire::speculative_generation_to_wire(basis)),
-            standing: vec![proto::TokenSet { tokens: vec![Bytes::from_static(&[5; 32])] }],
-            reservation_ticket: Some(proto::ReservationTicket { database_id: to_wire(database), sequence: 3, lapse_micros: Some(7) }),
-            reader_scope_token: Some(Bytes::from_static(&[11; 32])),
+            dedicated_turn: Some(proto::DedicatedTurnTicket { database_id: to_wire(database), sequence: 3, lapse_micros: Some(7) }),
             mutations: vec![proto::Mutation { op: Some(proto::mutation::Op::Erase(proto::EraseUnits {
                 generation_units: vec![], units: vec![Bytes::from_static(b"tenant-unit")], permit_digest: Bytes::from_static(&[9; 32]), hold: None,
             })) }],
@@ -1088,9 +1038,7 @@ mod tests {
         let order = decoded.order.unwrap();
         assert_eq!(order.basis, Some(basis));
         assert_eq!(order.seal, proto::SealKind::Exact);
-        assert_eq!(order.reader_scope_token, Some(ReaderScopeToken([11; 32])));
         let turn = order.turn.unwrap();
-        assert_eq!(turn.standing.sets()[0].tokens(), &[[5; 32]]);
         assert_eq!(turn.attempt, Some(Ticket::new(database.0, 3, Timestamp(7))));
         let log = LogId::from_bytes([4; 32]);
         let ordered = order.transaction.unwrap().bind(log);
@@ -1125,6 +1073,7 @@ mod tests {
         let make_put = |table: &TableName, id: &[u8], data, valid_from, valid_to| tx::Mutation::Put {
             table: table.clone(),
             row: tx::PutRow {
+                bound_debits: Default::default(),
                 id: id.to_vec(), place: b"home".to_vec(), units: [b"unit/unit".to_vec(), generation.to_unit(), second.to_unit()].into(),
                 valid_from, valid_to,
                 expires: Some(tx::Instant::CommitTime { plus_micros: 5 }),
@@ -1140,6 +1089,7 @@ mod tests {
             valid: ValidSelect::All, filter: None,
         } };
         let bounded = tx::BoundedAdd {
+            bound_debits: Default::default(),
             table: table.clone(), place: b"home".to_vec(), id: b"counter".to_vec(), column: "counter".into(),
             delta: 2, min: 0, max: 10, overflow: rtdb_index::total::Overflow::Refuse, expires: Some(100),
             units_on_create: [b"unit/unit".to_vec()].into(),
@@ -1154,10 +1104,10 @@ mod tests {
             table: another.clone(), index: "by_data".into(), place: b"elsewhere".to_vec(), values: vec![Value::Int64(43)],
         });
         let unique_group = tx::Condition::RequireUniqueAll(tx::UniqueGroup::new(unique_tuples).unwrap());
-        let fit_condition = tx::Condition::FitsBound(tx::FitCondition {
-            bound: tx::BoundGroup { table: table.clone(), index: "limit".into(), scope: vec![Value::Binary(vec![1; 32])] },
-            additional_bounds: vec![tx::BoundGroup { table: another.clone(), index: "ceiling".into(), scope: Vec::new() }],
-        });
+        let fit_condition = tx::Condition::AdmittedBoundFit(tx::AdmittedBoundFit::new(vec![
+            tx::BoundGroup { table: table.clone(), index: "limit".into(), scope: vec![Value::Binary(vec![1; 32])] },
+            tx::BoundGroup { table: another.clone(), index: "ceiling".into(), scope: Vec::new() },
+            ]).unwrap());
         for condition in [guard_condition, add_condition, unique_condition, unique_group, fit_condition] {
             let submit = tx::Submit {
                 database_id: db_log.bytes(), retry_key: vec![3; 16], guards: vec![guard.clone()],

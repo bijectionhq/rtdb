@@ -93,7 +93,6 @@ async fn certified_owner_reads(
         } else {
             global_records(&ReadTail(dbs.home_reader().await?), frontier, at).await?
         };
-        let root = rtdb_tx::typed::derive::TypedProjections.restore_owner_total_clearance(&root, buffers, memory, shard).await?;
         let mut state = TransactState::new(root, Arc::clone(memory));
         crate::fold_exact(&mut state, buffers, &frames, &globals, at, shard).await?;
         reads.push(OwnerRead { shard, database: physical, head: state.head().clone() });

@@ -6,13 +6,13 @@ use prost::Message;
 use rtdb_value::error::{
     Anomaly, BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind,
     InterruptedKind, Kind, LimitKind as NativeLimit, NotFoundKind, OutcomeEffect as NativeEffect,
-    Overload, ReservationLimit, ReservationStock, ReservationStockExhaustion, RouteRefusal as NativeRoute, UnavailableKind, UnsupportedKind,
+    Overload, ReservationStock, ReservationStockExhaustion, RouteRefusal as NativeRoute, UnavailableKind, UnsupportedKind,
 };
 
 use crate::error::v1::{
     Error, ErrorDiagnostics, ErrorKind, LimitKind as WireLimit, OutcomeEffect as WireEffect,
     OverloadDimension as WireOverload, ReservationStockExhausted,
-    reservation_stock_exhausted::{Limit as WireReservationLimit, Stock as WireReservationStock},
+    reservation_stock_exhausted::Stock as WireReservationStock,
     Moved as WireMoved, RouteRefusal as WireRoute, route_refusal::Refusal as WireRouteOneof,
 };
 
@@ -33,7 +33,6 @@ pub fn wire_kind(kind: &Kind) -> ErrorKind {
         Kind::Incorrect(IncorrectKind::InvalidArgBinary) => ErrorKind::IncorrectInvalidArgBinary,
         Kind::Incorrect(IncorrectKind::UnknownBasis) => ErrorKind::IncorrectUnknownBasis,
         Kind::Incorrect(IncorrectKind::LimitExceeded(_)) => ErrorKind::IncorrectLimitExceeded,
-        Kind::Incorrect(IncorrectKind::InvalidReservationDescriptor) => ErrorKind::IncorrectInvalidReservationDescriptor,
         Kind::Incorrect(IncorrectKind::UnitIdTooShort) => ErrorKind::IncorrectUnitIdTooShort,
         Kind::Incorrect(IncorrectKind::InvalidPredicate) => ErrorKind::IncorrectInvalidPredicate,
         Kind::Incorrect(IncorrectKind::InvalidReadWitness) => ErrorKind::IncorrectInvalidReadWitness,
@@ -296,11 +295,7 @@ fn wire_reservation_stock(exhaustion: ReservationStockExhaustion) -> Reservation
         ReservationStock::Count => WireReservationStock::Count,
         ReservationStock::LeaseTime => WireReservationStock::LeaseTime,
     };
-    let limit = match exhaustion.limit {
-        ReservationLimit::HolderLabel => WireReservationLimit::HolderLabel,
-        ReservationLimit::Tier => WireReservationLimit::Tier,
-    };
-    ReservationStockExhausted { stock: stock.into(), limit: limit.into() }
+    ReservationStockExhausted { stock: stock.into() }
 }
 
 fn native_reservation_stock(wire: &ReservationStockExhausted) -> Option<ReservationStockExhaustion> {
@@ -309,12 +304,7 @@ fn native_reservation_stock(wire: &ReservationStockExhausted) -> Option<Reservat
         WireReservationStock::LeaseTime => ReservationStock::LeaseTime,
         WireReservationStock::Unspecified => return None,
     };
-    let limit = match WireReservationLimit::try_from(wire.limit).ok()? {
-        WireReservationLimit::HolderLabel => ReservationLimit::HolderLabel,
-        WireReservationLimit::Tier => ReservationLimit::Tier,
-        WireReservationLimit::Unspecified => return None,
-    };
-    Some(ReservationStockExhaustion { stock, limit })
+    Some(ReservationStockExhaustion { stock })
 }
 
 /// Canonical single encoder from Foundation `Anomaly` to `rtdb.error.v1.Error`.
@@ -379,7 +369,6 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
         ErrorKind::IncorrectLimitExceeded => {
             Kind::Incorrect(IncorrectKind::LimitExceeded(limit.unwrap_or(NativeLimit::Program)))
         }
-        ErrorKind::IncorrectInvalidReservationDescriptor => Kind::Incorrect(IncorrectKind::InvalidReservationDescriptor),
         ErrorKind::IncorrectUnitIdTooShort => Kind::Incorrect(IncorrectKind::UnitIdTooShort),
         ErrorKind::IncorrectInvalidPredicate => Kind::Incorrect(IncorrectKind::InvalidPredicate),
         ErrorKind::IncorrectInvalidReadWitness => Kind::Incorrect(IncorrectKind::InvalidReadWitness),
@@ -727,7 +716,6 @@ mod tests {
     #[test]
     fn every_decision_leaf_round_trips_on_its_own_error_kind() {
         let leaves = [
-            (Kind::Incorrect(IncorrectKind::InvalidReservationDescriptor), ErrorKind::IncorrectInvalidReservationDescriptor),
             (Kind::Incorrect(IncorrectKind::UnitIdTooShort), ErrorKind::IncorrectUnitIdTooShort),
             (Kind::Incorrect(IncorrectKind::InvalidPredicate), ErrorKind::IncorrectInvalidPredicate),
             (Kind::Incorrect(IncorrectKind::InvalidReadWitness), ErrorKind::IncorrectInvalidReadWitness),
@@ -826,15 +814,13 @@ mod tests {
     }
 
     #[test]
-    fn reservation_stock_preserves_both_dimensions_and_requires_them() {
+    fn reservation_stock_preserves_count_and_lease_time_and_requires_a_known_stock() {
         for stock in [ReservationStock::Count, ReservationStock::LeaseTime] {
-            for limit in [ReservationLimit::HolderLabel, ReservationLimit::Tier] {
-                let kind = Kind::Conflict(ConflictKind::ReservationStockExhausted(ReservationStockExhaustion { stock, limit }));
-                let wire = encode_anomaly(&Anomaly::from_code(kind.code(), "Reservation stock exhausted"));
-                assert_eq!(wire.kind, i32::from(ErrorKind::ConflictReservationStockExhausted));
-                assert_eq!(decode_anomaly(&wire).kind, kind);
-                assert_eq!(decode_anomaly(&Error { reservation_stock_exhausted: None, ..wire }).kind, Kind::Fault(FaultKind::Internal));
-            }
+            let kind = Kind::Conflict(ConflictKind::ReservationStockExhausted(ReservationStockExhaustion { stock }));
+            let wire = encode_anomaly(&Anomaly::from_code(kind.code(), "Reservation stock exhausted"));
+            assert_eq!(wire.kind, i32::from(ErrorKind::ConflictReservationStockExhausted));
+            assert_eq!(decode_anomaly(&wire).kind, kind);
+            assert_eq!(decode_anomaly(&Error { reservation_stock_exhausted: None, ..wire }).kind, Kind::Fault(FaultKind::Internal));
         }
     }
 

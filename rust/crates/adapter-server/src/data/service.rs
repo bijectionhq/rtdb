@@ -143,7 +143,8 @@ impl AdmittedRoutes for DataService {
             data_paths::FAMILY_MEMBER_PAGE | data_paths::DESCENDANT_BINDING_PROBE => Some(Route::FamilyMember),
             data_paths::SUBMIT | data_paths::ADMIT_PUBLICATION_PART | data_paths::PUBLISH | data_paths::PUBLISH_PAGES | data_paths::ABANDON
             | data_paths::ERASE_STATUS | data_paths::PIN_FEED | data_paths::RELEASE_FEED_PIN
-            | data_paths::HANDOFF | data_paths::RAISE_FLOOR | data_paths::READ_INDEX | data_paths::SWAP_FENCE_LINEAGE => Some(Route::Writer),
+            | data_paths::HANDOFF | data_paths::RAISE_FLOOR | data_paths::READ_INDEX | data_paths::SWAP_FENCE_LINEAGE
+            | data_paths::RECOVER_ESCROW_RECEIPT => Some(Route::Writer),
             data_paths::READ | data_paths::FAMILY_SCAN | data_paths::PLACE | data_paths::PLACE_CENSUS | data_paths::READ_FENCES
             | data_paths::OWNER_COUNTER_PAGE | data_paths::READ_GLOBAL_GENERATIONS | data_paths::SUBSCRIBE_GLOBAL_CHANGES
             | data_paths::WATCH_INDEX_COVERAGE | data_paths::LOOKUP_REACTION_LANE => Some(Route::Read),
@@ -419,7 +420,7 @@ impl DataService {
         require_read_request_budget(encoded_bytes)?;
         let _charged = charge(admitted.memory(), encoded_bytes, 1)?;
         let table = rtdb_adapter_api::typed::table(body.table.as_ref())?;
-        let visibility = admitted.principal().decision_visibility(&body.database, None);
+        let visibility = admitted.principal().decision_visibility(&body.database);
         let right = place_right(&table, &body.key, &visibility);
         let (call, _held) = match self.writer(&admitted, &body.database, None, right, WriterPurpose::Serving).await? {
             Placed::Here(call, held) => (call, held),
@@ -599,9 +600,13 @@ impl DataService {
                     return Err(forbidden_status(match needed {
                         Right::Read => "The capability does not grant read access",
                         Right::HandoffWriter => "The capability does not grant writer handoff",
+                        Right::EscrowHold => "The capability does not grant escrow holding",
                         _ => "The capability does not grant write access",
                     }));
                 }
+            }
+            None if needed == Right::EscrowHold => {
+                return Err(forbidden_status("Escrow holding requires a signed database capability"));
             }
             None => {
                 principal.authorize_right(name, needed).map_err(pre)?;
@@ -1147,6 +1152,25 @@ impl DataService {
         Ok(Response::new(reply))
     }
 
+    async fn recover_escrow_receipt(&self, request: Request<SubmitRequest>) -> Result<Response<proto::SubmitReply>, Status> {
+        self.require_features(request.metadata())?;
+        let admitted = Admitted::of(&request)?;
+        let (metadata, _, body) = request.into_parts();
+        let bytes = body.encoded_len();
+        let _charged = charge(admitted.memory(), bytes, 32)?;
+        let decoded = DecodedSubmit::decode(&body, bytes)?;
+        let (call, _held) = match self.writer(&admitted, &body.database, body.writer_epoch, Right::EscrowHold, WriterPurpose::Serving).await? {
+            Placed::Here(call, held) => (call, held),
+            Placed::Peer(peer) => {
+                let mut client = self.relay(peer).await?;
+                return relayed_reply(run(&admitted, client.recover_escrow_receipt(relayed(&metadata, body)), RefusalEffect::NotApplied).await);
+            }
+        };
+        let reply = run(&admitted, call.recover_escrow_receipt(decoded), RefusalEffect::NotApplied).await??;
+        self.check(&admitted, call.database(), RefusalEffect::NotApplied)?;
+        Ok(Response::new(reply))
+    }
+
     /// One submit session. Its first request binds the session's database and writer epoch; a later request naming
     /// others is refused `InvalidRequest`. Replies follow request order, and the session ends after a session-ending
     /// refusal.
@@ -1161,7 +1185,12 @@ impl DataService {
         };
         let (name, writer_epoch) = (first.database.clone(), first.writer_epoch);
         let purpose = if first.basis_generation.is_some() { WriterPurpose::Speculative } else { WriterPurpose::Serving };
-        self.admit(&admitted, &name, Right::Write)?;
+        let needed = match admitted.principal().capability() {
+            Some(capability) if !capability.rights().contains(Right::Write)
+                && capability.rights().contains(Right::EscrowHold) => Right::EscrowHold,
+            _ => Right::Write,
+        };
+        self.admit(&admitted, &name, needed)?;
         let first_wire_bytes = first.encoded_len();
         let first_charge = charge(admitted.memory(), first_wire_bytes, 32)?;
         let mut first_decoded = None;
@@ -1195,7 +1224,7 @@ impl DataService {
             }
             None => self.attachment(&admitted, &name, None)?,
         };
-        let mut call = self.unbound(&admitted, writer_epoch).bind(database, Right::Write).map_err(pre)?;
+        let mut call = self.unbound(&admitted, writer_epoch).bind(database, needed).map_err(pre)?;
         let first_digest = rtdb_adapter_api::evidence::member_read::message_digest(&first);
         let first = first_decoded.unwrap_or_else(|| DecodedSubmit::decode(&first, first_wire_bytes));
         let binding = match &first {
@@ -1605,6 +1634,7 @@ impl Service<http::Request<Body>> for DataService {
             }
             data_paths::ABANDON => unary!(service, request, abandon, proto::AbandonRequest, proto::AbandonReply),
             data_paths::READ_INDEX => unary!(service, request, read_index, proto::ReadIndexRequest, proto::ReadIndexReply),
+            data_paths::RECOVER_ESCROW_RECEIPT => unary!(service, request, recover_escrow_receipt, SubmitRequest, proto::SubmitReply, CheckedRequestCodec::default()),
             data_paths::FAMILY_RELAY_CAPABILITIES => unary!(service, request, family_relay_capabilities, proto::Empty, proto::Capabilities),
             data_paths::FAMILY_SCAN => {
                 struct Method(DataService);
@@ -1761,7 +1791,7 @@ mod tests {
         for path in [
             data_paths::SUBMIT, data_paths::ADMIT_PUBLICATION_PART, data_paths::PUBLISH, data_paths::PUBLISH_PAGES, data_paths::ABANDON,
             data_paths::ERASE_STATUS, data_paths::PIN_FEED, data_paths::RELEASE_FEED_PIN,
-            data_paths::HANDOFF, data_paths::RAISE_FLOOR, data_paths::READ_INDEX,
+            data_paths::HANDOFF, data_paths::RAISE_FLOOR, data_paths::READ_INDEX, data_paths::RECOVER_ESCROW_RECEIPT,
         ] {
             assert_eq!(DataService::route(path), Some(Route::Writer), "{path}");
         }

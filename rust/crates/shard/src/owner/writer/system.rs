@@ -123,6 +123,27 @@ impl ShardWriter {
         rtdb_tx::typed::bound_places::stored_bound_rows(table, &rows)
     }
 
+    /// Checks the ordered giver image before a split changes its owners.
+    pub(crate) async fn require_escrow_place(&mut self, places: &[rtdb_format::log_record::shard::PlaceRange]) -> Result<()> {
+        let table = bound::bounds_table();
+        let reference = table.table.table_ref();
+        let moving: Vec<_> = places.iter().map(PlacedRange::from).collect();
+        let first = self.head().meta.shard_placement().version() == 0;
+        let rows = self.stored_bound_rows(&table).await?;
+        for row in rows {
+            let cell = rtdb_tx::typed::placer::declared_cell(self.head(), &reference, &row.key());
+            let moves = moving.iter().any(|range| range.holds(cell));
+            if !first && !moves { continue; }
+            let parent = bound::read_parent(&row).ok_or_else(|| Anomaly::from_code(
+                crate::errors::PLACE_DRAINING, "The placement cut cannot establish this bound's external obligations",
+            ))?;
+            if (first && parent.external.has_open_obligations()) || (moves && parent.external.has_retained_obligations()) {
+                return Err(Anomaly::from_code(crate::errors::PLACE_DRAINING, "Placement is blocked by external escrow obligations"));
+            }
+        }
+        Ok(())
+    }
+
     /// Every block of every bound this shard's head holds: its own, and at `Home` after a fork, those its ancestor's owners held.
     pub(crate) async fn held_blocks(&mut self) -> Result<Vec<HeldBlock>> {
         let rows = self.stored_bound_rows(&bound::bound_blocks_table()).await?;

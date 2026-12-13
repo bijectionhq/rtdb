@@ -169,20 +169,35 @@ async fn fence_first_raise_enrolls_before_reading_lineage_and_later_raises_need_
         use rtdb_typed::escrow::{AccountId, Action, Movement, Request};
         adapter::Mutation::ExternalEscrow(Movement {
             bound: adapter::BoundGroup { table: adapter_table(), index: "cap".into(), scope: Vec::new() },
-            request: Request { account: AccountId { issuer: PRINCIPAL, account: [7; 32] }, generation: 1,
-                action: Action::Issue { holder: PRINCIPAL, units } },
+            request: Request {
+                account: AccountId { issuer: PRINCIPAL, account: [7; 32] }, declaration_generation: NonZeroU64::MIN,
+                action: Action::Redeem { reservation: [2; 32], units, fence },
+            },
         })
     };
     let stale_claim = FenceClaim { value: NonZeroU64::new(41).unwrap(), ..claim };
     let premises = rtdb_tx::transact::FencePremises {
         claims: vec![stale_claim], expected_incarnation: Some(writer.head().meta.fence_incarnation()),
     };
-    let issue = |writer: &WriterCore, retry, units| GuardedWrite::adapter(
+    let redeem = |writer: &WriterCore, retry, units| GuardedWrite::adapter_admitted(
         PRINCIPAL, submission(&cell, writer, retry, vec![], vec![escrow(units)]),
+        DecisionVisibility::unrestricted().with_bound_authority(rtdb_value::labels::BoundAuthority::EscrowHold),
     ).with_fence_premises(premises.clone()).unwrap();
-    let original_issue = issue(&writer, 6, 1);
-    let original = writer.apply_transaction(&original_issue).await.unwrap();
+    let original_redemption = redeem(&writer, 6, 1);
+    let original = writer.apply_transaction(&original_redemption).await.unwrap();
     assert!(matches!(&original.adapter, Some(Evidence::Refused(Refusal::Fence(FenceRefusal::Fenced { .. })))));
+    let recover = |request: &GuardedWrite| {
+        let (_, submit) = request.adapter_submit().unwrap();
+        let fingerprint = rtdb_tx::adapter::submit_fingerprint(submit, &premises, None).unwrap();
+        rtdb_tx::transact::ReceiptMatch::AdapterFingerprint(fingerprint)
+    };
+    let anchor = rtdb_value::id::Place::Home;
+    let retained = writer.writes().anchored_receipt(&original.key, anchor, recover(&original_redemption)).await.unwrap();
+    assert_eq!(retained.basis, original.basis);
+    assert_eq!(retained.adapter, original.adapter);
+    let changed_redemption = redeem(&writer, 6, 2);
+    let substituted = writer.writes().anchored_receipt(&original.key, anchor, recover(&changed_redemption)).await.unwrap_err();
+    assert_eq!(substituted.code, rtdb_tx::errors::IDEMPOTENCY_KEY);
     let read = submission(&cell, &writer, 4, vec![], vec![raise(43, None)]);
     let write = GuardedWrite::adapter(PRINCIPAL, read)
         .with_fence_premises(rtdb_tx::transact::FencePremises { claims: vec![claim], expected_incarnation: None }).unwrap();
@@ -194,14 +209,14 @@ async fn fence_first_raise_enrolls_before_reading_lineage_and_later_raises_need_
     assert!(writer.require_fence_drain_count(fence.namespace, read_count).is_err());
     let receipt = writer.apply_transaction(&write).await.unwrap();
     assert_eq!(receipt.adapter, Some(Evidence::Unrecorded(Refusal::Fence(FenceRefusal::FencesUnenrolled { fence }))));
-    let replay = writer.apply_transaction(&original_issue).await.unwrap();
+    let replay = writer.apply_transaction(&original_redemption).await.unwrap();
     assert!(replay.replayed);
     assert_eq!(replay.basis, original.basis);
     assert_eq!(replay.adapter, original.adapter);
-    let changed = issue(&writer, 6, 2);
+    let changed = redeem(&writer, 6, 2);
     let conflict = writer.apply_transaction(&changed).await.unwrap();
     assert_eq!(conflict.adapter, Some(Evidence::Unrecorded(Refusal::KeyConflict)));
-    let fresh = issue(&writer, 7, 1);
+    let fresh = redeem(&writer, 7, 1);
     let refused = writer.apply_transaction(&fresh).await.unwrap();
     assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::Fence(FenceRefusal::FencesUnenrolled { fence }))));
     assert_eq!(writer.state().head, through);
@@ -1497,7 +1512,7 @@ async fn a_basis_from_another_incarnation_takes_no_position_and_emits_no_decided
 #[tokio::test]
 async fn local_reservation_defers_a_candidate_until_the_holder_settles_and_replays_its_receipt() {
     use std::num::{NonZeroU32, NonZeroU64};
-    use rtdb_typed::reservation::{AfterConflict, ChargingLimits, Requirement, Standing, DecidingConflict, Footprint, StockLimit, Turn};
+    use rtdb_typed::reservation::{AfterConflict, ChargingLimits, DecidingConflict, Footprint, StockLimit, Turn};
     use rtdb_tx::transact::GuardedWrite;
 
     let cell = Cell::new();
@@ -1505,29 +1520,28 @@ async fn local_reservation_defers_a_candidate_until_the_holder_settles_and_repla
     let (mut writer, epoch) = writer_with_history(&cell).await;
     writer.options.reservation_policy = crate::ReservationPolicy::Fixed(Some(ChargingLimits {
         attempt_lease_micros: NonZeroU64::new(1_000).unwrap(),
-        holder: StockLimit { count: NonZeroU32::new(1).unwrap(), lease_micros: NonZeroU64::new(1_000).unwrap() },
-        tier: StockLimit { count: NonZeroU32::new(4).unwrap(), lease_micros: NonZeroU64::new(1_000).unwrap() },
+
+        stock: StockLimit { count: NonZeroU32::new(4).unwrap(), lease_micros: NonZeroU64::new(1_000).unwrap() },
     }));
     let head = writer.head();
     let basis = head.cut().basis;
-    let class = Requirement::clauses(&[[[5; 32]]], |set| set).unwrap();
     let incarnation = head.meta.incarnation_at(basis.position());
     let conflict_at = |attempt| AfterConflict::admitted(DecidingConflict {
         database: basis.database_id(), principal: PRINCIPAL, scope: [1; 32],
         incarnation, position: basis.position(), attempt: [attempt; 32], guard: 0,
     }, vec![Footprint::Predicate(absent(b"k").predicate().unwrap().clone())]);
     let deadline = Timestamp(head.cut().system_time.0 + 500);
-    let issued = writer.redeem_local_conflict(epoch, conflict_at(4), class.clone(), deadline).await.unwrap();
-    let repeated = writer.redeem_local_conflict(epoch, conflict_at(4), Requirement::clauses(&[[[9; 32]]], |set| set).unwrap(), deadline).await.unwrap();
+    let issued = writer.redeem_local_conflict(epoch, conflict_at(4), deadline).await.unwrap();
+    let repeated = writer.redeem_local_conflict(epoch, conflict_at(4), deadline).await.unwrap();
     assert_eq!(issued.ticket, repeated.ticket);
     assert_eq!((issued.count, issued.lease_micros), (repeated.count, repeated.lease_micros));
     let foreign = |attempt| AfterConflict::admitted(DecidingConflict {
         database: basis.database_id(), principal: [7; 32], scope: [1; 32],
         incarnation, position: basis.position(), attempt: [attempt; 32], guard: 0,
     }, vec![Footprint::Predicate(absent(b"k").predicate().unwrap().clone())]);
-    let refused = writer.redeem_local_conflict(epoch, foreign(4), class.clone(), deadline).await.unwrap_err();
+    let refused = writer.redeem_local_conflict(epoch, foreign(4), deadline).await.unwrap_err();
     assert_eq!(refused.code, rtdb_tx::errors::RESERVATION_REDEEMED, "another caller of the identity is refused, as at home");
-    let new_attempt = writer.redeem_local_conflict(epoch, conflict_at(5), class.clone(), deadline).await.unwrap_err();
+    let new_attempt = writer.redeem_local_conflict(epoch, conflict_at(5), deadline).await.unwrap_err();
     assert_eq!(new_attempt.code, rtdb_tx::errors::RESERVATION_REDEEMED, "the same caller with a different attempt is refused, as at home");
     let before = writer.head().cut();
     // GUESSED fixture: the head is past genesis, so a retained predecessor one below it is a different conflict of the same caller.
@@ -1535,21 +1549,21 @@ async fn local_reservation_defers_a_candidate_until_the_holder_settles_and_repla
         database: basis.database_id(), principal: PRINCIPAL, scope: [1; 32],
         incarnation, position: basis.position().saturating_sub(1), attempt: [6; 32], guard: 0,
     }, vec![Footprint::Predicate(absent(b"k").predicate().unwrap().clone())]);
-    let full = writer.redeem_local_conflict(epoch, earlier, class.clone(), deadline).await.unwrap_err();
+    let full = writer.redeem_local_conflict(epoch, earlier, deadline).await.unwrap_err();
     assert_eq!(full.kind, Kind::Conflict(ConflictKind::ReservationStockExhausted(rtdb_value::error::ReservationStockExhaustion {
-        stock: rtdb_value::error::ReservationStock::Count, limit: rtdb_value::error::ReservationLimit::HolderLabel,
+        stock: rtdb_value::error::ReservationStock::Count,
     })));
     assert_eq!(writer.head().cut(), before);
     let competing = GuardedWrite::adapter(
         [7; 32], submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"second")]),
-    ).with_turn(Turn { attempt: None, standing: Standing::new(class.sets(), |set| set.tokens()).unwrap() });
+    ).with_turn(Turn { attempt: None });
     let refusal = writer.apply_transaction(&competing).await.unwrap_err();
     assert_eq!(refusal.code, rtdb_tx::errors::RESERVATION_DEFERRED);
     assert_eq!(writer.head().cut(), before);
 
     let own = GuardedWrite::adapter(
         PRINCIPAL, submission(&cell, &writer, 2, vec![], vec![put_value(b"k", b"first")]),
-    ).with_turn(Turn { attempt: Some(issued.ticket.clone()), standing: Standing::new(class.sets(), |set| set.tokens()).unwrap() });
+    ).with_turn(Turn { attempt: Some(issued.ticket.clone()) });
     let settled = writer.apply_transaction(&own).await.unwrap();
     assert_eq!(writer.head().meta.reservation_register().reservations().count(), 0);
     cell.reach(settled.system_time.0 + 1);
@@ -1560,7 +1574,7 @@ async fn local_reservation_defers_a_candidate_until_the_holder_settles_and_repla
     assert!(replayed.replayed);
     assert_eq!(replayed.basis, settled.basis);
     // A lost reply after the turn settled and lapsed replays the original grant, never a fresh turn (as at home).
-    let again = writer.redeem_local_conflict(epoch, conflict_at(4), class.clone(), deadline).await.unwrap();
+    let again = writer.redeem_local_conflict(epoch, conflict_at(4), deadline).await.unwrap();
     assert_eq!(again.ticket, issued.ticket);
     assert_eq!(writer.head().meta.reservation_register().reservations().count(), 0, "the replay reopens no turn");
 }
@@ -1568,24 +1582,23 @@ async fn local_reservation_defers_a_candidate_until_the_holder_settles_and_repla
 #[tokio::test]
 async fn a_restore_fences_a_live_ticket_before_the_same_attempt_can_replay() {
     use std::num::{NonZeroU32, NonZeroU64};
-    use rtdb_typed::reservation::{AfterConflict, ChargingLimits, Requirement, Standing, DecidingConflict, Footprint, StockLimit, Turn};
+    use rtdb_typed::reservation::{AfterConflict, ChargingLimits, DecidingConflict, Footprint, StockLimit, Turn};
     use rtdb_value::error::{ConflictKind, Kind};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
     let stock = StockLimit { count: NonZeroU32::new(1).unwrap(), lease_micros: NonZeroU64::new(100_000).unwrap() };
-    writer.options.reservation_policy = crate::ReservationPolicy::Fixed(Some(ChargingLimits { attempt_lease_micros: stock.lease_micros, holder: stock, tier: stock }));
+    writer.options.reservation_policy = crate::ReservationPolicy::Fixed(Some(ChargingLimits { attempt_lease_micros: stock.lease_micros, stock }));
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"kept")]);
     let kept = submit(&mut writer, epoch, write.clone()).await;
-    let class = Requirement::clauses(&[[[5; 32]]], |set| set).unwrap();
     let basis = writer.head().cut().basis;
     let conflict = AfterConflict::admitted(DecidingConflict {
         database: basis.database_id(), principal: PRINCIPAL, scope: [1; 32],
         incarnation: writer.head().meta.incarnation_at(basis.position()), position: basis.position(),
         attempt: [4; 32], guard: 0,
     }, vec![Footprint::Predicate(absent(b"k").predicate().unwrap().clone())]);
-    let grant = writer.redeem_local_conflict(epoch, conflict.clone(), class.clone(), Timestamp(kept.system_time.0 + 100_000)).await.unwrap();
+    let grant = writer.redeem_local_conflict(epoch, conflict.clone(), Timestamp(kept.system_time.0 + 100_000)).await.unwrap();
     cell.reach(kept.system_time.0 + 1_000);
     let undone = submission(&cell, &writer, 2, vec![], vec![put_value(b"k", b"undone")]);
     submit(&mut writer, epoch, undone).await;
@@ -1595,7 +1608,7 @@ async fn a_restore_fences_a_live_ticket_before_the_same_attempt_can_replay() {
     assert!(before.system_time < grant.lapse);
 
     let request = rtdb_tx::transact::GuardedWrite::adapter(PRINCIPAL, write.clone())
-        .with_turn(Turn { attempt: Some(grant.ticket), standing: Standing::new(class.sets(), |set| set.tokens()).unwrap() });
+        .with_turn(Turn { attempt: Some(grant.ticket) });
     let refused = writer.apply_transaction(&request).await.unwrap_err();
     assert!(refused.is(&Kind::Conflict(ConflictKind::CutUndone)), "the wire reason stays Undone");
     assert_eq!(refused.code, rtdb_tx::errors::RESERVATION_RESTORED, "SHARD-v2 R60 §3: the refusal names the restore kind");
@@ -1606,7 +1619,7 @@ async fn a_restore_fences_a_live_ticket_before_the_same_attempt_can_replay() {
 
     // SHARD-v2 R60 §3 at N = 1: the same attempt's redemption is never replayed across the incarnation, and is refused naming the
     // restore's marker rather than a bare InvalidTicket; a conflict of the restored incarnation redeems fresh, above the marker.
-    let replay = writer.redeem_local_conflict(epoch, conflict, class.clone(), Timestamp(before.system_time.0 + 100_000)).await.unwrap_err();
+    let replay = writer.redeem_local_conflict(epoch, conflict, Timestamp(before.system_time.0 + 100_000)).await.unwrap_err();
     assert_eq!(replay.code, rtdb_tx::errors::RESERVATION_RESTORED);
     let marker = writer.head().meta.incarnation_at(before.basis.position());
     assert_eq!(replay.context.get("restored-marker").and_then(|at| at.as_u64()), Some(marker));
@@ -1614,7 +1627,7 @@ async fn a_restore_fences_a_live_ticket_before_the_same_attempt_can_replay() {
         database: before.basis.database_id(), principal: PRINCIPAL, scope: [1; 32], incarnation: marker,
         position: before.basis.position(), attempt: [6; 32], guard: 0,
     }, vec![Footprint::Predicate(absent(b"k").predicate().unwrap().clone())]);
-    let fresh = writer.redeem_local_conflict(epoch, renewed, class, Timestamp(before.system_time.0 + 100_000)).await.unwrap();
+    let fresh = writer.redeem_local_conflict(epoch, renewed, Timestamp(before.system_time.0 + 100_000)).await.unwrap();
     assert!(fresh.ticket.sequence() > marker, "the restored incarnation's sequence resumes above the marker");
 }
 
@@ -1634,7 +1647,7 @@ async fn a_successor_refuses_its_predecessors_ticket_before_any_receipt() {
     let predecessor = [7; 16];
     writer.succeed_reservations(Succession { predecessor, successor: before.basis.database_id(), cut: 3, cut_time: None });
     let request = rtdb_tx::transact::GuardedWrite::adapter(PRINCIPAL, write)
-        .with_turn(Turn { attempt: Some(Ticket::new(predecessor, 2, Timestamp(i64::MAX))), standing: Default::default() });
+        .with_turn(Turn { attempt: Some(Ticket::new(predecessor, 2, Timestamp(i64::MAX))) });
     let refused = writer.apply_transaction(&request).await.unwrap_err();
     assert_eq!(refused.code, rtdb_tx::errors::RESERVATION_SUCCEEDED);
     assert_eq!(refused.context.get("cap-position").and_then(|cut| cut.as_u64()), Some(3), "the refusal names the cut");
@@ -1642,12 +1655,11 @@ async fn a_successor_refuses_its_predecessors_ticket_before_any_receipt() {
 }
 
 #[tokio::test]
-async fn the_open_writer_uses_current_control_limits_for_first_grants() {
+async fn the_open_writer_keeps_its_birth_ordering_provision_for_first_grants() {
     use std::{num::{NonZeroU32, NonZeroU64}, sync::Mutex};
     use rtdb_store::register::{Cell as CellName, Db};
-    use rtdb_typed::reservation::{AfterConflict, ChargingLimits, Requirement, DecidingConflict, Footprint, StockLimit};
+    use rtdb_typed::reservation::{AfterConflict, ChargingLimits, DecidingConflict, Footprint, StockLimit};
 
-    #[derive(Default)]
     struct Policy(Mutex<Option<ChargingLimits>>);
 
     #[async_trait::async_trait]
@@ -1660,7 +1672,11 @@ async fn the_open_writer_uses_current_control_limits_for_first_grants() {
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
-    let policy = Arc::new(Policy::default());
+    let enabled = ChargingLimits {
+        attempt_lease_micros: NonZeroU64::new(10_000).unwrap(),
+        stock: StockLimit { count: NonZeroU32::new(4).unwrap(), lease_micros: NonZeroU64::new(100_000).unwrap() },
+    };
+    let policy = Arc::new(Policy(Mutex::new(Some(enabled))));
     let logs = cell.logs.with_storage(cell.storage.reattached(|ports| ports.reservation_limits = Some(policy.clone())));
     let mut writer = logs.writer(DATABASE, 1).await.unwrap();
     let epoch = define_rows(&cell, &mut writer).await;
@@ -1671,33 +1687,27 @@ async fn the_open_writer_uses_current_control_limits_for_first_grants() {
             position: basis.position(), attempt: [attempt; 32], guard: 0,
         }, vec![Footprint::Predicate(absent(b"k").predicate().unwrap().clone())])
     };
-    let first = conflict_at(&writer, 1);
-    let class = Requirement::clauses(&[[[5; 32]]], |set| set).unwrap();
-    let deadline = Timestamp(writer.head().cut().system_time.0 + 100_000);
-    let disabled = writer.redeem_local_conflict(epoch, first.clone(), class.clone(), deadline).await.unwrap_err();
-    assert_eq!(disabled.code, rtdb_tx::errors::RESERVATION_DISABLED);
+    *policy.0.lock().unwrap() = None;
 
-    let stock = StockLimit { count: NonZeroU32::new(4).unwrap(), lease_micros: NonZeroU64::new(100_000).unwrap() };
-    let enabled = ChargingLimits { attempt_lease_micros: NonZeroU64::new(10_000).unwrap(), holder: stock, tier: stock };
-    *policy.0.lock().unwrap() = Some(enabled);
-    let grant = writer.redeem_local_conflict(epoch, first.clone(), class.clone(), deadline).await.unwrap();
+    let first = conflict_at(&writer, 1);
+    let deadline = Timestamp(writer.head().cut().system_time.0 + 100_000);
+    let grant = writer.redeem_local_conflict(epoch, first.clone(), deadline).await.unwrap();
     assert_eq!(grant.lease_micros, 10_000);
 
     let next = conflict_at(&writer, 2);
-    let tier = StockLimit { lease_micros: enabled.attempt_lease_micros, ..stock };
-    *policy.0.lock().unwrap() = Some(ChargingLimits { tier, ..enabled });
-    let before = writer.head().cut();
-    let full = writer.redeem_local_conflict(epoch, next.clone(), Requirement::clauses(&[[[6; 32]]], |set| set).unwrap(), deadline).await.unwrap_err();
-    assert_eq!(full.kind, Kind::Conflict(ConflictKind::ReservationStockExhausted(rtdb_value::error::ReservationStockExhaustion {
-        stock: rtdb_value::error::ReservationStock::LeaseTime, limit: rtdb_value::error::ReservationLimit::Tier,
-    })));
-    assert_eq!(writer.head().cut(), before);
-
-    *policy.0.lock().unwrap() = None;
-    let replayed = writer.redeem_local_conflict(epoch, first, class.clone(), deadline).await.unwrap();
+    let next_grant = writer.redeem_local_conflict(epoch, next, deadline).await.unwrap();
+    assert!(next_grant.ticket.sequence() > grant.ticket.sequence());
+    let replayed = writer.redeem_local_conflict(epoch, first, deadline).await.unwrap();
     assert_eq!(replayed.ticket, grant.ticket);
-    let disabled = writer.redeem_local_conflict(epoch, next, class.clone(), deadline).await.unwrap_err();
-    assert_eq!(disabled.code, rtdb_tx::errors::RESERVATION_DISABLED);
+}
+
+#[tokio::test]
+async fn a_shared_writer_refuses_dedicated_turn_admission() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (writer, epoch) = writer_with_history(&cell).await;
+    let handle = crate::WriterHandle::new(writer);
+    assert_eq!(handle.require_dedicated_turn(epoch).await.unwrap_err().code, rtdb_tx::errors::RESERVATION_DISABLED);
 }
 
 #[tokio::test]
@@ -1767,73 +1777,83 @@ async fn a_later_typed_submit_in_a_group_is_judged_after_the_earlier_one_it_conf
 #[tokio::test]
 async fn a_bound_denial_commits_only_its_receipt_and_replays_under_the_admitted_scope() {
     use rtdb_typed::model::{IndexDef, IndexKind, TotalBound};
-    use rtdb_value::labels::ReaderScopeToken;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
-    let token = ReaderScopeToken([8; 32]);
     let mut definition = adapter_definition();
     definition.indexes.push(IndexDef { name: "seat_count".into(), kind: IndexKind::Total {
         group_by: Vec::new(), sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: Default::default(),
-        bound: Some(TotalBound { cleared_reader_scopes: [token].into(), ..TotalBound::new(String::new(), 1, Vec::new()) }),
+        bound: Some(TotalBound::new(String::new(), 1, Vec::new())),
     } });
-    let scope = || DecisionVisibility::unrestricted().with_reader_scope_token(Some(token));
+    let scope = DecisionVisibility::unrestricted;
     cell.at(1_000);
-    let setup = submission(&cell, &writer, 1, vec![], vec![adapter::Mutation::Define(definition), put_value(b"first", b"x")]);
+    let seat_put = |id| {
+        let adapter::Mutation::Put { table, mut row } = put_value(id, b"x") else { unreachable!() };
+        row.bound_debits = adapter::BoundDebits::new(vec![adapter::BoundDebit {
+            group: adapter::BoundGroup { table: table.clone(), index: "seat_count".into(), scope: Vec::new() },
+            disposition: adapter::BoundDisposition::Refuse,
+        }]).unwrap();
+        adapter::Mutation::Put { table, row }
+    };
+    let setup = submission(&cell, &writer, 1, vec![], vec![adapter::Mutation::Define(definition), seat_put(b"first")]);
     let setup = writer.writes().adapter_submit(epoch, PRINCIPAL, setup, scope()).await.unwrap();
     assert!(matches!(setup.adapter, Some(Evidence::Applied { .. })));
     cell.at(2_000);
-    let request = submission(&cell, &writer, 2, vec![], vec![put_value(b"second", b"x")]);
+    let request = submission(&cell, &writer, 2, vec![], vec![seat_put(b"second")]);
     let denial = writer.writes().adapter_submit(epoch, PRINCIPAL, request.clone(), scope()).await.unwrap();
     let Some(Evidence::Refused(cause)) = &denial.adapter else { panic!("a recorded bound denial") };
     let (branch, disclosure) = cause.bound_denial().unwrap();
     assert_eq!(branch, Branch::Primary);
     assert_eq!(disclosure.contributors.mutations, std::collections::BTreeSet::from([0]));
-    assert_eq!(disclosure.first_crossing, Some(rtdb_typed::submit::BoundCrossing { mutation_index: 0, headroom: 0 }));
+    assert_eq!(disclosure.first_crossing, Some(rtdb_typed::submit::BoundCrossing { site: rtdb_typed::submit::SubmitSite::Primary, mutation_index: 0, headroom: 0 }));
     assert_eq!(denial.basis.position(), setup.basis.position() + 1);
     assert_eq!(stored_rows(&writer).await.len(), 1);
     let replay = writer.writes().adapter_submit(epoch, PRINCIPAL, request.clone(), scope()).await.unwrap();
     assert!(replay.replayed);
     assert_eq!(replay.basis, denial.basis);
     assert_eq!(replay.adapter, denial.adapter);
-    let denied_retry = writer.writes().adapter_submit(epoch, PRINCIPAL, request, DecisionVisibility::unrestricted()).await.unwrap();
+    let mut changed = request;
+    let adapter::Mutation::Put { table, row } = &mut changed.ops[0] else { unreachable!() };
+    row.bound_debits = adapter::BoundDebits::new(vec![adapter::BoundDebit {
+        group: adapter::BoundGroup { table: table.clone(), index: "seat_count".into(), scope: Vec::new() },
+        disposition: adapter::BoundDisposition::OweDebt,
+    }]).unwrap();
+    let denied_retry = writer.writes().adapter_submit(epoch, PRINCIPAL, changed, scope()).await.unwrap();
     assert_eq!(denied_retry.adapter, Some(Evidence::Unrecorded(Refusal::KeyConflict)));
 }
 
 #[tokio::test]
 async fn an_admitted_fit_condition_commits_and_replays_its_recorded_denial_arm_across_reopen() {
-    use rtdb_typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, TotalBound, Value};
-    use rtdb_value::labels::ReaderScopeToken;
+    use rtdb_typed::model::{IndexDef, IndexKind, TotalBound, Value};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
-    let token = ReaderScopeToken([8; 32]);
-    let read_scope = || DecisionVisibility::unrestricted().with_reader_scope_token(Some(token));
+    let read_scope = DecisionVisibility::unrestricted;
     let mut definition = adapter_definition();
-    definition.columns.push(ColumnDef { name: "scopes".into(), ty: ColumnType::Binary, nullable: true, backfill: None });
-    let budget_row = |id| {
-        let adapter::Mutation::Put { table, mut row } = put_value(id, b"budget") else { unreachable!() };
-        row.columns.insert("scopes".into(), adapter::Term::Value(Value::Binary(token.0.to_vec())));
-        adapter::Mutation::Put { table, row }
-    };
     definition.indexes.push(IndexDef { name: "budget".into(), kind: IndexKind::Total {
         group_by: vec!["value".into()], sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: Default::default(),
-        bound: Some(TotalBound {
-            cleared_reader_scope_column: Some("scopes".into()),
-            ..TotalBound::new(String::new(), 1, vec!["value".into()])
-        }),
+        bound: Some(TotalBound::new(String::new(), 1, vec!["value".into()])),
     } });
     definition.indexes.push(IndexDef { name: "ceiling".into(), kind: IndexKind::Total {
         group_by: Vec::new(), sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: Default::default(),
-        bound: Some(TotalBound { cleared_reader_scopes: [token].into(), ..TotalBound::new(String::new(), 2, Vec::new()) }),
+        bound: Some(TotalBound::new(String::new(), 2, Vec::new())),
     } });
     let budget = adapter::BoundGroup {
         table: adapter_table(), index: "budget".into(), scope: vec![Value::Binary(b"budget".to_vec())],
     };
+    let put_for = |id, value: &[u8]| {
+        let adapter::Mutation::Put { table, mut row } = put_value(id, value) else { unreachable!() };
+        row.bound_debits = adapter::BoundDebits::new(vec![
+            adapter::BoundDebit { group: adapter::BoundGroup { scope: vec![Value::Binary(value.to_vec())], ..budget.clone() }, disposition: adapter::BoundDisposition::Refuse },
+            adapter::BoundDebit { group: adapter::BoundGroup { table: table.clone(), index: "ceiling".into(), scope: Vec::new() }, disposition: adapter::BoundDisposition::Refuse },
+        ]).unwrap();
+        adapter::Mutation::Put { table, row }
+    };
+    let budget_row = |id| put_for(id, b"budget");
     cell.at(1_000);
     let setup = submission(&cell, &writer, 1, vec![], vec![adapter::Mutation::Define(definition), budget_row(b"first")]);
     let setup = writer.writes().adapter_submit(epoch, PRINCIPAL, setup, read_scope()).await.unwrap();
@@ -1842,14 +1862,14 @@ async fn an_admitted_fit_condition_commits_and_replays_its_recorded_denial_arm_a
     cell.at(2_000);
     let mut request = submission(&cell, &writer, 2, vec![], vec![budget_row(b"over-budget")]);
     request.alternative = Some(adapter::Alternative {
-        condition: adapter::Condition::FitsBound(adapter::FitCondition {
-            bound: budget.clone(),
-            additional_bounds: vec![adapter::BoundGroup { table: adapter_table(), index: "ceiling".into(), scope: Vec::new() }],
-        }),
-        on_false: vec![put_value(b"denial", b"denied")],
+        condition: adapter::Condition::AdmittedBoundFit(adapter::AdmittedBoundFit::new(vec![
+            budget.clone(),
+            adapter::BoundGroup { table: adapter_table(), index: "ceiling".into(), scope: Vec::new() },
+            ]).unwrap()),
+        on_false: vec![put_for(b"denial", b"denied")],
     });
-    let refused = writer.writes().adapter_submit(epoch, PRINCIPAL, request.clone(), DecisionVisibility::unrestricted()).await.unwrap();
-    assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::ConstraintAboveWriter.at(adapter::SubmitSite::Condition))));
+    let refused = writer.writes().adapter_submit(epoch, PRINCIPAL, request.clone(), DecisionVisibility::unrestricted().with_bound_authority(rtdb_value::labels::BoundAuthority::None)).await.unwrap();
+    assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::ExternalEscrow(rtdb_typed::escrow::Refusal::Unauthorized).at(adapter::SubmitSite::Condition))));
     assert_eq!(refused.basis.position(), setup.basis.position());
     let committed = writer.writes().adapter_submit(epoch, PRINCIPAL, request.clone(), read_scope()).await.unwrap();
     assert!(matches!(&committed.adapter, Some(Evidence::Applied { branch: Branch::Alternative, fit_denials, .. })

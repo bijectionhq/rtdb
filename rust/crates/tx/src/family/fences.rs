@@ -9,14 +9,14 @@ use rtdb_value::{coord::Version, error::Result};
 use super::{array, invalid, proto, required};
 use crate::transact::FencePremises;
 
-fn id(fence: FenceId) -> proto::FenceId {
+pub(super) fn id(fence: FenceId) -> proto::FenceId {
     proto::FenceId {
         namespace: Some(fence.namespace.0.to_vec()),
         key: Some(fence.key.bytes().to_vec()),
     }
 }
 
-fn id_of(message: Option<proto::FenceId>) -> Result<FenceId> {
+pub(super) fn id_of(message: Option<proto::FenceId>) -> Result<FenceId> {
     let message = required(message, "the fence id")?;
     Ok(FenceId {
         namespace: FenceNamespace(array(

@@ -453,6 +453,12 @@ impl SeatLifecycle<'_> {
             Head::Hot { segment, .. } if segment == won.segment().id && observed.writer_epoch == won.version.0 => {}
             _ => return Err(rtdb_log::no_writer()),
         }
+        if let crate::ReservationPolicy::Controlled(reader) = &self.database.options.reservation_policy {
+            let cell = rtdb_store::register::Cell::new(won.log.db.cell.as_str());
+            let database = rtdb_store::register::Db(self.database.options.database);
+            let limits = reader.read(&cell, database).await?;
+            self.database.options.reservation_policy = crate::ReservationPolicy::Fixed(limits);
+        }
         let cold = won.root.decode()?;
         let opened = won.root.through;
         let named = match &won.segment().genesis.predecessor {

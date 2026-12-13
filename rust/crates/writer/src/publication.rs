@@ -251,7 +251,6 @@ impl StagedPublication {
         let submit = publication::join(self.id.database, self.id.key.clone(), within, parts)
             .map_err(PublicationError::InvalidPart)?;
         GuardedWrite::publication_admitted(self.id.principal, submit, manifest, tail, visibility)
-            .restrict_to_staged_reader_scope(self.parts.values().map(|part| &part.body))
             .with_publication_premises(self.parts.values().map(|part| &part.body).chain(tail))
             .map_err(|_| PublicationError::InvalidPart(PartError::InvalidEncoding))
     }

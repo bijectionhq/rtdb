@@ -852,9 +852,7 @@ impl RegisterSet<IndexHead> for HostRegisters {
     fn restore(snapshots: &Entry, index: &IndexHead) -> Result<Self> {
         let (census,) = <(CensusHostRegister,) as RegisterSet<IndexHead>>::restore(snapshots, index)?;
         let reservations = ReservationRegister::restore(snapshots)?;
-        // The reservation fields used to share the placement snapshot's version field and byte budget.
-        let reservation_bytes = snapshots.section(ReservationSnapshot::NAME).map_or(0, |section| section.bytes().len() - 2);
-        let placement = ShardPlacement::restore_sections(snapshots, reservation_bytes)?;
+        let placement = ShardPlacement::restore_sections(snapshots)?;
         if placement.is_absent() && snapshots.section(PlacementSnapshot::NAME).is_some() {
             return Err(Anomaly::from_code(rtdb_history::errors::ABSENT_SNAPSHOT,
                 format!("The register snapshot {} records the absent state", PlacementSnapshot::NAME)));
@@ -1607,7 +1605,7 @@ mod tests {
             filter: None,
         })]).unwrap();
         let redeemed = ReservationRecord { sequence: 12, event: ReservationEvent::Redeemed {
-            principal: [1; 32], requirement: rtdb_value::reservation::Requirement::clauses(&[[[2; 32]]], |set| set).unwrap(), lapse: 90, footprint,
+            principal: [1; 32], lapse: 90, footprint,
             predecessor: 8, attempt: [3; 32], lease_micros: 80,
         } };
         let held = head.fold_reservation(&redeemed).unwrap();

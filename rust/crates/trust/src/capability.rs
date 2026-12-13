@@ -753,7 +753,7 @@ impl Signable for Delegation {
             .and_then(|e| e.bytes(self.delegate.spki()))
             .expect("Vec write");
         encode_coverage(&mut encoder, &self.coverage).expect("Vec write");
-        encoder.u8(self.rights.bits()).and_then(|e| e.i64(self.expires_at.0)).expect("Vec write");
+        encoder.u16(self.rights.bits()).and_then(|e| e.i64(self.expires_at.0)).expect("Vec write");
         encode_access(&mut encoder, self.access).expect("Vec write");
         encoder.into_writer()
     }
@@ -767,7 +767,7 @@ impl Signable for Delegation {
         let parent_digest = decoder.bytes().ok()?.try_into().ok()?;
         let delegate = PublicKey::from_spki(decoder.bytes().ok()?).ok()?;
         let coverage = decode_coverage(&mut decoder)?;
-        let rights = RightSet::from_bits(decoder.u8().ok()?);
+        let rights = RightSet::from_bits(decoder.u16().ok()?)?;
         let expires_at = Timestamp(decoder.i64().ok()?);
         let access = decode_access(&mut decoder, len)?;
         if decoder.position() != bytes.len() || root_version == 0 || !coverage.valid() || rights.is_empty() || expires_at.0 <= 0 {
@@ -814,7 +814,7 @@ impl Signable for Leaf {
             .and_then(|e| e.bytes(&self.subject_key))
             .expect("Vec write");
         encode_coverage(&mut encoder, &self.coverage).expect("Vec write");
-        encoder.u8(self.rights.bits()).and_then(|e| e.i64(self.expires_at.0)).expect("Vec write");
+        encoder.u16(self.rights.bits()).and_then(|e| e.i64(self.expires_at.0)).expect("Vec write");
         encode_access(&mut encoder, self.access).expect("Vec write");
         encoder.into_writer()
     }
@@ -828,7 +828,7 @@ impl Signable for Leaf {
         let parent_digest = decoder.bytes().ok()?.try_into().ok()?;
         let subject_key = decoder.bytes().ok()?.try_into().ok()?;
         let coverage = decode_coverage(&mut decoder)?;
-        let rights = RightSet::from_bits(decoder.u8().ok()?);
+        let rights = RightSet::from_bits(decoder.u16().ok()?)?;
         let expires_at = Timestamp(decoder.i64().ok()?);
         let access = decode_access(&mut decoder, len)?;
         if decoder.position() != bytes.len() || root_version == 0 || !coverage.valid() || rights.is_empty() || expires_at.0 <= 0 {
@@ -1253,6 +1253,8 @@ impl Chain {
             || leaf.subject_key != proved_key
             || !parent.coverage.contains(&leaf.coverage)
             || !leaf.rights.is_subset_of(parent.rights)
+            || (leaf.rights.contains(Right::EscrowHold)
+                && !(self.coordinates.assigned() && matches!(leaf.coverage, Coverage::Database { .. })))
             || leaf.expires_at.0 > parent.expiry
             || leaf.expires_at.0 <= now.0
             || leaf.expires_at.0.saturating_sub(now.0) > MAX_LEAF_MICROS
@@ -1597,7 +1599,7 @@ pub(crate) fn encode_ceiling(
 ) -> std::result::Result<(), encode::Error<Infallible>> {
     encoder.array(2)?;
     encode_coverage(encoder, &ceiling.coverage)?;
-    encoder.u8(ceiling.rights.bits())?;
+    encoder.u16(ceiling.rights.bits())?;
     Ok(())
 }
 
@@ -1606,7 +1608,7 @@ pub(crate) fn decode_ceiling(decoder: &mut Decoder<'_>) -> Option<RootCeiling> {
         return None;
     }
     let coverage = decode_coverage(decoder)?;
-    let rights = RightSet::from_bits(decoder.u8().ok()?);
+    let rights = RightSet::from_bits(decoder.u16().ok()?)?;
     let ceiling = RootCeiling { coverage, rights };
     ceiling.valid().then_some(ceiling)
 }

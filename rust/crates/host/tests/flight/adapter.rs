@@ -297,6 +297,7 @@ async fn changes_admits_signed_interests_over_tls_and_uses_their_own_read_rights
     let put = |id: u8| Mutation::Put {
         table: table.clone(),
         row: PutRow {
+            bound_debits: Default::default(),
             id: vec![id], place: b"private".to_vec(), units: Default::default(),
             valid_from: None, valid_to: None, expires: None, columns: Default::default(),
         },
@@ -607,6 +608,7 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
         table: table.clone(), columns: vec![], indexes: vec![], valid_time: false, expires: false, place_by: None,
     })).await.unwrap().0.basis.position();
     let receipt = submit(2, Mutation::Put { table: table.clone(), row: PutRow {
+        bound_debits: Default::default(),
         id: b"one".to_vec(), place: b"orders".to_vec(), columns: Default::default(), units: Default::default(),
         valid_from: None, valid_to: None, expires: None,
     }}).await.unwrap().0;
@@ -2085,7 +2087,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         cell.create(DATABASE).await;
         let stock = StockLimit { count: NonZeroU32::new(1).unwrap(), lease_micros: NonZeroU64::new(30_000_000).unwrap() };
         let logs = cell.logs().with_storage(cell.storage().clone().with_reservation_limits(ChargingLimits {
-            attempt_lease_micros: stock.lease_micros, holder: stock, tier: stock,
+            attempt_lease_micros: stock.lease_micros, stock,
         }));
         let seat = Seat::new(logs.writer(DATABASE, 1).await.unwrap());
         let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))));
@@ -2185,20 +2187,15 @@ use rtdb_adapter_server::data::service::DataRoutes;
         assert!(matches!(submit_at(&mut client, guarded(10), Some(epoch)).await, submit_reply::Outcome::Applied(_)));
         assert!(matches!(send(&mut client, puts(11, &[row_at(b"0", b"prefix")])).await, submit_reply::Outcome::Applied(_)));
         let offered = proto::SubmitRequest {
-            reserve_on_conflict: Some(proto::ReserveOnConflict {
-                requirement: Some(proto::ReservationRequirement {
-                    form: Some(proto::reservation_requirement::Form::Public(proto::Empty {})),
-                }),
-                deadline_micros: Some(anchor.system_time.0 + 45_000_000),
-            }),
+            reserve_dedicated_turn_before_micros: Some(anchor.system_time.0 + 45_000_000),
             ..guarded(12)
         };
         let refused = submit_at(&mut client, offered, Some(epoch)).await;
         let submit_reply::Outcome::Refusal(proto::Refusal { reason: Some(Reason::AssertFailed(failed)), .. }) = refused else {
             panic!("expected a held range conflict");
         };
-        let reservation = failed.reservation.unwrap();
-        assert_eq!(reservation.count, 1);
+        let reservation = failed.dedicated_turn.unwrap();
+        assert!(reservation.lease_micros > 0);
         assert!(seat.maintenance().flush().await.unwrap().is_some());
         let unrelated = puts(14, &[row_at(b"0", b"already occupied"), row_at(b"e", b"outside the reserved range")]);
         assert!(matches!(submit_at(&mut client, unrelated, Some(epoch)).await, submit_reply::Outcome::Applied(_)));
@@ -2234,7 +2231,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
             guards: vec![proto::Guard {
                 guard: Some(proto::guard::Guard::Witnessed(refreshed.range_witness.unwrap())), ..Default::default()
             }],
-            reservation_ticket: reservation.ticket,
+            dedicated_turn: reservation.ticket,
             ..puts(15, &[row_at(b"0", b"reserved attempt")])
         };
         assert!(matches!(submit_at(&mut client, retry, Some(epoch)).await, submit_reply::Outcome::Applied(_)));
@@ -2308,7 +2305,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         cell.create(DATABASE).await;
         let stock = StockLimit { count: NonZeroU32::new(2).unwrap(), lease_micros: NonZeroU64::new(100_000).unwrap() };
         let logs = cell.logs().with_storage(cell.storage().clone().with_reservation_limits(ChargingLimits {
-            attempt_lease_micros: stock.lease_micros, holder: stock, tier: stock,
+            attempt_lease_micros: stock.lease_micros, stock,
         }));
         let seat = Seat::new(logs.writer(DATABASE, 1).await.unwrap());
         let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))));
@@ -2454,12 +2451,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let staged = client.client.admit_publication_part(request).await.unwrap().into_inner();
         let offered = proto::PublishRequest {
             target: Some(target(5)), manifest: staged.manifest,
-            reserve_on_conflict: Some(proto::ReserveOnConflict {
-                requirement: Some(proto::ReservationRequirement {
-                    form: Some(proto::reservation_requirement::Form::Public(proto::Empty {})),
-                }),
-                deadline_micros: Some(200_000),
-            }),
+            reserve_dedicated_turn_before_micros: Some(200_000),
             ..Default::default()
         };
         let request = client.request(offered);
@@ -2467,9 +2459,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let Some(submit_reply::Outcome::Refusal(proto::Refusal { reason: Some(Reason::AssertFailed(failed)), .. })) = reply.outcome else {
             panic!("the first publish conflicts on its staged guard");
         };
-        assert!(!failed.reservation_conflict.is_empty());
-        let grant = failed.reservation.unwrap();
-        assert_eq!(grant.count, 1);
+        let grant = failed.dedicated_turn.unwrap();
         assert!(grant.lease_micros > 0);
         assert_eq!(count(&mut client, None).await, 3);
 
@@ -2477,7 +2467,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let request = client.request(replacement);
         let staged = client.client.admit_publication_part(request).await.unwrap().into_inner();
         let request = client.request(proto::PublishRequest {
-            target: Some(target(5)), manifest: staged.manifest, reservation_ticket: grant.ticket, ..Default::default()
+            target: Some(target(5)), manifest: staged.manifest, dedicated_turn: grant.ticket, ..Default::default()
         });
         let reply = client.client.publish(request).await.unwrap().into_inner();
         assert!(matches!(reply.outcome, Some(submit_reply::Outcome::Applied(_))));

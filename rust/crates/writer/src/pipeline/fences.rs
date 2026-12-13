@@ -8,7 +8,8 @@ use std::{
 };
 
 use rtdb_fold_persisted::history::{DbHead, FencesEnrolled};
-use rtdb_store::register::Cell;
+use rtdb_store::register::{Cell, Db};
+use rtdb_tx::founder_authority::FounderOpening;
 use rtdb_tx::transact::{FenceAdmission, FenceGate, GuardedWrite};
 use rtdb_typed::{
     fence::{FenceIncarnation, FenceIssuer, FenceNamespace, FenceWrite, LineageStamp},
@@ -26,6 +27,12 @@ pub trait FenceRegisters: Send + Sync {
     ) -> Result<()>;
 
     async fn current_lineage(&self, cell: &Cell, namespace: FenceNamespace) -> Result<LineageStamp>;
+}
+
+/// Reads the signed issuer designation from Cell Control's authenticated register.
+#[async_trait::async_trait]
+pub trait FounderAuthorityReader: Send + Sync {
+    async fn read_founder_authority(&self, cell: &Cell, founder: Db) -> Result<FounderOpening>;
 }
 
 type EnrollmentMap = BTreeMap<(FenceNamespace, DatabaseId), FenceIssuer>;
@@ -52,6 +59,33 @@ pub(super) struct FenceDrain {
 }
 
 impl super::WriterCore {
+    pub(super) async fn authorize_escrow_issuer(&self, request: GuardedWrite, head: &DbHead) -> Result<GuardedWrite> {
+        if !request.requires_escrow_issuer() {
+            return Ok(request);
+        }
+        use sha2::{Digest, Sha256};
+
+        let reader = self.options.founder_authority.as_ref().ok_or_else(registers_unavailable)?;
+        let seat = self.db_log.seat().ok_or_else(super::no_writer)?;
+        let cell = Cell::new(seat.log.scope().cell.as_str());
+        let founder = head.lineage_id().0;
+        let opening = reader.read_founder_authority(&cell, Db(Uuid::from_bytes(founder))).await?;
+        let authority = opening.authority();
+        if authority.cell().as_str() != cell.as_str() || authority.founder() != founder {
+            return Err(registers_unavailable());
+        }
+        let epoch = seat.epoch.0;
+        if authority.term().is_some_and(|term| {
+            term.database == *seat.log.database().as_bytes() && term.writer_epoch.get() != epoch
+        }) {
+            return Err(super::adapter_submit::fenced(Some(epoch)));
+        }
+        seat.log.advance_founder_revision(epoch, founder, rtdb_log::head_annex::FounderRevision {
+            revision: authority.entry_revision(), body_digest: Sha256::digest(authority.canonical_body()).into(),
+        }).await?;
+        request.with_escrow_issuer(opening)
+    }
+
     /// The counter must still match when an approval from the cell store reaches the ordered append.
     pub fn fence_drain_count(&self, namespace: FenceNamespace) -> u64 {
         self.seat.fence_drains.get(&namespace).map_or(0, |drain| drain.count)

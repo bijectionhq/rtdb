@@ -5,7 +5,7 @@
         "rust/crates/tx/src/typed/spread.rs"
       ],
       "require": {
-        "a linked redemption predicts the exact installation parent cell before the grant": "(?s)let bound_parent = \\|bound: &rtdb_typed::submit::BoundGroup\\| \\{.*?cell_in\\(keys, &table\\.table_ref\\(\\), place, &bound\\.bound_key\\(\\)\\.parent_key\\(\\)\\).*?if let Some\\(rtdb_typed::escrow::Order::Reservation \\{ fit, \\.\\. \\}\\) = submit\\.external_escrow\\(\\) \\{\\s*(?://[^\\n]*\\n\\s*)?let \\(_, installation_cell\\) = bound_parent\\(&fit\\.bound\\);\\s*reach\\.cells\\.insert\\(installation_cell\\);",
+        "a linked redemption predicts the exact installation parent cell before the grant": "(?s)let bound_parent = \\|bound: &rtdb_typed::submit::BoundGroup\\| \\{.*?cell_in\\(keys, &table\\.table_ref\\(\\), place, &bound\\.bound_key\\(\\)\\.parent_key\\(\\)\\).*?if let Some\\(rtdb_typed::escrow::Order::Reservation \\{ fit, \\.\\. \\}\\) = submit\\.external_escrow\\(\\) \\{\\s*(?://[^\\n]*\\n\\s*)?let \\(_, installation_cell\\) = bound_parent\\(fit\\);\\s*reach\\.cells\\.insert\\(installation_cell\\);",
         "the role parent is predicted separately from installation capacity": "Mutation::ExternalEscrow\\(movement\\) => \\{\\s*let \\(place, role_cell\\) = bound_parent\\(&movement\\.bound\\);\\s*reach\\.places\\.insert\\(place\\);\\s*reach\\.cells\\.insert\\(role_cell\\);"
       }
     },

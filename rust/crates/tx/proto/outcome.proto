@@ -509,6 +509,7 @@ message AdapterRefusal {
     message Crossing {
       uint32 mutation_index = 1;
       uint64 headroom = 2;
+      SubmitSite site = 3;
     }
   }
   oneof kind {
@@ -653,6 +654,46 @@ message TransactionRecord {
   // the coordinator signed over the whole decision, so an owner's address register and a later adoption keep the original
   // positions. As `rtdb.fold.RowAddresses`. Absent at N = 1 and in every record a log holds.
   optional OwnerSection row_addresses = 11;
+  EscrowAuthority escrow_authority = 12;
+}
+
+// The Cell Control–signed founder register and its shared compare-and-swap revision.
+message FounderAuthority {
+  string cell = 1;
+  bytes founder_database_id = 2;
+  optional uint64 stale_work_bound_micros = 3;
+  EscrowIssuerTerm escrow_issuer = 4;
+  uint64 entry_revision = 5;
+}
+
+message EscrowIssuerTerm {
+  bytes database_id = 1;
+  optional uint64 writer_epoch = 2;
+  bytes principal = 3;
+  uint64 revision = 4;
+  optional bytes predecessor_end_sha256 = 5;
+}
+
+message FounderAuthorityOpening {
+  bytes canonical_body = 1;
+  bytes control_signature = 2;
+  repeated bytes control_certificate_chain = 3;
+}
+
+message TerminalPrincipalRevocation {
+  string cell = 1;
+  bytes principal = 2;
+  bytes revocation_id = 3;
+}
+
+message TrustRevocations {
+  repeated TerminalPrincipalRevocation rows = 1;
+}
+
+message EscrowAuthority {
+  FounderAuthorityOpening issuer_opening = 1;
+  repeated TerminalPrincipalRevocation terminal_revocations = 2;
+  TrustRevocations trust_revocations = 3;
 }
 
 // ---- The typed-table vocabulary of an adapter submission (`dev/doc/typed-tables.adoc`).
@@ -770,9 +811,10 @@ message TypedIndexDef {
       // Zero is a valid maximum. Only an absent Bound means unbounded.
       uint64 max = 2;
       repeated string scope = 3;
-      repeated bytes cleared_reader_scopes = 4;
-      // A declared Binary clearance attribute outside the total and bound keys.
-      optional string cleared_reader_scope_column = 5;
+      reserved 4;
+      reserved "cleared_reader_scopes";
+      reserved 5;
+      reserved "cleared_reader_scope_column";
     }
   }
   optional string name = 1;
@@ -1012,6 +1054,7 @@ message BoundedAdd {
   // The row's absolute expiry in microseconds; absent for an add that sets none.
   optional sint64 expires = 9;
   repeated bytes units_on_create = 10;
+  repeated BoundDebit bound_debits = 11;
 }
 
 message LegalHold {
@@ -1146,55 +1189,66 @@ message EscrowTenure {
   BoundGroup bound = 1;
   bytes issuer = 2;
   bytes account = 3;
-  uint64 generation = 4;
+  reserved 4, 7;
+  reserved "generation", "reclaim";
   message Issue {
     bytes holder = 1;
     uint64 units = 2;
+    FenceId fence = 3;
   }
   message Redeem {
     bytes reservation = 1;
     uint64 units = 2;
+    FenceId fence = 3;
   }
-  message Reclaim {}
-  message Release { bytes reservation = 1; }
+  message Release {
+    bytes reservation = 1;
+    FenceClaim original_claim = 2;
+    bytes original_incarnation = 3;
+  }
   message SettleCapacity { uint64 units = 1; }
+  message AbandonCharge {
+    bytes reservation = 1;
+    FenceClaim original_claim = 2;
+    bytes original_incarnation = 3;
+  }
   oneof action {
     Issue issue = 5;
     Redeem redeem = 6;
-    Reclaim reclaim = 7;
     Release release = 8;
     SettleCapacity settle_capacity = 9;
+    AbandonCharge abandon_charge = 11;
   }
+  uint64 declaration_generation = 10;
 }
 
 message EscrowReceipt {
+  reserved 3;
+  reserved "reclaimed";
   message Issued {
     uint64 units = 1;
-    sint64 expires_micros = 2;
+    reserved 2;
+    reserved "expires_micros";
   }
   message Redeemed {
     bytes reservation = 1;
     uint64 units = 2;
-  }
-  message Reclaimed {
-    uint64 returned = 1;
-    message Seal {
-      uint64 generation = 1;
-      bytes reservations = 2;
-    }
-    Seal seal = 2;
   }
   message Released {
     bytes reservation = 1;
     uint64 returned = 2;
   }
   message CapacitySettled { bool fits = 1; }
+  message Abandoned {
+    bytes reservation = 1;
+    uint64 units = 2;
+  }
   oneof outcome {
     Issued issued = 1;
     Redeemed redeemed = 2;
-    Reclaimed reclaimed = 3;
     Released released = 4;
     CapacitySettled capacity_settled = 5;
+    Abandoned abandoned = 6;
   }
 }
 
@@ -1311,6 +1365,7 @@ message Mutation {
     rtdb.fold.OwnerCounterAdd add_owner_counter = 21;
     rtdb.fold.OwnerCounterSettlement settle_owner_counter = 22;
   }
+  repeated BoundDebit bound_debits = 23;
 }
 
 message BoundGroup {
@@ -1319,11 +1374,19 @@ message BoundGroup {
   repeated TypedValue scope = 3;
 }
 
-message FitCondition {
-  optional TypedTable table = 1;
-  optional string index = 2;
-  repeated TypedValue scope = 3;
-  repeated BoundGroup additional_bounds = 4;
+message AdmittedBoundFit {
+  repeated BoundGroup groups = 1;
+}
+
+enum BoundDisposition {
+  BOUND_DISPOSITION_UNSPECIFIED = 0;
+  BOUND_DISPOSITION_REFUSE = 1;
+  BOUND_DISPOSITION_OWE_DEBT = 2;
+}
+
+message BoundDebit {
+  BoundGroup group = 1;
+  BoundDisposition disposition = 2;
 }
 
 message Alternative {
@@ -1333,11 +1396,13 @@ message Alternative {
   message Adds {
     repeated BoundedAdd adds = 1;
   }
+  reserved 5;
+  reserved "fits_bound";
   oneof condition {
     Guards guards = 1;
     Adds adds = 2;
     UniqueCondition require_unique = 4;
-    FitCondition fits_bound = 5;
+    AdmittedBoundFit admitted_bound_fit = 7;
     UniqueGroup require_unique_all = 6;
   }
   repeated Mutation on_false = 3;
@@ -1370,8 +1435,10 @@ message PublicationPart {
   repeated TypedGuard guards = 1;
   repeated Mutation ops = 2;
   optional Alternative alternative = 3;
-  optional bytes reader_scope_token = 4;
-  bytes standing = 5;
+  reserved 4;
+  reserved "reader_scope_token";
+  reserved 5;
+  reserved "standing";
   repeated FenceClaim fence_claims = 6;
   optional bytes expected_incarnation = 7;
 }
@@ -1601,7 +1668,8 @@ message AdapterSubmission {
   optional Submit submit = 2;
   optional bytes publication_manifest = 3;
   optional bytes publication_intent = 4;
-  optional bytes reader_scope_token = 5;
+  reserved 5;
+  reserved "reader_scope_token";
   FencePremises fences = 6;
 }
 

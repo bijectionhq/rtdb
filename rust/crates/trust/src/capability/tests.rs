@@ -556,6 +556,11 @@ fn capability_v2_matches_published_golden_vectors() {
             RightSet::ALL, 300_000_010, None),
     ];
     for (name, root_name, rule, issuers, delegation_rights, delegation_expiry, access) in cases {
+        let (rights, delegation_rights) = if access.is_some() {
+            (rights.with(Right::EscrowHold), delegation_rights.with(Right::EscrowHold))
+        } else {
+            (rights, delegation_rights)
+        };
         let expected = &vectors[name];
         let prefix_bytes = URL_SAFE_NO_PAD.decode(expected["prefix_cbor_base64url"].as_str().unwrap()).unwrap();
         let chain_bytes = URL_SAFE_NO_PAD.decode(expected["chain_cbor_base64url"].as_str().unwrap()).unwrap();
@@ -606,6 +611,18 @@ fn capability_v2_matches_published_golden_vectors() {
         assert_eq!(decoded_chain.encode_cbor(), chain_bytes, "{name}");
         assert_eq!(decoded_chain.verify(&roots, SUBJECT_KEY, Timestamp(20)).unwrap(), leaf, "{name}");
     }
+}
+
+#[test]
+fn root_ceiling_recognizes_the_widened_rights_mask_and_refuses_retired_bits() {
+    let ceiling = RootCeiling { coverage: Coverage::Cell, rights: RightSet::ALL };
+    let mut encoder = Encoder::new(Vec::new());
+    encode_ceiling(&mut encoder, &ceiling).unwrap();
+    let bytes = encoder.into_writer();
+    assert_eq!(bytes, [0x82, 0x81, 0, 0x19, 0x01, 0x7f]);
+    assert_eq!(decode_ceiling(&mut Decoder::new(&bytes)), Some(ceiling));
+    assert_eq!(decode_ceiling(&mut Decoder::new(&[0x82, 0x81, 0, 0x18, 0x80])), None);
+    assert_eq!(decode_ceiling(&mut Decoder::new(&[0x82, 0x81, 0, 0x19, 0x02, 0])), None);
 }
 
 #[test]

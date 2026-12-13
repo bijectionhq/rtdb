@@ -11,7 +11,7 @@ pub enum Right {
     ReadProtected = 4,
     Span = 5,
     RetirePool = 6,
-    AssertReaderScope = 7,
+    EscrowHold = 8,
 }
 
 impl Right {
@@ -23,16 +23,16 @@ impl Right {
         Self::ReadProtected,
         Self::Span,
         Self::RetirePool,
-        Self::AssertReaderScope,
+        Self::EscrowHold,
     ];
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct RightSet(u8);
+pub struct RightSet(u16);
 
 impl RightSet {
     pub const NONE: Self = Self(0);
-    pub const ALL: Self = Self(u8::MAX);
+    pub const ALL: Self = Self(0x17f);
     pub const DATABASE_ALL: Self = Self::only(Right::Read)
         .with(Right::Write)
         .with(Right::ReadFootprint)
@@ -50,12 +50,12 @@ impl RightSet {
         Self(self.0 | other.0)
     }
 
-    pub const fn bits(self) -> u8 {
+    pub const fn bits(self) -> u16 {
         self.0
     }
 
-    pub const fn from_bits(bits: u8) -> Self {
-        Self(bits)
+    pub const fn from_bits(bits: u16) -> Option<Self> {
+        if Self(bits).is_subset_of(Self::ALL) { Some(Self(bits)) } else { None }
     }
 
     pub const fn is_empty(self) -> bool {
@@ -114,8 +114,8 @@ mod tests {
         assert!(RightSet::NONE.is_subset_of(write));
         assert!(!handoff.is_subset_of(write));
         assert!(!write.is_subset_of(handoff));
-        assert_eq!(RightSet::from_bits(write.bits()), write);
-        assert_eq!(RightSet::from_bits(0xff), RightSet::ALL);
+        assert_eq!(RightSet::from_bits(write.bits()), Some(write));
+        assert_eq!(RightSet::from_bits(0x17f), Some(RightSet::ALL));
         let wire = serde_json::to_string(&handoff).unwrap();
         assert_eq!(serde_json::from_str::<RightSet>(&wire).unwrap(), handoff);
         assert!(serde_json::from_str::<RightSet>(r#"["read","read"]"#).is_err());
@@ -124,7 +124,7 @@ mod tests {
     #[test]
     fn span_uses_bit_five_and_requires_an_explicit_database_grant() {
         let span = RightSet::only(Right::Span);
-        assert_eq!(RightSet::from_bits(1 << 5), span);
+        assert_eq!(RightSet::from_bits(1 << 5), Some(span));
         assert_eq!(RightSet::ALL.iter().count(), 8);
         assert!(!span.is_subset_of(RightSet::DATABASE_ALL));
         assert_eq!(serde_json::to_string(&span).unwrap(), r#"["span"]"#);
@@ -132,13 +132,16 @@ mod tests {
     }
 
     #[test]
-    fn reader_scope_assertion_requires_an_explicit_right() {
-        let right = Right::AssertReaderScope;
+    fn escrow_hold_uses_bit_eight_and_retired_bits_are_rejected() {
+        let right = Right::EscrowHold;
         let rights = RightSet::only(right);
         assert!(!RightSet::DATABASE_ALL.contains(right));
         assert!(!rights.contains(Right::ReadProtected));
         assert!(!rights.contains(Right::Write));
-        assert_eq!(RightSet::from_bits(0x80), rights);
-        assert_eq!(serde_json::to_string(&rights).unwrap(), r#"["assert-reader-scope"]"#);
+        assert_eq!(RightSet::from_bits(0x100), Some(rights));
+        assert_eq!(RightSet::from_bits(0x080), None);
+        assert_eq!(RightSet::from_bits(0x200), None);
+        assert_eq!(serde_json::to_string(&rights).unwrap(), r#"["escrow-hold"]"#);
+        assert!(serde_json::from_str::<RightSet>(r#"["assert-reader-scope"]"#).is_err());
     }
 }

@@ -1578,7 +1578,6 @@ impl ShardWriter {
                 // a giver that keeps other cells of the place keeps only its share (SHARD-v2 R57 §3.1).
                 if let Record::Shard(ShardRecord::Adoption { place, shard }) = &global.record {
                     self.release_handed_histories(*place, *shard)?;
-                    self.release_handed_clearance(*place)?;
                 }
             }
             _ => {}

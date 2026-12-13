@@ -59,6 +59,9 @@ pub const ACT_TIMEOUT: Duration = Duration::from_secs(120);
 pub struct PlacedCreate {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub custody_edep: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub escrow_issuer_principal: Option<[u8; 32]>,
+    pub ordering: rtdb_typed::reservation::DatabaseOrdering,
     pub pool_class: PoolClass,
     pub name: DatabaseName,
     pub database: Db,
@@ -333,6 +336,7 @@ impl ControlPlane {
                 .map_or(i64::MIN, |record| record.value);
             order.check_admission(now, MAX_FUTURE_SKEW_MILLIS, watermark)?;
             let record = NamedRecord {
+                ordering: request.ordering,
                 class: request.class,
                 feed_key: request.feed_key,
                 provisioned: Some(Provisioned {
@@ -353,6 +357,7 @@ impl ControlPlane {
         let watermark = records.receipt_watermarks().read(&records.receipt_watermark_key(&pool)?).await?
             .map_or(i64::MIN, |record| record.value);
         order.check_admission(now, MAX_FUTURE_SKEW_MILLIS, watermark)?;
+        records.create_founder_authority(cell, db, request.escrow_issuer_principal, self.dialer.identity()).await?;
         if !records.receipts().read(&records.receipt_key(&pool, &order)?).await?.is_some_and(|receipt| receipt.value.outcome.is_some()) {
             records.require_open_route_pool(cell, &pool).await?;
             records.reserve_create_name(cell, &pool, request.name.as_str(), db).await?;

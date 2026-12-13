@@ -14,7 +14,7 @@ use std::collections::BTreeSet;
 use rtdb_fold_persisted::{head::HeadState, history::{ShardPlacement, StagingRootEdit}};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_tx::transact::OwnerSettlement;
-use rtdb_value::{error::{Anomaly, Result}, labels::ReaderScopeToken, schema::Schema};
+use rtdb_value::{error::{Anomaly, Result}, schema::Schema};
 
 /// The K6 removal of a plain scoped erase (SHARD-v2 §5.1 K6, R56): for each owner whose `heads` hold a staged part that carries
 /// a unit of `closed`, the edit of its own staging root that discards every such part, prepared on `ground` over the root the
@@ -66,12 +66,7 @@ pub async fn discard_lapsed_edits(
 /// was decided ([`closed_since_stage`]). A part from before fold sets were persisted carries none, and its Stage's refusal of a
 /// unit closed then is the evidence: any closure present at `v − 1` came after it. Either way the install is refused as the
 /// unit's erasure: a staged part is never decided again, so a retry could only meet the same closure.
-///
-/// The clearance is judged at each owner's grant (SHARD-v2 R64): a request admitted under a reader-scope token installs only
-/// parts staged under that same token. A token no held part carries is forged or unadmitted at this owner and is refused; the
-/// absence of a token is the least clearance and needs no part's. At N = 1 the request's token is the parts' own.
-pub(crate) fn judge_owner_settlement(head: &HeadState, settlement: &OwnerSettlement, clearance: Option<ReaderScopeToken>) -> Result<()> {
-    require_clearance(&settlement.staged_tokens, clearance)?;
+pub(crate) fn judge_owner_settlement(head: &HeadState, settlement: &OwnerSettlement) -> Result<()> {
     if head.meta.staging_root() != &settlement.edit.predecessor {
         return Err(Anomaly::from_code(rtdb_writer::errors::STAGING_ROOT_MOVED,
             "An owner's staged-publication directory moved between the Publish's preparation and its grant"));
@@ -98,15 +93,6 @@ pub(crate) fn closed_since_stage(
     uncovered.or_else(|| settlement.units.iter().map(|unit| unit.0).find(|unit| closed.closes(unit) || placement.is_unit_erased(unit)))
 }
 
-/// Refuses a request admitted under `clearance` where a part its owner holds was staged under another token or none (SHARD-v2 R64).
-fn require_clearance(staged: &BTreeSet<Option<ReaderScopeToken>>, clearance: Option<ReaderScopeToken>) -> Result<()> {
-    match clearance {
-        Some(token) if staged.iter().any(|held| *held != Some(token)) => Err(Anomaly::from_code(crate::errors::READER_SCOPE_NOT_ADMITTED,
-            "A Publish's reader scope was not admitted for a part this owner holds")),
-        _ => Ok(()),
-    }
-}
-
 /// The units a Publish's decision would close by an erase by unit, by digest, in either arm (SHARD-v2 R56 §5.1): what its
 /// `Xact` carries as `Xact.scoped` under its scoped grant (the coordinator's `transact_scoped`). Staged parts never carry an
 /// erase (a Stage refuses one), so only the Publish's terminal part can.
@@ -129,19 +115,7 @@ mod tests {
 
     /// SHARD-v2 R64: at an owner's grant a token is accepted only where every held part was staged under it; no token is the least
     /// clearance and is never refused. Written unrun.
-    #[test]
-    fn an_owners_grant_accepts_only_the_token_its_parts_were_staged_under() {
-        let (token, other) = (ReaderScopeToken([1; 32]), ReaderScopeToken([2; 32]));
-        let held = |tokens: &[Option<ReaderScopeToken>]| tokens.iter().copied().collect::<BTreeSet<_>>();
-        assert!(require_clearance(&held(&[Some(token)]), Some(token)).is_ok());
-        assert!(require_clearance(&held(&[]), Some(token)).is_ok(), "an owner that holds no part has nothing to refuse");
-        for staged in [held(&[Some(other)]), held(&[None]), held(&[Some(token), None]), held(&[Some(token), Some(other)])] {
-            assert_eq!(require_clearance(&staged, Some(token)).unwrap_err().code, crate::errors::READER_SCOPE_NOT_ADMITTED);
-        }
-        for staged in [held(&[Some(token)]), held(&[None]), held(&[Some(token), Some(other)])] {
-            assert!(require_clearance(&staged, None).is_ok(), "the absence of a token is the least clearance");
-        }
-    }
+
 
     #[test]
     fn a_publish_names_the_units_its_terminal_erase_closes_and_nothing_else() {
@@ -173,7 +147,6 @@ mod tests {
             OwnerSettlement {
                 edit: StagingRootEdit { predecessor: StagingRoot::EMPTY, next: StagingRoot::EMPTY },
                 units: units.clone(), staged_units: vec![StagedUnitFoldSet { units, decision_fold_set }],
-                staged_tokens: BTreeSet::new(),
             }
         };
         let none = LineageErasures::none();

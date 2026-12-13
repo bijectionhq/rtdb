@@ -26,7 +26,6 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             | IncorrectKind::InputOutOfOrder
             | IncorrectKind::InvalidEntityId
             | IncorrectKind::UnknownBasis
-            | IncorrectKind::InvalidReservationDescriptor
             | IncorrectKind::UnitIdTooShort
             | IncorrectKind::MemberIpv4
             | IncorrectKind::InvalidPredicate
@@ -244,8 +243,8 @@ mod tests {
         assert_eq!(sqlstate(&Kind::Conflict(ConflictKind::GlobalChanged)), SqlState("55000"));
         assert_eq!(sqlstate(&Kind::Conflict(ConflictKind::AssertFailed)), SqlState("P0004"));
         assert_eq!(sqlstate(&Kind::Conflict(ConflictKind::CapacityExceeded)), SqlState("23514"));
-        use rtdb_value::error::{ReservationLimit, ReservationStock, ReservationStockExhaustion};
-        let exhaustion = ReservationStockExhaustion { stock: ReservationStock::Count, limit: ReservationLimit::HolderLabel };
+        use rtdb_value::error::{ReservationStock, ReservationStockExhaustion};
+        let exhaustion = ReservationStockExhaustion { stock: ReservationStock::Count };
         assert_eq!(sqlstate(&Kind::Conflict(ConflictKind::ReservationStockExhausted(exhaustion))), SqlState("53400"));
         assert_eq!(sqlstate(&Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Configuration))), SqlState("53400"));
         assert_eq!(sqlstate(&Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program))), SqlState("54000"));

@@ -10,7 +10,6 @@ use rtdb_typed::{
 pub(super) struct PredecessorView<'a> {
     pub(super) db: &'a MemoryDatabase,
     reflected: &'a CarryBook,
-    clearance: &'a ClearanceIndex,
     family: &'a purge::Family,
     pub(super) erased: &'a BTreeSet<UnitDigest>,
     pub(super) scope: &'a ReaderScope,
@@ -75,7 +74,7 @@ impl<'a> PredecessorView<'a> {
     }
 
     pub(super) fn new(
-        db: &'a MemoryDatabase, reflected: &'a CarryBook, clearance: &'a ClearanceIndex, submit: &Submit,
+        db: &'a MemoryDatabase, reflected: &'a CarryBook, submit: &Submit,
         erased: &'a BTreeSet<UnitDigest>, family: &'a purge::Family, visibility: &'a DecisionVisibility,
         binding_time: BindingTime,
     ) -> Result<Self, Refusal> {
@@ -107,7 +106,7 @@ impl<'a> PredecessorView<'a> {
         let adoption = AdoptionEvidence { births, ..Default::default() };
         let scope = visibility.read_scope();
         let mut view = Self {
-            db, reflected, clearance, family, erased, scope, changes: Vec::new(), indexed_guards: BTreeMap::new(),
+            db, reflected, family, erased, scope, changes: Vec::new(), indexed_guards: BTreeMap::new(),
             units, observed_arm: None, adoption, reaction_keys, binding_time,
         };
         view.read_guards(submit.selection_guards());
@@ -197,12 +196,6 @@ impl Predecessor for PredecessorView<'_> {
             .including_purge(self.family.purged_generation(DatabaseId(self.db.id), protection))
     }
     fn head(&self) -> Head { self.db.head_at(self.db.head, self.db.state.time) }
-    fn escrow_incarnation(&self) -> Option<Digest> {
-        let mut bytes = [0; 32];
-        bytes[..16].copy_from_slice(&self.db.id);
-        bytes[16..24].copy_from_slice(&self.db.state.incarnation.to_be_bytes());
-        Some(bytes)
-    }
     fn label_column(&self, table: &TableName) -> Option<&str> {
         self.db.state.tables.get(table)?.visibility.as_ref().map(|visibility| visibility.column.as_str())
     }
@@ -249,15 +242,6 @@ impl Predecessor for PredecessorView<'_> {
         Ok(data.selected_events(predicate).into_iter().flat_map(|events| data.visible(events, |event| event.erased(self.erased)))
             .filter(|(row, _)| predicate.admits_place(&row.place) && predicate.valid.admits(&row.valid))
             .map(|(row, _)| Cow::Owned(row)).collect())
-    }
-    fn bound_group_clears(
-        &self, group: &rtdb_typed::bound::BoundKey, token: rtdb_value::labels::ReaderScopeToken, at: Timestamp,
-    ) -> Result<bool, Refusal> {
-        let data = self.db.state.tables.get(&group.table).ok_or(Refusal::EvidenceUnavailable)?;
-        let identity = rtdb_typed::index_projection::clearance_identity(&data.def.def, &group.index)
-            .ok_or(Refusal::EvidenceUnavailable)?;
-        let key = SectionKey { table: group.table.table_ref(), identity, generation: data.generation };
-        Ok(self.clearance.section(&key).is_some_and(|entry| entry.support(&group.scope, token, at).clears()))
     }
     fn indexed_guard_selection(&self, predicate: &Predicate, since: Option<Version>) -> Result<&IndexedGuardSelection, IndexedGuardError> {
         self.indexed_guards.get(&(predicate.clone(), since)).ok_or(IndexedGuardError::History(ChangeError::Unavailable))?

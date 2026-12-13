@@ -162,7 +162,7 @@ pub fn reach(snapshot: &Snapshot, submit: &Submit) -> Reach {
     };
     if let Some(rtdb_typed::escrow::Order::Reservation { fit, .. }) = submit.external_escrow() {
         // Either branch may move installation capacity. Only application reach and the role parent anchor the receipt.
-        let (_, installation_cell) = bound_parent(&fit.bound);
+        let (_, installation_cell) = bound_parent(fit);
         reach.cells.insert(installation_cell);
     }
     for condition in submit.unique_conditions() {
@@ -304,7 +304,7 @@ mod tests {
             escrow::{AccountId, Action, Movement, Request, reservation_address},
             filter::{Column, Compare, Filter, Predicate, ValidSelect},
             model::Value,
-            submit::{Alternative, BoundGroup, Condition, FitCondition, Instant, PutRow},
+            submit::{Alternative, BoundGroup, Condition, AdmittedBoundFit, Instant, PutRow},
         };
 
         let store = rtdb_unit_store::memory::writer();
@@ -323,6 +323,7 @@ mod tests {
         let snapshot = head.snapshot().with_declared_placements(&[(bookings.table_ref(), class.clone())].into()).unwrap();
         let keys = snapshot.lineage_keys();
         let row = PutRow {
+            bound_debits: Default::default(),
             id: b"one".to_vec(), place: b"attempt".to_vec(), units: Default::default(), valid_from: None, valid_to: None,
             expires: Some(Instant::At(100)), columns: Default::default(),
         };
@@ -351,13 +352,18 @@ mod tests {
             ops: vec![
                 Mutation::ExternalEscrow(Movement {
                     bound: role,
-                    request: Request { account: AccountId { issuer: [1; 32], account: [2; 32] }, generation: 1,
-                        action: Action::Redeem { reservation: reservation_address(&bookings, &key), units: 1 } },
+                    request: Request { account: AccountId { issuer: [1; 32], account: [2; 32] }, declaration_generation: std::num::NonZeroU64::MIN,
+                        action: Action::Redeem { reservation: reservation_address(&bookings, &key), units: 1,
+                            fence: rtdb_typed::fence::FenceId {
+                                namespace: rtdb_typed::fence::FenceNamespace::of_principal([1; 32]),
+                                key: rtdb_typed::fence::FenceKey { lineage: rtdb_typed::fence::FenceLineage::first(rtdb_value::coord::DatabaseId([1; 16])), slot: 1 },
+                            },
+                        } },
                 }),
                 Mutation::Put { table: bookings, row },
             ],
             alternative: Some(Alternative {
-                condition: Condition::FitsBound(FitCondition { bound: installation, additional_bounds: Vec::new() }),
+                condition: Condition::AdmittedBoundFit(AdmittedBoundFit::new(vec![installation]).unwrap()),
                 on_false: Vec::new(),
             }),
         };

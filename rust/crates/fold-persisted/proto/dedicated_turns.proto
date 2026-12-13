@@ -1,0 +1,37 @@
+syntax = "proto3";
+
+package rtdb.fold;
+
+// The base checkpoint for a database provisioned for dedicated FIFO.
+message DedicatedTurnSnapshot {
+  repeated ReservationEntry turns = 1;
+  repeated DedicatedTurnRedemption redemptions = 2;
+  DedicatedTurnFence fence = 3;
+  optional uint64 through_sequence = 4;
+}
+
+// One live turn in the database's ordered reservation journal.
+message ReservationEntry {
+  optional uint64 sequence = 1;
+  optional bytes principal = 2;
+  reserved 3, 6;
+  reserved "class", "requirement";
+  optional sint64 lapse = 4;
+  optional bytes footprint = 5;
+}
+
+message DedicatedTurnRedemption {
+  optional uint64 predecessor = 1;
+  optional bytes attempt = 2;
+  optional uint64 sequence = 3;
+  optional sint64 lapse = 4;
+  optional uint64 lease_micros = 5;
+  optional bytes principal = 6;
+}
+
+message DedicatedTurnFence {
+  optional uint64 through = 1;
+  optional uint64 marker = 2;
+  optional uint64 cap = 3;
+  optional sint64 cap_time = 4;
+}

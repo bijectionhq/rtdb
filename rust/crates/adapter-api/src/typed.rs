@@ -31,7 +31,7 @@ mod encode;
 mod submit;
 pub use answer::{DecodedAnswer, answer, answer_to_wire, sealed_answer_to_wire};
 pub use encode::{filter_to_wire, guard_to_wire, predicate_to_wire, query_to_wire, selection_to_wire};
-pub use submit::{expect_global_from_wire, global_key, global_ref_from_wire, global_ref_to_wire, reaction_from_wire, reservation_ticket_to_wire, submit_to_wire};
+pub use submit::{expect_global_from_wire, global_key, global_ref_from_wire, global_ref_to_wire, reaction_from_wire, dedicated_turn_to_wire, submit_to_wire};
 pub use rtdb_value::coord::SpeculativeGeneration;
 
 /// The cut selected by a typed Data Read.
@@ -324,13 +324,8 @@ pub fn definition(def: &proto::TableDef) -> Result<DecodedDefinition, Status> {
                 Kind::Total(total) => IndexKind::Total {
                     group_by: total.group_by.clone(), sums: total.sums.clone(), keeps_erased: total.keeps_erased,
                     bound: total.bound.as_ref().map(|bound| {
-                        Ok::<_, Status>(rtdb_typed::model::TotalBound {
-                            sum: bound.sum.clone(), max: bound.max, scope: bound.scope.clone(),
-                            cleared_reader_scopes: bound.cleared_reader_scopes.iter()
-                                .map(|token| reader_scope_token(token)).collect::<Result<_, _>>()?,
-                            cleared_reader_scope_column: bound.cleared_reader_scope_column.clone(),
-                        })
-                    }).transpose()?,
+                        rtdb_typed::model::TotalBound::new(bound.sum.clone(), bound.max, bound.scope.clone())
+                    }),
                     on_expire: match proto::index_def::total::OnExpire::try_from(total.on_expire) {
                         Ok(proto::index_def::total::OnExpire::Drop) => rtdb_typed::model::OnExpire::Drop,
                         Ok(proto::index_def::total::OnExpire::Fold) => rtdb_typed::model::OnExpire::Fold,
@@ -392,8 +387,6 @@ pub fn definition_with_coverage_to_wire(def: &TableDef, visibility: Option<&str>
                     group_by: group_by.clone(), sums: sums.clone(), keeps_erased: *keeps_erased,
                     bound: bound.as_ref().map(|bound| proto::index_def::total::Bound {
                         sum: bound.sum.clone(), max: bound.max, scope: bound.scope.clone(),
-                        cleared_reader_scopes: bound.cleared_reader_scopes.iter().map(|token| Bytes::copy_from_slice(&token.0)).collect(),
-                        cleared_reader_scope_column: bound.cleared_reader_scope_column.clone(),
                     }),
                     on_expire: match on_expire {
                         rtdb_typed::model::OnExpire::Drop => proto::index_def::total::OnExpire::Drop,

@@ -588,6 +588,7 @@ async fn a_replay_of_an_adopted_tail_holding_a_typed_indexed_write_derives_the_e
     let put_at = |place: &[u8], part: &[u8]| adapter::Mutation::Put {
         table: table.clone(),
         row: adapter::PutRow {
+            bound_debits: Default::default(),
             id: b"r1".to_vec(), place: place.to_vec(), units: Default::default(), valid_from: None, valid_to: None, expires: None,
             columns: [("part".to_owned(), adapter::Term::Value(Value::Binary(part.to_vec())))].into(),
         },
@@ -656,6 +657,7 @@ async fn a_pinned_cut_reads_a_flushed_shard_file_whose_section_object_was_delete
     let put_at = |place: &[u8], part: &[u8]| adapter::Mutation::Put {
         table: table.clone(),
         row: adapter::PutRow {
+            bound_debits: Default::default(),
             id: b"r1".to_vec(), place: place.to_vec(), units: Default::default(), valid_from: None, valid_to: None, expires: None,
             columns: [("part".to_owned(), adapter::Term::Value(Value::Binary(part.to_vec())))].into(),
         },

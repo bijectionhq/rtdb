@@ -428,7 +428,7 @@ fn selected<'a, V: Predecessor>(view: &AtCommit<'_, V>, head: Head, submit: &'a 
     let conditional_writes = match &alternative.condition {
         Condition::Guards(group) => conditional_assertions(view, head, group.guards(), submit.guards.len())?,
         Condition::Adds(group) => conditional_adds(view, group.adds()).map_err(|cause| cause.at(SubmitSite::Condition))?,
-        Condition::RequireUnique(_) | Condition::RequireUniqueAll(_) | Condition::FitsBound(_) => Some(Vec::new()),
+        Condition::RequireUnique(_) | Condition::RequireUniqueAll(_) | Condition::AdmittedBoundFit(_) => Some(Vec::new()),
     };
     Ok(match conditional_writes {
         Some(writes) => (Branch::Primary, writes, &submit.ops),
@@ -732,11 +732,7 @@ fn stage(
         {
             return Err(Refusal::StageHeld { mutation, owner: held.owner.clone() });
         }
-        let clearance = match &index.kind {
-            crate::model::IndexKind::Total { bound: Some(bound), .. } => bound.cleared_reader_scope_column.as_deref(),
-            _ => None,
-        };
-        let fields: BTreeSet<_> = index.fields().chain(clearance).collect();
+        let fields: BTreeSet<_> = index.fields().collect();
         let added_columns = target.columns.iter().filter(|column| {
             fields.contains(column.name.as_str()) && committed.def.column(&column.name).is_none()
         }).cloned().collect();
@@ -1041,18 +1037,11 @@ fn materialize<'v, V: Predecessor>(
         })?;
         // A sweep page is one operation. Conditional adds contribute only puts.
         cancellations.removes(view, 0, &write)?;
-        let source = if let Some(add) = condition.get(mutation) {
+        if let Some(add) = condition.get(mutation) {
             let ordinal = u32::try_from(mutation).map_err(|_| Refusal::InvalidMutation { mutation })?;
             condition_adds.push(AddResult { mutation_ordinal: ordinal, effective_delta: add.delta });
-            Some(bounds::Source::Add {
-                origin: bounds::Origin::ConditionAdd(ordinal), column: &add.column, delta: add.delta,
-                creates: overlay.stored(&add.table, &row_key(&add.place, &add.id))?
-                    .is_none_or(|row| !row.live_at(judged.time)),
-            })
-        } else {
-            None
-        };
-        bound_changes.record(judged.time, &write, source);
+        }
+        bound_changes.record(&write);
         append(&mut overlay, &mut writes, write)?;
     }
     let initial_writes = writes.len();
@@ -1070,8 +1059,6 @@ fn materialize<'v, V: Predecessor>(
             return Err(Refusal::InvalidMutation { mutation });
         }
         let mut emitted = Vec::new();
-        let origin = bounds::Origin::Mutation(ordinal);
-        let mut source = bounds::Source::Replace(origin);
         match op {
             Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } | Mutation::PrepareIndex { def, .. } => {
                 let visibility = match op {
@@ -1223,7 +1210,6 @@ fn materialize<'v, V: Predecessor>(
                 };
                 adds.push(AddResult { mutation_ordinal: ordinal, effective_delta: delta });
                 if delta != 0 || current.as_ref().is_none_or(|row| row.expires != expires) {
-                    source = bounds::Source::Add { origin, column: &add.column, delta, creates: current.is_none() };
                     emitted.push(Write::Put { table: add.table.clone(), row: added_row(current.as_ref(), add, before + delta, expires) });
                 }
             }
@@ -1338,7 +1324,7 @@ fn materialize<'v, V: Predecessor>(
             }
             unerased(view, &closing, &write, mutation)?;
             cancellations.removes(view, ordinal, &write)?;
-            bound_changes.record(judged.time, &write, Some(source));
+            bound_changes.record(&write);
             append(&mut overlay, &mut writes, write)?;
         }
         mutation_ends.push(writes.len());
@@ -1387,7 +1373,9 @@ fn materialize<'v, V: Predecessor>(
     let ended = bounds::ended(judged, &overlay, &writes)?;
     writes.extend(ended);
     // The escrowed bounds the batch's rows spend against, judged at its commit (SHARD-v2 R59, R45): their rows join its writes.
-    let ordered = bounds::OrderedWrites { writes: &writes, initial: initial_writes, mutation_ends: &mutation_ends };
+    let ordered = bounds::OrderedWrites {
+        writes: &writes, initial: initial_writes, mutation_ends: &mutation_ends, ops, condition, branch,
+    };
     let fit = submit.fit_condition().filter(|_| branch == Branch::Primary);
     let bounded = match bounds::spend(judged, &overlay, &bound_changes, &ordered, fit, reclaims) {
         Ok(bounds::Spend::DoesNotFit(failed)) => {
@@ -1640,6 +1628,7 @@ impl SubmitJudge {
             judge_step::ReceiptStep::KeyExpired => return Err(Refusal::KeyExpired),
             judge_step::ReceiptStep::KeyConflict => return Err(Refusal::KeyConflict),
         }
+        crate::bound::require_fit_authority(submit, visibility.bound_authority())?;
         let position = judge_step::next_position(head.cut.through.0, head.time.map(|time| time.0))
             .map(Version)
             .ok_or(Refusal::EvidenceUnavailable)?;
@@ -1650,7 +1639,6 @@ impl SubmitJudge {
         let position = granted;
         let previous = head.time.map(|time| time.0);
         let time = assign_time(previous)?;
-        crate::bound::require_fit_clearance(submit, visibility, view, time.0)?;
         let fingerprint = fingerprint(submit)?;
         if let judge_step::WindowDecision::Outside(side) = judge_step::judge_within(
             submit
@@ -1684,6 +1672,7 @@ impl SubmitJudge {
         // Every row the batch's guards, adds, condition and writes read is judged live or expired at its own time.
         let judged = AtCommit { view, visibility, work, time: time.0 };
         let (branch, writes, ops) = selected(&judged, head, submit)?;
+        crate::bound::require_admitted_fit(submit, view)?;
         let escrow_order = submit.external_escrow();
         // Some mutations order metadata outside the materialized writes and results.
         let may_validate_without_append = |op: &Mutation| match op {
@@ -1716,7 +1705,7 @@ impl SubmitJudge {
                 Order::Reservation { movement, table, row, fit } => {
                     let defined = judged.definition(table)?.ok_or_else(|| Refusal::UnknownTable { table: (*table).clone() })?;
                     let row = identity.row(&defined.def, row, 1)?;
-                    bounds::require_reservation_fit(&judged, movement, &fit.bound, &defined.def, &row)?
+                    bounds::require_reservation_fit(&judged, movement, fit, &defined.def, &row)?
                 }
                 Order::Release { table, place, id, .. } => bounds::reservation_end(&judged, table, &row_key(place, id))?,
                 Order::Standalone(_) => ReservationEffect::Standalone,

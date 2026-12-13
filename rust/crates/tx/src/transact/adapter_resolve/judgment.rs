@@ -44,6 +44,23 @@ pub(in crate::transact) struct AdapterResolve<'a> {
 pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Result<Decision> {
     let AdapterResolve { request, principal, submit, stored, position, time, commit_ts, witnessed_lower, now, canonical_request, receipt_retention, typed_places, single_shard, binding_xact, counter_epoch, answer_replays, committed_fence_head, scoped_attempt } = input;
     let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;
+    let escrow_issuer = adapter.escrow_issuer.as_ref().and_then(|opening| opening.authority().term())
+        .filter(|term| term.database == view.cut.basis.database_id()
+            && counter_epoch.is_some_and(|epoch| term.writer_epoch.get() == epoch.0))
+        .map(|term| term.principal);
+    if stored.is_none() && request.requires_escrow_issuer() && escrow_issuer != Some(*principal) {
+        return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(
+            Refusal::ExternalEscrow(rtdb_typed::escrow::Refusal::Unauthorized),
+        ))));
+    }
+    if stored.is_none() && view.meta().shard_placement().version() != 0
+        && submit.external_escrow().is_some_and(|order| matches!(order.movement().request.action,
+            rtdb_typed::escrow::Action::Issue { .. } | rtdb_typed::escrow::Action::Redeem { .. }))
+    {
+        return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(
+            Refusal::ExternalEscrow(rtdb_typed::escrow::Refusal::Fenced),
+        ))));
+    }
     let fence_gate = super::super::FenceGate::for_predecessor(view.meta(), adapter.fence_gate);
     // A retained escrow result belongs to its original cut. The judge still compares the complete request
     // fingerprint and enforces receipt retention before returning it.
@@ -105,6 +122,7 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
     };
     let assigned = assign(head(view).time.map(|time| time.0)).ok();
     let mut predecessor = ViewPredecessor::read(view, request.key.clone(), adapter, stored, receipt_retention, assigned, typed_places, answer_replays)?;
+    predecessor.escrow_issuer = escrow_issuer;
     let binding_commit = commit_ts.unwrap_or_else(|| {
         assigned.unwrap_or(view.cut.system_time).max(view.meta().census_fold().moment_time())
     });
@@ -230,6 +248,7 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
         None
     };
     let frame = batch.encode()?;
+    let escrow_issuer = batch.escrow().and(adapter.escrow_issuer.clone());
     let evidence = SubmitFrame::decode(&frame)?.evidence(adapter::batch_digest(&frame));
     // The tables the head places by their keys' places; a table this batch defines placed is placed from its define on.
     let placed = |table: &TableRef| view.head.snapshot().placement(table).placed_by_key_place();
@@ -320,7 +339,7 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
         tx: ResolvedTransact {
             fingerprint: *batch.fingerprint(), receipt, metadata, effects, receipt_namespace: None, admitted_at: now, commit_ts,
             request: Some(canonical_request),
-            adapter_frame: Some(frame), receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: single_shard, appended: None,
+            adapter_frame: Some(frame), escrow_issuer, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: single_shard, appended: None,
         },
         cut,
     })

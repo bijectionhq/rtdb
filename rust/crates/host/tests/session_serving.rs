@@ -1227,6 +1227,7 @@ fn note_write(id: &[u8], text: Option<&str>) -> rtdb_typed::submit::Mutation {
         Some(text) => Mutation::Put {
             table: notes(),
             row: PutRow {
+                bound_debits: Default::default(),
                 id: id.to_vec(),
                 place: b"public".to_vec(),
                 units: BTreeSet::new(),
@@ -2977,6 +2978,7 @@ async fn a_typed_read_hides_a_row_expired_at_its_cut_time_and_an_earlier_cut_sho
     let put = |id: &[u8], expires: Option<Instant>| Mutation::Put {
         table: notes(),
         row: PutRow {
+            bound_debits: Default::default(),
             id: id.to_vec(),
             place: b"public".to_vec(),
             units: BTreeSet::new(),

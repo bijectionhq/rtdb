@@ -108,15 +108,10 @@ message Cut {
   optional sint64 time_micros = 3;
 }
 
-
 message Key {
   Table table = 1;
   uint32 row = 2;
 }
-
-
-
-
 
 // One typed value. A value's type is its column's.
 message TypedValue {
@@ -238,12 +233,10 @@ message IndexDef {
       // bound. Empty is one bound over the whole total. A redefine cannot
       // change sum or scope.
       repeated string scope = 3;
-      // The opaque 32-byte reader scopes cleared for every group of this bound.
-      repeated bytes cleared_reader_scopes = 4;
-      // A declared Binary column outside group_by and scope. Every live
-      // committed row in the group must contain the admitted opaque 32-byte
-      // token to clear it. Mutually exclusive with field 4.
-      optional string cleared_reader_scope_column = 5;
+      reserved 4;
+      reserved "cleared_reader_scopes";
+      reserved 5;
+      reserved "cleared_reader_scope_column";
     }
   }
   string name = 1;
@@ -602,6 +595,7 @@ message BoundedAdd {
   optional sint64 expires_at_micros = 9;
   // Erasure units for a newly created counter. A live counter keeps its units.
   repeated bytes units_on_create = 10;
+  repeated BoundDebit bound_debits = 11;
 }
 
 // A standing legal hold an erase copies its versions into sys.held under.
@@ -994,58 +988,66 @@ message EscrowTenure {
   BoundGroup bound = 1;
   bytes issuer = 2;
   bytes account = 3;
-  uint64 generation = 4;
+  reserved 4, 7;
+  reserved "generation", "reclaim";
   message Issue {
     bytes holder = 1;
     uint64 units = 2;
+    FenceId fence = 3;
   }
   message Redeem {
     bytes reservation = 1;
     uint64 units = 2;
+    FenceId fence = 3;
   }
-  message Reclaim {}
-  message Release { bytes reservation = 1; }
-  // Requires typed.external-escrow-capacity. Units is the actual demand.
+  message Release {
+    bytes reservation = 1;
+    FenceClaim original_claim = 2;
+    bytes original_incarnation = 3;
+  }
   message SettleCapacity { uint64 units = 1; }
+  message AbandonCharge {
+    bytes reservation = 1;
+    FenceClaim original_claim = 2;
+    bytes original_incarnation = 3;
+  }
   oneof action {
     Issue issue = 5;
     Redeem redeem = 6;
-    Reclaim reclaim = 7;
     Release release = 8;
     SettleCapacity settle_capacity = 9;
+    AbandonCharge abandon_charge = 11;
   }
+  uint64 declaration_generation = 10;
 }
 
 message EscrowReceipt {
+  reserved 3;
+  reserved "reclaimed";
   message Issued {
     uint64 units = 1;
-    sint64 expires_micros = 2;
+    reserved 2;
+    reserved "expires_micros";
   }
   message Redeemed {
     bytes reservation = 1;
     uint64 units = 2;
   }
-  message Reclaimed {
-    uint64 returned = 1;
-    message Seal {
-      uint64 generation = 1;
-      // SHA-256 of the account, generation and outstanding charge set at sealing.
-      bytes reservations = 2;
-    }
-    Seal seal = 2;
-  }
   message Released {
     bytes reservation = 1;
     uint64 returned = 2;
   }
-  // One fit decision at the exact settled predecessor.
   message CapacitySettled { bool fits = 1; }
+  message Abandoned {
+    bytes reservation = 1;
+    uint64 units = 2;
+  }
   oneof outcome {
     Issued issued = 1;
     Redeemed redeemed = 2;
-    Reclaimed reclaimed = 3;
     Released released = 4;
     CapacitySettled capacity_settled = 5;
+    Abandoned abandoned = 6;
   }
 }
 
@@ -1171,6 +1173,11 @@ message SwapFenceLineageReply {
   LineageStamp stamp = 3;
 }
 
+message OperatorSealFenceRange {
+  bytes namespace = 1;
+  Empty id_end = 2;
+}
+
 message Mutation {
   reserved 23;
   reserved "set_tenancy";
@@ -1194,7 +1201,7 @@ message Mutation {
     LineageStamp lineage_stamp = 17;
     // With typed.external-escrow-reservation, a redeem followed by a Put can
     // share one primary arm. Submit a point Absent guard on that row and a
-    // FitsBound condition naming the installation bound with an empty false arm.
+    // AdmittedBoundFit for exactly the linked put's positive debit groups.
     // With typed.external-escrow-linked-reservation the put has an exclusive
     // expiry and redeem.reservation is the digest of its canonical address.
     // A linked release is followed by a Delete of that address in the same arm.
@@ -1207,7 +1214,9 @@ message Mutation {
     PutBound put_bound = 22;
     OwnerCounterAdd add_owner_counter = 24;
     OwnerCounterSettlement settle_owner_counter = 25;
+    OperatorSealFenceRange operator_seal_fence_range = 27;
   }
+  repeated BoundDebit bound_debits = 26;
 }
 
 // The selected mutation arm adds to the deciding owner's counter range.
@@ -1302,12 +1311,19 @@ message BoundGroup {
   repeated TypedValue scope = 3;
 }
 
-message FitCondition {
-  Table table = 1;
-  string index = 2;
-  // Exact values in the bound's scope order. Empty denotes the ungrouped bound.
-  repeated TypedValue scope = 3;
-  repeated BoundGroup additional_bounds = 4;
+message AdmittedBoundFit {
+  repeated BoundGroup groups = 1;
+}
+
+enum BoundDisposition {
+  BOUND_DISPOSITION_UNSPECIFIED = 0;
+  BOUND_DISPOSITION_REFUSE = 1;
+  BOUND_DISPOSITION_OWE_DEBT = 2;
+}
+
+message BoundDebit {
+  BoundGroup group = 1;
+  BoundDisposition disposition = 2;
 }
 
 message Alternative {
@@ -1315,15 +1331,15 @@ message Alternative {
   // alternative mutations run in place of the primary mutations, atomically.
   // A true add condition also applies its delta. Unavailable or retired
   // evidence is a refusal of the whole request.
+  reserved 5;
+  reserved "fits_bound";
   oneof condition {
     AssertionGroup guards = 1;
     BoundedAddGroup adds = 2;
     // Tests the proposed primary overlay for multiple holders of the complete index tuple.
     // A duplicate selects on_false.
     UniqueCondition require_unique = 4;
-    // The primary arm fits every named bound group at ordering.
-    // The caller must be cleared before judgement can select either arm.
-    FitCondition fits_bound = 5;
+    AdmittedBoundFit admitted_bound_fit = 7;
     // Checks every tuple against the proposed primary overlay. A duplicate selects on_false.
     UniqueGroup require_unique_all = 6;
   }
@@ -1346,40 +1362,21 @@ message SpeculativeGeneration {
 }
 
 // The ticket returned by the reservation authority. Pass every field back unchanged.
-message ReservationTicket {
+message DedicatedTurnTicket {
   bytes database_id = 1;
   uint64 sequence = 2;
   optional sint64 lapse_micros = 3;
 }
 
 // A nonempty set of opaque 32-byte tokens.
-message TokenSet {
-  repeated bytes tokens = 1;
-}
 
 // A reservation names public explicitly or supplies a nonempty conjunction.
-message ReservationRequirement {
-  message Clauses {
-    repeated TokenSet sets = 1;
-  }
-  oneof form {
-    Empty public = 1;
-    Clauses clauses = 2;
-  }
-}
 
 // A caller that wants its next attempt reserved if a guard conflicts.
-message ReserveOnConflict {
-  reserved 1;
-  reserved "class_token";
-  optional sint64 deadline_micros = 2;
-  ReservationRequirement requirement = 3;
-}
 
-message ReservationGrant {
-  ReservationTicket ticket = 1;
-  uint32 count = 2;
-  uint64 lease_micros = 3;
+message DedicatedTurnGrant {
+  DedicatedTurnTicket ticket = 1;
+  uint64 lease_micros = 2;
 }
 
 message SetGlobal {
@@ -1457,11 +1454,6 @@ message GlobalChangesPage {
   repeated Change changes = 2;
 }
 
-message ExternalTenureAttestation {
-  string operator_root = 1;
-  // The root's COSE signatures over one rtdb.trust/external-tenure/v2 claim.
-  repeated bytes signatures = 2;
-}
 
 // The custody-sequencer version observed at the accompanying cut.
 message EdepEvidence {
@@ -1509,23 +1501,22 @@ message SubmitRequest {
   reserved "yields_to";
   // When present, the live speculative head must still be in this generation at decision.
   SpeculativeGeneration basis_generation = 14;
-  // The reservation used by this attempt. The ordering owner checks its principal and lapse.
-  ReservationTicket reservation_ticket = 15;
-  // An opaque 32-byte commit scope, effective only with assert-reader-scope.
-  optional bytes reader_scope_token = 16;
-  // Requests automatic reservation after a caller guard conflict.
-  ReserveOnConflict reserve_on_conflict = 17;
+  reserved 15;
+  reserved "reservation_ticket";
+  reserved 16;
+  reserved "reader_scope_token";
+  reserved 17;
+  reserved "reserve_on_conflict";
   // Requests the work performed by this attempt if it refuses.
   bool report_work = 18;
-  // One opaque token set per writer clause. An empty list denotes public.
-  repeated TokenSet standing = 19;
+  reserved 19;
+  reserved "standing";
   // Common to both arms, judged at the ordered predecessor.
   repeated FenceClaim fence_claims = 20;
   optional bytes expected_incarnation = 21;
   repeated ExpectGlobal expect_global = 22;
-  // Required for hosted external escrow. Binds the operation to an
-  // authenticated workload and a specific account generation.
-  ExternalTenureAttestation external_tenure = 23;
+  reserved 23;
+  reserved "external_tenure";
   reserved 24;
   reserved "tenancy_claims";
   reserved 25;
@@ -1533,6 +1524,8 @@ message SubmitRequest {
   reserved 26;
   reserved "edep_cover";
   optional uint64 custody_edep = 27;
+  DedicatedTurnTicket dedicated_turn = 30;
+  optional sint64 reserve_dedicated_turn_before_micros = 31;
 }
 
 message PublicationTarget {
@@ -1581,10 +1574,10 @@ message AdmitPublicationPartRequest {
   optional bytes expected_part = 4;
   // One bounded append envelope. Admitting a part has no row effects.
   PublicationPart part = 5;
-  // The admitted commit scope is bound to the staged part's digest.
-  optional bytes reader_scope_token = 6;
-  // Admitted standing is bound to the staged part. Publish supplies its own standing.
-  repeated TokenSet standing = 7;
+  reserved 6;
+  reserved "reader_scope_token";
+  reserved 7;
+  reserved "standing";
   // Lease this leg until an absolute keeper-time deadline. It must be in
   // the next 30 seconds. Admit the part again with the same body, expected_part
   // naming that body, and a later deadline to renew before it lapses.
@@ -1606,20 +1599,18 @@ message PublishRequest {
   bytes manifest = 2;
   HistoryWindow within = 3;
   SealKind seal_evidence = 4;
-  // Effective for the decision where the admitted staged parts carry the same scope.
-  optional bytes reader_scope_token = 5;
+  reserved 5;
+  reserved "reader_scope_token";
   // One bounded final part, ordered with the staged manifest. It may carry erasure.
   PublicationPart terminal = 6;
-  // SHARD-v2 R40 (additive): the reservation turn this publication is ordered by, as Submit's. The decision that assembles the
-  // staged parts is admitted and deferred by the database's one reservation book like any turn-bearing decision, and settles the
-  // turn with its receipt. Without a ticket the publication still orders under its standing.
-  ReservationTicket reservation_ticket = 7;
+  reserved 7;
+  reserved "reservation_ticket";
   reserved 8;
   reserved "yields_to";
-  // On a deciding guard conflict, request a durable ticket for the next attempt.
-  ReserveOnConflict reserve_on_conflict = 9;
-  // One opaque token set per writer clause. An empty list denotes public.
-  repeated TokenSet standing = 10;
+  reserved 9;
+  reserved "reserve_on_conflict";
+  reserved 10;
+  reserved "standing";
   // Common guards on the whole publication, also allowed without a terminal part.
   repeated ExpectGlobal expect_global = 11;
   reserved 12;
@@ -1627,6 +1618,8 @@ message PublishRequest {
   reserved 13;
   reserved "edep_cover";
   optional uint64 custody_edep = 14;
+  DedicatedTurnTicket dedicated_turn = 17;
+  optional sint64 reserve_dedicated_turn_before_micros = 18;
 }
 
 // Commitment to the canonical SubmitReply, including its original commit version,
@@ -1954,8 +1947,6 @@ message SubmitReply {
   // BoundedAddGroup.adds, SubmitRequest.mutations, or Alternative.on_false.
   optional SubmitSite refusal_site = 4;
 }
-
-
 
 // Which declared columns a row answer carries. System columns always come back.
 message Projection {
@@ -3397,10 +3388,6 @@ message RetainedFloorAdvanced {
   repeated uint64 interests = 3;
 }
 
-
-
-
-
 // SealedChanges. Unary, served on a node of the database's pool
 // without a database route or writer epoch. Reads paged, Exact typed row
 // changes over (after, terminal] on a terminally sealed database while its
@@ -3613,17 +3600,10 @@ message HandoffReply {
   }
 }
 
-
-
-
-
-
 // The erase submission (an `erase` operation on `Submit`).
 // The erase covers every version with system time at or below its admission
 // time, in this database and, by its reach, the databases forked from it.
 // Data written after the admission time is not covered.
-
-
 
 // EraseStatus. Unary; no rows.
 message EraseStatusRequest {
@@ -4178,7 +4158,16 @@ message ServingScope {
   string cell = 3;
 }
 
+message OrderedBoundAttempt {
+  bytes attempt_sha256 = 1;
+  Cut predecessor = 2;
+  optional sint64 judged_at_micros = 3;
+  bytes incarnation = 4;
+}
+
 message Refusal {
+  reserved 96;
+  reserved "invalid_reservation_descriptor";
   reserved 125, 126, 128, 130 to 133;
   reserved "slice_coordinate_malformed", "iid_collision", "tenancy_cut",
       "tenancy_tenure", "tenancy_unseated", "tenancy_claim_missing", "tenancy_claim_outside";
@@ -4210,11 +4199,18 @@ message Refusal {
       KIND_FENCED = 2;
       KIND_EXHAUSTED = 3;
       KIND_INVALID = 4;
-      KIND_LEASE_UNAVAILABLE = 5;
+      reserved 5;
+      reserved "KIND_LEASE_UNAVAILABLE";
       KIND_RECEIPT_UNKNOWN = 6;
       KIND_SETTLEMENT_REQUIRED = 7;
     }
+    enum SettlementReason {
+      SETTLEMENT_REASON_UNSPECIFIED = 0;
+      SETTLEMENT_REASON_NOT_LENDING = 1;
+      SETTLEMENT_REASON_DUE_CHARGES = 2;
+    }
     Kind kind = 1;
+    optional SettlementReason reason = 2;
   }
 
   message Unauthorized {
@@ -4273,9 +4269,11 @@ message Refusal {
     Crossing first_crossing = 7;
     // The ordered refusal left the cleared bound in exact mode.
     bool exact_bound = 8;
+    OrderedBoundAttempt ordered_attempt = 9;
     message Crossing {
       uint32 mutation_index = 1;
       uint64 headroom = 2;
+      SubmitSite site = 3;
     }
   }
   message ReservationStockExhausted {
@@ -4284,13 +4282,9 @@ message Refusal {
       STOCK_COUNT = 1;
       STOCK_LEASE_TIME = 2;
     }
-    enum Limit {
-      LIMIT_UNSPECIFIED = 0;
-      LIMIT_HOLDER_LABEL = 1;
-      LIMIT_TIER = 2;
-    }
     Stock stock = 1;
-    Limit limit = 2;
+    reserved 2;
+    reserved "limit";
   }
   message UnknownTable { Table table = 1; }
   message IncompatibleDefinition {
@@ -4345,10 +4339,11 @@ message Refusal {
     // After common guards (including expect_global) and condition guards,
     // Observe indices count primary observations, then false-arm observations.
     optional uint32 guard_index = 1;
-    // Opaque evidence of the deciding guard's footprint, bound to this database and caller.
-    bytes reservation_conflict = 2;
-    // The durable grant for the next attempt, including the stock charge.
-    ReservationGrant reservation = 3;
+    reserved 2;
+    reserved "reservation_conflict";
+    reserved 3;
+    reserved "reservation";
+    DedicatedTurnGrant dedicated_turn = 4;
   }
   message CounterBound { uint32 mutation_index = 1; }
   message BasisAfterPredecessor { optional uint32 guard_index = 1; uint64 predecessor = 2; }
@@ -4757,8 +4752,6 @@ message Refusal {
     Empty erase_staging_held = 93;
     // DEFINITE (NOT_APPLIED): the reservation could not spend its count or lease stock.
     ReservationStockExhausted reservation_stock_exhausted = 95;
-    // The reservation requirement or standing is missing a form or has invalid set or token bounds.
-    Empty invalid_reservation_descriptor = 96;
     GenerationBelowFloor generation_below_floor = 97;
     // NOT_APPLIED: an erase entry needed by the operation has retired. Re-plan at a current basis.
     Empty erase_retired = 98;
@@ -4847,6 +4840,9 @@ service Data {
   rpc Place(PlaceRequest) returns (PlaceReply);
   rpc PlaceCensus(PlaceCensusRequest) returns (PlaceCensusReply);
   rpc Submit(stream SubmitRequest) returns (stream SubmitReply);
+  // Reads the authenticated holder's retained Redeem decision using the original
+  // Submit body, retry key and incarnation. This method never orders a mutation.
+  rpc RecoverEscrowReceipt(SubmitRequest) returns (SubmitReply);
   rpc AdmitPublicationPart(AdmitPublicationPartRequest) returns (AdmitPublicationPartReply);
   rpc Publish(PublishRequest) returns (SubmitReply);
   rpc PublishPages(PublishRequest) returns (stream PublicationReplyPage);

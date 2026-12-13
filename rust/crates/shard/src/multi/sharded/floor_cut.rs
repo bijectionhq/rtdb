@@ -52,7 +52,6 @@ pub(crate) async fn read_only_floor(core: &WriterCore, log: &DatabaseLog) -> Res
                 .ok_or_else(|| Anomaly::from_code(crate::errors::SHARD_EXACT_ROOT_MISSING,
                     "The checked reader lacks an owner's listed root").with_context("shard", shard.0.into()))?;
             let root = home.shard_root_head(listed).await?;
-            let root = rtdb_tx::typed::derive::TypedProjections.restore_owner_total_clearance(&root, &buffers, memory, shard).await?;
             let owner = databases.log_of(database).await?;
             let end = databases.owner_cutover_end(&owner).await?;
             let retained = databases.cutover_prefix(owner, end).await?;

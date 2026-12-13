@@ -89,7 +89,7 @@ pub enum OpenedBody {
         sections: HistoryEntry,
     },
     Sections(HistoryEntry),
-    Reservation(ReservationRecord),
+    Reservation(ReservationRecord, HistoryEntry),
     Shard(ShardRecord),
 }
 
@@ -124,8 +124,7 @@ impl RecordLog for SegmentLog {
         let coordinates = stream.require_aligned()?;
         let PreparedContinuing { payload, folds_witness, masks } = prepare_continuing_payload(&entry.record, &entry.sections)?;
         let time = match &entry.record {
-            Record::Beacon => sections_time(&entry.sections)?,
-            Record::Reservation(_) => ContinuingTime::Untimed,
+            Record::Beacon | Record::Reservation(_) => sections_time(&entry.sections)?,
             Record::Shard(_) => return Err(rtdb_history::frame_header::extension_unsupported()),
         };
         let header = match restored_control_fields(lsn, coordinates, &entry.sections)? {
@@ -197,13 +196,13 @@ impl RecordLog for SegmentLog {
             // The protection has admitted the plaintext under the signed header.
             let (record, sections) = decode_continuing(&framed.record)?;
             match record {
-                Record::Reservation(record) => OpenedBody::Reservation(record),
+                Record::Reservation(record) => OpenedBody::Reservation(record, sections),
                 Record::Shard(operation) => OpenedBody::Shard(operation),
                 Record::Beacon => OpenedBody::Sections(sections),
             }
         };
         let (record, fork, sections) = match body {
-            OpenedBody::Reservation(record) => (Record::Reservation(record), None, HistoryEntry::default()),
+            OpenedBody::Reservation(record, sections) => (Record::Reservation(record), None, sections),
             OpenedBody::Shard(operation) => (Record::Shard(operation), None, HistoryEntry::default()),
             OpenedBody::Sections(sections) => (Record::Beacon, None, sections),
             OpenedBody::Created(sections) | OpenedBody::EmptyLoss(_, sections) => (Record::Beacon, None, sections),
@@ -322,7 +321,7 @@ pub fn decode_body(bytes: &[u8], header: &FrameHeader, _at: Lsn) -> Result<Opene
             header.coordinates()?;
             let (record, sections) = decode_continuing(bytes)?;
             match record {
-                Record::Reservation(record) => Ok(OpenedBody::Reservation(record)),
+                Record::Reservation(record) => Ok(OpenedBody::Reservation(record, sections)),
                 Record::Shard(_) => Err(rtdb_history::frame_header::extension_unsupported()),
                 Record::Beacon => Ok(OpenedBody::Sections(sections)),
             }
@@ -391,8 +390,8 @@ pub fn agrees_with_header(
             }
             Ok(next.commitment.is_none())
         }
-        (OpenedBody::Reservation(_), FrameHeader::Continuing(next)) =>
-            Ok(next.time == ContinuingTime::Untimed && next.commitment.is_none()),
+        (OpenedBody::Reservation(_, sections), FrameHeader::Continuing(next)) =>
+            Ok(next.time == sections_time(sections)? && next.commitment.is_none()),
         _ => Ok(false),
     }
 }
@@ -474,19 +473,43 @@ pub const SHARD_SHARE_INVALID: &str = "rtdb.shard/share-invalid";
 /// Encodes the one sectioned body used by continuing log entries and copied tails.
 pub fn encode_continuing(record: &Record, sections: &HistoryEntry) -> Result<Vec<u8>> {
     match record {
-        Record::Beacon if sections.section(Record::NAME).is_none() => sections.encode(),
-        Record::Reservation(_) | Record::Shard(_) if sections.is_empty() => HistoryEntry::single(record)?.encode(),
+        Record::Beacon if sections.section(Record::NAME).is_none() && sections.section(ReservationRecord::NAME).is_none() => sections.encode(),
+        Record::Reservation(edit) if sections.section(Record::NAME).is_none() => {
+            require_reservation_sections(edit, sections)?;
+            let edit = rtdb_value::schema::Framed::encode(edit)?.into_untyped();
+            HistoryEntry::new(sections.sections().iter().cloned().chain([edit]).collect())?.encode()
+        }
+        Record::Shard(_) if sections.is_empty() => HistoryEntry::single(record)?.encode(),
         _ => Err(mixed_entry()),
     }
 }
 
 pub fn decode_continuing(bytes: &[u8]) -> Result<(Record, HistoryEntry)> {
     let entry = continuing_entry(bytes)?;
-    let Some(operation) = entry.decode_section::<Record>()? else {
-        return Ok((Record::Beacon, entry));
-    };
-    if entry.sections().len() != 1 { return Err(mixed_entry()); }
-    Ok((operation, HistoryEntry::default()))
+    if let Some(operation) = entry.decode_section::<Record>()? {
+        if entry.sections().len() != 1 { return Err(mixed_entry()); }
+        return Ok((operation, HistoryEntry::default()));
+    }
+    if let Some(edit) = entry.decode_section::<ReservationRecord>()? {
+        let sections = HistoryEntry::new(entry.sections().iter()
+            .filter(|section| section.family() != ReservationRecord::NAME).cloned().collect())?;
+        require_reservation_sections(&edit, &sections)?;
+        return Ok((Record::Reservation(edit), sections));
+    }
+    Ok((Record::Beacon, entry))
+}
+
+fn require_reservation_sections(edit: &ReservationRecord, sections: &HistoryEntry) -> Result<()> {
+    use rtdb_fold_persisted::sections::TxBatch;
+    use rtdb_format::log_record::reservation::ReservationEvent;
+    if sections.is_empty() { return Ok(()); }
+    if matches!(edit.event, ReservationEvent::Ended)
+        && sections.section(TxBatch::NAME).is_some()
+        && sections.section(rtdb_history::lineage::Restored::NAME).is_none()
+    {
+        return Ok(());
+    }
+    Err(mixed_entry())
 }
 
 pub fn continuing_entry(bytes: &[u8]) -> Result<HistoryEntry> {
@@ -498,7 +521,7 @@ pub fn continuing_entry(bytes: &[u8]) -> Result<HistoryEntry> {
 }
 
 pub fn mixed_entry() -> Anomaly {
-    Anomaly::from_code(crate::errors::MIXED_ENTRY, "A shard operation must occupy its own log entry")
+    Anomaly::from_code(crate::errors::MIXED_ENTRY, "A dedicated turn or shard record has incompatible log sections")
 }
 
 /// The giver's copied frame carries the version followed by its canonical entry.

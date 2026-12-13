@@ -26,6 +26,7 @@ pub mod data_paths {
     pub const SERVICE: &str = "rtdb.data.v1.Data";
     pub const READ: &str = "/rtdb.data.v1.Data/Read";
     pub const READ_INDEX: &str = "/rtdb.data.v1.Data/ReadIndex";
+    pub const RECOVER_ESCROW_RECEIPT: &str = "/rtdb.data.v1.Data/RecoverEscrowReceipt";
     pub const FAMILY_RELAY_CAPABILITIES: &str = "/rtdb.data.v1.Data/FamilyRelayCapabilities";
     pub const FAMILY_SCAN: &str = "/rtdb.data.v1.Data/FamilyScan";
     pub const FAMILY_MEMBER_PAGE: &str = "/rtdb.data.v1.Data/FamilyMemberPage";
@@ -72,7 +73,6 @@ pub mod cell_paths {
     pub const SET_CELL_ACCOUNT: &str = "/rtdb.cell.v1.Cell/SetCellAccount";
     pub const GET_CELL_ACCOUNT: &str = "/rtdb.cell.v1.Cell/GetCellAccount";
     pub const LIST_CELL_ACCOUNTS: &str = "/rtdb.cell.v1.Cell/ListCellAccounts";
-    pub const SET_RESERVATION_LIMITS: &str = "/rtdb.cell.v1.Cell/SetReservationLimits";
     pub const ROTATE_GRANT_ROOT: &str = "/rtdb.cell.v1.Cell/RotateGrantRoot";
     pub const FEED_POSITION: &str = "/rtdb.cell.v1.Cell/FeedPosition";
     pub const POOL_WATCH: &str = "/rtdb.cell.v1.Cell/PoolWatch";
@@ -237,6 +237,7 @@ where
     }
 
     unary!(read_index, data_paths::READ_INDEX, data::ReadIndexRequest, data::ReadIndexReply);
+    unary!(recover_escrow_receipt, data_paths::RECOVER_ESCROW_RECEIPT, data::SubmitRequest, data::SubmitReply);
     unary!(family_relay_capabilities, data_paths::FAMILY_RELAY_CAPABILITIES, data::Empty, data::Capabilities);
     unary!(family_member_page, data_paths::FAMILY_MEMBER_PAGE, data::FamilyMemberPageRequest, data::FamilyMemberPageReply);
     unary!(descendant_binding_probe, data_paths::DESCENDANT_BINDING_PROBE, data::DescendantBindingProbeRequest, data::DescendantBindingProbeReply);
@@ -312,7 +313,6 @@ where
     unary!(set_cell_account, cell_paths::SET_CELL_ACCOUNT, cell::SetCellAccountRequest, cell::SetCellAccountReply);
     unary!(get_cell_account, cell_paths::GET_CELL_ACCOUNT, cell::GetCellAccountRequest, cell::GetCellAccountReply);
     unary!(list_cell_accounts, cell_paths::LIST_CELL_ACCOUNTS, cell::ListCellAccountsRequest, cell::ListCellAccountsReply);
-    unary!(set_reservation_limits, cell_paths::SET_RESERVATION_LIMITS, cell::SetReservationLimitsRequest, cell::SetReservationLimitsReply);
     unary!(rotate_grant_root, cell_paths::ROTATE_GRANT_ROOT, cell::RotateGrantRootRequest, cell::RotateGrantRootReply);
     unary!(feed_position, cell_paths::FEED_POSITION, cell::FeedPositionRequest, cell::FeedPositionReply);
     unary!(
@@ -441,6 +441,7 @@ mod tests {
         client.handoff(data::HandoffRequest::default()).await.unwrap_err();
         client.erase_status(data::EraseStatusRequest::default()).await.unwrap_err();
         client.read_index(data::ReadIndexRequest::default()).await.unwrap_err();
+        client.recover_escrow_receipt(data::SubmitRequest::default()).await.unwrap_err();
         client.place(data::PlaceRequest::default()).await.unwrap_err();
         client.retained_footprint(data::RetainedFootprintRequest::default()).await.unwrap_err();
         client.restorable_floors(data::RestorableFloorsRequest::default()).await.unwrap_err();
@@ -452,7 +453,7 @@ mod tests {
             data_paths::CHANGES, data_paths::READ, data_paths::SUBMIT, data_paths::ADMIT_PUBLICATION_PART, data_paths::PUBLISH, data_paths::PUBLISH_PAGES, data_paths::ABANDON,
             data_paths::SEALED_CHANGES, data_paths::SEALED_READ,
             data_paths::PENDING_ROW_DUES, data_paths::PIN_FEED, data_paths::RELEASE_FEED_PIN, data_paths::HANDOFF,
-            data_paths::ERASE_STATUS, data_paths::READ_INDEX, data_paths::PLACE, data_paths::RETAINED_FOOTPRINT, data_paths::RESTORABLE_FLOORS, data_paths::RETAINED_FLOOR,
+            data_paths::ERASE_STATUS, data_paths::READ_INDEX, data_paths::RECOVER_ESCROW_RECEIPT, data_paths::PLACE, data_paths::RETAINED_FOOTPRINT, data_paths::RESTORABLE_FLOORS, data_paths::RETAINED_FLOOR,
             data_paths::RAISE_FLOOR,
             data_paths::LOGICAL_CENSUS, data_paths::CAPABILITIES,
         ]);
@@ -471,7 +472,6 @@ mod tests {
         client.set_cell_account(cell::SetCellAccountRequest::default()).await.unwrap_err();
         client.get_cell_account(cell::GetCellAccountRequest::default()).await.unwrap_err();
         client.list_cell_accounts(cell::ListCellAccountsRequest::default()).await.unwrap_err();
-        client.set_reservation_limits(cell::SetReservationLimitsRequest::default()).await.unwrap_err();
         client.rotate_grant_root(cell::RotateGrantRootRequest::default()).await.unwrap_err();
         client.feed_position(cell::FeedPositionRequest::default()).await.unwrap_err();
         client.pool_watch(cell::PoolWatchRequest::default()).await.unwrap_err();
@@ -499,7 +499,6 @@ mod tests {
             cell_paths::WATCH_SESSION, cell_paths::HEADS, cell_paths::SEALS_AFTER, cell_paths::RESTORE_CHAIN,
             cell_paths::FORK_FILTER_OPENING, cell_paths::GRANT_ROOTS, cell_paths::SET_CELL_ACCOUNT,
             "/rtdb.cell.v1.Cell/GetCellAccount", "/rtdb.cell.v1.Cell/ListCellAccounts",
-            cell_paths::SET_RESERVATION_LIMITS,
             cell_paths::ROTATE_GRANT_ROOT, cell_paths::FEED_POSITION, cell_paths::POOL_WATCH,
             cell_paths::POOL_HEAD_REPLAY, cell_paths::ARMED_DEADLINES, cell_paths::FIRED_DEADLINES, cell_paths::SERVING_SCOPE, cell_paths::ROUTE, cell_paths::ROUTE_CHANGES, cell_paths::ROUTE_SNAPSHOT, cell_paths::POOL_ENVELOPE, cell_paths::RETIRE_POOL, cell_paths::CONFIRM_SCOPES,
             cell_paths::CREATE,

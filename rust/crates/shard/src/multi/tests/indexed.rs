@@ -33,6 +33,7 @@ fn put_part(id: &[u8], part: &[u8]) -> adapter::Mutation {
     adapter::Mutation::Put {
         table: parts_table(),
         row: adapter::PutRow {
+            bound_debits: Default::default(),
             id: id.to_vec(),
             place: b"home".to_vec(),
             units: Default::default(),
@@ -391,6 +392,7 @@ fn put_doc(place: &[u8], id: &[u8], text: &str) -> adapter::Mutation {
     adapter::Mutation::Put {
         table: docs_table(),
         row: adapter::PutRow {
+            bound_debits: Default::default(),
             id: id.to_vec(), place: place.to_vec(), units: Default::default(), valid_from: None, valid_to: None, expires: None,
             columns: [("text".to_owned(), adapter::Term::Value(Value::Utf8(text.to_owned())))].into(),
         },
@@ -1524,6 +1526,7 @@ fn grant(id: u8, member: &[u8], rank: i64) -> adapter::Mutation {
     adapter::Mutation::Put {
         table: grants_table(),
         row: adapter::PutRow {
+            bound_debits: Default::default(),
             id: vec![id],
             place: b"registry".to_vec(),
             units: Default::default(),

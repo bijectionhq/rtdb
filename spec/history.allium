@@ -2,11 +2,14 @@
 -- Each persisted family reads and writes its current schema identity.
 -- Frame reading, restoration and candidate admission refuse superseded identities as BehindSchema.
 -- A persisted name retired through schema evolution requires a replacement identity and refusal of the previous identity.
--- The base Reservation record uses tag 59 of rtdb.format.ShardOperation and retains the current schema identity and event encoding.
--- The reservation register checkpoints in rtdb.fold.ShardPlacementSnapshot with its pre-H.10 identity and only version zero, live turns, redemptions and the restore fence.
+-- The dedicated turn edit has its own base section in rtdb.fold.DedicatedTurnEdit.
+-- The record ending a turn can share a frame with the transaction the turn admitted.
+-- The retired reservation operation tag 59 refuses at the rtdb.format.ShardOperation boundary.
+-- The dedicated register checkpoints its live turns, redemptions, sequence floor and restore fence in rtdb.fold.DedicatedTurnSnapshot.
+-- A finished turn cannot be reissued after reopening a checkpoint because the checkpoint retains its sequence floor.
 -- An absent reservation register emits no checkpoint section.
 -- The placed snapshot and trail carry the placement register independently.
--- Old combined placed checkpoints refuse rather than opening as a base reservation journal.
+-- Checkpoints carrying the retired ShardPlacementSnapshot family refuse at the restore boundary.
 -- The current history pin and retention checkpoint identities carry cursor enrollments.
 -- A text sample without corrections omits the corrections field and restores an empty list.
 -- History subsystem: positions, cuts, log fold, recovery (image capture, install, cursor, base selection),
@@ -52,6 +55,8 @@
 -- The durable row-deadline slot root can hold an owner's automatic row expiries in time and row order (R69).
 -- Its time range nominates only deadlines at or below the witnessed cutoff.
 -- The row order locates the same deadlines when their rows or table are removed.
+-- A linked escrow deadline retains its bound declaration generation and the original exact fence claim and incarnation.
+-- Its due Release settles that original charge even when the current fence claim or database incarnation has changed.
 
 -- The coordinate flag 0x04 is reserved, and a frame with that flag is refused before its coordinate payload is decoded.
 -- The restore or control commitment or canonical birth follows the coordinates.

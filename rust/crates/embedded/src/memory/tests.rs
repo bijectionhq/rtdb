@@ -20,6 +20,7 @@ fn table() -> TableName { TableName::new("app", "notes").unwrap() }
 
 fn put(id: u8, text: &str, unit: &[u8]) -> Mutation {
     Mutation::Put { table: table(), row: PutRow {
+        bound_debits: Default::default(),
         id: vec![id], place: b"one".to_vec(), units: BTreeSet::from([unit.to_vec()]),
         valid_from: None, valid_to: None, expires: None,
         columns: BTreeMap::from([("body".into(), Term::Value(Value::Utf8(text.into())))]),
@@ -45,7 +46,7 @@ fn stamped_submits_bind_receipts_and_reads_to_the_erasure_dependency() {
     apply(&mut db, 1, vec![definition()]);
     let before = db.cut().basis.position();
     let visibility = DecisionVisibility::unrestricted();
-    let order = reservation::Order { attempt: None, standing: Standing::default() };
+    let order = reservation::Order { attempt: None };
     let mut request = Submit {
         database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: vec![2; 16],
         guards: Vec::new(), alternative: None, within: None, ops: vec![put(1, "body", b"unit/subject")],
@@ -421,56 +422,6 @@ fn held_global_generations_follow_the_retained_cut_and_its_incarnation() {
     assert!(database.global_generations_at(restored.basis, &records, &ReaderScope::PublicOnly).is_err());
 }
 
-#[test]
-fn embedded_bound_clearance_follows_the_committed_total_entry_after_replacement_and_expiry() {
-    use rtdb_typed::model::TotalBound;
-    use rtdb_value::labels::ReaderScopeToken;
-
-    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
-    let Mutation::Define(mut def) = definition() else { unreachable!() };
-    def.expires = true;
-    def.columns.extend([
-        ColumnDef { name: "amount".into(), ty: ColumnType::Int64, nullable: false, backfill: None },
-        ColumnDef { name: "scopes".into(), ty: ColumnType::Binary, nullable: false, backfill: None },
-    ]);
-    def.indexes = vec![IndexDef {
-        name: "charges".into(),
-        kind: IndexKind::Total {
-            group_by: Vec::new(), sums: vec!["amount".into()], keeps_erased: false,
-            overflow: Default::default(), on_expire: Default::default(),
-            bound: Some(TotalBound {
-                cleared_reader_scope_column: Some("scopes".into()), ..TotalBound::new("amount".into(), 0, Vec::new())
-            }),
-        },
-    }];
-    apply(&mut db, 1, vec![Mutation::Define(def)]);
-    let old = ReaderScopeToken([1; 32]);
-    let new = ReaderScopeToken([2; 32]);
-    let charge = |id, amount, token: ReaderScopeToken, expires| {
-        let Mutation::Put { table, mut row } = put(id, "escrow", b"fixture/u") else { unreachable!() };
-        row.expires = expires;
-        row.columns.insert("amount".into(), Term::Value(Value::Int64(amount)));
-        row.columns.insert("scopes".into(), Term::Value(Value::Binary(token.0.to_vec())));
-        Mutation::Put { table, row }
-    };
-    let database_id = LogId::of(DatabaseId(db.id)).bytes();
-    let debit = |db: &mut MemoryDatabase, time, token| {
-        let request = Submit {
-            database_id, retry_key: vec![time; 16], guards: Vec::new(), ops: vec![charge(time, 1, token, None)],
-            alternative: None, within: None,
-        };
-        let visibility = DecisionVisibility::unrestricted().with_reader_scope_token(Some(token));
-        db.submit(&request, [4; 32], &visibility, Timestamp(i64::from(time))).unwrap()
-    };
-
-    apply(&mut db, 2, vec![charge(1, 0, old, None)]);
-    assert!(matches!(debit(&mut db, 3, old), Evidence::Refused(cause) if cause.bound_denial().is_some()));
-    apply(&mut db, 4, vec![charge(1, 0, new, Some(rtdb_typed::submit::Instant::At(8)))]);
-    assert!(matches!(debit(&mut db, 5, new), Evidence::Refused(cause) if cause.bound_denial().is_some()));
-    assert!(matches!(debit(&mut db, 6, old), Evidence::Applied { .. }));
-    assert!(matches!(debit(&mut db, 8, old), Evidence::Refused(cause) if cause.bound_denial().is_some()));
-}
-
 fn definition() -> Mutation {
     Mutation::Define(TableDef {
         table: table(),
@@ -617,7 +568,7 @@ fn held_census_reserves_its_passed_range_after_one_conflict_on_a_growing_table()
     let SubmitOrder::Conflict { refusal: Refusal::AssertFailed { guard: 0 }, previous } = db.submit_ordered(
         &guarded(5, witness), holder, &visibility, Timestamp(5), &reservation::Order::default(),
     ) else { panic!("expected a census conflict") };
-    let grant = db.reserve_after_conflict(previous, Requirement::Public, Timestamp(5), Timestamp(50)).unwrap();
+    let grant = db.reserve_after_conflict(previous, Timestamp(5), Timestamp(50)).unwrap();
     assert_eq!(grant.count, 1);
 
     apply(&mut db, 6, vec![Mutation::Delete { table: table(), place: b"b".to_vec(), id: vec![1] }]);
@@ -635,7 +586,7 @@ fn held_census_reserves_its_passed_range_after_one_conflict_on_a_growing_table()
     let before = db.cut();
     assert_eq!(db.submit(&competitor, [6; 32], &visibility, Timestamp(10)), Err(Refusal::ReservationDeferred { until: grant.lapse }));
     assert_eq!(db.cut(), before);
-    let order = reservation::Order { attempt: Some(&grant.ticket), standing: Standing::default() };
+    let order = reservation::Order { attempt: Some(&grant.ticket) };
     assert!(matches!(db.submit_ordered(&guarded(11, witness), holder, &visibility, Timestamp(11), &order),
         SubmitOrder::Settled(Evidence::Applied { .. })));
     assert!(matches!(db.submit(&competitor, [6; 32], &visibility, Timestamp(12)), Ok(Evidence::Applied { .. })));
@@ -1088,6 +1039,7 @@ fn generation_floor_joins_selected_raises_and_spares_held_images() {
     let held = &db.state.tables[&legal_hold_definition().table];
     let stored = held.rows.values().flatten().find_map(|event| event.stored_row(&held.def)).unwrap();
     let explicit = Mutation::Put { table: legal_hold_definition().table, row: PutRow {
+        bound_debits: Default::default(),
         id: vec![2], place: stored.place, units: stored.units, valid_from: None, valid_to: None, expires: None,
         columns: stored.columns.into_iter().map(|(column, value)| (column, Term::Value(value))).collect(),
     } };
@@ -1656,6 +1608,7 @@ fn report_work_counts_distinct_admitted_place_set_roots_without_matching_rows() 
     let grant = |member: &[u8], label: &[u8], unit: &[u8], rank, from| Mutation::Put {
         table: registry.clone(),
         row: PutRow {
+            bound_debits: Default::default(),
             id: format!("grant-{rank}").into_bytes(), place: b"registry".to_vec(), units: BTreeSet::from([unit.to_vec()]),
             valid_from: Some(Instant::At(from)), valid_to: Some(Instant::At(from + 10)), expires: None,
             columns: BTreeMap::from([
@@ -2413,8 +2366,6 @@ fn reservation_waits_are_fifo_and_lapse_without_applying() {
     let predicate = text().predicate;
     let visibility = DecisionVisibility::unrestricted();
     let writer = [4; 32];
-    let early = Requirement::clauses(&[[[5; 32]]], |set| set).unwrap();
-    let late = Requirement::clauses(&[[[6; 32]]], |set| set).unwrap();
     let conflict = |db: &mut MemoryDatabase, time: u8| {
         let request = Submit {
             database_id, retry_key: vec![time; 16], guards: vec![Guard::Absent { predicate: predicate.clone() }],
@@ -2426,17 +2377,17 @@ fn reservation_waits_are_fifo_and_lapse_without_applying() {
         previous
     };
     let previous = conflict(&mut db, 3);
-    let first = db.reserve_after_conflict(previous, early.clone(), Timestamp(3), Timestamp(9)).unwrap();
+    let first = db.reserve_after_conflict(previous, Timestamp(3), Timestamp(9)).unwrap();
     assert_eq!((first.lapse, first.count, first.lease_micros), (Timestamp(9), 1, 6));
     let previous = conflict(&mut db, 4);
-    let second = db.reserve_after_conflict(previous, late.clone(), Timestamp(4), Timestamp(20)).unwrap();
+    let second = db.reserve_after_conflict(previous, Timestamp(4), Timestamp(20)).unwrap();
     assert_eq!((second.lapse, second.lease_micros), (Timestamp(14), 10));
     let write = |key| Submit {
         database_id, retry_key: vec![key; 16], guards: Vec::new(),
         ops: vec![put(1, "changed", b"unit/subject")], alternative: None, within: None,
     };
-    let early_yield = reservation::Order { attempt: Some(&second.ticket), standing: Standing::new(early.sets(), |set| set.tokens()).unwrap() };
-    let later_yield = reservation::Order { attempt: Some(&first.ticket), standing: Standing::new(late.sets(), |set| set.tokens()).unwrap() };
+    let early_yield = reservation::Order { attempt: Some(&second.ticket) };
+    let later_yield = reservation::Order { attempt: Some(&first.ticket) };
     let neither = reservation::Order::default();
     let predecessor = db.cut();
     assert!(matches!(db.submit_ordered(&write(5), writer, &visibility, Timestamp(5), &early_yield),
@@ -2447,11 +2398,11 @@ fn reservation_waits_are_fifo_and_lapse_without_applying() {
     let SubmitOrder::Settled(original) = db.submit_ordered(&write(5), writer, &visibility, Timestamp(8), &early_yield)
     else { panic!("the deferred submission settles after the earlier turn finishes"); };
     let previous = conflict(&mut db, 9);
-    let lapsed = db.reserve_after_conflict(previous, Requirement::Public, Timestamp(9), Timestamp(11)).unwrap();
+    let lapsed = db.reserve_after_conflict(previous, Timestamp(9), Timestamp(11)).unwrap();
     assert!(matches!(db.submit(&write(11), writer, &visibility, Timestamp(10)),
         Err(Refusal::ReservationDeferred { until: Timestamp(11) })));
     let predecessor = db.cut();
-    let order = reservation::Order { attempt: Some(&lapsed.ticket), standing: Default::default() };
+    let order = reservation::Order { attempt: Some(&lapsed.ticket) };
     assert!(matches!(db.submit_ordered(&write(10), writer, &visibility, Timestamp(11), &order),
         SubmitOrder::ReservationRefused(reservation::Refusal::Expired)));
     assert_eq!(db.cut(), predecessor);
@@ -2494,9 +2445,8 @@ fn a_reservation_uses_the_signed_group_of_the_conflicting_answer() {
     let SubmitOrder::Conflict { previous, .. } = db.submit_ordered(
         &request, [4; 32], &visibility, Timestamp(4), &reservation::Order::default(),
     ) else { panic!("expected an answer conflict"); };
-    let class = Requirement::clauses(&[[[5; 32]]], |set| set).unwrap();
-    db.reserve_after_conflict(previous, class.clone(), Timestamp(4), Timestamp(9)).unwrap();
-    let order = reservation::Order { attempt: None, standing: Standing::new(class.sets(), |set| set.tokens()).unwrap() };
+    db.reserve_after_conflict(previous, Timestamp(4), Timestamp(9)).unwrap();
+    let order = reservation::Order { attempt: None };
     let write = |id, body| Submit {
         database_id, retry_key: vec![id; 16], guards: Vec::new(), ops: vec![put(id, body, b"unit/subject")],
         alternative: None, within: None,
@@ -2585,6 +2535,7 @@ fn a_custody_duty_fires_and_completes_after_its_source_closes_and_its_payload_er
         apply(&mut source, 2, vec![put(1, "source", &unit)]);
         let enrollment = address.enrollment(b"private work".to_vec(), [unit.clone()].into(), 5).unwrap();
         let mut ops = enrollment.rows.into_iter().map(|row| Mutation::Put { table: table.clone(), row: PutRow {
+            bound_debits: Default::default(),
             id: row.id, place: row.place, units: row.units, valid_from: None, valid_to: None, expires: None,
             columns: row.columns.into_iter().map(|(name, value)| (name, Term::Value(value))).collect(),
         } }).collect::<Vec<_>>();
@@ -3740,6 +3691,7 @@ fn one_indexed_place_set_reads_and_watches_more_than_sixty_four_members() {
         Mutation::Put { table, row }
     };
     let grant = |number, group: &str| Mutation::Put { table: grants.clone(), row: PutRow {
+        bound_debits: Default::default(),
         id: format!("grant-{number}").into_bytes(), place: b"grant-index".to_vec(), units: BTreeSet::from([b"unit/grants".to_vec()]),
         expires: None, valid_from: None, valid_to: None,
         columns: BTreeMap::from([
@@ -3818,6 +3770,7 @@ fn indexed_place_set_range_uses_one_retained_cut_and_fixed_valid_window() {
     };
     apply(&mut db, 1, vec![Mutation::Define(data), Mutation::Define(definition)]);
     let grant = |id: &[u8], rank, from, to| Mutation::Put { table: registry.clone(), row: PutRow {
+        bound_debits: Default::default(),
         id: [b"grant-".as_slice(), id].concat(), place: b"registry".to_vec(), units: BTreeSet::from([b"authority".to_vec()]),
         valid_from: Some(Instant::At(from)), valid_to: Some(Instant::At(to)), expires: None,
         columns: BTreeMap::from([
@@ -3905,6 +3858,7 @@ fn a_place_set_union_deduplicates_before_count_and_witnesses_each_selector() {
         valid_time: true, expires: false, place_by: None,
     })]);
     let grant = |id, member: &[u8], rank, from| Mutation::Put { table: registry.clone(), row: PutRow {
+        bound_debits: Default::default(),
         id: vec![id], place: b"registry".to_vec(), units: BTreeSet::from([b"authority".to_vec()]),
         valid_from: Some(Instant::At(from)), valid_to: Some(Instant::At(from + 10)), expires: None,
         columns: BTreeMap::from([
@@ -4077,6 +4031,7 @@ fn answer_guard_total_uses_current_membership_for_payload_free_carries() {
         valid_time: false, expires: false, place_by: None,
     })]);
     let grant = |place: &[u8], group: &str| Mutation::Put { table: grants.clone(), row: PutRow {
+        bound_debits: Default::default(),
         id: [b"grant-".as_slice(), place].concat(), place: b"grant-index".to_vec(), units: BTreeSet::from([b"unit/grants".to_vec()]),
         expires: None, valid_from: None, valid_to: None,
         columns: BTreeMap::from([

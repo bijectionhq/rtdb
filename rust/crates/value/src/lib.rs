@@ -44,7 +44,6 @@ pub mod ordered_hex;
 pub mod place;
 pub mod position;
 pub mod principal_revocation;
-pub mod reservation;
 #[cfg(feature = "arrow")]
 pub mod scalar_list;
 pub mod spatial_geometry;

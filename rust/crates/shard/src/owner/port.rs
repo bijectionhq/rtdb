@@ -476,7 +476,7 @@ impl<'a> TurnAsk<'a> {
 /// last. Not idempotent: each answered ask issues a turn, which a lost reply leaves to lapse.
 pub struct ReserveAsk {
     pub conflict: rtdb_typed::reservation::AfterConflict,
-    pub requirement: rtdb_typed::reservation::Requirement,
+
     pub now: Timestamp,
     pub deadline: Timestamp,
 }

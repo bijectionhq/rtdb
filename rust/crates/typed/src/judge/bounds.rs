@@ -33,14 +33,21 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+mod prefix;
+use prefix::Prefix;
+
 use rtdb_budget::escrow::bound::{self as ledger, BlockRow, Borrowed, BoundRow, Judged, Mode, OnFull};
+use rtdb_value::labels::BoundAuthority;
 
 use super::{AtCommit, Overlay};
 use crate::{
     bound::{self, BoundKey},
     escrow::{Reservation, ReservationEffect, reservation_address},
     model::{IndexKind, Row, TableDef, TableName, TotalBound, Value},
-    submit::{BoundContributors, BoundCrossing, BoundGroup, Capacity, FitCondition, DeleteValidTime, Lineage, Predecessor, Refusal, SystemOrigin, Write},
+    submit::{
+        AdmittedBoundFit, BoundContributors, BoundCrossing, BoundDebits, BoundDisposition, BoundGroup, BoundedAdd,
+        Branch, Capacity, DeleteValidTime, Lineage, Mutation, Predecessor, Refusal, SubmitSite, SystemOrigin, Write,
+    },
 };
 
 /// A bounded total of a table.
@@ -97,16 +104,10 @@ impl From<Refusal> for Unread {
 struct Held {
     max: u64,
     /// The values of the bound's scope columns, its identity in a refusal: what the batch's own rows hold.
-    scope: Vec<Value>,
-    /// The submit scope is cleared for the bound's domain: a spend that does not fit is refused, else owed as debt.
-    cleared: bool,
-    /// A column-governed group can defer its evidence until the decision could disclose fit.
-    pending_clearance: Option<rtdb_value::labels::ReaderScopeToken>,
     /// The batch drops or defines its table anew: every bound starts unlent, and no row of the table's earlier generation is read.
     fresh: bool,
     /// Each owner's signed net change of the bound in this batch.
     spends: BTreeMap<u64, i128>,
-    contributors: BTreeMap<u64, BoundContributors>,
     parent: Option<BoundRow>,
     blocks: BTreeMap<u64, BlockRow>,
     moved_parent: bool,
@@ -114,42 +115,13 @@ struct Held {
 }
 
 impl Held {
-    fn new(max: u64, scope: Vec<Value>, cleared: bool, fresh: bool) -> Self {
+    fn new(max: u64, fresh: bool) -> Self {
         Self {
-            max, scope, cleared, pending_clearance: None, fresh, spends: BTreeMap::new(), contributors: BTreeMap::new(),
+            max, fresh, spends: BTreeMap::new(),
             parent: None, blocks: BTreeMap::new(), moved_parent: false,
             moved: BTreeSet::new(),
         }
     }
-
-    fn for_group<V: Predecessor>(
-        view: &AtCommit<'_, V>, key: &BoundKey, total: &Bounded<'_>, row: &Row, fresh: bool,
-    ) -> Result<Self, Refusal> {
-        let scope = bound::scope_values(total.bound, row);
-        let token = view.visibility.reader_scope_token();
-        let declared = total.bound.cleared_reader_scope_column.is_none();
-        let mut state = Self::new(total.bound.max, scope, declared && total.bound.clears(token), fresh);
-        if !declared && let Some(token) = token && !fresh && view.definition(&key.table)?.is_some_and(|defined| {
-            bound::bounded(&defined.def).any(|(name, prior)| name == total.index && prior.evolves_to(total.bound)
-                && prior.cleared_reader_scope_column == total.bound.cleared_reader_scope_column)
-        }) {
-            state.pending_clearance = Some(token);
-        }
-        Ok(state)
-    }
-
-    fn may_clear(&self) -> bool { self.cleared || self.pending_clearance.is_some() }
-
-    fn clear_group<V: Predecessor>(&mut self, view: &AtCommit<'_, V>, key: &BoundKey) -> Result<bool, Refusal> {
-        if let Some(token) = self.pending_clearance {
-            self.cleared = view.view.bound_group_clears(key, token, rtdb_value::timestamp::Timestamp(view.time))?;
-            self.pending_clearance = None;
-        }
-        Ok(self.cleared)
-    }
-
-    /// What a spend of this bound that does not fit after the reclaim does: the writer's clearance decides (R45).
-    const fn on_full(&self) -> OnFull { if self.cleared { OnFull::Refuse } else { OnFull::Owe } }
 
     fn settle_block(&mut self, owner: u64, before: BlockRow, after: BlockRow) {
         if after != before {
@@ -179,27 +151,23 @@ impl Held {
         Ok(block)
     }
 
-    /// Reclaimable room before any effect of this arm, at the common predecessor.
-    fn headroom<V: Predecessor>(&mut self, view: &AtCommit<'_, V>, key: &BoundKey) -> Result<u64, Unread> {
+    /// Exact exposure at the common predecessor after folding native headroom.
+    fn exposure<V: Predecessor>(&mut self, view: &AtCommit<'_, V>, key: &BoundKey) -> Result<u64, Unread> {
         let parent = self.parent(view, key)?;
-        if parent.mode == Mode::Exact {
-            let mut parent = parent;
-            parent.set_max(self.max);
-            return Ok(parent.free);
-        }
-        let mut spent = parent.external.spent();
+        let mut spent = parent.external.granted().ok_or(Refusal::EvidenceUnavailable)?;
         let mut unread = Vec::new();
         for owner in parent.owners() {
             match self.block(view, key, owner, true) {
-                Ok(block) => spent = spent.saturating_add(block.spent),
+                Ok(block) if block.spent.checked_add(block.headroom) == Some(parent.granted(owner)) => {
+                    spent = spent.checked_add(block.spent).ok_or(Refusal::EvidenceUnavailable)?;
+                }
+                Ok(_) => return Err(Refusal::EvidenceUnavailable.into()),
                 Err(Unread::Keys(keys)) => unread.extend(keys),
                 Err(refused) => return Err(refused),
             }
         }
-        if !unread.is_empty() {
-            return Err(Unread::Keys(unread));
-        }
-        Ok(self.max.saturating_sub(spent))
+        if !unread.is_empty() { return Err(Unread::Keys(unread)); }
+        Ok(spent)
     }
 
     /// The bound's parent, read once; a bound never lent is all free.
@@ -243,95 +211,25 @@ impl Held {
     }
 }
 
-#[derive(Clone, Copy)]
-pub(super) enum Origin {
-    Mutation(u32),
-    ConditionAdd(u32),
-}
-
-impl Origin {
-    fn attribute(self, contributors: &mut BoundContributors) {
-        match self {
-            Self::Mutation(index) => contributors.mutations.insert(index),
-            Self::ConditionAdd(index) => contributors.condition_adds.insert(index),
-        };
-    }
-}
-
-#[derive(Clone, Copy)]
-pub(super) enum Source<'a> {
-    Replace(Origin),
-    Add { origin: Origin, column: &'a str, delta: i64, creates: bool },
-}
-
+/// For final settlement, record the affected row addresses and whether their only change was erasure.
 #[derive(Default)]
-struct RowChange<'a> {
-    erase_only: bool,
-    replacement: Option<Origin>,
-    adds: Vec<(Origin, &'a str, i64)>,
-}
+pub(super) struct Changes(BTreeMap<(TableName, Vec<u8>), bool>);
 
-impl<'a> RowChange<'a> {
-    fn record(&mut self, source: Option<Source<'a>>) {
-        match source {
-            Some(Source::Replace(origin)) => {
-                self.replacement = Some(origin);
-                self.adds.clear();
-            }
-            Some(Source::Add { origin, column, delta, creates }) => {
-                if creates {
-                    self.replacement = Some(origin);
-                    self.adds.clear();
-                }
-                if delta != 0 { self.adds.push((origin, column, delta)); }
-            }
-            None => {}
-        }
-    }
-
-    fn attribute(
-        &self, bound: &TotalBound, delta: i128, before_in_scope: bool, after_in_scope: bool,
-        before: Option<&Row>, after: Option<&Row>, contributors: &mut BoundContributors,
-    ) {
-        let mut added = 0i128;
-        for &(origin, column, change) in &self.adds {
-            if after_in_scope && column == bound.sum.as_str() {
-                added += i128::from(change);
-                if change > 0 { origin.attribute(contributors); }
-            }
-            if before_in_scope != after_in_scope && bound.scope.iter().any(|name| name == column)
-                && before.and_then(|row| row.columns.get(column)) != after.and_then(|row| row.columns.get(column))
-            {
-                origin.attribute(contributors);
-            }
-        }
-        if delta > added && let Some(origin) = self.replacement {
-            origin.attribute(contributors);
-        }
-    }
-}
-
-/// Transient attribution at the commit instant, alongside the overlay's net rows.
-#[derive(Default)]
-pub(super) struct Changes<'a>(BTreeMap<(TableName, Vec<u8>), RowChange<'a>>);
-
-impl<'a> Changes<'a> {
-    pub(super) fn record(&mut self, time: i64, write: &Write, source: Option<Source<'a>>) {
-        let (table, key, erase_only, at_commit) = match write {
-            Write::Put { table, row } => (table, row.key(), false, row.valid.contains(time)),
-            Write::Delete { table, key, valid } => (table, key.clone(), false, valid.at(time).contains(time)),
-            Write::Erase { table, key, ends_visible, .. } => (table, key.clone(), true, *ends_visible),
+impl Changes {
+    pub(super) fn record(&mut self, write: &Write) {
+        let (table, key, erase_only) = match write {
+            Write::Put { table, row } => (table, row.key(), false),
+            Write::Delete { table, key, .. } => (table, key.clone(), false),
+            Write::Erase { table, key, .. } => (table, key.clone(), true),
             Write::Drop(table) | Write::Define { def: TableDef { table, .. }, .. } => {
-                if matches!(write, Write::Drop(_) | Write::Define { lineage: crate::submit::Lineage::Fresh, .. }) {
+                if matches!(write, Write::Drop(_) | Write::Define { lineage: Lineage::Fresh, .. }) {
                     self.0.retain(|(name, _), _| name != table);
                 }
                 return;
             }
             Write::EndExpiries { .. } | Write::FoldExpired { .. } | Write::SetGlobal { .. } => return,
         };
-        let changed = self.0.entry((table.clone(), key)).or_insert_with(|| RowChange { erase_only, ..RowChange::default() });
-        changed.erase_only &= erase_only;
-        if at_commit { changed.record(source); }
+        *self.0.entry((table.clone(), key)).or_insert(true) &= erase_only;
     }
 }
 
@@ -340,97 +238,203 @@ pub(super) struct OrderedWrites<'a> {
     pub(super) writes: &'a [Write],
     pub(super) initial: usize,
     pub(super) mutation_ends: &'a [usize],
+    pub(super) ops: &'a [Mutation],
+    pub(super) condition: &'a [BoundedAdd],
+    pub(super) branch: Branch,
 }
 
-impl OrderedWrites<'_> {
-    /// Includes groups that exist in the ordered overlay but have no row at either endpoint.
-    fn include_prefix_groups<V: Predecessor>(
-        &self, view: &AtCommit<'_, V>, overlay: &Overlay<'_, V>, held: &mut BTreeMap<BoundKey, Held>,
-    ) -> Result<(), Refusal> {
-        if view.visibility.reader_scope_token().is_none() {
-            return Ok(());
+#[derive(Clone, Copy)]
+struct DebitStep {
+    order: usize,
+    site: SubmitSite,
+    ordinal: u32,
+    delta: i128,
+    disposition: BoundDisposition,
+    max: u64,
+}
+
+struct GroupPlan {
+    key: BoundKey,
+    group: BoundGroup,
+    fresh: bool,
+    steps: Vec<DebitStep>,
+}
+
+impl GroupPlan {
+    fn first_crossing<V: Predecessor>(&self, view: &AtCommit<'_, V>) -> Result<Option<Denial>, Unread> {
+        if self.steps.iter().all(|step| step.delta <= 0) {
+            return Ok(None);
         }
-        let end = self.mutation_ends.last().copied().unwrap_or(self.initial);
-        let mut earlier_generations = BTreeSet::new();
-        for write in self.writes[..end].iter().rev() {
+        let max = self.steps[0].max;
+        let mut state = Held::new(max, self.fresh);
+        let exposure = state.exposure(view, &self.key)?;
+        let mut prefix = Prefix::default();
+        let mut first = None;
+        for step in &self.steps {
+            if prefix.judge(exposure, step.max, step.delta, step.disposition).ok_or(Refusal::EvidenceUnavailable)?
+                && first.is_none()
+            {
+                first = Some(Denial {
+                    order: step.order,
+                    full: exposure >= step.max,
+                    crossing: BoundCrossing {
+                        site: step.site, mutation_index: step.ordinal, headroom: step.max.saturating_sub(exposure),
+                    },
+                });
+            }
+        }
+        Ok(first)
+    }
+}
+
+struct Plan<'v, V> {
+    overlay: Overlay<'v, V>,
+    groups: Vec<GroupPlan>,
+    active: BTreeMap<BoundKey, usize>,
+    fresh: BTreeSet<(TableName, String)>,
+    fit_keys: BTreeSet<BoundKey>,
+    authority: BoundAuthority,
+}
+
+impl<'v, V: Predecessor> Plan<'v, V> {
+    fn record(
+        &mut self, writes: &[Write], table: Option<&TableName>, debits: &BoundDebits,
+        site: SubmitSite, ordinal: usize, order: usize,
+    ) -> Result<(), Refusal> {
+        let invalid = || Refusal::InvalidMutation { mutation: ordinal }.at(site);
+        let denied = || Refusal::ExternalEscrow(crate::escrow::Refusal::Unauthorized);
+        let entries = debits.entries();
+        if self.authority != BoundAuthority::Write && entries.iter().any(|debit| debit.disposition == BoundDisposition::OweDebt) {
+            return Err(denied());
+        }
+        for debit in entries {
+            if table != Some(&debit.group.table) { return Err(invalid()); }
+            let def = self.overlay.defined(&debit.group.table).map_err(|_| invalid())?;
+            if !bound::valid_group(&def, &debit.group) { return Err(invalid()); }
+        }
+        let mut deltas = BTreeMap::new();
+        for write in writes {
             match write {
-                Write::Drop(table) | Write::Define { def: TableDef { table, .. }, lineage: Lineage::Fresh, .. } => {
-                    earlier_generations.insert(table.clone());
+                Write::Define { def, lineage, .. } => {
+                    self.definition(&def.table, (!matches!(lineage, Lineage::Fresh)).then_some(def))?;
+                    self.overlay.record(write)?;
+                    continue;
                 }
-                Write::Put { table, row } if row.valid.contains(view.time) && !earlier_generations.contains(table) => {
-                    let Some(def) = overlay.definition(table)? else { continue };
-                    let fresh = overlay.fresh.contains(table);
-                    for total in bounded(&def) {
-                        let group = BoundKey::of(table, total.index, total.bound, row);
-                        if let std::collections::btree_map::Entry::Vacant(entry) = held.entry(group) {
-                            let state = Held::for_group(view, entry.key(), &total, row, fresh)?;
-                            entry.insert(state);
-                        }
-                    }
+                Write::Drop(table) => {
+                    self.definition(table, None)?;
+                    self.overlay.record(write)?;
+                    continue;
                 }
                 _ => {}
             }
+            let (changed, row_key, erase) = match write {
+                Write::Put { table, row } => (table, row.key(), false),
+                Write::Delete { table, key, .. } => (table, key.clone(), false),
+                Write::Erase { table, key, ends_visible, .. } if *ends_visible => (table, key.clone(), true),
+                _ => { self.overlay.record(write)?; continue; }
+            };
+            let Some(def) = self.overlay.definition(changed)?.filter(|_| !bound::is_bound_table(changed)) else {
+                self.overlay.record(write)?;
+                continue;
+            };
+            let before = self.overlay.stored(changed, &row_key)?;
+            self.overlay.record(write)?;
+            let after = self.overlay.stored(changed, &row_key)?;
+            for total in bounded(&def).into_iter().filter(|total| !(erase && total.keeps_erased)) {
+                for (row, sign) in [(&before, -1), (&after, 1)] {
+                    let Some(row) = row else { continue; };
+                    let key = BoundKey::of(changed, total.index, total.bound, row);
+                    let index = *self.active.entry(key.clone()).or_insert_with(|| {
+                        let group = BoundGroup {
+                            table: changed.clone(), index: total.index.to_owned(), scope: bound::scope_values(total.bound, row),
+                        };
+                        let fresh = self.overlay.fresh.contains(changed)
+                            || self.fresh.contains(&(changed.clone(), total.index.to_owned()));
+                        self.groups.push(GroupPlan { key, group, fresh, steps: Vec::new() });
+                        self.groups.len() - 1
+                    });
+                    let (delta, _) = deltas.entry(index).or_insert((0i128, total.bound.max));
+                    *delta = delta.checked_add(sign * quantity(total.bound, row)).ok_or_else(invalid)?;
+                }
+            }
+        }
+        for (index, (delta, max)) in deltas {
+            if delta == 0 { continue; }
+            let group = &mut self.groups[index];
+            let disposition = if delta > 0 && table.is_some() {
+                let supplied = entries.iter().find(|debit| debit.group.bound_key() == group.key)
+                    .ok_or_else(|| if self.authority == BoundAuthority::EscrowHold { denied() } else { invalid() })?;
+                if supplied.disposition == BoundDisposition::OweDebt && self.fit_keys.contains(&group.key) {
+                    return Err(invalid());
+                }
+                supplied.disposition
+            } else {
+                BoundDisposition::OweDebt
+            };
+            group.steps.push(DebitStep { order, site, ordinal: u32::try_from(ordinal).map_err(|_| invalid())?, delta, disposition, max });
         }
         Ok(())
     }
 
-    /// The group's signed prefix after each submitted mutation, merging all owners at the ordered cut.
-    fn prefixes<V: Predecessor>(
-        &self, overlay: &Overlay<'_, V>, changes: &Changes<'_>, key: &BoundKey,
-    ) -> Result<Vec<i128>, Refusal> {
-        let def = overlay.defined(&key.table)?;
-        let totals = bounded(&def);
-        let total = totals.iter().find(|total| total.index == key.index).expect("held bound");
-        let contribution = |row: Option<Row>| row
-            .filter(|row| BoundKey::of(&key.table, &key.index, total.bound, row) == *key)
-            .map_or(0, |row| quantity(total.bound, &row));
-
-        let end = self.mutation_ends.last().copied().unwrap_or(self.initial);
-        let start = self.writes[..end].iter().rposition(|write| match write {
-            Write::Drop(table) => *table == key.table,
-            Write::Define { def, lineage: Lineage::Fresh, .. } => def.table == key.table,
-            _ => false,
-        }).map_or(0, |index| index + 1);
-        let mut replay = Overlay::new(overlay.view);
-        if start > 0 {
-            replay.fresh.insert(key.table.clone());
+    fn definition(&mut self, table: &TableName, next: Option<&TableDef>) -> Result<(), Refusal> {
+        let previous = self.overlay.definition(table)?;
+        let ending = previous.as_ref().map(|def| bound::ending(def, next).map(str::to_owned).collect::<BTreeSet<_>>())
+            .unwrap_or_default();
+        self.active.retain(|key, _| key.table != *table || !ending.contains(&key.index));
+        self.fresh.extend(ending.into_iter().map(|index| (table.clone(), index)));
+        if let Some(next) = next {
+            self.fresh.extend(bound::bounded(next).filter(|(index, _)| {
+                previous.as_ref().is_none_or(|old| !bound::bounded(old).any(|(name, _)| name == *index))
+            }).map(|(index, _)| (table.clone(), index.to_owned())));
         }
-
-        let mut cursor = start;
-        let mut prefix = 0i128;
-        let mut prefixes = Vec::with_capacity(self.mutation_ends.len());
-        for (slot, end) in std::iter::once(self.initial).chain(self.mutation_ends.iter().copied()).enumerate() {
-            for write in &self.writes[cursor..end.max(start)] {
-                let (table, row_key) = match write {
-                    Write::Put { table, row } => (table, row.key()),
-                    Write::Delete { table, key, .. } | Write::Erase { table, key, .. } => (table, key.clone()),
-                    _ => continue,
-                };
-                if *table != key.table {
-                    continue;
-                }
-                let row_change = changes.0.get(&(table.clone(), row_key.clone()));
-                if row_change.is_none_or(|change| change.erase_only && total.keeps_erased) {
-                    continue;
-                }
-                let before = contribution(replay.stored(table, &row_key)?);
-                replay.record(write)?;
-                prefix += contribution(replay.stored(table, &row_key)?) - before;
-            }
-            cursor = end.max(start);
-            if slot > 0 {
-                prefixes.push(prefix);
-            }
-        }
-        Ok(prefixes)
+        Ok(())
     }
 }
 
-/// A cleared group's first crossing or a refusal of its final ledger spend.
+impl OrderedWrites<'_> {
+    fn plan<V: Predecessor>(
+        &self, view: &AtCommit<'_, V>, fit: Option<&AdmittedBoundFit>, authority: BoundAuthority,
+    ) -> Result<Vec<GroupPlan>, Refusal> {
+        let empty = BoundDebits::default();
+        let fit_keys = fit.into_iter().flat_map(AdmittedBoundFit::groups).map(BoundGroup::bound_key).collect::<BTreeSet<_>>();
+        let mut plan = Plan {
+            overlay: Overlay::new(view), groups: Vec::new(), active: BTreeMap::new(), fresh: BTreeSet::new(),
+            fit_keys, authority,
+        };
+        if self.condition.is_empty() {
+            plan.record(&self.writes[..self.initial], None, &empty, SubmitSite::Primary, 0, 0)?;
+        } else {
+            for (i, (write, add)) in self.writes[..self.initial].iter().zip(self.condition).enumerate() {
+                plan.record(std::slice::from_ref(write), Some(&add.table), &add.bound_debits, SubmitSite::Condition, i, i)?;
+            }
+        }
+        let mut start = self.initial;
+        for (i, (op, end)) in self.ops.iter().zip(self.mutation_ends).enumerate() {
+            let client = match op {
+                Mutation::Put { table, row } | Mutation::PutBound { table, row, .. } => Some((table, &row.bound_debits)),
+                Mutation::Add(add) => Some((&add.table, &add.bound_debits)),
+                _ => None,
+            };
+            let (table, debits) = client.map_or((None, &empty), |(table, debits)| (Some(table), debits));
+            plan.record(&self.writes[start..*end], table, debits, self.branch.into(), i, self.condition.len() + i)?;
+            start = *end;
+        }
+        if authority == BoundAuthority::EscrowHold && fit.is_some() {
+            let positive = plan.groups.iter().filter(|group| group.steps.iter().any(|step| step.delta > 0))
+                .map(|group| group.key.clone()).collect::<BTreeSet<_>>();
+            if positive != plan.fit_keys {
+                return Err(Refusal::ExternalEscrow(crate::escrow::Refusal::Unauthorized));
+            }
+        }
+        Ok(plan.groups)
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Denial {
+    order: usize,
     full: bool,
-    crossing: Option<BoundCrossing>,
+    crossing: BoundCrossing,
 }
 
 /// Escrow maintenance at the predecessor, independent of any proposed arm's changes.
@@ -444,16 +448,16 @@ struct ExactReclaim {
 }
 
 impl Reclaims {
-    fn close<V: Predecessor>(&mut self, view: &AtCommit<'_, V>, key: &BoundKey, state: &Held) -> Result<bool, Unread> {
+    fn close<V: Predecessor>(&mut self, view: &AtCommit<'_, V>, key: &BoundKey, fresh: bool) -> Result<bool, Unread> {
         if self.0.contains_key(key) {
             return Ok(true);
         }
-        if state.fresh {
+        if fresh {
             return Ok(false);
         }
         let Some(defined) = view.definition(&key.table)? else { return Ok(false) };
         let Some((_, total)) = bound::bounded(&defined.def).find(|(index, _)| *index == key.index.as_str()) else { return Ok(false) };
-        let mut predecessor = Held::new(total.max, Vec::new(), true, false);
+        let mut predecessor = Held::new(total.max, false);
         let mut parent = predecessor.parent(view, key)?;
         if parent.mode == Mode::Exact {
             return Ok(true);
@@ -478,54 +482,6 @@ impl Reclaims {
     }
 }
 
-impl Denial {
-    fn order(self) -> Option<u32> { self.crossing.map(|crossing| crossing.mutation_index) }
-}
-
-fn judge_group<V: Predecessor>(
-    view: &AtCommit<'_, V>, overlay: &Overlay<'_, V>, changes: &Changes<'_>, ordered: &OrderedWrites<'_>,
-    key: &BoundKey, state: &mut Held,
-) -> Result<Option<Denial>, Unread> {
-    if state.may_clear() {
-        let prefixes = ordered.prefixes(overlay, changes, key)?;
-        let peak = prefixes.iter().copied().max().unwrap_or(0);
-        if peak > 0 {
-            let local = if state.spends.len() == 1 {
-                let (&owner, &net) = state.spends.first_key_value().expect("one spending owner");
-                let block = match state.block(view, key, owner, false) {
-                    Ok(block) => Some(block),
-                    Err(Unread::Keys(keys)) => match state.parent(view, key)? {
-                        parent if parent.mode == Mode::Exact => None,
-                        _ => return Err(Unread::Keys(keys)),
-                    },
-                    Err(refused) => return Err(refused),
-                };
-                let live = block.map_or(0, |block| block.live_headroom(state.max, view.time));
-                if peak <= i128::from(live) && let Some(block) = block && let Ok(net) = i64::try_from(net)
-                    && let Ok(after) = block.spend(net, state.max, view.time)
-                {
-                    state.settle_block(owner, block, after);
-                    return Ok(None);
-                }
-                live
-            } else {
-                0
-            };
-            if peak > i128::from(local) && state.clear_group(view, key)? {
-                let headroom = state.headroom(view, key)?;
-                if let Some(first) = prefixes.iter().position(|prefix| *prefix > i128::from(headroom)) {
-                    let mutation_index = u32::try_from(first).expect("submitted mutation ordinal");
-                    return Ok(Some(Denial { full: headroom == 0, crossing: Some(BoundCrossing { mutation_index, headroom }) }));
-                }
-            }
-        }
-    }
-    if state.spends.values().any(|net| *net > 0) {
-        state.clear_group(view, key)?;
-    }
-    Ok(judge_bound(view, key, state)?.map(|refused| Denial { full: refused.full(), crossing: None }))
-}
-
 pub(super) enum Spend {
     Writes(Vec<Write>),
     DoesNotFit(Vec<BoundGroup>),
@@ -534,12 +490,12 @@ pub(super) enum Spend {
 
 /// The bound rows the batch moves, judged at the commit's time: the writes to append, or the refusal.
 pub(super) fn spend<V: Predecessor>(
-    view: &AtCommit<'_, V>, overlay: &Overlay<'_, V>, changes: &Changes<'_>, ordered: &OrderedWrites<'_>,
-    fit: Option<&FitCondition>, reclaims: &mut Reclaims,
+    view: &AtCommit<'_, V>, overlay: &Overlay<'_, V>, changes: &Changes, ordered: &OrderedWrites<'_>,
+    fit: Option<&AdmittedBoundFit>, reclaims: &mut Reclaims,
 ) -> Result<Spend, Refusal> {
     let time = view.time;
     let mut held: BTreeMap<BoundKey, Held> = BTreeMap::new();
-    for ((table, key), changed) in &changes.0 {
+    for ((table, key), erase_only) in &changes.0 {
         if bound::is_bound_table(table) { continue; }
         let Some(def) = overlay.definition(table)? else { continue };
         let totals = bounded(&def);
@@ -552,93 +508,84 @@ pub(super) fn spend<V: Predecessor>(
         let after = overlay.stored(table, key)?;
         let owner = view.view.bound_owner(table, key);
         let fresh = overlay.fresh.contains(table);
-        for total in totals.iter().filter(|total| !(changed.erase_only && total.keeps_erased)) {
+        for total in totals.iter().filter(|total| !(*erase_only && total.keeps_erased)) {
             let bound_key = |row: &Row| BoundKey::of(table, total.index, total.bound, row);
             let mut groups = BTreeMap::new();
             if let Some(row) = before.as_ref() { groups.entry(bound_key(row)).or_insert((None, None)).0 = Some(row); }
             if let Some(row) = after.as_ref() { groups.entry(bound_key(row)).or_insert((None, None)).1 = Some(row); }
             for (group, (before_in_scope, after_in_scope)) in groups {
-                let row = after_in_scope.or(before_in_scope).expect("a scoped row");
                 let entry = match held.entry(group) {
                     std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
                     std::collections::btree_map::Entry::Vacant(entry) => {
-                        let state = Held::for_group(view, entry.key(), total, row, fresh)?;
+                        let state = Held::new(total.bound.max, fresh);
                         entry.insert(state)
                     }
                 };
                 let delta = after_in_scope.map_or(0, |row| quantity(total.bound, row))
                     - before_in_scope.map_or(0, |row| quantity(total.bound, row));
-                *entry.spends.entry(owner).or_insert(0) += delta;
-                if entry.may_clear() && delta > 0 {
-                    changed.attribute(total.bound, delta, before_in_scope.is_some(), after_in_scope.is_some(),
-                        before.as_ref(), after.as_ref(), entry.contributors.entry(owner).or_default());
-                }
+                let net = entry.spends.entry(owner).or_insert(0);
+                *net = net.checked_add(delta).ok_or(Refusal::EvidenceUnavailable)?;
             }
         }
     }
-    ordered.include_prefix_groups(view, overlay, &mut held)?;
-    let mut tested = BTreeSet::new();
+    let plan = ordered.plan(view, fit, view.visibility.bound_authority())?;
+    let named = fit.into_iter().flat_map(AdmittedBoundFit::groups).map(BoundGroup::bound_key).collect::<BTreeSet<_>>();
     let mut failed = Vec::new();
     let mut unread = Vec::new();
-    for group in fit.into_iter().flat_map(FitCondition::groups) {
-        let key = group.bound_key();
-        if let Some(state) = held.get_mut(&key) {
-            if !state.clear_group(view, &key)? {
-                return Err(Refusal::ConstraintAboveWriter.at(crate::submit::SubmitSite::Condition));
-            }
-            match judge_group(view, overlay, changes, ordered, &key, state) {
-                Ok(Some(_)) => failed.push(group.clone()),
-                Ok(None) => {}
-                Err(Unread::Keys(keys)) => unread.extend(keys),
-                Err(Unread::Refused(cause)) => return Err(cause),
-            }
-        }
-        tested.insert(key);
-    }
-    if !unread.is_empty() {
-        return Err(Refusal::BoundUnread { keys: unread });
-    }
-    if !failed.is_empty() {
-        for group in &failed {
-            let key = group.bound_key();
-            reclaims.close(view, &key, &held[&key]).map_err(refusal)?;
-        }
-        return Ok(Spend::DoesNotFit(failed));
-    }
-    let mut denied: Option<(&BoundKey, &Held, Denial)> = None;
-    for (key, state) in &mut held {
-        if tested.contains(key) {
-            continue;
-        }
-        reclaims.seed(key, state);
-        match judge_group(view, overlay, changes, ordered, key, state) {
+    for group in plan.iter().filter(|group| named.contains(&group.key)) {
+        match group.first_crossing(view) {
+            Ok(Some(_)) => failed.push(group),
             Ok(None) => {}
+            Err(Unread::Keys(keys)) => unread.extend(keys),
+            Err(Unread::Refused(cause)) => return Err(cause),
+        }
+    }
+    if !unread.is_empty() { return Err(Refusal::BoundUnread { keys: unread }); }
+    if let Some(fit) = fit && !failed.is_empty() {
+        for group in &failed {
+            reclaims.close(view, &group.key, group.fresh).map_err(refusal)?;
+        }
+        let failed_keys = failed.into_iter().map(|group| &group.key).collect::<BTreeSet<_>>();
+        let denials = fit.groups().filter(|group| failed_keys.contains(&group.bound_key())).cloned().collect();
+        return Ok(Spend::DoesNotFit(denials));
+    }
+
+    let mut earliest = None;
+    for group in plan.iter().filter(|group| !named.contains(&group.key)) {
+        match group.first_crossing(view) {
             Ok(Some(denial)) => {
-                let order = |denial: Denial| (denial.order().is_none(), denial.order());
-                if denied.is_none_or(|(_, _, previous)| order(denial) < order(previous)) {
-                    denied = Some((key, state, denial));
+                if earliest.as_ref().is_none_or(|(previous, other): &(&GroupPlan, Denial)| {
+                    (denial.order, &group.key) < (other.order, &previous.key)
+                }) {
+                    earliest = Some((group, denial));
                 }
             }
+            Ok(None) => {}
             Err(Unread::Keys(keys)) => unread.extend(keys),
-            Err(Unread::Refused(refusal)) => return Err(refusal),
+            Err(Unread::Refused(cause)) => return Err(cause),
         }
     }
-    if !unread.is_empty() {
-        return Err(Refusal::BoundUnread { keys: unread });
-    }
-    if let Some((key, state, denial)) = denied {
+    if !unread.is_empty() { return Err(Refusal::BoundUnread { keys: unread }); }
+    if let Some((group, denial)) = earliest {
         let mut contributors = BoundContributors::default();
-        for (&owner, sources) in &state.contributors {
-            if state.spends[&owner] > 0 {
-                contributors.mutations.extend(&sources.mutations);
-                contributors.condition_adds.extend(&sources.condition_adds);
+        for step in group.steps.iter().filter(|step| step.delta > 0) {
+            match step.site {
+                SubmitSite::Condition => { contributors.condition_adds.insert(step.ordinal); }
+                SubmitSite::Primary | SubmitSite::Alternative => { contributors.mutations.insert(step.ordinal); }
             }
         }
-        let exact = reclaims.close(view, key, state).map_err(refusal)?;
+        let exact = reclaims.close(view, &group.key, group.fresh).map_err(refusal)?;
         return Ok(Spend::Refused(Capacity::with_contributors(
-            key.table.clone(), key.index.clone(), state.scope.clone(), state.cleared, denial.full, contributors, denial.crossing, exact,
+            group.group.table.clone(), group.group.index.clone(), group.group.scope.clone(), true,
+            denial.full, contributors, Some(denial.crossing), exact,
         )));
     }
+
+    for (key, state) in &mut held {
+        reclaims.seed(key, state);
+        judge_bound(view, key, state).map_err(refusal)?;
+    }
+
     let parents = bound::bounds_table().table;
     let ended: BTreeSet<_> = ordered.writes.iter().filter_map(|write| match write {
         Write::Delete { table, key, .. } if *table == parents => Some(key.as_slice()),
@@ -701,7 +648,7 @@ pub(super) fn ended<V: Predecessor>(view: &AtCommit<'_, V>, overlay: &Overlay<'_
             let Some(key) = bound::read_parent_key(&row).filter(|key| key.table == *table && row.key() == key.parent_key()) else { continue };
             if !ending.contains(key.index.as_str()) { continue; }
             let parent = bound::read_parent(&row).ok_or(Refusal::EvidenceUnavailable)?;
-            if parent.external.granted() != 0 {
+            if parent.external.has_open_obligations() {
                 return Err(Refusal::ExternalEscrow(crate::escrow::Refusal::Invalid));
             }
             deletes.push(delete(bound::bounds_table().table, key.parent_key()));
@@ -716,15 +663,15 @@ pub(super) fn ended<V: Predecessor>(view: &AtCommit<'_, V>, overlay: &Overlay<'_
 
 fn judge_bound<V: Predecessor>(
     view: &AtCommit<'_, V>, key: &BoundKey, bound: &mut Held,
-) -> Result<Option<ledger::Refused>, Unread> {
+) -> Result<(), Unread> {
     let mut spends: Vec<(u64, i128)> = bound.spends.iter().map(|(owner, delta)| (*owner, *delta)).filter(|(_, delta)| *delta != 0).collect();
     spends.sort_by_key(|(_, delta)| *delta);
     for (owner, delta) in spends {
-        let delta = i64::try_from(delta).unwrap_or(if delta > 0 { i64::MAX } else { i64::MIN });
+        let delta = i64::try_from(delta).map_err(|_| Refusal::EvidenceUnavailable)?;
         let block = bound.block(view, key, owner, false)?;
         let (mut parent, mut others) = (bound.parent.clone(), None);
         loop {
-            match ledger::judge(owner, block, delta, bound.max, view.time, parent.as_ref(), others.as_ref(), bound.on_full()) {
+            match ledger::judge(owner, block, delta, bound.max, view.time, parent.as_ref(), others.as_ref(), OnFull::Owe) {
                 Judged::Local(after) => {
                     bound.settle_block(owner, block, after);
                     break;
@@ -750,7 +697,7 @@ fn judge_bound<V: Predecessor>(
                     }
                     break;
                 }
-                Judged::Refused(refused) => return Ok(Some(refused)),
+                Judged::Refused(_) | Judged::Unrepresentable => return Err(Refusal::EvidenceUnavailable.into()),
                 Judged::NeedsParent => parent = Some(bound.parent(view, key)?),
                 Judged::NeedsBlocks(_) => {
                     let read = parent.clone().unwrap_or_else(|| BoundRow::new(bound.max));
@@ -759,7 +706,7 @@ fn judge_bound<V: Predecessor>(
             }
         }
     }
-    Ok(None)
+    Ok(())
 }
 
 fn refusal(unread: Unread) -> Refusal {
@@ -820,25 +767,38 @@ pub(super) fn external<V: Predecessor>(
     view: &AtCommit<'_, V>, principal: [u8; 32], movement: &crate::escrow::Movement, effect: ReservationEffect,
     due: Option<rtdb_value::timestamp::Timestamp>,
 ) -> Result<(Vec<Write>, crate::escrow::Receipt), Refusal> {
-    use crate::escrow::{Action, Receipt, Refusal as Denied};
+    use crate::escrow::{Action, Receipt, Refusal as Denied, ReleaseAuthority, SettlementReason};
     let key = movement.bound.bound_key();
     let invalid = || Refusal::ExternalEscrow(Denied::Invalid);
+    let unauthorized = || Refusal::ExternalEscrow(Denied::Unauthorized);
+    let action = movement.request.action;
+    let current_issuer = view.visibility.bound_authority() == BoundAuthority::Write
+        && view.view.escrow_issuer() == Some(principal);
+    let holder = view.visibility.bound_authority() == BoundAuthority::EscrowHold;
+    match action {
+        Action::Issue { .. } | Action::SettleCapacity { .. }
+            if !current_issuer || principal != movement.request.account.issuer => return Err(unauthorized()),
+        Action::Redeem { .. } if !holder => return Err(unauthorized()),
+        Action::Release(_) if !current_issuer && !holder && due.is_none() => return Err(unauthorized()),
+        Action::AbandonCharge(_) => return Err(unauthorized()),
+        Action::Issue { .. } | Action::SettleCapacity { .. } | Action::Redeem { .. } | Action::Release(_) => {}
+    }
+    let selected = match action {
+        Action::Issue { .. } | Action::Redeem { .. } => Some(movement.key_for_owner(
+            view.view.escrow_claim().ok_or_else(invalid)?,
+        )),
+        Action::Release(_) | Action::SettleCapacity { .. } | Action::AbandonCharge(_) => None,
+    };
     let defined = view.definition(&key.table)?.ok_or_else(invalid)?;
     let (_, total) = bound::bounded(&defined.def)
         .find(|(index, total)| *index == key.index.as_str() && total.scope.len() == movement.bound.scope.len())
         .ok_or_else(invalid)?;
-    if matches!(movement.request.action, Action::Issue { .. } | Action::SettleCapacity { .. })
-        && (principal != movement.request.account.issuer
-            || !bound::clears_group(view.view, &key, total, view.visibility.reader_scope_token(), view.time)?)
-    {
-        return Err(Refusal::ExternalEscrow(Denied::Unauthorized));
-    }
-    let mut state = Held::new(total.max, Vec::new(), true, false);
+    let mut state = Held::new(total.max, false);
     let mut parent = state.parent(view, &key).map_err(refusal)?;
     parent.set_max(total.max);
-    let (mut writes, receipt) = match movement.request.action {
+    let (mut writes, receipt) = match action {
         Action::SettleCapacity { units } => {
-            if units == 0 || movement.request.generation == 0 || parent.mode == Mode::Closed {
+            if units == 0 || parent.mode == Mode::Closed {
                 return Err(invalid());
             }
             let mut writes = Vec::new();
@@ -851,26 +811,30 @@ pub(super) fn external<V: Predecessor>(
             }
             let fits = units <= parent.free;
             if !fits && parent.external.has_due_reservations(view.time) {
-                return Err(Refusal::ExternalEscrow(Denied::SettlementRequired));
+                return Err(Refusal::ExternalEscrow(Denied::SettlementRequired { reason: SettlementReason::DueCharges }));
             }
             if fits && was_lending {
                 parent.mode = Mode::Lending;
             }
             (writes, Receipt::CapacitySettled { fits })
         }
-        _ => {
-            let receipt = if let Some(deadline) = due {
-                parent.release_due_reservation(movement.request, view.time, deadline.0, effect)
-            } else {
-                let incarnation = view.view.escrow_incarnation().ok_or(Refusal::EvidenceUnavailable)?;
-                parent.move_external(principal, incarnation, movement.request, view.time, effect)
-            }.map_err(Refusal::ExternalEscrow)?;
-            (Vec::new(), receipt)
+        Action::Issue { holder, units, .. } => (Vec::new(), parent
+            .issue_external(selected.ok_or_else(invalid)?, holder, units).map_err(Refusal::ExternalEscrow)?),
+        Action::Redeem { reservation, units, .. } => (Vec::new(), parent
+            .redeem_external(&selected.ok_or_else(invalid)?, principal, reservation, units, view.time, effect)
+            .map_err(Refusal::ExternalEscrow)?),
+        Action::Release(charge) => {
+            let authority = match due {
+                Some(deadline) => ReleaseAuthority::Due { deadline: deadline.0 },
+                None if current_issuer => ReleaseAuthority::CurrentIssuer,
+                None => ReleaseAuthority::Holder(principal),
+            };
+            let block = movement.key_for_owner(charge.owner());
+            (Vec::new(), parent.release_external(&block, charge.reservation, view.time, effect, authority)
+                .map_err(Refusal::ExternalEscrow)?)
         }
+        Action::AbandonCharge(_) => return Err(unauthorized()),
     };
-    if let Some(retry_floor) = view.view.escrow_retry_floor() {
-        parent.external.retire_released(view.time, retry_floor);
-    }
     writes.push(Write::Put { table: bound::bounds_table().table, row: bound::parent_row(&key, &parent) });
     Ok((writes, receipt))
 }
@@ -921,7 +885,7 @@ fn moved_blocks(key: &BoundKey, read: &BTreeMap<u64, BlockRow>, moved: &BTreeMap
 /// An owner's borrow (or renewal) of its block of the runtime bound `key`, stating that it holds `held`
 /// ([`ledger::borrow`]).
 fn escrow_borrow<V: Predecessor>(view: &AtCommit<'_, V>, key: &BoundKey, max: u64, owner: u64, held: u64, need: u64) -> Result<Vec<Write>, Refusal> {
-    let mut state = Held::new(max, Vec::new(), true, false);
+    let mut state = Held::new(max, false);
     let parent = state.parent(view, key).map_err(refusal)?;
     let block = state.block(view, key, owner, parent.blocks.contains_key(&owner)).map_err(refusal)?;
     let mut others = None;
@@ -938,8 +902,9 @@ fn escrow_borrow<V: Predecessor>(view: &AtCommit<'_, V>, key: &BoundKey, max: u6
                 return Ok(moved_rows(key, &lent, &read, &moved));
             }
             Borrowed::Refused(refused) => {
-                return Err(Capacity::refused(key.table.clone(), key.index.clone(), Vec::new(), state.cleared, refused.full()));
+                return Err(Capacity::refused(key.table.clone(), key.index.clone(), Vec::new(), true, refused.full()));
             }
+            Borrowed::Unrepresentable => return Err(Refusal::EvidenceUnavailable),
             Borrowed::NeedsBlocks(_) => others = Some(state.others(view, key, &parent, owner).map_err(refusal)?),
         }
     }
@@ -948,7 +913,7 @@ fn escrow_borrow<V: Predecessor>(view: &AtCommit<'_, V>, key: &BoundKey, max: u6
 /// An owner gives its block of the runtime bound `key` back at `held` ([`BoundRow::give_back`]). Nothing moves for an owner the
 /// parent neither lists nor asked, holding nothing.
 fn give_back<V: Predecessor>(view: &AtCommit<'_, V>, key: &BoundKey, max: u64, owner: u64, held: u64) -> Result<Vec<Write>, Refusal> {
-    let mut state = Held::new(max, Vec::new(), true, false);
+    let mut state = Held::new(max, false);
     let mut parent = state.parent(view, key).map_err(refusal)?;
     let listed = parent.blocks.contains_key(&owner);
     if !listed && !parent.asked.contains(&owner) && held == 0 {

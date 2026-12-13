@@ -718,7 +718,7 @@ pub async fn n1_structure(workload: &Workload) -> Result<Vec<String>> {
         let Some(payload) = keys.open(coordinates.address(lsn)?, header, &record.plain_commit, stored.ciphertext).await? else { continue };
         let (_, body) = rtdb_tx::log_entry::payload_body(payload.plaintext(), header, lsn)?;
         match body {
-            OpenedBody::Reservation(_) => {}
+            OpenedBody::Reservation(_, _) => broken.push(format!("frame at {position}: a dedicated turn on a Shared database")),
             OpenedBody::Shard(shard) => {
                 let kind = shard.name();
                 broken.push(format!("frame at {position}: a {kind} record at N = 1"));

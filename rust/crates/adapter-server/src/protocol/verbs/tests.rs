@@ -2068,6 +2068,7 @@ fn adapter_feed_reply_rejects_mismatched_change_coverage() {
 #[test]
 fn adapter_grouped_fallback_rejects_empty_and_duplicate_counter_cells() {
     let add = |id: &'static [u8]| proto::BoundedAdd {
+        bound_debits: Default::default(),
         table: Some(items()),
         place: Bytes::from_static(b"public"),
         id: Bytes::from_static(id),
@@ -3723,6 +3724,7 @@ fn a_submit_erases_only_iff_its_lowered_branches_have_a_mutation_every_one_an_er
     assert!(!asks(vec![erase()], guarded(vec![delete()])), "the alternative deletes");
     assert!(!asks(Vec::new(), guarded(vec![delete()])), "an alternative that deletes, with no primary mutation");
     let add = proto::BoundedAdd {
+        bound_debits: Default::default(),
         table: Some(items()), place: Bytes::from_static(b"public"), id: Bytes::from_static(b"a"), column: "count".into(),
         delta: 1, min: 0, max: 10, overflow: proto::Overflow::Refuse.into(), expires_at_micros: None,
         units_on_create: Vec::new(),

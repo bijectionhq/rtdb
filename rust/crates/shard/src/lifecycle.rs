@@ -55,7 +55,7 @@ mod tests {
     use rtdb_history::{Entry, admission::SchemaAdmitted};
     use rtdb_value::schema::Schema;
     use rtdb_typed::reservation::Footprint;
-    use rtdb_value::{coord::Cut, reservation::Requirement};
+    use rtdb_value::coord::Cut;
 
     #[test]
     fn a_never_placed_database_with_reservations_stays_base() {
@@ -66,7 +66,6 @@ mod tests {
             sequence: 12,
             event: ReservationEvent::Reserved {
                 principal: [1; 32],
-                requirement: Requirement::Public,
                 lapse: 90,
                 footprint: Footprint::encode_all(&[]).unwrap(),
             },
@@ -83,7 +82,7 @@ mod tests {
         assert!(reopened.shard_placement().is_absent());
         assert!(!reopened.placed());
 
-        for (family, id) in [(ReservationSnapshot::NAME, ReservationSnapshot::ID), (Record::NAME, Record::ID)] {
+        for (family, id) in [(ReservationSnapshot::NAME, ReservationSnapshot::ID), (ReservationRecord::NAME, ReservationRecord::ID), (Record::NAME, Record::ID)] {
             let admitted = reopened.admit_schemas(SchemaAdmitted::from_single(family, id), &inventory).unwrap();
             assert!(!admitted.placed(), "{family}");
         }

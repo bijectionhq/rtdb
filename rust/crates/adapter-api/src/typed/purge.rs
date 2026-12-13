@@ -272,6 +272,7 @@ mod tests {
             place_by: None,
         })]);
         submit(&mut db, 2, vec![Mutation::Put { table, row: PutRow {
+            bound_debits: Default::default(),
             id: b"one".to_vec(), place: b"home".to_vec(), units: [b"private-unit".to_vec()].into(),
             valid_from: None, valid_to: None, expires: None, columns: Default::default(),
         } }]);

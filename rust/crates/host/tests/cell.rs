@@ -97,6 +97,7 @@ async fn a_custody_duty_fires_at_the_receiver_after_source_erase_and_closure() {
     let mut ops = enrollment.rows.into_iter().map(|row| Mutation::Put {
         table: table.clone(),
         row: PutRow {
+            bound_debits: Default::default(),
             id: row.id, place: row.place, units: row.units, valid_from: None, valid_to: None, expires: None,
             columns: row.columns.into_iter().map(|(name, value)| (name, Term::Value(value))).collect(),
         },
@@ -2559,6 +2560,7 @@ async fn a_family_erase_purges_idle_members_without_waking_or_resolving_them() {
     let put = |id: u8| Mutation::Put {
         table: table.clone(),
         row: PutRow {
+            bound_debits: Default::default(),
             id: vec![id], place: b"home".to_vec(), units: [b"unit/private".to_vec()].into(),
             valid_from: None, valid_to: None, expires: None,
             columns: [("value".to_owned(), Term::Value(Value::Binary(vec![id])))].into(),

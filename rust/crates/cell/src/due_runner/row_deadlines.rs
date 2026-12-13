@@ -933,6 +933,7 @@ mod tests {
                 Mutation::Put {
                     table,
                     row: PutRow {
+                        bound_debits: Default::default(),
                         id: b"seat".to_vec(),
                         place: b"home".to_vec(),
                         units: Default::default(),
@@ -1191,6 +1192,7 @@ mod tests {
                 Mutation::Put {
                     table,
                     row: PutRow {
+                        bound_debits: Default::default(),
                         id: b"seat".to_vec(),
                         place: b"home".to_vec(),
                         units: Default::default(),
@@ -1427,6 +1429,7 @@ mod tests {
                 Mutation::Put {
                     table,
                     row: PutRow {
+                        bound_debits: Default::default(),
                         id: b"seat".to_vec(),
                         place: b"home".to_vec(),
                         units: Default::default(),

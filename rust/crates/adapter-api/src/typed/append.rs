@@ -295,7 +295,7 @@ pub fn framing(
             Some(Condition::Adds(group)) => (0, group.adds.len()),
             Some(Condition::RequireUnique(_)) => (0, 1),
             Some(Condition::RequireUniqueAll(group)) => (0, group.tuples.len()),
-            Some(Condition::FitsBound(fit)) => (0, fit.additional_bounds.len().saturating_add(1)),
+            Some(Condition::AdmittedBoundFit(fit)) => (0, fit.groups.len()),
             None => (0, 0),
         };
     let observed = arm_observations(request).count();
@@ -393,14 +393,10 @@ pub fn framing(
                     budget.operation(condition)?;
                 }
             }
-            Some(Condition::FitsBound(condition)) => {
-                table(condition.table.as_ref())?;
-                require(
-                    !condition.index.is_empty(),
-                    "a fit condition must name a bounded index",
-                )?;
+            Some(Condition::AdmittedBoundFit(condition)) => {
+                require(!condition.groups.is_empty(), "a fit condition needs bound groups")?;
                 budget.operation(condition)?;
-                for group in &condition.additional_bounds {
+                for group in &condition.groups {
                     table(group.table.as_ref())?;
                     require(
                         !group.index.is_empty(),

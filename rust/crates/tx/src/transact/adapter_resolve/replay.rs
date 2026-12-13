@@ -8,7 +8,7 @@ use super::*;
 pub(in crate::transact) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_persisted::head::HeadState, head: Cut) -> Result<()> {
     let meta = &view.meta;
     let Some(frame_bytes) = &tx.adapter_frame else {
-        return if tx.receipt.adapter.is_some() || tx.metadata.staging().is_some() || tx.metadata.generation_floors().is_some()
+        return if tx.receipt.adapter.is_some() || tx.escrow_issuer.is_some() || tx.metadata.staging().is_some() || tx.metadata.generation_floors().is_some()
             || tx.metadata.fence_edits().is_some() || tx.metadata.sets_globals() || tx.metadata.owner_counter_edit().is_some()
             || tx.effects.iter().any(|effect| matches!(effect, Effect::LineageAttach(_)))
         { Err(invalid_record()) } else { Ok(()) };
@@ -23,6 +23,23 @@ pub(in crate::transact) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_
     let db_log = LogId::of(head.basis.database);
     let predecessor = receipt.basis.position().checked_sub(1).ok_or_else(invalid_record)?;
     let escrow_order = submit.external_escrow();
+    use rtdb_typed::escrow::Action;
+    let action = escrow_order.as_ref().map(|order| order.movement().request.action);
+    let issuer_movement = frame.escrow().is_some() && matches!(action, Some(Action::Issue { .. } | Action::SettleCapacity { .. }));
+    match &tx.escrow_issuer {
+        Some(opening) => {
+            let authority = opening.authority();
+            if !(issuer_movement || frame.escrow().is_some() && matches!(action, Some(Action::Release(_))))
+                || authority.founder() != meta.lineage_id().0
+                || !authority.term().is_some_and(|term| term.database == receipt.basis.database_id()
+                    && term.principal == *principal)
+            {
+                return Err(invalid_record());
+            }
+        }
+        None if issuer_movement => return Err(invalid_record()),
+        None => {}
+    }
     let escrow_share = receipt.xact_opening.is_some() && escrow_order.is_some();
     let global_share = tx.carries_r114_global() && request.anchor.is_home();
     let routed = receipt.xact_opening.as_ref().filter(|_| global_share || escrow_share || submit.binding_points().next().is_some());
@@ -33,8 +50,12 @@ pub(in crate::transact) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_
         || request.key != crate::adapter::submission_key(principal, &submit.retry_key, manifest) || receipt.key != request.key
         || frame.publication_manifest() != manifest
         || tx.metadata.staging().is_some_and(|edit| manifest.is_none() || edit.next.charged_bytes() >= edit.predecessor.charged_bytes())
-        || ((manifest.is_some() || adapter.visibility.reader_scope_token().is_some() || !adapter.fences.is_empty()
+        || ((manifest.is_some() || !adapter.fences.is_empty()
             || submit.names_external_escrow().is_some() || submit.binding_points().next().is_some() || adapter.custody_edep.is_some()
+            || submit.fit_condition().is_some()
+            || [adapter::Branch::Primary, adapter::Branch::Alternative].into_iter()
+                .flat_map(|branch| submit.selected_adds(branch)).any(|add| !add.bound_debits.is_empty())
+            || submit.all_ops().filter_map(adapter::Mutation::bound_debits).any(|debits| !debits.is_empty())
             || submit.all_ops().any(|op| matches!(op, adapter::Mutation::AddOwnerCounter(_) | adapter::Mutation::SettleOwnerCounter(_))))
             && crate::adapter::ordered_fingerprint(adapter, submit)
                 .map(|digest| adapter.visibility.bind_submit_fingerprint(digest)).ok().as_ref() != Some(&tx.fingerprint))
@@ -93,17 +114,17 @@ pub(in crate::transact) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_
             let escrow = escrow_order.is_some();
             match (escrow_order, frame.escrow()) {
                 (Some(order), Some(result)) if *branch == adapter::Branch::Primary
-                    && escrow_matches(&order, result, writes, cut, principal, due) => {}
+                    && escrow_matches(&order, result, writes, cut, principal, due, &adapter.fences) => {}
                 (Some(rtdb_typed::escrow::Order::Reservation { fit, .. }), None)
-                    if *branch == adapter::Branch::Alternative && fit_denials.as_slice() == std::slice::from_ref(&fit.bound)
-                        && writes.iter().all(|write| bound_write(write, &fit.bound.bound_key().id())) => {}
+                    if *branch == adapter::Branch::Alternative && !fit_denials.is_empty()
+                        && writes.iter().all(|write| bound_write(write, &fit.bound_key().id())) => {}
                 (None, None) if submit.names_external_escrow().is_none() => {}
                 _ => return Err(invalid_record()),
             }
             if let Some(fit) = submit.fit_condition().filter(|_| *branch == adapter::Branch::Alternative) {
-                let mut named = fit.groups();
-                if (fit_denials.is_empty() && !fit.additional_bounds.is_empty())
-                    || !fit_denials.iter().all(|failed| named.any(|group| group == failed))
+                let denied = fit_denials.iter().map(adapter::BoundGroup::bound_key).collect::<BTreeSet<_>>();
+                let in_request_order = fit.groups().filter(|group| denied.contains(&group.bound_key()));
+                if fit_denials.is_empty() || !in_request_order.eq(fit_denials)
                 {
                     return Err(invalid_record());
                 }
@@ -457,19 +478,96 @@ pub(in crate::transact) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_
                 return Err(invalid_record());
             }
             if let Some((branch, disclosure)) = cause.bound_denial() {
-                let ops = submit.selected_ops(branch).ok_or_else(invalid_record)?;
-                let adds = submit.selected_adds(branch);
-                if adapter.visibility.reader_scope_token().is_none()
-                    || disclosure.contributors.mutations.iter().any(|&index| index as usize >= ops.len())
-                    || disclosure.contributors.condition_adds.iter().any(|&index| index as usize >= adds.len())
-                {
-                    return Err(invalid_record());
-                }
+                check_bound_crossing(submit, branch, disclosure)?;
             }
         }
 
     }
     Ok(())
+}
+
+fn check_bound_crossing(
+    submit: &adapter::Submit, branch: adapter::Branch, disclosure: &adapter::CapacityDisclosure,
+) -> Result<()> {
+    use adapter::{BoundDisposition, Mutation, SubmitSite};
+    let ops = submit.selected_ops(branch).ok_or_else(invalid_record)?;
+    let adds = submit.selected_adds(branch);
+    let group = adapter::BoundGroup {
+        table: disclosure.table.clone(),
+        index: disclosure.index.clone(),
+        scope: disclosure.scope.clone(),
+    };
+    let crossing = disclosure.first_crossing.ok_or_else(invalid_record)?;
+    let index = crossing.mutation_index as usize;
+    let (debits, contributes) = match crossing.site {
+        SubmitSite::Condition => (
+            adds.get(index).map(|add| &add.bound_debits),
+            disclosure.contributors.condition_adds.contains(&crossing.mutation_index),
+        ),
+        site if site == SubmitSite::from(branch) => (
+            ops.get(index).and_then(Mutation::bound_debits),
+            disclosure.contributors.mutations.contains(&crossing.mutation_index),
+        ),
+        _ => return Err(invalid_record()),
+    };
+    if !contributes
+        || !debits.is_some_and(|debits| debits.entries().iter().any(|debit| {
+            debit.group == group && debit.disposition == BoundDisposition::Refuse
+        }))
+        || disclosure.full != (crossing.headroom == 0)
+        || disclosure.contributors.mutations.iter().any(|&index| index as usize >= ops.len())
+        || disclosure.contributors.condition_adds.iter().any(|&index| index as usize >= adds.len())
+    {
+        return Err(invalid_record());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use adapter::{Alternative, BoundContributors, BoundCrossing, BoundDebit, BoundDebits, BoundDisposition,
+        BoundedAdd, BoundedAddGroup, Branch, CapacityDisclosure, Condition, Mutation, SubmitSite};
+
+    #[test]
+    fn a_crossing_requires_a_refusable_group_at_its_exact_site() {
+        let group = adapter::BoundGroup {
+            table: TableName::new("app", "stock").unwrap(), index: "item_count".into(), scope: Vec::new(),
+        };
+        let add = |group: adapter::BoundGroup, disposition| BoundedAdd {
+            table: group.table.clone(), place: vec![1], id: vec![2], column: "units".into(), delta: 1,
+            min: 0, max: 10, overflow: rtdb_index::total::Overflow::Refuse,
+            expires: None, units_on_create: BTreeSet::new(),
+            bound_debits: BoundDebits::new(vec![BoundDebit { group, disposition }]).unwrap(),
+        };
+        let submit = adapter::Submit {
+            database_id: [1; 32], retry_key: vec![2; 16], guards: Vec::new(),
+            ops: vec![Mutation::Add(add(group.clone(), BoundDisposition::OweDebt))],
+            alternative: Some(Alternative {
+                condition: Condition::Adds(BoundedAddGroup::new(vec![add(group.clone(), BoundDisposition::Refuse)]).unwrap()),
+                on_false: Vec::new(),
+            }),
+            within: None,
+        };
+        let disclosure = CapacityDisclosure {
+            table: group.table, index: group.index, scope: group.scope, full: true,
+            contributors: BoundContributors { mutations: BTreeSet::from([0]), condition_adds: BTreeSet::from([0]) },
+            first_crossing: Some(BoundCrossing { site: SubmitSite::Condition, mutation_index: 0, headroom: 0 }),
+            exact_bound: false,
+        };
+        assert!(check_bound_crossing(&submit, Branch::Primary, &disclosure).is_ok());
+        for site in [SubmitSite::Primary, SubmitSite::Alternative] {
+            let mut changed = disclosure.clone();
+            changed.first_crossing.as_mut().unwrap().site = site;
+            assert!(check_bound_crossing(&submit, Branch::Primary, &changed).is_err());
+        }
+        let mut missing = disclosure.clone();
+        missing.contributors.condition_adds.clear();
+        assert!(check_bound_crossing(&submit, Branch::Primary, &missing).is_err());
+        let mut wrong = disclosure;
+        wrong.index = "another_total".into();
+        assert!(check_bound_crossing(&submit, Branch::Primary, &wrong).is_err());
+    }
 }
 
 fn replay_delete_span(valid: Option<ValidTime>, from_commit: rtdb_value::time::Interval) -> Result<(Timestamp, Timestamp)> {
@@ -640,23 +738,22 @@ fn check_binding_writes(
 fn escrow_matches(
     order: &rtdb_typed::escrow::Order<'_>, result: rtdb_typed::escrow::Receipt,
     writes: &[adapter::Write], cut: Cut, principal: &[u8; 32],
-    due: Option<Timestamp>,
+    due: Option<Timestamp>, fences: &super::super::FencePremises,
 ) -> bool {
+    use rtdb_budget::escrow::tenure::ChargeState;
     use rtdb_typed::{bound, escrow::{Action, Order, Receipt}};
     let movement = order.movement();
     let Some((adapter::Write::Put { table, row }, other)) = writes.split_last() else { return false };
-    let parent_revision = match row.columns.get("external_accounts") {
-        Some(typed::Value::Binary(bytes)) => bytes.first().copied(),
-        _ => None,
-    };
     let key = movement.bound.bound_key();
     let Some(parent) = bound::read_parent(row) else { return false };
     if *table != bound::bounds_table().table || row.key() != key.parent_key()
         || bound::read_parent_key(row).as_ref() != Some(&key)
-        || !parent.accounts().conserved()
+        || !parent.accounts().is_some_and(|accounts| accounts.conserved())
     {
         return false;
     }
+    let selected = movement.selected_owner(&fences.claims, fences.expected_incarnation)
+        .map(|owner| movement.key_for_owner(owner));
     match *order {
         Order::Standalone(movement) if matches!(movement.request.action, Action::SettleCapacity { .. }) => {
             if !other.iter().all(|write| match write {
@@ -677,28 +774,25 @@ fn escrow_matches(
             };
             let expected = rtdb_typed::judge::escrow_reservation_row(row, cut.system_time, cut.basis.version());
             if actual_table != table || actual != &expected || !actual.live_at(cut.system_time.0)
-                || !fit_writes.iter().all(|write| bound_write(write, &fit.bound.bound_key().id()))
+                || !fit_writes.iter().all(|write| bound_write(write, &fit.bound_key().id()))
             {
                 return false;
             }
-            if matches!(parent_revision, Some(4..)) {
-                let Action::Redeem { reservation, .. } = movement.request.action else { return false };
-                let Some(deadline) = actual.expires else { return false };
-                let address = rtdb_typed::escrow::reservation_address(table, &actual.key());
-                if reservation != address || parent.external.reservation(movement.request.account, movement.request.generation, reservation)
-                    != Some(rtdb_typed::escrow::Reservation {
-                        address, created_at: cut.system_time.0, deadline, installation_bound: fit.bound.bound_key().id(),
-                    })
-                {
-                    return false;
-                }
-            } else if !matches!(parent_revision, Some(1..=3)) {
+            let Action::Redeem { reservation, .. } = movement.request.action else { return false };
+            let Some(deadline) = actual.expires else { return false };
+            let address = rtdb_typed::escrow::reservation_address(table, &actual.key());
+            let binding = selected.as_ref().and_then(|block| parent.external.charge(block, reservation))
+                .and_then(|charge| charge.reservation);
+            if reservation != address || binding != Some(rtdb_typed::escrow::Reservation {
+                address, created_at: cut.system_time.0, deadline, installation_bound: fit.bound_key().id(),
+            }) {
                 return false;
             }
         }
         Order::Release { table, place, id, .. } => {
-            let Action::Release { reservation } = movement.request.action else { return false };
-            let Some(binding) = parent.external.released_reservation(movement.request.account, movement.request.generation, reservation)
+            let Action::Release(reference) = movement.request.action else { return false };
+            let Some(binding) = parent.external.charge(&movement.key_for_owner(reference.owner()), reference.reservation)
+                .and_then(|charge| charge.reservation)
                 else { return false };
             if due.is_some_and(|deadline| deadline.0 != binding.deadline || deadline > cut.system_time) { return false; }
             let key = rtdb_value::place::row_key(place, id);
@@ -720,18 +814,22 @@ fn escrow_matches(
     }
     let issuer = *principal == movement.request.account.issuer;
     match (movement.request.action, result) {
-        (Action::Issue { units, .. }, Receipt::Issued { units: issued, expires }) =>
-            issuer && units == issued && expires == cut.system_time.0.saturating_add(rtdb_budget::escrow::bound::LEASE_MICROS),
-        (Action::Redeem { reservation, units }, Receipt::Redeemed { reservation: redeemed, units: charged }) =>
-            reservation == redeemed && units == charged,
-        (Action::Reclaim, Receipt::Reclaimed { seal: Some(_), .. }) => issuer
-            && parent.external.reclaim_receipt(movement.request.account, movement.request.generation) == Some(result),
-        (Action::Reclaim, Receipt::Reclaimed { seal: None, .. }) => issuer
-            && parent_revision == Some(1),
-        (Action::Release { reservation }, Receipt::Released { reservation: released, .. }) => reservation == released,
+        (Action::Issue { units, holder, .. }, Receipt::Issued { units: issued }) =>
+            issuer && units == issued && selected.as_ref().is_some_and(|key| parent.external.block(key)
+                .is_some_and(|block| block.remaining == units && block.grant.holder == holder && &block.grant.block == key)),
+        (Action::Redeem { reservation, units, .. }, Receipt::Redeemed { reservation: redeemed, units: charged }) =>
+            reservation == redeemed && units == charged && selected.as_ref().is_some_and(|key|
+                parent.external.block(key).is_some_and(|block| block.grant.holder == *principal)
+                    && parent.external.charge(key, reservation).is_some_and(|charge|
+                        charge.holder == *principal && charge.units == units && charge.state == ChargeState::Held
+                            && charge.reservation.is_some() == matches!(order, Order::Reservation { .. }))),
+        (Action::Release(reference), Receipt::Released { reservation, returned }) => reference.reservation == reservation
+            && parent.external.charge(&movement.key_for_owner(reference.owner()), reservation).is_some_and(|charge|
+                matches!(charge.state, ChargeState::Released { at } if at <= cut.system_time.0
+                    && (returned == 0 || (returned == charge.units && at == cut.system_time.0)))),
         (Action::SettleCapacity { units }, Receipt::CapacitySettled { fits }) => {
             use rtdb_budget::escrow::bound::Mode;
-            issuer && units != 0 && fits == (units <= parent.free) && !parent.external.has_leases()
+            issuer && units != 0 && fits == (units <= parent.free)
                 && (fits || !parent.external.has_due_reservations(cut.system_time.0))
                 && (parent.mode == Mode::Exact || fits && parent.mode == Mode::Lending)
         }
@@ -762,7 +860,7 @@ fn bound_write(write: &adapter::Write, id: &[u8; 32]) -> bool {
     match write {
         adapter::Write::Put { table, row } if *table == bound::bounds_table().table =>
             row.key() == bound::parent_key_of(id) && bound::read_parent_key(row).is_some_and(|key| key.id() == *id)
-                && bound::read_parent(row).is_some_and(|parent| parent.accounts().conserved()),
+                && bound::read_parent(row).is_some_and(|parent| parent.accounts().is_some_and(|accounts| accounts.conserved())),
         adapter::Write::Put { table, row } if *table == bound::bound_blocks_table().table =>
             bound::block_bound(row) == Some(*id) && bound::block_owner(row).is_some_and(|owner| row.key() == bound::block_key_of(id, owner))
                 && bound::read_block(row).is_some(),

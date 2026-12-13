@@ -258,117 +258,78 @@ rule CommitTransaction {
 -- A clear unique verdict selects the primary arm.
 -- Unavailable evidence or an invalid condition provides no verdict and refuses the submission.
 -- The resulting receipt identifies the arm that commits, and a refusal of the condition identifies the condition site.
--- A declared total's bound (SHARD-v2 R59, R45) uses the cleared group's signed mutation prefixes at commit and settles the selected arm's net change by row owner.
+-- A declared total's bound (SHARD-v2 R59, R45) uses signed per-operation changes at the deciding predecessor.
+-- Every actual positive client debit names its exact group and one explicit disposition.
+-- The write grant authorizes OweDebt, and the linked holder path requires Refuse for each positive debit.
 -- A declared maximum is an integer from zero through Int64 maximum, inclusive.
--- At a zero maximum a positive spend fails to fit, while a zero spend or refund fits under the ordinary ordered judgement.
--- A bound at zero has zero reclaimable headroom, lends no positive amount, and records an uncleared overdraw as debt with the usual escrow rows.
--- The judge spends each owner's escrowed block in the same batch: within its live headroom a local add, past it a borrow from the bound's parent, past what is free a reclaim of every other owner's headroom at the same cut.
--- In placed state the expiry runtime may order a linked release under its own receipt scope, even after the holder's escrow generation has been sealed.
+-- At a zero maximum, a positive Refuse debit crosses, a representable OweDebt debit can increase debt, and a refund reduces exposure.
+-- Signed credits and debits accumulate per declaration generation in actual operation order.
+-- A drop or replacement starts the next generation with independent stock and retains judgement of earlier candidate operations.
+-- Native committed spend, remaining external blocks and Held charges enter initial exposure.
+-- The first Refuse debit whose positive change takes the signed prefix plus initial exposure above the maximum crosses.
+-- A capacity denial uses complete native and external exposure, and its reported initial headroom is clamped at zero.
+-- A later refund or overwrite preserves any earlier crossing, and intermediate groups participate even when the final net change is zero.
+-- When several groups cross, the earliest actual operation wins and canonical bound-key order resolves ties.
+-- The crossing identifies the condition, primary or alternative site and its zero-based ordinal.
+-- Attribution lists the positive contributing operations separately for the selected arm and the successful condition's adds.
+-- Retained crossing evidence must name a submitted Refuse debit for the same group at the recorded site and ordinal.
+-- In placed state the expiry runtime may order a linked release under its own receipt scope, even after the original fence has ended.
 -- The runtime proves the exact charge's exclusive deadline using the ordered Submit window and reads the ending reservation at the deciding predecessor.
--- The refund uses the same generation, row and once-only charge transition as a release by the issuer or holder.
--- A cleared debit whose mutation prefixes and final spend fit one owner's live block commits with that block and without a total guard or parent read (R85).
--- A capacity denial uses reclaimable headroom at the ordered cut, accounting for every listed owner's committed spend.
--- Signed refunds and credits contribute to later prefixes.
--- A capacity refusal names its bound as the refused write supplied it (the table, the bounded total's index, the scope columns' values) and carries the one fit/full bit: whether the bound has room for any positive spend.
--- Only the arm a Condition selects and the successful condition's adds spend against a bound.
--- FitsBound selects the primary arm exactly when every named bound group fits its proposed effects at the ordered cut (R59).
--- Each target names a table, a declared bounded index and its exact scope tuple in the bound's scope order.
--- Fresh submissions with FitsBound must be cleared for every target at admission, before guards or capacity reads can determine an arm.
--- An uncleared writer receives the typed, unrecorded ConstraintAboveWriter refusal at the condition site and runs neither arm.
--- Admission uses the predecessor definition and the Total index's group clearance entry, and the primary arm must preserve each tested declaration and table generation.
--- The judge tests every target at the ordinary spend cut.
--- Unread evidence for any target delays the verdict, even when another target already denies.
--- A capacity denial for any target selects the alternative from the original predecessor, discarding the primary overlay and escrow effects.
--- The selected alternative's receipt records every failed target in submitted target order, atomically with the alternative's effects.
+-- The refund uses the original charge, row and once-only state transition.
+-- AdmittedBoundFit tests a nonempty distinct set of groups at the ordered predecessor.
+-- Fit authority requires a write grant or an admitted linked holder request.
+-- Fit without that authority refuses before fresh guard or capacity reads.
+-- A fresh permitted request judges common guards and validates each named group and its preserved declaration before judging the candidate effects.
+-- For a linked holder request, the named groups equal the actual positive debit groups.
+-- Every positive primary debit to a named group uses Refuse.
+-- Unread evidence for any named group delays the verdict, even when another named group already denies.
+-- A crossing of any named group selects the alternative from the original predecessor and discards the primary overlay and escrow effects.
+-- The selected alternative's receipt records the nonempty set of failed targets in request order, atomically with the alternative's effects.
 -- An effect-free denial arm still appends its audit receipt at the same cut.
--- When every target fits, any other bound's denial remains a refusal of the primary arm.
+-- When every named target fits, an unrelated group's crossing remains a refusal of the primary arm.
 -- A selected alternative is judged against the ordinary bounds on its own writes.
--- An exact receipt retry replays the prior selection under its original admitted token binding.
--- A cleared total-bound denial records the selected arm in the receipt and ledger at the ordered cut, without applying the denied batch's writes.
--- Its attribution lists sorted, distinct zero-based indices for the net debit, separately for the selected arm's mutations and the successful condition's adds.
--- Overwritten effects, unrelated rows, zero-net row changes and net refunds do not attribute a refused debit.
--- A cleared group refuses as soon as an ordered mutation prefix exceeds its available headroom at judgement, merging all owners' effects by submitted ordinal.
--- Starting with the successful condition's adds, the signed prefix includes every effect of each submitted mutation before testing that mutation's zero-based index.
--- A later refund or overwrite does not erase an earlier crossing even if the final net debit fits.
--- Prefix judgement includes groups that arise and disappear within an arm, within the table generation the arm leaves.
--- When several groups refuse, report the earliest submitted mutation with a crossing across the groups, breaking ties in bound-key order.
--- The recorded crossing pairs the first such mutation index with the group's headroom at judgement.
--- An identity-free capacity refusal carries no scope, bound identity, fit bit, mutation indices or crossing.
+-- The canonical retry request binds the fit groups and per-operation debit dispositions.
 -- A denied Publish retains its staged parts for Abandon, and an exact retry returns the recorded denial even after those parts are released.
 -- A bound row the judge has not read re-plans the batch at the same view, so a commit-time refusal is the serial one.
--- The bound rows (sys.bounds, sys.bound_blocks) are written by the commit judge alone; no submission defines, drops or writes them.
--- Each declared total bound may name opaque reader-scope tokens cleared for every group, or designate a declared Binary column outside both the total and bound keys (R64).
--- The designated column holds the concatenated 32-byte tokens cleared for that group.
--- The judge takes clearance from the exact group's committed Total index entry at the assigned instant.
--- A commit maintains group presence and distinct token support with the original versions' signed assertions and retractions.
--- Expired and erased mandatory evidence cannot contribute to either presence or support.
--- Coverage and both membership counts refer to the same predecessor across the group's owners.
--- The bound key selects the group and the admitted submit token is the value checked for membership.
--- Group clearance requires at least one such row and token membership on every such row.
--- Each owner's commit folds group presence and token support into the committed Total entry.
--- The commit carries forward the entry for its admitted erasure capture.
--- Clearance uses one group entry and evaluates its expiry counts at the assigned instant.
--- A placed decision combines presence and support across every owner at one predecessor.
--- Activation and recovery first install a complete admitted summary, and each placement must install its own cell contributions before judging clearance.
--- Before a receiving shard appends Adopted, its listed checkpoint makes the received Total clearance contributions durable in signed sections.
--- An owner opens the checkpoint’s signed sections under its placement and erasure mask before replaying later participant frames.
--- A replay that composes a merge reinstalls clearance from the composed files and the adopted tail before applying later frames.
--- Unit closure removes its attachments from those counts before a member judges any later submission.
--- Missing, null, empty or malformed values grant no clearance.
--- Prospective rows confer no clearance on the submission that writes them.
--- Updating the clearance attribute changes future decisions without re-keying the group or its escrow.
--- Direct, staged and embedded submissions admit their token only under the explicit assertion right.
--- An absent or unauthorized assertion is least clearance, as is a Publish without the same admitted scope on every staged part.
--- The scope token does not change the principal's row-read authority.
--- The judge compares the admitted token by equality against the cleared tokens of the exact bound group whose quantity changed.
--- A spend that does not fit after the reclaim is refused CapacityExceeded with the fit/full bit when the token is cleared.
--- R95 orders the first failed reclaim of a declared bound with the refusal or selected alternative.
--- That transition keeps the committed spend, returns every leased headroom, and sets the parent to Exact.
--- A refused arm contributes no application writes to that transition.
--- While Exact, the parent is sufficient for a cleared denial and only the exact charge is taken on success.
+-- The bound rows (sys.bounds, sys.bound_blocks) are written by the commit judge alone.
+-- R95 orders any independently permitted native Exact transition with the refusal or selected alternative.
+-- That transition keeps committed spend, returns native leased headroom, preserves external obligations and sets the parent to Exact.
 -- Exact credits pay parent debt before adding to free capacity.
 -- A credit leaving debt zero and more than one eighth of the maximum free reopens lending.
--- Cleared CapacityExceeded evidence identifies an exact bound, including on receipt replay.
--- An external tenure account shares the parent balance with native owner blocks.
--- Its issuer advances tenure monotonically and names one authenticated holder for the lease.
--- Redemption checks the tenure, database incarnation, holder, lease deadline, bound maximum and remaining units at ordering.
--- A reservation identity can be redeemed once within its account.
--- Sealing returns only unredeemed units and leaves redeemed reservations charged until release.
--- A declared Total that cannot borrow for its ordered charge first fences external leases and tries their unredeemed units.
--- The cleared group's exact available headroom subtracts redeemed reservations along with native spent amounts.
--- A transition into Exact seals the parent's external leases along with its native leases.
--- An external tenure operation can submit alone through the normal guarded receipt path.
--- An authenticated external escrow retry with a retained receipt compares its original request before checking live fence incarnation and enrollment.
--- An exact comparable receipt replays at its recorded cut while a different request under that key conflicts.
--- A redemption followed by a reservation put can share one primary arm with a common point-absence guard and one independent FitsBound group.
--- The reservation is a new non-temporal row that increases exactly the installation bound, and the alternative has no application mutations.
--- A failed guard, fenced redemption, or installation fit denial writes neither the reservation nor the external debit.
--- A successful receipt reopens only with the same redemption, exact reservation image, and conserved bound rows.
--- An issuance or redemption that cannot lend or draw from its lease reports lease unavailability without a bound fit verdict.
--- Only a cleared issuer can order a capacity settlement for positive actual demand.
--- The capacity settlement judges fit from an Exact parent, reclaiming every native block and external lease at the same predecessor if it was lending.
--- The record binds the fit bit to the settled parent and preserves every charge already spent.
--- A generation seal records the exact outstanding charge identities and returned headroom before authorizing any reuse.
--- Replaying that seal returns its original receipt and adds no credit, even after issuance to a newer generation.
--- Release of a previously charged reservation does not rewrite a generation seal.
--- Released charge records survive while their generation can still debit or their release remains in the witnessed retry horizon.
--- Only an ordered parent update can retire those records, and it keeps every outstanding charge and the account generation floor.
--- A composed redemption charges the exact reservation address, its creation time, exclusive expiry and installation bound.
--- A linked charge can refund only with removal of that same reservation, or with an absent reservation at or past its exclusive expiry.
+-- A fence-owned external block shares the parent balance with native owner blocks.
+-- Issue requires the database Write right and the authenticated Submit principal matching the Control-signed founder issuer term for the deciding database and writer epoch.
+-- The signed founder revision must meet the authenticated head floor before the writer uses it.
+-- A fresh Issue names one authenticated holder and requires an exact live claim in the issuer's namespace and the current Store incarnation.
+-- A fresh Redeem always uses a signed assignment EscrowHold grant for the exact database and birth key.
+-- The Redeem decision checks the exact block's HoldGrant, live fence claim, incarnation and remaining capacity, and transfers the requested units to a Held charge.
+-- Issue, Redeem and Release use the same authenticated principal mapping as ordinary Submit and R84 fence operations.
+-- A new Issue or Redeem at a placed predecessor is refused.
+-- Release identifies the original charge by its declaration generation, account, claim, incarnation and reservation identity.
+-- A Release admitted for the exact holder or current issuer uses the exact Held charge and credits it at most once.
+-- A linked charge can refund only with removal of the same original reservation or with an absent reservation at or past its exclusive expiry.
 -- A different version at the same address supplies no evidence for a refund.
+-- Released and Abandoned charge records preserve exact prior settlements.
+-- Native Exact settlement leaves external blocks and Held charges encumbered.
+-- SettleCapacity reads positive actual demand at one ordered predecessor under the current issuer's database Write right.
+-- Its recorded fit bit agrees with the settled parent and preserves every charge already spent.
+-- A held overdue reservation can defer a negative capacity verdict until its due release.
+-- An authenticated retained external receipt compares its original canonical request before fresh incarnation, enrollment or issuer checks.
+-- A comparable exact receipt replays at its original cut and a changed request under the same key conflicts.
+-- A linked Redeem and reservation put share one primary arm with a common point-absence guard and one independent AdmittedBoundFit group.
+-- A failed guard, fenced redemption or installation fit denial writes neither the reservation nor the external debit.
 -- Commit-position terms in a reservation take the granted append position, including when it skips past the local predecessor.
--- The charge ID derives from the exact reservation address and its closed record survives through the reservation deadline.
--- A held linked charge remains in the generation seal when its holder dies.
--- A hosted external movement requires a verified operator tenure for the exact database, bound, account and generation.
--- Its signed Store incarnation gates the ordered movement or both ends of a recovery receipt lookup.
--- Issuance opens the holder derived from that tenure and cannot lend past its attested expiry.
--- The holder's signed authority supplies the redeeming principal.
--- A separate recovery authority for the retired account generation uses the stable issuer for reclaim and linked release.
+-- A successful receipt reopens only with the same redemption, exact reservation image and conserved bound rows.
+-- Holder Submit and read-only receipt recovery omit capacity details, fit denials and ordered attempt evidence.
 -- Recovery of a redemption reads the old holder's ordered receipt by its anchored retry key without entering the ordering queue.
--- The exact canonical request includes the original fence claims and incarnation, any asserted reader scope and the custody dependency.
--- Recovery conflicts on a different body and reports unavailable receipt evidence beyond the witnessed retention horizon.
+-- Data.RecoverEscrowReceipt requires a signed EscrowHold capability for the exact database and derives the holder from the same authenticated principal as Submit.
+-- It accepts the original canonical Redeem body and refuses any speculative basis without opening the receipt.
+-- Holder recovery omits fit denials, refusal sites and private capacity diagnostics.
 -- Recovery requires the returned receipt to match that key and name a nonempty cut of the requested database before it opens any seal.
 -- Exact recovery opens the retained receipt's original committing frame and returns its inclusion proof.
+-- Exact recovery without the retained original frame returns EscrowDenied.ReceiptUnknown.
+-- The read-only lookup scopes the retry key to the original holder and checks the retained fingerprint against the exact canonical redemption request.
+-- The fingerprint binds the selected original claim, expected incarnation and custody premise.
+-- A different body under the same retained key conflicts, and a receipt outside its witnessed retention horizon supplies no evidence.
 -- A placed cross-owner receipt identifies its coordinator and participant set for opening the decision frame.
 -- When that coordinator's frame is unavailable, the original Xact evidence is unavailable even if a different stream holds the receipt's version.
 -- Recovery reconfirms the Store incarnation and the receipt's surviving cut after assembling the reply evidence, and rechecks the caller's scope before returning it.
@@ -391,30 +352,19 @@ rule CommitTransaction {
 -- A submission that yields to a live intersecting earlier turn can be deferred before it publishes effects.
 -- Embedded ordering checks a retained retry receipt before admitting the attempt's reservation ticket.
 -- The original admitted request replays at its recorded cut, and a different request under the same retained key conflicts even after the turn lapses.
--- Hosted Submit, Stage, and unary and paged Publish admit a bounded standing with one nonempty opaque token set per writer clause.
--- AdmitPublicationPart binds standing to the staged part digest; Publish supplies standing for the assembled decision.
--- Empty standing denotes a public writer and still reaches the reservation book.
--- It carries an optional reservation ticket from the ordering owner through the same request.
--- The ticket names the issuing database, the turn's sequence and its lapse, and the ordering owner admits the turn under the submitting principal.
--- A hosted Submit refused by a common guard or a selected observation at an admitted predecessor can return a sealed footprint for that deciding guard.
--- The seal binds the database, caller, read scope, incarnation, predecessor and conflicting attempt, and hides the footprint from callers.
--- The reservation decoder authenticates its original scope and principal against the current incarnation and retained predecessor before yielding a conflict identity.
--- The reservation journal consumes that identity in the same record as the ordered grant and its charged lease.
--- Submit.reserve_on_conflict and Publish.reserve_on_conflict supply an explicit Public marker or a nonempty clause list, and a deadline for a new reservation.
+-- A dedicated Submit or Publish can carry the database's ticket or ask for one turn on a guard conflict by a stated deadline.
+-- The ticket names the issuing database, the sequence and the lapse, and the ordering owner admits it under the submitting principal.
+-- The deciding writer's failed guard evidence binds database, caller, read scope, incarnation, predecessor and conflicting attempt.
+-- The journal consumes that identity in the same record as the ordered grant and its charged lease.
 -- A failed publication uses the guard from the exact assembled manifest it judged, including a common guard from a staged part.
--- A deciding AssertFailed with a successful reservation returns the opaque conflict evidence together with the durable ticket.
--- The client passes the ticket unchanged in the next Submit, and the reported charge is identified by its ticket.
+-- On a successful grant after AssertFailed, the reply includes its durable ticket and admitted lease duration.
+-- The client passes the ticket unchanged in the next attempt.
 -- The lease is also bounded by an earlier submission deadline or workload grant expiry.
 -- A grant receipt survives settlement and lapse, including checkpoint and replay, and replaying its redemption cannot reopen the turn.
--- Admission checks the count of raw sets and tokens, token widths, and nonempty sets before sorting and deduplicating.
--- An invalid requirement or standing refuses InvalidReservationDescriptor.
--- An ordering owner with reservations disabled refuses ReservationDisabled.
+-- Shared databases refuse a dedicated ticket or request to reserve a turn before consulting the ordering journal.
 -- A refusal supplies a guard ordinal or a missing-table name only when the deciding evidence names it.
--- A requirement is covered if each of its sets is a superset of some standing set.
--- Public is covered by every standing, including empty standing, which covers only Public.
--- The live requirement is retained in the journal and checkpoint, and replay derives the same holder stock digest.
 -- A reserved attempt whose turn has lapsed ends with Expired and applies no effects.
--- A dominating writer may wait up to the number of reservations queued on its footprint times the attempt lease.
+-- A dedicated caller may defer behind live earlier intersecting turns up to their admitted lapses.
 
 rule RefuseOutsideWindowOrFailedGuard {
     -- Outside(Early | Late) and failed guards produce a terminal refused receipt with NOT_APPLIED and apply no row or catalog effects.

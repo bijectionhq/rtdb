@@ -941,10 +941,7 @@ pub async fn start_seated(
         frontier = base.catalog().frontier();
     }
     let head = base.as_ref().unwrap_or_else(|| durable.head());
-    let head = rtdb_tx::typed::derive::TypedProjections.restore_owner_total_clearance(
-        head, &factory.buffers, &factory.memory, shard,
-    ).await?;
-    let durable = TransactState::new(head, Arc::clone(&factory.memory));
+    let durable = TransactState::new(head.clone(), Arc::clone(&factory.memory));
     let globals_through = home_head.cut().basis.version();
     let log = databases.take_over(seat.database).await?;
     let trim_floor = databases.retained_floor(seat.database).await?;

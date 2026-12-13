@@ -790,7 +790,7 @@ class ShellTests(unittest.TestCase):
              'let Some(carried) = giver.edep_at(place) else { return Ok(self.clone()); };',
              'let Some(carried) = giver.edep_at(Version(u64::MAX)) else { return Ok(self.clone()); };'),
             ('edep-carried-on-place', 'R103 a carried dependency requires the pre-Adopted carry publication',
-             'Ok(cover || carried || clearance || staged)',
+             'Ok(cover || carried || staged)',
              'Ok(carried || clearance || staged)'),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
@@ -2709,6 +2709,37 @@ class ShellTests(unittest.TestCase):
             ),
         ):
             self.check_rejected_replacements("terminal-principal-revocations", law, original, mutants)
+
+    def test_founder_revision_floor_requires_monotone_epoch_checked_CAS(self):
+        shell = "founder-revision-floor"
+        for law, original, mutants in (
+            ("the live founder floor rejects lower revisions and equal-revision conflicting bodies",
+             "if candidate.revision < known.revision {", ("if false {",)),
+            ("the live founder floor rejects lower revisions and equal-revision conflicting bodies",
+             "candidate.body_digest == known.body_digest", ("true",)),
+            ("the canonical founder floor carries the exact positive revision and body digest in founder order",
+             "last >= founder", ("last > founder",)),
+            ("the canonical founder floor carries the exact positive revision and body digest in founder order",
+             "bytes.extend_from_slice(&floor.body_digest);", ("bytes.extend_from_slice(&[0; 32]);",)),
+            ("the writer advances the founder floor only by CAS under the current hot epoch and checks readback",
+             "let observed = self.observe_head().await.map_err(crate::log_anomaly)?;\n            if observed.writer_epoch != writer_epoch || !matches!(&observed.head.value, Head::Hot { .. }) {",
+             ("let observed = self.observe_head().await.map_err(crate::log_anomaly)?;\n            if false {",)),
+            ("the writer advances the founder floor only by CAS under the current hot epoch and checks readback",
+             "if exact != Some(candidate) {", ("if false {",)),
+            ("Control checks the caller revision once and reapplies the edit to each verified whole-entry CAS predecessor",
+             "None if revision != expected_entry_revision => {", ("None if false => {",)),
+            ("Control checks the caller revision once and reapplies the edit to each verified whole-entry CAS predecessor",
+             "|| (revision == previous.entry_revision() && &current != previous)", ("|| false",)),
+            ("Control checks the caller revision once and reapplies the edit to each verified whole-entry CAS predecessor",
+             "let next = edit.apply(&current)?;", ("let next = edit.apply(observed.as_ref().unwrap_or(&current))?;",)),
+            ("founder edits preserve the other field and each change advances the one revision by exactly one",
+             "let mut next = current.clone();", ("let mut next = FounderAuthority::birth(current.cell.clone(), current.founder, None)?;",)),
+            ("founder edits preserve the other field and each change advances the one revision by exactly one",
+             "if current.escrow_issuer != Some(departing) {", ("if false {",)),
+            ("founder edits preserve the other field and each change advances the one revision by exactly one",
+             "revision.checked_add(1)", ("revision.checked_add(2)",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
 
     def check_rejected_replacements(self, shell, law, original, replacements, *, source_root=ROOT, manifest=None,
                                     control_id=None, occurrences=1):
@@ -5174,12 +5205,8 @@ class ShellTests(unittest.TestCase):
     def test_live_reservation_limits_come_from_control_for_each_fresh_grant(self):
         shell = "reservation-order"
         for law, original, replacement in (
-            ("the cell operator routes reservation limit edits through the lifecycle desk",
-             "plane.desk().set_reservation_limits(database, body.expected_revision, limits).await", "Ok(ReservationLimitEdit::Conflict(None))"),
-            ("only Control may write the database reservation policy register",
-             'GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "reservation-limits"', 'GrantClass::CellMutable, WriteDiscipline::Cas, OWNER, "reservation-limits"'),
-            ("a stale reservation policy edit cannot replace the current revision",
-             "revision != expected || current.copied().is_some_and(is_repeat)", "current.copied().is_some_and(is_repeat)"),
+            ("a birth record's ordering provision cannot be replaced under its current tag (P11)",
+             "if current.value.ordering != record.ordering {", "if false {"),
             ("the hosted opener receives the control records as its reservation policy reader",
              "reservation_limits: Some(Arc::new(registers.control_records())),", "reservation_limits: None,"),
             ("opening a hosted writer binds the control reader instead of a fixed reservation policy",
@@ -8703,8 +8730,8 @@ class ShellTests(unittest.TestCase):
              "        unerased(view, &closing, &write, mutation).map_err(|cause| {\n            if condition.is_empty() { cause } else { cause.at(SubmitSite::Condition) }\n        })?;\n",
              ""),
             ("the typed judge refuses a put carrying a unit its batch or an earlier erase closed, every emitted write included",
-             "            unerased(view, &closing, &write, mutation)?;\n            cancellations.removes(view, ordinal, &write)?;\n            bound_changes.record(judged.time, &write, Some(source));\n            append(&mut overlay, &mut writes, write)?;",
-             "            cancellations.removes(view, ordinal, &write)?;\n            bound_changes.record(judged.time, &write, Some(source));\n            append(&mut overlay, &mut writes, write)?;"),
+             "            unerased(view, &closing, &write, mutation)?;\n            cancellations.removes(view, ordinal, &write)?;\n            bound_changes.record(&write);\n            append(&mut overlay, &mut writes, write)?;",
+             "            cancellations.removes(view, ordinal, &write)?;\n            bound_changes.record(&write);\n            append(&mut overlay, &mut writes, write)?;"),
             ("a put whose units meet the batch's own erases is refused whatever the order",
              "if let Some(unit) = row.units.intersection(closing).next() {",
              "if let Some(unit) = row.units.intersection(closing).next().filter(|_| false) {"),
@@ -11395,7 +11422,7 @@ class ShellTests(unittest.TestCase):
         for shell, law, original, mutants in (
             ("shard-kept-totals",
              "a split's receiver carries the moved places' kept totals from the giver's head before its Adopted (SHARD-v2 ix-guard, R28, V8)",
-             "    Ok(cover || carried || clearance || staged)", ("    Ok(clearance || staged)", "    Ok(carried || clearance)")),
+             "    Ok(cover || carried || staged)", ("    Ok(clearance || staged)", "    Ok(carried || clearance)")),
             ("shard-kept-totals",
              "a split's receiver carries the moved places' kept totals from the giver's head before its Adopted (SHARD-v2 ix-guard, R28, V8)",
              staged_split, ("let staged = return Ok(false);", "let staged = false;")),
@@ -11423,7 +11450,7 @@ class ShellTests(unittest.TestCase):
             ("a publication across owners holds every owner that settles a part as a participant (SHARD-v2 R37, R57 §7)",
              "shards.extend(settlements.keys().copied());", ("let _ = settlements;",)),
             ("every owner's settlement is judged at its own v - 1 before any share exists, and a refusal refuses the whole decision (SHARD-v2 R37, R56 K9)",
-             "if let Err(error) = self.judge_settlements(&settlements, request, owners.as_ref(), &buffers).await {",
+             "if let Err(error) = self.judge_settlements(&settlements, owners.as_ref(), &buffers).await {",
              ("if let Err(error) = Ok::<(), Anomaly>(()) {",)),
             ("each owner's share installs that owner's own settlement and no other's (SHARD-v2 R37)",
              "share.with_owner_staging(settlements.get(&shard).map(|settlement| settlement.edit.clone()))",
@@ -12120,40 +12147,43 @@ class ShellTests(unittest.TestCase):
             shell, "the decision takes the owners' judgment of a witnessed guard in place of its own head's",
             "Some(Ok(_)) if request.owner_judgments.contains_key(sealed) =>", ("Some(Ok(_)) if false =>",))
 
-    def test_r68_orders_the_complete_validated_requirement_at_the_fifo_cut(self):
+    def test_dedicated_turn_codecs_keep_exact_grant_evidence(self):
         shell = "reservation-order"
         for law, original, mutants in (
-            ('each requirement clause is witnessed by some entire standing set',
-             'covered &= witnessed;', ('covered |= witnessed;',)),
-            ('a standing set is wholly contained in a requirement clause',
-             'covered &= available.peek().is_some_and(|candidate| *candidate == token);', ('covered |= available.peek().is_some_and(|candidate| *candidate == token);',)),
-            ('a clause list is nonempty and standing uses the same bounded token admission',
-             'if sets.is_empty() { return Err(InvalidDescriptor); }', ('',)),
-            ('the raw descriptor bounds are checked before sorting and deduplication',
-             'tokens.is_empty() || tokens.len() > MAX_TOKENS_PER_SET', ('false', 'tokens.is_empty()')),
-            ('public standing reaches ordering even without a ticket',
-             'self.adapter.as_ref().map(|adapter| &adapter.turn)', ('self.adapter.as_ref().map(|adapter| &adapter.turn).filter(|turn| turn.attempt.is_some() || !turn.standing.sets().is_empty())',)),
-            ('home receives the same standing that its peer encodes',
-             'standing: Standing::new(&wire.standing, |set| &set.tokens)?,', ('standing: Standing::default(),',)),
-            ('both grant events journal and strictly decode their requirement',
-             'Requirement::decode(&turn.requirement)', ('Ok(Requirement::Public)',)),
-            ('replay hashes the stored requirement and the checkpoint preserves its canonical bytes',
-             'class: turn.requirement.digest()', ('class: [0; 32]',)),
-            ('Stage validates and binds standing before it stores the part',
-             '.with_standing(standing).with_stage_lease(lease);', ('.with_stage_lease(lease);',)),
+            ('an unticketed dedicated submit reaches the same ordering check',
+             'self.adapter.as_ref().map(|adapter| &adapter.turn)',
+             ('self.adapter.as_ref().filter(|adapter| adapter.turn.attempt.is_some()).map(|adapter| &adapter.turn)',)),
+            ('home receives the exact dedicated ticket, database and principal that its peer encodes',
+             'attempt: wire.attempt.as_ref().map(ticket_from).transpose()?,', ('attempt: None,',)),
+            ('home receives the exact dedicated ticket, database and principal that its peer encodes',
+             'array(&wire.principal, "principal")?, turn, Timestamp(wire.now)', ('[0; 32], turn, Timestamp(wire.now)',)),
+            ('both durable grant events strictly decode the holder, lapse and footprint',
+             'let (principal, lapse, footprint) = stock(reserved)?;', ('let (principal, lapse, footprint) = ([0; 32], 0, Vec::new());',)),
+            ('both durable grant events strictly decode the holder, lapse and footprint',
+             'let (principal, lapse, footprint) = stock(turn)?;', ('let (principal, lapse, footprint) = ([0; 32], 0, Vec::new());',)),
+            ('both durable grant events strictly decode the holder, lapse and footprint',
+             'lease_micros: redeemed.lease_micros.filter(|lease| *lease > 0)', ('lease_micros: redeemed.lease_micros',)),
+            ('the checkpoint preserves the exact footprint of each live dedicated grant',
+             'footprint: Some(turn.footprint.clone()),', ('footprint: Some(Vec::new()),',)),
+            ('the checkpoint preserves the exact footprint of each live dedicated grant',
+             'let footprint = Footprint::decode_all(&live.footprint)', ('let footprint = Footprint::decode_all(&[])',)),
+            ('dedicated turn edits have their own continuing section and retain transaction co-ordering (P11)',
+             'rtdb_value::schema::Framed::encode(edit)?.into_untyped()', ('rtdb_value::schema::Framed::encode(record)?.into_untyped()',)),
+            ('dedicated turn edits have their own continuing section and retain transaction co-ordering (P11)',
+             'if matches!(edit.event, ReservationEvent::Ended)', ('if true',)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
     def test_reservations_are_ordered_by_homes_one_sequence_and_an_uncleared_domain_is_refused_before_a_hold(self):
         shell = "reservation-order"
         for law, original, mutants in (
-            ("the hosted submit orders under exactly its decoded ticket and opaque standing",
+            ("the hosted submit orders under exactly its decoded dedicated ticket",
              "let turn = order.turn?;", ("let turn = Default::default();",)),
-            ("hosted submit decodes the caller ticket and opaque standing once",
-             "turn: reservation_turn(request.reservation_ticket.as_ref(), &request.standing),",
-             ("turn: reservation_turn(request.reservation_ticket.as_ref(), &[]),",
-              "turn: reservation_turn(None, &request.standing),")),
-            ("hosted submit decodes the caller ticket and opaque standing once",
+            ("hosted submit decodes its exact dedicated ticket once",
+             "turn: dedicated_turn(request.dedicated_turn.as_ref()),",
+             ("turn: Ok(Turn::default()),",
+              "turn: dedicated_turn(None),")),
+            ("hosted submit decodes its exact dedicated ticket once",
              "Ticket::new(database, ticket.sequence, lapse)", ("Ticket::new(database, ticket.sequence + 1, lapse)",)),
             ("the database adapter passes the turn to the writer",
              "self.writes.adapter_submit_with_fences(epoch, principal, submit, seal, grant, visibility, turn, work, speculation, fences, custody_edep, descendant_reader).await?",
@@ -12163,8 +12193,8 @@ class ShellTests(unittest.TestCase):
              "Ok(TurnOrder { turn: check.turn, defer: check.defer(changes, delta) })",
              ("Ok(TurnOrder { turn: check.turn, defer: None })",)),
             ("every owner's decision that carries a turn is ordered by home's one reservation sequence (SHARD-v2 R40)",
-             ".map(|own| state.reservations.book.check(own, &turn.standing));",
-             (".map(|own| state.reservations.book.check(None, &turn.standing));",)),
+             ".map(|own| state.reservations.book.check(own));",
+             (".map(|_| state.reservations.book.check(None));",)),
             ("a decision defers to the first rival whose footprint it would change, at the earlier of the two lapses (SHARD-v2 R40)",
              ".map(|rival| self.lapse.map_or(rival.lapse, |lapse| lapse.min(rival.lapse)))",
              (".map(|rival| rival.lapse)", ".map(|rival| self.lapse.map_or(rival.lapse, |lapse| lapse.max(rival.lapse)))")),
@@ -12210,8 +12240,8 @@ class ShellTests(unittest.TestCase):
             ("an ordered decision is admitted and its lapsed turns ended on the judged instant of the call (SHARD-v2 R40)",
              "let now = self.judged(now);\n        let mut state = self.lock();", ("let mut state = self.lock();",)),
             ("only an earlier live turn of the one sequence defers a decision (SHARD-v2 R40, K1 point 3)",
-             "own_turn.is_none_or(|own| sequence < own) & other.requirement.covered_by(standing)",
-             ("own_turn.is_none_or(|own| sequence != own) & other.requirement.covered_by(standing)",)),
+             "own_turn.is_none_or(|own| sequence < own)",
+             ("own_turn.is_none_or(|own| sequence != own)",)),
             ("an owner's deferred or lapsed attempt is withdrawn before anything of it is submitted (SHARD-v2 R40)",
              "self.pipeline.withdraw_from(position);\n                        Err(error)", ("Err(error)",)),
             ("a coordinator orders a turn before any participant's share exists (SHARD-v2 R40)",
@@ -12233,13 +12263,13 @@ class ShellTests(unittest.TestCase):
             ("an end or a lapse removes the turn (SHARD-v2 R40)",
              "Arc::make_mut(&mut self.reservations).remove(&sequence);", ("let _ = sequence;",)),
             ("a snapshot carries the live turns (SHARD-v2 R40)",
-             "reservations: self.reservations.iter().map(|(&sequence, turn)| proto::ReservationEntry {",
-             ("reservations: self.reservations.iter().take(0).map(|(&sequence, turn)| proto::ReservationEntry {",)),
+             "turns: self.reservations.iter().map(|(&sequence, turn)| proto::ReservationEntry {",
+             ("turns: self.reservations.iter().take(0).map(|(&sequence, turn)| proto::ReservationEntry {",)),
             ("a snapshot restores the live turns into the reservation journal (SHARD-v2 R40)",
              "            reservations: Arc::new(reservations),", ("            reservations: Arc::new(BTreeMap::new()),",)),
             ("the reservation authority's verbs name no instant but the requester's own deadline: the book judges its own time (SHARD-v2 R40)",
-             "async fn reserve(&self, conflict: AfterConflict, requirement: Requirement, deadline: Timestamp) -> Result<Grant>;",
-             ("async fn reserve(&self, conflict: AfterConflict, requirement: Requirement, now: Timestamp, deadline: Timestamp) -> Result<Grant>;",)),
+             "async fn reserve(&self, conflict: AfterConflict, deadline: Timestamp) -> Result<Grant>;",
+             ("async fn reserve(&self, conflict: AfterConflict, now: Timestamp, deadline: Timestamp) -> Result<Grant>;",)),
             ("the reservation authority's verbs name no instant but the requester's own deadline: the book judges its own time (SHARD-v2 R40)",
              "fn check_turn(&self, principal: Digest, turn: &Turn) -> Result<Check>;",
              ("fn check_turn(&self, principal: Digest, turn: &Turn, now: Timestamp) -> Result<Check>;",)),
@@ -12254,13 +12284,13 @@ class ShellTests(unittest.TestCase):
              "Timestamp(wall.now().as_micros()).max(lower)",
              ("Timestamp(wall.now().as_micros())", "Timestamp(wall.now().as_micros()).min(lower)")),
             ("a requester's deadline is the book's, which only shortens the turn (SHARD-v2 R40)",
-             "state.book.reserve(self.database, self.incarnation, conflict, requirement, now, deadline, limits)",
-             ("state.book.reserve(self.database, self.incarnation, conflict, requirement, deadline, deadline, limits)",)),
+             "state.book.reserve(self.database, self.incarnation, conflict, now, deadline, limits)",
+             ("state.book.reserve(self.database, self.incarnation, conflict, deadline, deadline, limits)",)),
             ("a requester's deadline only shortens its own turn: the lapse is the earlier of the deadline and the attempt lease from the book's now (SHARD-v2 R40)",
              "let lapse = deadline.min(Timestamp(now.0.saturating_add(lease)));",
              ("let lapse = deadline.max(Timestamp(now.0.saturating_add(lease)));", "let lapse = deadline;")),
             ("home's authority reserves on its own clock, floored by home at the keepers' witness, and the requester's deadline only shortens its turn (SHARD-v2 R40)",
-             "self.home.reserve(conflict, requirement, (self.clock)(), deadline).await",
+             "self.home.reserve(conflict, (self.clock)(), deadline).await",
              ("self.home.reserve(conflict, requirement, deadline, deadline).await",)),
             ("home's authority checks a turn on its own clock (SHARD-v2 R40)",
              "self.home.check_turn(self.home.database_id(), principal, turn, (self.clock)())",
@@ -13456,8 +13486,8 @@ class ShellTests(unittest.TestCase):
             (retain, "let receipt_elsewhere = self.receipt_elsewhere || !owns.cell(self.anchor().anchor_cell());",
              "let receipt_elsewhere = !owns.cell(self.anchor().anchor_cell());"),
             ("the receipt flag is not encoded, so every record a log holds decodes it clear",
-             "adapter_frame: message.adapter_frame,\n            receipt_elsewhere: false,",
-             "adapter_frame: message.adapter_frame,\n            receipt_elsewhere: message.metadata.is_some(),"),
+             "adapter_frame: message.adapter_frame,\n            escrow_issuer,\n            receipt_elsewhere: false,",
+             "adapter_frame: message.adapter_frame,\n            escrow_issuer,\n            receipt_elsewhere: message.metadata.is_some(),"),
             ("publish stages the receipt row only where the receipt is not elsewhere",
              "let row = if tx.receipt_elsewhere() { None }", "let row = if false { None }"),
             ("a later mark never clears an earlier one",
@@ -14192,16 +14222,20 @@ class ShellTests(unittest.TestCase):
 
     def test_a_copied_frame_never_drops_a_record(self):
         refusal = "        _ => Err(mixed_entry()),\n"
-        shard_guard = "Record::Reservation(_) | Record::Shard(_) if sections.is_empty() =>"
-        beacon_guard = "Record::Beacon if sections.section(Record::NAME).is_none() =>"
+        shard_guard = "Record::Shard(_) if sections.is_empty() =>"
+        beacon_guard = "Record::Beacon if sections.section(Record::NAME).is_none() && sections.section(ReservationRecord::NAME).is_none() =>"
         for shell, law in (
             ("own-wake", "a copied frame never drops a record"),
-            ("copied-tail", "copied_frame refuses a non-Beacon record with sections, so a copied frame never drops a record"),
+            ("copied-tail", "copied_frame preserves complete allowed entries and refuses mixed shard records or incompatible dedicated ends"),
         ):
             for original, mutants in (
                 (refusal, ("", "        _ => sections.encode(),\n")),
-                (shard_guard, ("Record::Reservation(_) | Record::Shard(_) =>",)),
+                (shard_guard, ("Record::Shard(_) =>",)),
                 (beacon_guard, ("Record::Beacon =>",)),
+                ("require_reservation_sections(edit, sections)?;", ("",)),
+                ("&& sections.section(TxBatch::NAME).is_some()", ("&& true",)),
+                ("&& sections.section(rtdb_history::lineage::Restored::NAME).is_none()", ("&& true",)),
+                (".iter().cloned().chain([edit]).collect()", (".iter().cloned().collect()",)),
                 ("encode_continuing(record, sections).map_err", ("sections.encode().map_err",)),
                 ("Anomaly::from_code(crate::errors::COPIED_FRAME_AMBIGUOUS,", ("Anomaly::from_code(crate::errors::MIXED_ENTRY,",)),
             ):
@@ -14865,18 +14899,20 @@ class ShellTests(unittest.TestCase):
             (tags, 'const TAG_V6: &[u8] = b"rtdb/head-annex/v6\\0";', ('const TAG_V6: &[u8] = b"rtdb/head-annex/v5\\0";',)),
             (wraps, "if !self.lineage_stamps.is_empty() {", ("if true {", "if false {")),
             (wraps, "bytes.extend_from_slice(TAG_V6);", ("",)),
-            (wraps, "bytes.extend_from_slice(&count.to_be_bytes());", ("bytes.extend_from_slice(&count.to_le_bytes());",)),
+            (wraps, "bytes.extend_from_slice(TAG_V6);\n            bytes.extend_from_slice(&count.to_be_bytes());",
+             ("bytes.extend_from_slice(TAG_V6);\n            bytes.extend_from_slice(&count.to_le_bytes());",)),
             (wraps, "for namespace in &self.lineage_stamps {", ("for namespace in self.lineage_stamps.iter().rev() {",)),
             (wraps, "bytes.extend_from_slice(namespace);", ("",)),
             (unwraps, "bytes.strip_prefix(TAG_V6)", ("bytes.strip_prefix(TAG_V5)",)),
             (unwraps, "usize::from(u16::from_be_bytes(*count))", ("usize::from(u16::from_le_bytes(*count))",)),
-            (unwraps, "if count == 0 { return None; }", ("",)),
+            (unwraps, "if count == 0 { return None; }\n            let (namespaces, remaining)", ("let (namespaces, remaining)",)),
             (unwraps, "remaining.split_at_checked(count * 32)?", ("remaining.split_at_checked(count)?",)),
             (unwraps, "lineage_stamps.last().is_some_and(|last| *last >= namespace)",
              ("lineage_stamps.last().is_some_and(|last| *last > namespace)", "false")),
-            (unwraps, "            remaining\n        } else {\n            bytes\n        };\n",
-             ("            namespaces\n        } else {\n            bytes\n        };\n",)),
-            (unwraps, "            lineage_stamps,\n        };", ("            lineage_stamps: BTreeSet::new(),\n        };",)),
+            (unwraps, "            remaining\n        } else {\n            bytes\n        };\n        let (version_ceiling, body)",
+             ("            namespaces\n        } else {\n            bytes\n        };\n        let (version_ceiling, body)",)),
+            (unwraps, "            lineage_stamps,\n            external_escrow_bounds,",
+             ("            lineage_stamps: BTreeSet::new(),\n            external_escrow_bounds,",)),
             (stride, "pub const VERSION_CEILING_STRIDE: u64 = 1 << 32;", ("pub const VERSION_CEILING_STRIDE: u64 = 1 << 16;",)),
             (stride, "checked_next_multiple_of(VERSION_CEILING_STRIDE)", ("checked_add(0)",)),
             ("a raise refuses an End head, whose ceiling is final",
@@ -16673,8 +16709,12 @@ class ShellTests(unittest.TestCase):
 
     def test_publication_replay_binds_the_manifest_and_fence_premises(self):
         condition = (
-            "|| ((manifest.is_some() || adapter.visibility.reader_scope_token().is_some() || !adapter.fences.is_empty()\n"
+            "|| ((manifest.is_some() || !adapter.fences.is_empty()\n"
             "            || submit.names_external_escrow().is_some() || submit.binding_points().next().is_some() || adapter.custody_edep.is_some()\n"
+            "            || submit.fit_condition().is_some()\n"
+            "            || [adapter::Branch::Primary, adapter::Branch::Alternative].into_iter()\n"
+            "                .flat_map(|branch| submit.selected_adds(branch)).any(|add| !add.bound_debits.is_empty())\n"
+            "            || submit.all_ops().filter_map(adapter::Mutation::bound_debits).any(|debits| !debits.is_empty())\n"
             "            || submit.all_ops().any(|op| matches!(op, adapter::Mutation::AddOwnerCounter(_) | adapter::Mutation::SettleOwnerCounter(_))))\n"
             "            && crate::adapter::ordered_fingerprint(adapter, submit)\n"
             "                .map(|digest| adapter.visibility.bind_submit_fingerprint(digest)).ok().as_ref() != Some(&tx.fingerprint))"
@@ -16687,6 +16727,8 @@ class ShellTests(unittest.TestCase):
                 condition.replace(" || submit.binding_points().next().is_some()", ""),
                 condition.replace(" || adapter.custody_edep.is_some()", ""),
                 condition.replace(" | adapter::Mutation::SettleOwnerCounter(_)", ""),
+                condition.replace("!debits.is_empty()", "debits.is_empty()"),
+                condition.replace("!add.bound_debits.is_empty()", "add.bound_debits.is_empty()"),
             ),
         )
         for original, mutant in (
@@ -18702,6 +18744,20 @@ class ShellTests(unittest.TestCase):
             self.check_forbidden_replacements(shell, law, original, mutants)
 
 
+    def test_linked_escrow_due_carries_original_owner(self):
+        for law, original, mutants in (
+            ("the linked nomination binds the original request claim and declaration",
+             "movement.selected_owner(&premises.claims, premises.expected_incarnation)",
+             ("movement.selected_owner(&premises.claims, None)", "movement.selected_owner(&[], premises.expected_incarnation)")),
+            ("the linked nomination binds the original request claim and declaration",
+             "declaration_generation: movement.request.declaration_generation, owner,",
+             ("declaration_generation: NonZeroU64::MIN, owner,",)),
+            ("the due release uses the original charge owner and generation",
+             "ChargeRef::from_owner(escrow.reservation, escrow.owner)",
+             ("ChargeRef::from_owner([0; 32], escrow.owner)", "ChargeRef::from_owner(escrow.reservation, current_owner)")),
+        ):
+            self.check_rejected_replacements("escrow-linked-due", law, original, mutants)
+
     def test_escrow_linked_due_mutants(self):
         for law, original, mutated in (
             ("placed linked redemptions arm from their own reservation put",
@@ -19104,71 +19160,58 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
-    def test_hosted_external_escrow_requires_scoped_authenticated_tenure(self):
+    def test_hosted_external_escrow_requires_ordered_issuer_or_exact_holder(self):
         for law, original, mutants in (
-            ("external tenure is signed by a current scoped root and binds the proved actor",
-             "claim.actor != capability.subject_key()", ("false",)),
-            ("external tenure is signed by a current scoped root and binds the proved actor",
-             "!root.ceiling().coverage.contains(capability.coverage())", ("false",)),
-            ("all hosted external movements order under their proved tenure principal",
-             "let tenure = match self.external_tenure(&submit, order.external_tenure.as_ref())? {",
-             ("let tenure = None;",)),
-            ("all hosted external movements order under their proved tenure principal",
-             "fences.expected_incarnation = Some(incarnation);",
-             ("fences.expected_incarnation = None;",)),
-            ("the attested account generation bounds issuance and scopes recovery separately from holding",
-             "request.generation != tenure.generation", ("false",)),
-            ("the attested account generation bounds issuance and scopes recovery separately from holding",
-             "holder == tenure.holder() && before <= tenure.expires.0.saturating_sub(LEASE_MICROS)",
-             ("holder == tenure.holder()", "before <= tenure.expires.0.saturating_sub(LEASE_MICROS)")),
+            ("holding requires a live assignment grant for the exact database and birth key",
+             "self.check(now)?;\n        Ok(matches!(self.root()", ("Ok(matches!(self.root()",)),
+            ("holding requires a live assignment grant for the exact database and birth key",
+             "*id == database_id && key.as_slice() == birth_key", ("*id == database_id", "key.as_slice() == birth_key")),
+            ("hosted movements order under the authenticated Submit principal and admitted authority",
+             "let principal = self.receipt_principal();", ("let principal = [0; 32];",)),
+            ("hosted movements order under the authenticated Submit principal and admitted authority",
+             "visibility.with_bound_authority(authority), turn, work, progress, fences, order.custody_edep",
+             ("visibility, turn, work, progress, fences, order.custody_edep",
+              "visibility.with_bound_authority(authority), turn, work, progress, Default::default(), order.custody_edep")),
+            ("every Redeem takes the exact holder route and only Write admits issuer movements",
+             "Action::Redeem { .. } | Action::Release(_) if holds => Ok(BoundAuthority::EscrowHold)",
+             ("Action::Redeem { .. } | Action::Release(_) if holds || authority == BoundAuthority::Write => Ok(BoundAuthority::EscrowHold)",)),
+            ("every Redeem takes the exact holder route and only Write admits issuer movements",
+             "if authority == BoundAuthority::Write => Ok(BoundAuthority::Write)", ("=> Ok(BoundAuthority::Write)",)),
+            ("the live issuer opening binds the cell founder database epoch and advances the authenticated floor",
+             "term.writer_epoch.get() != epoch", ("false",)),
+            ("the live issuer opening binds the cell founder database epoch and advances the authenticated floor",
+             "seat.log.advance_founder_revision(epoch, founder, rtdb_log::head_annex::FounderRevision {",
+             ("seat.log.advance_founder_revision(epoch, [0; 16], rtdb_log::head_annex::FounderRevision {",)),
+            ("fresh issuer identity and epoch match the ordered database before the fence or capacity gates",
+             "escrow_issuer != Some(*principal)", ("escrow_issuer.is_none()",)),
+            ("fresh issuer identity and epoch match the ordered database before the fence or capacity gates",
+             "term.database == view.cut.basis.database_id()", ("true",)),
+            ("a durable retry is resolved before opening the issuer authority",
+             "if basis.is_none() && let Some(receipt) = self.database.write_view().retry_receipt(request, scope).await? {",
+             ("if false && let Some(receipt) = self.database.write_view().retry_receipt(request, scope).await? {",)),
+            ("Write alone never issues or settles capacity and the account agrees with the current issuer",
+             "!current_issuer || principal != movement.request.account.issuer",
+             ("principal != movement.request.account.issuer", "!current_issuer")),
+        ):
+            self.check_rejected_replacements("external-escrow-authenticated-tenure", law, original, mutants)
+
+    def test_canonical_escrow_recovery_rejects_receipt_substitution(self):
+        for law, original, mutants in (
             ("successor redemption recovery opens the original receipt without entering Submit ordering",
-             "return self.replay_external_redemption(writer.database, principal, incarnation, submit,",
-             ("let _ = self.replay_external_redemption(writer.database, principal, incarnation, submit,",)),
+             "let key = rtdb_typed::submit::receipt_key(&holder, &submit.retry_key);",
+             ("let key = rtdb_typed::submit::receipt_key(&self.receipt_principal(), &submit.retry_key);",)),
             ("successor redemption recovery opens the original receipt without entering Submit ordering",
-             "rtdb_tx::adapter::submit_fingerprint(&submit, fences, custody_edep)",
-             ("rtdb_tx::adapter::submit_fingerprint(&submit, fences, None)",)),
-            ("successor redemption recovery opens the original receipt without entering Submit ordering",
-             ".with_reader_scope_token(original_scope)",
-             (".with_reader_scope_token(None)",)),
+             "rtdb_tx::adapter::submit_fingerprint(submit, fences, custody_edep)",
+             ("rtdb_tx::adapter::submit_fingerprint(submit, fences, None)",)),
             ("successor redemption recovery opens the original receipt without entering Submit ordering",
              "attachment.recover_adapter_receipt_at(&key, anchor, fingerprint, &self.cancellation)",
              ("attachment.tx_status_at(&key, anchor)",)),
             ("successor redemption recovery opens the original receipt without entering Submit ordering",
-             "Some(EscrowAdmission::Replay { principal: tenure.holder(), incarnation })",
-             ("Some(order(tenure.holder()))", "Some(EscrowAdmission::Replay { principal: issuer, incarnation })")),
-            ("successor redemption recovery opens the original receipt without entering Submit ordering",
+             "self.reply_to_recovered_external_receipt(database, &key, incarnation, receipt, kind).await",
+             ("self.adapter_submit_ordered(receipt).await",)),
+            ("Exact successor recovery reopens the retained frame and reconfirms the Store before replying",
              "if confirmed.state().meta.fence_incarnation() != incarnation {",
              ("if false {",)),
-            ("Exact successor recovery reopens the retained frame and reconfirms the Store before replying",
-             "proto::SealKind::Exact => attachment.reopen_adapter_frame(receipt.clone(), &self.cancellation)",
-             ("proto::SealKind::Exact => attachment.adapter_cut_evidence(receipt.basis.position(), &self.cancellation)",)),
-            ("Exact successor recovery reopens the retained frame and reconfirms the Store before replying",
-             "reservation_guard: None, xact_opening: receipt.xact_opening,",
-             ("reservation_guard: None, xact_opening: None,",)),
-            ("Exact successor recovery reopens the retained frame and reconfirms the Store before replying",
-             "confirmed.check_not_undone(basis.position())",
-             ("confirmed.check_not_undone(confirmed.cut().basis.position())",)),
-            ("Exact successor recovery reopens the retained frame and reconfirms the Store before replying",
-             "self.bound_scope().await?;\n        answer",
-             ("answer",)),
-            ("recovery opens evidence only for the requested database and anchored receipt identity",
-             "require_escrow_receipt_identity(database, &key, &receipt)?;", (";",)),
-            ("recovery opens evidence only for the requested database and anchored receipt identity",
-             "receipt.key.as_slice() != key || receipt.basis.database != database || receipt.basis.version() == Version(0)",
-             ("receipt.basis.database != database || receipt.basis.version() == Version(0)",
-              "receipt.key.as_slice() != key || receipt.basis.version() == Version(0)",
-              "receipt.key.as_slice() != key || receipt.basis.database != database")),
-            ("anchored status carries the recorded coordinator opening into and out of the database port",
-             "Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, reservation_guard: None, xact_opening, cancelled_deadlines, not_after }",
-             ("Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, reservation_guard: None, xact_opening: None, cancelled_deadlines, not_after }",)),
-            ("placed recovery uses the same original owner-frame opener as an Exact Submit",
-             "db.plane().seal(db, receipt).await.map(|(_, frame)| frame)",
-             ("db.write_view().adapter_exact_seal(&receipt).await",)),
-        ):
-            self.check_rejected_replacements("external-escrow-authenticated-tenure", law, original, mutants)
-
-    def test_anchored_adapter_recovery_compares_the_witness_retained_request(self):
-        for law, original, mutants in (
             ("recovery compares the exact unexpired adapter receipt at the requested anchor",
              "if stored.fingerprint != fingerprint {", ("if false {",)),
             ("recovery compares the exact unexpired adapter receipt at the requested anchor",
@@ -19183,13 +19226,68 @@ class ShellTests(unittest.TestCase):
             ("recovery checks the same exact receipt on the fresh placed owner",
              "state.anchored_tx_status(set, key, None, anchor, wanted)",
              ("state.anchored_tx_status(set, key, None, anchor, rtdb_tx::transact::ReceiptMatch::Key)",)),
+            ("Exact successor recovery reopens the retained frame and reconfirms the Store before replying",
+             "proto::SealKind::Exact => Some(attachment.reopen_adapter_frame(receipt.clone(), &self.cancellation)",
+             ("proto::SealKind::Exact => Some(attachment.adapter_cut_evidence(receipt.basis.position(), &self.cancellation)",)),
+            ("Exact successor recovery reopens the retained frame and reconfirms the Store before replying",
+             ".await.map_err(|error| refusal_of(&error))?.ok_or_else(escrow_receipt_unknown)?),",
+             (".await.map_err(|error| refusal_of(&error))?.unwrap()),",)),
+            ("Exact successor recovery reopens the retained frame and reconfirms the Store before replying",
+             "reservation_guard: None, xact_opening: receipt.xact_opening,",
+             ("reservation_guard: None, xact_opening: None,",)),
+            ("Exact successor recovery reopens the retained frame and reconfirms the Store before replying",
+             "confirmed.check_not_undone(basis.position())",
+             ("confirmed.check_not_undone(confirmed.cut().basis.position())",)),
+            ("Exact successor recovery reopens the retained frame and reconfirms the Store before replying",
+             "self.bound_scope().await?;\n        answer",
+             ("answer",)),
+            ("recovery opens evidence only for the requested database and anchored receipt identity",
+             "require_escrow_receipt_identity(database, key, &receipt)?;", (";",)),
+            ("recovery opens evidence only for the requested database and anchored receipt identity",
+             "receipt.key.as_slice() != key || receipt.basis.database != database || receipt.basis.version() == Version(0)",
+             ("receipt.basis.database != database || receipt.basis.version() == Version(0)",
+              "receipt.key.as_slice() != key || receipt.basis.version() == Version(0)",
+              "receipt.key.as_slice() != key || receipt.basis.database != database")),
+            ("anchored status carries the recorded coordinator opening into and out of the database port",
+             "Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, reservation_guard: None, xact_opening, cancelled_deadlines, not_after }",
+             ("Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, reservation_guard: None, xact_opening: None, cancelled_deadlines, not_after }",)),
+            ("placed recovery uses the same original owner-frame opener as an Exact Submit",
+             "db.plane().seal(db, receipt).await.map(|(_, frame)| frame)",
+             ("db.write_view().adapter_exact_seal(&receipt).await",)),
         ):
             self.check_rejected_replacements("external-escrow-authenticated-tenure", law, original, mutants)
+
+    def test_holder_recovery_enforces_its_grant_request_and_disclosure(self):
+        for law, original, mutants in (
+            ("EscrowHold requires a signed capability for the exact attached database",
+             "Coverage::Cell => needed != Right::EscrowHold,", ("Coverage::Cell => true,",)),
+            ("EscrowHold requires a signed capability for the exact attached database",
+             "needed != Right::EscrowHold\n                        && attachment.feed_key()",
+             ("attachment.feed_key()",)),
+            ("EscrowHold requires a signed capability for the exact attached database",
+             "} else if needed == Right::EscrowHold {", ("} else if false {",)),
+            ("the recovery RPC routes under database EscrowHold and rechecks the serving attachment",
+             ".writer(&admitted, &body.database, body.writer_epoch, Right::EscrowHold, WriterPurpose::Serving)",
+             (".writer(&admitted, &body.database, body.writer_epoch, Right::Write, WriterPurpose::Serving)",)),
+            ("the recovery entry scopes the original request to the authenticated holder and refuses speculation",
+             "self.recover_external_redemption(self.receipt_principal(), &submit, &fences, order.custody_edep, kind)",
+             ("self.recover_external_redemption([1; 32], &submit, &fences, order.custody_edep, kind)",
+              "self.recover_external_redemption(self.receipt_principal(), &submit, &fences, None, kind)")),
+            ("the recovery entry scopes the original request to the authenticated holder and refuses speculation",
+             "if order.basis.is_some() {\n                return Err(Reason::InvalidRequest",
+             ("if false {\n                return Err(Reason::InvalidRequest",)),
+            ("the holder's recovered receipt omits bound fit groups and private capacity diagnostics",
+             "applied.fit_denials.clear();", (";",)),
+            ("the holder's recovered receipt omits bound fit groups and private capacity diagnostics",
+             "reason: Reason::CapacityExceeded(Default::default()), site: None",
+             ("reason: Reason::CapacityExceeded(Default::default()), site: Some(proto::SubmitSite::Primary)",)),
+        ):
+            self.check_rejected_replacements("escrow-holder-receipt", law, original, mutants)
 
     def test_external_escrow_reservation_predicts_its_writing_owners(self):
         for law, original, mutants in (
             ("a linked redemption predicts the exact installation parent cell before the grant",
-             "let (_, installation_cell) = bound_parent(&fit.bound);",
+             "let (_, installation_cell) = bound_parent(fit);",
              ("let (_, installation_cell) = bound_parent(&submit.external_escrow().unwrap().movement().bound);",)),
             ("a linked redemption predicts the exact installation parent cell before the grant",
              "reach.cells.insert(installation_cell);", ("let _ = installation_cell;",)),
@@ -19211,6 +19309,10 @@ class ShellTests(unittest.TestCase):
              ("contributes |= key == expected;", "contributes |= units > 0;")),
             ("replay binds the successful debit to the exact reservation in the shared frame",
              "actual != &expected", ("false",)),
+            ("replay binds the successful debit to the exact reservation in the shared frame",
+             "parent.external.charge(block, reservation)", ("parent.external.charge(block, [0; 32])",)),
+            ("replay binds the successful debit to the exact reservation in the shared frame",
+             "installation_bound: fit.bound_key().id(),", ("installation_bound: movement.bound.bound_key().id(),",)),
             ("each escrow share checks the payload of every local put against the full frame",
              "(None, None) if !required => Ok(()),", ("(None, None) => Ok(()),",)),
             ("each escrow share checks the payload of every local put against the full frame",
@@ -19228,25 +19330,25 @@ class ShellTests(unittest.TestCase):
 
     def test_external_escrow_reclaim_binds_the_generation_and_never_credits_twice(self):
         for law, original, mutants in (
-            ("a reclaimed generation reuses its sealed receipt before returning any credit",
-             "return Ok(sealed.receipt(generation));",
-             ("self.returned(sealed.returned); return Ok(sealed.receipt(generation));",)),
+            ("an ended block refunds its remaining units once and removes the block and its grant (P9)",
+             "self.external.blocks.remove(key);", ("let _ = key;",)),
+            ("an ended block refunds its remaining units once and removes the block and its grant (P9)",
+             "ended.iter().filter_map(|key| self.external.blocks.get(*key))\n            .try_fold(0u64, |total, block| total.checked_add(block.remaining))",
+             ("ended.iter().filter_map(|key| self.external.blocks.get(*key)).try_fold(0u64, |total, _| Some(total))",)),
             ("a release returns the charge once",
-             "ChargeState::Released { .. } | ChargeState::LegacyReleased => 0,",
-             ("ChargeState::Released { .. } | ChargeState::LegacyReleased => charge.units,",)),
-            ("the seal snapshots exactly the active charges of its generation",
-             "if charge.generation == self.generation && charge.state == ChargeState::Held {",
-             ("if charge.state == ChargeState::Held {", "if charge.generation == self.generation {")),
-            ("retirement requires both a retry floor and an inactive generation and keeps held charges",
-             "at >= retry_floor || live_generation == Some(charge.generation)",
-             ("at >= retry_floor", "live_generation == Some(charge.generation)")),
-            ("retirement requires both a retry floor and an inactive generation and keeps held charges",
-             "|| charge.reservation.is_some_and(|binding| now < binding.deadline),",
-             (",",)),
+             "ChargeState::Released { .. } => return Ok(Receipt::Released { reservation, returned: 0 }),",
+             ("ChargeState::Released { .. } => {},",)),
+            ("retirement preserves held charges and requires terminal fence evidence and elapsed retry and linked horizons (P9)",
+             "at >= retry_floor || !permanently_retired(key)", ("at >= retry_floor", "!permanently_retired(key)")),
+            ("retirement preserves held charges and requires terminal fence evidence and elapsed retry and linked horizons (P9)",
+             "|| charge.reservation.is_some_and(|binding| now < binding.deadline)", ("",)),
             ("a linked charge refunds only against its exact ending row or when absent at the deadline",
-             "Some(stored) => stored == binding,\n                    None => now >= binding.deadline,",
-             ("Some(_) => true,\n                    None => now >= binding.deadline,",
-              "Some(stored) => stored == binding,\n                    None => true,")),
+             "stored.map_or(now >= binding.deadline, |stored| stored == binding)",
+             ("stored.map_or(now >= binding.deadline, |_| true)", "stored.map_or(true, |stored| stored == binding)")),
+            ("external credits pay debt before free and then test for reopening (P9)",
+             "let paid = units.min(self.debt);", ("let paid = 0;",)),
+            ("external credits pay debt before free and then test for reopening (P9)",
+             "if units != 0 { self.reopen_after_credit(); }", ("",)),
             ("the runtime can release only a linked charge at its exact elapsed deadline",
              "binding.deadline == deadline && now >= deadline",
              ("now >= deadline", "binding.deadline == deadline")),
@@ -19258,9 +19360,12 @@ class ShellTests(unittest.TestCase):
             ("a due receipt binds the deadline in the committed charge and ordered window",
              "deadline.0 != binding.deadline || deadline > cut.system_time",
              ("deadline > cut.system_time", "deadline.0 != binding.deadline")),
-            ("replay binds the reclaim receipt to the exact sealed generation in the committed parent",
-             "reclaim_receipt(movement.request.account, movement.request.generation) == Some(result)",
-             ("reclaim_receipt(movement.request.account, 1) == Some(result)",)),
+            ("replay binds a release receipt to the original exact charge and its terminal credit",
+             ".charge(&movement.key_for_owner(reference.owner()), reservation)",
+             (".charge(&movement.key_for_owner(reference.owner()), [0; 32])",)),
+            ("replay binds a release receipt to the original exact charge and its terminal credit",
+             "returned == charge.units && at == cut.system_time.0",
+             ("returned == charge.units", "at == cut.system_time.0")),
         ):
             self.check_rejected_replacements("external-escrow-reclaim", law, original, mutants)
 
@@ -19272,21 +19377,25 @@ class ShellTests(unittest.TestCase):
             ("only settled headroom can decide whether actual demand fits",
              "parent.enter_exact(&mut blocks).map_err(|_| Refusal::EvidenceUnavailable)?;\n                writes = moved_blocks",
              ("let _ = &mut blocks;\n                writes = moved_blocks",)),
-            ("a refill or redemption shortfall reports lease unavailability",
-             "if units > lease.remaining {\n                    return Err(Refusal::LeaseUnavailable);",
-             ("if units > lease.remaining {\n                    return Err(Refusal::Exhausted);",)),
-            ("a refill or redemption shortfall reports lease unavailability",
-             "if self.mode != Mode::Lending || units > available {\n                return Err(Refusal::LeaseUnavailable);",
-             ("if self.mode != Mode::Lending || units > available {\n                return Err(Refusal::Exhausted);",)),
-            ("replay binds the fit bit to a parent with its external leases sealed",
-             "fits == (units <= parent.free) && !parent.external.has_leases()",
-             ("fits == (units <= parent.free)", "!parent.external.has_leases()",)),
+            ("Issue refuses non-Lending before checking stock and never allocates a short block (P9)",
+             "if self.mode != Mode::Lending {", ("if false {",)),
+            ("Issue refuses non-Lending before checking stock and never allocates a short block (P9)",
+             "self.free.checked_sub(units).ok_or(Refusal::Exhausted)?", ("self.free.saturating_sub(units)",)),
+            ("Redeem exhausts on debt or a short block before creating its charge (P9)",
+             "if self.debt != 0 { return Err(Refusal::Exhausted); }", ("",)),
+            ("Redeem exhausts on debt or a short block before creating its charge (P9)",
+             "block.remaining.checked_sub(units).ok_or(Refusal::Exhausted)?", ("block.remaining.saturating_sub(units)",)),
+            ("replay binds the fit bit to the selected demand, native mode and due charge check",
+             "fits == (units <= parent.free)", ("fits",)),
             ("a negative verdict waits until due reservations settle",
              "if !fits && parent.external.has_due_reservations(view.time) {",
              ("if false {",)),
-            ("replay binds the fit bit to a parent with its external leases sealed",
+            ("replay binds the fit bit to the selected demand, native mode and due charge check",
              "&& (fits || !parent.external.has_due_reservations(cut.system_time.0))",
              ("",)),
+            ("Exact settlement lapses only the complete set of native blocks",
+             "self.mode = Mode::Exact;\n        Ok(())",
+             ("self.external = Default::default();\n        self.mode = Mode::Exact;\n        Ok(())",)),
         ):
             self.check_rejected_replacements("external-escrow-capacity", law, original, mutants)
 
@@ -19318,7 +19427,7 @@ class ShellTests(unittest.TestCase):
             (restate, "self.debt = self.debt.saturating_add(excess - taken);", ("self.debt = self.debt;",)),
             (restate, "self.credit(owner, excess);", ("let _ = excess;",)),
             (lapsed, "if now >= block.lease_until {", ("if true {", "if now >= block.lease_until - LEASE_MICROS {")),
-            (asks, "return if listed.is_empty() { Borrowed::Refused", ("return if true { Borrowed::Refused",)),
+            (asks, "return if listed.is_empty() { refusal(&parent, &block, need)", ("return if true { refusal(&parent, &block, need)",)),
             (asks, "parent = before_reclaim;", ("let _ = before_reclaim;",)),
             (asks, "parent.asked = parent.owners().filter(|other| *other != owner).collect();", ("parent.asked.clear();",)),
             (asks, "parent.mode = Mode::Closed;", ("parent.mode = Mode::Lending;",)),
@@ -19328,8 +19437,11 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         for law, original, mutants in (
-            (conserve, "self.blocks.saturating_add(self.free) == self.max.saturating_add(self.debt)",
-             ("self.blocks.saturating_add(self.free) <= self.max.saturating_add(self.debt)", "self.blocks.saturating_add(self.free) == self.max")),
+            (conserve, "self.blocks.checked_add(self.free).is_some_and(|sum| Some(sum) == self.max.checked_add(self.debt))",
+             ("self.blocks.checked_add(self.free).is_some_and(|sum| Some(sum) <= self.max.checked_add(self.debt))",
+              "self.blocks.saturating_add(self.free) == self.max.saturating_add(self.debt)")),
+            (conserve, "try_fold(self.external.granted()?, |sum, granted| sum.checked_add(*granted))",
+             ("try_fold(0u64, |sum, granted| sum.checked_add(*granted))",)),
             (spent, "let back = block.headroom;\n        block.headroom = 0;",
              ("let back = block.granted();\n        block.headroom = 0;\n        block.spent = 0;",)),
             (leased, "if now < self.lease_until && self.lent_under <= max { self.headroom } else { 0 }",
@@ -19345,87 +19457,86 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
-    def test_bound_denials_are_recorded_and_attributed_to_cleared_net_sources(self):
-        for law, original, mutant in (
+    def test_bound_denials_bind_ordered_attribution_and_replay(self):
+        for law, original, mutants in (
             ('an above-bound reply records the chosen arm at its decided cut',
-             'return Ok(BatchOutcome::Refused(cause.at(branch.into())))',
-             'return Err(cause)'),
-            ('only positive net changes that may clear collect sources',
-             'if entry.may_clear() && delta > 0 {',
-             'if delta != 0 {'),
-            ('an overwritten row drops earlier sources',
-             'Some(Source::Replace(origin)) => {\n                self.replacement = Some(origin);\n                self.adds.clear();',
-             'Some(Source::Replace(origin)) => {\n                self.replacement = Some(origin);'),
+             'return Ok(BatchOutcome::Refused(cause.at(branch.into())))', ('return Err(cause)',)),
+            ('only actual positive operation changes contribute at their submitted site (P11)',
+             'group.steps.iter().filter(|step| step.delta > 0)', ('group.steps.iter()',)),
+            ('each group records its first refusable crossing using the signed prefix (P11)',
+             '&& first.is_none()', ('&& true',)),
+            ('exposure and the signed prefix cross only on a strictly positive refusable debit (P11)',
+             'let next = self.delta.checked_add(delta)?;', ('let next = delta;', 'let next = self.delta.checked_add(delta.max(0))?;')),
+            ('exposure and the signed prefix cross only on a strictly positive refusable debit (P11)',
+             'let crossing = delta > 0 && disposition == BoundDisposition::Refuse && ordered > i128::from(max);',
+             ('let crossing = delta > 0 && ordered > i128::from(max);',
+              'let crossing = disposition == BoundDisposition::Refuse && ordered > i128::from(max);',
+              'let crossing = delta > 0 && disposition == BoundDisposition::Refuse && ordered >= i128::from(max);')),
+            ("initial exposure includes external obligations and every listed native owner's committed spend (P9/P11)",
+             'let mut spent = parent.external.granted().ok_or(Refusal::EvidenceUnavailable)?;',
+             ('let mut spent = 0u64;',)),
+            ("initial exposure includes external obligations and every listed native owner's committed spend (P9/P11)",
+             'spent = spent.checked_add(block.spent)', ('spent = Some(block.spent)', 'spent = spent.checked_add(block.granted())')),
+            ('the earliest crossing across groups wins before net settlement with canonical tie breaking (P11)',
+             '(denial.order, &group.key) < (other.order, &previous.key)',
+             ('denial.order > other.order', 'denial.order < other.order', 'false')),
+            ('intermediate groups contribute judged steps independently of final net effects (P11)',
+             'if delta == 0 { continue; }', ('if delta == 0 || !self.active.values().any(|live| *live == index) { continue; }',)),
+            ('intermediate groups contribute judged steps independently of final net effects (P11)',
+             '*delta = delta.checked_add(sign * quantity(total.bound, row)).ok_or_else(invalid)?;',
+             ('*delta = delta.checked_add(quantity(total.bound, row)).ok_or_else(invalid)?;',)),
+            ('retained crossing evidence binds its site and ordinal to the submitted refusable group (P11)',
+             'site if site == SubmitSite::from(branch) => (', ('_ => (',)),
+            ('retained crossing evidence binds its site and ordinal to the submitted refusable group (P11)',
+             'debit.group == group && debit.disposition == BoundDisposition::Refuse',
+             ('debit.group == group', 'debit.disposition == BoundDisposition::Refuse')),
             ('capacity denials round trip through the ordered submit frame',
-             'Outcome::CapacityRefused(crate::transact::adapter_refusal(cause)?)',
-             'return Err(invalid_frame())'),
+             'Outcome::CapacityRefused(crate::transact::adapter_refusal(cause)?)', ('return Err(invalid_frame())',)),
             ('a denied Publish retry preserves the exact recorded terminal outcome',
              'if !stored.is_applied_publication() && !super::recorded_total_bound_refusal(&stored.receipt) { return Ok(None); }',
-             'if !stored.is_applied_publication() { return Ok(None); }'),
-            ('the public refusal exposes both source lists only inside a cleared disclosure',
-             'capacity.disclosure.as_ref().map_or_else(refusal::CapacityExceeded::default, |disclosure| refusal::CapacityExceeded {\n                table: Some(typed_wire::table_to_wire(&disclosure.table)),\n                index: disclosure.index.clone(),\n                scope: disclosure.scope.iter().map(typed_wire::value_to_wire).collect(),\n                full: Some(disclosure.full),\n                contributing_mutation_indices: disclosure.contributors.mutations.iter().copied().collect(),\n                contributing_condition_add_indices: disclosure.contributors.condition_adds.iter().copied().collect(),',
-             'refusal::CapacityExceeded::default()'),
-        ):
-            self.check_rejected_replacements("bound-attribution", law, original, (mutant,))
-
-    def test_fit_conditions_are_refused_unless_the_writer_clears_the_group(self):
-        for law, original, mutants in (
-            ('fit admission requires the admitted token to clear every target (R59)',
-             'if !clears_group(view, &key, bound, Some(token), time)? {',
-             ('if false {', 'if !clears_group(view, &key, bound, None, time)? {')),
-            ('a fresh fit condition is refused at admission before guards or either arm (R59)',
-             'crate::bound::require_fit_clearance(submit, visibility, view, time.0)?;',
-             ('let _ = crate::bound::require_fit_clearance(submit, visibility, view, time.0);',)),
-            ('an uncleared fit condition performs no guard or balance reads from the prepared view (R59)',
-             '&predecessor, assigned.0).is_err() {\n                return Ok(predecessor);',
-             ('&predecessor, assigned.0).is_ok() {\n                return Ok(predecessor);',)),
-            ('only the primary tests fit and a false fit restarts the alternative at the same predecessor (R59)',
-             'let fit = submit.fit_condition().filter(|_| branch == Branch::Primary);',
-             ('let fit = submit.fit_condition();',)),
-            ('fit admission requires the admitted token to clear every target (R59)',
-             'for group in condition.groups() {',
-             ('for group in std::iter::once(&condition.bound) {',)),
-            ('only named cleared groups can select the false arm and any unread target remains an error (R59)',
-             'Ok(Some(_)) => failed.push(group.clone()),\n                Ok(None) => {}\n                Err(Unread::Keys(keys)) => unread.extend(keys),',
-             ('Ok(Some(_)) => failed.push(group.clone()),\n                Ok(None) => {}\n                Err(Unread::Keys(_)) => {},',)),
-            ('only named cleared groups can select the false arm and any unread target remains an error (R59)',
-             'if !failed.is_empty() {',
-             ('if failed.is_empty() {',)),
-            ('an effect-free fit denial still appends its audit receipt (R59)',
-             '&& fit_denials.is_empty()', ('',)),
-            ("the alternative's ordered frame records its fit audit and rejects primary fit denials (R59)",
-             'fit_denials: fit_denials.iter().map(typed::bound_group).collect(),',
-             ('fit_denials: Vec::new(),',)),
-        ):
-            self.check_rejected_replacements("bound-fit-condition", law, original, mutants)
-
-    def test_bound_crossing_uses_ordered_signed_prefixes_and_cleared_headroom(self):
-        for law, original, mutants in (
-            ('first crossing uses the signed prefix after each submitted mutation and only the first excess (R65)',
-             'prefix += contribution(replay.stored(table, &row_key)?) - before;',
-             ('prefix += contribution(replay.stored(table, &row_key)?).max(before) - before;',
-              'prefix += (contribution(replay.stored(table, &row_key)?) - before).max(0);')),
-            ('first crossing uses the signed prefix after each submitted mutation and only the first excess (R65)',
-             'prefixes.iter().position(|prefix| *prefix > i128::from(headroom))',
-             ('prefixes.iter().rposition(|prefix| *prefix > i128::from(headroom))',
-              'prefixes.iter().position(|prefix| *prefix >= i128::from(headroom))')),
-            ("crossing uses the cleared group's room before the batch, subtracting every listed owner's committed spend (R65)",
-             'if state.may_clear() {\n        let prefixes = ordered.prefixes(overlay, changes, key)?;',
-             ('if true {\n        let prefixes = ordered.prefixes(overlay, changes, key)?;',
-              'if state.may_clear() && state.spends.len() == 1 {\n        let prefixes = ordered.prefixes(overlay, changes, key)?;')),
-            ("crossing uses the cleared group's room before the batch, subtracting every listed owner's committed spend (R65)",
-             'spent = spent.saturating_add(block.spent)', ('spent = block.spent', 'spent = spent.saturating_add(block.granted())')),
-            ('a prefix crossing denies before net settlement and the earliest crossing wins across all groups (R65)',
-             'order(denial) < order(previous)', ('order(denial) > order(previous)', 'false')),
-            ('every live group in the surviving generation participates in prefix judgement even without a net row change (R65)',
-             'ordered.include_prefix_groups(view, overlay, &mut held)?;', ('',)),
-            ('every live group in the surviving generation participates in prefix judgement even without a net row change (R65)',
-             '&& !earlier_generations.contains(table)', ('',)),
-            ('the public refusal exposes both source lists only inside a cleared disclosure',
+             ('if !stored.is_applied_publication() { return Ok(None); }',)),
+            ('the public refusal renders both source lists and the qualified crossing only within a disclosure',
+             'contributing_condition_add_indices: disclosure.contributors.condition_adds.iter().copied().collect(),',
+             ('contributing_condition_add_indices: Vec::new(),',)),
+            ('the public refusal renders both source lists and the qualified crossing only within a disclosure',
              'first_crossing: disclosure.first_crossing.map(|crossing| refusal::capacity_exceeded::Crossing {',
              ('first_crossing: None, /*',)),
         ):
             self.check_rejected_replacements("bound-attribution", law, original, mutants)
+
+    def test_fit_requires_authority_complete_named_evidence_and_selected_arm(self):
+        for law, original, mutants in (
+            ('fit admission requires a write grant or the linked holder request and exact preserved groups (P11)',
+             'BoundAuthority::None => false,', ('BoundAuthority::None => true,',)),
+            ('fit admission requires a write grant or the linked holder request and exact preserved groups (P11)',
+             'if !valid_group(def, group) { return Err(invalid()); }', ('',)),
+            ('fit admission requires a write grant or the linked holder request and exact preserved groups (P11)',
+             'name == group.index && next_bound == bound', ('name == group.index',)),
+            ('fresh fit checks request authority before guards and the definitions before either arm (P11)',
+             'crate::bound::require_fit_authority(submit, visibility.bound_authority())?;', ('',)),
+            ('fresh fit checks request authority before guards and the definitions before either arm (P11)',
+             'crate::bound::require_admitted_fit(submit, view)?;', ('',)),
+            ('a fit without admitted authority performs no fresh definition, guard or capacity reads (P11)',
+             'require_fit_authority(submit, request.visibility.bound_authority()).is_err()',
+             ('require_fit_authority(submit, request.visibility.bound_authority()).is_ok()',)),
+            ('only the primary tests fit and a false fit restarts the alternative at the same predecessor (R59)',
+             'let fit = submit.fit_condition().filter(|_| branch == Branch::Primary);', ('let fit = submit.fit_condition();',)),
+            ('only named groups can select the false arm and any unread target delays its selection (P11)',
+             'plan.iter().filter(|group| named.contains(&group.key))', ('plan.iter()',)),
+            ('only named groups can select the false arm and any unread target delays its selection (P11)',
+             'Ok(Some(_)) => failed.push(group),\n            Ok(None) => {}\n            Err(Unread::Keys(keys)) => unread.extend(keys),',
+             ('Ok(Some(_)) => failed.push(group),\n            Ok(None) => {}\n            Err(Unread::Keys(_)) => {},',)),
+            ("a holder's fit names exactly the groups of its actual positive debits (P11)",
+             'if positive != plan.fit_keys {', ('if !positive.is_subset(&plan.fit_keys) {',)),
+            ('an effect-free fit denial still appends its audit receipt (R59)',
+             '&& fit_denials.is_empty()', ('',)),
+            ("the alternative's ordered frame records its fit audit and rejects primary fit denials (R59)",
+             'fit_denials: fit_denials.iter().map(typed::bound_group).collect(),', ('fit_denials: Vec::new(),',)),
+            ('replay accepts only a nonempty distinct subset of named denials in request order for a fit false arm (P11)',
+             'if fit_denials.is_empty() || !in_request_order.eq(fit_denials)',
+             ('if !in_request_order.eq(fit_denials)', 'if fit_denials.is_empty()')),
+        ):
+            self.check_rejected_replacements("bound-fit-condition", law, original, mutants)
 
     def test_the_commit_judge_spends_a_bounded_total_and_refuses_capacity_only_after_a_reclaim(self):
         shell = "bound-judge"
@@ -19437,18 +19548,14 @@ class ShellTests(unittest.TestCase):
              "if writes_bounds(op) {", ("if false {",)),
             ("a listed owner's block that reads as absent is unread, never an empty block a refusal could rest on (SHARD-v2 R59)",
              "Read::Row(None) if !listed => BlockRow::default(),", ("Read::Row(None) => BlockRow::default(),",)),
-            ("a bound refuses CapacityExceeded on a cleared prefix crossing or where the ledger refused after reclaim (SHARD-v2 R59, R65)",
-             "Judged::Refused(refused) => return Ok(Some(refused)),",
-             ("Judged::Refused(_) => break,", "Judged::Refused(_) => return Err(Unread::Refused(Refusal::EvidenceUnavailable)),")),
+            ("a selected bound refuses CapacityExceeded on its earliest refusable signed-prefix crossing (P11)",
+             "(denial.order, &group.key) < (other.order, &previous.key)",
+             ("(denial.order, &group.key) > (other.order, &previous.key)",)),
+            ("a selected bound refuses CapacityExceeded on its earliest refusable signed-prefix crossing (P11)",
+             "let exact = reclaims.close(view, &group.key, group.fresh).map_err(refusal)?;",
+             ("let exact = false;",)),
             ("a batch's refunds are judged before its spends, so a refund in the batch funds them (SHARD-v2 R59)",
              "spends.sort_by_key(|(_, delta)| *delta);", ("spends.sort_by_key(|(_, delta)| -*delta);",)),
-            ("a cleared debit within one owner's live block settles without a total guard or parent read (R85)",
-             "if peak <= i128::from(live) && let Some(block) = block && let Ok(net) = i64::try_from(net)",
-             ("if let Some(block) = block && let Ok(net) = i64::try_from(net)",)),
-            ("a cleared debit within one owner's live block settles without a total guard or parent read (R85)",
-             "state.settle_block(owner, block, after);\n                    return Ok(None);",
-             ("state.headroom(view, key)?;\n                    state.settle_block(owner, block, after);\n                    return Ok(None);",
-              "state.settle_block(owner, block, block);\n                    return Ok(None);")),
             ("a bound row the judge has not read re-plans the batch at the same view and refuses nothing (SHARD-v2 R59)",
              "if !predecessor.read_bound_rows(view, keys, folding)? {", ("if true {",)),
             ('a capacity refusal is recorded and answered as the one fit/full bit (SHARD-v2 R59, R45)',
@@ -19463,7 +19570,7 @@ class ShellTests(unittest.TestCase):
             ("a shard keeps an escrowed bound's block only where its key names that shard, never by placement (SHARD-v2 R59)",
              "if owns.shard_local(shard) {", ("if true {",)),
             ("a shard's own write is decided as a single shard's, so a bound row another shard holds is never staged there (SHARD-v2 R59)",
-             ".with_typed_places(typed_places).with_single_shard(self.shard);", (".with_typed_places(self.typed_places),",)),
+             ".with_typed_places(typed_places).with_single_shard(self.shard)", (".with_typed_places(typed_places)",)),
             ("a write whose spend moves a bound row elsewhere runs again as an Xact with the parent's owner (SHARD-v2 R59)",
              "*reply = self.transact_cross(ready, self.xact_parties(BTreeSet::from([owner]), BTreeSet::new())).await;",
              ("*reply = self.transact_cross(ready, BTreeSet::from([self.shard])).await;",)),
@@ -19478,54 +19585,26 @@ class ShellTests(unittest.TestCase):
              ("let settlements = request.owner_settlements().cloned().unwrap_or_default();",)),
             ("a recorded refusal of a total bound closes no share: a refused scoped erase closes nothing (SHARD-v2 R65)",
              "if !rtdb_tx::transact::recorded_total_bound_refusal(&receipt) => {", ("=> {",)),
-            ("each owner's settlement is judged against the clearance the request was admitted under, absent meaning the least (SHARD-v2 R64)",
-             "let clearance = request.reader_scope_token();\n        for (shard, settlement) in settlements {",
-             ("let clearance = None;\n        for (shard, settlement) in settlements {",)),
-            ("an owner's grant judges its settlement under the request's admitted clearance (SHARD-v2 R64)",
-             "crate::staging::judge_owner_settlement(state.head(), settlement, clearance)?;",
-             ("crate::staging::judge_owner_settlement(state.head(), settlement, None)?;",)),
-            ("an owner refuses a token no part it holds was staged under, and the absence of a token is the least clearance and never refused (SHARD-v2 R64)",
-             "Some(token) if staged.iter().any(|held| *held != Some(token)) => Err(Anomaly::from_code(crate::errors::READER_SCOPE_NOT_ADMITTED,",
-             ("Some(token) if staged.iter().all(|held| *held != Some(token)) => Err(Anomaly::from_code(crate::errors::READER_SCOPE_NOT_ADMITTED,",
-              "Some(_) if false => Err(Anomaly::from_code(crate::errors::READER_SCOPE_NOT_ADMITTED,",
-              "_ if staged.iter().any(|held| held.is_none()) => Err(Anomaly::from_code(crate::errors::READER_SCOPE_NOT_ADMITTED,")),
-            ("an owner's grant judges clearance before anything it installs (SHARD-v2 R64)",
-             "require_clearance(&settlement.staged_tokens, clearance)?;\n    if head.meta.staging_root()",
-             ("let _ = clearance;\n    if head.meta.staging_root()",)),
-            ("an owner's settlement carries the token of each part it holds, read from the authenticated parts (SHARD-v2 R64)",
-             "let staged_tokens = holding.parts.keys().filter_map(|address| tokens.get(address).copied()).collect();",
-             ("let staged_tokens = BTreeSet::new();", "let staged_tokens = holding.parts.keys().map(|_| None).collect();")),
+            ("each owner's settlement checks its own directory and erasures at its granted predecessor (P11, R37)",
+             "if head.meta.staging_root() != &settlement.edit.predecessor {", ("if false {",)),
+            ("each owner's settlement checks its own directory and erasures at its granted predecessor (P11, R37)",
+             "Some(unit) => Err(Anomaly::erased(unit.to_vec())),", ("Some(_) => Ok(()),",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
-    def test_the_writers_clearance_decides_whether_a_bound_refuses_or_owes_and_no_fit_bit_reaches_a_writer_it_is_above(self):
-        # SHARD-v2 R59 with R45, reworking 7308bb135b: clearance no longer gates before the fit; it picks the refusal or the debt.
+    def test_bound_disposition_and_debt_settlement_preserve_exact_arithmetic(self):
         shell = "bound-judge"
-        decides = "the writer's clearance decides what a spend past the reclaim does, never whether it is judged: refused for a writer cleared for the bound, owed as debt for one the bound is above (SHARD-v2 R59, R45)"
-        cleared = "an admitted submit is cleared for a bound only by membership in its declared opaque scope set (R64)"
+        disposition = "the exact positive operation debit carries its explicit disposition and only Write may owe debt (P11)"
         commits = "a spend owed as debt commits: its rows move as a reclaim's do (SHARD-v2 R59, R45)"
         no_bit = "no fit bit to an uncleared caller: a capacity refusal carries the fit/full bit only for a writer cleared for the bound (SHARD-v2 R59, R45)"
-        never = "an uncleared debit never refuses on fit: past the reclaim at one cut it commits, owing what free cannot cover as debt (SHARD-v2 R59, R45)"
+        debt = "the debt-permitted ledger branch settles and lapses headroom after the reclaim (P11, R59)"
         lapse = "a debt lapses every block's lease at its cut, so no refund's headroom is spent locally while the debt stands (SHARD-v2 R59, R45)"
         owed = "an owed spend takes what is free and owes the rest as debt, all spent at its block, so the account stays conserved (SHARD-v2 R59, R45)"
         bit = "the fit/full bit says whether the bound has room for any spend, nothing of the total (SHARD-v2 R59, R45)"
         for law, original, mutants in (
-            (decides, "if self.cleared { OnFull::Refuse } else { OnFull::Owe }",
-             ("if true { OnFull::Refuse } else { OnFull::Owe }", "if self.cleared { OnFull::Owe } else { OnFull::Refuse }")),
-            (decides, "parent.as_ref(), others.as_ref(), bound.on_full()) {", ("parent.as_ref(), others.as_ref(), OnFull::Refuse) {",)),
-            (decides, "self.cleared = view.view.bound_group_clears(key, token, rtdb_value::timestamp::Timestamp(view.time))?;",
-             ("self.cleared = true;",)),
-            ("each bound group uses its own scope values and the admitted token (R64)",
-             "self.cleared = view.view.bound_group_clears(key, token, rtdb_value::timestamp::Timestamp(view.time))?;",
-             ("self.cleared = view.view.bound_group_clears(key, token, rtdb_value::timestamp::Timestamp(i64::MIN))?;",
-              "self.cleared = view.view.bound_group_clears(key, rtdb_value::labels::ReaderScopeToken([0; 32]), rtdb_value::timestamp::Timestamp(view.time))?;")),
-            (cleared, "let Some(token) = token else { return Ok(false) };", ("let Some(token) = token else { return Ok(true) };",)),
-            ("the static scope set grants only opaque token membership (R64)",
-             "token.is_some_and(|token| self.cleared_reader_scopes.contains(&token))", ("token.is_some()", "true")),
-            ("a group clearance source is a declared Binary non-key column and exclusive with a static set (R64)",
-             "self.cleared_reader_scopes.is_empty() && !self.scope.contains(name) && !group_by.contains(name)",
-             ("self.cleared_reader_scopes.is_empty() && !self.scope.contains(name)",
-              "!self.scope.contains(name) && !group_by.contains(name)")),
+            (disposition, "self.authority != BoundAuthority::Write && entries.iter().any(|debit| debit.disposition == BoundDisposition::OweDebt)",
+             ("false",)),
+            (disposition, "                supplied.disposition\n", ("                BoundDisposition::OweDebt\n",)),
             ("a cleared group has positive presence and full token support (R64)",
              "self.presence > 0 && self.support == self.presence",
              ("self.support == self.presence", "self.support > 0", "self.presence > 0")),
@@ -19537,121 +19616,18 @@ class ShellTests(unittest.TestCase):
              ("let _ = coverage;",)),
             (commits, "| Judged::Owed { bound: lent, block, others: folded } => {", (" => {",)),
             (no_bit, "disclosure: cleared.then_some(CapacityDisclosure { table, index, scope, full, contributors, first_crossing, exact_bound }),", ("disclosure: Some(CapacityDisclosure { table, index, scope, full, contributors, first_crossing, exact_bound }),", "disclosure: (!cleared).then_some(CapacityDisclosure { table, index, scope, full, contributors, first_crossing, exact_bound }),")),
-            (never, "OnFull::Owe => {\n            parent.overdraw(owner, &mut block, add);",
-             ("OnFull::Owe => {\n            return Judged::Refused(refusal(&parent, &block, add));",)),
+            (debt, "if parent.overdraw(owner, &mut block, add).is_none() {",
+             ("if false {",)),
             (lapse, "block.lapse(i64::MIN);\n            others.values_mut().for_each(|other| other.lapse(i64::MIN));",
              ("let _ = &mut block;", "block.lapse(i64::MIN);\n            let _ = &mut others;")),
-            (owed, "self.debt = self.debt.saturating_add(add - taken);\n        self.credit(owner, add);",
-             ("self.debt = self.debt;\n        self.credit(owner, add);", "self.debt = self.debt.saturating_add(add - taken);\n        self.credit(owner, taken);")),
+            (owed, "candidate.debt = candidate.debt.checked_add(add - taken)?;",
+             ("candidate.debt = candidate.debt.checked_add(taken)?;",)),
+            (owed, "if !candidate.accounts()?.conserved() { return None; }",
+             ("",)),
             (bit, "pub const fn full(&self) -> bool { self.spent >= self.max }",
              ("pub const fn full(&self) -> bool { true }", "pub const fn full(&self) -> bool { self.spent + self.delta > self.max }")),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
-
-    def test_hosted_bound_clearance_uses_the_committed_summary_at_the_owner_cut(self):
-        shell = "bound-judge"
-        for law, original, mutants in (
-            ("hosted clearance reads one owner group entry at its covered cut (R85)",
-             "let entry = if summary_at_cut && reader.at_head { index.section(&section) } else { None }",
-             ("let entry = index.section(&section)",)),
-            ("hosted clearance reads one owner group entry at its covered cut (R85)",
-             "let support = entry.support(scope, rtdb_value::labels::ReaderScopeToken(*token), *at);",
-             ("let support = GroupSupport::default();",)),
-            ("the owner commit folds its signed edits into the Total clearance entry (R85)",
-             "section.apply(entry)?;", ("let _ = entry;",)),
-            ("the owner commit carries its exact admitted clearance view into the next snapshot (R85)",
-             "fold(&mut admitted, Some(mask))?;", ("let _ = &admitted;", "fold(&mut admitted, None)?;")),
-            ("the owner commit carries its exact admitted clearance view into the next snapshot (R85)",
-             "next.record_total_clearance(image, admitted);", ("next.record_total_clearance(image, None);",)),
-            ("an admitted clearance view can be reused only for its own mask capture (R85)",
-             "&& Arc::ptr_eq(&admitted.mask, erasures)", ("&& true",)),
-            ("the owner image is masked before judgement (R85)",
-             "for unit in erasures.closed_units() { next.close_unit(&unit)?; }", ("let _ = erasures;",)),
-            ("the owner image is masked before judgement (R85)",
-             "masks.erases(iid, Timestamp(version.system_from), version.version, version.ordinal)",
-             ("false",)),
-            ("the owner image is masked before judgement (R85)",
-             "(held.system_from, held.version, held.ordinal) == (version.time.0, version.version, version.ordinal)",
-             ("false",)),
-            ("recovery materializes only the live signed slices of the admitted cut (R85)",
-             "for entry in section.into_entries() {\n            if entry.at <= cut && snapshot.admits_index_version(entry.at, Timestamp(entry.time))",
-             ("for entry in section.into_entries() {\n            if true",
-              "for entry in section.into_entries() {\n            if entry.at <= cut")),
-            ("recovery materializes only the live signed slices of the admitted cut (R85)",
-             "&& !hidden(erased, &key.table, &entry.version)\n                && !rtdb_index::total::clearance_unit_closed(&entry, |unit| erased.closes(unit))?",
-             ("&& !hidden(erased, &key.table, &entry.version)",
-              "&& !rtdb_index::total::clearance_unit_closed(&entry, |unit| erased.closes(unit))?")),
-            ("recovery materializes only the live signed slices of the admitted cut (R85)",
-             "for entry in read.entries(&(Vec::new(), Vec::new()), rtdb_index::section::ScanDirection::Forward) {",
-             ("for entry in sections.iter().flat_map(Section::entries) {",)),
-            ("adoption adds both counts from every owner at the predecessor (R85)",
-             "held.support = held.support.checked_add(support.support).ok_or_else(overflow)?;",
-             ("held.support = support.support;",)),
-            ("a prior placement cannot supply clearance for a new owner cut (R85)",
-             "if held.placement == self.shard_placement().version() { &held.index }", ("if true { &held.index }",)),
-        ):
-            self.check_rejected_replacements(shell, law, original, mutants)
-        self.check_forbidden_replacements(
-            shell, "hosted clearance never walks signed postings (R85)",
-            "let support = entry.support(scope, rtdb_value::labels::ReaderScopeToken(*token), *at);",
-            ("let _ = section.entries();\n                let support = entry.support(scope, rtdb_value::labels::ReaderScopeToken(*token), *at);",),
-        )
-
-    def test_embedded_bound_clearance_reads_only_the_committed_group_summary(self):
-        shell = "bound-judge"
-        for law, original, mutants in (
-            ("embedded clearance judges one committed Total group entry (R85)",
-             "Ok(self.clearance.section(&key).is_some_and(|entry| entry.support(&group.scope, token, at).clears()))",
-             ("Ok(self.clearance.section(&key).is_some_and(|entry| entry.support(&[], token, at).clears()))",
-              "Ok(self.clearance.section(&key).is_some())")),
-            ("embedded clearance judges one committed Total group entry (R85)",
-             "let key = SectionKey { table: group.table.table_ref(), identity, generation: data.generation };",
-             ("let key = SectionKey { table: group.table.table_ref(), identity, generation: 0 };",)),
-            ("a Total clearance entry reads only presence and the asserted token's support (R85)",
-             "support: group.support.get(&token.0).map_or(0, |support| support.after(at)),",
-             ("support: group.presence.after(at),",)),
-            ("a Total clearance counter excludes an expiry at its deciding instant (R85)",
-             "if at >= self.max { return 0; }", ("if at > self.max { return 0; }",)),
-            ("embedded apply folds the selected projection's assertions and retractions (R85)",
-             "section.apply(entry).map_err(|_| Refusal::EvidenceUnavailable)?;",
-             ("let _ = entry;",)),
-            ("embedded apply folds the selected projection's assertions and retractions (R85)",
-             "if matches!(projection.kind, rtdb_index::projection::Kind::Ordered(rtdb_index::projection::Ordered::TotalClearance { .. }))\n                    && let Some(entries) = delta.remove(&key)",
-             ("if let Some(entries) = delta.remove(&key)",)),
-            ("embedded clearance reflects family unit closures before judgement (R85)",
-             "for unit in erased { clearance.close_unit(&unit.0)?; }", ("let _ = erased;",)),
-            ("embedded clearance reflects family unit closures before judgement (R85)",
-             "if self.clearance_erase_epoch == epoch {", ("if true {", "if self.clearance_erase_epoch != epoch {")),
-            ("the embedded judge consumes clearance reflected under the family epoch (R85)",
-             "PredecessorView::new(self, &reflected, &clearance, request, &erased, &family, visibility, binding_time)",
-             ("PredecessorView::new(self, &reflected, &self.state.clearance, request, &erased, &family, visibility, binding_time)",)),
-            ("the embedded judge consumes clearance reflected under the family epoch (R85)",
-             "self.state.reflected_clearance(&erased, family.erase_epoch())",
-             ("self.state.reflected_clearance(&erased, self.state.clearance_erase_epoch)",)),
-        ):
-            self.check_rejected_replacements(shell, law, original, mutants)
-        self.check_forbidden_replacements(
-            shell, "embedded clearance never walks signed postings (R85)",
-            "Ok(self.clearance.section(&key).is_some_and(|entry| entry.support(&group.scope, token, at).clears()))",
-            ("let _ = section.entries();\n        Ok(self.clearance.section(&key).is_some_and(|entry| entry.support(&group.scope, token, at).clears()))",),
-        )
-
-    def test_group_clearance_uses_only_the_rows_declared_column(self):
-        self.check_forbidden_replacements(
-            "bound-judge", "clearance cannot ask the typed row port to read a table (R85)",
-            "view.bound_group_clears(key, token, Timestamp(time))", ("view.bound_clearance_rows(&key.table)",),
-        )
-        self.check_rejected_replacements(
-            "bound-judge",
-            "group clearance comes only from the row's declared column, never from the requester or the bound key (R64)",
-            "if let FieldValue::Binary(bytes) = row.field(column) {",
-            (
-                "if let FieldValue::Binary(bytes) = FieldValue::Binary(&[0; 32]) {",
-                "if let FieldValue::Binary(bytes) = FieldValue::Binary(&scope) {",
-                "if let FieldValue::Binary(bytes) = row.field(columns.first().unwrap_or(&column)) {",
-                "if let FieldValue::Binary(bytes) = match row.field(column) { FieldValue::Null => FieldValue::Binary(&scope), value => value } {",
-            ),
-        )
 
     def test_a_system_xact_is_the_runtime_s_touches_only_the_escrow_tables_and_runs_the_client_s_path(self):
         shell = "system-xact"
@@ -19684,6 +19660,8 @@ class ShellTests(unittest.TestCase):
             ("a drop, or a define anew, ends every bound of the table's committed definition (SHARD-v2 R59)",
              "let next = if overlay.fresh.contains(table) { None } else { overlay.definition(table)? };",
              ("let next = overlay.definition(table)?;",)),
+            ("a table the batch drops or defines anew spends against every bound unlent, reading no row of its earlier generation (SHARD-v2 R59)",
+             "let before = if overlay.fresh.contains(table) {", ("let before = if false {",)),
             ("a table the batch drops or defines anew spends against every bound unlent, reading no row of its earlier generation (SHARD-v2 R59)",
              "let fresh = overlay.fresh.contains(table);\n        for total in totals.iter().filter", ("let fresh = false;\n        for total in totals.iter().filter",)),
             ("a fresh bound's parent is never lent and its blocks hold nothing (SHARD-v2 R59)",
@@ -19734,7 +19712,8 @@ class ShellTests(unittest.TestCase):
             (data, "bound: total.bound.as_ref().map(|bound| {", ("bound: None, /* rtdb_typed::model::TotalBound {",)),
             (data, "bound: bound.as_ref().map(|bound| proto::index_def::total::Bound {", ("bound: None, /* proto::index_def::total::Bound {",)),
             (recorded, "bound: bound.as_ref().map(|bound| proto::typed_index_def::total::Bound {", ("bound: None, /* proto::typed_index_def::total::Bound {",)),
-            (recorded, "bound: total.bound.map(|bound| {", ("bound: None, /* rtdb_typed::model::TotalBound {",)),
+            (recorded, "bound: total.bound.map(|bound| rtdb_typed::model::TotalBound::new(bound.sum, bound.max, bound.scope))",
+             ("bound: None", "bound: total.bound.map(|bound| rtdb_typed::model::TotalBound::new(bound.sum, 0, bound.scope))")),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -21707,6 +21686,9 @@ class ShellTests(unittest.TestCase):
              "return Ok(next.restore_digest() == Some(restore_digest(&fields)?));", "return Ok(next.restore_digest().is_some());"),
             ("log entry metadata must match the opened record",
              "Ok(next.commitment.is_none())", "Ok(true)"),
+            ("log entry metadata must match the opened record",
+             "Ok(next.time == sections_time(sections)? && next.commitment.is_none())",
+             "Ok(next.commitment.is_none())"),
             ("the read adapter releases only plaintext that agrees with the header",
              "|fields| payload.restore_digest(fields),", "|_| Ok([0; 32]),"),
             ("puncture names the unit at the frame's address",
@@ -24795,35 +24777,31 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "suspension", "the hosted writer orders the same transaction that the suspended wake can classify",
-            "let submit = transaction.bind(writer.db_log);",
-            ("let submit = transaction.bind(rtdb_value::coord::LogId::from_bytes([0; 32]));",),
+            "let mut submit = transaction.bind(writer.db_log);",
+            ("let mut submit = transaction.bind(rtdb_value::coord::LogId::from_bytes([0; 32]));",),
         )
 
-    def test_submit_reader_scope_is_admitted_bound_and_replayed(self):
+    def test_p11_preserves_row_visibility_and_refuses_retired_scope_assertions(self):
         for law, original, mutants in (
-            ('only the effective assertion right admits the submitted scope',
-             'asserted.filter(|_| rights.contains(Right::AssertReaderScope))',
-             ('asserted',)),
-            ('direct Submit decodes and passes the exact scope to admission',
-             'request.reader_scope_token.as_deref().map(typed_wire::reader_scope_token).transpose()?',
-             ('None',)),
-            ('Stage stamps the admitted token on the canonical part',
-             'stage_body(&target, body, wire_bytes)?.with_reader_scope_token(clearance)',
-             ('stage_body(&target, body, wire_bytes)?',)),
-            ('Publish admits its own assertion independently',
-             'let visibility = self.principal.decision_visibility(self.database.name(), asserted);',
-             ('let visibility = self.principal.decision_visibility(self.database.name(), None);',)),
-            ('a mismatching staged token reduces Publish to least clearance',
-             'if parts.into_iter().any(|part| part.reader_scope_token() != token) {\n                adapter.visibility = adapter.visibility.clone().with_reader_scope_token(None);',
-             ('if parts.into_iter().all(|part| part.reader_scope_token() != token) {\n                adapter.visibility = adapter.visibility.clone().with_reader_scope_token(None);',)),
+            ('bound disposition authority comes from the effective database write grant (P11)',
+             'let write = rights.contains(Right::Write);', ('let write = true;',)),
+            ('a state-bearing request checks retired fields before deserialization (P11)',
+             'check_request_fields::<M>(&frame).map_err(|status| invalid_request_status(status.message()))?;\n    M::decode(frame)', ('M::decode(frame)',)),
+            ('retired state-bearing fields are refused throughout the typed request (P11)',
+             'check(body, &SCHEMAS[nested], mode, remaining)?;', ('let _ = body;',)),
+            ("Publish uses the authenticated principal's current decision visibility (P11)",
+             'let visibility = self.principal.decision_visibility(self.database.name());',
+             ('let visibility = rtdb_value::labels::DecisionVisibility::unrestricted();',)),
             ('the embedded writer passes the admitted visibility into the serial judge',
              'GuardedWrite::adapter_admitted(principal, submit, visibility)',
              ('GuardedWrite::adapter(principal, submit)',)),
-            ('a decision retry binds the effective submit scope',
-             'fingerprint(submit).map(|digest| visibility.bind_submit_fingerprint(digest))',
-             ('fingerprint(submit)',)),
         ):
             self.check_rejected_replacements("submit-reader-scope", law, original, mutants)
+        for verb, tag in (("Submit", 16), ("Stage", 6), ("Publish", 5)):
+            self.check_rejected_replacements(
+                "submit-reader-scope", f"{verb} reserves the retired assertion number and name (P11)",
+                f'reserved {tag};\n  reserved "reader_scope_token";', ('',),
+            )
 
     def test_typed_decisions_refuse_unreadable_versions(self):
         for law, original, replacement in (
@@ -24837,8 +24815,8 @@ class ShellTests(unittest.TestCase):
              "self.visibility.get(table).map(String::as_str).or_else(|| self.view.view.label_column(table))",
              "self.visibility.get(table).map(String::as_str)"),
             ("a typed submit places the admitted principal scope on the writer decision",
-             "self.principal.decision_visibility(self.database.name(), order.reader_scope_token), turn, work, Some(progress), fences, order.custody_edep, self.descendant_reader.clone(), &self.cancellation",
-             "ReaderScope::Unrestricted.for_decision(), turn, work, Some(progress), fences, order.custody_edep, self.descendant_reader.clone(), &self.cancellation"),
+             "visibility.with_bound_authority(authority), turn, work, progress, fences, order.custody_edep, self.descendant_reader.clone(), &self.cancellation",
+             "ReaderScope::Unrestricted.for_decision(), turn, work, progress, fences, order.custody_edep, self.descendant_reader.clone(), &self.cancellation"),
         ):
             self.check_rejected_replacements("decisions-refuse", law, original, (replacement,))
 
@@ -27277,25 +27255,55 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_dedicated_turn_stock_order_and_checkpoint_controls(self):
+        for law, original, mutants in (
+            ("a dedicated grant charges its exact lease and existing live turns before recording the redemption (P11)",
+             "limits.require_stock(LiveCharge { lease_micros: grant.lease_micros }, reservations.reservation_charges(now, incarnation))",
+             ("limits.require_stock(LiveCharge { lease_micros: grant.lease_micros }, std::iter::empty())",
+              "limits.require_stock(LiveCharge { lease_micros: 1 }, reservations.reservation_charges(now, incarnation))")),
+            ("the dedicated stock charges the proposed and every live lease for the full admitted duration (P11)",
+             "stock.take(proposed.lease_micros)?;", ("",)),
+            ("the dedicated stock charges the proposed and every live lease for the full admitted duration (P11)",
+             "stock.take(held.lease_micros)?;", ("",)),
+            ("each stock independently refuses excess count or lease time",
+             "self.count.checked_sub(1)", ("self.count.checked_sub(0)",)),
+            ("each stock independently refuses excess count or lease time",
+             "self.lease_micros.checked_sub(lease_micros)", ("self.lease_micros.checked_sub(0)",)),
+            ("each stock independently refuses excess count or lease time",
+             "stock: ReservationStock::LeaseTime },", ("stock: ReservationStock::Count },",)),
+            ("a local ordering snapshot is kept when its book or redemptions are present even without placement",
+             "self.through_sequence == 0 && self.reservation_fence.is_none()", ("self.reservations.is_empty()",)),
+            ("a local ordering snapshot is kept when its book or redemptions are present even without placement",
+             "through_sequence: Some(self.through_sequence),", ("through_sequence: Some(0),",)),
+            ("a fresh single-log grant reads its own database policy after deciding replay",
+             "self.require_dedicated_turn()?;", ("",)),
+            ("a fresh single-log grant reads its own database policy after deciding replay",
+             "let limits = self.reservation_limits().await?", ("let limits = None",)),
+            ("only an earlier live turn of the one sequence defers a decision (SHARD-v2 R40, K1 point 3)",
+             "own_turn.is_none_or(|own| sequence < own)", ("own_turn.is_none_or(|own| sequence != own)",)),
+            ("a snapshot carries the live turns (SHARD-v2 R40)",
+             "turns: self.reservations.iter().map(|(&sequence, turn)| proto::ReservationEntry {",
+             ("turns: self.reservations.iter().take(0).map(|(&sequence, turn)| proto::ReservationEntry {",)),
+            ("a snapshot restores the live turns into the reservation journal (SHARD-v2 R40)",
+             "            reservations: Arc::new(reservations),", ("            reservations: Arc::new(BTreeMap::new()),",)),
+            ("checkpointed live redemptions restore their full charge and elapsed turns spend no stock",
+             "turn.lease_micros = Some(receipt.lease_micros);", ("",)),
+            ("checkpointed live redemptions restore their full charge and elapsed turns spend no stock",
+             "&& turn.lapse > now.0).map(move |(_, turn)| LiveCharge", (").map(move |(_, turn)| LiveCharge",)),
+            ("a redeemed conflict keeps its first grant even after the turn ends and the checkpoint reopens",
+             "for entry in snapshot.redemptions", ("for entry in Vec::<proto::DedicatedTurnRedemption>::new()",)),
+            ("the reservation authority's verbs name no instant but the requester's own deadline: the book judges its own time (SHARD-v2 R40)",
+             "async fn reserve(&self, conflict: AfterConflict, deadline: Timestamp) -> Result<Grant>;",
+             ("async fn reserve(&self, conflict: AfterConflict, now: Timestamp, deadline: Timestamp) -> Result<Grant>;",)),
+            ("a requester's deadline is the book's, which only shortens the turn (SHARD-v2 R40)",
+             "state.book.reserve(self.database, self.incarnation, conflict, now, deadline, limits)",
+             ("state.book.reserve(self.database, self.incarnation, conflict, deadline, deadline, limits)",)),
+        ):
+            self.check_rejected_replacements("reservation-order", law, original, mutants)
+
     def test_hosted_reservation_evidence_comes_from_the_deciding_conflict(self):
         shell = "reservation-order"
         for law, original, replacement in (
-            ("a first grant charges both stocks for its exact lease before the redemption record is built",
-             "placement.reservation_charges(now, incarnation))", "std::iter::empty())"),
-            ("every live lease and the new lease spend absolute tier stock and only matching holders spend holder stock",
-             "tier.take(held.lease_micros, ReservationLimit::Tier)?;", ""),
-            ("every live lease and the new lease spend absolute tier stock and only matching holders spend holder stock",
-             "holder.take(proposed.lease_micros, ReservationLimit::HolderLabel)?;", ""),
-            ("every live lease and the new lease spend absolute tier stock and only matching holders spend holder stock",
-             "held.principal == proposed.principal && held.class == proposed.class", "held.principal == proposed.principal"),
-            ("each stock independently refuses excess count or lease time",
-             "self.count.checked_sub(1)", "self.count.checked_sub(0)"),
-            ("each stock independently refuses excess count or lease time",
-             "self.lease_micros.checked_sub(lease_micros)", "self.lease_micros.checked_sub(0)"),
-            ("each stock independently refuses excess count or lease time",
-             "stock: ReservationStock::LeaseTime, limit },", "stock: ReservationStock::Count, limit },"),
-            ("every live lease and the new lease spend absolute tier stock and only matching holders spend holder stock",
-             "holder.take(held.lease_micros, ReservationLimit::HolderLabel)?;", "holder.take(held.lease_micros, ReservationLimit::Tier)?;"),
             ("checkpointed live redemptions restore their full charge and elapsed turns spend no stock",
              "turn.lease_micros = Some(receipt.lease_micros);", ""),
             ("checkpointed live redemptions restore their full charge and elapsed turns spend no stock",
@@ -27335,8 +27343,6 @@ class ShellTests(unittest.TestCase):
              "RedemptionState::Replay(receipt) => return Ok(receipt.grant(basis.database_id())),", "RedemptionState::Replay(_) => {}"),
             ("a single-log redemption is judged by the one rule home shares: the same attempt of the same caller replays its original grant and any other caller is refused (SHARD-v2 R40)",
              "RedemptionState::Refused => return Err(Anomaly::from_code(", "RedemptionState::Refused => return Ok(receipt.grant(basis.database_id())), RedemptionState::Fresh => return Err(Anomaly::from_code("),
-            ("a local ordering snapshot is kept when its book or redemptions are present even without placement",
-             "&& self.reservation_redemptions.is_empty()", ""),
             ("a ticket must carry the authority issued lapse",
              "&& turn.lapse == ticket.lapse", ""),
             ("the deciding frame supplies only the exact failed guard of its submission",
@@ -27344,16 +27350,16 @@ class ShellTests(unittest.TestCase):
             ("the deciding frame supplies only the exact failed guard of its submission",
              "Decision::Answer(Receipt { reservation_guard, ..receipt })", "Decision::Answer(receipt)"),
             ("Publish redeems the assembled conflict through the same path as Submit",
-             "let reserve_on_conflict = request.reserve_on_conflict.as_ref().map(|offer| ConflictReservation::decode(offer, Verb::Publish)).transpose()?;", "let reserve_on_conflict = None;"),
+             "let reserve_dedicated_turn_before = request.reserve_dedicated_turn_before_micros.map(Timestamp);", "let reserve_dedicated_turn_before = None;"),
             ("Publish redeems the assembled conflict through the same path as Submit",
-             "self.add_conflict_reservation(writer.epoch.0, principal, &retry_key, &receipt, within, reserve_on_conflict, &mut result).await", "Ok::<(), Reason>(())"),
+             "self.add_conflict_reservation(writer.epoch.0, principal, &retry_key, &receipt, within, reserve_dedicated_turn_before, &mut result).await", "Ok::<(), Reason>(())"),
             ("Submit redeems its deciding conflict through the common hosted path",
-             "self.add_conflict_reservation(epoch, principal, &retry_key, &receipt, within, reserve_on_conflict, &mut reply).await?;", ""),
+             "self.add_conflict_reservation(epoch, principal, &retry_key, &receipt, within, reserve_dedicated_turn_before, &mut reply).await?;", ""),
             ("the hosted conflict returns a ticket only from a durable redemption",
-             "let reservation = attachment.redeem_adapter_conflict(epoch, evidence, offer.requirement, deadline, &self.cancellation)",
-             "let reservation = arbitrary_grant(epoch, evidence, offer.requirement, deadline, &self.cancellation)"),
+             "let turn = attachment.redeem_adapter_conflict(epoch, evidence, deadline, &self.cancellation)",
+             "let turn = arbitrary_grant(epoch, evidence, deadline, &self.cancellation)"),
             ("the hosted conflict returns a ticket only from a durable redemption",
-             "lease_micros: reservation.lease_micros,", "lease_micros: 0,"),
+             "lease_micros: turn.lease_micros,", "lease_micros: 0,"),
             ("hosted conflict evidence comes only from the actual unrecorded refusal and its deciding guard",
              "receipt.reservation_guard.as_ref()?", "return None;"),
             ("hosted conflict evidence comes only from the actual unrecorded refusal and its deciding guard",
@@ -27371,7 +27377,7 @@ class ShellTests(unittest.TestCase):
             ("a redeemed conflict keeps its first grant even after the turn ends and the checkpoint reopens",
              "if let Some(granted) = self.reservation_redemptions.get(&conflict)", "if let Some(granted) = None::<&ReservationRedemption>"),
             ("a redeemed conflict keeps its first grant even after the turn ends and the checkpoint reopens",
-             "for entry in snapshot.reservation_redemptions", "for entry in Vec::<proto::ReservationRedemptionEntry>::new()"),
+             "for entry in snapshot.redemptions", "for entry in Vec::<proto::DedicatedTurnRedemption>::new()"),
             ("the redemption rule replays the recorded caller's original grant, refuses any other caller and is fresh only for an identity never redeemed (SHARD-v2 R40)", "if receipt.principal == Some(principal) =>", "if true =>"),
             ("the redemption rule replays the recorded caller's original grant, refuses any other caller and is fresh only for an identity never redeemed (SHARD-v2 R40)", "Some(_) => RedemptionState::Refused,", "Some(_) => RedemptionState::Fresh,"),
             ("the redemption rule replays the recorded caller's original grant, refuses any other caller and is fresh only for an identity never redeemed (SHARD-v2 R40)", "None => RedemptionState::Fresh,", "None => RedemptionState::Refused,"),
@@ -27399,6 +27405,8 @@ class ShellTests(unittest.TestCase):
              ("lease_micros: turn.lapse.0.abs_diff(now.0),",)),
             ("a resumed home charges each restored turn the lease its grant was charged, which a Redeemed record carries (SHARD-v2 R40)",
              "reservations.leases.insert(sequence, lease);", ("drop((sequence, lease));",)),
+            ("a Shared Home refuses a dedicated request before reading its book (P11)",
+             ".filter(|policy| !policy.is_shared())", ("",)),
             ("a redemption's replay is answered before the live policy is read, and spends nothing (SHARD-v2 R40)",
              "if let Some(id) = redeeming && let Some(replayed) = self.redemption_replay(id, conflict_incarnation, caller)? {",
              ("if let Some(id) = redeeming && let Some(replayed) = None::<Grant>.filter(|_| id.attempt == caller) {",)),
@@ -27468,18 +27476,18 @@ class ShellTests(unittest.TestCase):
              "self.rest.2.fence(marker, cap, cap_time, issued_floor);",
              ("self.rest.2.fence(marker, cap, cap_time, 0);", "")),
             ("the reservation book resumes above its supplied issued floor and installs the restore fence (SHARD-v2 R40, R60 §3 and V9′)",
-             "book.resume_above(issued_floor);", ("book.resume_above(0);",)),
+             "book.resume_above(issued_floor.max(self.through_sequence));", ("book.resume_above(0);",)),
             ("replay folds a base Reservation only beyond the installed checkpoint (seam decision 4)",
              "self.transactions.fold_control(|meta| meta.fold_reservation(record))?;",
              ("let _ = record;",)),
             ("acknowledged Reservation records advance the base journal (seam decision 4)",
              "Record::Reservation(record) => Some(Anchor::Reservation(record.clone())),",
              ("Record::Reservation(_) => None,",)),
-            ("the shared operation family keeps base Reservation at tag 59 (seam decision 16)",
-             '#[prost(message, tag = "59")]', ('#[prost(message, tag = "61")]',)),
+            ("the old outer Reservation tag 59 refuses before decoding (P11)",
+             "if tag == 59 {", ("if tag == 61 {",)),
             ("the base checkpoint refuses the old placed layout even at version zero (seam decision 17 Q1)",
-             "snapshot.version != Some(0) || snapshot.encode_to_vec() != bytes",
-             ("snapshot.version != Some(0)",)),
+             "snapshots.section(\"rtdb.fold.ShardPlacementSnapshot\")",
+             ("snapshots.section(\"rtdb.fold.ReservationEntry\")",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -27537,6 +27545,25 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_shared_admission_refuses_dedicated_turn_requests_before_ordering(self):
+        shell = "reservation-order"
+        for verb in ("Submit", "Publish"):
+            self.check_rejected_replacements(
+                shell, f"{verb} requires dedicated authority for either a ticket or a grant request before ordering (P11)",
+                "if turn.attempt.is_some() || reserve_dedicated_turn_before.is_some() {",
+                ("if turn.attempt.is_some() {", "if reserve_dedicated_turn_before.is_some() {"),
+            )
+        self.check_rejected_replacements(
+            shell, "a dedicated turn admission checks the current writer epoch (P11)",
+            "let result = db.write_view().require_adapter_epoch(epoch).and_then(|()| db.require_dedicated_turn());",
+            ("let result = db.require_dedicated_turn();",),
+        )
+        self.check_rejected_replacements(
+            shell, "only mounted dedicated ordering admits a turn offer (P11)",
+            "if matches!(self.options.reservation_policy, crate::ReservationPolicy::Fixed(Some(_))) {",
+            ("if true {",),
+        )
+
     def test_a_ticket_redeems_once_at_home_and_a_staged_publish_takes_its_turn(self):
         shell = "reservation-order"
         for law, original, mutants in (
@@ -27546,7 +27573,7 @@ class ShellTests(unittest.TestCase):
             ("a deciding conflict is consumed under home's lock before anything is recorded, so a ticket redeems once across concurrent requests and failover (SHARD-v2 R40, V9′)",
              "if !state.reservations.redeeming.insert(id) {\n                            return Err(already_redeemed());", ("if !state.reservations.redeeming.insert(id) {\n                            {}",)),
             ("a redemption is judged by the one rule the single-log writer shares: the same attempt of the same caller replays its original grant, live, settled or lapsed, and any other caller is refused, before any limit or lease (SHARD-v2 R40)",
-             "match state.meta.shard_placement().redemption_state(id, caller) {", ("match RedemptionState::Fresh {",)),
+             "match state.meta.reservation_register().redemption_state(id, caller) {", ("match RedemptionState::Fresh {",)),
             ("a redemption is judged by the one rule the single-log writer shares: the same attempt of the same caller replays its original grant, live, settled or lapsed, and any other caller is refused, before any limit or lease (SHARD-v2 R40)",
              "RedemptionState::Replay(receipt) => Ok(Some(receipt.grant(cut.basis.database_id()))),", ("RedemptionState::Replay(_) => Ok(None),",)),
             ("a redemption is judged by the one rule the single-log writer shares: the same attempt of the same caller replays its original grant, live, settled or lapsed, and any other caller is refused, before any limit or lease (SHARD-v2 R40)",
@@ -27565,8 +27592,8 @@ class ShellTests(unittest.TestCase):
             ("a redemption holds the one guard its deciding attempt conflicted on (SHARD-v2 R40)",
              "held.len() != 1 =>", ("held.is_empty() =>",)),
             ("home's turn authority redeems a deciding conflict at home's durable journal (SHARD-v2 R40)",
-             "self.home.redeem_conflict(conflict, requirement, (self.clock)(), deadline).await",
-             ("self.home.reserve(conflict, requirement, (self.clock)(), deadline).await",)),
+             "self.home.redeem_conflict(conflict, (self.clock)(), deadline).await",
+             ("self.home.reserve(conflict, (self.clock)(), deadline).await",)),
             ("a remote redemption carries the deciding identity to home, additive on the reserve verb (SHARD-v2 R40)",
              "attempt: conflict.deciding().map(|id| id.attempt.to_vec()),", ("attempt: None,",)),
             ("a remote redemption carries the deciding identity to home, additive on the reserve verb (SHARD-v2 R40)",
@@ -27577,16 +27604,16 @@ class ShellTests(unittest.TestCase):
             ("home redeems the identity a remote reserve names, and refuses half of it (SHARD-v2 R40)",
              "_ => return Err(malformed(\"a redemption names its predecessor and its attempt together\")),",
              ("_ => {}",)),
-            ("a hosted Publish orders under exactly its decoded ticket and opaque standing (SHARD-v2 R40)",
-             "reservation_turn(request.reservation_ticket.as_ref(), &request.standing)",
-             ("reservation_turn(request.reservation_ticket.as_ref(), &[])", "reservation_turn(None, &request.standing)")),
-            ("a hosted Publish orders under exactly its decoded ticket and opaque standing (SHARD-v2 R40)",
-             "visibility, seal, turn, request.custody_edep, self.descendant_reader.clone(), &self.cancellation,", ("visibility, seal, Default::default(), request.custody_edep, self.descendant_reader.clone(), &self.cancellation,",)),
+            ("a hosted Publish orders under exactly its decoded dedicated ticket (SHARD-v2 R40)",
+             "dedicated_turn(request.dedicated_turn.as_ref())",
+             ("dedicated_turn(None)",)),
+            ("a hosted Publish orders under exactly its decoded dedicated ticket (SHARD-v2 R40)",
+             "visibility, seal, turn, custody_edep, self.descendant_reader.clone(), &self.cancellation,", ("visibility, seal, Default::default(), custody_edep, self.descendant_reader.clone(), &self.cancellation,",)),
             ("the database adapter passes a Publish's turn to the writer (SHARD-v2 R40)",
              "publish_publication_with_edep(admission, id, manifest, terminal.cloned(), within, visibility, seal, turn, custody_edep, descendant_reader)",
              ("publish_publication_with_edep(admission, id, manifest, terminal.cloned(), within, visibility, seal, Default::default(), custody_edep, descendant_reader)",)),
             ("the writer queues a Publish with its turn and orders it again after a deferral (SHARD-v2 R40)",
-             "turn: turn.clone(), custody_edep, adoption: probes.evidence(), reply,", ("turn: Default::default(), custody_edep, adoption: probes.evidence(), reply,",)),
+             "turn: turn.clone(), custody_edep: custody_edep, adoption: probes.evidence(), reply,", ("turn: Default::default(), custody_edep: custody_edep, adoption: probes.evidence(), reply,",)),
             ("the writer queues a Publish with its turn and orders it again after a deferral (SHARD-v2 R40)",
              "Err(error) if error.code == rtdb_tx::errors::RESERVATION_DEFERRED => {\n                    let Some(until) = error.context.get(\"until-micros\").and_then(|until| until.as_i64()) else {\n                        return Err(error);\n                    };\n                    let micros = until.saturating_sub(self.wall.now().as_micros()).max(1_000) as u64;\n                    tokio::select! {\n                        result = applied.local_changed() => result?,\n                        () = self.monotonic.sleep(std::time::Duration::from_micros(micros)) => {}\n                    }\n                }\n                Ok((receipt, exact)) => match probes.after_refusal(&receipt).await? {",
              ("Ok((receipt, exact)) => match probes.after_refusal(&receipt).await? {",)),
@@ -27599,20 +27626,6 @@ class ShellTests(unittest.TestCase):
              "visibility, expiry, turn, custody_edep, adoption,", ("visibility, expiry, turn: Default::default(), custody_edep, adoption,",)),
             ("the assembled publication decision carries its turn to whichever owner or coordinator decides it (SHARD-v2 R40)",
              "let request = request.with_turn(turn);", ("let _ = turn;",)),
-        ):
-            self.check_rejected_replacements(shell, law, original, mutants)
-
-    def test_a_split_groups_clearance_is_read_at_every_owner_at_one_predecessor(self):
-        shell = "bound-judge"
-        for law, original, mutants in (
-            ("a bound group's clearance counts reach every owner at their common predecessor (SHARD-v2 R64, R85)",
-             "ReadKey::Range { table, .. } | ReadKey::Seek { table, .. } | ReadKey::Count { table, .. } if placed(table) => every.iter().copied().collect(),",
-             ("ReadKey::Range { table, .. } | ReadKey::Seek { table, .. } | ReadKey::Count { table, .. } if placed(table) => vec![own],",
-              "ReadKey::Range { table, .. } | ReadKey::Count { table, .. } if placed(table) => every.iter().copied().collect(),")),
-            ("a single shard's decision reads each owner's clearance counts through its grant's peers (SHARD-v2 R64, R85)",
-             "let peers = peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, memory, BTreeSet::from([self.shard]));",
-             ("let peers = None;",
-              "let peers = peer_context(None, &self.port, self.shard, grant.version, memory, BTreeSet::from([self.shard]));")),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -27968,65 +27981,13 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
 
-    def test_shard_total_clearance_transfer_mutants(self):
-        shell = "shard-total-clearance-transfer"
-        for law, original, replacements in (
-            ("a split hands every moved contribution exactly once and keeps every held section on both sides (R85)",
-             "section.remove(&slice)?;\n                    given.insert(slice, contribution)?;",
-             ("given.insert(slice, contribution)?;",)),
-            ("a split hands every moved contribution exactly once and keeps every held section on both sides (R85)",
-             ".filter(|slice| moved(&key, slice.version.iid))", (".filter(|slice| !moved(&key, slice.version.iid))",)),
-            ("a receiver never claims a section it did not hold unless it held no entity (R85)",
-             "if !fresh && !self.sections.contains_key(key) { continue; }", ("if false { continue; }", "if !fresh { continue; }")),
-            ("a carried slice is counted once with its unit attachments (R85)",
-             "if self.slices.contains_key(&key) { return Ok(()); }", ("",)),
-            ("a reader never judges an owner image with a reception owed (R85)",
-             "if held.placement == self.shard_placement().version() && held.receiving.is_empty() { &held.index }",
-             ("if held.placement == self.shard_placement().version() { &held.index }",)),
-            ("a receiving Place leaves the owner image owed until its carry (R85)",
-             "if receives {\n            held.receiving.insert(place, fresh);", ("if false {\n            held.receiving.insert(place, fresh);",)),
-            ("an image unavailable before the Place hands nothing unless its owner held no cell (R85)",
-             "            if !fresh {\n                if receives {", ("            if false {\n                if receives {",)),
-            ("a reception installs the moved contributions the receiver owns and only then answers again (R85)",
-             "held.index.absorb(&received, fresh)?;", ("held.index.absorb(given, fresh)?;", "held.index.absorb(&received, true)?;")),
-            ("a commit maintains the owner image across an owed reception (R85)",
-             "let mut image = next.maintained_total_clearance().clone();", ("let mut image = next.total_clearance().clone();",)),
-            ("every owner re-seats its clearance image at each Place it folds (R85)",
-             "self.pipeline.durable_mut().fold_place(place, global.version.0, self.shard)?;", ("",)),
-            ("a receiver installs the giver's handed contributions before its Adopted (R85)",
-             "self.receive_total_clearance(giver, place)?;", ("",)),
-            ("a Place hands exactly the entities whose row cell the owner no longer holds (R85)",
-             "!owns.cell(cell)", ("owns.cell(cell)",)),
-            ("a receiver installs only the handed entities whose row cell it now holds (R85)",
-             "meta.receive_total_clearance(place.0, given, |key, iid| owns.cell(entity_cell(head.snapshot(), key, iid)))?",
-             ("meta.receive_total_clearance(place.0, given, |_, _| true)?",)),
-            ("an entry of a table placed at Home stays with home (R85)",
-             "if snapshot.placement(&key.table).is_home() { RowCell::Home }", ("if false { RowCell::Home }",)),
-            ("an owner's clearance image is installed from its root before its tail replays (R85)",
-             "let head = rtdb_tx::typed::derive::TypedProjections.restore_owner_total_clearance(&head, self.factory.buffers(), &self.memory, shard).await?;",
-             ("",)),
-            ("clearance-only adoptions require publishing the receiver's signed sections (R85)",
-             "|| floors || clearance || edep)", ("|| floors || edep)",)),
-            ("the split lists the receiver checkpoint for its carries before recording Adopted (R85)",
-             "self.flush_shard(receiver).await?;\n            self.publish().await?;", ("self.flush_shard(receiver).await?;",)),
-            ("a replay completes an uncheckpointed reception before replaying later frames (R85)",
-             "self.restore_received_clearance(Version(*place)).await?;", ("",)),
-            ("a live merge installs the composed signed clearance before publishing its adopted state (R85)",
-             "let composed = rtdb_tx::typed::derive::TypedProjections.restore_adopted_total_clearance(", ("let composed = unchanged(",)),
-            ("a seated receiver restores clearance from its root before adoption or participant replay (R85)",
-             "head, &factory.buffers, &factory.memory, shard,", ("head, &factory.buffers, &factory.memory, ShardId::HOME,",)),
-            ("a followed participant installs the checkpoint clearance before folding any of its suffix (R85)",
-             "let head = rtdb_tx::typed::derive::TypedProjections.restore_owner_total_clearance(&head, buffers, memory, shard).await?;", ("",)),
-            ("a reopened clearance image reads signed sections and keeps only its owner's cells (R85)",
-             "!owns.cell(cell)", ("owns.cell(cell)",)),
-            ("a reopened clearance image reads signed sections and keeps only its owner's cells (R85)",
-             ").await?;\n            image.install(key, section);", (").await?;",)),
-            ("a receiver without the live carry rebuilds from signed sections before publishing the adoption (R85)",
-             "let clearance = receiver.restore_received_clearance(handoff.place).await?;", ("let clearance = false;",)),
-            ("home replay restores clearance from the merge and adopted tail before continuing (R85)",
-             "self.transactions.head(), &self.buffers, self.transactions.memory(), ShardId::HOME, place,", ("self.transactions.head(), &self.buffers, self.transactions.memory(), from, place,",)),
-        ):
-            self.check_rejected_replacements(shell, law, original, replacements)
+    def test_retired_clearance_is_not_part_of_the_handoff(self):
+        self.check_forbidden_replacements(
+            "shard-total-clearance-transfer",
+            "P11 does not reconstruct or transfer retired Total clearance during adoption or replay",
+            "let carried = receiver.carry_kept_totals(giver_head, handoff.place, &handoff.places)?;",
+            ("receiver.restore_received_clearance(handoff.place).await?;",),
+        )
 
     def test_shard_generation_floor_mutants(self):
         shell = "shard-generation-floor"
@@ -28762,6 +28723,7 @@ class ShellTests(unittest.TestCase):
 
     def test_r87_escrow_folds_before_split_place(self):
         fold = "    giver.fold_own_headroom().await?;\n"
+        check = "    giver.require_escrow_place(places).await?;\n"
         place = (
             "    let Bound { through, .. } = arm.place(epoch, seat).await?;\n"
             "    giver.catch_up().await?;\n"
@@ -28769,11 +28731,12 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             "escrow-fold-split-before-place",
             "the giver folds before either split Place and then applies the Place (R87 §2.7.3, R59 MOVED)",
-            fold + place, (place + fold, place),
+            fold + check + place, (place + fold + check, check + place, fold + place),
         )
 
     def test_r87_remote_escrow_folds_before_seating_place(self):
         fold = "    giving.fold_own_headroom().await?;\n"
+        check = "    giving.require_escrow_place(&places).await?;\n"
         place = (
             "    if let Some(seating) = seating {\n"
             "        seating.record(receiver, named, seat, epoch).await?;\n"
@@ -28783,7 +28746,7 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             "escrow-fold-split-before-place",
             "a remote split only folds after checking for a repeated Place and before a new seating Place (R87 §2.7.3)",
-            fold + place, (place + fold, place),
+            fold + check + place, (place + fold + check, check + place, fold + place),
         )
 
     def test_r94_global_expectations(self):

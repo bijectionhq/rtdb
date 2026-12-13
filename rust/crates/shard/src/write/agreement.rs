@@ -38,8 +38,7 @@ pub(crate) fn prepare_continuing_entry(
                 Some(time) => time,
                 None => match &entry.record {
                     Record::Shard(operation) => shard_header_time(operation, coordinates.stream),
-                    Record::Reservation(_) => PlacedTime::Untimed,
-                    Record::Beacon => placed_time(sections_time(&entry.sections)?)?,
+                    Record::Beacon | Record::Reservation(_) => placed_time(sections_time(&entry.sections)?)?,
                 },
             },
             control: control_of(&entry.record),
@@ -198,7 +197,7 @@ fn decode_placed_body(bytes: &[u8], next: &PlacedFrameHeader, at: Lsn) -> Result
         _ => {}
     }
     Ok(match record {
-        Record::Reservation(record) => OpenedBody::Reservation(record),
+        Record::Reservation(record) => OpenedBody::Reservation(record, sections),
         Record::Shard(operation) => OpenedBody::Shard(operation),
         Record::Beacon => OpenedBody::Sections(sections),
     })
@@ -267,7 +266,7 @@ impl FrameAgreement for PlacedAgreement {
                     && next.commitment == Some(PlacedCommitment::Restore(payload.restore_digest(&fields)?)),
                 None => next.time == placed_time(sections_time(sections)?)? && next.commitment.is_none(),
             },
-            OpenedBody::Reservation(_) => next.time == PlacedTime::Untimed && next.commitment.is_none(),
+            OpenedBody::Reservation(_, sections) => next.time == placed_time(sections_time(sections)?)? && next.commitment.is_none(),
             OpenedBody::Shard(operation) => agrees_with_shard_header(operation, &next, at),
             _ => false,
         };

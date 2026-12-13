@@ -1,19 +1,16 @@
 //! Passive ordering of one-attempt reservations over typed guard footprints.
 //!
 //! The ordering owner holds the [`Book`]: the embedded database holds its own, and a database of shards holds one at home,
-//! whose sequence is home's authority across every owner (SHARD-v2 R40). A submission's attempt and standing travel
-//! together in an owned [`Turn`] to the authority that decides it.
+//! whose sequence is home's authority across every owner (SHARD-v2 R40). The optional ticket travels to that authority.
 
 use std::{collections::{BTreeMap, BTreeSet}, num::{NonZeroU32, NonZeroU64}};
 
 use bincode::Options;
 use rtdb_index::{footprint::{Effect, Use}, section::{IndexDelta, Sign}, witness::{DerivedFootprint, PlaceCensusRangePremise}};
 use serde::{Deserialize, Serialize};
-use rtdb_value::{error::{ReservationLimit, ReservationStock, ReservationStockExhaustion}, hash::Digest, id::TableRef, index_key::{KeyRange, prefix_range}, timestamp::Timestamp};
+use rtdb_value::{error::{ReservationStock, ReservationStockExhaustion}, hash::Digest, id::TableRef, index_key::{KeyRange, prefix_range}, timestamp::Timestamp};
 
 use crate::{filter::Predicate, model::TableName, submit::TableChanges, summary_witness::SummaryWitness};
-
-pub use rtdb_value::reservation::{InvalidDescriptor, Requirement, Standing};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Limits {
@@ -29,41 +26,49 @@ pub struct StockLimit {
     pub lease_micros: NonZeroU64,
 }
 
-/// Policy supplied by the deployment for one ordering authority.
-/// Holder stock is keyed by the authenticated principal and its opaque class.
-/// Tier stock is shared by every live turn of this authority.
+/// Absolute issuance limits fixed at birth for one dedicated database.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ChargingLimits {
     pub attempt_lease_micros: NonZeroU64,
-    pub holder: StockLimit,
-    pub tier: StockLimit,
+    pub stock: StockLimit,
+}
+
+/// The authenticated ordering contract fixed at database birth.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DatabaseOrdering {
+    #[default]
+    Shared,
+    DedicatedFifo(ChargingLimits),
+}
+
+impl DatabaseOrdering {
+    pub fn dedicated(self) -> Option<ChargingLimits> {
+        match self {
+            Self::Shared => None,
+            Self::DedicatedFifo(limits) => Some(limits),
+        }
+    }
 }
 
 /// One live turn's stock charge.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct LiveCharge {
-    pub principal: Digest,
-    pub class: Digest,
     pub lease_micros: u64,
 }
 
 impl ChargingLimits {
     pub fn turn_limits(self) -> Limits {
-        Limits { outstanding: self.tier.count, attempt_lease_micros: self.attempt_lease_micros }
+        Limits { outstanding: self.stock.count, attempt_lease_micros: self.attempt_lease_micros }
     }
 
-    /// Admits the new charge against both stocks at the same ordered cut.
+    /// Admits the new charge against the database limits at the same ordered cut.
     pub fn require_stock(self, proposed: LiveCharge, live: impl IntoIterator<Item = LiveCharge>) -> Result<(), Refusal> {
-        let mut holder = StockLeft::from(self.holder);
-        let mut tier = StockLeft::from(self.tier);
-        holder.take(proposed.lease_micros, ReservationLimit::HolderLabel)?;
-        tier.take(proposed.lease_micros, ReservationLimit::Tier)?;
+        let mut stock = StockLeft::from(self.stock);
+        stock.take(proposed.lease_micros)?;
         for held in live {
-            tier.take(held.lease_micros, ReservationLimit::Tier)?;
-            if held.principal == proposed.principal && held.class == proposed.class {
-                holder.take(held.lease_micros, ReservationLimit::HolderLabel)?;
-            }
+            stock.take(held.lease_micros)?;
         }
         Ok(())
     }
@@ -81,12 +86,12 @@ impl From<StockLimit> for StockLeft {
 }
 
 impl StockLeft {
-    fn take(&mut self, lease_micros: u64, limit: ReservationLimit) -> Result<(), Refusal> {
+    fn take(&mut self, lease_micros: u64) -> Result<(), Refusal> {
         self.count = self.count.checked_sub(1).ok_or(Refusal::StockExhausted(
-            ReservationStockExhaustion { stock: ReservationStock::Count, limit },
+            ReservationStockExhaustion { stock: ReservationStock::Count },
         ))?;
         self.lease_micros = self.lease_micros.checked_sub(lease_micros).ok_or(Refusal::StockExhausted(
-            ReservationStockExhaustion { stock: ReservationStock::LeaseTime, limit },
+            ReservationStockExhaustion { stock: ReservationStock::LeaseTime },
         ))?;
         Ok(())
     }
@@ -407,28 +412,24 @@ impl Check {
 #[derive(Default)]
 pub struct Order<'a> {
     pub attempt: Option<&'a Ticket>,
-    pub standing: Standing,
 }
 
-/// An owned [`Order`]: the submission’s optional attempt and its standing at the deciding owner.
-/// The default is a public writer without an attempt.
+/// An owned [`Order`] carrying the submission’s optional ticket.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Turn {
     pub attempt: Option<Ticket>,
-    pub standing: Standing,
 }
 
 impl Turn {
     /// The order this turn submits under.
-    pub fn order(&self) -> Order<'_> { Order { attempt: self.attempt.as_ref(), standing: self.standing.clone() } }
+    pub fn order(&self) -> Order<'_> { Order { attempt: self.attempt.as_ref() } }
 
 }
 
-/// One live turn of a [`Book`]: whose it is, its requirement, the footprint it holds and the instant it lapses.
+/// One live turn of a [`Book`]: whose it is, the footprint it holds and the instant it lapses.
 #[derive(Clone, Debug)]
 pub struct Reservation {
     pub principal: Digest,
-    pub requirement: Requirement,
     pub footprint: Vec<Footprint>,
     pub lapse: Timestamp,
 }
@@ -447,7 +448,7 @@ pub struct Book {
 
 impl Book {
     pub fn reserve(
-        &mut self, database: [u8; 16], incarnation: u64, conflict: AfterConflict, requirement: Requirement,
+        &mut self, database: [u8; 16], incarnation: u64, conflict: AfterConflict,
         now: Timestamp, deadline: Timestamp, limits: Limits,
     ) -> Result<Grant, Refusal> {
         if conflict.database != database { return Err(self.foreign(database, conflict.database)); }
@@ -466,12 +467,12 @@ impl Book {
         self.expire(now);
         if self.entries.len() >= limits.outstanding.get() as usize {
             return Err(Refusal::StockExhausted(ReservationStockExhaustion {
-                stock: ReservationStock::Count, limit: ReservationLimit::Tier,
+                stock: ReservationStock::Count,
             }));
         }
         let sequence = self.sequence.checked_add(1).ok_or(Refusal::SequenceExhausted)?;
         self.sequence = sequence;
-        self.entries.insert(sequence, Reservation { principal: conflict.principal, requirement, footprint, lapse });
+        self.entries.insert(sequence, Reservation { principal: conflict.principal, footprint, lapse });
         Ok(Grant { ticket: Ticket { database, sequence, lapse }, lapse, count: 1, lease_micros: lapse.0.abs_diff(now.0) })
     }
 
@@ -540,14 +541,14 @@ impl Book {
     /// The succession this book's database holds, if any.
     pub fn succession(&self) -> Option<Succession> { self.succession }
 
-    /// Earlier live turns whose requirements this standing covers, in sequence order.
-    pub fn check(&self, own_turn: Option<u64>, standing: &Standing) -> Check {
+    /// Earlier live turns in sequence order. The decision tests their guard footprints for overlap.
+    pub fn check(&self, own_turn: Option<u64>) -> Check {
         Check {
             turn: own_turn,
             lapse: own_turn.and_then(|own| self.entries.get(&own)).map(|turn| turn.lapse),
             rivals: self.entries.iter()
-                .filter_map(|(&sequence, other)| (own_turn.is_none_or(|own| sequence < own) & other.requirement.covered_by(standing))
-                    .then(|| Rival { sequence, lapse: other.lapse, footprint: other.footprint.clone() }))
+                .take_while(|&(&sequence, _)| own_turn.is_none_or(|own| sequence < own))
+                .map(|(&sequence, other)| Rival { sequence, lapse: other.lapse, footprint: other.footprint.clone() })
                 .collect(),
         }
     }
@@ -639,22 +640,18 @@ mod tests {
     }
 
     #[test]
-    fn reservation_stock_checks_both_dimensions_at_the_holder_label_and_tier() {
-        let stock = |count, lease| StockLimit {
-            count: NonZeroU32::new(count).unwrap(), lease_micros: NonZeroU64::new(lease).unwrap(),
-        };
+    fn dedicated_reservation_stock_checks_count_and_full_admitted_lease() {
         let policy = ChargingLimits {
-            attempt_lease_micros: NonZeroU64::new(100).unwrap(), holder: stock(2, 60), tier: stock(4, 150),
+            attempt_lease_micros: NonZeroU64::new(100).unwrap(),
+            stock: StockLimit { count: NonZeroU32::new(2).unwrap(), lease_micros: NonZeroU64::new(60).unwrap() },
         };
-        let charge = |principal, class, lease_micros| LiveCharge { principal: [principal; 32], class: [class; 32], lease_micros };
-        let proposed = charge(1, 2, 30);
-        assert_eq!(policy.require_stock(proposed, [charge(1, 2, 30)]), Ok(()));
-        assert_eq!(policy.require_stock(proposed, [charge(1, 2, 1); 2]), Err(Refusal::StockExhausted(ReservationStockExhaustion { stock: ReservationStock::Count, limit: ReservationLimit::HolderLabel })));
-        assert_eq!(policy.require_stock(proposed, [charge(1, 2, 31)]), Err(Refusal::StockExhausted(ReservationStockExhaustion { stock: ReservationStock::LeaseTime, limit: ReservationLimit::HolderLabel })));
-        assert_eq!(policy.require_stock(proposed, [charge(1, 3, 60), charge(7, 2, 60)]), Ok(()));
-        assert_eq!(policy.require_stock(proposed, [charge(1, 3, 61), charge(7, 2, 60)]), Err(Refusal::StockExhausted(ReservationStockExhaustion { stock: ReservationStock::LeaseTime, limit: ReservationLimit::Tier })));
-        assert_eq!(policy.require_stock(proposed, [charge(1, 3, 1); 3]), Ok(()));
-        assert_eq!(policy.require_stock(proposed, [charge(1, 3, 1); 4]), Err(Refusal::StockExhausted(ReservationStockExhaustion { stock: ReservationStock::Count, limit: ReservationLimit::Tier })));
+        let charge = |lease_micros| LiveCharge { lease_micros };
+        let proposed = charge(30);
+        assert_eq!(policy.require_stock(proposed, [charge(30)]), Ok(()));
+        assert_eq!(policy.require_stock(proposed, [charge(1); 2]),
+            Err(Refusal::StockExhausted(ReservationStockExhaustion { stock: ReservationStock::Count })));
+        assert_eq!(policy.require_stock(proposed, [charge(31)]),
+            Err(Refusal::StockExhausted(ReservationStockExhaustion { stock: ReservationStock::LeaseTime })));
     }
 
     /// SHARD-v2 R40: a footprint a durable record carries decodes to the footprint it encoded, and bytes that are not exactly one
@@ -677,7 +674,7 @@ mod tests {
     /// names the sequences it ended. (Unrun.)
     #[test]
     fn a_restored_book_keeps_its_turns_in_order_and_names_the_sequences_a_lapse_ends() {
-        let turn = |lapse| Reservation { principal: [1; 32], requirement: Requirement::Public, footprint: vec![footprint(b"a")], lapse: Timestamp(lapse) };
+        let turn = |lapse| Reservation { principal: [1; 32], footprint: vec![footprint(b"a")], lapse: Timestamp(lapse) };
         let mut book = Book::default();
         book.restore(5, turn(100));
         book.restore(3, turn(50));
@@ -703,9 +700,8 @@ mod tests {
     #[test]
     fn a_restore_fence_lapses_every_live_turn_and_refuses_each_earlier_ticket_naming_its_marker() {
         let mut book = Book::default();
-        let class = Requirement::Public;
-        let first = book.reserve([1; 16], 0, conflict(1, 0), class.clone(), Timestamp(10), Timestamp(500), limits()).unwrap();
-        let second = book.reserve([1; 16], 0, conflict(2, 0), class.clone(), Timestamp(10), Timestamp(500), limits()).unwrap();
+        let first = book.reserve([1; 16], 0, conflict(1, 0), Timestamp(10), Timestamp(500), limits()).unwrap();
+        let second = book.reserve([1; 16], 0, conflict(2, 0), Timestamp(10), Timestamp(500), limits()).unwrap();
         book.finish(Some(first.ticket.sequence()));
         let fence = RestoreFence { through: 7, marker: 40, cap: 30, cap_time: Some(300) };
         assert_eq!(book.fence(fence), [second.ticket.sequence()], "the restore lapses every live turn in the same step");
@@ -715,11 +711,11 @@ mod tests {
             assert_eq!(book.admit([1; 16], [1; 32], Some(ticket), Timestamp(900)), Err(Refusal::Restored { database: [1; 16], fence }),
                 "the restore is named before the ticket's own lapse");
         }
-        assert_eq!(book.reserve([1; 16], 40, conflict(3, 0), class.clone(), Timestamp(20), Timestamp(500), limits()).unwrap_err(),
+        assert_eq!(book.reserve([1; 16], 40, conflict(3, 0), Timestamp(20), Timestamp(500), limits()).unwrap_err(),
             Refusal::Restored { database: [1; 16], fence }, "a conflict of the ended incarnation is refused naming the marker");
-        assert_eq!(book.reserve([1; 16], 40, conflict(3, 41), class.clone(), Timestamp(20), Timestamp(500), limits()).unwrap_err(),
+        assert_eq!(book.reserve([1; 16], 40, conflict(3, 41), Timestamp(20), Timestamp(500), limits()).unwrap_err(),
             Refusal::InvalidTicket, "a conflict of no incarnation the book knows is not a restore's");
-        let fresh = book.reserve([1; 16], 40, conflict(3, 40), class.clone(), Timestamp(20), Timestamp(500), limits()).unwrap();
+        let fresh = book.reserve([1; 16], 40, conflict(3, 40), Timestamp(20), Timestamp(500), limits()).unwrap();
         assert_eq!(fresh.ticket.sequence(), 8, "sequences resume above the highest ever issued");
         assert_eq!(book.admit([1; 16], [3; 32], Some(&fresh.ticket), Timestamp(30)), Ok(Some(8)));
         assert!(book.fence(RestoreFence { through: 3, marker: 20, cap: 10, cap_time: None }).is_empty(), "an older fence changes nothing");
@@ -736,7 +732,7 @@ mod tests {
         assert_eq!(book.admit([9; 16], [1; 32], Some(&ticket), Timestamp(10)), Err(Refusal::InvalidTicket), "no succession set: today's refusal");
         book.succeed(succession);
         assert_eq!(book.admit([9; 16], [1; 32], Some(&ticket), Timestamp(10)), Err(Refusal::Succeeded(succession)));
-        assert_eq!(book.reserve([9; 16], 0, conflict(1, 0), Requirement::Public, Timestamp(10), Timestamp(500), limits()).unwrap_err(),
+        assert_eq!(book.reserve([9; 16], 0, conflict(1, 0), Timestamp(10), Timestamp(500), limits()).unwrap_err(),
             Refusal::Succeeded(succession));
         let stranger = Ticket::new([4; 16], 3, Timestamp(900));
         assert_eq!(book.admit([9; 16], [1; 32], Some(&stranger), Timestamp(10)), Err(Refusal::InvalidTicket));

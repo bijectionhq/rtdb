@@ -53,6 +53,7 @@ fn put(index: u8) -> Mutation {
     Mutation::Put {
         table: placed(),
         row: PutRow {
+            bound_debits: Default::default(),
             id: format!("n-{index:02}").into_bytes(), place: format!("place-{index}").into_bytes(),
             units: if index % 8 == 0 { BTreeSet::from([b"unit/indexed".to_vec()]) } else { BTreeSet::new() },
             valid_from: None, valid_to: None, expires: None,
@@ -192,6 +193,7 @@ async fn placed_membership_uses_the_registry_at_the_frame_cut_and_counts_empty_r
     let grant = |id: u8, root: &[u8], from: i64| Mutation::Put {
         table: registry.clone(),
         row: PutRow {
+            bound_debits: Default::default(),
             id: vec![id], place: registry_place.clone(), units: BTreeSet::new(),
             valid_from: Some(adapter::Instant::At(from)), valid_to: None, expires: None,
             columns: [

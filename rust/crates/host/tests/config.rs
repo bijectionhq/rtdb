@@ -173,21 +173,9 @@ fn a_user_list_grants_databases_per_user() {
 }
 
 #[test]
-fn asserting_reader_scope_requires_explicit_write_and_all_labels() {
-    let config = |grant| decode(&format!("authn: !UserList\n  users: {{alice: !Argon2id encoded}}\n  grants: {{alice: {{store: {grant}}}}}"));
-    for (assertion, expected) in [("", false), (", assertReaderScope: true", true)] {
-        let config = config(format!("{{access: READ_WRITE, labels: {{all: true}}{assertion}}}")).unwrap();
-        let AuthConfig::UserList { grants, .. } = config.auth else { panic!() };
-        let rights = RightSet::only(Right::Read).with(Right::Write).with(Right::ReadProtected);
-        let rights = if expected { rights.with(Right::AssertReaderScope) } else { rights };
-        assert_eq!(grants["alice"]["store"], rtdb_auth::PolicyGrant::rights(rights));
-    }
-    for grant in [
-        "{access: READ, labels: {all: true}, assertReaderScope: true}",
-        "{access: READ_WRITE, labels: {read: [editor], write: [editor]}, assertReaderScope: true}",
-    ] {
-        assert!(config(grant.to_owned()).is_err(), "{grant}");
-    }
+fn the_retired_reader_scope_grant_field_is_refused() {
+    let config = decode("authn: !UserList\n  users: {alice: !Argon2id encoded}\n  grants: {alice: {store: {access: READ_WRITE, labels: {all: true}, assertReaderScope: true}}}");
+    assert!(config.is_err());
 }
 
 #[cfg(feature = "multi")]

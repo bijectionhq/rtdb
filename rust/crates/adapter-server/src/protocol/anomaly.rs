@@ -2,7 +2,7 @@
 
 use rtdb_value::error::{
     Anomaly, AnomalyCategory, BusyKind, ConflictKind, ForbiddenKind, IncorrectKind, Kind, LimitKind as AnomalyLimit, NotFoundKind,
-    InterruptedKind, Overload, ReservationLimit, ReservationStock, RouteRefusal, UnavailableKind,
+    InterruptedKind, Overload, ReservationStock, RouteRefusal, UnavailableKind,
 };
 
 use crate::protocol::proto::{
@@ -11,7 +11,7 @@ use crate::protocol::proto::{
         Busy, CapacityExceeded, Duplicate, Erased, Expired, Fenced, Gone, GoneCause, GrantRootRotationStale, HeadMoved, LimitExceeded, LimitKind, Moved, NameTaken, OutOfWindow,
         OverloadDimension, Overloaded, Reason, RowAbsent, Suspended, Undone, UnknownTable, Unsupported,
         Unauthorized, VectorUncalibrated, VectorWork, WriterEpochStale, ReservationStockExhausted,
-        reservation_stock_exhausted::{Limit as WireReservationLimit, Stock as WireReservationStock},
+        reservation_stock_exhausted::Stock as WireReservationStock,
     },
 };
 
@@ -156,10 +156,6 @@ pub(super) fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
                 ReservationStock::Count => WireReservationStock::Count,
                 ReservationStock::LeaseTime => WireReservationStock::LeaseTime,
             }.into(),
-            limit: match exhaustion.limit {
-                ReservationLimit::HolderLabel => WireReservationLimit::HolderLabel,
-                ReservationLimit::Tier => WireReservationLimit::Tier,
-            }.into(),
         }),
         Kind::Conflict(ConflictKind::PublicationMoved) => Reason::PublicationMoved(Empty {}),
         Kind::Conflict(ConflictKind::PoolNotEmpty) => Reason::PoolNotEmpty(Empty {}),
@@ -177,7 +173,6 @@ pub(super) fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         }),
         Kind::NotFound(NotFoundKind::KeyExpired) => Reason::KeyExpired(Empty {}),
         Kind::NotFound(NotFoundKind::IncompleteHistory) => Reason::IncompleteHistory(Empty {}),
-        Kind::Incorrect(IncorrectKind::InvalidReservationDescriptor) => Reason::InvalidReservationDescriptor(Empty {}),
         Kind::Incorrect(IncorrectKind::UnitIdTooShort) => Reason::UnitIdTooShort(Empty {}),
         Kind::Incorrect(IncorrectKind::InvalidPredicate) => Reason::InvalidPredicate(Empty {}),
         Kind::Incorrect(IncorrectKind::InvalidReadWitness) => Reason::InvalidReadWitness(Empty {}),
@@ -468,11 +463,11 @@ mod tests {
         use rtdb_value::error::ReservationStockExhaustion;
 
         let kind = Kind::Conflict(ConflictKind::ReservationStockExhausted(ReservationStockExhaustion {
-            stock: ReservationStock::LeaseTime, limit: ReservationLimit::Tier,
+            stock: ReservationStock::LeaseTime,
         }));
         let error = Anomaly::from_code(kind.code(), "Reservation stock exhausted");
         assert_eq!(anomaly_refusal(&error), Some(Reason::ReservationStockExhausted(ReservationStockExhausted {
-            stock: WireReservationStock::LeaseTime.into(), limit: WireReservationLimit::Tier.into(),
+            stock: WireReservationStock::LeaseTime.into(),
         })));
     }
 

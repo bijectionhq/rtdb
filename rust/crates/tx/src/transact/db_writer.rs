@@ -203,11 +203,6 @@ impl RowHistories for Reads<'_> {
         Ok(self.range(table, &[], &[])?.iter().map(|(_, events)| events.clone()).collect())
     }
 
-    fn clearance_seed(&self, key: &rtdb_index::section::SectionKey) -> Result<rtdb_index::total::clearance::ClearanceSection> {
-        let range = CountKey::TotalClearanceSeed { identity: key.identity, generation: key.generation };
-        self.held(ReadKey::Count { table: key.table.clone(), range })?;
-        self.set.clearance_seed(key)
-    }
 }
 
 impl<'a> Reads<'a> {
@@ -398,10 +393,6 @@ impl<'a> Reads<'a> {
         self.set.coverage(table, &identity, generation)
     }
 
-    pub(crate) fn clearance(&self, table: &TableRef, range: CountKey) -> Result<rtdb_index::total::clearance::GroupSupport> {
-        self.held(ReadKey::Count { table: table.clone(), range: range.clone() })?;
-        self.set.clearance(table, &range)
-    }
 
     /// The database's time at `position`: the newest batch at or below it on every shard read ([`ReadKey::CutTime`]).
     pub(crate) fn cut_time(&self, position: u64) -> Result<Option<Timestamp>> {
@@ -768,8 +759,11 @@ fn qualify_escrow_expiry(
     // A linked redemption is nominated once through the charge rather than by a plain Delete at that address.
     expiries.insert(plain.clone(), false);
     let bound = serde_json::to_vec(&movement.bound).map_err(|_| super::invalid_record())?;
+    let premises = request.fence_premises().ok_or_else(super::invalid_record)?;
+    let owner = movement.selected_owner(&premises.claims, premises.expected_incarnation).ok_or_else(super::invalid_record)?;
     let escrow = EscrowDeadline {
-        cell, bound, account: movement.request.account, generation: movement.request.generation,
+        cell, bound, account: movement.request.account,
+        declaration_generation: movement.request.declaration_generation, owner,
         reservation, role_bound: movement.bound.bound_key().id(), authored: frame.time().0,
     };
     expiries.insert(ExpiryDeadline { escrow: Some(escrow), ..plain }, true);
@@ -1059,7 +1053,6 @@ fn stage_over(
         RecordTextWrites::Author if !authored.is_empty() || !sql.is_empty() => Some(TextWriteUpdates::new(cut, authored, sql)?),
         RecordTextWrites::Author | RecordTextWrites::AuthorOwner(_) => None,
     };
-    crate::typed::derive::fold_total_clearance(base, &mut meta, effects, &index, histories)?;
     if address_admitted {
         for (table, key, mut routes) in keyed_exact_erase_addresses(keys, effects)? {
             if let Some(columns) = receipt_keys.and_then(|selected| selected.0.get(table)) {

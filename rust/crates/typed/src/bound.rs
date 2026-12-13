@@ -21,7 +21,8 @@
 use std::collections::BTreeSet;
 
 use rtdb_budget::escrow::bound::{BlockRow, BoundRow, Mode, decode_blocks, decode_owners, encode_blocks, encode_owners};
-use rtdb_value::{labels::{DecisionVisibility, ReaderScopeToken}, place::row_key, timestamp::Timestamp};
+use rtdb_value::labels::BoundAuthority;
+use rtdb_value::place::row_key;
 use sha2::{Digest as _, Sha256};
 
 use crate::{
@@ -147,50 +148,47 @@ pub fn bounded(def: &TableDef) -> impl Iterator<Item = (&str, &TotalBound)> {
     })
 }
 
-/// Clearance is established by the admitted scope set of the exact committed bound group.
-pub(crate) fn clears_group<V: Predecessor>(
-    view: &V, key: &BoundKey, bound: &TotalBound, token: Option<ReaderScopeToken>, time: i64,
-) -> Result<bool, Refusal> {
-    let Some(token) = token else { return Ok(false) };
-    if bound.cleared_reader_scope_column.is_none() {
-        return Ok(bound.clears(Some(token)));
-    }
-    view.bound_group_clears(key, token, Timestamp(time))
+/// Validates the exact ordered group tuple against its declaring total.
+pub(crate) fn valid_group(def: &TableDef, group: &BoundGroup) -> bool {
+    def.table == group.table && bounded(def).any(|(name, bound)| {
+        name == group.index && group.scope.len() == bound.scope.len()
+            && bound.scope.iter().zip(&group.scope).all(|(name, value)| {
+                def.column(name).is_some_and(|column| column.ty.admits(value) || column.nullable && value.is_null())
+            })
+    })
 }
 
-/// Admit a fresh fit condition before reading any bound balance.
-pub fn require_fit_clearance<V: Predecessor>(
-    submit: &Submit, visibility: &DecisionVisibility, view: &V, time: i64,
-) -> Result<(), Refusal> {
+/// Fit groups must exist at the authenticated predecessor and survive the selected primary candidate unchanged.
+pub fn require_fit_authority(submit: &Submit, authority: BoundAuthority) -> Result<(), Refusal> {
+    if submit.fit_condition().is_none() {
+        return Ok(());
+    }
+    let admitted = match authority {
+        BoundAuthority::Write => true,
+        BoundAuthority::EscrowHold => matches!(submit.external_escrow(), Some(crate::escrow::Order::Reservation { .. })),
+        BoundAuthority::None => false,
+    };
+    if !admitted {
+        return Err(Refusal::ExternalEscrow(crate::escrow::Refusal::Unauthorized).at(SubmitSite::Condition));
+    }
+    Ok(())
+}
+
+pub fn require_admitted_fit<V: Predecessor>(submit: &Submit, view: &V) -> Result<(), Refusal> {
     let Some(condition) = submit.fit_condition() else { return Ok(()) };
-    let above = || Refusal::ConstraintAboveWriter.at(SubmitSite::Condition);
     let invalid = || Refusal::InvalidMutation { mutation: 0 }.at(SubmitSite::Condition);
-    let token = visibility.reader_scope_token().ok_or_else(above)?;
-    let mut seen = BTreeSet::new();
     for group in condition.groups() {
         let def = &view.definition(&group.table)?.ok_or_else(invalid)?.def;
+        if !valid_group(def, group) { return Err(invalid()); }
         let bound = bounded(def).find_map(|(name, bound)| (name == group.index).then_some(bound)).ok_or_else(invalid)?;
-        if group.scope.len() != bound.scope.len() || !bound.scope.iter().zip(&group.scope).all(|(name, value)| {
-            def.column(name).is_some_and(|column| column.ty.admits(value) || column.nullable && value.is_null())
-        }) {
-            return Err(invalid());
-        }
-        let key = group.bound_key();
-        if !seen.insert(key.clone()) {
-            return Err(invalid());
-        }
-        if !clears_group(view, &key, bound, Some(token), time)? {
-            return Err(above());
-        }
         for op in &submit.ops {
-            match op {
-                Mutation::DropTable { table, .. } if *table == group.table => return Err(invalid()),
-                Mutation::Define(next) | Mutation::DefineGoverned { def: next, .. } | Mutation::DefineWithCoverage { def: next, .. } if next.table == group.table => {
-                    if !bounded(next).any(|(name, next_bound)| name == group.index && next_bound == bound) {
-                        return Err(invalid());
-                    }
-                }
-                _ => {}
+            if matches!(op, Mutation::DropTable { table, .. } if *table == group.table) {
+                return Err(invalid());
+            }
+            if let Some(next) = op.definition().filter(|next| next.table == group.table)
+                && !bounded(next).any(|(name, next_bound)| name == group.index && next_bound == bound)
+            {
+                return Err(invalid());
             }
         }
     }
@@ -240,6 +238,15 @@ pub struct BoundKey {
 }
 
 impl BoundKey {
+    pub fn canonical_bytes(&self) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        for field in [self.table.schema.as_bytes(), self.table.name.as_bytes(), self.index.as_bytes(), &self.scope] {
+            bytes.extend((field.len() as u64).to_be_bytes());
+            bytes.extend(field);
+        }
+        bytes
+    }
+
     /// The bound `bound` (index `index` of `table`) puts `row` in.
     pub fn of(table: &TableName, index: &str, bound: &TotalBound, row: &Row) -> Self {
         Self { table: table.clone(), index: index.to_owned(), scope: scope_bytes(&scope_values(bound, row)) }
@@ -340,10 +347,14 @@ pub fn read_parent(row: &Row) -> Option<BoundRow> {
         Some(Value::Binary(bytes)) => rtdb_budget::escrow::tenure::Accounts::decode(bytes)?,
         _ => return None,
     };
-    if mode != Mode::Lending && external.has_leases() {
+    let key = read_parent_key(row)?.canonical_bytes();
+    if external.blocks().any(|block| block.grant.block.bound != key)
+        || external.charges().any(|(block, _, _)| block.bound != key)
+    {
         return None;
     }
-    Some(BoundRow { mode, external, max: read_int(row, "max")?, free: read_int(row, "free")?, debt: read_int(row, "debt")?, blocks, asked })
+    let parent = BoundRow { mode, external, max: read_int(row, "max")?, free: read_int(row, "free")?, debt: read_int(row, "debt")?, blocks, asked };
+    parent.accounts()?.conserved().then_some(parent)
 }
 
 /// The bound a stored parent row is the parent of, `None` for a row that is not one.

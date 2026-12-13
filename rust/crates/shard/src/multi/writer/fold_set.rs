@@ -180,6 +180,7 @@ mod tests {
     fn binding_partb_append_closure_uses_only_the_applied_arm() {
         let unit = BoundUnit::new_dated(1, 0, [1; 10]).unwrap();
         let row = PutRow {
+            bound_debits: Default::default(),
             id: b"carrier".to_vec(), place: b"place".to_vec(), units: Default::default(),
             valid_from: None, valid_to: None, expires: None, columns: Default::default(),
         };

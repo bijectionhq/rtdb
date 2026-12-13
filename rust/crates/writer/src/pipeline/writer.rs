@@ -277,6 +277,7 @@ impl Work {
 
     fn batchable(&self) -> bool {
         !self.request.uses_erasure() && !self.request.validates_only() && self.request.turn().is_none()
+            && !self.request.requires_escrow_issuer()
             && !self.request.adapter_submit().is_some_and(|(_, submit)| submit.has_reaction_edits()
                 || submit.has_issued_fence_writes())
     }
@@ -1600,7 +1601,7 @@ impl WriteView<'_> {
 
     async fn retry_receipt(&self, request: &GuardedWrite, scope: Option<ScopedTransact<'_>>) -> Result<Option<Receipt>> {
         self.database.require_locally_clear()?;
-        if request.adapter_submit().is_some() {
+        if request.adapter_submit().is_some() && !request.requires_escrow_issuer() {
             return Ok(None);
         }
         if self.database.seat.health.prefix().is_none() {
@@ -2449,6 +2450,7 @@ mod transact_kind_tests {
 
     pub(super) fn add() -> BoundedAdd {
         BoundedAdd {
+            bound_debits: Default::default(),
             table: table(), place: b"tenant".to_vec(), id: b"a".to_vec(), column: "n".into(),
             delta: 1, min: 0, max: 10, overflow: Overflow::Refuse, expires: None,
             units_on_create: BTreeSet::new(),
@@ -2608,7 +2610,7 @@ mod waiting_tests {
         use rtdb_typed::{
             filter::{Predicate, ValidSelect},
             model::TableName,
-            reservation::{AfterConflict, Requirement, DecidingConflict, Footprint, Limits, Ticket, Turn},
+            reservation::{AfterConflict, DecidingConflict, Footprint, Limits, Ticket, Turn},
             submit::Evidence,
         };
         use rtdb_value::coord::{DatabaseId, LogId};
@@ -2631,7 +2633,7 @@ mod waiting_tests {
             incarnation: head.meta.incarnation_at(basis.position()), position: basis.position(), attempt: [4; 32], guard: 0,
         }, vec![Footprint::Predicate(predicate)]);
         let deadline = Timestamp(head.cut().system_time.0 + 500);
-        let issued = writer.redeem_local_conflict(admission.writer.epoch, conflict, Requirement::clauses(&[[[5; 32]]], |set| set).unwrap(), deadline).await.unwrap();
+        let issued = writer.redeem_local_conflict(admission.writer.epoch, conflict, deadline).await.unwrap();
 
         let id = PublicationId { database: LogId::of(DatabaseId(*DATABASE.as_bytes())), principal: [3; 32], key: vec![4; 16] };
         let part = Part::new(Vec::new(), Vec::new(), None).unwrap();
@@ -2640,7 +2642,7 @@ mod waiting_tests {
         assert!(held > 0, "the part holds staging stock until its publication settles");
 
         let unknown = Turn {
-            attempt: Some(Ticket::new(basis.database_id(), issued.ticket.sequence() + 9, issued.lapse)), standing: Default::default(),
+            attempt: Some(Ticket::new(basis.database_id(), issued.ticket.sequence() + 9, issued.lapse)),
         };
         let refused = writer.publish_publication_ordered(
             admission, &id, staged.manifest, None, None, DecisionVisibility::unrestricted(), unknown, None, Default::default(),
@@ -2648,7 +2650,7 @@ mod waiting_tests {
         assert_eq!(refused.code, rtdb_tx::errors::RESERVATION_INVALID, "the book holds no live turn for the ticket");
         assert_eq!(writer.head().meta.staging_root().charged_bytes(), held, "a refused publication settles nothing");
 
-        let own = Turn { attempt: Some(issued.ticket.clone()), standing: Default::default() };
+        let own = Turn { attempt: Some(issued.ticket.clone()) };
         let receipt = writer.publish_publication_ordered(
             admission, &id, staged.manifest, None, None, DecisionVisibility::unrestricted(), own, None, Default::default(),
         ).await.unwrap();
@@ -3138,6 +3140,7 @@ mod waiting_tests {
 
         let part = |unit| Part::new(Vec::new(), vec![adapter::Mutation::PutBound {
             table: table(), row: PutRow {
+                bound_debits: Default::default(),
                 id: b"row".to_vec(), place: b"place".to_vec(), units: BTreeSet::new(),
                 valid_from: None, valid_to: None, expires: None, columns: Default::default(),
             }, bindings: vec![BindingRef { place: b"place".to_vec(), subject: [7; 32], intent: BindingIntent::Propose(unit) }],
@@ -3197,6 +3200,7 @@ mod waiting_tests {
         };
         let part = Part::new(vec![], vec![adapter::Mutation::PutBound {
             table: table(), row: PutRow {
+                bound_debits: Default::default(),
                 id: b"carrier".to_vec(), place: place.clone(), units: BTreeSet::new(),
                 valid_from: None, valid_to: None, expires: None, columns: Default::default(),
             }, bindings: vec![first, closed.clone()],
@@ -3280,6 +3284,7 @@ mod waiting_tests {
         let first = proposal([9; 32], 3);
         let carrier = |id: &[u8], bindings| adapter::Mutation::PutBound {
             table: table(), row: PutRow {
+                bound_debits: Default::default(),
                 id: id.to_vec(), place: place.clone(), units: BTreeSet::new(),
                 valid_from: None, valid_to: None, expires: None, columns: Default::default(),
             }, bindings,
@@ -3358,6 +3363,7 @@ mod waiting_tests {
         });
         let row = |place: &[u8]| adapter::Mutation::Put {
             table: table(), row: PutRow {
+                bound_debits: Default::default(),
                 id: b"row".to_vec(), place: place.to_vec(), units: BTreeSet::new(),
                 valid_from: None, valid_to: None, expires: None, columns: Default::default(),
             },

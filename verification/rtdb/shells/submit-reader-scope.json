@@ -5,16 +5,33 @@
         "rust/crates/auth/src/lib.rs"
       ],
       "require": {
-        "only the effective assertion right admits the submitted scope": "asserted\\.filter\\(\\|_\\|\\s+rights\\.contains\\(Right::AssertReaderScope\\)\\)"
+        "bound disposition authority comes from the effective database write grant (P11)": "fn decision_visibility\\(&self, database: &str\\)[\\s\\S]+?let rights = self\\.capability\\(\\)\\.map_or_else\\(\\|\\| self\\.rights_on\\(database\\), AdmittedCapability::rights\\);\\s*let write = rights\\.contains\\(Right::Write\\);[\\s\\S]+?self\\.reader_scope\\(database\\)\\.for_decision\\(\\)\\.with_write_labels\\(writes\\)\\s*\\.with_bound_authority\\(if write \\{ BoundAuthority::Write \\} else \\{ BoundAuthority::None \\}\\)"
       }
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/native.rs",
-        "rust/crates/adapter-server/src/data/adapter.rs"
+        "rust/crates/adapter-server/src/data/decode.rs"
       ],
       "require": {
-        "direct Submit decodes and passes the exact scope to admission": "request\\.reader_scope_token\\.as_deref\\(\\)\\.map\\(typed_wire::reader_scope_token\\)\\.transpose\\(\\)\\?"
+        "a state-bearing request checks retired fields before deserialization (P11)": "fn decode_checked_request<M: Name \\+ Default>\\(frame: Bytes\\)[^\\n]+\\{\\s*check_request_fields::<M>\\(&frame\\)\\.map_err\\(\\|status\\| invalid_request_status\\(status\\.message\\(\\)\\)\\)\\?;\\s*M::decode\\(frame\\)\\.map_err\\(malformed_request_frame\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-api/src/evidence/retired_wire.rs"
+      ],
+      "require": {
+        "retired state-bearing fields are refused throughout the typed request (P11)": "if schema\\.reserved\\.iter\\(\\)\\.any\\(\\|range\\| \\(range\\.start\\(\\)\\.\\.range\\.end\\(\\)\\)\\.contains\\(&\\(tag as i32\\)\\)\\) \\{\\s*return Err\\(Status::invalid_argument\\(\"Message carries a retired protobuf field\"\\)\\);\\s*\\}[\\s\\S]+?check\\(body, &SCHEMAS\\[nested\\], mode, remaining\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/proto/rtdb.data.v1.proto"
+      ],
+      "require": {
+        "Submit reserves the retired assertion number and name (P11)": "message SubmitRequest \\{[^}]*?reserved 16;\\s*reserved \"reader_scope_token\";",
+        "Stage reserves the retired assertion number and name (P11)": "message AdmitPublicationPartRequest \\{[^}]*?reserved 6;\\s*reserved \"reader_scope_token\";",
+        "Publish reserves the retired assertion number and name (P11)": "message PublishRequest \\{[^}]*?reserved 5;\\s*reserved \"reader_scope_token\";"
       }
     },
     {
@@ -22,23 +39,7 @@
         "rust/crates/adapter-server/src/data/adapter/publication.rs"
       ],
       "require": {
-        "Stage stamps the admitted token on the canonical part": "stage_body\\(\\&target,\\s+body,\\s+wire_bytes\\)\\?\\.with_reader_scope_token\\(clearance\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/adapter-server/src/data/adapter/publication.rs"
-      ],
-      "require": {
-        "Publish admits its own assertion independently": "let\\s+visibility\\s+=\\s+self\\.principal\\.decision_visibility\\(self\\.database\\.name\\(\\),\\s+asserted\\);"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/transact.rs"
-      ],
-      "require": {
-        "a mismatching staged token reduces Publish to least clearance": "if\\s+parts\\.into_iter\\(\\)\\.any\\(\\|part\\|\\s+part\\.reader_scope_token\\(\\)\\s+!=\\s+token\\)\\s+\\{\\s+adapter\\.visibility\\s+=\\s+adapter\\.visibility\\.clone\\(\\)\\.with_reader_scope_token\\(None\\);"
+        "Publish uses the authenticated principal's current decision visibility (P11)": "let visibility = self\\.principal\\.decision_visibility\\(self\\.database\\.name\\(\\)\\);[\\s\\S]+?\\.adapter_publish\\([\\s\\S]+?id, manifest, terminal\\.as_ref\\(\\), within, visibility, seal, turn,"
       }
     },
     {
@@ -47,14 +48,6 @@
       ],
       "require": {
         "the embedded writer passes the admitted visibility into the serial judge": "GuardedWrite::adapter_admitted\\(principal,\\s+submit,\\s+visibility\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/typed/src/judge.rs"
-      ],
-      "require": {
-        "a decision retry binds the effective submit scope": "fingerprint\\(submit\\)\\.map\\(\\|digest\\|\\s+visibility\\.bind_submit_fingerprint\\(digest\\)\\)"
       }
     }
   ]

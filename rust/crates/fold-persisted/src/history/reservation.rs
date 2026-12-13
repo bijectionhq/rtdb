@@ -16,6 +16,7 @@ pub struct ReservationRegister {
     /// a `Lapsed` removes it. Every replay of home's log and every root checkpoint carries them, so a new home rebuilds the book
     /// and honours the tickets the old one issued.
     reservations: Arc<BTreeMap<u64, LiveReservation>>,
+    through_sequence: u64,
     /// Granted redemptions survive the end of their turn, so reopening a checkpoint cannot revive a consumed conflict.
     reservation_redemptions: Arc<BTreeMap<rtdb_typed::reservation::ConflictId, ReservationRedemption>>,
     /// The newest in-place restore that fenced home's book (SHARD-v2 R60 §3, "Reservation book"): the restore's own fold lapses
@@ -25,13 +26,11 @@ pub struct ReservationRegister {
     reservation_fence: Option<rtdb_typed::reservation::RestoreFence>,
 }
 
-/// One live turn of home's reservation book, as the `Reservation` records fold it (SHARD-v2 R40): whose it is, the canonical
-/// requirement it holds, the system microsecond it lapses at and its guard footprint in the typed layer's canonical bytes, which the
-/// register carries opaque. The book a home rebuilds on resume is these turns; one a record of `Ended` or `Lapsed` follows is gone.
+/// A live turn's holder, lapse and canonical guard footprint.
+/// `Ended` and `Lapsed` events remove the turn from the live register.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LiveReservation {
     pub principal: [u8; 32],
-    pub requirement: rtdb_value::reservation::Requirement,
     pub lapse: i64,
     pub footprint: Vec<u8>,
     lease_micros: Option<u64>,
@@ -84,20 +83,23 @@ impl ReservationRegister {
     /// has a sequence above 0, a footprint within [`rtdb_typed::reservation::MAX_FOOTPRINT_BYTES`] and a lapse that is a time.
     pub(super) fn fold(&mut self, record: &ReservationRecord) -> Result<()> {
         let sequence = record.sequence;
+        if sequence == 0 {
+            return Err(invalid("A dedicated turn requires a sequence above zero"));
+        }
         match &record.event {
-            ReservationEvent::Reserved { principal, requirement, lapse, footprint } => {
-                if sequence == 0 || footprint.len() as u64 > rtdb_typed::reservation::MAX_FOOTPRINT_BYTES {
+            ReservationEvent::Reserved { principal, lapse, footprint } => {
+                if footprint.len() as u64 > rtdb_typed::reservation::MAX_FOOTPRINT_BYTES {
                     return Err(Anomaly::from_code(crate::errors::RESERVATION_INVALID,
                         "A reservation has a sequence above 0 and a footprint within its byte budget"));
                 }
                 // A turn issued before a restore whose record lands after it is never live (SHARD-v2 R60 §3).
                 if !self.fenced(sequence) {
                     Arc::make_mut(&mut self.reservations).entry(sequence).or_insert_with(|| LiveReservation {
-                        principal: *principal, requirement: requirement.clone(), lapse: *lapse, footprint: footprint.clone(), lease_micros: None,
+                        principal: *principal, lapse: *lapse, footprint: footprint.clone(), lease_micros: None,
                     });
                 }
             }
-            ReservationEvent::Redeemed { principal, requirement, lapse, footprint, predecessor, attempt, lease_micros } => {
+            ReservationEvent::Redeemed { principal, lapse, footprint, predecessor, attempt, lease_micros } => {
                 use rtdb_typed::reservation::{ConflictId, Footprint, MAX_FOOTPRINT_BYTES};
 
                 let conflict = ConflictId { predecessor: *predecessor, attempt: *attempt };
@@ -107,7 +109,7 @@ impl ReservationRegister {
                         Err(Anomaly::from_code(crate::errors::RESERVATION_INVALID, "A conflict can fund only its first reservation"))
                     };
                 }
-                if sequence == 0 || *lease_micros == 0 || self.reservations.contains_key(&sequence)
+                if *lease_micros == 0 || self.reservations.contains_key(&sequence)
                     || footprint.len() as u64 > MAX_FOOTPRINT_BYTES
                     || !Footprint::decode_all(footprint).is_ok_and(|footprint| footprint.len() == 1)
                 {
@@ -117,7 +119,7 @@ impl ReservationRegister {
                 // The conflict is consumed either way; a turn issued before a restore is never live (SHARD-v2 R60 §3).
                 if !self.fenced(sequence) {
                     Arc::make_mut(&mut self.reservations).insert(sequence, LiveReservation {
-                        principal: *principal, requirement: requirement.clone(), lapse: *lapse, footprint: footprint.clone(), lease_micros: Some(*lease_micros),
+                        principal: *principal, lapse: *lapse, footprint: footprint.clone(), lease_micros: Some(*lease_micros),
                     });
                 }
             }
@@ -125,6 +127,7 @@ impl ReservationRegister {
                 Arc::make_mut(&mut self.reservations).remove(&sequence);
             }
         }
+        self.through_sequence = self.through_sequence.max(sequence);
         Ok(())
     }
 
@@ -133,10 +136,8 @@ impl ReservationRegister {
 
     /// Lapses live turns and fences all sequences the placed runtime could have issued (SHARD-v2 R60 §3).
     pub(super) fn fence(&mut self, marker: u64, cap: u64, cap_time: Option<i64>, issued_floor: u64) {
-        let issued = issued_floor
-            .max(self.reservations.keys().next_back().copied().unwrap_or(0))
-            .max(self.reservation_redemptions.values().map(|receipt| receipt.sequence).max().unwrap_or(0))
-            .max(self.reservation_fence.map_or(0, |fence| fence.through));
+        let issued = issued_floor.max(self.through_sequence);
+        self.through_sequence = issued;
         Arc::make_mut(&mut self.reservations).clear();
         self.reservation_fence = Some(rtdb_typed::reservation::RestoreFence { through: issued, marker, cap, cap_time });
     }
@@ -178,14 +179,14 @@ impl ReservationRegister {
         use rtdb_typed::reservation::LiveCharge;
 
         self.reservations().filter(move |(sequence, turn)| *sequence > incarnation && turn.lapse > now.0).map(move |(_, turn)| LiveCharge {
-            principal: turn.principal, class: turn.requirement.digest(), lease_micros: turn.lease_micros.unwrap_or(turn.lapse.abs_diff(now.0)),
+            lease_micros: turn.lease_micros.unwrap_or(turn.lapse.abs_diff(now.0)),
         })
     }
 
     /// Starts a book above the runtime's issued floor and installs any durable restore fence.
     pub fn reservation_book(&self, issued_floor: u64) -> rtdb_typed::reservation::Book {
         let mut book = rtdb_typed::reservation::Book::default();
-        book.resume_above(issued_floor);
+        book.resume_above(issued_floor.max(self.through_sequence));
         if let Some(fence) = self.reservation_fence {
             book.fence(fence);
         }
@@ -197,17 +198,13 @@ impl ReservationRegister {
         use rtdb_typed::reservation::{Footprint, Reservation};
 
         let mut book = self.reservation_book(0);
-        for receipt in self.reservation_redemptions.values() {
-            book.resume_above(receipt.sequence);
-        }
         for (sequence, live) in self.reservations() {
-            book.resume_above(sequence);
             if sequence > incarnation && live.lapse > now.0 {
                 let footprint = Footprint::decode_all(&live.footprint).map_err(|_| {
                     Anomaly::from_code(crate::errors::RESERVATION_INVALID, "A live reservation has an invalid footprint")
                 })?;
                 book.restore(sequence, Reservation {
-                    principal: live.principal, requirement: live.requirement.clone(), footprint, lapse: Timestamp(live.lapse),
+                    principal: live.principal, footprint, lapse: Timestamp(live.lapse),
                 });
             }
         }
@@ -215,24 +212,24 @@ impl ReservationRegister {
     }
 
     fn is_empty(&self) -> bool {
-        self.reservations.is_empty() && self.reservation_redemptions.is_empty() && self.reservation_fence.is_none()
+        self.through_sequence == 0 && self.reservation_fence.is_none()
     }
 
     pub(super) fn snapshot(&self) -> Result<Option<Section>> {
         if self.is_empty() {
             return Ok(None);
         }
-        let snapshot = ReservationSnapshot(proto::ShardPlacementSnapshot {
-            version: Some(0),
-            reservations: self.reservations.iter().map(|(&sequence, turn)| proto::ReservationEntry {
-                sequence: Some(sequence), principal: Some(turn.principal.to_vec()), requirement: turn.requirement.encode(),
+        let snapshot = ReservationSnapshot(proto::DedicatedTurnSnapshot {
+            through_sequence: Some(self.through_sequence),
+            turns: self.reservations.iter().map(|(&sequence, turn)| proto::ReservationEntry {
+                sequence: Some(sequence), principal: Some(turn.principal.to_vec()),
                 lapse: Some(turn.lapse), footprint: Some(turn.footprint.clone()),
             }).collect(),
-            reservation_redemptions: self.reservation_redemptions.iter().map(|(conflict, receipt)| proto::ReservationRedemptionEntry {
+            redemptions: self.reservation_redemptions.iter().map(|(conflict, receipt)| proto::DedicatedTurnRedemption {
                 predecessor: Some(conflict.predecessor), attempt: Some(conflict.attempt.to_vec()), sequence: Some(receipt.sequence),
                 lapse: Some(receipt.lapse), lease_micros: Some(receipt.lease_micros), principal: receipt.principal.map(|principal| principal.to_vec()),
             }).collect(),
-            reservation_fence: self.reservation_fence.map(|fence| proto::ReservationFenceEntry {
+            fence: self.reservation_fence.map(|fence| proto::DedicatedTurnFence {
                 through: Some(fence.through), marker: Some(fence.marker), cap: Some(fence.cap), cap_time: fence.cap_time,
             }),
         });
@@ -240,6 +237,9 @@ impl ReservationRegister {
     }
 
     pub(super) fn restore(snapshots: &Entry) -> Result<Self> {
+        if let Some(retired) = snapshots.section("rtdb.fold.ShardPlacementSnapshot") {
+            return Err(rtdb_value::schema::behind_schema(retired.family(), retired.schema()));
+        }
         let Some(ReservationSnapshot(snapshot)) = snapshots.decode_section()? else {
             return Ok(Self::default());
         };
@@ -251,15 +251,14 @@ impl ReservationRegister {
         Ok(register)
     }
 
-    fn from_snapshot(snapshot: proto::ShardPlacementSnapshot) -> Result<Self> {
+    fn from_snapshot(snapshot: proto::DedicatedTurnSnapshot) -> Result<Self> {
         let field = |name| invalid(format!("The reservation snapshot requires {name}"));
+        let through_sequence = snapshot.through_sequence.ok_or_else(|| field("the recorded sequence floor"))?;
         let mut reservations = BTreeMap::<u64, LiveReservation>::new();
-        for entry in snapshot.reservations {
-            let sequence = entry.sequence.filter(|sequence| *sequence > 0).ok_or_else(|| field("a reservation's sequence above 0"))?;
+        for entry in snapshot.turns {
+            let sequence = entry.sequence.filter(|sequence| (1..=through_sequence).contains(sequence)).ok_or_else(|| field("a reservation's sequence above 0"))?;
             let turn = LiveReservation {
                 principal: entry.principal.and_then(|bytes| bytes.try_into().ok()).ok_or_else(|| field("a 32-byte reservation principal"))?,
-                requirement: rtdb_value::reservation::Requirement::decode(&entry.requirement)
-                    .map_err(|_| field("a canonical R68 reservation requirement"))?,
                 lapse: entry.lapse.ok_or_else(|| field("a reservation's lapse"))?,
                 footprint: entry.footprint.ok_or_else(|| field("a reservation's footprint"))?,
                 lease_micros: None,
@@ -270,13 +269,13 @@ impl ReservationRegister {
         }
         let mut reservation_redemptions = BTreeMap::new();
         let mut redeemed_turns = BTreeSet::new();
-        for entry in snapshot.reservation_redemptions {
+        for entry in snapshot.redemptions {
             let conflict = rtdb_typed::reservation::ConflictId {
                 predecessor: entry.predecessor.ok_or_else(|| field("a redemption's predecessor"))?,
                 attempt: entry.attempt.and_then(|bytes| bytes.try_into().ok()).ok_or_else(|| field("a 32-byte redemption attempt"))?,
             };
             let receipt = ReservationRedemption {
-                sequence: entry.sequence.filter(|sequence| *sequence > 0).ok_or_else(|| field("a redemption's sequence above 0"))?,
+                sequence: entry.sequence.filter(|sequence| (1..=through_sequence).contains(sequence)).ok_or_else(|| field("a redemption's sequence above 0"))?,
                 lapse: entry.lapse.ok_or_else(|| field("a redemption's lapse"))?,
                 lease_micros: entry.lease_micros.filter(|lease| *lease > 0).ok_or_else(|| field("a redemption's positive lease"))?,
                 principal: entry.principal.map(|bytes| bytes.try_into().map_err(|_| field("a 32-byte redemption principal"))).transpose()?,
@@ -285,14 +284,14 @@ impl ReservationRegister {
                 return Err(invalid("A conflict and its turn can be redeemed only once"));
             }
             if let Some(turn) = reservations.get_mut(&receipt.sequence) {
-                if turn.lapse != receipt.lapse {
-                    return Err(invalid("A redeemed turn keeps its original lapse"));
+                if turn.lapse != receipt.lapse || Some(turn.principal) != receipt.principal {
+                    return Err(invalid("A redeemed turn keeps its original holder and lapse"));
                 }
                 turn.lease_micros = Some(receipt.lease_micros);
             }
         }
-        let reservation_fence = snapshot.reservation_fence.map(|fence| Ok::<_, Anomaly>(rtdb_typed::reservation::RestoreFence {
-            through: fence.through.ok_or_else(|| field("a reservation fence's sequence"))?,
+        let reservation_fence = snapshot.fence.map(|fence| Ok::<_, Anomaly>(rtdb_typed::reservation::RestoreFence {
+            through: fence.through.filter(|through| *through <= through_sequence).ok_or_else(|| field("a reservation fence's sequence"))?,
             marker: fence.marker.ok_or_else(|| field("a reservation fence's restore marker"))?,
             cap: fence.cap.ok_or_else(|| field("a reservation fence's cut"))?,
             cap_time: fence.cap_time,
@@ -302,23 +301,19 @@ impl ReservationRegister {
         }
         Ok(Self {
             reservations: Arc::new(reservations),
+            through_sequence,
             reservation_redemptions: Arc::new(reservation_redemptions),
             reservation_fence,
         })
     }
 }
 
-/// The reservation checkpoint under the original pre-H.10 family identity.
-pub struct ReservationSnapshot(proto::ShardPlacementSnapshot);
-
-const PRE_H10_SCHEMA: SchemaId = SchemaId([
-    0xa3, 0x4d, 0xfa, 0xd0, 0x3f, 0x38, 0x9d, 0xbc, 0xd5, 0xa8, 0x10, 0xcc, 0x6e, 0x6e, 0x10, 0xde,
-    0x22, 0x15, 0xc4, 0x95, 0x1a, 0xc8, 0x77, 0xa6, 0xb5, 0x2d, 0xe5, 0x2b, 0x45, 0xa7, 0x06, 0x59,
-]);
+/// The base checkpoint of the dedicated turn journal.
+pub struct ReservationSnapshot(proto::DedicatedTurnSnapshot);
 
 impl Schema for ReservationSnapshot {
-    const NAME: &'static str = "rtdb.fold.ShardPlacementSnapshot";
-    const ID: SchemaId = PRE_H10_SCHEMA;
+    const NAME: &'static str = crate::schemas::DEDICATED_TURN_SNAPSHOT_NAME;
+    const ID: SchemaId = crate::schemas::DEDICATED_TURN_SNAPSHOT_ID;
 
     fn encode(&self) -> Result<Vec<u8>> { Ok(self.0.encode_to_vec()) }
 
@@ -326,9 +321,9 @@ impl Schema for ReservationSnapshot {
         if bytes.len() > 16 << 20 {
             return Err(invalid("The reservation snapshot is over its byte budget"));
         }
-        let snapshot = proto::ShardPlacementSnapshot::decode(bytes).map_err(|error| invalid(error.to_string()))?;
-        if snapshot.version != Some(0) || snapshot.encode_to_vec() != bytes {
-            return Err(invalid("The reservation snapshot must carry version zero and only canonical reservation fields"));
+        let snapshot = proto::DedicatedTurnSnapshot::decode(bytes).map_err(|error| invalid(error.to_string()))?;
+        if snapshot.encode_to_vec() != bytes {
+            return Err(invalid("The reservation snapshot must carry only canonical dedicated turn fields"));
         }
         Ok(Self(snapshot))
     }
@@ -375,7 +370,7 @@ mod tests {
         assert_eq!(late.reservations().count(), 0, "a pre-restore turn whose record lands after the restore is never live");
         let conflict = ConflictId { predecessor: 8, attempt: [3; 32] };
         let redeemed = folded(&restored, &ReservationRecord { sequence: 6, event: ReservationEvent::Redeemed {
-            principal: [1; 32], requirement: rtdb_value::reservation::Requirement::Public, lapse: 990,
+            principal: [1; 32], lapse: 990,
             footprint: Footprint::encode_all(&[footprint()]).unwrap(),
             predecessor: conflict.predecessor, attempt: conflict.attempt, lease_micros: 50,
         } }).unwrap();
@@ -393,7 +388,7 @@ mod tests {
     }
 
     fn reserved(sequence: u64, lapse: i64) -> ReservationRecord {
-        ReservationRecord { sequence, event: ReservationEvent::Reserved { principal: [1; 32], requirement: rtdb_value::reservation::Requirement::clauses(&[[[2; 32]]], |set| set).unwrap(), lapse, footprint: vec![9, 9] } }
+        ReservationRecord { sequence, event: ReservationEvent::Reserved { principal: [1; 32], lapse, footprint: vec![9, 9] } }
     }
 
     #[test]
@@ -413,9 +408,9 @@ mod tests {
         assert_eq!(ended.reservations().count(), 0, "an end and a lapse remove their turns");
         assert_eq!(folded(&ended, &ReservationRecord { sequence: 3, event: ReservationEvent::Ended }).unwrap(), ended);
         assert_eq!(folded(&empty, &reserved(0, 900)).unwrap_err().code, crate::errors::RESERVATION_INVALID);
-        let forged = proto::ShardPlacementSnapshot {
-            version: Some(0), reservations: vec![proto::ReservationEntry {
-                sequence: Some(1), principal: Some(vec![0; 31]), requirement: rtdb_value::reservation::Requirement::Public.encode(), lapse: Some(1), footprint: Some(Vec::new()),
+        let forged = proto::DedicatedTurnSnapshot {
+            through_sequence: Some(1), turns: vec![proto::ReservationEntry {
+                sequence: Some(1), principal: Some(vec![0; 31]), lapse: Some(1), footprint: Some(Vec::new()),
             }], ..Default::default()
         };
         assert_eq!(ReservationRegister::from_snapshot(forged).unwrap_err().code, crate::errors::RESERVATION_INVALID);
@@ -431,7 +426,7 @@ mod tests {
             families: Default::default(), valid: ValidSelect::All, filter: None,
         })]).unwrap();
         let reserve = |sequence| ReservationRecord { sequence, event: ReservationEvent::Redeemed {
-            principal: [1; 32], requirement: rtdb_value::reservation::Requirement::clauses(&[[[2; 32]]], |set| set).unwrap(), lapse: 900, footprint: footprint.clone(),
+            principal: [1; 32], lapse: 900, footprint: footprint.clone(),
             predecessor: conflict.predecessor, attempt: conflict.attempt, lease_micros: 300,
         } };
         let held = folded(&ReservationRegister::default(), &reserve(3)).unwrap();
@@ -441,8 +436,6 @@ mod tests {
         assert_eq!(held.reservation_charges(Timestamp(850), 0).collect::<Vec<_>>(), reopened.reservation_charges(Timestamp(850), 0).collect::<Vec<_>>());
         let charge = reopened.reservation_charges(Timestamp(899), 0).next().unwrap();
         assert_eq!(charge.lease_micros, 300);
-        let requirement = rtdb_value::reservation::Requirement::clauses(&[[[2; 32]]], |set| set).unwrap();
-        assert_eq!(charge.class, requirement.digest());
         assert!(reopened.reservation_charges(Timestamp(900), 0).next().is_none());
 
         for event in [ReservationEvent::Ended, ReservationEvent::Lapsed] {
@@ -470,8 +463,23 @@ mod tests {
     }
 
     #[test]
-    fn the_base_snapshot_refuses_legacy_placed_fields_even_at_version_zero() {
-        let section = Section::from_parts(ReservationSnapshot::NAME.into(), ReservationSnapshot::ID, vec![8, 0, 18, 0]);
-        assert_eq!(section.decode::<ReservationSnapshot>().err().unwrap().code, crate::errors::RESERVATION_INVALID);
+    fn the_dedicated_snapshot_refuses_a_retired_requirement() {
+        let mut turn = proto::ReservationEntry {
+            sequence: Some(1), principal: Some(vec![1; 32]), lapse: Some(900), footprint: Some(vec![]),
+        }.encode_to_vec();
+        prost::encoding::bytes::encode(6, &vec![0], &mut turn);
+        let mut bytes = Vec::new();
+        prost::encoding::bytes::encode(1, &turn, &mut bytes);
+        prost::encoding::uint64::encode(4, &1, &mut bytes);
+        assert_eq!(ReservationSnapshot::try_decode(&bytes).err().unwrap().code, crate::errors::RESERVATION_INVALID);
+    }
+
+    #[test]
+    fn a_finished_turn_keeps_its_sequence_floor_across_reopen() {
+        let mut register = folded(&ReservationRegister::default(), &reserved(3, 900)).unwrap();
+        register.fold(&ReservationRecord { sequence: 3, event: ReservationEvent::Ended }).unwrap();
+        let book = reopen(&register).reservation_book(0);
+        assert!(book.is_empty());
+        assert_eq!(book.sequence(), 3);
     }
 }

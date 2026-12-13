@@ -3,15 +3,6 @@
 use super::*;
 
 impl State {
-    pub(super) fn reflected_clearance(&self, erased: &BTreeSet<UnitDigest>, epoch: usize) -> Result<Cow<'_, ClearanceIndex>> {
-        if self.clearance_erase_epoch == epoch {
-            return Ok(Cow::Borrowed(&self.clearance));
-        }
-        let mut clearance = self.clearance.clone();
-        for unit in erased { clearance.close_unit(&unit.0)?; }
-        Ok(Cow::Owned(clearance))
-    }
-
     pub(super) fn inherit(&mut self, filter: &ForkFilter) -> Result<()> {
         for (name, table) in &mut self.tables {
             let table_ref = name.table_ref();
@@ -23,7 +14,6 @@ impl State {
             *section = section.retaining(|entry| versions.contains(&entry.version));
             !section.is_empty()
         });
-        self.clearance.retain_versions(|version| versions.contains(&version))?;
         self.deadlines.retain(|row, _| rtdb_typed::submit::reaction::ReactionAddress::parts(&row.row_key).is_some()
             || filter.contains(&row.table, &row.row_key));
         self.expiries.retain(|(_, table, key)| filter.contains(&table.table_ref(), key));
@@ -92,7 +82,6 @@ impl State {
                     if !missing.is_empty() {
                         for target in &missing {
                             self.sections.remove(&target.key);
-                            self.clearance.remove(&target.key);
                             delta.remove(&target.key);
                         }
                         for events in table.rows.values() {
@@ -115,7 +104,6 @@ impl State {
                     }
                     self.expiries.retain(|(_, name, _)| name != table);
                     self.sections.retain(|key, _| key.table != table.table_ref());
-                    self.clearance.retain_sections(|key| key.table != table.table_ref());
                     changes.entry(table.clone()).or_default().wholesale = Some(Version(at));
                 }
                 Write::Put { table, row } => {
@@ -183,18 +171,6 @@ impl State {
                         if admitted {
                             expiry_transfers.insert((key.clone(), event.version));
                         }
-                    }
-                }
-            }
-        }
-        for table in changes.keys().filter_map(|name| self.tables.get(name)) {
-            for (_, projection, _, key) in maintained_keys(&table.def, table.generation, time) {
-                if matches!(projection.kind, rtdb_index::projection::Kind::Ordered(rtdb_index::projection::Ordered::TotalClearance { .. }))
-                    && let Some(entries) = delta.remove(&key)
-                {
-                    let section = self.clearance.section_mut(key);
-                    for entry in &entries {
-                        section.apply(entry).map_err(|_| Refusal::EvidenceUnavailable)?;
                     }
                 }
             }

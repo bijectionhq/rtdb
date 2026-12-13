@@ -209,8 +209,9 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
             | crate::records::ControlFamily::ReceiptWatermark
             | crate::records::ControlFamily::PoolDomain
             | crate::records::ControlFamily::CensusFence
-            | crate::records::ControlFamily::ReservationLimits
             | crate::records::ControlFamily::GrantRoots
+            | crate::records::ControlFamily::FounderAuthority
+            | crate::records::ControlFamily::TerminalPrincipalRevocation
             | crate::records::ControlFamily::FenceEnrollment
             | crate::records::ControlFamily::FenceLineage
             | crate::records::ControlFamily::FenceInstallation

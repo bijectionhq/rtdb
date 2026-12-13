@@ -25,7 +25,7 @@
         "rust/crates/tx/src/family/typed.rs"
       ],
       "require": {
-        "a recorded definition carries a total's bound both ways (SHARD-v2 R59)": "bound:\\s+bound\\.as_ref\\(\\)\\.map\\(\\|bound\\|\\s+proto::typed_index_def::total::Bound[\\s\\S]*?bound:\\s+total\\.bound\\.map\\(\\|bound\\|\\s+\\{[\\s\\S]*?rtdb_typed::model::TotalBound"
+        "a recorded definition carries a total's bound both ways (SHARD-v2 R59)": "bound:\\s+bound\\.as_ref\\(\\)\\.map\\(\\|bound\\|\\s+proto::typed_index_def::total::Bound[\\s\\S]*?bound:\\s+total\\.bound\\.map\\(\\|bound\\|\\s+rtdb_typed::model::TotalBound::new\\(bound\\.sum, bound\\.max, bound\\.scope\\)\\)"
       }
     }
   ]

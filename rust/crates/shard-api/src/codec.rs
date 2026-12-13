@@ -9,11 +9,11 @@ use rtdb_value::object::{ObjectName, ObjectRef, ObjectSpace};
 use rtdb_value::schema::Schema;
 use rtdb_history::Entry;
 use rtdb_tx::{system_time::{TimeReq, TimeRefusal}, time_window::{TimeWindow, WindowFit}};
-use rtdb_value::{coord::{Version, WriterEpoch}, error::{Anomaly, ReservationLimit, ReservationStock, ReservationStockExhaustion, Result}, timestamp::Timestamp};
+use rtdb_value::{coord::{Version, WriterEpoch}, error::{Anomaly, ReservationStock, ReservationStockExhaustion, Result}, timestamp::Timestamp};
 use rtdb_wire::shard::v1 as pb;
 use rtdb_shard::{
     AskEraseTurn, AwaitEraseTurn, EraseDeferred, EraseGrant, ErasePlan, EraseTicket, EraseTurn, EraseTurnAnswer, EraseXactAsk, FrozenErase,
-    reservation::{AfterConflict, Check, Footprint, Grant, InvalidDescriptor, Refusal, Requirement, Rival, Standing, Ticket, Turn},
+    reservation::{AfterConflict, Check, Footprint, Grant, Refusal, Rival, Ticket, Turn},
     AppendTerms, Ask, BatchGranted, Report, ReserveAsk, SubmitAnswer, TurnCheckAsk, CommittedFrame, FenceGrant, Forwarded, FrameBatch, GlobalRecord, GrantAsk, Granted, Owing, ReadLeaseGrant, Registration, ShardFrame,
     ShardGrant, ShardRoot, StagingWork, StreamRound, XactAsk, XactEnd,
 };
@@ -756,11 +756,9 @@ fn refusal_number(refusal: Refusal) -> Result<u32> {
         Refusal::Disabled => 1,
         Refusal::EmptyFootprint => 2,
         Refusal::InvalidFootprint => 3,
-        Refusal::StockExhausted(exhausted) => match (exhausted.stock, exhausted.limit) {
-            (ReservationStock::Count, ReservationLimit::Tier) => 4,
-            (ReservationStock::Count, ReservationLimit::HolderLabel) => 7,
-            (ReservationStock::LeaseTime, ReservationLimit::Tier) => 8,
-            (ReservationStock::LeaseTime, ReservationLimit::HolderLabel) => 9,
+        Refusal::StockExhausted(exhausted) => match exhausted.stock {
+            ReservationStock::Count => 4,
+            ReservationStock::LeaseTime => 8,
         },
         Refusal::SequenceExhausted => 10,
         Refusal::InvalidTicket => 5,
@@ -774,10 +772,8 @@ fn refusal_from(number: u32) -> Result<Refusal> {
         1 => Refusal::Disabled,
         2 => Refusal::EmptyFootprint,
         3 => Refusal::InvalidFootprint,
-        4 => Refusal::StockExhausted(ReservationStockExhaustion { stock: ReservationStock::Count, limit: ReservationLimit::Tier }),
-        7 => Refusal::StockExhausted(ReservationStockExhaustion { stock: ReservationStock::Count, limit: ReservationLimit::HolderLabel }),
-        8 => Refusal::StockExhausted(ReservationStockExhaustion { stock: ReservationStock::LeaseTime, limit: ReservationLimit::Tier }),
-        9 => Refusal::StockExhausted(ReservationStockExhaustion { stock: ReservationStock::LeaseTime, limit: ReservationLimit::HolderLabel }),
+        4 => Refusal::StockExhausted(ReservationStockExhaustion { stock: ReservationStock::Count }),
+        8 => Refusal::StockExhausted(ReservationStockExhaustion { stock: ReservationStock::LeaseTime }),
         10 => Refusal::SequenceExhausted,
         5 => Refusal::InvalidTicket,
         6 => Refusal::Expired,
@@ -793,30 +789,6 @@ pub fn ticket_from(wire: &pb::TurnTicket) -> Result<Ticket> {
     Ok(Ticket::new(array(&wire.database, "ticket database")?, wire.sequence, Timestamp(wire.lapse)))
 }
 
-fn wire_sets(sets: &[rtdb_value::reservation::TokenSet]) -> Vec<pb::TokenSet> {
-    sets.iter().map(|set| pb::TokenSet { tokens: set.tokens().iter().map(|token| token.to_vec()).collect() }).collect()
-}
-
-fn wire_requirement(requirement: &Requirement) -> pb::ReservationRequirement {
-    use pb::reservation_requirement::{Clauses, Form, Public};
-
-    let form = match requirement {
-        Requirement::Public => Form::Public(Public {}),
-        Requirement::Clauses(_) => Form::Clauses(Clauses { sets: wire_sets(requirement.sets()) }),
-    };
-    pb::ReservationRequirement { form: Some(form) }
-}
-
-fn requirement_from(wire: Option<&pb::ReservationRequirement>) -> Result<Requirement> {
-    use pb::reservation_requirement::Form;
-
-    match wire.and_then(|requirement| requirement.form.as_ref()) {
-        Some(Form::Public(_)) => Ok(Requirement::Public),
-        Some(Form::Clauses(clauses)) => Ok(Requirement::clauses(&clauses.sets, |set| &set.tokens)?),
-        None => Err(InvalidDescriptor.into()),
-    }
-}
-
 /// A reserve ask as a request (SHARD-v2 R40): the conflict evidence, with its footprint as the typed layer's canonical bytes.
 pub fn reserve_request(ask: &ReserveAsk) -> Result<pb::ReserveRequest> {
     use pb::reserve_request::Footprint as Held;
@@ -827,7 +799,7 @@ pub fn reserve_request(ask: &ReserveAsk) -> Result<pb::ReserveRequest> {
     };
     Ok(pb::ReserveRequest {
         database: conflict.database().to_vec(), principal: conflict.principal().to_vec(), incarnation: conflict.incarnation(),
-        footprint: Some(footprint), requirement: Some(wire_requirement(&ask.requirement)), now: ask.now.0, deadline: ask.deadline.0,
+        footprint: Some(footprint), now: ask.now.0, deadline: ask.deadline.0,
         predecessor: conflict.deciding().map(|id| id.predecessor), attempt: conflict.deciding().map(|id| id.attempt.to_vec()),
     })
 }
@@ -850,7 +822,6 @@ pub fn reserve_ask(wire: &pb::ReserveRequest) -> Result<ReserveAsk> {
     }
     Ok(ReserveAsk {
         conflict,
-        requirement: requirement_from(wire.requirement.as_ref())?,
         now: Timestamp(wire.now),
         deadline: Timestamp(wire.deadline),
     })
@@ -865,11 +836,11 @@ pub fn reserve_reply_from(wire: &pb::ReserveReply) -> Result<Grant> {
     Ok(Grant { lapse: ticket.lapse(), ticket, count: wire.count, lease_micros: wire.lease_micros })
 }
 
-/// A turn check as a request: the attempt, its standing, its principal and the ordering instant, never the decision's rows.
+/// A turn check as a request: the attempt, its principal and the ordering instant, never the decision's rows.
 pub fn check_request(ask: &TurnCheckAsk<'_>) -> pb::CheckTurnRequest {
     pb::CheckTurnRequest {
         database: ask.database.to_vec(), principal: ask.principal.to_vec(), attempt: ask.turn.attempt.as_ref().map(ticket),
-        standing: wire_sets(ask.turn.standing.sets()), now: ask.now.0,
+        now: ask.now.0,
     }
 }
 
@@ -877,7 +848,6 @@ pub fn check_request(ask: &TurnCheckAsk<'_>) -> pb::CheckTurnRequest {
 pub fn check_ask_from(wire: &pb::CheckTurnRequest) -> Result<([u8; 16], [u8; 32], Turn, Timestamp)> {
     let turn = Turn {
         attempt: wire.attempt.as_ref().map(ticket_from).transpose()?,
-        standing: Standing::new(&wire.standing, |set| &set.tokens)?,
     };
     Ok((array(&wire.database, "database")?, array(&wire.principal, "principal")?, turn, Timestamp(wire.now)))
 }

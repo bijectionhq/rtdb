@@ -6,6 +6,7 @@
       ],
       "require": {
         "placed linked redemptions arm from their own reservation put": "(?s)before\\.shard_placement\\(\\)\\.version\\(\\) != 0.*?qualify_escrow_expiry\\(base, effects, request, frame, &mut automatic_expiries\\)",
+        "the linked nomination binds the original request claim and declaration": "let premises = request\\.fence_premises\\(\\)\\.ok_or_else\\(super::invalid_record\\)\\?;\\s*let owner = movement\\.selected_owner\\(&premises\\.claims, premises\\.expected_incarnation\\)\\.ok_or_else\\(super::invalid_record\\)\\?;\\s*let escrow = EscrowDeadline \\{\\s*cell, bound, account: movement\\.request\\.account,\\s*declaration_generation: movement\\.request\\.declaration_generation, owner,",
         "the reservation write alone replaces the ordinary sweep nomination": "(?s)Effect::Put \\{ table, cells, \\.\\. \\}.*?\\*stored == key\\)\\)\\).*?expiries\\.insert\\(plain\\.clone\\(\\), false\\);.*?expiries\\.insert\\(ExpiryDeadline \\{ escrow: Some\\(escrow\\), \\.\\.plain \\}, true\\);"
       }
     },
@@ -31,6 +32,7 @@
       ],
       "require": {
         "the linked release checks the row cell owner before the role parent": "(?s)let \\(_, owner\\) = place_row\\(head, table, &key\\)\\?;\\s*if owner != self\\.shard \\{.*?if parent != owner \\{\\s*return Err\\(crate::misrouted",
+        "the due release uses the original charge owner and generation": "account: escrow\\.account, declaration_generation: escrow\\.declaration_generation,\\s*action: Action::Release\\(ChargeRef::from_owner\\(escrow\\.reservation, escrow\\.owner\\)\\)",
         "the release goes through the local write path under the exact due bound": "(?s)within: Some\\(HistoryWindow::NotBefore\\(Timestamp\\(deadline\\.at_micros\\)\\)\\).*?self\\.transact_batch_once\\(&\\[ready\\]\\)\\.await",
         "a completed charge receipt retires the exact linked nomination": "(?s)Some\\(Evidence::Applied \\{ escrow: Some\\(Receipt::Released \\{ reservation, returned \\}\\), \\.\\. \\}\\)\\s*if reservation == escrow\\.reservation =>.*?AutomaticExpiryEdits::retiring\\(\\[deadline\\.clone\\(\\)\\]\\)"
       }

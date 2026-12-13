@@ -3,16 +3,14 @@
 use std::{
     convert::Infallible,
     future::Future,
-    num::{NonZeroU32, NonZeroU64},
     pin::Pin,
     sync::Arc,
     task::{Context, Poll},
 };
 
 use rtdb_adapter_api::{cell::v1 as proto, cell_paths, data::v1 as data, status::invalid_request_status};
-use rtdb_cell::{control::ControlPlane, records::{Db, ReservationLimitEdit, ReservationLimitRecord}};
+use rtdb_cell::control::ControlPlane;
 use rtdb_value::cell_account::{AccountEdit, AccountId, CellAccount, CellAccountState};
-use rtdb_typed::reservation::{ChargingLimits, StockLimit};
 use rtdb_value::error::{Anomaly, OutcomeEffect};
 use tonic::{
     Request, Response, Status,
@@ -78,18 +76,6 @@ impl CellOperatorService {
         })
     }
 
-    async fn set_reservation_limits(&self, body: proto::SetReservationLimitsRequest) -> Result<proto::SetReservationLimitsReply, Status> {
-        let (plane, _) = self.0.as_ref()
-            .ok_or_else(|| unsupported_status("SetReservationLimits", "This listener does not host a control plane"))?;
-        let database = uuid::Uuid::from_slice(&body.database_id).map(Db)
-            .map_err(|_| invalid_request_status("Expected a 16-byte database id"))?;
-        let limits = body.limits.map(decode_limits).transpose()?;
-        let (recorded, current) = match plane.desk().set_reservation_limits(database, body.expected_revision, limits).await.map_err(edit_refusal)? {
-            ReservationLimitEdit::Recorded(current) => (true, Some(current)),
-            ReservationLimitEdit::Conflict(current) => (false, current),
-        };
-        Ok(proto::SetReservationLimitsReply { recorded, current: current.map(encode_reservation_record) })
-    }
 }
 
 fn not_applied(error: Anomaly) -> Status {
@@ -102,34 +88,6 @@ fn edit_refusal(error: Anomaly) -> Status {
         OutcomeEffect::NotApplied => RefusalEffect::NotApplied,
     };
     status_from_anomaly(error, effect)
-}
-
-fn decode_limits(wire: proto::ReservationLimits) -> Result<ChargingLimits, Status> {
-    let invalid = || invalid_request_status("Enabled reservation limits must be positive absolute amounts");
-    Ok(ChargingLimits {
-        attempt_lease_micros: NonZeroU64::new(wire.attempt_lease_micros).ok_or_else(invalid)?,
-        holder: StockLimit {
-            count: NonZeroU32::new(wire.holder_count).ok_or_else(invalid)?,
-            lease_micros: NonZeroU64::new(wire.holder_lease_micros).ok_or_else(invalid)?,
-        },
-        tier: StockLimit {
-            count: NonZeroU32::new(wire.tier_count).ok_or_else(invalid)?,
-            lease_micros: NonZeroU64::new(wire.tier_lease_micros).ok_or_else(invalid)?,
-        },
-    })
-}
-
-fn encode_reservation_record(record: ReservationLimitRecord) -> proto::ReservationLimitRecord {
-    proto::ReservationLimitRecord {
-        revision: record.revision.get(),
-        limits: record.limits.map(|limits| proto::ReservationLimits {
-            attempt_lease_micros: limits.attempt_lease_micros.get(),
-            holder_count: limits.holder.count.get(),
-            holder_lease_micros: limits.holder.lease_micros.get(),
-            tier_count: limits.tier.count.get(),
-            tier_lease_micros: limits.tier.lease_micros.get(),
-        }),
-    }
 }
 
 fn encode_record(record: CellAccount) -> proto::CellAccountRecord {
@@ -184,8 +142,6 @@ impl Service<http::Request<Body>> for CellOperatorService {
                 unary!(self.clone(), request, get, proto::GetCellAccountRequest, proto::GetCellAccountReply),
             cell_paths::LIST_CELL_ACCOUNTS =>
                 unary!(self.clone(), request, list, proto::ListCellAccountsRequest, proto::ListCellAccountsReply),
-            cell_paths::SET_RESERVATION_LIMITS =>
-                unary!(self.clone(), request, set_reservation_limits, proto::SetReservationLimitsRequest, proto::SetReservationLimitsReply),
             _ => Box::pin(async { Ok(unsupported_status("cell.method", "Unknown cell operator RPC method").into_http()) }),
         }
     }

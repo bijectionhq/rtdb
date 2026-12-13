@@ -368,6 +368,7 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
             rtdb_typed::submit::Mutation::Put {
                 table,
                 row: rtdb_typed::submit::PutRow {
+                    bound_debits: Default::default(),
                     id: b"k".to_vec(), place: b"public".to_vec(), units: Default::default(),
                     valid_from: None, valid_to: None, expires: None,
                     columns: [("v".to_owned(), rtdb_typed::submit::Term::Value(rtdb_typed::model::Value::Utf8("value".to_owned())))].into(),
@@ -746,6 +747,7 @@ async fn private_restore_retry(placed: bool) {
             rtdb_typed::submit::Mutation::Put {
                 table,
                 row: rtdb_typed::submit::PutRow {
+                    bound_debits: Default::default(),
                     id: b"k".to_vec(), place: b"public".to_vec(), units: Default::default(),
                     valid_from: None, valid_to: None, expires: None,
                     columns: [("v".to_owned(), rtdb_typed::submit::Term::Value(rtdb_typed::model::Value::Utf8("undone".to_owned())))].into(),

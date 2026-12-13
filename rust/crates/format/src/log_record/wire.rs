@@ -3,7 +3,7 @@ use rtdb_value::error::{Anomaly, Result};
 
 use super::invalid;
 
-mod reservation;
+pub(super) mod reservation;
 mod shard;
 
 #[derive(Message)]
@@ -11,7 +11,7 @@ pub(super) struct Record {
     // Exactly the tags of `Kind`'s variants: prost decodes only the tags listed here into the oneof, and panics on a
     // listed tag no variant has. The tags left out belonged to removed records and stay unused.
     // Tags 1, 4, 5, 7, 8, 21, 22, 23, 24, 26, 28, 29, 31, 32, 33, 34, 36, 37, 38, 39, 42, 53, 54, 55 retired into owner sections or removed; 43 to 46 (Slot, Settle, Apply, Void) retired by SHARD-v2 section 4; 51 (VersionLease) retired by SHARD-v2 section 3.
-    #[prost(oneof = "Kind", tags = "47, 48, 49, 50, 52, 56, 57, 58, 59, 60, 62, 63, 64, 65, 66, 67, 68, 71, 72, 73")]
+    #[prost(oneof = "Kind", tags = "47, 48, 49, 50, 52, 56, 57, 58, 60, 62, 63, 64, 65, 66, 67, 68, 71, 72, 73")]
     kind: Option<Kind>,
 }
 
@@ -35,9 +35,7 @@ enum Kind {
     // SHARD-v2 R63: home's record of a receiver's durable `Adopted`. Additive: a reader that predates it refuses the frame.
     #[prost(message, tag = "58")]
     Adoption(shard::Adoption),
-    // SHARD-v2 R40: one event of home's durable reservation book. Additive: a reader that predates it refuses the frame.
-    #[prost(message, tag = "59")]
-    Reservation(reservation::Reservation),
+    // Tag 59 (Reservation) is retired. Dedicated turn edits have their own section.
     // SHARD-v2 §5.1 K5, R56: home's write-ahead record of a scoped erase's grant. Additive: a reader that predates it refuses the frame.
     #[prost(message, tag = "60")]
     ScopedGrant(shard::ScopedGrant),
@@ -76,6 +74,9 @@ impl Record {
         let mut fields = bytes;
         while !fields.is_empty() {
             let (tag, wire) = decode_key(&mut fields).map_err(|error| invalid(error.to_string()))?;
+            if tag == 59 {
+                return Err(invalid("The log record carries a retired reservation event"));
+            }
             if matches!(tag, 69 | 70) {
                 return Err(invalid("The log record carries a retired C9 field"));
             }
@@ -101,7 +102,7 @@ impl Record {
     pub(super) fn from_log(record: &super::Record) -> Result<Option<Self>> {
         Ok(match record {
             super::Record::Beacon => None,
-            super::Record::Reservation(record) => Some(Self { kind: Some(Kind::Reservation(reservation::encode(record))) }),
+            super::Record::Reservation(_) => return Err(invalid("A dedicated turn edit requires its own section")),
             super::Record::Shard(record) => Some(Self::from_shard(record)?),
         })
     }
@@ -118,7 +119,7 @@ impl Record {
         }
         let record = match super::Record::try_from(self)? {
             super::Record::Shard(record) => record,
-            super::Record::Reservation(_) => return Ok(XactCutoverScan::Ready),
+            super::Record::Reservation(_) => return Err(invalid("A shard operation cannot carry a dedicated turn edit")),
             super::Record::Beacon => return Err(invalid("A shard operation section lacks its operation")),
         };
         Ok(match record {
@@ -150,7 +151,6 @@ impl TryFrom<Record> for super::Record {
                 Kind::Mark(mark) => Self::Shard(shard::mark(mark)?),
                 Kind::Lease(lease) => Self::Shard(shard::lease(lease)?),
                 Kind::Adoption(adoption) => Self::Shard(shard::adoption(adoption)),
-                Kind::Reservation(record) => Self::Reservation(reservation::decode(record)?),
                 Kind::Xact(xact) => Self::Shard(shard::xact(xact)?),
                 Kind::Held(held) => Self::Shard(shard::held(held)?),
                 Kind::FenceIntent(intent) => Self::Shard(shard::fence_intent(intent)?),

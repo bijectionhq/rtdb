@@ -129,9 +129,10 @@ impl Writes<'_> {
         let witnessed = self.database.write_view().write_witness(request).await?;
         let features = self.database.write_view().write_features();
         let write = self.database.erasure().admit_erase_ancestry(request).await?;
+        let head = self.database.write_state.writer.as_ref().map(|writer| writer.pipeline.meta())
+            .unwrap_or_else(|| self.database.durable_transactions().head().meta.as_ref());
+        let write = self.database.authorize_escrow_issuer(write, head).await?;
         let write = if write.adapter_submit().is_some_and(|(_, submit)| submit.has_issued_fence_writes()) {
-            let head = self.database.write_state.writer.as_ref().map(|writer| writer.pipeline.meta())
-                .unwrap_or_else(|| self.database.durable_transactions().head().meta.as_ref());
             self.database.authorize_fence_writes(write, head).await?
         } else {
             write

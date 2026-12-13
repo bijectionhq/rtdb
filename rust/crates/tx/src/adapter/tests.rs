@@ -39,8 +39,9 @@ struct View {
     /// Bound rows (by storage key) this view has not read: the judge asks for them (SHARD-v2 R59).
     bounds_unread: BTreeSet<Vec<u8>>,
     placed_escrow_due: bool,
+    escrow_claim: Option<rtdb_typed::escrow::FenceOwner>,
+    escrow_issuer: Option<Digest>,
     expiry_versions: BTreeMap<(TableName, Vec<u8>), rtdb_index::projection::VersionId>,
-    bound_sections: BTreeMap<rtdb_index::section::SectionKey, rtdb_index::total::clearance::ClearanceSection>,
     bindings: BTreeMap<Vec<u8>, rtdb_typed::erase::binding::BindingEvidence>,
     binding_time: rtdb_typed::erase::binding::BindingTime,
     binding_adoption: Option<rtdb_typed::erase::binding::AdoptionEvidence>,
@@ -64,7 +65,8 @@ impl Predecessor for View {
         self.bindings.get(&binding.key()).copied().ok_or(Refusal::EvidenceUnavailable)
     }
 
-    fn escrow_incarnation(&self) -> Option<[u8; 32]> { Some([9; 32]) }
+    fn escrow_claim(&self) -> Option<rtdb_typed::escrow::FenceOwner> { self.escrow_claim }
+    fn escrow_issuer(&self) -> Option<Digest> { self.escrow_issuer }
     fn admits_escrow_due(&self) -> bool { self.placed_escrow_due }
     fn generation_floor(&self, protection: &[u8; 32]) -> rtdb_typed::generation_floor::GenerationFloor { self.generation_floors.get(protection) }
     fn head(&self) -> Head { head() }
@@ -94,19 +96,7 @@ impl Predecessor for View {
     fn unique_holders(&self, _: &rtdb_typed::submit::UniqueRead) -> Result<u64, Refusal> { Err(Refusal::EvidenceUnavailable) }
 
     fn visible(&self, table: &TableName, _: &rtdb_typed::filter::Predicate) -> Result<Vec<Cow<'_, Row>>, Refusal> {
-        assert!(self.bound_sections.keys().all(|section| section.table != table.table_ref()));
         Ok(self.rows.iter().filter(|((name, _), _)| name == table).flat_map(|(_, rows)| rows).map(Cow::Borrowed).collect())
-    }
-
-    fn bound_group_clears(&self, group: &rtdb_typed::bound::BoundKey, token: rtdb_value::labels::ReaderScopeToken, at: Timestamp) -> Result<bool, Refusal> {
-        use rtdb_index::section::SectionKey;
-
-        let defined = self.definitions.get(&group.table).ok_or(Refusal::EvidenceUnavailable)?;
-        let identity = rtdb_typed::index_projection::clearance_identity(&defined.def, &group.index)
-            .ok_or(Refusal::EvidenceUnavailable)?;
-        let key = SectionKey { table: group.table.table_ref(), identity, generation: 1 };
-        let section = self.bound_sections.get(&key).ok_or(Refusal::EvidenceUnavailable)?;
-        Ok(section.support(&group.scope, token, at).clears())
     }
 
     fn indexed_guard_selection(&self, _: &Predicate, _: Option<Version>) -> Result<&rtdb_typed::submit::IndexedGuardSelection, rtdb_typed::submit::IndexedGuardError> {
@@ -192,6 +182,7 @@ fn put(id: &[u8], owner: &str) -> Mutation {
     Mutation::Put {
         table: table(),
         row: PutRow {
+            bound_debits: Default::default(),
             id: id.to_vec(),
             place: b"home".to_vec(),
             units: Default::default(),
@@ -327,6 +318,7 @@ fn an_unchanged_guard_conflicts_with_a_later_image_its_predicate_matches() {
 #[test]
 fn a_clamped_add_applies_what_fits_and_a_refusing_add_refuses_past_its_bound() {
     let add = |overflow| Mutation::Add(BoundedAdd {
+        bound_debits: Default::default(),
         table: table(), place: b"home".to_vec(), id: b"a".to_vec(), column: "balance".to_owned(), delta: 7, min: 0, max: 5, overflow,
         expires: None,
         units_on_create: BTreeSet::new(),
@@ -341,6 +333,7 @@ fn a_clamped_add_applies_what_fits_and_a_refusing_add_refuses_past_its_bound() {
 #[test]
 fn a_failed_condition_takes_the_alternative() {
     let add = BoundedAdd {
+        bound_debits: Default::default(),
         table: table(), place: b"home".to_vec(), id: b"a".to_vec(), column: "balance".to_owned(), delta: -1, min: 0, max: 5,
         overflow: Overflow::Refuse, expires: None,
         units_on_create: BTreeSet::new(),
@@ -366,6 +359,7 @@ fn with_lifetime() -> View {
 
 fn counter(delta: i64, expires: Option<i64>) -> BoundedAdd {
     BoundedAdd {
+        bound_debits: Default::default(),
         table: table(), place: b"home".to_vec(), id: b"c".to_vec(), column: "balance".to_owned(), delta, min: 0, max: 10,
         overflow: Overflow::Refuse, expires,
         units_on_create: BTreeSet::new(),
@@ -1118,9 +1112,6 @@ fn a_predecessor_that_cannot_answer_for_a_unit_leaves_the_evidence_unavailable()
         }
         fn unique_holders(&self, read: &rtdb_typed::submit::UniqueRead) -> Result<u64, Refusal> { self.0.unique_holders(read) }
         fn visible(&self, table: &TableName, predicate: &Predicate) -> Result<Vec<Cow<'_, Row>>, Refusal> { self.0.visible(table, predicate) }
-        fn bound_group_clears(&self, key: &rtdb_typed::bound::BoundKey, token: rtdb_value::labels::ReaderScopeToken, at: Timestamp) -> Result<bool, Refusal> {
-            self.0.bound_group_clears(key, token, at)
-        }
         fn indexed_guard_selection(&self, predicate: &Predicate, since: Option<Version>) -> Result<&rtdb_typed::submit::IndexedGuardSelection, rtdb_typed::submit::IndexedGuardError> {
             self.0.indexed_guard_selection(predicate, since)
         }

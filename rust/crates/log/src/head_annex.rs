@@ -1,10 +1,10 @@
-use std::collections::BTreeSet;
+use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64};
 
 use bytes::Bytes;
 
 use logkeeper_contract::Lsn;
 
-use rtdb_value::coord::Version;
+use rtdb_value::{coord::Version, error::{Anomaly, Kind, Result, UnavailableKind}};
 
 use crate::{WitnessedDeadline, deadline::{RowDeadlineAppend, RowDeadlineRoots}, restorable_floor::RestorableFloor};
 
@@ -18,6 +18,32 @@ const TAG_V5: &[u8] = b"rtdb/head-annex/v5\0";
 const TAG_V6: &[u8] = b"rtdb/head-annex/v6\0";
 /// A checked floor's physical archive boundary, followed by its annex.
 const TAG_V7: &[u8] = b"rtdb/head-annex/v7\0";
+/// A nonempty set of exact declaration keys, followed by the remaining annex.
+const TAG_V8: &[u8] = b"rtdb/head-annex/v8\0";
+/// A nonempty map of verified founder revisions and their canonical body digests.
+const TAG_V9: &[u8] = b"rtdb/head-annex/v9\0";
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FounderRevision {
+    pub revision: NonZeroU64,
+    pub body_digest: [u8; 32],
+}
+
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct EscrowBound {
+    key: Box<[u8]>,
+    generation: NonZeroU64,
+}
+
+impl EscrowBound {
+    pub fn new(key: Box<[u8]>, generation: NonZeroU64) -> Option<Self> {
+        (!key.is_empty() && u16::try_from(key.len()).is_ok()).then_some(Self { key, generation })
+    }
+
+    pub fn key(&self) -> &[u8] { &self.key }
+
+    pub fn generation(&self) -> NonZeroU64 { self.generation }
+}
 
 /// Owner-sectioned head annex carried by Logkeeper heads (Pass C §3.1, §4; Amendment 7 keeps
 /// row-deadline roots alongside `RestorableFloor` and the opaque control-plane `Standing` section).
@@ -45,13 +71,79 @@ pub struct HeadAnnex {
     pub version_ceiling: Option<Version>,
     /// Namespaces for which this database is a ledger with a started stamp append.
     pub lineage_stamps: BTreeSet<[u8; 32]>,
+    /// Bounds ever encumbered by external escrow or its linked row effects.
+    pub external_escrow_bounds: BTreeSet<EscrowBound>,
+    /// The highest verified revision of each founder authority used by this database.
+    pub founder_revisions: BTreeMap<[u8; 16], FounderRevision>,
 }
 
 impl HeadAnnex {
+    /// Installs a verified founder revision, returning whether the stored floor advances.
+    pub(crate) fn advance_founder_revision(&mut self, founder: [u8; 16], candidate: FounderRevision) -> Result<bool> {
+        let unavailable = |message| Anomaly::from_code(Kind::Unavailable(UnavailableKind::Unavailable).code(), message);
+        if founder == [0; 16] {
+            return Err(unavailable("The verified founder has no database identity"));
+        }
+        if let Some(known) = self.founder_revisions.get(&founder) {
+            if candidate.revision < known.revision {
+                return Err(unavailable("The verified founder revision is below the admission floor"));
+            }
+            if candidate.revision == known.revision {
+                return if candidate.body_digest == known.body_digest { Ok(false) } else {
+                    Err(unavailable("Two founder bodies claim the same revision"))
+                };
+            }
+        }
+        if self.founder_revisions.len() >= usize::from(u16::MAX) && !self.founder_revisions.contains_key(&founder) {
+            return Err(unavailable("The founder revision annex is full"));
+        }
+        self.founder_revisions.insert(founder, candidate);
+        Ok(true)
+    }
+
     pub fn decode(bytes: &[u8]) -> Option<Self> {
         if bytes.is_empty() {
             return Some(Self::default());
         }
+        let mut founder_revisions = BTreeMap::new();
+        let bytes = if let Some(remaining) = bytes.strip_prefix(TAG_V9) {
+            let (count, mut remaining) = remaining.split_first_chunk::<2>()?;
+            let count = u16::from_be_bytes(*count);
+            if count == 0 { return None; }
+            for _ in 0..count {
+                let (founder, rest) = remaining.split_first_chunk::<16>()?;
+                let (revision, rest) = rest.split_first_chunk::<8>()?;
+                let (body_digest, rest) = rest.split_first_chunk::<32>()?;
+                let revision = NonZeroU64::new(u64::from_be_bytes(*revision))?;
+                if *founder == [0; 16] || founder_revisions.last_key_value().is_some_and(|(last, _)| last >= founder) {
+                    return None;
+                }
+                founder_revisions.insert(*founder, FounderRevision { revision, body_digest: *body_digest });
+                remaining = rest;
+            }
+            remaining
+        } else {
+            bytes
+        };
+        let mut external_escrow_bounds = BTreeSet::new();
+        let bytes = if let Some(remaining) = bytes.strip_prefix(TAG_V8) {
+            let (count, mut remaining) = remaining.split_first_chunk::<2>()?;
+            let count = u16::from_be_bytes(*count);
+            if count == 0 { return None; }
+            for _ in 0..count {
+                let (generation, rest) = remaining.split_first_chunk::<8>()?;
+                let generation = NonZeroU64::new(u64::from_be_bytes(*generation))?;
+                let (len, rest) = rest.split_first_chunk::<2>()?;
+                let (key, rest) = rest.split_at_checked(usize::from(u16::from_be_bytes(*len)))?;
+                let bound = EscrowBound::new(key.into(), generation)?;
+                if external_escrow_bounds.last().is_some_and(|last| last >= &bound) { return None; }
+                external_escrow_bounds.insert(bound);
+                remaining = rest;
+            }
+            remaining
+        } else {
+            bytes
+        };
         let (floor_lsn, bytes) = if let Some(remaining) = bytes.strip_prefix(TAG_V7) {
             let (at, remaining) = remaining.split_first_chunk::<8>()?;
             (Some(Lsn(u64::from_be_bytes(*at))), remaining)
@@ -140,6 +232,8 @@ impl HeadAnnex {
             control: Bytes::copy_from_slice(control),
             version_ceiling,
             lineage_stamps,
+            external_escrow_bounds,
+            founder_revisions,
         };
         ((position != 0 || time_micros.is_none()) && value != Self::default()).then_some(value)
     }
@@ -150,6 +244,26 @@ impl HeadAnnex {
         }
         let control_len = u16::try_from(self.control.len()).expect("control annex section fits u16");
         let mut bytes = Vec::new();
+        if !self.founder_revisions.is_empty() {
+            let count = u16::try_from(self.founder_revisions.len()).expect("founder revision annex section fits u16");
+            bytes.extend_from_slice(TAG_V9);
+            bytes.extend_from_slice(&count.to_be_bytes());
+            for (founder, floor) in &self.founder_revisions {
+                bytes.extend_from_slice(founder);
+                bytes.extend_from_slice(&floor.revision.get().to_be_bytes());
+                bytes.extend_from_slice(&floor.body_digest);
+            }
+        }
+        if !self.external_escrow_bounds.is_empty() {
+            let count = u16::try_from(self.external_escrow_bounds.len()).expect("escrow bound annex section fits u16");
+            bytes.extend_from_slice(TAG_V8);
+            bytes.extend_from_slice(&count.to_be_bytes());
+            for bound in &self.external_escrow_bounds {
+                bytes.extend_from_slice(&bound.generation().get().to_be_bytes());
+                bytes.extend_from_slice(&u16::try_from(bound.key().len()).expect("escrow bound key fits u16").to_be_bytes());
+                bytes.extend_from_slice(bound.key());
+            }
+        }
         if let Some(at) = self.floor_lsn {
             bytes.extend_from_slice(TAG_V7);
             bytes.extend_from_slice(&at.0.to_be_bytes());
@@ -332,6 +446,8 @@ mod tests {
             control: Bytes::from_static(b"standing-payload"),
             version_ceiling: None,
             lineage_stamps: BTreeSet::new(),
+            external_escrow_bounds: BTreeSet::new(),
+            founder_revisions: BTreeMap::new(),
         }
     }
 
@@ -395,5 +511,59 @@ mod tests {
             }
             assert!(!original.encode().starts_with(TAG_V6));
         }
+    }
+
+    #[test]
+    fn the_escrow_annex_preserves_both_exact_declarations_over_other_sections() {
+        let parent = EscrowBound::new(b"external".as_slice().into(), NonZeroU64::MIN).unwrap();
+        let linked = EscrowBound::new(b"installation".as_slice().into(), NonZeroU64::new(9).unwrap()).unwrap();
+        let before = HeadAnnex { lineage_stamps: [[7; 32]].into(), ..full() };
+        let with_bounds = HeadAnnex {
+            external_escrow_bounds: [parent, linked].into(),
+            ..before.clone()
+        };
+        let prefix = b"rtdb/head-annex/v8\0\0\x02\0\0\0\0\0\0\0\x01\0\x08external\0\0\0\0\0\0\0\x09\0\x0cinstallation";
+        let expected = [prefix.as_slice(), before.encode().as_ref()].concat();
+        assert_eq!(with_bounds.encode().as_ref(), expected);
+        assert_eq!(HeadAnnex::decode(&expected), Some(with_bounds));
+        let mut malformed = expected;
+        malformed[TAG_V8.len() + 2 + 7] = 0;
+        assert_eq!(HeadAnnex::decode(&malformed), None);
+    }
+
+    #[test]
+    fn the_founder_revision_annex_preserves_the_body_digest_and_rejects_noncanonical_entries() {
+        let revisions = BTreeMap::from([
+            ([2; 16], FounderRevision { revision: NonZeroU64::MIN, body_digest: [3; 32] }),
+            ([5; 16], FounderRevision { revision: NonZeroU64::new(4).unwrap(), body_digest: [6; 32] }),
+        ]);
+        let original = full();
+        assert!(!original.encode().starts_with(TAG_V9));
+        let marked = HeadAnnex { founder_revisions: revisions, ..original.clone() };
+        let encoded = marked.encode();
+        let first = TAG_V9.len() + 2;
+        let second = first + 56;
+        assert!(encoded.starts_with(TAG_V9));
+        assert_eq!(&encoded[second + 56..], original.encode().as_ref());
+        assert_eq!(HeadAnnex::decode(&encoded), Some(marked));
+        let mut malformed = encoded.to_vec();
+        malformed[second..second + 16].fill(2);
+        assert_eq!(HeadAnnex::decode(&malformed), None);
+        let mut malformed = encoded.to_vec();
+        malformed[first + 16..first + 24].fill(0);
+        assert_eq!(HeadAnnex::decode(&malformed), None);
+    }
+
+    #[test]
+    fn a_reopened_founder_floor_rejects_a_lower_revision_or_a_different_body_at_the_same_revision() {
+        let mut annex = full();
+        let founder = [8; 16];
+        let candidate = FounderRevision { revision: NonZeroU64::new(4).unwrap(), body_digest: [9; 32] };
+        assert!(annex.advance_founder_revision(founder, candidate).unwrap());
+        let mut reopened = HeadAnnex::decode(&annex.encode()).unwrap();
+        assert!(!reopened.advance_founder_revision(founder, candidate).unwrap());
+        assert!(reopened.advance_founder_revision(founder, FounderRevision { body_digest: [10; 32], ..candidate }).is_err());
+        assert!(reopened.advance_founder_revision(founder, FounderRevision { revision: NonZeroU64::MIN, ..candidate }).is_err());
+        assert_eq!(reopened, annex);
     }
 }

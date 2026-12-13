@@ -182,9 +182,13 @@ impl DatabaseHandle {
 
     pub async fn redeem_adapter_conflict(
         &self, epoch: u64, conflict: rtdb_typed::reservation::AfterConflict,
-        requirement: rtdb_typed::reservation::Requirement, deadline: Timestamp,
+        deadline: Timestamp,
     ) -> Result<rtdb_typed::reservation::Grant> {
-        self.writes.redeem_reservation_conflict(epoch, conflict, requirement, deadline).await
+        self.writes.redeem_reservation_conflict(epoch, conflict, deadline).await
+    }
+
+    pub(crate) async fn require_dedicated_turn(&self, epoch: u64) -> Result<()> {
+        self.writes.require_dedicated_turn(epoch).await
     }
 
     pub async fn adapter_handoff(&self, from_epoch: Option<u64>) -> Result<AdapterHandoff> {

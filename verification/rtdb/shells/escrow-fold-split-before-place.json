@@ -5,7 +5,7 @@
         "rust/crates/shard/src/multi/topology.rs"
       ],
       "require": {
-        "the giver folds before either split Place and then applies the Place (R87 §2.7.3, R59 MOVED)": "giver\\.fold_own_headroom\\(\\)\\.await\\?;\\s*let Bound \\{ through, \\.\\. \\} = arm\\.place\\(epoch, seat\\)\\.await\\?;\\s*giver\\.catch_up\\(\\)\\.await\\?;"
+        "the giver folds before either split Place and then applies the Place (R87 §2.7.3, R59 MOVED)": "giver\\.fold_own_headroom\\(\\)\\.await\\?;\\s*giver\\.require_escrow_place\\(places\\)\\.await\\?;\\s*let Bound \\{ through, \\.\\. \\} = arm\\.place\\(epoch, seat\\)\\.await\\?;\\s*giver\\.catch_up\\(\\)\\.await\\?;"
       }
     },
     {
@@ -13,7 +13,7 @@
         "rust/crates/shard/src/multi/remote/topology.rs"
       ],
       "require": {
-        "a remote split only folds after checking for a repeated Place and before a new seating Place (R87 §2.7.3)": "\\n        return Ok\\(Handoff \\{ giver, receiver, places, epoch, place \\}\\);[\\s\\S]*?giving\\.catch_up\\(\\)\\.await\\?;\\s+giving\\.fold_own_headroom\\(\\)\\.await\\?;\\s+if let Some\\(seating\\) = seating \\{\\s+seating\\.record\\(receiver, named, seat, epoch\\)\\.await\\?;\\s+\\}\\s+let Bound \\{ through, \\.\\. \\} = arm\\.place"
+        "a remote split only folds after checking for a repeated Place and before a new seating Place (R87 §2.7.3)": "\\n        return Ok\\(Handoff \\{ giver, receiver, places, epoch, place \\}\\);[\\s\\S]*?giving\\.catch_up\\(\\)\\.await\\?;\\s+giving\\.fold_own_headroom\\(\\)\\.await\\?;\\s*giving\\.require_escrow_place\\(&places\\)\\.await\\?;\\s+if let Some\\(seating\\) = seating \\{\\s+seating\\.record\\(receiver, named, seat, epoch\\)\\.await\\?;\\s+\\}\\s+let Bound \\{ through, \\.\\. \\} = arm\\.place"
       }
     },
     {

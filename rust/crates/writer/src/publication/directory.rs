@@ -229,7 +229,6 @@ impl<'a> Directory<'a> {
             entry.unchanged_prefix.as_ref().map(|prefix| (part, prefix))
         });
         let mut request = GuardedWrite::publication_admitted(id.principal, submit, expected, tail, visibility)
-            .restrict_to_staged_reader_scope(&parts)
             .with_publication_premises(parts.iter().chain(tail))?
             .reuse_staged_guards(prefixes)?
             .settle_publication(settlement)?
@@ -519,6 +518,7 @@ mod tests {
         let key = PartKey { cell: PartCell::HOME, name: vec![4] };
         let body = |unit: &[u8]| Part::new(Vec::new(), Vec::new(), Some(Alternative {
             condition: Condition::Adds(BoundedAddGroup::new(vec![BoundedAdd {
+                bound_debits: Default::default(),
                 table: TableName::new("app", "counts").unwrap(), place: vec![5], id: vec![6], column: "count".into(),
                 delta: 1, min: 0, max: 10, overflow: Overflow::Refuse, expires: None,
                 units_on_create: [unit.to_vec()].into(),
@@ -565,6 +565,7 @@ mod tests {
         let key = PartKey { cell: PartCell::HOME, name: vec![4] };
         let body = |unit: &[u8]| Part::new(Vec::new(), Vec::new(), Some(Alternative {
             condition: Condition::Adds(BoundedAddGroup::new(vec![BoundedAdd {
+                bound_debits: Default::default(),
                 table: TableName::new("app", "counts").unwrap(), place: vec![5], id: vec![6], column: "count".into(),
                 delta: 1, min: 0, max: 10, overflow: Overflow::Refuse, expires: None,
                 units_on_create: [unit.to_vec()].into(),
@@ -592,6 +593,7 @@ mod tests {
         let target = PartKey { cell: PartCell::HOME, name: vec![4] };
         let unrelated = PartKey { cell: PartCell::HOME, name: vec![5] };
         let body = |units_on_create| Part::new(Vec::new(), vec![Mutation::Add(BoundedAdd {
+            bound_debits: Default::default(),
             table: TableName::new("app", "counts").unwrap(), place: vec![6], id: vec![7], column: "count".into(),
             delta: 1, min: 0, max: 10, overflow: Overflow::Refuse, expires: None, units_on_create,
         })], None).unwrap();

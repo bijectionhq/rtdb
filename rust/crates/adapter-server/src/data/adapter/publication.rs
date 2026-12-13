@@ -17,7 +17,7 @@ use tonic::Status;
 use super::{WriteCall, refusal_of, submit_grant};
 use crate::data::decode::database;
 use crate::protocol::{
-    ConflictReservation, DataSubmitError, RefusalEffect, SubmitResult, Verb, WriterBinding,
+    DataSubmitError, RefusalEffect, SubmitResult, Verb, WriterBinding,
     database::{rebound, to_wire}, lower_publication_part,
     proto::{self, refusal::Reason, submit_reply},
     status::{RefusalVerbExt as _, effect_for, reason_for_anomaly, status_after_handoff, status_from_anomaly, status_from_refusal, unsupported_status},
@@ -146,18 +146,13 @@ impl WriteCall {
     pub(in crate::data) async fn stage_part(
         &self, target: PublicationTarget, request: proto::AdmitPublicationPartRequest, wire_bytes: usize,
     ) -> Result<proto::AdmitPublicationPartReply, Status> {
-        let standing = crate::protocol::reservation_standing(&request.standing)
-            .map_err(|error| crate::protocol::reservation_descriptor_status(Verb::AdmitPublicationPart, error))?;
         let key = PartKey { cell: cell(request.cell)?, name: request.part_name.to_vec() };
         fields::require(!key.name.is_empty() && key.name.len() <= rtdb_typed::model::MAX_KEY_BYTES, "The part name is outside its bounds")?;
         let expected = request.expected_part.as_deref().map(digest).transpose()?;
         let body = request.part.ok_or_else(|| invalid_request_status("A stage must contain its part"))?;
         let (writer, id) = self.publication_binding(Verb::AdmitPublicationPart, &target).await?;
-        let asserted = request.reader_scope_token.as_deref().map(rtdb_adapter_api::typed::reader_scope_token).transpose()?;
-        let clearance = self.principal.decision_visibility(self.database.name(), asserted).reader_scope_token();
         let lease = request.lease_until_micros.map(|until| StageLease::Requested { until: Timestamp(until) });
-        let part = stage_body(&target, body, wire_bytes)?.with_reader_scope_token(clearance)
-            .with_standing(standing).with_stage_lease(lease);
+        let part = stage_body(&target, body, wire_bytes)?.with_stage_lease(lease);
         self.admit_writer_guard(part.all_guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place()))
             .map_err(|reason| refusal(Verb::AdmitPublicationPart, reason, false))?;
         let bindings = part.stage_binding_refs().map(|(location, binding)| (location, binding.clone())).collect();
@@ -189,20 +184,22 @@ impl WriteCall {
             proto::SealKind::Exact => SubmitSeal::Exact,
         };
         // SHARD-v2 R40: the reservation turn the assembled decision is ordered by, decoded as Submit's is.
-        let turn = crate::protocol::reservation_turn(request.reservation_ticket.as_ref(), &request.standing)
+        let turn = crate::protocol::dedicated_turn(request.dedicated_turn.as_ref())
             .map_err(|reason| refusal(Verb::Publish, reason, false))?;
-        let reserve_on_conflict = request.reserve_on_conflict.as_ref().map(|offer| ConflictReservation::decode(offer, Verb::Publish)).transpose()?;
+        let reserve_dedicated_turn_before = request.reserve_dedicated_turn_before_micros.map(Timestamp);
         let (writer, id) = self.publication_binding(Verb::Publish, &target).await?;
+        if turn.attempt.is_some() || reserve_dedicated_turn_before.is_some() {
+            self.attachment().require_dedicated_turn(writer.epoch.0, &self.cancellation)
+                .await.map_err(|error| writer_refusal(Verb::Publish, error))?;
+        }
         let principal = id.principal;
         let retry_key = rtdb_tx::publication::receipt_key(&id.principal, &id.key);
-        let asserted = request.reader_scope_token.as_deref().map(rtdb_adapter_api::typed::reader_scope_token).transpose()?;
-        let visibility = self.principal.decision_visibility(self.database.name(), asserted);
+        let visibility = self.principal.decision_visibility(self.database.name());
         let wire_bytes = request.encoded_len();
         let custody_edep = request.custody_edep;
         let terminal = publication_terminal(request.terminal, request.expect_global, target.expected_incarnation);
         let terminal = terminal.map(|part| {
-            let part = lower_part(Verb::Publish, &target, part, wire_bytes)?
-                .with_reader_scope_token(visibility.reader_scope_token());
+            let part = lower_part(Verb::Publish, &target, part, wire_bytes)?;
             self.admit_writer_guard(part.all_guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place()))
                 .map_err(|reason| refusal(Verb::Publish, reason, false))?;
             Ok::<_, Status>(part)
@@ -214,7 +211,7 @@ impl WriteCall {
             .await.map_err(|error| writer_refusal(Verb::Publish, error))?;
         let mut result = self.submit_receipt(writer.database, &receipt, exact, kind).await
             .map_err(|reason| refusal(Verb::Publish, reason, true))?;
-        self.add_conflict_reservation(writer.epoch.0, principal, &retry_key, &receipt, within, reserve_on_conflict, &mut result).await
+        self.add_conflict_reservation(writer.epoch.0, principal, &retry_key, &receipt, within, reserve_dedicated_turn_before, &mut result).await
             .map_err(|reason| refusal(Verb::Publish, reason, true))?;
         publish_reply(to_wire(target.database), result, kind, verifier)
             .map_err(|error| status_after_handoff(Verb::Publish, error))
@@ -359,6 +356,7 @@ mod tests {
         };
         let table = TableName::new("app", "orders").unwrap();
         let row = PutRow {
+            bound_debits: Default::default(),
             id: b"row".to_vec(), place: b"tenant".to_vec(), units: Default::default(),
             valid_from: None, valid_to: None, expires: None, columns: Default::default(),
         };

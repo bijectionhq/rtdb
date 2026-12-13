@@ -155,9 +155,9 @@ use "./read.allium" as read
 -- A successor writer takes the next deadline from the committed index.
 -- First admission of an unindexed history and a fork or restore seed the index at the admitted history cap.
 -- Embedded ordering can reserve one attempt on the guard footprint after a caller guard conflict.
--- The single-log writer orders a hosted conflict's redemption in its own reservation journal.
+-- The dedicated single-log writer orders a hosted conflict's redemption in its own turn journal.
 -- The live turn and its first grant survive replay and checkpointing in the base reservation register.
--- The single-log writer rebuilds its reservation book with a zero issued floor.
+-- The single-log writer rebuilds its reservation book from its recorded sequence floor.
 -- A resumed placed Home supplies the durable lease's reservation bound as its issued floor.
 -- A retry of the same authenticated conflict returns its original sequence, lapse and lease charge.
 -- A grant is disclosed only after its redemption record is durable.
@@ -171,7 +171,7 @@ use "./read.allium" as read
 -- A successor database refuses a ticket or conflict of the database it succeeded with ReservationSucceeded, naming itself and the cut it was born at.
 -- A deferred Submit waits outside the ordering task and starts its next decision on the new predecessor.
 -- A turn lapses at the earlier of the caller's deadline and the configured attempt lease.
--- A submission that would invalidate an earlier intersecting turn defers only if each requirement set of that turn contains a whole standing set of the submission.
+-- A dedicated submission that would invalidate an earlier live intersecting turn defers, including a submission without a ticket.
 -- An R81 range witness reserves the authenticated table and passed interval after a caller guard conflict.
 -- For a candidate put, the turn intersects exactly when its place is in that interval in that table and no retained unerased put of the table generation occupies that place at the candidate's ordered predecessor.
 -- For a split place, any admitted owner can supply the predecessor occupancy, and absence requires complete coverage of all its cells.
@@ -179,15 +179,13 @@ use "./read.allium" as read
 -- A whole-table change to the authenticated table still invalidates its premise.
 -- Only earlier turns can hold a reserved attempt, so the order of dependency edges rules out cycles.
 -- A lapsed attempt has an Expired result and applies no effects.
--- The grant reports one reservation and the admitted lease duration for charging.
--- Before a first grant, its count and full admitted lease are charged against the authenticated holder and canonical requirement digest stock and the absolute tier stock of the same ordering authority.
--- The hosted single-log writer reads the control-owned limits for its database when it admits a fresh grant.
--- An absent or disabled policy refuses new grants while outstanding turns keep their admitted leases.
+-- The grant identifies one dedicated turn and its admitted lease duration.
+-- Before a first grant, its count and full admitted lease are charged against the dedicated database's immutable limits.
 -- The charge holds until the attempt settles or the lease lapses.
--- Either count or duration above either limit refuses ReservationStockExhausted without issuing a turn or consuming the conflict.
--- The refusal identifies the exhausted stock and whether the holder-label or the database tier limit applies.
+-- A count or lease-time excess refuses ReservationStockExhausted without issuing a turn or consuming the conflict.
+-- A Shared database has no turn journal and refuses dedicated ticket and grant requests.
 -- A replay of the same redemption returns the original grant without taking another charge.
--- At N > 1 Home charges every fresh grant of its book by the same live policy and both stocks, after the replay lookup and under the lock that issues the sequence, against every turn its book holds live including records still in flight.
+-- At N > 1 Home charges every fresh grant of its book against the same database limits, after the replay lookup and under the lock that issues the sequence, against every turn its book holds live including records still in flight.
 -- A Home that takes over charges each restored turn the full lease its Redeemed record carries, and a settled or lapsed turn releases its charge once.
 
 value RetryKey {

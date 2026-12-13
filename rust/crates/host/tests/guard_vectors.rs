@@ -118,6 +118,7 @@ fn step(json: &Json) -> adapter::Mutation {
     adapter::Mutation::Put {
         table: table(),
         row: adapter::PutRow {
+            bound_debits: Default::default(),
             id: bytes(&put["id"]),
             place: bytes(&put["place"]),
             units: units(&put["units"]),

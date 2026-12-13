@@ -479,9 +479,6 @@ impl MemoryDatabase {
                         work.sections += 1;
                     }
                 }
-                for unit in units {
-                    state.clearance.close_unit(&unit.0).expect("erasure removes existing clearance contributions");
-                }
                 work.snapshots += 1;
                 if let Some(member) = &self.member {
                     member.replace(*position, &entry.state);

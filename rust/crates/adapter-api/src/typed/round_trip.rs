@@ -702,10 +702,7 @@ fn a_totals_bound_round_trips_through_its_declaration() {
         },
     };
     for max in [None, Some(0), Some(500)] {
-        def.indexes = vec![total(max.map(|max| rtdb_typed::model::TotalBound {
-            cleared_reader_scopes: [rtdb_value::labels::ReaderScopeToken([9; 32])].into(),
-            ..rtdb_typed::model::TotalBound::new("amount".into(), max, Vec::new())
-        }))];
+        def.indexes = vec![total(max.map(|max| rtdb_typed::model::TotalBound::new("amount".into(), max, Vec::new())))];
         let wire = protobuf(definition_to_wire(&def, None));
         let Some(proto::index_def::Kind::Total(total_wire)) = &wire.indexes[0].kind else { unreachable!() };
         assert_eq!(total_wire.bound.as_ref().map(|bound| bound.max), max);
@@ -713,31 +710,3 @@ fn a_totals_bound_round_trips_through_its_declaration() {
     }
 }
 
-#[test]
-fn a_bound_group_clearance_column_round_trips_and_must_be_a_non_key_binary_column() {
-    let mut def = schema();
-    def.columns.push(ColumnDef { name: "scopes".into(), ty: ColumnType::Binary, nullable: true, backfill: None });
-    def.indexes = vec![IndexDef {
-        name: "total".into(),
-        kind: IndexKind::Total {
-            group_by: vec!["label".into()], sums: Vec::new(), keeps_erased: false, overflow: Default::default(),
-            on_expire: Default::default(), bound: Some(rtdb_typed::model::TotalBound {
-                cleared_reader_scope_column: Some("scopes".into()),
-                ..rtdb_typed::model::TotalBound::new(String::new(), 500, vec!["label".into()])
-            }),
-        },
-    }];
-    let wire = protobuf(definition_to_wire(&def, None));
-    assert_eq!(definition(&wire).unwrap().def, def);
-    let mut inside_scope = wire.clone();
-    let Some(proto::index_def::Kind::Total(total)) = &mut inside_scope.indexes[0].kind else { unreachable!() };
-    total.group_by.push("scopes".into());
-    assert!(definition(&inside_scope).is_err());
-    let Some(proto::index_def::Kind::Total(total)) = &mut inside_scope.indexes[0].kind else { unreachable!() };
-    total.bound.as_mut().unwrap().scope.push("scopes".into());
-    assert!(definition(&inside_scope).is_err());
-    let mut both = wire;
-    let Some(proto::index_def::Kind::Total(total)) = &mut both.indexes[0].kind else { unreachable!() };
-    total.bound.as_mut().unwrap().cleared_reader_scopes.push(bytes::Bytes::from_static(&[9; 32]));
-    assert!(definition(&both).is_err());
-}

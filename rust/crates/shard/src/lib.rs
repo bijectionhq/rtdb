@@ -83,7 +83,7 @@ pub use owner::port::{
 /// The shard reservation policy and the types a shard port's reserve and turn calls speak.
 pub mod reservation {
     pub use rtdb_writer::turns::ReservationLimitsSource;
-    pub use rtdb_typed::reservation::{AfterConflict, Check, ConflictId, Footprint, Grant, InvalidDescriptor, Refusal, Requirement, Rival, Standing, Ticket, Turn};
+    pub use rtdb_typed::reservation::{AfterConflict, Check, ConflictId, Footprint, Grant, Refusal, Rival, Ticket, Turn};
 }
 pub(crate) use owner::port::{home_only_anchor_elsewhere, late, misrouted, moved, stale};
 pub use multi::erase_turn::{AskEraseTurn, AwaitEraseTurn, EraseDeferred, EraseGrant, ErasePlan, EraseTicket, EraseTurn, EraseTurnAnswer, EraseXactAsk, FrozenErase};

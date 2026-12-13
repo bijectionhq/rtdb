@@ -263,13 +263,21 @@ impl AdmittedCapability {
         &self.leaf.coverage
     }
 
-    /// The leaf's rights on a database, narrowed by its access: an assigned chain's Read keeps the read rights and
-    /// its Write the write rights; Shape and Recover keep none.
+    /// The leaf's rights on a database, narrowed by its access.
     pub fn rights(&self) -> RightSet {
         match self.leaf.access {
             None => self.leaf.rights,
             Some(access) => access.database_rights(self.leaf.rights),
         }
+    }
+
+    /// A hold must be issued under the assignment root to this exact database.
+    pub fn holds_escrow_for(&self, database_id: [u8; 16], birth_key: &[u8], now: WallTime) -> Result<bool> {
+        self.check(now)?;
+        Ok(matches!(self.root(), RootRef::Operator(id) if id.as_str() == crate::access::ASSIGNMENT_ROOT)
+            && self.rights().contains(crate::rights::Right::EscrowHold)
+            && matches!(self.coverage(), Coverage::Database { id, birth_key: key, .. }
+                if *id == database_id && key.as_slice() == birth_key))
     }
 
     pub fn label_coverage(&self) -> &crate::capability::LabelCoverage {
@@ -408,32 +416,6 @@ mod tests {
             .unwrap();
         let live = cached.admit(&chain, [2; 32], WallTime::from_micros(1)).unwrap();
         (cached, live)
-    }
-
-    #[test]
-    fn signed_external_tenure_binds_the_proved_connection_key_and_current_operator() {
-        use crate::escrow::{Access, Tenure};
-        let det = DeterministicEffects::new(Seed(17), FaultPlan::empty()).unwrap();
-        let monotonic = Arc::clone(det.effects().monotonic());
-        let operator = PoolSigner::new(1, &[7; 32]);
-        let pool_key = PoolSigner::new(1, &[8; 32]);
-        let roots = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
-        roots.install(with_operator(&pool_key, &operator), monotonic.now());
-        let now = WallTime::from_micros(1);
-        let chain = pool_key.issue(&cell(), &pool(), [1; 16], vec![0], [2; 32], Timestamp(1)).unwrap();
-        let capability = roots.admit(&chain, [2; 32], now).unwrap();
-        let mut tenure = Tenure {
-            cell: cell(), root: root_id(), root_version: 1, database: [1; 32], incarnation: [1; 24],
-            bound: [3; 32], account: [4; 32],
-            generation: 1, actor: [2; 32], holder: [2; 32], access: Access::Hold, expires: Timestamp(10),
-        };
-        let signature = |tenure: &Tenure, key: &PoolSigner| [Signed::sign(tenure, key).unwrap().into_bytes()];
-        assert_eq!(Tenure::verify(&capability, &root_id(), &signature(&tenure, &operator), now).unwrap(), tenure);
-        assert!(Tenure::verify(&capability, &root_id(), &signature(&tenure, &pool_key), now).is_err());
-        assert!(Tenure::verify(&capability, &root_id(), &signature(&tenure, &operator), WallTime::from_micros(10)).is_err());
-        tenure.actor = [5; 32];
-        tenure.holder = [5; 32];
-        assert!(Tenure::verify(&capability, &root_id(), &signature(&tenure, &operator), now).is_err());
     }
 
     #[test]

@@ -79,12 +79,10 @@ fn all_reasons() -> Vec<Reason> {
         Reason::LeadsTooFar(Empty {}),
         Reason::AssertFailed(refusal::AssertFailed {
             guard_index: Some(0),
-            reservation_conflict: Bytes::from_static(b"conflict evidence"),
-            reservation: Some(proto::ReservationGrant {
-                ticket: Some(proto::ReservationTicket {
+            dedicated_turn: Some(proto::DedicatedTurnGrant {
+                ticket: Some(proto::DedicatedTurnTicket {
                     database_id: Bytes::from_static(&[9; 16]), sequence: 4, lapse_micros: Some(30),
                 }),
-                count: 1,
                 lease_micros: 10,
             }),
         }),

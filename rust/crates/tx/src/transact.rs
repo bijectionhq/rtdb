@@ -137,6 +137,7 @@ pub struct AdapterSubmission {
     pub(crate) fence_gate: Option<FenceGate>,
     pub(crate) fence_admission: Option<FenceAdmission>,
     pub(crate) fence_read_count: Option<u64>,
+    pub(crate) escrow_issuer: Option<crate::founder_authority::FounderOpening>,
     pub(crate) work: Option<rtdb_typed::submit::SubmitWork>,
     /// The exact ordered parts of a publication, when it is this submission's source.
     pub(crate) publication_manifest: Option<[u8; 32]>,
@@ -201,9 +202,6 @@ pub struct OwnerSettlement {
     pub units: std::collections::BTreeSet<rtdb_value::unit_digest::UnitDigest>,
     /// Keep each protected part's own evidence when the held parts have different decision predecessors.
     pub staged_units: Vec<StagedUnitFoldSet>,
-    /// The admitted reader-scope token of each part this owner holds (SHARD-v2 R64), `None` for a part staged without one. The
-    /// owner's grant judges them against the request's effective token: a token no held part carries is never accepted.
-    pub staged_tokens: std::collections::BTreeSet<Option<rtdb_value::labels::ReaderScopeToken>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -256,19 +254,15 @@ pub fn reservation_refused(refusal: rtdb_typed::reservation::Refusal) -> Anomaly
         Refusal::EmptyFootprint | Refusal::InvalidFootprint =>
             Anomaly::from_code(crate::errors::RESERVATION_FOOTPRINT, "The reservation's footprint cannot be held"),
         Refusal::StockExhausted(exhaustion) => {
-            use rtdb_value::error::{ConflictKind, Kind, ReservationLimit, ReservationStock};
+            use rtdb_value::error::{ConflictKind, Kind, ReservationStock};
 
             let stock = match exhaustion.stock {
                 ReservationStock::Count => "count",
                 ReservationStock::LeaseTime => "lease time",
             };
-            let limit = match exhaustion.limit {
-                ReservationLimit::HolderLabel => "holder label",
-                ReservationLimit::Tier => "database tier",
-            };
             Anomaly::from_code(
                 Kind::Conflict(ConflictKind::ReservationStockExhausted(exhaustion)).code(),
-                format!("Reservation {stock} exceeds the {limit} limit"),
+                format!("The dedicated turn exceeds the database {stock} limit"),
             )
         }
         Refusal::SequenceExhausted => Anomaly::from_code(
@@ -490,6 +484,23 @@ impl GuardedWrite {
         self.adapter.as_ref().map(|submission| (&submission.principal, &submission.submit))
     }
 
+    pub fn requires_escrow_issuer(&self) -> bool {
+        use rtdb_typed::{escrow::Action, submit::SWEEP_PRINCIPAL};
+        use rtdb_value::labels::BoundAuthority;
+
+        self.adapter.as_ref().is_some_and(|adapter| {
+            adapter.principal != SWEEP_PRINCIPAL && adapter.visibility.bound_authority() == BoundAuthority::Write
+                && adapter.submit.external_escrow().is_some_and(|order| matches!(order.movement().request.action,
+                    Action::Issue { .. } | Action::SettleCapacity { .. } | Action::Release(_)))
+        })
+    }
+
+    pub fn with_escrow_issuer(mut self, opening: crate::founder_authority::FounderOpening) -> Result<Self> {
+        if !self.requires_escrow_issuer() { return Err(invalid_record()); }
+        self.adapter.as_mut().ok_or_else(invalid_record)?.escrow_issuer = Some(opening);
+        Ok(self)
+    }
+
     /// Carries the trusted adapter's authorization to request a SPAN turn.
     pub fn with_span(mut self, span: bool) -> Self {
         if let Some(submission) = &mut self.adapter {
@@ -532,19 +543,8 @@ impl GuardedWrite {
         principal: [u8; 32], submit: rtdb_typed::submit::Submit, manifest: [u8; 32],
         tail: Option<&crate::publication::Part>, visibility: DecisionVisibility,
     ) -> Self {
-        let intent = visibility.bind_submit_fingerprint(crate::publication::publish_intent(manifest, tail, submit.within));
+        let intent = crate::publication::publish_intent(manifest, tail, submit.within);
         Self::typed_request(principal, submit, Some((manifest, intent)), visibility)
-    }
-
-    /// Publish receives clearance only when its admitted token agrees with every staged part.
-    pub fn restrict_to_staged_reader_scope<'a>(mut self, parts: impl IntoIterator<Item = &'a crate::publication::Part>) -> Self {
-        if let Some(adapter) = &mut self.adapter {
-            let token = adapter.visibility.reader_scope_token();
-            if parts.into_iter().any(|part| part.reader_scope_token() != token) {
-                adapter.visibility = adapter.visibility.clone().with_reader_scope_token(None);
-            }
-        }
-        self
     }
 
     pub fn settle_publication(mut self, edit: rtdb_fold_persisted::history::StagingRootEdit) -> Result<Self> {
@@ -644,7 +644,7 @@ impl GuardedWrite {
             requires: Vec::new(),
             adapter: Some(AdapterSubmission {
                 principal, span: None, submit, custody_edep: None, work: None, publication_manifest, publication_intent, publication_settlement: None,
-                fences: FencePremises::default(), fence_gate: None, fence_admission: None, fence_read_count: None,
+                fences: FencePremises::default(), fence_gate: None, fence_admission: None, fence_read_count: None, escrow_issuer: None,
                 publication_live_until: None, owner_settlements: None,
                 staged_unchanged: Default::default(), staged_absent: Default::default(), visibility,
                 guard_opening: None, witnesses: Default::default(), answers: Default::default(), owner_judgments: Default::default(), owner_indexed_guards: Default::default(), owner_kept: None,
@@ -1359,6 +1359,8 @@ pub struct ResolvedTransact {
     request: Option<CanonicalRequest>,
     /// The encoded submit frame of an adapter submission, which its record carries beside the transaction.
     adapter_frame: Option<Vec<u8>>,
+    /// The Control-signed authority used at the original issuer decision.
+    escrow_issuer: Option<crate::founder_authority::FounderOpening>,
     /// Whether its receipt row lies at a place the applying shard does not own, so applying it writes no receipt row
     /// (SHARD-v1 §9 step 2): set only by [`ResolvedTransact::retaining_places`]; false in every record a log holds.
     receipt_elsewhere: bool,

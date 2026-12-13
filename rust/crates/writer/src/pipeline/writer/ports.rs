@@ -51,6 +51,7 @@ pub(super) enum WriterControl {
         reply: Reply<Decision>,
     },
     Plane { request: super::super::plane::PlaneRequest, reply: Reply<super::super::plane::PlaneAnswer> },
+    RequireDedicatedTurn { epoch: u64, reply: Reply<()> },
     Turns(Reply<Arc<dyn super::super::turns::TurnAuthority>>),
     StartShards { shards: std::num::NonZeroU32, reply: Reply<()> },
     ConfirmRead { cut: rtdb_log::FreshCut, reply: Reply<()> },
@@ -159,7 +160,7 @@ pub(super) enum AfterCutControl {
     RedeemConflict {
         epoch: u64,
         conflict: rtdb_typed::reservation::AfterConflict,
-        requirement: rtdb_typed::reservation::Requirement,
+
         deadline: Timestamp,
         reply: Reply<ConflictAuthority>,
     },
@@ -243,6 +244,10 @@ impl WriterControl {
             Self::Turns(reply) => {
                 let plane = db.plane();
                 let result = plane.turns(db).await;
+                finish(db, status, reply, result);
+            }
+            Self::RequireDedicatedTurn { epoch, reply } => {
+                let result = db.write_view().require_adapter_epoch(epoch).and_then(|()| db.require_dedicated_turn());
                 finish(db, status, reply, result);
             }
             Self::StartShards { shards, reply } => {
@@ -606,14 +611,14 @@ impl WriterControl {
 impl AfterCutControl {
     pub(super) async fn execute(self, db: &mut WriterCore, status: &Observations) {
         match self {
-            Self::RedeemConflict { epoch, conflict, requirement, deadline, reply } => {
+            Self::RedeemConflict { epoch, conflict, deadline, reply } => {
                 let result = if db.is_sharded() {
-                    match db.write_view().require_adapter_epoch(epoch) {
+                    match db.write_view().require_adapter_epoch(epoch).and_then(|()| db.require_dedicated_turn()) {
                         Ok(()) => db.plane().turns(db).await.map(ConflictAuthority::Home),
                         Err(error) => Err(error),
                     }
                 } else {
-                    db.redeem_local_conflict(epoch, conflict, requirement, deadline).await.map(ConflictAuthority::Local)
+                    db.redeem_local_conflict(epoch, conflict, deadline).await.map(ConflictAuthority::Local)
                 };
                 finish(db, status, reply, result);
             }
@@ -804,19 +809,23 @@ impl WriterHandle {
     /// Redeem a deciding conflict under the same writer binding that returned it.
     pub async fn redeem_reservation_conflict(
         &self, epoch: u64, conflict: rtdb_typed::reservation::AfterConflict,
-        requirement: rtdb_typed::reservation::Requirement, deadline: Timestamp,
+        deadline: Timestamp,
     ) -> Result<rtdb_typed::reservation::Grant> {
         match self.call_after_cut(|reply| AfterCutControl::RedeemConflict {
-            epoch, conflict: conflict.clone(), requirement: requirement.clone(), deadline, reply,
+            epoch, conflict: conflict.clone(), deadline, reply,
         }).await? {
             ConflictAuthority::Local(grant) => Ok(grant),
-            ConflictAuthority::Home(home) => home.redeem_conflict(conflict, requirement, deadline).await,
+            ConflictAuthority::Home(home) => home.redeem_conflict(conflict, deadline).await,
         }
     }
 
     /// Fetches the plane's reservation authority between two writer requests.
     pub async fn turns(&self) -> Result<Arc<dyn super::super::turns::TurnAuthority>> {
         self.call_control(WriterControl::Turns).await
+    }
+
+    pub async fn require_dedicated_turn(&self, epoch: u64) -> Result<()> {
+        self.call_control(|reply| WriterControl::RequireDedicatedTurn { epoch, reply }).await
     }
 
     /// Starts shard ownership under the same ordering as cursor-pin admission.

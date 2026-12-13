@@ -153,6 +153,7 @@ pub(super) async fn split_armed(
     let epoch = 1;
     // R87 §2.7.3: fold using the pre-Place owners, before a parent in the moving range changes owners.
     giver.fold_own_headroom().await?;
+    giver.require_escrow_place(places).await?;
     let Bound { through, .. } = arm.place(epoch, seat).await?;
     giver.catch_up().await?;
     Ok(Handoff { giver: giver.shard(), receiver, places: places.to_vec(), epoch, place: through })

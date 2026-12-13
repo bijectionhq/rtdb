@@ -16,7 +16,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use super::decode::{DecodedEraseStatus, DecodedRead};
 #[cfg(test)]
-use crate::protocol::{lower_data_submit, proto::SubmitRequest, reservation_turn};
+use crate::protocol::{lower_data_submit, proto::SubmitRequest, dedicated_turn};
 #[cfg(test)]
 use crate::protocol::proto::ReadRequest;
 
@@ -25,7 +25,7 @@ use crate::protocol::pages::{
     typed_read_page,
 };
 use crate::protocol::{
-    ChangeFeedPort, ConflictReservation, DataSubmitError, database::to_wire, verbs, EraseStatus, FeedPage, FeedRead, Outcome, ReadStream,
+    ChangeFeedPort, DataSubmitError, database::to_wire, verbs, EraseStatus, FeedPage, FeedRead, Outcome, ReadStream,
     RowChangeResponse, SubmitAnswer, SubmitOrder, SubmitResult, WriterBinding, anomaly_refusal,
     proto::{self, refusal::Reason},
     receipt_submit,
@@ -281,15 +281,23 @@ impl Call<()> {
             // A feed-key interval binds to the database the request names: its birth feed key must lie inside it.
             let attachment = database.serving();
             let covered = match capability.coverage() {
-                Coverage::Cell => true,
+                Coverage::Cell => needed != Right::EscrowHold,
                 Coverage::Database { id, .. } => *id == attachment.database_id(),
                 Coverage::KeyRanges { ranges } => {
-                    attachment.feed_key().is_some_and(|key| ranges.iter().any(|range| range.contains(key)))
+                    needed != Right::EscrowHold
+                        && attachment.feed_key().is_some_and(|key| ranges.iter().any(|range| range.contains(key)))
                 }
             };
             if !covered {
                 return Err(Anomaly::from_code(rtdb_auth::errors::CAPABILITY, "The capability does not cover this database"));
             }
+            if needed == Right::EscrowHold && !attachment.feed_key().is_some_and(|birth_key| {
+                capability.holds_escrow_for(attachment.database_id(), birth_key, now).unwrap_or(false)
+            }) {
+                return Err(Anomaly::from_code(rtdb_auth::errors::CAPABILITY, "The assignment does not grant escrow holding on this database"));
+            }
+        } else if needed == Right::EscrowHold {
+            return Err(Anomaly::from_code(rtdb_auth::errors::CAPABILITY, "Escrow holding requires a signed database capability"));
         }
         Ok(Call {
             monotonic, wall, database, principal, cancellation, writer_epoch, descendant_reader, cut_verifier,
@@ -995,44 +1003,35 @@ impl WriteCall {
             DataSubmitError::Malformed(_) => Reason::IncompleteHistory(proto::Empty {}),
         })?;
         let fences = std::mem::take(&mut transaction.fences);
-        let submit = transaction.bind(writer.db_log);
-        let mut fences = fences;
-        let tenure = match self.external_tenure(&submit, order.external_tenure.as_ref())? {
-            Some(EscrowAdmission::Order { principal, expires, incarnation }) => {
-                if fences.expected_incarnation.is_some_and(|expected| expected != incarnation) {
-                    return Err(Reason::IncarnationChanged(proto::Empty {}));
-                }
-                fences.expected_incarnation = Some(incarnation);
-                Some((principal, expires))
-            }
-            Some(EscrowAdmission::Replay { principal, incarnation }) => {
-                if fences.expected_incarnation.is_some_and(|expected| expected != incarnation) {
-                    return Err(Reason::IncarnationChanged(proto::Empty {}));
-                }
-                let original_fences = rtdb_tx::transact::FencePremises { expected_incarnation: Some(incarnation), ..fences };
-                return self.replay_external_redemption(writer.database, principal, incarnation, submit,
-                    &original_fences, order.custody_edep, order.reader_scope_token, order.seal).await;
-            }
-            None => None,
-        };
+        let mut submit = transaction.bind(writer.db_log);
+        submit.resolve_literal_unions();
+        let turn = order.turn?;
+        let visibility = self.principal.decision_visibility(self.database.name());
+        let authority = self.submit_bound_authority(&submit, visibility.bound_authority())?;
+        let holder = authority == rtdb_value::labels::BoundAuthority::EscrowHold;
+        if submit.names_external_escrow().is_some()
+            && (basis_generation.is_some() || turn.attempt.is_some() || order.reserve_dedicated_turn_before.is_some())
+        {
+            return Err(Reason::InvalidRequest(proto::Empty {}));
+        }
         if basis_generation.is_some() && submit.erases() {
             self.bound_scope().await?;
         } else if basis_generation.is_some() && submit.explicitly_raises_generation_floor() {
             self.bound_scope().await?;
         }
-        let turn = order.turn?;
         let epoch = self.writer_epoch.unwrap_or(writer.epoch.0);
         let grant = submit_grant(&self.principal);
-        let grant = grant.map(|mut grant| {
-            if let Some((_, expires)) = tenure { grant.expiry = grant.expiry.min(expires); }
-            grant
-        });
         let within = submit.within;
-        let reserve_on_conflict = order.reserve_on_conflict;
+        let reserve_dedicated_turn_before = order.reserve_dedicated_turn_before;
+        if turn.attempt.is_some() || reserve_dedicated_turn_before.is_some() {
+            self.attachment().require_dedicated_turn(epoch, &self.cancellation)
+                .await.map_err(|error| refusal_of(&error))?;
+        }
         let every = submit.all_guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place());
         let span = self.span_for_guard(every)?;
-        let progress = rtdb_database::SubmitProgress { basis_generation, decided, span };
-        let principal = tenure.map_or_else(|| self.receipt_principal(), |(principal, _)| principal);
+        let progress = (!holder).then_some(rtdb_database::SubmitProgress { basis_generation, decided, span });
+        let work = if holder { None } else { work };
+        let principal = self.receipt_principal();
         let retry_key = submit.retry_key.clone();
         let kind = order.seal;
         let seal = match kind {
@@ -1042,70 +1041,122 @@ impl WriteCall {
         let (receipt, exact) = self.attachment()
             .adapter_submit_ordered(
                 epoch, principal, submit, seal, grant,
-                self.principal.decision_visibility(self.database.name(), order.reader_scope_token), turn, work, Some(progress), fences, order.custody_edep, self.descendant_reader.clone(), &self.cancellation,
+                visibility.with_bound_authority(authority), turn, work, progress, fences, order.custody_edep, self.descendant_reader.clone(), &self.cancellation,
             ).await
             .map_err(|error| refusal_of(&error))?;
         let mut reply = self.submit_receipt(writer.database, &receipt, exact, kind).await?;
-        self.add_conflict_reservation(epoch, principal, &retry_key, &receipt, within, reserve_on_conflict, &mut reply).await?;
+        if holder {
+            return Ok(redact_holder_result(reply));
+        }
+        self.add_conflict_reservation(epoch, principal, &retry_key, &receipt, within, reserve_dedicated_turn_before, &mut reply).await?;
         Ok(reply)
     }
 
-    fn external_tenure(
-        &self, submit: &rtdb_typed::submit::Submit, proof: Option<&proto::ExternalTenureAttestation>,
-    ) -> Outcome<Option<EscrowAdmission>> {
-        if submit.names_external_escrow().is_none() && proof.is_none() {
-            return Ok(None);
+    fn submit_bound_authority(
+        &self, submit: &rtdb_typed::submit::Submit, authority: rtdb_value::labels::BoundAuthority,
+    ) -> Outcome<rtdb_value::labels::BoundAuthority> {
+        use rtdb_typed::escrow::Action;
+        use rtdb_value::labels::BoundAuthority;
+
+        if submit.names_external_escrow().is_none() {
+            return if authority == BoundAuthority::Write { Ok(authority) } else { Err(Reason::Unauthorized(Default::default())) };
         }
-        let proof = proof.ok_or_else(tenure_denied)?;
-        let root = rtdb_value::names::RootId::try_from(proof.operator_root.clone()).map_err(|_| tenure_denied())?;
-        let capability = self.principal.capability().ok_or_else(tenure_denied)?;
-        let tenure = rtdb_trust::escrow::Tenure::verify(capability, &root, &proof.signatures, self.wall.now())
-            .map_err(|_| tenure_denied())?;
-        Ok(Some(escrow_admission(submit, &tenure).ok_or_else(tenure_denied)?))
+        let order = submit.external_escrow().ok_or(Reason::InvalidRequest(proto::Empty {}))?;
+        let holds = self.principal.capability().zip(self.attachment().feed_key())
+            .map(|(capability, birth_key)| capability.holds_escrow_for(self.database_id().0, birth_key, self.wall.now()))
+            .transpose().map_err(|error| refusal_of(&error))?.unwrap_or(false);
+        match order.movement().request.action {
+            Action::Redeem { .. } | Action::Release(_) if holds => Ok(BoundAuthority::EscrowHold),
+            Action::Issue { .. } | Action::SettleCapacity { .. } | Action::Release(_)
+                if authority == BoundAuthority::Write => Ok(BoundAuthority::Write),
+            Action::Issue { .. } | Action::SettleCapacity { .. } | Action::Redeem { .. }
+            | Action::Release(_) | Action::AbandonCharge(_) => Err(escrow_denied(rtdb_typed::escrow::Refusal::Unauthorized)),
+        }
     }
 
-    async fn replay_external_redemption(
-        &self, database: DatabaseId, principal: [u8; 32], incarnation: rtdb_typed::fence::FenceIncarnation,
-        mut submit: rtdb_typed::submit::Submit, fences: &rtdb_tx::transact::FencePremises, custody_edep: Option<u64>,
-        original_scope: Option<rtdb_value::labels::ReaderScopeToken>, kind: proto::SealKind,
+    pub(crate) async fn recover_escrow_receipt(
+        &self, request: crate::protocol::DecodedSubmit,
+    ) -> Result<proto::SubmitReply, Status> {
+        let database = self.database_id();
+        let kind = request.seal;
+        let result = async {
+            if request.database != database {
+                return Err(crate::protocol::database::rebound(database));
+            }
+            let order = request.order.ok_or(Reason::AppendEnvelopeExceeded(proto::Empty {}))?;
+            if order.basis.is_some() {
+                return Err(Reason::InvalidRequest(proto::Empty {}));
+            }
+            if order.turn?.attempt.is_some() || order.reserve_dedicated_turn_before.is_some() {
+                return Err(Reason::InvalidRequest(proto::Empty {}));
+            }
+            let mut transaction = order.transaction.map_err(|_| Reason::InvalidRequest(proto::Empty {}))?;
+            let fences = std::mem::take(&mut transaction.fences);
+            let mut submit = transaction.bind(rtdb_value::coord::LogId::of(database));
+            submit.resolve_literal_unions();
+            self.recover_external_redemption(self.receipt_principal(), &submit, &fences, order.custody_edep, kind).await
+                .map(redact_holder_result)
+        }.await;
+        verbs::recovered_escrow_receipt(database, kind, result, self.cut_verifier)
+    }
+
+    /// Reads the original holder's exact decision under the caller's admitted recovery authority.
+    async fn recover_external_redemption(
+        &self, holder: [u8; 32], submit: &rtdb_typed::submit::Submit, fences: &rtdb_tx::transact::FencePremises,
+        custody_edep: Option<u64>, kind: proto::SealKind,
+    ) -> Outcome<SubmitResult> {
+        use rtdb_typed::escrow::Action;
+        use rtdb_value::{coord::LogId, id::Place};
+
+        self.bound_scope().await?;
+        let database = self.database_id();
+        let order = submit.external_escrow().ok_or(Reason::InvalidRequest(proto::Empty {}))?;
+        let movement = order.movement();
+        let original = fences.expected_incarnation.ok_or(Reason::InvalidRequest(proto::Empty {}))?;
+        if submit.database_id != LogId::of(database).bytes() || original.database != database
+            || !matches!(movement.request.action, Action::Redeem { .. })
+            || movement.selected_owner(&fences.claims, Some(original)).is_none()
+        {
+            return Err(Reason::InvalidRequest(proto::Empty {}));
+        }
+        let attachment = self.attachment();
+        let head = attachment.admitted_feed_head().await.map_err(|error| refusal_of(&error))?;
+        let incarnation = head.state().meta.fence_incarnation();
+        let placement = head.shard_placement();
+        let anchor = if placement.is_absent() {
+            Place::Home
+        } else {
+            rtdb_tx::typed::spread::reach(head.state().snapshot(), submit).anchor(placement).ok_or_else(escrow_receipt_unknown)?
+        };
+        let key = rtdb_typed::submit::receipt_key(&holder, &submit.retry_key);
+        let fingerprint = rtdb_tx::adapter::submit_fingerprint(submit, fences, custody_edep)
+            .map_err(|_| Reason::InvalidRequest(proto::Empty {}))?;
+        let receipt = attachment.recover_adapter_receipt_at(&key, anchor, fingerprint, &self.cancellation)
+            .await.map_err(|error| {
+                if error.code == rtdb_tx::errors::UNKNOWN_TRANSACTION {
+                    escrow_receipt_unknown()
+                } else {
+                    refusal_of(&error)
+                }
+            })?;
+        self.reply_to_recovered_external_receipt(database, &key, incarnation, receipt, kind).await
+    }
+
+    /// Opens the ordinary retained receipt only after recovery authorization and canonical request matching.
+    async fn reply_to_recovered_external_receipt(
+        &self, database: DatabaseId, key: &[u8], incarnation: rtdb_typed::fence::FenceIncarnation,
+        receipt: rtdb_database::transaction::OrderedReceipt, kind: proto::SealKind,
     ) -> Outcome<SubmitResult> {
         use rtdb_typed::submit::AdapterReceipt;
 
-        self.bound_scope().await?;
-        submit.resolve_literal_unions();
-        let attachment = self.attachment();
-        let head = attachment.admitted_feed_head().await.map_err(|error| refusal_of(&error))?;
-        if head.state().meta.fence_incarnation() != incarnation {
-            return Err(Reason::IncarnationChanged(proto::Empty {}));
-        }
-        let placement = head.shard_placement();
-        let anchor = if placement.is_absent() {
-            rtdb_value::id::Place::Home
-        } else {
-            rtdb_tx::typed::spread::reach(head.state().snapshot(), &submit).anchor(placement).ok_or_else(tenure_denied)?
-        };
-        let key = rtdb_typed::submit::receipt_key(&principal, &submit.retry_key);
-        let fingerprint = rtdb_tx::adapter::submit_fingerprint(&submit, fences, custody_edep)
-            .map_err(|_| Reason::InvalidRequest(proto::Empty {}))?;
-        let fingerprint = ReaderScope::Unrestricted.for_decision().with_reader_scope_token(original_scope)
-            .bind_submit_fingerprint(fingerprint);
-        let receipt = attachment.recover_adapter_receipt_at(&key, anchor, fingerprint, &self.cancellation).await.map_err(|error| {
-            if error.code == rtdb_tx::errors::UNKNOWN_TRANSACTION {
-                escrow_receipt_unknown()
-            } else {
-                refusal_of(&error)
-            }
-        })?;
-        require_escrow_receipt_identity(database, &key, &receipt)?;
+        require_escrow_receipt_identity(database, key, &receipt)?;
         if receipt.erasure.is_some() {
             return Err(Reason::RetryUnverifiable(proto::refusal::RetryUnverifiable { position: receipt.basis.position() }));
         }
-        if !matches_redemption_receipt(&submit, receipt.adapter.as_ref()) {
-            return Err(Reason::KeyConflict(proto::Empty {}));
-        }
+        let attachment = self.attachment();
         let exact = match kind {
-            proto::SealKind::Exact => attachment.reopen_adapter_frame(receipt.clone(), &self.cancellation)
-                .await.map_err(|error| refusal_of(&error))?,
+            proto::SealKind::Exact => Some(attachment.reopen_adapter_frame(receipt.clone(), &self.cancellation)
+                .await.map_err(|error| refusal_of(&error))?.ok_or_else(escrow_receipt_unknown)?),
             proto::SealKind::Covering => None,
         };
         let basis = receipt.basis;
@@ -1124,38 +1175,33 @@ impl WriteCall {
 
     async fn add_conflict_reservation(
         &self, epoch: u64, principal: [u8; 32], retry_key: &[u8], receipt: &rtdb_typed::submit::AdapterReceipt,
-        within: Option<rtdb_typed::submit::HistoryWindow>, reserve_on_conflict: Option<ConflictReservation>, reply: &mut SubmitResult,
+        within: Option<rtdb_typed::submit::HistoryWindow>, reserve_dedicated_turn_before: Option<Timestamp>, reply: &mut SubmitResult,
     ) -> Outcome<()> {
-        if let SubmitResult::Refused { reason: Reason::AssertFailed(failed), .. } = reply {
-            let Some((conflict, incarnation)) = self.seal_failed_guard(principal, retry_key, receipt).await else {
-                if reserve_on_conflict.is_some() {
-                    return Err(Reason::IncompleteHistory(proto::Empty {}));
-                }
-                return Ok(());
-            };
-            if let Some(offer) = reserve_on_conflict {
-                let position = receipt.basis.position();
-                let attachment = self.attachment();
-                let scope = self.principal.reader_scope(self.database.name());
-                let evidence = attachment.read_tokens().open_reservation_conflict(
-                    &conflict, principal, &scope, incarnation, position..=position,
-                ).await.map_err(|error| refusal_of(&error))?;
-                let deadline = match within {
-                    Some(rtdb_typed::submit::HistoryWindow::Before(before) | rtdb_typed::submit::HistoryWindow::Between { before, .. }) =>
-                        offer.deadline.min(before),
-                    _ => offer.deadline,
-                };
-                let deadline = submit_grant(&self.principal).map_or(deadline, |grant| deadline.min(grant.expiry));
-                let reservation = attachment.redeem_adapter_conflict(epoch, evidence, offer.requirement, deadline, &self.cancellation)
-                    .await.map_err(|error| refusal_of(&error))?;
-                failed.reservation = Some(proto::ReservationGrant {
-                    ticket: Some(typed_wire::reservation_ticket_to_wire(&reservation.ticket)),
-                    count: reservation.count,
-                    lease_micros: reservation.lease_micros,
-                });
-            }
-            failed.reservation_conflict = conflict.into();
-        }
+        let (Some(requested), SubmitResult::Refused { reason: Reason::AssertFailed(failed), .. }) =
+            (reserve_dedicated_turn_before, reply)
+        else {
+            return Ok(());
+        };
+        let (conflict, incarnation) = self.seal_failed_guard(principal, retry_key, receipt).await
+            .ok_or(Reason::IncompleteHistory(proto::Empty {}))?;
+        let position = receipt.basis.position();
+        let attachment = self.attachment();
+        let scope = self.principal.reader_scope(self.database.name());
+        let evidence = attachment.read_tokens().open_reservation_conflict(
+            &conflict, principal, &scope, incarnation, position..=position,
+        ).await.map_err(|error| refusal_of(&error))?;
+        let deadline = match within {
+            Some(rtdb_typed::submit::HistoryWindow::Before(before) | rtdb_typed::submit::HistoryWindow::Between { before, .. }) =>
+                requested.min(before),
+            _ => requested,
+        };
+        let deadline = submit_grant(&self.principal).map_or(deadline, |grant| deadline.min(grant.expiry));
+        let turn = attachment.redeem_adapter_conflict(epoch, evidence, deadline, &self.cancellation)
+            .await.map_err(|error| refusal_of(&error))?;
+        failed.dedicated_turn = Some(proto::DedicatedTurnGrant {
+            ticket: Some(typed_wire::dedicated_turn_to_wire(&turn.ticket)),
+            lease_micros: turn.lease_micros,
+        });
         Ok(())
     }
 
@@ -1319,16 +1365,26 @@ pub(crate) fn submit_principal(principal: &Principal) -> [u8; 32] {
     }
 }
 
-fn tenure_denied() -> Reason {
-    Reason::EscrowDenied(proto::refusal::EscrowDenied {
-        kind: proto::refusal::escrow_denied::Kind::Unauthorized as i32,
-    })
+fn escrow_denied(refusal: rtdb_typed::escrow::Refusal) -> Reason {
+    Reason::EscrowDenied(typed_wire::escrow::escrow_denied_to_wire(refusal))
 }
 
 fn escrow_receipt_unknown() -> Reason {
-    Reason::EscrowDenied(proto::refusal::EscrowDenied {
-        kind: proto::refusal::escrow_denied::Kind::ReceiptUnknown as i32,
-    })
+    escrow_denied(rtdb_typed::escrow::Refusal::ReceiptUnknown)
+}
+
+fn redact_holder_result(result: SubmitResult) -> SubmitResult {
+    match result {
+        SubmitResult::Applied(mut applied) => {
+            applied.fit_denials.clear();
+            SubmitResult::Applied(applied)
+        }
+        SubmitResult::Refused { recorded_at, reason: Reason::CapacityExceeded(_), .. } =>
+            SubmitResult::Refused { recorded_at, reason: Reason::CapacityExceeded(Default::default()), site: None },
+        SubmitResult::Refused { recorded_at, reason, .. } =>
+            SubmitResult::Refused { recorded_at, reason, site: None },
+        other => other,
+    }
 }
 
 fn require_escrow_receipt_identity(database: DatabaseId, key: &[u8], receipt: &rtdb_database::transaction::OrderedReceipt) -> Outcome<()> {
@@ -1336,62 +1392,6 @@ fn require_escrow_receipt_identity(database: DatabaseId, key: &[u8], receipt: &r
         return Err(escrow_receipt_unknown());
     }
     Ok(())
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum EscrowAdmission {
-    Order { principal: [u8; 32], expires: rtdb_value::timestamp::Timestamp, incarnation: rtdb_typed::fence::FenceIncarnation },
-    Replay { principal: [u8; 32], incarnation: rtdb_typed::fence::FenceIncarnation },
-}
-
-fn escrow_admission(submit: &rtdb_typed::submit::Submit, tenure: &rtdb_trust::escrow::Tenure) -> Option<EscrowAdmission> {
-    use rtdb_trust::escrow::Access;
-    use rtdb_typed::{escrow::{Action, LEASE_MICROS}, submit::HistoryWindow};
-
-    let order = submit.external_escrow()?;
-    let movement = order.movement();
-    let request = &movement.request;
-    let issuer = tenure.issuer();
-    let incarnation = rtdb_typed::fence::FenceIncarnation::from_bytes(tenure.incarnation);
-    if rtdb_value::coord::LogId::of(incarnation.database).bytes() != tenure.database
-        || submit.database_id != tenure.database || movement.bound.bound_key().id() != tenure.bound
-        || request.account.issuer != issuer || request.account.account != tenure.account || request.generation != tenure.generation
-    {
-        return None;
-    }
-    let before = match submit.within? {
-        HistoryWindow::Before(before) | HistoryWindow::Between { before, .. } => before.0,
-        HistoryWindow::NotBefore(_) => return None,
-    };
-    let order = |principal| EscrowAdmission::Order { principal, expires: tenure.expires, incarnation };
-    match (tenure.access, request.action) {
-        (Access::Issue, Action::Issue { holder, .. })
-            if holder == tenure.holder() && before <= tenure.expires.0.saturating_sub(LEASE_MICROS) => Some(order(issuer)),
-        (Access::Issue, Action::SettleCapacity { .. }) | (Access::Recover, Action::Reclaim | Action::Release { .. })
-            if before <= tenure.expires.0 => Some(order(issuer)),
-        (Access::Hold, Action::Redeem { .. } | Action::Release { .. })
-            if before <= tenure.expires.0 => Some(order(tenure.holder())),
-        (Access::Recover, Action::Redeem { .. }) if before <= tenure.expires.0 =>
-            Some(EscrowAdmission::Replay { principal: tenure.holder(), incarnation }),
-        _ => None,
-    }
-}
-
-fn matches_redemption_receipt(
-    submit: &rtdb_typed::submit::Submit, evidence: Option<&rtdb_typed::submit::Evidence>,
-) -> bool {
-    use rtdb_typed::{escrow::{Action, Receipt}, submit::{Branch, Evidence}};
-    let Some(order) = submit.external_escrow() else { return false };
-    let Action::Redeem { reservation, units } = order.movement().request.action else { return false };
-    match evidence {
-        Some(Evidence::Applied { branch: Branch::Primary, escrow: Some(Receipt::Redeemed {
-            reservation: actual, units: charged,
-        }), .. }) => *actual == reservation && *charged == units,
-        Some(Evidence::Applied { branch: Branch::Alternative, escrow: None, fit_denials, .. }) =>
-            submit.fit_condition().is_some_and(|fit| fit_denials.as_slice() == std::slice::from_ref(&fit.bound)),
-        Some(Evidence::Refused(_)) => true,
-        _ => false,
-    }
 }
 
 /// The data ports of a writer call: each checks the call's scope before it drives the catalog attachment.
@@ -1414,7 +1414,12 @@ impl WriteCall {
     ) -> SubmitAnswer {
         let admitted = if order.basis.is_some() { self.check_reader_authority().await } else { self.bound_scope().await };
         if let Err(reason) = admitted { return SubmitAnswer { outcome: Err(reason), work: None }; }
-        let basis = if order.report_work {
+        let names_escrow = order.transaction.as_ref().is_ok_and(|transaction| {
+            use rtdb_typed::submit::Mutation;
+            transaction.ops.iter().chain(transaction.alternative.iter().flat_map(|arm| &arm.on_false))
+                .any(|op| matches!(op, Mutation::ExternalEscrow(_)))
+        });
+        let basis = if order.report_work && !names_escrow {
             self.attachment().admitted_feed_head().await.ok().map(|head| InflightBasis::of(&head))
         } else {
             None
@@ -1565,6 +1570,31 @@ mod tests {
     use super::*;
 
     #[test]
+    fn holder_receipt_recovery_removes_private_capacity_evidence() {
+        let recorded_at = Some(proto::Cut { position: 11, ..Default::default() });
+        let result = SubmitResult::Refused {
+            recorded_at: recorded_at.clone(),
+            site: Some(proto::SubmitSite::Primary),
+            reason: Reason::CapacityExceeded(proto::refusal::CapacityExceeded {
+                full: Some(true), contributing_mutation_indices: vec![1], exact_bound: true, ..Default::default()
+            }),
+        };
+        let SubmitResult::Refused { recorded_at: cut, site, reason: Reason::CapacityExceeded(capacity) } =
+            redact_holder_result(result) else { panic!("expected the original refusal kind") };
+        assert_eq!(cut, recorded_at);
+        assert_eq!(site, None);
+        assert_eq!(capacity, Default::default());
+
+        let result = SubmitResult::Applied(proto::Applied {
+            cut: recorded_at.clone(), took_alternative: true, fit_denials: vec![Default::default()], ..Default::default()
+        });
+        let SubmitResult::Applied(applied) = redact_holder_result(result) else { panic!("expected the recorded alternative") };
+        assert_eq!(applied.cut, recorded_at);
+        assert!(applied.took_alternative);
+        assert!(applied.fit_denials.is_empty());
+    }
+
+    #[test]
     fn escrow_recovery_refuses_a_substituted_receipt_identity() {
         use rtdb_database::transaction::OrderedReceipt;
         use rtdb_tx::transaction_api::settlement::Outcome;
@@ -1599,84 +1629,19 @@ mod tests {
     }
 
     #[test]
-    fn external_tenure_scope_is_exact_and_successor_recovery_uses_the_stable_issuer() {
-        use rtdb_trust::escrow::{Access, Tenure};
-        use rtdb_typed::{escrow::{AccountId, Action, LEASE_MICROS, Movement, Request}, model::TableName,
-            submit::{BoundGroup, HistoryWindow, Mutation, Submit}};
-        use rtdb_value::timestamp::Timestamp;
-
-        let bound = BoundGroup { table: TableName::new("app", "roles").unwrap(), index: "slots".into(), scope: Vec::new() };
-        let incarnation = rtdb_typed::fence::FenceIncarnation { database: DatabaseId([1; 16]), marker: Version(2) };
-        let mut tenure = Tenure {
-            cell: rtdb_value::names::CellName::try_from("cell".to_owned()).unwrap(),
-            root: rtdb_value::names::RootId::try_from("provider".to_owned()).unwrap(),
-            root_version: 1, database: rtdb_value::coord::LogId::of(incarnation.database).bytes(),
-            incarnation: incarnation.bytes(), bound: bound.bound_key().id(), account: [2; 32], generation: 7,
-            actor: [3; 32], holder: [4; 32], access: Access::Issue, expires: Timestamp(10 * LEASE_MICROS),
-        };
-        let issuer = tenure.issuer();
-        let holder = tenure.holder();
-        let mut submit = Submit {
-            database_id: tenure.database, retry_key: vec![1; 16], guards: Vec::new(), alternative: None,
-            ops: vec![Mutation::ExternalEscrow(Movement {
-                bound, request: Request { account: AccountId { issuer, account: tenure.account }, generation: 7,
-                    action: Action::Issue { holder, units: 1 } },
-            })],
-            within: Some(HistoryWindow::Before(Timestamp(9 * LEASE_MICROS))),
-        };
-        assert_eq!(escrow_admission(&submit, &tenure), Some(EscrowAdmission::Order { principal: issuer, expires: tenure.expires, incarnation }));
-        submit.within = Some(HistoryWindow::Before(tenure.expires));
-        assert_eq!(escrow_admission(&submit, &tenure), None);
-        let Mutation::ExternalEscrow(movement) = &mut submit.ops[0] else { panic!("escrow") };
-        movement.request.action = Action::Reclaim;
-        tenure.actor = [5; 32];
-        tenure.root_version = 2;
-        tenure.access = Access::Recover;
-        assert_eq!(escrow_admission(&submit, &tenure), Some(EscrowAdmission::Order { principal: issuer, expires: tenure.expires, incarnation }));
-        let Mutation::ExternalEscrow(movement) = &mut submit.ops[0] else { panic!("escrow") };
-        movement.request.action = Action::Redeem { reservation: [6; 32], units: 1 };
-        assert_eq!(escrow_admission(&submit, &tenure), Some(EscrowAdmission::Replay { principal: holder, incarnation }));
-        assert!(!matches_redemption_receipt(&submit, None));
-        let receipt = |units| rtdb_typed::submit::Evidence::Applied {
-            head: rtdb_typed::submit::Head {
-                cut: rtdb_value::coord::LogCut { log: rtdb_value::coord::LogId::from_bytes(tenure.database), through: Version(2) },
-                time: Some(Timestamp(1)),
-            },
-            branch: rtdb_typed::submit::Branch::Primary, batch_digest: [9; 32], adds: Vec::new(), condition_adds: Vec::new(),
-            row_deadlines: Vec::new(), cancelled: Vec::new(), erasures: Vec::new(), fit_denials: Vec::new(), fences: Vec::new(),
-            escrow: Some(rtdb_typed::escrow::Receipt::Redeemed { reservation: [6; 32], units }),
-        };
-        assert!(matches_redemption_receipt(&submit, Some(&receipt(1))));
-        assert!(!matches_redemption_receipt(&submit, Some(&receipt(2))));
-        tenure.incarnation = [3; 24];
-        assert_eq!(escrow_admission(&submit, &tenure), None);
-        tenure.incarnation = incarnation.bytes();
-        tenure.generation += 1;
-        assert_eq!(escrow_admission(&submit, &tenure), None);
-    }
-
-    #[test]
-    fn a_submit_decodes_the_reservation_ticket_and_canonical_standing() {
+    fn a_submit_decodes_a_dedicated_turn_ticket() {
         use rtdb_typed::reservation::Ticket;
 
-        assert_eq!(reservation_turn(None, &[]).unwrap(), Default::default());
-        let ticket = Ticket::new([2; 16], 7, Timestamp(0));
-        let wire = typed_wire::reservation_ticket_to_wire(&ticket);
-        let first = bytes::Bytes::from_static(&[0; 32]);
-        let second = bytes::Bytes::from_static(&[255; 32]);
-        let turn = reservation_turn(Some(&wire), &[proto::TokenSet { tokens: vec![second.clone(), first, second] }]).unwrap();
-        assert_eq!(turn.standing.sets()[0].tokens(), &[[0; 32], [255; 32]]);
-        assert_eq!(turn.attempt, Some(ticket));
-        for tokens in [vec![], vec![bytes::Bytes::from_static(&[0; 31])]] {
-            let refused = reservation_turn(None, &[proto::TokenSet { tokens }]);
-            assert!(matches!(refused, Err(Reason::InvalidReservationDescriptor(_))));
-        }
+        assert_eq!(dedicated_turn(None).unwrap(), Default::default());
+        let ticket = Ticket::new([1; 16], 4, Timestamp(30));
+        let wire = typed_wire::dedicated_turn_to_wire(&ticket);
+        assert_eq!(dedicated_turn(Some(&wire)).unwrap().attempt, Some(ticket));
         for malformed in [
-            proto::ReservationTicket { sequence: 0, ..wire.clone() },
-            proto::ReservationTicket { lapse_micros: None, ..wire.clone() },
-            proto::ReservationTicket { database_id: bytes::Bytes::new(), ..wire },
+            proto::DedicatedTurnTicket { sequence: 0, ..wire.clone() },
+            proto::DedicatedTurnTicket { lapse_micros: None, ..wire.clone() },
+            proto::DedicatedTurnTicket { database_id: bytes::Bytes::from_static(&[1; 15]), ..wire },
         ] {
-            assert!(matches!(reservation_turn(Some(&malformed), &[]), Err(Reason::InvalidRequest(_))));
+            assert!(matches!(dedicated_turn(Some(&malformed)), Err(Reason::InvalidRequest(_))));
         }
     }
 
@@ -1959,6 +1924,7 @@ mod tests {
             let put = |place| typed::Mutation::Put {
                 table: table.clone(),
                 row: typed::PutRow {
+                    bound_debits: Default::default(),
                     id: b"row".to_vec(), place, units: Default::default(), valid_from: None, valid_to: None,
                     expires: None, columns: Default::default(),
                 },
@@ -2047,6 +2013,7 @@ mod tests {
             let put = |place: &Vec<u8>| typed::Mutation::Put {
                 table: table.clone(),
                 row: typed::PutRow {
+                    bound_debits: Default::default(),
                     id: b"row".to_vec(), place: place.clone(), units: Default::default(), valid_from: None, valid_to: None,
                     expires: None, columns: Default::default(),
                 },
@@ -2305,6 +2272,7 @@ mod tests {
             let grant = typed::Mutation::Put {
                 table: registry,
                 row: typed::PutRow {
+                    bound_debits: Default::default(),
                     id: b"grant".to_vec(), place: placed, units: Default::default(),
                     valid_from: None, valid_to: None, expires: None,
                     columns: [("member".into(), typed::Term::Value(Value::Binary(b"team\0empty".to_vec())))].into(),
@@ -2337,6 +2305,7 @@ mod tests {
             let put = |id: u8, place: &[u8]| typed::Mutation::Put {
                 table: table.clone(),
                 row: typed::PutRow {
+                    bound_debits: Default::default(),
                     id: vec![id], place: place.to_vec(), units: [vec![id]].into(),
                     valid_from: None, valid_to: None, expires: None,
                     columns: [("category".into(), typed::Term::Value(Value::Utf8("chosen".into())))].into(),
@@ -2460,6 +2429,7 @@ mod tests {
             let put = |name: &str| typed::Mutation::Put {
                 table: table.clone(),
                 row: typed::PutRow {
+                    bound_debits: Default::default(),
                     id: name.as_bytes().to_vec(), place: b"home".to_vec(), units: Default::default(),
                     valid_from: None, valid_to: None, expires: None,
                     columns: [("group".into(), typed::Term::Value(Value::Utf8(name.into())))].into(),
@@ -2670,6 +2640,7 @@ mod tests {
                 ops: vec![typed::Mutation::Put {
                     table: TableName::new("app", "rows").unwrap(),
                     row: typed::PutRow {
+                        bound_debits: Default::default(),
                         id: b"captured".to_vec(), place: b"public".to_vec(), units: Default::default(),
                         valid_from: None, valid_to: None, expires: None, columns: Default::default(),
                     },
@@ -2745,6 +2716,7 @@ mod tests {
             let put = |table, place: &[u8]| typed::Mutation::Put {
                 table,
                 row: typed::PutRow {
+                    bound_debits: Default::default(),
                     id: b"one".to_vec(), place: place.to_vec(), units: Default::default(),
                     valid_from: None, valid_to: None, expires: None, columns: Default::default(),
                 },
@@ -2867,6 +2839,7 @@ mod tests {
             let put = submit(23, typed::Mutation::Put {
                 table: table.clone(),
                 row: typed::PutRow {
+                    bound_debits: Default::default(),
                     id: b"k".to_vec(), place: b"home".to_vec(), units: Default::default(),
                     valid_from: None, valid_to: None, expires: None,
                     columns: Default::default(),

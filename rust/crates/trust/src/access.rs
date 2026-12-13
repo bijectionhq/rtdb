@@ -135,10 +135,9 @@ impl Access {
         self.0 & needed != 0
     }
 
-    /// The data rights this access leaves of `rights` on a database: Read keeps the read rights, Write keeps the
-    /// write, handoff and reader-scope assertion rights, and Shape and Recover keep none.
+    /// Read and Write retain their respective data rights. An explicitly delegated EscrowHold is independent.
     pub fn database_rights(self, rights: RightSet) -> RightSet {
-        let mut kept = RightSet::NONE;
+        let mut kept = RightSet::only(Right::EscrowHold);
         if self.contains(Self::READ) {
             kept = kept
                 .with(Right::Read)
@@ -146,7 +145,7 @@ impl Access {
                 .with(Right::ReadProtected);
         }
         if self.contains(Self::WRITE) {
-            kept = kept.with(Right::Write).with(Right::HandoffWriter).with(Right::AssertReaderScope);
+            kept = kept.with(Right::Write).with(Right::HandoffWriter);
         }
         rights.iter().filter(|right| kept.contains(*right)).collect()
     }
@@ -200,7 +199,7 @@ mod tests {
 
     #[test]
     fn access_narrows_database_and_feed_rights() {
-        let all = RightSet::DATABASE_ALL.with(Right::HandoffWriter).with(Right::AssertReaderScope);
+        let all = RightSet::DATABASE_ALL.with(Right::HandoffWriter);
         assert!(!Access::READ.database_rights(all).contains(Right::Write));
         assert!(Access::READ.database_rights(all).contains(Right::Read));
         assert!(Access::WRITE.database_rights(all).contains(Right::Write));
@@ -208,8 +207,8 @@ mod tests {
         assert!(Access::SHAPE.database_rights(all).is_empty());
         assert!(Access::SHAPE.feed_rights(all).contains(Right::Read));
         assert!(Access::RECOVER.feed_rights(all).is_empty());
-        assert!(Access::WRITE.database_rights(all).contains(Right::AssertReaderScope));
-        assert!(!Access::WRITE.database_rights(RightSet::DATABASE_ALL).contains(Right::AssertReaderScope));
-        assert!(!Access::READ.database_rights(all).contains(Right::AssertReaderScope));
+        let escrow = RightSet::only(Right::EscrowHold);
+        assert_eq!(Access::READ.database_rights(escrow), escrow);
+        assert!(!Access::WRITE.database_rights(all).contains(Right::EscrowHold));
     }
 }

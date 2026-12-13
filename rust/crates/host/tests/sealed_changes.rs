@@ -102,6 +102,7 @@ fn put(id: &[u8], value: &[u8], unit: &[u8]) -> adapter::Mutation {
     adapter::Mutation::Put {
         table: table(),
         row: adapter::PutRow {
+            bound_debits: Default::default(),
             id: id.to_vec(),
             place: PLACE.to_vec(),
             units: [unit.to_vec()].into(),

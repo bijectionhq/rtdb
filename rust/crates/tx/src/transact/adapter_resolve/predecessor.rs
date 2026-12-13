@@ -140,7 +140,8 @@ pub(super) struct ViewPredecessor<'view, 'reads> {
     key: Vec<u8>,
     publication_manifest: Option<[u8; 32]>,
     receipt: Option<RetainedReceipt>,
-    escrow_retry_floor: Option<i64>,
+    escrow_claim: Option<rtdb_typed::escrow::FenceOwner>,
+    pub(super) escrow_issuer: Option<[u8; 32]>,
     definitions: BTreeMap<TableName, Defined>,
     reaction_keys: BTreeMap<TableName, Vec<rtdb_typed::changes::DeclaredReactionKey>>,
     label_columns: BTreeMap<TableName, String>,
@@ -192,9 +193,9 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             global_through: head.cut.through, observed_arm: None,
             family_erasures: view.head.snapshot().lineage_erasures().clone(),
             head, key, publication_manifest: request.publication_manifest, receipt,
-            escrow_retry_floor: view.meta().witnessed_lo().map(|lo| {
-                lo.0.saturating_sub(i64::try_from(retention.as_micros()).unwrap_or(i64::MAX))
-            }),
+            escrow_claim: submit.external_escrow().and_then(|order| order.movement()
+                .selected_owner(&request.fences.claims, request.fences.expected_incarnation)),
+            escrow_issuer: None,
             definitions: BTreeMap::new(), reaction_keys: BTreeMap::new(), label_columns: BTreeMap::new(), rows: BTreeMap::new(), expiry_versions: BTreeMap::new(),
             bindings: BTreeMap::new(),
             binding_time: Default::default(),
@@ -210,6 +211,9 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             }),
         };
         if predecessor.receipt.is_some() {
+            return Ok(predecessor);
+        }
+        if rtdb_typed::bound::require_fit_authority(submit, request.visibility.bound_authority()).is_err() {
             return Ok(predecessor);
         }
         if let Some(expiry) = submit.index_stage_expiry() {
@@ -229,11 +233,6 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             predecessor.reaction_keys = keys.bind(|table| predecessor.definitions.get(table).map(|defined| &defined.def))?;
         }
         let Some(assigned) = assigned else { return Ok(predecessor) };
-        if submit.fit_condition().is_some() {
-            if rtdb_typed::bound::require_fit_clearance(submit, &request.visibility, &predecessor, assigned.0).is_err() {
-                return Ok(predecessor);
-            }
-        }
         let assigned = Some(assigned).filter(|time| submit.within.is_none_or(|within| within.judge(*time).is_ok()));
         predecessor.label_columns = predecessor.definitions.keys().filter_map(|table| {
             let visibility = view.meta().visibility(&table.table_ref())?;
@@ -619,13 +618,8 @@ impl Predecessor for ViewPredecessor<'_, '_> {
     }
 
 
-    fn escrow_incarnation(&self) -> Option<[u8; 32]> {
-        let mut bytes = [0; 32];
-        bytes[..24].copy_from_slice(&self.view.meta().fence_incarnation().bytes());
-        Some(bytes)
-    }
-
-    fn escrow_retry_floor(&self) -> Option<i64> { self.escrow_retry_floor }
+    fn escrow_claim(&self) -> Option<rtdb_typed::escrow::FenceOwner> { self.escrow_claim }
+    fn escrow_issuer(&self) -> Option<[u8; 32]> { self.escrow_issuer }
 
     fn admits_escrow_due(&self) -> bool { !self.view.meta().shard_placement().is_absent() }
 
@@ -687,22 +681,6 @@ impl Predecessor for ViewPredecessor<'_, '_> {
             }
             None => self.sought.get(predicate).map(|rows| rows.iter().map(Cow::Borrowed).collect()).ok_or(Refusal::EvidenceUnavailable),
         }
-    }
-
-    fn bound_group_clears(
-        &self, key: &rtdb_typed::bound::BoundKey, token: rtdb_value::labels::ReaderScopeToken, at: Timestamp,
-    ) -> std::result::Result<bool, Refusal> {
-        let unavailable = |_| Refusal::EvidenceUnavailable;
-        let table = key.table.table_ref();
-        let generation = self.view.meta().table(&table).ok_or(Refusal::EvidenceUnavailable)?.generation;
-        let defined = self.definitions.get(&key.table).ok_or(Refusal::EvidenceUnavailable)?;
-        let identity = rtdb_typed::index_projection::clearance_identity(&defined.def, &key.index).ok_or(Refusal::EvidenceUnavailable)?;
-        let coverage = self.view.reads.coverage(&table, identity, generation);
-        let support = self.view.reads.clearance(&table, CountRange::TotalClearance {
-            identity, generation, scope: key.scope.clone(), token: token.0, at,
-        });
-        if !coverage.map_err(unavailable)?.complete() { return Err(Refusal::EvidenceUnavailable); }
-        Ok(support.map_err(unavailable)?.clears())
     }
 
     fn changes(&self, predicate: &Predicate, after: Version) -> std::result::Result<&TableChanges, ChangeError> {

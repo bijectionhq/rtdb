@@ -299,7 +299,6 @@ impl Committed {
             Arc::clone(&catalogs.store), INDEX_READ_BUFFER_BYTES, Arc::clone(&catalogs.monotonic),
         ));
         crate::typed::bound_places::check_opening_bounds(&head, &buffers, &catalogs.memory).await?;
-        let head = crate::typed::derive::TypedProjections.restore_total_clearance(&head, &buffers, &catalogs.memory).await?;
         Ok(Self {
             transactions: TransactState::new(head, Arc::clone(&catalogs.memory))
                 .with_adapter_receipt_retention(receipt_retention),
@@ -757,10 +756,6 @@ impl Committed {
             self.transactions.apply_prefetched(&self.buffers, at.0, TransactionRecord::Tx(retained)).await?;
         }
         if merged {
-            let head = crate::typed::derive::TypedProjections.restore_adopted_total_clearance(
-                self.transactions.head(), &self.buffers, self.transactions.memory(), ShardId::HOME, place,
-            ).await?;
-            self.transactions.rebase(head)?;
             let head = self.transactions.head().clone();
             if head.catalog().shard_roots().iter().any(|root| root.shard == from) {
                 let roots = head.catalog().shard_roots().iter().filter(|root| root.shard != from).cloned().collect();
@@ -960,9 +955,6 @@ impl Committed {
         let (_, census) = self.prepared_census.take().filter(|(prepared, _)| *prepared == version)
             .ok_or_else(|| invalid("The census was not rebuilt at the record's cut"))?;
         let restored = restored.with_census(census);
-        let restored = crate::typed::derive::TypedProjections.restore_total_clearance(
-            &restored, &self.buffers, self.transactions.memory(),
-        ).await?;
         self.transactions.rebase(restored)
     }
 

@@ -816,7 +816,7 @@ mod tests {
         }
     }
 
-    fn assert_retired_custody_field_is_refused<M: Name + Default>(tags: &[u32]) {
+    fn assert_retired_field_is_refused<M: Name + Default>(tags: &[u32]) {
         let frame = nested_fields(tags, &[]);
         assert!(M::decode(frame.clone()).is_ok());
         let status = decode_checked_request::<M>(frame).err().unwrap();
@@ -828,23 +828,39 @@ mod tests {
     #[test]
     fn retired_custody_fields_refuse_all_write_carriers() {
         for tags in [&[24][..], &[25], &[26], &[5, 23], &[6, 3, 23], &[5, 1, 7, 2], &[6, 3, 1, 7, 3]] {
-            assert_retired_custody_field_is_refused::<proto::SubmitRequest>(tags);
+            assert_retired_field_is_refused::<proto::SubmitRequest>(tags);
         }
         for tags in [&[5, 7][..], &[5, 2, 23], &[5, 3, 3, 1, 7, 3]] {
-            assert_retired_custody_field_is_refused::<proto::AdmitPublicationPartRequest>(tags);
+            assert_retired_field_is_refused::<proto::AdmitPublicationPartRequest>(tags);
         }
         for tags in [&[6, 7][..], &[12], &[13], &[6, 3, 3, 23], &[6, 2, 1, 7, 2]] {
-            assert_retired_custody_field_is_refused::<proto::PublishRequest>(tags);
+            assert_retired_field_is_refused::<proto::PublishRequest>(tags);
+        }
+    }
+
+    #[test]
+    fn the_joint_revision_refuses_retired_state_fields_before_prost_decodes_them() {
+        for tags in [
+            &[15][..], &[16], &[17], &[19], &[23], &[5, 19, 4], &[5, 19, 7], &[6, 5],
+            &[5, 1, 3, 20, 6, 4], &[6, 3, 10, 2, 3, 20, 6, 5],
+        ] {
+            assert_retired_field_is_refused::<proto::SubmitRequest>(tags);
+        }
+        for tags in [&[6][..], &[7], &[5, 2, 19, 7], &[5, 3, 5], &[5, 2, 10, 2, 3, 20, 6, 4]] {
+            assert_retired_field_is_refused::<proto::AdmitPublicationPartRequest>(tags);
+        }
+        for tags in [&[5][..], &[7], &[9], &[10], &[6, 3, 3, 19, 7], &[6, 3, 5], &[6, 2, 1, 3, 20, 6, 5]] {
+            assert_retired_field_is_refused::<proto::PublishRequest>(tags);
         }
     }
 
     #[test]
     fn retired_cell_operands_are_refused_before_prost() {
         use rtdb_adapter_api::cell::v1 as cell;
-        assert_retired_custody_field_is_refused::<cell::CreateRequest>(&[12]);
-        assert_retired_custody_field_is_refused::<cell::ForkRequest>(&[15]);
-        assert_retired_custody_field_is_refused::<cell::ForkRequest>(&[14, 11]);
-        assert_retired_custody_field_is_refused::<cell::RestoreRequest>(&[7]);
+        assert_retired_field_is_refused::<cell::CreateRequest>(&[12]);
+        assert_retired_field_is_refused::<cell::ForkRequest>(&[15]);
+        assert_retired_field_is_refused::<cell::ForkRequest>(&[14, 11]);
+        assert_retired_field_is_refused::<cell::RestoreRequest>(&[7]);
         let request = cell::CreateRequest { custody_edep: Some(0), ..Default::default() };
         assert_eq!(decode_checked_request::<cell::CreateRequest>(request.encode_to_vec().into()).unwrap().custody_edep, Some(0));
     }

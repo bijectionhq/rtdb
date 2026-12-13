@@ -1540,11 +1540,11 @@ impl ShardPlacement {
         Ok(sections)
     }
 
-    pub(super) fn restore_sections(sections: &Entry, reservation_bytes: usize) -> Result<Self> {
+    pub(super) fn restore_sections(sections: &Entry) -> Result<Self> {
         if let Some(placement) = sections.section(PlacementSnapshot::NAME) {
             let trail = sections.section(PlacementTrailSnapshot::NAME);
             if placement.bytes().len().saturating_add(trail.map_or(0, |section| section.bytes().len()))
-                .saturating_add(reservation_bytes) > MAX_PLACEMENT_SNAPSHOT_BYTES {
+                > MAX_PLACEMENT_SNAPSHOT_BYTES {
                 return Err(invalid_snapshot("The placement snapshot is over its byte budget"));
             }
             let PlacementSnapshot(snapshot) = placement.decode()?;
@@ -1568,7 +1568,7 @@ impl ShardPlacement {
         if sections.section(PlacementSnapshot::NAME).is_none() {
             return Err(invalid_snapshot("The seat reply has no placement snapshot"));
         }
-        Self::restore_sections(&sections, 0)
+        Self::restore_sections(&sections)
     }
 
 }
@@ -3037,7 +3037,7 @@ mod tests {
         assert_eq!(placement.trail_floor(), 10);
         let sections = Entry::new(placement.snapshot_sections(12).unwrap()).unwrap();
         assert_eq!(sections.section(PlacementTrailSnapshot::NAME).unwrap().schema(), PlacementTrailSnapshot::ID);
-        let restored = ShardPlacement::restore_sections(&sections, 0).unwrap();
+        let restored = ShardPlacement::restore_sections(&sections).unwrap();
         restored.require_hold_trail(12).unwrap();
         assert_eq!(restored.changes(10, 30), placement.changes(10, 30));
         assert_eq!(restored.historical_owners(&BTreeSet::from([at(5)]), Version(12), Version(31)), BTreeSet::from([
@@ -3047,16 +3047,16 @@ mod tests {
         ]));
         assert_eq!(restored.require_hold_trail(9).unwrap_err().code, rtdb_log::errors::LOG_CORRUPTED);
         let placement_only = Entry::new(vec![sections.section(PlacementSnapshot::NAME).unwrap().clone()]).unwrap();
-        assert_eq!(ShardPlacement::restore_sections(&placement_only, 0).unwrap_err().code, rtdb_log::errors::LOG_CORRUPTED);
+        assert_eq!(ShardPlacement::restore_sections(&placement_only).unwrap_err().code, rtdb_log::errors::LOG_CORRUPTED);
 
         let trail_only = Entry::new(vec![sections.section(PlacementTrailSnapshot::NAME).unwrap().clone()]).unwrap();
-        assert_eq!(ShardPlacement::restore_sections(&trail_only, 0).unwrap_err().code, rtdb_log::errors::LOG_CORRUPTED);
+        assert_eq!(ShardPlacement::restore_sections(&trail_only).unwrap_err().code, rtdb_log::errors::LOG_CORRUPTED);
 
         let unplaced = ShardPlacement::default().encode_placement().unwrap();
         let unplaced = Entry::try_decode(&unplaced).unwrap();
         assert!(unplaced.section(PlacementTrailSnapshot::NAME).is_none());
         let stray_trail = Entry::new(unplaced.sections().iter().chain(trail_only.sections()).cloned().collect()).unwrap();
-        assert_eq!(ShardPlacement::restore_sections(&stray_trail, 0).unwrap_err().code, rtdb_log::errors::LOG_CORRUPTED);
+        assert_eq!(ShardPlacement::restore_sections(&stray_trail).unwrap_err().code, rtdb_log::errors::LOG_CORRUPTED);
     }
 
     #[test]

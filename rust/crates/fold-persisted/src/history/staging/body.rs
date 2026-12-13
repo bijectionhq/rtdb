@@ -16,7 +16,7 @@ const PROTECTED_PAGE_REFERENCE_BYTES: u64 = 8 + 24 + 41 + 2;
 
 impl StagingPartRef {
     pub fn digest_body(bytes: &[u8]) -> Digest {
-        Sha256::new_with_prefix(b"rtdb.tx/staged-publication/part\0").chain_update(bytes).finalize().into()
+        Sha256::new_with_prefix(b"rtdb.tx/staged-publication/part/v2\0").chain_update(bytes).finalize().into()
     }
 
     pub fn protected_reference_bytes(&self) -> u64 {

@@ -26,12 +26,17 @@ message FenceEdits {
     optional bytes lineage = 1;
     FenceFloors.Issuer issued_under = 2;
   }
+  message OperatorSealFenceRange {
+    bytes namespace = 1;
+    FenceFloors.Sealed id_end = 2;
+  }
   message Operation {
     oneof kind {
       Raise raise = 1;
       Seal seal = 2;
       Confirm confirm = 3;
       FenceFloors.Stamp stamp = 4;
+      OperatorSealFenceRange operator_seal_fence_range = 6;
     }
     bool ledger_stamp = 5;
   }

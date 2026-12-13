@@ -1,6 +1,7 @@
 #![recursion_limit = "256"]
 
 pub mod floor;
+pub mod founder_authority;
 pub mod decide;
 pub mod family;
 pub mod ledger;

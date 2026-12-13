@@ -319,6 +319,8 @@ pub struct PutRow {
     pub valid_to: Option<Instant>,
     pub expires: Option<Instant>,
     pub columns: BTreeMap<String, Term>,
+    #[serde(skip_serializing_if = "BoundDebits::is_empty")]
+    pub bound_debits: BoundDebits,
 }
 
 /// A store-applied add to an `Int64` column of one row; a null column reads as zero, and an absent row is created at
@@ -340,6 +342,8 @@ pub struct BoundedAdd {
     pub expires: Option<i64>,
     /// The erasure units of a counter created from zero. A live row keeps its own units.
     pub units_on_create: BTreeSet<Vec<u8>>,
+    #[serde(skip_serializing_if = "BoundDebits::is_empty")]
+    pub bound_debits: BoundDebits,
 }
 
 impl BoundedAdd {
@@ -409,6 +413,14 @@ pub enum Mutation {
 }
 
 impl Mutation {
+    pub fn bound_debits(&self) -> Option<&BoundDebits> {
+        match self {
+            Self::Put { row, .. } | Self::PutBound { row, .. } => Some(&row.bound_debits),
+            Self::Add(add) => Some(&add.bound_debits),
+            _ => None,
+        }
+    }
+
     /// The table definition carried by a schema mutation.
     pub fn definition(&self) -> Option<&TableDef> {
         match self {
@@ -513,18 +525,44 @@ pub struct BoundGroup {
     pub scope: Vec<TypedValue>,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
-pub struct FitCondition {
-    #[serde(flatten)]
-    pub bound: BoundGroup,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub additional_bounds: Vec<BoundGroup>,
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+pub enum BoundDisposition {
+    Refuse,
+    OweDebt,
 }
 
-impl FitCondition {
-    pub fn groups(&self) -> impl Iterator<Item = &BoundGroup> {
-        std::iter::once(&self.bound).chain(&self.additional_bounds)
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct BoundDebit {
+    pub group: BoundGroup,
+    pub disposition: BoundDisposition,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize)]
+#[serde(transparent)]
+pub struct BoundDebits(Vec<BoundDebit>);
+
+impl BoundDebits {
+    pub fn new(debits: Vec<BoundDebit>) -> Option<Self> {
+        let keys = debits.iter().map(|debit| debit.group.bound_key()).collect::<BTreeSet<_>>();
+        (keys.len() == debits.len()).then_some(Self(debits))
     }
+
+    pub fn entries(&self) -> &[BoundDebit] { &self.0 }
+
+    pub fn is_empty(&self) -> bool { self.0.is_empty() }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(transparent)]
+pub struct AdmittedBoundFit(Vec<BoundGroup>);
+
+impl AdmittedBoundFit {
+    pub fn new(groups: Vec<BoundGroup>) -> Option<Self> {
+        let keys = groups.iter().map(BoundGroup::bound_key).collect::<BTreeSet<_>>();
+        (!groups.is_empty() && keys.len() == groups.len()).then_some(Self(groups))
+    }
+
+    pub fn groups(&self) -> impl ExactSizeIterator<Item = &BoundGroup> { self.0.iter() }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -534,7 +572,7 @@ pub enum Condition {
     /// Selects the alternative if the proposed primary overlay has more than one live holder.
     RequireUnique(UniqueCondition),
     /// Selects the alternative when any of its declared groups denies the primary arm.
-    FitsBound(FitCondition),
+    AdmittedBoundFit(AdmittedBoundFit),
     /// Selects the alternative if any listed tuple has more than one live holder in the primary overlay.
     RequireUniqueAll(UniqueGroup),
 }
@@ -561,7 +599,7 @@ impl Condition {
         match self {
             Self::RequireUnique(condition) => std::slice::from_ref(condition),
             Self::RequireUniqueAll(group) => group.tuples(),
-            Self::Guards(_) | Self::Adds(_) | Self::FitsBound(_) => &[],
+            Self::Guards(_) | Self::Adds(_) | Self::AdmittedBoundFit(_) => &[],
         }
     }
 }
@@ -750,9 +788,9 @@ impl Submit {
         self.alternative.as_ref().map_or(&[], |arm| arm.condition.unique_conditions())
     }
 
-    pub fn fit_condition(&self) -> Option<&FitCondition> {
+    pub fn fit_condition(&self) -> Option<&AdmittedBoundFit> {
         match &self.alternative.as_ref()?.condition {
-            Condition::FitsBound(condition) => Some(condition),
+            Condition::AdmittedBoundFit(condition) => Some(condition),
             Condition::Guards(_) | Condition::Adds(_) | Condition::RequireUnique(_) | Condition::RequireUniqueAll(_) => None,
         }
     }
@@ -841,7 +879,7 @@ impl Submit {
         tables.extend(self.all_guards().filter_map(|guard| Some(guard.predicate()?.table.clone())));
         tables.extend(self.all_adds().map(|add| add.table.clone()));
         tables.extend(self.unique_conditions().iter().map(|condition| condition.table.clone()));
-        tables.extend(self.fit_condition().into_iter().flat_map(FitCondition::groups).map(|group| group.table.clone()));
+        tables.extend(self.fit_condition().into_iter().flat_map(AdmittedBoundFit::groups).map(|group| group.table.clone()));
         for op in self.all_ops() {
             match op {
                 Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } | Mutation::PrepareIndex { def, .. } => { tables.insert(def.table.clone()); }
@@ -1022,17 +1060,16 @@ impl Submit {
         match (self.ops.as_slice(), self.alternative.as_ref()) {
             ([Mutation::ExternalEscrow(movement)], None) => Some(Order::Standalone(movement)),
             ([Mutation::ExternalEscrow(movement), Mutation::Delete { table, place, id }], None)
-                if matches!(movement.request.action, Action::Release { .. }) =>
+                if matches!(movement.request.action, Action::Release(_)) =>
             {
                 Some(Order::Release { movement, table, place, id })
             }
             ([Mutation::ExternalEscrow(movement), Mutation::Put { table, row }],
-                Some(Alternative { condition: Condition::FitsBound(fit), on_false }))
+                Some(Alternative { condition: Condition::AdmittedBoundFit(fit), on_false }))
                 if matches!(movement.request.action, Action::Redeem { .. })
                     && on_false.is_empty()
-                    && fit.additional_bounds.is_empty()
-                    && &fit.bound.table == table
-                    && fit.bound != movement.bound
+                    && fit.groups().len() == 1
+                    && self.guards.len() == 1
                     && self.guards.iter().any(|guard| matches!(guard, Guard::Absent { predicate }
                         if &predicate.table == table
                             && predicate.places.len() == 1 && predicate.places.contains(&row.place)
@@ -1041,7 +1078,7 @@ impl Submit {
                                 Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: crate::model::Value::Id(id) })
                                     if id == &row.id))) =>
             {
-                Some(Order::Reservation { movement, table, row, fit })
+                Some(Order::Reservation { movement, table, row, fit: fit.groups().next()? })
             }
             _ => None,
         }
@@ -1299,6 +1336,7 @@ pub struct CapacityDisclosure {
 /// The first mutation whose signed prefix exceeds the available headroom of the refused group.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct BoundCrossing {
+    pub site: SubmitSite,
     pub mutation_index: u32,
     pub headroom: u64,
 }
@@ -1455,11 +1493,10 @@ pub trait Predecessor: crate::erase::ErasedUnits {
     fn arm_observations_loaded(&self, _branch: Branch) -> bool { true }
 
     fn head(&self) -> Head;
-    fn escrow_incarnation(&self) -> Option<Digest> { None }
+    fn escrow_claim(&self) -> Option<crate::escrow::FenceOwner> { None }
+    fn escrow_issuer(&self) -> Option<Digest> { None }
     /// Runtime escrow deadlines are available only after the database has entered placed state.
     fn admits_escrow_due(&self) -> bool { false }
-    /// The witnessed receipt floor in history time, if this predecessor expires receipts.
-    fn escrow_retry_floor(&self) -> Option<i64> { None }
     fn global_generation(&self, _record: &GlobalRef) -> Option<Version> { None }
     /// Attributes a common guard at an owner that judged the complete submission order.
     fn global_guard_ordinal(&self, index: usize) -> Option<usize> { Some(index) }
@@ -1488,8 +1525,6 @@ pub trait Predecessor: crate::erase::ErasedUnits {
     /// Every version visible at the head that a guard's predicate may match, sought at the predicate's places alone.
     fn visible(&self, table: &TableName, predicate: &Predicate) -> Result<Vec<Cow<'_, Row>>, Refusal>;
     fn indexed_guard_selection(&self, predicate: &Predicate, since: Option<Version>) -> Result<&IndexedGuardSelection, IndexedGuardError>;
-    /// The bounded Total's committed token set for this exact group, independent of user guard visibility.
-    fn bound_group_clears(&self, key: &crate::bound::BoundKey, token: rtdb_value::labels::ReaderScopeToken, at: Timestamp) -> Result<bool, Refusal>;
     /// What changed at the predicate's places after `after`, read from its table's change index.
     fn changes(&self, predicate: &Predicate, after: Version) -> Result<&TableChanges, ChangeError>;
     /// First conflicting commit or expiry for this authenticated derived read.
@@ -1702,6 +1737,7 @@ mod tests {
 
     fn adds(on_false: Vec<Mutation>) -> Alternative {
         let add = BoundedAdd {
+            bound_debits: Default::default(),
             table: TableName { schema: "public".into(), name: "notes".into() },
             place: b"p".to_vec(), id: b"a".to_vec(), column: "n".into(), delta: 1, min: 0, max: 10, overflow: Overflow::Refuse,
             expires: None,

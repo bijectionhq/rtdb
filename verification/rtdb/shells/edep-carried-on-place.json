@@ -13,7 +13,7 @@
         "rust/crates/shard/src/multi/own/own_log.rs"
       ],
       "require": {
-        "R103 a carried dependency requires the pre-Adopted carry publication": "Ok\\(cover\\ \\|\\|\\ carried\\ \\|\\|\\ clearance\\ \\|\\|\\ staged\\)"
+        "R103 a carried dependency requires the pre-Adopted carry publication": "Ok\\(cover\\ \\|\\|\\ carried\\ \\|\\|\\ staged\\)"
       }
     }
   ]

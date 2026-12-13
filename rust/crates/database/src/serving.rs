@@ -1430,10 +1430,17 @@ impl HostedDatabase {
 
     pub async fn redeem_adapter_conflict(
         &self, epoch: u64, conflict: rtdb_typed::reservation::AfterConflict,
-        requirement: rtdb_typed::reservation::Requirement, deadline: Timestamp, cancellation: &CancellationToken,
+        deadline: Timestamp, cancellation: &CancellationToken,
     ) -> Result<rtdb_typed::reservation::Grant> {
         self.serve(async {
-            cancellation.run_until_cancelled(self.handle.redeem_adapter_conflict(epoch, conflict, requirement, deadline))
+            cancellation.run_until_cancelled(self.handle.redeem_adapter_conflict(epoch, conflict, deadline))
+                .await.ok_or_else(interrupted)?
+        }).await
+    }
+
+    pub async fn require_dedicated_turn(&self, epoch: u64, cancellation: &CancellationToken) -> Result<()> {
+        self.serve(async {
+            cancellation.run_until_cancelled(self.handle.require_dedicated_turn(epoch))
                 .await.ok_or_else(interrupted)?
         }).await
     }

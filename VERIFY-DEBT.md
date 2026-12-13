@@ -5619,3 +5619,64 @@ The written Rust regressions and affected scope tests are unrun.
 
 - Unrun: `cargo test --locked -p rtdb-adapter-server --lib a_count_of_places_across_two_owners_is_certified_with_its_contributor_digest`.
 - Exercise matched, changed and expired redemption bodies through the authenticated recovery flow, with the original asserted reader scope and custody dependency.
+## Joint P9 and P11 local checkpoint
+
+The build lane owes the focused Rust and runtime verification below once the joint implementation is complete.
+The implementation-only lane ran the protobuf descriptor compiler, Rust syntax parsing and cargo-free static checks.
+It did not compile or run Rust tests, Terraform, Lean, Verus or TLC.
+
+- `cargo test --locked -p rtdb-tx --lib transaction_entries_use_one_schema_and_refuse_a_retired_descriptor`
+- `cargo test --locked -p rtdb-tx --lib a_transaction_and_its_dedicated_turn_end_share_one_continuing_entry`
+- `cargo test --locked -p rtdb-format --lib dedicated_turn_records_round_trip_and_refuse_the_retired_outer_tag`
+- `cargo test --locked -p rtdb-fold-persisted --lib history::reservation`
+- `cargo test --locked -p rtdb-fold-persisted --lib a_never_placed_dedicated_turn_checkpoint_reopens_and_refuses_the_retired_format`
+- `cargo test --locked -p rtdb-cell --lib terminal_principal_revocations`
+- `cargo test --locked -p rtdb-tx --lib founder_authority`
+- `cargo test --locked -p rtdb-tx --lib a_crossing_requires_a_refusable_group_at_its_exact_site`
+- `cargo test --locked -p rtdb-typed --lib dedicated_reservation_stock_checks_count_and_full_admitted_lease`
+- `cargo test --locked -p rtdb-shard --lib home_charges_database_stock_once_and_rehydrates_full_live_leases`
+- `cargo test --locked -p rtdb-budget --lib escrow::tenure`
+- `cargo test --locked -p rtdb-adapter-server --lib the_joint_revision_refuses_retired_state_fields_before_prost_decodes_them`
+- `cargo test --locked -p rtdb-cell --lib named_records_keep_the_birth_ordering_under_replacement`
+- `cargo test --locked -p rtdb-writer --lib the_open_writer_keeps_its_birth_ordering_provision_for_first_grants`
+- `cargo test --locked -p rtdb-writer --lib a_shared_writer_refuses_dedicated_turn_admission`
+- `cargo test --locked -p rtdb-shard --lib shared_home_refuses_dedicated_grant_and_ticket`
+- `cargo test --locked -p rtdb-host --test flight staged_publication_stays_invisible_and_retries_publish_and_abandon_over_grpc`
+- `cargo test --locked -p rtdb-log --lib founder_revision`
+- `RTDB_N1_CURRENT=<capture-directory> cargo test --locked -p rtdb-writer --lib a_capture_is_deterministic`
+
+The one-time runtime golden capture regenerates `unflushed-tail`, `puts-deletes-flush`, `many-tables` and `parked-store-units` once, with the completed P9/P11 sections and the post-F3 framing.
+This capture requires the writer test harness and is deferred under implementation-only item 31.
+The fixtures and differential baseline metadata still carry their upstream values.
+The expected immediately preceding TxBatch schema is captured in the descriptor refusal test.
+Runtime, placement, admission, loss and replay regressions listed in the design remain owed after their decision paths are mounted.
+
+## P9/P11 shared founder entry edits
+
+- `cargo test --locked -p rtdb-tx --lib a_founder_raise_and_rotation_preserve_the_other_update_in_either_order`
+- Exercise real register contention, timeout and lost response across the fenced lifecycle handoff after its receipt path is mounted.
+
+## P9 exact charge references for linked deadline settlement
+
+- `cargo test --locked -p rtdb-typed --lib selected_escrow_owner_binds_the_named_claim_and_original_incarnation`
+- `cargo test --locked -p rtdb-fold-persisted --lib linked_escrow`
+- `cargo test --locked -p rtdb-shard --lib a_split_carries_the_moved_cells_automatic_expiries_to_the_receiver_and_the_giver_releases_them_once`
+- Exercise due settlement after a fence end and an incarnation change with identical row addresses and distinct original charge references.
+
+## P9 canonical anchored receipt recovery
+
+- `cargo test --locked -p rtdb-writer --lib fence_first_raise_enrolls_before_reading_lineage_and_later_raises_need_no_cell_store`
+- `cargo test --locked -p rtdb-adapter-api --lib every_data_rpc_travels_on_its_own_path`
+- `cargo test --locked -p rtdb-adapter-server --lib holder_receipt_recovery_removes_private_capacity_evidence`
+- `cargo test --locked -p rtdb-tx --lib external_escrow_movement_requires_the_current_issuer_or_the_exact_holder`
+- Exercise the holder's read-only RecoverEscrowReceipt RPC from both the serving pool and a relaying node, including an Exact recovery by a holder with no Write right.
+- Exercise the hosted recovery entry point after its issuer admission is mounted.
+  Check a different canonical request under the same holder key, expired evidence, a restore racing seal assembly, and a placed coordinator receipt that reopens its original frame.
+
+## P9/P11 hosted Submit and receipt scope
+
+- Run `cargo test --locked -p rtdb-writer --lib fence_first_raise_enrolls_before_reading_lineage_and_later_raises_need_no_cell_store`, `cargo test --locked -p rtdb-writer --lib a_bound_denial_commits_only_its_receipt_and_replays_under_the_admitted_scope`, and `cargo test --locked -p rtdb-writer --lib an_admitted_fit_condition_commits_and_replays_its_recorded_denial_arm_across_reopen`.
+- Run `cargo test --locked -p rtdb-tx --lib external_redemption_and_installation_fit_share_the_create_once_decision`, `cargo test --locked -p rtdb-tx --lib escrow_capacity`, and `cargo test --locked -p rtdb-shard --lib a_placed_predecessor_refuses_fresh_external_redemption`.
+- Exercise the hosted path from a signed founder birth designation through Issue, a hold-only Redeem and its Exact recovery, and a normal writer handoff.
+- Exercise a restored historical issuer opening against the original writer epoch and the current head-annex floor after the historical revision fold is mounted.
+- The one-time runtime golden capture above still requires the writer test harness and remains deferred under implementation-only item 31.

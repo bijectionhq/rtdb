@@ -23,17 +23,6 @@ pub fn staged_projection(def: &TableDef, stage: &StagedIndex) -> Option<Projecti
     project(def, &stage.index, &stage.added_columns, def.valid_time || stage.target_expires)
 }
 
-fn clearance_projection(def: &TableDef, index: &IndexDef, added: &[ColumnDef]) -> Option<Projection> {
-    let IndexKind::Total { bound: Some(bound), .. } = &index.kind else { return None };
-    let column = bound.cleared_reader_scope_column.as_ref()?;
-    let field = |name: &str| def.column(name).or_else(|| added.iter().find(|column| column.name == name));
-    let fields = bound.scope.iter().chain([column]).map(String::as_str);
-    Some(Projection {
-        kind: Kind::Ordered(Ordered::TotalClearance { scope: bound.scope.clone(), column: column.clone() }),
-        filters: Vec::new(), partitions: Vec::new(), sums: Vec::new(), backfills: backfills(fields, field),
-    })
-}
-
 fn backfills<'value, 'name>(fields: impl Iterator<Item = &'name str>, field: impl Fn(&str) -> Option<&'value ColumnDef>) -> Option<[u8; 32]> {
     let values: Vec<_> = fields.filter_map(|name| {
         let value = field(name)?.backfill.as_ref()?;
@@ -46,7 +35,7 @@ fn backfills<'value, 'name>(fields: impl Iterator<Item = &'name str>, field: imp
 }
 
 pub fn staged_projections(def: &TableDef, stage: &StagedIndex) -> impl Iterator<Item = Projection> {
-    staged_projection(def, stage).into_iter().chain(clearance_projection(def, &stage.index, &stage.added_columns))
+    staged_projection(def, stage).into_iter()
 }
 
 fn project(def: &TableDef, index: &IndexDef, added: &[ColumnDef], sliced: bool) -> Option<Projection> {
@@ -107,21 +96,8 @@ pub fn section_keys(def: &TableDef, generation: u64) -> impl Iterator<Item = (&s
     })
 }
 
-/// Internal clearance is maintained with the Total, outside its public count, sums and row enumeration.
-pub fn clearance_identity(def: &TableDef, name: &str) -> Option<[u8; 32]> {
-    let index = def.indexes.iter().find(|index| index.name == name)?;
-    Some(clearance_projection(def, index, &[])?.identity())
-}
-
-pub fn clearance_keys(def: &TableDef, generation: u64) -> impl Iterator<Item = SectionKey> + '_ {
-    def.indexes.iter().filter_map(move |index| {
-        let projection = clearance_projection(def, index, &[])?;
-        Some(SectionKey { table: def.table.table_ref(), identity: projection.identity(), generation })
-    })
-}
-
 fn projections<'a>(def: &'a TableDef, index: &'a IndexDef) -> impl Iterator<Item = Projection> + 'a {
-    projection(def, index, &[]).into_iter().chain(clearance_projection(def, index, &[]))
+    projection(def, index, &[]).into_iter()
 }
 
 /// Active and live staged indexes at `now_micros`, with one section key per projection.

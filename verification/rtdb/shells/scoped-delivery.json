@@ -21,7 +21,7 @@
         "rust/crates/cell/src/lifecycle/acts/verbs.rs"
       ],
       "require": {
-        "a declared loss awaits the quiet window before birthing its successor and sealing the lost head": "self\\.heads\\.await_quiet\\(db\\)\\.await\\?;\\s*let\\s+named\\s*=[\\s\\S]*?self\\.execute_birth\\(successor,[\\s\\S]*?SealOp::DeclareLost\\s*\\{"
+        "a declared loss awaits the quiet window before birthing its successor and sealing the lost head": "self\\.heads\\.await_quiet\\(db\\)\\.await\\?;\\s*let\\s+ordering\\s*=\\s*self\\.records\\.named\\(&self\\.cell, db\\)\\.await\\?\\.ok_or_else\\(\\|\\| birth_conflict\\(db\\)\\)\\?\\.value\\.ordering;\\s*let\\s+named\\s*=[\\s\\S]*?self\\.execute_birth\\(successor,[\\s\\S]*?SealOp::DeclareLost\\s*\\{"
       }
     },
     {

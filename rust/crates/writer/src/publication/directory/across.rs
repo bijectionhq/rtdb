@@ -29,7 +29,7 @@ use rtdb_tx::{
     transact::{GuardedWrite, OwnerSettlement, StagedUnitFoldSet},
 };
 use rtdb_typed::submit::HistoryWindow;
-use rtdb_value::{error::Result, hash::Digest, labels::{DecisionVisibility, ReaderScopeToken}, timestamp::Timestamp, unit_digest::UnitDigest};
+use rtdb_value::{error::Result, hash::Digest, labels::DecisionVisibility, timestamp::Timestamp, unit_digest::UnitDigest};
 
 use super::{Directory, abandon_key, entry_key, exhausted, expiry_key, invalid, manifest, moved, retained};
 
@@ -99,7 +99,6 @@ impl Directory<'_> {
         for (address, part) in whole.keys().zip(&parts) {
             part.validate_publish_cell(snapshot, address.cell, &placements).map_err(|_| moved())?;
         }
-        let tokens: BTreeMap<&PartKey, Option<ReaderScopeToken>> = whole.keys().zip(&parts).map(|(address, part)| (address, part.reader_scope_token())).collect();
         let mut settlements = BTreeMap::new();
         for (shard, holding) in holdings.iter().filter(|(_, holding)| !holding.is_empty()) {
             let (_, edit) = self.remove(&holding.root, id, &holding.parts).await?;
@@ -107,8 +106,7 @@ impl Directory<'_> {
             let staged_units = holding.parts.values().filter(|part| !part.units.is_empty()).map(|part| {
                 StagedUnitFoldSet { units: part.units.clone(), decision_fold_set: part.decision_fold_set.clone() }
             }).collect();
-            let staged_tokens = holding.parts.keys().filter_map(|address| tokens.get(address).copied()).collect();
-            settlements.insert(*shard, OwnerSettlement { edit, units, staged_units, staged_tokens });
+            settlements.insert(*shard, OwnerSettlement { edit, units, staged_units });
         }
         // SHARD-v2 §5.1 K6 (R56): a Publish whose terminal part erases by unit also discards, at every owner, each other staged
         // part that carries a unit it closes, in that owner's settlement, so the closure and the removal land at the one grant.
@@ -122,7 +120,7 @@ impl Directory<'_> {
                     Some(settlement) => settlement.edit.next = removal.edit.next,
                     None => {
                         let settlement = OwnerSettlement {
-                            edit: removal.edit, units: BTreeSet::new(), staged_units: Vec::new(), staged_tokens: BTreeSet::new(),
+                            edit: removal.edit, units: BTreeSet::new(), staged_units: Vec::new(),
                         };
                         settlements.insert(*shard, settlement);
                     }
@@ -134,7 +132,6 @@ impl Directory<'_> {
             entry.unchanged_prefix.as_ref().map(|prefix| (part, prefix))
         });
         let mut request = GuardedWrite::publication_admitted(id.principal, submit, expected, tail, visibility)
-            .restrict_to_staged_reader_scope(&parts)
             .with_publication_premises(parts.iter().chain(tail))?
             .reuse_staged_guards(prefixes)?
             .settle_publication_across(settlements)?

@@ -43,7 +43,6 @@ pub(crate) fn guarded_write(request: &GuardedWrite) -> proto::GuardedWrite {
             submit: Some(typed::submit(&adapter.submit)),
             publication_manifest: adapter.publication_manifest.map(|digest| digest.to_vec()),
             publication_intent: adapter.publication_intent.map(|digest| digest.to_vec()),
-            reader_scope_token: adapter.visibility.reader_scope_token().map(|token| token.0.to_vec()),
             fences: super::fences::premises(&adapter.fences),
         }),
     }
@@ -73,14 +72,13 @@ pub(crate) fn guarded_write_of(message: proto::GuardedWrite) -> Result<GuardedWr
                 fence_gate: None,
                 fence_admission: None,
                 fence_read_count: None,
+                escrow_issuer: None,
                 publication_manifest: adapter.publication_manifest.map(|digest| array(digest, "publication manifest")).transpose()?,
                 publication_intent: adapter.publication_intent.map(|digest| array(digest, "publication intent")).transpose()?,
                 publication_settlement: None, publication_live_until: None, owner_settlements: None,
                 staged_unchanged: Default::default(),
                 staged_absent: Default::default(),
-                visibility: rtdb_value::labels::DecisionVisibility::unrestricted().with_reader_scope_token(
-                    adapter.reader_scope_token.map(|bytes| array(bytes, "admitted reader scope").map(rtdb_value::labels::ReaderScopeToken)).transpose()?,
-                ),
+                visibility: rtdb_value::labels::DecisionVisibility::unrestricted(),
                 guard_opening: None, witnesses: Default::default(), answers: Default::default(), owner_judgments: Default::default(), owner_indexed_guards: Default::default(), owner_kept: None,
                 turn: Default::default(), unique_claims: None, closed_ancestors: false, binding_retirement: None, binding_adoption: None, hold_family: None,
             })

@@ -41,6 +41,7 @@ pub(super) fn put_with(place: &[u8], id: &[u8], units: &[&[u8]], expires: Option
     adapter::Mutation::Put {
         table: placed(),
         row: adapter::PutRow {
+            bound_debits: Default::default(),
             id: id.to_vec(), place: place.to_vec(), units: units.iter().map(|unit| unit.to_vec()).collect(), valid_from: None, valid_to: None,
             expires,
             columns: [("owner".to_owned(), adapter::Term::Value(Value::Utf8("ada".to_owned())))].into(),

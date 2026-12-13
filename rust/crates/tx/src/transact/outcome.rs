@@ -37,6 +37,11 @@ impl TransactionRecord {
             adapter_frame: tx.adapter_frame.clone(),
             text_erase: tx.text_erase().map(super::entry::owner_section).transpose()?,
             row_addresses: tx.row_addresses().map(super::entry::owner_section).transpose()?,
+            escrow_authority: tx.escrow_issuer.as_ref().map(|opening| proto::EscrowAuthority {
+                issuer_opening: Some(opening.message()),
+                terminal_revocations: Vec::new(),
+                trust_revocations: None,
+            }),
         };
         Ok(Bytes::from(with_xact_opening(&tx.receipt, message.encode_to_vec())?))
     }
@@ -46,6 +51,12 @@ impl TransactionRecord {
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         let (opening, bytes) = split_xact_opening(bytes)?;
         let message: proto::TransactionRecord = family::decode(bytes)?;
+        let escrow_issuer = message.escrow_authority.map(|authority| {
+            if !authority.terminal_revocations.is_empty() || authority.trust_revocations.is_some() {
+                return Err(invalid_record());
+            }
+            crate::founder_authority::FounderOpening::of_message(authority.issuer_opening.ok_or_else(invalid_record)?)
+        }).transpose()?;
         let mut receipt = receipt_of(message.receipt)?;
         install_xact_opening(&mut receipt, opening)?;
         if receipt.adapter.is_some() {
@@ -65,6 +76,7 @@ impl TransactionRecord {
             commit_ts: timestamp_of(message.commit_ts, "a record's commit time")?,
             request: Some(CanonicalRequest(required(message.request, "a record's canonical request")?)),
             adapter_frame: message.adapter_frame,
+            escrow_issuer,
             receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None,
             appended: super::entry::MetadataSections::of_owner_share(message.text_erase, message.row_addresses)?,
         };
@@ -276,6 +288,23 @@ fn evidence_of(evidence: proto::AdapterEvidence, head: Head) -> Result<Evidence>
     })
 }
 
+fn submit_site(site: SubmitSite) -> i32 {
+    (match site {
+        SubmitSite::Condition => proto::SubmitSite::Condition,
+        SubmitSite::Primary => proto::SubmitSite::Primary,
+        SubmitSite::Alternative => proto::SubmitSite::Alternative,
+    }) as i32
+}
+
+fn submit_site_of(site: i32) -> Result<SubmitSite> {
+    match proto::SubmitSite::try_from(site) {
+        Ok(proto::SubmitSite::Condition) => Ok(SubmitSite::Condition),
+        Ok(proto::SubmitSite::Primary) => Ok(SubmitSite::Primary),
+        Ok(proto::SubmitSite::Alternative) => Ok(SubmitSite::Alternative),
+        _ => Err(family::invalid("A refusal names an invalid submission site")),
+    }
+}
+
 pub(crate) fn adapter_refusal(refusal: &Refusal) -> Result<proto::AdapterRefusal> {
     use family::typed::table;
     use proto::adapter_refusal::{CapacityExceeded, GuardVersion, IncompatibleDefinition, IndexBuilding, Kind, StageHeld};
@@ -340,6 +369,7 @@ pub(crate) fn adapter_refusal(refusal: &Refusal) -> Result<proto::AdapterRefusal
                 first_crossing: disclosure.first_crossing.map(|crossing| proto::adapter_refusal::capacity_exceeded::Crossing {
                     mutation_index: crossing.mutation_index,
                     headroom: crossing.headroom,
+                    site: submit_site(crossing.site),
                 }),
                 exact_bound: disclosure.exact_bound,
             }),
@@ -353,11 +383,7 @@ pub(crate) fn adapter_refusal(refusal: &Refusal) -> Result<proto::AdapterRefusal
         }
         Refusal::At { .. } => return Err(family::invalid("A refusal has more than one submission site")),
     };
-    let site = site.map(|site| match site {
-        SubmitSite::Condition => proto::SubmitSite::Condition as i32,
-        SubmitSite::Primary => proto::SubmitSite::Primary as i32,
-        SubmitSite::Alternative => proto::SubmitSite::Alternative as i32,
-    });
+    let site = site.map(submit_site);
     Ok(proto::AdapterRefusal { kind: Some(kind), site })
 }
 
@@ -432,10 +458,13 @@ pub(crate) fn adapter_refusal_of(refusal: proto::AdapterRefusal) -> Result<Refus
                             mutations: capacity.contributing_mutation_indices.into_iter().collect(),
                             condition_adds: capacity.contributing_condition_add_indices.into_iter().collect(),
                         },
-                        first_crossing: capacity.first_crossing.map(|crossing| BoundCrossing {
-                            mutation_index: crossing.mutation_index,
-                            headroom: crossing.headroom,
-                        }),
+                        first_crossing: capacity.first_crossing.map(|crossing| {
+                            Ok::<_, Anomaly>(BoundCrossing {
+                                site: submit_site_of(crossing.site)?,
+                                mutation_index: crossing.mutation_index,
+                                headroom: crossing.headroom,
+                            })
+                        }).transpose()?,
                     }),
                 None if capacity == proto::adapter_refusal::CapacityExceeded::default() => None,
                 _ => return Err(family::invalid("Invalid capacity disclosure")),
@@ -453,13 +482,8 @@ pub(crate) fn adapter_refusal_of(refusal: proto::AdapterRefusal) -> Result<Refus
             unit: required(erased.unit, "an erased unit")?,
         },
     };
-    Ok(match refusal.site.map(proto::SubmitSite::try_from) {
-        None => cause,
-        Some(Ok(proto::SubmitSite::Condition)) => cause.at(SubmitSite::Condition),
-        Some(Ok(proto::SubmitSite::Primary)) => cause.at(SubmitSite::Primary),
-        Some(Ok(proto::SubmitSite::Alternative)) => cause.at(SubmitSite::Alternative),
-        Some(Ok(proto::SubmitSite::Unspecified) | Err(_)) => return Err(family::invalid("A refusal names an invalid submission site")),
-    })
+    let site = refusal.site.map(submit_site_of).transpose()?;
+    Ok(if let Some(site) = site { cause.at(site) } else { cause })
 }
 
 fn iid(iid: &Iid) -> Option<Vec<u8>> { Some(iid.0.to_vec()) }
@@ -786,7 +810,7 @@ mod tests {
                 cancelled_deadlines: Vec::new(), not_after: Some(Timestamp(50)),
             },
             metadata, effects, receipt_namespace: Some([1; 32]), admitted_at: Timestamp(20), commit_ts: Timestamp(30),
-            request: Some(request), adapter_frame: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
+            request: Some(request), adapter_frame: None, escrow_issuer: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
         }
     }
 

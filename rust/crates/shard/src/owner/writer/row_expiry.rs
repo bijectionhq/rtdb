@@ -24,7 +24,7 @@
 use std::{num::NonZeroUsize, time::Duration};
 
 use rtdb_fold_persisted::row_deadlines::{EscrowDeadline, ExpiryDeadline};
-use rtdb_typed::escrow::{Action, Movement, Order, Receipt, Request};
+use rtdb_typed::escrow::{Action, ChargeRef, Movement, Order, Receipt, Request};
 use rtdb_typed::submit::{BoundGroup, HistoryWindow, Mutation};
 use rtdb_tx::typed::placer::place_row;
 use sha2::{Digest, Sha256};
@@ -268,7 +268,8 @@ impl ShardWriter {
         digest.update(database_id);
         digest.update(deadline.time_key());
         let release = Movement { bound, request: Request {
-            account: escrow.account, generation: escrow.generation, action: Action::Release { reservation: escrow.reservation },
+            account: escrow.account, declaration_generation: escrow.declaration_generation,
+            action: Action::Release(ChargeRef::from_owner(escrow.reservation, escrow.owner)),
         } };
         let submit = Submit {
             database_id, retry_key: digest.finalize().to_vec(), guards: Vec::new(), alternative: None,

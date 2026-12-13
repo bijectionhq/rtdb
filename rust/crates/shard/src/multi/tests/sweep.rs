@@ -28,6 +28,7 @@ fn put_expiring(place: &[u8], id: &[u8], expires: Option<Instant>) -> Vec<adapte
     vec![adapter::Mutation::Put {
         table: lasting(),
         row: adapter::PutRow {
+            bound_debits: Default::default(),
             id: id.to_vec(), place: place.to_vec(), units: Default::default(), valid_from: None, valid_to: None,
             expires, columns: Default::default(),
         },
