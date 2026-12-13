@@ -13,7 +13,7 @@ use rtdb_net::NetStream;
 use rtdb_store::register::{Db, NodeId, Pool};
 
 use crate::membership::{MemberStatus, Membership};
-use crate::peer::{self, Answer, Handler, Request};
+use crate::peer::{self, Answer, Handler, Request, Verdict};
 
 pub trait AdapterIngress: Send + Sync {
     fn peer(
