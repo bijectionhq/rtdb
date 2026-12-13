@@ -645,6 +645,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_forwarded_hold_close_is_definitely_refused_before_owner_placement() {
+        use crate::due::{HoldFenceClose, ScopeJobDue};
+        use rtdb_value::error::{OutcomeEffect, Retry};
+
+        let (node, source) = node(false);
+        let clock = rtdb_effects::system::monotonic();
+        let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+        let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(1 << 20, clock.clone()));
+        let seated = forwarded::SeatedRequests::new(node, buffers, budget, clock);
+        let database = Db(Uuid::from_u128(1));
+        let seat = ForwardedSeat { shard: ShardId(1), seat_epoch: 1 };
+        let due = ScopeJobDue::HoldFenceClose(HoldFenceClose(database.0));
+
+        let error = seated.run_scope_job(database, seat, due).await.unwrap_err();
+        assert_eq!(error.code, crate::errors::DUE_KEY);
+        assert_eq!(error.retry(), Retry::Never);
+        assert_eq!(error.effect(), OutcomeEffect::NotApplied);
+        assert_eq!(source.reads.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
     async fn an_anchored_peer_receipt_call_returns_moved_before_reaching_a_writer() {
         use crate::{peer::{Dialer, serve}, rank::Candidate, records::{MemberRecord, MemberRole}};
         use rtdb_identity::{NodeIdentity, NodeSubject, PoolAddress, UrnSubjectCodec, local::LocalAuthority};

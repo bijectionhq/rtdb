@@ -46,7 +46,9 @@ impl SeatedRequests {
     pub(crate) async fn run_scope_job(
         &self, db: rtdb_store::register::Db, seat: ForwardedSeat, due: crate::due::ScopeJobDue,
     ) -> Result<crate::due_runner::node_executor::ScopeJobLeft> {
-        let crate::due::ScopeJobDue::Placed(due) = due else { return Err(writer_unavailable()) };
+        let crate::due::ScopeJobDue::Placed(due) = due else {
+            return Err(Anomaly::from_code(crate::errors::DUE_KEY, "A hold close is never owner-seat work"));
+        };
         let placement = self.node.source.observe_placement(db.0).await?.placement;
         if due.owner != seat.shard
             || placement.epoch(seat.shard) != Some(seat.seat_epoch)

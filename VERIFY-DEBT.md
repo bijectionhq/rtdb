@@ -5577,6 +5577,7 @@ The written Rust regressions and affected scope tests are unrun.
 
 - `cargo test --locked -p rtdb-writer --lib due::tests`
 - `cargo test --locked -p rtdb-cell --lib due_queue::tests`
+- `cargo test --locked -p rtdb-cell --lib a_forwarded_hold_close_is_definitely_refused_before_owner_placement`
 - `cargo test --locked -p rtdb-cell --test lifecycle_cutover hold_close_wakes_only_its_issuer_and_retries_without_placed_due_dispatch`
 - `cargo test --locked -p rtdb-cell --test lifecycle_cutover a_scoped_erase_job_fires_at_its_owner_and_a_compaction_waits_for_its_erase_s_purge_receipt`
 - `cargo test --locked -p rtdb-cell --test lifecycle_cutover a_live_remote_scope_owner_revisits_instead_of_settling_the_claim`

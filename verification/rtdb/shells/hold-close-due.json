@@ -49,6 +49,8 @@
       "require": {
         "H.2.5 the pool fires the due at the issuer's Home, woken where parked, again after rho while an instance stands (\u00a72.10-H.2.5)": "ScopeJobDue::HoldFenceClose\\(due\\)\\s*=>\\s*self\\.fire_hold_fence_close\\(db,\\s*\\*due\\)\\.await",
         "H.2.5 a firing that leaves an instance standing fires again after rho (\u00a72.10-H.2.5)": "ScopeJobLeft::Waiting\\s*=>\\s*\\{\\s*let\\s*now\\s*=\\s*self\\.work\\.scope_now\\(issuer\\)\\.await\\?;\\s*FireOutcome::Later\\s*\\{\\s*at:\\s*crate::due_queue::pacing_millis\\(now\\.0\\.saturating_add\\(HOLD_FENCE_CLOSE_EVERY_MICROS\\)\\)\\s*\\}",
+        "H.2.5 a standing fence is waiting work and a clear writer leaves nothing": "Ok\\(if\\s+writer\\.close_issued_hold_fences\\(\\)\\.await\\?\\s*\\{\\s*ScopeJobLeft::Waiting\\s*\\}\\s*else\\s*\\{\\s*ScopeJobLeft::Nothing\\s*\\}\\)",
+        "H.2.5 local hold-close dispatch returns the seated issuer's closure result": "match\\s*\\(local,\\s*&self\\.family_peers\\)\\s*\\{\\s*\\(Some\\(seated\\),\\s*_\\)\\s*=>\\s*close_issued_hold_fences\\(seated\\.seat\\.writer\\(\\)\\)\\.await,",
         "H.2.5 the hold close binds its issuer before waking and visits the issuer's writer": "async fn fire_hold_fence_close\\(&self, issuer: Db, due: HoldFenceClose\\)[\\s\\S]*?if issuer != Db\\(due\\.0\\) \\{\\s*return Err\\([\\s\\S]*?acts\\.wake\\(issuer, false, SeatKind::Erasure\\)\\.await\\?;\\s*\\}\\s*let ran = self\\.work\\.hold_fence_close\\(due\\)\\.await;"
       }
     },
@@ -57,7 +59,8 @@
         "rust/crates/shard/src/multi/plane.rs"
       ],
       "require": {
-        "H.2.5 the due runs Home's own firing on the front (\u00a72.10-H.2.5)": "Request::CloseHoldFences\\s*=>\\s*Answer::HoldFencesStanding\\(core\\.close_hold_fences\\(\\)\\.await\\?\\)"
+        "H.2.5 the due runs Home's own firing on the front (\u00a72.10-H.2.5)": "Request::CloseHoldFences\\s*=>\\s*Answer::HoldFencesStanding\\(core\\.close_hold_fences\\(\\)\\.await\\?\\)",
+        "H.2.5 the writer front returns Home's standing-fence result": "match\\s+ask\\(self,\\s*Request::CloseHoldFences\\)\\.await\\?\\s*\\{\\s*Answer::HoldFencesStanding\\(standing\\)\\s*=>\\s*Ok\\(standing\\),"
       }
     },
     {
@@ -74,6 +77,14 @@
       ],
       "require": {
         "H.2.5 a forwarded hold close requires a live claim in the addressed issuer's pool": "if marker\\.db\\(\\) != Some\\(db\\) \\|\\| !seats\\.registers\\(\\)\\.timers\\(\\)\\.holds_job_claim\\(&marker, claimant, now\\)\\.await\\? \\{[\\s\\S]*?self\\.residency\\.run_scope_job\\(hold, due\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/agent/residency.rs"
+      ],
+      "require": {
+        "H.2.5 forwarded hold-close dispatch returns the held issuer's closure result": "match\\s+due\\s*\\{\\s*crate::due::ScopeJobDue::HoldFenceClose\\(_\\)\\s*=>\\s*\\{\\s*crate::due_runner::node_executor::close_issued_hold_fences\\(seat\\.writer\\(\\)\\)\\.await\\s*\\}"
       }
     },
     {
