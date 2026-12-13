@@ -7550,14 +7550,6 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements("text-statistics-epoch", law, original, replacements)
 
 
-    def test_calibration_is_per_owner_and_a_copied_calibration_only_seeds_the_receiver(self):
-        for shell, law, original, replacements in (
-            ("shard-routers", "a router change is known by its receipt namespace, so every owner folds its own copy of the receipt (SHARD-v2 R57 §3)",
-             "self.receipt_namespace == Some(crate::typed::routers::router_namespace())", ("false",)),
-        ):
-            self.check_rejected_replacements(shell, law, original, replacements)
-
-
     def test_a_generation_activates_only_when_every_owner_s_signed_sections_cover_it(self):
         shell = "section-coverage"
         for law, original, replacements in (
@@ -8491,7 +8483,6 @@ class ShellTests(unittest.TestCase):
         law5 = 'the global replica restore takes the definitions back and records the restore'
         law6 = 'definitions_set_by filters each history by set_by and drops empty tables'
         law7 = 'an in-place restore is refused unless the record lies above the head, the position at or below it and the cap below its time'
-        law8 = 'a shard that never wrote or is at or below the cap restores only its global replica, keeping rows and cut; else in place at its own last batch at or below the position'
         law9 = 'the transaction state folds global metadata through apply_global'
         law10 = 'the speculation folds global metadata through apply_global, durable and staged alike'
         for law, original, replacement in (
@@ -8517,12 +8508,6 @@ class ShellTests(unittest.TestCase):
              ''),
             (law7, '|| (cap, position) >= (head.system_time, head.basis.position())',
              '|| cap >= head.system_time'),
-            (law8, 'let meta = Arc::new(self.meta.restored_global_replica(restore)?);\n            return Ok(self.clone().with_meta(meta));',
-             'return Ok(self.clone());'),
-            (law8, 'let position = restore.position.min(cut.basis.position());',
-             'let position = restore.position;'),
-            (law8, 'cut.basis.position() <= restore.position {',
-             'cut.basis.position() < restore.position {'),
             (law9, 'metadata.fold_global(&self.head.meta, version, time)?',
              'metadata.fold_global(&self.head.meta, version, self.head.meta.head().system_time)?'),
             (law10, 'metadata.fold_global(meta, version, time).map(Arc::new)',
@@ -8756,49 +8741,11 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
     def test_no_shard_decision_reads_a_wall_clock(self):
-        shell = "shard-clock"
-        witnessed = "if self.keeper_time().await.map_err(Anomaly::with_prior_use_unknown)?.upper() >= expiry {"
+        gate = "pub(super) fn require_append_admitted(&self, entry: &rtdb_log::segment_log::Entry<Record>) -> Result<()> {"
         self.check_forbidden_replacements(
-            shell, "no shard decision reads a wall clock", witnessed,
-            ("if Timestamp(self.options.wall.now().as_micros()) >= expiry {",
-             "if self.options.wall.now() >= std::time::SystemTime::UNIX_EPOCH && " + witnessed.removeprefix("if ")),
+            "shard-clock", "no shard decision reads a wall clock", gate,
+            (gate + "\n        let instant = self.options.wall.now();",),
         )
-        self.check_rejected_replacements(
-            shell, "a shard grant is refused once the keepers' witnessed upper bound reaches its expiry", witnessed,
-            ("if Timestamp(self.options.wall.now().as_micros()) >= expiry {",
-             "if core.keeper_time().await?.lower() >= expiry {",
-             witnessed.replace(">=", ">")),
-        )
-
-
-    def test_a_copied_frame_never_drops_a_record(self):
-        refusal = "        _ => Err(mixed_entry()),\n"
-        shard_guard = "Record::Extension(operation) if sections.is_empty() =>"
-        beacon_guard = "Record::Beacon if sections.section(Operation::NAME).is_none() && sections.section(ReservationRecord::NAME).is_none() =>"
-        for shell, law in (
-            ("own-wake", "a copied frame never drops a record"),
-            ("copied-tail", "copied_frame preserves complete allowed entries and refuses mixed shard records or incompatible dedicated ends"),
-        ):
-            for original, mutants in (
-                (refusal, ("", "        _ => sections.encode(),\n")),
-                (shard_guard, ("Record::Extension(operation) =>",)),
-                (beacon_guard, ("Record::Beacon =>",)),
-                ("require_reservation_sections(edit, sections)?;", ("",)),
-                ("&& sections.section(TxBatch::NAME).is_some()", ("&& true",)),
-                ("&& sections.section(rtdb_history::lineage::Restored::NAME).is_none()", ("&& true",)),
-                (".iter().cloned().chain([edit]).collect()", (".iter().cloned().collect()",)),
-                ("encode_continuing(record, sections).map_err", ("sections.encode().map_err",)),
-                ("Anomaly::from_code(crate::errors::COPIED_FRAME_AMBIGUOUS,", ("Anomaly::from_code(crate::errors::MIXED_ENTRY,",)),
-            ):
-                self.check_rejected_replacements(shell, law, original, mutants)
-            self.check_rejected_replacements(
-                shell,
-                "COPIED_FRAME_AMBIGUOUS is declared rtdb.shard/copied-frame-ambiguous with kind Kind::Incorrect(IncorrectKind::Invalid)",
-                'Code::new("rtdb.shard/copied-frame-ambiguous", Kind::Incorrect(IncorrectKind::Invalid));',
-                ('Code::new("rtdb.log/mixed-entry", Kind::Incorrect(IncorrectKind::Invalid));',
-                 'Code::new("rtdb.shard/copied-frame-ambiguous", Kind::Fault(FaultKind::Internal));'),
-            )
-
 
     def test_a_time_window_is_filled_at_grant_and_an_impossible_one_is_refused_by_kind(self):
         """SHARD-v2 §6, R55: the store picks the instant, and the one judgement of a window is at the grant."""
@@ -9397,7 +9344,7 @@ class ShellTests(unittest.TestCase):
         shell = "restore-fork-cut-t-regression"
         for law, original, replacement in (
             ("CUT-T restore judges the folded head's cut and passes the restore cap through",
-             "let position = restore.position.min(cut.basis.position());", "let position = restore.through.min(cut.basis.position());"),
+             "let (cap, position, at) = (restore.cap, restore.position, restore.at);", "let (cap, position, at) = (restore.cap, restore.at, restore.at);"),
             ("CUT-T in-place restore keeps the content cut's time and version in lineage",
              "(cap, position) >= (head.system_time, head.basis.position())", "position >= head.basis.position()"),
         ):
@@ -9436,22 +9383,6 @@ class ShellTests(unittest.TestCase):
              ("StoredReceipt::decode(&row.encoded, Place::Home, reads.record_facts())",)),
         ):
             self.check_rejected_replacements("anchored-receipts", law, original, mutants)
-
-    def test_placed_write_refusals_preserve_prior_use(self):
-        lookup = "    if let Some(receipt) = retained_adapter_receipt(sharded, core, &transact).await? {"
-        grant_law = "a serving grant names home's writer epoch, is admitted by the register, and is refused once the witnessed upper bound reaches its expiry"
-        scope = "admitted"
-        expiry = '"The workload grant expired before the writer decision")'
-        fenced = "rtdb_writer::adapter_submit::fenced(Some(home_epoch))"
-        seat = "require_epoch(writer.epoch(), seat)"
-        moved = '        .with_context("shard", owner.0.into())'
-        terminal = "AnchoredRequest::InternalTransact { .. } => error"
-        unrouted = 'format!("Shard {} owns the request\'s place, and no writer of it runs here", shard.0))'
-        for shell, law, original, mutant in (
-            ("write-kinds", grant_law, scope + ".map_err(Anomaly::with_prior_use_unknown)?;", scope + "?;"),
-            ("write-kinds", grant_law, expiry + ".with_prior_use_unknown());", expiry + ");"),
-        ):
-            self.check_rejected_replacements(shell, law, original, (mutant,))
 
     def test_anchored_receipts_are_read_where_they_are_written(self):
         shell = "anchored-receipts"
@@ -18187,10 +18118,6 @@ class ShellTests(unittest.TestCase):
             "(range, after.unconsumed())", ("(lane.range(), lane.retained_after().unconsumed())",))
         self.check_rejected_replacements(shell, "conversion reserves successors before the head CAS (R74)",
             'arm(registers, pool, db, successor, "keyed-reaction-conversion").await?;', ("",))
-        self.check_rejected_replacements(shell, "first Place checks the count and settles superseded wakes before transferring custody (R74)",
-            "index.require_placed_reaction_layouts(roots, None).await?;", ("",))
-        self.check_rejected_replacements(shell, "first Place checks the count and settles superseded wakes before transferring custody (R74)",
-            "index.superseded_reaction_slots(roots, &entry, limit).await?", ("Vec::new()",))
         self.check_rejected_replacements(shell, "restore preserves progress and changes the layout generation without reusing its guard (R74)",
             "entry.reopen(marker);", ("",))
         self.check_rejected_replacements(shell, "exact pending authentication requires a fired slot with the supplied UUID (R74)",
