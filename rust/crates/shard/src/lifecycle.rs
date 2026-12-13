@@ -50,7 +50,7 @@ async fn fork_frame(log: &DatabaseLog, head: &Head, archive: &Archive<'_>, at: L
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_fold_persisted::{catalog::roots::host_inventory, head_extension::{BaseHead, HeadExtension}, history::{DbHead, PlacementSnapshot, ReservationSnapshot}};
+    use rtdb_fold_persisted::{BaseHead, HeadExtension, catalog::roots::host_inventory, history::{DbHead, PlacementSnapshot, ReservationSnapshot}};
     use rtdb_format::log_record::{ContinuingRecord as Record, reservation::{ReservationEvent, ReservationRecord}};
     use rtdb_history::{Entry, admission::SchemaAdmitted};
     use rtdb_value::schema::Schema;
