@@ -1692,6 +1692,7 @@ mod writer_scope {
             database_id: Bytes::from_static(&TENANT.0),
             retry_key: vec![3; 16].into(),
             mutations: vec![proto::Mutation {
+                bound_debits: Vec::new(),
                 op: Some(proto::mutation::Op::Define(proto::TableDef { table: Some(table()), ..Default::default() })),
             }],
             ..Default::default()
@@ -3002,7 +3003,7 @@ async fn publish_verbs_replay_on_the_serving_scope_at_the_writers_grant_boundary
         cell: Some(proto::PublicationCell { location: Some(proto::publication_cell::Location::Home(proto::Empty {})) }),
         part_name: Bytes::from_static(b"global"),
         part: Some(proto::PublicationPart {
-            mutations: vec![proto::Mutation { op: Some(proto::mutation::Op::SetGlobal(proto::SetGlobal {
+            mutations: vec![proto::Mutation { bound_debits: Vec::new(), op: Some(proto::mutation::Op::SetGlobal(proto::SetGlobal {
                 key: Bytes::from_static(b"publish-once"), value_digest: Bytes::from_static(&[8; 32]),
             })) }],
             ..Default::default()
