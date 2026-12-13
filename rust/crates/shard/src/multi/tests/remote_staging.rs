@@ -239,7 +239,7 @@ async fn a_seated_owner_s_protected_part_keeps_its_keys_until_its_abandon_is_app
     let place = name_in(&seat.head().snapshot().lineage_keys().clone(), 0x80);
     let key = PartKey { cell: PartCell::at(cell_of(&seat, &place, b"r1")), name: vec![1] };
     let part = Part::new(Vec::new(), vec![super::placed::put_with(&place, b"r1", &[b"unit/seated"], None)], None).unwrap();
-    let prepared = PreparedStagePart::at_attach_grant(part, seat.head().meta.shard_placement(), None, rtdb_fold_core::erasure::LedgerMark::empty()).unwrap();
+    let prepared = PreparedStagePart::at_attach_grant(part, seat.head().meta.shard_placement().closure_versions(), None, rtdb_fold_core::erasure::LedgerMark::empty()).unwrap();
     let (_, edit) = ground.directory().stage(seat.head().meta.staging_root(), &id, key, None, prepared, ground.limit, None).await.unwrap();
     ground.pages.finish().await.unwrap();
     let edit = edit.expect("a new part edits the root");

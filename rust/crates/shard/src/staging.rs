@@ -140,7 +140,7 @@ mod tests {
         use rtdb_value::unit_digest::UnitDigest;
 
         let at_stage = ShardPlacement::default().close_units(&[[1; 32]], 7);
-        let fold_set = StagedFoldSet::capture(&at_stage, None, LedgerMark::empty()).unwrap();
+        let fold_set = StagedFoldSet::capture(at_stage.closure_versions(), None, LedgerMark::empty()).unwrap();
         let at_install = at_stage.close_units(&[[2; 32]], 11);
         let settlement = |unit: u8, decision_fold_set: Option<StagedFoldSet>| {
             let units = BTreeSet::from([UnitDigest([unit; 32])]);

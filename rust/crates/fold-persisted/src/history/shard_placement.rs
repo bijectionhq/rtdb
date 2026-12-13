@@ -613,8 +613,8 @@ impl ShardPlacement {
         self.erased_units.get(digest).copied()
     }
 
-    pub(super) fn unmarked_closure_copies(&self, database_mark: Option<u64>) -> BTreeSet<u64> {
-        self.erased_units.values().copied().filter(|&at| database_mark.is_none_or(|mark| at > mark)).collect()
+    pub fn closure_versions(&self) -> impl Iterator<Item = u64> + '_ {
+        self.erased_units.values().copied()
     }
 
     /// Closes the units `digests` at the version `at` of the erase's global record; a unit closed already keeps its

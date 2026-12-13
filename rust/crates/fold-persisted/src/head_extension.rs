@@ -16,6 +16,9 @@ pub struct HeadRestore {
 
 pub trait HeadExtension: Send + Sync {
     fn restored(&self, head: DbHead, _restore: HeadRestore) -> DbHead { head }
+    /// Closing copies held at the captured Stage predecessor.
+    fn stage_closures(&self, _head: &DbHead) -> Vec<u64> { Vec::new() }
+
     fn register_schemas(&self, inventory: &mut SchemaInventory) -> Result<()>;
 
     fn open(&self, snapshots: &Entry, inventory: &SchemaInventory, frontier: Version) -> Result<DbHead> {

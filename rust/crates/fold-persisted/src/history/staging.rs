@@ -356,8 +356,7 @@ mod tests {
             }),
             digest: [5; 32], body_bytes: 19, units: BTreeSet::new(), unchanged_prefix: None, decision_fold_set: None, lease_until: None,
         };
-        let placement = crate::history::ShardPlacement::default().close_units(&[[1; 32]], 12);
-        let fold_set = StagedFoldSet::capture(&placement, Some(11), rtdb_fold_core::erasure::LedgerMark(vec![([6; 16], None)])).unwrap();
+        let fold_set = StagedFoldSet::capture([12], Some(11), rtdb_fold_core::erasure::LedgerMark(vec![([6; 16], None)])).unwrap();
         let recorded = StagingPartRef { decision_fold_set: Some(fold_set.clone()), ..part.clone() };
         let encoded = recorded.encode();
         assert_eq!(encoded.len() as u64 - part.encode().len() as u64, fold_set.charged_bytes());

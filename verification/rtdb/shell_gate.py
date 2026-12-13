@@ -11575,7 +11575,7 @@ class ShellTests(unittest.TestCase):
             ("a protected part's units attach at their anchors before it lands, and its fold set is captured at its custodian after (SHARD-v2 R56 K3, K9, X12)",
              "                self.attach_staged(key.cell, protected, &bindings).await?;\n", ("",)),
             ("a protected part's units attach at their anchors before it lands, and its fold set is captured at its custodian after (SHARD-v2 R56 K3, K9, X12)",
-             "PreparedStagePart::at_attach_grant(part, placement, protected.database_mark, protected.lineage)?",
+             "PreparedStagePart::at_attach_grant(part, placement.closure_versions(), protected.database_mark, protected.lineage)?",
              ("PreparedStagePart::from(part)",)),
             ("a protected part is refused where its custodian holds a closure of one of its units (SHARD-v2 R56 K2, K9)",
              "placement.is_unit_erased(&digest) || closed.closes(&digest)", ("closed.closes(&digest)", "placement.is_unit_erased(&digest)")),
@@ -17153,13 +17153,13 @@ class ShellTests(unittest.TestCase):
             ("a protected sharded Stage hands the shard runtime its registrations and the marks its units were checked open under (SHARD-v2 R37, R56 K3, K9)",
              "        self.require_staging_units_open(&staged_units).await?;\n", ""),
             ("protected Stage captures the decision fold set from the admitted owner and ledger",
-             "crate::publication::PreparedStagePart::at_attach_grant(part, meta.shard_placement(), mark, lineage)?", "part.into()"),
+             "crate::publication::PreparedStagePart::at_attach_grant(part, closures, mark, lineage)?", "part.into()"),
             ("the part descriptor authenticates and charges its decision fold set",
              "            + decision_fold_set.as_ref().map_or(0, StagedFoldSet::charged_bytes)", ""),
             ("the part descriptor authenticates and charges its decision fold set",
              "part.decision_fold_set = decision_fold_set;", ""),
             ("the fold set retains the mark and exact folded copies above it",
-             "let copies = placement.unmarked_closure_copies(database_mark);", "let copies = BTreeSet::new();"),
+             "let copies = closures.into_iter().filter(|&at| database_mark.is_none_or(|mark| at > mark)).collect();", "let copies = BTreeSet::new();"),
             ("the fold set retains the mark and exact folded copies above it",
              " || self.copies.contains(&at)", ""),
             ("placed Publish keeps the unit and fold-set association of each part",
@@ -17168,6 +17168,16 @@ class ShellTests(unittest.TestCase):
              "> limit.saturating_sub(root.charged_bytes())", "> limit"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_staged_closure_capture_uses_the_installed_codec_and_exact_copies(self):
+        for law, original, mutant in (
+            ("protected Stage captures the decision fold set from the admitted owner and ledger",
+             "let closures = self.catalogs.head_codec().stage_closures(meta);", "let closures = Vec::new();"),
+            ("the fold set retains the mark and exact folded copies above it",
+             "let copies = closures.into_iter().filter(|&at| database_mark.is_none_or(|mark| at > mark)).collect();",
+             "let copies = closures.into_iter().collect();"),
+        ):
+            self.check_rejected_replacements("staged-publication", law, original, (mutant,))
 
     def test_publication_pages_share_one_authenticated_ordered_reply(self):
         shell = "publication-pages"

@@ -323,7 +323,7 @@
         "rust/crates/writer/src/pipeline/writer/publication.rs"
       ],
       "require": {
-        "protected Stage captures the decision fold set from the admitted owner and ledger": "(?s)let lineage = self\\.erasure_reader\\.read_mark\\(\\)\\.ok_or_else\\(no_writer\\)\\?;\\s*let mark = lineage\\.newest\\(\\*self\\.options\\.database\\.as_bytes\\(\\)\\);\\s*crate::publication::PreparedStagePart::at_attach_grant\\(part, meta\\.shard_placement\\(\\), mark, lineage\\)\\?.*?directory\\.stage\\(&predecessor, id, key, expected, prepared"
+        "protected Stage captures the decision fold set from the admitted owner and ledger": "(?s)let lineage = self\\.erasure_reader\\.read_mark\\(\\)\\.ok_or_else\\(no_writer\\)\\?;\\s*let mark = lineage\\.newest\\(\\*self\\.options\\.database\\.as_bytes\\(\\)\\);\\s*let closures = self\\.catalogs\\.head_codec\\(\\)\\.stage_closures\\(meta\\);\\s*crate::publication::PreparedStagePart::at_attach_grant\\(part, closures, mark, lineage\\)\\?.*?directory\\.stage\\(&predecessor, id, key, expected, prepared"
       }
     },
     {
@@ -339,7 +339,7 @@
         "rust/crates/fold-persisted/src/history/staging/fold_set.rs"
       ],
       "require": {
-        "the fold set retains the mark and exact folded copies above it": "(?s)let copies = placement\\.unmarked_closure_copies\\(database_mark\\);\\s*Ok\\(Self \\{ database_mark, copies, lineage \\}\\).*?self\\.database_mark\\.is_some_and\\(\\|mark\\| at <= mark\\) \\|\\| self\\.copies\\.contains\\(&at\\)"
+        "the fold set retains the mark and exact folded copies above it": "(?s)let copies = closures\\.into_iter\\(\\)\\.filter\\(\\|&at\\| database_mark\\.is_none_or\\(\\|mark\\| at > mark\\)\\)\\.collect\\(\\);\\s*Ok\\(Self \\{ database_mark, copies, lineage \\}\\).*?self\\.database_mark\\.is_some_and\\(\\|mark\\| at <= mark\\) \\|\\| self\\.copies\\.contains\\(&at\\)"
       }
     },
     {

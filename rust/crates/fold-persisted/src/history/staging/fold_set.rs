@@ -4,8 +4,6 @@ use prost::Message as _;
 use rtdb_fold_core::erasure::LedgerMark;
 use rtdb_value::error::Result;
 
-use crate::history::ShardPlacement;
-
 use super::{invalid, part_proto::publication_part_ref::{DecisionFoldSet, LedgerPrefix}};
 
 /// The three closure sources admitted when a staged part is decided (R56 K9 and K10).
@@ -19,10 +17,10 @@ pub struct StagedFoldSet {
 impl StagedFoldSet {
     /// Captures the held owner's folded copies at the attach grant, the database mark and the observed lineage mark.
     /// The database mark already covers earlier closures, so only folded copies above it need separate evidence.
-    pub fn capture(placement: &ShardPlacement, database_mark: Option<u64>, mut lineage: LedgerMark) -> Result<Self> {
+    pub fn capture(closures: impl IntoIterator<Item = u64>, database_mark: Option<u64>, mut lineage: LedgerMark) -> Result<Self> {
         lineage.0.sort_unstable_by_key(|(issuer, _)| *issuer);
         if lineage.0.windows(2).any(|pair| pair[0].0 == pair[1].0) { return Err(invalid()); }
-        let copies = placement.unmarked_closure_copies(database_mark);
+        let copies = closures.into_iter().filter(|&at| database_mark.is_none_or(|mark| at > mark)).collect();
         Ok(Self { database_mark, copies, lineage })
     }
 
@@ -71,8 +69,7 @@ mod tests {
 
     #[test]
     fn staged_fold_set_keeps_the_mark_and_exact_unmarked_copies() {
-        let placement = ShardPlacement::default().close_units(&[[1; 32]], 7).close_units(&[[2; 32]], 11);
-        let held = StagedFoldSet::capture(&placement, Some(8), LedgerMark(vec![([2; 16], None), ([1; 16], Some(13))])).unwrap();
+        let held = StagedFoldSet::capture([11, 7, 11], Some(8), LedgerMark(vec![([2; 16], None), ([1; 16], Some(13))])).unwrap();
         assert_eq!(held.database_mark(), Some(8));
         assert_eq!(held.lineage_mark().entry([2; 16]), Some(None));
         assert!(held.covers_copy(7));

@@ -6,7 +6,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_core::erasure::LedgerMark;
 use rtdb_fold_persisted::{
     cow_tree::{self, AllocatedPageStore, Edit, NoSummary},
-    history::{ShardPlacement, StagedFoldSet, StagedUnchangedPrefix, StagingAbandonReceipt, StagingPartRef, StagingRoot, StagingRootEdit, unit_custody_key as custody_key},
+    history::{StagedFoldSet, StagedUnchangedPrefix, StagingAbandonReceipt, StagingPartRef, StagingRoot, StagingRootEdit, unit_custody_key as custody_key},
     snapshot::Snapshot,
 };
 use rtdb_format::cow_page::{RootRef, Row};
@@ -48,9 +48,9 @@ impl From<Part> for PreparedStagePart {
 impl PreparedStagePart {
     /// Use the owner's held predecessor of the attach grant, including its folded closure copies.
     pub fn at_attach_grant(
-        body: Part, placement: &ShardPlacement, database_mark: Option<u64>, lineage: LedgerMark,
+        body: Part, closures: impl IntoIterator<Item = u64>, database_mark: Option<u64>, lineage: LedgerMark,
     ) -> Result<Self> {
-        let decision_fold_set = StagedFoldSet::capture(placement, database_mark, lineage)?;
+        let decision_fold_set = StagedFoldSet::capture(closures, database_mark, lineage)?;
         Ok(Self { body, unchanged_prefix: None, decision_fold_set: Some(decision_fold_set) })
     }
 }

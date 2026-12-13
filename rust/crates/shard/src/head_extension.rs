@@ -22,6 +22,10 @@ impl HeadExtension for PlacedHead {
         fold_restored(head, restore)
     }
 
+    fn stage_closures(&self, head: &DbHead) -> Vec<u64> {
+        head.shard_placement().closure_versions().collect()
+    }
+
     fn register_schemas(&self, inventory: &mut SchemaInventory) -> Result<()> {
         register_placed_schemas(inventory)
     }

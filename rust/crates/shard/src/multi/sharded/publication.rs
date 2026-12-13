@@ -204,7 +204,7 @@ impl Sharded {
                 }) {
                     return Err(Anomaly::erased(unit.clone()));
                 }
-                PreparedStagePart::at_attach_grant(part, placement, protected.database_mark, protected.lineage)?
+                PreparedStagePart::at_attach_grant(part, placement.closure_versions(), protected.database_mark, protected.lineage)?
             }
         };
         let anchor_cell = crate::placement::parts::part_anchor_cell(key.cell);

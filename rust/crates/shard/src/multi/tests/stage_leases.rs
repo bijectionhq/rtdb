@@ -214,7 +214,7 @@ async fn a_lapsed_part_is_discarded_with_its_stock_and_its_payload_keys_retire_o
     let key = PartKey { cell: PartCell::at(cell_of(&two, &far, b"r1")), name: vec![1] };
     let part = Part::new(Vec::new(), vec![put_with(&far, b"r1", &[b"unit/lapsed"], None)], None).unwrap()
         .with_stage_lease(Some(admitted(500, 100)));
-    let prepared = PreparedStagePart::at_attach_grant(part, two.head().meta.shard_placement(), None, rtdb_fold_core::erasure::LedgerMark::empty()).unwrap();
+    let prepared = PreparedStagePart::at_attach_grant(part, two.head().meta.shard_placement().closure_versions(), None, rtdb_fold_core::erasure::LedgerMark::empty()).unwrap();
     let (_, edit) = ground.directory().stage(two.head().meta.staging_root(), &id, key, None, prepared, ground.limit, None).await.unwrap();
     ground.pages.finish().await.unwrap();
     let edit = edit.expect("a new part edits the root");

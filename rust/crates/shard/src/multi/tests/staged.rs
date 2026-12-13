@@ -404,7 +404,7 @@ pub(super) async fn stage_protected(
     writer.commit_anchors(AnchorCommit::Stage { attaches: attaches.into_iter().collect(), bindings: Default::default() }).await?;
     let placement = writer.head().meta.shard_placement().clone();
     let prepared = rtdb_writer::publication::PreparedStagePart::at_attach_grant(
-        part, &placement, None, rtdb_fold_core::erasure::LedgerMark::empty(),
+        part, placement.closure_versions(), None, rtdb_fold_core::erasure::LedgerMark::empty(),
     )?;
     let root = writer.head().meta.staging_root().clone();
     let (_, edit) = ground.directory().stage(&root, id, key, None, prepared, ground.limit, None).await?;

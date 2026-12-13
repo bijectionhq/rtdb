@@ -2172,7 +2172,7 @@ async fn a_split_keeps_a_protected_part_s_keys_while_any_owner_holds_it_and_reti
                 id: b"row".to_vec(), place, units: [unit.to_vec()].into(), valid_from: None, valid_to: None, expires: None, columns: Default::default(),
             };
             let part = Part::new(Vec::new(), vec![Mutation::Put { table, row }], None).unwrap();
-            let prepared = PreparedStagePart::at_attach_grant(part, &placement, None, rtdb_fold_core::erasure::LedgerMark::empty()).unwrap();
+            let prepared = PreparedStagePart::at_attach_grant(part, placement.closure_versions(), None, rtdb_fold_core::erasure::LedgerMark::empty()).unwrap();
             let address = PartKey { cell: PartCell::at(cell), name: vec![name] };
             directory.stage(&root, id, address, None, prepared, 1 << 20, None).await.unwrap().1.unwrap().next
         }
