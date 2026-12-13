@@ -2,7 +2,6 @@
 //! replay, sealed changes, pending row dues, the retained footprint and the logical census, and their answers.
 
 use rtdb_adapter_api::status::invalid_request_status;
-use std::collections::BTreeSet;
 
 use logkeeper_contract::Lsn;
 use rtdb_history::frame_facts::FrameFacts;
@@ -12,7 +11,7 @@ use crate::protocol::{
     APPEND_ENVELOPE, RefusalEffect, interests::InterestIndex, proto, seal_evidence,
     status::{internal_status, limit_exceeded_status},
 };
-use super::fields::*;
+use crate::protocol::fields::*;
 
 /// A sealed read's page is a read page at exactly the named cut, whose evidence anchors its frame: the frame digest and
 /// Exact seal at a positive cut, the genesis alone at position zero.
@@ -37,7 +36,7 @@ pub(crate) fn sealed_read_page(page: &proto::ReadPage, database_id: &[u8], at: u
 
 /// A sealed page carries its historical Exact seal or its placed feed certificate.
 pub(crate) fn sealed_change_page(
-    page: &proto::RowChangePage, request: crate::data::decode::SealedChangeRange, interests: &InterestIndex,
+    page: &proto::RowChangePage, request: crate::protocol::decode::data::SealedChangeRange, interests: &InterestIndex,
 ) -> Result<(), Status> {
     let invalid = || internal("invalid adapter changes page");
     let cut = page.through.as_ref().ok_or_else(invalid)?;
@@ -89,7 +88,7 @@ pub(super) fn owner_change_evidence(
 }
 
 pub(crate) fn indexed_sealed_change_page<'a>(
-    indexed: &'a proto::IndexedSealedChangesPage, request: crate::data::decode::SealedChangeRange, interests: &InterestIndex,
+    indexed: &'a proto::IndexedSealedChangesPage, request: crate::protocol::decode::data::SealedChangeRange, interests: &InterestIndex,
 ) -> Result<&'a proto::SealedChangesRegistryPin, Status> {
     let invalid = || internal("invalid indexed changes frontier");
     let page = indexed.page.as_ref().ok_or_else(invalid)?;
@@ -105,7 +104,7 @@ pub(crate) fn indexed_sealed_change_page<'a>(
 }
 
 pub(crate) fn sealed_registry_changed(
-    terminal: &proto::SealedChangesRegistryChanged, request: crate::data::decode::SealedChangeRange, interests: &InterestIndex,
+    terminal: &proto::SealedChangesRegistryChanged, request: crate::protocol::decode::data::SealedChangeRange, interests: &InterestIndex,
 ) -> Result<(), Status> {
     let invalid = || internal("invalid sealed registry change");
     let prefix = terminal.prefix.as_ref().ok_or_else(invalid)?;
@@ -124,47 +123,8 @@ pub(crate) fn sealed_registry_changed(
     seal_kind(terminal.sealed.as_ref(), proto::SealKind::Exact)
 }
 
-/// The most databases one heads read names.
-pub(crate) const MAX_HEADS: usize = 1024;
-
-pub(crate) fn feed_interval(interval: &proto::FeedKeyInterval) -> bool {
-    interval.start.len() <= rtdb_log::feed_key::MAX_FEED_KEY
-        && interval.end.as_ref().is_none_or(|end| end.len() <= rtdb_log::feed_key::MAX_FEED_KEY && *end > interval.start)
-}
-
-pub(crate) fn feed_component(name: &str) -> bool {
-    !name.is_empty() && !matches!(name, "." | "..")
-        && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
-}
-
-pub(crate) fn pool_feed_scope(pool: &str, intervals: &[proto::FeedKeyInterval]) -> Result<(), Status> {
-    require(feed_component(pool), "adapter pool feed requires a pool name")?;
-    require(!intervals.is_empty(), "invalid adapter pool feed intervals")?;
-    require_limit(
-        intervals.len() <= rtdb_log::feed_key::MAX_FEED_INTERVALS,
-        proto::refusal::LimitKind::FeedIntervals,
-        rtdb_log::feed_key::MAX_FEED_INTERVALS as u64,
-        "invalid adapter pool feed intervals",
-    )?;
-    let mut seen = BTreeSet::new();
-    for interval in intervals {
-        require_limit(
-            interval.start.len() <= rtdb_log::feed_key::MAX_FEED_KEY
-                && interval.end.as_ref().is_none_or(|end| end.len() <= rtdb_log::feed_key::MAX_FEED_KEY),
-            proto::refusal::LimitKind::FeedKeyBytes,
-            rtdb_log::feed_key::MAX_FEED_KEY as u64,
-            "invalid adapter pool feed intervals",
-        )?;
-        require(
-            feed_interval(interval) && seen.insert((&interval.start, &interval.end)),
-            "invalid adapter pool feed intervals",
-        )?;
-    }
-    Ok(())
-}
-
 pub(crate) fn restore_chain_reply(
-    request: crate::cell::decode::DecodedRestoreChain, page: &proto::RestoreChainPage,
+    request: crate::protocol::decode::cell::DecodedRestoreChain, page: &proto::RestoreChainPage,
     facts: &dyn FrameFacts,
 ) -> Result<(), Status> {
     let invalid = || internal("invalid adapter restore chain page");
@@ -216,19 +176,6 @@ pub(crate) fn restorable_floors_reply(database_id: &[u8], floors: &proto::Restor
         return Err(invalid());
     }
     Ok(())
-}
-
-pub(crate) fn pool_watch_position(
-    pool: &str, position: &proto::PoolWatchPosition,
-) -> Result<Option<rtdb_cell::pool_feed::FeedPosition>, Status> {
-    require(feed_component(&position.cell) && position.pool == pool, "invalid adapter pool watch position scope")?;
-    require((1..=rtdb_log::feed_key::MAX_FEED_INTERVALS).contains(&position.intervals.len())
-        && position.intervals.iter().all(feed_interval), "invalid adapter pool watch position intervals")?;
-    if position.feed_position.is_empty() {
-        return Ok(None);
-    }
-    rtdb_cell::pool_feed::FeedPosition::decode(&position.feed_position).map(Some)
-        .map_err(|_| invalid_request_status("invalid adapter pool feed position"))
 }
 
 pub(crate) fn logical_census_batch_reply(

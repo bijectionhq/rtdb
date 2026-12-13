@@ -66,7 +66,7 @@ use tonic_prost::ProstCodec;
 use tower::Service;
 
 use super::adapter::{AdapterIngress, Call, FeedPort, FollowerFanout, PublicationTarget, ReadCall, ReadIndexRouting, ReaderTarget, Reading, WriteCall, WriterPurpose, WriterTarget, publication_target};
-use super::decode::{DecodedChangesOpen, DecodedSealedChanges, DecodedEraseStatus, DecodedHandoff, DecodedPinFeed, DecodedRaiseFloor, DecodedRead, DecodedReadIndex, DecodedReleaseFeedPin, ReadCodec, ReadFrame, CheckedRequestCodec, require_read_request_budget};
+use crate::protocol::decode::data::{DecodedChangesOpen, DecodedSealedChanges, DecodedEraseStatus, DecodedHandoff, DecodedPinFeed, DecodedRaiseFloor, DecodedRead, DecodedReadIndex, DecodedReleaseFeedPin, ReadCodec, ReadFrame, CheckedRequestCodec, require_read_request_budget};
 use rtdb_adapter_api::typed::ReadAt;
 
 /// The largest request or reply message the service decodes or encodes.
@@ -916,7 +916,7 @@ impl DataService {
                 Arc::clone(admitted.principal()), origin.clone(), self.0.chains.clone()), RefusalEffect::NotApplied).await?
                 .map_err(|reason| owner_feed_refusal(reason, "Changes owner scope refused"))?;
             let commands = commands.map(|command| command.map_err(|error| status_from_external(error, RefusalEffect::NotApplied)));
-            let memory = verbs::change_feed_memory(admitted.memory());
+            let memory = crate::protocol::change_feed::change_feed_memory(admitted.memory());
             let mut replies = verbs::change_feed(open.database, open, Arc::new(port), commands, memory);
             let replies: Replies<proto::ChangesReply> = Box::pin(async_stream::try_stream! {
                 while let Some(reply) = next(&admitted, &mut replies, RefusalEffect::NotApplied).await? {
@@ -945,7 +945,7 @@ impl DataService {
         }
         let reading = port.database().clone();
         let commands = commands.map(|command| command.map_err(|error| status_from_external(error, RefusalEffect::NotApplied)));
-        let memory = verbs::change_feed_memory(admitted.memory());
+        let memory = crate::protocol::change_feed::change_feed_memory(admitted.memory());
         let mut replies = verbs::change_feed(bound, open, Arc::new(port), commands, memory);
         let service = self.clone();
         let replies: Replies<proto::ChangesReply> = Box::pin(async_stream::try_stream! {

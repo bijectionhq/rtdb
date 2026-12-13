@@ -304,7 +304,7 @@ async fn project_change_window<A>(
         edep_evidence: edep::encode(
             owners.iter().flat_map(|owner| owner.covers_at(Version(last))).chain(mask_covers.iter().copied()).max(),
             opening,
-        ).map_err(|error| crate::cell::lifecycle::refusal(&error))?,
+        ).map_err(|error| crate::protocol::lifecycle::refusal(&error))?,
         certificate: None, frame: None, frame_sealed: None, owner_complete_through: None,
         after: read.after,
         through: Some(proto::Cut { database_id: to_wire(database), position: last, time_micros: (last > 0).then_some(time.0) }),
@@ -355,7 +355,7 @@ fn bounded_groups(
         }
         let count = limit - remaining;
         if count == 0 && total > 0 {
-            return Err(super::verbs::change_feed_bytes_refusal());
+            return Err(super::change_feed::change_feed_bytes_refusal());
         }
         let wire = encode_groups(prefix.iter().copied(), tables)?;
         if wire.encoded_len() > limits.byte_limit() {
@@ -431,16 +431,16 @@ pub async fn typed_read_page(
 ) -> Outcome<proto::ReadPage> {
     use rtdb_typed::query::Answer;
     let opening = match evidence.as_ref().and_then(|evidence| evidence.certificate.as_ref()) {
-        Some(certificate) => edep::Opening::of(certificate).map_err(|error| crate::cell::lifecycle::refusal(&error))?,
+        Some(certificate) => edep::Opening::of(certificate).map_err(|error| crate::protocol::lifecycle::refusal(&error))?,
         None => edep::Opening::SingleLog,
     };
     let edep_evidence = edep::encode(read.custody_edep, opening)
-        .map_err(|error| crate::cell::lifecycle::refusal(&error))?;
+        .map_err(|error| crate::protocol::lifecycle::refusal(&error))?;
     let mut answers = Vec::with_capacity(read.answers.len());
     for (index, answer) in read.answers.iter().enumerate() {
         let resume = match &answer.answer {
             Answer::SectionRows { resume, .. } | Answer::SectionAggregate { resume: Some(resume), .. } => {
-                let token = tokens.seal_section_cursor(resume).await.map_err(|error| crate::cell::lifecycle::refusal(&error))?;
+                let token = tokens.seal_section_cursor(resume).await.map_err(|error| crate::protocol::lifecycle::refusal(&error))?;
                 Some(proto::SectionCursor { cut: Some(cut.clone()), token: token.into() })
             }
             _ => None,

@@ -1,5 +1,4 @@
-//! The typed answers the adapter verbs ([`super::verbs`]) take from their ports: the bound cell routes and the bound
-//! data calls. The verbs never see the transport.
+//! Typed answers from the adapter protocol's transport-free ports.
 
 use futures::stream::BoxStream;
 use rtdb_value::coord::LogId;

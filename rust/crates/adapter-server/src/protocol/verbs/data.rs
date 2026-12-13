@@ -1,44 +1,15 @@
-//! The checks of the data verbs (`rtdb.data.v1`): a submit's envelope and operations, a read's queries and pages, a
-//! change feed's pages, a handoff's cut and an erase status's id, and the receipts they answer with.
-
-use rtdb_adapter_api::{status::invalid_request_status, typed::append::{self, AppendEnvelopeError, AppendMode}};
+//! Checks on data replies (`rtdb.data.v1`), including submit receipts, read and change feed pages, and handoff cuts.
 
 use logkeeper_contract::Lsn;
 use rtdb_history::writer_evidence::VerifiedSeal;
 use tonic::Status;
 
-use crate::data::decode::{self, DecodedChangesOpen, DecodedRaiseFloor};
-use rtdb_typed::submit::HistoryWindow;
-use rtdb_value::{coord::{DatabaseId, SpeculativeGeneration}, timestamp::Timestamp};
+use crate::protocol::decode::data::{DecodedChangesOpen, DecodedRaiseFloor};
 use crate::protocol::{
     RefusalEffect, interests::InterestIndex, proto, seal_evidence,
     status::{internal_status, limit_exceeded_status},
 };
-use super::fields::*;
-
-pub(crate) struct SubmitFrame {
-    pub(crate) database: DatabaseId,
-    pub(crate) basis: Option<SpeculativeGeneration>,
-    pub(crate) within: Option<HistoryWindow>,
-    pub(crate) append_bytes: Option<usize>,
-}
-
-/// Admit the frame and distinguish wire errors from the typed envelope refusal.
-pub(crate) fn submit(request: &proto::SubmitRequest, wire_bytes: usize) -> Result<SubmitFrame, Status> {
-    let database = decode::database(&request.database_id)?;
-    retry_key(&request.retry_key)?;
-    let basis = request.basis_generation.as_ref().map(rtdb_adapter_api::typed::speculative_generation).transpose()?;
-    let within = request.within.as_ref().map(|window| {
-        HistoryWindow::from_bounds(window.not_before_micros.map(Timestamp), window.before_micros.map(Timestamp))
-            .map_err(|_| invalid_request_status("adapter history window requires not_before_micros < before_micros"))
-    }).transpose()?.flatten();
-    let append_bytes = match append::framing(request, wire_bytes, AppendMode::Submission) {
-        Ok(usage) => Some(usage.bytes),
-        Err(AppendEnvelopeError::EnvelopeExceeded) => None,
-        Err(AppendEnvelopeError::Malformed(status)) => return Err(status),
-    };
-    Ok(SubmitFrame { database, basis, within, append_bytes })
-}
+use crate::protocol::fields::*;
 
 /// An applied submit's reply: its cut, frame digest and time, and its seal. An Exact seal comes with the inclusion
 /// proof of the submit's own frame, which opens under that seal at the frame's log position and whose header carries the

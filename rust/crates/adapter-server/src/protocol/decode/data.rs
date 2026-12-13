@@ -16,7 +16,7 @@ use rtdb_value::{coord::{DatabaseId, Version, WriterEpoch}, error::{Anomaly, Cod
 use tonic::{Status, codec::{Codec, DecodeBuf, Decoder}};
 use tonic_prost::{ProstCodec, ProstEncoder};
 
-use crate::protocol::verbs::{directory::MAX_HEADS, fields::{require, require_limit, table}};
+use crate::protocol::fields::{MAX_HEADS, require, require_limit, table};
 use crate::protocol::interests::SealedInterests;
 use crate::protocol::status::{RefusalEffect, internal_status, status_from_external};
 use rtdb_adapter_api::data::v1 as proto;
@@ -492,7 +492,7 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
             at,
             describes,
             seal,
-            wait: Duration::from_millis(u64::from(request.wait_millis)).min(crate::protocol::verbs::MAX_READ_WAIT),
+            wait: Duration::from_millis(u64::from(request.wait_millis)).min(crate::protocol::fields::MAX_READ_WAIT),
             work: request.report_work.into(),
             query_count,
             query_digest: rtdb_adapter_api::evidence::read_selection::query_digest(&request.queries),
@@ -1046,7 +1046,7 @@ mod tests {
         assert_eq!(exact.writer_epoch, Some(5));
         assert_eq!(exact.at, ReadAt::Exact(12));
         assert_eq!(exact.seal, Some(proto::SealKind::Exact));
-        assert_eq!(exact.wait, crate::protocol::verbs::MAX_READ_WAIT);
+        assert_eq!(exact.wait, crate::protocol::fields::MAX_READ_WAIT);
         assert!(exact.queries.unwrap().is_empty());
 
         request.selector = ReadAt::Speculative.to_wire();

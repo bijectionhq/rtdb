@@ -4797,7 +4797,7 @@ No shared descriptor source changed in S3E.
 - `erase-follow-up-dues` · the issuer arms Home router retirement for a ledger entry naming a router model · `rust/crates/writer/src/pipeline/erasure.rs`
 - `expiry-folded-total` · compaction combines an exact count per place strictly below the floor · `rust/crates/fold-persisted/src/history/erasure.rs`
 - `fold-subfolds` · fork carries shared state at its selected cut and starts local state fresh · `rust/crates/fold-persisted/src/history/fork_child.rs`
-- `fork-filter-opening` · fork admission constructs the filter before returning the decoded order · `rust/crates/adapter-server/src/cell/decode.rs`
+- `fork-filter-opening` · fork admission constructs the filter before returning the decoded order · `rust/crates/adapter-server/src/protocol/decode/cell.rs`
 - `hold-close-due` · A hold-close visit reparks a transient seat and retries only an unreachable Home · `rust/crates/cell/src/due_runner/node_executor.rs`
 - `hold-close-due` · a one-log hold close leaves no placed fence work · `rust/crates/cell/src/due_runner/node_executor.rs`
 - `home-unit-prefix` · Place publishes the prefix from the same authorized cell capture (HP-4) · `rust/crates/adapter-server/src/data/service.rs`

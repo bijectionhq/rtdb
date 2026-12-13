@@ -19,7 +19,7 @@ impl DataService {
             .scope
             .as_ref()
             .ok_or_else(|| invalid_request_status("Missing index coverage scope"))?;
-        let database = crate::data::decode::database(&scope.database_id)?;
+        let database = crate::protocol::decode::data::database(&scope.database_id)?;
         let table = rtdb_adapter_api::typed::table(scope.table.as_ref())?;
         if !declared_identifier(&scope.index)
             || scope.identity.len() != 32
@@ -57,7 +57,7 @@ impl DataService {
         };
         crate::protocol::database::admit(call.database_id(), &database.0).map_err(refused)?;
         let wait =
-            std::time::Duration::from_millis(u64::from(body.wait_millis)).min(verbs::MAX_READ_WAIT);
+            std::time::Duration::from_millis(u64::from(body.wait_millis)).min(crate::protocol::fields::MAX_READ_WAIT);
         let reply = run(
             &admitted,
             call.watch_index_coverage(table, scope, body.after.as_ref(), wait),

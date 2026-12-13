@@ -4,7 +4,7 @@ use std::path::Path;
 use super::*;
 use crate::protocol::{
     proto::{self, Cut, refusal::{self, OverloadDimension, Overloaded}},
-    verbs::directory,
+    fields,
 };
 const ROW_DEADLINE_LIMIT: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.adapter/row-deadline-limit", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::LimitExceeded(rtdb_value::error::LimitKind::RowDeadlines)));
 
@@ -253,55 +253,6 @@ fn rejected_grant_root_survives_ingress_and_typed_status_rendering() {
     assert_eq!(decode_status_refusal(&status).unwrap().reason, Some(Reason::Unauthorized(refusal::Unauthorized {
         root_id: Some("operator".into()), root_version: Some(3), current_root_version: Some(5), root_pool: None,
     })));
-}
-
-#[tokio::test]
-async fn stale_keyed_order_is_indeterminate_in_hosted_submit_and_status() {
-    use crate::protocol::{SubmitAnswer, WriterBinding, native::{DecodedSubmit, receipt_submit}, verbs::SubmitSession};
-    use rtdb_typed::submit::{AdapterReceipt, Evidence, Refusal as TypedRefusal, WindowSide};
-    use rtdb_value::{coord::{Cut as Basis, DatabaseId, LogId, WriterEpoch}, timestamp::Timestamp};
-
-    let database = DatabaseId([4; 16]);
-    let writer = WriterBinding { database, db_log: LogId::of(database), epoch: WriterEpoch(1) };
-    let mut session = SubmitSession::new(Ok(writer));
-    let request = proto::SubmitRequest {
-        database_id: Bytes::copy_from_slice(&database.0), retry_key: Bytes::from_static(&[9; 16]), ..Default::default()
-    };
-    let receipt = |evidence| AdapterReceipt {
-        basis: Basis::new(database.0, 8), system_time: Timestamp(40), adapter: Some(evidence),
-        reservation_guard: None, extension: None,
-    };
-    let stale = rtdb_tx::transact::reservation_order_refusal(
-        rtdb_tx::transact::reservation_restored(database.0, 12, 8, Some(40)),
-    );
-    let undone = reason_for_anomaly(&stale);
-    assert!(matches!(&undone, Reason::Undone(details) if details.cap.as_ref().is_some_and(|cut| cut.position == 8)));
-    let answers = [
-        (Ok(indeterminate_submit(&stale)), undone.clone(), Effect::MayHaveApplied),
-        (receipt_submit(database, &receipt(Evidence::Unrecorded(TypedRefusal::IncarnationChanged))),
-            Reason::IncarnationChanged(Empty {}), Effect::MayHaveApplied),
-        (receipt_submit(database, &receipt(Evidence::Refused(TypedRefusal::OutsideWindow(WindowSide::Late)))),
-            Reason::OutsideWindow(refusal::OutsideWindow { side: refusal::outside_window::Side::Late.into() }),
-            Effect::NotApplied),
-    ];
-    for (outcome, reason, effect) in answers {
-        let decoded = DecodedSubmit::decode(&request, 128).unwrap();
-        let answer = session.submit(decoded, |_, _| std::future::ready(SubmitAnswer { outcome, work: None })).await.unwrap();
-        let Some(proto::submit_reply::Outcome::Refusal(refusal)) = answer.reply.outcome else { panic!("expected a refusal") };
-        assert_eq!(refusal.effect(), effect);
-        assert_eq!(refusal.recorded_cut.is_some(), effect == Effect::NotApplied);
-        assert_eq!(refusal.reason, Some(reason));
-    }
-
-    let status = status_from_anomaly(stale, RefusalEffect::NotApplied);
-    for converted in [status.clone(), status_after_handoff(Verb::Publish, status)] {
-        let refusal = decode_status_refusal(&converted).unwrap();
-        assert_eq!(refusal.effect(), Effect::MayHaveApplied);
-        assert_eq!(refusal.reason, Some(undone.clone()));
-    }
-    let cut_read = Anomaly::cut_undone(database.0, 12, 8, Some(40));
-    let status = status_from_anomaly(cut_read, RefusalEffect::NotApplied);
-    assert_eq!(decode_status_refusal(&status).unwrap(), proto::Refusal::new(undone, RefusalEffect::NotApplied));
 }
 
 #[test]
@@ -567,7 +518,7 @@ fn validator_statuses_decode_to_typed_refusals_with_closed_limit_kinds() {
 
     // Limit checks across the verbs' checks emit LimitExceeded with closed LimitKind (never Unsupported strings).
     assert_refusal(
-        crate::data::decode::DecodedPendingRowDues::try_from(proto::PendingRowDuesRequest {
+        crate::protocol::decode::data::DecodedPendingRowDues::try_from(proto::PendingRowDuesRequest {
             database_id: Bytes::from_static(&[1; 16]),
             range: None,
             continuation: None,
@@ -583,7 +534,7 @@ fn validator_statuses_decode_to_typed_refusals_with_closed_limit_kinds() {
 
     let max_intervals = rtdb_log::feed_key::MAX_FEED_INTERVALS;
     assert_refusal(
-        directory::pool_feed_scope(
+        fields::pool_feed_scope(
             "pool",
             &(0u32..=max_intervals as u32)
                 .map(|index| proto::FeedKeyInterval {
@@ -601,7 +552,7 @@ fn validator_statuses_decode_to_typed_refusals_with_closed_limit_kinds() {
 
     let max_feed_key = rtdb_log::feed_key::MAX_FEED_KEY;
     assert_refusal(
-        directory::pool_feed_scope(
+        fields::pool_feed_scope(
             "pool",
             &[proto::FeedKeyInterval {
                 start: Bytes::from(vec![b'a'; max_feed_key + 1]),
@@ -616,7 +567,7 @@ fn validator_statuses_decode_to_typed_refusals_with_closed_limit_kinds() {
     );
 
     assert_refusal(
-        crate::cell::decode::DecodedHeadsRequest::try_from(&proto::HeadsRequest {
+        crate::protocol::decode::cell::DecodedHeadsRequest::try_from(&proto::HeadsRequest {
             databases: (1u128..=1025)
                 .map(|id| proto::HeadQuery {
                     database_id: Bytes::copy_from_slice(&id.to_be_bytes()),
@@ -635,7 +586,7 @@ fn validator_statuses_decode_to_typed_refusals_with_closed_limit_kinds() {
     let max_caller_label =
         rtdb_cell::records::MAX_DROP_CALLER_LABEL_BYTES;
     assert_refusal(
-        crate::cell::decode::DecodedDrop::try_from(proto::DropRequest {
+        crate::protocol::decode::cell::DecodedDrop::try_from(proto::DropRequest {
             scope: Some(proto::ScopeRef {
                 database_id: Bytes::from_static(&[1; 16]),
                 writer_epoch: 1,
@@ -651,7 +602,7 @@ fn validator_statuses_decode_to_typed_refusals_with_closed_limit_kinds() {
     );
 
     let max_split_children = logkeeper_contract::MAX_SPLIT_SUCCESSORS;
-    let decoded = crate::cell::decode::DecodedSealTerminal::try_from(&proto::SealTerminalRequest {
+    let decoded = crate::protocol::decode::cell::DecodedSealTerminal::try_from(&proto::SealTerminalRequest {
         database_id: Bytes::from_static(&[1; 16]),
         expected_head: Some(Cut {
             database_id: Bytes::from_static(&[1; 16]),
@@ -674,7 +625,7 @@ fn validator_statuses_decode_to_typed_refusals_with_closed_limit_kinds() {
             },
         )),
     });
-    let Err(crate::cell::decode::LifecycleDecodeError::Malformed(status)) = decoded else {
+    let Err(crate::protocol::decode::cell::LifecycleDecodeError::Malformed(status)) = decoded else {
         panic!("an oversized split must fail transport admission");
     };
     assert_refusal(

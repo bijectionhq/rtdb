@@ -9,7 +9,7 @@ pub(crate) async fn open_section_cursors(decoded: Vec<DecodedQuery>, tokens: &Re
     for DecodedQuery { mut query, section_after } in decoded {
         if let Some(after) = section_after {
             query.section_after = Some(tokens.open_section_cursor(after.cut(), after.token()).await
-                .map_err(|error| crate::cell::lifecycle::refusal(&error))?);
+                .map_err(|error| crate::protocol::lifecycle::refusal(&error))?);
         }
         queries.push(query);
     }

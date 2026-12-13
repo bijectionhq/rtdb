@@ -16,7 +16,7 @@ use rtdb_value::error::Result;
 use uuid::Uuid;
 
 use super::*;
-use crate::cell::decode::{DecodedCreate, DecodedDrop, DecodedSealTerminal};
+use crate::protocol::decode::cell::{DecodedCreate, DecodedDrop, DecodedResume, DecodedSealTerminal};
 use crate::protocol::proto;
 
 #[derive(Default)]

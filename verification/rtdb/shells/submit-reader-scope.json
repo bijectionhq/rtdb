@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/decode.rs"
+        "rust/crates/adapter-server/src/protocol/decode/data.rs"
       ],
       "require": {
         "a state-bearing request checks retired fields before deserialization (P11)": "fn decode_checked_request<M: Name \\+ Default>\\(frame: Bytes\\)[^\\n]+\\{\\s*check_request_fields::<M>\\(&frame\\)\\.map_err\\(\\|status\\| invalid_request_status\\(status\\.message\\(\\)\\)\\)\\?;\\s*M::decode\\(frame\\)\\.map_err\\(malformed_request_frame\\)"

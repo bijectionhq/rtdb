@@ -16,7 +16,34 @@ use rtdb_value::{coord::{DatabaseId, TerminalCut}, error::Anomaly, id::TableRef}
 use tonic::Status;
 
 use crate::protocol::proto;
-use crate::protocol::verbs::{directory::MAX_HEADS, fields::{require, require_limit, retry_key}};
+use crate::protocol::fields::{MAX_HEADS, require, require_limit, retry_key};
+
+/// The typed selector a wire selector carries, refusing an absent kind and a place named twice.
+pub(crate) fn selector(selector: Option<&proto::Selector>) -> std::result::Result<rtdb_value::place::Selector, &'static str> {
+    use proto::selector::Kind;
+    use rtdb_value::place::{MAX_SELECTOR_PLACES, Selector};
+
+    match selector.and_then(|selector| selector.kind.as_ref()) {
+        Some(Kind::Places(places)) => {
+            if places.places.len() > MAX_SELECTOR_PLACES {
+                return Err("A selector names between one and 64 places");
+            }
+            let set: std::collections::BTreeSet<Vec<u8>> = places.places.iter().map(|place| place.to_vec()).collect();
+            if set.len() != places.places.len() {
+                return Err("A selector names each place once");
+            }
+            let selector = Selector::Places(set);
+            selector.check()?;
+            Ok(selector)
+        }
+        Some(Kind::Family(family)) => {
+            let selector = Selector::Family(family.to_vec());
+            selector.check()?;
+            Ok(selector)
+        }
+        None => Err("A selector requires its places or family"),
+    }
+}
 
 fn decode_database_id(bytes: &[u8]) -> Result<DatabaseId, Status> {
     DatabaseId::from_slice(bytes).ok_or_else(|| invalid_request_status("adapter database id must be 16 bytes"))
@@ -28,7 +55,7 @@ impl TryFrom<&proto::GrantRootsRequest> for DecodedGrantRoots {
     type Error = Status;
 
     fn try_from(request: &proto::GrantRootsRequest) -> Result<Self, Status> {
-        require(crate::protocol::verbs::directory::feed_component(&request.pool), "grant_roots requires a pool name")?;
+        require(crate::protocol::fields::feed_component(&request.pool), "grant_roots requires a pool name")?;
         Ok(Self(Pool::new(request.pool.clone())))
     }
 }
@@ -144,7 +171,7 @@ impl TryFrom<proto::RouteChangesRequest> for DecodedRouteChanges {
     fn try_from(request: proto::RouteChangesRequest) -> Result<Self, Status> {
         let pool = route_pool(request.pool.as_deref())?;
         let limit = route_limit(request.limit, "invalid route changes page size")?;
-        let wait = Duration::from_millis(u64::from(request.wait_millis)).min(crate::protocol::verbs::MAX_READ_WAIT);
+        let wait = Duration::from_millis(u64::from(request.wait_millis)).min(crate::protocol::fields::MAX_READ_WAIT);
         Ok(Self { pool, after: RoutePosition(request.after), wait, limit })
     }
 }
@@ -252,7 +279,7 @@ impl TryFrom<proto::FeedPositionRequest> for DecodedFeedPosition {
     type Error = Status;
 
     fn try_from(request: proto::FeedPositionRequest) -> Result<Self, Status> {
-        crate::protocol::verbs::directory::pool_feed_scope(&request.pool, &request.intervals)?;
+        crate::protocol::fields::pool_feed_scope(&request.pool, &request.intervals)?;
         Ok(Self {
             pool: Pool::new(request.pool),
             intervals: request.intervals.iter().map(feed_interval).collect(),
@@ -282,7 +309,7 @@ pub(crate) struct DecodedWatchPosition {
 
 impl DecodedWatchPosition {
     pub(crate) fn decode(pool: &str, position: &proto::PoolWatchPosition) -> Result<Self, Status> {
-        let cursor = crate::protocol::verbs::directory::pool_watch_position(pool, position)?;
+        let cursor = crate::protocol::fields::pool_watch_position(pool, position)?;
         Ok(Self {
             cell: Cell::new(position.cell.clone()),
             intervals: position.intervals.iter().map(feed_interval).collect(),
@@ -309,7 +336,7 @@ impl TryFrom<proto::PoolWatchRequest> for DecodedPoolWatch {
     type Error = Status;
 
     fn try_from(request: proto::PoolWatchRequest) -> Result<Self, Status> {
-        crate::protocol::verbs::directory::pool_feed_scope(&request.pool, &request.intervals)?;
+        crate::protocol::fields::pool_feed_scope(&request.pool, &request.intervals)?;
         let prior = request.position.as_ref().map(|position| DecodedWatchPosition::decode(&request.pool, position))
             .transpose()?;
         let mut ids = BTreeSet::new();
@@ -338,7 +365,7 @@ impl TryFrom<proto::PoolHeadReplayRequest> for DecodedPoolHeadReplay {
     type Error = Status;
 
     fn try_from(request: proto::PoolHeadReplayRequest) -> Result<Self, Status> {
-        use crate::protocol::verbs::directory::{pool_feed_scope, pool_watch_position};
+        use crate::protocol::fields::{pool_feed_scope, pool_watch_position};
 
         let selection = request.interval.ok_or_else(|| invalid_request_status("missing head replay interval"))?;
         pool_feed_scope(&request.pool, std::slice::from_ref(&selection))?;
@@ -512,7 +539,7 @@ fn tenant_disposition(
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct DecodedCreate {
     pub(crate) placement: PlacedCreate<Option<rtdb_value::tenant::TenantSelectors>>,
-    pub(super) retry_key: Bytes,
+    pub(crate) retry_key: Bytes,
 }
 
 #[derive(Debug)]
@@ -526,7 +553,7 @@ impl TryFrom<proto::CreateRequest> for DecodedCreate {
 
     fn try_from(request: proto::CreateRequest) -> Result<Self, Self::Error> {
         use LifecycleDecodeError::{Invalid, Malformed};
-        let database = crate::protocol::verbs::lifecycle::reserved_uuid(&request.database_id).map_err(Malformed)?;
+        let database = crate::protocol::fields::reserved_uuid(&request.database_id).map_err(Malformed)?;
         let bound = rtdb_log::feed_key::MAX_FEED_KEY;
         require_limit(request.feed_key.len() <= bound, proto::refusal::LimitKind::FeedKeyBytes,
             bound as u64, "adapter feed key is too long").map_err(Malformed)?;
@@ -585,7 +612,7 @@ fn census_register(declaration: Option<&proto::CensusRegister>) -> rtdb_value::e
                 .map(|group| {
                     let invalid = |message: &str| Anomaly::from_code(rtdb_format::errors::REGISTER, message.to_owned());
                     let table = group.table.as_ref().ok_or_else(|| invalid("A census group must name a table"))?;
-                    let selector = super::lifecycle::selector(group.selector.as_ref()).map_err(invalid)?;
+                    let selector = selector(group.selector.as_ref()).map_err(invalid)?;
                     Ok(CensusGroup { name: group.name.clone(), table: TableRef::new(&table.schema, &table.name), selector })
                 })
                 .collect::<rtdb_value::error::Result<_>>()?;
@@ -613,9 +640,9 @@ fn census_register(declaration: Option<&proto::CensusRegister>) -> rtdb_value::e
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct DecodedAttach {
     pub(crate) child: Db,
-    pub(super) fork_retry_key: ForkRetryKey,
-    pub(super) name: Option<DatabaseName>,
-    pub(super) audience: Option<rtdb_value::tenant::TenantSelectors>,
+    pub(crate) fork_retry_key: ForkRetryKey,
+    pub(crate) name: Option<DatabaseName>,
+    pub(crate) audience: Option<rtdb_value::tenant::TenantSelectors>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -626,8 +653,8 @@ pub(crate) struct DecodedFork {
     pub(crate) cut: TerminalCut,
     pub(crate) filter: Option<rtdb_history::fork_filter::ForkFilter>,
     pub(crate) mode: Option<proto::LifecycleMode>,
-    pub(super) feed_key: Vec<u8>,
-    pub(super) retry_key: ForkRetryKey,
+    pub(crate) feed_key: Vec<u8>,
+    pub(crate) retry_key: ForkRetryKey,
     pub(crate) evidence: rtdb_cell::lifecycle::acts::ForkParentEvidence,
 }
 
@@ -636,7 +663,7 @@ impl DecodedFork {
     pub(crate) fn decode(
         request: &proto::ForkRequest,
     ) -> Result<Self, Status> {
-        use crate::protocol::verbs::lifecycle::{exact_writer_seal, reserved_uuid};
+        use crate::protocol::fields::{exact_writer_seal, reserved_uuid};
         use rtdb_cell::lifecycle::acts::ForkParentEvidence;
         let child = reserved_uuid(&request.child_database_id)?;
         let bound = rtdb_log::feed_key::MAX_FEED_KEY;
@@ -689,7 +716,7 @@ fn fork_filter(entries: &[proto::ForkFilterEntry]) -> rtdb_value::error::Result<
         .iter()
         .map(|entry| {
             let table = entry.table.as_ref().ok_or_else(|| invalid("A fork filter entry must name a table"))?;
-            let selector = super::lifecycle::selector(entry.selector.as_ref()).map_err(invalid)?;
+            let selector = selector(entry.selector.as_ref()).map_err(invalid)?;
             let ids = entry
                 .ids
                 .as_ref()
@@ -706,7 +733,7 @@ impl TryFrom<proto::AttachRequest> for DecodedAttach {
 
     fn try_from(request: proto::AttachRequest) -> Result<Self, Self::Error> {
         use LifecycleDecodeError::{Invalid, Malformed};
-        let child = crate::protocol::verbs::lifecycle::reserved_uuid(&request.child_database_id).map_err(Malformed)?;
+        let child = crate::protocol::fields::reserved_uuid(&request.child_database_id).map_err(Malformed)?;
         let fork_retry_key = ForkRetryKey::from_wire(&request.fork_retry_key)
             .map_err(|error| Malformed(invalid_request_status(error.message.unwrap_or_default())))?;
         require(request.name.as_deref().is_none_or(|name| !name.is_empty()), "an explicit route name is not empty")
@@ -725,8 +752,8 @@ impl TryFrom<proto::AttachRequest> for DecodedAttach {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct DecodedDrop {
     pub(crate) scope: ScopeRef,
-    pub(super) retry_key: Bytes,
-    pub(super) caller_label: Bytes,
+    pub(crate) retry_key: Bytes,
+    pub(crate) caller_label: Bytes,
 }
 
 impl TryFrom<proto::DropRequest> for DecodedDrop {
@@ -748,7 +775,7 @@ pub(crate) struct DecodedRestore {
     pub(crate) scope: ScopeRef,
     pub(crate) target: TerminalCut,
     pub(crate) keep_name: Option<DatabaseName>,
-    pub(super) retry_key: Bytes,
+    pub(crate) retry_key: Bytes,
 }
 
 impl TryFrom<proto::RestoreRequest> for DecodedRestore {
@@ -780,9 +807,9 @@ impl TryFrom<proto::RestoreRequest> for DecodedRestore {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct DecodedSealTerminal {
-    pub(super) evidence: TerminalSealEvidenceRecord,
-    pub(super) mode: Option<proto::LifecycleMode>,
-    pub(super) retry_key: Bytes,
+    pub(crate) evidence: TerminalSealEvidenceRecord,
+    pub(crate) mode: Option<proto::LifecycleMode>,
+    pub(crate) retry_key: Bytes,
 }
 
 #[cfg(test)]
@@ -796,7 +823,7 @@ impl TryFrom<&proto::SealTerminalRequest> for DecodedSealTerminal {
     type Error = LifecycleDecodeError;
 
     fn try_from(request: &proto::SealTerminalRequest) -> Result<Self, Self::Error> {
-        use crate::protocol::verbs::lifecycle::reserved_uuid;
+        use crate::protocol::fields::reserved_uuid;
         use proto::seal_terminal_request::Cause;
         use LifecycleDecodeError::{Invalid, Malformed};
 
@@ -866,7 +893,7 @@ impl TryFrom<&proto::SealTerminalRequest> for DecodedSealTerminal {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct DecodedSuspend {
     pub(crate) scope: ScopeRef,
-    pub(super) retry_key: Bytes,
+    pub(crate) retry_key: Bytes,
 }
 
 impl TryFrom<&proto::SuspendRequest> for DecodedSuspend {
@@ -874,7 +901,7 @@ impl TryFrom<&proto::SuspendRequest> for DecodedSuspend {
 
     fn try_from(request: &proto::SuspendRequest) -> std::result::Result<Self, Status> {
         let scope = decode_scope(request.scope.as_ref())?;
-        crate::protocol::verbs::fields::retry_key(&request.retry_key)?;
+        crate::protocol::fields::retry_key(&request.retry_key)?;
         Ok(Self { scope, retry_key: request.retry_key.clone() })
     }
 }
@@ -893,8 +920,8 @@ impl TryFrom<&proto::ReadSuspensionRequest> for DecodedReadSuspension {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct DecodedResume {
     pub(crate) scope: ScopeRef,
-    pub(super) retry_key: Bytes,
-    pub(super) expected: TerminalCut,
+    pub(crate) retry_key: Bytes,
+    pub(crate) expected: TerminalCut,
 }
 
 impl TryFrom<&proto::ResumeRequest> for DecodedResume {
@@ -902,7 +929,7 @@ impl TryFrom<&proto::ResumeRequest> for DecodedResume {
 
     fn try_from(request: &proto::ResumeRequest) -> std::result::Result<Self, Status> {
         let scope = decode_scope(request.scope.as_ref())?;
-        crate::protocol::verbs::fields::retry_key(&request.retry_key)?;
+        crate::protocol::fields::retry_key(&request.retry_key)?;
         let expected = request.expected_head.as_ref()
             .filter(|cut| cut.database_id.as_ref() == scope.database_id.0.as_bytes())
             .ok_or_else(|| invalid_request_status("adapter resume requires the expected head of the same database"))?;
@@ -1147,7 +1174,7 @@ mod tests {
         }).unwrap();
         assert_eq!(changes.pool.as_str(), "inventory");
         assert_eq!(changes.after, RoutePosition(12));
-        assert_eq!(changes.wait, crate::protocol::verbs::MAX_READ_WAIT);
+        assert_eq!(changes.wait, crate::protocol::fields::MAX_READ_WAIT);
         assert_eq!(changes.limit, 256);
         let invalid = DecodedRouteSnapshot::try_from(proto::RouteSnapshotRequest {
             pool: Some("inventory".into()), limit: 1025, continuation: None,

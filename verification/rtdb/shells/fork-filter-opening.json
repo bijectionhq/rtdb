@@ -105,7 +105,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/decode.rs"
+        "rust/crates/adapter-server/src/protocol/decode/cell.rs"
       ],
       "require": {
         "hosted fork filter decode bounds the entry count before allocating": "fn\\s+decode_fork_filter\\([^\\n]*\\n\\s*if entries\\.is_empty\\(\\)\\s*\\{\\s*return Ok\\(None\\);\\s*\\}\\s*require\\(entries\\.len\\(\\)\\s*<=\\s*rtdb_history::fork_filter::MAX_FORK_FILTER_ENTRIES,[^\\n]*\\)\\?;\\s*fork_filter\\(entries\\)\\.map\\(Some\\)"
@@ -258,7 +258,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/decode.rs"
+        "rust/crates/adapter-server/src/protocol/decode/cell.rs"
       ],
       "require": {
         "fork admission constructs the filter before returning the decoded order": "(?s)let filter = decode_fork_filter\\(&request\\.filter\\)\\?;.*?let evidence = ForkParentEvidence::LogSeal\\(writer\\.bytes\\(\\).ok_or_else\\(invalid\\)\\?\\);\\s*Ok\\(Self \\{\\s*child,\\s*parent,\\s*cut: TerminalCut \\{[^}]*\\},\\s*filter,"

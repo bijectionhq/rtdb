@@ -1624,7 +1624,7 @@ async fn footprint_binding_storage_failure_is_unavailable_for_both_authorities()
 
 #[tokio::test]
 async fn the_route_feed_and_listing_admit_only_read_on_the_whole_cell() {
-    use crate::cell::decode::{DecodedRouteChanges, DecodedRouteSnapshot};
+    use crate::protocol::decode::cell::{DecodedRouteChanges, DecodedRouteSnapshot};
     use rtdb_trust::capability::{Coverage, LabelCoverage};
     use rtdb_value::key_range::KeyRange;
 
@@ -2494,7 +2494,7 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
 
     let named_query = proto::HeadQuery { incarnation_name: Some("orders".into()), ..query(db) };
     let request = proto::HeadsRequest { databases: vec![named_query], writer_epoch: None };
-    let queries = || crate::cell::decode::DecodedHeadsRequest::try_from(&request).unwrap().queries;
+    let queries = || crate::protocol::decode::cell::DecodedHeadsRequest::try_from(&request).unwrap().queries;
     let generation = |head: &proto::HeadEvidence| {
         u128::from_be_bytes(head.incarnation_generation.as_ref().unwrap().as_ref().try_into().unwrap())
     };
@@ -3130,7 +3130,7 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
         databases: vec![proto::HeadQuery { incarnation_name: Some("orders".into()), ..query(db) }],
         writer_epoch: None,
     };
-    let heads = route.heads(crate::cell::decode::DecodedHeadsRequest::try_from(&request).unwrap().queries).await.unwrap();
+    let heads = route.heads(crate::protocol::decode::cell::DecodedHeadsRequest::try_from(&request).unwrap().queries).await.unwrap();
     crate::protocol::verbs::directory::head_evidence(&request, &heads, &rtdb_history::frame_facts::AlignedFacts).unwrap();
     let head = &heads[0];
     let generation = u128::from_be_bytes(head.incarnation_generation.as_ref().unwrap().as_ref().try_into().unwrap());
@@ -3139,7 +3139,7 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
     assert_eq!(marker.marker.as_ref().unwrap().position, 7);
     assert_eq!(marker.opening.as_ref().unwrap().marker_version, Some(8));
 
-    let chain_request = crate::cell::decode::DecodedRestoreChain::try_from(
+    let chain_request = crate::protocol::decode::cell::DecodedRestoreChain::try_from(
         proto::RestoreChainRequest { database_id: id.clone(), from_marker: None, writer_epoch: None },
     ).unwrap();
     let chain = route.restore_chain(chain_request).await.unwrap();

@@ -4,7 +4,7 @@ use logkeeper::{KeeperPort, PortError};
 use logkeeper_contract::{AdvanceRouting, BoxFuture, OwnerPage, OwnerRoute};
 use logkeeper_proto::{OwnerRefusal, OwnerReply, OwnerRequest, SegRefusal, SegReply, SegRequest};
 use prost::Message;
-use rtdb_adapter_server::{cell::lifecycle::refusal, protocol::proto};
+use rtdb_adapter_server::protocol::{lifecycle::refusal, proto};
 use rtdb_cell::pool_feed::{FeedEnd, FeedPollError, FeedPosition, FeedSubscription, SubscriptionConfig};
 use rtdb_log::feed_key::FeedInterval;
 use tokio_util::sync::CancellationToken;

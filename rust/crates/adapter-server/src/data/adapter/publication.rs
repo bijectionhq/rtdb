@@ -15,13 +15,13 @@ use sha2::{Digest as _, Sha256};
 use tonic::Status;
 
 use super::{WriteCall, refusal_of, submit_grant};
-use crate::data::decode::database;
+use crate::protocol::decode::data::database;
 use crate::protocol::{
     DataSubmitError, RefusalEffect, SubmitResult, Verb, WriterBinding,
     database::{rebound, to_wire}, lower_publication_part,
     proto::{self, refusal::Reason, submit_reply},
     status::{RefusalVerbExt as _, decode_status_refusal, effect_for, reason_for_anomaly, status_from_anomaly, status_from_external, status_from_refusal, status_with_metadata, unsupported_status},
-    verbs::{data, fields},
+    fields, verbs::data,
 };
 
 pub(in crate::data) struct PublicationTarget {

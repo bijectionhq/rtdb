@@ -11718,7 +11718,7 @@ class ShellTests(unittest.TestCase):
             (guard.replace("!verified.holds(Lsn(at))", "false"),),
         )
         self.check_rejected_replacements(
-            "seal-evidence", "a custody seal when present is exact and holds the cut",
+            "seal-evidence", "the shared exact seal verifier authenticates an inline exact seal",
             "let verified = VerifiedSeal::verify(&genesis, &seal).map_err(|_| invalid())?;",
             ("let verified = unverified_seal(seal);",),
         )

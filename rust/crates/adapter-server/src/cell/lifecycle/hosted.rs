@@ -25,10 +25,10 @@ use rtdb_value::coord::TerminalCut;
 use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 
-use super::{Done, ForkedChild, Request, custody_seal, refusal, unavailable};
+use super::{Done, ForkedChild, Request, custody_seal};
 use crate::protocol::proto::refusal::{GoneCause, Reason, Unsupported};
 use crate::protocol::proto::{self, Empty};
-use crate::protocol::{Outcome as Reply, SuspensionRead, gone};
+use crate::protocol::{Outcome as Reply, SuspensionRead, gone, lifecycle::{refusal, unavailable}};
 
 /// Default reservation expiry window for a prepared two-phase fork.
 

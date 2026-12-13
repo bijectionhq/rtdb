@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::protocol::pages::{cursor_expired, sealed_exactly};
-use crate::{protocol::PendingRowDuesResponse, cell::{decode::FiredDeadlineTable, row_due::RowDueStatement}};
+use crate::{cell::row_due::RowDueStatement, protocol::{PendingRowDuesResponse, decode::cell::FiredDeadlineTable}};
 
 use super::*;
 

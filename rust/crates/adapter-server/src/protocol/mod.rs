@@ -1,7 +1,6 @@
 #![forbid(unsafe_code)]
 
-//! The RTDB adapter protocol: the transport-free verbs (`verbs`) over their ports (`ports`), which the gRPC services
-//! `rtdb.data.v1.Data` and `rtdb.cell.v1.Cell` serve.
+//! Requests, replies, and refusals for the RTDB adapter protocol served by `rtdb.data.v1.Data` and `rtdb.cell.v1.Cell`.
 
 pub mod proto {
     pub use rtdb_adapter_api::cell::v1::*;
@@ -9,9 +8,13 @@ pub mod proto {
 }
 
 mod anomaly;
+pub(crate) mod change_feed;
 pub(crate) mod database;
+pub(crate) mod decode;
 pub(crate) mod fences;
+pub(crate) mod fields;
 pub mod interests;
+pub mod lifecycle;
 pub mod pages;
 mod native;
 mod ports;
@@ -21,6 +24,7 @@ pub mod verbs;
 pub(crate) mod read_cursors;
 pub mod seal_evidence;
 pub mod status;
+pub(crate) mod watch;
 
 use rtdb_typed::submit::SUBMIT_ENVELOPE;
 
@@ -34,7 +38,9 @@ pub const APPEND_ENVELOPE: proto::AppendEnvelope = proto::AppendEnvelope {
 
 pub use anomaly::anomaly_refusal;
 pub use database::gone;
-pub use verbs::{ChangeFeedPort, FeedPage, FeedRead, WatchSubscription, watch_bytes_refusal, watch_memory, watch_subscription_refusal};
+pub use change_feed::{ChangeFeedPort, FeedPage, FeedRead};
+pub use verbs::WatchSubscription;
+pub use watch::{watch_bytes_refusal, watch_memory, watch_subscription_refusal};
 pub(crate) use verbs::WatchRequest;
 pub use ports::{
     EraseStatus, Outcome, PendingRowDuesResponse, PoolFeedSubscription, ReadStream, RowChangeResponse,

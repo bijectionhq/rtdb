@@ -42,7 +42,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/data/decode.rs"
+        "rust/crates/adapter-server/src/protocol/decode/data.rs"
       ],
       "require": {
         "D5 rejects old write input before decoding": "(?s)fn decode_checked_request[^\\n]*\\n\\s*check_request_fields::<M>\\(&frame\\).*?\\?;\\s*M::decode\\(frame\\)"

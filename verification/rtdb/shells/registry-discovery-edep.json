@@ -25,11 +25,15 @@
       }
     },
     {
-      "paths": [
-        "rust/crates/adapter-server/src/protocol/verbs.rs"
-      ],
+      "paths": ["rust/crates/adapter-server/src/protocol/change_feed.rs"],
       "require": {
-        "R103 Changes discovery refusals use the same read evidence encoder": "(?s)fn\\s+changes_read_refusal\\(.*?if\\s+evidence\\.cover\\.is_some\\(\\)\\s+\\|\\|\\s+!evidence\\.registry_covers\\.is_empty\\(\\)\\s+\\{.*?attach_read_evidence\\(\\&mut\\s+refusal,\\s+evidence\\).*?let\\s+interest_refused\\s+=\\s+\\|id,\\s+reason,\\s+report:\\s+\\&ReadReport\\|"
+        "R103 Changes discovery refusals use the same read evidence encoder": "(?s)fn\\s+changes_read_refusal\\(.*?if\\s+evidence\\.cover\\.is_some\\(\\)\\s+\\|\\|\\s+!evidence\\.registry_covers\\.is_empty\\(\\)\\s+\\{.*?attach_read_evidence\\(\\&mut\\s+refusal,\\s+evidence\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/adapter-server/src/protocol/verbs.rs"],
+      "require": {
+        "R103 the Changes verb encodes discovery refusals with their report": "(?s)let\\s+interest_refused\\s+=\\s+\\|id,\\s+reason,\\s+report:\\s+\\&ReadReport\\|\\s*Reply::InterestRefused\\(proto::InterestRefused \\{\\s*id,\\s*refusal: Some\\(changes_read_refusal\\(reason, report\\)\\)"
       }
     }
   ]

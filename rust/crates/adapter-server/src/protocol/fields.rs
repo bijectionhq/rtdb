@@ -1,12 +1,16 @@
 //! The field checks every verb family shares: database ids, retry keys, tables, cuts, scopes, seal evidence and
 //! change pages, each refusing a malformed request `InvalidRequest` and a malformed answer `Internal`.
 
+use std::collections::BTreeSet;
+
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_adapter_api::typed as typed_wire;
 
 use logkeeper_contract::Lsn;
+use rtdb_cell::records::Db;
 use prost::Message;
 use rtdb_history::writer_evidence::VerifiedSeal;
+use rtdb_log::writer_seal::WriterSeal;
 use tonic::Status;
 
 use crate::protocol::{
@@ -210,4 +214,83 @@ pub(crate) fn serving_scope_reply<'a>(scope: Option<&'a proto::ServingScope>, da
         .and_then(|scope| scope.r#ref.as_ref())
         .filter(|reference| reference.database_id.as_ref() == database)
         .ok_or_else(|| internal("adapter reply omitted the database's serving scope"))
+}
+
+/// The longest a read naming a min cut waits for its follower to apply it.
+pub const MAX_READ_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// The most databases one heads read names.
+pub(crate) const MAX_HEADS: usize = 1024;
+
+pub(crate) fn feed_interval(interval: &proto::FeedKeyInterval) -> bool {
+    interval.start.len() <= rtdb_log::feed_key::MAX_FEED_KEY
+        && interval.end.as_ref().is_none_or(|end| end.len() <= rtdb_log::feed_key::MAX_FEED_KEY && *end > interval.start)
+}
+
+pub(crate) fn feed_component(name: &str) -> bool {
+    !name.is_empty() && !matches!(name, "." | "..")
+        && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+}
+
+pub(crate) fn pool_feed_scope(pool: &str, intervals: &[proto::FeedKeyInterval]) -> Result<(), Status> {
+    require(feed_component(pool), "adapter pool feed requires a pool name")?;
+    require(!intervals.is_empty(), "invalid adapter pool feed intervals")?;
+    require_limit(
+        intervals.len() <= rtdb_log::feed_key::MAX_FEED_INTERVALS,
+        proto::refusal::LimitKind::FeedIntervals,
+        rtdb_log::feed_key::MAX_FEED_INTERVALS as u64,
+        "invalid adapter pool feed intervals",
+    )?;
+    let mut seen = BTreeSet::new();
+    for interval in intervals {
+        require_limit(
+            interval.start.len() <= rtdb_log::feed_key::MAX_FEED_KEY
+                && interval.end.as_ref().is_none_or(|end| end.len() <= rtdb_log::feed_key::MAX_FEED_KEY),
+            proto::refusal::LimitKind::FeedKeyBytes,
+            rtdb_log::feed_key::MAX_FEED_KEY as u64,
+            "invalid adapter pool feed intervals",
+        )?;
+        require(
+            feed_interval(interval) && seen.insert((&interval.start, &interval.end)),
+            "invalid adapter pool feed intervals",
+        )?;
+    }
+    Ok(())
+}
+
+pub(crate) fn pool_watch_position(
+    pool: &str, position: &proto::PoolWatchPosition,
+) -> Result<Option<rtdb_cell::pool_feed::FeedPosition>, Status> {
+    require(feed_component(&position.cell) && position.pool == pool, "invalid adapter pool watch position scope")?;
+    require((1..=rtdb_log::feed_key::MAX_FEED_INTERVALS).contains(&position.intervals.len())
+        && position.intervals.iter().all(feed_interval), "invalid adapter pool watch position intervals")?;
+    if position.feed_position.is_empty() {
+        return Ok(None);
+    }
+    rtdb_cell::pool_feed::FeedPosition::decode(&position.feed_position).map(Some)
+        .map_err(|_| invalid_request_status("invalid adapter pool feed position"))
+}
+
+pub(crate) fn exact_writer_seal(sealed: &proto::SealEvidence) -> Result<WriterSeal, Status> {
+    let (writer, verified) = verified_exact_seal(sealed)?;
+    if !verified.committed() {
+        return Err(internal("adapter fork seal does not certify a committed batch"));
+    }
+    Ok(writer)
+}
+
+pub(crate) fn verified_exact_seal(sealed: &proto::SealEvidence) -> Result<(WriterSeal, VerifiedSeal), Status> {
+    seal_kind(Some(sealed), proto::SealKind::Exact)?;
+    let invalid = || internal("adapter receipt seal is not an exact seal of its cut");
+    let (genesis, seal) = seal_evidence::decode(sealed, None).map_err(|_| invalid())?;
+    let seal = seal.ok_or_else(invalid)?;
+    let verified = VerifiedSeal::verify(&genesis, &seal).map_err(|_| invalid())?;
+    Ok((WriterSeal { genesis, seal: Some(seal) }, verified))
+}
+
+pub(crate) fn reserved_uuid(bytes: &[u8]) -> Result<Db, Status> {
+    let id = uuid::Uuid::from_slice(bytes)
+        .map_err(|_| invalid_request_status("adapter database id must be 16 bytes"))?;
+    require(!id.is_nil(), "adapter provisioning requires nonzero UUIDs")?;
+    Ok(Db(id))
 }

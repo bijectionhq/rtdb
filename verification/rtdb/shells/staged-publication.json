@@ -347,7 +347,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/protocol/verbs/data.rs"
+        "rust/crates/adapter-server/src/protocol/native.rs"
       ],
       "require": {
         "Submit ingress selects the submission envelope": "match append::framing\\(request, wire_bytes, AppendMode::Submission\\) \\{\\s*Ok\\(usage\\) => Some\\(usage\\.bytes\\),\\s*Err\\(AppendEnvelopeError::EnvelopeExceeded\\) => None,"

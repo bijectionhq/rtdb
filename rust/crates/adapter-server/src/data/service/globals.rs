@@ -18,7 +18,7 @@ impl DataService {
         let bytes = body.encoded_len();
         require_read_request_budget(bytes)?;
         let _charged = charge(admitted.memory(), bytes, 2)?;
-        let database = crate::data::decode::database(&body.database_id)?;
+        let database = crate::protocol::decode::data::database(&body.database_id)?;
         if !(1..=rtdb_typed::model::MAX_QUERIES).contains(&body.records.len()) {
             return Err(invalid_request_status("ReadGlobalGenerations names one to 64 records"));
         }
@@ -100,7 +100,7 @@ impl DataService {
         let bytes = body.encoded_len();
         require_read_request_budget(bytes)?;
         let charge = charge(admitted.memory(), bytes, 20)?;
-        let database = crate::data::decode::database(&body.database_id)?;
+        let database = crate::protocol::decode::data::database(&body.database_id)?;
         if !(1..=rtdb_typed::model::MAX_QUERIES).contains(&body.keys.len()) {
             return Err(invalid_request_status("SubscribeGlobalChanges names one to 64 keys"));
         }

@@ -8,7 +8,6 @@ use logkeeper_contract::Lsn;
 use prost::Message;
 use rtdb_cell::records::{Db, ScopeRef};
 use rtdb_history::frame_facts::FrameFacts;
-use rtdb_history::writer_evidence::VerifiedSeal;
 use rtdb_log::writer_seal::WriterSeal;
 use rtdb_value::coord::{TerminalCut, Version};
 use tonic::Status;
@@ -17,7 +16,7 @@ use crate::protocol::{
     APPEND_ENVELOPE, RefusalEffect, proto, seal_evidence,
     status::{internal_status, limit_exceeded_status},
 };
-use super::fields::*;
+use crate::protocol::fields::*;
 
 pub(crate) fn created(created: &proto::Created, database_id: &[u8], expected_feed_key: &[u8]) -> Result<(), Status> {
     if created.database_id.as_ref() != database_id {
@@ -82,30 +81,6 @@ pub(crate) fn exact_custody_seal(sealed: &proto::SealEvidence, at: u64) -> Resul
         return Err(internal("adapter receipt seal is not an exact seal of its cut"));
     }
     Ok(writer)
-}
-
-pub(crate) fn exact_writer_seal(sealed: &proto::SealEvidence) -> Result<WriterSeal, Status> {
-    let (writer, verified) = verified_exact_seal(sealed)?;
-    if !verified.committed() {
-        return Err(internal("adapter fork seal does not certify a committed batch"));
-    }
-    Ok(writer)
-}
-
-fn verified_exact_seal(sealed: &proto::SealEvidence) -> Result<(WriterSeal, VerifiedSeal), Status> {
-    seal_kind(Some(sealed), proto::SealKind::Exact)?;
-    let invalid = || internal("adapter receipt seal is not an exact seal of its cut");
-    let (genesis, seal) = seal_evidence::decode(sealed, None).map_err(|_| invalid())?;
-    let seal = seal.ok_or_else(invalid)?;
-    let verified = VerifiedSeal::verify(&genesis, &seal).map_err(|_| invalid())?;
-    Ok((WriterSeal { genesis, seal: Some(seal) }, verified))
-}
-
-pub(crate) fn reserved_uuid(bytes: &[u8]) -> Result<Db, Status> {
-    let id = uuid::Uuid::from_slice(bytes)
-        .map_err(|_| invalid_request_status("adapter database id must be 16 bytes"))?;
-    require(!id.is_nil(), "adapter provisioning requires nonzero UUIDs")?;
-    Ok(Db(id))
 }
 
 pub(crate) fn forked(
@@ -298,7 +273,7 @@ fn cold_restore_marker(
 #[cfg(test)]
 mod restore_tests {
     use super::*;
-    use crate::cell::decode::{DecodedRestore, LifecycleDecodeError};
+    use crate::protocol::decode::cell::{DecodedRestore, LifecycleDecodeError};
 
     fn restore_genesis(signer: &logkeeper_contract::Signer, database: [u8; 16]) -> logkeeper_contract::SegmentGenesis {
         use crate::protocol::seal_evidence::tests::{genesis, seal};
@@ -472,8 +447,9 @@ mod restore_tests {
 
 #[cfg(test)]
 mod seal_terminal_tests {
+    use rtdb_history::writer_evidence::VerifiedSeal;
     use super::*;
-    use crate::cell::decode::{DecodedFork, DecodedSealTerminal, LifecycleDecodeError};
+    use crate::protocol::decode::cell::{DecodedFork, DecodedSealTerminal, LifecycleDecodeError};
 
     /// A fork order decoded by a composition that installs the placed cut verifier.
     pub(super) fn decoded_fork(request: &proto::ForkRequest) -> Result<DecodedFork, tonic::Status> {
@@ -835,7 +811,7 @@ mod suspension_tests {
 
     #[test]
     fn suspension_decoders_admit_a_scope_and_retry_key_and_bind_resume_to_the_same_database() {
-        use crate::cell::decode::{DecodedReadSuspension, DecodedResume, DecodedSuspend};
+        use crate::protocol::decode::cell::{DecodedReadSuspension, DecodedResume, DecodedSuspend};
 
         assert!(DecodedSuspend::try_from(&proto::SuspendRequest { scope: Some(scope(4)), retry_key: vec![9; 16].into() }).is_ok());
         assert!(DecodedSuspend::try_from(&proto::SuspendRequest { scope: None, retry_key: vec![9; 16].into() }).is_err());

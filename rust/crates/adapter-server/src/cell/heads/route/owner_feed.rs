@@ -19,12 +19,13 @@ use rtdb_typed::{
 use rtdb_value::{coord::Version, timestamp::Timestamp};
 
 use crate::{
-    data::{adapter::principal_pin_name, decode::{DecodedOwnerScope, DecodedSealedChanges}},
+    data::adapter::principal_pin_name,
     protocol::{
         ChangeFeedPort, FeedPage, FeedRead, SealedChangeResponse, database::to_wire,
+        decode::data::{DecodedOwnerScope, DecodedSealedChanges},
         interests::{Admission, InterestId, InterestIndex, WatchedWitness},
         pages::{TypedChangesRead, cursor_expired, feed_pin_refusal, feed_pin_replaced},
-        verbs::WitnessAdvances,
+        change_feed::WitnessAdvances,
     },
 };
 
@@ -562,7 +563,7 @@ mod tests {
     #[tokio::test]
     async fn an_owner_scoped_interest_is_admitted_against_the_routed_key_only() {
         use proto::interest::Target;
-        use crate::protocol::verbs::owner_row_interest;
+        use crate::protocol::interests::owner_row_interest;
 
         let auth = authenticator().await;
         let owner_roots = roots(pool("owner"), &PoolSigner::new(1, &[6; 32]));

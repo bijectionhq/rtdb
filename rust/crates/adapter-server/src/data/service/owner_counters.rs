@@ -15,7 +15,7 @@ impl DataService {
         self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
         let (metadata, _, body) = request.into_parts();
-        let database = crate::data::decode::database(&body.database_id)?;
+        let database = crate::protocol::decode::data::database(&body.database_id)?;
         let due_through = body
             .due_through_micros
             .filter(|at| *at >= 0)

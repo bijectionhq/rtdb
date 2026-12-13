@@ -9,12 +9,16 @@ use std::sync::{
 use async_stream::try_stream;
 use futures::{poll, stream};
 use prost::Message;
+use rtdb_typed::submit as tx;
 use rtdb_value::coord::LogId;
 use rtdb_value::coord::WriterEpoch;
 use tokio::sync::Semaphore;
 
 use super::*;
-use crate::protocol::{interests::InterestIndex, status::RefusalVerbExt as _, verbs};
+use crate::protocol::{
+    change_feed::{self, CHANGE_FEED_BYTES}, interests::WatchedWitness, native,
+    verbs, watch::{watch_memory, watch_subscription_refusal},
+};
 
 const DATABASE: [u8; 16] = [17; 16];
 const BOUND: DatabaseId = DatabaseId(DATABASE);
@@ -1210,7 +1214,7 @@ impl FeedBackend {
 }
 
 #[async_trait::async_trait]
-impl verbs::ChangeFeedPort for FeedBackend {
+impl change_feed::ChangeFeedPort for FeedBackend {
     type Authority = Vec<u8>;
 
     fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic> { Arc::new(rtdb_effects::system::SystemEffects::new()) }
@@ -1283,7 +1287,7 @@ impl verbs::ChangeFeedPort for FeedBackend {
         Err(proto::refusal::Reason::InvalidReadWitness(proto::Empty {}))
     }
 
-    async fn page(&self, read: verbs::FeedRead<'_, Vec<u8>>) -> Outcome<verbs::FeedPage> {
+    async fn page(&self, read: change_feed::FeedRead<'_, Vec<u8>>) -> Outcome<change_feed::FeedPage> {
         let lapsed = read.interests.authorities_lapsed(|chain| async move {
             if self.revoked.lock().unwrap().contains(chain) {
                 Err(proto::refusal::Reason::Forbidden(proto::Empty {}))
@@ -1292,14 +1296,14 @@ impl verbs::ChangeFeedPort for FeedBackend {
             }
         }).await;
         if !lapsed.is_empty() {
-            return Ok(verbs::FeedPage::AuthorityLapsed(lapsed));
+            return Ok(change_feed::FeedPage::AuthorityLapsed(lapsed));
         }
         self.reads.lock().unwrap().push((read.after, read.interests.len()));
         if let Some(reason) = self.refused.clone() {
             return Err(reason);
         }
         if let Some((cap, at)) = self.restored {
-            return Ok(verbs::FeedPage::Read(
+            return Ok(change_feed::FeedPage::Read(
                 RowChangeResponse::Restored { cap, at, cap_time_micros: Some(5) }, Default::default(),
             ));
         }
@@ -1323,7 +1327,7 @@ impl verbs::ChangeFeedPort for FeedBackend {
         } else {
             vec![]
         };
-        Ok(verbs::FeedPage::Read(RowChangeResponse::Page(proto::RowChangePage {
+        Ok(change_feed::FeedPage::Read(RowChangeResponse::Page(proto::RowChangePage {
             edep_evidence: None,
             certificate: read.open.through.map(|_| proto::CutCertificate { version: head, ..Default::default() }),
             frame: None, frame_sealed: None, owner_complete_through: None,
@@ -1333,7 +1337,7 @@ impl verbs::ChangeFeedPort for FeedBackend {
         }), Default::default()))
     }
 
-    async fn advanced(&self, read: verbs::FeedRead<'_, Self::Authority>, _witnessed: Option<u64>) -> Outcome<()> {
+    async fn advanced(&self, read: change_feed::FeedRead<'_, Self::Authority>, _witnessed: Option<u64>) -> Outcome<()> {
         let mut head = self.head.subscribe();
         head.wait_for(|head| *head > read.after).await.map(|_| ()).map_err(|_| proto::refusal::Reason::Unavailable(proto::Empty {}))
     }
@@ -2078,7 +2082,7 @@ fn adapter_grouped_fallback_rejects_empty_and_duplicate_counter_cells() {
             )),
             on_false: vec![],
         });
-        data::submit(&request, 0).is_ok()
+        native::submit(&request, 0).is_ok()
     };
     assert!(valid(vec![add(b"same"), add(b"else")]));
     assert!(valid(vec![add(b"same"), proto::BoundedAdd {
@@ -2116,7 +2120,7 @@ fn adapter_grouped_fallback_rejects_empty_assertions() {
         )),
         on_false: vec![],
     });
-    assert!(matches!(data::submit(&request, 0), Err(status) if status.code() == tonic::Code::InvalidArgument));
+    assert!(matches!(native::submit(&request, 0), Err(status) if status.code() == tonic::Code::InvalidArgument));
 }
 
 fn append_envelope_guard() -> proto::Guard {
@@ -2140,18 +2144,18 @@ fn append_envelope_counts_group_members_and_both_mutation_arms() {
         condition: Some(Condition::Guards(proto::AssertionGroup { guards: vec![append_envelope_guard()] })),
         on_false: vec![append_envelope_put()],
     });
-    assert!(data::submit(&request, 0).unwrap().append_bytes.is_some());
+    assert!(native::submit(&request, 0).unwrap().append_bytes.is_some());
 
     request.guards.push(append_envelope_guard());
-    assert!(data::submit(&request, 0).unwrap().append_bytes.is_none());
+    assert!(native::submit(&request, 0).unwrap().append_bytes.is_none());
     request.guards.pop();
     request.mutations.push(append_envelope_put());
-    assert!(data::submit(&request, 0).unwrap().append_bytes.is_none());
+    assert!(native::submit(&request, 0).unwrap().append_bytes.is_none());
     request.mutations.pop();
     let add = proto::BoundedAdd { table: Some(items()), overflow: proto::Overflow::Refuse.into(), ..Default::default() };
     request.alternative.as_mut().unwrap().condition =
         Some(Condition::Adds(proto::BoundedAddGroup { adds: vec![add] }));
-    assert!(data::submit(&request, 0).unwrap().append_bytes.is_none());
+    assert!(native::submit(&request, 0).unwrap().append_bytes.is_none());
 }
 
 #[test]
@@ -2179,15 +2183,15 @@ fn append_envelope_bounds_wide_predicate_guards_across_both_arms() {
         condition: Some(proto::alternative::Condition::Guards(proto::AssertionGroup { guards: vec![wide] })),
         on_false: Vec::new(),
     });
-    assert!(data::submit(&request, request.encoded_len()).unwrap().append_bytes.is_none());
+    assert!(native::submit(&request, request.encoded_len()).unwrap().append_bytes.is_none());
 }
 
 #[test]
 fn submit_answer_recipes_use_the_read_envelope_at_the_sealed_boundary() {
     use rtdb_index::read_token::{AnswerReadToken, AnswerRecipeToken, READ_ENVELOPE_BYTES, TokenPayload, TokenSealer};
 
-    crate::data::decode::require_read_request_budget(READ_ENVELOPE_BYTES).unwrap();
-    assert!(crate::data::decode::require_read_request_budget(READ_ENVELOPE_BYTES + 1).is_err());
+    crate::protocol::decode::data::require_read_request_budget(READ_ENVELOPE_BYTES).unwrap();
+    assert!(crate::protocol::decode::data::require_read_request_budget(READ_ENVELOPE_BYTES + 1).is_err());
     let sealer = TokenSealer::new([2; 16]);
     let key = [7; 32];
     let sealed = sealer.seal::<AnswerReadToken>(0, &key, &[0; AnswerReadToken::MAX_BYTES]).unwrap().into_bytes();
@@ -2211,15 +2215,15 @@ fn submit_answer_recipes_use_the_read_envelope_at_the_sealed_boundary() {
         })),
         on_false: Vec::new(),
     });
-    assert!(data::submit(&request, request.encoded_len()).unwrap().append_bytes.is_none());
+    assert!(native::submit(&request, request.encoded_len()).unwrap().append_bytes.is_none());
 }
 
 #[test]
 fn append_envelope_caps_flight_bytes() {
     let request = submit(52);
     let limit = APPEND_ENVELOPE.max_bytes as usize;
-    assert!(data::submit(&request, limit).unwrap().append_bytes.is_some());
-    assert!(data::submit(&request, limit + 1).unwrap().append_bytes.is_none());
+    assert!(native::submit(&request, limit).unwrap().append_bytes.is_some());
+    assert!(native::submit(&request, limit + 1).unwrap().append_bytes.is_none());
 }
 
 /// A submission whose typed rows carry `body` bytes each, one row per entry of `bodies`, in table `app.items`.
@@ -2307,7 +2311,7 @@ fn a_conditionless_false_arm_is_staged_with_the_same_row_charges() {
         on_false: vec![app_items_put(0)],
     });
     let bytes = request.encoded_len();
-    assert!(data::submit(&request, bytes).is_err());
+    assert!(native::submit(&request, bytes).is_err());
     assert!(lower_publication_part(&request, bytes).is_ok());
 
     request.alternative.as_mut().unwrap().on_false.push(app_items_put(0));
@@ -2326,7 +2330,7 @@ fn append_envelope_charges_a_put_with_its_row_against_the_per_operation_limit() 
     let mut request = submit_with_rows(&[limit]);
     request.mutations = vec![app_items_put(0)];
     assert!(request.encoded_len() < APPEND_ENVELOPE.max_bytes as usize);
-    assert!(data::submit(&request, request.encoded_len()).unwrap().append_bytes.is_some(), "the put's own message is small");
+    assert!(native::submit(&request, request.encoded_len()).unwrap().append_bytes.is_some(), "the put's own message is small");
     assert!(matches!(
         lower_data_submit(&binding, &request, request.encoded_len()),
         Err(DataSubmitError::EnvelopeExceeded)
@@ -2632,9 +2636,9 @@ fn parked(byte: u8) -> proto::HeadEvidence {
 #[test]
 fn a_heads_read_names_each_database_once_and_is_answered_in_its_order() {
     let request = |queries: Vec<proto::HeadQuery>| proto::HeadsRequest { databases: queries, writer_epoch: None };
-    assert!(crate::cell::decode::DecodedHeadsRequest::try_from(&request(vec![head_query(1), head_query(2)])).is_ok());
-    assert!(crate::cell::decode::DecodedHeadsRequest::try_from(&request(vec![head_query(1), head_query(1)])).is_err(), "a database named twice");
-    assert!(crate::cell::decode::DecodedHeadsRequest::try_from(&request((0..=directory::MAX_HEADS).map(|_| head_query(1)).collect())).is_err(), "past the most one read names");
+    assert!(crate::protocol::decode::cell::DecodedHeadsRequest::try_from(&request(vec![head_query(1), head_query(2)])).is_ok());
+    assert!(crate::protocol::decode::cell::DecodedHeadsRequest::try_from(&request(vec![head_query(1), head_query(1)])).is_err(), "a database named twice");
+    assert!(crate::protocol::decode::cell::DecodedHeadsRequest::try_from(&request((0..=fields::MAX_HEADS).map(|_| head_query(1)).collect())).is_err(), "past the most one read names");
     let asked = request(vec![head_query(1), head_query(2)]);
     assert!(directory::head_evidence(&asked, &[parked(1), parked(2)], &rtdb_history::frame_facts::AlignedFacts).is_ok());
     assert!(directory::head_evidence(&asked, &[parked(2), parked(1)], &rtdb_history::frame_facts::AlignedFacts).is_err(), "out of order");
@@ -3138,7 +3142,7 @@ fn subscribe_command(id: u64, byte: u8) -> proto::WatchSessionRequest {
 async fn watch_session_admits_the_largest_emitted_database_resume_cursor_with_credentials() {
     use proto::{watch_session_reply::Outcome as Reply, watch_session_request::Command};
 
-    let bound = verbs::watch_resume_bytes();
+    let bound = watch_resume_bytes();
     assert!(bound > 64 << 10);
     let mut command = subscribe_command(u64::MAX, 21);
     let Some(Command::Subscribe(request)) = command.command.as_mut() else { panic!("subscribe command") };
@@ -3922,4 +3926,117 @@ async fn a_raise_answers_where_it_went_and_refuses_an_answer_above_its_ask_or_of
     assert!(matches!(refused.outcome, Some(Outcome::Refusal(_))), "another database is refused before the raise");
     assert!(DecodedRaiseFloor::try_from(&proto::RaiseFloorRequest::default()).is_err(),
         "a malformed database id is an invalid request");
+}
+
+#[tokio::test]
+async fn stale_keyed_order_is_indeterminate_in_hosted_submit_and_status() {
+    use crate::protocol::{SubmitAnswer, WriterBinding, native::{DecodedSubmit, receipt_submit}, verbs::SubmitSession};
+    use rtdb_typed::submit::{AdapterReceipt, Evidence, Refusal as TypedRefusal, WindowSide};
+    use rtdb_value::{coord::{Cut as Basis, DatabaseId, LogId, WriterEpoch}, error::Anomaly, timestamp::Timestamp};
+    use crate::protocol::{
+        decode_status_refusal, status_from_anomaly,
+        proto::{Empty, refusal::{self, Effect, Reason}},
+        status::{indeterminate_submit, reason_for_anomaly},
+    };
+
+    let database = DatabaseId([4; 16]);
+    let writer = WriterBinding { database, db_log: LogId::of(database), epoch: WriterEpoch(1) };
+    let mut session = SubmitSession::new(Ok(writer));
+    let request = proto::SubmitRequest {
+        database_id: Bytes::copy_from_slice(&database.0), retry_key: Bytes::from_static(&[9; 16]), ..Default::default()
+    };
+    let receipt = |evidence| AdapterReceipt {
+        basis: Basis::new(database.0, 8), system_time: Timestamp(40), adapter: Some(evidence),
+        reservation_guard: None, extension: None,
+    };
+    let stale = rtdb_tx::transact::reservation_order_refusal(
+        rtdb_tx::transact::reservation_restored(database.0, 12, 8, Some(40)),
+    );
+    let undone = reason_for_anomaly(&stale);
+    assert!(matches!(&undone, Reason::Undone(details) if details.cap.as_ref().is_some_and(|cut| cut.position == 8)));
+    let answers = [
+        (Ok(indeterminate_submit(&stale)), undone.clone(), Effect::MayHaveApplied),
+        (receipt_submit(database, &receipt(Evidence::Unrecorded(TypedRefusal::IncarnationChanged))),
+            Reason::IncarnationChanged(Empty {}), Effect::MayHaveApplied),
+        (receipt_submit(database, &receipt(Evidence::Refused(TypedRefusal::OutsideWindow(WindowSide::Late)))),
+            Reason::OutsideWindow(refusal::OutsideWindow { side: refusal::outside_window::Side::Late.into() }),
+            Effect::NotApplied),
+    ];
+    for (outcome, reason, effect) in answers {
+        let decoded = DecodedSubmit::decode(&request, 128).unwrap();
+        let answer = session.submit(decoded, |_, _| std::future::ready(SubmitAnswer { outcome, work: None })).await.unwrap();
+        let Some(proto::submit_reply::Outcome::Refusal(refusal)) = answer.reply.outcome else { panic!("expected a refusal") };
+        assert_eq!(refusal.effect(), effect);
+        assert_eq!(refusal.recorded_cut.is_some(), effect == Effect::NotApplied);
+        assert_eq!(refusal.reason, Some(reason));
+    }
+
+    let status = status_from_anomaly(stale, RefusalEffect::NotApplied);
+    for converted in [status.clone(), status_after_handoff(Verb::Publish, status)] {
+        let refusal = decode_status_refusal(&converted).unwrap();
+        assert_eq!(refusal.effect(), Effect::MayHaveApplied);
+        assert_eq!(refusal.reason, Some(undone.clone()));
+    }
+    let cut_read = Anomaly::cut_undone(database.0, 12, 8, Some(40));
+    let status = status_from_anomaly(cut_read, RefusalEffect::NotApplied);
+    assert_eq!(decode_status_refusal(&status).unwrap(), proto::Refusal::new(undone, RefusalEffect::NotApplied));
+}
+
+#[test]
+fn arm_observations_round_trip_on_both_wire_arms() {
+    let database = DatabaseId([6; 16]);
+    let log = LogId::of(database);
+    let observed = |byte| tx::Guard::Witnessed { sealed: vec![byte; 32] };
+    let request = tx::Submit {
+        database_id: log.bytes(), retry_key: vec![7; 16], guards: vec![observed(1)], within: None,
+        ops: vec![tx::Mutation::Observe(observed(2))],
+        alternative: Some(tx::Alternative {
+            condition: tx::Condition::Guards(tx::AssertionGroup::new(vec![observed(3)]).unwrap()),
+            on_false: vec![tx::Mutation::Observe(observed(4))],
+        }),
+    };
+    let wire = typed_wire::submit_to_wire(&request, database, "ledger-data", None, proto::SealKind::Exact, None).unwrap();
+    let lower = DecodedSubmit::decode(&wire, wire.encoded_len()).unwrap().order.unwrap().transaction.unwrap();
+    assert_eq!(lower.bind(log), request);
+    assert!(super::data_features().iter().any(|name| name == "typed.arm-observations"));
+}
+
+#[test]
+fn tenure_fence_submit_carries_claims_and_returns_committed_noop_values() {
+    use rtdb_tx::transact::FencePremises;
+    use crate::protocol::receipt_submit;
+    use rtdb_typed::fence::{FenceClaim, FenceId, FenceIncarnation, FenceKey, FenceLineage, FenceNamespace, FenceState, FenceValue, FenceWrite};
+    use rtdb_value::{coord::{Cut, LogCut, Version}, timestamp::Timestamp};
+
+    let database = DatabaseId([6; 16]);
+    let log = LogId::of(database);
+    let lineage = FenceLineage::first(DatabaseId([7; 16]));
+    let key = FenceKey { lineage, slot: 2 };
+    let id = FenceId { namespace: FenceNamespace([5; 32]), key };
+    let operation = FenceWrite::Raise { key, value: FenceValue::at(9).unwrap(), issued_under: None };
+    let submit = tx::Submit {
+        database_id: log.bytes(), retry_key: vec![7; 16], guards: vec![],
+        ops: vec![tx::Mutation::Fence(operation)], alternative: None, within: None,
+    };
+    let wire = typed_wire::submit_to_wire(&submit, database, "ledger-data", None, proto::SealKind::Exact, None).unwrap();
+    let claim = FenceClaim { fence: id, value: std::num::NonZeroU64::MIN };
+    let incarnation = FenceIncarnation { database, marker: Version(2) };
+    let wire = typed_wire::fences::submit_premises(wire, &[claim], Some(incarnation));
+    let mut lowered = DecodedSubmit::decode(&wire, wire.encoded_len()).unwrap().order.unwrap().transaction.unwrap();
+    assert_eq!(std::mem::take(&mut lowered.fences), FencePremises { claims: vec![claim], expected_incarnation: Some(incarnation) });
+    assert_eq!(lowered.bind(log).ops, submit.ops);
+
+    let cut = Cut::new(database.0, 12);
+    let time = Timestamp(1_000);
+    let head = tx::Head { cut: LogCut { log, through: cut.version() }, time: Some(time) };
+    let fence = FenceState { fence: id, value: FenceValue::at(9).unwrap(), raised_at: Version(8) };
+    let receipt = tx::AdapterReceipt {
+        basis: cut, system_time: time, reservation_guard: None, extension: None,
+        adapter: Some(tx::Evidence::Validated { head, branch: tx::Branch::Primary, fences: Some(vec![fence]) }),
+    };
+    let Ok(SubmitResult::FenceNoop(answer)) = receipt_submit(database, &receipt) else { panic!("fence no-op") };
+    assert_eq!(answer.cut.as_ref().unwrap().position, 12);
+    assert_eq!(typed_wire::fences::state(&answer.fences[0]).unwrap(), fence);
+    assert!(super::data::applied(&answer, &database.0).is_err());
+    assert!(super::data::fence_noop(&answer, &database.0).is_ok());
 }

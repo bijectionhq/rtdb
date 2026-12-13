@@ -2,7 +2,7 @@
 //! chose and the authority it was admitted under, indexed by table and then by place, place family and every-place, so
 //! a touched row finds the interests that read it without visiting the others.
 //!
-//! The index is a passive value. A live feed ([`super::verbs::change_feed`]) amends it one registration or renewal at a
+//! The index is a passive value. A live change feed amends it one registration or renewal at a
 //! time, charges interests and their shared authorities to feed memory; a sealed read builds one
 //! for its request alone, every interest under the request's authority.
 
@@ -29,7 +29,7 @@ use rtdb_typed::model::TableName;
 use rtdb_value::labels::ReaderScope;
 use tonic::Status;
 
-use crate::protocol::proto;
+use crate::protocol::{Outcome, proto};
 use rtdb_adapter_api::typed as typed_wire;
 
 /// The id a client gives an interest, distinct among its feed's live interests.
@@ -169,7 +169,7 @@ pub(crate) struct SealedInterests {
 
 impl SealedInterests {
     pub(crate) fn decode(interests: &[proto::Interest]) -> Result<Self, Status> {
-        use super::verbs::fields::{interest, require, require_limit};
+        use super::fields::{interest, require, require_limit};
         const MAX: usize = 64;
         require_limit(
             !interests.is_empty() && interests.len() <= MAX, proto::refusal::LimitKind::BatchSize, MAX as u64,
@@ -533,6 +533,13 @@ impl<A> InterestIndex<A> {
         })
     }
 
+}
+
+pub(crate) fn owner_row_interest(target: Option<&proto::interest::Target>) -> Outcome<()> {
+    match target {
+        Some(proto::interest::Target::Selection(_) | proto::interest::Target::LatestRows(_)) => Ok(()),
+        _ => Err(proto::refusal::Reason::InvalidRequest(proto::Empty {})),
+    }
 }
 
 #[cfg(test)]

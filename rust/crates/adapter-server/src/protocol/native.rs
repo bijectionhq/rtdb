@@ -10,14 +10,39 @@ use std::collections::BTreeMap;
 
 use bytes::Bytes;
 use prost::Message;
-use rtdb_typed::{model::TableName, reservation::{Ticket, Turn}, submit as tx};
+use rtdb_typed::{model::TableName, reservation::{Ticket, Turn}, submit::{self as tx, HistoryWindow}};
 use rtdb_value::{id::TableRef, timestamp::Timestamp};
 use tonic::Status;
 
 use crate::protocol::{
     Outcome, RefusalEffect, SubmitResult, Verb, WriterBinding, proto,
+    decode::data as decode, fields::retry_key,
     status::{RefusalVerbExt as _, effect_for},
 };
+
+pub(crate) struct SubmitFrame {
+    pub(crate) database: DatabaseId,
+    pub(crate) basis: Option<SpeculativeGeneration>,
+    pub(crate) within: Option<HistoryWindow>,
+    pub(crate) append_bytes: Option<usize>,
+}
+
+/// Admit the frame and distinguish wire errors from the typed envelope refusal.
+pub(crate) fn submit(request: &proto::SubmitRequest, wire_bytes: usize) -> Result<SubmitFrame, Status> {
+    let database = decode::database(&request.database_id)?;
+    retry_key(&request.retry_key)?;
+    let basis = request.basis_generation.as_ref().map(rtdb_adapter_api::typed::speculative_generation).transpose()?;
+    let within = request.within.as_ref().map(|window| {
+        HistoryWindow::from_bounds(window.not_before_micros.map(Timestamp), window.before_micros.map(Timestamp))
+            .map_err(|_| invalid_request_status("adapter history window requires not_before_micros < before_micros"))
+    }).transpose()?.flatten();
+    let append_bytes = match append::framing(request, wire_bytes, AppendMode::Submission) {
+        Ok(usage) => Some(usage.bytes),
+        Err(AppendEnvelopeError::EnvelopeExceeded) => None,
+        Err(AppendEnvelopeError::Malformed(status)) => return Err(status),
+    };
+    Ok(SubmitFrame { database, basis, within, append_bytes })
+}
 
 #[derive(Debug)]
 pub enum DataSubmitError {
@@ -349,7 +374,7 @@ pub fn lower_data_submit(
     request: &proto::SubmitRequest,
     wire_bytes: usize,
 ) -> Result<tx::Submit, DataSubmitError> {
-    let frame = crate::protocol::verbs::data::submit(request, wire_bytes)?;
+    let frame = submit(request, wire_bytes)?;
     let append_bytes = frame.append_bytes.ok_or(DataSubmitError::EnvelopeExceeded)?;
     if frame.database != writer.database {
         return Err(invalid_request_status("adapter submission names another database").into());
@@ -409,7 +434,7 @@ pub(crate) struct SubmitOrder {
 
 impl DecodedSubmit {
     pub(crate) fn decode(request: &proto::SubmitRequest, wire_bytes: usize) -> Result<Self, Status> {
-        let frame = crate::protocol::verbs::data::submit(request, wire_bytes)?;
+        let frame = submit(request, wire_bytes)?;
         let seal = request.seal_evidence();
         let custody_edep = request.custody_edep;
         let order = frame.append_bytes.map(|append_bytes| SubmitOrder {
@@ -873,63 +898,6 @@ mod tests {
         );
     }
 
-
-    #[test]
-    fn arm_observations_round_trip_on_both_wire_arms() {
-        let database = DatabaseId([6; 16]);
-        let log = LogId::of(database);
-        let observed = |byte| tx::Guard::Witnessed { sealed: vec![byte; 32] };
-        let request = tx::Submit {
-            database_id: log.bytes(), retry_key: vec![7; 16], guards: vec![observed(1)], within: None,
-            ops: vec![tx::Mutation::Observe(observed(2))],
-            alternative: Some(tx::Alternative {
-                condition: tx::Condition::Guards(tx::AssertionGroup::new(vec![observed(3)]).unwrap()),
-                on_false: vec![tx::Mutation::Observe(observed(4))],
-            }),
-        };
-        let wire = typed_wire::submit_to_wire(&request, database, "ledger-data", None, proto::SealKind::Exact, None).unwrap();
-        let lower = DecodedSubmit::decode(&wire, wire.encoded_len()).unwrap().order.unwrap().transaction.unwrap();
-        assert_eq!(lower.bind(log), request);
-        assert!(super::super::verbs::data_features().iter().any(|name| name == "typed.arm-observations"));
-    }
-
-    #[test]
-    fn tenure_fence_submit_carries_claims_and_returns_committed_noop_values() {
-        use rtdb_typed::fence::{FenceClaim, FenceId, FenceIncarnation, FenceKey, FenceLineage, FenceNamespace, FenceState, FenceValue, FenceWrite};
-        use rtdb_value::coord::{Cut, LogCut, Version};
-
-        let database = DatabaseId([6; 16]);
-        let log = LogId::of(database);
-        let lineage = FenceLineage::first(DatabaseId([7; 16]));
-        let key = FenceKey { lineage, slot: 2 };
-        let id = FenceId { namespace: FenceNamespace([5; 32]), key };
-        let operation = FenceWrite::Raise { key, value: FenceValue::at(9).unwrap(), issued_under: None };
-        let submit = tx::Submit {
-            database_id: log.bytes(), retry_key: vec![7; 16], guards: vec![],
-            ops: vec![tx::Mutation::Fence(operation)], alternative: None, within: None,
-        };
-        let wire = typed_wire::submit_to_wire(&submit, database, "ledger-data", None, proto::SealKind::Exact, None).unwrap();
-        let claim = FenceClaim { fence: id, value: std::num::NonZeroU64::MIN };
-        let incarnation = FenceIncarnation { database, marker: Version(2) };
-        let wire = typed_wire::fences::submit_premises(wire, &[claim], Some(incarnation));
-        let mut lowered = DecodedSubmit::decode(&wire, wire.encoded_len()).unwrap().order.unwrap().transaction.unwrap();
-        assert_eq!(std::mem::take(&mut lowered.fences), FencePremises { claims: vec![claim], expected_incarnation: Some(incarnation) });
-        assert_eq!(lowered.bind(log).ops, submit.ops);
-
-        let cut = Cut::new(database.0, 12);
-        let time = Timestamp(1_000);
-        let head = tx::Head { cut: LogCut { log, through: cut.version() }, time: Some(time) };
-        let fence = FenceState { fence: id, value: FenceValue::at(9).unwrap(), raised_at: Version(8) };
-        let receipt = tx::AdapterReceipt {
-            basis: cut, system_time: time, reservation_guard: None, extension: None,
-            adapter: Some(tx::Evidence::Validated { head, branch: tx::Branch::Primary, fences: Some(vec![fence]) }),
-        };
-        let Ok(SubmitResult::FenceNoop(answer)) = receipt_submit(database, &receipt) else { panic!("fence no-op") };
-        assert_eq!(answer.cut.as_ref().unwrap().position, 12);
-        assert_eq!(typed_wire::fences::state(&answer.fences[0]).unwrap(), fence);
-        assert!(super::super::verbs::data::applied(&answer, &database.0).is_err());
-        assert!(super::super::verbs::data::fence_noop(&answer, &database.0).is_ok());
-    }
 
     #[test]
     fn r97_native_submit_refuses_a_short_unit_in_the_false_arm() {

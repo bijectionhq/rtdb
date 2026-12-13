@@ -11,7 +11,8 @@ use rtdb_typed::model::{Defined, TableName};
 use rtdb_value::coord::{Cut, TimedCut, Version};
 use rtdb_value::timestamp::Timestamp;
 
-use crate::data::{adapter::principal_pin_name, decode::SealedChangeRange};
+use crate::data::adapter::principal_pin_name;
+use crate::protocol::decode::data::SealedChangeRange;
 use crate::protocol::pages::{TypedChangeSource, TypedChangesRead, cursor_expired, feed_pin_refusal, feed_pin_replaced,
     frame_sealed_exactly, project_typed_changes, sealed_exactly};
 use crate::protocol::{RowChangeResponse, SealedChangeResponse, interests::InterestIndex};
@@ -175,8 +176,8 @@ impl BoundHeads {
     }
 
     async fn sealed_owner_changes(
-        &self, reader: &SealedChangesReader, request: crate::data::decode::SealedChangeRange, pool: &str,
-        scope: &ReaderScope, interests: &InterestIndex, owner: crate::data::decode::DecodedOwnerScope,
+        &self, reader: &SealedChangesReader, request: crate::protocol::decode::data::SealedChangeRange, pool: &str,
+        scope: &ReaderScope, interests: &InterestIndex, owner: crate::protocol::decode::data::DecodedOwnerScope,
     ) -> Reply<RowChangeResponse> {
         if self.writer_epoch.is_some() || !interests.tables().eq(std::iter::once(&owner.table)) {
             return Err(Reason::InvalidRequest(Empty {}));
@@ -227,7 +228,7 @@ impl BoundHeads {
 
 pub(super) async fn render_owner_page<A: Sync>(
     archive: &OwnerArchive, certificate: ArchiveOwnerCut, database: DatabaseId,
-    owner: &crate::data::decode::DecodedOwnerScope, read: TypedChangesRead<'_, A>,
+    owner: &crate::protocol::decode::data::DecodedOwnerScope, read: TypedChangesRead<'_, A>,
     live: Option<(&rtdb_cell::head_access::LiveOwner, &CapturedHead)>,
 ) -> Reply<RowChangeResponse> {
     let ArchiveOwnerCut { certificate, owner: verified } = certificate;

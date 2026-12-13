@@ -1,7 +1,7 @@
 mod hosted;
 
 use hosted::LifecycleApi;
-use super::decode::{DecodedAttach, DecodedCreate, DecodedDrop, DecodedFork, DecodedReadSuspension, DecodedRestore, DecodedResume, DecodedSealTerminal, DecodedSuspend};
+use crate::protocol::decode::cell::{DecodedAttach, DecodedCreate, DecodedDrop, DecodedFork, DecodedReadSuspension, DecodedRestore, DecodedResume, DecodedSealTerminal, DecodedSuspend};
 
 use std::sync::Arc;
 
@@ -12,38 +12,11 @@ use rtdb_cell::records::Pool;
 use rtdb_effects::WallClock;
 use rtdb_wire::admin::v1 as admin;
 use rtdb_trust::{access::AccessVerb, trust_roots::AdmittedCapability};
-use rtdb_value::error::{Anomaly, AnomalyCategory, BusyKind, Kind, Result};
+use rtdb_value::error::{Anomaly, BusyKind, Kind, Result};
 
 use crate::protocol::proto::refusal::Reason;
 use crate::protocol::proto::{self, Empty};
-use crate::protocol::{Outcome as Reply, SuspensionRead, anomaly_refusal};
-
-/// The typed selector a wire selector carries, refusing an absent kind and a place named twice.
-pub(crate) fn selector(selector: Option<&proto::Selector>) -> std::result::Result<rtdb_value::place::Selector, &'static str> {
-    use proto::selector::Kind;
-    use rtdb_value::place::{MAX_SELECTOR_PLACES, Selector};
-
-    match selector.and_then(|selector| selector.kind.as_ref()) {
-        Some(Kind::Places(places)) => {
-            if places.places.len() > MAX_SELECTOR_PLACES {
-                return Err("A selector names between one and 64 places");
-            }
-            let set: std::collections::BTreeSet<Vec<u8>> = places.places.iter().map(|place| place.to_vec()).collect();
-            if set.len() != places.places.len() {
-                return Err("A selector names each place once");
-            }
-            let selector = Selector::Places(set);
-            selector.check()?;
-            Ok(selector)
-        }
-        Some(Kind::Family(family)) => {
-            let selector = Selector::Family(family.to_vec());
-            selector.check()?;
-            Ok(selector)
-        }
-        None => Err("A selector requires its places or family"),
-    }
-}
+use crate::protocol::{Outcome as Reply, SuspensionRead, lifecycle::{refusal, unavailable}};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Verb {
@@ -353,23 +326,6 @@ fn admin_refusal(reason: &Reason) -> Anomaly {
         Reason::ErasureFenced(_) => busy(BusyKind::ErasureFenced),
         _ => Anomaly::from_code(crate::errors::ADMIN_UNAVAILABLE, "The pool did not decide the request; retry"),
     }
-}
-
-/// The adapter refusal for an anomaly a lifecycle request raised, chosen by its kind.
-pub fn refusal(error: &Anomaly) -> Reason {
-    if let Some(reason) = anomaly_refusal(error) {
-        return reason;
-    }
-    match error.category() {
-        AnomalyCategory::Forbidden => Reason::Forbidden(Empty {}),
-        AnomalyCategory::Incorrect => Reason::InvalidRequest(Empty {}),
-        AnomalyCategory::NotFound => crate::protocol::gone(proto::refusal::GoneCause::Unspecified),
-        _ => unavailable(),
-    }
-}
-
-pub fn unavailable() -> Reason {
-    Reason::Unavailable(Empty {})
 }
 
 #[cfg(test)]

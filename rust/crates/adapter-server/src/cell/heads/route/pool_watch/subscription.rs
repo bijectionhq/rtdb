@@ -1,7 +1,7 @@
 use std::collections::VecDeque;
 
 use prost::Message;
-use crate::cell::decode::DecodedWatchPosition;
+use crate::protocol::decode::cell::DecodedWatchPosition;
 use crate::protocol::{Outcome, Subscription, watch_bytes_refusal, watch_subscription_refusal};
 use rtdb_cell::pool_feed::{ADVANCE_WAIT, FeedPosition};
 use rtdb_log::feed_key::MAX_FEED_KEY;
@@ -20,7 +20,7 @@ struct Resume {
 
 impl Resume {
     fn encode_for_session(&self) -> Outcome<Bytes> {
-        if self.encoded_len() > crate::protocol::verbs::watch_resume_bytes() {
+        if self.encoded_len() > crate::protocol::watch::watch_resume_bytes() {
             return Err(watch_bytes_refusal());
         }
         Ok(self.encode_to_vec().into())
@@ -338,7 +338,7 @@ mod tests {
 
     #[test]
     fn a_subscription_only_emits_resume_tokens_that_fit_its_next_request() {
-        let bound = crate::protocol::verbs::watch_resume_bytes();
+        let bound = crate::protocol::watch::watch_resume_bytes();
         let mut resume = Resume {
             position: Some(proto::PoolWatchPosition {
                 feed_position: Bytes::from(vec![1; bound - 32]), ..Default::default()

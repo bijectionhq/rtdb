@@ -13,7 +13,7 @@ impl DataService {
         let bytes = body.encoded_len();
         require_read_request_budget(bytes)?;
         let _charged = charge(admitted.memory(), bytes, 2)?;
-        let database = crate::data::decode::database(&body.database_id)?;
+        let database = crate::protocol::decode::data::database(&body.database_id)?;
         let id = rtdb_typed::submit::reaction::reaction_id(&body.id)
             .ok_or_else(|| rtdb_adapter_api::status::invalid_request_status("The layout lookup requires a nonzero reaction UUID"))?;
         let (call, _held) = match self.at_writer(&admitted, &body.database, body.writer_epoch).await? {
@@ -52,7 +52,7 @@ impl DataService {
         let bytes = body.encoded_len();
         require_read_request_budget(bytes)?;
         let _charged = charge(admitted.memory(), bytes, 2)?;
-        let database = crate::data::decode::database(&body.database_id)?;
+        let database = crate::protocol::decode::data::database(&body.database_id)?;
         let firing = reaction_firing(&body)?;
         let (call, _held) = match self.at_writer(&admitted, &body.database, body.writer_epoch).await? {
             Placed::Here(call, held) => (call, held),

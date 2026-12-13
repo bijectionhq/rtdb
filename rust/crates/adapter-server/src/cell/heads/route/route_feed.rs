@@ -1,7 +1,7 @@
 //! Pool-scoped journal reads on any node of the cell, under Read on the whole cell.
 
 use prost::Message;
-use crate::cell::decode::{DecodedRouteChanges, DecodedRouteSnapshot};
+use crate::protocol::decode::cell::{DecodedRouteChanges, DecodedRouteSnapshot};
 use rtdb_cell::records::{RouteChange, RouteChanges, RouteEntry, RouteEvent, RoutePosition, RouteRecord};
 
 use super::*;

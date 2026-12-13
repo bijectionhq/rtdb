@@ -3,7 +3,7 @@
 use rtdb_adapter_api::evidence::edep;
 use super::*;
 use rtdb_adapter_api::typed::changes::keyed::KeyedRows;
-use crate::protocol::{interests::WatchedWitness, verbs::changes_read_refusal};
+use crate::protocol::{interests::WatchedWitness, change_feed::changes_read_refusal};
 use rtdb_typed::{
     changes::{KeySelector, WriterChangeCursor, lanes::Lane},
     read::ReadReport,
@@ -372,7 +372,7 @@ impl ChangeFeedPort for FeedPort {
             sealed, recipe, &head, &admission.scope, charge,
         ).await.map_err(|error| {
             if error.code == rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED {
-                crate::protocol::verbs::change_feed_bytes_refusal()
+                crate::protocol::change_feed::change_feed_bytes_refusal()
             } else {
                 refusal_of(&error)
             }
@@ -394,7 +394,7 @@ impl ChangeFeedPort for FeedPort {
             .await.map_err(|error| refusal_of(&error))?;
         let captured = interest.captured_bytes().map_err(|error| refusal_of(&error))?;
         charge.grow_to(charge.bytes().saturating_add(captured.saturating_mul(4)))
-            .map_err(|_| crate::protocol::verbs::change_feed_bytes_refusal())?;
+            .map_err(|_| crate::protocol::change_feed::change_feed_bytes_refusal())?;
         let head = attachment.adapter_witness_head().await.map_err(|error| refusal_of(&error))?;
         attachment.adapter_live_witness(&head, &interest.evidence, &admission.scope, now, report).await
             .map_err(|error| refusal_of(&error))?;

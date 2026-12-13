@@ -6,7 +6,7 @@ use logkeeper_contract::{
 };
 use prost::Message;
 
-use crate::{protocol::seal_evidence::decode, cell::{decode::PoolWatchSelection, row_due::RowDueStatement}};
+use crate::{cell::row_due::RowDueStatement, protocol::{decode::cell::PoolWatchSelection, seal_evidence::decode}};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_cell::pool_feed::{
     Continuity, FeedChange, FeedChangeKind, FeedHorizons, FeedPageEnd, FeedPollError, FeedPosition, HeadObservation,

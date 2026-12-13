@@ -14,7 +14,7 @@ use futures::StreamExt;
 use std::fmt::Debug;
 use std::sync::Arc;
 use std::time::Duration;
-use super::decode::{DecodedEraseStatus, DecodedRead};
+use crate::protocol::decode::data::{DecodedEraseStatus, DecodedRead};
 #[cfg(test)]
 use crate::protocol::{lower_data_submit, proto::SubmitRequest, dedicated_turn};
 #[cfg(test)]
@@ -30,7 +30,7 @@ use crate::protocol::{
     proto::{self, refusal::Reason},
     receipt_submit,
     interests::{Admission, InterestId, InterestIndex, KeyedInterest},
-    verbs::WitnessAdvances,
+    change_feed::WitnessAdvances,
 };
 use rtdb_database::{MinCut, ReplicaRead};
 use rtdb_value::coord::{DatabaseId, SpeculativeGeneration, Version, WriterEpoch};
@@ -1545,8 +1545,8 @@ mod tests {
             ReadRequest { queries: vec![count], ..read() }
         }
 
-        fn typed_changes() -> crate::data::decode::DecodedChangesOpen {
-            crate::data::decode::DecodedChangesOpen::try_from(&proto::ChangesOpen {
+        fn typed_changes() -> crate::protocol::decode::data::DecodedChangesOpen {
+            crate::protocol::decode::data::DecodedChangesOpen::try_from(&proto::ChangesOpen {
                 database_id: to_wire(TENANT), ..Default::default()
             }).unwrap()
         }
@@ -1747,7 +1747,7 @@ mod tests {
             let mut exhausted = rtdb_budget::memory::MemoryBudget::new(0).try_reserve(0).unwrap();
             assert_eq!(port.admit_held_witness(
                 interests.admission(1).unwrap(), &held_answer, Some(recipe), true, Arc::get_mut(&mut exhausted).unwrap(), &Default::default(),
-            ).await.err().unwrap(), crate::protocol::verbs::change_feed_bytes_refusal());
+            ).await.err().unwrap(), crate::protocol::change_feed::change_feed_bytes_refusal());
             let grant = typed::Mutation::Put {
                 table: registry,
                 row: typed::PutRow {
@@ -1759,7 +1759,7 @@ mod tests {
             };
             let (grant, _) = send(2, vec![grant], Vec::new()).await.unwrap();
             assert!(grant.basis.position() > before);
-            let open = crate::data::decode::DecodedChangesOpen::try_from(&proto::ChangesOpen {
+            let open = crate::protocol::decode::data::DecodedChangesOpen::try_from(&proto::ChangesOpen {
                 database_id: to_wire(DatabaseId(raw.database_id())), after: before,
                 event_pages: Some(proto::ChangePageOptions {
                     after: Some(proto::ChangeEventPosition { event_key: vec![7; 32].into(), interest: 8 }),

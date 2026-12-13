@@ -9,32 +9,38 @@
       }
     },
     {
-      "paths": ["rust/crates/adapter-server/src/data/decode.rs"],
+      "paths": ["rust/crates/adapter-server/src/protocol/decode/data.rs"],
       "require": {
         "pending dues size both envelopes with the maximum escaped fired key (R83)": "(?s)static PENDING_DUE_RESUME_BYTES: LazyLock<\\(usize, usize\\)> = LazyLock::new\\(\\|\\| \\{.*?row_key: vec!\\[0; MAX_ROW_DEADLINE_KEY_BYTES\\],.*?FiredKey::new\\(&row, 0, uuid::Uuid::nil\\(\\)\\).*?let overhead = rtdb_database::read_tokens::PENDING_DUES_TOKEN_OVERHEAD \\+ 1;\\s*\\(cursor\\.encoded_len\\(\\) \\+ overhead, watermark\\.encoded_len\\(\\) \\+ overhead\\)",
         "the pending dues request admits both encoder-sized resume fields (R83)": "(?s)let \\(cursor_bytes, watermark_bytes\\) = \\*PENDING_DUE_RESUME_BYTES;\\s*require\\(request\\.continuation\\.as_ref\\(\\)\\.is_none_or\\(\\|bytes\\| !bytes\\.is_empty\\(\\) && bytes\\.len\\(\\) <= cursor_bytes\\).*?require\\(request\\.watermark\\.as_ref\\(\\)\\.is_none_or\\(\\|bytes\\| !bytes\\.is_empty\\(\\) && bytes\\.len\\(\\) <= watermark_bytes\\)"
       }
     },
     {
-      "paths": ["rust/crates/adapter-server/src/cell/decode.rs"],
+      "paths": ["rust/crates/adapter-server/src/protocol/decode/cell.rs"],
       "require": {
         "route and deadline continuations include register key bytes and protobuf framing (R83)": "(?s)static ROUTE_SNAPSHOT_CURSOR_BYTES: LazyLock<usize> = LazyLock::new\\(\\|\\| \\{\\s*let name = \"x\"\\.repeat\\(MAX_CURSOR_FIELD_BYTES\\);\\s*proto::RouteSnapshotCursor.*?\\.encoded_len\\(\\).*?bytes\\.len\\(\\) <= \\*ROUTE_SNAPSHOT_CURSOR_BYTES.*?static ARMED_DEADLINES_CURSOR_BYTES: LazyLock<usize> = LazyLock::new\\(\\|\\| \\{\\s*let name = \"1\"\\.repeat\\(MAX_CURSOR_FIELD_BYTES\\);\\s*proto::ArmedDeadlinesCursor.*?\\.encoded_len\\(\\).*?static FIRED_DEADLINES_CURSOR_BYTES: LazyLock<usize>.*?after: \"x\"\\.repeat\\(MAX_CURSOR_FIELD_BYTES\\),.*?\\.encoded_len\\(\\).*?bytes\\.len\\(\\) <= \\*ARMED_DEADLINES_CURSOR_BYTES.*?bytes\\.len\\(\\) <= \\*FIRED_DEADLINES_CURSOR_BYTES"
       }
     },
     {
+      "paths": ["rust/crates/adapter-server/src/protocol/watch.rs"],
+      "require": {
+        "the database watch cursor ceiling includes the full frame and credentials (R83)": "(?s)capability_chain: Bytes::from_static\\(&\\[0; rtdb_auth::MAX_CAPABILITY_CHAIN_HEADER_BYTES\\]\\),.*?WATCH_FRAME_BYTES - \\(uint64::encoded_len\\(1, &u64::MAX\\) \\+ key_len\\(2\\) \\+ delimiter\\s*\\+ subscribe\\.encoded_len\\(\\) \\+ key_len\\(3\\) \\+ delimiter\\)"
+      }
+    },
+    {
       "paths": ["rust/crates/adapter-server/src/protocol/verbs.rs"],
       "require": {
-        "database watch admission derives its cursor ceiling from the full frame and credentials (R83)": "(?s)capability_chain: Bytes::from_static\\(&\\[0; rtdb_auth::MAX_CAPABILITY_CHAIN_HEADER_BYTES\\]\\),.*?WATCH_FRAME_BYTES - \\(uint64::encoded_len\\(1, &u64::MAX\\) \\+ key_len\\(2\\) \\+ delimiter\\s*\\+ subscribe\\.encoded_len\\(\\) \\+ key_len\\(3\\) \\+ delimiter\\).*?request\\.resume_cursor\\.len\\(\\) > watch_resume_bytes\\(\\)"
+        "database watch admission derives its cursor ceiling from the full frame and credentials (R83)": "request\\.resume_cursor\\.len\\(\\) > watch_resume_bytes\\(\\)"
       }
     },
     {
       "paths": ["rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription.rs"],
       "require": {
-        "a database watch emits only positions admitted by the same resume bound (R83)": "(?s)fn encode_for_session.*?if self\\.encoded_len\\(\\) > crate::protocol::verbs::watch_resume_bytes\\(\\) \\{\\s*return Err.*?Ok\\(self\\.encode_to_vec\\(\\)\\.into\\(\\)\\).*?last\\.resume_cursor = self\\.resume\\.encode_for_session\\(\\)\\?;"
+        "a database watch emits only positions admitted by the same resume bound (R83)": "(?s)fn encode_for_session.*?if self\\.encoded_len\\(\\) > crate::protocol::watch::watch_resume_bytes\\(\\) \\{\\s*return Err.*?Ok\\(self\\.encode_to_vec\\(\\)\\.into\\(\\)\\).*?last\\.resume_cursor = self\\.resume\\.encode_for_session\\(\\)\\?;"
       }
     },
     {
-      "paths": ["rust/crates/adapter-server/src/data/decode.rs"],
+      "paths": ["rust/crates/adapter-server/src/protocol/decode/data.rs"],
       "require": {
         "section cursors fit alongside a full query budget and only their recognized bytes receive credit (R83)": "(?s)let limit = READ_ENVELOPE_BYTES \\+ resume_budget;.*?require_read_request_budget\\(bytes\\.saturating_sub\\(resume_bytes\\)\\).*?let token_bytes = SectionCursorToken::MAX_SEALED_BYTES;.*?let valid_size = \\(1\\.\\.=SectionCursorToken::MAX_SEALED_BYTES\\)\\.contains\\(&cursor\\.token\\.len\\(\\)\\).*?valid_size\\.then\\(\\|\\| section_resume_wire_bytes\\(query, cursor\\)\\)"
       }
