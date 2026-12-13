@@ -6240,3 +6240,5 @@ Implementation only under owner items 31 and 33. The following commands and reca
 
 - Run `cargo test --locked -p rtdb-host --features shard --test sealed_changes live_owner_pages_share_one_selected_home_client_across_checked_archives`.
 - Qualify placed owner Changes across promotion, a moved route, and a terminal snapshot, with no placed registration on unary SealedChanges.
+
+- HR-3 serving routing. Run `cargo test --locked -p rtdb-shard --lib placement::serving` and the SQL sharded serving and bounded write-anchor regressions.

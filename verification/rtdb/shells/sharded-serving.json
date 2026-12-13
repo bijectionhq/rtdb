@@ -5,7 +5,7 @@
         "rust/crates/database/src/read_capture.rs"
       ],
       "require": {
-        "the captured head routes read places through the shard runtime": "rtdb_shard::Placement::new\\(self\\.0\\.meta\\.placed_decide\\(\\)\\)\\.read_shards\\(places\\)"
+        "the captured head routes read places through the shard runtime": "self\\.0\\.meta\\.placed_decide\\(\\)\\.read_shards\\(places\\)"
       }
     },
     {
@@ -54,10 +54,10 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/placement/serving.rs"
+        "rust/crates/fold-persisted/src/history/placed_decide.rs"
       ],
       "require": {
-        "an unbounded read touches home and every shard holding a range, a bounded read every owner of each place": "pub\\s+fn\\s+read_shards\\(&self,\\s*places:\\s*Option<&BTreeSet<Place>>\\)\\s*->\\s*BTreeSet<ShardId>\\s*\\{\\s*match\\s+places\\s*\\{\\s*None\\s*=>\\s*self\\.ranges\\.range_holders\\(\\),\\s*Some\\(places\\)\\s*if\\s+places\\.is_empty\\(\\)\\s*=>\\s*BTreeSet::from\\(\\[ShardId::HOME\\]\\),\\s*(?://[^\\n]*\\n\\s*)?Some\\(places\\)\\s*=>\\s*places\\.iter\\(\\)\\.flat_map\\(\\|&place\\|\\s*self\\.ranges\\.owner_shards\\(place\\)\\)\\.collect\\(\\),\\s*\\}"
+        "an unbounded read touches home and every shard holding a range, a bounded read every owner of each place": "fn\\s+read_shards\\(&self,\\s*places:\\s*Option<&BTreeSet<Place>>\\)\\s*->\\s*BTreeSet<ShardId>\\s*\\{\\s*match\\s+places\\s*\\{\\s*None\\s*=>\\s*self\\.range_holders\\(\\),\\s*Some\\(places\\)\\s*if\\s+places\\.is_empty\\(\\)\\s*=>\\s*BTreeSet::from\\(\\[ShardId::HOME\\]\\),\\s*(?://[^\\n]*\\n\\s*)?Some\\(places\\)\\s*=>\\s*places\\.iter\\(\\)\\.flat_map\\(\\|&place\\|\\s*self\\.owner_shards\\(place\\)\\)\\.collect\\(\\),\\s*\\}"
       }
     },
     {

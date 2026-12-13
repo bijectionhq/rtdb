@@ -198,7 +198,7 @@ impl CapturedHead {
 
     /// Owners that serve the requested places under this captured head.
     pub fn read_shards(&self, places: Option<&BTreeSet<Place>>) -> BTreeSet<ShardId> {
-        rtdb_shard::Placement::new(self.0.meta.placed_decide()).read_shards(places)
+        self.0.meta.placed_decide().read_shards(places)
     }
 
     pub fn placed_from(&self) -> Option<u64> {
@@ -301,7 +301,7 @@ pub struct ShardParts {
 impl ShardParts {
     /// The coordinate from which the installed shard runtime routes a write over this captured read.
     pub fn write_anchor(&self, places: Option<&BTreeSet<Place>>) -> Option<Place> {
-        rtdb_shard::Placement::new(self.placement.placed_decide()).anchor_write(places).map(|route| route.anchor)
+        self.placement.placed_decide().anchor_write(places)
     }
 }
 

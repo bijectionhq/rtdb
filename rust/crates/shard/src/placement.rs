@@ -5,5 +5,6 @@ pub(crate) mod cell_owner;
 pub(crate) mod custody;
 pub(crate) mod footprint;
 pub(crate) mod parts;
-pub(crate) mod serving;
+#[cfg(test)]
+mod serving;
 pub(crate) mod tiling;

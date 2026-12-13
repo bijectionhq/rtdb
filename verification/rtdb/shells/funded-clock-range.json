@@ -5,7 +5,7 @@
         "rust/crates/database/src/read_capture.rs"
       ],
       "require": {
-        "the captured write routes its first place through the shard runtime": "rtdb_shard::Placement::new\\(self\\.placement\\.placed_decide\\(\\)\\)\\.anchor_write\\(places\\)\\.map\\(\\|route\\| route\\.anchor\\)"
+        "the captured write routes its first place through the shard runtime": "self\\.placement\\.placed_decide\\(\\)\\.anchor_write\\(places\\)"
       }
     },
     {
@@ -163,10 +163,10 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/placement/serving.rs"
+        "rust/crates/fold-persisted/src/history/placed_decide.rs"
       ],
       "require": {
-        "a write is anchored at its first place, at home when home owns it": "pub\\s+fn\\s+anchor_write\\(&self,\\s*places:\\s*Option<&BTreeSet<Place>>\\)\\s*->\\s*Option<WriteRoute>\\s*\\{\\s*let\\s+place\\s*=\\s*match\\s+places\\s*\\{\\s*Some\\(places\\)\\s*=>\\s*\\*places\\.first\\(\\)\\?,\\s*None\\s*=>\\s*Place::Home,\\s*\\};\\s*(?://[^\\n]*\\n\\s*)*let\\s+shard\\s*=\\s*self\\.ranges\\.owner_shard\\(place\\.anchor_cell\\(\\)\\);\\s*let\\s+anchor\\s*=\\s*if\\s+shard\\s*==\\s*ShardId::HOME\\s*\\{\\s*Place::Home\\s*\\}\\s*else\\s*\\{\\s*place\\s*\\};\\s*Some\\(WriteRoute\\s*\\{\\s*shard,\\s*anchor\\s*\\}\\)\\s*\\}"
+        "a write is anchored at its first place, at home when home owns it": "fn\\s+anchor_write\\(&self,\\s*places:\\s*Option<&BTreeSet<Place>>\\)\\s*->\\s*Option<Place>\\s*\\{\\s*let\\s+place\\s*=\\s*match\\s+places\\s*\\{\\s*Some\\(places\\)\\s*=>\\s*\\*places\\.first\\(\\)\\?,\\s*None\\s*=>\\s*Place::Home,\\s*\\};\\s*(?://[^\\n]*\\n\\s*)*let\\s+shard\\s*=\\s*self\\.owner_shard\\(place\\.anchor_cell\\(\\)\\);\\s*let\\s+anchor\\s*=\\s*if\\s+shard\\s*==\\s*ShardId::HOME\\s*\\{\\s*Place::Home\\s*\\}\\s*else\\s*\\{\\s*place\\s*\\};\\s*Some\\(anchor\\)\\s*\\}"
       }
     },
     {

@@ -15,6 +15,27 @@ pub trait HeadDecisions: Send + Sync {
     fn unit_anchor_shard_at(&self, unit: UnitAnchorKey, at: u64) -> Result<ShardId> { self.owner_shard_at(unit.cell(), at) }
     fn owner_shards(&self, _place: Place) -> BTreeSet<ShardId> { BTreeSet::from([ShardId::HOME]) }
     fn range_holders(&self) -> BTreeSet<ShardId> { BTreeSet::from([ShardId::HOME]) }
+
+    /// An unbounded read touches every owner. An empty scope needs Home's catalog.
+    fn read_shards(&self, places: Option<&BTreeSet<Place>>) -> BTreeSet<ShardId> {
+        match places {
+            None => self.range_holders(),
+            Some(places) if places.is_empty() => BTreeSet::from([ShardId::HOME]),
+            Some(places) => places.iter().flat_map(|&place| self.owner_shards(place)).collect(),
+        }
+    }
+
+    /// The first place's writer coordinates a bounded write. Home coordinates an unbounded write.
+    fn anchor_write(&self, places: Option<&BTreeSet<Place>>) -> Option<Place> {
+        let place = match places {
+            Some(places) => *places.first()?,
+            None => Place::Home,
+        };
+        let shard = self.owner_shard(place.anchor_cell());
+        let anchor = if shard == ShardId::HOME { Place::Home } else { place };
+        Some(anchor)
+    }
+
     fn has_placed_owners(&self) -> bool { false }
     fn uses_aligned_effects(&self) -> bool { true }
     fn is_split(&self, _place: Place) -> bool { false }

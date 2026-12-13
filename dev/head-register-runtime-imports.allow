@@ -137,8 +137,6 @@ rust/crates/database/src/read/placed.rs	pub fn home_port(&self) -> Option<Arc<dy
 rust/crates/database/src/read/placed.rs	rtdb_shard::admit_owner(head.fold(), &self.masks).into()
 rust/crates/database/src/read/placed.rs	use rtdb_shard::{HeadPlacement as _, Marks};
 rust/crates/database/src/read_capture.rs	report: &rtdb_typed::read::ReadReport, pin: &rtdb_shard::PinnedCut,
-rust/crates/database/src/read_capture.rs	rtdb_shard::Placement::new(self.0.meta.placed_decide()).read_shards(places)
-rust/crates/database/src/read_capture.rs	rtdb_shard::Placement::new(self.placement.placed_decide()).anchor_write(places).map(|route| route.anchor)
 rust/crates/database/src/read_capture.rs	use rtdb_shard::{CapturedPlacement as _, PlacementView};
 rust/crates/database/src/read_progress.rs	pub fn with_shards(mut self, readers: impl IntoIterator<Item = rtdb_shard::ShardReader>) -> Self {
 rust/crates/database/src/read_progress.rs	reader: rtdb_shard::ShardReader,

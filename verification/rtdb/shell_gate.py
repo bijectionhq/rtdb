@@ -9550,7 +9550,7 @@ class ShellTests(unittest.TestCase):
             ("a statement that is not a query routes to every shard, a query to its scans' places, and no shard to home",
              "return Ok(every.clone())", "return Ok(BTreeSet::from([ShardId::HOME]))"),
             ("the captured head routes read places through the shard runtime",
-             "rtdb_shard::Placement::new(self.shard_placement()).read_shards(places)", "BTreeSet::from([ShardId::HOME])"),
+             "self.0.meta.placed_decide().read_shards(places)", "BTreeSet::from([ShardId::HOME])"),
             ("an unbounded read touches home and every shard holding a range, a bounded read every owner of each place",
              "None => std::iter::once(ShardId::HOME)", "None => std::iter::empty()"),
             ("point access names each iid's place for a table placed by a column, Home for a table placed at home",
@@ -22772,8 +22772,8 @@ class ShellTests(unittest.TestCase):
     def test_catalog_io_requires_its_installed_head_codec(self):
         law = "production catalog checkpoint and opening use the installed head codec (seam decision 17 Q1)"
         for original, mutant in (
-            ("catalog.head_image_with(Some(self.head_codec()), &self.schemas()?)", "catalog.head_image()"),
-            ("catalog.with_head_image_with(head, Some((extension, &inventory)))", "catalog.with_head_image(head)"),
+            ("catalog.head_image_with(self.head_codec(), &self.schemas()?)", "catalog.head_image()"),
+            ("catalog.with_head_image_with(head, extension, &inventory)", "catalog.with_head_image(head)"),
         ):
             self.check_rejected_replacements("hold-trail-floor", law, original, (mutant,))
 
