@@ -893,11 +893,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                 let event = batch.view().borrow_event(row as usize)?;
                 erasure_units_of(table, &event, self.read.evaluator.memory())
             })? else { continue };
-            header.op = op;
-            // A redacted row has no label to authorize disclosing the erased assertion.
-            if header.op == EventOp::Redacted && !self.visibility.discloses_redactions() {
-                header.op = EventOp::Delete;
-            }
+            header.op = self.visibility.project_operation(op);
             let point = if let Some(resolver) = &mut as_of {
                 match resolver.resolve(header)? {
                     ControlFlow::Continue(()) => continue,

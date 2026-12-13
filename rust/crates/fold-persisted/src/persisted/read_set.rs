@@ -449,6 +449,16 @@ impl ReadSet {
         self.points.get(&(table.clone(), iid)).map(Vec::as_slice).ok_or_else(miss)
     }
 
+    /// Projects the point histories of a serving read using its authority at the admitted cut.
+    pub fn project_point_redactions<'scope>(&mut self, access: impl Fn(&TableRef) -> rtdb_value::labels::RowAccess<'scope>) {
+        for ((table, _), events) in &mut self.points {
+            let access = access(table);
+            for event in events {
+                crate::snapshot::project_read_event(event, access);
+            }
+        }
+    }
+
     /// Every key in `[lo, hi)` of `table` with its events newest first, ascending by key; an empty `hi` is unbounded.
     pub fn range(&self, table: &TableRef, lo: &[u8], hi: &[u8]) -> Result<&[(Vec<u8>, Vec<StoredEvent>)]> {
         self.ranges.get(&(table.clone(), lo.to_vec(), hi.to_vec())).map(Vec::as_slice).ok_or_else(miss)

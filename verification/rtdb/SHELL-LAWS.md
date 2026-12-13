@@ -501,3 +501,11 @@ Their runtime and proof verification is recorded in `VERIFY-DEBT.md`.
 | Only the composed loss arm supplies F′ strictly above the physical position. | MOVED | `restore-scales` binds canonical private fields, the loss scope, and the strict comparisons. Replay compares the composed digest and first version to the authenticated registered birth. |
 | Only continuing frames may carry PLACED. | GONE BY DESIGN | The R79 amendment reserves `GENESIS | PLACED` for the one composed loss birth. `mark-fold` refuses other variant bytes and the common decoder keeps base genesis and continuing arms distinct. |
 | Fork and loss floors keep their scope, cut, and Exact evidence ordering. | KEPT | `inherited-restore` and `restore-chain` bind the same checks through the installed birth interpreter. |
+
+## D21 post-review redaction disclosure
+
+| Law | Disposition | Binding |
+| --- | --- | --- |
+| A reader with restricted row authority resolves a redaction as ordinary delete coverage. | MOVED | `captured-erasure` binds the shared event projection and SQL's effective row access before the temporal resolver. |
+| Point and ordered histories apply the same disclosure before returning or resolving their slices. | NEW | `captured-erasure` binds the declaration at the admitted point cut, in-place point projection, ordered history projection, and typed version consumption. |
+| The receipt and before-image paths enforce restricted disclosure while retaining opaque receipt order and slice coverage. | MOVED | `captured-erasure`, `change-feed`, `sealed-changes`, `carried-delete-before-image` and `keyed-changes` bind governed receipt access, ordinary delete coverage and the original writer receipt. |

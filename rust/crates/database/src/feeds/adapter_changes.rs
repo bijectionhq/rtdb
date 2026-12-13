@@ -189,7 +189,7 @@ pub async fn read_keyed_owner_touches<Fut: Future<Output = Result<Timestamp>> + 
         by_row.entry(iid).or_default().insert(position);
     }
     if by_row.is_empty() { return Ok((Vec::new(), Vec::new())); }
-    let histories = storage.point_histories_in(head, current, table, by_row.keys().copied(), budget).await?;
+    let histories = storage.feed_point_histories(head, current, table, by_row.keys().copied(), budget).await?;
     let erasures = RangeErasures::new(head, order, table);
     let mut positions = BTreeMap::new();
     let mut erase_times = BTreeMap::new();
@@ -898,15 +898,16 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
         let receipt = writer_change_key(table, event.header());
         if !request.retains_event(at, receipt) { continue; }
         if !within_frontier(at, receipt) { continue; }
+        let disclose_redaction = redaction_disclosed(scope.for_table(visibility_at_change(head, table, event.system_from, Some(at)).is_some()));
         let change = match &event.operation {
-            StoredOperation::Put(_) if hidden => AdapterChange::ErasedImage,
-            StoredOperation::Delete if hidden => AdapterChange::ErasedDelete,
-            StoredOperation::Put(cells) => AdapterChange::Put { cells: cells.clone(), valid: event.valid_time },
-            StoredOperation::Delete => AdapterChange::Delete,
-            StoredOperation::Redacted => AdapterChange::ErasedImage,
+            StoredOperation::Put(_) if hidden && disclose_redaction => AdapterChange::ErasedImage,
+            StoredOperation::Delete if hidden && disclose_redaction => AdapterChange::ErasedDelete,
+            StoredOperation::Redacted if disclose_redaction => AdapterChange::ErasedImage,
+            StoredOperation::Put(cells) if !hidden => AdapterChange::Put { cells: cells.clone(), valid: event.valid_time },
+            StoredOperation::Put(_) | StoredOperation::Delete | StoredOperation::Redacted => AdapterChange::Delete,
             StoredOperation::Erase => AdapterChange::Erase { end: erase_end() },
         };
-        changes.push((index, event, at, receipt, change));
+        changes.push((index, event, at, receipt, disclose_redaction, change));
     }
     for (at, repair) in boundaries {
         if !repair && events.iter().any(|event| {
@@ -942,7 +943,7 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
             });
         }
     }
-    for (index, event, at, receipt, mut change) in changes.into_iter().rev() {
+    for (index, event, at, receipt, disclose_redaction, mut change) in changes.into_iter().rev() {
         let admits_marker = || {
             let basis = Basis::new(head.cut().basis.database_id(), at);
             let governed = rtdb_value::labels::Visibility::builtin(table).is_some()
@@ -962,9 +963,10 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
             let deleting = matches!(change, AdapterChange::Delete);
             let edits = events[index + 1..].iter().map(|previous| {
                 let image = match &previous.operation {
-                    StoredOperation::Redacted => Some(PriorImage::Masked),
+                    StoredOperation::Redacted => disclose_redaction.then_some(PriorImage::Masked),
                     StoredOperation::Put(_) | StoredOperation::Delete
-                        if erasures.hides(previous) || erased_from.covers(previous) => Some(PriorImage::Masked),
+                        if erasures.hides(previous) || erased_from.covers(previous) =>
+                            disclose_redaction.then_some(PriorImage::Masked),
                     StoredOperation::Put(cells) => {
                         let admits = match placed_history.filter(|_| deleting) {
                             Some(home) => readable_carried_predecessor(
@@ -993,6 +995,11 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
         touches.push(AdapterTouch { at, event_key: receipt, key: key.to_vec(), change, before, visible, withheld, latest_erasure });
     }
     Ok(latest_erasure)
+}
+
+fn redaction_disclosed(access: RowAccess<'_>) -> bool {
+    use rtdb_value::time::EventOp;
+    rtdb_fold_persisted::snapshot::project_read_op(EventOp::Redacted, access) == EventOp::Redacted
 }
 
 /// R18 uses the global definition at the predecessor's recorded version.
@@ -1356,20 +1363,29 @@ mod tests {
         for (latest, scope, expected) in [
             (put(7), scoped.clone(), (AdapterChange::Delete, true, Some(7))),
             (put(8), scoped.clone(), (AdapterChange::Delete, false, None)),
-            (StoredOperation::Redacted, scoped, (AdapterChange::ErasedDelete, false, None)),
+            (StoredOperation::Redacted, scoped.clone(), (AdapterChange::Delete, false, None)),
             (StoredOperation::Redacted, ReaderScope::Unrestricted, (AdapterChange::ErasedDelete, true, None)),
         ] {
             let request = AdapterChangesRequest {
-                table: table.clone(), ranges: Vec::new(), after: 2, after_event: None,
+                table: table.clone(), ranges: Vec::new(), after: 1, after_event: None,
                 scan_events: None, through: Some(3), scope,
             };
             let erasures = RangeErasures::new(&head, &head.fold().meta, &table);
             let mut touches = Vec::new();
             project_row_touches(&head, &storage, &request, &mut storage.read_budget().unwrap(), &key,
-                &[delete.clone(), row(2, latest), row(1, put(7))], &erasures, &mut BTreeMap::new(), &mut BTreeMap::new(),
-                3, &|at| at == 3, &|_| false, &|_, _| true, &|_| async { Ok(Timestamp(50)) }, &mut touches, None,
+                &[delete.clone(), row(2, latest.clone()), row(1, put(7))], &erasures, &mut BTreeMap::new(), &mut BTreeMap::new(),
+                3, &|at| at == 3 || matches!(latest, StoredOperation::Redacted) && at == 2, &|_| false, &|_, _| true,
+                &|_| async { Ok(Timestamp(50)) }, &mut touches, None,
             ).await.unwrap();
-            let [touch] = touches.as_slice() else { panic!("the delete receipt") };
+            assert_eq!(touches.len(), if matches!(latest, StoredOperation::Redacted) { 2 } else { 1 });
+            if matches!(latest, StoredOperation::Redacted) {
+                let redacted = &touches[0];
+                assert_eq!(redacted.event_key, writer_change_key(&table, row(2, latest).header()));
+                assert_eq!(redacted.change, if request.scope == ReaderScope::Unrestricted { AdapterChange::ErasedImage } else { AdapterChange::Delete });
+                assert_eq!(redacted.visible, request.scope == ReaderScope::Unrestricted);
+                assert!(redacted.before.is_empty());
+            }
+            let touch = touches.last().expect("the delete receipt");
             assert_eq!(touch.event_key, receipt);
             assert_eq!((&touch.change, touch.visible), (&expected.0, expected.1));
             assert_eq!(touch.before.len(), usize::from(expected.2.is_some()));

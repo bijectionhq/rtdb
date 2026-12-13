@@ -1,7 +1,23 @@
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_fold_core::erasure::{LineageErasures, Slot};
 use rtdb_typed::erase::unit_columns;
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef, time::{EventHeader, EventOp}, unit_digest::UnitDigest};
+use rtdb_value::{error::{Anomaly, Result}, id::TableRef, labels::RowAccess, time::{EventHeader, EventOp}, unit_digest::UnitDigest};
+
+/// A redaction has no label that could authorize disclosure of the assertion.
+pub fn project_read_op(op: EventOp, access: RowAccess<'_>) -> EventOp {
+    if op == EventOp::Redacted && access != RowAccess::All {
+        EventOp::Delete
+    } else {
+        op
+    }
+}
+
+pub fn project_read_event(event: &mut StoredEvent, access: RowAccess<'_>) {
+    let op = event.header().op;
+    if project_read_op(op, access) != op {
+        event.operation = StoredOperation::Delete;
+    }
+}
 
 /// The additional put columns required to apply the captured family mask.
 pub fn unit_mask_columns(masks: &LineageErasures, table: &TableRef) -> &'static [&'static str] {
@@ -78,6 +94,15 @@ pub fn stored_event_slot(masks: &LineageErasures, table: &TableRef, event: &Stor
 /// Applies lineage erasure masks to a decoded event while retaining erase markers.
 pub fn hides_stored_event(masks: &LineageErasures, table: &TableRef, event: &StoredEvent) -> bool {
     stored_event_slot(masks, table, event).is_some()
+}
+
+/// Keeps the writer slot of a directly redacted assertion in the batch feed.
+pub fn masked_batch_write(masks: &LineageErasures, table: &TableRef, event: StoredEvent) -> Option<StoredEvent> {
+    match stored_event_mask(masks, table, &event) {
+        EventMask::Retain => Some(event),
+        EventMask::Redact => Some(StoredEvent { operation: StoredOperation::Redacted, ..event }),
+        EventMask::Erase | EventMask::Delete => None,
+    }
 }
 
 /// A decoded event under the lineage mask. A masked assertion covers its original valid-time slice.

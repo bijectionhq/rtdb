@@ -7,7 +7,7 @@ use rtdb_format::event::StoredEvent;
 use rtdb_format::batch::EventBatch;
 use rtdb_unit_store::cache::BufferPool;
 use {
-    rtdb_value::{labels::LabelScope, id::{Iid, TableRef}, error::Result, timestamp::Timestamp, coord::Cut as Basis},
+    rtdb_value::{labels::{LabelScope, ReaderScope}, id::{Iid, TableRef}, error::Result, timestamp::Timestamp, coord::Cut as Basis},
     rtdb_budget::memory::MemoryBudget,
     rtdb_value::coord::TimedCut as Cut,
     rtdb_format::table_keys::TableSlug,
@@ -73,17 +73,20 @@ impl DatabaseFiles {
     }
 
     pub async fn point_histories(
-        &self, head: &CapturedHead, cut: Cut, entities: impl IntoIterator<Item = (TableRef, Iid)>, bytes: u64,
+        &self, head: &CapturedHead, cut: Cut, entities: impl IntoIterator<Item = (TableRef, Iid)>, bytes: u64, scope: &ReaderScope,
     ) -> Result<PointHistories> {
         let keys = entities.into_iter().map(|(table, iid)| ReadKey::Point { table, iid }).collect();
-        self.read_with_limit(head.fold(), &keys, cut, bytes).await.map(PointHistories)
+        let mut reads = self.read_with_limit(head.fold(), &keys, cut, bytes).await?;
+        reads.project_point_redactions(|table| scope.for_table(crate::visibility::visibility_at_cut(head, table, cut.basis).is_some()));
+        Ok(PointHistories(reads))
     }
 
-    pub(crate) async fn point_histories_in(
+    /// The keyed feed projects each receipt at its own position after loading this history.
+    pub(crate) async fn feed_point_histories(
         &self, head: &CapturedHead, cut: Cut, table: &TableRef, entities: impl IntoIterator<Item = Iid>, budget: &mut ReadBudget,
-    ) -> Result<PointHistories> {
+    ) -> Result<ReadSet> {
         let keys = entities.into_iter().map(|iid| ReadKey::Point { table: table.clone(), iid }).collect();
-        persisted::prefetch(head.fold(), &self.0, &keys, cut, &mut budget.0).await.map(PointHistories)
+        persisted::prefetch(head.fold(), &self.0, &keys, cut, &mut budget.0).await
     }
 
     pub async fn range_histories(
@@ -163,6 +166,46 @@ impl PointHistories {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_restricted_point_history_reads_a_closed_unit_as_a_delete() -> Result<()> {
+        use rtdb_fold_core::erasure::LineageErasures;
+        use rtdb_fold_persisted::{PartitionState, live::TransactionBuffer, meta::BranchTable};
+        use rtdb_format::event::StoredOperation;
+        use rtdb_value::{labels::Visibility, ordered::StructFields, position::{TransactionKey, TxId}, time::Interval, unit_digest::UnitDigest, value::Value};
+
+        let database = [1; 16];
+        let base = CapturedHead::empty_in_memory(database);
+        let rows = PartitionState::empty(Default::default(), rtdb_keys::memory::lineage_keys())?;
+        let table = TableRef::new("public", "docs");
+        let cut = Cut { basis: Basis::new(database, 1), system_time: Timestamp(10) };
+        let valid = Interval::from_micros(20, 30)?;
+        let mut batch = TransactionBuffer::new(rows.snapshot(), TransactionKey { tx_id: TxId(1), system_time: cut.system_time }, MemoryBudget::new(1 << 20))?;
+        batch.put(table.clone(), StructFields::from([
+            ("_id".into(), Value::I64(1)),
+            ("label".into(), Value::Binary(vec![1])),
+            (rtdb_typed::model::UNITS.into(), Value::list(vec![Value::Binary(b"closed".to_vec())])),
+        ]), valid)?;
+        let iid = batch.last_buffered_event(&table).unwrap().iid;
+        rows.apply(&batch.stage()?)?;
+        let mut mask = LineageErasures::default();
+        mask.close_units([UnitDigest::of(b"closed").0], Timestamp(40));
+        let meta = base.fold().meta.advance(cut)?.define(table.clone(), BranchTable {
+            visibility: Some(Visibility { column: "label".into() }), ..BranchTable::default()
+        }, Timestamp::MIN)?;
+        let head = CapturedHead::from(base.fold().clone().with_snapshot(rows.snapshot())
+            .with_meta(Arc::new(meta)).with_lineage_erasures(Arc::new(mask)));
+        let files = DatabaseFiles::from(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())));
+        let all = files.point_histories(&head, cut, [(table.clone(), iid)], 1 << 20, &ReaderScope::Unrestricted).await?;
+        let unrestricted = all.point(&table, iid)?;
+        assert_eq!(unrestricted[0].operation, StoredOperation::Redacted);
+        assert_eq!(unrestricted[0].valid_time, valid);
+        let scope = ReaderScope::scoped(LabelScope { read: BTreeSet::from([vec![1]]), ..LabelScope::default() });
+        let points = files.point_histories(&head, cut, [(table.clone(), iid)], 1 << 20, &scope).await?;
+        let restricted = points.point(&table, iid)?;
+        assert_eq!(restricted, [StoredEvent { operation: StoredOperation::Delete, ..unrestricted[0].clone() }]);
+        Ok(())
+    }
 
     #[test]
     fn adapter_read_admissions_share_the_configured_memory_above_sixty_four_mib() {

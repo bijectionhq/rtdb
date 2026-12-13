@@ -4,7 +4,7 @@ use {
 };
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use {
-    rtdb_value::{labels::LabelScope, error::Result, id::TableRef, timestamp::Timestamp, coord::Cut as Basis},
+    rtdb_value::{labels::{LabelScope, ReaderScope}, error::Result, id::TableRef, timestamp::Timestamp, coord::Cut as Basis},
     rtdb_value::coord::TimedCut as Cut,
 };
 
@@ -85,6 +85,11 @@ pub(crate) fn visibility_at_cut<'a>(head: &'a CapturedHead, table: &TableRef, ba
     Visibility::builtin(table).or_else(|| head.fold().meta.definition_at_version(table, basis.version())?.visibility.as_ref())
 }
 
+pub fn project_event_at_cut(head: &CapturedHead, table: &TableRef, at: Basis, event: &mut StoredEvent, scope: &ReaderScope) {
+    let access = scope.for_table(visibility_at_cut(head, table, at).is_some());
+    rtdb_fold_persisted::snapshot::project_read_event(event, access);
+}
+
 /// Authorizes a winning row image using the declaration at the admitted cut.
 pub fn readable_row_image(head: &CapturedHead, table: &TableRef, event: &StoredEvent, scope: &rtdb_value::labels::ReaderScope) -> bool {
     let visibility = match Visibility::builtin(table) {
@@ -122,7 +127,8 @@ async fn scoped_hold_publication(
     let Some(visibility) = visibility_at_cut(head, table, at.basis) else {
         return Ok(None);
     };
-    let reads = storage.point_histories(head, at, [(table.clone(), hold.publication.iid)], PUBLICATION_READ_BYTES).await?;
+    let scope = ReaderScope::scoped(labels.clone());
+    let reads = storage.point_histories(head, at, [(table.clone(), hold.publication.iid)], PUBLICATION_READ_BYTES, &scope).await?;
     Ok(scoped_publication_version(hold, reads.point(table, hold.publication.iid)?, at.system_time, visibility, labels).cloned())
 }
 

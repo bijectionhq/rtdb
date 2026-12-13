@@ -1147,7 +1147,7 @@ impl SectionSource for DurableSections<'_> {
                 for (id, events) in found {
                     let EntityId::Binary(key) = &id else { return Err(not_typed(&def.def.table)); };
                     window.set_frontier(key.clone());
-                    visit_row_versions(&self.range, self.cut, self.cut.system_time, def, &id, &events, visible, |version, row| {
+                    visit_row_versions(&self.range, self.cut, self.cut.system_time, def, &id, &events, access, visible, |version, row| {
                         budget.charge(row.0.charged_bytes() as u64)?;
                         window.push(version, row)
                     }).await?;
@@ -1208,7 +1208,7 @@ impl SectionSource for DurableSections<'_> {
                 for owner in holders {
                     let (id, events) = events_at.remove(&(owner, key.clone())).expect("a merged key's holder returned it");
                     let captured = opened.get(&owner).expect("a holder's root was opened");
-                    visit_row_versions(captured, self.cut, self.cut.system_time, def, &id, &events, visible, |version, row| {
+                    visit_row_versions(captured, self.cut, self.cut.system_time, def, &id, &events, access, visible, |version, row| {
                         if !self.owns_delivered(owner, &table, held, &row, version)? { return Ok(()); }
                         budget.charge(row.0.charged_bytes() as u64)?;
                         window.push(version, row)
@@ -1343,7 +1343,7 @@ async fn seek_rank_rows(
     for group in found {
         let mut rows = Vec::new();
         for (id, events) in group {
-            rows.extend(row_versions(captured, cut, live_at, def, &id, &events, visible).await?);
+            rows.extend(row_versions(captured, cut, live_at, def, &id, &events, access, visible).await?);
         }
         entries.push(rows);
     }
@@ -1353,10 +1353,10 @@ async fn seek_rank_rows(
 /// The typed version slices this captured cut sees, before any query-specific filter or projection.
 async fn row_versions(
     captured: &OrderedRanges<'_>, cut: Cut, live_at: Timestamp, defined: &Defined, id: &EntityId, events: &[StoredEvent],
-    visible: impl Fn(&StructFields<Value>) -> bool,
+    access: RowAccess<'_>, visible: impl Fn(&StructFields<Value>) -> bool,
 ) -> Result<Vec<(VersionId, AdapterRow)>> {
     let mut rows = Vec::new();
-    visit_row_versions(captured, cut, live_at, defined, id, events, visible, |version, row| {
+    visit_row_versions(captured, cut, live_at, defined, id, events, access, visible, |version, row| {
         rows.push((version, row));
         Ok(())
     }).await?;
@@ -1365,13 +1365,13 @@ async fn row_versions(
 
 async fn visit_row_versions(
     captured: &OrderedRanges<'_>, cut: Cut, live_at: Timestamp, defined: &Defined, id: &EntityId, events: &[StoredEvent],
-    visible: impl Fn(&StructFields<Value>) -> bool, mut visit: impl FnMut(VersionId, AdapterRow) -> Result<()>,
+    access: RowAccess<'_>, visible: impl Fn(&StructFields<Value>) -> bool, mut visit: impl FnMut(VersionId, AdapterRow) -> Result<()>,
 ) -> Result<()> {
     let EntityId::Binary(id) = id else { return Err(not_typed(&defined.def.table)) };
     let table = defined.def.table.table_ref();
     let own = cut.basis.database_id();
     let mut covered = Vec::new();
-    for event in captured.history(&table, events) {
+    for event in captured.history(&table, events, access) {
         let stored = match &event.operation {
             StoredOperation::Put(stored) => Some(stored),
             StoredOperation::Delete | StoredOperation::Redacted => None,

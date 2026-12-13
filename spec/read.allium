@@ -693,7 +693,9 @@ entity TypedFeedPage {
     -- For an erase with a recorded version, range replacement images and visibility use the erasing version, including at a time shared with later writes.
     -- A live typed feed in a fork family retains its admitted ancestor mask across pages and idle waits, including when its tables are placed.
     -- A put masked directly by a closed attachment covers its original valid-time slice with an erased image, whether it comes from live memory, a flushed page or a compacted page.
-    -- SQL readers restricted to selected row labels see the coverage of a redaction without learning that an erased assertion occupied it.
+    -- On a governed table, a reader without table-wide row authority sees both fresh and persisted redactions as ordinary deletes over their original valid-time slices.
+    -- This projection applies before SQL scan and as-of resolution, point histories, ordered history resolution and feed image or marker selection.
+    -- A restricted feed predecessor covers its redacted slice without returning an image or turning the following delete into an erased address.
     -- Each owner of a placed page uses the shared closure, and delivery rechecks it after the owners' pages have been merged.
     -- An ancestor mask advance ends a live stream with incomplete history before a local apply or owner resolution is required.
     -- A historical event with an admitted address retains its receipt when an erase replaces its images with an address-only event.
@@ -701,7 +703,7 @@ entity TypedFeedPage {
     -- Its place, row identifier and before-image references are empty.
     -- R113. A hosted delete carries the selected predecessor image from the last version of each valid-time slice it removes.
     -- A denied or deleted version still covers its slice and cannot expose an older image in its place.
-    -- When the erased family mask covers a replaced image, the delete is address-only under R61 marker admission, on both whole-commit and event pages.
+    -- When the erased family mask covers a replaced image, a reader with table-wide row authority gets an address-only delete under R61 marker admission, on both whole-commit and event pages.
     -- The range and keyed readers take predecessors from the row history already loaded for the delete's receipt.
     -- The public capability typed.delete-before-image advertises this behavior for locally retained predecessors.
     -- For a placed delete, the original receipt and predecessor version bind their respective cell owners against the placement trail.

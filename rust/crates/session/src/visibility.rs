@@ -4,7 +4,7 @@ use std::{collections::BTreeSet, sync::Arc};
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_database::read_capture::CapturedHead;
 use rtdb_value::coord::TimedCut as Cut;
-use rtdb_database::visibility::{admit_scoped, event_visible};
+use rtdb_database::visibility::{admit_scoped, event_visible, project_event_at_cut};
 use rtdb_database::read_files::DatabaseFiles;
 use rtdb_value::labels::ReaderScope;
 use {
@@ -85,6 +85,7 @@ impl ServingScope {
             None => upper,
         };
         let descending = request.order == ChangeOrder::Descending;
+        let scope = ReaderScope::scoped(self.labels.clone());
         let applied = source.batches(&request.tables, raw_after.position(), bound.through).await?;
         let mut groups = Vec::new();
         let mut more = false;
@@ -99,22 +100,28 @@ impl ServingScope {
             let writes = &batch.writes;
             let before = storage.point_histories(
                 head, batch.previous, writes.iter().map(|write| (write.table.clone(), write.event.iid)),
-                CHANGE_IMAGE_READ_BYTES,
+                CHANGE_IMAGE_READ_BYTES, &scope,
             ).await?;
             let mut rows = Vec::new();
             for write in writes {
                 let visible = |event: &StoredEvent| {
                     event_visible(head, &write.table, batch.cut.basis, event, &self.labels)
                 };
-                let visible_before = before.point(&write.table, write.event.iid)?.iter()
-                    .filter(|event| visible(event)).cloned().collect::<Vec<_>>();
-                let written = if visible(&write.event) || is_erasure(&write.event) {
-                    write.event.clone()
-                } else {
-                    StoredEvent { operation: StoredOperation::Delete, ..write.event.clone() }
-                };
-                if matches!(written.operation, StoredOperation::Delete) && visible_before.is_empty() { continue; }
-                if is_erasure(&written) && visible_before.is_empty() { continue; }
+                let mut visible_before = before.point(&write.table, write.event.iid)?.to_vec();
+                let mut has_readable_predecessor = false;
+                for event in &mut visible_before {
+                    if visible(event) {
+                        has_readable_predecessor = true;
+                    } else {
+                        event.operation = StoredOperation::Delete;
+                    }
+                }
+                let mut written = write.event.clone();
+                project_event_at_cut(head, &write.table, batch.cut.basis, &mut written, &scope);
+                if !visible(&written) && !is_erasure(&written) {
+                    written.operation = StoredOperation::Delete;
+                }
+                if !matches!(written.operation, StoredOperation::Put(_)) && !has_readable_predecessor { continue; }
                 append_change_rows(&mut rows, &write.table, &write.id, &written, &visible_before, request.images)?;
             }
             if rows.is_empty() { continue; }

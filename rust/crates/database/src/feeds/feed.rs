@@ -253,14 +253,16 @@ pub async fn change_page(source: ChangeSource<'_>, request: &Changes, scope: &Re
         }
         let before = source.storage.point_histories(
             source.head, batch.previous, writes.iter().map(|write| (write.table.clone(), write.event.iid)),
-            CHANGE_IMAGE_READ_BYTES,
+            CHANGE_IMAGE_READ_BYTES, scope,
         ).await?;
         let mut rows = Vec::new();
         for write in writes {
             let previous = before.point(&write.table, write.event.iid)?;
             let previous: Vec<_> = previous.iter()
                 .filter(|event| source.exposes_table(scope, &write.table, event.system_from)).cloned().collect();
-            append_change_rows(&mut rows, &write.table, &write.id, &write.event, &previous, request.images)?;
+            let mut written = write.event.clone();
+            crate::visibility::project_event_at_cut(source.head, &write.table, batch.cut.basis, &mut written, scope);
+            append_change_rows(&mut rows, &write.table, &write.id, &written, &previous, request.images)?;
         }
         page.push(ChangeGroup { cut: batch.cut, rows });
     }

@@ -7,7 +7,7 @@ use rtdb_index::section::SectionKey;
 use rtdb_value::index_key::KeyRange;
 use rtdb_format::event::{StoredEvent, StoredOperation};
 use {
-    rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef, TypedRange}, timestamp::Timestamp, coord::Cut as Basis},
+    rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef, TypedRange}, labels::RowAccess, timestamp::Timestamp, coord::Cut as Basis},
     rtdb_value::coord::TimedCut as Cut,
 };
 
@@ -70,17 +70,19 @@ impl<'a> OrderedRanges<'a> {
         })
     }
 
-    /// The events of one entity's newest-first history a read at the cut sees: none an erase ledger hides, none an erase
-    /// in the history covers, none after the cut, and each version an erase by unit named exactly as a payload-free
-    /// delete over its own valid-time slice.
-    pub fn history(&self, table: &TableRef, events: &[StoredEvent]) -> Vec<StoredEvent> {
+    /// The newest-first history visible at the cut, with masked coverage preserved for the table's row access.
+    pub fn history(&self, table: &TableRef, events: &[StoredEvent], access: RowAccess<'_>) -> Vec<StoredEvent> {
         let mut erased_from = SeenRangeErase::default();
         for event in events.iter().filter(|event| matches!(event.operation, StoredOperation::Erase)) {
             erased_from.observe(event);
         }
         events.iter()
             .filter(|event| event.system_from <= self.cut.system_time && !erased_from.covers(event))
-            .filter_map(|event| rtdb_fold_persisted::snapshot::masked_stored_event(&self.erasures, table, event.clone()))
+            .filter_map(|event| {
+                let mut event = rtdb_fold_persisted::snapshot::masked_stored_event(&self.erasures, table, event.clone())?;
+                rtdb_fold_persisted::snapshot::project_read_event(&mut event, access);
+                Some(event)
+            })
             .collect()
     }
 
@@ -298,5 +300,26 @@ mod tests {
         let mask = |event: &StoredEvent| (event.system_from == Timestamp(20)).then_some(Slot::Tombstone);
         assert_eq!(visible(&history, Timestamp(25), |_| true, mask), None);
         assert_eq!(visible(&history, Timestamp(35), |_| true, mask), Some(&history[1]));
+    }
+
+    #[tokio::test]
+    async fn an_ordered_history_projects_a_persisted_redaction_without_opening_its_slice() -> Result<()> {
+        let head = CapturedHead::empty_in_memory([1; 16]);
+        let files = DatabaseFiles::from(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(
+            1 << 20, rtdb_effects::system::monotonic(),
+        )));
+        let table = TableRef::new("sys", "held");
+        let cut = Cut { system_time: Timestamp(35), ..head.cut() };
+        let ordered = OrderedRanges::open(&head, &files, cut, &BTreeSet::from([table.clone()])).await?;
+        let redacted = StoredEvent { valid_time: Interval::from_micros(20, 30)?, ..event(20, StoredOperation::Redacted) };
+        let older = event(10, StoredOperation::Put(Default::default()));
+        let history = [redacted.clone(), older.clone()];
+        assert_eq!(ordered.history(&table, &history, RowAccess::All), history);
+        let labels = BTreeSet::from([vec![1]]);
+        let restricted = ordered.history(&table, &history, RowAccess::Labels(&labels));
+        assert_eq!(restricted, [StoredEvent { operation: StoredOperation::Delete, ..redacted }, older]);
+        assert!(visible(&restricted, Timestamp(25), |_| true, |_| None).is_none());
+        assert_eq!(visible(&restricted, Timestamp(35), |_| true, |_| None), Some(&restricted[1]));
+        Ok(())
     }
 }

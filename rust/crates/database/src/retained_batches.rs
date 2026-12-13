@@ -104,7 +104,7 @@ pub async fn read_applied_batches(
     let mut unplaced = Vec::<(TableRef, StoredEvent)>::new();
     for table in tables {
         let mut keep = |event: StoredEvent| -> Result<()> {
-            if rtdb_fold_persisted::snapshot::hides_stored_event(erased, &table, &event) { return Ok(()); }
+            let Some(event) = rtdb_fold_persisted::snapshot::masked_batch_write(erased, &table, event) else { return Ok(()) };
             match recorded_position(&event) {
                 Some(position) if position <= window.after || position > window.upper => return Ok(()),
                 None if event.system_from <= window.from || event.system_from > window.through => return Ok(()),

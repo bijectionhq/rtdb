@@ -1,20 +1,26 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/fold-core/src/erasure/mask.rs"],
+      "paths": [
+        "rust/crates/fold-core/src/erasure/mask.rs"
+      ],
       "require": {
         "a projected whole ledger mask uses the issuer order on the shared prefix and excludes the receiving reflection on a divergent tie": "(?s)let common = if boundary\\.issuer == receiving \\{ Some\\(u64::MAX\\) \\} else \\{ shared_prefix\\(boundary\\.issuer\\) \\};.*?let mark = if common\\.is_some_and\\(\\|through\\| boundary\\.version\\.0 <= through\\) \\{\\s*EraseMark \\{ time, version: boundary\\.version\\.0, ordinal: \\*ordinal \\}\\s*\\} else if let Some\\(at\\) = reflection\\(boundary\\.issuer, boundary\\.version\\.0\\) \\{\\s*if let Some\\(previous\\) = at\\.0\\.checked_sub\\(1\\) \\{\\s*EraseMark \\{ time, version: previous, ordinal: u64::MAX \\}",
         "only exact sources in the common prefix enter the projected mask": "for &source in exact\\.iter\\(\\)\\.filter\\(\\|source\\| common\\.is_some_and\\(\\|through\\| source\\.version <= through\\)\\)"
       }
     },
     {
-      "paths": ["rust/crates/fold-persisted/src/head.rs"],
+      "paths": [
+        "rust/crates/fold-persisted/src/head.rs"
+      ],
       "require": {
         "a captured head binds ledger masks when it changes snapshot or fold metadata": "(?s)pub fn new\\(snapshot: Snapshot, catalog: Arc<BoundedCatalog>, meta: Arc<DbHead>\\) -> Self \\{\\s*Self \\{ rows: Arc::new\\(IndexRows::new\\(snapshot\\.with_erase_history\\(&meta\\), catalog\\)\\), meta \\}.*?pub fn with_snapshot\\(self, snapshot: Snapshot\\) -> Self \\{\\s*Self::new\\(snapshot, Arc::clone\\(self\\.catalog\\(\\)\\), self\\.meta\\).*?pub fn with_meta\\(self, meta: Arc<DbHead>\\) -> Self \\{ Self::new\\(self\\.snapshot\\(\\)\\.clone\\(\\), Arc::clone\\(self\\.catalog\\(\\)\\), meta\\) \\}"
       }
     },
     {
-      "paths": ["rust/crates/fold-persisted/src/snapshot/snapshot.rs"],
+      "paths": [
+        "rust/crates/fold-persisted/src/snapshot/snapshot.rs"
+      ],
       "require": {
         "freshly attached and refreshed ledger masks bind to the captured history": "(?s)pub fn with_lineage_erasures\\(.*?Some\\(history\\) => project_masks\\(history, erased\\).*?pub async fn remasked\\(.*?handle\\.reader\\.remasked\\(&handle\\.ledgers, &self\\.visible\\.erased, handle\\.limit\\)\\.await\\?;.*?Some\\(history\\) => project_masks\\(history, masks\\)"
       }
@@ -141,7 +147,15 @@
         "rust/crates/query-scan/src/partition.rs"
       ],
       "require": {
-        "SQL fetches masked attachments and uses the shared operation before temporal resolution": "unit_mask_columns\\(self\\.read\\.snapshot\\.lineage_erasures\\(\\), &scan\\.table\\.name\\.table\\)[\\s\\S]*?columns\\.push\\(column\\.to_owned\\(\\)\\);[\\s\\S]*?let Some\\(op\\) = masked_event_op\\(&erasures, table, header, \\|\\| \\{[\\s\\S]*?erasure_units_of\\(table, &event, self\\.read\\.evaluator\\.memory\\(\\)\\)\\s*\\}\\)\\? else \\{ continue \\};\\s*header\\.op = op;[\\s\\S]*?resolver\\.resolve\\(header\\)\\?"
+        "SQL fetches masked attachments and uses the shared operation before temporal resolution": "unit_mask_columns\\(self\\.read\\.snapshot\\.lineage_erasures\\(\\), &scan\\.table\\.name\\.table\\)[\\s\\S]*?columns\\.push\\(column\\.to_owned\\(\\)\\);[\\s\\S]*?let Some\\(op\\) = masked_event_op\\(&erasures, table, header, \\|\\| \\{[\\s\\S]*?erasure_units_of\\(table, &event, self\\.read\\.evaluator\\.memory\\(\\)\\)\\s*\\}\\)\\? else \\{ continue \\};\\s*header\\.op = self\\.visibility\\.project_operation\\(op\\);[\\s\\S]*?resolver\\.resolve\\(header\\)\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/snapshot/event_masks.rs"
+      ],
+      "require": {
+        "a redacted row can be disclosed only with table-wide row authority": "fn project_read_op\\(op: EventOp, access: RowAccess<'_>\\) -> EventOp \\{\\s*if op == EventOp::Redacted && access != RowAccess::All \\{\\s*EventOp::Delete\\s*\\} else \\{\\s*op\\s*\\}"
       }
     },
     {
@@ -149,15 +163,7 @@
         "rust/crates/query-scan/src/visibility.rs"
       ],
       "require": {
-        "a redacted row can be disclosed only with table-wide row authority": "fn discloses_redactions\\(&self\\) -> bool \\{\\s*!self\\.visibility\\.restricts_table\\(self\\.column\\.is_some\\(\\)\\)\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/query-scan/src/partition.rs"
-      ],
-      "require": {
-        "SQL preserves redaction coverage under a restricted row scope": "header\\.op = op;\\s*//[^\\n]*\\n\\s*if header\\.op == EventOp::Redacted && !self\\.visibility\\.discloses_redactions\\(\\) \\{\\s*header\\.op = EventOp::Delete;\\s*\\}\\s*let point"
+        "SQL preserves redaction coverage under a restricted row scope": "fn project_operation\\(&self, op: EventOp\\) -> EventOp \\{\\s*project_read_op\\(op, self\\.visibility\\.row_access\\(self\\.column\\.is_some\\(\\)\\)\\)"
       }
     },
     {
@@ -212,6 +218,54 @@
       ],
       "require": {
         "the erase pass patches each block through the erase's own subject slots": "let\\s+slot\\s+=\\s+\\|iid:\\s+rtdb_value::id::Iid,\\s+system_from:\\s+Timestamp,\\s+version:\\s+u64,\\s+ordinal:\\s+u64\\|\\s*\\{\\s*subjects\\.slot\\(site\\.table,\\s+iid,\\s+system_from,\\s+version,\\s+ordinal\\)\\s*\\};\\s+let\\s+Some\\(block\\)\\s+=\\s+patch_block_slots\\(&decoder,\\s+block,\\s+bytes,\\s+slot,\\s+blooming\\.contains\\(&block\\),\\s+site\\.seed,\\s+memory\\)\\?\\s+else\\s+\\{\\s+continue\\s+\\};"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/read_files.rs"
+      ],
+      "require": {
+        "point histories project under the declaration at the admitted cut": "reads\\.project_point_redactions\\(\\|table\\| scope\\.for_table\\(crate::visibility::visibility_at_cut\\(head, table, cut\\.basis\\)\\.is_some\\(\\)\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/persisted/read_set.rs"
+      ],
+      "require": {
+        "point projection preserves all events and changes their disclosure in place": "fn project_point_redactions[\\s\\S]*?for \\(\\(table, _\\), events\\) in &mut self\\.points \\{\\s*let access = access\\(table\\);\\s*for event in events \\{\\s*crate::snapshot::project_read_event\\(event, access\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/ordered_reads.rs"
+      ],
+      "require": {
+        "ordered history projects after applying the mask and before returning the slice": "let mut event = rtdb_fold_persisted::snapshot::masked_stored_event\\(&self\\.erasures, table, event\\.clone\\(\\)\\)\\?;\\s*rtdb_fold_persisted::snapshot::project_read_event\\(&mut event, access\\);\\s*Some\\(event\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/feeds/adapter_read.rs"
+      ],
+      "require": {
+        "typed row versions resolve the ordered projection under their admitted access": "for event in captured\\.history\\(&table, events, access\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/feeds/adapter_changes.rs"
+      ],
+      "require": {
+        "typed feed projects both the receipt and predecessor under the receipt visibility": "let disclose_redaction = redaction_disclosed\\(scope\\.for_table\\(visibility_at_change\\(head, table, event\\.system_from, Some\\(at\\)\\)\\.is_some\\(\\)\\)\\);[\\s\\S]*?StoredOperation::Redacted if disclose_redaction => AdapterChange::ErasedImage,[\\s\\S]*?StoredOperation::Put\\(_\\) \\| StoredOperation::Delete \\| StoredOperation::Redacted => AdapterChange::Delete,[\\s\\S]*?StoredOperation::Redacted => disclose_redaction\\.then_some\\(PriorImage::Masked\\),[\\s\\S]*?project_read_op\\(EventOp::Redacted, access\\) == EventOp::Redacted"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/session/src/visibility.rs"
+      ],
+      "require": {
+        "scoped SQL feeds project the written image and keep denied predecessor coverage": "for event in &mut visible_before \\{\\s*if visible\\(event\\) \\{\\s*has_readable_predecessor = true;\\s*\\} else \\{\\s*event\\.operation = StoredOperation::Delete;\\s*\\}\\s*\\}[\\s\\S]*?project_event_at_cut\\(head, &write\\.table, batch\\.cut\\.basis, &mut written, &scope\\);"
       }
     }
   ]

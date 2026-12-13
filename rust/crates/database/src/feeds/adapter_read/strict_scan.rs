@@ -96,7 +96,7 @@ pub(crate) async fn read_strict_scan_at(
             let Some(fields) = fields else { continue; };
             let Some(Value::Binary(key)) = fields.get("_id") else { return Err(not_typed(&defined.def.table)); };
             let id = EntityId::Binary(key.clone());
-            let mut rows = row_versions(&captured, cut, cut.system_time, &defined, &id, &events, |_| true).await?;
+            let mut rows = row_versions(&captured, cut, cut.system_time, &defined, &id, &events, RowAccess::All, |_| true).await?;
             rows.sort_unstable_by_key(|(_, (row, _))| row.valid.from);
             for (_, (row, origin)) in rows {
                 if query.predicate.matches(&row) {

@@ -6331,3 +6331,9 @@ Implementation only under owner items 31 and 33. The following commands and reca
   It covers an empty answer with a neighboring place armed, exact conversion with no fired entries, both states together, and typed refusal for public-only and label-scoped readers.
 - Written and unrun from `rust/`: `cargo test --locked -p rtdb-embedded embedded_reaction_debt_counts_only_the_exact_place_at_each_snapshot`, `cargo test --locked -p rtdb-adapter-server capabilities_publish_reaction_debt`, and `cargo test --locked -p rtdb-adapter-api every_data_rpc_travels_on_its_own_path`.
 - At owner qualification, run `dev/lint-vocabulary.sh` and qualify the new observation rule in `spec/control-plane.allium`.
+### Live D21B restricted redaction disclosure
+
+- Written and unrun: `cargo test --locked -p rtdb-query-scan a_restricted_sql_as_of_resolves_a_redaction_as_an_absent_row`.
+- Written and unrun: `cargo test --locked -p rtdb-database a_restricted_point_history_reads_a_closed_unit_as_a_delete` and `cargo test --locked -p rtdb-database an_ordered_history_projects_a_persisted_redaction_without_opening_its_slice`.
+- Written and unrun: `cargo test --locked -p rtdb-database a_delete_never_replaces_a_masked_predecessor_with_an_earlier_row` checks the writer receipt, its before-image coverage, and scoped and unrestricted publication.
+- Qualify the live and retained SQL and typed feed paths, including placed keyed pages, at the end-to-end checkpoint.
