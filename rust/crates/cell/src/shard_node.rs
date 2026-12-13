@@ -342,6 +342,7 @@ impl SeatedFollowers {
             open_adapter_reader(&pool, &logs, &self.opener, db_id, self.home.as_ref()).await
         }).await?;
         // A handle opened before the database was sharded gains its port to home here, without being reopened.
+        drop(handle.follower_runtime()?);
         ensure_home_port(&handle, db_id, self.home.as_ref());
         Ok(handle)
     }

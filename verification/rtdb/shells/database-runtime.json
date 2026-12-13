@@ -83,6 +83,23 @@
       "require": {
         "a parked move resolves the floor through the reader selected at the checked source opening": "let MoveMembership \\{ members, ended_owners, inherited_version, read \\} = self\\.move_membership\\(&from_log, &old\\.head\\)\\.await\\?;[\\s\\S]*?exact_floor_frame\\(\\s*read\\.as_ref\\(\\), &from_log, &old, Some\\(&history\\), Version\\(floor\\.position\\),\\s*\\)\\.await\\?[\\s\\S]*?let read = opener\\.runtime\\(Arc::new\\(reader\\)\\)\\.await\\?\\.read;\\s*let folded = read\\.applied_head\\(\\)\\.await\\?;"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/lib.rs"
+      ],
+      "note": "Revision R B4. A followed handle observes admission at its authenticated replica prefix.",
+      "require": {
+        "a follower replaces one cached bundle only after its own replica authenticates the admission": "let mut current = follower\\.runtime\\.lock\\(\\);\\s*let opening = follower\\.replica\\.runtime_opening\\(\\)\\?;\\s*let placed = opening\\.admits_placed_family\\(\\);\\s*if let Some\\(current\\) = current\\.as_ref\\(\\) \\{\\s*if current\\.placed == placed \\{\\s*return Ok\\(Some\\(current\\.bundle\\.clone\\(\\)\\)\\);[\\s\\S]*?if current\\.placed \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_log::errors::LOG_REGRESSED,[\\s\\S]*?let bundle = follower\\.runtimes\\.open\\(base\\)\\?;\\s*\\*current = Some\\(FollowedRuntime \\{ placed, bundle: bundle\\.clone\\(\\) \\}\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/replica.rs"
+      ],
+      "require": {
+        "a follower read rejects a superseded installation generation": "let opening = applied\\.opening\\.ok_or_else\\(replica_unloaded\\)\\?;\\s*if opening\\.admits_placed_family\\(\\) != self\\.placed \\{\\s*return Err\\(Anomaly::from_code\\(Kind::Conflict\\(ConflictKind::GenerationEnded\\)\\.code\\(\\),"
+      }
     }
   ]
 }

@@ -6033,3 +6033,7 @@ Rust regressions are written and remain unrun under resume item 31.
 
 - Run the hosted parked Move floor-evidence and sealed-history reader regressions and the pool Move ownership and floor mutants.
 - s2 judgement. Endpoints that can prove the floor without an authenticated catalog opening continue through the shared seal-only implementation of the floor port.
+
+## S2 followed reader generation
+
+- Run `cargo test --locked -p rtdb-cell bounded_pool_reads_share_a_never_placed_follower_without_a_home_port` and the hosted `a_follower_handle_opened_at_one_shard_gains_its_port_after_a_split_exactly_once` regression.

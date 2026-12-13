@@ -21316,6 +21316,18 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("database-runtime", law, original, mutants)
 
+    def test_followed_runtime_switches_at_authenticated_catalog_admission(self):
+        for law, original, mutants in (
+            ("a follower replaces one cached bundle only after its own replica authenticates the admission",
+             "let opening = follower.replica.runtime_opening()?;",
+             ("let opening = self.writes.authenticated_runtime_opening().await?;",)),
+            ("a follower replaces one cached bundle only after its own replica authenticates the admission",
+             "if current.placed == placed {", ("if true {",)),
+            ("a follower read rejects a superseded installation generation",
+             "if opening.admits_placed_family() != self.placed {", ("if false {",)),
+        ):
+            self.check_rejected_replacements("database-runtime", law, original, mutants)
+
     def test_runtime_move_floor_uses_the_captured_reader(self):
         self.check_rejected_replacements(
             "database-runtime", "a parked move resolves the floor through the reader selected at the checked source opening",

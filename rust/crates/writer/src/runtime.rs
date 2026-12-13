@@ -35,6 +35,7 @@ mod stream;
 pub use stream::{SeatedPrefix, SeatedStream};
 
 /// Selection evidence issued by a writer or reader after opening its checked prefix.
+#[derive(Clone)]
 pub struct AuthenticatedOpening {
     database: [u8; 16],
     admits_placed_family: bool,
@@ -43,6 +44,15 @@ pub struct AuthenticatedOpening {
 impl AuthenticatedOpening {
     pub(crate) fn from_head(database: [u8; 16], head: &DbHead) -> Self {
         Self { database, admits_placed_family: head.placed() }
+    }
+
+    /// Captures the same authenticated prefix the replica publishes to its readers.
+    pub fn followed(follower: &rtdb_tx::follower::Follower) -> Option<Self> {
+        if follower.regressed().is_some() {
+            return None;
+        }
+        let head = follower.head()?;
+        Some(Self::from_head(*follower.db_log().database.as_bytes(), &head.meta))
     }
 
     pub fn database(&self) -> [u8; 16] { self.database }
@@ -92,6 +102,7 @@ impl PartialEq for InstallationGeneration {
 
 impl Eq for InstallationGeneration {}
 
+#[derive(Clone)]
 pub struct RuntimeBundle {
     pub write: Arc<dyn WritePipeline>,
     pub lifecycle: Arc<dyn LifecyclePipeline>,
@@ -103,12 +114,22 @@ pub struct RuntimeBundle {
 pub struct BaseCapabilities {
     opening: AuthenticatedOpening,
     stream: Arc<WriterHandle>,
+    reader: Option<Arc<dyn ReadPipeline>>,
 }
 
 impl BaseCapabilities {
     pub async fn authenticated(stream: Arc<WriterHandle>) -> Result<Self> {
         let opening = stream.authenticated_runtime_opening().await?;
-        Ok(Self { opening, stream })
+        Ok(Self { opening, stream, reader: None })
+    }
+
+    pub fn followed(
+        opening: AuthenticatedOpening, stream: Arc<WriterHandle>, reader: Arc<dyn ReadPipeline>,
+    ) -> Result<Self> {
+        if opening.database() != stream.database_id() {
+            return Err(Anomaly::from_code(rtdb_log::errors::LOG_SCOPE, "The followed runtime belongs to another database"));
+        }
+        Ok(Self { opening, stream, reader: Some(reader) })
     }
 
     pub fn opening(&self) -> &AuthenticatedOpening { &self.opening }
@@ -118,7 +139,7 @@ impl BaseCapabilities {
         RuntimeBundle {
             write: pipeline.clone(),
             lifecycle: pipeline.clone(),
-            read: pipeline,
+            read: self.reader.unwrap_or(pipeline),
             generation: InstallationGeneration::default(),
         }
     }

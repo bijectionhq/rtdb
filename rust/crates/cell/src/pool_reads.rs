@@ -90,6 +90,7 @@ impl PoolReads {
         let handle = self.followers.follow(db_id, || {
             open_adapter_reader(&self.pool, &self.log, &self.opener, db_id, self.home.get())
         }).await?;
+        drop(handle.follower_runtime()?);
         // A handle opened before the database was sharded gains its port here, without being reopened.
         ensure_home_port(&handle, db_id, self.home.get());
         Ok(handle)
@@ -215,6 +216,9 @@ mod tests {
         assert!(Arc::ptr_eq(&first, &second));
         assert!(first.follows());
         assert!(first.home_port().is_none());
+        let first = first.follower_runtime().unwrap().unwrap();
+        let second = second.follower_runtime().unwrap().unwrap();
+        assert!(first.generation == second.generation);
     }
 
     /// A home port that counts the ports asked of it, over a real in-memory home (a guessed fixture, unrun).

@@ -187,6 +187,10 @@ pub struct DatabaseOpener {
 }
 
 impl DatabaseOpener {
+    pub fn database_runtimes(&self) -> &crate::runtime::DatabaseRuntimes {
+        &self.ports.database_runtimes
+    }
+
     pub async fn runtime(&self, stream: Arc<WriterHandle>) -> Result<crate::runtime::RuntimeBundle> {
         let base = crate::runtime::BaseCapabilities::authenticated(stream).await?;
         self.ports.database_runtimes.open(base)

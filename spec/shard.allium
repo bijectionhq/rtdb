@@ -2459,3 +2459,6 @@ entity PendingOwnerHistoryHold {
 -- Only Home orders the first Place, after Prepare and the registration scan.
 -- Adopting a parked Move uses the same selected reader for the source fold and its signed floor frame.
 -- The Move verifier independently checks the presented frame's Home role and floor position.
+-- An already followed database retains its replica and switches its reader bundle when that replica has applied placed catalog admission.
+-- Readers of the earlier bundle refuse a replaced generation.
+-- Before admission a never-placed follower shares its base reader and opens no Home port.

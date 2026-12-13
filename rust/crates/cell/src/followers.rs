@@ -75,7 +75,7 @@ pub(crate) async fn open_pool_follower(
     let buffers = opener.buffers();
     let database = opener.reader_at_head(read, head, buffers.object_store().as_ref(), None).await?;
     let scope = Arc::new(StandingScope { pool: pool.clone(), log: log.database(db.0) });
-    DatabaseHandle::follow_pool(Arc::new(database), scope).await
+    DatabaseHandle::follow_pool(Arc::new(database), scope, opener.database_runtimes().clone()).await
 }
 
 #[cfg(test)]

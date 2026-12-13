@@ -29,7 +29,10 @@ use rtdb_value::{
     coord::{Cut as Basis, WriterEpoch},
     error::{Anomaly, ConflictKind, Kind, Result},
 };
-use rtdb_writer::FollowerSeed;
+use rtdb_writer::{
+    FollowerSeed,
+    runtime::{AuthenticatedOpening, FloorFrameRead, ReadPipeline, VerifiedFloorFrames},
+};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio_util::task::AbortOnDropHandle;
 
@@ -46,6 +49,7 @@ pub struct AppliedHead {
     pub epoch: WriterEpoch,
     pub head: Option<HeadState>,
     pub fault: Option<Anomaly>,
+    opening: Option<AuthenticatedOpening>,
     /// The replica follows no further: a successor writer fenced its segment, or its database was parked when it
     /// opened. Its head stays readable; a newer cut needs the database followed afresh.
     pub ended: bool,
@@ -66,6 +70,7 @@ impl AppliedHead {
             epoch: follower.epoch(),
             head,
             fault: follower.regressed().cloned(),
+            opening: AuthenticatedOpening::followed(follower),
             ended,
         }
     }
@@ -223,6 +228,14 @@ impl ReplicaHandle {
         self.applied.borrow().clone()
     }
 
+    pub(crate) fn runtime_opening(&self) -> Result<AuthenticatedOpening> {
+        let applied = self.applied.borrow();
+        if let Some(fault) = &applied.fault {
+            return Err(fault.clone());
+        }
+        applied.opening.clone().ok_or_else(replica_unloaded)
+    }
+
     /// The replica's applied head now, refused with its sticky fault once it latched one.
     pub fn head(&self) -> Result<HeadState> {
         let applied = self.applied();
@@ -290,4 +303,43 @@ fn behind(min_cut: u64, applied: u64) -> Anomaly {
     Anomaly::from_code(rtdb_fold_persisted::errors::BASIS_AHEAD, "The follower has not applied the cut the read must see")
         .with_context("min-cut", min_cut.into())
         .with_context("applied", applied.into())
+}
+
+
+pub(crate) struct FollowedRead {
+    pub(crate) replica: ReplicaHandle,
+    pub(crate) placed: bool,
+}
+
+impl FollowedRead {
+    fn head(&self) -> Result<HeadState> {
+        let applied = self.replica.applied();
+        if let Some(fault) = applied.fault {
+            return Err(fault);
+        }
+        let opening = applied.opening.ok_or_else(replica_unloaded)?;
+        if opening.admits_placed_family() != self.placed {
+            return Err(Anomaly::from_code(Kind::Conflict(ConflictKind::GenerationEnded).code(),
+                "The follower's catalog selected a new runtime"));
+        }
+        applied.head.ok_or_else(replica_unloaded)
+    }
+}
+
+#[async_trait::async_trait]
+impl FloorFrameRead for FollowedRead {
+    async fn floor_frame(
+        &self, log: &rtdb_log::DatabaseLog, head: &rtdb_log::scoped_head::HeadObservation,
+        archive: Option<&rtdb_unit_store::seal_archive::Archive<'_>>, version: rtdb_value::coord::Version,
+    ) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>> {
+        self.head()?;
+        let frame = VerifiedFloorFrames.floor_frame(log, head, archive, version).await?;
+        self.head()?;
+        Ok(frame)
+    }
+}
+
+#[async_trait::async_trait]
+impl ReadPipeline for FollowedRead {
+    async fn applied_head(&self) -> Result<HeadState> { self.head() }
 }

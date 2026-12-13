@@ -812,12 +812,32 @@ async fn a_follower_handle_opened_at_one_shard_gains_its_port_after_a_split_exac
         let id = placed.database_id("rtdb");
         let db_id = rtdb_value::coord::DatabaseId::from(id);
         let none: Arc<dyn rtdb_cell::pool_reads::FollowerHome> = Arc::new(NoPort);
-        let handle = Arc::new(rtdb_database::DatabaseHandle::follow(Arc::new(placed.cell.reader(id).await)).await.unwrap());
+        let log = placed.cell.logs().observer(id).pool();
+        let registers = rtdb_store::register::RegisterStore::in_memory();
+        let pool_reads = rtdb_cell::pool_reads::PoolReads::new(rtdb_cell::pool_reads::PoolReadsParts {
+            cell: rtdb_store::register::Cell::new(log.scope.cell.as_str()),
+            pool: rtdb_store::register::Pool::new(log.scope.pool.to_string()),
+            registers: rtdb_cell::registers::Registers::new(registers.space().clone()),
+            log,
+            opener: placed.cell.storage().clone(),
+            max_followed: 2,
+            home: Some(none.clone()),
+        });
+        let rtdb_database::ReadConsistency::Bounded(read) = rtdb_database::ReadConsistency::of(None, Some(0), None)
+            else { unreachable!() };
+        let handle = pool_reads.reader(db_id, &read).await.unwrap();
+        let base = handle.follower_runtime().unwrap().unwrap();
         assert!(!rtdb_cell::pool_reads::ensure_home_port(&handle, db_id, Some(&none)), "N = 1: nothing is placed, and no port is asked");
         assert!(handle.home_port().is_none());
 
         placed.split("rtdb", shard_one()).await;
         handle.follower_progress().await.unwrap();
+        let installed = handle.follower_runtime().unwrap().unwrap();
+        assert!(base.generation != installed.generation);
+        let same_generation = handle.follower_runtime().unwrap().unwrap();
+        assert!(installed.generation == same_generation.generation);
+        let Err(stale) = base.read.applied_head().await else { panic!("the previous generation still serves") };
+        assert!(stale.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::GenerationEnded)));
         let reads = placed.serving("rtdb").placed().handle().shard_reads().await.unwrap().expect("the split database writes across shards");
         let home: Arc<dyn rtdb_cell::pool_reads::FollowerHome> = Arc::new(InProcessHome(reads.readers[&rtdb_format::log_record::shard::ShardId::HOME].port()));
         let attached = futures::future::join_all((0..8).map(|_| {
