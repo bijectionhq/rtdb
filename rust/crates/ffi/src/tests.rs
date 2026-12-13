@@ -353,6 +353,7 @@ process:
 /// The cell the suite's regions join. `RTDB_FFI_CELL` names a JSON file holding an array of node configuration
 /// documents, one per node identity the cell issued for the suite, each naming its own listeners. A region holds one identity while it is open, so as many regions are open at once as the
 /// file has identities.
+/// Each node fixture enables insecure local root on loopback and explicitly opens its unprovisioned test attachments.
 struct Cell { free: std::sync::Mutex<Vec<String>>, returned: std::sync::Condvar }
 
 impl Cell {

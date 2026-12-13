@@ -1895,7 +1895,7 @@ mod tests {
         let writer_handle = storage.writer_database(database).await.unwrap();
         writer_handle.open_writer(won).await.unwrap();
 
-        let multi = Arc::new(rtdb_session::serving::Attachment::new(rtdb_database::serving::HostedDatabase::new(rtdb_database::DatabaseHandle::open(std::sync::Arc::new(writer_handle)), cell_memory)));
+        let multi = Arc::new(rtdb_session::serving::Attachment::new(rtdb_database::serving::HostedDatabase::new(rtdb_database::DatabaseHandle::open(std::sync::Arc::new(writer_handle)), cell_memory).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)));
         let permit = node.try_reserve_attachment_open().unwrap().expect("a fresh placed node has an open slot");
         let placement = rtdb_database::attached::AttachmentAt { database, version: 1, segment: 0 };
         let driver = TestNode { node: node.clone(), task: Some(tokio::spawn(driver.run())) };

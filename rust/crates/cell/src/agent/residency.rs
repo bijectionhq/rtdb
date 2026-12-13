@@ -272,6 +272,7 @@ impl Residency {
         let reads = crate::pool_reads::PoolReads::new(crate::pool_reads::PoolReadsParts {
             cell: seats.cell().clone(), pool: seats.pool().clone(), registers: seats.registers().clone(),
             log: seats.pool_log().clone(), opener: databases.opener().clone(), max_followed: options.admission.max_followed,
+            unprovisioned_access: options.unprovisioned_access,
             // A node's route to home is attached once its process built it ([`PoolReads::attach_home`]): it dials as a member that
             // names no shard, which home serves the follower calls alone.
             home: None,
@@ -577,7 +578,7 @@ impl Residency {
                 residency.appended(db_id, &attachment);
             }
         });
-        let access = self.tenant_access(db).await?;
+        let access = self.reads.attachment_access(db).await?;
         self.attachments.attach(catalog_name(db_id), Arc::clone(serving.handle()), placement, permit, access, self.seats.pool().to_string(), feed_key).await?;
         let now = self.monotonic.now().into_tokio();
         let transient_erase = erase_only.is_some();

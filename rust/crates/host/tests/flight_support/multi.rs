@@ -224,7 +224,7 @@ impl Running {
         let node = u8::try_from(version).expect("fewer than 256 attachments");
         let seat = Arc::new(Seat::new(self.cell.writer(id, node).await));
         let serving = Arc::new(Attachment::new(
-            rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&self.cell.memory))
+            rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&self.cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)
                 .with_capability_scope("pool".into(), id.as_bytes().to_vec())
                 .with_writer_gate(Arc::new(rtdb_database::serving::WriterWorkGate::default())),
         ));

@@ -443,7 +443,7 @@ async fn owner_page_rows_equal_home_feed_rows_clipped_to_the_cells() {
         Version(fixture.owner_at), Version(fixture.through), &selection, Some(seat.shard), None, true,
     ).await.unwrap() else { panic!("expected partial owner commit") };
     assert_eq!(partial.version(), fixture.owner_at);
-    let home = HostedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&fixture.writer))), Arc::clone(&fixture.cell.memory));
+    let home = HostedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&fixture.writer))), Arc::clone(&fixture.cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open);
     let clock = OwnerFixtureClock { archive: &archive, certificate: &certificate, seat: &seat, head: &owner };
     let selected_key = rtdb_value::place::row_key(PLACE, b"owned");
     for (label, allowed) in [(b"allowed".to_vec(), true), (b"other".to_vec(), false)] {
@@ -1001,7 +1001,7 @@ async fn a_lagging_follower_refuses_both_bounds_below_an_acknowledged_raise() {
 
     let follower = Arc::new(DatabaseHandle::follow(std::sync::Arc::new(cell.reader(db.0).await)).await.unwrap());
     let stale = follower.follower_head().unwrap().cut();
-    let attachment = Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(&follower), Arc::clone(&cell.memory)));
+    let attachment = Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(&follower), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open));
     let cancellation = CancellationToken::new();
     let below = older.basis.position();
     let query = rtdb_adapter_api::typed::queries(&count_at(db, below).queries).unwrap().remove(0).query;
@@ -1099,7 +1099,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     let follower = Arc::new(DatabaseHandle::follow(std::sync::Arc::new(cell.reader(child_db.0).await)).await.unwrap());
     let stale = follower.follower_head().unwrap();
     let held = InflightBasis::of(&stale);
-    let attachment = Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(&follower), Arc::clone(&cell.memory)));
+    let attachment = Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(&follower), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open));
     let feed = attachment.placed().adapter_feed_family_basis().await.unwrap().unwrap();
     let cancellation = CancellationToken::new();
     let query = rtdb_adapter_api::typed::queries(&count_at(child_db, post_erased_pos).queries).unwrap().remove(0).query;
@@ -1124,7 +1124,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     assert_eq!(follower.follower_head().unwrap().cut(), stale.cut());
 
     let child = Arc::new(cell.writer(child_db.0, 3).await);
-    let live = rtdb_database::serving::HostedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&child))), Arc::clone(&cell.memory));
+    let live = rtdb_database::serving::HostedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&child))), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open);
     let (fresh, _) = live.adapter_read(vec![query.clone()], None, AdapterReadEvidence::None,
         &rtdb_value::labels::ReaderScope::Unrestricted, &cancellation, false).await.unwrap();
     assert_eq!(fresh.answers[0].answer, Answer::Count(1));
@@ -1198,7 +1198,7 @@ async fn speculative_read_and_delivery_admit_the_live_family_mask_without_a_chil
         adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
 
     let handle = Arc::new(DatabaseHandle::open(member));
-    let serving = HostedDatabase::new(Arc::clone(&handle), Arc::clone(&cell.memory));
+    let serving = HostedDatabase::new(Arc::clone(&handle), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open);
     let cancellation = CancellationToken::new();
     let query = rtdb_adapter_api::typed::queries(&count_at(child, pos).queries).unwrap().remove(0).query;
     let read = || serving.adapter_read_speculative(vec![query.clone()], None, None, &ReaderScope::Unrestricted, &cancellation, false);
@@ -1237,7 +1237,7 @@ async fn speculative_delivery_refuses_a_capture_below_a_new_live_floor() {
     };
     writer.adapter_submit(epoch, [4; 32], submit(1, vec![define()]),
         adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
-    let serving = HostedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&writer))), Arc::clone(&cell.memory));
+    let serving = HostedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&writer))), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open);
     let cancellation = CancellationToken::new();
     let capture = || serving.adapter_read_speculative(vec![], None, None, &ReaderScope::Unrestricted, &cancellation, false);
     let (_, held, generation, older) = capture().await.unwrap();
@@ -1902,7 +1902,7 @@ async fn a_split_parent_answers_typed_snapshot_reads_from_its_pinned_floor_withi
     let until = rtdb_effects::system::monotonic().now().saturating_add(std::time::Duration::from_secs(10));
     let query = rtdb_adapter_api::typed::queries(&count_at(db, second).queries).unwrap().remove(0).query;
     let follower = rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(cell.reader(db.0).await)).await.unwrap();
-    let follower = rtdb_session::serving::Attachment::new(rtdb_database::serving::HostedDatabase::new(follower, Arc::clone(&cell.memory)));
+    let follower = rtdb_session::serving::Attachment::new(rtdb_database::serving::HostedDatabase::new(follower, Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open));
     for (scope, expected) in [(rtdb_value::labels::ReaderScope::PublicOnly, 0), (rtdb_value::labels::ReaderScope::Unrestricted, 3)] {
         let head = rtdb_database::read_capture::CapturedHead::from(writer.applied_head().await.unwrap());
         let live = rtdb_database::feeds::read_typed(&head, follower.placed().files(), std::slice::from_ref(&query), Some(second), &scope, false).await.unwrap();
@@ -2034,7 +2034,7 @@ async fn retained_place_census_on_a_fork_includes_its_inherited_cap_and_own_hist
     clock.store(130, Ordering::SeqCst);
     child.adapter_submit(child_epoch, [4; 32], batch(child_id, 1, vec![at_place(b"local", b"own", b"u-own")]),
         adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
-    let driver = HostedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&child))), Arc::clone(&cell.memory));
+    let driver = HostedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&child))), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open);
     let cancellation = CancellationToken::new();
     let request = || Request { table: table(), start: Start::Head, limit: NonZeroUsize::new(16).unwrap(), hold: None };
     let report = rtdb_typed::read::ReadReport::default();
@@ -2292,10 +2292,11 @@ async fn erase_descendant_bindings_by_name(placed: bool) {
     let reads = PoolReads::new(PoolReadsParts {
         cell: Cell::new("cell"), pool, registers: Registers::new(rtdb_store::register::RegisterStore::in_memory().space().clone()),
         log: logs.clone(), opener: cell.storage().clone(), max_followed: 2, home: None,
+        unprovisioned_access: rtdb_database::serving::UnprovisionedAccess::Open,
     });
     let child_history = reads.family_subject_history(child_id.into());
     let root_history = reads.family_subject_history(parent_id.into());
-    let child_attachment = HostedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&child))), Arc::clone(&cell.memory));
+    let child_attachment = HostedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&child))), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open);
     let routes = Predicate {
         table: binding::table(), places: Default::default(), families: [b"bindings".to_vec()].into(),
         valid: ValidSelect::All, filter: None,
@@ -2348,7 +2349,7 @@ async fn erase_descendant_bindings_by_name(placed: bool) {
     } else {
         None
     };
-    let root_attachment = HostedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&parent))), Arc::clone(&cell.memory));
+    let root_attachment = HostedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&parent))), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open);
     let (root_intake, _) = root_attachment.family_subject_page(MemberRead::Writer, &root_history, &grant, &routes,
         subject, MemberSubjectWork::Intake, 10, &cancel).await.unwrap();
     let (root_page, _) = root_attachment.family_subject_page(MemberRead::Writer, &root_history, &grant, &routes,
@@ -2375,7 +2376,7 @@ async fn erase_descendant_bindings_by_name(placed: bool) {
     assert_eq!(members.unwrap(), [family_root, child].into());
     if let Some((points, hot_verdicts)) = placed_points {
         let FamilyMember::Dormant(handle) = reads.family_member(child).await.unwrap() else { panic!("child must stay parked") };
-        let attachment = HostedDatabase::new(handle, Arc::clone(&cell.memory));
+        let attachment = HostedDatabase::new(handle, Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open);
         let (cold_verdicts, _) = attachment.descendant_binding_probe(
             MemberRead::Dormant, &child_history, &ProbeGrant { denied: None }, &DecisionVisibility::unrestricted(),
             &points, &cancel,
@@ -2389,7 +2390,7 @@ async fn erase_descendant_bindings_by_name(placed: bool) {
     assert!(reads.admit_family_member(child, None, &root_only).await.is_err());
     let read_parked = async || {
         let FamilyMember::Dormant(handle) = reads.family_member(child).await.unwrap() else { panic!("child must stay parked") };
-        let attachment = HostedDatabase::new(handle, Arc::clone(&cell.memory));
+        let attachment = HostedDatabase::new(handle, Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open);
         let mut position = Default::default();
         let mut hits = Vec::new();
         for _ in 0..64 {
@@ -2444,7 +2445,7 @@ async fn first_placement_junction_opens_the_live_home_predecessor_and_the_split_
     assert!(boundary.boundary.unwrap().first_placement);
 
     let driver = rtdb_database::serving::HostedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&fixture.writer))),
-        Arc::clone(&fixture.cell.memory));
+        Arc::clone(&fixture.cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open);
     let frame = driver.adapter_cut_frame(after).await.unwrap().unwrap();
     let proof = rtdb_history::certificate::SealedFrame {
         genesis: frame.witness.genesis, seal: frame.witness.seal.unwrap(),

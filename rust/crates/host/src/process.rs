@@ -361,13 +361,13 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolAdapter {
         }
         let agent = self.agent()?;
         let reads = agent.residency().reads();
-        let db_id = reads.admit(name, principal.user_id()).await?;
+        let (db_id, access) = reads.admit(name, principal.user_id()).await?;
         if self.demand.place(&origin, db_id, self.monotonic.now()) == ReadPlace::Pool
             && let Some(follower) = agent.mover().read_follower(db_id, origin.proof, origin.remote).await
         {
             return Ok(rtdb_adapter_server::data::adapter::ReaderTarget::Peer(follower));
         }
-        Ok(rtdb_adapter_server::data::adapter::ReaderTarget::Replica(followed_attachment(reads, db_id, &read, &self.pool, &self.memory).await?))
+        Ok(rtdb_adapter_server::data::adapter::ReaderTarget::Replica(followed_attachment(reads, db_id, &read, &self.pool, &self.memory, access).await?))
     }
 
     async fn writer(
@@ -375,7 +375,7 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolAdapter {
         purpose: rtdb_adapter_server::data::adapter::WriterPurpose,
     ) -> Result<rtdb_adapter_server::data::adapter::WriterTarget> {
         let agent = self.agent()?;
-        let db_id = agent.residency().reads().admit(name, principal.user_id()).await?;
+        let (db_id, _) = agent.residency().reads().admit(name, principal.user_id()).await?;
         use rtdb_adapter_server::data::adapter::{WriterPurpose, WriterTarget};
         let origin = if origin.relayed {
             AdapterOrigin::Relay
@@ -446,9 +446,13 @@ impl rtdb_adapter_server::data::adapter::FamilyMemberRouting for PoolAdapter {
         use rtdb_cell::pool_reads::FamilyMember;
 
         let agent = self.agent()?;
-        match agent.residency().reads().family_member(member).await? {
-            FamilyMember::Dormant(handle) => Ok(FamilyMemberTarget::Dormant(
-                rtdb_database::serving::HostedDatabase::new(handle, Arc::clone(&self.memory)))),
+        let reads = agent.residency().reads();
+        match reads.family_member(member).await? {
+            FamilyMember::Dormant(handle) => {
+                let access = reads.attachment_access(rtdb_store::register::Db(member.uuid())).await?;
+                Ok(FamilyMemberTarget::Dormant(
+                    rtdb_database::serving::HostedDatabase::new(handle, Arc::clone(&self.memory)).with_attachment_access(access)))
+            }
             FamilyMember::Hot => {
                 let origin = if origin.relayed { AdapterOrigin::Relay }
                     else { AdapterOrigin::Client { proof: origin.proof, remote: origin.remote } };
@@ -485,10 +489,12 @@ impl rtdb_adapter_server::data::adapter::ReadIndexRouting for PoolAdapter {
 pub(crate) async fn followed_attachment(
     reads: &rtdb_cell::pool_reads::PoolReads, db_id: rtdb_value::coord::DatabaseId,
     read: &rtdb_database::ReplicaRead, pool: &str, memory: &Arc<MemoryBudget>,
+    access: rtdb_database::serving::AttachmentAccess,
 ) -> Result<Arc<rtdb_database::serving::HostedDatabase>> {
     let feed_key = reads.feed_key(db_id).await?;
     Ok(Arc::new(
         rtdb_database::serving::HostedDatabase::new(reads.reader(db_id, read).await?, Arc::clone(memory))
+            .with_attachment_access(access)
             .with_capability_scope(pool.to_owned(), feed_key),
     ))
 }
@@ -761,6 +767,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     }
     // The disk cache's lifetime orders this node in `rank`, and the zone's peers read its cache over mTLS.
     let mut agent_options = settings.agent;
+    agent_options.unprovisioned_access = storage_configuration.unprovisioned_attachments;
     if let (Some(cache), Some(root)) = (server.disk_cache().cloned(), cache_root) {
         let lifetime = zone_peers::cache_lifetime(&root)?;
         agent_options.cache = Some(lifetime.as_uuid().hyphenated().to_string());

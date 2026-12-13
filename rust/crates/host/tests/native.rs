@@ -1057,7 +1057,7 @@ async fn a_write_to_a_database_attached_only_to_read_is_refused_for_want_of_a_wr
     let node = &placed.node;
     let db_id = uuid::Uuid::new_v4();
     placed.cell.create(db_id).await;
-    let reader = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(rtdb_database::DatabaseHandle::open(std::sync::Arc::new(placed.cell.reader(db_id).await)), Arc::clone(&placed.cell.memory))));
+    let reader = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(rtdb_database::DatabaseHandle::open(std::sync::Arc::new(placed.cell.reader(db_id).await)), Arc::clone(&placed.cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)));
     let permit = node.try_reserve_attachment_open().unwrap().unwrap();
     let placement = AttachmentAt { database: db_id, version: 1, segment: 0 };
     node.attach_hosted("ro_db".into(), reader, placement, permit).await.unwrap();

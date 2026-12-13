@@ -9,6 +9,7 @@ mod domain;
 
 use std::{collections::{BTreeMap, BTreeSet}, path::PathBuf, time::Duration};
 use rtdb_auth::{AuthConfig, Secret};
+use rtdb_database::serving::UnprovisionedAccess;
 use yaml::{Yaml, YamlFields, parse_yaml, resolve_env_vars, scalar_string};
 use {rtdb_value::error::{Anomaly, Result}, rtdb_value::position::TxId};
 
@@ -111,6 +112,7 @@ pub struct NodeConfiguration {
     pub garbage: GarbageSettings,
     pub search: SearchSettings,
     pub auth: AuthConfig,
+    pub unprovisioned_attachments: UnprovisionedAccess,
     pub tracing: TracingSettings,
     pub modules: Vec<ModuleSettings>,
     pub read_only_databases: bool,
@@ -211,7 +213,8 @@ impl NodeConfiguration {
                 trust_roots: None,
                 health, remotes, memory_cache, disk_cache, peer_cache,
                 default_timezone: None, statement_timeout: None, indexer, compactor: compactor(None, environment)?, garbage: garbage(None)?, search: search(None)?, auth: authentication::default_auth(environment),
-                tracing: tracing(None)?, modules: Vec::new(), read_only_databases: false, default_v1_serving: false, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases: BTreeSet::new(), node_id, join_build_rows, generate_series_end_exclusive,
+                unprovisioned_attachments: UnprovisionedAccess::Deny, tracing: tracing(None)?, modules: Vec::new(),
+                read_only_databases: false, default_v1_serving: false, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases: BTreeSet::new(), node_id, join_build_rows, generate_series_end_exclusive,
                 #[cfg(feature = "multi")]
                 apple_sync,
                 #[cfg(feature = "multi")]
@@ -226,6 +229,11 @@ impl NodeConfiguration {
             let garbage = garbage(fields.take("garbageCollector"))?;
             let search = search(fields.take("search"))?;
             let auth = fields.take("authn").map(|value| authentication::decode(value, environment)).transpose()?.unwrap_or_else(|| authentication::default_auth(environment));
+            let unprovisioned_attachments = if fields.boolean("openUnprovisionedAttachments")?.unwrap_or(false) {
+                UnprovisionedAccess::Open
+            } else {
+                UnprovisionedAccess::Deny
+            };
             #[cfg(feature = "multi")]
             let installation_admin = authentication::installation_administrators(
                 fields.sequence("installationAdminPrincipals")?, fields.sequence("installationCreatePrincipals")?,
@@ -251,7 +259,7 @@ impl NodeConfiguration {
                 adapter_heads: None,
                 #[cfg(feature = "multi")]
                 trust_roots: None,
-                health, remotes, memory_cache, disk_cache, peer_cache, default_timezone, statement_timeout, indexer, compactor, garbage, search, auth, tracing, modules, read_only_databases, default_v1_serving, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases, node_id, join_build_rows, generate_series_end_exclusive,
+                health, remotes, memory_cache, disk_cache, peer_cache, default_timezone, statement_timeout, indexer, compactor, garbage, search, auth, unprovisioned_attachments, tracing, modules, read_only_databases, default_v1_serving, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases, node_id, join_build_rows, generate_series_end_exclusive,
                 #[cfg(feature = "multi")]
                 apple_sync,
                 #[cfg(feature = "multi")]

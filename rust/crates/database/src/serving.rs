@@ -195,7 +195,7 @@ impl AdapterWitnessHead {
     }
 }
 
-/// Explicit attachment access policy: never an `Option` meaning admit-all.
+/// Access to one published attachment.
 #[derive(Clone, Debug)]
 pub enum AttachmentAccess {
     Open,
@@ -203,18 +203,65 @@ pub enum AttachmentAccess {
 }
 
 impl AttachmentAccess {
-    pub fn from_option(access: Option<crate::attached::TenantAccess>) -> Self {
-        match access {
-            None => Self::Open,
-            Some(access) => Self::Granted(access),
-        }
-    }
-
     pub fn admits(&self, principal: Option<&str>) -> bool {
         match self {
             Self::Open => true,
             Self::Granted(access) => access.admits(principal),
         }
+    }
+}
+
+impl Default for AttachmentAccess {
+    fn default() -> Self {
+        Self::Granted(crate::attached::TenantAccess::Hidden)
+    }
+}
+
+/// The operator's policy for databases without a provisioned tenant grant.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum UnprovisionedAccess {
+    #[default]
+    Deny,
+    Open,
+    /// An in-process installation can grant unprovisioned attachments to one trusted account.
+    Principal(&'static str),
+}
+
+impl UnprovisionedAccess {
+    pub fn attachment(self, tenant: Option<crate::attached::TenantAccess>) -> AttachmentAccess {
+        match (tenant, self) {
+            (Some(tenant), _) => AttachmentAccess::Granted(tenant),
+            (None, Self::Deny) => AttachmentAccess::default(),
+            (None, Self::Open) => AttachmentAccess::Open,
+            (None, Self::Principal(principal)) => AttachmentAccess::Granted(crate::attached::TenantAccess::Granted {
+                principals: [principal.to_owned()].into(),
+            }),
+        }
+    }
+}
+
+#[cfg(test)]
+mod attachment_access_tests {
+    use super::*;
+    use crate::attached::TenantAccess;
+
+    #[test]
+    fn missing_tenant_access_denies_by_default_and_explicit_grants_take_priority() {
+        assert!(!AttachmentAccess::default().admits(Some("rtdb")));
+        assert!(!UnprovisionedAccess::default().attachment(None).admits(Some("rtdb")));
+        assert!(UnprovisionedAccess::Open.attachment(None).admits(None));
+        assert!(!UnprovisionedAccess::Open.attachment(Some(TenantAccess::Hidden)).admits(Some("rtdb")));
+
+        let granted = TenantAccess::Granted { principals: ["tenant".to_owned()].into() };
+        for fallback in [UnprovisionedAccess::Deny, UnprovisionedAccess::Open, UnprovisionedAccess::Principal("rtdb")] {
+            let access = fallback.attachment(Some(granted.clone()));
+            assert!(access.admits(Some("tenant")));
+            assert!(!access.admits(Some("rtdb")));
+            assert!(!access.admits(None));
+        }
+        let embedded = UnprovisionedAccess::Principal("rtdb").attachment(None);
+        assert!(embedded.admits(Some("rtdb")));
+        assert!(!embedded.admits(None));
     }
 }
 
@@ -224,12 +271,6 @@ pub struct AccessRegister {
 }
 
 impl AccessRegister {
-    pub fn open() -> Arc<Self> {
-        Arc::new(Self {
-            current: parking_lot::RwLock::new(AttachmentAccess::Open),
-        })
-    }
-
     pub fn new(access: AttachmentAccess) -> Arc<Self> {
         Arc::new(Self {
             current: parking_lot::RwLock::new(access),
@@ -326,7 +367,7 @@ impl HostedDatabase {
             storage: buffers,
             capability_scope: None,
             anchor_router: None,
-            access: AccessRegister::open(),
+            access: AccessRegister::new(AttachmentAccess::default()),
             memory,
             writer_gate: None,
         }
@@ -358,8 +399,8 @@ impl HostedDatabase {
         self.handle.tx_status_anchored_via(key, namespace, anchor, self.anchor_route()).await
     }
 
-    pub fn with_tenant_access(mut self, access: Option<crate::attached::TenantAccess>) -> Self {
-        self.access = AccessRegister::new(AttachmentAccess::from_option(access));
+    pub fn with_attachment_access(mut self, access: AttachmentAccess) -> Self {
+        self.access = AccessRegister::new(access);
         self
     }
 

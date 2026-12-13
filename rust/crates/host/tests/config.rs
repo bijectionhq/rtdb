@@ -265,6 +265,15 @@ fn startup_auth_rules_remain_ordered() {
 }
 
 #[test]
+fn open_unprovisioned_attachments_requires_explicit_opt_in() {
+    use rtdb_database::serving::UnprovisionedAccess;
+
+    assert_eq!(decode("{}").unwrap().unprovisioned_attachments, UnprovisionedAccess::Deny);
+    assert_eq!(decode("openUnprovisionedAttachments: false").unwrap().unprovisioned_attachments, UnprovisionedAccess::Deny);
+    assert_eq!(decode("openUnprovisionedAttachments: true").unwrap().unprovisioned_attachments, UnprovisionedAccess::Open);
+}
+
+#[test]
 fn omitted_user_list_rules_match_no_login() {
     let config = decode("authn: !UserList {users: {alice: !Argon2id encoded}}").unwrap();
     let AuthConfig::UserList { rules, .. } = config.auth else { panic!() };

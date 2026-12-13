@@ -9,3 +9,4 @@ authn: !UserList
   users: {}
   rules: []
   grants: {}
+# Provision attachment access for databases served by this node.

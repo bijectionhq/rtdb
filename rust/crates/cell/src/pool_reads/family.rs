@@ -76,7 +76,7 @@ impl PoolReads {
         name: &str,
         account: Option<&str>,
     ) -> Result<(DatabaseId, rtdb_database::read_tokens::ReadTokens)> {
-        let root = self.admit(name, account).await?;
+        let (root, _) = self.admit(name, account).await?;
         let state = self.opener.reader_state(root.uuid()).await?;
         let tokens = rtdb_database::read_tokens::ReadTokens::new(
             root.uuid(),
@@ -149,7 +149,7 @@ impl PoolReads {
         let route = records.read_route(&self.cell, db).await?.ok_or(ProtectedRowUnreadable)?;
         let binding = records.binding(&self.cell, db).await?.ok_or(ProtectedRowUnreadable)?;
         if route.value.pool != *home || *home == self.pool || root == member
-            || binding.access.is_some_and(|access| !access.admits(account))
+            || !self.unprovisioned_access.attachment(binding.access).admits(account)
             || !self.family_member_covered(root, coverage).await?
         {
             return Err(ProtectedRowUnreadable.into());
@@ -231,11 +231,7 @@ impl PoolReads {
         if !audience {
             return Err(ProtectedRowUnreadable.into());
         }
-        if self
-            .tenant_access(Db(member.uuid()))
-            .await?
-            .is_some_and(|access| !access.admits(account))
-        {
+        if !self.attachment_access(Db(member.uuid())).await?.admits(account) {
             return Err(ProtectedRowUnreadable.into());
         }
         Ok(())

@@ -462,6 +462,7 @@ impl Cell {
             read_placement: None,
             options: AgentOptions {
                 member_ttl: MEMBER_TTL, admission: options.admission,
+                unprovisioned_access: rtdb_database::serving::UnprovisionedAccess::Open,
                 reseal_every: options.writer_tick.unwrap_or(Duration::from_millis(250)),
                 job_every: options.job_every.unwrap_or(AgentOptions::default().job_every),
                 ..AgentOptions::default()

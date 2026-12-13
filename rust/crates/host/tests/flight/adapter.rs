@@ -570,7 +570,7 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolRoute {
         let reader = self.readers.reader(uuid::Uuid::from_bytes([id; 16])).await;
         Ok(rtdb_adapter_server::data::adapter::ReaderTarget::Replica(Arc::new(rtdb_database::serving::HostedDatabase::new(
             rtdb_database::DatabaseHandle::open(std::sync::Arc::new(reader)), Arc::clone(&self.readers.memory),
-        ))))
+        ).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open))))
     }
 
     async fn writer(&self, _: &str, _: &rtdb_auth::Principal, origin: rtdb_grpc::origin::RequestOrigin, _: rtdb_adapter_server::data::adapter::WriterPurpose) -> rtdb_value::error::Result<rtdb_adapter_server::data::adapter::WriterTarget> {
@@ -798,7 +798,7 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for FollowerRoute {
             [name.strip_prefix("db-").unwrap().parse::<u8>().unwrap(); 16]
         };
         let followed = rtdb_database::DatabaseHandle::follow(std::sync::Arc::new(self.readers.reader(uuid::Uuid::from_bytes(id)).await)).await?;
-        Ok(rtdb_adapter_server::data::adapter::ReaderTarget::Replica(Arc::new(rtdb_database::serving::HostedDatabase::new(followed, Arc::clone(&self.readers.memory)))))
+        Ok(rtdb_adapter_server::data::adapter::ReaderTarget::Replica(Arc::new(rtdb_database::serving::HostedDatabase::new(followed, Arc::clone(&self.readers.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open))))
     }
 
     async fn writer(&self, _: &str, _: &rtdb_auth::Principal, _: rtdb_grpc::origin::RequestOrigin, _: rtdb_adapter_server::data::adapter::WriterPurpose) -> rtdb_value::error::Result<rtdb_adapter_server::data::adapter::WriterTarget> {
@@ -1709,7 +1709,7 @@ mod writer_scope {
             }),
         );
         let seat = Seat::new(logs.writer(DATABASE, 1).await.unwrap());
-        let writer = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))));
+        let writer = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)));
         let epoch = writer.placed().local_writer_epoch().await.unwrap();
         let permit = running.node.try_reserve_attachment_open().unwrap().unwrap();
         running.node.attach_hosted(
@@ -1835,7 +1835,7 @@ mod writer_scope {
                 std::sync::Arc::new(suspension::successor(&cell, DATABASE, 2, epoch).await),
             ),
             Arc::clone(&cell.memory),
-        )));
+        ).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)));
         let successor_epoch = cell.logs().head(DATABASE).await.unwrap().version.0;
         assert!(successor_epoch > epoch);
         let permit = running.node.try_reserve_attachment_open().unwrap().unwrap();
@@ -2029,7 +2029,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
         cell.create(DATABASE).await;
         let seat = Seat::new(cell.writer(DATABASE, 1).await);
-        let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))));
+        let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)));
         let permit = running.node.try_reserve_attachment_open().unwrap().unwrap();
         running.node.attach_hosted("tenant".into(), serving, AttachmentAt { database: DATABASE, version: 1, segment: 1 }, permit).await.unwrap();
         let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
@@ -2094,7 +2094,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
             ports.census_fence_reader = Some(Arc::new(registers.control_records()));
         }));
         let seat = Seat::new(logs.writer(DATABASE, 1).await.unwrap());
-        let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))));
+        let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)));
         let epoch = serving.placed().local_writer_epoch().await.unwrap();
         let permit = running.node.try_reserve_attachment_open().unwrap().unwrap();
         running.node.attach_hosted("tenant".into(), serving, AttachmentAt { database: DATABASE, version: epoch, segment: 1 }, permit).await.unwrap();
@@ -2141,7 +2141,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
             attempt_lease_micros: stock.lease_micros, stock,
         }));
         let seat = Seat::new(logs.writer(DATABASE, 1).await.unwrap());
-        let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))));
+        let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)));
         let epoch = serving.placed().local_writer_epoch().await.unwrap();
         let permit = running.node.try_reserve_attachment_open().unwrap().unwrap();
         running.node.attach_hosted("tenant".into(), serving, AttachmentAt { database: DATABASE, version: epoch, segment: 1 }, permit).await.unwrap();
@@ -2293,7 +2293,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
         cell.create(DATABASE).await;
         let seat = Seat::new(cell.writer(DATABASE, 1).await);
-        let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))));
+        let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)));
         let epoch = serving.placed().adapter_writer(&tokio_util::sync::CancellationToken::new()).await.unwrap().epoch;
         let permit = running.node.try_reserve_attachment_open().unwrap().unwrap();
         running.node.attach_hosted(
@@ -2362,7 +2362,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
             ports.due_reporter = Some(CellDueReporter::new(registers.clone(), Pool::new("pool"), "reaction-test"));
         }));
         let seat = Seat::new(logs.writer(DATABASE, 1).await.unwrap());
-        let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))));
+        let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)));
         let epoch = serving.placed().adapter_writer(&tokio_util::sync::CancellationToken::new()).await.unwrap().epoch;
         let permit = running.node.try_reserve_attachment_open().unwrap().unwrap();
         running.node.attach_hosted(
@@ -2489,7 +2489,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
             ports.census_fence_reader = Some(Arc::new(registers.control_records()));
         }).with_reservation_limits(ChargingLimits { attempt_lease_micros: stock.lease_micros, stock }));
         let seat = Seat::new(logs.writer(DATABASE, 1).await.unwrap());
-        let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))));
+        let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)));
         let epoch = serving.placed().adapter_writer(&tokio_util::sync::CancellationToken::new()).await.unwrap().epoch;
         let permit = running.node.try_reserve_attachment_open().unwrap().unwrap();
         running.node.attach_hosted(
@@ -2720,7 +2720,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
         cell.create(DATABASE).await;
         let seat = Seat::new(cell.writer(DATABASE, 1).await);
-        let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))));
+        let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)));
         let epoch = serving.placed().adapter_writer(&tokio_util::sync::CancellationToken::new()).await.unwrap().epoch;
         let permit = running.node.try_reserve_attachment_open().unwrap().unwrap();
         running.node.attach_hosted(
@@ -2844,7 +2844,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
         cell.create(DATABASE).await;
         let seat = Seat::new(cell.writer(DATABASE, 1).await);
-        let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))));
+        let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)));
         let permit = running.node.try_reserve_attachment_open().unwrap().unwrap();
         running.node.attach_hosted(
             "tenant".into(),
@@ -2981,7 +2981,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         cell.create(DATABASE).await;
         let seat = Seat::new(cell.writer(DATABASE, 1).await);
         let running = start().await;
-        let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))));
+        let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)));
         let permit = running.node.try_reserve_attachment_open().unwrap().unwrap();
         running.node.attach_hosted(
             "tenant".into(), serving, AttachmentAt { database: DATABASE, version: 1, segment: 1 }, permit,
@@ -3034,7 +3034,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
         cell.create(DATABASE).await;
         let fence = {
-            let initial = Attachment::new(rtdb_database::serving::HostedDatabase::new(rtdb_database::DatabaseHandle::open(std::sync::Arc::new(cell.writer(DATABASE, 1).await)), Arc::clone(&cell.memory)));
+            let initial = Attachment::new(rtdb_database::serving::HostedDatabase::new(rtdb_database::DatabaseHandle::open(std::sync::Arc::new(cell.writer(DATABASE, 1).await)), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open));
             let cancellation = tokio_util::sync::CancellationToken::new();
             let bound = initial.placed().adapter_writer(&cancellation).await.unwrap();
             let binding = rtdb_adapter_server::protocol::WriterBinding {
@@ -3050,7 +3050,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
             receipt.basis.position()
         };
         let suspended_writer = crate::fixtures::suspension::suspended(&cell, DATABASE, 1, fence).await;
-        let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(rtdb_database::DatabaseHandle::open(std::sync::Arc::new(suspended_writer)), Arc::clone(&cell.memory))));
+        let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(rtdb_database::DatabaseHandle::open(std::sync::Arc::new(suspended_writer)), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)));
         let epoch = serving.placed().local_writer_epoch().await.unwrap();
         let permit = running.node.try_reserve_attachment_open().unwrap().unwrap();
         running.node.attach_hosted(

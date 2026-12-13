@@ -146,6 +146,10 @@ rule RetireTokenKeyGeneration {
 -- With client listeners enabled the host requires a root password or an explicit authentication configuration.
 -- Passwordless single-root mode requires explicit operator opt-in, loopback listener binds, and a known loopback peer at login.
 -- Startup in passwordless single-root mode emits a warning.
+-- An attachment requires its provisioned tenant grant or an explicit policy for unprovisioned databases.
+-- Missing tenant grants deny by default, including on the primary database.
+-- The operator can open unprovisioned attachments explicitly, and existing tenant grants and hidden bindings take priority.
+-- An open attachment still requires the separate right or capability for the operation.
 
 rule OidcConfersOnlyConfiguredAccess {
     -- OIDC discovery and every issuer-advertised endpoint require HTTPS and an External grant scoped to the issuer host and configured endpoint hosts.

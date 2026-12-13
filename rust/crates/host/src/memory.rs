@@ -119,10 +119,12 @@ impl MemoryMedia {
     pub fn embedded_node_spec(
         &self, cache_dir: &Path, allocation_limit_bytes: usize, now: SystemTime,
     ) -> Result<ProcessSpec> {
-        let configuration = crate::config::NodeConfiguration::from_engine(
+        let mut configuration = crate::config::NodeConfiguration::from_engine(
             crate::config::yaml::parse_yaml("server: null\nflightSql: null\nhealthz: null\ncompactor: {threads: 0}")?,
             now,
         )?;
+        configuration.auth = rtdb_auth::AuthConfig::InsecureLocalRoot;
+        configuration.unprovisioned_attachments = rtdb_database::serving::UnprovisionedAccess::Principal(rtdb_auth::ROOT_USERNAME);
         let memory = configuration.execution_memory(allocation_limit_bytes)?;
         let loopback = SocketAddr::from((Ipv4Addr::LOCALHOST, 0));
         Ok(ProcessSpec {

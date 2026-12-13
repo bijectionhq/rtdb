@@ -382,10 +382,10 @@ impl rtdb_database::attached::LocalAttachments for Node {
 
     async fn attach(
         &self, name: String, handle: Arc<rtdb_database::DatabaseHandle>, placement: AttachmentAt, permit: AttachmentOpenPermit,
-        access: Option<rtdb_database::attached::TenantAccess>, pool: String, feed_key: Vec<u8>,
+        access: rtdb_database::serving::AttachmentAccess, pool: String, feed_key: Vec<u8>,
     ) -> Result<()> {
         let serving = crate::serving::Attachment::new(rtdb_database::serving::HostedDatabase::new(handle, Arc::clone(self.memory()))
-            .with_tenant_access(access)
+            .with_attachment_access(access)
             .with_capability_scope(pool, feed_key)
             .with_anchor_router(self.anchor_router.clone()));
         self.attach_hosted(name, Arc::new(serving), placement, permit).await.map(drop)

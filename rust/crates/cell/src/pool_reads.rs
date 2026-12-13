@@ -18,6 +18,7 @@ use rtdb_database::{DatabaseHandle, ReplicaRead};
 use crate::followers::{Followers, open_pool_follower};
 use crate::membership::{MemberStatus, Membership};
 use rtdb_database::attached::TenantAccess;
+use rtdb_database::serving::{AttachmentAccess, UnprovisionedAccess};
 use crate::records::{NameRecord};
 use crate::registers::Registers;
 
@@ -37,6 +38,7 @@ pub struct PoolReadsParts {
     pub opener: DatabaseOpener,
     /// How many databases the member follows at once.
     pub max_followed: usize,
+    pub unprovisioned_access: UnprovisionedAccess,
     /// How a read follower process reaches home, `None` for a node, which dials home as a shard's writer and never as a follower.
     pub home: Option<Arc<dyn FollowerHome>>,
 }
@@ -48,14 +50,16 @@ pub struct PoolReads {
     log: PoolLog,
     opener: DatabaseOpener,
     followers: Followers,
+    unprovisioned_access: UnprovisionedAccess,
     /// Set once: a process hands it at assembly, and a node once its agent exists ([`PoolReads::attach_home`]).
     home: OnceLock<Arc<dyn FollowerHome>>,
 }
 
 impl PoolReads {
     pub fn new(parts: PoolReadsParts) -> Self {
-        let PoolReadsParts { cell, pool, registers, log, opener, max_followed, home } = parts;
-        Self { cell, pool, registers, log, opener, followers: Followers::new(max_followed), home: home.map(OnceLock::from).unwrap_or_default() }
+        let PoolReadsParts { cell, pool, registers, log, opener, max_followed, unprovisioned_access, home } = parts;
+        Self { cell, pool, registers, log, opener, followers: Followers::new(max_followed), unprovisioned_access,
+            home: home.map(OnceLock::from).unwrap_or_default() }
     }
 
     /// Gives these reads their route to home, once: a node (SHARD-v2 ix-interface 2) dials it as a pool member that names no shard,
@@ -65,14 +69,19 @@ impl PoolReads {
     pub fn pool(&self) -> &Pool { &self.pool }
 
     /// The database `name` serves in this pool, if `user` may reach it.
-    pub async fn admit(&self, name: &str, user: Option<&str>) -> Result<DatabaseId> {
+    pub async fn admit(&self, name: &str, user: Option<&str>) -> Result<(DatabaseId, AttachmentAccess)> {
         let db_id = self.registers.control_records().name(&self.pool, name).await?
             .and_then(|name| name.value.serving()).map(|db| DatabaseId::from(db.0))
             .ok_or_else(|| Anomaly::gone("The pool has no binding for this database"))?;
-        if self.tenant_access(Db(db_id.uuid())).await?.is_some_and(|access| !access.admits(user)) {
+        let access = self.attachment_access(Db(db_id.uuid())).await?;
+        if !access.admits(user) {
             return Err(Anomaly::from_code(crate::errors::ADAPTER_ACCESS, "This principal cannot access the database"));
         }
-        Ok(db_id)
+        Ok((db_id, access))
+    }
+
+    pub async fn attachment_access(&self, db: Db) -> Result<AttachmentAccess> {
+        Ok(self.unprovisioned_access.attachment(self.tenant_access(db).await?))
     }
 
     /// The birth feed key of `db_id`, which a feed-key capability must cover to reach it.
@@ -208,6 +217,7 @@ mod tests {
             log: cell.logs().observer_pool(),
             opener: cell.storage().clone(),
             max_followed: 2,
+            unprovisioned_access: UnprovisionedAccess::Deny,
             home: Some(Arc::new(NoHome)),
         });
         let db_id = DatabaseId::from(id);

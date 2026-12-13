@@ -88,6 +88,19 @@ async fn titles(read: HeldRead, cell: &HostedCell) -> Vec<Value> {
 }
 
 #[tokio::test]
+async fn a_new_hosted_attachment_refuses_even_root_until_explicitly_opened() {
+    use rtdb_database::serving::AttachmentAccess;
+
+    let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let seat = Seat::new(cell.writer(id, 1).await);
+    let attachment = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
+    assert_eq!(attachment.authorize_provisioned(Some("rtdb")).unwrap_err().code, rtdb_database::errors::DATABASE_NOT_GRANTED);
+    assert!(attachment.with_attachment_access(AttachmentAccess::Open).authorize_provisioned(Some("rtdb")).is_ok());
+}
+
+#[tokio::test]
 async fn a_writer_gate_drains_after_read_delivery() {
     let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
     let id = Uuid::from_u128(1);

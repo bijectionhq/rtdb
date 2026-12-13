@@ -74,8 +74,8 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for FollowerAdapter {
     ) -> Result<rtdb_adapter_server::data::adapter::ReaderTarget> {
         let reads = self.reads.get()
             .ok_or_else(|| Anomaly::from_code(crate::errors::ADAPTER_STARTING, "The follower is starting"))?;
-        let db_id = reads.admit(name, principal.user_id()).await?;
-        Ok(rtdb_adapter_server::data::adapter::ReaderTarget::Replica(followed_attachment(reads, db_id, &read, &self.pool, &self.memory).await?))
+        let (db_id, access) = reads.admit(name, principal.user_id()).await?;
+        Ok(rtdb_adapter_server::data::adapter::ReaderTarget::Replica(followed_attachment(reads, db_id, &read, &self.pool, &self.memory, access).await?))
     }
 
     async fn writer(
@@ -92,7 +92,8 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for FollowerAdapter {
     ) -> Result<()> {
         let reads = self.reads.get()
             .ok_or_else(|| Anomaly::from_code(crate::errors::ADAPTER_STARTING, "The follower is starting"))?;
-        if reads.admit(name, principal.user_id()).await? != database {
+        let (current, _) = reads.admit(name, principal.user_id()).await?;
+        if current != database {
             return Err(Anomaly::gone("The certified database no longer serves under this name"));
         }
         Ok(())
@@ -195,6 +196,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     };
     let _ = adapter.reads.set(PoolReads::new(PoolReadsParts {
         cell, pool: pool.clone(), registers: registers.clone(), log: own_log, opener, max_followed, home,
+        unprovisioned_access: storage_configuration.unprovisioned_attachments,
     }));
     let flight = server.flight().map(|handle| Arc::new(PoolFlight(handle.clone())) as Arc<dyn AdapterIngress>);
     let listener = network.bind(peer.into()).await?;

@@ -49,6 +49,10 @@ The single-root account is `rtdb`.
 For passwordless development, set `authn: !SingleRootUser {insecureLocal: true}` and bind all client and relay listeners to loopback IP literals.
 The server logs a warning when the opt-in is active and only accepts a passwordless root login from a known loopback peer.
 For capability-only service, configure `authn: !UserList {users: {}, rules: [], grants: {}}` and register the roots that may issue capabilities.
+Provision tenant access separately from the account's database rights or capability rights.
+A database without a tenant grant has a closed attachment by default.
+Set `openUnprovisionedAttachments: true` on each serving node and read follower only if the deployment uses unprovisioned attachments.
+This setting leaves existing tenant and hidden bindings in force.
 Ordinary Pgwire and Flight SQL listeners default to loopback and accept `host: '*'` to bind all IPv4 interfaces.
 The EDN adapter preserves configured backend tags, aliases, numeric millisecond timeouts, `#env`, authentication-rule defaults and ignored top-level keys.
 JVM object-valued configuration hooks require native replacements; the EDN reader accepts data and never evaluates code.

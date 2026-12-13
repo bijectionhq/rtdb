@@ -272,7 +272,7 @@ pub trait LocalAttachments: Send + Sync {
 
     async fn attach(
         &self, name: String, handle: Arc<DatabaseHandle>, placement: AttachmentAt, permit: AttachmentOpenPermit,
-        access: Option<TenantAccess>, pool: String, feed_key: Vec<u8>,
+        access: crate::serving::AttachmentAccess, pool: String, feed_key: Vec<u8>,
     ) -> Result<()>;
 
     async fn detach(&self, name: String) -> Result<()>;

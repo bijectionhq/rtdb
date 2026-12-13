@@ -78,7 +78,7 @@ impl Running {
         });
         cell.create(DATABASE).await;
         let seat = Seat::new(cell.writer(DATABASE, 1).await);
-        let multi = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)).with_writer_gate(Arc::new(rtdb_database::serving::WriterWorkGate::default()))));
+        let multi = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open).with_writer_gate(Arc::new(rtdb_database::serving::WriterWorkGate::default()))));
 
         let node_clock: Arc<dyn WallClock> = Arc::new(clock.clone());
         let auth = Authenticator::open(authentication, MemoryBudget::new(64 << 20), Arc::clone(&node_clock), None).await.unwrap();
@@ -96,7 +96,7 @@ impl Running {
             let database = Uuid::from_u128(DATABASE.as_u128() + u128::from(index));
             cell.create(database).await;
             let seat = Seat::new(cell.writer(database, 1).await);
-            let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))
+            let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)
                 .with_writer_gate(Arc::new(rtdb_database::serving::WriterWorkGate::default()))));
             let permit = node.try_reserve_attachment_open().unwrap().expect("an open slot for the fixture database");
             let placement = AttachmentAt { database, version: 1, segment: 0 };

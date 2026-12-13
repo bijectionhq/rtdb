@@ -445,7 +445,7 @@ pub struct Authenticator {
     memory: Arc<MemoryBudget>,
 }
 
-const ROOT_USERNAME: &str = "rtdb";
+pub const ROOT_USERNAME: &str = "rtdb";
 
 impl Authenticator {
     /// Discovery completes before returning; no task or runtime is started by this factory.

@@ -839,6 +839,7 @@ async fn a_follower_handle_opened_at_one_shard_gains_its_port_after_a_split_exac
             log,
             opener,
             max_followed: 2,
+            unprovisioned_access: rtdb_database::serving::UnprovisionedAccess::Deny,
             home: Some(none.clone()),
         });
         let rtdb_database::ReadConsistency::Bounded(read) = rtdb_database::ReadConsistency::of(None, Some(0), None)

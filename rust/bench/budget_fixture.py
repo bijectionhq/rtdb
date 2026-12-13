@@ -64,6 +64,7 @@ def server_configuration():
     return (
         "server: {host: 127.0.0.1, port: 35432}\n"
         "flightSql: {host: 127.0.0.1, port: 33000}\n"
+        "authn: !SingleRootUser {insecureLocal: true}\n"
         "healthz: {host: 127.0.0.1, port: 38080}\n"
         "defaultTz: UTC\n"
         "log: !Local {path: log}\n"
