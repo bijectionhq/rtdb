@@ -7,16 +7,10 @@ use std::collections::BTreeSet;
 use rtdb_fold_persisted::{head::HeadState, history::{IndexHead}};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_index::section::{Section, SignedEntry};
+use rtdb_typed::changes::events::EventPosition;
 use rtdb_value::{cell::{Cell, CellRange}, coord::Version, error::{Anomaly, Result}, id::{Iid, TableRef}};
 
 use super::tiling::{Answer, require_tiling};
-
-/// Where an event lies in the change order: its commit's version, then its opaque 32-byte event key.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct EventPosition {
-    pub at: Version,
-    pub key: [u8; 32],
-}
 
 /// What survives the purge of an event's images: where it lies and which cell routes it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

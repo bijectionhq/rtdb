@@ -12,7 +12,6 @@
         "a merged page ends at the least position an unfinished owner reached": "let bound = pages\\.iter\\(\\)\\.filter\\(\\|page\\| !page\\.exhausted\\)\\.filter_map\\(\\|page\\| page\\.through\\)\\.min\\(\\);",
         "no event above the bound is merged": "if bound\\.is_none_or\\(\\|bound\\| event\\.address\\.position <= bound\\) \\{",
         "a reader is admitted to a marker by the table its address names (SHARD-v2 R61)": "if admit\\(&event\\.address\\)\\? && admits_reader\\(reader, &event\\.access\\) \\{",
-        "a marker of a governed table is shown only to a reader whose visibility covers the whole table, so it never reveals a protected event": "!access\\.governed \\|\\| matches!\\(reader, ReaderScope::Unrestricted\\)",
         "a delivered marker is the position and the table, never the cell": "Marker \\{ position: self\\.address\\.position, table: self\\.table\\.clone\\(\\) \\}",
         "the live scan admits an event only where the owner holds its cell at the pinned cut": "scan\\(shard, events, after, limits, reader, \\|address\\| admits\\(placement, shard, cut, address\\)\\)",
         "the historical scan admits an event where the owner held a copy of its cell from the commit to the cut (SHARD-v2 R61)": "scan\\(shard, events, after, limits, reader, \\|address\\| admits_historical\\(placement, shard, cut, address\\)\\)",
@@ -23,9 +22,21 @@
         "a routing-only section proves no receipt, so it names its commit and invents no position": "let Some\\(rows\\) = commit\\.positioned_rows\\(\\) else \\{\\s*found\\.unpositioned\\.push\\(commit\\.version\\(\\)\\);"
       },
       "forbid": {
-        "the cell stays internal: the delivered marker has no cell field": "pub struct Marker \\{[^}]*\\bcell\\b",
-        "no row key or label in an address's access": "pub (row_key|label)\\b",
         "an event's position never derives from its index in a section: no independent position hash": "Sha256|\\.enumerate\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/changes/events.rs"
+      ],
+      "require": {
+        "a marker of a governed table is shown only to a reader whose visibility covers the whole table, so it never reveals a protected event": "!access\\.governed \\|\\| matches!\\(reader, ReaderScope::Unrestricted\\)",
+        "feed event order is commit version followed by the opaque receipt key (SHARD-v2 R61)": "#\\[derive\\(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash\\)\\]\\s*pub struct EventPosition \\{\\s*pub at: Version,\\s*pub key: \\[u8; 32\\],\\s*\\}",
+        "a delivered marker carries only its position and table (SHARD-v2 R61)": "pub struct Marker \\{\\s*pub position: EventPosition,\\s*pub table: TableRef,\\s*\\}"
+      },
+      "forbid": {
+        "the cell stays internal: the delivered marker has no cell field": "pub struct Marker \\{[^}]*\\bcell\\b",
+        "no row key or label in an address's access": "pub (row_key|label)\\b"
       }
     }
   ]

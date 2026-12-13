@@ -12943,6 +12943,12 @@ class ShellTests(unittest.TestCase):
     def test_a_change_scan_admits_a_marker_only_to_a_reader_covering_the_table(self):
         shell = "change-scan"
         for law, original, mutants in (
+            ("feed event order is commit version followed by the opaque receipt key (SHARD-v2 R61)",
+             "pub at: Version,\n    pub key: [u8; 32],",
+             ("pub key: [u8; 32],\n    pub at: Version,",)),
+            ("a delivered marker carries only its position and table (SHARD-v2 R61)",
+             "pub table: TableRef,\n}",
+             ("pub table: TableRef,\n    pub receipt_payload: Vec<u8>,\n}",)),
             ("a reader is admitted to a marker by the table its address names (SHARD-v2 R61)",
              "if admit(&event.address)? && admits_reader(reader, &event.access) {",
              ("if admit(&event.address)? {",)),

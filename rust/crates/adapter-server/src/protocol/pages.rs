@@ -606,7 +606,7 @@ mod tests {
     struct Recording(
         Mutex<Vec<(String, Vec<(Vec<u8>, Option<Vec<u8>>)>)>>,
         Vec<rtdb_database::feeds::AdapterTouch>,
-        Vec<rtdb_shard::Marker>,
+        Vec<rtdb_database::feeds::events::Marker>,
     );
 
     #[async_trait::async_trait]
@@ -686,8 +686,8 @@ mod tests {
             lane,
         }), 21, None).unwrap();
         let receipt = [7; 32];
-        let marker = rtdb_shard::Marker {
-            position: rtdb_shard::EventPosition { at: Version(2), key: receipt },
+        let marker = rtdb_database::feeds::events::Marker {
+            position: rtdb_database::feeds::events::EventPosition { at: Version(2), key: receipt },
             table: TableRef::new("app", "items"),
         };
         let source = KeyedMarkers(Recording(Mutex::default(), Vec::new(), vec![marker]));
@@ -964,8 +964,8 @@ mod tests {
             interests.register_scoped(id, selection("items", &[]), ReaderScope::Unrestricted, None).unwrap();
         }
         interests.register_scoped(3, selection("items", &[b"home"]), ReaderScope::Unrestricted, None).unwrap();
-        let marker = rtdb_shard::Marker {
-            position: rtdb_shard::EventPosition { at: Version(1), key: [7; 32] },
+        let marker = rtdb_database::feeds::events::Marker {
+            position: rtdb_database::feeds::events::EventPosition { at: Version(1), key: [7; 32] },
             table: TableRef::new("app", "items"),
         };
         let source = Recording(Mutex::default(), Vec::new(), vec![marker]);
@@ -1007,12 +1007,12 @@ mod tests {
             assert_eq!(request.scan_events, Some(1));
             let (through_event, markers) = match request.after_event {
                 None => (Some([2; 32]), Vec::new()),
-                Some(key) if key == [2; 32] => (Some([4; 32]), vec![rtdb_shard::Marker {
-                    position: rtdb_shard::EventPosition { at: Version(1), key: [3; 32] },
+                Some(key) if key == [2; 32] => (Some([4; 32]), vec![rtdb_database::feeds::events::Marker {
+                    position: rtdb_database::feeds::events::EventPosition { at: Version(1), key: [3; 32] },
                     table: request.table,
                 }]),
-                Some(key) if key == [3; 32] => (None, vec![rtdb_shard::Marker {
-                    position: rtdb_shard::EventPosition { at: Version(1), key: [5; 32] },
+                Some(key) if key == [3; 32] => (None, vec![rtdb_database::feeds::events::Marker {
+                    position: rtdb_database::feeds::events::EventPosition { at: Version(1), key: [5; 32] },
                     table: request.table,
                 }]),
                 _ => panic!("unexpected source cursor"),

@@ -18,9 +18,10 @@ use rtdb_format::{event::{ChangeEventOrder, StoredEvent, StoredOperation, change
 use rtdb_value::id::RowIids;
 use rtdb_shard::PlacementView;
 use rtdb_fold_persisted::{history::IndexHead, sections::{KeyedRowAddress, RowAddresses}};
+use super::events::{Access, EventPosition, Marker, admits_reader};
 use rtdb_shard::{
-    Access, EventAddress, EventPosition, Marker, MergedPage, PageLimits, PlacementChange, ScanEvent,
-    SectionSource as ShardSections, admits_reader, authenticate_carried_predecessor, merge_change_pages,
+    EventAddress, MergedPage, PageLimits, PlacementChange, ScanEvent,
+    SectionSource as ShardSections, authenticate_carried_predecessor, merge_change_pages,
 };
 use rtdb_value::coord::Version;
 use rtdb_typed::{changes::{CHANGE_WINDOW, KeySelector, PriorImage, WriterChangeCursor, change_before_images, lanes::Lane}, interest::{IndexedChangeWindow, IndexedSelection, RegistryHistory, RegistrySnapshot, indexed_change_window}, model::ValidTime};

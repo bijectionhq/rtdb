@@ -6361,3 +6361,12 @@ Implementation only under owner items 31 and 33. The following commands and reca
 ### S3E P3 base history admission
 
 - Run `cargo test --locked -p rtdb-fold-persisted an_aligned_head_with_no_owner_roots_holds_the_full_history`, `cargo test --locked -p rtdb-shard an_owner_admitted_under_the_committed_mask_keeps_its_own_masks_and_admits_idempotently`, `cargo test --locked -p rtdb-shard-api a_decision_on_a_refusal_from_another_process_reads_its_kind_alone` and `cargo test --locked -p rtdb-host --test sealed_changes` during final qualification.
+
+### S3E P4 change-feed event values
+
+- Run `cargo test --locked -p rtdb-typed changes::events`, `cargo test --locked -p rtdb-shard change_scan`, and `cargo test --locked -p rtdb-adapter-server protocol::pages` during final qualification.
+
+### s3e judgement
+
+- P4 names `database::feeds::events` as the base surface, while a direct shard import from database would close the existing database-to-shard dependency cycle.
+  The event definitions live once in `typed::changes::events`, exposed as `database::feeds::events` for feeds and adapter callers, and used by shard through its existing typed edge.

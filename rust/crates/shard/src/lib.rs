@@ -148,8 +148,8 @@ pub use multi::reads::family_member::{
     read_placed_family_member, read_placed_family_member_points,
 };
 pub use multi::reads::keyed::PinnedKeyedHistory;
-pub use placement::custody::{EventAddress, EventPosition, admits_historical, authenticate_carried_predecessor, historical_owners};
-pub use owner::reads::change_scan::{Access, AddressEvents, Marker, address_events, admits_reader, MergedPage, OwnerPage, PageLimits, ScanEvent, merge as merge_change_pages, scan_historical_owner as scan_historical_change_owner, scan_owner as scan_change_owner};
+pub use placement::custody::{EventAddress, admits_historical, authenticate_carried_predecessor, historical_owners};
+pub use owner::reads::change_scan::{AddressEvents, address_events, MergedPage, OwnerPage, PageLimits, ScanEvent, merge as merge_change_pages, scan_historical_owner as scan_historical_change_owner, scan_owner as scan_change_owner};
 pub use owner::actor::peers::PeerReads;
 pub use owner::reads::pinned::{PinnedCut, PinnedShard, RegistryAdmission};
 pub use owner::reads::ranked::{OwnerStatistics, RankedCut, observed_epochs};

@@ -40,14 +40,9 @@ use rtdb_fold_persisted::{sections::RowAddresses};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::{coord::Version, error::Result, id::TableRef, labels::ReaderScope};
 
-use crate::placement::custody::{EventAddress, EventPosition, admits, admits_historical};
+use rtdb_typed::changes::events::{Access, EventPosition, Marker, admits_reader};
 
-/// What admits a reader to an event, kept with its address: whether the row's table governed visibility by label when it was
-/// written. It holds no label: a label can carry erasable data.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Access {
-    pub governed: bool,
-}
+use crate::placement::custody::{EventAddress, admits, admits_historical};
 
 /// One event an owner holds, as the scan sees it: its address, its table, what admits a reader to it, and what paging it charges
 /// (an address-only event charges its address). The cell in `address` is internal: [`ScanEvent::marker`] is what a consumer gets.
@@ -57,14 +52,6 @@ pub struct ScanEvent {
     pub table: TableRef,
     pub access: Access,
     pub bytes: u64,
-}
-
-/// What a consumer is delivered for an address-only event: its position, its table and that it is erased. Never a cell, a key or a
-/// label: the cell derives from the row's iid and would let a consumer link the erased events of one row.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Marker {
-    pub position: EventPosition,
-    pub table: TableRef,
 }
 
 impl ScanEvent {
@@ -92,14 +79,6 @@ pub struct OwnerPage {
     pub through: Option<EventPosition>,
     /// Whether the owner has no event after `through` at the cut.
     pub exhausted: bool,
-}
-
-/// Whether `reader` is shown the marker `access` describes. A table without a visibility declaration admits every reader (the
-/// caller's table read right is checked before the scan). A governed table admits only a reader whose visibility covers the whole
-/// table, `Unrestricted`: a marker would otherwise reveal that a protected event existed where the filtered feed hides it, so a
-/// public or label-scoped reader skips it as it skips an invisible event.
-pub fn admits_reader(reader: &ReaderScope, access: &Access) -> bool {
-    !access.governed || matches!(reader, ReaderScope::Unrestricted)
 }
 
 /// Scans `events`, an owner's events in position order, strictly after `after`, admitting the ones `shard` owns at `cut` and `reader`

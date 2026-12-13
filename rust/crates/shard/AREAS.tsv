@@ -207,7 +207,6 @@ rust/crates/shard/src/writer_tests/seated.rs	rust/crates/shard/src/owner/tests/w
 rust/crates/shard/src/writer_tests/staged.rs	rust/crates/shard/src/multi/tests/writer/staged.rs	multi
 rust/crates/shard/src/xacts.rs	rust/crates/shard/src/multi/xacts.rs	multi
 rtdb_shard::home::mark::ATTACH_TTL	rtdb_shard::multi::home::mark::ATTACH_TTL	multi
-rtdb_shard::change_scan::Access	rtdb_shard::owner::reads::change_scan::Access	owner
 rtdb_shard::port::AppendTerms	rtdb_shard::owner::port::AppendTerms	owner
 rtdb_shard::port::Ask	rtdb_shard::owner::port::Ask	owner
 rtdb_shard::seated::Assigned	rtdb_shard::multi::remote::seated::Assigned	multi
@@ -218,7 +217,6 @@ rtdb_shard::port::CommittedFrame	rtdb_shard::owner::port::CommittedFrame	owner
 rtdb_shard::evidence::CutCertificate	rtdb_shard::multi::reads::certificate::CutCertificate	multi
 rtdb_shard::read::DeadlineHolders	rtdb_shard::owner::reads::fresh::DeadlineHolders	owner
 rtdb_shard::change_scan::EventAddress	rtdb_shard::placement::custody::EventAddress	placement
-rtdb_shard::change_scan::EventPosition	rtdb_shard::placement::custody::EventPosition	placement
 rtdb_shard::port::Forwarded	rtdb_shard::owner::port::Forwarded	owner
 rtdb_shard::port::FrameBatch	rtdb_shard::owner::port::FrameBatch	owner
 rtdb_shard::read::FreshRead	rtdb_shard::owner::reads::fresh::FreshRead	owner
@@ -233,7 +231,6 @@ rtdb_shard::remote_peers::HomeView	rtdb_shard::multi::remote::peers::HomeView	mu
 rtdb_shard::writer::scope_jobs::JobsReport	rtdb_shard::multi::writer::scope_jobs::JobsReport	multi
 rtdb_shard::evidence::MarkEvidence	rtdb_shard::multi::reads::certificate::MarkEvidence	multi
 rtdb_shard::marks::MarkVector	rtdb_shard::multi::marks::MarkVector	multi
-rtdb_shard::change_scan::Marker	rtdb_shard::owner::reads::change_scan::Marker	owner
 rtdb_shard::marks::Marks	rtdb_shard::multi::marks::Marks	multi
 rtdb_shard::own_log::MemoryShardDatabases	rtdb_shard::multi::own::own_log::MemoryShardDatabases	multi
 rtdb_shard::change_scan::MergedPage	rtdb_shard::owner::reads::change_scan::MergedPage	owner
@@ -288,7 +285,6 @@ rtdb_shard::port::TurnCheckAsk	rtdb_shard::owner::port::TurnCheckAsk	owner
 rtdb_shard::plane::WriterShards	rtdb_shard::multi::plane::WriterShards	multi
 rtdb_shard::port::XactAsk	rtdb_shard::multi::port::XactAsk	multi
 rtdb_shard::xacts::XactEnd	rtdb_shard::multi::xacts::XactEnd	multi
-rtdb_shard::change_scan::admits_reader	rtdb_shard::owner::reads::change_scan::admits_reader	owner
 rtdb_shard::seated::assigned	rtdb_shard::multi::remote::seated::assigned	multi
 rtdb_shard::fork::birth_owner_databases	rtdb_shard::multi::fork::birth_owner_databases	multi
 rtdb_shard::census::census_erasure	rtdb_shard::owner::reads::census::census_erasure	owner

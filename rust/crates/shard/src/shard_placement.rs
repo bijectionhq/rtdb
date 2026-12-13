@@ -3566,7 +3566,7 @@ impl PlacementView {
 
     pub fn scan_historical_change_owner(
         &self, shard: ShardId, cut: Version, events: impl IntoIterator<Item = crate::ScanEvent>,
-        after: Option<crate::EventPosition>, limits: crate::PageLimits, reader: &rtdb_value::labels::ReaderScope,
+        after: Option<rtdb_typed::changes::events::EventPosition>, limits: crate::PageLimits, reader: &rtdb_value::labels::ReaderScope,
     ) -> Result<crate::OwnerPage> {
         crate::scan_historical_change_owner(&self.0, shard, cut, events, after, limits, reader)
     }

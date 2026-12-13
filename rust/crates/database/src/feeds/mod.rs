@@ -2,6 +2,10 @@ mod feed;
 mod merged;
 mod adapter_read;
 mod adapter_changes;
+pub mod events {
+    //! Feed positions and address-only markers exchanged with the typed read and placed runtimes.
+    pub use rtdb_typed::changes::events::{Access, EventPosition, Marker, admits_reader};
+}
 pub mod retained_changes;
 mod follower_read;
 

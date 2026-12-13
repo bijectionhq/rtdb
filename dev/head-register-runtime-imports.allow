@@ -14,15 +14,6 @@ rust/crates/adapter-server/src/data/adapter.rs	ports.plane = Some(Arc::new(rtdb_
 rust/crates/adapter-server/src/data/adapter.rs	use rtdb_shard::WriterShards as _;
 rust/crates/adapter-server/src/data/adapter.rs	use rtdb_shard::WriterShards as _;
 rust/crates/adapter-server/src/data/adapter.rs	use rtdb_shard::WriterShards;
-rust/crates/adapter-server/src/protocol/pages.rs	Some(key) if key == [2; 32] => (Some([4; 32]), vec![rtdb_shard::Marker {
-rust/crates/adapter-server/src/protocol/pages.rs	Some(key) if key == [3; 32] => (None, vec![rtdb_shard::Marker {
-rust/crates/adapter-server/src/protocol/pages.rs	Vec<rtdb_shard::Marker>,
-rust/crates/adapter-server/src/protocol/pages.rs	let marker = rtdb_shard::Marker {
-rust/crates/adapter-server/src/protocol/pages.rs	let marker = rtdb_shard::Marker {
-rust/crates/adapter-server/src/protocol/pages.rs	position: rtdb_shard::EventPosition { at: Version(1), key: [3; 32] },
-rust/crates/adapter-server/src/protocol/pages.rs	position: rtdb_shard::EventPosition { at: Version(1), key: [5; 32] },
-rust/crates/adapter-server/src/protocol/pages.rs	position: rtdb_shard::EventPosition { at: Version(1), key: [7; 32] },
-rust/crates/adapter-server/src/protocol/pages.rs	position: rtdb_shard::EventPosition { at: Version(2), key: receipt },
 rust/crates/adapter-server/src/protocol/status/tests.rs	(rtdb_shard::SPAN_BUSY, Reason::SpanBusy(Empty {})),
 rust/crates/cell/src/due_runner/node_executor.rs	async fn scope_compaction_debt(&self, issuer: Db, due: &PlacedScopeJobDue) -> Result<rtdb_shard::CompactionDebt> {
 rust/crates/cell/src/due_runner/node_executor.rs	async fn scope_compaction_debt(&self, issuer: Db, due: &PlacedScopeJobDue) -> Result<rtdb_shard::CompactionDebt>;
