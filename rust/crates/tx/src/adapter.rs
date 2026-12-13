@@ -57,9 +57,19 @@ pub(crate) fn bind_fence_fingerprint(base: Digest, fences: &crate::transact::Fen
 }
 
 pub(crate) fn ordered_fingerprint(submission: &crate::transact::AdapterSubmission, submit: &Submit) -> Result<Digest, Refusal> {
+    if submission.publication_manifest.is_none() {
+        return submit_fingerprint(submit, &submission.fences, submission.custody_edep);
+    }
     let base = submission_fingerprint(submit, submission.publication_manifest, submission.publication_intent)?;
     let base = bind_fence_fingerprint(base, &submission.fences);
     Ok(bind_custody_edep_fingerprint(base, submission.custody_edep))
+}
+
+/// Computes the retained request fingerprint of an ordinary Submit for read-only recovery.
+pub fn submit_fingerprint(
+    submit: &Submit, fences: &crate::transact::FencePremises, custody_edep: Option<u64>,
+) -> Result<Digest, Refusal> {
+    Ok(bind_custody_edep_fingerprint(bind_fence_fingerprint(fingerprint(submit)?, fences), custody_edep))
 }
 
 /// Bind the client cover without changing the fingerprint of an unstamped order.

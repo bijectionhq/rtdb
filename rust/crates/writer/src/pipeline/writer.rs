@@ -1921,13 +1921,18 @@ impl Writes<'_> {
     /// at one shard, from home's state at the anchor's place. A receipt anchored at `Home` is read as
     /// [`Writes::tx_status`] reads it.
     pub async fn tx_status_at(&mut self, key: &[u8], anchor: rtdb_value::id::Place) -> Result<Receipt> {
-        use rtdb_format::log_record::shard::ShardId;
-        if anchor.is_home() {
+        self.anchored_receipt(key, anchor, rtdb_tx::transact::ReceiptMatch::Key).await
+    }
+
+    pub(super) async fn anchored_receipt(
+        &mut self, key: &[u8], anchor: rtdb_value::id::Place, wanted: rtdb_tx::transact::ReceiptMatch,
+    ) -> Result<Receipt> {
+        if anchor.is_home() && matches!(wanted, rtdb_tx::transact::ReceiptMatch::Key) {
             return self.tx_status(key).await;
         }
-        let owned = if self.database.is_sharded() {
+        let owned = if self.database.is_sharded() && !anchor.is_home() {
             let plane = self.database.plane();
-            plane.tx_status_at(self.database, key, anchor).await?
+            plane.tx_status_at(self.database, key, anchor, wanted).await?
         } else {
             None
         };
@@ -1937,7 +1942,7 @@ impl Writes<'_> {
                 let first = BTreeSet::from([TransactState::anchored_receipt_read_key(key, None, anchor)]);
                 self.database.refresh().await?;
                 self.database.write_view()
-                    .durable_lookup(first, |state, set| state.anchored_tx_status(set, key, None, anchor)).await?.0
+                    .durable_lookup(first, |state, set| state.anchored_tx_status(set, key, None, anchor, wanted)).await?.0
             }
         };
         Ok(receipt)

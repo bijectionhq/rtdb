@@ -19095,8 +19095,17 @@ class ShellTests(unittest.TestCase):
              "holder == tenure.holder() && before <= tenure.expires.0.saturating_sub(LEASE_MICROS)",
              ("holder == tenure.holder()", "before <= tenure.expires.0.saturating_sub(LEASE_MICROS)")),
             ("successor redemption recovery opens the original receipt without entering Submit ordering",
-             "return self.replay_external_redemption(writer.database, principal, incarnation, &submit, order.seal).await;",
-             ("let _ = self.replay_external_redemption(writer.database, principal, incarnation, &submit, order.seal).await;",)),
+             "return self.replay_external_redemption(writer.database, principal, incarnation, submit,",
+             ("let _ = self.replay_external_redemption(writer.database, principal, incarnation, submit,",)),
+            ("successor redemption recovery opens the original receipt without entering Submit ordering",
+             "rtdb_tx::adapter::submit_fingerprint(&submit, fences, custody_edep)",
+             ("rtdb_tx::adapter::submit_fingerprint(&submit, fences, None)",)),
+            ("successor redemption recovery opens the original receipt without entering Submit ordering",
+             ".with_reader_scope_token(original_scope)",
+             (".with_reader_scope_token(None)",)),
+            ("successor redemption recovery opens the original receipt without entering Submit ordering",
+             "attachment.recover_adapter_receipt_at(&key, anchor, fingerprint, &self.cancellation)",
+             ("attachment.tx_status_at(&key, anchor)",)),
             ("successor redemption recovery opens the original receipt without entering Submit ordering",
              "Some(EscrowAdmission::Replay { principal: tenure.holder(), incarnation })",
              ("Some(order(tenure.holder()))", "Some(EscrowAdmission::Replay { principal: issuer, incarnation })")),
@@ -19128,6 +19137,25 @@ class ShellTests(unittest.TestCase):
             ("placed recovery uses the same original owner-frame opener as an Exact Submit",
              "db.plane().seal(db, receipt).await.map(|(_, frame)| frame)",
              ("db.write_view().adapter_exact_seal(&receipt).await",)),
+        ):
+            self.check_rejected_replacements("external-escrow-authenticated-tenure", law, original, mutants)
+
+    def test_anchored_adapter_recovery_compares_the_witness_retained_request(self):
+        for law, original, mutants in (
+            ("recovery compares the exact unexpired adapter receipt at the requested anchor",
+             "if stored.fingerprint != fingerprint {", ("if false {",)),
+            ("recovery compares the exact unexpired adapter receipt at the requested anchor",
+             "if receipt_expired(stored.receipt.system_time, retention, meta.witnessed_lo()) {\n                    return Err(unknown_receipt());",
+             ("if false {\n                    return Err(unknown_receipt());",)),
+            ("the read-only database port carries the exact request fingerprint to anchored status",
+             "self.writes.anchored_receipt(key, anchor, rtdb_tx::transact::ReceiptMatch::AdapterFingerprint(fingerprint))",
+             ("self.writes.anchored_receipt(key, anchor, rtdb_tx::transact::ReceiptMatch::Key)",)),
+            ("recovery propagates the fingerprint to the owner or durable Home lookup",
+             "plane.tx_status_at(self.database, key, anchor, wanted).await?",
+             ("plane.tx_status_at(self.database, key, anchor, rtdb_tx::transact::ReceiptMatch::Key).await?",)),
+            ("recovery checks the same exact receipt on the fresh placed owner",
+             "state.anchored_tx_status(set, key, None, anchor, wanted)",
+             ("state.anchored_tx_status(set, key, None, anchor, rtdb_tx::transact::ReceiptMatch::Key)",)),
         ):
             self.check_rejected_replacements("external-escrow-authenticated-tenure", law, original, mutants)
 

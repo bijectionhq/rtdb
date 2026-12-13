@@ -34,6 +34,13 @@ impl PartialEq<[u8; 32]> for ReceiptFingerprint {
     }
 }
 
+/// Selects whether anchored receipt lookup also compares the retained adapter request.
+#[derive(Clone, Copy)]
+pub enum ReceiptMatch {
+    Key,
+    AdapterFingerprint([u8; 32]),
+}
+
 /// A receipt as its row of `rtdb$receipts` stores it: its body is the tx outcome family's `rtdb.tx.StoredReceipt`.
 #[derive(Clone, Debug)]
 pub(crate) struct StoredReceipt {
@@ -220,28 +227,29 @@ impl TransactState {
     /// `TxStatus`: the receipt under `key` in this history. A key whose timed write is still
     /// pending yields a pending error.
     pub fn tx_status(&self, set: &rtdb_fold_persisted::persisted::ReadSet, key: &[u8], namespace: Option<[u8; 32]>) -> Result<Lookup<Receipt>> {
-        self.anchored_tx_status(set, key, namespace, Place::Home)
+        self.anchored_tx_status(set, key, namespace, Place::Home, ReceiptMatch::Key)
     }
 
-    /// `TxStatus` for a request that named `anchor`: the receipt under `key` at that place.
+    /// Reads an anchored receipt, comparing its exact request when recovering an adapter result.
     pub fn anchored_tx_status(
-        &self, set: &rtdb_fold_persisted::persisted::ReadSet, key: &[u8], namespace: Option<[u8; 32]>, anchor: Place,
+        &self, set: &ReadSet, key: &[u8], namespace: Option<[u8; 32]>, anchor: Place, wanted: ReceiptMatch,
     ) -> Result<Lookup<Receipt>> {
         lookup(set, self.head(), |reads| {
             let stored = find_receipt_at(reads, anchor, key, namespace)?.ok_or_else(unknown_receipt)?;
-            Ok(replay(&stored.receipt))
-        })
-    }
-
-    /// Compare a retry to an already applied admission without resolving it or recording a new write.
-    pub fn recover_exact(
-        &self, set: &rtdb_fold_persisted::persisted::ReadSet, key: &[u8], namespace: Option<[u8; 32]>, fingerprint: [u8; 32],
-    ) -> Result<Lookup<Receipt>> {
-        lookup(set, self.head(), |reads| {
-            let stored = find_receipt(reads, key, namespace)?.ok_or_else(unknown_receipt)?;
-            stored.require_comparable_body()?;
-            if stored.fingerprint != fingerprint {
-                return Err(conflicting_key());
+            if let ReceiptMatch::AdapterFingerprint(fingerprint) = wanted {
+                use super::adapter_resolve::{adapter_receipt_retention, receipt_expired};
+                let meta = &self.head().meta;
+                let retention = adapter_receipt_retention(self.adapter_receipt_retention(), meta.readable_window());
+                if receipt_expired(stored.receipt.system_time, retention, meta.witnessed_lo()) {
+                    return Err(unknown_receipt());
+                }
+                stored.require_comparable_body()?;
+                if stored.fingerprint != fingerprint {
+                    return Err(conflicting_key());
+                }
+                if stored.receipt.adapter.is_none() {
+                    return Err(unknown_receipt());
+                }
             }
             Ok(replay(&stored.receipt))
         })

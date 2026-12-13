@@ -325,7 +325,9 @@ impl Plane for ShardPlane {
         core.sharded_or_refuse()?.commit_router(planned, request).await
     }
 
-    async fn tx_status_at(&self, core: &mut WriterCore, key: &[u8], anchor: rtdb_value::id::Place) -> Result<Option<Receipt>> {
+    async fn tx_status_at(
+        &self, core: &mut WriterCore, key: &[u8], anchor: rtdb_value::id::Place, wanted: rtdb_tx::transact::ReceiptMatch,
+    ) -> Result<Option<Receipt>> {
         let owner = core.sharded().map(|sharded| sharded.reads())
             .map(|reads| (reads.placement.owner(anchor.anchor_cell()).shard, reads))
             .filter(|(shard, _)| *shard != ShardId::HOME);
@@ -338,9 +340,9 @@ impl Plane for ShardPlane {
         let head = reader.head().ok_or_else(not_serving)?;
         let memory = Arc::clone(&core.options().memory);
         let mut admission = Admission::read(&memory)?;
-        let state = TransactState::new(head, memory);
+        let state = TransactState::new(head, memory).with_adapter_receipt_retention(core.options().adapter_receipt_retention);
         let receipt = read_until(state.head(), &core.buffers(), &mut admission, first,
-            |set| state.anchored_tx_status(set, key, None, anchor)).await?.0;
+            |set| state.anchored_tx_status(set, key, None, anchor, wanted)).await?.0;
         Ok(Some(receipt))
     }
 

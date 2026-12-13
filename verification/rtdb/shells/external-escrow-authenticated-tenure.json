@@ -15,9 +15,9 @@
       "require": {
         "all hosted external movements order under their proved tenure principal": "(?s)let tenure = match self\\.external_tenure\\(&submit, order\\.external_tenure\\.as_ref\\(\\)\\)\\? \\{\\s*Some\\(EscrowAdmission::Order \\{ principal, expires, incarnation \\}\\) => \\{.*?fences\\.expected_incarnation = Some\\(incarnation\\);\\s*Some\\(\\(principal, expires\\)\\).*?let principal = tenure\\.map_or_else\\(\\|\\| self\\.receipt_principal\\(\\), \\|\\(principal, _\\)\\| principal\\);.*?\\.adapter_submit_ordered\\(\\s*epoch, principal, submit, seal, grant.*?let proof = proof\\.ok_or_else\\(tenure_denied\\)\\?;.*?rtdb_trust::escrow::Tenure::verify\\(capability, &root, &proof\\.signatures, self\\.wall\\.now\\(\\)\\)",
         "the attested account generation bounds issuance and scopes recovery separately from holding": "(?s)if rtdb_value::coord::LogId::of\\(incarnation\\.database\\)\\.bytes\\(\\) != tenure\\.database\\s*\\|\\| submit\\.database_id != tenure\\.database \\|\\| movement\\.bound\\.bound_key\\(\\)\\.id\\(\\) != tenure\\.bound\\s*\\|\\| request\\.account\\.issuer != issuer \\|\\| request\\.account\\.account != tenure\\.account \\|\\| request\\.generation != tenure\\.generation.*?\\(Access::Issue, Action::Issue \\{ holder, \\.\\. \\}\\)\\s*if holder == tenure\\.holder\\(\\) && before <= tenure\\.expires\\.0\\.saturating_sub\\(LEASE_MICROS\\) => Some\\(order\\(issuer\\)\\),\\s*\\(Access::Issue, Action::SettleCapacity \\{ \\.\\. \\}\\) \\| \\(Access::Recover, Action::Reclaim \\| Action::Release \\{ \\.\\. \\}\\)\\s*if before <= tenure\\.expires\\.0 => Some\\(order\\(issuer\\)\\),\\s*\\(Access::Hold, Action::Redeem \\{ \\.\\. \\} \\| Action::Release \\{ \\.\\. \\}\\)\\s*if before <= tenure\\.expires\\.0 => Some\\(order\\(tenure\\.holder\\(\\)\\)\\)",
-        "successor redemption recovery opens the original receipt without entering Submit ordering": "(?s)Some\\(EscrowAdmission::Replay \\{ principal, incarnation \\}\\) => \\{\\s*return self\\.replay_external_redemption\\(writer\\.database, principal, incarnation, &submit, order\\.seal\\)\\.await;.*?async fn replay_external_redemption.*?if head\\.state\\(\\)\\.meta\\.fence_incarnation\\(\\) != incarnation.*?let key = rtdb_typed::submit::receipt_key\\(&principal, &submit\\.retry_key\\);\\s*let receipt = attachment\\.tx_status_at\\(&key, anchor\\)\\.await.*?if !matches_redemption_receipt\\(submit, receipt\\.adapter\\.as_ref\\(\\)\\).*?if confirmed\\.state\\(\\)\\.meta\\.fence_incarnation\\(\\) != incarnation.*?\\(Access::Recover, Action::Redeem \\{ \\.\\. \\}\\) if before <= tenure\\.expires\\.0 =>\\s*Some\\(EscrowAdmission::Replay \\{ principal: tenure\\.holder\\(\\), incarnation \\}\\)",
+        "successor redemption recovery opens the original receipt without entering Submit ordering": "(?s)Some\\(EscrowAdmission::Replay \\{ principal, incarnation \\}\\) => \\{\\s*if fences\\.expected_incarnation\\.is_some_and\\(\\|expected\\| expected != incarnation\\).*?return Err\\(Reason::IncarnationChanged\\(proto::Empty \\{\\}\\)\\);.*?let original_fences = rtdb_tx::transact::FencePremises \\{ expected_incarnation: Some\\(incarnation\\), \\.\\.fences \\};\\s*return self\\.replay_external_redemption\\(writer\\.database, principal, incarnation, submit,\\s*&original_fences, order\\.custody_edep, order\\.reader_scope_token, order\\.seal\\)\\.await;.*?async fn replay_external_redemption.*?if head\\.state\\(\\)\\.meta\\.fence_incarnation\\(\\) != incarnation.*?let key = rtdb_typed::submit::receipt_key\\(&principal, &submit\\.retry_key\\);\\s*let fingerprint = rtdb_tx::adapter::submit_fingerprint\\(&submit, fences, custody_edep\\).*?\\.with_reader_scope_token\\(original_scope\\)\\s*\\.bind_submit_fingerprint\\(fingerprint\\);\\s*let receipt = attachment\\.recover_adapter_receipt_at\\(&key, anchor, fingerprint, &self\\.cancellation\\)\\.await.*?if !matches_redemption_receipt\\(&submit, receipt\\.adapter\\.as_ref\\(\\)\\).*?if confirmed\\.state\\(\\)\\.meta\\.fence_incarnation\\(\\) != incarnation.*?\\(Access::Recover, Action::Redeem \\{ \\.\\. \\}\\) if before <= tenure\\.expires\\.0 =>\\s*Some\\(EscrowAdmission::Replay \\{ principal: tenure\\.holder\\(\\), incarnation \\}\\)",
         "Exact successor recovery reopens the retained frame and reconfirms the Store before replying": "(?s)let exact = match kind \\{\\s*proto::SealKind::Exact => attachment\\.reopen_adapter_frame\\(receipt\\.clone\\(\\), &self\\.cancellation\\).*?proto::SealKind::Covering => None,\\s*\\};\\s*let basis = receipt\\.basis;\\s*let answer = self\\.submit_receipt\\(database, &AdapterReceipt \\{.*?xact_opening: receipt\\.xact_opening,\\s*\\}, exact, kind\\)\\.await;\\s*let confirmed = attachment\\.admitted_feed_head\\(\\).*?confirmed\\.check_not_undone\\(basis\\.position\\(\\)\\).*?self\\.bound_scope\\(\\)\\.await\\?;\\s*answer",
-        "recovery opens evidence only for the requested database and anchored receipt identity": "(?s)let key = rtdb_typed::submit::receipt_key\\(&principal, &submit\\.retry_key\\);\\s*let receipt = attachment\\.tx_status_at\\(&key, anchor\\)\\.await.*?require_escrow_receipt_identity\\(database, &key, &receipt\\)\\?;.*?let exact = match kind.*?fn require_escrow_receipt_identity\\([^\\n]*\\n\\s*if receipt\\.key\\.as_slice\\(\\) != key \\|\\| receipt\\.basis\\.database != database \\|\\| receipt\\.basis\\.version\\(\\) == Version\\(0\\) \\{\\s*return Err\\(escrow_receipt_unknown\\(\\)\\);"
+        "recovery opens evidence only for the requested database and anchored receipt identity": "(?s)let key = rtdb_typed::submit::receipt_key\\(&principal, &submit\\.retry_key\\);.*?let receipt = attachment\\.recover_adapter_receipt_at\\(&key, anchor, fingerprint, &self\\.cancellation\\)\\.await.*?require_escrow_receipt_identity\\(database, &key, &receipt\\)\\?;.*?let exact = match kind.*?fn require_escrow_receipt_identity\\([^\\n]*\\n\\s*if receipt\\.key\\.as_slice\\(\\) != key \\|\\| receipt\\.basis\\.database != database \\|\\| receipt\\.basis\\.version\\(\\) == Version\\(0\\) \\{\\s*return Err\\(escrow_receipt_unknown\\(\\)\\);"
       }
     },
     {
@@ -34,6 +34,38 @@
       ],
       "require": {
         "placed recovery uses the same original owner-frame opener as an Exact Submit": "Self::ReopenAdapterFrame \\{ receipt, reply \\} => \\{\\s*let result = if db\\.is_sharded\\(\\) \\{\\s*db\\.plane\\(\\)\\.seal\\(db, receipt\\)\\.await\\.map\\(\\|\\(_, frame\\)\\| frame\\)\\s*\\} else \\{\\s*db\\.write_view\\(\\)\\.adapter_exact_seal\\(&receipt\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/receipts.rs"
+      ],
+      "require": {
+        "recovery compares the exact unexpired adapter receipt at the requested anchor": "(?s)pub fn anchored_tx_status\\(.*?let stored = find_receipt_at\\(reads, anchor, key, namespace\\)\\?.*?if let ReceiptMatch::AdapterFingerprint\\(fingerprint\\) = wanted \\{.*?if receipt_expired\\(stored\\.receipt\\.system_time, retention, meta\\.witnessed_lo\\(\\)\\) \\{\\s*return Err\\(unknown_receipt\\(\\)\\);\\s*\\}\\s*stored\\.require_comparable_body\\(\\)\\?;\\s*if stored\\.fingerprint != fingerprint \\{\\s*return Err\\(conflicting_key\\(\\)\\);\\s*\\}.*?if stored\\.receipt\\.adapter\\.is_none\\(\\) \\{\\s*return Err\\(unknown_receipt\\(\\)\\);\\s*\\}\\s*\\}\\s*Ok\\(replay\\(&stored\\.receipt\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/adapter.rs"
+      ],
+      "require": {
+        "the read-only database port carries the exact request fingerprint to anchored status": "(?s)pub async fn recover_adapter_receipt_at\\(.*?self\\.writes\\.anchored_receipt\\(key, anchor, rtdb_tx::transact::ReceiptMatch::AdapterFingerprint\\(fingerprint\\)\\)\\s*\\.await\\.map\\(Into::into\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer.rs"
+      ],
+      "require": {
+        "recovery propagates the fingerprint to the owner or durable Home lookup": "(?s)async fn anchored_receipt\\(.*?anchor\\.is_home\\(\\) && matches!\\(wanted, rtdb_tx::transact::ReceiptMatch::Key\\).*?plane\\.tx_status_at\\(self\\.database, key, anchor, wanted\\)\\.await\\?.*?self\\.database\\.refresh\\(\\)\\.await\\?;.*?\\.durable_lookup\\(first, \\|state, set\\| state\\.anchored_tx_status\\(set, key, None, anchor, wanted\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/plane.rs"
+      ],
+      "require": {
+        "recovery checks the same exact receipt on the fresh placed owner": "(?s)async fn tx_status_at\\(.*?reads\\.placement\\.owner\\(anchor\\.anchor_cell\\(\\)\\).*?reader\\.fresh\\(None\\)\\.await\\?;.*?\\.with_adapter_receipt_retention\\(core\\.options\\(\\)\\.adapter_receipt_retention\\).*?state\\.anchored_tx_status\\(set, key, None, anchor, wanted\\)"
       }
     }
   ]

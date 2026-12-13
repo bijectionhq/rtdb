@@ -1006,7 +1006,12 @@ impl WriteCall {
                 Some((principal, expires))
             }
             Some(EscrowAdmission::Replay { principal, incarnation }) => {
-                return self.replay_external_redemption(writer.database, principal, incarnation, &submit, order.seal).await;
+                if fences.expected_incarnation.is_some_and(|expected| expected != incarnation) {
+                    return Err(Reason::IncarnationChanged(proto::Empty {}));
+                }
+                let original_fences = rtdb_tx::transact::FencePremises { expected_incarnation: Some(incarnation), ..fences };
+                return self.replay_external_redemption(writer.database, principal, incarnation, submit,
+                    &original_fences, order.custody_edep, order.reader_scope_token, order.seal).await;
             }
             None => None,
         };
@@ -1061,10 +1066,13 @@ impl WriteCall {
 
     async fn replay_external_redemption(
         &self, database: DatabaseId, principal: [u8; 32], incarnation: rtdb_typed::fence::FenceIncarnation,
-        submit: &rtdb_typed::submit::Submit, kind: proto::SealKind,
+        mut submit: rtdb_typed::submit::Submit, fences: &rtdb_tx::transact::FencePremises, custody_edep: Option<u64>,
+        original_scope: Option<rtdb_value::labels::ReaderScopeToken>, kind: proto::SealKind,
     ) -> Outcome<SubmitResult> {
         use rtdb_typed::submit::AdapterReceipt;
 
+        self.bound_scope().await?;
+        submit.resolve_literal_unions();
         let attachment = self.attachment();
         let head = attachment.admitted_feed_head().await.map_err(|error| refusal_of(&error))?;
         if head.state().meta.fence_incarnation() != incarnation {
@@ -1074,10 +1082,14 @@ impl WriteCall {
         let anchor = if placement.is_absent() {
             rtdb_value::id::Place::Home
         } else {
-            rtdb_tx::typed::spread::reach(head.state().snapshot(), submit).anchor(placement).ok_or_else(tenure_denied)?
+            rtdb_tx::typed::spread::reach(head.state().snapshot(), &submit).anchor(placement).ok_or_else(tenure_denied)?
         };
         let key = rtdb_typed::submit::receipt_key(&principal, &submit.retry_key);
-        let receipt = attachment.tx_status_at(&key, anchor).await.map_err(|error| {
+        let fingerprint = rtdb_tx::adapter::submit_fingerprint(&submit, fences, custody_edep)
+            .map_err(|_| Reason::InvalidRequest(proto::Empty {}))?;
+        let fingerprint = ReaderScope::Unrestricted.for_decision().with_reader_scope_token(original_scope)
+            .bind_submit_fingerprint(fingerprint);
+        let receipt = attachment.recover_adapter_receipt_at(&key, anchor, fingerprint, &self.cancellation).await.map_err(|error| {
             if error.code == rtdb_tx::errors::UNKNOWN_TRANSACTION {
                 escrow_receipt_unknown()
             } else {
@@ -1088,7 +1100,7 @@ impl WriteCall {
         if receipt.erasure.is_some() {
             return Err(Reason::RetryUnverifiable(proto::refusal::RetryUnverifiable { position: receipt.basis.position() }));
         }
-        if !matches_redemption_receipt(submit, receipt.adapter.as_ref()) {
+        if !matches_redemption_receipt(&submit, receipt.adapter.as_ref()) {
             return Err(Reason::KeyConflict(proto::Empty {}));
         }
         let exact = match kind {
@@ -2064,7 +2076,15 @@ mod tests {
             let anchor = rtdb_tx::typed::spread::reach(head.snapshot(), &original).anchor(placement).unwrap();
             let key = typed::receipt_key(&[7; 32], &original.retry_key);
             let before = raw.confirmed_head().await.unwrap().cut();
-            let retained = writer.tx_status_at(&key, anchor).await.unwrap();
+            let fences = rtdb_tx::transact::FencePremises::default();
+            let fingerprint = rtdb_tx::adapter::submit_fingerprint(&original, &fences, None).unwrap();
+            let mut changed = original.clone();
+            changed.within = Some(typed::HistoryWindow::NotBefore(Timestamp::MIN));
+            let changed = rtdb_tx::adapter::submit_fingerprint(&changed, &fences, None).unwrap();
+            let cancellation = CancellationToken::new();
+            let conflict = writer.recover_adapter_receipt_at(&key, anchor, changed, &cancellation).await.unwrap_err();
+            assert!(matches!(refusal_of(&conflict), Reason::KeyConflict(_)));
+            let retained = writer.recover_adapter_receipt_at(&key, anchor, fingerprint, &cancellation).await.unwrap();
             assert!(retained.replayed);
             assert_eq!(retained.basis, receipt.basis);
             assert_eq!(retained.xact_opening.as_ref(), Some(&opening));

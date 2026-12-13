@@ -164,7 +164,7 @@ async fn tx_status(
     let mut admission = Admission::read(memory)?;
     let first = BTreeSet::from([TransactState::anchored_receipt_read_key(key, None, place)]);
     read_until(state.head(), buffers, &mut admission, first,
-        |reads| state.anchored_tx_status(reads, key, None, place)).await.map(|(receipt, _)| receipt)
+        |reads| state.anchored_tx_status(reads, key, None, place, rtdb_tx::transact::ReceiptMatch::Key)).await.map(|(receipt, _)| receipt)
 }
 
 fn require_epoch(epoch: u64, seat: ForwardedSeat) -> Result<()> {

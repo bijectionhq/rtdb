@@ -1485,6 +1485,15 @@ impl HostedDatabase {
     }
 
     /// Reads the original committing frame of an anchored adapter receipt.
+    pub async fn recover_adapter_receipt_at(
+        &self, key: &[u8], anchor: rtdb_value::id::Place, fingerprint: [u8; 32], cancellation: &CancellationToken,
+    ) -> Result<OrderedReceipt> {
+        self.serve(async {
+            cancellation.run_until_cancelled(self.handle.recover_adapter_receipt_at(key, anchor, fingerprint))
+                .await.ok_or_else(interrupted)?
+        }).await
+    }
+
     pub async fn reopen_adapter_frame(
         &self, receipt: OrderedReceipt, cancellation: &CancellationToken,
     ) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>> {

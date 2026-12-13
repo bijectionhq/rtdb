@@ -284,7 +284,9 @@ pub trait Plane: Send + Sync + 'static {
 
     /// The status of a receipt anchored at `anchor` read where the shard that owns the anchor serves it, `None` where the
     /// owner is home or runs elsewhere (home's state answers).
-    async fn tx_status_at(&self, core: &mut WriterCore, key: &[u8], anchor: rtdb_value::id::Place) -> Result<Option<Receipt>>;
+    async fn tx_status_at(
+        &self, core: &mut WriterCore, key: &[u8], anchor: rtdb_value::id::Place, wanted: rtdb_tx::transact::ReceiptMatch,
+    ) -> Result<Option<Receipt>>;
 
     /// The heads of the shards other than home at the cut `through` of home's log, which ends at `end`, `home` being home's
     /// head there; the census of the database sums them. Callable on a follower, with no runtime started.
@@ -512,7 +514,9 @@ impl Plane for NoPlane {
         &self, _: &mut WriterCore, _: Version, _: Uuid, _: &BTreeSet<[u8; 32]>, _: &std::collections::BTreeMap<Uuid, BTreeSet<[u8; 16]>>,
     ) -> Result<BTreeSet<rtdb_fold_persisted::ledger::erase_ledger::PurgeMark>> { Ok(BTreeSet::new()) }
     async fn commit_router(&self, _: &mut WriterCore, _: LedgerMark, _: RouterCommit) -> Result<Receipt> { Err(unsupported()) }
-    async fn tx_status_at(&self, _: &mut WriterCore, _: &[u8], _: rtdb_value::id::Place) -> Result<Option<Receipt>> { Ok(None) }
+    async fn tx_status_at(
+        &self, _: &mut WriterCore, _: &[u8], _: rtdb_value::id::Place, _: rtdb_tx::transact::ReceiptMatch,
+    ) -> Result<Option<Receipt>> { Ok(None) }
     async fn shard_heads_through(&self, _: &WriterCore, _: &HeadState, _: Lsn, _: Version) -> Result<Vec<HeadState>> { Ok(Vec::new()) }
 
     async fn family_hold_owner_heads(

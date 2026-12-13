@@ -5599,3 +5599,8 @@ The revocation test module includes deterministic provider delays across both sc
 
 - Run `cargo test --locked -p rtdb-cell --lib pool_reads::tests` for the shared never-placed handle, checked reader scope and late port attachment.
 - Run `cargo test --locked -p rtdb-host --features shard --test sharded a_follower_handle_opened_at_one_shard_gains_its_port_after_a_split_exactly_once` for reuse across the first split.
+
+## Canonical anchored adapter receipt recovery
+
+- Unrun: `cargo test --locked -p rtdb-adapter-server --lib a_count_of_places_across_two_owners_is_certified_with_its_contributor_digest`.
+- Exercise matched, changed and expired redemption bodies through the authenticated recovery flow, with the original asserted reader scope and custody dependency.
