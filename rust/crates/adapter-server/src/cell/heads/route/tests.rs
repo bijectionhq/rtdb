@@ -262,7 +262,7 @@ impl Fixture {
     }
 
     fn with_registers(registers: Registers) -> Self {
-        Self::with_root_fetch(registers.with_unprovisioned_access(rtdb_database::serving::UnprovisionedAccess::Open), None)
+        Self::with_root_fetch(registers, None)
     }
 
     fn with_root_fetch(registers: Registers, root_fetch: Option<Arc<dyn RootFetch>>) -> Self {
@@ -302,8 +302,12 @@ impl Fixture {
     }
 
     async fn bind(&self, name: &str, n: u128) -> Db {
+        self.bind_with_birth_access(name, n, Some(rtdb_database::attached::TenantAccess::Open)).await
+    }
+
+    async fn bind_with_birth_access(&self, name: &str, n: u128, birth_access: Option<rtdb_database::attached::TenantAccess>) -> Db {
         let (cell, pool, db) = (Cell::new("cell"), Pool::new("pool"), Db(Uuid::from_u128(n)));
-        self.registers.control_records().create_named(&cell, db, &NamedRecord::new(name)).await.unwrap();
+        self.registers.control_records().create_named(&cell, db, &NamedRecord { birth_access, ..NamedRecord::new(name) }).await.unwrap();
         self.registers.control_records().claim_route(&cell, name, &pool, db, true).await.unwrap();
         self.registers.control_records().put_name(&pool, name, None, &NameRecord::bound(db)).await.unwrap();
         db
@@ -330,18 +334,11 @@ impl Fixture {
 #[tokio::test]
 async fn default_closed_heads_hide_unprovisioned_databases_from_routes_and_sealed_reads() {
     let fixture = Fixture::with_root_fetch(Registers::in_memory(), None);
-    let database = DatabaseId::from(fixture.bind("orders", 1).await.0);
-    let cell = Cell::new("cell");
-    let records = fixture.registers.control_records();
-    let denied = Db(Uuid::from_u128(4));
-    let pool = Pool::new("pool");
-    records.create_named(&cell, denied, &NamedRecord {
-        birth_access: Some(rtdb_database::attached::TenantAccess::for_principal("other")),
-        ..NamedRecord::new("other")
-    }).await.unwrap();
-    records.claim_route(&cell, "other", &pool, denied, true).await.unwrap();
-    records.put_name(&pool, "other", None, &NameRecord::bound(denied)).await.unwrap();
-    let denied = DatabaseId::from(denied.0);
+    let database = DatabaseId::from(fixture.bind_with_birth_access("orders", 1, None).await.0);
+    let access = rtdb_database::attached::TenantAccess::for_local(
+        rtdb_value::names::CellName::try_from("cell".to_owned()).unwrap(), "other",
+    ).unwrap();
+    let denied = DatabaseId::from(fixture.bind_with_birth_access("other", 3, Some(access)).await.0);
     let absent = DatabaseId::from(Uuid::from_u128(2));
     let bound = fixture.heads.clone().bind(reader(&["orders", "other"]).await, None);
     let hidden = gone(GoneCause::Unspecified);

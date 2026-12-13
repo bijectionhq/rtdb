@@ -124,7 +124,6 @@ impl MemoryMedia {
             now,
         )?;
         configuration.auth = rtdb_auth::AuthConfig::InsecureLocalRoot;
-        configuration.unprovisioned_attachments = rtdb_database::serving::UnprovisionedAccess::Principal(rtdb_auth::ROOT_USERNAME);
         let memory = configuration.execution_memory(allocation_limit_bytes)?;
         let loopback = SocketAddr::from((Ipv4Addr::LOCALHOST, 0));
         Ok(ProcessSpec {

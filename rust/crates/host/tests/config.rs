@@ -291,12 +291,9 @@ fn startup_auth_rules_remain_ordered() {
 }
 
 #[test]
-fn open_unprovisioned_attachments_requires_explicit_opt_in() {
-    use rtdb_database::serving::UnprovisionedAccess;
-
-    assert_eq!(decode("{}").unwrap().unprovisioned_attachments, UnprovisionedAccess::Deny);
-    assert_eq!(decode("openUnprovisionedAttachments: false").unwrap().unprovisioned_attachments, UnprovisionedAccess::Deny);
-    assert_eq!(decode("openUnprovisionedAttachments: true").unwrap().unprovisioned_attachments, UnprovisionedAccess::Open);
+fn the_retired_unprovisioned_attachment_flag_is_rejected() {
+    assert!(decode("openUnprovisionedAttachments: false").is_err());
+    assert!(decode("openUnprovisionedAttachments: true").is_err());
 }
 
 #[test]

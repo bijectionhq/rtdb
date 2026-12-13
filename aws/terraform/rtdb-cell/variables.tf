@@ -238,9 +238,33 @@ variable "genesis_databases" {
     role       = string
     pool_class = string
     creator    = optional(string, "rtdb")
+    tenant_grants = optional(list(object({
+      kind       = string
+      realm      = optional(string)
+      subject    = optional(string)
+      issuer     = optional(string)
+      cell       = optional(string)
+      key_digest = optional(string)
+    })))
   }))
   default  = []
   nullable = false
+  validation {
+    condition = alltrue([for database in var.genesis_databases : database.tenant_grants == null ? true :
+      length(database.tenant_grants) > 0 && alltrue([for selector in database.tenant_grants :
+        selector.kind == "local" ? (
+          try(can(regex("^[a-z0-9-]{1,63}$", selector.realm)) && trimspace(selector.subject) != "", false) &&
+          selector.issuer == null && selector.cell == null && selector.key_digest == null
+          ) : selector.kind == "oidc" ? (
+          try(can(regex("^https?://", selector.issuer)) && trimspace(selector.subject) != "", false) &&
+          selector.realm == null && selector.cell == null && selector.key_digest == null
+          ) : selector.kind == "capability_key" ? (
+          can(regex("^[a-z0-9-]{1,63}$", selector.cell)) && can(regex("^[0-9a-f]{64}$", selector.key_digest)) &&
+          selector.realm == null && selector.subject == null && selector.issuer == null
+        ) : false
+    ])])
+    error_message = "A present tenant_grants list requires one or more exact local, oidc, or capability_key identities."
+  }
   validation {
     condition = alltrue([for database in var.genesis_databases : try(
       can(regex("^[a-z][a-z0-9_-]{0,62}$", database.role)) && contains(keys(local.pool_classes), database.pool_class),

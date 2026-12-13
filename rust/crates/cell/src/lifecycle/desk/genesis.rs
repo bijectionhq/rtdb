@@ -5,11 +5,25 @@ use rtdb_format::census::CensusRegister;
 use rtdb_store::register::{CasOutcome, Cell, Db, Pool, Tagged};
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::names::PoolName;
+use rtdb_value::tenant::TenantSelectors;
 use serde::{Deserialize, Serialize};
 
 use super::{IdClaim, LifecycleAct, LifecycleDesk};
 use crate::name::DatabaseName;
 use crate::records::{ControlFamily, ControlRecords, DatabaseClass, LifecycleOutcome, NameRecord, NamedRecord};
+
+/// The one local creator selected by the deployment for this genesis database.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
+pub enum GenesisCreator {
+    Granted { principals: BTreeSet<String> },
+}
+
+impl GenesisCreator {
+    pub fn for_principal(principal: impl Into<String>) -> Self {
+        Self::Granted { principals: [principal.into()].into() }
+    }
+}
 
 /// One database whose initial pool, name and id are fixed by the cell's deployment.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -18,7 +32,9 @@ pub struct GenesisDatabase {
     pub name: DatabaseName,
     pub database_id: Db,
     pub pool: Pool,
-    pub access: TenantAccess,
+    pub access: GenesisCreator,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "TenantSelectors::deserialize_present")]
+    pub tenant_grants: Option<TenantSelectors>,
 }
 
 impl GenesisDatabase {
@@ -32,12 +48,7 @@ impl GenesisDatabase {
                 return Err(Anomaly::from_code(crate::errors::CONFIGURATION,
                     "Genesis databases need distinct names and distinct, non-nil database ids"));
             }
-            if !matches!(&database.access, TenantAccess::Granted { principals }
-                if principals.len() == 1 && principals.iter().all(|principal| !principal.trim().is_empty()))
-            {
-                return Err(Anomaly::from_code(crate::errors::CONFIGURATION,
-                    "A genesis database requires exactly one creating principal"));
-            }
+            database.creator()?;
         }
         Ok(())
     }
@@ -47,24 +58,51 @@ impl GenesisDatabase {
             format!("Genesis database {} ({}) conflicts with a prior binding or declaration", self.name, self.database_id))
     }
 
-    pub(crate) fn matches_birth(&self, birth: &NamedRecord) -> bool {
-        birth.name.as_deref() == Some(self.name.as_str())
+    fn creator(&self) -> Result<&str> {
+        let invalid = || Anomaly::from_code(crate::errors::CONFIGURATION,
+            "A genesis database requires exactly one creating principal");
+        let GenesisCreator::Granted { principals } = &self.access;
+        if principals.len() != 1 { return Err(invalid()); }
+        principals.first().map(String::as_str)
+            .filter(|principal| !principal.trim().is_empty() && !principal.contains('\0'))
+            .ok_or_else(invalid)
+    }
+
+    pub(super) fn birth_access(&self, cell: &Cell) -> Result<TenantAccess> {
+        let creator = self.creator()?;
+        let identities = TenantSelectors::for_local(
+            rtdb_value::names::CellName::try_from(cell.to_string())?, creator, self.tenant_grants.clone(),
+        )?;
+        Ok(TenantAccess::Restricted { identities })
+    }
+
+    pub(crate) fn matches_birth(name: &DatabaseName, access: &TenantAccess, birth: &NamedRecord) -> bool {
+        birth.name.as_deref() == Some(name.as_str())
             && birth.class == DatabaseClass::Data
-            && birth.birth_access.as_ref() == Some(&self.access)
+            && birth.birth_access.as_ref() == Some(access)
             && birth.provisioned.is_none()
             && birth.fork_source.is_none()
             && birth.succeeds.is_none()
     }
 
-    pub(crate) async fn require_pending(&self, records: &ControlRecords, cell: &Cell) -> Result<()> {
-        let key = ControlFamily::GenesisDatabase.key(cell.as_str(), &[self.name.as_str()])?;
+    pub(crate) async fn require_pending(
+        records: &ControlRecords, cell: &Cell, pool: &Pool, name: &DatabaseName, db: Db, access: &TenantAccess,
+    ) -> Result<Self> {
+        let key = ControlFamily::GenesisDatabase.key(cell.as_str(), &[name.as_str()])?;
         let record = records.store().family::<GenesisRecord>(ControlFamily::GenesisDatabase.declaration()).read(&key).await?;
-        match record {
-            Some(record) if record.value.database == *self && !record.value.created => Ok(()),
-            Some(record) if record.value.database == *self => Err(Anomaly::from_code(crate::errors::ACT_OUTCOME,
-                format!("Genesis already finished creating {}", self.name))),
-            _ => Err(self.conflict()),
+        if let Some(record) = record {
+            let declaration = record.value.database;
+            if declaration.database_id == db && declaration.pool == *pool && declaration.name == *name
+                && declaration.birth_access(cell)? == *access
+            {
+                if record.value.created {
+                    return Err(Anomaly::from_code(crate::errors::ACT_OUTCOME, format!("Genesis already finished creating {name}")));
+                }
+                return Ok(declaration);
+            }
         }
+        Err(Anomaly::from_code(crate::errors::GENESIS_DATABASE_CONFLICT,
+            format!("Genesis database {name} ({db}) conflicts with a prior binding or declaration")))
     }
 }
 
@@ -77,7 +115,8 @@ struct GenesisRecord {
 
 impl LifecycleDesk {
     pub(crate) async fn genesis_database(&self, database: &GenesisDatabase) -> Result<()> {
-        let GenesisDatabase { name, database_id, pool, access } = database;
+        let GenesisDatabase { name, database_id, pool, .. } = database;
+        let access = database.birth_access(&self.cell)?;
         let key = ControlFamily::GenesisDatabase.key(self.cell.as_str(), &[name.as_str()])?;
         let register = self.records.store().family::<GenesisRecord>(ControlFamily::GenesisDatabase.declaration());
         let current = match register.read(&key).await? {
@@ -110,7 +149,7 @@ impl LifecycleDesk {
                 format!("Genesis database {name} is moving"))),
             Some(_) if route.is_some() => {
                 if !self.records.named(&self.cell, *database_id).await?
-                    .is_some_and(|birth| database.matches_birth(&birth.value))
+                    .is_some_and(|birth| GenesisDatabase::matches_birth(name, &access, &birth.value))
                 {
                     return Err(database.conflict());
                 }

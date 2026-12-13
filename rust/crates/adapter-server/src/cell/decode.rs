@@ -471,9 +471,47 @@ fn due_table(table: Option<proto::Table>) -> Result<TableRef, Status> {
     Ok(TableRef::new(table.schema, table.name))
 }
 
+fn tenant_disposition(
+    disposition: Option<proto::TenantDisposition>,
+) -> rtdb_value::error::Result<Option<rtdb_value::tenant::TenantSelectors>> {
+    use proto::{identity_selector::Identity, tenant_disposition::Disposition};
+    use rtdb_value::{
+        error::{Anomaly, Kind, UnsupportedKind},
+        names::CellName,
+        tenant::{INVALID_TENANT_SELECTOR, TenantSelector, TenantSelectors},
+    };
+
+    let Some(disposition) = disposition else { return Ok(None) };
+    let invalid = || Anomaly::from_code(INVALID_TENANT_SELECTOR, "A tenant grant requires an exact identity selector");
+    let restricted = match disposition.disposition {
+        Some(Disposition::Restricted(restricted)) => restricted,
+        Some(Disposition::Open(_)) => return Err(Anomaly::from_code(
+            Kind::Unsupported(UnsupportedKind::Unsupported).code(), "Open tenant publication requires separate authority",
+        ).with_context("feature", "tenant-open-publication".into())),
+        None => return Err(invalid()),
+    };
+    let identities = restricted.identities.into_iter().map(|selector| {
+        Ok(match selector.identity.ok_or_else(invalid)? {
+            Identity::Local(local) => TenantSelector::Local {
+                realm: CellName::try_from(local.realm)?,
+                subject: local.subject,
+            },
+            Identity::Oidc(oidc) => TenantSelector::Oidc { issuer: oidc.issuer, subject: oidc.subject },
+            Identity::CapabilityKey(key) => {
+                let key_digest: &[u8] = key.key_digest.as_ref();
+                TenantSelector::CapabilityKey {
+                    cell: CellName::try_from(key.cell)?,
+                    key_digest: key_digest.try_into().map_err(|_| invalid())?,
+                }
+            },
+        })
+    }).collect::<rtdb_value::error::Result<BTreeSet<_>>>()?;
+    TenantSelectors::try_from(identities).map(Some)
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct DecodedCreate {
-    pub(crate) placement: PlacedCreate,
+    pub(crate) placement: PlacedCreate<Option<rtdb_value::tenant::TenantSelectors>>,
     pub(super) retry_key: Bytes,
 }
 
@@ -515,10 +553,23 @@ impl TryFrom<proto::CreateRequest> for DecodedCreate {
             database,
             class,
             census,
-            principals: request.grants.into_iter().collect(),
+            audience: tenant_disposition(request.tenant_disposition).map_err(invalid)?,
             feed_key: request.feed_key.to_vec(),
         };
         Ok(Self { placement, retry_key: request.retry_key })
+    }
+}
+
+#[cfg(test)]
+fn restricted_test_audience(subjects: &[&str]) -> proto::TenantDisposition {
+    proto::TenantDisposition {
+        disposition: Some(proto::tenant_disposition::Disposition::Restricted(proto::RestrictedTenant {
+            identities: subjects.iter().map(|subject| proto::IdentitySelector {
+                identity: Some(proto::identity_selector::Identity::Local(proto::identity_selector::Local {
+                    realm: "cell".to_owned(), subject: (*subject).to_owned(),
+                })),
+            }).collect(),
+        })),
     }
 }
 
@@ -564,7 +615,7 @@ pub(crate) struct DecodedAttach {
     pub(crate) child: Db,
     pub(super) fork_retry_key: ForkRetryKey,
     pub(super) name: Option<DatabaseName>,
-    pub(super) principals: BTreeSet<String>,
+    pub(super) audience: Option<rtdb_value::tenant::TenantSelectors>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -666,7 +717,7 @@ impl TryFrom<proto::AttachRequest> for DecodedAttach {
             child,
             fork_retry_key,
             name,
-            principals: request.grants.into_iter().collect(),
+            audience: tenant_disposition(request.tenant_disposition).map_err(|error| Invalid { database: child, error })?,
         })
     }
 }
@@ -904,6 +955,30 @@ mod tests {
     use rtdb_adapter_api::data::v1::HeadQuery;
 
     #[test]
+    fn tenant_disposition_requires_a_valid_restricted_audience() {
+        use proto::{identity_selector::{CapabilityKey, Identity}, tenant_disposition::{Disposition, Open}};
+
+        assert_eq!(tenant_disposition(None).unwrap(), None);
+        assert!(tenant_disposition(Some(proto::TenantDisposition::default())).is_err());
+        assert!(tenant_disposition(Some(restricted_test_audience(&[]))).is_err());
+        assert!(tenant_disposition(Some(proto::TenantDisposition {
+            disposition: Some(Disposition::Open(Open {})),
+        })).is_err());
+        let declaration = |key_digest: Vec<u8>| proto::TenantDisposition {
+            disposition: Some(Disposition::Restricted(proto::RestrictedTenant {
+                identities: vec![proto::IdentitySelector {
+                    identity: Some(Identity::CapabilityKey(CapabilityKey { cell: "cell".into(), key_digest: key_digest.into() })),
+                }],
+            })),
+        };
+        assert!(tenant_disposition(Some(declaration(vec![7; 31]))).is_err());
+        let access = tenant_disposition(Some(declaration(vec![7; 32]))).unwrap().unwrap();
+        let cell = rtdb_value::names::CellName::try_from("cell".to_owned()).unwrap();
+        assert!(access.admits(&cell, rtdb_value::tenant::TenantMember::CapabilityKey { cell: &cell, key_digest: [7; 32] }));
+        assert!(!access.admits(&cell, rtdb_value::tenant::TenantMember::Local("cell")));
+    }
+
+    #[test]
     fn create_decodes_placement_and_preserves_wire_and_verb_refusals() {
         let database_id = Bytes::from_static(&[1; 16]);
         let retry_key = Bytes::from_static(&[2; 16]);
@@ -914,7 +989,7 @@ mod tests {
             pool_class: "installation".into(),
             class: proto::DatabaseClass::Ledger.into(),
             window_micros: Some(23),
-            grants: vec!["alice".into(), "bob".into(), "alice".into()],
+            tenant_disposition: Some(restricted_test_audience(&["alice", "bob", "alice"])),
             feed_key: Bytes::from_static(b"orders-and-returns"),
             ..Default::default()
         };
@@ -926,7 +1001,7 @@ mod tests {
         assert_eq!(decoded.placement.pool_class, PoolClass::parse("installation").unwrap());
         assert_eq!(decoded.placement.class, DatabaseClass::Ledger);
         assert_eq!(decoded.placement.history_window, Some(Duration::from_micros(23)));
-        assert_eq!(decoded.placement.principals, BTreeSet::from(["alice".into(), "bob".into()]));
+        assert_eq!(decoded.placement.audience, tenant_disposition(Some(restricted_test_audience(&["bob", "alice"]))).unwrap());
         assert_eq!(decoded.placement.feed_key, b"orders-and-returns");
         assert_eq!(decoded.placement.census, rtdb_format::census::CensusRegister::ungrouped());
 
@@ -946,13 +1021,13 @@ mod tests {
             child_database_id: Bytes::copy_from_slice(database.0.as_bytes()),
             fork_retry_key: fork_retry_key.clone(),
             name: None,
-            grants: vec!["alice".to_owned(), "alice".to_owned()],
+            tenant_disposition: Some(restricted_test_audience(&["alice", "alice"])),
         };
         let unnamed = DecodedAttach::try_from(request.clone()).unwrap();
         assert_eq!(unnamed.child, database);
         assert_eq!(unnamed.fork_retry_key.wire_bytes().as_slice(), fork_retry_key.as_ref());
         assert!(unnamed.name.is_none());
-        assert_eq!(unnamed.principals, BTreeSet::from(["alice".to_owned()]));
+        assert_eq!(unnamed.audience, tenant_disposition(Some(restricted_test_audience(&["alice"]))).unwrap());
 
         request.name = Some("orders".into());
         let named = DecodedAttach::try_from(request.clone()).unwrap();

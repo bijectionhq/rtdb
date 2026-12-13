@@ -604,6 +604,16 @@ Their runtime and proof verification is recorded in `VERIFY-DEBT.md`.
 | --- | --- | --- |
 | REBOUND | Cell route and sealed-read lookups give a denied tenant the same Gone result as absence. | `authz-deny-by-default` checks the tenant before routing or opening terminal evidence. |
 
+## Explicit tenant provisioning
+
+| Classification | Law and control | Binding |
+| --- | --- | --- |
+| REBOUND | Configured account rights and capability coverage intersect the birth audience. Tenant denial on Cell heads and pool reads uses the same Gone outcome as absence. | `authz-deny-by-default`, `fork-filter-opening`, `change-feed`, `family-subjects` |
+| REBOUND | Creator and declared membership belong to the immutable birth. The lifecycle desk requires the admitted typed audience, and Create and first Attach retries bind that same audience. | `authz-deny-by-default`, `lifecycle-receipts` |
+| NEW | A feed checks the verified member, the exact birth and pool, and the operation right before retaining reader scope. | `threshold-root`, `authz-deny-by-default`, `change-feed` |
+| NEW | First Attach cannot widen the source audience and an unpublished fork remains closed to clients. | `authz-deny-by-default` |
+| GONE BY DESIGN | Startup configuration could opt a serving process into opening every unprovisioned attachment. | SHARD B2. `authz-deny-by-default` rejects any restored global flag. |
+
 ## S3E
 
 ### Moved base laws

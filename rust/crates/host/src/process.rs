@@ -360,7 +360,7 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolAdapter {
         }
         let agent = self.agent()?;
         let reads = agent.residency().reads();
-        let (db_id, access) = reads.admit(name, principal.user_id()).await?;
+        let (db_id, access) = reads.admit(name, principal.tenant_member(), principal.capability()).await?;
         if self.demand.place(&origin, db_id, self.monotonic.now()) == ReadPlace::Pool
             && let Some(follower) = agent.mover().read_follower(db_id, origin.proof, origin.remote).await
         {
@@ -374,7 +374,7 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolAdapter {
         purpose: rtdb_adapter_server::data::adapter::WriterPurpose,
     ) -> Result<rtdb_adapter_server::data::adapter::WriterTarget> {
         let agent = self.agent()?;
-        let (db_id, _) = agent.residency().reads().admit(name, principal.user_id()).await?;
+        let (db_id, _) = agent.residency().reads().admit(name, principal.tenant_member(), principal.capability()).await?;
         use rtdb_adapter_server::data::adapter::{WriterPurpose, WriterTarget};
         let origin = if origin.relayed {
             AdapterOrigin::Relay
@@ -406,9 +406,10 @@ impl rtdb_adapter_server::data::adapter::FamilyMemberRouting for PoolAdapter {
     }
 
     async fn family_root(
-        &self, name: &str, account: Option<&str>,
+        &self, name: &str, account: Option<rtdb_value::tenant::TenantMember<'_>>,
+        capability: &rtdb_trust::trust_roots::AdmittedCapability,
     ) -> Result<(rtdb_value::coord::DatabaseId, rtdb_database::read_tokens::ReadTokens)> {
-        self.agent()?.residency().reads().family_root(name, account).await
+        self.agent()?.residency().reads().family_root(name, account, capability).await
     }
 
     async fn family_members(
@@ -426,14 +427,14 @@ impl rtdb_adapter_server::data::adapter::FamilyMemberRouting for PoolAdapter {
 
     async fn admit_routed_family(
         &self, root: rtdb_value::coord::DatabaseId, root_name: Option<&str>, member: rtdb_value::coord::DatabaseId,
-        home: &rtdb_value::names::PoolName, account: Option<&str>, coverage: &rtdb_auth::Coverage,
+        home: &rtdb_value::names::PoolName, account: Option<rtdb_value::tenant::TenantMember<'_>>, coverage: &rtdb_auth::Coverage,
     ) -> Result<()> {
         let home = rtdb_store::register::Pool::new(home.as_str());
         self.agent()?.residency().reads().admit_routed_family(root, root_name, member, &home, account, coverage).await
     }
 
     async fn admit_family_member(
-        &self, member: rtdb_value::coord::DatabaseId, account: Option<&str>, coverage: &rtdb_auth::Coverage,
+        &self, member: rtdb_value::coord::DatabaseId, account: Option<rtdb_value::tenant::TenantMember<'_>>, coverage: &rtdb_auth::Coverage,
     ) -> Result<()> {
         self.agent()?.residency().reads().admit_family_member(member, account, coverage).await
     }
@@ -540,7 +541,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
         mut configuration, allocation_limit_bytes, memory, limits, scale, peer, client, advertise_host, peer_cache, cache_dir,
         local_compaction, agent, history_policy, pool_class, max_nodes, follower_read_target,
     } = sections;
-    let registers = Registers::new(store.clone()).with_unprovisioned_access(configuration.unprovisioned_attachments);
+    let registers = Registers::new(store.clone());
     let cell = rtdb_store::register::Cell::new(identity.scope().cell.to_string());
     let pool = rtdb_cell::peer::own_pool(&identity.scope())?;
     let records = registers.control_records();
@@ -742,7 +743,6 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     }
     // The disk cache's lifetime orders this node in `rank`, and the zone's peers read its cache over mTLS.
     let mut agent_options = settings.agent;
-    agent_options.unprovisioned_access = storage_configuration.unprovisioned_attachments;
     if let (Some(cache), Some(root)) = (server.disk_cache().cloned(), cache_root) {
         let lifetime = zone_peers::cache_lifetime(&root)?;
         agent_options.cache = Some(lifetime.as_uuid().hyphenated().to_string());

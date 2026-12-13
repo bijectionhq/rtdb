@@ -14,7 +14,6 @@
 //! It NEVER reads or seals a database head.
 
 use super::extension::{ExtensionPayload, LifecycleExtension};
-use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -31,7 +30,7 @@ use sha2::{Digest, Sha256};
 use crate::name::DatabaseName;
 
 mod genesis;
-pub use genesis::GenesisDatabase;
+pub use genesis::{GenesisCreator, GenesisDatabase};
 use crate::records::{
     ControlRecords, DatabaseClass, DropRecord, ForkDiscard, ForkDiscardTarget, ForkDisposition, ForkPublication, ForkSource,
     HistoryPolicy, LifecycleOutcome, ReceiptKey, ReceiptRecord, Relocation, RouteGeneration,
@@ -141,6 +140,7 @@ pub enum LifecycleRequest {
         /// The class the database is born with, fixed for its life.
         class: DatabaseClass,
         census: CensusRegister,
+        audience: rtdb_value::tenant::TenantSelectors,
     },
     Fork {
         custody_edep: Option<u64>,
@@ -176,7 +176,7 @@ pub enum LifecycleRequest {
         pool: Pool,
         placement: Pool,
         reservation_receipt: ReceiptKey,
-        principals: BTreeSet<String>,
+        audience: rtdb_value::tenant::TenantSelectors,
     },
     DiscardFork {
         child: DatabaseName,
@@ -390,7 +390,7 @@ impl LifecycleRequest {
         h.update(self.pool().as_str().as_bytes());
         h.update([0]);
         match self {
-            Self::Create { history_window, planned, class, census, .. } => {
+            Self::Create { history_window, planned, class, census, audience, .. } => {
                 h.update(planned.0.as_bytes());
                 window(&mut h, *history_window);
                 h.update([match class {
@@ -398,6 +398,7 @@ impl LifecycleRequest {
                     DatabaseClass::Ledger => 1,
                 }]);
                 json(&mut h, census)?;
+                json(&mut h, audience)?;
             }
             Self::Fork { parent, parent_db, cut_position, filter, history_window, planned, .. } => {
                 h.update(parent.as_str().as_bytes());
@@ -504,10 +505,10 @@ impl LifecycleRequest {
                 window(&mut h, *history_window);
                 h.update(expires_at.to_be_bytes());
             }
-            Self::Attach { child, reservation_receipt, principals, .. } => {
+            Self::Attach { child, reservation_receipt, audience, .. } => {
                 h.update(child.0.as_bytes());
                 json(&mut h, reservation_receipt)?;
-                json(&mut h, principals)?;
+                json(&mut h, audience)?;
             }
         }
         let custody_edep = match self {

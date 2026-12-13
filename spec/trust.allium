@@ -152,12 +152,16 @@ rule RetireTokenKeyGeneration {
 -- With client listeners enabled the host requires a root password or an explicit authentication configuration.
 -- Passwordless single-root mode requires explicit operator opt-in, loopback listener binds, and a known loopback peer at login.
 -- Startup in passwordless single-root mode emits a warning.
--- An attachment requires its provisioned tenant grant or an explicit policy for unprovisioned databases.
--- Missing tenant grants deny by default, including on the primary database.
--- The operator can open unprovisioned attachments explicitly, and existing tenant grants and hidden bindings take priority.
--- Pool reads and cell-heads reads resolve the same birth grant and unprovisioned policy.
--- Pool reads and Cell heads deny a hidden database or a denied tenant with the same Gone refusal as absence.
+-- A database attachment requires the tenant fact in its immutable birth or ordered first publication.
+-- An absent tenant fact and a hidden birth both deny on nodes and read followers.
+-- Local tenant selectors match a proved subject in the deployment cell's authentication realm.
+-- OIDC tenant selectors match the proved issuer and subject exactly.
+-- An account-bound chain uses its proved account for membership, and a key-only chain uses its verified cell and member key.
+-- Tenant membership intersects the configured name grant or the capability's exact coverage, rights and validity.
 -- An open attachment still requires the separate right or capability for the operation.
+-- A feed interest checks the birth key and logical pool under its own capability and rechecks membership before delivery.
+-- Cell heads and pool reads return the same typed Gone refusal for an absent database and a denied tenant.
+-- The operator provisions one database's additional tenant identities at birth, and this supplies no configured rights on any name.
 -- The host health HTTP listener defaults to loopback when its host is omitted or null.
 -- Public startup, liveness and readiness replies carry fixed bodies without database names or attachment diagnostics.
 -- The host serves metrics and system operations only through a loopback-bound health listener to known loopback peers.

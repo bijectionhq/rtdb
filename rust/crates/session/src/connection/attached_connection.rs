@@ -68,7 +68,7 @@ impl Node {
 
     fn authorize_attachment(&self, database: &Database, right: Right, principal: &Principal) -> Result<()> {
         authorize_principal(principal, database, right, self.now()).map_err(|_| catalog_not_admitted())?;
-        database.serving().placed().authorize_provisioned(principal.user_id()).map_err(|_| catalog_not_admitted())
+        database.serving().placed().authorize_provisioned(principal.tenant_member()).map_err(|_| catalog_not_admitted())
     }
 
     pub(crate) fn attached_database(&self, database: &str, placement: Option<&Weak<Database>>) -> Result<Arc<Database>> {

@@ -835,8 +835,8 @@ message CreateRequest {
   bytes database_id = 5;
   reserved 6;
   reserved "history_id";
-  // Exact authenticated principal IDs. Every other principal is denied.
-  repeated string grants = 7;
+  reserved 7;
+  reserved "grants";
   // Immutable byte key for interval subscriptions. Empty selects the database id.
   bytes feed_key = 8;
   // The initial census declaration. Absent selects version 1 with all keys ungrouped.
@@ -851,6 +851,43 @@ message CreateRequest {
   optional uint64 custody_edep = 13;
   reserved 14;
   reserved "escrow_issuer_principal";
+  // Omission admits just the authenticated creator. Restricted adds exact identities.
+  TenantDisposition tenant_disposition = 15;
+}
+
+message TenantDisposition {
+  message Open {}
+  oneof disposition {
+    RestrictedTenant restricted = 1;
+    // Reserved for separately authorized open publication. This provisioning cut refuses it.
+    Open open = 2;
+  }
+}
+
+message RestrictedTenant {
+  // A present restriction must contain at least one valid identity.
+  repeated IdentitySelector identities = 1;
+}
+
+message IdentitySelector {
+  message Local {
+    string realm = 1;
+    string subject = 2;
+  }
+  message Oidc {
+    string issuer = 1;
+    string subject = 2;
+  }
+  message CapabilityKey {
+    string cell = 1;
+    // 32-byte SHA-256 digest of the canonical SPKI admitted as the stable tenant member.
+    bytes key_digest = 2;
+  }
+  oneof identity {
+    Local local = 1;
+    Oidc oidc = 2;
+    CapabilityKey capability_key = 3;
+  }
 }
 
 // What a database is for, recorded immutably with its birth.
@@ -1080,7 +1117,7 @@ message DiscardedForkHead {
 }
 
 // Attach. Publishes a fork ordered by the same principal.
-// Repeating the same optional name and grants returns the attached database.
+// Repeating the same optional name and audience returns the attached database.
 // Without a name, the fork is addressed and authorized by database id and birth key.
 
 message AttachRequest {
@@ -1088,7 +1125,10 @@ message AttachRequest {
   // The full timestamped key from ForkRequest.
   bytes fork_retry_key = 2;
   optional string name = 3;
-  repeated string grants = 4;
+  reserved 4;
+  reserved "grants";
+  // Omission admits just the authenticated preparer. A restricted audience must fit the source audience.
+  TenantDisposition tenant_disposition = 5;
 }
 
 message AttachReply {

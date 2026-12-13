@@ -13,7 +13,7 @@
         "FS1 keeps a continuation when either budget is exhausted": "cursor\\.current == cursor\\.members\\.len\\(\\) && visits > 0 && rows > 0[\\s\\S]*?let next = if !complete \\{\\s*tokens\\s*\\.seal_family_subject_cursor\\(&progress\\.encode\\(&context\\)\\?\\)",
         "MR reads dormant members without a writer": "\\&database,\\s+MemberRead::Dormant,\\s+\\&authority,\\s+selection,",
         "MR derives the reader scope from the verified member authority": "fn reader_scope\\(&self\\) -> ReaderScope \\{\\s*self\\.authority\\.capability\\(\\)\\.reader_scope\\(\\)",
-        "MR rechecks the delegated grant and member audience at owner admission": "async fn check\\(&self\\)[\\s\\S]*?let capability = self\\.authority\\.capability\\(\\);\\s*let account = self\\.authority\\.account\\(\\);[\\s\\S]*?\\.admit_family_member\\(self\\.member, account, capability\\.coverage\\(\\)\\)\\.await\\?;[\\s\\S]*?if let MemberAuthority::Delegated \\{ delegation, \\.\\. \\} = &self\\.authority \\{\\s*delegation\\.require_live\\(now\\.as_micros\\(\\), self\\.skew_ceil_micros\\)\\?;\\s*\\}\\s*capability\\.check\\(now\\)"
+        "MR rechecks the delegated grant and member audience at owner admission": "async fn check\\(&self\\)[\\s\\S]*?let capability = self\\.authority\\.capability\\(\\);\\s*let account = self\\.authority\\.tenant_member\\(\\);[\\s\\S]*?\\.admit_family_member\\(self\\.member, account, capability\\.coverage\\(\\)\\)\\.await\\?;[\\s\\S]*?if let MemberAuthority::Delegated \\{ delegation, \\.\\. \\} = &self\\.authority \\{\\s*delegation\\.require_live\\(now\\.as_micros\\(\\), self\\.skew_ceil_micros\\)\\?;\\s*\\}\\s*capability\\.check\\(now\\)"
       }
     },
     {

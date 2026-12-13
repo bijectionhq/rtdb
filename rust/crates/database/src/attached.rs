@@ -252,16 +252,17 @@ pub fn placed_opens_for(memory_bytes: u64) -> usize {
 #[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
 pub enum TenantAccess {
     Hidden,
-    Granted { principals: BTreeSet<String> },
+    Open,
+    Restricted { identities: rtdb_value::tenant::TenantSelectors },
 }
 
 impl TenantAccess {
-    pub fn for_principal(principal: impl Into<String>) -> Self {
-        Self::Granted { principals: [principal.into()].into() }
+    pub fn restricted(identities: rtdb_value::tenant::TenantSelectors) -> Self {
+        Self::Restricted { identities }
     }
 
-    pub fn admits(&self, principal: Option<&str>) -> bool {
-        matches!(self, Self::Granted { principals } if principal.is_some_and(|principal| principals.contains(principal)))
+    pub fn for_local(realm: rtdb_value::names::CellName, subject: &str) -> Result<Self> {
+        rtdb_value::tenant::TenantSelectors::for_local(realm, subject, None).map(Self::restricted)
     }
 }
 

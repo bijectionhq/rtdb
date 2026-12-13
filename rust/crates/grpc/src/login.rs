@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use base64::{Engine, engine::general_purpose::{STANDARD, STANDARD_NO_PAD}};
-use rtdb_auth::{AccountIdentity, Authenticator, CAPABILITY_CHAIN_HEADER, MAX_CAPABILITY_CHAIN_HEADER_BYTES, Method, MethodOutcome, Principal};
+use rtdb_auth::{Authenticator, CAPABILITY_CHAIN_HEADER, MAX_CAPABILITY_CHAIN_HEADER_BYTES, Method, MethodOutcome, Principal};
 use rtdb_value::error::{Anomaly, AnomalyCategory};
 use tonic::Status;
 use zeroize::Zeroizing;
@@ -101,12 +101,11 @@ pub async fn configured(
     authenticator: &Authenticator, credentials: &Credentials<'_>, peer: Option<&str>, transport: &str,
 ) -> Result<Arc<Principal>, Status> {
     let trust = |user: Option<&str>| -> Result<Arc<Principal>, Status> {
-        let account = match authenticator.trust_outcome(user, peer).map_err(auth_error)? {
-            MethodOutcome::Named(name) => AccountIdentity::Local(name),
-            MethodOutcome::Proved(account) => account,
-            MethodOutcome::NoRule => return Err(unauthenticated("authentication required")),
-        };
-        authenticator.configured(account).map_err(auth_error)
+        match authenticator.trust_outcome(user, peer).map_err(auth_error)? {
+            MethodOutcome::Named(name) => authenticator.configured_named(name).map_err(auth_error),
+            MethodOutcome::Proved(account) => authenticator.configured(account).map_err(auth_error),
+            MethodOutcome::NoRule => Err(unauthenticated("authentication required")),
+        }
     };
     match credentials {
         Credentials::None => trust(None),

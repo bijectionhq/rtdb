@@ -17,7 +17,7 @@ use std::sync::Arc;
 use rtdb_database::{DatabaseHandle, ReplicaRead};
 use crate::followers::{Followers, open_pool_follower};
 use crate::membership::{MemberStatus, Membership};
-use rtdb_database::serving::{AttachmentAccess, UnprovisionedAccess};
+use rtdb_database::serving::AttachmentAccess;
 use crate::records::NameRecord;
 use crate::registers::Registers;
 
@@ -35,7 +35,6 @@ pub struct PoolReadsParts {
     pub opener: DatabaseOpener,
     /// How many databases the member follows at once.
     pub max_followed: usize,
-    pub unprovisioned_access: UnprovisionedAccess,
 }
 
 pub struct PoolReads {
@@ -49,15 +48,17 @@ pub struct PoolReads {
 
 impl PoolReads {
     pub fn new(parts: PoolReadsParts) -> Self {
-        let PoolReadsParts { cell, pool, registers, log, opener, max_followed, unprovisioned_access } = parts;
-        let registers = registers.with_unprovisioned_access(unprovisioned_access);
+        let PoolReadsParts { cell, pool, registers, log, opener, max_followed } = parts;
         Self { cell, pool, registers, log, opener, followers: Followers::new(max_followed) }
     }
 
     pub fn pool(&self) -> &Pool { &self.pool }
 
     /// The database `name` serves in this pool, if `user` may reach it.
-    pub async fn admit(&self, name: &str, user: Option<&str>) -> Result<(DatabaseId, AttachmentAccess)> {
+    pub async fn admit(
+        &self, name: &str, user: Option<rtdb_value::tenant::TenantMember<'_>>,
+        capability: Option<&rtdb_trust::trust_roots::AdmittedCapability>,
+    ) -> Result<(DatabaseId, AttachmentAccess)> {
         let unknown = || Anomaly::gone("The pool has no binding for this database");
         let db_id = self.registers.control_records().name(&self.pool, name).await?
             .and_then(|name| name.value.serving()).map(|db| DatabaseId::from(db.0))
@@ -65,6 +66,15 @@ impl PoolReads {
         let access = self.attachment_access(Db(db_id.uuid())).await?;
         if !access.admits(user) {
             return Err(unknown());
+        }
+        if let Some(capability) = capability {
+            let birth_key = self.feed_key(db_id).await?;
+            let target = rtdb_trust::capability::AccessTarget::Database {
+                id: db_id.0, birth_key: &birth_key, labels: capability.label_coverage(),
+            };
+            if capability.pool().as_str() != self.pool.as_str() || !capability.coverage().admits(target) {
+                return Err(unknown());
+            }
         }
         Ok((db_id, access))
     }
@@ -176,7 +186,9 @@ mod tests {
         let provisioned = Db(Uuid::from_u128(22));
         records.create_named(&cell, unprovisioned, &NamedRecord::new("unprovisioned")).await.unwrap();
         records.create_named(&cell, provisioned, &NamedRecord {
-            birth_access: Some(TenantAccess::for_principal("alice")),
+            birth_access: Some(TenantAccess::restricted(rtdb_value::tenant::TenantSelectors::for_local(
+                rtdb_value::names::CellName::try_from(cell.to_string()).unwrap(), "alice", None,
+            ).unwrap())),
             ..NamedRecord::new("provisioned")
         }).await.unwrap();
         for (name, db) in [("unprovisioned", unprovisioned), ("provisioned", provisioned)] {
@@ -184,13 +196,13 @@ mod tests {
         }
         let reads = PoolReads::new(PoolReadsParts {
             cell, pool, registers, log: host.logs().observer_pool(), opener: host.storage().clone(),
-            max_followed: 1, unprovisioned_access: UnprovisionedAccess::Deny,
+            max_followed: 1,
         });
-        let absent = reads.admit("absent", Some("bob")).await.unwrap_err();
+        let absent = reads.admit("absent", Some(rtdb_value::tenant::TenantMember::Local("bob")), None).await.unwrap_err();
         assert!(absent.is_gone());
-        assert_eq!(reads.admit("unprovisioned", Some("bob")).await.unwrap_err(), absent);
-        assert_eq!(reads.admit("provisioned", Some("bob")).await.unwrap_err(), absent);
-        assert_eq!(reads.admit("provisioned", Some("alice")).await.unwrap().0, DatabaseId::from(provisioned.0));
+        assert_eq!(reads.admit("unprovisioned", Some(rtdb_value::tenant::TenantMember::Local("bob")), None).await.unwrap_err(), absent);
+        assert_eq!(reads.admit("provisioned", Some(rtdb_value::tenant::TenantMember::Local("bob")), None).await.unwrap_err(), absent);
+        assert_eq!(reads.admit("provisioned", Some(rtdb_value::tenant::TenantMember::Local("alice")), None).await.unwrap().0, DatabaseId::from(provisioned.0));
     }
 
     #[tokio::test]
@@ -207,7 +219,6 @@ mod tests {
             log: cell.logs().observer_pool(),
             opener: cell.storage().clone(),
             max_followed: 2,
-            unprovisioned_access: UnprovisionedAccess::Deny,
         });
         let db_id = DatabaseId::from(id);
         let ReadConsistency::Bounded(read) = ReadConsistency::of(None, Some(0), None) else { unreachable!() };

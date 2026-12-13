@@ -94,8 +94,8 @@ async fn a_new_hosted_attachment_refuses_even_root_until_explicitly_opened() {
     cell.create(id).await;
     let seat = Seat::new(cell.writer(id, 1).await);
     let attachment = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
-    assert_eq!(attachment.authorize_provisioned(Some("rtdb")).unwrap_err().code, rtdb_database::errors::DATABASE_NOT_GRANTED);
-    assert!(attachment.with_attachment_access(AttachmentAccess::Open).authorize_provisioned(Some("rtdb")).is_ok());
+    assert_eq!(attachment.authorize_provisioned(Some(rtdb_value::tenant::TenantMember::Local("rtdb"))).unwrap_err().code, rtdb_database::errors::DATABASE_NOT_GRANTED);
+    assert!(attachment.with_attachment_access(AttachmentAccess::Open).authorize_provisioned(Some(rtdb_value::tenant::TenantMember::Local("rtdb"))).is_ok());
 }
 
 #[tokio::test]

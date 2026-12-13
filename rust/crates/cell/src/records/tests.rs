@@ -698,8 +698,8 @@ async fn named_records_enforce_immutable_feed_key_formats_and_loss() {
     records.replace_named(&cell, db1, &observed.tag, &observed.value).await.unwrap().applied().unwrap();
     assert_eq!(records.named(&cell, db1).await.unwrap().unwrap().value, observed.value);
 
-    // Old NamedRecord envelope formats (3, 5, 6) and unknown ForkDisposition format (2) are refused.
-    for (ver, id) in [(3, 10u128), (5, 11), (6, 12)] {
+    // Prior name-binding and fork-disposition envelopes cannot supply a tenant audience.
+    for (ver, id) in [(3, 10u128), (5, 11), (6, 12), (9, 13)] {
         let key = records.named_key(&cell, Db(Uuid::from_u128(id))).unwrap();
         let raw = format!(r#"{{"format":{ver},"value":{{"name":"orders","feed_key":[1]}}}}"#);
         records.store().create(key.as_str(), raw.into_bytes()).await.unwrap();
@@ -709,13 +709,17 @@ async fn named_records_enforce_immutable_feed_key_formats_and_loss() {
     records.store().create(disp_key.as_str(), br#"{"format":2,"value":{"name":"orders","principals":["ada"]}}"#.as_slice()).await.unwrap();
     assert_eq!(records.fork_disposition(&pool, db2).await.unwrap_err().code.name, "rtdb.directory/format-unsupported");
 
-    // TenantAccess representation round-trip.
-    let wire = r#"{"state":"granted","principals":["ada"]}"#;
-    let access = serde_json::from_str::<TenantAccess>(wire).unwrap();
-    assert!(access.admits(Some("ada")));
-    assert!(!access.admits(Some("bea")));
+    let old = r#"{"state":"granted","principals":["ada"]}"#;
+    assert!(serde_json::from_str::<TenantAccess>(old).is_err());
+    let wire = r#"{"state":"restricted","identities":[{"kind":"local","realm":"c1","subject":"ada"}]}"#;
+    let tenant = serde_json::from_str::<TenantAccess>(wire).unwrap();
+    assert_eq!(serde_json::to_string(&tenant).unwrap(), wire);
+    let access = rtdb_database::serving::AttachmentAccess::from_birth(
+        rtdb_value::names::CellName::try_from("c1".to_owned()).unwrap(), tenant,
+    );
+    assert!(access.admits(Some(rtdb_value::tenant::TenantMember::Local("ada"))));
+    assert!(!access.admits(Some(rtdb_value::tenant::TenantMember::Local("bea"))));
     assert!(!access.admits(None));
-    assert_eq!(serde_json::to_string(&access).unwrap(), wire);
     assert_eq!(serde_json::to_string(&TenantAccess::Hidden).unwrap(), r#"{"state":"hidden"}"#);
 }
 

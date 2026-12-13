@@ -32,8 +32,11 @@ An operation without a row filter requires unrestricted reader scope after check
 Public-only grants and selected label grants receive the same typed `Unsupported(row-visibility)` refusal at that boundary.
 Session admission, exact replicas, owner feeds and sealed reads use the admitted scope to enforce the grant's visibility.
 Client admission also checks the database attachment's tenant policy.
-The host defaults unprovisioned attachments to closed and supports explicit `openUnprovisionedAttachments: true` for installations that delegate access through their other authorization checks.
-Provisioned or hidden tenants retain their own rules even when the node opens unprovisioned attachments.
+The immutable birth or ordered first publication owns the tenant audience.
+A missing or hidden tenant fact denies admission.
+A key-only chain matches its cell and the stable member key proved by chain verification.
+An account-bound chain matches its proved account.
+The tenant check intersects the configured name grant or the capability's coverage, rights and validity.
 Cell-heads reads and pool attachments use the same policy for a database birth.
 Pool readers receive the same typed Gone refusal for an absent name and a denied attachment.
 The host Prometheus scrape requires Control on the system database to include series whose database label is absent or empty.

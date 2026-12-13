@@ -248,10 +248,10 @@ impl ControlFamily {
             Self::RoutePoolReference => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CreateThenDelete, OWNER, "route-pool-reference", 2),
             Self::RoutePoolClosure => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CreateOnly, OWNER, "route-pool-closure", 2),
             Self::RoutePoolDrain => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::CreateOnly, OWNER, "route-pool-drain", 1),
-            Self::GenesisDatabase => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "genesis-database", 1),
+            Self::GenesisDatabase => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "genesis-database", 2),
             Self::RouteJournalBounds => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "route-journal-bounds", 6),
             Self::Name => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "name", 2),
-            Self::NameBinding => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "name-binding", 9),
+            Self::NameBinding => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "name-binding", 10),
             Self::DropEvidence => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "dropped", 1),
             Self::TerminalSealEvidence => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "terminal-seal", 2),
             Self::QuarantineEvidence => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "quarantine-evidence", 1),
@@ -268,7 +268,7 @@ impl ControlFamily {
             Self::FiredRowDues => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "row-due-fired", 1),
             Self::Receipt => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "receipt", 2),
             Self::ReceiptWatermark => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "receipt-watermark", 1),
-            Self::ForkDisposition => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "fork-disposition", 2),
+            Self::ForkDisposition => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "fork-disposition", 3),
             Self::PoolDomain => Self::create_only(CreateOnlyScope::Pool, WriteDiscipline::CreateOnly, "pool-domain", 1),
             Self::CensusFence => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "census-fence", 1),
             Self::ParkedSeal => RegisterFamily::new(ScopeKind::Cell, GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "parked-seal", 2),
@@ -519,7 +519,6 @@ pub struct Provisioned {
     pub owner: RetryId,
     pub request: String,
     pub pool: Pool,
-    pub access: TenantAccess,
 }
 
 /// A reserved fork's first attachment, owned by its preparation receipt.
@@ -527,7 +526,7 @@ pub struct Provisioned {
 #[serde(deny_unknown_fields)]
 pub struct ForkPublication {
     pub name: Option<String>,
-    pub principals: BTreeSet<String>,
+    pub audience: rtdb_value::tenant::TenantSelectors,
     pub owner: ReceiptKey,
     pub birth_bytes: Vec<u8>,
 }
@@ -748,7 +747,6 @@ pub struct ControlRecords {
     store: RegisterStore,
     route_control: Option<Arc<crate::control::ControlLifecycleClient>>,
     route_appender: Option<Arc<RouteAppends>>,
-    unprovisioned_access: rtdb_database::serving::UnprovisionedAccess,
 }
 
 impl ControlRecords {
@@ -757,12 +755,7 @@ impl ControlRecords {
     }
 
     pub fn on(store: RegisterStore) -> Self {
-        Self { store, route_control: None, route_appender: None, unprovisioned_access: Default::default() }
-    }
-
-    pub(crate) fn with_unprovisioned_access(mut self, access: rtdb_database::serving::UnprovisionedAccess) -> Self {
-        self.unprovisioned_access = access;
-        self
+        Self { store, route_control: None, route_appender: None }
     }
 
     pub(crate) fn with_route_appender(mut self, route_appender: Arc<RouteAppends>) -> Self {
@@ -863,18 +856,22 @@ impl ControlRecords {
         let Some(mut named) = self.named(cell, db).await?.map(|named| named.value) else {
             return Ok(None);
         };
-        let mut access = named.provisioned.as_ref().map(|reservation| reservation.access.clone())
-            .or_else(|| named.birth_access.clone());
+        let mut access = named.birth_access.clone();
         if let Some(pool) = named.fork_reservation_pool.as_ref() {
             match self.fork_disposition(pool, db).await?.map(|disposition| disposition.value) {
                 Some(ForkDisposition::Attached { binding, .. }) => {
                     named.name = binding.name;
-                    access = Some(TenantAccess::Granted { principals: binding.principals });
+                    access = Some(TenantAccess::Restricted { identities: binding.audience });
                 }
                 _ => access = Some(TenantAccess::Hidden),
             }
         }
-        Ok(Some(DatabaseBinding { birth: named, access: self.unprovisioned_access.attachment(access) }))
+        let realm = rtdb_value::names::CellName::try_from(cell.to_string())?;
+        let access = match access {
+            Some(tenant) => rtdb_database::serving::AttachmentAccess::from_birth(realm, tenant),
+            None => rtdb_database::serving::AttachmentAccess::Closed,
+        };
+        Ok(Some(DatabaseBinding { birth: named, access }))
     }
 
     pub async fn create_named(&self, cell: &Cell, db: Db, record: &NamedRecord) -> Result<CasOutcome> {

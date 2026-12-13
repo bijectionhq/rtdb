@@ -196,7 +196,7 @@ pub fn name_gone(subject: Option<(Db, &NamedRecord)>, state: Option<NameRecord>)
 }
 
 pub async fn binding(
-    registers: &Registers, cell: &Cell, db: Db, user: Option<&str>, may_read: impl FnOnce(Option<&str>) -> Result<bool>,
+    registers: &Registers, cell: &Cell, db: Db, user: Option<rtdb_value::tenant::TenantMember<'_>>, may_read: impl FnOnce(Option<&str>) -> Result<bool>,
 ) -> Result<std::result::Result<Binding, BindingRefusal>> {
     binding_for(registers, cell, db, |access| access.admits(user), may_read).await
 }

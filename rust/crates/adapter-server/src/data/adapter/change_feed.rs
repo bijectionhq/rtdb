@@ -237,12 +237,12 @@ impl ReadCall {
     /// An interest's own scope: its principal is still provisioned on the database, and its writer epoch lease and
     /// capability or configured credentials still hold.
     async fn interest_scope(&self) -> Outcome<()> {
-        self.attachment().authorize_provisioned(self.principal.user_id()).map_err(|error| refusal_of(&error))?;
+        self.attachment().authorize_provisioned(self.principal.tenant_member()).map_err(|error| refusal_of(&error))?;
         self.bound_scope().await
     }
 
     async fn interest_scope_after_snapshot(&self, snapshot: rtdb_effects::Tick) -> Outcome<()> {
-        self.attachment().authorize_provisioned(self.principal.user_id()).map_err(|error| refusal_of(&error))?;
+        self.attachment().authorize_provisioned(self.principal.tenant_member()).map_err(|error| refusal_of(&error))?;
         self.bound_scope_after_snapshot(snapshot).await
     }
 
@@ -284,6 +284,22 @@ impl ChangeFeedPort for FeedPort {
         let call = Call::unbound(
             Arc::clone(&opened.monotonic), Arc::clone(&opened.wall), principal, opened.cancellation.clone(), authority.writer_epoch,
         ).bind(opened.database.clone(), Right::Read).map_err(|error| refusal_of(&error))?;
+        if let Some(capability) = call.principal.capability() {
+            let unauthorized = || Reason::Unauthorized(proto::Empty {});
+            let (pool, birth_key) = call.attachment().capability_scope().ok_or_else(unauthorized)?;
+            if capability.pool().as_str() != pool {
+                return Err(unauthorized());
+            }
+            call.principal.authorize_capability(
+                rtdb_trust::capability::AccessTarget::Database {
+                    id: call.database_id().0,
+                    birth_key,
+                    labels: capability.label_coverage(),
+                },
+                rtdb_auth::RightSet::only(Right::Read),
+                call.wall.now(),
+            ).map_err(|error| refusal_of(&error))?;
+        }
         call.interest_scope().await?;
         let scope = call.principal.reader_scope(call.database.name());
         let lapses_at = call.principal.capability().map(|capability| capability.expires_at());
@@ -474,5 +490,111 @@ impl TypedChangeSource for AttachedChanges<'_> {
     ) -> Outcome<rtdb_database::feeds::AdapterChanges> {
         self.attachment.adapter_keyed_changes(request, interest.place(), &interest.rows.key, &interest.lane, self.cancellation)
             .await.map_err(|error| refusal_of(&error))
+    }
+}
+
+#[cfg(test)]
+mod tenant_admission_tests {
+    use super::*;
+    use rtdb_auth::{AuthConfig, Authenticator, ChainBearer, TrustRootLookup};
+    use rtdb_crypto::{ConnectionProof, signed::Signed};
+    use rtdb_database::{DatabaseHandle, ReadConsistency, attached::TenantAccess, serving::AttachmentAccess};
+    use rtdb_trust::{
+        capability::{Chain, Delegation, LabelCoverage, Leaf, PoolRoots, PoolSigner, RootCeiling, RootRef, RootRule, RootSet, RootTransition, RootVersions},
+        trust_roots::TrustRootFreshness,
+    };
+    use rtdb_value::{
+        labels::LabelScope,
+        names::{CellName, PoolName, RootId},
+        tenant::{TenantSelector, TenantSelectors},
+    };
+
+    struct Roots(Arc<TrustRootFreshness>);
+
+    impl std::fmt::Debug for Roots {
+        fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            formatter.debug_struct("Roots").finish_non_exhaustive()
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl TrustRootLookup for Roots {
+        async fn roots_for(&self, cell: &str, _: RootVersions) -> rtdb_value::error::Result<Arc<TrustRootFreshness>> {
+            assert_eq!(cell, "cell");
+            Ok(Arc::clone(&self.0))
+        }
+    }
+
+    #[tokio::test]
+    async fn scoped_tls_chain_can_open_an_interest_only_for_its_verified_tenant_member() {
+        let effects = rtdb_effects::system::effects();
+        let now = effects.wall().now();
+        let media = crate::test_support::hosted_cell::HostedCell::new(Arc::new(|| Timestamp(10)));
+        let db = uuid::Uuid::from_u128(77);
+        media.create(db).await;
+        let handle = Arc::new(DatabaseHandle::open(Arc::new(media.writer(db, 1).await)));
+        let birth_key = rtdb_log::feed_key::at_birth(&[], db);
+        let cell = CellName::try_from("cell".to_owned()).unwrap();
+        let pool = PoolName::try_from("pool".to_owned()).unwrap();
+        let issuer = PoolSigner::new(1, &[1; 32]);
+        let member = PoolSigner::new(1, &[2; 32]);
+        let connection_key = [3; 32];
+        let root_id = RootId::try_from("operator".to_owned()).unwrap();
+        let root = RootRef::Operator(root_id.clone());
+        let rights = rtdb_auth::RightSet::only(Right::Read).with(Right::ReadProtected);
+        let scope = LabelScope { read: [b"orders".to_vec()].into(), write: Default::default() };
+        let coverage = Coverage::Database { id: *db.as_bytes(), birth_key: birth_key.clone(), labels: LabelCoverage::Only(scope.clone()) };
+        let expires_at = Timestamp(now.as_micros() + 10_000_000);
+        let first = Delegation {
+            cell: cell.clone(), root: root.clone(), root_version: 1, parent_digest: [0; 32],
+            delegate: member.slot().key().clone(), coverage: Coverage::Cell, rights, expires_at, access: None,
+        };
+        let leaf = Leaf {
+            cell: cell.clone(), root: root.clone(), root_version: 1, parent_digest: Chain::link_digest(&first),
+            subject_key: connection_key, coverage, rights, expires_at, access: None,
+        };
+        let chain = Chain::delegated(cell.clone(), root, 1, Signed::sign(&first, &issuer).unwrap(), Vec::new(),
+            Signed::sign(&leaf, &member).unwrap()).unwrap().encode_cbor();
+        let roots = RootSet::genesis().apply(RootTransition::Register {
+            id: root_id, ceiling: RootCeiling { coverage: Coverage::Cell, rights },
+            rule: RootRule::Single { key: issuer.slot().key().clone() },
+        }).unwrap();
+        let monotonic = Arc::clone(effects.monotonic());
+        let freshness = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
+        freshness.install(PoolRoots::new(pool.clone(), roots, None), monotonic.now());
+        let authenticator = Authenticator::open(AuthConfig::Disabled, Arc::clone(&media.memory), Arc::clone(effects.wall()), None).await.unwrap();
+        let chains = ChainAdmission::new(authenticator, Arc::new(Roots(freshness)));
+        let proof = ConnectionProof::Keyed(connection_key);
+        let principal = chains.admit(&chain, proof, ChainBearer::KeyOnly, now).await.unwrap();
+        assert!(principal.user_id().is_none());
+
+        let port = |access, proof, birth_key| {
+            let attachment = Arc::new(HostedDatabase::new(Arc::clone(&handle), Arc::clone(&media.memory))
+                .with_attachment_access(access).with_capability_scope(pool.to_string(), birth_key));
+            let ReadConsistency::Bounded(read) = ReadConsistency::of(None, None, Some(0)) else { unreachable!() };
+            let database = Reading::Replica { attachment, read, name: "orders".to_owned(), covering_seal: None };
+            let call = Call::unbound(Arc::clone(&monotonic), Arc::clone(effects.wall()), Arc::clone(&principal),
+                CancellationToken::new(), None).bind(database, Right::Read).unwrap();
+            FeedPort::new(call, Some(chains.clone()), RequestOrigin { proof, ..Default::default() }, Some(pool.to_string()), None)
+        };
+        let restricted = |key_digest| AttachmentAccess::from_birth(cell.clone(), TenantAccess::Restricted {
+            identities: TenantSelectors::try_from(std::collections::BTreeSet::from([
+                TenantSelector::CapabilityKey { cell: cell.clone(), key_digest },
+            ])).unwrap(),
+        });
+        let interest = proto::InterestAuthority { capability_chain: chain.into(), writer_epoch: None };
+        let granted = restricted(member.slot().key().digest());
+        let admitted = port(granted.clone(), proof, birth_key.clone()).admit_authority(&interest).await.unwrap();
+        assert_eq!(admitted.scope, ReaderScope::scoped(scope));
+        for access in [
+            AttachmentAccess::default(),
+            AttachmentAccess::from_birth(cell.clone(), TenantAccess::Hidden),
+            AttachmentAccess::from_birth(cell.clone(), TenantAccess::restricted(TenantSelectors::for_local(cell.clone(), "orders", None).unwrap())),
+            restricted(connection_key),
+        ] {
+            assert!(port(access, proof, birth_key.clone()).admit_authority(&interest).await.is_err());
+        }
+        assert!(port(granted.clone(), ConnectionProof::Keyed([4; 32]), birth_key).admit_authority(&interest).await.is_err());
+        assert!(port(granted, proof, vec![1]).admit_authority(&interest).await.is_err());
     }
 }

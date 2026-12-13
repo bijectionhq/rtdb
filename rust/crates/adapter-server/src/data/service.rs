@@ -632,7 +632,7 @@ impl DataService {
     /// is live, and the catalog still attaches it.
     fn check(&self, admitted: &Admitted, database: &Arc<dyn ServingAttachment>, effect: RefusalEffect) -> Result<(), Status> {
         check_attachment(
-            database.as_ref(), admitted.principal().user_id(), || {
+            database.as_ref(), admitted.principal().tenant_member(), || {
                 if let Some(capability) = admitted.principal().capability() {
                     capability.check(self.0.wall.now())?;
                 }

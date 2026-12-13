@@ -1,8 +1,13 @@
 //! Authorizes lifecycle orders and settles their retry receipts.
 
 use super::*;
+use rtdb_value::{names::CellName, tenant::TenantSelectors};
 
 impl LifecycleDesk {
+    pub(crate) fn local_audience(&self, creator: &str, additional: Option<TenantSelectors>) -> Result<TenantSelectors> {
+        TenantSelectors::for_local(CellName::try_from(self.cell.to_string())?, creator, additional)
+    }
+
     /// Admits `request` under `caller` and `receipt_key`, returning its idempotent
     /// [`LifecycleOutcome`].
     pub async fn admit(
@@ -44,7 +49,7 @@ impl LifecycleDesk {
 
         // Check HistoryPolicy at admission before writing a receipt or dispatching an act (T6).
         let act = match &request {
-            LifecycleRequest::Create { name, history_window, planned, class, census, custody_edep, .. } => {
+            LifecycleRequest::Create { name, history_window, planned, class, census, custody_edep, audience, .. } => {
                 let window = self.policy.resolve(*history_window)?;
                 if receipt_key.principal != caller.principal() {
                     return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "A create receipt must belong to its creator"));
@@ -56,7 +61,7 @@ impl LifecycleDesk {
                     window,
                     class: *class,
                     census: census.clone(),
-                    access: TenantAccess::for_principal(caller.principal()),
+                    access: TenantAccess::restricted(audience.clone()),
                     claim: IdClaim::First,
                 }
             }
@@ -199,8 +204,8 @@ impl LifecycleDesk {
             }
 
             let act = if created_fresh { act } else { act.retried() };
-            if let LifecycleRequest::Attach { child, name, placement, reservation_receipt, principals, .. } = request_ref {
-                self.claim_attach(caller, pool_ref, *child, name.as_ref(), reservation_receipt, principals, watermark).await?;
+            if let LifecycleRequest::Attach { child, name, placement, reservation_receipt, audience, .. } = request_ref {
+                self.claim_attach(caller, pool_ref, *child, name.as_ref(), reservation_receipt, audience, watermark).await?;
                 return self.complete_attach(pool_ref, placement, name.clone(), *child).await;
             }
             if let LifecycleRequest::MovePool { name, db, to_pool, route_generation, .. } = request_ref {

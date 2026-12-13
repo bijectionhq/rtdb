@@ -63,9 +63,11 @@ For passwordless development, set `authn: !SingleRootUser {insecureLocal: true}`
 The server logs a warning when the opt-in is active and only accepts a passwordless root login from a known loopback peer.
 For capability-only service, configure `authn: !UserList {users: {}, rules: [], grants: {}}` and register the roots that may issue capabilities.
 Provision tenant access separately from the account's database rights or capability rights.
-A database without a tenant grant has a closed attachment by default.
-Set `openUnprovisionedAttachments: true` on each serving node and read follower only if the deployment uses unprovisioned attachments.
-This setting leaves existing tenant and hidden bindings in force.
+A database without a tenant grant stays closed.
+Declare additional tenant selectors at birth in `process.control.genesisDatabases[].tenantGrants`, in Cell Create, or through operator `admin create`.
+Cell Attach records the admitted audience when it publishes a prepared fork.
+A capability-key selector names the cell and the SHA-256 digest of the first delegated key's canonical SPKI.
+For a direct operator-root leaf, the selector uses the TLS-proved leaf key.
 Ordinary Pgwire and Flight SQL listeners default to loopback and accept `host: '*'` to bind all IPv4 interfaces.
 The EDN adapter preserves configured backend tags, aliases, numeric millisecond timeouts, `#env`, explicit authentication rules and ignored top-level keys.
 JVM object-valued configuration hooks require native replacements; the EDN reader accepts data and never evaluates code.

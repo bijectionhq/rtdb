@@ -115,7 +115,7 @@ impl BoundHeads {
                 }
             }
         } else {
-            let binding = node.access.binding(database, self.principal.user_id(), |name| {
+            let binding = node.access.binding(database, self.principal.tenant_member(), |name| {
                 authorize_whole_name(&self.principal, name, Right::ReadFootprint)
             }).await.map_err(|error| refusal(&error))?.map_err(|_| unauthorized())?;
             (binding, None)

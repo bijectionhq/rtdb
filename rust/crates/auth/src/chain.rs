@@ -66,8 +66,8 @@ impl ChainAdmission {
     /// Admits a further chain presented inside an already admitted call (a watch subscription), keeping the
     /// admitted principal's account as its bearer.
     pub async fn subscription(&self, raw: &[u8], proof: ConnectionProof, admitted: &Principal, now: WallTime) -> Result<Arc<Principal>> {
-        let bearer = match admitted.account() {
-            Some(account) => ChainBearer::Account(account.clone()),
+        let bearer = match admitted.proved_account() {
+            Some(account) => ChainBearer::Account(account),
             None => ChainBearer::KeyOnly,
         };
         self.admit(raw, proof, bearer, now).await

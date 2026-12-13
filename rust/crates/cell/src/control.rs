@@ -55,7 +55,7 @@ pub const ACT_TIMEOUT: Duration = Duration::from_secs(120);
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct PlacedCreate {
+pub struct PlacedCreate<A = rtdb_value::tenant::TenantSelectors> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub custody_edep: Option<u64>,
     pub ordering: rtdb_typed::reservation::DatabaseOrdering,
@@ -65,8 +65,18 @@ pub struct PlacedCreate {
     pub history_window: Option<Duration>,
     pub class: DatabaseClass,
     pub census: CensusRegister,
-    pub principals: std::collections::BTreeSet<String>,
+    pub audience: A,
     pub feed_key: Vec<u8>,
+}
+
+impl<A> PlacedCreate<A> {
+    pub fn map_audience<B>(self, admit: impl FnOnce(A) -> Result<B>) -> Result<PlacedCreate<B>> {
+        let Self { custody_edep, ordering, pool_class, name, database, history_window, class, census, audience, feed_key } = self;
+        Ok(PlacedCreate {
+            custody_edep, ordering, pool_class, name, database, history_window, class, census,
+            audience: admit(audience)?, feed_key,
+        })
+    }
 }
 
 #[async_trait]
@@ -76,11 +86,12 @@ pub trait BirthPlacement: Send + Sync {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PlacedAttach {
     pub child: Db,
     pub name: Option<DatabaseName>,
     pub reservation: ReceiptKey,
-    pub principals: BTreeSet<String>,
+    pub audience: rtdb_value::tenant::TenantSelectors,
 }
 
 /// Peer-protocol [`ActDispatcher`] sending `LifecycleAct` and `LifecycleRead` to pool nodes.
@@ -336,10 +347,8 @@ impl ControlPlane {
                 ordering: request.ordering,
                 class: request.class,
                 feed_key: request.feed_key,
-                provisioned: Some(Provisioned {
-                    owner: owner.clone(), request: fingerprint.clone(), pool,
-                    access: rtdb_database::attached::TenantAccess::Granted { principals: request.principals },
-                }),
+                provisioned: Some(Provisioned { owner: owner.clone(), request: fingerprint.clone(), pool }),
+                birth_access: Some(rtdb_database::attached::TenantAccess::restricted(request.audience.clone())),
                 ..NamedRecord::new(request.name.as_str())
             };
             records.create_named(cell, db, &record).await?;
@@ -362,7 +371,7 @@ impl ControlPlane {
         let caller = CallerScope::Control { principal: order.principal.clone() };
         self.desk.admit(&caller, &order, now, LifecycleRequest::Create {
             name: request.name, pool, history_window: request.history_window, planned: db,
-            class: request.class, census: request.census, custody_edep: request.custody_edep,
+            class: request.class, census: request.census, custody_edep: request.custody_edep, audience: request.audience,
         }).await
     }
 
@@ -396,7 +405,7 @@ impl ControlPlane {
         let now = crate::wall_millis(self.wall.as_ref());
         self.desk.admit(&caller, &order, now, LifecycleRequest::Attach {
             child: request.child, name: request.name, pool, placement,
-            reservation_receipt: request.reservation, principals: request.principals,
+            reservation_receipt: request.reservation, audience: request.audience,
         }).await
     }
 
@@ -563,11 +572,12 @@ impl ControlPlane {
                 let issuer = stamp.issuer();
                 Ok(Reply::FenceRegistersRebuilt { issuer })
             }
-            Request::Create { name, pool, window_secs } => {
+            Request::Create { name, pool, window_secs, tenant_grants } => {
                 peer::data_pool(pool.as_str())?;
                 let db_name = DatabaseName::parse(&name)?;
                 asked_window(self.desk.policy(), window_secs)?;
                 let (now, key) = self.fresh_receipt_key();
+                let audience = self.desk.local_audience(caller.principal(), tenant_grants)?;
                 let outcome = self
                     .desk
                     .admit(
@@ -582,6 +592,7 @@ impl ControlPlane {
                             planned: Db(Uuid::new_v4()),
                             class: DatabaseClass::Data,
                             census: CensusRegister::ungrouped(),
+                            audience,
                         },
                     )
                     .await?;

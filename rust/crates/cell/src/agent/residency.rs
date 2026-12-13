@@ -272,7 +272,6 @@ impl Residency {
         let reads = crate::pool_reads::PoolReads::new(crate::pool_reads::PoolReadsParts {
             cell: seats.cell().clone(), pool: seats.pool().clone(), registers: seats.registers().clone(),
             log: seats.pool_log().clone(), opener: databases.opener().clone(), max_followed: options.admission.max_followed,
-            unprovisioned_access: options.unprovisioned_access,
         });
         Self {
             me, monotonic, acts, seats, presence, standing, databases, jobs, attachments, reads,

@@ -99,7 +99,8 @@ pub trait FamilyMemberRouting: Send + Sync {
     ) -> rtdb_value::error::Result<rtdb_database::serving::FamilySubjectHistory>;
 
     async fn family_root(
-        &self, name: &str, account: Option<&str>,
+        &self, name: &str, account: Option<rtdb_value::tenant::TenantMember<'_>>,
+        capability: &rtdb_trust::trust_roots::AdmittedCapability,
     ) -> rtdb_value::error::Result<(DatabaseId, rtdb_database::read_tokens::ReadTokens)>;
 
     async fn family_members(
@@ -110,11 +111,11 @@ pub trait FamilyMemberRouting: Send + Sync {
 
     async fn admit_routed_family(
         &self, root: DatabaseId, root_name: Option<&str>, member: DatabaseId, home: &rtdb_value::names::PoolName,
-        account: Option<&str>, coverage: &Coverage,
+        account: Option<rtdb_value::tenant::TenantMember<'_>>, coverage: &Coverage,
     ) -> rtdb_value::error::Result<()>;
 
     async fn admit_family_member(
-        &self, member: DatabaseId, account: Option<&str>, coverage: &Coverage,
+        &self, member: DatabaseId, account: Option<rtdb_value::tenant::TenantMember<'_>>, coverage: &Coverage,
     ) -> rtdb_value::error::Result<()>;
 
     async fn family_member_target(

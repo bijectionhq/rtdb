@@ -166,6 +166,7 @@ async fn terminal_retention_cannot_exceed_the_policy_cap() {
         &key1,
         10,
         LifecycleRequest::Create {
+            audience: rtdb_value::tenant::TenantSelectors::for_local("c".to_owned().try_into().unwrap(), "op", None).unwrap(),
             custody_edep: None,
             name: name.clone(),
             pool: Pool::new("p"),
@@ -212,6 +213,7 @@ async fn a_plain_drop_refuses_a_terminal_seal_without_creating_evidence() {
         &key1,
         10,
         LifecycleRequest::Create {
+            audience: rtdb_value::tenant::TenantSelectors::for_local("c".to_owned().try_into().unwrap(), "op", None).unwrap(),
             custody_edep: None,
             name: name.clone(),
             pool: Pool::new("p"),

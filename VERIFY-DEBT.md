@@ -6584,3 +6584,11 @@ Rust regressions and the new static mutation control are written and remain unru
 - `cargo test --locked -p rtdb-writer --lib publish_rejects_an_unreadable_home_part_without_settling_its_stock`
 - `cargo test --locked -p rtdb-adapter-server --lib stage_echoes_the_closed_reference_from_the_original_part`
 - The source mutation cases for Home lease cutoff, staging custody, and reaction admission were updated and remain unrun under resume brief items 31 and 33.
+### Explicit tenant provisioning · birth, publication and admission
+
+- Written and unrun: `cargo test --locked -p rtdb-adapter-server tenant_disposition_requires_a_valid_restricted_audience`, `cargo test --locked -p rtdb-adapter-server scoped_tls_chain_can_open_an_interest_only_for_its_verified_tenant_member` and `cargo test --locked -p rtdb-adapter-server default_closed_heads_hide_unprovisioned_databases_from_routes_and_sealed_reads`.
+- Updated and unrun: `cargo test --locked -p rtdb-host --features hosted --lib control_genesis_commissions_the_configured_id_and_refuses_a_replacement` and `cargo test --locked -p rtdb-host --features hosted --lib admin_create_provisions_the_kernel_only_on_the_commissioned_database`.
+- Updated and unrun: `cargo test --locked -p rtdb-host --test config the_retired_unprovisioned_attachment_flag_is_rejected` and `cargo test --locked -p rtdb-database missing_tenant_access_denies_by_default_and_explicit_grants_take_priority`.
+- Written or updated and unrun: `cargo test --locked -p rtdb-host --features hosted --lib hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read_its_birth`, `cargo test --locked -p rtdb-cell --lib birth_placement_peers_require_the_canonical_tenant_audience`, `cargo test --locked -p rtdb-cell --test lifecycle_cutover two_phase_fork_prepares_without_name_and_attach_binds_and_records_disposition`, and `cargo test --locked -p rtdb-deploy a_control_config_carries_the_exact_genesis_database_id_name_and_pool`.
+- Updated and unrun: `cargo test --locked -p rtdb-host --features hosted --test sealed_changes family_subject_scan_finds_a_parked_child_binding_for_root_erasure`.
+- At final qualification also run the Terraform `commissioned_databases_publish_the_ids_and_routes_passed_to_control` scenario and the updated static mutation controls.

@@ -41,7 +41,6 @@
     "!AzureMonitor": {"connectionString": true, "caCertificate": true}
   }}],
   "nodeId": true,
-  "openUnprovisionedAttachments": true,
   "query": {"spillLimitBytes": true},
   "readOnlyDatabases": true,
   "remotes": {"*": {"$tags": {

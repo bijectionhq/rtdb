@@ -66,3 +66,17 @@ dev/lint-vocabulary.sh
 See link:../rust/release/README.adoc[Rust release packaging] for release builds and packaging.
 
 The historical SHARD-v1 differential fixture capture recipe is preserved at https://github.com/bijectionhq/rtdb/tree/16f4027ce5a86b9f2d2409e01b4f72ec603d18d5/dev/differential/shard-n1[RTDB revision 16f4027ce5] for baseline `1a6f6bab45`.
+
+
+=== Commission a standalone database for a kernel account
+
+Pass the following request to the authenticated `rtdb admin --request` command for the control process.
+Use the Cell's name as the local authentication realm.
+
+[source,json]
+----
+{"operation":"create","name":"kernel","pool":"local","tenant_grants":[{"kind":"local","realm":"local","subject":"kernel"}]}
+----
+
+Configure the serving node to authenticate `kernel` and grant its required rights on the `kernel` database name.
+The operator request records membership with that database's birth.

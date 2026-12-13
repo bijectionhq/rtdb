@@ -105,7 +105,7 @@ The default node settings accept client capability chains from the cell's grant 
 If an explicit engine configuration uses `!UserList` or `!OpenIdConnect`, its `grants` must name each authorized subject and database and give the `access` and `labels` for that database.
 Configure an explicit `rules` entry for each account login method the pool accepts.
 Supply tenant grants for the databases the pool serves.
-Deployments that intentionally serve unprovisioned attachments can set `openUnprovisionedAttachments: true` in the engine configuration for the pool's serving nodes and read followers.
+A serving node checks the tenant grant in the birth or first-publication record before opening the attachment.
 An OIDC grant is keyed by the verified subject of the configured issuer.
 
 == What a pool may do

@@ -1,5 +1,6 @@
 //! An issuance-bounded family scan and the receiving member exchanges.
 
+use rtdb_value::tenant::TenantMember;
 use rtdb_adapter_api::evidence::edep;
 use std::{num::NonZeroU32, sync::Arc, time::Duration};
 
@@ -272,7 +273,7 @@ enum MemberAuthority<'a> {
     },
     Client {
         capability: &'a AdmittedCapability,
-        account: Option<&'a str>,
+        member: Option<TenantMember<'a>>,
         root: DatabaseId,
         root_name: Option<String>,
         home: PoolName,
@@ -287,9 +288,15 @@ impl MemberAuthority<'_> {
         }
     }
 
-    fn account(&self) -> Option<&str> {
+    fn tenant_member(&self) -> Option<TenantMember<'_>> {
         match self {
-            Self::Delegated { account, .. } | Self::Client { account, .. } => *account,
+            Self::Client { member, .. } => *member,
+            Self::Delegated { account: Some(_), .. } => None,
+            Self::Delegated { capability, account: None, .. } =>
+                capability.tenant_member_key().map(|key_digest| TenantMember::CapabilityKey {
+                    cell: capability.cell(),
+                    key_digest,
+                }),
         }
     }
 }
@@ -314,7 +321,7 @@ impl FamilySubjectGrant for OwnerGrant<'_> {
 
     async fn check(&self) -> rtdb_value::error::Result<()> {
         let capability = self.authority.capability();
-        let account = self.authority.account();
+        let account = self.authority.tenant_member();
         if let MemberAuthority::Client { root, root_name, home, .. } = &self.authority {
             self.routing.admit_routed_family(*root, root_name.as_deref(), self.member, home, account, capability.coverage()).await?;
         }
@@ -461,14 +468,14 @@ impl DataService {
             .as_micros();
         let request_digest = member_read::request_digest(&body);
         let (root, tokens) = routing
-            .family_root(&body.database, account)
+            .family_root(&body.database, admitted.principal().tenant_member(), capability)
             .await
             .map_err(member_error)?;
         if let Some(id) = &body.database_id {
             crate::protocol::database::admit(root, id).map_err(read_index_refusal)?;
         }
         routing
-            .admit_family_member(root, account, capability.coverage())
+            .admit_family_member(root, admitted.principal().tenant_member(), capability.coverage())
             .await
             .map_err(member_error)?;
 
@@ -696,7 +703,7 @@ impl DataService {
             return Err(protected());
         }
         let root_name = query.map(|query| query.database.clone());
-        Ok((member, MemberAuthority::Client { capability, account: principal.user_id(), root, root_name, home }))
+        Ok((member, MemberAuthority::Client { capability, member: principal.tenant_member(), root, root_name, home }))
     }
 
     async fn read_family_member(
@@ -775,7 +782,7 @@ impl DataService {
                     .await?;
                 attachment
                     .placed()
-                    .authorize_provisioned(authority.authority.account())
+                    .authorize_provisioned(authority.authority.tenant_member())
                     .map_err(member_error)?;
                 self.0
                     .catalog
@@ -813,7 +820,7 @@ impl DataService {
         origin: RequestOrigin,
     ) -> Result<(FamilyMemberTarget, OwnerGrant<'a>), Status> {
         let skew_ceil_micros = if matches!(&authority, MemberAuthority::Delegated { .. }) {
-            routing.admit_family_member(member, authority.account(), authority.capability().coverage()).await.map_err(member_error)?;
+            routing.admit_family_member(member, authority.tenant_member(), authority.capability().coverage()).await.map_err(member_error)?;
             let skew_ceil = routing.member_read_skew(member).await.map_err(member_error)?.unwrap_or(DEFAULT_SKEW_CEIL);
             i64::try_from(skew_ceil.as_micros()).map_err(|_| incomplete())?
         } else {

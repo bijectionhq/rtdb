@@ -1233,6 +1233,7 @@ mod pool_desk {
             self.0.admit(&caller, order, now, LifecycleRequest::Create {
                 name: request.name, pool: Pool::new("p"), history_window: request.history_window,
                 planned: request.database, class: request.class, census: request.census, custody_edep: request.custody_edep,
+                audience: request.audience,
             }).await
         }
 

@@ -111,7 +111,7 @@ impl DataService {
             FamilyMemberTarget::Writer(WriterTarget::Local { catalog, hold }) => {
                 let attachment = self.0.catalog.serving(&catalog).map_err(|_| incomplete())?;
                 if attachment.placed().database_id() != member.0 { return Err(protected()); }
-                attachment.placed().authorize_provisioned(authority.authority.account()).map_err(member_error)?;
+                attachment.placed().authorize_provisioned(authority.authority.tenant_member()).map_err(member_error)?;
                 (None, Some(attachment), MemberRead::Writer, Some(hold))
             }
             FamilyMemberTarget::Dormant(database) if !routed => (Some(database), None, MemberRead::Dormant, None),
@@ -129,7 +129,7 @@ impl DataService {
         ).await.map_err(member_error)?;
         authority.check().await.map_err(member_error)?;
         if let Some(attachment) = &attached {
-            database.authorize_provisioned(authority.authority.account()).map_err(member_error)?;
+            database.authorize_provisioned(authority.authority.tenant_member()).map_err(member_error)?;
             self.0.catalog.require_current(attachment).map_err(|_| incomplete())?;
         }
         let grant = delivery.grant(cancellation).await.map_err(member_error)?;

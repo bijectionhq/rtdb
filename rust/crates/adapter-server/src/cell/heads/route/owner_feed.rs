@@ -114,7 +114,7 @@ impl NodeHeads {
     }
 
     async fn owner_authority(&self, principal: &Principal, database: DatabaseId, name: Option<&str>) -> Reply<OwnerAuthority> {
-        let (binding, generation) = self.access.owner_feed_binding(database.uuid(), principal.user_id(), name)
+        let (binding, generation) = self.access.owner_feed_binding(database.uuid(), principal.tenant_member(), name)
             .await.map_err(|error| refusal(&error))?
             .map_err(|failure| match failure {
                 BindingRefusal::Gone(_) => Reason::Forbidden(Empty {}),

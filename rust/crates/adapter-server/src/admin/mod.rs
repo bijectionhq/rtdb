@@ -79,7 +79,9 @@ impl AdminService {
         request.database_id.as_deref().map(database_id).transpose()?;
         let creator = admitted.principal().user_id()
             .ok_or_else(|| crate::protocol::status::forbidden_status("Installation creation requires an account"))?;
-        let created = admitted.cancellation().run_until_cancelled(lifecycle.create_installation(request, creator)).await
+        let member = admitted.principal().tenant_member()
+            .ok_or_else(|| crate::protocol::status::forbidden_status("Installation creation requires a proved account"))?;
+        let created = admitted.cancellation().run_until_cancelled(lifecycle.create_installation(request, creator, member)).await
             .ok_or_else(|| cancelled_status(RefusalEffect::MayHaveApplied))?
             .map_err(|error| status_from_anomaly(error, RefusalEffect::MayHaveApplied))?;
         Ok(Response::new(created))

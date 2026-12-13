@@ -636,7 +636,9 @@ impl Node {
             window,
             class: DatabaseClass::Data,
             census: CensusRegister::ungrouped(),
-            access: rtdb_database::attached::TenantAccess::for_principal("rtdb"),
+            access: rtdb_database::attached::TenantAccess::for_local(
+                rtdb_value::names::CellName::try_from(self.acts.cell().to_string())?, "rtdb",
+            )?,
             claim: IdClaim::First,
             custody_edep: None,
         };

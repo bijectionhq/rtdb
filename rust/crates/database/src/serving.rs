@@ -20,6 +20,8 @@ use rtdb_value::{
     error::{Anomaly, Result},
     id::{EntityId, TableRef},
     labels::ReaderScope,
+    names::CellName,
+    tenant::TenantMember,
     timestamp::Timestamp,
 };
 use tokio::time::Instant;
@@ -69,7 +71,7 @@ impl<A: ServingAttachment> ServingCatalog for crate::attached::LocalCatalog<A> {
 /// Checks a placed request against live access, its capability and its current catalog attachment.
 pub fn check_attachment(
     attachment: &dyn ServingAttachment,
-    principal: Option<&str>,
+    principal: Option<TenantMember<'_>>,
     check_capability: impl FnOnce() -> Result<()>,
     cancellation: &CancellationToken,
     require_current: impl FnOnce() -> Result<()>,
@@ -157,48 +159,44 @@ impl AdapterWitnessHead {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AttachmentAccess {
     Open,
-    Granted(crate::attached::TenantAccess),
+    Closed,
+    Restricted { realm: CellName, identities: rtdb_value::tenant::TenantSelectors },
 }
 
 impl AttachmentAccess {
-    pub fn is_hidden(&self) -> bool {
-        matches!(self, Self::Granted(crate::attached::TenantAccess::Hidden))
+    pub fn from_birth(realm: CellName, tenant: crate::attached::TenantAccess) -> Self {
+        match tenant {
+            crate::attached::TenantAccess::Hidden => Self::Closed,
+            crate::attached::TenantAccess::Open => Self::Open,
+            crate::attached::TenantAccess::Restricted { identities } => Self::Restricted { realm, identities },
+        }
     }
 
-    pub fn admits(&self, principal: Option<&str>) -> bool {
+    pub fn is_hidden(&self) -> bool {
+        matches!(self, Self::Closed)
+    }
+
+    pub fn contains_audience(&self, audience: &rtdb_value::tenant::TenantSelectors) -> bool {
         match self {
             Self::Open => true,
-            Self::Granted(access) => access.admits(principal),
+            Self::Restricted { identities, .. } =>
+                identities.contains_audience(audience),
+            Self::Closed => false,
+        }
+    }
+
+    pub fn admits(&self, principal: Option<TenantMember<'_>>) -> bool {
+        match self {
+            Self::Open => true,
+            Self::Closed => false,
+            Self::Restricted { realm, identities } => principal.is_some_and(|member| identities.admits(realm, member)),
         }
     }
 }
 
 impl Default for AttachmentAccess {
     fn default() -> Self {
-        Self::Granted(crate::attached::TenantAccess::Hidden)
-    }
-}
-
-/// The operator's policy for databases without a provisioned tenant grant.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum UnprovisionedAccess {
-    #[default]
-    Deny,
-    Open,
-    /// An in-process installation can grant unprovisioned attachments to one trusted account.
-    Principal(&'static str),
-}
-
-impl UnprovisionedAccess {
-    pub fn attachment(self, tenant: Option<crate::attached::TenantAccess>) -> AttachmentAccess {
-        match (tenant, self) {
-            (Some(tenant), _) => AttachmentAccess::Granted(tenant),
-            (None, Self::Deny) => AttachmentAccess::default(),
-            (None, Self::Open) => AttachmentAccess::Open,
-            (None, Self::Principal(principal)) => AttachmentAccess::Granted(crate::attached::TenantAccess::Granted {
-                principals: [principal.to_owned()].into(),
-            }),
-        }
+        Self::Closed
     }
 }
 
@@ -209,21 +207,26 @@ mod attachment_access_tests {
 
     #[test]
     fn missing_tenant_access_denies_by_default_and_explicit_grants_take_priority() {
-        assert!(!AttachmentAccess::default().admits(Some("rtdb")));
-        assert!(!UnprovisionedAccess::default().attachment(None).admits(Some("rtdb")));
-        assert!(UnprovisionedAccess::Open.attachment(None).admits(None));
-        assert!(!UnprovisionedAccess::Open.attachment(Some(TenantAccess::Hidden)).admits(Some("rtdb")));
-
-        let granted = TenantAccess::Granted { principals: ["tenant".to_owned()].into() };
-        for fallback in [UnprovisionedAccess::Deny, UnprovisionedAccess::Open, UnprovisionedAccess::Principal("rtdb")] {
-            let access = fallback.attachment(Some(granted.clone()));
-            assert!(access.admits(Some("tenant")));
-            assert!(!access.admits(Some("rtdb")));
-            assert!(!access.admits(None));
-        }
-        let embedded = UnprovisionedAccess::Principal("rtdb").attachment(None);
-        assert!(embedded.admits(Some("rtdb")));
-        assert!(!embedded.admits(None));
+        let realm = CellName::try_from("cell".to_owned()).unwrap();
+        let other = CellName::try_from("other".to_owned()).unwrap();
+        let key = [5; 32];
+        let member = Some(TenantMember::CapabilityKey { cell: &realm, key_digest: key });
+        let identities = rtdb_value::tenant::TenantSelectors::try_from([
+            rtdb_value::tenant::TenantSelector::CapabilityKey { cell: realm.clone(), key_digest: key },
+        ].into_iter().collect::<BTreeSet<_>>()).unwrap();
+        let access = AttachmentAccess::from_birth(realm.clone(), TenantAccess::Restricted { identities });
+        assert!(access.admits(member));
+        assert!(!access.admits(None));
+        assert!(!access.admits(Some(TenantMember::Local("cell"))));
+        assert!(!access.admits(Some(TenantMember::CapabilityKey { cell: &other, key_digest: key })));
+        assert!(!access.admits(Some(TenantMember::CapabilityKey { cell: &realm, key_digest: [6; 32] })));
+        assert!(!AttachmentAccess::default().admits(member));
+        assert!(!AttachmentAccess::from_birth(realm.clone(), TenantAccess::Hidden).admits(member));
+        let identities = rtdb_value::tenant::TenantSelectors::provision(
+            rtdb_value::tenant::TenantSelector::Local { realm: realm.clone(), subject: "tenant".to_owned() },
+            None,
+        ).unwrap();
+        assert!(!AttachmentAccess::from_birth(realm, TenantAccess::restricted(identities)).admits(member));
     }
 }
 
@@ -243,7 +246,7 @@ impl AccessRegister {
         *self.current.write() = access;
     }
 
-    pub fn admits(&self, principal: Option<&str>) -> bool {
+    pub fn admits(&self, principal: Option<TenantMember<'_>>) -> bool {
         self.current.read().admits(principal)
     }
 }
@@ -436,7 +439,7 @@ impl HostedDatabase {
         self.capability_scope.as_ref().map(|(pool, key)| (pool.as_str(), key.as_slice()))
     }
 
-    pub fn authorize_provisioned(&self, principal: Option<&str>) -> Result<()> {
+    pub fn authorize_provisioned(&self, principal: Option<TenantMember<'_>>) -> Result<()> {
         if self.access.admits(principal) {
             return Ok(());
         }

@@ -74,7 +74,7 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for FollowerAdapter {
     ) -> Result<rtdb_adapter_server::data::adapter::ReaderTarget> {
         let reads = self.reads.get()
             .ok_or_else(|| Anomaly::from_code(crate::errors::ADAPTER_STARTING, "The follower is starting"))?;
-        let (db_id, access) = reads.admit(name, principal.user_id()).await?;
+        let (db_id, access) = reads.admit(name, principal.tenant_member(), principal.capability()).await?;
         Ok(rtdb_adapter_server::data::adapter::ReaderTarget::Replica(followed_attachment(reads, db_id, &read, &self.pool, &self.memory, access).await?))
     }
 
@@ -92,7 +92,7 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for FollowerAdapter {
     ) -> Result<()> {
         let reads = self.reads.get()
             .ok_or_else(|| Anomaly::from_code(crate::errors::ADAPTER_STARTING, "The follower is starting"))?;
-        let (current, _) = reads.admit(name, principal.user_id()).await?;
+        let (current, _) = reads.admit(name, principal.tenant_member(), principal.capability()).await?;
         if current != database {
             return Err(Anomaly::gone("The certified database no longer serves under this name"));
         }
@@ -130,7 +130,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     let pool = rtdb_cell::peer::own_pool(&identity.scope())?;
     let cell = Cell::new(identity.scope().cell.to_string());
     let node = NodeId::new(identity.node().to_string());
-    let registers = Registers::new(store.clone()).with_unprovisioned_access(configuration.unprovisioned_attachments);
+    let registers = Registers::new(store.clone());
     let records = registers.control_records();
     records.require_versioned_terminal_evidence(&cell).await?;
     let runtime = database_runtime::install();
@@ -189,7 +189,6 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     };
     let _ = adapter.reads.set(PoolReads::new(PoolReadsParts {
         cell, pool: pool.clone(), registers: registers.clone(), log: own_log, opener, max_followed,
-        unprovisioned_access: storage_configuration.unprovisioned_attachments,
     }));
     let flight = server.flight().map(|handle| Arc::new(PoolFlight(handle.clone())) as Arc<dyn AdapterIngress>);
     let listener = network.bind(peer.into()).await?;

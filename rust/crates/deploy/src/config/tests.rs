@@ -290,13 +290,19 @@ fn a_control_config_carries_the_exact_genesis_database_id_name_and_pool() {
         "      - name: genesis.cell.indexer\n",
         "        pool: pool-a\n",
         "        access: {state: granted, principals: [rtdb]}\n",
+        "        tenantGrants:\n",
+        "          - {kind: capability_key, cell: local, key_digest: 'abababababababababababababababababababababababababababababababab'}\n",
         "        databaseId: '4a7c7c75-a187-4a56-8e0b-9bbcedc18c6f'\n",
     ))).unwrap();
     let ProcessSpec { role: Role::Control(sections) } = control.spec(UNIX_EPOCH).unwrap() else { panic!("expected Role::Control") };
     let [database] = sections.genesis_databases.as_slice() else { panic!("expected one genesis database") };
     assert_eq!(database.name.as_str(), "genesis.cell.indexer");
     assert_eq!(database.pool.as_str(), "pool-a");
-    assert!(database.access.admits(Some("rtdb")));
+    assert_eq!(database.access, rtdb_cell::lifecycle::desk::GenesisCreator::for_principal("rtdb"));
+    let cell = rtdb_value::names::CellName::try_from("local".to_owned()).unwrap();
+    let access = database.tenant_grants.as_ref().unwrap();
+    assert!(access.admits(&cell, rtdb_value::tenant::TenantMember::CapabilityKey { cell: &cell, key_digest: [0xab; 32] }));
+    assert!(!access.admits(&cell, rtdb_value::tenant::TenantMember::CapabilityKey { cell: &cell, key_digest: [0xcd; 32] }));
     assert_eq!(database.database_id.0.to_string(), "4a7c7c75-a187-4a56-8e0b-9bbcedc18c6f");
 }
 

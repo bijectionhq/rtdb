@@ -218,7 +218,10 @@ async fn sealed_read(
 
 async fn register_database(registers: &Registers, name: &str, db: Db) {
     let (cell, pool) = (Cell::new("cell"), Pool::new("pool"));
-    registers.control_records().create_named(&cell, db, &NamedRecord::new(name)).await.unwrap();
+    registers.control_records().create_named(&cell, db, &NamedRecord {
+        birth_access: Some(rtdb_database::attached::TenantAccess::Open),
+        ..NamedRecord::new(name)
+    }).await.unwrap();
     registers.control_records().claim_route(&cell, name, &pool, db, true).await.unwrap();
     registers.control_records().put_name(&pool, name, None, &NameRecord::bound(db)).await.unwrap();
 }
@@ -1415,10 +1418,11 @@ async fn family_subject_scan_finds_a_parked_child_binding_for_root_erasure() {
     let expected = vec![SubjectHit { member_database_id, unit, place: place.clone() }];
     let pool = Pool::new("pool");
     let logs = CellLogs(cell.logs().clone()).of(&pool).await.unwrap();
+    let registers = Registers::in_memory();
+    register_database(&registers, "parent", Db(parent_id)).await;
     let reads = PoolReads::new(PoolReadsParts {
-        cell: Cell::new("cell"), pool, registers: Registers::new(rtdb_store::register::RegisterStore::in_memory().space().clone()),
+        cell: Cell::new("cell"), pool, registers,
         log: logs.clone(), opener: cell.storage().clone(), max_followed: 2,
-        unprovisioned_access: rtdb_database::serving::UnprovisionedAccess::Open,
     });
     let child_history = reads.family_subject_history(child_id.into());
     let root_history = reads.family_subject_history(parent_id.into());

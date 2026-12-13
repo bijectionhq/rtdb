@@ -58,10 +58,11 @@
     },
     {
       "paths": [
-        "rust/crates/host/src/config/mod.rs"
+        "rust/crates/host/src/config/mod.rs",
+        "rust/crates/host/src/config/hosted-fields.json"
       ],
-      "require": {
-        "the unprovisioned attachment opt-in defaults closed": "let\\s+unprovisioned_attachments\\s+=\\s+if\\s+fields\\.boolean\\(\"openUnprovisionedAttachments\"\\)\\?\\.unwrap_or\\(false\\)\\s+\\{\\s+UnprovisionedAccess::Open\\s+\\}\\s+else\\s+\\{\\s+UnprovisionedAccess::Deny\\s+\\};"
+      "forbid": {
+        "the retired global attachment policy is absent from configuration": "openUnprovisionedAttachments|UnprovisionedAccess"
       }
     },
     {
@@ -69,7 +70,7 @@
         "rust/crates/database/src/serving.rs"
       ],
       "require": {
-        "missing tenants default hidden and explicit grants outrank any node policy": "impl\\s+Default\\s+for\\s+AttachmentAccess\\s+\\{\\s+fn\\s+default\\(\\)\\s+\\->\\s+Self\\s+\\{\\s+Self::Granted\\(crate::attached::TenantAccess::Hidden\\)\\s+\\}\\s+\\}[\\s\\S]*?\\#\\[default\\]\\s+Deny,\\s+Open,[\\s\\S]*?match\\s+\\(tenant,\\s+self\\)\\s+\\{\\s+\\(Some\\(tenant\\),\\s+_\\)\\s+=>\\s+AttachmentAccess::Granted\\(tenant\\),\\s+\\(None,\\s+Self::Deny\\)\\s+=>\\s+AttachmentAccess::default\\(\\),\\s+\\(None,\\s+Self::Open\\)\\s+=>\\s+AttachmentAccess::Open,"
+        "missing and hidden attachment facts both deny any tenant member": "TenantAccess::Hidden => Self::Closed,[\\s\\S]*?Self::Closed => false,[\\s\\S]*?impl Default for AttachmentAccess \\{\\s*fn default\\(\\) -> Self \\{\\s*Self::Closed"
       }
     },
     {
@@ -126,7 +127,7 @@
         "rust/crates/cell/src/records.rs"
       ],
       "require": {
-        "birth lookup resolves an explicit grant before the missing tenant policy": "pub\\s+access:\\s+rtdb_database::serving::AttachmentAccess,[\\s\\S]*?named\\.provisioned\\.as_ref\\(\\)\\.map\\(\\|reservation\\|\\s+reservation\\.access\\.clone\\(\\)\\)\\s+\\.or_else\\(\\|\\|\\s+named\\.birth_access\\.clone\\(\\)\\);[\\s\\S]*?access\\s+=\\s+Some\\(TenantAccess::Hidden\\)[\\s\\S]*?access:\\s+self\\.unprovisioned_access\\.attachment\\(access\\)",
+        "birth lookup resolves an explicit grant before the missing tenant policy": "let mut access = named\\.birth_access\\.clone\\(\\);[\\s\\S]*?access = Some\\(TenantAccess::Restricted \\{ identities: binding\\.audience \\}\\);[\\s\\S]*?access = Some\\(TenantAccess::Hidden\\)[\\s\\S]*?Some\\(tenant\\) => rtdb_database::serving::AttachmentAccess::from_birth\\(realm, tenant\\),\\s*None => rtdb_database::serving::AttachmentAccess::Closed,",
         "a birth grant cannot be rewritten": "if\\s+current\\.value\\.birth_access\\s+!=\\s+record\\.birth_access\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(crate::errors::CONFIGURATION,\\s+\"The\\s+birth\\s+tenant\\s+access\\s+is\\s+immutable\"\\)\\);\\s+\\}"
       }
     },
@@ -160,7 +161,7 @@
         "rust/crates/cell/src/lifecycle/desk/admission.rs"
       ],
       "require": {
-        "plain create derives access from the authenticated receipt owner": "if\\s+receipt_key\\.principal\\s+!=\\s+caller\\.principal\\(\\)\\s+\\{[\\s\\S]*?access:\\s+TenantAccess::for_principal\\(caller\\.principal\\(\\)\\),\\s+claim:\\s+IdClaim::First,"
+        "create binds the retry owner and records the admitted typed audience": "(?s)LifecycleRequest::Create \\{[^}]*\\baudience\\b[^}]*\\} => \\{.*?if receipt_key\\.principal != caller\\.principal\\(\\) \\{.*?return Err\\(Anomaly::from_code\\(crate::errors::ACCESS_DENIED,.*?access: TenantAccess::restricted\\(audience\\.clone\\(\\)\\),\\s*claim: IdClaim::First"
       }
     },
     {
@@ -168,8 +169,8 @@
         "rust/crates/cell/src/lifecycle/desk/genesis.rs"
       ],
       "require": {
-        "genesis requires one creator and dispatches its checked grant": "if\\s+principals\\.len\\(\\)\\s+==\\s+1\\s+\\&\\&\\s+principals\\.iter\\(\\)\\.all\\(\\|principal\\|\\s+!principal\\.trim\\(\\)\\.is_empty\\(\\)\\)\\)[\\s\\S]*?if\\s+current\\.value\\.database\\s+!=\\s+\\*database\\s+\\{\\s+return\\s+Err\\(database\\.conflict\\(\\)\\);\\s+\\}[\\s\\S]*?access:\\s+access\\.clone\\(\\),\\s+claim:\\s+IdClaim::Genesis,",
-        "a genesis retry verifies the permanent birth grant before completing": "\\&\\&\\s+birth\\.birth_access\\.as_ref\\(\\)\\s+==\\s+Some\\(\\&self\\.access\\)[\\s\\S]*?\\.is_some_and\\(\\|birth\\|\\s+database\\.matches_birth\\(\\&birth\\.value\\)\\)[\\s\\S]*?GenesisRecord\\s+\\{\\s+database:\\s+database\\.clone\\(\\),\\s+created:\\s+true\\s+\\}"
+        "genesis requires one creator and dispatches its checked grant": "if principals\\.len\\(\\) != 1 \\{ return Err\\(invalid\\(\\)\\); \\}[\\s\\S]*?let creator = self\\.creator\\(\\)\\?;\\s*let identities = TenantSelectors::for_local\\(\\s*rtdb_value::names::CellName::try_from\\(cell\\.to_string\\(\\)\\)\\?, creator, self\\.tenant_grants\\.clone\\(\\),\\s*\\)\\?;[\\s\\S]*?if current\\.value\\.database != \\*database \\{\\s*return Err\\(database\\.conflict\\(\\)\\);\\s*\\}[\\s\\S]*?access: access\\.clone\\(\\),\\s*claim: IdClaim::Genesis,",
+        "a genesis retry verifies the permanent birth grant before completing": "\\&\\&\\s+birth\\.birth_access\\.as_ref\\(\\)\\s+==\\s+Some\\(access\\)[\\s\\S]*?\\.is_some_and\\(\\|birth\\| GenesisDatabase::matches_birth\\(name, \\&access, \\&birth\\.value\\)\\)[\\s\\S]*?GenesisRecord\\s+\\{\\s+database:\\s+database\\.clone\\(\\),\\s+created:\\s+true\\s+\\}"
       }
     },
     {
@@ -177,7 +178,7 @@
         "rust/crates/cell/src/lifecycle/acts/verbs.rs"
       ],
       "require": {
-        "plain and genesis create record a creator grant before publishing the name": "if\\s+claim\\s+==\\s+IdClaim::Genesis\\s+\\{\\s+self\\.claim_genesis_birth\\(db,\\s+name,\\s+\\&named\\)\\.await\\?;\\s+\\}[\\s\\S]*?let\\s+CasOutcome::Conflict\\s+=\\s+self\\.records\\.create_named\\(\\&self\\.cell,\\s+db,\\s+\\&named\\)\\.await\\?[\\s\\S]*?bound\\.birth\\.birth_access\\s+!=\\s+named\\.birth_access[\\s\\S]*?self\\.records\\.bind_name\\(\\&self\\.cell,\\s+\\&self\\.pool,\\s+name,\\s+db,\\s+RouteClaim::Claim\\)\\.await\\?;[\\s\\S]*?declaration\\.require_pending\\(\\&self\\.records,\\s+\\&self\\.cell\\)\\.await\\?;[\\s\\S]*?self\\.records\\.create_named\\(\\&self\\.cell,\\s+db,\\s+named\\)\\.await\\?;[\\s\\S]*?declaration\\.matches_birth\\(\\&bound\\)[\\s\\S]*?let\\s+named\\s+=\\s+NamedRecord\\s+\\{\\s+class,\\s+birth_access:\\s+Some\\(access\\),\\s+\\.\\.NamedRecord::new\\(name\\.as_str\\(\\)\\)\\s+\\};"
+        "plain and genesis create record a creator grant before publishing the name": "if\\s+claim\\s+==\\s+IdClaim::Genesis\\s+\\{\\s+self\\.claim_genesis_birth\\(db,\\s+name,\\s+\\&named\\)\\.await\\?;\\s+\\}[\\s\\S]*?let\\s+CasOutcome::Conflict\\s+=\\s+self\\.records\\.create_named\\(\\&self\\.cell,\\s+db,\\s+\\&named\\)\\.await\\?[\\s\\S]*?bound\\.birth\\.birth_access\\s+!=\\s+named\\.birth_access[\\s\\S]*?self\\.records\\.bind_name\\(\\&self\\.cell,\\s+\\&self\\.pool,\\s+name,\\s+db,\\s+RouteClaim::Claim\\)\\.await\\?;[\\s\\S]*?GenesisDatabase::require_pending\\(\\&self\\.records,\\s*\\&self\\.cell,\\s*\\&self\\.pool,\\s*\\&name,\\s*db,\\s*access\\)\\.await\\?;[\\s\\S]*?self\\.records\\.create_named\\(\\&self\\.cell,\\s+db,\\s+named\\)\\.await\\?;[\\s\\S]*?GenesisDatabase::matches_birth\\(\\&name,\\s*access,\\s*\\&bound\\)[\\s\\S]*?let\\s+named\\s+=\\s+NamedRecord\\s+\\{\\s+class,\\s+birth_access:\\s+Some\\(access\\),\\s+\\.\\.NamedRecord::new\\(name\\.as_str\\(\\)\\)\\s+\\};"
       }
     },
     {
@@ -185,7 +186,7 @@
         "rust/crates/adapter-server/src/admin/mod.rs"
       ],
       "require": {
-        "installation creation forwards the authenticated account as creator": "let\\s+creator\\s+=\\s+admitted\\.principal\\(\\)\\.user_id\\(\\)[\\s\\S]*?lifecycle\\.create_installation\\(request,\\s+creator\\)"
+        "installation creation carries the receipt owner and the authenticated tenant member": "(?s)let creator = admitted\\.principal\\(\\)\\.user_id\\(\\).*?let member = admitted\\.principal\\(\\)\\.tenant_member\\(\\)\\s*\\.ok_or_else\\(.*?\\)\\?;.*?lifecycle\\.create_installation\\(request, creator, member\\)"
       }
     },
     {
@@ -201,7 +202,7 @@
         "rust/crates/host/src/process.rs"
       ],
       "require": {
-        "the node cell heads inherit the configured attachment policy": "let\\s+registers\\s+=\\s+Registers::new\\(store\\.clone\\(\\)\\)\\.with_unprovisioned_access\\(configuration\\.unprovisioned_attachments\\);[\\s\\S]*?HeadAccess::new\\(\\s+registers\\.clone\\(\\),"
+        "the node cell heads receive the cell registers without a node fallback": "let\\s+registers\\s+=\\s+Registers::new\\(store\\.clone\\(\\)\\);[\\s\\S]*?HeadAccess::new\\(\\s+registers\\.clone\\(\\),"
       }
     },
     {
@@ -209,31 +210,95 @@
         "rust/crates/host/src/follower.rs"
       ],
       "require": {
-        "the follower cell heads inherit the configured attachment policy": "let\\s+registers\\s+=\\s+Registers::new\\(store\\.clone\\(\\)\\)\\.with_unprovisioned_access\\(configuration\\.unprovisioned_attachments\\);[\\s\\S]*?HeadAccess::new\\(\\s+registers\\.clone\\(\\),"
+        "the follower cell heads receive the cell registers without a node fallback": "let\\s+registers\\s+=\\s+Registers::new\\(store\\.clone\\(\\)\\);[\\s\\S]*?HeadAccess::new\\(\\s+registers\\.clone\\(\\),"
       }
     },
     {
-      "paths": ["rust/crates/observe/src/catalog.rs"],
+      "paths": [
+        "rust/crates/auth/src/lib.rs"
+      ],
+      "require": {
+        "key-only tenant identity comes from the admitted capability": "Authority::Capability \\{ bearer: ChainBearer::KeyOnly, capability \\} =>\\s*capability\\.tenant_member_key\\(\\)\\.map\\(\\|key_digest\\| TenantMember::CapabilityKey \\{\\s*cell: capability\\.cell\\(\\),\\s*key_digest,\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/adapter/change_feed.rs"
+      ],
+      "require": {
+        "an interest proves exact capability coverage and passes the tenant check before obtaining reader scope": "if let Some\\(capability\\) = call\\.principal\\.capability\\(\\) \\{[\\s\\S]*?call\\.attachment\\(\\)\\.capability_scope\\(\\)[\\s\\S]*?capability\\.pool\\(\\)\\.as_str\\(\\) != pool[\\s\\S]*?call\\.principal\\.authorize_capability\\([\\s\\S]*?id: call\\.database_id\\(\\)\\.0,\\s*birth_key,\\s*labels: capability\\.label_coverage\\(\\),[\\s\\S]*?call\\.interest_scope\\(\\)\\.await\\?;\\s*let scope = call\\.principal\\.reader_scope"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/desk/operations.rs"
+      ],
+      "require": {
+        "first attach bounds the admitted audience by the source and persists it in the first publication": "if !source\\.access\\.contains_audience\\(audience\\) \\{[\\s\\S]*?let binding = ForkPublication \\{\\s*name: name\\.map\\(str::to_owned\\),\\s*audience: audience\\.clone\\(\\),[\\s\\S]*?\\.put_fork_disposition\\(pool, child, None, \\&claim\\)[\\s\\S]*?prior\\.audience == \\*audience"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/observe/src/catalog.rs"
+      ],
       "require": {
         "only a nonempty database tag identifies a database series": "fn\\s+database_tag\\(\\&self\\)\\s*->\\s*Option<\\&str>\\s*\\{\\s*self\\.tags\\(\\)\\.get\\(\"database\"\\)\\.map\\(String::as_str\\)\\.filter\\(\\|name\\|\\s*!name\\.is_empty\\(\\)\\)\\s*\\}"
       }
     },
     {
-      "paths": ["rust/crates/query/src/catalog_relation.rs"],
+      "paths": [
+        "rust/crates/query/src/catalog_relation.rs"
+      ],
       "require": {
         "SQL timers gauges and counters exclude series tagged for other session databases": "SystemRelationId::MetricsTimers\\s*\\|\\s*SystemRelationId::MetricsGauges\\s*\\|\\s*SystemRelationId::MetricsCounters\\s*=>\\s*\\{\\s*let metrics = metrics\\.as_ref\\(\\)[^;]+;\\s*for\\s+\\(index,\\s*metric\\)\\s+in\\s+metrics\\.rows\\(\\)\\.iter\\(\\)\\.enumerate\\(\\)\\s*\\{\\s*context\\.check_cancelled_at\\(index\\)\\?;\\s*if\\s+metric\\.database_tag\\(\\)\\.is_some_and\\(\\|name\\|\\s*name\\s*!=\\s*context\\.catalog\\.default_database\\.as_str\\(\\)\\)\\s*\\{\\s*continue;\\s*\\}\\s*if\\s+let\\s+Some\\(page\\)\\s*=\\s*metric_record"
       }
     },
     {
-      "paths": ["rust/crates/host/src/health/admin.rs"],
+      "paths": [
+        "rust/crates/host/src/health/admin.rs"
+      ],
       "require": {
         "Prometheus includes node series only with Control on the system database": "principal\\.revalidate\\(self\\.node\\.now\\(\\)\\)\\.await\\?;[\\s\\S]*?let\\s+may_read_node_metrics\\s*=\\s*principal\\.authorize_control\\(self\\.node\\.system_database\\(\\)\\)\\.is_ok\\(\\);[\\s\\S]*?rows\\.rows\\(\\)\\.iter\\(\\)\\.filter\\(\\|row\\|\\s*\\{\\s*let\\s+Some\\(name\\)\\s*=\\s*row\\.database_tag\\(\\)\\s+else\\s*\\{\\s*return\\s+may_read_node_metrics;\\s*\\};"
       }
     },
     {
-      "paths": ["rust/crates/session/src/node_runtime/runtime.rs"],
+      "paths": [
+        "rust/crates/session/src/node_runtime/runtime.rs"
+      ],
       "require": {
         "the auth catalog requires unrestricted Read on the admitted system attachment": "impl\\s+SystemRelation\\s+for\\s+NodeAuthSystemRelation\\s*\\{[\\s\\S]*?let\\s+system_name\\s*=\\s*self\\.node\\.system_database\\(\\);\\s*if\\s+self\\.principal\\.reader_scope\\(system_name\\)\\s*!=\\s*ReaderScope::Unrestricted\\s*\\{\\s*return\\s+Err\\(crate::admission::catalog_not_admitted\\(\\)\\);\\s*\\}\\s*let\\s+system_database\\s*=\\s*ServiceAdmission::new\\(self\\.node\\.clone\\(\\)\\)\\.resolve_and_check\\(\\s*\\&self\\.principal,\\s*system_name,\\s*Right::Read,\\s*\\&self\\.cancellation,\\s*\\)\\?;\\s*let\\s+memberships\\s*=\\s*match\\s+id"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/lifecycle.rs"
+      ],
+      "require": {
+        "Cell lifecycle derives the creator from the same proved tenant member used by reads": "creator: principal\\.tenant_member\\(\\)\\.and_then\\(\\|member\\|\\s*rtdb_value::tenant::TenantSelector::from_member\\(capability\\.cell\\(\\), member\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/value/src/tenant.rs"
+      ],
+      "require": {
+        "restricted audiences match the same tenant selector that publication derives": "TenantSelector::from_member\\(realm, member\\)\\.is_some_and\\(\\|selector\\| self\\.0\\.contains\\(\\&selector\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/control.rs"
+      ],
+      "require": {
+        "logical pool placement records the audience before publishing the name": "(?s)async fn create_placed\\(.*?birth_access: Some\\(rtdb_database::attached::TenantAccess::restricted\\(request\\.audience\\.clone\\(\\)\\)\\).*?records\\.create_named\\(cell, db, &record\\)\\.await\\?;.*?records\\.reserve_create_name\\(cell, &pool, request\\.name\\.as_str\\(\\), db\\)\\.await\\?;.*?LifecycleRequest::Create \\{[^}]*audience: request\\.audience,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/desk.rs"
+      ],
+      "require": {
+        "create retry identity binds the typed audience": "(?s)Self::Create \\{ history_window, planned, class, census, audience, \\.\\. \\} => \\{.*?json\\(&mut h, census\\)\\?;\\s*json\\(&mut h, audience\\)\\?;"
       }
     }
   ]

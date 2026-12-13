@@ -125,6 +125,7 @@ pub struct BoundLifecycle {
     api: Arc<LifecycleApi>,
     caller: CallerScope,
     capability: AdmittedCapability,
+    creator: Option<rtdb_value::tenant::TenantSelector>,
     wall: Arc<dyn WallClock>,
 }
 
@@ -154,7 +155,13 @@ impl BoundLifecycle {
 
     async fn run(&self, request: Request) -> Reply<Done> {
         self.admit(request.verb())?;
-        self.api.dispatch(&self.caller, request).await
+        if matches!(&request, Request::Attach(_))
+            && (!self.capability.rights().contains(rtdb_auth::Right::Read)
+                || self.capability.reader_scope() != rtdb_value::labels::ReaderScope::Unrestricted)
+        {
+            return Err(Reason::Forbidden(Empty {}));
+        }
+        self.api.dispatch(&self.caller, self.creator.as_ref(), request).await
     }
 }
 
@@ -271,6 +278,8 @@ impl PoolLifecycle {
             api: Arc::clone(&self.api),
             caller: CallerScope::Pool { principal: assigned_principal(capability), pool: self.pool.clone() },
             capability: capability.clone(),
+            creator: principal.tenant_member().and_then(|member|
+                rtdb_value::tenant::TenantSelector::from_member(capability.cell(), member)),
             wall: Arc::clone(&self.wall),
         })
     }
@@ -278,9 +287,11 @@ impl PoolLifecycle {
 
 #[async_trait::async_trait]
 impl crate::admin::installation::InstallationLifecycle for PoolLifecycle {
-    async fn create_installation(&self, request: admin::CreateInstallationRequest, creator: &str) -> Result<admin::Installation> {
+    async fn create_installation(
+        &self, request: admin::CreateInstallationRequest, creator: &str, member: rtdb_value::tenant::TenantMember<'_>,
+    ) -> Result<admin::Installation> {
         let caller = CallerScope::Pool { principal: creator.to_owned(), pool: self.pool.clone() };
-        match self.api.create_installation(&caller, &request).await {
+        match self.api.create_installation(&caller, &request, member).await {
             Ok(Done::Created(created)) => installation(request, created),
             Ok(_) => Err(admin_refusal(&unavailable())),
             Err(reason) => Err(admin_refusal(&reason)),

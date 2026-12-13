@@ -205,7 +205,7 @@ impl LifecycleActs {
             let bound = self.records.binding(&self.cell, db).await?;
             if bound.as_ref().is_none_or(|bound| {
                 bound.birth.name != named.name || bound.birth.class != named.class || bound.birth.fork_source != named.fork_source
-                    || (bound.birth.provisioned.is_none() && bound.birth.birth_access != named.birth_access)
+                    || bound.birth.birth_access != named.birth_access
             }) {
                 return Err(birth_conflict(db));
             }
@@ -220,15 +220,11 @@ impl LifecycleActs {
     }
 
     async fn claim_genesis_birth(&self, db: Db, name: &str, named: &NamedRecord) -> Result<()> {
-        let declaration = GenesisDatabase {
-            name: DatabaseName::parse(name)?,
-            database_id: db,
-            pool: self.pool.clone(),
-            access: named.birth_access.clone().ok_or_else(|| {
-                Anomaly::from_code(crate::errors::CONFIGURATION, "A genesis birth requires creator access")
-            })?,
-        };
-        declaration.require_pending(&self.records, &self.cell).await?;
+        let name = DatabaseName::parse(name)?;
+        let access = named.birth_access.as_ref().ok_or_else(|| {
+            Anomaly::from_code(crate::errors::CONFIGURATION, "A genesis birth requires creator access")
+        })?;
+        let declaration = GenesisDatabase::require_pending(&self.records, &self.cell, &self.pool, &name, db, access).await?;
         let claim = self.heads.require_unclaimed(db).await;
         if claim.is_ok() {
             let _ = self.records.create_named(&self.cell, db, named).await?;
@@ -236,7 +232,7 @@ impl LifecycleActs {
         // The birth binding precedes storage writes so a replica can distinguish an interrupted
         // genesis from a pre-existing, unrelated use of this id.
         match self.records.named(&self.cell, db).await?.map(|record| record.value) {
-            Some(bound) if declaration.matches_birth(&bound) => Ok(()),
+            Some(bound) if GenesisDatabase::matches_birth(&name, access, &bound) => Ok(()),
             Some(_) => Err(declaration.conflict()),
             None => {
                 claim?;

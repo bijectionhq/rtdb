@@ -35,7 +35,7 @@ impl BoundHeads {
             // The interval check binds the capability to this database; configured name rules never apply to a chain.
             Ok((watch.serving_pool().to_owned(), capability.reader_scope()))
         } else {
-            let binding = self.heads.access.sealed_binding(id, self.principal.user_id(), |name| {
+            let binding = self.heads.access.sealed_binding(id, self.principal.tenant_member(), |name| {
                 name.map_or(Ok(false), |name| self.principal.authorize_scoped(name, Right::Read).map(|_| true))
             }).await.map_err(|error| refusal(&error))?.map_err(|failure| match failure {
                 BindingRefusal::Gone(gone) => crate::cell::heads::name_gone(gone),

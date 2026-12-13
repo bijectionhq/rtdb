@@ -576,6 +576,14 @@ impl Authenticator {
     }
 
     pub fn configured(&self, account: AccountIdentity) -> Result<Arc<Principal>> {
+        self.configured_with_proof(account, AccountProof::Proved)
+    }
+
+    pub fn configured_named(&self, name: UserName) -> Result<Arc<Principal>> {
+        self.configured_with_proof(AccountIdentity::Local(name), AccountProof::Named)
+    }
+
+    fn configured_with_proof(&self, account: AccountIdentity, proof: AccountProof) -> Result<Arc<Principal>> {
         let policy = match (&self.authentication, &account) {
             (Authentication::SingleRootUser { .. }, AccountIdentity::Local(user)) if self.is_superuser(user.as_str()) => {
                 let grant = PolicyGrant::rights(RightSet::only(Right::Read).with(Right::Write)).with_control()?;
@@ -590,7 +598,7 @@ impl Authenticator {
             (Authentication::OpenIdConnect(provider), account) => provider.configured_policy(account),
             _ => AccessPolicy::for_account(None),
         };
-        Principal::configured(account, policy, &self.memory)
+        Principal::admit(Authority::Configured { account, policy, proof, refresh: None }, &self.memory)
     }
 
     pub fn admit_capability_chain(
@@ -660,7 +668,7 @@ impl Authenticator {
             }
             None => match outcome {
                 MethodOutcome::Proved(account) => self.configured(account),
-                MethodOutcome::Named(name) => self.configured(AccountIdentity::Local(name)),
+                MethodOutcome::Named(name) => self.configured_named(name),
                 MethodOutcome::NoRule => Err(authentication_required()),
             },
         }
@@ -881,12 +889,19 @@ enum Authority {
     Configured {
         account: AccountIdentity,
         policy: AccessPolicy,
+        proof: AccountProof,
         refresh: Option<oidc::Credentials>,
     },
     Capability {
         bearer: ChainBearer,
         capability: AdmittedCapability,
     },
+}
+
+#[derive(Clone, Copy)]
+enum AccountProof {
+    Named,
+    Proved,
 }
 
 impl Authority {
@@ -1030,7 +1045,7 @@ impl Principal {
         policy: AccessPolicy,
         memory: &Arc<MemoryBudget>,
     ) -> Result<Arc<Self>> {
-        Self::admit(Authority::Configured { account, policy, refresh: None }, memory)
+        Self::admit(Authority::Configured { account, policy, proof: AccountProof::Proved, refresh: None }, memory)
     }
 
     pub fn account_capability(
@@ -1110,6 +1125,28 @@ impl Principal {
         self.account().map(AccountIdentity::subject)
     }
 
+    /// The tenant identity of this principal, independent of its operation rights.
+    pub fn tenant_member(&self) -> Option<rtdb_value::tenant::TenantMember<'_>> {
+        use rtdb_value::tenant::TenantMember;
+
+        match &self.authority {
+            Authority::Configured { proof: AccountProof::Named, .. } => None,
+            Authority::Configured { account, proof: AccountProof::Proved, .. }
+            | Authority::Capability { bearer: ChainBearer::Account(account), .. } => Some(match account {
+                AccountIdentity::Local(user) => TenantMember::Local(user.as_str()),
+                AccountIdentity::Oidc { issuer, sub } => TenantMember::Oidc {
+                    issuer: issuer.as_str(),
+                    subject: sub.as_str(),
+                },
+            }),
+            Authority::Capability { bearer: ChainBearer::KeyOnly, capability } =>
+                capability.tenant_member_key().map(|key_digest| TenantMember::CapabilityKey {
+                    cell: capability.cell(),
+                    key_digest,
+                }),
+        }
+    }
+
     pub fn configured_account(&self) -> Option<&AccountIdentity> {
         match &self.authority {
             Authority::Configured { account, .. } => Some(account),
@@ -1118,7 +1155,10 @@ impl Principal {
     }
 
     pub fn proved_account(&self) -> Option<AccountIdentity> {
-        self.account().cloned()
+        match &self.authority {
+            Authority::Configured { proof: AccountProof::Named, .. } => None,
+            _ => self.account().cloned(),
+        }
     }
 
     pub fn is_keyed_only(&self) -> bool {

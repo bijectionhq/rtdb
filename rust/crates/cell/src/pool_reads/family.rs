@@ -74,9 +74,10 @@ impl PoolReads {
     pub async fn family_root(
         &self,
         name: &str,
-        account: Option<&str>,
+        account: Option<rtdb_value::tenant::TenantMember<'_>>,
+        capability: &rtdb_trust::trust_roots::AdmittedCapability,
     ) -> Result<(DatabaseId, rtdb_database::read_tokens::ReadTokens)> {
-        let (root, _) = self.admit(name, account).await?;
+        let (root, _) = self.admit(name, account, Some(capability)).await?;
         let state = self.opener.reader_state(root.uuid()).await?;
         let tokens = rtdb_database::read_tokens::ReadTokens::new(
             root.uuid(),
@@ -141,7 +142,7 @@ impl PoolReads {
 
     /// Rebind the client's authorized pool to the root and prove the member's lineage in this cell.
     pub async fn admit_routed_family(
-        &self, root: DatabaseId, root_name: Option<&str>, member: DatabaseId, home: &Pool, account: Option<&str>,
+        &self, root: DatabaseId, root_name: Option<&str>, member: DatabaseId, home: &Pool, account: Option<rtdb_value::tenant::TenantMember<'_>>,
         coverage: &rtdb_trust::capability::Coverage,
     ) -> Result<()> {
         let records = self.registers.control_records();
@@ -223,7 +224,7 @@ impl PoolReads {
     pub async fn admit_family_member(
         &self,
         member: DatabaseId,
-        account: Option<&str>,
+        account: Option<rtdb_value::tenant::TenantMember<'_>>,
         coverage: &rtdb_trust::capability::Coverage,
     ) -> Result<()> {
         self.family_head(member).await?;

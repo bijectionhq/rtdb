@@ -2,6 +2,7 @@
 //! operator writes them and the peer protocol carries them.
 
 use rtdb_store::register::{Db, Pool};
+use rtdb_value::tenant::TenantSelectors;
 use serde::{Deserialize, Serialize};
 
 use crate::lifecycle::restore_points::RestorePoints;
@@ -20,6 +21,8 @@ pub enum Request {
         pool: Pool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         window_secs: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "TenantSelectors::deserialize_present")]
+        tenant_grants: Option<TenantSelectors>,
     },
     /// End the database `name` binds; disposal follows from its timer.
     Drop { name: String },
@@ -161,7 +164,7 @@ mod tests {
         assert_eq!(request, Request::RestorePoints { name: "orders".into() });
         assert!(serde_json::from_str::<Request>(r#"{"operation":"set_tier","name":"orders","tier":"free"}"#).is_err());
         let request: Request = serde_json::from_str(r#"{"operation":"create","name":"x","pool":"p"}"#).unwrap();
-        assert_eq!(request, Request::Create { name: "x".into(), pool: Pool::new("p"), window_secs: None });
+        assert_eq!(request, Request::Create { name: "x".into(), pool: Pool::new("p"), window_secs: None, tenant_grants: None });
         let request: Request = serde_json::from_str(r#"{"operation":"fork","parent":"x","child":"y","window_secs":60}"#).unwrap();
         assert_eq!(request, Request::Fork { parent: "x".into(), child: "y".into(), as_of_micros: None, window_secs: Some(60) });
         let request: Request = serde_json::from_str(r#"{"operation":"pool_signer","name":"x","pool":"p"}"#).unwrap();

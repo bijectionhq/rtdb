@@ -119,6 +119,7 @@ impl LifecycleApi {
         &self,
         caller: &CallerScope,
         request: &admin::CreateInstallationRequest,
+        member: rtdb_value::tenant::TenantMember<'_>,
     ) -> Reply<Done> {
         let name = DatabaseName::parse(&request.installation).map_err(|e| refusal(&e))?;
         let planned = match request.database_id.as_deref() {
@@ -126,6 +127,10 @@ impl LifecycleApi {
             None => Db(uuid::Uuid::new_v4()),
         };
         let (now, key) = self.receipt_key(caller, &[]);
+        let realm = rtdb_value::names::CellName::try_from(self.desk.cell().to_string()).map_err(|e| refusal(&e))?;
+        let creator = rtdb_value::tenant::TenantSelector::from_member(&realm, member)
+            .ok_or_else(|| Reason::Forbidden(Empty {}))?;
+        let audience = rtdb_value::tenant::TenantSelectors::provision(creator, None).map_err(|e| refusal(&e))?;
         let req = LifecycleRequest::Create {
             custody_edep: None,
             name,
@@ -134,6 +139,7 @@ impl LifecycleApi {
             planned,
             class: DatabaseClass::Data,
             census: rtdb_format::census::CensusRegister::ungrouped(),
+            audience,
         };
         match self.desk.admit(caller, &key, now, req).await {
             Ok(outcome) => self.render_outcome(&outcome, None).await.unwrap_or_else(|e| Err(refusal(&e))),
@@ -170,11 +176,20 @@ impl LifecycleApi {
         }
     }
 
-    pub(super) async fn dispatch(&self, caller: &CallerScope, request: Request) -> Reply<Done> {
+    pub(super) async fn dispatch(
+        &self, caller: &CallerScope, creator: Option<&rtdb_value::tenant::TenantSelector>, request: Request,
+    ) -> Reply<Done> {
+        let audience = |additional| {
+            let creator = creator.cloned().ok_or_else(|| Anomaly::from_code(
+                rtdb_cell::errors::ACCESS_DENIED, "Publication requires an authenticated creator",
+            ))?;
+            rtdb_value::tenant::TenantSelectors::provision(creator, additional)
+        };
         match request {
             Request::Create(req) => {
                 let (_, key) = self.receipt_key(caller, &req.retry_key);
-                match self.placement.create(&key, req.placement).await {
+                let placement = req.placement.map_audience(audience).map_err(|error| refusal(&error))?;
+                match self.placement.create(&key, placement).await {
                     Ok(outcome) => self.render_outcome(&outcome, None).await.unwrap_or_else(|e| Err(refusal(&e))),
                     Err(error) => Err(refusal(&error)),
                 }
@@ -282,7 +297,7 @@ impl LifecycleApi {
                     child: req.child,
                     name: req.name,
                     reservation,
-                    principals: req.principals,
+                    audience: audience(req.audience).map_err(|error| refusal(&error))?,
                 };
                 match self.placement.attach(request).await {
                     Ok(outcome) => self.render_outcome(&outcome, None).await.unwrap_or_else(|e| Err(refusal(&e))),

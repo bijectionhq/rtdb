@@ -101,10 +101,8 @@ fn hosted_node_spec(media: &MemoryMedia, cache: &std::path::Path, class: &str) -
 
 async fn hosted_cell_client(
     media: &MemoryMedia, address: &rtdb_net::NetAddress, pool: &str,
-) -> (rtdb_adapter_api::CellClient<tonic::transport::Channel>, rtdb_crypto::KeyDigest) {
-    use rtdb_net::Network;
+) -> (rtdb_adapter_api::CellClient<tonic::transport::Channel>, rtdb_crypto::KeyDigest, Arc<rustls::ClientConfig>) {
     use rustls::pki_types::PrivatePkcs8KeyDer;
-    use std::sync::Mutex;
 
     let mut roots = rustls::RootCertStore::empty();
     roots.add(media.client_root().clone()).unwrap();
@@ -117,20 +115,30 @@ async fn hosted_cell_client(
         .with_client_auth_cert(vec![certificate.der().clone()], PrivatePkcs8KeyDer::from(key.serialize_der()).into())
         .unwrap();
     tls.alpn_protocols = vec![b"h2".to_vec()];
+    let tls = Arc::new(tls);
+    let channel = hosted_channel(media, address, pool, Arc::clone(&tls)).await;
+    (rtdb_adapter_api::CellClient::new(channel), holder, tls)
+}
+
+async fn hosted_channel(
+    media: &MemoryMedia, address: &rtdb_net::NetAddress, pool: &str, tls: Arc<rustls::ClientConfig>,
+) -> tonic::transport::Channel {
+    use rtdb_net::Network;
+    use std::sync::Mutex;
+
     let host = format!("{pool}.{MEMORY_CELL}.localhost");
     let timeout = Duration::from_secs(5);
     let tcp = media.network().dial(address, timeout).await.unwrap();
-    let stream = tcp.secure_client(host.clone().try_into().unwrap(), Arc::new(tls), timeout).await.unwrap();
+    let stream = tcp.secure_client(host.clone().try_into().unwrap(), tls, timeout).await.unwrap();
     let stream = Mutex::new(Some(stream));
-    let channel = tonic::transport::Channel::from_shared(format!("http://{host}")).unwrap()
+    tonic::transport::Channel::from_shared(format!("http://{host}")).unwrap()
         .connect_with_connector(tower::service_fn(move |_: http::Uri| {
             let stream = stream.lock().unwrap().take();
             async move {
                 stream.map(hyper_util::rt::TokioIo::new)
                     .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotConnected))
             }
-        })).await.unwrap();
-    (rtdb_adapter_api::CellClient::new(channel), holder)
+        })).await.unwrap()
 }
 
 fn assignment_chain(
@@ -182,10 +190,11 @@ async fn hosted_pool_retirement_orders_drain_and_close_through_control() {
             home_account: None,
             assignment_root: Some(AssignmentRoot::new(signer.slot().key().clone())),
             genesis_databases: vec![GenesisDatabase {
-                access: rtdb_database::attached::TenantAccess::for_principal(rtdb_auth::ROOT_USERNAME),
+                access: rtdb_cell::lifecycle::desk::GenesisCreator::for_principal(rtdb_auth::ROOT_USERNAME),
                 name: DatabaseName::parse("occupied").unwrap(),
                 database_id: target_database,
                 pool: Pool::new("pool-a"),
+                tenant_grants: None,
             }],
             legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
         }),
@@ -198,7 +207,7 @@ async fn hosted_pool_retirement_orders_drain_and_close_through_control() {
     let node_run = tokio::spawn(node_driver.run());
     let serving = tokio::time::timeout(Duration::from_secs(45), node.lifecycle().serving()).await.unwrap().unwrap();
     tokio::time::timeout(Duration::from_secs(45), control.lifecycle().serving()).await.unwrap().unwrap();
-    let (mut client, holder) = hosted_cell_client(&media, serving.client.as_ref().unwrap(), "pool-a").await;
+    let (mut client, holder, _) = hosted_cell_client(&media, serving.client.as_ref().unwrap(), "pool-a").await;
 
     let now = rtdb_effects::system::effects().wall().now();
     let retire = RightSet::only(Right::RetirePool);
@@ -252,10 +261,10 @@ async fn hosted_pool_retirement_orders_drain_and_close_through_control() {
 }
 
 #[tokio::test]
-async fn hosted_create_places_by_class_only_under_cell_wide_recover_access() {
+async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read_its_birth() {
     use rtdb_adapter_api::{
         cell::v1 as proto,
-        data::v1::{Cut, refusal::{Effect, Reason}},
+        data::v1::{Cut, read_reply::Outcome as ReadOutcome, refusal::{Effect, Reason}},
     };
     use rtdb_cell::{grant_roots::GrantRoots, records::ControlRecords};
     use rtdb_crypto::signed::Signed;
@@ -285,7 +294,7 @@ async fn hosted_create_places_by_class_only_under_cell_wide_recover_access() {
     tokio::time::timeout(Duration::from_secs(10), control.lifecycle().serving()).await.unwrap().unwrap();
     let cell = Cell::new(MEMORY_CELL);
     let operator_root = RootId::try_from("operator".to_owned()).unwrap();
-    let rights = RightSet::only(Right::Read);
+    let rights = RightSet::only(Right::Read).with(Right::ReadProtected);
     GrantRoots::new(media.registers.clone(), cell.clone()).apply(2, RootTransition::Register {
         id: operator_root.clone(),
         ceiling: RootCeiling { coverage: Coverage::Cell, rights },
@@ -300,9 +309,9 @@ async fn hosted_create_places_by_class_only_under_cell_wide_recover_access() {
     let spec = hosted_node_spec(&media, caller_cache.path(), "cell");
     let (caller, caller_driver) = assemble(spec, media.providers("pool-a").await.unwrap()).await.unwrap();
     let caller_run = tokio::spawn(caller_driver.run());
-    tokio::time::timeout(Duration::from_secs(30), target.lifecycle().serving()).await.unwrap().unwrap();
+    let target_serving = tokio::time::timeout(Duration::from_secs(30), target.lifecycle().serving()).await.unwrap().unwrap();
     let serving = tokio::time::timeout(Duration::from_secs(30), caller.lifecycle().serving()).await.unwrap().unwrap();
-    let (mut client, holder) = hosted_cell_client(&media, serving.client.as_ref().unwrap(), "pool-a").await;
+    let (mut client, holder, tls) = hosted_cell_client(&media, serving.client.as_ref().unwrap(), "pool-a").await;
 
     let now = rtdb_effects::system::effects().wall().now();
     let shape = assignment_chain(&signer, holder, Coverage::Cell, rights, Access::SHAPE, now);
@@ -321,7 +330,7 @@ async fn hosted_create_places_by_class_only_under_cell_wide_recover_access() {
     let mut retry_key = now.as_millis().to_be_bytes().to_vec();
     retry_key.extend(1u64.to_be_bytes());
     let create = proto::CreateRequest {
-        name: "placed".into(),
+        name: "commissioned".into(),
         pool_class: "installation".into(),
         database_id: database.0.as_bytes().to_vec().into(),
         retry_key: retry_key.into(),
@@ -346,9 +355,14 @@ async fn hosted_create_places_by_class_only_under_cell_wide_recover_access() {
         child_database_id: create.database_id.clone(),
         fork_retry_key: fork_retry_key.into(),
         name: None,
-        grants: Vec::new(),
+        tenant_disposition: None,
     };
-    let reply = client.attach(with_chain(attach, &shape)).await.unwrap().into_inner();
+    let reply = client.attach(with_chain(attach.clone(), &shape)).await.unwrap().into_inner();
+    assert!(matches!(reply.outcome, Some(proto::attach_reply::Outcome::Refusal(refusal))
+        if matches!(refusal.reason, Some(Reason::Forbidden(_)))));
+    let publish_access = Access::from_bits(Access::READ.bits() | Access::SHAPE.bits()).unwrap();
+    let publish = assignment_chain(&signer, holder, Coverage::Cell, rights, publish_access, now);
+    let reply = client.attach(with_chain(attach, &publish)).await.unwrap().into_inner();
     assert!(matches!(reply.outcome, Some(proto::attach_reply::Outcome::Refusal(refusal))
         if matches!(refusal.reason, Some(Reason::ForkNeverAdmitted(_)))));
     let successor = proto::SealTerminalRequest {
@@ -382,6 +396,35 @@ async fn hosted_create_places_by_class_only_under_cell_wide_recover_access() {
     let published = records.read_named_route(&cell, &create.name).await.unwrap().unwrap().value;
     assert_eq!(published.database, database);
     assert_eq!(published.pool.as_str(), "pool-b");
+    let realm = CellName::try_from(MEMORY_CELL.to_owned()).unwrap();
+    let binding = records.binding(&cell, database).await.unwrap().unwrap();
+    assert!(binding.access.admits(Some(rtdb_value::tenant::TenantMember::CapabilityKey { cell: &realm, key_digest: holder })));
+    let admitted = Leaf {
+        coverage: Coverage::Database {
+            id: *database.0.as_bytes(),
+            birth_key: rtdb_log::feed_key::at_birth(&[], database.0),
+            labels: LabelCoverage::All,
+        },
+        ..leaf
+    };
+    let grant = Chain::single_leaf(admitted.cell.clone(), admitted.root.clone(), admitted.root_version,
+        Signed::sign(&admitted, &operator).unwrap()).unwrap();
+    let mut data = rtdb_adapter_api::DataClient::new(hosted_channel(
+        &media, target_serving.client.as_ref().unwrap(), "pool-b", tls,
+    ).await);
+    let read = rtdb_adapter_api::data::v1::ReadRequest {
+        database: create.name.clone(),
+        database_id: Some(create.database_id.clone()),
+        selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::MinCut(0)),
+        wait_millis: 10_000,
+        ..Default::default()
+    };
+    let reply = data.read(with_chain(read, &grant)).await.unwrap().into_inner().message().await.unwrap().unwrap();
+    let page = match reply.outcome {
+        Some(ReadOutcome::Page(page)) => page,
+        outcome => panic!("expected the creator's read page: {outcome:?}"),
+    };
+    assert_eq!(page.cut.unwrap().database_id, create.database_id);
     let replayed = client.create(with_chain(create, &recover)).await.unwrap().into_inner();
     assert_eq!(replayed.outcome, Some(proto::create_reply::Outcome::Created(created)));
 
@@ -937,10 +980,16 @@ async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement
             home_account: None,
             assignment_root: None,
             genesis_databases: vec![GenesisDatabase {
-                access: rtdb_database::attached::TenantAccess::for_principal(rtdb_auth::ROOT_USERNAME),
+                access: rtdb_cell::lifecycle::desk::GenesisCreator::for_principal(rtdb_auth::ROOT_USERNAME),
                 name: DatabaseName::parse(name).unwrap(),
                 database_id,
                 pool: pool.clone(),
+                tenant_grants: Some(rtdb_value::tenant::TenantSelectors::try_from(std::collections::BTreeSet::from([
+                    rtdb_value::tenant::TenantSelector::CapabilityKey {
+                        cell: rtdb_value::names::CellName::try_from(MEMORY_CELL.to_owned()).unwrap(),
+                        key_digest: [11; 32],
+                    },
+                ])).unwrap()),
             }],
             legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
         }),
@@ -955,7 +1004,6 @@ async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement
         "server: {port: 0}\nflightSql: null\nhealthz: null\ncompactor: {threads: 0}",
         &|key| (key == "RTDB_PASSWORD").then(|| "secret".to_owned()), false, std::time::UNIX_EPOCH,
     ).unwrap();
-    assert_eq!(sections.configuration.unprovisioned_attachments, rtdb_database::serving::UnprovisionedAccess::Deny);
     let (node_handle, node_driver) = assemble(node, media.providers(pool.as_str()).await.unwrap()).await.unwrap();
     let node_run = tokio::spawn(node_driver.run());
     let mut lifecycle = control_handle.lifecycle();
@@ -965,8 +1013,11 @@ async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement
     assert_eq!(records.name(&pool, name).await.unwrap().unwrap().value.serving(), Some(id));
     assert_eq!(records.named(&cell, id).await.unwrap().unwrap().value.feed_key.as_slice(), id.0.as_bytes());
     let binding = records.binding(&cell, id).await.unwrap().unwrap();
-    assert!(binding.access.admits(Some(name)));
-    assert!(!binding.access.admits(Some("another-account")));
+    assert!(binding.access.admits(Some(rtdb_value::tenant::TenantMember::Local(name))));
+    assert!(!binding.access.admits(Some(rtdb_value::tenant::TenantMember::Local("another-account"))));
+    let realm = rtdb_value::names::CellName::try_from(MEMORY_CELL.to_owned()).unwrap();
+    assert!(binding.access.admits(Some(rtdb_value::tenant::TenantMember::CapabilityKey { cell: &realm, key_digest: [11; 32] })));
+    assert!(!binding.access.admits(Some(rtdb_value::tenant::TenantMember::CapabilityKey { cell: &realm, key_digest: [12; 32] })));
     tokio::time::timeout(Duration::from_secs(10), node_handle.lifecycle().serving()).await.unwrap().unwrap();
     let attachment = node_handle.attach(name).await.unwrap();
     let server = attachment.session();
@@ -993,6 +1044,79 @@ async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement
     assert!(records.named(&cell, other).await.unwrap().is_none());
     node_handle.shutdown();
     node_run.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn admin_create_provisions_the_kernel_only_on_the_commissioned_database() {
+    use rtdb_adapter_api::data::v1::read_reply::Outcome;
+    use rtdb_auth::{AuthConfig, Method, MethodRule, PasswordHash, PolicyGrant, Right, RightSet};
+    use rtdb_cell::{admin::{Reply, Request}, peer::{self, Dialer}, records::ControlRecords};
+    use rtdb_identity::{CONTROL_POOL, PoolRole};
+    use rtdb_store::register::Pool;
+    use rtdb_value::tenant::TenantMember;
+
+    let media = media();
+    let records = ControlRecords::new(media.registers.clone());
+    let cell = Cell::new(MEMORY_CELL);
+    let pool = Pool::new("pool-a");
+    let (control, control_driver) = assemble(media.embedded_control_spec(), media.control_providers().await.unwrap()).await.unwrap();
+    let control_run = tokio::spawn(control_driver.run());
+    let cache = tempfile::tempdir().unwrap();
+    let mut node = hosted_node_spec(&media, cache.path(), "cell");
+    let Role::Node(sections) = &mut node.role else { unreachable!() };
+    let grant = PolicyGrant::rights(RightSet::only(Right::Read));
+    sections.configuration.auth = AuthConfig::UserList {
+        users: [("kernel".to_owned(), PasswordHash::bcrypt("kernel-secret").unwrap())].into(),
+        rules: vec![MethodRule::any(Method::Password)],
+        grants: [("kernel".to_owned(), [("ledger".to_owned(), grant.clone()), ("other".to_owned(), grant)].into())].into(),
+    };
+    let (node, node_driver) = assemble(node, media.providers(pool.as_str()).await.unwrap()).await.unwrap();
+    let node_run = tokio::spawn(node_driver.run());
+    let address = tokio::time::timeout(Duration::from_secs(45), control.lifecycle().serving()).await.unwrap().unwrap();
+    let serving = tokio::time::timeout(Duration::from_secs(45), node.lifecycle().serving()).await.unwrap().unwrap();
+    let address = peer::advertised(&address.peer.unwrap(), None).unwrap();
+    let (identity, _certification) = media.issue_identity(CONTROL_POOL, PoolRole::Member).await.unwrap();
+    let operator = Dialer::new(media.network(), identity, Duration::from_secs(5), Arc::clone(media.effects.wall())).unwrap();
+
+    let request = serde_json::from_str(r#"{
+        "operation":"create","name":"ledger","pool":"pool-a",
+        "tenant_grants":[{"kind":"local","realm":"memory","subject":"kernel"}]
+    }"#).unwrap();
+    let Reply::Created { db: ledger, .. } = operator.request_admin(&address, request).await.unwrap()
+        else { panic!("expected the commissioned database") };
+    assert!(records.binding(&cell, ledger).await.unwrap().unwrap().access.admits(Some(TenantMember::Local("kernel"))));
+
+    let request = serde_json::from_str(r#"{"operation":"create","name":"other","pool":"pool-a"}"#).unwrap();
+    let Reply::Created { db, .. } = operator.request_admin(&address, request).await.unwrap()
+        else { panic!("expected the other database") };
+    assert!(!records.binding(&cell, db).await.unwrap().unwrap().access.admits(Some(TenantMember::Local("kernel"))));
+
+    let client_address = serving.client.as_ref().unwrap();
+    let (_, _, tls) = hosted_cell_client(&media, client_address, pool.as_str()).await;
+    let mut client = rtdb_adapter_api::DataClient::new(hosted_channel(&media, client_address, pool.as_str(), tls).await);
+    let read = |name: &str, id: rtdb_store::register::Db| {
+        let mut request = tonic::Request::new(rtdb_adapter_api::data::v1::ReadRequest {
+            database: name.to_owned(),
+            database_id: Some(id.0.as_bytes().to_vec().into()),
+            selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::MinCut(0)),
+            wait_millis: 10_000,
+            ..Default::default()
+        });
+        request.metadata_mut().insert("authorization", "Basic a2VybmVsOmtlcm5lbC1zZWNyZXQ=".parse().unwrap());
+        request
+    };
+    let reply = client.read(read("ledger", ledger)).await.unwrap().into_inner().message().await.unwrap().unwrap();
+    let page = match reply.outcome {
+        Some(Outcome::Page(page)) => page,
+        outcome => panic!("expected the kernel's read page: {outcome:?}"),
+    };
+    assert_eq!(page.cut.unwrap().database_id.as_ref(), ledger.0.as_bytes());
+    assert!(client.read(read("other", db)).await.is_err());
+    drop(client);
+    node.shutdown();
+    node_run.await.unwrap().unwrap();
+    control.shutdown();
+    control_run.await.unwrap().unwrap();
 }
 
 #[tokio::test]

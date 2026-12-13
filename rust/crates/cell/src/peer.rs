@@ -777,6 +777,38 @@ mod tests {
     }
 
     #[test]
+    fn birth_placement_peers_require_the_canonical_tenant_audience() {
+        use crate::{control::{PlacedAttach, PlacedCreate}, name::DatabaseName, pool_envelope::PoolClass, records::{DatabaseClass, ReceiptKey}};
+        use rtdb_format::census::CensusRegister;
+        use rtdb_value::tenant::{TenantSelector, TenantSelectors};
+
+        let audience = TenantSelectors::provision(
+            TenantSelector::CapabilityKey { cell: "cell-a".to_owned().try_into().unwrap(), key_digest: [8; 32] }, None,
+        ).unwrap();
+        let order = ReceiptKey { issued_at_millis: 1, principal: "assigned".to_owned(), key: "order".to_owned() };
+        let database = Db(uuid::Uuid::from_u128(1));
+        let name = DatabaseName::parse("orders").unwrap();
+        let create = Request::CreatePlaced { order: order.clone(), request: PlacedCreate {
+            custody_edep: None, ordering: rtdb_typed::reservation::DatabaseOrdering::Shared,
+            pool_class: PoolClass::parse("default").unwrap(), name: name.clone(), database, history_window: None,
+            class: DatabaseClass::Data, census: CensusRegister::ungrouped(), audience: audience.clone(), feed_key: Vec::new(),
+        } };
+        let attach = Request::AttachPlaced(PlacedAttach { child: database, name: Some(name), reservation: order, audience });
+        for (request, path) in [(create, "/CreatePlaced/request"), (attach, "/AttachPlaced")] {
+            let mut wire = serde_json::to_value(&request).unwrap();
+            assert_eq!(serde_json::from_value::<Request>(wire.clone()).unwrap(), request);
+            let payload = wire.pointer_mut(path).unwrap().as_object_mut().unwrap();
+            assert_eq!(payload["audience"][0]["kind"], "capability_key");
+            payload.insert("audience".to_owned(), serde_json::json!([]));
+            assert!(serde_json::from_value::<Request>(wire.clone()).is_err());
+            let payload = wire.pointer_mut(path).unwrap().as_object_mut().unwrap();
+            payload.remove("audience").unwrap();
+            payload.insert("principals".to_owned(), serde_json::json!(["assigned"]));
+            assert!(serde_json::from_value::<Request>(wire).is_err());
+        }
+    }
+
+    #[test]
     fn a_control_certificate_advertises_no_member() {
         assert!(own_pool(&PoolAddress::control("cell-a").unwrap()).is_err());
         assert_eq!(own_pool(&PoolAddress::new("cell-a", "pool-a").unwrap()).unwrap(), rtdb_store::register::Pool::new("pool-a"));

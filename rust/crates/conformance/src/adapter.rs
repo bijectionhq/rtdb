@@ -453,7 +453,7 @@ impl Runner for Adapter {
             child_database_id: Bytes::copy_from_slice(id.as_bytes()),
             fork_retry_key: key,
             name: Some(name.clone()),
-            grants: vec![],
+            tenant_disposition: None,
         });
         let reply = self.cell.attach(request).await?.into_inner();
         if !matches!(

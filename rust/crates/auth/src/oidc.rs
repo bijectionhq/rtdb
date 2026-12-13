@@ -293,7 +293,7 @@ impl Provider {
     fn admit(&self, account: AccountIdentity, credentials: Credentials) -> Result<Arc<Principal>> {
         let policy = self.configured_policy(&account);
         Principal::admit(
-            Authority::Configured { account, policy, refresh: Some(credentials) },
+            Authority::Configured { account, policy, proof: crate::AccountProof::Proved, refresh: Some(credentials) },
             &self.memory,
         )
     }

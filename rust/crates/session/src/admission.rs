@@ -10,7 +10,7 @@ use {
 };
 use tokio_util::sync::CancellationToken;
 
-use rtdb_auth::{AccessTarget, Coverage, LabelCoverage, Principal, Right};
+use rtdb_auth::{AccessTarget, LabelCoverage, Principal, Right};
 use rtdb_value::labels::ReaderScope;
 use crate::{
     AdmittedQuery, NativeWrite, ServingScope, StatementRead, TransactionWriter,
@@ -140,19 +140,12 @@ pub(crate) fn authorize_principal(
     now: Timestamp,
 ) -> Result<ReaderScope> {
     if let Some(capability) = principal.capability() {
-        capability.check(WallTime::from_micros(now.0))?;
-        if !capability.rights().contains(right) {
-            return Err(Anomaly::from_code(rtdb_auth::errors::CAPABILITY, "The capability does not grant the required right"));
-        }
-        let covered = match capability.coverage() {
-            Coverage::Cell => true,
-            Coverage::Database { id, .. } => *id == database.database_id(),
-            Coverage::KeyRanges { ranges } => database.serving().placed().feed_key()
-                .is_some_and(|key| ranges.iter().any(|range| range.contains(key))),
-        };
-        if !covered {
-            return Err(Anomaly::from_code(rtdb_auth::errors::CAPABILITY, "The capability does not cover this database"));
-        }
+        let (pool, birth_key) = database.serving().placed().capability_scope().ok_or_else(catalog_not_admitted)?;
+        if capability.pool().as_str() != pool { return Err(catalog_not_admitted()); }
+        principal.authorize_capability(
+            AccessTarget::Database { id: database.database_id(), birth_key, labels: capability.label_coverage() },
+            rtdb_auth::RightSet::only(right), WallTime::from_micros(now.0),
+        )?;
         Ok(capability.reader_scope())
     } else {
         principal.authorize_scoped(database.name(), right)
@@ -201,7 +194,7 @@ pub fn check_attachment(
     cancellation: &CancellationToken,
 ) -> Result<()> {
     rtdb_database::serving::check_attachment(
-        database.as_ref(), principal.user_id(), || {
+        database.as_ref(), principal.tenant_member(), || {
             if let Some(capability) = principal.capability() {
                 capability.check(WallTime::from_micros(node.now().0))?;
             }

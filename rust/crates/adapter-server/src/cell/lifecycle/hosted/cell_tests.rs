@@ -110,6 +110,7 @@ impl rtdb_cell::control::BirthPlacement for PlaceInPool {
             custody_edep: None,
             name: request.name, pool: Pool::new("chosen"), history_window: request.history_window,
             planned: request.database, class: request.class, census: request.census,
+            audience: request.audience,
         }).await
     }
 
@@ -123,7 +124,7 @@ impl rtdb_cell::control::BirthPlacement for PlaceInPool {
         let now = rtdb_effects::system::wall().now().as_millis();
         self.desk.admit(&caller, &order, now, LifecycleRequest::Attach {
             child: request.child, name: request.name, pool: Pool::new("pool-1"), placement: Pool::new("chosen"),
-            reservation_receipt: request.reservation, principals: request.principals,
+            reservation_receipt: request.reservation, audience: request.audience,
         }).await
     }
 }
@@ -141,8 +142,12 @@ async fn create_and_replay_via_hosted_desk_produce_identical_proto_replies() {
         ..Default::default()
     };
     let req = DecodedCreate::try_from(req).unwrap();
-    let first = api.dispatch(&caller, Request::Create(req.clone())).await.unwrap();
-    let second = api.dispatch(&caller, Request::Create(req)).await.unwrap();
+    let creator = rtdb_value::tenant::TenantSelector::Local {
+        realm: rtdb_value::names::CellName::try_from(api.desk.cell().to_string()).unwrap(),
+        subject: caller.principal().to_owned(),
+    };
+    let first = api.dispatch(&caller, Some(&creator), Request::Create(req.clone())).await.unwrap();
+    let second = api.dispatch(&caller, Some(&creator), Request::Create(req)).await.unwrap();
     assert_eq!(first, second);
     let Done::Created(created) = first else { panic!("expected birth") };
     assert_eq!(created.scope.unwrap().pool, "chosen");
@@ -159,7 +164,7 @@ async fn drop_returns_the_recorded_erasure_deadline_and_caller_label() {
         retry_key: Bytes::from(vec![8; 16]),
         caller_label: Bytes::from_static(b"tenant-request"),
     };
-    let Done::Dropped(dropped) = api.dispatch(&caller, Request::Drop(DecodedDrop::try_from(req).unwrap())).await.unwrap() else {
+    let Done::Dropped(dropped) = api.dispatch(&caller, None, Request::Drop(DecodedDrop::try_from(req).unwrap())).await.unwrap() else {
         panic!("expected Dropped");
     };
     let bound = i64::try_from(rtdb_history::erasure_time::LEGAL_ERASURE_BOUND.as_micros()).unwrap();
@@ -202,7 +207,7 @@ async fn seal_terminal_split_preserves_ordered_child_digests_and_retain_for() {
     records.terminal_evidence().create(&orphan_key, &orphan).await.unwrap();
     let winner_key = records.terminal_evidence_key(&cell, db, 5).unwrap();
     records.terminal_evidence().create(&winner_key, decoded.evidence()).await.unwrap();
-    let Done::TerminalSealed(sealed) = api.dispatch(&caller, Request::SealTerminal(decoded)).await.unwrap() else {
+    let Done::TerminalSealed(sealed) = api.dispatch(&caller, None, Request::SealTerminal(decoded)).await.unwrap() else {
         panic!("expected TerminalSealed");
     };
     assert_eq!(sealed.retain_for, Some(3_600));

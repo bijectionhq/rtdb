@@ -128,7 +128,7 @@ impl NodeHeads {
         let name = query.incarnation_name.as_ref().map(|name| name.as_str());
         let binding = if let Some(name) = name {
             principal.authorize_whole(name, Right::Read).map_err(|error| refusal(&error))?;
-            self.access.binding(db, principal.user_id(), |birth_name| Ok(birth_name.is_none_or(|birth| birth == name)))
+            self.access.binding(db, principal.tenant_member(), |birth_name| Ok(birth_name.is_none_or(|birth| birth == name)))
                 .await.map_err(|error| refusal(&error))?.map_err(|reason| match reason {
                     BindingRefusal::Gone(gone) => super::name_gone(gone),
                     BindingRefusal::Unauthorized => Reason::Unauthorized(Default::default()),
@@ -158,7 +158,7 @@ impl NodeHeads {
     }
 
     async fn resolve_database(&self, principal: &Principal, db: uuid::Uuid) -> Result<Reply<Binding>> {
-        Ok(self.access.binding(db, principal.user_id(), |name| {
+        Ok(self.access.binding(db, principal.tenant_member(), |name| {
             authorize_whole_name(principal, name, Right::Read)
         }).await?.map_err(|failure| match failure {
             BindingRefusal::Gone(gone) => super::name_gone(gone),
@@ -186,7 +186,7 @@ impl BoundHeads {
     pub(crate) fn frame_facts(&self) -> &'static dyn rtdb_history::frame_facts::FrameFacts { self.heads.frame_facts() }
 
     pub(crate) async fn fence_ledger_name(&self, ledger: DatabaseId) -> Reply<String> {
-        self.heads.access.binding(ledger.uuid(), self.principal.user_id(), |name| {
+        self.heads.access.binding(ledger.uuid(), self.principal.tenant_member(), |name| {
             authorize_whole_name(&self.principal, name, Right::Write)
         }).await.map_err(|error| refusal(&error))?
             .map_err(|error| match error {
@@ -355,7 +355,7 @@ impl BoundHeads {
             route
         } else {
             let principal = &self.principal;
-            let user = principal.user_id();
+            let user = principal.tenant_member();
             match self.heads.access.route(db, |access| access.admits(user), |name| {
                 authorize_whole_name(principal, name, Right::Read)
             })

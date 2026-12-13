@@ -12,7 +12,6 @@
 use std::sync::Arc;
 
 use rtdb_blob::RegisterSpace;
-use rtdb_database::serving::UnprovisionedAccess;
 use rtdb_log::terminal_register::Registers as SharedRegisters;
 use sha2::{Digest, Sha256};
 
@@ -30,7 +29,6 @@ pub struct Registers {
     timer_maps: Arc<crate::due_queue::DueBucketMaps>,
     timer_notices: Arc<crate::due_runner::LocalTimerNotices>,
     route_appender: Option<Arc<crate::records::RouteAppends>>,
-    unprovisioned_access: UnprovisionedAccess,
 }
 
 impl Registers {
@@ -40,16 +38,10 @@ impl Registers {
     pub fn in_memory() -> Self { Self::on(SharedRegisters::in_memory()) }
 
     fn on(shared: SharedRegisters) -> Self {
-        Self { shared, timer_maps: Arc::default(), timer_notices: Arc::default(), route_appender: None,
-            unprovisioned_access: UnprovisionedAccess::Deny }
+        Self { shared, timer_maps: Arc::default(), timer_notices: Arc::default(), route_appender: None }
     }
 
     pub fn shared(&self) -> &SharedRegisters { &self.shared }
-
-    pub fn with_unprovisioned_access(mut self, access: UnprovisionedAccess) -> Self {
-        self.unprovisioned_access = access;
-        self
-    }
 
     pub(crate) fn with_route_appender(mut self, route_appender: Arc<crate::records::RouteAppends>) -> Self {
         self.route_appender = Some(route_appender);
@@ -57,8 +49,7 @@ impl Registers {
     }
 
     pub fn control_records(&self) -> crate::records::ControlRecords {
-        let records = crate::records::ControlRecords::on(self.shared.objects().clone())
-            .with_unprovisioned_access(self.unprovisioned_access);
+        let records = crate::records::ControlRecords::on(self.shared.objects().clone());
         match &self.route_appender {
             Some(appender) => records.with_route_appender(appender.clone()),
             None => records,

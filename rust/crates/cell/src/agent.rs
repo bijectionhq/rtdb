@@ -292,7 +292,6 @@ pub struct AgentOptions {
     pub zone: String,
     /// The node's budgets and paces, which every activation is admitted against (`admission::decide`).
     pub admission: AdmissionOptions,
-    pub unprovisioned_access: rtdb_database::serving::UnprovisionedAccess,
     /// How far ahead a member record's `expires_at` is set; it is refreshed every third of it.
     pub member_ttl: Duration,
     /// Databases a drain moves per second.
@@ -317,7 +316,6 @@ impl Default for AgentOptions {
         Self {
             zone: "local".into(),
             admission: AdmissionOptions::default(),
-            unprovisioned_access: Default::default(),
             member_ttl: Duration::from_secs(30),
             drain_per_second: 20,
             job_every: Duration::from_secs(30),

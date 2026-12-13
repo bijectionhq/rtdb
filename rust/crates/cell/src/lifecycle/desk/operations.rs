@@ -88,7 +88,7 @@ impl LifecycleDesk {
         child: Db,
         name: Option<&DatabaseName>,
         reservation_receipt: &ReceiptKey,
-        principals: &BTreeSet<String>,
+        audience: &rtdb_value::tenant::TenantSelectors,
         watermark: i64,
     ) -> Result<()> {
         if reservation_receipt.principal != caller.principal() {
@@ -114,9 +114,17 @@ impl LifecycleDesk {
                 else {
                     return Err(Anomaly::from_code(crate::errors::FORK_NEVER_ADMITTED, "Fork reservation has no admitted fork receipt for this child"));
                 };
+                let parent = self.records.named(&self.cell, child).await?
+                    .and_then(|birth| birth.value.fork_source).map(|origin| origin.parent)
+                    .ok_or_else(|| Anomaly::from_code(crate::errors::FORK_NEVER_ADMITTED, "The child has no prepared source"))?;
+                let source = self.records.binding(&self.cell, parent).await?
+                    .ok_or_else(|| Anomaly::from_code(crate::errors::ACCESS_DENIED, "No published fork source admits the requested audience"))?;
+                if !source.access.contains_audience(audience) {
+                    return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "The requested audience exceeds the fork source audience"));
+                }
                 let binding = ForkPublication {
                     name: name.map(str::to_owned),
-                    principals: principals.clone(),
+                    audience: audience.clone(),
                     owner: reservation_receipt.clone(),
                     birth_bytes,
                 };
@@ -137,7 +145,7 @@ impl LifecycleDesk {
         match state {
             ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. } => Err(Anomaly::from_code(crate::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork")),
             ForkDisposition::Attaching { binding: prior } | ForkDisposition::Attached { binding: prior, .. }
-                if prior.owner == *reservation_receipt && prior.name.as_deref() == name && prior.principals == *principals =>
+                if prior.owner == *reservation_receipt && prior.name.as_deref() == name && prior.audience == *audience =>
             {
                 Ok(())
             }

@@ -334,6 +334,12 @@ async fn two_phase_fork_prepares_without_name_and_attach_binds_and_records_dispo
     let (records, heads, _, dispatcher, desk) = harness();
     let parent = Db(Uuid::from_u128(100));
     let child = Db(Uuid::from_u128(101));
+    records.create_named(&Cell::new("c1"), parent, &rtdb_cell::records::NamedRecord {
+        birth_access: Some(rtdb_database::attached::TenantAccess::for_local(
+            rtdb_value::names::CellName::try_from("c1".to_owned()).unwrap(), "alice",
+        ).unwrap()),
+        ..rtdb_cell::records::NamedRecord::new("orders")
+    }).await.unwrap();
     heads.insert_live(parent, 3, 12, 1);
 
     let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("p1") };
@@ -390,12 +396,28 @@ async fn two_phase_fork_prepares_without_name_and_attach_binds_and_records_dispo
         pool: Pool::new("p1"),
         placement: Pool::new("p1"),
         reservation_receipt: fork_key.clone(),
-        principals: BTreeSet::from(["alice".to_string()]),
+        audience: rtdb_value::tenant::TenantSelectors::provision(
+            rtdb_value::tenant::TenantSelector::Local {
+                realm: rtdb_value::names::CellName::try_from("c1".to_owned()).unwrap(),
+                subject: "alice".to_owned(),
+            },
+            None,
+        ).unwrap(),
     };
     assert_eq!(desk.admit(&bob, &attach_bob_key, 1_010, attach_req.clone()).await.unwrap_err().code.name, "rtdb.auth/access-denied");
 
     // Attach from owning principal binds pool name, claims route, and transitions ForkDisposition to Attached.
     let attach_key = ReceiptKey { issued_at_millis: 1_020, principal: "alice".into(), key: "att-1".into() };
+    let excluded = rtdb_value::tenant::TenantSelectors::for_local(
+        rtdb_value::names::CellName::try_from("c1".to_owned()).unwrap(), "bob", None,
+    ).unwrap();
+    let LifecycleRequest::Attach { child, name, pool, placement, reservation_receipt, .. } = attach_req.clone()
+        else { unreachable!() };
+    let exceeds_source = LifecycleRequest::Attach { child, name, pool, placement, reservation_receipt, audience: excluded };
+    let excluded_receipt = ReceiptKey { key: "att-denied".into(), ..attach_key.clone() };
+    assert_eq!(desk.admit(&caller, &excluded_receipt, 1_020, exceeds_source).await.unwrap_err().code,
+        rtdb_cell::errors::ACCESS_DENIED);
+    assert!(records.binding(&Cell::new("c1"), child).await.unwrap().unwrap().access.is_hidden());
     let attached = desk.admit(&caller, &attach_key, 1_020, attach_req.clone()).await.unwrap();
     assert!(matches!(attached, LifecycleOutcome::Created { database, writer_epoch: 2, .. } if database == child));
     assert_eq!(records.name(&Pool::new("p1"), "orders-fork").await.unwrap().unwrap().value.serving(), Some(child));
@@ -420,7 +442,13 @@ async fn two_phase_fork_prepares_without_name_and_attach_binds_and_records_dispo
         pool: Pool::new("p1"),
         placement: Pool::new("p1"),
         reservation_receipt: fork_key,
-        principals: BTreeSet::from(["alice".to_string()]),
+        audience: rtdb_value::tenant::TenantSelectors::provision(
+            rtdb_value::tenant::TenantSelector::Local {
+                realm: rtdb_value::names::CellName::try_from("c1".to_owned()).unwrap(),
+                subject: "alice".to_owned(),
+            },
+            None,
+        ).unwrap(),
     };
     assert_eq!(desk.admit(&caller, &attach_key_3, 1_040, conflict_attach).await.unwrap_err().code.name, "rtdb.multi/retry-conflict");
 }
@@ -432,6 +460,10 @@ async fn unnamed_attach_publishes_one_id_route_and_replays_the_same_reservation(
     let pool = Pool::new("p1");
     let parent = Db(Uuid::from_u128(110));
     let child = Db(Uuid::from_u128(111));
+    records.create_named(&Cell::new("c1"), parent, &rtdb_cell::records::NamedRecord {
+        birth_access: Some(rtdb_database::attached::TenantAccess::Open),
+        ..rtdb_cell::records::NamedRecord::new("orders")
+    }).await.unwrap();
     let caller = CallerScope::Pool { principal: "alice".into(), pool: pool.clone() };
     let fork = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: "fork".into() };
     let request = LifecycleRequest::PrepareFork {
@@ -447,7 +479,13 @@ async fn unnamed_attach_publishes_one_id_route_and_replays_the_same_reservation(
     let retry = ReceiptKey { issued_at_millis: 1_030, principal: "alice".into(), key: "attach".into() };
     let attach = LifecycleRequest::Attach {
         child, name: None, pool: pool.clone(), placement: pool.clone(),
-        reservation_receipt: fork.clone(), principals: BTreeSet::new(),
+        reservation_receipt: fork.clone(), audience: rtdb_value::tenant::TenantSelectors::provision(
+            rtdb_value::tenant::TenantSelector::Local {
+                realm: rtdb_value::names::CellName::try_from("c1".to_owned()).unwrap(),
+                subject: "alice".to_owned(),
+            },
+            None,
+        ).unwrap(),
     };
     let outcome = desk.admit(&caller, &retry, 1_030, attach.clone()).await.unwrap();
     assert!(matches!(outcome, LifecycleOutcome::Created { database, .. } if database == child));
@@ -467,7 +505,13 @@ async fn unnamed_attach_publishes_one_id_route_and_replays_the_same_reservation(
     let other_caller = CallerScope::Pool { principal: "bob".into(), pool: pool.clone() };
     let forged = LifecycleRequest::Attach {
         child, name: None, pool: pool.clone(), placement: pool,
-        reservation_receipt: other_fork, principals: BTreeSet::new(),
+        reservation_receipt: other_fork, audience: rtdb_value::tenant::TenantSelectors::provision(
+            rtdb_value::tenant::TenantSelector::Local {
+                realm: rtdb_value::names::CellName::try_from("c1".to_owned()).unwrap(),
+                subject: "alice".to_owned(),
+            },
+            None,
+        ).unwrap(),
     };
     assert_eq!(desk.admit(&other_caller, &other, 1_031, forged).await.unwrap_err().code, rtdb_cell::errors::RETRY_CONFLICT);
 }

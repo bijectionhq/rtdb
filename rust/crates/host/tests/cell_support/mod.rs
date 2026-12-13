@@ -454,7 +454,6 @@ impl Cell {
             read_placement: None,
             options: AgentOptions {
                 member_ttl: MEMBER_TTL, admission: options.admission,
-                unprovisioned_access: rtdb_database::serving::UnprovisionedAccess::Open,
                 reseal_every: options.writer_tick.unwrap_or(Duration::from_millis(250)),
                 job_every: options.job_every.unwrap_or(AgentOptions::default().job_every),
                 ..AgentOptions::default()
@@ -1059,7 +1058,9 @@ impl Node {
             window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW,
             class: DatabaseClass::Data,
             census: CensusRegister::ungrouped(),
-            access: rtdb_database::attached::TenantAccess::for_principal("rtdb"),
+            access: rtdb_database::attached::TenantAccess::for_local(
+                rtdb_value::names::CellName::try_from(self.acts().cell().to_string())?, "rtdb",
+            )?,
             claim: IdClaim::First,
             custody_edep: None,
         };
