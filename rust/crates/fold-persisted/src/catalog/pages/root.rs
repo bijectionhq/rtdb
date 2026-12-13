@@ -280,7 +280,7 @@ pub(super) fn open_catalog_refs(
     match (placed_admission, extension_refs) {
         (false, None) => Ok(CatalogRefs::default()),
         (true, None) => Err(retired_layout()),
-        (false, Some(_)) => Err(corrupt("A critical catalog section has no placed schema admission")),
+        (false, Some(_)) => Err(crate::catalog::extension::missing_admission()),
         (true, Some(bytes)) => codec.catalog_extension().ok_or_else(required_extension)?.open(scope, bytes),
     }
 }
@@ -754,7 +754,7 @@ impl BoundedCatalog {
         } else if refs.is_empty() {
             None
         } else {
-            return Err(corrupt("Placed catalog references require placed schema admission"));
+            return Err(crate::catalog::extension::missing_admission());
         };
         let top = TopPage {
             format: if extension_refs.is_some() { PAGE_FORMAT_EXTENSION } else { PAGE_FORMAT }, database_id: self.root.database_id.0, version_line: self.root.version_line.0,

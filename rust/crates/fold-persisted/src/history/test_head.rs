@@ -218,6 +218,14 @@ fn from_test_ranges(places: Vec<TestRange>) -> Vec<PlaceRange> {
 }
 
 impl crate::catalog::CatalogExtension for TestCatalogCodec {
+    fn publication_partition(&self, catalog: &crate::catalog::BoundedCatalog) -> Vec<u8> {
+        catalog.places().map(rtdb_format::log_record::shard::places_part).unwrap_or_default()
+    }
+
+    fn allows_local_pruning(&self, catalog: &crate::catalog::BoundedCatalog) -> bool {
+        catalog.shard_roots().is_empty() && catalog.places().is_none()
+    }
+
     fn encode(&self, scope: crate::catalog::CatalogScope, refs: &crate::catalog::CatalogRefs) -> Result<bytes::Bytes> {
         let wire = TestCatalog {
             scope: test_scope(scope),

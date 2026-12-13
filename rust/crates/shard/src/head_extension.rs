@@ -128,7 +128,7 @@ impl HeadExtension for PlacedHead {
     }
 
     fn reads_multiplexed_home(&self, head: &rtdb_fold_persisted::head::HeadState) -> bool {
-        !head.catalog().shard_roots().is_empty() || head.meta.shard_placement().own_streams().next().is_some()
+        head.meta.placed()
     }
 
     fn carries_reader_lease(&self, head: &DbHead) -> bool {

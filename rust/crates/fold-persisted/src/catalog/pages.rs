@@ -439,7 +439,12 @@ impl BoundedCatalog {
 
     /// Partition for new files of a locally partitioned table.
     pub fn publication_partition(&self) -> Vec<u8> {
-        self.root.places.as_deref().map(rtdb_format::log_record::shard::places_part).unwrap_or_default()
+        self.store.codec.catalog_extension().map_or_else(Vec::new, |codec| codec.publication_partition(self))
+    }
+
+    /// Whether this image can prune history against its own local frontier.
+    pub fn allows_local_pruning(&self) -> bool {
+        self.store.codec.catalog_extension().is_none_or(|codec| codec.allows_local_pruning(self))
     }
 
     /// `names` keys the names of the top pages this catalog writes: its lineage's [`ObjectNameKey`].

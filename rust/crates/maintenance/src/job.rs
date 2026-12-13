@@ -265,7 +265,7 @@ pub async fn available_jobs_purging(
     });
     let ancestors = meta.as_ref().map(|meta| meta.ancestors()).unwrap_or(&[]);
     let pruning = meta.as_ref().and_then(DbHead::raised_floor)
-        .filter(|_| catalog.shard_roots().is_empty() && catalog.places().is_none())
+        .filter(|_| catalog.allows_local_pruning())
         .filter(|floor| horizon.is_some_and(|horizon| floor.time <= horizon))
         .map(|floor| floor.time);
     let mut jobs = Vec::new();

@@ -6,7 +6,7 @@ use bytes::Bytes;
 use rtdb_format::log_record::shard::PlaceRange;
 use rtdb_value::{cell::CellMask, coord::{Lsn, SpaceId, Version}, error::{Anomaly, Result}, object::ObjectRef};
 
-use super::ShardRoot;
+use super::{BoundedCatalog, ShardRoot};
 
 /// Both identities and both publication coordinates are covered by the authenticated section.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -45,6 +45,10 @@ pub trait CatalogExtension: Send + Sync {
     fn encode(&self, scope: CatalogScope, refs: &CatalogRefs) -> Result<Bytes>;
 
     fn open(&self, scope: CatalogScope, payload: &[u8]) -> Result<CatalogRefs>;
+
+    fn publication_partition(&self, catalog: &BoundedCatalog) -> Vec<u8>;
+
+    fn allows_local_pruning(&self, catalog: &BoundedCatalog) -> bool;
 }
 
 pub(crate) fn required_extension() -> Anomaly {
@@ -53,4 +57,8 @@ pub(crate) fn required_extension() -> Anomaly {
 
 pub(super) fn retired_layout() -> Anomaly {
     Anomaly::from_code(crate::errors::FORMAT_UNSUPPORTED, "The checkpoint uses a retired placed catalog layout")
+}
+
+pub(super) fn missing_admission() -> Anomaly {
+    Anomaly::from_code(crate::errors::FORMAT_UNSUPPORTED, "Placed catalog references require placed schema admission")
 }

@@ -36,7 +36,7 @@ impl ByReachability {
         let catalog = reader.collection_catalog(db, &root).await?;
         let Some(meta) = storage.open_head(&catalog)? else { return Ok(false) };
         let Some(raised) = meta.raised_floor() else { return Ok(false) };
-        if catalog.listed_roots().len() != 0 || meta.placed() {
+        if meta.placed() {
             return Ok(false);
         }
         let at = raised.position.min(history.in_force.position);
@@ -73,7 +73,7 @@ impl Reclamation<'_> {
         let catalog = self.collection_catalog(db, newest).await?;
         let Some(meta) = self.storage.open_head(&catalog)? else { return Ok(false) };
         let Some(raised) = meta.raised_floor() else { return Ok(false) };
-        let required = if !meta.placed() && catalog.listed_roots().len() == 0 {
+        let required = if !meta.placed() {
             raised.position.min(history.in_force.position)
         } else if history.in_force.time_micros == Some(raised.time.0) {
             history.in_force.position

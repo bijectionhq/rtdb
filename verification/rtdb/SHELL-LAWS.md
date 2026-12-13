@@ -468,6 +468,9 @@ Their runtime and proof verification is recorded in `VERIFY-DEBT.md`.
 | Law | Disposition | Binding |
 | --- | --- | --- |
 | The publication digest, physical catalog name and installed image match. | MOVED | `multi-replay` checks the same exact root through the delta and store paths, compares the publication digests at its physical position, and requires authenticated schema admission before the reference codec opens. |
+| An image without authenticated placement admission cannot carry placed references. | KEPT | `multi-replay` checks both publication and retained opening, including the typed refusal and the mutant that lets the base arm return empty references. |
+| Runtime selection comes from authenticated admission. | MOVED | `aligned-switch` and `shared-reach` bind retained replay and collection to admission even with an empty listing, and preserve the signed-time and aligned-floor guards. |
+| Placed tables flush to their shared prefix and placed catalogs cannot prune away history they do not own. | MOVED | `shard-catalogs` checks the installed codec, Home and partitioned file routing, and the local pruning decision before the maintenance horizon. |
 | Mask and merge state live in a format a reader must understand before using the graph. | MOVED | `owned-mask` checks the section framing, the admitted-format discriminator, and the typed refusal when a required section cannot be opened. |
 | Collection reaches each mask page and the file it qualifies. | MOVED | `owned-mask` follows the checked association from the top through the table and leaf prefix, including with a warm cache. `reverse-birth` and `shared-reach` bind the same installed codec on collection paths. |
 | The base structural golden fails for a placed encoding, any merge, or any file mask. | MOVED | `owned-mask` binds the structural regression to the same discriminator as format selection and retains the independent merge and file checks. |

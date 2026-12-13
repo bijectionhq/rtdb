@@ -37,7 +37,7 @@
         "rust/crates/fold-persisted/src/catalog/pages/root.rs"
       ],
       "require": {
-        "the encoder writes format 29 only with placed admission and refuses placed references without it": "let extension_refs = if self\\.root\\.placed_admission \\{[\\s\\S]*?Some\\(codec\\.encode\\(CatalogScope \\{[\\s\\S]*?\\}, &refs\\)\\?\\)\\s*\\} else if refs\\.is_empty\\(\\) \\{\\s*None\\s*\\} else \\{\\s*return Err\\(corrupt\\([^\\n]*\\);\\s*\\};\\s*let top = TopPage \\{\\s*format: if extension_refs\\.is_some\\(\\) \\{ PAGE_FORMAT_EXTENSION \\} else \\{ PAGE_FORMAT \\}",
+        "the encoder writes format 29 only with placed admission and refuses placed references without it": "let extension_refs = if self\\.root\\.placed_admission \\{[\\s\\S]*?Some\\(codec\\.encode\\(CatalogScope \\{[\\s\\S]*?\\}, &refs\\)\\?\\)\\s*\\} else if refs\\.is_empty\\(\\) \\{\\s*None\\s*\\} else \\{\\s*return Err\\(crate::catalog::extension::missing_admission\\(\\)\\);\\s*\\};\\s*let top = TopPage \\{\\s*format: if extension_refs\\.is_some\\(\\) \\{ PAGE_FORMAT_EXTENSION \\} else \\{ PAGE_FORMAT \\}",
         "the critical-format predicate uses the same admitted schema decision as encoding": "pub fn requires_catalog_extension\\(&self\\) -> bool \\{ self\\.root\\.placed_admission \\}[\\s\\S]*?let extension_refs = if self\\.root\\.placed_admission"
       }
     },

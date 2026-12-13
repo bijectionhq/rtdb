@@ -6337,3 +6337,9 @@ Implementation only under owner items 31 and 33. The following commands and reca
 - Written and unrun: `cargo test --locked -p rtdb-database a_restricted_point_history_reads_a_closed_unit_as_a_delete` and `cargo test --locked -p rtdb-database an_ordered_history_projects_a_persisted_redaction_without_opening_its_slice`.
 - Written and unrun: `cargo test --locked -p rtdb-database a_delete_never_replaces_a_masked_predecessor_with_an_earlier_row` checks the writer receipt, its before-image coverage, and scoped and unrestricted publication.
 - Qualify the live and retained SQL and typed feed paths, including placed keyed pages, at the end-to-end checkpoint.
+
+### Revision R A1 post-review catalog boundary
+
+- Written and unrun: `cargo test --locked -p rtdb-fold-persisted placed_references_without_authenticated_admission_are_refused` covers direct publication and a digest-authenticated installation with a placed section and a base checkpoint.
+- Updated and unrun: `cargo test --locked -p rtdb-writer a_shard_names_its_placed_tables_level_0_files_by_its_places_and_one_shard_names_none` exercises the installed test codec.
+- Owner qualification also owes prepared Home replay with an empty listing, signed history floors and placed collection, and maintenance pruning for local and owner catalogs.

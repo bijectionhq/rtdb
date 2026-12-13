@@ -1049,7 +1049,7 @@ impl Reclamation<'_> {
         Ok((deleted.len(), left))
     }
 
-    /// Whether the newest root lists a shard root or admits the placed runtime.
+    /// Whether the newest root admits the placed runtime.
     /// The admission remains after merging back to Home (SHARD-v2 §2).
     /// An ended database is judged by its final record alone.
     async fn is_sharded(&self, db: Uuid) -> Result<bool> {
@@ -1059,8 +1059,7 @@ impl Reclamation<'_> {
         }
         let Some(root) = rtdb_fold_persisted::durable_roots::newest_root(store, db).await? else { return Ok(false) };
         let catalog = self.collection_catalog(db, &root).await?;
-        let placed = self.storage.open_head(&catalog)?.is_some_and(|meta| meta.placed());
-        Ok(catalog.listed_roots().len() != 0 || placed)
+        Ok(catalog.requires_catalog_extension())
     }
 
     /// The roots of `db`'s retirement `records` whose `RootPublish` landed: those its root register records as

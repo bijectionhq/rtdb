@@ -78,7 +78,8 @@
       "require": {
         "checkpoint opening selects the installed placed interpreter from admitted schema families only": "let Some\\(snapshots\\) = self\\.head_sections\\(\\)\\? else \\{ return Ok\\(None\\) \\};[\\s\\S]*?let admitted = IndexHead::checkpoint_admissions\\(&snapshots, inventory\\)\\?;\\s*let extension = if crate::catalog::placed\\(admitted\\.schemas\\(\\)\\) \\{ extension \\} else \\{ &crate::BaseHead \\};\\s*let mut head = extension\\.open\\(&snapshots, inventory, frontier\\)\\?;",
         "the authenticated admission selects the catalog reference interpreter": "let \\(top, mut weight\\) = self\\.read_top\\(root\\)\\.await\\?;[\\s\\S]*?let sections = head_sections\\(&head, &schema_page\\)\\?;[\\s\\S]*?crate::catalog::placed\\(admission\\.schemas\\(\\)\\)[\\s\\S]*?open_catalog_refs\\(self\\.codec, scope, top\\.extension_refs\\.as_deref\\(\\), placed_admission\\)\\?;",
-        "the required section and admission must agree before the placed codec opens it": "\\(false, None\\) => Ok\\(CatalogRefs::default\\(\\)\\),\\s*\\(true, None\\) => Err\\(retired_layout\\(\\)\\),\\s*\\(false, Some\\(_\\)\\) => Err\\(corrupt\\([^\\n]*\\),\\s*\\(true, Some\\(bytes\\)\\) => codec\\.catalog_extension\\(\\)\\.ok_or_else\\(required_extension\\)\\?\\.open\\(scope, bytes\\)"
+        "the required section and admission must agree before the placed codec opens it": "\\(false, None\\) => Ok\\(CatalogRefs::default\\(\\)\\),\\s*\\(true, None\\) => Err\\(retired_layout\\(\\)\\),\\s*\\(false, Some\\(_\\)\\) => Err\\(crate::catalog::extension::missing_admission\\(\\)\\),\\s*\\(true, Some\\(bytes\\)\\) => codec\\.catalog_extension\\(\\)\\.ok_or_else\\(required_extension\\)\\?\\.open\\(scope, bytes\\)",
+        "an unadmitted image cannot publish placed references": "else if refs\\.is_empty\\(\\) \\{\\s*None\\s*\\} else \\{\\s*return Err\\(crate::catalog::extension::missing_admission\\(\\)\\);"
       }
     },
     {
@@ -147,6 +148,14 @@
       ],
       "require": {
         "the aligned map is home's stream at ordinal 0, and aligned_at takes the version's offset from its position": "pub\\s+fn\\s+aligned\\(offset:\\s*i64\\)\\s*->\\s*Self\\s*\\{\\s*Self\\s*\\{\\s*stream:\\s*FrameStream::Home,\\s*offset,\\s*ordinal:\\s*0\\s*\\}\\s*\\}[\\s\\S]*?pub\\s+fn\\s+aligned_at\\(at:\\s*Lsn,\\s*version:\\s*Version\\)\\s*->\\s*Result<Self>\\s*\\{\\s*let\\s+offset\\s*=\\s*version\\.0\\.checked_sub\\(at\\.0\\)\\.and_then\\(\\|offset\\|\\s*i64::try_from\\(offset\\)\\.ok\\(\\)\\);\\s*offset\\.map\\(Self::aligned\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/extension.rs"
+      ],
+      "require": {
+        "unadmitted placed catalog references return the typed format refusal": "fn missing_admission\\(\\) -> Anomaly \\{\\s*Anomaly::from_code\\(crate::errors::FORMAT_UNSUPPORTED,"
       }
     }
   ]

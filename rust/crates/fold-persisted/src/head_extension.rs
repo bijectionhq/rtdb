@@ -63,7 +63,7 @@ pub trait HeadExtension: std::any::Any + Send + Sync {
 
     /// Current epochs for every owner that must prove collection. A missing epoch blocks certification.
     fn collection_epochs(&self, _head: &DbHead, catalog: &BoundedCatalog) -> Option<Vec<(ShardId, u64)>> {
-        (catalog.listed_roots().len() == 0).then(Vec::new)
+        (!catalog.requires_catalog_extension()).then(Vec::new)
     }
 
     fn register_schemas(&self, inventory: &mut SchemaInventory) -> Result<()>;

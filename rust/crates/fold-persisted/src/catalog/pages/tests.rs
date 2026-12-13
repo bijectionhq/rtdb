@@ -906,6 +906,34 @@ async fn placed_catalog_format_binds_admission_and_both_publication_coordinates(
     assert_eq!(refusal.code, crate::errors::FORMAT_UNSUPPORTED);
 }
 
+#[tokio::test]
+async fn placed_references_without_authenticated_admission_are_refused() {
+    use crate::{BaseHead, history::test_head::TestRoutingCodec};
+
+    let store = rtdb_unit_store::memory::writer();
+    let names = rtdb_keys::memory::object_name_key();
+    let cache = PageCache::new(MemoryBudget::new(1 << 20));
+    let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), names.clone(), Arc::clone(&cache));
+    let base = empty.with_head_image_with(&DbHead::genesis([1; 16]), &BaseHead, &BaseHead.inventory().unwrap()).unwrap();
+    let places = vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x50, 0, 0, 0]) }];
+    let unadmitted = base.with_places(Some(places.clone())).unwrap();
+    assert_eq!(unadmitted.top_digest(Lsn(3)).unwrap_err().code, crate::errors::FORMAT_UNSUPPORTED);
+
+    let placed = placed_checkpoint(&empty).with_places(Some(places)).unwrap();
+    let placed_delta = placed.write_delta(&empty, Lsn(3)).unwrap();
+    let placed_top = decode_top(&placed_delta.pages.last().unwrap().1).unwrap();
+    let base_delta = base.write_delta(&empty, Lsn(3)).unwrap();
+    let mut base_top = decode_top(&base_delta.pages.last().unwrap().1).unwrap();
+    for (key, bytes) in base_delta.objects().unwrap() { put_unit(&store, &key, bytes).await; }
+    base_top.format = PAGE_FORMAT_EXTENSION;
+    base_top.extension_refs = placed_top.extension_refs;
+    let bytes = encode_top(&base_top).unwrap();
+    let root = ObjectRef { name: root_name(database_id(), Lsn(3)), digest: sha256(&bytes) };
+    put_unit(&store, &root_key(&root, &names).unwrap(), bytes).await;
+    let refusal = BoundedCatalog::install(root, store, names, cache, &TestRoutingCodec).await.unwrap_err();
+    assert_eq!(refusal.code, crate::errors::FORMAT_UNSUPPORTED);
+}
+
 #[test]
 fn legacy_placed_tails_are_refused_with_the_typed_format_anomaly() {
     let empty = BoundedCatalog::empty(database_id(), registry(), rtdb_unit_store::memory::writer(),

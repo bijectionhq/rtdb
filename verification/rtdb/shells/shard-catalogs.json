@@ -67,7 +67,8 @@
         "rust/crates/fold-persisted/src/catalog/pages.rs"
       ],
       "require": {
-        "a publication partition is the common prefix of the captured catalog ranges": "pub fn publication_partition\\(&self\\) -> Vec<u8> \\{\\s*self\\.root\\.places\\.as_deref\\(\\)\\.map\\(rtdb_format::log_record::shard::places_part\\)\\.unwrap_or_default\\(\\)"
+        "the catalog delegates publication projection to its installed codec": "pub fn publication_partition\\(&self\\) -> Vec<u8> \\{\\s*self\\.store\\.codec\\.catalog_extension\\(\\)\\.map_or_else\\(Vec::new, \\|codec\\| codec\\.publication_partition\\(self\\)\\)",
+        "the catalog delegates local pruning to its installed codec": "pub fn allows_local_pruning\\(&self\\) -> bool \\{\\s*self\\.store\\.codec\\.catalog_extension\\(\\)\\.is_none_or\\(\\|codec\\| codec\\.allows_local_pruning\\(self\\)\\)"
       }
     },
     {
@@ -84,6 +85,23 @@
       ],
       "require": {
         "the root-of-roots read installs the published page's shard roots and nothing else": "let published = ObjectRef \\{ name: root_name\\(head\\.catalog\\(\\)\\.database_id\\(\\), publish\\.through\\), digest: publish\\.root \\};\\s*let listed = head\\.catalog\\(\\)\\.install_listed\\(published\\)\\.await\\?;\\s*if listed\\.shard_roots\\(\\) != head\\.catalog\\(\\)\\.shard_roots\\(\\) \\{\\s*let catalog = head\\.catalog\\(\\)\\.with_shard_roots\\(listed\\.shard_roots\\(\\)\\.to_vec\\(\\)\\)\\?;\\s*let head = head\\.clone\\(\\)\\.with_catalog\\(Arc::new\\(catalog\\)\\);\\s*prefix\\.transactions\\.rebase\\(head\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/head_extension/catalog_refs.rs"
+      ],
+      "require": {
+        "a publication partition is the common prefix of the captured catalog ranges": "catalog\\.places\\(\\)\\.map\\(rtdb_format::log_record::shard::places_part\\)\\.unwrap_or_default\\(\\)",
+        "an owner catalog or a root listing cannot prune history locally": "fn allows_local_pruning\\([^\\n]*\\) -> bool \\{\\s*catalog\\.shard_roots\\(\\)\\.is_empty\\(\\) && catalog\\.places\\(\\)\\.is_none\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/maintenance/src/job.rs"
+      ],
+      "require": {
+        "maintenance uses the checked local pruning projection before applying the horizon": "let pruning = meta\\.as_ref\\(\\)\\.and_then\\(DbHead::raised_floor\\)\\s*\\.filter\\(\\|_\\| catalog\\.allows_local_pruning\\(\\)\\)\\s*\\.filter\\(\\|floor\\| horizon\\.is_some_and\\(\\|horizon\\| floor\\.time <= horizon\\)\\)"
       }
     }
   ]

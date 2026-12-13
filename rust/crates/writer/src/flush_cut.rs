@@ -674,7 +674,10 @@ mod tests {
         assert!(one.publication_partition().is_empty());
         assert!(parts(&records, &one).values().all(Vec::is_empty), "a catalog owning every place names no partition");
 
-        let shard = one.with_places(Some(vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x50, 0, 0, 0]) }])).unwrap();
+        use rtdb_fold_persisted::{HeadExtension, history::test_head::{TestRoutingCodec, admit_for_routing}};
+        let placed_meta = admit_for_routing(&head.meta).unwrap();
+        let shard = one.with_head_image_with(&placed_meta, &TestRoutingCodec, &TestRoutingCodec.inventory().unwrap()).unwrap()
+            .with_places(Some(vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x50, 0, 0, 0]) }])).unwrap();
         assert_eq!(shard.publication_partition(), vec![1, 0]);
         let records = flush_cut(&frozen, Version(1), &shard, &stores, &memory, head.snapshot().stats_seed()).await.unwrap();
         let parts = parts(&records, &shard);

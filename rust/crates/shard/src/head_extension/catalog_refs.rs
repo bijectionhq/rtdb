@@ -190,6 +190,14 @@ impl Opening {
 }
 
 impl CatalogExtension for PlacedCatalog {
+    fn publication_partition(&self, catalog: &rtdb_fold_persisted::catalog::BoundedCatalog) -> Vec<u8> {
+        catalog.places().map(rtdb_format::log_record::shard::places_part).unwrap_or_default()
+    }
+
+    fn allows_local_pruning(&self, catalog: &rtdb_fold_persisted::catalog::BoundedCatalog) -> bool {
+        catalog.shard_roots().is_empty() && catalog.places().is_none()
+    }
+
     fn encode(&self, scope: CatalogScope, refs: &CatalogRefs) -> Result<Bytes> {
         let wire = Opening::from_refs(scope, refs);
         let mut bytes = vec![PLACED_REFS];

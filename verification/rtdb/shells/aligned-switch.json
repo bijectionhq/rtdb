@@ -87,7 +87,7 @@
         "rust/crates/shard/src/head_extension.rs"
       ],
       "require": {
-        "a root of roots or an own stream opens a home replay multiplexed": "fn reads_multiplexed_home\\(&self, head: &rtdb_fold_persisted::head::HeadState\\) -> bool \\{\\s*!head\\.catalog\\(\\)\\.shard_roots\\(\\)\\.is_empty\\(\\) \\|\\| head\\.meta\\.shard_placement\\(\\)\\.own_streams\\(\\)\\.next\\(\\)\\.is_some\\(\\)\\s*\\}"
+        "authenticated admission opens retained Home replay multiplexed": "fn reads_multiplexed_home\\(&self, head: &rtdb_fold_persisted::head::HeadState\\) -> bool \\{\\s*head\\.meta\\.placed\\(\\)\\s*\\}"
       }
     }
   ]

@@ -630,9 +630,8 @@ impl Committed {
         state.set_placed_replay(placed_replay);
         state.expected_fork_filter_digest = expected_fork_filter_digest;
         state.expected_composed_birth = expected_composed_birth;
-        // Home's log of a database of shards reads with its versions from its headers, whatever shard count the node is
-        // configured with: its root lists the other shards' roots, or it retains a record only shards write
-        // (SHARD-v1 §8). A log of one stream reads as it always did.
+        // The installed interpreter selects retained Home coordinates from authenticated admission.
+        // An older aligned root can also retain the frame that switched the log to those coordinates.
         if state.head_extension.reads_multiplexed_home(state.transactions.head()) {
             state.read_sharded();
         }
