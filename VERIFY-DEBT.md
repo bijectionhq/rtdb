@@ -13,6 +13,13 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
   Run `cargo test --locked -p rtdb-history --lib row_deadline::armings`, `cargo test --locked -p rtdb-typed --lib deadline_slot_preview_uses_the_selected_receipt_and_keeps_the_exact_event_guard`, and `cargo test --locked -p rtdb-embedded --lib embedded_deadline_preview_clears_the_old_lifetime_before_arming_the_recreated_row`.
   Run `cargo test --locked -p rtdb-embedded --lib memory_fired_deadlines_keep_their_id_until_acknowledged_and_rekey_on_restore`, `cargo test --locked -p rtdb-writer --lib a_mixed_deadline_minimum_settles_one_slot_and_replays_its_receipt`, and `cargo test --locked -p rtdb-writer --lib in_place_restore_rewinds_row_deadlines_and_rekeys_fired_above_cap`.
   Re-run the `version-time` deadline ordering mutation controls in `ShellTests.test_system_time_does_not_fall_with_versions_and_may_tie` and run `dev/lint-vocabulary.sh` in the final qualification pass.
+- pc-d2 administrative Move settlement.
+  Run `cargo test --locked -p rtdb-cell --lib a_pool_move_replays_its_receipt_to_finish_the_source_marker_without_resealing`, `cargo test --locked -p rtdb-cell --lib a_pending_move_loser_records_its_conflict_after_the_route_returns`, and `cargo test --locked -p rtdb-cell --lib a_keyless_move_requires_current_authority_for_an_at_target_reply`.
+  Run `cargo test --locked -p rtdb-cell --lib records::routes::tests` and `cargo test --locked -p rtdb-cell --lib a_move_between_pools_of_different_storage_domains_is_refused`.
+  The concurrent exact adoption and delayed act after a route round trip are written and unrun in `cargo test --locked -p rtdb-cell --lib a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_event` and `cargo test --locked -p rtdb-cell --lib a_pool_move_preserves_the_sources_suspension_for_the_destination`.
+  Also qualify `cargo test --locked -p rtdb-cell --test lifecycle a_pool_move_rehomes_the_same_parked_head` and `cargo test --locked -p rtdb-cell --test lifecycle a_parked_move_with_a_forged_certificate_is_refused_before_adoption`.
+  The route-stamp, destination adoption and guarded-source cleanup mutations are written and unrun.
+
 
 - pc-d11 rooted Stage journal retirement.
   Run `cargo test --locked -p rtdb-writer --lib staged_replacement_and_abandon_replay_at_their_exact_roots` and `cargo test --locked -p rtdb-writer --lib rooted_publication_assembles_parts_in_manifest_order_before_the_tail`.

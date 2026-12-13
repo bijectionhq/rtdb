@@ -50,12 +50,12 @@ mod terminal_principal_revocations;
 mod terminal_evidence_cutover;
 pub use names::{Departure, RouteClaim};
 pub use routes::{
-    ClosedRoutePool, ROUTE_JOURNAL_RETAINED, RouteChange, RouteChanges, RouteEntry, RouteEvent, RouteJournalBounds, RouteJournalPage, RoutePosition,
+    ClosedRoutePool, MoveAuthority, MoveGuard, ROUTE_JOURNAL_RETAINED, RouteChange, RouteChanges, RouteEntry, RouteEvent, RouteJournalBounds, RouteJournalPage, RoutePosition,
     RouteSlot, RouteSnapshot,
 };
 pub use routes::appender::{JournalReply, JournalRequest, RouteAppender};
 pub(crate) use routes::appender::RouteAppends;
-pub(crate) use routes::Relocation;
+pub(crate) use routes::{MoveAdmission, MovePhase, MoveReservation, NamedMove, Relocation};
 pub use suspension::{
     HeldSuspension, Resume, ResumeStep, ScopeRef, SuspendStep, Suspension, SuspensionRecord,
     WriterAdmission,
@@ -351,7 +351,7 @@ impl HistoryPolicy {
 }
 
 /// The route generation: which placement of a route a reader saw. It starts at 1 when the route is claimed and
-/// advances by one at every change of the route's pool, so a client's pool hint stamped with it is replaced only by a
+/// advances by one when a move publishes or abandons its selected source, so a client's pool hint is replaced only by a
 /// higher one and a lazy correction never regresses (round 28 G3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]

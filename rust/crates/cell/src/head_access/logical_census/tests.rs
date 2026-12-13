@@ -537,15 +537,23 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     let before_aggregate = before_aggregate.clone();
     let before_totals = assert_docs(before, &parked, 2);
 
+    use crate::records::{MoveAdmission, MoveAuthority, MoveReservation, Relocation, RouteGeneration};
     let records = registers.control_records();
-    records.create_named(&Cell::new("cell"), db, &crate::records::NamedRecord::new("orders")).await.unwrap();
+    let cell_name = Cell::new("cell");
+    let order = Relocation::Balance(Uuid::from_u128(45));
+    records.create_named(&cell_name, db, &crate::records::NamedRecord::new("orders")).await.unwrap();
     records.bind_name(&Cell::new("cell"), &from, "orders", db, crate::records::RouteClaim::Claim).await.unwrap();
-    assert!(matches!(source.move_out(db, to.clone()).await.unwrap(), LifecycleOutcome::Moved { to_pool, .. } if to_pool == to));
+    let MoveReservation::Selected(stamp) = records.reserve_route_move(
+        &cell_name, &from, &to, db, RouteGeneration::FIRST, &order, MoveAdmission::Order { name: None },
+    ).await.unwrap() else { panic!("expected a selected move") };
+    let authority = MoveAuthority::Route(stamp);
+    assert!(matches!(source.move_out(db, to.clone(), &authority).await.unwrap(), LifecycleOutcome::Moved { to_pool, .. } if to_pool == to));
     let in_flight = access.logical_census(from.as_str(), db.0, parked.version.0, Some(&inventory)).await.unwrap_err();
     assert_eq!(in_flight.code, crate::errors::MOVE_IN_FLIGHT, "the route does not name the destination yet");
 
-    assert!(matches!(destination.adopt(db, Some(&DatabaseName::parse("orders").unwrap()), from.clone()).await.unwrap(), LifecycleOutcome::Moved { .. }));
-    let route = records.move_route(&Cell::new("cell"), "orders", &from, &to, db).await.unwrap();
+    assert!(matches!(destination.adopt(db, Some(&DatabaseName::parse("orders").unwrap()), from.clone(), &authority).await.unwrap(), LifecycleOutcome::Moved { .. }));
+    assert_eq!(records.publish_route_move(&cell_name, &from, db, &order).await.unwrap(), Some(stamp));
+    let route = records.read_route(&cell_name, db).await.unwrap().unwrap().value;
     let moved = access.logical_census(from.as_str(), db.0, parked.version.0, Some(&inventory)).await.unwrap_err();
     assert_eq!(moved.code.name, rtdb_value::error::MOVED);
     assert_eq!(moved.moved_to(), Some((to.as_str(), route.generation.0)), "the stale pool names the route's pool and generation");
@@ -584,8 +592,13 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
             fence_head_version: empty_parked.version.0, frame_digest: None, sealed: None,
         }).unwrap();
     registers.control_records().put_suspension(&Cell::new("cell"), empty_db, None, &empty_suspended).await.unwrap();
-    assert!(matches!(source.move_out(empty_db, to.clone()).await.unwrap(), LifecycleOutcome::Moved { to_pool, .. } if to_pool == to));
-    assert!(matches!(destination.adopt(empty_db, Some(&DatabaseName::parse("empty").unwrap()), from.clone()).await.unwrap(), LifecycleOutcome::Moved { .. }));
+    records.publish_unnamed_route(&cell_name, &from, empty_db).await.unwrap();
+    let MoveReservation::Selected(stamp) = records.reserve_route_move(
+        &cell_name, &from, &to, empty_db, RouteGeneration::FIRST, &order, MoveAdmission::Order { name: None },
+    ).await.unwrap() else { panic!("expected a selected move") };
+    let authority = MoveAuthority::Route(stamp);
+    assert!(matches!(source.move_out(empty_db, to.clone(), &authority).await.unwrap(), LifecycleOutcome::Moved { to_pool, .. } if to_pool == to));
+    assert!(matches!(destination.adopt(empty_db, Some(&DatabaseName::parse("empty").unwrap()), from.clone(), &authority).await.unwrap(), LifecycleOutcome::Moved { .. }));
     let empty_adopted = empty_to_db.head().await.unwrap();
     assert!(matches!(
         ColdImage::of_cold_head(&empty_adopted.value).unwrap().decode().unwrap(),

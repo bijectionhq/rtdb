@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
 use super::*;
-use crate::records::{MemberRecord, Relocation, RouteGeneration, RouteRecord};
+use crate::records::{MemberRecord, MoveAuthority, Relocation, RouteGeneration, RouteRecord};
 
 use pressure::{JournalWindow, PoolPressure};
 
@@ -235,16 +235,20 @@ impl ControlPlane {
         let records = self.desk.records();
         let cell = self.desk.cell();
         let owner = Relocation::Balance(work.order);
-        let generation = match records.reserve_route_move(cell, &work.from, &work.to, work.db, work.generation, &owner).await {
-            Ok(generation) => generation,
-            Err(error) if (error.code == crate::errors::POOL_CLOSED || error.code == crate::errors::MOVE_CONFLICT)
+        use crate::records::{MoveAdmission, MoveReservation};
+        let source = match records.reserve_route_move(
+            cell, &work.from, &work.to, work.db, work.generation, &owner, MoveAdmission::Order { name: None },
+        ).await {
+            Ok(MoveReservation::Selected(source)) => source,
+            Ok(MoveReservation::Lost) => return Ok(false),
+            Err(error) if error.code == crate::errors::POOL_CLOSED
                 && !records.holds_move_reservation(cell, work.db, &owner).await? =>
             {
                 return Ok(false);
             }
             Err(error) => return Err(error),
         };
-        match self.desk.execute_admitted_pool_move(&work.from, work.name.clone(), work.db, work.to.clone(), generation).await {
+        match self.desk.execute_admitted_pool_move(&work.from, work.name.clone(), work.db, work.to.clone(), MoveAuthority::Route(source)).await {
             Ok(LifecycleOutcome::PoolMoved { .. }) => Ok(true),
             Err(_) if self.desk.move_source_ended_without_moving(&work.from, work.db).await? => {
                 records.abort_balance_move(cell, work.db, &work.from, work.order).await?;

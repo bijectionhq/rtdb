@@ -597,7 +597,7 @@ async fn a_pool_move_replays_its_receipt_to_finish_the_source_marker_without_res
                     }
                     Ok(LifecycleOutcome::Moved { database: db, to_pool: pool.clone(), end_position: 10 })
                 }
-                LifecycleAct::MarkMoved { name, db, to_pool } => {
+                LifecycleAct::MarkMoved { name, db, to_pool, authority } => {
                     let route = self.1.read_route(&Cell::new("c1"), db).await?.unwrap();
                     assert_eq!(route.value.pool, to_pool, "the source's name says Moved only once the route moved");
                     let mark_attempts = self.0.lock().iter()
@@ -606,7 +606,11 @@ async fn a_pool_move_replays_its_receipt_to_finish_the_source_marker_without_res
                         return Err(Anomaly::from_code(UNAVAILABLE, "Control stopped before marking the source"));
                     }
                     if let Some(name) = name {
-                        self.1.mark_name_moved(pool, name.as_str(), db, &to_pool).await?;
+                        let guard = crate::records::MoveGuard {
+                            records: &self.1, cell: &Cell::new("c1"), database: db, from: pool, to: &to_pool,
+                            authority: &authority, phase: crate::records::MovePhase::MarkSource,
+                        };
+                        self.1.mark_name_moved(name.as_str(), &guard).await?;
                     }
                     Ok(LifecycleOutcome::Moved { database: db, to_pool, end_position: 10 })
                 }
@@ -621,6 +625,9 @@ async fn a_pool_move_replays_its_receipt_to_finish_the_source_marker_without_res
     let desk = LifecycleDesk::new(Cell::new("c1"), records.clone(), policy, 30_000, Arc::new(AllowAll), dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
     let db = Db(Uuid::from_u128(5));
     records.bind_name(&Cell::new("c1"), &Pool::new("p1"), "orders", db, crate::records::RouteClaim::Claim).await.unwrap();
+    for pool in [Pool::new("p1"), Pool::new("p2")] {
+        records.bind_pool_domain(&pool, &rtdb_store::register::Domain::new("one")).await.unwrap();
+    }
     let request = LifecycleRequest::MovePool {
         name: Some(DatabaseName::parse("orders").unwrap()),
         from_pool: Pool::new("p1"),
@@ -631,12 +638,17 @@ async fn a_pool_move_replays_its_receipt_to_finish_the_source_marker_without_res
     let key = ReceiptKey { issued_at_millis: 3_000, principal: "op".into(), key: "move-1".into() };
     let caller = CallerScope::Control { principal: "op".into() };
     assert_eq!(desk.admit(&caller, &key, 3_000, request.clone()).await.unwrap_err().code, UNAVAILABLE);
-    let outcome = desk.admit(&caller, &key, 3_001, request.clone()).await.unwrap();
-    assert_eq!(desk.admit(&caller, &key, 3_002, request).await.unwrap(), outcome);
-
-    assert_eq!(outcome, LifecycleOutcome::PoolMoved {
-        database: db, to_pool: Pool::new("p2"), end_position: 10, route_generation: crate::records::RouteGeneration(2),
-    }, "the move's receipt stamps the route generation that names the destination");
+    let pool = Pool::new("p1");
+    let stored = records.receipts().read(&records.receipt_key(&pool, &key).unwrap()).await.unwrap().unwrap().value;
+    assert_eq!(stored.outcome, Some(LifecycleOutcome::PoolMoved {
+        database: db, to_pool: Pool::new("p2"), end_position: 10, route_generation: RouteGeneration(2),
+    }));
+    records.advance_receipt_watermark(&pool, key.issued_at_millis).await.unwrap();
+    let name = DatabaseName::parse("orders").unwrap();
+    let err = desk.move_named(&caller, name.clone(), Pool::new("p2"), 3_001).await.unwrap_err();
+    assert_eq!(err.code, crate::errors::RECEIPT_EXPIRED);
+    assert_eq!(desk.admit(&caller, &key, 3_002, request).await.unwrap_err().code, crate::errors::RECEIPT_EXPIRED);
+    assert_eq!(desk.move_named(&caller, name, Pool::new("p2"), 3_003).await.unwrap(), (Pool::new("p2"), RouteGeneration(2)));
     let sent = dispatcher.0.lock().clone();
     assert_eq!(sent.len(), 4);
     assert_eq!(sent[0].0, Pool::new("p1"));
@@ -651,6 +663,64 @@ async fn a_pool_move_replays_its_receipt_to_finish_the_source_marker_without_res
         records.name(&Pool::new("p1"), "orders").await.unwrap().unwrap().value,
         crate::records::NameRecord::Moved { db, pool: Pool::new("p2") }
     );
+}
+
+#[tokio::test]
+async fn a_pending_move_loser_records_its_conflict_after_the_route_returns() {
+    use crate::records::{MoveAdmission, MoveReservation, RouteClaim};
+
+    let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
+    let cell = Cell::new("c1");
+    let (source, winner, other) = (Pool::new("p1"), Pool::new("p2"), Pool::new("p3"));
+    let db = Db(Uuid::from_u128(12));
+    let name = DatabaseName::parse("orders").unwrap();
+    records.bind_name(&cell, &source, name.as_str(), db, RouteClaim::Claim).await.unwrap();
+    records.bind_name(&cell, &winner, name.as_str(), db, RouteClaim::Keep).await.unwrap();
+
+    let caller = CallerScope::Control { principal: "op".into() };
+    let retry = ReceiptKey { issued_at_millis: 3_000, principal: "op".into(), key: "loser".into() };
+    let request = LifecycleRequest::MovePool {
+        name: Some(name.clone()), from_pool: source.clone(), to_pool: other, db,
+        route_generation: RouteGeneration::FIRST,
+    };
+    records.begin_receipt(&source, &retry, &ReceiptRecord {
+        request_fingerprint: request.fingerprint().unwrap(), planned: Some(db),
+        outcome: None, issued_at_millis: retry.issued_at_millis,
+    }).await.unwrap().unwrap();
+    let winning_intent = Relocation::Balance(Uuid::from_u128(13));
+    assert_eq!(records.reserve_route_move(
+        &cell, &source, &winner, db, RouteGeneration::FIRST, &winning_intent, MoveAdmission::Order { name: None },
+    ).await.unwrap(), MoveReservation::Selected(records.read_route(&cell, db).await.unwrap().unwrap().value.stamp()));
+    assert_eq!(records.reserve_route_move(
+        &cell, &source, &Pool::new("p3"), db, RouteGeneration::FIRST,
+        &Relocation::Lifecycle(retry.clone()), MoveAdmission::Order { name: Some(name.as_str()) },
+    ).await.unwrap(), MoveReservation::Lost);
+    assert!(records.publish_route_move(&cell, &source, db, &winning_intent).await.unwrap().is_some());
+    records.release_route_move(&cell, &source, db, &winning_intent).await.unwrap();
+    records.move_route(&cell, name.as_str(), &winner, &source, db).await.unwrap();
+
+    let dispatcher = Arc::new(CountingDispatcher(AtomicUsize::new(0)));
+    let desk = LifecycleDesk::new(cell, records.clone(), HistoryPolicy::default(), 30_000, Arc::new(AllowAll),
+        dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
+    let loss = desk.admit(&caller, &retry, 3_001, request.clone()).await.unwrap();
+    assert!(matches!(&loss, LifecycleOutcome::Refused { code, .. } if code == crate::errors::MOVE_CONFLICT.name));
+    let stored = records.receipts().read(&records.receipt_key(&source, &retry).unwrap()).await.unwrap().unwrap().value;
+    assert_eq!(stored.outcome.as_ref(), Some(&loss));
+    assert_eq!(desk.admit(&caller, &retry, 3_002, request).await.unwrap(), loss);
+    assert_eq!(dispatcher.0.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn a_keyless_move_requires_current_authority_for_an_at_target_reply() {
+    let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
+    let cell = Cell::new("c1");
+    let pool = Pool::new("p1");
+    let name = DatabaseName::parse("orders").unwrap();
+    records.bind_name(&cell, &pool, name.as_str(), Db(Uuid::from_u128(14)), crate::records::RouteClaim::Claim).await.unwrap();
+    let desk = LifecycleDesk::new(cell, records, HistoryPolicy::default(), 30_000, Arc::new(DenyAll),
+        Arc::new(CountingDispatcher(AtomicUsize::new(0))), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
+    let caller = CallerScope::Control { principal: "op".into() };
+    assert_eq!(desk.move_named(&caller, name, pool, 3_000).await.unwrap_err().code, crate::errors::ACCESS_DENIED);
 }
 
 #[test]

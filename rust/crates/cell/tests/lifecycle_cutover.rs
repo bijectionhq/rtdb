@@ -278,7 +278,7 @@ impl HeadAuthority for FakeHeads {
     }
     async fn await_quiet(&self, _db: Db) -> Result<()> { Ok(()) }
     async fn moved_standing(&self, _db: Db, _from_pool: &Pool) -> Result<(u64, u64, Standing)> { Ok((0, 0, Standing::default())) }
-    async fn retire_moved_dues(&self, _db: Db, _to_pool: &Pool) -> Result<()> { Ok(()) }
+    async fn retire_moved_dues(&self, _: &rtdb_cell::records::MoveGuard<'_>) -> Result<()> { Ok(()) }
     async fn run_hygiene(&self, _db: Db) -> Result<()> { Ok(()) }
     async fn roll(&self, _db: Db, _reopening: rtdb_cell::lifecycle::seats::Reopening) -> Result<Rolled> { Ok(Rolled::Kept) }
     async fn release(&self, _db: Db) {}

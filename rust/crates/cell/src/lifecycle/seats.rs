@@ -55,7 +55,7 @@ use crate::due::{Disposition, DueReporter, DueSet, EndDisposition, ReportPositio
 use crate::due_queue::{DueKind, DueMarker};
 use crate::fresh::FreshProbes;
 use crate::records::{
-    ControlRecords, ForkDiscardTarget, ParkedSeal, RestoreReceipt, RestoredCut, ScopeRef, ServingScope,
+    ControlRecords, ForkDiscardTarget, MoveAuthority, MoveGuard, MovePhase, ParkedSeal, RestoreReceipt, RestoredCut, ScopeRef, ServingScope,
 };
 use crate::registers::Registers;
 use crate::residency::{Opened, Residency, Seated, TenancyState};
@@ -885,7 +885,9 @@ impl Seats {
     // Pool move, destination side
 
     /// Pulls a parked source head after staging the destination's due and owner records.
-    pub async fn adopt(&self, db: Db, expected_version: u64, from: &Pool, pools: Arc<dyn crate::PoolLogs>) -> Result<SealOutcome> {
+    pub async fn adopt(
+        &self, db: Db, expected_version: u64, from: &Pool, authority: &MoveAuthority, pools: Arc<dyn crate::PoolLogs>,
+    ) -> Result<SealOutcome> {
         let from_log = pools.of(from).await?.database(db.0);
         let log = self.log(db);
         if !from_log.db.same_database(&log.db) || from_log.db.pool == log.db.pool {
@@ -893,7 +895,17 @@ impl Seats {
         }
         let old = from_log.observe_head().await.map_err(log_error)?;
         rtdb_log::checked_head(&from_log, &old.head.value)?;
+        let records = self.registers.control_records();
+        let guard = MoveGuard {
+            records: &records, cell: &self.cell, database: db, from, to: &self.pool,
+            authority, phase: MovePhase::Adopt,
+        };
+        guard.check().await?;
+        let adopted_version = expected_version.checked_add(1).ok_or_else(|| log_error(Refusal::Corrupted))?;
         if old.head.pool == log.db.pool {
+            if old.last_seal.0 != adopted_version {
+                return Err(head_moved(db, "the destination does not hold this move's seal"));
+            }
             return Ok(SealOutcome::Sealed {
                 version: old.head.version.0,
                 lsn: old.head.value.recorded().0,
@@ -929,22 +941,26 @@ impl Seats {
         }
         let timers = self.registers.timers();
         for member in &members {
-            timers.stage_database_move(from, &self.pool, *member).await?;
+            timers.stage_database_move(&guard, *member).await?;
         }
-        crate::due_runner::row_deadlines::stage_move(&self.registers, from, &self.pool, db, roots, self.node.as_str()).await?;
+        crate::due_runner::row_deadlines::stage_move(&self.registers, &guard, roots, self.node.as_str()).await?;
         for member in members {
-            self.registers.fired_dues().stage_database_move(from, &self.pool, member).await?;
+            self.registers.fired_dues().stage_database_move(&guard, member).await?;
         }
-        match log.seal(old.head.version, Next::Move { to: log.db.pool.clone() }).await {
-            Ok(_) => {}
-            Err(error @ (WriteError::Unknown(_) | WriteError::Definite(Refusal::HeadMoved { .. }))) => {
-                if log.head().await.map_err(log_error)?.pool != log.db.pool {
-                    return Err(write_error(error));
-                }
-            }
-            Err(error) => return Err(write_error(error)),
+        guard.check().await?;
+        if let Err(error) = log.seal(old.head.version, Next::Move { to: log.db.pool.clone() }).await
+            && !matches!(&error, WriteError::Unknown(_) | WriteError::Definite(Refusal::HeadMoved { .. }))
+        {
+            return Err(write_error(error));
         }
-        self.committed(db).await
+        let adopted = log.observe_head().await.map_err(log_error)?;
+        guard.check().await?;
+        if adopted.head.pool != log.db.pool || adopted.last_seal.0 != adopted_version {
+            return Err(head_moved(db, "this move's destination seal could not be opened"));
+        }
+        Ok(SealOutcome::Sealed {
+            version: adopted.head.version.0, lsn: adopted.head.value.recorded().0, writer_epoch: adopted.writer_epoch,
+        })
     }
 
     /// Reads move membership from the checkpoint that fences source writes.
@@ -1012,7 +1028,8 @@ impl Seats {
 
 
     /// Called in the source pool after the route has published the destination.
-    pub(super) async fn retire_moved_dues(&self, db: Db, destination: &PoolLog) -> Result<()> {
+    pub(super) async fn retire_moved_dues(&self, guard: &MoveGuard<'_>, destination: &PoolLog) -> Result<()> {
+        let db = guard.database;
         let log = self.log(db);
         let destination = destination.database(db.0);
         let adopted = destination.head().await.map_err(log_error)?;
@@ -1020,8 +1037,8 @@ impl Seats {
             return Err(log_error(Refusal::Busy));
         }
         for member in self.move_due_members(&destination, &adopted).await? {
-            self.registers.timers().retire_database_move(&self.pool, member).await?;
-            self.registers.fired_dues().forget_database(&self.pool, member).await?;
+            self.registers.timers().retire_database_move(guard, member).await?;
+            self.registers.fired_dues().retire_database_move(guard, member).await?;
         }
         Ok(())
     }

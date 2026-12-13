@@ -55,9 +55,20 @@ impl ControlRecords {
                 (RouteStep::Replace { database }, RouteState::Routed(placed)) => {
                     (placed.route.pool.clone(), RouteWrite::Replace { database })
                 }
-                (RouteStep::Reserve { to, relocation }, RouteState::Routed(placed)) if to != placed.route.pool => {
+                (RouteStep::Reserve { to, relocation, name }, RouteState::Routed(placed)) if to != placed.route.pool => {
+                    if placed.route.generation.next() == placed.route.generation {
+                        return Err(unavailable("Route generations exhausted"));
+                    }
+                    if let Some(name) = name {
+                        if self.name_birth_generation(cell, &name, database).await?.is_none()
+                            || self.name(&placed.route.pool, &name).await?.and_then(|bound| bound.value.serving()) != Some(database)
+                        {
+                            return Err(Anomaly::from_code(crate::errors::MOVE_UNBOUND, format!("{name} no longer binds {database} in the source pool")));
+                        }
+                    }
                     self.require_open_route_pool(cell, &to).await?;
                     if let Relocation::Lifecycle(retry) = &relocation {
+                        self.require_same_move_domain(&placed.route.pool, &to).await?;
                         let key = self.receipt_key(&placed.route.pool, retry)?;
                         if self.receipts().read(&key).await?.is_some_and(|receipt| receipt.value.outcome.is_some()) {
                             return Err(conflict(database));
@@ -206,10 +217,14 @@ impl RouteIntent {
                  })
             }
             (RouteWrite::Cancel, RouteState::Moving { source, to, admission: Admission::SourceReserved, .. }) => {
-                (RouteChange::MoveCancelled { from: source.route.pool.clone(), to: to.clone() }, RouteState::Routed(source.clone()))
+                return Ok(Self::retain_move_source(database, source, RouteChange::MoveCancelled {
+                    from: source.route.pool.clone(), to: to.clone(),
+                }));
             }
             (RouteWrite::AbortAdmitted, RouteState::Moving { source, to, admission: Admission::DestinationAdmitted { .. }, .. }) => {
-                (RouteChange::MoveAborted { from: source.route.pool.clone(), to: to.clone() }, RouteState::Routed(source.clone()))
+                return Ok(Self::retain_move_source(database, source, RouteChange::MoveAborted {
+                    from: source.route.pool.clone(), to: to.clone(),
+                }));
             }
             (RouteWrite::Finish, RouteState::Moving { source, to, relocation, admission: Admission::DestinationAdmitted { reference } }) => {
                 let from = source.route.pool.clone();
@@ -236,4 +251,13 @@ impl RouteIntent {
         let route = route.ok_or_else(|| unavailable("Route intent names no database"))?;
         Ok((RouteEvent::Route { database, generation: route.generation, change }, state))
     }
+
+    fn retain_move_source(
+        database: Db, source: &PlacedRoute, change: RouteChange,
+    ) -> (RouteEvent, RouteState) {
+        let generation = source.route.generation.next();
+        let route = RouteRecord { generation, ..source.route.clone() };
+        (RouteEvent::Route { database, generation, change }, RouteState::Routed(PlacedRoute { route, admitted: source.admitted }))
+    }
+
 }

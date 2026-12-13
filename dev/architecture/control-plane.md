@@ -10,6 +10,9 @@ The in-process founder raise first checks the Control caller and ownership of th
 The founder register binds receipts to the commissioning pool's watermark and keeps that scope across later routing changes.
 One tagged replacement stores the signed authority and the exact keyed outcome, so a retry after an ambiguous acknowledgement can reopen its original revision after later raises.
 A replacement may collect decisions at or below the confirmed watermark, which also refuses those keys at admission.
+The Move desk carries the selected source route stamp through peer preparation, destination adoption, and source marking.
+The acting pool verifies the selected phase after observing its keeper predecessor.
+The source marker removes only the invitation generations, fired entry tags, and name tag observed under that published move.
 `rtdb-cell` records each database's `DatabaseClass` (`Data` or `Ledger`) immutably in its create-only name-binding `NamedRecord`, from `CreateRequest.class`.
 A ledger database is never forked, restored, rewound or succeeded after a declared loss: the control process and the pool node both refuse those acts `LEDGER_CLASS`, answered `Refusal.ledger_class`.
 The control plane enforces the shared `MAX_FORK_FILTER_ENTRIES = 64` bound from `rtdb-value::fork_filter`.
@@ -300,13 +303,14 @@ A restart recognizes an exact existing binding without dispatching another creat
 Completion survives receipt expiry and register disposal, so a dropped database is never recreated by genesis.
 A name, id or declaration conflict fails startup with a typed refusal.
 
-Claimed starts a route at generation 1, Moved advances its generation, and Gone ends it.
+Claimed starts a route at generation 1.
+Publication, cancellation and abort consume the selected generation, and Gone ends the route.
 Dropped routes stay until disposal forgets them.
 Name reuse leaves the prior ID's route in the journal until disposal.
 Loss succession publishes Gone and then Claimed, with an admitted reference held across both decisions.
 A lifecycle pool move publishes MoveReserved in the source partition while reads still route to the source.
 It then publishes MoveAdmitted in the destination partition before dispatching the source seal.
-If the destination has closed, the source publishes MoveCancelled and a later operation can use the source route.
+If the destination has closed, the source publishes MoveCancelled and a later operation can use the new source generation.
 The source seal fences new writer work and stops the source runner from dispatching database dues.
 Pool adoption retains the source's checked cut time and frame digest from the same head observation.
 It checks the signed inherited version against the ancestry folded at that head and bounds the birth frame by the recorded LSN.
@@ -316,9 +320,12 @@ It stages the pending invitations under their original identities and deadlines,
 Pool-local admission, seat and cleanup invitations keep their original owners.
 An independent shard needs its source stream fenced and its destination stream adopted before the home move can publish.
 The destination runner holds the routed database's staged invitations until publication.
-After adoption, control records the outcome under the source pool's lifecycle retry key and publishes Moved in the destination.
+The desk reopens the existing move identity for an authorized keyless retry while the intent is selected.
+A keyed loser records a route conflict before replying and can recover that decision from a different selected intent or the superseded source generation.
+After adoption, the desk records the outcome under the source pool's lifecycle retry key and publishes Moved in the destination.
 It then retires the source copies, marks the source name moved, and releases the source reference.
 After a crash, the same retry helps any accepted journal entry and the saved outcome resumes unfinished publication or source cleanup.
+A selected move keeps its receipt through completion even when the public receipt cutoff has passed.
 
 `rtdb.cell.v1.Cell/RetirePool` is available on the hosted pool listener for any data pool in the cell.
 Both `RetireIfEmpty` and `BeginDrain` require a TLS-key-bound, cell-wide capability expressly granting `retire-pool`.

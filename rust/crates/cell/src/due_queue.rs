@@ -6,7 +6,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use parking_lot::Mutex;
 
 use crate::due_runner::LocalTimerNotices;
-use crate::records::ControlFamily;
+use crate::records::{ControlFamily, MoveGuard};
 
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -718,7 +718,14 @@ impl DueRegisters<'_> {
     }
 
     pub async fn arm_named(&self, marker: &DueMarker, armed_by: &str, name: Option<&str>) -> Result<()> {
-        self.arm_indexed(marker, MarkerBody { failures: 0, name: name.map(str::to_owned), segment: None, deadline: marker.at, armed_by: armed_by.into(), claim: None }, ArmSchedule::Keep).await
+        self.arm_indexed(marker, MarkerBody { failures: 0, name: name.map(str::to_owned), segment: None, deadline: marker.at, armed_by: armed_by.into(), claim: None }, ArmSchedule::Keep, None).await
+    }
+
+    pub(crate) async fn arm_at_move(&self, marker: &DueMarker, armed_by: &str, name: Option<&str>, guard: &MoveGuard<'_>) -> Result<()> {
+        let body = MarkerBody {
+            failures: 0, name: name.map(str::to_owned), segment: None, deadline: marker.at, armed_by: armed_by.into(), claim: None,
+        };
+        self.arm_indexed(marker, body, ArmSchedule::Keep, Some(guard)).await
     }
 
     /// Advances one scoped job by logical key. A live claim records a re-arm without transferring its ownership.
@@ -728,23 +735,28 @@ impl DueRegisters<'_> {
             failures: 0, name: Some(payload.to_owned()), segment: None,
             deadline: marker.at, armed_by: armed_by.into(), claim: None,
         };
-        self.arm_indexed(marker, body, ArmSchedule::Advance).await
+        self.arm_indexed(marker, body, ArmSchedule::Advance, None).await
     }
 
     pub async fn arm_segment(&self, marker: &DueMarker, armed_by: &str, subject: &SegmentSubject) -> Result<()> {
         if !marker.kind.is_segment() { return Err(invalid_key(&marker.key())); }
-        self.arm_indexed(marker, MarkerBody { failures: 0, name: None, segment: Some(subject.clone()), deadline: marker.at, armed_by: armed_by.into(), claim: None }, ArmSchedule::Keep).await
+        self.arm_indexed(marker, MarkerBody { failures: 0, name: None, segment: Some(subject.clone()), deadline: marker.at, armed_by: armed_by.into(), claim: None }, ArmSchedule::Keep, None).await
     }
 
     /// Arms `marker` in one CAS of its subject's index, unless the index already holds the item
     /// ([`Self::armed_occurrence`]): the item is then re-enqueued as it stands, and an arm that meets its claim marks the
     /// claim re-armed in that CAS. An ordinary report never changes the scheduled instant. A scope advance
     /// can replace an unclaimed invitation with an earlier one in the same index CAS.
-    async fn arm_indexed(&self, marker: &DueMarker, body: MarkerBody, schedule: ArmSchedule) -> Result<()> {
+    async fn arm_indexed(
+        &self, marker: &DueMarker, body: MarkerBody, schedule: ArmSchedule, guard: Option<&MoveGuard<'_>>,
+    ) -> Result<()> {
         let key = subject_key(&marker.pool, marker.subject())?;
         let item = marker.index_key();
         loop {
             let observed = read_env::<MarkerIndex>(self.store, &key, DUE_FORMAT).await?;
+            if let Some(guard) = guard {
+                guard.check().await?;
+            }
             if let Some(index) = &observed
                 && let Some((armed_item, armed)) = armed_occurrence(&index.value, marker, &item, &body)
             {
@@ -1280,18 +1292,19 @@ impl DueRegisters<'_> {
     }
 
     /// Stages the queue of a sealed database or shard database before its destination is published.
-    pub(crate) async fn stage_database_move(&self, from: &Pool, to: &Pool, db: Db) -> Result<()> {
-        self.move_invitations(from, db, MoveInvitations::StageIn(to)).await
+    pub(crate) async fn stage_database_move(&self, guard: &MoveGuard<'_>, db: Db) -> Result<()> {
+        self.move_invitations(guard, db, MoveInvitations::StageIn(guard.to)).await
     }
 
     /// Retires source invitations after the destination is authoritative.
-    pub(crate) async fn retire_database_move(&self, from: &Pool, db: Db) -> Result<()> {
-        self.move_invitations(from, db, MoveInvitations::RetireFromSource).await
+    pub(crate) async fn retire_database_move(&self, guard: &MoveGuard<'_>, db: Db) -> Result<()> {
+        self.move_invitations(guard, db, MoveInvitations::RetireFromSource).await
     }
 
-    async fn move_invitations(&self, from: &Pool, db: Db, operation: MoveInvitations<'_>) -> Result<()> {
+    async fn move_invitations(&self, guard: &MoveGuard<'_>, db: Db, operation: MoveInvitations<'_>) -> Result<()> {
+        let from = guard.from;
         let subject = db.to_string();
-        self.move_subject(from, db, &subject, &operation).await?;
+        self.move_subject(guard, db, &subject, &operation).await?;
         let root = ControlFamily::DueItemState.prefix(from.as_str(), &[])?.into_string();
         let prefix = format!("{root}{subject}-");
         let mut after = None;
@@ -1299,14 +1312,15 @@ impl DueRegisters<'_> {
             let keys = self.store.list(&prefix, after.as_deref(), REPAIR_PAGE).await?;
             for key in &keys {
                 let subject = key.strip_prefix(&root).ok_or_else(|| invalid_key(key))?;
-                self.move_subject(from, db, subject, &operation).await?;
+                self.move_subject(guard, db, subject, &operation).await?;
             }
             if keys.len() < REPAIR_PAGE { return Ok(()); }
             after = keys.into_iter().last();
         }
     }
 
-    async fn move_subject(&self, from: &Pool, db: Db, subject: &str, operation: &MoveInvitations<'_>) -> Result<()> {
+    async fn move_subject(&self, guard: &MoveGuard<'_>, db: Db, subject: &str, operation: &MoveInvitations<'_>) -> Result<()> {
+        let from = guard.from;
         let key = subject_key(from, subject)?;
         while let Some(index) = read_env::<MarkerIndex>(self.store, &key, DUE_FORMAT).await? {
             let mut found = false;
@@ -1320,9 +1334,14 @@ impl DueRegisters<'_> {
                             return Err(rtdb_log::log_error(logkeeper_contract::Refusal::Busy));
                         }
                         let destination = marker.moved_to(to, entry.body.deadline);
-                        self.arm_indexed(&destination, entry.body, ArmSchedule::Keep).await?;
+                        self.arm_indexed(&destination, entry.body, ArmSchedule::Keep, Some(guard)).await?;
                     }
-                    MoveInvitations::RetireFromSource => self.clear_disposed(&marker).await?,
+                    MoveInvitations::RetireFromSource => {
+                        guard.check().await?;
+                        if let Cleared::Removed(shard) = self.clear_generation(&marker, entry.generation, Clearing::Dispose).await? {
+                            self.refresh_summary(from, &shard, Some(marker.at.max(0))).await?;
+                        }
+                    }
                 }
             }
             if !found || matches!(operation, MoveInvitations::StageIn(_)) {
@@ -1826,6 +1845,19 @@ mod tests {
         let timers = registers.timers();
         let (from, to) = (Pool::new("source"), Pool::new("destination"));
         let (home, shard, other) = (db(1), db(2), db(3));
+        let cell = rtdb_store::register::Cell::new("c1");
+        let records = registers.control_records();
+        let order = crate::records::Relocation::Balance(uuid::Uuid::new_v4());
+        records.publish_unnamed_route(&cell, &from, home).await.unwrap();
+        let crate::records::MoveReservation::Selected(stamp) = records.reserve_route_move(
+            &cell, &from, &to, home, crate::records::RouteGeneration::FIRST, &order,
+            crate::records::MoveAdmission::Order { name: None },
+        ).await.unwrap() else { panic!("expected a selected move") };
+        let authority = crate::records::MoveAuthority::Route(stamp);
+        let mut guard = MoveGuard {
+            records: &records, cell: &cell, database: home, from: &from, to: &to, authority: &authority,
+            phase: crate::records::MovePhase::Adopt,
+        };
         let collect = DueMarker::of_db(from.clone(), 20, DueKind::Collect, home);
         let awake = DueMarker::of_db(from.clone(), 20, DueKind::Awake, home);
         let family = DueMarker::of_db(from.clone(), 17, DueKind::RowExpiry, shard);
@@ -1838,22 +1870,24 @@ mod tests {
         let owner = NodeId::new("source");
         let claimed = timers.retime(&work, 100, Attempt::Claim { by: &owner }).await.unwrap().unwrap();
         let destination_collect = DueMarker::of_db(to.clone(), 20, DueKind::Collect, home);
-        assert!(timers.stage_database_move(&from, &to, home).await.is_err());
+        assert!(timers.stage_database_move(&guard, home).await.is_err());
         assert!(!timers.armed(&destination_collect).await.unwrap());
         let retimed = timers.retime(&claimed.work, 120, Attempt::Wait).await.unwrap().unwrap();
 
         for _ in 0..2 {
-            timers.stage_database_move(&from, &to, home).await.unwrap();
-            timers.stage_database_move(&from, &to, shard).await.unwrap();
+            timers.stage_database_move(&guard, home).await.unwrap();
+            timers.stage_database_move(&guard, shard).await.unwrap();
         }
         assert_eq!(timers.markers_of(&to, collect.subject()).await.unwrap(), [destination_collect]);
         assert_eq!(timers.markers_of(&to, family.subject()).await.unwrap(), [DueMarker::of_db(to.clone(), 17, DueKind::RowExpiry, shard)]);
         assert!(timers.markers_of(&to, elsewhere.subject()).await.unwrap().is_empty());
         assert!(timers.armed(&retimed.work.marker).await.unwrap());
 
+        assert_eq!(records.publish_route_move(&cell, &from, home, &order).await.unwrap(), Some(stamp));
+        guard.phase = crate::records::MovePhase::MarkSource;
         for _ in 0..2 {
-            timers.retire_database_move(&from, home).await.unwrap();
-            timers.retire_database_move(&from, shard).await.unwrap();
+            timers.retire_database_move(&guard, home).await.unwrap();
+            timers.retire_database_move(&guard, shard).await.unwrap();
         }
         assert!(!timers.armed(&retimed.work.marker).await.unwrap());
         assert!(!timers.armed(&family).await.unwrap());

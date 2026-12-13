@@ -161,7 +161,7 @@
         "rust/crates/cell/src/lifecycle/desk/admission.rs"
       ],
       "require": {
-        "create binds the retry owner and records the admitted typed audience": "(?s)LifecycleRequest::Create \\{[^}]*\\baudience\\b[^}]*\\} => \\{.*?if receipt_key\\.principal != caller\\.principal\\(\\) \\{.*?return Err\\(Anomaly::from_code\\(crate::errors::ACCESS_DENIED,.*?access: TenantAccess::restricted\\(audience\\.clone\\(\\)\\),\\s*claim: IdClaim::First"
+        "create binds the retry owner and records the admitted typed audience": "(?s)pub async fn admit\\(.*?if receipt_key\\.principal != caller\\.principal\\(\\) \\{.*?return Err\\(Anomaly::from_code\\(crate::errors::ACCESS_DENIED,.*?LifecycleRequest::Create \\{[^}]*\\baudience\\b[^}]*\\} => \\{.*?access: TenantAccess::restricted\\(audience\\.clone\\(\\)\\),\\s*claim: IdClaim::First"
       }
     },
     {

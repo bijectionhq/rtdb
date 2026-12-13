@@ -1219,6 +1219,17 @@ entity RouteMove {
     due_handoff_ready: Boolean
 }
 
+-- LifecycleDesk owns keyless Move selection and the keyed receipt under current pool and verb authority.
+-- A keyless command resumes the selected source generation, destination, principal and receipt key while that intent exists.
+-- It reports an already-routed target after authorization and intent release.
+-- A pending key can dispatch only after the route CAS selects its exact identity and destination admission settles.
+-- A different selected intent or superseded source revision fixes the pending loser's route conflict.
+-- The desk records that refusal on the losing receipt before answering, and an interrupted desk can settle it from the route.
+-- Publication, cancellation and abort all consume the selected source generation.
+-- Cancellation and abort advance the source generation while preserving the original placement position.
+-- A pending move receipt remains reachable through source marking and intent release.
+-- Public receipt expiry still refuses the caller while the desk finishes an already selected move from its retained receipt.
+
 rule ReserveRouteMoveAtSource {
     -- The database intent belongs to its source-scoped retry key or its class order.
     -- MoveReserved is written on the source while the current route remains there.
@@ -1261,6 +1272,10 @@ rule ARouteMoveRetryCompletesItsOwnIntent {
     -- A retry with the same source and key settles an accepted source or destination entry before attempting another append.
     -- After adoption, the keeper outcome is durable in the retry receipt before Moved can commit.
     -- A retry of that receipt finishes publication or the source marker without another admission.
+    -- Peer preparation and adoption carry the selected source claim incarnation and generation and verify them after observing the keeper predecessor.
+    -- An adoption retry opens the seal for that predecessor and confirms the same physical frontier.
+    -- Source marking requires the same move in its published phase and retires only observed invitation generations, fired entry tags and name tags.
+    -- A peer call delayed into a later route generation cannot act for the earlier move.
     -- The fenced source cannot start another fire and the destination holds staged invitations until publication.
     -- The source keeps its reference until the source queue copies retire and its name is marked moved.
     when: RouteMovePublished(move, retry_key)

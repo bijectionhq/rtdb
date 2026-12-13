@@ -33,7 +33,7 @@ mod genesis;
 pub use genesis::{GenesisCreator, GenesisDatabase};
 use crate::records::{
     ControlRecords, DatabaseClass, DropRecord, ForkDiscard, ForkDiscardTarget, ForkDisposition, ForkPublication, ForkSource,
-    HistoryPolicy, LifecycleOutcome, ReceiptKey, ReceiptRecord, Relocation, RouteGeneration,
+    HistoryPolicy, LifecycleOutcome, MoveAuthority, ReceiptKey, ReceiptRecord, Relocation, RouteGeneration,
     TerminalSealEvidenceRecord,
 };
 use rtdb_format::census::CensusRegister;
@@ -584,11 +584,11 @@ pub enum LifecycleAct {
     Suspend { name: DatabaseName, db: Db, identity: SuspensionId },
     Resume { name: DatabaseName, db: Db, expected_head: ExpectedHead },
     /// The source pool's half of a pool move: `End{Moved{to_pool}}`.
-    MovePool { db: Db, to_pool: Pool },
+    MovePool { db: Db, to_pool: Pool, authority: MoveAuthority },
     /// The destination pool's half of a pool move: adopt what `from_pool` ended and bind `name` there.
-    Adopt { name: Option<DatabaseName>, db: Db, from_pool: Pool },
+    Adopt { name: Option<DatabaseName>, db: Db, from_pool: Pool, authority: MoveAuthority },
     /// The source pool's last step of a pool move, once the route names `to_pool`: its name says `Moved{to_pool}`.
-    MarkMoved { name: Option<DatabaseName>, db: Db, to_pool: Pool },
+    MarkMoved { name: Option<DatabaseName>, db: Db, to_pool: Pool, authority: MoveAuthority },
     EditHistoryWindow { name: DatabaseName, db: Db, window: Duration },
     /// Accepts the history bounded by the held batch's `seal` and clears the quarantine.
     ClearQuarantine { name: DatabaseName, db: Db, seal: Vec<u8> },

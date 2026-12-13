@@ -70,14 +70,22 @@ pub(crate) async fn arm_fork(
 }
 
 pub(crate) async fn stage_move(
-    registers: &Registers, from: &Pool, to: &Pool, db: Db, roots: RowDeadlineRoots, armed_by: &str,
+    registers: &Registers, guard: &crate::records::MoveGuard<'_>, roots: RowDeadlineRoots, armed_by: &str,
 ) -> Result<()> {
+    let db = guard.database;
+    let to = guard.to;
     let memory = MemoryBudget::new(1 << 20);
     let objects = registers.shared().objects();
-    let source = RowDeadlineIndex::new(objects, &memory, from, db);
+    let source = RowDeadlineIndex::new(objects, &memory, guard.from, db);
     let destination = RowDeadlineIndex::new(objects, &memory, to, db);
     destination.copy_from(&source, roots).await?;
-    destination.visit_armed(roots, |row| async move { arm(registers, to, db, &row, armed_by).await }).await?;
+    let timers = registers.timers();
+    let timers = &timers;
+    destination.visit_armed(roots, |row| async move {
+        let payload = serde_json::to_string(&row).map_err(|error| invalid(error.to_string()))?;
+        let marker = DueMarker::of_row_deadline(to.clone(), db, &row);
+        timers.arm_at_move(&marker, armed_by, Some(&payload), guard).await
+    }).await?;
     let mut pending = Vec::new();
     destination.visit_fired(roots.fired, RowRange { table: None, start: b"", end: None }, None, |fired| {
         pending.push(RowDeadlineTimer {
@@ -87,8 +95,11 @@ pub(crate) async fn stage_move(
         });
         Ok(true)
     }).await?;
-    arm_conversion_sweeps(registers, to, db, &destination, roots, armed_by).await?;
-    registers.fired_dues().reconcile(to, db, &pending).await
+    for (enrollment, generation) in destination.reaction_conversions_due(roots).await? {
+        let marker = DueMarker::reaction_conversion(to.clone(), db, enrollment, generation);
+        timers.arm_at_move(&marker, armed_by, None, guard).await?;
+    }
+    registers.fired_dues().reconcile_move(guard, &pending).await
 }
 
 pub(crate) fn require_home_target(target: crate::due::DueTarget) -> Result<()> {
@@ -704,14 +715,17 @@ mod tests {
         let cell_name = Cell::new("cell");
         let relocation = Relocation::Balance(Uuid::from_u128(31));
         records.bind_name(&cell_name, &from, orders.as_str(), db, RouteClaim::Claim).await.unwrap();
-        records.reserve_route_move(&cell_name, &from, &to, db, RouteGeneration::FIRST, &relocation).await.unwrap();
+        let crate::records::MoveReservation::Selected(stamp) = records.reserve_route_move(
+            &cell_name, &from, &to, db, RouteGeneration::FIRST, &relocation, crate::records::MoveAdmission::Order { name: None },
+        ).await.unwrap() else { panic!("expected a selected move") };
+        let authority = crate::records::MoveAuthority::Route(stamp);
         assert!(records.holds_incoming_dues(&cell_name, &to, db).await.unwrap());
         let after = crate::due::AfterErase::router_retirement(db.0, 1);
         let payload = serde_json::to_string(&after).unwrap();
         let follow_up = DueMarker::after_erase(from.clone(), db, &after);
         timers.arm_named(&follow_up, "test", Some(&payload)).await.unwrap();
-        assert!(matches!(source.move_out(db, to.clone()).await.unwrap(), LifecycleOutcome::Moved { to_pool, .. } if to_pool == to));
-        assert!(destination.adopt(db, Some(&orders), from.clone()).await.is_err());
+        assert!(matches!(source.move_out(db, to.clone(), &authority).await.unwrap(), LifecycleOutcome::Moved { to_pool, .. } if to_pool == to));
+        assert!(destination.adopt(db, Some(&orders), from.clone(), &authority).await.is_err());
         assert_eq!(to_db.head().await.unwrap().pool, from_db.db.pool);
         assert_eq!(records.read_route(&cell_name, db).await.unwrap().unwrap().value.pool, from);
         let copied_follow_up = DueMarker::after_erase(to.clone(), db, &after);
@@ -733,13 +747,20 @@ mod tests {
         assert!(timers.armed(&staged).await.unwrap());
 
         fail_adoption.store(false, Ordering::SeqCst);
-        assert!(matches!(destination.adopt(db, Some(&orders), from.clone()).await.unwrap(), LifecycleOutcome::Moved { .. }));
+        let (first, retry) = tokio::join!(
+            destination.adopt(db, Some(&orders), from.clone(), &authority),
+            destination.adopt(db, Some(&orders), from.clone(), &authority),
+        );
+        let first = first.unwrap();
+        assert!(matches!(first, LifecycleOutcome::Moved { .. }));
+        assert_eq!(retry.unwrap(), first);
+        assert_eq!(to_db.observe_head().await.unwrap().last_seal.0, head.version.0 + 1);
         let heads = HeadAccess::new(registers.clone(), logs, None, Cell::new("cell"));
         assert!(heads.fired_row_deadlines_of(from.as_str(), db, 8).await.unwrap().is_empty());
         assert!(heads.fired_row_deadlines_of(to.as_str(), db, 8).await.unwrap().is_empty());
         assert_eq!(registers.fired_dues().of_database(&from, db, 8).await.unwrap().len(), 1);
         assert_eq!(registers.fired_dues().of_database(&to, db, 8).await.unwrap().len(), 1);
-        assert!(records.publish_route_move(&cell_name, &from, db, &relocation).await.unwrap());
+        assert!(records.publish_route_move(&cell_name, &from, db, &relocation).await.unwrap().is_some());
         assert!(!records.holds_incoming_dues(&cell_name, &to, db).await.unwrap());
         let copied = timers.markers_of(&to, &db.to_string()).await.unwrap().into_iter()
             .filter(|marker| matches!(marker.kind, crate::due_queue::DueKind::AfterErase))
@@ -760,7 +781,7 @@ mod tests {
         assert!(old_fire.unwrap());
         assert!(new_fire.unwrap());
         for _ in 0..2 {
-            source.mark_moved(db, Some(&orders), to.clone()).await.unwrap();
+            source.mark_moved(db, Some(&orders), to.clone(), &authority).await.unwrap();
         }
         records.release_route_move(&cell_name, &from, db, &relocation).await.unwrap();
         timers.clear(&staged).await.unwrap();
@@ -768,7 +789,7 @@ mod tests {
         assert!(!timers.armed(&follow_up).await.unwrap());
         assert!(!timers.armed(&staged).await.unwrap());
         let fired_head = to_db.head().await.unwrap();
-        destination.adopt(db, Some(&orders), from.clone()).await.unwrap();
+        assert_eq!(destination.adopt(db, Some(&orders), from.clone(), &authority).await.unwrap_err().code, crate::errors::MOVE_CONFLICT);
         assert!(fire(&registers, &to_log, &staged).await.unwrap());
         assert_eq!(to_db.head().await.unwrap(), fired_head);
         let after = pending().await.ok().expect("expected both pending dues");

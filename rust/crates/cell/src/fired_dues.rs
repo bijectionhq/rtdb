@@ -26,7 +26,7 @@ use rtdb_store::register::{Db, Pool, RegisterStore, check_component, decode_enve
 use rtdb_typed::model::typed_table;
 use rtdb_value::{error::Result, id::TableRef};
 
-use crate::records::ControlFamily;
+use crate::records::{ControlFamily, MoveGuard};
 
 const FIRED_FORMAT: u32 = 1;
 
@@ -191,9 +191,46 @@ impl FiredDues<'_> {
 
     /// Copies the exact database's fired projection, including entries whose slots live on its shards.
     /// The readers still verify membership of each entry against the committed slot.
-    pub(crate) async fn stage_database_move(&self, from: &Pool, to: &Pool, db: Db) -> Result<()> {
-        for due in self.of_database(from, db, usize::MAX).await? {
-            self.record(to, &due).await?;
+    pub(crate) async fn stage_database_move(&self, guard: &MoveGuard<'_>, db: Db) -> Result<()> {
+        for due in self.of_database(guard.from, db, usize::MAX).await? {
+            guard.check().await?;
+            self.record(guard.to, &due).await?;
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn reconcile_move(&self, guard: &MoveGuard<'_>, pending: &[RowDeadlineTimer]) -> Result<()> {
+        let db = guard.database;
+        for timer in pending {
+            guard.check().await?;
+            self.record(guard.to, &FiredDue { db, timer: timer.clone() }).await?;
+        }
+        for indexed in self.of_database(guard.to, db, usize::MAX).await? {
+            if !pending.iter().any(|timer| timer.event_id == indexed.timer.event_id) {
+                self.forget_at_move(guard, guard.to, &indexed).await?;
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn retire_database_move(&self, guard: &MoveGuard<'_>, db: Db) -> Result<()> {
+        for indexed in self.of_database(guard.from, db, usize::MAX).await? {
+            self.forget_at_move(guard, guard.from, &indexed).await?;
+        }
+        Ok(())
+    }
+
+    async fn forget_at_move(&self, guard: &MoveGuard<'_>, pool: &Pool, due: &FiredDue) -> Result<()> {
+        let family = family_key(pool, due)?;
+        let row = row_key(pool, due)?;
+        let database = db_key(pool, due.db, due.timer.event_id)?;
+        for key in [Some(row), family, Some(database)].into_iter().flatten() {
+            if let Some((bytes, tag)) = self.store.get_tagged(&key).await?
+                && decode_envelope::<FiredDue>(FIRED_FORMAT, &bytes)? == *due
+            {
+                guard.check().await?;
+                self.store.delete_tagged(&key, &tag).await?;
+            }
         }
         Ok(())
     }

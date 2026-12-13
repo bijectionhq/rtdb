@@ -24,7 +24,7 @@ use crate::due::{Disposition, DueReporter, DueSet, ReportPosition};
 use crate::name::DatabaseName;
 use crate::records::{
     ControlFamily, ControlRecords, DropRecord, ForkDiscard, ForkDiscardTarget, LifecycleOutcome,
-    QuarantineEvidenceRecord, RestoreReceipt, RouteClaim, TerminalSealEvidenceRecord,
+    MoveAuthority, MoveGuard, MovePhase, QuarantineEvidenceRecord, RestoreReceipt, TerminalSealEvidenceRecord,
 };
 use crate::decide::{LossEvidence, Place};
 use crate::lifecycle::desk::HeadView;
@@ -118,7 +118,7 @@ pub enum SealOp {
     /// Park the source and verify the owner streams are ready for a destination pull.
     PrepareMove { expected_version: u64, to_pool: Pool },
     /// Pull the parked head from the expected source placement and version.
-    Adopt { expected_version: u64, from_pool: Pool, next_standing: Standing },
+    Adopt { expected_version: u64, from_pool: Pool, next_standing: Standing, authority: MoveAuthority },
     /// Declare the `Hot` database lost at `end_position` over the operator's `evidence`, with no
     /// quorum fence, naming `successor` (already born from its newest durable root).
     DeclareLost { expected_version: u64, successor: Db, end_position: u64, evidence: LossEvidence },
@@ -196,8 +196,8 @@ pub enum PostSealRecord {
 /// finds, so a retried plan finishes it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NameWrite {
-    /// `name` binds `db`, born or adopted here: a birth claims the route, an adopt keeps it until the move moves it.
-    Bind { name: DatabaseName, db: Db, route: RouteClaim },
+    /// Binds the adopted database without publishing its route.
+    Adopt { name: DatabaseName, db: Db, from: Pool, authority: MoveAuthority },
     /// `Bound{db} → Dropped{db}`: the drop's `End` stands.
     Drop { name: DatabaseName, db: Db },
     /// `Bound{lost} → Bound{successor}`: the declared loss's `End` stands.
@@ -284,7 +284,7 @@ pub trait HeadAuthority: Send + Sync {
     /// The fenced source's head version, position and carried `Live` standing.
     async fn moved_standing(&self, db: Db, from_pool: &Pool) -> Result<(u64, u64, Standing)>;
     /// Retires the source copies of a move whose destination has been published.
-    async fn retire_moved_dues(&self, db: Db, to_pool: &Pool) -> Result<()>;
+    async fn retire_moved_dues(&self, guard: &MoveGuard<'_>) -> Result<()>;
     async fn run_hygiene(&self, db: Db) -> Result<()>;
     /// The held writer's roll ([`Seats::roll`](crate::lifecycle::seats::Seats::roll)), holding what `reopening`
     /// returns across a teardown.
@@ -443,8 +443,12 @@ impl LifecycleActs {
 
     async fn write_name(&self, write: NameWrite) -> Result<()> {
         match write {
-            NameWrite::Bind { name, db, route } => {
-                self.records.bind_name(&self.cell, &self.pool, name.as_str(), db, route).await
+            NameWrite::Adopt { name, db, from, authority } => {
+                let guard = MoveGuard {
+                    records: &self.records, cell: &self.cell, database: db, from: &from, to: &self.pool,
+                    authority: &authority, phase: MovePhase::Adopt,
+                };
+                self.records.bind_adopted_name(name.as_str(), &guard).await
             }
             NameWrite::Drop { name, db } => self.records.drop_name(&self.pool, name.as_str(), db).await,
             NameWrite::Succeed { name, lost, successor, loss_cut } => {
@@ -578,7 +582,7 @@ mod tests {
     use super::*;
     use crate::due::DuePurpose;
     use crate::lifecycle::desk::{DropScope, IdClaim, LifecycleAct};
-    use crate::records::{DatabaseClass, ForkDiscard, ForkDisposition};
+    use crate::records::{DatabaseClass, ForkDiscard, ForkDisposition, MoveAdmission, MoveReservation, Relocation, RouteClaim, RouteGeneration};
     use crate::lifecycle::restore_points::RestorePoints;
     use crate::standing::Quarantine;
     const UNAVAILABLE: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.test/unavailable", rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable));
@@ -873,7 +877,7 @@ mod tests {
             Ok((6, 10, self.carried.lock().clone()))
         }
 
-        async fn retire_moved_dues(&self, _db: Db, _to_pool: &Pool) -> Result<()> { Ok(()) }
+        async fn retire_moved_dues(&self, _guard: &MoveGuard<'_>) -> Result<()> { Ok(()) }
 
         async fn run_hygiene(&self, _db: Db) -> Result<()> {
             if *self.fail_next_hygiene.lock() {
@@ -1091,19 +1095,26 @@ mod tests {
     }
 
     fn harness(standing: (u64, u64, Standing)) -> (Arc<Trace>, LifecycleActs, ControlRecords, Arc<Residency>) {
-        let trace = Arc::new(Trace { standing: Mutex::new(standing), epoch: Mutex::new(3), ..Default::default() });
         let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
+        let (trace, acts, residency) = harness_for_pool(Pool::new("p1"), &records, standing);
+        (trace, acts, records, residency)
+    }
+
+    fn harness_for_pool(
+        pool: Pool, records: &ControlRecords, standing: (u64, u64, Standing),
+    ) -> (Arc<Trace>, LifecycleActs, Arc<Residency>) {
+        let trace = Arc::new(Trace { standing: Mutex::new(standing), epoch: Mutex::new(3), ..Default::default() });
         let residency = Arc::new(Residency::new(8, 4));
         let acts = LifecycleActs::new(
             Cell::new("c1"),
-            Pool::new("p1"),
+            pool,
             residency.clone(),
             records.clone(),
             trace.clone(),
             trace.clone(),
             rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
         );
-        (trace, acts, records, residency)
+        (trace, acts, residency)
     }
 
     fn name(text: &str) -> crate::name::DatabaseName { crate::name::DatabaseName::parse(text).unwrap() }
@@ -1543,42 +1554,57 @@ mod tests {
         let id = SuspensionId { database_id: Uuid::from_u128(60), writer_epoch: 4, retry_key: b"move".to_vec() };
         let (source_trace, source, source_records, _) = harness((4, 10, Standing::default()));
         let db = Db(id.database_id);
-        source_records.bind_name(&Cell::new("c1"), &Pool::new("p1"), "orders", db, RouteClaim::Claim).await.unwrap();
-        let early = source.act(LifecycleAct::MarkMoved { name: Some(name("orders")), db, to_pool: Pool::new("p2") }).await.unwrap_err();
+        let cell = Cell::new("c1");
+        let (from, to) = (Pool::new("p1"), Pool::new("p2"));
+        source_records.bind_name(&cell, &from, "orders", db, RouteClaim::Claim).await.unwrap();
+        let relocation = Relocation::Balance(Uuid::from_u128(61));
+        let MoveReservation::Selected(stamp) = source_records.reserve_route_move(
+            &cell, &from, &to, db, RouteGeneration::FIRST, &relocation, MoveAdmission::Order { name: None },
+        ).await.unwrap() else { panic!("expected a selected move") };
+        let authority = MoveAuthority::Route(stamp);
+        let early = source.act(LifecycleAct::MarkMoved { name: Some(name("orders")), db, to_pool: to.clone(), authority: authority.clone() }).await.unwrap_err();
         assert_eq!(early.code, crate::errors::MOVE_CONFLICT, "a name says Moved only once its database moved");
         source.suspend(db, id.clone(), DueSet::empty()).await.unwrap();
         let suspended = source_trace.standing.lock().2.clone();
         source_trace.events.lock().clear();
 
-        let moved = source.act(LifecycleAct::MovePool { db, to_pool: Pool::new("p2") }).await.unwrap();
+        let moved = source.act(LifecycleAct::MovePool { db, to_pool: to.clone(), authority: authority.clone() }).await.unwrap();
         assert_eq!(moved, LifecycleOutcome::Moved { database: db, to_pool: Pool::new("p2"), end_position: 10 });
         assert_eq!(*source_trace.events.lock(), vec!["prepare-move:v5"]);
         source_trace.events.lock().clear();
-        assert_eq!(source.act(LifecycleAct::MovePool { db, to_pool: Pool::new("p2") }).await.unwrap(), moved);
+        assert_eq!(source.act(LifecycleAct::MovePool { db, to_pool: to.clone(), authority: authority.clone() }).await.unwrap(), moved);
         assert_eq!(*source_trace.events.lock(), vec!["prepare-move:v5"]);
         assert_eq!(
             source_records.name(&Pool::new("p1"), "orders").await.unwrap().unwrap().value.serving(),
             Some(db),
             "the source's name binds the database until the route moves"
         );
+        let (destination_trace, destination, _) = harness_for_pool(to.clone(), &source_records, (0, 10, Standing::default()));
+        *destination_trace.carried.lock() = suspended;
+        destination.act(LifecycleAct::Adopt {
+            name: Some(name("orders")), db, from_pool: from.clone(), authority: authority.clone(),
+        }).await.unwrap();
+        assert_eq!(source_records.name(&to, "orders").await.unwrap().unwrap().value.serving(), Some(db));
+        assert_eq!(source_records.read_named_route(&cell, "orders").await.unwrap().unwrap().value.pool, from);
+        assert_eq!(source_records.publish_route_move(&cell, &from, db, &relocation).await.unwrap(), Some(stamp));
         source_trace.standing.lock().2 = Standing::Ended(TerminalDecision::Moved { to_pool: "p2".into(), end_position: 10 });
-        let marked = source.act(LifecycleAct::MarkMoved { name: Some(name("orders")), db, to_pool: Pool::new("p2") }).await.unwrap();
+        let marked = source.act(LifecycleAct::MarkMoved { name: Some(name("orders")), db, to_pool: to.clone(), authority: authority.clone() }).await.unwrap();
         assert_eq!(marked, moved);
         assert_eq!(
             source_records.name(&Pool::new("p1"), "orders").await.unwrap().unwrap().value,
             crate::records::NameRecord::Moved { db, pool: Pool::new("p2") }
         );
-        let elsewhere = source.act(LifecycleAct::MarkMoved { name: Some(name("orders")), db, to_pool: Pool::new("p3") }).await.unwrap_err();
-        assert_eq!(elsewhere.code.name, "rtdb.multi/standing-state");
-
-        let (destination_trace, destination, destination_records, _) = harness((0, 10, Standing::default()));
-        *destination_trace.carried.lock() = suspended;
-        destination.act(LifecycleAct::Adopt { name: Some(name("orders")), db, from_pool: Pool::new("p1") }).await.unwrap();
-        assert_eq!(destination_records.name(&Pool::new("p1"), "orders").await.unwrap().unwrap().value.serving(), Some(db));
-        assert!(
-            destination_records.read_named_route(&Cell::new("c1"), "orders").await.unwrap().is_none(),
-            "an adopt leaves the route to the move"
-        );
+        source_records.release_route_move(&cell, &from, db, &relocation).await.unwrap();
+        source_records.bind_name(&cell, &from, "orders", db, RouteClaim::Keep).await.unwrap();
+        let returned = source_records.move_route(&cell, "orders", &to, &from, db).await.unwrap();
+        let next = Relocation::Balance(Uuid::from_u128(62));
+        assert!(matches!(source_records.reserve_route_move(
+            &cell, &from, &to, db, returned.generation, &next, MoveAdmission::Order { name: None },
+        ).await.unwrap(), MoveReservation::Selected(_)));
+        *source_trace.standing.lock() = (12, 24, Standing::default());
+        source_trace.events.lock().clear();
+        assert_eq!(source.move_out(db, to, &authority).await.unwrap_err().code, crate::errors::MOVE_CONFLICT);
+        assert!(source_trace.events.lock().is_empty());
         let Standing::Live { service: Service::Suspended { identity, .. }, .. } = destination_trace.standing.lock().2.clone() else {
             panic!("a suspended database stays suspended across a pool move");
         };

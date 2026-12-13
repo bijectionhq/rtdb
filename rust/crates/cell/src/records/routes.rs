@@ -7,7 +7,7 @@ use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{ControlFamily, ControlRecords, ReceiptKey, RouteGeneration, RouteRecord, RouteStamp};
+use super::{ControlFamily, ControlRecords, ForkDisposition, ReceiptKey, RouteGeneration, RouteRecord, RouteStamp};
 
 mod feed;
 pub(crate) mod appender;
@@ -38,6 +38,91 @@ pub(crate) enum Relocation {
     Lifecycle(ReceiptKey),
     Balance(Uuid),
     DirectoryMove,
+}
+
+#[derive(Debug)]
+pub(crate) enum NamedMove {
+    AtTarget(RouteRecord),
+    Open(RouteRecord),
+    Selected { source: RouteRecord, receipt: ReceiptKey },
+}
+
+pub(crate) enum MoveAdmission<'a> {
+    Order { name: Option<&'a str> },
+    Resume,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum MoveReservation {
+    Selected(RouteStamp),
+    Lost,
+}
+
+/// Durable authority carried by a peer move act.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum MoveAuthority {
+    Route(RouteStamp),
+    PreparedFork(ReceiptKey),
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum MovePhase {
+    Adopt,
+    MarkSource,
+}
+
+/// Reopens a move's authority after callers capture the predecessor they will act on.
+pub struct MoveGuard<'a> {
+    pub(crate) records: &'a ControlRecords,
+    pub(crate) cell: &'a Cell,
+    pub(crate) database: Db,
+    pub(crate) from: &'a Pool,
+    pub(crate) to: &'a Pool,
+    pub(crate) authority: &'a MoveAuthority,
+    pub(crate) phase: MovePhase,
+}
+
+impl MoveGuard<'_> {
+    pub async fn check(&self) -> Result<()> {
+        let superseded = || Anomaly::from_code(crate::errors::MOVE_CONFLICT,
+            format!("{}'s route no longer selects this move act", self.database));
+        if let MoveAuthority::PreparedFork(owner) = self.authority {
+            let disposition = self.records.fork_disposition(self.from, self.database).await?;
+            if !disposition.is_some_and(|record| matches!(record.value,
+                ForkDisposition::Attaching { binding } if &binding.owner == owner))
+            {
+                return Err(superseded());
+            }
+        }
+        let key = self.records.route_key(self.cell, self.database)?;
+        let Some(slot) = self.records.routes().read(&key).await? else {
+            return Err(superseded());
+        };
+        if slot.value.intent.is_some() {
+            return Err(superseded());
+        }
+        let authorized = match (self.authority, self.phase, slot.value.state()) {
+            (MoveAuthority::Route(stamp), MovePhase::Adopt,
+                RouteState::Moving { source, to, admission: Admission::DestinationAdmitted { .. }, .. })
+            | (MoveAuthority::Route(stamp), MovePhase::MarkSource,
+                RouteState::Moving { source, to, admission: Admission::Published { .. }, .. }) =>
+            {
+                source.route.stamp() == *stamp && &source.route.pool == self.from && to == self.to
+            }
+            (MoveAuthority::PreparedFork(_), MovePhase::Adopt, RouteState::BirthReserved(destination)) => {
+                destination.pool() == self.to
+            }
+            (MoveAuthority::PreparedFork(_), MovePhase::MarkSource, RouteState::Routed(destination)) => {
+                destination.route.generation == RouteGeneration::FIRST && &destination.route.pool == self.to
+            }
+            _ => false,
+        };
+        if !authorized {
+            return Err(superseded());
+        }
+        Ok(())
+    }
 }
 
 /// A reference key is unique to one admission, including returning to a pool a route already left.
@@ -245,7 +330,7 @@ pub(super) enum RouteStep<T> {
     ReserveBirth { pool: Pool },
     PublishBirth,
     Replace { database: Db },
-    Reserve { to: Pool, relocation: Relocation },
+    Reserve { to: Pool, relocation: Relocation, name: Option<String> },
     Admit,
     AbortAdmitted,
     Finish,

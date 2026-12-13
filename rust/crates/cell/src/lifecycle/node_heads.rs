@@ -25,7 +25,7 @@ use crate::PoolLogs;
 use crate::decide::Place;
 use crate::due::{Disposition, DueSet, EndDisposition, ReportPosition};
 use crate::records::{
-    ForkDiscard, ForkDiscardTarget, QuarantineEvidenceRecord, RestoreReceipt, TerminalSealEvidenceRecord,
+    ForkDiscard, ForkDiscardTarget, MoveGuard, QuarantineEvidenceRecord, RestoreReceipt, TerminalSealEvidenceRecord,
 };
 use crate::standing::{Standing, TerminalDecision};
 
@@ -144,8 +144,8 @@ impl HeadAuthority for NodeHeads {
                 let version = self.parked_version(db, expected_version).await?;
                 self.seats.prepare_pool_move(db, version, &to_pool, Arc::clone(&self.pools)).await
             }
-            SealOp::Adopt { expected_version, from_pool, next_standing } => {
-                let adopted = self.seats.adopt(db, expected_version, &from_pool, Arc::clone(&self.pools)).await?;
+            SealOp::Adopt { expected_version, from_pool, next_standing, authority } => {
+                let adopted = self.seats.adopt(db, expected_version, &from_pool, &authority, Arc::clone(&self.pools)).await?;
                 self.with_standing(db, adopted, &next_standing).await
             }
             SealOp::DeclareLost { expected_version, successor, evidence, .. } => {
@@ -260,8 +260,8 @@ impl HeadAuthority for NodeHeads {
         self.heads.moved_standing(db, from_pool).await
     }
 
-    async fn retire_moved_dues(&self, db: Db, to_pool: &Pool) -> Result<()> {
-        self.seats.retire_moved_dues(db, &self.pools.of(to_pool).await?).await
+    async fn retire_moved_dues(&self, guard: &MoveGuard<'_>) -> Result<()> {
+        self.seats.retire_moved_dues(guard, &self.pools.of(guard.to).await?).await
     }
 
     async fn run_hygiene(&self, db: Db) -> Result<()> {

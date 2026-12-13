@@ -18,7 +18,7 @@ use rtdb_format::census::CensusRegister;
 use rtdb_identity::Certified;
 use rtdb_store::register::{Cell, Db, Domain, NodeId, Pool};
 use rtdb_tx::founder_authority::FounderAuthority;
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -774,31 +774,14 @@ impl ControlPlane {
             Request::Move { name, to_pool } => {
                 let db_name = DatabaseName::parse(&name)?;
                 peer::data_pool(to_pool.as_str())?;
-                let route = self.control.route_record(&name).await?.value;
-                if route.pool == to_pool {
-                    return Ok(Reply::Routed { name, pool: route.pool, route_generation: route.generation });
-                }
-                let from_pool = &route.pool;
-                same_domain(self.registers(), from_pool, &to_pool).await?;
-                let db = route.database;
-                if self.bound(from_pool, &name).await? != Some(db) { return Ok(Reply::Gone); }
-                let (now, new_key) = self.fresh_receipt_key();
-                let key = self.registers().control_records().move_receipt(&self.control.cell, &route, &to_pool, caller.principal())
-                    .await?.unwrap_or(new_key);
-                let from_pool = route.pool;
-                match self
-                    .desk
-                    .admit(&caller, &key, now, LifecycleRequest::MovePool {
-                        name: Some(db_name), route_generation: route.generation,
-                        from_pool, to_pool, db,
-                    })
-                    .await?
-                {
-                    LifecycleOutcome::PoolMoved { to_pool, route_generation, .. } => {
+                let now = crate::wall_millis(self.wall.as_ref());
+                match self.desk.move_named(&caller, db_name, to_pool, now).await {
+                    Ok((pool, route_generation)) => {
                         self.edge.forget(&name);
-                        Ok(Reply::Routed { name, pool: to_pool, route_generation })
+                        Ok(Reply::Routed { name, pool, route_generation })
                     }
-                    other => Err(unexpected_outcome(&other)),
+                    Err(error) if error.code == crate::errors::MOVE_UNBOUND => Ok(Reply::Gone),
+                    Err(error) => Err(error),
                 }
             }
             Request::DeclareLoss { name, keepers, terminated, statement, confirmed, custody_edep } => {
@@ -1192,23 +1175,6 @@ impl Handler for ControlHandler {
     }
 }
 
-/// A pool move stays inside one storage domain: the destination's nodes open the database's objects
-/// and keys in the domain they serve, so `to` must serve the domain `from` does.
-async fn same_domain(registers: &Registers, from: &Pool, to: &Pool) -> Result<()> {
-    let (source, destination) = (served_domain(registers, from).await?, served_domain(registers, to).await?);
-    if source == destination {
-        return Ok(());
-    }
-    Err(Anomaly::from_code(crate::errors::MOVE_DOMAIN, format!("Pool {from} serves storage domain {source} and pool {to} serves {destination}: a move stays inside one domain")))
-}
-
-async fn served_domain(registers: &Registers, pool: &Pool) -> Result<Domain> {
-    let records = ControlRecords::on(registers.shared().objects().clone());
-    records.pool_domain(pool).await?.ok_or_else(|| {
-        Anomaly::from_code(crate::errors::POOL_DOMAIN_UNKNOWN, format!("Pool {pool} has not bound a storage domain: none of its nodes has started"))
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1229,10 +1195,10 @@ mod tests {
         records.bind_pool_domain(&blue, &Domain::new("d1")).await.unwrap();
         records.bind_pool_domain(&also_blue, &Domain::new("d1")).await.unwrap();
         records.bind_pool_domain(&green, &Domain::new("d2")).await.unwrap();
-        same_domain(&registers, &blue, &also_blue).await.unwrap();
-        assert_eq!(same_domain(&registers, &blue, &green).await.unwrap_err().code.name, "rtdb.multi/move-domain");
-        let unknown = same_domain(&registers, &blue, &unstarted).await.unwrap_err();
-        assert_eq!((unknown.category(), unknown.code.name), (AnomalyCategory::Unavailable, "rtdb.multi/pool-domain-unknown"));
+        records.require_same_move_domain(&blue, &also_blue).await.unwrap();
+        assert_eq!(records.require_same_move_domain(&blue, &green).await.unwrap_err().code.name, "rtdb.multi/move-domain");
+        let unknown = records.require_same_move_domain(&blue, &unstarted).await.unwrap_err();
+        assert_eq!((unknown.category(), unknown.code.name), (rtdb_value::error::AnomalyCategory::Unavailable, "rtdb.multi/pool-domain-unknown"));
     }
 
     #[test]

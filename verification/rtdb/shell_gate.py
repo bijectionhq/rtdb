@@ -3658,7 +3658,7 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "row-deadline-move", "the destination stages the moved head's roots and invitations before adopting it",
-            "self.registers.fired_dues().stage_database_move(from, &self.pool, member).await?;",
+            "self.registers.fired_dues().stage_database_move(&guard, member).await?;",
             ("let _ = member;",),
         )
 
@@ -3674,7 +3674,7 @@ class ShellTests(unittest.TestCase):
              "log.seal(old.head.version, Next::Move { to: log.db.pool.clone() }).await",
              ("log.seal(HeadVersion(1), Next::Move { to: log.db.pool.clone() }).await",)),
             ("publication and cleanup follow successful adoption",
-             "other => return Ok(other),\n        };\n        Ok(LifecycleOutcome::PoolMoved",
+             '_ => return Err(Anomaly::from_code(crate::errors::ACT_ANSWER, "Pool adopt did not confirm the prepared source")),\n        };\n        Ok(LifecycleOutcome::PoolMoved',
              ("_ => 0,\n        };\n        Ok(LifecycleOutcome::PoolMoved",)),
             ("stage keeps exact database and row subjects",
              'let prefix = format!("{root}{subject}-");', ('let prefix = format!("{root}{subject}/");',)),
@@ -3683,6 +3683,9 @@ class ShellTests(unittest.TestCase):
              ("let destination = marker.moved_to(to, marker.at);",)),
             ("stage waits for source claims and arms the same obligation before retirement",
              "if entry.body.claim.is_some() {", ("if false {",)),
+            ("stage waits for source claims and arms the same obligation before retirement",
+             "self.clear_generation(&marker, entry.generation, Clearing::Dispose).await?",
+             ("self.clear_disposed(&marker).await?",)),
             ("database obligations move and pool admission and cleanup invitations stay",
              "Self::Erasure | Self::Collect | Self::Maintenance | Self::Sweep | Self::PinExpiry",
              ("Self::Erasure | Self::Maintenance | Self::Sweep | Self::PinExpiry",
@@ -3894,13 +3897,18 @@ class ShellTests(unittest.TestCase):
             ("a source-scoped receipt prevents a second reservation after an answered move",
              "receipt.value.outcome.is_some()", ("false",)),
             ("source sealing requires completed destination admission",
-             "let route_generation = reservation?;", ("let route_generation = RouteGeneration::FIRST;",)),
+             "MoveReservation::Selected(selected) => {", ("_ => {",)),
             ("move publication and source marking happen after the replayable receipt",
-             "self.finish_pool_move(&pool, name, db, to_pool, &Relocation::Lifecycle(receipt_key.clone())).await?;",
-             ("let _ = receipt_key;",)),
+             "self.finish_pool_move(pool, name, database, destination, order).await?;",
+             ("let _ = order;",)),
             ("a published route is marked at its source before its reservation is released",
-             "if self.records.publish_route_move(&self.cell, pool, db, relocation).await? {",
+             "if let Some(source) = self.records.publish_route_move(&self.cell, pool, db, relocation).await? {",
              ("if true {",)),
+            ("A peer can act only for its selected source stamp, pools and phase",
+             "source.route.stamp() == *stamp && &source.route.pool == self.from && to == self.to",
+             ("&source.route.pool == self.from && to == self.to",)),
+            ("Source preparation checks the selected route after capturing the keeper version",
+             "}.check().await?;\n        match standing", ("};\n        match standing",)),
         ):
             self.check_rejected_replacements("route-journal", law, original, mutants)
 
@@ -4018,7 +4026,7 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "fired-row-dues", "a pool move indexes the destination's pending fires before it adopts the head",
-            "registers.fired_dues().reconcile(to, db, &pending).await", ("Ok(())",),
+            "registers.fired_dues().reconcile_move(guard, &pending).await", ("Ok(())",),
         )
         self.check_rejected_replacements(
             "fired-row-dues", "a parked restore re-indexes the restored pending fires",
@@ -6322,8 +6330,8 @@ class ShellTests(unittest.TestCase):
              "if existing.request_fingerprint != fingerprint || existing.outcome.is_some() {",
              "if existing.request_fingerprint != fingerprint {"),
             ("a receipt the refused admission created is cleaned up after the confirming read",
-             "ReceiptAdmissionStep::Expired => {\n                if created_fresh {\n                    let _ = self.records.delete_unfinished_receipt(pool, receipt_key, fingerprint).await;\n                }",
-             "ReceiptAdmissionStep::Expired => {\n                if created_fresh {\n                }"),
+             "ReceiptAdmissionStep::Expired => {\n                if created_fresh && matches!(claim, ReceiptClaim::Ordinary(_)) {\n                    let _ = self.records.delete_unfinished_receipt(pool, receipt_key, fingerprint).await;\n                }",
+             "ReceiptAdmissionStep::Expired => {\n                if created_fresh && matches!(claim, ReceiptClaim::Ordinary(_)) {\n                }"),
             ("a lost finish answers from the recorded winner and conflicts on a mismatched fingerprint (pure step)",
              "Some(existing) if !existing.fingerprint_matches => FinishReceiptStep::Conflict,",
              "Some(existing) if false => FinishReceiptStep::Conflict,"),
@@ -6337,11 +6345,11 @@ class ShellTests(unittest.TestCase):
              "receipt_key.check_admission(now_millis, self.max_future_skew_millis, latest_watermark)?;",
              "let _ = latest_watermark;"),
             ("the lifecycle request and pool retirement dispatch only through the receipt wrapper",
-             "self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, None, move |_, _| async move {",
+             "self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, ReceiptClaim::Ordinary(None), move |_, _| async move {",
              "work_without_receipt(move |_, _| async move {"),
             ("the lifecycle request and pool retirement dispatch only through the receipt wrapper",
-             "let outcome = self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, planned, move |created_fresh, watermark| async move {",
-             "let outcome = work_without_receipt(move |created_fresh, watermark| async move {"),
+             "self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, ReceiptClaim::Ordinary(planned), move |created_fresh, watermark| async move {",
+             "work_without_receipt(move |created_fresh, watermark| async move {"),
             ("the cleanup deletes only an unfinished receipt of the same request",
              "&& existing.value.outcome.is_none()", ""),
             ("the cleanup deletes only an unfinished receipt of the same request",
@@ -6369,6 +6377,23 @@ class ShellTests(unittest.TestCase):
                         failures = check_shell(root, trial)
                         self.assertEqual(len(failures), 1, failures)
                         self.assertIn("forbidden lifecycle admission never synthesizes a hardcoded control pool or armed_by", failures[0])
+
+    def test_administrative_move_settles_under_its_selected_route(self):
+        for law, original, replacement in (
+            ("a keyless Move authorizes the target before observing or replaying the route",
+             "!self.authorizer.admits(caller.principal(), LifecycleTarget::Name(&name), LifecycleVerb::MovePool).await?",
+             "false"),
+            ("the losing route reservation records a typed conflict through its receipt",
+             "code: crate::errors::MOVE_CONFLICT.name.to_owned(),",
+             "code: crate::errors::ACT_ANSWER.name.to_owned(),"),
+            ("an expired pending move can only resume the selected route and still refuses public disclosure",
+             "database, generation, relocation, MoveAdmission::Resume,",
+             "database, generation, relocation, MoveAdmission::Order { name: None },"),
+            ("cancel and abort consume the reserved source generation without moving its placement",
+             "let generation = source.route.generation.next();\n        let route = RouteRecord { generation, ..source.route.clone() };",
+             "let generation = source.route.generation;\n        let route = RouteRecord { generation, ..source.route.clone() };"),
+        ):
+            self.check_rejected_replacements("route-journal", law, original, (replacement,))
 
     def test_restore_versions_are_never_used_as_log_position_keys(self):
         for law, original, replacement in (
@@ -12330,7 +12355,7 @@ class ShellTests(unittest.TestCase):
             ("cold move rechecks the raised floor seal before the destination CAS",
              "&from_log, &old, Some(&history), Version(floor.position),", "&from_log, &old, Some(&history), Version(1),"),
             ("cold move rechecks the raised floor seal before the destination CAS",
-             "timers.stage_database_move(from, &self.pool, *member).await?;", ""),
+             "timers.stage_database_move(&guard, *member).await?;", ""),
             ("the shared head keeps the cut when its recorded position holds",
              "if current.head.recorded() == at { return Ok(*cut); }", ""),
             ("pool adoption passes its checked source head for cut evidence",

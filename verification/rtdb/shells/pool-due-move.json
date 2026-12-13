@@ -29,7 +29,7 @@
         "rust/crates/cell/src/lifecycle/desk/operations.rs"
       ],
       "require": {
-        "publication and cleanup follow successful adoption": "let adopted = self\\.dispatcher\\.dispatch\\(&to_pool, LifecycleAct::Adopt \\{ name, db, from_pool: pool\\.clone\\(\\) \\}\\)\\.await\\?;\\s*let end_position = match adopted \\{\\s*LifecycleOutcome::Moved \\{ to_pool: adopted_in, end_position, \\.\\. \\} if adopted_in == to_pool => end_position,\\s*other => return Ok\\(other\\),\\s*\\};\\s*Ok\\(LifecycleOutcome::PoolMoved[^\\n]*\\)\\s*\\}[^\\{]+\\{\\s*if self\\.records\\.publish_route_move\\(&self\\.cell, pool, db, relocation\\)\\.await\\? \\{\\s*self\\.dispatcher\\.dispatch\\(pool, LifecycleAct::MarkMoved \\{ name, db, to_pool \\}\\)\\.await\\?;\\s*self\\.records\\.release_route_move"
+        "publication and cleanup follow successful adoption": "(?s)let adopted = self\\.dispatcher\\.dispatch\\(&to_pool, LifecycleAct::Adopt \\{ name, db, from_pool: pool\\.clone\\(\\), authority \\}\\)\\.await\\?;\\s*let end_position = match adopted \\{\\s*LifecycleOutcome::Moved \\{ database, to_pool: adopted_in, end_position \\}\\s*if database == db && adopted_in == to_pool && end_position == source_end => end_position,\\s*_ => return Err\\(.*?\\),\\s*\\};\\s*Ok\\(LifecycleOutcome::PoolMoved.*?async fn finish_pool_move.*?if let Some\\(source\\) = self\\.records\\.publish_route_move.*?LifecycleAct::MarkMoved \\{ name, db, to_pool: to_pool\\.clone\\(\\), authority \\}.*?self\\.records\\.release_route_move"
       }
     },
     {
@@ -37,8 +37,8 @@
         "rust/crates/cell/src/due_queue.rs"
       ],
       "require": {
-        "stage keeps exact database and row subjects": "let subject = db\\.to_string\\(\\);\\s*self\\.move_subject\\(from, db, &subject, &operation\\)\\.await\\?;\\s*let root = [^\\n]*;\\s*let prefix = format!\\(\\\"\\{root\\}\\{subject\\}-\\\"\\);[\\s\\S]*?self\\.move_subject\\(from, db, subject, &operation\\)\\.await\\?;",
-        "stage waits for source claims and arms the same obligation before retirement": "if entry\\.body\\.claim\\.is_some\\(\\) \\{\\s*return Err\\(rtdb_log::log_error\\(logkeeper_contract::Refusal::Busy\\)\\);\\s*\\}\\s*let destination = marker\\.moved_to\\(to, entry\\.body\\.deadline\\);\\s*self\\.arm_indexed\\(&destination, entry\\.body, ArmSchedule::Keep\\)\\.await\\?;\\s*\\}\\s*MoveInvitations::RetireFromSource => self\\.clear_disposed\\(&marker\\)\\.await\\?,",
+        "stage keeps exact database and row subjects": "let subject = db\\.to_string\\(\\);\\s*self\\.move_subject\\(guard, db, &subject, &operation\\)\\.await\\?;\\s*let root = [^\\n]*;\\s*let prefix = format!\\(\\\"\\{root\\}\\{subject\\}-\\\"\\);[\\s\\S]*?self\\.move_subject\\(guard, db, subject, &operation\\)\\.await\\?;",
+        "stage waits for source claims and arms the same obligation before retirement": "if entry\\.body\\.claim\\.is_some\\(\\) \\{\\s*return Err\\(rtdb_log::log_error\\(logkeeper_contract::Refusal::Busy\\)\\);\\s*\\}\\s*let destination = marker\\.moved_to\\(to, entry\\.body\\.deadline\\);\\s*self\\.arm_indexed\\(&destination, entry\\.body, ArmSchedule::Keep, Some\\(guard\\)\\)\\.await\\?;\\s*\\}\\s*MoveInvitations::RetireFromSource => \\{\\s*guard\\.check\\(\\)\\.await\\?;\\s*if let Cleared::Removed\\(shard\\) = self\\.clear_generation\\(&marker, entry\\.generation, Clearing::Dispose\\)\\.await\\?",
         "database obligations move and pool admission and cleanup invitations stay": "fn follows_database\\(self\\) -> bool \\{\\s*match self \\{\\s*Self::Erasure \\| Self::Collect \\| Self::Maintenance \\| Self::Sweep \\| Self::PinExpiry\\s*\\| Self::RowDeadline \\| Self::ReactionConversion \\| Self::RowExpiry \\| Self::AfterErase \\| Self::ScopeJob \\| Self::IndexExpiry => true,\\s*Self::Orphan \\| Self::Fence \\| Self::Awake \\| Self::Unbound \\| Self::Fork \\| Self::ForkStaging\\s*\\| Self::ForkEdge \\| Self::Dispose \\| Self::RegisterDisposal => false,"
       }
     },
@@ -71,7 +71,7 @@
         "rust/crates/cell/src/lifecycle/seats.rs"
       ],
       "require": {
-        "a move stages source timers and row deadlines before adopting": "(?s)for member in &members \\{\\s*timers\\.stage_database_move\\(from, &self\\.pool, \\*member\\)\\.await\\?;\\s*\\}\\s*crate::due_runner::row_deadlines::stage_move\\(&self\\.registers, from, &self\\.pool, db, roots, self\\.node\\.as_str\\(\\)\\)\\.await\\?;.*?adopt"
+        "a move stages source timers and row deadlines before adopting": "(?s)for member in &members \\{\\s*timers\\.stage_database_move\\(&guard, \\*member\\)\\.await\\?;\\s*\\}\\s*crate::due_runner::row_deadlines::stage_move\\(&self\\.registers, &guard, roots, self\\.node\\.as_str\\(\\)\\)\\.await\\?;\\s*for member in members \\{\\s*self\\.registers\\.fired_dues\\(\\)\\.stage_database_move\\(&guard, member\\)\\.await\\?;\\s*\\}\\s*guard\\.check\\(\\)\\.await\\?;\\s*if let Err\\(error\\) = log\\.seal\\(old\\.head\\.version, Next::Move"
       }
     }
   ]

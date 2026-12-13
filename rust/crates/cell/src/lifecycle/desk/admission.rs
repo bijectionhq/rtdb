@@ -3,6 +3,20 @@
 use super::*;
 use rtdb_value::{names::CellName, tenant::TenantSelectors};
 
+pub(super) enum ReceiptClaim {
+    Ordinary(Option<Db>),
+    Move(Db),
+}
+
+impl ReceiptClaim {
+    fn planned(&self) -> Option<Db> {
+        match self {
+            Self::Ordinary(planned) => *planned,
+            Self::Move(database) => Some(*database),
+        }
+    }
+}
+
 impl LifecycleDesk {
     pub(crate) async fn raise_stale_work_bound(
         &self, caller: &CallerScope, founder: Db, request: crate::records::FounderRaise,
@@ -32,6 +46,9 @@ impl LifecycleDesk {
         request: LifecycleRequest,
     ) -> Result<LifecycleOutcome> {
         let pool = request.pool().clone();
+        if receipt_key.principal != caller.principal() {
+            return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "Caller does not own this lifecycle receipt"));
+        }
         if !caller.admits_pool(&pool) {
             return Err(Anomaly::from_code(crate::errors::POOL_SCOPE, format!("Caller is not authorized to act on pool {pool}")));
         }
@@ -40,20 +57,23 @@ impl LifecycleDesk {
             return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "Caller is not authorized for this lifecycle verb"));
         }
 
+        let fingerprint = request.fingerprint()?;
+        if let LifecycleRequest::MovePool { name, from_pool, to_pool, db, route_generation } = request {
+            if !caller.admits_pool(&to_pool) {
+                return Err(Anomaly::from_code(crate::errors::POOL_SCOPE, "Caller is not authorized for the destination pool"));
+            }
+            return self.settle_pool_move(name, from_pool, to_pool, db, route_generation, receipt_key, now_millis, fingerprint).await;
+        }
+
         // A ledger is never re-created from an earlier cut: refused before any receipt or act.
         if let Some(rebuilt) = request.base_rebuilds() {
             self.records.require_rebuildable(&self.cell, rebuilt).await?;
         }
 
-        let fingerprint = request.fingerprint()?;
-
         // Check HistoryPolicy at admission before writing a receipt or dispatching an act (T6).
         let act = match &request {
             LifecycleRequest::Create { name, history_window, planned, class, census, custody_edep, audience, .. } => {
                 let window = self.policy.resolve(*history_window)?;
-                if receipt_key.principal != caller.principal() {
-                    return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "A create receipt must belong to its creator"));
-                }
                 LifecycleAct::Create {
                     custody_edep: *custody_edep,
                     name: name.clone(),
@@ -155,9 +175,7 @@ impl LifecycleDesk {
             LifecycleRequest::Resume { name, db, expected_head, .. } => {
                 LifecycleAct::Resume { name: name.clone(), db: *db, expected_head: *expected_head }
             }
-            LifecycleRequest::MovePool { to_pool, db, .. } => {
-                LifecycleAct::MovePool { db: *db, to_pool: to_pool.clone() }
-            }
+            LifecycleRequest::MovePool { .. } => unreachable!("Move is settled at its route owner"),
             LifecycleRequest::ClearQuarantine { name, db, seal, .. } => {
                 LifecycleAct::ClearQuarantine { name: name.clone(), db: *db, seal: seal.clone() }
             }
@@ -195,7 +213,7 @@ impl LifecycleDesk {
         let planned = request.planned();
         let pool_ref = &pool;
         let request_ref = &request;
-        let outcome = self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, planned, move |created_fresh, watermark| async move {
+        self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, ReceiptClaim::Ordinary(planned), move |created_fresh, watermark| async move {
             if matches!(request_ref, LifecycleRequest::Create { .. } | LifecycleRequest::Fork { .. }) {
                 self.records.require_open_route_pool(&self.cell, pool_ref).await?;
             }
@@ -205,20 +223,8 @@ impl LifecycleDesk {
                 self.claim_attach(caller, pool_ref, *child, name.as_ref(), reservation_receipt, audience, watermark).await?;
                 return self.complete_attach(pool_ref, placement, name.clone(), *child).await;
             }
-            if let LifecycleRequest::MovePool { name, db, to_pool, route_generation, .. } = request_ref {
-                self.prepare_pool_move(pool_ref, name.clone(), *db, to_pool.clone(), *route_generation, receipt_key).await
-            } else {
-                self.dispatch(pool_ref, act).await
-            }
-        }).await?;
-
-        // The keeper result is durable before publication. A receipt replay also finishes publication
-        // and the source marker, including when control stopped between these steps.
-        if let (LifecycleRequest::MovePool { name, db, to_pool, .. }, LifecycleOutcome::PoolMoved { .. }) = (request, &outcome)
-        {
-            self.finish_pool_move(&pool, name, db, to_pool, &Relocation::Lifecycle(receipt_key.clone())).await?;
-        }
-        Ok(outcome)
+            self.dispatch(pool_ref, act).await
+        }).await
     }
 
     /// The caller presented a pool-lifecycle grant at the control process.
@@ -233,18 +239,18 @@ impl LifecycleDesk {
         hash.update(pool.as_str().as_bytes());
         let fingerprint = hash.finalize().into();
         let pool_ref = &pool;
-        self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, None, move |_, _| async move {
+        self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, ReceiptClaim::Ordinary(None), move |_, _| async move {
             self.dispatch(pool_ref, LifecycleAct::RetirePool { pool: pool_ref.clone(), mode }).await
         }).await
     }
 
-    async fn with_receipt<F, Fut>(
+    pub(super) async fn with_receipt<F, Fut>(
         &self,
         pool: &Pool,
         receipt_key: &ReceiptKey,
         now_millis: i64,
         fingerprint: [u8; 32],
-        planned: Option<Db>,
+        claim: ReceiptClaim,
         work: F,
     ) -> Result<LifecycleOutcome>
     where
@@ -262,7 +268,7 @@ impl LifecycleDesk {
 
         let initial = ReceiptRecord {
             request_fingerprint: fingerprint,
-            planned,
+            planned: claim.planned(),
             outcome: None,
             issued_at_millis: receipt_key.issued_at_millis,
         };
@@ -293,13 +299,13 @@ impl LifecycleDesk {
             existing_view.as_ref(),
         ) {
             ReceiptAdmissionStep::Expired => {
-                if created_fresh {
+                if created_fresh && matches!(claim, ReceiptClaim::Ordinary(_)) {
                     let _ = self.records.delete_unfinished_receipt(pool, receipt_key, fingerprint).await;
                 }
                 return Err(Anomaly::from_code(crate::errors::RECEIPT_EXPIRED, "Retry key issued_at is at or below the pool's expired_through watermark"));
             }
             ReceiptAdmissionStep::FutureSkew => {
-                if created_fresh {
+                if created_fresh && matches!(claim, ReceiptClaim::Ordinary(_)) {
                     let _ = self.records.delete_unfinished_receipt(pool, receipt_key, fingerprint).await;
                 }
                 return Err(Anomaly::from_code(crate::errors::RECEIPT_SKEW, "Retry key issued_at exceeds allowed clock skew"));
@@ -312,6 +318,13 @@ impl LifecycleDesk {
         }
         // A concurrent retry may win completion, in which case return the recorded outcome.
         let outcome = work(created_fresh, confirmed_watermark).await?;
+        self.complete_receipt(pool, receipt_key, now_millis, fingerprint, outcome).await
+    }
+
+    pub(super) async fn complete_receipt(
+        &self, pool: &Pool, receipt_key: &ReceiptKey, now_millis: i64, fingerprint: [u8; 32],
+        outcome: LifecycleOutcome,
+    ) -> Result<LifecycleOutcome> {
         let finish = self
             .records
             .finish_receipt(pool, receipt_key, fingerprint, outcome.clone())

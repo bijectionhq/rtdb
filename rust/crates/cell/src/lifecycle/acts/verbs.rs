@@ -28,8 +28,8 @@ use crate::lifecycle::desk::{DropScope, GenesisDatabase, IdClaim, LifecycleAct};
 use crate::name::DatabaseName;
 use crate::records::{
     ControlFamily, DatabaseClass, DiscardedBirth, DropRecord, ForkDiscard, ForkDiscardFence, ForkDiscardTarget,
-    ForkDisposition, ForkSource, LifecycleOutcome, NamedRecord, RestoreReceipt, RouteClaim, ScopeRef, ServingScope,
-    TerminalSealEvidenceRecord,
+    ForkDisposition, ForkSource, LifecycleOutcome, MoveAuthority, MoveGuard, MovePhase, NamedRecord,
+    RestoreReceipt, RouteClaim, ScopeRef, ServingScope, TerminalSealEvidenceRecord,
 };
 use crate::lifecycle::pool_heads::RetireOutcome;
 use crate::lifecycle::seats::SeatKind;
@@ -135,9 +135,9 @@ impl LifecycleActs {
                 let serving = self.heads.derive(db, Disposition::Serving).await?;
                 self.resume(db, expected_head, serving).await
             }
-            LifecycleAct::MovePool { db, to_pool, .. } => self.move_out(db, to_pool).await,
-            LifecycleAct::Adopt { name, db, from_pool } => self.adopt(db, name.as_ref(), from_pool).await,
-            LifecycleAct::MarkMoved { name, db, to_pool } => self.mark_moved(db, name.as_ref(), to_pool).await,
+            LifecycleAct::MovePool { db, to_pool, authority } => self.move_out(db, to_pool, &authority).await,
+            LifecycleAct::Adopt { name, db, from_pool, authority } => self.adopt(db, name.as_ref(), from_pool, &authority).await,
+            LifecycleAct::MarkMoved { name, db, to_pool, authority } => self.mark_moved(db, name.as_ref(), to_pool, &authority).await,
             LifecycleAct::EditHistoryWindow { db, window, .. } => self.edit_history_window(db, window).await,
             LifecycleAct::EditCensusRegister { db, declaration, .. } => self.edit_census_register(db, declaration).await,
             LifecycleAct::Extension { .. } => Err(super::super::extension::unsupported()),
@@ -847,10 +847,14 @@ impl LifecycleActs {
     }
 
     /// Parks the source at a complete checkpoint before the destination pulls its head.
-    pub async fn move_out(&self, db: Db, to_pool: Pool) -> Result<LifecycleOutcome> {
+    pub async fn move_out(&self, db: Db, to_pool: Pool, authority: &MoveAuthority) -> Result<LifecycleOutcome> {
         let tenancy = self.residency.tenancy(db);
         let _turn = tenancy.lock_turn().await;
         let (version, _, standing) = self.heads.read_standing(db).await?;
+        MoveGuard {
+            records: &self.records, cell: &self.cell, database: db, from: &self.pool, to: &to_pool,
+            authority, phase: MovePhase::Adopt,
+        }.check().await?;
         match standing {
             Standing::Ended(TerminalDecision::Moved { to_pool: current, end_position }) if current == to_pool.as_str() => {
                 return Ok(LifecycleOutcome::Moved { database: db, to_pool, end_position });
@@ -865,8 +869,15 @@ impl LifecycleActs {
     }
 
     /// The destination stages its deadlines, pulls the parked head and binds its name before route publication.
-    pub async fn adopt(&self, db: Db, name: Option<&DatabaseName>, from_pool: Pool) -> Result<LifecycleOutcome> {
+    pub async fn adopt(
+        &self, db: Db, name: Option<&DatabaseName>, from_pool: Pool, authority: &MoveAuthority,
+    ) -> Result<LifecycleOutcome> {
         let (source_version, _, carried) = self.heads.moved_standing(db, &from_pool).await?;
+        let guard = MoveGuard {
+            records: &self.records, cell: &self.cell, database: db, from: &from_pool, to: &self.pool,
+            authority, phase: MovePhase::Adopt,
+        };
+        guard.check().await?;
         let version = source_version.checked_add(1).ok_or_else(|| rtdb_log::log_error(logkeeper_contract::Refusal::Corrupted))?;
         let next_standing = carried
             .step(StandingEvent::PoolMove { next_head_version: version })
@@ -875,10 +886,12 @@ impl LifecycleActs {
         let plan = SealPlan::bracketed(
             &DueSet::empty(),
             after,
-            SealOp::Adopt { expected_version: source_version, from_pool, next_standing },
+            SealOp::Adopt { expected_version: source_version, from_pool: from_pool.clone(), next_standing, authority: authority.clone() },
             version,
         );
-        let records = name.map(|name| PostSealRecord::Name(NameWrite::Bind { name: name.clone(), db, route: RouteClaim::Keep }))
+        let records = name.map(|name| PostSealRecord::Name(NameWrite::Adopt {
+            name: name.clone(), db, from: from_pool, authority: authority.clone(),
+        }))
             .into_iter().collect();
         match self.execute_seal_plan(db, plan, records).await? {
             SealOutcome::Sealed { lsn, .. } => {
@@ -890,17 +903,24 @@ impl LifecycleActs {
 
     /// Pool move, source side, last step: once the route names `to_pool`, `name`'s
     /// `Bound{db} → Moved{db, to_pool}` here. Only the placement confirmed by the head is marked.
-    pub async fn mark_moved(&self, db: Db, name: Option<&DatabaseName>, to_pool: Pool) -> Result<LifecycleOutcome> {
+    pub async fn mark_moved(
+        &self, db: Db, name: Option<&DatabaseName>, to_pool: Pool, authority: &MoveAuthority,
+    ) -> Result<LifecycleOutcome> {
         let (_, _, current) = self.heads.read_standing(db).await?;
+        let guard = MoveGuard {
+            records: &self.records, cell: &self.cell, database: db, from: &self.pool, to: &to_pool,
+            authority, phase: MovePhase::MarkSource,
+        };
+        guard.check().await?;
         let Standing::Ended(TerminalDecision::Moved { to_pool: moved, end_position }) = current else {
             return Err(Anomaly::from_code(crate::errors::MOVE_CONFLICT, format!("{db} has not been moved out of {}", self.pool)));
         };
         if moved != to_pool.as_str() {
             return Err(ended(db));
         }
-        self.heads.retire_moved_dues(db, &to_pool).await?;
+        self.heads.retire_moved_dues(&guard).await?;
         if let Some(name) = name {
-            self.records.mark_name_moved(&self.pool, name.as_str(), db, &to_pool).await?;
+            self.records.mark_name_moved(name.as_str(), &guard).await?;
         }
         Ok(LifecycleOutcome::Moved { database: db, to_pool, end_position })
     }

@@ -14,8 +14,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use logkeeper_contract::{EndCause, Refusal};
 use rtdb_cell::due::DuePurpose;
-use rtdb_cell::lifecycle::desk::DropScope;
-use rtdb_cell::records::{DropRecord, NameRecord};
+use rtdb_cell::lifecycle::desk::{
+    ActDispatcher, AllowAuthorized, CallerScope, DropScope, LifecycleAct, LifecycleDesk, LifecycleRead, LifecycleReadAnswer,
+    LifecycleRequest,
+};
+use rtdb_cell::records::{DropRecord, HistoryPolicy, NameRecord, ReceiptKey, RouteGeneration};
 use rtdb_cell::routing::{CellRouter as Edge, Next as EdgeNext, RouteControl as Control};
 use rtdb_cell::standing::{ExpectedHead, SuspensionId};
 
@@ -58,6 +61,60 @@ fn one_cell_ca() -> (SharedLog, SharedLog) {
     (a, b)
 }
 
+struct MoveDispatch {
+    source: Arc<LifecycleActs>,
+    destination: Arc<LifecycleActs>,
+    source_log: PoolLog,
+    parked: Mutex<Option<Versioned<Head>>>,
+    after_prepare: Box<dyn Fn() + Send + Sync>,
+}
+
+#[async_trait::async_trait]
+impl ActDispatcher for MoveDispatch {
+    async fn dispatch(&self, pool: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome> {
+        let acts = if pool == self.source.pool() { &self.source } else { &self.destination };
+        let prepared = match &act {
+            LifecycleAct::MovePool { db, .. } => Some(*db),
+            _ => None,
+        };
+        let result = acts.act(act).await?;
+        if let Some(db) = prepared {
+            let observed = head(&self.source_log, db).await;
+            *self.parked.lock() = Some(observed);
+            (self.after_prepare)();
+        }
+        Ok(result)
+    }
+
+    async fn read(&self, _: &Pool, read: LifecycleRead) -> Result<LifecycleReadAnswer> {
+        panic!("unexpected read {read:?}");
+    }
+}
+
+async fn run_move(
+    registers: &Registers, source: &Node, destination: &Node, name: DatabaseName, db: Db,
+    after_prepare: impl Fn() + Send + Sync + 'static,
+) -> Result<(LifecycleOutcome, Versioned<Head>)> {
+    let records = registers.control_records();
+    for pool in [source.acts.pool(), destination.acts.pool()] {
+        records.bind_pool_domain(pool, &rtdb_store::register::Domain::new("one")).await?;
+    }
+    let dispatch = Arc::new(MoveDispatch {
+        source: source.acts.clone(), destination: destination.acts.clone(), source_log: source.log.clone(),
+        parked: Mutex::new(None), after_prepare: Box::new(after_prepare),
+    });
+    let desk = LifecycleDesk::new(source.acts.cell().clone(), records, HistoryPolicy::default(), 30_000,
+        Arc::new(AllowAuthorized), dispatch.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
+    let caller = CallerScope::Control { principal: "operator".into() };
+    let key = ReceiptKey { issued_at_millis: 1, principal: caller.principal().into(), key: "move".into() };
+    let outcome = desk.admit(&caller, &key, 1, LifecycleRequest::MovePool {
+        name: Some(name), db, from_pool: source.acts.pool().clone(), to_pool: destination.acts.pool().clone(),
+        route_generation: RouteGeneration::FIRST,
+    }).await?;
+    let parked = dispatch.parked.lock().take().expect("expected the prepared source head");
+    Ok((outcome, parked))
+}
+
 #[tokio::test]
 async fn a_pool_move_rehomes_the_same_parked_head() {
     let registers = registers();
@@ -76,16 +133,11 @@ async fn a_pool_move_rehomes_the_same_parked_head() {
     let db = created(&x, "n").await;
     assert_eq!(x.wake(db, false).await.expect("wake"), Outcome::Writing { db });
 
+    let (outcome, parked) = run_move(&registers, &x, &y, name, db, || {}).await.expect("move");
     assert!(matches!(
-        x.acts.move_out(db, b.clone()).await.expect("move out"),
-        LifecycleOutcome::Moved { database, to_pool, .. } if database == db && to_pool == b
+        outcome,
+        LifecycleOutcome::PoolMoved { database, to_pool, route_generation: RouteGeneration(2), .. } if database == db && to_pool == b
     ));
-    let parked = head(&x.log, db).await;
-    assert!(matches!(
-        y.acts.adopt(db, Some(&name), a.clone()).await.expect("adopt"),
-        LifecycleOutcome::Moved { database, to_pool, .. } if database == db && to_pool == b
-    ));
-    x.acts.mark_moved(db, Some(&name), b.clone()).await.expect("mark moved");
 
     let adopted = head(&y.log, db).await;
     assert_eq!(adopted.pool, pool_id(&b).expect("pool"));
@@ -124,11 +176,8 @@ async fn a_parked_move_with_a_forged_certificate_is_refused_before_adoption() {
     ], "y", key(2));
     let db = created(&x, "n").await;
     assert_eq!(x.wake(db, false).await.expect("wake"), Outcome::Writing { db });
-    x.acts.move_out(db, b.clone()).await.expect("move out");
-
-    forged_a.forge(forged_signature);
     let name = DatabaseName::parse("n").unwrap();
-    let refused = y.acts.adopt(db, Some(&name), a.clone()).await.unwrap_err();
+    let refused = run_move(&registers, &x, &y, name, db, move || forged_a.forge(forged_signature)).await.unwrap_err();
     assert_eq!(refused.code.name, "rtdb/fence-certificate");
     assert_eq!(y.db(db).head().await.unwrap().pool, pool_id(&a).unwrap());
     assert!(registers.control_records().name(&b, "n").await.expect("name").is_none());
