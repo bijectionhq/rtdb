@@ -14,7 +14,6 @@ pub(in crate::pipeline) struct Append {
     /// Rows removed by this control decision's head transition.
     pub(super) head_removals: rtdb_fold_persisted::row_deadlines::RowRemovals,
     pub(super) automatic_expiries: BTreeMap<rtdb_fold_persisted::row_deadlines::ExpiryDeadline, bool>,
-    pub(super) escrow_bounds: BTreeSet<rtdb_log::head_annex::EscrowBound>,
     pub(super) reaction_edits: bool,
     pub(super) reaction_receipts: Option<Arc<rtdb_fold_persisted::history::IndexHead>>,
     /// An earlier automatic deadline armed by the exact acknowledged record.
@@ -202,12 +201,6 @@ impl Authority {
         let row_deadlines = row_deadlines::DeadlineBatch::from_writes(
             &mut writes, self.row_deadline_store.as_ref(), self.restore, self.owner_reactions.as_ref(),
         ).map_err(AttemptError::BeforeAppend)?;
-        let escrow_bounds: BTreeSet<_> = writes.iter().flat_map(|write| write.escrow_bounds.iter().cloned()).collect();
-        if !escrow_bounds.is_empty() {
-            let seat = self.db_log.seat().ok_or_else(|| AttemptError::BeforeAppend(rtdb_log::no_writer()))?;
-            seat.log.mark_external_escrow_bounds(self.writer_epoch.epoch.0, seat.segment().id, &escrow_bounds)
-                .await.map_err(|error| AttemptError::BeforeAppend(rtdb_log::write_anomaly(error)))?;
-        }
         let cut = acknowledged::Cut { log_number: self.db_log.number(), epoch: self.writer_epoch.epoch.0, through: expected.0 };
         self.next = next(expected).map_err(AttemptError::Local)?;
         Ok(Prepared { records, row_deadlines, cut, writes, charges, tail, frame_digests, restore_opening })

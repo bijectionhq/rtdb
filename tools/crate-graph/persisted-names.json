@@ -15374,6 +15374,14 @@
     "proto.message rtdb.data.v1.ReadEscrowChargeRequest"
    ],
    "reason": "P9 fence-owned escrow deleted: sole consumer withdrew (Bijection round 66)"
+  },
+  {
+   "names": [
+    "error.code rtdb/escrow-obligations-unknown",
+    "proto.rpc rtdb.data.v1.Data.ReadEscrowCharge",
+    "proto.rpc rtdb.data.v1.Data.RecoverEscrowReceipt"
+   ],
+   "reason": "P9 fence-owned escrow deleted: sole consumer withdrew (Bijection round 66)"
   }
  ]
 }

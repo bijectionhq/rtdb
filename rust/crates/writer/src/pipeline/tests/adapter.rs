@@ -1930,7 +1930,6 @@ async fn a_later_typed_submit_in_a_group_is_judged_after_the_earlier_one_it_conf
 #[tokio::test]
 async fn pipelined_redeems_use_the_first_durable_revocation_position() {
     use std::{collections::BTreeSet, num::NonZeroU64};
-    use rtdb_log::head_annex::{EscrowBound, HeadAnnex};
     use rtdb_typed::{
         escrow::{AccountId, Action, Movement, Receipt as EscrowReceipt, Request, reservation_address},
         fence::{FenceClaim, FenceId, FenceIssuer, FenceKey, FenceLineage, FenceNamespace, FenceValue, FenceWrite, LineageStamp},
@@ -2105,16 +2104,6 @@ async fn pipelined_redeems_use_the_first_durable_revocation_position() {
     let (_, committed) = writer.writes().commit_one(authority, write).await.unwrap();
     let [accepted] = committed.as_slice() else { panic!("one Redeem receipt") };
     assert!(matches!(accepted.adapter, Some(Evidence::Applied { escrow: Some(EscrowReceipt::Redeemed { units: 2, .. }), .. })));
-    let head = cell.logs.head(DATABASE).await.unwrap();
-    let membership = |group: &adapter::BoundGroup| {
-        let generation = writer.head().meta.table(&group.table.table_ref()).unwrap().generation;
-        EscrowBound::new(group.bound_key().canonical_bytes().into_boxed_slice(), NonZeroU64::new(generation + 1).unwrap()).unwrap()
-    };
-    assert_eq!(HeadAnnex::decode(&head.annex).unwrap().external_escrow_bounds, [membership(&bound), membership(&installation_bound)].into());
-    let refusal = writer.forks().restore_to(before_link.system_time, None).await.unwrap_err();
-    assert_eq!(refusal.code, rtdb_log::errors::ESCROW_OBLIGATIONS_UNKNOWN);
-    assert_eq!(cell.logs.head(DATABASE).await.unwrap(), head);
-
     let standalone_reservation = [12; 32];
     let standalone = escrow(&writer, holder, 12, BoundAuthority::EscrowHold,
         Action::Redeem { reservation: standalone_reservation, units: 2, fence });

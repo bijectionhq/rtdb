@@ -137,9 +137,6 @@ impl WriterCore {
     /// hold's snapshot and its decision, so the snapshot's undone intervals stay exact through `v`. It waits for a standing hold
     /// with `HOLD_POLL` backoff, waking that hold's issuer's due, up to 2·L, then gives its place up and answers retryably.
     pub async fn take_restore_hold_party(&self) -> Result<RestoreHoldParty> {
-        if let Some(seat) = self.db_log.seat() {
-            seat.log.require_escrow_rewind().await?;
-        }
         if let Some(gate) = self.seated_hold_gate() {
             gate.admits_restore().await?;
         }

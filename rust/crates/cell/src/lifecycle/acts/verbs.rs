@@ -707,8 +707,7 @@ impl LifecycleActs {
         match self.execute_seal_plan(db, plan, records(born.loss_cut.clone())).await {
             Ok(SealOutcome::Sealed { .. }) => Ok(loss_outcome(db, successor, lsn, born)),
             Ok(SealOutcome::Equivocated(_)) => Err(quarantined_during("declared loss")),
-            Err(error) if error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::LossRefuted))
-                || error.code == rtdb_log::errors::ESCROW_OBLIGATIONS_UNKNOWN =>
+            Err(error) if error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::LossRefuted)) =>
             {
                 let _ = self.end_unbound(successor).await;
                 Err(error)

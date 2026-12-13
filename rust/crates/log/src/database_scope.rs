@@ -341,7 +341,7 @@ impl DatabaseLog {
         const MAX_ANNEX_RETRY: usize = 16;
         for _ in 0..MAX_ANNEX_RETRY {
             if matches!(&next, Next::End(Ending::Lost { .. })) {
-                crate::head_annex::HeadAnnex::require_escrow_rewind(&observed.head.annex)?;
+                crate::head_annex::HeadAnnex::decode(&observed.head.annex).ok_or(Refusal::Corrupted)?;
             }
             if version < observed.last_seal || version > observed.head.version {
                 return Err(Refusal::HeadMoved { current: Box::new(observed.head) }.into());
@@ -386,12 +386,6 @@ impl DatabaseLog {
         Ok(crate::head_annex::HeadAnnex::decode(&observed.annex).ok_or(Refusal::Corrupted)?.control)
     }
 
-    /// Preflights a recovery operation against the current head even if its data cut predates escrow.
-    pub async fn require_escrow_rewind(&self) -> Result<()> {
-        let observed = self.observe_head().await.map_err(crate::log_anomaly)?;
-        crate::head_annex::HeadAnnex::require_escrow_rewind(&observed.head.annex).map_err(crate::log_anomaly)
-    }
-
     /// Marks a namespace in its ledger's head before appending its first lineage stamp.
     pub async fn mark_lineage_stamp(&self, writer_epoch: u64, namespace: Digest32) -> WriteResult<()> {
         for _ in 0..8 {
@@ -412,42 +406,6 @@ impl DatabaseLog {
                 Ok(kept) => {
                     if !crate::head_annex::HeadAnnex::decode(&kept.annex)
                         .is_some_and(|annex| annex.lineage_stamps.contains(&namespace))
-                    {
-                        return Err(Refusal::Corrupted.into());
-                    }
-                    return Ok(());
-                }
-                Err(WriteError::Definite(Refusal::HeadMoved { .. })) | Err(WriteError::Unknown(_)) => {}
-                Err(error) => return Err(error),
-            }
-        }
-        Err(Refusal::Busy.into())
-    }
-
-    /// Checks or records every affected declaration under the caller's live writer epoch before its first affected append.
-    pub async fn mark_external_escrow_bounds(
-        &self, writer_epoch: u64, segment: SegmentId, bounds: &std::collections::BTreeSet<crate::head_annex::EscrowBound>,
-    ) -> WriteResult<()> {
-        if bounds.is_empty() { return Ok(()); }
-        for _ in 0..8 {
-            let observed = self.observe_head().await?;
-            if (self.scoped_heads.is_some() && observed.writer_epoch != writer_epoch)
-                || !matches!(&observed.head.value, Head::Hot { segment: live, .. } if *live == segment)
-            {
-                return Err(Refusal::HeadMoved { current: Box::new(observed.head) }.into());
-            }
-            let mut annex = crate::head_annex::HeadAnnex::decode(&observed.head.annex).ok_or(Refusal::Corrupted)?;
-            if annex.external_escrow_bounds.is_superset(bounds) { return Ok(()); }
-            if annex.external_escrow_bounds.union(bounds).count() > usize::from(u16::MAX) {
-                return Err(Refusal::InvalidBasis.into());
-            }
-            annex.external_escrow_bounds.extend(bounds.iter().cloned());
-            let encoded = annex.encode();
-            if encoded.len() > logkeeper_contract::MAX_HEAD_ANNEX { return Err(Refusal::InvalidBasis.into()); }
-            match self.heads.set_annex(&self.db, observed.head.version, encoded).await {
-                Ok(kept) => {
-                    if !crate::head_annex::HeadAnnex::decode(&kept.annex)
-                        .is_some_and(|annex| annex.external_escrow_bounds.is_superset(bounds))
                     {
                         return Err(Refusal::Corrupted.into());
                     }

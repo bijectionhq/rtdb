@@ -1234,7 +1234,7 @@ fn ordered_erase_replay(
         escrow_issuer: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     };
     let resolved = super::state::prepare(&head, &memory, &ReadSet::empty(before), None, |_| {
-        Ok(super::decide::Decision::Append { position: erase.basis.position(), tx: record, cut: erase, escrow_bounds: Default::default() })
+        Ok(super::decide::Decision::Append { position: erase.basis.position(), tx: record, cut: erase })
     })?;
     let Resolved::Decided(append, _) = resolved else { panic!("erase should need no row reads") };
     let encoded = append.entry()?;

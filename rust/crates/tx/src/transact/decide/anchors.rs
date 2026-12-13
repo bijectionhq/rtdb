@@ -109,7 +109,7 @@ pub(crate) fn decide_anchors(view: &View<'_>, commit: &AnchorCommit, frame: Fram
         admitted_at: now, commit_ts, request: Some(CanonicalRequest([domain, &canonical].concat())),
         adapter_frame: None, escrow_issuer: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     };
-    Ok(Decision::Append { position: at.0, tx, cut, escrow_bounds: Default::default() })
+    Ok(Decision::Append { position: at.0, tx, cut })
 }
 
 /// The longest anchor path a registration reads: a unit and the ancestors its parent links name.

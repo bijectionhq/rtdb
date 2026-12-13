@@ -37,7 +37,6 @@ For a declared-loss successor of an unflushed fork, it records the lost fork's s
 The fork and restore paths bind the database, physical through position and catalog digest to the same root register or fork edge that K11 walks.
 A parked fork chooses a published inventory entry before fetching its root object by position.
 A cold restore verifies the catalog of the checked predecessor head against the inventory and promotes the newly sealed root after storing its checkpoint object.
-Declared loss and in-place restore refuse with `rtdb/escrow-obligations-unknown` while the live head annex carries an external escrow membership.
 Loss checks the annex again at the head CAS and before a loss successor can become writable.
 The private cold restore claim checks the annex at the exact base it would replace.
 Fork replay installs an exact registered birth catalog until the child publishes its own replacement.

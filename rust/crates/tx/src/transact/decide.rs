@@ -20,7 +20,6 @@ pub(crate) enum Decision {
     /// `cut` is where the record publishes: its own position.
     Append {
         position: u64, tx: ResolvedTransact, cut: Cut,
-        escrow_bounds: BTreeSet<rtdb_log::head_annex::EscrowBound>,
     },
 }
 
@@ -126,7 +125,7 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
         fingerprint, receipt, metadata, effects, receipt_namespace, admitted_at: now, commit_ts,
         request: Some(canonical_request), adapter_frame: None, escrow_issuer: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     };
-    Ok(Decision::Append { position, tx, cut, escrow_bounds: Default::default() })
+    Ok(Decision::Append { position, tx, cut })
 }
 
 pub(super) struct OpsDecisionInput<'a> {

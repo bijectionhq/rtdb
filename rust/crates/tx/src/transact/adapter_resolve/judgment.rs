@@ -246,7 +246,6 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
             return Ok(Decision::Answer(Receipt { reservation_guard, ..receipt }));
         }
     };
-    let mut escrow_bounds = BTreeSet::new();
     let mut batch = match resolution {
         Resolution::Replay(_) => return Err(invalid_record()),
         Resolution::Validated { head, branch } if adapter.publication_settlement.is_none() && adapter.owner_settlements.is_none() => {
@@ -256,7 +255,6 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
             head, Version(position), assigned.ok_or_else(invalid_record)?, now, adapter, branch,
         )?,
         Resolution::Append(batch) => {
-            escrow_bounds = escrow_append_bounds(view.meta(), submit, &batch)?;
             let batch = batch.at_log_position(Version(position)).ok_or_else(||
                 Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "The adapter batch must follow the applied prefix"))?;
             SubmitFrame::from_batch(batch).with_publication_manifest(adapter.publication_manifest)
@@ -415,7 +413,6 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
             adapter_frame: Some(frame), escrow_issuer, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: single_shard, appended: None,
         },
         cut,
-        escrow_bounds,
     })
 }
 
@@ -449,29 +446,7 @@ fn record_revoked(
             request: Some(canonical_request), adapter_frame: Some(frame.encode()?), escrow_issuer: None,
             receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: single_shard, appended: None,
         },
-        escrow_bounds: BTreeSet::new(),
     })
-}
-
-fn escrow_append_bounds(
-    predecessor: &DbHead, submit: &adapter::Submit, batch: &rtdb_typed::judge::PreparedBatch,
-) -> Result<BTreeSet<rtdb_log::head_annex::EscrowBound>> {
-    use rtdb_typed::escrow::{Order, Receipt};
-
-    match (batch.escrow(), submit.external_escrow()) {
-        (Some(Receipt::Issued { .. } | Receipt::Abandoned { .. }), Some(Order::Standalone(movement)))
-        | (Some(Receipt::Redeemed { .. }), Some(Order::Reservation { movement, .. }))
-        | (Some(Receipt::Released { .. }), Some(Order::Release { movement, .. })) => {
-            let parent = movement.bound.bound_key();
-            std::iter::once(&parent).chain(batch.escrow_installation()).map(|key| {
-                let declaration = predecessor.table(&key.table.table_ref()).ok_or_else(invalid_record)?;
-                // The annex reserves zero. The first table generation in the catalog is zero.
-                let generation = declaration.generation.checked_add(1).and_then(std::num::NonZeroU64::new).ok_or_else(invalid_record)?;
-                rtdb_log::head_annex::EscrowBound::new(key.canonical_bytes().into_boxed_slice(), generation).ok_or_else(invalid_record)
-            }).collect()
-        }
-        _ => Ok(BTreeSet::new()),
-    }
 }
 
 /// All principal-bearing arms use the same effective trust fold.

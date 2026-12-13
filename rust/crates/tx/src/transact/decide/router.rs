@@ -188,7 +188,7 @@ fn append_router(view: &View<'_>, key: TxKey, effects: Vec<Effect>, frame: Frame
         admitted_at: now, commit_ts, request: Some(CanonicalRequest([ADMISSION_DOMAIN, &canonical].concat())),
         adapter_frame: None, escrow_issuer: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     };
-    Ok(Decision::Append { position: at.0, tx, cut, escrow_bounds: Default::default() })
+    Ok(Decision::Append { position: at.0, tx, cut })
 }
 
 /// Include each affected learned model in the same version-exact erase and taint its lifecycle row.

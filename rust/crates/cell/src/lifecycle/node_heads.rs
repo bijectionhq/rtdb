@@ -132,7 +132,6 @@ impl HeadAuthority for NodeHeads {
                 }
             }
             SealOp::Restore { expected_version, target_position, next_standing, retry_digest, kept, custody_edep } => {
-                self.seats.require_escrow_rewind(db).await?;
                 let version = self.parked_version(db, expected_version).await?;
                 let restored = self.seats.restore(db, version, target_position, retry_digest, kept, custody_edep).await?;
                 self.with_standing(db, restored, &next_standing).await
@@ -245,8 +244,7 @@ impl HeadAuthority for NodeHeads {
 
     /// A declared loss can seal without a fence quorum: one quiet window from the keepers' required limits
     /// outlasts any segment lease started before the operator's evidence of termination.
-    async fn await_quiet(&self, db: Db) -> Result<()> {
-        self.seats.require_escrow_rewind(db).await?;
+    async fn await_quiet(&self, _db: Db) -> Result<()> {
         let quiet = self.heads.quiet_window()?;
         self.monotonic.sleep(quiet.duration()).await;
         Ok(())

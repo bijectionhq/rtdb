@@ -15004,8 +15004,8 @@ class ShellTests(unittest.TestCase):
              ("lineage_stamps.last().is_some_and(|last| *last > namespace)", "false")),
             (unwraps, "            remaining\n        } else {\n            bytes\n        };\n        let (version_ceiling, body)",
              ("            namespaces\n        } else {\n            bytes\n        };\n        let (version_ceiling, body)",)),
-            (unwraps, "            lineage_stamps,\n            external_escrow_bounds,",
-             ("            lineage_stamps: BTreeSet::new(),\n            external_escrow_bounds,",)),
+            (unwraps, "            lineage_stamps,\n            founder_revisions,",
+             ("            lineage_stamps: BTreeSet::new(),\n            founder_revisions,",)),
             (stride, "pub const VERSION_CEILING_STRIDE: u64 = 1 << 32;", ("pub const VERSION_CEILING_STRIDE: u64 = 1 << 16;",)),
             (stride, "checked_next_multiple_of(VERSION_CEILING_STRIDE)", ("checked_add(0)",)),
             ("a raise refuses an End head, whose ceiling is final",
@@ -19479,24 +19479,16 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("external-escrow-reservation", law, original, mutants)
 
-    def test_p9_escrow_loss_refuses_rewind_of_an_affected_append(self):
+    def test_loss_and_restore_validate_the_exact_annex_before_register_writes(self):
         for law, original, mutant in (
-            ("Issue and both linked movements carry the parent and the ordered installation declaration",
-             "std::iter::once(&parent).chain(batch.escrow_installation())",
-             "std::iter::once(&parent)"),
-            ("the writer awaits one live head CAS for all affected declarations before preparing a send",
-             ".await.map_err(|error| AttemptError::BeforeAppend(rtdb_log::write_anomaly(error)))?;",
-             ".await.ok();"),
-            ("a nonempty live escrow set refuses recovery with its typed error",
-             "if annex.external_escrow_bounds.is_empty() {", "if true {"),
-            ("a loss retry cannot replace a head whose annex was marked after the initial check",
-             "match HeadAnnex::require_escrow_rewind(&current.annex) {",
-             "match HeadAnnex::require_escrow_rewind(&next.annex) {"),
-            ("cold restore checks the exact base before claiming the private register",
-             "HeadAnnex::require_escrow_rewind(&base.annex)?;\n            let staged = PendingRestore",
+            ("declare loss validates the exact head annex replaced by its CAS",
+             "HeadAnnex::decode(&current.annex).ok_or_else(malformed)?;",
+             "HeadAnnex::decode(&next.annex).ok_or_else(malformed)?;"),
+            ("cold restore validates the exact base annex before the register claim",
+             "HeadAnnex::decode(&base.annex).ok_or(Refusal::Corrupted)?;\n            let staged = PendingRestore",
              "let staged = PendingRestore"),
         ):
-            self.check_rejected_replacements("p9-escrow-loss", law, original, (mutant,))
+            self.check_rejected_replacements("scoped-delivery", law, original, (mutant,))
 
     def test_external_escrow_reclaim_binds_the_generation_and_never_credits_twice(self):
         for law, original, mutants in (
