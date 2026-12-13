@@ -773,9 +773,12 @@ impl<'a> ProgramRun<'a> {
         }
         let scalar = dispatch.scalar_id();
         use rtdb_lang::ScalarId as S;
-        if matches!(scalar, S::Power | S::Log | S::Substring | S::Replace | S::StringToArray | S::FormatType)
-            && let Some(null) = args.iter().position(is_null_literal)
-        {
+        let strict_args = match scalar {
+            S::Power | S::Log | S::Substring | S::Replace | S::StringToArray => args,
+            S::FormatType => &args[..1],
+            _ => &[],
+        };
+        if let Some(null) = strict_args.iter().position(is_null_literal) {
             for arg in args[..null].iter().filter(|arg| selects_payload(arg)) {
                 self.eval_node_masked(arg, batch, mask, ctx)?;
             }
