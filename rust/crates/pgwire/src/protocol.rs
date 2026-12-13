@@ -2165,7 +2165,7 @@ mod tests {
             let admission = frontend.session.admit_statement_read(&CancellationToken::new()).await.unwrap();
             let cursor = admission.execute_rows(query, None).await.unwrap();
             let outcome = PgSignature::admits_logical(&saved.result_types, cursor.runtime_schema()).err();
-            assert_eq!(outcome.as_ref().map(|error| error.code), error, "{source}");
+            assert_eq!(outcome.as_ref().map(|error| &error.code), error.as_ref(), "{source}");
             if let Some(error) = outcome {
                 assert_eq!(crate::sqlstate::sqlstate(&error.kind).as_str(), "0A000");
             }
