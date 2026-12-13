@@ -84,6 +84,26 @@ Copy each verified winner into the format-2 record at `(database, end_version - 
 Re-read the new records and receipts before removing the old keys.
 Evidence staged without a matching verified committed End cannot be migrated as a winner.
 
+## Crate boundaries
+
+`register_owner!` writes the declaring package's name into the `<owner>` segment of every register key, so a register family belongs to the crate that declares it.
+`ControlFamily` declares every control register family under the `rtdb-cell` owner, and every module that builds a control register key from it stays in `rtdb-cell`.
+That includes the directory store `ControlRecords`, the due queue and fired-due index, tenure fences, grant roots and the `Registers` bundle.
+Moving one of them would rename its persisted keys and the IAM prefixes rendered from them.
+
+Two concepts build no control register key, and each is its own crate below `rtdb-cell`.
+`rtdb-standing` owns `Standing`, the head annex's total seal-gating state machine, with its events, refusals and codec.
+`rtdb-pool-feed` owns the pool change feed over Logkeeper's head-advance stream: `PoolFeed`, `FeedSubscription`, their positions and continuity checks, and `classify_head`.
+The pool feed reads `Standing` from the annex, so `rtdb-pool-feed` depends on `rtdb-standing`.
+`rtdb-cell` and `rtdb-adapter-server` use both crates directly.
+
+The rest of `rtdb-cell` is one module of SPEC r4 §3.3 and §5, and its parts call each other by design.
+Control drives lifecycle acts, and the peer protocol dispatches requests to lifecycle acts and to the agent.
+`ControlRecords` routes name and route writes through the control client and the route appender.
+The due runner fires lifecycle acts and the agent's mover and disposal runner, and lifecycle seats arm row deadlines through it.
+`decide` is the pure core of the lifecycle act, with no consumer outside the lifecycle.
+`Seat` supervises one placed writer for the cell's residency, its only consumer.
+
 ## Pool membership as a log
 
 A pool's published membership is three register families, not one record.
