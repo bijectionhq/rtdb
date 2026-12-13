@@ -5293,3 +5293,9 @@ No shared descriptor source changed in S3E.
 | `change-feed` · a local slot requires its original table visibility and an absent image | MOVED CONTROL | `adapter_changes.rs::collect_address_markers` is Home-only and uses the absent cell scope to select the local route. The mutant drops that scope check. |
 | `change-feed` · the signed address supplies a missing event only for its owner table and admitted reader | MOVED CONTROL | `collect_address_markers` checks the signed Home owner instead of a dynamic shard id. The mutant drops the Home owner check. |
 | `change-feed` · a routed marker requires a whole table read and scope and has no competing row image | MOVED CONTROL | `adapter_changes.rs` carries routed access alongside the marker. The mutant removes the separate access check. |
+
+## Gate debt · writer residence
+
+| Shell and law | Classification | Live binding and control |
+| --- | --- | --- |
+| `view-cache` · the domain opens a residence under its discovered fork family | MOVED | `writer/src/opener.rs::open` still checks erase retirement and confines units to the discovered founder. Record protection now goes directly into `WriterCore::open` with the same database and founder. Mutants substitute the database for the founder in each confinement path or pass unrelated protection. |

@@ -13914,6 +13914,16 @@ class ShellTests(unittest.TestCase):
             "view-cache", "the domain opens a residence under its discovered fork family",
             confinement, (confinement.replace("founder", "db_id"),),
         )
+        self.check_rejected_replacements(
+            "view-cache", "the domain opens a residence under its discovered fork family",
+            "let protection = options.record_keys.protection(db_id, founder);",
+            ("let protection = options.record_keys.protection(db_id, db_id);",),
+        )
+        self.check_rejected_replacements(
+            "view-cache", "the domain opens a residence under its discovered fork family",
+            "WriterCore::open(options, db_log, protection)",
+            ("WriterCore::open(options, db_log, unrelated_protection)",),
+        )
 
     def test_residence_rejects_a_buffer_pool_over_another_store(self):
         pool = "let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::with_budget(Arc::clone(&store), Arc::clone(&options.buffer_budget)));"
