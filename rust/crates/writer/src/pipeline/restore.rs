@@ -350,7 +350,10 @@ impl Forks<'_> {
         let mut private = None;
         let (frame, accepted, restore_opening) = match &recovered {
             Some((segment, _, frame)) => {
-                let batch = log.segments.plain_batch(segment, at).await.map_err(log_anomaly)?;
+                let batch = {
+                    let _restore = log.scope_restore_register();
+                    log.segments.plain_batch(segment, at).await.map_err(log_anomaly)?
+                };
                 let accepted = self.database.db_log.open_frame(at, frame, segment, &batch).await
                     .map_err(rtdb_log::segment_log::segment_log_error)?.ok_or_else(invalid_restore)?;
                 let opening = self.database.db_log.open_restore_opening(at, frame, segment, &batch).await
@@ -602,7 +605,10 @@ impl Forks<'_> {
         }
         let mut private = None;
         let (frame, accepted) = if let Some((segment, _, frame)) = &recovered {
-            let batch = log.segments.plain_batch(segment, at).await.map_err(log_anomaly)?;
+            let batch = {
+                let _restore = log.scope_restore_register();
+                log.segments.plain_batch(segment, at).await.map_err(log_anomaly)?
+            };
             let accepted = self.database.db_log.open_frame(at, frame, segment, &batch).await
                 .map_err(rtdb_log::segment_log::segment_log_error)?.ok_or_else(invalid_restore)?;
             (frame.clone(), accepted)
@@ -836,6 +842,7 @@ impl Forks<'_> {
     ) -> Result<Option<(SegmentRef, [u8; 32], logkeeper_contract::Record)>> {
         let Some(segment) = working.value.segment() else { return Ok(None) };
         if segment.genesis.base != at { return Err(invalid_restore()); }
+        let _restore = log.scope_restore_register();
         let (end, chain) = fenced_end(log.verifier.as_ref(), &segment,
             log.maintenance.fence(&segment).await.map_err(write_anomaly)?)?;
         if end.0.checked_add(1) == Some(at.0) { return Ok(None); }
@@ -887,8 +894,11 @@ impl Forks<'_> {
             Some(gate) => match rewind_ticket(gate, at).await {
                 Ok(ticket) => Some(ticket),
                 Err(error) => {
-                    let (end, _) = fenced_end(log.verifier.as_ref(), &segment,
-                        log.maintenance.fence(&segment).await.map_err(write_anomaly)?)?;
+                    let (end, _) = {
+                        let _restore = log.scope_restore_register();
+                        fenced_end(log.verifier.as_ref(), &segment,
+                            log.maintenance.fence(&segment).await.map_err(write_anomaly)?)?
+                    };
                     if let Some(registers) = &log.scoped_heads {
                         registers.cancel_fenced_empty_restore(&log.db, retry, at, end).await.map_err(log_anomaly)?;
                     }
@@ -897,6 +907,8 @@ impl Forks<'_> {
             },
             None => None,
         };
+        // The append worker and fence both check the current head of the private restore.
+        let _restore = log.scope_restore_register();
         let pending = writer.send(at, vec![frame]).map_err(write_anomaly)?;
         let appended = pending.await.map_err(write_anomaly)?;
         drop(ticket);

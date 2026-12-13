@@ -503,6 +503,7 @@ impl DatabaseLog {
             Err(Refusal::NotFound) => return Ok(None),
             Err(error) => return Err(error),
         };
+        let _restore = self.scope_restore_register();
         Ok(match self.segments.read(&segment, segment.genesis.base, 1).await {
             Err(Refusal::Punctured) => None,
             _ => Some(segment),

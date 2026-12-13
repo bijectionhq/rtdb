@@ -256,7 +256,10 @@ impl crate::DatabaseLog {
     pub async fn frame_batch(&self, segment: &SegmentRef, at: Lsn) -> Result<crate::sealed_frame::SealedFrames> {
         use crate::{sealed_frame::SealedFrames, writer_seal::WriterSeal};
 
-        let batch = self.segments.plain_batch(segment, at).await.map_err(crate::log_anomaly)?;
+        let batch = {
+            let _restore = self.scope_restore_register();
+            self.segments.plain_batch(segment, at).await.map_err(crate::log_anomaly)?
+        };
         let mut next = Lsn(batch.seal.previous_last.0.checked_add(1).ok_or_else(invalid)?);
         let mut openings = Vec::new();
         while next <= batch.seal.last {
