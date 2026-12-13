@@ -9,7 +9,7 @@ use rtdb_tx::transact::Receipt;
 use rtdb_writer::runtime::{AnchoredReceipt, HomeReceipt, OwnerFeed, OwnerFeedLease, SeatedRead};
 use uuid::Uuid;
 
-use crate::{Home, ShardDatabases, ShardPort, ShardReader, multi::reads::certificate::{LogCertificateFrames, build}};
+use crate::{HeadPlacement as _, Home, ShardDatabases, ShardPort, ShardReader, multi::reads::certificate::{LogCertificateFrames, build}};
 
 pub(crate) struct SeatedHomeRead {
     pub(crate) database: Uuid,
