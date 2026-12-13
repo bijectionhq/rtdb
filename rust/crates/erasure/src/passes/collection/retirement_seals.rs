@@ -61,6 +61,14 @@ pub(crate) async fn seals(
     }
 }
 
+/// Visit sealed successors first so a retry can recover them from the original seals.
+pub(super) fn settlement_order(mut recorded: Vec<ObjectKey>, seals: &[(ObjectKey, UnitSeal)]) -> Vec<ObjectKey> {
+    let mut ordered: Vec<_> = seals.iter().map(|(key, _)| key)
+        .filter(|key| !recorded.contains(key)).cloned().collect();
+    ordered.append(&mut recorded);
+    ordered
+}
+
 /// Removes the seals beside `record_key`, once their punctures are done and before the record goes.
 pub(crate) async fn remove_seals(store: &UnitStore, record_key: &ObjectKey) -> Result<()> {
     rtdb_unit_store::passthrough::delete_missing_ok(store, seals_record(record_key)?.key()).await
@@ -74,3 +82,19 @@ fn encode_seals(seals: &[(ObjectKey, UnitSeal)]) -> Result<Bytes> {
     Ok(Bytes::from(serde_json::to_vec(&encoded).map_err(|_| malformed_retirement())?))
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settlement_visits_sealed_successors_before_every_recorded_object() {
+        let first = ObjectKey::new("first").unwrap();
+        let second = ObjectKey::new("second").unwrap();
+        let successor = ObjectKey::new("successor").unwrap();
+        let seal = UnitSeal { lineage: LineageId([1; 16]), keyring: [2; 16], object: 3 };
+        let seals = [(second.clone(), seal), (successor.clone(), seal)];
+        let order = settlement_order(vec![first.clone(), second.clone()], &seals);
+        assert_eq!(order, vec![successor, first, second]);
+    }
+}

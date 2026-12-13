@@ -559,19 +559,6 @@ impl<'a> Reachability<'a> {
         }
     }
 
-    /// Whether one of `db`'s own current roots, its newest among them, reaches `key` through home's image or any shard image a
-    /// root of roots lists (SHARD-v2 §2, K11): each root's projected objects, which follow every listed shard root. Read
-    /// again first, so a root registered since the last decision counts.
-    async fn own_roots_reach(&mut self, db: Uuid, key: &ObjectKey) -> Result<bool> {
-        self.refresh(db).await?;
-        for &root in &self.roots {
-            if self.probes.catalog_matches(root, false, |object| object == key).await? {
-                return Ok(true);
-            }
-        }
-        Ok(false)
-    }
-
     /// Whether the kernel finds every object in `kept` covered by the leaf's incoming `birth` catalog.
     async fn covered_by_birth(&mut self, birth: CatalogRoot, kept: &[ObjectKey]) -> Result<bool> {
         for key in kept {
@@ -911,13 +898,9 @@ impl Reclamation<'_> {
             let seals = retirement_seals::seals(store, &record_key, async {
                 self.seals_of(&super::erasure::with_successors(store, self.storage.units(), recorded.clone()).await?).await
             }).await?;
-            // The successors an erase named for a retired file go with it: listed first, since the stored seals are where
-            // a later pass finds them once the file is gone.
-            let mut retired: Vec<ObjectKey> = seals.iter().map(|(key, _)| key.clone()).filter(|key| !recorded.contains(key)).collect();
-            retired.extend(recorded);
             let record_database = rtdb_unit_store::reclaim_ledger::CollectionKey::parse(&record_key, db)?.database();
             let (deleted, left) = self.settle_retired_objects(
-                family, db, record_database, Some(record.at), retired, seals, &claims, &added, false,
+                family, db, record_database, Some(record.at), recorded, seals, &claims, &added,
             ).await?;
             collected.deleted += deleted;
             if left {
@@ -943,12 +926,8 @@ impl Reclamation<'_> {
         }
         let expanded = super::erasure::with_successors(store, self.storage.units(), recorded.clone()).await?;
         let seals = self.seals_of(&expanded).await?;
-        let mut retired: Vec<ObjectKey> = seals.iter().map(|(key, _)| key.clone()).filter(|key| !recorded.contains(key)).collect();
-        retired.extend(recorded);
-        // The final record retires everything the ended database reached, every image of its root of roots alike, so no
-        // root of its own is left to keep an object from it.
         let (deleted, left) = self.settle_retired_objects(
-            family, db, record.database, None, retired, seals, &claims, &BTreeSet::new(), false,
+            family, db, record.database, None, recorded, seals, &claims, &BTreeSet::new(),
         ).await?;
         Ok(Collected {
             deleted,
@@ -956,20 +935,13 @@ impl Reclamation<'_> {
         })
     }
 
-    /// Deletes each of `retired` no current root of the lineage reaches, and reports whether any is left.
-    ///
-    /// Two guards keep an object a record names as retired although a root of the database still needs it (SHARD-v2 §2, K11),
-    /// whatever node wrote the record, so they also cover records written before `root_changes` judged the root of roots
-    /// whole: an object the same record names as added, and, for a database of shards (`sharded`), every object one of its own
-    /// current roots reaches through home's image or any shard image a root of roots lists, its newest root among them. A shard
-    /// split off another lists the giver's files by reference, so one image dropping a file leaves it reached while another
-    /// image still lists it. Such an object is not this record's to take, and the record settles without it: the root whose
-    /// images all stop reaching it retires it in its own record. It is neither deleted nor punctured.
+    /// Settles exact recorded objects and their sealed successors against current family reachability.
+    /// A record that also adds an object leaves it under the acquiring publication's custody.
     #[allow(clippy::too_many_arguments)]
     async fn settle_retired_objects(
         &self, family: &mut Reachability<'_>, db: Uuid,
-        record_database: Uuid, at: Option<u64>, retired: Vec<ObjectKey>, seals: Vec<(ObjectKey, UnitSeal)>,
-        claims: &BTreeMap<ObjectKey, Vec<Claim>>, added: &BTreeSet<ObjectKey>, sharded: bool,
+        record_database: Uuid, at: Option<u64>, recorded: Vec<ObjectKey>, seals: Vec<(ObjectKey, UnitSeal)>,
+        claims: &BTreeMap<ObjectKey, Vec<Claim>>, added: &BTreeSet<ObjectKey>,
     ) -> Result<(usize, bool)> {
         if record_database != db {
             return Err(Anomaly::from_code(
@@ -977,6 +949,7 @@ impl Reclamation<'_> {
                 format!("Retirement record belongs to database {record_database}, not {db}"),
             ));
         }
+        let retired = retirement_seals::settlement_order(recorded, &seals);
         for key in &retired {
             if rtdb_unit_store::reclaim_ledger::exclusive_database(key).is_some_and(|owner| owner != db) {
                 return Err(Anomaly::from_code(
@@ -989,24 +962,9 @@ impl Reclamation<'_> {
         let collection = CollectionRecords::new(store);
         let mut left = false;
         let mut deleted = BTreeSet::new();
-        // What a root of the database still needs is not the record's to take (SHARD-v2 §2, K11).
-        let mut kept = BTreeSet::new();
-        let mut candidates = Vec::with_capacity(retired.len());
-        for key in retired {
-            if added.contains(&key) {
-                kept.insert(key);
-            } else if sharded && family.own_roots_reach(db, &key).await? {
-                tracing::warn!(metric = "rtdb_collection_shared_retirement_kept", %db, object = %key,
-                    "A retired object is still reached by an image of a root of roots; it is kept");
-                kept.insert(key);
-            } else {
-                candidates.push(key);
-            }
-        }
-        let retired = candidates;
         // A retirement record's objects are governed by reachability alone: their upload claims leave with them.
         let no_claims = Claims::default();
-        for key in retired {
+        for key in retired.into_iter().filter(|key| !added.contains(key)) {
             family.refresh(db).await?;
             match family.decide(db, &key, at, &no_claims, false, ReachReaders::OtherThan(db)).await? {
                 RemovalDecision::Delete => {}
@@ -1026,7 +984,7 @@ impl Reclamation<'_> {
         // Settling punctures every object the record retires, not only this pass's deletions: an earlier pass may
         // have deleted some and failed before puncturing them.
         let punctured: Vec<(ObjectKey, Option<UnitSeal>)> = seals.into_iter()
-            .filter(|(key, _)| !kept.contains(key) && (!left || deleted.contains(key)))
+            .filter(|(key, _)| !added.contains(key) && (!left || deleted.contains(key)))
             .map(|(key, seal)| (key, Some(seal))).collect();
         let punctured = self.unshared(family, db, punctured).await?;
         self.puncture_retired(db, &punctured, BTreeSet::new()).await?;

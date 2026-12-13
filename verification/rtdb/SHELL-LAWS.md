@@ -5147,3 +5147,11 @@ No shared descriptor source changed in S3E.
 | `owner-mask-fence` R52/R53 · The placed mask-fence due has its own token | **GONE BY DESIGN** | Strict D1 still checks publication through the issuer's settled hold fence. |
 | `scope-mail-deleted` D4 · Online retirement of obsolete scoped-erase timers | **GONE BY DESIGN** | The queue selector directly refuses retired timers before claiming work. There is no startup migration. |
 | `hold-close-due` H.2.5 and `s3e-typed-refusals` · Only admitted work wakes or reaches a writer | **REBOUND** | Hold close keeps the Home payload, key, claimant and issuer binding. Retired erase due kinds and marker tokens refuse before the runner can claim them. |
+
+## PC-D15 Home retirement preparation
+
+| Law | Disposition | Surviving coverage |
+| --- | --- | --- |
+| `shared-reach` · Read the additional listed images in a placed retirement record | **GONE BY DESIGN** | The Home path still asks the reachability kernel about each exact removal candidate and protects retained readers and registered birth roots. |
+| `shared-reach` · Re-admission protects the same object from its retirement record | **REBOUND** | The added set excludes its keys from both deletion and puncture. |
+| `shared-reach` · Retire bound successors with the exact original objects | **REBOUND** | Ordinary and final settlement share the successor-before-recorded-object order. |

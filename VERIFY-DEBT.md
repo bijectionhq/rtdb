@@ -6613,3 +6613,8 @@ Rust regressions and the new static mutation control are written and remain unru
 - Run `cargo test --locked -p rtdb-writer --lib router_retirement_keeps_the_unsharded_due_encoding` and `cargo test --locked -p rtdb-writer --lib scope_due_denies_retired_job_kinds`.
 - Run `cargo test --locked -p rtdb-cell --lib retired_scope_and_router_markers_refuse_at_queue_selection` and `cargo test --locked -p rtdb-cell --lib a_home_router_retirement_is_one_due_per_erase_and_fires_at_the_issuer`.
 - Run `cargo test --locked -p rtdb-cell --lib a_router_retirement_waits_for_issuer_coverage_and_judged_landings` and `cargo test --locked -p rtdb-cell --lib hold_close_rearms_the_existing_scope_marker_and_keeps_the_member_payload`.
+
+### PC-D15 Home retirement preparation
+
+- Run `cargo test --locked -p rtdb-erasure --lib settlement_visits_sealed_successors_before_every_recorded_object`.
+- Run `cargo test --locked -p rtdb-erasure --lib a_record_that_retires_an_object_it_also_adds_keeps_it_and_settles` and the existing foreign-retirement-record, shared reach, retained birth and disposal coverage cases.

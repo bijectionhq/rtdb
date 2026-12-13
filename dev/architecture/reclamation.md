@@ -21,6 +21,8 @@ Registered roots, claims, open fork edges and birth references continue to prote
 Disposal checks a reference's captured reader roots against bounded batches of the owner's governed objects, including its final retirement.
 The tagged retirement follows a complete disjoint walk and a fresh check of the reader roots.
 Collection checks the observed head against its log and takes the target database from that same log.
+Ordinary and final retirement visit sealed successors before their recorded objects.
+An overlapping addition keeps the object's custody with the acquiring publication and excludes it from both deletion and puncture by that record.
 A collection due that finds outstanding retirement records stays armed for another pass without waking a parked database.
 An explicit raise keeps its collection due through a park and through suspension.
 When the due still owes a pruning publication or a covered log drop, it takes an erasure-purpose writer hold and dispatches the complete-table rewrites.
