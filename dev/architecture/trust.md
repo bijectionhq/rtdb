@@ -18,7 +18,7 @@ The pool reuses a connection within its admitted grant, origin and TLS settings 
 `rtdb-trust` owns `Right`/`RightSet`, capability proofs, root observations, and signing custody ports.
 `rtdb-value::principal_revocation` owns the passive cell-scoped terminal principal fold shared by Control observations and ordered admission.
 The fold identifies new rows at the deciding predecessor in principal order and refuses conflicting row identities.
-The database ordering task owns discovery and append order, including for databases without an escrow issuer.
+The database ordering task owns discovery and append order.
 A passive Control read runs as a readiness input to the writer, which uses the next unassigned position for newly observed rows.
 The authenticated TxBatch either carries an application decision with its trust rows or carries trust rows alone.
 The database checkpoint preserves each row and its first local position across compaction, and rewind preserves the pre-rewind fold.
@@ -164,9 +164,3 @@ Both the typed Unauthorized refusal and the ingress error can identify a refused
 The pool signer also reports the pool named by the chain.
 A known current version comes from the same fresh observation used to check the chain.
 A caller can refresh the public root set when the current version differs from the refused version.
-
-## External escrow tenure
-
-The operator root signs the exact database, Store incarnation, bound, account generation, actor and holder through its current signature rule.
-Admission requires the root's write ceiling to contain the connection capability and the actor to match its proven subject key.
-The issuer namespace depends on the named root and database, so authorized recovery survives replacement of the workload or the root's signing keys.

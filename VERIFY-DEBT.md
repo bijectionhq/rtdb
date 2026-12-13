@@ -5908,3 +5908,5 @@ Rust regressions are written and remain unrun under resume item 31.
 - K11 founder witness model, `verification/cases/tla-FamilyHead.json`.
   Run `BIJECTION_LOCAL_EXECUTION=owner-authorized python3 verification/run.py --java <java21> --tlc <tla2tools.jar> --lean <lean> --verus <verus> --z3 <z3> --evidence <new-directory>` in the owner phase.
   Check each `tlc-family-head-*` baseline, mutant and reachability witness against its declared result.
+
+- `refactor(trust): reserve the former escrow hold right` (escrow-delete). Run `cargo test --locked -p rtdb-trust retired_rights_are_rejected_in_masks_and_names`, `cargo test --locked -p rtdb-trust root_ceiling_recognizes_live_rights_and_refuses_retired_bits`, and `cargo test --locked -p rtdb-trust capability_v2_matches_published_golden_vectors`. Rust unrun in the implementation lane.

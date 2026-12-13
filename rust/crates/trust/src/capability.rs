@@ -1253,8 +1253,6 @@ impl Chain {
             || leaf.subject_key != proved_key
             || !parent.coverage.contains(&leaf.coverage)
             || !leaf.rights.is_subset_of(parent.rights)
-            || (leaf.rights.contains(Right::EscrowHold)
-                && !(self.coordinates.assigned() && matches!(leaf.coverage, Coverage::Database { .. })))
             || leaf.expires_at.0 > parent.expiry
             || leaf.expires_at.0 <= now.0
             || leaf.expires_at.0.saturating_sub(now.0) > MAX_LEAF_MICROS

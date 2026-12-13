@@ -19361,10 +19361,6 @@ class ShellTests(unittest.TestCase):
 
     def test_hosted_external_escrow_requires_ordered_issuer_or_exact_holder(self):
         for law, original, mutants in (
-            ("holding requires a live assignment grant for the exact database and birth key",
-             "self.check(now)?;\n        Ok(matches!(self.root()", ("Ok(matches!(self.root()",)),
-            ("holding requires a live assignment grant for the exact database and birth key",
-             "*id == database_id && key.as_slice() == birth_key", ("*id == database_id", "key.as_slice() == birth_key")),
             ("the live issuer opening binds the cell founder database epoch and advances the authenticated floor",
              "term.writer_epoch.get() != epoch", ("false",)),
             ("the live issuer opening binds the cell founder database epoch and advances the authenticated floor",

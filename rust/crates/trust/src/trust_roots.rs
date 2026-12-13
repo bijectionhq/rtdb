@@ -271,15 +271,6 @@ impl AdmittedCapability {
         }
     }
 
-    /// A hold must be issued under the assignment root to this exact database.
-    pub fn holds_escrow_for(&self, database_id: [u8; 16], birth_key: &[u8], now: WallTime) -> Result<bool> {
-        self.check(now)?;
-        Ok(matches!(self.root(), RootRef::Operator(id) if id.as_str() == crate::access::ASSIGNMENT_ROOT)
-            && self.rights().contains(crate::rights::Right::EscrowHold)
-            && matches!(self.coverage(), Coverage::Database { id, birth_key: key, .. }
-                if *id == database_id && key.as_slice() == birth_key))
-    }
-
     pub fn label_coverage(&self) -> &crate::capability::LabelCoverage {
         match self.coverage() {
             Coverage::Database { labels, .. } => labels,

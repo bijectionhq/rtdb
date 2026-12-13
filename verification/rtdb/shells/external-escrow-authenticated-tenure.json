@@ -2,14 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/trust/src/trust_roots.rs"
-      ],
-      "require": {
-        "holding requires a live assignment grant for the exact database and birth key": "(?s)pub fn holds_escrow_for\\(.*?self\\.check\\(now\\)\\?;\\s*Ok\\(matches!\\(self\\.root\\(\\), RootRef::Operator\\(id\\) if id\\.as_str\\(\\) == crate::access::ASSIGNMENT_ROOT\\)\\s*&& self\\.rights\\(\\)\\.contains\\(crate::rights::Right::EscrowHold\\)\\s*&& matches!\\(self\\.coverage\\(\\), Coverage::Database \\{ id, birth_key: key, \\.\\. \\}\\s*if \\*id == database_id && key\\.as_slice\\(\\) == birth_key\\)\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/database/src/transaction.rs"
       ],
       "require": {

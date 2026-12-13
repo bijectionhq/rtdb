@@ -135,9 +135,9 @@ impl Access {
         self.0 & needed != 0
     }
 
-    /// Read and Write retain their respective data rights. An explicitly delegated EscrowHold is independent.
+    /// Read and Write retain their respective data rights.
     pub fn database_rights(self, rights: RightSet) -> RightSet {
-        let mut kept = RightSet::only(Right::EscrowHold);
+        let mut kept = RightSet::NONE;
         if self.contains(Self::READ) {
             kept = kept
                 .with(Right::Read)
@@ -207,8 +207,5 @@ mod tests {
         assert!(Access::SHAPE.database_rights(all).is_empty());
         assert!(Access::SHAPE.feed_rights(all).contains(Right::Read));
         assert!(Access::RECOVER.feed_rights(all).is_empty());
-        let escrow = RightSet::only(Right::EscrowHold);
-        assert_eq!(Access::READ.database_rights(escrow), escrow);
-        assert!(!Access::WRITE.database_rights(all).contains(Right::EscrowHold));
     }
 }
