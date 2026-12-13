@@ -425,6 +425,10 @@ async fn closing_a_pool_blocks_new_admission_and_keeps_source_moves_and_disposal
 
     let retry = retry();
     assert_eq!(records.reserve_route_move(&cell, &source, &destination, database, RouteGeneration::FIRST, &Relocation::Lifecycle(retry.clone())).await.unwrap(), RouteGeneration(2));
+    let observed = records.read_route(&cell, database).await.unwrap().unwrap().value;
+    assert_eq!(records.move_receipt(&cell, &observed, &destination, &retry.principal).await.unwrap(), Some(retry.clone()));
+    assert_eq!(records.move_receipt(&cell, &observed, &source, &retry.principal).await.unwrap(), None);
+    assert_eq!(records.move_receipt(&cell, &observed, &destination, "another operator").await.unwrap(), None);
     assert!(records.publish_route_move(&cell, &source, database, &Relocation::Lifecycle(retry.clone())).await.unwrap());
     records.release_route_move(&cell, &source, database, &Relocation::Lifecycle(retry.clone())).await.unwrap();
     assert_eq!(records.read_route(&cell, database).await.unwrap().unwrap().value.pool, destination);

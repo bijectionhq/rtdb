@@ -344,7 +344,15 @@ impl Cell {
         let peer = control.process.lifecycle().serving().await?.peer
             .ok_or_else(|| Anomaly::from_code(MOVE, "The test Control process has no peer address"))?;
         let addr = peer::advertised(&peer, None)?;
-        let reply = control.operator.request_admin(&addr, Request::Move { name: name.to_owned(), to_pool: to.pool() }).await?;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        let reply = loop {
+            match control.operator.request_admin(&addr, Request::Move { name: name.to_owned(), to_pool: to.pool() }).await {
+                Err(error) if matches!(error.kind, rtdb_value::error::Kind::Busy(_)) && tokio::time::Instant::now() < deadline => {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                outcome => break outcome?,
+            }
+        };
         let Reply::Routed { name: moved, pool, route_generation } = reply else {
             return Err(Anomaly::from_code(MOVE, format!("Control did not land {name}: {reply:?}")));
         };

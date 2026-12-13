@@ -422,6 +422,16 @@ impl ControlRecords {
         Ok(())
     }
 
+    /// Finds the receipt that already owns this operator's move of the observed route.
+    pub(crate) async fn move_receipt(&self, cell: &Cell, route: &RouteRecord, to: &Pool, principal: &str) -> Result<Option<ReceiptKey>> {
+        let slot = self.routes().read(&self.route_key(cell, route.database)?).await?;
+        Ok(slot.and_then(|slot| match slot.value.state() {
+            RouteState::Moving { source, to: destination, relocation: Relocation::Lifecycle(receipt), .. }
+                if source.route == *route && destination == to && receipt.principal == principal => Some(receipt.clone()),
+            _ => None,
+        }))
+    }
+
     /// Reserves the exact source first, then holds destination admission before the source can seal.
     pub(crate) async fn reserve_route_move(
         &self, cell: &Cell, from: &Pool, to: &Pool, db: Db, generation: RouteGeneration, relocation: &Relocation,

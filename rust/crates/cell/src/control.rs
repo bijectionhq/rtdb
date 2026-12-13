@@ -750,11 +750,14 @@ impl ControlPlane {
                 if route.pool == to_pool {
                     return Ok(Reply::Routed { name, pool: route.pool, route_generation: route.generation });
                 }
-                let from_pool = route.pool;
-                same_domain(self.registers(), &from_pool, &to_pool).await?;
+                let from_pool = &route.pool;
+                same_domain(self.registers(), from_pool, &to_pool).await?;
                 let db = route.database;
-                if self.bound(&from_pool, &name).await? != Some(db) { return Ok(Reply::Gone); }
-                let (now, key) = self.fresh_receipt_key();
+                if self.bound(from_pool, &name).await? != Some(db) { return Ok(Reply::Gone); }
+                let (now, new_key) = self.fresh_receipt_key();
+                let key = self.registers().control_records().move_receipt(&self.control.cell, &route, &to_pool, caller.principal())
+                    .await?.unwrap_or(new_key);
+                let from_pool = route.pool;
                 match self
                     .desk
                     .admit(&caller, &key, now, LifecycleRequest::MovePool {
