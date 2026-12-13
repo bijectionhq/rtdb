@@ -2030,6 +2030,7 @@ impl ShardPlacement {
         let mut fence_intents = BTreeMap::new();
         let (mark_fold, xact_cutover) = match snapshot.mark_fold {
             Some(bytes) => {
+                let bytes = bytes.as_slice();
                 let control = bytes.strip_prefix(FENCE_INTENTS_PREFIX).map(ControlSnapshot::decode)
                     .transpose().map_err(|error| invalid_snapshot(error.to_string()))?;
                 let mut cutover = None;
