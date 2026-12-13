@@ -66,7 +66,7 @@
       "order": 1417,
       "mutation": {
         "find": "Scenario = \"journal\"\n  Mutation = \"none\"",
-        "replace": "Scenario = \"journal\"\n  Mutation = \"lease_read\""
+        "replace": "Scenario = \"read-index\"\n  Mutation = \"lease_read\""
       },
       "check_only": "MaskSurvives",
       "violation": "MaskSurvives"
@@ -86,7 +86,7 @@
       "order": 1419,
       "mutation": {
         "find": "Scenario = \"journal\"\n  Mutation = \"none\"",
-        "replace": "Scenario = \"journal\"\n  Mutation = \"reuse_voter\""
+        "replace": "Scenario = \"voter-rejoin\"\n  Mutation = \"reuse_voter\""
       },
       "check_only": "VoteIdentitySurvives",
       "violation": "VoteIdentitySurvives"
@@ -396,6 +396,70 @@
       },
       "check_only": "NoHistoricalBindingAfterSourceLoss",
       "violation": "NoHistoricalBindingAfterSourceLoss"
+    },
+    {
+      "name": "tlc-family-head-read-index",
+      "order": 1480,
+      "mutation": {
+        "find": "Scenario = \"journal\"",
+        "replace": "Scenario = \"read-index\""
+      }
+    },
+    {
+      "name": "tlc-family-head-voter-rejoin",
+      "order": 1481,
+      "mutation": {
+        "find": "Scenario = \"journal\"",
+        "replace": "Scenario = \"voter-rejoin\""
+      }
+    },
+    {
+      "name": "tlc-family-head-preparation",
+      "order": 1482,
+      "mutation": {
+        "find": "Scenario = \"journal\"",
+        "replace": "Scenario = \"preparation\""
+      }
+    },
+    {
+      "name": "tlc-family-head-reclaim-open-epoch",
+      "order": 1483,
+      "mutation": {
+        "find": "Scenario = \"journal\"\n  Mutation = \"none\"",
+        "replace": "Scenario = \"preparation\"\n  Mutation = \"reclaim_open_epoch\""
+      },
+      "check_only": "ReclaimAfterClosedPreparation",
+      "violation": "ReclaimAfterClosedPreparation"
+    },
+    {
+      "name": "tlc-family-head-reclaim-shared-material",
+      "order": 1484,
+      "mutation": {
+        "find": "Scenario = \"journal\"\n  Mutation = \"none\"",
+        "replace": "Scenario = \"preparation\"\n  Mutation = \"reclaim_committed_material\""
+      },
+      "check_only": "CommittedMaterialSurvives",
+      "violation": "CommittedMaterialSurvives"
+    },
+    {
+      "name": "tlc-family-head-preparation-witness",
+      "order": 1485,
+      "mutation": {
+        "find": "Scenario = \"journal\"",
+        "replace": "Scenario = \"preparation\""
+      },
+      "check_only": "NoLoserReclaimed",
+      "violation": "NoLoserReclaimed"
+    },
+    {
+      "name": "tlc-family-head-unregistered-rollover",
+      "order": 1486,
+      "mutation": {
+        "find": "Scenario = \"journal\"\n  Mutation = \"none\"",
+        "replace": "Scenario = \"shipping\"\n  Mutation = \"unregistered_rollover\""
+      },
+      "check_only": "NoUnregisteredCopy",
+      "violation": "NoUnregisteredCopy"
     }
   ]
 }

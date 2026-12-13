@@ -5922,6 +5922,17 @@ Rust regressions are written and remain unrun under resume item 31.
   Run `BIJECTION_LOCAL_EXECUTION=owner-authorized python3 verification/run.py --java <java21> --tlc <tla2tools.jar> --lean <lean> --verus <verus> --z3 <z3> --evidence <new-directory>` in the owner phase.
   Check each `tlc-family-head-*` baseline, mutant and reachability witness against its declared result.
 
+## E2 and E4 family-head ACTIVATION GATE
+
+- E2 and E4 implementation can land dormant.
+  Keep both disabled, including the E2 witness and regional media mount, until `FamilyHead.tla` passes TLC in the owner's final phase and its mutants and reachability witnesses produce their declared counterexamples.
+  This includes the shared-version pin, partitioned leader, amnesiac voter, atomic root and inventory publication, preparation reclamation and recovery bucket rollover cases.
+- E2 requires verified Raft or an existing proven consensus implementation, quorum-confirmed ReadIndex with leader leases disabled, and a committed membership change with a fresh voter identity after disk loss.
+  Fault-test an isolated former leader after a new majority commits a closure, requiring the former endpoint to refuse a fresh read and the current endpoint to return the committed head.
+  Separately fault-test disk loss and rejoin with a stale peer, requiring the erased identity to have no vote and a newly admitted identity to preserve the committed head across election.
+  The model's stale-read and stale-vote counterexamples establish the required behavior in its abstract scenarios.
+  The concrete consensus and recovery adapter evidence is a separate activation requirement.
+
 - `refactor(trust): reserve the former escrow hold right` (escrow-delete). Run `cargo test --locked -p rtdb-trust retired_rights_are_rejected_in_masks_and_names`, `cargo test --locked -p rtdb-trust root_ceiling_recognizes_live_rights_and_refuses_retired_bits`, and `cargo test --locked -p rtdb-trust capability_v2_matches_published_golden_vectors`. Rust unrun in the implementation lane.
 ## Record-family review refusal and recheck
 

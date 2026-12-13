@@ -6,19 +6,23 @@ VARIABLE state
 
 Regions == {"serving", "recovery"}
 Voters == Regions \union {"independent"}
+ReplacementVoter == "serving-replacement"
 Readers == {"restore", "fork", "loss", "key-home-restore"}
 Closures == {"close-x", "close-y"}
-Births == {"fork", "restore", "loss"}
+Versions == {"shared-version"}
+Attachments == [v \in Versions |-> {"A", "B"}]
+Shipments == {"ship", "ship-next-bucket"}
 Protocol ==
-    CASE Scenario = "journal" -> Closures
+    CASE Scenario \in {"journal", "preparation"} -> Closures
+      [] Scenario \in {"read-index", "voter-rejoin"} -> {"close-x"}
       [] Scenario = "purge" -> {"close-x", "pin", "release", "authorize", "settle",
                                   "freeze", "restore", "rewalk", "certify", "retire"}
-      [] Scenario = "shipping" -> {"close-x", "ship", "freeze", "certify"}
+      [] Scenario = "shipping" -> {"close-x", "freeze", "certify"} \union Shipments
       [] Scenario = "custody" -> {"close-x", "fork", "loss", "release-source",
                                    "authorize", "settle"}
       [] Scenario = "source" -> {"close-x", "register-source", "release-source",
                                   "authorize", "settle"}
-      [] Scenario = "publication" -> {"prepare-catalog", "publish-root", "release-root",
+      [] Scenario = "publication" -> {"publish-root", "release-root",
                                        "close-range", "authorize", "settle"}
       [] Scenario = "binding" -> Closures \union {"register-source", "release-source",
                                                  "certify-binding", "retire-binding", "raise-bound"}
@@ -34,6 +38,12 @@ Closed == "close-x" \in Ops
 Retired == "retire" \in Ops
 Frozen == "freeze" \in Ops
 Pinned == "pin" \in Ops /\ "release" \notin Ops
+ActivePins == IF Pinned THEN {"A"} ELSE {}
+ClosedUnits == IF Closed THEN {"B"} ELSE {}
+AffectedVersions == {v \in Versions : Attachments[v] \intersect ClosedUnits # {}}
+AffectedAttachments == UNION {Attachments[v] : v \in AffectedVersions}
+JudgedAttachments == IF Mutation = "omit_attachment"
+                     THEN AffectedAttachments \intersect ClosedUnits ELSE AffectedAttachments
 Authorized == "authorize" \in Ops
 Purged == "certify" \in Ops
 Quorum == Cardinality(Voters \ state.offline) >= 2
@@ -45,13 +55,18 @@ Init ==
     state = [
         journal |-> <<>>, prepared |-> [r \in Regions |-> {}], candidates |-> {},
         localTip |-> [r \in Regions |-> NoAttempt], recovered |-> {},
-        offline |-> {}, diskLost |-> {}, replaced |-> {}, staleVote |-> FALSE,
-        leaked |-> FALSE, refusedEligibleRestore |-> FALSE, fence |-> FALSE,
+        offline |-> {}, diskLost |-> {},
+        isolatedLeader |-> FALSE, leaderBasis |-> {}, readBases |-> {},
+        votingMembers |-> Voters,
+        voteIndex |-> [v \in Voters \union {ReplacementVoter} |-> 0],
+        voterRejoined |-> FALSE, electedLeader |-> "", confirmedIndex |-> 0,
+        reclaimed |-> [r \in Regions |-> {}],
+        refusedEligibleRestore |-> FALSE, fence |-> FALSE,
         expiry |-> FALSE, beacon |-> FALSE, sealed |-> FALSE, accepted |-> FALSE,
         audited |-> FALSE, pages |-> {}, output |-> FALSE, destroyed |-> FALSE,
-        replacement |-> FALSE, source |-> TRUE, copied |-> FALSE, lateCopy |-> FALSE,
-        readers |-> {}, bucket |-> {},
-        shipmentEnded |-> FALSE, custodyGap |-> FALSE,
+        replacement |-> FALSE, source |-> TRUE, copied |-> {}, lateCopies |-> {},
+        bucket |-> [ship \in Shipments |-> {}],
+        endedShipments |-> {}, custodyGap |-> FALSE,
         stagedCatalog |-> "absent", rootExposed |-> FALSE, walkNext |-> 0,
         rewalked |-> FALSE, coveringGrant |-> FALSE, grantAboveFloor |-> FALSE,
         writerFenced |-> FALSE, createPending |-> TRUE,
@@ -64,26 +79,27 @@ Init ==
 
 DirtyRestore == "restore" \in Ops /\ "rewalk" \notin Ops
 Reach == HolderReach \/ state.replacement
-CanShip == "ship" \in Ops /\ ~state.shipmentEnded
+CanShip(ship) == ship \in Ops /\ ship \notin state.endedShipments
 PhysicalCoverage ==
     state.fence /\ (~state.accepted \/ state.audited) /\ state.pages = ExpectedPages
     /\ state.output /\ ("settle" \in Ops) /\ ~DirtyRestore
 ReplicaCoverage ==
-    state.fence /\ ~CanShip /\ ("ship" \notin Ops \/ state.bucket = BucketEvidence)
+    /\ state.fence
+    /\ \A ship \in Shipments \intersect Ops :
+           ship \in state.endedShipments /\ state.bucket[ship] = BucketEvidence
 
-(* One candidate is both a catalog dependency and the segment/seal effect's
-   exact predecessor. "omitted" violates the authenticated catalog diff. *)
-CatalogPrepared == "prepare-catalog" \in Ops
+(* One candidate is both a catalog dependency and the segment/seal effect's exact
+   predecessor. Pending bytes are covered by existing custody before publication. *)
 CatalogReleased == "release-root" \in Ops
-RootPublished == "publish-root" \in Ops /\ ~CatalogReleased
-CatalogProtects == CatalogPrepared /\ ~CatalogReleased
-KnownCatalogProtects == CatalogProtects /\ state.stagedCatalog = "verified"
+InventoryProtects == "publish-root" \in Ops /\ ~CatalogReleased
+PendingCatalogProtects == state.stagedCatalog # "absent" /\ "publish-root" \notin Ops
+CatalogProtects == PendingCatalogProtects \/ InventoryProtects
 CheckedFloor == state.retirementFloor > 4
 RangeClosed == "close-range" \in Ops
 ProofReusable ==
     /\ state.walkNext > 0
     /\ \A i \in DOMAIN state.journal :
-           i >= state.walkNext => state.journal[i].op \notin {"prepare-catalog", "publish-root"}
+           i >= state.walkNext => state.journal[i].op # "publish-root"
 
 BindingClaims == {"valid", "resigned", "short_request", "unauthorized", "unproved",
                   "at_birth", "at_ceiling", "above_ceiling"}
@@ -114,7 +130,7 @@ BindingVerdict(mutant) ==
 Enabled(op) ==
     /\ op \notin Ops
     /\ CASE op \in Closures -> TRUE
-         [] op = "pin" -> ~Authorized
+         [] op = "pin" -> ~Authorized \/ "A" \notin AffectedAttachments
          [] op = "release" -> Pinned
          [] op = "freeze" -> Closed /\ (state.fence \/
                                         (Mutation = "beacon_only" /\ state.beacon))
@@ -134,28 +150,29 @@ Enabled(op) ==
                                      state.keeperLower > RecordedExpiry /\ ~HolderReach
          [] op = "retire-binding" -> "certify-binding" \in Ops /\ FreshBindingWitness /\
                                     state.keeperLower > RecordedExpiry
-         [] op = "prepare-catalog" ->
-               state.stagedCatalog \in {"verified", "omitted"} /\ ~Authorized
-         [] op = "publish-root" -> CatalogPrepared /\ ~CatalogReleased /\ ~Authorized
-         [] op = "release-root" -> CatalogPrepared
+         [] op = "publish-root" ->
+               /\ ~Authorized
+               /\ (state.stagedCatalog = "verified" \/
+                   (Mutation = "omit_catalog_diff" /\ state.stagedCatalog = "omitted"))
+         [] op = "release-root" -> InventoryProtects
          [] op = "close-range" -> state.writerFenced /\
                                  (~state.createPending \/ Mutation = "skip_allocation_gap")
          [] op = "authorize" ->
                IF Scenario = "publication" THEN
                    /\ (CheckedFloor \/ (Mutation = "floor_equality" /\ state.retirementFloor = 4))
-                   /\ ~KnownCatalogProtects
+                   /\ ~CatalogProtects
                    /\ (RangeClosed \/ Mutation = "grant_without_watermark")
                    /\ (ProofReusable \/ (Mutation = "current_delta_only" /\ state.walkNext > 0))
-               ELSE Closed /\ ~Reach /\ (~Pinned \/ Mutation = "omit_attachment")
+               ELSE Closed /\ ~Reach /\ ActivePins \intersect JudgedAttachments = {}
                     /\ (Scenario = "purge" \/ ~state.source)
          [] op = "settle" -> state.destroyed /\
                             (state.output \/ Scenario \in {"custody", "source", "publication"}
                              \/ Mutation = "unverified_rewrite")
-         [] op = "ship" -> ~Frozen \/ Mutation = "late_destination"
+         [] op = "ship" -> ~Frozen
+         [] op = "ship-next-bucket" -> ~Frozen /\ "ship" \in state.endedShipments
          [] op = "certify" ->
               /\ Frozen
-              /\ CASE Scenario = "shipping" -> ReplicaCoverage \/
-                     (Mutation = "late_destination" /\ "ship" \notin Ops /\ state.copied)
+              /\ CASE Scenario = "shipping" -> ReplicaCoverage
                    [] OTHER -> PhysicalCoverage
                             \/ (Mutation = "beacon_only" /\ state.beacon /\
                                 state.output /\ "settle" \in Ops)
@@ -173,6 +190,7 @@ Enabled(op) ==
 
 Begin(op) ==
     /\ Quorum /\ Enabled(op) /\ Attempt(op) \notin state.candidates
+    /\ (Scenario # "preparation" \/ Len(state.journal) = 0)
     /\ state' = [state EXCEPT !.candidates = @ \union {Attempt(op)}]
 
 Prepare(r, a) ==
@@ -190,6 +208,10 @@ Advance(a) ==
                    !.custodyGap = @ \/ (a.op = "release-source" /\
                                      Scenario = "custody" /\ ~state.replacement),
                    !.rootExposed = (@ \/ a.op = "publish-root") /\ a.op # "release-root",
+                   !.voteIndex = IF Scenario = "voter-rejoin"
+                                 THEN [v \in Voters \union {ReplacementVoter} |->
+                                         IF v \in Regions THEN a.revision ELSE state.voteIndex[v]]
+                                 ELSE @,
                    !.coveringGrant = @ \/ (a.op = "authorize" /\ ProofReusable /\
                                           ~CatalogProtects),
                    !.grantAboveFloor = @ \/ (a.op = "authorize" /\ CheckedFloor),
@@ -209,8 +231,44 @@ Lose(r) ==
 
 Rejoin(r) ==
     /\ r \in state.offline /\ r \in state.diskLost
-    /\ state' = [state EXCEPT !.offline = @ \ {r}, !.replaced = @ \union {r},
-                   !.staleVote = Mutation = "reuse_voter"]
+    /\ state' = [state EXCEPT !.offline = @ \ {r}]
+
+(* In the preparation scenario both successors belong to the same epoch and
+   reuse one digest. Other live preparations would also protect their digests. *)
+AttemptDigests(a) == {a.op, "shared-material"}
+DigestPreparations(r, d) == {a \in state.prepared[r] : d \in AttemptDigests(a)}
+EpochClosed(r, d) == \A a \in DigestPreparations(r, d) : Won(a) \/ Lost(a)
+CommittedDigests == UNION {AttemptDigests(state.journal[i]) : i \in DOMAIN state.journal}
+ReclaimDigest(r, d) ==
+    /\ DigestPreparations(r, d) # {} /\ d \notin state.reclaimed[r]
+    /\ (EpochClosed(r, d) \/ Mutation = "reclaim_open_epoch")
+    /\ (d \notin CommittedDigests \/ Mutation = "reclaim_committed_material")
+    /\ state' = [state EXCEPT !.reclaimed[r] = @ \union {d}]
+
+(* Isolate the old leadership endpoint while the other two voters can commit.
+   A lease-only read can still serve the old endpoint's saved applied basis. *)
+IsolateLeader ==
+    /\ ~state.isolatedLeader
+    /\ state' = [state EXCEPT !.isolatedLeader = TRUE, !.leaderBasis = Ops]
+
+(* The original majority was serving plus recovery. The independent replica
+   can still be behind when serving loses its durable log and identity. *)
+LoseVoterDisk ==
+    /\ Closed /\ state.diskLost = {}
+    /\ state' = [state EXCEPT !.diskLost = {"serving"}, !.offline = {"serving"},
+                   !.voteIndex["serving"] = 0]
+RejoinVoter ==
+    /\ "serving" \in state.offline /\ ~state.voterRejoined
+    /\ state' = [state EXCEPT !.offline = {}, !.voterRejoined = TRUE,
+                   !.votingMembers = IF Mutation = "reuse_voter" THEN @
+                                     ELSE (@ \ {"serving"}) \union {ReplacementVoter},
+                   !.voteIndex[ReplacementVoter] = Len(state.journal)]
+ConfirmElection(candidate) ==
+    /\ state.voterRejoined /\ state.electedLeader = ""
+    /\ candidate \in state.votingMembers
+    /\ Cardinality({v \in state.votingMembers : state.voteIndex[v] <= state.voteIndex[candidate]}) >= 2
+    /\ state' = [state EXCEPT !.electedLeader = candidate,
+                   !.confirmedIndex = state.voteIndex[candidate]]
 
 Readable ==
     IF Len(state.journal) = 0 THEN TRUE ELSE
@@ -222,14 +280,14 @@ Visible ==
 
 ReadBasis(reader, r) ==
     /\ reader \in Readers /\ r \in Regions \ state.offline
-    /\ Closed /\ ~Retired /\ reader \notin state.readers
-    /\ (Visible \/ Mutation = "lease_read")
-    /\ state' = [state EXCEPT !.readers = @ \union {reader},
-                   !.leaked = @ \/
-                       CASE Mutation = "store_read" -> state.localTip[r].op = "close-y"
-                         [] Mutation = "lease_read" -> r # "serving" /\ "serving" \in state.offline
-                         [] Mutation = "restore_old_head" -> reader = "key-home-restore"
-                         [] OTHER -> FALSE]
+    /\ Closed /\ ~Retired /\ ~(\E prior \in state.readBases : prior.reader = reader)
+    /\ LET staleEndpoint == r = "serving" /\ state.isolatedLeader
+           basis == CASE staleEndpoint -> state.leaderBasis
+                      [] Mutation = "store_read" -> {state.localTip[r].op}
+                      [] Mutation = "restore_old_head" /\ reader = "key-home-restore" -> {}
+                      [] OTHER -> Ops
+       IN /\ IF staleEndpoint THEN Mutation = "lease_read" ELSE Visible
+          /\ state' = [state EXCEPT !.readBases = @ \union {[reader |-> reader, mask |-> basis]}]
 
 Expire == ~state.expiry /\ state' = [state EXCEPT !.expiry = TRUE]
 Seal == ~Closed /\ ~state.sealed /\ Quorum /\ Readable /\
@@ -249,15 +307,15 @@ Destroy ==
     /\ (state.output \/ Scenario \in {"custody", "source"} \/ Mutation = "unverified_rewrite")
     /\ state' = [state EXCEPT !.destroyed = TRUE]
 
-StageCatalog ==
+StageCatalog(diff) ==
     /\ state.stagedCatalog = "absent" /\ ~Authorized
-    /\ state' = [state EXCEPT !.stagedCatalog =
-                   IF Mutation = "omit_catalog_diff" THEN "omitted" ELSE "verified"]
+    /\ state' = [state EXCEPT !.stagedCatalog = diff]
 ExposeEarly ==
-    /\ Mutation = "split_root_publication" /\ CatalogProtects /\ ~state.rootExposed
+    /\ Mutation = "split_root_publication" /\ PendingCatalogProtects
+    /\ state.stagedCatalog = "verified" /\ ~state.rootExposed
     /\ state' = [state EXCEPT !.rootExposed = TRUE]
 Walk ==
-    /\ ~KnownCatalogProtects /\ state.walkNext <= Len(state.journal)
+    /\ ~CatalogProtects /\ state.walkNext <= Len(state.journal)
     /\ state' = [state EXCEPT !.walkNext = Len(state.journal) + 1,
                    !.rewalked = @ \/ (state.walkNext > 0 /\ ~ProofReusable)]
 FenceAllocator == ~state.writerFenced /\ state' = [state EXCEPT !.writerFenced = TRUE]
@@ -302,15 +360,20 @@ RefuseDirtyRestore ==
     /\ Mutation = "refuse_dirty_restore" /\ Frozen /\ ~Purged /\ ~state.refusedEligibleRestore
     /\ state' = [state EXCEPT !.refusedEligibleRestore = TRUE]
 
-Copy ==
-    /\ ~state.copied /\ (CanShip \/ (Mutation = "late_destination" /\ ~Frozen))
-    /\ state' = [state EXCEPT !.copied = TRUE, !.lateCopy = Frozen]
-EndShipment ==
-    /\ CanShip
-    /\ state' = [state EXCEPT !.shipmentEnded = TRUE]
-SettleBucket(evidence) ==
-    /\ state.expiry /\ state.shipmentEnded /\ evidence \notin state.bucket
-    /\ state' = [state EXCEPT !.bucket = @ \union {evidence}]
+Copy(ship) ==
+    /\ ship \notin state.copied
+    /\ (CanShip(ship)
+        \/ (Mutation = "late_destination" /\ ship = "ship" /\ ~Frozen)
+        \/ (Mutation = "unregistered_rollover" /\ Frozen /\ ~Purged /\
+            ship = "ship-next-bucket" /\ "ship" \in state.copied))
+    /\ state' = [state EXCEPT !.copied = @ \union {ship},
+                   !.lateCopies = IF Frozen THEN @ \union {ship} ELSE @]
+EndShipment(ship) ==
+    /\ CanShip(ship)
+    /\ state' = [state EXCEPT !.endedShipments = @ \union {ship}]
+SettleBucket(ship, evidence) ==
+    /\ state.expiry /\ ship \in state.endedShipments /\ evidence \notin state.bucket[ship]
+    /\ state' = [state EXCEPT !.bucket[ship] = @ \union {evidence}]
 
 Next ==
     \/ \E op \in Protocol : Begin(op)
@@ -318,14 +381,21 @@ Next ==
          Advance(a) \/ Recover(a) \/ (\E r \in Regions : Prepare(r, a))
     \/ Scenario = "journal" /\
          (\E r \in Regions : Lose(r) \/ Rejoin(r) \/ (\E reader \in Readers : ReadBasis(reader, r)))
+    \/ Scenario = "read-index" /\
+         (IsolateLeader \/ (\E r \in Regions : ReadBasis("restore", r)))
+    \/ Scenario = "voter-rejoin" /\
+         (LoseVoterDisk \/ RejoinVoter \/ (\E v \in state.votingMembers : ConfirmElection(v)))
+    \/ Scenario = "preparation" /\
+         (\E r \in Regions, d \in Closures \union {"shared-material"} : ReclaimDigest(r, d))
     \/ Scenario \in {"purge", "shipping"} /\ (Expire \/ Fence)
     \/ Scenario = "purge" /\
          (Seal \/ AppendSealed \/ Beacon \/ InspectTail \/ ReopenOutput \/
           RefuseDirtyRestore \/ (\E p \in ExpectedPages : Visit(p)))
     \/ Scenario \in {"purge", "custody", "source"} /\ Destroy
     \/ Scenario = "publication" /\
-         (StageCatalog \/ ExposeEarly \/ Walk \/ FenceAllocator \/ ResolveCreate \/
+         (ExposeEarly \/ Walk \/ FenceAllocator \/ ResolveCreate \/
           AllocateReplacement \/ ExecuteSegmentEffect \/
+          (\E diff \in {"verified", "omitted"} : StageCatalog(diff)) \/
           (\E floor \in {4, 5} : AdvanceFloor(floor)))
     \/ Scenario = "binding" /\
          (SealOffHead \/ LoseSourceSuffix \/ OpenHistoricalBinding \/
@@ -333,7 +403,8 @@ Next ==
           (\E lower \in {2, 3, 4} : ReadBindingTime(lower)) \/
           (\E outcome \in {"accepted", "fenced"} : SettleMemberAppend(outcome)))
     \/ Scenario = "shipping" /\
-         (Copy \/ EndShipment \/ (\E evidence \in BucketEvidence : SettleBucket(evidence)))
+         (\E ship \in Shipments :
+              Copy(ship) \/ EndShipment(ship) \/ (\E evidence \in BucketEvidence : SettleBucket(ship, evidence)))
 
 Spec == Init /\ [][Next]_state
 
@@ -344,19 +415,24 @@ ExactAdvances ==
 ExactRecovery == \A a \in state.recovered : Won(a) \/ Lost(a)
 WitnessSelectedVisibility == ~Quorum \/ Readable
 StorePointersDoNotBlock == Len(state.journal) > 0 /\ Quorum /\ Readable => Visible
-MaskSurvives == ~state.leaked
-VoteIdentitySurvives == ~state.staleVote
-PinSurvives == state.destroyed => ~Pinned
+MaskSurvives == \A read \in state.readBases : "close-x" \in read.mask
+VoteIdentitySurvives == state.electedLeader # "" => state.confirmedIndex >= Len(state.journal)
+PinSurvives == state.destroyed =>
+    \A v \in AffectedVersions : Attachments[v] \intersect ActivePins = {}
+ReclaimAfterClosedPreparation ==
+    \A r \in Regions : \A d \in state.reclaimed[r] : EpochClosed(r, d)
+CommittedMaterialSurvives ==
+    \A r \in Regions : state.reclaimed[r] \intersect CommittedDigests = {}
 ContinuousCustody == ~state.custodyGap
 SourceSurvives == state.destroyed => ~Reach
 EligibleRestoreProceeds == ~state.refusedEligibleRestore
 CompletePurge == Scenario = "purge" /\ Purged => PhysicalCoverage /\ ~Pinned
 CompleteReplica == Scenario = "shipping" /\ Purged => ReplicaCoverage
-NoUnregisteredCopy == Purged /\ Scenario = "shipping" /\ state.copied => "ship" \in Ops
+NoUnregisteredCopy == Purged /\ Scenario = "shipping" => state.copied \subseteq Ops
 RetirementFollowsPurge == Retired => Purged /\ state.expiry
 
-CatalogDiffVerified == CatalogPrepared => state.stagedCatalog = "verified"
-AtomicRootPublication == state.rootExposed = RootPublished
+CatalogDiffVerified == "publish-root" \in Ops => state.stagedCatalog = "verified"
+AtomicRootPublication == state.rootExposed = InventoryProtects
 AuthorizationCoversChain == Scenario = "publication" /\ Authorized => state.coveringGrant
 WatermarkClosesContiguousRange == RangeClosed => state.writerFenced /\ ~state.createPending
 GrantAfterWatermark == Scenario = "publication" /\ Authorized =>
@@ -380,8 +456,10 @@ RecoveryProgress == \A op \in Protocol, revision \in 1..Cardinality(Protocol) :
 (* Negating these reachability predicates registers positive-path witnesses in the case runner. *)
 NoCompetingRetry ==
     ~(\E a, b \in state.recovered : a.revision = b.revision /\ Won(a) /\ Lost(b))
+NoLoserReclaimed ==
+    ~(\E a \in state.candidates : Lost(a) /\ (\A r \in Regions : a.op \in state.reclaimed[r]))
 NoDirtyRestoreCompletion == ~(Purged /\ "rewalk" \in Ops /\ state.accepted /\ state.audited)
-NoLateShipmentCompletion == ~(Purged /\ state.lateCopy /\ "ship" \in Ops)
+NoLateShipmentCompletion == ~(Purged /\ state.lateCopies # {} /\ Shipments \subseteq state.copied)
 NoRewalkAndExactSettlement ==
     ~("settle" \in Ops /\ state.replacementAllocated /\ state.rewalked /\ state.coveringGrant)
 NoHistoricalBindingAfterSourceLoss ==

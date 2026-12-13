@@ -147,7 +147,9 @@ The deciding writer rechecks those marks before attaching the unit and records t
 The planned family head orders closure, pins, destructive authorization, shipping freeze and certification through one founder-scoped witness.
 The finite model has independent regional preparations and reads based on the witness journal.
 It exercises exact retry after competition, post-expiry tenure fencing, restore invalidation and terminal recovery evidence.
-The model is awaiting verification and the later E2 and E4 runtime integration.
+It also models a version shared between a pinned unit and a closed unit, a read at a partitioned former leader, a stale election after voter disk loss, and shipment rollover between two recovery buckets.
+E2 uses verified Raft or an existing proven consensus implementation, quorum-confirmed ReadIndex and a fresh membership identity after disk loss.
+E2 and E4 activation require final-phase TLC results and concrete E2 fault evidence as recorded in `VERIFY-DEBT.md`.
 
 The passive key-home protocol settles each registered preparation against the witness entry at its original revision.
 Each regional adapter fences late writers and releases that preparation's custody idempotently.
