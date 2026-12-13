@@ -4,7 +4,8 @@ use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
 use rtdb_fold_core::erasure::{EraseInflight, EraseMark};
 use rtdb_fold_persisted::{catalog::OwedNotice, errors::ERASE_LEDGER, history::ScopedGrantEntry, ledger::erase_ledger::OwedEntry};
-use rtdb_format::log_record::shard::{ScopedErase, ShardId};
+use rtdb_format::log_record::shard::ShardId;
+use rtdb_shard_proof::record::ScopedErase;
 use rtdb_index::kept_total::KeptTotalIdentity;
 use rtdb_value::{
     coord::Version, error::{Anomaly, Result}, id::{Iid, TableRef}, timestamp::Timestamp,

@@ -46,7 +46,8 @@ use rtdb_fold_persisted::row_deadlines::HandedReactionLanes;
 use std::{collections::{BTreeMap, BTreeSet, VecDeque}, future::Future, num::NonZeroU32, sync::{Arc, Mutex, Weak, atomic::AtomicU64}};
 
 use logkeeper_contract::Lsn;
-use rtdb_format::log_record::{ContinuingRecord as Record, shard::{AdoptedTail, PlaceRange, ShardId, ShardRecord}};
+use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+use rtdb_shard_proof::record::{PlacedRecord as Record, AdoptedTail, ShardRecord};
 use rtdb_fold_persisted::history::DbHead;
 use rtdb_fold_persisted::history::{PlaceOwner, PlacedRange, ShardPlacement};
 use rtdb_fold_persisted::sections::HistoryFloorRaised;
@@ -607,7 +608,7 @@ pub(crate) fn ships_to_shards(record: &Record, sections: &rtdb_history::Entry) -
     if sections.section(<rtdb_fold_persisted::history::CarriesFolded as rtdb_value::schema::Schema>::NAME).is_some() {
         return true;
     }
-    let entry = probe(record, sections);
+    let Ok(entry) = probe(record, sections) else { return true };
     rtdb_tx::log_entry::gates_shard_grants(&entry, &rtdb_shard_proof::PlacedRecordFacts).unwrap_or(true) || rtdb_tx::log_entry::folds_on_shards(&entry).unwrap_or(true)
 }
 
@@ -624,15 +625,15 @@ fn fold_history_floor(meta: &mut DbHead, version: Version, sections: &rtdb_histo
 }
 
 /// `record` / `sections` as an entry a classifier reads.
-fn probe(record: &Record, sections: &rtdb_history::Entry) -> rtdb_log::segment_log::Entry<Record> {
-    rtdb_log::segment_log::Entry {
+fn probe(record: &Record, sections: &rtdb_history::Entry) -> Result<rtdb_log::segment_log::Entry<rtdb_format::log_record::ContinuingRecord>> {
+    Ok(rtdb_log::segment_log::Entry {
         epoch: WriterEpoch(1),
-        record: record.clone(),
+        record: record.encode_opaque()?,
         fork: None,
         sections: sections.clone(),
         witnessed: Vec::new(),
         coordinates: FrameCoordinates::default(),
-    }
+    })
 }
 
 /// Whom home's record `record` / `sections` holds back until it commits (SHARD-v2 §5, V6′), `None` where it holds
@@ -661,7 +662,7 @@ pub(crate) fn reach_of(placement: &ShardPlacement, record: &Record, sections: &r
         // SHARD-v2 R60 L1, L2: a declared loss and its succession gate every shard's grants, and wait on no A20.
         Record::Shard(ShardRecord::ShardLossDeclared { .. } | ShardRecord::ShardSuccession { .. }) => Some(Reach::Visible),
         Record::Shard(_) => None,
-        _ => rtdb_tx::log_entry::gates_shard_grants(&probe(record, sections), &rtdb_shard_proof::PlacedRecordFacts).unwrap_or(true).then_some(Reach::Visible),
+        _ => probe(record, sections).and_then(|entry| rtdb_tx::log_entry::gates_shard_grants(&entry, &rtdb_shard_proof::PlacedRecordFacts)).unwrap_or(true).then_some(Reach::Visible),
     }
 }
 
@@ -996,7 +997,7 @@ impl Home {
     /// window only once the gap after the last has passed, unless no shard other than home holds a grant it would hold
     /// back. One that gates nobody never waits.
     async fn await_window(&self, sections: &rtdb_history::Entry) -> Result<()> {
-        let visible = rtdb_tx::log_entry::gates_shard_grants(&probe(&Record::Beacon, sections), &rtdb_shard_proof::PlacedRecordFacts).unwrap_or(true);
+        let visible = rtdb_tx::log_entry::gates_shard_grants(&probe(&Record::Beacon, sections)?, &rtdb_shard_proof::PlacedRecordFacts).unwrap_or(true);
         if !visible {
             return Ok(());
         }
@@ -2093,7 +2094,8 @@ impl ShardPort for Home {
 
 #[cfg(test)]
 mod group_tests {
-    use rtdb_format::log_record::{ContinuingRecord as Record, shard::ShardId};
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_shard_proof::record::PlacedRecord as Record;
     use rtdb_value::coord::WriterEpoch;
     use rtdb_value::coord::Version;
     use tokio::sync::oneshot;

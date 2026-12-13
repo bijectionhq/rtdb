@@ -5,7 +5,8 @@ use rtdb_unit_store::unit_store::UnitStore;
 use std::sync::Arc;
 
 use {rtdb_value::coord::SpaceId, rtdb_budget::memory::MemoryBudget};
-use rtdb_format::log_record::{ContinuingRecord as Record, shard::{PlaceRange, ShardId, ShardRecord}};
+use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+use rtdb_shard_proof::record::{PlacedRecord as Record, ShardRecord};
 use rtdb_fold_persisted::{
     catalog::{Limits, PageCache, UnpublishedBudget, write_census_snapshot},
     head::HeadState, history::DbHead, history::PlacedRange,
@@ -980,7 +981,7 @@ async fn a_lost_submission_keeps_its_versions_until_the_shard_s_next_frame() {
 }
 
 /// The Marks of `database`'s home log, `(version of the frame, w, last_grant)`, in log order.
-fn marks(database: &Database) -> Vec<(Version, u64, rtdb_format::log_record::shard::LastGrant)> {
+fn marks(database: &Database) -> Vec<(Version, u64, rtdb_shard_proof::record::LastGrant)> {
     database.log.frames().into_iter().filter_map(|(lsn, frame)| match &frame.record {
         Record::Shard(ShardRecord::Mark { w, last_grant, .. }) => Some((frame.version(lsn).unwrap(), *w, last_grant.clone())),
         _ => None,
@@ -1083,7 +1084,7 @@ async fn the_grant_backstop_marks_unaccounted_grants_while_a_registration_is_liv
 
 #[tokio::test]
 async fn the_first_mark_is_full_and_every_kth_after_it_is_full_and_the_rest_are_deltas() {
-    use rtdb_format::log_record::shard::LastGrant;
+    use rtdb_shard_proof::record::LastGrant;
     let database = Database::new();
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
     let mut one = database.writer(ShardId(1), 1).await;
@@ -1236,11 +1237,11 @@ async fn a_reseated_home_resumes_above_the_log_s_maximum_version_and_time_and_sh
 /// log, so a home resumed over the log reads their time from the copies.
 #[test]
 fn a_resumed_home_reads_the_time_of_a_copied_adopted_tail() {
-    use rtdb_format::log_record::shard::AdoptedTail;
+    use rtdb_shard_proof::record::AdoptedTail;
     let restored = rtdb_history::Entry::single(&rtdb_history::lineage::Restored {
         cap: 9_000, position: Version(1), at: rtdb_value::coord::Lsn(1), root: [1; 32], kept: None, scope_change: None, previous_marker: None,
     }).unwrap();
-    let copied = rtdb_tx::log_entry::copied_frame(Version(1), &Record::Beacon, &restored, &rtdb_shard_proof::PlacedRecordFacts).unwrap();
+    let copied = crate::write::records::copied_frame(Version(1), &Record::Beacon, &restored).unwrap();
     let adopted = Record::Shard(ShardRecord::Adopted { place: 1, from: ShardId(1), root: None, giver_edep: None, tail: AdoptedTail::Copied(vec![copied]) });
     let frames = [(logkeeper_contract::Lsn(1), LoggedFrame::record(rtdb_history::frame_header::FrameCoordinates::default(), adopted))];
     let (resume, _) = HomeResume::of_frames(&frames, DbHead::genesis([1; 16])).unwrap();
@@ -1313,7 +1314,7 @@ async fn home_s_own_timed_write_that_may_write_a_global_record_runs_and_ships_wh
 /// copy and the coordinator's from its `Xact`, and a refusal, a void and an empty copy fold nothing.
 #[tokio::test]
 async fn a_shard_stream_folds_a_cross_shard_share_at_its_version_and_nothing_else_of_the_protocol() {
-    use rtdb_format::log_record::shard::{CopyKind, HolderSlots, Share, ShareKind, XactOutcome};
+    use rtdb_shard_proof::record::{CopyKind, HolderSlots, Share, ShareKind, XactOutcome};
     let database = Database::new();
     let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
     let receipt = home.transact(&[delete(b"a", Place::Home)]).await;

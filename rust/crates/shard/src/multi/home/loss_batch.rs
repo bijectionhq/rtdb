@@ -2,7 +2,8 @@
 
 use std::collections::BTreeMap;
 
-use rtdb_format::log_record::shard::{LossBatchOwner, LossDecision, ShardId, ShardRecord};
+use rtdb_format::log_record::shard::ShardId;
+use rtdb_shard_proof::record::{LossBatchOwner, LossDecision, ShardRecord};
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
@@ -124,7 +125,7 @@ fn corrupt(message: &str) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_format::log_record::shard::LossRefutation;
+    use rtdb_shard_proof::record::LossRefutation;
 
     #[test]
     fn loss_roster_replay_distinguishes_unbarred_refutations_and_pending_seals() -> Result<()> {

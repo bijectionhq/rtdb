@@ -70,7 +70,7 @@ fn a_cross_shard_transaction_has_one_copy_at_every_participant_and_some_commit_a
         checked(&run, &format!("seed {seed}"));
         for record in &run.history.log {
             match &record.body {
-                Body::Xact { outcome: rtdb_format::log_record::shard::XactOutcome::Commit, .. } => committed = true,
+                Body::Xact { outcome: rtdb_shard_proof::record::XactOutcome::Commit, .. } => committed = true,
                 Body::Copy { kind: super::history::CopyOf::Void, .. } => voided = true,
                 _ => {}
             }

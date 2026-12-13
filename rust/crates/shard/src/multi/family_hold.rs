@@ -8,9 +8,10 @@ use tokio::time::Instant;
 
 use logkeeper_contract::Lsn;
 use rtdb_fold_persisted::{head::HeadState, history::{ShardPlacement, Tenure}};
-use rtdb_format::log_record::{ContinuingRecord as Record, shard::{SLOT_WINDOW_MAX, ShardId, ShardRecord}};
+use rtdb_format::log_record::shard::{SLOT_WINDOW_MAX, ShardId};
+use rtdb_shard_proof::record::{PlacedRecord as Record, ShardRecord};
 use rtdb_log::{DatabaseLog, segment_log::SegmentLog};
-use rtdb_tx::{log_entry::RecordLog, transact::TransactState};
+use rtdb_tx::transact::TransactState;
 use rtdb_unit_store::crypt::lineage::hold_fence::{FenceInstance, fenced};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 use rtdb_writer::erasure::{FamilyCapture, SettledStream, StreamTakeover, capture_blocked, settle_stream};
@@ -220,7 +221,7 @@ async fn landed_through(dbs: &LogShardDatabases, home: &HeadState, owner: &Settl
         return Ok(Version(0));
     }
     let reader = dbs.cutover_prefix(owner.log.clone(), through).await?;
-    let (floor, frames) = reader.read_retained(through, |at, bytes| reader.decode(at, bytes)).await?;
+    let (floor, frames) = reader.read_retained(through, |at, bytes| crate::write::records::decode_placed(&reader, at, bytes)).await?;
     let mut reached = Version(0);
     for frame in &frames {
         if stream_shard(frame.entry.coordinates.stream) == Some(owner.shard) {
@@ -370,7 +371,7 @@ pub(crate) async fn undone_owner_heads(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_format::log_record::shard::CopyKind;
+    use rtdb_shard_proof::record::CopyKind;
     use rtdb_value::timestamp::Timestamp;
 
     fn held(at: u64, v: u64, terminal_at: u64) -> CommittedFrame {

@@ -14,7 +14,8 @@
 
 use std::collections::BTreeMap;
 
-use rtdb_format::log_record::{ContinuingRecord as Record, shard::{LastGrant, ShardId, ShardRecord}};
+use rtdb_format::log_record::shard::ShardId;
+use rtdb_shard_proof::record::{PlacedRecord as Record, LastGrant, ShardRecord};
 use rtdb_value::{coord::Version, timestamp::Timestamp};
 
 use crate::CommittedFrame;
@@ -112,7 +113,7 @@ impl Marks {
 mod tests {
     use super::*;
     use logkeeper_contract::Lsn;
-    use rtdb_format::log_record::shard::MarkGrant;
+    use rtdb_shard_proof::record::MarkGrant;
 
     fn grant(shard: u32, version: u64) -> MarkGrant { MarkGrant { shard: ShardId(shard), version, owed: None } }
 

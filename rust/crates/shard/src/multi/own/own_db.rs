@@ -38,7 +38,6 @@ use rtdb_format::log_record::shard::ShardId;
 use rtdb_log::{DatabaseLog, lost_end::LostEnd, seat::Seat, WitnessedTime, log_anomaly, write_anomaly};
 use rtdb_log::segment_log::{DropCoveredError, FreshHead, SeatedLog, SegmentLog, commitment::RecordProtection, log_error, segment_log_error};
 use rtdb_store::register::Db;
-use rtdb_tx::log_entry::RecordLog;
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::{Version, WriterEpoch}};
 use rtdb_shard_proof::certificate_in_stream;
 use rtdb_writer::OwnerPoolResolver;
@@ -261,7 +260,7 @@ impl LogShardDatabases {
     pub(crate) async fn retained_home(&self) -> Result<(Lsn, Vec<(Lsn, crate::LoggedFrame)>)> {
         let (log, _) = self.reading_logs(self.home.database(), self.home.clone()).await?;
         let end = log.head().await.map_err(segment_log_error)?;
-        let (_, retained) = log.read_retained(end, |at, bytes| log.decode(at, bytes)).await?;
+        let (_, retained) = log.read_retained(end, |at, bytes| crate::write::records::decode_placed(&log, at, bytes)).await?;
         let frames = retained.into_iter().map(|frame| (frame.at, crate::LoggedFrame {
             coordinates: frame.entry.coordinates, record: frame.entry.record, sections: frame.entry.sections,
             placement: Default::default(), expiries: Default::default(), guarded: Default::default(), hold_mask: None, time: None,
@@ -274,7 +273,7 @@ impl LogShardDatabases {
     pub(in crate::multi) async fn retained_home_after(&self, after: Lsn) -> Result<Vec<(Lsn, crate::LoggedFrame)>> {
         let (log, _) = self.reading_logs(self.home.database(), self.home.clone()).await?;
         let end = log.head().await.map_err(segment_log_error)?;
-        let (floor, retained) = log.read_retained(end, |at, bytes| log.decode(at, bytes)).await?;
+        let (floor, retained) = log.read_retained(end, |at, bytes| crate::write::records::decode_placed(&log, at, bytes)).await?;
         if end < after || floor.0 > after.0.saturating_add(1) {
             return Err(Anomaly::from_code(crate::CERTIFICATE_REQUIRED, "Home's log above the hold's settled cut is not retained")
                 .with_context("after", after.0.into()));
@@ -317,7 +316,7 @@ impl LogShardDatabases {
             epoch: WriterEpoch(observed.version.0), witnessed: self.witnessed(),
         };
         let (log, _) = self.segment_home_log(database, seat, end, false)?;
-        let (floor, records) = log.read_retained(end, |lsn, bytes| log.decode(lsn, bytes)).await?;
+        let (floor, records) = log.read_retained(end, |lsn, bytes| crate::write::records::decode_placed(&log, lsn, bytes)).await?;
         if floor.0 > after.0.saturating_add(1) {
             return Err(missing());
         }
@@ -958,7 +957,8 @@ mod tests {
     use logkeeper::{LogConfig, MemoryRegisters};
     use logkeeper_contract::{CellId, NoRoots, NodeId, Scope};
     use logkeeper_testkit::{MemoryKeepers, MemorySegmentKeys};
-    use rtdb_format::log_record::{ContinuingRecord as Record, shard::{AdoptedTail, ShardId, ShardRecord}};
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_shard_proof::record::{PlacedRecord as Record, AdoptedTail, ShardRecord};
     use rtdb_history::frame_header::{FrameCoordinates, FrameStream};
     use rtdb_log::{CellLimits, PoolLog, keeper::{LogTier, Placement}};
 

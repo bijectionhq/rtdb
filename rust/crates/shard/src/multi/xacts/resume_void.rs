@@ -2,7 +2,8 @@
 
 use std::collections::BTreeMap;
 
-use rtdb_format::log_record::shard::{ShardId, XactOutcome};
+use rtdb_format::log_record::shard::ShardId;
+use rtdb_shard_proof::record::XactOutcome;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 
 use super::{held::UnsettledHold, take::HolderSlots};

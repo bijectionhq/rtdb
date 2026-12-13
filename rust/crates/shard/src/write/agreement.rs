@@ -1,7 +1,8 @@
 //! Agreement between a shard stream's signed header and its opened record.
 
 use logkeeper_contract::Lsn;
-use rtdb_format::log_record::{ContinuingRecord as Record, Record as Operation, RecordCodec, shard::{ShardRecord, XactOutcome}};
+use rtdb_format::log_record::Record as Operation;
+use rtdb_shard_proof::record::{PlacedRecord as Record, ShardRecord, XactOutcome};
 use rtdb_history::frame_header::{
     ContinuingTime, FrameCoordinates, FrameHeader, FrameStream, ControlCommitment, RestoredControlFields,
 };
@@ -30,7 +31,7 @@ pub(crate) fn prepare_continuing_entry(
         return Err(Anomaly::from_code(rtdb_tx::errors::SHARD_FRAME_UNSUPPORTED, "A CutoverChecked belongs to Home data"));
     }
     let timed_xact = placed_xact_time(&entry.record, placed, coordinates, lsn, grant_time)?;
-    let payload = prepare_continuing_payload(&entry.record, &entry.sections, &rtdb_shard_proof::PlacedRecordFacts)?;
+    let payload = prepare_continuing_payload(&entry.record.encode_opaque()?, &entry.sections, &rtdb_shard_proof::PlacedRecordFacts)?;
     let header = match restored_control_fields(lsn, coordinates, &entry.sections)? {
         Some(fields) => ContinuingInput::Restored(fields),
         None => ContinuingInput::Ordinary {
@@ -254,9 +255,6 @@ fn placed_header(header: &FrameHeader) -> Result<Option<PlacedFrameHeader>> {
 pub(crate) struct PlacedAgreement;
 
 impl FrameAgreement for PlacedAgreement {
-    fn record_codec(&self) -> &'static dyn rtdb_format::log_record::RecordCodec {
-        &rtdb_shard_proof::PlacedRecordFacts
-    }
 
     fn coordinates(&self, header: &FrameHeader) -> Result<FrameCoordinates> {
         match header.extension_bytes() {
@@ -331,9 +329,9 @@ pub(crate) fn committed_time(header: &FrameHeader) -> Result<Option<Timestamp>> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_format::log_record::shard::Share;
+    use rtdb_shard_proof::record::Share;
     use rtdb_history::{Entry as HistoryEntry, frame_header::ControlKind};
-    use rtdb_tx::log_entry::{copied_frame, decode_copied, encode_continuing_with};
+    use super::super::records::{copied_frame, decode_copied, encode_placed};
     use rtdb_value::{coord::Version, schema::Schema};
     #[test]
     fn a_copied_adopted_frame_round_trips_its_version_record_and_sections() {
@@ -344,7 +342,7 @@ mod tests {
             (Version(7), Record::Shard(ShardRecord::Place {
                 places: vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], shard: ShardId(1), epoch: 3, seat: None,
             }), HistoryEntry::default()),
-            (Version(9), Record::Shard(ShardRecord::Copy { v: 5, kind: rtdb_format::log_record::shard::CopyKind::Xact { share: vec![1, 2, 3], sections: Vec::new() } }), HistoryEntry::default()),
+            (Version(9), Record::Shard(ShardRecord::Copy { v: 5, kind: rtdb_shard_proof::record::CopyKind::Xact { share: vec![1, 2, 3], sections: Vec::new() } }), HistoryEntry::default()),
             (Version(u64::MAX), Record::Beacon, entry(rtdb_value::schema::Framed::encode(
                 &rtdb_fold_persisted::sections::TxBatch { payload: vec![9, 8, 7], objects: Vec::new() },
             ).unwrap().into_untyped())),
@@ -353,22 +351,22 @@ mod tests {
             ).unwrap().into_untyped())),
         ];
         for (version, record, sections) in frames {
-            let bytes = copied_frame(version, &record, &sections, &rtdb_shard_proof::PlacedRecordFacts).unwrap();
-            assert_eq!(decode_copied(&bytes, &rtdb_shard_proof::PlacedRecordFacts).unwrap(), (version, record, sections));
+            let bytes = copied_frame(version, &record, &sections).unwrap();
+            assert_eq!(decode_copied(&bytes).unwrap(), (version, record, sections));
         }
-        assert!(decode_copied(&[0; 7], &rtdb_shard_proof::PlacedRecordFacts).is_err(), "a copied frame shorter than its version is refused");
+        assert!(decode_copied(&[0; 7]).is_err(), "a copied frame shorter than its version is refused");
 
         let window = entry(rtdb_value::schema::Framed::encode(
             &rtdb_fold_persisted::sections::HistoryWindow { micros: 2 },
         ).unwrap().into_untyped());
         let operation = ShardRecord::Place { places: vec![PlaceRange::Home], shard: ShardId(2), epoch: 1, seat: None };
         let place = Record::Shard(operation.clone());
-        assert_eq!(copied_frame(Version(4), &place, &window, &rtdb_shard_proof::PlacedRecordFacts).unwrap_err().code, rtdb_tx::errors::COPIED_FRAME_AMBIGUOUS);
+        assert_eq!(copied_frame(Version(4), &place, &window).unwrap_err().code, rtdb_tx::errors::COPIED_FRAME_AMBIGUOUS);
         let old_payload = rtdb_shard_proof::PlacedRecordFacts.encode(&operation).unwrap();
         let old_body = [4_u64.to_be_bytes().as_slice(), b"RTDBR\x02", &Schema::encode(&old_payload).unwrap()].concat();
-        assert!(decode_copied(&old_body, &rtdb_shard_proof::PlacedRecordFacts).is_err());
-        let bytes = copied_frame(Version(4), &Record::Beacon, &window, &rtdb_shard_proof::PlacedRecordFacts).unwrap();
-        assert_eq!(decode_copied(&bytes, &rtdb_shard_proof::PlacedRecordFacts).unwrap(), (Version(4), Record::Beacon, window), "a Beacon with sections round-trips");
+        assert!(decode_copied(&old_body).is_err());
+        let bytes = copied_frame(Version(4), &Record::Beacon, &window).unwrap();
+        assert_eq!(decode_copied(&bytes).unwrap(), (Version(4), Record::Beacon, window), "a Beacon with sections round-trips");
     }
 
     #[test]
@@ -379,13 +377,14 @@ mod tests {
         };
         let operation = rtdb_shard_proof::PlacedRecordFacts.encode(&operation).unwrap();
         let sections = HistoryEntry::single(&operation).unwrap();
-        let error = copied_frame(Version(4), &Record::Beacon, &sections, &rtdb_shard_proof::PlacedRecordFacts).unwrap_err();
+        let error = copied_frame(Version(4), &Record::Beacon, &sections).unwrap_err();
         assert_eq!(error.code, rtdb_tx::errors::COPIED_FRAME_AMBIGUOUS);
     }
 
     #[test]
     fn control_appears_only_on_mark_and_xact_frames_and_commits_to_the_record() {
-        use rtdb_format::log_record::shard::{LastGrant, ShardId};
+        use rtdb_format::log_record::shard::ShardId;
+        use rtdb_shard_proof::record::LastGrant;
         use rtdb_history::frame_header::xact_control_digest;
         let header = |commitment| PlacedFrameHeader { segment: logkeeper_contract::SegmentId(0),
             time: PlacedTime::Untimed, coordinates: FrameCoordinates::default(), digest: [3; 32], placed: true, commitment,
@@ -406,9 +405,9 @@ mod tests {
         let xact = Record::Shard(ShardRecord::Xact {
             v: 7, transaction: [1; 32], coordinator: ShardId(1), outcome: XactOutcome::Refuse,
             writes: vec![
-                Share { kind: rtdb_format::log_record::shard::ShareKind::Coordinator, hold: None, shard: ShardId(1), payload: Vec::new(), sections: Vec::new() },
+                Share { kind: rtdb_shard_proof::record::ShareKind::Coordinator, hold: None, shard: ShardId(1), payload: Vec::new(), sections: Vec::new() },
                 Share {
-                    kind: rtdb_format::log_record::shard::ShareKind::Holder(rtdb_format::log_record::shard::HolderSlots {
+                    kind: rtdb_shard_proof::record::ShareKind::Holder(rtdb_shard_proof::record::HolderSlots {
                         held_at: Version(6), terminal_at: Version(9),
                     }),
                     hold: None, shard: ShardId(2), payload: Vec::new(), sections: Vec::new(),
@@ -418,7 +417,7 @@ mod tests {
         let digest = xact_control_digest(Version(7), 1, &[1, 2]);
         assert!(agrees(xact.clone(), &header(control(ControlKind::Xact, digest))));
         assert!(!agrees(xact, &header(control(ControlKind::Xact, xact_control_digest(Version(7), 1, &[1])))), "other participants");
-        let copy = Record::Shard(ShardRecord::Copy { v: 7, kind: rtdb_format::log_record::shard::CopyKind::Void });
+        let copy = Record::Shard(ShardRecord::Copy { v: 7, kind: rtdb_shard_proof::record::CopyKind::Void });
         assert_eq!(control_of(&copy), None);
         assert!(agrees(copy.clone(), &header(None)));
         assert!(!agrees(copy, &header(control(ControlKind::Mark, [7; 32]))), "CONTROL on a frame that is neither a Mark nor an Xact");
@@ -430,7 +429,7 @@ mod tests {
             batch: None,
             shard: rtdb_format::log_record::shard::ShardId(1), epoch: 7,
         });
-        let bytes = encode_continuing_with(&record, &HistoryEntry::default(), &rtdb_shard_proof::PlacedRecordFacts).unwrap();
+        let bytes = encode_placed(&record, &HistoryEntry::default()).unwrap();
         let decode = |stream, placed, time| {
             let header = PlacedFrameHeader {
                 segment: logkeeper_contract::SegmentId(0),
@@ -456,12 +455,13 @@ mod tests {
 
     #[test]
     fn owner_loss_decision_opens_only_as_untimed_placed_control() {
-        use rtdb_format::log_record::shard::{LossDecision, LossRefutation, ShardId};
+        use rtdb_format::log_record::shard::ShardId;
+        use rtdb_shard_proof::record::{LossDecision, LossRefutation};
 
         let decision = ShardRecord::LossOwnerDecided {
             batch: uuid::Uuid::from_u128(42), shard: ShardId(1), outcome: LossDecision::Refuted(LossRefutation::Quorum),
         };
-        let bytes = encode_continuing_with(&Record::Shard(decision.clone()), &HistoryEntry::default(), &rtdb_shard_proof::PlacedRecordFacts).unwrap();
+        let bytes = encode_placed(&Record::Shard(decision.clone()), &HistoryEntry::default()).unwrap();
         let decode = |stream, placed, time| {
             let header = PlacedFrameHeader {
                 segment: logkeeper_contract::SegmentId(0),
@@ -485,7 +485,7 @@ mod tests {
     fn checked_cutover_opens_only_with_its_signed_time_on_home_data() {
         let time = Timestamp(42);
         let record = Record::Shard(ShardRecord::CutoverChecked { time });
-        let bytes = encode_continuing_with(&record, &HistoryEntry::default(), &rtdb_shard_proof::PlacedRecordFacts).unwrap();
+        let bytes = encode_placed(&record, &HistoryEntry::default()).unwrap();
         let decode = |stream, placed, time| {
             let header = PlacedFrameHeader {
                 segment: logkeeper_contract::SegmentId(0),
@@ -509,7 +509,8 @@ mod tests {
 
     #[test]
     fn control_body_requires_a_placement_record_and_the_matching_commitment() {
-        use rtdb_format::log_record::shard::{LastGrant, PlaceRange, ShardId};
+        use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+        use rtdb_shard_proof::record::LastGrant;
 
         let header = |stream, commitment| PlacedFrameHeader {
             segment: logkeeper_contract::SegmentId(0),
@@ -519,7 +520,7 @@ mod tests {
         let lease = Record::Shard(ShardRecord::Lease {
             lease_v: 20, lease_t: 30, lease_r: 0, issued: vec![], home_epoch: 1, tenure_from: Some(5),
         });
-        let lease_bytes = encode_continuing_with(&lease, &HistoryEntry::default(), &rtdb_shard_proof::PlacedRecordFacts).unwrap();
+        let lease_bytes = encode_placed(&lease, &HistoryEntry::default()).unwrap();
         assert!(matches!(decode_placed_body(&lease_bytes, &header(FrameStream::Control, None), Lsn(1)).unwrap(),
             PlacedBody::Extension { operation: ShardRecord::Lease { .. }, .. }));
         assert!(decode_placed_body(&lease_bytes, &header(FrameStream::Home, None), Lsn(1)).is_err());
@@ -529,14 +530,14 @@ mod tests {
             issued: vec![], home_epoch: 1, fold: [1; 32], time_floor: None, tenure_from: None,
         });
         let commitment = control_of(&mark).map(PlacedCommitment::Control);
-        let mark_bytes = encode_continuing_with(&mark, &HistoryEntry::default(), &rtdb_shard_proof::PlacedRecordFacts).unwrap();
+        let mark_bytes = encode_placed(&mark, &HistoryEntry::default()).unwrap();
         assert!(decode_placed_body(&mark_bytes, &header(FrameStream::Control, commitment.clone()), Lsn(1)).is_ok());
         assert!(decode_placed_body(&mark_bytes, &header(FrameStream::Control, None), Lsn(1)).is_err());
         assert!(decode_placed_body(&lease_bytes, &header(FrameStream::Control, commitment), Lsn(1)).is_err());
 
         let place = Record::Shard(ShardRecord::Place { places: vec![PlaceRange::Prefixes { start: [1, 0, 0, 0], end: None }],
             shard: ShardId(1), epoch: 1, seat: None });
-        let place = encode_continuing_with(&place, &HistoryEntry::default(), &rtdb_shard_proof::PlacedRecordFacts).unwrap();
+        let place = encode_placed(&place, &HistoryEntry::default()).unwrap();
         assert!(decode_placed_body(&place, &header(FrameStream::Control, None), Lsn(1)).is_err());
     }
 
@@ -549,7 +550,7 @@ mod tests {
             v: 10, coordinator: ShardId(2), coordinator_epoch: 7, transaction: [4; 32], terminal_at: 12, terminal_time: rtdb_value::timestamp::Timestamp(60),
         };
         let record = Record::Shard(held.clone());
-        let bytes = encode_continuing_with(&record, &HistoryEntry::default(), &rtdb_shard_proof::PlacedRecordFacts).unwrap();
+        let bytes = encode_placed(&record, &HistoryEntry::default()).unwrap();
         let time = PlacedTime::Committed(rtdb_value::timestamp::Timestamp(50));
         let header = |stream, placed, time, commitment| PlacedFrameHeader { segment: logkeeper_contract::SegmentId(0),
             time, coordinates: FrameCoordinates { stream, offset: 4, ordinal: 0 }, digest: [0; 32], placed, commitment,
@@ -574,14 +575,14 @@ mod tests {
         ] {
             assert_eq!(decode_placed_body(&bytes, &header, Lsn(5)).unwrap_err().code, rtdb_log::errors::LOG_CORRUPTED);
         }
-        let prepared = prepare_continuing_payload(&record, &HistoryEntry::default(), &rtdb_shard_proof::PlacedRecordFacts).unwrap();
+        let prepared = prepare_continuing_payload(&record.encode_opaque().unwrap(), &HistoryEntry::default(), &rtdb_shard_proof::PlacedRecordFacts).unwrap();
         assert!(!prepared.masks);
         assert_eq!(held.share_of(), None);
     }
 
     #[test]
     fn timed_xact_terminal_keeps_the_granted_time_and_requires_placed_data_above_the_decision() {
-        use rtdb_format::log_record::shard::CopyKind;
+        use rtdb_shard_proof::record::CopyKind;
 
         let coordinates = FrameCoordinates { stream: FrameStream::Home, offset: 4, ordinal: 0 };
         let term_at = Lsn(8);
@@ -590,7 +591,7 @@ mod tests {
         let record = Record::Shard(ShardRecord::Copy { v: 10, kind: CopyKind::Xact {
             share: vec![], sections: vec![],
         } });
-        let bytes = encode_continuing_with(&record, &HistoryEntry::default(), &rtdb_shard_proof::PlacedRecordFacts).unwrap();
+        let bytes = encode_placed(&record, &HistoryEntry::default()).unwrap();
         let header = |coordinates, placed, time| PlacedFrameHeader { segment: logkeeper_contract::SegmentId(0),
             time, coordinates, placed, digest: [0; 32], commitment: None,
         };
@@ -617,7 +618,8 @@ mod tests {
 
     #[test]
     fn xact_void_opens_only_on_the_coordinator_data_stream_above_the_decision_slot() {
-        use rtdb_format::log_record::shard::{ShardId, XactOutcome};
+        use rtdb_format::log_record::shard::ShardId;
+        use rtdb_shard_proof::record::XactOutcome;
 
         let owner = |id: u32| FrameStream::Shard { shard: id.try_into().unwrap(), epoch: 5, home_epoch: 3 };
         for (coordinator, stream, wrong_stream) in [
@@ -626,9 +628,9 @@ mod tests {
         ] {
             let record = Record::Shard(ShardRecord::Xact {
                 v: 10, transaction: [4; 32], coordinator, outcome: XactOutcome::Void,
-                writes: vec![Share { kind: rtdb_format::log_record::shard::ShareKind::Coordinator, hold: None, shard: coordinator, payload: vec![], sections: vec![] }], scoped: None,
+                writes: vec![Share { kind: rtdb_shard_proof::record::ShareKind::Coordinator, hold: None, shard: coordinator, payload: vec![], sections: vec![] }], scoped: None,
             });
-            let bytes = encode_continuing_with(&record, &HistoryEntry::default(), &rtdb_shard_proof::PlacedRecordFacts).unwrap();
+            let bytes = encode_placed(&record, &HistoryEntry::default()).unwrap();
             let commitment = control_of(&record).map(PlacedCommitment::Control);
             let header = |stream, placed| PlacedFrameHeader { segment: logkeeper_contract::SegmentId(0),
                 time: PlacedTime::Untimed, coordinates: FrameCoordinates { stream, offset: 4, ordinal: 0 },
@@ -649,7 +651,7 @@ mod tests {
 
     #[test]
     fn a_control_mark_authenticates_the_composed_line_time() {
-        use rtdb_format::log_record::shard::LastGrant;
+        use rtdb_shard_proof::record::LastGrant;
         use rtdb_value::timestamp::Timestamp;
 
         let expected = PlacedTime::Committed(Timestamp(-20));
@@ -663,7 +665,7 @@ mod tests {
         assert_eq!(shard_header_time(&unknown, FrameStream::Control), PlacedTime::Untimed);
         assert_eq!(shard_header_time(&timed, FrameStream::Home), PlacedTime::Untimed);
 
-        let payload = |mark| encode_continuing_with(&Record::Shard(mark), &HistoryEntry::default(), &rtdb_shard_proof::PlacedRecordFacts).unwrap();
+        let payload = |mark| encode_placed(&Record::Shard(mark), &HistoryEntry::default()).unwrap();
         let header = |time| PlacedFrameHeader {
             segment: logkeeper_contract::SegmentId(0),
             time, coordinates: FrameCoordinates { stream: FrameStream::Control, ..FrameCoordinates::default() },

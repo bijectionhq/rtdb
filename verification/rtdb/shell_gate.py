@@ -7161,8 +7161,8 @@ class ShellTests(unittest.TestCase):
             (lost, "    handoff.giver != ShardId::HOME\n        && placement", "    placement"),
             # A lost giver's adoption recorded as an empty copied tail: a replay could not tell a lost tail from an empty one.
             ("a lost giver's adoption carries the Lost tail, never an empty copied one, and reads no giver log (SHARD-v2 R60 L8)",
-             "receiver.append_adopted(handoff.place, handoff.giver, None, rtdb_format::log_record::shard::AdoptedTail::Lost).await",
-             "receiver.append_adopted(handoff.place, handoff.giver, None, rtdb_format::log_record::shard::AdoptedTail::Copied(Vec::new())).await"),
+             "receiver.append_adopted(handoff.place, handoff.giver, None, rtdb_shard_proof::record::AdoptedTail::Lost).await",
+             "receiver.append_adopted(handoff.place, handoff.giver, None, rtdb_shard_proof::record::AdoptedTail::Copied(Vec::new())).await"),
             ("a live giver's adoption asks its completeness through the Place and copies its tail (SHARD-v2 §2, R60 L8)",
              "let carried = stage_received(home_log, Some(giver_log), giver_head", "let carried = stage_received(home_log, None, giver_head"),
             ("the Lost tail is additive, at its own oneof tag, and encodes apart from an empty copied tail (SHARD-v2 R60 L8)",
@@ -8353,11 +8353,11 @@ class ShellTests(unittest.TestCase):
         group = "append_group refuses a group holding such a record before reserving any position"
         fold = "replay folds the stage-2 records Prepare, Stream and Mark into the placement map and no other shard kind"
         for law, original, replacement in (
-            (reserve, "if matches!(record, Record::Shard(_)) {",
-             "if matches!(record, Record::Shard(op) if !matches!(op, ShardRecord::Place { .. } | ShardRecord::Adopted { .. })) {"),
+            (reserve, "if matches!(record, Record::Extension(_)) {",
+             "if false {"),
             (reserve, "let at = writer.reserve()?;\n        writer.pipeline.next_generation();",
              "let at = writer.reserve()?;"),
-            (group, "if records.iter().any(|record| matches!(record, Record::Shard(_))) {",
+            (group, "if records.iter().any(|record| matches!(record, Record::Extension(_))) {",
              "if false {"),
             (fold, "Record::Shard(record @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. })) => {\n                if !prefix.rooted(frame_version)",
              "Record::Shard(record @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Xact { .. })) => {\n                if !prefix.rooted(frame_version)"),
@@ -8421,7 +8421,7 @@ class ShellTests(unittest.TestCase):
             ("the switch records every retained applied frame on home's stream at its aligned version, then reads multiplexed",
              "        for at in first..=self.head.0 {\n            self.home.push_frame(Lsn(at), &stream)?;\n        }\n", "        let _ = (first, stream);\n"),
             ("another stream's frame, a split's Place or Adopted, a cross-shard record and each stage-2 record multiplex",
-             "|| cross_shard(record) || stage_2(record))\n}", "|| cross_shard(record))\n}"),
+             "|| cross_shard(&record) || stage_2(&record))\n}", "|| cross_shard(&record))\n}"),
             ("another stream's frame, a split's Place or Adopted, a cross-shard record and each stage-2 record multiplex",
              "if matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. }) || cross_shard",
              "if cross_shard"),
@@ -14304,15 +14304,15 @@ class ShellTests(unittest.TestCase):
 
     def test_a_copied_frame_never_drops_a_record(self):
         refusal = "        _ => Err(mixed_entry()),\n"
-        shard_guard = "Record::Shard(_) if sections.is_empty() =>"
-        beacon_guard = "Record::Beacon if sections.section(Record::NAME).is_none() && sections.section(ReservationRecord::NAME).is_none() =>"
+        shard_guard = "Record::Extension(operation) if sections.is_empty() =>"
+        beacon_guard = "Record::Beacon if sections.section(Operation::NAME).is_none() && sections.section(ReservationRecord::NAME).is_none() =>"
         for shell, law in (
             ("own-wake", "a copied frame never drops a record"),
             ("copied-tail", "copied_frame preserves complete allowed entries and refuses mixed shard records or incompatible dedicated ends"),
         ):
             for original, mutants in (
                 (refusal, ("", "        _ => sections.encode(),\n")),
-                (shard_guard, ("Record::Shard(_) =>",)),
+                (shard_guard, ("Record::Extension(operation) =>",)),
                 (beacon_guard, ("Record::Beacon =>",)),
                 ("require_reservation_sections(edit, sections)?;", ("",)),
                 ("&& sections.section(TxBatch::NAME).is_some()", ("&& true",)),
@@ -15031,16 +15031,16 @@ class ShellTests(unittest.TestCase):
             ("a copied Adopted folds only the giver frames at or below its Place",
              "if held <= place {", "if true {"),
             ("each adopted frame folds at its own version above the head, restricted to home's cells",
-             "&crate::transact::OwnedBy { placement: &placement, shard: ShardId::HOME }", "&crate::transact::ByPlace::new(|_| true)"),
+             "&rtdb_tx::transact::OwnedBy { placement: &placement, shard: ShardId::HOME }", "&rtdb_tx::transact::ByPlace::new(|_| true)"),
             ("a copied frame carries its version ahead of its body and decodes back to it",
              "version.0.to_be_bytes()", "version.0.to_le_bytes()"),
             ("a copied frame carries its version ahead of its body and decodes back to it",
              "u64::from_be_bytes(*version)", "u64::from_le_bytes(*version)"),
             ("a unit test pins that copied_frame refuses a record with sections and round-trips a Beacon with sections",
-             "assert_eq!(copied_frame(Version(4), &place, &window).unwrap_err().code, crate::errors::COPIED_FRAME_AMBIGUOUS);",
+             "assert_eq!(copied_frame(Version(4), &place, &window).unwrap_err().code, rtdb_tx::errors::COPIED_FRAME_AMBIGUOUS);",
              "let _ = copied_frame(Version(4), &place, &window);"),
             ("a unit test pins that decode_copied inverts copied_frame on records, beacons and sections entries",
-             "assert_eq!(decode_copied(&bytes, &rtdb_shard_proof::PlacedRecordFacts).unwrap(), (version, record, sections));",
+             "assert_eq!(decode_copied(&bytes).unwrap(), (version, record, sections));",
              "let _ = decode_copied(&bytes);"),
             (merge, "giver_root.frontier, handoff.place",
              "Version(0), handoff.place"),
@@ -15380,7 +15380,7 @@ class ShellTests(unittest.TestCase):
         reowed = "a successor's registration owes again, under its own epoch, the copies its dead seat was owed, so the X9 floor advances within the failover (SHARD-v2 §4 X6, X9)"
         for original, mutant in (
             ("state.xacts.refused(shard, record);", "let _ = record;"),
-            ("Record::Beacon | Record::Shard(rtdb_format::log_record::shard::ShardRecord::Copy { .. })", "Record::Beacon"),
+            ("Record::Beacon | Record::Shard(rtdb_shard_proof::record::ShardRecord::Copy { .. })", "Record::Beacon"),
             ("copies.extend(batch.frames.iter().map(|frame| frame.record.clone()));", ""),
         ):
             self.check_rejected_replacements(shell, reowed, original, (mutant,))
@@ -16597,7 +16597,7 @@ class ShellTests(unittest.TestCase):
             (replay, "Record::Shard(record) => record.share_of().map_or(frame.version, |(v, _)| Version(v)),",
              "Record::Shard(ShardRecord::Copy { v, .. } | ShardRecord::Xact { v, .. }) => Version(*v),"),
             ("X0-2 only a Copy with a nonempty Xact share uses its decision version",
-             "if !share.is_empty() => Some((*v, ShareRef { payload: share, sections })),", "=> Some((*v, ShareRef { payload: share, sections })),"),
+             "if !share.is_empty() => Some((*v, TransactionPayloadRef { payload: share, sections })),", "=> Some((*v, TransactionPayloadRef { payload: share, sections })),"),
             ("X0 identifies an already-retained Copy by its decision version",
              "v <= rooted || v > cut || copied.contains(&v)",
              "v <= own_stream.last().map_or(rooted, |frame| frame.version).max(rooted) || v > cut"),
@@ -17838,7 +17838,7 @@ class ShellTests(unittest.TestCase):
              "let facts = self.db_log.record_facts();", "let facts = &rtdb_format::log_record::AlignedRecordFacts;"),
             (settles, "DeadlineBatch::from_frames(edited)", "None::<DeadlineBatch>"),
             (settles, "writer.append(&batch, &records, AppendKind::Other)", "writer.append(&batch, &records[..1], AppendKind::Other)"),
-            (settles, "DeadlineEdits::of_owner_frame(&frame.record, &frame.sections, &frame.expiries, facts, &sink.keys, sink.reporter.is_some(), &frame.guarded)?", "None"),
+            (settles, "DeadlineEdits::of_owner_frame(&frame.record.encode_opaque()?, &frame.sections, &frame.expiries, facts, &sink.keys, sink.reporter.is_some(), &frame.guarded)?", "None"),
             (joined, "            at = next(at)?;\n        }\n        if at == first",
              "            at = next(at)?;\n            if edited.last().is_some_and(Option::is_some) { break; }\n        }\n        if at == first"),
             ("a reservation an earlier seat left on the head is decided before a new one is made (SHARD-v2 R12)",
@@ -20983,8 +20983,8 @@ class ShellTests(unittest.TestCase):
              "Extension { tag: u32, bytes: Vec<u8> },",
              ("Extension { tag: u32, bytes: Vec<u8>, digest: [u8; 32] },",)),
             ("the aligned codec refuses critical operations typed",
-             "fn open(&self, _: &Record) -> Result<ShardRecord> {\n        Err(extension_unsupported())",
-             ("fn open(&self, _: &Record) -> Result<ShardRecord> {\n        Ok(ShardRecord::Held { })",)),
+             "fn project_extension(&self, _: &Record) -> Result<RecordProjection> {\n        Err(extension_unsupported())",
+             ("fn project_extension(&self, _: &Record) -> Result<RecordProjection> {\n        Ok(RecordProjection::None)",)),
             ("the base validates the one outer field before it may be carried",
              "if usize::try_from(length).ok() != Some(payload.len()) {",
              ("if usize::try_from(length).ok().is_some_and(|len| len > payload.len()) {",)),
@@ -29258,8 +29258,8 @@ class ShellTests(unittest.TestCase):
             ("R123 Home puts the committed share sections on the holder terminal",
              "sections: share.sections.clone()", ("sections: Vec::new()",)),
             ("R123 the terminal and coordinator use logical Xact v to fold",
-             "Some((*v, ShareRef { payload: share, sections }))",
-             ("Some((v + 1, ShareRef { payload: share, sections }))",)),
+             "Some((*v, TransactionPayloadRef { payload: share, sections }))",
+             ("Some((v + 1, TransactionPayloadRef { payload: share, sections }))",)),
             ("R123 Held has no erasure dependency field",
              "pub(super) struct Held {", ("pub(super) struct Held {\n    edep: Vec<u8>,",)),
             ("PO-1 the two cover schemas are admitted only lazily",

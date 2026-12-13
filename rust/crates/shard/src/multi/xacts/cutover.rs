@@ -6,7 +6,8 @@ use std::{collections::{BTreeMap, BTreeSet}, future::Future};
 use logkeeper_contract::Lsn;
 use rtdb_fold_persisted::history::ShardPlacement;
 use rtdb_shard_proof::{XactCutoverScan, scan_xact_cutover};
-use rtdb_format::log_record::{ContinuingRecord as Record, shard::{LastGrant, ShardId, ShardRecord}};
+use rtdb_format::log_record::shard::ShardId;
+use rtdb_shard_proof::record::{PlacedRecord as Record, LastGrant, ShardRecord};
 use rtdb_history::{Entry as HistoryEntry, frame_header::{FrameCoordinates, FrameHeader, FrameStream}};
 use rtdb_log::{DatabaseLog, segment_log::{SegmentLog, commitment::StoredFrame, unframe}};
 use rtdb_shard_proof::PlacedFrameHeader;
@@ -438,7 +439,7 @@ mod tests {
     use crate::write::placement::{grant_bounds, grant_listing};
 
     use super::*;
-    use rtdb_format::log_record::{RecordCodec, shard::{AdoptedTail, MarkGrant}};
+    use rtdb_shard_proof::record::{AdoptedTail, MarkGrant};
 
     #[test]
     fn cutover_classifies_kindless_retained_data_without_decoding_it_for_replay() {
@@ -497,7 +498,7 @@ mod tests {
 
     #[tokio::test]
     async fn cutover_read_scan_rejects_kindless_only_inside_the_selected_prefix() -> Result<()> {
-        use rtdb_format::log_record::ContinuingRecord as Record;
+        use rtdb_shard_proof::record::PlacedRecord as Record;
         use rtdb_history::frame_header::{ContinuingTime, FrameCoordinates, HeaderInput};
         use rtdb_value::timestamp::Timestamp;
 
@@ -806,7 +807,7 @@ mod tests {
     #[test]
     fn cutover_scoped_debt_uses_a_checkpoint_and_only_its_physical_suffix() {
         let coordinator = ShardId(1);
-        let scope = || rtdb_format::log_record::shard::ScopedErase {
+        let scope = || rtdb_shard_proof::record::ScopedErase {
             units: vec![rtdb_value::unit_digest::UnitAnchorKey::of(b"scoped-cutover").unwrap()],
             plan: [7; 32],
             resolves: None,

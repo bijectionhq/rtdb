@@ -175,7 +175,7 @@ async fn a_split_is_placed_once_and_adopted_once_by_a_receiver_on_another_machin
 /// `AdoptedTail::Lost`, asking home no completeness, and the adoption is keyed by the `Place`.
 #[tokio::test]
 async fn a_receiver_whose_giver_was_lost_after_the_place_adopts_with_a_lost_tail() {
-    use rtdb_format::log_record::shard::AdoptedTail;
+    use rtdb_shard_proof::record::AdoptedTail;
     let loopback = Loopback::new();
     let ports = loopback.staged(2).await;
     let giver = ShardId(1);

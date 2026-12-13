@@ -6,7 +6,7 @@
 use std::sync::Mutex;
 
 use async_trait::async_trait;
-use rtdb_format::log_record::{ContinuingRecord as Record, shard::ShardRecord};
+use rtdb_shard_proof::record::{PlacedRecord as Record, ShardRecord};
 use rtdb_fold_persisted::history::{Registration, registered_place};
 use rtdb_value::{cell::Cell, error::Anomaly, unit_digest::UnitAnchorKey};
 

@@ -13,7 +13,7 @@ use rtdb_typed::{submit as adapter, model::{ColumnDef, ColumnType, PlaceBy, Tabl
 use rtdb_value::{error::{ConflictKind, ForbiddenKind, Kind}, id::PlacementClass, unit_digest::UnitAnchorKey};
 
 use super::{expiring::{applied, judged, typed}, *};
-use rtdb_format::log_record::shard::XactOutcome;
+use rtdb_shard_proof::record::XactOutcome;
 
 use super::executor::{cross_frames, first_xact, streams_of};
 use crate::is_moved;

@@ -12,7 +12,8 @@
 
 use std::collections::BTreeMap;
 
-use rtdb_format::log_record::{ContinuingRecord as Record, shard::{ShardId, ShardRecord, XactOutcome}};
+use rtdb_format::log_record::shard::ShardId;
+use rtdb_shard_proof::record::{PlacedRecord as Record, ShardRecord, XactOutcome};
 use rtdb_value::{error::{Anomaly, Result}, coord::Version};
 
 use crate::multi::passive::marks::{MarkVector, Marks};
@@ -157,11 +158,10 @@ impl MergeCore for rtdb_writer::WriterCore {
         &self, owner: &std::sync::Arc<()>, databases: &dyn crate::ShardDatabases, after: Version,
         scope: Option<&std::collections::BTreeSet<ShardId>>,
     ) -> Result<FollowerMerge> {
-        use rtdb_tx::log_entry::RecordLog as _;
         let state = self.follower_state(owner)?;
         let placement = state.transactions.head().meta.shard_placement().clone();
         let log = self.segment_log();
-        let (_, retained) = log.read_retained(state.head, |at, bytes| log.decode(at, bytes)).await?;
+        let (_, retained) = log.read_retained(state.head, |at, bytes| crate::write::records::decode_placed(&log, at, bytes)).await?;
         let (home, mark_frames) = split_home_streams(retained)?;
         let fenced = fences(&home);
         // Marks are read in append order, independently of the stream merged for row changes.
@@ -216,7 +216,7 @@ fn split_home_streams(
 mod tests {
     use super::*;
     use logkeeper_contract::Lsn;
-    use rtdb_format::log_record::shard::{CopyKind, HolderSlots, Share, ShareKind};
+    use rtdb_shard_proof::record::{CopyKind, HolderSlots, Share, ShareKind};
 
     /// One share of an `Xact` at `v` coordinated by `coordinator` (R87 X.37.1): the coordinator's is its Coordinator share,
     /// every other a Holder at slots around `v`.
@@ -261,7 +261,7 @@ mod tests {
     /// guesses (unrun): shard 2 has not reached its grant at 18, shard 1 has.
     #[test]
     fn a_merge_over_one_shard_s_stream_is_not_held_back_by_a_stalled_other_shard() {
-        use rtdb_format::log_record::shard::{LastGrant, MarkGrant};
+        use rtdb_shard_proof::record::{LastGrant, MarkGrant};
         let grant = |shard: u32, version: u64| MarkGrant { shard: ShardId(shard), version, owed: None };
         let home = vec![frame(20, ShardRecord::Mark { time_floor: None, tenure_from: None, issued: Vec::new(), w: 20, lease_v: 0, lease_t: 0, lease_r: 0, last_grant: LastGrant::Full(vec![grant(1, 18), grant(2, 18)]), home_epoch: 0, fold: [0; 32] })];
         let marks = Marks::read(&home, None);
@@ -289,17 +289,17 @@ mod tests {
 
     #[test]
     fn the_frontier_is_what_home_s_marks_prove_and_an_idle_shard_needs_no_frame_of_its_own() {
-        use rtdb_format::log_record::shard::{LastGrant, MarkGrant};
+        use rtdb_shard_proof::record::{LastGrant, MarkGrant};
         let mark = |version: u64, w: u64, last_grant: LastGrant| frame(version, ShardRecord::Mark { time_floor: None, tenure_from: None, issued: Vec::new(), w, lease_v: 0, lease_t: 0, lease_r: 0, last_grant, home_epoch: 0, fold: [0; 32] });
         let grant = |shard: u32, version: u64| MarkGrant { shard: ShardId(shard), version, owed: None };
         let plain = |version: u64| frame(version, ShardRecord::Prepare { shard: ShardId(9), database: uuid::Uuid::nil(), capacity: 16 });
         // Shard 2 wrote at 5 and is idle; shard 1 wrote at 18. Home's Mark at 20 lists both.
         let home = vec![plain(3), mark(11, 11, LastGrant::Full(vec![grant(1, 8), grant(2, 5)])), mark(20, 20, LastGrant::Delta(vec![grant(1, 18)]))];
         let marks = Marks::read(&home, None);
-        let reads = [read(0, home), read(1, vec![frame(8, ShardRecord::Copy { v: 7, kind: rtdb_format::log_record::shard::CopyKind::Void })]), read(2, vec![frame(5, ShardRecord::Copy { v: 4, kind: rtdb_format::log_record::shard::CopyKind::Void })])];
+        let reads = [read(0, home), read(1, vec![frame(8, ShardRecord::Copy { v: 7, kind: rtdb_shard_proof::record::CopyKind::Void })]), read(2, vec![frame(5, ShardRecord::Copy { v: 4, kind: rtdb_shard_proof::record::CopyKind::Void })])];
         assert_eq!(merge_streams(&reads, &marks, Version(0)).unwrap().frontier, Version(11), "shard 1 has not reached 18: only the Mark at 11 proves anything");
         let mut caught_up = reads.to_vec();
-        caught_up[1].frames.push(frame(18, ShardRecord::Copy { v: 17, kind: rtdb_format::log_record::shard::CopyKind::Void }));
+        caught_up[1].frames.push(frame(18, ShardRecord::Copy { v: 17, kind: rtdb_shard_proof::record::CopyKind::Void }));
         assert_eq!(merge_streams(&caught_up, &marks, Version(0)).unwrap().frontier, Version(20),
             "idle shard 2 holds nothing above 5, and shard 1 reached 18: the Mark at 20 proves both");
         assert_eq!(merge_streams(&caught_up, &Marks::default(), Version(0)).unwrap().frontier, Version(0), "no Mark, no frontier");

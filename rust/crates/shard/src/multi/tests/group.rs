@@ -160,17 +160,17 @@ async fn a_batch_queued_behind_an_open_xact_waits_for_the_copy_and_commits_above
     assert!(tally.appends.lock().unwrap().is_empty(), "and appends nothing");
 
     let record = Record::Shard(ShardRecord::Xact {
-        v: grant.version.0, transaction: [8; 32], coordinator: ShardId(1), outcome: rtdb_format::log_record::shard::XactOutcome::Commit,
+        v: grant.version.0, transaction: [8; 32], coordinator: ShardId(1), outcome: rtdb_shard_proof::record::XactOutcome::Commit,
         writes: vec![
             // R87 X.37.1: home, the holder, at the slots Home's take reserved for it; shard 1 is the coordinator.
-            rtdb_format::log_record::shard::Share {
-                kind: rtdb_format::log_record::shard::ShareKind::Holder(
+            rtdb_shard_proof::record::Share {
+                kind: rtdb_shard_proof::record::ShareKind::Holder(
                     *granted.holders.get(&ShardId::HOME).expect("Home's take reserved the holder's slots"),
                 ),
                 hold: None, shard: ShardId::HOME, payload: vec![1, 2], sections: Vec::new(),
             },
-            rtdb_format::log_record::shard::Share {
-                kind: rtdb_format::log_record::shard::ShareKind::Coordinator,
+            rtdb_shard_proof::record::Share {
+                kind: rtdb_shard_proof::record::ShareKind::Coordinator,
                 hold: None, shard: ShardId(1), payload: Vec::new(), sections: Vec::new(),
             },
         ],

@@ -308,7 +308,8 @@ impl BirthDeadlineSources {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+    use rtdb_format::log_record::shard::PlaceRange;
+    use rtdb_shard_proof::record::ShardRecord;
 
     const HOME: Uuid = Uuid::from_u128(1);
     const A: Uuid = Uuid::from_u128(0xa);

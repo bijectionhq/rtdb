@@ -76,7 +76,8 @@ fn incomplete(message: &str, shard: Option<ShardId>) -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+    use rtdb_format::log_record::shard::PlaceRange;
+    use rtdb_shard_proof::record::ShardRecord;
     use rtdb_value::id::Place;
 
     use super::*;

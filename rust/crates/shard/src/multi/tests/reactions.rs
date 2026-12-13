@@ -126,7 +126,8 @@ async fn a_synthetic_reaction_address_resolves_by_its_member_place() {
 /// shard 1, with no stream of its own, took the upper half of the cells of place 0x50 from home at version 10.
 #[test]
 fn a_split_member_place_names_each_of_its_owners_as_a_custodian_of_the_cursor() {
-    use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+    use rtdb_format::log_record::shard::PlaceRange;
+    use rtdb_shard_proof::record::ShardRecord;
     use rtdb_fold_persisted::history::ShardPlacement;
     use crate::{DeadlineHolders, reaction_holders_in};
     let home = uuid::Uuid::from_u128(1);
@@ -159,7 +160,8 @@ fn a_split_member_place_names_each_of_its_owners_as_a_custodian_of_the_cursor() 
 /// took the same cells from shard 1 at 20, adopted at 22.
 #[test]
 fn a_birth_resolves_each_deadline_holder_at_its_version_not_at_the_head() {
-    use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+    use rtdb_format::log_record::shard::PlaceRange;
+    use rtdb_shard_proof::record::ShardRecord;
     use rtdb_fold_persisted::history::ShardPlacement;
     use crate::{DeadlineHolders, Unadopted, deadline_owner_in, deadline_owner_in_at, reaction_holders_in_at};
     let home = uuid::Uuid::from_u128(1);
@@ -209,7 +211,8 @@ fn listed_root(shard: ShardId, frontier: u64) -> rtdb_fold_persisted::catalog::S
 /// at 10 (home recorded its `Adoption` at 14), shard 2 took it from shard 1 at 20 (recorded at 22).
 #[test]
 fn at_d_prime_an_unadopted_owner_s_cells_take_the_giver_s_slots_judged_at_c() {
-    use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+    use rtdb_format::log_record::shard::PlaceRange;
+    use rtdb_shard_proof::record::ShardRecord;
     use rtdb_fold_persisted::history::ShardPlacement;
     use crate::{DeadlineHolders, Unadopted, deadline_owner_in_at, reaction_holders_in_at};
     let home = uuid::Uuid::from_u128(1);
@@ -255,7 +258,8 @@ fn at_d_prime_an_unadopted_owner_s_cells_take_the_giver_s_slots_judged_at_c() {
 /// from its serialized form holds no trail, and answers cuts from its own version on.
 #[test]
 fn at_d_prime_an_undeterminable_holder_is_refused_retryably() {
-    use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+    use rtdb_format::log_record::shard::PlaceRange;
+    use rtdb_shard_proof::record::ShardRecord;
     use rtdb_fold_persisted::history::ShardPlacement;
     use crate::{BirthDeadlines, Unadopted, deadline_owner_in_at};
     let home = uuid::Uuid::from_u128(1);
@@ -281,7 +285,8 @@ fn at_d_prime_an_undeterminable_holder_is_refused_retryably() {
 /// half of place 0x60 at 20, not adopted.
 #[test]
 fn a_birth_s_deadline_holders_tile_the_cells_at_u_each_from_the_database_that_held_them() {
-    use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+    use rtdb_format::log_record::shard::PlaceRange;
+    use rtdb_shard_proof::record::ShardRecord;
     use rtdb_fold_persisted::history::ShardPlacement;
     use rtdb_value::{cell::Cell, id::Place};
     use crate::{BirthDeadlines, Unadopted};

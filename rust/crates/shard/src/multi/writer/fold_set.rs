@@ -27,7 +27,7 @@ use std::sync::Arc;
 
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_fold_persisted::{errors::UNIT_ERASED_SINCE_DECISION, history::DbHead};
-use rtdb_format::log_record::shard::Share;
+use rtdb_shard_proof::record::Share;
 use rtdb_tx::transact::{Effect, GuardedWrite, Receipt, ResolvedTransact, TransactionRecord};
 use rtdb_typed::submit::{Evidence, Mutation};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};

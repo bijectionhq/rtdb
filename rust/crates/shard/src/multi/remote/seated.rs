@@ -25,7 +25,8 @@ use rtdb_fold_persisted::{
     head::HeadState,
     history::ShardPlacement,
 };
-use rtdb_format::log_record::{ContinuingRecord as Record, shard::{ShardId, ShardRecord}};
+use rtdb_format::log_record::shard::ShardId;
+use rtdb_shard_proof::record::{PlacedRecord as Record, ShardRecord};
 use rtdb_tx::transact::{GuardedWrite, Receipt, TransactState};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{coord::{Lsn, Version}, error::{Anomaly, ConflictKind, Kind, Result}, timestamp::Timestamp};

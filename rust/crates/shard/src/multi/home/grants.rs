@@ -645,7 +645,7 @@ mod tests {
         assert!(own::is_lease_due(&refusal));
         assert!(state.own.wanted.is_none());
         assert_eq!(state.issued_listing(false, None), vec![
-            rtdb_format::log_record::shard::MarkIssued { shard: owner, version: 100 },
+            rtdb_shard_proof::record::MarkIssued { shard: owner, version: 100 },
         ]);
         assert_eq!(state.sequencer.last(), Version(3));
         Ok(())

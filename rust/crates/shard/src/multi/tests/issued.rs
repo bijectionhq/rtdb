@@ -9,7 +9,7 @@ use super::remote_topology::Loopback;
 use super::*;
 
 /// The issued bounds every Mark in home's log names, in log order.
-fn issued_in_log(loopback: &Loopback) -> Vec<Vec<rtdb_format::log_record::shard::MarkIssued>> {
+fn issued_in_log(loopback: &Loopback) -> Vec<Vec<rtdb_shard_proof::record::MarkIssued>> {
     loopback.database.log.frames().into_iter().filter_map(|(_, frame)| match frame.record {
         Record::Shard(ShardRecord::Mark { issued, .. }) => Some(issued),
         _ => None,

@@ -3,7 +3,6 @@
 mod wire;
 
 use reservation::ReservationRecord;
-use crate::log_record::shard::{RecordScope, ShardRecord};
 use rtdb_value::{error::{Anomaly, Result}, schema::{Schema, SchemaId}};
 
 /// The base view of a continuing operation.
@@ -62,89 +61,84 @@ fn extension_tag(bytes: &[u8]) -> Result<u32> {
     Ok(tag)
 }
 
-/// The interpreted records of a continuing log entry.
+/// The base view of a continuing log entry.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ContinuingRecord {
     Beacon,
     /// A durable event carried only in the dedicated turn edit section.
     Reservation(ReservationRecord),
-    Shard(ShardRecord),
+    Extension(Record),
 }
 
-impl ContinuingRecord {
-    pub fn scope(&self) -> RecordScope {
-        match self {
-            Self::Beacon => RecordScope::Stream,
-            Self::Reservation(_) => RecordScope::Global,
-            Self::Shard(record) => record.scope(),
-        }
+/// A transaction batch and its accompanying sections, as supplied by a record interpreter.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TransactionPayload {
+    pub payload: Vec<u8>,
+    pub sections: Vec<rtdb_value::schema::Framed>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct TransactionPayloadRef<'a> {
+    pub payload: &'a [u8],
+    pub sections: &'a [rtdb_value::schema::Framed],
+}
+
+impl TransactionPayload {
+    pub fn as_ref(&self) -> TransactionPayloadRef<'_> {
+        TransactionPayloadRef { payload: &self.payload, sections: &self.sections }
     }
 }
 
-/// Interpretation of one opaque operation, installed by the stream's runtime.
-pub trait RecordCodec: Send + Sync {
-    fn encode(&self, record: &ShardRecord) -> Result<Record>;
-    fn open(&self, record: &Record) -> Result<ShardRecord>;
-}
-
-pub struct AlignedRecordFacts;
-
-impl RecordCodec for AlignedRecordFacts {
-    fn encode(&self, _: &ShardRecord) -> Result<Record> {
-        Err(extension_unsupported())
-    }
-
-    fn open(&self, _: &Record) -> Result<ShardRecord> {
-        Err(extension_unsupported())
+impl TransactionPayloadRef<'_> {
+    pub fn into_owned(self) -> TransactionPayload {
+        TransactionPayload { payload: self.payload.to_vec(), sections: self.sections.to_vec() }
     }
 }
-
 
 /// A validated operation's effects as needed by record-independent consumers.
 #[derive(Debug)]
-pub enum RecordProjection<'a> {
-    /// No row writes, advancing placement, or local share.
+pub enum RecordProjection {
     None,
-    /// Commits independently of transaction effects.
     Structural { visible: bool },
-    /// A coordinator decision and the nonempty shares it commits.
-    Commit { local: Option<shard::ShareRef<'a>>, shares: Vec<shard::ShareRef<'a>> },
-    /// An installed copy, with a share only if it carries writes.
-    Copy(Option<shard::ShareRef<'a>>),
+    Commit { local: Option<usize>, transactions: Vec<TransactionPayload> },
+    Copy(Option<TransactionPayload>),
 }
 
-impl<'a> RecordProjection<'a> {
-    pub fn local_share(&self) -> Option<shard::ShareRef<'a>> {
+impl RecordProjection {
+    pub fn local_transaction(&self) -> Option<TransactionPayloadRef<'_>> {
         match self {
-            Self::Commit { local, .. } | Self::Copy(local) => *local,
+            Self::Commit { local, transactions } => local.map(|index| transactions[index].as_ref()),
+            Self::Copy(local) => local.as_ref().map(TransactionPayload::as_ref),
             Self::None | Self::Structural { .. } => None,
         }
     }
 
-    pub fn shares(&self) -> &[shard::ShareRef<'a>] {
+    pub fn transactions(&self) -> &[TransactionPayload] {
         match self {
-            Self::Commit { shares, .. } => shares,
-            Self::Copy(share) => share.as_slice(),
+            Self::Commit { transactions, .. } => transactions,
+            Self::Copy(transaction) => transaction.as_slice(),
             Self::None | Self::Structural { .. } => &[],
         }
     }
 }
 
-/// Record facts for base consumers. An extension is opened and projected by the same installed implementation.
-pub trait RecordFacts: RecordCodec {
-    fn placed_projection<'a>(&self, record: &'a ShardRecord) -> Result<RecordProjection<'a>>;
+/// Interprets opaque operations for base consumers using the installed runtime.
+pub trait RecordFacts: Send + Sync {
+    fn project_extension(&self, extension: &Record) -> Result<RecordProjection>;
 }
 
-/// Reservations remain in their separate edit section and have no operation projection.
-pub fn record_projection<'a>(record: &'a ContinuingRecord, facts: &dyn RecordFacts) -> Result<RecordProjection<'a>> {
+/// Reservations are folded from their dedicated edit and have no operation projection.
+pub fn record_projection(record: &ContinuingRecord, facts: &dyn RecordFacts) -> Result<RecordProjection> {
     match record {
         ContinuingRecord::Beacon | ContinuingRecord::Reservation(_) => Ok(RecordProjection::None),
-        ContinuingRecord::Shard(extension) => facts.placed_projection(extension),
+        ContinuingRecord::Extension(extension) => facts.project_extension(extension),
     }
 }
 
+pub struct AlignedRecordFacts;
+
 impl RecordFacts for AlignedRecordFacts {
-    fn placed_projection<'a>(&self, _: &'a ShardRecord) -> Result<RecordProjection<'a>> {
+    fn project_extension(&self, _: &Record) -> Result<RecordProjection> {
         Err(extension_unsupported())
     }
 }

@@ -96,7 +96,8 @@ mod tests {
     use super::*;
     use rtdb_value::{coord::Lsn as RootLsn, object::ObjectRef};
     use rtdb_fold_persisted::catalog::root_name;
-    use rtdb_format::log_record::{ContinuingRecord as Record, shard::ShardId};
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_shard_proof::record::PlacedRecord as Record;
 
     fn root(frontier: Version, through: RootLsn) -> ShardRoot {
         ShardRoot {

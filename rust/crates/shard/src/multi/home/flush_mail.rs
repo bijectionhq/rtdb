@@ -260,7 +260,7 @@ mod tests {
 mod root_tests {
     use super::*;
     use crate::catalog_flush::{check_root_frontier, clamp_root_frontier};
-    use rtdb_format::log_record::{ContinuingRecord as Record, shard::{CopyKind, HolderSlots, Share, ShareKind, ShardRecord, XactOutcome}};
+    use rtdb_shard_proof::record::{PlacedRecord as Record, CopyKind, HolderSlots, Share, ShareKind, ShardRecord, XactOutcome};
     use std::collections::BTreeSet;
 
     #[test]

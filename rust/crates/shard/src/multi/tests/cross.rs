@@ -4,7 +4,7 @@
 
 use std::{collections::BTreeSet, time::Duration};
 
-use rtdb_format::log_record::shard::{CopyKind, HolderSlots, Share, ShareKind, XactOutcome};
+use rtdb_shard_proof::record::{CopyKind, HolderSlots, Share, ShareKind, XactOutcome};
 
 use super::*;
 

@@ -17,7 +17,8 @@
 
 use std::collections::BTreeMap;
 
-use rtdb_format::log_record::shard::{MarkIssued, ShardId};
+use rtdb_format::log_record::shard::ShardId;
+use rtdb_shard_proof::record::MarkIssued;
 use rtdb_value::coord::Version;
 use rtdb_value::error::Result;
 

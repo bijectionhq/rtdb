@@ -196,8 +196,8 @@ async fn a_giver_lost_between_its_merge_place_and_its_adopted_rolls_forward_befo
     let restored_at = restored.undone.as_ref().unwrap().1;
     let frames = crate::multi::own::own_log::own_tail(log.as_ref(), ShardId::HOME, handoff.place, restored_at).await.unwrap();
     let adopted = frames.iter().find(|frame| matches!(&frame.record,
-        rtdb_format::log_record::ContinuingRecord::Shard(rtdb_format::log_record::shard::ShardRecord::Adopted {
-            place, from: ShardId(1), root: Some(_), giver_edep: _, tail: rtdb_format::log_record::shard::AdoptedTail::Copied(_),
+        rtdb_shard_proof::record::PlacedRecord::Shard(rtdb_shard_proof::record::ShardRecord::Adopted {
+            place, from: ShardId(1), root: Some(_), giver_edep: _, tail: rtdb_shard_proof::record::AdoptedTail::Copied(_),
         }) if *place == handoff.place.0)).expect("the loss successor is adopted with a copied tail");
     assert!(adopted.version < restored_at);
     assert!(home.restoring_cut().is_none());

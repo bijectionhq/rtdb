@@ -24,7 +24,8 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
-use rtdb_format::log_record::{ContinuingRecord as Record, shard::{PlaceRange, ShardId, ShardRecord}};
+use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+use rtdb_shard_proof::record::{PlacedRecord as Record, ShardRecord};
 use rtdb_fold_persisted::{head::HeadState, history::{PlacedRange, ShardPlacement}};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 use uuid::Uuid;
@@ -388,7 +389,7 @@ pub async fn adopt_over(
 
 /// [`adopt_over`] for a `Place` whose giver was declared lost after it and before this receiver adopted it (SHARD-v2 R60 L8): the
 /// receiver's base is the giver's durable root, `giver_head` the giver's durable head, and the `Adopted` carries no tail
-/// ([`AdoptedTail::Lost`](rtdb_format::log_record::shard::AdoptedTail::Lost)). No completeness is asked of home: the loss's cut
+/// ([`AdoptedTail::Lost`](rtdb_shard_proof::record::AdoptedTail::Lost)). No completeness is asked of home: the loss's cut
 /// undid every version of the giver above its durable root. Idempotent, keyed by the `Place`'s version.
 pub async fn adopt_over_lost(
     home: &dyn HomeSide, home_log: &dyn StreamTail, giver_head: &HeadState, handoff: &Handoff, receiver: &mut ShardWriter,

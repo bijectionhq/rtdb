@@ -232,7 +232,8 @@ pub fn merge(pages: Vec<OwnerPage>, limits: PageLimits) -> MergedPage {
 mod tests {
     use std::collections::BTreeSet;
 
-    use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+    use rtdb_format::log_record::shard::PlaceRange;
+    use rtdb_shard_proof::record::ShardRecord;
     use rtdb_value::cell::Cell;
 
     use crate::placement::custody::historical_owners;

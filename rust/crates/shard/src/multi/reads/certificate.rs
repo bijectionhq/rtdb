@@ -714,7 +714,8 @@ mod tests {
         BatchSeal, CellId, DbId, DbRef, FeedKey, KeeperId, LOG_FORMAT, Lsn, Member, NodeId, PlainBatch,
         Predecessor, SegmentGenesis, Signer, Zone, chain_base, plain_root,
     };
-    use rtdb_format::log_record::shard::{AdoptedTail, LastGrant, MarkGrant, PlaceRange, ShardRecord};
+    use rtdb_format::log_record::shard::PlaceRange;
+    use rtdb_shard_proof::record::{AdoptedTail, LastGrant, MarkGrant, ShardRecord};
     use rtdb_history::{
         certificate::SealedFrame,
         frame_header::{ControlCommitment, ControlKind, FrameCoordinates, FrameHeader, FrameOpening, FrameStream},

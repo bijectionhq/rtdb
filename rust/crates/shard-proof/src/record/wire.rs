@@ -98,7 +98,7 @@ impl Record {
 
     pub(super) fn scan_xact_cutover(self) -> Result<super::XactCutoverScan> {
         use super::{ShardRecord, XactCutoverScan};
-        use rtdb_format::log_record::shard::AdoptedTail;
+        use crate::record::AdoptedTail;
 
         if let Some(Kind::Xact(xact)) = self.kind {
             return shard::scan_xact(xact);

@@ -110,7 +110,7 @@ impl Writes<'_> {
         let stream = state.stream;
         let reload = state.records.iter().zip(&state.entry_sections).enumerate().any(|(offset, (record, sections))| {
             state.floor.0 + offset as u64 > acknowledged.0
-                && (matches!(record, Record::Shard(_)) || reload_writer_fold(sections))
+                && (matches!(record, Record::Extension(_)) || reload_writer_fold(sections))
         });
         if reload {
             let pipeline = self.database.write_view().new_pipeline()?;

@@ -485,10 +485,10 @@ async fn home_appends_only_its_own_stream_to_its_seated_log_and_refuses_another_
     let mut records = writer.segment_log().records(placed.lsn..=first.lsn);
     while let Some(record) = records.next().await {
         let Ok((at, bytes)) = record else { panic!("home's appended frames are retained") };
-        let frame = writer.segment_log().decode(at, &bytes).unwrap();
+        let frame = crate::write::records::decode_placed(writer.segment_log(), at, &bytes).unwrap();
         frames.push((at, frame.coordinates.stream, frame.record));
     }
-    use rtdb_format::log_record::shard::ShardRecord;
+    use rtdb_shard_proof::record::ShardRecord;
     let [place, lease, own] = frames.as_slice() else { panic!("home appends a Place, its Control lease and its own batch") };
     assert_eq!((place.0, place.1), (placed.lsn, FrameStream::Home));
     assert_eq!(lease.1, FrameStream::Control);
@@ -505,7 +505,8 @@ async fn home_appends_only_its_own_stream_to_its_seated_log_and_refuses_another_
 async fn assert_first_placement_admits_its_schema(log: &rtdb_log::segment_log::SegmentLog, before: Lsn, placed_at: Lsn) {
     use futures::StreamExt as _;
     use rtdb_fold_persisted::history::PlacementSnapshot;
-    use rtdb_format::log_record::{ContinuingRecord as Record, shard::{ShardId, ShardRecord}};
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_shard_proof::record::{PlacedRecord as Record, ShardRecord};
     use rtdb_history::{admission::SchemaAdmitted, frame_header::FrameStream};
     use rtdb_value::schema::Schema as _;
 
@@ -514,7 +515,7 @@ async fn assert_first_placement_admits_its_schema(log: &rtdb_log::segment_log::S
     let mut records = log.records(admitted_at..=placed_at);
     let (at, bytes) = records.next().await.expect("the first placement admits its schema").unwrap();
     assert_eq!(at, admitted_at);
-    let admission = log.decode(at, &bytes).unwrap();
+    let admission = crate::write::records::decode_placed(&log, at, &bytes).unwrap();
     assert_eq!(admission.coordinates.stream, FrameStream::Home);
     assert_eq!(admission.record, Record::Beacon);
     let admission = admission.sections.decode_section::<SchemaAdmitted>().unwrap().expect("a schema admission");
@@ -522,7 +523,7 @@ async fn assert_first_placement_admits_its_schema(log: &rtdb_log::segment_log::S
 
     let (at, bytes) = records.next().await.expect("the Place follows its schema admission").unwrap();
     assert_eq!(at, placed_at);
-    let placement = log.decode(at, &bytes).unwrap();
+    let placement = crate::write::records::decode_placed(&log, at, &bytes).unwrap();
     assert_eq!(placement.coordinates.stream, FrameStream::Home);
     assert!(matches!(placement.record, Record::Shard(ShardRecord::Place { shard: ShardId(1), .. })));
 }
@@ -574,7 +575,7 @@ fn shard_delete(key: &[u8], anchor: rtdb_value::id::Place) -> rtdb_tx::transact:
 async fn own_shard_port(
     home: &Arc<crate::Home>, databases: Arc<dyn crate::ShardDatabases>, shard: rtdb_format::log_record::shard::ShardId,
 ) -> Arc<crate::OwnLogPort> {
-    use rtdb_format::log_record::{ContinuingRecord as Record, shard::ShardRecord};
+    use rtdb_shard_proof::record::{PlacedRecord as Record, ShardRecord};
     let database = uuid::Uuid::from_u128(0x8_0000 + u128::from(shard.0));
     home.begin_global(Record::Shard(ShardRecord::Prepare { shard, database, capacity: 16 })).unwrap().commit().await.unwrap();
     let log = databases.create(database).await.unwrap();
@@ -790,7 +791,7 @@ async fn a_shard_s_flush_masks_an_erased_row_out_of_its_file_and_its_root_drops_
     use rtdb_tx::log_entry::RecordLog as _;
     use crate::CatalogFlush;
     use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
-    use rtdb_format::log_record::ContinuingRecord as Record;
+    use rtdb_shard_proof::record::PlacedRecord as Record;
     use rtdb_value::{id::{EntityId, Place, TableRef}, timestamp::Timestamp};
 
     let cell = Cell::new();
@@ -838,7 +839,7 @@ async fn a_shard_s_flush_masks_an_erased_row_out_of_its_file_and_its_root_drops_
     let mut group = Vec::new();
     while let Some(record) = futures::StreamExt::next(&mut records).await {
         let (at, bytes) = record.unwrap();
-        group.push(writer.segment_log().decode(at, &bytes).unwrap().sections);
+        group.push(crate::write::records::decode_placed(writer.segment_log(), at, &bytes).unwrap().sections);
     }
     // Catalog records are sections (Pass B); the beacon the root names is an empty entry.
     let holds = |entry: &rtdb_history::Entry, name: &str| entry.section(name).is_some();
@@ -1292,7 +1293,8 @@ async fn a_merged_back_database_refuses_a_leased_stage_a_speculative_basis_and_a
 #[tokio::test]
 async fn a_database_of_shards_writes_each_shard_to_its_own_logkeeper_database() {
     use crate::{HomeLog as _, ShardDatabases as _};
-    use rtdb_format::log_record::shard::{AdoptedTail, PlaceRange, ShardId, ShardRecord};
+    use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+    use rtdb_shard_proof::record::{AdoptedTail, ShardRecord};
     use rtdb_value::{id::Place, coord::Version};
 
     for shards in [2u32, 4] {
@@ -1474,7 +1476,7 @@ async fn a_shard_s_log_bytes_do_not_depend_on_other_shards_traffic() {
         }
         let frames = writer.shard_databases().unwrap().reader(database).await.unwrap().stream_end(shard, Version(0)).await.unwrap();
         let bytes = frames.iter()
-            .map(|frame| rtdb_tx::log_entry::copied_frame(frame.version, &frame.record, &frame.sections, &rtdb_shard_proof::PlacedRecordFacts).unwrap().len()).sum::<usize>();
+            .map(|frame| crate::write::records::copied_frame(frame.version, &frame.record, &frame.sections).unwrap().len()).sum::<usize>();
         // Home's log holds no frame of shard 1's stream.
         let end = writer.segment_log().head().await.unwrap();
         let mut records = writer.segment_log().records(Lsn(1)..=end);
@@ -1895,7 +1897,8 @@ async fn faulted(cell: &Cell) -> (Arc<FaultLog<MemoryLog>>, WriterCore) {
 #[tokio::test]
 async fn prepare_waits_for_the_durable_placed_ever_flag() {
     use crate::{HomeLog, LoggedFrame, SegmentHomeLog};
-    use rtdb_format::log_record::{ContinuingRecord as Record, shard::{ShardId, ShardRecord}};
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_shard_proof::record::{PlacedRecord as Record, ShardRecord};
     use rtdb_history::frame_header::FrameCoordinates;
     use rtdb_unit_store::{crypt::lineage, errors::LINEAGE_UNRESOLVED};
 
@@ -1921,7 +1924,8 @@ async fn prepare_waits_for_the_durable_placed_ever_flag() {
 
 #[tokio::test]
 async fn lost_append_reseals_in_place_with_the_logkeeper_contract_writer() {
-    use rtdb_format::log_record::{ContinuingRecord as Record, shard::{ShardId, ShardRecord}};
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_shard_proof::record::{PlacedRecord as Record, ShardRecord};
     use rtdb_history::frame_header::FrameStream;
     use rtdb_tx::log_entry::RecordLog;
     use rtdb_value::coord::Version;
@@ -1947,7 +1951,7 @@ async fn lost_append_reseals_in_place_with_the_logkeeper_contract_writer() {
     assert_eq!(seat.segment().genesis.base, Lsn(prepare.lsn.0 + 1));
     assert_eq!(home.stream_head(ShardId::HOME), Some(prepare.through));
     let end = log.head().await.unwrap();
-    let (_, retained) = log.read_retained(end, |at, bytes| log.decode(at, bytes)).await.unwrap();
+    let (_, retained) = log.read_retained(end, |at, bytes| crate::write::records::decode_placed(&log, at, bytes)).await.unwrap();
     let suffix: Vec<_> = retained.iter().filter(|frame| frame.at > initial_end).collect();
     assert_eq!(suffix.len(), 2);
     assert!(matches!(suffix[0].entry.record, Record::Shard(ShardRecord::Prepare { .. })));
@@ -1958,7 +1962,8 @@ async fn lost_append_reseals_in_place_with_the_logkeeper_contract_writer() {
 
 #[tokio::test]
 async fn an_unlanded_lease_renews_again_on_the_resealed_home() {
-    use rtdb_format::log_record::{ContinuingRecord as Record, shard::{ShardId, ShardRecord}};
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_shard_proof::record::{PlacedRecord as Record, ShardRecord};
     use rtdb_history::frame_header::FrameStream;
     use rtdb_tx::log_entry::RecordLog;
 
@@ -1980,7 +1985,7 @@ async fn an_unlanded_lease_renews_again_on_the_resealed_home() {
     let at = Lsn(prepare.lsn.0 + 1);
     assert_eq!(seat.segment().genesis.base, at);
     assert_eq!(log.head().await.unwrap(), at);
-    let (_, entries) = log.read_retained(at, |lsn, bytes| log.decode(lsn, bytes)).await.unwrap();
+    let (_, entries) = log.read_retained(at, |lsn, bytes| crate::write::records::decode_placed(&log, lsn, bytes)).await.unwrap();
     let entry = &entries.last().unwrap().entry;
     assert_eq!(entry.coordinates.stream, FrameStream::Control);
     assert!(matches!(entry.record, Record::Shard(ShardRecord::Lease { lease_v, lease_t, .. })

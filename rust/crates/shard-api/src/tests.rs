@@ -3,7 +3,8 @@
 use std::{io, sync::Arc};
 
 use rtdb_fold_persisted::history::DbHead;
-use rtdb_format::log_record::{ContinuingRecord as Record, shard::ShardId};
+use rtdb_format::log_record::shard::ShardId;
+use rtdb_shard_proof::record::PlacedRecord as Record;
 use rtdb_tx::{system_time::TimeReq, time_window::{TimeWindow, WindowFit}};
 use rtdb_value::{coord::{Version, WriterEpoch}, timestamp::Timestamp};
 use rtdb_shard::{
@@ -626,7 +627,7 @@ fn scoped_erase_refreeze_reply_preserves_plain_joined_grants() {
 /// reply naming slots that do not lie around its decision, its own decider, a holder twice, or no framed decision is malformed.
 #[test]
 fn a_framed_grant_carries_its_holders_slots_over_the_wire() {
-    use rtdb_format::log_record::shard::HolderSlots;
+    use rtdb_shard_proof::record::HolderSlots;
     let decision = rtdb_shard::ShardGrant {
         version: Version(10), terminal: Some(Version(11)), time: Ok(Timestamp(9)), fit: WindowFit::Inside, commit_ts: Timestamp(9),
         witnessed_lo: Timestamp(8), shard: ShardId(1), epoch: 2, home_epoch: WriterEpoch(1),
@@ -660,7 +661,7 @@ fn a_framed_grant_carries_its_holders_slots_over_the_wire() {
 /// holder, a holder twice, a decision twice, or slots not around the decision is malformed.
 #[test]
 fn a_coordinators_undecided_grants_survive_the_wire() {
-    use rtdb_format::log_record::shard::HolderSlots;
+    use rtdb_shard_proof::record::HolderSlots;
     let coordinator = ShardId(1);
     let slots = HolderSlots { held_at: Version(9), terminal_at: Version(12) };
     let grants = vec![rtdb_shard::UndecidedGrant { v: Version(10), holders: std::collections::BTreeMap::from([(ShardId(2), slots)]) }];

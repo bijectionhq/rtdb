@@ -223,7 +223,7 @@ async fn a_router_of_a_split_place_is_staged_and_activated_on_every_owner_by_one
     }
     assert!(two.calibration_due() && three.calibration_due(), "each owner calibrates its own copy of the activated generation");
     let xacts = database.own_frames(ShardId(2)).into_iter()
-        .filter(|(_, frame)| matches!(frame.record, Record::Shard(ShardRecord::Xact { outcome: rtdb_format::log_record::shard::XactOutcome::Commit, .. })))
+        .filter(|(_, frame)| matches!(frame.record, Record::Shard(ShardRecord::Xact { outcome: rtdb_shard_proof::record::XactOutcome::Commit, .. })))
         .count();
     assert_eq!(xacts, 2, "the stage and the activation are each one committed Xact the coordinator appended");
 }

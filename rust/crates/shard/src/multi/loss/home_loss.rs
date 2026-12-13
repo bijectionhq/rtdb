@@ -223,7 +223,8 @@ fn retired_owners(placement: &ShardPlacement, prepared_past: &[(ShardId, Uuid)])
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+    use rtdb_format::log_record::shard::PlaceRange;
+    use rtdb_shard_proof::record::ShardRecord;
 
     // Guessed fixtures (unrun): databases `A` (shard 1) and `B` (shard 2) prepared and streamed, shard 1 given cells
     // `[100, 200)` at 10 and shard 2 `[200, 300)` at 20; `extra` places `[150, 200)` back with home at 35.

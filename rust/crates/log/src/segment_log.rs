@@ -300,6 +300,19 @@ pub struct Entry<R> {
     pub coordinates: rtdb_history::frame_header::FrameCoordinates,
 }
 
+impl<R> Entry<R> {
+    pub fn try_map_record<T>(self, map: impl FnOnce(R) -> Result<T>) -> Result<Entry<T>> {
+        Ok(Entry {
+            record: map(self.record)?,
+            epoch: self.epoch,
+            fork: self.fork,
+            sections: self.sections,
+            witnessed: self.witnessed,
+            coordinates: self.coordinates,
+        })
+    }
+}
+
 /// A fresh checked keeper round for one database's idle Beacon.
 pub struct IdleTimeSample {
     database: uuid::Uuid,
@@ -385,11 +398,6 @@ impl SegmentLog {
 
     pub fn record_facts(&self) -> &'static dyn rtdb_format::log_record::RecordFacts { self.record_facts }
 
-    pub fn record_codec(&self) -> &'static dyn rtdb_format::log_record::RecordCodec {
-        self.protection.as_deref().map_or(
-            &rtdb_format::log_record::AlignedRecordFacts, |protection| protection.record_codec(),
-        )
-    }
 
     pub fn with_record_protection(self, protection: Arc<dyn commitment::RecordProtection>) -> Self {
         Self { protection: Some(protection), ..self }

@@ -6,7 +6,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, time::Duration};
 
 use rtdb_fold_persisted::catalog::{ShardRoot, root_name, shard_catalog_id};
-use rtdb_format::log_record::shard::{HolderSlots, Share, ShareKind, XactOutcome};
+use rtdb_shard_proof::record::{HolderSlots, Share, ShareKind, XactOutcome};
 use rtdb_value::object::ObjectRef;
 
 use super::remote_topology::Loopback;

@@ -5,7 +5,7 @@
 
 use std::{collections::BTreeMap, sync::Mutex};
 
-use rtdb_format::log_record::shard::{CopyKind, XactOutcome};
+use rtdb_shard_proof::record::{CopyKind, XactOutcome};
 use rtdb_tx::transact::Row;
 use rtdb_value::id::PlacementClass;
 

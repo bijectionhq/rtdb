@@ -4,7 +4,8 @@
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64, time::Duration};
 
 use logkeeper_contract::Lsn;
-use rtdb_format::log_record::{ContinuingRecord as Record, Record as Operation, RecordCodec, shard::{HolderSlots, PlaceRange, ShardId}};
+use rtdb_format::log_record::{Record as Operation, shard::{PlaceRange, ShardId}};
+use rtdb_shard_proof::record::{PlacedRecord as Record, HolderSlots};
 use rtdb_value::object::{ObjectName, ObjectRef, ObjectSpace};
 use rtdb_value::schema::Schema;
 use rtdb_history::Entry;
@@ -219,7 +220,7 @@ fn scoped_ask_from(wire: &pb::ScopedAsk) -> Result<rtdb_shard::ScopedAsk> {
         _ => return Err(malformed("scoped family erase")),
     };
     Ok(rtdb_shard::ScopedAsk {
-        scope: rtdb_format::log_record::shard::ScopedErase {
+        scope: rtdb_shard_proof::record::ScopedErase {
             units: wire.units.iter().zip(&wire.unit_cells).map(|(unit, &cell)| {
                 let unit = digest(unit)?;
                 if !seen.insert(unit) { return Err(malformed("duplicate scoped unit")); }

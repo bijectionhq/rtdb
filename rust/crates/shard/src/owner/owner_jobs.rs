@@ -155,7 +155,8 @@ impl crate::ShardWriter {
 #[cfg(test)]
 mod tests {
     use rtdb_fold_persisted::history::ShardPlacement;
-    use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+    use rtdb_format::log_record::shard::PlaceRange;
+    use rtdb_shard_proof::record::ShardRecord;
 
     use super::*;
 

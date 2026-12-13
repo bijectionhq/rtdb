@@ -262,7 +262,7 @@ mod tests {
     /// The placement after `Place` records at versions 10 and 20: shard 1 takes the cells from the middle of place 0x50 to the
     /// end of place 0x51 from home, and shard 2 then takes the cells of place 0x51 from shard 1. Guessed fixture.
     fn placement_with_a_split_place() -> ShardPlacement {
-        use rtdb_format::log_record::shard::ShardRecord;
+        use rtdb_shard_proof::record::ShardRecord;
         let place = |start: u64, end: u64, shard: u32| ShardRecord::Place {
             places: vec![PlaceRange::Cells { start: start.to_be_bytes(), end: Some(end.to_be_bytes()) }],
             shard: ShardId(shard), epoch: 1, seat: None,
@@ -305,7 +305,7 @@ mod tests {
     /// took from home at version 10.
     #[test]
     fn a_single_giver_handoff_refuses_a_place_with_multiple_predecessor_owners() {
-        use rtdb_format::log_record::shard::ShardRecord;
+        use rtdb_shard_proof::record::ShardRecord;
 
         let cells = |start: u64, end: u64| PlaceRange::Cells { start: start.to_be_bytes(), end: Some(end.to_be_bytes()) };
         let placement = ShardPlacement::default().fold_record(&ShardRecord::Place {
@@ -324,7 +324,7 @@ mod tests {
 
     #[test]
     fn a_reaction_custody_slot_moves_with_the_givers_last_cell_of_its_place() {
-        use rtdb_format::log_record::shard::ShardRecord;
+        use rtdb_shard_proof::record::ShardRecord;
         let cells = |start: u64, end: u64| PlaceRange::Cells { start: start.to_be_bytes(), end: Some(end.to_be_bytes()) };
         let (low, high) = (0x50u64 << 56, 0x51u64 << 56);
         let placement = ShardPlacement::default()

@@ -51,7 +51,7 @@
         "rust/crates/shard/src/multi/own/own_db.rs"
       ],
       "require": {
-        "AD2 a trimmed gap above the point root refuses the read": "let \\(floor, records\\) = log\\.read_retained\\(end, \\|lsn, bytes\\| log\\.decode\\(lsn, bytes\\)\\)\\.await\\?;\\s*if floor\\.0 > after\\.0\\.saturating_add\\(1\\) \\{\\s*return Err\\(missing\\(\\)\\);\\s*\\}"
+        "AD2 a trimmed gap above the point root refuses the read": "let \\(floor, records\\) = log\\.read_retained\\(end, \\|lsn, bytes\\| crate::write::records::decode_placed\\(&log, lsn, bytes\\)\\)\\.await\\?;\\s*if floor\\.0 > after\\.0\\.saturating_add\\(1\\) \\{\\s*return Err\\(missing\\(\\)\\);\\s*\\}"
       }
     },
     {

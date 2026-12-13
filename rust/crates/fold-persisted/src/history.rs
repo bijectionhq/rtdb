@@ -1063,7 +1063,7 @@ impl Head<HostRegisters> {
         match record {
             Record::Beacon => self.fold(cut, system_time, witness, entry, inventory),
             Record::Reservation(record) => self.fold(cut, system_time, witness, entry, inventory)?.fold_reservation(record),
-            Record::Shard(_) => Err(rtdb_format::log_record::extension_unsupported()),
+            Record::Extension(_) => Err(rtdb_format::log_record::extension_unsupported()),
         }
     }
 

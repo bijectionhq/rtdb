@@ -361,7 +361,8 @@ mod tests {
     use super::*;
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_fold_persisted::row_deadlines::{DueTarget, RowDeadlineIndex};
-    use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+    use rtdb_format::log_record::shard::PlaceRange;
+    use rtdb_shard_proof::record::ShardRecord;
     use rtdb_history::row_deadline::{REACTION_PURPOSE, Slots};
     use rtdb_store::register::{Db, RegisterStore};
     use rtdb_typed::{

@@ -18,7 +18,8 @@ use std::{collections::{BTreeMap, BTreeSet, VecDeque}, sync::{Arc, Mutex, atomic
 
 use logkeeper_contract::{Lsn, SegmentId};
 use rtdb_fold_persisted::{catalog::ShardRoot, head::HeadState};
-use rtdb_format::log_record::{ContinuingRecord as Record, shard::{ShardId, ShardRecord}};
+use rtdb_format::log_record::shard::ShardId;
+use rtdb_shard_proof::record::{PlacedRecord as Record, ShardRecord};
 use rtdb_history::writer_evidence::segment_genesis_digest;
 use rtdb_log::seat::{SegmentOpening, SegmentRegistrar};
 use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{SegmentLogError, segment_log_error}};
@@ -149,7 +150,7 @@ pub struct OwnLogPort {
     /// R87 X.37.5: the framed decisions this shard was granted as a coordinator, by `v`, with each holder's reserved slots
     /// ([`Granted::holders`]), until its own stream holds their `Xact` or their versions are released. Its V9′ answer to a
     /// resumed home lists those whose `Xact` the settled stream does not hold ([`OwnLogPort::undecided`]).
-    undecided: Mutex<BTreeMap<Version, BTreeMap<ShardId, rtdb_format::log_record::shard::HolderSlots>>>,
+    undecided: Mutex<BTreeMap<Version, BTreeMap<ShardId, rtdb_shard_proof::record::HolderSlots>>>,
     /// Home, which a home failover replaces ([`OwnLogPort::follow`]): in this process ([`LocalHome`]) or across the
     /// network.
     home: Mutex<FollowingHome>,
@@ -475,7 +476,7 @@ impl OwnLogPort {
         let log = self.log();
         if let Some(fence) = log.census_fence().await? {
             for frame in &batch.frames {
-                let time = rtdb_writer::writer::record_min_commit_ts(&frame.record, &frame.sections, &rtdb_shard_proof::PlacedRecordFacts)?;
+                let time = crate::write::records::record_min_commit_ts(&frame.record, &frame.sections)?;
                 if time.is_some_and(|ts| ts < fence) {
                     return Err(Anomaly::from_code(crate::errors::SHARD_STALE,
                         "The census read fence advanced past the grant's commit time"));
@@ -848,7 +849,7 @@ pub(crate) async fn stream_to_own(
     home: &Arc<Home>, shard: ShardId, databases: Arc<dyn ShardDatabases>, database: Uuid,
     capacity: u32, arm: Option<&crate::multi::home::PlacementArm>,
 ) -> Result<OwnLogPort> {
-    use rtdb_format::log_record::{ContinuingRecord as Record, shard::ShardRecord};
+    use rtdb_shard_proof::record::{PlacedRecord as Record, ShardRecord};
     if shard == ShardId::HOME {
         return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "Home's stream is its own database's log"));
     }
@@ -896,18 +897,18 @@ pub async fn fail_over_own(
 
 /// The giver frames `frames` as stage 2's copied adopted tail ([`rtdb_tx::log_entry::copied_frame`]): a giver's own
 /// log is not the receiver's, so the receiver's `Adopted` carries them rather than referencing them.
-pub fn copied(frames: &[CommittedFrame]) -> Result<rtdb_format::log_record::shard::AdoptedTail> {
-    frames.iter().map(|frame| rtdb_tx::log_entry::copied_frame(frame.version, &frame.record, &frame.sections, &rtdb_shard_proof::PlacedRecordFacts)).collect::<Result<Vec<_>>>()
-        .map(rtdb_format::log_record::shard::AdoptedTail::Copied)
+pub fn copied(frames: &[CommittedFrame]) -> Result<rtdb_shard_proof::record::AdoptedTail> {
+    frames.iter().map(|frame| crate::write::records::copied_frame(frame.version, &frame.record, &frame.sections)).collect::<Result<Vec<_>>>()
+        .map(rtdb_shard_proof::record::AdoptedTail::Copied)
 }
 
 /// [`copied`], refused [`SHARD_TAIL_OVER_U`] past `unpublished`, the giver's `U` (SHARD-v1 §8 merge step 2: in stage 2
 /// the receiver copies at most `U`). Each own log keeps a shard whose own frames above its root exceed `U` flushing
 /// (SHARD-v2 §2), so a giver that flushed before the handoff holds
 /// a tail under `U`; one that did not flushes, and the handoff is tried again.
-pub fn copied_within(frames: &[CommittedFrame], unpublished: u64) -> Result<rtdb_format::log_record::shard::AdoptedTail> {
+pub fn copied_within(frames: &[CommittedFrame], unpublished: u64) -> Result<rtdb_shard_proof::record::AdoptedTail> {
     let tail = copied(frames)?;
-    let rtdb_format::log_record::shard::AdoptedTail::Copied(copies) = &tail else { return Ok(tail) };
+    let rtdb_shard_proof::record::AdoptedTail::Copied(copies) = &tail else { return Ok(tail) };
     let bytes: u64 = copies.iter().map(|copy| copy.len() as u64).sum();
     if bytes > unpublished {
         return Err(Anomaly::from_code(crate::errors::SHARD_TAIL_OVER_U, format!(
@@ -958,7 +959,7 @@ pub(crate) async fn adopt_tail(
 pub(crate) async fn stage_adoption(
     complete: bool, home_log: &dyn StreamTail, giver_log: &dyn HomeLog, giver_head: &HeadState, handoff: &crate::Handoff,
     receiver: &mut ShardWriter, frontier: Version, unpublished: u64, floors: &crate::NamedFloors,
-) -> Result<(rtdb_format::log_record::shard::AdoptedTail, bool)> {
+) -> Result<(rtdb_shard_proof::record::AdoptedTail, bool)> {
     if !complete {
         return Err(Anomaly::from_code(crate::errors::GIVER_INCOMPLETE,
             "The giver holds a version below the Place it has not written; adopt once it is complete"));
@@ -972,7 +973,7 @@ pub(crate) async fn stage_adoption(
 /// [`adopt_tail`] for a `Place` whose giver was declared lost after it and before the receiver adopted it (SHARD-v2 R60 L8,
 /// [`giver_lost`]): the receiver's base is the giver's durable root, `frontier` its frontier, and there is no tail. Home's global
 /// records through the `Place` are applied over the base, the named history holds kept, the giver's carries read from `giver_head`,
-/// its durable head, and the `Adopted` carries [`AdoptedTail::Lost`](rtdb_format::log_record::shard::AdoptedTail::Lost).
+/// its durable head, and the `Adopted` carries [`AdoptedTail::Lost`](rtdb_shard_proof::record::AdoptedTail::Lost).
 ///
 /// No completeness is asked: the giver's every version above its durable root lies above the loss's cut, undone by it, and the
 /// succession discharged every grant of the giver's old epoch (V5′ "fenced past"). The moved places' deadline slots lived in the
@@ -990,7 +991,7 @@ pub(crate) async fn adopt_lost_tail(
     }
     let carried = stage_lost_adoption(home_log, giver_head, handoff, receiver, frontier, floors).await?;
     receiver.publish_carries(flush, carried).await?;
-    receiver.append_adopted(handoff.place, handoff.giver, None, rtdb_format::log_record::shard::AdoptedTail::Lost).await
+    receiver.append_adopted(handoff.place, handoff.giver, None, rtdb_shard_proof::record::AdoptedTail::Lost).await
 }
 
 /// Everything of a lost-tail adoption before the receiver makes it durable (SHARD-v2 R60 L8): [`stage_received`] with no tail and
@@ -1159,7 +1160,7 @@ pub(crate) async fn finish_merge_own(
         home_writer.publish_carries(flush, carried).await?;
         // The `Adopted` composes the giver's root into home's catalog as it folds (R60 P1 §3), before anything ends the giver.
         if home.restoring_cut().is_some() {
-            let rtdb_format::log_record::shard::AdoptedTail::Copied(copied) = tail else {
+            let rtdb_shard_proof::record::AdoptedTail::Copied(copied) = tail else {
                 return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "A merge through a loss successor carries a copied tail"));
             };
             Some(home_writer.append_lost_merge_adopted(home, handoff.place, shard, &merge, copied).await?)

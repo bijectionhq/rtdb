@@ -267,7 +267,7 @@ impl Committed {
 
     fn placed_replay_for(&self, entry: &Entry<Record>) -> Result<Option<&'static dyn PlacedReplay>> {
         let placed = self.placed_replay.filter(|_| self.transactions.head().meta.placed());
-        if placed.is_none() && (matches!(entry.record, Record::Shard(_)) || entry.coordinates.stream != FrameStream::Home) {
+        if placed.is_none() && (matches!(entry.record, Record::Extension(_)) || entry.coordinates.stream != FrameStream::Home) {
             return Err(rtdb_format::log_record::extension_unsupported());
         }
         Ok(placed)
@@ -1388,7 +1388,7 @@ impl Committed {
                     self.transactions.fold_control(|meta| meta.fold_reservation(record))?;
                 }
             }
-            Record::Shard(_) => {
+            Record::Extension(_) => {
                 receipt = placed_replay.expect("authorised placed entry").fold(self, &entry.record, frame_version).await?;
             }
             Record::Beacon => {}

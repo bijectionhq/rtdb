@@ -324,7 +324,8 @@ fn cursor_refused(message: &'static str) -> Anomaly { Anomaly::from_code(DUE_INV
 mod tests {
     use std::collections::BTreeMap;
 
-    use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+    use rtdb_format::log_record::shard::PlaceRange;
+    use rtdb_shard_proof::record::ShardRecord;
     use uuid::Uuid;
 
     use super::*;

@@ -9,7 +9,8 @@
 use std::collections::BTreeMap;
 
 use logkeeper_contract::Lsn;
-use rtdb_format::log_record::shard::{ShardId, XactOutcome};
+use rtdb_format::log_record::shard::ShardId;
+use rtdb_shard_proof::record::XactOutcome;
 use rtdb_history::frame_header::{FrameCoordinates, FrameStream};
 use rtdb_shard_proof::{PlacedFrameHeader, PlacedTime};
 use rtdb_value::error::{Anomaly, Result};

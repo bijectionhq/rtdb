@@ -8,7 +8,7 @@ mod judge;
 mod mark;
 mod proof;
 mod receipt;
-mod record;
+pub mod record;
 mod verifier;
 
 pub use certificate::{

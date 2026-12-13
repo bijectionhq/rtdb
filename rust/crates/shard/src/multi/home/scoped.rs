@@ -18,7 +18,8 @@
 use crate::write::placement::PlacementFold;
 use std::{collections::BTreeSet, sync::Arc};
 
-use rtdb_format::log_record::shard::{SLOT_WINDOW_MAX, ScopedErase, Share, ShardId};
+use rtdb_format::log_record::shard::{SLOT_WINDOW_MAX, ShardId};
+use rtdb_shard_proof::record::{ScopedErase, Share};
 use rtdb_fold_persisted::history::ShardPlacement;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 
@@ -45,7 +46,8 @@ pub struct ScopedOwed {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+    use rtdb_format::log_record::shard::PlaceRange;
+    use rtdb_shard_proof::record::ShardRecord;
     use rtdb_value::id::Place;
 
     use super::*;

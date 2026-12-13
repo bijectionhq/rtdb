@@ -10,7 +10,7 @@ use rtdb_writer::sequencer::{GlobalGate, Grant, GrantRequest, Predecessor, Seat,
 use crate::multi::gate::Armed;
 
 /// The record type: a coordinator writes the same slots into its `Xact`'s Holder shares (R87 X.37.1).
-pub(crate) use rtdb_format::log_record::shard::HolderSlots;
+pub(crate) use rtdb_shard_proof::record::HolderSlots;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct TimedHolderSlots {

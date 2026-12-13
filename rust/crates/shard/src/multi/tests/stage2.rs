@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_format::log_record::shard::{CopyKind, Share, ShareKind, XactOutcome};
+use rtdb_shard_proof::record::{CopyKind, Share, ShareKind, XactOutcome};
 use uuid::Uuid;
 
 use super::*;
@@ -379,10 +379,10 @@ async fn merging_a_moved_shard_into_home_copies_its_tail_and_retires_its_databas
     assert!(databases.live(database_of(1)), "the shard's database is retired, kept seatable until P2′ holds (R60 P1 §4)");
     let adopted = merged.adopted.unwrap();
     let (_, frame) = database.log.frames().into_iter().find(|(lsn, _)| *lsn == adopted.lsn).unwrap();
-    let Record::Shard(ShardRecord::Adopted { tail: rtdb_format::log_record::shard::AdoptedTail::Copied(copied), .. }) = frame.record else {
+    let Record::Shard(ShardRecord::Adopted { tail: rtdb_shard_proof::record::AdoptedTail::Copied(copied), .. }) = frame.record else {
         panic!("a stage-2 Adopted copies its tail");
     };
-    let versions: Vec<u64> = copied.iter().map(|bytes| rtdb_tx::log_entry::decode_copied(bytes, &rtdb_shard_proof::PlacedRecordFacts).unwrap().0.0).collect();
+    let versions: Vec<u64> = copied.iter().map(|bytes| crate::write::records::decode_copied(bytes).unwrap().0.0).collect();
     assert!(versions.contains(&written));
     let served = version(&home.transact(&[delete(b"b", ONE)]).await[0]);
     assert!(served > adopted.through.0, "home serves the merged places");
@@ -424,7 +424,7 @@ async fn a_receiver_prepared_and_never_placed_holds_nothing_and_is_selected_for_
     let mut three = database.writer_on(ShardId(3), 1, Arc::clone(&port) as Arc<dyn ShardPort>).await;
     let giver = ports[&ShardId(1)].log();
     assert!(three.carry_slots(giver.as_ref(), Version(0), &[]).await.is_err(), "no slot is carried before the Place");
-    let tail = rtdb_format::log_record::shard::AdoptedTail::Copied(Vec::new());
+    let tail = rtdb_shard_proof::record::AdoptedTail::Copied(Vec::new());
     assert!(three.append_adopted(Version(1), ShardId::HOME, None, tail).await.is_err(), "no Adopted is appended before the Place");
     assert!(databases.frames(database_of(3)).unwrap().is_empty(), "the receiver's database is still empty");
 

@@ -40,7 +40,8 @@ use rtdb_fold_persisted::{catalog::ShardRoot, head::HeadState, history::{DbHead,
 use rtdb_fold_persisted::durable_roots::retained::RegisteredRetainedRoot;
 use crate::multi::registered_roots::{RegisteredHomeRoot, RegisteredOwnerRoot};
 use crate::multi::xacts::cutover::floor::CutoverFloor;
-use rtdb_format::log_record::{ContinuingRecord as Record, shard::{CopyKind, Share, ShardId, ShardRecord, XactOutcome}};
+use rtdb_format::log_record::shard::ShardId;
+use rtdb_shard_proof::record::{PlacedRecord as Record, CopyKind, Share, ShardRecord, XactOutcome};
 use rtdb_history::{admission::SchemaAdmitted, frame_header::{FrameCoordinates, FrameStream}};
 use rtdb_tx::transact::TransactState;
 use rtdb_typed::fence::FenceRegister;
@@ -750,7 +751,7 @@ mod tests {
     /// One share of an `Xact` at `v` coordinated by `coordinator` (R87 X.37.1): the coordinator's is its Coordinator share,
     /// every other a Holder at slots around `v`. `owed_copies` returns the record's share as it is, kind included.
     fn share(v: Version, coordinator: u32, shard: u32, payload: &[u8]) -> Share {
-        use rtdb_format::log_record::shard::{HolderSlots, ShareKind};
+        use rtdb_shard_proof::record::{HolderSlots, ShareKind};
         let kind = if shard == coordinator {
             ShareKind::Coordinator
         } else {
@@ -933,7 +934,7 @@ mod tests {
         let coordinator_replay = frames_through_cut(&coordinator_frames, rooted, cut).unwrap();
         assert_eq!(coordinator_replay, vec![decision]);
         let Record::Shard(record) = &coordinator_replay[0].record else { panic!("the coordinator replays its Xact") };
-        assert_eq!(record.share_of(), Some((cut.0, rtdb_format::log_record::shard::ShareRef { payload: b"coordinator", sections: &[] })));
+        assert_eq!(record.share_of(), Some((cut.0, rtdb_format::log_record::TransactionPayloadRef { payload: b"coordinator", sections: &[] })));
         assert_eq!(frames_through_cut(&participant_frames, rooted, cut).unwrap(), participant_frames.to_vec());
     }
 

@@ -39,7 +39,8 @@ use crate::write::placement::HeadFold;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_fold_persisted::{head::HeadState, history::DbHead};
-use rtdb_format::log_record::shard::{LossBatchOwner, LossDecision, LossRefutation, ShardId};
+use rtdb_format::log_record::shard::ShardId;
+use rtdb_shard_proof::record::{LossBatchOwner, LossDecision, LossRefutation};
 use rtdb_history::lineage::Cause;
 use rtdb_tx::transact::TransactState;
 use rtdb_value::{coord::Version, error::{Anomaly, ConflictKind, Kind, Result}, timestamp::Timestamp};
@@ -908,7 +909,7 @@ mod tenure_fences {
     async fn loss_roster_fenced_read_keeps_a_held_before_a_later_terminal() -> Result<()> {
         use crate::{LoggedFrame, MemoryHomeLog, HomeLog};
         use logkeeper_contract::Lsn;
-        use rtdb_format::log_record::{ContinuingRecord as Record, shard::{CopyKind, ShardRecord}};
+        use rtdb_shard_proof::record::{PlacedRecord as Record, CopyKind, ShardRecord};
         use rtdb_history::frame_header::{FrameCoordinates, FrameStream};
 
         let holder = ShardId(2);
@@ -1071,7 +1072,8 @@ mod tenure_fences {
 
     async fn joined_time_below_floor_refuses_before_seal(checked: bool) {
         use crate::{OwnDbCore, ShardDatabases, ShardedCore, test_support::{Cell, DATABASE}};
-        use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+        use rtdb_format::log_record::shard::PlaceRange;
+        use rtdb_shard_proof::record::ShardRecord;
         use rtdb_history::Entry;
         use rtdb_value::schema::Framed;
 

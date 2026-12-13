@@ -138,7 +138,7 @@ mod tests {
     #[test]
     fn r71_a_claim_reaches_the_owners_of_its_footprint_and_one_naming_no_regions_reaches_every_owner() {
         let claim = Claim::from_bytes(vec![1]);
-        let place = rtdb_format::log_record::shard::ShardRecord::Place {
+        let place = rtdb_shard_proof::record::ShardRecord::Place {
             places: vec![rtdb_format::log_record::shard::PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }],
             shard: ShardId(2), epoch: 1, seat: None,
         };

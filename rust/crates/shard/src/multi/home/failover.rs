@@ -35,7 +35,8 @@
 use crate::write::placement::HeadFold;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
-use rtdb_format::log_record::{ContinuingRecord as Record, shard::ShardId};
+use rtdb_format::log_record::shard::ShardId;
+use rtdb_shard_proof::record::PlacedRecord as Record;
 use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp};
 
 use crate::{FrameBatch, ShardFrame};
@@ -175,7 +176,7 @@ impl HomeState {
             if self.own.unknown_through.get(&batch.shard).is_some_and(|received| frame.version > *received) {
                 return Err(void_frame("The shard released the old grant at registration"));
             }
-            if let Record::Shard(rtdb_format::log_record::shard::ShardRecord::Xact { v, .. }) = &frame.record
+            if let Record::Shard(rtdb_shard_proof::record::ShardRecord::Xact { v, .. }) = &frame.record
                 && self.xacts.end(Version(*v)) == Some(XactEnd::Void)
             {
                 return Err(void_frame("The frame's cross-shard transaction was voided"));
@@ -378,7 +379,7 @@ impl Home {
     /// Every listed holder is another shard, at slots around the decision `(v, v + 1)`, or the answer is `TOPOLOGY_INVALID`.
     pub(crate) fn undecided_grants(&self, coordinator: ShardId, grants: Vec<crate::UndecidedGrant>) -> Result<()> {
         for grant in &grants {
-            let around = |slots: &rtdb_format::log_record::shard::HolderSlots| slots.held_at.0 != 0 && slots.held_at < grant.v
+            let around = |slots: &rtdb_shard_proof::record::HolderSlots| slots.held_at.0 != 0 && slots.held_at < grant.v
                 && grant.v.0.checked_add(1).is_some_and(|decision| slots.terminal_at.0 > decision);
             if grant.holders.iter().any(|(holder, slots)| *holder == coordinator || !around(slots)) {
                 return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID,
@@ -540,7 +541,7 @@ impl Home {
                     // SHARD-v2 §4 X6, X9: a copy the dead seat was owed is owed again under the successor's epoch at once,
                     // not after the successor's port finds it refused: the X9 floor advances within the failover.
                     let stale = Some(batch.epoch) != epoch && batch.frames.iter()
-                        .all(|frame| matches!(frame.record, Record::Beacon | Record::Shard(rtdb_format::log_record::shard::ShardRecord::Copy { .. })));
+                        .all(|frame| matches!(frame.record, Record::Beacon | Record::Shard(rtdb_shard_proof::record::ShardRecord::Copy { .. })));
                     if stale {
                         released.extend(batch.frames.iter().map(|frame| frame.version));
                         copies.extend(batch.frames.iter().map(|frame| frame.record.clone()));
@@ -572,7 +573,7 @@ impl Home {
 /// stream ([`Home::relearn_home_log_helds`]). `None` where no lease lies below it.
 fn home_epoch_at(frames: &[crate::CommittedFrame], held_at: Version) -> Option<u64> {
     frames.iter().filter(|frame| frame.version < held_at).filter_map(|frame| match &frame.record {
-        Record::Shard(rtdb_format::log_record::shard::ShardRecord::Lease { home_epoch, .. }) => Some(*home_epoch),
+        Record::Shard(rtdb_shard_proof::record::ShardRecord::Lease { home_epoch, .. }) => Some(*home_epoch),
         _ => None,
     }).last()
 }
@@ -604,7 +605,8 @@ mod tests {
     use super::*;
     use logkeeper_contract::Lsn;
     use rtdb_fold_persisted::history::DbHead;
-    use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+    use rtdb_format::log_record::shard::PlaceRange;
+    use rtdb_shard_proof::record::ShardRecord;
     use rtdb_history::frame_header::FrameCoordinates;
     use rtdb_value::coord::WriterEpoch;
 
@@ -639,7 +641,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn loss_roster_accepts_an_unmarked_held_through_the_bar_without_opening_the_seat() -> Result<()> {
         use crate::{HomeLog, LoggedFrame, multi::loss::xacts::preflight_owner_loss};
-        use rtdb_format::log_record::shard::{LossBatchOwner, LossDecision, LossRefutation};
+        use rtdb_shard_proof::record::{LossBatchOwner, LossDecision, LossRefutation};
         use rtdb_history::frame_header::FrameStream;
 
         let holder = ShardId(2);

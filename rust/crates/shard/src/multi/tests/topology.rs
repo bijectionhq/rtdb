@@ -2,7 +2,7 @@ use crate::write::placement::HeadFold;
 use std::sync::Mutex;
 
 use rtdb_value::{coord::{Lsn as RootLsn, SpaceId}, object::ObjectRef};
-use rtdb_format::log_record::shard::AdoptedTail;
+use rtdb_shard_proof::record::AdoptedTail;
 use rtdb_fold_persisted::catalog::{ShardRoot, root_name};
 use rtdb_history::frame_header::FrameCoordinates;
 
@@ -67,7 +67,7 @@ pub(super) async fn own_log_of(database: &Database, shard: ShardId) -> Arc<dyn H
 /// The versions an `Adopted` frame carries copied.
 fn copied_versions(record: &Record) -> Vec<u64> {
     let Record::Shard(ShardRecord::Adopted { tail: AdoptedTail::Copied(copies), .. }) = record else { panic!("a copied Adopted: {record:?}") };
-    copies.iter().map(|bytes| rtdb_tx::log_entry::decode_copied(bytes, &rtdb_shard_proof::PlacedRecordFacts).unwrap().0.0).collect()
+    copies.iter().map(|bytes| crate::write::records::decode_copied(bytes).unwrap().0.0).collect()
 }
 
 pub(super) const ROOMY: u64 = 16 << 20;

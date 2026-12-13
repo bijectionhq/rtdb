@@ -27,7 +27,7 @@
     },
     {
       "paths": [
-        "rust/crates/format/src/log_record/shard.rs"
+        "rust/crates/shard-proof/src/record/operation.rs"
       ],
       "require": {
         "Only a committed coordinator decision folds a share": "Self::Xact \\{ v, outcome: XactOutcome::Commit, coordinator, writes, \\.\\. \\} => writes\\.iter\\(\\)"

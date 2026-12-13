@@ -40,7 +40,6 @@ async fn owner_takeover_recovers_committed_pending_and_terminal_batch_time() {
 #[cfg(feature = "shard")]
 async fn takeover_frame_time(owner_only: bool) {
     use logkeeper_contract::{Birth, DbId, DbRef, HeadReads, Heads, NoRoots, Sealed};
-    use rtdb_format::log_record::{shard::{LastGrant, ShardId, ShardRecord}};
     use rtdb_history::frame_facts::{AlignedFacts, FrameFacts};
     use rtdb_history::frame_header::{ControlCommitment, ControlKind, FrameCoordinates, FrameHeader, FrameOpening, FrameStream};
     use rtdb_log::keeper::{LogTier, Placement};
@@ -72,16 +71,11 @@ async fn takeover_frame_time(owner_only: bool) {
         let Sealed::Hot { head, writer } = log.seal(&db, born.version, next()).await.unwrap()
             else { panic!("expected the original Home seat") };
         let receiver = uuid::Uuid::from_u128(53);
-        let prepare = rtdb_tx::log_entry::encode_continuing_with(
-            &rtdb_format::log_record::ContinuingRecord::Shard(ShardRecord::Prepare { shard: ShardId(1), database: receiver, capacity: 2 }),
-            &rtdb_history::Entry::default(), &rtdb_shard_proof::PlacedRecordFacts,
-        ).unwrap();
         let fold = [5; 32];
         let control_time = 47;
-        let mark = rtdb_tx::log_entry::encode_continuing_with(&rtdb_format::log_record::ContinuingRecord::Shard(ShardRecord::Mark {
-            w: 2, lease_v: 2, lease_t: control_time, lease_r: 0, last_grant: LastGrant::Full(Vec::new()),
-            issued: Vec::new(), home_epoch: head.version.0, fold, time_floor: Some(control_time), tenure_from: None,
-        }), &rtdb_history::Entry::default(), &rtdb_shard_proof::PlacedRecordFacts).unwrap();
+        let (prepare, mark) = rtdb_shard::record_fixtures::takeover_operation_sections(
+            receiver, head.version.0, control_time, fold,
+        ).unwrap();
         let record = |digest, coordinates, time, placed, commitment, body: &[u8]| {
             let header = FrameHeader::decode(&PlacedFrameHeader {
                 segment: writer.segment().id, digest: [digest; 32], coordinates, time, commitment, placed,

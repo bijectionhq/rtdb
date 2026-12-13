@@ -34,7 +34,8 @@ pub fn part_owners(placement: &ShardPlacement, cell: PartCell) -> BTreeSet<Shard
 
 #[cfg(test)]
 mod tests {
-    use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+    use rtdb_format::log_record::shard::PlaceRange;
+    use rtdb_shard_proof::record::ShardRecord;
 
     use super::*;
 

@@ -51,7 +51,8 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_fold_persisted::history::{LiveReservation, RedemptionState, ReservationRegister};
-use rtdb_format::log_record::{ContinuingRecord as Record, reservation::{ReservationEvent, ReservationRecord}};
+use rtdb_format::log_record::reservation::{ReservationEvent, ReservationRecord};
+use rtdb_shard_proof::record::PlacedRecord as Record;
 use rtdb_index::section::IndexDelta;
 use rtdb_typed::{
     model::TableName,

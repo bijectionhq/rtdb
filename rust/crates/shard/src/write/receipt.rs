@@ -51,7 +51,8 @@ pub(crate) fn open_xact_receipt(receipt: &Receipt) -> Result<Option<XactOpening>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+    use rtdb_format::log_record::shard::PlaceRange;
+    use rtdb_shard_proof::record::ShardRecord;
     use rtdb_tx::transaction_api::settlement::Outcome;
     use rtdb_value::{coord::Cut, timestamp::Timestamp};
 

@@ -1,6 +1,7 @@
 //! Adjudicate a holder's read from the selected coordinator lineage (R87 §2.4-X X7′).
 
-use rtdb_format::log_record::{ContinuingRecord as Record, shard::{CopyKind, ShardId, ShardRecord, XactOutcome}};
+use rtdb_format::log_record::shard::ShardId;
+use rtdb_shard_proof::record::{PlacedRecord as Record, CopyKind, ShardRecord, XactOutcome};
 use rtdb_history::{frame_header::FrameStream, mark_fold::UndoneLeaf};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 
@@ -203,7 +204,7 @@ pub(crate) fn coordinator_evidence(
 mod tests {
     use super::*;
     use crate::multi::xacts::take::HolderSlots;
-    use rtdb_format::log_record::shard::{Share, ShareKind};
+    use rtdb_shard_proof::record::{Share, ShareKind};
 
     /// The coordinator's own share of its `Xact` (R87 X.37.1), empty.
     fn coordinator_share(coordinator: ShardId) -> Share {

@@ -6,7 +6,7 @@
 
 use std::collections::BTreeSet;
 
-use rtdb_format::log_record::shard::CopyKind;
+use rtdb_shard_proof::record::CopyKind;
 use rtdb_index::derive::entry_row;
 use rtdb_value::coord::SpaceId;
 use rtdb_typed::{submit as adapter, index_projection::section_key, seek::ordered_prefix, model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName, Value}};

@@ -1917,8 +1917,9 @@ mod tests {
             let opening = receipt.extension.unwrap();
             applied.sealed = Some(sealed);
             applied.frame = Some(frame);
-            applied.extension = Some(rtdb_shard_proof::XactOpening::from_retained(&opening, receipt.basis.position()).unwrap().wire_bytes().into());
-            let verifier = Some(&rtdb_shard_proof::PlacedCutVerifier as &'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier);
+            let verifier: &dyn rtdb_adapter_api::evidence::certificate::CutVerifier = &rtdb_shard_proof::PlacedCutVerifier;
+            applied.extension = Some(verifier.encode_applied_extension(&opening, receipt.basis.position()).unwrap().into());
+            let verifier = Some(verifier);
             assert!(crate::protocol::verbs::data::applied(&applied, &TENANT.0, verifier).is_ok());
             assert!(crate::protocol::verbs::data::applied(&applied, &TENANT.0, None).is_err());
             raw.flush().await.unwrap();

@@ -73,7 +73,8 @@ pub(crate) fn coordinator_lineage(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+    use rtdb_format::log_record::shard::PlaceRange;
+    use rtdb_shard_proof::record::ShardRecord;
 
     const COORDINATOR: ShardId = ShardId(1);
     const ORIGINAL: Uuid = Uuid::from_bytes([7; 16]);

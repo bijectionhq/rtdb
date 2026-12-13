@@ -40,7 +40,7 @@ pub struct XactAsk {
 /// is pending and `participants` holds every owner of them at its placement map, and records them in its `ScopedGrant`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ScopedAsk {
-    pub scope: rtdb_format::log_record::shard::ScopedErase,
+    pub scope: rtdb_shard_proof::record::ScopedErase,
     pub places: BTreeSet<rtdb_value::id::Place>,
 }
 

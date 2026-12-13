@@ -1669,7 +1669,6 @@ fn r123_xact_cover_folds_at_the_logical_cut_on_coordinator_and_terminal_replay()
     use crate::family::{proto, typed};
     use rtdb_typed::{model::TableName, submit::{Branch, DeleteValidTime, Mutation, Submit, Write}};
     use rtdb_fold_persisted::history::custody_edep::{CustodyEdep};
-    use rtdb_format::log_record::{shard::{CopyKind, HolderSlots, ShardRecord, ShareKind, XactOutcome}};
     use rtdb_value::{coord::{Cut, DatabaseId, LogId, TimedCut, Version}, place::row_key, schema::Schema};
 
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
@@ -1712,32 +1711,15 @@ fn r123_xact_cover_folds_at_the_logical_cut_on_coordinator_and_terminal_replay()
         adapter_frame: Some(frame), escrow_issuer: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     });
     let holder = ShardId(1);
-    let slots = HolderSlots { held_at: Version(2), terminal_at: Version(5) };
-    let coordinator = tx.to_share(ShardId::HOME, ShareKind::Coordinator)?;
-    let participant = tx.to_share(holder, ShareKind::Holder(slots))?;
-    assert_eq!(
-        TransactionRecord::from_share(participant.as_ref())?.to_share(holder, ShareKind::Holder(slots))?,
-        participant,
-    );
-    let decision = ShardRecord::Xact {
-        v: 3, transaction: [2; 32], coordinator: ShardId::HOME, outcome: XactOutcome::Commit,
-        writes: vec![coordinator, participant.clone()], scoped: None,
-    };
-    let terminal = ShardRecord::Copy {
-        v: 3, kind: CopyKind::Xact { share: participant.payload, sections: participant.sections },
-    };
-    let held = ShardRecord::Held {
-        v: 3, coordinator: ShardId::HOME, coordinator_epoch: 1, transaction: [2; 32],
-        terminal_at: slots.terminal_at.0, terminal_time: Timestamp(50), hold: None,
-    };
-    assert!(held.share_of().is_none());
+    let payload = tx.carried_payload()?;
+    assert_eq!(TransactionRecord::from_share(payload.as_ref())?.carried_payload()?, payload);
 
     let at = |version| TimedCut { basis: Cut::new([1; 16], version), system_time: Timestamp(10 * version as i64) };
     let base = head.meta.advance(at(1))?.with_custody_edep(&CustodyEdep(first.clone()))?;
     let expected = first.max(next);
-    for (owner, record) in [(ShardId::HOME, decision), (holder, terminal)] {
-        let (version, share) = record.share_of().unwrap();
-        assert_eq!(version, 3);
+    for owner in [ShardId::HOME, holder] {
+        let version = 3;
+        let share = payload.as_ref();
         assert!(share.sections.iter().any(|entry| entry.family() == CustodyEdep::NAME));
         let TransactionRecord::Tx(resolved) = crate::log_entry::share_for(share, &head, owner)?;
         let installed = resolved.metadata().fold(&base.advance(at(version))?, Timestamp::MIN, &head.snapshot().addresses(), owner)?;

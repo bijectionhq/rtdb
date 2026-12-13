@@ -158,7 +158,7 @@ impl HomeResume {
         // §8 step 2), so the time they took is read from the copies: home resumes above a merged shard's last frame.
         if let Record::Shard(ShardRecord::Adopted { tail: AdoptedTail::Copied(copied), .. }) = record {
             for bytes in copied {
-                let (_, copied_record, copied_sections) = rtdb_tx::log_entry::decode_copied(bytes, &rtdb_shard_proof::PlacedRecordFacts)?;
+                let (_, copied_record, copied_sections) = crate::write::records::decode_copied(bytes)?;
                 self.observe(&copied_record, &copied_sections)?;
             }
         }
@@ -199,7 +199,7 @@ mod tests {
     use crate::write::placement::{grant_bounds, grant_listing};
 
     use super::*;
-    use rtdb_format::log_record::shard::{CopyKind, LastGrant, MarkGrant, MarkIssued};
+    use rtdb_shard_proof::record::{CopyKind, LastGrant, MarkGrant, MarkIssued};
     use rtdb_history::frame_header::FrameCoordinates;
     use uuid::Uuid;
 

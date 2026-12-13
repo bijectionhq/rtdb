@@ -4,13 +4,14 @@ use crate::write::placement::HeadFold;
 use std::{sync::Arc, time::Duration};
 
 use logkeeper_contract::Lsn;
+use rtdb_format::log_record::ContinuingRecord;
 use crate::placement::apply::fold_place;
 use rtdb_fold_persisted::catalog::roots::Catalogs;
 
-use rtdb_format::log_record::{ContinuingRecord as Record, shard::{AdoptedTail, ShardId, ShardRecord}};
+use rtdb_format::log_record::shard::ShardId;
+use rtdb_shard_proof::record::{PlacedRecord as Record, AdoptedTail, ShardRecord};
 use rtdb_history::frame_header::FrameStream;
 use rtdb_log::segment_log::{Entry, SegmentLog, log_record_regressed};
-use rtdb_shard_proof::PlacedRecordFacts;
 use rtdb_tx::transact::{Receipt, TransactionRecord};
 use rtdb_value::{coord::Version, error::{Anomaly, Result as TxResult}};
 use rtdb_tx::replay::{Committed, PlacedReplay, ReplayError};
@@ -36,11 +37,11 @@ impl PlacedReplay for HomeReplay {
         &crate::write::receipt::PlacedReceiptReplay
     }
 
-    fn only_placed(&self, entry: &Entry<Record>) -> bool {
+    fn only_placed(&self, entry: &Entry<ContinuingRecord>) -> bool {
         only_shards_hold(entry)
     }
 
-    fn begin(&self, prefix: &mut Committed, entry: &Entry<Record>) -> TxResult<()> {
+    fn begin(&self, prefix: &mut Committed, entry: &Entry<ContinuingRecord>) -> TxResult<()> {
         // A frame only home's log of a database of shards holds turns an aligned home replay so before anything of it is
         // read ahead or applied ([`Committed::begin_sharded`]).
         let control = entry.coordinates.stream == FrameStream::Control;
@@ -50,12 +51,13 @@ impl PlacedReplay for HomeReplay {
         Ok(())
     }
 
-    fn admit(&self, prefix: &Committed, lsn: Lsn, entry: &Entry<Record>) -> TxResult<()> {
+    fn admit(&self, prefix: &Committed, lsn: Lsn, entry: &Entry<ContinuingRecord>) -> TxResult<()> {
         let control = entry.coordinates.stream == FrameStream::Control;
         if control && !home_prepared(prefix) {
             return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "A Control frame precedes the first durable Prepare"));
         }
-        match &entry.record {
+        let record = Record::open_opaque(&entry.record)?;
+        match &record {
             Record::Shard(record) if control && record.is_control_entry() => {},
             _ if control => return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "Control requires a placement-control record")),
             Record::Shard(ShardRecord::Lease { .. } | ShardRecord::Mark { tenure_from: Some(_), .. } | ShardRecord::FenceIntent { .. }
@@ -64,7 +66,7 @@ impl PlacedReplay for HomeReplay {
             }
             _ => {},
         }
-        if let Record::Shard(ShardRecord::Held { v, .. }) = &entry.record
+        if let Record::Shard(ShardRecord::Held { v, .. }) = &record
             && (!home_prepared(prefix) || entry.coordinates.version(lsn)?.0 >= *v)
         {
             return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "A Held follows Prepare and precedes its Xact version"));
@@ -73,7 +75,7 @@ impl PlacedReplay for HomeReplay {
         // into the placement map and an `Adopted` carries a copied tail, neither of which a database of one shard ever
         // writes before a topology change (SHARD-v1 §8, §9). A reservation belongs to the ordering authority in either
         // topology. The cross-shard protocol's records (§6) are read only from home's log of a database of shards.
-        if let Record::Shard(record) = &entry.record
+        if let Record::Shard(record) = &record
             && !matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. })
             && !(prefix.sharded() && (cross_shard(record) || stage_2(record) || (control && record.is_control_entry())))
         {
@@ -82,12 +84,13 @@ impl PlacedReplay for HomeReplay {
         Ok(())
     }
 
-    async fn compose_adopted(&self, prefix: &mut Committed, lsn: Lsn, entry: &Entry<Record>) -> TxResult<()> {
+    async fn compose_adopted(&self, prefix: &mut Committed, lsn: Lsn, entry: &Entry<ContinuingRecord>) -> TxResult<()> {
         // A merge's composition (SHARD-v2 R60 P1 §3), read ahead of the synchronous apply: the giver's root as the root of
         // roots lists it, composed into home's catalog at the `Adopted`'s version by the one fold the writer applies. A merge
         // a root's image composed already folds nothing.
+        let record = Record::open_opaque(&entry.record)?;
         if prefix.sharded()
-            && let Record::Shard(ShardRecord::Adopted { place, from, root: Some(digest), .. }) = &entry.record
+            && let Record::Shard(ShardRecord::Adopted { place, from, root: Some(digest), .. }) = &record
         {
             let version = prefix.version_of(lsn, entry)?;
             if !prefix.rooted(version) && !prefix.transactions.head().catalog().merge_composed(Version(*place)) {
@@ -102,8 +105,9 @@ impl PlacedReplay for HomeReplay {
         Ok(())
     }
 
-    async fn prepare_share(&self, prefix: &mut Committed, lsn: Lsn, entry: &Entry<Record>) -> TxResult<()> {
-        if let Record::Shard(shard_record @ (ShardRecord::Xact { .. } | ShardRecord::Copy { .. })) = &entry.record
+    async fn prepare_share(&self, prefix: &mut Committed, lsn: Lsn, entry: &Entry<ContinuingRecord>) -> TxResult<()> {
+        let record = Record::open_opaque(&entry.record)?;
+        if let Record::Shard(shard_record @ (ShardRecord::Xact { .. } | ShardRecord::Copy { .. })) = &record
             && let Some((_, share)) = shard_record.share_of()
             && !prefix.rooted(prefix.version_of(lsn, entry)?)
         {
@@ -115,16 +119,18 @@ impl PlacedReplay for HomeReplay {
         Ok(())
     }
 
-    fn fold_control(&self, prefix: &mut Committed, record: &Record, version: Version) -> TxResult<()> {
-        let Record::Shard(record) = record else {
+    fn fold_control(&self, prefix: &mut Committed, record: &ContinuingRecord, version: Version) -> TxResult<()> {
+        let record = Record::open_opaque(record)?;
+        let Record::Shard(record) = &record else {
             return Err(invalid("Control requires a placement-control record"));
         };
         prefix.transactions.fold_control(|meta| meta.fold_shard_control(record, version.0))
     }
 
-    async fn fold(&self, prefix: &mut Committed, record: &Record, frame_version: Version) -> TxResult<Option<Receipt>> {
+    async fn fold(&self, prefix: &mut Committed, record: &ContinuingRecord, frame_version: Version) -> TxResult<Option<Receipt>> {
         let mut receipt = None;
-        match record {
+        let record = Record::open_opaque(record)?;
+        match &record {
             Record::Shard(place @ ShardRecord::Place { .. }) => {
                 if !prefix.rooted(frame_version) {
                     fold_place(&mut prefix.transactions, place, frame_version.0, ShardId::HOME)?;
@@ -203,7 +209,7 @@ impl PlacedReplay for HomeReplay {
             }
             AdoptedTail::Copied(copied) => {
                 for bytes in copied {
-                    let (held, record, sections) = rtdb_tx::log_entry::decode_copied(bytes, &PlacedRecordFacts)?;
+                    let (held, record, sections) = crate::write::records::decode_copied(bytes)?;
                     if held <= place {
                         frames.extend(adopted_frame(held, &record, &sections)?);
                     }
@@ -250,10 +256,10 @@ fn cross_shard(record: &ShardRecord) -> bool {
 /// Whether `entry` is a frame only home's log of a database of shards holds: another shard's (refused when read), a
 /// split's `Place` or `Adopted`, which no database of one shard writes (§8), a cross-shard record (§6), or one of the
 /// global records of a shard's database (§9, V7).
-fn only_shards_hold(entry: &Entry<Record>) -> bool {
+fn only_shards_hold(entry: &Entry<ContinuingRecord>) -> bool {
     entry.coordinates.stream != FrameStream::Home
-        || matches!(&entry.record, Record::Shard(record)
-            if matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. }) || cross_shard(record) || stage_2(record))
+        || matches!(Record::open_opaque(&entry.record), Ok(Record::Shard(record))
+            if matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. }) || cross_shard(&record) || stage_2(&record))
 }
 
 /// Whether `record` is one of the global records of a shard's own database (SHARD-v1 §9, V7), which only home's log of a
@@ -341,14 +347,14 @@ mod tests {
 
     #[tokio::test]
     async fn control_reads_after_prepare_before_place_and_leaves_home_versions_ordered() {
-        use rtdb_format::log_record::shard::CopyKind;
+        use rtdb_shard_proof::record::CopyKind;
 
         let database = Uuid::from_u128(42);
         let catalogs = test_catalogs();
         let head = placed_head(database, &catalogs);
         let mut state = Committed::over(head, &catalogs, std::time::Duration::from_secs(60), Lsn(1), None).await.unwrap().with_placed_replay(Some(&HomeReplay));
         let frame = |at: u64, version: u64, ordinal, stream, record| Entry {
-            record: Record::Shard(record), epoch: WriterEpoch(1), fork: None, sections: Default::default(), witnessed: Vec::new(),
+            record: Record::Shard(record).encode_opaque().unwrap(), epoch: WriterEpoch(1), fork: None, sections: Default::default(), witnessed: Vec::new(),
             coordinates: FrameCoordinates { stream, offset: version as i64 - at as i64, ordinal },
         };
         let lease = |at, ordinal| frame(at, 10, ordinal, FrameStream::Control, ShardRecord::Lease {
@@ -387,7 +393,7 @@ mod tests {
         let lease = Entry {
             record: Record::Shard(ShardRecord::Lease {
                 lease_v: 12, lease_t: 90, lease_r: 10, issued: vec![], home_epoch: 7, tenure_from: Some(3),
-            }),
+            }).encode_opaque().unwrap(),
             epoch: WriterEpoch(7), fork: None, sections: Default::default(), witnessed: Vec::new(),
             coordinates: FrameCoordinates { stream: FrameStream::Control, offset: 2, ordinal: 0 },
         };
@@ -412,7 +418,7 @@ mod tests {
         let held = |v| Entry {
             record: Record::Shard(ShardRecord::Held { hold: None,
                 v, coordinator: ShardId(1), coordinator_epoch: 4, transaction: [4; 32], terminal_at: v + 2, terminal_time: rtdb_value::timestamp::Timestamp(25),
-            }),
+            }).encode_opaque().unwrap(),
             epoch: WriterEpoch(7), fork: None, sections: Default::default(), witnessed: Vec::new(),
             coordinates: FrameCoordinates { stream: FrameStream::Home, offset: 2, ordinal: 0 },
         };
@@ -436,7 +442,7 @@ mod tests {
         let lease = Entry {
             record: Record::Shard(ShardRecord::Lease {
                 lease_v: 12, lease_t: 90, lease_r: 10, issued: vec![], home_epoch: 7, tenure_from: Some(3),
-            }),
+            }).encode_opaque().unwrap(),
             epoch: WriterEpoch(7),
             fork: None,
             sections: Default::default(),
@@ -456,7 +462,7 @@ mod tests {
         let records = [
             ShardRecord::Prepare { shard: ShardId(1), database, capacity: 16 },
             ShardRecord::Stream { shard: ShardId(1), database },
-            ShardRecord::Mark { time_floor: None, tenure_from: None, issued: Vec::new(), w: 90, lease_v: 90, lease_t: 7, lease_r: 0, last_grant: rtdb_format::log_record::shard::LastGrant::Delta(Vec::new()), home_epoch: 0, fold: [0; 32] },
+            ShardRecord::Mark { time_floor: None, tenure_from: None, issued: Vec::new(), w: 90, lease_v: 90, lease_t: 7, lease_r: 0, last_grant: rtdb_shard_proof::record::LastGrant::Delta(Vec::new()), home_epoch: 0, fold: [0; 32] },
         ];
         let mut meta = DbHead::genesis([1; 16]);
         for (offset, record) in records.iter().enumerate() {
@@ -477,7 +483,7 @@ mod tests {
         assert_eq!(placement.stream_of(ShardId(1)), Some(OwnStream { database: database.into_bytes(), since: 5 }));
         assert_eq!(placement.prepared().count(), 0);
         assert_eq!(placement.lease(), Some(VersionLease { through_version: 90, through_micros: 7, through_reservation: 0 }));
-        let void = ShardRecord::Copy { v: 1, kind: rtdb_format::log_record::shard::CopyKind::Void };
+        let void = ShardRecord::Copy { v: 1, kind: rtdb_shard_proof::record::CopyKind::Void };
         assert!(!stage_2(&void));
         assert_eq!(meta.fold_shard_record(&void, 8).unwrap().shard_placement(), placement,
             "a record that moves no placement folds nothing");

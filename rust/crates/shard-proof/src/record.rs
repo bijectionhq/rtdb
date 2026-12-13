@@ -1,19 +1,22 @@
 //! The placed codec of the critical operation family.
 
+mod operation;
 mod wire;
 
+pub use operation::*;
+
 use prost::Message;
-use rtdb_format::log_record::{Record, RecordCodec, RecordFacts, RecordProjection, shard::{Share, ShardId, ShardRecord, LastGrant, XactOutcome}};
+use rtdb_format::log_record::{ContinuingRecord, Record, RecordFacts, RecordProjection, reservation::ReservationRecord, shard::ShardId};
 use rtdb_value::{error::{Anomaly, Result}, schema::{Framed, Schema, behind_schema}};
 
 pub struct PlacedRecordFacts;
 
-impl RecordCodec for PlacedRecordFacts {
-    fn encode(&self, record: &ShardRecord) -> Result<Record> {
+impl PlacedRecordFacts {
+    pub fn encode(&self, record: &ShardRecord) -> Result<Record> {
         Record::try_decode(&wire::Record::from_shard(record)?.encode_to_vec())
     }
 
-    fn open(&self, operation: &Record) -> Result<ShardRecord> {
+    pub fn open(&self, operation: &Record) -> Result<ShardRecord> {
         let Record::Extension { .. } = operation else {
             return Err(invalid("A Beacon carries no operation section"));
         };
@@ -26,17 +29,25 @@ impl RecordCodec for PlacedRecordFacts {
     }
 }
 
-
 impl RecordFacts for PlacedRecordFacts {
-    fn placed_projection<'a>(&self, record: &'a ShardRecord) -> Result<RecordProjection<'a>> {
+    fn project_extension(&self, extension: &Record) -> Result<RecordProjection> {
         use RecordProjection::{Commit, Copy, None, Structural};
-        let local = || record.share_of().map(|(_, share)| share);
+        let record = self.open(extension)?;
         Ok(match record {
-            ShardRecord::Xact { outcome: XactOutcome::Commit, writes, .. } => Commit {
-                local: local(),
-                shares: writes.iter().filter(|share| !share.payload.is_empty()).map(Share::as_ref).collect(),
-            },
-            ShardRecord::Copy { .. } => Copy(local()),
+            ShardRecord::Xact { outcome: XactOutcome::Commit, writes, coordinator, .. } => {
+                let mut local = Option::None;
+                let transactions = writes.into_iter().filter(|share| !share.payload.is_empty()).enumerate()
+                    .map(|(index, share)| {
+                        if share.shard == coordinator { local = Some(index); }
+                        rtdb_format::log_record::TransactionPayload { payload: share.payload, sections: share.sections }
+                    }).collect();
+                Commit { local, transactions }
+            }
+            ShardRecord::Copy { kind, .. } => Copy(match kind {
+                CopyKind::Xact { share, sections } if !share.is_empty() =>
+                    Some(rtdb_format::log_record::TransactionPayload { payload: share, sections }),
+                _ => None,
+            }),
             ShardRecord::Xact { .. } | ShardRecord::Held { .. } => None,
             ShardRecord::Place { .. } | ShardRecord::Stream { .. } => Structural { visible: true },
             ShardRecord::Adopted { .. } | ShardRecord::Prepare { .. } | ShardRecord::Mark { .. }
@@ -44,6 +55,40 @@ impl RecordFacts for PlacedRecordFacts {
             | ShardRecord::FenceIntent { .. } | ShardRecord::LossBatch { .. } | ShardRecord::LossOwnerDecided { .. }
             | ShardRecord::ShardLossDeclared { .. } | ShardRecord::ShardSuccession { .. } | ShardRecord::OwnerSegment { .. }
             | ShardRecord::ScanCovered { .. } | ShardRecord::CutoverChecked { .. } => Structural { visible: false },
+        })
+    }
+}
+
+/// Continuing records decoded and interpreted by the shard runtime.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum PlacedRecord {
+    Beacon,
+    Reservation(ReservationRecord),
+    Shard(ShardRecord),
+}
+
+impl PlacedRecord {
+    pub fn scope(&self) -> RecordScope {
+        match self {
+            Self::Beacon => RecordScope::Stream,
+            Self::Reservation(_) => RecordScope::Global,
+            Self::Shard(record) => record.scope(),
+        }
+    }
+
+    pub fn encode_opaque(&self) -> Result<ContinuingRecord> {
+        Ok(match self {
+            Self::Beacon => ContinuingRecord::Beacon,
+            Self::Reservation(record) => ContinuingRecord::Reservation(record.clone()),
+            Self::Shard(record) => ContinuingRecord::Extension(PlacedRecordFacts.encode(record)?),
+        })
+    }
+
+    pub fn open_opaque(record: &ContinuingRecord) -> Result<Self> {
+        Ok(match record {
+            ContinuingRecord::Beacon => Self::Beacon,
+            ContinuingRecord::Reservation(record) => Self::Reservation(record.clone()),
+            ContinuingRecord::Extension(record) => Self::Shard(PlacedRecordFacts.open(record)?),
         })
     }
 }

@@ -1,12 +1,13 @@
 use rtdb_shard::HeadFold;
 use rtdb_fold_persisted::{history::{DbHead, HostRegisters, PLACEMENT_INVALID}, sections::HistoryFloorRaised};
-use rtdb_format::log_record::ContinuingRecord as Record;
+use rtdb_shard_proof::record::PlacedRecord as Record;
 use rtdb_history::Entry;
 use rtdb_value::{coord::{Cut, TimedCut, Version}, schema::Framed, timestamp::Timestamp};
 
 #[test]
 fn a_db_head_restores_the_installed_placement_and_refuses_it_in_the_base_fold() {
-    use rtdb_format::log_record::shard::{PlaceRange, ShardId, ShardRecord};
+    use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+    use rtdb_shard_proof::record::ShardRecord;
     let inventory = rtdb_fold_persisted::catalog::roots::host_inventory();
     let head = DbHead::new(TimedCut { basis: Cut::new([1; 16], 0), system_time: Timestamp(10) }, HostRegisters::default()).unwrap();
     let place = ShardRecord::Place {
@@ -41,7 +42,8 @@ fn a_db_head_restores_the_installed_placement_and_refuses_it_in_the_base_fold() 
 /// every hash so the trail's root is unchanged; a database never placed holds no fold and is unchanged.
 #[test]
 fn a_raised_floor_prunes_the_mark_fold_trail_and_keeps_its_root() {
-    use rtdb_format::log_record::shard::{PlaceRange, ShardId, ShardRecord};
+    use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+    use rtdb_shard_proof::record::ShardRecord;
 
     let raise = |position, time| Framed::encode(&HistoryFloorRaised { position: Version(position), time }).unwrap().into_untyped();
     let never = DbHead::genesis([1; 16]);
@@ -63,7 +65,8 @@ fn a_raised_floor_prunes_the_mark_fold_trail_and_keeps_its_root() {
 
 #[test]
 fn a_checked_placement_retires_cuts_before_the_marker_during_floor_publication() {
-    use rtdb_format::log_record::shard::{ShardId, ShardRecord};
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_shard_proof::record::ShardRecord;
 
     let head = DbHead::genesis([1; 16]);
     let prepared = head.fold_shard_record(&ShardRecord::Prepare {

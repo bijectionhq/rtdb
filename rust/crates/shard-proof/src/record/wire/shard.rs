@@ -4,10 +4,8 @@ use prost::{Message, Oneof};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, schema::{Framed, SchemaId}, timestamp::Timestamp};
 
 use super::{Kind, invalid};
-use rtdb_format::log_record::shard::{
-    AdoptedTail, CopyKind, HoldSpec, HolderSlots, LastGrant, LossBatchOwner as BatchOwner, LossDecision, LossRefutation, MarkGrant, MarkIssued, PlaceRange, ScopedErase, Share, ShareKind, ShardId, ShardRecord,
-    XactOutcome,
-};
+use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+use crate::record::{AdoptedTail, CopyKind, HoldSpec, HolderSlots, LastGrant, LossBatchOwner as BatchOwner, LossDecision, LossRefutation, MarkGrant, MarkIssued, ScopedErase, Share, ShareKind, ShardRecord, XactOutcome};
 
 const COMMIT: u32 = 1;
 const REFUSE: u32 = 2;
@@ -203,7 +201,7 @@ impl Xact {
 mod cutover_tests {
     use super::*;
     use crate::record::{scan_xact_cutover, XactCutoverScan};
-    use rtdb_format::log_record::{Record, RecordCodec};
+    use rtdb_format::log_record::Record;
     use rtdb_value::schema::Schema;
 
     fn xact() -> Xact {
@@ -1327,7 +1325,7 @@ mod tests {
             lease_v: 80, lease_t: 90, lease_r: 10, home_epoch: 3, tenure_from: Some(51),
             issued: vec![MarkIssued { shard: ShardId(1), version: 52 }],
         };
-        use rtdb_format::log_record::RecordCodec;
+
         let operation = crate::PlacedRecordFacts.encode(&lease).unwrap();
         assert_eq!(crate::PlacedRecordFacts.open(&operation).unwrap(), lease);
         let invalid = Lease {

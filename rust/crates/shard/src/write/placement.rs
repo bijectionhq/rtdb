@@ -4,7 +4,7 @@ use rtdb_fold_persisted::{
     errors::{FOLD_MISMATCH, PLACEMENT_INVALID},
     history::{DbHead, GrantBound, GrantBounds, ScopedGrantEntry, ShardPlacement, VersionLease},
 };
-use rtdb_format::log_record::shard::{LastGrant, MarkIssued, ShardRecord};
+use rtdb_shard_proof::record::{LastGrant, MarkIssued, ShardRecord};
 use rtdb_history::mark_fold::SegmentEntry;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 

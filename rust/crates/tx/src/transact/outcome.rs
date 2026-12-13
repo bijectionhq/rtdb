@@ -1109,10 +1109,10 @@ mod tests {
     }
 
     #[test]
-    fn anchor_attempt_ordinal_pairs_with_entries_and_xact_copies_without_changing_the_payload() {
+    fn anchor_attempt_ordinal_pairs_with_entries_and_carried_transactions_without_changing_the_payload() {
         use rtdb_fold_persisted::history::{AnchorAttempt, AnchorAttempts, AnchorChange, DbHead};
         use rtdb_format::log_record::shard::FreezeAttempt;
-        use rtdb_format::log_record::shard::{CopyKind, ShardId, ShardRecord, XactOutcome};
+        use rtdb_format::log_record::shard::ShardId;
 
         let unit = UnitAnchorKey::from_parts(17, UnitDigest([17; 32]));
         let plan = [22; 32];
@@ -1140,19 +1140,9 @@ mod tests {
         assert!(missing.check_anchor_attempts(&initial).is_ok());
         assert_eq!(missing.check_anchor_attempts(&admitted).unwrap_err().code, crate::errors::ENTRY_METADATA);
 
-        let share = qualified.to_share(attempt.coordinator, rtdb_format::log_record::shard::ShareKind::Coordinator).unwrap();
-        let records = [
-            ShardRecord::Xact {
-                v: 3, transaction: [0; 32], coordinator: share.shard, outcome: XactOutcome::Commit,
-                writes: vec![share.clone()], scoped: None,
-            },
-            ShardRecord::Copy { v: 3, kind: CopyKind::Xact { share: share.payload, sections: share.sections } },
-        ];
-        for record in records {
-            let (_, share) = record.share_of().unwrap();
-            let TransactionRecord::Tx(transaction) = crate::log_entry::share_transaction(share).unwrap();
-            assert_eq!(transaction.effects(), tx(AnchorAttempt::Known(attempt)).effects());
-        }
+        let carried = qualified.carried_payload().unwrap();
+        let TransactionRecord::Tx(transaction) = crate::log_entry::share_transaction(carried.as_ref()).unwrap();
+        assert_eq!(transaction.effects(), tx(AnchorAttempt::Known(attempt)).effects());
     }
 
     /// SHARD-v2 R51: an owner's share carries its text-erase corrections in the encoded record, additively: a share without
@@ -1171,45 +1161,12 @@ mod tests {
         assert_eq!(decoded.text_erase().map(|section| section.cut()), Some(cut), "the owner's section survives the encoding");
     }
 
-    /// SHARD-v2 R51: the participant's `Copy` of its share carries the same owner corrections as the `Xact`, so a replayed
-    /// `Copy` presents the evidence the ledger already holds, keyed (decision version, owner), and settles nothing
-    /// ([`rtdb_fold_persisted::history::DbHead::settle_owner_corrections`]). GUESSED fixture (unrun).
-    #[test]
-    fn an_xact_share_and_its_copy_carry_the_same_owner_corrections() {
-        use rtdb_format::log_record::shard::{CopyKind, Share, ShardId, ShardRecord, XactOutcome};
-        let mut share = record(Vec::new(), Metadata::default());
-        let cut = rtdb_value::coord::TimedCut { basis: share.receipt.basis, system_time: share.receipt.system_time };
-        let evidence = rtdb_fold_persisted::sections::TextEraseCorrections::new(cut, Default::default()).unwrap();
-        share.appended = Some(crate::transact::MetadataSections::of_owner_share(Some(crate::transact::entry::owner_section(&evidence).unwrap()), None).unwrap().unwrap());
-        let payload = TransactionRecord::Tx(share).encode().unwrap().to_vec();
-        let xact = ShardRecord::Xact {
-            v: 9, transaction: [1; 32], coordinator: ShardId(1), outcome: XactOutcome::Commit,
-            writes: vec![Share {
-                kind: rtdb_format::log_record::shard::ShareKind::Holder(rtdb_format::log_record::shard::HolderSlots {
-                    held_at: rtdb_value::coord::Version(8), terminal_at: rtdb_value::coord::Version(11),
-                }),
-                hold: None, shard: ShardId(2), payload: payload.clone(), sections: Vec::new(),
-            }],
-            scoped: None,
-        };
-        let copy = ShardRecord::Copy { v: 9, kind: CopyKind::Xact { share: payload.clone(), sections: Vec::new() } };
-        let ShardRecord::Xact { writes, .. } = &xact else { unreachable!() };
-        let xact_share = vec![writes[0].as_ref()];
-        assert_eq!(xact_share, vec![rtdb_format::log_record::shard::ShareRef { payload: &payload, sections: &[] }]);
-        assert_eq!(copy.share_of().map(|(_, share)| share).into_iter().collect::<Vec<_>>(), vec![rtdb_format::log_record::shard::ShareRef { payload: &payload, sections: &[] }]);
-        for carried in [xact_share, copy.share_of().map(|(_, share)| share).into_iter().collect::<Vec<_>>()] {
-            let TransactionRecord::Tx(decoded) = crate::log_entry::share_transaction(carried[0]).unwrap();
-            assert_eq!(decoded.text_erase().map(|section| section.cut()), Some(cut));
-        }
-    }
-
     /// SHARD-v2 R61 (unrun; fixture guessed): an owner's share carries the row addresses of its events, each with the writer receipt
     /// its coordinator signed over the whole decision, in the encoded record, additively: a share without them decodes with none.
     /// The `Xact` and the participant's `Copy` carry the one payload, so both present the original receipts.
     #[test]
     fn an_owner_share_carries_its_row_addresses_and_their_original_receipts_through_the_encoding() {
         use rtdb_fold_persisted::sections::{RowAddress, RowAddresses};
-        use rtdb_format::log_record::shard::{CopyKind, ShardRecord};
         let mut share = record(Vec::new(), Metadata::default());
         let TransactionRecord::Tx(plain) = TransactionRecord::decode(&TransactionRecord::Tx(share.clone()).encode().unwrap()).unwrap();
         assert!(plain.row_addresses().is_none(), "a share without addresses decodes with none");
@@ -1219,10 +1176,8 @@ mod tests {
             (address(rtdb_value::cell::Cell::At(1)), [1; 32]), (address(rtdb_value::cell::Cell::At(2)), [2; 32]),
         ]).unwrap();
         share.appended = Some(crate::transact::MetadataSections::routed(None, None, Some(addresses.clone())));
-        let payload = TransactionRecord::Tx(share).encode().unwrap().to_vec();
-        let copy = ShardRecord::Copy { v: 3, kind: CopyKind::Xact { share: payload.clone(), sections: Vec::new() } };
-        let carried = copy.share_of().map(|(_, share)| share).into_iter().collect::<Vec<_>>();
-        let TransactionRecord::Tx(decoded) = crate::log_entry::share_transaction(carried[0]).unwrap();
+        let carried = TransactionRecord::Tx(share).carried_payload().unwrap();
+        let TransactionRecord::Tx(decoded) = crate::log_entry::share_transaction(carried.as_ref()).unwrap();
         assert_eq!(decoded.row_addresses(), Some(&addresses), "the signed receipts survive the encoding and the copy");
         assert!(decoded.text_erase().is_none());
     }

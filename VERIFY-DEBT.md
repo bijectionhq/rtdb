@@ -5886,3 +5886,10 @@ Rust regressions are written and remain unrun under resume item 31.
 ## Head register H6 merge and adoption
 
 - Run `cargo test --locked -p rtdb-fold-persisted --lib total_clearance_stops_answering_at_a_different_placement_epoch` and `cargo test --locked -p rtdb-shard --lib adoption`.
+
+## Record-family opaque continuing records
+
+- Run `cargo test --locked -p rtdb-tx --lib framing_a_critical_extension_preserves_its_bytes_and_base_decode_refuses_it`, `cargo test --locked -p rtdb-shard --test record_facts`, `cargo test --locked -p rtdb-shard-proof --lib record`, `cargo test --locked -p rtdb-shard --lib multi::replay`, `cargo test --locked -p rtdb-shard --lib write::agreement`, `cargo test --locked -p rtdb-shard-api --lib`, and `cargo test --locked -p rtdb-host --features shard --lib logkeeper_logs`.
+- Run `cargo test --locked -p rtdb-tx --lib anchor_attempt_ordinal_pairs_with_entries_and_carried_transactions_without_changing_the_payload`, `cargo test --locked -p rtdb-tx --lib an_owner_share_carries_its_row_addresses`, `cargo test --locked -p rtdb-tx --lib r123_xact_cover_folds_at_the_logical_cut`, and `cargo test --locked -p rtdb-writer --lib a_writer_of_one_stream_appends_no_reserved_shard_record`.
+- Run `cargo test --locked -p rtdb-host --features shard --test placed_typed commit_relative_deadlines_share_the_cross_owner_grant` and the existing Bijection peer round trips.
+- rec-fam judgement. The base continuing entry carries the operation section exactly. Interpreted records used by the shard peer protocol retain the pinned peer envelope and remain separate from the opaque log interface.

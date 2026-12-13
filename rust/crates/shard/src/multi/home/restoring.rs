@@ -21,7 +21,8 @@
 
 use std::{collections::BTreeSet, time::Duration};
 
-use rtdb_format::log_record::{ContinuingRecord as Record, shard::ShardId};
+use rtdb_format::log_record::shard::ShardId;
+use rtdb_shard_proof::record::PlacedRecord as Record;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 
 use super::{Home, HomeState};

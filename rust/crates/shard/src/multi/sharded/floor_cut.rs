@@ -36,7 +36,7 @@ pub(crate) async fn read_only_floor(core: &WriterCore, log: &DatabaseLog) -> Res
         use crate::multi::{home::ships_to_shards, own::own_db::LogShardDatabases};
         use crate::owner::home::log::{HomeLog, SegmentHomeLog};
         use crate::{CommittedFrame, GlobalRecord};
-        use rtdb_tx::{log_entry::RecordLog, transact::TransactState};
+        use rtdb_tx::transact::TransactState;
         use rtdb_value::coord::WriterEpoch;
 
         let databases = LogShardDatabases::over_reader(core, log.clone())?;
@@ -56,7 +56,7 @@ pub(crate) async fn read_only_floor(core: &WriterCore, log: &DatabaseLog) -> Res
             let owner = databases.log_of(database).await?;
             let end = databases.owner_cutover_end(&owner).await?;
             let retained = databases.cutover_prefix(owner, end).await?;
-            let (first, entries) = retained.read_retained(end, |at, bytes| retained.decode(at, bytes)).await?;
+            let (first, entries) = retained.read_retained(end, |at, bytes| crate::write::records::decode_placed(&retained, at, bytes)).await?;
             if first.0 > listed.through.0.saturating_add(1) {
                 return Err(Anomaly::from_code(rtdb_fold_persisted::errors::BASIS_UNRETAINED,
                     "The checked reader's owner root no longer covers the retained suffix").with_context("shard", shard.0.into()));
@@ -109,7 +109,7 @@ impl Sharded {
         let writer = self.writers.get_mut(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?;
         let head = writer.head().clone();
         let meta = head.meta.fold_shard_record(
-            &rtdb_format::log_record::shard::ShardRecord::CutoverChecked { time }, marker.through.0,
+            &rtdb_shard_proof::record::ShardRecord::CutoverChecked { time }, marker.through.0,
         )?;
         writer.rebase(head.with_meta(Arc::new(meta)))?;
         writer.note_frame(marker.through, marker.lsn);
@@ -506,7 +506,8 @@ mod tests {
     #[tokio::test]
     async fn checked_open_publishes_a_folded_cutover_floor_to_replica_admission() {
         use crate::{ShardPlane, ShardedCore, test_support::{Cell, DATABASE}};
-        use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+        use rtdb_format::log_record::shard::PlaceRange;
+        use rtdb_shard_proof::record::ShardRecord;
 
         let cell = Cell::new();
         cell.create(DATABASE).await;

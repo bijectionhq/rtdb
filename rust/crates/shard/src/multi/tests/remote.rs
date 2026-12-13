@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_format::log_record::shard::{CopyKind, Share, ShareKind, XactOutcome};
+use rtdb_shard_proof::record::{CopyKind, Share, ShareKind, XactOutcome};
 use uuid::Uuid;
 
 use super::*;
@@ -402,7 +402,7 @@ async fn the_owner_rereads_the_census_fence_after_receiving_its_grant() {
     let committed = Version(version(&writer.transact(&[delete(b"census", ONE)]).await[0]));
     let (_, frame) = remote.databases.frames(database_of(shard.0)).unwrap().into_iter()
         .find(|(lsn, frame)| frame.version(*lsn).unwrap() == committed).unwrap();
-    let stamp = rtdb_writer::writer::record_min_commit_ts(&frame.record, &frame.sections, &rtdb_shard_proof::PlacedRecordFacts).unwrap().unwrap();
+    let stamp = crate::write::records::record_min_commit_ts(&frame.record, &frame.sections).unwrap().unwrap();
     let grant = port.grant(ask(shard, 1, HOME_EPOCH)).await.unwrap().grants[0];
     fence.store(stamp.0 + 1, Ordering::SeqCst);
     let mut append = ShardFrame::record(grant.version, frame.record);

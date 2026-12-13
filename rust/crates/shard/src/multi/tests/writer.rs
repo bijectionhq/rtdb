@@ -9,7 +9,7 @@ use logkeeper_contract::Lsn;
 use rtdb_unit_store::keyrings::UnitKeyrings;
 use rtdb_tx::transact::{CatalogEffect, Cell as TxCell, Effects, Receipt, Row, RowEffect, GuardedWrite, Window};
 use rtdb_value::{coord::WriterEpoch, error::AnomalyCategory, id::{EntityId, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value};
-use rtdb_format::log_record::ContinuingRecord as Record;
+use rtdb_shard_proof::record::PlacedRecord as Record;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 

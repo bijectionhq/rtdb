@@ -24,7 +24,8 @@ use std::{collections::BTreeSet, future::Future, sync::Arc, time::Duration};
 
 use rtdb_fold_persisted::errors::UNIT_ERASING;
 use rtdb_format::log_record::shard::FreezeAttempt;
-use rtdb_format::log_record::shard::{ScopedErase, Share, ShardId};
+use rtdb_format::log_record::shard::ShardId;
+use rtdb_shard_proof::record::{ScopedErase, Share};
 use rtdb_tx::{anchors::{AnchorCommit, scoped_plan}, request::{FamilyResolution, Request}, transact::{OwnedBy, Receipt, TransactionRecord}};
 use rtdb_value::{ coord::Version, error::{Anomaly, Result}, id::Place, unit_digest::UnitAnchorKey};
 
@@ -634,7 +635,7 @@ impl ShardWriter {
                     .with_owner_staging(None),
             };
             let share = share.with_closure(units)?;
-            closed.push(TransactionRecord::Tx(share).to_share(shard, roles.kind(shard)?)?);
+            closed.push(crate::write::records::transaction_share(&TransactionRecord::Tx(share), shard, roles.kind(shard)?)?);
         }
         Ok(closed)
     }

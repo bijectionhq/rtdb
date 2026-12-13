@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_format::log_record::shard::{HolderSlots, ShardId, ShareKind};
+use rtdb_format::log_record::shard::ShardId;
+use rtdb_shard_proof::record::{HolderSlots, ShareKind};
 use rtdb_value::error::{Anomaly, Result};
 
 /// Each participant's role in the `Xact` of one framed grant (R87 X.37.1): the coordinator's own share is its `Coordinator`

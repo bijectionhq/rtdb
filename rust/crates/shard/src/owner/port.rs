@@ -5,7 +5,8 @@
 use std::num::NonZeroU64;
 
 use logkeeper_contract::Lsn;
-use rtdb_format::log_record::{ContinuingRecord as Record, shard::ShardId};
+use rtdb_format::log_record::shard::ShardId;
+use rtdb_shard_proof::record::PlacedRecord as Record;
 use rtdb_value::coord::WriterEpoch;
 use rtdb_tx::{system_time::TimeReq, time_window::{TimeWindow, WindowFit}, transact::{Frame, GrantedTime}};
 use rtdb_value::{error::{Anomaly, ConflictKind, Kind, NotFoundKind, Result, UnsupportedKind}, coord::Version, timestamp::Timestamp};
@@ -157,7 +158,7 @@ pub(crate) fn is_hold_gate_refusal(error: &Anomaly) -> bool {
 
 /// The coordinator keeps its terminal grant and can append a Refuse there.
 pub(crate) fn hold_gate_releases(batch: &FrameBatch) -> Vec<Version> {
-    use rtdb_format::log_record::shard::{ShardRecord, XactOutcome};
+    use rtdb_shard_proof::record::{ShardRecord, XactOutcome};
     batch.frames.iter().filter_map(|frame| {
         (!matches!(frame.record, Record::Shard(ShardRecord::Xact { outcome: XactOutcome::Commit, .. })))
             .then_some(frame.version)
@@ -286,7 +287,7 @@ pub struct GrantVector {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UndecidedGrant {
     pub v: Version,
-    pub holders: std::collections::BTreeMap<ShardId, rtdb_format::log_record::shard::HolderSlots>,
+    pub holders: std::collections::BTreeMap<ShardId, rtdb_shard_proof::record::HolderSlots>,
 }
 
 /// A grant, with every global record committed since the shard's `globals_through`, in version order, and the frames
@@ -306,7 +307,7 @@ pub struct Granted {
     /// The slots Home's take reserved for each holder of the framed decision this reply grants (R87 X1-S), carried from
     /// Home's take to the coordinator, which writes them into its `Xact`'s Holder shares (X.37.1). Empty for a reply that
     /// grants no framed decision: a plain grant, or a deferred erase's joined writes.
-    pub holders: std::collections::BTreeMap<ShardId, rtdb_format::log_record::shard::HolderSlots>,
+    pub holders: std::collections::BTreeMap<ShardId, rtdb_shard_proof::record::HolderSlots>,
 }
 
 /// A frame a shard decided at its granted version.

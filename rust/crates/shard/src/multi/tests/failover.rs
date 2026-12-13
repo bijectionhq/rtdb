@@ -318,7 +318,7 @@ async fn idle_registration_releases_a_scoped_grant_whose_reply_never_arrived() {
     let (resume, meta) = HomeResume::of_frames(&database.log.frames(), DbHead::genesis([1; 16])).unwrap();
     let control = ShardRecord::ScopedGrant {
         v: unreceived.0, coordinator, participants: vec![ShardId::HOME, coordinator],
-        scope: rtdb_format::log_record::shard::ScopedErase {
+        scope: rtdb_shard_proof::record::ScopedErase {
             plan: [7; 32], units: vec![rtdb_value::unit_digest::UnitAnchorKey::of(b"registration").unwrap()], resolves: None,
         },
         marked: 0,

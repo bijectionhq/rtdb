@@ -31,7 +31,8 @@
 use crate::write::placement::{grant_bounds, grant_listing};
 use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Weak, atomic::Ordering}, time::{Duration, Instant}};
 
-use rtdb_format::log_record::shard::{LastGrant, MarkGrant, MarkIssued, ShardId, ShardRecord};
+use rtdb_format::log_record::shard::ShardId;
+use rtdb_shard_proof::record::{LastGrant, MarkGrant, MarkIssued, ShardRecord};
 use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp};
 
 use crate::Registration;

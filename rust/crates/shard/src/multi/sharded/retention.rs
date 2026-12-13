@@ -62,21 +62,21 @@ mod tests {
     /// A giver merged at `v_m` = 20, its `Stream{-> nil}` at 25 (guessed fixture: built through the placement fold).
     fn merged(ended: bool) -> MergedStream {
         let mut placement = rtdb_fold_persisted::history::ShardPlacement::default();
-        placement = placement.fold_record(&rtdb_format::log_record::shard::ShardRecord::Stream {
+        placement = placement.fold_record(&rtdb_shard_proof::record::ShardRecord::Stream {
             shard: ShardId(1), database: uuid::Uuid::from_bytes([7; 16]),
         }, 5).unwrap();
         placement = placement.fold_record(&place(ShardId(1), 1), 10).unwrap();
         placement = placement.fold_record(&place(ShardId::HOME, 0), 20).unwrap();
         if ended {
-            placement = placement.fold_record(&rtdb_format::log_record::shard::ShardRecord::Stream {
+            placement = placement.fold_record(&rtdb_shard_proof::record::ShardRecord::Stream {
                 shard: ShardId(1), database: uuid::Uuid::nil(),
             }, 25).unwrap();
         }
         placement.merged_stream(uuid::Uuid::from_bytes([7; 16])).expect("the merge recorded its giver")
     }
 
-    fn place(shard: ShardId, epoch: u64) -> rtdb_format::log_record::shard::ShardRecord {
-        rtdb_format::log_record::shard::ShardRecord::Place {
+    fn place(shard: ShardId, epoch: u64) -> rtdb_shard_proof::record::ShardRecord {
+        rtdb_shard_proof::record::ShardRecord::Place {
             places: vec![rtdb_format::log_record::shard::PlaceRange::Prefixes { start: [5, 0, 0, 0], end: Some([6, 0, 0, 0]) }],
             shard, epoch, seat: None,
         }

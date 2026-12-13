@@ -2753,13 +2753,15 @@ async fn a_read_asking_for_an_exact_seal_inside_a_batch_gets_the_seal_of_that_ba
 
 #[tokio::test]
 async fn a_writer_of_one_stream_appends_no_reserved_shard_record_and_goes_on_serving() {
-    use rtdb_format::log_record::{ContinuingRecord as Record, shard::ShardRecord};
+    use rtdb_format::log_record::{ContinuingRecord as Record, Record as Operation};
+    use rtdb_value::schema::Schema as _;
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, _) = writer_with_history(&cell).await;
     let writer_epoch = writer.authority().unwrap();
-    for record in [ShardRecord::Copy { v: 1, kind: rtdb_format::log_record::shard::CopyKind::Void }, ShardRecord::Mark { time_floor: None, tenure_from: None, issued: Vec::new(), w: 9, lease_v: 9, lease_t: 1, lease_r: 0, last_grant: rtdb_format::log_record::shard::LastGrant::Delta(Vec::new()), home_epoch: 0, fold: [0; 32] }] {
-        let refused = writer.writes().append_group(writer_epoch, vec![Record::Beacon, Record::Shard(record)]).await.unwrap_err();
+    for bytes in [[0xc2, 0x03, 0], [0xca, 0x03, 0]] {
+        let operation = Operation::try_decode(&bytes).unwrap();
+        let refused = writer.writes().append_group(writer_epoch, vec![Record::Beacon, Record::Extension(operation)]).await.unwrap_err();
         assert_eq!(refused.code, rtdb_format::errors::RECORD_EXTENSION_UNSUPPORTED);
     }
     writer.writes().append_group(writer_epoch, vec![Record::Beacon]).await.unwrap();

@@ -12,7 +12,8 @@ use rtdb_fold_persisted::{
 use rtdb_unit_store::crypt::lineage::hold_fence::{GateCheck, HoldGate};
 use rtdb_unit_store::{crypt::lineage, unit_store::UnitStore};
 use rtdb_log::deadline::RowDeadlineHead;
-use rtdb_format::log_record::{ContinuingRecord as Record, shard::{ShardId, ShardRecord}};
+use rtdb_format::log_record::shard::ShardId;
+use rtdb_shard_proof::record::{PlacedRecord as Record, ShardRecord};
 use rtdb_history::{frame_header::{FrameCoordinates, FrameStream}, mark_fold::SegmentEntry};
 use rtdb_log::seat::{SegmentOpening, SegmentRegistrar};
 use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{AppendFailure, Claim, Entry, Retained, SegmentLog, log_error, next, segment_log_error}};
@@ -1030,7 +1031,7 @@ impl HomeLog for SegmentHomeLog {
 
     async fn loss_roster_records(&self) -> Result<Vec<ShardRecord>> {
         let end = self.db_log.head().await.map_err(segment_log_error)?;
-        let (_, retained) = self.db_log.read_retained(end, |at, bytes| self.db_log.decode(at, bytes)).await?;
+        let (_, retained) = self.db_log.read_retained(end, |at, bytes| crate::write::records::decode_placed(&self.db_log, at, bytes)).await?;
         Ok(retained.into_iter().filter_map(|frame| loss_roster_record(
             frame.entry.coordinates.stream, frame.entry.record,
         )).collect())
@@ -1123,7 +1124,7 @@ impl HomeLog for SegmentHomeLog {
                     edited.push(None);
                     continue;
                 };
-                edited.push(DeadlineEdits::of_owner_frame(&frame.record, &frame.sections, &frame.expiries, facts, &sink.keys, sink.reporter.is_some(), &frame.guarded)?
+                edited.push(DeadlineEdits::of_owner_frame(&frame.record.encode_opaque()?, &frame.sections, &frame.expiries, facts, &sink.keys, sink.reporter.is_some(), &frame.guarded)?
                     .map(|edits| edits.by_shard(shard)));
             }
             if !edited.iter().flatten().any(DeadlineEdits::has_reaction_edits) && !self.holds_enrollments().await? {
@@ -1133,9 +1134,12 @@ impl HomeLog for SegmentHomeLog {
             edited.resize_with(frames.len(), || None);
         }
         let edits_registry = edited.iter().flatten().any(DeadlineEdits::edits_reaction_registry);
-        let gated = self.hold_gate.as_ref().map(|_| HoldGate::classify(frames.iter().map(|frame| {
-            rtdb_tx::log_entry::HoldFrame(frame.coordinates.stream, &frame.record, &frame.sections, facts)
-        }))).transpose()?;
+        let gated = self.hold_gate.as_ref().map(|_| {
+            let operations = frames.iter().map(|frame| frame.record.encode_opaque()).collect::<Result<Vec<_>>>()?;
+            HoldGate::classify(frames.iter().zip(&operations).map(|(frame, record)| {
+                rtdb_tx::log_entry::HoldFrame(frame.coordinates.stream, record, &frame.sections, facts)
+            }))
+        }).transpose()?;
         let hold_marks = gated.as_ref().map(|_| frames.iter().map(|frame| frame.hold_mask.clone()).collect::<Vec<_>>());
         for frame in frames {
             let mut entry = Entry {
@@ -1263,7 +1267,7 @@ impl StreamTail for SegmentHomeLog {
 
 impl SegmentHomeLog {
     async fn tail_at(&self, shard: ShardId, after: Version, through: Version, end: Lsn) -> Result<Vec<CommittedFrame>> {
-        let (_, retained) = self.db_log.read_retained(end, |at, bytes| self.db_log.decode(at, bytes)).await?;
+        let (_, retained) = self.db_log.read_retained(end, |at, bytes| crate::write::records::decode_placed(&self.db_log, at, bytes)).await?;
         let mut tail = Vec::new();
         for Retained { at, entry, .. } in retained {
             if stream_shard(entry.coordinates.stream) != Some(shard) {
@@ -1536,7 +1540,7 @@ impl HomeLog for MemoryHomeLog {
         let mut edits = Vec::new();
         for frame in &frames {
             let Some(shard) = stream_shard(frame.coordinates.stream) else { continue };
-            if let Some(edited) = DeadlineEdits::of_owner_frame(&frame.record, &frame.sections, &frame.expiries, &rtdb_shard_proof::PlacedRecordFacts, &self.keys, true, &frame.guarded)? {
+            if let Some(edited) = DeadlineEdits::of_owner_frame(&frame.record.encode_opaque()?, &frame.sections, &frame.expiries, &rtdb_shard_proof::PlacedRecordFacts, &self.keys, true, &frame.guarded)? {
                 edits.push(edited.by_shard(shard));
             }
         }

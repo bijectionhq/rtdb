@@ -268,7 +268,8 @@ impl Drains {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+    use rtdb_format::log_record::shard::PlaceRange;
+    use rtdb_shard_proof::record::ShardRecord;
     use rtdb_value::unit_digest::UnitDigest;
 
     const COORDINATOR: ShardId = ShardId(1);

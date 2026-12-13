@@ -4,7 +4,8 @@
 //!
 //! At N = 1 the read is home's alone: its root and its one stream's suffix, today's exact read.
 
-use rtdb_format::log_record::{ContinuingRecord as Record, shard::{ShardId, ShardRecord}};
+use rtdb_format::log_record::shard::ShardId;
+use rtdb_shard_proof::record::{PlacedRecord as Record, ShardRecord};
 
 use rtdb_value::schema::Schema;
 use rtdb_fold_persisted::history::{KeptFork, RestoreRecord};

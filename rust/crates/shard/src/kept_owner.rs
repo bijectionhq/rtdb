@@ -186,7 +186,8 @@ mod tests {
     #[test]
     fn an_inherited_masks_rows_settle_once_at_each_of_several_owners_and_a_replay_settles_nothing() {
         use rtdb_fold_persisted::meta::BranchTable;
-        use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+        use rtdb_format::log_record::shard::PlaceRange;
+        use rtdb_shard_proof::record::ShardRecord;
         use rtdb_index::section::SectionKey;
         let table = rtdb_value::id::TableRef::new("app", "rows");
         let place = |number: u64, shard: u32| ShardRecord::Place {
@@ -235,7 +236,8 @@ mod tests {
     #[test]
     fn an_inherited_masks_grouped_rows_settle_their_groups_once_at_the_cell_owner() {
         use rtdb_fold_persisted::{history::MaskedGroup, meta::BranchTable};
-        use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+        use rtdb_format::log_record::shard::PlaceRange;
+        use rtdb_shard_proof::record::ShardRecord;
         use rtdb_index::{kept_total::KeptGroup, section::SectionKey};
         use rtdb_value::index_key::{FieldValue, ordered_field, ordered_place};
         let table = rtdb_value::id::TableRef::new("app", "rows");

@@ -49,6 +49,7 @@ mod write {
     pub(crate) mod agreement;
     pub(crate) mod receipt;
     pub(crate) mod placement;
+    pub(crate) mod records;
 }
 #[cfg(test)]
 mod test_support;

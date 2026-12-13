@@ -4,7 +4,7 @@ use crate::write::placement::HeadFold;
 use std::{collections::VecDeque, sync::Arc};
 
 use logkeeper_contract::Lsn;
-use rtdb_format::log_record::shard::{CopyKind, LossBatchOwner, LossDecision, ScopedErase, ShardRecord};
+use rtdb_shard_proof::record::{CopyKind, LossBatchOwner, LossDecision, ScopedErase, ShardRecord};
 use rtdb_history::mark_fold::{SegmentEntry, UndoneLeaf};
 
 use crate::multi::xacts::{
@@ -542,7 +542,7 @@ mod tests {
     #[test]
     fn staged_fence_resolves_home_only_from_the_exact_keeper_end() -> Result<()> {
         use crate::multi::xacts::{evidence::EvidenceFrame, take::HolderSlots};
-        use rtdb_format::log_record::shard::{Share, ShareKind, XactOutcome};
+        use rtdb_shard_proof::record::{Share, ShareKind, XactOutcome};
 
         let read_through = Lsn(5);
         let owner_db = uuid::Uuid::from_u128(2);

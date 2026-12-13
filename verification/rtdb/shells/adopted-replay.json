@@ -111,7 +111,7 @@
         "rust/crates/shard/src/multi/replay.rs"
       ],
       "require": {
-        "the merge's composition runs only for an unrooted, uncomposed Adopted of home's log of a database of shards (SHARD-v2 R60 P1)": "if\\s+prefix\\.sharded\\(\\)\\s*&&\\s*let\\s+Record::Shard\\(ShardRecord::Adopted\\s*\\{\\s*place,\\s*from,\\s*root:\\s*Some\\(digest\\),\\s*\\.\\.\\s*\\}\\)\\s*=\\s*&entry\\.record\\s*\\{\\s*let\\s+version\\s*=\\s*prefix\\.version_of\\(lsn,\\s*entry\\)\\?;\\s*if\\s*!prefix\\.rooted\\(version\\)\\s*&&\\s*!prefix\\.transactions\\.head\\(\\)\\.catalog\\(\\)\\.merge_composed\\(Version\\(\\*place\\)\\)\\s*\\{"
+        "the merge's composition runs only for an unrooted, uncomposed Adopted of home's log of a database of shards (SHARD-v2 R60 P1)": "if\\s+prefix\\.sharded\\(\\)\\s*&&\\s*let\\s+Record::Shard\\(ShardRecord::Adopted\\s*\\{\\s*place,\\s*from,\\s*root:\\s*Some\\(digest\\),\\s*\\.\\.\\s*\\}\\)\\s*=\\s*&record\\s*\\{\\s*let\\s+version\\s*=\\s*prefix\\.version_of\\(lsn,\\s*entry\\)\\?;\\s*if\\s*!prefix\\.rooted\\(version\\)\\s*&&\\s*!prefix\\.transactions\\.head\\(\\)\\.catalog\\(\\)\\.merge_composed\\(Version\\(\\*place\\)\\)\\s*\\{"
       }
     }
   ]

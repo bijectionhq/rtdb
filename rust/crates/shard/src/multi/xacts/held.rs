@@ -1,6 +1,7 @@
 //! Recovery of a holder's open obligation from its committed data stream.
 
-use rtdb_format::log_record::{ContinuingRecord as Record, shard::{CopyKind, HoldSpec, ShardId, ShardRecord}};
+use rtdb_format::log_record::shard::ShardId;
+use rtdb_shard_proof::record::{PlacedRecord as Record, CopyKind, HoldSpec, ShardRecord};
 use rtdb_history::mark_fold::UndoneLeaf;
 use rtdb_value::{coord::{Version, WriterEpoch}, error::{Anomaly, Result}, timestamp::Timestamp};
 

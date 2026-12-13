@@ -37,7 +37,8 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use logkeeper_contract::Lsn;
-use rtdb_format::log_record::shard::{ShardId, XactOutcome};
+use rtdb_format::log_record::shard::ShardId;
+use rtdb_shard_proof::record::XactOutcome;
 use rtdb_value::coord::Version;
 use rtdb_value::id::Place;
 

@@ -1,7 +1,8 @@
 use crate::write::placement::HeadFold;
 use std::sync::Arc;
 
-use rtdb_format::log_record::shard::{ShardId, ShardRecord};
+use rtdb_format::log_record::shard::ShardId;
+use rtdb_shard_proof::record::ShardRecord;
 use rtdb_value::error::Result;
 
 /// Folds the SHARD-v1 `Place` record `place` at `version` into the placement map, then, at home or at a shard that

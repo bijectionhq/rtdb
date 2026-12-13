@@ -1,7 +1,8 @@
 //! Seals the continuing frames the owner appender orders.
 
 use logkeeper_contract::{Lsn, SegmentId};
-use rtdb_format::log_record::ContinuingRecord as Record;
+use rtdb_format::log_record::ContinuingRecord;
+use rtdb_shard_proof::record::PlacedRecord as Record;
 use rtdb_history::frame_header::{FrameCoordinates, FrameHeader};
 use rtdb_log::segment_log::{Entry, PreparedFrame, SegmentLog, commitment::SealHeader};
 use rtdb_shard_proof::{PlacedCommitment, PlacedFrameHeader, PlacedTime};
@@ -41,8 +42,19 @@ pub(crate) struct PlacedAppender;
 #[async_trait::async_trait]
 impl rtdb_writer::plane::ContinuingAppender for PlacedAppender {
     async fn append(
-        &self, log: &SegmentLog, segment: SegmentId, at: Lsn, stream: FrameCoordinates, entry: &mut Entry<Record>,
+        &self, log: &SegmentLog, segment: SegmentId, at: Lsn, stream: FrameCoordinates, entry: &mut Entry<ContinuingRecord>,
     ) -> Result<PreparedFrame> {
-        append_frame(log, segment, at, stream, entry, None, true).await
+        let mut placed_entry = Entry {
+            record: Record::open_opaque(&entry.record)?,
+            epoch: entry.epoch,
+            fork: entry.fork,
+            sections: entry.sections.clone(),
+            witnessed: Vec::new(),
+            coordinates: entry.coordinates,
+        };
+        let frame = append_frame(log, segment, at, stream, &mut placed_entry, None, true).await?;
+        entry.witnessed = placed_entry.witnessed;
+        entry.coordinates = placed_entry.coordinates;
+        Ok(frame)
     }
 }

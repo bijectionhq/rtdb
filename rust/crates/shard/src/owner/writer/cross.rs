@@ -48,7 +48,8 @@ use rtdb_format::log_record::shard::{FreezeAttempt, SLOT_WINDOW_MAX};
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_format::log_record::{ContinuingRecord as Record, shard::{Share, ShardId, ShardRecord, XactOutcome}};
+use rtdb_format::log_record::shard::ShardId;
+use rtdb_shard_proof::record::{PlacedRecord as Record, Share, ShardRecord, XactOutcome};
 use rtdb_fold_persisted::{catalog::Admission, head::HeadState, history::PlaceOwner, persisted::{ReadKey, ReadSet, prefetch}};
 use rtdb_keys::claims::{Claim, ClaimVerifier};
 use rtdb_value::coord::TimedCut as Cut;
@@ -1599,7 +1600,7 @@ impl ShardWriter {
         }
         let shares = shares.into_iter().map(|(shard, share)| {
             let share = share.with_extension(receipt.extension.clone());
-            TransactionRecord::Tx(share).to_share(shard, roles.kind(shard)?)
+            crate::write::records::transaction_share(&TransactionRecord::Tx(share), shard, roles.kind(shard)?)
         }).collect::<Result<Vec<_>>>()?;
         Ok(Decided::Writes { shares, receipt })
     }

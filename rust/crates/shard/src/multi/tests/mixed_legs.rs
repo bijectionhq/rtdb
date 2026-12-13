@@ -14,7 +14,7 @@
 
 use std::time::Duration;
 
-use rtdb_format::log_record::shard::XactOutcome;
+use rtdb_shard_proof::record::XactOutcome;
 use rtdb_typed::{filter::{Predicate, ValidSelect}, submit as adapter};
 
 use super::{

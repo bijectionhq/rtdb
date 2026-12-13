@@ -2,7 +2,8 @@
 
 use crate::write::placement::PlacementFold;
 use rtdb_fold_persisted::history::ShardPlacement;
-use rtdb_format::log_record::shard::{PlaceRange, ShardId, ShardRecord};
+use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+use rtdb_shard_proof::record::ShardRecord;
 use uuid::Uuid;
 
 /// Fold a range transfer or a seat change at its original logical version.
@@ -22,4 +23,20 @@ pub fn separate_stream(
         .expect("fixture preparation admits the owner")
         .fold_record(&ShardRecord::Stream { shard, database }, registered)
         .expect("fixture registration admits the prepared owner")
+}
+
+
+/// Operation sections for a keeper tail ending in a pre-placement Control Mark.
+pub fn takeover_operation_sections(
+    receiver: Uuid, home_epoch: u64, control_time: i64, fold: [u8; 32],
+) -> rtdb_value::error::Result<(Vec<u8>, Vec<u8>)> {
+    use rtdb_shard_proof::record::{LastGrant, PlacedRecord};
+
+    let prepare = PlacedRecord::Shard(ShardRecord::Prepare { shard: ShardId(1), database: receiver, capacity: 2 });
+    let mark = PlacedRecord::Shard(ShardRecord::Mark {
+        w: 2, lease_v: 2, lease_t: control_time, lease_r: 0, last_grant: LastGrant::Full(Vec::new()),
+        issued: Vec::new(), home_epoch, fold, time_floor: Some(control_time), tenure_from: None,
+    });
+    let sections = rtdb_history::Entry::default();
+    Ok((crate::write::records::encode_placed(&prepare, &sections)?, crate::write::records::encode_placed(&mark, &sections)?))
 }

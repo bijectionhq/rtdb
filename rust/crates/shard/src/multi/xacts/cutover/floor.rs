@@ -100,7 +100,8 @@ impl FloorOpen {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+    use rtdb_format::log_record::shard::PlaceRange;
+    use rtdb_shard_proof::record::ShardRecord;
 
     fn installed(owner: Uuid) -> ShardPlacement {
         let shard = ShardId(1);

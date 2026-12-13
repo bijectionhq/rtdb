@@ -8,7 +8,8 @@ use logkeeper_contract::Lsn;
 use rtdb_fold_core::erasure::{LedgerMark, LineageErasures};
 use rtdb_fold_persisted::{catalog::Admission, head::HeadState};
 use rtdb_fold_persisted::sections::HistoryFloorRaised;
-use rtdb_format::log_record::{ContinuingRecord as Record, shard::{LossRefutation, PlaceRange, ShardId, ShardRecord}};
+use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+use rtdb_shard_proof::record::{PlacedRecord as Record, LossRefutation, ShardRecord};
 use rtdb_log::{no_writer, restorable_floor::RestorableFloor};
 use rtdb_tx::{
     floor::{FloorClamp, FloorHolder, FloorRaise},
@@ -995,15 +996,21 @@ pub(crate) async fn shard_write(database: &mut WriterCore, seal_jobs: &mpsc::Unb
 pub(crate) async fn follower_shard_heads(
     core: &mut WriterCore, owner: &Arc<()>,
 ) -> Result<(Vec<(ShardId, HeadState, Version)>, Marks)> {
-    use rtdb_format::log_record::{ContinuingRecord as Record, shard::{ShardId, ShardRecord}};
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_shard_proof::record::{PlacedRecord as Record, ShardRecord};
     let state = core.follower_state(owner)?;
     let (end, home) = (state.head, state.transactions.head().clone());
     let through = state.stream.version(end)?;
     // Home's replay reads every frame of home's log, so it knows its stream's last version that is no Mark.
-    let home_streamed = state.records.iter().enumerate().rev()
-        .filter(|(_, record)| !matches!(record, Record::Shard(ShardRecord::Mark { .. })))
-        .find_map(|(index, _)| state.home.version(logkeeper_contract::Lsn(state.floor.0 + index as u64)))
-        .unwrap_or(Version(0));
+    let mut home_streamed = Version(0);
+    for (index, record) in state.records.iter().enumerate().rev() {
+        if !matches!(Record::open_opaque(record)?, Record::Shard(ShardRecord::Mark { .. }))
+            && let Some(version) = state.home.version(logkeeper_contract::Lsn(state.floor.0 + index as u64))
+        {
+            home_streamed = version;
+            break;
+        }
+    }
     let placement = home.meta.shard_placement().clone();
     let marks = Marks::newest(MarkVector::of_placement(&placement));
     let shards: Vec<ShardId> = placement.shards()

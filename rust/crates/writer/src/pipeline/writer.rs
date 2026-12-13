@@ -1032,8 +1032,8 @@ pub fn record_min_commit_ts(
     if let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(sections).ok().flatten() {
         return Ok(Some(tx.commit_ts()));
     }
-    Ok(projection.shares().iter().filter_map(|&share| {
-        let TransactionRecord::Tx(tx) = rtdb_tx::log_entry::share_transaction(share).ok()?;
+    Ok(projection.transactions().iter().filter_map(|transaction| {
+        let TransactionRecord::Tx(tx) = rtdb_tx::log_entry::share_transaction(transaction.as_ref()).ok()?;
         Some(tx.commit_ts())
     }).min())
 }
@@ -2219,7 +2219,7 @@ impl Writes<'_> {
 
     fn reserve_control(&mut self, writer_epoch: AppendAuthority, record: Record) -> Result<Append> {
         self.database.authority()?;
-        if matches!(record, Record::Shard(_)) {
+        if matches!(record, Record::Extension(_)) {
             return Err(rtdb_format::log_record::extension_unsupported());
         }
         let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
@@ -2278,7 +2278,7 @@ impl Writes<'_> {
 
     /// Appends consecutive control records as one acknowledged group and reports the position of the last.
     pub(super) async fn append_group(&mut self, writer_epoch: AppendAuthority, records: Vec<Record>) -> Result<Lsn> {
-        if records.iter().any(|record| matches!(record, Record::Shard(_))) {
+        if records.iter().any(|record| matches!(record, Record::Extension(_))) {
             return Err(rtdb_format::log_record::extension_unsupported());
         }
         let mut writes = Vec::with_capacity(records.len());

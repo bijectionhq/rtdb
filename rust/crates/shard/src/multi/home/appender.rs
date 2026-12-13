@@ -117,7 +117,7 @@ impl Home {
                 }
                 let fence_verdict = match &fence {
                     Ok(Some(fence)) if !on_behalf => batch.frames.iter().try_for_each(|frame| {
-                        let time = rtdb_writer::writer::record_min_commit_ts(&frame.record, &frame.sections, &rtdb_shard_proof::PlacedRecordFacts)?;
+                        let time = crate::write::records::record_min_commit_ts(&frame.record, &frame.sections)?;
                         if time.is_some_and(|ts| ts < *fence) {
                             return Err(stale("The census read fence advanced past the grant's commit time"));
                         }

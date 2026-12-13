@@ -137,7 +137,7 @@ fn assert_filtered_genesis(
     use rtdb_tx::log_entry::RecordLog;
 
     let entry = log.decode(at, opened).unwrap();
-    assert_eq!(entry.record, rtdb_format::log_record::ContinuingRecord::Beacon);
+    assert_eq!(entry.record, rtdb_shard_proof::record::PlacedRecord::Beacon);
     let genesis = entry.fork.unwrap();
     assert_eq!(genesis.parent(), rtdb_value::coord::DatabaseId::from(DATABASE));
     assert_eq!(genesis.catalog(), ForkCatalog {

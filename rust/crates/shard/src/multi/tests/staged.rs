@@ -169,7 +169,7 @@ async fn stamped_publication_folds_at_each_owner_it_writes() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn r114_a_home_part_and_placed_publish_share_one_version_and_gate_an_idle_owner() {
     use crate::{Ask, GrantAsk, OwnerPort as _, is_stale};
-    use rtdb_format::log_record::shard::{CopyKind, XactOutcome};
+    use rtdb_shard_proof::record::{CopyKind, XactOutcome};
 
     let database = Database::new();
     database.home.place(vec![quarter(0x80)], ShardId(2), 1).await.unwrap();
@@ -525,7 +525,7 @@ async fn a_publish_carrying_a_scoped_erase_installs_its_parts_closes_the_unit_an
     let receipt = home.run(&[ShardRequest::Plain(request)]).await.remove(0).expect("the Publish and its erase commit");
     assert!(applied(receipt.adapter.as_ref().unwrap()));
     assert!(super::executor::cross_frames(&database).iter().any(|(_, _, record)| matches!(record,
-        ShardRecord::Xact { outcome: rtdb_format::log_record::shard::XactOutcome::Commit, scoped: Some(scope), .. }
+        ShardRecord::Xact { outcome: rtdb_shard_proof::record::XactOutcome::Commit, scoped: Some(scope), .. }
             if scope.digests().eq([digest]))), "one scoped Xact carries the Publish and its erase");
     assert!(database.home.uncommitted_globals().is_empty(), "the erase gates no grant");
     home.catch_up().await.unwrap();
@@ -564,7 +564,7 @@ async fn k6_a_plain_scoped_erase_discards_every_staged_part_carrying_the_unit_at
     })]);
     assert!(applied(&super::expiring::judged(&mut home, erase).await), "the plain scoped erase commits");
     assert!(super::executor::cross_frames(&database).iter().any(|(_, _, record)| matches!(record,
-        ShardRecord::Xact { outcome: rtdb_format::log_record::shard::XactOutcome::Commit, scoped: Some(scope), .. }
+        ShardRecord::Xact { outcome: rtdb_shard_proof::record::XactOutcome::Commit, scoped: Some(scope), .. }
             if scope.digests().eq([digest.0]))));
     home.catch_up().await.unwrap();
     two.catch_up().await.unwrap();

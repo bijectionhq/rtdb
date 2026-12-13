@@ -31,8 +31,8 @@ fn sealed(placement: &ShardPlacement, record: &ShardRecord, at: u64) -> ShardRec
     }
 }
 
-fn grant(shard: u32, version: u64) -> rtdb_format::log_record::shard::MarkGrant {
-    rtdb_format::log_record::shard::MarkGrant { shard: ShardId(shard), version, owed: None }
+fn grant(shard: u32, version: u64) -> rtdb_shard_proof::record::MarkGrant {
+    rtdb_shard_proof::record::MarkGrant { shard: ShardId(shard), version, owed: None }
 }
 
 #[test]
@@ -99,7 +99,7 @@ fn the_placement_register_folds_the_frame_s_shard_record_and_round_trips_its_sna
     let staged = placed.fold_record(&ShardRecord::Prepare { shard: ShardId(1), database: uuid::Uuid::from_u128(7), capacity: 16 }, 6).unwrap()
         .fold_record(&ShardRecord::Stream { shard: ShardId(1), database: uuid::Uuid::from_u128(7) }, 7).unwrap()
         .fold_sealed(&ShardRecord::Mark { time_floor: None, tenure_from: None, issued: Vec::new(), w: 8, lease_v: 9, lease_t: 10, lease_r: 0, last_grant: LastGrant::Delta(vec![]), home_epoch: 1, fold: [0; 32] }, 8).unwrap()
-        .fold_record(&ShardRecord::Copy { v: 3, kind: rtdb_format::log_record::shard::CopyKind::Void }, 9).unwrap();
+        .fold_record(&ShardRecord::Copy { v: 3, kind: rtdb_shard_proof::record::CopyKind::Void }, 9).unwrap();
     assert_eq!(staged.stream_of(ShardId(1)).map(|stream| stream.since), Some(7));
     assert_eq!(ShardPlacement::decode_placement(&staged.encode_placement().unwrap()).unwrap(), staged);
     assert_eq!(ShardPlacement::decode_placement(&empty.encode_placement().unwrap()).unwrap(), empty);
