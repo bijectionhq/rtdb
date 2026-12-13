@@ -1645,12 +1645,6 @@ pub trait ShardedCore: Send + Sync {
     /// ledgers first, as today's cut does, so no version an entry written before it erases reaches a shard's file, and
     /// runs what a root runs once home's root of roots is appended. Nothing is read while no shard is over `U`.
     async fn shard_enforce_flush(&mut self) -> Result<()>;
-    /// Writes the root object of home's newest `RootPublish` on the log's checkpoint at its root group's committed batch
-    /// end, the `RootPublish`'s own position ([`FlushRead::put_root_object_at`]), unless a root object's checkpoint
-    /// already covers it. Home's shard-path flush appends its root group whole, so the checkpoint is taken once the
-    /// group is durable; a drop of home's log needs the checkpoint to cover what it drops (`newest_checkpoint`), and
-    /// without it drops nothing.
-    async fn publish_home_checkpoint(&mut self, epoch: rtdb_writer::AppendAuthority) -> Result<()>;
     /// Starts a first-split scan and returns a wait which the split caller drives outside the writer task.
     async fn split_scan_wait(
         &mut self, giver: ShardId, receiver: ShardId, places: &[PlaceRange],
@@ -1674,13 +1668,8 @@ pub trait ShardedCore: Send + Sync {
     /// Fails over `shard`, whose writer on `failed` died ([`Sharded::fail_over`]).
     async fn fail_over_shard(&mut self, shard: ShardId, nodes: &[String], failed: &str) -> Result<FailedOver>;
     /// The birth of the fork child `child` at `from`, composed at one `u = w` ([`Sharded::fork_birth`], SHARD-v2 R60 P1 §4), its root
-    /// of roots' object written on its checkpoint ([`Self::publish_home_checkpoint`]), which the child's basis names.
+    /// of roots' object written on its checkpoint through the seated lifecycle, which the child's basis names.
     async fn shard_fork_birth(&mut self, child: uuid::Uuid, from: ForkFrom) -> Result<ComposedChild>;
-    /// The fork point at `from` ([`Sharded::fork_point`], SHARD-v2 R60 S1), its root of roots' object written on its checkpoint
-    /// ([`Self::publish_home_checkpoint`]), which a child's basis names.
-    async fn shard_fork_point(&mut self, from: ForkFrom) -> Result<ShardedPoint>;
-    /// Pins `pinned`, a root of roots home published, for its child ([`Sharded::pin_fork`], SHARD-v2 R60 S1, P1 §6).
-    async fn shard_pin_fork(&mut self, pinned: rtdb_history::lineage::ForkPinned) -> Result<()>;
     /// The cut at `from` on the line of the root this writer holds, loaded with no shard runtime (SHARD-v2 R60 P1 §8):
     /// [`crate::multi::fork::listed_cut`].
     async fn shard_listed_cut(&self, from: ForkFrom) -> Result<rtdb_value::coord::TimedCut>;
@@ -2089,10 +2078,6 @@ impl ShardedCore for WriterCore {
         self.order_enforce_flush().await
     }
 
-    async fn publish_home_checkpoint(&mut self, epoch: rtdb_writer::AppendAuthority) -> Result<()> {
-        roots::publish_home_checkpoint(self, epoch).await
-    }
-
     async fn split_scan_wait(
         &mut self, giver: ShardId, receiver: ShardId, places: &[PlaceRange],
     ) -> Result<Option<std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send>>>> {
@@ -2152,20 +2137,6 @@ impl ShardedCore for WriterCore {
 
     async fn shard_fork_birth(&mut self, child: uuid::Uuid, from: ForkFrom) -> Result<ComposedChild> {
         self.order_fork(child, from).await
-    }
-
-    async fn shard_fork_point(&mut self, from: ForkFrom) -> Result<ShardedPoint> {
-        let buffers = self.buffers();
-        let ForkPoint { at, root, cut, root_time, home, .. } = self.sharded_or_refuse()?.fork_point(from, &buffers).await?;
-        let epoch = self.authority()?;
-        self.publish_home_checkpoint(epoch).await?;
-        Ok(ShardedPoint { at, root, cut, through: root_time, home })
-    }
-
-    async fn shard_pin_fork(&mut self, pinned: rtdb_history::lineage::ForkPinned) -> Result<()> {
-        let store = Arc::clone(self.unit_store());
-        let now = self.commit_time().await?;
-        self.sharded_or_refuse()?.pin_fork(store.as_ref(), now, pinned).await
     }
 
     async fn shard_listed_cut(&self, from: ForkFrom) -> Result<rtdb_value::coord::TimedCut> {

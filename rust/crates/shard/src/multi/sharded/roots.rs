@@ -199,11 +199,6 @@ impl Sharded {
     }
 }
 
-pub(super) async fn publish_home_checkpoint(core: &mut WriterCore, _epoch: rtdb_writer::AppendAuthority) -> Result<()> {
-    let home_epoch = core.home_writer_epoch()?;
-    LifecycleStream::publish_home_checkpoint(core, home_epoch).await
-}
-
 impl Sharded {
     pub(super) async fn flush_ordered(&mut self, core: &mut dyn LifecycleStream) -> Result<Option<logkeeper_contract::Lsn>> {
         // A flush re-reads the lineage chain's ledgers, as today's cut does, so no version an entry written before it

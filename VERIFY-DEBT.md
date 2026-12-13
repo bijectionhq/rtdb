@@ -6294,7 +6294,7 @@ Implementation only under owner items 31 and 33. The following commands and reca
   Keep the existing appender handoff through first Split and writable reopen while moving its installation into the selected factory.
   The ordered write, Exact, flush, park, floor, restore and live-fork commands now share one state on the writer task.
 - S2 is incomplete at the seam.
-  The joint switch still depends on first-Split and reopen activation, legacy seated owner reads and followed held custody, follower cut leases, and the remaining loss-birth, fork-point, maintenance and administration ports.
+  The joint switch still depends on first-Split and reopen activation, legacy seated owner reads and followed held custody, follower cut leases, and the remaining loss-birth, maintenance and administration ports.
   The source census and the original review sites are in the design workspace at `holistic-rtdb/implementation/status/seam-s3-checklist.md`.
 - Verify the S2 post-review commands from the sections above in the owner phase.
   The static hook and targeted source mutants were run without Cargo or proofs.
@@ -6310,3 +6310,6 @@ Implementation only under owner items 31 and 33. The following commands and reca
 - Rust qualification is owed for the existing placed-record and Held suites after relocating retained-position validation to the installed agreement.
 - `cargo test --locked -p rtdb-shard-proof record::position` exercises positioned operation checks.
 - `cargo test --locked -p rtdb-shard held_data_frame` exercises construction and protected opening of Held at its actual position.
+
+- S2 ordered fork point and pin. Qualify the placed Home checkpoint and fork-pin retention cases in `multi::tests::writer::seated`.
+  Verify the matching never-placed root and pin cases still require aligned append authority.

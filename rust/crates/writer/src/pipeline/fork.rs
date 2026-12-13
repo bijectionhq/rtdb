@@ -274,8 +274,7 @@ impl Forks<'_> {
     pub async fn retained_root(&mut self, at: Option<u64>) -> Result<(u64, [u8; 32])> {
         Box::pin(async move {
             if self.database.is_sharded() && at.is_none() {
-                let plane = self.database.plane();
-                let point = plane.fork_point(self.database, ForkFrom::Head).await?;
+                let point = self.database.order_fork_point(ForkFrom::Head).await?;
                 return Ok((point.at.0, point.root));
             }
             let (registered, _) = self.local_retained_root(at.map(rtdb_value::coord::Lsn)).await?;
@@ -313,12 +312,13 @@ impl Forks<'_> {
     pub async fn fork_point(&mut self, time: Timestamp) -> Result<PinnedRoot> {
         Box::pin(async move {
             if self.database.is_sharded() {
-                let plane = self.database.plane();
-                let floor = plane.home_head(self.database).map_or(Timestamp::MIN, |home| home.catalog().fold().read_floor());
+                let seated = self.database.seated_access.capture().ok_or_else(rtdb_log::no_writer)?;
+                let home = seated.reader().applied_head()?;
+                let floor = home.catalog().fold().read_floor();
                 if time < floor {
                     return Err(before_history(floor));
                 }
-                let point = plane.fork_point(self.database, ForkFrom::AsOf(time)).await?;
+                let point = self.database.order_fork_point(ForkFrom::AsOf(time)).await?;
                 return point.pinned(time);
             }
             let (registered, cap) = self.local_fork_point(time).await?;
@@ -371,13 +371,17 @@ impl Forks<'_> {
 
     /// Pins the root at `at` for `child` and appends `Fork`; a repeat for the same child returns its first pin.
     /// A database of more than one shard pins home's root of roots published at `at` through its shard runtime, home's writer being
-    /// the log's one appender (SHARD-v2 R60 S1, P1 §6, [`super::plane::Plane::pin_fork`]): the child's edge on that root of roots
+    /// the log's one appender (SHARD-v2 R60 S1, P1 §6): the child's edge on that root of roots
     /// and home's reference to every owner database come first, so every collection, home's and each owner's, keeps what the
     /// pinned point reaches, every listed owner root included.
     pub async fn fork(&mut self, child: DatabaseId, at: u64) -> Result<(u64, [u8; 32])> {
         Box::pin(async move {
             self.database.refresh().await?;
-            let writer_epoch = self.database.authority()?;
+            let writer_epoch = if self.database.is_sharded() {
+                self.database.retention_authority()?
+            } else {
+                self.database.authority()?
+            };
             if rtdb_unit_store::reclaim_ledger::CollectionRecords::new(self.database.store.as_ref()).is_disposed(child.uuid()).await? {
                 return Err(Anomaly::from_code(crate::errors::FORK_CHILD_DISPOSED, "The fork child has been disposed"));
             }
@@ -399,8 +403,7 @@ impl Forks<'_> {
             let meta = &self.database.state().transactions.head().meta;
             meta.fold_control(&section, meta.head().basis.position())?;
             if self.database.is_sharded() {
-                let plane = self.database.plane();
-                plane.pin_fork(self.database, pinned).await?;
+                self.database.order_fork_pin(pinned).await?;
                 return Ok((through, root));
             }
             rtdb_unit_store::crypt::lineage::open_edge(

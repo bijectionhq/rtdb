@@ -14,7 +14,7 @@ use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
 use tokio::sync::{Notify, mpsc};
 use uuid::Uuid;
 
-use crate::{ComposedChild, Restored, due::DueReporter, erasure::ErasureView, flush::FlushRead, publication::StagingGround, writer::{Origin, SealJob}};
+use crate::{ComposedChild, Restored, ShardedPoint, due::DueReporter, erasure::ErasureView, flush::FlushRead, publication::StagingGround, writer::{Origin, SealJob}};
 
 /// The base seal operations used by an ordered runtime.
 #[async_trait]
@@ -81,6 +81,10 @@ pub trait SeatedOrder: Send + Sync {
     async fn prepare_park(&mut self, stream: &mut dyn LifecycleStream) -> Result<()>;
     async fn raise_floor(&mut self, stream: &mut dyn LifecycleStream, requested: Version) -> Result<FloorRaise>;
     async fn restore(&mut self, stream: &mut dyn LifecycleStream, time: Timestamp, keep_undone: Option<String>) -> Result<Restored>;
+    /// Resolves the fork cut over the owners and checkpoints the resulting Home root.
+    async fn fork_point(&mut self, stream: &mut dyn LifecycleStream, from: ForkFrom) -> Result<ShardedPoint>;
+    /// Records lineage and owner custody before Home appends a fork pin.
+    async fn pin_fork(&mut self, stream: &dyn LifecycleStream, pinned: rtdb_history::lineage::ForkPinned) -> Result<()>;
     async fn compose_fork(&mut self, stream: &mut dyn LifecycleStream, child: Uuid, from: ForkFrom) -> Result<ComposedChild>;
     async fn submit(&mut self, stream: &mut dyn WriteStream, seals: &mpsc::UnboundedSender<SealJob>, request: GuardedWrite, origin: Origin);
     async fn settle_erase(&mut self, stream: &mut dyn WriteStream, receipt: Receipt) -> Result<Receipt>;

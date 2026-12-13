@@ -7482,7 +7482,7 @@ class ShellTests(unittest.TestCase):
         compose = "a birth of a parent whose root places owners composes them, awake through the shard runtime and loaded from the roots its root lists (SHARD-v2 R60 P1 §4, §8)"
         for law, original, replacements in (
             (s1, "        if self.database.is_sharded() && at.is_none() {", ("        if false && at.is_none() {",)),
-            (s1, "plane.fork_point(self.database, ForkFrom::AsOf(time)).await?;", ("plane.fork_point(self.database, ForkFrom::Head).await?;",)),
+            (s1, "self.database.order_fork_point(ForkFrom::AsOf(time)).await?;", ("self.database.order_fork_point(ForkFrom::Head).await?;",)),
             (s1, "                return self.sharded_fork_root(child, from).await;\n", ("",)),
             ("a fork point of a database of shards below home's history floor is refused before any flush (SHARD-v2 R60 S1)",
              "                if time < floor {", ("                if false {",)),
@@ -7513,8 +7513,8 @@ class ShellTests(unittest.TestCase):
             ("a fork point flushes every owner, resolves the cut on the line and publishes home's root of roots with every P* owner at its fork frontier (SHARD-v2 R60 S1, P1 §4)",
              "let home_root = self.fork_roots_at_rest(cut.basis.version()).await?;", ("let home_root = self.publish().await?;",)),
             ("a fork point's root of roots is written on its checkpoint before a child's basis names it (SHARD-v2 R60 S1)",
-             "        let ForkPoint { at, root, cut, root_time, home, .. } = self.sharded_or_refuse()?.fork_point(from, &buffers).await?;\n        let epoch = self.authority()?;\n        self.publish_home_checkpoint(epoch).await?;",
-             ("        let ForkPoint { at, root, cut, root_time, home, .. } = self.sharded_or_refuse()?.fork_point(from, &buffers).await?;",)),
+             "        let ForkPoint { at, root, cut, root_time, home, .. } = Sharded::fork_point(self, from, &stream.buffers()).await?;\n        stream.publish_home_checkpoint(self.home().home_epoch().0).await?;",
+             ("        let ForkPoint { at, root, cut, root_time, home, .. } = Sharded::fork_point(self, from, &stream.buffers()).await?;",)),
             ("a fork at the head cuts at the line's head, the greatest version and time any owner's head holds (SHARD-v2 R60 §1)",
              "        ForkFrom::Head => (head_version, head_time),", ("        ForkFrom::Head => (heads[0].1.cut().basis.version(), heads[0].1.cut().system_time),",)),
             ("a fork's position or time is resolved on the version line over every owner, and one with no time is refused (SHARD-v2 R60 §1)",
@@ -7527,7 +7527,7 @@ class ShellTests(unittest.TestCase):
             ("a cold composition references every owner database the root's trail names (SHARD-v2 R60 P1 §6)",
              "owners: birth_owner_databases(&placement) })", ("owners: Default::default() })",)),
             ("a fork pin of a database of shards is appended by home's writer through the shard runtime, after the checks a pin at N = 1 makes (SHARD-v2 R60 S1)",
-             "                plane.pin_fork(self.database, pinned).await?;\n                return Ok((through, root));",
+             "                self.database.order_fork_pin(pinned).await?;\n                return Ok((through, root));",
              ("                return Ok((through, root));",)),
             ("a pin of a database of shards is protected before any record naming it: the child's edge on the root of roots and home's reference to every owner database (SHARD-v2 R60 S1, P1 §6)",
              "            self.own.reference(None, owner).await?;\n", ("",)),

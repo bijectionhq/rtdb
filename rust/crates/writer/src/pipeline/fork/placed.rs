@@ -27,7 +27,7 @@ pub struct ComposedChild {
 }
 
 /// A fork point of a database of more than one shard (SHARD-v2 R60 S1, P1 §4), which its shard runtime answers
-/// ([`crate::plane::Plane::fork_point`]): every owner flushed to a root at or above the cut and its last adopted `Place`, and home's
+/// on the seated lifecycle: every owner flushed to a root at or above the cut and its last adopted `Place`, and home's
 /// root of roots published listing them, at `at` with top-page digest `root`, its root object written on its checkpoint; `cut`, the
 /// cut on the version line `from` resolved to; `through`, the line's time at that root, the newest time any owner's head holds,
 /// which a cap below it reads under; and `home`, home's head at rest at that root. A birth from it composes every listed root by
@@ -218,8 +218,7 @@ impl Forks<'_> {
     /// [`Forks::fork_root`] of a database of more than one shard (SHARD-v2 R60 S1): the point its shard runtime chose, the edge to
     /// `child` naming it, and home's checkpoint of it.
     pub(super) async fn sharded_fork_root(&mut self, child: Uuid, from: ForkFrom) -> Result<ChildBasis> {
-        let plane = self.database.plane();
-        let point = plane.fork_point(self.database, from).await?;
+        let point = self.database.order_fork_point(from).await?;
         let database = self.database.options.database;
         let registered = self.registered_root(RootLsn(point.at.0), point.root).await?;
         rtdb_unit_store::crypt::lineage::open_edge(self.database.store.as_ref(), database, child, self.database.options.wall.now().as_micros(), Some((point.at.0, point.root))).await?;

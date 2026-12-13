@@ -116,6 +116,17 @@ impl rtdb_writer::runtime::SeatedOrder for Sharded {
         Ok(restored.restored)
     }
 
+    async fn fork_point(&mut self, stream: &mut dyn LifecycleStream, from: ForkFrom) -> Result<ShardedPoint> {
+        let ForkPoint { at, root, cut, root_time, home, .. } = Sharded::fork_point(self, from, &stream.buffers()).await?;
+        stream.publish_home_checkpoint(self.home().home_epoch().0).await?;
+        Ok(ShardedPoint { at, root, cut, through: root_time, home })
+    }
+
+    async fn pin_fork(&mut self, stream: &dyn LifecycleStream, pinned: rtdb_history::lineage::ForkPinned) -> Result<()> {
+        let now = stream.commit_time().await?;
+        Sharded::pin_fork(self, stream.unit_store().as_ref(), now, pinned).await
+    }
+
     async fn compose_fork(
         &mut self, stream: &mut dyn LifecycleStream, child: uuid::Uuid, from: ForkFrom,
     ) -> Result<ComposedChild> {

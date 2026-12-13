@@ -21,11 +21,11 @@
         "rust/crates/writer/src/pipeline/fork.rs"
       ],
       "require": {
-        "a retained root, a fork point and a fork root of a database of shards are home's root of roots with every owner flushed to it, chosen through the shard runtime (SHARD-v2 R60 S1)": "if\\s*self\\.database\\.is_sharded\\(\\)\\s*&&\\s*at\\.is_none\\(\\)\\s*\\{\\s*let\\s*plane\\s*=\\s*self\\.database\\.plane\\(\\);\\s*let\\s*point\\s*=\\s*plane\\.fork_point\\(self\\.database,\\s*ForkFrom::Head\\)\\.await\\?;\\s*return\\s*Ok\\(\\(point\\.at\\.0,\\s*point\\.root\\)\\);[\\s\\S]*?let\\s*point\\s*=\\s*plane\\.fork_point\\(self\\.database,\\s*ForkFrom::AsOf\\(time\\)\\)\\.await\\?;\\s*return\\s*point\\.pinned\\(time\\);[\\s\\S]*?if\\s*self\\.database\\.is_sharded\\(\\)\\s*\\{\\s*return\\s*self\\.sharded_fork_root\\(child,\\s*from\\)\\.await;\\s*\\}",
-        "a fork point of a database of shards below home's history floor is refused before any flush (SHARD-v2 R60 S1)": "let\\s*floor\\s*=\\s*plane\\.home_head\\(self\\.database\\)\\.map_or\\(Timestamp::MIN,\\s*\\|home\\|\\s*home\\.catalog\\(\\)\\.fold\\(\\)\\.read_floor\\(\\)\\);\\s*if\\s*time\\s*<\\s*floor\\s*\\{\\s*return\\s*Err\\(before_history\\(floor\\)\\);\\s*\\}",
+        "a retained root, a fork point and a fork root of a database of shards are home's root of roots with every owner flushed to it, chosen through the shard runtime (SHARD-v2 R60 S1)": "if\\s*self\\.database\\.is_sharded\\(\\)\\s*&&\\s*at\\.is_none\\(\\)\\s*\\{\\s*let\\s*point\\s*=\\s*self\\.database\\.order_fork_point\\(ForkFrom::Head\\)\\.await\\?;\\s*return\\s*Ok\\(\\(point\\.at\\.0,\\s*point\\.root\\)\\);[\\s\\S]*?let\\s*point\\s*=\\s*self\\.database\\.order_fork_point\\(ForkFrom::AsOf\\(time\\)\\)\\.await\\?;\\s*return\\s*point\\.pinned\\(time\\);[\\s\\S]*?if\\s*self\\.database\\.is_sharded\\(\\)\\s*\\{\\s*return\\s*self\\.sharded_fork_root\\(child,\\s*from\\)\\.await;\\s*\\}",
+        "a fork point of a database of shards below home's history floor is refused before any flush (SHARD-v2 R60 S1)": "let\\s*seated\\s*=\\s*self\\.database\\.seated_access\\.capture\\(\\)\\.ok_or_else\\(rtdb_log::no_writer\\)\\?;\\s*let\\s*home\\s*=\\s*seated\\.reader\\(\\)\\.applied_head\\(\\)\\?;\\s*let\\s*floor\\s*=\\s*home\\.catalog\\(\\)\\.fold\\(\\)\\.read_floor\\(\\);\\s*if\\s*time\\s*<\\s*floor\\s*\\{\\s*return\\s*Err\\(before_history\\(floor\\)\\);\\s*\\}",
         "a shared and a filtered birth compose before they read home's root (SHARD-v2 R60 P1 §4)": "pub\\s*async\\s*fn\\s*filtered_birth\\([\\s\\S]*?filter\\.check\\(\\)\\?;\\s*let registered = origin\\.registered\\(self\\.database\\.store\\.as_ref\\(\\)\\)\\.await\\?;\\s*if\\s*let\\s*Some\\(composed\\)\\s*=\\s*self\\.compose_basis\\(child,\\s*origin\\)\\.await\\?\\s*\\{\\s*return\\s*self\\.filtered_composed\\([\\s\\S]*?pub\\s*async\\s*fn\\s*shared_birth\\([\\s\\S]*?if\\s*let\\s*Some\\(composed\\)\\s*=\\s*self\\.compose_basis\\(child,\\s*origin\\)\\.await\\?\\s*\\{\\s*return\\s*self\\.composed_root\\(",
         "a cold fork of a root placing owners resolves its cut exact on the version line over every root it lists (SHARD-v2 R60 P1 §8)": "let \\(cap, exact\\) = if let Some\\(runtime\\) = runtime\\.filter\\(\\|runtime\\| runtime\\.places_owners\\(head\\)\\) \\{\\s*let cut = runtime\\.listed_cut\\(crate::runtime::RetainedForkSource \\{ head, root: registered, buffers: &self\\.database\\.buffers, from \\}\\)\\.await\\?;\\s*\\(Some\\(cut\\.system_time\\), Some\\(\\(cut\\.basis\\.version\\(\\), cut\\.system_time\\)\\)\\)",
-        "a fork pin of a database of shards is appended by home's writer through the shard runtime, after the checks a pin at N = 1 makes (SHARD-v2 R60 S1)": "meta\\.fold_control\\(&section,\\s*meta\\.head\\(\\)\\.basis\\.position\\(\\)\\)\\?;\\s*if\\s*self\\.database\\.is_sharded\\(\\)\\s*\\{\\s*let\\s*plane\\s*=\\s*self\\.database\\.plane\\(\\);\\s*plane\\.pin_fork\\(self\\.database,\\s*pinned\\)\\.await\\?;\\s*return\\s*Ok\\(\\(through,\\s*root\\)\\);"
+        "a fork pin of a database of shards is appended by home's writer through the shard runtime, after the checks a pin at N = 1 makes (SHARD-v2 R60 S1)": "meta\\.fold_control\\(&section,\\s*meta\\.head\\(\\)\\.basis\\.position\\(\\)\\)\\?;\\s*if\\s*self\\.database\\.is_sharded\\(\\)\\s*\\{\\s*self\\.database\\.order_fork_pin\\(pinned\\)\\.await\\?;\\s*return\\s*Ok\\(\\(through,\\s*root\\)\\);"
       },
       "note": "Rebound for R104 RC-K11 G1 (scale limits rev 3 §7.1) on the SHARD-v2 lifecycle."
     },
@@ -34,7 +34,7 @@
         "rust/crates/writer/src/pipeline/fork/placed.rs"
       ],
       "require": {
-        "a fork root of a database of shards opens the child's edge on home's root of roots and names an exact cut on the line (SHARD-v2 R60 S1)": "rtdb_unit_store::crypt::lineage::root_edge\\(self\\.database\\.store\\.as_ref\\(\\),\\s*database,\\s*child,\\s*point\\.at\\.0,\\s*point\\.root\\)\\.await\\?;\\s*let\\s*parent\\s*=\\s*self\\.root_checkpoint\\(registered\\)\\.await\\?;[\\s\\S]*?Ok\\(ChildBasis\\s*\\{\\s*point:\\s*point\\.pinned\\(time\\)\\?,\\s*parent,\\s*exact:\\s*Some\\(\\(version,\\s*time\\)\\),\\s*birth_time\\s*\\}\\)",
+        "a fork root of a database of shards opens the child's edge on home's root of roots and names an exact cut on the line (SHARD-v2 R60 S1)": "let\\s*point\\s*=\\s*self\\.database\\.order_fork_point\\(from\\)\\.await\\?;[\\s\\S]*?rtdb_unit_store::crypt::lineage::root_edge\\(self\\.database\\.store\\.as_ref\\(\\),\\s*database,\\s*child,\\s*point\\.at\\.0,\\s*point\\.root\\)\\.await\\?;\\s*let\\s*parent\\s*=\\s*self\\.root_checkpoint\\(registered\\)\\.await\\?;[\\s\\S]*?Ok\\(ChildBasis\\s*\\{\\s*point:\\s*point\\.pinned\\(time\\)\\?,\\s*parent,\\s*exact:\\s*Some\\(\\(version,\\s*time\\)\\),\\s*birth_time\\s*\\}\\)",
         "a pinned point is capped only below the line's time at home's root of roots (SHARD-v2 R60 S1)": "cap:\\s*\\(time\\s*<\\s*self\\.through\\)\\.then_some\\(time\\)",
         "a birth of a parent whose root places owners composes them, awake through the shard runtime and loaded from the roots its root lists (SHARD-v2 R60 P1 §4, §8)": "if self\\.database\\.is_sharded\\(\\) \\{\\s*return self\\.database\\.order_fork\\(child, origin_from\\(origin\\)\\)\\.await\\.map\\(Some\\);\\s*\\}\\s*let Some\\(runtime\\) = self\\.retained_forks\\(\\)\\? else \\{ return Ok\\(None\\) \\};[\\s\\S]*?if !runtime\\.places_owners\\(head\\) \\{\\s*return Ok\\(None\\);\\s*\\}[\\s\\S]*?runtime\\.compose_listed\\(source, child, self\\.database\\.catalogs\\(\\)\\.fold_meta_limits\\)\\.await\\.map\\(Some\\)",
         "a filtered birth of a database of shards selects over the composed head at the cut (SHARD-v2 R60 P1 §4)": "let\\s*ComposedChild\\s*\\{\\s*at,\\s*root,\\s*cut:\\s*composed_cut,\\s*mut\\s+head,\\s*owners:\\s*_\\s*\\}\\s*=\\s*composed;[\\s\\S]*?check_filtered_cut\\(fork\\.parent,\\s*Some\\(composed_cut\\.basis\\.version\\(\\)\\),\\s*cut\\)\\?;[\\s\\S]*?self\\.filtered_root\\(child,\\s*fork,\\s*&parent,\\s*parent_root,\\s*head,\\s*filter,\\s*cut,\\s*staging\\)\\.await"
@@ -55,10 +55,17 @@
       ],
       "require": {
         "a fork point flushes every owner, resolves the cut on the line and publishes home's root of roots with every P* owner at its fork frontier (SHARD-v2 R60 S1, P1 §4)": "let\\s*\\(_,\\s*heads\\)\\s*=\\s*self\\.flush_owners\\(&owners\\)\\.await\\?;\\s*let cut = match sampled \\{\\s*Some\\(cut\\) => cut,\\s*None => restore::line_cut\\(self\\.database, from, &heads, buffers\\)\\.await\\?,\\s*\\};[\\s\\S]*?let\\s*home_root\\s*=\\s*self\\.fork_roots_at_rest\\(cut\\.basis\\.version\\(\\)\\)\\.await\\?;",
-        "a fork point's root of roots is written on its checkpoint before a child's basis names it (SHARD-v2 R60 S1)": "let\\s*ForkPoint\\s*\\{\\s*at,\\s*root,\\s*cut,\\s*root_time,\\s*home,\\s*\\.\\.\\s*\\}\\s*=\\s*self\\.sharded_or_refuse\\(\\)\\?\\.fork_point\\(from,\\s*&buffers\\)\\.await\\?;\\s*let\\s*epoch\\s*=\\s*self\\.authority\\(\\)\\?;\\s*self\\.publish_home_checkpoint\\(epoch\\)\\.await\\?;",
         "a fork's birth composes at the fork point it chose (SHARD-v2 R60 P1 §4)": "let\\s*point\\s*=\\s*self\\.fork_point\\(from,\\s*buffers\\)\\.await\\?;[\\s\\S]*?let\\s*home_head\\s*=\\s*point\\.home\\.clone\\(\\);"
       },
       "note": "Rebound for R104 RC-K11 G1 (scale limits rev 3 §7.1) on the SHARD-v2 lifecycle."
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded/submission.rs"
+      ],
+      "require": {
+        "a fork point's root of roots is written on its checkpoint before a child's basis names it (SHARD-v2 R60 S1)": "let\\s*ForkPoint\\s*\\{\\s*at,\\s*root,\\s*cut,\\s*root_time,\\s*home,\\s*\\.\\.\\s*\\}\\s*=\\s*Sharded::fork_point\\(self,\\s*from,\\s*&stream\\.buffers\\(\\)\\)\\.await\\?;\\s*stream\\.publish_home_checkpoint\\(self\\.home\\(\\)\\.home_epoch\\(\\)\\.0\\)\\.await\\?;"
+      }
     },
     {
       "paths": [
@@ -79,6 +86,14 @@
         "a cold composition references every owner database the root's trail names (SHARD-v2 R60 P1 §6)": "Ok\\(rtdb_writer::ComposedChild\\s*\\{\\s*at,\\s*root:\\s*digest,\\s*cut,\\s*head,\\s*owners:\\s*birth_owner_databases\\(&placement\\)\\s*\\}\\)"
       },
       "note": "Rebound for R104 RC-K11 G1 (scale limits rev 3 §7.1) on the SHARD-v2 lifecycle."
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded/submission.rs"
+      ],
+      "require": {
+        "a fork point's root of roots is written on its checkpoint before a child's basis names it (SHARD-v2 R60 S1)": "let\\s*ForkPoint\\s*\\{\\s*at,\\s*root,\\s*cut,\\s*root_time,\\s*home,\\s*\\.\\.\\s*\\}\\s*=\\s*Sharded::fork_point\\(self,\\s*from,\\s*&stream\\.buffers\\(\\)\\)\\.await\\?;\\s*stream\\.publish_home_checkpoint\\(self\\.home\\(\\)\\.home_epoch\\(\\)\\.0\\)\\.await\\?;"
+      }
     },
     {
       "paths": [

@@ -14,7 +14,7 @@ use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
 use tokio::sync::{Notify, mpsc};
 use uuid::Uuid;
 
-use crate::{AppendAuthority, ComposedChild, Restored, due::DueReporter, erasure::ErasureView, flush::FlushRead, publication::StagingGround, runtime::{LifecycleStream, WriteStream}, writer::{Origin, SealJob}};
+use crate::{AppendAuthority, ComposedChild, Restored, ShardedPoint, due::DueReporter, erasure::ErasureView, flush::FlushRead, publication::StagingGround, runtime::{LifecycleStream, WriteStream}, writer::{Origin, SealJob}};
 use super::{WriterCore, plane::PlaneState};
 
 pub(super) enum InstalledOrder {
@@ -83,7 +83,20 @@ impl WriterCore {
         transfer.order.as_mut().expect("the ordering state was taken").restore(&mut *transfer.stream, time, keep_undone).await
     }
 
+    pub async fn order_fork_point(&mut self, from: ForkFrom) -> Result<ShardedPoint> {
+        self.retention_authority()?;
+        let mut transfer = self.order().ok_or_else(rtdb_log::no_writer)?;
+        transfer.order.as_mut().expect("the ordering state was taken").fork_point(&mut *transfer.stream, from).await
+    }
+
+    pub async fn order_fork_pin(&mut self, pinned: rtdb_history::lineage::ForkPinned) -> Result<()> {
+        self.retention_authority()?;
+        let mut transfer = self.order().ok_or_else(rtdb_log::no_writer)?;
+        transfer.order.as_mut().expect("the ordering state was taken").pin_fork(&*transfer.stream, pinned).await
+    }
+
     pub async fn order_fork(&mut self, child: Uuid, from: ForkFrom) -> Result<ComposedChild> {
+        self.retention_authority()?;
         let mut transfer = self.order().ok_or_else(rtdb_log::no_writer)?;
         transfer.order.as_mut().expect("the ordering state was taken").compose_fork(&mut *transfer.stream, child, from).await
     }
