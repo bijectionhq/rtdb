@@ -75,10 +75,10 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/seats.rs"
+        "rust/crates/shard-api/src/admin.rs"
       ],
       "require": {
-        "the first Split carries its own capacity to the writer turn": "\\.split_shard_to\\(ShardId\\(split\\.giver\\),\\s+ShardId\\(split\\.receiver\\),\\s+places,\\s+split\\.node\\.clone\\(\\),\\s+shards\\)"
+        "the first Split carries its own capacity to the writer turn": "let capacity = NonZeroU32::new\\(self\\.shards\\)[\\s\\S]*?Ok\\(PreparedSplit \\{[\\s\\S]*?capacity,\\s*\\}\\)[\\s\\S]*?writer\\.split_shard_to\\(self\\.giver, self\\.receiver, self\\.places, self\\.node, self\\.capacity\\)\\.await\\?;"
       }
     },
     {

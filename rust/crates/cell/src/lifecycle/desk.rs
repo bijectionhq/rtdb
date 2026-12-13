@@ -13,7 +13,7 @@
 //!
 //! It NEVER reads or seals a database head.
 
-use super::shard_topology::ShardSplit;
+use super::extension::{ExtensionPayload, LifecycleExtension};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
@@ -85,8 +85,7 @@ pub enum LifecycleVerb {
     SealTerminal,
     DeclareLost,
     EditCensusRegister,
-    SplitShard,
-    MergeShard,
+    Extension { family: &'static str, verb: &'static str },
     /// Any [`LifecycleRead`]: it changes nothing, so it carries no receipt.
     Read,
 }
@@ -256,32 +255,8 @@ pub enum LifecycleRequest {
         db: Db,
         declaration: CensusRegister,
     },
-    /// An operator's split of the database's shards (SHARD-v2 R4).
-    SplitShard {
-        name: DatabaseName,
-        pool: Pool,
-        db: Db,
-        split: ShardSplit,
-    },
-    /// An operator's merge of the shard `shard` back into home.
-    MergeShard {
-        name: DatabaseName,
-        pool: Pool,
-        db: Db,
-        shard: u32,
-    },
-    /// The operator's declared loss of an owner of a database of more than one shard while home survives (SHARD-v2 R60 S4): the
-    /// shard database that holds `shard`'s stream lost its keepers, and `successor` is the shard database it continues in. The
-    /// whole database restores in place to the loss's cut; its receipt is a restore's.
-    DeclareOwnerLost {
-        name: DatabaseName,
-        pool: Pool,
-        db: Db,
-        shard: u32,
-        successor: Db,
-        /// The operator's evidence that the lost keepers' instances are terminated.
-        evidence: LossEvidence,
-    },
+    /// A named order interpreted by the installed lifecycle extension.
+    Extension { name: DatabaseName, pool: Pool, db: Db, order: ExtensionPayload },
 }
 
 impl LifecycleRequest {
@@ -297,9 +272,7 @@ impl LifecycleRequest {
             | Self::SealTerminal { name, .. }
             | Self::DeclareLost { name, .. }
             | Self::EditCensusRegister { name, .. }
-            | Self::SplitShard { name, .. }
-            | Self::MergeShard { name, .. }
-            | Self::DeclareOwnerLost { name, .. } => LifecycleTarget::Name(name),
+            | Self::Extension { name, .. } => LifecycleTarget::Name(name),
             Self::PrepareFork { parent, .. } => LifecycleTarget::Name(parent),
             Self::Fork { child, .. } | Self::DiscardFork { child, .. } => LifecycleTarget::Name(child),
             Self::Attach { name, child, .. } => match name {
@@ -329,15 +302,13 @@ impl LifecycleRequest {
             | Self::SealTerminal { pool, .. }
             | Self::DeclareLost { pool, .. }
             | Self::EditCensusRegister { pool, .. }
-            | Self::SplitShard { pool, .. }
-            | Self::MergeShard { pool, .. }
-            | Self::DeclareOwnerLost { pool, .. } => pool,
+            | Self::Extension { pool, .. } => pool,
             Self::MovePool { from_pool, .. } => from_pool,
         }
     }
 
-    pub const fn verb(&self) -> LifecycleVerb {
-        match self {
+    const fn base_verb(&self) -> Option<LifecycleVerb> {
+        Some(match self {
             Self::Create { .. } => LifecycleVerb::Create,
             Self::Fork { .. } | Self::PrepareFork { .. } => LifecycleVerb::Fork,
             Self::Attach { .. } => LifecycleVerb::Attach,
@@ -350,20 +321,18 @@ impl LifecycleRequest {
             Self::EditHistoryWindow { .. } => LifecycleVerb::EditHistoryWindow,
             Self::ClearQuarantine { .. } => LifecycleVerb::ClearQuarantine,
             Self::SealTerminal { .. } => LifecycleVerb::SealTerminal,
-            // An owner's loss is the operator's declared loss of the same database (SHARD-v2 R60 S4): one verb, a shard target.
-            Self::DeclareLost { .. } | Self::DeclareOwnerLost { .. } => LifecycleVerb::DeclareLost,
+            Self::DeclareLost { .. } => LifecycleVerb::DeclareLost,
             Self::EditCensusRegister { .. } => LifecycleVerb::EditCensusRegister,
-            Self::SplitShard { .. } => LifecycleVerb::SplitShard,
-            Self::MergeShard { .. } => LifecycleVerb::MergeShard,
-        }
+            Self::Extension { .. } => return None,
+        })
     }
 
     /// The database whose state the request would re-create from an earlier cut: a fork's parent,
     /// a restore's subject, or the database a declared loss would be succeeded from.
-    pub fn rebuilds(&self) -> Option<Db> {
+    fn base_rebuilds(&self) -> Option<Db> {
         match self {
             Self::Fork { parent_db, .. } | Self::PrepareFork { parent_db, .. } => Some(*parent_db),
-            Self::Restore { db, .. } | Self::DeclareLost { db, .. } | Self::DeclareOwnerLost { db, .. } => Some(*db),
+            Self::Restore { db, .. } | Self::DeclareLost { db, .. } => Some(*db),
             _ => None,
         }
     }
@@ -379,7 +348,7 @@ impl LifecycleRequest {
     }
 
     /// Deterministic SHA-256 fingerprint of the typed request for receipt idempotence.
-    pub fn fingerprint(&self) -> Result<[u8; 32]> {
+    fn fingerprint(&self) -> Result<[u8; 32]> {
         fn json<T: serde::Serialize>(h: &mut Sha256, value: &T) -> Result<()> {
             let bytes = serde_json::to_vec(value)
                 .map_err(|error| Anomaly::from_code(crate::errors::REQUEST_FINGERPRINT, error.to_string()))?;
@@ -406,13 +375,11 @@ impl LifecycleRequest {
             Self::SealTerminal { .. } => 11,
             Self::DeclareLost { .. } => 12,
             Self::EditCensusRegister { .. } => 13,
-            Self::SplitShard { .. } => 18,
-            Self::MergeShard { .. } => 19,
             Self::PrepareFork { .. } => 16,
             Self::Attach { .. } => 17,
-            Self::DeclareOwnerLost { .. } => 21,
-            // 20 is retired: it named the operator's switch-over to the scoped erase, which SHARD-v2 §5.1 deleted (R56), and
-            // no request reuses it.
+            // Retired placed orders: 18 (split), 19 (merge), 21 (owner loss).
+            // 20 was retired with the operator switch to scoped erasure.
+            Self::Extension { .. } => 22,
         };
         h.update([tag]);
         if let LifecycleTarget::Name(name) = self.target() {
@@ -515,30 +482,13 @@ impl LifecycleRequest {
                 h.update(db.0.as_bytes());
                 json(&mut h, declaration)?;
             }
-            Self::SplitShard { db, split, .. } => {
+            Self::Extension { db, order, .. } => {
                 h.update(db.0.as_bytes());
-                json(&mut h, split)?;
-            }
-            Self::MergeShard { db, shard, .. } => {
-                h.update(db.0.as_bytes());
-                h.update(shard.to_be_bytes());
-            }
-            Self::DeclareOwnerLost { db, shard, successor, evidence, .. } => {
-                h.update(db.0.as_bytes());
-                h.update(shard.to_be_bytes());
-                h.update(successor.0.as_bytes());
-                h.update((evidence.keepers.len() as u64).to_be_bytes());
-                for keeper in &evidence.keepers {
-                    h.update(keeper.to_be_bytes());
+                let (family, payload) = order.parts();
+                for bytes in [family.as_bytes(), payload] {
+                    h.update((bytes.len() as u64).to_be_bytes());
+                    h.update(bytes);
                 }
-                h.update((evidence.terminated.len() as u64).to_be_bytes());
-                for instance in &evidence.terminated {
-                    h.update((instance.len() as u64).to_be_bytes());
-                    h.update(instance.as_bytes());
-                }
-                h.update((evidence.statement.len() as u64).to_be_bytes());
-                h.update(evidence.statement.as_bytes());
-                h.update([u8::from(evidence.confirmed)]);
             }
             Self::PrepareFork { parent_db, child, cut, evidence, filter, feed_key, history_window, expires_at, .. } => {
                 h.update(parent_db.0.as_bytes());
@@ -652,13 +602,7 @@ pub enum LifecycleAct {
         custody_edep: Option<u64>,
         name: DatabaseName, db: Db, successor: (DatabaseName, Db), window: Duration, evidence: LossEvidence },
     EditCensusRegister { name: DatabaseName, db: Db, declaration: CensusRegister },
-    /// Splits the database's shards on the node that writes it (SHARD-v2 R4): the `Place` that gives the receiver its ranges
-    /// seats its writer in the same record.
-    SplitShard { name: DatabaseName, db: Db, split: ShardSplit },
-    /// Merges the shard `shard` back into home.
-    MergeShard { name: DatabaseName, db: Db, shard: u32 },
-    /// An owner declared lost while home survives (SHARD-v2 R60 S4), on home's writer: the whole database restores in place.
-    DeclareOwnerLost { name: DatabaseName, db: Db, shard: u32, successor: Db, evidence: LossEvidence },
+    Extension { name: DatabaseName, db: Db, order: ExtensionPayload },
 }
 
 impl LifecycleAct {
@@ -680,8 +624,7 @@ impl LifecycleAct {
             | Self::MovePool { db, .. } | Self::Adopt { db, .. } | Self::MarkMoved { db, .. }
             | Self::EditHistoryWindow { db, .. } | Self::ClearQuarantine { db, .. } | Self::SealTerminal { db, .. }
             | Self::DeclareLost { db, .. } | Self::EditCensusRegister { db, .. }
-            | Self::SplitShard { db, .. } | Self::MergeShard { db, .. }
-            | Self::DeclareOwnerLost { db, .. } => Some(*db),
+            | Self::Extension { db, .. } => Some(*db),
             Self::PrepareFork { child, .. } | Self::DiscardFork { child, .. } => Some(*child),
             Self::RetirePool { .. } => None,
         }
@@ -805,6 +748,7 @@ pub struct LifecycleDesk {
     /// `domainStorage.legalErasureBound` as configured where this desk admits drops; the one bound every drop it
     /// admits is stamped with ([`DropRecord::stamp`]).
     legal_erasure_bound: Duration,
+    extension: Option<&'static dyn LifecycleExtension>,
 }
 
 impl LifecycleDesk {
@@ -834,7 +778,12 @@ impl LifecycleDesk {
         dispatcher: Arc<dyn ActDispatcher>,
         legal_erasure_bound: Duration,
     ) -> Self {
-        Self { cell, records, policy, max_future_skew_millis, authorizer, dispatcher, legal_erasure_bound }
+        Self { cell, records, policy, max_future_skew_millis, authorizer, dispatcher, legal_erasure_bound, extension: None }
+    }
+
+    pub fn with_extension(mut self, extension: Option<&'static dyn LifecycleExtension>) -> Self {
+        self.extension = extension;
+        self
     }
 
     /// The record of a drop this desk admits now, its deadline `fork_time_lo_micros` plus the configured legal erasure

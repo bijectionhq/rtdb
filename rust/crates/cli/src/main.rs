@@ -113,7 +113,7 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             let request = (extension.decode)(arguments.flags()).map_err(usage)?;
             let reply = operator_dialer(&arguments, &effects).await?
                 .request_admin(arguments.required("control")?, request).await?;
-            print(&reply)
+            print(&(extension.render)(reply)?)
         }
     }
 }

@@ -335,6 +335,14 @@ impl Cell {
         Ok(control)
     }
 
+    #[cfg(feature = "shard")]
+    pub async fn admin(&self, request: rtdb_cell::admin::Request) -> Result<rtdb_cell::admin::Reply> {
+        let control = self.control.get().expect("a node starts Control");
+        let peer = control.process.lifecycle().serving().await?.peer.expect("Control serves peer requests");
+        let addr = peer::advertised(&peer, None)?;
+        control.operator.request_admin(&addr, request).await
+    }
+
     /// Move the named database through the Control lifecycle desk and read
     /// the landed route at the generation returned to the operator.
     pub async fn move_to(&self, db: Db, name: &str, to: &Node) -> Result<rtdb_cell::records::RouteRecord> {
@@ -437,8 +445,10 @@ impl Cell {
         let pgwire = server.primary_pgwire().and_then(|listener| listener.address().as_tcp())
             .ok_or_else(|| Anomaly::from_code(PGWIRE, "The node has no TCP pgwire listener"))?;
         let (_standing, standing) = watch::channel(Standing::Serving { not_after: identity.not_after() });
+        let installation = rtdb_host::database_runtime::install();
         let agent = Agent::new(AgentParts {
-            due_extension: rtdb_host::database_runtime::install().due_handler(),
+            lifecycle_extension: installation.lifecycle_extension(),
+            due_extension: installation.due_handler(),
             network,
             monotonic: Arc::clone(effects.monotonic()),
             wall: Arc::clone(effects.wall()),
@@ -1029,6 +1039,28 @@ impl Node {
     }
 
     /// The passive lifecycle executor on this node.
+    #[cfg(feature = "shard")]
+    pub async fn placed_lifecycle_act(&self, db: Db, order: &impl serde::Serialize) -> Result<serde_json::Value> {
+        use rtdb_cell::lifecycle::{desk::LifecycleAct, extension::ExtensionPayload};
+        let act = LifecycleAct::Extension {
+            name: DatabaseName::parse("orders")?,
+            db,
+            order: ExtensionPayload::new("rtdb.shard/lifecycle/v1", serde_json::to_vec(order).unwrap()),
+        };
+        let LifecycleOutcome::Extension(payload) = self.acts().act(act).await? else {
+            panic!("expected an extension receipt")
+        };
+        let (family, bytes) = payload.parts();
+        assert_eq!(family, "rtdb.shard/lifecycle/v1");
+        Ok(serde_json::from_slice(bytes).unwrap())
+    }
+
+    #[cfg(feature = "shard")]
+    pub async fn split_shards(&self, db: Db, split: rtdb_shard_api::admin::ShardSplit) -> Result<serde_json::Value> {
+        let order = serde_json::json!({ "split": { "split": split } });
+        self.placed_lifecycle_act(db, &order).await
+    }
+
     pub fn acts(&self) -> &Arc<LifecycleActs> { self.agent.acts() }
 
     /// The writer-bound head authority on this node.

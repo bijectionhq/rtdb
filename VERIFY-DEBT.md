@@ -5530,3 +5530,9 @@ Each row names a commit whose `Verify:` trailer cites removed crates or tests; t
 ## Frame-header F3 post-review (f3-fix)
 
 - Unrun: `cargo test --locked -p rtdb-shard-proof frame::tests`, `cargo test --locked -p rtdb-shard a_wake_before_the_first_place_uses_the_durable_prepare_width`, `cargo test --locked -p rtdb-log an_uninstalled_opaque_frame_refuses_only_after_the_seal_and_never_opens_or_punctures`, `python3 -B verification/rtdb/shell_gate.py --selftest`, `dev/lint-vocabulary.sh`, and `python3 -B tools/crate-graph/persisted.py` with native Cargo metadata.
+- Revision R B2, admin and lifecycle extension (unverified).
+  Run `cargo test --locked -p rtdb-cell --lib extension_envelopes_preserve_opaque_bytes_and_refuse_retired_operations`, `cargo test --locked -p rtdb-cell --lib an_extension_is_authorized_and_canonicalized_before_receipt_lookup`, and `cargo test --locked -p rtdb-cell --lib a_declared_loss_fingerprint_binds_its_operator_evidence`.
+  Run `cargo test --locked -p rtdb-host --features shard --lib database_runtime::placed::operator::tests`, `cargo test --locked -p rtdb-host --features shard --test shard_remote_owner_loss`, and `cargo test --locked -p rtdb-cli --features shard topology_options_follow_the_installed_command`.
+  Run `cargo test --locked -p rtdb-host --features shard --test shard_birth_deadlines` and `cargo test --locked -p rtdb-host --features shard --test cell a_custody_duty_fires_at_the_receiver_after_source_erase_and_closure`.
+  Exercise the first Split after H1 in the hosted test, including reselecting the placed runtime from the authenticated catalog after Prepare.
+  Run `dev/lint-vocabulary.sh` and the shell mutation self-test on the rebound laws during the final verification pass.

@@ -24,6 +24,7 @@ use uuid::Uuid;
 
 use crate::admin::{Reply, Request};
 use crate::decide::{LossEvidence, check_window};
+use crate::lifecycle::extension::{ExtensionPayload, LifecycleExtension, unsupported};
 use crate::lifecycle::desk::{
     ActDispatcher, AllowAuthorized, CallerScope, DropScope, GenesisDatabase, LifecycleAct, LifecycleDesk,
     LifecycleRead, LifecycleReadAnswer, LifecycleReadRequest, LifecycleRequest, PoolRetirement,
@@ -268,8 +269,8 @@ fn unexpected_control_answer(answer: &Answer) -> Anomaly {
 
 /// Operator verbs supplied at process assembly.
 #[async_trait::async_trait]
-pub trait AdminExtension: Send + Sync {
-    async fn execute(&self, control: &ControlPlane, request: Request) -> Result<Reply>;
+pub trait AdminExtension: LifecycleExtension {
+    async fn execute(&self, control: &ControlPlane, request: ExtensionPayload) -> Result<Reply>;
 }
 
 /// Control process hosting [`LifecycleDesk`] and routing admin acts to pool nodes.
@@ -427,7 +428,7 @@ impl ControlPlane {
             Arc::new(AllowAuthorized),
             dispatcher,
             legal_erasure_bound,
-        );
+        ).with_extension(admin_extension.map(|extension| extension as &'static dyn LifecycleExtension));
         (Arc::new(Self {
             admin_extension,
             grant_roots,
@@ -773,33 +774,12 @@ impl ControlPlane {
                     other => Err(unexpected_outcome(&other)),
                 }
             }
-            Request::DeclareLoss { name, keepers, terminated, statement, confirmed, shard, custody_edep } => {
+            Request::DeclareLoss { name, keepers, terminated, statement, confirmed, custody_edep } => {
                 let db_name = DatabaseName::parse(&name)?;
                 let pool = self.edge.route(&name).await?;
                 let Some(db) = self.bound(&pool, &name).await? else { return Ok(Reply::Gone) };
-                let keepers = keepers
-                    .iter()
-                    .map(|hex| {
-                        u128::from_str_radix(hex, 16).map_err(|_| {
-                            Anomaly::from_code(crate::errors::LOSS_EVIDENCE, format!("Malformed keeper id {hex}"))
-                        })
-                    })
-                    .collect::<Result<Vec<_>>>()?;
-                let evidence = LossEvidence { keepers, terminated, statement, confirmed };
+                let evidence = LossEvidence::from_operator(keepers, terminated, statement, confirmed)?;
                 let (now, key) = self.fresh_receipt_key();
-                // SHARD-v2 R60 S4: an owner of a database of shards, lost while home survives, restores the database in place.
-                if let Some(shard) = shard {
-                    if custody_edep.is_some() {
-                        return Err(Anomaly::from_code(crate::errors::LOSS_EVIDENCE, "A database-loss stamp requires a database successor"));
-                    }
-                    let request = LifecycleRequest::DeclareOwnerLost {
-                        name: db_name, pool, db, shard, successor: Db(Uuid::new_v4()), evidence,
-                    };
-                    return match self.desk.admit(&caller, &key, now, request).await? {
-                        LifecycleOutcome::Restored { receipt: Some(receipt), kept, .. } => Ok(Reply::Restored { name, receipt: *receipt, kept }),
-                        other => Err(unexpected_outcome(&other)),
-                    };
-                }
                 match self
                     .desk
                     .admit(
@@ -953,11 +933,8 @@ impl ControlPlane {
                     other => Err(unexpected_outcome(&other)),
                 }
             }
-            request @ (Request::Split { .. } | Request::Merge { .. }) => {
-                let extension = self.admin_extension.ok_or_else(|| Anomaly::from_code(
-                    rtdb_writer::errors::SHARD_UNSUPPORTED, "This installation does not serve topology commands",
-                ))?;
-                extension.execute(self, request).await
+            Request::Extension(payload) => {
+                self.admin_extension.ok_or_else(unsupported)?.execute(self, payload).await
             }
             Request::PoolSigner { name, pool } => {
                 let pool = peer::data_pool(pool.as_str())?;
@@ -987,38 +964,18 @@ impl ControlPlane {
         }
     }
 
-    /// Runs the admitted topology verbs for the installed operator extension.
-    pub async fn handle_topology(&self, request: Request) -> Result<Reply> {
-        let caller = self.admin_caller();
-        match request {
-            Request::Split { name, giver, receiver, ranges, node, shards } => {
-                let db_name = DatabaseName::parse(&name)?;
-                let pool = self.edge.route(&name).await?;
-                let Some(db) = self.bound(&pool, &name).await? else { return Ok(Reply::Gone) };
-                let split = crate::lifecycle::shard_topology::ShardSplit {
-                    giver,
-                    receiver,
-                    places: ranges,
-                    node,
-                    shards: shards.unwrap_or_else(|| receiver.saturating_add(1)),
-                };
-                let (now, key) = self.fresh_receipt_key();
-                match self.desk.admit(&caller, &key, now, LifecycleRequest::SplitShard { name: db_name, pool, db, split }).await? {
-                    LifecycleOutcome::ShardSplit { receiver, place, epoch, .. } => Ok(Reply::Split { name, receiver, place, epoch }),
-                    other => Err(unexpected_outcome(&other)),
-                }
-            }
-            Request::Merge { name, shard } => {
-                let db_name = DatabaseName::parse(&name)?;
-                let pool = self.edge.route(&name).await?;
-                let Some(db) = self.bound(&pool, &name).await? else { return Ok(Reply::Gone) };
-                let (now, key) = self.fresh_receipt_key();
-                match self.desk.admit(&caller, &key, now, LifecycleRequest::MergeShard { name: db_name, pool, db, shard }).await? {
-                    LifecycleOutcome::ShardMerged { shard, place, .. } => Ok(Reply::Merged { name, shard, place }),
-                    other => Err(unexpected_outcome(&other)),
-                }
-            }
-            _ => Err(Anomaly::from_code(crate::errors::SHARD_TOPOLOGY, "Expected a topology command")),
+    /// Resolves an operator's named order and submits it through the ordinary receipt desk.
+    pub async fn admit_operator_extension(
+        &self, name: &str, order: impl FnOnce() -> Result<ExtensionPayload> + Send,
+    ) -> Result<Option<ExtensionPayload>> {
+        let db_name = DatabaseName::parse(name)?;
+        let pool = self.edge.route(name).await?;
+        let Some(db) = self.bound(&pool, name).await? else { return Ok(None) };
+        let request = LifecycleRequest::Extension { name: db_name, pool, db, order: order()? };
+        let (now, key) = self.fresh_receipt_key();
+        match self.desk.admit(&self.admin_caller(), &key, now, request).await? {
+            LifecycleOutcome::Extension(payload) => Ok(Some(payload)),
+            other => Err(unexpected_outcome(&other)),
         }
     }
 

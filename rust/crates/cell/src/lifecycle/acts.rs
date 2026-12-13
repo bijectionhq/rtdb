@@ -10,7 +10,7 @@
 //! 4. Exact report (ALWAYS before returning the outcome so it precedes the request's receipt)
 //! 5. Hygiene steps (propagating all read errors; I05-07, I05-08).
 
-use super::shard_topology::ShardSplit;
+use super::{extension::LifecycleExtension, seats::Seats};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -243,18 +243,6 @@ pub trait HeadAuthority: Send + Sync {
     async fn append_history_window(&self, db: Db, window: Duration) -> Result<u64>;
     /// Edits the census register on the writer this node holds of `db`.
     async fn edit_census_register(&self, db: Db, declaration: CensusRegister) -> Result<()>;
-    /// Splits `db`'s shards on the writer this node holds (SHARD-v2 R4): starts the shard runtime if it is not running,
-    /// then appends the `Place` that gives the receiver its ranges and seats its writer. Answers the `Place`'s version
-    /// and the receiver's epoch; asked again after it ran, it answers the same.
-    async fn split_shards(&self, db: Db, split: &ShardSplit) -> Result<(u64, u64)>;
-    /// Merges the shard `shard` of `db` back into home on the writer this node holds, answering the version of the `Place`
-    /// that gave its places back; asked again after it ran, it answers the same.
-    async fn merge_shard(&self, db: Db, shard: u32) -> Result<u64>;
-    /// Declares the owner `shard` of `db` lost while home survives on the writer this node holds (SHARD-v2 R60 §2, S4), its stream
-    /// continuing in `successor`, answering the writer's epoch and what the restore in place did.
-    async fn declare_owner_lost(
-        &self, db: Db, shard: u32, successor: Db, evidence: &crate::decide::LossEvidence,
-    ) -> Result<(u64, rtdb_shard::RestoredShards)>;
     /// Rewinds `db`, served here as a database of shards, in place to `version` of home's line on the writer this node holds
     /// (SHARD-v2 R60 §4), answering the writer's epoch, which a restore in place keeps, and what the rewind did; `None` where the
     /// writer this node holds runs one shard, whose rewind is the cold restore of its log.
@@ -332,6 +320,7 @@ pub struct LifecycleActs {
     records: ControlRecords,
     due_reporter: Arc<dyn DueReporter>,
     heads: Arc<dyn HeadAuthority>,
+    extension: Option<(&'static dyn LifecycleExtension, Arc<Seats>)>,
     /// `domainStorage.legalErasureBound` as configured on this node; stamps the drops this node ends itself.
     legal_erasure_bound: Duration,
 }
@@ -346,7 +335,12 @@ impl LifecycleActs {
         heads: Arc<dyn HeadAuthority>,
         legal_erasure_bound: Duration,
     ) -> Self {
-        Self { cell, pool, residency, records, due_reporter, heads, legal_erasure_bound }
+        Self { cell, pool, residency, records, due_reporter, heads, legal_erasure_bound, extension: None }
+    }
+
+    pub(crate) fn with_extension(mut self, extension: Option<&'static dyn LifecycleExtension>, seats: &Arc<Seats>) -> Self {
+        self.extension = extension.map(|extension| (extension, Arc::clone(seats)));
+        self
     }
 
     pub fn residency(&self) -> &Arc<Residency> { &self.residency }
@@ -799,23 +793,6 @@ mod tests {
         async fn edit_census_register(&self, _db: Db, _declaration: CensusRegister) -> Result<()> {
             self.events.lock().push("census".into());
             Ok(())
-        }
-
-        async fn split_shards(&self, _db: Db, split: &ShardSplit) -> Result<(u64, u64)> {
-            self.events.lock().push(format!("split:{}", split.receiver));
-            Ok((7, 1))
-        }
-
-        async fn merge_shard(&self, _db: Db, shard: u32) -> Result<u64> {
-            self.events.lock().push(format!("merge:{shard}"));
-            Ok(12)
-        }
-
-        async fn declare_owner_lost(
-            &self, _db: Db, shard: u32, _successor: Db, _evidence: &crate::decide::LossEvidence,
-        ) -> Result<(u64, rtdb_shard::RestoredShards)> {
-            self.events.lock().push(format!("owner-lost:{shard}"));
-            Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "This test's writer runs one shard"))
         }
 
         async fn restore_shards(&self, _db: Db, _version: Version, _retry_digest: [u8; 32], _custody_edep: Option<u64>) -> Result<Option<(u64, rtdb_shard::RestoredShards)>> {

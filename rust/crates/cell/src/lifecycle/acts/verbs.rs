@@ -108,11 +108,7 @@ impl LifecycleActs {
             LifecycleAct::MarkMoved { name, db, to_pool } => self.mark_moved(db, name.as_ref(), to_pool).await,
             LifecycleAct::EditHistoryWindow { db, window, .. } => self.edit_history_window(db, window).await,
             LifecycleAct::EditCensusRegister { db, declaration, .. } => self.edit_census_register(db, declaration).await,
-            LifecycleAct::SplitShard { db, split, .. } => self.split_shards(db, split).await,
-            LifecycleAct::MergeShard { db, shard, .. } => self.merge_shard(db, shard).await,
-            LifecycleAct::DeclareOwnerLost { db, shard, successor, evidence, .. } => {
-                self.declare_owner_lost(db, shard, successor, evidence).await
-            }
+            LifecycleAct::Extension { db, order, .. } => self.execute_extension(db, &order).await,
             LifecycleAct::ClearQuarantine { db, seal, .. } => self.clear_quarantine(db, &seal).await,
             LifecycleAct::SealTerminal { db, evidence, .. } => self.seal_terminal(db, evidence).await,
             LifecycleAct::DeclareLost { name, db, successor, window, evidence, custody_edep } => {

@@ -177,15 +177,31 @@ mod tests {
             assert!(split.is_err());
             return;
         };
-        let rtdb_cell::admin::Request::Split { ranges, .. } = (command.decode)(split.unwrap().flags()).unwrap() else {
-            panic!("expected a split request");
+        let rtdb_cell::admin::Request::Extension(payload) = (command.decode)(split.unwrap().flags()).unwrap() else {
+            panic!("expected an extension request");
         };
-        assert_eq!(ranges, vec![
-            rtdb_cell::admin::PrefixRange { start: 0x4000_0000, end: Some(0x8000_0000) },
-            rtdb_cell::admin::PrefixRange { start: 0xc000_0000, end: None },
-        ]);
+        let (family, bytes) = payload.parts();
+        assert_eq!(family, "rtdb.shard/lifecycle/v1");
+        let order: serde_json::Value = serde_json::from_slice(bytes).unwrap();
+        assert_eq!(order["verb"], "split");
+        assert_eq!(order["ranges"], serde_json::json!([
+            {"start": 0x4000_0000, "end": 0x8000_0000_u32},
+            {"start": 0xc000_0000_i64}
+        ]));
         assert!((command.decode)(parsed("split", &["--name", "orders", "--receiver", "1", "--ranges", "5"]).unwrap().flags()).is_err());
         assert!(parsed("merge", &["--shard", "1", "--giver", "0"]).is_err());
+        let command = runtime.operator_commands().iter().find(|command| command.name == "declare-owner-loss").unwrap();
+        let mut flags = parsed(command.name, &[
+            "--name", "orders", "--shard", "1", "--keepers", "1,2", "--terminated", "i-1,i-2", "--statement", "terminated",
+        ]).unwrap().flags;
+        assert!((command.decode)(&flags).is_err());
+        flags.insert("confirmed".into(), Some("true".into()));
+        let rtdb_cell::admin::Request::Extension(payload) = (command.decode)(&flags).unwrap() else {
+            panic!("expected an extension request");
+        };
+        let order: serde_json::Value = serde_json::from_slice(payload.parts().1).unwrap();
+        assert_eq!(order["verb"], "declare_owner_lost");
+        assert_eq!(order["confirmed"], true);
     }
 
     #[test]

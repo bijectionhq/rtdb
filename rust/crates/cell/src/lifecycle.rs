@@ -11,12 +11,12 @@ use super::PoolLogs;
 
 pub mod acts;
 pub mod desk;
+pub mod extension;
 pub mod node_heads;
 pub mod pool_heads;
 pub mod receipt_step;
 pub mod restore_points;
 pub mod seats;
-pub mod shard_topology;
 
 pub(crate) use seats::{keep_parked_fence, keep_parked_seal, sealed_at_park};
 

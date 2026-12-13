@@ -5,7 +5,7 @@ use rtdb_store::register::{Db, Pool};
 use serde::{Deserialize, Serialize};
 
 use crate::lifecycle::restore_points::RestorePoints;
-pub use crate::lifecycle::shard_topology::PrefixRange;
+use crate::lifecycle::extension::ExtensionPayload;
 
 /// An operator's admin request.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -47,18 +47,12 @@ pub enum Request {
     /// Declare `name`'s awake database lost (two of its segment's three keepers gone). Operator only: `keepers` names
     /// at least two lost members of the segment (keeper ids in hex), `terminated` their instances, `statement` how the
     /// termination was established, and `confirmed` says they are terminated, not merely unreachable.
-    ///
-    /// With `shard`, the owner `shard` of `name`'s database of more than one shard is declared lost while home survives (SHARD-v2
-    /// R60 S4): the keepers named are the lost shard database's, the whole database restores in place to the loss's cut, and the
-    /// answer is `Restored`, whose receipt names the cut, the undone interval and the cause.
     DeclareLoss {
         name: String,
         keepers: Vec<String>,
         terminated: Vec<String>,
         statement: String,
         confirmed: bool,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        shard: Option<u32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         custody_edep: Option<u64>,
     },
@@ -79,26 +73,9 @@ pub enum Request {
     /// The pool-signer entry of `pool`'s current grant root set, which verifies the pool's signed births, restore
     /// markers and purge receipts. `name` is the database the operator binds under it; the answer echoes it.
     PoolSigner { name: String, pool: Pool },
-    /// Give `ranges`, whole four-byte prefixes `giver` owns (home, shard 0, by default), to the new shard `receiver`
-    /// (SHARD-v2 R4). `node` is the node that holds the receiver's writer seat, recorded by the same `Place`; without it
-    /// the receiver runs on the node that writes the database. `shards` is the number of shards the database runs, home
-    /// included, if this split starts its shard runtime; it defaults to `receiver + 1`. Operator only.
-    Split {
-        name: String,
-        #[serde(default, skip_serializing_if = "is_home")]
-        giver: u32,
-        receiver: u32,
-        ranges: Vec<PrefixRange>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        node: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        shards: Option<u32>,
-    },
-    /// Give every place of the shard `shard` back to home and end it. Operator only.
-    Merge { name: String, shard: u32 },
+    /// A critical operation interpreted by the installed operator extension.
+    Extension(ExtensionPayload),
 }
-
-fn is_home(shard: &u32) -> bool { *shard == 0 }
 
 /// The answer to an admin request.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -130,10 +107,7 @@ pub enum Reply {
     },
     /// The pool-signer entry of a pool's current grant root set, for the database `name`.
     PoolSigner { name: String, pool_signer: PublishedPoolSigner },
-    /// The split landed: the `Place` at `place` gave the shard `receiver` its ranges under `epoch`.
-    Split { name: String, receiver: u32, place: u64, epoch: u64 },
-    /// The merge landed: the `Place` at `place` gave the shard's places back to home.
-    Merged { name: String, shard: u32, place: u64 },
+    Extension(ExtensionPayload),
 }
 
 /// The pool-signer entry of a pool's published grant root set: its cell, pool, activation version and key
@@ -175,10 +149,11 @@ mod tests {
     fn admin_requests_read_as_operators_write_them() {
         let request: Request = serde_json::from_str(r#"{"operation":"restore","name":"orders","as_of_micros":5,"keep_undone":"orders-undone"}"#).unwrap();
         assert_eq!(request, Request::Restore { name: "orders".into(), as_of_micros: 5, keep_undone: Some("orders-undone".into()) });
-        let request: Request = serde_json::from_str(r#"{"operation":"declare_loss","name":"orders","keepers":["1","2"],"terminated":["i-1"],"statement":"console","confirmed":true}"#).unwrap();
-        assert!(matches!(request, Request::DeclareLoss { confirmed: true, shard: None, .. }));
-        let request: Request = serde_json::from_str(r#"{"operation":"declare_loss","name":"orders","keepers":["1","2"],"terminated":["i-1"],"statement":"console","confirmed":true,"shard":2}"#).unwrap();
-        assert!(matches!(request, Request::DeclareLoss { shard: Some(2), .. }), "SHARD-v2 R60 S4: an owner of a database of shards");
+        let wire = r#"{"operation":"declare_loss","name":"orders","keepers":["1","2"],"terminated":["i-1"],"statement":"console","confirmed":true}"#;
+        let request: Request = serde_json::from_str(wire).unwrap();
+        assert!(matches!(request, Request::DeclareLoss { confirmed: true, .. }));
+        assert_eq!(serde_json::to_string(&request).unwrap(), wire);
+        assert!(serde_json::from_str::<Request>(r#"{"operation":"declare_loss","name":"orders","keepers":["1","2"],"terminated":["i-1"],"statement":"console","confirmed":true,"shard":2}"#).is_err());
         assert!(serde_json::from_str::<Request>(r#"{"operation":"create","name":"x"}"#).is_err(), "a create names its pool");
         let request: Request = serde_json::from_str(r#"{"operation":"set_history_window","name":"orders","window_secs":86400}"#).unwrap();
         assert_eq!(request, Request::SetHistoryWindow { name: "orders".into(), window_secs: 86_400 });
@@ -194,17 +169,21 @@ mod tests {
     }
 
     #[test]
-    fn split_and_merge_read_as_operators_write_them() {
-        let request: Request = serde_json::from_str(
-            r#"{"operation":"split","name":"orders","receiver":1,"ranges":[{"start":1073741824,"end":2147483648}],"node":"node-b"}"#).unwrap();
-        assert_eq!(request, Request::Split {
-            name: "orders".into(), giver: 0, receiver: 1, ranges: vec![PrefixRange { start: 0x4000_0000, end: Some(0x8000_0000) }],
-            node: Some("node-b".into()), shards: None,
-        });
-        let request: Request = serde_json::from_str(r#"{"operation":"merge","name":"orders","shard":1}"#).unwrap();
-        assert_eq!(request, Request::Merge { name: "orders".into(), shard: 1 });
-        assert!(serde_json::from_str::<Request>(r#"{"operation":"split","name":"o","receiver":1,"ranges":[],"bytes":1}"#).is_err());
-        assert!(serde_json::from_str::<Request>(r#"{"operation":"merge","name":"o"}"#).is_err(), "a merge names its shard");
+    fn extension_envelopes_preserve_opaque_bytes_and_refuse_retired_operations() {
+        let payload = ExtensionPayload::new("example/v1", vec![0, 255]);
+        let request = r#"{"operation":"extension","family":"example/v1","payload":"AP8="}"#;
+        let reply = r#"{"outcome":"extension","family":"example/v1","payload":"AP8="}"#;
+        assert_eq!(serde_json::to_string(&Request::Extension(payload.clone())).unwrap(), request);
+        assert_eq!(serde_json::from_str::<Request>(request).unwrap(), Request::Extension(payload.clone()));
+        assert_eq!(serde_json::to_string(&Reply::Extension(payload.clone())).unwrap(), reply);
+        assert_eq!(serde_json::from_str::<Reply>(reply).unwrap(), Reply::Extension(payload));
+
+        for retired in [
+            r#"{"operation":"split","name":"orders","receiver":1,"ranges":[]}"#,
+            r#"{"operation":"merge","name":"orders","shard":1}"#,
+        ] {
+            assert!(serde_json::from_str::<Request>(retired).is_err());
+        }
     }
 
     #[test]

@@ -742,67 +742,111 @@ async fn a_read_is_scoped_and_authorized_like_an_act_and_dispatched_without_a_re
     assert_eq!(*dispatcher.0.lock(), vec![(Pool::new("p1"), LifecycleRead::ForkTime)]);
 }
 
-struct ShardDispatcher(parking_lot::Mutex<Vec<LifecycleAct>>);
+const FIXTURE_FAMILY: &str = "desk-test/v1";
+
+struct FixtureExtension;
+
+impl LifecycleExtension for FixtureExtension {
+    fn open(&self, order: &ExtensionPayload) -> Result<Box<dyn super::super::extension::ExtensionOrder>> {
+        let (family, bytes) = order.parts();
+        if family != FIXTURE_FAMILY {
+            return Err(super::super::extension::unsupported());
+        }
+        let number = std::str::from_utf8(bytes).unwrap().parse::<u32>()
+            .map_err(|error| Anomaly::from_code(crate::errors::LOSS_EVIDENCE, error.to_string()))?;
+        Ok(Box::new(FixtureOrder(number)))
+    }
+}
+
+struct FixtureOrder(u32);
+
 #[async_trait]
-impl ActDispatcher for ShardDispatcher {
+impl super::super::extension::ExtensionOrder for FixtureOrder {
+    fn verb(&self) -> LifecycleVerb {
+        LifecycleVerb::Extension { family: FIXTURE_FAMILY, verb: "order" }
+    }
+    fn rebuilds(&self, _db: Db) -> Option<Db> { None }
+    fn canonical(&self) -> Result<ExtensionPayload> {
+        Ok(ExtensionPayload::new(FIXTURE_FAMILY, self.0.to_string().into_bytes()))
+    }
+    fn validate(&self) -> Result<()> {
+        if self.0 == 0 {
+            return Err(Anomaly::from_code(crate::errors::LOSS_EVIDENCE, "Zero is not an admitted fixture order"));
+        }
+        Ok(())
+    }
+    async fn execute(&self, _writer: super::super::extension::ExtensionWriter<'_>) -> Result<ExtensionPayload> {
+        unreachable!("the fixture dispatcher records the transmitted act")
+    }
+}
+
+struct ExtensionDispatcher(parking_lot::Mutex<Vec<LifecycleAct>>);
+
+#[async_trait]
+impl ActDispatcher for ExtensionDispatcher {
     async fn read(&self, _pool: &Pool, read: LifecycleRead) -> Result<LifecycleReadAnswer> {
         panic!("unexpected read {read:?}")
     }
     async fn dispatch(&self, _pool: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome> {
         self.0.lock().push(act.clone());
-        match act {
-            LifecycleAct::SplitShard { db, split, .. } => {
-                Ok(LifecycleOutcome::ShardSplit { database: db, receiver: split.receiver, place: 7, epoch: 1 })
-            }
-            LifecycleAct::MergeShard { db, shard, .. } => Ok(LifecycleOutcome::ShardMerged { database: db, shard, place: 12 }),
-            LifecycleAct::DeclareOwnerLost { db, .. } => Ok(LifecycleOutcome::Restored {
-                database: db, writer_epoch: 3, kept: None, marker_position: 41, receipt: None,
-            }),
-            other => panic!("unexpected act {other:?}"),
-        }
+        let LifecycleAct::Extension { order, .. } = act else { panic!("unexpected act {act:?}") };
+        Ok(LifecycleOutcome::Extension(order))
     }
 }
 
-fn split_of(receiver: u32) -> ShardSplit {
-    ShardSplit {
-        giver: 0, receiver, places: vec![super::super::shard_topology::PrefixRange { start: 0x4000_0000, end: Some(0x8000_0000) }],
-        node: Some("node-b".into()), shards: receiver + 1,
+struct AuthorizeFixture;
+
+#[async_trait]
+impl AccessAuthorizer for AuthorizeFixture {
+    async fn admits(&self, principal: &str, target: LifecycleTarget<'_>, verb: LifecycleVerb) -> Result<bool> {
+        assert_eq!(target, LifecycleTarget::Name(&DatabaseName::parse("orders").unwrap()));
+        assert_eq!(verb, LifecycleVerb::Extension { family: FIXTURE_FAMILY, verb: "order" });
+        Ok(principal == "operator")
     }
 }
 
 #[tokio::test]
-async fn an_operator_split_and_merge_reach_the_writer_as_acts_and_a_repeat_under_the_same_key_is_answered_not_redone() {
+async fn an_extension_is_authorized_and_canonicalized_before_receipt_lookup() {
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
     let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
-    let dispatcher = Arc::new(ShardDispatcher(parking_lot::Mutex::new(Vec::new())));
-    let desk = LifecycleDesk::new(Cell::new("c1"), records, policy, 30_000, Arc::new(AllowAll), dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
+    let dispatcher = Arc::new(ExtensionDispatcher(parking_lot::Mutex::new(Vec::new())));
+    let desk = LifecycleDesk::new(Cell::new("c1"), records.clone(), policy, 30_000, Arc::new(AuthorizeFixture), dispatcher.clone(),
+        rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
     let caller = CallerScope::Control { principal: "operator".into() };
+    let other_caller = CallerScope::Control { principal: "other".into() };
+    let pool = Pool::new("p1");
     let db = Db(Uuid::from_u128(90));
     let name = DatabaseName::parse("orders").unwrap();
-    let split = LifecycleRequest::SplitShard { name: name.clone(), pool: Pool::new("p1"), db, split: split_of(1) };
-    let key = ReceiptKey { issued_at_millis: 1_000, principal: "operator".into(), key: "split-1".into() };
-    let placed = desk.admit(&caller, &key, 1_000, split.clone()).await.unwrap();
-    assert_eq!(placed, LifecycleOutcome::ShardSplit { database: db, receiver: 1, place: 7, epoch: 1 });
-    assert_eq!(desk.admit(&caller, &key, 1_001, split.clone()).await.unwrap(), placed);
-    assert_eq!(dispatcher.0.lock().len(), 1, "a repeated key is answered from its receipt, not dispatched again");
-    let other = LifecycleRequest::SplitShard { name: name.clone(), pool: Pool::new("p1"), db, split: split_of(2) };
-    assert_eq!(desk.admit(&caller, &key, 1_002, other).await.unwrap_err().code.name, "rtdb.multi/retry-conflict",
-        "a key names one request");
+    let request = |family, number: &[u8]| LifecycleRequest::Extension {
+        name: name.clone(), pool: pool.clone(), db, order: ExtensionPayload::new(family, number.to_vec()),
+    };
+    let key = ReceiptKey { issued_at_millis: 1_000, principal: "operator".into(), key: "extension".into() };
 
-    let merge = LifecycleRequest::MergeShard { name: name.clone(), pool: Pool::new("p1"), db, shard: 1 };
-    let key = ReceiptKey { issued_at_millis: 1_000, principal: "operator".into(), key: "merge-1".into() };
-    assert_eq!(desk.admit(&caller, &key, 1_003, merge.clone()).await.unwrap(), LifecycleOutcome::ShardMerged { database: db, shard: 1, place: 12 });
-    desk.admit(&caller, &key, 1_004, merge).await.unwrap();
-    assert_eq!(dispatcher.0.lock().len(), 2);
-    assert!(matches!(dispatcher.0.lock()[0], LifecycleAct::SplitShard { .. }));
+    let unsupported = super::super::extension::unsupported().code;
+    assert_eq!(desk.admit(&caller, &key, 1_000, request(FIXTURE_FAMILY, b"1")).await.unwrap_err().code, unsupported);
+    let desk = desk.with_extension(Some(&FixtureExtension));
+    assert_eq!(desk.admit(&caller, &key, 1_000, request("unknown/v1", b"1")).await.unwrap_err().code, unsupported);
+    assert_eq!(desk.admit(&caller, &key, 1_000, request(FIXTURE_FAMILY, b"0")).await.unwrap_err().code,
+        crate::errors::LOSS_EVIDENCE);
+    let stored_key = records.receipt_key(&pool, &key).unwrap();
+    assert!(records.receipts().read(&stored_key).await.unwrap().is_none());
 
-    let empty = LifecycleRequest::SplitShard { name: name.clone(), pool: Pool::new("p1"), db, split: ShardSplit { places: Vec::new(), ..split_of(1) } };
-    let key = ReceiptKey { issued_at_millis: 1_000, principal: "operator".into(), key: "split-2".into() };
-    assert_eq!(desk.admit(&caller, &key, 1_005, empty).await.unwrap_err().code, crate::errors::SHARD_TOPOLOGY);
-    let home = LifecycleRequest::MergeShard { name, pool: Pool::new("p1"), db, shard: 0 };
-    let key = ReceiptKey { issued_at_millis: 1_000, principal: "operator".into(), key: "merge-2".into() };
-    assert_eq!(desk.admit(&caller, &key, 1_006, home).await.unwrap_err().code, crate::errors::SHARD_TOPOLOGY);
-    assert_eq!(dispatcher.0.lock().len(), 2, "a refused request reaches no node");
+    let canonical = ExtensionPayload::new(FIXTURE_FAMILY, b"1".to_vec());
+    let outcome = LifecycleOutcome::Extension(canonical.clone());
+    assert_eq!(desk.admit(&caller, &key, 1_000, request(FIXTURE_FAMILY, b"01")).await.unwrap(), outcome);
+    assert_eq!(desk.admit(&caller, &key, 1_001, request(FIXTURE_FAMILY, b"1")).await.unwrap(), outcome);
+    assert_eq!(desk.admit(&other_caller, &key, 1_001, request(FIXTURE_FAMILY, b"1")).await.unwrap_err().code,
+        crate::errors::ACCESS_DENIED);
+    assert_eq!(desk.admit(&caller, &key, 1_002, request(FIXTURE_FAMILY, b"2")).await.unwrap_err().code,
+        crate::errors::RETRY_CONFLICT);
+    assert_eq!(*dispatcher.0.lock(), vec![LifecycleAct::Extension { name, db, order: canonical }]);
+    let stored = records.receipts().read(&stored_key).await.unwrap().unwrap().value;
+    assert_eq!(stored.outcome, Some(outcome));
+    assert_eq!(stored.request_fingerprint, hex_digest("bb0829bc9ae83903a4aba190e9f873dea83ae1cdcc8519f02bad671ea86ff09e"));
+}
+
+fn hex_digest(hex: &str) -> [u8; 32] {
+    std::array::from_fn(|index| u8::from_str_radix(&hex[2 * index..2 * index + 2], 16).unwrap())
 }
 
 fn declared_loss(evidence: LossEvidence) -> LifecycleRequest {
@@ -826,40 +870,10 @@ fn complete_evidence() -> LossEvidence {
     }
 }
 
-/// SHARD-v2 R60 S4: the desk's declared loss takes a shard target. An owner's loss reaches home's writer as its act under the
-/// one `DeclareLost` verb; home's own shard, and incomplete evidence, are refused before any node is asked.
-#[tokio::test]
-async fn an_owner_s_declared_loss_reaches_home_s_writer_and_home_s_own_shard_is_refused() {
-    let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
-    let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
-    let dispatcher = Arc::new(ShardDispatcher(parking_lot::Mutex::new(Vec::new())));
-    let desk = LifecycleDesk::new(Cell::new("c1"), records, policy, 30_000, Arc::new(AllowAll), dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
-    let caller = CallerScope::Control { principal: "operator".into() };
-    let db = Db(Uuid::from_u128(90));
-    let name = DatabaseName::parse("orders").unwrap();
-    let owner = |shard: u32, evidence: LossEvidence| LifecycleRequest::DeclareOwnerLost {
-        name: name.clone(), pool: Pool::new("p1"), db, shard, successor: Db(Uuid::from_u128(91)), evidence,
-    };
-    assert_eq!(owner(1, complete_evidence()).verb(), LifecycleVerb::DeclareLost);
-    assert_eq!(owner(1, complete_evidence()).rebuilds(), Some(db), "an owner's loss restores the database in place");
-    assert_ne!(owner(1, complete_evidence()).fingerprint().unwrap(), owner(2, complete_evidence()).fingerprint().unwrap());
-
-    let key = ReceiptKey { issued_at_millis: 1_000, principal: "operator".into(), key: "owner-lost-1".into() };
-    let lost = desk.admit(&caller, &key, 1_000, owner(1, complete_evidence())).await.unwrap();
-    assert!(matches!(lost, LifecycleOutcome::Restored { database, .. } if database == db));
-    assert!(matches!(&dispatcher.0.lock()[0], LifecycleAct::DeclareOwnerLost { shard: 1, .. }));
-
-    let key = ReceiptKey { issued_at_millis: 1_000, principal: "operator".into(), key: "owner-lost-2".into() };
-    assert_eq!(desk.admit(&caller, &key, 1_001, owner(0, complete_evidence())).await.unwrap_err().code, crate::errors::SHARD_TOPOLOGY);
-    let key = ReceiptKey { issued_at_millis: 1_000, principal: "operator".into(), key: "owner-lost-3".into() };
-    let unconfirmed = LossEvidence { confirmed: false, ..complete_evidence() };
-    assert_eq!(desk.admit(&caller, &key, 1_002, owner(1, unconfirmed)).await.unwrap_err().code, crate::errors::LOSS_UNCONFIRMED);
-    assert_eq!(dispatcher.0.lock().len(), 1, "a refused request reaches no node");
-}
-
 #[test]
 fn a_declared_loss_fingerprint_binds_its_operator_evidence() {
     let base = declared_loss(complete_evidence());
+    assert_eq!(base.fingerprint().unwrap(), hex_digest("e59b5f45cb4841fb9b834a61665ffd65dae06119d783f84db1724c509bb794ff"));
     let other = declared_loss(LossEvidence { statement: "another statement".into(), ..complete_evidence() });
     assert_ne!(base.fingerprint().unwrap(), other.fingerprint().unwrap());
     assert_eq!(base.fingerprint().unwrap(), base.clone().fingerprint().unwrap());

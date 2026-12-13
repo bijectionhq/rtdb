@@ -49,7 +49,6 @@ use rtdb_format::census::CensusRegister;
 mod fence_recovery;
 use super::acts::{SealOutcome, VerifiedDiscardBirth, WriterSeat};
 use super::restore_points::{ReadableFloor, RestorableRange, RestorePoints};
-use super::shard_topology::ShardSplit;
 use crate::seat::Seat;
 use crate::databases::WriterDatabases;
 use crate::decide::{self, AfterUnknown, Continued, Loss, LossEvidence, Place, Reseal};
@@ -1434,7 +1433,7 @@ impl Seats {
     }
 
     /// The writer this node serves `db` with, for an act on it under the turn.
-    fn writer_for(&self, db: Db) -> Result<Arc<Seat>> {
+    pub(super) fn writer_for(&self, db: Db) -> Result<Arc<Seat>> {
         self.held(db).ok_or_else(|| not_held(db))
     }
 
@@ -1450,42 +1449,6 @@ impl Seats {
         self.writer_for(db)?.writer().edit_census_register(declaration).await
     }
 
-    /// Splits `db`'s shards on the writer this node holds (SHARD-v2 R4).
-    /// The first Split supplies the capacity persisted by Prepare in the same writer turn.
-    pub async fn split_shards(&self, db: Db, split: &ShardSplit) -> Result<(u64, u64)> {
-        use rtdb_format::log_record::shard::ShardId;
-        let places = split.place_ranges()?;
-        let shards = std::num::NonZeroU32::new(split.shards)
-            .ok_or_else(|| Anomaly::from_code(crate::errors::SHARD_TOPOLOGY, "A database runs at least one shard"))?;
-        let serving = self.writer_for(db)?;
-        let writer = serving.writer();
-        let handoff = writer
-            .split_shard_to(ShardId(split.giver), ShardId(split.receiver), places, split.node.clone(), shards)
-            .await?;
-        Ok((handoff.place.0, handoff.epoch))
-    }
-
-    /// Declares the owner `shard` of `db` lost while home survives, on the writer this node holds (SHARD-v2 R60 §2, S4): the shard
-    /// runtime seals the lost shard database's head `End{Lost{successor}}`, births `successor`, and restores the whole database in
-    /// place to the loss's cut. Answers the writer's epoch, which an in-place restore keeps, and what the restore did.
-    pub async fn declare_owner_lost(
-        &self, db: Db, shard: u32, successor: Db, evidence: &LossEvidence,
-    ) -> Result<(u64, rtdb_shard::RestoredShards)> {
-        use rtdb_shard::WriterShards as _;
-        // The desk checked the operator's evidence before it dispatched the act (`LifecycleDesk::admit`).
-        let serving = self.writer_for(db)?;
-        let loss = rtdb_shard::OwnerLoss {
-            shard: rtdb_format::log_record::shard::ShardId(shard),
-            successor: successor.0,
-            evidence: decide::log_evidence(evidence),
-        };
-        let owner = loss.shard;
-        let batch = serving.writer().declare_owners_lost(vec![loss]).await?;
-        let restored = batch.into_owner_restore(owner, successor.0)?;
-        let observed = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
-        Ok((observed.writer_epoch, restored))
-    }
-
     /// Rewinds `db` in place to `version` of home's line on the writer this node holds, where it runs a shard runtime (SHARD-v2 R60
     /// §4): the runtime pauses, flushes every owner, appends home's `Restored` at the version and publishes its marker. Answers the
     /// writer's epoch, which a restore in place keeps, and what the rewind did; `None` where the writer runs one shard.
@@ -1498,12 +1461,6 @@ impl Seats {
         let restored = serving.writer().restore_shards_to(version, retry_digest, custody_edep).await?;
         let observed = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
         Ok(Some((observed.writer_epoch, restored)))
-    }
-
-    /// Merges the shard `shard` of `db` back into home on the writer this node holds.
-    pub async fn merge_shard(&self, db: Db, shard: u32) -> Result<u64> {
-        let place = self.writer_for(db)?.writer().merge_shard(rtdb_format::log_record::shard::ShardId(shard)).await?;
-        Ok(place.0)
     }
 
     /// The signed birth `child`'s head carries, once it has one.

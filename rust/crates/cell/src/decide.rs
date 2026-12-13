@@ -71,6 +71,16 @@ pub struct LossEvidence {
 }
 
 impl LossEvidence {
+    /// Parses the operator's hexadecimal keeper identifiers.
+    pub fn from_operator(keepers: Vec<String>, terminated: Vec<String>, statement: String, confirmed: bool) -> Result<Self> {
+        let keepers = keepers.into_iter().map(|hex| {
+            u128::from_str_radix(&hex, 16).map_err(|_| {
+                Anomaly::from_code(crate::errors::LOSS_EVIDENCE, format!("Malformed keeper id {hex}"))
+            })
+        }).collect::<Result<Vec<_>>>()?;
+        Ok(Self { keepers, terminated, statement, confirmed })
+    }
+
     /// Confirmed, naming at least two distinct keepers and at least one terminated instance, with a statement.
     pub fn is_complete(&self) -> bool {
         let keepers: BTreeSet<u128> = self.keepers.iter().copied().collect();
@@ -425,7 +435,7 @@ pub fn lost(evidence: &LossEvidence, continued: Option<Continued>) -> Next {
     }
 }
 
-pub(crate) fn log_evidence(evidence: &LossEvidence) -> logkeeper_contract::LossEvidence {
+pub fn log_evidence(evidence: &LossEvidence) -> logkeeper_contract::LossEvidence {
     logkeeper_contract::LossEvidence {
         keepers: evidence.keepers.iter().copied().map(logkeeper_contract::KeeperId).collect(),
         statement: Bytes::from(evidence.statement.clone()),

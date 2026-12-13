@@ -91,6 +91,30 @@
       "forbid": {
         "lifecycle admission never synthesizes a hardcoded control pool or armed_by": "Pool::new\\(\"control\"\\)|armed_by:\\s*\"control\""
       }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/desk/admission.rs"
+      ],
+      "require": {
+        "the installed order supplies authorization and canonical bytes before the receipt wrapper": "let opened = match &request \\{\\s*LifecycleRequest::Extension \\{ order, \\.\\. \\} => Some\\(\\s*self\\.extension\\.ok_or_else\\([^)]*\\)\\?\\.open\\(order\\)\\?,[\\s\\S]*?order\\.verb\\(\\)[\\s\\S]*?self\\.authorizer\\.admits\\(caller\\.principal\\(\\), request\\.target\\(\\), verb\\)\\.await\\?[\\s\\S]*?require_rebuildable\\(&self\\.cell, rebuilt\\)\\.await\\?;[\\s\\S]*?\\*order = opened\\.as_deref\\(\\)\\.ok_or_else\\([^)]*\\)\\?\\.canonical\\(\\)\\?;[\\s\\S]*?let fingerprint = request\\.fingerprint\\(\\)\\?;[\\s\\S]*?\\.validate\\(\\)\\?;\\s*LifecycleAct::Extension[\\s\\S]*?self\\.with_receipt\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/desk.rs"
+      ],
+      "require": {
+        "the base loss keeps tag 12 and tag 22 binds the database and length-framed extension identity and payload": "Self::DeclareLost \\{ \\.\\. \\} => 12,[\\s\\S]*?Self::Extension \\{ \\.\\. \\} => 22,[\\s\\S]*?h\\.update\\(name\\.as_str\\(\\)\\.as_bytes\\(\\)\\);[\\s\\S]*?h\\.update\\(self\\.pool\\(\\)\\.as_str\\(\\)\\.as_bytes\\(\\)\\);[\\s\\S]*?Self::Extension \\{ db, order, \\.\\. \\} => \\{\\s*h\\.update\\(db\\.0\\.as_bytes\\(\\)\\);\\s*let \\(family, payload\\) = order\\.parts\\(\\);\\s*for bytes in \\[family\\.as_bytes\\(\\), payload\\] \\{\\s*h\\.update\\(\\(bytes\\.len\\(\\) as u64\\)\\.to_be_bytes\\(\\)\\);\\s*h\\.update\\(bytes\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/acts/on_writer.rs"
+      ],
+      "require": {
+        "an installed order is opened and admitted before any writer wake, then returns an opaque outcome inside the common writer turn": "async fn execute_extension[\\s\\S]*?self\\.extension\\.as_ref\\(\\)\\.ok_or_else\\(unsupported\\)\\?;\\s*let order = extension\\.open\\(payload\\)\\?;\\s*order\\.validate\\(\\)\\?;[\\s\\S]*?self\\.on_writer\\(db, \\|_\\| async move \\{\\s*order\\.execute\\(ExtensionWriter::seated\\(db, seats\\)\\?\\)\\.await\\s*\\}\\)\\.await\\?;\\s*Ok\\(LifecycleOutcome::Extension\\(answer\\)\\)"
+      }
     }
   ]
 }

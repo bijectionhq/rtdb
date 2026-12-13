@@ -2367,6 +2367,12 @@ entity PendingOwnerHistoryHold {
 -- A stamp joins the owner's surviving register by the cover-plus-floor upper-bound order.
 -- The lazy share section is absent on unstamped writes.
 
+-- The installed Cell operator extension interprets Split, Merge and declared owner loss.
+-- Split and Merge run under the named database's writer turn and return the committed Place.
+-- First Split persists capacity with Prepare in the existing writer pipeline.
+-- An owner loss uses the declared-loss right and requires explicit confirmation and complete keeper evidence.
+-- It runs on Home's writer and retains the confirmed in-place restore evidence in its extension receipt.
+
 -- R123 §10.x.1: an ordinary split copies the giver's as-of-Place cover into the new owner's checkpoint before Adopted.
 -- An ordinary merge reads the named giver root and folds the suffix through the giver's installed end.
 -- Adopted records the final giver custody dependency only for an enrolled giver and joins it into the receiver exactly once at Adopted.

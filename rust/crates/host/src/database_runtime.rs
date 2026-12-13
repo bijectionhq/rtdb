@@ -9,6 +9,7 @@ use rtdb_cell::agent::Agent;
 use rtdb_cell::control::AdminExtension;
 use rtdb_cell::due_runner::DueExtension;
 use rtdb_cell::head_access::HeadAccess;
+use rtdb_cell::lifecycle::extension::LifecycleExtension;
 use rtdb_cell::membership::Membership;
 use rtdb_cell::peer::ExtensionProtocol;
 use rtdb_cell::pool_reads::{FollowerHome, OwnerFeedHome};
@@ -111,6 +112,10 @@ impl Installation {
 
     pub(crate) fn admin(&self) -> Option<&'static dyn AdminExtension> {
         self.extension.as_ref().map(|extension| extension.admin())
+    }
+
+    pub fn lifecycle_extension(&self) -> Option<&'static dyn LifecycleExtension> {
+        self.admin().map(|extension| extension as &'static dyn LifecycleExtension)
     }
 
     /// The placed cut verifier this installation composes, or none: the wire client, the adapter heads and the adapter

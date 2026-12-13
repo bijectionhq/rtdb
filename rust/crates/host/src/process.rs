@@ -632,7 +632,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         Arc::new(AllowAuthorized),
         lifecycle_acts.clone(),
         storage_configuration.domain_storage.legal_erasure_bound,
-    ));
+    ).with_extension(settings.runtime.lifecycle_extension()));
     let pool_runtime = PoolRuntime {
         network: &settings.network, identity: &settings.identity, registers: &settings.registers,
         log: &settings.own_log, pool: &pool, effects: &effects,
@@ -775,6 +775,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     let buffers = databases.opener().buffers();
     let read_clock = Arc::clone(effects.monotonic());
     let agent = Agent::new(AgentParts {
+        lifecycle_extension: settings.runtime.lifecycle_extension(),
         due_extension: settings.runtime.due_handler(),
         network: settings.network.clone(),
         monotonic: Arc::clone(effects.monotonic()),

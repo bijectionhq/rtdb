@@ -279,7 +279,15 @@
         "rust/crates/cell/src/lifecycle/acts/on_writer.rs"
       ],
       "require": {
-        "a restore in place of shards keeps the writer's epoch and names the marker's home LSN on its receipt (SHARD-v2 R60 S7)": "fn restored_in_place\\(&self, db: Db, writer_epoch: u64, restored: rtdb_shard::RestoredShards\\) -> LifecycleOutcome \\{\\s+let scope = crate::records::ServingScope \\{\\s+r#ref: crate::records::ScopeRef \\{ database_id: db, writer_epoch \\},[\\s\\S]*?predecessor: scope\\.clone\\(\\),\\s+successor: scope,[\\s\\S]*?marker_home_lsn: restored\\.marker\\.or\\(restored\\.stamped_head\\)\\.map\\(\\|marker\\| rtdb_value::coord::Lsn\\(marker\\.0\\)\\),"
+        "an in-place restore uses the observed writer epoch to assemble the receipt (SHARD-v2 R60 S7)": "fn restored_in_place\\(&self, db: Db, writer_epoch: u64, restored: rtdb_shard::RestoredShards\\) -> LifecycleOutcome \\{\\s+let scope = crate::records::ServingScope \\{\\s+r#ref: crate::records::ScopeRef \\{ database_id: db, writer_epoch \\},[\\s\\S]*?RestoreReceipt::from_in_place\\(scope, restored\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/records/restore.rs"
+      ],
+      "require": {
+        "a restore in place of shards keeps the writer's epoch and names the marker's home LSN on its receipt (SHARD-v2 R60 S7)": "let marker = restored\\.marker\\.or\\(restored\\.stamped_head\\);[\\s\\S]*?predecessor: scope\\.clone\\(\\),\\s+successor: scope,[\\s\\S]*?marker_home_lsn: marker\\.map\\(\\|marker\\| Lsn\\(marker\\.0\\)\\),"
       }
     }
   ]

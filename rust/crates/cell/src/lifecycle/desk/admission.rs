@@ -10,21 +10,36 @@ impl LifecycleDesk {
         caller: &CallerScope,
         receipt_key: &ReceiptKey,
         now_millis: i64,
-        request: LifecycleRequest,
+        mut request: LifecycleRequest,
     ) -> Result<LifecycleOutcome> {
         let pool = request.pool().clone();
         if !caller.admits_pool(&pool) {
             return Err(Anomaly::from_code(crate::errors::POOL_SCOPE, format!("Caller is not authorized to act on pool {pool}")));
         }
-        if !self.authorizer.admits(caller.principal(), request.target(), request.verb()).await? {
+        let opened = match &request {
+            LifecycleRequest::Extension { order, .. } => Some(
+                self.extension.ok_or_else(super::super::extension::unsupported)?.open(order)?,
+            ),
+            _ => None,
+        };
+        let verb = opened.as_ref().map(|order| order.verb()).or_else(|| request.base_verb())
+            .ok_or_else(super::super::extension::unsupported)?;
+        if !self.authorizer.admits(caller.principal(), request.target(), verb).await? {
             return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "Caller is not authorized for this lifecycle verb"));
         }
 
         // A ledger is never re-created from an earlier cut: refused before any receipt or act.
-        if let Some(rebuilt) = request.rebuilds() {
+        let rebuilt = match (&mut request, opened.as_deref()) {
+            (LifecycleRequest::Extension { db, .. }, Some(opened)) => opened.rebuilds(*db),
+            (request, _) => request.base_rebuilds(),
+        };
+        if let Some(rebuilt) = rebuilt {
             self.records.require_rebuildable(&self.cell, rebuilt).await?;
         }
 
+        if let LifecycleRequest::Extension { order, .. } = &mut request {
+            *order = opened.as_deref().ok_or_else(super::super::extension::unsupported)?.canonical()?;
+        }
         let fingerprint = request.fingerprint()?;
 
         // Check HistoryPolicy at admission before writing a receipt or dispatching an act (T6).
@@ -165,23 +180,9 @@ impl LifecycleDesk {
             LifecycleRequest::EditCensusRegister { name, db, declaration, .. } => {
                 LifecycleAct::EditCensusRegister { name: name.clone(), db: *db, declaration: declaration.clone() }
             }
-            LifecycleRequest::SplitShard { name, db, split, .. } => {
-                split.place_ranges()?;
-                LifecycleAct::SplitShard { name: name.clone(), db: *db, split: split.clone() }
-            }
-            LifecycleRequest::MergeShard { name, db, shard, .. } => {
-                if *shard == 0 {
-                    return Err(Anomaly::from_code(crate::errors::SHARD_TOPOLOGY, "Home never merges into another shard"));
-                }
-                LifecycleAct::MergeShard { name: name.clone(), db: *db, shard: *shard }
-            }
-            LifecycleRequest::DeclareOwnerLost { name, db, shard, successor, evidence, .. } => {
-                check_loss_evidence(evidence)?;
-                if *shard == 0 {
-                    return Err(Anomaly::from_code(crate::errors::SHARD_TOPOLOGY,
-                        "Home's loss is declared on its database; an owner's loss names a shard other than home"));
-                }
-                LifecycleAct::DeclareOwnerLost { name: name.clone(), db: *db, shard: *shard, successor: *successor, evidence: evidence.clone() }
+            LifecycleRequest::Extension { name, db, order, .. } => {
+                opened.as_deref().ok_or_else(super::super::extension::unsupported)?.validate()?;
+                LifecycleAct::Extension { name: name.clone(), db: *db, order: order.clone() }
             }
         };
 

@@ -13,6 +13,7 @@
 //! [`CallerRole`] and hands the connection to [`serve_connection`] with it. A follower may read and ask for a Mark; only
 //! a shard writer may grant, report and read its mail, and only for its own shard.
 
+pub mod admin;
 pub mod client;
 pub mod codec;
 pub mod errors;

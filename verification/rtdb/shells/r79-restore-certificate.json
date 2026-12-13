@@ -11,10 +11,10 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/acts/on_writer.rs"
+        "rust/crates/cell/src/records/restore.rs"
       ],
       "require": {
-        "the durable restore receipt carries the runtime's certificate (R79 §3.5)": "certificate: restored\\.certificate,"
+        "the durable restore receipt carries the runtime's certificate (R79 §3.5)": "pub fn from_in_place\\(scope: ServingScope, restored: rtdb_shard::RestoredShards\\)[\\s\\S]*?certificate: restored\\.certificate,"
       }
     },
     {

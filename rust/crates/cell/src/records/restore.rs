@@ -28,6 +28,24 @@ pub struct RestoreReceipt {
     pub certificate: Option<rtdb_history::certificate::CutOpening>,
 }
 
+impl RestoreReceipt {
+    /// Renders the keeper-confirmed receipt and physical marker of an in-place restore.
+    pub fn from_in_place(scope: ServingScope, restored: rtdb_shard::RestoredShards) -> (Self, u64) {
+        let marker = restored.marker.or(restored.stamped_head);
+        let receipt = Self {
+            predecessor: scope.clone(),
+            successor: scope,
+            restored: None,
+            cut: restored.cut.map(|(cut, time)| LossCut { version: cut.0, time_micros: Some(time.0) }),
+            undone: restored.undone.map(|(after, through, owners)| UndoneInterval { after: after.0, through: through.0, owners }),
+            cause: restored.causes,
+            marker_home_lsn: marker.map(|marker| Lsn(marker.0)),
+            certificate: restored.certificate,
+        };
+        (receipt, marker.map_or(restored.restored.at, |marker| marker.0))
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RestoredCut {
     pub mark: crate::lifecycle::restore_points::RestoreMark,

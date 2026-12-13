@@ -42,16 +42,17 @@ async fn head(node: &Node, db: Db) -> Head {
     node.log().database(db.0).head().await.expect("the database has a head").value
 }
 
+#[cfg(feature = "shard")]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_custody_duty_fires_at_the_receiver_after_source_erase_and_closure() {
     use rtdb_cell::{
         due::{DueTarget, RowDeadlineDue},
         due_runner::FireOutcome,
         head_access::SealedChangesReader,
-        lifecycle::shard_topology::{PrefixRange, ShardSplit},
     };
     use rtdb_database::{DatabaseHandle, feeds::AdapterReadEvidence, serving::HostedDatabase};
     use rtdb_format::log_record::shard::ShardId;
+    use rtdb_shard_api::admin::{PrefixRange, ShardSplit};
     use rtdb_history::row_deadline::{RowAddress, RowRange};
     use rtdb_typed::{
         duty::{self, DutyAddress},
@@ -115,10 +116,10 @@ async fn a_custody_duty_fires_at_the_receiver_after_source_erase_and_closure() {
     assert!(rows.iter().any(|(row, _)| row.columns.get(duty::PAYLOAD) == Some(&Value::Binary(b"protected duty payload".to_vec()))));
     drop((before, delivery));
 
-    let split = node.acts().split_shards(custody, ShardSplit {
+    let split = node.split_shards(custody, ShardSplit {
         giver: 0, receiver: 1, places: vec![PrefixRange { start: 0, end: None }], node: None, shards: 2,
     }).await.unwrap();
-    assert!(matches!(split, LifecycleOutcome::ShardSplit { receiver: 1, .. }));
+    assert_eq!(split["split"]["receiver"], 1);
     let reads = handle.shard_reads().await.unwrap().unwrap();
     let owner = *reads.deadline_holders(custody.0, &table_ref, &row.row_key).unwrap().one().expect("an ordinary row has one holder");
     assert_eq!(owner.shard, ShardId(1));

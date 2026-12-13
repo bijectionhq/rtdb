@@ -18,7 +18,6 @@ use rtdb_format::census::CensusRegister;
 use super::acts::{BirthPlan, Born, HeadAuthority, PreparedFork, SealOp, SealOutcome, VerifiedDiscardBirth, WriterSeat};
 use super::desk::HeadView;
 use super::restore_points::RestorePoints;
-use super::shard_topology::ShardSplit;
 use rtdb_value::coord::{Lsn, TerminalCut, Version, WriterEpoch};
 use super::pool_heads::{PoolHeads, RetireOutcome};
 use super::seats::{Reopening, Rolled, Seats};
@@ -178,20 +177,6 @@ impl HeadAuthority for NodeHeads {
 
     async fn edit_census_register(&self, db: Db, declaration: CensusRegister) -> Result<()> {
         self.seats.edit_census_register(db, declaration).await
-    }
-
-    async fn split_shards(&self, db: Db, split: &ShardSplit) -> Result<(u64, u64)> {
-        self.seats.split_shards(db, split).await
-    }
-
-    async fn merge_shard(&self, db: Db, shard: u32) -> Result<u64> {
-        self.seats.merge_shard(db, shard).await
-    }
-
-    async fn declare_owner_lost(
-        &self, db: Db, shard: u32, successor: Db, evidence: &crate::decide::LossEvidence,
-    ) -> Result<(u64, rtdb_shard::RestoredShards)> {
-        self.seats.declare_owner_lost(db, shard, successor, evidence).await
     }
 
     async fn restore_shards(&self, db: Db, version: Version, retry_digest: [u8; 32], custody_edep: Option<u64>) -> Result<Option<(u64, rtdb_shard::RestoredShards)>> {

@@ -42,10 +42,10 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/seats.rs"
+        "rust/crates/host/src/database_runtime/placed_operator.rs"
       ],
       "require": {
-        "an owner's declared loss is lifted from the guard: it takes the shard runtime's in-place procedure, never the one-log loss successor (SHARD-v2 R60 S4)": "pub\\s+async\\s+fn\\s+declare_owner_lost\\([\\s\\S]*?let\\s+batch\\s+=\\s+serving\\.writer\\(\\)\\.declare_owners_lost\\(vec!\\[loss\\]\\)\\.await\\?;[\\s\\S]*?let restored = batch\\.into_owner_restore\\(owner, successor\\.0\\)\\?;"
+        "an owner's declared loss is lifted from the guard: it takes the shard runtime's in-place procedure, never the one-log loss successor (SHARD-v2 R60 S4)": "pub\\(super\\) struct Admin;[\\s\\S]*?Self::DeclareOwnerLost \\{ \\.\\. \\} => LifecycleVerb::DeclareLost,[\\s\\S]*?Self::DeclareOwnerLost \\{ shard, evidence, \\.\\. \\} => \\{\\s*check_loss_evidence\\(evidence\\)\\?;[\\s\\S]*?let batch = writer\\.writer\\(\\)\\.declare_owners_lost\\(vec!\\[loss\\]\\)\\.await\\?;\\s*let restored = batch\\.into_owner_restore\\(owner, successor\\.0\\)\\?;\\s*let \\(receipt, marker_position\\) = RestoreReceipt::from_in_place\\(writer\\.scope\\(\\)\\.await\\?, restored\\);"
       }
     },
     {

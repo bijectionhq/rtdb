@@ -13,9 +13,8 @@
 
 use std::collections::BTreeMap;
 
-use rtdb_cell::lifecycle::shard_topology::{PrefixRange, ShardSplit};
+use rtdb_shard_api::admin::{PrefixRange, ShardSplit};
 use rtdb_cell::peer::Verdict;
-use rtdb_cell::records::LifecycleOutcome;
 use rtdb_database::DatabaseHandle;
 use rtdb_format::log_record::shard::{PlaceRange, ShardId, ShardRecord};
 use rtdb_fold_persisted::{history::ShardPlacement, row_deadlines::{RowDeadlineIndex, RowSelector}};
@@ -92,10 +91,10 @@ async fn two_shards_with_duties(node: &Node) -> (Db, std::sync::Arc<DatabaseHand
     for index in 0..8u8 {
         armed.push(enroll(&handle, 10 + index, format!("before-{index}").as_bytes(), at_micros).await);
     }
-    let split = node.acts().split_shards(db, ShardSplit {
+    let split = node.split_shards(db, ShardSplit {
         giver: 0, receiver: 1, places: vec![PrefixRange { start: 0x8000_0000, end: None }], node: None, shards: 2,
     }).await.unwrap();
-    assert!(matches!(split, LifecycleOutcome::ShardSplit { receiver: 1, .. }));
+    assert_eq!(split["split"]["receiver"], 1);
     for index in 0..8u8 {
         armed.push(enroll(&handle, 30 + index, format!("after-{index}").as_bytes(), at_micros).await);
     }
@@ -141,10 +140,10 @@ async fn a_fork_child_s_composed_files_are_re_purged_before_it_serves() {
     let node = cell.start_node().await.unwrap();
     let parent = node.create("re-purged-parent").await.unwrap();
     node.put(parent, &[(1, "personal"), (2, "kept")]).await.unwrap();
-    let split = node.acts().split_shards(parent, ShardSplit {
+    let split = node.split_shards(parent, ShardSplit {
         giver: 0, receiver: 1, places: vec![PrefixRange { start: 0x8000_0000, end: None }], node: None, shards: 2,
     }).await.unwrap();
-    assert!(matches!(split, LifecycleOutcome::ShardSplit { receiver: 1, .. }));
+    assert_eq!(split["split"]["receiver"], 1);
     let parent_head = node.head_evidence(parent).await.unwrap();
     let first_mark = rtdb_shard_proof::admit_mark(&parent_head.placement_mark.unwrap(), *parent.0.as_bytes()).unwrap();
     assert!(first_mark.placed_from() > 0);
@@ -176,10 +175,10 @@ async fn an_owner_change_after_the_birth_changes_no_child_s_deadlines_at_the_sam
     let cut = node.head_evidence(db).await.unwrap().position;
     let (before, _) = node.fork(db, "before-the-change", Some(cut), None).await.unwrap();
 
-    let moved = node.acts().split_shards(db, ShardSplit {
+    let moved = node.split_shards(db, ShardSplit {
         giver: 0, receiver: 2, places: vec![PrefixRange { start: 0x4000_0000, end: Some(0x8000_0000) }], node: None, shards: 3,
     }).await.unwrap();
-    assert!(matches!(moved, LifecycleOutcome::ShardSplit { receiver: 2, .. }));
+    assert_eq!(moved["split"]["receiver"], 2);
     let (after, _) = node.fork(db, "after-the-change", Some(cut), None).await.unwrap();
 
     let (first, second) = (ordinary_slots(&node, before).await, ordinary_slots(&node, after).await);

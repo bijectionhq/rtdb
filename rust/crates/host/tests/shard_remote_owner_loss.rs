@@ -8,9 +8,8 @@
 //! that names no peer; this one names two.
 
 use rtdb_cell::decide::LossEvidence;
-use rtdb_cell::lifecycle::shard_topology::{PrefixRange, ShardSplit};
+use rtdb_shard_api::admin::{PrefixRange, ShardSplit};
 use rtdb_cell::peer::Verdict;
-use rtdb_cell::records::LifecycleOutcome;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_store::register::Db;
 
@@ -33,10 +32,10 @@ async fn an_owner_seated_on_a_second_node_is_succeeded_by_home_and_handed_back_t
     home.put(db, &[(1, "one"), (2, "two"), (3, "three")]).await.unwrap();
 
     let seated = seat.identity().node().to_string();
-    let split = home.acts().split_shards(db, ShardSplit {
+    let split = home.split_shards(db, ShardSplit {
         giver: 0, receiver: 1, places: vec![PrefixRange { start: 0x8000_0000, end: None }], node: Some(seated.clone()), shards: 2,
     }).await.unwrap();
-    assert!(matches!(split, LifecycleOutcome::ShardSplit { receiver: 1, .. }));
+    assert_eq!(split["split"]["receiver"], 1);
 
     let handle = std::sync::Arc::clone(home.seats().held(db).expect("the database is awake on its home node").handle());
     let placement = handle.shard_reads().await.unwrap().expect("a database of two shards has shard reads").placement;
@@ -55,9 +54,17 @@ async fn an_owner_seated_on_a_second_node_is_succeeded_by_home_and_handed_back_t
         confirmed: true,
     };
     let successor = Db(uuid::Uuid::new_v4());
-    let (_, restored) = home.seats().declare_owner_lost(db, 1, successor, &evidence).await
+    #[derive(serde::Serialize)]
+    struct DeclaredOwnerLoss {
+        shard: u32,
+        successor: Db,
+        evidence: LossEvidence,
+    }
+    let order = std::collections::BTreeMap::from([("declare_owner_lost", DeclaredOwnerLoss { shard: 1, successor, evidence })]);
+    let restored = home.placed_lifecycle_act(db, &order).await
         .expect("an owner seated on another node is declared lost, never refused unsupported");
-    assert!(restored.cut.is_some(), "the receipt names the cut");
+    let receipt: rtdb_cell::records::RestoreReceipt = serde_json::from_value(restored["owner_lost"]["receipt"].clone()).unwrap();
+    assert!(receipt.cut.is_some(), "the receipt names the cut");
 
     let placement = handle.shard_reads().await.unwrap().expect("the restore kept the shards").placement;
     assert_eq!(placement.epoch(ShardId(1)), Some(epoch + 1), "the successor's authority is the next epoch (L5)");
@@ -68,4 +75,41 @@ async fn an_owner_seated_on_a_second_node_is_succeeded_by_home_and_handed_back_t
         "every row at or below the cut is read after the restore");
     home.kill().await;
     seat.kill().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn installed_topology_commands_split_and_merge_through_the_control_desk() {
+    use rtdb_cell::admin::{Reply, Request};
+    use rtdb_host::database_runtime::OperatorFlags;
+
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    let name = "operator-topology";
+    let Reply::Created { db, .. } = cell.admin(Request::Create { name: name.into(), pool: node.pool(), window_secs: None }).await.unwrap()
+    else { panic!("Control did not create the database") };
+    assert!(matches!(node.wake(db).await.unwrap(), Verdict::Accept { .. }));
+
+    let installation = rtdb_host::database_runtime::install();
+    let commands = installation.operator_commands();
+    let flags = |fields: &[(&str, &str)]| -> OperatorFlags {
+        fields.iter().map(|(key, value)| (key.to_string(), Some(value.to_string()))).collect()
+    };
+    let split = commands.iter().find(|command| command.name == "split").unwrap();
+    let order = (split.decode)(&flags(&[("name", name), ("receiver", "1"), ("ranges", "0x80000000:")])).unwrap();
+    let reply = cell.admin(order).await.unwrap();
+    assert!(matches!(&reply, Reply::Extension(_)));
+    let split = (split.render)(reply).unwrap();
+    assert_eq!(split["outcome"], "split");
+    assert_eq!(split["name"], name);
+    assert_eq!(split["receiver"], 1);
+
+    let merge = commands.iter().find(|command| command.name == "merge").unwrap();
+    let order = (merge.decode)(&flags(&[("name", name), ("shard", "1")])).unwrap();
+    let reply = cell.admin(order).await.unwrap();
+    assert!(matches!(&reply, Reply::Extension(_)));
+    let merged = (merge.render)(reply).unwrap();
+    assert_eq!(merged["outcome"], "merged");
+    assert_eq!(merged["shard"], 1);
+    assert!(merged["place"].as_u64().unwrap() > split["place"].as_u64().unwrap());
+    node.kill().await;
 }

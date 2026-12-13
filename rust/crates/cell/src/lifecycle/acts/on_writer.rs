@@ -16,7 +16,7 @@ use rtdb_value::error::{Anomaly, Result};
 use super::{LifecycleActs, SealOutcome, WriterSeat};
 use crate::decide::Outcome;
 use crate::lifecycle::restore_points::RestorePoints;
-use crate::lifecycle::shard_topology::ShardSplit;
+use crate::lifecycle::extension::{ExtensionPayload, ExtensionWriter, unsupported};
 use crate::lifecycle::seats::SeatKind;
 use crate::records::LifecycleOutcome;
 use crate::residency::Tenancy;
@@ -49,28 +49,18 @@ impl LifecycleActs {
         Ok(LifecycleOutcome::CensusRegisterEdited { database: db })
     }
 
-    /// An admitted operator split (SHARD-v2 R4), on the writer: the `Place` that gives the receiver its ranges and seats its
-    /// writer. Repeated by the desk's due-driven retry, it answers the `Place` it made.
-    pub async fn split_shards(&self, db: Db, split: ShardSplit) -> Result<LifecycleOutcome> {
-        let receiver = split.receiver;
-        let (place, epoch) = self.on_writer(db, |_| self.heads.split_shards(db, &split)).await?;
-        Ok(LifecycleOutcome::ShardSplit { database: db, receiver, place, epoch })
-    }
-
-    /// An admitted operator merge, on the writer: the shard's places go back to home by one `Place`.
-    pub async fn merge_shard(&self, db: Db, shard: u32) -> Result<LifecycleOutcome> {
-        let place = self.on_writer(db, |_| self.heads.merge_shard(db, shard)).await?;
-        Ok(LifecycleOutcome::ShardMerged { database: db, shard, place })
-    }
-
-    /// An admitted declared loss of the owner `shard` of `db` while home survives (SHARD-v2 R60 §2, S4), on home's writer: the
-    /// lost shard database's head is sealed `End{Lost{successor}}`, and the whole database restores in place to the loss's cut. Its
-    /// outcome is a restore's, whose receipt names the cut, the undone interval with the owners that had a write in it, and every
-    /// cause (S7). The writer keeps its epoch, so the scopes before and after are the same. Repeated by the desk's due-driven retry,
-    /// it finishes a procedure a failure left standing.
-    pub async fn declare_owner_lost(&self, db: Db, shard: u32, successor: Db, evidence: crate::decide::LossEvidence) -> Result<LifecycleOutcome> {
-        let (writer_epoch, restored) = self.on_writer(db, |_| self.heads.declare_owner_lost(db, shard, successor, &evidence)).await?;
-        Ok(self.restored_in_place(db, writer_epoch, restored))
+    /// Opens the admitted order before waking its database and runs it under the writer turn.
+    pub(super) async fn execute_extension(&self, db: Db, payload: &ExtensionPayload) -> Result<LifecycleOutcome> {
+        let (extension, seats) = self.extension.as_ref().ok_or_else(unsupported)?;
+        let order = extension.open(payload)?;
+        order.validate()?;
+        if let Some(rebuilt) = order.rebuilds(db) {
+            self.records.require_rebuildable(&self.cell, rebuilt).await?;
+        }
+        let answer = self.on_writer(db, |_| async move {
+            order.execute(ExtensionWriter::seated(db, seats)?).await
+        }).await?;
+        Ok(LifecycleOutcome::Extension(answer))
     }
 
     /// The Rewind of `db` to `version` where this node serves it as a database of shards (SHARD-v2 R60 §4, S7): in place on home's
@@ -98,21 +88,12 @@ impl LifecycleActs {
             pool: self.pool.clone(),
             cell: self.cell.clone(),
         };
-        let receipt = crate::records::RestoreReceipt {
-            predecessor: scope.clone(),
-            successor: scope,
-            restored: None,
-            cut: restored.cut.map(|(cut, time)| crate::records::LossCut { version: cut.0, time_micros: Some(time.0) }),
-            undone: restored.undone.map(|(after, through, owners)| crate::records::UndoneInterval { after: after.0, through: through.0, owners }),
-            cause: restored.causes,
-            marker_home_lsn: restored.marker.or(restored.stamped_head).map(|marker| rtdb_value::coord::Lsn(marker.0)),
-            certificate: restored.certificate,
-        };
+        let (receipt, marker_position) = crate::records::RestoreReceipt::from_in_place(scope, restored);
         LifecycleOutcome::Restored {
             database: db,
             writer_epoch,
             kept: None,
-            marker_position: restored.marker.or(restored.stamped_head).map_or(restored.restored.at, |marker| marker.0),
+            marker_position,
             receipt: Some(Box::new(receipt)),
         }
     }

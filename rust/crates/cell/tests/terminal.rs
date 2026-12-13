@@ -5,7 +5,6 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use rtdb_cell::due::{Disposition, DueReporter, DueSet, ReportPosition};
-use rtdb_cell::lifecycle::shard_topology::ShardSplit;
 use rtdb_cell::lifecycle::acts::{
     BirthPlan, Born, HeadAuthority, LifecycleActs, PreparedFork, SealOp, SealOutcome,
     VerifiedDiscardBirth, WriterSeat,
@@ -92,13 +91,6 @@ impl HeadAuthority for StubHeads {
     async fn derive(&self, _: Db, _: Disposition) -> Result<DueSet> { Ok(DueSet::default()) }
     async fn append_history_window(&self, _: Db, _: Duration) -> Result<u64> { Ok(0) }
     async fn edit_census_register(&self, _: Db, _: CensusRegister) -> Result<()> { Ok(()) }
-    async fn split_shards(&self, _: Db, _: &ShardSplit) -> Result<(u64, u64)> { Ok((7, 1)) }
-    async fn merge_shard(&self, _: Db, _: u32) -> Result<u64> { Ok(12) }
-    async fn declare_owner_lost(
-        &self, _: Db, _: u32, _: Db, _: &rtdb_cell::decide::LossEvidence,
-    ) -> Result<(u64, rtdb_shard::RestoredShards)> {
-        unreachable!("these scenarios do not declare a shard owner lost")
-    }
     async fn restore_shards(&self, _: Db, _: Version, _: [u8; 32], _: Option<u64>) -> Result<Option<(u64, rtdb_shard::RestoredShards)>> { Ok(None) }
     async fn restore_points(&self, _: Db) -> Result<RestorePoints> { unreachable!() }
     async fn head_view(&self, db: Db) -> Result<Option<HeadView>> {

@@ -13,7 +13,6 @@ use async_trait::async_trait;
 use parking_lot::Mutex;
 use rtdb_cell::decide::Place;
 use rtdb_cell::due::{Disposition, DueReporter, DueSet, ReportPosition};
-use rtdb_cell::lifecycle::shard_topology::ShardSplit;
 use rtdb_cell::lifecycle::acts::{
     BirthPlan, Born, HeadAuthority, LifecycleActs, PreparedFork, SealOp, SealOutcome, VerifiedDiscardBirth, WriterSeat,
 };
@@ -210,13 +209,6 @@ impl HeadAuthority for FakeHeads {
 
     async fn append_history_window(&self, _db: Db, _window: Duration) -> Result<u64> { Ok(1) }
     async fn edit_census_register(&self, _db: Db, _declaration: CensusRegister) -> Result<()> { Ok(()) }
-    async fn split_shards(&self, _: Db, _: &ShardSplit) -> Result<(u64, u64)> { Ok((7, 1)) }
-    async fn merge_shard(&self, _: Db, _: u32) -> Result<u64> { Ok(12) }
-    async fn declare_owner_lost(
-        &self, _: Db, _: u32, _: Db, _: &rtdb_cell::decide::LossEvidence,
-    ) -> Result<(u64, rtdb_shard::RestoredShards)> {
-        unreachable!("these scenarios do not declare a shard owner lost")
-    }
     async fn restore_shards(&self, _: Db, _: Version, _: [u8; 32], _: Option<u64>) -> Result<Option<(u64, rtdb_shard::RestoredShards)>> { Ok(None) }
     async fn restore_points(&self, _db: Db) -> Result<RestorePoints> {
         Ok(RestorePoints {
