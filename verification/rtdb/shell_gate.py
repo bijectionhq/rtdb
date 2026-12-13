@@ -20182,7 +20182,7 @@ class ShellTests(unittest.TestCase):
             ("the anchor chooses only the request's place and the claim is sealed from the evidence alone",
              ".and_then(|parts| parts.write_anchor(self.places.as_ref()))", ".and_then(|_| None)"),
             ("the captured write routes its first place through the shard runtime",
-             ".anchor_write(places).map(|route| route.anchor)", ".anchor_write(None).map(|route| route.anchor)"),
+             ".anchor_write(places)", ".anchor_write(None)"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

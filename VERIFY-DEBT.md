@@ -6242,3 +6242,6 @@ Implementation only under owner items 31 and 33. The following commands and reca
 - Qualify placed owner Changes across promotion, a moved route, and a terminal snapshot, with no placed registration on unary SealedChanges.
 
 - HR-3 serving routing. Run `cargo test --locked -p rtdb-shard --lib placement::serving` and the SQL sharded serving and bounded write-anchor regressions.
+
+- HR-1 pending custody. Run `cargo test --locked -p rtdb-shard --lib a_pending_merge_reads_its_receipt_from_the_giver_until_composition`.
+  Qualify the fail-closed lookup for a malformed live receipt directory alongside the populated retry-key seek.

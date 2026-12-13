@@ -801,6 +801,10 @@ pub async fn stored_receipt_anchors(
     at: Cut, admission: &mut Admission,
 ) -> Result<BTreeSet<rtdb_value::id::Place>> {
     let table = receipts_table();
+    if head.snapshot().iter_segments(&table).any(|segment| !segment.has_binary_keys()) {
+        return Err(Anomaly::from_code(crate::errors::FOLD_MISMATCH,
+            "The live receipt rows have no ordered retry-key directory"));
+    }
     let (lo, hi) = time_map::receipt_key_range(namespace, key);
     let lookup = ReadKey::Seek { table: table.clone(), lo: lo.clone(), hi: hi.clone() };
     let reads = prefetch(head, storage, &BTreeSet::from([lookup]), at, admission).await?;

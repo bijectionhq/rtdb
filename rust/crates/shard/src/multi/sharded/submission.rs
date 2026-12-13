@@ -187,6 +187,29 @@ fn receipt_holder(
     Ok(placement.owner(cell).shard)
 }
 
+#[cfg(test)]
+#[test]
+fn a_pending_merge_reads_its_receipt_from_the_giver_until_composition() {
+    use crate::shard_placement::ShardPlacement;
+    use rtdb_fold_persisted::history::PlacedRange;
+    use rtdb_value::cell::CellMask;
+
+    let start = 5u32.to_be_bytes();
+    let anchor = Place::At(start);
+    let range = [PlacedRange::Prefixes { start, end: Some(6u32.to_be_bytes()) }];
+    let giver = ShardId(1);
+    let mut placement = ShardPlacement::default();
+    placement.stream(giver, [7; 16], 5).unwrap();
+    placement.place(&range, giver, 1, 10).unwrap();
+    assert_eq!(receipt_holder(&placement, &BTreeMap::new(), anchor).unwrap(), giver);
+
+    placement.place(&range, ShardId::HOME, 0, 20).unwrap();
+    let pending = BTreeMap::from([(Version(20), CellMask::of(anchor.cells()))]);
+    assert_eq!(receipt_holder(&placement, &pending, anchor).unwrap(), giver);
+    assert_eq!(receipt_holder(&placement, &pending, Place::Home).unwrap(), ShardId::HOME);
+    assert_eq!(receipt_holder(&placement, &BTreeMap::new(), anchor).unwrap(), ShardId::HOME);
+}
+
 async fn receipt_at(core: &WriterCore, head: &HeadState, request: &GuardedWrite, anchor: Place) -> Result<Option<Receipt>> {
     let memory = Arc::clone(&core.options().memory);
     let mut admission = Admission::read(&memory)?;
