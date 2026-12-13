@@ -22,8 +22,25 @@ use rtdb_value::{cell::CellRange, coord::Lsn, error::{Anomaly, Code, Kind, Resul
 use crate::data::v1::{self as proto, cut_certificate::Opening};
 
 pub use rtdb_history::errors::CERTIFICATE_INVALID;
-use rtdb_history::evidence::PlacedEvidence;
-pub use rtdb_history::certificate::{AckVerdict, OwnerIdentity, VerifiedAckRoster, VerifiedBoundary};
+use rtdb_history::evidence::{CarriedVersionCut, PlacedEvidence};
+pub use rtdb_history::certificate::{OwnerIdentity, VerifiedBoundary};
+
+/// What judging an Exact acknowledgement under a verified roster established.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AckVerdict {
+    Verified,
+    Provisional,
+    /// An authenticated owner row or segment range excludes the acknowledged frame.
+    Contradiction(Invalid),
+}
+
+/// An acknowledgement roster the installed verifier authenticated (R79 §3.5). Only it judges a placed Exact acknowledgement's
+/// actual frame; a roster that does not cover the frame answers [`AckVerdict::Provisional`].
+pub trait VerifiedRoster: Send + Sync + std::fmt::Debug {
+    fn verify_ack(
+        &self, database: [u8; 16], v: u64, frame: &core::OpenedFrame, state: &mut HistoryState,
+    ) -> std::result::Result<AckVerdict, Invalid>;
+}
 
 pub const UNSUPPORTED_CUT_EXTENSION: Code =
     Code::new("rtdb.adapter/unsupported-cut-extension", Kind::Unsupported(UnsupportedKind::Unsupported));
@@ -52,14 +69,16 @@ pub trait CutVerifier: Send + Sync {
     fn verify_ack_refresh(
         &self, opening: &proto::CutCertificate, roster: &Option<proto::AckRoster>, database: [u8; 16], version: u64,
         state: &mut HistoryState,
-    ) -> Result<VerifiedAckRoster>;
+    ) -> Result<Box<dyn VerifiedRoster>>;
     /// Verifies a sharded restore's full surviving cut and the incarnation its signed Mark names (R79 §6).
     fn verify_restore(
         &self, wire: &proto::CutCertificate, cut: &proto::Cut, undone: &crate::cell::v1::RestoreUndone, marker_lsn: Lsn,
         database: [u8; 16], state: &mut HistoryState,
     ) -> Result<Verified>;
-    /// Opens a full-coverage placed certificate at the cut's logical coordinate.
-    fn certified_version_cut(&self, cut: rtdb_value::coord::Cut, wire: &proto::CutCertificate) -> Result<core::CertifiedVersionCut>;
+    /// Admits a full-coverage placed certificate at the cut's logical coordinate, carried opaque.
+    fn certified_version_cut(&self, cut: rtdb_value::coord::Cut, wire: &proto::CutCertificate) -> Result<CarriedVersionCut>;
+    /// The incarnation a carried placed certificate names: its Mark's home log position.
+    fn certified_incarnation(&self, certificate: &PlacedEvidence) -> Result<Lsn>;
     /// The placed reduction of one ordered feed stream.
     fn feed_reducer(&self) -> Box<dyn FeedReducer>;
     /// The time witness of a placed owner page.
@@ -167,12 +186,13 @@ pub fn exact_applied_frame(applied: &proto::Applied, database: [u8; 16]) -> Resu
 /// Checks an Exact acknowledgement against the current verified roster, if it covers the commit.
 /// A provisional result can be retried locally after an evidenced zero-query head read refreshes the roster.
 pub fn verify_applied(
-    applied: &proto::Applied, database: [u8; 16], cache: Option<&VerifiedAckRoster>, state: &mut ClientState,
+    applied: &proto::Applied, database: [u8; 16], cache: Option<&dyn VerifiedRoster>, state: &mut ClientState,
 ) -> Result<AckVerdict> {
     let (version, frame) = exact_applied_frame(applied, database)?;
     if frame.header.placed() {
         state.require_verifier()?;
-        return core::verify_placed_ack(database, version, &frame, cache, &mut state.history).map_err(Invalid::anomaly);
+        let Some(cache) = cache else { return Ok(AckVerdict::Provisional) };
+        return cache.verify_ack(database, version, &frame, &mut state.history).map_err(Invalid::anomaly);
     }
     state.history.require_single_log(version).map_err(Invalid::anomaly)?;
     state.history.single_log_high = state.history.single_log_high.max(version);
@@ -184,7 +204,7 @@ pub fn verify_applied(
 /// for local verification of Exact acknowledgements.
 pub fn verify_ack_refresh(
     page: &proto::ReadPage, database: [u8; 16], state: &mut ClientState,
-) -> Result<VerifiedAckRoster> {
+) -> Result<Box<dyn VerifiedRoster>> {
     let cut = required(&page.cut)?;
     if cut.database_id.as_ref() != database || !page.answers.is_empty() || page.speculative.is_some() {
         return Err(Invalid::Ack.anomaly());
@@ -301,9 +321,15 @@ pub fn verify_loss(
 /// installed verifier decodes it; a composition without one refuses typed.
 pub fn certified_version_cut(
     cut: &proto::Cut, wire: &proto::CutCertificate, verifier: Option<&'static dyn CutVerifier>,
-) -> Result<core::CertifiedVersionCut> {
+) -> Result<CarriedVersionCut> {
     let database = cut.database_id.as_ref().try_into().map_err(|_| Invalid::Identity.anomaly())?;
     require(verifier)?.certified_version_cut(rtdb_value::coord::Cut::new(database, cut.position), wire)
+}
+
+/// The incarnation a carried placed certificate names, read by the installed verifier; a composition without one refuses
+/// typed.
+pub fn certified_incarnation(certificate: &PlacedEvidence, verifier: Option<&'static dyn CutVerifier>) -> Result<Lsn> {
+    require(verifier)?.certified_incarnation(certificate)
 }
 
 /// Verifies a sharded restore's full surviving cut and the new incarnation named by the signed Mark.

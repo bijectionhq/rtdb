@@ -217,7 +217,7 @@ async fn a_loss_successor_born_through_the_seats_holds_each_shares_deadline_once
         else { panic!("the declaration births D′") };
 
     let cut = cut.unwrap();
-    let certificate = rtdb_history::certificate::Certificate::open(&certificate.unwrap()).unwrap();
+    let certificate = rtdb_shard_proof::Certificate::open(&certificate.unwrap()).unwrap();
     assert_eq!(certificate.version, cut.version);
     assert_eq!(certificate.judge.frame.open().unwrap().database, *db.0.as_bytes());
 

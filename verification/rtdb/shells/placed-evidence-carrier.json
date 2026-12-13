@@ -1,34 +1,44 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/history/src/evidence.rs"],
+      "paths": [
+        "rust/crates/history/src/evidence.rs"
+      ],
       "require": {
         "the carrier's one byte constructor frames the bytes without reading them (seam revision R, SHARD decision 1)": "pub fn framed\\(tag: EvidenceTag, bytes: impl Into<Arc<\\[u8\\]>>\\) -> Self \\{\\s*let bytes = bytes\\.into\\(\\);\\s*Self \\{ tag, digest: digest\\(tag, &bytes\\), bytes \\}\\s*\\}",
         "the carrier's digest binds its tag and its bytes (N1)": "Sha256::new\\(\\)\\.chain_update\\(b\"rtdb\\.evidence\\.v1\"\\)\\.chain_update\\(tag\\.0\\.to_be_bytes\\(\\)\\)\\.chain_update\\(bytes\\)"
       }
     },
     {
-      "paths": ["rust/crates/history/src/certificate.rs"],
+      "paths": [
+        "rust/crates/shard-proof/src/certificate.rs"
+      ],
       "require": {
         "a malformed parent certificate is refused at admission (SHARD decision 1)": "pub fn open\\(evidence: &PlacedEvidence\\) -> Result<Self, Invalid> \\{\\s*if evidence\\.tag\\(\\) != EvidenceTag::CUT_CERTIFICATE \\{ return Err\\(Invalid::Malformed\\); \\}\\s*serde_json::from_slice\\(evidence\\.bytes\\(\\)\\)\\.map_err\\(\\|_\\| Invalid::Malformed\\)"
       }
     },
     {
-      "paths": ["rust/crates/log/src/sealed_frame.rs"],
+      "paths": [
+        "rust/crates/log/src/sealed_frame.rs"
+      ],
       "require": {
         "the sealed birth keeps only the length framing of the parent certificate (SHARD decision 1)": "let \\(certificate, bytes\\) = rest\\.split_at_checked\\(u32::from_be_bytes\\(\\*length\\) as usize\\)\\.ok_or_else\\(malformed\\)\\?;\\s*let certificate = rtdb_history::evidence::PlacedEvidence::framed\\(rtdb_history::evidence::EvidenceTag::CUT_CERTIFICATE, certificate\\);"
       }
     },
     {
-      "paths": ["rust/crates/cell/src/lifecycle/seats/fork.rs"],
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats/fork.rs"
+      ],
       "require": {
-        "fork admission opens the carried parent certificate before any decision on it (SHARD decision 1)": "\\(None, None\\) => Ok\\(\\(\\)\\),\\s*\\(Some\\(evidence\\), Some\\(expected\\)\\) => \\{\\s*let certificate = rtdb_history::certificate::Certificate::open\\(evidence\\)\\s*\\.map_err\\(rtdb_history::certificate::Invalid::anomaly\\)\\?;\\s*if Version\\(certificate\\.version\\) == cut && certificate\\.judge\\.fold\\.incarnation\\.marker_position\\(\\) == expected"
+        "fork admission opens the carried parent certificate before any decision on it (SHARD decision 1)": "\\(None, None\\) => Ok\\(\\(\\)\\),\\s*\\(Some\\(evidence\\), Some\\(expected\\)\\) => \\{\\s*if rtdb_shard::certified_cut\\(evidence\\)\\? == \\(cut, expected\\)"
       }
     },
     {
-      "paths": ["rust/crates/cell/src/lifecycle/seats.rs"],
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats.rs"
+      ],
       "require": {
-        "a loss successor's surviving version is read where its parent certificate is admitted (SHARD decision 1)": "let version = rtdb_history::certificate::Certificate::open\\(&certificate\\)\\s*\\.map_err\\(rtdb_history::certificate::Invalid::anomaly\\)\\?\\.version;"
+        "a loss successor's surviving version is read where its parent certificate is admitted (SHARD decision 1)": "let \\(rtdb_value::coord::Version\\(version\\), _\\) = rtdb_shard::certified_cut\\(&certificate\\)\\?;"
       }
     },
     {
@@ -45,6 +55,14 @@
       ],
       "forbid": {
         "base carriers hold a cut certificate or roster only as the opaque PlacedEvidence (seam revision R)": "certificate::(?:Certificate|AckRoster)\\b"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/reads/certificate.rs"
+      ],
+      "require": {
+        "the shard runtime opens a carried certificate for base through the placed verifier, refusing it typed (SHARD decisions 1, 3)": "pub fn certified_cut\\(evidence: &PlacedEvidence\\) -> Result<\\(Version, Lsn\\)> \\{\\s*rtdb_shard_proof::certified_cut\\(evidence\\)\\.map\\(\\|\\(version, incarnation\\)\\| \\(Version\\(version\\), incarnation\\)\\)\\s*\\.map_err\\(certificate::Invalid::anomaly\\)"
       }
     }
   ]

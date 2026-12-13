@@ -2040,10 +2040,10 @@ mod tests {
             assert_eq!(verify_applied(&applied, writer.database_id(), None, &mut ack_state).unwrap(), AckVerdict::Provisional);
             assert_eq!(ack_state.history.head_watermark, 0);
             let roster = verify_ack_refresh(&refreshed, writer.database_id(), &mut ack_state).unwrap();
-            assert_eq!(verify_applied(&applied, writer.database_id(), Some(&roster), &mut ack_state).unwrap(), AckVerdict::Verified);
+            assert_eq!(verify_applied(&applied, writer.database_id(), Some(roster.as_ref()), &mut ack_state).unwrap(), AckVerdict::Verified);
             let mut forged = applied.clone();
             forged.xact_opening.as_mut().unwrap().participants.clear();
-            assert!(verify_applied(&forged, writer.database_id(), Some(&roster), &mut ack_state).is_err());
+            assert!(verify_applied(&forged, writer.database_id(), Some(roster.as_ref()), &mut ack_state).is_err());
             let mut request = typed_read();
             request.queries[0].predicate.as_mut().unwrap().places = vec![home.clone().into(), remote.clone().into()];
             request.require_cut_evidence = true;
@@ -2054,7 +2054,7 @@ mod tests {
                 &CancellationToken::new(), false,
             ).await.unwrap();
             let evidence = certified.certificate.unwrap();
-            let certificate = rtdb_history::certificate::Certificate::open(&evidence).unwrap();
+            let certificate = rtdb_shard_proof::Certificate::open(&evidence).unwrap();
             let bindings = &certified.read_bindings;
             assert_eq!(bindings[0].tables[&table], head.snapshot().table_entry(&table.table_ref()).unwrap().oid);
             let (_, windows) = rtdb_typed::read::ReadBinding::coverage(bindings);

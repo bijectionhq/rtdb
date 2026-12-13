@@ -653,7 +653,7 @@ mod seal_terminal_tests {
         let decoded = decoded_fork(&request).unwrap();
         let ForkParentEvidence::Certified(proof) = &decoded.evidence else { panic!("a certified version") };
         assert_eq!(proof.basis().version(), Version(40));
-        assert_eq!(proof.certificate().judge.frame.open().unwrap().at, 21);
+        assert_eq!(rtdb_shard_proof::Certificate::open(proof.certificate()).unwrap().judge.frame.open().unwrap().at, 21);
         assert!(request.parent_seal.is_none());
 
         let mut reply = ForkedChild {

@@ -776,7 +776,7 @@ async fn exact_point_footprint_can_certify_a_version_committed_by_the_other_half
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].0.id, id);
         assert!(resume.is_none());
-        let core = &rtdb_history::certificate::Certificate::open(read.certificate.as_ref().unwrap()).unwrap();
+        let core = &rtdb_shard_proof::Certificate::open(read.certificate.as_ref().unwrap()).unwrap();
         assert_eq!(core.owners.iter().map(|proof| proof.at_v.row.shard).collect::<Vec<_>>(), [0, 2]);
         let mut wire = {
             use rtdb_adapter_api::evidence::certificate::CutVerifier as _;

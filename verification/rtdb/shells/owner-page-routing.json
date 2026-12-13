@@ -26,7 +26,7 @@
     },
     {
       "paths": [
-        "rust/crates/history/src/certificate.rs"
+        "rust/crates/shard-proof/src/certificate.rs"
       ],
       "require": {
         "OP5 an owner boundary opens exactly its next authenticated leaf": "ReadKind::FeedBoundary\\ \\{\\ after\\ \\}\\ if\\ after\\.checked_add\\(1\\)\\ !=\\ Some\\(v\\)\\ \\|\\|\\ e_v\\.version\\ !=\\ v\\ =>\\ return\\ Err\\(Invalid::Feed\\),"

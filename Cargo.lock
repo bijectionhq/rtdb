@@ -5552,6 +5552,8 @@ dependencies = [
  "rtdb-history",
  "rtdb-log",
  "rtdb-value",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

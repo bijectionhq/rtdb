@@ -5,7 +5,7 @@
         "rust/crates/database/src/serving.rs"
       ],
       "require": {
-        "R105 a placed strict scan certifies its completed physical window": "if let Some\\(scan\\) = &rows\\.scan \\{\\s*reads\\.authenticated_scan_page\\(database, version, &selection, scan\\.window, scan\\.window\\.start, incarnation\\)\\.await"
+        "R105 a placed strict scan certifies its completed physical window": "let scanned = rows\\.scan\\.as_ref\\(\\)\\.map\\(\\|scan\\| scan\\.window\\);\\s*let certificate = reads\\.authenticated_evidence\\(database, version, &selection, &kind, scanned, incarnation\\)\\.await"
       }
     },
     {
@@ -32,6 +32,14 @@
       "require": {
         "R105 a strict scan supports its sealed section cursor": "fn supports_section_cursor\\(shape: &Shape\\) -> bool \\{\\s*matches!\\(shape, Shape::Rows \\{ \\.\\. \\} \\| Shape::StrictScan \\{ \\.\\. \\}",
         "R105 a strict scan continuation routes to the sealed cut": "\\(None, Some\\(after\\)\\) if matches!\\(query\\.shape, Some\\(Shape::Rows\\(_\\) \\| Shape::StrictScan\\(_\\)[^\\n]*\\)\\) =>\\s*SealedSectionCursor::from_wire\\(after\\)\\?\\.cut\\(\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/reads/certificate.rs"
+      ],
+      "require": {
+        "R105 the shard runtime certifies a strict scan page over exactly its completed window": "Some\\(window\\) => self\\.authenticated_scan_page\\(database, version, selection, window, window\\.start, incarnation_lsn\\)\\.await\\?,"
       }
     }
   ]

@@ -33,7 +33,8 @@ use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::{cell::CellRange, coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 
-use rtdb_history::certificate::{self, Certificate, ClientState, ReadKind, Selection};
+use rtdb_history::certificate::{ClientState, ReadKind, Selection};
+use rtdb_shard_proof::Certificate;
 
 use crate::placement::tiling::{Answer, require_tiling};
 
@@ -189,7 +190,7 @@ impl DueInventoryPage {
             Some(proof) => {
                 let mut next = state.clone();
                 let selection = Selection { tables: Vec::new(), windows: vec![CellRange::ALL] };
-                let verified = certificate::verify(proof, self.database, version.0, &selection, &ReadKind::Coverage, &mut next)
+                let verified = rtdb_shard_proof::verify(proof, self.database, version.0, &selection, &ReadKind::Coverage, &mut next)
                     .map_err(|error| error.anomaly())?;
                 let placement = proof.placement.as_ref().ok_or_else(|| invalid("The certificate has no cell tiling"))?;
                 let mut proved = std::collections::BTreeMap::<u32, Vec<CellRange>>::new();

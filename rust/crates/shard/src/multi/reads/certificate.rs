@@ -5,10 +5,12 @@ use std::collections::BTreeSet;
 use rtdb_fold_persisted::{head::HeadState, history::ShardPlacement};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_history::{
-    certificate::{self, Certificate, ClientState, HomeProof, OwnerEvidence, OwnerProof, ReadKind,
+    certificate::{self, ClientState, HomeProof, OwnerEvidence, OwnerProof, ReadKind,
         SealedOwner, Selection, TrailProof},
     merkle::RangeProof,
 };
+use rtdb_history::evidence::PlacedEvidence;
+use rtdb_shard_proof::Certificate;
 use rtdb_value::{cell::CellRange, coord::{Lsn, Version}, error::{Anomaly, Result}};
 use rtdb_writer::errors::INCOMPLETE;
 use uuid::Uuid;
@@ -173,11 +175,31 @@ impl crate::ShardReads {
         self.authenticated_cut(database, version, &selection, &kind, incarnation_lsn).await
     }
 
+    /// The certificate of an admitted cut ([`Self::authenticated_cut`]), or of a strict scan's completed window
+    /// ([`Self::authenticated_scan_page`]), carried opaque: what base serving forwards and never opens.
+    pub async fn authenticated_evidence(
+        &self, database: Uuid, version: Version, selection: &Selection, kind: &ReadKind, scan: Option<CellRange>,
+        incarnation_lsn: Lsn,
+    ) -> Result<PlacedEvidence> {
+        let certificate = match scan {
+            Some(window) => self.authenticated_scan_page(database, version, selection, window, window.start, incarnation_lsn).await?,
+            None => self.authenticated_cut(database, version, selection, kind, incarnation_lsn).await?,
+        };
+        certificate.evidence().map_err(certificate::Invalid::anomaly)
+    }
+
 }
 
 impl crate::ShardReads {
+    /// The roster beneath the same Mark as a carried zero-query head certificate, carried opaque. The certificate is opened
+    /// here, in the shard runtime, never by base serving (SHARD decision 3).
+    pub fn ack_roster_evidence(&self, certificate: &PlacedEvidence) -> Result<PlacedEvidence> {
+        let opened = Certificate::open(certificate).map_err(certificate::Invalid::anomaly)?;
+        self.ack_roster(&opened.judge.fold)?.evidence().map_err(certificate::Invalid::anomaly)
+    }
+
     /// The full owner and segment openings beneath the same Mark as a zero-query head reply.
-    pub fn ack_roster(&self, fold: &rtdb_history::mark_fold::MarkFold) -> Result<certificate::AckRoster> {
+    pub fn ack_roster(&self, fold: &rtdb_history::mark_fold::MarkFold) -> Result<rtdb_shard_proof::AckRoster> {
         let placement = self.readers.get(&ShardId::HOME).and_then(|reader| reader.head())
             .map(|head| head.meta.shard_placement().clone());
         let missing = || required(Version(fold.w));
@@ -192,7 +214,7 @@ impl crate::ShardReads {
             .collect::<Option<Vec<_>>>().ok_or_else(missing)?;
         let proof = RangeProof::prove(state.trail_hashes().get(..size).ok_or_else(missing)?, first, leaves.len() as u64)
             .ok_or_else(missing)?;
-        Ok(certificate::AckRoster {
+        Ok(rtdb_shard_proof::AckRoster {
             owners: judge.owners().copied().collect(), segments: judge.segments.to_vec(), tenures: judge.tenures.to_vec(),
             trail: TrailProof { leaves, proof }, historical,
         })
@@ -252,6 +274,21 @@ pub async fn authenticate_retained_cut(
     let selection = Selection { tables: Vec::new(), windows: vec![CellRange::ALL] };
     build(logs, database, placement, None, version, &selection, &ReadKind::Coverage, state.incarnation().marker_position())
         .await.map(Box::new).map(Some)
+}
+
+/// [`authenticate_retained_cut`], carried opaque for base lifecycle code, which forwards it and never opens it.
+pub async fn authenticate_retained_evidence(
+    logs: &dyn CertificateFrames, database: Uuid, placement: &ShardPlacement, version: Version,
+) -> Result<Option<PlacedEvidence>> {
+    authenticate_retained_cut(logs, database, placement, version).await?
+        .map(|retained| retained.evidence().map_err(certificate::Invalid::anomaly)).transpose()
+}
+
+/// The version and incarnation a carried certificate names, read in the shard runtime for base lifecycle code (SHARD
+/// decisions 1 and 3): malformed content is refused typed, and base never opens the certificate itself.
+pub fn certified_cut(evidence: &PlacedEvidence) -> Result<(Version, Lsn)> {
+    rtdb_shard_proof::certified_cut(evidence).map(|(version, incarnation)| (Version(version), incarnation))
+        .map_err(certificate::Invalid::anomaly)
 }
 
 /// A certified archive cut before a handoff, or the dedicated page at the boundary.
@@ -396,7 +433,7 @@ impl crate::LogShardDatabases {
         };
         let kind = ReadKind::PlacedOwnerPage { after: after.0, owner: owner.0, witness: witness.clone() };
         let mut client = ClientState { incarnation_lsn: incarnation, ..ClientState::default() };
-        let verified = certificate::verify(&proof, database.into_bytes(), cut.0, selection, &kind, &mut client)
+        let verified = rtdb_shard_proof::verify(&proof, database.into_bytes(), cut.0, selection, &kind, &mut client)
             .map_err(certificate::Invalid::anomaly)?;
         let owner = verified.owner_page.ok_or_else(missing)?;
         let certificate = ArchiveOwnerCertificate::Placed { certificate: Box::new(proof), witness };
@@ -654,7 +691,7 @@ pub(crate) async fn build(
         at_version, tables, placement: placement_proof, owners, undone: judge.undone.to_vec(),
     };
     let mut client = ClientState { incarnation_lsn, ..ClientState::default() };
-    certificate::verify(&certificate, database.into_bytes(), version.0, selection, kind, &mut client)
+    rtdb_shard_proof::verify(&certificate, database.into_bytes(), version.0, selection, kind, &mut client)
         .map_err(|error| missing().with_context("verification", format!("{error:?}").into()))?;
     Ok(certificate)
 }
@@ -858,7 +895,7 @@ mod tests {
                 let selection = Selection { tables: vec![page.table], windows: vec![page.window] };
                 let kind = ReadKind::PlacedOwnerPage { after: CUT.0, owner: page.owner.0, witness: None };
                 let mut client = ClientState::default();
-                let verified = certificate::verify(proof, HOME.into_bytes(), CUT.0, &selection, &kind, &mut client).unwrap();
+                let verified = rtdb_shard_proof::verify(proof, HOME.into_bytes(), CUT.0, &selection, &kind, &mut client).unwrap();
                 assert_eq!(verified.owner_page.unwrap().owner, page.owner.0);
                 Ok((page.owner, page.owner_database, page.window))
             }
@@ -953,7 +990,7 @@ mod tests {
                 let ArchiveOwnerCertificate::Placed { certificate: proof, .. } = point.certificate else { panic!("Expected placed proof") };
                 let selected = Selection { tables: vec![point.table], windows: vec![point.point.window()] };
                 let kind = ReadKind::PlacedOwnerPage { after: CUT.0, owner: admitted.0, witness: None };
-                let verified = certificate::verify(proof, HOME.into_bytes(), CUT.0, &selected, &kind, &mut ClientState::default()).unwrap();
+                let verified = rtdb_shard_proof::verify(proof, HOME.into_bytes(), CUT.0, &selected, &kind, &mut ClientState::default()).unwrap();
                 assert_eq!(verified.owner_windows, [PlacementLeaf {
                     start: point.point.cell, end: point.point.cell.checked_add(1), shard: admitted.0,
                 }]);

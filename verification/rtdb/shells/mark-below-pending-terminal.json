@@ -38,9 +38,16 @@
         "rust/crates/history/src/certificate.rs"
       ],
       "require": {
-        "X.36 the verifier asserts v ≤ fold.w": "if certificate\\.version != v \\|\\| v > fold\\.w \\{\\s*return Err\\(Invalid::Judge\\);",
-        "X.36 a fence the judge's fold reached above its certified cut proves nothing": "OwnerEvidence::Fenced => \\{\\s*(?://[^\\n]*\\n\\s*)*if row\\.fenced_through < owed \\|\\| row\\.fenced_through > fold\\.w \\{\\s*return Err\\(Invalid::Incomplete\\);",
         "X.36.1 a judge authenticates at or above its certified cut": "\\|\\| !marks_fold \\|\\| fold\\.w > judge\\.version\\s*(?://[^\\n]*\\n\\s*)*\\|\\| \\(fold\\.w < judge\\.version"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard-proof/src/certificate.rs"
+      ],
+      "require": {
+        "X.36 the verifier asserts v ≤ fold.w": "if certificate\\.version != v \\|\\| v > fold\\.w \\{\\s*return Err\\(Invalid::Judge\\);",
+        "X.36 a fence the judge's fold reached above its certified cut proves nothing": "OwnerEvidence::Fenced => \\{\\s*(?://[^\\n]*\\n\\s*)*if row\\.fenced_through < owed \\|\\| row\\.fenced_through > fold\\.w \\{\\s*return Err\\(Invalid::Incomplete\\);"
       }
     },
     {

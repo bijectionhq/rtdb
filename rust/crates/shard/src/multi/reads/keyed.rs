@@ -3,10 +3,11 @@
 use rtdb_fold_persisted::{head::HeadState, history::ShardPlacement, sections::KeyedRowAddress};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_history::{
-    certificate::{Certificate, ReadKind, Selection},
+    certificate::{ReadKind, Selection},
     mark_fold::{FoldLeaf, PlacementLeaf, tree_of},
 };
 use rtdb_index::witness::PlaceCensusHold;
+use rtdb_shard_proof::Certificate;
 use rtdb_typed::changes::{KeySelector, WriterChangeCursor, lanes::Lane};
 use rtdb_value::{cell::{Cell, CellRange}, coord::{Cut, Version}, error::{Anomaly, Result}, id::{Iid, Place, TableRef}};
 use uuid::Uuid;

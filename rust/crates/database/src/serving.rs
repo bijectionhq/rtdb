@@ -883,17 +883,14 @@ impl HostedDatabase {
                         };
                         let database = uuid::Uuid::from_bytes(self.handle.database_id());
                         let incarnation = head.shard_placement().mark_fold_state().incarnation().marker_position();
-                        let certificate = if let Some(scan) = &rows.scan {
-                            reads.authenticated_scan_page(database, version, &selection, scan.window, scan.window.start, incarnation).await
-                        } else {
-                            reads.authenticated_cut(database, version, &selection, &kind, incarnation).await
-                        }.map_err(|error| {
-                            tracing::debug!(%error, "The admitted placed cut has no verifying certificate");
-                            required()
-                        })?;
+                        let scanned = rows.scan.as_ref().map(|scan| scan.window);
+                        let certificate = reads.authenticated_evidence(database, version, &selection, &kind, scanned, incarnation).await
+                            .map_err(|error| {
+                                tracing::debug!(%error, "The admitted placed cut has no verifying certificate");
+                                required()
+                            })?;
                         if queries.is_empty() && kind == rtdb_history::certificate::ReadKind::Head {
-                            rows.ack_roster = Some(reads.ack_roster(&certificate.judge.fold)?.evidence()
-                                .map_err(rtdb_history::certificate::Invalid::anomaly)?);
+                            rows.ack_roster = Some(reads.ack_roster_evidence(&certificate)?);
                         }
                         if !globals.is_empty() {
                             let home = reads.pin_cut(&BTreeSet::from([ShardId::HOME]), version).await?;
@@ -901,7 +898,7 @@ impl HostedDatabase {
                             let held = home.part(ShardId::HOME).ok_or_else(required)?;
                             rows.global_generations = Some(global_generations_at(&held.head().meta, rows.cut, globals));
                         }
-                        rows.certificate = Some(certificate.evidence().map_err(rtdb_history::certificate::Invalid::anomaly)?);
+                        rows.certificate = Some(certificate);
                     } else if position != 0 && (strict_scan || evidence != AdapterReadEvidence::None) {
                         let exact = self.handle.adapter_cut_evidence(position).await?
                             .ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::CUT_UNSEALABLE, "The cut's Exact frame is unavailable")
@@ -951,14 +948,6 @@ impl HostedDatabase {
         &self, position: u64, selection: &rtdb_history::certificate::Selection, kind: &rtdb_history::certificate::ReadKind,
         principal: Option<[u8; 32]>,
     ) -> Result<rtdb_history::evidence::PlacedEvidence> {
-        self.adapter_certificate(position, selection, kind, principal).await?.evidence().map_err(rtdb_history::certificate::Invalid::anomaly)
-    }
-
-    /// Authenticates an admitted adapter cut under home's durable Mark.
-    pub(crate) async fn adapter_certificate(
-        &self, position: u64, selection: &rtdb_history::certificate::Selection, kind: &rtdb_history::certificate::ReadKind,
-        principal: Option<[u8; 32]>,
-    ) -> Result<rtdb_history::certificate::Certificate> {
         self.serve(async {
             let admission = self.handle.admit_replica_read(Some(position)).await?;
             let version = rtdb_value::coord::Version(position);
@@ -970,7 +959,7 @@ impl HostedDatabase {
                 reads = self.handle.shard_reads_under(&admission).await?.ok_or_else(required)?;
             }
             let incarnation = reads.placement.mark_fold_state().incarnation().marker_position();
-            reads.authenticated_cut(uuid::Uuid::from_bytes(self.handle.database_id()), version, selection, kind, incarnation).await
+            reads.authenticated_evidence(uuid::Uuid::from_bytes(self.handle.database_id()), version, selection, kind, None, incarnation).await
                 .map_err(|error| {
                     tracing::debug!(%error, "The adapter cut has no verifying certificate");
                     required()

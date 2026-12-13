@@ -8,13 +8,15 @@ use rtdb_adapter_api::evidence::certificate::{
     decode_table_classes, encode_frame, encode_home_proof, encode_range, leaves, placed_opening, range, required, sealed_frame,
 };
 use rtdb_history::certificate::{
-    AckRoster, Certificate, ClientState as HistoryState, HomeProof, Invalid, OwnerEvidence, OwnerProof, PlacementProof, ProvenRow, ReadKind,
+    ClientState as HistoryState, HomeProof, Invalid, OwnerEvidence, OwnerProof, PlacementProof, ProvenRow, ReadKind,
     RowAtU, SealedFrame, SealedOwner, SegmentProof, TenureProof, TimeWitness, TrailProof,
 };
 use rtdb_history::evidence::PlacedEvidence;
 use rtdb_history::mark_fold::{FoldLeaf, MarkFold, UndoneLeaf};
 use rtdb_history::merkle::RangeProof;
 use rtdb_value::error::Result;
+
+use crate::certificate::{AckRoster, Certificate, reuse_page};
 
 fn singleton<L: FoldLeaf>(wire: &proto::RangeProof) -> Result<(L, RangeProof)> {
     let (mut leaves, proof) = range(wire)?;
@@ -111,7 +113,7 @@ pub(crate) fn decode_page(
         return Err(Invalid::Reuse.anomaly());
     }
     let digest = reuse_of.as_ref().try_into().map_err(|_| Invalid::Reuse.anomaly())?;
-    let prior = state.reuse_page(digest, database, version, kind).map_err(Invalid::anomaly)?;
+    let prior = reuse_page(state, digest, database, version, kind).map_err(Invalid::anomaly)?;
     let mut owners = decode_owners(opening)?;
     if !owners.windows(2).all(|pair| pair[0].at_v.row.shard < pair[1].at_v.row.shard) {
         return Err(Invalid::Reuse.anomaly());

@@ -812,8 +812,11 @@ class ShellTests(unittest.TestCase):
              'wire.scan_window = Some(proto::CellWindow { start: window.start, end: window.end });',
              'wire.scan_window = None;'),
             ('R105 a placed strict scan certifies its completed physical window',
-             'reads.authenticated_scan_page(database, version, &selection, scan.window, scan.window.start, incarnation).await',
-             'reads.authenticated_cut(database, version, &selection, &kind, incarnation).await'),
+             'let scanned = rows.scan.as_ref().map(|scan| scan.window);',
+             'let scanned = None;'),
+            ('R105 the shard runtime certifies a strict scan page over exactly its completed window',
+             'Some(window) => self.authenticated_scan_page(database, version, selection, window, window.start, incarnation_lsn).await?,',
+             'Some(_) => self.authenticated_cut(database, version, selection, kind, incarnation_lsn).await?,'),
             ("R105 reuse requires the predecessor's unchanged Mark and trail opening",
              'prior.filter(|prior| prior.opening.shared == opening.shared)',
              'prior'),
@@ -18898,8 +18901,8 @@ class ShellTests(unittest.TestCase):
             ("the inventory publishes client state only after the shared verifier and the authenticated coverage agree (R79 CR1)",
              "CellRange::coalesce(cells) != owner.cells", ("false",)),
             ("the inventory publishes client state only after the shared verifier and the authenticated coverage agree (R79 CR1)",
-             "certificate::verify(proof, self.database, version.0, &selection, &ReadKind::Coverage, &mut next)",
-             ("certificate::verify(proof, self.database, 0, &selection, &ReadKind::Coverage, &mut next)",)),
+             "rtdb_shard_proof::verify(proof, self.database, version.0, &selection, &ReadKind::Coverage, &mut next)",
+             ("rtdb_shard_proof::verify(proof, self.database, 0, &selection, &ReadKind::Coverage, &mut next)",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -21418,8 +21421,8 @@ class ShellTests(unittest.TestCase):
     def test_r79_read_certificate_is_required_and_checked_before_serving(self):
         for law, original, mutants in (
             ("the reply certificate is verified for the requested selection before serving (R79 §3.3, CR1–CR4)",
-             "certificate::verify(&certificate, database.into_bytes(), version.0, selection, kind, &mut client)",
-             ("certificate::verify(&certificate, database.into_bytes(), version.0, &Selection::default(), kind, &mut client)",)),
+             "rtdb_shard_proof::verify(&certificate, database.into_bytes(), version.0, selection, kind, &mut client)",
+             ("rtdb_shard_proof::verify(&certificate, database.into_bytes(), version.0, &Selection::default(), kind, &mut client)",)),
             ("a requested placed cut is certified and a placed anchor cannot be served as single-log evidence (R79 §3.5, CR5)",
              "if exact.frame.opening.header.placed() {", ("if false {",)),
             ("the retained trail proof opens the same tiling, tables, and owner rows as the durable trail (R79 §3.1, CR6)",
@@ -21552,8 +21555,10 @@ class ShellTests(unittest.TestCase):
              "(None, None) => Ok(()),\n        (Some(evidence), Some(expected)) => {",
              ("(None, None) | (Some(_), Some(_)) => Ok(()),\n        (Some(evidence), Some(expected)) => {",)),
             ("a loss successor's surviving version is read where its parent certificate is admitted (SHARD decision 1)",
-             ".map_err(rtdb_history::certificate::Invalid::anomaly)?.version;",
-             (".map_or(0, |certificate| certificate.version);",)),
+             "rtdb_shard::certified_cut(&certificate)?;",
+             ("(rtdb_value::coord::Version(0), rtdb_value::coord::Lsn(0));",)),
+            ("the shard runtime opens a carried certificate for base through the placed verifier, refusing it typed (SHARD decisions 1, 3)",
+             "rtdb_shard_proof::certified_cut(evidence).map(", ("Ok::<_, rtdb_history::certificate::Invalid>((0, Default::default())).map(",)),
         ):
             self.check_rejected_replacements("placed-evidence-carrier", law, original, mutants)
         self.check_forbidden_replacements(
@@ -21579,7 +21584,9 @@ class ShellTests(unittest.TestCase):
             ("the placed watermark rises only after the actual acknowledgement frame verifies (R79 §3.5)",
              "entry.segment != frame.segment || entry.genesis_digest != frame.genesis_digest", ("false",)),
             ("the evidenced zero-query head opens the same Mark's roster (R79 §3.5)",
-             "rows.ack_roster = Some(reads.ack_roster(&certificate.judge.fold)?.evidence()", ("rows.ack_roster = Some(reads.ack_roster(&rtdb_history::mark_fold::MarkFold::default())?.evidence()",)),
+             "self.ack_roster(&opened.judge.fold)?", ("self.ack_roster(&rtdb_history::mark_fold::MarkFold::default())?",)),
+            ("base serving forwards the evidenced zero-query head's roster beneath its own carried certificate (R79 §3.5)",
+             "rows.ack_roster = Some(reads.ack_roster_evidence(&certificate)?);", ("rows.ack_roster = None;",)),
         ):
             self.check_rejected_replacements("r79-applied", law, original, mutants)
 
@@ -21712,17 +21719,17 @@ class ShellTests(unittest.TestCase):
     def test_the_one_cut_certificate_verifier(self):
         """R79 §3.3, §3.5, §5: the one verifier's steps, CR1–CR5, and no watermark before verification."""
         for law, original, mutants in (
-            ("the judge is home's Mark of D over its fold's digest at a certified cut w at or below its position, only an untimed Control Mark below it, with v ≤ w (R79 §3.3 step 1, R87 X.36.1)",
+            ("the judge is home's Mark of D over its fold's digest at a certified cut w at or below its position, only an untimed Control Mark below it (R79 §3.3 step 1, R87 X.36.1)",
              "let judge = self.frame.open()?;", ("let judge = unchecked;",)),
-            ("the judge is home's Mark of D over its fold's digest at a certified cut w at or below its position, only an untimed Control Mark below it, with v ≤ w (R79 §3.3 step 1, R87 X.36.1)",
+            ("the judge is home's Mark of D over its fold's digest at a certified cut w at or below its position, only an untimed Control Mark below it (R79 §3.3 step 1, R87 X.36.1)",
              "if judge.database != database || !matches!", ("if !matches!",)),
-            ("the judge is home's Mark of D over its fold's digest at a certified cut w at or below its position, only an untimed Control Mark below it, with v ≤ w (R79 §3.3 step 1, R87 X.36.1)",
+            ("the judge is home's Mark of D over its fold's digest at a certified cut w at or below its position, only an untimed Control Mark below it (R79 §3.3 step 1, R87 X.36.1)",
              "|| !judge.header.placed() || !marks_fold || fold.w > judge.version",
              ("|| !judge.header.placed() || fold.w > judge.version", "|| !judge.header.placed() || !marks_fold")),
-            ("the judge is home's Mark of D over its fold's digest at a certified cut w at or below its position, only an untimed Control Mark below it, with v ≤ w (R79 §3.3 step 1, R87 X.36.1)",
+            ("the judge is home's Mark of D over its fold's digest at a certified cut w at or below its position, only an untimed Control Mark below it (R79 §3.3 step 1, R87 X.36.1)",
              "&& (judge.header.coordinates().stream != FrameStream::Control || judge.header.system_time().is_some()))",
              ("&& judge.header.coordinates().stream != FrameStream::Control)",)),
-            ("the judge is home's Mark of D over its fold's digest at a certified cut w at or below its position, only an untimed Control Mark below it, with v ≤ w (R79 §3.3 step 1, R87 X.36.1)",
+            ("the placed verifier judges with that authenticated Mark header and refuses v > w (R79 §3.3 step 1)",
              "let judge_time = certificate.judge.authenticated_header(database)?.system_time();\n    if certificate.version != v || v > fold.w",
              ("if certificate.version != v || v > fold.w",
               "let judge_time = certificate.judge.authenticated_header(database)?.system_time();\n    if certificate.version != v")),
@@ -25296,8 +25303,8 @@ class ShellTests(unittest.TestCase):
             (coverage, "std::iter::once(ShardId::HOME).chain(placement.shards()).collect();", ("placement.shards().collect();",)),
             (coverage, "if shard == ShardId::HOME || !answer.cells.is_empty() {", ("if !answer.cells.is_empty() {", "if true {")),
             (coverage, "require_tiling(placement, version, &CellRange::ALL, &owners)?;", ("let _ = &owners;",)),
-            (certified, "certificate::verify(proof, self.database, version.0, &selection, &ReadKind::Coverage, &mut next)",
-             ("certificate::verify(proof, self.database, version.0, &selection, &ReadKind::Pinned, &mut next)",)),
+            (certified, "rtdb_shard_proof::verify(proof, self.database, version.0, &selection, &ReadKind::Coverage, &mut next)",
+             ("rtdb_shard_proof::verify(proof, self.database, version.0, &selection, &ReadKind::Pinned, &mut next)",)),
             (certified, 'None => Err(invalid("A placed due inventory requires a certificate")),', ("None => Ok(()),",)),
             (sealed, "        hash.update(binding);\n", ("",)),
             (sealed, "        hash.update(self.after.0.to_be_bytes());\n", ("",)),

@@ -133,7 +133,7 @@ async fn certify_coverage(
         return Ok(MemberCoverage::Single(ArchiveOwnerCertificate::SingleLog { version: at.0, frame: Box::new(frame), witness }));
     }
     let proof = build(logs, database, placement, Some(home), at, selection, &ReadKind::Pinned, incarnation).await?;
-    let coverage = certificate::verify(&proof, ceiling.database_id(), at.0, selection, &ReadKind::Pinned, &mut client)
+    let coverage = rtdb_shard_proof::verify(&proof, ceiling.database_id(), at.0, selection, &ReadKind::Pinned, &mut client)
         .map_err(certificate::Invalid::anomaly)?;
     if coverage.owner_windows.is_empty() {
         return Err(missing(ceiling));

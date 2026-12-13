@@ -1,10 +1,15 @@
 //! Signed evidence for databases that use the shard runtime.
 
+mod certificate;
 mod codec;
 mod frame;
 mod judge;
 mod verifier;
 
+pub use certificate::{
+    AckRoster, Certificate, CertifiedVersionCut, VerifiedAckRoster, certified_cut, reuse_page, verify, verify_and_remember_page,
+    verify_placed_ack,
+};
 pub use frame::{AdmittedFrame, admit_for_decision};
 pub use verifier::PlacedCutVerifier;
 

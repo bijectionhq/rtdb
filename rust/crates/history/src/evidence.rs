@@ -62,6 +62,28 @@ fn digest(tag: EvidenceTag, bytes: &[u8]) -> [u8; 32] {
     Sha256::new().chain_update(b"rtdb.evidence.v1").chain_update(tag.0.to_be_bytes()).chain_update(bytes).finalize().into()
 }
 
+/// A full-coverage certified version cut as base carriers hold it (a fork order, a fork image): the logical cut and the
+/// opaque certificate the installed verifier admitted (`rtdb_shard_proof::CertifiedVersionCut::carried`). Base reads the
+/// basis only; the certificate's incarnation and content are read by the placed verifier. The encoding is the admitted
+/// cut's, byte for byte: `{"basis": …, "certificate": {…}}`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CarriedVersionCut {
+    basis: rtdb_value::coord::Cut,
+    #[serde(with = "cut_certificate")]
+    certificate: PlacedEvidence,
+}
+
+impl CarriedVersionCut {
+    /// Carries an admitted cut. Constructed only where the placed verifier admitted it.
+    pub fn carried(basis: rtdb_value::coord::Cut, certificate: PlacedEvidence) -> Self {
+        Self { basis, certificate }
+    }
+
+    pub fn basis(&self) -> rtdb_value::coord::Cut { self.basis }
+
+    pub fn certificate(&self) -> &PlacedEvidence { &self.certificate }
+}
+
 /// Serde for a cut-certificate carrier nested in a JSON record: the bytes ARE the record's nested JSON object, so the record's
 /// encoding is unchanged. The object is carried as JSON and never decoded as a certificate here.
 pub mod cut_certificate {

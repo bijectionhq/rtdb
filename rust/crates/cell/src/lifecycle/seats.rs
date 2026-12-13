@@ -1245,10 +1245,9 @@ impl Seats {
                 Some(birth) => birth.forked().and_then(|fork| fork.point()).and_then(|point| point.time_micros()),
                 None => observed.cut.time_micros,
             };
-            // The one inspection of the carried certificate here: the surviving version it certifies, read where it is admitted
-            // (SHARD decision 1), so a malformed certificate is refused typed before the loss receipt is built.
-            let version = rtdb_history::certificate::Certificate::open(&certificate)
-                .map_err(rtdb_history::certificate::Invalid::anomaly)?.version;
+            // The surviving version the carried certificate certifies, read by the shard runtime where it is admitted (SHARD
+            // decisions 1 and 3), so a malformed certificate is refused typed before the loss receipt is built.
+            let (rtdb_value::coord::Version(version), _) = rtdb_shard::certified_cut(&certificate)?;
             Some(crate::records::LossRecord {
                 successor: db,
                 surviving: crate::records::SurvivingCut { position: version, time_micros },

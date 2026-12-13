@@ -37,8 +37,8 @@ fn evidence_mismatch() -> Anomaly {
     Anomaly::from_code(crate::errors::FORK_EVIDENCE, "The evidence does not anchor the parent's exact cut")
 }
 
-/// Admits the carried parent certificate (SHARD decision 1): opens it, refusing malformed content typed, and checks it certifies
-/// the parent's exact cut in the expected incarnation.
+/// Admits the carried parent certificate (SHARD decision 1): the shard runtime opens it, refusing malformed content typed, and
+/// this checks it certifies the parent's exact cut in the expected incarnation.
 fn require_incarnation(
     certificate: Option<&rtdb_history::evidence::PlacedEvidence>, cut: Version,
     incarnation: Option<rtdb_value::coord::Lsn>,
@@ -46,9 +46,7 @@ fn require_incarnation(
     match (certificate, incarnation) {
         (None, None) => Ok(()),
         (Some(evidence), Some(expected)) => {
-            let certificate = rtdb_history::certificate::Certificate::open(evidence)
-                .map_err(rtdb_history::certificate::Invalid::anomaly)?;
-            if Version(certificate.version) == cut && certificate.judge.fold.incarnation.marker_position() == expected {
+            if rtdb_shard::certified_cut(evidence)? == (cut, expected) {
                 Ok(())
             } else {
                 Err(evidence_mismatch())
@@ -80,9 +78,8 @@ impl Seats {
             })?;
             let selection = rtdb_history::certificate::Selection { tables: Vec::new(), windows: vec![rtdb_value::cell::CellRange::ALL] };
             let incarnation = reads.placement.mark_fold_state().incarnation().marker_position();
-            let certificate = reads.authenticated_cut(parent.0, cut, &selection, &rtdb_history::certificate::ReadKind::Coverage, incarnation)
-                .await?;
-            return certificate.evidence().map(Some).map_err(rtdb_history::certificate::Invalid::anomaly);
+            return reads.authenticated_evidence(parent.0, cut, &selection, &rtdb_history::certificate::ReadKind::Coverage, None, incarnation)
+                .await.map(Some);
         }
         let reader = self.databases.reader_database(DatabaseId::from(parent.0)).await?;
         reader.load_newest_root().await?;
@@ -91,8 +88,7 @@ impl Seats {
         let from = placement.mark_fold_state().placed_from();
         if from == 0 || cut.0 < from { return Ok(None); }
         let logs = reader.certificate_logs().await?;
-        rtdb_shard::authenticate_retained_cut(logs.as_ref(), parent.0, placement, cut).await?
-            .map(|certificate| certificate.evidence().map_err(rtdb_history::certificate::Invalid::anomaly)).transpose()
+        rtdb_shard::authenticate_retained_evidence(logs.as_ref(), parent.0, placement, cut).await
     }
 
     /// Prepares a two-phase fork (`PrepareFork` / `PrepareFilteredFork`): checks an existing child birth
@@ -114,7 +110,8 @@ impl Seats {
                 Some(proof)
             }
         };
-        let incarnation = certified.map(|proof| proof.incarnation_lsn());
+        let incarnation = certified.map(|proof| rtdb_shard::certified_cut(proof.certificate()).map(|(_, incarnation)| incarnation))
+            .transpose()?;
         let selection = fork
             .filter
             .as_ref()

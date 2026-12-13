@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/history/src/certificate.rs"
+        "rust/crates/shard-proof/src/certificate.rs"
       ],
       "require": {
         "R105 a reused certificate binds the preceding digest, database and unchanged trail leaf": "if\\s+cached\\.digest\\s+!=\\s+digest\\s+\\|\\|\\s+cached\\.database\\s+!=\\s+database\\s+\\|\\|\\s+!adjacent\\s+\\|\\|\\s+!prior\\.same_page_leaf\\(version\\)\\s+\\{"

@@ -35,7 +35,7 @@ use crate::publication::StagedPart;
 
 pub(super) enum ForkImageCut {
     Ordinary(ForkFrom),
-    Certified { proof: rtdb_history::certificate::CertifiedVersionCut, time: Timestamp },
+    Certified { proof: rtdb_history::evidence::CarriedVersionCut, time: Timestamp },
 }
 
 /// Typed immediate control and query operations executed on the writer actor task.
@@ -1013,7 +1013,7 @@ impl WriterHandle {
 
     /// Orders a certified fork through the same image and staging pipeline as other forks.
     pub async fn certified_fork_image(
-        &self, child: Uuid, proof: rtdb_history::certificate::CertifiedVersionCut, time: Timestamp,
+        &self, child: Uuid, proof: rtdb_history::evidence::CarriedVersionCut, time: Timestamp,
         window: Duration, filter: Option<ForkFilter>, staging: WritingForkStaging,
     ) -> Result<ColdImage> {
         let selection = filter.map(|filter| (filter, Cut { basis: proof.basis(), system_time: time }));

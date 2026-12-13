@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/history/src/certificate.rs"
+        "rust/crates/shard-proof/src/certificate.rs"
       ],
       "require": {
         "R96-E opens judge time from the authenticated Mark header": "let judge_time = certificate\\.judge\\.authenticated_header\\(database\\)\\?\\.system_time\\(\\);",

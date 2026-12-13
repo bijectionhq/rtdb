@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/history/src/certificate.rs"
+        "rust/crates/shard-proof/src/certificate.rs"
       ],
       "require": {
         "MB3 a new certificate cannot put the first Place at or below admitted single-log evidence": "if state\\.single_log_high >= fold\\.placed_from \\{\\s*return Err\\(Invalid::Downgrade\\);"

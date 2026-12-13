@@ -5,14 +5,12 @@ use bytes::Bytes;
 use rtdb_adapter_api::cell::v1::RestoreUndone;
 use rtdb_adapter_api::data::v1::{self as proto, cut_certificate::Opening};
 use rtdb_adapter_api::evidence::certificate::{FeedReducer, leaves, page_digest, range, required, sealed_frame};
-use rtdb_history::certificate::{
-    self as core, AckRoster, Certificate, CertifiedVersionCut, ClientState as HistoryState, Invalid, OwnerEvidence, ReadKind, Selection,
-    TrailProof, Verified, VerifiedAckRoster,
-};
+use rtdb_history::certificate::{ClientState as HistoryState, Invalid, OwnerEvidence, ReadKind, Selection, TrailProof, Verified};
 use rtdb_history::evidence::PlacedEvidence;
 use rtdb_history::mark_fold::UndoneLeaf;
 use rtdb_value::{cell::CellRange, coord::{Cut, Lsn, Version}, error::Result};
 
+use crate::certificate::{self as core, AckRoster, Certificate, CertifiedVersionCut, VerifiedAckRoster};
 use crate::codec::{decode_page, decode_placed};
 
 /// The incarnation a delivered placed certificate names, unverified: its Mark's home log position.

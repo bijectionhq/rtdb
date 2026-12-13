@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/history/src/certificate.rs"
+        "rust/crates/shard-proof/src/certificate.rs"
       ],
       "require": {
         "SF1 exposes the authenticated boundary kind": "Some\\(VerifiedBoundary \\{\\s*version: e_v\\.version,\\s*kind: e_v\\.kind,\\s*first_placement: e_v\\.version == fold\\.placed_from && e_v\\.kind == TrailKind::Place,\\s*\\}\\)",

@@ -683,11 +683,12 @@ pub(crate) fn placed_cut_certificate(
     database: [u8; 16], version: u64, incarnation: rtdb_history::mark_fold::Incarnation,
 ) -> proto::CutCertificate {
     use rtdb_history::{
-        certificate::{Certificate, HomeProof, OwnerEvidence, OwnerProof, PlacementProof, ProvenRow, SealedFrame, TrailProof},
+        certificate::{HomeProof, OwnerEvidence, OwnerProof, PlacementProof, ProvenRow, SealedFrame, TrailProof},
         frame_header::{ContinuingHeader, ContinuingTime, ControlCommitment, ControlKind, FrameCoordinates, FrameHeader, FrameOpening, HeaderCommitment},
         mark_fold::{FoldLeaf, MarkFold, OwnerRow, PlacementLeaf, TrailKind, TrailLeaf, UndoneLeaf, tree_of},
         merkle::{Peaks, RangeProof},
     };
+    use rtdb_shard_proof::Certificate;
 
     fn prove<L: FoldLeaf>(leaves: &[L], first: u64, len: u64) -> RangeProof {
         RangeProof::prove(&leaves.iter().map(FoldLeaf::leaf).collect::<Vec<_>>(), first, len).unwrap()

@@ -13,7 +13,7 @@
         "rust/crates/shard/src/multi/reads/certificate.rs"
       ],
       "require": {
-        "the reply certificate is verified for the requested selection before serving (R79 §3.3, CR1–CR4)": "certificate::verify\\(&certificate, database.into_bytes\\(\\), version.0, selection, kind, &mut client\\)[\\s\\S]*?Ok\\(certificate\\)"
+        "the reply certificate is verified for the requested selection before serving (R79 §3.3, CR1–CR4)": "rtdb_shard_proof::verify\\(&certificate, database.into_bytes\\(\\), version.0, selection, kind, &mut client\\)[\\s\\S]*?Ok\\(certificate\\)"
       }
     },
     {
@@ -21,7 +21,7 @@
         "rust/crates/database/src/serving.rs"
       ],
       "require": {
-        "a requested placed cut is certified and a placed anchor cannot be served as single-log evidence (R79 §3.5, CR5)": "let certified = placed_from > 0 && position >= placed_from\\s*&& \\(strict_scan \\|\\| evidence != AdapterReadEvidence::None\\);[\\s\\S]*?reads.authenticated_cut\\([\\s\\S]*?rows.certificate = Some\\(certificate\\.evidence\\(\\)\\.map_err\\(rtdb_history::certificate::Invalid::anomaly\\)\\?\\);[\\s\\S]*?if exact.frame.opening.header.placed\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_shard::CERTIFICATE_REQUIRED"
+        "a requested placed cut is certified and a placed anchor cannot be served as single-log evidence (R79 §3.5, CR5)": "let certified = placed_from > 0 && position >= placed_from\\s*&& \\(strict_scan \\|\\| evidence != AdapterReadEvidence::None\\);[\\s\\S]*?reads\\.authenticated_evidence\\([\\s\\S]*?rows\\.certificate = Some\\(certificate\\);[\\s\\S]*?if exact.frame.opening.header.placed\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_shard::CERTIFICATE_REQUIRED"
       }
     },
     {
@@ -43,7 +43,7 @@
     },
     {
       "paths": [
-        "rust/crates/history/src/certificate.rs"
+        "rust/crates/shard-proof/src/certificate.rs"
       ],
       "require": {
         "a feed boundary proof covers one version and the trail leaf at that version (R79 §3.3)": "ReadKind::FeedBoundary \\{ after \\} if after.checked_add\\(1\\) != Some\\(v\\) \\|\\| e_v.version != v => return Err\\(Invalid::Feed\\)"
@@ -54,7 +54,7 @@
         "rust/crates/shard/src/due_inventory.rs"
       ],
       "require": {
-        "the inventory publishes client state only after the shared verifier and the authenticated coverage agree (R79 CR1)": "certificate::verify\\(proof, self\\.database, version\\.0, &selection, &ReadKind::Coverage, &mut next\\)[\\s\\S]*?verified.owners != owners[\\s\\S]*?CellRange::coalesce\\(cells\\) != owner.cells[\\s\\S]*?\\*state = next;"
+        "the inventory publishes client state only after the shared verifier and the authenticated coverage agree (R79 CR1)": "rtdb_shard_proof::verify\\(proof, self\\.database, version\\.0, &selection, &ReadKind::Coverage, &mut next\\)[\\s\\S]*?verified.owners != owners[\\s\\S]*?CellRange::coalesce\\(cells\\) != owner.cells[\\s\\S]*?\\*state = next;"
       }
     },
     {
@@ -77,7 +77,7 @@
     },
     {
       "paths": [
-        "rust/crates/history/src/certificate.rs"
+        "rust/crates/shard-proof/src/certificate.rs"
       ],
       "require": {
         "a reused judge checks the same physical marker as a fresh judge (R79 §6)": "cache\\.fold\\.incarnation\\.marker_position\\(\\) == state\\.incarnation_lsn"

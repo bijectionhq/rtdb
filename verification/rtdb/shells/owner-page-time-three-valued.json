@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/history/src/certificate.rs"
+        "rust/crates/shard-proof/src/certificate.rs"
       ],
       "require": {
         "OP4 absent evidence supplies no time": "match witness \\{\\s*None => Ok\\(None\\),",

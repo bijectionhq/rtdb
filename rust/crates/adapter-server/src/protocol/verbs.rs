@@ -1659,7 +1659,10 @@ pub async fn fork(backend: &BoundLifecycle, request: proto::ForkRequest) -> Resu
     let (child, parent, cut, filtered) = (decoded.child, decoded.parent, decoded.cut, decoded.filter.is_some());
     let certified_incarnation = match &decoded.evidence {
         rtdb_cell::lifecycle::acts::ForkParentEvidence::LogSeal(_) => None,
-        rtdb_cell::lifecycle::acts::ForkParentEvidence::Certified(cut) => Some(cut.incarnation_lsn()),
+        rtdb_cell::lifecycle::acts::ForkParentEvidence::Certified(cut) => Some(
+            rtdb_adapter_api::evidence::certificate::certified_incarnation(cut.certificate(), backend.cut_verifier())
+                .map_err(|_| invalid_request_status("adapter fork requires a full certificate for the requested parent version"))?,
+        ),
     };
     let outcome = match backend.fork(decoded).await {
         Ok(forked) => {

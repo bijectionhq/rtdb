@@ -248,7 +248,7 @@ impl ShardReads {
     async fn pin_reaction_history(
         &self,
         placement: &ShardPlacement,
-        certificate: &rtdb_history::certificate::Certificate,
+        certificate: &rtdb_shard_proof::Certificate,
         cells: &[CellRange],
         oldest: Version,
         at: Version,

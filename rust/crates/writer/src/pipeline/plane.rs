@@ -371,7 +371,7 @@ pub trait Plane: Send + Sync + 'static {
     /// Before composing, authenticate the certificate's judging Mark in the parent's Control log, check the
     /// current incarnation and every owner's floor, and resolve the time at the certified version.
     async fn compose_certified_fork(
-        &self, _: &mut WriterCore, _: Uuid, _: &rtdb_history::certificate::CertifiedVersionCut,
+        &self, _: &mut WriterCore, _: Uuid, _: &rtdb_history::evidence::CarriedVersionCut,
     ) -> Result<crate::pipeline::fork::placed::ComposedChild> {
         Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, "The shard plane does not serve certified fork composition"))
     }

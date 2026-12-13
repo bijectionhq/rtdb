@@ -4,18 +4,27 @@
 
 use rtdb_adapter_api::cell::v1::RestoreUndone;
 use rtdb_adapter_api::data::v1 as proto;
-use rtdb_adapter_api::evidence::certificate::{CutVerifier, FeedReducer};
+use rtdb_adapter_api::evidence::certificate::{AckVerdict, CutVerifier, FeedReducer, VerifiedRoster};
 use rtdb_history::certificate::{
-    CertifiedVersionCut, ClientState as HistoryState, HomeProof, ReadKind, SealedFrame, Selection, TimeWitness, Verified, VerifiedAckRoster,
+    ClientState as HistoryState, HomeProof, Invalid, OpenedFrame, ReadKind, SealedFrame, Selection, TimeWitness, Verified,
 };
-use rtdb_history::evidence::PlacedEvidence;
+use rtdb_history::evidence::{CarriedVersionCut, PlacedEvidence};
 use rtdb_value::{coord::{Cut, Lsn}, error::Result};
 
 use crate::codec::{decode_home_proof, decode_time_witness, encode_evidence, encode_roster, encode_time_witness, exact_owner};
+use crate::certificate::{VerifiedAckRoster, certified_cut, verify_placed_ack};
 use crate::judge::{self, PlacedFeed};
 
 /// The R79 placed cut verifier.
 pub struct PlacedCutVerifier;
+
+impl VerifiedRoster for VerifiedAckRoster {
+    fn verify_ack(
+        &self, database: [u8; 16], v: u64, frame: &OpenedFrame, state: &mut HistoryState,
+    ) -> std::result::Result<AckVerdict, Invalid> {
+        verify_placed_ack(database, v, frame, Some(self), state)
+    }
+}
 
 impl CutVerifier for PlacedCutVerifier {
     fn decode_home(&self, judge: &proto::HomeProof) -> Result<HomeProof> {
@@ -47,8 +56,8 @@ impl CutVerifier for PlacedCutVerifier {
     fn verify_ack_refresh(
         &self, opening: &proto::CutCertificate, roster: &Option<proto::AckRoster>, database: [u8; 16], version: u64,
         state: &mut HistoryState,
-    ) -> Result<VerifiedAckRoster> {
-        judge::verify_ack_refresh(opening, roster, database, version, state)
+    ) -> Result<Box<dyn VerifiedRoster>> {
+        judge::verify_ack_refresh(opening, roster, database, version, state).map(|roster| Box::new(roster) as Box<dyn VerifiedRoster>)
     }
 
     fn verify_restore(
@@ -58,8 +67,12 @@ impl CutVerifier for PlacedCutVerifier {
         judge::verify_restore(wire, cut, undone, marker_lsn, database, state)
     }
 
-    fn certified_version_cut(&self, cut: Cut, wire: &proto::CutCertificate) -> Result<CertifiedVersionCut> {
-        judge::certified_version_cut(cut, wire)
+    fn certified_version_cut(&self, cut: Cut, wire: &proto::CutCertificate) -> Result<CarriedVersionCut> {
+        judge::certified_version_cut(cut, wire)?.carried().map_err(Invalid::anomaly)
+    }
+
+    fn certified_incarnation(&self, certificate: &PlacedEvidence) -> Result<Lsn> {
+        certified_cut(certificate).map(|(_, incarnation)| incarnation).map_err(Invalid::anomaly)
     }
 
     fn feed_reducer(&self) -> Box<dyn FeedReducer> {

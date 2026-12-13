@@ -6,10 +6,16 @@ use logkeeper_contract::{
     plain_root,
 };
 
+use logkeeper_contract::{BatchSeal, Lsn, SegmentGenesis, SegmentId};
+use rtdb_history::certificate::*;
+use rtdb_history::frame_header::{
+    ContinuingHeader, ContinuingTime, ControlCommitment, FrameCoordinates, FrameHeader, FrameOpening, HeaderCommitment, xact_control_digest,
+};
+use rtdb_history::mark_fold::{Incarnation, Restoring, SegmentEntry, TableLeaf, TenureRow, segment_genesis_digest};
+use rtdb_history::merkle::{Peaks, RangeProof};
+use rtdb_value::coord::Version;
+
 use super::*;
-use crate::frame_header::{ContinuingHeader, ContinuingTime, ControlCommitment, FrameCoordinates, HeaderCommitment};
-use crate::mark_fold::{Incarnation, Restoring, TrailKind};
-use crate::merkle::Peaks;
 
 const HOME: u128 = 1;
 const TOP: u64 = 1 << 63;
@@ -300,8 +306,8 @@ fn scan_page_proves_its_scoped_owners_and_rejects_a_gap() {
     assert_eq!(scan_page_selection(&requested, right, TOP - 1), Err(Invalid::ScanWindow));
     assert_eq!(scan_page_selection(&requested, right, TOP + 1), Err(Invalid::ScanWindow));
     let kind = ReadKind::ScanPage { covered_from: TOP };
-    assert!(state.reuse_page([1; 32], database(HOME), 58, &kind).is_ok());
-    assert_eq!(state.reuse_page([1; 32], database(HOME), 59, &kind), Err(Invalid::Reuse));
+    assert!(reuse_page(&state, [1; 32], database(HOME), 58, &kind).is_ok());
+    assert_eq!(reuse_page(&state, [1; 32], database(HOME), 59, &kind), Err(Invalid::Reuse));
     let selection = scan_page_selection(&requested, right, TOP).unwrap();
     let mut right_cert = world.certificate(58);
     right_cert.placement = Some(PlacementProof { leaves: vec![world.tiling[1]], proof: prove(&world.tiling, 1, 1) });
@@ -322,10 +328,10 @@ fn certificate_reuse_stops_at_the_next_trail_leaf() {
     let mut state = ClientState::default();
     verify_and_remember_page(cert.clone(), [4; 32], database(HOME), 57, &selection, &ReadKind::Feed { after: 56 }, &mut state).unwrap();
     let next = ReadKind::Feed { after: 57 };
-    assert_eq!(state.reuse_page([4; 32], database(HOME), 58, &next), Ok(&cert));
-    assert_eq!(state.reuse_page([0; 32], database(HOME), 58, &next), Err(Invalid::Reuse));
-    assert_eq!(state.reuse_page([4; 32], database(2), 58, &next), Err(Invalid::Reuse));
-    assert_eq!(state.reuse_page([4; 32], database(HOME), 59, &next), Err(Invalid::Reuse));
+    assert_eq!(reuse_page(&state, [4; 32], database(HOME), 58, &next), Ok(cert.clone()));
+    assert_eq!(reuse_page(&state, [0; 32], database(HOME), 58, &next), Err(Invalid::Reuse));
+    assert_eq!(reuse_page(&state, [4; 32], database(2), 58, &next), Err(Invalid::Reuse));
+    assert_eq!(reuse_page(&state, [4; 32], database(HOME), 59, &next), Err(Invalid::Reuse));
     cert.version = 59;
     assert!(verify(&cert, database(HOME), 59, &selection, &next, &mut state).is_ok());
 }
@@ -854,9 +860,9 @@ fn the_opaque_carrier_holds_todays_certificate_bytes() {
     let legacy = serde_json::to_vec(&serde_json::json!({ "CriticalPlaced": proof })).unwrap();
     assert_eq!(serde_json::to_vec(&opening).unwrap(), legacy, "the restore receipt's bytes are unchanged");
     assert_eq!(serde_json::from_slice::<CutOpening>(&legacy).unwrap(), opening);
-    let roster = crate::evidence::PlacedEvidence::framed(crate::evidence::EvidenceTag::ACK_ROSTER, evidence.bytes().to_vec());
+    let roster = rtdb_history::evidence::PlacedEvidence::framed(rtdb_history::evidence::EvidenceTag::ACK_ROSTER, evidence.bytes().to_vec());
     assert_eq!(Certificate::open(&roster), Err(Invalid::Malformed), "a carrier of another tag never opens as a certificate");
-    let malformed = crate::evidence::PlacedEvidence::framed(crate::evidence::EvidenceTag::CUT_CERTIFICATE, b"{}".to_vec());
+    let malformed = rtdb_history::evidence::PlacedEvidence::framed(rtdb_history::evidence::EvidenceTag::CUT_CERTIFICATE, b"{}".to_vec());
     assert_eq!(Certificate::open(&malformed), Err(Invalid::Malformed), "malformed content is refused at admission");
 }
 

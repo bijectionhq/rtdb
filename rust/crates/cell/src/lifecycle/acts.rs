@@ -138,7 +138,7 @@ pub enum WriterSeat {
 #[serde(untagged)]
 pub enum ForkParentEvidence {
     LogSeal(Vec<u8>),
-    Certified(rtdb_history::certificate::CertifiedVersionCut),
+    Certified(rtdb_history::evidence::CarriedVersionCut),
 }
 
 /// A two-phase fork preparation: signed parent cut evidence, optional key-range filter, birth feed key,
