@@ -373,7 +373,7 @@ impl crate::LogShardDatabases {
             };
             let kind = ReadKind::OwnerPage { after: after.0, owner: owner.0, witness: witness.clone(), tenancy };
             let mut client = ClientState::default();
-            let log = self.own.database_log(database).await?.ok_or_else(missing)?;
+            let log = self.log_of(database).await?;
             let verified = certificate::verify_single_log_owner_cut(&frame, None, database.into_bytes(), cut.0, selection, &kind,
                 &mut client, Some(log.verifier.as_ref()))
                 .map_err(certificate::Invalid::anomaly)?;
