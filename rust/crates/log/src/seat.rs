@@ -765,6 +765,8 @@ mod tests {
 
     use super::*;
 
+    const TAKEOVER_QUIET: Duration = Duration::from_secs(1);
+
     async fn hot_writer() -> (Arc<std::sync::Mutex<MemoryLogWorld>>, MemoryLog, Box<dyn Writer>) {
         let world = MemoryLog::world(Duration::from_millis(100));
         let (cell, pool) = (CellId::new("cell").unwrap(), logkeeper_testkit::test_pool("pool"));
@@ -787,8 +789,7 @@ mod tests {
         use rtdb_history::frame_header::{FrameHeader, FrameOpening};
 
         let scope = Scope { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool") };
-        let quiet = Duration::from_secs(1);
-        let keepers = MemoryKeepers::new(3, 3, 1000).in_cell(scope.cell.clone()).unwrap();
+        let keepers = MemoryKeepers::new(3, 3, TAKEOVER_QUIET.as_millis() as u64).in_cell(scope.cell.clone()).unwrap();
         let store = Arc::new(MemoryRegisters::new());
         let keys = Arc::new(MemorySegmentKeys::new());
         let open = |node: u8| {
@@ -797,7 +798,7 @@ mod tests {
             let log = Arc::new(Log::new(
                 keepers.port([node; 32], NodeId(node.into()), scope.cell.clone(), scope.pool.clone()),
                 attempts.clone(), keys.clone(), KeeperSet::new(keepers.members()), scope.cell.clone(),
-                scope.pool.clone(), LogConfig::new(quiet), keepers.identities(), Arc::new(NoRoots),
+                scope.pool.clone(), LogConfig::new(TAKEOVER_QUIET), keepers.identities(), Arc::new(NoRoots),
             ).unwrap());
             judge.bind_log(&log, scope.clone(), Arc::new(NoRoots), Some(|_| Ok(None)));
             let db = crate::PoolLog::new(log, keepers.identities(), crate::CellLimits::TEST_DEFAULT, scope.clone())
@@ -842,6 +843,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn takeover_of_an_uninstalled_placed_frame_refuses_after_one_put() {
         let (db, head, attempts) = placed_head_for_uninstalled_reader(2).await;
+        tokio::time::advance(TAKEOVER_QUIET).await;
         let error = db.seal(head.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap_err();
         assert_frame_extension_refused(error);
         assert_eq!(attempts.counts.get("put"), 1);
