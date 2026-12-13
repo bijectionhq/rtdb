@@ -371,19 +371,21 @@ pub(crate) async fn report_due(
 /// Arms `after`, a follow-up the erase of `issuer` owes, as one item keyed by the erase, what is owed, the owner and the
 /// placement version, its payload in the body (SHARD-v2 R52, R53).
 async fn arm_after_erase(registers: &Registers, pool: &Pool, issuer: Db, after: &crate::due::AfterErase, armed_by: &str) -> Result<()> {
+    if after.database != issuer.0 {
+        return Err(Anomaly::from_code(crate::errors::DUE_KEY, "The router retirement report names another issuer"));
+    }
     let payload = serde_json::to_string(after)
         .map_err(|error| Anomaly::from_code(crate::errors::DUE_KEY, format!("An erase follow-up does not encode: {error}")))?;
     registers.timers().arm_named(&DueMarker::after_erase(pool.clone(), issuer, after), armed_by, Some(&payload)).await
 }
 
-/// Arms `scope`, a scoped-erase job of `issuer`, as one item keyed by the job, the erase it follows, the owner and the placement
-/// version, due at `at_micros` of the keeper-witnessed clock paced to milliseconds, its payload in the body (SHARD-v2 §5.1 R56).
+/// Arms the hold-close invitation on the issuer timer.
 async fn arm_scope_job(
     registers: &Registers, pool: &Pool, issuer: Db, scope: &crate::due::ScopeJobDue, at_micros: i64, armed_by: &str,
 ) -> Result<()> {
     let payload = serde_json::to_string(scope)
         .map_err(|error| Anomaly::from_code(crate::errors::DUE_KEY, format!("A scoped-erase job does not encode: {error}")))?;
-    let marker = DueMarker::scope_job(pool.clone(), crate::due_queue::pacing_millis(at_micros), issuer, scope);
+    let marker = DueMarker::scope_job(pool.clone(), crate::due_queue::pacing_millis(at_micros), scope);
     if marker.db() != Some(issuer) {
         return Err(Anomaly::from_code(crate::errors::DUE_KEY, "The hold close issuer differs from its report database"));
     }
@@ -551,20 +553,6 @@ impl DueRunner {
     /// changes, the shard review instant and cancellation (Pass C §1.5, §3.3). It fires no shard it does not own: each
     /// owned shard runs as one tenure, reconciled from that shard alone when it is acquired (audit 7 S8).
     pub async fn run(self: Arc<Self>, cancellation: CancellationToken) {
-        let timers = self.registers.timers();
-        loop {
-            tokio::select! {
-                () = cancellation.cancelled() => return,
-                result = timers.purge_retired_scope_jobs(&self.pool) => match result {
-                    Ok(()) => break,
-                    Err(error) => tracing::warn!(pool = %self.pool, code = %error.code, "The due queue waits for its scope-key cutover"),
-                },
-            }
-            tokio::select! {
-                () = cancellation.cancelled() => return,
-                _ = self.monotonic.sleep(BUCKET_REVIEW_EVERY) => {}
-            }
-        }
         let mut review = tokio::time::interval(BUCKET_REVIEW_EVERY);
         review.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let (review_ranges, _) = watch::channel(RangeRevisions::new());

@@ -24,7 +24,7 @@
         "rust/crates/cell/src/agent/mover.rs"
       ],
       "require": {
-        "H.2.5 a forwarded hold close requires a live claim in the addressed issuer's pool": "if marker\\.db\\(\\) != Some\\(db\\) \\|\\| !seats\\.registers\\(\\)\\.timers\\(\\)\\.holds_job_claim\\(&marker, claimant, now\\)\\.await\\? \\{[\\s\\S]*?self\\.residency\\.run_scope_job\\(hold, due\\)\\.await"
+        "H.2.5 a forwarded hold close requires a live claim in the addressed issuer's pool": "if marker\\.db\\(\\) != Some\\(db\\) \\|\\| !seats\\.registers\\(\\)\\.timers\\(\\)\\.holds_job_claim\\(&marker, claimant, now\\)\\.await\\? \\{[\\s\\S]*?self\\.residency\\.run_hold_close\\(hold\\)\\.await"
       }
     },
     {
@@ -32,7 +32,7 @@
         "rust/crates/cell/src/agent/residency.rs"
       ],
       "require": {
-        "H.2.5 forwarded hold-close dispatch settles at the held Home": "let _seat = hold\\.attachment\\.upgrade\\(\\)\\.ok_or_else\\(not_held\\)\\?;\\s*match\\s+due\\s*\\{\\s*crate::due::ScopeJobDue::HoldFenceClose\\(_\\)\\s*=>\\s*Ok\\(crate::due_runner::node_executor::ScopeJobLeft::Nothing\\),"
+        "H.2.5 forwarded hold-close dispatch settles at the held Home": "let _seat = hold\\.attachment\\.upgrade\\(\\)\\.ok_or_else\\(not_held\\)\\?;\\s*Ok\\(crate::due_runner::node_executor::ScopeJobLeft::Nothing\\)"
       }
     },
     {
@@ -48,7 +48,7 @@
         "rust/crates/cell/src/due_queue.rs"
       ],
       "require": {
-        "H.2.5 the hold close retains the issuer's h-token queue identity": "ScopeJobDue::HoldFenceClose\\(HoldFenceClose\\(issuer\\)\\) => \\{\\s*format!\\(\"\\{\\}\\.h0000000000000000-s00000000-\\{\\}\", Db\\(\\*issuer\\), issuer\\.simple\\(\\)\\)"
+        "H.2.5 the hold close retains the issuer's h-token queue identity": "format!\\(\"\\{\\}\\.h0000000000000000\\-s00000000\\-\\{\\}\",\\ Db\\(issuer\\),\\ issuer\\.simple\\(\\)\\)"
       }
     },
     {

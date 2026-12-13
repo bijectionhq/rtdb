@@ -10,19 +10,9 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/due_runner.rs"
-      ],
-      "require": {
-        "D4 the runner purges old keys before reviewing queue shards": "pub async fn run\\(self: Arc<Self>, cancellation: CancellationToken\\) \\{\\s*let timers = self\\.registers\\.timers\\(\\);\\s*loop \\{\\s*tokio::select! \\{\\s*\\(\\) = cancellation\\.cancelled\\(\\) => return,\\s*result = timers\\.purge_retired_scope_jobs\\(&self\\.pool\\) => match result \\{\\s*Ok\\(\\(\\)\\) => break,"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell/src/due_queue.rs"
       ],
       "require": {
-        "D4 cutover removes retired timed keys": "if\\ retired_scope_invitation\\(\\&timed,\\ key\\)\\ \\{\\\n\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ self\\.store\\.delete\\(key\\)\\.await\\?;",
-        "D4 cutover removes retired indexed items": "at\\.parse::<Millis>\\(\\)\\.is_ok\\(\\)\\ \\&\\&\\ retired_scope_token\\(token\\)",
         "D4 a malformed due stops the runner instead of being skipped": "let\\ work\\ =\\ DueWork::parse\\(pool,\\ shard,\\ \\&key\\)\\?;"
       }
     }

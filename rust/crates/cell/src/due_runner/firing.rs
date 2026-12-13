@@ -22,7 +22,6 @@ impl DueRunner {
                     }
                 }
             }
-            DuePurpose::ScopeJob { due: crate::due::ScopeJobDue::Placed(_), .. } => Err(scope_extension_refused()),
             other => {
                 let _permit = if !other.is_pool_level() {
                     Some(self.wake_permits.acquire().await.expect("semaphore open"))
@@ -126,9 +125,6 @@ impl DueRunner {
     /// [`DueRegisters::retime`]: crate::due_queue::DueRegisters::retime
     pub(crate) async fn fire_work(&self, work: &DueWork, split: bool) -> Result<()> {
         let timers = self.registers.timers();
-        if work.marker.requires_scope_extension() {
-            return Err(scope_extension_refused());
-        }
         if split && timers.relocate(work).await? {
             return Ok(());
         }
@@ -286,8 +282,4 @@ impl DueRunner {
             None => Ok(false),
         }
     }
-}
-
-pub(super) fn scope_extension_refused() -> Anomaly {
-    Anomaly::from_code(crate::errors::EXTENSION_UNSUPPORTED, "The due work requires its runtime extension")
 }

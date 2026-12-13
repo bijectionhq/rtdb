@@ -5138,3 +5138,12 @@ No shared descriptor source changed in S3E.
 | `r97-shard-anchor` K12 · Carry issuer lookup anchors into a placed resolution | **GONE BY DESIGN** | `erased-units` retains exact digest closure and the distinct member-local resolution rule, and the ledger rejects the retired field. |
 | `scoped-erase-publication` R28 · Per-owner kept-total confirmations | **GONE BY DESIGN** | The original sealed issuer ledger contributes the kept totals to the Home receipt. |
 | `shard-routers` I3 · Wait for independent placed router owners | **GONE BY DESIGN** | Each model still requires a post-erase retirement from the exact issuer. |
+
+## K11 E3 erase due disposition
+
+| Law | Disposition | Surviving coverage |
+| --- | --- | --- |
+| `erase-follow-up-dues` R52/R53 · Placed owner, kind and placement coordinates | **GONE BY DESIGN** | The existing Home router due still binds one issuer and original erase position, and replays against its own witness before any wake. |
+| `owner-mask-fence` R52/R53 · The placed mask-fence due has its own token | **GONE BY DESIGN** | Strict D1 still checks publication through the issuer's settled hold fence. |
+| `scope-mail-deleted` D4 · Online retirement of obsolete scoped-erase timers | **GONE BY DESIGN** | The queue selector directly refuses retired timers before claiming work. There is no startup migration. |
+| `hold-close-due` H.2.5 and `s3e-typed-refusals` · Only admitted work wakes or reaches a writer | **REBOUND** | Hold close keeps the Home payload, key, claimant and issuer binding. Retired erase due kinds and marker tokens refuse before the runner can claim them. |

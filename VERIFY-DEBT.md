@@ -6608,3 +6608,8 @@ Rust regressions and the new static mutation control are written and remain unru
 
 - Updated and unrun: `cargo test --locked -p rtdb-host --features hosted --test cell a_pool_move_creates_the_destination_with_the_committed_floor`.
   Check the adopted boundary's version and physical LSN against the original signed proof.
+### K11 E3 Home erase due work
+
+- Run `cargo test --locked -p rtdb-writer --lib router_retirement_keeps_the_unsharded_due_encoding` and `cargo test --locked -p rtdb-writer --lib scope_due_denies_retired_job_kinds`.
+- Run `cargo test --locked -p rtdb-cell --lib retired_scope_and_router_markers_refuse_at_queue_selection` and `cargo test --locked -p rtdb-cell --lib a_home_router_retirement_is_one_due_per_erase_and_fires_at_the_issuer`.
+- Run `cargo test --locked -p rtdb-cell --lib a_router_retirement_waits_for_issuer_coverage_and_judged_landings` and `cargo test --locked -p rtdb-cell --lib hold_close_rearms_the_existing_scope_marker_and_keeps_the_member_payload`.

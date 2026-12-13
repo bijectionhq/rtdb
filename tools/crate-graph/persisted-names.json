@@ -9315,9 +9315,6 @@
    "Overload::unpublished-bytes",
    "Overload::wakes-in-flight",
    "Overload::watch-session-bytes",
-   "OwedAfterErase::KeptTotals",
-   "OwedAfterErase::OwnerFence",
-   "OwedAfterErase::PurgeLog",
    "OwedAfterErase::RouterRetirement",
    "OwnerView::Patched",
    "OwnerView::Stored",
@@ -9837,8 +9834,6 @@
    "ScalarType::Uuid",
    "ScanAccess::Full",
    "ScanAccess::Points",
-   "ScopeJobKind::Compaction",
-   "ScopeJobKind::FreezeClear",
    "ScopeJobKind::HoldFenceClose",
    "ScopeJobLeft::Elsewhere",
    "ScopeJobLeft::Nothing",
@@ -15740,6 +15735,16 @@
     "serde.variant TrailKind::Tables"
    ],
    "reason": "S3E retire"
+  },
+  {
+   "names": [
+    "serde.variant OwedAfterErase::KeptTotals",
+    "serde.variant OwedAfterErase::OwnerFence",
+    "serde.variant OwedAfterErase::PurgeLog",
+    "serde.variant ScopeJobKind::Compaction",
+    "serde.variant ScopeJobKind::FreezeClear"
+   ],
+   "reason": "K11 E3: retire placed owner jobs. The Home router-retirement and hold-close queue identities and payloads are the surviving formats."
   }
  ]
 }

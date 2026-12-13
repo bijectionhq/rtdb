@@ -625,14 +625,9 @@ impl Residency {
         Ok(owed)
     }
 
-    pub(super) async fn run_scope_job(&self, hold: InUse, due: &crate::due::ScopeJobDue) -> Result<crate::due_runner::node_executor::ScopeJobLeft> {
+    pub(super) async fn run_hold_close(&self, hold: InUse) -> Result<crate::due_runner::node_executor::ScopeJobLeft> {
         let _seat = hold.attachment.upgrade().ok_or_else(not_held)?;
-        match due {
-            crate::due::ScopeJobDue::HoldFenceClose(_) => Ok(crate::due_runner::node_executor::ScopeJobLeft::Nothing),
-            crate::due::ScopeJobDue::Placed(_) => Err(Anomaly::from_code(
-                crate::errors::EXTENSION_UNSUPPORTED, "The due work requires its runtime extension",
-            )),
-        }
+        Ok(crate::due_runner::node_executor::ScopeJobLeft::Nothing)
     }
 
     pub(crate) fn domain_jobs(&self) -> &Arc<rtdb_maintenance::jobs::DomainJobs> {

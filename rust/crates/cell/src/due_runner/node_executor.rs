@@ -23,7 +23,7 @@ use crate::agent::disposal::DisposalRunner;
 use crate::databases::WriterDatabases;
 use rtdb_writer::reclaim::DomainReclaim as _;
 use crate::decide::{Outcome, Place};
-use crate::due::{AfterErase, AppDue, DuePurpose, DueTarget, HoldFenceClose, OwedAfterErase, OwedScope, PlacedScopeJobDue, RowDeadlineDue, ScopeJobDue};
+use crate::due::{AfterErase, AppDue, DuePurpose, HoldFenceClose, RowDeadlineDue, ScopeJobDue};
 use crate::due_queue::SegmentSubject;
 use crate::head_access::SlotHolders;
 use crate::lifecycle::acts::LifecycleActs;
@@ -216,16 +216,12 @@ fn owed_after_erase(
     after: &AfterErase, evidence: &rtdb_erasure::progress::EraseEvidence,
     models: &std::collections::BTreeSet<rtdb_value::id::Iid>,
 ) -> bool {
-    let owner = std::collections::BTreeSet::from([*after.database.as_bytes()]);
-    evidence.retired_routers(&owner, rtdb_value::coord::Version(after.position), models.iter().copied()).is_none()
+    evidence.retired_routers(*after.database.as_bytes(), rtdb_value::coord::Version(after.position), models.iter().copied()).is_none()
 }
 
-/// Whether the erase reached what a router retirement waits on (SHARD-v2 ix-routers I3): it covered every database of
-/// `members`, the issuer and each shard database its entry names, judged its landings and settled its recovery region.
-pub(crate) fn retirement_ready(
-    members: &std::collections::BTreeSet<Uuid>, evidence: &rtdb_erasure::progress::EraseEvidence,
-) -> bool {
-    members.iter().all(|member| evidence.covered.contains_key(member)) && evidence.landings_judged() && evidence.recovery_settled()
+/// Router retirement requires coverage of the issuer, judged landings, and the recovery copy.
+fn retirement_ready(issuer: Uuid, evidence: &rtdb_erasure::progress::EraseEvidence) -> bool {
+    evidence.covered.contains_key(&issuer) && evidence.landings_judged() && evidence.recovery_settled()
 }
 
 fn scope_job_pending(what: &str) -> Anomaly {
@@ -275,14 +271,11 @@ impl PoolDueWork for NodePoolDueWork {
         let domain = opener.domain_name();
         let Some(entry) = erase_ledger::written_entry(store.as_ref(), domain, issuer.0, after.position).await? else { return Ok(false) };
         let evidence = EraseProgressRecords::new(store.as_ref(), domain).evidence(issuer.0, after.position).await?;
-        if !entry.shards().is_empty() {
-            return Err(super::firing::scope_extension_refused());
-        }
         let models = erased_models(opener, issuer, after.position, &entry).await?;
         if !owed_after_erase(after, &evidence, &models) {
             return Ok(false);
         }
-        if !retirement_ready(&std::collections::BTreeSet::from([issuer.0]), &evidence) {
+        if !retirement_ready(issuer.0, &evidence) {
             return Err(router_retirement_pending());
         }
         Ok(true)
@@ -300,9 +293,6 @@ impl PoolDueWork for NodePoolDueWork {
         let domain = opener.domain_name();
         let entry = erase_ledger::written_entry(store.as_ref(), domain, issuer.0, after.position).await?
             .ok_or_else(router_retirement_pending)?;
-        if !entry.shards().is_empty() {
-            return Err(super::firing::scope_extension_refused());
-        }
         let seated = self.acts.residency().get(issuer).and_then(|tenancy| tenancy.held())
             .ok_or_else(router_retirement_pending)?;
         let writer = seated.seat.writer();
@@ -313,8 +303,7 @@ impl PoolDueWork for NodePoolDueWork {
             let progress = EraseProgressRecords::new(&marking, domain);
             let erased_at = Version(after.position);
             let models = erased_models(opener, issuer, after.position, &entry).await?;
-            let member = std::collections::BTreeSet::from([issuer.0]);
-            for witness in writer.retire_erased_routers(erased_at, member, models).await? {
+            for witness in writer.retire_erased_routers(erased_at, models).await? {
                 progress.write(issuer.0, after.position, &EraseProgress::RouterRetired(witness)).await?;
             }
             keys.publish().await?;
@@ -735,7 +724,6 @@ impl DueExecutor for NodeDueExecutor {
             }
             DuePurpose::AfterErase(after) => self.fire_after_erase(db, after).await,
             DuePurpose::ScopeJob { due, .. } => match due {
-                ScopeJobDue::Placed(_) => Err(super::firing::scope_extension_refused()),
                 ScopeJobDue::HoldFenceClose(due) => self.fire_hold_fence_close(db, *due).await,
             },
             DuePurpose::Collect { .. } => {
@@ -885,7 +873,7 @@ mod tests {
         };
 
         let close = HoldFenceClose(issuer);
-        let marker = DueMarker::scope_job(pool.clone(), 0, Db(issuer), &ScopeJobDue::HoldFenceClose(close));
+        let marker = DueMarker::scope_job(pool.clone(), 0, &ScopeJobDue::HoldFenceClose(close));
         reporter.arm_hold_fence_close(close).await.unwrap();
         let work = timers.due(&pool, &marker.prefix(), 0, 1).await.unwrap().pop().unwrap();
         let claim = timers.retime(&work, 100, Attempt::Claim { by: &node }).await.unwrap().unwrap();
@@ -920,33 +908,30 @@ mod tests {
     }
 
     #[test]
-    fn a_placed_erase_follow_up_refuses_before_using_its_owner() {
+    fn a_router_follow_up_refuses_another_issuer() {
         let issuer = Db(Uuid::from_u128(1));
         let base = AfterErase::router_retirement(issuer.0, 9);
-        let placed = AfterErase { owner: DueTarget::Shard(2), placed: 7, ..base };
+        let other = AfterErase::router_retirement(Uuid::from_u128(2), 9);
         assert!(require_base_erase_follow_up(issuer, &base).is_ok());
-        assert_eq!(require_base_erase_follow_up(issuer, &placed).unwrap_err().code, crate::errors::EXTENSION_UNSUPPORTED);
+        assert_eq!(require_base_erase_follow_up(issuer, &other).unwrap_err().code, crate::errors::DUE_KEY);
     }
 
     #[test]
-    fn a_router_retirement_waits_for_every_member_covered_and_the_landings_judged() {
-        let (issuer, shard) = (Uuid::from_u128(1), Uuid::from_u128(2));
-        let members = BTreeSet::from([issuer, shard]);
+    fn a_router_retirement_waits_for_issuer_coverage_and_judged_landings() {
+        let (issuer, other) = (Uuid::from_u128(1), Uuid::from_u128(2));
         let mut evidence = EraseEvidence::default();
+        evidence.covered.insert(other, 4);
+        assert!(!retirement_ready(issuer, &evidence));
         evidence.covered.insert(issuer, 4);
-        assert!(!retirement_ready(&members, &evidence), "a shard database not covered yet");
-        evidence.covered.insert(shard, 4);
-        assert!(retirement_ready(&members, &evidence));
+        assert!(retirement_ready(issuer, &evidence));
         evidence.landed.insert("landing".into());
-        assert!(!retirement_ready(&members, &evidence), "an unjudged landing");
+        assert!(!retirement_ready(issuer, &evidence));
     }
 }
 
 fn require_base_erase_follow_up(issuer: Db, after: &AfterErase) -> Result<()> {
-    if after.owner == DueTarget::Unsharded && after.owed == OwedAfterErase::RouterRetirement
-        && after.placed == 0 && after.database == issuer.0
-    {
+    if after.database == issuer.0 {
         return Ok(());
     }
-    Err(super::firing::scope_extension_refused())
+    Err(Anomaly::from_code(crate::errors::DUE_KEY, "The router retirement belongs to another issuer"))
 }

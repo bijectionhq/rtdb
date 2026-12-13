@@ -93,10 +93,8 @@ enum Submission {
     Publication(Box<PublicationRequest>, Reply<CatalogDecision>),
     Router { writer_epoch: u64, planned: rtdb_fold_core::erasure::LedgerMark, request: Box<Request>, reply: Reply<Receipt> },
     RetireRouters {
-        erased_at: Version, members: BTreeSet<Uuid>, models: BTreeSet<rtdb_value::id::Iid>, reply: Reply<BTreeSet<RouterRetirement>>,
+        erased_at: Version, models: BTreeSet<rtdb_value::id::Iid>, reply: Reply<BTreeSet<RouterRetirement>>,
     },
-                /// One pass of each shard writer's exact-cosine calibration (SHARD-v2 ix-routers): how many calibrations it published.
-    CalibrateRouters { reply: Reply<usize> },
 }
 
 /// Bypasses the ordered queue so withdrawal runs before the next group is admitted.
@@ -855,25 +853,12 @@ impl WriterHandle {
         }).await
     }
 
-    /// Commits retirement for the router models the completed erase audit named, on every shard that holds a copy of
-    /// them: one witness per model for each database of `members`, the issuer and every shard database the erase's ledger
-    /// entry names, which the purge waits on (SHARD-v2 ix-routers).
+    /// Commits and witnesses retirement for the erased models in this database.
     pub async fn retire_erased_routers(
-        &self, erased_at: Version, members: BTreeSet<Uuid>, models: BTreeSet<rtdb_value::id::Iid>,
+        &self, erased_at: Version, models: BTreeSet<rtdb_value::id::Iid>,
     ) -> Result<BTreeSet<RouterRetirement>> {
-        self.request(|reply| Submission::RetireRouters { erased_at, members, models, reply }).await
+        self.request(|reply| Submission::RetireRouters { erased_at, models, reply }).await
     }
-
-    /// Runs one pass of the exact-cosine calibration of every shard writer that runs here (SHARD-v2 ix-routers): each owner measures
-    /// the active generations of the places it owns and publishes the calibration through its own router port, under its own
-    /// epoch. A database of one shard has no shard owner; its calibration is scheduled by `maintain_routers`. Answers how many
-    /// calibrations it published.
-    pub async fn calibrate_shard_routers(&self) -> Result<usize> {
-        self.request(|reply| Submission::CalibrateRouters { reply }).await
-    }
-
-
-
 
     /// Publishes a job's output, planned against the chain's ledgers as `planned` records them, ordered between writes
     /// like a flush cut. Every derived publication of a Multi writer comes this way.
@@ -1241,13 +1226,8 @@ impl Writer {
                     status.publish(&database);
                     let _ = reply.send(result);
                 }
-                Submission::RetireRouters { erased_at, members, models, reply } => {
-                    let result = Box::pin(database.writes().retire_erased_routers(erased_at, members, models)).await;
-                    status.publish(&database);
-                    let _ = reply.send(result);
-                }
-                Submission::CalibrateRouters { reply } => {
-                    let result = Box::pin(database.writes().calibrate_shard_routers()).await;
+                Submission::RetireRouters { erased_at, models, reply } => {
+                    let result = Box::pin(database.writes().retire_erased_routers(erased_at, models)).await;
                     status.publish(&database);
                     let _ = reply.send(result);
                 }
@@ -1541,15 +1521,8 @@ impl WriteView<'_> {
 }
 
 impl Writes<'_> {
-    /// One calibration pass of every shard writer that runs in this database's process ([`Sharded::calibrate_routers`]); nothing
-    /// to run in a database of one shard. The measurement is bounded by the calibration sample, so the pass holds this writer's
-    /// task for a bounded time.
-    async fn calibrate_shard_routers(&mut self) -> Result<usize> {
-        Ok(0)
-    }
-
     async fn retire_erased_routers(
-        &mut self, erased_at: Version, members: BTreeSet<Uuid>, models: BTreeSet<rtdb_value::id::Iid>,
+        &mut self, erased_at: Version, models: BTreeSet<rtdb_value::id::Iid>,
     ) -> Result<BTreeSet<RouterRetirement>> {
         self.database.refresh_for_write().await?;
         let Role::Writer(epoch) = self.database.role() else { return Err(no_writer()); };

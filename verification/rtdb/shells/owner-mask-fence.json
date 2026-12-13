@@ -27,14 +27,6 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/due_queue.rs"
-      ],
-      "require": {
-        "a mask-fence due is keyed apart from the other follow-ups of its erase (SHARD-v2 R52, R53)": "OwedAfterErase::OwnerFence\\s*=>\\s*'f',"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/erasure/src/passes/erasure/audit.rs"
       ],
       "require": {

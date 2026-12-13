@@ -26,10 +26,10 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/due_runner/firing.rs"
+        "rust/crates/cell/src/due_queue.rs"
       ],
       "require": {
-        "Retired scope work refuses before its invitation is claimed": "if work\\.marker\\.requires_scope_extension\\(\\) \\{\\s*return Err\\(scope_extension_refused\\(\\)\\);\\s*\\}[\\s\\S]*?let Some\\(claim\\) = timers\\.retime\\(work, [^\\n]*?Attempt::Claim"
+        "Retired erase jobs refuse during queue selection": "fn is_after_erase\\(&self\\) -> bool \\{[\\s\\S]*?token\\.strip_suffix\\(\"-r-u-0000000000000000\"\\)[\\s\\S]*?fn is_scope_job\\(&self\\) -> bool \\{[\\s\\S]*?token\\.strip_prefix\\(\"h0000000000000000-s00000000-\"\\) == Some\\(issuer\\)[\\s\\S]*?if marker\\.kind == DueKind::AfterErase && !marker\\.is_after_erase\\(\\) \\{ return None; \\}\\s*if marker\\.kind == DueKind::ScopeJob && !marker\\.is_scope_job\\(\\) \\{ return None; \\}"
       }
     },
     {

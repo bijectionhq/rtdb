@@ -128,29 +128,24 @@ async fn a_claimed_fire_reads_its_payload_from_the_claim_and_disposes_the_armed_
 }
 
 #[tokio::test]
-async fn an_erase_follow_up_is_one_due_per_owner_and_fires_its_payload_at_the_issuer() {
-    use crate::due::{AfterErase, DueTarget, OwedAfterErase};
+async fn a_home_router_retirement_is_one_due_per_erase_and_fires_at_the_issuer() {
+    use crate::due::AfterErase;
 
     let exec = Arc::new(MockExecutor::default());
     let (registers, runner) = runner(exec.clone());
     let pool = Pool::new("p");
     let issuer = Db(Uuid::from_u128(90));
-    let after = AfterErase {
-        position: 0x2a, owed: OwedAfterErase::RouterRetirement, owner: DueTarget::Shard(2), placed: 5,
-        database: Uuid::from_u128(91),
-    };
+    let after = AfterErase::router_retirement(issuer.0, 0x2a);
     let reporter = CellDueReporter::new(registers.clone(), pool.clone(), "n");
     reporter.arm_after_erase(issuer.0, after).await.unwrap();
     reporter.arm_after_erase(issuer.0, after).await.unwrap();
     let marker = DueMarker::after_erase(pool.clone(), issuer, &after);
-    assert_eq!(DueMarker::parse(&marker.key()).unwrap(), marker, "the follow-up's key reads back as its marker");
-    assert_eq!(marker.db(), Some(issuer), "the due is the issuer's, whoever owes it");
-    let unsharded = AfterErase { owner: DueTarget::Unsharded, placed: 0, ..after };
-    let kept = AfterErase { owed: OwedAfterErase::KeptTotals, ..after };
-    let elsewhere = AfterErase { owner: DueTarget::Shard(3), ..after };
-    for other in [unsharded, kept, elsewhere, AfterErase { placed: 6, ..after }] {
-        assert_ne!(DueMarker::after_erase(pool.clone(), issuer, &other).id, marker.id, "{other:?} is its own due");
-    }
+    assert_eq!(DueMarker::parse(&marker.key()).unwrap(), marker);
+    assert_eq!(marker.db(), Some(issuer));
+    assert_ne!(DueMarker::after_erase(pool.clone(), issuer, &AfterErase::router_retirement(issuer.0, 0x2b)).id, marker.id);
+    let foreign = AfterErase::router_retirement(Uuid::from_u128(91), after.position);
+    assert!(!marker.names_after_erase(issuer, &foreign));
+    assert_eq!(reporter.arm_after_erase(issuer.0, foreign).await.unwrap_err().code, crate::errors::DUE_KEY);
 
     let timers = registers.timers();
     let armed: Vec<_> = timers.due(&pool, &marker.prefix(), 0, 8).await.unwrap().into_iter()
@@ -668,23 +663,16 @@ async fn a_tenure_that_loses_its_shard_mid_batch_fires_nothing_more_from_it() {
     assert_eq!(registers.timers().invitation(&left[0]).await.unwrap(), crate::due_queue::Invitation::Armed { claim: None });
 }
 
-#[tokio::test]
-async fn a_retired_scope_job_is_refused_without_claiming_its_invitation() {
-    use crate::due::{PlacedScopeJobDue, ScopeJobDue};
-    use crate::due_queue::Invitation;
-
-    let exec = Arc::new(MockExecutor::default());
-    let (registers, runner) = runner(exec.clone());
+#[test]
+fn retired_scope_and_router_markers_refuse_at_queue_selection() {
     let pool = Pool::new("p");
-    let timers = registers.timers();
-    let db = Db(Uuid::from_u128(8));
-    let due = ScopeJobDue::Placed(PlacedScopeJobDue::compaction(1, Uuid::from_u128(9), 17));
-    let marker = DueMarker::scope_job(pool.clone(), 42, db, &due);
-    timers.advance(&marker, "n", &serde_json::to_string(&due).unwrap()).await.unwrap();
-    let work = timers.due(&pool, &marker.prefix(), 42, 8).await.unwrap().pop().unwrap();
-
-    let refusal = runner.fire_work(&work, false).await.unwrap_err();
-    assert_eq!(refusal.code, crate::errors::EXTENSION_UNSUPPORTED);
-    assert_eq!(timers.invitation(&marker).await.unwrap(), Invitation::Armed { claim: None });
-    assert!(exec.fired.lock().is_empty());
+    let issuer = Db(Uuid::from_u128(8));
+    for (kind, token) in [
+        (crate::due_queue::DueKind::ScopeJob, "c0000000000000011-s00000001-00000000000000000000000000000009"),
+        (crate::due_queue::DueKind::ScopeJob, "z0000000000000000-s00000001-00000000000000000000000000000009"),
+        (crate::due_queue::DueKind::AfterErase, "0000000000000011-p-s00000001-0000000000000007"),
+    ] {
+        let marker = DueMarker { pool: pool.clone(), at: 42, kind, id: format!("{issuer}.{token}") };
+        assert_eq!(DueMarker::parse(&marker.key()).unwrap_err().code, crate::errors::DUE_KEY);
+    }
 }

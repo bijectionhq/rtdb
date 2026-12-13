@@ -669,6 +669,7 @@ rule FamilyEraseCompletesInTwoPhases {
 -- An authenticated entry or masking register with unknown fields refuses at its owning decoder.
 -- The issuer entry supplies kept totals.
 -- The issuer's confirmed post-erase router retirements settle the router surface.
+-- Its due remains eligible until the issuer's coverage, judged landings, both key regions and exact router retirement permit settlement.
 
 rule LedgerCarriesExactVersions {
     -- The batch stages no event for an erase by unit.

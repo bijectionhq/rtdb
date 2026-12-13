@@ -1325,6 +1325,11 @@ value DueInvitation {
 -- A live Cold head wakes its writer to resume expiry inspection, and an ended head settles the invitation without a wake.
 -- A restore derives the invitation again from the restored head.
 
+-- A router retirement invitation names one issuer and exact erase position.
+-- It accepts only the Home router-retirement payload and checks the addressed issuer before firing.
+-- A hold close invitation is keyed by its issuer and carries the fixed Home owner and zero erase on the wire.
+-- Retired erase work fails queue selection before a claim or writer wake.
+
 rule ClaimDueInvitation {
     -- Ownership hand-off neither loses nor double-fires a due.
     -- A fire first claims its invitation: one CAS of the subject index retires the invitation's generation and indexes a successor generation one escalation ceiling ahead.

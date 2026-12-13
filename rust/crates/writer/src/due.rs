@@ -67,80 +67,49 @@ pub struct AppDue {
     pub opaque: Vec<u8>,
 }
 
-/// What an owner of an erased database's rows still owes once the erase's ledger entry is written (SHARD-v2 R52, R53).
+/// Retire the issuer's affected router generations after its erase has purged them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub enum OwedAfterErase {
-    /// Retire, behind their purge, the router generations of the models the erase names (SHARD-v2 ix-routers I3).
-    RouterRetirement,
-    /// Confirm the payload-free totals the erase kept for the places the owner holds (SHARD-v2 ix-guard, R28).
-    KeptTotals,
-    /// Fence the owner's writes and flush against the committed family mask of the erase and witness it (SHARD-v2 R52, R53):
-    /// what replaces the owner's wait for a member's resolution of the erase, and what a purge waits on before it rewrites
-    /// the owner's storage.
-    OwnerFence,
-    /// Log each K11 completion of the erase whose rewrite claim named the owner among the placed owners that await a
-    /// checkpoint into the owner's own head, root it, and record the log (R60 RE5(a), N > 1 only): owed until the erase's purge
-    /// receipt no longer waits on the owner.
-    PurgeLog,
-}
-
-/// One follow-up of an erase, owed by one owner (SHARD-v2 R52, R53): the writer that folds the erase arms it as a due of
-/// the issuer, targeted at the owner, and the due runner fires it at the owner's writer, waking a cold database as every
-/// due that reaches a writer does. Nothing else wakes a database for it.
-///
-/// It is keyed by the erase entry `position`, what is `owed`, the `owner` and the `placed` version of the placement the
-/// owner was read at, and settles on the progress record of `database`, the database the owner's stream lives in: a due
-/// fired again finds the owner's witness recorded and does nothing. At N = 1 the one owner is `Unsharded`, at `placed` 0.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(try_from = "AfterEraseWire", into = "AfterEraseWire")]
 pub struct AfterErase {
     pub position: u64,
-    pub owed: OwedAfterErase,
-    #[serde(default, skip_serializing_if = "DueTarget::is_unsharded")]
-    pub owner: DueTarget,
-    pub placed: u64,
     pub database: Uuid,
 }
 
 impl AfterErase {
     pub fn router_retirement(database: Uuid, position: u64) -> Self {
-        Self { position, owed: OwedAfterErase::RouterRetirement, owner: DueTarget::Unsharded, placed: 0, database }
+        Self { position, database }
     }
 }
 
-/// What a shard owner owes of the scoped erase's maintenance (SHARD-v2 §5.1 R56): the two jobs that keep the anchor table honest.
-/// Each is armed as a due of the issuer targeted at the owner, never run on a clock of the lane's own.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum OwedScope {
-    /// Clear the freezes an erase whose coordinator died left on the anchors the owner holds, once the bound X8 passed (K4).
-    FreezeClear,
-    /// Compact the anchors the named erase closed, once its purge receipt landed (§2).
-    Compaction,
+#[derive(Serialize, Deserialize)]
+enum OwedAfterErase {
+    RouterRetirement,
 }
 
-/// One scoped-erase job, owed by one owner (SHARD-v2 §5.1 R56): armed as a due of the issuer targeted at the owner, as
-/// [`AfterErase`] is. The pool fires the due at the current owner.
-///
-/// It is keyed by the job, the `owner`, the `database` the owner's stream lives in and, for a compaction, the `erase` it follows. A job fired again finds its work done and does
-/// nothing. A database never placed registers no unit, and none is armed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct PlacedScopeJobDue {
-    pub job: OwedScope,
-    pub owner: u32,
-    pub database: Uuid,
-    /// The position of the erase a compaction follows, or zero for a freeze clear.
-    pub erase: u64,
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AfterEraseWire {
+    position: u64,
+    owed: OwedAfterErase,
+    placed: u64,
+    database: Uuid,
 }
 
-impl PlacedScopeJobDue {
-    /// The freeze clear of `owner`, which holds the stream in `database` (K4).
-    pub fn freeze_clear(owner: u32, database: Uuid) -> Self {
-        Self { job: OwedScope::FreezeClear, owner, database, erase: 0 }
+impl From<AfterErase> for AfterEraseWire {
+    fn from(after: AfterErase) -> Self {
+        Self { position: after.position, owed: OwedAfterErase::RouterRetirement, placed: 0, database: after.database }
     }
+}
 
-    /// The compaction of the anchors the erase at `erase` closed at `owner` (§2).
-    pub fn compaction(owner: u32, database: Uuid, erase: u64) -> Self {
-        Self { job: OwedScope::Compaction, owner, database, erase }
+impl TryFrom<AfterEraseWire> for AfterErase {
+    type Error = &'static str;
+
+    fn try_from(wire: AfterEraseWire) -> std::result::Result<Self, Self::Error> {
+        let AfterEraseWire { position, owed: OwedAfterErase::RouterRetirement, placed, database } = wire;
+        if placed != 0 {
+            return Err("A router retirement requires the Home log");
+        }
+        Ok(Self::router_retirement(database, position))
     }
 }
 
@@ -151,14 +120,11 @@ pub struct HoldFenceClose(pub Uuid);
 /// Payload of the existing scope-job report, queue and member envelopes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ScopeJobDue {
-    Placed(PlacedScopeJobDue),
     HoldFenceClose(HoldFenceClose),
 }
 
 #[derive(Serialize, Deserialize)]
 enum ScopeJobKind {
-    FreezeClear,
-    Compaction,
     HoldFenceClose,
 }
 
@@ -190,13 +156,6 @@ impl From<ScopeJobDue> for ScopeJobWire {
             ScopeJobDue::HoldFenceClose(HoldFenceClose(issuer)) => {
                 Self { job: ScopeJobKind::HoldFenceClose, owner: HOME_OWNER, database: issuer, erase: 0 }
             }
-            ScopeJobDue::Placed(PlacedScopeJobDue { job, owner, database, erase }) => {
-                let job = match job {
-                    OwedScope::FreezeClear => ScopeJobKind::FreezeClear,
-                    OwedScope::Compaction => ScopeJobKind::Compaction,
-                };
-                Self { job, owner, database, erase }
-            }
         }
     }
 }
@@ -205,16 +164,11 @@ impl TryFrom<ScopeJobWire> for ScopeJobDue {
     type Error = &'static str;
 
     fn try_from(wire: ScopeJobWire) -> std::result::Result<Self, Self::Error> {
-        let ScopeJobWire { job, owner, database, erase } = wire;
-        let job = match job {
-            ScopeJobKind::FreezeClear => OwedScope::FreezeClear,
-            ScopeJobKind::Compaction => OwedScope::Compaction,
-            ScopeJobKind::HoldFenceClose if owner == HOME_OWNER && erase == 0 => {
-                return Ok(Self::HoldFenceClose(HoldFenceClose(database)));
-            }
-            ScopeJobKind::HoldFenceClose => return Err("A hold close must name the issuer's stream and no erase"),
-        };
-        Ok(Self::Placed(PlacedScopeJobDue { job, owner, database, erase }))
+        let ScopeJobWire { job: ScopeJobKind::HoldFenceClose, owner, database, erase } = wire;
+        if owner != HOME_OWNER || erase != 0 {
+            return Err("A hold close must name the issuer's stream and no erase");
+        }
+        Ok(Self::HoldFenceClose(HoldFenceClose(database)))
     }
 }
 
@@ -868,10 +822,22 @@ mod tests {
     fn router_retirement_keeps_the_unsharded_due_encoding() {
         let issuer = Uuid::from_u128(1);
         let due = DuePurpose::AfterErase(AfterErase::router_retirement(issuer, 9));
-        let encoded = serde_json::to_value(due).unwrap();
+        let encoded = serde_json::to_value(&due).unwrap();
         assert_eq!(encoded, serde_json::json!({
             "AfterErase": { "position": 9, "owed": "RouterRetirement", "placed": 0, "database": issuer },
         }));
+        assert_eq!(serde_json::from_value::<DuePurpose>(encoded.clone()).unwrap(), due);
+        for (field, value) in [
+            ("owed", "KeptTotals".into()),
+            ("owed", "OwnerFence".into()),
+            ("owed", "PurgeLog".into()),
+            ("owner", serde_json::json!({"Shard": 2})),
+            ("placed", 7.into()),
+        ] {
+            let mut retired = encoded.clone();
+            retired["AfterErase"][field] = value;
+            assert!(serde_json::from_value::<DuePurpose>(retired).is_err());
+        }
     }
 
     #[test]
@@ -882,20 +848,12 @@ mod tests {
     }
 
     #[test]
-    fn scope_due_identity_distinguishes_the_job_and_stream_and_refuses_legacy_payloads() {
-        let shard = Uuid::from_u128(2);
-        let due = ScopeJobDue::Placed(PlacedScopeJobDue::freeze_clear(2, shard));
-        let set = DueSet::from_iter([DuePurpose::ScopeJob { due, at_micros: 50 }, DuePurpose::ScopeJob { due, at_micros: 90 }]);
-        assert_eq!(set.entries, vec![DuePurpose::ScopeJob { due, at_micros: 50 }], "one due per job and owner stream; the earlier instant wins");
-        let other = ScopeJobDue::Placed(PlacedScopeJobDue::compaction(2, shard, 0));
-        assert_ne!(DuePurpose::ScopeJob { due, at_micros: 0 }.key(), DuePurpose::ScopeJob { due: other, at_micros: 0 }.key(), "each job is its own due");
-        let encoded = serde_json::to_value(DuePurpose::ScopeJob { due, at_micros: 50 }).unwrap();
-        assert_eq!(serde_json::from_value::<DuePurpose>(encoded.clone()).unwrap(), DuePurpose::ScopeJob { due, at_micros: 50 });
-        let mut legacy = encoded;
-        legacy["ScopeJob"]["due"]["placed"] = 7.into();
-        assert!(serde_json::from_value::<DuePurpose>(legacy).is_err());
-        assert_ne!(due, ScopeJobDue::Placed(PlacedScopeJobDue::freeze_clear(2, Uuid::from_u128(3))));
-        assert!(!DuePurpose::ScopeJob { due, at_micros: 0 }.is_pool_level(), "a scope job reaches a writer, under a wake permit");
+    fn scope_due_denies_retired_job_kinds() {
+        let issuer = Uuid::from_u128(2);
+        for job in ["Compaction", "FreezeClear"] {
+            let retired = serde_json::json!({"job": job, "owner": 1, "database": issuer, "erase": 7});
+            assert!(serde_json::from_value::<ScopeJobDue>(retired).is_err());
+        }
     }
 
     #[test]

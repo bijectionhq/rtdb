@@ -140,14 +140,6 @@
       "require": {
         "admin dispatch refuses a missing interpreter with the shared extension refusal": "Request::Extension\\(payload\\) => \\{\\s*self\\.admin_extension\\.ok_or_else\\(unsupported\\)\\?\\.execute\\(self, payload\\)\\.await"
       }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/due_runner/firing.rs"
-      ],
-      "require": {
-        "the due runner uses the named Cell code when its extension is missing": "fn scope_extension_refused\\(\\) -> Anomaly \\{\\s*Anomaly::from_code\\(crate::errors::EXTENSION_UNSUPPORTED,"
-      }
     }
   ]
 }

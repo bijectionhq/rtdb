@@ -988,10 +988,7 @@ mod tests {
         records.bind_name(&cell_name, &from, orders.as_str(), db, RouteClaim::Claim).await.unwrap();
         records.reserve_route_move(&cell_name, &from, &to, db, RouteGeneration::FIRST, &relocation).await.unwrap();
         assert!(records.holds_incoming_dues(&cell_name, &to, db).await.unwrap());
-        let after = crate::due::AfterErase {
-            position: 1, owed: crate::due::OwedAfterErase::RouterRetirement,
-            owner: crate::due::DueTarget::Unsharded, placed: 0, database: db.0,
-        };
+        let after = crate::due::AfterErase::router_retirement(db.0, 1);
         let payload = serde_json::to_string(&after).unwrap();
         let follow_up = DueMarker::after_erase(from.clone(), db, &after);
         timers.arm_named(&follow_up, "test", Some(&payload)).await.unwrap();

@@ -14,7 +14,7 @@
         "rust/crates/cell/src/due_runner/node_executor.rs"
       ],
       "require": {
-        "a router follow-up waits until every member is covered (SHARD-v2 ix-routers I3)": "members\\.iter\\(\\)\\.all\\(\\|member\\| evidence\\.covered\\.contains_key\\(member\\)\\)"
+        "a router follow-up requires issuer coverage and regional settlement": "evidence\\.covered\\.contains_key\\(\\&issuer\\)\\ \\&\\&\\ evidence\\.landings_judged\\(\\)\\ \\&\\&\\ evidence\\.recovery_settled\\(\\)"
       }
     },
     {
@@ -54,7 +54,7 @@
         "rust/crates/cell/src/due_runner/node_executor.rs"
       ],
       "require": {
-        "a router follow-up is owed only once the erase reached what it waits on (SHARD-v2 ix-routers I3)": "if !retirement_ready\\(&std::collections::BTreeSet::from\\(\\[issuer\\.0\\]\\), &evidence\\) \\{\\s*return Err\\(router_retirement_pending\\(\\)\\);"
+        "a router follow-up is owed only once the erase reached what it waits on (SHARD-v2 ix-routers I3)": "if !retirement_ready\\(issuer\\.0, &evidence\\) \\{\\s*return Err\\(router_retirement_pending\\(\\)\\);"
       }
     }
   ]
