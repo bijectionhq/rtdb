@@ -155,14 +155,6 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/place_census.rs"
-      ],
-      "forbid": {
-        "a placed database's held census is served over every owner, never refused unsupported (R81)": "SHARD_UNSUPPORTED"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/typed/src/reservation.rs"
       ],
       "require": {

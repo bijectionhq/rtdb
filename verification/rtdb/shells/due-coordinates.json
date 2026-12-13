@@ -13,7 +13,7 @@
         "rust/crates/cell/src/head_access/row_deadlines.rs"
       ],
       "require": {
-        "pending dues retain the Home ordinal and the captured lineage": "let list = \\|row\\| FiredRowDue \\{ db: Db\\(database\\), writer_epoch, owner: HOME_OWNER, row \\};[\\s\\S]*?writer_epoch, lineage, cut: position"
+        "pending dues retain the Home ordinal and the captured lineage": "let lineage = head\\.state\\(\\)\\.meta\\.lineage_id\\(\\)\\.0;[\\s\\S]*?let list = \\|row\\| FiredRowDue \\{ db: Db\\(database\\), writer_epoch, owner: HOME_OWNER, row \\};[\\s\\S]*?writer_epoch, lineage, cut: position"
       }
     },
     {

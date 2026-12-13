@@ -49,7 +49,7 @@
       },
       "forbid": {
         "an address never carries a cell value": "cells:\\s*cells\\.clone\\(\\)",
-        "no row key or label in RowAddresses (authoring)": "ChangeAddress \\{[^}]*\\b(row_key|label)\\b"
+        "no row key or label in RowAddresses (authoring)": "(?:ChangeAddress|RowSlot) \\{[^}]*\\b(row_key|label)\\b"
       }
     },
     {

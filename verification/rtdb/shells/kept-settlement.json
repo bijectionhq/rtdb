@@ -56,7 +56,7 @@
       "require": {
         "every kept event is authenticated against its sealed record and the applying head before anything settles (SHARD-v2 R44)": "authenticate_kept_event\\(base, &meta, cut, &erased, count, event\\)\\?;",
         "a kept event names the record that ends it": "if event\\.database != cut\\.basis\\.database_id\\(\\) \\|\\| event\\.ended_at != cut\\.basis\\.position\\(\\) \\{",
-        "a kept event names the shard owning its row's cell at the cut": "if event\\.owner != owner \\{",
+        "a kept event names the owner authenticated for the ending record": "if event\\.owner != owner \\{",
         "the expiry evidence admits only a row unexpired at the ending cut": "if !event\\.unexpired_at\\(cut\\.system_time\\.0\\) \\{",
         "only the owner of the erased row's cell settles the event, into its own partial": "(?s)if event\\.owner == kept_owner \\{\\s*meta = match &count\\.group \\{\\s*Some\\(group\\) => meta\\.settle_erased_contribution\\(event, &group\\.contribution\\(event\\.projection, false\\), floor\\)\\?,\\s*None => meta\\.settle_kept_event\\(event, floor\\)\\?,"
       }

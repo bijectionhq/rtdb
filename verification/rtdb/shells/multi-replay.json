@@ -190,7 +190,7 @@
         "rust/crates/writer/src/pipeline/seat.rs"
       ],
       "require": {
-        "writer activation follows replay and an epoch check": "(?s)self\\.database\\.catch_up\\(through\\)\\.await\\?;.*?if self\\.database\\.state\\(\\)\\.epoch > writer_epoch\\.epoch \\{\\s*return Err\\(rtdb_log::no_writer\\(\\)\\);\\s*\\}.*?self\\.database\\.start_writer\\(writer_epoch, first, birth_at\\)\\.await\\?;"
+        "writer activation follows replay and an epoch check": "(?s)self\\.database\\.recover_archive_prefix\\(opened\\)\\.await\\?;\\s*self\\.database\\.catch_up\\(through\\)\\.await\\?;\\s*self\\.database\\.erasure_work\\(\\)\\.refresh_ledgers\\(\\)\\.await\\?;\\s*self\\.database\\.seat\\.witnessed\\.resume\\(self\\.database\\.state\\(\\)\\.witnessed\\.clone\\(\\)\\);\\s*if self\\.database\\.state\\(\\)\\.epoch > writer_epoch\\.epoch \\{\\s*return Err\\(rtdb_log::no_writer\\(\\)\\);\\s*\\}.*?self\\.database\\.start_writer\\(writer_epoch, first, birth_at\\)\\.await\\?;"
       }
     }
   ]

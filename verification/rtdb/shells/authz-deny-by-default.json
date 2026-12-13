@@ -70,7 +70,7 @@
         "rust/crates/database/src/serving.rs"
       ],
       "require": {
-        "missing and hidden attachment facts both deny any tenant member": "TenantAccess::Hidden => Self::Closed,[\\s\\S]*?Self::Closed => false,[\\s\\S]*?impl Default for AttachmentAccess \\{\\s*fn default\\(\\) -> Self \\{\\s*Self::Closed"
+        "missing and hidden attachment facts both deny any tenant member": "TenantAccess::Hidden => Self::Closed,[\\s\\S]*?pub fn admits\\(&self, principal: Option<TenantMember<'_>>\\) -> bool \\{\\s*match self \\{\\s*Self::Open => true,\\s*Self::Closed => false,[\\s\\S]*?impl Default for AttachmentAccess \\{\\s*fn default\\(\\) -> Self \\{\\s*Self::Closed"
       }
     },
     {

@@ -5164,7 +5164,7 @@ No shared descriptor source changed in S3E.
 - `funded-clock-range` · the anchor chooses only the request's place and the claim is sealed from the evidence alone moves to the attachment seals its recorded reads at the original linearizable cut · `rust/crates/session/src/connection/placed_write.rs`
 - `held-copy-subject-erase` · no subject erase masks, purges or refuses a held copy: a decision checks and registers every unit a held copy lands, none exempted by the erase that writes it (R75, SHARD-v2 §5.1 K3) moves to an ordinary write checks every unit it lands, including the units of a held row · `rust/crates/tx/src/transact/candidate.rs`
 - `hold-close-due` · H.2.5 a standing fence is waiting work and a clear writer leaves nothing moves to a hold-close due classifies remaining base work after its fire · `rust/crates/cell/src/due_runner/node_executor.rs`
-- `hold-close-due` · a one-log hold close leaves nothing without a running hold-closing runtime moves to a one-log hold close leaves no placed fence work · `rust/crates/cell/src/due_runner/node_executor.rs`
+- `hold-close-due` · a one-log hold close leaves nothing without a running hold-closing runtime moves to H.2.5 local hold-close dispatch settles at the held Home · `rust/crates/cell/src/due_runner/node_executor.rs`
 - `multi-replay` · the authenticated admission selects the catalog reference interpreter moves to catalog opening refuses retired schema admission before walking references · `rust/crates/fold-persisted/src/catalog/pages/root.rs`
 - `n1-idle-floor` · An unseated same-pool caller reaches only a held seat unless a placed endpoint takes precedence moves to An unseated same-pool caller must find a held seat after the live member check · `rust/crates/cell/src/peer/idle_owner.rs`
 - `n1-idle-floor` · The node installs the owner-time client and protocol independently of the placed extension moves to The node installs the owner-time client and protocol · `rust/crates/host/src/process.rs`
@@ -5192,32 +5192,54 @@ No shared descriptor source changed in S3E.
 - `writer-base-homes` · Maintenance uses the local retirement owner before the shard runtime runs (S3-R9 R6) moves to Maintenance uses its local retirement owner · `rust/crates/writer/src/pipeline/writer/ports.rs`
 - `writer-base-homes` · The local pin register already holds the named floors (SHARD-v2 R76) moves to A named pin checks its local floor before appending the hold · `rust/crates/writer/src/pipeline/backup.rs`
 
+- `kept-settlement` · a kept event names the shard owning its row's cell at the cut moves to a kept event names the owner authenticated for the ending record · `rust/crates/tx/src/transact/db_writer.rs`
+- `owner-catalog-maintenance` · a shard's root names its shard as the owner, home's names none (SHARD-v2 §2) moves to a retained job root names a non-Home owner and omits the Home ordinal · `rust/crates/maintenance/src/jobs.rs`
+- `shard-due-route` · a due's target is typed: unsharded, or a shard of a database of shards, never a shard number (SHARD-v2 R4) moves to a retained due target keeps the Home default and the retired owner payload · `rust/crates/fold-persisted/src/row_deadlines.rs`
+
 ### S3E GONE-WITH-MECHANISM additional placed laws
 
 - `cut-certificate` / a requested placed cut is certified and a placed anchor cannot be served as single-log evidence (R79 §3.5, CR5)
-  Placed certification is retired. The aligned Exact evidence path binds the refusal of critical frames.
+  Placed certification is retired.
+  The aligned Exact evidence path binds the refusal of critical frames.
 - `cut-verifier` / a critical placed opening requires the installed verifier before verification
-  The installed verifier is retired. The retired critical placed opening now refuses before protobuf decoding.
+  The installed verifier is retired.
+  The retired critical placed opening now refuses before protobuf decoding.
 - `erase-follow-up-dues` / a router retirement is owed for the issuer and every shard database the entry names (SHARD-v2 ix-routers I3, R52)
-  Per-shard router retirement routing is retired. The issuer still arms the Home follow-up.
+  Per-shard router retirement routing is retired.
+  The issuer still arms the Home follow-up.
 - `erase-shards` / the purge plans objects through every retained home root and its listed shards
-  Traversal of listed shard roots is retired. The purge still walks the retained roots of each family member.
+  Traversal of listed shard roots is retired.
+  The purge still walks the retained roots of each family member.
 - `floor-evidence` / a database of shards collects with every shard's evidence, and a database of one shard with none (SHARD-v2 R1, N = 1)
-  Collection no longer assembles per-shard evidence. The checked-head collection law binds the surviving single-log pass.
+  Collection no longer assembles per-shard evidence.
+  The checked-head collection law binds the surviving single-log pass.
 - `funded-clock-range` / the placed resolver uses the supplied read and the attachment resources
-  The placed resolver is retired. Session writes use their admitted linearizable read.
+  The placed resolver is retired.
+  Session writes use their admitted linearizable read.
 - `home-mark` / no shard lane or unsharded writer runs an idle timer (SHARD-v2 §3 and R96)
   The shard lane and its idle timer machinery were deleted.
 - `model-laws` / the model's grant takes no lease, registry or gate at N = 1
   The placed grant model was deleted with the lease, registry and gate it modeled.
 - `sealed-changes` / placed indexed sealed changes read home alone only after certifying that home holds every owner's cells, streams and roots (SHARD-v2 §2, R46, R60 P1 §4)
-  Certification of placed cells, owner streams and roots is retired. The indexed feed still checks complete Home history.
+  Certification of placed cells, owner streams and roots is retired.
+  The indexed feed still checks complete Home history.
 - `shard-due-route` / the seated one-log writer resolves every deadline to home before any placed read
-  The preflight between local and placed resolution is retired. A seated database owns its own row deadline slots.
+  The preflight between local and placed resolution is retired.
+  A seated database owns its own row deadline slots.
 - `shard-routers` / a follow-up stays owed until its owner's witness is recorded, a shard another node runs included (SHARD-v2 ix-routers I3, R52)
-  Remote shard-owner follow-up is retired. The Home retirement witness still settles the follow-up.
+  Remote shard-owner follow-up is retired.
+  The Home retirement witness still settles the follow-up.
 - `stage-leases` / a database of shards refuses no lease at the writer: its owner enforces the cutoff at its own append (SHARD-v2 R37, R71)
   The placed owner's append and lease-cutoff route is retired.
+- `cursor-hold` / a sharded database is no longer refused a cursor pin
+  The placed enrollment decision is retired.
+  The remaining cursor hold checks bind single-log enrollment and supersession.
+- `place-census` / a placed database's held census is served over every owner, never refused unsupported (R81)
+  The cross-owner census is retired.
+  Hosted held census still reads the admitted local occupancy frontier.
+- `row-settle` / the relocated shard runtime can settle deadline edits through the writer port
+  The placed runtime no longer calls that port.
+  The remaining deadline checks bind settlement of the frame's removals and edits.
 
 ## K11 E3 erase due disposition
 

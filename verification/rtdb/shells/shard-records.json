@@ -14,7 +14,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "replay refuses a shard record one stream never appends before its witness folds": "(?s)async fn apply_with_version\\(.*?require_base_entry\\(&entry\\)\\?;.*?for folded in &entry\\.witnessed.*?fn require_base_entry\\(entry: &Entry<Record>\\).*?matches!\\(entry\\.record, Record::Extension\\(_\\)\\).*?rtdb_format::log_record::extension_unsupported\\(\\)"
+        "replay refuses a shard record one stream never appends before its witness folds": "(?s)async fn apply_with_version\\((?:(?!for folded in &entry\\.witnessed|self\\.witnessed =).)*?require_base_entry\\(&entry\\)\\?;.*?for folded in &entry\\.witnessed.*?fn require_base_entry\\(entry: &Entry<Record>\\).*?matches!\\(entry\\.record, Record::Extension\\(_\\)\\).*?rtdb_format::log_record::extension_unsupported\\(\\)"
       }
     }
   ]

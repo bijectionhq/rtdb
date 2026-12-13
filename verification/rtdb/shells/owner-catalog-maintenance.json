@@ -6,7 +6,7 @@
       ],
       "require": {
         "a shard's job root is read under the shard's own catalog id, home's under the database's (SHARD-v2 §2, §5.1 K11)": "rtdb_fold_persisted::catalog::catalog_id\\(db_id, self\\.owner\\(\\)\\), rtdb_value::coord::Lsn\\(self\\.through\\)",
-        "a shard's root names its shard as the owner, home's names none (SHARD-v2 §2)": "pub fn for_owner\\(self, owner: u32\\) -> Self \\{\\s*Self \\{ owner: \\(owner != HOME_OWNER\\)\\.then_some\\(owner\\), \\.\\.self \\}"
+        "a retained job root names a non-Home owner and omits the Home ordinal": "pub fn for_owner\\(self, owner: u32\\) -> Self \\{\\s*Self \\{ owner: \\(owner != HOME_OWNER\\)\\.then_some\\(owner\\), \\.\\.self \\}"
       }
     },
     {

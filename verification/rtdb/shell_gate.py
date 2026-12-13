@@ -391,6 +391,129 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("authz-deny-by-default", law, original, mutants)
 
+    def test_bound_frame_payload_and_granted_position_mutants(self):
+        for law, original, mutants in (
+            ("a fenced record checks exact bound put payloads where the owner keeps them",
+             "(None, None) if !required => Ok(()),", ("(None, None) => Ok(()),",)),
+            ("a fenced record checks exact bound put payloads where the owner keeps them",
+             "&& *cells == expected => Ok(()),", ("=> Ok(()),",)),
+            ("native bound block effects follow their durable block holder",
+             "runtime.block_holder(view, holder) == owner", ("holder == owner",)),
+            ("commit-position terms use the granted position when it skips the predecessor",
+             "let position = granted;",
+             ("let _ = granted;",)),
+            ("the hosted resolver supplies the append position to the same judge",
+             "Some(Version(position)), adapter.work.as_ref(),",
+             ("None, adapter.work.as_ref(),",)),
+        ):
+            shell = "bound-judge" if law.startswith(("a fenced record", "native bound block")) else "adapter-judge-step"
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+
+    def test_derived_entries_take_their_base_rows_cell_through_one_placer(self):
+        shell = "one-placer"
+        for law, original, mutants in (
+            ("a typed row's cell is its place and its coordinate, from the one placer (SHARD-v2 R57 §1)",
+             "Place::At(_) => Cell::in_place(place, keys.row_coordinate(table, key)),",
+             ("Place::At(_) => Cell::in_place(place, 0),", "Place::At(_) => Cell::in_place(place, keys.row_coordinate(table, b\"\")),")),
+            ("a row's coordinate is the first four bytes of its keyed digest, which a placed iid carries at iid[4..8]",
+             'u32::from_be_bytes(digest[..4].try_into().expect("a row digest contains four bytes"))',
+             ('u32::from_be_bytes(digest[4..8].try_into().expect("a row digest contains four bytes"))',
+              "u32::from_be_bytes([digest[3], digest[2], digest[1], digest[0]])")),
+            ("a row's coordinate is the first four bytes of its keyed digest, which a placed iid carries at iid[4..8]",
+             "self.derive_digest(Self::IID_DOMAIN, table, tag, payload)", ("[0; 32]",)),
+            ("the lineage row coordinate and stored iid use the same derived key",
+             "self.0.ids.iid.row_coordinate(table, key)", ("0",)),
+            ("the locator's cell is the placer's cell of the place it locates",
+             "Some((name, _)) => cell_in(self.head.snapshot().lineage_keys(), table, self.place(table, name), key),",
+             ("Some((name, _)) => cell_in(self.head.snapshot().lineage_keys(), table, Place::Home, key),",)),
+            ("a declared row's cell is the placer's cell of its declared place",
+             "Some((name, _)) => cell_in(snapshot.lineage_keys(), table, declared_place(head, table, name), key),",
+             ("Some((name, _)) => cell_in(snapshot.lineage_keys(), table, Place::Home, key),",)),
+            ("a derived row's iid is its base row's first eight iid bytes then eight bytes of its own digest, so its cell is its base row's",
+             "bytes[..8].copy_from_slice(&base.0[..8]);\n        bytes[8..].copy_from_slice(&digest[..8]);",
+             ("bytes[..8].copy_from_slice(&digest[..8]);\n        bytes[8..].copy_from_slice(&base.0[..8]);",
+              "bytes[..8].copy_from_slice(&digest[..8]);\n        bytes[8..].copy_from_slice(&digest[8..16]);")),
+            ("a placed row's cell is its iid's first eight bytes read big-endian",
+             "bytes.copy_from_slice(&self.0[..8]);\n        u64::from_be_bytes(bytes)",
+             ("bytes.copy_from_slice(&self.0[8..]);\n        u64::from_be_bytes(bytes)", "bytes.copy_from_slice(&self.0[..8]);\n        u64::from_le_bytes(bytes)")),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+
+    def test_the_retained_annex_encodes_the_version_ceiling(self):
+        """R60 RV2, RV3, §8: the retained head annex version ceiling and namespace prefix."""
+        shell = "version-ceiling"
+        encodes = "an annex with no version ceiling encodes the v4 tag and body, and one with a ceiling the v5 tag and the ceiling ahead of the same body"
+        decodes = "the decoder reads a v5 ceiling ahead of the v4 body and a v4 annex as carrying none"
+        tags = "the v4, v5 and v6 tags are distinct versions of the annex"
+        wraps = "a nonempty namespace set prefixes the unchanged v4 or v5 annex with v6 and a counted ordered set"
+        unwraps = "the decoder consumes one canonical v6 namespace prefix before decoding the same v4 or v5 ceiling and body"
+        stride = "the ceiling rises in strides of 2^32"
+        for law, original, replacements in (
+            (encodes, "None => bytes.extend_from_slice(TAG),", ("None => bytes.extend_from_slice(TAG_V5),",)),
+            (encodes, "bytes.extend_from_slice(TAG_V5);", ("bytes.extend_from_slice(TAG);",)),
+            (encodes, "bytes.extend_from_slice(&ceiling.0.to_be_bytes());",
+             ("", "bytes.extend_from_slice(&ceiling.0.to_le_bytes());")),
+            (decodes, "None => (None, bytes.strip_prefix(TAG)?),",
+             ("None => (None, bytes),", "None => (Some(Version(0)), bytes.strip_prefix(TAG)?),")),
+            (decodes, "let (ceiling, body) = v5.split_first_chunk::<8>()?;", ("let (body, ceiling) = v5.split_last_chunk::<8>()?;",)),
+            (decodes, "u64::from_be_bytes(*ceiling)", ("u64::from_le_bytes(*ceiling)",)),
+            (tags, 'const TAG: &[u8] = b"rtdb/head-annex/v4\\0";', ('const TAG: &[u8] = b"rtdb/head-annex/v5\\0";',)),
+            (tags, 'const TAG_V5: &[u8] = b"rtdb/head-annex/v5\\0";', ('const TAG_V5: &[u8] = b"rtdb/head-annex/v4\\0";',)),
+            (tags, 'const TAG_V6: &[u8] = b"rtdb/head-annex/v6\\0";', ('const TAG_V6: &[u8] = b"rtdb/head-annex/v5\\0";',)),
+            (wraps, "if !self.lineage_stamps.is_empty() {", ("if true {", "if false {")),
+            (wraps, "bytes.extend_from_slice(TAG_V6);", ("",)),
+            (wraps, "bytes.extend_from_slice(TAG_V6);\n            bytes.extend_from_slice(&count.to_be_bytes());",
+             ("bytes.extend_from_slice(TAG_V6);\n            bytes.extend_from_slice(&count.to_le_bytes());",)),
+            (wraps, "for namespace in &self.lineage_stamps {", ("for namespace in self.lineage_stamps.iter().rev() {",)),
+            (wraps, "bytes.extend_from_slice(namespace);", ("",)),
+            (unwraps, "bytes.strip_prefix(TAG_V6)", ("bytes.strip_prefix(TAG_V5)",)),
+            (unwraps, "usize::from(u16::from_be_bytes(*count))", ("usize::from(u16::from_le_bytes(*count))",)),
+            (unwraps, "if count == 0 { return None; }\n            let (namespaces, remaining)", ("let (namespaces, remaining)",)),
+            (unwraps, "remaining.split_at_checked(count * 32)?", ("remaining.split_at_checked(count)?",)),
+            (unwraps, "lineage_stamps.last().is_some_and(|last| *last >= namespace)",
+             ("lineage_stamps.last().is_some_and(|last| *last > namespace)", "false")),
+            (unwraps, "            remaining\n        } else {\n            bytes\n        };\n        let (version_ceiling, body)",
+             ("            namespaces\n        } else {\n            bytes\n        };\n        let (version_ceiling, body)",)),
+            (unwraps, "            lineage_stamps,",
+             ("            lineage_stamps: BTreeSet::new(),",)),
+            (stride, "pub const VERSION_CEILING_STRIDE: u64 = 1 << 32;", ("pub const VERSION_CEILING_STRIDE: u64 = 1 << 16;",)),
+            (stride, "checked_next_multiple_of(VERSION_CEILING_STRIDE)", ("checked_add(0)",)),
+            ("a raise refuses an End head, whose ceiling is final",
+             "if let Head::End { .. } = &head.value {\n                return Err(Refusal::Ended { current: Box::new(head) }.into());\n            }\n", ("",)),
+            ("a raise is monotone: a ceiling in force at or above the one asked is answered and nothing is written",
+             "annex.version_ceiling.filter(|held| *held >= ceiling)", ("annex.version_ceiling.filter(|_| false)",)),
+            ("a committed raise answers only a ceiling at or above the one asked",
+             "return version_ceiling(&committed)?.filter(|held| *held >= ceiling).ok_or_else(|| Refusal::Corrupted.into());",
+             ("return Ok(ceiling);",)),
+            ("a successor reads only an ended head's ceiling",
+             "if !matches!(head.value, Head::End { .. }) {\n        return Err(Refusal::InvalidBasis);\n    }\n", ("",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, replacements)
+
+
+    def test_retired_scope_mail_cannot_enter_the_due_queue(self):
+        parse = "let work = DueWork::parse(pool, shard, &key)?;"
+        self.check_rejected_replacements(
+            "scope-mail-deleted", "D4 a malformed due stops the runner instead of being skipped",
+            parse, ("let Ok(work) = DueWork::parse(pool, shard, &key) else { continue; };",),
+        )
+        self.check_forbidden_replacements(
+            "scope-mail-deleted", "D4 retired scope mail has no Rust entry point",
+            parse, ("let work = post_scope_job(pool, shard, &key)?;",),
+        )
+
+    def test_retained_job_roots_and_due_targets_keep_home_coordinates(self):
+        self.check_rejected_replacements(
+            "owner-catalog-maintenance", "a retained job root names a non-Home owner and omits the Home ordinal",
+            "owner: (owner != HOME_OWNER).then_some(owner)", ("owner: Some(owner)",),
+        )
+        self.check_rejected_replacements(
+            "shard-due-route", "a retained due target keeps the Home default and the retired owner payload",
+            "    Shard(u32),\n}", ("    Shard(u64),\n}",),
+        )
+
     def test_s3e_refuses_retired_artifacts_before_interpreting_them(self):
         for law, original, mutant in (
             ("An admitted retired catalog has no base runtime",
@@ -475,12 +598,9 @@ class ShellTests(unittest.TestCase):
             ("native wire preselection permits scoped admission to enforce labels",
              "call.caller.principal.authorize_scoped(&call.database, right)",
              ("call.caller.principal.authorize_whole(&call.database, right)",)),
-            ("the retired global attachment policy is absent from configuration",
-             'let auth = fields.take("authn")',
-             ('let open = fields.boolean("openUnprovisionedAttachments")?; let auth = fields.take("authn")',)),
             ("missing and hidden attachment facts both deny any tenant member",
-             "Self::Closed => false,",
-             ("Self::Closed => true,",)),
+             "Self::Closed => false,\n            Self::Restricted { realm, identities } => principal.is_some_and",
+             ("Self::Closed => true,\n            Self::Restricted { realm, identities } => principal.is_some_and",)),
             ("birth lookup resolves an explicit grant before the missing tenant policy",
              "let mut access = named.birth_access.clone();",
              ("let mut access = None;",)),
@@ -491,8 +611,8 @@ class ShellTests(unittest.TestCase):
              "head_evidence::admitted_birth(&records, &self.cell, db, |access| access.admits(user), may_read).await?",
              ("head_evidence::admitted_birth(&records, &self.cell, db, |_| true, may_read).await?",)),
             ("absent and unauthorized pool database names share one Gone refusal",
-             "return Err(unknown());",
-             ('return Err(Anomaly::from_code(Kind::Forbidden(ForbiddenKind::PermissionDenied).code(), "Access denied"));',)),
+             "if !access.admits(user) {\n            return Err(unknown());",
+             ('if !access.admits(user) {\n            return Err(Anomaly::from_code(Kind::Forbidden(ForbiddenKind::PermissionDenied).code(), "Access denied"));',)),
             ("create binds the retry owner and records the admitted typed audience",
              "access: TenantAccess::restricted(audience.clone()),",
              ("access: TenantAccess::Hidden,",)),
@@ -544,6 +664,11 @@ class ShellTests(unittest.TestCase):
         ):
             occurrences = 2 if law == "both pgwire and Flight check the actual listener bind" else 1
             self.check_rejected_replacements("authz-deny-by-default", law, original, mutants, occurrences=occurrences)
+        self.check_forbidden_replacements(
+            "authz-deny-by-default", "the retired global attachment policy is absent from configuration",
+            'let auth = fields.take("authn")',
+            ('let open = fields.boolean("openUnprovisionedAttachments")?; let auth = fields.take("authn")',),
+        )
 
 
     def test_keeper_certified_zone_and_scoped_cas_mutants(self):
@@ -654,7 +779,7 @@ class ShellTests(unittest.TestCase):
         )
         self.check_forbidden_replacements(
             "exact-before-fence", "a decision cannot judge post-append position evidence",
-            "let commit_ts = witnessed.max(witnessed_lo).max(state.commit_ts);",
+            "let commit_ts = commit_ts.max(witnessed.upper());",
             ("let commit_ts = stamps.durable_by(p).map(Timestamp).unwrap_or(witnessed);",),
         )
         self.check_forbidden_replacements(
@@ -1199,11 +1324,11 @@ class ShellTests(unittest.TestCase):
         """\u00a72.10-H-e (H.3, H.13.2, H.14, H.19 U11, G10, G11 step 3): each law rejects its mutant."""
         for shell, law, original, mutants in (
             ('hold-undone-everywhere', "G10 every settled descendant member's undone intervals are captured over its retained history at its settled cut (\u00a72.10-H.19 G10)",
-             '            self.capture_undone_cuts(member, &head, reader_log.as_ref(), units, admission, &mut captured)\n                .await?;',
+             '\n            self.capture_undone_cuts(member, &head, units, admission, &mut captured).await?;',
              # issuer-only undone capture
              ('            let _ = &reader_log;',)),
             ('hold-private-rewind', "G11 a pending private rewind is captured from its base's registered retained root, never waiting on exposure or the restorer (\u00a72.10-H.19 G11 step 3)",
-             'SettledStream::PrivateRewind { base, .. } => Ok((self.read_restore_base(log.database(), &base).await?, None)),',
+             'SettledStream::PrivateRewind { base, .. } => self.read_restore_base(log.database(), &base).await,',
              # settle at base's head cut; wait for exposure
              ('SettledStream::PrivateRewind { base, .. } => { let through = base.recorded(); self.read_settled_member(log, family, base, 0, through).await }',
               'SettledStream::PrivateRewind { .. } => Err(hold_fence::fenced()),')),
@@ -1524,25 +1649,22 @@ class ShellTests(unittest.TestCase):
         """R78: an owner-scoped, coordinate-windowed pending-dues read resumes from a watermark at any cut."""
         self.check_rejected_replacements(
             "fired-row-dues", "pending due disclosure uses the selected owner image and its captured reader scope",
-            "row_is_visible(head, &handle.files(), row, Some(self.scope.reader)).await",
-            ("row_is_visible(head, &handle.files(), row, None).await",),
+            "row_is_visible(&self.head, &self.read.handle.files(), row, scope).await",
+            ("row_is_visible(&self.head, &self.read.handle.files(), row, None).await",),
         )
         for law, original, mutants in (
             ("a pending read reads only the owner its scope names, so one owner's pass neither waits for nor expires on another's (R78)",
-             "let shards = self.shard_deadlines(reader, &head, scope.owner).await?;",
-             ("let shards = self.shard_deadlines(reader, &head, None).await?;",)),
+             "self.owner.is_none_or(|owner| owner == HOME_OWNER)",
+             ("true",)),
             ("never-placed deadline reads open no shard roots",
-             "if !head.state().meta.placed() {\n            return Ok(Vec::new());\n        }",
-             ("", "if head.state().meta.placed() {\n            return Ok(Vec::new());\n        }")),
-            ("never-placed deadline reads open no shard roots",
-             ".filter(|(shard, _)| owner.is_none_or(|owner| owner == *shard))",
-             ("",)),
+             "if let Some(roots) = home_roots {\n            let index = RowDeadlineIndex::new(access.registers.shared().objects(), memory, &reader.pool, Db(database));",
+             ("if let Some(roots) = home_roots {\n            let index = RowDeadlineIndex::new(access.registers.shared().objects(), memory, &reader.pool, Db(other));",)),
             ("a snapshot checks the visibility of each pending home slot before keeping it",
-             "owner != ShardId::HOME || row_is_visible(&head, &files, &row, None).await?",
-             ("true", "owner != ShardId::HOME && row_is_visible(&head, &files, &row, None).await?")),
+             "scope.admits_coordinate(due_coordinate(head, &row.row)?) && self.row_visible(&row.row).await?",
+             ("true", "scope.admits_coordinate(due_coordinate(head, &row.row)?)")),
             ("a pending continuation binds the roots of the owners in its scope alone (R78)",
-             "let cursor_root = pending_cursor_root(home_roots, &shard_roots, suspended);",
-             ("let cursor_root = pending_cursor_root(Some(read.roots), &shard_roots, suspended);",)),
+             "let cursor_root = home_roots.and_then(|roots| home_cursor_root(roots, suspended));",
+             ("let cursor_root = home_cursor_root(read.roots, suspended);",)),
             ("only a continuation is bound to its cut and roots; a watermark resumes at any cut (R78)",
              "if raw_progress && let Some(PendingResume::Cursor(position)) = &resume",
              ("if raw_progress && let Some(PendingResume::Cursor(position) | PendingResume::Watermark(position)) = &resume",)),
@@ -1550,22 +1672,19 @@ class ShellTests(unittest.TestCase):
              "if raw_progress && let Some(resumed_cut) = resumed_cut && let Some(mark) = last_restore && mark.at > rtdb_value::coord::Version(resumed_cut) {",
              ("if false && let Some(mark) = last_restore && mark.at > resumed_cut {",)),
             ("a due outside the scope's coordinate window is skipped before it is judged (R78)",
-             "if !scope.admits_coordinate(due_coordinate(head, &row.row)?) { continue; }",
-             ("if false { continue; }",)),
+             "if scope.admits_coordinate(due_coordinate(head, &row.row)?) && self.row_visible(&row.row).await? {",
+             ("if self.row_visible(&row.row).await? {",)),
             ("a due fired by a suspended write's armed deadline obeys the same coordinate window (R78)",
-             "if !scope.admits_coordinate(coordinate) { return Ok(false); }",
-             ("if false { return Ok(false); }",)),
+             "Ok(coordinate) if scope.admits_coordinate(coordinate) => deferred.push(row),",
+             ("Ok(_) => deferred.push(row),",)),
             ("a pending due shares its declared cell with deadline owner routing (M13)",
-             "head.row_iids(table).cell(&rtdb_value::id::EntityId::Binary(row_key.to_vec()), Some(&locality))",
-             ("head.row_iids(table).cell(&rtdb_value::id::EntityId::Binary(row_key.to_vec()), None)",)),
-            ("a pending due shares its declared cell with deadline owner routing (M13)",
-             "rtdb_shard::DeadlineAddress::Row(cell)",
-             ("rtdb_shard::DeadlineAddress::Row(rtdb_value::cell::Cell::Home)",)),
+             "due_coordinate(head, &row.row)?) && self.row_visible(&row.row).await?",
+             ("0) && self.row_visible(&row.row).await?",)),
             ("a pending selection binds its coordinate window and a watermark with it (R78)",
              "digest.update(window.end().to_be_bytes());",
              ("let _ = window.end();",)),
             ("a pending selection binds its owner, and a watermark with it (R78)",
-             "digest.update(owner.0.to_be_bytes());",
+             "digest.update(owner.to_be_bytes());",
              ("let _ = owner;",)),
             ("a watermark is read back only under the selection it was issued for (R78)",
              "if &watermark.selection_digest != binding || watermark.after.is_empty() { return Err(invalid_cursor()); }",
@@ -1574,11 +1693,11 @@ class ShellTests(unittest.TestCase):
              "require(request.continuation.is_none() || request.watermark.is_none(),",
              ("require(true,",)),
             ("pending dues authorize the captured row before collecting a page",
-             "if !self.row_visible(shard, &row.row).await? { continue; }\n                    rows.push",
-             ("rows.push",)),
+             "&& self.row_visible(&row.row).await? {\n                        rows.push(list(row));",
+             ("{\n                        rows.push(list(row));",)),
             ("suspended pending dues authorize the captured row before collecting a page",
-             "if !self.row_visible(shard, &row.row).await? { continue; }\n                visible_deferred.push",
-             ("visible_deferred.push",)),
+             "if self.row_visible(&row.row).await? {\n                        visible_deferred.push(list(row));",
+             ("if true {\n                        visible_deferred.push(list(row));",)),
             ("a watermark advances only to the last disclosed row",
              "after: last.row.key() }",
              ("after: FiredKey::from_bytes(vec![]) }",)),
@@ -1784,11 +1903,9 @@ class ShellTests(unittest.TestCase):
             (reconstruction, "ReactionDebtChange::between(row, &before, next)", ("None",)),
             (hosted_scope, "rtdb_typed::submit::reaction::require_read_scope(Some(&scope)).map_err(|_| Reason::Forbidden(Empty {}))?;", ("",)),
             (hosted_scope, "if self.sealed_read_scope(database).await? != (pool, scope)", ("if false",)),
-            (custody, "let roots = holder_read.roots;", ("let roots = read.roots;",)),
-            (custody, "let through = holder_head.cut();", ("let through = head.cut();",)),
-            (custody, 'Kind::Unsupported(UnsupportedKind::Unsupported).code(),\n                "The reaction place spans multiple deadline holders"',
-             ('Kind::Unavailable(UnavailableKind::Unavailable).code(),\n                "The reaction place spans multiple deadline holders"',)),
-            (custody, "            held.confirm().await?;", ("",)),
+            (custody, "let roots = read.roots;", ("let roots = unverified_roots;",)),
+            (custody, "through: head.cut(), slots_root: roots.slots", ("through: current_cut, slots_root: roots.slots",)),
+            (custody, "        read.confirm().await?;\n        read.handle.require_current_family(&InflightBasis::of(&head)).await?;", ("",)),
             ("the wire cut uses the database identity and cut of the selected holder",
              "database_id: Bytes::copy_from_slice(read.holder.0.as_bytes()),",
              ("database_id: Bytes::copy_from_slice(&request.database.0),",)),
@@ -1907,7 +2024,7 @@ class ShellTests(unittest.TestCase):
             ("the collector reads an archived receipt and publishes the retirement before deleting its entry",
              "let archived = archive.read(issuer, position).await?;", "let archived = None;"),
             ("the collector reads an archived receipt and publishes the retirement before deleting its entry",
-             "let record = retirement::publish(store, domain, eligible).await?;\n            self.storage.after_settlement_input(issuer, position, Some(&entry.anchors)).await?;\n            retirement::remove(store, objects, domain, issuer, position).await?;",
+             "let record = retirement::publish(store, domain, eligible).await?;\n            retirement::remove(store, objects, domain, issuer, position).await?;",
              "retirement::remove(store, objects, domain, issuer, position).await?;\n            let record = retirement::publish(store, domain, eligible).await?;"),
             ("the hosted archive precedes arming collection on every settled status retry",
              "archive.archive(site.database, position, receipt).await?;\n                site.arm_erase_collection().await?;",
@@ -2445,8 +2562,8 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_forbidden_replacements(
             shell, "no read path of an owner consults a resolution gate (SHARD-v2 R52)",
-            "    admission.require_cut(version)?;\n    let heads",
-            ("    admission.require_cut(version)?;\n    for (_, head) in &heads { admission.require_resolved_at(head.shard_placement())?; }\n    let heads",))
+            "    head.fold().admit_lineage_erasures(&self.masks).into()",
+            ("    admission.require_resolved_at(head)?; head.fold().admit_lineage_erasures(&self.masks).into()",))
         self.check_forbidden_replacements(
             shell, "the aligned owner admission needs no resolution gate (SHARD-v2 R52)",
             "    /// Admits the owner under the whole committed family mask",
@@ -3763,8 +3880,8 @@ class ShellTests(unittest.TestCase):
             ("fork attachment is owned by the original reservation",
              "if reservation_receipt.principal != caller.principal() {", ("if false {",)),
             ("fork attachment is owned by the original reservation",
-             "if prior.owner == *reservation_receipt && prior.name.as_deref() == name && prior.principals == *principals =>",
-             ("if prior.name.as_deref() == name && prior.principals == *principals =>",
+             "if prior.owner == *reservation_receipt && prior.name.as_deref() == name && prior.audience == *audience =>",
+             ("if prior.name.as_deref() == name && prior.audience == *audience =>",
               "if prior.owner == *reservation_receipt =>")),
             ("a reserved birth alone can publish after admission closes",
              "(reference.pool.clone(), RouteWrite::PublishBirth)", ("(reference.pool.clone(), RouteWrite::ReserveBirth)",)),
@@ -4552,7 +4669,7 @@ class ShellTests(unittest.TestCase):
              "storage_configuration.domain_storage.legal_erasure_bound,",
              (f"{default},",)),
             ("the control process's desk takes the deployment's stated legal erasure bound (K11)",
-             "Arc::clone(&peer_wall), legal_erasure_bound, runtime.admin(),",
+             "Arc::clone(&peer_wall), legal_erasure_bound, None,",
              (f"Arc::clone(&peer_wall), {default}, runtime.admin(),",)),
             ("the control process parses the bound its deployment states, and no other (K11)",
              "let legal_erasure_bound = rtdb_host::config::parse_duration(&self.legal_erasure_bound)",
@@ -4705,14 +4822,14 @@ class ShellTests(unittest.TestCase):
             ("predicate-erasure", "the entry captures admission time scope and configured bound",
              "versions: owed.versions(),", "versions: &[],"),
             ("predicate-erasure", "the entry captures admission time scope and configured bound",
-             "let shards = Vec::new();\n        let publication", "let shards = vec![database];\n        let publication"),
+             "resolves: owed.resolves(), scope,", "resolves: owed.resolves(), scope: vec![database],"),
             ("placed-row-keys", "a placed delete never masks",
              "Effect::EraseVersions { .. } | Effect::FamilyErase { .. } => true,", "Effect::FamilyErase { .. } => true,"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         self.check_rejected_replacements(
             "predicate-erasure", "the one ledger writer writes every owed field into the entry",
-            "owed.erased, owed.versions,", ("owed.erased, &[],",), occurrences=2,
+            "owed.erased, owed.versions,", ("owed.erased, &[],",),
         )
 
     def test_reopened_reads_cannot_drop_the_admitted_mask(self):
@@ -5896,10 +6013,10 @@ class ShellTests(unittest.TestCase):
              "birth.image.root.as_ref() == root && &birth.image.basis == basis",
              "birth.image.root.as_ref() == root"),
             ("normal and retried cell fork adoption use the registered birth image",
-             "log.adopt_fork_with_evidence(image.root.clone(), image.basis.clone(), roots, certificate.as_ref())",
+             "log.adopt_fork_with_deadlines(image.root.clone(), image.basis.clone(), roots)",
              "log.adopt_fork_with_evidence(root.clone(), basis.clone(), roots, certificate.as_ref())"),
             ("cell lifecycle births and loss successors adopt the registered image",
-             "log.adopt_fork_with_evidence(image.root.clone(), image.basis.clone(), deadlines, certificate.as_ref())",
+             "log.adopt_fork_with_deadlines(image.root.clone(), image.basis.clone(), deadlines)",
              "log.adopt_fork_with_evidence(root, basis, deadlines, certificate.as_ref())"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
@@ -6361,7 +6478,7 @@ class ShellTests(unittest.TestCase):
             ("the ordinary cold receipt requires successor epoch, exact source and signed marker",
              "predecessor.writer_epoch < successor.writer_epoch =>", "predecessor.writer_epoch <= successor.writer_epoch =>"),
             ("the ordinary cold receipt requires successor epoch, exact source and signed marker",
-             "cold_restore_marker(marker, evidence, marker_evidence, cut, successor, &database, verifier, facts)",
+             "cold_restore_marker(marker, evidence, marker_evidence, cut, successor, &database, facts)",
              "Ok(())"),
             ("the ordinary cold marker binds the signed cap, sequence and scope independently of its source proof",
              "|| Version(marker_cut.position) != signed.marker_version", ""),
@@ -6409,7 +6526,7 @@ class ShellTests(unittest.TestCase):
             ("a floor end is authenticated and lies strictly above the retired marker",
              "ExpectedLink::Marker(stopped_at) if stopped_at < floor_pos => {}", "ExpectedLink::Marker(stopped_at) if stopped_at <= floor_pos => {}"),
             ("a floor end is authenticated and lies strictly above the retired marker",
-             "let floor_pos = verify_restorable_floor(database_id, floor, verifier, facts)?;",
+             "let floor_pos = verify_restorable_floor(database_id, floor, facts)?;",
              "let floor_pos = floor.cut.as_ref().map_or(0, |cut| cut.position);"),
             ("a restore chain read enforces the head evidence scope",
              "_ => head_evidence::require_scope(&self.registers, &self.cell, &pool_log, db, &observed, epoch).await?,\n            }\n        }\n        history.restore_chain(",
@@ -6827,8 +6944,8 @@ class ShellTests(unittest.TestCase):
             ("the binding mint address write exception is limited to the exact admitted key",
              "if *table == rtdb_typed::erase::binding::table()", "if true"),
             ("opening the minting cell reads only the captured catalog",
-             "let (cell, owner) = rtdb_tx::typed::placer::place_row(head.state(), table, key)",
-             "let binding = self.read_unit_binding(key).await?;\\n        let (cell, owner) = rtdb_tx::typed::placer::place_row(head.state(), table, key)"),
+             "let cell = rtdb_tx::typed::placer::place_row(head.state(), table, key)",
+             "let binding = self.read_unit_binding(key).await?;\\n        let cell = rtdb_tx::typed::placer::place_row(head.state(), table, key)"),
         ):
             self.check_rejected_replacements("erased-units", law, original, (mutant,))
 
@@ -7006,7 +7123,7 @@ class ShellTests(unittest.TestCase):
             ("a record closes the units whose marker rows it puts into the marker table",
              "if *put == table =>", "if *put != table =>"),
             ("an erase by unit closes each of its units in its own decision",
-             "                        self.close_unit(unit, request_key, attempt)?;\n", "                        let _ = unit;\n"),
+             "                        self.close_unit(unit)?;\n", "                        let _ = unit;\n"),
             ("a submit's erases close their units before any of its rows are lowered",
              "        ops.push(LoweredOp::CloseUnits(closed.clone()));\n", ""),
             ("a typed submit reads the marker of every unit it puts in its first round",
@@ -7256,19 +7373,6 @@ class ShellTests(unittest.TestCase):
         # RTDB.Multi.WriteKinds laws and Controls.
         shell = "write-kinds"
         for law, original, replacement in (
-            (VISIBLE_DISPATCH, "Origin::Scoped(_, reply) => {", "Origin::Scoped(_, reply) if false => {"),
-            (VISIBLE_DISPATCH,
-             "Some(namespace) => ShardRequest::native(request, visibility, namespace),",
-             "Some(_) => ShardRequest::admitted(request, visibility),"),
-            (VISIBLE_DISPATCH,
-             "None => ShardRequest::admitted(request, visibility),",
-             "None => ShardRequest::Plain(request),"),
-            (VISIBLE_DISPATCH,
-             "Origin::Local(reply) => self.order_ordinary(stream, ShardRequest::Plain(request), reply).await,",
-             "Origin::Local(reply) => drop(reply),"),
-            (VISIBLE_DISPATCH,
-             "Ok(()) if request.hold_units().is_some() =>\n                        self.order_ordinary(stream, ShardRequest::Granted { transact: request, expiry }, reply).await,",
-             "Ok(()) if request.hold_units().is_some() => drop(reply),"),
             ("a write whose not_before the window instant has not reached is not yet, with no decision",
              "crate::decide::check_not_before(not_before, now)\n    {", "crate::decide::check_not_before(not_before, Timestamp::MAX)\n    {"),
             ("SHARD-v2 §6 and R127 write decisions use grant time and validations use observed head time",
@@ -8094,10 +8198,12 @@ class ShellTests(unittest.TestCase):
             ("a kept event names the record that ends it",
              "if event.database != cut.basis.database_id() || event.ended_at != cut.basis.position() {",
              ("if event.database != cut.basis.database_id() {",)),
+            ("a kept event names the owner authenticated for the ending record",
+             "if event.owner != owner {", ("if false {",)),
             ("the expiry evidence admits only a row unexpired at the ending cut",
              "if !event.unexpired_at(cut.system_time.0) {", ("if !event.unexpired_at(i64::MIN) {",)),
             ("only the owner of the erased row's cell settles the event, into its own partial",
-             "if event.owner == kept_owner.0 {", ("if true {",)),
+             "if event.owner == kept_owner {", ("if true {",)),
             ("a carried event identity that is not the digest of the event it names is refused",
              "if event.id != decoded.id() {", ("if false {",)),
             ("an owner's corrections settle once per (decision version, owner) (SHARD-v2 R51)",
@@ -8231,12 +8337,12 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_forbidden_replacements(
-            shell, "an address never carries a cell value", "    ChangeAddress {",
-            ("    ChangeAddress { cells: cells.clone(),",))
+            shell, "an address never carries a cell value", "RowSlot { table: table.clone(), writer_receipt: receipt",
+            ("RowSlot { table: table.clone(), writer_receipt: receipt, cells: cells.clone(),",))
         self.check_forbidden_replacements(
-            shell, "no row key or label in RowAddresses (authoring)", "    ChangeAddress {",
-            ("    ChangeAddress { row_key: Vec::new(),",
-             "    ChangeAddress { label: Vec::new(),"))
+            shell, "no row key or label in RowAddresses (authoring)", "RowSlot { table: table.clone(), writer_receipt: receipt",
+            ("RowSlot { table: table.clone(), writer_receipt: receipt, row_key: Vec::new(),",
+             "RowSlot { table: table.clone(), writer_receipt: receipt, label: Vec::new(),"))
         self.check_forbidden_replacements(
             shell, "no row key or label in RowAddresses (struct)", "pub cell: Cell,",
             ("pub cell: Cell,\n    pub row_key: Vec<u8>,", "pub cell: Cell,\n    pub label: Vec<u8>,"))
@@ -8535,18 +8641,6 @@ class ShellTests(unittest.TestCase):
              "Self { stream: FrameStream::Home, offset, ordinal: 0 }", "Self { stream: FrameStream::Home, offset, ordinal: 1 }"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
-
-    def test_an_own_log_gate_counts_only_frames_its_own_log_holds(self):
-        shell = "own-wake"
-        law = "an own-log gate counts only frames its own log holds"
-        for suffix, original, replacement in (
-            (": a root names the own log only above Stream, and only such a root is the own gate's",
-             "if !self.own_ports.contains_key(&shard) || self.root_in_own_log(shard, &root) {", "if true {"),
-            (": the own log's root is one above the shard's Stream",
-             "root.frontier > Version(stream.since))\n", "root.frontier <= Version(stream.since))\n"),
-            (": a shard over U asks its own flush", ".filter(|(_, gate)| gate.must_flush())", ".filter(|(_, gate)| !gate.must_flush())"),
-        ):
-            self.check_rejected_replacements(shell, law + suffix, original, (replacement,))
 
     def test_system_time_does_not_fall_with_versions_and_may_tie(self):
         shell = "version-time"
@@ -9175,12 +9269,10 @@ class ShellTests(unittest.TestCase):
         """SHARD-v2 R60 P1 §4: a composed fork child's cap judges inherited files on the version line, and its own line starts above."""
         line = "a fork child's own line starts above its highest birth cap, never inside what its cap judges (SHARD-v2 R60 P1 §4)"
         replay = "a fork child's replay fixes its line from its birth root's cap, as D′'s from F′ (SHARD-v2 R60 P1 §4, RV2)"
-        frontier = "a fork child of a database of shards caps at its root of roots' version frontier, never home's log position (SHARD-v2 R60 P1 §4)"
         for law, original, replacement in (
             (line, "(capped.0 >= first.0).then(", "(capped.0 > first.0).then("),
             (line, "Version(capped.0.saturating_add(1))", "Version(first.0)"),
             (replay, "succession.or_else(|| state.transactions.head().meta.fork_line_start(rtdb_value::coord::Lsn(first_lsn.0)))", "succession"),
-            (frontier + " at the awake runtime", "let capped = crate::multi::fork::root_frontier(&home_head, &listings);", "let capped = at;"),
         ):
             self.check_rejected_replacements("r60-birth", law, original, (replacement,))
 
@@ -9322,9 +9414,9 @@ class ShellTests(unittest.TestCase):
     def test_a_never_placed_database_never_composes_or_masks(self):
         """SHARD-v2 R60 P1 §8, BYTES: the N = 1 structural law covers the masked format, merges and masks."""
         shell = "owned-mask"
-        law = "the N = 1 structural law refuses a root in the critical placed format, holding a merge, or reading a file masked (SHARD-v2 R60 P1 §8, BYTES)"
+        law = "the aligned baseline rejects composed merges and reads of masked files"
         for original, replacement in (
-            ("if catalog.requires_catalog_extension() || !catalog.pending_merges().is_empty()", "if !catalog.pending_merges().is_empty()"),
+            ("if !catalog.pending_merges().is_empty() || !catalog.composed_merges().is_empty()", "if !catalog.composed_merges().is_empty()"),
             (" || !catalog.composed_merges().is_empty() {", " {"),
             ("catalog.masked_files(&table) != 0 || catalog.tries(&table).await?.files().iter().any(|file| file.serving_cells.is_some())", "catalog.masked_files(&table) != 0"),
         ):
@@ -9332,14 +9424,11 @@ class ShellTests(unittest.TestCase):
 
 
     def test_birth_deadlines_follow_the_parent_runtime_then_the_aligned_log(self):
-        shell = "birth-deadlines"
-        for law, original, replacement in (
-            ("the base lifecycle leaves birth deadlines to the parent's aligned log (SHARD-v2 R60 P1 §4, seam D)",
-             '''async fn fork_deadlines(&self, _: ForkDeadlineRequest<'_>) -> Result<Option<rtdb_log::deadline::RowDeadlineRoots>> {
-        Ok(None)
-    }''', "async fn fork_deadlines(&self, _: ForkDeadlineRequest<'_>) -> Result<Option<rtdb_log::deadline::RowDeadlineRoots>> { Ok(Some(Default::default())) }"),
-        ):
-            self.check_rejected_replacements(shell, law, original, (replacement,))
+        self.check_rejected_replacements(
+            "birth-deadlines", "the base lifecycle leaves birth deadlines to the parent's aligned log (SHARD-v2 R60 P1 §4, seam D)",
+            "let parent_log = self.log(parent);\n        let observed = parent_log.head().await.map_err(log_error)?;\n        let Some(slots)",
+            ("let parent_log = self.log(child);\n        let observed = parent_log.head().await.map_err(log_error)?;\n        let Some(slots)",),
+        )
 
     def test_a_birth_takes_each_deadline_slot_from_its_holder_at_u_rewound_to_the_cut(self):
         """SHARD-v2 R60 P1 §4 seam D: per-share deadline selection, holders at u, one reaction cut, custodians joined."""
@@ -9431,8 +9520,8 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
 
-    def test_a_place_folds_into_the_placement_map(self):
-        guard = "        let placed_replay = self.placed_replay_for(&entry)?;"
+    def test_replay_refuses_retired_records_before_folding_witnesses(self):
+        guard = "        require_base_entry(&entry)?;"
         self.check_rejected_replacements(
             "shard-records", "replay refuses a shard record one stream never appends before its witness folds", guard,
             ("        self.witnessed = entry.witnessed.last().map(|folded| folded.witness.clone());\n" + guard,))
@@ -10403,11 +10492,8 @@ class ShellTests(unittest.TestCase):
             ("a due's slot is resolved when it fires, by home's writer, and the hint names no database (SHARD-v2 R4)",
              "if self.work.deadline_holder(db, row).await?.database != holder.database {", "if false {"),
             ("the captured never-placed head resolves ordinary and reaction deadlines to home",
-             "if !head.state().meta.placed() {\n        return Ok(SlotHolders::One(ShardId::HOME, Db(home)));\n    }",
-             "if head.state().meta.placed() {\n        return Ok(SlotHolders::One(ShardId::HOME, Db(home)));\n    }"),
-            ("the captured never-placed head resolves ordinary and reaction deadlines to home",
-             "return Ok(SlotHolders::One(ShardId::HOME, Db(home)));",
-             "return Ok(SlotHolders::Custodians(Vec::new()));"),
+             "Ok(SlotHolders::One(HOME_OWNER, Db(home)))",
+             "Ok(SlotHolders::One(HOME_OWNER, Db(other)))"),
             ("a due is fired against the database that holds its slot, and recorded under home (SHARD-v2 R4)",
              "&memory, pool, holder.database);\n    let row = RowAddress", "&memory, pool, db);\n    let row = RowAddress"),
         ):
@@ -10434,19 +10520,6 @@ class ShellTests(unittest.TestCase):
              "after = scan.clone();", ("after = FiredDuePosition::from_name(entry.name.clone());", "")),
             ("a fired-deadline page walks the index by its own scan position, so a refused entry is passed without naming it in a token (SHARD-v2 R30)",
              "fired.row_page(&pool, selection, scan.as_ref(), want)", ("fired.row_page(&pool, selection, after.as_ref(), want)",)),
-            (HELD_TOGETHER,
-             "retained.effects.retain(|effect| logical(effect).is_none() && held.source(effect).is_none());", ("retained.effects.retain(|effect| logical(effect).is_none());",)),
-            (HELD_TOGETHER,
-             "if let Some((table, key)) = held.source(effect) && owns.cell(locator.cell(&table, &key))", ("if let Some((table, key)) = held.source(effect) && owns.cell(Cell::Home)", "if let Some((table, _)) = held.source(effect) && owns.cell(locator.cell(&table, &[]))")),
-            (HELD_TOGETHER,
-             "let held = HeldSources::of(&self.effects);", ("let held = HeldSources::of(&[]);",)),
-            (HELD_NAMES,
-             "if !is_legal_hold_storage(table) {\n            return None;\n        }",
-             ("", "if *table != legal_hold_definition().table.table_ref() {\n            return None;\n        }")),
-            (HELD_NAMES,
-             "Some(Value::Binary(row)) if *table != legal_hold_definition().table.table_ref() => self.copies.get(row).cloned(),",
-             ("Some(Value::Binary(_)) if *table != legal_hold_definition().table.table_ref() => None,",
-              "Some(Value::Binary(row)) => self.copies.get(row).cloned(),")),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_forbidden_replacements(
@@ -10836,26 +10909,11 @@ class ShellTests(unittest.TestCase):
 
 
     def test_an_owner_stages_transfers_and_arms_its_own_automatic_expiry_and_sweeps_only_its_rows(self):
-        shell = "shard-sweep"
-        for law, original, replacement in (
-            ("a receiver's adoption of moved expiries only adds, so a handoff repeated after the giver's release loses nothing (SHARD-v2 R69)",
-             "Self::staged(deadlines.into_iter().map(|deadline| (deadline, true)).collect(), 0)",
-             "Self::staged(deadlines.into_iter().map(|deadline| (deadline, false)).collect(), 0)"),
-            ("a shard frame's edits take the owner's staged delta with the frame's own removals and sweep (SHARD-v2 R69)",
-             "AutomaticExpiryEdits::of_transaction(tx, staged.entries.clone(), staged.restore)?",
-             "AutomaticExpiryEdits::of_transaction(tx, BTreeMap::new(), staged.restore)?"),
-            ("every owner derives the automatic-expiry delta of the rows it stages, one shard or many (SHARD-v2 R69)",
-             "publication, Some(&mut automatic_expiries))?;",
-             "publication, before.placed_decide().uses_aligned_effects().then_some(&mut automatic_expiries))?;"),
-        ):
-            self.check_rejected_replacements(shell, law, original, (replacement,))
-        deleted = "no owner walks a head's expiry index to serve: the shard page planner and its scanner are deleted (SHARD-v2 R69)"
-        for answer in ("Ok(_) => {}", "Ok(true) => {"):
-            original = f"match writer.sweep_row_expiry_page().await {{\n                    {answer}"
-            self.check_forbidden_replacements(shell, deleted, original, (original.replace("sweep_row_expiry_page", "sweep_expiry_page"),))
-        self.check_forbidden_replacements(shell, deleted, "pub const CLOCK_RETRY_MICROS",
-                                          ("pub struct Schedule;\npub const CLOCK_RETRY_MICROS",
-                                           "pub fn expiry_step() {}\npub const CLOCK_RETRY_MICROS"))
+        self.check_forbidden_replacements(
+            "shard-sweep", "no owner walks a head's expiry index to serve: the shard page planner and its scanner are deleted (SHARD-v2 R69)",
+            "pub fn expiry_indexes(head: &HeadState)",
+            ("pub fn sweep_expiry_page(head: &HeadState)",),
+        )
 
     def test_a_shard_decides_a_typed_write_at_its_granted_time_and_refuses_an_expired_one_everywhere(self):
         shell = "shard-expiry"
@@ -11349,9 +11407,6 @@ class ShellTests(unittest.TestCase):
             ("    pub time: TimeReq,\n    /// The admitted window the transaction's instant must fall in (R55)",
              "    pub time: TimeReq,\n    pub(super) lead: Option<u64>,\n"
              "    /// The admitted window the transaction's instant must fall in (R55)"),
-            ("    pub time: TimeReq,\n    /// The admitted window the transaction's instant must fall in (SHARD-v2 §6, R55)",
-             "    pub time: TimeReq,\n    pub lead: Option<u64>,\n"
-             "    /// The admitted window the transaction's instant must fall in (SHARD-v2 §6, R55)"),
         ):
             self.check_forbidden_replacements(shell, law, original, (replacement,))
         self.check_rejected_replacements(
@@ -11374,7 +11429,7 @@ class ShellTests(unittest.TestCase):
         fresh = "driver.query().write_read(cancellation).await?"
         for law, original, replacement in (
             ("the attachment seals its recorded reads at the original linearizable cut",
-             "let batch = batch_at(database, read, now, options, visibility.clone())?;",
+             "let batch = database.open_batch(read, now, options, visibility.clone())?;",
              f"let batch = batch_at(database, {fresh}, now, options, visibility.clone())?;"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
@@ -11558,13 +11613,12 @@ class ShellTests(unittest.TestCase):
             )
 
     def test_a_failed_erase_retains_prior_unresolved_current_and_later_positions(self):
+        settled = ("let settled = [failed.as_slice(), unfinished.as_slice(), behind.as_slice(), "
+                   "retired_pending.as_slice(), staged_pending.as_slice()].concat();")
         for original, replacements in (
-            ("let settled = [failed.as_slice(), unfinished.as_slice(), behind.as_slice(), retired_pending.as_slice(), staged_pending.as_slice(), checkpoint_pending.as_slice()].concat();",
-             ("let settled = failed.clone();",
-              "let settled = [failed.as_slice(), unfinished.as_slice(), retired_pending.as_slice(), staged_pending.as_slice(), checkpoint_pending.as_slice()].concat();",
-              "let settled = [failed.as_slice(), unfinished.as_slice(), behind.as_slice(), retired_pending.as_slice(), checkpoint_pending.as_slice()].concat();",
-              "let settled = [failed.as_slice(), unfinished.as_slice(), behind.as_slice(), staged_pending.as_slice(), checkpoint_pending.as_slice()].concat();",
-              "let settled = [failed.as_slice(), unfinished.as_slice(), behind.as_slice(), retired_pending.as_slice(), staged_pending.as_slice()].concat();")),
+            (settled, tuple(
+                settled.replace(f"{pending}.as_slice(), ", "") for pending in ("behind", "retired_pending")
+            ) + (settled.replace(", staged_pending.as_slice()", ""), "let settled = failed.clone();")),
             ("*owed = Some(still_owed(&settled, &positions[index..]));",
              ("*owed = Some(still_owed(&settled, &positions[index + 1..]));",)),
             ("[settled, vec![(position, entry.erase_by)]].concat(), &positions[index + 1..]",
@@ -12037,7 +12091,7 @@ class ShellTests(unittest.TestCase):
             ("a live segment opens the requested frame under its original batch seal",
              "Ok(batch) => batch.take(at).map(Some),", "Ok(_) => Ok(None),"),
             ("original cut evidence reads the original keeper seal or its pack",
-             "&& let Some(frame) = segment_frame(log, &segment, at).await?", "&& let Some(frame) = None"),
+             "holding.filter(|(log, segment)| segment.genesis.db.same_database(&log.db))\n            && let Some(frame) = segment_frame(log, &segment, at).await?", "holding && let Some(frame) = None"),
             ("original cut evidence reads the original keeper seal or its pack",
              "        // A drop can publish the pack while a read of its segment is in flight.\n        if let Some(kept) = self.kept_cut(at).await? {\n            return Ok(Some(kept));\n        }\n", ""),
             ("a park keeps Exact or FenceBacked evidence before dropping the segment",
@@ -12670,8 +12724,8 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements("database-runtime", law, original, (mutant,))
         self.check_forbidden_replacements(
             "database-runtime", "the base captured head never calls the shard feed implementation directly",
-            "self.0.meta.placed_decide().first_place().map(|version| version.0)",
-            ("rtdb_shard::placed_from(&self.0.meta).map(|version| version.0)",),
+            "pub fn state(&self) -> &HeadState { &self.0 }",
+            ("pub fn state(&self) -> &HeadState {\n        rtdb_shard::placed_from(&self.0.meta);\n        &self.0\n    }",),
         )
 
     def test_runtime_move_floor_uses_the_captured_reader(self):
@@ -12691,7 +12745,7 @@ class ShellTests(unittest.TestCase):
     def test_cursor_cover_retains_its_typed_hold(self):
         self.check_forbidden_replacements(
             "database-runtime", "exported runtime capabilities do not expose type erasure or writer state",
-            "pub trait CursorRetention: Send {}", ("pub trait CursorRetention: std::any::Any + Send {}",),
+            "pub trait ExactStream: Send + Sync {", ("pub trait ExactStream: std::any::Any + Send + Sync {",),
         )
 
 
@@ -12844,13 +12898,12 @@ class ShellTests(unittest.TestCase):
         """Engine audit A9, rt-scales: the annex floor is a version; the cold cut and deadline appends it is judged against are log
         positions, so the raise carries the floor frame's own position."""
         phys = "a floor raise judges the cold cut and pending deadline appends at the floor frame's log position, never its version (engine audit A9)"
-        map_ = "the floor's log position is home's last frame at or below it at N > 1, the stream's own position at one stream (engine audit A9)"
+        map_ = "the signed floor uses the aligned stream position for its version"
         parked = "a parked floor raise is judged at the log position of the floor's signed home frame (engine audit A9)"
         for law, original, replacement in (
             (phys, "if through < at) {", "if through < Lsn(floor.position)) {"),
             (phys, "append.at() <= at", "append.at().0 <= floor.position"),
-            (map_, "            return self.home.lsn_at_or_below(version)", "            return Some(Lsn(version.0))"),
-            (map_, "found.checked_sub(1).map(|index| self.frames[index].0)", "self.frames.get(found).map(|&(at, _)| at)"),
+            (map_, "self.stream.own_lsn(version)", "Ok(Lsn(version.0))"),
             (parked, "                let at = boundary.position();\n", "                let at = Lsn(candidate.position);\n"),
         ):
             self.check_rejected_replacements("restorable-floor", law, original, (replacement,))
@@ -13164,7 +13217,7 @@ class ShellTests(unittest.TestCase):
              "Done::Forked(ForkedChild { child: *child, scope: scope_proto(&scope), birth })",
              "Done::Forked(ForkedChild { child: *child, scope: scope_proto(&scope), birth: Default::default() })"),
             ("fork dispatches the decoded filter and renders only the checked public birth",
-             "lifecycle::forked(&forked, child, parent, cut, filtered, certified_incarnation, backend.cut_verifier()).map_err(post)?;", ""),
+             "lifecycle::forked(&forked, child, parent, cut, filtered).map_err(post)?;", ""),
             ("fork dispatches the decoded filter and renders only the checked public birth",
              "birth: Some(forked.birth),", "birth: None,"),
         ):
@@ -14215,9 +14268,9 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "fold-meta", order,
-            "if edit.tenure.owner != owner.0 { return Err(invalid_record()); }\n            head = head.with_owner_counter_edit(edit)?;",
+            "if edit.tenure.owner != owner { return Err(invalid_record()); }\n            head = head.with_owner_counter_edit(edit)?;",
             ("head = head.with_owner_counter_edit(edit)?;",
-             "if edit.tenure.owner != owner.0 { return Err(invalid_record()); }"),
+             "if edit.tenure.owner != owner { return Err(invalid_record()); }"),
         )
 
     def test_fold_meta_an_effect_cannot_step_an_extra_subfold(self):
@@ -15184,7 +15237,7 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_writer_activation_requires_catch_up_ledger_refresh_and_epoch_validation(self):
-        catch_up = "self.database.catch_up_first_open(&log, through).await?;"
+        catch_up = "self.database.catch_up(through).await?;"
         refresh = "self.database.erasure_work().refresh_ledgers().await?;"
         self.check_rejected_replacements(
             "multi-replay", "writer activation follows replay and an epoch check", catch_up,
@@ -15857,8 +15910,8 @@ class ShellTests(unittest.TestCase):
              "let hold = self.confirm_sealed_hold(reader, pool, database).await?;\n        let log = self.logs.of(&reader.pool).await?",
              "let hold = self.confirm_sealed_hold(reader, pool, database).await.ok().unwrap();\n        let log = self.logs.of(&reader.pool).await?"),
             ("opening a sealed reader refreshes erase and custody ledgers afresh",
-             "check_placed_open(&log, None, &state, head.value.recorded()).await?;\n        database.seat.opening_root = Some(root);\n        database.install_committed(state);\n        database.erasure_work().refresh_ledgers_now().await?;",
-             "check_placed_open(&log, None, &state, head.value.recorded()).await?;\n        database.seat.opening_root = Some(root);\n        database.install_committed(state);"),
+             ").await?;\n        database.seat.opening_root = Some(root);\n        database.install_committed(state);\n        database.erasure_work().refresh_ledgers_now().await?;",
+             "database.install_committed(state);"),
             ("cursors strictly below the pinned floor expire before reading history",
              "if after < min_floor {\n        return expired_floor(&history, floor().await?, &time)",
              "if after > 0 && after < min_floor {\n        return expired_floor(&history, floor().await?, &time)"),
@@ -15875,7 +15928,7 @@ class ShellTests(unittest.TestCase):
              "if matches!(change, AdapterChange::Put { .. } | AdapterChange::Delete)",
              "if !matches!(change, AdapterChange::Erase { .. })"),
             ("sealed changes read refuses above terminal, enforces the pinned floor, attaches Exact seals, and re-confirms hold and auth before replying",
-             "self.heads.access.confirm_sealed_hold(reader, &pool, id).await.map_err(sealed_error(self.cut_verifier()))?;",
+             "self.heads.access.confirm_sealed_hold(reader, &pool, id).await.map_err(sealed_error())?;",
              "let _ = (reader, &pool, id);"),
             ("sealed changes read refuses above terminal, enforces the pinned floor, attaches Exact seals, and re-confirms hold and auth before replying",
              "&request, self.sealed.pinned_floor().position)",
@@ -15927,31 +15980,27 @@ class ShellTests(unittest.TestCase):
              "if head.version.0 != version || !matches!(&head.value, Head::Cold(_)) {",
              ("if head.version.0 != version {", "if !matches!(&head.value, Head::Cold(_)) {")),
             ("terminal certification checks the exact Cold head and refuses any outside history",
-             "if !holds_history {",
+             "if !folded.holds_full_history() {",
              ("if false {",)),
-            ("terminal certification checks the exact Cold head and refuses any outside history",
-             "let holds_history = if folded.meta.placed() {",
-             ("let holds_history = if !folded.meta.placed() {",)),
             ("terminal certification checks the exact Cold head and refuses any outside history",
              "folded.holds_full_history()",
              ("true",)),
-            ("terminal certification checks the exact Cold head and refuses any outside history",
-             "folded.meta.placed_decide().held_by_home() && folded.catalog().shard_roots().is_empty()",
-             ("folded.meta.placed_decide().held_by_home()", "folded.catalog().shard_roots().is_empty()")),
         ):
             self.check_rejected_replacements("sealed-changes", law, original, mutants)
 
     def test_placed_indexed_sealed_changes_certify_home_history(self):
-        certified = ("placed indexed sealed changes read home alone only after certifying that home holds every owner's cells, "
-                     "streams and roots (SHARD-v2 §2, R46, R60 P1 §4)")
-        capture = "every registry cut of a sealed window is read from home's sections after home's history is certified"
-        for law, original, replacement in (
-            (certified, "    certify_home_history(head)?;\n    let through = match", "    let through = match"),
-            (certified, "if !holds_history {", "if false {"),
-            (capture, "    super::adapter_changes::certify_home_history(head)?;\n", ""),
-            (certified, "state.holds_full_history()", "true"),
-        ):
-            self.check_rejected_replacements("sealed-changes", law, original, (replacement,))
+        self.check_rejected_replacements(
+            "sealed-changes", "Indexed sealed changes check that Home holds the complete history",
+            "    certify_home_history(head)?;\n    let through = match", ("    let through = match",),
+        )
+        self.check_rejected_replacements(
+            "sealed-changes", "every registry cut of a sealed window is read from home's sections after home's history is certified",
+            "    super::adapter_changes::certify_home_history(head)?;\n", ("",),
+        )
+        self.check_rejected_replacements(
+            "sealed-changes", "an aligned head holds the full history without a retired admission",
+            "!self.meta.placed()", ("true",),
+        )
 
     def test_control_reports_the_matching_file_and_line(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -16115,33 +16164,22 @@ class ShellTests(unittest.TestCase):
             ".filter(|unit| !self.closing.contains(&rtdb_value::unit_digest::UnitDigest::of(unit).0)).collect();"
         )
         for suffix, original, mutants in (
-            (": a decision checks and registers every unit a held copy lands, none exempted by the erase that writes it (R75, SHARD-v2 §5.1 K3)",
-             put, (filtered_put, "let units = Vec::new();")),
-            (": K9 refuses a held copy's append only by a unit the shared selector lands for it (SHARD-v2 §5.1 K9)",
+                        (": K9 refuses a held copy's append only by a unit the shared selector lands for it (SHARD-v2 §5.1 K9)",
              "Effect::Put { cells, .. } => crate::erased_units::row_units(cells.get(rtdb_typed::model::UNITS)).into_iter()",
              ("Effect::Put { .. } => Vec::new().into_iter()",)),
             (": the first split registers a held file's copies by their stored attachments, by the table's erasure selector (R75, SHARD-v2 §5.1 K3, X12)",
              "for unit in unit_anchor_keys_of(table, event, memory)? {",
              ("for unit in rtdb_fold_persisted::catalog::event_units(event, memory)? {",)),
-            (": the first split names each file's table to the selector (R75, SHARD-v2 §5.1 K3, X12)",
-             "trie, table, locate,",
-             ("trie, &rtdb_value::id::TableRef::new(\"app\", \"t\"), locate,",)),
-            (": a subject erase leaves each owner's copy readable and selected by no subject unit",
-             'assert!(!units.contains(&subject), "the subject\'s unit selects no held copy: neither the mask nor K11 removes it");',
-             ("",)),
-            (": erasing the hold's own unit removes its copies at every owner",
-             'assert!(held_copies(writer).await.is_empty(), "shard {} no longer holds a copy under the erased hold", writer.shard().0);',
-             ("",)),
-            (": lifting a hold removes exactly its copies",
-             'assert!(held_copies(&two).await.is_empty(), "the lifted hold\'s copy leaves shard 2");',
-             ("",)),
         ):
             self.check_rejected_replacements(shell, law + suffix, original, mutants)
+        self.check_rejected_replacements(
+            shell, "an ordinary write checks every unit it lands, including the units of a held row",
+            put, (filtered_put, "let units = Vec::new();"))
         self.check_forbidden_replacements(
             shell, law + ": no decision exempts a held copy's units by its own erase (R75)", put, (filtered_put,))
         self.check_rejected_replacements(
-            shell, law + ": an exact generation erase keeps its own capture under the hold unit",
-            "assert_eq!(copies[0].1, vec![held]);", ("",))
+            shell, "held attachment membership requires the hold and permits only exact image generations alongside it",
+            "image.units.contains(unit)", ("true",))
 
     def test_native_row_and_catalog_effects_cannot_bypass_the_hold_judge(self):
         self.check_rejected_replacements(
@@ -16279,11 +16317,14 @@ class ShellTests(unittest.TestCase):
 
 
     def test_due_coordinates_come_from_the_read_source(self):
-        pending = "pending dues retain the source index owner and the captured home lineage (R82)"
+        pending = "pending dues retain the Home ordinal and the captured lineage"
         for law, original, mutants in (
             (pending, "let lineage = head.state().meta.lineage_id().0;", ("let lineage = *database.as_bytes();",)),
-            (pending, "rows.push(list(shard, row));", ("rows.push(list(ShardId::HOME, row));",)),
-            (pending, "visible_deferred.push(list(shard, row));", ("visible_deferred.push(list(ShardId::HOME, row));",)),
+            (pending, "owner: HOME_OWNER, row", ("owner: 1, row",)),
+            ("the shared due event encoder emits the owner and lineage",
+             "owner: Some(owner), lineage_id: Some(Bytes::copy_from_slice(&lineage))",
+             ("owner: Some(0), lineage_id: Some(Bytes::copy_from_slice(&lineage))",
+              "owner: Some(owner), lineage_id: None")),
             ("fired discovery returns the owner of the verified slot (R82)",
              "listed(due, writer_epoch, owner, slot)", ("listed(due, writer_epoch, ShardId::HOME, slot)",)),
         ):
@@ -17093,13 +17134,13 @@ class ShellTests(unittest.TestCase):
              "self.handle.admit_replica_read(None).await?\n                    }",
              ("unmasked_admission\n                    }",)),
             ("a head read is captured only after the writer confirms it; a replica read only once its cut is applied",
-             "TypedCut::AtLeast(min_cut) | TypedCut::ExactApplied(min_cut) | TypedCut::Certified(min_cut) => {",
+             "TypedCut::AtLeast(min_cut) | TypedCut::ExactApplied(min_cut) => {",
              ("TypedCut::AtLeast(min_cut) => {",)),
             ("a replica read answers at its own bound, never at the replica's head",
              "ReplicaCut::Exact(_) => TypedCut::ExactApplied(min_cut),",
              ("ReplicaCut::Exact(_) => TypedCut::Head,", "ReplicaCut::Exact(position) => TypedCut::Exact(position),")),
             ("a replica read answers at its own bound, never at the replica's head",
-             "                TypedCut::Certified(min_cut)\n            }",
+             "                TypedCut::ExactApplied(min_cut)\n            }",
              ("                TypedCut::AtLeast(min_cut)\n            }", "                TypedCut::Head\n            }")),
             ("a replica read answers at its own bound, never at the replica's head",
              "if basis.database_id() != self.database_id() {",
@@ -17152,8 +17193,8 @@ class ShellTests(unittest.TestCase):
         for original, replacements in (
             ("let admission = self.handle.admit_replica_read(Some(min_cut.position)).await?;", ("let admission = unchecked;",)),
             ("self.handle.admitted_head(min_cut.position, min_cut.until).await?;", ("",)),
-            ("TypedCut::Exact(position) | TypedCut::ExactApplied(MinCut { position, .. }) | TypedCut::Certified(MinCut { position, .. }) => Some(position),",
-             ("TypedCut::Exact(position) | TypedCut::ExactApplied(MinCut { position, .. }) | TypedCut::Certified(MinCut { position, .. }) => None,",)),
+            ("TypedCut::Exact(position) | TypedCut::ExactApplied(MinCut { position, .. }) => Some(position),",
+             ("TypedCut::Exact(position) | TypedCut::ExactApplied(MinCut { position, .. }) => None,",)),
         ):
             self.check_rejected_replacements("certified-read-index", law, original, replacements)
 
@@ -17177,8 +17218,8 @@ class ShellTests(unittest.TestCase):
              "self.handle.protected_answer(Arc::clone(&self.memory), &admission, capture, Some(release), None,",
              ("self.handle.protected_answer(Arc::clone(&self.memory), &admission, capture, None, None,",)),
             ("a speculative read admits its position and family closure and passes the generation to delivery",
-             "read_typed_at(&head, &storage, &queries, cut, register, scope, None, false, None, work)",
-             ("read_typed_at(&head, &storage, &queries, cut, register, &ReaderScope::Unrestricted, None, false, None, work)",)),
+             "read_typed_at(&head, &storage, &queries, cut, register, scope, false, None, work)",
+             ("read_typed_at(&head, &storage, &queries, cut, register, &ReaderScope::Unrestricted, false, None, work)",)),
             ("speculative release re-admits the same position and compares the masks the answer held",
              "admit_speculative_read(self.generation, self.position, self.epoch, self.pool.as_deref())",
              ("admit_speculative_read(self.generation, 0, self.epoch, self.pool.as_deref())",)),
@@ -17527,8 +17568,8 @@ class ShellTests(unittest.TestCase):
              "return Ok((Answer::Rows { rows: page, resume: Some(resume) }, expiry, None));",
              "return Ok((Answer::Rows { rows: page, resume: Some(resume) }, expiry, Some(erasure)));"),
             ("hosted primary Rows share one allowance across ranges and stop after one lookahead",
-             "let mut allowance = RowWindowAllowance::new(limit);\n            for range in ranges {\n                let Some(remaining) = NonZeroUsize::new(wanted - window.keys_examined)",
-             "let mut allowance = RowWindowAllowance::new(limit);\n            for range in ranges {\n                let Some(remaining) = NonZeroUsize::new(wanted)"),
+             "let mut allowance = RowWindowAllowance::new(limit);\n        for range in ranges {\n            let Some(remaining) = NonZeroUsize::new(wanted - window.keys_examined)",
+             "let mut allowance = RowWindowAllowance::new(limit);\n        for range in ranges {\n            let Some(remaining) = NonZeroUsize::new(wanted)"),
             ("embedded primary Rows hydrate only the bounded ordered prefix",
              ".take(remaining) {", ".take(usize::MAX) {"),
             ("ordinary Rows selects a bounded row plan before the scalar read ranges",
@@ -18888,7 +18929,7 @@ class ShellTests(unittest.TestCase):
             ('registry-discovery-edep', 'R103 refusal metadata carries every observed owner and preserves relayed observations',
              'refusal.registry_owners = evidence.registry_covers.into_iter().map(|(owner, dependency)|', ('refusal.registry_owners = std::iter::empty().map(|(owner, dependency)|',)),
             ('registry-discovery-edep', 'R103 Changes discovery refusals use the same read evidence encoder',
-             'attach_read_evidence(&mut refusal, evidence, verifier)', ('Ok(())',)),
+             'attach_read_evidence(&mut refusal, evidence)', ('Ok(())',)),
             ('read-reply-edep', 'R103 the census and typed refusal declare their dependency with presence',
              'repeated RegistryOwnerEvidence registry_owners = 135;', ('',)),
             ('read-reply-edep', 'R103 every typed page and its witnesses carry the observed maximum',
@@ -18898,19 +18939,19 @@ class ShellTests(unittest.TestCase):
             ('read-reply-edep', 'R103 status refusals preserve the serving peer and local maxima',
              'local.cover = local.cover.max(Some(dependency));', ('local.cover = Some(dependency);',)),
             ('read-reply-edep', 'R103 census status and page carry the admitted maximum',
-             'edep::encode(custody_edep, edep::Opening::from_placed(placed), self.cut_verifier())', ('Ok(None)',)),
+             'edep::encode(custody_edep, edep::Opening::SingleLog)', ('Ok(None)',)),
             ('read-reply-edep', 'R103 a relayed point read requires and carries its peer maximum',
-             'observe_wire_edep(&report, refusal.edep_evidence.as_ref(), None, verifier)?;', ('',)),
+             'observe_wire_edep(&report, refusal.edep_evidence.as_ref(), None)?;', ('',)),
             ('read-reply-edep', 'R103 a refused point read has already observed its cut and mask',
-             'work.observe_cover(cover)?;', ('',)),
+             'work.observe_cover(evidence.edep_at(version)?)?;', ('',)),
             ('read-reply-edep', 'R103 embedded point reads and refusals observe the same retained register and mask',
              'report.observe_cover(state.custody_edep)?;', ('',)),
             ('read-reply-edep', 'R103 embedded point reads and refusals observe the same retained register and mask',
              'report.observe_cover(family.mask_cover(id)?)?;\n            }\n            (family.closed_units(id),', ('}\n            (family.closed_units(id),',)),
             ('read-reply-edep', 'R103 embedded census pages and refusals use the same report',
-             'Ok(ObservedPage { page, custody_edep: report.evidence().cover, placed: false })', ('Ok(ObservedPage { page, custody_edep: None })',)),
+             'Ok(ObservedPage { page, custody_edep: report.evidence().cover })', ('Ok(ObservedPage { page, custody_edep: None })',)),
             ('read-reply-edep', 'R103 owner archives emit the observed maximum even when it is zero',
-             'edep_evidence: edep::encode(dependency, opening, verifier).map_err(archive_refusal)?,', ('edep_evidence: None,',)),
+             'edep_evidence: edep::encode(dependency, opening).map_err(archive_refusal)?,', ('edep_evidence: None,',)),
             ('read-reply-edep', 'R103 an overtaking committed mask is observed before the refusal',
              'report.observe_cover(admitted.masks.admitted_custody_edeps().max())?;', ('',)),
             ('edep-restore-head-stamp', 'R123b a parked restore appends only with an admitted stamp',
@@ -18929,7 +18970,7 @@ class ShellTests(unittest.TestCase):
             ("edep-wire-cutover", "D5 RestoreRequest retires 7 and carries 8",
              "optional uint64 custody_edep = 8;", "optional uint64 custody_edep = 7;"),
             ("edep-wire-cutover", "D5 admits only matching cut and dependency openings",
-             "if opening == Some(Opening::SingleLog) {", "if false {"),
+             "if opening.is_some_and(|expected| actual != expected) {", "if false {"),
             ("edep-wire-cutover", "D5 refuses reuse of floor refusal",
              'reserved "edep_floor_unwitnessed";', ""),
             ("edep-upper-bound", "D5 records first presence and only strict increases",
@@ -18988,8 +19029,8 @@ class ShellTests(unittest.TestCase):
     def test_owner_edep_replies_include_admission_masks_at_the_delivered_cut(self):
         for law, original, mutants in (
             ("R103 a read joins the owner value at its cut with the admitted mask",
-             ".filter_map(move |(_, owner)| owner.edep_at(cut)).chain(self.mask_covers())",
-             (".filter_map(move |(_, owner)| owner.edep_at(cut))",)),
+             "self.owner.edep_at(cut).into_iter().chain(self.mask_covers())",
+             ("self.owner.edep_at(cut).into_iter()",)),
             ("R103 the changes page uses the delivered through cut and every admitted mask",
              "owners.iter().flat_map(|owner| owner.covers_at(Version(last))).chain(mask_covers.iter().copied())",
              ("owners.iter().flat_map(|owner| owner.covers_at(Version(through))).chain(mask_covers.iter().copied())",
@@ -19079,7 +19120,7 @@ class ShellTests(unittest.TestCase):
         shell = "typed-place-hint"
         for law, original, mutants in (
             ("the place hint rechecks the caller around the catalog capture (R87 R91)",
-             "self.bound_scope().await?;\n        Ok((cell, owner.0))", ("Ok((cell, owner.0))",)),
+             "self.bound_scope().await?;\n        Ok(cell)", ("Ok(cell)",)),
             ("the Place call checks the database binding before returning a hint (R87 R91)",
              "crate::protocol::database::admit(call.database_id(), requested).map_err(refused)?;", ("let _ = requested;",)),
             ("Home and cell zero are distinct in the Place response (R87 R91)",
@@ -19144,8 +19185,8 @@ class ShellTests(unittest.TestCase):
     def test_single_log_writer_uses_its_own_maintenance_and_census(self):
         for law, original, mutants in (
             ("A single log's retirement owner comes from its published job root (S3-R9 R6)",
-             "self.job_root().map_or(RetirementOwner::Unavailable(ShardId::HOME), RetirementOwner::Local)",
-             ("RetirementOwner::Unavailable(ShardId::HOME)",)),
+             "self.job_root().map_or(RetirementOwner::Unavailable(HOME_OWNER), RetirementOwner::Local)",
+             ("RetirementOwner::Unavailable(HOME_OWNER)",)),
         ):
             self.check_rejected_replacements("writer-base-homes", law, original, mutants)
 
@@ -19355,7 +19396,7 @@ class ShellTests(unittest.TestCase):
 
     def test_r112_sub_readers_stop_at_the_certified_upper_cut(self):
         for law, original, mutants in (
-            ("SR1 cap the read at through", "cap.into_iter().chain(request.open.through).min()",
+            ("SR1 cap the read at through", "request.open.through",
              ("cap", "cap.into_iter().chain(request.open.through).max()")),
             ("SR1 validate the limit and its precise evidence", "is_some_and(|proof| proof.version == through)",
              ("is_some_and(|proof| proof.version <= through)",)),
@@ -19518,7 +19559,7 @@ class ShellTests(unittest.TestCase):
     def test_r87_owner_page_mark_mutants(self):
         for law, original, mutants in (
             ("the aligned writer resumes at or above the durable Mark floor",
-             ".then_some(predecessor.system_time).max(mark_floor)", (".then_some(predecessor.system_time)",)),
+             "self.database.seat.witnessed.resume(self.database.state().witnessed.clone());", ("",)),
         ):
             self.check_rejected_replacements("owner-page-mark", law, original, mutants)
 
