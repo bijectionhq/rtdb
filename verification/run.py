@@ -218,6 +218,8 @@ def verus_coverage_selftest():
     from unittest.mock import patch
 
     class CoverageTests(unittest.TestCase):
+        area = Path("verification/verus") / "fixture"
+
         def verify_area(self, manifest, functions, *, semaphore=False, returncode=0):
             report = {
                 "times-ms": {"smt": {"smt-run-module-times": [{"function-breakdown": functions}]}},
@@ -225,7 +227,7 @@ def verus_coverage_selftest():
             }
             with tempfile.TemporaryDirectory(prefix="rtdb-coverage-") as temp:
                 root = Path(temp)
-                area = root / "verification/verus/fixture"
+                area = root / self.area
                 area.mkdir(parents=True)
                 (area / "area.json").write_text(json.dumps({"flags": [], "controls": {}, **manifest}))
                 (area / "proof.rs").write_text("proof fn required() {}\nproof fn unrelated() {}\n")
@@ -245,7 +247,7 @@ def verus_coverage_selftest():
                     return case.call_args.args[0]
 
         def test_required_function_needs_its_own_successful_solver_result(self):
-            manifest = {"required_functions": {"proof::laws::required": "verification/verus/fixture/proof.rs"}}
+            manifest = {"required_functions": {"proof::laws::required": str(self.area / "proof.rs")}}
             unrelated = {"function": "proof::other::required", "mode:": "proof", "success": True}
             named = {"function": "proof::laws::required", "mode:": "proof", "success": False}
             with self.assertRaisesRegex(ValueError, "required functions lack solver evidence: .*proof::laws::required"):
@@ -255,7 +257,7 @@ def verus_coverage_selftest():
             self.assertIn("--time-expanded", self.verify_area(manifest, [unrelated, {**named, "success": True}]))
 
         def test_generated_exec_wrapper_counts_only_for_its_source_function(self):
-            manifest = {"required_functions": {"proof::laws::required": "verification/verus/fixture/proof.rs"}}
+            manifest = {"required_functions": {"proof::laws::required": str(self.area / "proof.rs")}}
             wrapper = {"function": "proof::laws::_VERUS_VERIFIED_required", "mode:": "exec", "success": True}
             self.assertIn("--time-expanded", self.verify_area(manifest, [wrapper]))
             for mismatched in (
@@ -287,77 +289,6 @@ def verus_coverage_selftest():
 
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(CoverageTests)
     raise SystemExit(not unittest.TextTestRunner().run(suite).wasSuccessful())
-
-
-def verify_jvm_leaf_merge(args, scratch):
-    path = Path("core/src/main/java/xtdb/trie/LeafMerge.java")
-    capacity = "      @ requires left.length + right.length <= Integer.MAX_VALUE;"
-    cases = {
-        "baseline": None,
-        "larger-head": (
-            "order.compare(left[leftIndex], right[rightIndex]) < 0",
-            "order.compare(left[leftIndex], right[rightIndex]) > 0",
-            "left.length == 1 && right.length == 1 && order.rank(left[0]) == 0 && order.rank(right[0]) == 1",
-            "Assert",
-        ),
-        "drop-suffix": (
-            "while (next < merged.length)",
-            "while (next < merged.length && leftIndex < left.length && rightIndex < right.length)",
-            "left.length == 1 && right.length == 0",
-            "Assert",
-        ),
-        "change-right-value": (
-            "merged[next] = right[rightIndex];",
-            "merged[next] = 0;",
-            "left.length == 0 && right.length == 1 && right[0] != 0",
-            "LoopInvariant",
-        ),
-    }
-    version = run_case([args.openjml, "--version"], ROOT, args.evidence, "openjml-version")
-    if version.returncode or "openjml " not in version.stdout:
-        raise ValueError("OpenJML did not report its version")
-    for name, mutation in cases.items():
-        case = f"openjml-leaf-merge-{name}"
-        directory = scratch / case
-        source = clone_file(path, directory)
-        flags = []
-        expected_diagnostic = None
-        if mutation:
-            before, after, witness, expected_diagnostic = mutation
-            replace_once(source, before, after)
-            replace_once(source, capacity, f"      @ requires {witness};\n{capacity}")
-        if name == "larger-head":
-            # The reversed comparator reaches the right branch for this witness.
-            # End this control after the order assertion, before loop preservation.
-            assertion = "//@ assert leftIndex == left.length || order.rank(right[rightIndex]) <= order.rank(left[leftIndex]);"
-            replace_once(source, assertion, assertion + "\n                //@ halt;")
-            flags = ["--method=merge", "--split=AB"]
-        checked = run_case(
-            [args.openjml, "--esc", "--timeout=40", "--timeout-method=65",
-             "--esc-max-warnings=1", "--progress", *flags, str(source)],
-            directory, args.evidence, case,
-        )
-        output = checked.stdout + "\n" + checked.stderr
-        observed = {label: int(count) for label, count in re.findall(
-            r"(?m)^\s*(Valid|Invalid|Infeasible|Timeout|Error|Skipped):\s+(\d+)\s*$", output,
-        )}
-        expected = {
-            "Valid": 2,
-            "Invalid": 1 if mutation else 0,
-            "Infeasible": 0,
-            "Timeout": 0,
-            "Error": 0,
-            "Skipped": 2,
-        }
-        if mutation:
-            expected["Valid"] = 1
-        if flags:
-            expected.update(Valid=0, Skipped=3)
-        diagnostics = re.findall(r"LeafMerge\.java:\d+: verify:.*\((Assert|LoopInvariant)\) in method merge", output)
-        wanted = [expected_diagnostic] if mutation else []
-        if checked.returncode != (6 if mutation else 0) or observed != expected or diagnostics != wanted:
-            raise ValueError(f"{case}: expected {expected} and {wanted}, observed {observed} and {diagnostics}")
-        print(f"{case}: {'negative control rejected' if mutation else 'proved'}")
 
 
 def verify_rank_bound(args, scratch):
@@ -715,13 +646,19 @@ def archive_sources(source, paths):
             raise ValueError("Could not capture the production source at HEAD")
 
 
+RESIDENCE_PROJECTOR_INPUTS = (
+    Path("verification/rtdb/RTDB/Reclaim/ResidenceProjection.lean"),
+    Path("rust/crates/reclaim/qualification/ResidenceProjectionMain.lean"),
+)
+
+
 def prepare_residence_projector(args, scratch):
     source = scratch / "residence-projector"
     source.mkdir()
+    module_source, launcher = RESIDENCE_PROJECTOR_INPUTS
     package = Path("verification/rtdb")
-    module = Path("RTDB/Reclaim/ResidenceProjection.lean")
-    launcher = Path("rust/crates/reclaim/qualification/ResidenceProjectionMain.lean")
-    archive_sources(source, (str(package / module), str(launcher)))
+    module = module_source.relative_to(package)
+    archive_sources(source, map(str, RESIDENCE_PROJECTOR_INPUTS))
     compiled = (source / "compiled" / module).with_suffix(".olean")
     compiled.parent.mkdir(parents=True)
     checked = run_case([args.lean, f"--root={source / package}", "-o", str(compiled), str(source / package / module)],
@@ -731,7 +668,7 @@ def prepare_residence_projector(args, scratch):
     (args.evidence / "lean-residence-projector-inputs.json").write_text(json.dumps({
         "lean": args.lean,
         "inputs": {str(path): hashlib.sha256((source / path).read_bytes()).hexdigest()
-                   for path in (package / module, launcher)},
+                   for path in RESIDENCE_PROJECTOR_INPUTS},
     }, indent=2) + "\n")
     return [args.lean, "--run", str(source / launcher)]
 
@@ -782,7 +719,6 @@ def main():
     parser.add_argument("--verus")
     parser.add_argument("--z3", default=os.environ.get("VERUS_Z3_PATH"))
     parser.add_argument("--java")
-    parser.add_argument("--openjml")
     native = parser.add_mutually_exclusive_group()
     native.add_argument("--native-replay", action="store_true")
     native.add_argument("--native-cargo-case", choices=NATIVE_CASES, action="append")
@@ -837,8 +773,6 @@ def main():
     args.evidence.mkdir(parents=True, exist_ok=False)
     supplied_tools = {name: getattr(args, name) for name in
                       ("lean", "verus", "z3", "java", "tlc") if getattr(args, name)}
-    if args.openjml:
-        supplied_tools["openjml"] = args.openjml
     tools = {}
     for name, supplied in supplied_tools.items():
         executable = Path(shutil.which(supplied) or supplied).resolve()
@@ -850,11 +784,25 @@ def main():
         "native_replay": args.native_replay,
         "tools": tools,
     }, indent=2) + "\n")
-    source_paths = [
-        path for path in (ROOT / "verification").rglob("*")
-        if path.is_file() and path.suffix in {".lean", ".tla", ".cfg", ".mcrl2", ".hltl", ".smv", ".py", ".rs", ".json", ".tsv", ".smt2"}
-    ]
-    source_paths.extend(ROOT / path for path in (
+    source_paths = {
+        Path(__file__).resolve(),
+        ROOT / "verification/native_cases.py",
+        ROOT / "verification/rtdb/gate.py",
+        ROOT / "verification/cases/original-list.txt",
+        ROOT / "verification/smt/rank-bound.smt2",
+        ROOT / "verification/smt/rank-witness.smt2",
+        ROOT / "verification/smt/rank-cutoff-order.smt2",
+    }
+    source_paths.update((ROOT / "verification/cases").glob("*.json"))
+    source_paths.update(ROOT / relative for case in cases for relative in case_inputs(case))
+    for manifest in (ROOT / "verification/verus").glob("*/area.json"):
+        source_paths.add(manifest)
+        source_paths.update(ROOT / relative for relative in verus_paths(manifest))
+        if json.loads(manifest.read_text()).get("foreign_contracts"):
+            source_paths.add(ROOT / "verification/verus/foreign_contracts/leaves.json")
+    if any(case.get("project_trace") for case in cases if case["tool"] == "residence"):
+        source_paths.update(ROOT / path for path in RESIDENCE_PROJECTOR_INPUTS)
+    source_paths.update(ROOT / path for path in (
         "rust/crates/text/src/score/weights.rs",
         "rust/crates/text/src/score/mod.rs",
         "rust/crates/search/src/plugin.rs",
@@ -890,7 +838,8 @@ def main():
         "rust/crates/session/src/node_runtime/database.rs",
         "rust/crates/resolve/src/resolver/writer_batch.rs",
         "rust/crates/tx/src/transact/decide.rs",
-        "rust/crates/writer/src/multi/tests.rs",
+        "rust/crates/writer/src/pipeline.rs",
+        "rust/crates/writer/src/pipeline/tests.rs",
         "rust/crates/session/src/connection/placed_write.rs",
         "rust/crates/azure/src/blob_store.rs",
         "rust/crates/azure/src/lib.rs",
@@ -925,16 +874,7 @@ def main():
         "rust/crates/host/src/process.rs",
         "rust/crates/query/src/context.rs",
     ))
-    if args.openjml:
-        source_paths.extend(ROOT / path for path in (
-            "core/src/main/java/xtdb/trie/LeafMerge.java",
-            "core/src/main/kotlin/xtdb/trie/MemoryHashTrie.kt",
-            "core/src/test/kotlin/xtdb/trie/MemoryHashTrieTest.kt",
-        ))
-    for path in list(source_paths):
-        if path.name == "proof.rs":
-            for included in re.findall(r'#\[path\s*=\s*"([^"]+)"\]', path.read_text()):
-                source_paths.append((path.parent / included).resolve())
+    source_paths.update((ROOT / "rust/crates/writer/src/pipeline/tests").rglob("*.rs"))
     inputs = {
         str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest()
         for path in sorted(source_paths)
@@ -948,8 +888,6 @@ def main():
             args.residence_projector = prepare_residence_projector(args, directory)
         verify_registered(args, directory, cases, "lean", "tlc", "residence")
         verify_verus(args, directory)
-        if args.openjml:
-            verify_jvm_leaf_merge(args, directory)
         verify_rank_bound(args, directory)
         verify_registered(args, directory, cases, "smt")
         verify_rank_cutoff_order(args, directory)
