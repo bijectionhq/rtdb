@@ -410,3 +410,5 @@ The SWB1–SWB2 rows retire the staged helper and its checks.
 | Closed-set purge and held custody | The same journal orders the overlapping pin, exact authorization, freeze and terminal certificate. The cases reject bypassing the forced boundary, omitting a proof page or attachment, accepting an unopened rewrite, and admitting an eligible dirty restore without proof invalidation or refusing it at freeze. |
 | Recovery shipping | The proof covers all admitted destinations through their exact terminal write outcomes and four destruction facts. The late-destination control rejects a certificate while a copy could still establish an unregistered destination. |
 | Deployment | The model is written for E2 and E4. Existing strict D1, R97 and positional purge law bindings remain active until their owning cutovers. |
+
+| K11 staged family-head protocol | `family-head` binds witness-first reads, the scope and digest check, both preparations before the CAS, and recovery of the original journal revision. Controls remove the second preparation, take the selected digest from a region, skip digest verification, or substitute the live tip for the original winner. |

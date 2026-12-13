@@ -11,6 +11,7 @@ pub mod claims;
 pub mod contract;
 pub mod database_keys;
 pub mod envelope;
+pub mod family_head;
 pub mod key_state;
 pub mod keyrings;
 pub mod lineage;

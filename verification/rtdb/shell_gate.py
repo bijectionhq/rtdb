@@ -31712,6 +31712,22 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("owner-page-mark", law, original, mutants)
 
+    def test_family_head_mutants(self):
+        for law, original, mutant in (
+            ("both regional preparations precede the witness advance and original-outcome recovery",
+             "tokio::try_join!(self.serving.prepare(header), self.recovery.prepare(header))?;",
+             "self.serving.prepare(header).await?;"),
+            ("a fresh family read begins with witness ReadIndex",
+             "let head = self.witness.read_index(&self.family).await?",
+             "let head = self.serving.current(&self.family).await?"),
+            ("each regional open verifies the requested scope and identity",
+             "header.family() != &self.family || header.identity() != head",
+             "header.family() != &self.family"),
+            ("a retry behind the live tip recovers the original revision and compares the candidate",
+             "self.witness.committed_at(&self.family, candidate.revision).await?", "live"),
+        ):
+            self.check_rejected_replacements("family-head", law, original, (mutant,))
+
     def test_n1_idle_floor_mutants(self):
         shell = "n1-idle-floor"
         for law, original, mutant in (

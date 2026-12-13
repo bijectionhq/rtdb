@@ -1,0 +1,192 @@
+//! Passive key-home protocol for an immutable founder-scoped family head.
+
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use rtdb_value::error::{Anomaly, Result};
+use sha2::{Digest, Sha256};
+use uuid::Uuid;
+
+use crate::{
+    StorageDomain,
+    errors::{KEY_HOME, KEY_HOME_FAULT},
+};
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FamilyAddress {
+    pub domain: StorageDomain,
+    pub founder: Uuid,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct HeadIdentity {
+    pub revision: u64,
+    pub digest: [u8; 32],
+}
+
+/// Contents common to all family transitions. The state root commits the
+/// transition-specific contents interpreted by the family owner.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FamilyHeader {
+    family: FamilyAddress,
+    predecessor: Option<HeadIdentity>,
+    identity: HeadIdentity,
+    operation: [u8; 32],
+    state_root: [u8; 32],
+}
+
+impl FamilyHeader {
+    pub fn successor(
+        family: FamilyAddress,
+        predecessor: Option<HeadIdentity>,
+        operation: [u8; 32],
+        state_root: [u8; 32],
+    ) -> Result<Self> {
+        if predecessor.is_some_and(|head| head.revision == 0) {
+            return Err(Anomaly::from_code(KEY_HOME_FAULT, "Family head predecessor has revision zero"));
+        }
+        let revision = predecessor.map_or(0, |head| head.revision).checked_add(1)
+            .ok_or_else(|| Anomaly::from_code(KEY_HOME_FAULT, "Family head revision exhausted"))?;
+        let domain = family.domain.as_str().as_bytes();
+        let mut digest = Sha256::new();
+        digest.update(b"rtdb.family-head/v1\0");
+        digest.update((domain.len() as u64).to_be_bytes());
+        digest.update(domain);
+        digest.update(family.founder.as_bytes());
+        digest.update(revision.to_be_bytes());
+        if let Some(previous) = predecessor {
+            digest.update(previous.digest);
+        }
+        digest.update(operation);
+        digest.update(state_root);
+        let identity = HeadIdentity { revision, digest: digest.finalize().into() };
+        Ok(Self { family, predecessor, identity, operation, state_root })
+    }
+
+    pub fn family(&self) -> &FamilyAddress { &self.family }
+    pub fn predecessor(&self) -> Option<HeadIdentity> { self.predecessor }
+    pub fn identity(&self) -> HeadIdentity { self.identity }
+    pub fn operation(&self) -> [u8; 32] { self.operation }
+    pub fn state_root(&self) -> [u8; 32] { self.state_root }
+}
+
+/// The quorum journal lives outside key-home media and escrow.
+/// A fresh tip read confirms current leadership by quorum.
+#[async_trait]
+pub trait FamilyWitness: Send + Sync {
+    async fn read_index(&self, family: &FamilyAddress) -> Result<Option<HeadIdentity>>;
+
+    /// Read the immutable committed entry at this revision from the witness.
+    async fn committed_at(&self, family: &FamilyAddress, revision: u64) -> Result<HeadIdentity>;
+
+    /// Conditionally append the exact successor. The caller recovers the
+    /// authoritative outcome from the journal even if this reply is lost.
+    async fn compare_and_advance(
+        &self, family: &FamilyAddress, expected: Option<HeadIdentity>, successor: HeadIdentity,
+    ) -> Result<()>;
+}
+
+/// One region's immutable family material. There is no store-local head.
+#[async_trait]
+pub trait FamilyMaterial: Send + Sync {
+    fn region(&self) -> &str;
+
+    /// Create by digest and verify the header and its complete referenced state,
+    /// including reused material. The region keeps preparation custody live
+    /// until the witness commits this candidate or proves it lost.
+    async fn prepare(&self, header: &FamilyHeader) -> Result<()>;
+
+    /// Fetch by the exact digest and verify all material required to open the
+    /// selected state. A missing object, corrupt material or outage is an error.
+    async fn open(&self, family: &FamilyAddress, head: HeadIdentity) -> Result<FamilyHeader>;
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AdvanceOutcome {
+    Committed(HeadIdentity),
+    Superseded { winner: HeadIdentity },
+}
+
+pub struct FamilyHead {
+    family: FamilyAddress,
+    witness: Arc<dyn FamilyWitness>,
+    serving: Arc<dyn FamilyMaterial>,
+    recovery: Arc<dyn FamilyMaterial>,
+}
+
+impl FamilyHead {
+    pub fn new(
+        family: FamilyAddress,
+        witness: Arc<dyn FamilyWitness>,
+        serving: Arc<dyn FamilyMaterial>,
+        recovery: Arc<dyn FamilyMaterial>,
+    ) -> Result<Self> {
+        if serving.region() == recovery.region() {
+            return Err(Anomaly::from_code(KEY_HOME_FAULT, "Family head needs two regional placements"));
+        }
+        Ok(Self { family, witness, serving, recovery })
+    }
+
+    pub async fn read(&self) -> Result<FamilyHeader> {
+        let head = self.witness.read_index(&self.family).await?
+            .ok_or_else(|| Anomaly::from_code(KEY_HOME, "Family witness has no committed head"))?;
+        let serving = self.open(self.serving.as_ref(), head).await;
+        match serving {
+            Ok(header) => Ok(header),
+            Err(_) => self.open(self.recovery.as_ref(), head).await,
+        }
+    }
+
+    async fn open(&self, region: &dyn FamilyMaterial, head: HeadIdentity) -> Result<FamilyHeader> {
+        let header = region.open(&self.family, head).await?;
+        if header.family() != &self.family || header.identity() != head {
+            return Err(Anomaly::from_code(KEY_HOME_FAULT, "Regional material disagrees with the witnessed family head"));
+        }
+        Ok(header)
+    }
+
+    pub async fn commit(&self, header: &FamilyHeader) -> Result<AdvanceOutcome> {
+        if header.family() != &self.family {
+            return Err(Anomaly::from_code(KEY_HOME_FAULT, "Family header belongs to another founder or domain"));
+        }
+
+        if let Some(outcome) = self.outcome(header).await? {
+            return Ok(outcome);
+        }
+        tokio::try_join!(self.serving.prepare(header), self.recovery.prepare(header))?;
+
+        let response = self.witness.compare_and_advance(&self.family, header.predecessor(), header.identity()).await;
+        if let Some(outcome) = self.outcome(header).await? {
+            return Ok(outcome);
+        }
+        response?;
+        Err(Anomaly::from_code(KEY_HOME_FAULT, "Family witness did not record its acknowledged advance"))
+    }
+
+    async fn outcome(&self, header: &FamilyHeader) -> Result<Option<AdvanceOutcome>> {
+        let live = self.witness.read_index(&self.family).await?;
+        if live == header.predecessor() {
+            return Ok(None);
+        }
+        let candidate = header.identity();
+        let Some(live) = live.filter(|live| live.revision >= candidate.revision) else {
+            return Err(Anomaly::from_code(KEY_HOME_FAULT, "Family witness does not contain the expected predecessor"));
+        };
+        let winner = if live.revision == candidate.revision {
+            live
+        } else {
+            self.witness.committed_at(&self.family, candidate.revision).await?
+        };
+        if winner.revision != candidate.revision {
+            return Err(Anomaly::from_code(KEY_HOME_FAULT, "Family witness returned a different journal revision"));
+        }
+        Ok(Some(if winner == candidate {
+            AdvanceOutcome::Committed(winner)
+        } else {
+            AdvanceOutcome::Superseded { winner }
+        }))
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -4,6 +4,12 @@
 -- A lineage tombstone survives in both regions and prevents a delayed create from exposing its key there again.
 -- A secondary whose contents disagree with the observed primary fails closed with Diverged.
 
+-- The passive family-head protocol prepares identical digest-addressed contents and all referenced material in both regions before the witness compares the predecessor and appends the successor.
+-- A family-header digest binds the storage domain, founder, revision, predecessor, operation and state root.
+-- A fresh protocol read uses a quorum-confirmed witness ReadIndex and opens only the selected identity from a region that can verify its contents.
+-- Retry recovers the exact candidate revision even after a later advance.
+-- The live family transition and its provider wiring arrive in a separate activation.
+
 -- S3 conditional reads, create-only puts, tag replacement and tagged deletion use Logkeeper's S3 object adapter.
 -- S3 blob and register inventories use Logkeeper's bounded object page before projecting keys and metadata.
 -- A truncated inventory page without an advancing continuation refuses the listing.

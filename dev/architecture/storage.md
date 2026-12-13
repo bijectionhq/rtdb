@@ -134,3 +134,11 @@ The loss operation must bind a fresh E2 certificate for the lost cell, the exact
 Control currently refuses regional recovery because the retained records do not supply that certificate or a read path that can open the source history through that reader alone.
 The existing declared-loss successor reads the lost database through the current Cell's Store and keeper ports.
 The lost cell's recovery key bucket and domain-key replica are not adopted by the new cell; they keep the lost cell's erasures exact (every purge and destruction reaches them) until the lost cell is retired.
+
+## Family-head commit protocol
+
+`rtdb-keys` supplies the passive family-head protocol over a quorum witness port and two independent regional material ports.
+The material ports prepare the candidate and keep its referenced content in custody while its compare can still win.
+Fresh reads open only the digest selected by witness ReadIndex.
+An exact retry reads the original journal revision if the live head has advanced past it.
+Runtime composition, concrete regional material storage and the durable witness service are E2 work.
