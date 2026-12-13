@@ -29,7 +29,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     AttachmentHealth, DatabaseHandle, MinCut, ReplicaCut, ReplicaRead,
-    feeds::{ChangePage, ChangeSource, Changes, MultiFollowerProgress, StreamFeed, change_page, merged_change_page},
+    feeds::{ChangePage, ChangeSource, Changes, MultiFollowerProgress, change_page},
     held_read::HeldRead,
     read_capture::CapturedHead,
     read_files::DatabaseFiles,

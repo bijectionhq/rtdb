@@ -561,7 +561,7 @@ mod tests {
         let placed = AuthenticatedOpening::from_head(aligned.database(), &placed_birth);
         let runtimes = DatabaseRuntimes::with_extension_factory(Arc::new(Installed));
         let mut slot = RuntimeSlot::default();
-        let base = |opening| BaseCapabilities { opening, stream: stream.clone(), reader: None };
+        let base = |opening| BaseCapabilities { opening, stream: stream.clone(), reader: None, seated_open: Ok(()) };
 
         let first = slot.open(&runtimes, base(aligned.clone())).unwrap();
         assert!(first.generation == slot.open(&runtimes, base(aligned.clone())).unwrap().generation);
@@ -582,7 +582,7 @@ mod tests {
         let stream = Arc::new(WriterHandle::new(cell.writer(DATABASE, 1).await));
         let admitted = rtdb_fold_persisted::history::test_admission::admit_retired_family(&DbHead::genesis(DATABASE.into_bytes())).unwrap();
         let opening = AuthenticatedOpening::from_head(DATABASE.into_bytes(), &admitted);
-        let result = DatabaseRuntimes::default().open(BaseCapabilities { opening, stream, reader: None });
+        let result = DatabaseRuntimes::default().open(BaseCapabilities { opening, stream, reader: None, seated_open: Ok(()) });
         assert_eq!(result.err().unwrap().code, rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED);
     }
 

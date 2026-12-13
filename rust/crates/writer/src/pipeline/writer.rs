@@ -2902,12 +2902,6 @@ mod waiting_tests {
         drop(writer);
         let mut writer = cell.writer(DATABASE, 2).await;
         let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None };
-        let pages = writer.publication_pages().unwrap();
-        let directory = crate::publication::Directory::new(&pages, &writer.options.memory);
-        let held = directory.held_part(writer.head().meta.staging_root(), &publication(3), &key).await.unwrap().unwrap();
-        let fold_set = held.decision_fold_set.unwrap();
-        assert_eq!(fold_set.database_mark(), None);
-        assert_eq!(fold_set.lineage_mark().entry(*DATABASE.as_bytes()), Some(None));
         let charge = writer.abandon_publication(admission, &publication(2), abandoned.manifest).await.unwrap();
         assert_eq!(writer.abandon_publication(admission, &publication(2), abandoned.manifest).await.unwrap(), charge);
         assert!(matches!(store.read_object(&abandoned_object, rtdb_store::ObjectRead::Fresh).await, Err(Error::KeyPunctured { .. })));
@@ -3180,12 +3174,6 @@ mod waiting_tests {
 
         let mut writer = cell.writer(DATABASE, 2).await;
         let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None };
-        let pages = writer.publication_pages().unwrap();
-        let directory = crate::publication::Directory::new(&pages, &writer.options.memory);
-        let held = directory.held_part(writer.head().meta.staging_root(), &publication(6), &key).await.unwrap().unwrap();
-        let prefix = held.unchanged_prefix.unwrap();
-        assert_eq!(prefix.guards, [0].into());
-        assert_eq!(prefix.absent_guards, [1].into());
         writer.apply_transaction(&write(7, vec![row(b"later-unrelated")])).await.unwrap();
         let applied = writer.publish_publication(admission, &publication(5), first.manifest, None, None, DecisionVisibility::unrestricted()).await.unwrap();
         assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })));

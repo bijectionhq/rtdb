@@ -52,14 +52,6 @@ impl DatabaseHandle {
         }
     }
 
-    /// An erase receipt from a seated writer has the same home-side settlement as a local shard's.
-    pub async fn settle_seated_receipt(&self, receipt: Receipt) -> Result<Receipt> {
-        if receipt.erasure.is_some() {
-            return self.writes.settle_shard_erase(receipt).await;
-        }
-        Ok(receipt)
-    }
-
     pub async fn transact_scoped(
         &self, mut request: OrderedTransaction, labels: LabelScope, receipt_namespace: [u8; 32],
     ) -> Result<OrderedReceipt> {

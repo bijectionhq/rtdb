@@ -62,22 +62,13 @@ fn a_cell_create_only_declaration_is_structurally_cell_create() {
 }
 
 #[test]
-fn ingress_reads_only_advisory_seat_hints_and_nodes_write_only_their_own_pool() {
-    let family = ControlFamily::RouteSeatHint.declaration();
-    assert_eq!(family.write_discipline(), WriteDiscipline::CreateThenDelete);
-    assert_eq!(grant(Principal::Ingress, family.grant_class()).read, Some(Reach::EveryPool));
-    assert_eq!(grant(Principal::Ingress, family.grant_class()).write, None);
-    assert_eq!(grant(Principal::Node, family.grant_class()).write, Some((Write::Conditional, Reach::OwnPool)));
+fn retired_seat_hints_have_no_register_family_or_iam_grants() {
+    for family in ControlFamily::ALL {
+        let declaration = family.declaration();
+        assert_ne!(declaration.family(), "route-seat-hint");
+        assert_ne!(declaration.family(), "domain-seat-hint");
+    }
     assert_eq!(grant(Principal::Ingress, GrantClass::PoolMutable).read, None);
-}
-
-#[test]
-fn r88_seat_discovery_lists_pool_names_and_mirrors_within_the_storage_domain() {
-    let family = ControlFamily::DomainSeatHint.declaration();
-    assert_eq!(family.scope_kind(), ScopeKind::Domain);
-    assert_eq!(family.write_discipline(), WriteDiscipline::CreateThenDelete);
-    assert_eq!(grant(Principal::Node, family.grant_class()).write, Some((Write::Conditional, Reach::Scope)));
-    assert_eq!(grant(Principal::Ingress, family.grant_class()).read, None);
     assert!(!terraform_template(Root::Pool).contains("NodeShardPoolDiscovery"));
     assert!(!terraform_template(Root::Pool).contains("NodePoolSeatHintsRead"));
 }
