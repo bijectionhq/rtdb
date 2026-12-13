@@ -806,8 +806,20 @@ impl<'a> ProgramRun<'a> {
                 }
             }
         }
+        if matches!(scalar, S::CompareNullsFirst | S::CompareNullsLast)
+            && let [left, right] = args
+            && (is_null_literal(left) || is_null_literal(right))
+        {
+            let (other, null_first_operand) = if is_null_literal(left) { (right, true) } else { (left, false) };
+            let nonnull = if null_first_operand == (scalar == S::CompareNullsFirst) { -1 } else { 1 };
+            if !selects_payload(other) && !other.data_type().nullable() && *other.data_type() != LogicalType::Nothing {
+                return Ok(vec![Value::I32(nonnull); mask.len()]);
+            }
+            return Ok(self.eval_node_masked(other, batch, mask, ctx)?.into_iter()
+                .map(|value| Value::I32(if is_null(&value) { 0 } else { nonnull })).collect());
+        }
         let strict_args = match scalar {
-            S::Power | S::Log | S::Substring | S::Replace | S::StringToArray | S::Like | S::Ilike => args,
+            S::Compare | S::Power | S::Log | S::Substring | S::Replace | S::StringToArray | S::Like | S::Ilike => args,
             S::FormatType => &args[..1],
             _ => &[],
         };

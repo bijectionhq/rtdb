@@ -99,6 +99,38 @@ fn eval_gt_eq(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     eval_cmp(args, ctx, |o| o != Ordering::Less)
 }
 
+fn compare_buffers(a: &[u8], b: &[u8]) -> Result<i32> {
+    let common = a.len().min(b.len());
+    let paired = common & !1;
+    for (a, b) in a[..paired].chunks_exact(2).zip(b[..paired].chunks_exact(2)) {
+        let difference = i32::from(u16::from_be_bytes([a[0], a[1]]))
+            - i32::from(u16::from_be_bytes([b[0], b[1]]));
+        if difference != 0 {
+            return Ok(difference);
+        }
+    }
+    if paired != common {
+        let difference = i32::from(a[paired]) - i32::from(b[paired]);
+        if difference != 0 {
+            return Ok(difference);
+        }
+    }
+    i32::try_from(a.len() as i128 - b.len() as i128)
+        .map_err(|_| Anomaly::from_code(crate::errors::OVERFLOW_ERROR, "Comparator length difference exceeds i32"))
+}
+
+fn scalar_comparison(a: &Value, b: &Value, ctx: &EvalContext<'_>) -> Result<i32> {
+    crate::types::validate_scalar_comparison_types(&a.logical_type(), &b.logical_type())?;
+    match (a, b) {
+        (Value::Utf8(a), Value::Utf8(b)) | (Value::Uri(a), Value::Uri(b)) => compare_buffers(a.as_bytes(), b.as_bytes()),
+        (Value::Keyword(a), Value::Keyword(b)) => compare_buffers(a.as_str().as_bytes(), b.as_str().as_bytes()),
+        (Value::Uuid(a), Value::Uuid(b)) => compare_buffers(a, b),
+        (Value::Binary(a) | Value::FixedSizeBinary(a), Value::Binary(b) | Value::FixedSizeBinary(b)) => compare_buffers(a, b),
+        _ => compare_values(a, b, rtdb_value::order::Direction::ASC_NULLS_LAST, ctx.timezone)
+            .map(|order| match order { Ordering::Less => -1, Ordering::Equal => 0, Ordering::Greater => 1 }),
+    }
+}
+
 fn eval_compare(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     let [a, b] = args else {
         return Err(Anomaly::from_code(crate::errors::ARITY, "compare expects 2 arguments"));
@@ -106,29 +138,25 @@ fn eval_compare(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     if is_null(a) || is_null(b) {
         return Ok(Value::Null);
     }
-    let ord = compare_values(a, b, rtdb_value::order::Direction::ASC_NULLS_LAST, ctx.timezone)?;
-    Ok(Value::I32(match ord {
-        Ordering::Less => -1,
-        Ordering::Equal => 0,
-        Ordering::Greater => 1,
-    }))
+    scalar_comparison(a, b, ctx).map(Value::I32)
 }
 
 fn eval_compare_nulls(args: &[Value], ctx: &EvalContext<'_>, nulls_first: bool) -> Result<Value> {
     let [a, b] = args else {
         return Err(Anomaly::from_code(crate::errors::ARITY, "compare expects 2 arguments"));
     };
-    let ord = match (is_null(a), is_null(b)) {
-        (true, true) => Ordering::Equal,
-        (true, false) => if nulls_first { Ordering::Less } else { Ordering::Greater },
-        (false, true) => if nulls_first { Ordering::Greater } else { Ordering::Less },
-        (false, false) => compare_values(a, b, rtdb_value::order::Direction::ASC_NULLS_LAST, ctx.timezone)?,
+    let value = match (is_null(a), is_null(b)) {
+        (true, true) => 0,
+        (true, false) => if nulls_first { -1 } else { 1 },
+        (false, true) => if nulls_first { 1 } else { -1 },
+        (false, false) => scalar_comparison(a, b, ctx)?,
     };
-    Ok(Value::I32(match ord {
-        Ordering::Less => -1,
-        Ordering::Equal => 0,
-        Ordering::Greater => 1,
-    }))
+    Ok(Value::I32(value))
+}
+
+fn comparison_result(args: &[LogicalType]) -> Result<LogicalType> {
+    crate::types::validate_scalar_comparison_types(&args[0], &args[1])?;
+    Ok(LogicalType::Scalar(ScalarType::I32))
 }
 
 fn eval_compare_nulls_first(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
@@ -261,7 +289,7 @@ pub fn defs() -> Vec<FunctionDef> {
             names: Nameable::named("compare"),
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::fixed([TypePattern::Any, TypePattern::Any]),
-                result: ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::I32)),
+                result: ResultRule::Derived(|args| Ok(comparison_result(args)?.maybe())),
                 kernel: Kernel::Elementwise(eval_compare),
                 volatility: Volatility::Immutable,
             }]),
@@ -271,7 +299,7 @@ pub fn defs() -> Vec<FunctionDef> {
             names: Nameable::named("compare_nulls_first"),
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::fixed([TypePattern::Any, TypePattern::Any]),
-                result: ResultRule::Fixed(LogicalType::Scalar(ScalarType::I32)),
+                result: ResultRule::Derived(comparison_result),
                 kernel: Kernel::Elementwise(eval_compare_nulls_first),
                 volatility: Volatility::Immutable,
             }]),
@@ -281,7 +309,7 @@ pub fn defs() -> Vec<FunctionDef> {
             names: Nameable::named("compare_nulls_last"),
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::fixed([TypePattern::Any, TypePattern::Any]),
-                result: ResultRule::Fixed(LogicalType::Scalar(ScalarType::I32)),
+                result: ResultRule::Derived(comparison_result),
                 kernel: Kernel::Elementwise(eval_compare_nulls_last),
                 volatility: Volatility::Immutable,
             }]),

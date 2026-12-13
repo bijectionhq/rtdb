@@ -949,6 +949,21 @@ fn validate_vector_order_family(ty: &LogicalType) -> Result<()> {
     Ok(())
 }
 
+/// Validates the operands of an explicit scalar comparator.
+pub(crate) fn validate_scalar_comparison_types(left: &LogicalType, right: &LogicalType) -> Result<()> {
+    validate_comparison_pairs(left, right, |left, right| {
+        use ScalarType as S;
+        match (left, right) {
+            (LogicalType::Scalar(S::Uri), LogicalType::Scalar(S::Uri)) => Ok(()),
+            (LogicalType::Scalar(S::Utf8), LogicalType::Scalar(numeric))
+            | (LogicalType::Scalar(numeric), LogicalType::Scalar(S::Utf8)) if is_numeric_scalar(numeric) => {
+                Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "A scalar comparator cannot mix text and numbers"))
+            }
+            _ => validate_comparable_pair(left, right),
+        }
+    })
+}
+
 /// Validates the percentile's declared ranking type even when the group has no rows.
 pub fn validate_percentile_order_types(ty: &LogicalType) -> Result<()> {
     validate_vector_order_family(ty)?;
