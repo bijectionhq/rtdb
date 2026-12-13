@@ -165,9 +165,18 @@ impl FundedArena {
         Ok(ptr)
     }
 
-    /// Allocates `value` in the arena and returns a mutable reference valid for the arena's lifetime.
+    /// Allocates `value` in the arena and returns a reference valid for the arena's lifetime.
     /// Values whose type needs drop are tracked and dropped in reverse order when the arena drops or resets.
-    pub fn alloc<T>(&self, value: T) -> Result<&mut T> {
+    /// Owned values cannot borrow data that may be dropped before the arena.
+    ///
+    /// ```compile_fail
+    /// use rtdb_budget::{arena::FundedArena, memory::MemoryBudget};
+    ///
+    /// let arena = FundedArena::from_budget(&MemoryBudget::new(1 << 20));
+    /// let local = String::from("shorter lived than the arena");
+    /// arena.alloc(vec![local.as_str()]).unwrap();
+    /// ```
+    pub fn alloc<T: 'static>(&self, value: T) -> Result<&T> {
         let ptr = self.alloc_layout(Layout::new::<T>())?.cast::<T>();
         if needs_drop::<T>() {
             let entry = DropEntry {
@@ -183,7 +192,7 @@ impl FundedArena {
         // SAFETY: `ptr` is properly aligned and valid for writes of `T` for the lifetime of `&self`.
         unsafe {
             ptr.as_ptr().write(value);
-            Ok(&mut *ptr.as_ptr())
+            Ok(&*ptr.as_ptr())
         }
     }
 
@@ -195,23 +204,24 @@ impl FundedArena {
     }
 
     /// Copies a `Copy` slice into the arena.
-    pub fn alloc_slice_copy<T: Copy>(&self, slice: &[T]) -> Result<&mut [T]> {
+    pub fn alloc_slice_copy<T: Copy>(&self, slice: &[T]) -> Result<&[T]> {
         if slice.is_empty() {
-            return Ok(&mut []);
+            return Ok(&[]);
         }
         let layout = Layout::array::<T>(slice.len()).map_err(|_| arena_overflow())?;
         let ptr = self.alloc_layout(layout)?.cast::<T>();
         // SAFETY: `ptr` has room and alignment for `slice.len()` elements of `T` and does not overlap `slice`.
         unsafe {
             std::ptr::copy_nonoverlapping(slice.as_ptr(), ptr.as_ptr(), slice.len());
-            Ok(std::slice::from_raw_parts_mut(ptr.as_ptr(), slice.len()))
+            Ok(std::slice::from_raw_parts(ptr.as_ptr(), slice.len()))
         }
     }
 
     /// Clones a slice into the arena, tracking drops when `T` needs drop.
-    pub fn alloc_slice_clone<T: Clone>(&self, slice: &[T]) -> Result<&mut [T]> {
+    /// The cloned values cannot borrow data that may be dropped before the arena.
+    pub fn alloc_slice_clone<T: Clone + 'static>(&self, slice: &[T]) -> Result<&[T]> {
         if slice.is_empty() {
-            return Ok(&mut []);
+            return Ok(&[]);
         }
         let layout = Layout::array::<T>(slice.len()).map_err(|_| arena_overflow())?;
         let ptr = self.alloc_layout(layout)?.cast::<T>();
@@ -234,7 +244,7 @@ impl FundedArena {
             unsafe { slot.write(cloned) };
         }
         // SAFETY: all `slice.len()` elements have been initialized.
-        Ok(unsafe { std::slice::from_raw_parts_mut(ptr.as_ptr(), slice.len()) })
+        Ok(unsafe { std::slice::from_raw_parts(ptr.as_ptr(), slice.len()) })
     }
 
     /// Drops all arena-allocated values in reverse order and releases all chunks back to [`Credit`].
