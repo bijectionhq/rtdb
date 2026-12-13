@@ -62,15 +62,17 @@ impl Roll {
 }
 
 #[test]
-fn genesis_authenticates_the_domain_and_refuses_format_22() {
+fn genesis_authenticates_the_domain_and_refuses_formats_22_and_23() {
     let genesis = Roll::new().prior;
-    assert_eq!(genesis.format, 23);
+    assert_eq!(genesis.format, 24);
     assert_eq!(SegmentGenesis::decode(&genesis.bytes()), Some(genesis.clone()));
     let mut foreign = genesis.clone();
     foreign.db.pool.domain = logkeeper_contract::DomainId::new("foreign").unwrap();
     assert_ne!(genesis.id(), foreign.id());
-    let previous = SegmentGenesis { format: 22, ..genesis };
-    assert!(SegmentGenesis::decode(&previous.bytes()).is_none());
+    for format in [22, 23] {
+        let previous = SegmentGenesis { format, ..genesis.clone() };
+        assert!(SegmentGenesis::decode(&previous.bytes()).is_none());
+    }
 }
 
 fn fence(identities: &TestIdentities, prior: &SegmentGenesis, end: BatchEnd) -> FenceCertificate {
