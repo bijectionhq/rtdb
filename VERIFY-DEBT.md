@@ -6046,6 +6046,11 @@ Rust regressions are written and remain unrun under resume item 31.
 - Run `cargo test --locked -p rtdb-shard --lib collection_keeps_returned_owner_epochs_and_requires_each_listed_epoch` for current, retired, unlisted and unknown owners.
 - Run `cargo test --locked -p rtdb-erasure --lib passes::erasure::plan` and `cargo test --locked -p rtdb-erasure --lib collection` for older Home references, matched owners and exact log coverage.
 
+## Seam R A1 catalog opening
+
+- Run `cargo test --locked -p rtdb-fold-persisted --lib catalog_delta_and_install_refuse_valid_top_bytes_in_another_physical_scope`.
+- Run `cargo test --locked -p rtdb-fold-persisted --lib catalog_open_uses_the_installed_extension_only_after_placed_admission` and the existing catalog admission and inherited-root regressions.
+
 ## S2 parked Move floor evidence
 
 - Run the hosted parked Move floor-evidence and sealed-history reader regressions and the pool Move ownership and floor mutants.

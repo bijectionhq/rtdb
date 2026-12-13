@@ -267,6 +267,13 @@ impl RootImage {
     ) -> Result<Option<DbHead>> {
         let Some(snapshots) = self.head_sections()? else { return Ok(None) };
         let frontier = self.fold.frontier.unwrap_or(self.at);
+        let extension = match extension {
+            Some(extension) => {
+                let admitted = IndexHead::checkpoint_admissions(&snapshots, inventory)?;
+                Some(if crate::catalog::placed(admitted.schemas()) { extension } else { &crate::BaseHead })
+            }
+            None => None,
+        };
         let mut head = match extension {
             Some(extension) => extension.open(&snapshots, inventory, frontier)?,
             None => DbHead::restore_through(&snapshots, inventory, frontier)?,

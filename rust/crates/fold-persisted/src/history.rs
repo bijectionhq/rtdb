@@ -718,12 +718,17 @@ impl IndexHead {
         Ok(sections)
     }
 
-    fn restore_snapshots(snapshots: &Entry, inventory: &SchemaInventory) -> Result<Self> {
+    /// Reads the checkpoint's schema admissions before interpreting its other sections.
+    pub(crate) fn checkpoint_admissions(snapshots: &Entry, inventory: &SchemaInventory) -> Result<AdmittedSchemas> {
         let name = <AdmittedSchemas as Register<SchemaInventory>>::SNAPSHOT;
         let admitted_snapshot = snapshots.section(name).ok_or_else(|| invalid("The admitted-schema snapshot is absent"))?;
+        AdmittedSchemas::restore(admitted_snapshot, inventory)
+    }
+
+    fn restore_snapshots(snapshots: &Entry, inventory: &SchemaInventory) -> Result<Self> {
         // The admitted schemas first: a head admitting a schema this build cannot read is refused as behind it, before
         // any snapshot written under that schema is decoded.
-        let admitted = AdmittedSchemas::restore(admitted_snapshot, inventory)?;
+        let admitted = Self::checkpoint_admissions(snapshots, inventory)?;
         let HeadCut(cut) = snapshot(snapshots)?;
         let text_epochs: TextEpochs = match snapshots.decode_section()? {
             Some(epochs) => epochs,

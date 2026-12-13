@@ -9,7 +9,7 @@ use rtdb_blob::key::ObjectKey;
 use {rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, lru::Lru}, rtdb_value::object::ObjectRef, rtdb_keys::lineage::ObjectNameKey, rtdb_value::error::Result};
 
 use super::{LeafPage, PageRef, TableCat, TopPage,
-    census_pages::CensusPage, corrupt, decode, decode_table, decode_top, known_format, masks::MaskPage, root::InstalledImage, stored_key,
+    census_pages::CensusPage, corrupt, decode, decode_table, decode_top_at, masks::MaskPage, root::InstalledImage, stored_key,
     tables::{TableBody, TableSlot}};
 
 /// The store pages are read from, with the key of the lineage whose top pages it names.
@@ -33,10 +33,7 @@ impl PageStore {
 
     pub(super) async fn read_top(&self, root: PageRef) -> Result<(TopPage, usize)> {
         let bytes = self.fetch(root).await?;
-        let top = decode_top(&bytes)?;
-        if !known_format(top.format) || top.database_id != root.name.space.bytes() {
-            return Err(corrupt("The catalog root belongs to another database id or page format"));
-        }
+        let top = decode_top_at(&bytes, root)?;
         Ok((top, bytes.len()))
     }
 

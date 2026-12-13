@@ -22585,6 +22585,21 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("hold-trail-floor", law, original, (mutant,))
 
+    def test_catalog_opening_binds_scope_and_admission_before_interpretation(self):
+        for law, original, mutants in (
+            ("the verified top matches its physical catalog space and top-page name",
+             "!is_top(&root.name) || !known_format(top.format) || top.database_id != root.name.space.bytes()",
+             ("!known_format(top.format) || top.database_id != root.name.space.bytes()",
+              "!is_top(&root.name) || !known_format(top.format)")),
+            ("publication deltas check their top's digest and physical scope before walking its dependencies",
+             "delta_bytes(pages, page)?.map(|bytes| decode_top_at(bytes, page)).transpose()",
+             ("delta_bytes(pages, page)?.map(|bytes| decode_top(bytes)).transpose()",)),
+            ("checkpoint opening selects the installed placed interpreter from admitted schema families only",
+             "crate::catalog::placed(admitted.schemas())",
+             ("!self.shards.is_empty()", "true")),
+        ):
+            self.check_rejected_replacements("multi-replay", law, original, mutants)
+
     def test_checkpoint_counts_and_compares_the_complete_placed_sections(self):
         for law, original, mutant in (
             ("both checkpoint sections count toward the placed byte budget (seam decision 17 G10)",

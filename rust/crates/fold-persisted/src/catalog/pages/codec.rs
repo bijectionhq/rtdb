@@ -282,7 +282,16 @@ pub(super) fn delta_bytes<'a>(pages: &BTreeMap<ObjectName, &'a Bytes>, page: Pag
 
 /// [`delta_page`] for the top page, whose tail follows its positional fields.
 pub(super) fn delta_top(pages: &BTreeMap<ObjectName, &Bytes>, page: PageRef) -> Result<Option<TopPage>> {
-    delta_bytes(pages, page)?.map(|bytes| decode_top(bytes)).transpose()
+    delta_bytes(pages, page)?.map(|bytes| decode_top_at(bytes, page)).transpose()
+}
+
+/// Interprets a digest-checked top page in the physical catalog scope that names it.
+pub(super) fn decode_top_at(bytes: &[u8], root: PageRef) -> Result<TopPage> {
+    let top = decode_top(bytes)?;
+    if !is_top(&root.name) || !known_format(top.format) || top.database_id != root.name.space.bytes() {
+        return Err(corrupt("The catalog root belongs to another database id or page format"));
+    }
+    Ok(top)
 }
 
 pub(super) fn encode<T: Serialize>(value: &T) -> Result<Bytes> {

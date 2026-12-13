@@ -57,9 +57,26 @@
         "rust/crates/fold-persisted/src/catalog/pages/read.rs"
       ],
       "require": {
-        "the top reader fetches by the published digest and checks the format and database id": "(?s)fn fetch\\(&self, page: PageRef\\).*?ObjectRead::Expecting\\(&page\\.digest\\).*?fn read_top\\(&self, root: PageRef\\).*?let bytes = self\\.fetch\\(root\\)\\.await\\?;\\s*let top = decode_top\\(&bytes\\)\\?;\\s*if !known_format\\(top\\.format\\) \\|\\| top\\.database_id != root\\.name\\.space\\.bytes\\(\\) \\{",
+        "the top reader fetches by the published digest and checks the format and database id": "(?s)fn fetch\\(&self, page: PageRef\\).*?ObjectRead::Expecting\\(&page\\.digest\\).*?fn read_top\\(&self, root: PageRef\\).*?let bytes = self\\.fetch\\(root\\)\\.await\\?;\\s*let top = decode_top_at\\(&bytes, root\\)\\?;",
         "every catalog page fetch checks its expected digest": "Ok\\(self\\.objects\\.read_object\\(\\&self\\.key\\(page\\)\\?,\\s+ObjectRead::Expecting\\(\\&page\\.digest\\)\\)\\.await\\?\\)",
         "the catalog root cache is keyed by the exact published root and lineage": "(?s)fn installed_image\\(\\&self, store: \\&PageStore, root: PageRef\\).*?let reference = store\\.cache_key\\(root\\);.*?InstalledImage::read\\(store, root\\)\\.await\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/pages/codec.rs"
+      ],
+      "require": {
+        "the verified top matches its physical catalog space and top-page name": "fn decode_top_at\\(bytes: &\\[u8\\], root: PageRef\\).*?\\{\\s*let top = decode_top\\(bytes\\)\\?;\\s*if !is_top\\(&root\\.name\\) \\|\\| !known_format\\(top\\.format\\) \\|\\| top\\.database_id != root\\.name\\.space\\.bytes\\(\\) \\{",
+        "publication deltas check their top's digest and physical scope before walking its dependencies": "fn delta_top\\([^\\n]*\\{\\s*delta_bytes\\(pages, page\\)\\?\\.map\\(\\|bytes\\| decode_top_at\\(bytes, page\\)\\)\\.transpose\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/pages/root.rs"
+      ],
+      "require": {
+        "checkpoint opening selects the installed placed interpreter from admitted schema families only": "let Some\\(snapshots\\) = self\\.head_sections\\(\\)\\? else \\{ return Ok\\(None\\) \\};[\\s\\S]*?let admitted = IndexHead::checkpoint_admissions\\(&snapshots, inventory\\)\\?;\\s*Some\\(if crate::catalog::placed\\(admitted\\.schemas\\(\\)\\) \\{ extension \\} else \\{ &crate::BaseHead \\}\\)[\\s\\S]*?Some\\(extension\\) => extension\\.open\\(&snapshots, inventory, frontier\\)\\?,"
       }
     },
     {

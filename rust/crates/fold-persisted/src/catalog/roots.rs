@@ -473,6 +473,34 @@ mod tests {
     }
 
     #[test]
+    fn catalog_open_uses_the_installed_extension_only_after_placed_admission() -> Result<()> {
+        use rtdb_history::{Entry, admission::SchemaInventory};
+
+        struct SelectedHead;
+        impl HeadExtension for SelectedHead {
+            fn register_schemas(&self, inventory: &mut SchemaInventory) -> Result<()> {
+                register_placed_schemas(inventory)
+            }
+
+            fn open(&self, _: &Entry, _: &SchemaInventory, _: Version) -> Result<DbHead> {
+                Err(Anomaly::from_code(crate::errors::FORMAT_UNSUPPORTED, "Selected extension"))
+            }
+        }
+
+        let mut catalogs = catalogs();
+        catalogs.head_extension = &SelectedHead;
+        let head = empty(Uuid::from_u128(42), &catalogs);
+        let aligned = catalogs.checkpoint(head.catalog(), &head.meta)?;
+        assert!(!catalogs.open_image(&aligned)?.unwrap().placed());
+
+        let admitted = admit_placed_birth(&head.meta)?;
+        assert!(admitted.shard_placement().is_absent());
+        let image = catalogs.checkpoint(head.catalog(), &admitted)?;
+        assert_eq!(catalogs.open_image(&image).unwrap_err().code, crate::errors::FORMAT_UNSUPPORTED);
+        Ok(())
+    }
+
+    #[test]
     fn never_placed_open_admits_the_pinned_schema_identities() {
         use rtdb_history::admission::AdmittedSchemas;
         use rtdb_value::ordered_hex::hex_bytes;
