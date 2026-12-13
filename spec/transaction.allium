@@ -322,6 +322,8 @@ rule CommitTransaction {
 -- Holder decisions read no Control revocation state and keep using the installed fold while Control is unavailable.
 -- A fresh Issue, SettleCapacity, OperatorSealFenceRange or AbandonCharge takes one complete authenticated Control observation per deciding attempt.
 -- The writer folds the new rows in that decision ahead of its authority checks, including the proposed holder of an Issue and the operator's required terminal principals.
+-- A revocation refusal that observes new rows records its exact refusal receipt and the trust delta at the same position with zero application effects.
+-- Replay verifies the refusal against the original predecessor joined with the trust delta carried in that record.
 -- An unrecorded refusal or capacity answer commits any new trust rows with zero application effects before returning.
 -- A repeated exact result uses the original authenticated request and disclosure rules with no new movement.
 -- The Redeem decision checks the exact block's HoldGrant, live fence claim, incarnation and remaining capacity, and transfers the requested units to a Held charge.
@@ -343,7 +345,7 @@ rule CommitTransaction {
 -- SettleCapacity reads positive actual demand at one ordered predecessor under the current issuer's database Write right.
 -- Its recorded fit bit agrees with the settled parent and preserves every charge already spent.
 -- A held overdue reservation can defer a negative capacity verdict until its due release.
--- An authenticated retained external receipt compares its original canonical request before fresh incarnation, enrollment or issuer checks.
+-- An authenticated retained external receipt compares its original canonical request before fresh activation, incarnation, enrollment or issuer checks.
 -- A comparable exact receipt replays at its original cut and a changed request under the same key conflicts.
 -- A linked Redeem and reservation put share one primary arm with a common point-absence guard and one independent AdmittedBoundFit group.
 -- A failed guard, fenced redemption or installation fit denial writes neither the reservation nor the external debit.

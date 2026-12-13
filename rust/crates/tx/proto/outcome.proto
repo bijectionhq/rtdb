@@ -542,6 +542,7 @@ message AdapterRefusal {
     Duplicate duplicate = 26;
     GenerationBelowFloor generation_below_floor = 27;
     FenceRefusal fence = 28;
+    Empty escrow_unauthorized = 29;
   }
   optional SubmitSite site = 23;
 }
@@ -1885,6 +1886,7 @@ message SubmitFrame {
     TimeRefusal refused = 11;
     AdapterRefusal capacity_refused = 14;
     FenceRefusal fence_refused = 15;
+    Empty escrow_unauthorized = 19;
   }
 }
 

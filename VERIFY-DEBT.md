@@ -5723,6 +5723,14 @@ Runtime, placement, admission, loss and replay regressions listed in the design 
 - Owed `cargo test --locked -p rtdb-fold-persisted revocation_checkpoint_keeps_the_first_local_position`.
 - These Rust regressions were written and left unrun under resume item 31.
 - The coordinated placed and declared-loss replay coverage remains with the SHARD R/H integration.
+
+## P9 rare revocation refusals
+
+- Run `cargo test --locked -p rtdb-tx --lib refused_as_revoked_issue_refuses_the_same_holders_next_redeem` and `cargo test --locked -p rtdb-tx --lib retained_issue_receipt_replays_before_the_activation_gate`.
+- Run `cargo test --locked -p rtdb-writer --lib pipelined_redeems_use_the_first_durable_revocation_position` for a recorded SettleCapacity refusal and its exact retry.
+- Run `cargo test --locked -p rtdb-fold-persisted --lib never_placed_open_admits_the_pinned_schema_identities` and include the shared TxBatch identity change in the pending N = 1 golden recapture.
+- Run the Cargo-backed vocabulary lint in the verification pass.
+
 ## P9 issuer rotation and historical founder openings
 
 - `cargo test --locked -p rtdb-adapter-api --lib every_trust_admin_rpc_travels_on_its_own_path`

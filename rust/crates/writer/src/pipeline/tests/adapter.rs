@@ -2012,9 +2012,15 @@ async fn pipelined_redeems_use_the_first_durable_revocation_position() {
     let refused_settlement = escrow(&writer, PRINCIPAL, 8, BoundAuthority::Write, Action::SettleCapacity { units: 1 })
         .with_observed_revocations(Arc::new(observed)).unwrap();
     let refused = writer.apply_transaction(&refused_settlement).await.unwrap();
-    assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::ExternalEscrow(rtdb_typed::escrow::Refusal::Unauthorized))));
+    assert_eq!(refused.adapter, Some(Evidence::Refused(Refusal::ExternalEscrow(rtdb_typed::escrow::Refusal::Unauthorized))));
     let refused_at = Version(at.0 + 1);
+    assert_eq!(refused.basis.version(), refused_at);
     assert_eq!(writer.head().meta.principal_revocations().receipt(&another.principal()), Some((&another, refused_at)));
+    let retried = writer.apply_transaction(&refused_settlement).await.unwrap();
+    assert!(retried.replayed);
+    assert_eq!(retried.basis.version(), refused_at);
+    assert_eq!(retried.adapter, refused.adapter);
+    assert_eq!(writer.state().head.0, refused_at.0);
 
     writer.flush_writer().park().await.unwrap();
     let reopened = cell.reader(DATABASE).await;

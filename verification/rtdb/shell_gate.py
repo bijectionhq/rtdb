@@ -19255,6 +19255,10 @@ class ShellTests(unittest.TestCase):
              ("let mut admission",)),
             ("the ordered judge refuses a fresh Issue before interpreting issuer authority",
              "request.admit_fresh_escrow_issue()?;", ("",)),
+            ("the ordered judge refuses a fresh Issue before interpreting issuer authority",
+             "let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;\n    if let Some(stored) = stored {",
+             ("let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;\n"
+              "    request.admit_fresh_escrow_issue()?;\n    if let Some(stored) = stored {",)),
             ("the fence decoder refuses the operator seal arm before terminal revocation ingestion",
              'Kind::OperatorSealFenceRange(_) => {\n'
              '                return Err(invalid("An operator range seal is not admitted before terminal revocation ingestion"));\n'
@@ -19277,6 +19281,20 @@ class ShellTests(unittest.TestCase):
              ("Action::AbandonCharge(_) => return Err(unauthorized()),\n    };",)),
         ):
             self.check_rejected_replacements("p9-escrow-activation", law, original, mutants)
+
+    def test_p9_rare_revocation_refusal_commits_its_trust_delta(self):
+        for law, original, mutants in (
+            ("a rare revocation refusal with new rows appends at its decision",
+             "if let Some(edit) = trust_edit {\n            return record_revoked(view, input, adapter, edit);\n        }",
+             ("",)),
+            ("the recorded revocation refusal carries its trust delta and no application effects",
+             "metadata.set_trust_revocations(Some(edit));", ("metadata.set_trust_revocations(None);",)),
+            ("replay checks the recorded refusal against its carried trust delta",
+             "trust.is_some() && revoked && tx.metadata.is_empty_except_trust_revocations()",
+             ("revoked && tx.metadata.is_empty_except_trust_revocations()",
+              "trust.is_some() && tx.metadata.is_empty_except_trust_revocations()")),
+        ):
+            self.check_rejected_replacements("ordered-principal-revocations", law, original, mutants)
 
     def test_hosted_external_escrow_requires_ordered_issuer_or_exact_holder(self):
         for law, original, mutants in (

@@ -369,6 +369,7 @@ pub(crate) fn adapter_refusal(refusal: &Refusal) -> Result<proto::AdapterRefusal
         }
         Refusal::Erased { mutation, ref unit } => Kind::Erased(proto::adapter_refusal::Erased { mutation: Some(mutation as u64), unit: Some(unit.clone()) }),
         Refusal::Fence(cause) => Kind::Fence(family::fences::refusal(cause)),
+        Refusal::ExternalEscrow(rtdb_typed::escrow::Refusal::Unauthorized) => Kind::EscrowUnauthorized(proto::Empty {}),
         Refusal::Duplicate { table: ref name, ref index } => Kind::Duplicate(proto::adapter_refusal::Duplicate {
             table: Some(table(name)), index: Some(index.clone()),
         }),
@@ -453,6 +454,7 @@ pub(crate) fn adapter_refusal_of(refusal: proto::AdapterRefusal) -> Result<Refus
         Kind::KeyExpired(_) => Refusal::KeyExpired,
         Kind::InvalidKey(_) => Refusal::InvalidKey,
         Kind::Fence(cause) => Refusal::Fence(family::fences::refusal_of(cause)?),
+        Kind::EscrowUnauthorized(_) => Refusal::ExternalEscrow(rtdb_typed::escrow::Refusal::Unauthorized),
         Kind::EvidenceUnavailable(_) => Refusal::EvidenceUnavailable,
         Kind::Duplicate(duplicate) => Refusal::Duplicate {
             table: table_name_of(duplicate.table)?,

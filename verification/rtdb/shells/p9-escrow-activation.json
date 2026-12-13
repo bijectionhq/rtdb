@@ -39,7 +39,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/judgment.rs"
       ],
       "require": {
-        "the ordered judge refuses a fresh Issue before interpreting issuer authority": "if let Some\\(stored\\) = stored \\{\\s*return retry_adapter\\(view\\.cut, view\\.meta\\(\\), request, stored, receipt_retention\\)\\.map\\(Decision::Answer\\);\\s*\\}[\\s\\S]*?request\\.admit_fresh_escrow_issue\\(\\)\\?;\\s*let escrow_issuer ="
+        "the ordered judge refuses a fresh Issue before interpreting issuer authority": "let adapter = request\\.adapter\\.as_ref\\(\\)\\.ok_or_else\\(invalid_record\\)\\?;\\s*if let Some\\(stored\\) = stored \\{\\s*return retry_adapter\\(view\\.cut, view\\.meta\\(\\), request, stored, receipt_retention\\)\\.map\\(Decision::Answer\\);\\s*\\}[\\s\\S]*?request\\.admit_fresh_escrow_issue\\(\\)\\?;\\s*let escrow_issuer ="
       }
     },
     {

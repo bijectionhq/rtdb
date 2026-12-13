@@ -56,6 +56,28 @@ impl SubmitFrame {
         self.fences.as_deref()
     }
 
+    /// Records a rare action refused by the trust fold, with no application effects.
+    pub(crate) fn revoked(
+        mut predecessor: Head, position: Version, time: Timestamp, observed: Timestamp,
+        submission: &crate::transact::AdapterSubmission,
+    ) -> Result<Self> {
+        if position <= predecessor.cut.through {
+            return Err(invalid_frame());
+        }
+        predecessor.cut.through = Version(position.0 - 1);
+        Ok(Self {
+            predecessor, position, time, observed, principal: submission.principal, retry_key: submission.submit.retry_key.clone(),
+            publication_manifest: submission.publication_manifest,
+            fences: None,
+            reclaimed_bounds: Vec::new(),
+            escrow: None,
+            fingerprint: super::ordered_fingerprint(submission, &submission.submit)
+                .map(|digest| submission.visibility.bind_submit_fingerprint(digest))
+                .map_err(|_| invalid_frame())?,
+            outcome: BatchOutcome::Refused(Refusal::ExternalEscrow(rtdb_typed::escrow::Refusal::Unauthorized)),
+        })
+    }
+
     /// Records a publication whose selected branch validated without row effects.
     pub(crate) fn validated_publication(
         mut predecessor: Head, position: Version, time: Timestamp, observed: Timestamp,
@@ -104,6 +126,8 @@ impl SubmitFrame {
             BatchOutcome::Refused(cause) if cause.bound_denial().is_some() =>
                 Outcome::CapacityRefused(crate::transact::adapter_refusal(cause)?),
             BatchOutcome::Refused(Refusal::Fence(cause)) => Outcome::FenceRefused(crate::family::fences::refusal(*cause)),
+            BatchOutcome::Refused(Refusal::ExternalEscrow(rtdb_typed::escrow::Refusal::Unauthorized)) =>
+                Outcome::EscrowUnauthorized(proto::Empty {}),
             BatchOutcome::Refused(_) => return Err(invalid_frame()),
         };
         Ok(proto::SubmitFrame {
@@ -210,6 +234,8 @@ impl SubmitFrame {
                 BatchOutcome::Refused(cause)
             }
             Outcome::FenceRefused(refusal) => BatchOutcome::Refused(Refusal::Fence(crate::family::fences::refusal_of(refusal)?)),
+            Outcome::EscrowUnauthorized(_) =>
+                BatchOutcome::Refused(Refusal::ExternalEscrow(rtdb_typed::escrow::Refusal::Unauthorized)),
         };
         let fences = frame.fences.map(|fences| fences.states.into_iter().map(crate::family::fences::state_of)
             .collect::<Result<Vec<_>>>()).transpose()?;

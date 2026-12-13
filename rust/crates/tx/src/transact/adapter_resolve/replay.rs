@@ -72,9 +72,8 @@ pub(in crate::transact) fn check_record(
     }) {
         return Err(invalid_record());
     }
-    if matches!(tx.receipt.outcome, Outcome::Then)
-        && super::judgment::revoked_action(revocations, principal, submit, &adapter.fences)
-    {
+    let revoked = super::judgment::revoked_action(revocations, principal, submit, &adapter.fences);
+    if matches!(tx.receipt.outcome, Outcome::Then) && revoked {
         return Err(invalid_record());
     }
     let manifest = adapter.publication_manifest;
@@ -520,12 +519,17 @@ pub(in crate::transact) fn check_record(
             }
         }
         BatchOutcome::Refused(cause) => {
+            let metadata_valid = match cause {
+                Refusal::ExternalEscrow(rtdb_typed::escrow::Refusal::Unauthorized) =>
+                    trust.is_some() && revoked && tx.metadata.is_empty_except_trust_revocations(),
+                _ => tx.metadata.is_empty(),
+            };
             let mut effects = reclaim_effects(frame.reclaimed_bounds(), Cut { basis: receipt.basis, system_time: receipt.system_time })?;
             if let Some(shard) = tx.kept_owner {
                 effects.retain(|effect| crate::typed::bound_places::effect_owner(view, effect) == Some(shard));
             }
             if !matches!(&receipt.outcome, Outcome::Refused { error } if error.code == recorded_refusal(cause).code)
-                || tx.effects != effects || !tx.metadata.is_empty()
+                || tx.effects != effects || !metadata_valid
             {
                 return Err(invalid_record());
             }

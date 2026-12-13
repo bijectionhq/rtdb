@@ -40,9 +40,9 @@ pub(in crate::transact) struct AdapterResolve<'a> {
 }
 
 /// One adapter submission, decided at `view`. A submission that resolves to writes records them, and its submit frame,
-/// at `position`, at the time its grant assigned; everything else answers at the head.
+/// at `position`, at the time its grant assigned. A revocation refusal carrying fresh trust rows also records at that position.
 pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Result<Decision> {
-    let AdapterResolve { request, principal, submit, stored, position, time, commit_ts, witnessed_lower, now, canonical_request, receipt_retention, typed_places, single_shard, binding_xact, counter_epoch, answer_replays, committed_fence_head, scoped_attempt } = input;
+    let AdapterResolve { request, principal, submit, stored, position, time, commit_ts, witnessed_lower, now, receipt_retention, typed_places, single_shard, binding_xact, counter_epoch, answer_replays, committed_fence_head, scoped_attempt, .. } = input;
     let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;
     if let Some(stored) = stored {
         return retry_adapter(view.cut, view.meta(), request, stored, receipt_retention).map(Decision::Answer);
@@ -55,6 +55,9 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
         .transpose()?;
     let revocations = effective.as_ref().unwrap_or_else(|| view.meta()).principal_revocations();
     if revoked_action(revocations, principal, submit, &adapter.fences) {
+        if let Some(edit) = trust_edit {
+            return record_revoked(view, input, adapter, edit);
+        }
         return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(
             Refusal::ExternalEscrow(rtdb_typed::escrow::Refusal::Unauthorized),
         ))));
@@ -362,10 +365,43 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
         position,
         tx: ResolvedTransact {
             fingerprint: *batch.fingerprint(), receipt, metadata, effects, receipt_namespace: None, admitted_at: now, commit_ts,
-            request: Some(canonical_request),
+            request: Some(input.canonical_request),
             adapter_frame: Some(frame), escrow_issuer, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: single_shard, appended: None,
         },
         cut,
+    })
+}
+
+fn record_revoked(
+    view: &View<'_>, input: AdapterResolve<'_>, adapter: &AdapterSubmission,
+    edit: rtdb_fold_persisted::history::TrustRevocations,
+) -> Result<Decision> {
+    let AdapterResolve { request, position, time, now, commit_ts, canonical_request, single_shard, .. } = input;
+    let predecessor = head(view);
+    let time = time.unwrap_or_else(|| crate::system_time::assign(
+        None, predecessor.time.map(|previous| previous.0), crate::system_time::TimeReq::Observed(now.0),
+    ).map(Timestamp)).unwrap_or(view.cut.system_time);
+    let cut = Cut { basis: Basis::new(view.cut.basis.database_id(), position), system_time: time };
+    let frame = SubmitFrame::revoked(predecessor, Version(position), time, now, adapter)?;
+    let fingerprint = *frame.fingerprint();
+    let cause = Refusal::ExternalEscrow(rtdb_typed::escrow::Refusal::Unauthorized);
+    let receipt = Receipt {
+        key: request.key.clone(), basis: cut.basis, system_time: cut.system_time,
+        outcome: Outcome::Refused { error: recorded_refusal(&cause) }, replayed: false,
+        erasure: None, adapter: Some(Evidence::Refused(cause)), reservation_guard: None, extension: None,
+        cancelled_deadlines: Vec::new(), not_after: None,
+    };
+    let mut metadata = Metadata::default();
+    metadata.set_trust_revocations(Some(edit));
+    let commit_ts = commit_ts.unwrap_or_else(|| cut.system_time.max(view.meta().census_fold().moment_time()));
+    Ok(Decision::Append {
+        position,
+        cut,
+        tx: ResolvedTransact {
+            fingerprint, receipt, metadata, effects: Vec::new(), receipt_namespace: None, admitted_at: now, commit_ts,
+            request: Some(canonical_request), adapter_frame: Some(frame.encode()?), escrow_issuer: None,
+            receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: single_shard, appended: None,
+        },
     })
 }
 
@@ -403,6 +439,10 @@ fn clock_refused() -> Anomaly {
 
 pub(super) fn recorded_refusal(cause: &Refusal) -> Anomaly {
     match cause {
+        Refusal::ExternalEscrow(rtdb_typed::escrow::Refusal::Unauthorized) => Anomaly::from_code(
+            rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied).code(),
+            "A principal of the escrow action has been terminally revoked",
+        ),
         Refusal::Fence(cause) => cause.anomaly(),
         cause if cause.bound_denial().is_some() => Anomaly::capacity_exceeded(),
         _ => clock_refused(),
