@@ -8,7 +8,7 @@ use rtdb_database::attached::LocalCatalog;
 use rtdb_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch};
 use rtdb_database::read_selector::ReadSelector;
 use rtdb_observe::{CatalogMetrics, CatalogRows};
-use rtdb_plan::{Scan, VirtualRelation, VirtualRelationId};
+use rtdb_plan::{Scan, SystemRelation, SystemRelationId};
 use rtdb_query::catalog_relation::{CatalogColumns, Cell, catalog_name_order, checked, scale};
 use rtdb_value::{error::{Anomaly, Result}, hash::ValueHash};
 use tokio_util::sync::CancellationToken;
@@ -17,7 +17,7 @@ use crate::{MembershipRead, role_memberships};
 
 use super::{Database, database::DatabaseFactory};
 
-/// What a query's virtual-relation providers read from its node, shared by every query on the node.
+/// What a query's system-relation providers read from its node, shared by every query on the node.
 pub(crate) struct RuntimeProviders {
     pub system_database: String,
     pub users: Arc<dyn AuthUsers>,
@@ -28,13 +28,13 @@ pub(crate) struct RuntimeProviders {
     pub owner: CancellationToken,
 }
 
-/// Passive auth virtual-relation provider serving `pg_user`, `pg_roles`, and `pg_auth_members`.
-pub(crate) struct NodeAuthVirtualRelation {
+/// Passive auth system-relation provider serving `pg_user`, `pg_roles`, and `pg_auth_members`.
+pub(crate) struct NodeAuthSystemRelation {
     node: Arc<RuntimeProviders>,
     cancellation: CancellationToken,
 }
 
-impl NodeAuthVirtualRelation {
+impl NodeAuthSystemRelation {
     pub fn new(node: Arc<RuntimeProviders>, cancellation: CancellationToken) -> Self {
         Self { node, cancellation }
     }
@@ -70,10 +70,10 @@ impl NodeAuthVirtualRelation {
 }
 
 #[async_trait]
-impl VirtualRelation for NodeAuthVirtualRelation {
+impl SystemRelation for NodeAuthSystemRelation {
     async fn open(
         &self,
-        id: VirtualRelationId,
+        id: SystemRelationId,
         scan: &Scan,
         memory: &Arc<MemoryBudget>,
         batch_rows: usize,
@@ -85,7 +85,7 @@ impl VirtualRelation for NodeAuthVirtualRelation {
             batch_rows,
             self.node.users.as_ref(),
             match id {
-                VirtualRelationId::PgRoles | VirtualRelationId::PgAuthMembers => Some(self.memberships().await?),
+                SystemRelationId::PgRoles | SystemRelationId::PgAuthMembers => Some(self.memberships().await?),
                 _ => None,
             },
         )?;
@@ -93,9 +93,9 @@ impl VirtualRelation for NodeAuthVirtualRelation {
     }
 }
 
-/// Builds Arrow batches for the auth virtual relations (`pg_user`, `pg_roles`, `pg_auth_members`).
+/// Builds Arrow batches for the auth system relations (`pg_user`, `pg_roles`, `pg_auth_members`).
 pub fn build_auth_batches(
-    id: VirtualRelationId,
+    id: SystemRelationId,
     scan: &Scan,
     memory: &Arc<MemoryBudget>,
     batch_rows: usize,
@@ -135,7 +135,7 @@ pub fn build_auth_batches(
 
     let mut pages = AuthPages { scan, memory, batch_rows, page: None, batches: Vec::new() };
     match id {
-        VirtualRelationId::PgUser => {
+        SystemRelationId::PgUser => {
             let users: CatalogRows<AuthUser> = users_provider.users()?;
             for user in users.rows() {
                 pages.push(|name| {
@@ -148,7 +148,7 @@ pub fn build_auth_batches(
                 })?;
             }
         }
-        VirtualRelationId::PgRoles => {
+        SystemRelationId::PgRoles => {
             let users = users_provider.users()?;
             let memberships = memberships.ok_or_else(|| {
                 Anomaly::from_code(crate::errors::CATALOG_RUNTIME, "Role membership snapshot is absent")
@@ -189,7 +189,7 @@ pub fn build_auth_batches(
                 })?;
             }
         }
-        VirtualRelationId::PgAuthMembers => {
+        SystemRelationId::PgAuthMembers => {
             let memberships = memberships.ok_or_else(|| {
                 Anomaly::from_code(crate::errors::CATALOG_RUNTIME, "Membership snapshot is absent")
             })?;
@@ -206,7 +206,7 @@ pub fn build_auth_batches(
             }
         }
         _ => {
-            return Err(Anomaly::from_code(rtdb_query::errors::CATALOG_TABLE, "Auth virtual relation provider received a non-auth relation"));
+            return Err(Anomaly::from_code(rtdb_query::errors::CATALOG_TABLE, "Auth system relation provider received a non-auth relation"));
         }
     }
     pages.finish()

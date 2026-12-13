@@ -188,14 +188,14 @@ impl Node {
     /// A query context over `snapshot` reading under `settings`, with the node's configured runtime and query options,
     /// observed through the node's configured observation; a session's statement also carries its `application_name`.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn build_query_admission(&self, database: &str, held: &Arc<Database>, snapshot: DatabaseSnapshot, settings: ReadSettings<impl Into<rtdb_value::labels::ReadVisibility>>, include_virtual_providers: bool,
+    pub(crate) fn build_query_admission(&self, database: &str, held: &Arc<Database>, snapshot: DatabaseSnapshot, settings: ReadSettings<impl Into<rtdb_value::labels::ReadVisibility>>, include_system_providers: bool,
         application_name: Option<&str>, cancellation: &CancellationToken,
     ) -> Result<QueryAdmission> {
         let snapshots = BTreeMap::from([(database.to_owned(), snapshot)]);
         let mut catalog = CatalogSnapshot::new(database, snapshots)?;
-        if include_virtual_providers {
-            catalog = catalog.with_virtual_providers(rtdb_query::VirtualProviders {
-                auth: Some(Arc::new(runtime::NodeAuthVirtualRelation::new(
+        if include_system_providers {
+            catalog = catalog.with_system_providers(rtdb_query::SystemProviders {
+                auth: Some(Arc::new(runtime::NodeAuthSystemRelation::new(
                     Arc::clone(&self.runtime),
                     cancellation.clone(),
                 ))),

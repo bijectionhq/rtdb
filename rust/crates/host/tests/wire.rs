@@ -384,7 +384,7 @@ async fn percentile_planning_warning_precedes_simple_and_extended_results_withou
 }
 
 #[tokio::test]
-async fn virtual_endpoint_retains_timestamp_description_and_emits_null() {
+async fn system_table_endpoint_retains_timestamp_description_and_emits_null() {
     let running = Running::start(ServerConfig::default(), None).await;
     let mut client = Client::connect(&running.server, None).await;
     client.parse("endpoint", "SELECT _valid_from FROM pg_catalog.pg_namespace LIMIT 1", &[]).await;

@@ -27,7 +27,7 @@ impl Identifier {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct QualifiedTable { pub database: String, pub table: TableRef }
 
-/// Routing demand declared by each entry in [`VirtualCatalog`] for [`crate::access::ScanKeys`].
+/// Routing demand declared by each entry in [`SystemCatalog`] for [`crate::access::ScanKeys`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum PlaceDemand {
     /// Reads only the catalog/home partition.
@@ -36,21 +36,22 @@ pub enum PlaceDemand {
     EveryPlace,
 }
 
-/// Passive port producing batches for a virtual-relation family.
+/// Passive port producing batches for a system-relation family.
 #[async_trait]
-pub trait VirtualRelation: Send + Sync {
+pub trait SystemRelation: Send + Sync {
     async fn open(
         &self,
-        id: VirtualRelationId,
+        id: SystemRelationId,
         scan: &Scan,
         memory: &Arc<MemoryBudget>,
         batch_rows: usize,
     ) -> Result<BoxBatchCursor>;
 }
 
-/// Fixed RTDB provider families in [`VirtualCatalog`].
+/// Fixed RTDB provider families in [`SystemCatalog`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum VirtualRelationFamily {
+#[serde(rename = "VirtualRelationFamily")]
+pub enum SystemRelationFamily {
     Catalog,
     StorageInventory,
     Auth,
@@ -61,47 +62,49 @@ pub enum VirtualRelationFamily {
 pub enum TableSource {
     #[default]
     Stored,
-    Virtual(VirtualRelationId),
+    #[serde(rename = "Virtual")]
+    System(SystemRelationId),
 }
 
 impl TableSource {
     pub fn resolve(table: &TableRef) -> Self {
-        VirtualCatalog::rtdb().resolve(table)
+        SystemCatalog::rtdb().resolve(table)
     }
 
     pub fn is_stored(self) -> bool {
         matches!(self, Self::Stored)
     }
 
-    pub fn is_virtual(self) -> bool {
-        matches!(self, Self::Virtual(_))
+    pub fn is_system(self) -> bool {
+        matches!(self, Self::System(_))
     }
 
-    pub fn virtual_id(self) -> Option<VirtualRelationId> {
+    pub fn system_id(self) -> Option<SystemRelationId> {
         match self {
-            Self::Virtual(id) => Some(id),
+            Self::System(id) => Some(id),
             Self::Stored => None,
         }
     }
 
     pub fn catalog_name(self) -> Option<(&'static str, &'static str)> {
-        self.virtual_id().map(|id| VirtualCatalog::rtdb().spec(id).name())
+        self.system_id().map(|id| SystemCatalog::rtdb().spec(id).name())
     }
 }
 
-macro_rules! virtual_relations {
+macro_rules! system_relations {
     ($($kind:ident => ($schema:literal, $table:literal, $family:ident, $demand:ident, $fields:literal)),+ $(,)?) => {
-        /// Closed identity of one fixed RTDB virtual relation.
+        /// Closed identity of one fixed RTDB system relation.
         #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-        pub enum VirtualRelationId { $($kind),+ }
+        #[serde(rename = "VirtualRelationId")]
+        pub enum SystemRelationId { $($kind),+ }
 
-        impl VirtualRelationId {
+        impl SystemRelationId {
             pub fn name(self) -> (&'static str, &'static str) {
                 match self { $(Self::$kind => ($schema, $table)),+ }
             }
 
-            pub fn family(self) -> VirtualRelationFamily {
-                match self { $(Self::$kind => VirtualRelationFamily::$family),+ }
+            pub fn family(self) -> SystemRelationFamily {
+                match self { $(Self::$kind => SystemRelationFamily::$family),+ }
             }
 
             pub fn place_demand(self) -> PlaceDemand {
@@ -109,38 +112,38 @@ macro_rules! virtual_relations {
             }
         }
 
-        const VIRTUAL_SPECS: &[VirtualRelationSpec] = &[
-            $(VirtualRelationSpec {
-                id: VirtualRelationId::$kind,
+        const SYSTEM_SPECS: &[SystemRelationSpec] = &[
+            $(SystemRelationSpec {
+                id: SystemRelationId::$kind,
                 schema: $schema,
                 table: $table,
-                family: VirtualRelationFamily::$family,
+                family: SystemRelationFamily::$family,
                 place_demand: PlaceDemand::$demand,
                 fields: $fields,
             }),+
         ];
 
-        fn resolve_virtual_id(schema: &str, table: &str) -> Option<VirtualRelationId> {
+        fn resolve_system_id(schema: &str, table: &str) -> Option<SystemRelationId> {
             match (schema, table) {
-                $(($schema, $table) => Some(VirtualRelationId::$kind),)+
+                $(($schema, $table) => Some(SystemRelationId::$kind),)+
                 _ => None,
             }
         }
     };
 }
 
-/// Static descriptor of one entry in [`VirtualCatalog`].
+/// Static descriptor of one entry in [`SystemCatalog`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct VirtualRelationSpec {
-    pub id: VirtualRelationId,
+pub struct SystemRelationSpec {
+    pub id: SystemRelationId,
     pub schema: &'static str,
     pub table: &'static str,
-    pub family: VirtualRelationFamily,
+    pub family: SystemRelationFamily,
     pub place_demand: PlaceDemand,
     fields: &'static str,
 }
 
-impl VirtualRelationSpec {
+impl SystemRelationSpec {
     pub fn name(&self) -> (&'static str, &'static str) {
         (self.schema, self.table)
     }
@@ -153,7 +156,7 @@ impl VirtualRelationSpec {
             .and_then(|n| n.checked_add(self.fields.len()))
             .and_then(|n| n.checked_mul(256))
             .and_then(|n| n.checked_add(4096))
-            .ok_or_else(virtual_catalog_size)
+            .ok_or_else(system_catalog_size)
     }
 
     pub fn columns(&self) -> StructFields<LogicalType> {
@@ -175,7 +178,7 @@ impl VirtualRelationSpec {
                     "ls" => LogicalType::list(LogicalType::Scalar(ScalarType::Utf8)),
                     "date" => LogicalType::Scalar(ScalarType::DateDay),
                     "duration" => LogicalType::Scalar(ScalarType::Duration(TimeUnit::Nanosecond)),
-                    "instant" => virtual_instant_type(),
+                    "instant" => system_instant_type(),
                     "tags" => LogicalType::List {
                         kind: ListKind::Map { sorted: false },
                         element: Box::new(LogicalType::Struct(StructFields::from([
@@ -193,7 +196,7 @@ impl VirtualRelationSpec {
                             "max_system_from",
                         ]
                         .into_iter()
-                        .map(|name| (name.into(), virtual_instant_type()))
+                        .map(|name| (name.into(), system_instant_type()))
                         .collect(),
                     ),
                     _ => unreachable!("catalog field type"),
@@ -206,63 +209,63 @@ impl VirtualRelationSpec {
     }
 
     pub fn binding(&self, database: &str) -> TableBinding {
-        TableBinding::virtual_relation(database, self.id, self.columns())
+        TableBinding::system_relation(database, self.id, self.columns())
     }
 }
 
-pub fn virtual_instant_type() -> LogicalType {
+pub fn system_instant_type() -> LogicalType {
     LogicalType::Scalar(ScalarType::Timestamp {
         unit: TimeUnit::Microsecond,
         timezone: Some("UTC".into()),
     })
 }
 
-fn virtual_catalog_size() -> Anomaly {
-    Anomaly::from_code(crate::errors::CATALOG_SIZE, "Virtual catalog allocation exceeds addressable memory")
+fn system_catalog_size() -> Anomaly {
+    Anomaly::from_code(crate::errors::CATALOG_SIZE, "System catalog allocation exceeds addressable memory")
 }
 
-/// Fixed RTDB registry of virtual schemas and relations, built once by host assembly.
+/// Fixed RTDB registry of system schemas and relations, built once by host assembly.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct VirtualCatalog {
-    entries: &'static [VirtualRelationSpec],
+pub struct SystemCatalog {
+    entries: &'static [SystemRelationSpec],
 }
 
-impl Default for VirtualCatalog {
+impl Default for SystemCatalog {
     fn default() -> Self {
         Self::rtdb()
     }
 }
 
-impl VirtualCatalog {
+impl SystemCatalog {
     pub const fn rtdb() -> Self {
-        Self { entries: VIRTUAL_SPECS }
+        Self { entries: SYSTEM_SPECS }
     }
 
-    pub fn entries(&self) -> &'static [VirtualRelationSpec] {
+    pub fn entries(&self) -> &'static [SystemRelationSpec] {
         self.entries
     }
 
     pub fn resolve(&self, table: &TableRef) -> TableSource {
-        resolve_virtual_id(&table.schema, &table.table).map_or(TableSource::Stored, TableSource::Virtual)
+        resolve_system_id(&table.schema, &table.table).map_or(TableSource::Stored, TableSource::System)
     }
 
-    pub fn lookup(&self, table: &TableRef) -> Option<&'static VirtualRelationSpec> {
-        let id = resolve_virtual_id(&table.schema, &table.table)?;
+    pub fn lookup(&self, table: &TableRef) -> Option<&'static SystemRelationSpec> {
+        let id = resolve_system_id(&table.schema, &table.table)?;
         Some(self.spec(id))
     }
 
-    pub fn spec(&self, id: VirtualRelationId) -> &'static VirtualRelationSpec {
+    pub fn spec(&self, id: SystemRelationId) -> &'static SystemRelationSpec {
         self.entries
             .iter()
             .find(|entry| entry.id == id)
-            .expect("every VirtualRelationId is registered in VirtualCatalog::rtdb()")
+            .expect("every SystemRelationId is registered in SystemCatalog::rtdb()")
     }
 
-    pub fn place_demand(&self, id: VirtualRelationId) -> PlaceDemand {
+    pub fn place_demand(&self, id: SystemRelationId) -> PlaceDemand {
         self.spec(id).place_demand
     }
 
-    pub fn binding(&self, database: &str, id: VirtualRelationId) -> TableBinding {
+    pub fn binding(&self, database: &str, id: SystemRelationId) -> TableBinding {
         self.spec(id).binding(database)
     }
 
@@ -276,12 +279,12 @@ impl VirtualCatalog {
 
     pub fn allocation_bound(&self, database: &str) -> Result<usize> {
         self.entries.iter().try_fold(4096usize, |bytes, spec| {
-            bytes.checked_add(spec.allocation_bound(database)?).ok_or_else(virtual_catalog_size)
+            bytes.checked_add(spec.allocation_bound(database)?).ok_or_else(system_catalog_size)
         })
     }
 }
 
-virtual_relations! {
+system_relations! {
     Tables => ("information_schema", "tables", Catalog, Home, "table_catalog:s table_schema:s table_name:s table_type:s"),
     Columns => ("information_schema", "columns", Catalog, Home, "table_catalog:s table_schema:s table_name:s column_name:s data_type:s udt_schema:s udt_name:s ordinal_position:i column_default:s? is_nullable:s is_identity:s is_generated:s generation_expression:s? character_maximum_length:i? character_octet_length:i? numeric_precision:i? numeric_scale:i? datetime_precision:i? numeric_precision_radix:i? character_set_catalog:s? character_set_schema:s? character_set_name:s? collation_catalog:s? collation_name:s? xt_type:s"),
     Schemata => ("information_schema", "schemata", Catalog, Home, "catalog_name:s schema_name:s schema_owner:s"),
@@ -397,11 +400,11 @@ impl TableBinding {
 
     pub fn source(&self) -> TableSource { self.source }
 
-    pub fn virtual_relation(database: &str, id: VirtualRelationId, columns: StructFields<LogicalType>) -> Self {
+    pub fn system_relation(database: &str, id: SystemRelationId, columns: StructFields<LogicalType>) -> Self {
         let (schema, table) = id.name();
         let table = TableRef::new(schema, table);
         let oid = Some(rtdb_lang::pg_catalog::table_oid(None, &table));
-        Self { name: QualifiedTable { database: database.into(), table }, oid, columns, source: TableSource::Virtual(id) }
+        Self { name: QualifiedTable { database: database.into(), table }, oid, columns, source: TableSource::System(id) }
     }
 
     /// Resolves a scan column, including system columns absent from document schemas.
@@ -707,23 +710,23 @@ mod user_column_name_tests {
     }
 
     #[test]
-    fn virtual_catalog_columns_are_ordered_alphabetically_and_place_demands_match_families() {
-        let catalog = VirtualCatalog::rtdb();
+    fn system_catalog_columns_are_ordered_alphabetically_and_place_demands_match_families() {
+        let catalog = SystemCatalog::rtdb();
         for entry in catalog.entries() {
             let names: Vec<_> = entry.columns().keys().cloned().collect();
             let mut sorted = names.clone();
             sorted.sort();
             assert_eq!(names, sorted, "{}.{} columns must be sorted alphabetically", entry.schema, entry.table);
             let expected_demand = match entry.family {
-                VirtualRelationFamily::StorageInventory => PlaceDemand::EveryPlace,
+                SystemRelationFamily::StorageInventory => PlaceDemand::EveryPlace,
                 _ => PlaceDemand::Home,
             };
             assert_eq!(entry.place_demand, expected_demand);
         }
         assert_eq!(catalog.resolve(&TableRef::new("xt", "txs")), TableSource::Stored);
-        assert_eq!(catalog.resolve(&TableRef::new("xt", "trie_stats")), TableSource::Virtual(VirtualRelationId::TrieStats));
-        assert_eq!(catalog.place_demand(VirtualRelationId::TrieStats), PlaceDemand::EveryPlace);
-        assert_eq!(catalog.place_demand(VirtualRelationId::LiveTrieArtefacts), PlaceDemand::EveryPlace);
-        assert_eq!(catalog.place_demand(VirtualRelationId::Indexes), PlaceDemand::Home);
+        assert_eq!(catalog.resolve(&TableRef::new("xt", "trie_stats")), TableSource::System(SystemRelationId::TrieStats));
+        assert_eq!(catalog.place_demand(SystemRelationId::TrieStats), PlaceDemand::EveryPlace);
+        assert_eq!(catalog.place_demand(SystemRelationId::LiveTrieArtefacts), PlaceDemand::EveryPlace);
+        assert_eq!(catalog.place_demand(SystemRelationId::Indexes), PlaceDemand::Home);
     }
 }

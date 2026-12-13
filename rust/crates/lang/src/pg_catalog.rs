@@ -14,10 +14,10 @@ pub fn name_oid(name: &str) -> i32 {
     ValueHash::catalog_oid(&[name])
 }
 
-/// Routines exposed by the virtual `pg_catalog.pg_proc` relation.
+/// Routines exposed by the system `pg_catalog.pg_proc` relation.
 pub const PROCEDURES: &[&str] = &["array_in"];
 
-/// Persisted table OIDs take precedence; virtual tables derive from `ValueHash`.
+/// Persisted table OIDs take precedence; system tables derive from `ValueHash`.
 pub fn table_oid(allocated: Option<i32>, table: &TableRef) -> i32 {
     allocated.unwrap_or_else(|| ValueHash::catalog_oid(&[&table.schema, &table.table]))
 }

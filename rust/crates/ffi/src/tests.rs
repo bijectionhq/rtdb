@@ -492,7 +492,7 @@ impl Drop for Native {
 }
 
 #[test]
-fn adbc_virtual_endpoints_keep_declared_schema_and_conformed_null_buffers() {
+fn adbc_system_table_endpoints_keep_declared_schema_and_conformed_null_buffers() {
     let mut native = Native::open();
     let operation = native.operation();
     let session = handles::session(native.session).unwrap();

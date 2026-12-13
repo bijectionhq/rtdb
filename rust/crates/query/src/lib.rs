@@ -20,7 +20,7 @@ mod join;
 mod sort;
 mod scan;
 pub mod catalog_relation;
-pub use catalog_relation::VirtualProviders;
+pub use catalog_relation::SystemProviders;
 mod trace;
 mod analysis;
 mod join_statistics;

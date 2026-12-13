@@ -10,7 +10,7 @@ use rtdb_value::{
     value::Value,
 };
 
-use crate::{Expr, PlaceDemand, QualifiedTable, Relation, RelationNode, Scan, TableSource, VirtualCatalog};
+use crate::{Expr, PlaceDemand, QualifiedTable, Relation, RelationNode, Scan, TableSource, SystemCatalog};
 
 /// The bound parameter cells relevant to point access and routing.
 pub trait IdentityParameters {
@@ -150,7 +150,7 @@ impl TableKeys {
 #[derive(Default)]
 pub struct ScanKeys {
     stored: BTreeMap<QualifiedTable, TableKeys>,
-    virtual_places: Option<TableKeys>,
+    system_places: Option<TableKeys>,
 }
 
 impl ScanKeys {
@@ -177,12 +177,12 @@ impl ScanKeys {
                             }
                         }
                     }
-                    TableSource::Virtual(id) => match VirtualCatalog::rtdb().place_demand(id) {
+                    TableSource::System(id) => match SystemCatalog::rtdb().place_demand(id) {
                         PlaceDemand::EveryPlace => {
-                            keys.virtual_places = Some(TableKeys::Unbounded);
+                            keys.system_places = Some(TableKeys::Unbounded);
                         }
                         PlaceDemand::Home => {
-                            keys.virtual_places.get_or_insert_with(|| {
+                            keys.system_places.get_or_insert_with(|| {
                                 TableKeys::Places(BTreeSet::from([Place::Home]))
                             });
                         }
@@ -217,7 +217,7 @@ impl ScanKeys {
 
     pub fn places(&self) -> Option<BTreeSet<Place>> {
         let mut places = BTreeSet::new();
-        for keys in self.stored.values().chain(self.virtual_places.as_ref()) {
+        for keys in self.stored.values().chain(self.system_places.as_ref()) {
             places.extend(keys.places()?.iter().copied());
         }
         Some(places)

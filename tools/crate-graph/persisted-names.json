@@ -8955,6 +8955,8 @@
   ],
   "serde.rename": [
    "Cut=Basis",
+   "SystemRelationFamily=VirtualRelationFamily",
+   "SystemRelationId=VirtualRelationId",
    "Version=Pos"
   ],
   "serde.rename_all": [
@@ -10722,6 +10724,10 @@
    "SystemOrigin::EscrowBorrow",
    "SystemOrigin::Fold",
    "SystemOrigin::Reclaim",
+   "SystemRelationFamily::Auth",
+   "SystemRelationFamily::Catalog",
+   "SystemRelationFamily::Metrics",
+   "SystemRelationFamily::StorageInventory",
    "TableFnId::Extension",
    "TableFnId::GenerateSeries",
    "TableFnId::Range",
@@ -10903,10 +10909,6 @@
    "VerticalReference::cartesian_axis",
    "VerticalReference::named",
    "VerticalReference::wgs84_ellipsoid",
-   "VirtualRelationFamily::Auth",
-   "VirtualRelationFamily::Catalog",
-   "VirtualRelationFamily::Metrics",
-   "VirtualRelationFamily::StorageInventory",
    "Volatility::Immutable",
    "Volatility::Stable",
    "Volatility::Volatile",
@@ -15481,6 +15483,15 @@
     "serde.variant ForkUploadFence::LocalLock"
    ],
    "reason": "PC-D23 format 5 hard cut: drain format 4 before activation; due-armed fork staging now holds unarmed uploads and privately attached native handles."
+  },
+  {
+   "names": [
+    "serde.variant VirtualRelationFamily::Auth",
+    "serde.variant VirtualRelationFamily::Catalog",
+    "serde.variant VirtualRelationFamily::Metrics",
+    "serde.variant VirtualRelationFamily::StorageInventory"
+   ],
+   "reason": "Record the system-relation Rust enum owner names while preserving Serde spellings and encodings."
   }
  ]
 }

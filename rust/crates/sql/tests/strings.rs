@@ -273,7 +273,7 @@ fn substring_without_from_requires_a_separate_start_and_excludes_commas() {
 }
 
 #[tokio::test]
-async fn string_null_policy_is_preserved_when_virtual_columns_narrow_at_execution() {
+async fn string_null_policy_is_preserved_when_system_table_columns_narrow_at_execution() {
     let context = context();
     let source = "SELECT STR(_valid_from),STRING_TO_ARRAY('ab',CAST(_valid_from AS TEXT)),FORMAT('%s',_valid_from) FROM pg_catalog.pg_namespace LIMIT 1";
     let Statement::Query(relation) = prepare(source, &context.catalog, &PrepareOptions::default()).unwrap().statement else { panic!("query") };

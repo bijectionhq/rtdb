@@ -10,7 +10,7 @@ use rtdb_fold_persisted::read::{AdmittedRead, DatabaseCapture as PersistedDataba
 use rtdb_query_operators::RuntimeSchema;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_fold_persisted::snapshot::Snapshot;
-use rtdb_plan::{Catalog, QualifiedTable, TableBinding, VirtualCatalog};
+use rtdb_plan::{Catalog, QualifiedTable, TableBinding, SystemCatalog};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_unit_store::delivery::{PlaintextDelivery, PlaintextView};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, logical::LogicalType, timestamp::Timestamp, value::Value};
@@ -221,7 +221,7 @@ pub struct CatalogSnapshot {
     pub(crate) default_database: String,
     databases: Arc<BTreeMap<String, DatabaseSnapshot>>,
     transaction_scoped: bool,
-    pub(crate) virtual_providers: crate::VirtualProviders,
+    pub(crate) system_providers: crate::SystemProviders,
     pub(crate) fragmenter: Option<Arc<dyn rtdb_query_scan::ScanFragmenter>>,
     pub(crate) fragment_origin: Option<rtdb_query_scan::FragmentOrigin>,
     read_lease: Option<Arc<rtdb_unit_store::ReadLease>>,
@@ -244,7 +244,7 @@ impl CatalogSnapshot {
     }
 
     fn holding(default_database: String, databases: BTreeMap<String, DatabaseSnapshot>, transaction_scoped: bool) -> Self {
-        Self { default_database, databases: Arc::new(databases), transaction_scoped, virtual_providers: crate::VirtualProviders::default(), fragmenter: None, fragment_origin: None, read_lease: None, read_view: Arc::default() }
+        Self { default_database, databases: Arc::new(databases), transaction_scoped, system_providers: crate::SystemProviders::default(), fragmenter: None, fragment_origin: None, read_lease: None, read_view: Arc::default() }
     }
 
     pub fn from_read_capture(
@@ -266,8 +266,8 @@ impl CatalogSnapshot {
         Ok(catalog)
     }
 
-    pub fn with_virtual_providers(mut self, providers: crate::VirtualProviders) -> Self {
-        self.virtual_providers = providers;
+    pub fn with_system_providers(mut self, providers: crate::SystemProviders) -> Self {
+        self.system_providers = providers;
         self
     }
     /// Splits this catalog's scans into fragments wherever `fragmenter` asks.
@@ -352,8 +352,8 @@ impl CatalogSnapshot {
         let stored = snapshot.snapshots().flat_map(Snapshot::table_names)
             .filter(|name| permits_stored_relation(name))
             .map(|name| (name.schema.as_str(), name.table.as_str()));
-        let virtual_catalog = VirtualCatalog::rtdb();
-        let system = virtual_catalog.entries().iter()
+        let system_catalog = SystemCatalog::rtdb();
+        let system = system_catalog.entries().iter()
             .map(|spec| -> (&'a str, &'a str) { spec.name() });
         Ok(stored.chain(system))
     }
@@ -369,8 +369,8 @@ impl CatalogSnapshot {
         let overflow = || invalid(crate::errors::CATALOG_SIZE, "Table metadata allocation exceeds addressable memory");
         let base = [database.len(), table.schema.len(), table.table.len()]
             .into_iter().try_fold(4096usize, |bytes, len| bytes.checked_add(len).ok_or_else(overflow))?;
-        let virtual_catalog = VirtualCatalog::rtdb();
-        let bytes = if let Some(spec) = virtual_catalog.lookup(table) {
+        let system_catalog = SystemCatalog::rtdb();
+        let bytes = if let Some(spec) = system_catalog.lookup(table) {
             base.checked_add(spec.allocation_bound(database)?).ok_or_else(overflow)?
         } else {
             snapshot.snapshots().filter(|part| part.contains_table(table))
@@ -383,7 +383,7 @@ impl CatalogSnapshot {
     }
 
     pub(crate) fn catalog_table_oid(&self, database: &str, table: &TableRef) -> Result<Option<i32>> {
-        if VirtualCatalog::rtdb().lookup(table).is_some() { return Ok(None); }
+        if SystemCatalog::rtdb().lookup(table).is_some() { return Ok(None); }
         self.database(database)?.table_oid(table)
     }
 
@@ -391,7 +391,7 @@ impl CatalogSnapshot {
     /// Clones of the result share its retained allocation charge.
     pub fn tables_reserved(&self, database: &str, memory: &Arc<MemoryBudget>) -> Result<rtdb_observe::CatalogRows<TableBinding>> {
         let overflow = || invalid(crate::errors::CATALOG_SIZE, "Table metadata allocation exceeds addressable memory");
-        let mut bytes = VirtualCatalog::rtdb().allocation_bound(database)?;
+        let mut bytes = SystemCatalog::rtdb().allocation_bound(database)?;
         for partition in self.database(database)?.snapshots() { bytes = bytes.checked_add(partition.schema_allocation_bound(database)?).ok_or_else(overflow)?; }
         let reservation = memory.reserve(bytes)?;
         Ok(rtdb_observe::CatalogRows::new(self.tables(database)?, reservation))
@@ -407,8 +407,8 @@ impl CatalogSnapshot {
         if !self.permits_table(&name) { return Ok(None); }
         let snapshots = self.database(database)?.snapshots();
         let mut binding = TableBinding::new(name, None, Default::default());
-        if let Some(id) = binding.source().virtual_id() {
-            return Ok(Some(VirtualCatalog::rtdb().binding(database, id)));
+        if let Some(id) = binding.source().system_id() {
+            return Ok(Some(SystemCatalog::rtdb().binding(database, id)));
         }
         if !snapshots.clone().any(|snapshot| snapshot.contains_table(table)) { return Ok(None); }
         let mut columns: Option<StructFields<LogicalType>> = None;
@@ -466,14 +466,14 @@ impl CatalogSnapshot {
     /// Whether `database` lists `table` among the relations `table_name_sources` enumerates.
     fn lists_relation(&self, _database: &str, snapshot: &DatabaseSnapshot, table: &TableRef) -> bool {
         let stored = || snapshot.snapshots().any(|partition| partition.contains_table(table));
-        let system = VirtualCatalog::rtdb().lookup(table).is_some();
+        let system = SystemCatalog::rtdb().lookup(table).is_some();
         system || permits_stored_relation(table) && stored()
     }
 
     /// The pg_catalog OID of a relation `database` lists.
     fn relation_oid_in(snapshot: &DatabaseSnapshot, table: &TableRef) -> Result<i32> {
         let mut oid = None;
-        if VirtualCatalog::rtdb().lookup(table).is_none() {
+        if SystemCatalog::rtdb().lookup(table).is_none() {
             for partition in snapshot.snapshots() {
                 if partition.contains_table(table) { include_table_oid(&mut oid, partition, table)?; }
             }
@@ -485,7 +485,7 @@ impl CatalogSnapshot {
 impl rtdb_lang::PgCatalogLookup for CatalogSnapshot {
     fn relations(&self, allocation: &rtdb_budget::allocation::AllocationScope, visit: &mut dyn FnMut(i32, &TableRef) -> Result<()>) -> Result<()> {
         for (name, database) in self.database_snapshots() {
-            let mut bytes = VirtualCatalog::rtdb().allocation_bound(name)?;
+            let mut bytes = SystemCatalog::rtdb().allocation_bound(name)?;
             for partition in database.snapshots() { bytes = bytes.checked_add(partition.schema_allocation_bound(name)?).ok_or_else(|| invalid(crate::errors::CATALOG_SIZE, "Relation lookup exceeds addressable memory"))?; }
             allocation.reserve(bytes)?;
             for table in self.tables(name)? { visit(rtdb_lang::pg_catalog::table_oid(table.oid, &table.name.table), &table.name.table)?; }

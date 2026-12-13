@@ -42,7 +42,7 @@ fn build_batch_input_with_state(
         let already_in_operator = execution.context.operator_root.is_some();
         let mut execution = execution.in_operator();
         let context = Arc::clone(&execution.context);
-        let metadata_scan = matches!(physical.operator(), Op::Scan { source: TableSource::Virtual(_), .. });
+        let metadata_scan = matches!(physical.operator(), Op::Scan { source: TableSource::System(_), .. });
         let analysis = match execution.analysis.clone() {
             Some(node) => Some(node),
             None if !already_in_operator && !metadata_scan && crate::trace::operator_evidence_enabled(&context) => {
@@ -104,8 +104,8 @@ async fn build_batches_at(
             };
             Ok(Some((batches, false)))
         }
-        Op::Scan { scan, source: TableSource::Virtual(id), .. } => {
-            let batches = open_virtual_relation(scan, id, &runtime, execution).await?;
+        Op::Scan { scan, source: TableSource::System(id), .. } => {
+            let batches = open_system_relation(scan, id, &runtime, execution).await?;
             Ok(Some((batches, false)))
         }
         Op::ColumnTable { expr, .. } => {
@@ -693,13 +693,13 @@ fn batch_shape_at(runtime: &Arc<EmittedRelation>) -> Result<Option<bool>> {
     })
 }
 
-async fn open_virtual_relation(scan: &rtdb_plan::Scan, id: rtdb_plan::VirtualRelationId, runtime: &Arc<EmittedRelation>, execution: Execution) -> Result<rtdb_columnar::BoxBatchCursor> {
+async fn open_system_relation(scan: &rtdb_plan::Scan, id: rtdb_plan::SystemRelationId, runtime: &Arc<EmittedRelation>, execution: Execution) -> Result<rtdb_columnar::BoxBatchCursor> {
     let execution = execution.in_operator();
     execution.context.check_cancelled()?;
     let reservation = state_reservation(runtime, &execution)?;
     let analysis = execution.analysis.clone();
     let context = Arc::clone(&execution.context);
-    let input = crate::catalog_relation::open_virtual_scan(scan, id, &context).await?;
+    let input = crate::catalog_relation::open_system_scan(scan, id, &context).await?;
     let batches: rtdb_columnar::BoxBatchCursor = match scan.predicates.iter().cloned().reduce(|left, right| Expr::binary(rtdb_plan::BinaryOp::And, left, right)) {
         Some(predicate) => Box::new(rtdb_query_operators::expressions::BatchFilter::new(input, runtime.schema().clone(), predicate, execution.expressions())?),
         None => input,

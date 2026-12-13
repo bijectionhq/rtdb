@@ -10,7 +10,7 @@ use rtdb_fold_persisted::PartitionState;
 use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_session::PreparedSql;
 use rtdb_auth::{AuthUser, AuthUsers};
-use rtdb_plan::{Scan, VirtualRelation, VirtualRelationId};
+use rtdb_plan::{Scan, SystemRelation, SystemRelationId};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};
 use rtdb_unit_store::cache::BufferPool;
@@ -29,8 +29,8 @@ fn context(with_runtime: bool, document: Option<StructFields<Value>>) -> Arc<Que
     let mut catalog = CatalogSnapshot::new("rtdb", BTreeMap::from([("rtdb".into(), database)])).unwrap();
     if with_runtime {
         let runtime = Arc::new(Runtime(Arc::clone(&memory)));
-        catalog = catalog.with_virtual_providers(rtdb_query::VirtualProviders {
-            auth: Some(Arc::clone(&runtime) as Arc<dyn VirtualRelation>),
+        catalog = catalog.with_system_providers(rtdb_query::SystemProviders {
+            auth: Some(Arc::clone(&runtime) as Arc<dyn SystemRelation>),
             metrics: Some(runtime),
         });
     }
@@ -47,16 +47,16 @@ impl CatalogMetrics for Runtime {
     }
 }
 #[async_trait]
-impl VirtualRelation for Runtime {
+impl SystemRelation for Runtime {
     async fn open(
         &self,
-        id: VirtualRelationId,
+        id: SystemRelationId,
         scan: &Scan,
         memory: &Arc<MemoryBudget>,
         batch_rows: usize,
     ) -> Result<rtdb_columnar::BoxBatchCursor> {
         let memberships = match id {
-            VirtualRelationId::PgRoles | VirtualRelationId::PgAuthMembers => Some(CatalogRows::new(vec![
+            SystemRelationId::PgRoles | SystemRelationId::PgAuthMembers => Some(CatalogRows::new(vec![
                 ("alice".into(), "reader".into()),
                 ("rtdb".into(), "alice".into()),
                 ("member\u{ff21}".into(), "role\u{ff21}".into()),

@@ -34,7 +34,7 @@ In `SUBSTRING` without commas between operands, an unsigned decimal integer, `?`
 The parser reads the complete source expression before checking for that operand.
 The same starters can begin the length without `FOR` after the complete start expression.
 
-The string scalar tests also cover virtual temporal columns whose runtime type is Null, preserving STR, FORMAT, and string-to-array null policies.
+The string scalar tests also cover system table temporal columns whose runtime type is Null, preserving STR, FORMAT, and string-to-array null policies.
 REGEXP_REPLACE retains literal pattern, replacement, optional start/occurrence and flags metadata separately from its source expression.
 The SQL binder validates the literal arguments before retaining their metadata in the recipe.
 Applicable UTF8 source types reject unsupported start/occurrence arguments during emitted-type admission; null-only sources leave metadata uninterpreted.
@@ -79,7 +79,7 @@ Mutation output excludes scope-only period columns from documents.
 The stateless SQL dialect delegates sqlparser 0.63.0's generic syntax flags and parses period predicates using the original token locations.
 PERIOD and TSTZRANGE constructors, LOWER, UPPER, LOWER_INF, UPPER_INF, period intersection, variadic OVERLAPS, and infix period predicates use the existing passive expression and projection operators.
 An open upper endpoint is stored as MAX, UPPER returns NULL for it, and LOWER preserves the MIN lower sentinel.
-Virtual tables advertise the ordinary temporal endpoint types but emit NULL vectors for their absent endpoints.
+System tables advertise the ordinary temporal endpoint types but emit NULL vectors for their absent endpoints.
 Their period projections construct the unbounded range; the execution retains separate advertised and runtime schemas.
 The SQL LEADS predicates retain the endpoint comparisons in `sql.clj`; quoted scalar period predicates are absent from the SQL function registry and fail binding.
 `tests/periods.rs` maps `test-valid-time-correlated-subquery`, `cte-exporting-valid-time-4054`, `test-lower-upper-period-fns-3660`, `test-derived-columns-with-periods`, the period-intersection assertions in `sql/temporal_test.clj`, and the DML period-reference golden plan.

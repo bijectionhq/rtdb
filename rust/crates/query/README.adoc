@@ -54,7 +54,8 @@ Operator opening consumes this artifact; deferred inputs and correlated cursors 
 The tree and any cursor retaining a subtree share the schema allocation reservation.
 `QueryCursor::from_rows` retains a charged `RuntimeSchema` for its fixed output fields.
 The recursive derivation reserves its transient schema work before construction and uses the execution's pinned `CatalogSnapshot`, after dependency validation.
-Exact virtual-table definitions supply NULL types for absent scan columns; ordinary tables retain their validated scan types, including `xt.txs` and persisted tables in the `xt` schema.
+Exact system table definitions supply NULL types for absent scan columns.
+Ordinary tables retain their validated scan types, including `xt.txs` and persisted tables in the `xt` schema.
 Projection, correlation, joins, grouping keys, sets, and windows propagate these runtime fields without inspecting observed row values.
 Each aggregate node owns passive `AggregateTypes` descriptors shared by its output schema and executor.
 The descriptor keeps the actual input type for vector dispatch and the emitted factory type for numeric output; array elements retain their emitted types with runtime nullability promotion.
@@ -65,7 +66,8 @@ Apply and Mark derive capture types from the runtime independent schema before e
 The dependent runtime schema and scalar evaluator consume that same type vector; a stale preparation annotation does not narrow a capture.
 
 The prepared/runtime distinction follows `scan-vec-types`, `with-absent-cols`, `ProjectionSpec.Identity`, and `expression/->expression-projection-spec` in the pinned implementation.
-Virtual temporal endpoints prepare as timestamp fields and produce NULL vectors; periods built from two absent endpoints produce the unbounded range.
+System table temporal endpoints prepare as timestamp fields and produce NULL vectors.
+Periods built from two absent endpoints produce the unbounded range.
 `rtdb-sql/tests/periods.rs` retains direct, correlated, nested, outer-join, and ordinary-table counterexamples as unexecuted source assertions.
 
 `PreparedQuery` contains an immutable relation, query settings and captured table dependencies.
@@ -166,7 +168,7 @@ The reference has no byte or short accumulator implementation, and this executor
 SUM admits every input vector leg before reading a page's selection mask, including on empty callbacks and when every row is excluded.
 Run-end input has no SUM or square-vector implementation in the reference factories.
 Nullable decimal SUM follows `DecimalVector.sumInto`, where a null cell contributes scale-zero zero; a separate null union leg leaves the accumulator unchanged.
-An actual `NullVector` input also leaves nullable decimal output null, including a decimal cast of an absent virtual temporal endpoint.
+An actual `NullVector` input also leaves nullable decimal output null, including a decimal cast of an absent temporal endpoint on a system table.
 `DecimalVector.increment` adds at the operands' preferred scale and stores the resulting coefficient under the output vector's existing metadata.
 SUM can exceed declared precision, while signed coefficient byte-width overflow fails.
 The width check follows https://github.com/apache/arrow-java/blob/v19.0.0/vector/src/main/java/org/apache/arrow/vector/util/DecimalUtility.java[Arrow Java 19 DecimalUtility].
@@ -214,7 +216,7 @@ PULL-many returns null for zero rows and a one-element list for a single empty d
 |`tests/operators.rs`: empty/global aggregates, excluded groups, ordered arrays, null arguments, variance, SUM width
 |`xtdb.operator.group-by-test/test-count-empty-null-behaviour`, `test-sum-empty-null-behaviour`, `test-array-agg-orders-each-group-by-its-sort-keys`, `test-aggregate-filter`; primitive aggregation source paths above
 
-|`tests/operators.rs`: filtered array/vec output nullability and unsupported reducing setters; `rtdb-sql/tests/periods.rs`: virtual NULL aggregate dispatch, nested lists, and correlation
+|Filtered array/vec output nullability and unsupported reducing setters in `tests/operators.rs`. Aggregate dispatch on NULL system table columns, nested lists, and correlation in `rtdb-sql/tests/periods.rs`.
 |`group_by.clj` factory emission, `ArrayAggAggregateSpec`, `reducing-agg-factory`; `NullVector.rowCopier`, `NullVector.sumInto`, `DecimalVector.sumInto`, and `expression.clj/set-value-code`
 
 |`tests/operators.rs`: unnest order and ordinality
@@ -298,7 +300,7 @@ The source regressions in `tests/scan.rs` retain a capped live view across block
 
 == System catalog source
 
-Virtual relations resolve through `VirtualCatalog` (`TableSource::Virtual`) and execute through `catalog_relation` and the `VirtualRelation` port.
+System relations resolve through `SystemCatalog` (`TableSource::System`) and execute through `catalog_relation` and the `SystemRelation` port.
 Their rows derive from the captured table registry, column types, database names, and shared PostgreSQL descriptors.
 The column ordinals in `information_schema.columns` and `pg_attribute` assign names beginning with an underscore first, then sort names within each group in UTF-16 code unit order.
 `pg_roles` emits login names before grant-only roles and orders names within each group the same way.
@@ -311,7 +313,7 @@ Its rows identify the table, object, owner, kind, declaration name, generation, 
 `file_size` is the published object's recorded size in bytes, or null when the record has no size.
 `CatalogRelationCursor` computes its allocation bound by borrowing live segments and counting trie catalog entries in place.
 `xt.live_tables` and `xt.live_columns` borrow the same segments to produce rows.
-Auth and metric virtual relations require their explicit `VirtualProviders` entry.
+Auth and metric system relations require their explicit `SystemProviders` entry.
 An absent provider reports an unavailable anomaly when that relation is scanned.
 `CatalogRows` retains each provider result's allocation lease while catalog conversion reserves its own rows.
 Primary role membership uses the runtime's current primary watermark independently of the outer query basis.

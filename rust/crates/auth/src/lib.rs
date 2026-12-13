@@ -728,7 +728,7 @@ fn decode_chain(raw: &[u8]) -> Result<Chain> {
         .map_err(|_| invalid_capability())
 }
 
-/// Configured user identity exposed to virtual catalog queries without credentials.
+/// Configured user identity exposed to system catalog queries without credentials.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AuthUser {
     pub name: String,

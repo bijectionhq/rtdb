@@ -125,7 +125,7 @@ impl RuntimeSchema {
 }
 
 fn runtime_scan_type(table: &rtdb_plan::TableBinding, field: &Field) -> L {
-    if table.source().is_virtual() && !table.columns.contains_key(&field.name) {
+    if table.source().is_system() && !table.columns.contains_key(&field.name) {
         L::Null
     } else {
         rtdb_columnar::execution_type(&field.data_type)

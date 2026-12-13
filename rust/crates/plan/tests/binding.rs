@@ -228,11 +228,11 @@ fn log_requires_two_arguments_matching_xtdb() {
 
 #[test]
 fn table_bindings_resolve_sources_by_qualified_name_on_construction_and_decode() {
-    use rtdb_plan::{TableSource, VirtualRelationId};
+    use rtdb_plan::{TableSource, SystemRelationId};
 
     for (schema, table, source) in [
         ("public", "pg_type", TableSource::Stored),
-        ("pg_catalog", "pg_type", TableSource::Virtual(VirtualRelationId::PgType)),
+        ("pg_catalog", "pg_type", TableSource::System(SystemRelationId::PgType)),
         ("xt", "txs", TableSource::Stored),
     ] {
         let binding = TableBinding::new(QualifiedTable {

@@ -170,7 +170,7 @@ async fn temporal_test_period_projections_and_upper_infinity() {
 }
 
 #[tokio::test]
-async fn virtual_endpoints_keep_advertised_types_and_runtime_null_vectors() {
+async fn system_table_endpoints_keep_advertised_types_and_runtime_null_vectors() {
     let context = context();
     let Statement::Query(relation) = prepare("SELECT _iid,_valid_from,_valid_to,_system_from,_system_to,_valid_time,_system_time FROM information_schema.tables WHERE table_schema='public' AND table_name='foo'", &context.catalog, &PrepareOptions::default()).unwrap().statement else { panic!("Expected query") };
     let mut cursor = PreparedQuery::new(relation).unwrap().execute(Arc::clone(&context), vec![]).await.unwrap();
@@ -191,7 +191,7 @@ async fn virtual_endpoints_keep_advertised_types_and_runtime_null_vectors() {
 }
 
 #[tokio::test]
-async fn virtual_runtime_types_propagate_through_correlated_nested_and_outer_projections() {
+async fn system_table_runtime_types_propagate_through_correlated_nested_and_outer_projections() {
     assert_eq!(query("SELECT s._valid_from AS direct,(SELECT s._valid_from) AS correlated,ARRAY[s._valid_from] AS nested FROM pg_catalog.pg_namespace s LIMIT 1").await.unwrap().1,
         [vec![V::Null, V::Null, V::list(vec![V::Null])]]);
     assert_eq!(query("SELECT s._valid_time,s._valid_from FROM foo LEFT JOIN pg_catalog.pg_namespace s ON FALSE").await.unwrap().1, [vec![V::Null, V::Null]]);
@@ -200,13 +200,13 @@ async fn virtual_runtime_types_propagate_through_correlated_nested_and_outer_pro
 }
 
 #[tokio::test]
-async fn virtual_runtime_type_narrowing_preserves_negative_round_scale() {
+async fn system_table_runtime_type_narrowing_preserves_negative_round_scale() {
     let value = V::Decimal(rtdb_value::decimal_text::DecimalValue::new(12i128.to_be_bytes().to_vec(), 19, -1, 128).unwrap());
     assert_eq!(query("SELECT ROUND(COALESCE(CAST(_valid_from AS BIGINT),123),-1) FROM pg_catalog.pg_namespace LIMIT 1").await.unwrap().1, [vec![value]]);
 }
 
 #[tokio::test]
-async fn virtual_null_vectors_preserve_aggregate_factories_and_promote_array_elements() {
+async fn system_table_null_vectors_preserve_aggregate_factories_and_promote_array_elements() {
     let context = context();
     let sql = "SELECT ARRAY_AGG(_valid_from),ARRAY_AGG(ARRAY[_valid_from]) AS test_output_2,SUM(CAST(_valid_from AS DECIMAL)),AVG(CAST(_valid_from AS DECIMAL)),MIN(_valid_from),MAX(_valid_from) FROM (SELECT _valid_from FROM pg_catalog.pg_namespace LIMIT 1) s";
     let Statement::Query(relation) = prepare(sql, &context.catalog, &PrepareOptions::default()).unwrap().statement else { panic!("Expected query") };

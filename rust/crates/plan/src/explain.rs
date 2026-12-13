@@ -453,7 +453,7 @@ fn scan_names<'work>(scan: &Scan, work: &'work ExplainWork) -> Result<WorkValue<
 
 fn access_path(source: TableSource, path: ScanPath) -> &'static str {
     match source {
-        TableSource::Virtual(_) => "system",
+        TableSource::System(_) => "system",
         TableSource::Stored => path.name(),
     }
 }

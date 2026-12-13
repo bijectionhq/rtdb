@@ -1,7 +1,7 @@
-//! Capture-sourced virtual-relation providers for RTDB:
+//! Capture-sourced system-relation providers for RTDB:
 //! - the catalog family (tables, columns, types, indexes, live tables/columns),
 //! - the storage-inventory family (`xt.trie_stats`, `xt.live_trie_artefacts`), and
-//! - dispatch to external virtual-relation ports (auth users/roles, metrics).
+//! - dispatch to external system-relation ports (auth users/roles, metrics).
 
 use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 use std::sync::Arc;
@@ -27,8 +27,8 @@ use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_lang::pg_catalog::{name_oid, table_oid};
 use rtdb_pg_codec::PgType;
 use rtdb_plan::{
-    Scan, TableBinding, VirtualCatalog,
-    VirtualRelation, VirtualRelationFamily, VirtualRelationId, virtual_instant_type,
+    Scan, TableBinding, SystemCatalog,
+    SystemRelation, SystemRelationFamily, SystemRelationId, system_instant_type,
 };
 use rtdb_value::{
     error::{Anomaly, Result},
@@ -38,10 +38,10 @@ use rtdb_value::{
 
 use crate::{context::QueryContext, invalid};
 
-/// Non-capture virtual-relation providers wired at host assembly.
+/// Non-capture system-relation providers wired at host assembly.
 #[derive(Clone, Default)]
-pub struct VirtualProviders {
-    pub auth: Option<Arc<dyn VirtualRelation>>,
+pub struct SystemProviders {
+    pub auth: Option<Arc<dyn SystemRelation>>,
     pub metrics: Option<Arc<dyn CatalogMetrics>>,
 }
 
@@ -311,7 +311,7 @@ pub fn type_scratch_bound(ty: &LogicalType) -> Result<usize> {
     checked(512, scale(ty.retained_bytes()?, 32)?)
 }
 pub fn runtime_scan_type(table: &TableBinding, field: &rtdb_plan::Field) -> LogicalType {
-    if table.source().is_virtual() && !table.columns.contains_key(&field.name) {
+    if table.source().is_system() && !table.columns.contains_key(&field.name) {
         LogicalType::Null
     } else {
         rtdb_columnar::execution_type(&field.data_type)
@@ -321,22 +321,22 @@ pub fn catalog_name_order(left: &str, right: &str) -> std::cmp::Ordering {
     left.encode_utf16().cmp(right.encode_utf16())
 }
 
-pub(crate) async fn open_virtual_scan(
+pub(crate) async fn open_system_scan(
     scan: &Scan,
-    id: VirtualRelationId,
+    id: SystemRelationId,
     context: &Arc<QueryContext>,
 ) -> Result<BoxBatchCursor> {
     match id.family() {
-        VirtualRelationFamily::Catalog
-        | VirtualRelationFamily::StorageInventory
-        | VirtualRelationFamily::Metrics => {
+        SystemRelationFamily::Catalog
+        | SystemRelationFamily::StorageInventory
+        | SystemRelationFamily::Metrics => {
             Ok(Box::new(CatalogRelationCursor::new(scan.clone(), id, Arc::clone(context))))
         }
-        VirtualRelationFamily::Auth => {
-            let Some(provider) = context.catalog.virtual_providers.auth.as_ref() else {
-                return Ok(Box::new(UnavailableVirtualCursor::new(
+        SystemRelationFamily::Auth => {
+            let Some(provider) = context.catalog.system_providers.auth.as_ref() else {
+                return Ok(Box::new(UnavailableSystemCursor::new(
                     crate::errors::CATALOG_RUNTIME_UNAVAILABLE,
-                    "Auth virtual relation provider was not supplied",
+                    "Auth system relation provider was not supplied",
                 )));
             };
             provider.open(id, scan, &context.memory, context.options.batch_rows).await
@@ -344,19 +344,19 @@ pub(crate) async fn open_virtual_scan(
     }
 }
 
-struct UnavailableVirtualCursor {
+struct UnavailableSystemCursor {
     code: rtdb_value::error::Code,
     message: &'static str,
 }
 
-impl UnavailableVirtualCursor {
+impl UnavailableSystemCursor {
     fn new(code: rtdb_value::error::Code, message: &'static str) -> Self {
         Self { code, message }
     }
 }
 
 #[async_trait]
-impl BatchCursor for UnavailableVirtualCursor {
+impl BatchCursor for UnavailableSystemCursor {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
         Err(Anomaly::from_code(self.code.clone(), self.message))
     }
@@ -399,13 +399,13 @@ macro_rules! record {
 
 struct CatalogRelationCursor {
     scan: Option<Scan>,
-    id: VirtualRelationId,
+    id: SystemRelationId,
     context: Arc<QueryContext>,
     pages: Option<(BoxStream<'static, Result<ColumnBatch>>, Arc<MemoryReservation>)>,
 }
 
 impl CatalogRelationCursor {
-    fn new(scan: Scan, id: VirtualRelationId, context: Arc<QueryContext>) -> Self {
+    fn new(scan: Scan, id: SystemRelationId, context: Arc<QueryContext>) -> Self {
         Self { scan: Some(scan), id, context, pages: None }
     }
 }
@@ -436,14 +436,14 @@ impl BatchCursor for CatalogRelationCursor {
 
 fn catalog_pages(
     scan: Scan,
-    kind: VirtualRelationId,
+    kind: SystemRelationId,
     context: Arc<QueryContext>,
 ) -> impl futures::Stream<Item = Result<ColumnBatch>> + Send {
     async_stream::try_stream! {
         let database = &scan.table.name.database;
         let metrics = match kind {
-            VirtualRelationId::MetricsTimers | VirtualRelationId::MetricsGauges | VirtualRelationId::MetricsCounters => {
-                let provider = context.catalog.virtual_providers.metrics.as_ref().ok_or_else(|| {
+            SystemRelationId::MetricsTimers | SystemRelationId::MetricsGauges | SystemRelationId::MetricsCounters => {
+                let provider = context.catalog.system_providers.metrics.as_ref().ok_or_else(|| {
                     Anomaly::from_code(crate::errors::CATALOG_RUNTIME_UNAVAILABLE, "Metrics provider was not supplied")
                 })?;
                 Some(provider.sample().await?)
@@ -453,16 +453,16 @@ fn catalog_pages(
         context.check_cancelled()?;
 
         let names = match kind {
-            VirtualRelationId::Tables
-            | VirtualRelationId::Columns
-            | VirtualRelationId::PgTables
-            | VirtualRelationId::PgClass
-            | VirtualRelationId::PgAttribute
-            | VirtualRelationId::PgStatUserTables
-            | VirtualRelationId::LiveTables
-            | VirtualRelationId::LiveColumns
-            | VirtualRelationId::TrieStats
-            | VirtualRelationId::LiveTrieArtefacts => {
+            SystemRelationId::Tables
+            | SystemRelationId::Columns
+            | SystemRelationId::PgTables
+            | SystemRelationId::PgClass
+            | SystemRelationId::PgAttribute
+            | SystemRelationId::PgStatUserTables
+            | SystemRelationId::LiveTables
+            | SystemRelationId::LiveColumns
+            | SystemRelationId::TrieStats
+            | SystemRelationId::LiveTrieArtefacts => {
                 let names = context.catalog.table_names_reserved(database, &context.memory)?;
                 for (index, table) in names.rows().iter().enumerate() {
                     context.check_cancelled_at(index)?;
@@ -473,31 +473,31 @@ fn catalog_pages(
             _ => None,
         };
         let names = names.as_ref().map_or(&[][..], CatalogRows::rows);
-        let virtual_catalog = VirtualCatalog::rtdb();
-        let tables = || names.iter().filter(|name| visible_table(&virtual_catalog, name));
-        let physical_tables = || names.iter().filter(|name| virtual_catalog.lookup(name).is_none());
+        let system_catalog = SystemCatalog::rtdb();
+        let tables = || names.iter().filter(|name| visible_table(&system_catalog, name));
+        let physical_tables = || names.iter().filter(|name| system_catalog.lookup(name).is_none());
         let projected = |name: &str| scan.columns.iter().any(|column| column.name == name);
         let mut output = CatalogPages { context: &context, scan: &scan, page: None };
 
         match kind {
-            VirtualRelationId::Tables => for table in tables() {
+            SystemRelationId::Tables => for table in tables() {
                 if let Some(page) = record!(output, [
                     ("table_catalog", Cell::Str(database)),
                     ("table_schema", Cell::Str(&table.schema)),
                     ("table_name", Cell::Str(&table.table)),
-                    ("table_type", Cell::Str(if virtual_catalog.lookup(table).is_some() { "VIEW" } else { "BASE TABLE" })),
+                    ("table_type", Cell::Str(if system_catalog.lookup(table).is_some() { "VIEW" } else { "BASE TABLE" })),
                 ])? { yield page; }
             },
-            VirtualRelationId::Schemata => for schema in namespaces(&virtual_catalog) {
+            SystemRelationId::Schemata => for schema in namespaces(&system_catalog) {
                 if let Some(page) = record!(output, [
                     ("catalog_name", Cell::Str(database)),
                     ("schema_name", Cell::Str(schema)),
                     ("schema_owner", Cell::Str("rtdb")),
                 ])? { yield page; }
             },
-            VirtualRelationId::Columns | VirtualRelationId::PgAttribute => {
+            SystemRelationId::Columns | SystemRelationId::PgAttribute => {
                 let bindings = column_bindings(&context, database, tables())?;
-                let information_schema = kind == VirtualRelationId::Columns;
+                let information_schema = kind == SystemRelationId::Columns;
                 let pg_projected = if information_schema {
                     ["data_type", "udt_name", "numeric_precision", "numeric_precision_radix", "numeric_scale"].into_iter().any(projected)
                 } else {
@@ -575,7 +575,7 @@ fn catalog_pages(
                     }
                 }
             }
-            VirtualRelationId::PgTables => for table in tables() {
+            SystemRelationId::PgTables => for table in tables() {
                 if let Some(page) = record!(output, [
                     ("schemaname", Cell::Str(&table.schema)),
                     ("tablename", Cell::Str(&table.table)),
@@ -583,7 +583,7 @@ fn catalog_pages(
                     ("tablespace", Cell::Null),
                 ])? { yield page; }
             },
-            VirtualRelationId::PgClass => for table in tables() {
+            SystemRelationId::PgClass => for table in tables() {
                 if let Some(page) = record!(output, [
                     ("oid", Cell::I32(table_oid(context.catalog.catalog_table_oid(database, table)?, table))),
                     ("relname", Cell::Str(&table.table)),
@@ -605,7 +605,7 @@ fn catalog_pages(
                     ("reltoastrelid", Cell::I32(0)),
                 ])? { yield page; }
             },
-            VirtualRelationId::PgType => for ty in PgType::ALL {
+            SystemRelationId::PgType => for ty in PgType::ALL {
                 let descriptor = ty.descriptor();
                 if let Some(page) = record!(output, [
                     ("oid", Cell::I32(descriptor.oid)),
@@ -626,7 +626,7 @@ fn catalog_pages(
                     ("typoutput", Cell::Str(descriptor.output.unwrap_or(""))),
                 ])? { yield page; }
             },
-            VirtualRelationId::PgNamespace => for namespace in namespaces(&virtual_catalog) {
+            SystemRelationId::PgNamespace => for namespace in namespaces(&system_catalog) {
                 if let Some(page) = record!(output, [
                     ("oid", Cell::I32(name_oid(namespace))),
                     ("nspname", Cell::Str(namespace)),
@@ -634,14 +634,14 @@ fn catalog_pages(
                     ("nspacl", Cell::Null),
                 ])? { yield page; }
             },
-            VirtualRelationId::PgProc => for &name in rtdb_lang::pg_catalog::PROCEDURES {
+            SystemRelationId::PgProc => for &name in rtdb_lang::pg_catalog::PROCEDURES {
                 if let Some(page) = record!(output, [
                     ("oid", Cell::I32(name_oid(name))),
                     ("proname", Cell::Str(name)),
                     ("pronamespace", Cell::I32(name_oid("pg_catalog"))),
                 ])? { yield page; }
             },
-            VirtualRelationId::PgDatabase => for database in context.catalog.database_names() {
+            SystemRelationId::PgDatabase => for database in context.catalog.database_names() {
                 if let Some(page) = record!(output, [
                     ("oid", Cell::I32(name_oid(database))),
                     ("datname", Cell::Str(database)),
@@ -650,7 +650,7 @@ fn catalog_pages(
                     ("datcollate", Cell::Str("C")),
                 ])? { yield page; }
             },
-            VirtualRelationId::PgStatUserTables => for table in tables() {
+            SystemRelationId::PgStatUserTables => for table in tables() {
                 if let Some(page) = record!(output, [
                     ("relid", Cell::I32(table_oid(context.catalog.catalog_table_oid(database, table)?, table))),
                     ("schemaname", Cell::Str(&table.schema)),
@@ -658,12 +658,12 @@ fn catalog_pages(
                     ("n_live_tup", Cell::I64(0)),
                 ])? { yield page; }
             },
-            VirtualRelationId::PgSettings => {
+            SystemRelationId::PgSettings => {
                 if let Some(page) = record!(output, [("name", Cell::Str("max_index_keys")), ("setting", Cell::Str("32"))])? {
                     yield page;
                 }
             }
-            VirtualRelationId::PgRange => {
+            SystemRelationId::PgRange => {
                 if let Some(page) = record!(output, [
                     ("rngtypid", Cell::I32(3910)),
                     ("rngsubtype", Cell::I32(1184)),
@@ -674,7 +674,7 @@ fn catalog_pages(
                     ("rngsubdiff", Cell::Str("tstzrange_subdiff")),
                 ])? { yield page; }
             }
-            VirtualRelationId::PgAm => for (oid, name, handler, ty) in [
+            SystemRelationId::PgAm => for (oid, name, handler, ty) in [
                 (2, "heap", "heap_tableam_handler", "t"),
                 (403, "btree", "bthandler", "i"),
                 (405, "hash", "hashhandler", "i"),
@@ -686,14 +686,14 @@ fn catalog_pages(
                     ("amtype", Cell::Str(ty)),
                 ])? { yield page; }
             },
-            VirtualRelationId::MetricsTimers | VirtualRelationId::MetricsGauges | VirtualRelationId::MetricsCounters => {
+            SystemRelationId::MetricsTimers | SystemRelationId::MetricsGauges | SystemRelationId::MetricsCounters => {
                 let metrics = metrics.as_ref().ok_or_else(|| invalid(crate::errors::CATALOG_RUNTIME, "Telemetry snapshot is absent"))?;
                 for (index, metric) in metrics.rows().iter().enumerate() {
                     context.check_cancelled_at(index)?;
                     if let Some(page) = metric_record(&mut output, kind, metric)? { yield page; }
                 }
             }
-            VirtualRelationId::Indexes => {
+            SystemRelationId::Indexes => {
                 let mut declarations = BTreeMap::new();
                 for declaration in context.catalog.database(database)?.index_declarations() {
                     let key = (declaration.table.clone(), declaration.name.clone());
@@ -719,7 +719,7 @@ fn catalog_pages(
                     ])? { yield page; }
                 }
             }
-            VirtualRelationId::LiveTrieArtefacts => {
+            SystemRelationId::LiveTrieArtefacts => {
                 let snapshots = context.catalog.database(database)?.snapshots();
                 let (files, _inventory) = artefact_inventory(&context, snapshots.clone(), physical_tables())?;
                 for ((table, object), (historical, owner, artefact)) in files {
@@ -748,7 +748,7 @@ fn catalog_pages(
                     ])? { yield page; }
                 }
             }
-            VirtualRelationId::LiveTables => {
+            SystemRelationId::LiveTables => {
                 let snapshot = context.catalog.database(database)?;
                 let groups: Vec<Vec<&Snapshot>> = if snapshot.is_shared() {
                     vec![snapshot.listed_partitions()]
@@ -774,7 +774,7 @@ fn catalog_pages(
                     }
                 }
             }
-            VirtualRelationId::LiveColumns => {
+            SystemRelationId::LiveColumns => {
                 let snapshots = context.catalog.database(database)?.listed_partitions();
                 if projected("col_type") {
                     for snapshot in snapshots.iter().copied() {
@@ -805,7 +805,7 @@ fn catalog_pages(
                     }
                 }
             }
-            VirtualRelationId::TrieStats => {
+            SystemRelationId::TrieStats => {
                 let snapshots = context.catalog.database(database)?.snapshots();
                 if projected("level") {
                     for snapshot in snapshots.clone() {
@@ -831,25 +831,25 @@ fn catalog_pages(
                     }
                 }
             }
-            VirtualRelationId::TableConstraints
-            | VirtualRelationId::KeyColumnUsage
-            | VirtualRelationId::ConstraintColumnUsage
-            | VirtualRelationId::PgDescription
-            | VirtualRelationId::PgViews
-            | VirtualRelationId::PgMatviews
-            | VirtualRelationId::PgDepend
-            | VirtualRelationId::PgEnum
-            | VirtualRelationId::PgConstraint
-            | VirtualRelationId::PgExtension
-            | VirtualRelationId::PgAttrdef
-            | VirtualRelationId::PgSequence
-            | VirtualRelationId::PgCollation
-            | VirtualRelationId::PgOpclass
-            | VirtualRelationId::PgIndex => {}
-            VirtualRelationId::PgUser
-            | VirtualRelationId::PgRoles
-            | VirtualRelationId::PgAuthMembers => {
-                Err(Anomaly::from_code(crate::errors::CATALOG_TABLE, "Virtual relation dispatched to wrong provider"))?;
+            SystemRelationId::TableConstraints
+            | SystemRelationId::KeyColumnUsage
+            | SystemRelationId::ConstraintColumnUsage
+            | SystemRelationId::PgDescription
+            | SystemRelationId::PgViews
+            | SystemRelationId::PgMatviews
+            | SystemRelationId::PgDepend
+            | SystemRelationId::PgEnum
+            | SystemRelationId::PgConstraint
+            | SystemRelationId::PgExtension
+            | SystemRelationId::PgAttrdef
+            | SystemRelationId::PgSequence
+            | SystemRelationId::PgCollation
+            | SystemRelationId::PgOpclass
+            | SystemRelationId::PgIndex => {}
+            SystemRelationId::PgUser
+            | SystemRelationId::PgRoles
+            | SystemRelationId::PgAuthMembers => {
+                Err(Anomaly::from_code(crate::errors::CATALOG_TABLE, "System relation dispatched to wrong provider"))?;
                 unreachable!()
             }
         }
@@ -858,14 +858,14 @@ fn catalog_pages(
     }
 }
 
-fn namespaces(virtual_catalog: &VirtualCatalog) -> BTreeSet<&'static str> {
-    let mut schemas = virtual_catalog.schemas();
+fn namespaces(system_catalog: &SystemCatalog) -> BTreeSet<&'static str> {
+    let mut schemas = system_catalog.schemas();
     schemas.insert("public");
     schemas
 }
 
-fn visible_table(virtual_catalog: &VirtualCatalog, table: &TableRef) -> bool {
-    virtual_catalog.lookup(table).is_none_or(|spec| spec.schema != "xt")
+fn visible_table(system_catalog: &SystemCatalog, table: &TableRef) -> bool {
+    system_catalog.lookup(table).is_none_or(|spec| spec.schema != "xt")
 }
 
 fn column_bindings<'a>(
@@ -937,10 +937,10 @@ fn column_order<'a>(
 
 fn temporal_defaults() -> [(&'static str, LogicalType); 4] {
     [
-        ("_system_from", virtual_instant_type()),
-        ("_system_to", virtual_instant_type().maybe()),
-        ("_valid_from", virtual_instant_type()),
-        ("_valid_to", virtual_instant_type().maybe()),
+        ("_system_from", system_instant_type()),
+        ("_system_to", system_instant_type().maybe()),
+        ("_valid_from", system_instant_type()),
+        ("_valid_to", system_instant_type().maybe()),
     ]
 }
 
@@ -1100,14 +1100,14 @@ fn trie_record(output: &mut CatalogPages<'_>, table: &TableRef, trie: &CatalogTr
 
 fn metric_record(
     output: &mut CatalogPages<'_>,
-    table: VirtualRelationId,
+    table: SystemRelationId,
     metric: &CatalogMetric,
 ) -> Result<Option<ColumnBatch>> {
     let name = metric.name();
     let tags = metric.tags();
     match (table, metric) {
         (
-            VirtualRelationId::MetricsTimers,
+            SystemRelationId::MetricsTimers,
             CatalogMetric::Timer { count, mean_ns, max_ns, p75_ns, p95_ns, p99_ns, p999_ns, .. },
         ) => {
             let duration = |value: &Option<i64>| value.map_or(Cell::Null, Cell::Duration);
@@ -1123,10 +1123,10 @@ fn metric_record(
                 ("p999_time", duration(p999_ns)),
             ])
         }
-        (VirtualRelationId::MetricsGauges, CatalogMetric::Gauge { value, .. }) => {
+        (SystemRelationId::MetricsGauges, CatalogMetric::Gauge { value, .. }) => {
             record!(output, [("name", Cell::Str(name)), ("tags", Cell::Tags(tags)), ("value", Cell::F64(*value))])
         }
-        (VirtualRelationId::MetricsCounters, CatalogMetric::Counter { count, .. }) => {
+        (SystemRelationId::MetricsCounters, CatalogMetric::Counter { count, .. }) => {
             record!(output, [("name", Cell::Str(name)), ("tags", Cell::Tags(tags)), ("count", Cell::F64(*count))])
         }
         _ => Ok(None),
@@ -1150,8 +1150,8 @@ mod tests {
         QueryContext::new(catalog, MemoryBudget::new(memory), rtdb_value::timestamp::Timestamp(0), "UTC", options, &CancellationToken::new()).unwrap()
     }
 
-    fn system_scan(schema: &str, table: &str, projection: &[&str]) -> (Scan, VirtualRelationId) {
-        let spec = VirtualCatalog::rtdb().lookup(&TableRef::new(schema, table)).unwrap();
+    fn system_scan(schema: &str, table: &str, projection: &[&str]) -> (Scan, SystemRelationId) {
+        let spec = SystemCatalog::rtdb().lookup(&TableRef::new(schema, table)).unwrap();
         let binding = spec.binding("rtdb");
         let mut binder = rtdb_plan::Binder::default();
         let columns = projection.iter().map(|&name| binder.field(name, None, binding.columns[name].clone()).unwrap()).collect();

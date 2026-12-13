@@ -163,7 +163,7 @@ impl Node {
     /// Reads `database` at `basis` through the Multi head its driver serves: the capture `basis` carries, or one this read
     /// opens at the selector derived from `basis` and `linearizable`.
     #[allow(clippy::too_many_arguments)]
-    async fn query_admission_in_placement(&self, database: &str, basis: &QueryBasis<QueryCapture<Database>>, principal: &Principal, placement: Option<&Weak<Database>>, linearizable: bool, include_virtual_providers: bool, application_name: Option<&str>, cancellation: &CancellationToken) -> Result<QueryAdmission> {
+    async fn query_admission_in_placement(&self, database: &str, basis: &QueryBasis<QueryCapture<Database>>, principal: &Principal, placement: Option<&Weak<Database>>, linearizable: bool, include_system_providers: bool, application_name: Option<&str>, cancellation: &CancellationToken) -> Result<QueryAdmission> {
         let admitted = self.admit_attached(database, Right::Read, principal, cancellation).await?;
         let held = self.admitted_database(admitted, database, placement)?;
         let build = |snapshot: DatabaseSnapshot, guard| {
@@ -172,10 +172,10 @@ impl Node {
             let settings = basis.read_settings(Some(guard));
             if basis.capture.as_ref().and_then(QueryCapture::claim_reads).is_some() {
                 let settings = settings.for_decision(scope.for_decision());
-                self.build_query_admission(database, &held, snapshot, settings, include_virtual_providers, application_name, cancellation)
+                self.build_query_admission(database, &held, snapshot, settings, include_system_providers, application_name, cancellation)
             } else {
                 let settings = ReadSettings { reader_scope: scope, ..settings };
-                self.build_query_admission(database, &held, snapshot, settings, include_virtual_providers, application_name, cancellation)
+                self.build_query_admission(database, &held, snapshot, settings, include_system_providers, application_name, cancellation)
             }
         };
         let delivery = |attachment, inflight| {

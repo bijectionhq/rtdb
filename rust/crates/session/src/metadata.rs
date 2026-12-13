@@ -110,7 +110,7 @@ impl<'a> DriverMetadata<'a> {
                 }
                 let table_type = match table.source() {
                     TableSource::Stored => "TABLE",
-                    TableSource::Virtual(_) => "SYSTEM TABLE",
+                    TableSource::System(_) => "SYSTEM TABLE",
                 };
                 out.push(TableMetadata {
                     catalog: db.to_owned(),
