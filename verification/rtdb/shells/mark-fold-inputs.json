@@ -21,8 +21,7 @@
         "rust/crates/tx/src/transact/state.rs"
       ],
       "require": {
-        "a placed database folds its placed tables after every applied and every adopted record (R79 §3.1)": "let\\s+head\\s+=\\s+HeadState::new\\(self\\.head\\.snapshot\\(\\)\\.with_applied\\(\\&write\\)\\?,\\s+Arc::clone\\(self\\.head\\.catalog\\(\\)\\),\\s+meta\\);\\s*self\\.head\\s+=\\s+fold_placed_tables\\(head,\\s+position\\);[\\s\\S]*?let\\s+head\\s+=\\s+HeadState::new\\(self\\.head\\.snapshot\\(\\)\\.with_applied\\(\\&write\\)\\?,\\s+Arc::clone\\(self\\.head\\.catalog\\(\\)\\),\\s+meta\\);\\s*self\\.head\\s+=\\s+fold_placed_tables\\(head,\\s+cut\\.basis\\.position\\(\\)\\);",
-        "a database never placed folds no placed tables (R79 CR8)": "fn\\s+fold_placed_tables\\(head:\\s+HeadState,\\s+version:\\s+u64\\)\\s+\\->\\s+HeadState\\s+\\{\\s*if\\s+head\\.meta\\.placed_decide\\(\\)\\.first_place\\(\\)\\.is_none\\(\\)\\s+\\{\\s*return\\s+head;"
+        "a placed database folds its placed tables after every applied and every adopted record (R79 §3.1)": "let\\s+head\\s+=\\s+HeadState::new\\(self\\.head\\.snapshot\\(\\)\\.with_applied\\(\\&write\\)\\?,\\s+Arc::clone\\(self\\.head\\.catalog\\(\\)\\),\\s+meta\\);\\s*self\\.head\\s+=\\s+head\\.meta\\.head_codec\\(\\)\\.fold_owner_tables\\(head, Version\\(position\\)\\);[\\s\\S]*?let\\s+head\\s+=\\s+HeadState::new\\(self\\.head\\.snapshot\\(\\)\\.with_applied\\(\\&write\\)\\?,\\s+Arc::clone\\(self\\.head\\.catalog\\(\\)\\),\\s+meta\\);\\s*self\\.head\\s+=\\s+head\\.meta\\.head_codec\\(\\)\\.fold_owner_tables\\(head, cut\\.basis\\.version\\(\\)\\);"
       }
     },
     {
@@ -71,6 +70,22 @@
       ],
       "require": {
         "the first Place's trail leaf commits to the tables placed before it (R79 §3.1)": "let\\s+seeded\\s+=\\s+if\\s+head\\.meta\\.shard_placement\\(\\)\\.mark_fold_state\\(\\)\\.placed_from\\(\\)\\s+==\\s+0\\s+\\{\\s*let\\s+placement\\s+=\\s+head\\.meta\\.shard_placement\\(\\)\\.with_placed_tables\\(head\\.placed_table_oids\\(\\),\\s+version\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/head_extension.rs"
+      ],
+      "require": {
+        "the aligned codec leaves applied tables unchanged (R79 CR8)": "fn fold_owner_tables\\(&self, head: crate::head::HeadState, _at: Version\\) -> crate::head::HeadState \\{ head \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/head_extension.rs"
+      ],
+      "require": {
+        "a database never placed folds no placed tables (R79 CR8)": "fn fold_owner_tables\\(&self, head: HeadState, at: Version\\) -> HeadState \\{\\s*let placement = head\\.meta\\.shard_placement\\(\\);\\s*let mark = placement\\.mark_fold_state\\(\\);\\s*if mark\\.placed_from\\(\\) == 0 \\{ return head; \\}"
       }
     }
   ]

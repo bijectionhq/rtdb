@@ -316,14 +316,6 @@ impl HeadArm for PlacementView {
         next.into_head_arm()
     }
 
-    fn fold_table_oids(&self, tables: BTreeSet<u32>, at: Version) -> Option<PlacedArm> {
-        let mark = self.0.mark_fold_state();
-        if mark.placed_from() == 0 || mark.placed_tables() == &tables {
-            return None;
-        }
-        Some(self.0.with_placed_tables(tables, at.0).into_head_arm())
-    }
-
     fn checkpoint_sections(&self, history_floor: u64) -> Result<Vec<Section>> { self.0.checkpoint_sections(history_floor) }
 
     fn same_encoding(&self, other: &dyn HeadArm) -> bool {

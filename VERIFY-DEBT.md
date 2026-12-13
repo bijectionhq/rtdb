@@ -6199,3 +6199,7 @@ Implementation only under owner items 31 and 33. The following commands and reca
 ## Head and record post-review installed head decisions
 
 - HR-2. Run `cargo test --locked -p rtdb-fold-persisted --lib head_decisions_and_generation_come_from_the_installed_codec`, `cargo test --locked -p rtdb-fold-persisted --lib a_checkpoint_keeps_routed_receipts_below_the_placements_epoch`, and the Total clearance and placed closure regressions.
+
+## Head and record post-review table fold
+
+- HR-3. Qualify R79 placed table changes on both ordinary and Adopted apply, the first-Place table seed, and never-placed checkpoint equality.

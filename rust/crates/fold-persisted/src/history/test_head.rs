@@ -135,8 +135,6 @@ impl HeadArm for TestRouting {
     fn discard_binding_premises(&self, _digests: &mut dyn Iterator<Item = [u8; 32]>) -> PlacedArm {
         PlacedArm::new(self.clone())
     }
-
-    fn fold_table_oids(&self, _tables: BTreeSet<u32>, _at: Version) -> Option<PlacedArm> { None }
 }
 
 pub struct TestRoutingCodec;

@@ -31,6 +31,9 @@ pub trait HeadExtension: Send + Sync {
 
     fn close_units(&self, head: DbHead, _digests: &[[u8; 32]], _at: Version) -> DbHead { head }
 
+    fn fold_owner_tables(&self, head: crate::head::HeadState, _at: Version) -> crate::head::HeadState { head }
+
+
     fn restored(&self, head: DbHead, _restore: HeadRestore) -> DbHead { head }
     /// Closing copies held at the captured Stage predecessor.
     fn stage_closures(&self, _head: &DbHead) -> Vec<u64> { Vec::new() }

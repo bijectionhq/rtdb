@@ -3,10 +3,9 @@
 use std::{any::Any, fmt::Debug, sync::Arc};
 
 use rtdb_history::Section;
-use std::collections::BTreeSet;
 
 use rtdb_typed::erase::binding::{BindingPoint, BoundUnit};
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::Place, unit_digest::UnitAnchorKey};
+use rtdb_value::{error::{Anomaly, Result}, id::Place, unit_digest::UnitAnchorKey};
 
 use super::AnchorChange;
 
@@ -17,7 +16,6 @@ pub trait HeadArm: Any + Debug + Send + Sync {
     fn fold_marker(&self, unit: &[u8; 32], place: Place) -> PlacedArm;
     fn fold_binding_premise(&self, point: BindingPoint, unit: BoundUnit, carrier: Place) -> Result<PlacedArm>;
     fn discard_binding_premises(&self, digests: &mut dyn Iterator<Item = [u8; 32]>) -> PlacedArm;
-    fn fold_table_oids(&self, tables: BTreeSet<u32>, at: Version) -> Option<PlacedArm>;
 
     fn checkpoint_sections(&self, history_floor: u64) -> Result<Vec<Section>>;
     fn same_encoding(&self, other: &dyn HeadArm) -> bool;
@@ -59,10 +57,6 @@ impl PlacedArm {
         if let Some(arm) = self.0.as_deref() {
             *self = arm.discard_binding_premises(digests);
         }
-    }
-
-    pub(crate) fn fold_table_oids(&self, tables: BTreeSet<u32>, at: Version) -> Option<Self> {
-        self.0.as_deref()?.fold_table_oids(tables, at)
     }
 
     fn require_extension(&self) -> Result<&dyn HeadArm> {

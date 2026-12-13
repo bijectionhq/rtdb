@@ -1101,10 +1101,6 @@ impl Head<HostRegisters> {
         Ok(self.with_placed_arm(self.rest.1.fold_marker(unit, place)?))
     }
 
-    pub fn fold_table_oids(&self, tables: std::collections::BTreeSet<u32>, at: Version) -> Option<Self> {
-        self.rest.1.fold_table_oids(tables, at).map(|arm| self.with_placed_arm(arm))
-    }
-
     /// Folds a keeper witness whose lower bound on now is `lo`, carried by a frame the head folds at its cut: the bound
     /// never falls, and the pins it passes expire.
     pub fn witnessed(&self, lo: Timestamp) -> Self {

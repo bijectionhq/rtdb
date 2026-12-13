@@ -4,6 +4,7 @@ use crate::shard_placement::{HeadPlacement, PlacementSnapshot, PlacementTrailSna
 use rtdb_fold_persisted::{
     ErasureCatalogRoot, HeadExtension, HeadRestore,
     catalog::{AnchorTable, BoundedCatalog},
+    head::HeadState,
     history::{AnchorAttempts, DbHead, HeadDecisions, OwnerDatabases, PlacedArm},
 };
 use rtdb_format::log_record::shard::ShardId;
@@ -50,6 +51,16 @@ impl HeadExtension for PlacedHead {
 
     fn close_units(&self, head: DbHead, digests: &[[u8; 32]], at: Version) -> DbHead {
         head.with_shard_placement(head.shard_placement().close_units(digests, at.0))
+    }
+
+    fn fold_owner_tables(&self, head: HeadState, at: Version) -> HeadState {
+        let placement = head.meta.shard_placement();
+        let mark = placement.mark_fold_state();
+        if mark.placed_from() == 0 { return head; }
+        let tables = head.placed_table_oids();
+        if mark.placed_tables() == &tables { return head; }
+        let next = head.meta.with_shard_placement(placement.with_placed_tables(tables, at.0));
+        head.with_meta(std::sync::Arc::new(next))
     }
 
     fn restored(&self, head: DbHead, restore: HeadRestore) -> DbHead {

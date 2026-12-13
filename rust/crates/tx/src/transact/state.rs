@@ -727,7 +727,7 @@ impl TransactState {
         }
         let (taints, owed) = taints(&meta, tx, &tx.effects, &write, position)?;
         let head = HeadState::new(self.head.snapshot().with_applied(&write)?, Arc::clone(self.head.catalog()), meta);
-        self.head = fold_placed_tables(head, position);
+        self.head = head.meta.head_codec().fold_owner_tables(head, Version(position));
         self.taint(taints, owed)?;
         Ok(tx.receipt.clone())
     }
@@ -760,21 +760,10 @@ impl TransactState {
         }
         let (taints, owed) = taints(&meta, tx, &effects, &write, cut.basis.position())?;
         let head = HeadState::new(self.head.snapshot().with_applied(&write)?, Arc::clone(self.head.catalog()), meta);
-        self.head = fold_placed_tables(head, cut.basis.position());
+        self.head = head.meta.head_codec().fold_owner_tables(head, cut.basis.version());
         self.taint(taints, owed)?;
         Ok(Applied { receipt: Some(receipt), effects, staged: Some(write) })
     }
-}
-
-/// R79 §3.1: `head` with the placed tables its catalog holds after the record at `version` folded into the placement map's
-/// Mark fold, a trail leaf of its own where the set changed. Only a placed database folds them: one never placed keeps no
-/// fold and its bytes are today's (CR8), and the set a first `Place` finds is seeded by the runtime.
-fn fold_placed_tables(head: HeadState, version: u64) -> HeadState {
-    if head.meta.placed_decide().first_place().is_none() {
-        return head;
-    }
-    let Some(meta) = head.meta.fold_table_oids(head.placed_table_oids(), Version(version)) else { return head };
-    head.with_meta(Arc::new(meta))
 }
 
 impl TransactState {
