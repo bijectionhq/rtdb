@@ -1,4 +1,5 @@
 use rtdb_value::ordered::StructFields;
+use rtdb_lang::{FunctionCatalog, Resolved, ScalarId, Selected};
 use crate::{Binding, Clause, Expr, From, Query, RelationInput, SubqueryKind, Tail, TemporalFilter, error};
 use rtdb_plan::{AggregateExpr, AggregateFunction, ApplyKind, BinaryOp, Binder, Catalog, Expr as PExpr, Field, Identifier, JoinKind, NamedExpr, PreparedStatement, QualifiedTable, Relation, RelationNode, Scan, Schema, SetOperator, SortExpr, Statement, TableBinding, TemporalFilter as PTemporal, UnaryOp};
 use {rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType, ScalarType, TimeUnit}, value::Value}, rtdb_budget::memory::MemoryBudget};
@@ -103,6 +104,9 @@ struct Compiler<'a, 'b> {
     timezone: &'a str,
     symbols: Symbols,
 }
+
+#[derive(Clone, Copy)]
+enum ExpressionDemand { Value, Projection, NullOnly, Coalesce }
 
 struct Bound { relation: Arc<Relation>, variables: BTreeMap<String, Field> }
 
@@ -347,7 +351,7 @@ impl Compiler<'_, '_> {
         let mut predicates = Vec::new();
         for binding in bindings {
             let name = normal(&binding.name);
-            let expr = self.expr(&binding.expression, &mut bound, parameters)?;
+            let expr = self.expr_with_demand(&binding.expression, &mut bound, parameters, ExpressionDemand::Projection)?;
             if unify {
                 if let Some(existing) = old.get(&name) { predicates.push(PExpr::binary(BinaryOp::Eq, existing.expression(), expr)); continue; }
             }
@@ -455,10 +459,14 @@ impl Compiler<'_, '_> {
     }
 
     fn expr(&mut self, expr: &Expr, bound: &mut Bound, parameters: &Parameters) -> Result<PExpr> {
+        self.expr_with_demand(expr, bound, parameters, ExpressionDemand::Value)
+    }
+
+    fn expr_with_demand(&mut self, expr: &Expr, bound: &mut Bound, parameters: &Parameters, demand: ExpressionDemand) -> Result<PExpr> {
         Ok(match expr {
             Expr::Literal(value) => PExpr::Literal(value.clone()),
             Expr::Cast { expr, target } => {
-                let expr = self.expr(expr, bound, parameters)?;
+                let expr = self.expr_with_demand(expr, bound, parameters, ExpressionDemand::NullOnly)?;
                 target.validate_source(&expr.data_type())?;
                 PExpr::cast_target(expr, target.bind_timezone(self.timezone))
             }
@@ -495,8 +503,7 @@ impl Compiler<'_, '_> {
                     return Err(error(crate::errors::INVALID_EXPRESSION, "Ordered-set percentiles require SQL PERCENTILE_CONT or PERCENTILE_DISC with WITHIN GROUP"));
                 }
                 if aggregate_function(function).is_some() { return Err(error(crate::errors::INVALID_EXPRESSION, "Aggregate functions require an aggregate clause")); }
-                let args = arguments.iter().map(|value| self.expr(value, bound, parameters)).collect::<Result<Vec<_>>>()?;
-                rtdb_plan::bind_clock_timezone(scalar_call(function, args)?,Some(self.timezone))?
+                self.scalar_expression(function, arguments, bound, parameters, demand)?
             }
             Expr::Subquery { kind, query, arguments } => {
                 let (dependent, arguments) = self.subquery(query, arguments.as_deref(), bound, parameters)?;
@@ -516,6 +523,52 @@ impl Compiler<'_, '_> {
                 output.expression()
             }
         })
+    }
+
+    fn scalar_expression(&mut self, function: &str, arguments: &[Expr], bound: &mut Bound, parameters: &Parameters, demand: ExpressionDemand) -> Result<PExpr> {
+        use ExpressionDemand as D;
+        let name = normal(function);
+        let catalog = FunctionCatalog::shared_builtins();
+        let id = match catalog.resolve(&name) {
+            Some(Resolved::Scalar(id)) => Some(id),
+            _ => None,
+        };
+        let mut args = Vec::with_capacity(arguments.len());
+        let mut reachable = true;
+        for (index, argument) in arguments.iter().enumerate() {
+            let argument_demand = if !reachable || matches!(id, Some(ScalarId::Mod | ScalarId::ColDescription | ScalarId::PgIndexamHasProperty | ScalarId::Patch)) {
+                D::NullOnly
+            } else if name == "coalesce" {
+                match demand { D::Projection | D::Coalesce => D::Coalesce, demand => demand }
+            } else if index == 0 && id == Some(ScalarId::Nullif) && matches!(demand, D::Projection | D::Coalesce) {
+                D::Projection
+            } else if index == 0 && matches!(name.as_str(), "between" | "between_symmetric") {
+                demand
+            } else {
+                D::Value
+            };
+            let value = self.expr_with_demand(argument, bound, parameters, argument_demand)?;
+            if name == "coalesce" && matches!(&value, PExpr::Literal(value) if !matches!(value, Value::Null | Value::Undefined)) {
+                reachable = false;
+            }
+            args.push(value);
+        }
+        if id == Some(ScalarId::Sleep) {
+            let types = args.iter().map(PExpr::data_type).collect::<Vec<_>>();
+            let Selected::Effect { dispatch, result_type } = catalog.select_scalar(ScalarId::Sleep, &types)? else {
+                unreachable!("SLEEP is an effect callable");
+            };
+            match demand {
+                D::Projection => {
+                    let output = self.binder.field("xt$sleep", None, result_type)?;
+                    bound.relation = Arc::new(Arc::clone(&bound.relation).effect(dispatch, args, output.clone())?);
+                    return Ok(output.expression());
+                }
+                D::NullOnly | D::Coalesce if result_type == LogicalType::Null => return Ok(PExpr::Literal(Value::Null)),
+                _ => {}
+            }
+        }
+        rtdb_plan::bind_clock_timezone(scalar_call(function, args)?, Some(self.timezone))
     }
 
     fn aggregate(&mut self, mut bound: Bound, bindings: &[Binding], parameters: &Parameters) -> Result<Bound> {
@@ -625,7 +678,19 @@ fn and(mut predicates: Vec<PExpr>) -> Option<PExpr> {
     let first = predicates.pop()?;
     Some(predicates.into_iter().fold(first, |left, right| PExpr::binary(BinaryOp::And, left, right)))
 }
-fn scalar_call(name: &str, args: Vec<PExpr>) -> Result<PExpr> {
+fn truth(expr: PExpr, demand_payload: bool) -> Result<PExpr> {
+    let ty = expr.data_type();
+    let has_control = matches!(&expr, PExpr::Case { .. } | PExpr::SimpleCase { .. } | PExpr::Coalesce(_) | PExpr::Between { .. } | PExpr::In { .. }
+        | PExpr::Binary { op: BinaryOp::And | BinaryOp::Or, .. });
+    if !demand_payload && !has_control && ty != LogicalType::Nothing && !ty.nullable()
+        && !ty.legs().contains(&LogicalType::Scalar(ScalarType::Bool))
+    {
+        return Ok(PExpr::Literal(Value::Bool(true)));
+    }
+    PExpr::call(ScalarId::Boolean, vec![expr])
+}
+
+fn scalar_call(name: &str, mut args: Vec<PExpr>) -> Result<PExpr> {
     let binary = match name { "+" => Some(BinaryOp::Add), "-" => Some(BinaryOp::Subtract), "*" => Some(BinaryOp::Multiply), "/" => Some(BinaryOp::Divide),
         "=" | "==" => Some(BinaryOp::Eq), "<>" | "not=" => Some(BinaryOp::NotEq), "<" => Some(BinaryOp::Lt), "<=" => Some(BinaryOp::LtEq), ">" => Some(BinaryOp::Gt), ">=" => Some(BinaryOp::GtEq), "and" => Some(BinaryOp::And), "or" => Some(BinaryOp::Or), _ => None };
     if let Some(op) = binary {
@@ -637,6 +702,15 @@ fn scalar_call(name: &str, args: Vec<PExpr>) -> Result<PExpr> {
         }
         if matches!(op, BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq) {
             return and(args.windows(2).map(|pair| PExpr::binary(op, pair[0].clone(), pair[1].clone())).collect()).ok_or_else(|| error(crate::errors::MALFORMED_CALL, "Comparison requires operands"));
+        }
+        if matches!(op, BinaryOp::And | BinaryOp::Or) {
+            args = args.into_iter().map(|expr| {
+                if expr.data_type().legs().iter().all(|leg| matches!(leg, LogicalType::Null | LogicalType::Scalar(ScalarType::Bool))) {
+                    Ok(expr)
+                } else {
+                    truth(expr, true)
+                }
+            }).collect::<Result<_>>()?;
         }
         let mut args = args.into_iter();
         let first = args.next().ok_or_else(|| error(crate::errors::MALFORMED_CALL, "Function requires an operand"))?;
@@ -654,9 +728,13 @@ fn scalar_call(name: &str, args: Vec<PExpr>) -> Result<PExpr> {
     if name == "coalesce" { return Ok(PExpr::Coalesce(args)); }
     if name == "if" {
         if args.len() != 3 { return Err(error(crate::errors::MALFORMED_CALL, "if requires condition, consequent, and alternative")); }
-        return Ok(PExpr::Case { branches: vec![(args[0].clone(), args[1].clone())], otherwise: Box::new(args[2].clone()) });
+        let [condition, then, otherwise]: [PExpr; 3] = args.try_into().expect("validated IF arity");
+        return Ok(PExpr::Case { branches: vec![(truth(condition, false)?, then)], otherwise: Box::new(otherwise) });
     }
     let name = normal(name);
+    if name == "boolean" && args.len() == 1 {
+        return truth(args.pop().expect("one BOOLEAN operand"), false);
+    }
     if name == "get_field" {
         let [object]: [PExpr; 1] = args.try_into()
             .map_err(|_| error(crate::errors::MALFORMED_CALL, "GET_FIELD requires one argument"))?;

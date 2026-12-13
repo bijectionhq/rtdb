@@ -35,6 +35,30 @@ pub async fn evaluate_async(
     evaluate(expr, schema, row, eval)
 }
 
+pub async fn evaluate_projection(
+    prepared: rtdb_plan::PreparedStatement,
+    effects: &rtdb_effects::Effects,
+) -> Result<(rtdb_value::logical::LogicalType, Value)> {
+    use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, Observation, PreparedQuery, QueryContext, QueryHost, QueryOptions, ReadSettings};
+    let database = DatabaseSnapshot::without_partitions(
+        Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(1 << 20, effects.monotonic().clone())),
+        rtdb_query::open_source,
+    );
+    let catalog = CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), database)]))?;
+    let cancellation = tokio_util::sync::CancellationToken::new();
+    let memory = MemoryBudget::new(64 << 20);
+    let context = QueryContext::hosted(catalog, QueryHost::of_effects(effects), Observation::unobserved(),
+        ReadSettings::at(rtdb_value::timestamp::Timestamp(0), "UTC"), Arc::clone(&memory), QueryOptions::default(),
+        &cancellation, &cancellation)?;
+    let mut cursor = PreparedQuery::from_prepared(prepared, &memory)?.execute(context, Vec::new()).await?;
+    let data_type = cursor.runtime_schema().fields()[0].data_type.clone();
+    let page = cursor.next_batch().await?.expect("one projected row");
+    let batch = page.as_record_batch();
+    let value = rtdb_columnar::read_value(batch.schema().field(0), batch.column(0).as_ref(), 0)?;
+    assert!(cursor.next_batch().await?.is_none());
+    Ok((data_type, value))
+}
+
 pub struct TestEnv {
     _session_budget: Arc<MemoryBudget>,
     pub session: Arc<SessionEnv>,

@@ -5883,14 +5883,18 @@ dependencies = [
  "num-bigint",
  "num-traits",
  "rtdb-budget",
+ "rtdb-columnar",
  "rtdb-effects",
  "rtdb-eval",
  "rtdb-lang",
  "rtdb-plan",
+ "rtdb-query",
+ "rtdb-unit-store",
  "rtdb-value",
  "serde",
  "serde_json",
  "tokio",
+ "tokio-util",
  "uuid",
 ]
 
