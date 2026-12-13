@@ -1761,7 +1761,8 @@ async fn publish_replays_a_retained_ticketed_decision_after_restore_and_grant_ex
         (original.basis, original.system_time, original.adapter.as_ref()));
     let vacant = publication(83);
     let refused = publish(&mut writer, &vacant, turn.clone()).await.unwrap_err();
-    assert_eq!((refused.code, refused.effect()), (rtdb_tx::errors::RESERVATION_RESTORED, OutcomeEffect::MayHaveApplied));
+    assert_eq!(refused.code, rtdb_tx::errors::RESERVATION_RESTORED);
+    assert_eq!(refused.effect(), OutcomeEffect::MayHaveApplied);
     assert_eq!(refused.context.get("restored-marker").and_then(|at| at.as_u64()), Some(marker));
 
     cell.reach(expiry.0);
@@ -1770,7 +1771,8 @@ async fn publish_replays_a_retained_ticketed_decision_after_restore_and_grant_ex
     assert_eq!((replayed.basis, replayed.system_time, replayed.adapter.as_ref()),
         (original.basis, original.system_time, original.adapter.as_ref()));
     let refused = publish(&mut writer, &vacant, Turn::default()).await.unwrap_err();
-    assert_eq!((refused.code, refused.effect()), (crate::errors::WORKLOAD_GRANT, OutcomeEffect::MayHaveApplied));
+    assert_eq!(refused.code, crate::errors::WORKLOAD_GRANT);
+    assert_eq!(refused.effect(), OutcomeEffect::MayHaveApplied);
     let head = writer.head();
     assert_eq!(head.cut(), restored);
     assert_eq!(head.meta.reservation_register(), &book);
