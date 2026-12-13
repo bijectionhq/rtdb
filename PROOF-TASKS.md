@@ -6161,3 +6161,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
   Keep SegmentEntry byte layout, hash domain and epoch supersession through the typed fold.
 - maps-to: seam decisions 16.1 and 17, SHARD-v2 R57 §7, R79 §3.1–3.2 and CR6.
 - mutation-controls: Select placed for the reservation family, decode the retired mixed family, omit the trail from equality or the budget, or index a zombie owner's segment.
+
+## S3E P1 aligned loss succession
+
+- status: todo
+- files: `rust/crates/history/src/frame_facts.rs`, `rust/crates/cell/src/seal_history.rs`, `rust/crates/adapter-server/src/protocol/seal_evidence.rs`.
+- obligation: An aligned succession end matches the expected link and authenticates a singleton birth of the chain's database whose `SucceedsLoss` origin has a surviving cut and whose signed aligned version lies strictly above its physical position.
+- maps-to: `spec/history.allium` `RecordInPlaceRestore`, SHARD-v2 R60 RV2, S3E R3 and D3.
+- mutation-controls: `verification/rtdb/shell_gate.py::test_a_loss_successor_restore_chain_ends_at_its_signed_birth_at_f_prime`.

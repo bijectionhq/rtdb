@@ -381,14 +381,30 @@ fn seal_succession_birth(
 #[test]
 fn an_aligned_loss_successor_restore_chain_opens_its_exact_birth_without_an_extension() {
     use proto::restore_chain_page::End;
-    use rtdb_history::{frame_facts::AlignedFacts, frame_header::{FrameCoordinates, FrameHeader}};
+    use rtdb_history::{frame_facts::AlignedFacts, frame_header::{FrameCoordinates, FrameHeader, RestoredControlFields}};
     use rtdb_value::coord::Version;
 
-    let child = [8; 16];
+    let signer = Signer::generate().unwrap();
+    let seg = genesis(&signer, 1, Predecessor::Empty);
+    let child = seg.db.db.0.to_be_bytes();
     let birth = seal_succession_birth(child, |birth, segment| FrameHeader::Genesis {
         segment, birth: Birth::Forked(birth),
         coordinates: FrameCoordinates::aligned_at(Lsn(1), Version(4)).unwrap(), digest: [3; 32],
     }, None);
+    let fields = RestoredControlFields {
+        marker_position: Lsn(6), marker_version: Version(9), cap_position: Version(6),
+        cap_time_micros: Some(6), previous_marker: Some(Version(4)), restore_time_micros: Some(6),
+    };
+    let page_from_head = proto::RestoreChainPage {
+        entries: vec![sealed_aligned_restore_entry(&signer, &seg, fields, [0xc3; 32])],
+        end: Some(End::Succession(birth.clone())),
+    };
+    for facts in [&AlignedFacts as &dyn FrameFacts, &rtdb_shard_proof::PlacedFrameFacts] {
+        assert_eq!(
+            verify_restore_chain_page(&child, RestoreChainStart::FromHead(Some(&fields)), &page_from_head, None, facts),
+            Ok((vec![fields], VerifiedChainEnd::Succession(4))),
+        );
+    }
     let page = proto::RestoreChainPage { entries: Vec::new(), end: Some(End::Succession(birth.clone())) };
     assert_eq!(
         verify_restore_chain_page(&child, RestoreChainStart::FromMarker(4), &page, None, &AlignedFacts),
@@ -420,7 +436,7 @@ fn a_loss_successor_restore_chain_ends_at_its_signed_birth_at_its_first_version(
     let succession = succession_birth_evidence(db_id, 4);
     assert_eq!(
         verify_succession_birth(&db_id, &succession, &rtdb_history::frame_facts::AlignedFacts),
-        Err(SealRefused::Discontinuous),
+        Err(SealRefused::UnsupportedExtension),
     );
 
     assert_eq!(
@@ -495,7 +511,7 @@ pub(crate) fn sealed_aligned_restore_entry(
             segment: seg.id(),
             idle_rounds: Vec::new(),
             time: ContinuingTime::Untimed,
-            coordinates: FrameCoordinates::default(),
+            coordinates: FrameCoordinates::aligned_at(fields.marker_position, fields.marker_version).unwrap(),
             digest: [3; 32],
             commitment: Some(HeaderCommitment::Restore(opening.digest().unwrap())),
         }),

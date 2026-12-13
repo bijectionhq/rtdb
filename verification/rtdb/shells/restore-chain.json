@@ -2,6 +2,14 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/history/src/frame_facts.rs"
+      ],
+      "require": {
+        "an ordinary loss succession opens the aligned version of its signed singleton birth above its physical position": "fn succession_first\\(&self, frame: &VerifiedOpening\\) -> Result<Option<Version>> \\{\\s*require_aligned\\(&frame\\.opening\\(\\)\\.header\\)\\?;\\s*let FrameHeader::Genesis \\{ birth: Birth::Forked\\(fork\\), coordinates, \\.\\. \\} = &frame\\.opening\\(\\)\\.header else \\{\\s*return Ok\\(None\\);\\s*\\};\\s*if !matches!\\(fork\\.origin\\(\\), ForkOrigin::SucceedsLoss \\{ start: LossStart::At\\(_\\), \\.\\. \\}\\)\\s*\\|\\| !frame\\.opens_birth_of\\(fork\\.child\\(\\)\\.0\\)\\s*\\{\\s*return Ok\\(None\\);\\s*\\}\\s*Ok\\(coordinates\\.version\\(frame\\.at\\(\\)\\)\\.ok\\(\\)\\.filter\\(\\|first\\| first\\.0 > frame\\.at\\(\\)\\.0\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/log/src/sealed_frame.rs"
       ],
       "require": {

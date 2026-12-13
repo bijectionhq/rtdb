@@ -99,6 +99,8 @@ In-place restores chain via `RestoreLink` back to genesis or `restorable_floor`;
 Restore links and undone intervals use versions.
 Each signed marker frame binds its version to its home LSN, which identifies the opened incarnation in named Heads and the floor inventory.
 The retained restore index resolves the previous marker version to an LSN, where the reader verifies the predecessor's signed opening against both coordinates.
+When a predecessor names a loss successor's first version F′, the chain ends at the successor's authenticated Exact singleton birth.
+For an aligned `SucceedsLoss` birth with a surviving start cut, F′ is the signed version strictly above the birth's log position.
 The index outlives the floor so the first retired incarnation in retained history still has a physical identity when its opening precedes the floor.
 `RestoreDone.cut` names the selected version of a sharded rewind, and `RestoreDone.marker_home_lsn` names its committed frame.
 `RestoreDone.undone` stays in version coordinates.

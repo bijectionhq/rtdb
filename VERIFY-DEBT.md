@@ -6394,3 +6394,17 @@ Implementation only under owner items 31 and 33. The following commands and reca
 - Written and unrun: `cargo test --locked -p rtdb-wire every_decision_leaf_round_trips_on_its_own_error_kind` also covers `Incorrect(ReservedColumn)`.
 
 - Live D21B point acceleration regression written and unrun: `cargo test --locked -p rtdb-query run_index_point_reads_only_the_prefix_and_reuses_it_for_gathering` also verifies that a captured closure declines the header-only route.
+
+### S3E P1 · D3 aligned loss succession
+
+- The pre-S3E shard build is D3's never-placed baseline.
+  The base build now recognizes an aligned `SucceedsLoss` birth at a surviving cut when its signed version is strictly above its physical position, so restore history can end at `Succession(F′)`.
+  The frame and evidence encodings stay byte-exact.
+- Updated and unrun from `rust/`: `cargo test --locked -p rtdb-adapter-server --lib loss_successor_restore_chain` covers the aligned chain from its signed last restore at a version distinct from its LSN, and the typed refusal of the composed birth in the base interpreter.
+  Qualify the composed path at owner verification with `cargo test --locked -p rtdb-host --features shard --test shard_home_loss a_restore_of_the_loss_successor_names_the_first_version_its_signed_birth_places` while that target is present.
+
+#### s3e judgement
+
+- The R3 inventory describes the aligned rule from before `4a05de7bb8`, which moved composed successors to a critical genesis and made their decoder the only source of F′ on the shard build.
+  The shared implementation at `b926a806d5` restores the aligned rule for both builds through `AlignedFacts` and keeps the placed decoder authoritative for critical composed births.
+  Relative to the immediate pre-land shard build, this restores recognition of already written aligned loss births too.

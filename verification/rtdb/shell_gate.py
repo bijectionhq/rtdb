@@ -8096,9 +8096,10 @@ class ShellTests(unittest.TestCase):
         birth = 'a successor birth is the Exact birth batch of this database whose frame places F′ above its log position (SHARD-v2 R60 RV2)'
         aligned = "an ordinary loss succession opens the aligned version of its signed singleton birth above its physical position"
         for shell, law, original, replacement in (
-            ("restore-scales", aligned, "|| !frame.opens_birth_of(fork.child().0)", ""),
-            ("restore-scales", aligned, "first.0 > frame.at().0", "first.0 >= frame.at().0"),
-            ("restore-scales", aligned, "start: LossStart::At(_), ..", ".."),
+            ("restore-chain", aligned, "|| !frame.opens_birth_of(fork.child().0)", ""),
+            ("restore-chain", aligned, "first.0 > frame.at().0", "first.0 >= frame.at().0"),
+            ("restore-chain", aligned, "start: LossStart::At(_), ..", ".."),
+            ("restore-chain", aligned, "coordinates.version(frame.at()).ok()", "coordinates.version(Lsn(1)).ok()"),
             ("restore-scales", header, "return AlignedFacts.succession_first(frame);", "return Ok(None);"),
             ("restore-scales", header, "|| !frame.opens_birth_of(birth.birth.child().0)", ""),
             ("restore-scales", header, "if birth.at != frame.at()", "if false"),

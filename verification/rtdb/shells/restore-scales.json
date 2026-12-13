@@ -313,14 +313,6 @@
       "require": {
         "replay ties the signed successor to the exact registered composed root and first version": "state\\.expected_composed_birth = succession\\.map\\(\\|_\\| fork\\.catalog_root\\(\\)\\.digest\\);[\\s\\S]*?if fork\\.composed_root\\(\\) != self\\.expected_composed_birth\\s*\\|\\| self\\.expected_composed_birth\\.is_some\\(\\) && meta\\.birth_succession\\(\\) != Some\\(frame_version\\)"
       }
-    },
-    {
-      "paths": [
-        "rust/crates/history/src/frame_facts.rs"
-      ],
-      "require": {
-        "an ordinary loss succession opens the aligned version of its signed singleton birth above its physical position": "fn succession_first\\(&self, frame: &VerifiedOpening\\) -> Result<Option<Version>> \\{\\s*require_aligned\\(&frame\\.opening\\(\\)\\.header\\)\\?;\\s*let FrameHeader::Genesis \\{ birth: Birth::Forked\\(fork\\), coordinates, \\.\\. \\} = &frame\\.opening\\(\\)\\.header else \\{\\s*return Ok\\(None\\);\\s*\\};\\s*if !matches!\\(fork\\.origin\\(\\), ForkOrigin::SucceedsLoss \\{ start: LossStart::At\\(_\\), \\.\\. \\}\\)\\s*\\|\\| !frame\\.opens_birth_of\\(fork\\.child\\(\\)\\.0\\)\\s*\\{\\s*return Ok\\(None\\);\\s*\\}\\s*Ok\\(coordinates\\.version\\(frame\\.at\\(\\)\\)\\.ok\\(\\)\\.filter\\(\\|first\\| first\\.0 > frame\\.at\\(\\)\\.0\\)\\)"
-      }
     }
   ]
 }
