@@ -6585,7 +6585,7 @@ Rust regressions and the new static mutation control are written and remain unru
   It found 56 failures shared with the pre-S3E run, 12 surviving mutants in nine tests, and stale controls.
   The review's plain `cd verification/rtdb && python3 -B shell_gate.py` run reported 18 missing laws, including the stale R103 discovery refusal binding.
   The law repair restored the eight base bindings and the R103 report binding, retired placed controls and updated the controls for the code still present.
-  On the law repair checkout, the same commands went from 178 to 55 selftest failures and from 18 to 16 plain-gate failures.
+  On the law repair checkout, the same commands went from 178 to 52 selftest failures and from 18 to 16 plain-gate failures.
   The remaining failures predate S3E.
 
 ### s3e judgement

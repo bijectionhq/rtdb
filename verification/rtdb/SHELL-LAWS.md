@@ -5184,7 +5184,7 @@ No shared descriptor source changed in S3E.
 - `reservation-order` · conflict redemption reaches the Home authority only through the running runtime (SHARD-v2 R40) moves to Conflict redemption goes through the writer's after-cut control · `rust/crates/writer/src/pipeline/writer/ports.rs`
 - `restorable-floor` · the floor's log position is home's last frame at or below it at N > 1, the stream's own position at one stream (engine audit A9) moves to the signed floor uses the aligned stream position for its version · `rust/crates/tx/src/replay.rs`
 - `sealed-changes` · an aligned head holds the full history only without placed admissions or owner roots (S3-R9) moves to an aligned head holds the full history without a retired admission · `rust/crates/fold-persisted/src/head.rs`
-- `shard-runtime` · home resumes after the newest version replay found on its stream moves to the writer resumes after the aligned replay version · `rust/crates/writer/src/pipeline.rs`
+- `shard-runtime` · home resumes after the newest version replay found on its stream moves to `multi-replay` · today's writer resumes its sequencer at the replayed stream's version of the head · `rust/crates/writer/src/pipeline/writer.rs`
 - `typed-place-hint` · the hint derives the base row cell and its owner from one catalog (R87 R91) moves to the hint derives the base row cell from one catalog (R87 R91) · `rust/crates/tx/src/typed/placer.rs`
 - `view-cache` · the Multi query role takes the admitted read path moves to The query role admits the selected cut · `rust/crates/session/src/serving/multi.rs`
 - `view-cache` · the Multi statement query role routes its statements on the admitted read path moves to SQL statements use the admitted cut · `rust/crates/session/src/serving/multi.rs`

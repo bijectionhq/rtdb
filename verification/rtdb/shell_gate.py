@@ -4669,8 +4669,8 @@ class ShellTests(unittest.TestCase):
              "storage_configuration.domain_storage.legal_erasure_bound,",
              (f"{default},",)),
             ("the control process's desk takes the deployment's stated legal erasure bound (K11)",
-             "Arc::clone(&peer_wall), legal_erasure_bound, None,",
-             (f"Arc::clone(&peer_wall), {default}, runtime.admin(),",)),
+             "Arc::clone(&peer_wall), legal_erasure_bound,",
+             (f"Arc::clone(&peer_wall), {default},",)),
             ("the control process parses the bound its deployment states, and no other (K11)",
              "let legal_erasure_bound = rtdb_host::config::parse_duration(&self.legal_erasure_bound)",
              (f"let legal_erasure_bound = {default}; let _ = (&self.legal_erasure_bound)",)),
@@ -8560,71 +8560,6 @@ class ShellTests(unittest.TestCase):
              'metadata.fold_global(&self.head.meta, version, self.head.meta.head().system_time)?'),
             (law10, 'metadata.fold_global(meta, version, time).map(Arc::new)',
              'Ok(Arc::clone(meta))'),
-        ):
-            self.check_rejected_replacements(shell, law, original, (replacement,))
-
-
-    def test_the_stage_one_runtime_routes_each_write_and_splits_merges_and_parks_through_roots(self):
-        shell = "shard-runtime"
-        law0 = 'a request answered Moved is routed again at most REROUTES times'
-        law1 = 'only a Moved answer under the bound is routed again; every other answer is the reply'
-        law2 = 'a moved request is routed again only once the writer caught up on the placement map'
-        law3 = "routing sends a home-only operation to home and every other to its anchor's owner by home's committed map"
-        law4 = 'dispatch routes by that owner'
-        law5 = "a writer answers Moved before applying a request its own map gives another shard by its anchor's first cell, or a home-only one off home"
-        law6 = "a split's receiver opens from the giver's root at its frontier"
-        law7 = "the receiver's base is the giver's head taken before the Place"
-        law8 = 'the receiver is under its own catalog id and the moved places'
-        law9 = "the receiver adopts the giver's tail from the frontier"
-        law10 = 'the receiver flushes, the giver flushes again, and home publishes the root of roots'
-        law11 = "a park merges each shard that writes its own database, and checks the database parks as one shard"
-        law12 = "a park's givers are every shard that writes its own database"
-        law17 = 'a database of one shard builds no runtime'
-        law18 = 'home resumes after the newest version replay found on its stream'
-        law19 = 'run routes to the shard writers only while a runtime runs'
-        for law, original, replacement in (
-            (law0, 'pub const REROUTES: usize = 2;',
-             'pub const REROUTES: usize = usize::MAX;'),
-            (law1, 'if error.code == crate::errors::SHARD_MOVED && hops < REROUTES => {\n                    moved.push(Job { request: Work::Request',
-             'if hops < REROUTES => {\n                    moved.push(Job { request: Work::Request'),
-            (law1, 'if error.code == crate::errors::SHARD_MOVED && hops < REROUTES => {\n                    moved.push(Job { request: Work::Anchors',
-             'if hops < REROUTES => {\n                    moved.push(Job { request: Work::Anchors'),
-            (law1, 'moved.push(Job { request: Work::Request(request), hops: hops + 1, reply });',
-             'moved.push(Job { request: Work::Request(request), hops, reply });'),
-            (law1, 'moved.push(Job { request: Work::Anchors { at, commit }, hops: hops + 1, reply });',
-             'moved.push(Job { request: Work::Anchors { at, commit }, hops, reply });'),
-            (law2, 'match writer.catch_up().await {\n                Ok(()) =>',
-             'match Ok::<(), Anomaly>(()) {\n                Ok(()) =>'),
-            (law3, 'if home_only(transact) { ShardId::HOME } else { self.home.route(transact.anchor).shard }',
-             'self.home.route(transact.anchor).shard'),
-            (law4, 'let shard = self.owner(&job.request);',
-             'let shard = ShardId::HOME;'),
-            (law5, 'if self.shard != ShardId::HOME && home_only(request) {',
-             'if false {'),
-            (law5, 'let owner = placement.owner(anchor);\n        if owner.shard != self.shard {',
-             'let owner = placement.owner(anchor);\n        if false {'),
-            (law5, 'let owner = placement.owner(anchor);', 'let owner = placement.owner(Cell::HOME);'),
-            (law5, 'let anchor = request.anchor.anchor_cell();', 'let anchor = request.anchor.cells().first();'),
-            (law6, '{ self.flush_shard(giver).await?.frontier };\n        let database',
-             '{ Version(0) };\n        let database'),
-            (law7, '        let giving = self.writers.get_mut(&giver).ok_or_else(|| invalid("No writer of that shard runs here"))?;\n        let base = giving.head().clone();\n        let handoff = split_armed(&self.home, giving, receiver, self.node.clone(), arm).await?;',
-             '        let giving = self.writers.get_mut(&giver).ok_or_else(|| invalid("No writer of that shard runs here"))?;\n        let handoff = split_armed(&self.home, giving, receiver, self.node.clone(), arm).await?;\n        let base = self.writers.get(&giver).ok_or_else(|| invalid("giver"))?.head().clone();'),
-            (law8, 'split_receiver_base(&base, catalog_id(self.database, receiver), places)?;\n        let durable = TransactState::new(base, Arc::clone(&self.memory));\n        let parts = self.own_parts(',
-             'split_receiver_base(&base, catalog_id(self.database, giver), places)?;\n        let durable = TransactState::new(base, Arc::clone(&self.memory));\n        let mut writer = ShardWriter::new(self.parts('),
-            (law9, '&handoff, &mut writer, frontier, self.limits.unpublished_bytes,',
-             '&handoff, &mut writer, handoff.place, self.limits.unpublished_bytes,'),
-            (law10, '        if giver != ShardId::HOME {\n            self.flush_shard(giver).await?;\n        }\n        self.publish().await?;\n        self.certify_first_placement(handoff.place).await?;\n        self.due.notify_one();\n        Ok(handoff)',
-             '        self.publish().await?;\n        Ok(handoff)'),
-            (law11, 'parks_as_one(&self.home, home_writer)?;',
-             'let _ = home_writer;'),
-            (law12, 'let shards: Vec<ShardId> = self.own_ports.keys().copied().collect();',
-             'let shards: Vec<ShardId> = self.own_ports.keys().copied().take(1).collect();'),
-            (law17, 'if shards.get() == 1 {\n            return Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED,',
-             'if shards.get() == 0 {\n            return Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED,'),
-            (law18, 'let last = match state.stream_top() {',
-             'let last = match None::<Version> {'),
-            (law19, 'let submission = if database.is_sharded() {',
-             'let submission = if true {'),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -12689,16 +12624,6 @@ class ShellTests(unittest.TestCase):
         )
 
 
-    def test_first_split_admits_the_catalog_on_the_aligned_stream(self):
-        for law, original, mutants in (
-            ("runtime admission appends the checked lazy schema section on the base stream",
-             "            admitted.apply(admission.clone(), &self.database.catalogs.schemas()?)?;\n            self.append_sections(writer_epoch, rtdb_history::Entry::single(&admission)?).await?;",
-             ("            let _ = admission;",
-              "            self.append_sections(writer_epoch, rtdb_history::Entry::single(&admission)?).await?;")),
-        ):
-            self.check_rejected_replacements("database-runtime", law, original, mutants)
-
-
     def test_followed_runtime_switches_at_authenticated_catalog_admission(self):
         for law, original, mutants in (
             ("a follower replaces one cached bundle only after its own replica authenticates the admission",
@@ -12715,13 +12640,7 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("database-runtime", law, original, mutants)
 
-    def test_feed_placement_uses_the_selected_reader(self):
-        for law, original, mutant in (
-            ("a seat and its reader share the same installation slot",
-             "DatabaseHandle::open_seated(Arc::clone(&writes), Arc::clone(&runtime))",
-             "DatabaseHandle::open(Arc::clone(&writes))"),
-        ):
-            self.check_rejected_replacements("database-runtime", law, original, (mutant,))
+    def test_the_captured_head_has_no_placed_feed_dispatch(self):
         self.check_forbidden_replacements(
             "database-runtime", "the base captured head never calls the shard feed implementation directly",
             "pub fn state(&self) -> &HeadState { &self.0 }",
@@ -12742,10 +12661,10 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("database-runtime", law, original, mutants)
 
-    def test_cursor_cover_retains_its_typed_hold(self):
+    def test_followed_runtime_services_do_not_expose_type_erasure(self):
         self.check_forbidden_replacements(
             "database-runtime", "exported runtime capabilities do not expose type erasure or writer state",
-            "pub trait ExactStream: Send + Sync {", ("pub trait ExactStream: std::any::Any + Send + Sync {",),
+            "pub struct FollowedServices {", ("pub struct FollowedServices { pub writer: Box<dyn std::any::Any>,",),
         )
 
 
