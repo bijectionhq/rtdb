@@ -41,7 +41,7 @@ use rtdb_adapter_server::cell::lifecycle::PoolLifecycle;
 use rtdb_cell::routing::CellRouter;
 use rtdb_cell::membership::{Membership, MembershipClient};
 use rtdb_edge::front::{FlightIngress, Front, PgwireIngress};
-use rtdb_edge::ingress::{Ingress, Splice};
+use rtdb_edge::ingress::Splice;
 use rtdb_cell::head_access::{RemoteIdleBeacon, SealedChangesReader};
 use rtdb_cell::peer::{Dialer, advertised, idle_owner::IdleOwnerProtocol};
 use rtdb_cell::pool_reads::HomeRoute;
