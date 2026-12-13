@@ -7,7 +7,7 @@
 use logkeeper_contract::Lsn;
 use rtdb_history::certificate::{Invalid, SealedFrame, XactOpening};
 use rtdb_history::frame_facts::{AlignedFacts, FenceTime, FrameClock, FrameFacts, LineKind, LinePosition, RestoreCommitment, VerifiedOpening};
-use rtdb_history::frame_header::{ControlCommitment, ControlKind, FrameHeader, FrameStream, xact_control_digest};
+use rtdb_history::frame_header::{ControlCommitment, ControlKind, FrameStream, xact_control_digest};
 use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
 
 mod codec;
@@ -184,7 +184,7 @@ mod tests {
         Signer, Zone, chain_base, plain_root,
     };
     use rtdb_history::frame_header::{
-        FrameOpening, RestoredControlFields, RestoredRecordOpening,
+        FrameCoordinates, FrameHeader, FrameOpening, RestoredControlFields, RestoredRecordOpening,
     };
 
     use super::*;

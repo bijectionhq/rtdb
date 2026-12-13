@@ -2712,6 +2712,9 @@ async fn base_replay_hands_its_authenticated_prefix_to_home_at_the_first_extensi
 #[tokio::test]
 async fn a_wake_before_the_first_place_uses_the_durable_prepare_width() {
     use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+    use rtdb_tx::{publication::{Part, PartCell, PartKey, PublicationId}, transaction_api::settlement::Outcome};
+    use rtdb_value::{id::Place, unit_digest::UnitAnchorKey};
+    use rtdb_writer::publication::PublicationAdmission;
 
     let cell = Cell::new();
     let log = Mem::new();
@@ -2736,8 +2739,36 @@ async fn a_wake_before_the_first_place_uses_the_durable_prepare_width() {
     assert_eq!(placement.mark_fold_state().placed_from(), 0);
     assert!(placement.registers_units());
     assert_eq!(successor.sharded().unwrap().shard_count(), width);
+
+    let binding = successor.writes().adapter_writer().await.unwrap();
+    let admission = PublicationAdmission { writer: binding, grant: None };
+    let publication = PublicationId { database: binding.db_log, principal: [3; 32], key: vec![4; 16] };
+    let successor = WriterHandle::fixture(successor);
+    let write_unit = b"reopen/write";
+    let stage_unit = b"reopen/stage";
+    let write = successor.transact(placed_put_carrying(1, 1, Place::Home, &[write_unit])).await.unwrap();
+    assert_eq!(write.outcome, Outcome::Then);
+    let part = Part::new(Vec::new(), vec![adapter_put(b"staged", b"reopened", &[stage_unit])], None).unwrap();
+    let key = PartKey { cell: PartCell::HOME, name: b"prepared-home".to_vec() };
+    successor.stage_publication_part(admission, publication, key, None, part).await.unwrap();
+
+    let reads = successor.shard_reads().await.unwrap().unwrap();
+    let home = &reads.readers[&ShardId::HOME];
+    home.fresh(None).await.unwrap();
+    let head = home.head().unwrap();
+    let placement = head.meta.shard_placement();
+    assert_eq!(placement.mark_fold_state().placed_from(), 0);
+    assert!(head.meta.staging_root().charged_bytes() > 0);
+    let scopes = placement.unit_scopes();
+    for unit in [write_unit, stage_unit] {
+        let anchor = UnitAnchorKey::of(unit).unwrap();
+        assert!(scopes.anchor(&anchor).unwrap().places.contains(&Place::Home), "{unit:?}");
+        assert!(scopes.is_marked(&anchor.digest().0, Place::Home), "{unit:?}");
+    }
+
     let places = vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x60, 0, 0, 0]) }];
-    successor.split_shard(ShardId::HOME, ShardId(1), places, None).await.unwrap();
+    successor.split_shard(ShardId::HOME, ShardId(1), places).await.unwrap();
+    assert_eq!(successor.shard_reads().await.unwrap().unwrap().placement.capacity(), Some(width));
     let error = successor.start_shards_with(std::num::NonZeroU32::new(9).unwrap()).await.unwrap_err();
     assert_eq!(error.code, crate::errors::RUNTIME_RUNNING);
     assert_eq!(error.message.as_deref(), Some("Home's Prepare recorded fewer shards than asked"));

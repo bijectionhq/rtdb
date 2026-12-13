@@ -45,6 +45,21 @@
     },
     {
       "paths": [
+        "rust/crates/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/shard/**/*.rs",
+        "rust/crates/shard-api/**/*.rs",
+        "rust/crates/shard-proof/**/*.rs",
+        "rust/crates/history/src/frame_header.rs"
+      ],
+      "note": "L2 (frame-header decision 12). The base header's aligned accessors refuse Extension with FRAME_EXTENSION_UNSUPPORTED. Fixture constructors may write placed values.",
+      "forbid": {
+        "L2 only the shard extension reads placed frame-header fields": "(?x)\n\\b(?:\\w+_)?(?:header|placed_frame)\\s*(?:\\(\\s*\\))?\\s*\\.\\s*(?:placed|control|extension_bytes|pending|terminal)\\b\n|\\b(?:FrameHeader|ContinuingHeader)\\s*::\\s*(?:placed|control|extension_bytes|pending|terminal)\\b\n|\\bFrameHeader\\s*::\\s*Extension\\s*\\{[^}]*\\bbytes\\b\n|\\bPlacedFrameHeader\\s*(?:::|as\\b)\n|\\b(?:ContinuingTime\\s*::\\s*(?:Pending|Terminal)|HeaderCommitment\\s*::\\s*Control)\\b\n|\\b(?:PlacedTime\\s*::\\s*(?:Pending|Terminal)|PlacedCommitment\\s*::\\s*Control)\\s*\\([^()\\n]*\\)\\s*\\)*\\s*(?:=>|=(?!=))"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/history/src/frame_facts.rs"
       ],
       "require": {

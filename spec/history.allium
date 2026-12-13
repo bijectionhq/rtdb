@@ -57,6 +57,8 @@
 -- Log reads authenticate envelope framing, the segment, the seal and the commitment before interpreting the frame arm.
 -- A reader without the placed interpreter refuses an authenticated opaque frame with FRAME_EXTENSION_UNSUPPORTED.
 -- That refusal releases no plaintext, punctures no key and records no writer equivocation.
+-- A base-only reader's FRAME_EXTENSION_UNSUPPORTED refusal is never recorded or cached as verified clean.
+-- A later installed reader must be able to judge and quarantine the same bytes.
 -- An installed interpreter still quarantines a writer whose authenticated placed header is malformed.
 -- Base replay hands the position of the refused frame and the authenticated applied prefix to the runtime selected by the catalog.
 -- A takeover classifies both Home and owner-stream frame times and skips Control frames.

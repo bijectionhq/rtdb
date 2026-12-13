@@ -20593,6 +20593,19 @@ class ShellTests(unittest.TestCase):
              "                    return Err(SegmentLogError::Extension { at }),",
              ("Err(error) if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED =>\n"
               "                    return Err(self.commitment_fault(segment, at, batch.seal).await),",)),
+            ("a base-only reader's FRAME_EXTENSION_UNSUPPORTED refusal caches no verified clean verdict so a later installed reader can still quarantine the same bytes",
+             "Err(error) if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED =>\n"
+             "                    return Err(SegmentLogError::Extension { at }),",
+             ("Err(error) if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED => {\n"
+              "                    self.verified_frames.insert((segment.id, at));\n"
+              "                    return Err(SegmentLogError::Extension { at });\n"
+              "                }",)),
+            ("frame opening and page reads stop on an uninstalled refusal before recording a verified frame",
+             "Err(SegmentLogError::Extension { .. }) if !records.is_empty() => break,",
+             ("Err(SegmentLogError::Extension { .. }) if !records.is_empty() => {\n"
+              "                        self.verified_frames.insert((segment.id, at));\n"
+              "                        break;\n"
+              "                    }",)),
             ("an extension refusal reaches the caller without plaintext or a restore opening",
              "let Some(plain) = self.open_verified(at, record, segment, batch, &frame, protection).await? else { return Ok(None); };",
              ("let plain = Bytes::copy_from_slice(frame.ciphertext);",)),
@@ -20609,6 +20622,9 @@ class ShellTests(unittest.TestCase):
             ("the unsized Home uses the base dispatcher even when its catalog selects the placed codec",
              "let submission = if database.is_sharded() {",
              ("let submission = if database.options.plane.frame_agreement(&database.head().meta).is_some() {",)),
+            ("a reopened prepared Home resumes shard-owned K3 and X12 registration at its recorded capacity",
+             "core.set_shards(capacity);\n        core.start_shards(self).await",
+             ("core.request_shard_capacity(capacity);\n        Ok(())",)),
             ("the first Split carries its own capacity to the writer turn",
              ".split_shard_to(ShardId(split.giver), ShardId(split.receiver), places, split.node.clone(), shards)",
              (".split_shard_to(ShardId(split.giver), ShardId(split.receiver), places, split.node.clone(), NonZeroU32::MIN)",)),
@@ -20620,6 +20636,18 @@ class ShellTests(unittest.TestCase):
              ("next.verify(db, facts).map_err(|_| crate::log_error(Refusal::Corrupted))?;",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_placed_frame_header_fields_are_forbidden_outside_the_extension(self):
+        self.check_forbidden_replacements(
+            "frame-facts", "L2 only the shard extension reads placed frame-header fields",
+            "if exact.frame.opening.header.requires_extension() {",
+            ("if exact.frame.opening.header.placed() {",
+             "if exact.frame.opening.header.control().is_some() {",
+             "if let ContinuingTime::Pending(_) = exact.frame.opening.header.time {",
+             "if let PlacedTime::Terminal(_) = exact.frame.opening.header.time {",
+             "if PlacedFrameHeader::decode(bytes)?.placed {",
+             "if exact.frame.opening.header.extension_bytes().is_some() {"),
+        )
 
     def test_verified_frame_facts_reject_altered_admission(self):
         for shell, law, original, mutants in (

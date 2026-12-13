@@ -5526,3 +5526,7 @@ Each row names a commit whose `Verify:` trailer cites removed crates or tests; t
 - `cargo test --locked -p rtdb-shard-proof --lib certificate::tests`
 - `cargo test --locked -p rtdb-writer --lib n1_frames_keyring_names_and_units_equal_the_pre_shard_build`
 - The `owner-segments` mutation controls and `dev/lint-vocabulary.sh` remain owed under the implementation-only rules.
+
+## Frame-header F3 post-review (f3-fix)
+
+- Unrun: `cargo test --locked -p rtdb-shard-proof frame::tests`, `cargo test --locked -p rtdb-shard a_wake_before_the_first_place_uses_the_durable_prepare_width`, `cargo test --locked -p rtdb-log an_uninstalled_opaque_frame_refuses_only_after_the_seal_and_never_opens_or_punctures`, `python3 -B verification/rtdb/shell_gate.py --selftest`, `dev/lint-vocabulary.sh`, and `python3 -B tools/crate-graph/persisted.py` with native Cargo metadata.
