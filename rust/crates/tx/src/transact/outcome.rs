@@ -923,6 +923,10 @@ mod tests {
         const OPENING: &[u8] = &[0xff, 0x02, 0x03];
         struct InstalledFacts;
         impl RecordFacts for InstalledFacts {
+            fn require_extension(&self) -> Result<()> {
+                Ok(())
+            }
+
             fn validate_positioned_extension(&self, _: &Record, _: &[u8], _: u64) -> Result<()> {
                 Err(extension_unsupported())
             }

@@ -38,7 +38,7 @@
         "rust/crates/log/src/segment_log.rs"
       ],
       "require": {
-        "an extension refusal reaches the caller without plaintext or a restore opening": "pub\\s+async\\s+fn\\s+open_restore_opening\\([\\s\\S]*?let\\s+\\(frame,\\s+protection\\)\\s+=\\s+self\\.verified_record\\(at,\\s+record,\\s+segment,\\s+batch\\)\\.await\\?;\\s+match\\s+protection\\.open_restore_opening\\(at,\\s+\\&frame\\.opening,\\s+\\&record\\.plain_commit,\\s+frame\\.ciphertext\\)\\.await\\s+\\{[\\s\\S]*?pub\\s+async\\s+fn\\s+open_frame\\([\\s\\S]*?let\\s+\\(frame,\\s+protection\\)\\s+=\\s+self\\.verified_record\\(at,\\s+record,\\s+segment,\\s+batch\\)\\.await\\?;\\s+let\\s+Some\\(plain\\)\\s+=\\s+self\\.open_verified\\(at,\\s+record,\\s+segment,\\s+batch,\\s+\\&frame,\\s+protection\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\};[\\s\\S]*?commitment::StoredFrame\\s+\\{\\s+opening:\\s+frame\\.opening,\\s+ciphertext:\\s+\\&plain\\s+\\}\\.encode_opened\\(record\\.bytes\\.len\\(\\)\\)"
+        "an extension refusal reaches the caller without plaintext or a restore opening": "pub\\s+async\\s+fn\\s+open_restore_opening\\([\\s\\S]*?let\\s+\\(frame,\\s+protection\\)\\s+=\\s+self\\.verified_record\\(at,\\s+record,\\s+segment,\\s+batch\\)\\.await\\?;\\s+match\\s+protection\\.open_restore_opening\\(at,\\s+\\&frame\\.opening,\\s+\\&record\\.plain_commit,\\s+frame\\.ciphertext, self\\.record_facts\\(\\)\\)\\.await\\s+\\{[\\s\\S]*?pub\\s+async\\s+fn\\s+open_frame\\([\\s\\S]*?let\\s+\\(frame,\\s+protection\\)\\s+=\\s+self\\.verified_record\\(at,\\s+record,\\s+segment,\\s+batch\\)\\.await\\?;\\s+let\\s+Some\\(plain\\)\\s+=\\s+self\\.open_verified\\(at,\\s+record,\\s+segment,\\s+batch,\\s+\\&frame,\\s+protection\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\};[\\s\\S]*?commitment::StoredFrame\\s+\\{\\s+opening:\\s+frame\\.opening,\\s+ciphertext:\\s+\\&plain\\s+\\}\\.encode_opened\\(record\\.bytes\\.len\\(\\)\\)"
       }
     },
     {
@@ -46,7 +46,7 @@
         "rust/crates/log/src/segment_log.rs"
       ],
       "require": {
-        "an extension refusal does not authorize puncture": "let\\s+\\(frame,\\s+protection\\)\\s+=\\s+self\\.verified_record\\(at,\\s+record,\\s+segment,\\s+batch\\)\\.await\\.map_err\\(segment_log_error\\)\\?;\\s+let\\s+fault\\s+=\\s+match\\s+self\\.open_verified\\(at,\\s+record,\\s+segment,\\s+batch,\\s+\\&frame,\\s+protection\\)\\.await\\s+\\{\\s+Ok\\(None\\)\\s+=>\\s+return\\s+Ok\\(\\(\\)\\),\\s+Ok\\(Some\\(_\\)\\)\\s+=>\\s+None,\\s+Err\\(error\\s+@\\s+SegmentLogError::Equivocated\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+Some\\(error\\),\\s+Err\\(error\\)\\s+=>\\s+return\\s+Err\\(segment_log_error\\(error\\)\\),\\s+\\};\\s+protection\\.puncture\\(at,\\s+\\&frame\\.opening,\\s+frame\\.ciphertext\\)\\.await\\?;"
+        "an extension refusal does not authorize puncture": "let\\s+\\(frame,\\s+protection\\)\\s+=\\s+self\\.verified_record\\(at,\\s+record,\\s+segment,\\s+batch\\)\\.await\\.map_err\\(segment_log_error\\)\\?;\\s+let\\s+fault\\s+=\\s+match\\s+self\\.open_verified\\(at,\\s+record,\\s+segment,\\s+batch,\\s+\\&frame,\\s+protection\\)\\.await\\s+\\{\\s+Ok\\(None\\)\\s+=>\\s+return\\s+Ok\\(\\(\\)\\),\\s+Ok\\(Some\\(_\\)\\)\\s+=>\\s+None,\\s+Err\\(error\\s+@\\s+SegmentLogError::Equivocated\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+Some\\(error\\),\\s+Err\\(error\\)\\s+=>\\s+return\\s+Err\\(segment_log_error\\(error\\)\\),\\s+\\};\\s+protection\\.puncture\\(at,\\s+\\&frame\\.opening,\\s+frame\\.ciphertext, self\\.record_facts\\(\\)\\)\\.await\\?;"
       }
     },
     {

@@ -792,7 +792,7 @@ impl SegmentLog {
         &self, at: Lsn, record: &KeeperRecord, segment: &SegmentRef, batch: &logkeeper_contract::PlainBatch,
     ) -> SegmentLogResult<Option<rtdb_history::frame_header::RestoredRecordOpening>> {
         let (frame, protection) = self.verified_record(at, record, segment, batch).await?;
-        match protection.open_restore_opening(at, &frame.opening, &record.plain_commit, frame.ciphertext).await {
+        match protection.open_restore_opening(at, &frame.opening, &record.plain_commit, frame.ciphertext, self.record_facts()).await {
             Ok(opening) => Ok(opening),
             Err(error) if error.is(&Kind::Fault(FaultKind::PlainCommitment)) => Err(self.commitment_fault(segment, at, batch.seal).await),
             Err(error) if error.category() == AnomalyCategory::Unavailable => Err(SegmentLogError::Unavailable),
@@ -819,7 +819,7 @@ impl SegmentLog {
                 return Err(SegmentLogError::Corrupted);
             }
         }
-        match protection.open(at, &frame.opening, &record.plain_commit, frame.ciphertext).await {
+        match protection.open(at, &frame.opening, &record.plain_commit, frame.ciphertext, self.record_facts()).await {
             Ok(plain) => Ok(plain),
             Err(error) if error.is(&Kind::Fault(FaultKind::PlainCommitment)) => Err(self.commitment_fault(segment, at, batch.seal).await),
             Err(error) if error.category() == AnomalyCategory::Unavailable => Err(SegmentLogError::Unavailable),
@@ -864,7 +864,7 @@ impl SegmentLog {
             Err(error @ SegmentLogError::Equivocated { .. }) => Some(error),
             Err(error) => return Err(segment_log_error(error)),
         };
-        protection.puncture(at, &frame.opening, frame.ciphertext).await?;
+        protection.puncture(at, &frame.opening, frame.ciphertext, self.record_facts()).await?;
         match fault {
             Some(error) => Err(segment_log_error(error)),
             None => Ok(()),
@@ -1371,18 +1371,19 @@ mod tests {
             panic!("a reader does not seal")
         }
 
-        async fn open(&self, _: Lsn, _: &rtdb_history::frame_header::FrameOpening, _: &[u8; 32], _: &[u8]) -> Result<Option<Bytes>> {
+        async fn open(&self, _: Lsn, _: &rtdb_history::frame_header::FrameOpening, _: &[u8; 32], _: &[u8], _: &dyn rtdb_format::log_record::RecordFacts) -> Result<Option<Bytes>> {
             self.opened.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             Err(self.record_refusal.clone().expect("unadmitted frame header passed verification"))
         }
 
         async fn open_restore_opening(
             &self, _: Lsn, _: &rtdb_history::frame_header::FrameOpening, _: &[u8; 32], _: &[u8],
+            _: &dyn rtdb_format::log_record::RecordFacts,
         ) -> Result<Option<rtdb_history::frame_header::RestoredRecordOpening>> {
             Err(self.record_refusal.clone().expect("unadmitted frame header passed verification"))
         }
 
-        async fn puncture(&self, _: Lsn, _: &rtdb_history::frame_header::FrameOpening, _: &[u8]) -> Result<()> {
+        async fn puncture(&self, _: Lsn, _: &rtdb_history::frame_header::FrameOpening, _: &[u8], _: &dyn rtdb_format::log_record::RecordFacts) -> Result<()> {
             panic!("a frame with uninstalled or malformed coordinates cannot be punctured")
         }
 

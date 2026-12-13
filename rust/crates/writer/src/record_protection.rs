@@ -2,6 +2,7 @@ use rtdb_unit_store::unit_store::UnitStore;
 use std::sync::Arc;
 
 use bytes::Bytes;
+use rtdb_format::log_record::{AlignedRecordFacts, RecordFacts};
 use logkeeper_contract::{BatchSeal, Lsn, SegmentRef};
 use rtdb_value::{schema::Schema};
 use rtdb_tx::log_entry::OpenedBody;
@@ -76,7 +77,7 @@ impl DomainRecordKeys {
         let at = birth.witness.genesis.base;
         let frame = &birth.frame.opening;
         let Some((_, rtdb_tx::log_entry::OpenedBody::Forked { opening, .. }, _)) =
-            protection.open_payload(at, frame, &frame.commitment()?, &ciphertext).await?
+            protection.open_payload(at, frame, &frame.commitment()?, &ciphertext, &AlignedRecordFacts).await?
         else { return Ok(None); };
         Ok(opening)
     }
@@ -93,7 +94,7 @@ pub trait FrameAgreement: Send + Sync {
 
     fn coordinates(&self, header: &FrameHeader) -> Result<FrameCoordinates>;
     fn restore_commitment(&self, header: &FrameHeader) -> Result<Option<[u8; 32]>>;
-    fn admit(&self, database: uuid::Uuid, at: Lsn, header: &FrameHeader, payload: &RecordPayload) -> Result<OpenedBody>;
+    fn admit(&self, database: uuid::Uuid, at: Lsn, header: &FrameHeader, payload: &RecordPayload, facts: &dyn RecordFacts) -> Result<OpenedBody>;
 }
 
 pub struct AlignedAgreement;
@@ -107,7 +108,7 @@ impl FrameAgreement for AlignedAgreement {
         header.restore_digest()
     }
 
-    fn admit(&self, database: uuid::Uuid, at: Lsn, header: &FrameHeader, payload: &RecordPayload) -> Result<OpenedBody> {
+    fn admit(&self, database: uuid::Uuid, at: Lsn, header: &FrameHeader, payload: &RecordPayload, _: &dyn RecordFacts) -> Result<OpenedBody> {
         let (epoch, body) = rtdb_tx::log_entry::payload_body(payload.plaintext(), header, at)?;
         if !rtdb_tx::log_entry::agrees_with_header(
             database, at.0, epoch, &body, header,
@@ -130,11 +131,11 @@ impl LogRecordProtection {
     }
 
     pub(crate) async fn open_payload(
-        &self, at: Lsn, opening: &FrameOpening, commit: &[u8; 32], sealed: &[u8],
+        &self, at: Lsn, opening: &FrameOpening, commit: &[u8; 32], sealed: &[u8], facts: &dyn RecordFacts,
     ) -> Result<Option<(RecordPayload, OpenedBody, Option<RestoredRecordOpening>)>> {
         let coordinates = self.agreement.coordinates(&opening.header)?;
         let Some(payload) = self.keys.open(coordinates.address(at)?, &opening.header, commit, sealed).await? else { return Ok(None); };
-        let body = self.agreement.admit(self.keys.database(), at, &opening.header, &payload)?;
+        let body = self.agreement.admit(self.keys.database(), at, &opening.header, &payload, facts)?;
         let restored_opening = match &body {
             OpenedBody::Sections(sections) => rtdb_tx::log_entry::restored_control_fields(at, coordinates, sections)?
                 .map(|fields| payload.restored_opening(fields)).transpose()?,
@@ -185,28 +186,29 @@ impl RecordProtection for LogRecordProtection {
         Ok((opening, sealed, restore_opening))
     }
 
-    async fn open(&self, at: Lsn, opening: &FrameOpening, commit: &[u8; 32], sealed: &[u8]) -> Result<Option<Bytes>> {
-        Ok(self.open_payload(at, opening, commit, sealed).await?
+    async fn open(&self, at: Lsn, opening: &FrameOpening, commit: &[u8; 32], sealed: &[u8], facts: &dyn RecordFacts) -> Result<Option<Bytes>> {
+        Ok(self.open_payload(at, opening, commit, sealed, facts).await?
             .map(|(payload, _, _)| Bytes::copy_from_slice(payload.plaintext())))
     }
 
     async fn open_restore_opening(
-        &self, at: Lsn, opening: &FrameOpening, commit: &[u8; 32], sealed: &[u8],
+        &self, at: Lsn, opening: &FrameOpening, commit: &[u8; 32], sealed: &[u8], facts: &dyn RecordFacts,
     ) -> Result<Option<RestoredRecordOpening>> {
-        Ok(self.open_payload(at, opening, commit, sealed).await?
+        Ok(self.open_payload(at, opening, commit, sealed, facts).await?
             .and_then(|(_, _, restored)| restored))
     }
 
-    async fn puncture(&self, at: Lsn, opening: &FrameOpening, sealed: &[u8]) -> Result<()> {
+    async fn puncture(&self, at: Lsn, opening: &FrameOpening, sealed: &[u8], facts: &dyn RecordFacts) -> Result<()> {
         let address = self.agreement.coordinates(&opening.header)?.address(at)?;
         if self.agreement.restore_commitment(&opening.header)?.is_some() {
             let commit = opening.commitment()?;
-            match self.open_payload(at, opening, &commit, sealed).await {
+            match self.open_payload(at, opening, &commit, sealed, facts).await {
                 Ok(None) => return Ok(()),
                 Ok(Some((_, OpenedBody::Sections(sections), _)))
                     if sections.section(<rtdb_history::lineage::Restored as Schema>::NAME).is_some() => return Ok(()),
                 Ok(Some(_)) => {}
-                Err(error) if error.category() == AnomalyCategory::Unavailable => return Err(error),
+                Err(error) if error.category() == AnomalyCategory::Unavailable
+                    || error.code == rtdb_format::errors::RECORD_EXTENSION_UNSUPPORTED => return Err(error),
                 Err(_) => {}
             }
         }
@@ -284,14 +286,14 @@ mod tests {
         let restored_opening = restored_opening.expect("restored opening");
         let commit = opening.commitment().unwrap();
         assert_eq!(
-            protection.open_restore_opening(Lsn(5), &opening, &commit, &sealed).await.unwrap(),
+            protection.open_restore_opening(Lsn(5), &opening, &commit, &sealed, &AlignedRecordFacts).await.unwrap(),
             Some(restored_opening),
         );
 
         // Puncturing a Restored control record is a no-op so it remains readable.
-        protection.puncture(Lsn(5), &opening, &sealed).await.unwrap();
+        protection.puncture(Lsn(5), &opening, &sealed, &AlignedRecordFacts).await.unwrap();
         assert_eq!(
-            protection.open_restore_opening(Lsn(5), &opening, &commit, &sealed).await.unwrap(),
+            protection.open_restore_opening(Lsn(5), &opening, &commit, &sealed, &AlignedRecordFacts).await.unwrap(),
             Some(restored_opening),
         );
 
@@ -300,7 +302,7 @@ mod tests {
         let (wrong_opening, wrong_sealed, _) = restore_frame(&log, Lsn(5), wrong_fields, &encoded_record).await;
         let wrong_commit = wrong_opening.commitment().unwrap();
         assert!(matches!(
-            protection.open_payload(Lsn(5), &wrong_opening, &wrong_commit, &wrong_sealed).await,
+            protection.open_payload(Lsn(5), &wrong_opening, &wrong_commit, &wrong_sealed, &AlignedRecordFacts).await,
             Err(error) if error.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::PlainCommitment))
         ));
     }
@@ -341,7 +343,7 @@ mod tests {
         assert!(opening.header.restore_digest().unwrap().is_some());
         let commit = opening.commitment().unwrap();
         assert!(matches!(
-            protection.open_payload(Lsn(1), &opening, &commit, &sealed).await,
+            protection.open_payload(Lsn(1), &opening, &commit, &sealed, &AlignedRecordFacts).await,
             Err(error) if error.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::PlainCommitment))
         ));
 
@@ -400,7 +402,7 @@ mod tests {
         };
         let (direct_opening, direct_sealed, _) = restore_frame(&log, Lsn(2), direct_claimed, &encoded_record).await;
         let direct_commit = direct_opening.commitment().unwrap();
-        protection.puncture(Lsn(2), &direct_opening, &direct_sealed).await.unwrap();
+        protection.puncture(Lsn(2), &direct_opening, &direct_sealed, &AlignedRecordFacts).await.unwrap();
         let direct_address = direct_opening.header.address(Lsn(2)).unwrap();
         assert!(protection.keys.open(direct_address, &direct_opening.header, &direct_commit, &direct_sealed).await.unwrap().is_none());
     }

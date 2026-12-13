@@ -31,6 +31,10 @@ impl PlacedRecordFacts {
 }
 
 impl RecordFacts for PlacedRecordFacts {
+    fn require_extension(&self) -> Result<()> {
+        Ok(())
+    }
+
     fn receipt_extension_len(&self, bytes: &[u8]) -> Result<usize> {
         crate::XactOpening::retained_len(bytes)
     }

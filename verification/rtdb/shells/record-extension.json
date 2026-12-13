@@ -6,8 +6,9 @@
       ],
       "require": {
         "the operation family keeps its identity and carries only the tag and original bytes": "pub enum Record \\{[\\s\\S]*?Beacon,[\\s\\S]*?Extension \\{ tag: u32, bytes: Vec<u8> \\},\\s*\\}[\\s\\S]*?const NAME: &\\x27static str = \"rtdb.format.ShardOperation\";\\s*const ID: SchemaId = SchemaId\\(\\*b\"RTDB shard operation section v1\\\\0\"\\);[\\s\\S]*?Ok\\(Self::Extension \\{ tag: extension_tag\\(bytes\\)\\?, bytes: bytes.to_vec\\(\\) \\}\\)",
-        "the aligned codec refuses critical operations typed": "impl\\ RecordFacts\\ for\\ AlignedRecordFacts\\ \\{\\s*fn\\ project_extension\\(\\&self,\\ _:\\ \\&Record\\)\\ \\->\\ Result<RecordProjection>\\ \\{\\s*Err\\(extension_unsupported\\(\\)\\)\\s*\\}[\\s\\S]*?Anomaly::from_code\\(crate::errors::RECORD_EXTENSION_UNSUPPORTED,",
-        "the base validates the one outer field before it may be carried": "if !PLACED_TAGS\\.contains\\(&tag\\) \\|\\| wire != WireType::LengthDelimited \\{[\\s\\S]*?if usize::try_from\\(length\\)\\.ok\\(\\) != Some\\(payload.len\\(\\)\\) \\{[\\s\\S]*?if !bytes.starts_with\\(&prefix\\) \\{"
+        "the aligned codec refuses critical operations typed": "impl\\ RecordFacts\\ for\\ AlignedRecordFacts\\ \\{[\\s\\S]*?fn\\ project_extension\\(\\&self,\\ _:\\ \\&Record\\)\\ \\->\\ Result<RecordProjection>\\ \\{\\s*Err\\(extension_unsupported\\(\\)\\)\\s*\\}[\\s\\S]*?Anomaly::from_code\\(crate::errors::RECORD_EXTENSION_UNSUPPORTED,",
+        "the base validates the one outer field before it may be carried": "if !PLACED_TAGS\\.contains\\(&tag\\) \\|\\| wire != WireType::LengthDelimited \\{[\\s\\S]*?if usize::try_from\\(length\\)\\.ok\\(\\) != Some\\(payload.len\\(\\)\\) \\{[\\s\\S]*?if !bytes.starts_with\\(&prefix\\) \\{",
+        "aligned facts refuse before opening a critical operation": "impl RecordFacts for AlignedRecordFacts \\{\\s*fn require_extension\\(&self\\) -> Result<\\(\\)> \\{\\s*Err\\(extension_unsupported\\(\\)\\)\\s*\\}"
       }
     },
     {
@@ -31,8 +32,8 @@
         "rust/crates/log/src/segment_log.rs"
       ],
       "require": {
-        "an uninstalled record refuses without a corruption verdict": "else if error.code == rtdb_format::errors::RECORD_EXTENSION_UNSUPPORTED \\{\\s*Some\\(Self::Record\\)\\s*\\}[\\s\\S]*?Some\\(kind\\) => SegmentLogError::Extension \\{ at, kind \\},[\\s\\S]*?match protection\\.open\\(at, &frame\\.opening, &record\\.plain_commit, frame\\.ciphertext\\)\\.await \\{\\s*Ok\\(plain\\) => Ok\\(plain\\),\\s*Err\\(error\\) if error\\.is\\(&Kind::Fault\\(FaultKind::PlainCommitment\\)\\) => Err\\(self\\.commitment_fault\\(segment, at, batch\\.seal\\)\\.await\\),\\s*Err\\(error\\) if error.category\\(\\) == AnomalyCategory::Unavailable => Err\\(SegmentLogError::Unavailable\\),\\s*Err\\(error\\) => Err\\(ExtensionKind::from_opening_error\\(error, at\\)\\),",
-        "a base-only reader's RECORD_EXTENSION_UNSUPPORTED refusal caches no verified clean verdict, releases no plaintext and authorises no puncture": "pub async fn open_frame\\([\\s\\S]*?let \\(frame, protection\\) = self\\.verified_record\\(at, record, segment, batch\\)\\.await\\?;\\s*let Some\\(plain\\) = self\\.open_verified\\(at, record, segment, batch, &frame, protection\\)\\.await\\? else \\{ return Ok\\(None\\); \\};\\s*commitment::StoredFrame \\{ opening: frame\\.opening, ciphertext: &plain \\}\\.encode_opened[\\s\\S]*?async fn open_verified\\([\\s\\S]*?match protection\\.open\\(at, &frame\\.opening, &record\\.plain_commit, frame\\.ciphertext\\)\\.await \\{[^{}]*?Err\\(error\\) => Err\\(ExtensionKind::from_opening_error\\(error, at\\)\\),\\s*\\}\\s*\\}[\\s\\S]*?pub async fn puncture_frame\\([\\s\\S]*?let fault = match self\\.open_verified\\(at, record, segment, batch, &frame, protection\\)\\.await \\{\\s*Ok\\(None\\) => return Ok\\(\\(\\)\\),\\s*Ok\\(Some\\(_\\)\\) => None,\\s*Err\\(error @ SegmentLogError::Equivocated \\{ \\.\\. \\}\\) => Some\\(error\\),\\s*Err\\(error\\) => return Err\\(segment_log_error\\(error\\)\\),\\s*\\};\\s*protection\\.puncture\\("
+        "an uninstalled record refuses without a corruption verdict": "else if error.code == rtdb_format::errors::RECORD_EXTENSION_UNSUPPORTED \\{\\s*Some\\(Self::Record\\)\\s*\\}[\\s\\S]*?Some\\(kind\\) => SegmentLogError::Extension \\{ at, kind \\},[\\s\\S]*?match protection\\.open\\(at, &frame\\.opening, &record\\.plain_commit, frame\\.ciphertext, self\\.record_facts\\(\\)\\)\\.await \\{\\s*Ok\\(plain\\) => Ok\\(plain\\),\\s*Err\\(error\\) if error\\.is\\(&Kind::Fault\\(FaultKind::PlainCommitment\\)\\) => Err\\(self\\.commitment_fault\\(segment, at, batch\\.seal\\)\\.await\\),\\s*Err\\(error\\) if error.category\\(\\) == AnomalyCategory::Unavailable => Err\\(SegmentLogError::Unavailable\\),\\s*Err\\(error\\) => Err\\(ExtensionKind::from_opening_error\\(error, at\\)\\),",
+        "a base-only reader's RECORD_EXTENSION_UNSUPPORTED refusal caches no verified clean verdict, releases no plaintext and authorises no puncture": "pub async fn open_frame\\([\\s\\S]*?let \\(frame, protection\\) = self\\.verified_record\\(at, record, segment, batch\\)\\.await\\?;\\s*let Some\\(plain\\) = self\\.open_verified\\(at, record, segment, batch, &frame, protection\\)\\.await\\? else \\{ return Ok\\(None\\); \\};\\s*commitment::StoredFrame \\{ opening: frame\\.opening, ciphertext: &plain \\}\\.encode_opened[\\s\\S]*?async fn open_verified\\([\\s\\S]*?match protection\\.open\\(at, &frame\\.opening, &record\\.plain_commit, frame\\.ciphertext, self\\.record_facts\\(\\)\\)\\.await \\{[^{}]*?Err\\(error\\) => Err\\(ExtensionKind::from_opening_error\\(error, at\\)\\),\\s*\\}\\s*\\}[\\s\\S]*?pub async fn puncture_frame\\([\\s\\S]*?let fault = match self\\.open_verified\\(at, record, segment, batch, &frame, protection\\)\\.await \\{\\s*Ok\\(None\\) => return Ok\\(\\(\\)\\),\\s*Ok\\(Some\\(_\\)\\) => None,\\s*Err\\(error @ SegmentLogError::Equivocated \\{ \\.\\. \\}\\) => Some\\(error\\),\\s*Err\\(error\\) => return Err\\(segment_log_error\\(error\\)\\),\\s*\\};\\s*protection\\.puncture\\("
       }
     },
     {
@@ -73,6 +74,22 @@
       ],
       "require": {
         "the retained record decoder uses the database's installed record facts": "self\\.record_facts\\(\\)\\.validate_positioned_extension\\(&operation, header, at\\.0\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/write/agreement.rs"
+      ],
+      "require": {
+        "positioned admission checks that the database has installed critical record facts": "let body = open_placed_body\\(&framed\\.record, &next, at, \\|operation\\| \\{\\s*facts\\.require_extension\\(\\)\\?;\\s*PlacedRecordFacts\\.open\\(operation\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/record_protection.rs"
+      ],
+      "require": {
+        "record protection uses its caller's record facts for each admission": "let body = self\\.agreement\\.admit\\(self\\.keys\\.database\\(\\), at, &opening\\.header, &payload, facts\\)\\?;"
       }
     }
   ]

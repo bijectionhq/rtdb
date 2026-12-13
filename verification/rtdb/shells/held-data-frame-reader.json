@@ -37,7 +37,7 @@
         "rust/crates/writer/src/record_protection.rs"
       ],
       "require": {
-        "X1-S opens the protected Held body at its authenticated position": "self\\.keys\\.open\\(coordinates\\.address\\(at\\)\\?,\\s+\\&opening\\.header,\\s+commit,\\s+sealed\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\};[\\s\\S]*?let\\s+body\\s+=\\s+self\\.agreement\\.admit\\(self\\.keys\\.database\\(\\),\\s+at,\\s+\\&opening\\.header,\\s+\\&payload\\)\\?;"
+        "X1-S opens the protected Held body at its authenticated position": "self\\.keys\\.open\\(coordinates\\.address\\(at\\)\\?,\\s+\\&opening\\.header,\\s+commit,\\s+sealed\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\};[\\s\\S]*?let\\s+body\\s+=\\s+self\\.agreement\\.admit\\(self\\.keys\\.database\\(\\),\\s+at,\\s+\\&opening\\.header,\\s+\\&payload,\\s+facts\\)\\?;"
       }
     },
     {

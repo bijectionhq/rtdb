@@ -42,15 +42,15 @@ pub trait RecordProtection: Send + Sync {
         &self, at: Lsn, address: FrameAddress, header: SealHeader<'_>, plain: &[u8],
     ) -> Result<(FrameOpening, Bytes, Option<RestoredRecordOpening>)>;
 
-    async fn open(&self, at: Lsn, opening: &FrameOpening, commit: &[u8; 32], sealed: &[u8]) -> Result<Option<Bytes>>;
+    async fn open(&self, at: Lsn, opening: &FrameOpening, commit: &[u8; 32], sealed: &[u8], facts: &dyn rtdb_format::log_record::RecordFacts) -> Result<Option<Bytes>>;
 
     /// Recovers the keyless `RestoredRecordOpening` of a committed `Record::Restored` frame using its record key.
     async fn open_restore_opening(
-        &self, at: Lsn, opening: &FrameOpening, commit: &[u8; 32], sealed: &[u8],
+        &self, at: Lsn, opening: &FrameOpening, commit: &[u8; 32], sealed: &[u8], facts: &dyn rtdb_format::log_record::RecordFacts,
     ) -> Result<Option<RestoredRecordOpening>>;
 
     /// Erases the frame at `at`, whose keyring unit `opening` names (SHARD-v1 §11 F3).
-    async fn puncture(&self, at: Lsn, opening: &FrameOpening, sealed: &[u8]) -> Result<()>;
+    async fn puncture(&self, at: Lsn, opening: &FrameOpening, sealed: &[u8], facts: &dyn rtdb_format::log_record::RecordFacts) -> Result<()>;
 
     async fn fault(&self, segment: &SegmentRef, at: Lsn, seal: BatchSeal);
 }

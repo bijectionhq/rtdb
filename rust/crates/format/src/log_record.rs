@@ -124,6 +124,8 @@ impl RecordProjection {
 
 /// Interprets opaque operations for base consumers using the installed runtime.
 pub trait RecordFacts: Send + Sync {
+    /// Refuses a critical operation before positioned admission if its interpreter is absent.
+    fn require_extension(&self) -> Result<()>;
     /// Checks the operation at its retained frame's position using the original header bytes.
     fn validate_positioned_extension(&self, extension: &Record, header: &[u8], at: u64) -> Result<()>;
     fn project_extension(&self, extension: &Record) -> Result<RecordProjection>;
@@ -142,6 +144,10 @@ pub fn record_projection(record: &ContinuingRecord, facts: &dyn RecordFacts) -> 
 pub struct AlignedRecordFacts;
 
 impl RecordFacts for AlignedRecordFacts {
+    fn require_extension(&self) -> Result<()> {
+        Err(extension_unsupported())
+    }
+
     fn project_extension(&self, _: &Record) -> Result<RecordProjection> {
         Err(extension_unsupported())
     }

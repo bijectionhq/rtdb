@@ -5979,3 +5979,7 @@ Rust regressions are written and remain unrun under resume item 31.
 
 - Run `cargo test --locked -p rtdb-writer --lib runtime::tests`, `cargo test --locked -p rtdb-shard --lib a_never_placed_database_with_reservations_stays_base`, and the hosted pre-Place fork, terminal parent, fork floor and sealed-history regressions.
 - s2 judgement. Decision 12 leaves evidence-only floor reads on the signed-frame fact registry so a directory or parked Move proof does not acquire a replay, key or live-runtime dependency. A runtime reader uses the same floor operation.
+
+## Record-family review authenticated refusal
+
+- Run `cargo test --locked -p rtdb-shard --lib home_appends_only_its_own_stream_to_its_seated_log_and_refuses_another_shard_s_batch`, `cargo test --locked -p rtdb-log --lib an_uninstalled_record_refuses_after_the_seal_and_does_not_authorise_puncture`, and `cargo test --locked -p rtdb-writer --lib record_protection` for the shared admission port.

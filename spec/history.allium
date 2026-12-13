@@ -13,6 +13,7 @@
 -- Every read rechecks the operation, so a later installed reader can still quarantine the same bytes.
 -- When the interpreter is installed, malformed placed contents follow commitment-fault quarantine.
 -- The database log's installed record facts open retained critical operations and check them at their recorded positions.
+-- Positioned admission uses those same facts to refuse an uninstalled critical operation before opening its opaque bytes.
 -- Authenticated admission and retained decode share the positioned operation rules.
 -- The dedicated register checkpoints its live turns, redemptions, sequence floor and restore fence in rtdb.fold.DedicatedTurnSnapshot.
 -- A finished turn cannot be reissued after reopening a checkpoint because the checkpoint retains its sequence floor.

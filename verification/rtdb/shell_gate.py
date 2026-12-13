@@ -20964,8 +20964,8 @@ class ShellTests(unittest.TestCase):
              "core.set_shards(capacity);\n        core.start_shards(self).await",
              ("core.request_shard_capacity(capacity);\n        Ok(())",)),
             ("the first Split carries its own capacity to the writer turn",
-             ".split_shard_to(ShardId(split.giver), ShardId(split.receiver), places, split.node.clone(), shards)",
-             (".split_shard_to(ShardId(split.giver), ShardId(split.receiver), places, split.node.clone(), NonZeroU32::MIN)",)),
+             ".split_shard_to(self.giver, self.receiver, self.places, self.node, self.capacity)",
+             (".split_shard_to(self.giver, self.receiver, self.places, self.node, NonZeroU32::MIN)",)),
             ("a private cold rewind verifies and archives the exact source and its singleton marker",
              "if seal.previous_last != parked.through || seal.last != at || seal.chain != keeper_chain",
              ("if seal.last != at || seal.chain != keeper_chain",)),
@@ -21025,6 +21025,14 @@ class ShellTests(unittest.TestCase):
              ".with_record_facts(self.ports.record_facts.unwrap_or(&rtdb_format::log_record::AlignedRecordFacts))", ""),
             ("the retained record decoder uses the database's installed record facts",
              "self.record_facts().validate_positioned_extension(&operation, header, at.0)?;", ""),
+            ("aligned facts refuse before opening a critical operation",
+             "fn require_extension(&self) -> Result<()> {\n        Err(extension_unsupported())",
+             "fn require_extension(&self) -> Result<()> {\n        Ok(())"),
+            ("positioned admission checks that the database has installed critical record facts",
+             "            facts.require_extension()?;\n", ""),
+            ("record protection uses its caller's record facts for each admission",
+             "self.agreement.admit(self.keys.database(), at, &opening.header, &payload, facts)?",
+             "self.agreement.admit(self.keys.database(), at, &opening.header, &payload, &PlacedRecordFacts)?"),
         ):
             self.check_rejected_replacements("record-extension", law, original, (mutant,))
 
@@ -21879,10 +21887,10 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "frame-commitment", "puncture checks the original frame then punctures its ciphertext",
-            "protection.puncture(at, &frame.opening, frame.ciphertext).await?;",
+            "protection.puncture(at, &frame.opening, frame.ciphertext, self.record_facts()).await?;",
             (
                 "if frame.self.agreement.restore_commitment(&opening.header)?.is_some() { return Ok(()); }\n"
-                "        protection.puncture(at, &frame.opening, frame.ciphertext).await?;",
+                "        protection.puncture(at, &frame.opening, frame.ciphertext, self.record_facts()).await?;",
             ),
         )
         self.check_rejected_replacements(
@@ -29930,8 +29938,8 @@ class ShellTests(unittest.TestCase):
              "self.record_facts().validate_positioned_extension(&operation, header, at.0)?;",
              ("self.record_facts().validate_positioned_extension(&operation, header, 1)?;",)),
             ("X1-S opens the protected Held body at its authenticated position",
-             "self.agreement.admit(self.keys.database(), at, &opening.header, &payload)?",
-             ("self.agreement.admit(self.keys.database(), Lsn(1), &opening.header, &payload)?",)),
+             "self.agreement.admit(self.keys.database(), at, &opening.header, &payload, facts)?",
+             ("self.agreement.admit(self.keys.database(), Lsn(1), &opening.header, &payload, facts)?",)),
             ("X.11 records Home's Held at its sealed version without folding a transaction",
              "entry.coordinates.version(lsn)?.0 >= *v", ("entry.coordinates.version(lsn)?.0 > *v",)),
             ("X.11 records Home's Held at its sealed version without folding a transaction",

@@ -525,6 +525,10 @@ async fn assert_first_placement_admits_its_schema(log: &rtdb_log::segment_log::S
     assert_eq!(at, placed_at);
     use rtdb_tx::log_entry::RecordLog as _;
     let uninstalled = log.clone().with_record_facts(&rtdb_format::log_record::AlignedRecordFacts);
+    use rtdb_log::segment_log::{ExtensionKind, ScanError, SegmentLogError};
+    for _ in 0..2 {
+        assert_eq!(uninstalled.records(at..=at).next().await, Some(Err(ScanError::Read(SegmentLogError::Extension { at, kind: ExtensionKind::Record }))));
+    }
     let Err(error) = uninstalled.decode(at, &bytes) else { panic!("an uninstalled record must refuse") };
     assert_eq!(error.code, rtdb_format::errors::RECORD_EXTENSION_UNSUPPORTED);
     let placement = crate::write::records::decode_placed(&log, at, &bytes).unwrap();

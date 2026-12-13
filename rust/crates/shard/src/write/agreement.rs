@@ -167,13 +167,14 @@ impl FrameAgreement for PlacedAgreement {
 
     fn admit(
         &self, database: uuid::Uuid, at: Lsn, header: &FrameHeader,
-        payload: &rtdb_unit_store::record_payload::RecordPayload,
+        payload: &rtdb_unit_store::record_payload::RecordPayload, facts: &dyn rtdb_format::log_record::RecordFacts,
     ) -> Result<OpenedBody> {
         let Some(next) = placed_header(header)? else {
-            return rtdb_writer::record_protection::AlignedAgreement.admit(database, at, header, payload);
+            return rtdb_writer::record_protection::AlignedAgreement.admit(database, at, header, payload, facts);
         };
         let framed = rtdb_log::segment_log::unframe_frame_payload(payload.plaintext(), header)?;
         let body = open_placed_body(&framed.record, &next, at, |operation| {
+            facts.require_extension()?;
             PlacedRecordFacts.open(operation).map_err(|error| {
                 if error.code == rtdb_format::errors::INVALID_LOG_ENVELOPE || error.code == rtdb_format::errors::LOG_CORRUPTED {
                     rtdb_writer::record_protection::invalid_opening().with_context("cause", error.code.name.into())
