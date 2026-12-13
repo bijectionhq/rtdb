@@ -384,6 +384,12 @@ pub trait Plane: Send + Sync + 'static {
     /// are in files. Never called at N = 1, where the writer restores its own log.
     async fn restore(&self, core: &mut WriterCore, time: Timestamp, keep_undone: Option<String>) -> Result<super::restore::Restored>;
 
+    /// Whether a cold root needs composition over placed owners for a fork or a restore.
+    fn fork_places_owners(&self, head: &HeadState) -> Result<bool>;
+
+    /// Databases whose objects a shared birth must reference before publishing its catalog.
+    fn fork_referenced_owners(&self, head: &HeadState) -> Result<Vec<Uuid>>;
+
     /// Composes the birth of the fork child `child` of a database of more than one shard at `from` (SHARD-v2 R60 P1 §4, u = w):
     /// every owner flushed to its root at or above the cut and its last adopted `Place`, home's root of roots published listing
     /// them, and the child's head composed from home's image and every owner's root at its share, which
@@ -536,6 +542,20 @@ impl Plane for NoPlane {
         _: Timestamp,
     ) -> Result<rtdb_fold_persisted::catalog::Decision> { Err(unsupported()) }
     async fn restore(&self, _: &mut WriterCore, _: Timestamp, _: Option<String>) -> Result<super::restore::Restored> { Err(unsupported()) }
+    fn fork_places_owners(&self, head: &HeadState) -> Result<bool> {
+        if head.meta.placed() {
+            return Err(unsupported());
+        }
+        Ok(!head.catalog().shard_roots().is_empty())
+    }
+
+    fn fork_referenced_owners(&self, head: &HeadState) -> Result<Vec<Uuid>> {
+        if head.meta.placed() {
+            return Err(unsupported());
+        }
+        Ok(Vec::new())
+    }
+
     async fn compose_fork(
         &self, _: &mut WriterCore, _: Uuid, _: rtdb_fold_persisted::persisted::history::ForkFrom,
     ) -> Result<crate::pipeline::fork::placed::ComposedChild> { Err(unsupported()) }
@@ -550,10 +570,8 @@ impl Plane for NoPlane {
     ) -> Result<crate::pipeline::fork::placed::ComposedChild> { Err(unsupported()) }
     async fn pin_fork(&self, _: &mut WriterCore, _: rtdb_history::lineage::ForkPinned) -> Result<()> { Err(unsupported()) }
 
-    /// A writer with no shard runtime configured never ran shards: a lost root with no placement succeeds at N = 1, and one that
-    /// places a cell was not written by it.
     async fn compose_successor(&self, core: &mut WriterCore, _: LostHome) -> Result<Option<ComposedSuccessor>> {
-        if core.state().transactions.head().meta.shard_placement().is_absent() { Ok(None) } else { Err(unsupported()) }
+        if core.state().transactions.head().meta.placed() { Err(unsupported()) } else { Ok(None) }
     }
     async fn require_unplaced_since(&self, _: &WriterCore, _: &rtdb_log::DatabaseLog, _: Lsn) -> Result<()> { Ok(()) }
     async fn call(&self, _: &mut WriterCore, _: PlaneRequest) -> Result<PlaneAnswer> { Err(unsupported()) }

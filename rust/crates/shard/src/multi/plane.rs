@@ -487,6 +487,17 @@ impl Plane for ShardPlane {
         core.restore_shards(time, keep_undone).await
     }
 
+    fn fork_places_owners(&self, head: &HeadState) -> Result<bool> {
+        let placement = head.meta.shard_placement();
+        Ok(placement.shards().any(|shard| shard != ShardId::HOME && !placement.ranges_of(shard).is_empty())
+            || !head.catalog().shard_roots().is_empty())
+    }
+
+    fn fork_referenced_owners(&self, head: &HeadState) -> Result<Vec<Uuid>> {
+        let owners = head.meta.shard_placement().owner_databases();
+        Ok(owners.current.into_iter().chain(owners.retired).collect())
+    }
+
     async fn compose_fork(
         &self, core: &mut WriterCore, child: Uuid, from: rtdb_fold_persisted::persisted::history::ForkFrom,
     ) -> Result<rtdb_writer::ComposedChild> {

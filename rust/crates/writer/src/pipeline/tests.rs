@@ -388,6 +388,22 @@ async fn a_fenced_old_segment_never_answers_the_exact_head() {
 }
 
 #[tokio::test]
+async fn base_fork_decisions_refuse_a_catalog_that_requires_the_placed_runtime() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let writer = cell.writer(DATABASE, 1).await;
+    let base = writer.plane();
+    let head = writer.head();
+    assert!(!base.fork_places_owners(&head).unwrap());
+    assert!(base.fork_referenced_owners(&head).unwrap().is_empty());
+
+    let placed = rtdb_fold_persisted::catalog::roots::admit_placed_birth(&head.meta).unwrap();
+    let placed = head.with_meta(Arc::new(placed));
+    assert_eq!(base.fork_places_owners(&placed).unwrap_err().code, crate::errors::SHARD_UNSUPPORTED);
+    assert_eq!(base.fork_referenced_owners(&placed).unwrap_err().code, crate::errors::SHARD_UNSUPPORTED);
+}
+
+#[tokio::test]
 async fn a_fork_child_writes_from_the_pinned_parent_root_and_the_parent_is_unaffected() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

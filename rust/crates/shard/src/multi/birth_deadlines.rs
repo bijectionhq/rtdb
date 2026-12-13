@@ -235,6 +235,11 @@ impl BirthPlacementVersion {
 }
 
 impl BirthDeadlineSources {
+    /// Every predecessor owner that may still hold an inherited file, including retired owners.
+    pub fn owner_databases(&self) -> std::collections::BTreeSet<Uuid> {
+        crate::birth_owner_databases(self.home.meta.shard_placement())
+    }
+
     /// The sources of a fork child of the parent `parent` born at `u = w` and cut `cut`, from `home`, the parent home's head as it
     /// stands now (at or above the birth's root): its map's trail reaches `u`, and the roots it lists reach the cut and each owner's
     /// last `Place` adopted by `u` ([`crate::birth_listings_at`]). A cell an owner had not adopted at `u` is refused retryably.

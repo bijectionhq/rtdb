@@ -50,15 +50,6 @@ impl ShardedPoint {
     }
 }
 
-/// Whether `head` places a cell outside home or lists another owner's root (SHARD-v2 R60 P1 §8): its root holds the rows of every
-/// owner only by the roots it lists, so a fork of it composes them. A parked database merged every owner back and places none,
-/// though its placement keeps the trail of its `Place`s: it forks and restores as a database of one shard, its masks admitted.
-pub(in crate::pipeline) fn places_owners(head: &rtdb_fold_persisted::head::HeadState) -> bool {
-    let placement = head.meta.shard_placement();
-    placement.shards().any(|shard| shard != rtdb_format::log_record::shard::ShardId::HOME && !placement.ranges_of(shard).is_empty())
-        || !head.catalog().shard_roots().is_empty()
-}
-
 /// The fork cut a child born on `origin` reads: its exact cut, else its cap, else the head.
 fn origin_from(origin: &ChildBasis) -> ForkFrom {
     match origin.exact {
@@ -123,7 +114,7 @@ impl Forks<'_> {
         if self.database.is_sharded() {
             return plane.compose_fork(self.database, child, origin_from(origin)).await.map(Some);
         }
-        if !places_owners(self.database.state().transactions.head()) {
+        if !plane.fork_places_owners(self.database.state().transactions.head())? {
             return Ok(None);
         }
         plane.compose_listed(self.database, child, origin_from(origin), (RootLsn(origin.point.at), origin.point.root)).await.map(Some)

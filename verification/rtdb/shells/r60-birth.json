@@ -1,6 +1,12 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/shard/src/multi/plane.rs"],
+      "require": {
+        "the shard runtime names the parked parent's current and retired owner databases (SHARD-v2 R60 P1 \u00a76, \u00a78)": "fn fork_referenced_owners\\(&self, head: &HeadState\\) -> Result<Vec<Uuid>> \\{\\s*let owners = head\\.meta\\.shard_placement\\(\\)\\.owner_databases\\(\\);\\s*Ok\\(owners\\.current\\.into_iter\\(\\)\\.chain\\(owners\\.retired\\)\\.collect\\(\\)\\)\\s*\\}"
+      }
+    },
+    {
       "paths": [
         "rust/crates/shard/src/multi/fork.rs"
       ],
@@ -28,7 +34,7 @@
         "rust/crates/writer/src/pipeline/fork.rs"
       ],
       "require": {
-        "a fork of a parked database references every owner database its trail names before its child's catalog is durable (SHARD-v2 R60 P1 §6, §8)": "let\\s*owners\\s*=\\s*self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.shard_placement\\(\\)\\.owner_databases\\(\\);\\s*rtdb_unit_store::crypt::lineage::reference_owners\\(\\s*self\\.database\\.store\\.as_ref\\(\\),\\s*child,\\s*owners\\.current\\.into_iter\\(\\)\\.chain\\(owners\\.retired\\),\\s*\\)\\.await\\?;\\s*if\\s*matches!\\(fork\\.cut,\\s*ForkCut::Head\\)\\s*\\{"
+        "a fork of a parked database references every owner database its trail names before its child's catalog is durable (SHARD-v2 R60 P1 §6, §8)": "let\\s*owners\\s*=\\s*self\\.database\\.plane\\(\\)\\.fork_referenced_owners\\(self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\)\\)\\?;\\s*rtdb_unit_store::crypt::lineage::reference_owners\\(\\s*self\\.database\\.store\\.as_ref\\(\\),\\s*child,\\s*owners,\\s*\\)\\.await\\?;\\s*if\\s*matches!\\(fork\\.cut,\\s*ForkCut::Head\\)\\s*\\{"
       }
     },
     {

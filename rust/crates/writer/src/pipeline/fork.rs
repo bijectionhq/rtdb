@@ -31,8 +31,6 @@ use rtdb_fold_persisted::durable_roots::retained::{RegisteredForkBirth, Register
 mod census;
 pub(crate) mod placed;
 
-use placed::places_owners;
-
 /// What a fork child is born on: the point it inherits, and `parent`, the checkpoint of the parent root object holding
 /// that point's publication, which the child's `RootBasis::Fork` names, capped at its `through`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -227,9 +225,9 @@ impl Forks<'_> {
         let mut fork = origin.fork(origin.cut(), window);
         // SHARD-v2 R60 P1 §6, §8: a parked database that ran shards holds files of owner databases its merges composed by
         // reference, so its child references each before any catalog naming them is durable. A database never placed names none.
-        let owners = self.database.state().transactions.head().meta.shard_placement().owner_databases();
+        let owners = self.database.plane().fork_referenced_owners(self.database.state().transactions.head())?;
         rtdb_unit_store::crypt::lineage::reference_owners(
-            self.database.store.as_ref(), child, owners.current.into_iter().chain(owners.retired),
+            self.database.store.as_ref(), child, owners,
         ).await?;
         if matches!(fork.cut, ForkCut::Head) {
             return ColdImage::of(&ColdRoot::Fork(fork), origin.basis());
@@ -697,8 +695,8 @@ impl Forks<'_> {
         let result = async {
             self.database.install_committed(state?);
             // SHARD-v2 R60 P1 §8: a root placing other owners resolves on the version line over every listed root.
-            let (cap, exact) = if places_owners(self.database.state().transactions.head()) {
-                let plane = self.database.plane();
+            let plane = self.database.plane();
+            let (cap, exact) = if plane.fork_places_owners(self.database.state().transactions.head())? {
                 let cut = plane.listed_cut(self.database, from).await?;
                 (Some(cut.system_time), Some((cut.basis.version(), cut.system_time)))
             } else {

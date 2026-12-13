@@ -446,7 +446,7 @@ impl Seats {
         let ancestors: Vec<uuid::Uuid> = sources.home.meta.ancestors().iter().map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
         let chain = rtdb_maintenance::jobs::lineage_chain(buffers.object_store().as_ref(), fork.parent, ancestors).await?;
         let time = rtdb_log::KeeperTime::new(&self.log(child));
-        let owners = rtdb_shard::birth_owner_databases(sources.home.meta.shard_placement());
+        let owners = sources.owner_databases();
         for predecessor in std::iter::once(fork.parent).chain(owners) {
             let inherited = InheritedRoot {
                 predecessor, successor: child.0, root: fork.catalog_root(), root_lsn: rtdb_value::coord::Lsn(fork.at), keys: fork.parent, chain: chain.clone(), placed: false,
