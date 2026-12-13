@@ -35,7 +35,7 @@
 | P21 page successors, audit and derived coverage | `erasure/src/passes/erasure{.rs,/patch.rs,/swap.rs,/plan.rs,/audit.rs}`, `writer/src/{multi/flush,opener}.rs`, `maintenance/src/jobs/domain.rs`, `keys/src/keyrings.rs` and `unit-store/src/unit_store.rs`, and `erasure/src/passes/erasure/page_values.rs` and `fold-persisted/src/catalog/publish_record.rs` | `RTDB.Erase.{PageSuccessors,DerivedCoverage}`, `shells/page-successors.json`, including the nearest-scope check in RTDB's keyring |
 | P21 incident paging for unfinished erases | `erasure/src/passes/erasure.rs` `erase_positions`, `still_owed`, `run_erasures` | `RTDB.Erase.DerivedCoverage` owed-position and paging laws, and `shells/page-successors.json` |
 | Held row admission correspondence, retired at `6b28d62a2d` | `node/src/node/owned_rows.rs` and the owned row history API | Historical `system_time` mount and `shells/held-rows.json` at `6b28d62a2d^` |
-| P22 terminal decision, replay, and disposal | `directory/src/registers/terminal.rs` `TerminalRecord` and `TerminalRegisters::drop_terminal`, `log/src/terminal.rs` `TerminalMemo::{encode, decode}` and `recorded`, `directory/src/log_ended.rs` `LogEnded::{checked, read}` | `RTDB.Serve.Terminal` and `shells/terminal-disposal.json` |
+| P22 terminal decision, replay, and disposal | `cell/src/lifecycle/acts/verbs.rs` terminal order and settlement, `log/src/scoped_head.rs` exact End CAS, `log/src/terminal_register.rs` historical evidence reads, `log/src/ended.rs` disposal witness | `RTDB.Serve.Terminal`, `shells/seal-evidence.json`, and `shells/terminal-disposal.json` |
 | P22 successor manifests, checked admission and ended recovery | `unit-store/src/crypt/lineage.rs`, `fold/src/{durable_roots,persisted/batch_times,persisted/read_set}.rs`, `cell/src/{agent,decide,lifecycle/terminal,lifecycle/terminal/order}.rs`, `log/src/terminal_register.rs`, and `log/src/terminal.rs` | `RTDB.Serve.TerminalSuccessor`, `shells/terminal-successor.json`, and the pinned Logkeeper `law/src/head.rs` `terminal_end` |
 | P22 Heads and terminal cut time through park and cold restore | `writer/src/pipeline/{park,restore}.rs`, `log/src/{database_scope,scoped_head}.rs`, and `cell/src/{agent,head_evidence,lifecycle/terminal}.rs` | `RTDB.Serve.TerminalSuccessor` and `shells/terminal-successor.json` |
 | P22 moved Heads cut time and source digest | `cell/src/lifecycle/pool_move.rs`, `log/src/{database_scope,scoped_head}.rs`, `cell/src/{agent,head_evidence}.rs` | `RTDB.Serve.TerminalSuccessor` adoption laws and `shells/terminal-successor.json` |
@@ -365,10 +365,12 @@ The hiding property uses the cryptographic abstraction for the salted hashes and
 P22 binds the fork witness to both lineage manifests and the exact coordinates written before the birth root.
 The successor check reads the same domain store regardless of the successor's pool or writer placement.
 A local awake head is parked and reread before routing.
-`Begin::Decide` requires a parked observation at the expected position, equality of both time options and a matching successor check.
+Preparing the terminal End requires a parked observation at the expected position, equality of both time options and a matching successor check.
 Logkeeper compares `expected_end` with the cold through position or the recovered hot segment end before installing the terminal head through the versioned compare-and-swap.
-An ended head in the local pool uses recovery, which returns `Gone` before `Begin::Decide` when the register is absent.
-Recovery can resume a matching pending decision, settle a competing pending decision against the head, or return the standing decision from Sealed or Dropped.
+An ended head in the local pool uses recovery before preparing a new End.
+The verified End selects staged evidence and recovers the matching terminal decision.
+An unresolved outcome with a live head remains indeterminate.
+The historical register opens retained evidence for reads and disposal and has no terminal decision writer.
 The time equality law uses the option that storage returns.
 Park and cold restore resolve the time through the same fold lookup as terminal admission.
 At a scoped restore marker that lookup uses the reported time option, including absence, even when the fold uses a concrete cap to mask files.

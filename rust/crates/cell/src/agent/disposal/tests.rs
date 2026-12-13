@@ -61,7 +61,7 @@ impl DatabaseHeads for FinalHead {
 #[tokio::test]
 async fn register_disposal_collects_only_unselected_terminal_evidence() {
     use crate::records::{ControlFamily, TerminalSealEvidenceRecord};
-    use rtdb_log::terminal_register::{ScopedTerminalRecord, TerminalDecision, TerminalRecord};
+    use rtdb_log::terminal_register::{ScopedTerminalRecord, TerminalDecision, TerminalRecord, TerminalRegisters, cas_at};
     use rtdb_value::coord::TerminalCut;
 
     let registers = Registers::in_memory();
@@ -91,9 +91,11 @@ async fn register_disposal_collects_only_unselected_terminal_evidence() {
         cause: EndCause::Terminal { last: None, memo: decision.memo().unwrap().encode().into_bytes() },
         last_masking: logkeeper_contract::Lsn(0),
     }));
-    registers.shared().terminals().put_terminal(&cell, db, None, &ScopedTerminalRecord {
+    let terminal_key = TerminalRegisters::terminal_key(&cell, db).unwrap();
+    let fixture = ScopedTerminalRecord {
         pool: pool.clone(), name: "orders".into(), record: TerminalRecord::Dropped(decision), retain_until: None,
-    }).await.unwrap();
+    };
+    assert!(matches!(cas_at(registers.shared().objects(), &terminal_key, None, &fixture, 6).await.unwrap(), rtdb_store::register::CasOutcome::Applied(_)));
     let marker = DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, db);
     registers.timers().arm(&marker, "node").await.unwrap();
     let claim = claimed(&registers, &marker, &node).await;

@@ -41,8 +41,8 @@ use rtdb_fold_persisted::{meta::{DEFAULT_HISTORY_WINDOW}, durable_roots::ForkCut
 use rtdb_history::writer_evidence::VerifiedSeal;
 use rtdb_log::{PoolLog, restorable_floor::RestorableFloor};
 use rtdb_value::coord::TerminalCut;
-use rtdb_log::terminal_register::{ScopedTerminalRecord, TerminalDecision, TerminalRecord};
-use rtdb_store::register::{Cell, Db, Pool};
+use rtdb_log::terminal_register::{ScopedTerminalRecord, TerminalDecision, TerminalRecord, TerminalRegisters, cas_at};
+use rtdb_store::register::{CasOutcome, Cell, Db, Pool};
 use fixtures::hosted_cell::HostedCell;
 use rtdb_typed::{submit as adapter, model::{ColumnDef, ColumnType, TableDef, TableName, Value}};
 use rtdb_unit_store::reclaim_ledger::CollectionRecords;
@@ -258,7 +258,8 @@ async fn seal_with_hold(
         record: TerminalRecord::Sealed(decision),
         retain_until,
     };
-    registers.shared().terminals().put_terminal(&Cell::new("cell"), db, None, &scoped).await.unwrap();
+    let key = TerminalRegisters::terminal_key(&Cell::new("cell"), db).unwrap();
+    assert!(matches!(cas_at(registers.shared().objects(), &key, None, &scoped, 6).await.unwrap(), CasOutcome::Applied(_)));
     through.0
 }
 
@@ -516,7 +517,12 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
     assert_exact_seal(&page4, terminal);
 
     // Dropping the sealed database during its retention hold keeps serving the same Exact pages.
-    assert!(registers.shared().terminals().drop_terminal(&Cell::new("cell"), db).await.unwrap().is_some());
+    let cell = Cell::new("cell");
+    let sealed = registers.shared().terminals().terminal(&cell, db).await.unwrap().unwrap();
+    let TerminalRecord::Sealed(decision) = sealed.value.record else { panic!("expected a sealed fixture"); };
+    let dropped = ScopedTerminalRecord { record: TerminalRecord::Dropped(decision), ..sealed.value };
+    let key = TerminalRegisters::terminal_key(&cell, db).unwrap();
+    assert!(matches!(cas_at(registers.shared().objects(), &key, Some(&sealed.tag), &dropped, 6).await.unwrap(), CasOutcome::Applied(_)));
     let after_drop = sealed_changes(&authorized, sealed_request(db, floor_pos, None, 1)).await.unwrap();
     assert_exact_seal(&after_drop, receipt_put);
     assert_eq!(events(&after_drop), [(receipt_put, b"receipt".to_vec(), "put")]);

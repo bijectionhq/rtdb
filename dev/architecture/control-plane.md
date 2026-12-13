@@ -64,6 +64,8 @@ Replay reads the retained decision through the lifecycle desk, and replies are c
 Terminal evidence is create-only at the database and Cold predecessor version.
 The terminal CAS uses that exact predecessor, and the committed End selects the evidence used for replay.
 Disposal collects other staged evidence for the database and preserves the selected record.
+The historical terminal register port opens records for retained reads and forgets them during proven disposal.
+Fresh terminal orders use the keeper head and the versioned evidence family.
 
 ### Terminal evidence activation
 

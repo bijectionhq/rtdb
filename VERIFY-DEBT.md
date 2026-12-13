@@ -6276,6 +6276,25 @@ Implementation only under owner items 31 and 33. The following commands and reca
 
 - S2 ordered park, floor and live restore. Run `cargo test --locked -p rtdb-shard --lib floor_raise`, `cargo test --locked -p rtdb-shard --lib park`, and `cargo test --locked -p rtdb-host --features shard,hosted --test shard_lifecycle_guard restore`.
   Check an interrupted floor raise, a pending placement that refuses park, a remote merge and Home's handback, and restoration across an earlier restore or birth marker.
+## PC-D18 historical terminal register writer retirement
+
+Rust regressions and the new static mutation control are written and remain unrun.
+
+- `cargo test --locked -p rtdb-log --lib historical_replay_uses_only_sealed_and_dropped_records`
+- `cargo test --locked -p rtdb-log --lib a_terminally_sealed_database_is_disposed_only_after_its_drop`
+- `cargo test --locked -p rtdb-cell --lib register_disposal_collects_only_unselected_terminal_evidence`
+- `cargo test --locked -p rtdb-host --features hosted --test cell a_terminal_seal_of_a_parked_or_awake_database_carries_the_exact_seal_at_its_final_cut`
+- `cargo test --locked -p rtdb-host --features hosted --test sealed_changes sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_refuses_outside_hold_or_floor`
+- `cargo test --locked -p rtdb-writer --test erasure_suite terminal_retention_`
+- Run `test_the_historical_terminal_register_cannot_write_a_decision_or_seal` in the static mutation suite during qualification.
+
+| Prior source law | Disposition |
+| --- | --- |
+| The historical register permits a new order only when absent or refused, permits only Deciding to become Sealed or Refused, and allows only Sealed or Dropped to advance to Dropped through a tagged CAS. | GONE BY DESIGN for the retired writer state machine. The active checks still require an exact Cold predecessor and tagged keeper head CAS, plus a committed End to settle, and reject writes through the historical port. |
+| The historical seal record is create-only. | MOVED to the existing create-only versioned terminal evidence check in `seal-evidence`. |
+| The historical drop rewrite preserves the recorded pool and name. | GONE BY DESIGN for the retired rewrite. Historical read admission still uses the original binding and checks the pool and matching keeper End before serving held content. |
+| Only Sealed or Dropped records replay, and disposal requires a matching keeper End and the historical Dropped receipt. | KEPT in `terminal-disposal` and the retained-read and disposal regressions. |
+
 ## Live D18 lifecycle settlement
 
 - R3. Run `cargo test --locked -p rtdb-cell --lib a_lost_terminal_end_does_not_block_a_seal_at_a_later_head`, `cargo test --locked -p rtdb-cell --lib competing_evidence_at_the_same_predecessor_is_busy`, `cargo test --locked -p rtdb-cell --lib a_moved_projection_is_indeterminate_for_terminal_seal`, and `cargo test --locked -p rtdb-cell --lib terminal_seal_writes_its_evidence_before_the_end_it_references_and_is_refused_while_quarantined` during final qualification.

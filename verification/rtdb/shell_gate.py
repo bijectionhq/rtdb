@@ -13129,9 +13129,6 @@ class ShellTests(unittest.TestCase):
             ("a local writer is parked before routing and an ended local head uses recovery",
              "                    _ => self.parked_version(db, expected_version).await?,",
              ("                    _ => expected_version,",)),
-            ("only an absent or refused register begins a new decision",
-             "Some(TerminalRecord::Deciding(_)) => Begin::Busy,",
-             ("Some(TerminalRecord::Deciding(_)) => Begin::Decide,",)),
             ("the terminal ending passes the requested position to the versioned seal",
              "expected_end: through,\n            memo: TerminalMemo { successor: *successor, capture_digest: *capture_digest }",
              ("expected_end: Lsn(0),\n            memo: TerminalMemo { successor: *successor, capture_digest: *capture_digest }",)),
@@ -13143,6 +13140,15 @@ class ShellTests(unittest.TestCase):
              ("let Some(event) = found else { return Err(unretained()); };",)),
         ):
             self.check_rejected_replacements("terminal-successor", law, original, changes)
+
+    def test_the_historical_terminal_register_cannot_write_a_decision_or_seal(self):
+        for key in ("terminal_key", "terminal_seal_key"):
+            self.check_forbidden_replacements(
+                "terminal-disposal",
+                "writing historical terminal decisions or evidence",
+                "impl TerminalRegisters<'_> {",
+                (f"impl TerminalRegisters<'_> {{\n        self.store.create(&Self::{key}(cell, db)?, bytes).await?;",),
+            )
 
     def test_restore_marker_delivery_keeps_the_logical_versions(self):
         for law, original, mutant in (

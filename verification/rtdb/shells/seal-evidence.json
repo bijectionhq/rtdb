@@ -248,14 +248,6 @@
     },
     {
       "paths": [
-        "rust/crates/log/src/terminal_register.rs"
-      ],
-      "require": {
-        "the terminal seal is created once": "pub\\s+async\\s+fn\\s+keep_terminal_seal\\(\\&self,\\s+cell:\\s+\\&Cell,\\s+db:\\s+Db,\\s+seal:\\s+\\&TerminalEvidence\\)\\s+\\->\\s+Result<CasOutcome>\\s+\\{\\s+cas_at\\(self\\.store,\\s+\\&Self::terminal_seal_key\\(cell,\\s+db\\)\\?,\\s+None,\\s+seal,\\s+SEAL_REGISTER_FORMAT\\)\\.await"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/erasure/src/passes/collection.rs"
       ],
       "require": {
@@ -386,14 +378,6 @@
       ],
       "require": {
         "collection retires packs strictly below the published floor": "(?=[\\s\\S]*partition_point\\(\\|pack\\| pack\\.range\\.last < position\\))(?=[\\s\\S]*manifest\\.packs\\[\\.\\.manifest\\.seek\\(floor\\)\\])"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/log/src/terminal_register.rs"
-      ],
-      "require": {
-        "the terminal drop preserves the recorded pool and name by database id": "pub async fn drop_terminal[\\s\\S]*?let Some\\(current\\) = self\\.terminal\\(cell, db\\)\\.await\\? else \\{ return Ok\\(None\\) \\};\\s*let Some\\(dropping\\) = current\\.value\\.record\\.dropping\\(\\) else \\{ return Ok\\(None\\) \\};\\s*if current\\.value\\.record == dropping \\{ return Ok\\(current\\.value\\.dropped\\(\\)\\); \\}\\s*let record = ScopedTerminalRecord \\{ record: dropping, \\.\\.current\\.value \\};\\s*match self\\.put_terminal\\(cell, db, Some\\(&current\\.tag\\), &record\\)\\.await\\?"
       }
     },
     {

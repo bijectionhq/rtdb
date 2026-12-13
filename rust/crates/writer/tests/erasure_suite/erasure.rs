@@ -1521,8 +1521,8 @@ async fn retained_end(
 ) -> (rtdb_log::PoolLog, rtdb_log::terminal_register::Registers, rtdb_store::register::Cell, logkeeper_contract::Head) {
     use logkeeper_contract::{Next, Lsn};
     use rtdb_value::coord::TerminalCut;
-    use rtdb_log::{ended::LogEnded, terminal_register::{Registers, ScopedTerminalRecord, TerminalDecision, TerminalRecord}};
-    use rtdb_store::register::{Cell as CellName, Db, Pool};
+    use rtdb_log::{ended::LogEnded, terminal_register::{Registers, ScopedTerminalRecord, TerminalDecision, TerminalRecord, TerminalRegisters, cas_at}};
+    use rtdb_store::register::{CasOutcome, Cell as CellName, Db, Pool};
 
     let scope = super::cell_logs::CellLogs::scope();
     let pool = rtdb_log::PoolLog::new(Arc::new(cell.logs.handle(1)), cell.logs.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, scope.clone());
@@ -1537,12 +1537,16 @@ async fn retained_end(
     let ended = log.heads.seal(&log.db, parked.version, end).await.unwrap().into_head();
     let registers = Registers::in_memory();
     let cell_name = CellName::new(scope.cell.as_str());
-    let terminals = registers.terminals();
-    terminals.put_terminal(&cell_name, Db(db), None, &ScopedTerminalRecord {
-        pool: Pool::new(scope.pool.name.as_str()), name: "orders".to_owned(), record: TerminalRecord::Sealed(decision), retain_until: Some(until),
-    }).await.unwrap();
+    let key = TerminalRegisters::terminal_key(&cell_name, Db(db)).unwrap();
+    let sealed = ScopedTerminalRecord {
+        pool: Pool::new(scope.pool.name.as_str()), name: "orders".to_owned(), record: TerminalRecord::Sealed(decision.clone()), retain_until: Some(until),
+    };
+    let CasOutcome::Applied(tag) = cas_at(registers.objects(), &key, None, &sealed, 6).await.unwrap() else {
+        panic!("the terminal record fixture must be vacant");
+    };
     assert!(LogEnded::read(&registers, &cell_name, db, &ended.value).await.is_err());
-    terminals.drop_terminal(&cell_name, Db(db)).await.unwrap();
+    let dropped = ScopedTerminalRecord { record: TerminalRecord::Dropped(decision), ..sealed };
+    assert!(matches!(cas_at(registers.objects(), &key, Some(&tag), &dropped, 6).await.unwrap(), CasOutcome::Applied(_)));
     (pool, registers, cell_name, ended.value)
 }
 

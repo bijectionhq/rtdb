@@ -1,17 +1,8 @@
-//! `terminal/<cell>/<db>`: the `seal_terminal` decision of one database (TERM-v1), and its later drop.
+//! Shared register access and the retained records of the original terminal protocol.
 //!
-//! A CAS register written by the node serving the lifecycle operation:
-//! - `Deciding` is written before the seal reaches Logkeeper, so a decider that stops mid-seal leaves the decision
-//!   visible to its retry;
-//! - a refusal moves `Deciding → Refused`, kept as the audit of the attempt, and an ordered retry may move `Refused →
-//!   Deciding` again;
-//! - a seal moves `Deciding → Sealed`, which never changes but to `Dropped` when the sealed database is dropped;
-//! - `Dropped` never changes.
-//!
-//! A replay answers the decision only from `Sealed` or `Dropped`, and `NoDecision` from anything else. The drop is a
-//! later lifecycle step of the sealed database: it changes neither the decision nor what a replay answers.
-//!
-//! `terminal-seal/<cell>/<db>` keeps the decision's evidence, create-only, before the register moves to `Sealed`.
+//! Logkeeper alone commits terminal Ends. `terminal/<cell>/<db>` and `terminal-seal/<cell>/<db>`
+//! supply historical evidence to retained reads and disposal. The terminal register port can
+//! open those records and forget them after proven disposal.
 
 use logkeeper_contract::{EndCause, Head};
 use rtdb_blob::{RegisterSpace, Tag};
@@ -175,22 +166,8 @@ pub enum TerminalEvidence {
     FenceBacked { writer_epoch: u64, chain: [u8; 32], parked: FenceBacked },
 }
 
-/// What an ordered request may do against the register as it stands.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Begin {
-    /// Write `Deciding(decision)` over what was observed, then seal.
-    Decide,
-    /// The same decision is already being decided: seal again, the CAS on the head admits one winner.
-    Resume,
-    /// Another decider is deciding another decision: retry later.
-    Busy,
-    /// A decision stands: this one when it is the same, another otherwise.
-    Stands(TerminalDecision),
-}
-
-/// The drop of a terminally sealed database, as its register records it, which a disposal of a sealed database requires
-/// besides its head. Only a read or a write of the register gives one ([`TerminalRegisters::terminal_dropped`],
-/// [`TerminalRegisters::drop_terminal`]).
+/// A historical drop record of a terminally sealed database, opened by
+/// [`TerminalRegisters::terminal_dropped`] and checked against the End for disposal.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TerminalDropped {
     decision: TerminalDecision,
@@ -204,43 +181,10 @@ impl TerminalDropped {
 }
 
 impl TerminalRecord {
-    pub fn begin(current: Option<&TerminalRecord>, decision: &TerminalDecision) -> Begin {
-        match current {
-            None | Some(TerminalRecord::Refused { .. }) => Begin::Decide,
-            Some(TerminalRecord::Deciding(deciding)) if deciding == decision => Begin::Resume,
-            Some(TerminalRecord::Deciding(_)) => Begin::Busy,
-            Some(TerminalRecord::Sealed(sealed) | TerminalRecord::Dropped(sealed)) => Begin::Stands(sealed.clone()),
-        }
-    }
-
     /// The decision a replay answers: only a sealed one.
     pub fn replay(&self) -> Option<&TerminalDecision> {
         match self {
             TerminalRecord::Sealed(sealed) | TerminalRecord::Dropped(sealed) => Some(sealed),
-            TerminalRecord::Deciding(_) | TerminalRecord::Refused { .. } => None,
-        }
-    }
-
-    /// `Deciding → Sealed`; `None` from any other state.
-    pub fn sealed(&self) -> Option<TerminalRecord> {
-        match self {
-            TerminalRecord::Deciding(decision) => Some(TerminalRecord::Sealed(decision.clone())),
-            _ => None,
-        }
-    }
-
-    /// `Deciding → Refused`; `None` from any other state.
-    pub fn refused(&self, refusal: TerminalRefusal) -> Option<TerminalRecord> {
-        match self {
-            TerminalRecord::Deciding(decision) => Some(TerminalRecord::Refused { decision: decision.clone(), refusal }),
-            _ => None,
-        }
-    }
-
-    /// `Sealed → Dropped`, and `Dropped` again; `None` before a seal.
-    pub fn dropping(&self) -> Option<TerminalRecord> {
-        match self {
-            TerminalRecord::Sealed(decision) | TerminalRecord::Dropped(decision) => Some(TerminalRecord::Dropped(decision.clone())),
             TerminalRecord::Deciding(_) | TerminalRecord::Refused { .. } => None,
         }
     }
@@ -256,7 +200,7 @@ impl TerminalRegisters<'_> {
         Ok(format!("terminal/{cell}/{db}"))
     }
 
-    /// `db`'s terminal register, as the serving node last wrote it.
+    /// `db`'s historical terminal register and its recorded retention terms.
     pub async fn terminal(&self, cell: &Cell, db: Db) -> Result<Option<Tagged<ScopedTerminalRecord>>> {
         let record = read_at::<ScopedTerminalRecord>(self.store, &Self::terminal_key(cell, db)?, TERMINAL_REGISTER_FORMAT).await?;
         if let Some(record) = &record { record.value.check_retention()?; }
@@ -268,26 +212,6 @@ impl TerminalRegisters<'_> {
         Ok(self.terminal(cell, db).await?.and_then(|record| record.value.dropped()))
     }
 
-    /// Records the drop of a terminally sealed database (`Sealed → Dropped`) and answers its witness; `None` when the
-    /// register holds no sealed decision. A conflicting write refuses: the next attempt re-reads.
-    pub async fn drop_terminal(&self, cell: &Cell, db: Db) -> Result<Option<TerminalDropped>> {
-        let Some(current) = self.terminal(cell, db).await? else { return Ok(None) };
-        let Some(dropping) = current.value.record.dropping() else { return Ok(None) };
-        if current.value.record == dropping { return Ok(current.value.dropped()); }
-        let record = ScopedTerminalRecord { record: dropping, ..current.value };
-        match self.put_terminal(cell, db, Some(&current.tag), &record).await? {
-            CasOutcome::Applied(_) => {}
-            CasOutcome::Conflict => return Err(Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, "The terminal register moved under a drop; retry")),
-        }
-        Ok(record.dropped())
-    }
-
-    /// The serving node's CAS on `terminal/<cell>/<db>` (absent `observed`: create-only).
-    pub async fn put_terminal(&self, cell: &Cell, db: Db, observed: Option<&Tag>, record: &ScopedTerminalRecord) -> Result<CasOutcome> {
-        record.check_retention()?;
-        cas_at(self.store, &Self::terminal_key(cell, db)?, observed, record, TERMINAL_REGISTER_FORMAT).await
-    }
-
     pub fn terminal_seal_key(cell: &Cell, db: Db) -> Result<String> {
         component("cell", cell.as_str())?;
         Ok(format!("terminal-seal/{cell}/{db}"))
@@ -296,11 +220,6 @@ impl TerminalRegisters<'_> {
     /// The seal kept for `db`'s decision, if one was.
     pub async fn terminal_seal(&self, cell: &Cell, db: Db) -> Result<Option<TerminalEvidence>> {
         Ok(read_at::<TerminalEvidence>(self.store, &Self::terminal_seal_key(cell, db)?, SEAL_REGISTER_FORMAT).await?.map(|kept| kept.value))
-    }
-
-    /// Keeps `seal` for `db`'s decision, create-only: a racing decider's kept seal stands.
-    pub async fn keep_terminal_seal(&self, cell: &Cell, db: Db, seal: &TerminalEvidence) -> Result<CasOutcome> {
-        cas_at(self.store, &Self::terminal_seal_key(cell, db)?, None, seal, SEAL_REGISTER_FORMAT).await
     }
 
     pub async fn forget_decision(&self, cell: &Cell, db: Db) -> Result<()> {
@@ -383,25 +302,15 @@ mod tests {
     }
 
     #[test]
-    fn a_refused_decision_stays_retryable_and_a_sealed_one_never_changes_but_to_dropped() {
-        let ours = decision(1);
-        assert_eq!(TerminalRecord::begin(None, &ours), Begin::Decide);
-        let deciding = TerminalRecord::Deciding(ours.clone());
-        assert_eq!(TerminalRecord::begin(Some(&deciding), &ours), Begin::Resume);
-        assert_eq!(TerminalRecord::begin(Some(&deciding), &decision(2)), Begin::Busy);
-        let refused = deciding.refused(TerminalRefusal::Gone).unwrap();
-        assert_eq!(refused.replay(), None, "a refused key replays NoDecision");
-        assert_eq!(TerminalRecord::begin(Some(&refused), &decision(2)), Begin::Decide, "an ordered retry decides afresh");
-        let sealed = deciding.sealed().unwrap();
-        assert_eq!(sealed.replay(), Some(&ours));
-        assert_eq!(sealed.refused(TerminalRefusal::Gone), None);
-        assert_eq!(sealed.sealed(), None);
-        assert_eq!(TerminalRecord::begin(Some(&sealed), &decision(2)), Begin::Stands(ours.clone()));
-        let dropped = sealed.dropping().unwrap();
-        assert_eq!(dropped.dropping(), Some(dropped.clone()));
-        assert_eq!(TerminalRecord::begin(Some(&dropped), &ours), Begin::Stands(ours.clone()));
-        assert_eq!(dropped.replay(), Some(&ours), "a replay after the drop answers the seal");
-        assert_eq!(deciding.dropping(), None);
+    fn historical_replay_uses_only_sealed_and_dropped_records() {
+        let sealed = decision(1);
+        let pending = TerminalRecord::Deciding(sealed.clone());
+        let refused = TerminalRecord::Refused { decision: sealed.clone(), refusal: TerminalRefusal::Gone };
+        let dropped = TerminalRecord::Dropped(sealed.clone());
+        assert_eq!(pending.replay(), None);
+        assert_eq!(refused.replay(), None);
+        assert_eq!(TerminalRecord::Sealed(sealed.clone()).replay(), Some(&sealed));
+        assert_eq!(dropped.replay(), Some(&sealed));
     }
 
     #[test]

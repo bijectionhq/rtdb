@@ -5,13 +5,11 @@
         "rust/crates/log/src/terminal_register.rs"
       ],
       "require": {
-        "only absent or refused can begin another decision": "pub fn begin\\(current: Option<&TerminalRecord>, decision: &TerminalDecision\\) -> Begin \\{\\s*match current \\{\\s*None \\| Some\\(TerminalRecord::Refused \\{ \\.\\. \\}\\) => Begin::Decide,\\s*Some\\(TerminalRecord::Deciding\\(deciding\\)\\) if deciding == decision => Begin::Resume,\\s*Some\\(TerminalRecord::Deciding\\(_\\)\\) => Begin::Busy,\\s*Some\\(TerminalRecord::Sealed\\(sealed\\) \\| TerminalRecord::Dropped\\(sealed\\)\\) => Begin::Stands\\(sealed\\.clone\\(\\)\\),\\s*\\}\\s*\\}",
         "only sealed and dropped replay their recorded decision": "pub fn replay\\(&self\\) -> Option<&TerminalDecision> \\{\\s*match self \\{\\s*TerminalRecord::Sealed\\(sealed\\) \\| TerminalRecord::Dropped\\(sealed\\) => Some\\(sealed\\),\\s*TerminalRecord::Deciding\\(_\\) \\| TerminalRecord::Refused \\{ \\.\\. \\} => None,\\s*\\}\\s*\\}",
-        "only deciding can become sealed": "pub fn sealed\\(&self\\) -> Option<TerminalRecord> \\{\\s*match self \\{\\s*TerminalRecord::Deciding\\(decision\\) => Some\\(TerminalRecord::Sealed\\(decision\\.clone\\(\\)\\)\\),\\s*_ => None,\\s*\\}\\s*\\}",
-        "only deciding can become refused": "pub fn refused\\(&self, refusal: TerminalRefusal\\) -> Option<TerminalRecord> \\{\\s*match self \\{\\s*TerminalRecord::Deciding\\(decision\\) => Some\\(TerminalRecord::Refused \\{ decision: decision\\.clone\\(\\), refusal \\}\\),\\s*_ => None,\\s*\\}\\s*\\}",
-        "only sealed and dropped produce a dropped record": "pub fn dropping\\(&self\\) -> Option<TerminalRecord> \\{\\s*match self \\{\\s*TerminalRecord::Sealed\\(decision\\) \\| TerminalRecord::Dropped\\(decision\\) => Some\\(TerminalRecord::Dropped\\(decision\\.clone\\(\\)\\)\\),\\s*TerminalRecord::Deciding\\(_\\) \\| TerminalRecord::Refused \\{ \\.\\. \\} => None,\\s*\\}\\s*\\}",
-        "only a dropped register produces the dropped witness": "fn dropped\\(&self\\) -> Option<TerminalDropped> \\{\\s*match &self\\.record \\{\\s*TerminalRecord::Dropped\\(decision\\) => Some\\(TerminalDropped \\{ decision: decision\\.clone\\(\\), retain_until: self\\.retain_until \\}\\),\\s*_ => None,\\s*\\}\\s*\\}",
-        "dropping writes the new record with the observed tag before returning it": "(?s)pub async fn drop_terminal\\b(?:(?!\\n    \\}).)*?current\\.value\\.record\\.dropping\\(\\).*?let record = ScopedTerminalRecord \\{ record: dropping, \\.\\.current\\.value \\};\\s*match self\\.put_terminal\\(cell, db, Some\\(&current\\.tag\\), &record\\)\\.await\\?\\s*\\{\\s*CasOutcome::Applied\\(_\\) => \\{\\}\\s*CasOutcome::Conflict => return Err\\(.*?Ok\\(record\\.dropped\\(\\)\\)"
+        "only a dropped register produces the dropped witness": "fn dropped\\(&self\\) -> Option<TerminalDropped> \\{\\s*match &self\\.record \\{\\s*TerminalRecord::Dropped\\(decision\\) => Some\\(TerminalDropped \\{ decision: decision\\.clone\\(\\), retain_until: self\\.retain_until \\}\\),\\s*_ => None,\\s*\\}\\s*\\}"
+      },
+      "forbid": {
+        "writing historical terminal decisions or evidence": "(?s)impl TerminalRegisters<'_> \\{(?:(?!\\n\\}).)*?\\b(?:cas(?:_at)?|create|encode_envelope|put_if|put_terminal|drop_terminal|keep_terminal_seal)\\s*\\("
       }
     },
     {

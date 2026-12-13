@@ -2234,6 +2234,11 @@ async fn a_terminal_seal_of_a_parked_or_awake_database_carries_the_exact_seal_at
     let (successor, _) = node.fork(parked, "successor", Some(at.position), None).await.unwrap();
     let outcome = seal_terminal(&node, parked, successor, at, 0).await.unwrap();
     assert!(matches!(outcome, LifecycleOutcome::TerminalSealed { database, .. } if database == parked));
+    let records = node.registers().shared().terminals();
+    let cell_name = rtdb_store::register::Cell::new(support::CELL);
+    assert!(matches!(head(&node, parked).await, Head::End { cause: EndCause::Terminal { memo, .. }, .. } if !memo.is_empty()));
+    assert!(records.terminal(&cell_name, parked).await.unwrap().is_none());
+    assert!(records.terminal_seal(&cell_name, parked).await.unwrap().is_none());
     let LifecycleReadAnswer::Terminal(TerminalReplay::Sealed { evidence, .. }) =
         node.acts().read(LifecycleRead::ReplayTerminal { db: parked }).await.unwrap()
     else { panic!("expected replayed sealed terminal") };
