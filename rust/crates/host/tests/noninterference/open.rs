@@ -128,7 +128,8 @@ async fn database_read_permit_checks_full_capability_target() {
             principal: Principal::keyed(proof, node.memory()).unwrap(),
             mac: None,
         };
-        assert_eq!(rtdb_session::admit(&caller, &database, Right::Read, node, &cancel).is_ok(), expected);
+        let admission = rtdb_session::ServiceAdmission::new(node.clone());
+        assert_eq!(admission.admit_database(&caller, &database, Right::Read, &cancel).is_ok(), expected);
     }
     drop(database);
     world.stop().await;

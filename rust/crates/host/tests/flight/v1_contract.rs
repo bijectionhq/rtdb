@@ -2332,8 +2332,9 @@ async fn a_labelled_principals_tx_status_finds_its_own_write() {
     let caller = Caller { principal, owner: CallerOwner::Anonymous, mac: None };
     let database = running.node.catalog().database(DEFAULT_DATABASE).unwrap();
     let cancellation = CancellationToken::new();
-    let read = rtdb_session::admit(&caller, &database, Right::Read, &running.node, &cancellation).unwrap();
-    let write = rtdb_session::admit(&caller, &database, Right::Write, &running.node, &cancellation).unwrap();
+    let admission = rtdb_session::ServiceAdmission::new(running.node.clone());
+    let read = admission.admit_database(&caller, &database, Right::Read, &cancellation).unwrap();
+    let write = admission.admit_database(&caller, &database, Right::Write, &cancellation).unwrap();
     let read = read.scope().unwrap();
     let write = write.scope().unwrap();
     assert!(read.labels.read.is_empty());
@@ -2689,7 +2690,8 @@ async fn protecting_rows_requires_the_read_protected_right_in_the_delegated_leaf
         let caller = rtdb_session::connection::Caller {
             owner: rtdb_session::connection::CallerOwner::Anonymous, principal, mac: None,
         };
-        let admitted = rtdb_session::admit(&caller, &database, Right::Read, node, &cancel).unwrap();
+        let admission = rtdb_session::ServiceAdmission::new(node.clone());
+        let admitted = admission.admit_database(&caller, &database, Right::Read, &cancel).unwrap();
         let view = admitted.query(
             rtdb_database::read_selector::ReadSelector::linearizable(),
             "SELECT n FROM protected_rows", false, node.now(),

@@ -2,7 +2,7 @@
 //! SQL session state and the ports that open a node’s reads and writes.
 
 pub mod admission;
-pub use admission::{Admitted, AdmittedStatus, Ports, ServiceAdmission, admit, check_attachment};
+pub use admission::{Admitted, ServiceAdmission, check_attachment};
 
 pub mod connection;
 pub mod cut;

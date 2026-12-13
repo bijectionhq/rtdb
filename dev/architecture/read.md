@@ -583,6 +583,8 @@ A follower's `FollowerAdapter` refuses writes, change feeds and linearizable rea
 
 After database admission, the principal supplies its effective ReaderScope from the configured grant or capability leaf.
 The one visibility rule in `rtdb_value::labels` combines the reader scope with the table's visibility declaration at the admitted cut.
+Session admits native requests through `ServiceAdmission` and keeps the selected reader scope and coordinate interpretation private to that admission.
+Native queries and change-feed reads use the stored reader scope where they open the database's main coordinates.
 Typed reads select that declaration and the index generation by the admitted cut's version, including when a later commit has the same system time.
 Queries without ReadProtected filter the rows of governed tables.
 A decision uses the same visibility rule through `DecisionVisibility`, which returns a typed refusal when it encounters an unreadable version.

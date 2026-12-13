@@ -3,7 +3,7 @@
 //! ([`rtdb_grpc::admission`]).
 //!
 //! Each RPC reads its admitted caller from the request extensions, binds the call to the database its typed `database`
-//! field names, and admits it through the session ([`rtdb_session::admit`]) on this node's catalog. A query naming a
+//! field names, and admits it through [`ServiceAdmission`] on this node's catalog. A query naming a
 //! database this node does not write is read on an enrolled exact replica ([`ExactReplicaResolver`]). Every answer frame
 //! is handed to the connection's answer egress under its delivery grant.
 
@@ -32,7 +32,7 @@ use rtdb_grpc::origin::GATEWAY_ANSWER_DEADLINE_HEADER;
 use rtdb_session::connection::{Caller, CallerOwner};
 use rtdb_session::host::SessionHost;
 use rtdb_session::node_runtime::{Database, Node};
-use rtdb_session::{Admitted, AdmittedStatus, NativeWrite, PreparedSql, ServiceAdmission, SharedPlans, StatementOptions, StatementAdmission};
+use rtdb_session::{Admitted, NativeWrite, PreparedSql, ServiceAdmission, SharedPlans, StatementOptions, StatementAdmission};
 use rtdb_value::{error::{Anomaly, Code, Result as ValueResult}, labels::ReaderScope, logical::LogicalType};
 use rtdb_wire::session::v1::Capabilities;
 use tokio_util::sync::CancellationToken;
@@ -262,9 +262,8 @@ impl NativeService {
         let anchor = transact::status_anchor(&mut request, call.memory())?;
         let database = self.wire_attachment(call, Right::Write).await?;
         let admitted = self.admit_attached(call, &database, Right::Write)?;
-        match admitted.tx_status(request.key, anchor).await.map_err(rtdb_wire::grpc::anomaly)? {
-            AdmittedStatus::Unscoped(receipt) | AdmittedStatus::Labelled(receipt) => Ok(transact::receipt(receipt)),
-        }
+        let receipt = admitted.tx_status(request.key, anchor).await.map_err(rtdb_wire::grpc::anomaly)?;
+        Ok(transact::receipt(receipt))
     }
 
     pub(crate) async fn wire_database(

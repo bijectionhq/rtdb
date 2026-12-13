@@ -5334,6 +5334,17 @@ No shared descriptor source changed in S3E.
 | --- | --- | --- |
 | `scoped-delivery` · Native attachment refusal after an ordered receipt keeps prior use indeterminate | **ADDED** | The pre-order check stays before dispatch. The final attachment check runs against the returned receipt and preserves the refusal's reason with `MAY_HAVE_APPLIED` on failure. Omitting the check or its effect conversion fails the law. |
 
+## pc-d3 immutable Session admission
+
+| Law | Disposition | Binding and mutation |
+| --- | --- | --- |
+| `anchored-receipts` F2 · Native receipt namespace binds raw authority before forming the reader projection | **REBOUND** | `ServiceAdmission` builds the private coordinate selection with the same raw slot and reader projection. The existing birth, coverage and verb mutations remain applicable. |
+| `change-feed` · The unscoped feed opens its read context and reconfirms the attachment before reading | **REBOUND** | The feed opens the main-coordinate context and checks the attachment before reading with the scope held by admission. |
+| `change-feed` · The change feed re-checks authority and attachment after the ordered read | **REBOUND** | Main-coordinate and projected reads still converge at the final authority and attachment check. The existing omission mutations remain applicable. |
+| `scoped-delivery` · Native attachment refusal after an ordered receipt keeps prior use indeterminate | **REBOUND** | The same receipt-phase check now consumes the immutable admission's ports. The existing omission mutations remain applicable. |
+| `authz-deny-by-default` · Session admission uses the scoped right and preserves receipt projection | **REBOUND** | The ServiceAdmission entry checks the same named right and stores the effective reader scope inside the admitted request alongside its coordinates. The whole-target substitution remains the negative control. |
+| `view-cache` · Native Transact and TxStatus use Session admission, and TxStatus decodes its anchor and rechecks the attachment around its read | **REBOUND** | Both wire paths pass admission before execution. TxStatus decodes the anchor before routing, selects the same attached writer with its admitted coordinate scope and checks attachment before and after the read. The bypass and omission mutations remain applicable. |
+
 ## PC-D14 recovery slot retirement
 
 | Law | Disposition | Surviving coverage |

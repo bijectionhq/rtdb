@@ -8692,7 +8692,7 @@ class ShellTests(unittest.TestCase):
         shell = "view-cache"
         read = "an anchored receipt read decodes its anchor, then is admitted, then reads through the admitted session"
         for law, original, replacement in (
-            (read, "match admitted.tx_status(request.key, anchor).await", "match database.tx_status(request.key, anchor).await"),
+            (read, "let receipt = admitted.tx_status(request.key, anchor).await", "let receipt = database.tx_status(request.key, anchor).await"),
             (read, "let anchor = transact::status_anchor(&mut request, call.memory())?;\n        let database",
              "let anchor = transact::status_anchor(&mut request, call.memory())?;\n        let _place = self.host.node().catalog().database(&call.database).map_err(rtdb_wire::grpc::anomaly)?;\n        let database"),
             ("decoding a receipt anchor reads no database",
@@ -14766,8 +14766,8 @@ class ShellTests(unittest.TestCase):
              "if reader_scope == ReaderScope::PublicOnly {",
              ("if right == Right::Read && reader_scope == ReaderScope::PublicOnly {",)),
             ("anchored-receipts", "labelled admission treats an unavailable birth key as retryable",
-             "Kind::Unavailable(UnavailableKind::KeyMissing).code(),\n                    \"The database's authenticated birth key is unavailable\"",
-             ("rtdb_auth::errors::CAPABILITY,\n                    \"The database's authenticated birth key is unavailable\"",)),
+             "Kind::Unavailable(UnavailableKind::KeyMissing).code(),\n                        \"The database's authenticated birth key is unavailable\"",
+             ("rtdb_auth::errors::CAPABILITY,\n                        \"The database's authenticated birth key is unavailable\"",)),
             ("reservation-order", "only the keyed order conversion makes an undone reservation indeterminate (F1)",
              "        error.with_prior_use_unknown()\n    } else {",
              ("        error\n    } else {",)),
