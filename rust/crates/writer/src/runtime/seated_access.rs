@@ -13,6 +13,7 @@ pub type HomeReceipt<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = Re
 
 #[async_trait]
 pub trait SeatedRead: OwnerFeed {
+    fn applied_head(&self) -> Result<rtdb_fold_persisted::head::HeadState>;
     async fn fork_certificate(&self, cut: Version) -> Result<Option<PlacedEvidence>>;
     async fn anchored_receipt(&self, query: AnchoredReceipt<'_>, home: HomeReceipt<'_>) -> Result<Option<rtdb_tx::transact::Receipt>>;
 }
@@ -88,6 +89,8 @@ mod tests {
 
     #[async_trait]
     impl SeatedRead for WaitingRead {
+        fn applied_head(&self) -> Result<rtdb_fold_persisted::head::HeadState> { unreachable!() }
+
         async fn fork_certificate(&self, _: Version) -> Result<Option<PlacedEvidence>> {
             self.entered.notify_one();
             self.release.notified().await;

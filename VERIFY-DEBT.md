@@ -6162,3 +6162,7 @@ Implementation only under owner items 31 and 33. The following commands and reca
 - head-reg judgement. P11 already cut reservations over to DedicatedTurnSnapshot and explicitly retired the earlier mixed checkpoint.
   Preserve the currently deployed dedicated-turn bytes and schema ID, and refuse the retired mixed layout in either codec.
   The placed-only snapshot and trail retain their current descriptors intact under shard ownership.
+
+## S2 seated applied read
+
+- Run the admitted unsized birth and first Split regressions, the hosted fork and loss deadline regressions, and the followed SQL fresh and exact read regressions.

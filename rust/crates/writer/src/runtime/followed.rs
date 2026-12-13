@@ -66,11 +66,7 @@ pub struct FollowedServices {
 
 impl FollowedServices {
     pub fn masked(&self, head: &HeadState) -> HeadState {
-        let head = head.with_lineage_erasures(self.erasure_reader.current());
-        match self.erasure_reader.read_mark() {
-            Some(mark) => head.with_erasure_reader(Arc::clone(&self.erasure_reader), mark, self.erase_ledger_bytes),
-            None => head,
-        }
+        crate::erasure::mask_applied_head(head, &self.erasure_reader, self.erase_ledger_bytes)
     }
 }
 

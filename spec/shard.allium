@@ -2479,6 +2479,8 @@ entity PendingOwnerHistoryHold {
 -- The receipt interpreter remains aligned until the catalog admission folds.
 -- The placed read bundle holds one lazy route to Home per database.
 -- A bundle with a seated Home route exposes the existing Home registration and Mark operations for the lifetime of that seat.
+-- The seated read pipeline captures Home's applied head under the stream's family erasure reading.
+-- The followed read pipeline captures its own replica even when a seat exists elsewhere.
 -- Owner feed registration retains the backstop lease, and a Mark request carries the admitted principal.
 -- A reader checks its installation generation before and after registration and Mark requests.
 -- Before the child head is adopted, the parent's selected lifecycle composes birth deadlines from the owner listings at the registered fork cut.

@@ -1871,6 +1871,7 @@ impl ShardedCore for WriterCore {
         // Home's own frames count toward its own `U` like any shard's (SHARD-v2 §2).
         let home_gate = Arc::new(UnpublishedGate::new(Arc::clone(&home) as Arc<dyn ShardPort>, self.options().limits.unpublished_bytes));
         home_writer.submit_through(Arc::clone(&home_gate) as Arc<dyn ShardPort>);
+        let reader = home_writer.reader();
         let flush = CatalogFlush::new(self.options().database, Arc::clone(&home), publications, Arc::clone(&self.options().memory), chain);
         let routes = Arc::new(Routes::new(Arc::clone(&home)));
         if config.node.is_some() {
@@ -1983,7 +1984,6 @@ impl ShardedCore for WriterCore {
                 home.leave_restoring();
             }
         }
-        let reader = sharded.writers[&ShardId::HOME].reader();
         let turns = Arc::new(crate::HomeTurns::new(Arc::clone(&home)));
         sharded._seated_binding = Some(self.bind_seated_runtime(Arc::new(crate::database_runtime::SeatedHomeRead {
             database: sharded.database,
@@ -1994,6 +1994,8 @@ impl ShardedCore for WriterCore {
             memory: Arc::clone(&sharded.memory),
             buffers: self.buffers(),
             receipt_retention: self.options().adapter_receipt_retention,
+            erasure_reader: Arc::clone(self.erasure_reader()),
+            erase_ledger_bytes: self.options().erase_ledger_bytes,
         }), turns));
         sharded.flush_due().notify_one();
         self.install_plane(Box::new(sharded));

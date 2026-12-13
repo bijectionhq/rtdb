@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use rtdb_fold_core::erasure::LineageErasures;
+use rtdb_fold_persisted::ledger::erase_ledger::ErasureReader;
 use rtdb_unit_store::crypt::lineage::hold_fence::HoldFence;
 use rtdb_value::{coord::{Lsn, Version}, error::{Anomaly, Result}, timestamp::Timestamp};
 use uuid::Uuid;
@@ -14,6 +15,13 @@ pub use hold::{FamilyCapture, RestoreHoldParty, SettledStream, StreamTakeover, c
 
 /// The maximum lease of a framed Xact (§2.4-X X8).
 pub const HOLD_XACT_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Admits an applied head under the stream's current family erasure reading.
+pub fn mask_applied_head(head: &HeadState, reader: &Arc<ErasureReader>, ledger_bytes: u64) -> HeadState {
+    let head = head.with_lineage_erasures(reader.current());
+    let Some(mark) = reader.read_mark() else { return head };
+    head.with_erasure_reader(Arc::clone(reader), mark, ledger_bytes)
+}
 
 pub struct ErasureView<'a> {
     pub(super) database: &'a WriterCore,
@@ -398,13 +406,7 @@ impl ErasureView<'_> {
     /// `head` reading under the lineage erasures as last read, and re-reading its ancestors' masking once afresh for a
     /// key they do not explain.
     pub fn masked(&self, head: &HeadState) -> HeadState {
-        let head = head.with_lineage_erasures(self.database.erasure_reader.current());
-        let Some(ledgers) = self.database.erasure_reader.read_mark() else { return head };
-        head.with_erasure_reader(
-            Arc::clone(&self.database.erasure_reader),
-            ledgers,
-            self.database.options.erase_ledger_bytes,
-        )
+        mask_applied_head(head, &self.database.erasure_reader, self.database.options.erase_ledger_bytes)
     }
 
     /// The δ_e of the erase at `erase`: its folded legal deadline; one whose deadline has passed is due now. Refuses

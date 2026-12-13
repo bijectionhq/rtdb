@@ -21485,6 +21485,16 @@ class ShellTests(unittest.TestCase):
             "pub trait CursorRetention: Send {}", ("pub trait CursorRetention: std::any::Any + Send {}",),
         )
 
+    def test_selected_read_uses_the_masked_seated_home(self):
+        for law, original, replacement in (
+            ("the selected reader uses the seated Home head and rechecks its binding",
+             "let head = capture.reader().applied_head();", "let head = self.base.applied_head().await;"),
+            ("Home applies the stream's family erasures before returning its head",
+             "Ok(rtdb_writer::erasure::mask_applied_head(&head, &self.erasure_reader, self.erase_ledger_bytes))",
+             "Ok(head)"),
+        ):
+            self.check_rejected_replacements("database-runtime", law, original, (replacement,))
+
     def test_selected_follower_uses_one_replica_prefix(self):
         for law, original, replacement in (
             ("the followed bundle captures the checked prefix on the original replica task",

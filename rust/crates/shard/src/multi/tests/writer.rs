@@ -65,6 +65,8 @@ pub(crate) async fn exercise_unsized_birth(cell: &Cell, database: Uuid) {
     let reads = writer.shard_reads().await.unwrap().unwrap();
     assert_eq!(reads.placement.capacity(), Some(capacity));
     let first = rtdb_value::coord::Version(reads.placement.mark_fold_state().placed_from());
+    let head = runtime.read.applied_head().await.unwrap();
+    assert_eq!(head.meta.shard_placement().mark_fold_state().placed_from(), first.0);
     let feed = runtime.read.owner_feed().unwrap();
     let _hold = feed.register().await.unwrap();
     assert!(feed.request_mark(first, None).await.unwrap() >= first);

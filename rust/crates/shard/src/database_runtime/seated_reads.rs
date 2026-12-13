@@ -20,6 +20,8 @@ pub(crate) struct SeatedHomeRead {
     pub(crate) memory: Arc<rtdb_budget::memory::MemoryBudget>,
     pub(crate) buffers: Arc<rtdb_unit_store::cache::BufferPool>,
     pub(crate) receipt_retention: std::time::Duration,
+    pub(crate) erasure_reader: Arc<rtdb_fold_persisted::ledger::erase_ledger::ErasureReader>,
+    pub(crate) erase_ledger_bytes: u64,
 }
 
 #[async_trait::async_trait]
@@ -35,6 +37,13 @@ impl OwnerFeed for SeatedHomeRead {
 
 #[async_trait::async_trait]
 impl SeatedRead for SeatedHomeRead {
+    fn applied_head(&self) -> Result<rtdb_fold_persisted::head::HeadState> {
+        let head = self.reader.head().ok_or_else(|| rtdb_value::error::Anomaly::from_code(
+            rtdb_writer::errors::INCOMPLETE, "The seated Home has no applied head",
+        ))?;
+        Ok(rtdb_writer::erasure::mask_applied_head(&head, &self.erasure_reader, self.erase_ledger_bytes))
+    }
+
     async fn fork_certificate(&self, cut: Version) -> Result<Option<PlacedEvidence>> {
         let before = self.home.placement();
         let from = before.mark_fold_state().placed_from();

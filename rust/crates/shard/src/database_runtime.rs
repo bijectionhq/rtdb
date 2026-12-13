@@ -56,14 +56,14 @@ impl RuntimeFactory for ShardRuntimeFactory {
         let seated = base.seated_access();
         let mut bundle = base.open();
         bundle.write = Arc::new(ShardWrite { base: bundle.write, seated: seated.clone() });
-        bundle.lifecycle = Arc::new(ShardLifecycle { base: bundle.lifecycle, read: bundle.read.clone(), database, seated: seated.clone() });
         let feed = match self.owner_feeds.as_ref() {
             Some(ports) => OwnerFeedRoute::Addressed(AddressedOwnerFeed {
                 base: bundle.read.clone(), database, ports: ports.clone(), port: OnceLock::new(),
             }),
-            None => OwnerFeedRoute::Seated(seated),
+            None => OwnerFeedRoute::Seated(seated.clone()),
         };
-        bundle.read = Arc::new(PlacedRead { base: bundle.read, feed });
+        bundle.read = Arc::new(PlacedRead { base: bundle.read, feed, seated: seated.clone() });
+        bundle.lifecycle = Arc::new(ShardLifecycle { base: bundle.lifecycle, read: bundle.read.clone(), database, seated });
         Ok(bundle)
     }
 }
@@ -106,6 +106,7 @@ impl WritePipeline for ShardWrite {
 struct PlacedRead {
     base: Arc<dyn ReadPipeline>,
     feed: OwnerFeedRoute,
+    seated: SeatedAccess,
 }
 
 #[async_trait]
@@ -121,7 +122,16 @@ impl FloorFrameRead for PlacedRead {
 #[async_trait]
 impl ReadPipeline for PlacedRead {
     async fn applied_head(&self) -> Result<rtdb_fold_persisted::head::HeadState> {
-        self.base.applied_head().await
+        let capture = match self.seated.capture() {
+            Some(capture) => capture,
+            None => {
+                let aligned = self.base.applied_head().await;
+                let Some(capture) = self.seated.capture() else { return aligned; };
+                capture
+            }
+        };
+        let head = capture.reader().applied_head();
+        if capture.is_current() { head } else { Err(seat_withdrawn()) }
     }
 
     async fn followed_owners(&self) -> Result<Option<FollowedOwners>> {

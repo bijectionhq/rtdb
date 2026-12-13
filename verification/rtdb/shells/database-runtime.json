@@ -64,7 +64,7 @@
       ],
       "note": "SHARD revision R decision 9.",
       "require": {
-        "a selected one-stream database uses the base writer and preserves the base lifecycle effects": "let mut bundle = base\\.open\\(\\);\\s*bundle\\.write = Arc::new\\(ShardWrite \\{ base: bundle\\.write, seated: seated\\.clone\\(\\) \\}\\);\\s*bundle\\.lifecycle = Arc::new\\(ShardLifecycle \\{ base: bundle\\.lifecycle, read: bundle\\.read\\.clone\\(\\), database, seated: seated\\.clone\\(\\) \\}\\);[\\s\\S]*?Ok\\(bundle\\)[\\s\\S]*?self\\.base\\.flush\\(\\)\\.await[\\s\\S]*?self\\.base\\.park\\(\\)\\.await[\\s\\S]*?self\\.base\\.raise_floor\\(requested\\)\\.await[\\s\\S]*?self\\.base\\.restore\\(time, keep_undone\\)\\.await[\\s\\S]*?self\\.base\\.fork_image\\(request\\)\\.await"
+        "a selected one-stream database uses the base writer and preserves the base lifecycle effects": "let mut bundle = base\\.open\\(\\);\\s*bundle\\.write = Arc::new\\(ShardWrite \\{ base: bundle\\.write, seated: seated\\.clone\\(\\) \\}\\);[\\s\\S]*?bundle\\.read = Arc::new\\(PlacedRead \\{ base: bundle\\.read, feed, seated: seated\\.clone\\(\\) \\}\\);\\s*bundle\\.lifecycle = Arc::new\\(ShardLifecycle \\{ base: bundle\\.lifecycle, read: bundle\\.read\\.clone\\(\\), database, seated \\}\\);[\\s\\S]*?Ok\\(bundle\\)[\\s\\S]*?self\\.base\\.flush\\(\\)\\.await[\\s\\S]*?self\\.base\\.park\\(\\)\\.await[\\s\\S]*?self\\.base\\.raise_floor\\(requested\\)\\.await[\\s\\S]*?self\\.base\\.restore\\(time, keep_undone\\)\\.await[\\s\\S]*?self\\.base\\.fork_image\\(request\\)\\.await"
       }
     },
     {
@@ -214,6 +214,22 @@
       ],
       "forbid": {
         "exported runtime capabilities do not expose type erasure or writer state": "\\b(?:Any|WriterCore|Plane|WriterShards)\\b"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/database_runtime.rs"
+      ],
+      "require": {
+        "the selected reader uses the seated Home head and rechecks its binding": "let head = capture\\.reader\\(\\)\\.applied_head\\(\\);\\s*if capture\\.is_current\\(\\) \\{ head \\} else \\{ Err\\(seat_withdrawn\\(\\)\\) \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/database_runtime/seated_reads.rs"
+      ],
+      "require": {
+        "Home applies the stream's family erasures before returning its head": "let head = self\\.reader\\.head\\(\\)\\.ok_or_else\\([\\s\\S]*?mask_applied_head\\(&head, &self\\.erasure_reader, self\\.erase_ledger_bytes\\)"
       }
     }
   ]

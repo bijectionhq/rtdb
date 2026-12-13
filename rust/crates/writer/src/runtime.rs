@@ -178,7 +178,12 @@ impl BaseCapabilities {
 
     pub fn opening(&self) -> &AuthenticatedOpening { &self.opening }
 
-    pub fn seated_access(&self) -> SeatedAccess { self.stream.seated_access.clone() }
+    pub fn seated_access(&self) -> SeatedAccess {
+        if self.reader.is_some() {
+            return SeatedAccess::default();
+        }
+        self.stream.seated_access.clone()
+    }
 
     pub fn open(self) -> RuntimeBundle {
         let pipeline = Arc::new(BasePipeline(self.stream));
