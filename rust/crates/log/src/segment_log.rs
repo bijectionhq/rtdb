@@ -404,15 +404,12 @@ impl SegmentLog {
     }
 
     /// Decodes a retained frame that already passed the log's seal and plaintext commitment checks.
-    pub fn decode_record_frame(&self, at: Lsn, bytes: &[u8]) -> Result<(FrameHeader, FrameCoordinates, Framed)> {
+    pub fn decode_record_frame(&self, bytes: &[u8]) -> Result<(FrameHeader, FrameCoordinates, Framed)> {
         let (stored, _) = commitment::StoredFrame::opened(bytes)?;
         let header = stored.opening.header;
         let framed = unframe_frame_payload(stored.ciphertext, &header)?;
         let coordinates = match &self.protection {
-            Some(protection) => {
-                protection.check_opened(&header, at, &framed.record)?;
-                protection.coordinates(&header)?
-            }
+            Some(protection) => protection.coordinates(&header)?,
             None => header.coordinates()?,
         };
         Ok((header, coordinates, framed))

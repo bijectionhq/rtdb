@@ -38,10 +38,6 @@ pub trait RecordProtection: Send + Sync {
 
     fn coordinates(&self, header: &FrameHeader) -> Result<FrameCoordinates> { header.coordinates() }
 
-    fn check_opened(&self, header: &FrameHeader, _: Lsn, _: &[u8]) -> Result<()> {
-        header.coordinates().map(drop)
-    }
-
     async fn seal(
         &self, at: Lsn, address: FrameAddress, header: SealHeader<'_>, plain: &[u8],
     ) -> Result<(FrameOpening, Bytes, Option<RestoredRecordOpening>)>;

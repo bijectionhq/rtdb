@@ -10,10 +10,10 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/write/agreement.rs"
+        "rust/crates/shard-proof/src/record/position.rs"
       ],
       "require": {
-        "CONTROL appears only on Mark and Xact frames and commits to the record (R79 §3.1)": "fn agrees_with_shard_header\\([\\s\\S]*?&&\\s+next\\.commitment\\s+==\\s+shard_control\\(operation\\)\\.map\\(PlacedCommitment::Control\\)\\s*\\}[\\s\\S]*?ShardRecord::Mark\\s+\\{\\s+fold,\\s+\\.\\.\\s+\\}\\s+=>\\s+Some\\(ControlCommitment\\s+\\{\\s+kind:\\s+ControlKind::Mark,\\s+digest:\\s+\\*fold\\s+\\}\\),[\\s\\S]*?ShardRecord::Xact\\s+\\{[\\s\\S]*?kind:\\s+ControlKind::Xact,[\\s\\S]*?_\\s+=>\\s+None,\\s*\\}[\\s\\S]*?PlacedBody::Extension \\{ operation, \\.\\. \\} => agrees_with_shard_header\\(operation, &next, at\\),"
+        "CONTROL appears only on Mark and Xact frames and commits to the record (R79 §3.1)": "fn agrees_with_shard_header\\([\\s\\S]*?&&\\s+next\\.commitment\\s+==\\s+shard_control\\(operation\\)\\.map\\(PlacedCommitment::Control\\)\\s*\\}[\\s\\S]*?ShardRecord::Mark\\s+\\{\\s+fold,\\s+\\.\\.\\s+\\}\\s+=>\\s+Some\\(ControlCommitment\\s+\\{\\s+kind:\\s+ControlKind::Mark,\\s+digest:\\s+\\*fold\\s+\\}\\),[\\s\\S]*?ShardRecord::Xact\\s+\\{[\\s\\S]*?kind:\\s+ControlKind::Xact,[\\s\\S]*?_\\s+=>\\s+None,\\s*\\}"
       }
     },
     {
@@ -38,6 +38,14 @@
       ],
       "require": {
         "Home chooses each frame encoding against the first Place before any append or retry": "(?s)if self\\.lock\\(\\)\\.meta\\.shard_placement\\(\\)\\.mark_fold_state\\(\\)\\.placed_from\\(\\) == 0 \\{\\s*for frame in &mut frames \\{\\s*if frame\\.coordinates\\.stream != FrameStream::Home \\{\\s*continue;\\s*\\}\\s*if matches!\\(frame\\.record, Record::Shard\\(ShardRecord::Place \\{ \\.\\. \\}\\)\\) \\{\\s*break;\\s*\\}\\s*frame\\.placement = FramePlacement::BeforeFirstPlace;\\s*\\}\\s*\\}\\s*loop \\{.*?self\\.log\\.append\\(frames\\.clone\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/write/agreement.rs"
+      ],
+      "require": {
+        "positioned admission checks the record's Control commitment": "PlacedBody::Extension \\{ operation, \\.\\. \\} => agrees_with_shard_header\\(operation, &next, at\\),"
       }
     }
   ]

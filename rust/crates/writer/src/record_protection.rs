@@ -93,7 +93,6 @@ pub trait FrameAgreement: Send + Sync {
 
     fn coordinates(&self, header: &FrameHeader) -> Result<FrameCoordinates>;
     fn restore_commitment(&self, header: &FrameHeader) -> Result<Option<[u8; 32]>>;
-    fn decode_body(&self, at: Lsn, header: &FrameHeader, bytes: &[u8]) -> Result<OpenedBody>;
     fn admit(&self, database: uuid::Uuid, at: Lsn, header: &FrameHeader, payload: &RecordPayload) -> Result<OpenedBody>;
 }
 
@@ -106,10 +105,6 @@ impl FrameAgreement for AlignedAgreement {
 
     fn restore_commitment(&self, header: &FrameHeader) -> Result<Option<[u8; 32]>> {
         header.restore_digest()
-    }
-
-    fn decode_body(&self, at: Lsn, header: &FrameHeader, bytes: &[u8]) -> Result<OpenedBody> {
-        rtdb_tx::log_entry::decode_body(bytes, header, at)
     }
 
     fn admit(&self, database: uuid::Uuid, at: Lsn, header: &FrameHeader, payload: &RecordPayload) -> Result<OpenedBody> {
@@ -154,10 +149,6 @@ impl RecordProtection for LogRecordProtection {
 
     fn coordinates(&self, header: &FrameHeader) -> Result<FrameCoordinates> {
         self.agreement.coordinates(header)
-    }
-
-    fn check_opened(&self, header: &FrameHeader, at: Lsn, bytes: &[u8]) -> Result<()> {
-        self.agreement.decode_body(at, header, bytes).map(drop)
     }
 
     async fn seal(

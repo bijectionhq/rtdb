@@ -5932,3 +5932,7 @@ Rust regressions are written and remain unrun under resume item 31.
 - K11 passive family-head protocol.
   Run `cargo test --locked -p rtdb-keys family_head::tests` and the targeted `ShellTests.test_family_head_mutants` static controls in the owner phase.
   Pair the final family transitions with the E2 witness and media adapters before testing quorum loss, durable preparation custody and the activation epoch.
+
+## Record-family review installed record facts
+
+- Run `cargo test --locked -p rtdb-shard --lib home_appends_only_its_own_stream_to_its_seated_log_and_refuses_another_shard_s_batch`, `cargo test --locked -p rtdb-shard --lib write::agreement`, `cargo test --locked -p rtdb-tx --lib framing_a_critical_extension_preserves_its_bytes_and_base_decode_refuses_it`, and `cargo test --locked -p rtdb-host --features shard --test placed_typed commit_relative_deadlines_share_the_cross_owner_grant`.

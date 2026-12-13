@@ -2,7 +2,9 @@
 
 use logkeeper_contract::Lsn;
 use rtdb_format::log_record::Record as Operation;
-use rtdb_shard_proof::record::{PlacedRecord as Record, ShardRecord, XactOutcome};
+use rtdb_shard_proof::record::{PlacedRecord as Record, ShardRecord,
+    position::{agrees_with_shard_header, check_positioned_operation, shard_control, shard_header_time, terminal_after_decision},
+};
 use rtdb_history::frame_header::{
     ContinuingTime, FrameCoordinates, FrameHeader, FrameStream, ControlCommitment, RestoredControlFields,
 };
@@ -74,51 +76,6 @@ fn placed_xact_time(
     Ok(Some(PlacedTime::Committed(time)))
 }
 
-fn shard_header_time(operation: &ShardRecord, stream: FrameStream) -> PlacedTime {
-    if stream == FrameStream::Control
-        && let ShardRecord::Mark { time_floor: Some(time), .. } = operation
-    {
-        return PlacedTime::Committed(rtdb_value::timestamp::Timestamp(*time));
-    }
-    PlacedTime::Untimed
-}
-
-fn terminal_after_decision(v: u64, coordinates: FrameCoordinates, at: Lsn) -> bool {
-    v.checked_add(1).is_some_and(|decision| coordinates.version(at).is_ok_and(|version| version.0 > decision))
-}
-
-fn agrees_with_shard_header(operation: &ShardRecord, next: &PlacedFrameHeader, at: Lsn) -> bool {
-    if let ShardRecord::CutoverChecked { time } = operation {
-        return next.coordinates.stream == FrameStream::Home
-            && next.time == PlacedTime::Committed(*time) && next.commitment.is_none();
-    }
-    if let ShardRecord::Held { v, .. } = operation {
-        return next.placed && next.coordinates.stream != FrameStream::Control
-            && matches!(next.time, PlacedTime::Committed(_)) && next.commitment.is_none()
-            && next.coordinates.version(at).is_ok_and(|held_at| held_at.0 < *v);
-    }
-    if let ShardRecord::Copy { v, .. } = operation
-        && next.time != PlacedTime::Untimed
-    {
-        return next.placed && next.coordinates.stream != FrameStream::Control
-            && matches!(next.time, PlacedTime::Committed(_)) && next.commitment.is_none()
-            && terminal_after_decision(*v, next.coordinates, at);
-    }
-    if let ShardRecord::Xact { v, coordinator, outcome: XactOutcome::Void, .. } = operation
-        && !(next.placed && next.coordinates.stream != FrameStream::Control
-            && next.coordinates.stream.ordinal() == coordinator.0
-            && v.checked_add(1).is_some_and(|decision| next.coordinates.version(at).is_ok_and(|version| version.0 > decision)))
-    {
-        return false;
-    }
-    // Marks written before HC3 remain valid, with no sealed time evidence.
-    (next.time == PlacedTime::Untimed || next.time == shard_header_time(operation, next.coordinates.stream))
-        && next.commitment == shard_control(operation).map(PlacedCommitment::Control)
-}
-
-/// R79 §3.1: the `HEADER_CONTROL` commitment `record`'s frame carries: a home Mark's fold digest, or a coordinator's `Xact`
-/// digest over its version, its coordinator and its participants (the coordinator among them). Every other record's
-/// frame carries none.
 fn control_of(record: &Record) -> Option<rtdb_history::frame_header::ControlCommitment> {
     match record {
         Record::Shard(operation) => shard_control(operation),
@@ -126,17 +83,6 @@ fn control_of(record: &Record) -> Option<rtdb_history::frame_header::ControlComm
     }
 }
 
-fn shard_control(operation: &ShardRecord) -> Option<rtdb_history::frame_header::ControlCommitment> {
-    use rtdb_history::frame_header::{ControlCommitment, ControlKind, xact_control_digest};
-    match operation {
-        ShardRecord::Mark { fold, .. } => Some(ControlCommitment { kind: ControlKind::Mark, digest: *fold }),
-        ShardRecord::Xact { v, coordinator, writes, .. } => Some(ControlCommitment {
-            kind: ControlKind::Xact,
-            digest: xact_control_digest(rtdb_value::coord::Version(*v), coordinator.0, &writes.iter().map(|share| share.shard.0).collect::<Vec<_>>()),
-        }),
-        _ => None,
-    }
-}
 
 #[derive(Debug)]
 enum PlacedBody {
@@ -170,61 +116,7 @@ fn open_placed_body(
         ContinuingBody::Reservation(edit, sections) => return Ok(PlacedBody::Base(OpenedBody::Reservation(edit, sections))),
     };
     let operation = open_extension(&opaque)?;
-    match &operation {
-        operation @ ShardRecord::Held { .. } => {
-            if !agrees_with_shard_header(operation, next, at) {
-                return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED,
-                    "A Held requires a timed, placed data frame below its transaction version"));
-            }
-        }
-        operation @ ShardRecord::CutoverChecked { .. } => {
-            if !agrees_with_shard_header(operation, next, at) {
-                return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED,
-                    "A CutoverChecked requires its signed time on Home data"));
-            }
-        }
-        operation @ ShardRecord::Copy { .. }
-            if next.time != PlacedTime::Untimed =>
-        {
-            if !agrees_with_shard_header(operation, next, at) {
-                return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED,
-                    "A timed terminal requires a placed data frame above the coordinator's decision"));
-            }
-        }
-        operation @ ShardRecord::Xact { outcome: XactOutcome::Void, .. } => {
-            if !agrees_with_shard_header(operation, next, at) {
-                return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED,
-                    "An Xact Void requires its coordinator's placed data stream above the decision slot"));
-            }
-        }
-        ShardRecord::FenceIntent { .. } => {
-            if !(next.placed && on_control && next.time == PlacedTime::Untimed && next.commitment.is_none())
-            {
-                return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED,
-                    "A FenceIntent requires an untimed, placed Control frame"));
-            }
-        }
-        ShardRecord::LossBatch { .. } | ShardRecord::LossOwnerDecided { .. } => {
-            if !(next.placed && on_control && next.time == PlacedTime::Untimed && next.commitment.is_none())
-            {
-                return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED,
-                    "A loss batch or outcome requires an untimed, placed Control frame"));
-            }
-        }
-        operation if on_control && operation.is_control_entry() => {
-            if !agrees_with_shard_header(operation, next, at)
-            {
-                return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "The Control header disagrees with its record"));
-            }
-        }
-        ShardRecord::Lease { .. } | ShardRecord::Mark { tenure_from: Some(_), .. } => {
-            return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "A Lease or explicit Mark tenure requires Control"));
-        }
-        _ if on_control => {
-            return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "Control requires a placement-control record"));
-        }
-        _ => {}
-    }
+    check_positioned_operation(&operation, next, at)?;
     Ok(PlacedBody::Extension { opaque, operation })
 }
 
@@ -271,10 +163,6 @@ impl FrameAgreement for PlacedAgreement {
             }),
             None => header.restore_digest(),
         }
-    }
-
-    fn decode_body(&self, at: Lsn, header: &FrameHeader, bytes: &[u8]) -> Result<OpenedBody> {
-        strict_body(bytes, header, at)
     }
 
     fn admit(
@@ -329,7 +217,7 @@ pub(crate) fn committed_time(header: &FrameHeader) -> Result<Option<Timestamp>> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_shard_proof::record::Share;
+    use rtdb_shard_proof::record::{Share, XactOutcome};
     use rtdb_history::{Entry as HistoryEntry, frame_header::ControlKind};
     use super::super::records::{copied_frame, decode_copied, encode_placed};
     use rtdb_value::{coord::Version, schema::Schema};

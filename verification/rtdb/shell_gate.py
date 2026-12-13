@@ -21033,6 +21033,20 @@ class ShellTests(unittest.TestCase):
             "PLACED_HEAD_SNAPSHOT_NAME | PLACEMENT_TRAIL_NAME", ('PLACED_HEAD_SNAPSHOT_NAME | PLACEMENT_TRAIL_NAME | "rtdb.format.ShardOperation"',),
         )
 
+    def test_the_host_installs_the_placed_record_facts(self):
+        for law, original, mutant in (
+            ("the placed host extension supplies the leaf record facts",
+             "&rtdb_shard_proof::PlacedRecordFacts", "&rtdb_format::log_record::AlignedRecordFacts"),
+            ("the host copies the selected record facts into pool ports",
+             "ports.record_facts = Some(self.extension.as_ref().map_or(&AlignedRecordFacts, |extension| extension.record_facts()));",
+             "ports.record_facts = None;"),
+            ("the opener installs the selected record facts on the database log",
+             ".with_record_facts(self.ports.record_facts.unwrap_or(&rtdb_format::log_record::AlignedRecordFacts))", ""),
+            ("the retained record decoder uses the database's installed record facts",
+             "self.record_facts().validate_positioned_extension(&operation, header, at.0)?;", ""),
+        ):
+            self.check_rejected_replacements("record-extension", law, original, (mutant,))
+
     def test_receipt_extension_keeps_the_wire_and_runtime_route(self):
         for law, original, mutant in (
             ("Applied carries the critical receipt extension as bytes at tag 14",
@@ -29885,7 +29899,8 @@ class ShellTests(unittest.TestCase):
              "next.coordinates.version(at).is_ok_and(|held_at| held_at.0 < *v)",
              ("at.0 < *v", "next.coordinates.version(at).is_ok_and(|held_at| held_at.0 <= *v)")),
             ("X1-S checks Held using the recorded position in both entry readers",
-             "protection.check_opened(&header, at, &framed.record)?;", ("protection.check_opened(&header, Lsn(1), &framed.record)?;",)),
+             "self.record_facts().validate_positioned_extension(&operation, header, at.0)?;",
+             ("self.record_facts().validate_positioned_extension(&operation, header, 1)?;",)),
             ("X1-S opens the protected Held body at its authenticated position",
              "self.agreement.admit(self.keys.database(), at, &opening.header, &payload)?",
              ("self.agreement.admit(self.keys.database(), Lsn(1), &opening.header, &payload)?",)),
@@ -30888,8 +30903,8 @@ class ShellTests(unittest.TestCase):
         shell = "cutover-marker-home-data"
         for law, original, mutants in (
             ("A cutover marker has its exact signed time on Home data",
-             "return next.coordinates.stream == FrameStream::Home\n            && next.time == ContinuingTime::Committed(*time) && next.commitment.is_none();",
-             ("return next.time == ContinuingTime::Committed(*time) && next.commitment.is_none();",
+             "return next.coordinates.stream == FrameStream::Home\n            && next.time == PlacedTime::Committed(*time) && next.commitment.is_none();",
+             ("return next.time == PlacedTime::Committed(*time) && next.commitment.is_none();",
               "return next.coordinates.stream == FrameStream::Home && next.commitment.is_none();")),
             ("The decoder requires the checked marker envelope",
              "operation @ ShardRecord::CutoverChecked { .. } => {\n            if !agrees_with_shard_header(operation, next, at)",

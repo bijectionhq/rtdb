@@ -18,15 +18,15 @@
     },
     {
       "paths": [
-        "rust/crates/log/src/segment_log.rs"
+        "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
-        "X1-S checks Held using the recorded position in both entry readers": "pub\\s+fn\\s+decode_record_frame\\(\\&self,\\s+at:\\s+Lsn,\\s+bytes:\\s+\\&\\[u8\\]\\)\\s+\\->\\s+Result<\\(FrameHeader,\\s+FrameCoordinates,\\s+Framed\\)>\\s+\\{[\\s\\S]*?protection\\.check_opened\\(\\&header,\\s+at,\\s+\\&framed\\.record\\)\\?;"
+        "X1-S checks Held using the recorded position in both entry readers": "self\\.record_facts\\(\\)\\.validate_positioned_extension\\(&operation, header, at\\.0\\)\\?;"
       }
     },
     {
       "paths": [
-        "rust/crates/shard/src/write/agreement.rs"
+        "rust/crates/shard-proof/src/record/position.rs"
       ],
       "require": {
         "X.11 and XT-TIME open Held only on a timed placed data frame": "if let ShardRecord::Held \\{ v, \\.\\. \\} = operation \\{\\s*return next\\.placed && next\\.coordinates\\.stream != FrameStream::Control\\s*&& matches!\\(next\\.time, PlacedTime::Committed\\(_\\)\\) && next\\.commitment\\.is_none\\(\\)\\s*&& next\\.coordinates\\.version\\(at\\)\\.is_ok_and\\(\\|held_at\\| held_at\\.0 < \\*v\\);[\\s\\S]*operation @ ShardRecord::Held \\{ \\.\\. \\} => \\{\\s*if !agrees_with_shard_header\\(operation, next, at\\)"
@@ -53,7 +53,7 @@
         "rust/crates/shard/src/write/agreement.rs"
       ],
       "require": {
-        "the shard agreement applies the same positioned body check on both read paths": "fn\\s+decode_body\\(\\&self,\\s+at:\\s+Lsn,\\s+header:\\s+\\&FrameHeader,\\s+bytes:\\s+\\&\\[u8\\]\\)\\s+\\->\\s+Result<OpenedBody>\\s+\\{\\s+strict_body\\(bytes,\\s+header,\\s+at\\)\\s+\\}[\\s\\S]*?let\\s+body\\s+=\\s+open_placed_body\\(\\&framed\\.record,\\s+\\&next,\\s+at,\\s+\\|operation\\|\\s+\\{[\\s\\S]*?PlacedRecordFacts\\.open\\(operation\\)[\\s\\S]*?Some\\(next\\)\\s+=>\\s+decode_placed_body\\(bytes,\\s+\\&next,\\s+at\\)\\.map\\(PlacedBody::into_opened\\),"
+        "the shard agreement applies the same positioned body check on both read paths": "let operation = open_extension\\(&opaque\\)\\?;\\s*check_positioned_operation\\(&operation, next, at\\)\\?;[\\s\\S]*?let body = open_placed_body\\(&framed\\.record, &next, at, \\|operation\\| \\{[\\s\\S]*?PlacedRecordFacts\\.open\\(operation\\)[\\s\\S]*?Some\\(next\\) => decode_placed_body\\(bytes, &next, at\\)\\.map\\(PlacedBody::into_opened\\),"
       }
     },
     {
@@ -62,6 +62,14 @@
       ],
       "require": {
         "X.11 Held folds no placement change": "ShardRecord::Xact \\{ \\.\\. \\} \\| ShardRecord::Held \\{ \\.\\. \\} \\| ShardRecord::Copy \\{ \\.\\. \\} \\| ShardRecord::Adopted \\{ \\.\\. \\} => Ok\\(placement\\.clone\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard-proof/src/record.rs"
+      ],
+      "require": {
+        "retained operations use the same positioned check as protected openings": "let header = crate::PlacedFrameHeader::decode\\(header\\)\\?;\\s*position::check_positioned_operation\\(&self\\.open\\(extension\\)\\?, &header, logkeeper_contract::Lsn\\(at\\)\\)"
       }
     }
   ]

@@ -523,6 +523,10 @@ async fn assert_first_placement_admits_its_schema(log: &rtdb_log::segment_log::S
 
     let (at, bytes) = records.next().await.expect("the Place follows its schema admission").unwrap();
     assert_eq!(at, placed_at);
+    use rtdb_tx::log_entry::RecordLog as _;
+    let uninstalled = log.clone().with_record_facts(&rtdb_format::log_record::AlignedRecordFacts);
+    let Err(error) = uninstalled.decode(at, &bytes) else { panic!("an uninstalled record must refuse") };
+    assert_eq!(error.code, rtdb_format::errors::RECORD_EXTENSION_UNSUPPORTED);
     let placement = crate::write::records::decode_placed(&log, at, &bytes).unwrap();
     assert_eq!(placement.coordinates.stream, FrameStream::Home);
     assert!(matches!(placement.record, Record::Shard(ShardRecord::Place { shard: ShardId(1), .. })));

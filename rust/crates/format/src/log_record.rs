@@ -124,6 +124,8 @@ impl RecordProjection {
 
 /// Interprets opaque operations for base consumers using the installed runtime.
 pub trait RecordFacts: Send + Sync {
+    /// Checks the operation at its retained frame's position using the original header bytes.
+    fn validate_positioned_extension(&self, extension: &Record, header: &[u8], at: u64) -> Result<()>;
     fn project_extension(&self, extension: &Record) -> Result<RecordProjection>;
 }
 
@@ -139,6 +141,10 @@ pub struct AlignedRecordFacts;
 
 impl RecordFacts for AlignedRecordFacts {
     fn project_extension(&self, _: &Record) -> Result<RecordProjection> {
+        Err(extension_unsupported())
+    }
+
+    fn validate_positioned_extension(&self, _: &Record, _: &[u8], _: u64) -> Result<()> {
         Err(extension_unsupported())
     }
 }

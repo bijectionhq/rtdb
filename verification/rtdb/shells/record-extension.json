@@ -42,6 +42,38 @@
       "require": {
         "the agreement gives the base the original extension after positioned admission": "Self::Extension \\{ opaque, \\.\\. \\} => OpenedBody::Extension\\(opaque\\),[\\s\\S]*?ContinuingBody::Extension\\(opaque\\) => opaque,[\\s\\S]*?let operation = open_extension\\(&opaque\\)\\?;[\\s\\S]*?Ok\\(PlacedBody::Extension \\{ opaque, operation \\}\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/database_runtime/placed.rs"
+      ],
+      "require": {
+        "the placed host extension supplies the leaf record facts": "fn record_facts\\(&self\\) -> &'static dyn rtdb_format::log_record::RecordFacts \\{\\s*&rtdb_shard_proof::PlacedRecordFacts\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/database_runtime.rs"
+      ],
+      "require": {
+        "the host copies the selected record facts into pool ports": "ports\\.record_facts = Some\\(self\\.extension\\.as_ref\\(\\)\\.map_or\\(&AlignedRecordFacts, \\|extension\\| extension\\.record_facts\\(\\)\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/opener.rs"
+      ],
+      "require": {
+        "the opener installs the selected record facts on the database log": "let db_log = SegmentLog::new\\(db_id\\)\\.with_frame_facts\\(self\\.frame_facts\\(\\)\\)\\s*\\.with_record_facts\\(self\\.ports\\.record_facts\\.unwrap_or\\(&rtdb_format::log_record::AlignedRecordFacts\\)\\);\\s*WriterCore::open\\(options, db_log, protection\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/log_entry.rs"
+      ],
+      "require": {
+        "the retained record decoder uses the database's installed record facts": "self\\.record_facts\\(\\)\\.validate_positioned_extension\\(&operation, header, at\\.0\\)\\?;"
+      }
     }
   ]
 }

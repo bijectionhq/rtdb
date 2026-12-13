@@ -187,7 +187,7 @@ impl RecordLog for SegmentLog {
     }
 
     fn decode(&self, at: Lsn, bytes: &[u8]) -> Result<Entry<Record>> {
-        let (header, coordinates, framed) = self.decode_record_frame(at, bytes)?;
+        let (header, coordinates, framed) = self.decode_record_frame(bytes)?;
         if !created_header_matches(self.database, at, framed.epoch, &header)? {
             return Err(invalid_genesis());
         }
@@ -199,12 +199,18 @@ impl RecordLog for SegmentLog {
             }
         } else {
             // The protection has admitted the plaintext under the signed header.
-            let (record, sections) = match decode_continuing_body(&framed.record)? {
+            let body = decode_continuing_body(&framed.record)?;
+            if coordinates.stream == FrameStream::Control && !matches!(&body, ContinuingBody::Extension(_)) {
+                return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "Control requires a placement-control record"));
+            }
+            let (record, sections) = match body {
                 ContinuingBody::Sections(sections) => (Record::Beacon, sections),
                 ContinuingBody::Reservation(edit, sections) => (Record::Reservation(edit), sections),
-                ContinuingBody::Extension(operation) if header.extension_bytes().is_some() =>
-                    (Record::Extension(operation), HistoryEntry::default()),
-                ContinuingBody::Extension(_) => return Err(rtdb_format::log_record::extension_unsupported()),
+                ContinuingBody::Extension(operation) => {
+                    let header = header.extension_bytes().ok_or_else(rtdb_format::log_record::extension_unsupported)?;
+                    self.record_facts().validate_positioned_extension(&operation, header, at.0)?;
+                    (Record::Extension(operation), HistoryEntry::default())
+                }
             };
             (record, None, sections)
         };

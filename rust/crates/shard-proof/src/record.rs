@@ -1,6 +1,7 @@
 //! The placed codec of the critical operation family.
 
 mod operation;
+pub mod position;
 mod wire;
 
 pub use operation::*;
@@ -30,6 +31,11 @@ impl PlacedRecordFacts {
 }
 
 impl RecordFacts for PlacedRecordFacts {
+    fn validate_positioned_extension(&self, extension: &Record, header: &[u8], at: u64) -> Result<()> {
+        let header = crate::PlacedFrameHeader::decode(header)?;
+        position::check_positioned_operation(&self.open(extension)?, &header, logkeeper_contract::Lsn(at))
+    }
+
     fn project_extension(&self, extension: &Record) -> Result<RecordProjection> {
         use RecordProjection::{Commit, Copy, None, Structural};
         let record = self.open(extension)?;
