@@ -44,9 +44,11 @@ Meter observations can cross a wall-clock boundary during live gauge I/O, as in 
 `ServerHandle` retains passive node, authentication, metric and cancellation capabilities.
 The command-line source handles YAML or EDN node startup, playground startup, password hashing, help and version output.
 `--build-info` prints JSON with compiled version, full source revision and time-zone data version/digest without opening a node.
-Playground listeners bind all IPv4 interfaces.
-Playground uses the default single-root authenticator and trusts connections when `RTDB_PASSWORD` is unset.
-When `RTDB_PASSWORD` is set, connect with that password or unset the variable for the playground process to restore passwordless access.
+Client listeners require a nonempty `RTDB_PASSWORD` or explicit `authn` configuration.
+The single-root account is `rtdb`.
+For passwordless development, set `authn: !SingleRootUser {insecureLocal: true}` and bind all client and relay listeners to loopback IP literals.
+The server logs a warning when the opt-in is active and only accepts a passwordless root login from a known loopback peer.
+For capability-only service, configure `authn: !UserList {users: {}, rules: [], grants: {}}` and register the roots that may issue capabilities.
 Ordinary Pgwire and Flight SQL listeners default to loopback and accept `host: '*'` to bind all IPv4 interfaces.
 The EDN adapter preserves configured backend tags, aliases, numeric millisecond timeouts, `#env`, authentication-rule defaults and ignored top-level keys.
 JVM object-valued configuration hooks require native replacements; the EDN reader accepts data and never evaluates code.

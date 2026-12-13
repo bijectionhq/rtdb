@@ -156,8 +156,9 @@ impl Running {
 
     async fn open(setup: Setup, cell: Arc<HostedCell>, ticks: Arc<TickClock>, names: Names) -> Self {
         let node_clock: Arc<dyn WallClock> = ticks.clone();
-        let auth_config = setup.grpc.as_ref().and_then(|grpc| grpc.auth.clone()).unwrap_or_else(|| {
-            AuthConfig::SingleRootUser { password: setup.password.as_deref().map(Secret::new) }
+        let auth_config = setup.grpc.as_ref().and_then(|grpc| grpc.auth.clone()).unwrap_or_else(|| match setup.password.as_deref() {
+            Some(password) => AuthConfig::SingleRootUser { password: Secret::new(password) },
+            None => AuthConfig::InsecureLocalRoot,
         });
         let auth = Authenticator::open(auth_config, MemoryBudget::new(64 << 20), node_clock.clone(), None).await.unwrap();
         let services = NodeServices { clock: node_clock.clone(), tracer: setup.tracer.clone(),

@@ -37,6 +37,10 @@ GitHub Actions runs the same check on every push to `main` as an informational w
 
 == Building and testing
 
+The host requires `RTDB_PASSWORD` or explicit `authn` when client listeners are enabled.
+Local fixtures can opt in to passwordless root with `authn: !SingleRootUser {insecureLocal: true}` on loopback listeners.
+For account fixtures using `!UserList` or `!OpenIdConnect`, configure both the login rules and the database grants.
+
 Run targeted crate checks and tests with Cargo:
 
 ```bash

@@ -13,6 +13,18 @@ use crate::spec::{ProcessSpec, Role};
 /// Assembles the process `spec` describes over `providers`. Run the returned driver to run the process.
 pub async fn assemble(spec: ProcessSpec, providers: Providers) -> Result<(HostHandle, HostDriver)> {
     certified_as(&spec.role, &providers)?;
+    match &spec.role {
+        Role::Node(sections) => {
+            sections.configuration.validate_client_auth()?;
+            sections.configuration.require_bound_local_root_loopback(Some(sections.client))?;
+            sections.configuration.require_bound_local_root_loopback(Some(sections.peer))?;
+        }
+        Role::Follower(sections) => {
+            sections.configuration.validate_client_auth()?;
+            sections.configuration.require_bound_local_root_loopback(Some(sections.peer))?;
+        }
+        _ => {}
+    }
     match (spec.role, providers) {
         (Role::Node(sections), Providers::Node(providers)) => crate::process::start_node(sections, providers).await,
         (Role::Worker(sections), Providers::Worker(providers)) => crate::worker::start_worker(sections, providers).await,

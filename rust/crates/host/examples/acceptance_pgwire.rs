@@ -12,7 +12,7 @@ async fn main() {
     let ready = args.next().expect("a path for the ready port");
     let isolated = args.next().map(|value| value.to_str().unwrap().parse::<u32>().expect("an isolated database count")).unwrap_or(0);
     let running = support::Running::start_with_databases(
-        rtdb_pgwire::ServerConfig::default(), rtdb_auth::AuthConfig::SingleRootUser { password: None },
+        rtdb_pgwire::ServerConfig::default(), rtdb_auth::AuthConfig::InsecureLocalRoot,
         None, |_| {}, isolated,
     ).await;
     let port = running.server.address().as_tcp().expect("a TCP listener").port();

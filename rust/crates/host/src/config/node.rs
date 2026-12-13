@@ -1,9 +1,37 @@
+use std::net::{IpAddr, SocketAddr};
+
+use rtdb_auth::AuthConfig;
 use rtdb_session::node_runtime::NodeOptions;
 use rtdb_value::error::Result;
 
 use super::{NodeConfiguration, invalid};
 
 impl NodeConfiguration {
+    pub(crate) fn validate_client_auth(&self) -> Result<()> {
+        let pgwire = self.server.as_ref().filter(|server| server.port >= 0 || server.read_only_port >= 0);
+        let flight = self.flight_sql.as_ref().filter(|flight| flight.port >= 0);
+        if matches!(self.auth, AuthConfig::Disabled) && (pgwire.is_some() || flight.is_some()) {
+            return Err(invalid("Client listeners require RTDB_PASSWORD or explicit authn configuration"));
+        }
+        for host in pgwire.map(|server| server.host.as_str()).into_iter().chain(flight.map(|flight| flight.host.as_str())) {
+            self.require_local_root_loopback(host.parse::<IpAddr>().ok())?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn require_bound_local_root_loopback(&self, address: Option<SocketAddr>) -> Result<()> {
+        self.require_local_root_loopback(address.map(|address| address.ip()))
+    }
+
+    fn require_local_root_loopback(&self, address: Option<IpAddr>) -> Result<()> {
+        if matches!(self.auth, AuthConfig::InsecureLocalRoot)
+            && !address.is_some_and(|address| address.to_canonical().is_loopback())
+        {
+            return Err(invalid("SingleRootUser insecureLocal requires literal loopback addresses on all client listeners"));
+        }
+        Ok(())
+    }
+
     /// Returns the effective node time zone, including the in-process default.
     pub fn node_timezone(&self) -> &str {
         self.default_timezone.as_deref().unwrap_or(NodeOptions::DEFAULT_TIMEZONE)

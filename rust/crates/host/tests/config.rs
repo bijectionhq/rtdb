@@ -35,14 +35,23 @@ fn cluster_default_image_config_funds_the_required_remote_disk_cache() {
 }
 
 #[test]
-fn default_image_config_starts_without_a_password_and_takes_rtdb_password() {
+fn default_image_config_disables_login_without_a_password_and_takes_rtdb_password() {
     let image = include_str!("../../../release/default.yaml");
     let config = NodeConfiguration::from_yaml_with_environment(image, &|_| None, false, std::time::UNIX_EPOCH).unwrap();
-    assert!(matches!(config.auth, AuthConfig::SingleRootUser { password: None }));
+    assert!(matches!(config.auth, AuthConfig::Disabled));
     let config = NodeConfiguration::from_yaml_with_environment(image, &|name| (name == "RTDB_PASSWORD").then(|| "from-env".into()), false, std::time::UNIX_EPOCH).unwrap();
-    let AuthConfig::SingleRootUser { password: Some(password) } = config.auth else { panic!("RTDB_PASSWORD sets the root password") };
+    let AuthConfig::SingleRootUser { password } = config.auth else { panic!("RTDB_PASSWORD sets the root password") };
     assert_eq!(password.expose(), "from-env");
     assert_eq!(config.health.unwrap().port, 8080);
+}
+
+#[test]
+fn single_root_config_requires_a_password_or_explicit_local_opt_in() {
+    for fields in ["{}", "{password: null}", "{password: ''}", "{insecureLocal: false}", "{insecureLocal: true, password: secret}"] {
+        assert!(decode(&format!("authn: !SingleRootUser {fields}")).is_err(), "{fields}");
+    }
+    let config = decode("authn: !SingleRootUser {insecureLocal: true}").unwrap();
+    assert!(matches!(config.auth, AuthConfig::InsecureLocalRoot));
 }
 
 #[test]
@@ -62,7 +71,7 @@ fn startup_defaults_match_the_pinned_factories() {
     assert_eq!(config.indexer.flush_duration, Duration::from_secs(900));
     assert_eq!(config.memory_cache.maximum_ratio, 0.5);
     assert!(config.disk_cache.is_none());
-    assert!(matches!(config.auth, AuthConfig::SingleRootUser { password: None }));
+    assert!(matches!(config.auth, AuthConfig::Disabled));
 }
 
 #[test]
@@ -155,7 +164,7 @@ fn startup_environment_resolves_inside_provider_properties_and_numeric_fields() 
     assert!(matches!(config.remotes.get("objects"), Some(RemoteConfig::S3 { access_key, .. }) if access_key.expose() == "access"));
     assert!(!format!("{config:?}").contains("secret"));
     assert!(!format!("{:?}", config.remotes).contains("secret-config"));
-    let AuthConfig::SingleRootUser { password: Some(password) } = config.auth else { panic!() };
+    let AuthConfig::SingleRootUser { password } = config.auth else { panic!() };
     assert_eq!(password.expose(), "secret");
 }
 

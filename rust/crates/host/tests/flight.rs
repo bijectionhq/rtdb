@@ -1272,7 +1272,7 @@ async fn run_tickets_redeem_on_a_restarted_server_at_their_basis_while_inspectio
     client.update("INSERT INTO docs (_id) VALUES (2)", None).await;
 
     // A second server on the node has no sessions, as a restarted one does, and seals under the pool's one key.
-    let auth = Authenticator::open(AuthConfig::SingleRootUser { password: None }, MemoryBudget::new(64 << 20), Arc::new(TickClock(AtomicI64::new(1_000_000))), None).await.unwrap();
+    let auth = Authenticator::open(AuthConfig::InsecureLocalRoot, MemoryBudget::new(64 << 20), Arc::new(TickClock(AtomicI64::new(1_000_000))), None).await.unwrap();
     let config = FlightTransport { address: "127.0.0.1:0".parse().unwrap(), ..Default::default() };
     let (restarted, driver, listener) = support::bind_flight(config, FlightPorts::default(), pool_sessions(&running.node), auth, Arc::new(ManualClock(AtomicI64::new(0))), None).await.unwrap();
     let restarted_task = tokio::spawn(support::run_flight(restarted.clone(), driver, listener, Default::default()));

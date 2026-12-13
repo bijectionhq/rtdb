@@ -113,6 +113,10 @@ impl ServerDriver {
         config: NodeConfiguration, allocation_limit_bytes: usize, memory: Arc<MemoryBudget>, placed: HostedOptions,
         session_state: rtdb_session::portable::SessionStateKeyring, effects: rtdb_effects::Effects, network: Arc<dyn Network>,
     ) -> Result<(ServerHandle, Self)> {
+        config.validate_client_auth()?;
+        if matches!(config.auth, rtdb_auth::AuthConfig::InsecureLocalRoot) {
+            ::tracing::warn!("INSECURE LOCAL AUTHENTICATION ENABLED: loopback clients can log in as rtdb without a password");
+        }
         let options = config.node_options(allocation_limit_bytes)?;
         if memory.limit_bytes() != options.execution_memory_bytes { return Err(Anomaly::from_code(crate::errors::INVALID_MEMORY_BUDGET, "Supplied execution budget differs from the configured allocation split")); }
         let metrics = Registry::new(&config.node_id, Arc::clone(&memory), Arc::clone(effects.monotonic()))?;
@@ -193,6 +197,7 @@ impl ServerDriver {
                 };
                 let listener = network.bind(address(network.as_ref(), &settings.host, port).await?).await?;
                 let bound = listener.local_addr();
+                config.require_bound_local_root_loopback(bound.as_tcp())?;
                 let mut configuration = rtdb_pgwire::ServerConfig { address: bound, maximum_connections: settings.connections,
                     pending_connections: settings.connections, read_only, transport,
                     gateway_listener: true, ..Default::default() };
@@ -223,6 +228,7 @@ impl ServerDriver {
         {
             let listener = network.bind(address(network.as_ref(), &settings.host, settings.port).await?).await?;
             let bound = listener.local_addr();
+            config.require_bound_local_root_loopback(bound.as_tcp())?;
             let transport = rtdb_flight_sql::FlightTransport {
                 address: bound,
                 transaction_idle_timeout: settings.transaction_idle_timeout,

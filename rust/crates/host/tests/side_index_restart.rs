@@ -69,7 +69,7 @@ async fn a_query_whose_side_index_file_is_collected_mid_read_restarts_and_return
         rtdb_ordered_index::ordered_index_plugin(),
     ])
     .unwrap();
-    let running = Running::start_with_services(ServerConfig::default(), AuthConfig::SingleRootUser { password: None }, move |services| {
+    let running = Running::start_with_services(ServerConfig::default(), AuthConfig::InsecureLocalRoot, move |services| {
         services.side_indexes = Arc::new(side_indexes);
     })
     .await;

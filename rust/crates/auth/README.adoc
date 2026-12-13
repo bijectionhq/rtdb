@@ -13,16 +13,17 @@ A caller refreshes expired credentials while holding that principal's asynchrono
 `NativeHttp` is a passive request adapter whose response-body limit and memory reservations bound JSON buffering and decoded response ownership.
 Reqwest connection-pool and TLS allocations remain outside those reservations and require a separate operational memory qualification.
 
-Root authentication requires the username `xtdb` when a password is configured.
-Absent a password, its network rule selects trust.
+Root password authentication requires the username `rtdb`.
+The explicit insecure-local root mode selects trust only for connections whose peer address is loopback.
 The user-list authenticator retains tagged Argon2id and bcrypt encodings and applies the first matching rule.
+User-list and OIDC account logins require an explicit matching rule, and configured access requires a grant for the account and database.
 An unknown remote address rejects a matching address-constrained rule before later rules are considered.
 A trust rule names an account and confers that account's configured database rights.
 Use an account with narrower configured rights to grant an address less access.
 A rule's remote address is an IP address or CIDR block, parsed at configuration load; a malformed one fails the load.
 A caller matches it under the prefix mask, with IPv4-mapped IPv6 compared as IPv4, and a caller address that is not an IP literal counts as unknown.
 Trusted embedded callers may construct principals independently of network rules, as in the pinned public API.
-A login without a user can select the default root account only when the root authenticator is configured for trust.
+A network login without a user can select the default root account only in insecure-local root mode from a loopback peer.
 
 GRANT and REVOKE require the primary database and a principal recognized as a superuser by the configured authenticator.
 Other database reads and writes check the authenticated `Principal`'s rights directly via `authorize_right` and `authorize_capability`.

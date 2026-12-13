@@ -69,7 +69,7 @@ fn a_malformed_remote_address_is_rejected_rather_than_never_matching() {
 
 #[tokio::test]
 async fn root_password_changes_method_without_granting_another_user_root() {
-    let auth = open(AuthConfig::SingleRootUser { password: Some(Secret::new("root-password")) }).await;
+    let auth = open(AuthConfig::SingleRootUser { password: Secret::new("root-password") }).await;
     assert_eq!(auth.method_for(Some("anyone"), None), Some(Method::Password));
     assert!(auth.verify_password("alice", "root-password").await.is_err());
     assert!(auth.verify_password("rtdb", "wrong").await.is_err());
@@ -80,16 +80,29 @@ async fn root_password_changes_method_without_granting_another_user_root() {
     assert_eq!(auth.check_role_membership("other", principal.user_id()).unwrap_err().code.name, "rtdb.resolve/role-membership-non-primary");
     assert_eq!(auth.check_role_membership("rtdb", None).unwrap_err().code.name, "rtdb.auth/not-authorized");
     assert_eq!(auth.check_role_membership("rtdb", Some("alice")).unwrap_err().code.name, "rtdb.auth/not-authorized");
-    let trust = open(AuthConfig::SingleRootUser { password: None }).await;
-    assert_eq!(trust.method_for(None, None), Some(Method::Trust));
+    let trust = open(AuthConfig::InsecureLocalRoot).await;
     assert!(trust.verify_password("rtdb", "").await.is_err());
-    let MethodOutcome::Named(name) = trust.trust_outcome(None, None).unwrap() else {
+    let MethodOutcome::Named(name) = trust.trust_outcome(None, Some("127.0.0.1")).unwrap() else {
         panic!("trust must name the configured root account");
     };
     let named = trust.configured(AccountIdentity::Local(name)).unwrap();
     assert_eq!(named.configured_account(), principal.configured_account());
     assert_eq!(named.rights_on("rtdb"), principal.rights_on("rtdb"));
     assert!(auth.authenticate_default_trust().is_err());
+}
+
+#[tokio::test]
+async fn insecure_local_root_matches_only_loopback_peers() {
+    let trust = open(AuthConfig::InsecureLocalRoot).await;
+    for peer in [None, Some("localhost"), Some("192.0.2.1"), Some("::ffff:192.0.2.1")] {
+        assert_eq!(trust.trust_outcome(Some("rtdb"), peer).unwrap(), MethodOutcome::NoRule);
+    }
+    for peer in ["127.0.0.1", "::1", "::ffff:127.0.0.1"] {
+        assert_eq!(trust.method_for(Some("rtdb"), Some(peer)), Some(Method::Trust));
+    }
+    let disabled = open(AuthConfig::Disabled).await;
+    assert_eq!(disabled.method_for(Some("rtdb"), Some("127.0.0.1")), None);
+    assert!(disabled.authenticate_default_trust().is_err());
 }
 
 #[test]

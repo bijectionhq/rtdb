@@ -143,6 +143,9 @@ rule RetireTokenKeyGeneration {
 -- An account's database grant can assert reader scope when it explicitly grants that right, write access and all labels.
 -- OIDC grants match the subject only under the configured issuer.
 -- The configured single-root mode grants its built-in local account access independently of user-list and OIDC grants.
+-- With client listeners enabled the host requires a root password or an explicit authentication configuration.
+-- Passwordless single-root mode requires explicit operator opt-in, loopback listener binds, and a known loopback peer at login.
+-- Startup in passwordless single-root mode emits a warning.
 
 rule OidcConfersOnlyConfiguredAccess {
     -- OIDC discovery and every issuer-advertised endpoint require HTTPS and an External grant scoped to the issuer host and configured endpoint hosts.

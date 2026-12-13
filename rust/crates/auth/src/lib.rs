@@ -330,7 +330,9 @@ pub fn method_for(rules: &[MethodRule], user: Option<&str>, remote_address: Opti
 
 #[derive(Clone, Debug)]
 pub enum AuthConfig {
-    SingleRootUser { password: Option<Secret> },
+    Disabled,
+    SingleRootUser { password: Secret },
+    InsecureLocalRoot,
     /// A named user's exact database rule takes priority over its `*` default.
     UserList { users: BTreeMap<String, PasswordHash>, rules: Vec<MethodRule>, grants: Grants },
     OpenIdConnect(OidcConfig),
@@ -414,7 +416,8 @@ impl AccessPolicy {
 impl AuthConfig {
     pub fn uses_remote_address(&self) -> bool {
         let rules = match self {
-            Self::SingleRootUser { .. } => return false,
+            Self::Disabled | Self::SingleRootUser { .. } => return false,
+            Self::InsecureLocalRoot => return true,
             Self::UserList { rules, .. } => rules,
             Self::OpenIdConnect(config) => &config.rules,
         };
@@ -422,17 +425,12 @@ impl AuthConfig {
     }
 }
 
-/// Trusts every connection: the server configuration, not the library, reads `RTDB_PASSWORD`.
-impl Default for AuthConfig {
-    fn default() -> Self {
-        Self::SingleRootUser { password: None }
-    }
-}
-
 enum Authentication {
+    Disabled,
     SingleRootUser {
-        password: Option<Secret>,
+        password: Secret,
     },
+    InsecureLocalRoot,
     UserList {
         users: BTreeMap<String, PasswordHash>,
         rules: Vec<MethodRule>,
@@ -458,7 +456,9 @@ impl Authenticator {
         oidc: Option<Arc<dyn rtdb_outbound::HttpExchange>>,
     ) -> Result<Arc<Self>> {
         let authentication = match config {
+            AuthConfig::Disabled => Authentication::Disabled,
             AuthConfig::SingleRootUser { password } => Authentication::SingleRootUser { password },
+            AuthConfig::InsecureLocalRoot => Authentication::InsecureLocalRoot,
             AuthConfig::UserList { users, rules, grants } => {
                 let passwords = password::PasswordAdmission::new(users.values())?;
                 Authentication::UserList { users, rules, grants, passwords }
@@ -473,9 +473,12 @@ impl Authenticator {
 
     pub fn method_for(&self, user: Option<&str>, remote_address: Option<&str>) -> Option<Method> {
         match &self.authentication {
-            Authentication::SingleRootUser { password } => {
-                Some(if password.is_some() { Method::Password } else { Method::Trust })
-            }
+            Authentication::Disabled => None,
+            Authentication::SingleRootUser { .. } => Some(Method::Password),
+            Authentication::InsecureLocalRoot => remote_address
+                .and_then(|address| address.parse::<IpAddr>().ok())
+                .filter(|address| address.to_canonical().is_loopback())
+                .map(|_| Method::Trust),
             Authentication::UserList { rules, .. } => method_for(rules, user, remote_address),
             Authentication::OpenIdConnect(provider) => method_for(&provider.rules, user, remote_address),
         }
@@ -483,13 +486,14 @@ impl Authenticator {
 
     pub fn known_users(&self) -> Vec<String> {
         match &self.authentication {
+            Authentication::Disabled => Vec::new(),
             Authentication::UserList { users, .. } => users.keys().cloned().collect(),
             _ => vec![ROOT_USERNAME.into()],
         }
     }
 
     pub fn is_superuser(&self, user: &str) -> bool {
-        user == ROOT_USERNAME && matches!(self.authentication, Authentication::SingleRootUser { .. })
+        user == ROOT_USERNAME && matches!(self.authentication, Authentication::SingleRootUser { .. } | Authentication::InsecureLocalRoot)
     }
 
     pub fn trust_outcome(&self, user: Option<&str>, remote_address: Option<&str>) -> Result<MethodOutcome> {
@@ -497,7 +501,7 @@ impl Authenticator {
             Some(Method::Trust) => {
                 let name = match (user, &self.authentication) {
                     (Some(user), _) => user,
-                    (None, Authentication::SingleRootUser { password: None }) => ROOT_USERNAME,
+                    (None, Authentication::InsecureLocalRoot) => ROOT_USERNAME,
                     (None, _) => return Err(authentication_required()),
                 };
                 Ok(MethodOutcome::Named(UserName::new(name)?))
@@ -542,11 +546,11 @@ impl Authenticator {
         }
     }
 
+    /// The built-in trusted principal for in-process callers.
     pub fn authenticate_default_trust(&self) -> Result<Arc<Principal>> {
-        match self.trust_outcome(None, None)? {
-            MethodOutcome::Named(name) => self.configured(AccountIdentity::Local(name)),
-            MethodOutcome::Proved(account) => self.configured(account),
-            MethodOutcome::NoRule => Err(authentication_required()),
+        match self.authentication {
+            Authentication::InsecureLocalRoot => self.authenticate_trusted(ROOT_USERNAME),
+            _ => Err(authentication_required()),
         }
     }
 
@@ -556,7 +560,7 @@ impl Authenticator {
 
     pub fn configured(&self, account: AccountIdentity) -> Result<Arc<Principal>> {
         let policy = match (&self.authentication, &account) {
-            (Authentication::SingleRootUser { .. }, AccountIdentity::Local(user)) if self.is_superuser(user.as_str()) => {
+            (_, AccountIdentity::Local(user)) if self.is_superuser(user.as_str()) => {
                 AccessPolicy::new(RightSet::only(Right::Read).with(Right::Write), BTreeMap::new())
             }
             (Authentication::UserList { grants, .. }, AccountIdentity::Local(user)) => {
@@ -655,12 +659,9 @@ impl Authenticator {
     async fn prove_password(&self, user: &str, password: &str) -> Result<AccountIdentity> {
         match &self.authentication {
             Authentication::SingleRootUser { password: configured } => {
-                let matches = configured.as_ref().is_some_and(|configured| {
-                    let left = Sha256::digest(configured.expose().as_bytes());
-                    let right = Sha256::digest(password.as_bytes());
-                    bool::from(left.as_slice().ct_eq(right.as_slice())) && user == ROOT_USERNAME
-                });
-                if matches {
+                let expected = Sha256::digest(configured.expose().as_bytes());
+                let supplied = Sha256::digest(password.as_bytes());
+                if bool::from(expected.as_slice().ct_eq(supplied.as_slice())) && user == ROOT_USERNAME {
                     Ok(AccountIdentity::Local(UserName::new(user)?))
                 } else {
                     Err(password_failed(user))
@@ -678,16 +679,17 @@ impl Authenticator {
                 let (account, _) = provider.authenticate_password(user, password).await?;
                 Ok(account)
             }
+            Authentication::Disabled | Authentication::InsecureLocalRoot => Err(password_failed(user)),
         }
     }
 
     pub async fn verify_password(&self, user: &str, password: &str) -> Result<Arc<Principal>> {
         match &self.authentication {
-            Authentication::SingleRootUser { .. } | Authentication::UserList { .. } => {
+            Authentication::OpenIdConnect(provider) => provider.password(user, password).await,
+            Authentication::Disabled | Authentication::InsecureLocalRoot | Authentication::SingleRootUser { .. } | Authentication::UserList { .. } => {
                 let account = self.prove_password(user, password).await?;
                 self.configured(account)
             }
-            Authentication::OpenIdConnect(provider) => provider.password(user, password).await,
         }
     }
 
@@ -1353,7 +1355,7 @@ mod tests {
         }
         let memory = MemoryBudget::new(1 << 20);
         let auth = Authenticator::open(
-            AuthConfig::SingleRootUser { password: None },
+            AuthConfig::InsecureLocalRoot,
             Arc::clone(&memory),
             Arc::new(FixedWall),
             None,
@@ -1445,7 +1447,7 @@ mod tests {
             .unwrap();
 
         let authenticator = Authenticator {
-            authentication: Authentication::SingleRootUser { password: None },
+            authentication: Authentication::Disabled,
             memory: MemoryBudget::new(1 << 20),
         };
         let now = WallTime::from_micros(25);

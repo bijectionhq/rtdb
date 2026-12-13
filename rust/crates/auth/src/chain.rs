@@ -96,7 +96,7 @@ mod tests {
     async fn admission() -> ChainAdmission {
         let memory = MemoryBudget::new(1 << 20);
         let authenticator = Authenticator::open(
-            AuthConfig::SingleRootUser { password: None }, memory, rtdb_effects::system::wall(), None,
+            AuthConfig::InsecureLocalRoot, memory, rtdb_effects::system::wall(), None,
         ).await.unwrap();
         ChainAdmission::new(authenticator, Arc::new(Unreachable))
     }
@@ -108,7 +108,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_trust_named_login_leaves_the_chain_key_only() {
-        let bearer = admission().await.bearer(ChainLogin::Password { user: "rtdb", secret: "", peer: None }).await.unwrap();
+        let bearer = admission().await.bearer(ChainLogin::Password { user: "rtdb", secret: "", peer: Some("127.0.0.1") }).await.unwrap();
         assert!(matches!(bearer, ChainBearer::KeyOnly));
     }
 

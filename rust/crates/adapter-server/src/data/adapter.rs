@@ -1437,7 +1437,7 @@ mod tests {
 
     async fn call(writer_epoch: Option<u64>) -> Call<()> {
         let auth = Authenticator::open(
-            AuthConfig::default(), MemoryBudget::new(1 << 20), rtdb_effects::system::wall(), None,
+            AuthConfig::Disabled, MemoryBudget::new(1 << 20), rtdb_effects::system::wall(), None,
         ).await.unwrap();
         Call::unbound(
             rtdb_effects::system::monotonic(), rtdb_effects::system::wall(), auth.authenticate_trusted("client").unwrap(),

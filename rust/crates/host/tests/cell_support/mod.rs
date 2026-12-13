@@ -424,7 +424,7 @@ impl Cell {
         let logs: Arc<dyn PoolLogs> = Arc::new(TierLogs { tier, cell, verifier: self.keepers.identities() });
 
         let configuration = NodeConfiguration::from_yaml_with_environment(
-            "server: {port: 0}\nflightSql: null\nhealthz: null\ncompactor: {threads: 0}", &|_| None, false, std::time::UNIX_EPOCH,
+            "server: {port: 0}\nflightSql: null\nhealthz: null\ncompactor: {threads: 0}\nauthn: !SingleRootUser {insecureLocal: true}", &|_| None, false, std::time::UNIX_EPOCH,
         )?;
         let memory = MemoryBudget::new(configuration.node_options(ALLOCATION_LIMIT)?.execution_memory_bytes);
         let placed = HostedOptions::default();

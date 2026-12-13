@@ -1,6 +1,6 @@
 {
   "authn": {"$tags": {
-    "!SingleRootUser": {"password": true},
+    "!SingleRootUser": {"password": true, "insecureLocal": true},
     "!UserList": {
       "users": {"*": {"$tags": {"!Argon2id": true, "!BCrypt": true}}},
       "grants": {"*": {"*": {"access": true, "assertReaderScope": true, "labels": {"all": true, "read": [true], "write": [true]}}}},

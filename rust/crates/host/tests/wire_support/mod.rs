@@ -46,7 +46,13 @@ pub struct Running {
 }
 
 impl Running {
-    pub async fn start(config: ServerConfig, password: Option<&str>) -> Self { Self::start_with(config, AuthConfig::SingleRootUser { password: password.map(Secret::new) }).await }
+    pub async fn start(config: ServerConfig, password: Option<&str>) -> Self {
+        let authentication = match password {
+            Some(password) => AuthConfig::SingleRootUser { password: Secret::new(password) },
+            None => AuthConfig::InsecureLocalRoot,
+        };
+        Self::start_with(config, authentication).await
+    }
     pub async fn start_with(config: ServerConfig, authentication: AuthConfig) -> Self {
         Self::start_with_services(config, authentication, |_| {}).await
     }

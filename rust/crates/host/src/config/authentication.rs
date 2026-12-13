@@ -7,18 +7,28 @@ use rtdb_value::labels::LabelScope;
 use super::invalid;
 
 pub(super) fn default_auth(environment: &impl Fn(&str) -> Option<String>) -> AuthConfig {
-    AuthConfig::SingleRootUser { password: environment("RTDB_PASSWORD").map(Secret::new) }
+    match environment("RTDB_PASSWORD").filter(|password| !password.is_empty()) {
+        Some(password) => AuthConfig::SingleRootUser { password: Secret::new(password) },
+        None => AuthConfig::Disabled,
+    }
 }
 pub(super) fn decode(value: Yaml, environment: &impl Fn(&str) -> Option<String>) -> Result<AuthConfig> {
     let (tag, mut fields) = YamlFields::tagged(value, "authn")?;
     let config = match tag.as_str() {
         "!SingleRootUser" => {
+            let insecure_local = fields.boolean("insecureLocal")?.unwrap_or(false);
             let password = match fields.take("password") {
-                None => environment("RTDB_PASSWORD").map(Secret::new),
+                None if insecure_local => None,
+                None => environment("RTDB_PASSWORD"),
                 Some(Yaml::Null) => None,
-                Some(value) => Some(Secret::new(scalar_string(&value, "password")?)),
+                Some(value) => Some(scalar_string(&value, "password")?),
             };
-            AuthConfig::SingleRootUser { password }
+            match (insecure_local, password) {
+                (true, None) => AuthConfig::InsecureLocalRoot,
+                (false, Some(password)) if !password.is_empty() => AuthConfig::SingleRootUser { password: Secret::new(password) },
+                (true, Some(_)) => return Err(invalid("SingleRootUser insecureLocal and password are mutually exclusive")),
+                (false, _) => return Err(invalid("SingleRootUser requires a nonempty password or insecureLocal: true")),
+            }
         }
         "!UserList" => {
             let mut users = BTreeMap::new();

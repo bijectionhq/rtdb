@@ -1789,7 +1789,7 @@ mod tests {
         let test_time = 1_000_000;
         let wall = rtdb_effects::manual::FixedWall::at_micros(test_time);
         let auth = rtdb_auth::Authenticator::open(
-            rtdb_auth::AuthConfig::SingleRootUser { password: None },
+            rtdb_auth::AuthConfig::InsecureLocalRoot,
             MemoryBudget::new(1 << 20), Arc::clone(&wall), None,
         ).await.unwrap();
         let identity = auth.authenticate_trusted("rtdb").unwrap();

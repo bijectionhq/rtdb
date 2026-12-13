@@ -585,7 +585,7 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     let signed = Signed::sign(&leaf, key.signer().as_ref()).unwrap();
     let chain = Chain::single_leaf(cell, leaf.root.clone(), 1, signed).unwrap();
     let auth = Authenticator::open(
-        AuthConfig::default(), MemoryBudget::new(1 << 20), rtdb_effects::system::wall(), None,
+        AuthConfig::Disabled, MemoryBudget::new(1 << 20), rtdb_effects::system::wall(), None,
     ).await.unwrap();
     let raw = chain.encode_cbor();
     assert!(auth.admit_capability_chain(&raw, rtdb_crypto::ConnectionProof::Anonymous, rtdb_auth::ChainBearer::KeyOnly, &watch.roots, wall_now).is_err());
@@ -1097,7 +1097,7 @@ fn an_idle_subscription_reads_the_feed_once_then_waits_for_publication() {
         now,
     ).unwrap();
     let auth = Authenticator::open(
-        AuthConfig::default(), MemoryBudget::new(1 << 20), rtdb_effects::system::wall(), None,
+        AuthConfig::Disabled, MemoryBudget::new(1 << 20), rtdb_effects::system::wall(), None,
     ).await.unwrap();
     let principal = auth.admit_capability_chain(
         &chain.encode_cbor(),
@@ -1201,7 +1201,7 @@ fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
     let signed = Signed::sign(&leaf, key.signer().as_ref()).unwrap();
     let chain = Chain::single_leaf(cell, leaf.root.clone(), 1, signed).unwrap();
     let auth = Authenticator::open(
-        AuthConfig::default(), MemoryBudget::new(1 << 20), rtdb_effects::system::wall(), None,
+        AuthConfig::Disabled, MemoryBudget::new(1 << 20), rtdb_effects::system::wall(), None,
     ).await.unwrap();
     let principal = auth.admit_capability_chain(
         &chain.encode_cbor(),
@@ -1398,7 +1398,7 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
     let signed = Signed::sign(&leaf, key.signer().as_ref()).unwrap();
     let chain = Chain::single_leaf(cell, leaf.root.clone(), 1, signed).unwrap();
     let auth = Authenticator::open(
-        AuthConfig::default(), MemoryBudget::new(1 << 20), rtdb_effects::system::wall(), None,
+        AuthConfig::Disabled, MemoryBudget::new(1 << 20), rtdb_effects::system::wall(), None,
     ).await.unwrap();
     let principal = auth.admit_capability_chain(
         &chain.encode_cbor(),
@@ -1506,7 +1506,7 @@ async fn route_feed_chains(fixture: &Fixture, store: rtdb_blob::RegisterSpace) -
     watch.roots.for_version(rtdb_trust::capability::RootVersions { cell: 1, signer: 0 }).await.unwrap();
     let wall_now = watch.wall.now();
     let now = rtdb_value::timestamp::Timestamp(wall_now.as_micros());
-    let auth = Authenticator::open(AuthConfig::default(), MemoryBudget::new(1 << 20), rtdb_effects::system::wall(), None)
+    let auth = Authenticator::open(AuthConfig::Disabled, MemoryBudget::new(1 << 20), rtdb_effects::system::wall(), None)
         .await.unwrap();
     let roots = Arc::clone(&watch.roots);
     move |coverage, rights| {
@@ -2709,7 +2709,7 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
     let wall_now = watch.wall.now();
     let now = rtdb_value::timestamp::Timestamp(wall_now.as_micros());
     let auth = Authenticator::open(
-        AuthConfig::default(), MemoryBudget::new(1 << 20), rtdb_effects::system::wall(), None,
+        AuthConfig::Disabled, MemoryBudget::new(1 << 20), rtdb_effects::system::wall(), None,
     ).await.unwrap();
     let cell_name = CellName::try_from("cell".to_owned()).unwrap();
     let issue = |coverage: Coverage| {
@@ -3393,7 +3393,7 @@ async fn feed_range_reader(fixture: &Fixture, store: rtdb_blob::RegisterSpace) -
     let signed = Signed::sign(&leaf, key.signer().as_ref()).unwrap();
     let chain = Chain::single_leaf(cell, leaf.root.clone(), 1, signed).unwrap();
     let auth = Authenticator::open(
-        AuthConfig::default(), MemoryBudget::new(1 << 20), rtdb_effects::system::wall(), None,
+        AuthConfig::Disabled, MemoryBudget::new(1 << 20), rtdb_effects::system::wall(), None,
     ).await.unwrap();
     auth.admit_capability_chain(
         &chain.encode_cbor(),

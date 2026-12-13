@@ -508,7 +508,7 @@ mod tests {
     }
 
     async fn authenticator() -> Arc<Authenticator> {
-        Authenticator::open(AuthConfig::default(), MemoryBudget::new(1 << 20), rtdb_effects::system::wall(), None)
+        Authenticator::open(AuthConfig::Disabled, MemoryBudget::new(1 << 20), rtdb_effects::system::wall(), None)
             .await.unwrap()
     }
 

@@ -98,9 +98,9 @@ mod tests {
         let mut request = Request::new(());
         request.metadata_mut().insert("authorization", "Basic cnRkYjpzZWNyZXQ=".parse().unwrap());
         let credentials = Credentials::parse(request.metadata().as_ref()).unwrap();
-        for password in [None, Some(Secret::new("secret"))] {
-            let auth = Authenticator::open(AuthConfig::SingleRootUser { password }, memory.clone(), rtdb_effects::system::wall(), None).await.unwrap();
-            let caller = Authentication::new(auth, keyring()).authenticate(&credentials, None).await.unwrap();
+        for config in [AuthConfig::InsecureLocalRoot, AuthConfig::SingleRootUser { password: Secret::new("secret") }] {
+            let auth = Authenticator::open(config, memory.clone(), rtdb_effects::system::wall(), None).await.unwrap();
+            let caller = Authentication::new(auth, keyring()).authenticate(&credentials, Some("127.0.0.1")).await.unwrap();
             assert_eq!(caller.principal.user_id(), Some("rtdb"));
             assert!(caller.principal.capability().is_none());
             assert!(caller.principal.configured_account().is_some());

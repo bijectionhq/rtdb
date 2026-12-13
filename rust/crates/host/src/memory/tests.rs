@@ -36,7 +36,7 @@ async fn embedded_node_spec_uses_memory_limits_and_disables_client_services() {
 
 fn minimal_configuration() -> crate::config::NodeConfiguration {
     crate::config::NodeConfiguration::from_yaml_with_environment(
-        "server: {port: 0}\nflightSql: null\nhealthz: null\ncompactor: {threads: 0}",
+        "server: {port: 0}\nflightSql: null\nhealthz: null\ncompactor: {threads: 0}\nauthn: !UserList {users: {}, rules: [], grants: {}}",
         &|_| None, false, std::time::UNIX_EPOCH,
     ).unwrap()
 }
@@ -95,7 +95,7 @@ fn hosted_node_spec(media: &MemoryMedia, cache: &std::path::Path, class: &str) -
     let Role::Node(node) = &mut spec.role else { unreachable!() };
     node.configuration.flight_sql = Some(crate::config::FlightSettings::default());
     node.configuration.auth = rtdb_auth::AuthConfig::SingleRootUser {
-        password: Some(rtdb_auth::Secret::new("secret")),
+        password: rtdb_auth::Secret::new("secret"),
     };
     node.pool_class = Some(rtdb_cell::pool_envelope::PoolClass::parse(class).unwrap());
     spec

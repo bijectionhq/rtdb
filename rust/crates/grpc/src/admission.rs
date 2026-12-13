@@ -409,7 +409,7 @@ mod tests {
     async fn layer() -> AdmissionLayer {
         let memory = MemoryBudget::new(1 << 24);
         let authenticator = Authenticator::open(
-            AuthConfig::SingleRootUser { password: None }, Arc::clone(&memory), rtdb_effects::system::wall(), None,
+            AuthConfig::InsecureLocalRoot, Arc::clone(&memory), rtdb_effects::system::wall(), None,
         ).await.unwrap();
         AdmissionLayer::new(authenticator, None, &memory, rtdb_effects::system::wall(), CancellationToken::new(), 4)
     }
