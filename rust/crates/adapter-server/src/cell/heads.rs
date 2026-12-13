@@ -86,7 +86,7 @@ pub fn basis_bytes(basis: &logkeeper_contract::RootBasis) -> Bytes {
 }
 
 /// A database that moved to another pool, at that pool's route generation.
-pub fn moved(pool: rtdb_store::register::Pool, route_generation: rtdb_cell::records::RouteGeneration) -> Reason {
+pub fn moved(pool: rtdb_cell::records::Pool, route_generation: rtdb_cell::records::RouteGeneration) -> Reason {
     Reason::Moved(Moved { pool: pool.to_string(), route_generation: route_generation.0 })
 }
 
