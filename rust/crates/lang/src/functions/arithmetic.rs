@@ -4,9 +4,10 @@ use std::cmp::Ordering;
 
 use rtdb_value::{
     error::{Anomaly, Result},
-    logical::{LogicalType, ScalarType},
+    logical::{IntervalUnit, LogicalType, ScalarType},
     numeric::{integer, number},
     order::{Direction, OrderKey},
+    temporal_text::interval_parts,
     value::Value,
 };
 
@@ -14,6 +15,8 @@ use crate::catalog::{Body, ComputeOverload, FunctionDef, Nameable, Params, Resul
 use crate::context::EvalContext;
 use crate::kernel::Kernel;
 use crate::volatility::Volatility;
+
+use super::temporal::{TemporalArithOp, temporal_arithmetic_type};
 
 fn overflow() -> Anomaly {
     Anomaly::from_code(crate::errors::OVERFLOW_ERROR, "data exception - overflow error")
@@ -71,6 +74,32 @@ fn eval_add(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
         |a, b| a.checked_add(b).ok_or_else(overflow),
         |a, b| Ok(a + b),
     )
+}
+
+fn interval_add_type(args: &[LogicalType]) -> Result<LogicalType> {
+    let [LogicalType::Scalar(left), LogicalType::Scalar(right)] = args else {
+        return Err(type_mismatch("Interval addition requires interval operands"));
+    };
+    temporal_arithmetic_type(TemporalArithOp::Add, left, right)
+        .map(LogicalType::Scalar)
+        .ok_or_else(|| type_mismatch("Interval addition requires interval operands"))
+}
+
+fn eval_interval_add(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    let [left, right] = args else { return Err(type_mismatch("Interval addition requires two operands")); };
+    if is_null(left) || is_null(right) { return Ok(Value::Null); }
+    let (Some((lm, ld, ln)), Some((rm, rd, rn))) = (interval_parts(left), interval_parts(right)) else {
+        return Err(type_mismatch("Interval addition requires interval operands"));
+    };
+    let months = lm.checked_add(rm).ok_or_else(overflow)?;
+    let days = ld.checked_add(rd).ok_or_else(overflow)?;
+    let nanoseconds = ln.checked_add(rn).ok_or_else(overflow)?;
+    match interval_add_type(&[left.logical_type(), right.logical_type()])? {
+        LogicalType::Scalar(ScalarType::Interval(IntervalUnit::YearMonth)) => Ok(Value::IntervalYearMonth(months)),
+        LogicalType::Scalar(ScalarType::Interval(IntervalUnit::MonthDayNano)) => Ok(Value::IntervalMonthDayNano { months, days, nanoseconds }),
+        LogicalType::Scalar(ScalarType::IntervalMonthDayMicro) => Ok(Value::IntervalMonthDayMicro { months, days, nanoseconds }),
+        _ => Err(type_mismatch("Interval addition requires interval operands")),
+    }
 }
 
 fn eval_sub(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
@@ -395,7 +424,17 @@ fn binary_arith_def(id: ScalarId, func: crate::kernel::RowFn) -> FunctionDef {
 
 pub fn defs() -> Vec<FunctionDef> {
     vec![
-        binary_arith_def(ScalarId::Add, eval_add),
+        {
+            let mut def = binary_arith_def(ScalarId::Add, eval_add);
+            let Body::Compute(overloads) = &mut def.body else { unreachable!() };
+            overloads.push(ComputeOverload {
+                params: Params::fixed([TypePattern::Interval, TypePattern::Interval]),
+                result: ResultRule::Derived(interval_add_type),
+                kernel: Kernel::Elementwise(eval_interval_add),
+                volatility: Volatility::Immutable,
+            });
+            def
+        },
         {
             let mut def = binary_arith_def(ScalarId::Sub, eval_sub);
             let Body::Compute(overloads) = &mut def.body else { unreachable!() };
