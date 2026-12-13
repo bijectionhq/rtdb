@@ -77,7 +77,7 @@
       ],
       "require": {
         "the retained fork refuses a log outside the runtime's authenticated database": "async fn retained_fork_certificate\\([^\\n]*\\{\\s*if self\\.database\\.0 != \\*request\\.log\\.database\\(\\)\\.as_bytes\\(\\) \\{\\s*return Err\\(rtdb_value::error::Anomaly::from_code\\(rtdb_log::errors::LOG_SCOPE,[\\s\\S]*?fork_certificate::retained\\(self\\.read\\.applied_head\\(\\)\\.await\\?, request\\)\\.await",
-        "the selected lifecycle captures its seat and rejects a withdrawn binding after certification": "let Some\\(capture\\) = self\\.seated\\.capture\\(\\) else \\{ return Ok\\(LiveForkCertificate::InspectRetained\\); \\};\\s*let evidence = capture\\.reader\\(\\)\\.fork_certificate\\(cut\\)\\.await\\?;\\s*if !capture\\.is_current\\(\\) \\{\\s*return Err\\([\\s\\S]*?Ok\\(LiveForkCertificate::Checked\\(evidence\\)\\)"
+        "the selected lifecycle captures its seat and rejects a withdrawn binding after certification": "let Some\\(capture\\) = self\\.seated\\.capture\\(\\) else \\{ return self\\.base\\.live_fork_certificate\\(cut\\)\\.await; \\};\\s*let evidence = capture\\.reader\\(\\)\\.fork_certificate\\(cut\\)\\.await\\?;\\s*if !capture\\.is_current\\(\\) \\{\\s*return Err\\([\\s\\S]*?Ok\\(LiveForkCertificate::Checked\\(evidence\\)\\)"
       }
     },
     {

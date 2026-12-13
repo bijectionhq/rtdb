@@ -39,7 +39,7 @@
     {
       "paths": ["rust/crates/shard/src/database_runtime.rs"],
       "require": {
-        "the selected lifecycle joins both checked floor sources": "let source = RegisteredRetainedRoot::require\\(store, log\\.database\\(\\), Lsn\\(fork\\.at\\), fork\\.root\\)\\.await\\?;\\s*let floor = RestorableFloor::from_head\\(&observed\\.head\\)\\.map_err\\(log_error\\)\\?;\\s*source\\.check_fork_floor\\(store, version, Version\\(floor\\.position\\)\\)\\.await\\?"
+        "the selected lifecycle joins both checked floor sources": "let source = RegisteredRetainedRoot::require\\(store, log\\.database\\(\\), Lsn\\(fork\\.at\\), fork\\.root\\)\\.await\\?;\\s*let floor = RestorableFloor::from_head\\(&observed\\.head\\)\\.map_err\\(log_error\\)\\?;\\s*source\\.check_fork_floor\\(store, version, Version\\(floor\\.position\\)\\)\\.await"
       }
     },
     {

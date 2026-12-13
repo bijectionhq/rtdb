@@ -11,7 +11,7 @@ use rtdb_writer::{
     Parked, Restored,
     turns::TurnAuthority,
     runtime::{
-        AdmittedWrite, AnchoredReceipt, AppliedWrite, BaseCapabilities, CertifiedFork, CertifiedForkParent, FloorFrameRead, FollowedOwners, ForkComposition, ForkDeadlineRequest,
+        AdmittedWrite, AnchoredReceipt, AppliedWrite, BaseCapabilities, CertifiedFork, CertifiedForkParent, FloorFrameRead, FollowedOwners, ForkComposition, ForkDeadlineOrigin, ForkDeadlineRequest,
         ForkImageRequest, ForkRequest, HomeReceipt, LifecyclePipeline,
         LiveForkCertificate, OwnerFeed, OwnerFeedLease, ReadPipeline, RegisteredForkFloor, RetainedForkCertificate, RuntimeBundle,
         RuntimeFactory, SeatedAccess, WritePipeline,
@@ -360,14 +360,14 @@ impl LifecyclePipeline for ShardLifecycle {
     }
 
     async fn check_registered_fork_floor(&self, request: RegisteredForkFloor<'_>) -> Result<()> {
-        let RegisteredForkFloor { log, observed, store, birth, version } = request;
-        if observed.placement_mark().is_some() {
-            let fork = birth.fork();
-            let source = RegisteredRetainedRoot::require(store, log.database(), Lsn(fork.at), fork.root).await?;
-            let floor = RestorableFloor::from_head(&observed.head).map_err(log_error)?;
-            source.check_fork_floor(store, version, Version(floor.position)).await?;
+        if request.observed.placement_mark().is_none() {
+            return self.base.check_registered_fork_floor(request).await;
         }
-        Ok(())
+        let RegisteredForkFloor { log, observed, store, birth, version } = request;
+        let fork = birth.fork();
+        let source = RegisteredRetainedRoot::require(store, log.database(), Lsn(fork.at), fork.root).await?;
+        let floor = RestorableFloor::from_head(&observed.head).map_err(log_error)?;
+        source.check_fork_floor(store, version, Version(floor.position)).await
     }
 
     async fn fork_image(&self, request: ForkImageRequest) -> Result<rtdb_fold_persisted::durable_roots::ColdImage> {
@@ -375,7 +375,7 @@ impl LifecyclePipeline for ShardLifecycle {
     }
 
     async fn live_fork_certificate(&self, cut: Version) -> Result<LiveForkCertificate> {
-        let Some(capture) = self.seated.capture() else { return Ok(LiveForkCertificate::InspectRetained); };
+        let Some(capture) = self.seated.capture() else { return self.base.live_fork_certificate(cut).await; };
         let evidence = capture.reader().fork_certificate(cut).await?;
         if !capture.is_current() {
             return Err(rtdb_value::error::Anomaly::from_code(crate::errors::CERTIFICATE_REQUIRED,
@@ -393,6 +393,11 @@ impl LifecyclePipeline for ShardLifecycle {
     }
 
     async fn fork_deadlines(&self, request: ForkDeadlineRequest<'_>) -> Result<Option<rtdb_log::deadline::RowDeadlineRoots>> {
+        if matches!(&request.origin, ForkDeadlineOrigin::Loss { .. })
+            && !request.birth.fork().shared.as_ref().is_some_and(|shared| shared.owner == request.birth.database())
+        {
+            return self.base.fork_deadlines(request).await;
+        }
         birth_deadlines::compose(self.read.applied_head().await?, request).await
     }
 }

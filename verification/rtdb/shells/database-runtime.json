@@ -251,7 +251,9 @@
       ],
       "require": {
         "the placed factory checks seat readiness before opening": "fn open\\(&self, base: BaseCapabilities\\) -> Result<RuntimeBundle> \\{\\s*base\\.require_placed_opening\\(\\)\\?;",
-        "an unsized runtime delegates its fork position to base": "let Some\\(mark\\) = observed\\.placement_mark\\(\\) else \\{\\s*return self\\.base\\.fork\\(ForkRequest::Position \\{ log, observed, archive, version \\}\\)\\.await;\\s*\\};"
+        "an unsized runtime delegates its fork position to base": "let Some\\(mark\\) = observed\\.placement_mark\\(\\) else \\{\\s*return self\\.base\\.fork\\(ForkRequest::Position \\{ log, observed, archive, version \\}\\)\\.await;\\s*\\};",
+        "an unsized runtime delegates its retained fork floor and unseated certificate probes to base": "if request\\.observed\\.placement_mark\\(\\)\\.is_none\\(\\) \\{\\s*return self\\.base\\.check_registered_fork_floor\\(request\\)\\.await;[\\s\\S]*?let Some\\(capture\\) = self\\.seated\\.capture\\(\\) else \\{ return self\\.base\\.live_fork_certificate\\(cut\\)\\.await; \\};",
+        "an inherited loss birth uses the base deadline path even with placed admission": "if matches!\\(&request\\.origin, ForkDeadlineOrigin::Loss \\{ \\.\\. \\}\\)\\s*&& !request\\.birth\\.fork\\(\\)\\.shared\\.as_ref\\(\\)\\.is_some_and\\(\\|shared\\| shared\\.owner == request\\.birth\\.database\\(\\)\\)\\s*\\{\\s*return self\\.base\\.fork_deadlines\\(request\\)\\.await;\\s*\\}\\s*birth_deadlines::compose\\("
       }
     },
     {

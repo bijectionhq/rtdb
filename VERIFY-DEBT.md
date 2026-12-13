@@ -6313,3 +6313,7 @@ Implementation only under owner items 31 and 33. The following commands and reca
 
 - S2 ordered fork point and pin. Qualify the placed Home checkpoint and fork-pin retention cases in `multi::tests::writer::seated`.
   Verify the matching never-placed root and pin cases still require aligned append authority.
+
+- s2 judgement. A DeclaredLoss birth is composed only if its registered image names the child's own catalog.
+  An inherited loss delegates to the aligned deadline path even when its source recognizes placed catalog families.
+  Qualify both an inherited placed family's single-log loss and a composed child's retry without its owner sources.

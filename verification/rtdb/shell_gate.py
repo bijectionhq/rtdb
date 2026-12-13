@@ -21666,6 +21666,11 @@ class ShellTests(unittest.TestCase):
         for law, original, mutant in (
             ("an unsized runtime delegates its fork position to base",
              "return self.base.fork(ForkRequest::Position { log, observed, archive, version }).await;", "return Err(seat_withdrawn());"),
+            ("an unsized runtime delegates its retained fork floor and unseated certificate probes to base",
+             "return self.base.check_registered_fork_floor(request).await;", "return Ok(());"),
+            ("an inherited loss birth uses the base deadline path even with placed admission",
+             "!request.birth.fork().shared.as_ref().is_some_and(|shared| shared.owner == request.birth.database())",
+             "false"),
             ("the placed factory checks seat readiness before opening",
              "base.require_placed_opening()?;", "let _ = base.require_placed_opening();"),
             ("a cold fork image uses the selected lifecycle",
@@ -21703,8 +21708,8 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "child-floor-is-birth", "the selected lifecycle joins both checked floor sources",
-            "source.check_fork_floor(store, version, Version(floor.position)).await?",
-            ("source.check_fork_floor(store, version, Version(0)).await?",),
+            "source.check_fork_floor(store, version, Version(floor.position)).await",
+            ("source.check_fork_floor(store, version, Version(0)).await",),
         )
 
     def test_cut_evidence_keeps_versions_typed_at_the_log_and_stream_ports(self):

@@ -141,6 +141,7 @@ entity BatchGrant {
 -- R60 P1 §4 and RV2, birth root coordinates: an awake fork, a listed fork and D′ judge home's image and the birth cut against the root of roots' version frontier.
 -- The cut's time must be at or below the greatest head time of all heads used to resolve the cut, including any D′ survivor contributing time evidence without cells at C.
 -- The child head, its live index and its catalog publication are stamped at that greatest head time, so the child's head is never earlier than its cut.
+-- A loss birth that inherits its parent's catalog uses the base deadline path even if the opening admits placed catalogs.
 -- The fork edge still names the physical position of the root of roots in home's log.
 -- Home's seated ordering authority checkpoints that root and records the child pin.
 -- R60 P1 §4 seam D: a placed fork enumerates deadline holders at the placement version folded in the pinned root of roots.
