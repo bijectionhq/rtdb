@@ -368,6 +368,11 @@ class ShellTests(unittest.TestCase):
     def test_scoped_text_corpus_mutants(self):
         rule = json.loads((RULES / "scoped-text-corpus.json").read_text())
         for law, original, mutant in (
+            ("two-world ranking includes a same-place hidden insert and unrestricted score controls",
+             'right.append_ranked_row(5, b"private-b", b"one", "report in the admitted place").await;', ''),
+            ("two-world ranking includes a same-place hidden insert and unrestricted score controls",
+             'assert_ne!(unrestricted_typed[0], unrestricted_typed[1],',
+             'assert_eq!(unrestricted_typed[0], unrestricted_typed[1],'),
             ("SQL only selects epochs with full row access",
              "let mut epoch_eligible = access == RowAccess::All\n        && matches!",
              "let mut epoch_eligible = matches!"),

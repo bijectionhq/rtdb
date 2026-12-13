@@ -1,6 +1,12 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/host/tests/authz_noninterference.rs"],
+      "require": {
+        "two-world ranking includes a same-place hidden insert and unrestricted score controls": "(?s)async fn hidden_only_inserts_leave_scoped_ranked_score_bytes_identical.*?right\\.append_ranked_row\\(5, b\"private-b\", b\"one\", [^\\n]+\\)\\.await;.*?native_query\\(world\\.grpc\\.clone\\(\\), CATALOG_READER, MAIN, control_sql\\).*?data_read\\(world\\.grpc\\.clone\\(\\), CATALOG_READER, MAIN, database_id\\(MAIN\\), vec!\\[control_query\\.clone\\(\\)\\]\\).*?assert_ne!\\(unrestricted_sql\\[0\\], unrestricted_sql\\[1\\],.*?assert_ne!\\(unrestricted_typed\\[0\\], unrestricted_typed\\[1\\],"
+      }
+    },
+    {
       "paths": ["rust/crates/query/src/text_scores.rs"],
       "require": {
         "SQL only selects epochs with full row access": "(?s)let mut epoch_eligible = access == RowAccess::All\\s*&& matches!\\(scan\\.system_time, TemporalFilter::Default\\).*?if epoch_eligible && !query\\.has_patterns\\(\\) \\{\\s*select_epochs\\(&sources, &key, &terms\\).*?if query\\.has_patterns\\(\\) && epoch_eligible && .*?\\{\\s*published = select_epochs\\(&sources, &key, &terms\\)",

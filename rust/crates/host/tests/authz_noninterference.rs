@@ -10,7 +10,7 @@ mod observations;
 #[path = "wire_support/mod.rs"]
 mod wire;
 
-use std::{collections::HashMap, sync::Arc, time::Duration};
+use std::{collections::{BTreeMap, HashMap}, sync::Arc, time::Duration};
 
 use arrow_array::{ArrayRef, BinaryArray, Float64Array, Int64Array, RecordBatch, StringArray};
 use arrow_flight::sql::{CommandGetCatalogs, CommandGetTables, CommandStatementQuery};
@@ -233,10 +233,10 @@ impl World {
 
     async fn seed_data(&self, database: &str, user: &str, name: &str, governed: bool, extra: bool) {
         let definition = typed_definition(name, governed);
-        let visibility = governed.then_some("_place");
-        let mut rows = vec![typed_text_row(1, b"one", "one report")];
+        let visibility = governed.then_some("label");
+        let mut rows = vec![typed_text_row(1, b"one", governed.then_some(b"private-a"), "one report")];
         if extra {
-            rows.push(typed_text_row(2, b"two", "second private report"));
+            rows.push(typed_text_row(2, b"two", governed.then_some(b"private-b"), "second private report"));
         }
         let ops = std::iter::once(data::mutation::Op::Define(typed::definition_to_wire(&definition, visibility)))
             .chain((0..rows.len()).map(|index| {
@@ -285,7 +285,7 @@ impl World {
             }],
             rows: vec![data::TableRows {
                 table: Some(table(TYPED_GOVERNED)),
-                arrow_ipc: typed::rows::encode(&definition, &[typed_text_row(id, place, body)], None).unwrap(),
+                arrow_ipc: typed::rows::encode(&definition, &[typed_text_row(id, place, Some(label), body)], None).unwrap(),
             }],
             ..Default::default()
         }).await;
@@ -434,9 +434,13 @@ fn table(name: &str) -> data::Table {
 }
 
 fn typed_definition(name: &str, governed: bool) -> TableDef {
+    let mut columns = vec![ColumnDef { name: "body".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }];
+    if governed {
+        columns.push(ColumnDef { name: "label".into(), ty: ColumnType::Binary, nullable: false, backfill: None });
+    }
     TableDef {
         table: TableName::new("public", name).unwrap(),
-        columns: vec![ColumnDef { name: "body".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
+        columns,
         indexes: governed.then(|| IndexDef {
             name: TYPED_TEXT_INDEX.into(),
             kind: IndexKind::Text { column: "body".into(), analyzer: Default::default(), filter_fields: Vec::new() },
@@ -447,14 +451,20 @@ fn typed_definition(name: &str, governed: bool) -> TableDef {
     }
 }
 
-fn typed_text_row(id: u8, place: &[u8], body: &str) -> Row {
+fn typed_text_row(id: u8, place: &[u8], label: Option<&[u8]>, body: &str) -> Row {
+    use rtdb_typed::model::Value;
+
+    let mut columns = BTreeMap::from([("body".into(), Value::Utf8(body.into()))]);
+    if let Some(label) = label {
+        columns.insert("label".into(), Value::Binary(label.to_vec()));
+    }
     Row {
         id: vec![id],
         place: place.to_vec(),
         units: Default::default(),
         valid: ValidTime::ALWAYS,
         expires: None,
-        columns: [("body".into(), rtdb_typed::model::Value::Utf8(body.into()))].into(),
+        columns,
     }
 }
 
@@ -741,6 +751,7 @@ async fn hidden_only_inserts_leave_scoped_ranked_score_bytes_identical() {
         world.append_ranked_row(3, b"private-a", b"one", "extra").await;
     }
     right.append_ranked_row(4, b"private-b", b"two", "report report report classified filler").await;
+    right.append_ranked_row(5, b"private-b", b"one", "report in the admitted place").await;
     for world in [&left, &right] {
         world.running.flush(MAIN).await;
     }
@@ -774,6 +785,30 @@ async fn hidden_only_inserts_leave_scoped_ranked_score_bytes_identical() {
     drop(sql_pair);
 
     let text = |query: &str| data::query::Text { index: TYPED_TEXT_INDEX.into(), query: query.into(), limit: 16, ..Default::default() };
+    let control_sql = "SELECT SEARCH_SCORE(body, 'one') AS score FROM governed_rows WHERE MATCH(body, 'one')";
+    let mut control_query = typed_query(TYPED_GOVERNED, data::query::Shape::Text(text("one")));
+    control_query.predicate.as_mut().unwrap().places = vec![bytes::Bytes::from_static(b"one")];
+    let mut unrestricted_sql = Vec::new();
+    let mut unrestricted_typed = Vec::new();
+    for world in [&left, &right] {
+        let result = native_query(world.grpc.clone(), CATALOG_READER, MAIN, control_sql).await.unwrap();
+        let scores = score_bytes(&result.rows, "score");
+        assert_eq!(scores.len(), 1);
+        unrestricted_sql.push(scores[0]);
+
+        let replies = data_read(world.grpc.clone(), CATALOG_READER, MAIN, database_id(MAIN), vec![control_query.clone()])
+            .await.unwrap();
+        let [reply] = replies.as_slice() else { panic!("expected one unrestricted Data.Read page: {replies:?}") };
+        let Some(data::read_reply::Outcome::Page(page)) = &reply.outcome else { panic!("expected a page: {reply:?}") };
+        let [answer] = page.answers.as_slice() else { panic!("expected one unrestricted text answer: {page:?}") };
+        let Some(data::answer::Answer::Ranked(rows)) = &answer.answer else { panic!("expected a text answer: {answer:?}") };
+        let scores = score_bytes(&observations::ArrowRows::from_ipc(&rows.arrow_ipc), "_score");
+        assert_eq!(scores.len(), 1);
+        unrestricted_typed.push(scores[0]);
+    }
+    assert_ne!(unrestricted_sql[0], unrestricted_sql[1], "hidden rows change the unrestricted SQL corpus");
+    assert_ne!(unrestricted_typed[0], unrestricted_typed[1], "the hidden row in place one changes its unrestricted typed corpus");
+
     let fuse = data::Query {
         shape: Some(data::query::Shape::Fuse(data::query::Fuse {
             components: ["report", "extra"].map(|probe| data::query::fuse::Component {

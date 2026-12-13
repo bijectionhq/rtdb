@@ -6317,6 +6317,8 @@ Rust regressions and the new static mutation control are written and remain unru
 
 - Written and unrun: `cargo test --locked -p rtdb-host --features hosted --test authz_noninterference hidden_only_inserts_leave_scoped_ranked_score_bytes_identical`.
   The two worlds exercise binary pgwire, Flight SQL, native SQL, live typed reads and terminal `SealedRead`, with literal terms, wildcard scoring and typed fusion.
+  The updated fixture includes a hidden row in place `one` and confirms that the same visible hit's unrestricted SQL and typed scores differ between worlds.
+  Run `test_scoped_text_corpus_mutants` during static mutation qualification for the missing same-place insert and inverted control assertion.
 - Written and unrun: `cargo test --locked -p rtdb-typed --lib scoped_bm25_uses_only_admitted_documents_lengths_and_postings` and `cargo test --locked -p rtdb-index --lib unfunded_or_incomplete_scoped_corpus_refuses_row_visibility`.
 - Unrun after sharing the terminal read fixture: `cargo test --locked -p rtdb-host --features hosted --test sealed_changes`.
 - Existing unrestricted SQL and typed ranking qualification remains owed: `cargo test --locked -p rtdb-host --features hosted --test search` and `cargo test --locked -p rtdb-host --features hosted --test session_serving text`.
