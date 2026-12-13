@@ -249,10 +249,10 @@ impl WriteView<'_> {
             || self.puncture_segment_records(log, segment, coverage.through, coverage)).await;
         match drop {
             Ok(DropDisposition::Dropped) => Ok(()),
-            // The refused intent stays withdrawn; the park still receives the refusal.
             Ok(DropDisposition::StillNeeded) => {
                 Err(segment_log_error(rtdb_log::segment_log::log_error(Refusal::Needed { through: coverage.through })))
             }
+            Ok(DropDisposition::Pending) => Err(log_error(Refusal::Unreachable)),
             Err(DropCoveredError::Evidence(error)) => Err(error),
             Err(DropCoveredError::Log(error)) => Err(segment_log_error(error)),
         }
@@ -294,15 +294,8 @@ impl WriteView<'_> {
 
 }
 
-/// Drops one admitted segment of `log` through the drop-intent journal (c3058b2cd9): the admission and its extent are
-/// recorded before Logkeeper deletes the segment, and the key tombstones settle in both regions after it, so a crash at
-/// any step resumes ([`rtdb_unit_store::reclaim_ledger::CollectionRecords::resume_segment_drops`]) and the settled extents
-/// tile the log a disposal receipt needs (SHARD-v2 R1). Home's drops and every shard database's drops take this one path.
-/// A fresh drop must pass `admit_drop` under `coverage` and prepare its evidence before writing the intent.
-/// Logkeeper's `drop_segment` admits again before it deletes `K_S`, so a
-/// refusal as still needed there means the key was not deleted: the record this attempt made is withdrawn, since a resume
-/// would delete `K_S` on its strength, and the drop answers `StillNeeded`. A record an earlier attempt left stays pending
-/// for the resume to finish, as that attempt may have sent the key deletion.
+/// Prepares one covered drop and journals its exact extent before Logkeeper admits and sends the deletion.
+/// A pending retry either reopens the segment under verified coverage or reconciles an existing key tombstone.
 pub async fn drop_journalled_segment<Prepare>(
     store: &UnitStore, log: &DatabaseLog, segment: &SegmentRef, end: Lsn,
     coverage: &logkeeper_contract::Checkpoint, roots: &dyn logkeeper_contract::RootFetch,
@@ -311,7 +304,7 @@ pub async fn drop_journalled_segment<Prepare>(
 where
     Prepare: std::future::Future<Output = Result<()>> + Send,
 {
-    use rtdb_log::segment_log::{DropCoveredError, DropDisposition, write_error};
+    use rtdb_log::segment_log::{DropCoveredError, DropDisposition};
     use rtdb_unit_store::reclaim_ledger::{CollectionRecords, SegmentExtent, SegmentRetirementState};
 
     let segment_id = Uuid::from_u128(segment.id.0);
@@ -320,8 +313,7 @@ where
     match records.segment_drop(log.database(), segment_id, extent).await.map_err(DropCoveredError::Evidence)? {
         Some(SegmentRetirementState::Settled(_)) => return Ok(DropDisposition::Dropped),
         Some(SegmentRetirementState::Pending) => {
-            records.resume_segment_drop(log, segment_id, extent, Some(coverage)).await.map_err(DropCoveredError::Evidence)?;
-            return Ok(DropDisposition::Dropped);
+            return records.resume_segment_drop(log, segment.id, extent, Some((coverage, roots))).await;
         }
         Some(SegmentRetirementState::Withdrawn) | None => {}
     }
@@ -335,26 +327,7 @@ where
         Err(error) => return Err(DropCoveredError::Log(rtdb_log::segment_log::log_error(error))),
     }
     prepare().await.map_err(DropCoveredError::Evidence)?;
-    let (retirement, started) = records.begin_segment_drop(log.database(), segment_id, extent).await
-        .map_err(DropCoveredError::Evidence)?;
-    if matches!(retirement.state, SegmentRetirementState::Settled(_)) {
-        return Ok(DropDisposition::Dropped);
-    }
-    match log.maintenance.drop_segment(segment, coverage).await {
-        Ok(()) => {}
-        Err(logkeeper_contract::WriteError::Definite(Refusal::NotFound)) => {
-            log.settle_admitted_segment_drop(segment_id).await.map_err(DropCoveredError::Evidence)?;
-        }
-        Err(logkeeper_contract::WriteError::Definite(Refusal::Needed { .. })) => {
-            if started {
-                records.withdraw_segment_drop(log.database(), segment_id).await.map_err(DropCoveredError::Evidence)?;
-            }
-            return Ok(DropDisposition::StillNeeded);
-        }
-        Err(error) => return Err(DropCoveredError::Log(write_error(error))),
-    }
-    records.acknowledge_segment_drop(log, segment_id, extent).await.map_err(DropCoveredError::Evidence)?;
-    Ok(DropDisposition::Dropped)
+    records.drop_prepared_segment(log, segment, extent, coverage).await
 }
 
 /// Where a database family's seal archives lie and what seals their packs (SEALREC-v1, R79 §3.2 "Sources of seals" 4): the

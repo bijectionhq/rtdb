@@ -875,7 +875,7 @@ impl LogShardDatabases {
         // Every drop goes through the drop-intent journal, as home's does (c3058b2cd9): the admitted extent is recorded
         // before the segment goes and its keys settle after, so the settled extents tile the log a disposal receipt needs
         // (SHARD-v2 R1). A drop a crash left pending resumes first, asking the keepers to drop its bytes under this checkpoint.
-        let resumed = inventory.resume_segment_drops(&seat.log, Some(&checkpoint), |dropped| seat.writer.forget(dropped)).await;
+        let resumed = inventory.resume_segment_drops(&seat.log, Some((&checkpoint, &fetch)), |dropped| seat.writer.forget(dropped)).await;
         let (store, log, covering) = (self.store.as_ref(), &seat.log, &checkpoint);
         let roots = &fetch;
         db_log.drop_covered(&checkpoint, through, |segment, end| async move {

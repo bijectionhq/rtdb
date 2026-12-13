@@ -5,7 +5,7 @@
         "rust/crates/shard/src/multi/own/own_db.rs"
       ],
       "require": {
-        "every segment a shard's trim drops is journalled through the drop-intent path, after a pending drop resumes (SHARD-v2 R1)": "let\\s+resumed\\s+=\\s+inventory\\.resume_segment_drops\\(\\&seat\\.log,\\s+Some\\(\\&checkpoint\\),\\s+\\|dropped\\|\\s+seat\\.writer\\.forget\\(dropped\\)\\)\\.await;[\\s\\S]*?db_log\\.drop_covered\\(\\&checkpoint,\\s+through,\\s+\\|segment,\\s+end\\|\\s+async\\s+move\\s+\\{\\s*rtdb_writer::cut_evidence::drop_journalled_segment\\(store,\\s+log,\\s+\\&segment,\\s+end,\\s+covering,\\s+roots,\\s+\\|\\|\\s+async\\s+\\{\\s+Ok\\(\\(\\)\\)\\s+\\}\\)\\.await\\s*\\}\\)",
+        "every segment a shard's trim drops is journalled through the drop-intent path, after a pending drop resumes (SHARD-v2 R1)": "let\\s+resumed\\s+=\\s+inventory\\.resume_segment_drops\\(\\&seat\\.log,\\s+Some\\(\\(\\&checkpoint, \\&fetch\\)\\),\\s+\\|dropped\\|\\s+seat\\.writer\\.forget\\(dropped\\)\\)\\.await;[\\s\\S]*?db_log\\.drop_covered\\(\\&checkpoint,\\s+through,\\s+\\|segment,\\s+end\\|\\s+async\\s+move\\s+\\{\\s*rtdb_writer::cut_evidence::drop_journalled_segment\\(store,\\s+log,\\s+\\&segment,\\s+end,\\s+covering,\\s+roots,\\s+\\|\\|\\s+async\\s+\\{\\s+Ok\\(\\(\\)\\)\\s+\\}\\)\\.await\\s*\\}\\)",
         "a retired shard database is ended, then disposed of through the one path every ended database takes, and settled only on its Gone (SHARD-v2 R1)": "async fn drive_disposal\\([\\s\\S]*?self\\.dispose\\(database\\)\\.await[\\s\\S]*?LogEnded::checked\\([\\s\\S]*?Ok\\(reclaim\\.dispose_ended\\(&log\\.pool\\(\\),\\s+ended\\)\\.await\\?\\s+==\\s+rtdb_writer::reclaim::DisposalProgress::Gone\\)"
       },
       "forbid": {
@@ -18,8 +18,16 @@
         "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "require": {
-        "a segment drop records its admitted extent before Logkeeper deletes it, and settles its keys after (SHARD-v2 R1)": "async\\s+fn\\s+drop_journalled_segment<Prepare>\\([\\s\\S]*?let extent = SegmentExtent::fenced\\(&segment\\.genesis, end\\);[\\s\\S]*?prepare\\(\\)\\.await\\.map_err\\(DropCoveredError::Evidence\\)\\?;\\s+let \\(retirement, started\\) = records\\.begin_segment_drop\\(log\\.database\\(\\),\\s+segment_id,\\s+extent\\)[\\s\\S]*?log\\.maintenance\\.drop_segment\\(segment,\\s+coverage\\)\\.await[\\s\\S]*?Refusal::Needed[\\s\\S]*?records\\.withdraw_segment_drop\\(log\\.database\\(\\),\\s+segment_id\\)[\\s\\S]*?DropDisposition::StillNeeded[\\s\\S]*?records\\.acknowledge_segment_drop\\(log,\\s+segment_id,\\s+extent\\)\\.await\\.map_err\\(DropCoveredError::Evidence\\)\\?;\\s+Ok\\(DropDisposition::Dropped\\)",
-        "home's drop takes the same journalled path as every shard database's (SHARD-v2 R1)": "super::cut_evidence::drop_journalled_segment\\(database\\.store\\.as_ref\\(\\),\\s+log,\\s+\\&segment,\\s+end,\\s+checkpoint,\\s+roots,\\s+\\|\\|\\s+async\\s+\\{"
+        "home's drop takes the same journalled path as every shard database's (SHARD-v2 R1)": "super::cut_evidence::drop_journalled_segment\\(database\\.store\\.as_ref\\(\\),\\s+log,\\s+\\&segment,\\s+end,\\s+checkpoint,\\s+roots,\\s+\\|\\|\\s+async\\s+\\{",
+        "the writer delegates the exact prepared extent to the journalled drop (SHARD-v2 R1)": "async\\s+fn\\s+drop_journalled_segment<Prepare>\\([\\s\\S]*?let extent = SegmentExtent::fenced\\(&segment\\.genesis, end\\);[\\s\\S]*?prepare\\(\\)\\.await\\.map_err\\(DropCoveredError::Evidence\\)\\?;\\s*records\\.drop_prepared_segment\\(log, segment, extent, coverage\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/reclaim_ledger.rs"
+      ],
+      "require": {
+        "a segment drop records its admitted extent before Logkeeper deletes it, and settles its keys after (SHARD-v2 R1)": "async fn drop_prepared_segment\\([\\s\\S]*?let \\(retirement, started\\) = self\\.begin_segment_drop\\(log\\.database\\(\\), id, extent\\).await[\\s\\S]*?self\\.send_segment_drop\\(log, segment, extent, coverage, request\\)\\.await[\\s\\S]*?match log\\.drop_covered_segment\\(segment, coverage\\)\\.await \\{\\s*Ok\\(acknowledgement\\) => \\{\\s*self\\.acknowledge_segment_drop\\(log, extent, acknowledgement\\)\\.await\\.map_err\\(DropCoveredError::Evidence\\)\\?;\\s*return Ok\\(DropDisposition::Dropped\\);[\\s\\S]*?Refusal::Needed \\{ \\.\\. \\} => \\{[\\s\\S]*?self\\.withdraw_segment_drop\\(attempt\\)\\.await\\.map_err\\(DropCoveredError::Evidence\\)\\?;[\\s\\S]*?Ok\\(DropDisposition::StillNeeded\\)"
       }
     },
     {

@@ -87,15 +87,21 @@ entity ReclamationState {
 ---- Rules
 
 entity SegmentRetirement {
-    -- Before sending an admitted drop, record its immutable segment identity and fenced extent in RTDB's collection catalog, alongside a table catalog's pruning horizon evidence.
-    -- Pending survives a process or keeper restart.
+    -- Before sending a live drop, record its immutable segment identity and fenced extent in RTDB's collection catalog, alongside a table catalog's pruning horizon evidence.
+    -- Pending survives a process or keeper restart as exact retry bookkeeping.
     -- An admitted genesis can certify where the database's own log begins, including a fork or a declared-loss successor.
     -- A missing segment description supplies no coverage or settlement.
-    -- When the drop's own admission refuses it as still needed, the key was not deleted: the record that attempt made is withdrawn, so no pending record outlives a refused admission.
-    -- A record an earlier attempt left stays pending, since that attempt may have sent the key deletion.
-    -- On restart or takeover, the collection pass re-drives unsettled drops through the key home using their durable admission, even when the keepers no longer describe them, and before it releases a checked loss.
-    -- A seated writer's resume first sends the drop again through the log under its newest covering checkpoint where the predecessor chain still describes the segment, so a crash between the key deletion and the keepers' drop leaves no ciphertext bytes behind; any definite refusal there falls back to the key home.
-    -- Only a successful regional deletion acknowledges a drop.
+    -- The Logkeeper drop must admit the exact segment in the call that starts its live key deletion.
+    -- A covered retry reopens the exact local segment and verifies its covering checkpoint before sending the same Logkeeper operation.
+    -- The first sender can withdraw only on its own definite Needed refusal and while its sender record permits withdrawal.
+    -- Competing senders register before sending, preserving Pending for an effect that may already have been sent.
+    -- A withdrawn extent blocks collection until fresh admission.
+    -- Without coverage or after a definite refusal, reconciliation can only follow an already observed tombstone at the exact segment key object.
+    -- A missing key object, keeper refusal or wrapping key failure supplies no tombstone evidence.
+    -- A checked dropped ending can initiate terminal deletion for the exact local extents its checked predecessor walk opens.
+    -- An unknown effect stays pending for retry on the same row.
+    -- Regional acknowledgement of the exact key tombstone must precede recovery slot retirement and journal settlement.
+    -- Only settled segment identities may be forgotten by the writer.
     -- Keeper byte removal is best effort.
     -- After a successful regional deletion the same record stores a witnessed deadline for outstanding segment key leases.
     -- Retrying an admission or recording settlement again preserves the first stored deadline.

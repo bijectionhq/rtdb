@@ -17,6 +17,35 @@ use crate::log_address;
 use crate::append_capacity::AppendCapacity;
 use crate::recovery_history::SegmentShipper;
 
+mod terminal_segments;
+pub use terminal_segments::{TerminalSegment, TerminalSegments};
+
+/// Reconciles only a tombstone already present at the exact segment-key object.
+pub trait SegmentKeyReconciliation: Send + Sync {
+    fn reconcile(&self, db: logkeeper_contract::DbId, segment: SegmentId) -> logkeeper_contract::BoxFuture<'_, KeyTombstone>;
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeyTombstone {
+    Pending,
+    Retired,
+}
+
+/// Regional acknowledgement for one exact segment key.
+pub struct RegionalSegmentDrop {
+    db: DbRef,
+    segment: SegmentId,
+}
+
+impl RegionalSegmentDrop {
+    pub fn segment_for(&self, log: &DatabaseLog) -> Result<SegmentId> {
+        if !self.db.same_database(&log.db) {
+            return Err(crate::log_error(Refusal::InvalidBasis));
+        }
+        Ok(self.segment)
+    }
+}
+
 /// One pool's log, as one node holds it: the roles of the pool's log handle, the verifier every head read through
 /// it is checked under, and the cell's limits its databases are written under.
 #[derive(Clone)]
@@ -26,6 +55,7 @@ pub struct PoolLog {
     pub segments: Arc<dyn SegmentReads>,
     pub maintenance: Arc<dyn Maintenance>,
     segment_keys: Arc<dyn SegmentKeys>,
+    segment_key_reconciliation: Option<Arc<dyn SegmentKeyReconciliation>>,
     pub clock: Arc<dyn Clock>,
     pub verifier: Arc<dyn IdentityVerifier>,
     /// The cell's limits written under.
@@ -56,6 +86,7 @@ impl PoolLog {
             segments: Arc::clone(&log) as Arc<dyn SegmentReads>,
             maintenance: Arc::clone(&log) as Arc<dyn Maintenance>,
             segment_keys,
+            segment_key_reconciliation: None,
             clock: log as Arc<dyn Clock>,
             verifier,
             limits,
@@ -73,6 +104,11 @@ impl PoolLog {
 
     pub fn with_recovery_history(mut self, shipper: SegmentShipper) -> Self {
         self.recovery = Some(shipper);
+        self
+    }
+
+    pub fn with_segment_key_reconciliation(mut self, port: Arc<dyn SegmentKeyReconciliation>) -> Self {
+        self.segment_key_reconciliation = Some(port);
         self
     }
 
@@ -103,6 +139,7 @@ impl PoolLog {
             segments: Arc::clone(&self.segments),
             maintenance: Arc::clone(&self.maintenance),
             segment_keys: Arc::clone(&self.segment_keys),
+            segment_key_reconciliation: self.segment_key_reconciliation.clone(),
             clock: Arc::clone(&self.clock),
             verifier: Arc::clone(&self.verifier),
             limits: self.limits,
@@ -124,6 +161,7 @@ pub struct DatabaseLog {
     pub segments: Arc<dyn SegmentReads>,
     pub maintenance: Arc<dyn Maintenance>,
     segment_keys: Arc<dyn SegmentKeys>,
+    segment_key_reconciliation: Option<Arc<dyn SegmentKeyReconciliation>>,
     pub clock: Arc<dyn Clock>,
     pub verifier: Arc<dyn IdentityVerifier>,
     /// The cell's limits written under.
@@ -164,6 +202,7 @@ impl DatabaseLog {
             segments: Arc::clone(&self.segments),
             maintenance: Arc::clone(&self.maintenance),
             segment_keys: Arc::clone(&self.segment_keys),
+            segment_key_reconciliation: self.segment_key_reconciliation.clone(),
             clock: Arc::clone(&self.clock),
             verifier: Arc::clone(&self.verifier),
             limits: self.limits,
@@ -187,13 +226,38 @@ impl DatabaseLog {
         self.recovery.as_ref()
     }
 
-    /// Re-drives the key part of an already admitted, durably recorded drop.
-    /// The covering checkpoint and fence were checked before the record was created.
-    /// The key home acknowledges only after both regions carry the tombstone.
-    pub async fn settle_admitted_segment_drop(&self, segment: Uuid) -> Result<()> {
+    /// Sends the full Logkeeper operation, which admits the drop before sending the key delete.
+    pub async fn drop_covered_segment(&self, segment: &SegmentRef, coverage: &Checkpoint) -> WriteResult<RegionalSegmentDrop> {
+        if !segment.consistent() || !segment.db().same_database(&self.db) {
+            return Err(Refusal::InvalidBasis.into());
+        }
+        let _restore = self.scope_restore_register();
+        self.maintenance.drop_segment(segment, coverage).await?;
+        Ok(self.regional_segment_drop(segment.id))
+    }
+
+    /// Follows an existing key tombstone to both regions.
+    pub async fn reconcile_segment_drop(&self, segment: SegmentId) -> Option<RegionalSegmentDrop> {
+        let port = self.segment_key_reconciliation.as_ref()?;
+        match port.reconcile(self.db.db, segment).await {
+            KeyTombstone::Pending => None,
+            KeyTombstone::Retired => Some(self.regional_segment_drop(segment)),
+        }
+    }
+
+    fn regional_segment_drop(&self, segment: SegmentId) -> RegionalSegmentDrop {
+        RegionalSegmentDrop { db: self.db.clone(), segment }
+    }
+
+    /// Deletes the exact key proved local by the checked ending and its predecessor walk.
+    pub async fn drop_terminal_segment(&self, segment: &TerminalSegment) -> Result<RegionalSegmentDrop> {
         use logkeeper_contract::SegmentKeyError;
 
-        self.segment_keys.delete(&self.db, logkeeper_contract::SegmentId(segment.as_u128())).await.map_err(|error| {
+        if !segment.segment().db().same_database(&self.db) {
+            return Err(crate::log_error(Refusal::InvalidBasis));
+        }
+        let id = segment.segment().id;
+        self.segment_keys.delete(&self.db, id).await.map_err(|error| {
             let refusal = match error {
                 SegmentKeyError::Busy(_) => Refusal::Busy,
                 SegmentKeyError::Corrupt(_) => Refusal::Corrupted,
@@ -202,7 +266,8 @@ impl DatabaseLog {
                 | SegmentKeyError::Unavailable(_) => Refusal::Unreachable,
             };
             crate::log_error(refusal)
-        })
+        })?;
+        Ok(self.regional_segment_drop(id))
     }
 
     /// Bounds the end of leases that might have been obtained before a regional deletion acknowledged.
@@ -535,6 +600,21 @@ impl DatabaseLog {
     /// The segment responsible for `at` on the current predecessor chain, including below the replay tail.
     pub async fn segment_holding(&self, at: Lsn) -> ReadResult<Option<SegmentRef>> {
         self.segment_holding_from(&self.head().await?.value, at).await
+    }
+
+    /// Reopens one exact segment, including empty predecessors that share their successor's base.
+    pub async fn segment_at_base(&self, id: SegmentId, base: Lsn) -> ReadResult<Option<SegmentRef>> {
+        let mut current = self.segment_holding(base).await?;
+        while let Some(segment) = current {
+            if segment.genesis.base != base {
+                break;
+            }
+            if segment.id == id {
+                return Ok(Some(segment));
+            }
+            current = self.segments.predecessor(&segment).await?;
+        }
+        Ok(None)
     }
 
     pub async fn segment_holding_from(&self, head: &Head, at: Lsn) -> ReadResult<Option<SegmentRef>> {

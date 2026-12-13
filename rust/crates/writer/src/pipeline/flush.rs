@@ -745,9 +745,9 @@ impl FlushWriter<'_> {
         self.database.require_authority(writer_epoch)?;
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
         let coverage = rtdb_fold_persisted::durable_roots::newest_checkpoint(self.database.store.as_ref(), self.database.options.database).await?;
-        // A resumed drop asks the keepers to drop the segment's bytes under the newest checkpoint, not only its key.
+        let roots: &dyn logkeeper_contract::RootFetch = self.database.options.parent_roots.as_ref();
         let resumed = CollectionRecords::new(self.database.store.as_ref()).resume_segment_drops(
-            &seat.log, coverage.as_ref(), |dropped| seat.writer.forget(dropped),
+            &seat.log, coverage.as_ref().map(|checkpoint| (checkpoint, roots)), |dropped| seat.writer.forget(dropped),
         ).await;
         let Some(coverage) = coverage else {
             return resumed;
@@ -758,7 +758,6 @@ impl FlushWriter<'_> {
         let database = &*self.database;
         let log = &database.db_log.seat().ok_or_else(no_writer)?.log;
         let head = log.head().await.map_err(rtdb_log::log_error)?;
-        let roots = database.options.parent_roots.as_ref();
         let head = &head;
         let checkpoint = &coverage;
         let result = database.db_log.drop_covered(&coverage, database.drop_limit(), |segment, end| async move {

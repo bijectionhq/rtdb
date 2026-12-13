@@ -11105,7 +11105,7 @@ class ShellTests(unittest.TestCase):
             shell, trim, "rtdb_writer::cut_evidence::drop_journalled_segment(store, log, &segment, end, covering, roots, || async { Ok(()) }).await\n        }).await.map_err",
             ("}).await.map_err",))
         self.check_rejected_replacements(
-            shell, trim, "let resumed = inventory.resume_segment_drops(&seat.log, Some(&checkpoint), |dropped| seat.writer.forget(dropped)).await;",
+            shell, trim, "let resumed = inventory.resume_segment_drops(&seat.log, Some((&checkpoint, &fetch)), |dropped| seat.writer.forget(dropped)).await;",
             ("let resumed = Ok(());", "let resumed = inventory.resume_segment_drops(&seat.log, None, |dropped| seat.writer.forget(dropped)).await;"))
         self.check_forbidden_replacements(
             shell, "a shard's trim never drops a segment without its journal entry (SHARD-v2 R1)",
@@ -11113,14 +11113,17 @@ class ShellTests(unittest.TestCase):
             ("db_log.drop_segment(&checkpoint, through, |segment, end| async move {",))
         journal = "a segment drop records its admitted extent before Logkeeper deletes it, and settles its keys after (SHARD-v2 R1)"
         self.check_rejected_replacements(
-            shell, journal, "records.begin_segment_drop(log.database(), segment_id, extent)",
+            shell, "the writer delegates the exact prepared extent to the journalled drop (SHARD-v2 R1)",
+            "records.drop_prepared_segment(log, segment, extent, coverage).await", ("Ok(DropDisposition::Dropped)",))
+        self.check_rejected_replacements(
+            shell, journal, "self.begin_segment_drop(log.database(), id, extent)",
             ("SegmentRetirement::default()",))
         self.check_rejected_replacements(
-            shell, journal, "records.withdraw_segment_drop(log.database(), segment_id).await.map_err(DropCoveredError::Evidence)?;",
+            shell, journal, "self.withdraw_segment_drop(attempt).await.map_err(DropCoveredError::Evidence)?;",
             ("",))
         self.check_rejected_replacements(
-            shell, journal, "records.acknowledge_segment_drop(log, segment_id, extent).await.map_err(DropCoveredError::Evidence)?;",
-            ("", "records.acknowledge_segment_drop(log, segment_id, other_extent).await.map_err(DropCoveredError::Evidence)?;"))
+            shell, journal, "self.acknowledge_segment_drop(log, extent, acknowledgement).await.map_err(DropCoveredError::Evidence)?;",
+            ("", "self.acknowledge_segment_drop(log, other_extent, acknowledgement).await.map_err(DropCoveredError::Evidence)?;"))
         self.check_rejected_replacements(
             shell, "home's drop takes the same journalled path as every shard database's (SHARD-v2 R1)",
             "super::cut_evidence::drop_journalled_segment(database.store.as_ref(), log, &segment, end, checkpoint, roots, || async {",
@@ -20683,8 +20686,10 @@ class ShellTests(unittest.TestCase):
     def test_loss_collection_requires_the_marker_under_either_head_observation(self):
         for law, original, replacement in (
             ("a fresh lost head waits on the release marker",
-             "CollectionRecords::new(self.storage.store().as_ref()).resume_segment_drops(log, None, |_| {}).await?;",
+             "let pending_keys = CollectionRecords::new(self.storage.store().as_ref()).reconcile_segment_drops(log).await?;",
              ""),
+            ("a fresh lost head waits on the release marker",
+             "if pending_keys != 0 {", "if false {"),
             ("a fresh lost head waits on the release marker",
              "} else if lost {\n            return Ok(Collected::default());\n        }",
              "}"),
@@ -21648,8 +21653,12 @@ class ShellTests(unittest.TestCase):
             (state, "SegmentRetirementState::Withdrawn => return Err(malformed_retirement()),",
              "SegmentRetirementState::Withdrawn => {}"),
             (state, "if current.state != SegmentRetirementState::Withdrawn {", "if true {"),
-            ("a still-needed refusal withdraws only the intent it started",
-             "if started {\n                records.withdraw_segment_drop", "if true {\n                records.withdraw_segment_drop"),
+            ("a still-needed refusal withdraws only an attempt with no competing sender",
+             "self.store.replace(&attempt.key, &attempt.tag, SegmentDropSenders::Refused.encode()?).await?;",
+             "self.store.put(&attempt.key, SegmentDropSenders::Refused.encode()?).await?;"),
+            ("a still-needed refusal withdraws only an attempt with no competing sender",
+             "if outcome == DropDisposition::Pending && let SegmentDropSend::First(attempt) = sender {",
+             "if let SegmentDropSend::First(attempt) = sender {"),
             ("the collection frontier stops before an overlapping withdrawn or unexpired copy",
              "SegmentRetirementState::Pending | SegmentRetirementState::Withdrawn => true,",
              "SegmentRetirementState::Pending => true,\n            SegmentRetirementState::Withdrawn => false,"),
@@ -21660,17 +21669,35 @@ class ShellTests(unittest.TestCase):
              "let SegmentRetirementState::Settled(until) = record.state else { return None };",
              "let until = match record.state { SegmentRetirementState::Settled(until) => until,\n"
              "            _ => rtdb_log::WitnessedDeadline::from_micros(i64::MIN) };"),
-            (resume, "SegmentRetirementState::Withdrawn => return Ok(None),", "SegmentRetirementState::Withdrawn => {}"),
-            (resume, "Err(WriteError::Definite(_)) => {}", "Err(WriteError::Definite(_)) => return Ok(()),"),
-            (resume, "log.settle_admitted_segment_drop(segment).await?;", ""),
-            (resume, "self.acknowledge_segment_drop(log, segment, extent).await\n    }",
-             "self.acknowledge_segment_drop(log, segment, other_extent).await\n    }"),
-            (resume, "logkeeper_contract::Lsn(extent.base), logkeeper_contract::Lsn(extent.end)).await?;",
-             "logkeeper_contract::Lsn(extent.base), logkeeper_contract::Lsn(extent.end)).await.ok();"),
-            (resume, "logkeeper_contract::Lsn(extent.base), logkeeper_contract::Lsn(extent.end)).await?;",
-             "logkeeper_contract::Lsn(extent.base), logkeeper_contract::Lsn(extent.base)).await?;"),
-            ("the key-only drop retries deletion at the regional key home",
-             "self.segment_keys.delete(&self.db, logkeeper_contract::SegmentId(segment.as_u128())).await.map_err",
+            ("only settled segment identities reach the writer forget callback",
+             "Ok((_, DropDisposition::Pending)) => pending += 1,", "Ok((segment, DropDisposition::Pending)) => dropped.push(segment),"),
+            (resume, "return Ok(DropDisposition::Pending) };", "return Ok(DropDisposition::Dropped) };"),
+            (resume, "self.acknowledge_segment_drop(log, extent, acknowledgement).await?;\n        Ok(DropDisposition::Dropped)",
+             "self.acknowledge_segment_drop(log, other_extent, acknowledgement).await?;\n        Ok(DropDisposition::Dropped)"),
+            (resume, "Lsn(extent.base), Lsn(extent.end)).await?;", "Lsn(extent.base), Lsn(extent.end)).await.ok();"),
+            (resume, "Lsn(extent.base), Lsn(extent.end)).await?;", "Lsn(extent.base), Lsn(extent.base)).await?;"),
+            ("live key deletion uses the full Logkeeper operation",
+             "self.maintenance.drop_segment(segment, coverage).await?;",
+             "self.segment_keys.delete(&self.db, segment.id).await?;"),
+            ("covered retry verifies coverage and reopens the exact local segment before sending",
+             "&& coverage.verify(log.verifier.as_ref(), roots).is_ok()", "&& true"),
+            ("covered retry verifies coverage and reopens the exact local segment before sending",
+             "log.segment_at_base(segment, Lsn(extent.base))", "log.segment_holding(Lsn(extent.base))"),
+            ("reconciliation follows only an exact observed tombstone to both regions",
+             "Err(keyhome::Error::Punctured))", "Ok(None))"),
+            ("reconciliation follows only an exact observed tombstone to both regions",
+             "self.0.commit(&path, keyhome::Change::Keep)", "self.0.commit(&path, keyhome::Change::Retire)"),
+            ("reconciliation follows only an exact observed tombstone to both regions",
+             "Ok(settled) if matches!(settled.held, keyhome::Held::Retired)", "Ok(_)"),
+            ("the writer propagates the pending retry disposition",
+             "return records.resume_segment_drop(log, segment.id, extent, Some((coverage, roots))).await;",
+             "return Ok(DropDisposition::Dropped);"),
+            ("terminal deletion is confined to the checked dropped ending and its exact local extents",
+             "for candidate in local {", "for candidate in self.segment_retirements(log.database()).await? {"),
+            ("the terminal entry checks its ending and the identity of each local predecessor",
+             "older.id == *id && older.genesis.base == *base && older.members() == members.as_slice()", "true"),
+            ("raw key deletion requires a checked terminal segment",
+             "self.segment_keys.delete(&self.db, id).await.map_err",
              "Ok(()).map_err"),
         ):
             self.check_rejected_replacements("restorable-floor", law, original, (replacement,))
@@ -24815,7 +24842,8 @@ class ShellTests(unittest.TestCase):
     def test_covered_drop_does_not_forget_a_segment_still_needed(self):
         self.check_rejected_replacements(
             "seat-roll", "a covered drop advances only through full tail segments and forgets the successful drops",
-            "Ok(DropDisposition::StillNeeded) => {}", ("Ok(DropDisposition::StillNeeded) => dropped.push(segment.id),",),
+            "Ok(DropDisposition::StillNeeded | DropDisposition::Pending) => {}",
+            ("Ok(DropDisposition::StillNeeded | DropDisposition::Pending) => dropped.push(segment.id),",),
         )
 
     def test_suspension_scan_retries_gaps_without_releasing_an_unread_range(self):

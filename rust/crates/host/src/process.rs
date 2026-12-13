@@ -536,7 +536,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
     let registers = Registers::new(store.clone());
     let runtime = database_runtime::install();
     let logs = LogkeeperLogs::over(&identity, &domain.storage.domain, log, heads, registers.control_records(), limits, scale, keeper_verifier, segment_keys,
-        domain.storage.recovery_history.clone(), runtime.frame_facts(), &effects)?;
+        Arc::clone(&domain.storage.key_home), domain.storage.recovery_history.clone(), runtime.frame_facts(), &effects)?;
     if let Err(error) = logs.refresh_keepers().await {
         tracing::warn!(code = %error.code.name, "The keeper hints could not be read at startup; the node retries before placing a segment");
     }

@@ -27,6 +27,7 @@ use rtdb_identity::NodeIdentity;
 use rtdb_effects::Effects;
 use rtdb_log::{CellLimits, PoolLog};
 use rtdb_log::append_capacity::AppendCapacity;
+use rtdb_log::database_scope::{KeyTombstone, SegmentKeyReconciliation};
 use rtdb_log::keeper::{KeeperBoundary, LogTier, Scale};
 use rtdb_log::recovery_history::{RecoveryHistory, SegmentShipper};
 use rtdb_value::error::{Anomaly, Result};
@@ -36,6 +37,26 @@ mod advance_reads;
 
 #[cfg(test)]
 mod tests;
+
+struct SegmentKeyHome(Arc<keyhome::KeyHome>);
+
+impl SegmentKeyReconciliation for SegmentKeyHome {
+    fn reconcile(
+        &self, db: logkeeper_contract::DbId, segment: logkeeper_contract::SegmentId,
+    ) -> logkeeper_contract::BoxFuture<'_, KeyTombstone> {
+        Box::pin(async move {
+            // This is the pinned Logkeeper locator. The wrapping pool can change after Move.
+            let path = format!("db/{:032x}/seg/{:032x}", db.0, segment.0);
+            if !matches!(self.0.read(&path).await, Err(keyhome::Error::Punctured)) {
+                return KeyTombstone::Pending;
+            }
+            match self.0.commit(&path, keyhome::Change::Keep).await {
+                Ok(settled) if matches!(settled.held, keyhome::Held::Retired) => KeyTombstone::Retired,
+                _ => KeyTombstone::Pending,
+            }
+        })
+    }
+}
 
 /// The production log tier, through Logkeeper: heads in the node's registers store, segments on the cell's keepers over
 /// mTLS with the node's certificate, written under the cell's limits.
@@ -50,6 +71,7 @@ pub(crate) struct LogkeeperLogs {
     cell_id: CellId,
     limits: CellLimits,
     verifier: Arc<dyn IdentityVerifier>,
+    segment_key_reconciliation: Arc<dyn SegmentKeyReconciliation>,
     /// Every pool log's `RootFetch`: the domain's root objects once its opened databases give it their store
     /// (`rtdb_writer::OpenerParts::parent_roots`), and a database's current head for a root not yet written as an object.
     parent_roots: Arc<ParentRoots>,
@@ -109,6 +131,7 @@ impl LogkeeperLogs {
         scale: Scale,
         verifier: Arc<dyn IdentityVerifier>,
         segment_keys: Arc<dyn SegmentKeys>,
+        key_home: Arc<keyhome::KeyHome>,
         recovery_history: Option<RecoveryHistory>,
         frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
         effects: &Effects,
@@ -200,6 +223,7 @@ impl LogkeeperLogs {
             cell_id: cell,
             limits,
             verifier,
+            segment_key_reconciliation: Arc::new(SegmentKeyHome(key_home)),
             parent_roots,
             #[cfg(test)]
             head_objects: heads,
@@ -232,7 +256,8 @@ impl PoolLogs for LogkeeperLogs {
         let log = self.tier.log().map_err(tier_error)?;
         let own = pool == self.own;
         let log = PoolLog::new(log, Arc::clone(&self.verifier), self.limits, Scope { cell: self.cell_id.clone(), pool })
-            .with_scoped_heads(self.tier.scoped_heads());
+            .with_scoped_heads(self.tier.scoped_heads())
+            .with_segment_key_reconciliation(Arc::clone(&self.segment_key_reconciliation));
         let log = match &self.recovery {
             Some(shipper) => log.with_recovery_history(shipper.clone()),
             _ => log,

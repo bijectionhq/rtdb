@@ -3,6 +3,7 @@ use std::{sync::Arc, time::Duration};
 use bytes::Bytes;
 use logkeeper_contract::{CellId, Head, KeyDigest, Lsn, NodeId as LogNode, Next, Record, Refusal, RootBasis, WriteError};
 use logkeeper_net::Discovery;
+use logkeeper_proto::{Bucket as _, Objects as _};
 use logkeeper_proto::{HintState, KeeperHint, index_hint};
 use rtdb_store::register::{Pool, RegisterStore};
 use rtdb_log::CellLimits;
@@ -181,6 +182,105 @@ async fn segment_key_listing_authenticates_the_wrapping_pool_across_moves() {
         Err(keyhome::Error::Unsupported(_))));
 }
 
+struct RecoveryKeyBucket {
+    inner: keyhome::MemoryKeyBucket,
+    refusing: std::sync::atomic::AtomicBool,
+}
+
+impl logkeeper_proto::Objects for RecoveryKeyBucket {
+    fn get<'a>(&'a self, path: &'a str) -> logkeeper_contract::BoxFuture<'a, std::result::Result<Option<(Bytes, logkeeper_proto::Tag)>, logkeeper_proto::RegisterError>> {
+        self.inner.get(path)
+    }
+
+    fn put_if<'a>(
+        &'a self, path: &'a str, bytes: Bytes, condition: logkeeper_proto::Condition,
+    ) -> logkeeper_contract::BoxFuture<'a, std::result::Result<logkeeper_proto::Tag, logkeeper_proto::RegisterError>> {
+        if self.refusing.load(std::sync::atomic::Ordering::SeqCst) {
+            return Box::pin(async { Err(logkeeper_proto::RegisterError::Busy) });
+        }
+        self.inner.put_if(path, bytes, condition)
+    }
+}
+
+impl logkeeper_proto::Bucket for RecoveryKeyBucket {
+    fn name(&self) -> &str { self.inner.name() }
+
+    fn versioning(&self) -> logkeeper_contract::BoxFuture<'_, std::result::Result<logkeeper_proto::Versioning, logkeeper_proto::RegisterError>> {
+        self.inner.versioning()
+    }
+
+    fn list<'a>(&'a self, path: &'a str) -> logkeeper_contract::BoxFuture<'a, std::result::Result<Vec<String>, logkeeper_proto::RegisterError>> {
+        self.inner.list(path)
+    }
+
+    fn delete<'a>(&'a self, path: &'a str) -> logkeeper_contract::BoxFuture<'a, std::result::Result<(), logkeeper_proto::RegisterError>> {
+        self.inner.delete(path)
+    }
+}
+
+#[tokio::test]
+async fn segment_key_reconciliation_waits_for_the_recovery_tombstone() {
+    use keyhome::{Change, Key32, KeyHome, MemoryKeyBucket, MemoryKms};
+    use logkeeper_contract::{DbId, HeadVersion, SegmentId};
+    use std::sync::atomic::Ordering::SeqCst;
+
+    let serving = Arc::new(MemoryKeyBucket::new("serving"));
+    let recovery = Arc::new(RecoveryKeyBucket {
+        inner: MemoryKeyBucket::new("recovery"), refusing: std::sync::atomic::AtomicBool::new(false),
+    });
+    let home = Arc::new(KeyHome::open(logkeeper_testkit::TEST_DOMAIN, serving, recovery.clone()).await.unwrap());
+    let kms = Arc::new(MemoryKms::new(Key32::new([1; 32])));
+    let keys = keyhome::SegmentKeys::new(home.clone(), kms);
+    let db = DbRef { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("old"), db: DbId(1) };
+    let segment = SegmentId(2);
+    keys.create(&db, segment, HeadVersion(1), &Key32::new([2; 32])).await.unwrap();
+    let path = format!("db/{:032x}/seg/{:032x}", db.db.0, segment.0);
+    let stored = format!("keys/{}/{path}", logkeeper_testkit::TEST_DOMAIN);
+    let live = recovery.get(&stored).await.unwrap().unwrap().0;
+
+    recovery.refusing.store(true, SeqCst);
+    assert!(matches!(home.commit(&path, Change::Retire).await, Err(keyhome::Error::Unsettled(_))));
+    assert!(matches!(home.read(&path).await, Err(keyhome::Error::Punctured)));
+    let port = SegmentKeyHome(home.clone());
+    assert_eq!(port.reconcile(db.db, segment).await, KeyTombstone::Pending);
+    assert_eq!(recovery.get(&stored).await.unwrap().unwrap().0, live);
+
+    recovery.refusing.store(false, SeqCst);
+    assert_eq!(port.reconcile(db.db, segment).await, KeyTombstone::Retired);
+    assert_ne!(recovery.get(&stored).await.unwrap().unwrap().0, live);
+}
+
+#[tokio::test]
+async fn segment_key_reconciliation_requires_the_exact_tombstone_even_when_the_kek_is_punctured() {
+    use keyhome::{Change, Key32, KeyHome, MemoryKeyBucket, MemoryKms};
+    use logkeeper_contract::{DbId, HeadVersion, SegmentId, SegmentKeyError};
+
+    let serving = Arc::new(MemoryKeyBucket::new("serving"));
+    let recovery = Arc::new(MemoryKeyBucket::new("recovery"));
+    let home = Arc::new(KeyHome::open(logkeeper_testkit::TEST_DOMAIN, serving, recovery).await.unwrap());
+    let kms = Arc::new(MemoryKms::new(Key32::new([1; 32])));
+    let keys = keyhome::SegmentKeys::new(home.clone(), kms.clone());
+    let db = DbRef { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("old"), db: DbId(1) };
+    let segment = SegmentId(2);
+    keys.create(&db, segment, HeadVersion(1), &Key32::new([2; 32])).await.unwrap();
+    home.commit("kek/old", Change::Retire).await.unwrap();
+    let reopened = keyhome::SegmentKeys::new(home.clone(), kms);
+    assert!(matches!(reopened.get(&db, segment).await, Err(SegmentKeyError::Punctured)));
+
+    let port = SegmentKeyHome(home.clone());
+    assert_eq!(port.reconcile(db.db, segment).await, KeyTombstone::Pending);
+    assert_eq!(port.reconcile(db.db, SegmentId(3)).await, KeyTombstone::Pending);
+    assert!(home.read(&format!("db/{:032x}/seg/{:032x}", db.db.0, segment.0)).await.unwrap().is_some());
+}
+
+async fn test_key_home() -> Arc<keyhome::KeyHome> {
+    Arc::new(keyhome::KeyHome::open(
+        logkeeper_testkit::TEST_DOMAIN,
+        Arc::new(keyhome::MemoryKeyBucket::new("serving")),
+        Arc::new(keyhome::MemoryKeyBucket::new("recovery")),
+    ).await.unwrap())
+}
+
 async fn certified(authority: &Arc<rtdb_identity::local::LocalAuthority>, pool: &str) -> rtdb_identity::NodeIdentity {
     let subject = rtdb_identity::NodeSubject {
         node: rtdb_value::names::NodeId::new(uuid::Uuid::new_v4()).unwrap(),
@@ -301,7 +401,7 @@ async fn logs_for_pool_with_port(
     let directory = directory_over(hints, members.iter().map(|member| member.zone.as_str().to_owned()));
     let keepers_boundary = rtdb_log::keeper::KeeperBoundary::new(port, rtdb_log::keeper::Placement::Hints(directory));
     let logs = super::LogkeeperLogs::over(&identity, &rtdb_keys::StorageDomain::new(logkeeper_testkit::TEST_DOMAIN).unwrap(), keepers_boundary, store.clone(), rtdb_cell::records::ControlRecords::on(RegisterStore::in_memory()), LIMITS,
-        rtdb_log::keeper::Scale::default(), keepers.identities(), keys, None, &rtdb_history::frame_facts::AlignedFacts,
+        rtdb_log::keeper::Scale::default(), keepers.identities(), keys, test_key_home().await, None, &rtdb_history::frame_facts::AlignedFacts,
         &rtdb_effects::system::effects()).unwrap();
     assert_eq!(logs.refresh_keepers().await.unwrap(), 6);
     (logs, me)
@@ -416,7 +516,7 @@ async fn a_node_whose_keeper_transport_names_another_key_is_refused_at_startup()
     let directory = directory_over(Arc::new(logkeeper::MemoryRegisters::new()), ["euw1-az1", "euw1-az2", "euw1-az3"].map(str::to_owned));
     let boundary = rtdb_log::keeper::KeeperBoundary::new(port, rtdb_log::keeper::Placement::Hints(directory));
     let refused = super::LogkeeperLogs::over(&identity, &rtdb_keys::StorageDomain::new(logkeeper_testkit::TEST_DOMAIN).unwrap(), boundary, Arc::new(logkeeper::MemoryRegisters::new()), rtdb_cell::records::ControlRecords::on(RegisterStore::in_memory()), LIMITS, rtdb_log::keeper::Scale::default(), keepers.identities(),
-        Arc::new(logkeeper_testkit::MemorySegmentKeys::new()), None, &rtdb_history::frame_facts::AlignedFacts,
+        Arc::new(logkeeper_testkit::MemorySegmentKeys::new()), test_key_home().await, None, &rtdb_history::frame_facts::AlignedFacts,
         &rtdb_effects::system::effects()).err().unwrap();
     assert_eq!(refused.code, crate::errors::WRITER_KEY_MISMATCH);
 }

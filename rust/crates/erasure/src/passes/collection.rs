@@ -761,10 +761,11 @@ impl Reclamation<'_> {
         &self, log: &DatabaseLog, head: &Versioned<Head>, evidence: &[ShardCollectionEvidence],
     ) -> Result<Collected> {
         log.check_head(&head.value).map_err(rtdb_log::log_error)?;
-        // Pending segment drops are carried out first: a checked loss returns below and must not strand them. Only the
-        // key deletion is re-driven here; the seated writer's own resume also asks the keepers to drop the bytes.
-        CollectionRecords::new(self.storage.store().as_ref()).resume_segment_drops(log, None, |_| {}).await?;
+        let pending_keys = CollectionRecords::new(self.storage.store().as_ref()).reconcile_segment_drops(log).await?;
         if let Ok(lost) = rtdb_log::lost_end::LostEnd::checked(log.database(), &head.value) {
+            if pending_keys != 0 {
+                return Ok(Collected { deleted: 0, pending: pending_keys });
+            }
             return match self.release_lost(lost).await {
                 Ok(collected) => Ok(collected),
                 Err(LossReleaseRefusal::Await(
@@ -786,6 +787,7 @@ impl Reclamation<'_> {
             collected.deleted += retired.deleted;
             collected.pending += retired.pending;
         }
+        collected.pending += pending_keys;
         Ok(collected)
     }
 
@@ -1773,7 +1775,7 @@ impl Reclamation<'_> {
         if tombstone.ending() != DisposalEnd::DeclaredLoss {
             let empty_log = match (tombstone.ending(), log) {
                 (DisposalEnd::Unborn, _) => true,
-                (DisposalEnd::Dropped { end }, Some(log)) => disposed_log::retire(&collection, log, logkeeper_contract::Lsn(end)).await?,
+                (DisposalEnd::Dropped { .. }, Some(log)) => disposed_log::retire(&collection, log, tombstone).await?,
                 (DisposalEnd::Dropped { .. } | DisposalEnd::DeclaredLoss, _) => false,
             };
             if !collection.prepare_disposal_completion(tombstone, empty_log).await? {

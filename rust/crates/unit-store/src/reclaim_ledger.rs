@@ -7,7 +7,8 @@
 //!   fenced (stale writes refused `rtdb/writer-fenced`).
 //! - [`Retirement`] (`collection/retired/<db>/<at:020>-<root8>`): create-only, unfenced candidate list written by the
 //!   writer before `RootPublish`, naming objects through typed [`RetiredObject`].
-//! - [`SegmentRetirement`] (`collection/segment-drops/<db>/<segment>`): admitted drops and their regional settlement.
+//! - [`SegmentRetirement`] (`collection/segment-drops/<db>/<segment>`): exact drop bookkeeping and regional settlement.
+//! - `collection/segment-drop-senders/<db>/<segment>`: orders a withdrawal against competing sends.
 //! - [`FinalRetirement`] (`collection/final-retirement/<db>`): create-only, one per database, written only by the
 //!   disposer's `Retire` arm.
 //! - [`Claim`] (`collection/claims/<db>/<claimant>/<ring>/<object>`): create-only upload protection with multiple
@@ -20,9 +21,11 @@ use crate::unit_store::UnitStore;
 use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
+use logkeeper_contract::{Checkpoint, Lsn, Refusal, RootFetch, SegmentId, SegmentRef, WriteError};
 use rtdb_blob::{error::Error as StorageError, key::ObjectKey};
+use rtdb_log::{DatabaseLog, database_scope::{RegionalSegmentDrop, TerminalSegments}, segment_log::{DropCoveredError, DropDisposition}};
 use {rtdb_keys::names::KeyringId, rtdb_keys::names::LineageId};
-use rtdb_blob::{CreateOutcome, ReplaceOutcome};
+use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag};
 use rtdb_store::ObjectRead;
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
@@ -213,6 +216,7 @@ pub enum CollectionKey {
     RootRegister { database: Uuid },
     Retirement { database: Uuid, at: u64, root_prefix: [u8; 8] },
     SegmentRetirement { database: Uuid, segment: Uuid },
+    SegmentDropSenders { database: Uuid, segment: Uuid },
     RetirementSeals { database: Uuid, at: u64, root_prefix: [u8; 8] },
     FinalRetirement { database: Uuid },
     Claim { database: Uuid, claimant: Claimant, ring: Option<KeyringId>, object: ObjectKey },
@@ -228,6 +232,7 @@ impl CollectionKey {
             Self::RootRegister { database }
             | Self::Retirement { database, .. }
             | Self::SegmentRetirement { database, .. }
+            | Self::SegmentDropSenders { database, .. }
             | Self::RetirementSeals { database, .. }
             | Self::FinalRetirement { database }
             | Self::Claim { database, .. }
@@ -245,6 +250,7 @@ impl CollectionKey {
                 format!("retired/{}/{at:020}-{}", database.simple(), hex(root_prefix))
             }
             Self::SegmentRetirement { database, segment } => format!("segment-drops/{}/{}", database.simple(), segment.simple()),
+            Self::SegmentDropSenders { database, segment } => format!("segment-drop-senders/{}/{}", database.simple(), segment.simple()),
             Self::RetirementSeals { database, at, root_prefix } => {
                 format!("punctures/{}/{at:020}-{}", database.simple(), hex(root_prefix))
             }
@@ -296,11 +302,15 @@ impl CollectionKey {
                 let root_prefix = unhex::<8>(root_seg).ok_or_else(|| bad_key(key, "invalid retirement root prefix"))?;
                 Self::Retirement { database, at, root_prefix }
             }
-            "segment-drops" => {
+            "segment-drops" | "segment-drop-senders" => {
                 let (db, id) = tail.split_once('/').ok_or_else(|| bad_key(key, "missing segment id"))?;
                 let database = parse_simple_uuid(db).ok_or_else(|| bad_key(key, "invalid segment retirement database"))?;
                 let segment = parse_simple_uuid(id).ok_or_else(|| bad_key(key, "invalid segment id"))?;
-                Self::SegmentRetirement { database, segment }
+                if kind == "segment-drops" {
+                    Self::SegmentRetirement { database, segment }
+                } else {
+                    Self::SegmentDropSenders { database, segment }
+                }
             }
             "punctures" => {
                 let (db_seg, name_seg) = tail.split_once('/').ok_or_else(|| bad_key(key, "missing puncture-seals name"))?;
@@ -744,7 +754,7 @@ impl SegmentExtent {
 #[serde(rename_all = "snake_case")]
 pub enum SegmentRetirementState {
     Pending,
-    /// A refusal withdrew this attempt's authority to delete the key.
+    /// The sole sender received a definite Needed refusal.
     Withdrawn,
     Settled(rtdb_log::time::WitnessedDeadline),
 }
@@ -756,6 +766,48 @@ pub struct SegmentRetirement {
     pub extent: SegmentExtent,
     pub state: SegmentRetirementState,
 }
+
+/// One CAS orders retry senders against the first sender's withdrawal.
+/// This preserves the journal encoding and makes a pre-existing pending row eligible only for a shared send.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum SegmentDropSenders {
+    First(Uuid),
+    Shared,
+    Refused,
+}
+
+impl SegmentDropSenders {
+    fn decode(bytes: &[u8]) -> Result<Self> {
+        serde_json::from_slice(bytes).map_err(|_| malformed_retirement())
+    }
+
+    fn encode(self) -> Result<Bytes> {
+        serde_json::to_vec(&self).map(Bytes::from).map_err(|_| malformed_retirement())
+    }
+}
+
+/// The first possible send of an attempt. A competing sender invalidates its withdrawal tag before sending.
+struct SegmentDropAttempt {
+    key: ObjectKey,
+    tag: Tag,
+}
+
+enum SegmentDropSend {
+    First(SegmentDropAttempt),
+    Shared,
+    Refused,
+}
+
+#[derive(Clone, Copy)]
+enum SegmentDropRequest {
+    Fresh,
+    Admitted,
+    Retry,
+    Terminal,
+}
+
+pub type DropCoverage<'a> = (&'a Checkpoint, &'a dyn RootFetch);
 
 impl SegmentRetirement {
     fn pending(extent: SegmentExtent) -> Result<Self> {
@@ -1011,18 +1063,15 @@ impl<'a> CollectionRecords<'a> {
         delete_missing_ok(self.store, key).await
     }
 
-    /// Commits the admission before sending the key deletion.
-    /// The same admitted extent can be recorded again without resetting its settlement.
+    /// Records the exact extent before a drop may send.
     pub async fn record_segment_drop(
         &self, database: Uuid, segment: Uuid, extent: SegmentExtent,
     ) -> Result<SegmentRetirement> {
         self.begin_segment_drop(database, segment, extent).await.map(|(retirement, _)| retirement)
     }
 
-    /// [`Self::record_segment_drop`], also answering whether this call started a new intent.
-    /// A new admission can reopen a withdrawn extent.
-    /// An existing pending intent may already have sent the key deletion, so the caller may withdraw only a new intent.
-    pub async fn begin_segment_drop(
+    /// Opens the extent after fresh admission and answers whether it was missing or withdrawn in the journal.
+    async fn begin_segment_drop(
         &self, database: Uuid, segment: Uuid, extent: SegmentExtent,
     ) -> Result<(SegmentRetirement, bool)> {
         let key = CollectionKey::SegmentRetirement { database, segment }.encode()?;
@@ -1046,21 +1095,45 @@ impl<'a> CollectionRecords<'a> {
         }
     }
 
-    /// Withdraws an attempt Logkeeper refused before deleting `K_S`.
-    /// Keeps the extent so collection still accounts for the refused segment even if a settled extent overlaps it.
-    pub async fn withdraw_segment_drop(&self, database: Uuid, segment: Uuid) -> Result<()> {
-        let key = CollectionKey::SegmentRetirement { database, segment }.encode()?;
+    async fn register_segment_drop_sender(
+        &self, database: Uuid, segment: Uuid, request: SegmentDropRequest,
+    ) -> Result<SegmentDropSend> {
+        let key = CollectionKey::SegmentDropSenders { database, segment }.encode()?;
         loop {
-            let Some((bytes, tag)) = self.store.get_tagged(&key).await? else { return Ok(()) };
-            let mut record = SegmentRetirement::decode(&bytes)?;
-            if record.state != SegmentRetirementState::Pending {
-                return Ok(());
-            }
-            record.state = SegmentRetirementState::Withdrawn;
-            if matches!(self.store.replace(&key, &tag, record.encode()?).await?, ReplaceOutcome::Replaced(_)) {
-                return Ok(());
-            }
+            let observed = self.store.get_tagged(&key).await?;
+            let current = observed.as_ref().map(|(bytes, _)| SegmentDropSenders::decode(bytes)).transpose()?;
+            let first = match (current, request) {
+                (Some(SegmentDropSenders::Shared), _) => return Ok(SegmentDropSend::Shared),
+                (Some(SegmentDropSenders::Refused), SegmentDropRequest::Retry) => return Ok(SegmentDropSend::Refused),
+                (None, SegmentDropRequest::Fresh)
+                | (Some(SegmentDropSenders::Refused), SegmentDropRequest::Fresh | SegmentDropRequest::Admitted) => {
+                    Some(Uuid::new_v4())
+                }
+                _ => None,
+            };
+            let bytes = first.map_or(SegmentDropSenders::Shared, SegmentDropSenders::First).encode()?;
+            let tag = match observed {
+                None => match self.store.create(&key, bytes).await? {
+                    CreateOutcome::Created(tag) => tag,
+                    CreateOutcome::Occupied => continue,
+                },
+                Some((_, tag)) => match self.store.replace(&key, &tag, bytes).await? {
+                    ReplaceOutcome::Replaced(tag) => tag,
+                    ReplaceOutcome::Conflict => continue,
+                },
+            };
+            return Ok(if first.is_some() {
+                SegmentDropSend::First(SegmentDropAttempt { key, tag })
+            } else {
+                SegmentDropSend::Shared
+            });
         }
+    }
+
+    /// Records a sole sender's definite Needed refusal with the same CAS that admits competing senders.
+    async fn withdraw_segment_drop(&self, attempt: SegmentDropAttempt) -> Result<()> {
+        self.store.replace(&attempt.key, &attempt.tag, SegmentDropSenders::Refused.encode()?).await?;
+        Ok(())
     }
 
     /// Records a successful regional deletion and the deadline for outstanding leases.
@@ -1071,7 +1144,7 @@ impl<'a> CollectionRecords<'a> {
         let key = CollectionKey::SegmentRetirement { database, segment }.encode()?;
         loop {
             let (bytes, tag) = self.store.get_tagged(&key).await?.ok_or_else(malformed_retirement)?;
-            let mut record = SegmentRetirement::decode(&bytes)?;
+            let mut record = self.segment_retirement_state(database, segment, &bytes).await?;
             match record.state {
                 SegmentRetirementState::Pending => {}
                 SegmentRetirementState::Withdrawn => return Err(malformed_retirement()),
@@ -1090,11 +1163,24 @@ impl<'a> CollectionRecords<'a> {
     ) -> Result<Option<SegmentRetirementState>> {
         let key = CollectionKey::SegmentRetirement { database, segment }.encode()?;
         let Some((bytes, _)) = self.store.get_tagged(&key).await? else { return Ok(None) };
-        let record = SegmentRetirement::decode(&bytes)?;
+        let record = self.segment_retirement_state(database, segment, &bytes).await?;
         if record.extent != extent {
             return Err(malformed_retirement());
         }
         Ok(Some(record.state))
+    }
+
+    async fn segment_retirement_state(&self, database: Uuid, segment: Uuid, bytes: &[u8]) -> Result<SegmentRetirement> {
+        let mut record = SegmentRetirement::decode(bytes)?;
+        if record.state == SegmentRetirementState::Pending {
+            let key = CollectionKey::SegmentDropSenders { database, segment }.encode()?;
+            if let Some((bytes, _)) = self.store.get_tagged(&key).await?
+                && SegmentDropSenders::decode(&bytes)? == SegmentDropSenders::Refused
+            {
+                record.state = SegmentRetirementState::Withdrawn;
+            }
+        }
+        Ok(record)
     }
 
     /// Loads the retirement evidence independently of Logkeeper's predecessor descriptions.
@@ -1106,37 +1192,86 @@ impl<'a> CollectionRecords<'a> {
                 return Err(bad_key(&object.key, "unexpected key under segment retirement prefix"));
             };
             let bytes = self.store.read_object(&object.key, ObjectRead::Fresh).await?;
-            records.push((segment, SegmentRetirement::decode(&bytes)?));
+            records.push((segment, self.segment_retirement_state(database, segment, &bytes).await?));
         }
         Ok(records)
     }
 
-    /// Records a drop acknowledgement after both key homes and the recovery history copy settle.
-    pub async fn acknowledge_segment_drop(&self, log: &rtdb_log::DatabaseLog, segment: Uuid, extent: SegmentExtent) -> Result<()> {
+    /// Records settlement only after the exact key and its recovery slots acknowledge retirement.
+    async fn acknowledge_segment_drop(
+        &self, log: &DatabaseLog, extent: SegmentExtent, acknowledgement: RegionalSegmentDrop,
+    ) -> Result<()> {
+        let segment = acknowledgement.segment_for(log)?;
         if let Some(recovery) = log.recovery_shipper() {
-            recovery.retire(&log.db, logkeeper_contract::SegmentId(segment.as_u128()),
-                logkeeper_contract::Lsn(extent.base), logkeeper_contract::Lsn(extent.end)).await?;
+            recovery.retire(&log.db, segment, Lsn(extent.base), Lsn(extent.end)).await?;
         }
         let until = log.segment_key_lease_deadline().await?;
-        self.settle_segment_drop(log.database(), segment, until).await
+        self.settle_segment_drop(log.database(), Uuid::from_u128(segment.0), until).await
     }
 
-    /// Re-drives each pending drop, even when no keeper describes the segment.
-    ///
-    /// A pending record exists only once the drop was authorized: admitted by Logkeeper under a covering checkpoint, or
-    /// by a checked terminal End. A crash may have struck before or after the key deletion and before the keepers were
-    /// asked to drop the ciphertext bytes. So where `coverage` (the seated writer's newest checkpoint) covers the
-    /// extent and the current predecessor chain still describes the segment, the drop is sent again through Logkeeper's
-    /// `drop_segment`, which deletes `K_S` and asks every keeper to drop its bytes too. Any definite refusal there
-    /// (bytes already gone, a weaker coverage than the admission's) falls back to deleting `K_S` with the key home,
-    /// which the record authorizes; an unknown outcome is retried by the next resume.
-    /// Reports every settled identity to the seat even when another journal entry fails.
+    /// Sends a live drop after the writer's preflight and preparation.
+    pub async fn drop_prepared_segment(
+        &self, log: &DatabaseLog, segment: &SegmentRef, extent: SegmentExtent, coverage: &Checkpoint,
+    ) -> std::result::Result<DropDisposition, DropCoveredError> {
+        let id = Uuid::from_u128(segment.id.0);
+        let (retirement, started) = self.begin_segment_drop(log.database(), id, extent).await.map_err(DropCoveredError::Evidence)?;
+        if matches!(retirement.state, SegmentRetirementState::Settled(_)) {
+            return Ok(DropDisposition::Dropped);
+        }
+        let request = if started { SegmentDropRequest::Fresh } else { SegmentDropRequest::Admitted };
+        self.send_segment_drop(log, segment, extent, coverage, request).await
+    }
+
+    async fn send_segment_drop(
+        &self, log: &DatabaseLog, segment: &SegmentRef, extent: SegmentExtent, coverage: &Checkpoint, request: SegmentDropRequest,
+    ) -> std::result::Result<DropDisposition, DropCoveredError> {
+        let sender = self.register_segment_drop_sender(log.database(), Uuid::from_u128(segment.id.0), request)
+            .await.map_err(DropCoveredError::Evidence)?;
+        if matches!(sender, SegmentDropSend::Refused) {
+            return Ok(DropDisposition::StillNeeded);
+        }
+
+        let refusal = match log.drop_covered_segment(segment, coverage).await {
+            Ok(acknowledgement) => {
+                self.acknowledge_segment_drop(log, extent, acknowledgement).await.map_err(DropCoveredError::Evidence)?;
+                return Ok(DropDisposition::Dropped);
+            }
+            Err(WriteError::Definite(refusal)) => refusal,
+            Err(error) => return Err(DropCoveredError::Log(rtdb_log::segment_log::write_error(error))),
+        };
+        let outcome = self.reconcile_segment_drop(log, segment.id, extent).await.map_err(DropCoveredError::Evidence)?;
+        match refusal {
+            Refusal::Needed { .. } => {
+                if outcome == DropDisposition::Pending && let SegmentDropSend::First(attempt) = sender {
+                    self.withdraw_segment_drop(attempt).await.map_err(DropCoveredError::Evidence)?;
+                }
+                Ok(DropDisposition::StillNeeded)
+            }
+            Refusal::NotFound => Ok(outcome),
+            _ if outcome == DropDisposition::Dropped => Ok(outcome),
+            error => Err(DropCoveredError::Log(rtdb_log::segment_log::log_error(error))),
+        }
+    }
+
+    /// Follows existing tombstones and counts rows whose key retirement is still unproven.
+    pub async fn reconcile_segment_drops(&self, log: &DatabaseLog) -> Result<usize> {
+        self.finish_segment_drops(log, None, |_| {}).await
+    }
+
+    /// Retries covered drops through Logkeeper and reports settled identities to the seat.
     pub async fn resume_segment_drops(
-        &self, log: &rtdb_log::DatabaseLog, coverage: Option<&logkeeper_contract::Checkpoint>,
-        forget: impl FnOnce(&[logkeeper_contract::SegmentId]) + Send,
+        &self, log: &DatabaseLog, coverage: Option<DropCoverage<'_>>,
+        forget: impl FnOnce(&[SegmentId]) + Send,
     ) -> Result<()> {
+        self.finish_segment_drops(log, coverage, forget).await.map(drop)
+    }
+
+    async fn finish_segment_drops(
+        &self, log: &DatabaseLog, coverage: Option<DropCoverage<'_>>, forget: impl FnOnce(&[SegmentId]) + Send,
+    ) -> Result<usize> {
         let prefix = ObjectKey::new(segment_retirement_prefix(log.database()))?;
         let mut dropped = Vec::new();
+        let mut pending = 0;
         let mut failure = None;
         for object in self.store.list(Some(&prefix)).await? {
             let outcome = async {
@@ -1144,43 +1279,79 @@ impl<'a> CollectionRecords<'a> {
                     return Err(bad_key(&object.key, "unexpected key under segment retirement prefix"));
                 };
                 let bytes = self.store.read_object(&object.key, ObjectRead::Fresh).await?;
-                let retirement = SegmentRetirement::decode(&bytes)?;
-                match retirement.state {
-                    SegmentRetirementState::Withdrawn => return Ok(None),
-                    SegmentRetirementState::Settled(_) => {}
-                    SegmentRetirementState::Pending => self.resume_segment_drop(log, segment, retirement.extent, coverage).await?,
-                }
-                Ok(Some(logkeeper_contract::SegmentId(segment.as_u128())))
+                let retirement = self.segment_retirement_state(log.database(), segment, &bytes).await?;
+                let id = SegmentId(segment.as_u128());
+                let disposition = match retirement.state {
+                    SegmentRetirementState::Withdrawn => DropDisposition::StillNeeded,
+                    SegmentRetirementState::Settled(_) => DropDisposition::Dropped,
+                    SegmentRetirementState::Pending => self.resume_segment_drop(log, id, retirement.extent, coverage)
+                        .await.map_err(|error| match error {
+                            DropCoveredError::Evidence(error) => error,
+                            DropCoveredError::Log(error) => rtdb_log::segment_log::segment_log_error(error),
+                        })?,
+                };
+                Ok((id, disposition))
             }.await;
             match outcome {
-                Ok(Some(segment)) => dropped.push(segment),
-                Ok(None) => {}
+                Ok((segment, DropDisposition::Dropped)) => dropped.push(segment),
+                Ok((_, DropDisposition::Pending)) => pending += 1,
+                Ok((_, DropDisposition::StillNeeded)) => {}
                 Err(error) => { failure.get_or_insert(error); }
             }
         }
         forget(&dropped);
-        failure.map_or(Ok(()), Err)
+        failure.map_or(Ok(pending), Err)
     }
 
-    /// Completes one exact admission whose journal entry is pending.
+    /// Retries the full drop only with the re-opened exact extent and a checked covering checkpoint.
     pub async fn resume_segment_drop(
-        &self, log: &rtdb_log::DatabaseLog, segment: Uuid, extent: SegmentExtent,
-        coverage: Option<&logkeeper_contract::Checkpoint>,
-    ) -> Result<()> {
-        use logkeeper_contract::{Lsn, WriteError};
-
-        if let Some(coverage) = coverage.filter(|coverage| extent.end <= coverage.through.0)
-            && let Ok(Some(described)) = log.segment_holding(Lsn(extent.base)).await
-            && described.id.0 == segment.as_u128()
+        &self, log: &DatabaseLog, segment: SegmentId, extent: SegmentExtent, coverage: Option<DropCoverage<'_>>,
+    ) -> std::result::Result<DropDisposition, DropCoveredError> {
+        if let Some((coverage, roots)) = coverage
+            && extent.end <= coverage.through.0
+            && coverage.db.same_database(&log.db)
+            && coverage.verify(log.verifier.as_ref(), roots).is_ok()
+            && let Ok(Some(described)) = log.segment_at_base(segment, Lsn(extent.base)).await
+            && described.db().same_database(&log.db)
+            && SegmentExtent::fenced(&described.genesis, Lsn(extent.end)) == extent
         {
-            match log.maintenance.drop_segment(&described, coverage).await {
-                Ok(()) => return self.acknowledge_segment_drop(log, segment, extent).await,
-                Err(WriteError::Definite(_)) => {}
-                Err(error) => return Err(rtdb_log::write_error(error)),
+            return self.send_segment_drop(log, &described, extent, coverage, SegmentDropRequest::Retry).await;
+        }
+        self.reconcile_segment_drop(log, segment, extent).await.map_err(DropCoveredError::Evidence)
+    }
+
+    async fn reconcile_segment_drop(&self, log: &DatabaseLog, segment: SegmentId, extent: SegmentExtent) -> Result<DropDisposition> {
+        let Some(acknowledgement) = log.reconcile_segment_drop(segment).await else { return Ok(DropDisposition::Pending) };
+        self.acknowledge_segment_drop(log, extent, acknowledgement).await?;
+        Ok(DropDisposition::Dropped)
+    }
+
+    /// Retires only the exact local extents reached from a checked dropped ending.
+    pub async fn retire_terminal_segments(&self, log: &DatabaseLog, ending: &Tombstone) -> Result<bool> {
+        let DisposalEnd::Dropped { end } = ending.ending() else { return Ok(false) };
+        if ending.database != log.database() {
+            return Err(malformed_retirement());
+        }
+        let local = match log.terminal_segments(Lsn(end)).await.map_err(rtdb_log::log_error)? {
+            TerminalSegments::Unconfirmed => return Ok(false),
+            TerminalSegments::Empty => return Ok(true),
+            TerminalSegments::Local(local) => local,
+        };
+        let mut pending = Vec::new();
+        for candidate in local {
+            let extent = SegmentExtent::fenced(&candidate.segment().genesis, candidate.end());
+            let id = Uuid::from_u128(candidate.segment().id.0);
+            let record = self.record_segment_drop(log.database(), id, extent).await?;
+            if !matches!(record.state, SegmentRetirementState::Settled(_)) {
+                self.register_segment_drop_sender(log.database(), id, SegmentDropRequest::Terminal).await?;
+                pending.push((candidate, extent));
             }
         }
-        log.settle_admitted_segment_drop(segment).await?;
-        self.acknowledge_segment_drop(log, segment, extent).await
+        for (candidate, extent) in pending {
+            let acknowledgement = log.drop_terminal_segment(&candidate).await?;
+            self.acknowledge_segment_drop(log, extent, acknowledgement).await?;
+        }
+        Ok(false)
     }
 
     // --- FinalRetirement (create-only, one per database, Disposer::Retire only) ---
@@ -1445,6 +1616,7 @@ mod tests {
         let obj = ObjectKey::new("~objects/ab/0000000000000001").unwrap();
         let cases = [
             CollectionKey::RootRegister { database: db },
+            CollectionKey::SegmentDropSenders { database: db, segment: job },
             CollectionKey::Retirement { database: db, at: 42, root_prefix: [1, 2, 3, 4, 5, 6, 7, 8] },
             CollectionKey::RetirementSeals { database: db, at: 42, root_prefix: [1, 2, 3, 4, 5, 6, 7, 8] },
             CollectionKey::FinalRetirement { database: db },
@@ -1532,12 +1704,14 @@ mod tests {
 
         records.record_segment_drop(db, middle, SegmentExtent { base: 11, end: 11, begins_log: false }).await.unwrap();
         assert!(!records.prepare_disposal_completion(&tombstone, false).await.unwrap());
-        records.withdraw_segment_drop(db, middle).await.unwrap();
+        let SegmentDropSend::First(attempt) = records.register_segment_drop_sender(db, middle, SegmentDropRequest::Fresh).await.unwrap()
+        else { panic!("the fresh attempt holds the sole sender") };
+        records.withdraw_segment_drop(attempt).await.unwrap();
         assert!(records.settle_segment_drop(db, middle, first).await.is_err());
         assert!(!records.prepare_disposal_completion(&tombstone, false).await.unwrap());
         assert!(records.finish_disposal(db).await.unwrap().is_none());
-        let (_, restarted) = records.begin_segment_drop(db, middle, SegmentExtent { base: 11, end: 11, begins_log: false }).await.unwrap();
-        assert!(restarted);
+        assert!(matches!(records.register_segment_drop_sender(db, middle, SegmentDropRequest::Admitted).await.unwrap(),
+            SegmentDropSend::First(_)));
         assert!(!records.prepare_disposal_completion(&tombstone, false).await.unwrap());
         records.settle_segment_drop(db, middle, first).await.unwrap();
         assert!(records.prepare_disposal_completion(&tombstone, false).await.unwrap());
@@ -1550,6 +1724,24 @@ mod tests {
         assert_eq!(reopened.finish_disposal(db).await.unwrap(), Some(expected));
         assert_eq!(reopened.disposal_settled(db).await.unwrap(), Some(expected));
         assert_eq!(records.finish_disposal(db).await.unwrap(), Some(expected));
+    }
+
+    #[tokio::test]
+    async fn a_retry_sender_prevents_the_first_sender_from_withdrawing_the_extent() {
+        let store = crate::memory::units();
+        let records = CollectionRecords::new(&store);
+        let db = Uuid::from_u128(1);
+        let segment = Uuid::from_u128(2);
+        let extent = SegmentExtent { base: 1, end: 1, begins_log: true };
+        records.record_segment_drop(db, segment, extent).await.unwrap();
+        let SegmentDropSend::First(attempt) = records.register_segment_drop_sender(db, segment, SegmentDropRequest::Fresh).await.unwrap()
+        else { panic!("the fresh attempt holds the sole sender") };
+
+        let reopened = CollectionRecords::new(&store);
+        assert!(matches!(reopened.register_segment_drop_sender(db, segment, SegmentDropRequest::Retry).await.unwrap(),
+            SegmentDropSend::Shared));
+        records.withdraw_segment_drop(attempt).await.unwrap();
+        assert_eq!(reopened.segment_drop(db, segment, extent).await.unwrap(), Some(SegmentRetirementState::Pending));
     }
 
     #[tokio::test]

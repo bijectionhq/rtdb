@@ -5792,3 +5792,17 @@ Written and unrun under resume item 31. No Cargo commands were invoked.
 - Run `cargo test --locked -p rtdb-shard --test record_facts`, `cargo test --locked -p rtdb-shard --lib scoped_erasure`, `cargo test --locked -p rtdb-writer --test row_deadline_port`, and `cargo test --locked -p rtdb-host --features shard --test placed_typed commit_relative_deadlines_share_the_cross_owner_grant`.
 - Check a placed database with the interpreter removed, and both the coordinator and the participant's durable slots after installing it.
 - Run the Cargo-backed vocabulary check and the full shell mutation suite during the verification pass.
+## live-d14 — segment drop admission and tombstone reconciliation
+
+Rust regressions are written and remain unrun under resume item 31.
+
+- `cargo test --locked -p rtdb-writer --lib collector_resume_cannot_delete_a_key_while_writer_drop_is_refused_as_needed`
+- `cargo test --locked -p rtdb-writer --lib a_covered_resume_refused_as_not_found_keeps_a_live_segment_pending`
+- `cargo test --locked -p rtdb-writer --lib collection_resumes_a_segment_drop_after_keeper_bytes_are_already_gone`
+- `cargo test --locked -p rtdb-writer --lib a_drop_refused_as_still_needed_withdraws_its_own_pending_record_and_keeps_the_key`
+- `cargo test --locked -p rtdb-writer --lib a_resumed_segment_drop_asks_the_keepers_to_drop_the_bytes_under_its_coverage`
+- `cargo test --locked -p rtdb-host --lib segment_key_reconciliation`
+- `cargo test --locked -p rtdb-unit-store --lib a_retry_sender_prevents_the_first_sender_from_withdrawing_the_extent`
+- `cargo test --locked -p rtdb-unit-store --lib disposal_receipt_requires_a_settled_tile_and_survives_tombstone_removal`
+- `cargo test --locked -p rtdb-erasure --lib history_collection_stops_at_unproved_gaps_and_overlapping_keys`
+- `cargo test --locked -p rtdb-shard --lib a_retired_shard_database_resumes_its_disposal_after_a_crash_and_publishes_its_receipt`

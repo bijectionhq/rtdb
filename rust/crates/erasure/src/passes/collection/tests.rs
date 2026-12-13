@@ -22,7 +22,7 @@ const CHILD: Uuid = Uuid::from_u128(0x223456789abcdef0123456789abcdef0);
 async fn history_collection_stops_at_unproved_gaps_and_overlapping_keys() {
     use logkeeper_contract::Lsn;
     use rtdb_log::WitnessedDeadline;
-    use rtdb_unit_store::reclaim_ledger::{SegmentExtent, segment_collection_frontier};
+    use rtdb_unit_store::reclaim_ledger::{CollectionKey, SegmentExtent, SegmentRetirementState, segment_collection_frontier};
 
     let (cell, store) = fixture();
     let records = CollectionRecords::new(store.as_ref());
@@ -43,9 +43,14 @@ async fn history_collection_stops_at_unproved_gaps_and_overlapping_keys() {
     records.settle_segment_drop(DATABASE, birth, expired).await.unwrap();
     assert_eq!(segment_collection_frontier(Lsn(0), now, extents().await), Lsn(11));
 
-    records.record_segment_drop(DATABASE, crossing, SegmentExtent { base: 9, end: 15, begins_log: false }).await.unwrap();
+    let extent = SegmentExtent { base: 9, end: 15, begins_log: false };
+    let mut withdrawn = records.record_segment_drop(DATABASE, crossing, extent).await.unwrap();
     assert_eq!(segment_collection_frontier(Lsn(0), now, extents().await), Lsn(9));
-    records.withdraw_segment_drop(DATABASE, crossing).await.unwrap();
+    withdrawn.state = SegmentRetirementState::Withdrawn;
+    let key = CollectionKey::SegmentRetirement { database: DATABASE, segment: crossing }.encode().unwrap();
+    let (_, tag) = store.get_tagged(&key).await.unwrap().unwrap();
+    let bytes = Bytes::from(serde_json::to_vec(&withdrawn).unwrap());
+    assert!(matches!(store.replace(&key, &tag, bytes).await.unwrap(), rtdb_blob::ReplaceOutcome::Replaced(_)));
     assert_eq!(segment_collection_frontier(Lsn(0), now, extents().await), Lsn(9));
     records.record_segment_drop(DATABASE, crossing, SegmentExtent { base: 9, end: 15, begins_log: false }).await.unwrap();
     records.settle_segment_drop(DATABASE, crossing, expired).await.unwrap();

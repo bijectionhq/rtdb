@@ -25,18 +25,24 @@ A collection due that finds outstanding retirement records stays armed for anoth
 An explicit raise keeps its collection due through a park and through suspension.
 When the due still owes a pruning publication or a covered log drop, it takes an erasure-purpose writer hold and dispatches the complete-table rewrites.
 The timer returns an idle writer it woke to its parked state and continues waiting for storage and lease settlement.
-The collection catalog records each admitted log drop by database, segment identity and fenced extent.
-An intent survives restart, and its settlement includes a witnessed deadline for segment key leases.
+The collection catalog records each attempted log drop by database, segment identity and fenced extent.
+Pending survives restart as exact retry bookkeeping, and settlement includes a witnessed deadline for segment key leases.
 Logkeeper accepts only `K_S` envelope v3, which authenticates the wrapping pool together with the database, segment and expected head version.
 Listing keys is database-wide within the storage domain, and reading a listed key requires its recorded pool's KEK.
 Coverage follows a recorded move to a checkpoint of the same database and domain, and an unreadable successor prevents collection.
 Orphan collection retains the parked predecessor's key, and a Hot split retains the parent while any successor still needs it.
-At Logkeeper pin `a19d52b3`, drop admission requires a fenced segment and a verified checkpoint covering its end.
-The key home retries an existing tombstone into the recovery region, while a full Logkeeper drop can lose the description it needs to recheck admission.
-On replay RTDB uses the recorded admission and requires key deletion to acknowledge both regions, through a successful full Logkeeper drop or a direct retry at the key home.
+At Logkeeper pin `e30d697f48`, the same drop call admits the fenced segment under verified coverage and sends its live key deletion.
+A covered retry verifies coverage and reopens the exact segment before asking Logkeeper to drop it again.
+Without that coverage or after a definite refusal, RTDB can only reconcile an existing key tombstone.
+The host reads the exact `db/<db>/seg/<segment>` object from its domain key home and follows an observed tombstone with `Change::Keep`.
+The locator is stable across a pool move and independent of the wrapping key's availability.
+Both regions must acknowledge the key tombstone before the pass retires recovery slots or records settlement.
 Keeper byte removal is best effort.
-When the drop's second admission refuses a new intent as still needed, RTDB retains the fenced extent as withdrawn.
-Replay skips it, and only a new admission can reopen it as pending.
+When the drop's second admission refuses the sole new sender as still needed, RTDB retains the fenced extent as withdrawn.
+A sender register orders that withdrawal against competing retries, which must register before sending and leave the extent pending after a refusal.
+A fresh admission can reopen a withdrawn extent as pending.
+The checked dropped ending can initiate a terminal delete only for an exact local extent opened by its predecessor walk.
+Only settled segment identities enter the writer's forget callback.
 Collection advances through contiguous settled segment extents and stops at the first gap, pending or withdrawn extent, or outstanding lease.
 An overlapping settled extent cannot establish collection of a withdrawn extent's copy.
 An admitted genesis identifies the first local log position even when a fork's parent publication and the child's birth cut differ.

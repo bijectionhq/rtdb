@@ -162,9 +162,11 @@ pub enum DropCoveredError {
     Evidence(Anomaly),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DropDisposition {
     Dropped,
     StillNeeded,
+    Pending,
 }
 
 impl fmt::Display for SegmentLogError {
@@ -637,7 +639,7 @@ impl SegmentLog {
             }
             match drop_segment(segment.clone(), end).await {
                 Ok(DropDisposition::Dropped) => dropped.push(segment.id),
-                Ok(DropDisposition::StillNeeded) => {}
+                Ok(DropDisposition::StillNeeded | DropDisposition::Pending) => {}
                 Err(error) => { failure.get_or_insert(error); }
             }
         }

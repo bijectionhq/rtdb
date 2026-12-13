@@ -579,11 +579,12 @@ impl Forks<'_> {
                 DropCoveredError::Evidence(error) => error,
                 DropCoveredError::Log(error) => segment_log_error(error),
             })?;
-            // Still needed: the drop left no pending record, and the restore refuses as the drop did before the journal.
-            if matches!(disposition, DropDisposition::StillNeeded) {
-                return Err(segment_log_error(rtdb_log::segment_log::log_error(logkeeper_contract::Refusal::Needed {
+            match disposition {
+                DropDisposition::Dropped => {}
+                DropDisposition::StillNeeded => return Err(log_anomaly(logkeeper_contract::Refusal::Needed {
                     through: checkpoint.through,
-                })));
+                })),
+                DropDisposition::Pending => return Err(log_anomaly(logkeeper_contract::Refusal::Unreachable)),
             }
         }
         Ok(())
