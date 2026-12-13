@@ -5551,6 +5551,8 @@ Each row names a commit whose `Verify:` trailer cites removed crates or tests; t
 
 The Control receipt identifies an immutable cell register row.
 The joint P9/P11 activation owes per-database ordered ingestion and database admission-cut receipts.
+A single Control action deadline now covers both snapshot scans and every row read.
+The revocation test module includes deterministic provider delays across both scans and row verification, and a create racing the second scan.
 
 - `cargo test --locked -p rtdb-cell --lib terminal_principal_revocations`
 - `cargo test --locked -p rtdb-cell --lib only_a_control_certificate_of_this_cell_reaches_operator_flight`

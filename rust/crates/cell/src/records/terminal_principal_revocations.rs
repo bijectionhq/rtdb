@@ -47,17 +47,20 @@ impl ControlRecords {
     /// Two complete strong scans of the create-only prefix agree at the boundary between the scans.
     /// The immutable rows may be read after that boundary.
     pub async fn terminal_principal_revocations(&self, cell: &Cell) -> Result<Vec<TerminalPrincipalRevocation>> {
-        let register = self.revocations();
-        let prefix = register.prefix(cell.as_str(), &[])?;
-        let keys = scan(&register, &prefix).await?;
-        if keys != scan(&register, &prefix).await? {
-            return Err(unavailable("Terminal revocations changed during the scan"));
-        }
-        let mut rows = Vec::with_capacity(keys.len());
-        for key in keys {
-            rows.push(read_revocation(&register, cell, &key).await?);
-        }
-        Ok(rows)
+        tokio::time::timeout(crate::control::ACT_TIMEOUT, async {
+            let register = self.revocations();
+            let prefix = register.prefix(cell.as_str(), &[])?;
+            let keys = scan(&register, &prefix).await?;
+            if keys != scan(&register, &prefix).await? {
+                return Err(unavailable("Terminal revocations changed during the scan"));
+            }
+            let mut rows = Vec::with_capacity(keys.len());
+            for key in keys {
+                tokio::task::consume_budget().await;
+                rows.push(read_revocation(&register, cell, &key).await?);
+            }
+            Ok(rows)
+        }).await.map_err(|_| unavailable("The terminal revocation snapshot exceeded its deadline"))?
     }
 }
 
@@ -68,6 +71,7 @@ async fn scan(
     let mut seen_tokens = BTreeSet::new();
     let mut cursor = None;
     loop {
+        tokio::task::consume_budget().await;
         let page = register.list_children(prefix, ChildRequest { limit: PAGE_LIMIT, cursor }).await
             .map_err(|error| unavailable(format!("Cannot list terminal revocations: {error}")))?;
         if page.unreadable != 0 || page.missing_names || !page.child_prefixes.is_empty() {
@@ -113,7 +117,68 @@ fn unavailable(message: impl Into<String>) -> Anomaly {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
+    use rtdb_blob::{StorageRoot, faulty::Faulty, memory::MemoryBlobStore};
+    use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
+    use rtdb_store::register::RegisterStore;
+
     use super::*;
+
+    fn delayed_snapshot(faults: &[(&str, Occurrence)]) -> (ControlRecords, DeterministicEffects) {
+        let plan = faults.iter().fold(FaultPlan::empty(), |plan, &(operation, occurrence)| {
+            plan.with_call_rule(CallRule {
+                process: None,
+                domain: "blob".into(),
+                operation: Some(operation.into()),
+                detail: None,
+                occurrence,
+                fault: CallFault::Delay(crate::control::ACT_TIMEOUT * 2 / 3),
+            })
+        });
+        let effects = DeterministicEffects::new(Seed(1), plan).unwrap();
+        let (opened, _) = MemoryBlobStore::new("terminal-trust")
+            .open_decorated(&StorageRoot::root(), |inner| {
+                Arc::new(Faulty::new(inner, effects.consultation(), ProcessIdentity::new("control")))
+            }).unwrap();
+        (ControlRecords::on(RegisterStore::new(opened.registers)), effects)
+    }
+
+    #[test]
+    fn one_deadline_covers_both_complete_scans_even_for_an_empty_prefix() {
+        let (control, effects) = delayed_snapshot(&[("list_page", Occurrence::Every)]);
+        effects.block_on(async {
+            let error = control.terminal_principal_revocations(&Cell::new("cell-one")).await.unwrap_err();
+            assert_eq!(error.code, rtdb_store::errors::STORE);
+        });
+    }
+
+    #[test]
+    fn row_verification_cannot_use_a_fresh_deadline_after_the_two_scans() {
+        let (control, effects) = delayed_snapshot(&[("list_page", Occurrence::At(0)), ("get_tagged", Occurrence::At(0))]);
+        effects.block_on(async {
+            let cell = Cell::new("cell-one");
+            let row = control.revoke_principal(&cell, [1; 32]).await.unwrap();
+            let error = control.terminal_principal_revocations(&cell).await.unwrap_err();
+            assert_eq!(error.code, rtdb_store::errors::STORE);
+            assert_eq!(control.terminal_principal_revocations(&cell).await.unwrap(), [row]);
+        });
+    }
+
+    #[test]
+    fn a_create_between_scans_makes_the_snapshot_unavailable_until_it_is_observed() {
+        let (control, effects) = delayed_snapshot(&[("list_page", Occurrence::At(1))]);
+        effects.block_on(async {
+            let cell = Cell::new("cell-one");
+            let create = async {
+                tokio::time::sleep(crate::control::ACT_TIMEOUT / 3).await;
+                control.revoke_principal(&cell, [1; 32]).await.unwrap()
+            };
+            let (observed, row) = tokio::join!(control.terminal_principal_revocations(&cell), create);
+            assert_eq!(observed.unwrap_err().code, rtdb_store::errors::STORE);
+            assert_eq!(control.terminal_principal_revocations(&cell).await.unwrap(), [row]);
+        });
+    }
 
     #[tokio::test]
     async fn concurrent_revocation_retries_return_one_identity_and_the_snapshot_is_cell_scoped() {

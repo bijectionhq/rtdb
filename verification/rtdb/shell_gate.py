@@ -2625,6 +2625,21 @@ class ShellTests(unittest.TestCase):
                 ("if false {",),
             ),
             (
+                "one deadline covers both scans and every verification read",
+                "tokio::time::timeout(crate::control::ACT_TIMEOUT, async {",
+                ("(async {",),
+            ),
+            (
+                "one deadline covers both scans and every verification read",
+                "            for key in keys {\n                tokio::task::consume_budget().await;",
+                ("            for key in keys {",),
+            ),
+            (
+                "one deadline covers both scans and every verification read",
+                "    loop {\n        tokio::task::consume_budget().await;\n        let page",
+                ("    loop {\n        let page",),
+            ),
+            (
                 "incomplete listings and unknown or repeated continuations cannot certify absence",
                 "if page.unreadable != 0 || page.missing_names || !page.child_prefixes.is_empty() {",
                 ("if page.unreadable != 0 || !page.child_prefixes.is_empty() {",),
