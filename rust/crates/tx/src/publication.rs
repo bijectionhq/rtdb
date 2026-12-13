@@ -8,8 +8,13 @@ use rtdb_value::{cell::{Cell, CellRange}, coord::LogId, hash::Digest, id::{KEY_P
 use rtdb_value::timestamp::Timestamp;
 use sha2::{Digest as _, Sha256};
 
-mod edit;
-pub use edit::{Change, Edit, PublicationId};
+/// Scope of a publication and its receipt key.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct PublicationId {
+    pub database: LogId,
+    pub principal: Digest,
+    pub key: Vec<u8>,
+}
 
 /// A durable contribution has the same address when the owner of its cells moves.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]

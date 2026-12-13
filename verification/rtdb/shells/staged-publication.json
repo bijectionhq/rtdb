@@ -24,15 +24,14 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/publication.rs"
+        "rust/crates/writer/src/publication/directory.rs"
       ],
       "require": {
-        "a stage folds only on its publication and predecessor manifest": "if publication != self\\.id \\|\\| predecessor != self\\.manifest\\(\\) \\{ return Err\\(PublicationError::ManifestMoved\\); \\}",
-        "the staged byte charge replaces the replaced part's charge": "self\\.charged_bytes = \\(self\\.charged_bytes - prior\\)\\.checked_add\\(part\\.bytes\\)\\.ok_or\\(PublicationError::StagingExhausted\\)\\?;",
-        "publish binds the exact manifest before assembling the joint decision": "if self\\.manifest\\(\\) != manifest \\{ return Err\\(PublicationError::ManifestMoved\\); \\}\\s*let parts = self\\.parts\\.values\\(\\)\\.map\\(\\|part\\| &part\\.body\\)\\.chain\\(tail\\);\\s*let submit = publication::join\\(self\\.id\\.database, self\\.id\\.key\\.clone\\(\\), within, parts\\)",
-        "open publications share the staging stock": "let available = limit\\.saturating_sub\\(self\\.charged_bytes\\);",
-        "a recovered stage checks the predecessor before proposing its replacement": "if held\\.manifest\\(\\) != predecessor_manifest \\{ return Err\\(PublicationError::ManifestMoved\\); \\}\\s*let StageDecision::Write\\(replacement\\) = held\\.recover_stage",
-        "acknowledged abandonment compares the exact manifest and releases all of its charge": "let released = self\\.require_manifest\\(&publication, predecessor_manifest\\)\\?\\.charged_bytes\\(\\);\\s*self\\.open\\.remove\\(&publication\\);\\s*self\\.charged_bytes -= released;"
+        "stage and publish address the exact publication and keyed cell part": "(?s)fn entry_range\\(id: &PublicationId\\).*?let key = publication::receipt_key\\(&id\\.principal, &id\\.key\\);.*?fn entry_key\\(id: &PublicationId, address: &PartKey\\).*?let mut key = entry_range\\(id\\)\\.start;\\s*key\\.extend_from_slice\\(&address\\.cell\\.encode\\(\\)\\);\\s*key\\.extend_from_slice\\(&address\\.name\\);",
+        "the staged byte charge replaces the replaced part's charge": "(?s)let old_charge = match previous \\{.*?Some\\(part\\) => part_charge\\(&address, part\\.body_bytes, part\\.units\\.len\\(\\), part\\.extension_bytes\\(\\)\\).*?let remaining = root\\.charged_bytes\\(\\)\\.checked_sub\\(old_charge\\).*?let next_charge = part_charge\\(&address, body_bytes, units\\.len\\(\\), extensions\\)\\s*\\.and_then\\(\\|bytes\\| remaining\\.checked_add\\(bytes\\)\\)",
+        "publish binds the exact manifest before assembling the joint decision": "(?s)pub async fn prepare_publish\\((?:(?!async fn require_manifest).)*?let entries = self\\.require_manifest\\(root, id, expected\\)\\.await\\?;.*?for part in entries\\.values\\(\\) \\{\\s*parts\\.push\\(self\\.read_body\\(part\\)\\.await\\?\\);\\s*\\}.*?publication::join\\(id\\.database, id\\.key\\.clone\\(\\), within, parts\\.iter\\(\\)\\.chain\\(tail\\)\\)",
+        "open publications share the staging stock": "if next_charge\\.saturating_sub\\(root\\.charged_bytes\\(\\)\\) > limit\\.saturating_sub\\(root\\.charged_bytes\\(\\)\\) \\{\\s*return Err\\(exhausted\\(\\)\\);",
+        "acknowledged abandonment compares the exact manifest and releases all of its charge": "(?s)async fn abandon\\(.*?let parts = self\\.require_manifest\\(root, id, expected\\)\\.await\\?;\\s*let \\(released, mut edit\\) = self\\.remove\\(root, id, &parts\\)\\.await\\?;.*?for \\(key, address, part\\) in parts \\{\\s*let charge = part_charge\\(address, part\\.body_bytes, part\\.units\\.len\\(\\), part\\.extension_bytes\\(\\)\\).*?remaining = remaining\\.checked_sub\\(charge\\).*?let released = root\\.charged_bytes\\(\\) - remaining;"
       }
     },
     {
@@ -40,16 +39,9 @@
         "rust/crates/tx/src/publication.rs"
       ],
       "require": {
+        "the rooted part decoder requires canonical body bytes": "if part\\.encode\\(\\) != bytes \\{ return Err\\(PartError::InvalidEncoding\\); \\}",
         "a publication manifest binds the cell range independently of the part name": "digest\\.update\\(key\\.cell\\.encode\\(\\)\\);\\s*digest\\.update\\(\\(key\\.name\\.len\\(\\) as u64\\)\\.to_be_bytes\\(\\)\\);",
         "each staged row address must lie within the claimed cell range": "if !scope\\.contains\\(cell\\) \\{\\s*return Err\\(PartError::CellMismatch\\);\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/publication/edit.rs"
-      ],
-      "require": {
-        "the durable edit requires a canonical representation": "if edit\\.encode\\(\\) != bytes \\{ return Err\\(invalid\\); \\}"
       }
     },
     {

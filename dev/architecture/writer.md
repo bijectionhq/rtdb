@@ -156,16 +156,13 @@ Anchored receipt status reads the seated writer's fresh cut, and a forwarded era
 
 Hosted Stage, Publish and Abandon carry one decoded target through routing, writer binding and the reply.
 Stage lowers the part under the same transaction envelope as Submit.
-`rtdb_writer::publication::PublicationJournal` owns the passive fold of acknowledged edits and their staging-stock balance.
-`rtdb_writer::publication::StagedPublication` holds the keyed parts of one still-open publication.
-A stage proposes a compare-and-replace of one placement-cell span and part name, bound to the predecessor manifest.
-The fold takes a proposal only after its durable acknowledgement, and a duplicate part returns the existing digest.
-It charges the canonical cell address, name and body bytes of each live part, admitting only the increase against available staging stock.
-The canonical `rtdb.tx.PublicationEdit` binds both Stage and Abandon to the database, principal, publication key and current manifest.
-An acknowledged Abandon drops that manifest and releases the sum of its live part charges.
-Replay reconstructs the balance from acknowledged records independently of the current stock limit.
-The writer can install an immutable staging directory with an ordered `StagingRootEdit`.
-The edit compares the predecessor root and balance and installs the new root and balance together.
+`rtdb_writer::publication::Directory` prepares an immutable staging root with keyed part references, unit custody and a stock balance.
+A Stage compares the expected digest at the named placement cell range and part name under its authenticated publication key.
+The directory charges the canonical part address, body and retained metadata, admitting only the increase against available staging stock.
+The writer checks the publication key at the install predecessor and orders an exact `StagingRootEdit` that installs the new root and balance together.
+A same-body Stage returns the held digest and manifest once the writer has checked that the key is still open.
+Abandon compares the exact manifest and installs its released byte count and stock decrease in the same root edit.
+Replay applies the root edit against its exact predecessor independently of the current stock limit.
 It leaves the row cut at the preceding transaction.
 The catalog checkpoint retains the directory reference and the balance across log trim.
 A fork starts without the parent's pending publications, and restore drops the pending directory of the restored database.

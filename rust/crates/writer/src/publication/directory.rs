@@ -648,6 +648,79 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn staged_replacement_and_abandon_replay_at_their_exact_roots() {
+        use rtdb_typed::submit::Mutation;
+        use rtdb_value::schema::Framed;
+
+        let pages = PackedPageStore::default();
+        let memory = MemoryBudget::new(1 << 20);
+        let directory = Directory::new(&pages, &memory);
+        let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: vec![3; 16] };
+        let key = PartKey { cell: PartCell::HOME, name: vec![5] };
+        let body = |tag| Part::new(Vec::new(), vec![Mutation::SetGlobal { key: vec![tag], value_digest: [tag; 32] }], None).unwrap();
+        let limit = body(5).encode().len() as u64 + key.charged_bytes();
+        let (first, edit) = directory.stage(&StagingRoot::EMPTY, &id, key.clone(), None, body(5), limit, None).await.unwrap();
+        let edit = Framed::encode(&edit.unwrap()).unwrap().into_untyped().decode::<StagingRootEdit>().unwrap();
+        let held = edit.apply(&StagingRoot::EMPTY).unwrap();
+        assert_eq!(held.charged_bytes(), limit);
+        assert_eq!(directory.stage(&held, &id, key.clone(), None, body(5), 0, None).await.unwrap(), (first, None));
+        let stale = directory.stage(&held, &id, key.clone(), None, body(6), limit, None).await.unwrap_err();
+        assert_eq!(stale.code, crate::errors::STAGING_ROOT_MOVED);
+        let other = PublicationId { key: vec![4; 16], ..id.clone() };
+        let full = directory.stage(&held, &other, key.clone(), None, body(6), limit, None).await.unwrap_err();
+        assert_eq!(full.code, crate::errors::STAGING_EXHAUSTED);
+
+        let (second, edit) = directory.stage(&held, &id, key, Some(first.part), body(6), limit, None).await.unwrap();
+        let edit = Framed::encode(&edit.unwrap()).unwrap().into_untyped().decode::<StagingRootEdit>().unwrap();
+        assert!(edit.clone().apply(&StagingRoot::EMPTY).is_err());
+        let replaced = edit.apply(&held).unwrap();
+        assert_eq!(replaced.charged_bytes(), limit);
+        assert_ne!(second.manifest, first.manifest);
+        let stale = directory.abandon(&replaced, &id, first.manifest, Timestamp(1), Timestamp(5)).await.unwrap_err();
+        assert_eq!(stale.code, crate::errors::STAGING_ROOT_MOVED);
+
+        let (released, edit) = directory.abandon(&replaced, &id, second.manifest, Timestamp(1), Timestamp(5)).await.unwrap();
+        assert_eq!(released, limit);
+        let edit = Framed::encode(&edit.unwrap()).unwrap().into_untyped().decode::<StagingRootEdit>().unwrap();
+        let abandoned = edit.clone().apply(&replaced).unwrap();
+        assert!(edit.apply(&abandoned).is_err());
+        assert_eq!(abandoned.charged_bytes(), 0);
+        assert_eq!(directory.abandon(&abandoned, &id, second.manifest, Timestamp(1), Timestamp(5)).await.unwrap(), (limit, None));
+    }
+
+    #[tokio::test]
+    async fn rooted_publication_assembles_parts_in_manifest_order_before_the_tail() {
+        use rtdb_typed::submit::{Guard, Mutation};
+
+        let pages = PackedPageStore::default();
+        let memory = MemoryBudget::new(1 << 20);
+        let directory = Directory::new(&pages, &memory);
+        let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: vec![3; 16] };
+        let observe = |tag| Mutation::Observe(Guard::Witnessed { sealed: vec![tag; 32] });
+        let mut root = StagingRoot::EMPTY;
+        let mut last_manifest = [0; 32];
+        for (cell, name, tag) in [(PartCell::at(Cell::At(1)), 1, 3), (PartCell::HOME, 2, 2), (PartCell::HOME, 1, 1)] {
+            let key = PartKey { cell, name: vec![name] };
+            let body = Part::new(Vec::new(), vec![observe(tag)], None).unwrap();
+            let (staged, edit) = directory.stage(&root, &id, key, None, body, 8192, None).await.unwrap();
+            root = edit.unwrap().apply(&root).unwrap();
+            last_manifest = staged.manifest;
+        }
+        let store = rtdb_unit_store::memory::writer();
+        let head = rtdb_tx::transact::HeadState::empty(
+            rtdb_value::coord::SpaceId([3; 32]), rtdb_fold_persisted::history::DbHead::genesis([1; 16]), &store,
+            rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)), rtdb_format::trie::TrieConfig::default(),
+            rtdb_keys::memory::lineage_keys(),
+        );
+        let tail = Part::new(Vec::new(), vec![observe(4)], None).unwrap();
+        let write = directory.prepare_publish(&root, &id, last_manifest, Some(&tail), None,
+            DecisionVisibility::unrestricted(), head.snapshot()).await.unwrap();
+        let (principal, submit) = write.adapter_submit().unwrap();
+        assert_eq!(*principal, id.principal);
+        assert_eq!(submit.ops, [observe(1), observe(2), observe(3), observe(4)]);
+    }
+
+    #[tokio::test]
     async fn publication_directory_recovers_the_manifest_and_releases_only_its_parts() {
         let pages = PackedPageStore::default();
         let memory = MemoryBudget::new(1 << 20);

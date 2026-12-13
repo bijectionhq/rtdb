@@ -57,19 +57,24 @@
 entity PublicationStage {
     durable: Boolean
     expected_manifest_held: Boolean
+    expected_part_held: Boolean
+    exact_predecessor_held: Boolean
+    key_open: Boolean
     named_cell_covers_rows: Boolean
     staged_bytes: Integer
     replacement_bytes: Integer
     prior_part_bytes: Integer
 }
 
-rule FoldAcknowledgedPublicationPart {
+rule FoldOrderedPublicationRoot {
     -- Stage records have no row effects.
     -- Hosted Stage, Publish and Abandon carry the same admitted publication target from routing into the writer binding.
     -- Hosted Stage admits part framing under the transaction envelope before ordering.
-    -- A replacement binds the publication, predecessor manifest, placement cell or cell range, and part name.
+    -- A replacement compares its expected part digest at the keyed cell or cell range and name.
+    -- The ordered StagingRootEdit folds directory, custody and stock at its exact staging-root predecessor.
     when: PublicationPartAcknowledged(stage)
-    requires: stage.durable and stage.expected_manifest_held and stage.named_cell_covers_rows
+    requires: stage.durable and stage.expected_part_held and stage.exact_predecessor_held and stage.named_cell_covers_rows
+    requires: stage.key_open
     ensures:
         stage.staged_bytes = stage.staged_bytes - stage.prior_part_bytes + stage.replacement_bytes
 }

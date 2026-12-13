@@ -9,6 +9,10 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Standing items
 
+- pc-d11 rooted Stage journal retirement.
+  Run `cargo test --locked -p rtdb-writer --lib staged_replacement_and_abandon_replay_at_their_exact_roots` and `cargo test --locked -p rtdb-writer --lib rooted_publication_assembles_parts_in_manifest_order_before_the_tail`.
+  Run the `test_staged_publication_folds_a_bound_manifest_and_judges_all_parts` mutants in `python3 -B verification/rtdb/shell_gate.py --selftest`.
+
 - pc-d11 F2–F3 terminal Publish refusal and Stage closure.
   Run `cargo test --locked -p rtdb-writer --lib recorded_publish_window_refusal_closes_stage_even_when_the_prepared_root_is_current` and `cargo test --locked -p rtdb-writer --lib a_recorded_fence_publish_keeps_its_original_refusal_after_abandon`.
   Run the `test_every_recorded_publication_outcome_closes_the_key` and `test_bound_denials_bind_ordered_attribution_and_replay` mutants in `python3 -B verification/rtdb/shell_gate.py --selftest`.
