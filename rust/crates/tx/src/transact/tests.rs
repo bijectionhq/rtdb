@@ -1778,7 +1778,7 @@ async fn an_ordered_fence_end_refunds_and_replays_its_exact_predecessor() -> Res
     let issuer = FenceIssuer { store_epoch: 0, generation: NonZeroU64::MIN, lineage };
     let mut floors = FenceRegister::default();
     floors.mark_enrolled(namespace, database, issuer).unwrap();
-    floors.raise(fence, FenceValue::At(claim.value), Version(1));
+    floors.raise(fence, FenceValue::At(claim.value), rtdb_value::coord::Version(1));
     floors.clear_claim_enrollments();
     let meta = DbHead::genesis(database.0).with_fence_floors(floors);
     let incarnation = meta.fence_incarnation();
