@@ -85,7 +85,7 @@ impl Reclamation<'_> {
             return Ok(true);
         }
         let archive = rtdb_unit_store::seal_archive::Archive::new(store, self.storage.domain_name(), db);
-        let Some(archive_bound) = archive_floor_bound(&archive, Some(head)).await? else { return Ok(true); };
+        let Some(archive_bound) = archive_floor_bound(&archive, Some(head), self.storage.frame_facts()).await? else { return Ok(true); };
         if retirements_pending != 0
             || meta.fork_edge().is_some()
             || self.storage.fork_staging(rtdb_store::register::Db(db))?.has_writers().await?
