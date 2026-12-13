@@ -624,8 +624,9 @@ Their runtime and proof verification is recorded in `VERIFY-DEBT.md`.
 - `sql-pinned-capture` binds the checked pool opener in `cell/src/followers.rs`.
   It and `database-runtime` reject removal of the shared handle's runtime check before delivery in `cell/src/pool_reads.rs`.
 - `s3e-typed-refusals` binds retired scope and erase key refusal during queue selection in `cell/src/due_queue.rs`.
-  Rebuild and paged repair skip the typed retired outcome, advance over durable keys, and admit surviving work.
-  The controls restore the abort independently in rebuild and repair, drop repair paging, change the reported refusal code, or stop summary refresh at a retired key.
+  Rebuild conditionally deletes the observed version of each retired time-index entry and advances over durable keys to admit surviving work.
+  Paged repair advances over any remaining retired keys without deleting them.
+  The controls remove the tagged deletion, restore the abort independently in rebuild and repair, drop repair paging, change the reported refusal code, or stop summary refresh at a retired key.
   The cursor carries the range revision so an empty repair page can advance until the range announces earlier work.
   The controls restore the retired-only page rewind by removing the revision comparison.
   `scope-mail-deleted` retains D4's malformed-key refusal and rejects treating corruption as retired work.

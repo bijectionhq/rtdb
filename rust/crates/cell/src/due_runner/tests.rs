@@ -255,6 +255,7 @@ async fn a_retired_erase_key_does_not_strand_a_home_deadline_on_rebuild_or_repai
     let rebuilt = timers.rebuild(&pool, &bucket).await.unwrap();
     assert_eq!(rebuilt.len(), 1);
     assert_eq!(rebuilt[0].marker, home);
+    assert_eq!(store.list(&prefix, None, 3).await.unwrap(), [rebuilt[0].key()]);
     let repaired = timers.repair_page(&pool, &bucket, None, None).await.unwrap();
     assert_eq!(repaired.work, rebuilt);
     assert!(repaired.through.is_none());
@@ -269,7 +270,7 @@ async fn a_retired_erase_key_does_not_strand_a_home_deadline_on_rebuild_or_repai
     assert_eq!(*exec.row_fires.lock(), vec![row.event_id]);
     assert_eq!(timers.invitation(&home).await.unwrap(), Invitation::Absent);
     assert_eq!(timers.invitation(&retired).await.unwrap(), Invitation::Armed { claim: None });
-    assert_eq!(store.list(&prefix, None, 3).await.unwrap(), [keys[0].clone()]);
+    assert!(store.list(&prefix, None, 3).await.unwrap().is_empty());
     assert!(timers.rebuild(&pool, &bucket).await.unwrap().is_empty());
 }
 

@@ -6862,3 +6862,7 @@ Rust regressions and the new static mutation control are written and remain unru
 - Updated and unrun: `cargo test --locked -p rtdb-log --lib a_terminal_end_rejects_a_keeper_retry_over_a_newer_annex`, `cargo test --locked -p rtdb-log --lib a_split_freezes_the_fired_root_and_fences_an_inflight_row_deadline_publication`, and `cargo test --locked -p rtdb-adapter-server heads_refuses_a_retired_head_without_refusing_other_databases`.
 - The scoped-register regression opens the selected envelope after the successor CAS and verifies a newer annex invalidates the first predecessor.
 - The End's bounded annex names the original envelope. Existing receipt and retention custody still hold the versioned evidence projection.
+## Small-batch Wave 3 · retired due time-index entries
+
+- Written and unrun: `cargo test --locked -p rtdb-cell --lib a_retired_erase_key_does_not_strand_a_home_deadline_on_rebuild_or_repair` and `cargo test --locked -p rtdb-cell --lib rebuild_refuses_and_preserves_a_malformed_time_index_key`.
+- Run `test_retired_due_admission_precedes_queue_mutants` during static mutation qualification, including removal of the tagged delete.

@@ -400,8 +400,9 @@ The tick uses the existing lifecycle roll and settles the reseal before an idle 
 
 ArmedDeadlines and FiredDeadlines decode the pool, table selection, purpose and paging inputs before dispatch.
 The authorized route applies the existing continuation digest to the decoded selection.
-The due time-index selector reports a typed unsupported-extension outcome for recognized retired erase and scope keys.
-Bucket rebuild, repair, and armed deadline scans advance past those keys without changing their generations or claiming them.
+The due time-index selector classifies recognized retired erase and scope keys separately from live invitations and malformed keys.
+Bucket rebuild conditionally deletes each retired time-index entry at its exact observed storage version and reports the successful retirement as an unsupported extension.
+Bucket repair and armed deadline scans skip any remaining retired keys without claiming them or changing their subject registers.
 The bucket summary tracks the earliest admitted invitation, and malformed keys still stop the scan.
 
 Suspended databases hold no idle seat; an erasure-only seat is transient, the parked head advances only by ordered erase (mandatory `expected_head` CAS), admitted floor raise, or same-domain pool move preserving `SuspensionId`, and `Resume` requires `expected_head` CAS.

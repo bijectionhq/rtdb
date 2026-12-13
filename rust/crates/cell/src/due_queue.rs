@@ -495,7 +495,6 @@ impl DueWork {
             return Ok(DueSelection::Ready(Self { marker, shard: shard.clone(), generation }));
         }
         if retired_erase_key(kind, id) {
-            tracing::warn!(code = %crate::errors::EXTENSION_UNSUPPORTED, %key, "Skipping a retired due invitation");
             return Ok(DueSelection::Retired { at });
         }
         Err(invalid_key(key))
@@ -975,7 +974,6 @@ impl DueRegisters<'_> {
     pub(crate) async fn rebuild(&self, pool: &Pool, shard: &DueBucket) -> Result<Vec<DueWork>> {
         check_component(pool.as_str())?;
         let Some(observed) = self.summary(pool, shard).await? else { return Ok(Vec::new()); };
-        if observed.empty() { return Ok(Vec::new()); }
         for (key, at) in &observed.publishing {
             self.publish(pool, shard, key, *at).await?;
         }
@@ -986,7 +984,16 @@ impl DueRegisters<'_> {
         loop {
             let keys = self.store.list(&prefix, after.as_deref(), PAGE).await?;
             for key in &keys {
-                work.extend(DueWork::select(pool, shard, key)?.ready());
+                match DueWork::select(pool, shard, key)? {
+                    DueSelection::Ready(ready) => work.push(ready),
+                    DueSelection::Retired { .. } => {
+                        if let Some((_, tag)) = self.store.get_tagged(key).await?
+                            && self.store.delete_tagged(key, &tag).await?
+                        {
+                            tracing::warn!(code = %crate::errors::EXTENSION_UNSUPPORTED, %key, "Removed a retired due time-index entry");
+                        }
+                    }
+                }
             }
             if keys.len() < PAGE { break; }
             after = keys.into_iter().last();
@@ -1539,6 +1546,21 @@ mod tests {
         ] {
             assert_eq!(DueWork::select(&pool, &shard, &stored).err().unwrap().code, crate::errors::DUE_KEY);
         }
+    }
+
+    #[tokio::test]
+    async fn rebuild_refuses_and_preserves_a_malformed_time_index_key() {
+        let registers = Registers::in_memory();
+        let timers = registers.timers();
+        let pool = Pool::new("p");
+        let marker = DueMarker::of_db(pool.clone(), 20, DueKind::PinExpiry, db(8));
+        let bucket = marker.prefix();
+        timers.arm(&marker, "n").await.unwrap();
+        let key = format!("{}00000000000000000000/scope_job/{}/malformed", queue_prefix(&pool, &bucket), marker.id);
+        let value = encode_envelope(DUE_FORMAT, &()).unwrap();
+        timers.store.create(&key, value.clone()).await.unwrap();
+        assert_eq!(timers.rebuild(&pool, &bucket).await.unwrap_err().code, crate::errors::DUE_KEY);
+        assert_eq!(timers.store.get_tagged(&key).await.unwrap().unwrap().0.as_ref(), value.as_slice());
     }
 
     #[tokio::test]
