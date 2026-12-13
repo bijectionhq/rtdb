@@ -404,6 +404,10 @@ invariant InvalidWindowNeverCommits {
 -- Making a keyed transaction read-only is refused the same way, and never drops the key.
 -- A failed transaction holds no reads or writes: failing releases them, and it refuses work until it is rolled back.
 -- A session's settings are one typed value, replaced whole by every SET, RESET and DISCARD ALL: its database, time zone, search path, default access mode, statement timeout, pinned clock and application name, with every other name a client sets an opaque user setting.
+-- Admission of a name checks the caller's name-level authority before looking up its attachment.
+-- A name that is absent or unauthorized returns the same refusal to a caller without an established attachment.
+-- Flight catalog selection admits the target for Read and uses the same invalid-option result for absent and unauthorized targets.
+-- Flight catalog discovery without an established attachment lists only databases the caller can currently read.
 -- No setting name is reserved, and no setting is a capability chain, a retry key or an await floor.
 -- A session opens with the node's configured statement timeout; a zero timeout disables it, and RESET returns a setting to the value the session opened with.
 -- The statement timeout is the statement deadline of a commit: its resubmission budget is the earlier of the commit start plus the timeout and the key's not_after, and a keyless commit's minted key lives no longer than that timeout.

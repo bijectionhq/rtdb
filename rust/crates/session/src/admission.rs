@@ -89,6 +89,7 @@ impl ServiceAdmission {
         Ok(principal.reader_scope(&target.database))
     }
 
+    /// Resolves a database name under the caller's authority and current attachment grant.
     pub fn resolve_and_check(
         &self,
         principal: &Principal,
@@ -96,35 +97,17 @@ impl ServiceAdmission {
         right: Right,
         cancellation: &CancellationToken,
     ) -> Result<Arc<Database>> {
-        let database = self.node.catalog().database(database_name)?;
-        authorize_principal(principal, &database, right, self.node.now())?;
-        check_attachment(principal, &database, &self.node, cancellation)?;
-        Ok(database)
-    }
-
-    /// Resolves a database for catalog selection or discovery under the caller's read authority.
-    pub fn resolve_catalog_read(
-        &self, principal: &Principal, name: &str, cancellation: &CancellationToken,
-    ) -> Result<Arc<Database>> {
         self.node.ensure_open()?;
         if cancellation.is_cancelled() { return Err(interrupted()); }
         let now = self.node.clock().now();
-        match principal.capability() {
-            None => principal.authorize_right(name, Right::Read).map_err(|_| catalog_not_admitted())?,
-            Some(capability) => {
-                capability.check(now).map_err(|_| catalog_not_admitted())?;
-                if !capability.rights().contains(Right::Read) || *capability.label_coverage() != LabelCoverage::All {
-                    return Err(catalog_not_admitted());
-                }
-            }
-        }
-        let database = self.node.catalog().database(name).map_err(|_| catalog_not_admitted())?;
+        authorize_database_request(principal, database_name, right, Timestamp(now.as_micros()))?;
+        let database = self.node.catalog().database(database_name).map_err(|_| catalog_not_admitted())?;
         if let Some(capability) = principal.capability() {
             let (pool, birth_key) = database.serving().placed().capability_scope().ok_or_else(catalog_not_admitted)?;
             if capability.pool().as_str() != pool { return Err(catalog_not_admitted()); }
             principal.authorize_capability(
-                AccessTarget::Database { id: database.database_id(), birth_key, labels: &LabelCoverage::All },
-                rtdb_auth::RightSet::only(Right::Read), now,
+                AccessTarget::Database { id: database.database_id(), birth_key, labels: capability.label_coverage() },
+                rtdb_auth::RightSet::only(right), now,
             ).map_err(|_| catalog_not_admitted())?;
         }
         check_attachment(principal, &database, &self.node, cancellation).map_err(|_| catalog_not_admitted())?;
@@ -132,8 +115,22 @@ impl ServiceAdmission {
     }
 }
 
-fn catalog_not_admitted() -> Anomaly {
+pub(crate) fn catalog_not_admitted() -> Anomaly {
     Anomaly::from_code(rtdb_auth::errors::DATABASE_NOT_GRANTED, "The database is not available to this reader")
+}
+
+/// Checks the part of a named request's authority that does not depend on an attachment.
+pub(crate) fn authorize_database_request(principal: &Principal, name: &str, right: Right, now: Timestamp) -> Result<()> {
+    let result = if let Some(capability) = principal.capability() {
+        capability.check(WallTime::from_micros(now.0)).and_then(|()| {
+            if capability.rights().contains(right) { Ok(()) } else { Err(catalog_not_admitted()) }
+        })
+    } else {
+        principal.authorize_right(name, right)
+    };
+    result.map_err(|error| {
+        if error.code == rtdb_auth::errors::READ_ONLY_GRANT { error } else { catalog_not_admitted() }
+    })
 }
 
 pub(crate) fn authorize_principal(

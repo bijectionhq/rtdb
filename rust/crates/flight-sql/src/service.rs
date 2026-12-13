@@ -338,8 +338,14 @@ impl Service {
             mac: credentials.raw().map(|raw| self.0.auth.keyring.credential_mac(raw)),
         }))
     }
-    pub async fn admit_database(&self, database: &str) -> Result<bool, Status> {
-        Ok(self.0.node.catalog().database(database).is_ok())
+    pub fn admits_catalog(&self, call: &Call, database: &str) -> Result<bool, Status> {
+        match ServiceAdmission::new(self.0.node.clone()).resolve_and_check(
+            &call.session.caller.principal, database, Right::Read, &call.cancellation,
+        ) {
+            Ok(_) => Ok(true),
+            Err(error) if error.code == rtdb_auth::errors::DATABASE_NOT_GRANTED => Ok(false),
+            Err(error) => Err(status(error)),
+        }
     }
     pub async fn connection(&self, call: &Call, database: &str) -> Result<Arc<ConnectionResource>, Status> {
         call.session.connection(database, &self.0.node)

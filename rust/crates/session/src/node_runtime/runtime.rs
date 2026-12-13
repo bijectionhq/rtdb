@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use rtdb_auth::{AuthUser, AuthUsers, Principal};
+use rtdb_auth::{AuthUser, AuthUsers, LabelCoverage, Principal, Right};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch};
 use rtdb_database::read_selector::ReadSelector;
@@ -65,8 +65,12 @@ impl SystemRelation for NodeAuthSystemRelation {
     ) -> Result<BoxBatchCursor> {
         self.cancellation.run_until_cancelled(self.principal.revalidate(self.node.now())).await
             .ok_or_else(|| Anomaly::from_code(crate::errors::CONNECTION_CANCELLED, "Authorization catalog read was cancelled"))??;
-        let system_database = ServiceAdmission::new(self.node.clone()).resolve_catalog_read(
-            &self.principal, &self.node.runtime.system_database, &self.cancellation,
+        let system_name = &self.node.runtime.system_database;
+        if !matches!(self.principal.labels_on(system_name), LabelCoverage::All) {
+            return Err(crate::admission::catalog_not_admitted());
+        }
+        let system_database = ServiceAdmission::new(self.node.clone()).resolve_and_check(
+            &self.principal, system_name, Right::Read, &self.cancellation,
         )?;
         let memberships = match id {
             SystemRelationId::PgRoles | SystemRelationId::PgAuthMembers => Some(self.memberships(&system_database).await?),

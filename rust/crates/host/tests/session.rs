@@ -78,6 +78,41 @@ async fn authorization_relations_require_read_on_the_system_database() {
 }
 
 #[tokio::test]
+async fn catalog_admission_discloses_only_readable_database_names() {
+    use rtdb_auth::{AccessPolicy, AccountIdentity, Principal, Right, RightSet, UserName};
+    use rtdb_session::ServiceAdmission;
+    use tokio_util::sync::CancellationToken;
+
+    let node = Placed::start(local()).await;
+    node.attach("private").await;
+    let read = RightSet::only(Right::Read);
+    let reader = Principal::configured(
+        AccountIdentity::Local(UserName::new("reader").unwrap()),
+        AccessPolicy::new(RightSet::NONE, BTreeMap::from([("rtdb".into(), read), ("absent".into(), read)])),
+        node.node.memory(),
+    ).unwrap();
+    let cancellation = CancellationToken::new();
+    let admission = ServiceAdmission::new(node.node.clone());
+    let names = node.node.catalog().database_names().into_iter()
+        .filter(|name| admission.resolve_and_check(&reader, name, Right::Read, &cancellation).is_ok())
+        .collect::<Vec<_>>();
+    assert_eq!(names, ["rtdb"]);
+
+    let catalog_error = |name| admission.resolve_and_check(&reader, name, Right::Read, &cancellation).err().unwrap();
+    let session_error = |name| node.node.session(name, Arc::clone(&reader)).err().unwrap();
+    let denied = catalog_error("private");
+    assert_eq!(denied.code, rtdb_auth::errors::DATABASE_NOT_GRANTED);
+    assert_eq!(denied, catalog_error("absent"));
+    assert_eq!(denied, session_error("private"));
+    assert_eq!(denied, session_error("absent"));
+    for name in ["private", "absent"] {
+        let error = node.node.wire_query_context(name, &reader, false, &cancellation).await.err().unwrap();
+        assert_eq!(denied, error);
+    }
+    node.stop().await;
+}
+
+#[tokio::test]
 async fn sql_execution_opens_under_its_bound_clock_without_changing_the_session_clock() {
     let (placed, mut session) = opened().await;
     let value = Value::Timestamp {
