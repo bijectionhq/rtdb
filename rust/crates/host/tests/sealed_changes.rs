@@ -1792,7 +1792,7 @@ async fn erase_descendant_bindings_by_name(placed: bool) {
         expected.insert(0, SubjectHit { member_database_id, unit: home_unit, place: home_place });
     }
     let pool = Pool::new("pool");
-    let logs = CellLogs(cell.logs().clone()).of(&pool).unwrap();
+    let logs = CellLogs(cell.logs().clone()).of(&pool).await.unwrap();
     let reads = PoolReads::new(PoolReadsParts {
         cell: Cell::new("cell"), pool, registers: Registers::new(rtdb_store::register::RegisterStore::in_memory().space().clone()),
         log: logs.clone(), opener: cell.storage().clone(), max_followed: 2, home: None,
