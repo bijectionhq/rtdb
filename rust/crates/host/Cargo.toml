@@ -103,6 +103,7 @@ base64.workspace = true
 logkeeper.workspace = true
 logkeeper-contract.workspace = true
 logkeeper-net.workspace = true
+logkeeper-proto.workspace = true
 logkeeper-testkit.workspace = true
 prost.workspace = true
 prost-types.workspace = true
