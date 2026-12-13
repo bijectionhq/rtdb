@@ -165,8 +165,15 @@ pub(in crate::transact) fn check_record(
                         expiries.iter().all(|&expires| entries.iter().any(|entry|
                             entry.table == *table && entry.key == *key && entry.expires == expires))
                     }
-                    (None, adapter::Write::EndExpiries { .. } | adapter::Write::Delete { valid: adapter::DeleteValidTime::All, .. })
-                    | (Some(_), _) => false,
+                    (None, adapter::Write::EndExpiries { .. }) | (Some(_), _) => false,
+                    (None, adapter::Write::Delete { table, key, valid: adapter::DeleteValidTime::All }) => {
+                        // The deciding view chooses the all-time span for a non-temporal table.
+                        // Attachment adoption was already checked by check_binding_writes.
+                        *table == rtdb_typed::erase::binding::attachment_table()
+                            || (!rtdb_typed::erase::binding::is_system_table(table)
+                                && ops.iter().any(|op| matches!(op, adapter::Mutation::Delete { table: target, place, id }
+                                    if target == table && rtdb_value::place::row_key(place, id) == *key)))
+                    }
                     (None, adapter::Write::Delete { table, key, valid: adapter::DeleteValidTime::Interval(valid) }) => {
                         ops.iter().any(|op| match op {
                             adapter::Mutation::Retract { table: target, place, id, from, to } => target == table
