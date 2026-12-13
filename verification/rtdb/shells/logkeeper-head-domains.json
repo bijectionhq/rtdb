@@ -5,7 +5,7 @@
         "rust/crates/deploy/src/iam.rs"
       ],
       "require": {
-        "head swaps enumerate only same-domain pool prefixes": "node_pools[^\\n]*if\\ bound\\ ==\\ domain\\]"
+        "head resources derive only from the registered domain": "Self::DomainHeads\\ =>\\ vec!\\[format!\\(\"head/\\{\\}/\\*\",\\ facts\\.domain\\)\\][\\s\\S]*?Resource::DomainHeads\\ =>\\ one\\(\"head/\\$\\{domain\\}/\\*\"\\.into\\(\\)\\)"
       }
     },
     {
@@ -21,7 +21,7 @@
         "rust/crates/deploy/src/iam.rs"
       ],
       "require": {
-        "the node create is an If-None-Match put of only its own heads": "\"NodeKeeperHeadCreate\"\\.into\\(\\),\\ vec!\\[\"s3:PutObject\"\\],\\ vec!\\[Resource::Heads\\(Reach::OwnPool\\)\\],\\ Some\\(Condition::CreateOnly\\)"
+        "the node create requires absence within its registered domain": "\"NodeKeeperHeadCreate\"\\.into\\(\\),\\ vec!\\[\"s3:PutObject\"\\],\\ vec!\\[Resource::DomainHeads\\],\\ Some\\(Condition::CreateOnly\\)"
       }
     },
     {
@@ -45,7 +45,7 @@
         "aws/terraform/rtdb-cell/registers.tf"
       ],
       "require": {
-        "the bucket checks the caller pool against the same group": "Condition\\ =\\ merge\\(statement\\.Condition,\\ \\{\\ StringEquals\\ =\\ \\{\\ \"aws:PrincipalTag/rtdb_pool\"\\ =\\ pools\\ \\}\\ \\}\\)"
+        "the bucket checks the caller pool against the same group": "StringEquals\\ =\\ merge\\(try\\(statement\\.Condition\\.StringEquals,\\ \\{\\}\\),\\ \\{\\ \"aws:PrincipalTag/rtdb_pool\"\\ =\\ pools\\ \\}\\)"
       }
     },
     {
@@ -69,7 +69,7 @@
         "aws/terraform/rtdb-cell/registers-policy.generated.json.tftpl"
       ],
       "require": {
-        "the rendered cell swap filters target pool bindings": "\"Sid\": \"NodeKeeperHeadSwap\"[^\\n]*in node_pools[^\\n]*if bound == domain\\][^\\n]*\"s3:if-match\": \"false\""
+        "the rendered cell swap targets only the registered domain": "\"Sid\":\\ \"NodeKeeperHeadSwap\"[^\\n]*\\[\"\\$\\{registers\\}/head/\\$\\{domain\\}/\\*\"\\][^\\n]*\"s3:if\\-match\":\\ \"false\""
       },
       "forbid": {
         "a rendered cell allow cannot write wildcard head prefixes": "\"Effect\": \"Allow\"[^\\n]*(?:s3:PutObject|s3:\\*)[^\\n]*/head/\\*"
@@ -80,7 +80,7 @@
         "aws/terraform/rtdb-pool/registers-policy.json.tftpl"
       ],
       "require": {
-        "the rendered pool swap filters target pool bindings": "\"Sid\": \"NodeKeeperHeadSwap\"[^\\n]*in node_pools[^\\n]*if bound == domain\\][^\\n]*\"s3:if-match\": \"false\""
+        "the rendered pool swap targets only the registered domain": "\"Sid\":\\ \"NodeKeeperHeadSwap\"[^\\n]*\\[\"\\$\\{registers\\}/head/\\$\\{domain\\}/\\*\"\\][^\\n]*\"s3:if\\-match\":\\ \"false\""
       },
       "forbid": {
         "a rendered pool allow cannot write wildcard head prefixes": "\"Effect\": \"Allow\"[^\\n]*(?:s3:PutObject|s3:\\*)[^\\n]*/head/\\*"

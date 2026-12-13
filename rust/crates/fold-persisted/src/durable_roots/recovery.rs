@@ -164,7 +164,7 @@ mod tests {
     use std::time::Duration;
 
     use bytes::Bytes;
-    use logkeeper_contract::{CellId, Head, HeadVersion, Lsn, Next, NodeId, NoRoots, PoolId, Record, Scope, Sealed, Versioned, Writer as LogWriter};
+    use logkeeper_contract::{CellId, Head, HeadVersion, Lsn, Next, NodeId, NoRoots, Record, Scope, Sealed, Versioned, Writer as LogWriter};
     use logkeeper_testkit::MemoryLog;
     use rtdb_log::{CellLimits, DatabaseLog, PoolLog};
     use uuid::Uuid;
@@ -187,7 +187,7 @@ mod tests {
         let [parent, child, successor] = [1, 2, 3].map(Uuid::from_u128);
         let world = MemoryLog::world(Duration::from_millis(50));
         let verifier = world.lock().unwrap().identities();
-        let scope = Scope { cell: CellId::new("test").unwrap(), pool: PoolId::new("pool").unwrap() };
+        let scope = Scope { cell: CellId::new("test").unwrap(), pool: logkeeper_testkit::test_pool("pool") };
         let handle = Arc::new(MemoryLog::handle(
             &world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
         ));
@@ -232,7 +232,7 @@ mod tests {
         let db = Uuid::from_u128(1);
         let world = MemoryLog::world(Duration::from_millis(50));
         let verifier = world.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).identities();
-        let scope = Scope { cell: CellId::new("test").unwrap(), pool: PoolId::new("pool").unwrap() };
+        let scope = Scope { cell: CellId::new("test").unwrap(), pool: logkeeper_testkit::test_pool("pool") };
         let handle = Arc::new(MemoryLog::handle(
             &world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots),
         ));

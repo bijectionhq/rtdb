@@ -1,13 +1,13 @@
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use logkeeper_contract::{CellId, FeedKey, KeeperId, OwnerRoute, PoolId, Scope};
+use logkeeper_contract::{CellId, FeedKey, KeeperId, OwnerRoute, Scope};
 use tokio::sync::Notify;
 
 use super::*;
 
 fn stream() -> AdvanceStream {
     AdvanceStream {
-        scope: Scope { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap() },
+        scope: Scope { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool") },
         range: FeedKeyRange { start: FeedKey::new(vec![0]).unwrap(), end: None },
         birth: 1,
     }
@@ -192,7 +192,7 @@ async fn subscribers_reading_one_advance_share_one_head_read() {
     let reads = AdvanceReads::new();
     let started = Arc::new(AtomicUsize::new(0));
     let release = Arc::new(Notify::new());
-    let db = DbRef { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap(), db: logkeeper_contract::DbId(1) };
+    let db = DbRef { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool"), db: logkeeper_contract::DbId(1) };
     let advance = (db, SegmentId(9), Lsn(3));
     let joined: Vec<_> = (0..16)
         .map(|_| {

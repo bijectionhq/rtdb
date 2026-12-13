@@ -59,7 +59,7 @@ impl SegmentContinuation for SegmentGenesis {
                 }
                 (BatchEnd { segment: prior_id, last: *end, chain: *chain }, seal.as_ref())
             }
-            Predecessor::Checkpoint(checkpoint) if checkpoint.genesis() == &prior_header && checkpoint.db == prior.db => {
+            Predecessor::Checkpoint(checkpoint) if checkpoint.genesis() == &prior_header && checkpoint.db.same_database(&prior.db) => {
                 (BatchEnd { segment: prior_id, last: checkpoint.through, chain: checkpoint.chain }, None)
             }
             _ => return Err(OtherPredecessor),

@@ -160,7 +160,7 @@ impl WriterSegment {
         self.0.db.cell.as_str()
     }
     pub fn pool(&self) -> &str {
-        self.0.db.pool.as_str()
+        self.0.db.pool.name.as_str()
     }
     pub fn feed_key(&self) -> &[u8] {
         self.0.feed_key.as_bytes()

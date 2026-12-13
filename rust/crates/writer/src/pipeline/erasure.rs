@@ -234,7 +234,7 @@ impl ErasureView<'_> {
     pub async fn admit_erase_ancestry(
         &self, request: &rtdb_tx::transact::GuardedWrite,
     ) -> Result<rtdb_tx::transact::GuardedWrite> {
-        use logkeeper_contract::{EndCause, Head, Refusal};
+        use logkeeper_contract::{Head, Refusal};
         use rtdb_unit_store::reclaim_ledger::CollectionRecords;
 
         let mut request = request.clone();
@@ -249,23 +249,11 @@ impl ErasureView<'_> {
         for ancestor in ancestors {
             let id = Uuid::from_bytes(ancestor.database_id);
             if records.is_disposed(id).await? { continue; }
-            let mut probe = log.sibling(id);
-            let mut visited = Vec::new();
-            loop {
-                if visited.contains(&probe.db) {
-                    return Err(rtdb_log::log_error(Refusal::Corrupted));
-                }
-                visited.push(probe.db.clone());
-                let head = probe.head().await.map_err(rtdb_log::log_error)?;
-                probe.check_head(&head.value).map_err(rtdb_log::log_error)?;
-                match head.value {
-                    Head::End { cause: EndCause::Moved { to, .. }, .. } => {
-                        probe.db.pool = to.0;
-                        probe.db.db = to.1;
-                    }
-                    Head::End { .. } => break,
-                    Head::Hot { .. } | Head::Cold(_) => return Ok(request),
-                }
+            let probe = log.sibling(id);
+            let head = probe.head().await.map_err(rtdb_log::log_error)?;
+            probe.check_head(&head.value).map_err(rtdb_log::log_error)?;
+            if !matches!(head.value, Head::End { .. }) {
+                return Ok(request);
             }
         }
         request = request.with_closed_ancestors();

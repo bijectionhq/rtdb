@@ -159,6 +159,18 @@ impl Subscriber {
             if !self.catch_up {
                 self.await_advance(&node, watch).await.map_err(|error| watch_subscription_refusal(&error))?;
             }
+            match node.access.moved_from(watch.serving_pool(), self.database).await {
+                Ok(Some((key, route))) if key == self.interval.start => {
+                    self.ended = true;
+                    self.emit(Event::Rescoped(proto::SubscriptionRescoped {
+                        scope: None, pool: route.pool.to_string(), successor_database_id: self.database_id.clone(),
+                    }));
+                    continue;
+                }
+                Ok(_) => {}
+                Err(error) if error.code == rtdb_cell::errors::MOVE_IN_FLIGHT => {}
+                Err(error) => return Err(watch_subscription_refusal(&error)),
+            }
             let request = PoolWatchSelection {
                 pool: rtdb_cell::records::Pool::new(watch.pool.clone()),
                 intervals: vec![self.interval.clone()],
@@ -244,18 +256,11 @@ impl Subscriber {
             let Some(head) = event.head else { continue };
             if let Some(WatchedHead::Ended(ended)) = head.head {
                 self.ended = true;
-                match ended.cause {
-                    Some(Cause::Moved(destination)) => self.emit(Event::Rescoped(proto::SubscriptionRescoped {
-                        scope: None, pool: destination.pool, successor_database_id: destination.database_id,
-                    })),
-                    cause => {
-                        let successor = match cause {
-                            Some(Cause::Lost(loss)) => loss.successor.map(|destination| destination.database_id).unwrap_or_default(),
-                            _ => Bytes::new(),
-                        };
-                        self.emit(Event::Ended(proto::SubscriptionEnded { through: head.cut, successor_database_id: successor }));
-                    }
-                }
+                let successor = match ended.cause {
+                    Some(Cause::Lost(loss)) => loss.successor.map(|destination| destination.database_id).unwrap_or_default(),
+                    _ => Bytes::new(),
+                };
+                self.emit(Event::Ended(proto::SubscriptionEnded { through: head.cut, successor_database_id: successor }));
                 return;
             }
             if let Some(scope) = head.scope
@@ -357,8 +362,9 @@ mod tests {
         use rtdb_store::register::Pool;
 
         struct TestLogs(rtdb_log::PoolLog);
+        #[async_trait::async_trait]
         impl PoolLogs for TestLogs {
-            fn of(&self, _: &Pool) -> Result<rtdb_log::PoolLog> { Ok(self.0.clone()) }
+            async fn of(&self, _: &Pool) -> Result<rtdb_log::PoolLog> { Ok(self.0.clone()) }
         }
 
         let registers = crate::test_support::cell::registers();

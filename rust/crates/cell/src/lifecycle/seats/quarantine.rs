@@ -41,7 +41,7 @@ impl Seats {
             return Err(outside_bound(db, through));
         }
         let head = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?.head;
-        if let Place::Ended { .. } = decide::place(&head, self.me) {
+        if let Place::Ended { .. } = decide::place(&head, self.me, &self.pool) {
             return Err(super::ended(db));
         }
         let continues = |next: &SegmentRef| matches!(&next.genesis.predecessor, Predecessor::Segment { .. })

@@ -1443,7 +1443,7 @@ async fn a_native_erase_of_every_id_type_leaves_its_rows_absent_and_the_audit_fi
 
 #[tokio::test]
 async fn unborn_fork_disposal_keeps_the_tag_for_a_late_staging_write() {
-    use logkeeper_contract::{CellId, FeedKey, PoolId, RetireUnborn, Scope};
+    use logkeeper_contract::{CellId, FeedKey, RetireUnborn, Scope};
     use rtdb_log::ended::LogEnded;
     use rtdb_store::register::Db;
     use rtdb_unit_store::reclaim_ledger::{Claimant, CollectionRecords};
@@ -1454,7 +1454,7 @@ async fn unborn_fork_disposal_keeps_the_tag_for_a_late_staging_write() {
     let staged = cell.erasure().fork_staging(Db(CHILD)).unwrap();
     let attempt = Uuid::from_u128(42);
     let writer = staged.start(staged.prepare(attempt, 50).await.unwrap()).await.unwrap();
-    let scope = Scope { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap() };
+    let scope = Scope { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool") };
     let retirement = RetireUnborn {
         child: rtdb_log::log_address::db_ref(&scope, CHILD),
         feed_key: FeedKey::new(CHILD.as_bytes().to_vec()).unwrap(),
@@ -1512,7 +1512,7 @@ async fn retained_end(
     let cell_name = CellName::new(scope.cell.as_str());
     let terminals = registers.terminals();
     terminals.put_terminal(&cell_name, Db(db), None, &ScopedTerminalRecord {
-        pool: Pool::new(scope.pool.as_str()), name: "orders".to_owned(), record: TerminalRecord::Sealed(decision), retain_until: Some(until),
+        pool: Pool::new(scope.pool.name.as_str()), name: "orders".to_owned(), record: TerminalRecord::Sealed(decision), retain_until: Some(until),
     }).await.unwrap();
     assert!(LogEnded::read(&registers, &cell_name, db, &ended.value).await.is_err());
     terminals.drop_terminal(&cell_name, Db(db)).await.unwrap();

@@ -51,8 +51,9 @@ use uuid::Uuid;
 
 struct CellLogs(fixtures::cell_logs::CellLogs);
 
+#[async_trait::async_trait]
 impl PoolLogs for CellLogs {
-    fn of(&self, pool: &Pool) -> Result<PoolLog> {
+    async fn of(&self, pool: &Pool) -> Result<PoolLog> {
         if pool.as_str() != "pool" {
             return Err(Anomaly::from_code(POOL, "Unknown pool"));
         }
@@ -177,7 +178,7 @@ async fn seal_with_hold(
     floor: Option<(u64, i64)>,
     retain_until: Option<Timestamp>,
 ) -> u64 {
-    let log = logs.of(&Pool::new("pool")).unwrap().database(db.0);
+    let log = logs.of(&Pool::new("pool")).await.unwrap().database(db.0);
     let parked = match floor {
         Some((position, time_micros)) => {
             let observed = log.observe_head().await.unwrap();
@@ -1150,7 +1151,7 @@ use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex};
     writer.park().await.unwrap();
     drop(writer);
 
-    let log = logs.of(&pool).unwrap().database(db.0);
+    let log = logs.of(&pool).await.unwrap().database(db.0);
     let memory = MemoryBudget::new(1 << 20);
     let row = RowAddress { table, row_key: b"seat".to_vec() };
     let fired_event = Uuid::from_u128(32);
@@ -1420,7 +1421,7 @@ async fn a_split_parent_answers_typed_snapshot_reads_from_its_pinned_floor_withi
     writer.park().await.unwrap();
     drop(writer);
 
-    let log = logs.of(&pool).unwrap().database(db.0);
+    let log = logs.of(&pool).await.unwrap().database(db.0);
     let observed = log.observe_head().await.unwrap();
     let parked = log.raise_restorable_floor(observed, RestorableFloor { position: floor_pos, time_micros: Some(110) }, logkeeper_contract::Lsn(floor_pos)).await.unwrap();
     let through = parked.value.recorded();

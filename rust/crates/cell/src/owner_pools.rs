@@ -34,9 +34,9 @@ impl OwnerPools {
         let key = self.key(db, owner)?;
         if let Some(location) = self.locations.read(&key).await?
             && let Some(pool) = self.pending_pool(&key, owner, location).await?
-            && pool.as_str() != self.home.scope.pool.as_str()
+            && pool.as_str() != self.home.scope.pool.name.as_str()
         {
-            return self.pools.of(&pool);
+            return self.pools.of(&pool).await;
         }
         Ok(self.home.clone())
     }
@@ -85,7 +85,7 @@ impl rtdb_writer::OwnerPoolResolver for OwnerPools {
     }
 
     async fn bind_owner_birth(&self, db: Db, owner: Uuid) -> Result<PoolLog> {
-        let pool = Pool::new(self.home.scope.pool.as_str());
+        let pool = Pool::new(self.home.scope.pool.name.as_str());
         let key = self.key(db, owner)?;
         match self.locations.create(&key, &pool).await? {
             CasOutcome::Applied(_) => Ok(self.home.clone()),
@@ -104,7 +104,7 @@ impl rtdb_writer::OwnerPoolResolver for OwnerPools {
 mod tests {
     use std::{collections::BTreeMap, time::Duration};
 
-    use logkeeper_contract::{PoolId, Refusal};
+    use logkeeper_contract::{Refusal};
     use rtdb_fold_persisted::durable_roots::ParentRoots;
     use rtdb_log::{CellLimits, WitnessedDeadline, log_error, memory::KeeperCell};
     use rtdb_unit_store::reclaim_ledger::{DisposalEnd, SegmentExtent};
@@ -113,8 +113,9 @@ mod tests {
 
     struct Logs(BTreeMap<Pool, PoolLog>);
 
+    #[async_trait::async_trait]
     impl PoolLogs for Logs {
-        fn of(&self, pool: &Pool) -> Result<PoolLog> {
+        async fn of(&self, pool: &Pool) -> Result<PoolLog> {
             self.0.get(pool).cloned().ok_or_else(|| log_error(Refusal::NotFound))
         }
     }
@@ -128,7 +129,7 @@ mod tests {
         let home = cell.logs().observer_pool();
         let earlier = Pool::new("earlier");
         let mut earlier_log = home.clone();
-        earlier_log.scope.pool = PoolId::new(earlier.as_str()).unwrap();
+        earlier_log.scope.pool = logkeeper_testkit::test_pool(earlier.as_str());
         let logs = Arc::new(Logs([(earlier.clone(), earlier_log)].into()));
         let registers = Registers::in_memory();
         let resolver = Arc::new(OwnerPools::new(&registers, home, logs, cell.store().as_ref().clone()));
@@ -142,7 +143,7 @@ mod tests {
         let core = opener.reader_state(db.0).await.unwrap();
         let local = core.owner_pool_resolver().unwrap();
         assert!(Arc::ptr_eq(remote, local));
-        assert_eq!(remote.owner_pool(db, owner).await.unwrap().scope.pool.as_str(), earlier.as_str());
+        assert_eq!(remote.owner_pool(db, owner).await.unwrap().scope.pool.name.as_str(), earlier.as_str());
     }
 
     #[tokio::test]
@@ -152,7 +153,7 @@ mod tests {
         let c = PoolLog::new(log, keepers.verifier(), CellLimits::TEST_DEFAULT, keepers.scope());
         let earlier = |pool_name: &str| {
             let mut log = c.clone();
-            log.scope.pool = PoolId::new(pool_name).unwrap();
+            log.scope.pool = logkeeper_testkit::test_pool(pool_name);
             (Pool::new(pool_name), log)
         };
         let (a_pool, a) = earlier("a");
@@ -177,7 +178,7 @@ mod tests {
 
         let restarted = OwnerPools::new(&registers, c, logs, store.as_ref().clone());
         assert_eq!(restarted.owner_pool(db, a_owner).await.unwrap().scope.pool, a.scope.pool);
-        assert_eq!(restarted.owner_pool(db, b_owner).await.unwrap().scope.pool.as_str(), b_pool.as_str());
+        assert_eq!(restarted.owner_pool(db, b_owner).await.unwrap().scope.pool.name.as_str(), b_pool.as_str());
         assert_eq!(restarted.owner_pool(Db(Uuid::from_u128(4)), a_owner).await.unwrap().scope.pool, c_pool);
 
         keepers.set_time(1_000_000);
@@ -197,6 +198,6 @@ mod tests {
         assert_eq!(restarted.owner_pool(db, a_owner).await.unwrap().scope.pool, c_pool);
         restarted.carry(db, &b_pool, vec![a_owner, b_owner]).await.unwrap();
         assert!(restarted.locations.read(&restarted.key(db, a_owner).unwrap()).await.unwrap().is_none());
-        assert_eq!(restarted.owner_pool(db, b_owner).await.unwrap().scope.pool.as_str(), b_pool.as_str());
+        assert_eq!(restarted.owner_pool(db, b_owner).await.unwrap().scope.pool.name.as_str(), b_pool.as_str());
     }
 }

@@ -4,7 +4,8 @@
 # scoped to its own pool (its due signing keys, its retry receipts, its registers).
 #
 # Storage (data bucket, key buckets, domain KMS key and replica) is storage.tf's: one domain per cell, shared by
-# every pool. The registers and their per-role grants are registers.tf's (cell) and the pool root's; the keepers'
+# every pool. Register grants live in registers.tf and the pool root. Head grants are scoped to the registered
+# storage domain, with conditional writes for nodes. The keepers'
 # role is the Logkeeper module's. This file grants the domain's `data/` and key home to nodes and workers (IDEAL §9:
 # "`data/` and the key home to the domain").
 #

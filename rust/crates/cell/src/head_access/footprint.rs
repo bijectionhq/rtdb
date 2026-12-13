@@ -108,9 +108,9 @@ impl HeadAccess {
     /// Reads the admission floor and durable collection bound from the same head.
     pub async fn retained_floor(&self, pool: &str, database: Uuid) -> Result<rtdb_log::restorable_floor::RetainedHistory> {
         let here = Pool::new(pool);
-        let log = self.logs.of(&here)?.database(database);
+        let log = self.logs.of(&here).await?.database(database);
         let observed = log.observe_head().await.map_err(keeper_refusal)?;
-        self.ended_or_moved(&here, Db(database), &observed.head.value).await?;
+        self.ended_or_moved(&here, Db(database), &observed.head).await?;
         log.check_head(&observed.head.value).map_err(keeper_refusal)?;
         rtdb_log::restorable_floor::RetainedHistory::from_head(&observed.head).map_err(keeper_refusal)
     }
@@ -130,7 +130,7 @@ impl HeadAccess {
 
         let db = Db(database);
         let here = Pool::new(pool);
-        let pool = self.logs.of(&here)?;
+        let pool = self.logs.of(&here).await?;
         let log = pool.database(database);
         let quarantine = self.registers.control_records();
         let quarantined = || async {
@@ -138,7 +138,7 @@ impl HeadAccess {
         };
         let observed = head_evidence::observe(&pool, db).await?;
         let head = &observed.head;
-        self.ended_or_moved(&here, db, &head.value).await?;
+        self.ended_or_moved(&here, db, &head).await?;
         let floor = super::floors::own_floor(&observed, &log)?;
         let bytes = if quarantined().await? {
             FootprintBound::Unknown(WriterQuarantined)

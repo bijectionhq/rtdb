@@ -10,7 +10,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use logkeeper_contract::{CellId, NodeId as KeeperNodeId, PoolId};
+use logkeeper_contract::{CellId, NodeId as KeeperNodeId};
 use rtdb_blob::{RegisterSpace, StorageRoot, memory::MemoryBlobStore};
 use rtdb_effects::Effects;
 use rtdb_identity::{CONTROL_POOL, ClientDomain, NodeIdentity, NodeSubject, PoolAddress, PoolRole, Policy, Renewal};
@@ -183,14 +183,21 @@ impl MemoryMedia {
         Ok((identity, Certification::Renewed(renewal)))
     }
 
+    async fn registered_log_pool(&self, name: &str) -> Result<logkeeper_contract::PoolId> {
+        let pool = rtdb_cell::peer::data_pool(name)?;
+        let records = rtdb_cell::records::ControlRecords::new(self.registers.clone());
+        records.bind_pool_domain(&pool, &rtdb_store::register::Domain::new(self.key_home.domain().as_str())).await?;
+        records.log_pool(&pool).await
+    }
+
     /// The port handles of one node of `pool`: a fresh node identity issued and renewed by the memory authority, the
     /// shared registers, a keeper boundary presenting that identity's key, and the shared storage domain, whose key
     /// service the node opens with its own retirement.
     pub async fn providers(&self, pool: &str) -> Result<Providers> {
         let (identity, certification) = self.issue_identity(pool, PoolRole::Member).await?;
-        let keeper_pool = PoolId::new(pool).ok_or_else(|| Anomaly::from_code(crate::errors::MEMORY_POOL_NAME, format!("{pool} is not a pool name")))?;
+        let keeper_pool = self.registered_log_pool(pool).await?;
         let log = self.ports.boundary(identity.key().digest(), KeeperNodeId(identity.node().as_uuid().as_u128()),
-            logkeeper_contract::DomainId::new(self.key_home.domain().as_str()).expect("the memory storage domain is valid"), keeper_pool);
+            keeper_pool);
         let scope = identity.scope();
         let root = StorageRoot::parse(&format!("data/{MEMORY_DOMAIN}"))?;
         let (opened, retirement) = self.objects.open_with_retirement(&root)?;
@@ -250,9 +257,9 @@ impl MemoryMedia {
     /// retirement).
     pub async fn follower_providers(&self, pool: &str) -> Result<Providers> {
         let (identity, certification) = self.issue_identity(pool, PoolRole::Follower).await?;
-        let keeper_pool = PoolId::new(pool).ok_or_else(|| Anomaly::from_code(crate::errors::MEMORY_POOL_NAME, format!("{pool} is not a pool name")))?;
+        let keeper_pool = self.registered_log_pool(pool).await?;
         let log = self.ports.boundary(identity.key().digest(), KeeperNodeId(identity.node().as_uuid().as_u128()),
-            logkeeper_contract::DomainId::new(self.key_home.domain().as_str()).expect("the memory storage domain is valid"), keeper_pool);
+            keeper_pool);
         let scope = identity.scope();
         let root = StorageRoot::parse(&format!("data/{MEMORY_DOMAIN}"))?;
         let (opened, _retirement) = self.objects.open_with_retirement(&root)?;

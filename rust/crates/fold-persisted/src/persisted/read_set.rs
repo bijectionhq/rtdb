@@ -212,7 +212,7 @@ impl ReadSet {
         let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.map_err(rtdb_log::log_error)?
             else { return Err(rtdb_log::no_writer()); };
         let memory = Arc::clone(admission.reservation_mut().budget());
-        let pool = Pool::new(log.db.pool.as_str());
+        let pool = Pool::new(log.db.pool.name.as_str());
         let index = RowDeadlineIndex::new(objects, &memory, &pool, Db(log.database()));
         let enrollments = index.reaction_enrollments(roots).await?;
         let keys = DeclaredReactionKeys::from_interests(enrollments.iter().map(|entry| &entry.interest));
@@ -252,7 +252,7 @@ impl ReadSet {
         let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.map_err(rtdb_log::log_error)?
             else { return Err(rtdb_log::no_writer()); };
         let memory = Arc::clone(admission.reservation_mut().budget());
-        let pool = Pool::new(log.db.pool.as_str());
+        let pool = Pool::new(log.db.pool.name.as_str());
         let index = RowDeadlineIndex::new(objects, &memory, &pool, Db(log.database()));
         for (row, roles) in armings {
             let slots = index.slots(roots, &row).await?;

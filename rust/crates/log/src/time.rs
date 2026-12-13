@@ -217,7 +217,7 @@ mod tests {
 
     #[test]
     fn keeper_time_shares_monotone_lower_bound_across_clones() {
-        use logkeeper_contract::{CellId, NodeId, NoRoots, PoolId, Scope};
+        use logkeeper_contract::{CellId, NodeId, NoRoots, Scope};
         use logkeeper_testkit::{MemoryKeepers, MemorySegmentKeys};
 
         let det = rtdb_effects::deterministic::DeterministicEffects::new(
@@ -228,13 +228,12 @@ mod tests {
         det.block_on(async {
             let cell = CellId::new("cell").unwrap();
             let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell.clone()).unwrap();
-            let pool = PoolId::new("pool").unwrap();
+            let pool = logkeeper_testkit::test_pool("pool");
             let tier = crate::keeper::LogTier::new(
                 keepers.port([1; 32], NodeId(1), cell.clone(), pool.clone()),
                 Arc::new(logkeeper::MemoryRegisters::new()),
                 crate::keeper::Placement::Static(keepers.members()),
                 cell.clone(),
-                logkeeper_testkit::test_domain(),
                 pool.clone(),
                 1_000,
                 logkeeper::LogConfig::new(Duration::from_millis(1_000)),

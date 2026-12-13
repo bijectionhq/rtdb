@@ -10288,6 +10288,7 @@
    "NodePool::Control",
    "NodePool::Data",
    "NodePool::Ingress",
+   "NodePool::Keeper",
    "NotFoundKind::cut-retired",
    "NotFoundKind::cut-unsealable",
    "NotFoundKind::database",

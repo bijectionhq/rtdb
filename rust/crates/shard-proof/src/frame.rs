@@ -48,9 +48,8 @@ mod tests {
     fn sealed(at: u64, version: u64, time: ContinuingTime) -> SealedFrame {
         let signer = Signer::from_seed(&[1; 32]);
         let genesis = SegmentGenesis {
-            domain: logkeeper_contract::DomainId::new("domain").unwrap(),
             format: LOG_FORMAT,
-            db: DbRef { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap(), db: DbId(1) },
+            db: DbRef { cell: CellId::new("cell").unwrap(), pool: PoolId::new(logkeeper_contract::DomainId::new("domain").unwrap(), logkeeper_contract::PoolName::new("pool").unwrap()), db: DbId(1) },
             feed_key: FeedKey::for_database(DbId(1)),
             writer: [1; 32],
             writer_node: NodeId(1),

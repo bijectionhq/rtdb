@@ -66,7 +66,7 @@ impl WriterAdmission {
         Err(error
             .with_context("database", rtdb_log::log_address::database(db).simple().to_string().into())
             .with_context("writer-epoch", current_epoch.into())
-            .with_context("pool", db.pool.as_str().into())
+            .with_context("pool", db.pool.name.as_str().into())
             .with_context("cell", db.cell.as_str().into()))
     }
 
@@ -75,7 +75,7 @@ impl WriterAdmission {
         match self {
             Self::Suspended { scope, fence, .. } => Err(Anomaly::suspended(
                 *scope.database_id.0.as_bytes(), scope.writer_epoch, fence.map(|fence| (fence.position, fence.time_micros)),
-            ).with_context("pool", db.pool.as_str().into()).with_context("cell", db.cell.as_str().into())),
+            ).with_context("pool", db.pool.name.as_str().into()).with_context("cell", db.cell.as_str().into())),
             Self::Serving { .. } => Ok(()),
         }
     }

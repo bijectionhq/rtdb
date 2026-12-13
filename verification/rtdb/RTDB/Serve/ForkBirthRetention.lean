@@ -15,9 +15,8 @@ Production correspondence (`shells/inherited-restore.json`, `shells/terminal-suc
   (`keepBirth`), and `puncture_segment_records` runs `require_durable_fork_birth` before any prefix disposal
   (`Step.dispose`), covering `drop_covered_segments`, `drop_parked_segment` and the cold restore's undropped
   segments.
-- `rust/crates/log/src/scoped_head.rs`: `HeadObservation::for_adoption`, `AdoptedHead::verify` and the adopting
-  `put` carry the source register's birth slot to the destination head (`Step.move`). Adoption goes through
-  `ScopedHeadRegisters`, so a move is modelled for a scoped head.
+- `rust/crates/log/src/scoped_head.rs`: the matching-tag CAS keeps the scoped envelope's birth slot in the single head register (`Step.move`).
+  `HeadObservation::verify_move_evidence` checks the same parked source and the seal's move scope binds its version.
 - `rust/crates/writer/src/pipeline/restore.rs`: `ForkHistory::fork_birth_proof -> Result<SealedBirth>` (`floor`): the
   observed slot, else a refusal when scoped, else the Archive's birth, else the genesis batch on the log, else a
   refusal with `rtdb/birth-evidence-missing`.
@@ -49,7 +48,7 @@ def retained (e : Evidence) : Bool := !e.forked || e.genesis || durable e
 structure Guards where
   /-- `puncture_segment_records` calls `require_durable_fork_birth`. -/
   require : Bool
-  /-- Adoption carries the birth slot (`for_adoption`, `AdoptedHead::verify`, the adopting `put`). -/
+  /-- The rehome CAS preserves the scoped birth slot. -/
   carry : Bool
   /-- `fork_birth_proof` refuses rather than answering no birth when the log fallback finds nothing. -/
   refuse : Bool

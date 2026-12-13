@@ -172,12 +172,12 @@ mod tests {
 
     #[test]
     fn a_log_feed_cursor_below_its_floor_is_expired() {
-        use logkeeper_contract::{AdvanceStream, CellId, FeedKeyRange, KeeperId, OwnerCursor, PoolId, Scope};
+        use logkeeper_contract::{AdvanceStream, CellId, FeedKeyRange, KeeperId, OwnerCursor, Scope};
         let refusal = Refusal::CursorExpired { floor: OwnerCursor {
             generation: 1, owner: KeeperId(1), seq: 42, stream: AdvanceStream {
                 birth: 1,
                 range: FeedKeyRange::default(),
-                scope: Scope { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap() },
+                scope: Scope { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool") },
             },
         } };
         let anomaly = log_anomaly(refusal);

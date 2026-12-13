@@ -749,7 +749,7 @@ impl WriterHandle {
 
     async fn check_snapshot_scope(snapshot: &PublishedSnapshot, epoch: Option<u64>, pool: Option<&str>) -> Result<u64> {
         let seat = &snapshot.seat;
-        if pool.is_some_and(|pool| pool != seat.log.db.pool.as_str()) {
+        if pool.is_some_and(|pool| pool != seat.log.db.pool.name.as_str()) {
             return Err(Anomaly::from_code(crate::errors::WORKLOAD_GRANT, "The workload grant names a different writer pool"));
         }
         let (current, owns_head) = if seat.has_head_lease().is_some() {

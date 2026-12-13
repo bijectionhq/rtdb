@@ -229,14 +229,17 @@ pub(crate) trait DatabaseHeads: Send + Sync {
     async fn head(&self, pool: &Pool, db: Db) -> Result<Option<Head>>;
 }
 
-/// [`DatabaseHeads`] read from the cell's head registers (`head/<pool>/…`), which the control role reads.
+/// [`DatabaseHeads`] read from the cell's head registers (`head/<domain>/…`), which the control role reads.
 pub(crate) struct HeadRegisters {
     cell: Cell,
     objects: rtdb_store::register::RegisterStore,
+    records: crate::records::ControlRecords,
 }
 
 impl HeadRegisters {
-    pub(crate) fn new(cell: Cell, objects: rtdb_store::register::RegisterStore) -> Self { Self { cell, objects } }
+    pub(crate) fn new(cell: Cell, objects: rtdb_store::register::RegisterStore, records: crate::records::ControlRecords) -> Self {
+        Self { cell, objects, records }
+    }
 }
 
 #[async_trait::async_trait]
@@ -245,13 +248,13 @@ impl DatabaseHeads for HeadRegisters {
         let unreadable = |what: String| rtdb_value::error::Anomaly::from_code(crate::errors::REGISTER_DISPOSAL, what);
         let address = logkeeper_contract::DbRef {
             cell: logkeeper_contract::CellId::new(self.cell.as_str()).ok_or_else(|| unreadable(format!("{} is not a cell name", self.cell)))?,
-            pool: crate::pool_id(pool)?,
+            pool: self.records.log_pool(pool).await?,
             db: logkeeper_contract::DbId(db.0.as_u128()),
         };
         let Some((bytes, _)) = self.objects.get_tagged(&logkeeper::head_key(&address)).await? else { return Ok(None) };
-        let record = rtdb_log::scoped_head::decode_head_record(&bytes).filter(|record| record.db == address)
+        let record = rtdb_log::scoped_head::decode_head_record(&bytes).filter(|record| record.db.same_database(&address))
             .ok_or_else(|| unreadable(format!("{db}'s head register in {pool} is not a settled head")))?;
-        Ok(Some(record.head))
+        Ok((record.db.pool == address.pool).then_some(record.head))
     }
 }
 
@@ -609,14 +612,7 @@ async fn register_disposal_refuses_a_database_whose_head_does_not_prove_its_drop
     let node = NodeId::new("n");
     let requester = DisposalRequester { pool: &pool, node: &node };
     let key = claimed(&registers, &disposal, &node).await.marker.key();
-    let moved = Head::End {
-        end: logkeeper_contract::Lsn(5), root: None, chain: [0; 32], basis: logkeeper_contract::RootBasis::Empty,
-        cause: logkeeper_contract::EndCause::Moved {
-            to: (logkeeper_contract::PoolId::new("q").unwrap(), logkeeper_contract::DbId(db.0.as_u128())),
-            last: None,
-        },
-        last_masking: logkeeper_contract::Lsn(0),
-    };
+    let moved = Head::Cold(logkeeper_contract::ColdImage::empty(bytes::Bytes::new()));
     for heads in [Every(None), Every(Some(moved))] {
         let refused = registers.fire_register_disposal(&cell, &requester, &EveryOwner, &heads, 0, &key).await;
         assert_eq!(refused.expect_err("a live or moved database is never disposed").code, crate::errors::REGISTER_DISPOSAL);

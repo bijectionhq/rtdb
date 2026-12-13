@@ -241,7 +241,7 @@ impl PoolWatch {
             .ok_or(Reason::Unavailable(Empty {}))?;
         let verifier = node
             .access
-            .feed_verifier(&self.pool)
+            .feed_verifier(&self.pool).await
             .map_err(|error| refusal(&error))?
             .ok_or(Reason::Unavailable(Empty {}))?;
         let start_pos = request.resume;
@@ -363,7 +363,7 @@ impl PoolWatch {
                 .ok_or(Reason::Unavailable(Empty {}))?;
             let verifier = node
                 .access
-                .feed_verifier(&self.pool)
+                .feed_verifier(&self.pool).await
                 .map_err(|error| refusal(&error))?
                 .ok_or(Reason::Unavailable(Empty {}))?;
             let prior_pos = request_position(node.access.cell(), &request)?;
@@ -443,6 +443,7 @@ impl PoolWatch {
 
         let observed = HeadObservation::from_parts(
             Versioned {
+                pool: change.db.pool.clone(),
                 value: change.head.clone(),
                 version: HeadVersion(change.head_version),
                 annex: Bytes::new(),
@@ -521,7 +522,7 @@ impl PoolWatch {
 
         let detail = if let Some(birth_bytes) = &change.birth {
             let birth = rtdb_log::sealed_frame::SealedBirth::decode(birth_bytes).map_err(|_| incomplete())?;
-            if birth.witness.genesis.db != change.db
+            if !birth.witness.genesis.db.same_database(&change.db)
                 || birth.witness.genesis.feed_key.as_bytes() != change.feed_key.as_ref()
             {
                 return Err(incomplete());
@@ -639,15 +640,10 @@ pub(super) fn wire_head(observed: &HeadObservation, db: &DbRef, id: &Bytes) -> R
         }
         Head::End { root, chain, basis, cause, last_masking, .. } => {
             let destination = |(pool, id): &(logkeeper_contract::PoolId, logkeeper_contract::DbId)| Destination {
-                pool: pool.as_str().into(),
+                pool: pool.name.as_str().into(),
                 database_id: Bytes::copy_from_slice(&id.0.to_be_bytes()),
             };
             let cause = match cause {
-                EndCause::Moved { to: (pool, id), last } => Cause::Moved(proto::pool_watch_ended::Moved {
-                    pool: pool.as_str().into(),
-                    database_id: Bytes::copy_from_slice(&id.0.to_be_bytes()),
-                    last_segment: last.as_deref().map(genesis_only),
-                }),
                 EndCause::Lost { successor } => Cause::Lost(Loss {
                     successor: successor.as_ref().map(destination),
                 }),
@@ -658,7 +654,7 @@ pub(super) fn wire_head(observed: &HeadObservation, db: &DbRef, id: &Bytes) -> R
                     successors: successors
                         .iter()
                         .map(|(db, digest)| split::Successor {
-                            pool: db.pool.as_str().into(),
+                            pool: db.pool.name.as_str().into(),
                             child: Some(proto::SplitChild {
                                 database_id: Bytes::copy_from_slice(&db.db.0.to_be_bytes()),
                                 filter_digest: Bytes::copy_from_slice(digest),
@@ -686,7 +682,7 @@ pub(super) fn wire_head(observed: &HeadObservation, db: &DbRef, id: &Bytes) -> R
         head: Some(head),
         scope: Some(proto::ServingScope::placed(
             proto::ScopeRef { database_id: id.clone(), writer_epoch: observed.writer_epoch },
-            db.pool.as_str(),
+            db.pool.name.as_str(),
             db.cell.as_str(),
         )),
         cut: Some(proto::Cut { database_id: id.clone(), position: at, time_micros: observed.cut.time_micros }),
@@ -742,7 +738,7 @@ pub(super) fn cursor_head(
     let cut = last.cut.as_ref().ok_or_else(incomplete)?;
     let id = db.db.0.to_be_bytes();
     if scope.cell != db.cell.as_str()
-        || scope.pool != db.pool.as_str()
+        || scope.pool != db.pool.name.as_str()
         || coordinates.database_id.as_ref() != id
         || cut.database_id.as_ref() != id
         || coordinates.writer_epoch == 0
@@ -771,22 +767,12 @@ pub(super) fn cursor_head(
         }),
         WireHead::Ended(ended) => {
             let destination = |dest: &proto::pool_watch_ended::Destination| -> Reply<(PoolId, DbId)> {
-                let pool = PoolId::new(dest.pool.as_str()).ok_or_else(incomplete)?;
+                let pool = PoolId::new(db.pool.domain.clone(), logkeeper_contract::PoolName::new(dest.pool.as_str()).ok_or_else(incomplete)?);
                 let id = u128_of(&dest.database_id).map(DbId).ok_or_else(incomplete)?;
                 Ok((pool, id))
             };
             let cause = match ended.cause.as_ref().ok_or_else(incomplete)? {
-                Cause::Moved(moved) => {
-                    let pool = PoolId::new(moved.pool.as_str()).ok_or_else(incomplete)?;
-                    let id = DbId(u128_of(&moved.database_id).ok_or_else(incomplete)?);
-                    let last = moved.last_segment.as_ref().map(inline_genesis).transpose()?.map(Box::new);
-                    if let Some(last) = &last
-                        && (id != db.db || pool == db.pool || ended.root.is_some() || last.predecessor_end() > at)
-                    {
-                        return Err(incomplete());
-                    }
-                    EndCause::Moved { to: (pool, id), last }
-                }
+                Cause::Moved(_) => return Err(incomplete()),
                 Cause::Lost(loss) => EndCause::Lost {
                     successor: loss.successor.as_ref().map(destination).transpose()?,
                 },
@@ -806,7 +792,7 @@ pub(super) fn cursor_head(
                         .map(|successor| {
                             let child = successor.child.as_ref().ok_or_else(incomplete)?;
                             let id = u128_of(&child.database_id).map(DbId).ok_or_else(incomplete)?;
-                            let pool = PoolId::new(&successor.pool).ok_or_else(incomplete)?;
+                            let pool = PoolId::new(db.pool.domain.clone(), logkeeper_contract::PoolName::new(successor.pool.as_str()).ok_or_else(incomplete)?);
                             let digest = child.filter_digest.as_ref().try_into().map_err(|_| incomplete())?;
                             Ok((DbRef { cell: db.cell.clone(), pool, db: id }, digest))
                         })
@@ -838,7 +824,7 @@ pub(super) fn cursor_head(
     };
     let version = HeadVersion(last.version);
     let head = HeadObservation::from_parts(
-        Versioned { value, version, annex: Bytes::new() },
+        Versioned { value, version, pool: db.pool.clone(), annex: Bytes::new() },
         coordinates.writer_epoch,
         version,
         Default::default(),

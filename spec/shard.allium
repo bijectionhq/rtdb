@@ -1061,7 +1061,8 @@ entity AnchorAtCut {
 -- A hosted split ranks live undrained nodes from Open pools in the source pool’s class and PoolDomain.
 -- The selected pool is durable in home’s exact seat intent and in the destination’s domain journal before the Place commits.
 -- The selected node uses its authenticated pool to install the receiver head, continuing the bootstrap database through Logkeeper’s live move when the pools differ.
--- A restarted receiver resumes the recorded live move and only begins serving after it adopts the Place.
+-- A receiver pulls the observed Hot head by one CAS that fences its source and seats the receiver.
+-- After a restart it reads the same head slot and begins serving only after it adopts the Place.
 -- A peer speaking for the placed shard presents a current member certificate from the pool of the installed owner head.
 
 -- R84 Appendix F, L2: grants carry the latest enrollment version and continue while enrollment is pending or unavailable.

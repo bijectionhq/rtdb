@@ -116,10 +116,10 @@ pub enum SealOp {
         kept: Option<Db>,
         edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
     },
-    /// Adopt into this pool the head a pool move ended in `from_pool`, carrying `next_standing`
-    /// (the source's `Live` standing, so a suspension keeps its identity across the move). A
-    /// retry finds the head already adopted here and answers it.
-    Adopt { from_pool: Pool, next_standing: Standing },
+    /// Park the source and verify the owner streams are ready for a destination pull.
+    PrepareMove { expected_version: u64, to_pool: Pool },
+    /// Pull the parked head from the expected source placement and version.
+    Adopt { expected_version: u64, from_pool: Pool, next_standing: Standing },
     /// Declare the `Hot` database lost at `end_position` over the operator's `evidence`, with no
     /// quorum fence, naming `successor` (already born from its newest durable root).
     DeclareLost { expected_version: u64, successor: Db, end_position: u64, evidence: LossEvidence },
@@ -730,7 +730,11 @@ mod tests {
                     state.2 = next_standing;
                     self.events.lock().push(format!("restore:v{}:@{target_position}", state.0));
                 }
-                SealOp::Adopt { from_pool, next_standing } => {
+                SealOp::PrepareMove { expected_version, .. } => {
+                    assert_eq!(state.0, expected_version);
+                    self.events.lock().push(format!("prepare-move:v{}", state.0));
+                }
+                SealOp::Adopt { from_pool, next_standing, .. } => {
                     state.0 += 1;
                     state.2 = next_standing;
                     self.events.lock().push(format!("adopt:v{}:{from_pool}", state.0));
@@ -1471,7 +1475,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_pool_move_ends_the_source_with_nothing_owed_and_the_destination_keeps_the_suspension_identity() {
+    async fn a_pool_move_preserves_the_sources_suspension_for_the_destination() {
         let id = SuspensionId { database_id: Uuid::from_u128(60), writer_epoch: 4, retry_key: b"move".to_vec() };
         let (source_trace, source, source_records, _) = harness((4, 10, Standing::default()));
         let db = Db(id.database_id);
@@ -1484,15 +1488,16 @@ mod tests {
 
         let moved = source.act(LifecycleAct::MovePool { db, to_pool: Pool::new("p2") }).await.unwrap();
         assert_eq!(moved, LifecycleOutcome::Moved { database: db, to_pool: Pool::new("p2"), end_position: 10 });
-        assert_eq!(*source_trace.events.lock(), vec!["end:v6", "exact:v6", "hygiene"], "move-out has no cover");
+        assert_eq!(*source_trace.events.lock(), vec!["prepare-move:v5"]);
         source_trace.events.lock().clear();
         assert_eq!(source.act(LifecycleAct::MovePool { db, to_pool: Pool::new("p2") }).await.unwrap(), moved);
-        assert_eq!(*source_trace.events.lock(), vec!["exact:v6", "hygiene"]);
+        assert_eq!(*source_trace.events.lock(), vec!["prepare-move:v5"]);
         assert_eq!(
             source_records.name(&Pool::new("p1"), "orders").await.unwrap().unwrap().value.serving(),
             Some(db),
             "the source's name binds the database until the route moves"
         );
+        source_trace.standing.lock().2 = Standing::Ended(TerminalDecision::Moved { to_pool: "p2".into(), end_position: 10 });
         let marked = source.act(LifecycleAct::MarkMoved { name: Some(name("orders")), db, to_pool: Pool::new("p2") }).await.unwrap();
         assert_eq!(marked, moved);
         assert_eq!(

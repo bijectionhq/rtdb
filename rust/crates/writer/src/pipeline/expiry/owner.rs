@@ -178,7 +178,7 @@ impl WriterCore {
 
     fn automatic_expiry_index(&self, seat: &SeatedLog) -> Result<RowDeadlineIndex<'_>> {
         let objects = self.options.row_deadline_store.as_ref().ok_or_else(rtdb_log::no_writer)?;
-        let pool = Pool::new(seat.log.db.pool.as_str());
+        let pool = Pool::new(seat.log.db.pool.name.as_str());
         Ok(RowDeadlineIndex::new(objects, &self.options.memory, &pool, Db(seat.log.database())))
     }
 

@@ -3,7 +3,7 @@
 use std::{collections::BTreeSet, sync::Arc};
 
 use bincode::Options;
-use logkeeper_contract::{EndCause, Head};
+use logkeeper_contract::{Head};
 use rtdb_database::serving::{CROSS_POOL, FamilySubjectHistory};
 use rtdb_log::{DatabaseLog, FreshCut, FreshProbe, log_error};
 use rtdb_unit_store::{crypt::lineage, reclaim_ledger::CollectionRecords};
@@ -210,13 +210,7 @@ impl PoolReads {
         let log = self.log.database(member.uuid());
         let head = log.head().await.map_err(log_error)?;
         log.check_head(&head.value).map_err(log_error)?;
-        if matches!(
-            &head.value,
-            Head::End {
-                cause: EndCause::Moved { .. },
-                ..
-            }
-        ) {
+        if head.pool != log.db.pool {
             return Err(cross_pool());
         }
         let control = DatabaseLog::control_annex(&head).map_err(log_error)?;

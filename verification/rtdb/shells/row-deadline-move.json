@@ -1,30 +1,45 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/log/src/deadline.rs"],
+      "paths": [
+        "rust/crates/log/src/scoped_head.rs"
+      ],
       "require": {
-        "the moved head preserves both committed deadline roots": "Head::End \\{ cause: EndCause::Moved \\{ \\.\\. \\}, \\.\\. \\} => Self::Moving\\(roots\\),"
+        "the moved head preserves both committed deadline roots": "if\\ !self\\.move_admitted\\(\\&next\\.db,\\ head\\.version\\)\\ \\{\\ return\\ Err\\(RegisterError::Lost\\);\\ \\}[\\s\\S]*?\\|\\|\\ head\\.feed_key\\ !=\\ next\\.feed_key\\ \\|\\|\\ head\\.annex\\ !=\\ next\\.annex[\\s\\S]*?\\(Head::Cold\\(before\\),\\ Head::Cold\\(after\\)\\)\\ if\\ before\\ ==\\ after"
       }
     },
     {
-      "paths": ["rust/crates/cell/src/lifecycle/seats.rs"],
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats.rs"
+      ],
       "require": {
-        "the destination stages the moved head's roots and invitations before adopting it": "let rtdb_log::deadline::RowDeadlineHead::Moving\\(roots\\) =\\s+rtdb_log::deadline::RowDeadlineHead::from_head\\(&old\\.head\\)[\\s\\S]*?crate::due_runner::row_deadlines::stage_move\\(&self\\.registers, from, &self\\.pool, db, roots, self\\.node\\.as_str\\(\\)\\)\\.await\\?;\\s*for member in members \\{\\s*self\\.registers\\.fired_dues\\(\\)\\.stage_database_move\\(from, &self\\.pool, member\\)\\.await\\?;\\s*\\}\\s*match log\\.adopt_moved\\(moved, &old, inherited_version, origin, floor_frame\\)\\.await"
+        "the destination stages the moved head's roots and invitations before adopting it": "let\\ rtdb_log::deadline::RowDeadlineHead::Open\\(roots\\)\\ =[\\s\\S]*?rtdb_log::deadline::RowDeadlineHead::from_head\\(\\&old\\.head\\)[\\s\\S]*?crate::due_runner::row_deadlines::stage_move\\(\\&self\\.registers,\\ from,\\ \\&self\\.pool,\\ db,\\ roots,\\ self\\.node\\.as_str\\(\\)\\)\\.await\\?;[\\s\\S]*?self\\.registers\\.fired_dues\\(\\)\\.stage_database_move\\(from,\\ \\&self\\.pool,\\ member\\)\\.await\\?;[\\s\\S]*?log\\.seal\\(old\\.head\\.version,\\ Next::Move\\ \\{\\ to:\\ log\\.db\\.pool\\.clone\\(\\)\\ \\}\\)\\.await"
       }
     },
     {
-      "paths": ["rust/crates/fold-persisted/src/row_deadlines.rs"],
+      "paths": [
+        "rust/crates/fold-persisted/src/row_deadlines.rs"
+      ],
       "require": {
         "the copy walks the pages of the slot and fired roots": "let mut root_ids = source\\.reaction_cut_roots\\(roots\\)\\.await\\?;\\s*root_ids\\.extend\\(\\[roots\\.slots, roots\\.fired\\]\\.into_iter\\(\\)\\.flatten\\(\\)\\);[\\s\\S]*?for root in root_ids\\.into_iter\\(\\)\\.map\\(PageDigest\\) \\{[\\s\\S]*?references\\.push\\(reference\\);[\\s\\S]*?cow_tree::reachable_many\\(&source\\.pages, references\\)\\.await\\?[\\s\\S]*?self\\.pages\\.put_copied\\(&page, bytes\\)\\.await\\?;",
         "each staged invitation retains the committed armed event identity and deadline": "for \\(role, armed\\) in slots\\.armed\\(\\) \\{\\s+visit\\(RowDeadlineTimer \\{\\s+target: DueTarget::Unsharded,\\s+table: address\\.table\\.clone\\(\\), row_key: address\\.row_key\\.clone\\(\\), role: role\\.to_owned\\(\\),\\s+at_micros: armed\\.at_micros, event_id: armed\\.event_id,\\s+\\}\\)\\.await\\?;"
       }
     },
     {
-      "paths": ["rust/crates/cell/src/due_runner/row_deadlines.rs"],
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats.rs"
+      ],
+      "require": {
+        "source cleanup waits for the destination pool in the shared head": "if\\ adopted\\.pool\\ !=\\ destination\\.db\\.pool\\ \\|\\|\\ adopted\\.pool\\ ==\\ log\\.db\\.pool\\ \\{[\\s\\S]*?return\\ Err\\(log_error\\(Refusal::Busy\\)\\);[\\s\\S]*?self\\.registers\\.timers\\(\\)\\.retire_database_move\\(\\&self\\.pool,\\ member\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/due_runner/row_deadlines.rs"
+      ],
       "require": {
         "copied roots stage only armed work through the destination due queue": "destination\\.copy_from\\(&source, roots\\)\\.await\\?;\\s+destination\\.visit_armed\\(roots, \\|row\\| async move \\{ arm\\(registers, to, db, &row, armed_by\\)\\.await \\}\\)\\.await",
-        "the source moved head can only settle against its named destination": "Head::End \\{ cause: EndCause::Moved \\{ to, \\.\\. \\}, \\.\\. \\} => \\{\\s+let destination = DbRef \\{ cell: log\\.db\\.cell\\.clone\\(\\), pool: to\\.0\\.clone\\(\\), db: to\\.1 \\};\\s+return settle_moved_invitation\\(&log, &destination, observed\\.version\\)\\.await;",
-        "retiring a source invitation waits for an adopted destination version": "match heads\\.read\\(destination,\\s*None\\)\\.await \\{\\s+Ok\\(adopted\\) if adopted\\.head\\.version > moved => Ok\\(true\\),\\s+Ok\\(_\\) \\| Err\\(Refusal::NotFound\\) => Err\\(rtdb_log::log_error\\(Refusal::Busy\\)\\),",
+        "a source invitation settles only when the published route matches the new head pool": "if\\ observed\\.pool\\ !=\\ log\\.db\\.pool\\ \\{[\\s\\S]*?return\\ Ok\\(records\\.read_route\\(\\&cell,\\ db\\)\\.await\\?\\.is_some_and\\(\\|route\\|\\ route\\.value\\.pool\\.as_str\\(\\)\\ ==\\ observed\\.pool\\.name\\.as_str\\(\\)\\)\\);",
         "destination work before the head exists remains eligible for retry": "let mut observed = log\\.head\\(\\)\\.await\\.map_err\\(\\|error\\| \\{\\s+rtdb_log::log_error\\(if error == Refusal::NotFound \\{ Refusal::Busy \\} else \\{ error \\}\\)\\s+\\}\\)\\?;"
       }
     }

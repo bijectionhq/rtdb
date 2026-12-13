@@ -44,7 +44,6 @@ impl SegmentShipper {
         else { return Err(crate::log_error(Refusal::InvalidBasis)); };
         if !segment.consistent() || !segment.genesis.well_formed() || !successor.consistent()
             || !successor.genesis.well_formed() || !segment.db().same_database(successor.db())
-            || segment.genesis.domain != successor.genesis.domain
             || *id != segment.id || *base != segment.genesis.base || members.as_slice() != segment.members()
         {
             return Err(crate::log_error(Refusal::InvalidBasis));

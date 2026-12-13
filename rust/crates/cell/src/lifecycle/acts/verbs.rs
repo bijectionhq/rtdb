@@ -810,31 +810,25 @@ impl LifecycleActs {
         }
     }
 
-    /// Pool move, source side: seals `End{Moved{to_pool}}` with the empty exact set (the
-    /// destination derives the whole set). Admitted while suspended (Amendment 8).
+    /// Parks the source at a complete checkpoint before the destination pulls its head.
     pub async fn move_out(&self, db: Db, to_pool: Pool) -> Result<LifecycleOutcome> {
-        let (version, lsn, current) = self.heads.read_standing(db).await?;
-        if let Standing::Ended(TerminalDecision::Moved { to_pool: moved, end_position }) = &current {
-            if moved != to_pool.as_str() {
-                return Err(ended(db));
+        let tenancy = self.residency.tenancy(db);
+        let _turn = tenancy.lock_turn().await;
+        let (version, _, standing) = self.heads.read_standing(db).await?;
+        match standing {
+            Standing::Ended(TerminalDecision::Moved { to_pool: current, end_position }) if current == to_pool.as_str() => {
+                return Ok(LifecycleOutcome::Moved { database: db, to_pool, end_position });
             }
-            self.finish_standing_seal(db, version, *end_position, &DueSet::empty(), Vec::new()).await?;
-            return Ok(LifecycleOutcome::Moved { database: db, to_pool, end_position: *end_position });
+            Standing::Ended(_) => return Err(ended(db)),
+            Standing::Live { .. } => {}
         }
-        let decision = TerminalDecision::Moved { to_pool: to_pool.as_str().to_owned(), end_position: lsn };
-        current.step(StandingEvent::End(decision.clone())).map_err(|refusal| refusal.into_anomaly())?;
-        let moved = self.heads.derive(db, Disposition::Ended(EndDisposition::Moved)).await?;
-        let plan = SealPlan::unbracketed(SealOp::End { expected_version: version, decision }, moved, version + 1);
-        match self.execute_seal_plan(db, plan, Vec::new()).await? {
-            SealOutcome::Sealed { .. } => Ok(LifecycleOutcome::Moved { database: db, to_pool, end_position: lsn }),
+        match self.heads.apply_seal(db, SealOp::PrepareMove { expected_version: version, to_pool: to_pool.clone() }).await? {
+            SealOutcome::Sealed { lsn, .. } => Ok(LifecycleOutcome::Moved { database: db, to_pool, end_position: lsn }),
             SealOutcome::Equivocated(_) => Err(quarantined_during("pool move")),
         }
     }
 
-    /// Pool move, destination side: adopts the head the source ended, carrying the source's
-    /// `Live` standing stepped through `PoolMove` (a suspension keeps its identity), bracketed by
-    /// both reports of the destination's derivation, and binds `name` here after the seal. The
-    /// route still names `from_pool`: the desk moves it once this name binds.
+    /// The destination stages its deadlines, pulls the parked head and binds its name before route publication.
     pub async fn adopt(&self, db: Db, name: Option<&DatabaseName>, from_pool: Pool) -> Result<LifecycleOutcome> {
         let (source_version, _, carried) = self.heads.moved_standing(db, &from_pool).await?;
         let version = source_version.checked_add(1).ok_or_else(|| rtdb_log::log_error(logkeeper_contract::Refusal::Corrupted))?;
@@ -845,7 +839,7 @@ impl LifecycleActs {
         let plan = SealPlan::bracketed(
             &DueSet::empty(),
             after,
-            SealOp::Adopt { from_pool, next_standing },
+            SealOp::Adopt { expected_version: source_version, from_pool, next_standing },
             version,
         );
         let records = name.map(|name| PostSealRecord::Name(NameWrite::Bind { name: name.clone(), db, route: RouteClaim::Keep }))
@@ -859,8 +853,7 @@ impl LifecycleActs {
     }
 
     /// Pool move, source side, last step: once the route names `to_pool`, `name`'s
-    /// `Bound{db} → Moved{db, to_pool}` here. Only a database this pool ended by moving it to
-    /// `to_pool` is marked; a retry finds the name moved.
+    /// `Bound{db} → Moved{db, to_pool}` here. Only the placement confirmed by the head is marked.
     pub async fn mark_moved(&self, db: Db, name: Option<&DatabaseName>, to_pool: Pool) -> Result<LifecycleOutcome> {
         let (_, _, current) = self.heads.read_standing(db).await?;
         let Standing::Ended(TerminalDecision::Moved { to_pool: moved, end_position }) = current else {

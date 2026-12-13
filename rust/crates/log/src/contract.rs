@@ -44,7 +44,7 @@ mod tests {
     use std::{num::NonZeroU32, sync::Arc, time::Duration};
 
     use logkeeper::{LogConfig, MemoryRegisters};
-    use logkeeper_contract::{CellId, Clock, NodeId, PoolId, Refusal, Scope};
+    use logkeeper_contract::{CellId, Clock, NodeId, Refusal, Scope};
     use logkeeper_testkit::MemorySegmentKeys;
     use rtdb_effects::{
         Skew,
@@ -95,14 +95,14 @@ mod tests {
 
         det.block_on(async move {
             let cell = CellId::new("cell").unwrap();
-            let pool = PoolId::new("pool").unwrap();
+            let pool = logkeeper_testkit::test_pool("pool");
             let scope = Scope {
                 cell: cell.clone(),
                 pool: pool.clone(),
             };
             let (keepers, ports) =
                 in_process(cell.clone(), 6, 3, 1_000, &effects).unwrap();
-            let boundary = ports.boundary([1; 32], NodeId(1), logkeeper_testkit::test_domain(), pool.clone());
+            let boundary = ports.boundary([1; 32], NodeId(1), pool.clone());
             let faulty_port = Arc::new(Faulty::new(
                 ArcKeeperPort(boundary.port),
                 consultation,
@@ -113,7 +113,6 @@ mod tests {
                 Arc::new(MemoryRegisters::new()),
                 boundary.placement,
                 cell.clone(),
-                logkeeper_testkit::test_domain(),
                 pool.clone(),
                 1_000,
                 LogConfig::new(Duration::from_millis(1_000)),

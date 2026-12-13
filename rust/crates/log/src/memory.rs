@@ -11,8 +11,8 @@ use std::{
 
 use logkeeper::{KeeperPort, PortError};
 use logkeeper_contract::{
-    BoxFuture, Caller, CellId, DomainId, ED25519, IdentitySignature, IdentitySigner, IdentityVerifier,
-    KeeperId, KeyDigest, Member, NodeId, PoolId, Scope, SignKind, Signer, Zone,
+    BoxFuture, Caller, CellId, ED25519, IdentitySignature, IdentitySigner, IdentityVerifier,
+    KeeperId, KeyDigest, Member, NodeId, PoolId, Role, Scope, SignKind, Signer, Zone,
     verify_signature,
 };
 use logkeeper_keeper::{Held, KeeperIdentity, SegmentStore, StoreSettings};
@@ -58,7 +58,7 @@ impl IdentityVerifier for KeeperPublicKeys {
             && verify_signature(expected, kind, bytes, value)).then(|| zone.clone())
     }
 
-    fn verify_node(&self, _: NodeId, _: &CellId, _: &PoolId, _: u64, _: SignKind, _: &[u8], _: &IdentitySignature) -> bool {
+    fn verify_keeper_node(&self, _: logkeeper_contract::KeeperId, _: &CellId, _: u64, _: SignKind, _: &[u8], _: &IdentitySignature) -> bool {
         false
     }
 }
@@ -160,17 +160,14 @@ impl KeeperPorts {
     }
 
     /// Builds one process's [`KeeperBoundary`] over this in-process keeper set.
-    pub fn boundary(&self, key: KeyDigest, node: NodeId, domain: DomainId, pool: PoolId) -> KeeperBoundary {
+    pub fn boundary(&self, key: KeyDigest, node: NodeId, pool: PoolId) -> KeeperBoundary {
         let port: Arc<dyn KeeperPort> = Arc::new(InProcessKeeperPort {
             shared: Arc::clone(&self.shared),
             caller: Caller {
                 key,
                 node,
-                domain: (!pool.is_reserved()).then_some(domain),
-                scope: Scope {
-                    cell: self.shared.cell.clone(),
-                    pool,
-                },
+                cell: self.shared.cell.clone(),
+                role: Role::Pool(pool),
             },
         });
         KeeperBoundary::new(port, Placement::Static(self.shared.members.clone()))
@@ -335,7 +332,7 @@ mod held_read_tests {
     fn in_process_keepers_supply_availability_zone_ids_to_segment_placement() {
         let cell = CellId::new("cell").unwrap();
         let (_, ports) = in_process(cell, 6, 3, 1_000, &rtdb_effects::system::effects()).unwrap();
-        let boundary = ports.boundary([1; 32], NodeId(1), logkeeper_testkit::test_domain(), PoolId::new("pool").unwrap());
+        let boundary = ports.boundary([1; 32], NodeId(1), logkeeper_testkit::test_pool("pool"));
         let Placement::Static(members) = boundary.placement else { panic!("expected a static in-process roster"); };
         let zones: Vec<_> = members.iter().map(|member| member.zone.as_str()).collect();
         assert_eq!(zones, ["euw1-az1", "euw1-az2", "euw1-az3", "euw1-az1", "euw1-az2", "euw1-az3"]);
@@ -356,7 +353,7 @@ mod held_read_tests {
     async fn a_member_call_refuses_a_legacy_zone_name() {
         let cell = CellId::new("cell").unwrap();
         let (keepers, ports) = in_process(cell.clone(), 1, 1, 1_000, &rtdb_effects::system::effects()).unwrap();
-        let boundary = ports.boundary([1; 32], NodeId(1), logkeeper_testkit::test_domain(), PoolId::new("pool").unwrap());
+        let boundary = ports.boundary([1; 32], NodeId(1), logkeeper_testkit::test_pool("pool"));
         let member = keepers.members().remove(0);
         let request = SegRequest::Witness { cell, nonce: [1; 32] };
         assert!(boundary.port.call_member(&member, request.clone()).await.is_ok());
@@ -378,10 +375,10 @@ mod held_read_tests {
     #[tokio::test(start_paused = true)]
     async fn a_held_read_the_keeper_cannot_hold_is_answered_at_once_not_at_its_bound() {
         let cell = CellId::new("cell").unwrap();
-        let pool = PoolId::new("pool").unwrap();
+        let pool = logkeeper_testkit::test_pool("pool");
         let (keepers, ports) = in_process(cell.clone(), 3, 3, 1_000, &rtdb_effects::system::effects()).unwrap();
         let keeper = keepers.members()[0].keeper;
-        let port = ports.boundary([1; 32], NodeId(1), logkeeper_testkit::test_domain(), pool.clone()).port;
+        let port = ports.boundary([1; 32], NodeId(1), pool.clone()).port;
         let started = tokio::time::Instant::now();
         let reply = port.call(keeper, held_position(&cell, &pool)).await.unwrap();
         assert!(matches!(reply, SegReply::Refused(SegRefusal::Busy | SegRefusal::NotFound | SegRefusal::NotInScope)), "{reply:?}");
@@ -391,10 +388,10 @@ mod held_read_tests {
     #[tokio::test]
     async fn a_held_read_on_a_stopped_keeper_is_unreachable() {
         let cell = CellId::new("cell").unwrap();
-        let pool = PoolId::new("pool").unwrap();
+        let pool = logkeeper_testkit::test_pool("pool");
         let (keepers, ports) = in_process(cell.clone(), 3, 3, 1_000, &rtdb_effects::system::effects()).unwrap();
         let keeper = keepers.members()[0].keeper;
-        let port = ports.boundary([1; 32], NodeId(1), logkeeper_testkit::test_domain(), pool.clone()).port;
+        let port = ports.boundary([1; 32], NodeId(1), pool.clone()).port;
         assert!(keepers.stop(keeper));
         assert_eq!(port.call(keeper, held_position(&cell, &pool)).await, Err(PortError::Unreachable));
     }

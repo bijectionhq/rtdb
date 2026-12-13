@@ -25,7 +25,7 @@ impl PoolWatch {
         );
         let verifier = node
             .access
-            .feed_verifier(&self.pool)
+            .feed_verifier(&self.pool).await
             .map_err(|error| refusal(&error))?
             .ok_or(Reason::Unavailable(Empty {}))?;
         let initial_position = request_position(node.access.cell(), &selection.feed)?.cloned();

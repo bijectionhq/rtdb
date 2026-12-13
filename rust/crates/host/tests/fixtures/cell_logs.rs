@@ -7,8 +7,7 @@ use rtdb_unit_store::unit_store::UnitStore;
 use std::{sync::Arc, time::Duration};
 
 use logkeeper_contract::{
-    CellId, Clock, DbRef, Ending, Feed, Head, Heads, IdentityVerifier, KeyDigest, Lsn, Maintenance, Next, PoolId,
-    HeadReads, Record, RootBasis, Scope, Sealed, SegmentReads, Versioned,
+    CellId, Clock, DbRef, Ending, Feed, Head, Heads, IdentityVerifier, KeyDigest, Lsn, Maintenance, Next, HeadReads, Record, RootBasis, Scope, Sealed, SegmentReads, Versioned,
 };
 use rtdb_log::{CellLimits, DatabaseLog, checked_head, log_anomaly, memory::KeeperCell, no_writer, write_anomaly};
 use rtdb_value::error::{Anomaly, Result};
@@ -88,7 +87,7 @@ impl CellLogs {
 
     /// The cell and pool every database of this register lives in.
     pub fn scope() -> Scope {
-        Scope { cell: CellId::new("cell").expect("a valid cell name"), pool: PoolId::new("pool").expect("a valid pool name") }
+        Scope { cell: CellId::new("cell").expect("a valid cell name"), pool: logkeeper_testkit::test_pool("pool") }
     }
 
     /// The verifier of the register's keepers' identities, as the cell CA's.

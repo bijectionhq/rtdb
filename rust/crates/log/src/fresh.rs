@@ -161,7 +161,7 @@ mod tests {
     use logkeeper::{KeeperPort, Log, LogConfig, MemoryRegisters};
     use logkeeper_contract::{
         BoxFuture, CellId, DbRef, Feed, Fresh, Head, HeadVersion, Heads, IdentityVerifier, Lsn, Next, NoRoots, NodeId,
-        PoolId, ReadResult, HeadReads, Record, Scope, Sealed, Versioned, Writer, chain_base,
+        ReadResult, HeadReads, Record, Scope, Sealed, Versioned, Writer, chain_base,
     };
     use logkeeper_testkit::MemorySegmentKeys;
     use rtdb_effects::WallTime;
@@ -182,7 +182,7 @@ mod tests {
     const NODE: &str = "node-1";
 
     fn scope() -> Scope {
-        Scope { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap() }
+        Scope { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool") }
     }
 
     /// Node 1's log client over an in-process set of three keepers in three zones, its keeper calls decorated with the
@@ -197,11 +197,11 @@ mod tests {
     fn keepers(det: &DeterministicEffects) -> Keepers {
         let scope = scope();
         let (keepers, ports) = in_process(scope.cell.clone(), 3, 3, QUIET_MS, &det.effects()).unwrap();
-        let boundary = ports.boundary(KEY, NodeId(1), logkeeper_testkit::test_domain(), scope.pool.clone());
+        let boundary = ports.boundary(KEY, NodeId(1), scope.pool.clone());
         let port: Arc<dyn KeeperPort> =
             Arc::new(Faulty::new(ArcKeeperPort(boundary.port), det.consultation(), ProcessIdentity::new(NODE)));
         let tier = LogTier::new(
-            port, Arc::new(MemoryRegisters::new()), boundary.placement, scope.cell, logkeeper_testkit::test_domain(), scope.pool, QUIET_MS,
+            port, Arc::new(MemoryRegisters::new()), boundary.placement, scope.cell, scope.pool, QUIET_MS,
             LogConfig::new(Duration::from_millis(QUIET_MS)), keepers.verifier(), Arc::new(MemorySegmentKeys::new()),
             Arc::new(NoRoots),
         ).unwrap();

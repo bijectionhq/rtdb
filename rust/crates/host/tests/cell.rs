@@ -299,7 +299,7 @@ async fn a_parked_database_wakes_on_another_node_with_every_write() {
     let Verdict::Accept { scope } = second.wake(db).await.unwrap() else { panic!("expected a wake") };
     assert_eq!(scope.r#ref.database_id, db);
     assert_eq!(scope.r#ref.writer_epoch, second.head_version(db).await.unwrap().1.0);
-    assert_eq!((scope.pool.as_str(), scope.cell.as_str()), (POOL, support::CELL));
+    assert_eq!((scope.pool.name.as_str(), scope.cell.as_str()), (POOL, support::CELL));
     let session = second.session(db).await.unwrap();
     assert!(matches!(head(&second, db).await, Head::Hot { .. }));
     assert_eq!(session.docs(None).await.unwrap(), docs(&[(1, "parked")]));
@@ -462,7 +462,7 @@ async fn rewind_fork_floor(move_pools: bool) {
         _ => panic!("Heads reports the child's inherited floor"),
     };
     birth.verify().unwrap();
-    assert_eq!(birth.witness.genesis.db.pool.as_str(), POOL);
+    assert_eq!(birth.witness.genesis.db.pool.name.as_str(), POOL);
     let inherited = birth.branch().unwrap();
     let to = TerminalCut { position: inherited.cut.basis.version.0, time_micros: inherited.time_micros() };
     assert_eq!(to, TerminalCut { position, time_micros: Some(time) });
@@ -855,7 +855,7 @@ async fn after_search_a_fork_an_erase_and_a_refused_loss_every_object_is_sealed_
     // What a finished disposal leaves by design, written out here: its `End` head names D′ and holds none of its data
     // or keys. Its `disposed/` tombstone went last, since no registry of the parent pins D′.
     let simple = successor.0.simple();
-    let tombstones = [format!("register head/{POOL}/")];
+    let tombstones = [format!("register head/{}/", support::DOMAIN)];
     left.extend(head_keys.into_iter().map(|key| format!("register {key}")));
     let keys_destroyed = |path: &str| path.ends_with(&format!("/keys/e2e/lineage/{simple}/destroyed.obj"));
     for key in register_store.list("", None, usize::MAX).await.unwrap() {
@@ -993,7 +993,7 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool { haystack.windows(needle.le
 // Must NOT happen: D written in P1 after the End; D' adopted at any version but End's + 1; a second adoption of D's End
 //    (the create-only CAS refuses it); A serving D after step 2.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_pool_move_ends_the_database_in_its_old_pool_and_its_successor_adopts_it_with_continuous_versions() {
+async fn a_pool_move_rehomes_one_head_with_continuous_versions() {
     let cell = Cell::new();
     let first = cell.start_node().await.unwrap();
     let second = cell.start_node_in(OTHER_POOL).await.unwrap();
@@ -1003,19 +1003,14 @@ async fn a_pool_move_ends_the_database_in_its_old_pool_and_its_successor_adopts_
     assert_eq!((writer, version), (first.writer_key(), HeadVersion(2)));
 
     let route = first.move_to(db, "orders", &second).await.unwrap();
-    let (ended, version) = first.head_version(db).await.unwrap();
-    let Head::End { end, root: Some(_), cause: EndCause::Moved { to: (pool, successor), .. }, .. } = ended else {
-        panic!("the move ended the database in its old pool: {ended:?}")
-    };
-    assert_eq!((pool.as_str(), successor.0, version), (OTHER_POOL, db.0.as_u128(), HeadVersion(4)), "End names the successor pool at v=4, after the park's v=3");
-
     let (adopted, version) = second.head_version(db).await.unwrap();
-    let Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, .. }, .. }) = adopted else { panic!("the successor adopted a Cold head: {adopted:?}") };
-    assert_eq!((through, version), (end, HeadVersion(5)), "the adoption continues the versions at End's + 1");
+    assert_eq!(first.head_version(db).await.unwrap(), (adopted.clone(), version));
+    assert!(matches!(adopted, Head::Cold(_)));
+    assert_eq!(version, HeadVersion(4));
 
     let session = second.session(db).await.unwrap();
     let (Head::Hot { segment: s2, writer, genesis }, version) = second.head_version(db).await.unwrap() else { panic!("the session woke it") };
-    assert_eq!((writer, version, genesis.db.pool.as_str()), (second.writer_key(), HeadVersion(6), OTHER_POOL));
+    assert_eq!((writer, version, genesis.db.pool.name.as_str()), (second.writer_key(), HeadVersion(5), OTHER_POOL));
     assert!(matches!(cell.segment_key(OTHER_POOL, db, s2).await.unwrap(), SegmentKey::Present(_)), "the woken segment has its K_S");
     assert_eq!(session.docs(None).await.unwrap(), docs(&[(1, "moved")]));
     second.put(db, &[(2, "after the move")]).await.unwrap();
@@ -1027,7 +1022,7 @@ async fn a_pool_move_ends_the_database_in_its_old_pool_and_its_successor_adopts_
         "the old pool answers Moved with the route's pool and generation",
     );
     second.acts().adopt(db, Some(&DatabaseName::parse("orders").unwrap()), first.pool()).await.unwrap();
-    assert_eq!(second.head_version(db).await.unwrap().1, HeadVersion(6), "a second adoption changes nothing");
+    assert_eq!(second.head_version(db).await.unwrap().1, HeadVersion(5), "a second adoption changes nothing");
     assert_eq!(cell.segment_key(POOL, db, s1).await.unwrap(), SegmentKey::Retired, "the park dropped S1 under its checkpoint");
     first.kill().await;
     second.kill().await;

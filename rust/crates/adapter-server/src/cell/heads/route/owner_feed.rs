@@ -67,7 +67,7 @@ impl OwnerAuthority {
     }
 
     fn require_local_owner(&self, seat: &LiveOwner, local_pool: &str) -> Reply<()> {
-        if seat.pool.as_str() != local_pool {
+        if seat.pool.name.as_str() != local_pool {
             return Err(self.moved(seat));
         }
         if seat.installed_head.is_none() {
@@ -77,7 +77,7 @@ impl OwnerAuthority {
     }
 
     fn moved(&self, seat: &LiveOwner) -> Reason {
-        Reason::Moved(proto::refusal::Moved { pool: seat.pool.to_string(), route_generation: self.generation.0 })
+        Reason::Moved(proto::refusal::Moved { pool: seat.pool.name.to_string(), route_generation: self.generation.0 })
     }
 
     fn admit_reader(&self, principal: &Principal, now: WallTime) -> Reply<()> {
@@ -149,7 +149,7 @@ impl OwnerSnapshot {
     async fn named_pin(
         &self, heads: &NodeHeads, database: DatabaseId, name: &str, after: u64,
     ) -> Reply<PlaceCensusHold> {
-        let witnessed = heads.access.feed_pin_witness(self.seat.pool.as_str(), self.seat.database)
+        let witnessed = heads.access.feed_pin_witness(self.seat.pool.name.as_str(), self.seat.database)
             .await.map_err(|error| refusal(&error))?;
         self.head.named_feed_hold(name, after, witnessed).map_err(|error| feed_pin_refusal(database, &error))
     }
@@ -513,12 +513,12 @@ mod tests {
         let owner_db = uuid::Uuid::from_u128(2);
         let mut seat = LiveOwner {
             shard: rtdb_format::log_record::shard::ShardId(1), database: owner_db,
-            pool: logkeeper_contract::PoolId::new("third").unwrap(), installed_head: Some(5),
+            pool: logkeeper_testkit::test_pool("third"), installed_head: Some(5),
         };
         assert_eq!(authority.require_local_owner(&seat, "owner"), Err(Reason::Moved(proto::refusal::Moved {
             pool: "third".into(), route_generation: 3,
         })));
-        seat.pool = logkeeper_contract::PoolId::new("owner").unwrap();
+        seat.pool = logkeeper_testkit::test_pool("owner");
         authority.require_local_owner(&seat, "owner").unwrap();
         seat.installed_head = None;
         assert!(matches!(authority.require_local_owner(&seat, "owner"), Err(Reason::Unavailable(_))));

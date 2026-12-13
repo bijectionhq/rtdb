@@ -165,7 +165,7 @@ variable "registers_bucket_name" {
 variable "advance_directory" {
   description = "Application pools served by the signed owner-feed directory."
   type = object({
-    pools = set(string)
+    pools = set(object({ domain = string, name = string }))
   })
   default = null
 
@@ -173,7 +173,9 @@ variable "advance_directory" {
     condition = var.advance_directory == null ? true : (
       length(var.advance_directory.pools) > 0 &&
       alltrue([for pool in var.advance_directory.pools :
-        can(regex("^[A-Za-z0-9._-]{1,63}$", pool)) && !contains([".", "..", "keepers", "control"], pool)
+        can(regex("^[a-z0-9-]{1,63}$", pool.domain)) &&
+        can(regex("^[a-z0-9-]{1,63}$", pool.name)) &&
+        !contains(["keepers", "control", "ingress"], pool.name)
       ])
     )
     error_message = "Use configured application pool names."

@@ -24,7 +24,7 @@ pub(super) async fn retire(
         (EndCause::Terminal { last: None, .. }, RootBasis::Empty) if end == Lsn(0) => return Ok(true),
         (EndCause::Terminal { last: None, .. }, RootBasis::Fork { cap, .. }) if *cap == end => return Ok(true),
         (EndCause::Terminal { last: None, .. } | EndCause::Split { .. }, RootBasis::Checkpoint(checkpoint))
-            if checkpoint.db == log.db && checkpoint.through == end =>
+            if checkpoint.db.same_database(&log.db) && checkpoint.through == end =>
         {
             describe(log, checkpoint.genesis()).await?
         }
@@ -34,7 +34,7 @@ pub(super) async fn retire(
     let mut through = end;
     let mut segment = first;
     while let Some(current) = segment {
-        if current.genesis.db != log.db || !current.genesis.well_formed() {
+        if !current.genesis.db.same_database(&log.db) || !current.genesis.well_formed() {
             return Err(rtdb_log::log_error(Refusal::Corrupted));
         }
         let extent = SegmentExtent::fenced(&current.genesis, through);
@@ -50,7 +50,7 @@ pub(super) async fn retire(
             }
             Predecessor::Checkpoint(checkpoint)
             | Predecessor::Root { basis: RootBasis::Reroot { prev: checkpoint, .. }, .. }
-                if checkpoint.db == log.db =>
+                if checkpoint.db.same_database(&log.db) =>
             {
                 (describe(log, checkpoint.genesis()).await?, checkpoint.through)
             }

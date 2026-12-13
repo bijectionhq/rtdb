@@ -88,7 +88,7 @@ impl TryFrom<String> for PoolName {
     type Error = Anomaly;
 
     fn try_from(name: String) -> Result<Self> {
-        if !valid_segment(&name) || matches!(name.as_str(), "control" | "ingress") {
+        if !valid_segment(&name) || matches!(name.as_str(), "control" | "ingress" | "keepers") {
             return Err(Anomaly::from_code(crate::errors::INVALID_POOL_NAME, "A data pool requires 1 to 63 bytes of [a-z0-9-] and a non-reserved name"));
         }
         Ok(Self(name))
@@ -238,6 +238,7 @@ mod tests {
         assert!(PoolName::try_from("x".repeat(64)).is_err());
         assert!(DomainName::try_from("x".repeat(64)).is_err());
         assert!(serde_json::from_str::<PoolName>(r#""control""#).is_err());
+        assert!(serde_json::from_str::<PoolName>(r#""keepers""#).is_err());
         assert_eq!(serde_json::from_str::<PoolName>(r#""warehouse-1""#).unwrap().as_str(), "warehouse-1");
         assert_eq!(serde_json::from_str::<DomainName>(r#""domain-1""#).unwrap().as_str(), "domain-1");
 

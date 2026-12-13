@@ -11,7 +11,11 @@ Seal pack headers, archive ranges and page cursors carry `Lsn` across the log, u
 The pack decoder derives object byte ranges from those LSNs and the encoded opening index.
 The Logkeeper pin admits log format 23, segment wire version `0xDA`, and keeper store version 3.
 Every genesis and segment header commits to its storage domain.
-Each node holds one Logkeeper client for its certificate's pool and the domain bound by the pool's `PoolDomain` record.
+Each node holds one Logkeeper client whose pool identity carries the domain from its `PoolDomain` record.
+The domain is also the key home's scope and is immutable for a database.
+One head at `head/<domain>/<hh>/<db:032x>` holds the authoritative pool and writer.
+A destination node pulls a move with one conditional swap.
+A Hot move fences and installs its successor, and a checkpointed move parks at the source before the destination rehomes the Cold image.
 Nodes and followers share a `KeeperDirectory` with their Logkeeper mTLS transport.
 The directory learns canonical IPv6 endpoint sets from `logkeeper/keeper-hint/v9` and resolves a keeper by its identity.
 The Logkeeper transport dials IPv6 and matches the keeper's certificate to the ID and zone in calls addressed to genesis members.
@@ -25,8 +29,8 @@ Genesis, append, beacon and prefix trim require the authenticated owning pool.
 Segment queries, reads, descriptions, plaintext commitments, fences, repairs and covered drops may cross pools in the same cell and storage domain.
 After a covered drop deletes the segment key, Logkeeper attempts to fence any keeper that returns `NotFenced` and retries that keeper's ciphertext drop once if fencing succeeds.
 Logkeeper owner keepers extend pool-feed read, tail, held tail, replay, replay cursor and route admission to data pools in the same cell and storage domain.
-An owner persists the attested pool-to-domain binding and restores it before serving a feed after restart.
-An unknown or conflicting binding denies cross-pool feed access, and the client checks the genesis domain of every advance page entry.
+An owner compares the domain in the authenticated data pool's identity with the domain in the stream scope.
+The client checks the genesis pool domain of every advance page entry.
 Every owner-feed RPC preserves typed keeper refusals.
 An owner-feed `Malformed` is a definite, non-retryable refusal of the request, surfaced by RTDB as `rtdb/log-malformed-request`.
 A keeper's `Malformed` on quorum and segment paths counts as unavailable.

@@ -299,7 +299,7 @@ impl HeadAccess {
         let mut shards = Vec::new();
         for (shard, db) in shard_databases(placement).into_iter().filter(|(shard, _)| owner.is_none_or(|owner| owner == *shard)) {
             self.registers.control_records().require_clear_quarantine(&self.cell, db).await?;
-            let log = self.logs.of(&reader.pool)?.database(db.0);
+            let log = self.logs.of(&reader.pool).await?.database(db.0);
             let observed = match log.observe_head().await {
                 Ok(observed) => observed,
                 Err(Refusal::NotFound) => return Err(changed().into()),
@@ -307,7 +307,7 @@ impl HeadAccess {
             };
             let roots = match log.read_row_deadline_head(&observed.head).await.map_err(keeper_refusal)? {
                 RowDeadlineHead::Open(roots) => roots,
-                RowDeadlineHead::Moving(_) | RowDeadlineHead::Frozen { .. } | RowDeadlineHead::Gone => return Err(changed().into()),
+                RowDeadlineHead::Frozen { .. } | RowDeadlineHead::Gone => return Err(changed().into()),
             };
             shards.push(ShardDeadlines { shard, db, observed, log, roots });
         }
@@ -445,22 +445,22 @@ impl HeadAccess {
 
     /// What `holder`'s head says of `due`: `holder` is the database whose slots are read.
     async fn standing_at(&self, pool: &Pool, due: &FiredDue, owner: ShardId, holder: Db) -> Result<FiredStanding> {
-        let log = self.logs.of(pool)?.database(holder.0);
+        let log = self.logs.of(pool).await?.database(holder.0);
         let observed = match log.observe_head().await {
             Ok(observed) => observed,
             Err(Refusal::NotFound) => return Ok(FiredStanding::Undecided),
             Err(error) => return Err(keeper_refusal(error)),
         };
+        if observed.head.pool != log.db.pool {
+            let route = self.registers.control_records().read_route(&self.cell, due.db).await?;
+            return Ok(if route.is_some_and(|route| route.value.pool != *pool) {
+                FiredStanding::Spurious
+            } else {
+                FiredStanding::Undecided
+            });
+        }
         let roots = match log.read_row_deadline_head(&observed.head).await.map_err(keeper_refusal)? {
             RowDeadlineHead::Open(roots) => roots,
-            RowDeadlineHead::Moving(_) => {
-                let route = self.registers.control_records().read_route(&self.cell, due.db).await?;
-                return Ok(if route.is_some_and(|route| route.value.pool != *pool) {
-                    FiredStanding::Spurious
-                } else {
-                    FiredStanding::Undecided
-                });
-            }
             RowDeadlineHead::Frozen { .. } | RowDeadlineHead::Gone => return Ok(FiredStanding::Spurious),
         };
         let memory = MemoryBudget::new(1 << 20);
@@ -479,7 +479,7 @@ impl HeadAccess {
     ) -> std::result::Result<Option<RowDeadlineRead>, SealedChangesError> {
         if reader.pool.as_str() != pool { return Err(keeper_refusal(Refusal::Unreachable).into()); }
         self.registers.control_records().require_clear_quarantine(&self.cell, Db(database)).await?;
-        let log = self.logs.of(&reader.pool)?.database(database);
+        let log = self.logs.of(&reader.pool).await?.database(database);
         let observed = match log.observe_head().await {
             Ok(observed) => observed,
             Err(Refusal::NotFound) => return Ok(None),

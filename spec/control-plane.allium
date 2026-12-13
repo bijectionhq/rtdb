@@ -835,11 +835,13 @@ rule RestoreDatabaseAdvancesWriterEpoch {
 }
 
 rule PoolMoveWithinSameDomain {
-    -- Pool moves stay within one storage domain, preserve Standing and SuspensionId if suspended, and stage destination-only row deadline firing before adopting the destination head.
-    -- The adopted head retains the cut time and frame digest from the source's checked moved head.
-    -- An inherited birth version in the signed witness agrees with the ancestry folded at that same moved head.
-    -- LifecycleDesk reserves the destination through the route journal before sealing MovePool in the source pool.
-    -- It drives Adopt in the destination, publishes the route move and releases the reservation in one journal step, then drives MarkMoved in the source.
+    -- The route journal durably admits the destination before the source parks at a full checkpoint.
+    -- The admitted move holds source due claims while copying and holds destination claims until publication.
+    -- The destination checks the parked version, birth, inherited logical version and exact floor evidence.
+    -- It stages owner locations, pending invitations and fire-once evidence before pulling the parked head by one versioned CAS.
+    -- The CAS changes the recorded pool and carries the checked cut time, frame digest, Standing and SuspensionId.
+    -- The desk publishes the route, marks the source name moved and retires its invitations before releasing the reservation.
+    -- The route slot keeps the departed pools after journal trimming, so a subscription checks its admitted birth key and reports the current destination.
     -- The move's receipt (`LifecycleOutcome::PoolMoved`, admin reply `Routed`) stamps the route generation that names dest_pool.
     when: PoolMoved(db, dest_pool, dest_domain)
     requires: db.standing != ended and db.storage_domain == dest_domain and db.pool != dest_pool
@@ -1180,7 +1182,7 @@ rule AdmitReservedMoveBeforeSourceSeal {
 
 rule StagePendingDuesForTheAdmittedMove {
     -- The sealed cut identifies the database and every independent shard database it owns.
-    -- An independent shard must be fenced at the source and adopted at the destination before home publication.
+    -- An independent shard must already have its destination head and a fenced predecessor before the home moves.
     -- A fenced source requeues a database-owned invitation before dispatch.
     -- If the fence lands during an act, the source requeues the invitation when the act returns so the destination can stage it.
     -- A source fire that already holds a claim releases it before its invitation is staged.
@@ -1197,7 +1199,7 @@ rule StagePendingDuesForTheAdmittedMove {
 
 rule CarryUndisposedOwnerPoolsForTheAdmittedMove {
     -- The source checks each ended owner's head in the pool that holds that owner.
-    -- The destination enumerates retired and unplaced owner databases from the exact source End before adopting.
+    -- The destination enumerates retired and unplaced owner databases from the exact source checkpoint before pulling the head.
     -- A cell record keyed by home database and owner database keeps the source pool for each undisposed local owner.
     -- A subsequent move retains each existing physical pool, including when it predates the immediate source pool.
     -- Hosted owner database construction receives the cell resolver and opens each owner through its resolved physical pool.

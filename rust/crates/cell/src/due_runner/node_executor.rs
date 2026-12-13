@@ -1095,7 +1095,7 @@ impl DueExecutor for NodeDueExecutor {
             return Ok(true);
         }
         match self.log.database(db.0).head().await {
-            Ok(head) => Ok(matches!(head.value, Head::End { cause: EndCause::Moved { .. }, .. })),
+            Ok(head) => Ok(head.pool != self.log.scope.pool),
             Err(Refusal::NotFound) => Ok(false),
             Err(error) => Err(log_error(error)),
         }

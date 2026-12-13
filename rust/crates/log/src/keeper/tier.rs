@@ -13,7 +13,7 @@ use std::{
 use logkeeper::{
     KeeperDirectory, KeeperPort, KeeperSet, Log, LogConfig, NODE_BUCKETS, Objects,
 };
-use logkeeper_contract::{CellId, DomainId, IdentityVerifier, MAX_ADVANCE_HOLD_MS, Member, PoolId, RootFetch, Scope, SegmentKeys, Zone};
+use logkeeper_contract::{CellId, IdentityVerifier, MAX_ADVANCE_HOLD_MS, Member, PoolId, RootFetch, Scope, SegmentKeys, Zone};
 
 use crate::scoped_head::{RootTime, ScopedHeadRegisters};
 
@@ -133,7 +133,6 @@ pub struct LogTier {
     root_time: Option<RootTime>,
     placement: Placement,
     cell: CellId,
-    domain: DomainId,
     pool: PoolId,
     config: LogConfig,
     verifier: Arc<dyn IdentityVerifier>,
@@ -155,7 +154,6 @@ impl LogTier {
         registers: Arc<dyn Objects>,
         placement: Placement,
         cell: CellId,
-        domain: DomainId,
         pool: PoolId,
         quiet_ms: u64,
         config: LogConfig,
@@ -171,7 +169,7 @@ impl LogTier {
         }
         config.validate().map_err(TierRefusal::Config)?;
         Ok(Self {
-            port, registers: Arc::new(ScopedHeadRegisters::new(registers)), placement, cell, domain, pool, config, verifier, segment_keys, roots,
+            port, registers: Arc::new(ScopedHeadRegisters::new(registers)), placement, cell, pool, config, verifier, segment_keys, roots,
             root_time: None, client: Mutex::default(),
         })
     }
@@ -215,7 +213,7 @@ impl LogTier {
         });
         let client = Log::new(
             Arc::clone(&self.port), self.registers.clone(), Arc::clone(&self.segment_keys), keepers, self.cell.clone(),
-            self.domain.clone(), self.pool.clone(), self.config.clone(), Arc::clone(&self.verifier), Arc::clone(&self.roots),
+            self.pool.clone(), self.config.clone(), Arc::clone(&self.verifier), Arc::clone(&self.roots),
         ).map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
         let client = Arc::new(client);
         self.registers.bind_log(&client, Scope { cell: self.cell.clone(), pool: self.pool.clone() }, self.root_time);

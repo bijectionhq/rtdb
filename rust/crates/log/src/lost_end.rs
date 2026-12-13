@@ -60,7 +60,7 @@ fn durable_position(durable: &DurablePoint) -> u64 {
 #[cfg(test)]
 mod tests {
     use bytes::Bytes;
-    use logkeeper_contract::{PoolId, Lsn, RootBasis};
+    use logkeeper_contract::{Lsn, RootBasis};
     use crate::terminal_memo::TerminalMemo;
 
     use super::*;
@@ -82,11 +82,11 @@ mod tests {
     fn only_a_declared_loss_naming_a_successor_witnesses_a_release() {
         let db = Uuid::from_u128(1);
         let successor = Uuid::from_u128(2);
-        let named = crate::log_address::successor_ref(PoolId::new("pool").unwrap(), successor);
+        let named = crate::log_address::successor_ref(logkeeper_testkit::test_pool("pool"), successor);
         let lost = LostEnd::checked(db, &end(EndCause::Lost { successor: Some(named.clone()) })).unwrap();
         assert_eq!((lost.db(), lost.successor()), (db, successor));
         let cold = Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through: Lsn(3), chain: [0; 32], last_masking: Lsn(0) }, root: Bytes::new(), basis: RootBasis::Empty });
-        for head in [cold, end(EndCause::Lost { successor: None }), end(EndCause::Moved { to: named, last: None }), end(terminal(Bytes::new())), decided_head()] {
+        for head in [cold, end(EndCause::Lost { successor: None }), end(terminal(Bytes::new())), decided_head()] {
             assert_eq!(LostEnd::checked(db, &head).unwrap_err().code, crate::errors::MULTI_NOT_LOST, "{head:?}");
         }
     }

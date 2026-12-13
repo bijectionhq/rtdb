@@ -49,7 +49,7 @@ async fn two_wakes_from_one_head_install_one_writer() {
 }
 
 // -------------------------------------------------------------------------------------------------
-// Gate 2: a pool move ends the old head with its successor and the destination pool adopts it
+// Gate 2: a pool move rehomes the checkpoint in its single head
 
 fn one_cell_ca() -> (SharedLog, SharedLog) {
     let a = SharedLog::default();
@@ -58,7 +58,7 @@ fn one_cell_ca() -> (SharedLog, SharedLog) {
 }
 
 #[tokio::test]
-async fn a_pool_move_ends_the_old_head_with_its_successor_and_the_new_pool_adopts_it() {
+async fn a_pool_move_rehomes_the_same_parked_head() {
     let registers = registers();
     let storage = Arc::new(FakeStorage::default());
     let (a, b) = (pool("a"), pool("b"));
@@ -79,28 +79,18 @@ async fn a_pool_move_ends_the_old_head_with_its_successor_and_the_new_pool_adopt
         x.acts.move_out(db, b.clone()).await.expect("move out"),
         LifecycleOutcome::Moved { database, to_pool, .. } if database == db && to_pool == b
     ));
+    let parked = head(&x.log, db).await;
     assert!(matches!(
         y.acts.adopt(db, Some(&name), a.clone()).await.expect("adopt"),
         LifecycleOutcome::Moved { database, to_pool, .. } if database == db && to_pool == b
     ));
     x.acts.mark_moved(db, Some(&name), b.clone()).await.expect("mark moved");
 
-    let ended = head(&x.log, db).await;
-    let Head::End { end, root: Some(root), chain, basis, cause: EndCause::Moved { to, .. }, last_masking } = ended.value else {
-        panic!("A's head is not End with a successor");
-    };
-    assert_eq!(rtdb_log::log_address::successor(&to), (pool_id(&b).expect("pool"), db.0));
     let adopted = head(&y.log, db).await;
-    assert_eq!(
-        adopted.value,
-        Head::Cold(logkeeper_contract::ColdImage {
-            cut: logkeeper_contract::Cut { through: end, chain, last_masking },
-            root,
-            basis,
-        }),
-        "the adopted head carries the chain and root basis of the end it continues"
-    );
-    assert_eq!(adopted.version, HeadVersion(ended.version.0 + 1), "B's versions continue A's");
+    assert_eq!(adopted.pool, pool_id(&b).expect("pool"));
+    assert_eq!(adopted.value, parked.value);
+    assert_eq!(head(&x.log, db).await, adopted);
+    assert_eq!(adopted.version, HeadVersion(parked.version.0 + 1));
     assert!(matches!(
         registers.control_records().name(&a, "n").await.expect("name").map(|n| n.value),
         Some(NameRecord::Moved { pool, .. }) if pool == b
@@ -117,7 +107,7 @@ async fn a_pool_move_ends_the_old_head_with_its_successor_and_the_new_pool_adopt
 // Gate 3: forged head certificates are refused before any CAS or adoption
 
 #[tokio::test]
-async fn a_moved_end_with_a_forged_certificate_is_refused_before_adoption() {
+async fn a_parked_move_with_a_forged_certificate_is_refused_before_adoption() {
     let registers = registers();
     let storage = Arc::new(FakeStorage::default());
     let (a, b) = (pool("a"), pool("b"));
@@ -139,7 +129,7 @@ async fn a_moved_end_with_a_forged_certificate_is_refused_before_adoption() {
     let name = DatabaseName::parse("n").unwrap();
     let refused = y.acts.adopt(db, Some(&name), a.clone()).await.unwrap_err();
     assert_eq!(refused.code.name, "rtdb/fence-certificate");
-    assert!(matches!(y.db(db).head().await, Err(Refusal::NotFound)), "B adopted nothing");
+    assert_eq!(y.db(db).head().await.unwrap().pool, pool_id(&a).unwrap());
     assert!(registers.control_records().name(&b, "n").await.expect("name").is_none());
 }
 

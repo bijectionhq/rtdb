@@ -586,6 +586,8 @@ class ShellTests(unittest.TestCase):
         for law, original, changed in (
             ("fence recovery checks identities under the predecessor segment and returns the certified quorum",
              ".is_none_or(|m| m.zone == zone)", ".is_none_or(|_| true)"),
+            ("fence recovery checks identities under the predecessor segment and returns the certified quorum",
+             "r.state == PositionState::Fenced && r.certified(id, verifier)", "r.certified(id, verifier)"),
             ("the member zone is checked before sending on both connections",
              "certified(&lease, keeper, zone)?;\n                exchange(&lease, body)",
              "exchange(&lease, body)"),
@@ -611,6 +613,8 @@ class ShellTests(unittest.TestCase):
             ("a seal CAS keeps the annex it read",
              "head: value,\n            annex: current.annex.clone(),",
              "head: value,\n            annex: Bytes::new(),"),
+            ("the move target uses the record identity and only Move changes its pool",
+             "let db = &current.db;", "let db = requested;"),
         ):
             self.check_rejected_replacements(
                 "logkeeper-restorable-floor", law, original, (changed,),
@@ -4457,8 +4461,8 @@ class ShellTests(unittest.TestCase):
     def test_pool_adoption_cannot_drop_the_active_slot_or_fired_index(self):
         self.check_rejected_replacements(
             "row-deadline-move", "the moved head preserves both committed deadline roots",
-            "Head::End { cause: EndCause::Moved { .. }, .. } => Self::Moving(roots),",
-            ("Head::End { cause: EndCause::Moved { .. }, .. } => Self::Gone,",),
+            "|| head.feed_key != next.feed_key || head.annex != next.annex",
+            ("|| head.feed_key != next.feed_key",),
         )
         self.check_rejected_replacements(
             "row-deadline-move", "the copy walks the pages of the slot and fired roots",
@@ -4483,13 +4487,13 @@ class ShellTests(unittest.TestCase):
             ("the sealed cut supplies the physical shard database subjects",
              "placement.independent_streams().map(|(_, stream)| Db(stream.database())),",
              ("std::iter::empty::<Db>(),",)),
-            ("the sealed move fences every independent stream and ends every owner database before End Moved",
+            ("preparing the move checks every independent stream and ended owner at its recorded pool",
              "decide::owner_ended(owner, owner_log.head().await)?;", ("let _ = owner_log;",)),
-            ("the sealed move fences every independent stream and ends every owner database before End Moved",
+            ("preparing the move checks every independent stream and ended owner at its recorded pool",
              "let owner_log = owner_pools.owner_pool(db, owner).await?.database(owner);",
              ("let owner_log = log.sibling(owner);",)),
-            ("the sealed move fences every independent stream and ends every owner database before End Moved",
-             "Self::moved_shard_head(&log, member, &self.pool, to).await?;", ("let _ = member;",)),
+            ("preparing the move checks every independent stream and ended owner at its recorded pool",
+             "Self::require_shard_pool(&log, member, &to).await?;", ("let _ = member;",)),
             ("an owner database is ended or gone and anything else waits",
              "Ok(_) => Err(Anomaly::from_code(\n            crate::errors::MOVE_OWNER_UNENDED",
              ("Ok(_) => Ok(()),\n        Err(Anomaly::from_code(\n            crate::errors::MOVE_OWNER_UNENDED",)),
@@ -4518,15 +4522,15 @@ class ShellTests(unittest.TestCase):
              "self.sharded_or_refuse()?.merge_for_park().await?;",
              ("let _ = self.sharded_or_refuse()?;",)),
             ("a pool move seals only a parked head with no independent streams",
-             "self.seats.require_moved_shards(db, version, &Pool::new(to_pool), Arc::clone(&self.pools)).await?;", ("let _ = to_pool;",)),
+             "self.seats.require_moved_shards(db, version, &to_pool, Arc::clone(&self.pools)).await", ("let _ = to_pool;",)),
             ("a pool move seals only a parked head with no independent streams",
-             "let version = self.parked_version(db, expected_version).await?;\n                // A held head parks first",
-             ("let version = expected_version;\n                // A held head parks first",)),
+             "self.seats.require_hold_drained(db).await?;\n                let version = self.parked_version(db, expected_version).await?;",
+             ("self.seats.require_hold_drained(db).await?;\n                let version = expected_version;",)),
             ("a pool move seals only a parked head with no independent streams: the fence reads the parked version it seals",
-             "if head.version.0 != version {", ("if false {",)),
-            ("a pool move seals only a parked head with no independent streams: the End names its successor and no checkpoint",
-             "Next::End(Ending::Moved { to, checkpoint: None })",
-             ("Next::End(Ending::Moved { to, checkpoint: Some(Default::default()) })",)),
+             "if head.pool != log.db.pool || head.version.0 != version || !matches!(head.value, Head::Cold(_)) {", ("if false {",)),
+            ("the destination pulls only the checked parked version from its admitted source",
+             "log.seal(old.head.version, Next::Move { to: log.db.pool.clone() }).await",
+             ("log.seal(HeadVersion(1), Next::Move { to: log.db.pool.clone() }).await",)),
             ("a sharded database parks only through merge_for_park, which checks it parks as one",
              "parks_as_one(&self.home, home_writer)?;", ("let _ = home_writer;",)),
             ("publication and cleanup follow successful adoption",
@@ -4555,8 +4559,8 @@ class ShellTests(unittest.TestCase):
             ("a fenced source neither starts a due nor supersedes a pending copy",
              "if self.holds_due_for_move(marker).await? {\n            return Ok(FireOutcome::NotYet);",
              ("if false {\n            return Ok(FireOutcome::NotYet);",)),
-            ("a source EndMoved and an unpublished incoming route hold due fires",
-             "Ok(head) => Ok(matches!(head.value, Head::End { cause: EndCause::Moved { .. }, .. })),",
+            ("the admitted route and the head's placement hold due fire outside the current pool",
+             "Ok(head) => Ok(head.pool != self.log.scope.pool),",
              ("Ok(_) => Ok(false),",)),
         ):
             self.check_rejected_replacements("pool-due-move", law, original, mutants)
@@ -4576,23 +4580,24 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements("pool-due-move", law, original, mutants)
 
     def test_pool_move_cannot_fire_in_the_source_pool_after_the_move_fence(self):
+        shell = "row-deadline-move"
         self.check_rejected_replacements(
-            "row-deadline-move", "the source moved head can only settle against its named destination",
-            "return settle_moved_invitation(&log, &destination, observed.version).await;",
-            ("let _ = settle_moved_invitation(&log, &destination, observed.version).await;",),
+            shell, "a source invitation settles only when the published route matches the new head pool",
+            "return Ok(records.read_route(&cell, db).await?.is_some_and(|route| route.value.pool.as_str() == observed.pool.name.as_str()));",
+            ("return Ok(true);",),
         )
         self.check_rejected_replacements(
-            "row-deadline-move", "the source moved head can only settle against its named destination",
-            "let destination = DbRef { cell: log.db.cell.clone(), pool: to.0.clone(), db: to.1 };",
-            ("let destination = log.db.clone();",),
+            shell, "a source invitation settles only when the published route matches the new head pool",
+            "route.value.pool.as_str() == observed.pool.name.as_str()",
+            ("route.value.pool == *pool",),
         )
         self.check_rejected_replacements(
-            "row-deadline-move", "retiring a source invitation waits for an adopted destination version",
-            "Ok(_) | Err(Refusal::NotFound) => Err(rtdb_log::log_error(Refusal::Busy)),",
-            ("Ok(_) | Err(Refusal::NotFound) => Ok(true),",),
+            shell, "source cleanup waits for the destination pool in the shared head",
+            "if adopted.pool != destination.db.pool || adopted.pool == log.db.pool {",
+            ("if false {",),
         )
         self.check_rejected_replacements(
-            "row-deadline-move", "destination work before the head exists remains eligible for retry",
+            shell, "destination work before the head exists remains eligible for retry",
             "rtdb_log::log_error(if error == Refusal::NotFound { Refusal::Busy } else { error })",
             ("rtdb_log::log_error(error)",),
         )
@@ -5260,7 +5265,7 @@ class ShellTests(unittest.TestCase):
             ("only a data pool can receive the domain SAN",
              'let domain = if subject.scope.is_data() {', 'let domain = if true {'),
             ("control, ingress and keepers are outside the data scope",
-             'matches!(&self.pool, NodePool::Data(pool) if pool.as_str() != logkeeper::KEEPERS_POOL)',
+             'matches!(&self.pool, NodePool::Data(_))',
              '!self.is_control()'),
             ("admission checks the current pool binding against the deployed storage domain",
              '.filter(|bound| bound == expected)', '.filter(|_| true)'),
@@ -5276,14 +5281,14 @@ class ShellTests(unittest.TestCase):
     def test_logkeeper_head_writes_stay_within_the_nodes_storage_domain(self):
         shell = "logkeeper-head-domains"
         for law, original, mutant in (
-            ("head swaps enumerate only same-domain pool prefixes",
-             "if bound == domain]", "if true]"),
+            ("head resources derive only from the registered domain",
+             'Resource::DomainHeads => one("head/${domain}/*".into())', 'Resource::DomainHeads => one("head/*".into())'),
             ("the node swap is an If-Match put of only heads in its domain",
              'vec![Resource::DomainHeads], Some(Condition::CompareAndSwap)',
-             'vec![Resource::Heads(Reach::EveryPool)], Some(Condition::CompareAndSwap)'),
-            ("the node create is an If-None-Match put of only its own heads",
-             'vec![Resource::Heads(Reach::OwnPool)], Some(Condition::CreateOnly)',
-             'vec![Resource::DomainHeads], Some(Condition::CreateOnly)'),
+             'vec![Resource::AllHeadObjects], Some(Condition::CompareAndSwap)'),
+            ("the node create requires absence within its registered domain",
+             'vec![Resource::DomainHeads], Some(Condition::CreateOnly)',
+             'vec![Resource::AllHeadObjects], Some(Condition::CreateOnly)'),
             ("each member node caller and target head are scoped to one storage domain",
              'domain => pool...', '"all" => pool...'),
             ("the bucket uses the selected group domain for the target heads",
@@ -5298,15 +5303,15 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
-        swap_condition = 'if bound == domain])}, "Condition": {"Null": {"s3:if-match": "false"'
+        swap_condition = '["${registers}/head/${domain}/*"])}, "Condition": {"Null": {"s3:if-match": "false"'
         for root in ("cell", "pool"):
             self.check_rejected_replacements(
-                shell, f"the rendered {root} swap filters target pool bindings", swap_condition,
-                (swap_condition.replace("bound == domain", "true"), swap_condition.replace('"false"', '"true"')),
+                shell, f"the rendered {root} swap targets only the registered domain", swap_condition,
+                (swap_condition.replace("${domain}/", ""), swap_condition.replace('"false"', '"true"')),
             )
             self.check_forbidden_replacements(
                 shell, f"a rendered {root} allow cannot write wildcard head prefixes",
-                "${registers}/head/${name}/*", ("${registers}/head/*",),
+                swap_condition, (swap_condition.replace("${domain}/", ""),),
             )
 
     def test_member_storage_authority_stays_with_the_cell_and_account(self):
@@ -12756,11 +12761,11 @@ class ShellTests(unittest.TestCase):
              "routes.mirror_seat_hint(&domain, destination, &hint).await?;",
              ("routes.record_seat_hint(destination, &hint).await?;", "")),
             ("an admitted shard peer certifies the installed writer's physical pool",
-             "endpoint.owner_pool(shard).await?.is_some_and(|pool| pool.as_str() == peer.scope.pool())",
+             "endpoint.owner_pool(shard).await?.is_some_and(|pool| pool.name.as_str() == peer.scope.pool())",
              ("true", "endpoint.owner_pool(shard).await?.is_some()")),
-            ("the receiver refuses a previously occupied address before fencing the source",
-             "Ok(_) => return Err(log_anomaly(Refusal::Exists)),",
-             ("Ok(_) => {},",)),
+            ("the receiver seals the existing hot slot at its exact observed version",
+             "receiver.seal(current.version, Next::Move { to }).await",
+             ("receiver.seal(HeadVersion(1), Next::Move { to }).await",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -12777,12 +12782,12 @@ class ShellTests(unittest.TestCase):
             ("the owner birth binds its initial pool before creating the first head (SHARD-v2 §2, R88)",
              "self.owners.bind_owner_birth(Db(self.home.database()), database).await?.database(database);",
              ("self.owners.owner_pool(Db(self.home.database()), database).await?.database(database);",)),
-            ("only a rootless live move in this database with a last segment can continue at another pool (SHARD-v2 §2, R88)",
-             "Head::End { root: None, cause: EndCause::Moved { to, last: Some(_) }, .. } => Some(to),",
-             ("Head::End { cause: EndCause::Moved { to, .. }, .. } => Some(to),",)),
-            ("the receiving pool continues only its recorded move and installs its own writer (SHARD-v2 §2, R88)",
-             "Head::End { .. } if !moving_here => return Err(ended()),",
-             ("Head::End { .. } if false => return Err(ended()),",)),
+            ("owner resolution reads the immutable domain and the single head supplies the current pool (SHARD-v2 §2, C-REGISTER)",
+             "log.db.pool = head.pool.clone();",
+             ("let _ = &head.pool;",)),
+            ("a receiving shard pool pulls the observed hot head and installs its own writer (SHARD-v2 §2, C-MOVE)",
+             "receiver.seal(current.version, Next::Move { to }).await.map_err(write_anomaly)?;",
+             ("receiver.seal(current.version, Next::Hot { checkpoint: None, last_allowed: None }).await.map_err(write_anomaly)?;",)),
             ("a collection pass runs over the log the resolver names (rt-movedues 6993ff71c6)",
              "async fn database_log(&self, database: Uuid) -> Result<Option<DatabaseLog>> { self.log_of(database).await.map(Some) }",
              ("async fn database_log(&self, database: Uuid) -> Result<Option<DatabaseLog>> { Ok(Some(self.home.sibling(database))) }",)),
@@ -21072,11 +21077,11 @@ class ShellTests(unittest.TestCase):
     def test_terminal_successor_and_expected_time_keep_their_full_coordinates(self):
         for law, original, changes in (
             ("a hot local head must park and only cold heads classify as parked",
-             "Place::Ended { moved: Some(pool_of(pool)) }",
+             "Place::Ended { moved: Some(pool_of(&current.pool)) }",
              ("Place::Ended { moved: None }",)),
-            ("adoption prepares evidence only for the destination named by the moved end",
-             "if *end == through && to.0 == db.pool && to.1 == db.db)",
-             ("if *end == through && to.1 == db.db)",)),
+            ("move evidence comes from the exact parked source register",
+             "if record.db != *source || Versioned::from(record) != self.head {",
+             ("if !record.db.same_database(source) {",)),
             ("the terminal successor must match the position and optional time floor",
              "Version(at) == expected && as_of.is_none_or(|as_of| time_micros.is_none_or(|time| as_of >= time))",
              ("Version(at) == expected",)),
@@ -21284,33 +21289,28 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements("terminal-successor", law, original, (replacement,))
 
     def test_terminal_adoption_uses_the_moved_cut_time_and_digest(self):
-        adoption = "if self.db != next.db || self.through != next.head.recorded() || self.version != next.version"
-        atomic = "let next = HeadRecord { annex: adoption.annex.clone(), ..next };"
-        encode = "let birth = encode_with_birth(next.version.0, adoption.cut, &next.bytes(), birth, next.version);"
-        matching = "a fresh cold adoption uses only the supplied cut at the matching destination and position"
+        matching = "cold rehome changes placement by CAS and keeps the image, feed key and annex"
         for law, original, replacement in (
-            (matching, "return self.publish_live_move(key, &next, genesis, bytes).await;",
-             "return self.write_head(key, bytes, condition).await;"),
-            (matching, adoption, "if self.version != next.version"),
-            (matching, atomic, "let next = next;"),
-            (matching, encode, encode.replace(", birth,", ", BirthEvidence::default(),")),
+            (matching, "if !head.db.same_database(&next.db) { return Err(malformed()); }", ""),
+            (matching, "if !self.move_admitted(&next.db, head.version) { return Err(RegisterError::Lost); }", ""),
+            (matching, "|| head.feed_key != next.feed_key || head.annex != next.annex", "|| head.feed_key != next.feed_key"),
+            (matching, "(Head::Cold(before), Head::Cold(after)) if before == after", "(Head::Cold(_), Head::Cold(_))"),
             ("adoption verifies the inherited proof for the recorded origin under the empty annex",
              "if !has_floor { return Err(Refusal::InvalidBasis); }", ""),
             ("adoption bounds carried floor evidence by the moved cut",
-             "if at > self.through || version.0 != annex.floor.position", "if version.0 != annex.floor.position"),
-            ("pool adoption checks the raised floor seal before it creates the destination",
-             "&from_log, &old, Some(&history), rtdb_value::coord::Version(floor.position),", "&from_log, &old, Some(&history), rtdb_value::coord::Version(1),"),
-            ("pool adoption checks the raised floor seal before it creates the destination",
+             "if at > through || version.0 != annex.floor.position", "if version.0 != annex.floor.position"),
+            ("cold move rechecks the raised floor seal before the destination CAS",
+             "&from_log, &old, Some(&history), Version(floor.position),", "&from_log, &old, Some(&history), Version(1),"),
+            ("cold move rechecks the raised floor seal before the destination CAS",
              "timers.stage_database_move(from, &self.pool, *member).await?;", ""),
-            ("a positive moved end keeps its source cut",
-             "logkeeper_contract::EndCause::Split { .. } | logkeeper_contract::EndCause::Moved { .. }",
-             "logkeeper_contract::EndCause::Split { .. }"),
+            ("the shared head keeps the cut when its recorded position holds",
+             "if current.head.recorded() == at { return Ok(*cut); }", ""),
             ("pool adoption passes its checked source head for cut evidence",
-             "log.adopt_moved(moved, &old, inherited_version, origin, floor_frame)", "log.adopt_moved(moved, &other, inherited_version, origin, floor_frame)"),
+             "log.seal(old.head.version, Next::Move { to: log.db.pool.clone() }).await",
+             "log.seal(HeadVersion(1), Next::Move { to: log.db.pool.clone() }).await"),
             ("a moved cut retains its time and digest from the checked source observation",
-             "RecordedCut::adopted(self.cut.time_micros, self.cut.frame_digest)", "RecordedCut::adopted(Some(through.0 as i64), self.cut.frame_digest)"),
-            ("a moved cut retains its time and digest from the checked source observation",
-             "RecordedCut::adopted(self.cut.time_micros, self.cut.frame_digest)", "RecordedCut::adopted(self.cut.time_micros, None)"),
+             "encode_with_birth(epoch, cut, &bytes, birth, next.version), condition",
+             "encode_with_birth(epoch, RecordedCut::default(), &bytes, birth, next.version), condition"),
         ):
             self.check_rejected_replacements("terminal-successor", law, original, (replacement,))
 
@@ -21379,14 +21379,14 @@ class ShellTests(unittest.TestCase):
              "inherited_version: folded.meta.inherited_birth_version(),",
              "inherited_version: folded.meta.birth_root_lsn().map(|lsn| Version(lsn.0)),"),
             ("the adoption port carries a typed inherited version alongside the recorded position",
-             "source: &HeadObservation, inherited_version: Option<Version>, origin: Option<BirthOrigin>",
-             "source: &HeadObservation, inherited_version: Option<u64>, origin: Option<BirthOrigin>"),
+             "source: &DbRef, inherited_version: Option<Version>, origin: Option<BirthOrigin>",
+             "source: &DbRef, inherited_version: Option<u64>, origin: Option<BirthOrigin>"),
             ("adoption checks the inherited version against the folded version",
-             "if signed_version != self.inherited_version",
-             "if signed_version.is_some_and(|version| version.0 > self.through.0)"),
+             "if signed_version != inherited_version",
+             "if signed_version.is_some_and(|version| version.0 > through.0)"),
             ("adoption bounds carried floor evidence by the moved cut",
-             "|birth| birth.witness.genesis.base > self.through",
-             "|birth| birth.witness.genesis.predecessor_end() > self.through"),
+             "|birth| birth.witness.genesis.base > through",
+             "|birth| birth.witness.genesis.predecessor_end() > through"),
         ):
             self.check_rejected_replacements("terminal-successor", law, original, (mutant,))
 
@@ -21417,19 +21417,16 @@ class ShellTests(unittest.TestCase):
              "self.ensure_durable_fork_birth(epoch, log, segment, through).await", "Ok(())"),
             ("a scoped head encodes birth and restore evidence slots", "let (birth, bytes) = take_evidence(bytes)?;", "let birth = &[];"),
             ("a pool move carries the source's birth slot to the destination head",
-             "birth: register.birth.clone(), restores: register.restores.clone(),", "birth: Bytes::new(), restores: register.restores.clone(),"),
+             "split_birth(working).ok_or_else(malformed)?.0", "BirthEvidence::default()"),
             ("a pool move carries the source's birth slot to the destination head",
-             "birth: &self.birth, restores: &self.restores,\n            placement_mark:",
-             "birth: &[], restores: &self.restores,\n            placement_mark:"),
-            ("a pool move carries the source's birth slot to the destination head",
-             "let birth = encode_with_birth(next.version.0, adoption.cut, &next.bytes(), birth, next.version);",
-             "let birth = encode_with_birth(next.version.0, adoption.cut, &next.bytes(), BirthEvidence::default(), next.version);"),
+             "encode_with_birth(epoch, cut, &bytes, birth, next.version), condition",
+             "encode_with_birth(epoch, cut, &bytes, BirthEvidence::default(), next.version), condition"),
         ):
             self.check_rejected_replacements("inherited-restore", law, original, (replacement,))
         for original, replacement in (
             ("verify_loss_link(log, lost, &image.basis).await?;", ""),
             ("predecessor.check_head(&head).map_err(crate::log_error)?;", ""),
-            ("if *pool != log.db.pool || *successor != log.db.db || !matches_loss_basis(lost, durable, child_basis) {", "if false {"),
+            ("if pool.domain != log.db.pool.domain || *successor != log.db.db || !matches_loss_basis(lost, durable, child_basis) {", "if false {"),
             ("if child.version != expected {", "if false {"),
             ("checkpoint == parent && *cap == checkpoint.through", "checkpoint.through == parent.through && *cap == checkpoint.through"),
             ("parent == child_parent && cap == child_cap", "cap == child_cap"),
@@ -22425,7 +22422,7 @@ class ShellTests(unittest.TestCase):
             ("each split child has an eligible completed fork reservation",
              "rtdb_log::checked_head(&child_log, &head.value)?;", ""),
             ("each split child has an eligible completed fork reservation",
-             "if matches!(&head.value, Head::End { cause, .. } if !matches!(cause, EndCause::Moved { .. })) {",
+             "if matches!(&head.value, Head::End { .. }) {",
              "if false {"),
             ("a split without an explicit source requires at least two children",
              "let min_children = if self.split_source.is_some() { 1 } else { 2 };", "let min_children = 1;"),
@@ -23805,7 +23802,7 @@ class ShellTests(unittest.TestCase):
         if self.logkeeper_root is None:
             self.skipTest("Pass --logkeeper-root to exercise the pinned dependency")
         prepare = ("let (segment, signer, data_key) = self\n"
-                   "                    .prepare(db, &current.feed_key, current.version, base, *predecessor, masking)\n"
+                   "                    .prepare(&target, &current.feed_key, current.version, base, last_allowed, *predecessor, masking)\n"
                    "                    .await?;")
         cas = "self.heads.cas_head(&record, Condition::Matches(tag)).await;"
         self.check_rejected_replacements(
@@ -23828,11 +23825,13 @@ class ShellTests(unittest.TestCase):
             self.skipTest("Pass --logkeeper-root to exercise the pinned dependency")
         end = ".map(|(_, s)| s.accepted)\n            .max()"
         verifies = "certificate.admits(segment, end, &chain, logkeeper_contract::Admit::Fenced, self.heads.verifier.as_ref())?;"
-        certificate = "fence: r.certificate,"
+        certificate = "fence: r.certificate,\n                    checkpoint: checkpoint.map(Box::new),"
+        move_certificate = "fence: r.certificate,\n                    checkpoint: None,"
         for law, original, changed in (
             ("each attempt derives the recovered end from its own fenced quorum", end, end.replace(".max()", ".min()")),
             ("recovery verifies its certificate against the chosen segment chain and end", verifies, ""),
-            ("the hot successor carries this attempt's certificate for its predecessor", certificate, "fence: other_certificate,"),
+            ("the hot successor carries this attempt's certificate for its predecessor", certificate, certificate.replace("r.certificate", "other_certificate")),
+            ("the moved successor carries this attempt's certificate for its predecessor", move_certificate, move_certificate.replace("r.certificate", "other_certificate")),
         ):
             self.check_rejected_replacements(
                 "logkeeper-seat-roll", law, original, (changed,),
@@ -25031,8 +25030,8 @@ class ShellTests(unittest.TestCase):
             ("sealed hold confirmation checks quarantine, disposal, retained end root, settled terminal decision, keeper-witnessed hold deadline, and frozen restorable floor",
              "if now.lower() >= retain_until {", "if now.upper() >= retain_until {"),
             ("opening a sealed changes reader confirms the hold before opening the closing root",
-             "let hold = self.confirm_sealed_hold(reader, pool, database).await?;\n        let log = self.logs.of(&reader.pool)?",
-             "let hold = self.confirm_sealed_hold(reader, pool, database).await.ok().unwrap();\n        let log = self.logs.of(&reader.pool)?"),
+             "let hold = self.confirm_sealed_hold(reader, pool, database).await?;\n        let log = self.logs.of(&reader.pool).await?",
+             "let hold = self.confirm_sealed_hold(reader, pool, database).await.ok().unwrap();\n        let log = self.logs.of(&reader.pool).await?"),
             ("opening a sealed reader refreshes erase and custody ledgers afresh",
              "scan_first_open(database, &log, None, &state, head.value.recorded()).await?;\n        database.seat.opening_root = Some(root);\n        database.install_committed(state);\n        database.erasure_work().refresh_ledgers_now().await?;",
              "scan_first_open(database, &log, None, &state, head.value.recorded()).await?;\n        database.seat.opening_root = Some(root);\n        database.install_committed(state);"),
@@ -31014,14 +31013,8 @@ class ShellTests(unittest.TestCase):
              '        }',
              ('if false { return Err(ProtectedRowUnreadable.into()); }',)),
             ('MR refuses a member moved across pools',
-             'Head::End {\n'
-             '                cause: EndCause::Moved { .. },\n'
-             '                ..\n'
-             '            }\n'
-             '        ) {\n'
-             '            return Err(cross_pool());\n'
-             '        }',
-             ('Head::End { cause: EndCause::Moved { .. }, .. }) { return Err(incomplete()); }',)),
+             'if head.pool != log.db.pool {',
+             ('if false {',)),
             ('MR verifies the pool scope in the signed statement',
              'if statement.cell != cell\n'
              '        || statement.pool != pool\n'

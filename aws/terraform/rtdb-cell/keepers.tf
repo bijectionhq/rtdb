@@ -42,7 +42,7 @@ module "keepers" {
 
 locals {
   keeper_advance_directory = length(var.node_pools) == 0 ? null : {
-    pools    = toset(keys(var.node_pools))
+    pools    = toset([for name, domain in var.node_pools : { domain = domain, name = name }])
   }
 
   # The zones the keepers run in, one group each: where nodes read keeper hints (the deployment's `keepers.zones`).

@@ -71,9 +71,9 @@ const SEAL_ATTEMPTS: usize = 3;
 const STAGING_BOUND: Duration = Duration::from_secs(300);
 
 struct MoveMembership {
+    inherited_version: Option<Version>,
     members: BTreeSet<Db>,
     ended_owners: Vec<uuid::Uuid>,
-    inherited_version: Option<Version>,
 }
 
 /// What a seat is for.
@@ -248,7 +248,7 @@ impl Seats {
 
     /// `db`'s head version and where it leaves an act of this node.
     pub async fn locate(&self, db: Db) -> Result<Option<(u64, Place)>> {
-        Ok(self.observe(db).await?.map(|observed| (observed.head.version.0, decide::place(&observed.head, self.me))))
+        Ok(self.observe(db).await?.map(|observed| (observed.head.version.0, decide::place(&observed.head, self.me, &self.pool))))
     }
 
     /// The writer this node holds for `db`, if it is seated here.
@@ -292,7 +292,7 @@ impl Seats {
         if current.head.version.0 != expected_version {
             return Err(head_moved(db, format!("expected version {expected_version}, found {}", current.head.version.0)));
         }
-        if let Place::Ended { .. } = decide::place(&current.head, self.me) {
+        if let Place::Ended { .. } = decide::place(&current.head, self.me, &self.pool) {
             return Err(ended(db));
         }
         let log = self.log(db);
@@ -813,7 +813,7 @@ impl Seats {
         let requested = Version(target.cut.position);
         if let Some(birth) = birth {
             let point = birth.branch().ok_or_else(conflict)?;
-            if birth.witness.genesis.db != log.db
+            if !birth.witness.genesis.db.same_database(&log.db)
                 || birth.witness.genesis.feed_key != feed_key
                 || point.cut.basis.database.0 != target.parent.0.into_bytes()
                 || point.cut.basis.version() != requested
@@ -879,58 +879,55 @@ impl Seats {
     // ---------------------------------------------------------------------------------------------
     // Pool move, destination side
 
-    /// Adopts into this pool the head a pool move ended in `from`: `B`'s head is created from `A`'s checked
-    /// `End` alone, carrying its restorable floor (witnessed by the kept fork seal at the floor), its birth
-    /// origin and its row-deadline roots (Amendment 7: destination-only firing after a pool move). A retry
-    /// finds the head adopted and answers it.
-    pub async fn adopt(&self, db: Db, from: &Pool, pools: Arc<dyn crate::PoolLogs>) -> Result<SealOutcome> {
-        let from_log = pools.of(from)?.database(db.0);
+    /// Pulls a parked source head after staging the destination's due and owner records.
+    pub async fn adopt(&self, db: Db, expected_version: u64, from: &Pool, pools: Arc<dyn crate::PoolLogs>) -> Result<SealOutcome> {
+        let from_log = pools.of(from).await?.database(db.0);
+        let log = self.log(db);
+        if !from_log.db.same_database(&log.db) || from_log.db.pool == log.db.pool {
+            return Err(log_error(Refusal::InvalidBasis));
+        }
         let old = from_log.observe_head().await.map_err(log_error)?;
         rtdb_log::checked_head(&from_log, &old.head.value)?;
-        let moved = decide::moved_in(old.head.value.clone(), db, from, &self.pool)?;
-        if let Some(existing) = self.observe(db).await? {
-            if existing.head.version <= old.head.version {
-                return Err(log_error(Refusal::InvalidBasis));
-            }
+        if old.head.pool == log.db.pool {
             return Ok(SealOutcome::Sealed {
-                version: existing.head.version.0,
-                lsn: existing.head.value.recorded().0,
-                writer_epoch: existing.writer_epoch,
+                version: old.head.version.0,
+                lsn: old.head.value.recorded().0,
+                writer_epoch: old.writer_epoch,
             });
         }
-        let log = self.log(db);
-        let rtdb_log::deadline::RowDeadlineHead::Moving(roots) =
+        if old.head.pool != from_log.db.pool || old.head.version.0 != expected_version {
+            return Err(head_moved(db, "the move's source head changed"));
+        }
+        if !matches!(old.head.value, Head::Cold(_)) {
+            return Err(log_error(Refusal::InvalidBasis));
+        }
+        let rtdb_log::deadline::RowDeadlineHead::Open(roots) =
             rtdb_log::deadline::RowDeadlineHead::from_head(&old.head).map_err(log_error)?
         else {
             return Err(log_error(Refusal::InvalidBasis));
         };
-        if roots != Default::default() && log.scoped_heads.is_none() {
-            return Err(log_error(Refusal::Unreachable));
-        }
-        let (origin, floor_frame) = if log.scoped_heads.is_some() {
+        let MoveMembership { members, ended_owners, inherited_version } = self.move_membership(&from_log, &old.head).await?;
+        if log.scoped_heads.is_some() {
             let floor = rtdb_log::restorable_floor::RestorableFloor::from_head(&old.head).map_err(log_error)?;
-            let frame = if floor.position > 0 {
+            let floor_frame = if floor.position > 0 {
                 let storage = self.databases.opener();
                 let history = crate::seal_history::SealHistory::new(
                     Arc::clone(storage.buffers().object_store()), storage.domain_name().to_owned(),
                 );
                 Some(crate::head_evidence::exact_floor_frame(
-                    &from_log, &old, Some(&history), rtdb_value::coord::Version(floor.position),
+                    &from_log, &old, Some(&history), Version(floor.position),
                 ).await?)
             } else {
                 None
             };
-            (self.birth_origin(db).await?, frame)
-        } else {
-            (None, None)
-        };
-        let MoveMembership { members, ended_owners, inherited_version } =
-            self.move_membership(&from_log, &old.head).await?;
+            old.verify_move_evidence(&from_log.db, inherited_version, self.birth_origin(db).await?, floor_frame.as_ref())
+                .map_err(log_error)?;
+        }
         self.owner_pools(pools).carry(db, from, ended_owners).await?;
         let timers = self.registers.timers();
         for member in &members {
             if *member != db {
-                self.require_shard_adoption(&from_log, *member).await?;
+                Self::require_shard_pool(&from_log, *member, &log.db.pool).await?;
             }
             timers.stage_database_move(from, &self.pool, *member).await?;
         }
@@ -938,16 +935,19 @@ impl Seats {
         for member in members {
             self.registers.fired_dues().stage_database_move(from, &self.pool, member).await?;
         }
-        match log.adopt_moved(moved, &old, inherited_version, origin, floor_frame).await {
-            Ok(_) | Err(WriteError::Definite(Refusal::Exists)) => {}
-            // The create-only put may have landed: a head there now is this adoption's, or a repeat's.
-            Err(error @ WriteError::Unknown(_)) => if self.observe(db).await?.is_none() { return Err(write_error(error)) },
+        match log.seal(old.head.version, Next::Move { to: log.db.pool.clone() }).await {
+            Ok(_) => {}
+            Err(error @ (WriteError::Unknown(_) | WriteError::Definite(Refusal::HeadMoved { .. }))) => {
+                if log.head().await.map_err(log_error)?.pool != log.db.pool {
+                    return Err(write_error(error));
+                }
+            }
             Err(error) => return Err(write_error(error)),
         }
         self.committed(db).await
     }
 
-    /// Reads membership and the inherited version from the same head that fences source writes.
+    /// Reads move membership from the checkpoint that fences source writes.
     /// Membership includes home and the independent shard streams a `Place` named (SHARD-v2 §2).
     /// A parked database has merged them all, and ended owners never move.
     async fn move_membership(&self, log: &DatabaseLog, head: &Versioned<Head>) -> Result<MoveMembership> {
@@ -965,9 +965,9 @@ impl Seats {
             placement.independent_streams().map(|(_, stream)| Db(stream.database())),
         ).collect();
         Ok(MoveMembership {
+            inherited_version: folded.meta.inherited_birth_version(),
             members,
             ended_owners: placement.ended_owners().collect(),
-            inherited_version: folded.meta.inherited_birth_version(),
         })
     }
 
@@ -998,16 +998,18 @@ impl Seats {
     /// The shard mover must fence every independent source stream before the home can move.
     pub(super) async fn require_moved_shards(
         &self, db: Db, version: u64, to: &Pool, pools: Arc<dyn crate::PoolLogs>,
-    ) -> Result<()> {
+    ) -> Result<SealOutcome> {
         let log = self.log(db);
-        let head = log.head().await.map_err(log_error)?;
-        if head.version.0 != version {
+        let to = pools.of(to).await?.scope.pool;
+        let observed = log.observe_head().await.map_err(log_error)?;
+        let head = observed.head;
+        if head.pool != log.db.pool || head.version.0 != version || !matches!(head.value, Head::Cold(_)) {
             return Err(head_moved(db, "the move's parked cut changed"));
         }
         let MoveMembership { members, ended_owners, .. } = self.move_membership(&log, &head).await?;
         for member in members {
             if member != db {
-                Self::moved_shard_head(&log, member, &self.pool, to).await?;
+                Self::require_shard_pool(&log, member, &to).await?;
             }
         }
         // An owner database that holds nothing must end in its own pool before the route leaves (R46).
@@ -1016,26 +1018,18 @@ impl Seats {
             let owner_log = owner_pools.owner_pool(db, owner).await?.database(owner);
             decide::owner_ended(owner, owner_log.head().await)?;
         }
-        Ok(())
+        Ok(SealOutcome::Sealed { version, lsn: head.value.recorded().0, writer_epoch: observed.writer_epoch })
     }
 
     fn owner_pools(&self, pools: Arc<dyn crate::PoolLogs>) -> OwnerPools {
         OwnerPools::new(&self.registers, self.own.clone(), pools, self.databases.opener().store().as_ref().clone())
     }
 
-    async fn moved_shard_head(log: &DatabaseLog, member: Db, from: &Pool, to: &Pool) -> Result<Versioned<Head>> {
+    async fn require_shard_pool(log: &DatabaseLog, member: Db, destination: &logkeeper_contract::PoolId) -> Result<()> {
         let shard = log.sibling(member.0);
         let head = shard.head().await.map_err(log_error)?;
         rtdb_log::checked_head(&shard, &head.value)?;
-        decide::moved_in(head.value.clone(), member, from, to)?;
-        Ok(head)
-    }
-
-    async fn require_shard_adoption(&self, source: &DatabaseLog, member: Db) -> Result<()> {
-        let from = Pool::new(source.db.pool.as_str());
-        let moved = Self::moved_shard_head(source, member, &from, &self.pool).await?;
-        let adopted = self.log(member).head().await.map_err(log_error)?;
-        if adopted.version <= moved.version {
+        if head.pool != *destination || matches!(head.value, Head::End { .. }) {
             return Err(log_error(Refusal::Busy));
         }
         Ok(())
@@ -1044,12 +1038,12 @@ impl Seats {
     /// Called in the source pool after the route has published the destination.
     pub(super) async fn retire_moved_dues(&self, db: Db, destination: &PoolLog) -> Result<()> {
         let log = self.log(db);
-        let head = log.head().await.map_err(log_error)?;
-        let adopted = destination.database(db.0).head().await.map_err(log_error)?;
-        if adopted.version <= head.version {
+        let destination = destination.database(db.0);
+        let adopted = destination.head().await.map_err(log_error)?;
+        if adopted.pool != destination.db.pool || adopted.pool == log.db.pool {
             return Err(log_error(Refusal::Busy));
         }
-        for member in self.move_due_members(&log, &head).await? {
+        for member in self.move_due_members(&destination, &adopted).await? {
             self.registers.timers().retire_database_move(&self.pool, member).await?;
             self.registers.fired_dues().forget_database(&self.pool, member).await?;
         }
@@ -1098,7 +1092,7 @@ impl Seats {
         let durable = self.durable(db).await?
             .ok_or_else(|| Anomaly::from_code(crate::errors::LOSS_DURABLE, format!("{db} has a loss successor but no durable point")))?;
         let continued = Continued {
-            successor: log_address::successor_ref(crate::pool_id(&self.pool)?, successor.0),
+            successor: log_address::successor_ref(self.own.scope.pool.clone(), successor.0),
             root: durable.1,
             durable: match &durable.0 {
                 DurablePoint::Checkpoint { checkpoint, stamps } => Some(((**checkpoint).clone(), stamps.clone())),
@@ -1534,7 +1528,7 @@ impl Seats {
             None => log.head_with_epoch().await.map_err(log_error)?,
         };
         rtdb_log::checked_head(&log, &head.value)?;
-        match decide::place(&head, self.me) {
+        match decide::place(&head, self.me, &self.pool) {
             Place::Ended { .. } => return Err(ended(db)),
             Place::Writer(_) => {
                 return Err(Anomaly::from_code(rtdb_database::errors::DATABASE_NOT_HELD, format!("{db}: another node writes it; its writer resolves its restore time")));
@@ -1561,7 +1555,7 @@ impl Seats {
     /// propagate (I05-07, I05-08).
     pub async fn hygiene(&self, db: Db) -> Result<()> {
         let current = self.observe(db).await?;
-        let here = current.as_ref().is_some_and(|observed| matches!(decide::place(&observed.head, self.me), Place::Here));
+        let here = current.as_ref().is_some_and(|observed| matches!(decide::place(&observed.head, self.me, &self.pool), Place::Here));
         if !here && self.held(db).is_some() {
             self.release(db).await;
         }
@@ -1669,7 +1663,7 @@ mod tests {
         });
         let db = logkeeper_contract::DbRef {
             cell: logkeeper_contract::CellId::new("cell").unwrap(),
-            pool: logkeeper_contract::PoolId::new("pool").unwrap(),
+            pool: logkeeper_testkit::test_pool("pool"),
             db: logkeeper_contract::DbId(1),
         };
         let refused = erase_only_refusal(grant, &db).expect("a suspended erase seat refuses every other use");
@@ -1708,6 +1702,7 @@ mod tests {
     fn a_definite_seat_refusal_is_a_moved_head_or_a_live_writer() {
         let db = Db(uuid::Uuid::from_u128(9));
         let parked = Versioned {
+            pool: logkeeper_testkit::test_pool("pool"),
             version: HeadVersion(3),
             value: Head::Cold(logkeeper_contract::ColdImage {
                 root: Bytes::from_static(b"root"),

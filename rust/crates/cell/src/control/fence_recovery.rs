@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use logkeeper_contract::{CellId, DbId, DbRef, EndCause, Head, Lsn, Refusal};
+use logkeeper_contract::{CellId, DbId, DbRef, Head, Lsn, Refusal};
 use rtdb_log::{head_annex::HeadAnnex, scoped_head::{HeadCensus, HeadObservation}};
 use rtdb_typed::fence::{FenceAuthority, FenceNamespace, FenceRegister, LineageStamp};
 use rtdb_value::coord::DatabaseId;
@@ -37,19 +37,23 @@ struct ObservedHome {
 }
 
 impl PoolRecovery<'_> {
-    fn address(&self, pool: &Pool, database: DatabaseId) -> Result<DbRef> {
+    async fn address(&self, pool: &Pool, database: DatabaseId) -> Result<DbRef> {
         let cell = CellId::new(self.plane.desk.cell().as_str()).ok_or_else(invalid_record)?;
-        Ok(DbRef { cell, pool: crate::pool_id(pool)?, db: DbId(database.uuid().as_u128()) })
+        let pool = self.plane.desk.records().log_pool(pool).await?;
+        Ok(DbRef { cell, pool, db: DbId(database.uuid().as_u128()) })
     }
 
     async fn observed_homes(&self) -> Result<Vec<ObservedHome>> {
+        let cell = CellId::new(self.plane.desk.cell().as_str()).ok_or_else(invalid_record)?;
         let mut homes = Vec::new();
         for key in self.plane.heads.keys().await.map_err(rtdb_log::log_error)? {
-            let (pool, database) = head_identity(&key).ok_or_else(invalid_record)?;
-            let address = self.address(&pool, database)?;
-            if logkeeper::head_key(&address) != key { return Err(invalid_record()); }
-            match self.plane.heads.read(&address).await {
-                Ok(observed) => homes.push(ObservedHome { pool, database, observed }),
+            match self.plane.heads.read_key(&cell, &key).await {
+                Ok((id, observed)) => {
+                    let pool = crate::pool_of(&observed.head.pool);
+                    let registered = self.plane.desk.records().log_pool(&pool).await?;
+                    if registered != observed.head.pool { return Err(invalid_record()); }
+                    homes.push(ObservedHome { pool, database: DatabaseId::from_log_number(id.0), observed });
+                }
                 Err(Refusal::RetiredUnborn { .. } | Refusal::NotFound) => {},
                 Err(error) => return Err(rtdb_log::log_error(error)),
             }
@@ -94,13 +98,13 @@ impl PoolRecovery<'_> {
     }
 
     async fn ask_writer(&self, home: &FenceHome, request: FenceRecoveryRequest) -> Result<Option<FenceRecoveryAnswer>> {
-        let address = self.address(&home.pool, home.database)?;
+        let address = self.address(&home.pool, home.database).await?;
         let head = match self.plane.heads.read(&address).await {
             Ok(head) => head,
             Err(Refusal::NotFound | Refusal::RetiredUnborn { .. }) => return Ok(None),
             Err(error) => return Err(rtdb_log::log_error(error)),
         };
-        if head.writer_epoch != home.writer_epoch { return Ok(None); }
+        if head.head.pool != address.pool || head.writer_epoch != home.writer_epoch { return Ok(None); }
         let Head::Hot { genesis, .. } = &head.head.value else { return Ok(None) };
         match self.writer_member(&home.pool, genesis.writer).await? {
             MemberStatus::Live(member) => self.ask_at(
@@ -197,11 +201,6 @@ impl FenceRebuildPools for PoolRecovery<'_> {
         }
         let mut listings = Vec::new();
         for home in marked.values() {
-            if let Head::End { root: None, cause: EndCause::Moved { to, .. }, .. } = &home.observed.head.value {
-                let moved = (Pool::new(to.0.as_str()), DatabaseId::from_uuid(Uuid::from_u128(to.1.0)));
-                if marked.contains_key(&moved) { continue; }
-                return Err(registers_unavailable());
-            }
             let through = drained.get(&home.database).copied().unwrap_or(Lsn(0));
             listings.push(self.ledger(home, namespace, through).await?);
         }
@@ -237,29 +236,5 @@ impl FenceRebuildPools for PoolRecovery<'_> {
             Some(FenceRecoveryAnswer::Resumed) | None => Ok(()),
             Some(_) => Err(invalid_record()),
         }
-    }
-}
-
-fn head_identity(key: &str) -> Option<(Pool, DatabaseId)> {
-    let (pool, key) = key.strip_prefix(HeadCensus::PREFIX)?.split_once('/')?;
-    let (_, db) = key.split_once('/')?;
-    Some((crate::peer::data_pool(pool).ok()?, DatabaseId::from_uuid(Uuid::parse_str(db).ok()?)))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn fence_recovery_recognizes_the_pool_and_database_in_a_physical_head_key() {
-        let address = DbRef {
-            cell: logkeeper_contract::CellId::new("cell-a").unwrap(),
-            pool: logkeeper_contract::PoolId::new("pool-a").unwrap(),
-            db: DbId(7),
-        };
-        let key = logkeeper::head_key(&address);
-        assert_eq!(head_identity(&key), Some((Pool::new("pool-a"), DatabaseId::from_log_number(7))));
-        assert!(head_identity("head/pool-a").is_none());
-        assert!(head_identity("head/pool-a/12/not-a-database").is_none());
     }
 }

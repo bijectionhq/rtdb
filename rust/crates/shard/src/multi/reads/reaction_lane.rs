@@ -198,7 +198,7 @@ impl ShardReads {
                 return Err(incomplete());
             }
             root.require_unchanged(databases).await?;
-            let pool = Pool::new(root.log.db.pool.as_str());
+            let pool = Pool::new(root.log.db.pool.name.as_str());
             let index = deadlines.index(&pool, root.log.database());
             slots.push(index.reaction_firing_slot(root.roots, firing).await?);
         }
@@ -206,7 +206,7 @@ impl ShardReads {
         let mut lookups = Vec::with_capacity(roots.len());
         let mut oldest = at;
         for root in roots.values() {
-            let pool = Pool::new(root.log.db.pool.as_str());
+            let pool = Pool::new(root.log.db.pool.name.as_str());
             let index = deadlines.index(&pool, root.log.database());
             let lookup = index
                 .reaction_lane_neighborhood(root.roots, firing, principal, at)

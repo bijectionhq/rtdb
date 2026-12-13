@@ -1,7 +1,7 @@
 //! Module `cell` (IDEAL draft 4 §13): names, routes, members, timers and the lifecycle, as SPEC revision 4
 //! (`docs/endgame/SPEC-r4-authority.md` in Logkeeper) §3.3 and §5 write them.
 //!
-//! Who writes a database is decided only by its head register, `head/<pool>/<hh>/<db>`, through Logkeeper's seal
+//! Who writes a database is decided only by its head register, `head/<domain>/<hh>/<db:032x>`, through Logkeeper's seal
 //! (`logkeeper_contract::Heads::seal`). Every lifecycle event here is one seal with a different `next`, plus the
 //! create-only and CAS writes on the registers of `rtdb_log::terminal_register` around it:
 //!
@@ -79,15 +79,12 @@ use rtdb_value::error::{Anomaly, Result};
 
 /// The head registers of every pool, as this node may use them: its own pool's to read and seal, any other pool's of
 /// its domain to read (a pool move's successor reads the old pool's `End`, SPEC r4 §5.2). IAM enforces the split.
+#[async_trait::async_trait]
 pub trait PoolLogs: Send + Sync {
-    fn of(&self, pool: &Pool) -> Result<PoolLog>;
+    async fn of(&self, pool: &Pool) -> Result<PoolLog>;
 }
 
-pub(crate) fn pool_id(pool: &Pool) -> Result<PoolId> {
-    PoolId::new(pool.as_str()).ok_or_else(|| Anomaly::from_code(crate::errors::POOL, format!("{pool} is not a pool name")))
-}
-
-pub(crate) fn pool_of(id: &PoolId) -> Pool { Pool::new(id.as_str()) }
+pub(crate) fn pool_of(id: &PoolId) -> Pool { Pool::new(id.name.as_str()) }
 
 pub mod name;
 #[cfg(test)]

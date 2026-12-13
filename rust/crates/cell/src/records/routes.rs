@@ -120,6 +120,9 @@ impl RouteState {
 pub struct RouteSlot {
     state: RouteState,
     intent: Option<RouteIntent>,
+    /// Source pools of published moves, retained independently of the journal's feed floor.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    departed: std::collections::BTreeSet<Pool>,
 }
 
 impl RouteSlot {
@@ -259,14 +262,20 @@ fn unavailable(detail: impl Into<String>) -> Anomaly {
 }
 
 impl ControlRecords {
-    /// An admitted destination may have copied queue entries before it can serve the database.
+    pub(crate) async fn has_move_from(&self, cell: &Cell, pool: &Pool, database: Db) -> Result<bool> {
+        let slot = self.routes().read(&self.route_key(cell, database)?).await?;
+        Ok(slot.is_some_and(|slot| slot.value.departed.contains(pool)
+            || matches!(slot.value.state, RouteState::Moving { source, .. } if source.route.pool == *pool)))
+    }
+
+    /// An admitted move holds source claims while the destination stages them, and holds destination claims until publication.
     pub(crate) async fn holds_incoming_dues(&self, cell: &Cell, pool: &Pool, database: Db) -> Result<bool> {
         let slot = self.routes().read(&self.route_key(cell, database)?).await?;
         Ok(slot.is_some_and(|slot| match slot.value.state {
             RouteState::Moving {
-                to, relocation: Relocation::Lifecycle(_) | Relocation::Balance(_),
+                source, to, relocation: Relocation::Lifecycle(_) | Relocation::Balance(_),
                 admission: Admission::DestinationAdmitted { .. }, ..
-            } => to == *pool,
+            } => to == *pool || source.route.pool == *pool,
             RouteState::BirthReserved(destination) => destination.pool == *pool,
             _ => false,
         }))
@@ -367,7 +376,11 @@ impl ControlRecords {
         if state == RouteState::Vacant {
             let _ = self.routes().delete_tagged(key, &slot.tag).await?;
         } else {
-            let _ = self.routes().cas(key, Some(&slot.tag), &RouteSlot { state, intent: None }).await?;
+            let mut departed = slot.value.departed.clone();
+            if let RouteState::Moving { source, admission: Admission::Published { .. }, .. } = &state {
+                departed.insert(source.route.pool.clone());
+            }
+            let _ = self.routes().cas(key, Some(&slot.tag), &RouteSlot { state, intent: None, departed }).await?;
         }
         Ok(())
     }

@@ -753,8 +753,8 @@ mod tests {
     use std::num::NonZeroU32;
 
     use logkeeper_contract::{
-        BatchSeal, CellId, DbId, DbRef, DomainId, FeedKey, KeeperId, LOG_FORMAT, Lsn, Member, NodeId, PlainBatch,
-        PoolId, Predecessor, SegmentGenesis, Signer, Zone, chain_base, plain_root,
+        BatchSeal, CellId, DbId, DbRef, FeedKey, KeeperId, LOG_FORMAT, Lsn, Member, NodeId, PlainBatch,
+        Predecessor, SegmentGenesis, Signer, Zone, chain_base, plain_root,
     };
     use rtdb_format::log_record::shard::{AdoptedTail, LastGrant, MarkGrant, PlaceRange, ShardRecord};
     use rtdb_history::{
@@ -776,9 +776,8 @@ mod tests {
         let signer = Signer::from_seed(&[1; 32]);
         let db = DbId(database.as_u128());
         let genesis = SegmentGenesis {
-            domain: DomainId::new("domain").unwrap(),
             format: LOG_FORMAT,
-            db: DbRef { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap(), db },
+            db: DbRef { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool"), db },
             feed_key: FeedKey::for_database(db),
             writer: [1; 32],
             writer_node: NodeId(1),

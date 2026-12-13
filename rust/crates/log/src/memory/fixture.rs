@@ -59,7 +59,9 @@ impl KeeperCell {
     pub fn new(quiet: std::time::Duration, segment_keys: Arc<dyn SegmentKeys>) -> Result<Self> {
         let scope = Scope {
             cell: CellId::new("cell").expect("a valid cell name"),
-            pool: PoolId::new("pool").expect("a valid pool name"),
+            pool: logkeeper_contract::PoolId::new(
+                logkeeper_contract::DomainId::new("domain").unwrap(), logkeeper_contract::PoolName::new("pool").unwrap(),
+            ),
         };
         let quiet_ms = u64::try_from(quiet.as_millis()).expect("the keepers' quiet period fits in milliseconds");
         let wall = Arc::new(std::sync::atomic::AtomicI64::new(0));
@@ -119,8 +121,7 @@ impl KeeperCell {
     /// starts does. It never reuses a witnessed interval, so a clock the test sets is read at once.
     pub fn handle(&self, node: u8, roots: Arc<dyn logkeeper_contract::RootFetch>) -> logkeeper::Log {
         let key = Self::key(node);
-        let domain = DomainId::new("domain").expect("a valid fixture domain");
-        let boundary = self.shared.ports.boundary(key, NodeId(u128::from(node)), domain.clone(), self.shared.scope.pool.clone());
+        let boundary = self.shared.ports.boundary(key, NodeId(u128::from(node)), self.shared.scope.pool.clone());
         let port: Arc<dyn KeeperPort> = Arc::new(Silenceable {
             inner: boundary.port,
             silenced: Arc::clone(&self.shared.silenced),
@@ -133,7 +134,6 @@ impl KeeperCell {
             Arc::clone(&self.shared.segment_keys),
             logkeeper::KeeperSet::new(self.shared.keepers.members()),
             self.shared.scope.cell.clone(),
-            domain,
             self.shared.scope.pool.clone(),
             config,
             self.verifier(),

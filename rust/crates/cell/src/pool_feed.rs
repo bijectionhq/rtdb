@@ -278,10 +278,6 @@ pub fn classify_head(
     }
     if let Head::End { end, cause, .. } = head {
         let decision = match cause {
-            EndCause::Moved { to: (pool, _), .. } => TerminalDecision::Moved {
-                to_pool: pool.as_str().to_owned(),
-                end_position: end.0,
-            },
             EndCause::Lost { successor, .. } => TerminalDecision::Lost {
                 successor: successor
                     .as_ref()
@@ -883,7 +879,7 @@ impl PoolFeedVerifier {
     pub fn verify_head(&self, address: &DbRef, observed: &HeadObservation) -> bool {
         let db = rtdb_log::log_address::database(address);
         let log = self.log.database(db);
-        &log.db == address && log.check_head(&observed.head.value).is_ok()
+        &log.db == address && observed.head.pool == address.pool && log.check_head(&observed.head.value).is_ok()
             && match &observed.head.value {
                 Head::Hot { segment, writer, genesis } => {
                     genesis.well_formed() && genesis.db == *address && genesis.id() == *segment && genesis.writer == *writer
@@ -1111,7 +1107,7 @@ fn seal_step(
 mod tests {
     use std::collections::{BTreeMap, VecDeque};
 
-    use logkeeper_contract::{CellId, ColdImage, Cut, DbId, EMPTY_CHAIN, Lsn, PoolId, RootBasis};
+    use logkeeper_contract::{CellId, ColdImage, Cut, DbId, EMPTY_CHAIN, Lsn, RootBasis};
     use parking_lot::Mutex;
     use rtdb_log::deadline::RowDeadlineRoots;
 
@@ -1141,7 +1137,7 @@ mod tests {
         KeeperAdvance {
             db: DbRef {
                 cell: CellId::new("cell").unwrap(),
-                pool: PoolId::new("pool").unwrap(),
+                pool: logkeeper_testkit::test_pool("pool"),
                 db: DbId(head_version as u128),
             },
             feed_key: Bytes::copy_from_slice(feed_key),

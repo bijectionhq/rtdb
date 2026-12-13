@@ -73,7 +73,7 @@ Cell-wide grants use wildcard pool prefixes.
 Head swaps use an explicit pool-to-storage-domain map:
 
 * A pool's task roles are named `rtdb.<cell>.<pool>.node`, `.worker` and `.follower`; the registers bucket policy recognises every pool's node role by the ARN pattern `rtdb.<cell>.*.node` (pool names hold no dot).
-* A cell-wide grant over every pool is the wildcard pool scope of the cell's own registers bucket: `registers/rtdb/pool/*/…`, `head/*/*`, `retry/*/v3/*`, and `due-signing/v1/<cell>/*` in each key bucket.
+* A cell-wide grant over every pool is the wildcard pool scope of the cell's own registers bucket: `registers/rtdb/pool/*/…`, `head/<domain>/*`, `retry/*/v3/*`, and `due-signing/v1/<cell>/*` in each key bucket.
 * The issuer maps ECS task roles in the home account and admitted cell accounts to pool certificates.
 * Member pools use names of the form `m-<account>-<name>`.
 * The organization-scoped function URL authenticates callers with IAM, and the issuer admits member roles through the durable account register.

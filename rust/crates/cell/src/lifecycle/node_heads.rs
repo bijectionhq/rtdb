@@ -117,9 +117,6 @@ impl HeadAuthority for NodeHeads {
                     let (_, position, _) = self.heads.read_standing(db).await?;
                     retarget(decision, position)
                 };
-                if let TerminalDecision::Moved { to_pool, .. } = &decision {
-                    self.seats.require_moved_shards(db, version, &Pool::new(to_pool), Arc::clone(&self.pools)).await?;
-                }
                 if matches!(&decision, TerminalDecision::Sealed { .. } | TerminalDecision::Split { .. }) {
                     self.seats.require_parked_home_history(db, version).await?;
                 }
@@ -140,8 +137,13 @@ impl HeadAuthority for NodeHeads {
                 let restored = self.seats.restore(db, version, target_position, retry_digest, kept, edep_cover).await?;
                 self.with_standing(db, restored, &next_standing).await
             }
-            SealOp::Adopt { from_pool, next_standing } => {
-                let adopted = self.seats.adopt(db, &from_pool, Arc::clone(&self.pools)).await?;
+            SealOp::PrepareMove { expected_version, to_pool } => {
+                self.seats.require_hold_drained(db).await?;
+                let version = self.parked_version(db, expected_version).await?;
+                self.seats.require_moved_shards(db, version, &to_pool, Arc::clone(&self.pools)).await
+            }
+            SealOp::Adopt { expected_version, from_pool, next_standing } => {
+                let adopted = self.seats.adopt(db, expected_version, &from_pool, Arc::clone(&self.pools)).await?;
                 self.with_standing(db, adopted, &next_standing).await
             }
             SealOp::DeclareLost { expected_version, successor, evidence, .. } => {
@@ -268,7 +270,7 @@ impl HeadAuthority for NodeHeads {
     }
 
     async fn retire_moved_dues(&self, db: Db, to_pool: &Pool) -> Result<()> {
-        self.seats.retire_moved_dues(db, &self.pools.of(to_pool)?).await
+        self.seats.retire_moved_dues(db, &self.pools.of(to_pool).await?).await
     }
 
     async fn run_hygiene(&self, db: Db) -> Result<()> {

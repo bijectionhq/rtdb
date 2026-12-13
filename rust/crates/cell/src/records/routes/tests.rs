@@ -99,7 +99,7 @@ pub(super) async fn pending_route_entry(
     let slot = records.routes().read(&key).await.unwrap();
     let state = slot.as_ref().map_or(RouteState::Vacant, |slot| slot.value.state.clone());
     let intent = RouteIntent { nonce: Uuid::new_v4(), pool: pool.clone(), write };
-    let pending = RouteSlot { state: state.clone(), intent: Some(intent.clone()) };
+    let pending = RouteSlot { state: state.clone(), intent: Some(intent.clone()), departed: Default::default() };
     let tag = slot.as_ref().map(|slot| &slot.tag);
     records.routes().cas(&key, tag, &pending).await.unwrap().applied().unwrap();
     let entry = intent.entry(database, &state, position).unwrap();
@@ -456,6 +456,9 @@ async fn class_relocation_is_fenced_by_source_generation_and_work_identity() {
     assert_eq!(records.read_route(&cell, database).await.unwrap().unwrap().value.pool, from);
     assert!(records.publish_route_move(&cell, &from, database, &owner).await.unwrap());
     assert!(records.publish_route_move(&cell, &from, database, &owner).await.unwrap());
+    records.release_route_move(&cell, &from, database, &owner).await.unwrap();
+    assert!(records.has_move_from(&cell, &from, database).await.unwrap());
+    assert!(!records.has_move_from(&cell, &to, database).await.unwrap());
     records.release_route_move(&cell, &from, database, &owner).await.unwrap();
     assert!(!records.holds_move_reservation(&cell, database, &owner).await.unwrap());
     assert_eq!(records.read_route(&cell, database).await.unwrap().unwrap().value.pool, to);

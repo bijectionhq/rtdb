@@ -40,7 +40,7 @@ pub(super) fn open(
     identity: &NodeIdentity, domain: &StorageDomain, hints: Arc<dyn Objects>, scale: Scale, zones: Zones,
 ) -> Result<(KeeperBoundary, KeeperTransport)> {
     let transport_identity = transport_identity(identity).map_err(tier_error)?;
-    if transport_identity.caller().domain.as_ref().map(|name| name.as_str()) != Some(domain.as_str()) {
+    if transport_identity.caller().pool().map(|pool| &pool.domain).map(|name| name.as_str()) != Some(domain.as_str()) {
         return Err(Anomaly::from_code(rtdb_log::errors::LOG_SCOPE, "The certificate's storage domain differs from the pool's key home"));
     }
     let cell = CellId::new(identity.scope().cell)

@@ -1,7 +1,7 @@
 use logkeeper::{MemoryRegisters, Objects, PortError};
 use logkeeper_contract::{
-    BatchSeal, BoxFuture, CellId, DbId, DomainId, FeedKey, FenceCertificate, KeeperId, KeyDigest, LOG_FORMAT,
-    Member, NodeId, PoolId, PositionState, Record, SegmentGenesis, SignedPosition, Signer, Zone, chain_fold, plain_root,
+    BatchSeal, BoxFuture, CellId, DbId, FeedKey, FenceCertificate, KeeperId, KeyDigest, LOG_FORMAT,
+    Member, NodeId, PositionState, Record, SegmentGenesis, SignedPosition, Signer, Zone, chain_fold, plain_root,
 };
 use logkeeper_proto::{Bucket, Condition, Fencing, RegisterError, SegState, Tag, Versioning};
 use logkeeper_testkit::TestIdentities;
@@ -75,9 +75,9 @@ struct ClosedFixture {
 impl ClosedFixture {
     fn new() -> Self {
         let writer = Signer::from_seed(&[1; 32]);
-        let db = DbRef { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap(), db: DbId(1) };
+        let db = DbRef { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool"), db: DbId(1) };
         let genesis = SegmentGenesis {
-            domain: DomainId::new("domain").unwrap(), format: LOG_FORMAT, feed_key: FeedKey::for_database(db.db), db,
+            format: LOG_FORMAT, feed_key: FeedKey::for_database(db.db), db,
             writer: [1; 32], writer_node: NodeId(1), segment_key: writer.public_key(), base: Lsn(1),
             predecessor: Predecessor::Empty,
             members: (1..=3).map(|id| Member { keeper: KeeperId(id), zone: Zone::new(format!("euw1-az{id}")).unwrap() }).collect(),

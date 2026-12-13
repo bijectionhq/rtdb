@@ -44,6 +44,8 @@ value KeyGeneration {
 -- The home issuer reads the account admission register in the physical register space and cannot write it.
 -- Only the home Control role can conditionally write a member account record, and closure records cannot be deleted.
 -- Only home administers the domain KMS key.
+-- Nodes read, create if absent and replace if the tag matches under head/<registered-domain>/*.
+-- Member bucket grants bind the caller pool tag to that same domain.
 -- The fence-recovery grants for the cell Control role list at the physical Logkeeper census prefix `head/` and read objects under it.
 
 entity UnitStore {

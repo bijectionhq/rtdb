@@ -10,13 +10,11 @@
 //! root also renders the ingress and control role policies, the control role's break-glass statement and the bucket
 //! policy. The resource and identity grants use the same declarations, with either the pool tag or a concrete name.
 //! Cell-wide reads use a wildcard pool prefix.
-//! Head creation is confined to the node's pool, and head replacement is confined to the pools bound to its domain.
+//! Head reads and conditional writes are confined to the registered storage domain.
 //!
 //! [`terraform_template`] is a root's statements as a Terraform template over the deployment's facts (`registers`,
-//! `cell`, `domain`, `pool`, and `node_pools`, plus `node_roles` for the cell root); `aws/terraform/rtdb-cell` and
+//! `cell`, `domain`, and `pool`, plus `node_roles` for the cell root); `aws/terraform/rtdb-cell` and
 //! `aws/terraform/rtdb-pool` render theirs with `templatefile`, and `rtdb iam-policy cell|pool` prints them.
-
-use std::collections::BTreeMap;
 
 use rtdb_blob::REGISTER_SPACE_PREFIX;
 use rtdb_cell::records::ControlFamily;
@@ -178,11 +176,9 @@ pub enum Resource {
     TypedRegisters,
     /// `registers/rtdb/<kind>/<scope>/<tail>` over the scopes `reach` names.
     Scoped { kind: ScopeKind, reach: Reach, tail: String },
-    /// Logkeeper's head registers `head/<pool>/*` of `reach`'s pools (`head/*` for every pool).
-    Heads(Reach),
     /// Every object in the physical Logkeeper head namespace.
     AllHeadObjects,
-    /// Logkeeper heads for pools bound to the node's storage domain.
+    /// Logkeeper heads in the node's registered storage domain.
     DomainHeads,
     /// Logkeeper's keeper hints `hint/<cell>/*`.
     Hints,
@@ -286,7 +282,7 @@ pub fn role_statements(principal: Principal) -> Vec<Statement> {
     if matches!(principal, Principal::Node | Principal::Follower) {
         statements.push(Statement::allow(
             format!("{}KeeperHeadsAndHints", principal.sid()), vec!["s3:GetObject"],
-            vec![Resource::Heads(Reach::EveryPool), Resource::Hints], None,
+            vec![Resource::DomainHeads, Resource::Hints], None,
         ));
         let every = |kind, reach| Resource::Scoped { kind, reach, tail: "*".into() };
         statements.push(Statement::allow(
@@ -302,7 +298,7 @@ pub fn role_statements(principal: Principal) -> Vec<Statement> {
             Some(Condition::Prefixes(vec![Resource::Root(grant.root_prefix)])),
         )));
         statements.push(Statement::allow(
-            "NodeKeeperHeadCreate".into(), vec!["s3:PutObject"], vec![Resource::Heads(Reach::OwnPool)], Some(Condition::CreateOnly),
+            "NodeKeeperHeadCreate".into(), vec!["s3:PutObject"], vec![Resource::DomainHeads], Some(Condition::CreateOnly),
         ));
         statements.push(head_swap());
     }
@@ -470,15 +466,17 @@ pub fn sections(root: Root) -> Vec<(&'static str, Vec<Statement>)> {
         sections.push(("control_break_glass", control_break_glass()));
         sections.push(("bucket", bucket_statements()));
         sections.push(("issuer", issuer_statements()));
-        sections.push(("member_head_swap", vec![head_swap()]));
-        for (name, principal) in [
-            ("member_node", Principal::Node),
-            ("member_worker", Principal::Worker),
-            ("member_follower", Principal::Follower),
+        for (name, domain_name, principal) in [
+            ("member_node", Some("member_node_heads"), Principal::Node),
+            ("member_worker", None, Principal::Worker),
+            ("member_follower", Some("member_follower_heads"), Principal::Follower),
         ] {
-            let mut statements = role_statements(principal);
-            statements.retain(|statement| !statement.resources.contains(&Resource::DomainHeads));
-            sections.push((name, statements));
+            let (heads, other) = role_statements(principal).into_iter()
+                .partition(|statement| statement.resources.contains(&Resource::DomainHeads));
+            sections.push((name, other));
+            if let Some(domain_name) = domain_name {
+                sections.push((domain_name, heads));
+            }
         }
     }
     sections
@@ -496,8 +494,6 @@ pub struct Facts {
     pub domain: String,
     /// The pool whose root renders the statements; `None` for the cell root.
     pub pool: Option<String>,
-    /// The deployed pools and their create-only storage-domain bindings.
-    pub node_pools: BTreeMap<String, String>,
     /// The ARN pattern every pool's node role matches, including cell accounts when present.
     pub node_roles: String,
     /// The one home role that may change cell account records.
@@ -523,12 +519,8 @@ impl Resource {
                 };
                 scopes.into_iter().map(|scope| format!("{REGISTER_SPACE_PREFIX}/rtdb/{}/{scope}/{tail}", kind.as_str())).collect()
             }
-            Self::Heads(reach) => pools(*reach).into_iter().map(|pool| format!("head/{pool}/*")).collect(),
             Self::AllHeadObjects => vec![format!("{}*", HeadCensus::PREFIX)],
-            Self::DomainHeads => facts.node_pools.iter()
-                .filter(|(_, domain)| *domain == &facts.domain)
-                .map(|(pool, _)| format!("head/{pool}/*"))
-                .collect(),
+            Self::DomainHeads => vec![format!("head/{}/*", facts.domain)],
             Self::Hints => vec![format!("hint/{}/*", facts.cell)],
         }
     }
@@ -624,9 +616,8 @@ fn resource_expression(resource: &Resource, arn: bool) -> String {
         Resource::Scoped { kind: ScopeKind::Pool, reach, tail } => pooled(*reach, &|pool| format!("{REGISTER_SPACE_PREFIX}/rtdb/pool/{pool}/{}", literal(tail))),
         Resource::Scoped { kind: ScopeKind::Cell, tail, .. } => one(format!("{REGISTER_SPACE_PREFIX}/rtdb/cell/${{cell}}/{}", literal(tail))),
         Resource::Scoped { kind: ScopeKind::Domain, tail, .. } => one(format!("{REGISTER_SPACE_PREFIX}/rtdb/domain/${{domain}}/{}", literal(tail))),
-        Resource::Heads(reach) => pooled(*reach, &|pool| format!("head/{pool}/*")),
         Resource::AllHeadObjects => one(format!("{}*", HeadCensus::PREFIX)),
-        Resource::DomainHeads => format!(r#"[for name, bound in node_pools : "{front}head/${{name}}/*" if bound == domain]"#),
+        Resource::DomainHeads => one("head/${domain}/*".into()),
         Resource::Hints => one("hint/${cell}/*".into()),
     }
 }
@@ -638,7 +629,7 @@ fn list_expression(resources: &[Resource], arn: bool) -> String {
     }
 }
 
-/// `root`'s rendered statements as a Terraform template over `registers`, `cell`, `domain`, `pool` and `node_pools`
+/// `root`'s rendered statements as a Terraform template over `registers`, `cell`, `domain` and `pool`
 /// (and the cell root's role facts). Renders a JSON object of statement lists keyed by section.
 pub fn terraform_template(root: Root) -> String {
     let sections = sections(root).into_iter()

@@ -12,7 +12,7 @@ use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::coord::Version;
 use uuid::Uuid;
 
-use crate::{CellLimits, deadline::RowDeadlineRoots, restorable_floor::RestorableFloor, scoped_head::{BirthOrigin, HeadObservation, RecordedCut, RestoreTurn, ScopedHeadGuard, ScopedHeadRegisters}};
+use crate::{CellLimits, deadline::RowDeadlineRoots, restorable_floor::RestorableFloor, scoped_head::{HeadObservation, RecordedCut, RestoreTurn, ScopedHeadGuard, ScopedHeadRegisters}};
 use crate::log_address;
 use crate::append_capacity::AppendCapacity;
 use crate::recovery_history::SegmentShipper;
@@ -193,8 +193,9 @@ impl DatabaseLog {
             let refusal = match error {
                 SegmentKeyError::Busy(_) => Refusal::Busy,
                 SegmentKeyError::Corrupt(_) => Refusal::Corrupted,
+                SegmentKeyError::Invalid(_) => Refusal::InvalidSegmentKey,
                 SegmentKeyError::Punctured | SegmentKeyError::NotFound | SegmentKeyError::Conflict
-                | SegmentKeyError::Unavailable(_) | SegmentKeyError::Invalid(_) => Refusal::Unreachable,
+                | SegmentKeyError::Unavailable(_) => Refusal::Unreachable,
             };
             crate::log_error(refusal)
         })
@@ -254,6 +255,11 @@ impl DatabaseLog {
     }
 
     pub async fn seal(&self, version: HeadVersion, next: Next) -> WriteResult<Sealed> {
+        if let Next::Move { to } = &next {
+            if to != &self.db.pool { return Err(Refusal::InvalidBasis.into()); }
+            let _move = self.scoped_heads.as_ref().map(|registers| registers.scope_move(self.db.clone(), version)).transpose()?;
+            return self.heads.seal(&self.db, version, next).await;
+        }
         self.seal_with_cut(version, next, None, None).await
     }
 
@@ -368,41 +374,6 @@ impl DatabaseLog {
         self.heads.birth(&self.db, birth).await
     }
 
-    /// Continues a same-domain database in this node's own pool from its live source or its recorded move.
-    /// The scoped registers carry the source's admission evidence through the destination's create-only CAS.
-    pub async fn take_over_from(&self, source: &DbRef, expected: HeadVersion) -> WriteResult<Sealed> {
-        let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
-        registers.take_over(source, &self.db, expected).await
-    }
-
-    pub async fn adopt_moved(
-        &self, image: ColdImage, source: &HeadObservation, inherited_version: Option<Version>, origin: Option<BirthOrigin>,
-        floor_frame: Option<crate::sealed_frame::SealedFrame>,
-    ) -> WriteResult<Versioned<Head>> {
-        let after = source.head.version;
-        let through = image.cut.through;
-        let feed_key = source.feed_key()?.unwrap_or_else(|| FeedKey::for_database(self.db.db));
-        let birth = self.heads.birth(&self.db, Birth { image, feed_key, after });
-        let Some(registers) = &self.scoped_heads else {
-            // The source head held the floor over the image it moved, whose whole log lies at or below its cut.
-            let floor = RestorableFloor::from_head(&source.head)?;
-            let boundary = RestorableFloor::recorded_lsn(&source.head)?;
-            if boundary.is_some_and(|at| at > through) {
-                return Err(Refusal::InvalidBasis.into());
-            }
-            let head = birth.await?;
-            return self.install_restorable_floor(
-                HeadObservation::from_parts(head, 0, after, source.cut), floor, boundary.unwrap_or(through), boundary,
-            ).await;
-        };
-        let version = HeadVersion(after.0.checked_add(1).ok_or(Refusal::Corrupted)?);
-        let adoption = source.for_adoption(&self.db, through, version, inherited_version, origin, floor_frame)?;
-        let _adoption = registers.scope_adoption(adoption);
-        let mut head = birth.await?;
-        head.annex = source.head.annex.clone();
-        Ok(head)
-    }
-
     /// Creates a fork child or declared-loss successor as Cold at its parent checkpoint's cap.
     pub async fn adopt_fork(&self, root: Bytes, basis: RootBasis) -> WriteResult<Versioned<Head>> {
         self.adopt_fork_with_deadlines(root, basis, crate::deadline::RowDeadlineRoots::default()).await
@@ -432,7 +403,7 @@ impl DatabaseLog {
             Some(registers.scope_fork_row_deadlines(self.db.clone(), logkeeper_contract::root_digest(&root), roots, evidence))
         };
         let cut = fork_child(parent, *cap);
-        let birth = Birth { image: ColdImage { root, cut, basis }, feed_key: self.birth_feed_key().await?, after: HeadVersion(0) };
+        let birth = Birth { image: ColdImage { root, cut, basis }, feed_key: self.birth_feed_key().await? };
         self.heads.birth(&self.db, birth).await
     }
 
@@ -442,7 +413,7 @@ impl DatabaseLog {
     /// of another database's log, such as a fork parent's.
     pub async fn parked_undropped(&self, checkpoint: &Checkpoint) -> ReadResult<Option<SegmentRef>> {
         let (CheckpointEvidence::Sealed { genesis, .. } | CheckpointEvidence::Committed { genesis, .. }) = &checkpoint.evidence;
-        if genesis.db != self.db {
+        if !genesis.db.same_database(&self.db) {
             return Ok(None);
         }
         let segment = match self.segments.genesis(genesis.id(), &genesis.members).await {

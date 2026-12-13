@@ -268,7 +268,7 @@ mod tests {
     async fn non_restored_control_frame_carrying_restore_digest_is_quarantined_and_still_punctured() {
         use logkeeper_contract::{
             BatchSeal, CellId, DbId, DbRef, FeedKey, KeeperId, LOG_FORMAT, Member, NodeId, PlainBatch,
-            PoolId, Predecessor, Record as KeeperRecord, SegmentGenesis, SegmentRef, Signer, Zone,
+            Predecessor, Record as KeeperRecord, SegmentGenesis, SegmentRef, Signer, Zone,
             chain_base, plain_root,
         };
         let primary: Arc<dyn logkeeper_proto::Bucket> = Arc::new(keyhome::MemoryKeyBucket::new("primary"));
@@ -306,11 +306,10 @@ mod tests {
         let signer = Signer::generate().unwrap();
         let db_ref = DbRef {
             cell: CellId::new("cell").unwrap(),
-            pool: PoolId::new("pool").unwrap(),
+            pool: logkeeper_testkit::test_pool("pool"),
             db: DbId(db.as_u128()),
         };
         let genesis = SegmentGenesis {
-            domain: logkeeper_contract::DomainId::new("domain").unwrap(),
             format: LOG_FORMAT,
             feed_key: FeedKey::for_database(db_ref.db),
             db: db_ref,

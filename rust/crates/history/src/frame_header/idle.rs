@@ -31,7 +31,7 @@ impl IdleRound {
     pub(super) fn check_append(
         &self, genesis: &SegmentHeader, segment: &SegmentHeader, at: Lsn, verifier: &dyn IdentityVerifier,
     ) -> bool {
-        segment.db.same_database(&genesis.db) && segment.domain == genesis.domain
+        segment.db.same_database(&genesis.db)
             && self.through < at && self.stamps.nonce.is_none_or(|nonce| nonce == ZERO_NONCE)
             && self.stamps.stamps.iter().all(|stamp|
                 self.through <= stamp.accepted && stamp.accepted < at && stamp.nonce == ZERO_NONCE && stamp.state == PositionState::Open)

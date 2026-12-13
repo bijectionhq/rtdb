@@ -539,8 +539,9 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolRoute {
 fn unread_heads() -> Arc<rtdb_adapter_server::cell::heads::route::NodeHeads> {
     struct NoPoolLogs;
 
+    #[async_trait::async_trait]
     impl rtdb_cell::PoolLogs for NoPoolLogs {
-        fn of(&self, pool: &rtdb_store::register::Pool) -> rtdb_value::error::Result<rtdb_log::PoolLog> {
+        async fn of(&self, pool: &rtdb_store::register::Pool) -> rtdb_value::error::Result<rtdb_log::PoolLog> {
             Err(rtdb_value::error::Anomaly::from_code(POOL_LOG, format!("No log of {pool} is read here")))
         }
     }
@@ -567,8 +568,9 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
     use rtdb_value::{cell::CellRange, coord::LogId};
 
     struct OwnerLogs(CellLogs);
+    #[async_trait::async_trait]
     impl rtdb_cell::PoolLogs for OwnerLogs {
-        fn of(&self, pool: &Pool) -> rtdb_value::error::Result<rtdb_log::PoolLog> {
+        async fn of(&self, pool: &Pool) -> rtdb_value::error::Result<rtdb_log::PoolLog> {
             assert_eq!(pool.as_str(), "pool");
             Ok(rtdb_log::PoolLog::new(Arc::new(self.0.handle(0)), self.0.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, CellLogs::scope()))
         }
@@ -1210,7 +1212,7 @@ mod pool_desk {
 
     /// The sealed birth of `database`, created at writer epoch 1 in the pool `p` of the cell `c`.
     fn created_birth(database: uuid::Uuid) -> Vec<u8> {
-        use logkeeper_contract::{BatchSeal, CellId, DbId, DbRef, FeedKey, KeeperId, LOG_FORMAT, Lsn, Member, NodeId, PoolId, Predecessor, SegmentGenesis, Signer, Zone, chain_base, plain_root};
+        use logkeeper_contract::{BatchSeal, CellId, DbId, DbRef, FeedKey, KeeperId, LOG_FORMAT, Lsn, Member, NodeId, Predecessor, SegmentGenesis, Signer, Zone, chain_base, plain_root};
         use rtdb_history::lineage::Birth;
         use rtdb_value::coord::WriterEpoch;
         use rtdb_history::frame_header::{FrameHeader, FrameOpening};
@@ -1219,9 +1221,8 @@ mod pool_desk {
         let db = DbId(u128::from_be_bytes(*database.as_bytes()));
         let members = (1..=3).map(|id| Member { keeper: KeeperId(id), zone: Zone::new(format!("euw1-az{id}")).unwrap() }).collect();
         let genesis = SegmentGenesis {
-            domain: logkeeper_contract::DomainId::new("domain").unwrap(),
             format: LOG_FORMAT,
-            db: DbRef { cell: CellId::new("c").unwrap(), pool: PoolId::new("p").unwrap(), db },
+            db: DbRef { cell: CellId::new("c").unwrap(), pool: logkeeper_testkit::test_pool("p"), db },
             feed_key: FeedKey::for_database(db),
             writer: [1; 32],
             writer_node: NodeId(1),

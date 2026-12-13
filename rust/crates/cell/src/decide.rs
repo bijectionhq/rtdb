@@ -95,9 +95,11 @@ pub enum Place {
 }
 
 /// Where `current` leaves an act of the node `me`.
-pub fn place(current: &Versioned<Head>, me: KeyDigest) -> Place {
+pub fn place(current: &Versioned<Head>, me: KeyDigest, here: &Pool) -> Place {
+    if current.pool.name.as_str() != here.as_str() {
+        return Place::Ended { moved: Some(pool_of(&current.pool)) };
+    }
     match &current.value {
-        Head::End { cause: EndCause::Moved { to: (pool, _), .. }, .. } => Place::Ended { moved: Some(pool_of(pool)) },
         Head::End { .. } => Place::Ended { moved: None },
         Head::Hot { writer, .. } if *writer != me => Place::Writer(*writer),
         Head::Hot { .. } => Place::Here,
@@ -353,24 +355,6 @@ pub fn successor_unrecorded(successor: Db) -> Anomaly {
 /// basis is a checkpoint (IDEAL §0.2), so a `Hot` head is parked first and ends on that root, which carries over.
 pub fn end(through: Lsn) -> Next {
     Next::End(Ending::Terminal { expected_end: through, memo: Bytes::new() })
-}
-
-/// The `End` a pool move seals from the parked head: `to` names the pool and database that continue it, and the cold
-/// root and basis carry over.
-pub fn moved_out(to: (PoolId, DbId)) -> Next {
-    Next::End(Ending::Moved { to, checkpoint: None })
-}
-
-/// `A`'s checked `End` of `db`, read by `B` (the pool `to`): what `B` adopts, if `A` moved `db` out to `B`.
-pub fn moved_in(head: Head, db: Db, from: &Pool, to: &Pool) -> Result<logkeeper_contract::ColdImage> {
-    let Head::End { end, root: Some(root), chain, basis, cause: EndCause::Moved { to: moved, .. }, last_masking } = head else {
-        return Err(Anomaly::from_code(crate::errors::MOVE, format!("{db} has not been moved out of {from}")));
-    };
-    let (pool, successor) = log_address::successor(&moved);
-    if pool_of(&pool) != *to || successor != db.0 {
-        return Err(Anomaly::from_code(crate::errors::MOVE, format!("{db} moved to {pool}, not to {to}")));
-    }
-    Ok(logkeeper_contract::ColdImage { root, cut: logkeeper_contract::Cut { through: end, chain, last_masking }, basis })
 }
 
 /// An owner database of a moving database that holds nothing (an unplaced prepared database, or a retired one): its head is

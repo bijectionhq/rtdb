@@ -149,7 +149,7 @@ impl Seats {
             Anomaly::from_code(crate::errors::UNKNOWN_DATABASE, format!("{parent} does not exist"))
         })?;
         let current = observed.head.clone();
-        let place = decide::place(&current, self.me);
+        let place = decide::place(&current, self.me, &self.pool);
         match &place {
             Place::Ended { .. } => {
                 if !self.retained_terminal_cut(parent, &current, version).await? {
@@ -363,7 +363,7 @@ impl Seats {
             return Err(rtdb_log::seal_pack::malformed());
         }
         let memory = &storage.settings().memory;
-        let parent_pool = Pool::new(parent_log.db.pool.as_str());
+        let parent_pool = Pool::new(parent_log.db.pool.name.as_str());
         let source = RowDeadlineIndex::new(objects, memory, &parent_pool, parent);
         let target = RowDeadlineIndex::new(objects, memory, &self.pool, child);
         target.stage_fork_reactions(
@@ -539,7 +539,7 @@ impl Seats {
         let log = self.log(Db(database));
         let observed = log.head().await.map_err(log_error)?;
         let roots = rtdb_log::deadline::RowDeadlineRoots { slots: log.retained_deadline_slots(&observed).await.map_err(log_error)?, fired: None };
-        Ok((rtdb_store::register::Pool::new(log.db.pool.as_str()), roots))
+        Ok((rtdb_store::register::Pool::new(log.db.pool.name.as_str()), roots))
     }
 
     async fn matches_existing_fork(

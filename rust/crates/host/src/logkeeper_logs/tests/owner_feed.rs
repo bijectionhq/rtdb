@@ -108,7 +108,7 @@ impl OwnerFeed {
         let store = Arc::new(logkeeper::MemoryRegisters::new());
         let cursor = OwnerCursor {
             stream: AdvanceStream {
-                scope: Scope { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap() },
+                scope: Scope { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool") },
                 range: FeedKeyRange::default(),
                 birth: 1,
             },
@@ -129,7 +129,7 @@ impl OwnerFeed {
             "pool",
             Arc::new(logkeeper_testkit::MemorySegmentKeys::new()),
             |key, node, cell, _| {
-                let outside = keepers.port_in(key, node, cell, None, PoolId::new("outside").unwrap());
+                let outside = keepers.port_in(key, node, cell, logkeeper_contract::Role::Control);
                 Arc::new(OwnerFeedPort { outside, cursor, target, reply, calls: calls.clone() })
             },
         ).await;

@@ -171,18 +171,18 @@ run "a_pool_root_runs_its_node_and_worker_under_its_own_roles" {
   }
 }
 
-run "a_node_creates_its_own_heads_and_swaps_only_in_its_domain" {
+run "a_node_reads_creates_and_swaps_heads_only_in_its_domain" {
   command = apply
   assert {
     condition = (
       toset(local.registers_policy.node[index(local.registers_policy.node[*].Sid, "NodeKeeperHeadCreate")].Resource) ==
-      toset(["${var.cell.registers_arn}/head/app/*"]) &&
+      toset(["${var.cell.registers_arn}/head/main/*"]) &&
       toset(local.registers_policy.node[index(local.registers_policy.node[*].Sid, "NodeKeeperHeadSwap")].Resource) ==
-      toset([for pool in ["app", "peer", "m-234567890123-app"] : "${var.cell.registers_arn}/head/${pool}/*"]) &&
+      toset(["${var.cell.registers_arn}/head/main/*"]) &&
       local.registers_policy.node[index(local.registers_policy.node[*].Sid, "NodeKeeperHeadCreate")].Condition.StringEquals["s3:if-none-match"] == "*" &&
       local.registers_policy.node[index(local.registers_policy.node[*].Sid, "NodeKeeperHeadSwap")].Condition.Null["s3:if-match"] == "false"
     )
-    error_message = "Head creates require absence in the node's pool and swaps require an ETag within the node's domain."
+    error_message = "Head creates require absence and swaps require an ETag within the node's domain."
   }
 }
 

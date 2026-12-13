@@ -65,7 +65,7 @@ impl WriteView<'_> {
             (None, Some(log)) => log.segment_holding(at).await.map_err(log_error)?.map(|segment| (log, segment)),
             (holding, _) => holding,
         };
-        if let Some((log, segment)) = holding.filter(|(log, segment)| segment.genesis.db == log.db) {
+        if let Some((log, segment)) = holding.filter(|(log, segment)| segment.genesis.db.same_database(&log.db)) {
             match log.frame_batch(&segment, at).await {
                 Ok(batch) => return batch.take(at).map(Some),
                 Err(error) if matches!(error.category(), AnomalyCategory::NotFound | AnomalyCategory::Unavailable) => {}
@@ -97,7 +97,7 @@ impl WriteView<'_> {
             Some(segment) => Some(segment.clone()),
             None => seat.log.segment_holding(at).await.map_err(log_error)?,
         };
-        Ok(segment.filter(|segment| segment.genesis.db == seat.log.db).map(|segment| (&seat.log, segment)))
+        Ok(segment.filter(|segment| segment.genesis.db.same_database(&seat.log.db)).map(|segment| (&seat.log, segment)))
     }
 
     fn birth_segment(&self, segment: &SegmentRef) -> bool {

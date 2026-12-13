@@ -31,7 +31,7 @@ mod tests {
 
     #[test]
     fn a_database_round_trips_through_its_log_address() {
-        let scope = Scope { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap() };
+        let scope = Scope { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool") };
         let db = Uuid::from_u128(0x0123_4567_89ab_cdef_0123_4567_89ab_cdef);
         let address = db_ref(&scope, db);
         assert_eq!((address.cell.clone(), address.pool.clone()), (scope.cell.clone(), scope.pool.clone()));

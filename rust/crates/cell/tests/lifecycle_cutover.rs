@@ -164,6 +164,11 @@ impl HeadAuthority for FakeHeads {
                 };
                 self.restores.lock().insert((db, retry_digest), (kept, receipt));
             }
+            SealOp::PrepareMove { expected_version, .. } => {
+                let (version, lsn, writer_epoch, _) = entry;
+                assert_eq!(*version, expected_version);
+                return Ok(SealOutcome::Sealed { version: *version, lsn: *lsn, writer_epoch: *writer_epoch });
+            }
             SealOp::Adopt { next_standing, .. } => {
                 entry.0 += 1;
                 entry.3 = next_standing;
@@ -1089,11 +1094,11 @@ async fn collection_due_retries_held_retirements_without_waking_the_database() {
 }
 
 fn test_pool_log() -> rtdb_log::PoolLog {
-    use logkeeper_contract::{CellId, NoRoots, NodeId, PoolId, Scope};
+    use logkeeper_contract::{CellId, NoRoots, NodeId, Scope};
     use logkeeper_testkit::MemoryLog;
 
     let world = MemoryLog::world(Duration::from_millis(100));
-    let scope = Scope { cell: CellId::new("c1").unwrap(), pool: PoolId::new("p1").unwrap() };
+    let scope = Scope { cell: CellId::new("c1").unwrap(), pool: logkeeper_testkit::test_pool("p1") };
     let verifier = world.lock().unwrap().identities();
     let handle = MemoryLog::handle(&world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots));
     rtdb_log::PoolLog::over(Arc::new(handle), world.lock().unwrap().segment_keys(), verifier, rtdb_log::CellLimits::TEST_DEFAULT, scope)

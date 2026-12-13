@@ -6,7 +6,7 @@
 # Terraform writes no statement of its own: `rtdb-deploy` renders the cell root's statements (ingress, control, the
 # control role's break-glass statement and the bucket policy) into `registers-policy.generated.json.tftpl`
 # (`rtdb iam-policy cell`), and `cargo test -p rtdb-deploy` fails when the checked-in template differs from the
-# rendering. The member head swap statement is rendered once per storage domain from the PoolDomain map.
+# rendering. The member head grants are rendered once per storage domain from the PoolDomain map.
 # A pool's own role statements are the pool root's (rtdb-pool, `rtdb iam-policy pool`).
 
 locals {
@@ -19,7 +19,6 @@ locals {
     node_roles   = local.node_pattern
     control_role = aws_iam_role.control.arn
     pool         = local.pool_tag
-    node_pools   = var.node_pools
   }
   registers_policy = jsondecode(templatefile(local.registers_policy_document, local.registers_facts))
   # BREAK-GLASS: allows control to delete a pool's domain binding only when explicitly enabled.
@@ -28,10 +27,7 @@ locals {
     var.allow_domain_rebind ? local.registers_policy.control_break_glass : [],
   )
   member_register_grants = {
-    node = concat([
-      for statement in local.registers_policy.member_node : statement
-      if statement.Sid != "NodeKeeperHeadCreate" || length(var.node_pools) > 0
-    ], local.member_head_swaps, [
+    node = concat(local.registers_policy.member_node, local.member_heads.node, [
       {
         Sid      = "ReadReservedForkReceipts"
         Effect   = "Allow"
@@ -47,30 +43,30 @@ locals {
       },
     ])
     worker   = local.registers_policy.member_worker
-    follower = local.registers_policy.member_follower
+    follower = concat(local.registers_policy.member_follower, local.member_heads.follower)
   }
   pools_by_domain = { for pool, domain in var.node_pools : domain => pool... }
-  member_head_swaps = flatten([
-    for domain, pools in local.pools_by_domain : [
-      for statement in jsondecode(templatefile(local.registers_policy_document,
-        merge(local.registers_facts, { domain = domain })
-      )).member_head_swap : merge(statement, {
-        Sid       = "${statement.Sid}${index(keys(local.pools_by_domain), domain)}"
-        Condition = merge(statement.Condition, { StringEquals = { "aws:PrincipalTag/rtdb_pool" = pools } })
-      })
-    ]
-  ])
+  member_heads = {
+    for role in ["node", "follower"] : role => flatten([
+      for domain, pools in local.pools_by_domain : [
+        for statement in jsondecode(templatefile(local.registers_policy_document,
+          merge(local.registers_facts, { domain = domain })
+        ))["member_${role}_heads"] : merge(statement, {
+          Sid       = "${statement.Sid}${index(keys(local.pools_by_domain), domain)}"
+          Condition = merge(try(statement.Condition, {}), {
+            StringEquals = merge(try(statement.Condition.StringEquals, {}), { "aws:PrincipalTag/rtdb_pool" = pools })
+          })
+        })
+      ]
+    ])
+  }
   member_register_policy = flatten([
     for role, statements in local.member_register_grants : [
       for statement in statements : merge(statement, {
         Principal = "*"
         Condition = {
           for op in setunion(keys(local.member_conditions[role]), keys(try(statement.Condition, {}))) :
-          op => merge(try(statement.Condition[op], {}), try(local.member_conditions[role][op], {}),
-            op == "StringEquals" && statement.Sid == "NodeKeeperHeadCreate" ? {
-              "aws:PrincipalTag/rtdb_pool" = sort(keys(var.node_pools))
-            } : {}
-          )
+          op => merge(try(statement.Condition[op], {}), try(local.member_conditions[role][op], {}))
         }
       })
     ] if var.cell_accounts != null

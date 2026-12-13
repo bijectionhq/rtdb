@@ -240,7 +240,7 @@ pub fn malformed() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use logkeeper_contract::{
-        CellId, DbId, DbRef, FeedKey, KeeperId, LOG_FORMAT, Member, NodeId, PoolId, Predecessor,
+        CellId, DbId, DbRef, FeedKey, KeeperId, LOG_FORMAT, Member, NodeId, Predecessor,
         Signer, Zone, plain_root,
     };
     use rtdb_history::lineage::Birth;
@@ -257,9 +257,8 @@ mod tests {
             .map(|id| Member { keeper: KeeperId(id), zone: Zone::new(format!("euw1-az{id}")).unwrap() })
             .collect();
         SegmentGenesis {
-            domain: logkeeper_contract::DomainId::new("domain").unwrap(),
             format: LOG_FORMAT,
-            db: DbRef { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap(), db: DbId(7) },
+            db: DbRef { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool"), db: DbId(7) },
             feed_key: FeedKey::new(b"db-7".to_vec()).unwrap(),
             writer: [1; 32],
             writer_node: NodeId(1),

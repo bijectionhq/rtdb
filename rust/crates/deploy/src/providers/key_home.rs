@@ -18,7 +18,10 @@ use companion::CompanionBucket;
 
 /// The key home of `deployment`'s storage domain.
 pub(super) async fn open(deployment: &Deployment, effects: &Effects) -> Result<KeyHomeMedia> {
-    let domain = StorageDomain::new(deployment.domain())?;
+    open_domain(deployment, StorageDomain::new(deployment.domain())?, effects).await
+}
+
+pub(super) async fn open_domain(deployment: &Deployment, domain: StorageDomain, effects: &Effects) -> Result<KeyHomeMedia> {
     let (primary, secondary, kms): (Arc<dyn Bucket>, Arc<dyn Bucket>, Arc<dyn Kms>) = match deployment {
         Deployment::Local(local) => {
             let path = &local.keys.directory;

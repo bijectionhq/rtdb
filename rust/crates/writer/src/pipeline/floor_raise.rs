@@ -101,7 +101,7 @@ impl WriterCore {
         if !head.meta.shard_placement().is_absent() { return Ok(None); }
         let Some(objects) = &self.options.row_deadline_store else { return Ok(None); };
         let Some(slots) = log.retained_deadline_slots(observed).await.map_err(rtdb_log::log_error)? else { return Ok(None); };
-        let pool = Pool::new(log.db.pool.as_str());
+        let pool = Pool::new(log.db.pool.name.as_str());
         let index = RowDeadlineIndex::new(objects, &self.options.memory, &pool, Db(log.database()));
         let roots = RowDeadlineRoots { slots: Some(slots), fired: None };
         match cap {

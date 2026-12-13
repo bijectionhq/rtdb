@@ -1352,7 +1352,7 @@ mod tests {
     #[test]
     fn a_beacon_keeps_each_signed_round_and_certificate_once() {
         use logkeeper_contract::{
-            CellId, DbId, DbRef, DomainId, FeedKey, KeeperId, LOG_FORMAT, Member, NodeId, PoolId, PositionState,
+            CellId, DbId, DbRef, FeedKey, KeeperId, LOG_FORMAT, Member, NodeId, PositionState,
             SegmentHeader, SignedPosition, Zone,
         };
         use rtdb_history::{
@@ -1362,9 +1362,9 @@ mod tests {
         use rtdb_value::{coord::Version, timestamp::Timestamp};
 
         let identities = logkeeper_testkit::TestIdentities::new();
-        let db = DbRef { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap(), db: DbId(1) };
+        let db = DbRef { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool"), db: DbId(1) };
         let genesis = SegmentHeader {
-            format: LOG_FORMAT, feed_key: FeedKey::for_database(db.db), db, domain: DomainId::new("domain").unwrap(),
+            format: LOG_FORMAT, feed_key: FeedKey::for_database(db.db), db,
             writer: [1; 32], writer_node: NodeId(1), segment_key: [2; 32], base: Lsn(3),
             predecessor_digest: [3; 32], masking_base: Lsn(0), nonce: 1, last_allowed: Lsn(100), time_floor: 0,
             members: (1..=3).map(|id| Member { keeper: KeeperId(id), zone: Zone::new(format!("az{id}")).unwrap() }).collect(),

@@ -217,13 +217,13 @@ pub fn fetched_cold_head(parent: &DbRef, head: &Head, verifier: &dyn IdentityVer
 #[cfg(test)]
 mod tests {
     use bytes::Bytes;
-    use logkeeper_contract::{CellId, Heads, NoRoots, NodeId, PoolId, RootBasis, Scope};
+    use logkeeper_contract::{CellId, Heads, NoRoots, NodeId, RootBasis, Scope};
     use logkeeper_testkit::MemoryLog;
 
     use super::*;
 
     fn scope() -> Scope {
-        Scope { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap() }
+        Scope { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool") }
     }
 
     fn parent() -> DbRef {

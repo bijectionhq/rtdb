@@ -203,7 +203,7 @@ impl ShardPorts for ShardFront {
         let (endpoint, hold) = self.endpoint_or_wake(db_id).await?;
         let role = caller_role(peer, shard, &endpoint)?;
         if let CallerRole::Shard(shard) = role
-            && !endpoint.owner_pool(shard).await?.is_some_and(|pool| pool.as_str() == peer.scope.pool())
+            && !endpoint.owner_pool(shard).await?.is_some_and(|pool| pool.name.as_str() == peer.scope.pool())
         {
             return Err(Anomaly::from_code(SHARD_FRONT_FORBIDDEN, "The certified pool does not hold the shard's installed writer"));
         }

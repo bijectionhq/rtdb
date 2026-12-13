@@ -167,7 +167,7 @@ impl NodeHandler {
             return Err(peer::unauthenticated());
         }
         let mut log = self.node.seats().pool_log().database(db.0);
-        log.db.pool = crate::pool_id(&route.value.pool)?;
+        log.db.pool = self.access.records.log_pool(&route.value.pool).await?;
         let head = log.head().await.map_err(rtdb_log::log_error)?;
         log.check_head(&head.value).map_err(rtdb_log::log_error)?;
         if !matches!(head.value, logkeeper_contract::Head::Hot { writer, .. } if writer == peer.key) {

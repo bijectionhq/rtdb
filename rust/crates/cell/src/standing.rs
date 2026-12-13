@@ -567,7 +567,7 @@ mod tests {
     fn a_suspension_admits_reads_only_as_suspended_with_its_scope_and_fence_and_a_quarantine_refuses_readers() {
         let db = logkeeper_contract::DbRef {
             cell: logkeeper_contract::CellId::new("cell").unwrap(),
-            pool: logkeeper_contract::PoolId::new("pool").unwrap(),
+            pool: logkeeper_testkit::test_pool("pool"),
             db: logkeeper_contract::DbId(1),
         };
         let suspended = Standing::default()

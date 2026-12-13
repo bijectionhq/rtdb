@@ -125,7 +125,7 @@ mod tests {
     use std::sync::Arc;
 
     use bytes::Bytes;
-    use logkeeper_contract::{DbId, PoolId, RootBasis};
+    use logkeeper_contract::{DbId, RootBasis};
     use rtdb_value::coord::TerminalCut;
     use crate::terminal_register::{TerminalDecision, TerminalRecord};
 
@@ -155,7 +155,7 @@ mod tests {
 
         let db = Uuid::from_u128(1);
         let request = RetireUnborn {
-            child: DbRef { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap(), db: DbId(db.as_u128()) },
+            child: DbRef { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool"), db: DbId(db.as_u128()) },
             feed_key: FeedKey::new(b"reserved".to_vec()).unwrap(),
             reservation: [1; 32],
             decision: [2; 32],
@@ -175,10 +175,9 @@ mod tests {
         let dropped = end(terminal(Bytes::new()));
         assert_eq!(LogEnded::checked(db, EndWitness::Drop(&dropped)).map(|ended| (ended.db(), ended.end())).unwrap(), (db, Lsn(3)));
         let cold = Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through: Lsn(3), chain: [0; 32], last_masking: Lsn(0) }, root: Bytes::new(), basis: RootBasis::Empty });
-        let other = (PoolId::new("other").unwrap(), DbId(db.as_u128()));
-        let moved = end(EndCause::Moved { to: other.clone(), last: None });
+        let other = (logkeeper_testkit::test_pool("other"), DbId(db.as_u128()));
         let lost = end(EndCause::Lost { successor: Some(other) });
-        for head in [cold, moved, lost, end(EndCause::Lost { successor: None }), decided_head()] {
+        for head in [cold, lost, end(EndCause::Lost { successor: None }), decided_head()] {
             assert_eq!(LogEnded::checked(db, EndWitness::Drop(&head)).unwrap_err().code.name, NOT_ENDED, "{head:?}");
         }
     }

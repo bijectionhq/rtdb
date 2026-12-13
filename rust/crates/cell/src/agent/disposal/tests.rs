@@ -58,7 +58,7 @@ async fn keys(store: &RegisterStore) -> BTreeSet<String> {
 async fn disposal_drains_each_database_register_after_the_last_reader_releases() {
     let scope = CellLogs::scope();
     let cell = Cell::new(scope.cell.as_str());
-    let pool = Pool::new(scope.pool.as_str());
+    let pool = Pool::new(scope.pool.name.as_str());
     let former = Pool::new("former");
     let store = RegisterStore::in_memory();
     let registers = Registers::new(store.space().clone());

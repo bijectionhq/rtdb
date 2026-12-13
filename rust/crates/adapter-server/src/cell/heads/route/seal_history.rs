@@ -26,13 +26,13 @@ impl BoundHeads {
             (pool, feed_key::at_birth(&key, db))
         };
         let history = self.heads.seal_history.get().ok_or(Reason::Unavailable(Empty {}))?;
-        let log = self.heads.access.seal_history_read(&pool, id).map_err(|error| refusal(&error))?;
+        let log = self.heads.access.seal_history_read(&pool, id).await.map_err(|error| refusal(&error))?;
 
         let through = request.through;
         let start = request.start.map_err(|_| invalid())?;
         if let HistoryStart::After(after) = &start {
             if after.seal.is_none_or(|seal| seal.last.0 > through.position)
-                || &after.genesis.db != log.address() || after.genesis.feed_key.as_bytes() != key.as_slice()
+                || !after.genesis.db.same_database(log.address()) || after.genesis.feed_key.as_bytes() != key.as_slice()
             {
                 return Err(invalid());
             }

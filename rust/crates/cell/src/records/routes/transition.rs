@@ -87,7 +87,8 @@ impl ControlRecords {
                 return Err(conflict(database));
             }
             let intent = RouteIntent { nonce: Uuid::new_v4(), pool, write };
-            let pending = RouteSlot { state: state.clone(), intent: Some(intent.clone()) };
+            let departed = slot.as_ref().map_or_else(Default::default, |slot| slot.value.departed.clone());
+            let pending = RouteSlot { state: state.clone(), intent: Some(intent.clone()), departed };
             let tag = slot.as_ref().map(|slot| &slot.tag);
             if let CasOutcome::Applied(_) = self.routes().cas(&key, tag, &pending).await? {
                 self.commit_route_intent(cell, database, &intent).await?;

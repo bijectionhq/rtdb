@@ -34,7 +34,7 @@ pub(crate) fn created(created: &proto::Created, database_id: &[u8], expected_fee
         || writer_epoch.0 == 0
         || writer_epoch.0 > scope_ref.writer_epoch
         || genesis.db.cell.as_str() != scope.cell.as_str()
-        || genesis.db.pool.as_str() != scope.pool.as_str()
+        || genesis.db.pool.name.as_str() != scope.pool.as_str()
         || genesis.feed_key.as_bytes() != expected_feed_key
     {
         return Err(internal("adapter create birth evidence names another decision"));
@@ -305,7 +305,7 @@ fn cold_restore_marker(
     let header = seal_evidence::verify_frame(frame, sealed, marker_lsn).map_err(|_| invalid())?;
     if writer.genesis.base != marker_lsn || batch.last != marker_lsn || batch.previous_last != source_through
         || source_through.0.checked_add(1).map(Lsn) != Some(marker_lsn)
-        || successor.pool != writer.genesis.db.pool.as_str() || successor.cell != writer.genesis.db.cell.as_str()
+        || successor.pool != writer.genesis.db.pool.name.as_str() || successor.cell != writer.genesis.db.cell.as_str()
         || record.frame_digest.as_ref() != header.digest().as_slice() || evidence.source_root.len() != 32
         || signed.cap_position != version || signed.cap_time_micros != cut.time_micros
         || marker.cap.map(Version) != Some(signed.cap_position) || marker.cap_time_micros != signed.cap_time_micros
@@ -396,12 +396,12 @@ mod restore_tests {
         }));
         assert!(restore_done(&done, asked.scope, asked.target, false, Some(&rtdb_shard_proof::PlacedCutVerifier)).is_err());
         use crate::protocol::seal_evidence::tests::{genesis, sealed_restore_entry};
-        use logkeeper_contract::{CellId, DbId, PoolId, Predecessor, Signer};
+        use logkeeper_contract::{CellId, DbId, Predecessor, Signer};
         use rtdb_history::frame_header::RestoredControlFields;
         let signer = Signer::generate().unwrap();
         let mut segment = genesis(&signer, 9, Predecessor::Empty);
         segment.db.db = DbId(u128::from_be_bytes([1; 16]));
-        segment.db.pool = PoolId::new("p").unwrap();
+        segment.db.pool = logkeeper_testkit::test_pool("p");
         segment.db.cell = CellId::new("c").unwrap();
         let signed = sealed_restore_entry(&signer, &segment, RestoredControlFields {
             marker_position: Lsn(9), marker_version: Version(52), cap_position: Version(0),
@@ -721,7 +721,7 @@ mod seal_terminal_tests {
                     .then(|| Zone::new(format!("euw1-az{}", keeper.0)).unwrap())
             }
 
-            fn verify_node(&self, _: logkeeper_contract::NodeId, _: &logkeeper_contract::CellId, _: &logkeeper_contract::PoolId, _: u64, _: SignKind, _: &[u8], _: &IdentitySignature) -> bool {
+            fn verify_keeper_node(&self, _: logkeeper_contract::KeeperId, _: &logkeeper_contract::CellId, _: u64, _: SignKind, _: &[u8], _: &IdentitySignature) -> bool {
                 false
             }
         }

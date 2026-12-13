@@ -39,7 +39,7 @@ impl SeatLifecycle<'_> {
         let db = &seat.log.db;
         let admission = self.database.seat.admission.suspension;
         if let Some(scope) = scope {
-            if scope.pool.as_deref().is_some_and(|pool| pool != db.pool.as_str()) {
+            if scope.pool.as_deref().is_some_and(|pool| pool != db.pool.name.as_str()) {
                 return Err(Anomaly::from_code(crate::errors::WORKLOAD_GRANT, "The workload grant names a different writer pool"));
             }
             admission.require_scope(db, held.epoch.0, scope.epoch.0)?;

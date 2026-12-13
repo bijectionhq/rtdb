@@ -236,7 +236,7 @@ async fn row_expiry_deadlines_follow_the_exact_keeper_append() {
     assert!(matches!(submit(&mut writer, epoch, request).await.adapter, Some(Evidence::Applied { .. })));
 
     let log = cell.logs.observer(DATABASE);
-    let pool = Pool::new(log.db.pool.as_str());
+    let pool = Pool::new(log.db.pool.name.as_str());
     let objects = writer.options.row_deadline_store.clone().unwrap();
     let memory = Arc::clone(&writer.options.memory);
     let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(DATABASE));
@@ -285,7 +285,7 @@ async fn row_expiry_deadlines_retire_superseded_slices_in_the_replacement_append
     submit(&mut writer, epoch, replacement).await;
 
     let log = cell.logs.observer(DATABASE);
-    let pool = Pool::new(log.db.pool.as_str());
+    let pool = Pool::new(log.db.pool.name.as_str());
     let observed = log.head().await.unwrap();
     let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.unwrap() else { panic!("expected an open head"); };
     let index = RowDeadlineIndex::new(writer.options.row_deadline_store.as_ref().unwrap(), &writer.options.memory, &pool, Db(DATABASE));
@@ -2422,7 +2422,7 @@ use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex};
     assert_eq!(adapter_rows(&writer).await, [(b"seat".to_vec(), b"standing".to_vec())]);
 
     let log = cell.logs.observer(DATABASE);
-    let pool = Pool::new(log.db.pool.as_str());
+    let pool = Pool::new(log.db.pool.name.as_str());
     let memory = Arc::clone(&writer.options.memory);
     let index = RowDeadlineIndex::new(registers.objects(), &memory, &pool, Db(DATABASE));
     let observed = log.head().await.unwrap();
@@ -2487,7 +2487,7 @@ async fn a_mixed_deadline_minimum_settles_one_slot_and_replays_its_receipt() {
     assert_eq!(replayed.adapter, applied.adapter);
 
     let log = cell.logs.observer(DATABASE);
-    let pool = Pool::new(log.db.pool.as_str());
+    let pool = Pool::new(log.db.pool.name.as_str());
     let index = RowDeadlineIndex::new(&objects, &writer.options.memory, &pool, Db(DATABASE));
     let RowDeadlineHead::Open(roots) = RowDeadlineHead::from_head(&log.head().await.unwrap()).unwrap()
         else { panic!("expected an open head"); };
@@ -2559,7 +2559,7 @@ use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex};
     let armed = row_deadlines[0].armed.unwrap();
 
     let log = cell.logs.observer(DATABASE);
-    let pool = Pool::new(log.db.pool.as_str());
+    let pool = Pool::new(log.db.pool.name.as_str());
     let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(DATABASE));
     let RowDeadlineHead::Open(roots) = RowDeadlineHead::from_head(&log.head().await.unwrap()).unwrap()
         else { panic!("expected a settled open head"); };
@@ -2618,7 +2618,7 @@ use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex};
     let gone_event = row_deadlines[0].armed.unwrap().event_id;
 
     let log = cell.logs.observer(DATABASE);
-    let pool = Pool::new(log.db.pool.as_str());
+    let pool = Pool::new(log.db.pool.name.as_str());
     let memory = Arc::clone(&writer.options.memory);
     let index = RowDeadlineIndex::new(registers.objects(), &memory, &pool, Db(DATABASE));
     let observed = log.head().await.unwrap();
@@ -2685,7 +2685,7 @@ use rtdb_fold_persisted::{persisted::history::ForkFrom, row_deadlines::{RowDeadl
     assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
 
     let log = cell.logs.observer(CHILD);
-    let pool = Pool::new(log.db.pool.as_str());
+    let pool = Pool::new(log.db.pool.name.as_str());
     let memory = Arc::clone(&fork.options.memory);
     let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(CHILD));
     let address = |id: &[u8]| RowAddress { table: deadline_key(id).table, row_key: deadline_key(id).bytes.to_vec() };
@@ -2758,7 +2758,7 @@ use rtdb_fold_persisted::{persisted::history::ForkFrom, row_deadlines::{RowDeadl
 
     let row = |id: &[u8]| RowAddress { table: adapter_table().table_ref(), row_key: adapter_key(id) };
     let log = cell.logs.observer(CHILD);
-    let pool = Pool::new(log.db.pool.as_str());
+    let pool = Pool::new(log.db.pool.name.as_str());
     let memory = Arc::clone(&child.options.memory);
     let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(CHILD));
     let read = |head| match RowDeadlineHead::from_head(&head).unwrap() {
@@ -2852,7 +2852,7 @@ use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex};
     }
     assert_eq!(read(log.head().await.unwrap()), settled);
     let memory = Arc::clone(&writer.options.memory);
-    let pool = Pool::new(log.db.pool.as_str());
+    let pool = Pool::new(log.db.pool.name.as_str());
     let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(DATABASE));
     let row = |id: &[u8]| RowAddress { table: table.clone(), row_key: adapter_key(id) };
     assert!(index.slots(settled, &row(b"gone")).await.unwrap().is_empty());
@@ -2912,7 +2912,7 @@ use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex};
 
     let row = |id: &[u8]| RowAddress { table: adapter_table().table_ref(), row_key: adapter_key(id) };
     let log = cell.logs.observer(DATABASE);
-    let pool = Pool::new(log.db.pool.as_str());
+    let pool = Pool::new(log.db.pool.name.as_str());
     let memory = Arc::clone(&writer.options.memory);
     let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(DATABASE));
     let observed = log.head().await.unwrap();
@@ -3026,7 +3026,7 @@ use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex};
 
     // Fire fire_above above the cap (fired_at_micros = 40_000 > r1.system_time = 10_000).
     let log = cell.logs.observer(DATABASE);
-    let pool = Pool::new(log.db.pool.as_str());
+    let pool = Pool::new(log.db.pool.name.as_str());
     let memory = Arc::clone(&writer.options.memory);
     let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(DATABASE));
     let before_fire = log.head().await.unwrap();
@@ -4195,7 +4195,7 @@ async fn the_ordered_owner_append_sets_one_reaction_wake_for_matching_rows() {
     let objects = writer.options.row_deadline_store.clone().unwrap();
     let memory = Arc::clone(&writer.options.memory);
     let log = cell.logs.observer(DATABASE);
-    let pool = Pool::new(log.db.pool.as_str());
+    let pool = Pool::new(log.db.pool.name.as_str());
     let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(DATABASE));
     let id = Uuid::from_u128(73);
     let table = adapter_table();
@@ -4266,7 +4266,7 @@ async fn never_placed_declared_enrollment_indexes_and_wakes_its_own_committing_p
     let objects = writer.options.row_deadline_store.clone().unwrap();
     let memory = Arc::clone(&writer.options.memory);
     let log = cell.logs.observer(DATABASE);
-    let pool = Pool::new(log.db.pool.as_str());
+    let pool = Pool::new(log.db.pool.name.as_str());
     let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(DATABASE));
     let table = adapter_table();
     let id = Uuid::from_u128(74);
@@ -4371,7 +4371,7 @@ async fn staged_reaction_edits_settle_only_at_publish() {
             DecisionVisibility::unrestricted(), SubmitSeal::ReceiptOnly).await
     };
     let log = cell.logs.observer(DATABASE);
-    let pool = Pool::new(log.db.pool.as_str());
+    let pool = Pool::new(log.db.pool.name.as_str());
     let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(DATABASE));
     let root = async || {
         let head = log.head().await.unwrap();
@@ -4441,7 +4441,7 @@ async fn a_reaction_cursor_commit_rearms_backlog_and_refuses_a_stale_event_with_
     let objects = writer.options.row_deadline_store.clone().unwrap();
     let memory = Arc::clone(&writer.options.memory);
     let log = cell.logs.observer(DATABASE);
-    let pool = Pool::new(log.db.pool.as_str());
+    let pool = Pool::new(log.db.pool.name.as_str());
     let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(DATABASE));
     let id = Uuid::from_u128(73);
     let table = adapter_table();

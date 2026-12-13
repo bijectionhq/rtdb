@@ -10,6 +10,7 @@ fn root() -> Bytes { Bytes::from_static(b"root") }
 
 fn cold(version: u64) -> Versioned<Head> {
     Versioned {
+        pool: logkeeper_testkit::test_pool("a"),
         version: HeadVersion(version),
         annex: Bytes::new(),
         value: Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through: Lsn(3), chain: [0; 32], last_masking: Lsn(0) }, root: root(), basis: RootBasis::Empty }),
@@ -18,6 +19,7 @@ fn cold(version: u64) -> Versioned<Head> {
 
 fn ended_by(cause: EndCause) -> Versioned<Head> {
     Versioned {
+        pool: logkeeper_testkit::test_pool("a"),
         version: HeadVersion(9),
         annex: Bytes::new(),
         value: Head::End { end: Lsn(3), root: Some(root()), chain: [0; 32], basis: RootBasis::Empty, cause, last_masking: Lsn(0) },
@@ -26,16 +28,16 @@ fn ended_by(cause: EndCause) -> Versioned<Head> {
 
 /// An `End` as the old `successor` and `lost` named it: a move with a successor, a loss with `lost`, a drop otherwise.
 fn ended(successor: Option<(PoolId, DbId)>, lost: bool) -> Versioned<Head> {
-    ended_by(match (successor, lost) {
-        (successor, true) => EndCause::Lost { successor },
-        (Some(to), false) => EndCause::Moved { to, last: None },
-        (None, false) => EndCause::Terminal { last: None, memo: Bytes::new() },
+    ended_by(if lost {
+        EndCause::Lost { successor }
+    } else {
+        EndCause::Terminal { last: None, memo: Bytes::new() }
     })
 }
 
 fn db_id(db: Db) -> DbId { DbId(db.0.as_u128()) }
 
-fn pool_b() -> PoolId { PoolId::new("b").expect("pool id") }
+fn pool_b() -> PoolId { logkeeper_testkit::test_pool("b") }
 
 fn evidence() -> LossEvidence {
     LossEvidence { keepers: vec![1, 2], terminated: vec!["i-1".into()], statement: "terminated".into(), confirmed: true }
@@ -43,17 +45,17 @@ fn evidence() -> LossEvidence {
 
 #[test]
 fn a_parked_head_is_acted_on_at_its_version_and_root() {
-    assert_eq!(place(&cold(4), key(1)), Place::Parked { version: HeadVersion(4), root: root() });
+    assert_eq!(place(&cold(4), key(1), &Pool::new("a")), Place::Parked { version: HeadVersion(4), root: root() });
 }
 
 #[test]
-fn only_a_moved_end_names_the_pool_it_went_to() {
-    let moved = ended(Some((pool_b(), db_id(db(1)))), false);
-    assert_eq!(place(&moved, key(1)), Place::Ended { moved: Some(Pool::new("b")) });
-    assert_eq!(place(&ended(Some((pool_b(), db_id(db(2)))), true), key(1)), Place::Ended { moved: None }, "a declared loss is not a move");
-    assert_eq!(place(&ended(None, false), key(1)), Place::Ended { moved: None });
+fn only_a_head_in_another_pool_redirects_the_old_pool() {
+    let moved = Versioned { pool: pool_b(), ..cold(4) };
+    assert_eq!(place(&moved, key(1), &Pool::new("a")), Place::Ended { moved: Some(Pool::new("b")) });
+    assert_eq!(place(&ended(Some((pool_b(), db_id(db(2)))), true), key(1), &Pool::new("a")), Place::Ended { moved: None }, "a declared loss is not a move");
+    assert_eq!(place(&ended(None, false), key(1), &Pool::new("a")), Place::Ended { moved: None });
     let decided = ended_by(EndCause::Terminal { last: None, memo: Bytes::from_static(b"decision") });
-    assert_eq!(place(&decided, key(1)), Place::Ended { moved: None }, "a terminal seal is not a move");
+    assert_eq!(place(&decided, key(1), &Pool::new("a")), Place::Ended { moved: None }, "a terminal seal is not a move");
 }
 
 #[test]
@@ -187,9 +189,8 @@ fn a_loss_end_carries_its_evidence_and_continuation() {
 }
 
 #[test]
-fn a_drop_is_terminal_with_no_memo_and_a_move_names_its_successor() {
+fn a_drop_is_terminal_with_no_memo() {
     assert_eq!(end(Lsn(7)), Next::End(Ending::Terminal { expected_end: Lsn(7), memo: Bytes::new() }));
-    assert_eq!(moved_out((pool_b(), db_id(db(1)))), Next::End(Ending::Moved { to: (pool_b(), db_id(db(1))), checkpoint: None }));
     assert!(dropped(&EndCause::Terminal { last: None, memo: Bytes::new() }));
     assert!(!dropped(&EndCause::Terminal { last: None, memo: Bytes::from_static(b"decision") }));
     assert!(!dropped(&EndCause::Lost { successor: None }));

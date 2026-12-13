@@ -252,7 +252,7 @@ impl Forks<'_> {
         let to = self.database.fork_history().resolve_restore_time(log, time).await?;
         let scope = RestoreScopeChange {
             database: log.database().into_bytes(), retry_digest, predecessor_epoch: expected.0,
-            successor_epoch: successor_epoch(expected)?, pool: log.db.pool.as_str().into(), cell: log.db.cell.as_str().into(),
+            successor_epoch: successor_epoch(expected)?, pool: log.db.pool.name.as_str().into(), cell: log.db.cell.as_str().into(),
             cut_time_micros: None, proof: None, kept_database: None,
         };
         let (head, recorded) = self.restore_cold_cut(log, to, expected, scope, None).await?;
@@ -285,7 +285,7 @@ impl Forks<'_> {
         if self.database.write_state.writer.is_some() {
             return Err(Anomaly::from_code(crate::errors::RESTORE_AWAKE, "An awake writer restores with restore_to"));
         }
-        if scope.database != log.database().into_bytes() || scope.pool != log.db.pool.as_str() || scope.cell != log.db.cell.as_str() {
+        if scope.database != log.database().into_bytes() || scope.pool != log.db.pool.name.as_str() || scope.cell != log.db.cell.as_str() {
             return Err(invalid_restore());
         }
         self.database.check_quarantine(log).await?;
@@ -757,7 +757,7 @@ impl Forks<'_> {
         let folded = rtdb_fold_persisted::persisted::folded_row_deadlines(
             head, &self.database.buffers, &self.database.options.memory, restored_cut,
         ).await?;
-        let pool = Pool::new(log.db.pool.as_str());
+        let pool = Pool::new(log.db.pool.name.as_str());
         let index = RowDeadlineIndex::new(objects, &self.database.options.memory, &pool, Db(log.database()));
         if pre_roots == RowDeadlineRoots::default() && folded.is_empty() && !super::expiry::has_expiry_indexes(head, restored_cut) {
             return Ok(None);
@@ -784,7 +784,7 @@ impl Forks<'_> {
         let folded = rtdb_fold_persisted::persisted::folded_row_deadlines(
             head, &self.database.buffers, &self.database.options.memory, restored_cut,
         ).await?;
-        let pool = Pool::new(log.db.pool.as_str());
+        let pool = Pool::new(log.db.pool.name.as_str());
         let index = RowDeadlineIndex::new(objects, &self.database.options.memory, &pool, Db(log.database()));
         let mut observed = log.head().await.map_err(log_anomaly)?;
         let mut settled = None;
@@ -1020,7 +1020,7 @@ impl RecordedRestore {
         let seal = WriterSeal::decode(&recorded.marker.sealed).ok_or_else(invalid_restore)?;
         let database = rtdb_log::log_address::database(db);
         Self::decode(bytes, database, scope.retry_digest)?;
-        if seal.genesis.db != *db || scope.cell != db.cell.as_str() || scope.pool != db.pool.as_str()
+        if seal.genesis.db != *db || scope.cell != db.cell.as_str() || scope.pool != db.pool.name.as_str()
             || scope.successor_epoch != epoch || recorded.marker.frame_digest != frame_digest
             || !seal.seal.is_some_and(|seal| seal.last == at && seal.chain == chain)
         {

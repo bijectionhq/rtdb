@@ -5,7 +5,7 @@ output "pool_contract" {
     home control resources; `cluster_arn`, `cluster_name`, serving `subnet_ids`, `security_groups` and
     `execution_roles` are for Cell-owned pools; `member_transit` identifies the gateway set and the routes a member network joins; `registers_arn` the
     registers bucket its roles' statements name; `node_roles` the pattern every pool's node role matches; `domain` the
-    storage domain; `node_pools` the PoolDomain bindings used for head swaps; `key_homes` the key home in each key bucket (a pool's due signing keys live under
+    storage domain; `node_pools` the PoolDomain bindings used for head grants; `key_homes` the key home in each key bucket (a pool's due signing keys live under
     `due-signing/v1/<cell>/<pool>/`); `deployment`, `trust` and `launcher` the configuration every process runs on;
     `domain_storage` the engine's `domainStorage` timings; `node_configuration_secret` the optional node engine
     settings; `grants` the storage statements of every pool's node, worker and follower roles (and the node's disposal);

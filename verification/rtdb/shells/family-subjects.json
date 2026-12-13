@@ -22,7 +22,7 @@
       ],
       "require": {
         "MR checks the member audience before reading": "if\\s+!audience\\s+\\{\\s+return\\s+Err\\(ProtectedRowUnreadable\\.into\\(\\)\\);\\s+\\}",
-        "MR refuses a member moved across pools": "Head::End\\s+\\{\\s+cause:\\s+EndCause::Moved\\s+\\{\\s+\\.\\.\\s+\\},\\s+\\.\\.\\s+\\}\\s+\\)\\s+\\{\\s+return\\s+Err\\(cross_pool\\(\\)\\);\\s+\\}"
+        "MR refuses a member moved across pools": "if\\ head\\.pool\\ !=\\ log\\.db\\.pool\\ \\{[\\s\\S]*?return\\ Err\\(cross_pool\\(\\)\\);"
       }
     },
     {

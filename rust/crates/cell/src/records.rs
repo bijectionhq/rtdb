@@ -1476,6 +1476,16 @@ impl ControlRecords {
     }
 
     /// Reads the storage domain bound to `pool`, if any.
+    pub async fn log_pool(&self, pool: &Pool) -> Result<logkeeper_contract::PoolId> {
+        crate::peer::data_pool(pool.as_str())?;
+        let name = logkeeper_contract::PoolName::new(pool.as_str())
+            .ok_or_else(|| Anomaly::from_code(crate::errors::POOL, format!("{pool} is not a pool name")))?;
+        let domain = self.pool_domain(pool).await?
+            .and_then(|domain| logkeeper_contract::DomainId::new(domain.as_str()))
+            .ok_or_else(|| Anomaly::from_code(crate::errors::POOL_DOMAIN, format!("{pool} has no valid storage domain binding")))?;
+        Ok(logkeeper_contract::PoolId::new(domain, name))
+    }
+
     pub async fn pool_domain(&self, pool: &Pool) -> Result<Option<Domain>> {
         let key = PoolDomainRecord::key(pool.as_str())?;
         Ok(self.pool_domains().read(&key).await?.map(|tagged| tagged.value.domain))

@@ -147,7 +147,7 @@ impl WriterCore {
         let observed = log.head().await.map_err(rtdb_log::log_error)?;
         let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.map_err(rtdb_log::log_error)?
             else { return Err(rtdb_log::no_writer()); };
-        let pool = Pool::new(log.db.pool.as_str());
+        let pool = Pool::new(log.db.pool.name.as_str());
         let index = RowDeadlineIndex::new(objects, &self.options.memory, &pool, Db(log.database()));
         for table in tables {
             for row in index.table_rows(roots, table).await? {

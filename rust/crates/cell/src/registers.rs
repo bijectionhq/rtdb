@@ -5,7 +5,7 @@
 //! `rtdb/<scope-kind>/<scope>/<class>/<owner>/<family>/...` with no format-version segment and
 //! no duplicated key table or Terraform family list (Pass C §3.6, T45–T47).
 //!
-//! Who writes a database is decided by `head/<pool>/<db>` alone, through Logkeeper's seal
+//! Who writes a database is decided by `head/<domain>/<hh>/<db:032x>` alone, through Logkeeper's seal
 //! (`logkeeper_contract::Heads::seal`); nothing here does. Every record carries a format number
 //! inside its envelope; a reader refuses a format it does not know.
 

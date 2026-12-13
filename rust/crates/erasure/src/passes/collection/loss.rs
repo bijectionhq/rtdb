@@ -111,13 +111,13 @@ impl SuccessorRooted {
 #[cfg(test)]
 mod tests {
     use bytes::Bytes;
-    use logkeeper_contract::{EndCause, Head, Lsn, PoolId, RootBasis};
+    use logkeeper_contract::{EndCause, Head, Lsn, RootBasis};
     use rtdb_log::lost_end::LostEnd;
 
     use super::*;
 
     fn lost_witness(db: Uuid, successor: Uuid, end: Lsn) -> LostEnd {
-        let named = rtdb_log::log_address::successor_ref(PoolId::new("pool").unwrap(), successor);
+        let named = rtdb_log::log_address::successor_ref(logkeeper_testkit::test_pool("pool"), successor);
         let head = Head::End {
             end,
             root: Some(Bytes::new()),
@@ -153,7 +153,7 @@ mod tests {
         let store = rtdb_unit_store::memory::units();
         let lost_db = Uuid::from_u128(12);
         let successor = Uuid::from_u128(22);
-        let named = rtdb_log::log_address::successor_ref(PoolId::new("pool").unwrap(), successor);
+        let named = rtdb_log::log_address::successor_ref(logkeeper_testkit::test_pool("pool"), successor);
         let head = Head::End {
             end: Lsn(5),
             root: Some(Bytes::new()),

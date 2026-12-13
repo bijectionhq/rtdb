@@ -7,7 +7,7 @@ use std::sync::MutexGuard;
 
 use logkeeper_contract::{
     BatchSeal, BoxFuture, CellId, Checkpoint, CheckpointEvidence, DbRef, Feed, Fresh, Head, HeadReads, HeadVersion, IdentityVerifier, KeyDigest, Next, NodeId,
-    PoolId, Predecessor, ReadResult, Record as KeeperRecord, Refusal, RootBasis, Scope, Sealed, SegmentId,
+    Predecessor, ReadResult, Record as KeeperRecord, Refusal, RootBasis, Scope, Sealed, SegmentId,
     SegmentRef, UnknownCause, Versioned, WriteError, Writer, root_digest,
 };
 use logkeeper_testkit::{FaultLog, LogCall, MemoryLog, MemoryLogWorld, TestIdentities};
@@ -31,7 +31,7 @@ const Q: Duration = Duration::from_millis(100);
 
 /// The one cell and pool every memory log here stands for.
 fn scope() -> Scope {
-    Scope { cell: CellId::new("memory").unwrap(), pool: PoolId::new("memory").unwrap() }
+    Scope { cell: CellId::new("memory").unwrap(), pool: logkeeper_testkit::test_pool("memory") }
 }
 
 /// Whether a read refused as a dropped segment does: `Punctured` once its key is gone, `NotFound` once its keepers

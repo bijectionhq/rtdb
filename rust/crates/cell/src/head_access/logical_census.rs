@@ -42,12 +42,12 @@ impl HeadAccess {
     ) -> Result<Census> {
         let db = Db(database);
         let here = Pool::new(pool);
-        let pool = self.logs.of(&here)?;
+        let pool = self.logs.of(&here).await?;
         let log = pool.database(database);
         let observed = head_evidence::observe(&pool, db).await?;
         let version = observed.head.version.0;
         if version != expected { return self.changed_census_head(&here, &pool, db, observed, inventory).await; }
-        self.ended_or_moved(&here, db, &observed.head.value).await?;
+        self.ended_or_moved(&here, db, &observed.head).await?;
         let suspensions = self.registers.control_records();
         let retired = || async {
             Ok::<_, Anomaly>(suspensions.suspension(&self.cell, db).await?
@@ -81,7 +81,7 @@ impl HeadAccess {
         };
         let current = head_evidence::observe(&pool, db).await?;
         if current.head.version.0 != version { return self.changed_census_head(&here, &pool, db, current, inventory).await; }
-        self.ended_or_moved(&here, db, &current.head.value).await?;
+        self.ended_or_moved(&here, db, &current.head).await?;
         if retired().await? {
             return Err(Anomaly::gone(format!("A resume retired head version {version}")));
         }
@@ -98,7 +98,7 @@ impl HeadAccess {
     ) -> Result<Census> {
         let suspensions = self.registers.control_records();
         for _ in 0..3 {
-            self.ended_or_moved(here, db, &observed.head.value).await?;
+            self.ended_or_moved(here, db, &observed.head).await?;
             let version = observed.head.version.0;
             let cut = recorded_cut(&observed);
             let held = suspensions.suspension(&self.cell, db).await?
@@ -116,11 +116,11 @@ impl HeadAccess {
 impl HeadAccess {
     /// Refuses a read of `db` in `here` whose head ended: `Moved{pool, generation}` from the route when it moved pools,
     /// `Gone` otherwise.
-    pub(super) async fn ended_or_moved(&self, here: &Pool, db: Db, head: &Head) -> Result<()> {
-        match head {
-            Head::End { cause: EndCause::Moved { .. }, .. } => {
-                Err(self.registers.control_records().departure(&self.cell, here, db).await?.refusal())
-            }
+    pub(super) async fn ended_or_moved(&self, here: &Pool, db: Db, head: &logkeeper_contract::Versioned<Head>) -> Result<()> {
+        if head.pool.name.as_str() != here.as_str() {
+            return Err(self.registers.control_records().departure(&self.cell, here, db).await?.refusal());
+        }
+        match &head.value {
             Head::End { .. } => Err(Anomaly::ended()),
             Head::Cold(_) | Head::Hot { .. } => Ok(()),
         }

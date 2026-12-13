@@ -2,7 +2,7 @@
 
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
-use logkeeper_contract::{EndCause, Head, Lsn, Refusal};
+use logkeeper_contract::{Head, Lsn, Refusal};
 use rtdb_fold_persisted::{
     catalog::{Admission, roots::Catalogs},
     ledger::erase_ledger::{AncestorMarks, ErasureReader, MaskingMarks},
@@ -703,27 +703,10 @@ fn with_capture_masks(
 }
 
 async fn family_member_address(mut log: DatabaseLog) -> Result<DatabaseLog> {
-    let mut previous = None;
-    loop {
-        let observed = log.head().await.map_err(rtdb_log::log_error)?;
-        log.check_head(&observed.value)
-            .map_err(rtdb_log::log_error)?;
-        if previous.is_some_and(|version| version >= observed.version) {
-            return Err(hold_fence::fenced());
-        }
-        let Head::End {
-            cause: EndCause::Moved { to, .. },
-            ..
-        } = observed.value
-        else {
-            return Ok(log);
-        };
-        if to.1 != log.db.db || to.0 == log.db.pool {
-            return Err(hold_fence::fenced());
-        }
-        previous = Some(observed.version);
-        log.db.pool = to.0;
-    }
+    let observed = log.head().await.map_err(rtdb_log::log_error)?;
+    log.check_head(&observed.value).map_err(rtdb_log::log_error)?;
+    log.db.pool = observed.pool;
+    Ok(log)
 }
 
 /// Each strict ancestor's published masking mark and, once it moved, its ledger's closures (H.19 G8).

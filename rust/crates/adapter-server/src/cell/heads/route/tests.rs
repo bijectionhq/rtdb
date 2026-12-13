@@ -35,7 +35,7 @@ const Q: Duration = Duration::from_millis(1000);
 
 fn cell_id() -> CellId { CellId::new("cell").unwrap() }
 
-fn pool_id() -> PoolId { PoolId::new("pool").unwrap() }
+fn pool_id() -> PoolId { logkeeper_testkit::test_pool("pool") }
 
 fn address(db: Db) -> DbRef { rtdb_log::log_address::db_ref(&Scope { cell: cell_id(), pool: pool_id() }, db.0) }
 
@@ -45,8 +45,9 @@ struct OneLog {
     verifier: Arc<dyn IdentityVerifier>,
 }
 
+#[async_trait::async_trait]
 impl PoolLogs for OneLog {
-    fn of(&self, _: &Pool) -> Result<PoolLog> {
+    async fn of(&self, _: &Pool) -> Result<PoolLog> {
         Ok(PoolLog::new(Arc::clone(&self.log), Arc::clone(&self.verifier), rtdb_log::CellLimits::TEST_DEFAULT, Scope { cell: cell_id(), pool: pool_id() })
             .with_scoped_heads(Arc::clone(&self.scoped_heads)))
     }
@@ -219,8 +220,8 @@ pub(super) async fn reader(grants: &[&str]) -> Arc<Principal> {
 async fn pool_feed_is_scoped_to_its_configured_pool() {
     let fixture = Fixture::new();
     let access = &fixture.heads.access;
-    assert!(access.feed_verifier("pool").unwrap().is_some());
-    assert!(access.feed_verifier("another").unwrap().is_none());
+    assert!(access.feed_verifier("pool").await.unwrap().is_some());
+    assert!(access.feed_verifier("another").await.unwrap().is_none());
     assert!(access.pool_feed("another").is_none());
 }
 
@@ -275,7 +276,7 @@ impl Fixture {
         let roots = Arc::new(WatchRoots::default());
         let log = Arc::new(Log::new(
             keepers.clone(), scoped_heads.clone(), segment_keys.clone(), KeeperSet::new(memory.members()),
-            cell_id(), logkeeper_testkit::test_domain(), pool_id(), LogConfig::new(Q), memory.identities(), root_fetch.unwrap_or_else(|| roots.clone()),
+            cell_id(), pool_id(), LogConfig::new(Q), memory.identities(), root_fetch.unwrap_or_else(|| roots.clone()),
         ).unwrap());
         scoped_heads.bind_log(&log, Scope { cell: cell_id(), pool: pool_id() }, Some(|_| Ok(None)));
         let feed = Arc::new(rtdb_cell::pool_feed::PoolFeed::new(source));
@@ -341,7 +342,7 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
     let parent = fixture.bind("parent", 1).await.0;
     let child = fixture.bind("child", 2).await.0;
     fixture.heads.attach_fork_filter_reader(ForkFilterReader::new(Pool::new("pool"), storage.clone()));
-    let mut pool = fixture.logs.of(&Pool::new("pool")).unwrap();
+    let mut pool = fixture.logs.of(&Pool::new("pool")).await.unwrap();
     pool.limits = rtdb_log::CellLimits::from_quiet_ms(Q.as_millis() as u64, 64 << 20, 1 << 20);
     let log = pool.database(parent);
     let root = ColdImage::empty(DEFAULT_HISTORY_WINDOW).unwrap();
@@ -429,6 +430,7 @@ fn a_split_feed_head_carries_only_the_ordered_child_digests() {
     let digest = fork_filter_digest(&[4; 32], &filter).unwrap();
     let observed = HeadObservation::from_parts(logkeeper_contract::Versioned {
         version: logkeeper_contract::HeadVersion(3),
+        pool: parent.pool.clone(),
         value: Head::End {
             end: Lsn(4), root: None, chain: [0; 32], basis: RootBasis::Empty, last_masking: Lsn(0),
             cause: logkeeper_contract::EndCause::Split { successors: vec![(child, digest)] },
@@ -445,7 +447,7 @@ fn a_split_feed_head_carries_only_the_ordered_child_digests() {
 }
 
 #[tokio::test]
-async fn pool_watch_round_trips_the_live_move_source_genesis() {
+async fn pool_watch_round_trips_a_terminal_head_with_its_segment_genesis() {
     use super::pool_watch::{cursor_head, wire_head};
     use logkeeper_contract::{EndCause, Ending, HeadVersion};
     use rtdb_cell::pool_feed::HeadObservation;
@@ -456,20 +458,14 @@ async fn pool_watch_round_trips_the_live_move_source_genesis() {
     let head = fixture.log.seal(&db, HeadVersion(1), Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap().into_head();
     let end = Next::End(Ending::Terminal { expected_end: Lsn(0), memo: Bytes::new() });
     let ended = fixture.log.seal(&db, head.version, end).await.unwrap().into_head();
-    let Head::End { end, root, chain, basis, cause: EndCause::Terminal { last: Some(last), .. }, last_masking } = ended.value
-        else { panic!("the fenced end carries its genesis") };
-    let moved = Head::End { end, root, chain, basis, last_masking,
-        cause: EndCause::Moved { to: (PoolId::new("target").unwrap(), db.db), last: Some(last) },
-    };
-    let observation = HeadObservation::from_parts(logkeeper_contract::Versioned {
-        value: moved.clone(), version: ended.version, annex: Bytes::new(),
-    }, head.version.0, ended.version, RecordedCut::default());
+    let expected = ended.value.clone();
+    let observation = HeadObservation::from_parts(ended.clone(), head.version.0, ended.version, RecordedCut::default());
     let id = Bytes::copy_from_slice(database.0.as_bytes());
     let cursor = proto::PoolWatchDatabaseCursor {
         database_id: id.clone(), head: Some(wire_head(&observation, &db, &id).unwrap()), ..Default::default()
     };
-    let verifier = fixture.heads.access.feed_verifier("pool").unwrap().unwrap();
-    assert_eq!(cursor_head(&verifier, &db, &cursor).unwrap(), Some(moved));
+    let verifier = fixture.heads.access.feed_verifier("pool").await.unwrap().unwrap();
+    assert_eq!(cursor_head(&verifier, &db, &cursor).unwrap(), Some(expected));
 }
 
 struct SeedCustody(u8);
@@ -698,7 +694,7 @@ async fn a_crash_after_recording_the_restore_releases_only_the_saved_successor_o
     let connect = |node| {
         let log = Arc::new(Log::new(
             memory.port([node; 32], NodeId(u128::from(node)), cell_id(), pool_id()),
-            registers.clone(), keys.clone(), KeeperSet::new(memory.members()), cell_id(), logkeeper_testkit::test_domain(), pool_id(),
+            registers.clone(), keys.clone(), KeeperSet::new(memory.members()), cell_id(), pool_id(),
             LogConfig::new(Q), memory.identities(), storage.parent_roots(),
         ).unwrap());
         let limits = rtdb_log::CellLimits::from_quiet_ms(Q.as_millis() as u64, 64 << 20, 1 << 20);
@@ -743,7 +739,7 @@ async fn a_crash_after_recording_the_restore_releases_only_the_saved_successor_o
     let change = RestoreScopeChange {
         database: db.into_bytes(), retry_digest: retry, kept_database: None,
         predecessor_epoch: predecessor.version.0, successor_epoch: predecessor.version.0 + 1,
-        pool: pool_id().as_str().into(), cell: cell_id().as_str().into(), cut_time_micros: None, proof: None,
+        pool: pool_id().name.as_str().into(), cell: cell_id().as_str().into(), cut_time_micros: None, proof: None,
     };
     let to = TerminalCut { position: 0, time_micros: None };
     store.refuse.store(true, Ordering::SeqCst);
@@ -789,7 +785,7 @@ async fn pool_watch_checks_each_entries_signature_against_the_returned_genesis()
     let segment = logkeeper_contract::SegmentRef::new(genesis.as_ref().clone());
     let seal = fixture.log.seal_holding(&segment, Lsn(1)).await.unwrap();
     let pool = Pool::new("pool");
-    let verifier = fixture.heads.access.feed_verifier(pool.as_str()).unwrap().unwrap();
+    let verifier = fixture.heads.access.feed_verifier(pool.as_str()).await.unwrap().unwrap();
     let observed = verifier.current_head(&address).await.unwrap();
     let id = Bytes::copy_from_slice(db.0.as_bytes());
     let cursor = proto::PoolWatchDatabaseCursor {
@@ -825,7 +821,7 @@ async fn pool_watch_waits_for_the_fenced_end_of_a_roll() {
     let (next, _) = fixture.log.seal(&address, previous.version, Next::Hot { checkpoint: None, last_allowed: None })
         .await.unwrap().into_parts();
 
-    let verifier = fixture.heads.access.feed_verifier("pool").unwrap().unwrap();
+    let verifier = fixture.heads.access.feed_verifier("pool").await.unwrap().unwrap();
     let held = |seal| Some((segment.genesis.clone(), seal));
     assert!(!verifier.links_head(Some(previous.value.clone()), None, &next.value, false).unwrap());
     assert!(!verifier.links_head(Some(previous.value.clone()), held(before), &next.value, false).unwrap());
@@ -871,7 +867,7 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
     let packed = archive.keep(store.as_ref(), SegmentRange { first: Lsn(1), last: Lsn(2), segment: first.id.0 }, packed).await.unwrap();
     assert!(archive.cut(Lsn(1)).await.unwrap().is_none());
     archive.publish(packed).await.unwrap();
-    let log = fixture.logs.of(&pool).unwrap().database(db.0);
+    let log = fixture.logs.of(&pool).await.unwrap().database(db.0);
     let history = SealHistory::new(store.clone(), "domain".into());
     let anchor = WriterSeal { genesis: first.genesis, seal: Some(old[0]) };
     let page = history.page(&log, HistoryStart::After(anchor.clone()), Lsn(4), 2).await.unwrap();
@@ -1225,7 +1221,7 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
     }
     let held_seal = fixture.log.seal_holding(&segment, Lsn(1)).await.unwrap();
     let live_seal = fixture.log.seal_holding(&segment, Lsn(4)).await.unwrap();
-    let verifier = fixture.heads.access.feed_verifier("pool").unwrap().unwrap();
+    let verifier = fixture.heads.access.feed_verifier("pool").await.unwrap().unwrap();
     let observed = verifier.current_head(&db_address).await.unwrap();
     assert!(source.live.set(KeeperAdvance {
         db: db_address.clone(),
@@ -1678,7 +1674,7 @@ async fn heads_reads_the_awake_restorable_floor_from_one_register_version() {
     let fixture = Fixture::new();
     let db = fixture.create("awake", 1).await;
     let address = address(db);
-    let log = fixture.logs.of(&Pool::new("pool")).unwrap().database(db.0);
+    let log = fixture.logs.of(&Pool::new("pool")).await.unwrap().database(db.0);
     let cold = log.head().await.unwrap();
     let (hot, writer) = log.seal(cold.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap().into_parts();
     let writer = writer.unwrap();
@@ -1726,7 +1722,7 @@ async fn heads_reports_the_fork_cut_until_the_first_own_raise() {
     let fixture = Fixture::new();
     let parent = fixture.create("parent", 1).await;
     let child = fixture.bind("child", 2).await;
-    let pool = fixture.logs.of(&Pool::new("pool")).unwrap();
+    let pool = fixture.logs.of(&Pool::new("pool")).await.unwrap();
     let parent_log = pool.database(parent.0);
     let child_log = pool.database(child.0);
     let cold = parent_log.head().await.unwrap();
@@ -1788,7 +1784,7 @@ async fn heads_reports_created_birth_before_and_after_restorable_floor_advances(
 
     let fixture = Fixture::new();
     let db = fixture.create("created", 1).await;
-    let pool = fixture.logs.of(&Pool::new("pool")).unwrap();
+    let pool = fixture.logs.of(&Pool::new("pool")).await.unwrap();
     let log = pool.database(db.0);
     let cold = log.head().await.unwrap();
     let (hot, writer) = log.seal(cold.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap().into_parts();
@@ -1839,7 +1835,7 @@ fn heads_reports_the_declared_loss_successors_surviving_basis() {
     let pool = Pool::new("pool");
     let lost = fixture.create("orders", 1).await;
     let successor = Db(Uuid::from_u128(2));
-    let log = fixture.logs.of(&pool).unwrap().database(lost.0);
+    let log = fixture.logs.of(&pool).await.unwrap().database(lost.0);
     let (hot, writer) = log.seal(log.head().await.unwrap().version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap().into_parts();
     let writer = writer.unwrap();
     writer.send(Lsn(1), vec![evidence_record(writer.segment().id, &5i64.to_be_bytes())]).unwrap().await.unwrap();
@@ -1910,7 +1906,7 @@ async fn heads_reads_the_retained_exact_parked_seal_after_segment_drop() {
     let end = writer.send(Lsn(1), vec![evidence_record(writer.segment().id, &bytes)]).unwrap().await.unwrap();
     let seal = writer.committed_seal(Lsn(1)).unwrap();
     let root = Bytes::from_static(b"root at 1");
-    let log = fixture.logs.of(&Pool::new("pool")).unwrap().database(db.0);
+    let log = fixture.logs.of(&Pool::new("pool")).await.unwrap().database(db.0);
     let digest = rtdb_log::segment_log::commitment::frame_evidence(&evidence_record(writer.segment().id, &bytes).bytes).unwrap().0;
     let parked = log.seal_parked(hot.version, Next::Park { root: root.clone(), through: Lsn(1), chain: end.chain, last_masking: Lsn(0) },
         RecordedCut::parked(Some(9), digest)).await.unwrap();
@@ -1988,7 +1984,7 @@ async fn heads_returns_fence_backed_evidence_that_cannot_anchor_a_batch() {
     let Some(Kind::Parked(head)) = &heads[0].head else { panic!("expected a parked head: {heads:?}") };
     assert!(matches!(&head.evidence, Some(proto::parked_head::Evidence::FenceBacked(_))));
     assert_eq!(head.through, at.0);
-    let log = fixture.logs.of(&Pool::new("pool")).unwrap().database(db.0);
+    let log = fixture.logs.of(&Pool::new("pool")).await.unwrap().database(db.0);
     let checkpoint = verify_parked_fence(&heads[0], log.verifier.as_ref()).unwrap();
     assert_eq!(Some(&checkpoint), parked.value.checkpoint());
     assert!(verify_parked_exact(&heads[0]).is_err());
@@ -2081,7 +2077,7 @@ async fn footprint_counts_only_confirmed_catalog_storage_at_a_parked_cut() {
     assert_eq!(footprint.retained_bytes.as_ref().unwrap().bound, Some(Bound::LowerBound(stored.len() as u64)));
     assert!(fixture.take().0.is_empty());
 
-    let log = fixture.logs.of(&Pool::new("pool")).unwrap().database(db.0);
+    let log = fixture.logs.of(&Pool::new("pool")).await.unwrap().database(db.0);
     let key = head_key(&address);
     let (old, _) = fixture.changing.inner.get(&key).await.unwrap().unwrap();
     log.raise_restorable_floor(log.observe_head().await.unwrap(), RestorableFloor { position: 1, time_micros: Some(9) }, logkeeper_contract::Lsn(1))
@@ -2273,7 +2269,7 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
     );
     writer.send(Lsn(5), vec![first_record]).unwrap().await.unwrap();
     let seals = fixture.log.seals_after(&segment, Lsn(0), 5).await.unwrap();
-    let log = fixture.logs.of(&pool).unwrap().database(db.0);
+    let log = fixture.logs.of(&pool).await.unwrap().database(db.0);
     let principal = reader(&["orders"]).await;
     let route = fixture.heads.clone().bind(principal.clone(), None);
     let id = query(db).database_id;
@@ -2416,10 +2412,14 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
     }
     let cold = fixture.log.head(&address(moved)).await.unwrap().unwrap();
     let expected_version = cold.version.0;
-    let dest_pool_id = PoolId::new("dest").unwrap();
-    fixture.log.seal(
-        &address(moved), cold.version, Next::End(Ending::Moved { to: (dest_pool_id, address(moved).db), checkpoint: None }),
-    ).await.unwrap();
+    let dest_pool_id = logkeeper_testkit::test_pool("dest");
+    let keepers = logkeeper_testkit::MemoryKeepers::new(3, 3, 1000);
+    let destination = Log::new(
+        keepers.port([2; 32], NodeId(2), cell_id(), dest_pool_id.clone()), fixture.head_registers.clone(),
+        Arc::new(logkeeper_testkit::MemorySegmentKeys::new()), KeeperSet::new(keepers.members()), cell_id(), dest_pool_id.clone(),
+        LogConfig::new(Q), keepers.identities(), Arc::new(logkeeper_contract::NoRoots),
+    ).unwrap();
+    destination.seal(&address(moved), cold.version, Next::Move { to: dest_pool_id }).await.unwrap();
 
     // The route, not the source head, names where the database lives: rebind it to the destination pool first.
     let prior_route = fixture.registers.control_records().read_named_route(&cell, "moved").await.unwrap().unwrap();
@@ -2566,7 +2566,7 @@ async fn seals_after_refuses_starts_inside_undone_or_retired_history() {
     );
     writer.send(Lsn(5), vec![restore_record]).unwrap().await.unwrap();
     let seals = fixture.log.seals_after(&segment, Lsn(0), 5).await.unwrap();
-    let log = fixture.logs.of(&pool).unwrap().database(db.0);
+    let log = fixture.logs.of(&pool).await.unwrap().database(db.0);
     let route = fixture.heads.clone().bind(reader(&["orders"]).await, None);
     let id = query(db).database_id;
 
@@ -2687,7 +2687,7 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
         store.as_ref(), "domain", db.0, &second_sealed,
     ).await.unwrap();
 
-    let log = fixture.logs.of(&pool).unwrap().database(db.0);
+    let log = fixture.logs.of(&pool).await.unwrap().database(db.0);
     log.scoped_heads.as_ref().unwrap().publish_last_restore(&log.db, &first_sealed).await.unwrap();
     log.scoped_heads.as_ref().unwrap().publish_last_restore(&log.db, &second_sealed).await.unwrap();
 
@@ -2821,7 +2821,7 @@ async fn retained_floor_answers_the_live_floor_and_pending_collection() {
     let (_, writer) = fixture.log.seal(&address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None, last_allowed: None })
         .await.unwrap().into_parts();
     writer.as_ref().unwrap().send(Lsn(1), vec![evidence_record(writer.as_ref().unwrap().segment().id, b"at floor")]).unwrap().await.unwrap();
-    let log = fixture.logs.of(&Pool::new("pool")).unwrap().database(db.0);
+    let log = fixture.logs.of(&Pool::new("pool")).await.unwrap().database(db.0);
     let floor = rtdb_log::restorable_floor::RestorableFloor { position: 1, time_micros: Some(5) };
     log.raise_restorable_floor(log.observe_head().await.unwrap(), floor, logkeeper_contract::Lsn(floor.position)).await.unwrap();
 
@@ -2884,7 +2884,7 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
     let (second_record, second_frame, second_opening) = restored_evidence_record(writer.segment().id, second_fields, [0xd2; 32], b"second");
     writer.send(Lsn(7), vec![second_record]).unwrap().await.unwrap();
     let seals = fixture.log.seals_after(&segment, Lsn(0), 7).await.unwrap();
-    let log = fixture.logs.of(&pool).unwrap().database(db.0);
+    let log = fixture.logs.of(&pool).await.unwrap().database(db.0);
     for sealed in [
         sealed_restore_from_singleton(&segment.genesis, seals[3], first_frame, first_opening),
         sealed_restore_from_singleton(&segment.genesis, seals[6], second_frame, second_opening),
@@ -3156,7 +3156,7 @@ use rtdb_fold_persisted::row_deadlines::{DueTarget, RowDeadlineIndex, RowDeadlin
     let purpose = "owner";
     let memory = MemoryBudget::new(1 << 20);
     let objects = fixture.registers.shared().objects();
-    let log = fixture.logs.of(&pool).unwrap();
+    let log = fixture.logs.of(&pool).await.unwrap();
     let storage = crate::test_support::hosted_cell::HostedCell::new(Arc::new(|| rtdb_value::timestamp::Timestamp(0)));
     let founder = Uuid::from_u128(101);
     write_birth(storage.storage().store(), founder, founder).await.unwrap();
@@ -3229,7 +3229,7 @@ async fn hot_advance(
     at: u64,
 ) -> (rtdb_cell::pool_feed::KeeperAdvance, logkeeper_contract::BatchSeal) {
     let seal = fixture.log.seal_holding(segment, Lsn(at)).await.unwrap();
-    let verifier = fixture.heads.access.feed_verifier("pool").unwrap().unwrap();
+    let verifier = fixture.heads.access.feed_verifier("pool").await.unwrap().unwrap();
     let observed = verifier.current_head(db_address).await.unwrap();
     let advance = rtdb_cell::pool_feed::KeeperAdvance {
         db: db_address.clone(),
@@ -3267,7 +3267,7 @@ async fn pool_head_replay_repairs_only_the_expired_keeper_range_and_the_watch_re
     assert_eq!(repaired_seal.previous_last, Lsn(3));
     *source.replayed.lock().unwrap() = Some(vec![repaired]);
 
-    let verifier: PoolFeedVerifier = fixture.heads.access.feed_verifier("pool").unwrap().unwrap();
+    let verifier: PoolFeedVerifier = fixture.heads.access.feed_verifier("pool").await.unwrap().unwrap();
     let observed = verifier.current_head(&db_address).await.unwrap();
     let database_id = query(db).database_id;
     let held_seal = fixture.log.seal_holding(&segment, Lsn(1)).await.unwrap();

@@ -2,10 +2,9 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use bytes::Bytes;
 use logkeeper::{Condition, FencedPrefix, Log, RegisterError, Objects, Tag, head_key};
-use logkeeper_contract::{BatchSeal, BoxFuture, CheckpointEvidence, DbRef, Digest32, EndCause, Head, HeadRecord, HeadSlot, HeadVersion, Lsn, Predecessor, ReadResult, RootBasis, Scope, Sealed, SegmentGenesis, SegmentReads, Refusal, SegmentId, SegmentRef, UnbornFenceReceipt, Versioned, WriteResult};
+use logkeeper_contract::{BatchSeal, BoxFuture, CheckpointEvidence, DbRef, Digest32, EndCause, Head, HeadRecord, HeadSlot, HeadVersion, Lsn, Predecessor, ReadResult, RootBasis, Scope, SegmentReads, Refusal, SegmentId, SegmentRef, UnbornFenceReceipt, Versioned};
 use logkeeper_proto::{CasOutcome, settle};
-use rtdb_history::lineage::RestoreMark;
-use rtdb_history::frame_header::FrameStream;
+use rtdb_history::{frame_header::FrameStream, lineage::RestoreMark};
 use rtdb_value::coord::Version;
 use crate::{sealed_frame::{SealedBirth, SealedFrame, SealedRestore}, writer_seal::WriterSeal};
 use uuid::Uuid;
@@ -38,8 +37,7 @@ struct ActiveScopes {
     restoring: Vec<(u64, RestoreTurn)>,
     rolling: Vec<(u64, SegmentId, [u8; 32])>,
     park_cuts: Vec<(u64, DbRef, HeadVersion, Lsn, RecordedCut)>,
-    adoptions: Vec<(u64, AdoptedHead)>,
-    live_moves: Vec<(u64, DbRef, DbRef)>,
+    moves: Vec<(u64, DbRef, HeadVersion)>,
     restore_row_deadlines: Vec<(u64, DbRef, RowDeadlineRoots)>,
     fork_row_deadlines: Vec<(u64, DbRef, Digest32, RowDeadlineRoots, Bytes)>,
     seal_read_heads: Vec<(u64, ObservedRegister)>,
@@ -49,8 +47,7 @@ enum ScopeKind {
     Restore,
     Roll,
     ParkCut,
-    Adoption,
-    LiveMove,
+    Move,
     RestoreRowDeadlines,
     ForkRowDeadlines,
     SealReadHead,
@@ -70,8 +67,7 @@ impl Drop for ScopedHeadGuard {
             ScopeKind::Restore => scopes.restoring.retain(|(id, _)| *id != self.id),
             ScopeKind::Roll => scopes.rolling.retain(|(id, _, _)| *id != self.id),
             ScopeKind::ParkCut => scopes.park_cuts.retain(|(id, _, _, _, _)| *id != self.id),
-            ScopeKind::Adoption => scopes.adoptions.retain(|(id, _)| *id != self.id),
-            ScopeKind::LiveMove => scopes.live_moves.retain(|(id, _, _)| *id != self.id),
+            ScopeKind::Move => scopes.moves.retain(|(id, _, _)| *id != self.id),
             ScopeKind::RestoreRowDeadlines => scopes.restore_row_deadlines.retain(|(id, _, _)| *id != self.id),
             ScopeKind::ForkRowDeadlines => scopes.fork_row_deadlines.retain(|(id, _, _, _, _)| *id != self.id),
             ScopeKind::SealReadHead => scopes.seal_read_heads.retain(|(id, _)| *id != self.id),
@@ -131,10 +127,6 @@ pub struct RecordedCut {
 }
 
 impl RecordedCut {
-    pub fn adopted(time_micros: Option<i64>, frame_digest: Option<Digest32>) -> Self {
-        Self { time_micros, frame_digest, pending: None }
-    }
-
     pub fn parked(time_micros: Option<i64>, frame_digest: Digest32) -> Self {
         Self { time_micros, frame_digest: Some(frame_digest), pending: None }
     }
@@ -179,22 +171,6 @@ struct ObservedRegister {
 pub enum BirthOrigin {
     Fork(Uuid),
     DeclaredLoss(Uuid),
-}
-
-#[derive(Clone)]
-pub(crate) struct AdoptedHead {
-    pub(crate) db: DbRef,
-    pub(crate) through: Lsn,
-    pub(crate) version: HeadVersion,
-    pub(crate) cut: RecordedCut,
-    pub(crate) annex: Bytes,
-    pub(crate) origin: Option<BirthOrigin>,
-    inherited_version: Option<Version>,
-    floor_frame: Option<SealedFrame>,
-    birth: Bytes,
-    restores: Bytes,
-    placement_mark: Bytes,
-    parent_certificate: Bytes,
 }
 
 impl HeadObservation {
@@ -246,22 +222,69 @@ impl HeadObservation {
             .and_then(|evidence| evidence.undone(version.0)))
     }
 
-    pub(crate) fn for_adoption(
-        &self, db: &DbRef, through: Lsn, version: HeadVersion, inherited_version: Option<Version>,
-        origin: Option<BirthOrigin>, floor_frame: Option<SealedFrame>,
-    ) -> ReadResult<AdoptedHead> {
-        if !matches!(&self.head.value, Head::End { end, cause: logkeeper_contract::EndCause::Moved { to, .. }, .. }
-            if *end == through && to.0 == db.pool && to.1 == db.db)
-        {
+    /// Revalidates the parked head whose complete envelope the move CAS will preserve.
+    pub fn verify_move_evidence(
+        &self, source: &DbRef, inherited_version: Option<Version>, origin: Option<BirthOrigin>,
+        floor_frame: Option<&SealedFrame>,
+    ) -> ReadResult<()> {
+        if self.head.pool != source.pool || !matches!(self.head.value, Head::Cold(_)) {
             return Err(Refusal::InvalidBasis);
         }
         let register = self.register.as_ref().ok_or(Refusal::InvalidBasis)?;
-        let cut = RecordedCut::adopted(self.cut.time_micros, self.cut.frame_digest);
-        Ok(AdoptedHead {
-            db: db.clone(), through, version, cut, annex: self.head.annex.clone(), origin, inherited_version, floor_frame,
-            birth: register.birth.clone(), restores: register.restores.clone(),
-            placement_mark: register.placement_mark.clone(), parent_certificate: register.parent_certificate.clone(),
-        })
+        let record = HeadRecord::decode(&register.raw).ok_or(Refusal::Corrupted)?;
+        if record.db != *source || Versioned::from(record) != self.head {
+            return Err(Refusal::InvalidBasis);
+        }
+        let through = self.head.value.recorded();
+        let annex = HeadAnnex::decode(&self.head.annex).ok_or(Refusal::Corrupted)?;
+        match floor_frame {
+            None if annex.floor.position == 0 => {}
+            Some(frame) if annex.floor.position > 0 => {
+                let at = frame.position().map_err(|_| Refusal::InvalidBasis)?;
+                let version = frame.version().map_err(|_| Refusal::InvalidBasis)?;
+                let coordinates = frame.frame.opening.header.coordinates();
+                if at > through || version.0 != annex.floor.position
+                    || annex.floor_lsn.is_some_and(|bound| bound > at)
+                    || !frame.witness.genesis.db.same_database(source)
+                    || coordinates.stream != FrameStream::Home || coordinates.ordinal != 0
+                {
+                    return Err(Refusal::InvalidBasis);
+                }
+            }
+            _ => return Err(Refusal::InvalidBasis),
+        }
+        let birth = decode_birth(source, &register.birth)?;
+        let signed_version = birth.as_ref().and_then(SealedBirth::forked)
+            .and_then(rtdb_history::lineage::ForkedBirth::point)
+            .map(|point| point.cut.basis.version());
+        if signed_version != inherited_version
+            || birth.as_ref().is_some_and(|birth| birth.witness.genesis.base > through)
+        {
+            return Err(Refusal::InvalidBasis);
+        }
+        let restores = decode_restores(source, &register.restores)?;
+        if restores.as_ref().is_some_and(|evidence| evidence.last.marker_position() > through) {
+            return Err(Refusal::InvalidBasis);
+        }
+        if annex.floor.position == 0 {
+            let has_floor = match origin {
+                Some(BirthOrigin::Fork(parent)) => birth.is_some_and(|birth| {
+                    birth.branch().is_some_and(|point| point.cut.basis.database.0 == parent.into_bytes())
+                }),
+                Some(BirthOrigin::DeclaredLoss(parent)) => birth.is_some_and(|birth| {
+                    birth.forked().is_some_and(|fork| matches!(
+                        fork.origin(),
+                        rtdb_history::lineage::ForkOrigin::SucceedsLoss { lost, .. } if lost.0 == parent.into_bytes()
+                    ))
+                }),
+                None => birth.as_ref().is_none_or(SealedBirth::is_created)
+                    && !matches!(self.head.value, Head::Cold(logkeeper_contract::ColdImage {
+                        basis: RootBasis::Fork { .. } | RootBasis::Lost { .. }, ..
+                    })),
+            };
+            if !has_floor { return Err(Refusal::InvalidBasis); }
+        }
+        Ok(())
     }
 
     pub(crate) async fn read_seal(
@@ -274,65 +297,6 @@ impl HeadObservation {
     }
 }
 
-impl AdoptedHead {
-    fn verify(&self, next: &HeadRecord) -> ReadResult<BirthEvidence<'_>> {
-        if self.db != next.db || self.through != next.head.recorded() || self.version != next.version
-            || !matches!(next.head, Head::Cold(..)) || !next.annex.is_empty()
-        {
-            return Err(Refusal::InvalidBasis);
-        }
-        let annex = HeadAnnex::decode(&self.annex).ok_or(Refusal::Corrupted)?;
-        match &self.floor_frame {
-            None if annex.floor.position == 0 => {}
-            Some(frame) if annex.floor.position > 0 => {
-                let at = frame.position().map_err(|_| Refusal::InvalidBasis)?;
-                let version = frame.version().map_err(|_| Refusal::InvalidBasis)?;
-                let coordinates = frame.frame.opening.header.coordinates();
-                if at > self.through || version.0 != annex.floor.position
-                    || annex.floor_lsn.is_some_and(|bound| bound > at)
-                    || !frame.witness.genesis.db.same_database(&self.db)
-                    || coordinates.stream != FrameStream::Home || coordinates.ordinal != 0
-                {
-                    return Err(Refusal::InvalidBasis);
-                }
-            }
-            _ => return Err(Refusal::InvalidBasis),
-        }
-        let birth = decode_birth(&self.db, &self.birth)?;
-        let signed_version = birth.as_ref().and_then(SealedBirth::forked)
-            .and_then(rtdb_history::lineage::ForkedBirth::point)
-            .map(|point| point.cut.basis.version());
-        if signed_version != self.inherited_version
-            || birth.as_ref().is_some_and(|birth| birth.witness.genesis.base > self.through)
-        {
-            return Err(Refusal::InvalidBasis);
-        }
-        let restores = decode_restores(&self.db, &self.restores)?;
-        if restores.as_ref().is_some_and(|evidence| evidence.last.marker_position() > self.through) {
-            return Err(Refusal::InvalidBasis);
-        }
-        if annex.floor.position == 0 {
-            let has_floor = match self.origin {
-                Some(BirthOrigin::Fork(parent)) => birth.is_some_and(|birth| {
-                    birth.branch().is_some_and(|point| point.cut.basis.database.0 == parent.into_bytes())
-                }),
-                Some(BirthOrigin::DeclaredLoss(parent)) => birth.is_some_and(|birth| {
-                    birth.forked().is_some_and(|fork| matches!(
-                        fork.origin(),
-                        rtdb_history::lineage::ForkOrigin::SucceedsLoss { lost, .. } if lost.0 == parent.into_bytes()
-                    ))
-                }),
-                None => birth.as_ref().is_none_or(SealedBirth::is_created)
-                    && !matches!(next.head, Head::Cold(logkeeper_contract::ColdImage { basis: logkeeper_contract::RootBasis::Fork { .. } | logkeeper_contract::RootBasis::Lost { .. }, .. })),
-            };
-            if !has_floor { return Err(Refusal::InvalidBasis); }
-        }
-        Ok(BirthEvidence {
-            birth: &self.birth, restores: &self.restores,
-            placement_mark: &self.placement_mark, parent_certificate: &self.parent_certificate,
-        })
-    }
-}
 
 pub type RootTime = fn(&[u8]) -> rtdb_value::error::Result<Option<i64>>;
 
@@ -367,6 +331,19 @@ impl HeadCensus {
         self.bucket.list(Self::PREFIX).await.map_err(read_error)
     }
 
+    pub async fn read_key(&self, cell: &logkeeper_contract::CellId, key: &str) -> ReadResult<(logkeeper_contract::DbId, HeadObservation)> {
+        let (bytes, tag) = self.bucket.get(key).await.map_err(read_error)?.ok_or(Refusal::NotFound)?;
+        let db = match UnbornFenceReceipt::decode(&bytes) {
+            Some(receipt) => receipt.child,
+            None => visible(&bytes, None).map_err(|error| match error {
+                RegisterError::Busy => Refusal::Busy,
+                _ => Refusal::Corrupted,
+            })?.0.db,
+        };
+        if db.cell != *cell || head_key(&db) != key { return Err(Refusal::Corrupted); }
+        ScopedHeadRegisters::observe_bytes(&db, key.to_owned(), bytes, tag, None).map(|observed| (db.db, observed))
+    }
+
     pub async fn read(&self, db: &DbRef) -> Result<HeadObservation, Refusal> {
         self.heads.read(db, None).await
     }
@@ -379,29 +356,6 @@ struct BoundLog {
 }
 
 impl ScopedHeadRegisters {
-    async fn publish_live_move(&self, key: &str, next: &HeadRecord, genesis: &SegmentGenesis, bytes: Bytes) -> Result<Tag, RegisterError> {
-        let source = self.live_move_source(&next.db).ok_or_else(malformed)?;
-        let observed = self.read(&source, None).await.map_err(unreadable)?;
-        let Head::End { end, root: None, chain, cause: EndCause::Moved { to, last: Some(last) }, .. } = &observed.head.value
-            else { return Err(malformed()); };
-        let Predecessor::Segment { id, end: predecessor_end, chain: predecessor_chain, .. } = &genesis.predecessor
-            else { return Err(malformed()); };
-        if to.0 != next.db.pool || to.1 != next.db.db || last.db != source || last.domain != genesis.domain
-            || *id != last.id() || predecessor_end != end || predecessor_chain != chain
-            || observed.head.version.0.checked_add(1) != Some(next.version.0)
-            || observed.head.annex != next.annex || observed.feed_key().map_err(unreadable)?.as_ref() != Some(&next.feed_key)
-        {
-            return Err(malformed());
-        }
-        let evidence = observed.register.as_ref().ok_or_else(malformed)?;
-        let birth = BirthEvidence {
-            birth: &evidence.birth, restores: &evidence.restores,
-            placement_mark: &evidence.placement_mark, parent_certificate: &evidence.parent_certificate,
-        };
-        let bytes = encode_with_birth(next.version.0, observed.cut, &bytes, birth, next.version);
-        self.write_head(key, bytes, Condition::Absent).await
-    }
-
     pub fn new(store: Arc<dyn Objects>) -> Self {
         Self { store, source: OnceLock::new(), feed_keys: None, scopes: Arc::default() }
     }
@@ -410,32 +364,19 @@ impl ScopedHeadRegisters {
         let _ = self.source.set(BoundLog { client: Arc::downgrade(log), scope, root_time });
     }
 
-    pub(crate) async fn take_over(&self, source: &DbRef, target: &DbRef, expected: HeadVersion) -> WriteResult<Sealed> {
-        let bound = self.source.get().ok_or(Refusal::InvalidBasis)?;
-        if target.cell != bound.scope.cell || target.pool != bound.scope.pool {
-            return Err(Refusal::NotInScope.into());
-        }
-        if !source.same_database(target) || source.pool == target.pool {
-            return Err(Refusal::InvalidBasis.into());
-        }
-        let log = bound.client.upgrade().ok_or(Refusal::Unreachable)?;
-        let _move = self.scope_live_move(source, target)?;
-        log.take_over(source, expected).await
-    }
-
-    fn scope_live_move(&self, source: &DbRef, target: &DbRef) -> ReadResult<ScopedHeadGuard> {
+    pub(crate) fn scope_move(&self, db: DbRef, version: HeadVersion) -> ReadResult<ScopedHeadGuard> {
         let mut scopes = self.scopes.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        if scopes.live_moves.iter().any(|(_, _, moving)| moving == target) {
+        if scopes.moves.iter().any(|(_, target, _)| target.same_database(&db)) {
             return Err(Refusal::Busy);
         }
         let id = Self::alloc_scope_id(&mut scopes);
-        scopes.live_moves.push((id, source.clone(), target.clone()));
-        Ok(ScopedHeadGuard { scopes: Arc::clone(&self.scopes), kind: ScopeKind::LiveMove, id })
+        scopes.moves.push((id, db, version));
+        Ok(ScopedHeadGuard { scopes: Arc::clone(&self.scopes), kind: ScopeKind::Move, id })
     }
 
-    fn live_move_source(&self, target: &DbRef) -> Option<DbRef> {
+    fn move_admitted(&self, db: &DbRef, version: HeadVersion) -> bool {
         let scopes = self.scopes.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        scopes.live_moves.iter().find(|(_, _, moving)| moving == target).map(|(_, source, _)| source.clone())
+        scopes.moves.iter().any(|(_, target, expected)| target == db && *expected == version)
     }
 
     fn alloc_scope_id(scopes: &mut ActiveScopes) -> u64 {
@@ -464,13 +405,6 @@ impl ScopedHeadRegisters {
         let id = Self::alloc_scope_id(&mut scopes);
         scopes.park_cuts.push((id, db, version, position, cut));
         ScopedHeadGuard { scopes: Arc::clone(&self.scopes), kind: ScopeKind::ParkCut, id }
-    }
-
-    pub(crate) fn scope_adoption(&self, adoption: AdoptedHead) -> ScopedHeadGuard {
-        let mut scopes = self.scopes.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let id = Self::alloc_scope_id(&mut scopes);
-        scopes.adoptions.push((id, adoption));
-        ScopedHeadGuard { scopes: Arc::clone(&self.scopes), kind: ScopeKind::Adoption, id }
     }
 
     pub(crate) fn scope_restore_row_deadlines(&self, db: DbRef, roots: RowDeadlineRoots) -> ScopedHeadGuard {
@@ -522,11 +456,6 @@ impl ScopedHeadRegisters {
         scopes.park_cuts.iter().rev().find_map(|(_, scope_db, version, scope_position, cut)| {
             (*scope_db == *db && versions.contains(version) && *scope_position == position).then_some(*cut)
         })
-    }
-
-    fn adoption_for(&self, db: &DbRef) -> Option<AdoptedHead> {
-        let scopes = self.scopes.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        scopes.adoptions.iter().rev().find(|(_, adoption)| adoption.db == *db).map(|(_, adoption)| adoption.clone())
     }
 
     fn restore_row_deadlines_for(&self, db: &DbRef) -> Option<RowDeadlineRoots> {
@@ -659,17 +588,26 @@ impl ScopedHeadRegisters {
     }
 
     pub async fn read(&self, db: &DbRef, restore: Option<&RestoreTurn>) -> ReadResult<HeadObservation> {
+        if let Some(bound) = self.source.get()
+            && (bound.scope.cell != db.cell || bound.scope.pool.domain != db.pool.domain)
+        {
+            return Err(Refusal::NotInScope);
+        }
         let key = head_key(db);
         let (bytes, tag) = self.store.get(&key).await.map_err(read_error)?.ok_or(Refusal::NotFound)?;
+        Self::observe_bytes(db, key, bytes, tag, restore)
+    }
+
+    fn observe_bytes(db: &DbRef, key: String, bytes: Bytes, tag: Tag, restore: Option<&RestoreTurn>) -> ReadResult<HeadObservation> {
         if let Some(receipt) = UnbornFenceReceipt::decode(&bytes) {
-            if receipt.child != *db { return Err(Refusal::Corrupted); }
+            if !receipt.child.same_database(db) { return Err(Refusal::Corrupted); }
             return Err(Refusal::RetiredUnborn { receipt: Box::new(receipt) });
         }
         let (record, writer_epoch, cut, raw, last_seal) = visible(&bytes, restore).map_err(|error| match error {
             RegisterError::Busy => Refusal::Busy,
             _ => Refusal::Corrupted,
         })?;
-        if record.db != *db { return Err(Refusal::Corrupted); }
+        if !record.db.same_database(db) { return Err(Refusal::Corrupted); }
         let visible = PendingRestore::decode(&bytes).map_or(bytes.as_ref(), |pending| pending.working);
         let (birth, _) = split_birth(visible).ok_or(Refusal::Corrupted)?;
         let register = Some(ObservedRegister {
@@ -1087,7 +1025,7 @@ impl ScopedHeadRegisters {
     async fn cut(&self, next: &HeadRecord, before: Option<&(HeadRecord, u64, RecordedCut, HeadVersion)>) -> Result<RecordedCut, RegisterError> {
         let at = next.head.recorded();
         let keeps_cut = matches!(next.head, Head::End {
-            cause: logkeeper_contract::EndCause::Split { .. } | logkeeper_contract::EndCause::Moved { .. }, ..
+            cause: logkeeper_contract::EndCause::Split { .. }, ..
         });
         if at == Lsn(0) || matches!(next.head, Head::End { .. }) && !keeps_cut { return Ok(RecordedCut::default()); }
         if let Some((current, _, cut, last_seal)) = before {
@@ -1106,7 +1044,7 @@ impl ScopedHeadRegisters {
                 let prefix = log.fenced_prefix(&segment, at, *chain, fence).map_err(unreadable)?;
                 recovered_cut(&prefix, &segment, at, *cut).await
             }
-            (Head::End { cause: EndCause::Split { .. } | EndCause::Moved { last: Some(_), .. },
+            (Head::End { cause: EndCause::Split { .. },
                 root: None, basis: RootBasis::Checkpoint(checkpoint), chain, .. }, Some((current, _, cut, _))) => {
                 let log = log.upgrade().ok_or_else(malformed)?;
                 let segment = current.head.segment().ok_or_else(malformed)?;
@@ -1227,20 +1165,7 @@ impl Objects for ScopedHeadRegisters {
                 }
             };
             if key != head_key(&next.db) { return Err(malformed()); }
-            if condition == Condition::Absent && next.version > HeadVersion(1) {
-                if let Head::Hot { genesis, .. } = &next.head {
-                    return self.publish_live_move(key, &next, genesis, bytes).await;
-                }
-                let adoption = self.adoption_for(&next.db).ok_or_else(malformed)?;
-                let birth = adoption.verify(&next).map_err(unreadable)?;
-                let next = HeadRecord { annex: adoption.annex.clone(), ..next };
-                let birth = encode_with_birth(next.version.0, adoption.cut, &next.bytes(), birth, next.version);
-                let cut = adoption.cut;
-                if cut.pending.is_some() || next.head.recorded() == Lsn(0) && cut != RecordedCut::default() {
-                    return Err(malformed());
-                }
-                return self.write_head(key, birth, condition).await;
-            }
+            if condition == Condition::Absent && next.version != HeadVersion(1) { return Err(malformed()); }
             let turn = self.restore_turn(&next.db);
             let roll = match &next.head {
                 Head::Hot { writer, .. } => self.rolling_from_for(writer),
@@ -1256,7 +1181,19 @@ impl Objects for ScopedHeadRegisters {
             };
             let before = prior.as_deref().map(|bytes| {
                 let (head, epoch, cut, _, last_seal) = visible(bytes, turn.as_ref())?;
-                if head.db != next.db { return Err(malformed()); }
+                if !head.db.same_database(&next.db) { return Err(malformed()); }
+                if head.db.pool != next.db.pool {
+                    if !self.move_admitted(&next.db, head.version) { return Err(RegisterError::Lost); }
+                    let destination = self.source.get().ok_or_else(malformed)?;
+                    if destination.scope.pool != next.db.pool || destination.scope.cell != next.db.cell
+                        || head.feed_key != next.feed_key || head.annex != next.annex
+                        || !matches!((&head.head, &next.head),
+                            (Head::Cold(before), Head::Cold(after)) if before == after)
+                            && !matches!((&head.head, &next.head), (Head::Hot { .. }, Head::Hot { .. }))
+                    {
+                        return Err(malformed());
+                    }
+                }
                 Ok((head, epoch, cut, last_seal))
             }).transpose()?;
             let mut birth = if let Some(prior) = prior.as_deref() {
@@ -1288,7 +1225,7 @@ impl Objects for ScopedHeadRegisters {
                 Bytes::from(next.bytes())
             } else if let Some((current, ..)) = &before
                 && matches!(current.head, Head::Hot { .. })
-                && matches!(next.head, Head::Cold(_) | Head::Hot { .. } | Head::End { cause: logkeeper_contract::EndCause::Moved { .. }, .. })
+                && matches!(next.head, Head::Cold(_) | Head::Hot { .. })
                 && self.settle_row_deadline_reservation(&mut next, current).await?
             {
                 Bytes::from(next.bytes())
@@ -1347,7 +1284,7 @@ impl Objects for ScopedHeadRegisters {
 mod tests {
     use super::*;
     use logkeeper::MemoryRegisters;
-    use logkeeper_contract::{CellId, DbId, EMPTY_CHAIN, PoolId, RootBasis};
+    use logkeeper_contract::{CellId, DbId, EMPTY_CHAIN, RootBasis};
 
     struct UnacknowledgedHead {
         observed: Result<Option<(Bytes, Tag)>, RegisterError>,
@@ -1388,7 +1325,7 @@ mod tests {
 
     #[test]
     fn a_head_without_the_unique_write_tag_is_refused() {
-        let db = DbRef { cell: CellId::new("c").unwrap(), pool: PoolId::new("p").unwrap(), db: DbId(1) };
+        let db = DbRef { cell: CellId::new("c").unwrap(), pool: logkeeper_testkit::test_pool("p"), db: DbId(1) };
         let record = HeadRecord {
             feed_key: logkeeper_contract::FeedKey::for_database(db.db), db, version: HeadVersion(1), nonce: 0, annex: Bytes::new(),
             head: Head::Cold(logkeeper_contract::ColdImage::empty(Bytes::new())),
@@ -1402,7 +1339,7 @@ mod tests {
 
     #[test]
     fn a_head_with_a_scope_but_without_the_recorded_cut_format_is_refused() {
-        let db = DbRef { cell: CellId::new("c").unwrap(), pool: PoolId::new("p").unwrap(), db: DbId(1) };
+        let db = DbRef { cell: CellId::new("c").unwrap(), pool: logkeeper_testkit::test_pool("p"), db: DbId(1) };
         let record = HeadRecord {
             feed_key: logkeeper_contract::FeedKey::for_database(db.db), db, version: HeadVersion(1), nonce: 0, annex: Bytes::new(),
             head: Head::Cold(logkeeper_contract::ColdImage::empty(Bytes::new())),
@@ -1416,7 +1353,7 @@ mod tests {
 
     #[test]
     fn a_head_without_the_private_restore_format_is_refused() {
-        let db = DbRef { cell: CellId::new("c").unwrap(), pool: PoolId::new("p").unwrap(), db: DbId(1) };
+        let db = DbRef { cell: CellId::new("c").unwrap(), pool: logkeeper_testkit::test_pool("p"), db: DbId(1) };
         let record = HeadRecord {
             feed_key: logkeeper_contract::FeedKey::for_database(db.db), db, version: HeadVersion(1), nonce: 0, annex: Bytes::new(),
             head: Head::Cold(logkeeper_contract::ColdImage::empty(Bytes::new())),
@@ -1428,7 +1365,7 @@ mod tests {
 
     #[test]
     fn a_scoped_head_before_the_annex_cutover_is_refused() {
-        let db = DbRef { cell: CellId::new("c").unwrap(), pool: PoolId::new("p").unwrap(), db: DbId(1) };
+        let db = DbRef { cell: CellId::new("c").unwrap(), pool: logkeeper_testkit::test_pool("p"), db: DbId(1) };
         let record = HeadRecord {
             feed_key: logkeeper_contract::FeedKey::for_database(db.db), db, version: HeadVersion(1), nonce: 0, annex: Bytes::new(),
             head: Head::Cold(logkeeper_contract::ColdImage::empty(Bytes::new())),
@@ -1440,7 +1377,7 @@ mod tests {
 
     #[test]
     fn a_scoped_head_without_the_loss_evidence_slot_is_refused() {
-        let db = DbRef { cell: CellId::new("c").unwrap(), pool: PoolId::new("p").unwrap(), db: DbId(1) };
+        let db = DbRef { cell: CellId::new("c").unwrap(), pool: logkeeper_testkit::test_pool("p"), db: DbId(1) };
         let record = HeadRecord {
             feed_key: logkeeper_contract::FeedKey::for_database(db.db), db, version: HeadVersion(1), nonce: 0, annex: Bytes::new(),
             head: Head::Cold(logkeeper_contract::ColdImage::empty(Bytes::new())),
@@ -1455,7 +1392,7 @@ mod tests {
 
     #[test]
     fn scoped_heads_and_private_restores_refuse_legacy_publication_pointers() {
-        let db = DbRef { cell: CellId::new("c").unwrap(), pool: PoolId::new("p").unwrap(), db: DbId(1) };
+        let db = DbRef { cell: CellId::new("c").unwrap(), pool: logkeeper_testkit::test_pool("p"), db: DbId(1) };
         let record = HeadRecord {
             feed_key: logkeeper_contract::FeedKey::for_database(db.db), db, version: HeadVersion(1), nonce: 0, annex: Bytes::new(),
             head: Head::Cold(logkeeper_contract::ColdImage::empty(Bytes::new())),
@@ -1477,7 +1414,7 @@ mod tests {
 
     #[test]
     fn scoped_heads_and_private_restores_refuse_the_format_before_pending_publication() {
-        let db = DbRef { cell: CellId::new("c").unwrap(), pool: PoolId::new("p").unwrap(), db: DbId(1) };
+        let db = DbRef { cell: CellId::new("c").unwrap(), pool: logkeeper_testkit::test_pool("p"), db: DbId(1) };
         let record = HeadRecord {
             feed_key: logkeeper_contract::FeedKey::for_database(db.db), db, version: HeadVersion(1), nonce: 0, annex: Bytes::new(),
             head: Head::Cold(logkeeper_contract::ColdImage::empty(Bytes::new())),
@@ -1497,7 +1434,7 @@ mod tests {
 
     #[test]
     fn a_scoped_head_without_the_restore_evidence_slot_is_refused() {
-        let db = DbRef { cell: CellId::new("c").unwrap(), pool: PoolId::new("p").unwrap(), db: DbId(1) };
+        let db = DbRef { cell: CellId::new("c").unwrap(), pool: logkeeper_testkit::test_pool("p"), db: DbId(1) };
         let record = HeadRecord {
             feed_key: logkeeper_contract::FeedKey::for_database(db.db), db, version: HeadVersion(1), nonce: 0, annex: Bytes::new(),
             head: Head::Cold(logkeeper_contract::ColdImage::empty(Bytes::new())),
@@ -1512,7 +1449,7 @@ mod tests {
 
     #[test]
     fn a_scoped_head_without_authenticated_restore_openings_is_refused() {
-        let db = DbRef { cell: CellId::new("c").unwrap(), pool: PoolId::new("p").unwrap(), db: DbId(1) };
+        let db = DbRef { cell: CellId::new("c").unwrap(), pool: logkeeper_testkit::test_pool("p"), db: DbId(1) };
         let record = HeadRecord {
             feed_key: logkeeper_contract::FeedKey::for_database(db.db), db, version: HeadVersion(1), nonce: 0, annex: Bytes::new(),
             head: Head::Cold(logkeeper_contract::ColdImage::empty(Bytes::new())),
@@ -1527,115 +1464,6 @@ mod tests {
         let mut legacy_restore = b"rtdb/head-restore/v6\0".to_vec();
         legacy_restore.extend_from_slice(&pending[RESTORE_TAG.len()..]);
         assert!(PendingRestore::decode(&legacy_restore).is_none());
-    }
-
-    #[tokio::test]
-    async fn an_adopted_head_keeps_the_source_cut_time_and_digest() {
-        let store = MemoryRegisters::new();
-        let db = DbRef { cell: CellId::new("c").unwrap(), pool: PoolId::new("destination").unwrap(), db: DbId(2) };
-        let key = head_key(&db);
-        let tag = store.put_if(&key, Bytes::new(), Condition::Absent).await.unwrap();
-        let through = Lsn(7);
-        let cut = RecordedCut::parked(Some(113), [5; 32]);
-        let source = HeadObservation {
-            head: Versioned { version: HeadVersion(3), annex: Bytes::new(), value: Head::End {
-                end: through, root: Some(Bytes::new()), chain: EMPTY_CHAIN, basis: RootBasis::Empty,
-                last_masking: Lsn(0), cause: EndCause::Moved { to: (db.pool.clone(), db.db), last: None },
-            } },
-            writer_epoch: 2, last_seal: HeadVersion(3), cut,
-            register: Some(ObservedRegister {
-                key, raw: Bytes::new(), tag, birth: Bytes::new(), restores: Bytes::new(),
-                placement_mark: Bytes::new(), parent_certificate: Bytes::new(),
-            }),
-        };
-
-        let adoption = source.for_adoption(&db, through, HeadVersion(4), None, None, None).unwrap();
-        assert_eq!(adoption.through, Lsn(7));
-        assert_eq!(adoption.cut, cut);
-    }
-
-    #[test]
-    fn adoption_authenticates_an_inherited_version_above_the_predecessor_lsn() {
-        use crate::sealed_frame::{SealedFrames, tests::test_genesis};
-        use logkeeper_contract::{Checkpoint, Signer, chain_base, fork_chain, plain_root};
-        use rtdb_history::{
-            frame_header::{FrameCoordinates, FrameHeader, FrameOpening, hiding_digest, record_leaf},
-            lineage::{Birth, ForkOrigin, ForkPoint, ForkedBirth},
-        };
-        use rtdb_value::{coord::{Cut, DatabaseId, TimedCut}, timestamp::Timestamp};
-
-        let signer = Signer::generate().unwrap();
-        let mut genesis = test_genesis(&signer, Lsn(8));
-        let mut parent = test_genesis(&signer, Lsn(1));
-        parent.db.db = DbId(1);
-        let cap = Lsn(7);
-        let parent_seal = BatchSeal::sign_batch(&signer, parent.id(), cap, Lsn(0), chain_base(parent.id()), [4; 32], [5; 32], cap);
-        let checkpoint = Checkpoint {
-            db: parent.db.clone(), through: cap, chain: parent_seal.chain, root: [6; 32], last_masking: Lsn(0),
-            evidence: CheckpointEvidence::Committed { genesis: parent.header(), batch_seal: parent_seal },
-        };
-        let chain = fork_chain(&checkpoint, cap);
-        genesis.predecessor = Predecessor::Root {
-            digest: [7; 32], through: cap, chain, basis: RootBasis::Fork { parent: Box::new(checkpoint), cap },
-        };
-        let birth = Birth::Forked(ForkedBirth::new(
-            DatabaseId(genesis.db.db.0.to_be_bytes()),
-            ForkOrigin::Branch { from: ForkPoint {
-                cut: TimedCut { basis: Cut::new(parent.db.db.0.to_be_bytes(), 47), system_time: Timestamp(113) },
-                filter: None,
-            } },
-        ).unwrap());
-        let opening = FrameOpening {
-            header: FrameHeader::Genesis { segment: genesis.id(), tenancy: None, birth, coordinates: FrameCoordinates::aligned(40), digest: hiding_digest(&[8; 32], b"birth") },
-            record_leaf: record_leaf(&[8; 32], b"birth"),
-        };
-        let root = plain_root(genesis.base, [opening.commitment().unwrap()].into_iter()).unwrap();
-        let seal = BatchSeal::sign_batch(&signer, genesis.id(), genesis.base, cap, chain, [9; 32], root, genesis.base);
-        let db = DbRef { pool: PoolId::new("destination").unwrap(), ..genesis.db.clone() };
-        let batch = SealedFrames::open(WriterSeal { genesis, seal: Some(seal) }, vec![opening]).unwrap();
-        let birth = SealedBirth::from_batch(batch).unwrap().encode().unwrap();
-        let database = db.db.0.to_be_bytes();
-        assert!(SealedBirth::authenticates_fork_birth(&birth, database, Version(47), Some(113)));
-        assert!(!SealedBirth::authenticates_fork_birth(&birth, database, Version(7), Some(113)));
-        let through = Lsn(8);
-        let next = HeadRecord {
-            feed_key: logkeeper_contract::FeedKey::for_database(db.db), db: db.clone(),
-            version: HeadVersion(4), nonce: 0, annex: Bytes::new(),
-            head: Head::Cold(logkeeper_contract::ColdImage {
-                cut: logkeeper_contract::Cut { through, chain: seal.chain, last_masking: Lsn(0) },
-                root: Bytes::new(), basis: RootBasis::Empty,
-            }),
-        };
-        let mut adoption = AdoptedHead {
-            db, through, version: next.version, cut: RecordedCut::default(), annex: Bytes::new(),
-            origin: Some(BirthOrigin::Fork(Uuid::from_u128(1))), inherited_version: Some(Version(47)),
-            floor_frame: None, birth: birth.into(), restores: Bytes::new(),
-            placement_mark: Bytes::new(), parent_certificate: Bytes::new(),
-        };
-        assert!(adoption.verify(&next).is_ok());
-        adoption.inherited_version = Some(Version(7));
-        assert!(matches!(adoption.verify(&next), Err(Refusal::InvalidBasis)));
-    }
-
-    #[tokio::test]
-    async fn a_move_cannot_create_an_inherited_head_with_empty_birth_bytes() {
-        let store = Arc::new(MemoryRegisters::new());
-        let registers = ScopedHeadRegisters::new(store.clone());
-        let db = DbRef { cell: CellId::new("c").unwrap(), pool: PoolId::new("destination").unwrap(), db: DbId(2) };
-        let record = HeadRecord {
-            feed_key: logkeeper_contract::FeedKey::for_database(db.db), db: db.clone(),
-            version: HeadVersion(4), nonce: 0, annex: Bytes::new(),
-            head: Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through: Lsn(3), chain: EMPTY_CHAIN, last_masking: Lsn(0) }, root: Bytes::new(), basis: RootBasis::Empty }),
-        };
-        let adoption = AdoptedHead {
-            db: db.clone(), through: Lsn(3), version: record.version, cut: RecordedCut::default(),
-            annex: Bytes::new(), origin: Some(BirthOrigin::Fork(Uuid::from_u128(1))), inherited_version: None,
-            floor_frame: None, birth: Bytes::new(), restores: Bytes::new(), placement_mark: Bytes::new(), parent_certificate: Bytes::new(),
-        };
-        let key = head_key(&db);
-        let _adoption = registers.scope_adoption(adoption);
-        assert!(registers.put_if(&key, record.bytes().into(), Condition::Absent).await.is_err());
-        assert!(store.get(&key).await.unwrap().is_none());
     }
 
     #[test]
@@ -1656,7 +1484,7 @@ mod tests {
     async fn an_old_head_without_a_writer_installation_epoch_is_refused() {
         let store = Arc::new(MemoryRegisters::new());
         let registers = ScopedHeadRegisters::new(store.clone());
-        let db = DbRef { cell: CellId::new("c").unwrap(), pool: PoolId::new("p").unwrap(), db: DbId(1) };
+        let db = DbRef { cell: CellId::new("c").unwrap(), pool: logkeeper_testkit::test_pool("p"), db: DbId(1) };
         let record = HeadRecord {
             db: db.clone(), feed_key: logkeeper_contract::FeedKey::for_database(db.db), version: HeadVersion(1), nonce: 0, annex: Bytes::new(),
             head: Head::Cold(logkeeper_contract::ColdImage::empty(Bytes::new())),
@@ -1670,7 +1498,7 @@ mod tests {
     async fn explicit_restore_turn_isolates_pending_restore_from_ordinary_reads() {
         let store = Arc::new(MemoryRegisters::new());
         let registers = ScopedHeadRegisters::new(store.clone());
-        let db = DbRef { cell: CellId::new("c").unwrap(), pool: PoolId::new("p").unwrap(), db: DbId(1) };
+        let db = DbRef { cell: CellId::new("c").unwrap(), pool: logkeeper_testkit::test_pool("p"), db: DbId(1) };
         let record = HeadRecord {
             db: db.clone(), feed_key: logkeeper_contract::FeedKey::for_database(db.db), version: HeadVersion(1), nonce: 0, annex: Bytes::new(),
             head: Head::Cold(logkeeper_contract::ColdImage::empty(Bytes::new())),
@@ -1692,7 +1520,7 @@ mod tests {
     async fn a_pending_rewind_is_read_by_the_eraser_and_cancelled_only_when_fenced_empty() {
         let store = Arc::new(MemoryRegisters::new());
         let registers = ScopedHeadRegisters::new(store.clone());
-        let db = DbRef { cell: CellId::new("c").unwrap(), pool: PoolId::new("p").unwrap(), db: DbId(1) };
+        let db = DbRef { cell: CellId::new("c").unwrap(), pool: logkeeper_testkit::test_pool("p"), db: DbId(1) };
         let record = HeadRecord {
             db: db.clone(), feed_key: logkeeper_contract::FeedKey::for_database(db.db), version: HeadVersion(1), nonce: 0, annex: Bytes::new(),
             head: Head::Cold(logkeeper_contract::ColdImage::empty(Bytes::new())),
@@ -1716,7 +1544,7 @@ mod tests {
         let store = Arc::new(MemoryRegisters::new());
         let parent = Arc::new(ScopedHeadRegisters::new(store));
         let child = Arc::clone(&parent);
-        let db = DbRef { cell: CellId::new("c").unwrap(), pool: PoolId::new("p").unwrap(), db: DbId(2) };
+        let db = DbRef { cell: CellId::new("c").unwrap(), pool: logkeeper_testkit::test_pool("p"), db: DbId(2) };
         let cut = RecordedCut::parked(Some(42), [7; 32]);
         let guard = parent.scope_park_cut(db.clone(), HeadVersion(3), Lsn(5), cut);
         assert_eq!(child.park_cut(&db, HeadVersion(1)..=HeadVersion(3), Lsn(5)), Some(cut));

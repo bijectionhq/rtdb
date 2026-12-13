@@ -183,10 +183,10 @@ impl HeadAccess {
     ) -> std::result::Result<IncarnationFloors, HistoryError> {
         let db = Db(database);
         let here = Pool::new(pool);
-        let logs = self.logs.of(&here)?;
+        let logs = self.logs.of(&here).await?;
         let log = logs.database(database);
         let observed = head_evidence::observe(&logs, db).await?;
-        self.ended_or_moved(&here, db, &observed.head.value).await?;
+        self.ended_or_moved(&here, db, &observed.head).await?;
         let own = own_floor(&observed, &log)?;
         let live_marker = observed.last_restore(&log.db).map_err(keeper_refusal)?
             .map(|latest| latest.marker_position());

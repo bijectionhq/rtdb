@@ -362,7 +362,7 @@ pub struct AgentParts {
 }
 
 impl Agent {
-    pub fn new(parts: AgentParts) -> Result<Arc<Self>> {
+    pub async fn new(parts: AgentParts) -> Result<Arc<Self>> {
         let AgentParts {
             due_extension,
             network, monotonic, wall, identity, registers, logs, databases,
@@ -381,7 +381,7 @@ impl Agent {
             registers.clone(), crate::peer::Dialer::new(network.clone(), identity.clone(), CONTROL_DIAL, Arc::clone(&wall))?, Arc::clone(&wall),
         ));
         let membership_client = crate::membership::MembershipClient::new(network.clone(), cell_id.as_str(), identity.trust().clone())?;
-        let log = logs.pools.of(&pool)?;
+        let log = logs.pools.of(&pool).await?;
         let disposal = Arc::new(DisposalRunner::new(
             Arc::clone(&wall), cell_id.clone(), pool.clone(), registers.clone(), log.clone(), databases.clone(),
         ));

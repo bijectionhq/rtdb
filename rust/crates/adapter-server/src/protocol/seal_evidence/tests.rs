@@ -1,6 +1,5 @@
 use logkeeper_contract::{
-    BatchSeal, CellId, DbId, DbRef, Digest32, FenceCertificate, KeeperId, LOG_FORMAT, Lsn, Member, NodeId, PoolId,
-    Predecessor, SegmentGenesis, SignedPosition, Signer, chain_base, chain_link,
+    BatchSeal, CellId, DbId, DbRef, Digest32, FenceCertificate, KeeperId, LOG_FORMAT, Lsn, Member, NodeId, Predecessor, SegmentGenesis, SignedPosition, Signer, chain_base, chain_link,
 };
 
 use logkeeper_testkit::TestIdentities;
@@ -16,9 +15,8 @@ fn members() -> Vec<Member> {
 pub(crate) fn genesis(signer: &Signer, base: u64, predecessor: Predecessor) -> SegmentGenesis {
     let time_floor = predecessor.time_floor();
     SegmentGenesis {
-        domain: logkeeper_contract::DomainId::new("domain").unwrap(),
         format: LOG_FORMAT,
-        db: DbRef { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap(), db: DbId(7) },
+        db: DbRef { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool"), db: DbId(7) },
         feed_key: logkeeper_contract::FeedKey::for_database(DbId(7)),
         writer: [1; 32],
         writer_node: NodeId(1),
@@ -212,7 +210,7 @@ pub(crate) fn created_birth_evidence(
     let mut genesis = genesis(&signer, 1, Predecessor::Empty);
     genesis.db = DbRef {
         cell: CellId::new(cell).unwrap(),
-        pool: PoolId::new(pool).unwrap(),
+        pool: logkeeper_testkit::test_pool(pool),
         db: DbId(u128::from_be_bytes(database)),
     };
     genesis.feed_key = logkeeper_contract::FeedKey::for_database(genesis.db.db);
@@ -292,7 +290,7 @@ fn a_created_birth_evidence_binds_database_epoch_and_scope() {
     let (birth, genesis) = verify_birth(&wrapped, Some(&rtdb_shard_proof::PlacedCutVerifier)).unwrap();
     let opened = birth.created().unwrap();
     assert_eq!(opened, (DatabaseId([6; 16]), WriterEpoch(2)));
-    assert_eq!((genesis.db.pool.as_str(), genesis.db.cell.as_str()), ("p", "c"));
+    assert_eq!((genesis.db.pool.name.as_str(), genesis.db.cell.as_str()), ("p", "c"));
     let mut edited = created;
     let frame = edited.frame.as_mut().unwrap();
     let mut header = rtdb_history::frame_header::FrameHeader::decode(&frame.header).unwrap();

@@ -12,8 +12,9 @@ use super::*;
 
 struct TestPool(PoolLog);
 
+#[async_trait::async_trait]
 impl PoolLogs for TestPool {
-    fn of(&self, _: &Pool) -> Result<PoolLog> { Ok(self.0.clone()) }
+    async fn of(&self, _: &Pool) -> Result<PoolLog> { Ok(self.0.clone()) }
 }
 
 struct Fixture {
@@ -390,7 +391,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     use std::time::Duration;
 
     use logkeeper::LogConfig;
-    use logkeeper_contract::{CellId, NodeId, PoolId, Scope};
+    use logkeeper_contract::{CellId, NodeId, Scope};
     use logkeeper_testkit::{MemoryKeepers, MemorySegmentKeys};
     use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, durable_roots::{ColdImage, ColdRoot, put_birth_root}};
     use rtdb_format::census::{CensusGroup, CensusRegister};
@@ -410,8 +411,9 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     };
 
     struct MovePools(BTreeMap<Pool, PoolLog>);
+    #[async_trait::async_trait]
     impl PoolLogs for MovePools {
-        fn of(&self, pool: &Pool) -> Result<PoolLog> { Ok(self.0[pool].clone()) }
+        async fn of(&self, pool: &Pool) -> Result<PoolLog> { Ok(self.0[pool].clone()) }
     }
 
     struct TestDatabases {
@@ -451,14 +453,14 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     let registers = Registers::in_memory();
     let (from, to) = (Pool::new("pool"), Pool::new("destination"));
     let cell_id = CellId::new("cell").unwrap();
-    let scope_of = |pool: &Pool| Scope { cell: cell_id.clone(), pool: PoolId::new(pool.as_str()).unwrap() };
+    let scope_of = |pool: &Pool| Scope { cell: cell_id.clone(), pool: logkeeper_testkit::test_pool(pool.as_str()) };
     let raw = Arc::new(logkeeper::MemoryRegisters::new());
     let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell_id.clone()).unwrap();
     let open = |pool: &Pool| {
         let scope = scope_of(pool);
         let tier = LogTier::new(
             keepers.port([1; 32], NodeId(1), cell_id.clone(), scope.pool.clone()), raw.clone(),
-            Placement::Static(keepers.members()), cell_id.clone(), logkeeper_testkit::test_domain(), scope.pool.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
+            Placement::Static(keepers.members()), cell_id.clone(), scope.pool.clone(), 1_000, LogConfig::new(Duration::from_secs(1)),
             keepers.identities(), Arc::new(MemorySegmentKeys::new()), cell.storage().parent_roots(),
         ).unwrap().with_feed_key_lookup(Arc::new(BirthFeedKeys::new(registers.control_records())));
         let handle = tier.log().unwrap();
@@ -471,7 +473,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     let databases: Arc<dyn WriterDatabases> = Arc::new(TestDatabases::of(&cell));
     let lifecycle = |pool: &Pool| {
         let residency = Arc::new(Residency::new(8, 4));
-        let own = logs.of(pool).unwrap();
+        let own = logs.0[pool].clone();
         let seats = Arc::new(Seats::new(SeatsParts {
             cell: Cell::new("cell"),
             pool: pool.clone(),

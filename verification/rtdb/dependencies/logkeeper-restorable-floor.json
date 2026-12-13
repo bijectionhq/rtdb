@@ -13,7 +13,8 @@
         "src/log/heads/seal.rs"
       ],
       "require": {
-        "a seal CAS keeps the annex it read": "let\\s+record\\s+=\\s+HeadRecord\\s+\\{\\s+db:\\s+db\\.clone\\(\\),\\s+feed_key:\\s+current\\.feed_key\\.clone\\(\\),\\s+version:\\s+HeadVersion\\(current\\.version\\.0\\.checked_add\\(1\\)\\.ok_or\\(Refusal::Exhausted\\)\\?\\),\\s+nonce:\\s+random_nonce\\(\\),\\s+head:\\s+value,\\s+annex:\\s+current\\.annex\\.clone\\(\\),\\s+\\};\\s+let\\s+\\(outcome,\\s+cas_error\\)\\s+=\\s+self\\.heads\\.cas_head\\(\\&record,\\s+Condition::Matches\\(tag\\)\\)\\.await;"
+        "a seal CAS keeps the annex it read": "let\\s+record\\s+=\\s+HeadRecord\\s+\\{\\s+db:\\s+target\\.clone\\(\\),\\s+feed_key:\\s+current\\.feed_key\\.clone\\(\\),\\s+version:\\s+HeadVersion\\(current\\.version\\.0\\.checked_add\\(1\\)\\.ok_or\\(Refusal::Exhausted\\)\\?\\),\\s+nonce:\\s+random_nonce\\(\\),\\s+head:\\s+value,\\s+annex:\\s+current\\.annex\\.clone\\(\\),\\s+\\};\\s+let\\s+\\(outcome,\\s+cas_error\\)\\s+=\\s+self\\.heads\\.cas_head\\(\\&record,\\s+Condition::Matches\\(tag\\)\\)\\.await;",
+        "the move target uses the record identity and only Move changes its pool": "let db = &current\\.db;\\s*let target = match &next \\{\\s*Next::Move \\{ to \\} => DbRef \\{ cell: db\\.cell\\.clone\\(\\), pool: to\\.clone\\(\\), db: db\\.db \\},\\s*_ => db\\.clone\\(\\),\\s*\\};"
       }
     }
   ]

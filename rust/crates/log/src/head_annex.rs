@@ -240,6 +240,7 @@ mod tests {
         assert!(encoded.starts_with(TAG_V7));
         assert_eq!(HeadAnnex::decode(&encoded), Some(annex));
         let head = logkeeper_contract::Versioned {
+            pool: logkeeper_testkit::test_pool("pool"),
             version: logkeeper_contract::HeadVersion(10),
             annex: encoded,
             value: logkeeper_contract::Head::Cold(logkeeper_contract::ColdImage::empty(Bytes::new())),

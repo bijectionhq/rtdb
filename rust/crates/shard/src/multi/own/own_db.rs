@@ -412,18 +412,12 @@ impl LogShardDatabases {
         }
     }
 
-    /// The active physical address, following only durable live moves of this same database.
+    /// The active physical address from the database's head register.
     pub async fn log_of(&self, database: Uuid) -> Result<DatabaseLog> {
-        let (log, head) = self.owner_head(database).await?;
-        if head.as_ref().and_then(live_move).is_some() {
-            return Err(Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE,
-                "The receiving pool has not yet installed the shard database's moved head"));
-        }
-        Ok(log)
+        self.owner_head(database).await.map(|(log, _)| log)
     }
 
-    /// The physical pool and the version of its installed Hot head, following durable live moves.
-    /// An interrupted move names the receiver but has no installed head yet.
+    /// The current head's pool and its installed version when it is Hot.
     pub async fn owner_feed_location(&self, database: Uuid) -> Result<(logkeeper_contract::PoolId, Option<u64>)> {
         let (log, head) = if database == self.home.database() {
             let log = self.home.clone();
@@ -434,14 +428,8 @@ impl LogShardDatabases {
         };
         let Some(head) = head else { return Ok((log.db.pool, None)) };
         rtdb_log::checked_head(&log, &head.value)?;
-        if let Some((pool, moved_db)) = live_move(&head) {
-            if *moved_db != log.db.db || *pool == log.db.pool {
-                return Err(log_anomaly(Refusal::InvalidBasis));
-            }
-            return Ok((pool.clone(), None));
-        }
         let installed = matches!(head.value, Head::Hot { .. }).then_some(head.version.0);
-        Ok((log.db.pool, installed))
+        Ok((head.pool, installed))
     }
 
     async fn certificate_extent(&self, database: Uuid) -> Result<(DatabaseLog, CertificateFloor, Lsn)> {
@@ -496,31 +484,15 @@ impl LogShardDatabases {
         Ok(None)
     }
 
-    /// During an interrupted move the source end still supplies the resume point to its designated receiver.
+    /// Reads the single head through the owner's registered domain, then uses its recorded pool.
     async fn owner_head(&self, database: Uuid) -> Result<(DatabaseLog, Option<Versioned<Head>>)> {
         let mut log = self.owners.owner_pool(Db(self.home.database()), database).await?.database(database);
-        let mut head = match log.head().await {
+        let head = match log.head().await {
             Ok(head) => head,
             Err(Refusal::NotFound) => return Ok((log, None)),
             Err(error) => return Err(log_anomaly(error)),
         };
-        while let Some((pool, moved_db)) = live_move(&head) {
-            if *moved_db != log.db.db || *pool == log.db.pool {
-                return Err(log_anomaly(Refusal::InvalidBasis));
-            }
-            rtdb_log::checked_head(&log, &head.value)?;
-            let mut receiver = log.clone();
-            receiver.db.pool = pool.clone();
-            let next = match receiver.head().await {
-                Ok(next) => next,
-                Err(Refusal::NotFound) => break,
-                Err(error) => return Err(log_anomaly(error)),
-            };
-            if next.version <= head.version {
-                return Err(log_anomaly(Refusal::InvalidBasis));
-            }
-            (log, head) = (receiver, next);
-        }
+        log.db.pool = head.pool.clone();
         Ok((log, Some(head)))
     }
 
@@ -596,13 +568,6 @@ impl LogShardDatabases {
     }
 }
 
-fn live_move(head: &Versioned<Head>) -> Option<&(logkeeper_contract::PoolId, logkeeper_contract::DbId)> {
-    match &head.value {
-        Head::End { root: None, cause: EndCause::Moved { to, last: Some(_) }, .. } => Some(to),
-        _ => None,
-    }
-}
-
 fn as_certificate_frame(frame: rtdb_log::sealed_frame::SealedFrame) -> Result<rtdb_history::certificate::SealedFrame> {
     let rtdb_log::sealed_frame::SealedFrame { witness, frame } = frame;
     let seal = witness.seal.ok_or_else(|| Anomaly::from_code(crate::errors::CERTIFICATE_REQUIRED,
@@ -638,17 +603,12 @@ impl ShardDatabases for LogShardDatabases {
         let (source, current) = self.owner_head(database).await?;
         let current = current.ok_or_else(|| log_anomaly(Refusal::NotFound))?;
         let receiver = self.owners.seat_pool().database(database);
-        let moving_here = live_move(&current).is_some_and(|(pool, db)| *pool == receiver.db.pool && *db == receiver.db.db);
         let won = match &current.value {
-            Head::End { .. } if !moving_here => return Err(ended()),
+            Head::End { .. } => return Err(ended()),
             _ if source.db == receiver.db => self.seal_hot(receiver, current.version).await?,
-            Head::Hot { .. } | Head::End { .. } => {
-                match receiver.head().await {
-                    Err(Refusal::NotFound) => {}
-                    Err(error) => return Err(log_anomaly(error)),
-                    Ok(_) => return Err(log_anomaly(Refusal::Exists)),
-                }
-                let sealed = receiver.take_over_from(&source.db, current.version).await.map_err(write_anomaly)?;
+            Head::Hot { .. } => {
+                let to = receiver.db.pool.clone();
+                let sealed = receiver.seal(current.version, Next::Move { to }).await.map_err(write_anomaly)?;
                 self.won(receiver, sealed).await?
             }
             Head::Cold(..) => return Err(rtdb_log::no_writer()),
@@ -1092,10 +1052,10 @@ mod tests {
         let registers = Arc::new(MemoryRegisters::new());
         let keys = Arc::new(MemorySegmentKeys::new());
         let open = |node: u8, name| {
-            let pool = PoolId::new(name).unwrap();
+            let pool = logkeeper_testkit::test_pool(name);
             let tier = LogTier::new(
                 keepers.port([node; 32], NodeId(node.into()), cell_id.clone(), pool.clone()), registers.clone(),
-                Placement::Static(keepers.members()), cell_id.clone(), logkeeper_testkit::test_domain(), pool.clone(),
+                Placement::Static(keepers.members()), cell_id.clone(), pool.clone(),
                 1000, LogConfig::new(Duration::from_secs(1)), keepers.identities(), keys.clone(), Arc::new(NoRoots),
             ).unwrap();
             PoolLog::new(tier.log().unwrap(), keepers.identities(), CellLimits::TEST_DEFAULT, Scope { cell: cell_id.clone(), pool })
@@ -1122,24 +1082,18 @@ mod tests {
         };
         giver_log.append(vec![LoggedFrame::record(coordinates, Record::Beacon)]).await.unwrap();
 
-        let mut interrupted = open(2, "target").database(receiver);
-        let target_pool = interrupted.db.pool.clone();
-        interrupted.db.pool = source.scope.pool.clone();
-        let source_head = interrupted.head().await.unwrap();
+        let source_head = source.database(receiver).head().await.unwrap();
         let source_segment = source_head.value.segment().unwrap();
         source.maintenance.fence(&source_segment).await.unwrap();
-        interrupted.seal(source_head.version, Next::End(Ending::Moved {
-            to: (target_pool.clone(), interrupted.db.db), checkpoint: None,
-        })).await.unwrap();
-        drop(interrupted);
-        assert_eq!(home.log_of(receiver).await.err().unwrap().code, rtdb_log::errors::LOG_UNAVAILABLE);
-        assert_eq!(open(3, "target").database(receiver).head().await, Err(Refusal::NotFound));
 
-        let receiving = databases(open(3, "target"));
+        let destination = open(3, "target");
+        let target_pool = destination.scope.pool.clone();
+        assert_eq!(destination.database(receiver).head().await.unwrap(), source_head);
+        let receiving = databases(destination);
         let seated = receiving.take_over(receiver).await.unwrap();
         let active = home.log_of(receiver).await.unwrap();
         assert_eq!(active.db.pool, target_pool);
-        assert_eq!(active.head().await.unwrap().version.0, source_head.version.0 + 2);
+        assert_eq!(active.head().await.unwrap().version.0, source_head.version.0 + 1);
         let foreign = receiving.reader(giver).await.unwrap();
         let frames = own_tail(foreign.as_ref(), ShardId(1), Version(0), Version(6)).await.unwrap();
         assert_eq!(frames.iter().map(|frame| frame.version).collect::<Vec<_>>(), vec![Version(6)]);

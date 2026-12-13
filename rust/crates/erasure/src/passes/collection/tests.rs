@@ -115,7 +115,7 @@ struct Fixture {
 
 impl Fixture {
     fn scope() -> Scope {
-        Scope { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap() }
+        Scope { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool") }
     }
 
     fn handle(&self, node: u8) -> MemoryLog {
@@ -733,7 +733,7 @@ async fn a_declared_loss_past_its_seals_disposes_its_dead_tail_while_a_drop_of_t
     cell.raw.plant(&tail, Bytes::from_static(b"lost tail")).await;
     collection.claim(CHILD, Claimant::LogTail(7), None, tail.clone()).await.unwrap();
 
-    let named = rtdb_log::log_address::successor_ref(PoolId::new("pool").unwrap(), DATABASE);
+    let named = rtdb_log::log_address::successor_ref(logkeeper_testkit::test_pool("pool"), DATABASE);
     let lost = Head::End {
         end: Lsn(7), root: None, chain: [0; 32],
         basis: RootBasis::Lost { durable: DurablePoint::Empty, evidence: LossEvidence { keepers: Vec::new(), statement: Bytes::new() } },

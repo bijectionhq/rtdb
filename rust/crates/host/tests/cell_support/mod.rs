@@ -360,9 +360,9 @@ impl Cell {
         let identity = NodeIdentity::obtain(&self.authority.caller(subject), self.authority.trust(), SystemTime::now()).await?;
         let me = identity.key().digest();
         let cell = CellId::new(CELL).expect("a valid cell name");
-        let pool = PoolId::new(&options.pool).ok_or_else(|| Anomaly::from_code(POOL_2, "not a pool name"))?;
+        let pool = fixture_pool_id(&options.pool)?;
         let port: Arc<dyn KeeperPort> =
-            self.keepers.port_in(me, KeeperNodeId(identity.node().as_uuid().as_u128()), cell.clone(), Some(DomainId::new(DOMAIN).unwrap()), pool.clone());
+            self.keepers.port(me, KeeperNodeId(identity.node().as_uuid().as_u128()), cell.clone(), pool.clone());
         let mut config = LogConfig::new(Q);
         config.call_timeout = Duration::from_millis(300);
         config.retries = 1;
@@ -377,7 +377,7 @@ impl Cell {
         // The roots the log's checkpoints name are fetched from the root cache the node's databases share; the tier
         // takes it at construction (API-v1: no `set_root_fetch`).
         let parent_roots = Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached());
-        let tier = LogTier::new(port, self.head_registers(), rtdb_log::keeper::Placement::Static(self.keepers.members()), cell.clone(), DomainId::new(DOMAIN).unwrap(), pool, LIMITS.quiet_ms(), config,
+        let tier = LogTier::new(port, self.head_registers(), rtdb_log::keeper::Placement::Static(self.keepers.members()), cell.clone(), pool, LIMITS.quiet_ms(), config,
             self.keepers.identities(), segment_keys, Arc::clone(&parent_roots) as Arc<dyn logkeeper_contract::RootFetch>)
             .map_err(|error| Anomaly::from_code(LOG_TIER_2, error.to_string()))?;
         let logs: Arc<dyn PoolLogs> = Arc::new(TierLogs { tier, cell, verifier: self.keepers.identities() });
@@ -423,7 +423,7 @@ impl Cell {
                 job_every: options.job_every.unwrap_or(AgentOptions::default().job_every),
                 ..AgentOptions::default()
             },
-        })?;
+        }).await?;
         let cancellation = CancellationToken::new();
         let mut tasks = JoinSet::new();
         tasks.spawn(driver.run());
@@ -548,12 +548,12 @@ impl Cell {
     /// Keeper-witnessed time for the cell, as a node of `pool` asks it (`LogApi::witness`): no write, no segment.
     pub async fn witness(&self, pool: &str) -> Result<TimeWitness> {
         let cell = CellId::new(CELL).expect("a valid cell name");
-        let pool = PoolId::new(pool).ok_or_else(|| Anomaly::from_code(POOL_2, "not a pool name"))?;
-        let port: Arc<dyn KeeperPort> = self.keepers.port_in([0xE2; 32], KeeperNodeId(0), cell.clone(), Some(DomainId::new(DOMAIN).unwrap()), pool.clone());
+        let pool = fixture_pool_id(pool)?;
+        let port: Arc<dyn KeeperPort> = self.keepers.port([0xE2; 32], KeeperNodeId(0), cell.clone(), pool.clone());
         let (home, kms) = self.key_home().await?;
         let log = logkeeper::Log::new(
             port, self.head_registers(), Arc::new(keyhome::SegmentKeys::new(Arc::clone(home.storage()), kms)),
-            logkeeper::KeeperSet::new(self.keepers.members()), cell.clone(), DomainId::new(DOMAIN).unwrap(), pool.clone(), LogConfig::new(Q),
+            logkeeper::KeeperSet::new(self.keepers.members()), cell.clone(), pool.clone(), LogConfig::new(Q),
             self.keepers.identities(), Arc::new(logkeeper_contract::NoRoots),
         ).map_err(|error| Anomaly::from_code(WITNESS_2, error))?;
         let witnessed = log.witness(&logkeeper_contract::Scope { cell, pool }).await
@@ -652,9 +652,13 @@ pub struct RawKeeper(Arc<dyn KeeperPort>);
 impl RawKeeper {
     fn new(keepers: &MemoryKeepers, key: [u8; 32], node: KeeperNodeId, cell: &str, pool: &str) -> Result<Self> {
         let cell = CellId::new(cell).ok_or_else(|| Anomaly::from_code(CELL_2, "not a cell name"))?;
-        let pool = PoolId::new(pool).ok_or_else(|| Anomaly::from_code(POOL_2, "not a pool name"))?;
-        let domain = (!pool.is_reserved()).then(|| DomainId::new(DOMAIN).unwrap());
-        Ok(Self(keepers.port_in(key, node, cell, domain, pool)))
+        use logkeeper_contract::{PoolName, Role, Zone};
+        let role = match pool {
+            PoolName::KEEPERS => Role::Keeper(Zone::new("use1-az1").unwrap()),
+            PoolName::CONTROL => Role::Control,
+            _ => Role::Pool(fixture_pool_id(pool)?),
+        };
+        Ok(Self(keepers.port_in(key, node, cell, role)))
     }
 
     /// One request to `keeper`.
@@ -665,15 +669,21 @@ impl RawKeeper {
     }
 }
 
+fn fixture_pool_id(pool: &str) -> Result<PoolId> {
+    let name = logkeeper_contract::PoolName::new(pool).ok_or_else(|| Anomaly::from_code(POOL_2, "not a pool name"))?;
+    Ok(PoolId::new(DomainId::new(DOMAIN).unwrap(), name))
+}
+
 struct TierLogs {
     tier: LogTier,
     cell: CellId,
     verifier: Arc<logkeeper_testkit::TestIdentities>,
 }
 
+#[async_trait::async_trait]
 impl PoolLogs for TierLogs {
-    fn of(&self, pool: &Pool) -> Result<PoolLog> {
-        let pool = PoolId::new(pool.as_str()).ok_or_else(|| Anomaly::from_code(POOL_2, "not a pool name"))?;
+    async fn of(&self, pool: &Pool) -> Result<PoolLog> {
+        let pool = fixture_pool_id(pool.as_str())?;
         let log = self.tier.log().map_err(|error| Anomaly::from_code(LOG_TIER, error.to_string()))?;
         let scope = LogScope { cell: self.cell.clone(), pool };
         Ok(PoolLog::new(log, Arc::clone(&self.verifier) as Arc<dyn logkeeper_contract::IdentityVerifier>, LIMITS, scope).with_scoped_heads(self.tier.scoped_heads()))

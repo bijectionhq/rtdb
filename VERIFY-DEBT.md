@@ -5393,3 +5393,18 @@ Each row names a commit whose `Verify:` trailer cites removed crates or tests; t
 - Run `dev/lint-vocabulary.sh` during the build pass because it invokes Cargo.
 - seam-f1c placed frame admission (unrun): `cargo check --locked --workspace --all-targets`; `cargo test --locked -p rtdb-shard-proof --lib frame` (fixture guessed from the history certificate tests); `cargo test --locked -p rtdb-shard owner_page`; `python3 verification/rtdb/shell_gate.py` and `--selftest` for the `owner-page-time-three-valued` and `owner-idle-time-floor` rebinds and the new sealed-version mutant.
 - seam-f1d installed CutVerifier (unrun): `cargo check --locked --workspace --all-targets` (Cargo.lock edited by hand for the new `rtdb-shard-proof` -> `rtdb-adapter-api`, host -> `rtdb-shard-proof` and adapter-server dev edges; confirm `cargo metadata --locked`); `cargo test --locked -p rtdb-shard-proof --lib verifier`; `cargo test --locked -p rtdb-adapter-api --lib critical_placed_cut_requires_the_installed_verifier`; `cargo test --locked -p rtdb-adapter-server` (seal_evidence, verbs, heads route and lifecycle tests now pass `PlacedCutVerifier` explicitly); `cargo test --locked -p rtdb-host --features shard` for `sealed_changes` and `flight` (their heads and lifecycle take `install().cut_verifier()`, none without `shard`); `python3 verification/rtdb/shell_gate.py` and `--selftest` for `cut-verifier` (new composition laws and mutants), `fork-filter-opening`, `inherited-restore`, `restore-chain`.
+## Logkeeper B+C single-head repin (lk-bump8)
+
+- `cargo test --locked -p rtdb-log hot_move_carries_admission_evidence_and_fences_the_source_in_one_cas`
+- `cargo test --locked -p rtdb-log birth_and_unborn_retirement_share_one_domain_slot_across_pools`
+- `cargo test --locked -p rtdb-log --test r88`
+- `cargo test --locked -p rtdb-host pool_adoption_keeps_the_feed_key_and_advances_the_source_version`
+- `cargo test --locked -p rtdb-cell --test lifecycle a_pool_move_rehomes_the_same_parked_head`
+- `cargo test --locked -p rtdb-cell row_deadline`
+- `cargo test --locked -p rtdb-shard multi::own::own_db`
+- `cargo test --locked -p rtdb-adapter-server pool_watch`
+- `cargo test --locked -p rtdb-deploy iam`
+- `cargo test --locked -p rtdb-value names`
+- Terraform cell and pool module tests for domain head IAM and the keeper directory.
+- Lean verification for the repinned Logkeeper proof dependency.
+- `dev/lint-vocabulary.sh` (invokes Cargo).

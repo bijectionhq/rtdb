@@ -13,7 +13,6 @@ locals {
     cell       = local.cell
     domain     = var.cell.domain
     pool       = var.pool
-    node_pools = var.cell.node_pools
   }))
   task_trust = jsonencode({
     Version   = "2012-10-17"

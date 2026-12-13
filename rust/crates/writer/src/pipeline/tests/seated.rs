@@ -6,7 +6,7 @@ use std::sync::MutexGuard;
 
 use logkeeper_contract::{
     BatchSeal, BoxFuture, CellId, Checkpoint, CheckpointEvidence, DbRef, Feed, Fresh, Head, HeadReads, HeadVersion, IdentityVerifier, KeyDigest, Next, NodeId,
-    PoolId, Predecessor, ReadResult, Record as KeeperRecord, Refusal, RootBasis, Scope, Sealed, SegmentId,
+    Predecessor, ReadResult, Record as KeeperRecord, Refusal, RootBasis, Scope, Sealed, SegmentId,
     SegmentRef, UnknownCause, Versioned, WriteError, Writer, root_digest,
 };
 use logkeeper_testkit::{FaultLog, LogCall, MemoryLog, MemoryLogWorld, TestIdentities};
@@ -27,7 +27,7 @@ const Q: Duration = Duration::from_millis(100);
 
 /// The one cell and pool every memory log here stands for.
 fn scope() -> Scope {
-    Scope { cell: CellId::new("memory").unwrap(), pool: PoolId::new("memory").unwrap() }
+    Scope { cell: CellId::new("memory").unwrap(), pool: logkeeper_testkit::test_pool("memory") }
 }
 
 /// Whether a read refused as a dropped segment does: `Punctured` once its key is gone, `NotFound` once its keepers
@@ -454,7 +454,7 @@ async fn restorable_floor_survives_a_crash_before_gc_and_can_be_restored_after_g
     let to = TerminalCut { position: floor.position, time_micros: floor.time_micros };
     let scope = RestoreScopeChange {
         database: DATABASE.into_bytes(), retry_digest: [9; 32], predecessor_epoch: observed.version.0,
-        successor_epoch: observed.version.0 + 1, pool: log.db.pool.to_string(), cell: log.db.cell.to_string(),
+        successor_epoch: observed.version.0 + 1, pool: log.db.pool.name.to_string(), cell: log.db.cell.to_string(),
         cut_time_micros: None, proof: None, kept_database: None,
     };
     let (restored, receipt) = reader.forks().restore_cold_cut(&log, to, observed.version, scope, None).await.unwrap();
@@ -671,7 +671,7 @@ async fn stamped_head_restore_appends_one_beacon_and_replays_its_receipt() {
     let scope = RestoreScopeChange {
         database: DATABASE.into_bytes(), retry_digest: [8; 32], kept_database: None,
         predecessor_epoch: epoch, successor_epoch: base.version.0 + 1,
-        pool: handle.db.pool.as_str().into(), cell: handle.db.cell.as_str().into(),
+        pool: handle.db.pool.name.as_str().into(), cell: handle.db.cell.as_str().into(),
         cut_time_micros: None, proof: None,
     };
     let to = TerminalCut { position: cut.basis.position(), time_micros: Some(cut.system_time.0) };
@@ -723,7 +723,7 @@ async fn a_parked_restore_writes_and_archives_the_first_batch_of_its_successor()
     let scope = RestoreScopeChange {
         database: DATABASE.into_bytes(), retry_digest: [7; 32], kept_database: None,
         predecessor_epoch: predecessor.version.0, successor_epoch: predecessor.version.0 + 1,
-        pool: handle.db.pool.as_str().into(), cell: handle.db.cell.as_str().into(), cut_time_micros: None, proof: None,
+        pool: handle.db.pool.name.as_str().into(), cell: handle.db.cell.as_str().into(), cut_time_micros: None, proof: None,
     };
     let to = rtdb_value::coord::TerminalCut { position: cap, time_micros: Some(first.system_time.0) };
     let (sealed, recorded) = restorer.forks().restore_cold_cut(&handle, to, predecessor.version, scope.clone(), None).await.unwrap();
@@ -876,7 +876,7 @@ async fn a_restore_below_the_fork_childs_inherited_cut_is_retired() {
     let scope = rtdb_history::lineage::restore::RestoreScopeChange {
         database: CHILD.into_bytes(), retry_digest: [7; 32], kept_database: None,
         predecessor_epoch: born.version.0, successor_epoch: born.version.0 + 1,
-        pool: child.db.pool.as_str().into(), cell: child.db.cell.as_str().into(), cut_time_micros: None, proof: None,
+        pool: child.db.pool.name.as_str().into(), cell: child.db.cell.as_str().into(), cut_time_micros: None, proof: None,
     };
     let mut restorer = cell.storage.reader_state(CHILD).await.unwrap();
     let below = rtdb_value::coord::TerminalCut { position: position - 1, time_micros: None };
@@ -1804,7 +1804,7 @@ async fn an_exact_restore_cut_below_the_history_floor_is_retired() {
     let scope = rtdb_history::lineage::restore::RestoreScopeChange {
         database: DATABASE.into_bytes(), retry_digest: [7; 32], kept_database: None,
         predecessor_epoch: parked.version.0, successor_epoch: parked.version.0 + 1,
-        pool: handle.db.pool.as_str().into(), cell: handle.db.cell.as_str().into(), cut_time_micros: None, proof: None,
+        pool: handle.db.pool.name.as_str().into(), cell: handle.db.cell.as_str().into(), cut_time_micros: None, proof: None,
     };
     let target = rtdb_value::coord::TerminalCut {
         position: first.basis.position(), time_micros: Some(first.system_time.0),

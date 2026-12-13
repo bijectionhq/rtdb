@@ -19,6 +19,7 @@ pub const INGRESS_POOL: &str = "ingress";
 pub enum NodePool {
     Control,
     Ingress,
+    Keeper,
     Data(PoolName),
 }
 
@@ -27,6 +28,7 @@ impl NodePool {
         match self {
             Self::Control => CONTROL_POOL,
             Self::Ingress => INGRESS_POOL,
+            Self::Keeper => logkeeper::KEEPERS_POOL,
             Self::Data(name) => name.as_str(),
         }
     }
@@ -39,6 +41,7 @@ impl TryFrom<String> for NodePool {
         match name.as_str() {
             CONTROL_POOL => Ok(Self::Control),
             INGRESS_POOL => Ok(Self::Ingress),
+            logkeeper::KEEPERS_POOL => Ok(Self::Keeper),
             _ => PoolName::try_from(name).map(Self::Data),
         }
     }
@@ -49,6 +52,7 @@ impl From<NodePool> for String {
         match pool {
             NodePool::Control => CONTROL_POOL.into(),
             NodePool::Ingress => INGRESS_POOL.into(),
+            NodePool::Keeper => logkeeper::KEEPERS_POOL.into(),
             NodePool::Data(name) => name.into(),
         }
     }
@@ -89,7 +93,7 @@ impl PoolAddress {
     pub fn is_ingress(&self) -> bool { self.pool == NodePool::Ingress }
 
     pub fn is_data(&self) -> bool {
-        matches!(&self.pool, NodePool::Data(pool) if pool.as_str() != logkeeper::KEEPERS_POOL)
+        matches!(&self.pool, NodePool::Data(_))
     }
 
     pub fn same_pool(&self, other: &Self) -> bool { self == other }
@@ -137,10 +141,9 @@ impl ClientDomain {
     /// The DNS name certified for this scope's client listener.
     pub fn hostname(&self, scope: &PoolAddress) -> Option<String> {
         match &scope.pool {
-            NodePool::Control => None,
+            NodePool::Control | NodePool::Keeper => None,
             NodePool::Ingress => Some(format!("*.{}", self.0)),
-            NodePool::Data(pool) if scope.is_data() => Some(format!("{pool}.{}", self.0)),
-            NodePool::Data(_) => None,
+            NodePool::Data(pool) => Some(format!("{pool}.{}", self.0)),
         }
     }
 }

@@ -57,6 +57,7 @@ pub(crate) struct LogkeeperLogs {
     head_objects: Arc<dyn logkeeper::Objects>,
     /// The pool this node writes, whose log places segments.
     own: PoolId,
+    records: rtdb_cell::records::ControlRecords,
     append_capacity: Arc<AppendCapacity>,
     recovery: Option<SegmentShipper>,
     /// The held tail reads and head reads every pool-feed subscriber on this node shares.
@@ -120,8 +121,9 @@ impl LogkeeperLogs {
             .ok_or_else(|| Anomaly::from_code(crate::errors::CELL, "The node certificate names no valid cell"))?;
         let domain = DomainId::new(storage_domain.as_str())
             .ok_or_else(|| Anomaly::from_code(rtdb_cell::errors::POOL_DOMAIN, "The pool storage domain is not a valid Logkeeper domain"))?;
-        let own = PoolId::new(identity.scope().pool)
+        let name = logkeeper_contract::PoolName::new(identity.scope().pool.as_str())
             .ok_or_else(|| Anomaly::from_code(rtdb_cell::errors::POOL, "The node certificate names no valid pool"))?;
+        let own = PoolId::new(domain, name);
         // The tier takes its root fetch at construction (API-v1), and the root fetch reads a parent's head through the
         // tier: it reaches the tier through a cell set once the tier is built.
         let built: Arc<OnceLock<Weak<LogTier>>> = Arc::new(OnceLock::new());
@@ -179,7 +181,6 @@ impl LogkeeperLogs {
             heads.clone(),
             placement,
             cell.clone(),
-            domain,
             own.clone(),
             limits.quiet_ms(),
             config,
@@ -188,7 +189,7 @@ impl LogkeeperLogs {
             Arc::clone(&parent_roots) as Arc<dyn RootFetch>,
         )
         .map_err(|refusal| Anomaly::from_code(crate::errors::LOG_TIER_INPUT, refusal.to_string()))?
-        .with_feed_key_lookup(Arc::new(BirthFeedKeys::new(feed_keys)))
+        .with_feed_key_lookup(Arc::new(BirthFeedKeys::new(feed_keys.clone())))
         .with_root_time(cold_root_time);
         let tier = Arc::new(tier);
         let _ = built.set(Arc::downgrade(&tier));
@@ -201,6 +202,7 @@ impl LogkeeperLogs {
             #[cfg(test)]
             head_objects: heads,
             own,
+            records: feed_keys,
             append_capacity: Arc::new(AppendCapacity::new(
                 NonZeroUsize::new(pipeline_depth).expect("the log tier validated the pipeline depth"),
                 Arc::clone(effects.monotonic()),
@@ -212,12 +214,19 @@ impl LogkeeperLogs {
 
 }
 
+#[async_trait::async_trait]
 impl PoolLogs for LogkeeperLogs {
     /// Addresses a pool through the node's authenticated client.
     /// Logkeeper admits own-pool writes and same-domain reads and endings.
-    fn of(&self, pool: &Pool) -> Result<PoolLog> {
-        let pool = PoolId::new(pool.as_str()).ok_or_else(||
-            Anomaly::from_code(rtdb_cell::errors::POOL, format!("{pool} is not a pool name")))?;
+    async fn of(&self, pool: &Pool) -> Result<PoolLog> {
+        let pool = if pool.as_str() == self.own.name.as_str() {
+            self.own.clone()
+        } else {
+            self.records.log_pool(pool).await?
+        };
+        if pool.domain != self.own.domain {
+            return Err(rtdb_log::log_error(Refusal::NotInScope));
+        }
         let log = self.tier.log().map_err(tier_error)?;
         let own = pool == self.own;
         let log = PoolLog::new(log, Arc::clone(&self.verifier), self.limits, Scope { cell: self.cell_id.clone(), pool })

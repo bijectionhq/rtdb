@@ -378,7 +378,7 @@ impl HeadAccess {
             let db = Db(enrollment.database.uuid());
             let name = records.binding(&self.cell, db).await?.and_then(|binding| binding.birth.name);
             let disposed = match records.read_route(&self.cell, db).await? {
-                Some(route) => match self.logs.of(&route.value.pool)?.database(db.0).head().await {
+                Some(route) => match self.logs.of(&route.value.pool).await?.database(db.0).head().await {
                     Ok(head) => match LogEnded::read(self.registers.shared(), &self.cell, db.0, &head.value).await {
                         Ok(_) => true,
                         Err(error) if error.is(&Kind::Incorrect(IncorrectKind::NotEnded)) => false,
@@ -500,16 +500,14 @@ impl HeadAccess {
         if reader.opener.disposed(database).await? {
             return Err(SealedChangesError::Disposed);
         }
-        let log = self.logs.of(&reader.pool)?.database(database);
+        let log = self.logs.of(&reader.pool).await?.database(database);
         let head = match log.head().await {
             Ok(head) => head,
             Err(Refusal::NotFound) => return Err(SealedChangesError::Gone(NameGone::Unknown)),
             Err(error) => return Err(SealedChangesError::Read(keeper_refusal(error))),
         };
         log.check_head(&head.value).map_err(keeper_refusal)?;
-        let terminal = match &head.value {
-            Head::Hot { .. } | Head::Cold(..) => return Err(SealedChangesError::NotSealed),
-            Head::End { cause: EndCause::Moved { .. }, .. } => {
+        if head.pool != log.db.pool {
                 return Err(SealedChangesError::Gone(
                     match self.registers.control_records().departure(&self.cell, &reader.pool, db).await? {
                         crate::records::Departure::Moved(route) => {
@@ -518,7 +516,9 @@ impl HeadAccess {
                         crate::records::Departure::Gone => NameGone::Dropped,
                     },
                 ));
-            }
+        }
+        let terminal = match &head.value {
+            Head::Hot { .. } | Head::Cold(..) => return Err(SealedChangesError::NotSealed),
             Head::End { cause: EndCause::Lost { .. }, .. } => {
                 return Err(SealedChangesError::Gone(NameGone::Dropped));
             }
@@ -557,7 +557,7 @@ impl HeadAccess {
         &self, reader: &SealedChangesReader, pool: &str, database: Uuid,
     ) -> std::result::Result<SealedDatabase, SealedChangesError> {
         let hold = self.confirm_sealed_hold(reader, pool, database).await?;
-        let log = self.logs.of(&reader.pool)?.database(database);
+        let log = self.logs.of(&reader.pool).await?.database(database);
         let opened = reader.opener.sealed_reader_at_head(log.clone(), hold.head).await?;
         let handle = DatabaseHandle::open(std::sync::Arc::new(opened));
         let head = handle.current_head().await?;
@@ -575,7 +575,7 @@ impl HeadAccess {
 
     /// Checks pin expiry against a fresh keeper witness for a passive archive read.
     pub async fn feed_pin_witness(&self, pool: &str, database: Uuid) -> Result<rtdb_value::timestamp::Timestamp> {
-        let log = self.logs.of(&Pool::new(pool))?.database(database);
+        let log = self.logs.of(&Pool::new(pool)).await?.database(database);
         Ok(KeeperTime::new(&log).witness().await?.lower())
     }
 
@@ -604,7 +604,7 @@ impl HeadAccess {
             return Ok(seat.advance_idle_owner_time(after, through).await?.is_some());
         }
         let Some(home) = self.owner_time_home.get() else { return Ok(false); };
-        let observed = self.logs.of(&Pool::new(pool))?.database(database).head().await.map_err(keeper_refusal)?;
+        let observed = self.logs.of(&Pool::new(pool)).await?.database(database).head().await.map_err(keeper_refusal)?;
         if !matches!(observed.value, Head::Hot { .. }) {
             return Ok(false);
         }
@@ -626,7 +626,7 @@ impl HeadAccess {
     ) -> std::result::Result<OwnerArchive, SealedChangesError> {
         self.registers.control_records().require_clear_quarantine(&self.cell, Db(database)).await?;
         if reader.opener.disposed(database).await? { return Err(SealedChangesError::Disposed); }
-        let log = self.logs.of(&Pool::new(home_pool))?.database(database);
+        let log = self.logs.of(&Pool::new(home_pool)).await?.database(database);
         let observed = log.head().await.map_err(keeper_refusal)?;
         log.check_head(&observed.value).map_err(keeper_refusal)?;
         let terminal = matches!(observed.value, Head::End { .. });
@@ -676,7 +676,7 @@ impl HeadAccess {
         if reader.pool.as_str() != pool { return Err(keeper_refusal(Refusal::Unreachable)); }
         let db = Db(database);
         self.registers.control_records().require_clear_quarantine(&self.cell, db).await?;
-        let pool = self.logs.of(&reader.pool)?;
+        let pool = self.logs.of(&reader.pool).await?;
         let opening = reader.opener.record_keys().open_fork_filter(&pool.database(database)).await?;
         let current = head_evidence::observe(&pool, db).await?;
         if let Some(epoch) = writer_epoch {
@@ -687,22 +687,24 @@ impl HeadAccess {
     }
 
     pub async fn serving_epoch(&self, pool: &str, database: Uuid) -> Result<ServingEpoch> {
-        let log = self.logs.of(&Pool::new(pool))?.database(database);
+        let log = self.logs.of(&Pool::new(pool)).await?.database(database);
         let (head, epoch) = match log.head_with_epoch().await {
             Ok(head) => head,
             Err(Refusal::NotFound) => return Ok(ServingEpoch::Absent),
             Err(error) => return Err(keeper_refusal(error)),
         };
-        Ok(match head.value {
-            Head::End { cause: logkeeper_contract::EndCause::Split { .. }, .. } => ServingEpoch::Ended,
-            Head::End { cause: logkeeper_contract::EndCause::Moved { .. }, .. } => {
+        if head.pool != log.db.pool {
+            return Ok(
                 match self.registers.control_records().departure(&self.cell, &Pool::new(pool), Db(database)).await? {
                     crate::records::Departure::Moved(route) => {
                         ServingEpoch::Moved { pool: route.pool, route_generation: route.generation }
                     }
                     crate::records::Departure::Gone => ServingEpoch::Retired,
                 }
-            }
+            );
+        }
+        Ok(match head.value {
+            Head::End { cause: logkeeper_contract::EndCause::Split { .. }, .. } => ServingEpoch::Ended,
             Head::End { .. } => ServingEpoch::Retired,
             _ => ServingEpoch::Current(epoch),
         })
@@ -713,11 +715,11 @@ impl HeadAccess {
         (own.as_str() == pool).then_some(feed)
     }
 
-    pub fn feed_verifier(&self, pool: &str) -> Result<Option<PoolFeedVerifier>> {
+    pub async fn feed_verifier(&self, pool: &str) -> Result<Option<PoolFeedVerifier>> {
         if self.pool_feed(pool).is_none() {
             return Ok(None);
         }
-        Ok(Some(PoolFeedVerifier::new(self.logs.of(&Pool::new(pool))?)))
+        Ok(Some(PoolFeedVerifier::new(self.logs.of(&Pool::new(pool)).await?)))
     }
 
     pub async fn birth_feed_key(&self, database: Uuid) -> Result<Option<Vec<u8>>> {
@@ -752,14 +754,15 @@ impl HeadAccess {
         };
         let left = match source_name {
             Some(observed) if matches!(observed.value, NameRecord::Moved { db: moved, .. } if moved == db) => true,
-            _ => match self.logs.of(&source) {
+            _ if self.registers.control_records().has_move_from(&self.cell, &source, db).await? => match self.logs.of(&source).await {
                 Ok(pool_log) => match pool_log.database(database).head().await {
-                    Ok(head) => matches!(head.value, Head::End { cause: EndCause::Moved { .. }, .. }),
+                    Ok(head) => head.pool != pool_log.scope.pool,
                     Err(Refusal::NotFound) => false,
                     Err(error) => return Err(keeper_refusal(error)),
                 },
                 Err(_) => false,
             },
+            _ => false,
         };
         if !left {
             return Ok(None);
@@ -770,27 +773,28 @@ impl HeadAccess {
         })
     }
 
-    pub fn seal_history_read(&self, pool: &str, database: Uuid) -> Result<SealHistoryRead> {
-        Ok(SealHistoryRead(self.logs.of(&Pool::new(pool))?.database(database)))
+    pub async fn seal_history_read(&self, pool: &str, database: Uuid) -> Result<SealHistoryRead> {
+        Ok(SealHistoryRead(self.logs.of(&Pool::new(pool)).await?.database(database)))
     }
 
     pub async fn restore_chain(
         &self, pool: &str, database: Uuid, writer_epoch: Option<u64>,
         history: &SealHistory, from_marker: Option<u64>, limit: usize,
     ) -> std::result::Result<crate::seal_history::RestoreChainPage, HistoryError> {
-        let pool_log = self.logs.of(&Pool::new(pool))?;
+        let pool_log = self.logs.of(&Pool::new(pool)).await?;
         let db = Db(database);
         if let Some(epoch) = writer_epoch {
             let observed = head_evidence::observe(&pool_log, db).await?;
-            match &observed.head.value {
-                Head::End { cause: EndCause::Moved { .. }, end, .. } => {
+            if observed.head.pool != pool_log.scope.pool {
+                let end = observed.head.value.recorded();
                     return Err(match self.registers.control_records().departure(&self.cell, &Pool::new(pool), db).await? {
                         crate::records::Departure::Moved(route) => {
                             HistoryError::Moved { pool: route.pool, route_generation: route.generation }
                         }
                         crate::records::Departure::Gone => HistoryError::Retired(end.0),
                     });
-                }
+            }
+            match &observed.head.value {
                 Head::End { end, .. } => return Err(HistoryError::Retired(end.0)),
                 _ => head_evidence::require_scope(&self.registers, &self.cell, &pool_log, db, &observed, epoch).await?,
             }

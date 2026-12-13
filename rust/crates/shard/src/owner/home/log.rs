@@ -452,9 +452,9 @@ impl SegmentHomeLog {
         let observed = seat.log.head().await.map_err(rtdb_log::log_error)?;
         let roots = match seat.log.read_row_deadline_head(&observed).await.map_err(rtdb_log::log_error)? {
             RowDeadlineHead::Open(roots) => roots,
-            RowDeadlineHead::Moving(_) | RowDeadlineHead::Frozen { .. } | RowDeadlineHead::Gone => return Err(rtdb_log::no_writer()),
+            RowDeadlineHead::Frozen { .. } | RowDeadlineHead::Gone => return Err(rtdb_log::no_writer()),
         };
-        let pool = rtdb_store::register::Pool::new(seat.log.db.pool.as_str());
+        let pool = rtdb_store::register::Pool::new(seat.log.db.pool.name.as_str());
         let index = RowDeadlineIndex::new(&sink.objects, &sink.memory, &pool, rtdb_store::register::Db(self.db_log.database));
         Ok(Some((index, roots)))
     }
@@ -585,7 +585,7 @@ impl HomeLog for SegmentHomeLog {
         }
         let Some(sink) = &self.deadlines else { return Ok(()) };
         let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
-        let pool = rtdb_store::register::Pool::new(seat.log.db.pool.as_str());
+        let pool = rtdb_store::register::Pool::new(seat.log.db.pool.name.as_str());
         let index = RowDeadlineIndex::new(&sink.objects, &sink.memory, &pool, rtdb_store::register::Db(self.db_log.database));
         let target = rtdb_writer::due::DueTarget::Shard(shard);
         rtdb_writer::writer::row_deadlines::settle(&seat.log).await?;
@@ -636,7 +636,7 @@ impl HomeLog for SegmentHomeLog {
         // Its appends settle none of their frames' edits either.
         let Some(sink) = &self.deadlines else { return Ok(()) };
         let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
-        let pool = rtdb_store::register::Pool::new(seat.log.db.pool.as_str());
+        let pool = rtdb_store::register::Pool::new(seat.log.db.pool.name.as_str());
         let index = RowDeadlineIndex::new(&sink.objects, &sink.memory, &pool, rtdb_store::register::Db(self.db_log.database));
         rtdb_writer::writer::row_deadlines::settle(&seat.log).await?;
         for _ in 0..8 {
@@ -682,7 +682,7 @@ impl HomeLog for SegmentHomeLog {
             };
         };
         let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
-        let pool = rtdb_store::register::Pool::new(seat.log.db.pool.as_str());
+        let pool = rtdb_store::register::Pool::new(seat.log.db.pool.name.as_str());
         let index = RowDeadlineIndex::new(&sink.objects, &sink.memory, &pool, rtdb_store::register::Db(self.db_log.database));
         // A reservation an earlier append left on the head is decided first.
         rtdb_writer::writer::row_deadlines::settle(&seat.log).await?;
@@ -763,9 +763,9 @@ impl HomeLog for SegmentHomeLog {
         let observed = log.head().await.map_err(rtdb_log::log_error)?;
         let roots = match log.read_row_deadline_head(&observed).await.map_err(rtdb_log::log_error)? {
             RowDeadlineHead::Open(roots) => roots,
-            RowDeadlineHead::Moving(_) | RowDeadlineHead::Frozen { .. } | RowDeadlineHead::Gone => return Err(rtdb_log::log_error(Refusal::Busy)),
+            RowDeadlineHead::Frozen { .. } | RowDeadlineHead::Gone => return Err(rtdb_log::log_error(Refusal::Busy)),
         };
-        let pool = rtdb_store::register::Pool::new(log.db.pool.as_str());
+        let pool = rtdb_store::register::Pool::new(log.db.pool.name.as_str());
         let index = RowDeadlineIndex::new(&sink.objects, &sink.memory, &pool, rtdb_store::register::Db(database));
         let enrollments = index.reaction_enrollments(roots).await?;
         let Some(address) = rtdb_writer::writer::row_deadlines::cursor_address(&enrollments, interest, place) else { return Ok(None) };
@@ -782,7 +782,7 @@ impl HomeLog for SegmentHomeLog {
         let Some(sink) = &self.deadlines else { return Ok(()) };
         let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
         let segment = seat.segment().id;
-        let pool = rtdb_store::register::Pool::new(seat.log.db.pool.as_str());
+        let pool = rtdb_store::register::Pool::new(seat.log.db.pool.name.as_str());
         let index = RowDeadlineIndex::new(&sink.objects, &sink.memory, &pool, rtdb_store::register::Db(self.db_log.database));
         let marker = restore.marker.0;
         let cut = restore.cut();
@@ -859,7 +859,7 @@ impl HomeLog for SegmentHomeLog {
     async fn restore_reactions(&self, cut: Version, cap: Timestamp, marker: Version, shard: ShardId) -> Result<()> {
         let Some(sink) = &self.deadlines else { return Ok(()) };
         let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
-        let pool = rtdb_store::register::Pool::new(seat.log.db.pool.as_str());
+        let pool = rtdb_store::register::Pool::new(seat.log.db.pool.name.as_str());
         let index = RowDeadlineIndex::new(&sink.objects, &sink.memory, &pool, rtdb_store::register::Db(self.db_log.database));
         rtdb_writer::writer::row_deadlines::settle(&seat.log).await?;
         self.forget_enrollments();
@@ -904,7 +904,7 @@ impl HomeLog for SegmentHomeLog {
             return Err(Anomaly::from_code(rtdb_writer::errors::ROW_DEADLINE_TIMER, "This log's database settles no row deadlines, so it cannot hold reaction enrollments"));
         };
         let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
-        let pool = rtdb_store::register::Pool::new(seat.log.db.pool.as_str());
+        let pool = rtdb_store::register::Pool::new(seat.log.db.pool.name.as_str());
         let index = RowDeadlineIndex::new(&sink.objects, &sink.memory, &pool, rtdb_store::register::Db(self.db_log.database));
         rtdb_writer::writer::row_deadlines::settle(&seat.log).await?;
         self.forget_enrollments();

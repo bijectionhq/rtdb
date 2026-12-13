@@ -9,9 +9,11 @@
       }
     },
     {
-      "paths": ["rust/crates/identity/src/subject.rs"],
+      "paths": [
+        "rust/crates/identity/src/subject.rs"
+      ],
       "require": {
-        "control, ingress and keepers are outside the data scope": "matches!\\(\\&self\\.pool, NodePool::Data\\(pool\\) if pool\\.as_str\\(\\) != logkeeper::KEEPERS_POOL\\)"
+        "control, ingress and keepers are outside the data scope": "matches!\\(\\&self\\.pool,\\ NodePool::Data\\(_\\)\\)"
       }
     },
     {

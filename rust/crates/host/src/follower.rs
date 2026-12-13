@@ -160,7 +160,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
         configuration, allocation_limit_bytes, Arc::clone(&memory), placed, session_state, effects.clone(), network.clone(),
     )).await?;
     let opened = async {
-        let own_log = logs.lifecycle_logs().pools.of(&pool)?;
+        let own_log = logs.lifecycle_logs().pools.of(&pool).await?;
         let parent_roots = logs.lifecycle_logs().parent_roots
             .unwrap_or_else(|| Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached()));
         let opener = follower_opener(

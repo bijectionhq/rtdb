@@ -541,7 +541,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
     }
     let pool = rtdb_cell::peer::own_pool(&identity.scope())?;
     let lifecycle_logs = logs.lifecycle_logs();
-    let own_log = lifecycle_logs.pools.of(&pool)?;
+    let own_log = lifecycle_logs.pools.of(&pool).await?;
     let runtime = database_runtime::install();
     let extension = runtime.connect_node(PoolRuntime {
         network: &network, identity: &identity, registers: &registers, log: &own_log, pool: &pool, effects: &effects,
@@ -784,7 +784,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         attachments: Arc::new(attachments), addr: addr.clone(), standing: settings.standing,
         options: agent_options,
         read_placement: Some(Arc::new(move || demand.placement(read_clock.now()))),
-    })?;
+    }).await?;
     let _ = adapter.agent.set(Arc::downgrade(&agent));
     if let Some(extension) = &extension {
         extension.attach_agent(&agent);

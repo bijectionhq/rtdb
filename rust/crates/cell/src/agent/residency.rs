@@ -451,7 +451,7 @@ impl Residency {
     /// `Accept` at the serving scope of the head this node writes: the database and the writer epoch the head names.
     async fn writing_verdict(&self, db: Db) -> Result<Verdict> {
         let Some(observed) = self.seats.observe(db).await? else { return Ok(Verdict::Redirect { to: None }) };
-        Ok(match decide::place(&observed.head, self.seats.me()) {
+        Ok(match decide::place(&observed.head, self.seats.me(), self.seats.pool()) {
             Place::Here => Verdict::Accept { scope: crate::records::ServingScope {
                 r#ref: crate::records::ScopeRef { database_id: db, writer_epoch: observed.writer_epoch },
                 pool: self.seats.pool().clone(),

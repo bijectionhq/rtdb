@@ -35,8 +35,12 @@ async fn segment_key_listing_authenticates_the_wrapping_pool_across_moves() {
     let home = Arc::new(KeyHome::open("domain", primary.clone(), secondary.clone()).await.unwrap());
     let kms = Arc::new(MemoryKms::new(Key32::new([1; 32])));
     let keys = keyhome::SegmentKeys::new(home.clone(), kms.clone());
-    let source = DbRef { cell: CellId::new("cell").unwrap(), pool: PoolId::new("source").unwrap(), db: DbId(1) };
-    let target = DbRef { pool: PoolId::new("target").unwrap(), ..source.clone() };
+    let source = DbRef { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("source"), db: DbId(1) };
+    let target = DbRef { pool: logkeeper_testkit::test_pool("target"), ..source.clone() };
+    let foreign = DbRef {
+        pool: logkeeper_testkit::pool_in(logkeeper_contract::DomainId::new("other-domain").unwrap(), "source"),
+        ..source.clone()
+    };
     let first = SegmentId(1);
     let next = SegmentId(2);
     let source_key = Key32::new([2; 32]);
@@ -48,6 +52,7 @@ async fn segment_key_listing_authenticates_the_wrapping_pool_across_moves() {
         vec![(first, source.pool.clone(), HeadVersion(1)), (next, target.pool.clone(), HeadVersion(3))]);
     assert_eq!(keys.get(&source, first).await.unwrap().key.as_bytes(), source_key.as_bytes());
     assert!(matches!(keys.get(&target, first).await, Err(SegmentKeyError::Corrupt(_))));
+    assert!(matches!(keys.get(&foreign, first).await, Err(SegmentKeyError::Invalid(_))));
 
     let path = format!("keys/domain/db/{:032x}/seg/{:032x}", source.db.0, first.0);
     let (wrapped, _) = primary.get(&path).await.unwrap().unwrap();
@@ -60,7 +65,7 @@ async fn segment_key_listing_authenticates_the_wrapping_pool_across_moves() {
         bucket.put_if(&path, Bytes::copy_from_slice(&legacy), Condition::Matches(tag)).await.unwrap();
     }
     let reopened = keyhome::SegmentKeys::new(home, kms);
-    assert!(matches!(reopened.segment_key(source.pool.as_str(), source.db.0, first.0).await,
+    assert!(matches!(reopened.segment_key(source.pool.name.as_str(), source.db.0, first.0).await,
         Err(keyhome::Error::Unsupported(_))));
 }
 
@@ -125,9 +130,9 @@ async fn a_node_reads_the_keepers_of_its_cells_zones_from_their_leaves_by_gets_a
     let objects = Arc::new(objects);
     let directory = directory_over(objects.clone(), ["euw1-az1", "euw1-az2", "euw1-az3"].map(str::to_owned));
     let keepers = logkeeper_testkit::MemoryKeepers::new(3, 3, LIMITS.quiet_ms());
-    let (cell, own) = (CellId::new("cell").unwrap(), PoolId::new("pool").unwrap());
+    let (cell, own) = (CellId::new("cell").unwrap(), logkeeper_testkit::test_pool("pool"));
     let tier = rtdb_log::keeper::LogTier::new(
-        keepers.port([1; 32], LogNode(1), cell.clone(), own.clone()), Arc::new(logkeeper::MemoryRegisters::new()), rtdb_log::keeper::Placement::Hints(Arc::clone(&directory)), cell, logkeeper_testkit::test_domain(), own,
+        keepers.port([1; 32], LogNode(1), cell.clone(), own.clone()), Arc::new(logkeeper::MemoryRegisters::new()), rtdb_log::keeper::Placement::Hints(Arc::clone(&directory)), cell, own,
         LIMITS.quiet_ms(), logkeeper::LogConfig::new(Duration::from_millis(LIMITS.quiet_ms())), keepers.identities(),
         Arc::new(logkeeper_testkit::MemorySegmentKeys::new()), Arc::new(logkeeper_contract::NoRoots),
     ).unwrap();
@@ -172,7 +177,7 @@ async fn logs_for_pool_with_port(
     let identity = certified(&authority, pool).await;
     let me = identity.key().digest();
     let cell = CellId::new("cell").unwrap();
-    let port = port(me, LogNode(identity.node().as_uuid().as_u128()), cell, PoolId::new(pool).unwrap());
+    let port = port(me, LogNode(identity.node().as_uuid().as_u128()), cell, logkeeper_testkit::test_pool(pool));
     let hints = Arc::new(logkeeper::MemoryRegisters::new());
     let now = u64::try_from(rtdb_effects::system::wall().now().as_millis().max(0)).unwrap();
     let members = keepers.members();
@@ -192,7 +197,7 @@ async fn logs_for_pool_with_port(
 #[tokio::test]
 async fn a_node_writes_its_heads_on_the_in_process_keepers_under_its_certificates_key() {
     let (logs, writer_key) = keeper_logs().await;
-    let log = logs.of(&Pool::new("pool")).unwrap();
+    let log = logs.of(&Pool::new("pool")).await.unwrap();
     assert_eq!(log.limits, LIMITS);
     let log = log.database(uuid::Uuid::from_u128(7));
     let born = log.heads.birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, Bytes::from_static(b"empty"))).await.unwrap();
@@ -208,12 +213,13 @@ async fn one_node_reads_foreign_segments_in_domain_and_refuses_foreign_birth() {
     let keys = Arc::new(logkeeper_testkit::MemorySegmentKeys::new());
     let (writer, _) = logs_for_pool_with_keys(&keepers, &store, "pool", keys.clone()).await;
     let (reader, _) = logs_for_pool_with_keys(&keepers, &store, "other", keys).await;
-    let writer = writer.of(&Pool::new("pool")).unwrap().database(uuid::Uuid::from_u128(1));
+    let writer = writer.of(&Pool::new("pool")).await.unwrap().database(uuid::Uuid::from_u128(1));
     let birth = writer.create(Bytes::from_static(b"empty")).await.unwrap();
     let (hot, capability) = wake_as(&writer, birth.version).await;
     capability.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"row"), [0; 32])]).unwrap().await.unwrap();
 
-    let reader = reader.of(&Pool::new("pool")).unwrap();
+    reader.records.bind_pool_domain(&Pool::new("pool"), &rtdb_store::register::Domain::new(logkeeper_testkit::TEST_DOMAIN)).await.unwrap();
+    let reader = reader.of(&Pool::new("pool")).await.unwrap();
     let foreign = reader.database(writer.database());
     let segment = hot.value.segment().unwrap();
     let page = foreign.segments.read(&segment, Lsn(1), 1).await.unwrap();
@@ -225,7 +231,7 @@ async fn one_node_reads_foreign_segments_in_domain_and_refuses_foreign_birth() {
 #[tokio::test]
 async fn the_pool_log_uses_the_shared_parent_root_cache_for_fork_adoption() {
     let (logs, _) = keeper_logs().await;
-    let pool_log = logs.of(&Pool::new("pool")).unwrap();
+    let pool_log = logs.of(&Pool::new("pool")).await.unwrap();
     let roots = logs.lifecycle_logs().parent_roots.unwrap();
     let parent = pool_log.database(uuid::Uuid::from_u128(7));
     let child = pool_log.database(uuid::Uuid::from_u128(8));
@@ -264,17 +270,20 @@ async fn pool_adoption_keeps_the_feed_key_and_advances_the_source_version() {
     let (logs, _) = logs_for_pool(&keepers, &store, "pool").await;
     let (destination, _) = logs_for_pool(&keepers, &store, "other").await;
     let database = uuid::Uuid::from_u128(7);
-    let from = logs.of(&Pool::new("pool")).unwrap().database(database);
-    let to = destination.of(&Pool::new("other")).unwrap().database(database);
+    let from = logs.of(&Pool::new("pool")).await.unwrap().database(database);
+    let to = destination.of(&Pool::new("other")).await.unwrap().database(database);
     let feed_key = FeedKey::new(b"orders-by-region".to_vec()).unwrap();
     let birth = Birth { feed_key: feed_key.clone(), ..Birth::empty(from.db.db, Bytes::from_static(b"empty")) };
     let born = from.heads.birth(&from.db, birth).await.unwrap();
-    from.seal(born.version, rtdb_cell::decide::moved_out((to.db.pool.clone(), to.db.db))).await.unwrap();
-
-    let source = from.observe_head().await.unwrap();
-    let image = rtdb_cell::decide::moved_in(source.head.value.clone(), rtdb_store::register::Db(database), &Pool::new("pool"), &Pool::new("other")).unwrap();
-    let adopted = to.adopt_moved(image, &source, None, None, None).await.unwrap();
-    assert_eq!(adopted.version.0, source.head.version.0 + 1);
+    let adopted = to.seal(born.version, Next::Move { to: to.db.pool.clone() }).await.unwrap().into_head();
+    assert_eq!(adopted.version.0, born.version.0 + 1);
+    assert_eq!(logkeeper::head_key(&from.db), logkeeper::head_key(&to.db));
+    assert_eq!(logkeeper::head_prefix(&to.db.pool.domain), "head/domain/");
+    assert_eq!(from.head().await.unwrap(), adopted);
+    assert!(matches!(from.create(Bytes::new()).await, Err(logkeeper_contract::WriteError::Definite(Refusal::Exists))));
+    let mut foreign_db = to.db.clone();
+    foreign_db.pool.domain = logkeeper_contract::DomainId::new("other-domain").unwrap();
+    assert_eq!(to.head_reads.head(&foreign_db).await, Err(Refusal::NotInScope));
 
     let raw = logkeeper::Objects::get(
         logs.head_objects.as_ref(), &logkeeper::head_key(&to.db),
@@ -290,7 +299,7 @@ async fn a_node_whose_keeper_transport_names_another_key_is_refused_at_startup()
     let identity = certified(&authority, "pool").await;
     let keepers = MemoryKeepers::new(6, 3, LIMITS.quiet_ms());
     let cell = CellId::new("cell").unwrap();
-    let port: Arc<dyn KeeperPort> = keepers.port([7; 32], LogNode(identity.node().as_uuid().as_u128()), cell, PoolId::new("pool").unwrap());
+    let port: Arc<dyn KeeperPort> = keepers.port([7; 32], LogNode(identity.node().as_uuid().as_u128()), cell, logkeeper_testkit::test_pool("pool"));
     let directory = directory_over(Arc::new(logkeeper::MemoryRegisters::new()), ["euw1-az1", "euw1-az2", "euw1-az3"].map(str::to_owned));
     let boundary = rtdb_log::keeper::KeeperBoundary::new(port, rtdb_log::keeper::Placement::Hints(directory));
     let refused = super::LogkeeperLogs::over(&identity, &rtdb_keys::StorageDomain::new(logkeeper_testkit::TEST_DOMAIN).unwrap(), boundary, Arc::new(logkeeper::MemoryRegisters::new()), rtdb_cell::records::ControlRecords::on(RegisterStore::in_memory()), LIMITS, rtdb_log::keeper::Scale::default(), keepers.identities(),
@@ -305,7 +314,7 @@ async fn pool_feed_refuses_a_roll_with_a_different_predecessor_roster() {
 
     let world = logkeeper_testkit::MemoryLog::world(Duration::from_millis(100));
     let verifier = world.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).identities();
-    let scope = logkeeper_contract::Scope { cell: CellId::new("c").unwrap(), pool: PoolId::new("pool").unwrap() };
+    let scope = logkeeper_contract::Scope { cell: CellId::new("c").unwrap(), pool: logkeeper_testkit::test_pool("pool") };
     let handle = Arc::new(logkeeper_testkit::MemoryLog::handle(
         &world, [1; 32], LogNode(1), scope.cell.clone(), scope.pool.clone(), Arc::new(logkeeper_contract::NoRoots),
     ));

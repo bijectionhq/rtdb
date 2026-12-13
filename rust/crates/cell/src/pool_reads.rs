@@ -117,6 +117,7 @@ pub(crate) async fn open_adapter_reader(
     let db = Db(db_id.uuid());
     let read = log.database(db.0);
     let head = read.head().await.map_err(log_error)?;
+    if head.pool != read.db.pool { return Err(log_error(logkeeper_contract::Refusal::NotInScope)); }
     rtdb_log::checked_head(&read, &head.value)?;
     let control = rtdb_log::DatabaseLog::control_annex(&head).map_err(log_error)?;
     Standing::decode(&control)?.require_unquarantined(db)?;
@@ -149,8 +150,7 @@ impl HomeRoute {
             return Err(Anomaly::from_code(rtdb_log::errors::LOG_SCOPE, "Home lies outside the shard seat's class or storage domain"));
         }
         let mut log = self.log.clone();
-        log.scope.pool = logkeeper_contract::PoolId::new(pool.as_str()).ok_or_else(||
-            Anomaly::from_code(crate::errors::POOL, "The home route has an invalid pool name"))?;
+        log.scope.pool = self.records.log_pool(&pool).await?;
         Ok((pool, log))
     }
 

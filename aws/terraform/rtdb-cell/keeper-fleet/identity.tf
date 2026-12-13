@@ -104,7 +104,7 @@ resource "aws_iam_role_policy" "keeper_registers" {
         Effect = "Allow"
         Action = ["s3:GetObject", "s3:PutObject"]
         Resource = [for pool in var.advance_directory.pools :
-          "${local.registers_arn}/dir/${var.cell}/${pool}/*"
+          "${local.registers_arn}/dir/${var.cell}/${pool.domain}/${pool.name}/*"
         ]
     }])
   })

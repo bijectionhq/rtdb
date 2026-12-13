@@ -51,7 +51,12 @@ async fn node_providers(deployment: &Deployment, node: &NodeProcess, effects: Ef
     let scale = node.scale()?;
     let (identity, certification) = identity(deployment, &effects).await?;
     let (registers, heads, hints) = registers::with_log_objects(deployment, &effects).await?;
-    let key_home = key_home(deployment, &effects).await?;
+    let records = rtdb_cell::records::ControlRecords::new(registers.clone());
+    let pool = records.log_pool(&rtdb_store::register::Pool::new(identity.scope().pool.as_str())).await?;
+    if pool.domain.as_str() != deployment.domain() {
+        return Err(Anomaly::from_code(rtdb_log::errors::LOG_SCOPE, "The deployment storage domain differs from the pool registry"));
+    }
+    let key_home = key_home::open_domain(deployment, rtdb_keys::StorageDomain::new(pool.domain.as_str())?, &effects).await?;
     let segment_keys = key_home.segment_keys().await?;
     let zones = keeper_zones(deployment.keepers().zones.iter().cloned())?;
     let (log, transport) = keepers::open(&identity, key_home.domain(), hints, scale, zones)?;
@@ -102,7 +107,12 @@ pub async fn follower_providers(deployment: &Deployment, follower: &FollowerProc
     let scale = follower.scale()?;
     let (identity, certification) = identity(deployment, &effects).await?;
     let (registers, heads, hints) = registers::with_log_objects(deployment, &effects).await?;
-    let key_home = key_home(deployment, &effects).await?;
+    let records = rtdb_cell::records::ControlRecords::new(registers.clone());
+    let pool = records.log_pool(&rtdb_store::register::Pool::new(identity.scope().pool.as_str())).await?;
+    if pool.domain.as_str() != deployment.domain() {
+        return Err(Anomaly::from_code(rtdb_log::errors::LOG_SCOPE, "The deployment storage domain differs from the pool registry"));
+    }
+    let key_home = key_home::open_domain(deployment, rtdb_keys::StorageDomain::new(pool.domain.as_str())?, &effects).await?;
     let segment_keys = key_home.segment_keys().await?;
     let zones = keeper_zones(deployment.keepers().zones.iter().cloned())?;
     let (log, transport) = keepers::open(&identity, key_home.domain(), hints, scale, zones)?;

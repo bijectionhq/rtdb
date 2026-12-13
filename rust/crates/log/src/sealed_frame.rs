@@ -386,7 +386,7 @@ impl SealedRestore {
 pub(crate) mod tests {
     use logkeeper_contract::{
         BatchSeal, CellId, DbId, DbRef, FeedKey, KeeperId, LOG_FORMAT, Lsn, Member, NodeId,
-        PoolId, Predecessor, SegmentGenesis, Signer, Zone, chain_base, plain_root,
+        Predecessor, SegmentGenesis, Signer, Zone, chain_base, plain_root,
     };
 
     use rtdb_history::frame_header::{
@@ -406,11 +406,10 @@ pub(crate) mod tests {
             })
             .collect();
         SegmentGenesis {
-            domain: logkeeper_contract::DomainId::new("domain").unwrap(),
             format: LOG_FORMAT,
             db: DbRef {
                 cell: CellId::new("cell").unwrap(),
-                pool: PoolId::new("pool").unwrap(),
+                pool: logkeeper_testkit::test_pool("pool"),
                 db: DbId(7),
             },
             feed_key: FeedKey::new(b"db-7".to_vec()).unwrap(),

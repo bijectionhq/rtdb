@@ -450,7 +450,7 @@ run "member_head_swaps_bind_both_the_caller_and_target_to_the_same_domain" {
   }
   assert {
     condition = (
-      local.keeper_advance_directory.pools == toset(keys(var.node_pools))
+      local.keeper_advance_directory.pools == toset([for pool, domain in var.node_pools : { domain = domain, name = pool }])
     )
     error_message = "The keeper advance directory uses the registered data pools."
   }
@@ -466,10 +466,10 @@ run "member_head_swaps_bind_both_the_caller_and_target_to_the_same_domain" {
     error_message = "Node disposal can only retire key-home objects by conditional tombstone and cannot delete their paths."
   }
   assert {
-    condition = length(local.member_head_swaps) == 2 && alltrue([
+    condition = length(local.member_heads.node) == 6 && length(local.member_heads.follower) == 2 && alltrue([
       for statement in local.member_register_policy :
       toset(statement.Resource) == toset([
-        for pool in statement.Condition.StringEquals["aws:PrincipalTag/rtdb_pool"] : "${local.registers_arn}/head/${pool}/*"
+        for pool in statement.Condition.StringEquals["aws:PrincipalTag/rtdb_pool"] : "${local.registers_arn}/head/${var.node_pools[pool]}/*"
       ]) &&
       length(distinct([for pool in statement.Condition.StringEquals["aws:PrincipalTag/rtdb_pool"] : var.node_pools[pool]])) == 1 &&
       statement.Condition.Null["s3:if-match"] == "false" &&

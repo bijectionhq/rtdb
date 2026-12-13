@@ -1,6 +1,6 @@
 //! Terminal successor and split child verification on [`Seats`] before sealing `End{Terminal}` or `End{Split}`.
 
-use logkeeper_contract::{EndCause, Head, Lsn, Refusal};
+use logkeeper_contract::{Head, Lsn, Refusal};
 use rtdb_log::log_error;
 use rtdb_log::scoped_head::{HeadObservation, RecordedCut};
 use rtdb_value::coord::Version;
@@ -95,11 +95,11 @@ impl Seats {
                 .birth.fork_reservation_pool.clone()
                 .or_else(|| named.birth.provisioned.as_ref().map(|reservation| reservation.pool.clone()))
                 .unwrap_or_else(|| self.pool.clone());
-            let child_log = pools.of(&child_pool)?.database(child.0);
+            let child_log = pools.of(&child_pool).await?.database(child.0);
             let head = match child_log.head().await {
                 Ok(head) => {
                     rtdb_log::checked_head(&child_log, &head.value)?;
-                    if matches!(&head.value, Head::End { cause, .. } if !matches!(cause, EndCause::Moved { .. })) {
+                    if matches!(&head.value, Head::End { .. }) {
                         return Err(not_reserved());
                     }
                     head
@@ -143,6 +143,7 @@ mod tests {
     #[test]
     fn terminal_time_comes_from_the_observation_at_the_exact_recorded_lsn() {
         let head = Versioned {
+            pool: logkeeper_testkit::test_pool("pool"),
             version: HeadVersion(8), annex: Default::default(),
             value: Head::Cold(ColdImage {
                 cut: Cut { through: Lsn(7), chain: EMPTY_CHAIN, last_masking: Lsn(0) },

@@ -108,8 +108,8 @@ impl SealHistory {
     ) -> Result<RestoreChainPage, HistoryError> {
         let observed = log.observe_head().await.map_err(log_error)?;
         log.check_head(&observed.head.value).map_err(log_error)?;
-        match &observed.head.value {
-            logkeeper_contract::Head::End { cause: logkeeper_contract::EndCause::Moved { .. }, end, .. } => {
+        if observed.head.pool != log.db.pool {
+            let end = observed.head.value.recorded();
                 let (cell, pool) = here;
                 let db = rtdb_store::register::Db(rtdb_log::log_address::database(&log.db));
                 return Err(match registers.control_records().departure(cell, pool, db).await.map_err(HistoryError::Read)? {
@@ -118,7 +118,8 @@ impl SealHistory {
                     }
                     crate::records::Departure::Gone => HistoryError::Retired(end.0),
                 });
-            }
+        }
+        match &observed.head.value {
             logkeeper_contract::Head::End { end, .. } => return Err(HistoryError::Retired(end.0)),
             _ => {}
         }
@@ -237,7 +238,7 @@ impl SealHistory {
         archive: &Archive<'_>, log: &DatabaseLog, segment: SegmentId, chain: Digest32, position: Lsn,
     ) -> Result<SegmentGenesis, HistoryError> {
         let first = Lsn(position.0.checked_add(1).ok_or(HistoryError::Discontinuous)?);
-        let matches = |genesis: &SegmentGenesis| genesis.db == log.db && genesis.well_formed()
+        let matches = |genesis: &SegmentGenesis| genesis.db.same_database(&log.db) && genesis.well_formed()
             && genesis.base == first && genesis.id() == segment && chain_base(genesis.id()) == chain;
         let archived = || async {
             Ok::<_, Anomaly>(archive.seals_after(position, first, 1).await?.pop().map(|entry| entry.witness.genesis))
@@ -255,7 +256,7 @@ impl SealHistory {
 
     async fn check_anchor(archive: &Archive<'_>, log: &DatabaseLog, after: &WriterSeal) -> Result<(), HistoryError> {
         let at = batch(after)?.last;
-        if after.genesis.db != log.db || !after.genesis.well_formed() {
+        if !after.genesis.db.same_database(&log.db) || !after.genesis.well_formed() {
             return Err(HistoryError::Discontinuous);
         }
         let held = match archive.cut(at).await? {
@@ -331,7 +332,7 @@ fn batch(witness: &WriterSeal) -> Result<&BatchSeal, HistoryError> {
 }
 
 fn links(log: &DatabaseLog, prior: &WriterSeal, next: &WriterSeal) -> Result<bool, HistoryError> {
-    if next.genesis.db != log.db || !next.genesis.well_formed() || prior.genesis.feed_key != next.genesis.feed_key {
+    if !next.genesis.db.same_database(&log.db) || !next.genesis.well_formed() || prior.genesis.feed_key != next.genesis.feed_key {
         return Ok(false);
     }
     let before = batch(prior)?;

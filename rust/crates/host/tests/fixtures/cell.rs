@@ -67,7 +67,7 @@ const POOL: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.multi/p
 const TEST: rtdb_value::error::Code = rtdb_value::error::Code::new("test", rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid));
 
 fn pool_id(pool: &Pool) -> Result<PoolId> {
-    PoolId::new(pool.as_str())
+    logkeeper_contract::PoolName::new(pool.as_str()).map(|name| PoolId::new(logkeeper_testkit::test_domain(), name))
         .ok_or_else(|| Anomaly::from_code(POOL, format!("{pool} is not a pool name")))
 }
 
@@ -592,8 +592,9 @@ struct Pools {
     logs: HashMap<Pool, PoolLog>,
 }
 
+#[async_trait::async_trait]
 impl PoolLogs for Pools {
-    fn of(&self, pool: &Pool) -> Result<PoolLog> {
+    async fn of(&self, pool: &Pool) -> Result<PoolLog> {
         self.logs
             .get(pool)
             .cloned()

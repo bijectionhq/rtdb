@@ -1,10 +1,9 @@
 //! The head-register half of the node's [`HeadAuthority`](super::acts::HeadAuthority) over
 //! [`PoolLog`] (Pass C §3.1, §3.2, Amendment 8).
 //!
-//! [`PoolHeads`] owns every act on `head/<pool>/<hh>/<db>` that needs no seated writer: reading the
+//! [`PoolHeads`] owns every act on `head/<domain>/<hh>/<db>` that needs no seated writer: reading the
 //! committed [`Standing`], the versioned CAS of `Standing` in the head annex's control section, the
-//! `End` seal of a parked (`Cold`) head, reading the `Live` standing a pool move carried in its
-//! `End`, the retirement of an unborn fork child, and the declared-loss quiet window. The writer-bound half (seat, park of a `Hot` head,
+//! `End` seal of a parked (`Cold`) head, reading the `Live` standing carried by a rehome, the retirement of an unborn fork child, and the declared-loss quiet window. The writer-bound half (seat, park of a `Hot` head,
 //! restore, declared loss, births and derivation over a seated writer) composes with it in the node's
 //! `HeadAuthority`.
 //!
@@ -19,11 +18,11 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use logkeeper_contract::{
-    DbId, DbRef, EndCause, Ending, FeedKey, Head, HeadVersion, Lsn, Next, PoolId, Refusal, RetireUnborn,
+    DbId, DbRef, EndCause, Ending, FeedKey, Head, HeadVersion, Lsn, Next, Refusal, RetireUnborn,
     RetireUnbornOutcome, Sealed, Versioned, WriteError,
 };
 use rtdb_log::terminal_memo::TerminalMemo;
-use rtdb_log::{DatabaseLog, PoolLog, log_address, log_error};
+use rtdb_log::{DatabaseLog, PoolLog, log_error};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{Anomaly, HEAD_MOVED, Result};
 
@@ -64,7 +63,6 @@ pub fn standing_of(head: &Versioned<Head>, sealed_evidence: Option<[u8; 32]>) ->
     };
     let end_position = end.0;
     let decision = match cause {
-        EndCause::Moved { to: (pool, _), .. } => TerminalDecision::Moved { to_pool: pool.as_str().to_owned(), end_position },
         EndCause::Lost { successor: Some((_, successor)) } => {
             TerminalDecision::Lost { successor: uuid::Uuid::from_u128(successor.0), end_position }
         }
@@ -106,10 +104,7 @@ pub fn ending_for(db: Db, decision: &TerminalDecision, through: Lsn) -> Result<N
             expected_end: through,
             memo: TerminalMemo { successor: *successor, capture_digest: *capture_digest }.encode().into_bytes(),
         },
-        TerminalDecision::Moved { to_pool, .. } => Ending::Moved {
-            to: log_address::successor_ref(crate::pool_id(&Pool::new(to_pool.as_str()))?, db.0),
-            checkpoint: None,
-        },
+        TerminalDecision::Moved { .. } => return Err(log_error(Refusal::InvalidBasis)),
         TerminalDecision::Lost { .. } => {
             return Err(Anomaly::from_code(crate::errors::LOSS_EVIDENCE_REQUIRED, format!("{db}: a declared loss seals only a Hot head, over operator evidence of a lost quorum")));
         }
@@ -175,7 +170,14 @@ impl PoolHeads {
             Err(error) => return Err(log_error(error)),
         };
         rtdb_log::checked_head(&log, &observed.head.value)?;
-        let standing = standing_of(&observed.head, self.sealed_evidence(db, &observed.head.value).await?)?;
+        let standing = if observed.head.pool != log.db.pool {
+            Standing::Ended(TerminalDecision::Moved {
+                to_pool: observed.head.pool.name.as_str().to_owned(),
+                end_position: observed.head.value.recorded().0,
+            })
+        } else {
+            standing_of(&observed.head, self.sealed_evidence(db, &observed.head.value).await?)?
+        };
         Ok(Some(Committed { head: observed.head, writer_epoch: observed.writer_epoch, standing }))
     }
 
@@ -277,9 +279,8 @@ impl PoolHeads {
                 .and_then(|record| record.provisioned)
                 .map(|reservation| reservation.pool)
                 .unwrap_or_else(|| self.pool.clone());
-            let pool = PoolId::new(pool_name.as_str()).ok_or_else(|| {
-                Anomaly::from_code(crate::errors::SEAL_TERMINAL_SPLIT, format!("Invalid split child pool {pool_name}"))
-            })?;
+            let pool = self.records.log_pool(&pool_name).await?;
+            if pool.domain != log.db.pool.domain { return Err(log_error(Refusal::InvalidBasis)); }
             let successor = DbRef { cell: log.db.cell.clone(), pool, db: DbId(child.as_u128()) };
             successors.push((successor, *filter_digest));
         }
@@ -317,25 +318,26 @@ impl PoolHeads {
             format!("{db}: the log could not settle a seal's outcome; retry")))
     }
 
-    /// The `Live` standing `from_pool`'s head carried when a pool move ended `db` there in favour of
-    /// this pool: the annex the `End` seal carried forward.
+    /// Reads the single slot for an admitted move, including a retry after the CAS installed this pool.
     pub async fn moved_standing(&self, db: Db, from_pool: &Pool) -> Result<(u64, u64, Standing)> {
-        let log = self.pools.of(from_pool)?.database(db.0);
-        let head = log.head().await.map_err(log_error)?;
+        let from = self.pools.of(from_pool).await?.scope.pool;
+        let log = self.log(db);
+        let observed = log.observe_head().await.map_err(log_error)?;
+        let head = observed.head;
+        if head.pool != from && head.pool != log.db.pool {
+            return Err(head_moved(db, format!("the head is in {}", head.pool.name)));
+        }
+        if head.pool == from && !matches!(head.value, Head::Cold(_)) {
+            return Err(not_parked(db));
+        }
         rtdb_log::checked_head(&log, &head.value)?;
-        let Head::End { cause: EndCause::Moved { to, .. }, .. } = &head.value else {
-            return Err(Anomaly::from_code(crate::errors::MOVE, format!("{db} has not been moved out of {from_pool}")));
+        let source_version = if head.pool == from {
+            head.version.0
+        } else {
+            // A retry after the move uses the version of that CAS for the carried suspension cut.
+            observed.last_seal.0.checked_sub(1).ok_or_else(|| log_error(Refusal::Corrupted))?
         };
-        let (pool, successor) = log_address::successor(to);
-        if crate::pool_of(&pool) != self.pool || successor != db.0 {
-            return Err(Anomaly::from_code(crate::errors::MOVE, format!("{db} moved to {pool}, not to {}", self.pool)));
-        }
-        let control = DatabaseLog::control_annex(&head).map_err(log_error)?;
-        let carried = Standing::decode(&control)?;
-        if carried.is_ended() {
-            return Err(Anomaly::from_code(crate::errors::STANDING_STEP, "A moved head's annex carried an Ended standing"));
-        }
-        Ok((head.version.0, head.value.recorded().0, carried))
+        Ok((source_version, head.value.recorded().0, standing_of(&head, None)?))
     }
 
     /// Retires `child`, a reserved fork never born, by the keepers' create-only fence keyed by its
@@ -357,7 +359,7 @@ impl PoolHeads {
             }
             RetireUnbornOutcome::RetiredUnborn(_) => Err(fork_conflict()),
             RetireUnbornOutcome::Occupied(record) => {
-                if record.db != log.db || record.feed_key != retirement.feed_key {
+                if !record.db.same_database(&log.db) || record.feed_key != retirement.feed_key {
                     return Err(fork_conflict());
                 }
                 Ok(RetireOutcome::Occupied)
@@ -372,7 +374,7 @@ impl PoolHeads {
 #[cfg(test)]
 mod tests {
     use bytes::Bytes;
-    use logkeeper_contract::{ColdImage, PoolId, RootBasis};
+    use logkeeper_contract::{ColdImage, RootBasis};
 
     use super::*;
     use crate::standing::{SuspensionCut, SuspensionId};
@@ -389,7 +391,7 @@ mod tests {
     fn annexed(value: Head, standing: &Standing) -> Versioned<Head> {
         let mut annex = rtdb_log::head_annex::HeadAnnex::default();
         annex.control = standing.encode().unwrap();
-        Versioned { version: HeadVersion(7), value, annex: annex.encode() }
+        Versioned { version: HeadVersion(7), value, pool: logkeeper_testkit::test_pool("p1"), annex: annex.encode() }
     }
 
     fn cold(through: u64) -> Head {
@@ -424,13 +426,6 @@ mod tests {
         let dropped = annexed(ended(EndCause::Terminal { last: None, memo: Bytes::new() }), &live);
         assert_eq!(standing_of(&dropped, None).unwrap(), Standing::Ended(TerminalDecision::Dropped { end_position: 12 }));
 
-        let pool = PoolId::new("p2").unwrap();
-        let moved = annexed(ended(EndCause::Moved { to: log_address::successor_ref(pool, uuid::Uuid::from_u128(3)), last: None }), &live);
-        assert_eq!(
-            standing_of(&moved, None).unwrap(),
-            Standing::Ended(TerminalDecision::Moved { to_pool: "p2".into(), end_position: 12 })
-        );
-
         let memo = TerminalMemo { successor: uuid::Uuid::from_u128(8), capture_digest: [6; 32] }.encode().into_bytes();
         let sealed = annexed(ended(EndCause::Terminal { last: None, memo }), &live);
         assert_eq!(standing_of(&sealed, None).unwrap_err().code, crate::errors::TERMINAL_EVIDENCE_UNSETTLED);
@@ -461,12 +456,7 @@ mod tests {
             panic!("a terminal seal ends Terminal");
         };
         assert_eq!(TerminalMemo::decode(&memo), Some(TerminalMemo { successor: uuid::Uuid::from_u128(8), capture_digest: [6; 32] }));
-        let Next::End(Ending::Moved { to, checkpoint: None }) =
-            ending_for(db, &TerminalDecision::Moved { to_pool: "p2".into(), end_position: 9 }, Lsn(9)).unwrap()
-        else {
-            panic!("a pool move ends Moved from Cold with no checkpoint");
-        };
-        assert_eq!(log_address::successor(&to).1, db.0);
+        assert!(ending_for(db, &TerminalDecision::Moved { to_pool: "p2".into(), end_position: 9 }, Lsn(9)).is_err());
 
         assert_eq!(ending_for(db, &TerminalDecision::Dropped { end_position: 8 }, Lsn(9)).unwrap_err().code.name, HEAD_MOVED);
         assert_eq!(

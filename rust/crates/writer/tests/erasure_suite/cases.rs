@@ -101,7 +101,7 @@ macro_rules! writer_case_helpers {
         }
 
         pub(crate) fn lost_to_at(lost: Uuid, successor: Uuid, end: logkeeper_contract::Lsn) -> rtdb_log::lost_end::LostEnd {
-            let named = rtdb_log::log_address::successor_ref(logkeeper_contract::PoolId::new("pool").unwrap(), successor);
+            let named = rtdb_log::log_address::successor_ref(logkeeper_testkit::test_pool("pool"), successor);
             let head = logkeeper_contract::Head::End {
                 end, root: None, chain: [0; 32], basis: logkeeper_contract::RootBasis::Empty,
                 cause: logkeeper_contract::EndCause::Lost { successor: Some(named) }, last_masking: logkeeper_contract::Lsn(0),

@@ -700,7 +700,7 @@ async fn verify_loss_link(log: &DatabaseLog, lost: DatabaseId, child_basis: &Roo
     else {
         return Err(loss_undeclared(log.database()));
     };
-    if *pool != log.db.pool || *successor != log.db.db || !matches_loss_basis(lost, durable, child_basis) {
+    if pool.domain != log.db.pool.domain || *successor != log.db.db || !matches_loss_basis(lost, durable, child_basis) {
         return Err(loss_undeclared(log.database()));
     }
     Ok(())
@@ -748,14 +748,14 @@ fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
 mod tests {
     use std::sync::Arc;
 
-    use logkeeper_contract::{BoxFuture, CellId, DbId, Head, Heads, Maintenance, Next, NoRoots, NodeId, Pending, PoolId, ResealFailed, Sealed};
+    use logkeeper_contract::{BoxFuture, CellId, DbId, Head, Heads, Maintenance, Next, NoRoots, NodeId, Pending, ResealFailed, Sealed};
     use logkeeper_testkit::{MemoryLog, MemoryLogWorld};
 
     use super::*;
 
     async fn hot_writer() -> (Arc<std::sync::Mutex<MemoryLogWorld>>, MemoryLog, Box<dyn Writer>) {
         let world = MemoryLog::world(Duration::from_millis(100));
-        let (cell, pool) = (CellId::new("cell").unwrap(), PoolId::new("pool").unwrap());
+        let (cell, pool) = (CellId::new("cell").unwrap(), logkeeper_testkit::test_pool("pool"));
         let log = MemoryLog::handle(&world, [1; 32], NodeId(1), cell.clone(), pool.clone(), Arc::new(NoRoots));
         let db = logkeeper_contract::DbRef { cell, pool, db: DbId(7) };
         let born = log.birth(&db, logkeeper_contract::Birth::empty(db.db, bytes::Bytes::from_static(b"root"))).await.unwrap();
@@ -1006,7 +1006,7 @@ mod tests {
 
     async fn faulted_writer() -> (Arc<logkeeper_testkit::FaultLog<MemoryLog>>, Box<dyn Writer>) {
         let world = MemoryLog::world(Duration::from_millis(100));
-        let (cell, pool) = (CellId::new("cell").unwrap(), PoolId::new("pool").unwrap());
+        let (cell, pool) = (CellId::new("cell").unwrap(), logkeeper_testkit::test_pool("pool"));
         let log = MemoryLog::handle(&world, [1; 32], NodeId(1), cell.clone(), pool.clone(), Arc::new(NoRoots));
         let faults = Arc::new(logkeeper_testkit::FaultLog::new(log));
         let db = logkeeper_contract::DbRef { cell, pool, db: DbId(7) };
@@ -1312,7 +1312,7 @@ mod tests {
     async fn a_roll_that_loses_the_head_to_a_fencer_after_its_check_is_final_and_loses_nothing() {
         let (world, log, writer) = hot_writer().await;
         let old = writer.segment().clone();
-        let fencer = MemoryLog::handle(&world, [2; 32], NodeId(2), CellId::new("cell").unwrap(), PoolId::new("pool").unwrap(),
+        let fencer = MemoryLog::handle(&world, [2; 32], NodeId(2), CellId::new("cell").unwrap(), logkeeper_testkit::test_pool("pool"),
             Arc::new(NoRoots));
         world.lock().unwrap().silence([1; 32]);
         let writer = Seat::new(Box::new(FencerSealsFirst { inner: writer, fencer }), Vec::new(), std::time::Instant::now);
@@ -1369,7 +1369,7 @@ mod tests {
         }
 
         let world = MemoryLog::world(Duration::from_millis(100));
-        let scope = Scope { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap() };
+        let scope = Scope { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool") };
         let roots = Arc::new(CheckpointRoot::default());
         let handle = Arc::new(MemoryLog::handle(&world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), roots.clone()));
         let identities: Arc<dyn logkeeper_contract::IdentityVerifier> = world.lock().unwrap().identities();

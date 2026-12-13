@@ -13,7 +13,7 @@
         "rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs"
       ],
       "require": {
-        "RX1 the keeper witness and the pin come from the installed owner head": "feed_pin_witness\\(self\\.seat\\.pool\\.as_str\\(\\),\\ self\\.seat\\.database\\)[\\s\\S]*?self\\.head\\.named_feed_hold\\(name,\\ after,\\ witnessed\\)"
+        "RX1 the keeper witness and the pin come from the installed owner head": "feed_pin_witness\\(self\\.seat\\.pool\\.name\\.as_str\\(\\),\\ self\\.seat\\.database\\)[\\s\\S]*?self\\.head\\.named_feed_hold\\(name,\\ after,\\ witnessed\\)"
       }
     },
     {
@@ -45,7 +45,7 @@
         "rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs"
       ],
       "require": {
-        "RX1 serving requires a local installed owner and rechecks the route": "seat\\.pool\\.as_str\\(\\) != local_pool[\\s\\S]*?seat\\.installed_head\\.is_none\\(\\)[\\s\\S]*?current\\.seat != \\*read_seat[\\s\\S]*?self\\.require_current_route\\(\\)\\.await"
+        "RX1 serving requires a local installed owner and rechecks the route": "seat\\.pool\\.name\\.as_str\\(\\) != local_pool[\\s\\S]*?seat\\.installed_head\\.is_none\\(\\)[\\s\\S]*?current\\.seat != \\*read_seat[\\s\\S]*?self\\.require_current_route\\(\\)\\.await"
       }
     },
     {

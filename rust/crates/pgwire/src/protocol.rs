@@ -1877,7 +1877,7 @@ mod tests {
         let verifier = world.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).identities();
         let scope = logkeeper_contract::Scope {
             cell: logkeeper_contract::CellId::new("cell").expect("cell"),
-            pool: logkeeper_contract::PoolId::new("pool").expect("pool"),
+            pool: logkeeper_testkit::test_pool("pool"),
         };
         let limits = rtdb_log::CellLimits::from_quiet_ms(100, 64 << 20, 1 << 20);
         let database = uuid::Uuid::from_u128(0x5047_5749_5245);

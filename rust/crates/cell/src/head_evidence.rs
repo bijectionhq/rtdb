@@ -145,6 +145,7 @@ pub async fn observe(pool: &PoolLog, db: Db) -> Result<HeadObservation> {
 pub async fn require_scope(
     registers: &Registers, cell: &Cell, pool: &PoolLog, db: Db, observed: &HeadObservation, asked_epoch: u64,
 ) -> Result<()> {
+    if observed.head.pool != pool.scope.pool { return Err(log_error(logkeeper_contract::Refusal::NotInScope)); }
     let admission = registers.control_records().suspension_admission(cell, db).await?;
     admission.require_scope(&pool.database(db.0).db, observed.writer_epoch, asked_epoch)
 }
@@ -322,8 +323,19 @@ pub async fn read(
     logs: &dyn crate::PoolLogs, registers: &Registers, cell: &Cell, pool: &rtdb_store::register::Pool, db: Db,
     writer_epoch: Option<u64>, history: Option<&SealHistory>,
 ) -> Result<ConfirmedHead> {
-    let log = logs.of(pool)?;
+    let log = logs.of(pool).await?;
     let observed = observe(&log, db).await?;
+    if observed.head.pool != log.scope.pool {
+        let kind = match registers.control_records().departure(cell, pool, db).await? {
+            crate::records::Departure::Moved(route) => ConfirmedKind::Moved { pool: route.pool, route_generation: route.generation },
+            crate::records::Departure::Gone => ConfirmedKind::Retired,
+        };
+        return Ok(ConfirmedHead {
+            version: observed.head.version.0, writer_epoch: observed.writer_epoch,
+            position: observed.head.value.recorded().0, time_micros: None, frame_digest: None,
+            birth: None, last_restore: None, kind,
+        });
+    }
     if !matches!(observed.head.value, Head::End { .. }) && let Some(epoch) = writer_epoch {
         require_scope(registers, cell, &log, db, &observed, epoch).await?;
     }
@@ -350,14 +362,6 @@ pub async fn read(
             evidence: parked(registers, cell, &log, db, &observed).await?,
             restorable_floor: floor().await?,
         },
-        Head::End { cause: logkeeper_contract::EndCause::Moved { .. }, .. } => {
-            match registers.control_records().departure(cell, pool, db).await? {
-                crate::records::Departure::Moved(route) => {
-                    ConfirmedKind::Moved { pool: route.pool, route_generation: route.generation }
-                }
-                crate::records::Departure::Gone => ConfirmedKind::Retired,
-            }
-        }
         Head::End { .. } => ConfirmedKind::Retired,
     };
     Ok(ConfirmedHead {

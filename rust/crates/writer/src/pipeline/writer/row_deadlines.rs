@@ -596,7 +596,7 @@ impl WriterCore {
     ) -> Result<(KeySelector, Lane<WriterChangeCursor>)> {
         let (log, roots, at) = self.keyed_read_head().await?;
         let objects = self.options().row_deadline_store.as_ref().ok_or_else(timer_unavailable)?;
-        let pool = Pool::new(log.db.pool.as_str());
+        let pool = Pool::new(log.db.pool.name.as_str());
         let index = RowDeadlineIndex::new(objects, &self.options().memory, &pool, Db(log.database()));
         index.open_reaction_lane(roots, address, principal, at, guard).await
     }
@@ -606,7 +606,7 @@ impl WriterCore {
     ) -> Result<ReactionLaneLookup<WriterChangeCursor>> {
         let (log, roots, at) = self.keyed_read_head().await?;
         let objects = self.options().row_deadline_store.as_ref().ok_or_else(timer_unavailable)?;
-        let pool = Pool::new(log.db.pool.as_str());
+        let pool = Pool::new(log.db.pool.name.as_str());
         let index = RowDeadlineIndex::new(objects, &self.options().memory, &pool, Db(log.database()));
         index.reaction_lane_for_firing(roots, firing, principal, at).await
     }
@@ -616,7 +616,7 @@ impl WriterCore {
     ) -> Result<()> {
         let (log, roots, _) = self.keyed_read_head().await?;
         let objects = self.options().row_deadline_store.as_ref().ok_or_else(timer_unavailable)?;
-        let pool = Pool::new(log.db.pool.as_str());
+        let pool = Pool::new(log.db.pool.name.as_str());
         let index = RowDeadlineIndex::new(objects, &self.options().memory, &pool, Db(log.database()));
         if !index.covers_declared_key(roots, table, key, predecessor).await? {
             return Err(Anomaly::from_code(Kind::Incorrect(rtdb_value::error::IncorrectKind::UnindexedTx).code(),
@@ -653,7 +653,7 @@ impl Authority {
         let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.map_err(rtdb_log::log_error)? else {
             return Err(rtdb_log::no_writer());
         };
-        let pool = Pool::new(log.db.pool.as_str());
+        let pool = Pool::new(log.db.pool.name.as_str());
         let index = RowDeadlineIndex::new(&writer.objects, &writer.memory, &pool, writer.db);
         let registry = ReactionRegistry::from_enrollments(index.reaction_enrollments(roots).await?.into_iter().map(Into::into))?;
         self.owner_reactions = Some(OwnerReactions { head, registry, can_arm: writer.reporter.is_some() });
@@ -837,7 +837,7 @@ impl DeadlineWriter {
         if decisions.clone().next().is_none() { return Ok(None); }
         let log = &self.seat.log;
         let db = self.db;
-        let pool = Pool::new(log.db.pool.as_str());
+        let pool = Pool::new(log.db.pool.name.as_str());
         let index = RowDeadlineIndex::new(&self.objects, &self.memory, &pool, db);
         let mut observed = log.head().await.map_err(read_failure)?;
         for _ in 0..8 {

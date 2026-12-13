@@ -46,7 +46,7 @@ impl WriterCore {
         self.require_locally_clear()?;
         let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
         let log = &seat.log;
-        if pool.is_some_and(|pool| pool != log.db.pool.as_str()) {
+        if pool.is_some_and(|pool| pool != log.db.pool.name.as_str()) {
             return Err(Anomaly::from_code(crate::errors::WORKLOAD_GRANT,
                 "The workload grant names a different writer pool"));
         }

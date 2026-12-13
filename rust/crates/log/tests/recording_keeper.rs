@@ -7,7 +7,7 @@ use bytes::Bytes;
 use logkeeper::{KeeperPort, LogConfig, MemoryRegisters, PortError};
 use logkeeper_contract::{
     Birth, BoxFuture, CellId, Clock, DbRef, Heads, KeeperId, KeyDigest, Lsn, Next, NoRoots, NodeId,
-    Member, PoolId, Record, Scope, Sealed,
+    Member, Record, Scope, Sealed,
 };
 use logkeeper_proto::{SegReply, SegRequest};
 use logkeeper_testkit::MemorySegmentKeys;
@@ -68,21 +68,20 @@ fn witnessing_sends_no_append_and_appends_are_sealed_ciphertext() {
     let effects = det.effects();
     det.block_on(async move {
         let cell = CellId::new("cell").unwrap();
-        let pool = PoolId::new("pool").unwrap();
+        let pool = logkeeper_testkit::test_pool("pool");
         let scope = Scope {
             cell: cell.clone(),
             pool: pool.clone(),
         };
         let (keepers, ports) =
             in_process(cell.clone(), 3, 3, 1_000, &effects).unwrap();
-        let boundary = ports.boundary([1; 32], NodeId(1), logkeeper_testkit::test_domain(), pool.clone());
+        let boundary = ports.boundary([1; 32], NodeId(1), pool.clone());
         let recorder = Arc::new(RecordingKeeperPort::new(boundary.port));
         let tier = LogTier::new(
             Arc::clone(&recorder) as Arc<dyn KeeperPort>,
             Arc::new(MemoryRegisters::new()),
             boundary.placement,
             cell.clone(),
-            logkeeper_testkit::test_domain(),
             pool.clone(),
             1_000,
             LogConfig::new(Duration::from_millis(1_000)),

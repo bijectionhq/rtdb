@@ -39,7 +39,6 @@ fn tier_with(keepers: &MemoryKeepers, cell: &CellId, pool: &PoolId, caller_cell:
         Arc::new(MemoryRegisters::new()),
         placement,
         cell.clone(),
-        logkeeper_testkit::test_domain(),
         pool.clone(),
         1000,
         LogConfig::new(Q),
@@ -53,10 +52,10 @@ fn tier_with(keepers: &MemoryKeepers, cell: &CellId, pool: &PoolId, caller_cell:
 #[test]
 fn a_tier_whose_writer_silence_is_not_the_cells_q_refuses_to_open() {
     let keepers = MemoryKeepers::new(6, 3, 1000);
-    let (cell, pool) = (CellId::new("cell").unwrap(), PoolId::new("pool").unwrap());
+    let (cell, pool) = (CellId::new("cell").unwrap(), logkeeper_testkit::test_pool("pool"));
     let open = |quiet_ms: u64| LogTier::new(
         keepers.port([1; 32], NodeId(1), cell.clone(), pool.clone()), Arc::new(MemoryRegisters::new()), Placement::Static(keepers.members()),
-        cell.clone(), logkeeper_testkit::test_domain(), pool.clone(), quiet_ms, LogConfig::new(Q), keepers.identities(), Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
+        cell.clone(), pool.clone(), quiet_ms, LogConfig::new(Q), keepers.identities(), Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
     );
     assert!(open(1000).is_ok());
     assert_eq!(open(500).err(), Some(TierRefusal::Quiet { quiet: Q, quiet_ms: 500 }), "another writer silence");
@@ -71,7 +70,7 @@ fn a_scale_sets_the_writers_pipeline_depth_only_when_it_names_one_and_the_tier_r
     assert_eq!(deep.log_config(LogConfig::new(Q)).pipeline_depth, 64);
 
     let keepers = MemoryKeepers::new(6, 3, 1000);
-    let pool = PoolId::new("pool").unwrap();
+    let pool = logkeeper_testkit::test_pool("pool");
     let cell = CellId::new("cell").unwrap();
     let too_deep = Scale { pipeline_depth: std::num::NonZeroUsize::new(1025), ..Scale::default() };
     let refused = LogTier::new(
@@ -79,7 +78,6 @@ fn a_scale_sets_the_writers_pipeline_depth_only_when_it_names_one_and_the_tier_r
         Arc::new(MemoryRegisters::new()),
         Placement::Static(keepers.members()),
         cell,
-        logkeeper_testkit::test_domain(),
         pool,
         Q.as_millis() as u64,
         too_deep.log_config(LogConfig::new(Q)),
@@ -93,10 +91,10 @@ fn a_scale_sets_the_writers_pipeline_depth_only_when_it_names_one_and_the_tier_r
 #[test]
 fn a_tier_whose_keeper_call_timeout_would_outlast_a_held_read_refuses_to_open() {
     let keepers = MemoryKeepers::new(6, 3, 1000);
-    let (cell, pool) = (CellId::new("cell").unwrap(), PoolId::new("pool").unwrap());
+    let (cell, pool) = (CellId::new("cell").unwrap(), logkeeper_testkit::test_pool("pool"));
     let open = |call_timeout: Duration| LogTier::new(
         keepers.port([1; 32], NodeId(1), cell.clone(), pool.clone()), Arc::new(MemoryRegisters::new()), Placement::Static(keepers.members()),
-        cell.clone(), logkeeper_testkit::test_domain(), pool.clone(), 1000, LogConfig { call_timeout, ..LogConfig::new(Q) }, keepers.identities(), Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
+        cell.clone(), pool.clone(), 1000, LogConfig { call_timeout, ..LogConfig::new(Q) }, keepers.identities(), Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
     );
     assert_eq!(MAX_CALL_TIMEOUT, Duration::from_secs(10));
     assert!(open(MAX_CALL_TIMEOUT).is_ok(), "the bound itself is accepted");
@@ -108,7 +106,7 @@ fn a_tier_whose_keeper_call_timeout_would_outlast_a_held_read_refuses_to_open() 
 fn a_tier_on_keepers_reuses_the_nodes_logkeeper_client() {
     let keepers = MemoryKeepers::new(6, 3, 1000);
     let cell = CellId::new("cell").unwrap();
-    let pool = PoolId::new("pool").unwrap();
+    let pool = logkeeper_testkit::test_pool("pool");
     let tier = tier(&keepers, &cell, &pool, &cell);
     let log = tier.log().unwrap();
     assert!(Arc::ptr_eq(&log, &tier.log().unwrap()));
@@ -119,7 +117,7 @@ async fn fresh_positions_seed_a_grant_and_a_cutoff_refuses_before_install() {
     use logkeeper_contract::{Birth, Lsn, Record, WriteError};
 
     let cell = CellId::new("cell").unwrap();
-    let pool = PoolId::new("pool").unwrap();
+    let pool = logkeeper_testkit::test_pool("pool");
     let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell.clone()).unwrap();
     let log = tier(&keepers, &cell, &pool, &cell).log().unwrap();
     let db = DbRef { cell, pool, db: DbId(51) };
@@ -152,13 +150,13 @@ async fn head_publication_keeps_the_fenced_predecessors_exact_cut() {
     use rtdb_value::timestamp::Timestamp;
 
     let cell = CellId::new("cell").unwrap();
-    let pool = PoolId::new("pool").unwrap();
+    let pool = logkeeper_testkit::test_pool("pool");
     let keepers = MemoryKeepers::new(3, 3, 1000).in_cell(cell.clone()).unwrap();
     let registers = Arc::new(MemoryRegisters::new());
     let keys = Arc::new(MemorySegmentKeys::new());
     let open = |node: u8, pool: &PoolId| LogTier::new(
         keepers.port([node; 32], NodeId(node.into()), cell.clone(), pool.clone()), registers.clone(),
-        Placement::Static(keepers.members()), cell.clone(), logkeeper_testkit::test_domain(), pool.clone(),
+        Placement::Static(keepers.members()), cell.clone(), pool.clone(),
         1000, LogConfig::new(Q), keepers.identities(), keys.clone(), Arc::new(NoRoots),
     ).unwrap().with_root_time(|_| Ok(None));
     let tier = open(1, &pool);
@@ -188,27 +186,29 @@ async fn head_publication_keeps_the_fenced_predecessors_exact_cut() {
 
     let cut = append(writer.as_ref(), 2, 31).await;
     log.fence(&head.value.segment().unwrap()).await.unwrap();
-    let to = PoolId::new("destination").unwrap();
+    let to = logkeeper_testkit::test_pool("destination");
     let destination = open(2, &to);
-    let ended = destination.log().unwrap().seal(&db, head.version, Next::End(Ending::Moved { to: (to, db.db), checkpoint: None })).await.unwrap().into_head();
+    let target = DbRef { pool: to.clone(), ..db.clone() };
+    let _move = destination.scoped_heads().scope_move(target, head.version).unwrap();
+    let ended = destination.log().unwrap().seal(&db, head.version, Next::Move { to }).await.unwrap().into_head();
     assert_eq!(ended.value.recorded(), Lsn(2));
     assert_eq!(tier.scoped_heads().read(&db, None).await.unwrap().cut, cut);
 }
 
 #[tokio::test(start_paused = true)]
-async fn live_takeover_resumes_a_recorded_move_and_carries_its_admission_evidence() {
+async fn hot_move_carries_admission_evidence_and_fences_the_source_in_one_cas() {
     use crate::{CellLimits, PoolLog, head_annex::HeadAnnex, scoped_head::RecordedCut};
-    use logkeeper_contract::{Birth, EndCause, Ending, FeedKey, Head, Lsn, Record};
+    use logkeeper_contract::{Birth, Ending, FeedKey, Head, Lsn, Record};
 
     let cell = CellId::new("cell").unwrap();
     let keepers = MemoryKeepers::new(3, 3, 1000).in_cell(cell.clone()).unwrap();
-    let source_pool = PoolId::new("source").unwrap();
-    let target_pool = PoolId::new("target").unwrap();
+    let source_pool = logkeeper_testkit::test_pool("source");
+    let target_pool = logkeeper_testkit::test_pool("target");
     let registers = Arc::new(MemoryRegisters::new());
     let keys = Arc::new(MemorySegmentKeys::new());
     let open = |node: u8, pool: &PoolId| LogTier::new(
         keepers.port([node; 32], NodeId(node.into()), cell.clone(), pool.clone()), registers.clone(),
-        Placement::Static(keepers.members()), cell.clone(), logkeeper_testkit::test_domain(), pool.clone(),
+        Placement::Static(keepers.members()), cell.clone(), pool.clone(),
         1000, LogConfig::new(Q), keepers.identities(), keys.clone(), Arc::new(NoRoots),
     ).unwrap();
     let database = uuid::Uuid::from_u128(41);
@@ -232,23 +232,16 @@ async fn live_takeover_resumes_a_recorded_move_and_carries_its_admission_evidenc
     let old_segment = head.value.segment().unwrap();
     source.maintenance.fence(&old_segment).await.unwrap();
 
-    let interrupted = open(2, &target_pool);
-    let foreign = at(&interrupted, &source_pool);
-    let moved = Next::End(Ending::Moved { to: (target_pool.clone(), source.db.db), checkpoint: None });
-    let move_registers = interrupted.scoped_heads();
-    let guard = move_registers.scope_park_cut(source.db.clone(), version, Lsn(1), cut);
-    let ended = foreign.seal(version, moved).await.unwrap().into_head();
-    drop((guard, foreign, interrupted));
-    assert!(matches!(ended.value, Head::End { root: None, cause: EndCause::Moved { last: Some(_), .. }, .. }));
-    assert_eq!(reached.read(&source.db, None).await.unwrap().cut, cut);
-
-    let adopter = open(3, &target_pool);
+    let adopter = open(2, &target_pool);
     let target = at(&adopter, &target_pool);
-    let wrong = at(&adopter, &source_pool);
-    assert_eq!(wrong.take_over_from(&source.db, HeadVersion(0)).await, Err(WriteError::Definite(Refusal::NotInScope)));
-    let Sealed::Hot { head, writer } = target.take_over_from(&source.db, HeadVersion(0)).await.unwrap()
+    let guard = adopter.scoped_heads().scope_park_cut(target.db.clone(), version, Lsn(1), cut);
+    let Sealed::Hot { head, writer } = target.seal(version, Next::Move { to: target_pool.clone() }).await.unwrap()
         else { panic!("the target has a writer"); };
-    assert_eq!(head.version.0, version.0 + 2);
+    drop(guard);
+    assert_eq!(head.version.0, version.0 + 1);
+    assert_eq!(head.pool, target_pool);
+    assert_eq!(source.head().await.unwrap(), head);
+    assert_eq!(reached.read(&source.db, None).await.unwrap().cut, cut);
     let observed = target.observe_head().await.unwrap();
     assert_eq!(observed.writer_epoch, head.version.0);
     assert_eq!(observed.cut, cut);
@@ -259,7 +252,14 @@ async fn live_takeover_resumes_a_recorded_move_and_carries_its_admission_evidenc
     assert_eq!(page.records[0].1.bytes, Bytes::from_static(b"source"));
     let result = writer.send(Lsn(2), vec![Record::plain(Bytes::from_static(b"target"), [2; 32])]).unwrap().await.unwrap();
     assert_eq!(result.end, Lsn(2));
-    assert_eq!(target.take_over_from(&source.db, HeadVersion(0)).await, Err(WriteError::Definite(Refusal::Exists)));
+    assert!(matches!(
+        source.seal(head.version, Next::Hot { checkpoint: None, last_allowed: None }).await,
+        Err(WriteError::Definite(Refusal::NotInScope))
+    ));
+    assert!(matches!(
+        target.seal(head.version, Next::Move { to: source_pool }).await,
+        Err(WriteError::Definite(Refusal::InvalidBasis))
+    ));
 }
 
 fn deterministic<T>(future: impl std::future::Future<Output = T>) -> T {
@@ -276,7 +276,7 @@ fn a_keeper_witness_binds_the_cell_nonce_and_zone_quorum() {
     deterministic(async {
     let cell = CellId::new("cell").unwrap();
     let keepers = MemoryKeepers::new(6, 3, 1000).in_cell(cell.clone()).unwrap();
-    let pool = PoolId::new("pool").unwrap();
+    let pool = logkeeper_testkit::test_pool("pool");
     let scope = Scope { cell: cell.clone(), pool: pool.clone() };
     let log = tier(&keepers, &cell, &pool, &cell).log().unwrap();
     let verifier = keepers.identities();
@@ -309,7 +309,7 @@ fn a_lost_cas_is_head_moved_with_the_head_it_lost_to() {
     deterministic(async {
     let cell = CellId::new("cell").unwrap();
     let keepers = MemoryKeepers::new(6, 3, 1000).in_cell(cell.clone()).unwrap();
-    let pool = PoolId::new("pool").unwrap();
+    let pool = logkeeper_testkit::test_pool("pool");
     let log = tier(&keepers, &cell, &pool, &cell).log().unwrap();
     let db = DbRef { cell, pool, db: DbId(7) };
     let created = log.birth(&db, logkeeper_contract::Birth::empty(db.db, Bytes::from_static(b"root"))).await.unwrap();
@@ -328,7 +328,7 @@ fn a_seal_retries_across_an_annex_raise_and_a_raise_retries_across_a_roll() {
 
     let cell = CellId::new("cell").unwrap();
     let keepers = MemoryKeepers::new(6, 3, 1000).in_cell(cell.clone()).unwrap();
-    let pool = PoolId::new("pool").unwrap();
+    let pool = logkeeper_testkit::test_pool("pool");
     let tier = tier(&keepers, &cell, &pool, &cell);
     let log = PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
         .with_scoped_heads(tier.scoped_heads()).database(uuid::Uuid::from_u128(7));
@@ -371,7 +371,7 @@ fn a_floor_raise_is_judged_at_its_frame_log_position_never_its_version() {
 
     let cell = CellId::new("cell").unwrap();
     let keepers = MemoryKeepers::new(6, 3, 1000).in_cell(cell.clone()).unwrap();
-    let pool = PoolId::new("pool").unwrap();
+    let pool = logkeeper_testkit::test_pool("pool");
     let tier = tier(&keepers, &cell, &pool, &cell);
     let log = PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
         .with_scoped_heads(tier.scoped_heads()).database(uuid::Uuid::from_u128(8));
@@ -394,7 +394,7 @@ fn a_split_freezes_the_fired_root_and_fences_an_inflight_row_deadline_publicatio
 
     let cell = CellId::new("cell").unwrap();
     let keepers = MemoryKeepers::new(6, 3, 1000).in_cell(cell.clone()).unwrap();
-    let pool = PoolId::new("pool").unwrap();
+    let pool = logkeeper_testkit::test_pool("pool");
     let tier = tier(&keepers, &cell, &pool, &cell);
     let logs = PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
         .with_scoped_heads(tier.scoped_heads());
@@ -430,7 +430,7 @@ fn the_version_ceiling_rises_monotonically_by_cas_and_is_final_on_an_ended_head(
 
     let cell = CellId::new("cell").unwrap();
     let keepers = MemoryKeepers::new(6, 3, 1000).in_cell(cell.clone()).unwrap();
-    let pool = PoolId::new("pool").unwrap();
+    let pool = logkeeper_testkit::test_pool("pool");
     let tier = tier(&keepers, &cell, &pool, &cell);
     let logs = PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
         .with_scoped_heads(tier.scoped_heads());
@@ -475,7 +475,7 @@ fn a_crash_after_append_recovers_only_the_roots_bound_to_the_exact_frame() {
 
     let cell = CellId::new("cell").unwrap();
     let keepers = MemoryKeepers::new(6, 3, 1000).in_cell(cell.clone()).unwrap();
-    let pool = PoolId::new("pool").unwrap();
+    let pool = logkeeper_testkit::test_pool("pool");
     let tier = tier(&keepers, &cell, &pool, &cell);
     let logs = PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
         .with_scoped_heads(tier.scoped_heads());
@@ -518,7 +518,7 @@ fn a_row_deadline_reservation_accepts_only_the_entire_exact_keeper_group() {
 
         let cell = CellId::new("cell").unwrap();
         let keepers = MemoryKeepers::new(6, 3, 1000).in_cell(cell.clone()).unwrap();
-        let pool = PoolId::new("pool").unwrap();
+        let pool = logkeeper_testkit::test_pool("pool");
         let tier = tier(&keepers, &cell, &pool, &cell);
         let logs = PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
             .with_scoped_heads(tier.scoped_heads());
@@ -595,17 +595,16 @@ async fn a_keeper_outside_the_nodes_leaves_is_resolved_by_gets_alone_then_cached
     let names = ["euw1-az1", "euw1-az2", "euw1-az3"];
     let store = MemoryRegisters::new();
     let identities = TestIdentities::new();
-    let (cell, pool) = (CellId::new("cell").unwrap(), PoolId::new("pool").unwrap());
-    let keeper_pool = PoolId::new(PoolId::KEEPERS).unwrap();
+    let (cell, pool) = (CellId::new("cell").unwrap(), logkeeper_testkit::test_pool("pool"));
     for keeper in 1..=600u128 {
-        let signer = identities.issue_node(KeeperId(keeper), cell.clone(), keeper_pool.clone());
+        let signer = identities.issue_keeper_node(KeeperId(keeper), cell.clone());
         let presence = KeeperPresence::publish(
             &store, &cell, hint(keeper, names[(keeper % 3) as usize], far), keeper, 1, now, &signer, &identities,
         ).await.unwrap();
         index_hint(&store, cell.as_str(), presence.hint(), now, &mut 0).await.unwrap();
     }
     let unindexed = KeeperId(601);
-    let signer = identities.issue_node(unindexed, cell.clone(), keeper_pool);
+    let signer = identities.issue_keeper_node(unindexed, cell.clone());
     KeeperPresence::publish(&store, &cell, hint(unindexed.0, names[0], far), unindexed.0, 1, now, &signer, &identities)
         .await.unwrap();
     let counted = CountingRegisters::new(Arc::new(store));
@@ -647,7 +646,7 @@ async fn both_learned_addresses_expire_with_their_hint() {
     let directory = directory(hints, &zones(&["euw1-az1", "euw1-az2", "euw1-az3"]));
     let discovery = directory.discovery().clone();
     let keepers = MemoryKeepers::new(3, 3, 1000);
-    let (cell, pool) = (CellId::new("cell").unwrap(), PoolId::new("pool").unwrap());
+    let (cell, pool) = (CellId::new("cell").unwrap(), logkeeper_testkit::test_pool("pool"));
     tier_with(&keepers, &cell, &pool, &cell, Placement::Hints(directory)).refresh_keepers().await.unwrap();
     assert_eq!(discovery.locate(KeeperId(1)).await.unwrap(), addresses(1));
     tokio::time::sleep(Duration::from_millis(400)).await;
@@ -658,7 +657,7 @@ async fn both_learned_addresses_expire_with_their_hint() {
 async fn one_directory_refreshes_the_nodes_client_over_one_discovery() {
     let cell = CellId::new("cell").unwrap();
     let keepers = MemoryKeepers::new(6, 3, 1000).in_cell(cell.clone()).unwrap();
-    let own = PoolId::new("pool").unwrap();
+    let own = logkeeper_testkit::test_pool("pool");
     let store = MemoryRegisters::new();
     for member in keepers.members() {
         index_hint(&store, "cell", &hint(member.keeper.0, member.zone.as_str(), now_ms() + 60_000), now_ms(), &mut 0).await.unwrap();
@@ -689,7 +688,7 @@ fn a_draining_keepers_refusal_excludes_it_and_the_seal_retries_on_another_keeper
     deterministic(async {
     let cell = CellId::new("cell").unwrap();
     let keepers = MemoryKeepers::new(6, 3, 1000).in_cell(cell.clone()).unwrap();
-    let pool = PoolId::new("pool").unwrap();
+    let pool = logkeeper_testkit::test_pool("pool");
     let store = Arc::new(MemoryRegisters::new());
     for member in keepers.members() {
         index_hint(store.as_ref(), "cell", &hint(member.keeper.0, member.zone.as_str(), now_ms() + 60_000), now_ms(), &mut 0).await.unwrap();
@@ -733,7 +732,7 @@ fn a_draining_keepers_refusal_excludes_it_and_the_seal_retries_on_another_keeper
 async fn wake_cost(others: u64) -> [BTreeMap<&'static str, usize>; 4] {
     let cell = CellId::new("cell").unwrap();
     let keepers = MemoryKeepers::new(6, 3, 1000).in_cell(cell.clone()).unwrap();
-    let pool = PoolId::new("pool").unwrap();
+    let pool = logkeeper_testkit::test_pool("pool");
     let port = CountingPort::new(keepers.port([1; 32], NodeId(1), cell.clone(), pool.clone()));
     let registers = CountingRegisters::new(Arc::new(MemoryRegisters::new()));
     let keys = CountingSegmentKeys::new(Arc::new(MemorySegmentKeys::new()));
@@ -745,7 +744,7 @@ async fn wake_cost(others: u64) -> [BTreeMap<&'static str, usize>; 4] {
     let shared = Arc::clone(&hints) as Arc<dyn Objects>;
     let directory = directory(shared, &fixture_zones(&keepers));
     let tier = LogTier::new(
-        port.clone(), registers.clone(), Placement::Hints(directory), cell.clone(), logkeeper_testkit::test_domain(), pool.clone(), 1000, LogConfig::new(Q), keepers.identities(),
+        port.clone(), registers.clone(), Placement::Hints(directory), cell.clone(), pool.clone(), 1000, LogConfig::new(Q), keepers.identities(),
         keys.clone(), Arc::new(NoRoots),
     )
     .unwrap();
@@ -790,4 +789,45 @@ fn waking_a_cold_database_costs_the_same_operations_however_many_databases_the_c
     );
     assert_eq!(wake_cost(64).await, alone, "keeper, register, key-home and hint operations, in that order");
     });
+}
+
+
+#[tokio::test]
+async fn birth_and_unborn_retirement_share_one_domain_slot_across_pools() {
+    use logkeeper_contract::{Birth, FeedKey, RetireUnborn, RetireUnbornOutcome};
+    let cell = CellId::new("cell").unwrap();
+    let keepers = MemoryKeepers::new(3, 3, 1000).in_cell(cell.clone()).unwrap();
+    let registers = Arc::new(MemoryRegisters::new());
+    let keys = Arc::new(MemorySegmentKeys::new());
+    let open = |node: u8, pool: PoolId| {
+        LogTier::new(
+            keepers.port([node; 32], NodeId(node.into()), cell.clone(), pool.clone()),
+            registers.clone(), Placement::Static(keepers.members()), cell.clone(), pool,
+            1_000, LogConfig::new(Q), keepers.identities(), keys.clone(), Arc::new(NoRoots),
+        ).unwrap()
+    };
+    let source = logkeeper_testkit::test_pool("source");
+    let target = logkeeper_testkit::test_pool("target");
+    let from = open(1, source.clone());
+    let to = open(2, target.clone());
+    let db = DbRef { cell: cell.clone(), pool: source.clone(), db: DbId(72) };
+    let peer = DbRef { pool: target.clone(), ..db.clone() };
+    let birth = || Birth::empty(db.db, Bytes::new());
+    let (initial, feed_key) = birth().initial_head(&db);
+    assert_eq!((initial.version, &initial.pool), (HeadVersion(1), &source));
+    assert_eq!(from.log().unwrap().birth(&db, birth()).await.unwrap(), initial);
+    assert_eq!(to.log().unwrap().birth(&peer, birth()).await, Err(WriteError::Definite(Refusal::Exists)));
+    let order = RetireUnborn { child: peer, feed_key, reservation: [1; 32], decision: [2; 32] };
+    assert!(matches!(to.log().unwrap().retire_unborn(order).await.unwrap(),
+        RetireUnbornOutcome::Occupied(record) if record.db == db));
+
+    let child = DbRef { cell, pool: source, db: DbId(73) };
+    let order = RetireUnborn {
+        feed_key: FeedKey::for_database(child.db), child: child.clone(), reservation: [3; 32], decision: [4; 32],
+    };
+    let receipt = order.receipt();
+    assert_eq!(from.log().unwrap().retire_unborn(order).await.unwrap(), RetireUnbornOutcome::RetiredUnborn(receipt.clone()));
+    let other = DbRef { pool: target, ..child };
+    assert_eq!(to.log().unwrap().birth(&other, Birth::empty(other.db, Bytes::new())).await,
+        Err(WriteError::Definite(Refusal::RetiredUnborn { receipt: Box::new(receipt) })));
 }

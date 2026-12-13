@@ -31,7 +31,7 @@
       "require": {
         "a route change settles the journals tip before confirming its step": "let observed = self\\.settled_route_tip\\(cell, pool\\)\\.await\\?;\\s+self\\.commit_route_batch\\(cell, pool, observed\\.as_ref\\(\\), None, vec!\\[\\(database, intent\\.nonce\\)\\]\\)\\.await[\\s\\S]*?let key = self\\.route_key\\(cell, database\\)\\?;\\s+let slot = self\\.routes\\(\\)\\.read\\(&key\\)\\.await\\?;[\\s\\S]*?if intent\\.nonce != nonce \\|\\| intent\\.pool != \\*pool \\|\\| !confirmed\\.insert\\(nonce\\) \\{\\s+continue;\\s+\\}",
         "a route change is journalled at the position after the settled tip": "let first = next_position\\(observed\\)\\?\\.0;\\s+let position = first\\.checked_add\\(entries\\.len\\(\\) as u64\\)[\\s\\S]*?entries\\.push\\(intent\\.entry\\(database, &slot\\.value\\.state, position\\)\\?\\);[\\s\\S]*?self\\.append_route_page\\(cell, pool, observed, page, tenure\\)\\.await\\?;",
-        "a claim applies over a vacancy no other vacancy matches": "let intent = RouteIntent \\{ nonce: Uuid::new_v4\\(\\), pool, write \\};\\s+let pending = RouteSlot \\{ state: state\\.clone\\(\\), intent: Some\\(intent\\.clone\\(\\)\\) \\};\\s+let tag = slot\\.as_ref\\(\\)\\.map\\(\\|slot\\| &slot\\.tag\\);\\s+if let CasOutcome::Applied\\(_\\) = self\\.routes\\(\\)\\.cas\\(&key, tag, &pending\\)\\.await\\? \\{",
+        "a claim applies over a vacancy no other vacancy matches": "let intent = RouteIntent \\{ nonce: Uuid::new_v4\\(\\), pool, write \\};\\s+let departed = slot\\.as_ref\\(\\)\\.map_or_else\\(Default::default, \\|slot\\| slot\\.value\\.departed\\.clone\\(\\)\\);\\s+let pending = RouteSlot \\{ state: state\\.clone\\(\\), intent: Some\\(intent\\.clone\\(\\)\\), departed \\};\\s+let tag = slot\\.as_ref\\(\\)\\.map\\(\\|slot\\| &slot\\.tag\\);\\s+if let CasOutcome::Applied\\(_\\) = self\\.routes\\(\\)\\.cas\\(&key, tag, &pending\\)\\.await\\? \\{",
         "destination admission selects the destination partition": "\\(RouteStep::Admit, RouteState::Moving \\{ source, to, admission: Admission::SourceReserved, \\.\\. \\}\\) => \\{\\s+match self\\.require_open_route_pool\\(cell, to\\)\\.await \\{\\s+Ok\\(\\(\\)\\) => \\(to\\.clone\\(\\), RouteWrite::Admit\\),",
         "destination admission refuses a closure seen after settlement": "fn requires_open_pool\\(&self\\) -> bool \\{\\s+matches!\\(self, Self::Claim \\{ \\.\\. \\} \\| Self::Replace \\{ \\.\\. \\} \\| Self::Admit \\| Self::ReserveBirth\\)\\s+\\}[\\s\\S]*?pub\\(super\\) async fn commit_route_batch\\([\\s\\S]*?let closed = match self\\.require_open_route_pool\\(cell, pool\\)\\.await \\{\\s+Ok\\(\\(\\)\\) => false,\\s+Err\\(error\\) if error\\.code == crate::errors::POOL_CLOSED => true,[\\s\\S]*?if closed && intent\\.write\\.requires_open_pool\\(\\) \\{\\s+self\\.clear_route_intent\\(&key, &slot, slot\\.value\\.state\\.clone\\(\\)\\)\\.await\\?;\\s+continue;",
         "a source-scoped receipt prevents a second reservation after an answered move": "if let Relocation::Lifecycle\\(retry\\) = &relocation \\{\\s+let key = self\\.receipt_key\\(&placed\\.route\\.pool, retry\\)\\?;\\s+if self\\.receipts\\(\\)\\.read\\(&key\\)\\.await\\?\\.is_some_and\\(\\|receipt\\| receipt\\.value\\.outcome\\.is_some\\(\\)\\) \\{\\s+return Err\\(conflict\\(database\\)\\);",
@@ -104,7 +104,9 @@
       }
     },
     {
-      "paths": ["rust/crates/adapter-server/src/protocol/verbs.rs"],
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/verbs.rs"
+      ],
       "require": {
         "route and scope directory calls pass decoded database identities": "let DecodedDirectoryDatabase\\(database\\) = DecodedDirectoryDatabase::try_from\\(request\\)\\?;[\\s\\S]*?backend\\.serving_scope\\(database\\)\\.await[\\s\\S]*?let DecodedDirectoryDatabase\\(database\\) = DecodedDirectoryDatabase::try_from\\(request\\)\\?;[\\s\\S]*?backend\\.database_route\\(database\\)\\.await",
         "confirm scopes uses decoded identities and preserves batch order": "let DecodedConfirmScopes\\(databases\\) = DecodedConfirmScopes::try_from\\(request\\)\\?;\\s*let scopes = futures::stream::iter\\(databases\\)[\\s\\S]*?backend\\.serving_scope\\(database\\)\\.await[\\s\\S]*?\\.buffered\\(32\\)",
@@ -185,6 +187,14 @@
       "require": {
         "journal pressure uses the elapsed advance of the settled position": "let tip = records\\.snapshot_route_tip\\(cell, pool\\)\\.await\\?;[\\s\\S]*?let per_minute = \\|count: u64\\| count\\.saturating_mul\\(MINUTE\\) / elapsed as u64;\\s+let mut demand = Demand \\{ total: per_minute\\(tip\\.0 - previous_tip\\.0\\),",
         "demand after admission must leave the destination below the balancing threshold": "self\\.occupancy\\(self\\.demand\\.total\\.saturating_add\\(incoming\\), self\\.largest\\(\\)\\.max\\(incoming\\)\\) <= DESTINATION_THRESHOLD[\\s\\S]*?None => incoming == 0,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/records/routes.rs"
+      ],
+      "require": {
+        "publication carries the exact departing pool in the route slot": "let mut departed = slot\\.value\\.departed\\.clone\\(\\);\\s+if let RouteState::Moving \\{ source, admission: Admission::Published \\{ \\.\\. \\}, \\.\\. \\} = &state \\{\\s+departed\\.insert\\(source\\.route\\.pool\\.clone\\(\\)\\);\\s+\\}\\s+let _ = self\\.routes\\(\\)\\.cas\\(key, Some\\(&slot\\.tag\\), &RouteSlot \\{ state, intent: None, departed \\}\\).await\\?;"
       }
     }
   ]

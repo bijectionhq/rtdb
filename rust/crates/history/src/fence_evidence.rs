@@ -39,7 +39,7 @@ impl FencedCheckpoint {
         self.0.db.cell.as_str()
     }
     pub fn pool(&self) -> &str {
-        self.0.db.pool.as_str()
+        self.0.db.pool.name.as_str()
     }
     pub fn is_empty_continuation(&self) -> bool {
         self.0.through < self.0.genesis().base
