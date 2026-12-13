@@ -32,6 +32,7 @@
 -- For an exact sys.unit_bindings key, a Write grant on its logical place admits this address lookup.
 -- Other placement requests require the ordinary database Read admission.
 -- R77 PlaceCensus admits one typed table under its writer's epoch and authority over every row of that table.
+-- Data.PlaceCensus also requires ReadFootprint alongside Read on the authenticated database birth before opening occupancy or issuing a continuation or witness.
 -- An initial page selects the confirmed head or a retained exact cut, and a continuation binds the database, table, authority, incarnation, retained inventory and that same cut.
 -- Each page returns distinct occupied places in ascending byte order, starting strictly after the last place in the continuation.
 -- A hosted page merges sorted occupancy runs with at most its limit plus one distinct place in the frontier.

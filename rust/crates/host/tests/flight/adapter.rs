@@ -2024,6 +2024,23 @@ use rtdb_adapter_server::data::service::DataRoutes;
         Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Catalog, &[]).await
     }
 
+    async fn start_with_census_grants() -> Running {
+        use rtdb_auth::{AuthConfig, Method, MethodRule, PasswordHash, PolicyGrant, Right, RightSet};
+
+        let password = PasswordHash::bcrypt("secret").unwrap();
+        let auth = AuthConfig::UserList {
+            users: ["rtdb", "reader", "meter"].map(|user| (user.into(), password.clone())).into(),
+            rules: vec![MethodRule::any(Method::Password)],
+            grants: [
+                ("rtdb".into(), [("*".into(), PolicyGrant::rights(RightSet::ALL))].into()),
+                ("reader".into(), [("tenant".into(), PolicyGrant::rights(RightSet::only(Right::Read).with(Right::ReadProtected)))].into()),
+                ("meter".into(), [("tenant".into(), PolicyGrant::rights(RightSet::only(Right::ReadFootprint)))].into()),
+            ].into(),
+        };
+        Running::start_with_grpc(None, FlightTransport::default(), FlightPorts::default(),
+            super::Grpc { data: Some(DataRoutes::Catalog), auth: Some(auth), ..Default::default() }, &[]).await
+    }
+
     #[tokio::test]
     async fn a_speculative_submit_streams_decided_and_refuses_a_basis_from_before_erasure() {
         let running = start().await;
@@ -2134,7 +2151,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         use rtdb_typed::reservation::{ChargingLimits, StockLimit};
         use std::num::{NonZeroU32, NonZeroU64};
 
-        let running = start().await;
+        let running = start_with_census_grants().await;
         let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
         cell.create(DATABASE).await;
         let stock = StockLimit { count: NonZeroU32::new(1).unwrap(), lease_micros: NonZeroU64::new(30_000_000).unwrap() };
@@ -2159,6 +2176,16 @@ use rtdb_adapter_server::data::service::DataRoutes;
             database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(), writer_epoch: Some(epoch),
             table: Some(table()), limit: 1, start, pin_id: None,
         };
+        for credentials in ["reader:secret", "meter:secret"] {
+            let mut denied = Data::connect(&running.server, Some(credentials)).await;
+            let request = denied.request(census(Some(Start::Continuation(Bytes::from_static(b"invalid")))));
+            let status = denied.client.place_census(request).await.unwrap_err();
+            let refusal = decode_status_refusal(&status).unwrap();
+            assert!(matches!(refusal.reason.as_ref(), Some(Reason::Forbidden(_))));
+            assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
+            assert!(refusal.work.is_empty());
+            assert!(refusal.edep_evidence.is_none());
+        }
         let request = client.request(census(None));
         let first = client.client.place_census(request).await.unwrap().into_inner();
         assert_eq!(first.places, [Bytes::from_static(b"a")]);
@@ -2717,7 +2744,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
 
     #[tokio::test]
     async fn stamped_submit_publish_and_erase_answer_the_admitted_cut_and_mask() {
-        let running = start().await;
+        let running = start_with_census_grants().await;
         let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
         cell.create(DATABASE).await;
         let seat = Seat::new(cell.writer(DATABASE, 1).await);

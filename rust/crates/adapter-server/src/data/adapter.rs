@@ -35,7 +35,7 @@ use crate::protocol::{
 use rtdb_database::{MinCut, ReplicaRead};
 use rtdb_value::coord::{DatabaseId, SpeculativeGeneration, Version, WriterEpoch};
 use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, FeedPinRequest, feed_pin_name};
-use rtdb_auth::{Coverage, Principal, Right};
+use rtdb_auth::{AccessTarget, Coverage, Principal, Right, RightSet};
 use rtdb_value::labels::ReaderScope;
 use rtdb_cell::handoff::HandToSuccessor;
 use rtdb_effects::{WallClock, WallTime};
@@ -514,6 +514,7 @@ impl ReadCall {
         &self, table: rtdb_typed::model::TableName, start: rtdb_typed::place_census::Start,
         limit: std::num::NonZeroUsize, pin_id: Option<u64>, report: &rtdb_typed::read::ReadReport,
     ) -> Outcome<(rtdb_typed::place_census::ObservedPage, Arc<dyn AdapterReadDelivery>)> {
+        self.admit_census_footprint()?;
         self.admit_every_place(true)?;
         self.bound_scope().await?;
         let scope = self.principal.reader_scope(self.database.name());
@@ -523,6 +524,26 @@ impl ReadCall {
             .map_err(|error| refusal_of(&error))?;
         self.bound_scope().await?;
         Ok(page)
+    }
+
+    fn admit_census_footprint(&self) -> Outcome<()> {
+        if let Some(capability) = self.principal.capability() {
+            let denied = || Reason::Unauthorized(Default::default());
+            let attachment = self.attachment();
+            let (pool, birth_key) = attachment.capability_scope().ok_or_else(denied)?;
+            if capability.pool().as_str() != pool {
+                return Err(denied());
+            }
+            let target = AccessTarget::Database {
+                id: attachment.database_id(), birth_key, labels: capability.label_coverage(),
+            };
+            self.principal.authorize_capability(target, RightSet::only(Right::Read).with(Right::ReadFootprint), self.wall.now())
+                .map_err(|error| refusal_of(&error))?;
+        } else {
+            self.principal.authorize_scoped(self.database.name(), Right::ReadFootprint)
+                .map_err(|error| refusal_of(&error))?;
+        }
+        Ok(())
     }
 
     /// Every query answered over its selected places at one admitted cut, with the plaintext view of the read as its

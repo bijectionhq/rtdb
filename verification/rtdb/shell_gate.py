@@ -1563,6 +1563,18 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("place-census", law, original, mutants)
 
+    def test_place_census_requires_footprint_authority(self):
+        for law, original, replacement in (
+            ("Data checks footprint authority before routing a place census",
+             "self.admit(&admitted, &body.database, Right::ReadFootprint)?;", ""),
+            ("a place census checks both rights on its authenticated target before opening occupancy",
+             "RightSet::only(Right::Read).with(Right::ReadFootprint)", "RightSet::only(Right::ReadFootprint)"),
+            ("a place census checks both rights on its authenticated target before opening occupancy",
+             "id: attachment.database_id(), birth_key, labels: capability.label_coverage(),",
+             "id: attachment.database_id(), birth_key: &[], labels: capability.label_coverage(),"),
+        ):
+            self.check_rejected_replacements("place-census", law, original, (replacement,))
+
     def test_retained_place_census(self):
         for law, original, mutants in (
             ("every retained put contributes even when its table declares no indexes (R77)",

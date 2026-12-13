@@ -27,7 +27,7 @@ The request does not read the binding, its unit or its erase state.
 ## Retained place census
 
 `Data.PlaceCensus` selects one typed table and requires complete row-read authority for that table.
-The call uses the current writer epoch or unrestricted Read.
+The call requires Read and ReadFootprint under the exact database birth and checks its named writer epoch.
 The hosted and embedded Data service uses the captured `HostedDatabase` and its custody delivery gate.
 The in-process `rtdb_embedded::memory::MemoryDatabase::place_census` uses its retained state and the caller's admitted read scope.
 Both pass their indexed occupancy to `rtdb_typed::place_census` for keyset pagination, continuation validation and terminal witness construction.

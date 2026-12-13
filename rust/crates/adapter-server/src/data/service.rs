@@ -456,6 +456,7 @@ impl DataService {
         if body.writer_epoch.is_none() {
             return Err(forbidden_status("A place census requires the database's writer epoch"));
         }
+        self.admit(&admitted, &body.database, Right::ReadFootprint)?;
         let (call, _held) = match self.at_writer(&admitted, &body.database, body.writer_epoch).await? {
             Placed::Here(call, held) => (call, held),
             Placed::Peer(peer) => {
@@ -587,6 +588,7 @@ impl DataService {
                 if !capability.rights().contains(needed) {
                     return Err(forbidden_status(match needed {
                         Right::Read => "The capability does not grant read access",
+                        Right::ReadFootprint => "The capability does not grant footprint access",
                         Right::HandoffWriter => "The capability does not grant writer handoff",
                         _ => "The capability does not grant write access",
                     }));

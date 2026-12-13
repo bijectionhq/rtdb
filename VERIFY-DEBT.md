@@ -6717,6 +6717,11 @@ Rust regressions and the new static mutation control are written and remain unru
 
 - Written and unrun: `cargo test --locked -p rtdb-trust --lib a_capability_observation_keeps_the_root_and_log_versions_from_one_snapshot`.
 - The `scoped-delivery` mutation checks for a split snapshot, unchecked leaf-root generation and expiry equality remain unrun.
+
+### pc-d3 PlaceCensus footprint admission
+
+- Updated and unrun: `cargo test --locked -p rtdb-host --test flight retained_place_census_guards_submit_and_publish_over_grpc` and `cargo test --locked -p rtdb-host --test flight stamped_submit_publish_and_erase_answer_the_admitted_cut_and_mask`.
+- The `place-census` footprint admission and exact birth mutation checks remain unrun.
 ## PC-D14 recovery slot retirement
 
 - Written and unrun: `cargo test --locked -p rtdb-log --lib recovery_slots_retire_only_for_the_acknowledged_segment_and_database`.

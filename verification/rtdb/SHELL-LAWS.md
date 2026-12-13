@@ -5321,6 +5321,13 @@ No shared descriptor source changed in S3E.
 | --- | --- | --- |
 | `scoped-delivery` · One fresh snapshot supplies both root register positions and validates the leaf root | **ADDED** | `AdmittedCapability::observed_roots` uses one validated snapshot and binds it to the capability. Reading the positions separately, trusting the carried root as current or accepting expiry equality all fail the check. |
 
+## pc-d3 PlaceCensus footprint authority
+
+| Law | Disposition | Binding and mutation |
+| --- | --- | --- |
+| `place-census` · Data checks footprint authority before routing a place census | **ADDED** | Ingress checks ReadFootprint before opening the writer route. Omitting the check fails the law. |
+| `place-census` · A place census checks both rights on its authenticated target before opening occupancy | **ADDED** | The bound opener uses the actual pool and birth, both rights and the current authority check. Substituting an empty birth or omitting Read fails the law. |
+
 ## PC-D14 recovery slot retirement
 
 | Law | Disposition | Surviving coverage |

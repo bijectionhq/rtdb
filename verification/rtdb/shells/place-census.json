@@ -2,6 +2,22 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/adapter-server/src/data/service.rs"
+      ],
+      "require": {
+        "Data checks footprint authority before routing a place census": "async fn place_census_with_report\\([\\s\\S]*?self\\.admit\\(&admitted, &body\\.database, Right::ReadFootprint\\)\\?;\\s*let \\(call, _held\\) = match self\\.at_writer\\(&admitted, &body\\.database, body\\.writer_epoch\\)\\.await\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/adapter.rs"
+      ],
+      "require": {
+        "a place census checks both rights on its authenticated target before opening occupancy": "self\\.admit_census_footprint\\(\\)\\?;\\s*self\\.admit_every_place\\(true\\)\\?;\\s*self\\.bound_scope\\(\\)\\.await\\?;[\\s\\S]*?self\\.attachment\\(\\)\\.place_census\\(request, &scope,[\\s\\S]*?fn admit_census_footprint\\([\\s\\S]*?attachment\\.capability_scope\\(\\)\\.ok_or_else\\(denied\\)\\?;[\\s\\S]*?capability\\.pool\\(\\)\\.as_str\\(\\) != pool[\\s\\S]*?AccessTarget::Database \\{\\s*id: attachment\\.database_id\\(\\), birth_key, labels: capability\\.label_coverage\\(\\),\\s*\\};\\s*self\\.principal\\.authorize_capability\\(target, RightSet::only\\(Right::Read\\)\\.with\\(Right::ReadFootprint\\), self\\.wall\\.now\\(\\)\\)[\\s\\S]*?self\\.principal\\.authorize_scoped\\(self\\.database\\.name\\(\\), Right::ReadFootprint\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/tx/src/typed/derive.rs"
       ],
       "require": {
