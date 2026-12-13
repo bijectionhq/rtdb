@@ -729,20 +729,17 @@ async fn private_restore_retry() {
     use logkeeper::{Condition, RegisterError, Objects, Tag};
     use logkeeper_contract::{BoxFuture, Refusal};
     use rtdb_fold_persisted::durable_roots::{ColdImage, recovery::Won};
-    use rtdb_log::{DatabaseLog, scoped_head::{decode_head_record, decode_private_restore_head}};
+    use rtdb_log::{DatabaseLog, scoped_head::decode_head_record};
     use rtdb_value::coord::TerminalCut;
     use crate::test_support::hosted_cell::HostedCell;
     use rtdb_history::lineage::restore::{RestoreCutProof, RestoreScopeChange};
-    use rtdb_format::log_record::scope::{PlaceRange};
-    use rtdb_value::{coord::Version, timestamp::Timestamp};
-    use crate::protocol::seal_evidence;
+    use rtdb_value::timestamp::Timestamp;
     use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 
     #[derive(Default)]
     struct PausePublication {
         inner: MemoryRegisters,
         refuse: AtomicBool,
-        private: bool,
     }
 
     impl Objects for PausePublication {
@@ -752,7 +749,7 @@ async fn private_restore_retry() {
 
         fn put_if<'a>(&'a self, key: &'a str, bytes: Bytes, condition: Condition) -> BoxFuture<'a, std::result::Result<Tag, RegisterError>> {
             Box::pin(async move {
-                let head = if self.private { decode_private_restore_head(&bytes) } else { decode_head_record(&bytes) };
+                let head = decode_head_record(&bytes);
                 if head.is_some_and(|head| matches!(head.head, Head::Cold(..)))
                     && self.refuse.swap(false, Ordering::SeqCst)
                 {
@@ -763,7 +760,7 @@ async fn private_restore_retry() {
         }
     }
 
-    let store = Arc::new(PausePublication { private: placed, ..PausePublication::default() });
+    let store = Arc::new(PausePublication::default());
     let registers = Arc::new(ScopedHeadRegisters::new(store.clone()).with_frame_facts(&rtdb_history::frame_facts::AlignedFacts));
     let db = Uuid::from_u128(42);
     let clock = Arc::new(AtomicI64::new(100));
