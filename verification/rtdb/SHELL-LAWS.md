@@ -5394,3 +5394,11 @@ No shared descriptor source changed in S3E.
 | `embedded-reservation` · only a strictly earlier intersecting turn with a covered requirement blocks a reserved attempt | MOVED / GONE BY DESIGN | The fence-owned escrow and dedicated-turn cutover `dd0b638c55` removed per-turn standing as a rival filter. Strict earlier sequence and footprint intersection stay bound in `typed/src/reservation.rs` with separate mutants. |
 | `embedded-reservation` · deferred attempts publish nothing and recorded retries precede fresh admission | MOVED CONTROL | `embedded/src/memory/submissions.rs` checks the single reservation book and passes the admitted cover when replaying. Mutants bypass deferral or swap the replay entry point. |
 | `bound-judge` · only complete committed live group rows may clear the admitted token (R64) | GONE BY DESIGN | The escrow cutover `dd0b638c55` removed token clearance from the deciding transaction. The old controls mutated a deleted scope-to-clearance decision. The independent index laws for full support and masked committed evidence remain. |
+
+## Gate debt · staged publication
+
+| Shell and law | Classification | Live binding and control |
+| --- | --- | --- |
+| `staged-publication` · paged Publish locates the serving writer and preserves early typed failures | MOVED CONTROL | `adapter-server/src/data/service/publication.rs` maps early routing failures through `publish_route_failure`. Mutants bind the historical epoch or omit the mapping. |
+| `staged-publication` · the named Stage and Abandon scope surrounds the writer lookup | MOVED CONTROL | `adapter-server/src/data/adapter.rs::bind_writer` has identical calls on both sides. Mutants remove each one independently. |
+| `staged-publication` · queued publication checks grant expiry and bound epoch, and Stage checks closures before allocation and installation | MOVED CONTROL | The new retry branch duplicates checks in the writer. Controls target the queued order's expiry check and the initial closure check by their following statements. The Stage binding now requires the early check before deriving the unchanged prefix. The existing bound-epoch and installation closure mutants remain. |

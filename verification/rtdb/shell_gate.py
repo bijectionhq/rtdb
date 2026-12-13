@@ -9345,9 +9345,9 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "staged-publication", "paged Publish routes by the serving writer and preserves early typed failures",
-            "self.writer(&admitted, &target.name, None, Right::Write, WriterPurpose::Serving).await.map_err(publish_indeterminate)?",
+            "self.writer(&admitted, &target.name, None, Right::Write, WriterPurpose::Serving).await.map_err(publish_route_failure)?",
             (
-                "self.writer(&admitted, &target.name, target.writer_epoch, Right::Write, WriterPurpose::Serving).await.map_err(publish_indeterminate)?",
+                "self.writer(&admitted, &target.name, target.writer_epoch, Right::Write, WriterPurpose::Serving).await.map_err(publish_route_failure)?",
                 "self.writer(&admitted, &target.name, None, Right::Write, WriterPurpose::Serving).await?",
             ),
         )
@@ -9541,7 +9541,10 @@ class ShellTests(unittest.TestCase):
              "let scope_epoch = if verb == Verb::Publish { None } else { target.writer_epoch };",
              "let scope_epoch = target.writer_epoch;"),
             ("publication ingress checks a named Stage or Abandon scope around its writer lookup",
-             "self.scope_at(scope_epoch).await?;", ""),
+             "self.scope_at(scope_epoch).await?;\n            let writer = self.attachment().adapter_writer(&self.cancellation).await;",
+             "let writer = self.attachment().adapter_writer(&self.cancellation).await;"),
+            ("publication ingress checks a named Stage or Abandon scope around its writer lookup",
+             "self.scope_at(scope_epoch).await?;\n            writer", "writer"),
             ("the staged body passes through the shared submit envelope before lowering",
              "append::framing(request, wire_bytes, AppendMode::PublicationPart)?.bytes", "wire_bytes"),
             ("the staged body passes through the shared submit envelope before lowering",
@@ -9582,7 +9585,8 @@ class ShellTests(unittest.TestCase):
              "let order = self.require_publication_order(admission).await.map_err(Anomaly::with_prior_use_unknown)?;",
              "let order = self.require_publication_order(admission).await?;"),
             ("queued publication checks both the bound epoch and grant expiry",
-             "                self.require_grant_unexpired(expiry)?;\n", ""),
+             "self.require_grant_unexpired(expiry)?;\n                Ok(TransactionOrder::Granted { epoch, expiry, erases })",
+             "Ok(TransactionOrder::Granted { epoch, expiry, erases })"),
             ("queued publication checks both the bound epoch and grant expiry",
              "                self.write_view().require_adapter_epoch(admission.writer.epoch)?;\n", ""),
             ("staging reachability follows the authenticated directory's part references",
@@ -9604,7 +9608,8 @@ class ShellTests(unittest.TestCase):
              "let order = self.begin_publication(admission, id).await?;\n        let (staging_limit, lease_cutoff) = match install",
              "let order = TransactionOrder::Local;\n        let (staging_limit, lease_cutoff) = match install"),
             ("a protected Stage checks closures before allocation and again at installation",
-             "        self.require_staging_units_open(&staged_units).await?;\n", ""),
+             "self.require_staging_units_open(&staged_units).await?;\n        let unchanged_prefix",
+             "let unchanged_prefix"),
             ("a protected Stage checks closures before allocation and again at installation",
              "                self.require_staging_units_open(units).await?;\n", ""),
             ("a protected Stage checks closures before allocation and again at installation",
