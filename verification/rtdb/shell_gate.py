@@ -409,6 +409,13 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("authz-release-notes", law, original, (mutant,))
 
+    def test_ffi_tenant_fixture_comment_mutant(self):
+        self.check_forbidden_replacements(
+            "ffi-tenant-fixtures", "the FFI fixtures do not use the retired open fallback",
+            "Attaching a fresh name creates a database whose birth grants tenant access to the local root account.",
+            ("Each node fixture explicitly opens its unprovisioned test attachments.",),
+        )
+
     def test_authz_diagnostic_disclosure_mutants(self):
         for law, original, mutants in (
             ("only a nonempty database tag identifies a database series",

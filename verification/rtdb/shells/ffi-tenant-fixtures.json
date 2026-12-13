@@ -1,0 +1,15 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/ffi/src/tests.rs"
+      ],
+      "require": {
+        "the hosted FFI fixture documents loopback root and explicit birth access": "/// Each node fixture enables insecure local root on loopback\\.\\s*/// Attaching a fresh name creates a database whose birth grants tenant access to the local root account\\."
+      },
+      "forbid": {
+        "the FFI fixtures do not use the retired open fallback": "explicitly opens its unprovisioned test attachments|openUnprovisionedAttachments"
+      }
+    }
+  ]
+}
