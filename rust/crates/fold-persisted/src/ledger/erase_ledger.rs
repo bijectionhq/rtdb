@@ -1057,6 +1057,31 @@ impl ErasureReader {
         Ok(false)
     }
 
+    /// Restores every recovery closure beyond the restored masking marks, then admits the
+    /// entire lineage prefix through the ordinary ledger reader before the rebuild serves.
+    /// This runs under the rebuild's closed admission, after fencing the source writer.
+    pub async fn replay_recovery(&self, chain: &[Uuid], limit: u64) -> Result<Arc<LineageErasures>> {
+        if self.store.has_recovery_history() {
+            let marks = self.marks.as_ref().ok_or_else(|| corrupt("A rebuild requires masking marks"))?;
+            for &issuer in chain {
+                let retired = retirement::frontier(self.store.as_ref(), &self.domain, issuer).await?.map(|record| record.through);
+                let marked = marks.read(issuer).await?.erase.max(retired);
+                for position in self.store.recovery_closures_after(issuer, marked).await? {
+                    let entry = entry_key(&self.domain, issuer, position)?;
+                    let pages = page_prefix(&self.domain, issuer, position)?;
+                    self.store.restore_recovery_closure(issuer, position, &entry, &pages).await?;
+                    let (restored, subjects) = self::subjects(self.store.as_ref(), &self.domain, issuer, position).await?;
+                    let mut verified = LineageErasures::default();
+                    restored.read_into(self.store.as_ref(), &self.domain, &mut verified, issuer, position, &subjects, limit).await?;
+                    within(verified.subjects(), limit)?;
+                    let publishers = restored.scoped_partitions.keys().copied().collect();
+                    marks.advance_partitions(issuer, position, &publishers).await?;
+                }
+            }
+        }
+        self.refresh(chain, limit, AncestorMarks::Fresh).await
+    }
+
     /// Re-reads the ledgers of `chain`, the database and every database whose erase reaches it, every entry of each
     /// whether it was issued before or after the fork.
     /// Refuses `Overloaded{erase}`, keeping the erasures it last held, once the chain's erased iids cost more than

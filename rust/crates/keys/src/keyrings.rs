@@ -48,6 +48,10 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
+fn closure_path(database: [u8; 16], position: u64) -> Result<ObjectKey> {
+    ObjectKey::new(format!("erase-closures/v1/{}/{position:016x}", hex(&database)))
+}
+
 fn keyring_name(id: [u8; 16]) -> KeyringName {
     KeyringName::new(hex(&id)).expect("32 hex digits are a keyring name")
 }
@@ -114,17 +118,27 @@ impl UnitKeyrings {
     }
 
     /// Commits the immutable digest of one erasure closure in both key homes.
-    /// A retry follows the revision left in the serving region before acknowledging it.
+    /// Create-only settlement follows a primary-only write on retry.
     pub async fn settle_recovery_closure(&self, database: [u8; 16], position: u64, digest: [u8; 32]) -> Result<()> {
-        let path = format!("erase-closures/v1/{}/{position:016x}", hex(&database));
-        let key = ObjectKey::new(path.clone())?;
-        let settled = self.lineages.home().commit(&path, keyhome::Change::Create(&digest))
-            .await.map_err(|error| key_error(&key, error))?;
+        let path = closure_path(database, position)?;
+        let settled = self.lineages.home().commit(path.as_str(), keyhome::Change::Create(&digest))
+            .await.map_err(|error| key_error(&path, error))?;
         match settled.held {
-            keyhome::Held::Live(held) if held.payload() == digest.as_slice() => Ok(()),
-            keyhome::Held::Live(_) => Err(Error::ConflictingObject(key.to_string())),
-            keyhome::Held::Retired => Err(key_error(&key, keyhome::Error::Punctured)),
-            keyhome::Held::Absent => Err(Error::Remote { key: key.to_string(), message: "The closure was not settled".into() }),
+            keyhome::Held::Live(stored) if stored.payload() == digest.as_slice() => Ok(()),
+            keyhome::Held::Live(_) => Err(Error::ConflictingObject(path.to_string())),
+            keyhome::Held::Retired => Err(key_error(&path, keyhome::Error::Punctured)),
+            keyhome::Held::Absent => Err(Error::Remote { key: path.to_string(), message: "The closure was not settled".into() }),
+        }
+    }
+
+    /// Checks the marker for a published closure without changing key-home state.
+    pub async fn require_recovery_closure(&self, database: [u8; 16], position: u64, digest: [u8; 32]) -> Result<()> {
+        let path = closure_path(database, position)?;
+        let held = self.lineages.home().read(path.as_str()).await.map_err(|error| key_error(&path, error))?;
+        match held {
+            Some(stored) if stored.payload() == digest.as_slice() => Ok(()),
+            Some(_) => Err(Error::ConflictingObject(path.to_string())),
+            None => Err(Error::UnitKeyMissing { key: path.to_string() }),
         }
     }
 

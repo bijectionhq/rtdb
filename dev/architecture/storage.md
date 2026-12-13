@@ -96,7 +96,9 @@ RTDB's history shipping protocol uses this bucket for already sealed Logkeeper s
 An erase that uses physical deletion must include all history copies before issuing a purge receipt.
 A puncture must settle in both key homes before the replica can count as erased.
 The erase writer ships each sealed closure object and settles its keyring names in both regions.
-Before raising the masking mark, it settles a digest of those exact objects across both key homes.
+Before raising the masking mark, it settles a digest of those exact objects across both key homes and publishes the manifest in recovery history.
+A loss rebuild authenticates each newer manifest against the key-home digest, restores its exact sealed objects, and applies the ordinary masking marks before serving.
+An absent manifest dependency or a mismatched digest refuses the rebuild.
 Retirement of a closure waits for an unversioned overwrite of its recovery copy with a byte-empty tombstone.
 The tombstone holds the name for good, so an in-flight create cannot reintroduce the sealed bytes.
 A seated writer ships the ciphertext of fenced predecessor segments through its authenticated keeper port.

@@ -1,7 +1,7 @@
 use logkeeper::{MemoryRegisters, Objects, PortError};
 use logkeeper_contract::{
     BatchSeal, BoxFuture, CellId, DbId, DomainId, FeedKey, FenceCertificate, KeeperId, KeyDigest, LOG_FORMAT,
-    Member, NodeId, PoolId, Record, SegmentGenesis, SignedFenced, Signer, Zone, chain_fold, plain_root,
+    Member, NodeId, PoolId, PositionState, Record, SegmentGenesis, SignedPosition, Signer, Zone, chain_fold, plain_root,
 };
 use logkeeper_proto::{Bucket, Condition, Fencing, RegisterError, SegState, Tag, Versioning};
 use logkeeper_testkit::TestIdentities;
@@ -55,8 +55,8 @@ impl KeeperPort for SealedKeeperRecords {
                 .map(|(index, record)| (Lsn(from.0 + index as u64), record.clone())).collect();
             Ok(SegReply::Records {
                 state: SegState {
-                    fencing: Fencing::Fenced(None), accepted, commit: accepted, last_masking: Lsn(0),
-                    base: Lsn(1), tip: None, signed: None,
+                    fencing: Fencing::Fenced, accepted, commit: accepted, last_masking: Lsn(0),
+                    base: Lsn(1), tip: None, signed: None, stamp: None,
                 },
                 chain: chain_fold(chain_base(segment), &self.records[..offset]),
                 records, seals: Vec::new(), plain_prefix: Vec::new(),
@@ -93,7 +93,7 @@ impl ClosedFixture {
         let identities = TestIdentities::new();
         let fence = FenceCertificate {
             replies: genesis.members.iter().take(2).map(|member| {
-                SignedFenced::sign(&identities.issue(member.keeper, member.zone.clone()), segment.id, end, chain, 1).unwrap()
+                SignedPosition::sign(&identities.issue(member.keeper, member.zone.clone()), segment.id, PositionState::Fenced, end, chain, 1_000, [0; 32]).unwrap()
             }).collect(),
         };
         let successor = SegmentRef::new(SegmentGenesis {
