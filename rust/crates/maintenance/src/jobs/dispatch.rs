@@ -14,7 +14,7 @@ use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{CatalogSeat, RetirementOwner, DomainJobs, JobBuilder, JobKind, JobReply, JobRequest, JobRoot, JobWriter};
+use super::{RetirementOwner, DomainJobs, JobBuilder, JobKind, JobReply, JobRequest, JobRoot, JobWriter};
 
 /// Workers available to a writer, and the ability to ask one to build a job.
 #[async_trait::async_trait]
@@ -62,7 +62,7 @@ impl JobDispatcher {
                     Ok(owed) => replan |= owed,
                     Err(error) => {
                         replan = true;
-                        tracing::warn!(shard = owned.owner().0, code = %error.code.name, "A shard's job pass failed");
+                        tracing::warn!(shard = owned.owner(), code = %error.code.name, "A shard's job pass failed");
                     }
                 }
             }
@@ -72,23 +72,17 @@ impl JobDispatcher {
     }
 
     /// Settles the detached sections where each catalog is written.
-    pub async fn retire_index_stage<F, Sent>(
+    pub async fn retire_index_stage(
         &self, db_id: Uuid, writer: &dyn JobWriter, table: &rtdb_value::id::TableRef,
         cancellation: &CancellationToken,
-        mut send: F,
-    ) -> Result<bool>
-    where
-        F: FnMut(CatalogSeat, rtdb_value::id::TableRef) -> Sent + Send,
-        Sent: std::future::Future<Output = Result<bool>> + Send,
-    {
+    ) -> Result<bool> {
         let mut owed = false;
         for owner in writer.retirement_owners().await? {
             if cancellation.is_cancelled() { return Ok(true); }
             let result = match owner {
                 RetirementOwner::Local(root) => self.jobs.retire_stage_sections(db_id, root, table, writer).await,
-                RetirementOwner::Seated(seat) => send(seat, table.clone()).await,
                 RetirementOwner::Unavailable(shard) => {
-                    tracing::debug!(%db_id, shard = shard.0, "A catalog owner or root is not available for retirement");
+                    tracing::debug!(%db_id, shard, "A catalog owner or root is not available for retirement");
                     Ok(true)
                 }
             };

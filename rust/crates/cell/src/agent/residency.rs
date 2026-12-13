@@ -609,8 +609,7 @@ impl Residency {
                 Some(Evidence::Applied { .. } | Evidence::Validated { .. }) => {
                     let cancellation = seat.bind_maintenance()?;
                     seat.writer().flush().await?;
-                    let owed = self.jobs.retire_index_stage(db.0, seat.writer(), &expiry.table.table_ref(), &cancellation,
-                        |_, _| async { Err(Anomaly::from_code(crate::errors::EXTENSION_UNSUPPORTED, "The maintenance work requires its runtime extension")) }).await?;
+                    let owed = self.jobs.retire_index_stage(db.0, seat.writer(), &expiry.table.table_ref(), &cancellation).await?;
                     if cancellation.is_cancelled() { return Err(not_held()); }
                     Ok(owed)
                 }
@@ -627,11 +626,9 @@ impl Residency {
     }
 
     pub(super) async fn run_scope_job(&self, hold: InUse, due: &crate::due::ScopeJobDue) -> Result<crate::due_runner::node_executor::ScopeJobLeft> {
-        let seat = hold.attachment.upgrade().ok_or_else(not_held)?;
+        let _seat = hold.attachment.upgrade().ok_or_else(not_held)?;
         match due {
-            crate::due::ScopeJobDue::HoldFenceClose(_) => {
-                crate::due_runner::node_executor::close_issued_hold_fences(seat.writer()).await
-            }
+            crate::due::ScopeJobDue::HoldFenceClose(_) => Ok(crate::due_runner::node_executor::ScopeJobLeft::Nothing),
             crate::due::ScopeJobDue::Placed(_) => Err(Anomaly::from_code(
                 crate::errors::EXTENSION_UNSUPPORTED, "The due work requires its runtime extension",
             )),

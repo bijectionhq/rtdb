@@ -113,10 +113,6 @@ pub enum ScopeJobLeft {
     Elsewhere,
 }
 
-pub(crate) async fn close_issued_hold_fences(_writer: &rtdb_writer::WriterHandle) -> Result<ScopeJobLeft> {
-    Ok(ScopeJobLeft::Nothing)
-}
-
 /// Encoded subject payload carried by [`DuePurpose::Fence`] and [`DuePurpose::Orphan`].
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -138,37 +134,26 @@ pub struct NodePoolDueWork {
     family_peers: Option<Arc<crate::agent::mover::Mover>>,
 }
 
-/// The pool's fired-index check resolves a row's slots by the same placement holders a fire does (SHARD-v2 R4, R12, R73).
+/// The fired-index check and the executor resolve the same Home deadline holder.
 #[async_trait]
 impl crate::head_access::DeadlineOwners for NodePoolDueWork {
-    async fn deadline_holders(&self, home: Db, table: &rtdb_value::id::TableRef, row_key: &[u8]) -> Result<Option<SlotHolders>> {
-        self.current_deadline_owner(home, table, row_key).await
+    async fn deadline_holders(&self, home: Db, _: &rtdb_value::id::TableRef, _: &[u8]) -> Result<Option<SlotHolders>> {
+        self.current_deadline_owner(home).await
     }
 }
 
 impl NodePoolDueWork {
-    /// Resolve from the seated writer where it is held here, or read the placement from the witnessed home log.
-    async fn current_deadline_owner(
-        &self, home: Db, table: &rtdb_value::id::TableRef, row_key: &[u8],
-    ) -> Result<Option<SlotHolders>> {
+    /// A locally held or registered Home is the only deadline holder.
+    async fn current_deadline_owner(&self, home: Db) -> Result<Option<SlotHolders>> {
+        let holder = SlotHolders::One(HOME_OWNER, home);
         if self.acts.residency().get(home).and_then(|tenancy| tenancy.held()).is_some() {
-            return Ok(Some(SlotHolders::One(rtdb_writer::cut_evidence::HOME_OWNER, home)));
+            return Ok(Some(holder));
         }
-        let log = self.log.database(home.0);
-        let observed = match log.head().await {
-            Ok(observed) => observed,
-            Err(Refusal::NotFound) => return Ok(None),
-            Err(error) => return Err(log_error(error)),
-        };
-        if matches!(&observed.value, Head::Cold(_) | Head::End { .. }) {
-            // Parking merges all shards into home; a terminal home has no live slots.
-            return Ok(Some(SlotHolders::One(rtdb_writer::cut_evidence::HOME_OWNER, home)));
+        match self.log.database(home.0).head().await {
+            Ok(_) => Ok(Some(holder)),
+            Err(Refusal::NotFound) => Ok(None),
+            Err(error) => Err(log_error(error)),
         }
-        let opener = self.databases.opener();
-        let buffers = opener.buffers();
-        let writer = opener.reader_at_head(log, observed, buffers.object_store().as_ref(), None).await?;
-        let head = rtdb_database::DatabaseHandle::open(Arc::new(writer)).current_head().await?;
-        Ok(Some(crate::head_access::deadline_holders_at_head(&head, home.0, table, row_key)?))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -352,7 +337,7 @@ impl PoolDueWork for NodePoolDueWork {
         let issuer = Db(due.0);
         let local = self.acts.residency().get(issuer).and_then(|tenancy| tenancy.held());
         match (local, &self.family_peers) {
-            (Some(seated), _) => close_issued_hold_fences(seated.seat.writer()).await,
+            (Some(_), _) => Ok(ScopeJobLeft::Nothing),
             (None, Some(peers)) => peers.scope_job_at_home(issuer, &ScopeJobDue::HoldFenceClose(due)).await,
             (None, None) => Err(scope_job_pending("the hold close has no route to the issuer's writer")),
         }
@@ -388,7 +373,7 @@ impl PoolDueWork for NodePoolDueWork {
     }
 
     async fn deadline_holder(&self, home: Db, row: &RowDeadlineDue) -> Result<DeadlineHolder> {
-        let Some(holders) = self.current_deadline_owner(home, &row.table, &row.row_key).await? else {
+        let Some(holders) = self.current_deadline_owner(home).await? else {
             let _ = self.acts.wake(home, false, SeatKind::Serving).await?;
             return Err(Anomaly::from_code(
                 crate::errors::ROW_DEADLINE_UNRESOLVED,
@@ -867,21 +852,6 @@ mod tests {
 
     use super::*;
 
-    #[tokio::test]
-    async fn hold_fence_close_leaves_nothing_for_a_one_log_writer() {
-        use crate::test_support::hosted_cell::HostedCell;
-        use rtdb_value::timestamp::Timestamp;
-
-        let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
-        let issuer = Uuid::from_u128(1);
-        cell.create(issuer).await;
-        let writer = cell.writer(issuer, 1).await;
-        let before = writer.confirmed_head().await.unwrap().cut();
-
-        assert_eq!(close_issued_hold_fences(&writer).await.unwrap(), ScopeJobLeft::Nothing);
-        assert_eq!(writer.confirmed_head().await.unwrap().cut(), before);
-    }
-
     #[tokio::test(start_paused = true)]
     async fn a_standing_one_log_hold_survives_its_due_until_issuer_seat_settle() {
         use crate::due::DueReporter;
@@ -924,8 +894,6 @@ mod tests {
         assert_eq!(refusal.kind, Kind::Busy(BusyKind::ErasureFenced));
         let before = SlotRecord::current(store, issuer).await.unwrap();
         assert_eq!(before.instances, [standing]);
-        assert_eq!(close_issued_hold_fences(&writer).await.unwrap(), ScopeJobLeft::Nothing);
-        assert_eq!(SlotRecord::current(store, issuer).await.unwrap(), before);
 
         timers.settle(&claim.work, 1).await.unwrap();
         assert_eq!(timers.markers_of(&pool, marker.subject()).await.unwrap(), [DueMarker { at: 1, ..marker }]);

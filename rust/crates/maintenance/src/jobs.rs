@@ -91,15 +91,7 @@ impl JobRoot {
 #[derive(Clone, Debug)]
 pub enum RetirementOwner {
     Local(JobRoot),
-    Seated(CatalogSeat),
     Unavailable(u32),
-}
-
-#[derive(Clone, Debug)]
-pub struct CatalogSeat {
-    pub shard: u32,
-    pub epoch: u64,
-    pub node: String,
 }
 
 /// A job, by its identity at its root.
