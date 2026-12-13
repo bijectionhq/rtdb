@@ -551,7 +551,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
         rtdb_store::register::Cell::new(identity.scope().cell.to_string()),
     );
     let owner_feed_home = extension.as_ref().and_then(|extension| extension.attach_head_access(&access));
-    let heads = rtdb_adapter_server::cell::heads::route::NodeHeads::new(access, owner_feed_home);
+    let heads = rtdb_adapter_server::cell::heads::route::NodeHeads::new(access, owner_feed_home, runtime.cut_verifier());
     configuration = configuration.with_adapter_heads(Arc::clone(&heads));
     configuration.trust_roots = Some(heads.clone());
     let pool_limits = rtdb_cell::pool_envelope::PoolLimits {
@@ -658,7 +658,9 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         rtdb_cell::peer::Dialer::new(settings.network.clone(), settings.identity.clone(), rtdb_cell::control::ACT_TIMEOUT, Arc::clone(effects.wall()))?,
         Arc::clone(effects.wall()),
     ));
-    let lifecycle = Arc::new(PoolLifecycle::new(desk, pool.clone(), Arc::clone(effects.wall()), control_lifecycle.clone()));
+    let lifecycle = Arc::new(PoolLifecycle::new(
+        desk, pool.clone(), Arc::clone(effects.wall()), control_lifecycle.clone(), settings.runtime.cut_verifier(),
+    ));
     settings.configuration = settings.configuration.with_adapter_lifecycle(lifecycle.clone());
     let placed = HostedOptions { pool_data: Some(pool_data), control_lifecycle: Some(control_lifecycle), key_home: Some(Arc::clone(&domain.storage.key_home)), ..Default::default() };
     let session_state = session_state_keyring(&domain.session_state).await?;

@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use rtdb_adapter_api::evidence::certificate::{ClientState, CutExtension};
+use rtdb_adapter_api::evidence::certificate::{ClientState, CutVerifier};
 use rtdb_adapter_server::cell::heads::route::NodeHeads;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::agent::Agent;
@@ -73,7 +73,7 @@ pub(crate) struct PoolRuntime<'a> {
 }
 
 trait Extension: Send + Sync {
-    fn cut_decoder(&self) -> &'static dyn CutExtension;
+    fn cut_verifier(&self) -> &'static dyn CutVerifier;
     fn operator_commands(&self) -> &'static [OperatorCommand];
     fn admin(&self) -> &'static dyn AdminExtension;
     fn due_handler(&self) -> &'static dyn DueExtension;
@@ -112,11 +112,14 @@ impl Installation {
         self.extension.as_ref().map(|extension| extension.admin())
     }
 
+    /// The placed cut verifier this installation composes, or none: the wire client, the adapter heads and the adapter
+    /// lifecycle receive it here and refuse a placed opening typed without one.
+    pub fn cut_verifier(&self) -> Option<&'static dyn CutVerifier> {
+        self.extension.as_ref().map(|extension| extension.cut_verifier())
+    }
+
     pub fn evidence_client(&self) -> ClientState {
-        match &self.extension {
-            Some(extension) => ClientState::with_extension(extension.cut_decoder(), Default::default()),
-            None => ClientState::default(),
-        }.with_frames(self.frames)
+        ClientState::installed(self.cut_verifier(), Default::default()).with_frames(self.frames)
     }
 
     pub(crate) fn schemas(&self) -> Result<SchemaInventory> {

@@ -23,7 +23,7 @@
         "rust/crates/adapter-server/src/protocol/verbs/directory.rs"
       ],
       "require": {
-        "head validation requires a floor and checks the inherited proof": "let\\s+floor\\s+=\\s+evidence\\.restorable_floor\\.as_ref\\(\\)\\.ok_or_else\\(invalid\\)\\?;[\\s\\S]*?Some\\(Evidence::ForkBirth\\(proof\\)\\)\\s+=>\\s+\\{\\s+if\\s+floor\\.exact_frame\\.is_some\\(\\)\\s+\\{\\s+return\\s+Err\\(invalid\\(\\)\\);\\s+\\}\\s+if\\s+!fork_birth_proves\\(start,\\s+proof\\)\\s+\\|\\|\\s+start\\.position\\s+>\\s+cut\\.position\\s+\\{\\s+return\\s+Err\\(invalid\\(\\)\\);\\s+\\}\\s+\\}"
+        "head validation requires a floor and checks the inherited proof": "let\\s+floor\\s+=\\s+evidence\\.restorable_floor\\.as_ref\\(\\)\\.ok_or_else\\(invalid\\)\\?;[\\s\\S]*?Some\\(Evidence::ForkBirth\\(proof\\)\\)\\s+=>\\s+\\{\\s+if\\s+floor\\.exact_frame\\.is_some\\(\\)\\s+\\{\\s+return\\s+Err\\(invalid\\(\\)\\);\\s+\\}\\s+if\\s+!fork_birth_proves\\(start,\\s+proof,\\s+verifier\\)\\s+\\|\\|\\s+start\\.position\\s+>\\s+cut\\.position\\s+\\{\\s+return\\s+Err\\(invalid\\(\\)\\);\\s+\\}\\s+\\}"
       }
     },
     {

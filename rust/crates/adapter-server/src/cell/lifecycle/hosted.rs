@@ -42,13 +42,20 @@ pub(super) struct LifecycleApi {
     pool: Pool,
     wall: Arc<dyn WallClock>,
     placement: Arc<dyn rtdb_cell::control::BirthPlacement>,
+    /// The placed cut verifier the composition installs, or none: lifecycle receipts are checked with it.
+    cut_verifier: Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier>,
 }
 
 impl LifecycleApi {
     pub(super) fn new(
         desk: Arc<LifecycleDesk>, pool: Pool, wall: Arc<dyn WallClock>, placement: Arc<dyn rtdb_cell::control::BirthPlacement>,
+        cut_verifier: Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier>,
     ) -> Arc<Self> {
-        Arc::new(Self { desk, pool, wall, placement })
+        Arc::new(Self { desk, pool, wall, placement, cut_verifier })
+    }
+
+    pub(super) fn cut_verifier(&self) -> Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier> {
+        self.cut_verifier
     }
 
     fn now_millis(&self) -> i64 {

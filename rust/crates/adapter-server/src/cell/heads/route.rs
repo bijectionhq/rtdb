@@ -10,6 +10,7 @@ use futures::{StreamExt, stream};
 use logkeeper_contract::Refusal;
 use crate::protocol::proto::{self, Empty, head_evidence::Head as Kind, refusal::{GoneCause, Reason}};
 use crate::protocol::{Outcome as Reply, gone, seal_evidence::seal_evidence};
+use rtdb_adapter_api::evidence::certificate::CutVerifier;
 use rtdb_auth::{AccessTarget, LabelCoverage, Principal, Right, TrustRootLookup};
 use rtdb_cell::head_access::{Binding, ForkFilterReader, HeadAccess, SealedChangesReader, ServingEpoch};
 use rtdb_cell::{head_evidence::{BindingRefusal, NameGone}, records::Pool};
@@ -48,6 +49,8 @@ pub struct NodeHeads {
     owner_feed_home: Option<rtdb_cell::pool_reads::OwnerFeedHome>,
     footprint_inventory: OnceLock<rtdb_cell::head_access::FootprintInventory>,
     pool_envelope: OnceLock<rtdb_cell::pool_envelope::PoolEnvelopeSource>,
+    /// The placed cut verifier the composition installs, or none: the heads and restore chain replies are checked with it.
+    cut_verifier: Option<&'static dyn CutVerifier>,
 }
 
 impl NodeHeads {
@@ -57,7 +60,9 @@ impl NodeHeads {
         self.access.route_view_follower()
     }
 
-    pub fn new(access: HeadAccess, owner_feed_home: Option<rtdb_cell::pool_reads::OwnerFeedHome>) -> Arc<Self> {
+    pub fn new(
+        access: HeadAccess, owner_feed_home: Option<rtdb_cell::pool_reads::OwnerFeedHome>, cut_verifier: Option<&'static dyn CutVerifier>,
+    ) -> Arc<Self> {
         Arc::new(Self {
             access,
             pool_watch: OnceLock::new(),
@@ -67,6 +72,7 @@ impl NodeHeads {
             owner_feed_home,
             footprint_inventory: OnceLock::new(),
             pool_envelope: OnceLock::new(),
+            cut_verifier,
         })
     }
 
@@ -174,6 +180,9 @@ pub struct BoundHeads {
 }
 
 impl BoundHeads {
+    /// The placed cut verifier installed for this node, or none.
+    pub(crate) fn cut_verifier(&self) -> Option<&'static dyn CutVerifier> { self.heads.cut_verifier }
+
     pub(crate) async fn fence_ledger_name(&self, ledger: DatabaseId) -> Reply<String> {
         self.heads.access.binding(ledger.uuid(), self.principal.user_id(), |name| {
             name.is_some_and(|name| self.principal.authorize_right(name, Right::Write).is_ok())

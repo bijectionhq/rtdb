@@ -27,8 +27,10 @@ pub use rtdb_history::certificate::{AckVerdict, OwnerIdentity, VerifiedAckRoster
 pub const UNSUPPORTED_CUT_EXTENSION: Code =
     Code::new("rtdb.adapter/unsupported-cut-extension", Kind::Unsupported(UnsupportedKind::Unsupported));
 
-/// The codec of the required opening installed by the application.
-pub trait CutExtension: Send + Sync {
+/// The placed cut verifier, installed at the composition point (host). adapter-api names only this interface and never
+/// its implementation, which `rtdb-shard-proof` owns; without one, a critical placed opening is refused typed as
+/// [`UNSUPPORTED_CUT_EXTENSION`] before any client floor rises.
+pub trait CutVerifier: Send + Sync {
     fn decode_home(&self, judge: &proto::HomeProof) -> Result<HomeProof>;
     fn decode(&self, wire: &proto::CutCertificate) -> Result<Certificate>;
     fn decode_page(
@@ -42,12 +44,12 @@ pub struct ClientState {
     pub history: HistoryState,
     frames: &'static dyn FrameExtension,
     keepers: Option<std::sync::Arc<dyn core::IdentityVerifier>>,
-    extension: Option<&'static dyn CutExtension>,
+    verifier: Option<&'static dyn CutVerifier>,
 }
 
 impl Default for ClientState {
     fn default() -> Self {
-        Self { history: HistoryState::default(), frames: &AlignedFrames, keepers: None, extension: None }
+        Self { history: HistoryState::default(), frames: &AlignedFrames, keepers: None, verifier: None }
     }
 }
 
@@ -63,32 +65,17 @@ impl ClientState {
         self
     }
 
-    pub fn with_extension(extension: &'static dyn CutExtension, history: HistoryState) -> Self {
-        Self { history, extension: Some(extension), ..Self::default() }
+    pub fn with_verifier(verifier: &'static dyn CutVerifier, history: HistoryState) -> Self {
+        Self { history, verifier: Some(verifier), ..Self::default() }
     }
 
-    fn require_extension(&self) -> Result<&'static dyn CutExtension> {
-        self.extension.ok_or_else(|| Anomaly::from_code(UNSUPPORTED_CUT_EXTENSION, "The cut requires an evidence extension"))
-    }
-}
-
-/// The existing placed proof codec, installed only for clients that support this opening.
-pub struct PlacedCutDecoder;
-
-impl CutExtension for PlacedCutDecoder {
-    fn decode_home(&self, judge: &proto::HomeProof) -> Result<HomeProof> {
-        decode_home_proof(judge)
+    /// The client state of a composition, which installs one cut verifier or none.
+    pub fn installed(verifier: Option<&'static dyn CutVerifier>, history: HistoryState) -> Self {
+        Self { history, verifier, ..Self::default() }
     }
 
-
-    fn decode(&self, wire: &proto::CutCertificate) -> Result<Certificate> {
-        decode_placed(wire)
-    }
-
-    fn decode_page(
-        &self, wire: &proto::CutCertificate, database: [u8; 16], version: u64, kind: &ReadKind, state: &HistoryState,
-    ) -> Result<Certificate> {
-        decode_page(wire, database, version, kind, state)
+    fn require_verifier(&self) -> Result<&'static dyn CutVerifier> {
+        self.verifier.ok_or_else(|| Anomaly::from_code(UNSUPPORTED_CUT_EXTENSION, "The cut requires an installed cut verifier"))
     }
 }
 
@@ -136,7 +123,7 @@ pub fn verify_applied(
 ) -> Result<AckVerdict> {
     let (version, frame) = exact_applied_frame(applied, database)?;
     if frame.header.placed() {
-        state.require_extension()?;
+        state.require_verifier()?;
         return core::verify_placed_ack(database, version, &frame, cache, &mut state.history).map_err(Invalid::anomaly);
     }
     state.history.require_single_log(version).map_err(Invalid::anomaly)?;
@@ -156,7 +143,7 @@ pub fn verify_ack_refresh(
     }
     let opening = required(&required(&page.evidence)?.certificate)?;
     placed_opening(opening)?;
-    let certificate = state.require_extension()?.decode(opening)?;
+    let certificate = state.require_verifier()?.decode(opening)?;
     let wire = required(&page.ack_roster)?;
     let roster = core::AckRoster {
         owners: leaves(&wire.owners)?, segments: leaves(&wire.segments)?, tenures: leaves(&wire.tenures)?,
@@ -218,7 +205,7 @@ pub fn verify_head_placement(
     match (placed_from, mark) {
         (None, None) if state.history.placed_from.is_none() => Ok(()),
         (Some(first), Some(mark)) => {
-            let proof = state.require_extension()?.decode_home(mark)?;
+            let proof = state.require_verifier()?.decode_home(mark)?;
             proof.authenticates(database).map_err(Invalid::anomaly)?;
             if first == 0 || first > proof.fold.w || proof.fold.placed_from != first
                 || state.history.placed_from.is_some_and(|known| first != known)
@@ -323,7 +310,7 @@ pub fn verify_restore(
         *state = next;
         return Ok(Some(verified));
     }
-    let certificate = state.require_extension()?.decode(wire)?;
+    let certificate = state.require_verifier()?.decode(wire)?;
     let incarnation = certificate.judge.fold.incarnation;
     let cap_version = Version(cut.position);
     let marker_version = Version(undone.through);
@@ -407,7 +394,7 @@ fn decode_sealed_owner(opened: &proto::owner_frame::Sealed) -> Result<SealedOwne
     Ok(SealedOwner { frame, row_at_u, segment, tenure })
 }
 
-fn decode_home_proof(judge: &proto::HomeProof) -> Result<HomeProof> {
+pub fn decode_home_proof(judge: &proto::HomeProof) -> Result<HomeProof> {
     let fold = MarkFold::decode(&judge.fold).ok_or_else(|| Invalid::Malformed.anomaly())?;
     Ok(HomeProof { frame: sealed_frame(required(&judge.sealed)?, required(&judge.frame)?)?, fold })
 }
@@ -482,7 +469,7 @@ pub(super) fn page_digest(wire: &proto::CutCertificate) -> [u8; 32] {
     digest.finalize().into()
 }
 
-fn decode_page(
+pub fn decode_page(
     wire: &proto::CutCertificate, database: [u8; 16], version: u64, kind: &ReadKind, state: &HistoryState,
 ) -> Result<Certificate> {
     let opening = placed_opening(wire)?;
@@ -547,7 +534,7 @@ pub fn verify_wire(
                 .map_err(Invalid::anomaly)
         }
         Opening::CriticalPlaced(_) => {
-            let certificate = state.require_extension()?.decode_page(wire, database, v, kind, &state.history)?;
+            let certificate = state.require_verifier()?.decode_page(wire, database, v, kind, &state.history)?;
             core::verify_and_remember_page(certificate, page_digest(wire), database, v, selection, kind, &mut state.history)
                 .map_err(Invalid::anomaly)
         }
@@ -565,7 +552,7 @@ pub fn verify_read_page(
     if let Some(wire) = &evidence.certificate {
         if matches!(kind, ReadKind::Exact) {
             placed_opening(wire)?;
-            let certificate = state.require_extension()?.decode(wire)?;
+            let certificate = state.require_verifier()?.decode(wire)?;
             let frame = sealed_frame(required(&evidence.sealed)?, required(&evidence.frame)?)?;
             let at_cut = frame.open().map_err(Invalid::anomaly)?.version == cut.position;
             let belongs = certificate.owners.iter().any(|owner| matches!(&owner.evidence,
@@ -1180,22 +1167,18 @@ mod tests {
     }
 
     #[test]
-    fn critical_placed_cut_requires_the_installed_decoder() {
+    fn critical_placed_cut_requires_the_installed_verifier() {
         let wire = proto::CutCertificate {
             version: 7,
             opening: Some(Opening::CriticalPlaced(proto::PlacedCutCertificate::default())),
             ..Default::default()
         };
         let decoded = proto::CutCertificate::decode(wire.encode_to_vec().as_slice()).unwrap();
-        let mut state = ClientState::default();
-        let verdict = verify_wire(&decoded, [1; 16], 7, &Selection::default(), &ReadKind::Head, &mut state);
-        assert_eq!(verdict.unwrap_err().code, UNSUPPORTED_CUT_EXTENSION);
-        assert_eq!(state.history, HistoryState::default());
-
-        let mut installed = ClientState::with_extension(&PlacedCutDecoder, HistoryState::default());
-        let verdict = verify_wire(&decoded, [1; 16], 7, &Selection::default(), &ReadKind::Head, &mut installed);
-        assert_eq!(verdict.unwrap_err().code, CERTIFICATE_INVALID);
-        assert_eq!(installed.history, HistoryState::default());
+        for mut state in [ClientState::default(), ClientState::installed(None, HistoryState::default())] {
+            let verdict = verify_wire(&decoded, [1; 16], 7, &Selection::default(), &ReadKind::Head, &mut state);
+            assert_eq!(verdict.unwrap_err().code, UNSUPPORTED_CUT_EXTENSION);
+            assert_eq!(state.history, HistoryState::default());
+        }
     }
 
     #[test]
@@ -1211,36 +1194,6 @@ mod tests {
             0x11, 9, 0, 0, 0, 0, 0, 0, 0, 0x7a, 0, 0x82, 0x01, 0];
         assert_eq!(exact.encode_to_vec(), v1);
         assert_eq!(proto::CutCertificate::decode(v1.as_slice()).unwrap(), exact);
-    }
-
-    #[test]
-    fn incomplete_r79_wire_cannot_advance_client_state() {
-        let mut state = ClientState::with_extension(&PlacedCutDecoder, HistoryState::default());
-        for placed in [
-            proto::PlacedCutCertificate { judge: Some(proto::HomeProof::default()), ..Default::default() },
-            proto::PlacedCutCertificate { rows: vec![proto::OwnerRow::default()], ..Default::default() },
-        ] {
-            let message = proto::CutCertificate { version: 7, opening: Some(Opening::CriticalPlaced(placed)), ..Default::default() };
-            let error = verify_wire(&message, [1; 16], 7, &Selection::default(), &ReadKind::Head, &mut state).unwrap_err();
-            assert_eq!(error.code, CERTIFICATE_INVALID);
-            assert_eq!(state.history, HistoryState::default());
-        }
-    }
-
-    #[test]
-    fn wire_reuse_requires_a_previously_verified_page() {
-        let wire = proto::CutCertificate {
-            version: 11,
-            opening: Some(Opening::CriticalPlaced(proto::PlacedCutCertificate {
-                reuse_of: Some(Bytes::from_static(&[5; 32])), reused_owners: vec![0], ..Default::default()
-            })),
-            ..Default::default()
-        };
-        let mut state = ClientState::with_extension(&PlacedCutDecoder, HistoryState::default());
-        let error = verify_wire(&wire, [1; 16], 11, &Selection::default(), &ReadKind::Feed { after: 10 }, &mut state).unwrap_err();
-        assert_eq!(error.code, CERTIFICATE_INVALID);
-        assert_eq!(state.history, HistoryState::default());
-        assert!(decode_placed(&wire).is_err());
     }
 
     #[test]

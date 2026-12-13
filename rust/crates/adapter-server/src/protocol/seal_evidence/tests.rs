@@ -277,10 +277,19 @@ fn a_fork_of_a_known_placed_cut_cannot_strip_the_parent_certificate() {
 }
 
 #[test]
+fn a_placed_parent_certificate_without_an_installed_verifier_is_refused_typed() {
+    let child = [7; 16];
+    let mut birth = birth_evidence(child, [3; 16], 20, Some(21), None);
+    birth.parent_certificate = Some(placed_cut_certificate([3; 16], 20, rtdb_history::mark_fold::Incarnation::default()));
+    assert!(matches!(verify_fork_birth(&birth, None), Err(SealRefused::UnsupportedExtension)));
+    assert!(matches!(verify_fork_birth_with_genesis(&birth, None), Err(SealRefused::UnsupportedExtension)));
+}
+
+#[test]
 fn a_created_birth_evidence_binds_database_epoch_and_scope() {
     let created = created_birth_evidence([6; 16], 2, "p", "c");
     let wrapped = proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Created(created.clone())) };
-    let (birth, genesis) = verify_birth(&wrapped).unwrap();
+    let (birth, genesis) = verify_birth(&wrapped, Some(&rtdb_shard_proof::PlacedCutVerifier)).unwrap();
     let opened = birth.created().unwrap();
     assert_eq!(opened, (DatabaseId([6; 16]), WriterEpoch(2)));
     assert_eq!((genesis.db.pool.as_str(), genesis.db.cell.as_str()), ("p", "c"));
@@ -296,7 +305,7 @@ fn a_created_birth_evidence_binds_database_epoch_and_scope() {
 #[test]
 fn a_birth_header_verifies_without_the_record_key_or_salt() {
     let receipt = birth_evidence([6; 16], [8; 16], 21, Some(77), Some(rtdb_history::fork_filter::ForkFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"orders/").unwrap()));
-    let opened = verify_fork_birth(&receipt).unwrap();
+    let opened = verify_fork_birth(&receipt, Some(&rtdb_shard_proof::PlacedCutVerifier)).unwrap();
     let cut = opened.branch().unwrap();
     assert_eq!((opened.child().0, cut.cut.basis.database.0, cut.cut.basis.version.0, cut.time_micros()), ([6; 16], [8; 16], 21, Some(77)));
     let mut edited = receipt.clone();
@@ -305,7 +314,7 @@ fn a_birth_header_verifies_without_the_record_key_or_salt() {
     let rtdb_history::frame_header::FrameHeader::Genesis { digest, .. } = &mut header else { panic!("genesis header") };
     digest[0] ^= 1;
     frame.header = header.encode().unwrap().into();
-    assert!(matches!(verify_fork_birth(&edited), Err(SealRefused::BadSignature)));
+    assert!(matches!(verify_fork_birth(&edited, Some(&rtdb_shard_proof::PlacedCutVerifier)), Err(SealRefused::BadSignature)));
 }
 
 #[test]
@@ -319,17 +328,17 @@ fn a_fork_filter_opens_only_with_its_record_salt_and_canonical_selection() {
     ]).unwrap();
     let evidence = birth_evidence([6; 16], [8; 16], 21, Some(77), Some(filter.clone()));
     let opening = proto::ForkFilterOpening { canonical_filter: filter.split_bytes().unwrap().into(), salt: vec![4; 32].into() };
-    assert_eq!(verify_fork_filter_opening(&evidence, &opening).unwrap(), filter);
+    assert_eq!(verify_fork_filter_opening(&evidence, &opening, Some(&rtdb_shard_proof::PlacedCutVerifier)).unwrap(), filter);
     let different_filter = ForkFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"patient-100").unwrap();
     let edited = proto::ForkFilterOpening { canonical_filter: different_filter.split_bytes().unwrap().into(), ..opening.clone() };
-    assert_eq!(verify_fork_filter_opening(&evidence, &edited), Err(SealRefused::BadSignature));
+    assert_eq!(verify_fork_filter_opening(&evidence, &edited, Some(&rtdb_shard_proof::PlacedCutVerifier)), Err(SealRefused::BadSignature));
     let edited = proto::ForkFilterOpening { salt: vec![5; 32].into(), ..opening };
-    assert_eq!(verify_fork_filter_opening(&evidence, &edited), Err(SealRefused::BadSignature));
+    assert_eq!(verify_fork_filter_opening(&evidence, &edited, Some(&rtdb_shard_proof::PlacedCutVerifier)), Err(SealRefused::BadSignature));
     let retired_single = proto::ForkFilterOpening {
         canonical_filter: br#"{"Prefix":[112,97,116,105,101,110,116]}"#.as_slice().into(),
         salt: vec![4; 32].into(),
     };
-    assert_eq!(verify_fork_filter_opening(&evidence, &retired_single), Err(SealRefused::Malformed));
+    assert_eq!(verify_fork_filter_opening(&evidence, &retired_single, Some(&rtdb_shard_proof::PlacedCutVerifier)), Err(SealRefused::Malformed));
 }
 
 /// The signed `SucceedsLoss` birth of the loss successor `child`, its frame placed at the version `first` above its genesis base 1
@@ -381,13 +390,13 @@ fn a_loss_successor_restore_chain_ends_at_its_signed_birth_at_its_first_version(
     let succession = succession_birth_evidence(db_id, 4);
 
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&fields)), &page(End::Succession(succession.clone()))),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&fields)), &page(End::Succession(succession.clone())), Some(&rtdb_shard_proof::PlacedCutVerifier)),
         Ok((vec![fields], VerifiedChainEnd::Succession(4))),
     );
     assert_eq!(
         verify_restore_chain_page(&db_id, RestoreChainStart::FromMarker(4), &proto::RestoreChainPage {
             entries: Vec::new(), end: Some(End::Succession(succession.clone())),
-        }),
+        }, Some(&rtdb_shard_proof::PlacedCutVerifier)),
         Ok((Vec::new(), VerifiedChainEnd::Succession(4))),
         "a page asked from F′ itself ends at the birth",
     );
@@ -398,13 +407,13 @@ fn a_loss_successor_restore_chain_ends_at_its_signed_birth_at_its_first_version(
         (End::Birth(proto::Empty {}), "a plain birth after an entry that names a predecessor"),
     ] {
         assert_eq!(
-            verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&fields)), &page(end)),
+            verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&fields)), &page(end), Some(&rtdb_shard_proof::PlacedCutVerifier)),
             Err(SealRefused::Discontinuous),
             "{why}",
         );
     }
     assert_eq!(
-        verify_restore_chain_reply(&db_id, None, &proto::RestoreChainPage { entries: Vec::new(), end: Some(End::Succession(succession)) }),
+        verify_restore_chain_reply(&db_id, None, &proto::RestoreChainPage { entries: Vec::new(), end: Some(End::Succession(succession)) }, Some(&rtdb_shard_proof::PlacedCutVerifier)),
         Err(SealRefused::Discontinuous),
         "a page read from the head with no entry never ends at a successor's birth",
     );
@@ -507,15 +516,15 @@ fn restore_chain_refuses_entry_after_birth_terminated_link() {
         end: Some(End::Birth(proto::Empty {})),
     };
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&fields_a)), &counterexample),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&fields_a)), &counterexample, Some(&rtdb_shard_proof::PlacedCutVerifier)),
         Err(SealRefused::Discontinuous),
     );
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromMarker(5), &counterexample),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromMarker(5), &counterexample, Some(&rtdb_shard_proof::PlacedCutVerifier)),
         Err(SealRefused::Discontinuous),
     );
     assert_eq!(
-        verify_restore_chain_reply(&db_id, None, &counterexample),
+        verify_restore_chain_reply(&db_id, None, &counterexample, Some(&rtdb_shard_proof::PlacedCutVerifier)),
         Err(SealRefused::Discontinuous),
     );
 
@@ -524,7 +533,7 @@ fn restore_chain_refuses_entry_after_birth_terminated_link() {
         end: Some(End::Birth(proto::Empty {})),
     };
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&fields_a)), &single_birth),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&fields_a)), &single_birth, Some(&rtdb_shard_proof::PlacedCutVerifier)),
         Ok((vec![fields_a], VerifiedChainEnd::Birth)),
     );
 
@@ -533,7 +542,7 @@ fn restore_chain_refuses_entry_after_birth_terminated_link() {
         end: Some(End::Floor(exact_floor_evidence(&writer, &seg, 10))),
     };
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&fields_a)), &birth_with_floor),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&fields_a)), &birth_with_floor, Some(&rtdb_shard_proof::PlacedCutVerifier)),
         Err(SealRefused::Discontinuous),
     );
 
@@ -542,7 +551,7 @@ fn restore_chain_refuses_entry_after_birth_terminated_link() {
         end: Some(End::NextMarker(1)),
     };
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&fields_a)), &birth_with_next),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&fields_a)), &birth_with_next, Some(&rtdb_shard_proof::PlacedCutVerifier)),
         Err(SealRefused::Discontinuous),
     );
 }
@@ -580,7 +589,7 @@ fn restore_chain_from_head_refuses_first_entry_differing_from_last_restore() {
         end: Some(End::Birth(proto::Empty {})),
     };
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&second_fields)), &full_page),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&second_fields)), &full_page, Some(&rtdb_shard_proof::PlacedCutVerifier)),
         Ok((vec![second_fields, first_fields], VerifiedChainEnd::Birth)),
     );
 
@@ -589,11 +598,11 @@ fn restore_chain_from_head_refuses_first_entry_differing_from_last_restore() {
         end: Some(End::Birth(proto::Empty {})),
     };
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&second_fields)), &older_first_page),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&second_fields)), &older_first_page, Some(&rtdb_shard_proof::PlacedCutVerifier)),
         Err(SealRefused::Discontinuous),
     );
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(None), &older_first_page),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(None), &older_first_page, Some(&rtdb_shard_proof::PlacedCutVerifier)),
         Err(SealRefused::Discontinuous),
     );
 
@@ -602,11 +611,11 @@ fn restore_chain_from_head_refuses_first_entry_differing_from_last_restore() {
         end: Some(End::Birth(proto::Empty {})),
     };
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&second_fields)), &empty_birth),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&second_fields)), &empty_birth, Some(&rtdb_shard_proof::PlacedCutVerifier)),
         Err(SealRefused::Discontinuous),
     );
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(None), &empty_birth),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(None), &empty_birth, Some(&rtdb_shard_proof::PlacedCutVerifier)),
         Ok((Vec::new(), VerifiedChainEnd::Birth)),
     );
 
@@ -615,7 +624,7 @@ fn restore_chain_from_head_refuses_first_entry_differing_from_last_restore() {
         end: Some(End::Floor(exact_floor_evidence(&writer, &seg, 8))),
     };
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&second_fields)), &empty_above_last_floor),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&second_fields)), &empty_above_last_floor, Some(&rtdb_shard_proof::PlacedCutVerifier)),
         Ok((Vec::new(), VerifiedChainEnd::Floor(8))),
     );
 
@@ -624,18 +633,18 @@ fn restore_chain_from_head_refuses_first_entry_differing_from_last_restore() {
         end: Some(End::Floor(exact_floor_evidence(&writer, &seg, 7))),
     };
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&second_fields)), &empty_at_last_floor),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&second_fields)), &empty_at_last_floor, Some(&rtdb_shard_proof::PlacedCutVerifier)),
         Err(SealRefused::Discontinuous),
     );
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromMarker(0), &empty_above_last_floor),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromMarker(0), &empty_above_last_floor, Some(&rtdb_shard_proof::PlacedCutVerifier)),
         Err(SealRefused::Discontinuous),
     );
 }
 
 #[test]
 fn a_delivered_feed_certificate_reuses_only_an_adjacent_verified_page() {
-    use rtdb_adapter_api::evidence::certificate::{ClientState, PageCertificates, PlacedCutDecoder, verify_wire};
+    use rtdb_adapter_api::evidence::certificate::{ClientState, PageCertificates, verify_wire};
     use rtdb_history::certificate::{ReadKind, Selection};
     use rtdb_adapter_api::data::v1::cut_certificate::Opening;
 
@@ -655,7 +664,7 @@ fn a_delivered_feed_certificate_reuses_only_an_adjacent_verified_page() {
     };
     let mut pages = PageCertificates::default();
     let selection = Selection::default();
-    let mut state = ClientState::with_extension(&PlacedCutDecoder, Default::default());
+    let mut state = ClientState::with_verifier(&rtdb_shard_proof::PlacedCutVerifier, Default::default());
     let mut first = certificate(35);
     pages.reduce_feed(&mut first, 34).unwrap();
     assert!(placed(&first).judge.is_some());
@@ -666,7 +675,7 @@ fn a_delivered_feed_certificate_reuses_only_an_adjacent_verified_page() {
     assert!(placed(&second).judge.is_none() && placed(&second).reuse_of.is_some());
     assert_eq!(placed(&second).reused_owners, [0]);
     let kind = ReadKind::Feed { after: 35 };
-    assert!(verify_wire(&second, database, 36, &selection, &kind, &mut ClientState::with_extension(&PlacedCutDecoder, Default::default())).is_err());
+    assert!(verify_wire(&second, database, 36, &selection, &kind, &mut ClientState::with_verifier(&rtdb_shard_proof::PlacedCutVerifier, Default::default())).is_err());
     verify_wire(&second, database, 36, &selection, &kind, &mut state).unwrap();
 
     pages.at_boundary();

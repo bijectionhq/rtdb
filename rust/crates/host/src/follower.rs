@@ -134,9 +134,10 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     if let Err(error) = logs.refresh_keepers().await {
         tracing::warn!(code = %error.code.name, "The keeper hints could not be read at startup; the follower retries");
     }
+    let runtime = database_runtime::install();
     let heads = rtdb_adapter_server::cell::heads::route::NodeHeads::new(rtdb_cell::head_access::HeadAccess::new(
         registers.clone(), logs.clone(), Some((pool.clone(), logs.pool_feed())), cell.clone(),
-    ), None);
+    ), None, runtime.cut_verifier());
     configuration = configuration.with_adapter_heads(Arc::clone(&heads));
     configuration.trust_roots = Some(heads.clone());
     // The storage domain is opened from the configuration as given, before the follower's own adjustments below.
@@ -158,7 +159,6 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     let (server, server_driver) = Box::pin(ServerDriver::open_hosted_application(
         configuration, allocation_limit_bytes, Arc::clone(&memory), placed, session_state, effects.clone(), network.clone(),
     )).await?;
-    let runtime = database_runtime::install();
     let opened = async {
         let own_log = logs.lifecycle_logs().pools.of(&pool)?;
         let parent_roots = logs.lifecycle_logs().parent_roots

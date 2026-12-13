@@ -2642,9 +2642,9 @@ fn a_heads_read_names_each_database_once_and_is_answered_in_its_order() {
     assert!(crate::cell::decode::DecodedHeadsRequest::try_from(&request(vec![head_query(1), head_query(1)])).is_err(), "a database named twice");
     assert!(crate::cell::decode::DecodedHeadsRequest::try_from(&request((0..=directory::MAX_HEADS).map(|_| head_query(1)).collect())).is_err(), "past the most one read names");
     let asked = request(vec![head_query(1), head_query(2)]);
-    assert!(directory::head_evidence(&asked, &[parked(1), parked(2)]).is_ok());
-    assert!(directory::head_evidence(&asked, &[parked(2), parked(1)]).is_err(), "out of order");
-    assert!(directory::head_evidence(&asked, &[parked(1)]).is_err(), "one evidence per query");
+    assert!(directory::head_evidence(&asked, &[parked(1), parked(2)], Some(&rtdb_shard_proof::PlacedCutVerifier)).is_ok());
+    assert!(directory::head_evidence(&asked, &[parked(2), parked(1)], Some(&rtdb_shard_proof::PlacedCutVerifier)).is_err(), "out of order");
+    assert!(directory::head_evidence(&asked, &[parked(1)], Some(&rtdb_shard_proof::PlacedCutVerifier)).is_err(), "one evidence per query");
 }
 
 #[test]
@@ -2652,9 +2652,9 @@ fn a_parked_head_refuses_missing_floor_evidence_and_accepts_an_annex_only_versio
     let request = proto::HeadsRequest { databases: vec![head_query(1)], writer_epoch: None };
     let mut evidence = parked(1);
     evidence.version = 2;
-    assert!(directory::head_evidence(&request, std::slice::from_ref(&evidence)).is_ok());
+    assert!(directory::head_evidence(&request, std::slice::from_ref(&evidence), Some(&rtdb_shard_proof::PlacedCutVerifier)).is_ok());
     evidence.restorable_floor = None;
-    assert!(directory::head_evidence(&request, &[evidence]).is_err());
+    assert!(directory::head_evidence(&request, &[evidence], Some(&rtdb_shard_proof::PlacedCutVerifier)).is_err());
 }
 
 #[test]
@@ -2671,13 +2671,13 @@ fn heads_refuses_a_missing_or_mismatched_fork_floor() {
         evidence: Some(Evidence::ForkBirth(crate::protocol::seal_evidence::tests::birth_evidence([1; 16], [2; 16], 7, Some(70), None))),
         exact_frame: None,
     });
-    assert!(directory::head_evidence(&request, std::slice::from_ref(&evidence)).is_ok());
+    assert!(directory::head_evidence(&request, std::slice::from_ref(&evidence), Some(&rtdb_shard_proof::PlacedCutVerifier)).is_ok());
     let mut changed = evidence.clone();
     changed.restorable_floor.as_mut().unwrap().cut.as_mut().unwrap().position = 6;
-    assert!(directory::head_evidence(&request, &[changed]).is_err());
+    assert!(directory::head_evidence(&request, &[changed], Some(&rtdb_shard_proof::PlacedCutVerifier)).is_err());
     evidence.restorable_floor = None;
     let legacy = proto::HeadEvidence::decode(evidence.encode_to_vec().as_slice()).unwrap();
-    assert!(directory::head_evidence(&request, &[legacy]).is_err());
+    assert!(directory::head_evidence(&request, &[legacy], Some(&rtdb_shard_proof::PlacedCutVerifier)).is_err());
 }
 
 #[test]
@@ -2688,7 +2688,7 @@ fn heads_validates_created_birth_evidence_and_refuses_mismatches() {
     evidence.scope.as_mut().unwrap().r#ref.as_mut().unwrap().writer_epoch = 2;
     let created = crate::protocol::seal_evidence::tests::created_birth_evidence([1; 16], 2, "p", "c");
     evidence.birth = Some(proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Created(created)) });
-    assert!(directory::head_evidence(&request, std::slice::from_ref(&evidence)).is_ok());
+    assert!(directory::head_evidence(&request, std::slice::from_ref(&evidence), Some(&rtdb_shard_proof::PlacedCutVerifier)).is_ok());
 
     let mut wrong_db = evidence.clone();
     wrong_db.birth = Some(proto::BirthEvidence {
@@ -2696,7 +2696,7 @@ fn heads_validates_created_birth_evidence_and_refuses_mismatches() {
             crate::protocol::seal_evidence::tests::created_birth_evidence([2; 16], 2, "p", "c"),
         )),
     });
-    assert!(directory::head_evidence(&request, &[wrong_db]).is_err());
+    assert!(directory::head_evidence(&request, &[wrong_db], Some(&rtdb_shard_proof::PlacedCutVerifier)).is_err());
 
     let mut wrong_cell = evidence.clone();
     wrong_cell.birth = Some(proto::BirthEvidence {
@@ -2704,7 +2704,7 @@ fn heads_validates_created_birth_evidence_and_refuses_mismatches() {
             crate::protocol::seal_evidence::tests::created_birth_evidence([1; 16], 2, "p", "other"),
         )),
     });
-    assert!(directory::head_evidence(&request, &[wrong_cell]).is_err());
+    assert!(directory::head_evidence(&request, &[wrong_cell], Some(&rtdb_shard_proof::PlacedCutVerifier)).is_err());
 }
 
 #[test]
@@ -2730,7 +2730,7 @@ fn heads_validation_refuses_the_reserved_retired_head_tag() {
 
     assert!(reply.head.is_none());
     let request = proto::HeadsRequest { databases: vec![head_query(1)], writer_epoch: None };
-    assert!(directory::head_evidence(&request, &[reply]).is_err());
+    assert!(directory::head_evidence(&request, &[reply], Some(&rtdb_shard_proof::PlacedCutVerifier)).is_err());
 }
 
 #[test]
@@ -3074,9 +3074,9 @@ async fn undone_read_refusal_sets_not_applied_and_validates_bounds_and_head_last
         ..Default::default()
     };
     let asked = proto::HeadsRequest { databases: vec![head_query(1)], writer_epoch: None };
-    assert!(directory::head_evidence(&asked, &[refused_head.clone()]).is_ok());
+    assert!(directory::head_evidence(&asked, &[refused_head.clone()], Some(&rtdb_shard_proof::PlacedCutVerifier)).is_ok());
     refused_head.last_restore = Some(proto::LastRestoreEvidence::default());
-    assert!(directory::head_evidence(&asked, &[refused_head]).is_err());
+    assert!(directory::head_evidence(&asked, &[refused_head], Some(&rtdb_shard_proof::PlacedCutVerifier)).is_err());
 }
 
 #[test]

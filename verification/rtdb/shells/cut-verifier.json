@@ -24,8 +24,8 @@
       "require": {
         "the wire verifier is the one verifier (R79 \u00a73.3)": "core::verify\\(certificate,\\s+database,\\s+v,\\s+selection,\\s+kind,\\s+state\\)\\.map_err\\(Invalid::anomaly\\)[\\s\\S]*?core::judge\\(evidence,\\s+database,\\s+v,\\s+selection,\\s+kind,\\s+state,\\s+None\\)\\.map_err\\(Invalid::anomaly\\)",
         "wire decoding requires the judge, trail and paired owner evidence (R79 \u00a73.3)": "let judge = decode_home_proof\\(required\\(&opening\\.judge\\)\\?\\)\\?;\\s*let at_version = trail\\(required\\(&opening\\.at_version\\)\\?\\)\\?;\\s*let owners = decode_owners\\(opening\\)\\?;[\\s\\S]*?fn decode_owners\\(wire: &proto::PlacedCutCertificate\\)[\\s\\S]*?if wire\\.rows\\.len\\(\\) != wire\\.owners\\.len\\(\\) \\{\\s*return Err\\(Invalid::Malformed\\.anomaly\\(\\)\\);\\s*\\}\\s*wire\\.rows\\.iter\\(\\)\\.zip\\(&wire\\.owners\\)\\.map\\(\\|\\(rows, frame\\)\\| \\{\\s*let at_v = row\\(required\\(&rows\\.at_version\\)\\?\\)\\?;\\s*let at_j = row\\(required\\(&rows\\.at_judge\\)\\?\\)\\?;\\s*if frame\\.shard != at_v\\.row\\.shard \\|\\| frame\\.shard != at_j\\.row\\.shard \\{\\s*return Err\\(Invalid::Malformed\\.anomaly\\(\\)\\);",
-        "wire verification passes the decoded R79 message to the shared verifier (R79 \u00a73.3)": "let certificate = state\\.require_extension\\(\\)\\?\\.decode_page\\(wire, database, v, kind, &state\\.history\\)\\?;\\s*core::verify_and_remember_page\\(certificate, page_digest\\(wire\\), database, v, selection, kind, &mut state\\.history\\)",
-        "a critical placed opening requires the installed decoder before verification": "Opening::CriticalPlaced\\(_\\) => \\{\\s*let certificate = state\\.require_extension\\(\\)\\?\\.decode_page\\("
+        "wire verification passes the decoded R79 message to the shared verifier (R79 \u00a73.3)": "let certificate = state\\.require_verifier\\(\\)\\?\\.decode_page\\(wire, database, v, kind, &state\\.history\\)\\?;\\s*core::verify_and_remember_page\\(certificate, page_digest\\(wire\\), database, v, selection, kind, &mut state\\.history\\)",
+        "a critical placed opening requires the installed verifier before verification": "Opening::CriticalPlaced\\(_\\) => \\{\\s*let certificate = state\\.require_verifier\\(\\)\\?\\.decode_page\\("
       }
     },
     {
@@ -54,6 +54,46 @@
       ],
       "forbid": {
         "a second certificate verifier beside rtdb_history::certificate (R79 \u00a73.3)": "fn\\s+verify_(?:cut_)?certificate\\b|struct\\s+\\w*CertificateVerifier\\b|fn\\s+holds_segment\\b|fn\\s+in_force\\b"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/seal_evidence.rs"
+      ],
+      "require": {
+        "a fork birth's placed parent certificate is judged only by the installed cut verifier and refused typed without one": "if let Some\\(certificate\\) = &evidence\\.parent_certificate \\{\\s*let verifier = verifier\\.ok_or\\(SealRefused::UnsupportedExtension\\)\\?;\\s*let certificate = verifier\\.decode\\(certificate\\)[\\s\\S]*?ClientState::with_verifier\\(\\s*verifier,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/verbs/directory.rs"
+      ],
+      "require": {
+        "a head observation is checked with the installed cut verifier, never a named implementation": "let mut state = ClientState::installed\\(verifier, Default::default\\(\\)\\);\\s*verify_head_observation\\(evidence, database, &mut state\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/verbs/lifecycle.rs"
+      ],
+      "require": {
+        "an in-place restore receipt is checked with the installed cut verifier, never a named implementation": "let mut state = rtdb_adapter_api::evidence::certificate::ClientState::installed\\(verifier, Default::default\\(\\)\\);\\s*rtdb_adapter_api::evidence::certificate::verify_restore\\(done, database, &mut state\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/verbs.rs"
+      ],
+      "require": {
+        "the heads, restore chain and lifecycle replies take the verifier the composition installed": "directory::head_evidence\\(&request, &heads, backend\\.cut_verifier\\(\\)\\)[\\s\\S]*?directory::restore_chain_reply\\(decoded, &page, backend\\.cut_verifier\\(\\)\\)[\\s\\S]*?lifecycle::forked\\([^;]*backend\\.cut_verifier\\(\\)\\)[\\s\\S]*?lifecycle::attached\\([^;]*backend\\.cut_verifier\\(\\)\\)[\\s\\S]*?lifecycle::restore_done\\([^;]*backend\\.cut_verifier\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/database_runtime/placed.rs"
+      ],
+      "require": {
+        "the shard composition installs the rtdb-shard-proof verifier": "fn cut_verifier\\(&self\\) -> &'static dyn CutVerifier \\{\\s*&rtdb_shard_proof::PlacedCutVerifier\\s*\\}"
       }
     }
   ]

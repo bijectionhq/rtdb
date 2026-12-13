@@ -42,8 +42,8 @@ impl super::Extension for Extension {
 
     fn due_handler(&self) -> &'static dyn DueExtension { &rtdb_cell::due_runner::PlacedScopeJobs }
 
-    fn cut_decoder(&self) -> &'static dyn CutExtension {
-        &rtdb_adapter_api::evidence::certificate::PlacedCutDecoder
+    fn cut_verifier(&self) -> &'static dyn CutVerifier {
+        &rtdb_shard_proof::PlacedCutVerifier
     }
 
     fn plane(&self, node: Option<&NodeId>) -> Arc<dyn Plane> {

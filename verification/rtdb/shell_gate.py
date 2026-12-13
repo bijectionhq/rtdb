@@ -7957,7 +7957,7 @@ class ShellTests(unittest.TestCase):
             ("a floor end is authenticated and lies strictly above the retired marker",
              "ExpectedLink::Marker(stopped_at) if stopped_at < floor_pos => {}", "ExpectedLink::Marker(stopped_at) if stopped_at <= floor_pos => {}"),
             ("a floor end is authenticated and lies strictly above the retired marker",
-             "let floor_pos = verify_restorable_floor(database_id, floor)?;",
+             "let floor_pos = verify_restorable_floor(database_id, floor, verifier)?;",
              "let floor_pos = floor.cut.as_ref().map_or(0, |cut| cut.position);"),
             ("a restore chain read enforces the head evidence scope",
              "_ => head_evidence::require_scope(&self.registers, &self.cell, &pool_log, db, &observed, epoch).await?,\n            }\n        }\n        history.restore_chain(",
@@ -21777,7 +21777,7 @@ class ShellTests(unittest.TestCase):
              "Done::Forked(ForkedChild { child: *child, scope: scope_proto(&scope), birth })",
              "Done::Forked(ForkedChild { child: *child, scope: scope_proto(&scope), birth: Default::default() })"),
             ("fork dispatches the decoded filter and renders only the checked public birth",
-             "lifecycle::forked(&forked, child, parent, cut, filtered, certified_incarnation).map_err(post)?;", ""),
+             "lifecycle::forked(&forked, child, parent, cut, filtered, certified_incarnation, backend.cut_verifier()).map_err(post)?;", ""),
             ("fork dispatches the decoded filter and renders only the checked public birth",
              "birth: Some(forked.birth),", "birth: None,"),
         ):
@@ -22112,8 +22112,8 @@ class ShellTests(unittest.TestCase):
             ("wire decoding requires the judge, trail and paired owner evidence (R79 §3.3)",
              "frame.shard != at_v.row.shard || frame.shard != at_j.row.shard",
              ("frame.shard != at_v.row.shard", "frame.shard != at_j.row.shard")),
-            ("a critical placed opening requires the installed decoder before verification",
-             "state.require_extension()?.decode_page(wire, database, v, kind, &state.history)",
+            ("a critical placed opening requires the installed verifier before verification",
+             "state.require_verifier()?.decode_page(wire, database, v, kind, &state.history)",
              ("decode_page(wire, database, v, kind, &state.history)",)),
             ("the Exact and critical placed openings are exclusive and the retired R79 fields are reserved",
              "oneof opening {", ("oneof extension {",)),
@@ -22127,6 +22127,25 @@ class ShellTests(unittest.TestCase):
             ("wire verification passes the decoded R79 message to the shared verifier (R79 §3.3)",
              "core::verify_and_remember_page(certificate, page_digest(wire), database, v, selection, kind, &mut state.history)",
              ("core::verify_and_remember_page(certificate, page_digest(wire), database, wire.version, selection, kind, &mut state.history)",)),
+        ):
+            self.check_rejected_replacements("cut-verifier", law, original, mutants)
+
+    def test_the_placed_cut_verifier_is_installed_at_composition(self):
+        """SHARD review 2 §3: adapter-server judges placed evidence only with the verifier host installs."""
+        for law, original, mutants in (
+            ("a fork birth's placed parent certificate is judged only by the installed cut verifier and refused typed without one",
+             "let verifier = verifier.ok_or(SealRefused::UnsupportedExtension)?;", ("let verifier = verifier.unwrap();",)),
+            ("a head observation is checked with the installed cut verifier, never a named implementation",
+             "ClientState::installed(verifier, Default::default())", ("ClientState::default()",)),
+            ("an in-place restore receipt is checked with the installed cut verifier, never a named implementation",
+             "ClientState::installed(verifier, Default::default())", ("ClientState::default()",)),
+            ("the heads, restore chain and lifecycle replies take the verifier the composition installed",
+             "directory::head_evidence(&request, &heads, backend.cut_verifier())", ("directory::head_evidence(&request, &heads, None)",)),
+            ("the heads, restore chain and lifecycle replies take the verifier the composition installed",
+             "lifecycle::restore_done(done, scope, target, keeps, backend.cut_verifier())",
+             ("lifecycle::restore_done(done, scope, target, keeps, None)",)),
+            ("the shard composition installs the rtdb-shard-proof verifier",
+             "&rtdb_shard_proof::PlacedCutVerifier", ("&NoVerifier",)),
         ):
             self.check_rejected_replacements("cut-verifier", law, original, mutants)
 

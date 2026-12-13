@@ -1166,7 +1166,7 @@ pub async fn heads(backend: &BoundHeads, request: proto::HeadsRequest) -> Result
     let decoded = DecodedHeadsRequest::try_from(&request)?;
     let outcome = match backend.heads(decoded.queries).await {
         Ok(heads) => {
-            directory::head_evidence(&request, &heads)?;
+            directory::head_evidence(&request, &heads, backend.cut_verifier())?;
             Outcome::Read(proto::HeadsRead { heads })
         }
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::Heads, reason, true)),
@@ -1378,7 +1378,7 @@ pub async fn restore_chain(
     let decoded = DecodedRestoreChain::try_from(request)?;
     let outcome = match backend.restore_chain(decoded).await {
         Ok(page) => {
-            directory::restore_chain_reply(decoded, &page)?;
+            directory::restore_chain_reply(decoded, &page, backend.cut_verifier())?;
             Outcome::Page(page)
         }
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::RestoreChain, reason, true)),
@@ -1659,7 +1659,7 @@ pub async fn fork(backend: &BoundLifecycle, request: proto::ForkRequest) -> Resu
     };
     let outcome = match backend.fork(decoded).await {
         Ok(forked) => {
-            lifecycle::forked(&forked, child, parent, cut, filtered, certified_incarnation).map_err(post)?;
+            lifecycle::forked(&forked, child, parent, cut, filtered, certified_incarnation, backend.cut_verifier()).map_err(post)?;
             Outcome::Forked(proto::Forked {
                 database_id: request.child_database_id.clone(),
                 at: request.parent_cut,
@@ -1698,7 +1698,7 @@ pub async fn attach(backend: &BoundLifecycle, request: proto::AttachRequest) -> 
             let child = decoded.child.0;
             let result = backend.attach(decoded).await;
             if let Ok(attached) = &result {
-                lifecycle::attached(attached, child.as_bytes()).map_err(post)?;
+                lifecycle::attached(attached, child.as_bytes(), backend.cut_verifier()).map_err(post)?;
             }
             (child, result)
         }
@@ -1721,7 +1721,7 @@ pub async fn restore(backend: &BoundLifecycle, request: proto::RestoreRequest) -
             let (scope, target, keeps) = (decoded.scope, decoded.target, decoded.keep_name.is_some());
             let result = backend.restore(decoded).await;
             if let Ok(done) = &result {
-                lifecycle::restore_done(done, scope, target, keeps).map_err(post)?;
+                lifecycle::restore_done(done, scope, target, keeps, backend.cut_verifier()).map_err(post)?;
             }
             (scope.database_id.0, result)
         }

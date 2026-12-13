@@ -3953,6 +3953,7 @@ dependencies = [
  "rtdb-net",
  "rtdb-observe",
  "rtdb-shard",
+ "rtdb-shard-proof",
  "rtdb-store",
  "rtdb-trust",
  "rtdb-tx",
@@ -4706,6 +4707,7 @@ dependencies = [
  "rtdb-session",
  "rtdb-shard",
  "rtdb-shard-api",
+ "rtdb-shard-proof",
  "rtdb-spatial",
  "rtdb-sql",
  "rtdb-store",
@@ -5514,7 +5516,10 @@ dependencies = [
 name = "rtdb-shard-proof"
 version = "0.1.0"
 dependencies = [
+ "bytes",
  "logkeeper-contract",
+ "prost",
+ "rtdb-adapter-api",
  "rtdb-history",
  "rtdb-log",
  "rtdb-value",

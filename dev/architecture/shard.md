@@ -254,5 +254,5 @@ The runtime tries up to two passes before waiting for a change or a retry backof
 The public `rtdb.data.v1.CutCertificate` identifies the opening before the client verifies a cut.
 `single_log` keeps field 16 and its existing wire bytes.
 `critical_placed` is field 17 and carries the R79 judge, trail, owner and reuse proofs.
-Clients construct their evidence state with the application-installed decoder for this arm.
+Clients construct their evidence state with the `CutVerifier` the composition installs for this arm (`rtdb_shard_proof::PlacedCutVerifier`, installed by host); the adapter server checks its heads, restore chain and lifecycle replies with the same installed verifier.
 An uninstalled critical opening returns the typed `rtdb.adapter/unsupported-cut-extension` anomaly before any watermark advances.

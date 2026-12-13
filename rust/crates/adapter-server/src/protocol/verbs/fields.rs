@@ -6,6 +6,7 @@ use rtdb_adapter_api::typed as typed_wire;
 
 use logkeeper_contract::Lsn;
 use prost::Message;
+use rtdb_adapter_api::evidence::certificate::CutVerifier;
 use rtdb_history::writer_evidence::VerifiedSeal;
 use tonic::Status;
 
@@ -195,8 +196,8 @@ pub(crate) fn change_groups<A>(page: &proto::RowChangePage, interests: &Interest
     Ok(())
 }
 
-pub(crate) fn fork_birth_proves(cut: &proto::Cut, proof: &proto::ForkBirthEvidence) -> bool {
-    crate::protocol::seal_evidence::verify_fork_birth(proof).is_ok_and(|birth| {
+pub(crate) fn fork_birth_proves(cut: &proto::Cut, proof: &proto::ForkBirthEvidence, verifier: Option<&'static dyn CutVerifier>) -> bool {
+    crate::protocol::seal_evidence::verify_fork_birth(proof, verifier).is_ok_and(|birth| {
         birth.child().0.as_slice() == cut.database_id.as_ref()
             && match birth.point() {
                 Some(point) => point.cut.basis.version.0 == cut.position && point.time_micros() == cut.time_micros,

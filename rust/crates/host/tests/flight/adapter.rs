@@ -547,7 +547,7 @@ fn unread_heads() -> Arc<rtdb_adapter_server::cell::heads::route::NodeHeads> {
 
     rtdb_adapter_server::cell::heads::route::NodeHeads::new(rtdb_cell::head_access::HeadAccess::new(
         rtdb_cell::registers::Registers::in_memory(), Arc::new(NoPoolLogs), None, rtdb_store::register::Cell::new("cell"),
-    ), None)
+    ), None, rtdb_host::database_runtime::install().cut_verifier())
 }
 
 #[tokio::test]
@@ -586,7 +586,7 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
     records.create_named(&cell, db, &NamedRecord::new("tenant")).await.unwrap();
     records.claim_route(&cell, "tenant", &pool, db, true).await.unwrap();
     records.put_name(&pool, "tenant", None, &NameRecord::bound(db)).await.unwrap();
-    let heads = NodeHeads::new(HeadAccess::new(registers, Arc::new(OwnerLogs(writer.cell.logs().clone())), None, cell), None);
+    let heads = NodeHeads::new(HeadAccess::new(registers, Arc::new(OwnerLogs(writer.cell.logs().clone())), None, cell), None, rtdb_host::database_runtime::install().cut_verifier());
     let monotonic = rtdb_effects::system::monotonic();
     let roots = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
     heads.attach_pool_watch("pool".into(), monotonic, rtdb_effects::system::wall(), roots);
@@ -1205,7 +1205,7 @@ mod pool_desk {
             rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
         ));
         let placement = Arc::new(TestPlacement(desk.clone()));
-        (Arc::new(PoolLifecycle::new(desk, Pool::new("p"), rtdb_effects::system::wall(), placement)), access, pool)
+        (Arc::new(PoolLifecycle::new(desk, Pool::new("p"), rtdb_effects::system::wall(), placement, rtdb_host::database_runtime::install().cut_verifier())), access, pool)
     }
 
     /// The sealed birth of `database`, created at writer epoch 1 in the pool `p` of the cell `c`.

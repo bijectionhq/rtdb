@@ -129,6 +129,11 @@ pub struct BoundLifecycle {
 }
 
 impl BoundLifecycle {
+    /// The placed cut verifier installed for this pool, or none.
+    pub(crate) fn cut_verifier(&self) -> Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier> {
+        self.api.cut_verifier()
+    }
+
     fn admit(&self, verb: Verb) -> Reply<()> {
         let needed = match verb {
             Verb::Create => AccessVerb::Create,
@@ -241,8 +246,11 @@ pub struct PoolLifecycle {
 }
 
 impl PoolLifecycle {
-    pub fn new(desk: Arc<LifecycleDesk>, pool: Pool, wall: Arc<dyn WallClock>, placement: Arc<dyn BirthPlacement>) -> Self {
-        Self { api: LifecycleApi::new(desk, pool.clone(), Arc::clone(&wall), placement), pool, wall }
+    pub fn new(
+        desk: Arc<LifecycleDesk>, pool: Pool, wall: Arc<dyn WallClock>, placement: Arc<dyn BirthPlacement>,
+        cut_verifier: Option<&'static dyn rtdb_adapter_api::evidence::certificate::CutVerifier>,
+    ) -> Self {
+        Self { api: LifecycleApi::new(desk, pool.clone(), Arc::clone(&wall), placement, cut_verifier), pool, wall }
     }
 }
 

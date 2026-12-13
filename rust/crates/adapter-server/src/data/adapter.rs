@@ -2056,8 +2056,8 @@ mod tests {
             refresh.require_cut_evidence = true;
             let mut pages = reading(&writer, epoch).await.checked_read(DecodedRead::try_from(&refresh).unwrap()).await.unwrap().chunks;
             let refreshed = pages.next().await.unwrap().unwrap();
-            use rtdb_adapter_api::evidence::certificate::{AckVerdict, ClientState, PlacedCutDecoder, verify_ack_refresh, verify_applied};
-            let mut ack_state = ClientState::with_extension(&PlacedCutDecoder, Default::default());
+            use rtdb_adapter_api::evidence::certificate::{AckVerdict, ClientState, verify_ack_refresh, verify_applied};
+            let mut ack_state = ClientState::with_verifier(&rtdb_shard_proof::PlacedCutVerifier, Default::default());
             assert_eq!(verify_applied(&applied, writer.database_id(), None, &mut ack_state).unwrap(), AckVerdict::Provisional);
             assert_eq!(ack_state.history.head_watermark, 0);
             let roster = verify_ack_refresh(&refreshed, writer.database_id(), &mut ack_state).unwrap();

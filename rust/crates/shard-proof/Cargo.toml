@@ -9,9 +9,14 @@ publish.workspace = true
 
 [dependencies]
 logkeeper-contract.workspace = true
+rtdb-adapter-api.workspace = true
 rtdb-history.workspace = true
 rtdb-log.workspace = true
 rtdb-value.workspace = true
+
+[dev-dependencies]
+bytes.workspace = true
+prost.workspace = true
 
 [lints]
 workspace = true
