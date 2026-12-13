@@ -6124,6 +6124,14 @@ Implementation only under owner items 31 and 33. The following commands and reca
 - `cargo test --locked -p rtdb-host --features hosted --test flight both_publication_verbs_commit_keyed_layout_and_program_head_at_one_cut`
 - `cargo test --locked -p rtdb-shard first_place_refuses_multiple_keyed_lanes_without_changing_custody`
 - The fold-persisted lane group includes the placed birth cut, filtered inheritance, exact sweep rediscovery and bounded pre-Place wake selection.
+
+## kf-emb — embedded fixed fan-out due and restore
+
+- `cargo test --locked -p rtdb-embedded --lib embedded_fixed_fanout` covers an idle split with an old armed or pending wake, and a restored merge with two older wakes and an existing successor.
+- `cargo test --locked -p rtdb-fold-persisted --lib row_deadlines::lanes::tests` covers the shared conversion and checkpoint-address extraction on its original call sites.
+- The embedded fixture enters the selected reaction arm directly because the embedded API offers inline Submit and Repartition requires Publish.
+- Run the R74 mutation controls during qualification with `(cd verification/rtdb && python3 -B -m unittest shell_gate.ShellTests.test_keyed_changes_mutants)`.
+
 ## S2 seated fork read
 
 - Run `cargo test --locked -p rtdb-writer a_seated_fork_cannot_answer_after_the_owner_binding_ends` and `cargo test --locked -p rtdb-host --features hosted --test shard_birth_deadlines`.

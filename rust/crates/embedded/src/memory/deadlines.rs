@@ -4,7 +4,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::event::{ChangeEventOrder, change_event_key, is_writer_change_key};
 use rtdb_history::fork_filter::ForkFilter;
-use rtdb_history::row_deadline::{DEFAULT_FIRED_PAGE_SIZE, FiredKey, FiredRow, MAX_FIRED_PAGE_SIZE, REACTION_PURPOSE, RowAddress, RowRange, reconcile_restored_slots};
+use rtdb_history::row_deadline::{DEFAULT_FIRED_PAGE_SIZE, FiredKey, FiredRow, MAX_FIRED_PAGE_SIZE, REACTION_PURPOSE, RowAddress, RowRange, Slot, Slots, reconcile_restored_slots};
 use rtdb_value::{
     coord::Version,
     error::{Anomaly, IncorrectKind, Kind},
@@ -144,27 +144,61 @@ impl MemoryDatabase {
         }
     }
 
-    /// Fire every armed slot whose deadline has been reached by the supplied keeper-time lower bound.
-    /// Firing changes the slot state at the head without writing a transaction.
+    /// Fire due slots and convert superseded due or pending keyed wakes at the current head.
+    /// The slot changes take effect together without writing a transaction.
     pub fn fire_due_deadlines(&mut self, witnessed: Timestamp) -> Result<()> {
         self.require_live()?;
         self.witness_time(witnessed);
         let now = self.retention.witnessed_time().0;
         let erased = self.erasures.lock().expect("memory erase ledger").closed_units(rtdb_value::coord::DatabaseId(self.id));
-        let due: Vec<_> = self.state.deadlines.iter().filter(|(row, _)| !self.state.deadline_row_erased(row, &erased))
-            .flat_map(|(row, slots)| slots.armed().filter(|(_, armed)| armed.at_micros <= now)
-                .map(move |(role, armed)| (row.clone(), role.to_owned(), armed.event_id)))
-            .collect();
-        if due.is_empty() { return Ok(()); }
+        let mut changes = BTreeMap::new();
+        for (row, slots) in self.state.deadlines.iter().filter(|(row, _)| !self.state.deadline_row_erased(row, &erased)) {
+            if self.stage_due_reaction_conversion(row, slots, now, &mut changes)? { continue; }
+            for (role, armed) in slots.armed().filter(|(_, armed)| armed.at_micros <= now) {
+                changes.entry(row.clone()).or_insert_with(|| slots.clone())
+                    .fire(role, armed.event_id, now).expect("an eligible slot fires");
+            }
+        }
+        if changes.is_empty() { return Ok(()); }
 
         let state = Arc::make_mut(&mut self.state);
-        for (row, role, event_id) in due {
-            state.deadlines.get_mut(&row).expect("the due row was selected at this head")
-                .fire(&role, event_id, now).expect("an eligible slot fires");
+        for (row, slots) in changes {
+            if slots.is_empty() {
+                state.deadlines.remove(&row);
+            } else {
+                state.deadlines.insert(row, slots);
+            }
         }
         let entry = self.history.get_mut(&self.head).expect("the head snapshot is retained");
         entry.state = Arc::clone(&self.state);
         Ok(())
+    }
+
+    fn stage_due_reaction_conversion(
+        &self, row: &RowAddress, slots: &Slots, now: i64, changes: &mut BTreeMap<RowAddress, Slots>,
+    ) -> Result<bool> {
+        let Some(slot) = slots.get(REACTION_PURPOSE) else { return Ok(false); };
+        if matches!(slot, Slot::Armed(armed) if armed.at_micros > now) { return Ok(false); }
+        let Some((_, id, _, _)) = ReactionAddress::lane_parts(&row.row_key) else { return Ok(false); };
+        let firing = ReactionFiring::new(row.table.clone(), &row.row_key, slot.schedule().event_id).ok_or_else(stale_lane)?;
+        let enrollment = self.state.reactions.enrollment(id).ok_or_else(stale_lane)?;
+        let layout = enrollment.layout().ok_or_else(stale_lane)?;
+        if !firing.is_superseded_by(layout) { return Ok(false); }
+
+        let key = enrollment.interest.keyed().expect("a keyed layout has a selector").key();
+        let progress = self.state.reaction_progress.get(firing.address()).ok_or_else(stale_lane)?;
+        let at = Version(self.head);
+        changes.insert(row.clone(), Slots::default());
+        for wake in firing.conversion_wakes(layout, progress, at,
+            |lane| self.newest_lane_receipt(firing.address(), key, lane, at, &[]))
+        {
+            let wake = wake?;
+            let slots = changes.entry(wake.row.clone()).or_insert_with(|| self.state.deadlines.get(&wake.row).cloned().unwrap_or_default());
+            if let Some(armed) = wake.observe(slots)? && armed.at_micros <= now {
+                slots.fire(REACTION_PURPOSE, armed.event_id, now).expect("an eligible successor fires");
+            }
+        }
+        Ok(true)
     }
 
     /// The fired, unclaimed slots at the head in hosted fired-key order, after the exclusive continuation.
@@ -198,13 +232,10 @@ impl MemoryDatabase {
         let revision = Version(marker);
         let mut reactions = BTreeMap::new();
         for (row, slots) in &state.deadlines {
-            let Some((place, id)) = ReactionAddress::parts(&row.row_key) else { continue; };
+            let Some((_, id)) = ReactionAddress::parts(&row.row_key) else { continue; };
             let reconciled = slots.rewind_reaction(self.state.deadlines.get(row), cap_time, marker, cap);
-            let restored = match ReactionAddress::lane_parts(&row.row_key) {
-                Some((_, _, _, start)) => ReactionAddress::new(row.table.clone(), place, id).ok_or_else(stale_lane)?
-                    .lane(revision, start).row().clone(),
-                None => row.clone(),
-            };
+            let layout = state.reactions.enrollment(id).and_then(AdmittedInterest::layout);
+            let restored = ReactionAddress::reopened_lane(row, layout, revision).unwrap_or_else(|| row.clone());
             reactions.insert(restored, reconciled);
         }
         let reopened = state.reactions.enrollments().cloned().map(|mut entry| {

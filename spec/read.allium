@@ -634,6 +634,10 @@ entity KeyedReactionFiring {
     -- A current armed or fired-pending slot keeps its UUID when old debt coalesces into it.
     -- An old firing stays discoverable from the durable fired index after notification until its exact slot retires.
     -- Armed timers and bounded fired-index scans resume conversion without application writes or polling.
+    -- An embedded due pass converts both due armed wakes and already pending wakes of superseded generations at the current head.
+    -- The embedded pass publishes retirement and successor changes in one head snapshot and fires eligible successors within that pass.
+    -- Restore moves only canonical lane addresses of the selected checkpoint layout to the marker generation.
+    -- Superseded checkpoint wakes retain their original generation and address until conversion.
     -- Every owed receipt has a current wake or a durable older wake that owes conversion at its place.
     layout: KeyedReactionLayout
     start_hash: Integer

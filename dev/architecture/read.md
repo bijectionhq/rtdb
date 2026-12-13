@@ -538,7 +538,10 @@ LookupReactionLane joins the exact pending UUID with the current generation, lan
 A sealed layout witness also guards an unchanged-count deployment.
 A stale old-generation firing is converted on demand at its exact place, including through the durable fired-index sweep.
 Conversion seeks each new window independently and coalesces into any current wake, preserving its event UUID.
+The embedded due pass applies the same conversion to both due armed wakes and already pending wakes, publishing retirements and eligible successor firings together at the head.
 Restore preserves the selected count and exact surviving frontiers under the marker generation, and fork seeds the selected count at the child birth cut.
+Only canonical addresses of the selected checkpoint layout move to the restore marker generation.
+Older wakes keep their original addresses and remain eligible for conversion.
 Placed admission limits keyed custody to one full-domain lane.
 Its history pin covers the least advanced frontier, and the same expiry and warning behavior applies as on ordinary Changes.
 Each hosted typed row event carries a writer receipt with its commit cut and an opaque event key.

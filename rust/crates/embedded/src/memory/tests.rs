@@ -3012,6 +3012,134 @@ fn embedded_fixed_fanout_checks_exact_firings_and_reopens_the_restored_generatio
 }
 
 #[test]
+fn embedded_fixed_fanout_converts_idle_armed_and_pending_wakes() {
+    use rtdb_history::row_deadline::{REACTION_PURPOSE, RowRange};
+    use rtdb_typed::{changes::lanes::{LaneCommit, LaneCount}, submit::reaction::{ReactionFiring, ReactionLaneMutation, ReactionMutation}};
+
+    let reaction = uuid::Uuid::from_u128(76);
+    let count = LaneCount::try_from(2).unwrap();
+    let rows = RowRange { table: None, start: &[], end: None };
+    let scope = ReaderScope::Unrestricted;
+    for already_fired in [false, true] {
+        let (mut db, address, left, right) = embedded_fanout_fixture(reaction, LaneCount::ONE);
+        let old = address.lane(Version(2), 0);
+        let event = db.state.deadlines[old.row()].get(REACTION_PURPOSE).unwrap().schedule().event_id;
+        if already_fired {
+            db.fire_due_deadlines(Timestamp(2)).unwrap();
+            assert_eq!(db.fired_deadlines(rows, None, 4).unwrap()[0].slot.armed.event_id, event);
+        }
+        let generation = commit_embedded_repartition(&mut db, reaction, Version(2), count);
+        db.fire_due_deadlines(Timestamp(3)).unwrap();
+        assert_eq!(db.cut().basis.version(), generation);
+        assert!(!db.state.deadlines.contains_key(old.row()));
+        let fired = db.fired_deadlines(rows, None, 4).unwrap();
+        assert_eq!(fired.len(), 2);
+
+        for (fired, (id, time)) in fired.into_iter().zip([(left, 4), (right, 5)]) {
+            let successor = fired.slot.armed.event_id;
+            assert_ne!(successor, event);
+            let firing = ReactionFiring::new(fired.row.table, &fired.row.row_key, successor).unwrap();
+            let lane = db.reaction_lane_for_firing(&firing, [4; 32], &scope).unwrap().lane;
+            assert_eq!(lane.guard().layout_generation, generation);
+            let selection = KeyedSelection::row_id(table(), b"one".to_vec(), lane.range(), false).unwrap();
+            let Changes::Page { groups, .. } = db.keyed_lane_changes(&lane, None, ChangeLimits::default(), &selection, &scope)
+                .unwrap() else { panic!("expected a lane page"); };
+            let [group] = groups.as_slice() else { panic!("one pre-repartition commit"); };
+            let [posting] = group.events.as_slice() else { panic!("one receipt per lane"); };
+            assert_eq!(group.at, Version(2));
+            assert_eq!(posting.change.id, [id]);
+            let through = db.writer_change_cursor(posting.receipt.cursor()).unwrap();
+            let advance = ReactionLaneMutation { reaction, place: b"one".to_vec(),
+                commit: LaneCommit::Advance { lane: lane.guard(), firing: successor, through } };
+            assert!(matches!(apply(&mut db, time, vec![Mutation::Reaction(ReactionMutation::Lane(advance))]), Evidence::Applied { .. }));
+        }
+        db.fire_due_deadlines(Timestamp(6)).unwrap();
+        assert!(db.fired_deadlines(rows, None, 4).unwrap().is_empty());
+    }
+}
+
+#[test]
+fn embedded_fixed_fanout_restore_reopens_only_checkpoint_layout_wakes() {
+    use rtdb_history::row_deadline::{REACTION_PURPOSE, RowRange};
+    use rtdb_typed::{changes::lanes::LaneCount, submit::reaction::ReactionFiring};
+
+    let reaction = uuid::Uuid::from_u128(77);
+    let two = LaneCount::try_from(2).unwrap();
+    let (mut db, address, left, right) = embedded_fanout_fixture(reaction, two);
+    let obsolete = [address.lane(Version(2), 0), address.lane(Version(2), 1 << 31)];
+    let event_at = |db: &MemoryDatabase, row: &RowAddress| db.state.deadlines[row].get(REACTION_PURPOSE).unwrap().schedule().event_id;
+    let prior_events = obsolete.each_ref().map(|lane| event_at(&db, lane.row()));
+    let generation = commit_embedded_repartition(&mut db, reaction, Version(2), LaneCount::ONE);
+    apply(&mut db, 4, vec![put(left, "checkpoint wake", b"fixture/a")]);
+    let cap = db.cut().basis.position();
+    let current = event_at(&db, address.lane(generation, 0).row());
+    commit_embedded_repartition(&mut db, reaction, generation, two);
+    let marker = db.restore(cap, Timestamp(6)).unwrap().basis.version();
+    let reopened = address.lane(marker, 0);
+
+    assert_eq!(db.state.deadlines.len(), 3);
+    for (old, event) in obsolete.iter().zip(prior_events) {
+        assert_eq!(event_at(&db, old.row()), event);
+    }
+    assert_eq!(event_at(&db, reopened.row()), current);
+    assert!(!db.state.deadlines.contains_key(address.lane(marker, 1 << 31).row()));
+
+    db.fire_due_deadlines(Timestamp(7)).unwrap();
+    assert_eq!(db.state.deadlines.len(), 1);
+    let fired = db.fired_deadlines(RowRange { table: None, start: &[], end: None }, None, 4).unwrap();
+    let [fired] = fired.as_slice() else { panic!("one coalesced wake"); };
+    assert_eq!(&fired.row, reopened.row());
+    assert_eq!(fired.slot.armed.event_id, current);
+    let scope = ReaderScope::Unrestricted;
+    let firing = ReactionFiring::new(fired.row.table.clone(), &fired.row.row_key, current).unwrap();
+    let lane = db.reaction_lane_for_firing(&firing, [4; 32], &scope).unwrap().lane;
+    let selection = KeyedSelection::row_id(table(), b"one".to_vec(), lane.range(), false).unwrap();
+    let Changes::Page { groups, .. } = db.keyed_lane_changes(&lane, Some(cap), ChangeLimits::default(), &selection, &scope)
+        .unwrap() else { panic!("expected the surviving lane page"); };
+    let mut ids = groups.into_iter().flat_map(|group| group.events.into_iter().map(move |event| (group.at, event.change.id[0])))
+        .collect::<Vec<_>>();
+    ids.sort_unstable();
+    let mut expected = [(Version(2), left), (Version(2), right), (Version(4), left)];
+    expected.sort_unstable();
+    assert_eq!(ids, expected);
+}
+
+fn embedded_fanout_fixture(
+    reaction: uuid::Uuid, count: rtdb_typed::changes::lanes::LaneCount,
+) -> (MemoryDatabase, rtdb_typed::submit::reaction::ReactionAddress, u8, u8) {
+    use rtdb_typed::submit::reaction::{ReactionAddress, ReactionInterest, ReactionMutation};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    let table = table();
+    let table_ref = table.table_ref();
+    let hash = |id| db.row_iids.row_coordinate(&table_ref, &rtdb_value::place::row_key(b"one", &[id]));
+    let left = (1..=255).find(|&id| hash(id) < 1 << 31).unwrap();
+    let right = (1..=255).find(|&id| hash(id) >= 1 << 31).unwrap();
+    let interest = ReactionInterest::new_keyed(reaction, table, None, KeySelector::RowId, count).unwrap();
+    assert!(matches!(apply(&mut db, 2, vec![Mutation::Reaction(ReactionMutation::Enroll(interest)),
+        put(left, "left", b"fixture/a"), put(right, "right", b"fixture/a")]), Evidence::Applied { .. }));
+    (db, ReactionAddress::new(table_ref, b"one", reaction).unwrap(), left, right)
+}
+
+// Repartition is Publish-only. Start from the selected arm because MemoryDatabase exposes inline Submit.
+fn commit_embedded_repartition(
+    db: &mut MemoryDatabase, id: uuid::Uuid, expected_generation: Version, lane_count: rtdb_typed::changes::lanes::LaneCount,
+) -> Version {
+    use rtdb_typed::submit::reaction::ReactionMutation;
+
+    let time = Timestamp(db.cut().system_time.0 + 1);
+    let version = Version(db.next_cut(time).unwrap());
+    let mut state = db.state.as_ref().clone();
+    state.time = Some(time);
+    let mut effects = Effects::default();
+    let ops = [Mutation::Reaction(ReactionMutation::Repartition { id, expected_generation, lane_count })];
+    state.apply_reactions(version, Some(([4; 32], &ops)), &[], db, &mut effects.feed, &BTreeSet::new()).unwrap();
+    db.publish(version.0, state, effects);
+    version
+}
+
+#[test]
 fn keyed_reaction_frontier_holds_reclaim_until_advance_or_withdrawal() {
     use rtdb_history::row_deadline::RowRange;
     use rtdb_typed::{

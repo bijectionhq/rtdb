@@ -272,6 +272,15 @@
     },
     {
       "paths": [
+        "rust/crates/embedded/src/memory/deadlines.rs"
+      ],
+      "require": {
+        "embedded due processing converts superseded armed and pending wakes before ordinary firing (R74)": "(?s)pub fn fire_due_deadlines.*?if self\\.stage_due_reaction_conversion\\(row, slots, now, &mut changes\\)\\? \\{ continue; \\}\\s*for \\(role, armed\\) in slots\\.armed\\(\\).*?Arc::make_mut\\(&mut self\\.state\\).*?fn stage_due_reaction_conversion[^\\{]*\\{\\s*let Some\\(slot\\) = slots\\.get\\(REACTION_PURPOSE\\) else \\{ return Ok\\(false\\); \\};\\s*if matches!\\(slot, Slot::Armed\\(armed\\) if armed\\.at_micros > now\\) \\{ return Ok\\(false\\); \\}.*?if !firing\\.is_superseded_by\\(layout\\) \\{ return Ok\\(false\\); \\}.*?self\\.state\\.reaction_progress\\.get\\(firing\\.address\\(\\)\\).*?changes\\.insert\\(row\\.clone\\(\\), Slots::default\\(\\)\\);.*?firing\\.conversion_wakes\\(layout, progress, at,\\s*\\|lane\\| self\\.newest_lane_receipt\\(firing\\.address\\(\\), key, lane, at, &\\[\\]\\)\\).*?changes\\.entry\\(wake\\.row\\.clone\\(\\)\\)\\.or_insert_with\\(\\|\\| self\\.state\\.deadlines\\.get\\(&wake\\.row\\)\\.cloned\\(\\)\\.unwrap_or_default\\(\\)\\).*?wake\\.observe\\(slots\\)\\?",
+        "embedded rewind keeps superseded slots at their checkpoint addresses (R74)": "(?s)fn restore_deadlines.*?for \\(row, slots\\) in &state\\.deadlines.*?let layout = state\\.reactions\\.enrollment\\(id\\)\\.and_then\\(AdmittedInterest::layout\\);\\s*let restored = ReactionAddress::reopened_lane\\(row, layout, revision\\)\\.unwrap_or_else\\(\\|\\| row\\.clone\\(\\)\\);\\s*reactions\\.insert\\(restored, reconciled\\);.*?entry\\.reopen\\(revision\\);"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/fold-persisted/src/history.rs"
       ],
       "require": {

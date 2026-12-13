@@ -28394,6 +28394,20 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(shell, "only a canonical lane of the selected checkpoint layout reopens under the marker (R74)",
             "generation != layout.generation || layout.count.range(start).is_none()",
             ("generation != layout.generation", "layout.count.range(start).is_none()"))
+        self.check_rejected_replacements(shell, "embedded due processing converts superseded armed and pending wakes before ordinary firing (R74)",
+            "if self.stage_due_reaction_conversion(row, slots, now, &mut changes)? { continue; }",
+            ("",))
+        self.check_rejected_replacements(shell, "embedded due processing converts superseded armed and pending wakes before ordinary firing (R74)",
+            "matches!(slot, Slot::Armed(armed) if armed.at_micros > now)",
+            ("!matches!(slot, Slot::Armed(armed) if armed.at_micros <= now)",))
+        self.check_rejected_replacements(shell, "embedded rewind keeps superseded slots at their checkpoint addresses (R74)",
+            "ReactionAddress::reopened_lane(row, layout, revision).unwrap_or_else(|| row.clone())",
+            ("if let Some((place, id, _, start)) = ReactionAddress::lane_parts(&row.row_key) && layout.is_some() { "
+             "ReactionAddress::new(row.table.clone(), place, id).unwrap().lane(revision, start).row().clone() "
+             "} else { row.clone() }",))
+        self.check_rejected_replacements(shell, "embedded rewind keeps superseded slots at their checkpoint addresses (R74)",
+            "let layout = state.reactions.enrollment(id).and_then(AdmittedInterest::layout);",
+            ("let layout = self.state.reactions.enrollment(id).and_then(AdmittedInterest::layout);",))
         self.check_rejected_replacements(shell, "fired conversion is supplied by a bounded old-generation durable range (R74)",
             "self.visit_fired(roots.fired", ("self.visit_fired(None",))
         self.check_rejected_replacements(shell, "conversion seeks from each exclusive window of surviving history (R74)",
