@@ -386,8 +386,8 @@ impl WriterCore {
         }
         self.require_keyed_turn(&turn).map_err(Anomaly::with_prior_use_unknown)?;
         let pages = self.publication_pages()?;
-        let directory = crate::publication::Directory::new(&pages, &self.options.memory);
         self.erasure_work().refresh_ledgers_now().await.map_err(Anomaly::with_prior_use_unknown)?;
+        let directory = crate::publication::Directory::new(&pages, &self.options.memory);
         let current = self.state().transactions.head().with_lineage_erasures(self.erasure_reader.current());
         let predecessor_position = self.state().stream.version(self.state().head)?.0;
         let holds = rtdb_unit_store::held_answers::HeldAnswers::new(Arc::clone(self.buffers.object_store()), self.options.database);
