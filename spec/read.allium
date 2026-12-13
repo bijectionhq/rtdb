@@ -696,6 +696,7 @@ entity TypedFeedPage {
     -- A put masked directly by a closed attachment covers its original valid-time slice with an erased image, whether it comes from live memory, a flushed page or a compacted page.
     -- On a governed table, a reader without table-wide row authority sees both fresh and persisted redactions as ordinary deletes over their original valid-time slices.
     -- This projection applies before SQL scan and as-of resolution, point histories, ordered history resolution and feed image or marker selection.
+    -- Label-restricted SQL point lookups take the visibility-aware primary scan, and the header-only fast path also defers to the primary scan when applying the mask requires stored attachments.
     -- A restricted feed predecessor covers its redacted slice without returning an image or turning the following delete into an erased address.
     -- Each owner of a placed page uses the shared closure, and delivery rechecks it after the owners' pages have been merged.
     -- An ancestor mask advance ends a live stream with incomplete history before a local apply or owner resolution is required.

@@ -40,6 +40,10 @@ pub(crate) async fn table_point_rows_with_pages(
         || !request.bounds.system_time.is_point() || !request.bounds.valid_time.is_point() {
         return Ok(None);
     }
+    // Entity-history sidecars carry headers only. Resolve through the primary scan when it needs attachments.
+    if !rtdb_fold_persisted::snapshot::unit_mask_columns(request.snapshot.lineage_erasures(), table).is_empty() {
+        return Ok(None);
+    }
     let read_ahead = request.memory.snapshot_budget().is_some();
     match read_history(request, keys, read_ahead, pages).await {
         Err(error) if (read_ahead || pages.is_some()) && error.is(&Kind::Busy(BusyKind::ResourceExhausted)) => {

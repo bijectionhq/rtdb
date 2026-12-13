@@ -514,6 +514,7 @@ Their runtime and proof verification is recorded in `VERIFY-DEBT.md`.
 | A reader with restricted row authority resolves a redaction as ordinary delete coverage. | MOVED | `captured-erasure` binds the shared event projection and SQL's effective row access before the temporal resolver. |
 | Point and ordered histories apply the same disclosure before returning or resolving their slices. | NEW | `captured-erasure` binds the declaration at the admitted point cut, in-place point projection, ordered history projection, and typed version consumption. |
 | The receipt and before-image paths enforce restricted disclosure while retaining opaque receipt order and slice coverage. | MOVED | `captured-erasure`, `change-feed`, `sealed-changes`, `carried-delete-before-image` and `keyed-changes` bind governed receipt access, ordinary delete coverage and the original writer receipt. |
+| The header-only point fast path cannot bypass table visibility or read past a closed attachment. | ADDED | `captured-erasure` binds the visibility gate before choosing the fast path and the attachment gate before opening headers. |
 
 ## PC-D23 fork upload admission
 

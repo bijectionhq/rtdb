@@ -6392,3 +6392,5 @@ Implementation only under owner items 31 and 33. The following commands and reca
 
 - Written and unrun: `cargo test --locked -p rtdb-sql --test binding create_and_alter_table_refuse_the_erasure_attachment_column`.
 - Written and unrun: `cargo test --locked -p rtdb-wire every_decision_leaf_round_trips_on_its_own_error_kind` also covers `Incorrect(ReservedColumn)`.
+
+- Live D21B point acceleration regression written and unrun: `cargo test --locked -p rtdb-query run_index_point_reads_only_the_prefix_and_reuses_it_for_gathering` also verifies that a captured closure declines the header-only route.

@@ -1367,6 +1367,12 @@ use rtdb_query_operators::expression_execution::OuterRows;
         assert_eq!(columns.columns[0].value(0).unwrap(), Value::I64(2));
         assert_eq!(page_reads(&inner, &probe, &key).await, sealed_reads(&inner, &key, [prefix.clone(), prefix]).await);
 
+        let mut closed = rtdb_fold_core::erasure::LineageErasures::default();
+        closed.close_units([rtdb_value::unit_digest::UnitDigest::of(b"closed").0], Timestamp(100));
+        let masked = snapshot.clone().with_lineage_erasures(Arc::new(closed));
+        let masked = crate::point_read::ScanRequest { snapshot: &masked, ..request };
+        assert!(crate::entity_history::table_point_rows(&masked, &keys).await.unwrap().is_none());
+
         let original = inner.read_object(&key, ObjectRead::Whole).await.unwrap();
         let mut damaged = original.to_vec();
         damaged[0] ^= 1;

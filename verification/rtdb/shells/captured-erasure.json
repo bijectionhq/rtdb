@@ -299,6 +299,22 @@
       "require": {
         "typed declarations exclude the engine prefix and share the stored attachment name": "fn declared_identifier\\(name: &str\\) -> bool \\{[\\s\\S]*?&& bytes\\[0\\]\\.is_ascii_lowercase\\(\\)[\\s\\S]*?pub use rtdb_value::unit_digest::UNITS;[\\s\\S]*?self\\.columns\\.iter\\(\\)\\.any\\(\\|column\\| !declared_identifier\\(&column\\.name\\)\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/query/src/scan/open.rs"
+      ],
+      "require": {
+        "restricted point lookups take the visibility-aware primary scan": "let restricted = database\\.snapshots\\(\\)\\.any\\(\\|snapshot\\| visibility\\.restricts_table\\(governed\\(snapshot\\)\\)\\);[\\s\\S]*?let accelerate = scan\\.nullness\\.is_empty\\(\\) && !database\\.is_shared\\(\\) && !restricted;[\\s\\S]*?let \\(path, opened\\) = if accelerate \\{[\\s\\S]*?open_point_path\\(&selector, &projection, bounds\\)\\.await\\?[\\s\\S]*?OpenedPartition::Primary\\(projection\\.plain\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/query/src/entity_history.rs"
+      ],
+      "require": {
+        "header-only point acceleration declines when closure matching requires attachments": "if !rtdb_fold_persisted::snapshot::unit_mask_columns\\(request\\.snapshot\\.lineage_erasures\\(\\), table\\)\\.is_empty\\(\\) \\{\\s*return Ok\\(None\\);\\s*\\}\\s*let read_ahead"
+      }
     }
   ]
 }
