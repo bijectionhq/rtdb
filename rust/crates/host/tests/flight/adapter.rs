@@ -1902,6 +1902,14 @@ use rtdb_adapter_server::data::service::DataRoutes;
         }
     }
 
+    fn puts(retry: u8, rows: &[Row]) -> proto::SubmitRequest {
+        let mutations = (0..rows.len()).map(|row| proto::mutation::Op::Put(proto::Put {
+            table: Some(table()), row: u32::try_from(row).unwrap(), terms: vec![], generation_units: vec![],
+        })).collect();
+        let arrow_ipc = typed_rows::encode(&definition(), rows, None).unwrap();
+        submit(retry, mutations, vec![proto::TableRows { table: Some(table()), arrow_ipc }])
+    }
+
     /// Defines `public.notes` and puts `rows` at one place.
     fn define_and_put(retry: u8, rows: &[Row]) -> proto::SubmitRequest {
         let definition = definition();
@@ -2095,11 +2103,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let permit = running.node.try_reserve_attachment_open().unwrap().unwrap();
         running.node.attach_hosted("tenant".into(), serving, AttachmentAt { database: DATABASE, version: epoch, segment: 1 }, permit).await.unwrap();
         let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
-        let def = definition();
         let row_at = |place: &[u8], id: &[u8]| Row { place: place.to_vec(), units: Default::default(), ..row(id, b"") };
-        let puts = |retry, rows: &[Row]| submit(retry, (0..rows.len()).map(|row| proto::mutation::Op::Put(proto::Put {
-            table: Some(table()), row: row as u32, terms: vec![], generation_units: vec![],
-        })).collect(), vec![proto::TableRows { table: Some(table()), arrow_ipc: typed_rows::encode(&def, rows, None).unwrap() }]);
         assert!(matches!(send(&mut client, define_and_put(1, &[row_at(b"a", b"old"), row_at(b"b", b"live")])).await,
             submit_reply::Outcome::Applied(_)));
         let delete = submit(2, vec![proto::mutation::Op::Delete(proto::RowId {
