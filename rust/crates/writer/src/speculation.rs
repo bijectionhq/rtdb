@@ -623,18 +623,18 @@ impl SpeculativeHead {
     }
 
     /// After [`Self::withdraw`]: folds one record committed beyond the acknowledged prefix.
-    pub fn recover_decoded(&mut self, position: u64, record: TransactionRecord) -> Result<Option<Receipt>> {
-        self.recover_staged(position, record).map(|applied| applied.receipt)
+    pub async fn recover_decoded(&mut self, buffers: &Arc<BufferPool>, position: u64, record: TransactionRecord) -> Result<Option<Receipt>> {
+        self.recover_staged(buffers, position, record).await.map(|applied| applied.receipt)
     }
 
     /// [`Self::recover_decoded`], answering the write it staged with the receipt (SHARD-v2 R69: a share an owner folds
     /// publishes the write's automatic-expiry delta).
-    pub fn recover_staged(&mut self, position: u64, record: TransactionRecord) -> Result<rtdb_tx::transact::Applied> {
+    pub async fn recover_staged(&mut self, buffers: &Arc<BufferPool>, position: u64, record: TransactionRecord) -> Result<rtdb_tx::transact::Applied> {
         if !self.in_flight.is_empty() {
             return Err(order_error("Withdraw before recovering committed records"));
         }
         self.next_generation();
-        let applied = self.durable.apply_staged(position, record)?;
+        let applied = self.durable.apply_prefetched_staged(buffers, position, record).await?;
         self.meta = Arc::clone(&self.durable.head().meta);
         self.cut = self.durable.cut();
         Ok(applied)

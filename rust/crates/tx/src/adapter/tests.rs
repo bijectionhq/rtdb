@@ -41,6 +41,7 @@ struct View {
     placed_escrow_due: bool,
     escrow_claim: Option<rtdb_typed::escrow::FenceOwner>,
     escrow_issuer: Option<Digest>,
+    terminal_revocations: BTreeMap<Digest, rtdb_value::principal_revocation::TerminalPrincipalRevocation>,
     expiry_versions: BTreeMap<(TableName, Vec<u8>), rtdb_index::projection::VersionId>,
     bindings: BTreeMap<Vec<u8>, rtdb_typed::erase::binding::BindingEvidence>,
     binding_time: rtdb_typed::erase::binding::BindingTime,
@@ -67,6 +68,10 @@ impl Predecessor for View {
 
     fn escrow_claim(&self) -> Option<rtdb_typed::escrow::FenceOwner> { self.escrow_claim }
     fn escrow_issuer(&self) -> Option<Digest> { self.escrow_issuer }
+
+    fn terminal_revocation(&self, principal: &Digest) -> Option<&rtdb_value::principal_revocation::TerminalPrincipalRevocation> {
+        self.terminal_revocations.get(principal)
+    }
     fn admits_escrow_due(&self) -> bool { self.placed_escrow_due }
     fn generation_floor(&self, protection: &[u8; 32]) -> rtdb_typed::generation_floor::GenerationFloor { self.generation_floors.get(protection) }
     fn head(&self) -> Head { head() }

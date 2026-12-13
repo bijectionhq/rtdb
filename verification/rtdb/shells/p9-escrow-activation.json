@@ -47,7 +47,7 @@
         "rust/crates/fold-persisted/src/history/fence_edits.rs"
       ],
       "require": {
-        "the fence decoder refuses the operator seal arm before terminal revocation ingestion": "Kind::OperatorSealFenceRange\\(_\\) => \\{\\s*return Err\\(invalid\\(\"An operator range seal is not admitted before terminal revocation ingestion\"\\)\\);\\s*\\}"
+        "the retained operator seal requires the explicit IdEnd marker": "Kind::OperatorSealFenceRange\\(seal\\) => \\{\\s*if seal\\.id_end\\.is_none\\(\\) \\{\\s*return Err\\(invalid\\(\"An operator fence seal requires IdEnd\"\\)\\);\\s*\\}\\s*FenceWrite::OperatorSeal"
       }
     },
     {
@@ -55,7 +55,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "replay takes the issuer cell from the log scope and epoch from the frame": "let scope = log.seat\\(\\).map\\(\\|seat\\| seat.log.scope\\(\\)\\);\\s*let cell = scope.as_ref\\(\\).map\\(\\|scope\\| scope.cell.as_str\\(\\)\\);\\s*self.apply_with_version\\(lsn, entry, charge, cell, Self::read_stream\\).await[\\s\\S]*?record.check_escrow_replay_scope\\(cell\\.map\\(\\|cell\\| \\(cell, entry\\.epoch\\)\\)\\)\\?;\\s*receipt = self.transactions.apply\\(frame_version.0, record\\)\\?;"
+        "replay takes the issuer cell from the log scope and epoch from the frame": "let scope = log.seat\\(\\).map\\(\\|seat\\| seat.log.scope\\(\\)\\);\\s*let cell = scope.as_ref\\(\\).map\\(\\|scope\\| scope.cell.as_str\\(\\)\\);\\s*self.apply_with_version\\(lsn, entry, charge, cell, Self::read_stream\\).await[\\s\\S]*?record.check_escrow_replay_scope\\(cell\\.map\\(\\|cell\\| \\(cell, entry\\.epoch\\)\\)\\)\\?;\\s*receipt = self\\.transactions\\.apply_prefetched\\(&self\\.buffers, frame_version\\.0, record\\)\\.await\\?;"
       }
     },
     {
@@ -63,7 +63,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
       ],
       "require": {
-        "the recorded issuer opening must match both log cell and writer epoch": "check_issuer_scope\\(opening.authority\\(\\), log\\)\\?;[\\s\\S]*?let \\(cell, epoch\\) = log.ok_or_else\\(invalid_record\\)\\?;\\s*if cell != authority.cell\\(\\).as_str\\(\\)\\s*\\|\\| !authority.term\\(\\).is_some_and\\(\\|term\\| term.writer_epoch.get\\(\\) == epoch.0\\)\\s*\\{\\s*return Err\\(invalid_record\\(\\)\\);"
+        "the recorded issuer opening must match both log cell and writer epoch": "check_issuer_scope\\(opening.authority\\(\\), log\\)\\?;[\\s\\S]*?let \\(cell, epoch\\) = log\\.ok_or_else\\(invalid_record\\)\\?;\\s*if cell != authority.cell\\(\\).as_str\\(\\)\\s*\\|\\| !authority.term\\(\\).is_some_and\\(\\|term\\| term.writer_epoch.get\\(\\) == epoch.0\\)\\s*\\{\\s*return Err\\(invalid_record\\(\\)\\);"
       }
     },
     {
@@ -87,7 +87,7 @@
         "rust/crates/typed/src/judge/bounds.rs"
       ],
       "require": {
-        "both typed judge arms refuse deferred abandonment as Unsupported": "let abandon_unsupported = \\|\\| Refusal::Unsupported \\{ feature: crate::escrow::ABANDON_FEATURE\\.into\\(\\) \\};[\\s\\S]*?Action::AbandonCharge\\(_\\) => return Err\\(abandon_unsupported\\(\\)\\),[\\s\\S]*?Action::AbandonCharge\\(_\\) => return Err\\(abandon_unsupported\\(\\)\\),"
+        "the typed abandonment requires operator authority and both exact terminal principals": "(?s)Action::AbandonCharge\\(_\\) if authority != BoundAuthority::EscrowOperator => return Err\\(unauthorized\\(\\)\\),.*?Action::AbandonCharge\\(reference\\) => \\{\\s*let abandonment = crate::escrow::StandaloneAbandonment::select\\(\\s*movement\\.key_for_owner\\(reference\\.owner\\(\\)\\), reference\\.reservation, &parent\\.external,\\s*\\|principal\\| view\\.view\\.terminal_revocation\\(principal\\),.*?abandonment\\.settle\\(&mut parent, &mut home,"
       }
     },
     {
@@ -95,7 +95,7 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "the hosted adapter refuses deferred abandonment as Unsupported": "Action::AbandonCharge\\(_\\) => Err\\(Reason::Unsupported\\(proto::refusal::Unsupported \\{\\s*feature: rtdb_typed::escrow::ABANDON_FEATURE.into\\(\\),\\s*\\}\\)\\),"
+        "the hosted data adapter refuses abandonment without Control authentication": "\\| Action::Release\\(_\\) \\| Action::AbandonCharge\\(_\\) => Err\\(escrow_denied\\(rtdb_typed::escrow::Refusal::Unauthorized\\)\\),"
       }
     },
     {
@@ -104,6 +104,38 @@
       ],
       "require": {
         "Home replay checks the escrow scope before folding a copied transaction": "if let Some\\(transaction\\) = rtdb_tx::log_entry::copied_transaction\\(sections\\)\\? \\{\\s*return Ok\\(Some\\(\\(held, held, transaction\\)\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/peer.rs"
+      ],
+      "require": {
+        "only same-cell Control may send an escrow operator order to a writer": "Request::FenceEscrowIssuer \\{ \\.\\. \\} \\| Request::DecideEscrow\\(_\\) => own\\.is_data\\(\\) && peer\\.scope\\.is_control\\(\\) && peer\\.scope\\.cell == own\\.cell"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve/judgment.rs"
+      ],
+      "require": {
+        "the operator seal uses the exact terminal namespace row and keeps it in the decision": "(?s)let Some\\(revocation\\) = revocations\\.get\\(&namespace\\.0\\) else \\{.*?Refusal::ExternalEscrow\\(rtdb_typed::escrow::Refusal::Unauthorized\\).*?Some\\(\\(\\*namespace, revocation\\.clone\\(\\)\\)\\).*?metadata\\.set_operator_revocations\\(operator_evidence\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
+      ],
+      "require": {
+        "operator seal replay checks the original namespace terminal row": "(?s)let row = revocations\\.get\\(&namespace\\.0\\)\\.ok_or_else\\(invalid_record\\)\\?;\\s*if operator_rows != Some\\(std::slice::from_ref\\(row\\)\\) \\{ return Err\\(invalid_record\\(\\)\\); \\}.*?&& edits\\.namespace\\(\\) == namespace"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/fences.rs"
+      ],
+      "require": {
+        "issuer recovery verifies the serving epoch, signed issuer and committed head before reading a charge": "(?s)fn recover_escrow_charge\\(.*?require_adapter_epoch\\(epoch\\)\\?;\\s*self\\.seat_lifecycle\\(\\)\\.confirm_cut\\(fresh\\)\\.await\\?;.*?let opening = self\\.open_escrow_issuer\\(head\\.meta\\.lineage_id\\(\\)\\.0\\)\\.await\\?;.*?term\\.database == cut\\.basis\\.database_id\\(\\) && term\\.writer_epoch\\.get\\(\\) == epoch && term\\.principal == principal.*?rtdb_tx::transact::recover_charge\\("
       }
     }
   ]

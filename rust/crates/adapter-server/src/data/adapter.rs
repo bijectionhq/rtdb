@@ -1078,11 +1078,20 @@ impl WriteCall {
             Action::Issue { .. } | Action::SettleCapacity { .. } | Action::Release(_)
                 if authority == BoundAuthority::Write => Ok(BoundAuthority::Write),
             Action::Issue { .. } | Action::SettleCapacity { .. } | Action::Redeem { .. }
-            | Action::Release(_) => Err(escrow_denied(rtdb_typed::escrow::Refusal::Unauthorized)),
-            Action::AbandonCharge(_) => Err(Reason::Unsupported(proto::refusal::Unsupported {
-                feature: rtdb_typed::escrow::ABANDON_FEATURE.into(),
-            })),
+            | Action::Release(_) | Action::AbandonCharge(_) => Err(escrow_denied(rtdb_typed::escrow::Refusal::Unauthorized)),
         }
+    }
+
+    pub(crate) async fn read_escrow_charge(
+        &self, recovery: rtdb_typed::escrow::ChargeRecovery,
+    ) -> Outcome<(rtdb_value::coord::TimedCut, rtdb_typed::escrow::RecoveredCharge)> {
+        self.bound_scope().await?;
+        let binding = self.attachment().adapter_writer(&self.cancellation).await.map_err(|error| refusal_of(&error))?;
+        let epoch = self.writer_epoch.unwrap_or(binding.epoch);
+        let (cut, state) = self.attachment().recover_escrow_charge(epoch, self.receipt_principal(), recovery)
+            .await.map_err(|error| refusal_of(&error))?;
+        self.bound_scope().await?;
+        state.map(|state| (cut, state)).map_err(escrow_denied)
     }
 
     pub(crate) async fn recover_escrow_receipt(

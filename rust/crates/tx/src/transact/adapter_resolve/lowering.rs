@@ -142,6 +142,7 @@ pub(in crate::transact) fn lower(
                 ops.push(LoweredOp::Row(put(table.table_ref(), &row.key(), stored, Some(valid))));
                 // An escrowed bound's rows are read by key alone and declare no index (SHARD-v2 R59): a block lies at its own
                 // shard, and no index entry of it lies anywhere else.
+                if rtdb_typed::bound::is_fence_blocks_table(table) { continue; }
                 if !rtdb_typed::bound::is_bound_table(table) {
                     entries(&mut ops, index::put_entries(table, row, position), None, is_placed, table.is_legal_hold().then_some(row))?;
                 }
@@ -159,6 +160,7 @@ pub(in crate::transact) fn lower(
                     _ => RowEffect::Delete { table: table.table_ref(), ids: vec![entity_id(key)], valid },
                 }));
                 // A bound row has no index entry to end (SHARD-v2 R59), as its put writes none.
+                if rtdb_typed::bound::is_fence_blocks_table(table) { continue; }
                 if !rtdb_typed::bound::is_bound_table(table) {
                     entries(&mut ops, index::removal_entries(table, key, position, false, &BTreeSet::new()), None, is_placed, None)?;
                 }

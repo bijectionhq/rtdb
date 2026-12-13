@@ -122,6 +122,7 @@ pub enum Request {
     /// version `handed` and replied `last_writer` and epoch `handed + 1`; seal the head to this node expecting `handed`
     /// (`LifecycleActs::handoff`), and answer as an activation does.
     SealHandoff { db_id: DatabaseId, handed: u64, last_writer: [u8; 32] },
+    DecideEscrow(crate::admin::EscrowOrder),
     /// Control reserved a rotation on this departing logical epoch.
     FenceEscrowIssuer { database: Db, writer_epoch: NonZeroU64 },
     /// The node observed its own logical Hot seal and asks Control to open the founder term there.
@@ -187,6 +188,7 @@ pub enum Answer {
     Done,
     Acted(crate::records::LifecycleOutcome),
     GrantRootRotated(u64),
+    EscrowDecided(crate::admin::EscrowDecision),
     Read(crate::lifecycle::desk::LifecycleReadAnswer),
     Admin(crate::admin::Reply),
     Refused(Anomaly),
@@ -228,7 +230,7 @@ pub fn admits(own: &PoolAddress, peer: &Certified, request: &Request) -> bool {
             && (peer.scope.is_control() || (peer.scope.same_pool(own) && act.follows_pool_writer())),
         Request::Read(_) => !own.is_control() && (peer.scope.is_control() || peer.scope.same_pool(own)),
         Request::FenceRecovery(_) => !own.is_control() && peer.scope.is_control(),
-        Request::FenceEscrowIssuer { .. } => own.is_data() && peer.scope.is_control() && peer.scope.cell == own.cell,
+        Request::FenceEscrowIssuer { .. } | Request::DecideEscrow(_) => own.is_data() && peer.scope.is_control() && peer.scope.cell == own.cell,
         Request::BindEscrowIssuerEpoch { .. } => own.is_control() && peer.scope.is_data() && peer.scope.cell == own.cell,
         Request::Move { .. } | Request::Drain | Request::Admin(_) => peer.scope.is_control(),
     }
@@ -795,6 +797,26 @@ mod tests {
             assert!(!admits(&pool_b, &certified("pool-a"), &request), "{request:?}");
             assert!(admits(&pool_b, &certified(CONTROL_POOL), &request), "{request:?}");
         }
+    }
+
+    #[test]
+    fn escrow_operator_orders_require_a_same_cell_control_member() {
+        let pool = PoolAddress::new("cell-a", "pool-b").unwrap();
+        let control = certified(CONTROL_POOL);
+        let database = DatabaseId::from_log_number(7);
+        let order = Request::DecideEscrow(crate::admin::EscrowOrder {
+            database: Db(uuid::Uuid::from_bytes(database.0)),
+            writer_epoch: NonZeroU64::MIN,
+            incarnation: rtdb_typed::fence::FenceIncarnation { database, marker: rtdb_value::coord::Version(1) },
+            retry_key: vec![1; 16],
+            action: rtdb_typed::escrow::OperatorAction::Seal(rtdb_typed::fence::FenceNamespace([2; 32])),
+        });
+        assert!(admits(&pool, &control, &order));
+        assert!(!admits(&control.scope, &control, &order));
+        assert!(!admits(&pool, &certified("pool-b"), &order));
+        assert!(!admits(&pool, &Certified { role: PoolRole::Follower, ..control.clone() }, &order));
+        let foreign = Certified { scope: PoolAddress::control("another-cell").unwrap(), ..control };
+        assert!(!admits(&pool, &foreign, &order));
     }
 
     #[test]

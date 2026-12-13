@@ -76,6 +76,15 @@ pub(in crate::transact) fn check_record(
     if matches!(tx.receipt.outcome, Outcome::Then) && revoked {
         return Err(invalid_record());
     }
+    let operator = submit.escrow_operator_action();
+    let operator_rows = tx.metadata.operator_revocations().map(|edit| edit.rows());
+    if (*principal == rtdb_typed::escrow::OPERATOR_PRINCIPAL) != operator.is_some()
+        || submit.names_escrow_operator_action() != operator.is_some()
+        || operator.is_none() && operator_rows.is_some()
+        || operator.is_some() && (!adapter.fences.claims.is_empty() || adapter.publication_manifest.is_some())
+    {
+        return Err(invalid_record());
+    }
     let manifest = adapter.publication_manifest;
     let frame = SubmitFrame::decode(frame_bytes)?;
     let receipt = &tx.receipt;
@@ -110,7 +119,7 @@ pub(in crate::transact) fn check_record(
         || request.key != crate::adapter::submission_key(principal, &submit.retry_key, manifest) || receipt.key != request.key
         || frame.publication_manifest() != manifest
         || tx.metadata.staging().is_some_and(|edit| manifest.is_none() || edit.next.charged_bytes() >= edit.predecessor.charged_bytes())
-        || ((manifest.is_some() || !adapter.fences.is_empty()
+        || ((manifest.is_some() || submit.has_fence_writes() || !adapter.fences.is_empty()
             || submit.names_external_escrow().is_some() || submit.binding_points().next().is_some() || adapter.custody_edep.is_some()
             || submit.fit_condition().is_some()
             || [adapter::Branch::Primary, adapter::Branch::Alternative].into_iter()
@@ -203,18 +212,37 @@ pub(in crate::transact) fn check_record(
             check_binding_writes(ops, writes, &tx.effects, receipt.basis.version(), view, runtime, partial,
                 tx.kept_owner.filter(|_| partial))?;
             let operations = super::super::fences::selected_fence_operations(ops);
+            let namespace = match operator {
+                Some(adapter::Mutation::Fence(rtdb_typed::fence::FenceWrite::OperatorSeal { namespace })) => {
+                    let row = revocations.get(&namespace.0).ok_or_else(invalid_record)?;
+                    if operator_rows != Some(std::slice::from_ref(row)) { return Err(invalid_record()); }
+                    *namespace
+                }
+                Some(adapter::Mutation::ExternalEscrow(_)) if operator_rows.is_none() => return Err(invalid_record()),
+                _ => rtdb_typed::fence::FenceNamespace::of_principal(*principal),
+            };
             match (tx.metadata.fence_edits(), frame.fences()) {
                 (Some(edits), Some(states)) if !operations.is_empty()
                     && edits.operations() == operations.as_slice()
-                    && edits.namespace() == rtdb_typed::fence::FenceNamespace::of_principal(*principal)
+                    && edits.namespace() == namespace
                     && edits.incarnation() == meta.fence_incarnation() =>
                 {
-                    if edits.fold(meta.fence_floors(), receipt.basis.version())?.states != states {
+                    let folded = edits.fold(meta.fence_floors(), receipt.basis.version())?;
+                    if folded.states != states {
                         return Err(invalid_record());
                     }
+                    super::fence_refunds::check_writes(meta.fence_floors(), &folded.register, edits, writes, submit.fence_only())?;
                 }
                 (None, None) if operations.is_empty() => {}
                 _ => return Err(invalid_record()),
+            }
+            if operations.is_empty() && !matches!(action, Some(Action::Issue { .. }))
+                && writes.iter().any(|write| match write {
+                    adapter::Write::Put { table, .. } | adapter::Write::Delete { table, .. } => rtdb_typed::bound::is_fence_blocks_table(table),
+                    _ => false,
+                })
+            {
+                return Err(invalid_record());
             }
             if tx.metadata.generation_floors().is_some()
                 || ops.iter().any(|op| matches!(op, adapter::Mutation::RaiseGenerationFloor { .. }))
@@ -391,9 +419,10 @@ pub(in crate::transact) fn check_record(
                 let cell = super::super::row_cell(snapshot.lineage_keys(), table, class, id, cells)?;
                 Ok(runtime.owner(view, cell) == owner)
             };
-            if escrow {
+            if escrow || tx.metadata.fence_edits().is_some() {
                 for write in writes {
                     let adapter::Write::Put { table, row } = write else { continue; };
+                    if !escrow && !rtdb_typed::bound::is_bound_table(table) { continue; }
                     let cells = cells::cells(row)?;
                     let id = entity_id(&row.key());
                     let required = !(escrow_share && tx.kept_owner.is_none()) && owns(&table.table_ref(), &id, Some(&cells))?;
@@ -816,6 +845,13 @@ fn escrow_matches(
     let selected = movement.selected_owner(&fences.claims, fences.expected_incarnation)
         .map(|owner| movement.key_for_owner(owner));
     match *order {
+        Order::Standalone(movement) if matches!(movement.request.action, Action::Issue { .. }) => {
+            if !matches!((other, selected.as_ref()), ([adapter::Write::Put { table, row }], Some(block))
+                if bound::is_fence_blocks_table(table) && row == &bound::fence_block_row(block, &key))
+            {
+                return false;
+            }
+        }
         Order::Standalone(movement) if matches!(movement.request.action, Action::SettleCapacity { .. }) => {
             if !other.iter().all(|write| match write {
                 adapter::Write::Put { table, row } => *table == bound::bound_blocks_table().table
@@ -824,6 +860,14 @@ fn escrow_matches(
                 adapter::Write::Delete { .. } => bound_write(write, &key.id()),
                 _ => false,
             }) {
+                return false;
+            }
+        }
+        Order::Standalone(movement) if matches!(movement.request.action, Action::AbandonCharge(_)) => {
+            if !matches!(other, [adapter::Write::Put { table, row }]
+                if *table == bound::bound_blocks_table().table && row.key() == key.block_key(0)
+                    && bound_write(&other[0], &key.id()))
+            {
                 return false;
             }
         }
@@ -894,6 +938,13 @@ fn escrow_matches(
                 authority && matches!(charge.state, ChargeState::Released { at } if at <= cut.system_time.0
                     && (returned == 0 || (returned == charge.units && at == cut.system_time.0)))
             })
+        }
+        (Action::AbandonCharge(reference), Receipt::Abandoned { reservation, units }) => {
+            *principal == rtdb_typed::escrow::OPERATOR_PRINCIPAL && reference.reservation == reservation
+                && parent.external.charge(&movement.key_for_owner(reference.owner()), reservation).is_some_and(|charge| {
+                    charge.units == units && charge.reservation.is_none()
+                        && charge.state == (ChargeState::Abandoned { at: cut.system_time.0 })
+                })
         }
         (Action::SettleCapacity { units }, Receipt::CapacitySettled { fits }) => {
             use rtdb_budget::escrow::bound::Mode;

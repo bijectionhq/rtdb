@@ -6,7 +6,7 @@ use std::num::NonZeroU64;
 use rtdb_value::coord::DatabaseId;
 use serde::{Deserialize, Serialize};
 
-use super::{FenceKey, FenceLineage, FenceMutation, FenceSpan, FenceUpper, FenceValue};
+use super::{FenceKey, FenceLineage, FenceMutation, FenceNamespace, FenceSpan, FenceUpper, FenceValue};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -95,6 +95,7 @@ impl LineageStamp {
             }
             FenceWrite::Confirm { lineage, .. } => *lineage == issuer.lineage,
             FenceWrite::Stamp { stamp, .. } => stamp == self,
+            FenceWrite::OperatorSeal { .. } => false,
         };
         if admitted {
             Ok(())
@@ -123,6 +124,9 @@ pub enum FenceWrite {
         stamp: LineageStamp,
         ledger: bool,
     },
+    OperatorSeal {
+        namespace: FenceNamespace,
+    },
 }
 
 impl FenceWrite {
@@ -133,15 +137,17 @@ impl FenceWrite {
                 Some(*issued_under)
             }
             Self::Stamp { stamp, .. } => Some(stamp.issuer()),
+            Self::OperatorSeal { .. } => None,
         }
     }
 
-    pub fn ledger(&self) -> DatabaseId {
+    pub fn ledger(&self) -> Option<DatabaseId> {
         match self {
-            Self::Raise { key, .. } => key.lineage.ledger,
-            Self::Seal { span, .. } => span.from().ledger,
-            Self::Confirm { lineage, .. } => lineage.ledger,
-            Self::Stamp { stamp, .. } => stamp.issuer().lineage.ledger,
+            Self::Raise { key, .. } => Some(key.lineage.ledger),
+            Self::Seal { span, .. } => Some(span.from().ledger),
+            Self::Confirm { lineage, .. } => Some(lineage.ledger),
+            Self::Stamp { stamp, .. } => Some(stamp.issuer().lineage.ledger),
+            Self::OperatorSeal { .. } => None,
         }
     }
 
@@ -150,7 +156,7 @@ impl FenceWrite {
             Self::Raise { key, value, .. } => Some(FenceMutation::Raise { key, value }),
             Self::Seal { span, .. } => Some(FenceMutation::Seal(span)),
             Self::Confirm { lineage, .. } => Some(FenceMutation::Confirm(lineage)),
-            Self::Stamp { .. } => None,
+            Self::Stamp { .. } | Self::OperatorSeal { .. } => None,
         }
     }
 }

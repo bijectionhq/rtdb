@@ -1476,6 +1476,34 @@ impl Seats {
         self.held(db).ok_or_else(|| not_held(db))
     }
 
+    pub(crate) async fn decide_escrow(&self, order: crate::admin::EscrowOrder) -> Result<crate::admin::EscrowDecision> {
+        use crate::admin::EscrowDecision;
+        use rtdb_typed::{escrow::OPERATOR_PRINCIPAL, submit::{Evidence, Submit, SubmitSeal}};
+        use rtdb_value::{coord::{LogId, TimedCut}, labels::{BoundAuthority, DecisionVisibility}};
+
+        let serving = self.writer_for(order.database)?;
+        let database = DatabaseId(*order.database.0.as_bytes());
+        if order.incarnation.database != database || !(16..=64).contains(&order.retry_key.len()) {
+            return Err(Anomaly::from_code(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid).code(),
+                "An escrow operator order requires the database's incarnation and an exact retry key"));
+        }
+        let submit = Submit {
+            database_id: LogId::of(database).bytes(), retry_key: order.retry_key, guards: Vec::new(),
+            ops: vec![order.action.mutation()], alternative: None, within: None,
+        };
+        let visibility = DecisionVisibility::unrestricted().with_bound_authority(BoundAuthority::EscrowOperator);
+        let fences = rtdb_tx::transact::FencePremises { claims: Vec::new(), expected_incarnation: Some(order.incarnation) };
+        let (receipt, _) = serving.writer().adapter_submit_with_fences(order.writer_epoch.get(), OPERATOR_PRINCIPAL,
+            submit, SubmitSeal::ReceiptOnly, None, visibility, Default::default(), None, Default::default(), fences, None, None).await?;
+        let cut = TimedCut { basis: receipt.basis, system_time: receipt.system_time };
+        match receipt.adapter {
+            Some(Evidence::Applied { escrow, .. }) => Ok(EscrowDecision::Applied { cut, escrow }),
+            Some(Evidence::Validated { fences: Some(_), .. }) => Ok(EscrowDecision::Applied { cut, escrow: None }),
+            Some(Evidence::Refused(cause) | Evidence::Unrecorded(cause)) => Ok(EscrowDecision::Refused(cause)),
+            _ => Err(Anomaly::from_code(crate::errors::ACT_ANSWER, "The writer did not return an escrow operator decision")),
+        }
+    }
+
     /// Appends pass B's `Record::HistoryWindow` on the writer this node holds, answering its position.
     pub async fn append_history_window(&self, db: Db, window: Duration) -> Result<u64> {
         let serving = self.writer_for(db)?;

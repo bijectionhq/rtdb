@@ -121,8 +121,9 @@ fn mutations(
             Some(Op::SealFenceRange(wire)) => {
                 super::fences::seal(wire)?;
             }
-            // Data admission refuses this operation at the ordered Control boundary.
-            Some(Op::OperatorSealFenceRange(_)) => {}
+            Some(Op::OperatorSealFenceRange(wire)) => {
+                super::fences::operator_seal(wire)?;
+            }
             Some(Op::ConfirmFences(wire)) => {
                 super::fences::confirm(wire)?;
             }

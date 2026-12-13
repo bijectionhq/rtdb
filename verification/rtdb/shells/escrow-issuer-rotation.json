@@ -54,7 +54,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "replay checks the opening at the frame epoch before folding the transaction": "if !self.rooted\\(frame_version\\) \\{\\s*record.check_escrow_replay_scope\\(cell.map\\(\\|cell\\| \\(cell, entry.epoch\\)\\)\\)\\?;\\s*receipt = self.transactions.apply\\(frame_version.0, record\\)\\?;"
+        "replay checks the opening at the frame epoch before folding the transaction": "if !self.rooted\\(frame_version\\) \\{\\s*record.check_escrow_replay_scope\\(cell.map\\(\\|cell\\| \\(cell, entry.epoch\\)\\)\\)\\?;\\s*receipt = self\\.transactions\\.apply_prefetched\\(&self\\.buffers, frame_version\\.0, record\\)\\.await\\?;"
       }
     },
     {

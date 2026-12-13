@@ -569,6 +569,19 @@ impl FenceRegister {
             .seal(span, at, false)
     }
 
+    /// Seal every ledger of a terminally revoked namespace at this predecessor.
+    pub fn seal_namespace(&mut self, namespace: FenceNamespace, at: Version) -> bool {
+        let ledgers = self.ledgers()
+            .filter_map(|(known, ledger, _)| (known == namespace).then_some(ledger))
+            .collect::<Vec<_>>();
+        let mut changed = false;
+        for ledger in ledgers {
+            let span = FenceSpan { from: FenceLineage::first(ledger), upper: FenceUpper::IdEnd };
+            changed |= self.seal(namespace, span, at);
+        }
+        changed
+    }
+
     pub fn confirm(
         &mut self,
         namespace: FenceNamespace,

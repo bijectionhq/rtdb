@@ -1186,7 +1186,7 @@ impl ShardWriter {
                 // A coordinator's own `Xact` share among them was never staged under its append: its delta is published by
                 // the catch-up below, and staging a landed frame's delta again changes nothing (SHARD-v2 R69).
                 self.note_closure(at, &record).await?;
-                let applied = self.pipeline.recover_staged(at.0, record)?;
+                let applied = self.pipeline.recover_staged(&self.buffers, at.0, record).await?;
                 self.note_folded(&applied);
                 self.arm_applied_scope_jobs(&applied).await;
                 receipts.extend(applied.receipt);

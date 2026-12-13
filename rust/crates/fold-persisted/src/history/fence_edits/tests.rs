@@ -104,3 +104,37 @@ fn a_stale_fence_edit_cannot_change_a_newer_register() -> Result<()> {
     assert_eq!(register.seals().count(), 0);
     Ok(())
 }
+
+#[test]
+fn operator_id_end_seals_every_ledger_in_its_namespace_without_changing_the_issuer_floor() -> Result<()> {
+    let namespace = FenceNamespace([5; 32]);
+    let other = FenceNamespace([9; 32]);
+    let incarnation = FenceIncarnation { database: DatabaseId([6; 16]), marker: Version(0) };
+    let mut before = FenceRegister::default();
+    for (known, ledger) in [(namespace, DatabaseId([7; 16])), (namespace, DatabaseId([8; 16])), (other, DatabaseId([7; 16]))] {
+        let lineage = FenceLineage::first(ledger);
+        let issuer = FenceIssuer { store_epoch: 0, generation: NonZeroU64::MIN, lineage };
+        let key = FenceKey { lineage, slot: 2 };
+        let writes = vec![FenceWrite::Raise { key, value: FenceValue::At(NonZeroU64::MIN), issued_under: Some(issuer) }];
+        before = FenceEdits::new(known, incarnation, writes).unwrap().fold(&before, Version(8))?.register;
+    }
+    before.clear_claim_enrollments();
+    let operation = FenceWrite::OperatorSeal { namespace };
+    assert!(FenceEdits::new(other, incarnation, vec![operation.clone()]).is_none());
+    let edits = FenceEdits::new(namespace, incarnation, vec![operation]).unwrap();
+    let applied = FenceEdits::try_decode(&edits.encode()?)?.fold(&before, Version(9))?;
+    assert!(applied.changed);
+    assert_eq!(applied.register.authority(namespace), before.authority(namespace));
+    for (known, ledger, _) in before.ledgers() {
+        let fence = FenceId { namespace: known, key: FenceKey { lineage: FenceLineage::first(ledger), slot: 2 } };
+        let state = applied.register.get(fence).unwrap();
+        if known == namespace {
+            assert_eq!(state.value, FenceValue::Sealed);
+            assert_eq!(state.raised_at, Version(9));
+        } else {
+            assert_eq!(Some(state), before.get(fence));
+        }
+    }
+    assert!(!edits.fold(&applied.register, Version(10))?.changed);
+    Ok(())
+}

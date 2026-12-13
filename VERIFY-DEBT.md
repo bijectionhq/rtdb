@@ -5810,3 +5810,12 @@ Rust regressions are written and remain unrun under resume item 31.
 ## Record-family serving and placement fixtures
 
 - Run `cargo test --locked -p rtdb-shard --test placed_head`, `cargo test --locked -p rtdb-shard --test placement_read`, `cargo test --locked -p rtdb-cell --lib a_row_s_slots_are_read_at_the_database_of_the_shard_that_owns_its_place_now`, `cargo test --locked -p rtdb-cell --lib a_wrong_hint_redirects_once`, `cargo test --locked -p rtdb-cell --lib hints_compare_as_coalesced_ranges`, `cargo test --locked -p rtdb-session --lib an_update_moving_a_row_to_another_shard_s_place_spans_shards`, `cargo test --locked -p rtdb-database --lib a_named_change_window_qualifies`, and `cargo test --locked -p rtdb-host --features shard --test shard_birth_deadlines d_prime_reads_an_unadopted_cells_deadline`.
+- P9 ordered fence index, refund frame replay and terminal settlement judges (p9-refund).
+  Run `cargo test --locked -p rtdb-tx a_fence_refund_removes_only_entries_whose_exact_owner_ended` and `cargo test --locked -p rtdb-tx external_escrow`.
+  Run `cargo test --locked -p rtdb-typed escrow::tests`, `cargo test --locked -p rtdb-fold-persisted operator_id_end_seals_every_ledger_in_its_namespace_without_changing_the_issuer_floor`, and `cargo test --locked -p rtdb-writer tenure_fence`.
+- P9 production fence-end refund, retained Release and Control operator accounting.
+  Run `cargo test --locked -p rtdb-tx an_ordered_fence_end_refunds_and_replays_its_exact_predecessor`, `cargo test --locked -p rtdb-tx external_escrow_movement_requires_the_current_issuer_or_the_exact_holder` and `cargo test --locked -p rtdb-writer pipelined_redeems_use_the_first_durable_revocation_position`.
+  Run `cargo test --locked -p rtdb-typed escrow::tests`, `cargo test --locked -p rtdb-adapter-server read_and_writer_calls_can_be_relayed_and_directory_calls_are_ordinary`, and `cargo test --locked -p rtdb-adapter-api --lib client::tests`.
+  Run `cargo test --locked -p rtdb-cell --lib peer::tests` and exercise a hosted issuer charge read and operator request under the same-cell Control certificate.
+  Implement the coordinated restore projection and idle-parent tombstone retirement before qualifying restored escrow accounts.
+  No Rust builds or tests were run in this lane.

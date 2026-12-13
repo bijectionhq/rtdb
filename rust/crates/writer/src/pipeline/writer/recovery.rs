@@ -131,7 +131,7 @@ impl Writes<'_> {
             let logical = stream.version(Lsn(position))?.0;
             let sections = &state.entry_sections[offset];
             if let Some(record) = TransactionRecord::from_entry(sections)? {
-                writer.pipeline.recover_decoded(logical, record)?;
+                writer.pipeline.recover_decoded(&self.database.buffers, logical, record).await?;
             } else {
                 for anchor in control_anchors(record, sections, logical) {
                     anchor.apply(&mut writer.pipeline)?;

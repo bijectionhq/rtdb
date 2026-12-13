@@ -66,7 +66,7 @@ fn bounded(def: &TableDef) -> Vec<Bounded<'_>> {
 }
 
 /// What `row` adds to the bounded quantity: one row, or its sum column.
-fn quantity(bound: &TotalBound, row: &Row) -> i128 {
+pub(super) fn quantity(bound: &TotalBound, row: &Row) -> i128 {
     if bound.sum.is_empty() {
         return 1;
     }
@@ -753,14 +753,9 @@ pub(super) fn reservation_end<V: Predecessor>(
         return Ok((ReservationEffect::End { address, stored: None }, None));
     };
     view.require_visible(table, &row)?;
-    let mut bounds = bound::bounded(&defined.def).filter(|(_, total)| quantity(total, &row) != 0);
-    let (index, total) = bounds.next().ok_or_else(invalid)?;
-    if bounds.next().is_some() { return Err(invalid()); }
-    let deadline = row.expires.ok_or_else(invalid)?;
     let created_at = view.view.expiry_version(table, key, view.time)?.system_from;
-    let installation = BoundKey::of(table, index, total, &row);
-    let stored = Reservation { address, created_at, deadline, installation_bound: installation.id() };
-    Ok((ReservationEffect::End { address, stored: Some(stored) }, Some(installation)))
+    let (binding, installation) = super::escrow_reservation_binding(&defined.def, &row, address, created_at).ok_or_else(invalid)?;
+    Ok((ReservationEffect::End { address, stored: Some(binding) }, Some(installation)))
 }
 
 pub(super) fn external<V: Predecessor>(
@@ -771,7 +766,6 @@ pub(super) fn external<V: Predecessor>(
     let key = movement.bound.bound_key();
     let invalid = || Refusal::ExternalEscrow(Denied::Invalid);
     let unauthorized = || Refusal::ExternalEscrow(Denied::Unauthorized);
-    let abandon_unsupported = || Refusal::Unsupported { feature: crate::escrow::ABANDON_FEATURE.into() };
     let action = movement.request.action;
     let authority = view.visibility.bound_authority();
     let may_release = authority == BoundAuthority::EscrowRelease && matches!(action, Action::Release(_));
@@ -783,8 +777,8 @@ pub(super) fn external<V: Predecessor>(
             if !current_issuer || principal != movement.request.account.issuer => return Err(unauthorized()),
         Action::Redeem { .. } if !holder => return Err(unauthorized()),
         Action::Release(_) if !current_issuer && !holder && due.is_none() => return Err(unauthorized()),
-        Action::AbandonCharge(_) => return Err(abandon_unsupported()),
-        Action::Issue { .. } | Action::SettleCapacity { .. } | Action::Redeem { .. } | Action::Release(_) => {}
+        Action::AbandonCharge(_) if authority != BoundAuthority::EscrowOperator => return Err(unauthorized()),
+        Action::Issue { .. } | Action::SettleCapacity { .. } | Action::Redeem { .. } | Action::Release(_) | Action::AbandonCharge(_) => {}
     }
     let selected = match action {
         Action::Issue { .. } | Action::Redeem { .. } => Some(movement.key_for_owner(
@@ -824,8 +818,11 @@ pub(super) fn external<V: Predecessor>(
             }
             (writes, Receipt::CapacitySettled { fits })
         }
-        Action::Issue { holder, units, .. } => (Vec::new(), parent
-            .issue_external(selected.ok_or_else(invalid)?, holder, units).map_err(Refusal::ExternalEscrow)?),
+        Action::Issue { holder, units, .. } => {
+            let block = selected.ok_or_else(invalid)?;
+            let index = Write::Put { table: bound::fence_blocks_table().table, row: bound::fence_block_row(&block, &key) };
+            (vec![index], parent.issue_external(block, holder, units).map_err(Refusal::ExternalEscrow)?)
+        }
         Action::Redeem { reservation, units, .. } => (Vec::new(), parent
             .redeem_external(&selected.ok_or_else(invalid)?, principal, reservation, units, view.time, effect)
             .map_err(Refusal::ExternalEscrow)?),
@@ -839,7 +836,17 @@ pub(super) fn external<V: Predecessor>(
             (Vec::new(), parent.release_external(&block, charge.reservation, view.time, effect, authority)
                 .map_err(Refusal::ExternalEscrow)?)
         }
-        Action::AbandonCharge(_) => return Err(abandon_unsupported()),
+        Action::AbandonCharge(reference) => {
+            let abandonment = crate::escrow::StandaloneAbandonment::select(
+                movement.key_for_owner(reference.owner()), reference.reservation, &parent.external,
+                |principal| view.view.terminal_revocation(principal),
+            ).map_err(Refusal::ExternalEscrow)?;
+            let mut home = state.block(view, &key, 0, parent.granted(0) != 0).map_err(refusal)?;
+            let receipt = abandonment.settle(&mut parent, &mut home, rtdb_value::timestamp::Timestamp(view.time))
+                .map_err(Refusal::ExternalEscrow)?;
+            let write = Write::Put { table: bound::bound_blocks_table().table, row: bound::block_row(&key, 0, &home) };
+            (vec![write], receipt)
+        }
     };
     writes.push(Write::Put { table: bound::bounds_table().table, row: bound::parent_row(&key, &parent) });
     Ok((writes, receipt))

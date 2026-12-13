@@ -51,6 +51,8 @@ pub enum BoundAuthority {
     EscrowHold,
     /// Both grants were proved for a Release. The ordered charge decides which grant can settle it.
     EscrowRelease,
+    /// A private operation admitted by the same-cell Control mTLS mount.
+    EscrowOperator,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

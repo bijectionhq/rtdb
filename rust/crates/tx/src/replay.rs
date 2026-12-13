@@ -1311,7 +1311,7 @@ impl Committed {
                     if let Some(record) = TransactionRecord::from_entry(&entry.sections)? {
                         if !self.rooted(frame_version) {
                             record.check_escrow_replay_scope(cell.map(|cell| (cell, entry.epoch)))?;
-                            receipt = self.transactions.apply(frame_version.0, record)?;
+                            receipt = self.transactions.apply_prefetched(&self.buffers, frame_version.0, record).await?;
                         }
                     } else {
                         let edit = crate::transact::read_trust_only(&entry.sections)?

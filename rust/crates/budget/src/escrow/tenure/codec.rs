@@ -82,6 +82,11 @@ impl BlockKey {
         self.write_key(&mut bytes);
         bytes
     }
+
+    pub fn from_canonical_bytes(mut bytes: &[u8]) -> Option<Self> {
+        let key = Self::from_key(&mut bytes)?;
+        bytes.is_empty().then_some(key)
+    }
 }
 
 impl Accounts {

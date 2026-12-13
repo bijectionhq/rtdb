@@ -293,6 +293,9 @@ impl Work {
     }
 }
 
+pub type EscrowChargeRead = (rtdb_value::coord::TimedCut,
+    std::result::Result<rtdb_typed::escrow::RecoveredCharge, rtdb_typed::escrow::Refusal>);
+
 pub struct WriterHandle {
     input: mpsc::Sender<Submission>,
     control: mpsc::Sender<Control>,
@@ -795,6 +798,16 @@ impl WriterHandle {
     pub async fn certify_read_index(&self, scope: Option<rtdb_typed::read::ReadIndexScope>) -> Result<super::ReadIndex> {
         let cut = self.fresh_cut().await?;
         self.request(|reply| Submission::Control(Box::new(ports::WriterControl::CertifyReadIndex { cut, scope, reply }))).await
+    }
+
+    /// Reads the exact charge at the committed head after verifying the current issuer opening.
+    pub async fn recover_escrow_charge(
+        &self, epoch: u64, principal: [u8; 32], recovery: rtdb_typed::escrow::ChargeRecovery,
+    ) -> Result<EscrowChargeRead> {
+        let fresh = self.fresh_cut().await?;
+        self.request(|reply| Submission::Control(Box::new(ports::WriterControl::RecoverEscrowCharge {
+            fresh, epoch, principal, recovery, reply,
+        }))).await
     }
 
     /// The cut of a fresh round sent after this call (`FreshProbe::cut`).

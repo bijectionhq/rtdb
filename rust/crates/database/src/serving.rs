@@ -1606,6 +1606,12 @@ impl HostedDatabase {
         self.handle.linearizable_head().await
     }
 
+    pub async fn recover_escrow_charge(
+        &self, epoch: u64, principal: [u8; 32], recovery: rtdb_typed::escrow::ChargeRecovery,
+    ) -> Result<(Cut, std::result::Result<rtdb_typed::escrow::RecoveredCharge, rtdb_typed::escrow::Refusal>)> {
+        self.handle.writes.recover_escrow_charge(epoch, principal, recovery).await
+    }
+
     /// The committed fence register and incarnation at one certified head on the database line.
     pub async fn confirmed_fences(&self) -> Result<(
         Cut, rtdb_typed::fence::FenceIncarnation, rtdb_typed::fence::FenceRegister,

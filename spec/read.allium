@@ -1275,3 +1275,6 @@ entity OnDemandMark {
 -- The evidence arm agrees with the cut opening, including on an aligned owner of a placed database.
 -- A relay with a placed contribution returns placed evidence for its combined observation.
 -- Refusals include each examined registry owner and the observation accumulated before refusal.
+
+-- An authenticated current escrow issuer reads the exact charge at a committed cut at or after the fence end.
+-- The writer can prove absence only within the retained retry horizon.

@@ -360,6 +360,7 @@ impl TransactState {
     pub async fn prefetch_index_reads(&mut self, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, record: &TransactionRecord) -> Result<()> {
         let TransactionRecord::Tx(tx) = record;
         let mut keys = self.index_reads(record);
+        keys.extend(super::adapter_resolve::fence_refunds::replay_reads(&self.head.meta, tx)?);
         if keys.is_empty() {
             return Ok(());
         }
@@ -371,6 +372,21 @@ impl TransactState {
         }
         if !bootstrap.is_empty() {
             reads.merge(prefetch(&self.head, buffers, &bootstrap, self.head.cut(), &mut admission).await?)?;
+        }
+        loop {
+            let (checked, missing) = {
+                let accessed = Reads::new(&reads, &self.head);
+                let view = View { head: &self.head, cut: self.cut(), reads: &accessed };
+                let checked = super::adapter_resolve::fence_refunds::check_predecessor(&view, tx)
+                    .and_then(|()| super::adapter_resolve::fence_refunds::check_release(&view, tx))
+                    .and_then(|()| super::adapter_resolve::fence_refunds::check_abandonment(&view, tx));
+                (checked, accessed.misses())
+            };
+            if missing.is_empty() {
+                checked?;
+                break;
+            }
+            reads.merge(prefetch(&self.head, buffers, &missing, self.cut(), &mut admission).await?)?;
         }
         self.with_index_reads(reads);
         Ok(())
@@ -666,6 +682,15 @@ impl TransactState {
     pub fn apply_staged(&mut self, position: u64, record: TransactionRecord) -> Result<Applied> {
         let TransactionRecord::Tx(tx) = record;
         self.check_record(position, &tx)?;
+        if tx.adapter_frame().is_some() {
+            let cut = self.cut();
+            let empty = ReadSet::empty(cut);
+            let reads = Reads::new(self.index_reads.as_ref().unwrap_or(&empty), &self.head);
+            let view = View { head: &self.head, cut, reads: &reads };
+            super::adapter_resolve::fence_refunds::check_predecessor(&view, &tx)?;
+            super::adapter_resolve::fence_refunds::check_release(&view, &tx)?;
+            super::adapter_resolve::fence_refunds::check_abandonment(&view, &tx)?;
+        }
         self.publish(tx.receipt.clone(), &tx, tx.effects.clone())
     }
 

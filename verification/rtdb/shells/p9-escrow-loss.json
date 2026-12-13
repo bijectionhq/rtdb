@@ -15,7 +15,7 @@
     {
       "paths": ["rust/crates/tx/src/transact/adapter_resolve/judgment.rs"],
       "require": {
-        "Issue and both linked movements carry the parent and the ordered installation declaration": "\\(Some\\(Receipt::Issued \\{ \\.\\. \\}\\), Some\\(Order::Standalone\\(movement\\)\\)\\)\\s*\\| \\(Some\\(Receipt::Redeemed \\{ \\.\\. \\}\\), Some\\(Order::Reservation \\{ movement, \\.\\. \\}\\)\\)\\s*\\| \\(Some\\(Receipt::Released \\{ \\.\\. \\}\\), Some\\(Order::Release \\{ movement, \\.\\. \\}\\)\\) => \\{\\s*let parent = movement.bound.bound_key\\(\\);\\s*std::iter::once\\(&parent\\).chain\\(batch.escrow_installation\\(\\)\\).map\\(\\|key\\| \\{\\s*let declaration = predecessor.table\\(&key.table.table_ref\\(\\)\\)"
+        "Issue and both linked movements carry the parent and the ordered installation declaration": "\\(Some\\(Receipt::Issued \\{ \\.\\. \\} \\| Receipt::Abandoned \\{ \\.\\. \\}\\), Some\\(Order::Standalone\\(movement\\)\\)\\)\\s*\\| \\(Some\\(Receipt::Redeemed \\{ \\.\\. \\}\\), Some\\(Order::Reservation \\{ movement, \\.\\. \\}\\)\\)\\s*\\| \\(Some\\(Receipt::Released \\{ \\.\\. \\}\\), Some\\(Order::Release \\{ movement, \\.\\. \\}\\)\\) => \\{\\s*let parent = movement.bound.bound_key\\(\\);\\s*std::iter::once\\(&parent\\).chain\\(batch.escrow_installation\\(\\)\\).map\\(\\|key\\| \\{\\s*let declaration = predecessor.table\\(&key.table.table_ref\\(\\)\\)"
       }
     },
     {

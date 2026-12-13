@@ -937,10 +937,28 @@ impl Submit {
     }
 
     pub fn needs_fresh_revocations(&self) -> bool {
-        use crate::escrow::Action;
-        self.all_ops().any(|op| matches!(op, Mutation::ExternalEscrow(movement) if matches!(
-            movement.request.action, Action::Issue { .. } | Action::SettleCapacity { .. } | Action::AbandonCharge(_)
-        )))
+        use crate::{escrow::Action, fence::FenceWrite};
+        self.all_ops().any(|op| match op {
+            Mutation::Fence(FenceWrite::OperatorSeal { .. }) => true,
+            Mutation::ExternalEscrow(movement) => matches!(movement.request.action,
+                Action::Issue { .. } | Action::SettleCapacity { .. } | Action::AbandonCharge(_)),
+            _ => false,
+        })
+    }
+
+    pub fn names_escrow_operator_action(&self) -> bool {
+        use crate::{escrow::Action, fence::FenceWrite};
+        self.all_ops().any(|op| match op {
+            Mutation::Fence(FenceWrite::OperatorSeal { .. }) => true,
+            Mutation::ExternalEscrow(movement) => matches!(movement.request.action, Action::AbandonCharge(_)),
+            _ => false,
+        })
+    }
+
+    pub fn escrow_operator_action(&self) -> Option<&Mutation> {
+        let [action] = self.ops.as_slice() else { return None };
+        (self.guards.is_empty() && self.alternative.is_none() && self.within.is_none()
+            && self.names_escrow_operator_action()).then_some(action)
     }
 
     pub fn has_fence_writes(&self) -> bool {

@@ -17,6 +17,20 @@ mod bounded_add;
 mod fence;
 pub use fence::judge_fence_claims;
 mod bounds;
+
+/// The exact linked-reservation row read by Release and verified by replay.
+pub fn escrow_reservation_binding(
+    def: &TableDef, row: &Row, address: [u8; 32], created_at: i64,
+) -> Option<(crate::escrow::Reservation, crate::bound::BoundKey)> {
+    if def.valid_time { return None; }
+    let mut bounds = crate::bound::bounded(def).filter(|(_, total)| bounds::quantity(total, row) != 0);
+    let (index, total) = bounds.next()?;
+    if bounds.next().is_some() { return None; }
+    let installation = crate::bound::BoundKey::of(&def.table, index, total, row);
+    let binding = crate::escrow::Reservation { address, created_at, deadline: row.expires?, installation_bound: installation.id() };
+    Some((binding, installation))
+}
+
 pub mod judge_step;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -1630,6 +1644,9 @@ impl SubmitJudge {
         if let Some(mutation) = submit.names_external_escrow() && submit.external_escrow().is_none() {
             return Err(Refusal::InvalidMutation { mutation });
         }
+        if submit.tables().iter().any(crate::bound::is_fence_blocks_table) {
+            return Err(Refusal::EvidenceUnavailable);
+        }
         let due = if principal == SWEEP_PRINCIPAL && submit.names_external_escrow().is_some() {
             Some(submit.escrow_due_deadline().filter(|_| view.admits_escrow_due())
                 .ok_or(Refusal::InvalidMutation { mutation: 0 })?)
@@ -1644,6 +1661,15 @@ impl SubmitJudge {
         unique_schema_ops(submit)?;
         if let Some(recorded) = Self::compare_receipt(view.receipt(&principal, &submit.retry_key)?, work, || fingerprint(submit))? {
             return Ok(Resolution::Replay(recorded));
+        }
+        let operator = principal == crate::escrow::OPERATOR_PRINCIPAL
+            && visibility.bound_authority() == rtdb_value::labels::BoundAuthority::EscrowOperator;
+        if submit.names_escrow_operator_action() {
+            if !operator || submit.escrow_operator_action().is_none() {
+                return Err(Refusal::ExternalEscrow(crate::escrow::Refusal::Unauthorized));
+            }
+        } else if operator || principal == crate::escrow::OPERATOR_PRINCIPAL {
+            return Err(Refusal::ExternalEscrow(crate::escrow::Refusal::Unauthorized));
         }
         crate::bound::require_fit_authority(submit, visibility.bound_authority())?;
         let position = judge_step::next_position(head.cut.through.0, head.time.map(|time| time.0))

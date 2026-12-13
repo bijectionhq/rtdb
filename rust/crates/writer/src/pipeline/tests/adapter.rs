@@ -2113,11 +2113,17 @@ async fn pipelined_redeems_use_the_first_durable_revocation_position() {
     assert_eq!(refusal.code, rtdb_log::errors::ESCROW_OBLIGATIONS_UNKNOWN);
     assert_eq!(cell.logs.head(DATABASE).await.unwrap(), head);
 
+    let standalone_reservation = [12; 32];
+    let standalone = escrow(&writer, holder, 12, BoundAuthority::EscrowHold,
+        Action::Redeem { reservation: standalone_reservation, units: 2, fence });
+    let charged = writer.apply_transaction(&standalone).await.unwrap();
+    assert!(matches!(charged.adapter, Some(Evidence::Applied { escrow: Some(EscrowReceipt::Redeemed { units: 2, .. }), .. })));
+
     let row = TerminalPrincipalRevocation::new("cell".into(), holder, Uuid::from_u128(42)).unwrap();
     let mut observed = PrincipalRevocations::empty("cell".into());
     observed.observe(row.clone()).unwrap();
     writer.ingest_principal_revocations(authority, &observed).await.unwrap();
-    let at = Version(accepted.basis.position() + 1);
+    let at = Version(charged.basis.position() + 1);
     assert_eq!(writer.head().meta.principal_revocations().receipt(&holder), Some((&row, at)));
 
     for (request, old_reads) in queued {
@@ -2131,13 +2137,26 @@ async fn pipelined_redeems_use_the_first_durable_revocation_position() {
     assert_eq!(retry.basis, accepted.basis);
     assert_eq!(writer.state().head.0, at.0);
 
+    let charge = rtdb_typed::escrow::ChargeRef {
+        reservation: standalone_reservation, original_claim: premises.claims[0], original_incarnation: premises.expected_incarnation.unwrap(),
+    };
+    let release = escrow(&writer, PRINCIPAL, 13, BoundAuthority::Write, Action::Release(charge));
+    let applied = writer.apply_transaction(&release).await.unwrap();
+    assert!(matches!(applied.adapter, Some(Evidence::Applied { escrow: Some(EscrowReceipt::Released { returned: 2, .. }), .. })));
+    let retried = writer.apply_transaction(&release).await.unwrap();
+    assert!(retried.replayed);
+    assert_eq!(retried.basis, applied.basis);
+    let again = escrow(&writer, PRINCIPAL, 14, BoundAuthority::Write, Action::Release(charge));
+    let repeated = writer.apply_transaction(&again).await.unwrap();
+    assert!(matches!(repeated.adapter, Some(Evidence::Applied { escrow: Some(EscrowReceipt::Released { returned: 0, .. }), .. })));
+
     let another = TerminalPrincipalRevocation::new("cell".into(), PRINCIPAL, Uuid::from_u128(43)).unwrap();
     observed.observe(another.clone()).unwrap();
     let refused_settlement = escrow(&writer, PRINCIPAL, 8, BoundAuthority::Write, Action::SettleCapacity { units: 1 })
         .with_observed_revocations(Arc::new(observed)).unwrap();
     let refused = writer.apply_transaction(&refused_settlement).await.unwrap();
     assert_eq!(refused.adapter, Some(Evidence::Refused(Refusal::ExternalEscrow(rtdb_typed::escrow::Refusal::Unauthorized))));
-    let refused_at = Version(at.0 + 1);
+    let refused_at = Version(repeated.basis.position() + 1);
     assert_eq!(refused.basis.version(), refused_at);
     assert_eq!(writer.head().meta.principal_revocations().receipt(&another.principal()), Some((&another, refused_at)));
     let retried = writer.apply_transaction(&refused_settlement).await.unwrap();

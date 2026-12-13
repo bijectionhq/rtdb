@@ -15493,7 +15493,7 @@ class ShellTests(unittest.TestCase):
             ("a multiplexed frame's version is its header's, an aligned one's the stream's",
              "if self.sharded { entry.coordinates.version(lsn) } else", "if false { entry.coordinates.version(lsn) } else"),
             ("the Tx arm applies the record at the frame's own version unless the opened root holds it",
-             "receipt = prefix.transactions.apply(frame_version.0, record)?;", "receipt = self.transactions.apply(self.stream.version(lsn)?.0, record)?;"),
+             "receipt = self.transactions.apply_prefetched(&self.buffers, frame_version.0, record).await?;", "receipt = self.transactions.apply_prefetched(&self.buffers, self.stream.version(lsn)?.0, record).await?;"),
             ("home seals each frame under its writer epoch at the coordinates it placed the frame at",
              "epoch: self.epoch, record: frame.record,", "epoch: WriterEpoch(0), record: frame.record,"),
             ("an acknowledged group moves next past it, and another head or an error past the head the log holds",
@@ -19292,10 +19292,19 @@ class ShellTests(unittest.TestCase):
              "let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;\n    if let Some(stored) = stored {",
              ("let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;\n"
               "    request.admit_fresh_escrow_issue()?;\n    if let Some(stored) = stored {",)),
-            ("the fence decoder refuses the operator seal arm before terminal revocation ingestion",
-             'Kind::OperatorSealFenceRange(_) => {\n'
-             '                return Err(invalid("An operator range seal is not admitted before terminal revocation ingestion"));\n'
-             '            }', ("",)),
+            ("the retained operator seal requires the explicit IdEnd marker",
+             "if seal.id_end.is_none() {", ("if false {",)),
+            ("only same-cell Control may send an escrow operator order to a writer",
+             "Request::DecideEscrow(_) => own.is_data() && peer.scope.is_control() && peer.scope.cell == own.cell",
+             ("Request::DecideEscrow(_) => own.is_data() && peer.scope.is_control()",)),
+            ("the operator seal uses the exact terminal namespace row and keeps it in the decision",
+             "let Some(revocation) = revocations.get(&namespace.0) else {",
+             ("let Some(revocation) = revocations.get(principal) else {",)),
+            ("operator seal replay checks the original namespace terminal row",
+             "if operator_rows != Some(std::slice::from_ref(row))", ("if false",)),
+            ("issuer recovery verifies the serving epoch, signed issuer and committed head before reading a charge",
+             "term.database == cut.basis.database_id() && term.writer_epoch.get() == epoch && term.principal == principal",
+             ("term.database == cut.basis.database_id() && term.writer_epoch.get() == epoch",)),
             ("replay takes the issuer cell from the log scope and epoch from the frame",
              "record.check_escrow_replay_scope(cell.map(|cell| (cell, entry.epoch)))?;", ("",)),
             ("the recorded issuer opening must match both log cell and writer epoch",
@@ -19306,12 +19315,11 @@ class ShellTests(unittest.TestCase):
              "record.check_escrow_replay_scope(None)?;", ("",)),
             ("a copied transaction without original log scope cannot replay an issuer opening",
              "transaction.check_escrow_replay_scope(None)?;", ("",)),
-            ("both typed judge arms refuse deferred abandonment as Unsupported",
-             "Action::AbandonCharge(_) => return Err(abandon_unsupported()),\n        Action::Issue",
-             ("Action::AbandonCharge(_) => return Err(unauthorized()),\n        Action::Issue",)),
-            ("both typed judge arms refuse deferred abandonment as Unsupported",
-             "Action::AbandonCharge(_) => return Err(abandon_unsupported()),\n    };",
-             ("Action::AbandonCharge(_) => return Err(unauthorized()),\n    };",)),
+            ("the typed abandonment requires operator authority and both exact terminal principals",
+             "Action::AbandonCharge(_) if authority != BoundAuthority::EscrowOperator => return Err(unauthorized()),",
+             ("Action::AbandonCharge(_) if false => return Err(unauthorized()),",)),
+            ("the typed abandonment requires operator authority and both exact terminal principals",
+             "|principal| view.view.terminal_revocation(principal),", ("|_| None,",)),
         ):
             self.check_rejected_replacements("p9-escrow-activation", law, original, mutants)
 
@@ -19575,6 +19583,25 @@ class ShellTests(unittest.TestCase):
              ("returned == charge.units", "at == cut.system_time.0")),
         ):
             self.check_rejected_replacements("external-escrow-reclaim", law, original, mutants)
+
+    def test_escrow_fence_end_binds_the_ordered_refund_and_original_release_credit(self):
+        for law, original, mutants in (
+            ("the selected changed fence fold credits parents before the frame encodes",
+             "super::fence_refunds::refund(view, &edits, &folded.register, batch.fence_end_writes().ok_or_else(invalid_record)?)?;", ("",)),
+            ("the same retained prefix walk distinguishes permanent end from suspension",
+             "if !escrow::fence_ended(block.owner, before, incarnation) && escrow::fence_ended(block.owner, after, incarnation)",
+             ("if escrow::fence_ended(block.owner, after, incarnation)", "if !escrow::fence_ended(block.owner, before, incarnation)")),
+            ("retained fence edits compare complete index membership and exact fence-only parent accounting",
+             "if removed != expected { return Err(invalid_record()); }", ("if !removed.is_subset(&expected) { return Err(invalid_record()); }",)),
+            ("retained fence edits compare complete index membership and exact fence-only parent accounting",
+             "after.external != refunded.external || (submit.fence_only() && after != refunded)", ("after.external != refunded.external",)),
+            ("retained Release compares its exact predecessor charge credit and parent image",
+             "if reply != (escrow::Receipt::Released { reservation, returned }) || after != parent",
+             ("if after != parent", "if reply != (escrow::Receipt::Released { reservation, returned })")),
+            ("the replica prefetches at its predecessor and verifies escrow before publication",
+             "keys.extend(super::adapter_resolve::fence_refunds::replay_reads(&self.head.meta, tx)?);", ("",)),
+        ):
+            self.check_rejected_replacements("escrow-fence-end", law, original, mutants)
 
     def test_external_escrow_exhaustion_requires_settlement(self):
         for law, original, mutants in (

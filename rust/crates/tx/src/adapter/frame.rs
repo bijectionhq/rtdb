@@ -52,6 +52,13 @@ impl SubmitFrame {
         self.fences = Some(states);
     }
 
+    pub(crate) fn fence_end_writes(&mut self) -> Option<&mut Vec<Write>> {
+        match &mut self.outcome {
+            BatchOutcome::Writes { writes, .. } => Some(writes),
+            BatchOutcome::Refused(_) => None,
+        }
+    }
+
     pub(crate) fn fences(&self) -> Option<&[rtdb_typed::fence::FenceState]> {
         self.fences.as_deref()
     }

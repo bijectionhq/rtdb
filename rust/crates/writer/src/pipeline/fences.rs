@@ -81,6 +81,28 @@ impl super::WriterCore {
         }
     }
 
+    pub(super) async fn recover_escrow_charge(
+        &mut self, fresh: rtdb_log::FreshCut, epoch: u64, principal: [u8; 32], recovery: &rtdb_typed::escrow::ChargeRecovery,
+    ) -> Result<super::writer::EscrowChargeRead> {
+        use rtdb_typed::escrow::Refusal;
+
+        self.write_view().require_adapter_epoch(epoch)?;
+        self.seat_lifecycle().confirm_cut(fresh).await?;
+        self.write_view().require_adapter_epoch(epoch)?;
+        let head = if self.is_sharded() { self.plane().home_head(self).ok_or_else(registers_unavailable)? } else { self.head() };
+        let cut = head.cut();
+        let opening = self.open_escrow_issuer(head.meta.lineage_id().0).await?;
+        if !opening.authority().term().is_some_and(|term| {
+            term.database == cut.basis.database_id() && term.writer_epoch.get() == epoch && term.principal == principal
+        }) || head.meta.principal_revocations().get(&principal).is_some() {
+            return Ok((cut, Err(Refusal::Unauthorized)));
+        }
+        let retention = self.durable_transactions().adapter_receipt_retention();
+        let state = rtdb_tx::transact::recover_charge(&head, &self.buffers, recovery, retention).await?;
+        self.write_view().require_adapter_epoch(epoch)?;
+        Ok((cut, state))
+    }
+
     async fn open_escrow_issuer(&self, founder: [u8; 16]) -> Result<FounderOpening> {
         let reader = self.options.founder_authority.as_ref().ok_or_else(registers_unavailable)?;
         let seat = self.db_log.seat().ok_or_else(super::no_writer)?;
@@ -315,7 +337,7 @@ impl super::WriterCore {
         let database = DatabaseId::from_uuid(seat.log.database());
         let incarnation = head.fence_incarnation();
         let enrolled: BTreeSet<_> = operations.iter().filter_map(|op| {
-            let ledger = op.ledger();
+            let ledger = op.ledger()?;
             let issued = op.issuer()?;
             let known = head.fence_floors().enrollment(namespace, ledger);
             let checked_open = self.seat.fence_open.enrolled.lock().expect("fence enrollment lock")
@@ -339,7 +361,7 @@ impl super::WriterCore {
 
         if !self.is_sharded() && self.seat.fence_open.incarnation == Some(incarnation) {
             for operation in operations {
-                let ledger = operation.ledger();
+                let Some(ledger) = operation.ledger() else { continue };
                 if current_lineage.admit(operation, enrolled.contains(&ledger)).is_ok() {
                     admit_open(&self.seat.fence_open.enrolled, namespace, ledger, current_lineage.issuer(), drain_count);
                 }

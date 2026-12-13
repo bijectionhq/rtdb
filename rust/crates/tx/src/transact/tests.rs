@@ -1760,3 +1760,134 @@ fn r123_xact_cover_folds_at_the_logical_cut_on_coordinator_and_terminal_replay()
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn an_ordered_fence_end_refunds_and_replays_its_exact_predecessor() -> Result<()> {
+    use std::num::NonZeroU64;
+    use rtdb_fold_persisted::{head::HeadState, history::DbHead, persisted::{ReadSet, prefetch, read_admission}};
+    use rtdb_typed::{bound, escrow, fence::{FenceClaim, FenceId, FenceIssuer, FenceKey, FenceLineage, FenceNamespace, FenceRegister, FenceValue, FenceWrite}};
+    use rtdb_value::{coord::{DatabaseId, LogId, TimedCut}, time::Interval};
+
+    let database = DatabaseId([7; 16]);
+    let principal = [8; 32];
+    let namespace = FenceNamespace::of_principal(principal);
+    let lineage = FenceLineage::first(database);
+    let key = FenceKey { lineage, slot: 1 };
+    let fence = FenceId { namespace, key };
+    let claim = FenceClaim { fence, value: NonZeroU64::MIN };
+    let issuer = FenceIssuer { store_epoch: 0, generation: NonZeroU64::MIN, lineage };
+    let mut floors = FenceRegister::default();
+    floors.mark_enrolled(namespace, database, issuer).unwrap();
+    floors.raise(fence, FenceValue::At(claim.value), Version(1));
+    floors.clear_claim_enrollments();
+    let meta = DbHead::genesis(database.0).with_fence_floors(floors);
+    let incarnation = meta.fence_incarnation();
+    let store = rtdb_unit_store::memory::writer();
+    let memory = rtdb_budget::memory::MemoryBudget::new(4 << 20);
+    let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&store), 4 << 20, rtdb_effects::system::monotonic()));
+    let head = HeadState::empty(rtdb_value::coord::SpaceId([3; 32]), meta, &store,
+        rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)), Default::default(), rtdb_keys::memory::lineage_keys());
+    let mut state = TransactState::new(head, memory);
+    let group = rtdb_typed::submit::BoundGroup { table: rtdb_typed::model::TableName::new("app", "jobs").unwrap(),
+        index: "count".into(), scope: Vec::new() };
+    let bound = group.bound_key();
+    let account = escrow::AccountId { issuer: principal, account: [3; 32] };
+    let block = escrow::BlockKey { bound: bound.canonical_bytes(), declaration_generation: NonZeroU64::MIN,
+        account, owner: escrow::fence_owner(claim, incarnation) };
+    let mut parent = rtdb_budget::escrow::bound::BoundRow::new(10);
+    parent.issue_external(block.clone(), [4; 32], 10).unwrap();
+    parent.redeem_external(&block, [4; 32], [5; 32], 3, 10, escrow::ReservationEffect::Standalone).unwrap();
+    parent.mode = rtdb_budget::escrow::bound::Mode::Exact;
+    parent.set_max(7);
+    assert_eq!((parent.free, parent.debt), (0, 3));
+    let seed_time = Timestamp(10);
+    let put = |table: rtdb_typed::model::TableDef, row: rtdb_typed::model::Row| -> Result<_> {
+        let mut cells = crate::typed::cells::cells(&row)?;
+        cells.insert("_id".into(), Value::Binary(row.key()));
+        cells.insert(SystemColumn::WrittenBasis.name().into(), Value::Binary(Basis::new(database.0, 1).to_bytes().to_vec()));
+        Ok(Effect::Put { table: table.table.table_ref(), valid: Interval::new(seed_time, Timestamp::MAX)?, cells })
+    };
+    let seed_key = [6; 16];
+    let seed = ResolvedTransact {
+        receipt: Receipt { key: seed_key.to_vec(), basis: Basis::new(database.0, 1), system_time: seed_time,
+            outcome: Outcome::Then, replayed: false, erasure: None, adapter: None, reservation_guard: None,
+            extension: None, cancelled_deadlines: Vec::new(), not_after: None },
+        request: Some(request(&seed_key)), fingerprint: [2; 32], metadata: Metadata::default(),
+        effects: vec![put(bound::bounds_table(), bound::parent_row(&bound, &parent))?,
+            put(bound::fence_blocks_table(), bound::fence_block_row(&block, &bound))?],
+        receipt_namespace: None, admitted_at: seed_time, commit_ts: seed_time, adapter_frame: None, escrow_issuer: None,
+        receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
+    };
+    state.apply_prefetched(&buffers, 1, TransactionRecord::Tx(seed)).await?;
+
+    let mut operator_state = state.clone();
+    let mut submit = rtdb_typed::submit::Submit {
+        database_id: LogId::of(database).bytes(), retry_key: vec![9; 16], guards: Vec::new(),
+        ops: vec![rtdb_typed::submit::Mutation::Fence(FenceWrite::Raise { key, value: FenceValue::Sealed, issued_under: None })],
+        alternative: None, within: None,
+    };
+    let request = GuardedWrite::adapter(principal, submit.clone());
+    let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
+    let predecessor = state.cut();
+    let mut reads = ReadSet::empty(predecessor);
+    let mut budget = read_admission(4 << 20)?;
+    let append = loop {
+        match state.resolve(&request, &reads, 2, Timestamp(20), &[], &claims)? {
+            Resolved::NeedReads(keys) => reads.merge(prefetch(state.head(), &buffers, &keys, predecessor, &mut budget).await?)?,
+            Resolved::Decided(append, _) => break append,
+            _ => panic!("the fence end orders its refund"),
+        }
+    };
+    let record = append.into_record();
+    let TransactionRecord::Tx(tx) = &record;
+    let frame = crate::adapter::SubmitFrame::decode(tx.adapter_frame().unwrap())?;
+    let rtdb_typed::judge::BatchOutcome::Writes { writes, .. } = frame.outcome() else { panic!("fence refund writes") };
+    let mut expected = parent;
+    assert_eq!(expected.end_external_blocks([&block]), Ok(7));
+    assert_eq!((expected.free, expected.debt), (4, 0));
+    assert_eq!(expected.mode, rtdb_budget::escrow::bound::Mode::Lending);
+    assert_eq!(writes.as_slice(), [
+        rtdb_typed::submit::Write::Put { table: bound::bounds_table().table, row: bound::parent_row(&bound, &expected) },
+        rtdb_typed::submit::Write::Delete { table: bound::fence_blocks_table().table, key: bound::fence_block_key(&block),
+            valid: rtdb_typed::submit::DeleteValidTime::FromCommit },
+    ]);
+    let receipt = state.apply_prefetched(&buffers, 2, record).await?.unwrap();
+    let cut = TimedCut { basis: receipt.basis, system_time: receipt.system_time };
+    let recovery = escrow::ChargeRecovery { bound: group, account, declaration_generation: NonZeroU64::MIN,
+        charge: escrow::ChargeRef { reservation: [5; 32], original_claim: claim, original_incarnation: incarnation },
+        fence_end: cut, possible_since: seed_time };
+    assert_eq!(recover_charge(state.head(), &buffers, &recovery, ADAPTER_RECEIPT_RETENTION).await?,
+        Ok(escrow::RecoveredCharge::Present { units: 3, state: escrow::ChargeState::Held }));
+    assert_eq!(state.head().meta.fence_floors().get(fence).unwrap().value, FenceValue::Sealed);
+    let retry_reads = prefetch(state.head(), &buffers, &state.read_keys(&request, None), cut, &mut budget).await?;
+    let Resolved::Answered(replayed) = state.resolve(&request, &retry_reads, 3, Timestamp(30), &[], &claims)?
+        else { panic!("a retained fence end answers before a fresh decision") };
+    assert!(replayed.replayed);
+    assert_eq!(replayed.basis, receipt.basis);
+
+    submit.ops = vec![escrow::OperatorAction::Seal(namespace).mutation()];
+    let terminal = rtdb_value::principal_revocation::TerminalPrincipalRevocation::new(
+        "cell".into(), principal, uuid::Uuid::from_u128(42),
+    )?;
+    let mut observed = rtdb_value::principal_revocation::PrincipalRevocations::empty("cell".into());
+    observed.observe(terminal.clone())?;
+    let visibility = DecisionVisibility::unrestricted().with_bound_authority(rtdb_value::labels::BoundAuthority::EscrowOperator);
+    let operator = GuardedWrite::adapter_admitted(escrow::OPERATOR_PRINCIPAL, submit, visibility)
+        .with_observed_revocations(Arc::new(observed))?;
+    let append = loop {
+        match operator_state.resolve(&operator, &reads, 2, Timestamp(20), &[], &claims)? {
+            Resolved::NeedReads(keys) => reads.merge(prefetch(operator_state.head(), &buffers, &keys, predecessor, &mut budget).await?)?,
+            Resolved::Decided(append, _) => break append,
+            _ => panic!("the terminal namespace seal orders its refund"),
+        }
+    };
+    let operator_record = append.into_record();
+    let TransactionRecord::Tx(tx) = &operator_record;
+    assert_eq!(tx.metadata.operator_revocations().unwrap().rows(), [terminal]);
+    let frame = crate::adapter::SubmitFrame::decode(tx.adapter_frame().unwrap())?;
+    let rtdb_typed::judge::BatchOutcome::Writes { writes: sealed, .. } = frame.outcome() else { panic!("operator refund writes") };
+    assert_eq!(sealed, writes);
+    operator_state.apply_prefetched(&buffers, 2, operator_record).await?;
+    assert_eq!(operator_state.head().meta.fence_floors().get(fence).unwrap().value, FenceValue::Sealed);
+    Ok(())
+}

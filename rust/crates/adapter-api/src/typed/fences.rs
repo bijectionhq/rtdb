@@ -155,6 +155,11 @@ pub fn seal(wire: &proto::SealFenceRange) -> Result<FenceWrite, Status> {
     })
 }
 
+pub fn operator_seal(wire: &proto::OperatorSealFenceRange) -> Result<FenceWrite, Status> {
+    wire.id_end.as_ref().ok_or_else(invalid)?;
+    Ok(FenceWrite::OperatorSeal { namespace: FenceNamespace(fixed(&wire.namespace)?) })
+}
+
 pub fn confirm(wire: &proto::ConfirmFences) -> Result<FenceWrite, Status> {
     let from = lineage(&wire.from)?;
     let end = match from.upper() {
@@ -192,6 +197,10 @@ pub fn mutation_to_wire(write: &FenceWrite) -> proto::mutation::Op {
             issued_under: Some(issuer_to_wire(*issued_under)),
         }),
         FenceWrite::Stamp { stamp, ledger } => Op::LineageStamp(stamp_to_wire(stamp, *ledger)),
+        FenceWrite::OperatorSeal { namespace } => Op::OperatorSealFenceRange(proto::OperatorSealFenceRange {
+            namespace: Bytes::copy_from_slice(&namespace.0),
+            id_end: Some(proto::Empty {}),
+        }),
     }
 }
 

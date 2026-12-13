@@ -34,6 +34,8 @@ use crate::erased_units;
 use rtdb_index::{footprint::{Effect as Matched, Use}, section::{SectionKey, SignedEntry}, witness::WitnessEvidence};
 use rtdb_typed::recorded_answer::RecordedAnswer;
 
+pub(in crate::transact) mod fence_refunds;
+
 /// How long an adapter receipt answers a retry by default, as the lifecycle's retry keys do.
 pub const ADAPTER_RECEIPT_RETENTION: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
 

@@ -144,7 +144,7 @@ impl AdmittedRoutes for DataService {
             data_paths::SUBMIT | data_paths::ADMIT_PUBLICATION_PART | data_paths::PUBLISH | data_paths::PUBLISH_PAGES | data_paths::ABANDON
             | data_paths::ERASE_STATUS | data_paths::PIN_FEED | data_paths::RELEASE_FEED_PIN
             | data_paths::HANDOFF | data_paths::RAISE_FLOOR | data_paths::READ_INDEX | data_paths::SWAP_FENCE_LINEAGE
-            | data_paths::RECOVER_ESCROW_RECEIPT => Some(Route::Writer),
+            | data_paths::RECOVER_ESCROW_RECEIPT | data_paths::READ_ESCROW_CHARGE => Some(Route::Writer),
             data_paths::READ | data_paths::FAMILY_SCAN | data_paths::PLACE | data_paths::PLACE_CENSUS | data_paths::READ_FENCES
             | data_paths::OWNER_COUNTER_PAGE | data_paths::READ_GLOBAL_GENERATIONS | data_paths::SUBSCRIBE_GLOBAL_CHANGES
             | data_paths::WATCH_INDEX_COVERAGE | data_paths::LOOKUP_REACTION_LANE => Some(Route::Read),
@@ -1152,6 +1152,52 @@ impl DataService {
         Ok(Response::new(reply))
     }
 
+    async fn read_escrow_charge(&self, request: Request<proto::ReadEscrowChargeRequest>) -> Result<Response<proto::ReadEscrowChargeReply>, Status> {
+        use rtdb_typed::escrow::{Action, ChargeRecovery, ChargeState, RecoveredCharge};
+        use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
+        use proto::read_escrow_charge_reply::State;
+
+        self.require_features(request.metadata())?;
+        let admitted = Admitted::of(&request)?;
+        let (metadata, _, body) = request.into_parts();
+        let _charged = charge(admitted.memory(), body.encoded_len(), 2)?;
+        let invalid = || invalid_request_status("Charge recovery requires an exact charge, fence-end cut and attempt horizon");
+        let movement = rtdb_adapter_api::typed::escrow::escrow_movement_from_wire(body.charge.as_ref().ok_or_else(invalid)?)?;
+        let Action::Release(charge) = movement.request.action else { return Err(invalid()); };
+        let end = body.fence_end.as_ref().ok_or_else(invalid)?;
+        let database = end.database_id.as_ref().try_into().map_err(|_| invalid())?;
+        let recovery = ChargeRecovery {
+            bound: movement.bound, account: movement.request.account, declaration_generation: movement.request.declaration_generation,
+            charge, fence_end: TimedCut {
+                basis: Cut::new(database, end.position), system_time: Timestamp(end.time_micros.ok_or_else(invalid)?),
+            },
+            possible_since: Timestamp(body.possible_since_micros.ok_or_else(invalid)?),
+        };
+        let (call, _held) = match self.writer(&admitted, &body.database, body.writer_epoch, Right::Write, WriterPurpose::Serving).await? {
+            Placed::Here(call, held) => (call, held),
+            Placed::Peer(peer) => {
+                let mut client = self.relay(peer).await?;
+                return relayed_reply(run(&admitted, client.read_escrow_charge(relayed(&metadata, body)), RefusalEffect::NotApplied).await);
+            }
+        };
+        let refused = |reason| status_from_refusal(proto::Refusal::new(reason, RefusalEffect::NotApplied), "Escrow charge read refused");
+        crate::protocol::database::admit(call.database_id(), &body.database_id).map_err(refused)?;
+        let (cut, state) = run(&admitted, call.read_escrow_charge(recovery), RefusalEffect::NotApplied).await?.map_err(refused)?;
+        self.check(&admitted, call.database(), RefusalEffect::NotApplied)?;
+        let state = match state {
+            RecoveredCharge::Absent => State::Absent(proto::Empty {}),
+            RecoveredCharge::Present { units, state: ChargeState::Held } => State::Held(units),
+            RecoveredCharge::Present { units, state: ChargeState::Released { at } } =>
+                State::Released(proto::EscrowChargeTerminal { units, at_micros: at }),
+            RecoveredCharge::Present { units, state: ChargeState::Abandoned { at } } =>
+                State::Abandoned(proto::EscrowChargeTerminal { units, at_micros: at }),
+        };
+        Ok(Response::new(proto::ReadEscrowChargeReply {
+            cut: Some(proto::Cut { database_id: to_wire(DatabaseId(cut.basis.database_id())), position: cut.basis.position(), time_micros: Some(cut.system_time.0) }),
+            state: Some(state),
+        }))
+    }
+
     async fn recover_escrow_receipt(&self, request: Request<SubmitRequest>) -> Result<Response<proto::SubmitReply>, Status> {
         self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
@@ -1635,6 +1681,7 @@ impl Service<http::Request<Body>> for DataService {
             }
             data_paths::ABANDON => unary!(service, request, abandon, proto::AbandonRequest, proto::AbandonReply),
             data_paths::READ_INDEX => unary!(service, request, read_index, proto::ReadIndexRequest, proto::ReadIndexReply),
+            data_paths::READ_ESCROW_CHARGE => unary!(service, request, read_escrow_charge, proto::ReadEscrowChargeRequest, proto::ReadEscrowChargeReply, CheckedRequestCodec::default()),
             data_paths::RECOVER_ESCROW_RECEIPT => unary!(service, request, recover_escrow_receipt, SubmitRequest, proto::SubmitReply, CheckedRequestCodec::default()),
             data_paths::FAMILY_RELAY_CAPABILITIES => unary!(service, request, family_relay_capabilities, proto::Empty, proto::Capabilities),
             data_paths::FAMILY_SCAN => {
@@ -1792,7 +1839,7 @@ mod tests {
         for path in [
             data_paths::SUBMIT, data_paths::ADMIT_PUBLICATION_PART, data_paths::PUBLISH, data_paths::PUBLISH_PAGES, data_paths::ABANDON,
             data_paths::ERASE_STATUS, data_paths::PIN_FEED, data_paths::RELEASE_FEED_PIN,
-            data_paths::HANDOFF, data_paths::RAISE_FLOOR, data_paths::READ_INDEX, data_paths::RECOVER_ESCROW_RECEIPT,
+            data_paths::HANDOFF, data_paths::RAISE_FLOOR, data_paths::READ_INDEX, data_paths::RECOVER_ESCROW_RECEIPT, data_paths::READ_ESCROW_CHARGE,
         ] {
             assert_eq!(DataService::route(path), Some(Route::Writer), "{path}");
         }

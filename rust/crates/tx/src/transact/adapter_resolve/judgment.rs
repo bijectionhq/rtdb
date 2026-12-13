@@ -62,6 +62,21 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
             Refusal::ExternalEscrow(rtdb_typed::escrow::Refusal::Unauthorized),
         ))));
     }
+    let operator_seal = match submit.escrow_operator_action() {
+        Some(adapter::Mutation::Fence(rtdb_typed::fence::FenceWrite::OperatorSeal { namespace }))
+            if *principal == rtdb_typed::escrow::OPERATOR_PRINCIPAL
+                && adapter.visibility.bound_authority() == rtdb_value::labels::BoundAuthority::EscrowOperator
+                && adapter.fences.claims.is_empty() =>
+        {
+            let Some(revocation) = revocations.get(&namespace.0) else {
+                return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(
+                    Refusal::ExternalEscrow(rtdb_typed::escrow::Refusal::Unauthorized),
+                ))));
+            };
+            Some((*namespace, revocation.clone()))
+        }
+        _ => None,
+    };
     request.admit_fresh_escrow_issue()?;
     let escrow_issuer = adapter.escrow_issuer.as_ref().and_then(|opening| opening.authority().term())
         .filter(|term| term.database == view.cut.basis.database_id()
@@ -93,6 +108,10 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
     }
     let fence_gate = super::super::FenceGate::for_predecessor(view.meta(), adapter.fence_gate);
     if let Err(refusal) = fence_gate.require_incarnation(adapter.fences.expected_incarnation) {
+        return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(refusal))));
+    }
+    if super::fence_refunds::redeem_is_terminal(view, submit, &adapter.fences)? {
+        let refusal = Refusal::ExternalEscrow(rtdb_typed::escrow::Refusal::Fenced);
         return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(refusal))));
     }
     if let Some(fence) = fence_gate.unready(view.meta(), &adapter.fences.claims)? {
@@ -248,8 +267,15 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
         let operations = super::super::fences::selected_fence_operations(selected);
         let namespace = rtdb_typed::fence::FenceNamespace::of_principal(*principal);
         let incarnation = view.meta().fence_incarnation();
-        super::super::fences::prepare_fence_edits(view.meta(), namespace, incarnation, operations,
-            adapter.fence_admission.as_ref(), Version(position))?
+        if let Some((namespace, _)) = &operator_seal {
+            let edits = rtdb_fold_persisted::history::FenceEdits::new(*namespace, incarnation, operations)
+                .ok_or_else(invalid_record)?;
+            let folded = edits.fold(view.meta().fence_floors(), Version(position))?;
+            Some((edits, folded))
+        } else {
+            super::super::fences::prepare_fence_edits(view.meta(), namespace, incarnation, operations,
+                adapter.fence_admission.as_ref(), Version(position))?
+        }
     } else {
         None
     };
@@ -266,11 +292,28 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
                 head, branch: adapter::Branch::Primary, fences: Some(states),
             })));
         }
+        if folded.changed {
+            super::fence_refunds::refund(view, &edits, &folded.register, batch.fence_end_writes().ok_or_else(invalid_record)?)?;
+        }
         batch.set_fences(folded.states);
         Some(edits)
     } else {
         None
     };
+    let operator_rows = match (operator_seal, batch.escrow()) {
+        (Some((_, row)), _) => vec![row],
+        (None, Some(rtdb_typed::escrow::Receipt::Abandoned { .. })) => {
+            let order = submit.external_escrow().ok_or_else(invalid_record)?;
+            let movement = order.movement();
+            let rtdb_typed::escrow::Action::AbandonCharge(reference) = movement.request.action else {
+                return Err(invalid_record());
+            };
+            let (_, selected) = super::fence_refunds::open_abandonment(view, movement, reference, revocations)?;
+            selected
+        }
+        (None, _) => Vec::new(),
+    };
+    let operator_evidence = rtdb_fold_persisted::history::TrustRevocations::new(operator_rows)?;
     let frame = batch.encode()?;
     let escrow_issuer = if escrow_issuer == Some(*principal) && batch.escrow().is_some() {
         adapter.escrow_issuer.clone()
@@ -340,6 +383,7 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
         }
     };
     metadata.set_trust_revocations(trust_edit);
+    metadata.set_operator_revocations(operator_evidence);
     // A movement whose escrow rows span owners is replanned as an Xact.
     // Definitions already fold globally and delete each owner's ended blocks there.
     if let Some(own) = single_shard {
@@ -415,7 +459,7 @@ fn escrow_append_bounds(
     use rtdb_typed::escrow::{Order, Receipt};
 
     match (batch.escrow(), submit.external_escrow()) {
-        (Some(Receipt::Issued { .. }), Some(Order::Standalone(movement)))
+        (Some(Receipt::Issued { .. } | Receipt::Abandoned { .. }), Some(Order::Standalone(movement)))
         | (Some(Receipt::Redeemed { .. }), Some(Order::Reservation { movement, .. }))
         | (Some(Receipt::Released { .. }), Some(Order::Release { movement, .. })) => {
             let parent = movement.bound.bound_key();

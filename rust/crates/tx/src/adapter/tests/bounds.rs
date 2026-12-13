@@ -672,7 +672,7 @@ fn external_escrow_movement_requires_the_current_issuer_or_the_exact_holder() {
     with_parent(&mut predecessor, &bound.bound_key(), &parent);
     let charge = ChargeRef { reservation, original_claim: claim, original_incarnation: incarnation };
     assert_eq!(judge(&predecessor, BoundAuthority::Write, issuer, Action::AbandonCharge(charge)),
-        Err(Refusal::Unsupported { feature: rtdb_typed::escrow::ABANDON_FEATURE.into() }));
+        Err(Refusal::ExternalEscrow(Denied::Unauthorized)));
     let release = Action::Release(charge);
     predecessor.escrow_issuer = None;
     assert_eq!(judge(&predecessor, BoundAuthority::EscrowRelease, replacement, release),
@@ -685,6 +685,29 @@ fn external_escrow_movement_requires_the_current_issuer_or_the_exact_holder() {
     let Resolution::Append(issuer_release) = judge(&predecessor, BoundAuthority::EscrowRelease, replacement, release).unwrap()
         else { panic!("current issuer settles the original issuer's charge") };
     assert_eq!(issuer_release.escrow(), holder_release.escrow());
+
+    let operator = rtdb_typed::escrow::OPERATOR_PRINCIPAL;
+    let action = Action::AbandonCharge(charge);
+    for (number, target) in [issuer, holder].into_iter().enumerate() {
+        assert_eq!(judge(&predecessor, BoundAuthority::EscrowOperator, operator, action),
+            Err(Refusal::ExternalEscrow(Denied::Unauthorized)));
+        let row = rtdb_value::principal_revocation::TerminalPrincipalRevocation::new(
+            "cell".into(), target, uuid::Uuid::from_u128(number as u128 + 1),
+        ).unwrap();
+        predecessor.terminal_revocations.insert(target, row);
+    }
+    let Resolution::Append(abandonment) = judge(&predecessor, BoundAuthority::EscrowOperator, operator, action).unwrap()
+        else { panic!("ordered abandonment") };
+    assert_eq!(abandonment.escrow(), Some(Receipt::Abandoned { reservation, units: 2 }));
+    let BatchOutcome::Writes { writes, .. } = abandonment.into_outcome() else { panic!("abandonment accounting") };
+    let (abandoned, native) = moved(&writes);
+    let abandoned = abandoned.unwrap();
+    assert_eq!(abandoned.free, parent.free);
+    assert_eq!(abandoned.debt, parent.debt);
+    assert_eq!(native[&0].spent, 2);
+    with_parent(&mut predecessor, &bound.bound_key(), &abandoned);
+    assert_eq!(judge(&predecessor, BoundAuthority::Write, replacement, release), Err(Refusal::ExternalEscrow(Denied::Invalid)));
+
 }
 
 #[test]

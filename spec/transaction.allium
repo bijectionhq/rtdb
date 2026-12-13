@@ -305,6 +305,11 @@ rule CommitTransaction {
 -- A credit leaving debt zero and more than one eighth of the maximum free reopens lending.
 -- A fence-owned external block shares the parent balance with native owner blocks.
 -- A fresh Issue is refused with Unsupported until the loss barrier and restore and loss reconciliation, atomic fence-end refunds and ordered principal revocation reads are installed.
+-- Issue writes a Home index entry ordered by namespace, ledger, lineage, slot and incarnation for each exact external block.
+-- The fence judge reads every affected key range, including empty ranges, at the ordered predecessor.
+-- A fence edit that permanently ends an external block removes its grant and index entry and credits its remaining units in the same decision.
+-- A temporary loss of enrollment or confirmation never returns external units.
+-- Fence replay reads the same ordered index ranges and checks the exact removed blocks and resulting parent images.
 -- Issue requires the database Write right and the authenticated Submit principal matching the Control-signed founder issuer term for the deciding database and writer epoch.
 -- The writer caches the verified founder opening for its logical epoch and rechecks it against the authenticated annex floor before use.
 -- Any later verified opening must match that epoch and advance the same annex floor before it can admit an issuer action.
@@ -331,12 +336,16 @@ rule CommitTransaction {
 -- A new Issue or Redeem at a placed predecessor is refused.
 -- Release identifies the original charge by its declaration generation, account, claim, incarnation and reservation identity.
 -- A Release admitted for the exact holder or current issuer uses the exact Held charge and credits it at most once.
+-- Release replay checks the original charge, resulting balance and credit against the ordered parent at its predecessor.
 -- A Release with both grants can settle as the current issuer after its signed opening verifies.
 -- When no issuer opening is available, a caller with both grants can still settle as the exact holder under the matching block grant.
 -- A Release that carries holder authority uses holder disclosure on its reply.
 -- A linked charge can refund only with removal of the same original reservation or with an absent reservation at or past its exclusive expiry.
 -- A different version at the same address supplies no evidence for a refund.
--- AbandonCharge is refused with Unsupported while its operator decision is unavailable.
+-- An authenticated same-cell Control operator can seal the complete namespace through IdEnd when its principal is terminally revoked at the decision.
+-- An authenticated same-cell Control operator can abandon an exact standalone Held charge when both its issuer and holder are terminally revoked at the decision.
+-- AbandonCharge records the exact selected revocation rows and converts the Held units to native Home spent with zero credit.
+-- Replay checks those revocation rows and the exact native and external accounting against the predecessor.
 -- Released and Abandoned charge records preserve exact prior settlements.
 -- Retiring a terminal charge requires permanent retirement of its exact block key and an elapsed retry horizon.
 -- A linked charge also requires its elapsed reservation deadline and a restore floor later than the settlement.
@@ -354,6 +363,9 @@ rule CommitTransaction {
 -- Holder Submit and read-only receipt recovery omit capacity details, fit denials and ordered attempt evidence.
 -- Recovery of a redemption reads the old holder's ordered receipt by its anchored retry key without entering the ordering queue.
 -- Data.RecoverEscrowReceipt requires a signed EscrowHold capability for the exact database and derives the holder from the same authenticated principal as Submit.
+-- Data.ReadEscrowCharge requires the database Write right and the current signed issuer term for the serving writer epoch.
+-- The issuer reads the exact charge at a committed cut that covers its permanent fence end and Releases it only with the applicable settlement evidence.
+-- The read proves absence only within the retained retry horizon and otherwise returns ReceiptUnknown.
 -- It accepts the original canonical Redeem body and refuses any speculative basis without opening the receipt.
 -- Holder recovery omits fit denials, refusal sites and private capacity diagnostics.
 -- Recovery requires the returned receipt to match that key and name a nonempty cut of the requested database before it opens any seal.

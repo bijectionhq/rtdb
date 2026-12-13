@@ -7,10 +7,28 @@ use serde::{Deserialize, Serialize};
 use crate::lifecycle::restore_points::RestorePoints;
 use crate::lifecycle::extension::ExtensionPayload;
 
+/// An exact escrow decision sent only over this cell's Control mTLS role.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EscrowOrder {
+    pub database: Db,
+    pub writer_epoch: std::num::NonZeroU64,
+    pub incarnation: rtdb_typed::fence::FenceIncarnation,
+    pub retry_key: Vec<u8>,
+    pub action: rtdb_typed::escrow::OperatorAction,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum EscrowDecision {
+    Applied { cut: rtdb_value::coord::TimedCut, escrow: Option<rtdb_typed::escrow::Receipt> },
+    Refused(rtdb_typed::submit::Refusal),
+}
+
 /// An operator's admin request.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
+    DecideEscrow { name: String, order: EscrowOrder },
     /// Declare loss of one installation's lineage and enrollment objects and recover them from settled heads.
     RebuildFenceRegisters { namespace: rtdb_typed::fence::FenceNamespace, rebuild: uuid::Uuid },
     /// A new, empty database named `name` in `pool`, keeping `window_secs` of history
@@ -81,6 +99,7 @@ pub enum Request {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "outcome", rename_all = "snake_case")]
 pub enum Reply {
+    EscrowDecided { decision: EscrowDecision },
     Done,
     FenceRegistersRebuilt { issuer: rtdb_typed::fence::FenceIssuer },
     /// A new database (create, fork, a declared loss's successor) exists and `name` binds it.

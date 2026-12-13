@@ -301,6 +301,13 @@ impl Handler for NodeHandler {
                 }
             }
             Request::SealHandoff { .. } => Answer::refused(&Anomaly::from_code(crate::errors::TAKEOVER_POOL, "Only a node of this pool seals over a handoff")),
+            Request::DecideEscrow(order) if peer.scope.is_control() => {
+                match self.node.seats().decide_escrow(order).await {
+                    Ok(decision) => Answer::EscrowDecided(decision),
+                    Err(error) => Answer::refused(&error),
+                }
+            }
+            Request::DecideEscrow(_) => Answer::refused(&peer::unauthenticated()),
             Request::FenceEscrowIssuer { database, writer_epoch } if peer.scope.is_control() => {
                 match self.node.acts().fence_escrow_issuer(self.node.seats(), database, writer_epoch.get()).await {
                     Ok(false) => Answer::Done,
@@ -494,7 +501,7 @@ impl Handler for FollowerHandler {
                 Answer::Done
             }
             Request::Move { .. } | Request::Takeover { .. } | Request::SealHandoff { .. } | Request::Drain
-            | Request::FenceEscrowIssuer { .. }
+            | Request::FenceEscrowIssuer { .. } | Request::DecideEscrow(_)
             | Request::Act(_) | Request::Read(_) | Request::FenceRecovery(_) | Request::Maintain { .. }
             | Request::RunScopeJob { .. } | Request::RunOwnerScopeJob { .. } | Request::RunOwnerAfterErase { .. }
             | Request::RetireIndexStage { .. } => {
