@@ -52,7 +52,6 @@ pub const IO: Code = Code::new("rtdb.peer/io", Kind::Unavailable(UnavailableKind
 pub const LEDGER_CLASS: Code = Code::new("rtdb.multi/ledger-class", Kind::Forbidden(ForbiddenKind::LedgerClass));
 pub const LIFECYCLE_CONFLICT: Code = Code::new("rtdb.multi/lifecycle-conflict", Kind::Conflict(ConflictKind::Conflict));
 pub const LOSS_DURABLE: Code = Code::new("rtdb.multi/loss-durable", Kind::Fault(FaultKind::Internal));
-pub const LOSS_DURABLE_PENDING: Code = Code::new("rtdb.multi/loss-durable-pending", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const LOSS_EVIDENCE: Code = Code::new("rtdb.multi/loss-evidence", Kind::Incorrect(IncorrectKind::Invalid));
 /// A declared loss seals only from `Hot`, over operator evidence of a lost quorum.
 pub const LOSS_EVIDENCE_REQUIRED: Code = Code::new("rtdb.multi/loss-evidence-required", Kind::Incorrect(IncorrectKind::Invalid));

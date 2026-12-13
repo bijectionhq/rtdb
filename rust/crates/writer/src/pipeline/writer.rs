@@ -3514,6 +3514,26 @@ mod waiting_tests {
     }
 
     #[tokio::test]
+    async fn a_never_placed_parent_with_an_unavailable_seat_still_uses_retained_fork_evidence() {
+        use crate::runtime::{BaseCapabilities, DatabaseRuntimes, LiveForkCertificate};
+        use crate::test_support::{Cell, DATABASE};
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut core = cell.writer(DATABASE, 1).await;
+        let prefix = core.seat.health.take_ready().unwrap();
+        assert!(!prefix.transactions.head().meta.placed());
+        core.seat.health = super::super::seat::Health::Unavailable(Some(prefix));
+        let stream = Arc::new(WriterHandle::new(core));
+
+        let base = BaseCapabilities::authenticated(stream).await.unwrap();
+        assert_eq!(base.require_placed_opening().unwrap_err().code, crate::errors::CUT_NOT_APPLIED);
+        let runtime = DatabaseRuntimes::default().open(base).unwrap();
+        assert!(matches!(runtime.lifecycle.live_fork_certificate(rtdb_value::coord::Version(0)).await.unwrap(),
+            LiveForkCertificate::InspectRetained));
+    }
+
+    #[tokio::test]
     async fn row_retries_need_an_available_durable_prefix() {
         use crate::test_support::{Cell, DATABASE};
         use super::super::{seat::Health, tests::put};

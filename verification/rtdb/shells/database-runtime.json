@@ -11,7 +11,7 @@
         "a factory without the placed implementation refuses placed openings": "None if base\\.opening\\(\\)\\.admits_placed_family\\(\\) => Err\\(Anomaly::from_code\\(\\s*rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED,"
       },
       "forbid": {
-        "runtime contracts expose no downcast or writer core": "\\b(?:Any|WriterCore|Plane|WriterShards)\\b"
+        "runtime contracts expose no downcast or writer core": "\\b(?:Any|WriterCore|Plane|WriterShards)\\b|\\bplane::"
       }
     },
     {
@@ -19,7 +19,7 @@
         "rust/crates/writer/src/pipeline/writer/ports.rs"
       ],
       "require": {
-        "opening evidence comes from the authenticated replay prefix": "Self::AuthenticatedRuntimeOpening\\(reply\\) => \\{\\s*let result = db\\.require_locally_clear\\(\\)\\.and_then\\(\\|\\(\\)\\| \\{\\s*let prefix = db\\.seat\\.health\\.ready\\(\\)[\\s\\S]*?AuthenticatedOpening::from_head\\(\\s*db\\.database_id\\(\\), &prefix\\.transactions\\.head\\(\\)\\.meta,"
+        "opening evidence comes from the authenticated replay prefix": "Self::AuthenticatedRuntimeOpening\\(reply\\) => \\{\\s*let seated_open = db\\.require_locally_clear\\(\\)\\.and_then\\(\\|\\(\\)\\| \\{\\s*db\\.seat\\.health\\.ready\\(\\)[\\s\\S]*?AuthenticatedOpening::from_head\\(db\\.database_id\\(\\), &db\\.head\\(\\)\\.meta\\)"
       }
     },
     {
@@ -27,10 +27,12 @@
         "rust/crates/cell/src/lifecycle/seats/fork.rs"
       ],
       "require": {
-        "fork decisions use the selected lifecycle pipeline": "let runtime = self\\.open_fork_runtime\\(&log, observed\\)\\.await\\?;\\s*let at = match runtime\\.lifecycle\\.fork\\(ForkRequest \\{"
+        "fork decisions use the selected lifecycle pipeline": "let runtime = self\\.open_fork_runtime\\(&log, observed\\)\\.await\\?;\\s*let at = match runtime\\.lifecycle\\.fork\\(ForkRequest \\{",
+        "a cold fork image uses the selected lifecycle": "let runtime = self\\.databases\\.opener\\(\\)\\.runtime\\(Arc::new\\(database\\)\\)\\.await\\?;\\s*runtime\\.lifecycle\\.fork_image\\(ForkImageRequest::Cold \\{"
       },
       "forbid": {
-        "cell does not map a placed fork position directly": "rtdb_shard::(?:placed_fork_cut_lsn|mark_placed_from)\\("
+        "cell does not map a placed fork position directly": "rtdb_shard::(?:placed_fork_cut_lsn|mark_placed_from)\\(",
+        "cell does not select a runtime from a placement register": "\\.placement_mark\\("
       }
     },
     {
@@ -144,7 +146,7 @@
         "rust/crates/writer/src/runtime.rs"
       ],
       "require": {
-        "a live attachment keeps its bundle generation until authenticated admission and refuses regression": "if current\\.admits_placed_family\\(\\) == opening\\.admits_placed_family\\(\\) \\{\\s*return Ok\\(bundle\\.clone\\(\\)\\);\\s*\\}\\s*if current\\.admits_placed_family\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_log::errors::LOG_REGRESSED,[\\s\\S]*?let bundle = runtimes\\.open\\(base\\)\\?;\\s*self\\.installed = Some\\(\\(opening, bundle\\.clone\\(\\)\\)\\);"
+        "a live attachment keeps its bundle generation until authenticated admission and refuses regression": "if current\\.admits_placed_family\\(\\) == opening\\.admits_placed_family\\(\\) \\{\\s*if current\\.admits_placed_family\\(\\) \\{\\s*base\\.require_placed_opening\\(\\)\\?;\\s*\\}\\s*return Ok\\(bundle\\.clone\\(\\)\\);\\s*\\}\\s*if current\\.admits_placed_family\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_log::errors::LOG_REGRESSED,[\\s\\S]*?let bundle = runtimes\\.open\\(base\\)\\?;\\s*self\\.installed = Some\\(\\(opening, bundle\\.clone\\(\\)\\)\\);"
       }
     },
     {
@@ -213,7 +215,7 @@
         "rust/crates/writer/src/runtime/*.rs"
       ],
       "forbid": {
-        "exported runtime capabilities do not expose type erasure or writer state": "\\b(?:Any|WriterCore|Plane|WriterShards)\\b"
+        "exported runtime capabilities do not expose type erasure or writer state": "\\b(?:Any|WriterCore|Plane|WriterShards)\\b|\\bplane::"
       }
     },
     {
@@ -241,6 +243,23 @@
       },
       "forbid": {
         "followed serving does not choose owner history through the legacy writer facade": "\\b(?:WriterShards|Plane|plane_call)\\b"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/database_runtime.rs"
+      ],
+      "require": {
+        "the placed factory checks seat readiness before opening": "fn open\\(&self, base: BaseCapabilities\\) -> Result<RuntimeBundle> \\{\\s*base\\.require_placed_opening\\(\\)\\?;",
+        "an unsized runtime delegates its fork position to base": "let Some\\(mark\\) = request\\.observed\\.placement_mark\\(\\) else \\{ return self\\.base\\.fork\\(request\\)\\.await; \\};"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/database_runtime/birth_deadlines.rs"
+      ],
+      "require": {
+        "the shard lifecycle refuses a missing loss composition": "let sources = successor\\.ok_or_else\\(\\|\\| rtdb_value::error::Anomaly::from_code\\(\\s*rtdb_writer::errors::LOSS_DURABLE_PENDING,"
       }
     }
   ]

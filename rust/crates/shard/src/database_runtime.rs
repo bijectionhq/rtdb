@@ -52,6 +52,7 @@ impl RuntimeFactory for ShardRuntimeFactory {
     }
 
     fn open(&self, base: BaseCapabilities) -> Result<RuntimeBundle> {
+        base.require_placed_opening()?;
         let database = DatabaseId(base.opening().database());
         let seated = base.seated_access();
         let mut bundle = base.open();
@@ -236,12 +237,13 @@ impl LifecyclePipeline for ShardLifecycle {
     }
 
     async fn fork(&self, request: ForkRequest<'_>) -> Result<ForkComposition> {
-        let ForkRequest { log, observed, archive, version } = request;
-        let placed_from = observed.placement_mark().map(|mark| crate::mark_placed_from(&mark, log.db.db.0.to_be_bytes())).transpose()?;
-        if placed_from.is_some_and(|first| first <= version) {
+        let Some(mark) = request.observed.placement_mark() else { return self.base.fork(request).await; };
+        let ForkRequest { log, archive, version, .. } = request;
+        let placed_from = crate::mark_placed_from(&mark, log.db.db.0.to_be_bytes())?;
+        if placed_from <= version {
             return Ok(ForkComposition::RequiresCertificate);
         }
-        crate::placed_fork_cut_lsn(log, observed, version, archive).await.map(ForkComposition::LogPosition)
+        crate::placed_fork_cut_lsn(log, request.observed, version, archive).await.map(ForkComposition::LogPosition)
     }
 
     async fn check_registered_fork_floor(&self, request: RegisteredForkFloor<'_>) -> Result<()> {

@@ -184,7 +184,7 @@
         "rust/crates/shard/src/database_runtime/birth_deadlines.rs"
       ],
       "require": {
-        "D′'s deadline state is composed at u = C from every owner's root its composition flushed, never from home's checkpoint alone nor at fork.at (SHARD-v2 R60 P1 §4, seam D)": "ForkDeadlineOrigin::Loss \\{ lost, successor \\} => \\{\\s*let sources = successor\\?;\\s*BirthDeadlineSources::of_successor\\(home, lost, sources\\.cut, &sources\\.owners\\)\\.await\\?"
+        "D′'s deadline state is composed at u = C from every owner's root its composition flushed, never from home's checkpoint alone nor at fork.at (SHARD-v2 R60 P1 §4, seam D)": "ForkDeadlineOrigin::Loss \\{ lost, successor \\} => \\{\\s*let sources = successor\\.ok_or_else[\\s\\S]*?\\)\\)\\?;\\s*BirthDeadlineSources::of_successor\\(home, lost, sources\\.cut, &sources\\.owners\\)\\.await\\?"
       },
       "note": "MOVED to the selected shard lifecycle under decision 12 and SHARD-v2 R60 P1 §4."
     },

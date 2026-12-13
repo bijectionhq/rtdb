@@ -55,7 +55,7 @@
         "rust/crates/shard/src/database_runtime.rs"
       ],
       "require": {
-        "a fork's anti-downgrade reads the first placed version only through the re-admitted Mark (SHARD-v2 seam F1)": "let placed_from = observed\\.placement_mark\\(\\)\\.map\\(\\|mark\\| crate::mark_placed_from\\(&mark, log\\.db\\.db\\.0\\.to_be_bytes\\(\\)\\)\\)\\.transpose\\(\\)\\?;\\s*if placed_from\\.is_some_and\\(\\|first\\| first <= version\\) \\{\\s*return Ok\\(ForkComposition::RequiresCertificate\\);"
+        "a fork's anti-downgrade reads the first placed version only through the re-admitted Mark (SHARD-v2 seam F1)": "let placed_from = crate::mark_placed_from\\(&mark, log\\.db\\.db\\.0\\.to_be_bytes\\(\\)\\)\\?;\\s*if placed_from <= version \\{\\s*return Ok\\(ForkComposition::RequiresCertificate\\);"
       }
     },
     {

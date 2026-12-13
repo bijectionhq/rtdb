@@ -92,7 +92,10 @@ pub(super) async fn compose(
             storage.buffers().object_store().as_ref(), home, fork.parent, Lsn(fork.at), fork.root, cut,
         ).await?,
         ForkDeadlineOrigin::Loss { lost, successor } => {
-            let sources = successor?;
+            let sources = successor.ok_or_else(|| rtdb_value::error::Anomaly::from_code(
+                rtdb_writer::errors::LOSS_DURABLE_PENDING,
+                "A lost home of shards' successor composes its deadline state from its composition's listings; declare the loss again",
+            ))?;
             BirthDeadlineSources::of_successor(home, lost, sources.cut, &sources.owners).await?
         }
     };

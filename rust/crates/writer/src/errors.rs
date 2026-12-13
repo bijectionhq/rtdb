@@ -125,3 +125,4 @@ pub const WRITE_PIPELINE_CLOSED: Code =
     Code::new("rtdb/write-pipeline-closed", Kind::Unavailable(UnavailableKind::Unavailable));
 
 pub const STREAM_COORDINATES: Code = Code::new("rtdb.multi/stream-coordinates", Kind::Unavailable(UnavailableKind::Unavailable));
+pub const LOSS_DURABLE_PENDING: Code = Code::new("rtdb.multi/loss-durable-pending", Kind::Unavailable(UnavailableKind::Unavailable));

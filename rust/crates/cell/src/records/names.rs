@@ -386,7 +386,7 @@ impl ControlRecords {
                 return Ok(());
             }
         }
-        Err(Anomaly::from_code(crate::errors::LOSS_DURABLE_PENDING, "The surviving placed cut has not been published"))
+        Err(Anomaly::from_code(rtdb_writer::errors::LOSS_DURABLE_PENDING, "The surviving placed cut has not been published"))
     }
 
     /// `Bound{lost} → Bound{successor}`: a declared loss's name passes to its successor once the loss is sealed, and

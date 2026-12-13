@@ -6207,3 +6207,7 @@ Implementation only under owner items 31 and 33. The following commands and reca
 
 - Run `cargo test --locked -p rtdb-host --features shard --test sealed_changes remote_idle_beacon_requires_an_eligible_checked_archive_and_an_advanced_reply`.
 - Qualify remote and same-pool idle Beacon demand through the existing Mark-only peer service during the final hosted pass.
+- s2 judgement. Decision 9 delegates unsized fork positions to the aligned mapping, including inherited admission.
+  Verify with `cargo test --locked -p rtdb-shard --lib fork` and `cargo test --locked -p rtdb-writer --lib a_never_placed_parent_with_an_unavailable_seat_still_uses_retained_fork_evidence`.
+  The empty applied view used by a never-loaded seat supplies no catalog admission.
+  Placed opens check readiness and local clearance, including reuse of a seated bundle.

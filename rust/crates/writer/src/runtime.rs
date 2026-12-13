@@ -141,6 +141,9 @@ impl RuntimeSlot {
                 return Err(Anomaly::from_code(rtdb_log::errors::LOG_SCOPE, "An attachment cannot switch its database"));
             }
             if current.admits_placed_family() == opening.admits_placed_family() {
+                if current.admits_placed_family() {
+                    base.require_placed_opening()?;
+                }
                 return Ok(bundle.clone());
             }
             if current.admits_placed_family() {
@@ -159,12 +162,13 @@ pub struct BaseCapabilities {
     opening: AuthenticatedOpening,
     stream: Arc<WriterHandle>,
     reader: Option<Arc<dyn ReadPipeline>>,
+    seated_open: Result<()>,
 }
 
 impl BaseCapabilities {
     pub async fn authenticated(stream: Arc<WriterHandle>) -> Result<Self> {
-        let opening = stream.authenticated_runtime_opening().await?;
-        Ok(Self { opening, stream, reader: None })
+        let (opening, seated_open) = stream.authenticated_runtime_opening().await?;
+        Ok(Self { opening, stream, reader: None, seated_open })
     }
 
     pub fn followed(
@@ -173,10 +177,12 @@ impl BaseCapabilities {
         if opening.database() != stream.database_id() {
             return Err(Anomaly::from_code(rtdb_log::errors::LOG_SCOPE, "The followed runtime belongs to another database"));
         }
-        Ok(Self { opening, stream, reader: Some(reader) })
+        Ok(Self { opening, stream, reader: Some(reader), seated_open: Ok(()) })
     }
 
     pub fn opening(&self) -> &AuthenticatedOpening { &self.opening }
+
+    pub fn require_placed_opening(&self) -> Result<()> { self.seated_open.clone() }
 
     pub fn seated_access(&self) -> SeatedAccess {
         if self.reader.is_some() {
@@ -257,6 +263,14 @@ pub struct RegisteredForkFloor<'a> {
 }
 
 pub enum ForkImageRequest {
+    Cold {
+        child: Uuid,
+        from: ForkFrom,
+        window: Duration,
+        selection: Option<(ForkFilter, rtdb_value::coord::TimedCut)>,
+        staging: WritingForkStaging,
+        birth_time: Timestamp,
+    },
     Ordinary {
         child: Uuid,
         from: ForkFrom,
@@ -278,7 +292,7 @@ pub enum ForkImageRequest {
 /// The cut selected by the birth, with the loss procedure's contemporaneous owner roots.
 pub enum ForkDeadlineOrigin<'a> {
     Fork(rtdb_value::coord::TimedCut),
-    Loss { lost: Uuid, successor: Result<&'a crate::runtime::SuccessorSources> },
+    Loss { lost: Uuid, successor: Option<&'a SuccessorSources> },
 }
 
 pub struct ForkDeadlineRequest<'a> {
@@ -428,6 +442,13 @@ impl LifecyclePipeline for BasePipeline {
 
     async fn fork_image(&self, request: ForkImageRequest) -> Result<ColdImage> {
         match request {
+            ForkImageRequest::Cold { child, from, window, selection, staging, birth_time } => {
+                let origin = self.0.cold_fork_point(child, from).await?.with_birth_time(birth_time);
+                match selection {
+                    Some((filter, cut)) => self.0.filtered_birth(child, &origin, window, &filter, cut, Some(staging)).await,
+                    None => self.0.shared_birth(child, &origin, window, Some(staging)).await,
+                }
+            }
             ForkImageRequest::Ordinary { child, from, window, window_cap, selection, staging } => {
                 self.0.fork_image(child, from, window, window_cap, selection, staging).await
             }

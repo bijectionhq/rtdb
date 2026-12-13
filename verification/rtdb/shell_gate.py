@@ -21576,6 +21576,22 @@ class ShellTests(unittest.TestCase):
              ("rtdb_shard::fork(ForkRequest {",)),
         ):
             self.check_rejected_replacements("database-runtime", law, original, mutants)
+        for law, original, mutant in (
+            ("an unsized runtime delegates its fork position to base",
+             "return self.base.fork(request).await;", "return Err(seat_withdrawn());"),
+            ("the placed factory checks seat readiness before opening",
+             "base.require_placed_opening()?;", "let _ = base.require_placed_opening();"),
+            ("a cold fork image uses the selected lifecycle",
+             "runtime.lifecycle.fork_image(ForkImageRequest::Cold {", "base.lifecycle.fork_image(ForkImageRequest::Cold {"),
+            ("the shard lifecycle refuses a missing loss composition",
+             "rtdb_writer::errors::LOSS_DURABLE_PENDING,", "rtdb_writer::errors::SHARD_UNSUPPORTED,"),
+        ):
+            self.check_rejected_replacements("database-runtime", law, original, (mutant,))
+        self.check_forbidden_replacements(
+            "database-runtime", "cell does not select a runtime from a placement register",
+            "let runtime = self.open_fork_runtime(&log, &observed).await?;",
+            ("if observed.placement_mark().is_none() { return Ok(()); }\n        let runtime = self.open_fork_runtime(&log, &observed).await?;",),
+        )
         self.check_forbidden_replacements(
             "database-runtime", "runtime contracts expose no downcast or writer core",
             "pub trait RuntimeFactory: Send + Sync {",
@@ -22206,7 +22222,7 @@ class ShellTests(unittest.TestCase):
             ("the first placement Mark is admitted by the placed verifier before it is retained and after it is read (SHARD-v2 seam F1)",
              "AdmittedMark::admit(proof, database).and_then(|admitted| admitted.evidence())", ("proof.evidence()",)),
             ("a fork's anti-downgrade reads the first placed version only through the re-admitted Mark (SHARD-v2 seam F1)",
-             "first <= version", ("first < version",)),
+             "placed_from <= version", ("placed_from < version",)),
             ("the birth certificate is verified at the signed parent's exact cut (R79 §6)",
              "verify_wire(certificate, parent, point.cut.basis.position(), &coverage(), &ReadKind::Coverage, parent_state)?;",
              ("verify_wire(certificate, child, point.cut.basis.position(), &coverage(), &ReadKind::Coverage, parent_state)?;",)),

@@ -220,15 +220,12 @@ impl Seats {
                                 .witness()
                                 .await?
                                 .upper();
-                            let origin = database.cold_fork_point(child.0, from).await?.with_birth_time(birth_time);
-                            match &filter_arg {
-                                Some((filter, cut)) => {
-                                    database
-                                        .filtered_birth(child.0, &origin, fork.window, filter, *cut, Some(staging.clone()))
-                                        .await?
-                                }
-                                None => database.shared_birth(child.0, &origin, fork.window, Some(staging.clone())).await?,
-                            }
+                            database.load_newest_root().await?;
+                            let runtime = self.databases.opener().runtime(Arc::new(database)).await?;
+                            runtime.lifecycle.fork_image(ForkImageRequest::Cold {
+                                child: child.0, from, window: fork.window, selection: filter_arg,
+                                staging: staging.clone(), birth_time,
+                            }).await?
                         }
                     }
                 };
@@ -287,9 +284,6 @@ impl Seats {
     ) -> Result<()> {
         let log = self.log(parent);
         let observed = self.observe(parent).await?.ok_or_else(evidence_mismatch)?;
-        if observed.placement_mark().is_none() {
-            return Ok(());
-        }
         let buffers = self.databases.opener().buffers();
         let runtime = self.open_fork_runtime(&log, &observed).await?;
         runtime.lifecycle.check_registered_fork_floor(RegisteredForkFloor {
@@ -332,8 +326,6 @@ impl Seats {
                 Some((fork.parent, ForkDeadlineOrigin::Fork(cut)))
             }
             ForkCut::DeclaredLoss { lost } => {
-                let successor = successor.ok_or_else(|| Anomaly::from_code(crate::errors::LOSS_DURABLE_PENDING,
-                    "A lost home of shards' successor composes its deadline state from its composition's listings; declare the loss again"));
                 Some((lost, ForkDeadlineOrigin::Loss { lost, successor }))
             }
             _ => None,
