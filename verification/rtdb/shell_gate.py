@@ -2963,7 +2963,7 @@ class ShellTests(unittest.TestCase):
             ("positioned membership events read captured data destinations, never the registry place or an empty whole table",
              "Some(places) if places.is_empty() => return None,", ("",)),
             ("positioned witnesses drain the observation before invalidation ends their row stream",
-             "witness.drained(position, after_event.is_some(), observed)", ("position >= observed",)),
+             "witness.interest.drained(position, after_event.is_some(), observed)", ("position >= observed",)),
             ("partial positioned cursors still owe rows at the invalidating commit",
              "(position == observed && !partial)", ("position == observed",)),
             ("embedded positioned pages judge the witness and drain its selected rows at the observed cut",
@@ -2973,8 +2973,8 @@ class ShellTests(unittest.TestCase):
             ("positioned pages without row interests preserve the cursor and read progress at the witness head",
              "request.after, request.after_event.is_some()", ("request.after, false",)),
             ("positioned pages judge a witnessed interest independently of its row receipt",
-             "if request.interests.witnesses().next().is_some() {",
-             ("if request.after_event.is_none() && request.interests.witnesses().next().is_some() {",)),
+             "if request.interests.has_witnesses() {",
+             ("if request.after_event.is_none() && request.interests.has_witnesses() {",)),
             ("positioned pages judge a witnessed interest independently of its row receipt",
              "self.opened.poll_changes(request, head.as_ref()).await",
              ("self.opened.poll_changes(request, None).await",)),
@@ -3097,8 +3097,11 @@ class ShellTests(unittest.TestCase):
              ("true", "(read.local_sections || indexed_members || exact_destinations || placed_summary)", "read.local_sections",
               "(read.local_sections || ((indexed_members || placed_summary) && speculative.is_none()))",
               "(read.local_sections || ((indexed_members || exact_destinations) && speculative.is_none()))")),
-            ("an owner advance can wake a witnessed feed even with no local row progress (R43)",
-             "reads.readers.values().any(|reader| reader.applied().0 > at)", ("false",)),
+            ("Home applies watched witness changes from the earlier of the witness and row cursors (R43)",
+             "let mut scanned = observed.min(witnessed.unwrap_or(observed));", ("let mut scanned = observed;",)),
+            ("Home applies watched witness changes from the earlier of the witness and row cursors (R43)",
+             "watch.touched(fold, scanned, local) || self.applied_router_touches(&watch, fold, scanned, local).await",
+             ("watch.touched(fold, observed, local)",)),
             ("witness progress is the judged version and advances separately from the row cursor (R43)",
              "witness_position = witness_position.max(observed);", ("witness_position = position;",)),
         ):
@@ -13427,9 +13430,9 @@ class ShellTests(unittest.TestCase):
     def test_hosted_change_pages_check_fragment_limits_and_same_commit_progress(self):
         bound = "a partial hosted page bounds event count and encoded row groups"
         for original, replacement in (
-            ("remaining_events.min(events.len())", "events.len()"),
-            ("if bytes > remaining_bytes", "if false"),
-            ("delivery_position(&events[count - 1])", "delivery_position(&events[count])"),
+            ("remaining.min(events.len())", "events.len()"),
+            ("if wire.encoded_len() > limits.byte_limit()", "if false"),
+            ("delivery_position(events.last().expect(\"a nonempty receipt prefix\"))", "delivery_position(&events[0])"),
         ):
             self.check_rejected_replacements("change-feed", bound, original, (replacement,))
         self.check_rejected_replacements(
@@ -13439,8 +13442,8 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "change-feed", "the live stream emits cursor progress at the same commit",
-            "owed = through > position || page.through_event != after_event;",
-            ("owed = through > position;",),
+            "let progressed = through > position || page.through_event != after_event;",
+            ("let progressed = through > position;",),
         )
 
     def test_erased_change_addresses_keep_receipts_and_reject_row_material(self):
@@ -13462,8 +13465,8 @@ class ShellTests(unittest.TestCase):
              "(key.as_slice(), interest) <= (after.event_key.as_ref(), after.interest)",
              "(key.as_slice(), interest) < (after.event_key.as_ref(), after.interest)"),
             ("a local slot requires its original table visibility and an absent image",
-             "cells.is_none() && shard == ShardId::HOME && admits_local_marker(head, commit, request)",
-             "shard == ShardId::HOME && admits_local_marker(head, commit, request)"),
+             "cells.is_none() && admits_local_marker(head, commit, request)",
+             "admits_local_marker(head, commit, request)"),
             ("a local slot requires its original table visibility and an absent image",
              "!definition.dropped && admits_reader(&request.scope, &Access { governed: definition.visibility.is_some() })", "true"),
             ("a local slot requires its original table visibility and an absent image",
@@ -13472,7 +13475,7 @@ class ShellTests(unittest.TestCase):
              "|| cells.is_some_and(|cells| !cells.contains(row.cell))",
              "|| cells.is_some_and(|cells| cells.contains(row.cell))"),
             ("the signed address supplies a missing event only for its owner table and admitted reader",
-             "row.owner != shard.0 || ", ""),
+             "row.owner != rtdb_writer::cut_evidence::HOME_OWNER || ", ""),
             ("the signed address supplies a missing event only for its owner table and admitted reader",
              "|| !admits_reader(&request.scope, &Access { governed: row.governed })", ""),
             ("the signed address supplies a missing event only for its owner table and admitted reader",
@@ -13480,8 +13483,8 @@ class ShellTests(unittest.TestCase):
             ("a row range is never matched from a routing cell alone",
              "if !request.ranges.is_empty() || first > through", "if first > through"),
             ("a table-only marker requires a whole table interest with no row filter",
-             "selection.filter.is_none().then_some((id, &registered.admission.scope))",
-             "Some((id, &registered.admission.scope))"),
+             "selection.filter.is_none().then_some((id, &self.held_admission(registered).scope))",
+             "Some((id, &self.held_admission(registered).scope))"),
         ):
             self.check_rejected_replacements("change-feed", law, original, (replacement,))
 
@@ -13518,8 +13521,8 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "change-feed", "hosted redacted events keep the receipt of the writer event without reading its images",
-            "if !request.retains_event(at, receipt) { continue; }\n        if !within_frontier(at, receipt) { continue; }\n        let change = match &event.operation",
-            ("if false { continue; }\n        if !within_frontier(at, receipt) { continue; }\n        let change = match &event.operation",),
+            "if !request.retains_event(at, receipt) { continue; }\n        if !within_frontier(at, receipt) { continue; }",
+            ("if false { continue; }\n        if !within_frontier(at, receipt) { continue; }",),
         )
 
     def test_hosted_erased_images_keep_ordered_writer_receipts(self):
@@ -13546,13 +13549,13 @@ class ShellTests(unittest.TestCase):
         for law, original, mutant in (
             ("an owner page that stops early bounds the positioned feed before image materialization",
              "let frontier = local.into_iter().chain(routed).min();", "let frontier = local;"),
-            ("an owner page that stops early bounds the positioned feed before image materialization",
-             "if !within_frontier(at, receipt) { continue; }\n        let change = match &event.operation",
-             "let change = match &event.operation"),
+            ("hosted redacted events keep the receipt of the writer event without reading its images",
+             "if !request.retains_event(at, receipt) { continue; }\n        if !within_frontier(at, receipt) { continue; }",
+             "if !request.retains_event(at, receipt) { continue; }"),
             ("a routed marker requires a whole table read and scope and has no competing row image",
              "Some(scan) if request.ranges.is_empty() =>", "Some(scan) =>"),
             ("a routed marker requires a whole table read and scope and has no competing row image",
-             "|| event.table != request.table || !admits_reader(&request.scope, &event.access)", "|| event.table != request.table"),
+             "|| event.table != request.table || !admits_reader(&request.scope, &access)", "|| event.table != request.table"),
             ("a positioned page merges only through the earliest table or scope frontier",
              "frontier = frontier.min(", "frontier = frontier.max("),
             ("a private owner scan frontier is never the public cursor",
@@ -17166,9 +17169,9 @@ class ShellTests(unittest.TestCase):
             ("embedded registration authenticates both tokens and admits the scoped held cut through the shared live opener",
              "erasure.check(|unit| erased.contains(unit), |_, _| false);", "Ok(());"),
             ("the recipe-backed wire arm carries both tokens to the same charged interest admission",
-             "&authority, &answer.handle, Some(&answer.answer_recipe), positioned, reservation, report,", "&authority, &answer.handle, None, positioned, reservation, report,"),
+             "admission, &answer.handle, Some(&answer.answer_recipe), positioned, reservation, report,", "admission, &answer.handle, None, positioned, reservation, report,"),
             ("a held answer enters the same positioned Changes witness index under its own authority",
-             "port.admit_held_witness(&authority, sealed, None, positioned, reservation, report).await?", "port.admit_witness(&authority, sealed, report).await?"),
+             "port.admit_held_witness(admission, sealed, None, positioned, reservation, report).await?", "port.admit_witness(admission, sealed, positioned, report).await?"),
         ):
             self.check_rejected_replacements("answer-guard", law, original, (replacement,))
 
