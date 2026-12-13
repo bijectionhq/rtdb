@@ -67,6 +67,7 @@
         "rust/crates/writer/src/pipeline/fork.rs"
       ],
       "require": {
+        "a projected time floor uses the first surviving version from History": "let time = history\\.read_floor\\(\\);\\s*let mut position = if time == Timestamp::MIN \\{ 0 \\} else \\{\\s*first_surviving_version_at_or_after\\(head, &self\\.database\\.buffers, time\\)\\.await\\?\\s*\\.unwrap_or\\(head\\.cut\\(\\)\\.basis\\.version\\(\\)\\)\\.0",
         "the projected floor is clamped by the cursor or surviving held version": "for \\(_, pin\\) in head\\.meta\\.live_pins\\(witnessed\\) \\{\\s*let held = match pin\\.after \\{\\s*Some\\(after\\) => after,\\s*None => retention_version_at\\(head, &self\\.database\\.buffers, pin\\.time\\)\\.await\\?\\.0,\\s*\\};\\s*position = position\\.min\\(held\\);"
       }
     }

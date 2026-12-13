@@ -60,6 +60,17 @@ pub async fn retention_version_at(head: &HeadState, buffers: &Arc<BufferPool>, t
     History::retention_version_at(version, time, read(version).await?, &times.restores, read).await
 }
 
+/// The first surviving version that reaches `time` on the same prefix observed by AsOf.
+pub async fn first_surviving_version_at_or_after(
+    head: &HeadState, buffers: &Arc<BufferPool>, time: Timestamp,
+) -> Result<Option<Version>> {
+    let observed = head.basis_head();
+    let times = BasisTimes::new(head, buffers, observed, None);
+    History::first_surviving_version_at_or_after(observed.version(), time, &times.restores, |version| {
+        times.recorded_data_time(version)
+    }).await
+}
+
 struct BasisTimes<'a> {
     head: &'a HeadState,
     buffers: &'a Arc<BufferPool>,
@@ -162,6 +173,12 @@ mod tests {
         assert_eq!((marker.cut().position(), marker.recorded_time()), (20, Some(Timestamp(100))));
         for (asked, held) in [(95, 9), (100, 10), (101, 10), (150, 10), (199, 10), (200, 20), (250, 20), (300, 23)] {
             assert_eq!(retention_version_at(&head, &pool, Timestamp(asked)).await?, Version(held));
+        }
+        for (asked, first) in [
+            (90, Some(5)), (95, Some(10)), (100, Some(10)), (101, Some(20)), (150, Some(20)),
+            (191, Some(20)), (200, Some(20)), (201, Some(21)), (300, Some(21)), (301, None),
+        ] {
+            assert_eq!(first_surviving_version_at_or_after(&head, &pool, Timestamp(asked)).await?, first.map(Version));
         }
         assert_eq!(select(BasisRequest::AsOf(Timestamp(250)), 0, 200).await.unwrap_err().code.name, HISTORY_WINDOW);
         assert_eq!(select(BasisRequest::AsOf(Timestamp(100)), 11, 0).await.unwrap_err().code.name, CUT_RETIRED);

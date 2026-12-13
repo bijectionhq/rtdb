@@ -16,7 +16,7 @@ use std::time::Duration;
 use std::sync::Arc;
 
 use rtdb_value::coord::TimedCut as Cut;
-use rtdb_fold_persisted::persisted::{BasisRequest, history::{ForkFrom, RestorableRange, basis_retired}, retention_version_at};
+use rtdb_fold_persisted::persisted::{BasisRequest, first_surviving_version_at_or_after, history::{ForkFrom, RestorableRange, basis_retired}, retention_version_at};
 use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_history::fork_filter::ForkFilter;
 use rtdb_value::coord::{DatabaseId, Lsn as RootLsn, Version};
@@ -453,7 +453,8 @@ impl<'a> ForkHistory<'a> {
         history.fold_publish(through, window, oldest_pin);
         let time = history.read_floor();
         let mut position = if time == Timestamp::MIN { 0 } else {
-            rtdb_fold_persisted::persisted::batch_written_at(head, &self.database.buffers, time).await?.0
+            first_surviving_version_at_or_after(head, &self.database.buffers, time).await?
+                .unwrap_or(head.cut().basis.version()).0
         };
         if let Some(after) = lane {
             position = position.min(after.0);
@@ -472,9 +473,7 @@ impl<'a> ForkHistory<'a> {
         if head.meta.inherited_birth_version().is_some_and(|version| Version(position) <= version) {
             return Ok(RestorableFloor::default());
         }
-        for restore in head.meta.restores() {
-            if restore.position < position && position < restore.at { position = restore.at; }
-        }
+        let position = head.meta.first_surviving_version(Version(position)).0;
         let head_version = state.stream.version(state.head)?;
         if Version(position) > head_version {
             return Ok(RestorableFloor::default());

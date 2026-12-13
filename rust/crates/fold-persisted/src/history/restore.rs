@@ -245,7 +245,7 @@ impl Lineage {
     /// The restores this fold keeps, oldest first.
     pub fn restores(&self) -> &[Restore] { &self.restores }
 
-    pub fn restore_links(&self) -> impl Iterator<Item = RestoreLink> + '_ {
+    pub fn restore_links(&self) -> impl DoubleEndedIterator<Item = RestoreLink> + '_ {
         self.restores.iter().rev().map(Restore::link).chain(self.evicted_restore.iter().rev().copied())
     }
 

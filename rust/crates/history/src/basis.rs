@@ -29,6 +29,18 @@ enum TimeSelection {
     Undone(RestoreLink),
 }
 
+struct SurvivingSpan {
+    first: Version,
+    last: Version,
+    marker_commit: Option<Timestamp>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TimeSearch {
+    LastAtOrBefore,
+    FirstAtOrAfter,
+}
+
 /// Logical facts about the observed prefix. The adapter supplies coverage when the basis is opened.
 #[derive(Clone, Copy, Debug)]
 pub struct History {
@@ -149,6 +161,39 @@ impl History {
         })
     }
 
+    /// The earliest surviving version whose data time or Restore marker instant reaches the requested time.
+    /// A time in an undone interval advances to its surviving marker. Restore links are newest first.
+    pub async fn first_surviving_version_at_or_after<F>(
+        head: Version, asked: Timestamp, restores: &[RestoreLink], mut recorded_data_time: impl FnMut(Version) -> F,
+    ) -> Result<Option<Version>>
+    where
+        F: Future<Output = Result<Option<Timestamp>>> + Send,
+    {
+        let SurvivingSpan { first: mut low, last: mut high, marker_commit } = match Self::surviving_span(head, asked, restores, TimeSearch::FirstAtOrAfter) {
+            Ok(span) => span,
+            Err(link) => return Ok(Some(link.marker)),
+        };
+        if marker_commit == Some(asked) {
+            return Ok(Some(low));
+        }
+        while low < high {
+            let middle = Version(low.0 + (high.0 - low.0) / 2);
+            if recorded_data_time(middle).await?.is_some_and(|time| time >= asked) {
+                high = middle;
+            } else {
+                low = Version(middle.0 + 1);
+            }
+        }
+        Ok(recorded_data_time(low).await?.filter(|time| *time >= asked).map(|_| low))
+    }
+
+    /// Advances a version bound past any restore that removed it. Restore links are oldest first.
+    pub fn first_surviving_version(asked: Version, restores: impl IntoIterator<Item = RestoreLink>) -> Version {
+        restores.into_iter().fold(asked, |version, link| {
+            if link.cap < version && version < link.marker { link.marker } else { version }
+        })
+    }
+
     async fn select_time<F>(
         head: Version, asked: Timestamp, head_time: Option<Timestamp>, restores: &[RestoreLink],
         mut recorded_data_time: impl FnMut(Version) -> F,
@@ -156,21 +201,10 @@ impl History {
     where
         F: Future<Output = Result<Option<Timestamp>>> + Send,
     {
-        let mut high = head;
-        let mut low = Version(0);
-        for link in restores {
-            if link.marker > high { continue; }
-            let Some(commit) = link.marker_commit else { continue; };
-            if asked >= commit {
-                low = link.marker;
-                break;
-            }
-            if asked > link.cap_time.unwrap_or(Timestamp::MIN) {
-                return Ok(TimeSelection::Undone(*link));
-            }
-            high = link.cap;
-        }
-
+        let SurvivingSpan { first: mut low, last: mut high, .. } = match Self::surviving_span(head, asked, restores, TimeSearch::LastAtOrBefore) {
+            Ok(span) => span,
+            Err(link) => return Ok(TimeSelection::Undone(link)),
+        };
         if high == head && head_time.is_none_or(|time| asked >= time) {
             return Ok(TimeSelection::Surviving(high));
         }
@@ -183,6 +217,24 @@ impl History {
             }
         }
         Ok(TimeSelection::Surviving(low))
+    }
+
+    fn surviving_span(
+        head: Version, asked: Timestamp, restores: &[RestoreLink], search: TimeSearch,
+    ) -> std::result::Result<SurvivingSpan, RestoreLink> {
+        let mut last = head;
+        for link in restores {
+            if link.marker > last { continue; }
+            let Some(commit) = link.marker_commit else { continue; };
+            if asked > commit || (asked == commit && (search == TimeSearch::LastAtOrBefore || link.cap_time != Some(asked))) {
+                return Ok(SurvivingSpan { first: link.marker, last, marker_commit: Some(commit) });
+            }
+            if asked > link.cap_time.unwrap_or(Timestamp::MIN) {
+                return Err(*link);
+            }
+            last = link.cap;
+        }
+        Ok(SurvivingSpan { first: Version(0), last, marker_commit: None })
     }
 }
 
@@ -235,5 +287,16 @@ mod tests {
         assert_eq!(opened.recorded_time(), None);
         let refused = history(Timestamp(150)).open_basis(BasisSelector::Head, [], |_| Ok((Some(Timestamp(100)), ())));
         assert_eq!(refused.unwrap_err().code.name, HISTORY_WINDOW);
+    }
+
+    #[test]
+    fn a_version_bound_advances_through_overlapping_undone_intervals() {
+        let restores = [
+            RestoreLink { cap: Version(10), cap_time: Some(Timestamp(100)), marker: Version(20), marker_commit: Some(Timestamp(200)) },
+            RestoreLink { cap: Version(9), cap_time: Some(Timestamp(90)), marker: Version(30), marker_commit: Some(Timestamp(300)) },
+        ];
+        assert_eq!(History::first_surviving_version(Version(15), restores), Version(30));
+        assert_eq!(History::first_surviving_version(Version(9), restores), Version(9));
+        assert_eq!(History::first_surviving_version(Version(30), restores), Version(30));
     }
 }

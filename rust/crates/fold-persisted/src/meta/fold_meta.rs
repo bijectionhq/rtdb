@@ -649,6 +649,11 @@ impl DbHead {
 
     pub fn restores(&self) -> &[Restore] { self.index.lineage.restores() }
 
+    /// The first surviving version at or above a position bound from a retention hold.
+    pub fn first_surviving_version(&self, version: Version) -> Version {
+        rtdb_history::basis::History::first_surviving_version(version, self.lineage().restore_links().rev())
+    }
+
     pub fn succeeds_loss(&self) -> Option<[u8; 16]> { self.index.lineage.succeeds_loss() }
 
     pub fn changed_catalog(&self) -> Option<Basis> { self.index.definitions.changed_catalog() }

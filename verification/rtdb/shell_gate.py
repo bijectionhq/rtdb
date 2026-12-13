@@ -12807,7 +12807,8 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements("restorable-floor", law, original, (replacement,))
 
     def test_inherited_rewind_uses_the_reported_floor_and_persisted_proof(self):
-        inherited_floor = "return Ok(RestorableFloor::default());\n        }\n        for restore in head.meta.restores() {"
+        inherited_floor = ("return Ok(RestorableFloor::default());\n        }\n"
+                           "        let position = head.meta.first_surviving_version(Version(position)).0;")
         for law, original, replacement in (
             ("every successful head reports its floor", "restorable_floor: Some(floor),",
              "restorable_floor: if matches!(&floor.evidence, Some(proto::restorable_floor::Evidence::ForkBirth(_))) "
@@ -14246,7 +14247,8 @@ class ShellTests(unittest.TestCase):
     def test_hosted_basis_authenticates_the_interval_and_applies_both_floors(self):
         for shell, law, original, changes in (
             ("hosted-history-basis", "AsOf refuses the signed open interval before using the observed Head",
-             "if asked >= commit {", ("if asked > commit {", "if asked >= link.cap_time.unwrap_or(Timestamp::MIN) {")),
+             "if asked > commit || (asked == commit && (search == TimeSearch::LastAtOrBefore || link.cap_time != Some(asked))) {",
+             ("if asked > commit {", "if asked >= link.cap_time.unwrap_or(Timestamp::MIN) {")),
             ("hosted-history-basis", "AsOf refuses the signed open interval before using the observed Head",
              "if asked > link.cap_time.unwrap_or(Timestamp::MIN) {",
              ("if asked >= link.cap_time.unwrap_or(Timestamp::MIN) {",)),
@@ -14302,6 +14304,22 @@ class ShellTests(unittest.TestCase):
             "None => retention_version_at(head, &self.buffers, pin.time).await?.0,",
             ("None => batch_at(head, &self.buffers, pin.time).await?.0,",),
         )
+
+    def test_projected_time_floor_uses_the_first_surviving_version(self):
+        for shell, law, original, mutants in (
+            ("hosted-history-basis", "the time floor uses the shared restore span and takes its first inclusive version",
+             "Err(link) => return Ok(Some(link.marker)),", ("Err(link) => return Ok(Some(link.cap)),",)),
+            ("hosted-history-basis", "the time floor uses the shared restore span and takes its first inclusive version",
+             "recorded_data_time(middle).await?.is_some_and(|time| time >= asked)",
+             ("recorded_data_time(middle).await?.is_some_and(|time| time > asked)",)),
+            ("hosted-history-basis", "the time floor supplies AsOf's observed History evidence",
+             "History::first_surviving_version_at_or_after(observed.version(), time, &times.restores, |version|",
+             ("History::first_surviving_version_at_or_after(observed.version(), time, &[], |version|",)),
+            ("floor-raise", "a projected time floor uses the first surviving version from History",
+             "first_surviving_version_at_or_after(head, &self.database.buffers, time).await?",
+             ("Some(batch_written_at(head, &self.database.buffers, time).await?)",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
 
     def test_registered_catalog_identity_and_restore_coverage_keep_their_coordinates(self):
         self.check_rejected_replacements(

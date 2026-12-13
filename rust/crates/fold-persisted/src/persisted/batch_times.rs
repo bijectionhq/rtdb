@@ -162,6 +162,7 @@ mod tests {
             assert_eq!(selected.cut().version(), Version(expected));
         }
         assert_eq!(batch_written_at(&head, &pool, Timestamp(20)).await.unwrap(), Version(42));
+        assert_eq!(super::super::first_surviving_version_at_or_after(&head, &pool, Timestamp(20)).await.unwrap(), Some(Version(42)));
         assert_eq!(recorded_time(&head, &pool, Version(43)).await.unwrap(), Some(Timestamp(20)));
         assert_eq!(recorded_time(&head, &pool, Version(3)).await.unwrap(), None);
         assert_eq!(recorded_batch(&head, &pool, Version(50)).await.unwrap(), Some((Version(44), Timestamp(30))));

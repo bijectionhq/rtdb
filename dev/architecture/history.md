@@ -133,6 +133,7 @@ The floor reader seeks authenticated home versions through the physical position
 The wire verifier authenticates the same opening, including its physical position, before comparing the floor version with a restore link.
 The seal archive takes a typed LSN for physical reads and resolves logical floor versions by authenticating their home frames.
 A projected restorable floor uses the applied logical frontier as its upper bound.
+Its time bound uses History's first surviving version at or after the floor time, with the authenticated Restore marker as the first surviving version across an undone interval.
 Pool adoption independently authenticates the Home anchor and bounds its LSN by the moved cut, while collection checks that the recovery floor version still has an authenticated archived frame.
 Seal history uses the signed logical version of every physical boundary when checking for undo, including a frame outside the Home line.
 For a catalog-admitted parent whose fork cut precedes the first Place, the shard runtime resolves the signed Home anchor at the requested version from live or archived frames.
