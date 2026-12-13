@@ -136,7 +136,13 @@ rule ReleaseAbandonedPublication {
 -- A stage can carry a keeper-time lease with a deadline at most thirty seconds from admission.
 -- The leaf authenticates its lease, and renewing the same live body requires its expected digest.
 -- A renewal preserves the body's manifest identity and can only increase the deadline.
--- An edit with a lease appends only with a fresh keeper upper bound strictly before both the proposed deadline and any deadline of the replaced leaf.
+-- Stage records its assigned decision time with the root edit and preserves the visible row cut.
+-- The decision time is at least the deciding witness's upper bound and never falls across committed cuts or restore.
+-- A leased Stage or renewal decides strictly before both the proposed deadline and any deadline of the replaced leaf, and cannot remove a held lease.
+-- Lapse requires a committed cut whose ordered time is at or above the held deadline.
+-- If an attempted lease decision first reaches the deadline, an ordered time record establishes lapse while leaving the root and stock held.
+-- A keeper observation alone cannot establish lapse.
+-- An ambiguous append is resolved at its original cut before a retry can receive another ordered time.
 -- Lapse alone leaves the part and its stock held in the Home directory.
 -- A lease-bearing Publish requires every staged leg to carry a lease and its deciding commit time to precede every deadline.
 -- A lapsed leg refuses the whole decision with no edits, and a retained Publish receipt still answers its original decision.

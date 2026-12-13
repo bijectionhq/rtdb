@@ -916,6 +916,10 @@ impl Committed {
                 <rtdb_fold_persisted::history::StagingRootEdit as rtdb_value::schema::Schema>::NAME
                     if entry.sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_value::schema::Schema>::NAME).is_some() =>
                 {
+                    let edit: rtdb_fold_persisted::history::StagingRootEdit = section.decode()?;
+                    if edit.decision_time().is_some() {
+                        return Err(invalid("A transaction cannot carry a separately timed Stage decision"));
+                    }
                     // This edit is folded with the transaction's metadata.
                 }
                 family if rtdb_fold_persisted::history::IndexHead::is_control(family) => {

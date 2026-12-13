@@ -196,7 +196,13 @@ impl Writes<'_> {
         let witnessed = witnessed.ok_or_else(no_writer)?;
         let now = witnessed.lower();
         let writer_epoch = self.database.authority()?;
-        let commit_ts = self.database.commit_time_at(witnessed.upper()).await?;
+        let commit_ts = if let Some(cutoff) = request.publication_live_until() {
+            let at = self.database.publication_decision_time(witnessed.upper()).await?;
+            self.database.require_live_publication_time(at, cutoff).await?;
+            at
+        } else {
+            self.database.commit_time_at(witnessed.upper()).await?
+        };
         let checked = self.database.check_local_turn(request, self.database.reservation_now().max(now))?;
         let stream = self.database.state().stream;
         let family_mask_read = self.database.family_hold_mask_read();

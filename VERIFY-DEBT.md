@@ -6793,3 +6793,10 @@ Rust regressions and the new static mutation control are written and remain unru
 - `cargo test --locked -p rtdb-writer publish_refuses_a_foreign_database_before_key_classification`
 - `cargo test --locked -p rtdb-writer publish_requires_every_staged_leg_live_at_its_grant`
 - `cargo test --locked -p rtdb-host --test flight staged_publication_stays_invisible_and_retries_publish_and_abandon_over_grpc`
+
+### pc-d11 Wave 3 · ordered staged-lease time
+
+- `cargo test --locked -p rtdb-writer an_ordered_lease_lapse_at_equality_survives_reopen`
+- `cargo test --locked -p rtdb-writer publish_requires_every_staged_leg_live_at_its_grant`
+- `cargo test --locked -p rtdb-fold-persisted history::staging`
+- The descriptor cut needs joint golden recapture and qualification.

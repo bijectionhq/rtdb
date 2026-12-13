@@ -2383,6 +2383,46 @@ mod waiting_tests {
     }
 
     #[tokio::test]
+    async fn an_ordered_lease_lapse_at_equality_survives_reopen() {
+        use crate::test_support::{Cell, DATABASE};
+        use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId, StageLease};
+        use rtdb_value::{coord::{DatabaseId, LogId}, error::PublicationMoveCause};
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None };
+        let id = PublicationId { database: LogId::of(DatabaseId(*DATABASE.as_bytes())), principal: [3; 32], key: vec![5; 16] };
+        let key = PartKey { cell: PartCell::HOME, name: vec![1] };
+        let deadline = Timestamp(20_000);
+        let part = |until| Part::new(Vec::new(), Vec::new(), None).unwrap()
+            .with_stage_lease(Some(StageLease::Requested { until }));
+        cell.at(10_000);
+        let staged = writer.stage_publication_part(admission, &id, key.clone(), None, part(deadline), 4096).await.unwrap();
+        let held = writer.head().meta.staging_root().clone();
+        let row_cut = writer.head().cut();
+        let log_head = writer.state().head;
+        assert!(writer.head().meta.publication_order_time() < deadline);
+        writer.require_live_publication_time(Timestamp(deadline.0 - 1), deadline).await.unwrap();
+        assert_eq!(writer.state().head, log_head);
+
+        let lapse = writer.require_live_publication_time(deadline, deadline).await.unwrap_err();
+        assert_eq!(lapse.kind, Kind::Conflict(ConflictKind::PublicationMoved { cause: PublicationMoveCause::Lease }));
+        assert!(writer.state().head > log_head);
+        assert_eq!(writer.head().cut(), row_cut);
+        assert_eq!(writer.head().meta.staging_root(), &held);
+        drop(writer);
+
+        let mut writer = cell.writer(DATABASE, 2).await;
+        let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None };
+        assert_eq!(writer.head().meta.publication_order_time(), deadline);
+        let renewal = writer.stage_publication_part(admission, &id, key, Some(staged.part), part(Timestamp(25_000)), 4096)
+            .await.unwrap_err();
+        assert_eq!(renewal.kind, Kind::Conflict(ConflictKind::PublicationMoved { cause: PublicationMoveCause::Lease }));
+        assert_eq!(writer.head().meta.staging_root(), &held);
+    }
+
+    #[tokio::test]
     async fn publish_requires_every_staged_leg_live_at_its_grant() {
         use crate::test_support::{Cell, DATABASE};
         use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId, StageLease};
@@ -2673,7 +2713,7 @@ mod waiting_tests {
             DecisionVisibility::unrestricted()).await.unwrap();
         assert_eq!(original.adapter, Some(Evidence::Refused(Refusal::OutsideWindow(WindowSide::Late))));
         assert_eq!(writer.head().meta.staging_root(), &held);
-        let install = StagingRootInstall::Stage { units: &units, staging_limit: 8192, lease_cutoff: None };
+        let install = StagingRootInstall::Stage { units: &units, staging_limit: 8192, lease_until: None, lease_cutoff: None };
         let error = writer.commit_staging_root(admission, &id, edit, install).await.unwrap_err();
         assert_eq!(error.code, rtdb_tx::errors::IDEMPOTENCY_KEY);
         let duplicate = writer.stage_publication_part(admission, &id, key, None, part, 8192).await.unwrap_err();
@@ -2801,17 +2841,17 @@ mod waiting_tests {
             None,
             None,
         ).unwrap();
-        let stage = StagingRootEdit { predecessor: StagingRoot::EMPTY, next: next.clone() };
+        let stage = StagingRootEdit::new(StagingRoot::EMPTY, next.clone());
         let units = rtdb_tx::publication::Part::new(vec![], vec![], None).unwrap()
             .validate_stage(writer.head().snapshot(), rtdb_tx::publication::PartCell::HOME).unwrap();
-        let install = |staging_limit| StagingRootInstall::Stage { units: &units, staging_limit, lease_cutoff: None };
+        let install = |staging_limit| StagingRootInstall::Stage { units: &units, staging_limit, lease_until: None, lease_cutoff: None };
         let refused = writer.commit_staging_root(admission, &id, stage.clone(), install(2047)).await.unwrap_err();
         assert_eq!(refused.code, crate::errors::STAGING_EXHAUSTED);
         assert_eq!(writer.head().meta.staging_root(), &StagingRoot::EMPTY);
         writer.commit_staging_root(admission, &id, stage.clone(), install(2048)).await.unwrap();
         assert_eq!(writer.head().meta.staging_root(), &next);
         writer.commit_staging_root(admission, &id, stage, install(0)).await.unwrap();
-        writer.commit_staging_root(admission, &id, StagingRootEdit { predecessor: next, next: StagingRoot::EMPTY }, StagingRootInstall::Abandon).await.unwrap();
+        writer.commit_staging_root(admission, &id, StagingRootEdit::new(next, StagingRoot::EMPTY), StagingRootInstall::Abandon).await.unwrap();
         assert_eq!(writer.head().meta.staging_root(), &StagingRoot::EMPTY);
         assert_eq!(writer.head().cut(), before);
     }
@@ -2834,7 +2874,7 @@ mod waiting_tests {
         writer.begin_publication(admission, &id).await.unwrap();
         let cut = writer.head().cut();
         cell.time.store(expiry.0, std::sync::atomic::Ordering::SeqCst);
-        let edit = StagingRootEdit { predecessor: StagingRoot::EMPTY, next: StagingRoot::EMPTY };
+        let edit = StagingRootEdit::new(StagingRoot::EMPTY, StagingRoot::EMPTY);
         let error = writer.commit_staging_root(admission, &id, edit, StagingRootInstall::Abandon).await.unwrap_err();
         assert_eq!(error.code, crate::errors::WORKLOAD_GRANT);
         assert_eq!(writer.head().meta.staging_root(), &StagingRoot::EMPTY);
@@ -3098,7 +3138,7 @@ mod waiting_tests {
         });
         let receipt = writer.apply_transaction(&erase).await.unwrap();
         assert!(receipt.erasure.is_some());
-        let staging = StagingRootInstall::Stage { units: &units, staging_limit: 4096, lease_cutoff: None };
+        let staging = StagingRootInstall::Stage { units: &units, staging_limit: 4096, lease_until: None, lease_cutoff: None };
         let error = writer.commit_staging_root(admission, &id, edit.unwrap(), staging).await.unwrap_err();
         assert_eq!(error.erased_unit(), Some(subject.as_slice()));
         assert_eq!(writer.head().meta.staging_root(), &StagingRoot::EMPTY);

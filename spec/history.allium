@@ -663,6 +663,9 @@ rule RootImageRecordsTheHeadsRegisterSnapshots {
     -- Replay and recovery open staged-directory edits, snapshots and transaction batches only at their current schema identities.
     -- Replay hands the original transaction record bytes from a current batch to the transaction decoder.
     -- Both roots of a staging edit decode under the current staging root rules.
+    -- A timed Stage edit binds its decision time and any strict lease cutoff in the same authenticated DATA record.
+    -- Replay and checkpoint preserve that time independently of the visible row cut, including a time-only lapse record.
+    -- A restore preserves monotone ordered time even when it rewinds the row cut.
     -- A current checkpoint reaches its directory pages, the body pages named by its part references, and retained receipt pages.
     -- A historical birth reference excludes its source's unpublished staging objects.
     -- An absent optional register writes no snapshot and restores absent. A retired placement snapshot is refused.

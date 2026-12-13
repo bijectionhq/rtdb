@@ -5,7 +5,7 @@ use logkeeper_contract::Lsn;
 use rtdb_blob::key::ObjectKey;
 use rtdb_fold_persisted::{
     cow_tree::{AllocatedPageStore, PageReader},
-    history::{StagingPageReader, StagingRoot},
+    history::{StagingPageReader, StagingRoot, StagingRootEdit},
 };
 use rtdb_format::cow_page::{PageDescriptor, RootRef};
 use rtdb_unit_store::{
@@ -142,8 +142,15 @@ impl AllocatedPageStore for PublicationPages {
     }
 }
 
+const MAX_LEASE_MICROS: i64 = 30_000_000;
+
 pub(super) enum StagingRootInstall<'a> {
-    Stage { units: &'a rtdb_tx::publication::StageUnits, staging_limit: u64, lease_cutoff: Option<Timestamp> },
+    Stage {
+        units: &'a rtdb_tx::publication::StageUnits,
+        staging_limit: u64,
+        lease_until: Option<Timestamp>,
+        lease_cutoff: Option<Timestamp>,
+    },
     Abandon,
 }
 
@@ -168,7 +175,6 @@ impl WriterCore {
         self.begin_publication(admission, id).await?;
         self.require_open_publication(id).await?;
         let part = if let Some(lease) = part.stage_lease() {
-            const MAX_LEASE_MICROS: i64 = 30_000_000;
             let until = match lease { StageLease::Requested { until } | StageLease::Admitted { until, .. } => until };
             let witnessed = self.write_state.writer.as_ref().ok_or_else(no_writer)?.keeper_time.witness().await?;
             if until <= witnessed.upper() || until.0 > witnessed.lower().0.saturating_add(MAX_LEASE_MICROS) {
@@ -207,6 +213,9 @@ impl WriterCore {
         let directory = crate::publication::Directory::new(&pages, &self.options.memory);
         let meta = &self.state().transactions.head().meta;
         let predecessor = meta.staging_root().clone();
+        let lease_until = part.stage_lease().map(|lease| match lease {
+            StageLease::Requested { until } | StageLease::Admitted { until, .. } => until,
+        });
         let lease_cutoff = directory.stage_lease_cutoff(&predecessor, id, &key, &part).await?;
         let mut prepared = if staged_units.is_empty() {
             part.into()
@@ -218,20 +227,15 @@ impl WriterCore {
         };
         prepared.unchanged_prefix = unchanged_prefix;
         let (staged, edit) = directory.stage(&predecessor, id, key, expected, prepared, staging_limit, meta.witnessed_lo()).await?;
-        if let Some(edit) = edit {
-            pages.finish().await?;
-            self.commit_staging_root(admission, id, edit, StagingRootInstall::Stage { units: &staged_units, staging_limit, lease_cutoff }).await?;
-        } else {
-            let order = self.begin_publication(admission, id).await?;
-            self.require_staging_units_open(&staged_units).await?;
-            self.require_open_publication(id).await?;
-            if let TransactionOrder::Granted { expiry, .. } = order {
-                self.require_grant_unexpired(expiry)?;
+        let edit = match edit {
+            Some(edit) => {
+                pages.finish().await?;
+                edit
             }
-            if self.state().transactions.head().meta.staging_root() != &predecessor {
-                return Err(Anomaly::publication_moved(PublicationMoveCause::Root, "The staged-publication directory moved"));
-            }
-        }
+            None => StagingRootEdit::new(predecessor.clone(), predecessor),
+        };
+        let install = StagingRootInstall::Stage { units: &staged_units, staging_limit, lease_until, lease_cutoff };
+        self.commit_staging_root(admission, id, edit, install).await?;
         if expected.is_some() {
             self.retire_staged_payload_keys().await?;
         }
@@ -385,20 +389,19 @@ impl WriterCore {
         edit: rtdb_fold_persisted::history::StagingRootEdit, install: StagingRootInstall<'_>,
     ) -> Result<()> {
         let order = self.begin_publication(admission, id).await?;
-        let (staging_limit, lease_cutoff) = match install {
-            StagingRootInstall::Stage { units, staging_limit, lease_cutoff } => {
+        let staging_limit = match install {
+            StagingRootInstall::Stage { units, staging_limit, .. } => {
                 self.require_staging_units_open(units).await?;
                 self.require_open_publication(id).await?;
                 if let TransactionOrder::Granted { expiry: expires_at, .. } = order {
                     self.require_grant_unexpired(expires_at)?;
                 }
-                (staging_limit, lease_cutoff)
+                staging_limit
             }
-            StagingRootInstall::Abandon => (0, None),
+            StagingRootInstall::Abandon => 0,
         };
         let epoch = self.authority()?;
         let current = self.state().transactions.head().meta.staging_root();
-        if current == &edit.next { return Ok(()); }
         if current != &edit.predecessor {
             return Err(Anomaly::publication_moved(PublicationMoveCause::Root, "The staged-publication directory moved"));
         }
@@ -406,15 +409,42 @@ impl WriterCore {
         if edit.next.charged_bytes().saturating_sub(charged) > staging_limit.saturating_sub(charged) {
             return Err(Anomaly::from_code(crate::errors::STAGING_EXHAUSTED, "The staging stock has insufficient bytes"));
         }
-        let sections = rtdb_history::Entry::single(&edit)?;
-        if let Some(cutoff) = lease_cutoff {
-            let witnessed = self.write_state.writer.as_ref().ok_or_else(no_writer)?.keeper_time.witness().await?;
-            if witnessed.upper() >= cutoff {
-                return Err(Anomaly::publication_moved(PublicationMoveCause::Lease,
-                    "The stage owner's append no longer admits the lease"));
+        let edit = match install {
+            StagingRootInstall::Stage { lease_until, lease_cutoff, .. } => {
+                let witnessed = self.write_state.writer.as_ref().ok_or_else(no_writer)?.keeper_time.witness().await?;
+                let at = self.publication_decision_time(witnessed.upper()).await?;
+                if let Some(cutoff) = lease_cutoff {
+                    self.require_live_publication_time(at, cutoff).await?;
+                }
+                if lease_until.is_some_and(|until| until.0 > witnessed.lower().0.saturating_add(MAX_LEASE_MICROS)) {
+                    return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
+                        "A stage lease exceeds thirty seconds at the ordered decision"));
+                }
+                edit.at_stage_decision(at, lease_cutoff)?
             }
+            StagingRootInstall::Abandon => edit,
+        };
+        if edit.predecessor == edit.next { return Ok(()); }
+        self.writes().append_sections(epoch, rtdb_history::Entry::single(&edit)?).await
+    }
+
+    pub(super) async fn publication_decision_time(&self, witness_upper: Timestamp) -> Result<Timestamp> {
+        let assigned = self.commit_time_at(witness_upper).await?;
+        Ok(assigned.max(self.durable_transactions().head().meta.publication_order_time()))
+    }
+
+    pub(super) async fn require_live_publication_time(&mut self, at: Timestamp, cutoff: Timestamp) -> Result<()> {
+        if at < cutoff {
+            return Ok(());
         }
-        self.writes().append_sections(epoch, sections).await
+        let meta = &self.durable_transactions().head().meta;
+        if meta.publication_order_time() < cutoff {
+            let root = meta.staging_root().clone();
+            let clock = StagingRootEdit::new(root.clone(), root).at_stage_decision(at, None)?;
+            let epoch = self.authority()?;
+            self.writes().append_sections(epoch, rtdb_history::Entry::single(&clock)?).await?;
+        }
+        Err(Anomaly::publication_moved(PublicationMoveCause::Lease, "The staged lease is not live at the ordered cut"))
     }
 }
 

@@ -346,6 +346,13 @@ impl DbHead {
 
     pub fn census_fold(&self) -> &crate::census::CensusFold { self.index.live.census() }
 
+    /// Time known from the accepted prefix, including its timed metadata, restore and idle records.
+    pub fn publication_order_time(&self) -> Timestamp {
+        self.head().system_time.max(self.census_fold().moment_time())
+            .max(self.last_restore_commit().unwrap_or(Timestamp::MIN))
+            .max(self.witnessed_lo().unwrap_or(Timestamp::MIN))
+    }
+
     pub fn census_fold_mut(&mut self) -> &mut crate::census::CensusFold { self.index_mut().live.census_mut() }
 
     pub fn with_census_fold(mut self, census: crate::census::CensusFold) -> Self {

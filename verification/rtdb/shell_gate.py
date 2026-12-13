@@ -8025,20 +8025,26 @@ class ShellTests(unittest.TestCase):
             shell, "a Stage of a part its owner already holds, by publication key and part name, appends nothing: a retry after home lost its queue lands one part (SHARD-v2 R37)",
             "if let Some(previous) = previous.filter(|part| part.digest == digest) {", ("if let Some(previous) = previous {",))
 
-    def test_home_stage_lease_admits_renews_and_expires_at_witnessed_time(self):
+    def test_home_stage_lease_admits_renews_and_lapses_at_ordered_time(self):
         shell = "stage-leases"
         laws = [law for check in json.loads((RULES / f"{shell}.json").read_text())["checks"] for law in check.get("require", {})]
         for prefix, original, mutants in (
             ("a stage lease is admitted at the writer", "until <= witnessed.upper() || until.0 > witnessed.lower().0.saturating_add(MAX_LEASE_MICROS)",
              ("until <= witnessed.lower()", "until <= witnessed.upper()")),
-            ("Stage append rechecks", "if witnessed.upper() >= cutoff",
-             ("if witnessed.upper() > cutoff", "if witnessed.lower() >= cutoff")),
+            ("Stage append rechecks", "self.require_live_publication_time(at, cutoff).await?;",
+             ("self.require_live_publication_time(witnessed.upper(), cutoff).await?;", "let _ = cutoff;")),
+            ("lapse requires a committed cut", "if at < cutoff {",
+             ("if at <= cutoff {",)),
+            ("lapse requires a committed cut", "self.writes().append_sections(epoch, rtdb_history::Entry::single(&clock)?).await?;",
+             ("let _ = clock;",)),
+            ("timed Stage replay checks", "self.live.census_mut().advance_moment_time(at);",
+             ("let _ = at;",)),
             ("the Home append cutoff", "previous.min(until)",
              ("previous.max(until)", "until")),
             ("a renewal installs", "previous.lease_until.is_none_or(|held| *until > held)",
              ("previous.lease_until.is_none_or(|held| *until >= held)",)),
-            ("a lease admitted at or after", "lease.is_none_or(|(_, observed)| observed >= previous_until)",
-             ("lease.is_none_or(|(_, observed)| observed > previous_until)",)),
+            ("a replacement cannot discard", "previous.and_then(|part| part.lease_until).is_some() && lease.is_none()",
+             ("false",)),
             ("a Publish takes the earliest deadline", "if earliest.is_some() && parts.values().any(|part| part.lease_until.is_none()) {",
              ("if false {", "if earliest.is_some() && parts.values().all(|part| part.lease_until.is_none()) {")),
             ("a decision is refused unless", "&& commit_ts.is_none_or(|at| at >= live_until)",
@@ -9405,13 +9411,16 @@ class ShellTests(unittest.TestCase):
                 shell, "a present Publish receipt cannot become vacant", vacant,
                 (vacant + f"\n            if matches!(stored.receipt.adapter, Some(Evidence::Refused(Refusal::{refusal}(_)))) {{ return Ok(None); }}",),
             )
-        for units, indent, law in (
-            ("units", 16, "Stage rechecks receipt closure after upload before comparing the install root"),
-            ("&staged_units", 12, "same-body Stage rechecks receipt closure against the held root before acknowledging"),
-        ):
-            start = f"self.require_staging_units_open({units}).await?;"
-            original = f"{start}\n{' ' * indent}self.require_open_publication(id).await?;"
-            self.check_rejected_replacements(shell, law, original, (start,))
+        stage_closure = "self.require_staging_units_open(units).await?;"
+        self.check_rejected_replacements(
+            shell, "Stage rechecks receipt closure after upload before comparing the install root",
+            stage_closure + "\n                self.require_open_publication(id).await?;", (stage_closure,),
+        )
+        self.check_rejected_replacements(
+            shell, "same-body Stage rechecks receipt closure against the held root before acknowledging",
+            "None => StagingRootEdit::new(predecessor.clone(), predecessor),",
+            ("None => return Ok(staged),",),
+        )
         self.check_rejected_replacements(
             shell, "a missing Publish intent occupies its key and returns the original position as unverifiable",
             "None => Refusal::RetryUnverifiable { position: stored.receipt.basis.version() },",
@@ -9511,7 +9520,7 @@ class ShellTests(unittest.TestCase):
             ("stage settlement folds in the same transaction metadata as the receipt",
              "meta = meta.fold_control(&section, cut.basis.position())?;", ""),
             ("a staging directory edit folds against the exact predecessor",
-             "&self.predecessor != held || self.next == self.predecessor", "self.next == self.predecessor"),
+             "&self.predecessor != held || (self.next == self.predecessor && self.time.is_none())", "self.next == self.predecessor"),
             ("a checkpoint records a held staging directory and its charge",
              "sections.push(Framed::encode(&self.staging)?.into_untyped());", ""),
             ("a staging directory install compares the predecessor and spends only the balance increase",
@@ -9533,7 +9542,7 @@ class ShellTests(unittest.TestCase):
             ("protected staged pages form one complete ordered sequence of distinct allocations",
              "    if remaining != 0 {", "    if false {"),
             ("an Abandon retry compares the retained manifest and returns the original release",
-             "if prior.manifest != expected { return Err(moved()); }", ""),
+             "if prior.manifest != expected { return Err(moved(PublicationMoveCause::Manifest)); }", ""),
             ("Abandon records its retry evidence in the same root edit that releases the parts",
              "edit.next = edit.next.with_abandoned(abandoned);",
              "edit.next = edit.next.with_abandoned(None);"),
@@ -9549,17 +9558,17 @@ class ShellTests(unittest.TestCase):
              "if !visit_tree_pages(pages, root, &mut visit).await? { return Ok(false); }",
              "let _ = root;"),
             ("both sides of a staging edit use the current root decoder",
-             "predecessor: StagingRoot::from_wire(wire.predecessor.ok_or_else(invalid)?)?,",
-             "predecessor: StagingRoot::EMPTY,"),
+             "StagingRoot::from_wire(wire.predecessor.ok_or_else(invalid)?)?,",
+             "StagingRoot::EMPTY,"),
             ("both sides of a staging edit use the current root decoder",
-             "next: StagingRoot::from_wire(wire.next.ok_or_else(invalid)?)?,",
-             "next: StagingRoot::EMPTY,"),
+             "StagingRoot::from_wire(wire.next.ok_or_else(invalid)?)?,",
+             "StagingRoot::EMPTY,"),
             ("a publication manifest binds the cell range independently of the part name",
              "        digest.update(key.cell.encode());\n", ""),
             ("each staged row address must lie within the claimed cell range",
              "!scope.contains(cell)", "false"),
             ("Publish rechecks every opened part's cell range before preparing settlement",
-             "            part.validate_publish_cell(snapshot, address.cell, &placements).map_err(|_| moved())?;\n", ""),
+             "            part.validate_publish_cell(snapshot, address.cell, &placements).map_err(|_| moved(PublicationMoveCause::Placement))?;\n", ""),
             ("publication commands use the ordered after-cut actor queue",
              "self.call_after_cut(|reply| AfterCutControl::StagePart", "self.call_control(|reply| AfterCutControl::StagePart"),
             ("the ordered writer supplies its staging stock to Stage",
@@ -9630,14 +9639,14 @@ class ShellTests(unittest.TestCase):
             ("checkpoint retirement compares the old and new staging graphs",
              "into.retired.extend(old.difference(&new).cloned());", ""),
             ("the staging keyring publishes before ordering the root edit",
-             "            pages.finish().await?;\n            self.commit_staging_root(admission, id, edit, StagingRootInstall::Stage { units: &staged_units, staging_limit, lease_cutoff }).await?;",
-             "            self.commit_staging_root(admission, id, edit, StagingRootInstall::Stage { units: &staged_units, staging_limit, lease_cutoff }).await?;"),
+             "            Some(edit) => {\n                pages.finish().await?;\n                edit",
+             "            Some(edit) => {\n                edit"),
             ("Abandon publishes its keyring before ordering its release",
              "            pages.finish().await?;\n            self.commit_staging_root(admission, id, edit, StagingRootInstall::Abandon).await?;",
              "            self.commit_staging_root(admission, id, edit, StagingRootInstall::Abandon).await?;"),
             ("staging root installation rechecks publication admission before append",
-             "let order = self.begin_publication(admission, id).await?;\n        let (staging_limit, lease_cutoff) = match install",
-             "let order = TransactionOrder::Local;\n        let (staging_limit, lease_cutoff) = match install"),
+             "let order = self.begin_publication(admission, id).await?;\n        let staging_limit = match install",
+             "let order = TransactionOrder::Local;\n        let staging_limit = match install"),
             ("a protected Stage checks closures before allocation and again at installation",
              "self.require_staging_units_open(&staged_units).await?;\n        let unchanged_prefix",
              "let unchanged_prefix"),

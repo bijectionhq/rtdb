@@ -242,11 +242,34 @@ impl Schema for StagingRoot {
 pub struct StagingRootEdit {
     pub predecessor: StagingRoot,
     pub next: StagingRoot,
+    time: Option<StageDecisionTime>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct StageDecisionTime {
+    at: Timestamp,
+    lease_cutoff: Option<Timestamp>,
 }
 
 impl StagingRootEdit {
+    pub fn new(predecessor: StagingRoot, next: StagingRoot) -> Self {
+        Self { predecessor, next, time: None }
+    }
+
+    pub fn at_stage_decision(mut self, at: Timestamp, lease_cutoff: Option<Timestamp>) -> Result<Self> {
+        if lease_cutoff.is_some_and(|cutoff| at >= cutoff) {
+            return Err(invalid());
+        }
+        self.time = Some(StageDecisionTime { at, lease_cutoff });
+        Ok(self)
+    }
+
+    pub fn decision_time(&self) -> Option<Timestamp> { self.time.map(|time| time.at) }
+
     pub fn apply(self, held: &StagingRoot) -> Result<StagingRoot> {
-        if &self.predecessor != held || self.next == self.predecessor { return Err(invalid()); }
+        if &self.predecessor != held || (self.next == self.predecessor && self.time.is_none()) {
+            return Err(invalid());
+        }
         Ok(self.next)
     }
 
@@ -259,15 +282,22 @@ impl Schema for StagingRootEdit {
     fn encode(&self) -> Result<Vec<u8>> {
         Ok(proto::StagingRootEdit {
             predecessor: Some(self.predecessor.wire()?), next: Some(self.next.wire()?),
+            decision_micros: self.decision_time().map(|at| at.0),
+            lease_cutoff_micros: self.time.and_then(|time| time.lease_cutoff).map(|cutoff| cutoff.0),
         }.encode_to_vec())
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
         let wire = proto::StagingRootEdit::decode(bytes).map_err(|_| invalid())?;
-        Ok(Self {
-            predecessor: StagingRoot::from_wire(wire.predecessor.ok_or_else(invalid)?)?,
-            next: StagingRoot::from_wire(wire.next.ok_or_else(invalid)?)?,
-        })
+        let edit = Self::new(
+            StagingRoot::from_wire(wire.predecessor.ok_or_else(invalid)?)?,
+            StagingRoot::from_wire(wire.next.ok_or_else(invalid)?)?,
+        );
+        match (wire.decision_micros, wire.lease_cutoff_micros) {
+            (Some(at), cutoff) => edit.at_stage_decision(Timestamp(at), cutoff.map(Timestamp)),
+            (None, None) => Ok(edit),
+            (None, Some(_)) => Err(invalid()),
+        }
     }
 }
 
@@ -308,7 +338,7 @@ mod tests {
         };
         let staged = StagingRoot::new(Some(directory.clone()), 2048, None, Some(directory.clone()))?;
         let abandoned = StagingRoot::new(None, 0, Some(directory), None)?;
-        let edit = StagingRootEdit { predecessor: staged.clone(), next: abandoned.clone() };
+        let edit = StagingRootEdit::new(staged.clone(), abandoned.clone());
         let staged_bytes = staged.encode()?;
         let abandoned_bytes = abandoned.encode()?;
         let edit_bytes = edit.encode()?;
@@ -401,7 +431,7 @@ mod tests {
         };
         let custody = RootRef { digest: PageDigest([8; 32]), ..directory.clone() };
         let held = StagingRoot::new(Some(directory.clone()), 2048, None, Some(custody)).unwrap();
-        let stage = StagingRootEdit { predecessor: StagingRoot::EMPTY, next: held.clone() };
+        let stage = StagingRootEdit::new(StagingRoot::EMPTY, held.clone());
         let pin = HistoryPin {
             name: "reader".into(), time: 10, expires: 100, after: None, original_at: None, cursor_started: None,
         };
@@ -413,7 +443,7 @@ mod tests {
         assert_eq!(recovered.staging_root(), &held);
         assert!(recovered.fold_control(&control_section(&stage), 8).is_err());
         let retained = StagingRoot::new(None, 0, Some(directory), None).unwrap();
-        let abandon = StagingRootEdit { predecessor: held, next: retained.clone() };
+        let abandon = StagingRootEdit::new(held, retained.clone());
         let head = recovered.fold_control(&control_section(&abandon), 8).unwrap();
         assert_eq!(head.staging_root().charged_bytes(), 0);
         assert_eq!(head.head(), initial.head());

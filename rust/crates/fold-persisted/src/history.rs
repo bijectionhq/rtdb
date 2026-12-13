@@ -554,7 +554,16 @@ impl IndexHead {
                 self.fold_table_definitions(defines, floor)?;
             }
             IndexFamily::ScopedHoldEdit(edit) => self.retention.hold_scoped(&edit),
-            IndexFamily::StagingRootEdit(edit) => self.staging = edit.apply(&self.staging)?,
+            IndexFamily::StagingRootEdit(edit) => {
+                let at = edit.decision_time();
+                if at.is_some_and(|at| at < self.live.moment_time().max(previous.system_time)) {
+                    return Err(invalid("The staged-publication decision time regressed"));
+                }
+                self.staging = edit.apply(&self.staging)?;
+                if let Some(at) = at {
+                    self.live.census_mut().advance_moment_time(at);
+                }
+            }
             // The anchor's sample of a shared place (SHARD-v2 R57 §3.1): its history advanced exactly as the anchor published it.
             IndexFamily::TextSamplePublished(sample) => {
                 let visibility = rtdb_value::labels::Visibility::builtin(&sample.key.table)

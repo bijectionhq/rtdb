@@ -14,7 +14,7 @@
         "rust/crates/writer/src/pipeline/writer/publication.rs"
       ],
       "require": {
-        "Stage append rechecks the strict lease cutoff after preparation": "(?s)if let Some\\(cutoff\\) = lease_cutoff \\{\\s*let witnessed = self\\.write_state\\.writer\\.as_ref\\(\\)\\.ok_or_else\\(no_writer\\)\\?\\.keeper_time\\.witness\\(\\)\\.await\\?;\\s*if witnessed\\.upper\\(\\) >= cutoff \\{\\s*return Err\\(.*?\\}\\s*\\}\\s*self\\.writes\\(\\)\\.append_sections"
+        "Stage append rechecks the strict lease cutoff after preparation": "(?s)let at = self\\.publication_decision_time\\(witnessed\\.upper\\(\\)\\)\\.await\\?;\\s*if let Some\\(cutoff\\) = lease_cutoff \\{\\s*self\\.require_live_publication_time\\(at, cutoff\\)\\.await\\?;.*?edit\\.at_stage_decision\\(at, lease_cutoff\\)\\?"
       }
     },
     {
@@ -38,7 +38,7 @@
         "rust/crates/writer/src/publication/directory.rs"
       ],
       "require": {
-        "a lease admitted at or after the deadline it replaces is refused, so a lapsed lease is never renewed (SHARD-v2 R71)": "lease\\.is_none_or\\(\\|\\(_, observed\\)\\| observed >= previous_until\\)"
+        "a replacement cannot discard the held lease": "if previous\\.and_then\\(\\|part\\| part\\.lease_until\\)\\.is_some\\(\\) && lease\\.is_none\\(\\)"
       }
     },
     {
@@ -56,6 +56,30 @@
       ],
       "require": {
         "a decision is refused unless its grant lies strictly before the earliest deadline of its staged parts, and a grant with no time is refused (SHARD-v2 R71)": "&& commit_ts\\.is_none_or\\(\\|at\\| at >= live_until\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer/publication.rs"
+      ],
+      "require": {
+        "lapse requires a committed cut at or above the deadline": "(?s)async fn require_live_publication_time\\(.*?if at < cutoff \\{\\s*return Ok\\(\\(\\)\\);\\s*\\}.*?if meta\\.publication_order_time\\(\\) < cutoff \\{.*?let clock = StagingRootEdit::new\\(root\\.clone\\(\\), root\\)\\.at_stage_decision\\(at, None\\)\\?;.*?self\\.writes\\(\\)\\.append_sections\\(epoch, rtdb_history::Entry::single\\(&clock\\)\\?\\)\\.await\\?;\\s*\\}\\s*Err\\(Anomaly::publication_moved"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history.rs"
+      ],
+      "require": {
+        "timed Stage replay checks its predecessor and preserves the decision time": "(?s)IndexFamily::StagingRootEdit\\(edit\\) => \\{\\s*let at = edit\\.decision_time\\(\\);\\s*if at\\.is_some_and\\(\\|at\\| at < self\\.live\\.moment_time\\(\\)\\.max\\(previous\\.system_time\\)\\) \\{.*?self\\.staging = edit\\.apply\\(&self\\.staging\\)\\?;\\s*if let Some\\(at\\) = at \\{\\s*self\\.live\\.census_mut\\(\\)\\.advance_moment_time\\(at\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer/decisions.rs"
+      ],
+      "require": {
+        "leased Publish orders lapse at its assigned time before deciding": "(?s)if let Some\\(cutoff\\) = request\\.publication_live_until\\(\\) \\{\\s*let at = self\\.database\\.publication_decision_time\\(witnessed\\.upper\\(\\)\\)\\.await\\?;\\s*self\\.database\\.require_live_publication_time\\(at, cutoff\\)\\.await\\?;\\s*at"
       }
     }
   ]

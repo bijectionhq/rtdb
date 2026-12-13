@@ -97,8 +97,7 @@ impl<'a> Directory<'a> {
             Some(_) => return Err(invalid("The part's lease was not admitted")),
             None => None,
         };
-        if let Some(previous_until) = previous.and_then(|part| part.lease_until)
-            && lease.is_none_or(|(_, observed)| observed >= previous_until)
+        if previous.and_then(|part| part.lease_until).is_some() && lease.is_none()
         {
             return Err(moved(PublicationMoveCause::Lease));
         }
@@ -310,7 +309,7 @@ impl<'a> Directory<'a> {
         let directory = cow_tree::apply(self.pages, root.directory(), edits, &NoSummary, self.memory).await?;
         let custody = cow_tree::apply(self.pages, root.unit_custody(), custody_edits, &NoSummary, self.memory).await?;
         let next = StagingRoot::new(directory, charge, abandoned, custody)?;
-        Ok(StagingRootEdit { predecessor: root.clone(), next })
+        Ok(StagingRootEdit::new(root.clone(), next))
     }
 
     async fn leaf(&self, root: &StagingRoot, key: &[u8]) -> Result<Option<StagingPartRef>> {

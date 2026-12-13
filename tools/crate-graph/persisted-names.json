@@ -242,13 +242,13 @@
   "rtdb.fold.StagingRoot": {
    "crate": "rtdb-fold-persisted",
    "type": "StagingRoot",
-   "schema_id": "proto:a13a3f2250d4d43b7240dba9664b44a2f1334874beb73989f591b3349ae3802c",
+   "schema_id": "proto:e677d04fb8b9422e7c5a4c4a0fa011b5826db931e8e0af941f28ae079879f562",
    "proto_scope": "rtdb.fold.StagingRoot"
   },
   "rtdb.fold.StagingRootEdit": {
    "crate": "rtdb-fold-persisted",
    "type": "StagingRootEdit",
-   "schema_id": "proto:a13a3f2250d4d43b7240dba9664b44a2f1334874beb73989f591b3349ae3802c",
+   "schema_id": "proto:e677d04fb8b9422e7c5a4c4a0fa011b5826db931e8e0af941f28ae079879f562",
    "proto_scope": "rtdb.fold.StagingRootEdit"
   },
   "rtdb.fold.TableDefinitions": {
@@ -5089,6 +5089,8 @@
    "rtdb.fold.StagingRoot.charged_bytes=2",
    "rtdb.fold.StagingRoot.directory=1",
    "rtdb.fold.StagingRoot.unit_custody=4",
+   "rtdb.fold.StagingRootEdit.decision_micros=3",
+   "rtdb.fold.StagingRootEdit.lease_cutoff_micros=4",
    "rtdb.fold.StagingRootEdit.next=2",
    "rtdb.fold.StagingRootEdit.predecessor=1",
    "rtdb.fold.TableDefine.definition=3",
