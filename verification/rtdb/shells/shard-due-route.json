@@ -76,7 +76,7 @@
         "rust/crates/cell/src/due_runner/node_executor.rs"
       ],
       "require": {
-        "a seated database owns its own row deadline slots": "if self\\.acts\\.residency\\(\\).get\\(home\\).and_then\\(\\|tenancy\\| tenancy\\.held\\(\\)\\).is_some\\(\\) \\{\\s*return Ok\\(Some\\(SlotHolders::One\\(rtdb_writer::cut_evidence::HOME_OWNER, home\\)\\)\\);"
+        "a held or registered Home owns its row deadline slots": "let holder = SlotHolders::One\\(HOME_OWNER, home\\);\\s*if self\\.acts\\.residency\\(\\)\\.get\\(home\\)\\.and_then\\(\\|tenancy\\| tenancy\\.held\\(\\)\\)\\.is_some\\(\\) \\{\\s*return Ok\\(Some\\(holder\\)\\);\\s*\\}\\s*match self\\.log\\.database\\(home\\.0\\)\\.head\\(\\)\\.await \\{\\s*Ok\\(_\\) => Ok\\(Some\\(holder\\)\\),\\s*Err\\(Refusal::NotFound\\) => Ok\\(None\\),"
       }
     }
   ]

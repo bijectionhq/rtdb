@@ -4816,7 +4816,7 @@ No shared descriptor source changed in S3E.
 - `restorable-floor` · the signed floor uses the aligned stream position for its version · `rust/crates/tx/src/replay.rs`
 - `restorable-floor` · the readback takes the head and annex from the requested database key · `rust/crates/log/src/scoped_head.rs`
 - `restore-receipt-coordinates` · the ordinary cold receipt requires successor epoch, exact source and signed marker · `rust/crates/adapter-server/src/protocol/verbs/lifecycle.rs`
-- `shard-due-route` · a seated database owns its own row deadline slots · `rust/crates/cell/src/due_runner/node_executor.rs`
+- `shard-due-route` · a held or registered Home owns its row deadline slots · `rust/crates/cell/src/due_runner/node_executor.rs`
 - `shard-lifecycle-guard` · a loss successor of a Fork or Empty durable point passes the lost log through the unplaced proof before its successor root is written (SHARD-v2 R60 H3) · `rust/crates/cell/src/lifecycle/seats.rs`
 - `shard-records` · replay refuses a shard record one stream never appends before its witness folds · `rust/crates/tx/src/replay.rs`
 - `sub-reader-common-to` · SR1 cap the read at through · `rust/crates/adapter-server/src/data/adapter.rs`
