@@ -5943,3 +5943,7 @@ Rust regressions are written and remain unrun under resume item 31.
 - `refactor(expiry): retire linked escrow deadline work` (escrow-delete). Run `cargo test --locked -p rtdb-fold-persisted retired_charge_metadata_does_not_decode_as_an_ordinary_expiry`, `cargo test --locked -p rtdb-fold-persisted automatic_expiry_pages_only_fired_deadlines_and_reopens_the_unconsumed_prefix`, and `cargo test --locked -p rtdb-shard a_split_carries_the_moved_cells_automatic_expiries_to_the_receiver_and_the_giver_releases_them_once`. Rust unrun in the implementation lane.
 - K11 file-content walk extraction.
   Run `cargo test --locked -p rtdb-writer --test erasure_suite the_audit_finds_erased_data_after_its_routing_metadata_is_punctured`, `cargo test --locked -p rtdb-writer --test erasure_suite an_erase_patches_only_the_pages_it_reached_and_every_other_page_is_byte_identical` and the targeted `ShellTests.test_closed_content_reader_mutants` controls.
+## Head register receipt anchor
+
+- Run `cargo test --locked -p rtdb-shard --lib a_receipt_decided_before_the_first_place_retries_at_its_recorded_anchor`, `cargo test --locked -p rtdb-shard --lib a_database_of_two_shards_answers_an_exact_submit_with_the_seal_of_its_own_append`, `cargo test --locked -p rtdb-tx --lib a_stored_receipt_survives_its_row_encoding`, and the anchored receipt lookup shell mutants.
+- head-reg judgement: The holder recovery RPC was retired by dfcd5613b8. The direct Submit retry uses the stored receipt identity, preserving the existing retained row encoding.

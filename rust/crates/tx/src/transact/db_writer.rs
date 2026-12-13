@@ -355,17 +355,18 @@ impl<'a> Reads<'a> {
 
     /// The encoded receipt under `(namespace, key)` at `Home`, if one was ever recorded.
     pub(crate) fn receipt(&self, namespace: Option<[u8; 32]>, key: &[u8]) -> Result<Option<Vec<u8>>> {
-        self.receipt_at(Place::Home, namespace, key)
+        Ok(self.receipt_at(Place::Home, namespace, key)?.map(|row| row.encoded))
     }
 
     /// The encoded receipt under `(namespace, key)` at `anchor`, if one was ever recorded.
-    pub(crate) fn receipt_at(&self, anchor: Place, namespace: Option<[u8; 32]>, key: &[u8]) -> Result<Option<Vec<u8>>> {
+    pub(crate) fn receipt_at(&self, anchor: Place, namespace: Option<[u8; 32]>, key: &[u8]) -> Result<Option<ReceiptRow>> {
         self.held(ReadKey::Receipt { anchor, namespace, key: key.to_vec() })?;
         let Some(cells) = self.set.receipt(anchor, namespace.as_ref(), key)? else { return Ok(None); };
-        match cells.get(RECEIPT_BODY) {
-            Some(Value::Binary(body)) => Ok(Some(body.clone())),
-            _ => Err(Anomaly::from_code(crate::errors::RECEIPT_DECODING, "A receipt row has no encoded body")),
+        let row = ReceiptRow::from_cells(cells)?;
+        if (row.anchor, row.namespace, row.key.as_slice()) != (anchor, namespace, key) {
+            return Err(Anomaly::from_code(crate::errors::RECEIPT_ROW, "A stored receipt row belongs to another identity"));
         }
+        Ok(Some(row))
     }
 
     /// The system time of the last batch at or below `position`, from `rtdb$batches` or the live tail.

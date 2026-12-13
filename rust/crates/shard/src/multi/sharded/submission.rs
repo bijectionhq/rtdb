@@ -1,6 +1,9 @@
 //! Routes requests to the owning writer and settles coordinated submissions.
 
 use super::*;
+use rtdb_fold_persisted::{catalog::Admission, persisted::stored_receipt_anchors};
+use rtdb_tx::transact::read_until;
+use rtdb_value::id::Place;
 
 impl Sharded {
     /// Routes `request` by its anchor place (SHARD-v1 §3 step 1) to the queue of the writer that owns it, home's for
@@ -88,10 +91,16 @@ pub(super) async fn shard_granted(
     Ok(())
 }
 
-pub(super) async fn shard_adapter(
+#[allow(clippy::large_enum_variant)]
+pub(in crate::multi) enum AdapterOrder {
+    Retained(Receipt),
+    Fresh(ShardRequest),
+}
+
+pub(in crate::multi) async fn shard_adapter(
     core: &WriterCore, epoch: u64, transact: GuardedWrite, grant: Option<rtdb_typed::submit::SubmitGrant>,
-) -> Result<ShardRequest> {
-    let transact = core.erasure().admit_erase_ancestry(&anchor_typed(core, transact)?).await?;
+) -> Result<AdapterOrder> {
+    let transact = core.erasure().admit_erase_ancestry(&transact).await?;
     match &grant {
         Some(grant) => {
             let kind = rtdb_writer::writer::granted_kind(&transact, grant.erases);
@@ -104,6 +113,10 @@ pub(super) async fn shard_adapter(
             }
         }
     }
+    if let Some(receipt) = retained_adapter_receipt(core, &transact).await? {
+        return Ok(AdapterOrder::Retained(receipt));
+    }
+    let transact = anchor_typed(core, transact)?;
     let transact = if transact.adapter_submit().is_some_and(|(_, submit)| submit.has_issued_fence_writes()) {
         let home = core.sharded().and_then(Sharded::home_head)
             .ok_or_else(|| invalid("Home's writer runs while shards do"))?;
@@ -111,13 +124,64 @@ pub(super) async fn shard_adapter(
     } else {
         transact
     };
-    Ok(match grant {
+    Ok(AdapterOrder::Fresh(match grant {
         Some(grant) => ShardRequest::Granted { transact, expiry: grant.expiry },
         None => ShardRequest::Plain(transact),
-    })
+    }))
 }
 
-pub(super) fn anchor_typed(core: &WriterCore, mut transact: GuardedWrite) -> Result<GuardedWrite> {
+async fn retained_adapter_receipt(core: &WriterCore, request: &GuardedWrite) -> Result<Option<Receipt>> {
+    let reads = core.sharded().ok_or_else(|| invalid("A placed receipt requires the shard runtime"))?.reads();
+    let namespace = request.receipt_namespace(None);
+
+    // Every receipt decided before the first Place is at the unchanged Home identity.
+    let home = reads.fresh(&BTreeSet::from([ShardId::HOME]), None).await?;
+    for owner in &home.heads {
+        if let Some(receipt) = receipt_at(core, &owner.head, request, Place::Home).await? {
+            return Ok(Some(receipt));
+        }
+    }
+
+    if reads.placement.mark_fold_state().placed_from() == 0 {
+        return Ok(None);
+    }
+
+    // Only the recorded receipt identity supplies the anchor for a placed decision.
+    // The map identifies which authenticated reader currently keeps that identity.
+    let owners = reads.placement.shards().filter(|shard| !reads.placement.ranges_of(*shard).is_empty())
+        .chain([ShardId::HOME]).collect();
+    let fresh = reads.fresh(&owners, Some(home.version)).await?;
+    let buffers = core.buffers();
+    let mut found = None;
+    for owner in &fresh.heads {
+        let mut admission = Admission::read(&core.options().memory)?;
+        let anchors = stored_receipt_anchors(&owner.head, &buffers, namespace, &request.key, owner.head.cut(), &mut admission).await?;
+        for anchor in anchors {
+            if reads.placement.owner(anchor.anchor_cell()).shard != owner.shard {
+                continue;
+            }
+            if let Some(receipt) = receipt_at(core, &owner.head, request, anchor).await? {
+                if found.replace(receipt).is_some() {
+                    return Err(Anomaly::from_code(rtdb_tx::errors::RECEIPT_ROW,
+                        "One adapter retry key is retained at two anchors"));
+                }
+            }
+        }
+    }
+    Ok(found)
+}
+
+async fn receipt_at(core: &WriterCore, head: &HeadState, request: &GuardedWrite, anchor: Place) -> Result<Option<Receipt>> {
+    let memory = Arc::clone(&core.options().memory);
+    let mut admission = Admission::read(&memory)?;
+    let state = crate::write::receipt::placed_state(head.clone(), memory)
+        .with_adapter_receipt_retention(core.options().adapter_receipt_retention);
+    let key = TransactState::anchored_receipt_read_key(&request.key, request.receipt_namespace(None), anchor);
+    read_until(state.head(), &core.buffers(), &mut admission, BTreeSet::from([key]),
+        |reads| state.retry_receipt_at(reads, request, None, anchor)).await.map(|(receipt, _)| receipt)
+}
+
+fn anchor_typed(core: &WriterCore, mut transact: GuardedWrite) -> Result<GuardedWrite> {
     let Some((_, submit)) = transact.adapter_submit() else { return Ok(transact) };
     if submit.sweep_entries().is_some() {
         return Ok(transact);

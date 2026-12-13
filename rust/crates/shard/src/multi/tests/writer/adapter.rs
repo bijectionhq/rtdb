@@ -186,6 +186,42 @@ async fn a_database_of_two_shards_runs_adapter_submissions_and_granted_writes_on
     assert_eq!(replayed.basis, committed.basis);
 }
 
+#[tokio::test]
+async fn a_receipt_decided_before_the_first_place_retries_at_its_recorded_anchor() {
+    use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+    use rtdb_typed::model::PlaceBy;
+    use rtdb_value::id::Place;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    let mut definition = adapter_definition();
+    definition.place_by = Some(PlaceBy::place());
+    let definition = submission(&cell, &writer, 1, vec![], vec![adapter::Mutation::Define(definition)]);
+    assert!(matches!(submit(&mut writer, epoch, definition).await.adapter, Some(Evidence::Applied { .. })));
+
+    let write = submission(&cell, &writer, 2, vec![], vec![put_value(b"k", b"one")]);
+    let first = submit(&mut writer, epoch, write.clone()).await;
+    assert!(matches!(first.adapter, Some(Evidence::Applied { .. })));
+    assert_eq!(writer.writes().tx_status(&first.key).await.unwrap().basis, first.basis);
+
+    let head = writer.head();
+    let reach = rtdb_tx::typed::spread::reach(head.snapshot(), &write);
+    let Some(Place::At(prefix)) = reach.anchor(head.meta.placed_decide()) else {
+        panic!("a new decision would choose the typed place");
+    };
+    let end = u32::from_be_bytes(prefix).checked_add(1).map(u32::to_be_bytes);
+    ShardPlane::default().start_fixture(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), vec![PlaceRange::Prefixes { start: prefix, end }], None).await.unwrap();
+    let epoch = writer.sharded().unwrap().home().home_epoch().0;
+    let pipeline = rtdb_writer::WriterHandle::fixture(writer);
+    let (retry, _) = pipeline.adapter_submit(epoch, PRINCIPAL, write, adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+    assert!(retry.replayed);
+    assert_eq!(retry.basis, first.basis);
+    assert_eq!(retry.key, first.key);
+}
+
 /// At N = 2 a granted write's expiry is judged on the keepers' witnessed upper bound, never on a wall clock. A grant
 /// whose expiry the witnessed interval may already have reached is refused, even while the wall clock stands before it.
 /// A grant is never honoured at or past its expiry.

@@ -67,7 +67,7 @@
       "require": {
         "a decision reads its request's receipt at the request's anchor": "let\\s+stored\\s+=\\s+view\\.receipt_at\\(request\\.anchor,\\s+receipt_namespace,\\s+\\&request\\.key\\)\\?;",
         "a request's read keys hold its receipt at its anchor": "keys\\.insert\\(ReceiptRow::read_key_at\\(request\\.anchor,\\s+namespace,\\s+\\&request\\.key\\)\\);",
-        "the view's receipt is the reads' at the same anchor": "self\\.reads\\.receipt_at\\(anchor,\\s+namespace,\\s+key\\)\\?\\.map\\(\\|bytes\\|\\s+StoredReceipt::decode\\(\\&bytes\\)\\)\\.transpose\\(\\)"
+        "the view's receipt is the reads' at the same anchor": "super::receipts::find_receipt_at\\(self\\.reads, anchor, key, namespace\\)"
       }
     },
     {
@@ -121,6 +121,23 @@
       ],
       "require": {
         "seated status reads only the admitted principal slot at its anchor (F2)": "fn read_anchored_status\\([\\s\\S]*?let first = BTreeSet::from\\(\\[TransactState::anchored_receipt_read_key\\(key, Some\\(namespace\\), place\\)\\]\\);\\s*read_until\\(state\\.head\\(\\), buffers, &mut admission, first,\\s*\\|reads\\| state\\.anchored_tx_status\\(reads, key, Some\\(namespace\\), place, rtdb_tx::transact::ReceiptMatch::Key\\)\\)\\.await\\.map\\(\\|\\(receipt, _\\)\\| receipt\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/receipts.rs"
+      ],
+      "require": {
+        "retained decoding gets its anchor from the stored row (receipt anchor ruling)": "reads\\.receipt_at\\(anchor, namespace, key\\)\\?\\.map\\(\\|row\\| StoredReceipt::decode\\(&row\\.encoded, row\\.anchor\\)\\)\\.transpose\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded/submission.rs"
+      ],
+      "require": {
+        "typed retries answer retained receipts before fresh placement (receipt anchor ruling)": "if let Some\\(receipt\\) = retained_adapter_receipt\\(core, &transact\\)\\.await\\? \\{\\s*return Ok\\(AdapterOrder::Retained\\(receipt\\)\\);\\s*\\}\\s*let transact = anchor_typed\\(core, transact\\)\\?;",
+        "pre-Place decisions keep their Home receipt and placed retries search stored identities (receipt anchor ruling)": "if let Some\\(receipt\\) = receipt_at\\(core, &owner\\.head, request, Place::Home\\)\\.await\\? \\{\\s*return Ok\\(Some\\(receipt\\)\\);\\s*\\}[\\s\\S]*?let anchors = stored_receipt_anchors\\(&owner\\.head, &buffers, namespace, &request\\.key, owner\\.head\\.cut\\(\\), &mut admission\\)\\.await\\?;[\\s\\S]*?receipt_at\\(core, &owner\\.head, request, anchor\\)"
       }
     }
   ]

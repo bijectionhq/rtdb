@@ -135,7 +135,7 @@ impl View<'_> {
 
     /// The stored receipt under `(namespace, key)` at `anchor`.
     pub(crate) fn receipt_at(&self, anchor: Place, namespace: Option<[u8; 32]>, key: &[u8]) -> Result<Option<StoredReceipt>> {
-        self.reads.receipt_at(anchor, namespace, key)?.map(|bytes| StoredReceipt::decode(&bytes)).transpose()
+        super::receipts::find_receipt_at(self.reads, anchor, key, namespace)
     }
 
     /// The cut of an applied basis of this database id, from `rtdb$batches`.

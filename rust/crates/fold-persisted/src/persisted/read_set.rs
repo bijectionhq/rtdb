@@ -782,6 +782,37 @@ fn bring_forward_range(
 
 fn miss() -> Anomaly { Anomaly::from_code(crate::errors::READ_SET_MISS, "The resolve read a key its read set does not hold") }
 
+/// Locates a retained receipt by its exact key using the anchor in its persisted row identity.
+pub async fn stored_receipt_anchors(
+    head: &impl ReadBasis, storage: &Arc<BufferPool>, namespace: Option<[u8; 32]>, key: &[u8],
+    at: Cut, admission: &mut Admission,
+) -> Result<BTreeSet<rtdb_value::id::Place>> {
+    head.check_not_undone(at.basis.position())?;
+    let table = receipts_table();
+    let missing = head.unresident(std::iter::once(&table));
+    let resident;
+    let head = if missing.is_empty() { head } else {
+        resident = head.make_resident(&missing).await?;
+        &resident
+    };
+    let memory = Arc::clone(admission.reservation_mut().budget());
+    let reader = Reader::new(head, storage, at, memory)?;
+    let columns = ["_id".to_owned()];
+    let mut anchors = BTreeSet::new();
+    let mut charge = Charge { admission, bytes: 0 };
+    reader.visit_selected(&table, EventSelection::Span(Iid::MIN, Iid::MAX), Some(&columns), &mut |event| {
+        if let StoredOperation::Put(cells) = &event.operation
+            && let Some(Value::Binary(id)) = cells.get("_id")
+            && let Some(anchor) = time_map::receipt_anchor(&EntityId::Binary(id.clone()), namespace, key)
+            && anchors.insert(anchor)
+        {
+            charge.hold(std::mem::size_of::<rtdb_value::id::Place>())?;
+        }
+        Ok(())
+    }).await?;
+    Ok(anchors)
+}
+
 /// Fetches `keys` at `at`, charging every retained event to `admission`.
 /// A read set the admission cannot grow to hold refuses `Overloaded{UnpublishedBytes}` before any effect.
 /// Head reads use class Live ∪ L0 ∪ Current; an older exact cut reads every live file under the system-time cap.

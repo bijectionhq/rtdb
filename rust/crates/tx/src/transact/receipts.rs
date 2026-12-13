@@ -82,8 +82,8 @@ impl StoredReceipt {
         Ok(super::outcome::with_extension(&self.receipt, encoded))
     }
 
-    /// The receipt a row's body holds. Its anchor is its row's `_id`'s, never its body's, so it decodes at `Home`.
-    pub(crate) fn decode(bytes: &[u8]) -> Result<Self> {
+    /// The receipt a row's body holds. The row identity supplies its anchor.
+    pub(crate) fn decode(bytes: &[u8], anchor: Place) -> Result<Self> {
         let (extension, bytes) = super::outcome::split_extension(bytes)?;
         let stored: crate::family::proto::StoredReceipt = crate::family::decode(bytes)?;
         if stored.publication_intent.is_some() && stored.fingerprint.is_none() {
@@ -96,7 +96,7 @@ impl StoredReceipt {
             fingerprint: ReceiptFingerprint(stored.fingerprint.map(|digest| crate::family::array(digest, "receipt fingerprint")).transpose()?),
             receipt_namespace: stored.receipt_namespace.map(|namespace| crate::family::array(namespace, "receipt namespace")).transpose()?,
             publication_intent: stored.publication_intent.map(|digest| crate::family::array(digest, "publication intent")).transpose()?,
-            anchor: Place::Home,
+            anchor,
         })
     }
 
@@ -120,7 +120,7 @@ pub(super) fn find_receipt(reads: &Reads<'_>, key: &[u8], namespace: Option<[u8;
 
 pub(super) fn find_receipt_at(reads: &Reads<'_>, anchor: Place, key: &[u8], namespace: Option<[u8; 32]>) -> Result<Option<StoredReceipt>> {
     validate_key(key)?;
-    reads.receipt_at(anchor, namespace, key)?.map(|bytes| StoredReceipt::decode(&bytes)).transpose()
+    reads.receipt_at(anchor, namespace, key)?.map(|row| StoredReceipt::decode(&row.encoded, row.anchor)).transpose()
 }
 
 /// A read-only query's answer, or the keys to prefetch before asking again.
@@ -316,9 +316,16 @@ impl TransactState {
     pub fn retry_receipt(
         &self, set: &ReadSet, request: &GuardedWrite, namespace: Option<[u8; 32]>,
     ) -> Result<Lookup<Option<Receipt>>> {
+        self.retry_receipt_at(set, request, namespace, request.anchor)
+    }
+
+    /// Compares the request at the anchor found in its retained receipt identity.
+    pub fn retry_receipt_at(
+        &self, set: &ReadSet, request: &GuardedWrite, namespace: Option<[u8; 32]>, anchor: Place,
+    ) -> Result<Lookup<Option<Receipt>>> {
         let namespace = request.receipt_namespace(namespace);
         lookup(set, self.head(), |reads| {
-            let Some(stored) = find_receipt_at(reads, request.anchor, &request.key, namespace)? else {
+            let Some(stored) = find_receipt_at(reads, anchor, &request.key, namespace)? else {
                 return Ok(None);
             };
             if request.adapter_submit().is_some() {

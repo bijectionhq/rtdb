@@ -79,7 +79,7 @@ impl Reach {
 
     /// The place its receipt is anchored at, whose owner coordinates it (SHARD-v2 §4): `Home` for a global record, which
     /// only home decides, and otherwise the least place it writes that is not `Home`, or `Home` where it writes none.
-    /// A pure function of the submission and the placement, so a retry anchors where the first attempt did.
+    /// This selects a fresh decision's anchor. A retained receipt already records its anchor in its row identity.
     ///
     /// R114 definitions, drops and named globals keep Home as coordinator with remote writes.
     /// Other globals still require their writes to lie at Home.

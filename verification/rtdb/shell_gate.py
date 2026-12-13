@@ -16752,6 +16752,20 @@ class ShellTests(unittest.TestCase):
             "shard-records", "replay refuses a shard record one stream never appends before its witness folds", guard,
             ("        self.witnessed = entry.witnessed.last().map(|folded| folded.witness.clone());\n" + guard,))
 
+    def test_adapter_retries_use_the_recorded_receipt_anchor(self):
+        for law, original, mutants in (
+            ("typed retries answer retained receipts before fresh placement (receipt anchor ruling)",
+             "if let Some(receipt) = retained_adapter_receipt(core, &transact).await? {",
+             ("if let Some(receipt) = None {",)),
+            ("pre-Place decisions keep their Home receipt and placed retries search stored identities (receipt anchor ruling)",
+             "receipt_at(core, &owner.head, request, Place::Home).await?",
+             ("receipt_at(core, &owner.head, request, anchor_typed(core, request.clone())?.anchor).await?",)),
+            ("retained decoding gets its anchor from the stored row (receipt anchor ruling)",
+             "StoredReceipt::decode(&row.encoded, row.anchor)",
+             ("StoredReceipt::decode(&row.encoded, Place::Home)",)),
+        ):
+            self.check_rejected_replacements("anchored-receipts", law, original, mutants)
+
     def test_anchored_receipts_are_read_where_they_are_written(self):
         shell = "anchored-receipts"
         for law, original, replacement in (

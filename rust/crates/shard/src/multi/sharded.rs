@@ -60,7 +60,7 @@ use crate::{
 #[path = "../owner/owner_jobs.rs"]
 pub(crate) mod owner_jobs;
 mod publication;
-mod submission;
+pub(super) mod submission;
 mod text_sampling;
 pub(crate) use publication::GuardKeys;
 pub(crate) mod restore;
@@ -1543,20 +1543,6 @@ pub trait ShardedCore: Send + Sync {
     async fn shard_granted(
         &self, epoch: u64, expiry: rtdb_value::timestamp::Timestamp, kind: rtdb_tx::request::RequestKind,
     ) -> Result<()>;
-    /// An adapter submission at N > 1: one over tables no `place_by` places is home's, a granted one is checked as
-    /// [`Self::shard_granted`], and any other must name home's writer epoch, or it is refused
-    /// [`ADAPTER_FENCED`](rtdb_value::error::ADAPTER_FENCED) as today's writer refuses an epoch it no longer holds. One over
-    /// placed tables is anchored at the place of its single owner ([`Self::anchor_typed`]) and so routed to that owner.
-    async fn shard_adapter(
-        &self, epoch: u64, transact: GuardedWrite, grant: Option<rtdb_typed::submit::SubmitGrant>,
-    ) -> Result<ShardRequest>;
-    /// A typed submission over placed tables (SHARD-v2), anchored at the place `Reach::anchor` names, so it routes to the
-    /// owner that coordinates it: its receipt lies at the anchor, a placement move that takes the anchor's place away
-    /// answers it `Moved`, and a submission that writes places other shards own is a cross-shard transaction its
-    /// coordinator runs (SHARD-v2 §4). The anchor is the least place it writes that is not `Home`, the same for a retry.
-    /// A submission over no placed table keeps its `Home` anchor. A definition, drop or named global with placed effects
-    /// is coordinated at Home (R114). Erases by unit take scoped admission from the first placement (SHARD-v2 §5.1).
-    fn anchor_typed(&self, transact: GuardedWrite) -> Result<GuardedWrite>;
     /// Writes the ledger entry the erase by unit `receipt` acknowledges, arms its family-resolution due from the entry
     /// and raises the issuer's masking mark (SHARD-v2 R5c), as the unsharded writer does before it answers an erase, so
     /// every family member's resolution is driven by the due and not only by its next batch or flush. Home folds the
@@ -2059,17 +2045,6 @@ impl ShardedCore for WriterCore {
     ) -> Result<()> {
         submission::shard_granted(self, epoch, expiry, kind).await
     }
-
-    async fn shard_adapter(
-        &self, epoch: u64, transact: GuardedWrite, grant: Option<rtdb_typed::submit::SubmitGrant>,
-    ) -> Result<ShardRequest> {
-        submission::shard_adapter(self, epoch, transact, grant).await
-    }
-
-    fn anchor_typed(&self, transact: GuardedWrite) -> Result<GuardedWrite> {
-        submission::anchor_typed(self, transact)
-    }
-
 
     async fn ledger_sharded_erase(&mut self, receipt: Receipt) -> Result<Receipt> {
         custody::ledger_sharded_erase(self, receipt).await

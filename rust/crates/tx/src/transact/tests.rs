@@ -25,7 +25,7 @@ fn stored(key: &[u8]) -> StoredReceipt {
 #[test]
 fn a_stored_receipt_survives_its_row_encoding() {
     let original = stored(&[4; 16]);
-    let decoded = StoredReceipt::decode(&original.encode().unwrap()).unwrap();
+    let decoded = StoredReceipt::decode(&original.encode().unwrap(), original.anchor).unwrap();
     assert_eq!(decoded.receipt, original.receipt);
     assert!(decoded.fingerprint == [9; 32]);
     assert_eq!(decoded.receipt_namespace, Some([1; 32]));

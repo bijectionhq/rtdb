@@ -934,8 +934,25 @@ pub(crate) async fn shard_write(database: &mut WriterCore, seal_jobs: &mpsc::Unb
             }
         }
         Origin::Typed { epoch, grant, seal, reply, .. } => {
-            let request = match database.shard_adapter(epoch, request, grant).await {
-                Ok(request) => request,
+            use super::sharded::submission::{AdapterOrder, shard_adapter};
+            let settles_hold = request.hold_units().is_some();
+            let request = match shard_adapter(database, epoch, request, grant).await {
+                Ok(AdapterOrder::Fresh(request)) => request,
+                Ok(AdapterOrder::Retained(receipt)) => {
+                    let result = async {
+                        let receipt = if settles_hold && receipt.erasure.is_some() {
+                            database.ledger_sharded_erase(receipt).await?
+                        } else {
+                            receipt
+                        };
+                        if seal == rtdb_typed::submit::SubmitSeal::Exact {
+                            database.shard_seal(receipt).await
+                        } else {
+                            Ok((receipt, None))
+                        }
+                    }.await;
+                    return drop(reply.send(result));
+                }
                 Err(error) => return drop(reply.send(Err(error))),
             };
             // A hold erase is coordinated as any erase (§2.10-H.2.1) and acknowledged once its entry is written and its mark passed

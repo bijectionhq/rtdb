@@ -929,7 +929,7 @@ mod tests {
         let TransactionRecord::Tx(replayed) = TransactionRecord::decode(&bytes).unwrap();
         assert_eq!(replayed.receipt.extension, tx.receipt.extension);
         let row = super::super::receipts::StoredReceipt::of(tx.receipt.clone(), &tx).unwrap().encode().unwrap();
-        let retained = super::super::receipts::StoredReceipt::decode(&row).unwrap();
+        let retained = super::super::receipts::StoredReceipt::decode(&row, tx.anchor()).unwrap();
         assert_eq!(retained.receipt.extension, tx.receipt.extension);
     }
 
