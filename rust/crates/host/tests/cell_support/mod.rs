@@ -112,7 +112,7 @@ use tokio_util::sync::CancellationToken;
 // - Segment bounds: `NodeOptions::segment_lifetime` (D_SEG) and `NodeOptions::max_segment_records` (the per-K_S
 //   encryption bound), Logkeeper's `LogConfig` fields.
 // - Segment drop: `Node::drop_segment(segment, coverage)`, the §0 drop under a covering checkpoint.
-// - Pools: `Cell::start_node_in(pool)`, `Node::move_to(db, name, to)`, `Node::handoff(db, to)`; a redirect is what
+// - Pools: `Cell::start_node_in(pool)`, `Cell::move_to(db, name, to)`, `Node::handoff(db, to)`; a redirect is what
 //   `Node::wake` answers on the old node.
 // - Identity: `Cell::certificate(pool, key)` issues a node certificate for another pool over a given key, and
 //   `Cell::raw_keeper(certified)` sends keeper requests as that certificate's {cell, pool, key}.
@@ -204,6 +204,7 @@ pub struct Cell {
 
 struct TestControl {
     process: HostHandle,
+    operator: peer::Dialer,
     _standing: watch::Sender<Standing>,
 }
 
@@ -306,6 +307,9 @@ impl Cell {
         let (standing, certification) = watch::channel(Standing::Serving { not_after: identity.not_after() });
         let effects = rtdb_effects::system::effects();
         let network = Arc::new(rtdb_net::TcpNetwork::new(effects.monotonic().clone()));
+        let operator = peer::Dialer::new(
+            network.clone(), identity.clone(), rtdb_cell::control::ACT_TIMEOUT, Arc::clone(effects.wall()),
+        )?;
         let spec = ProcessSpec { role: Role::Control(ControlSections {
             listen: "[::1]:0".parse().unwrap(),
             advertise_host: None,
@@ -324,11 +328,31 @@ impl Cell {
         });
         let (process, driver) = Box::pin(assemble(spec, providers)).await?;
         let mut lifecycle = process.lifecycle();
-        let control = TestControl { process, _standing: standing };
+        let control = TestControl { process, operator, _standing: standing };
         tokio::spawn(driver.run());
         // Serving starts after the Control lease is active in its roster.
         lifecycle.serving().await?;
         Ok(control)
+    }
+
+    /// Move the named database through the Control lifecycle desk and read
+    /// the landed route at the generation returned to the operator.
+    pub async fn move_to(&self, db: Db, name: &str, to: &Node) -> Result<rtdb_cell::records::RouteRecord> {
+        use rtdb_cell::admin::{Reply, Request};
+
+        let control = self.control.get().ok_or_else(|| Anomaly::from_code(MOVE, "The test cell has no Control process"))?;
+        let peer = control.process.lifecycle().serving().await?.peer
+            .ok_or_else(|| Anomaly::from_code(MOVE, "The test Control process has no peer address"))?;
+        let addr = peer::advertised(&peer, None)?;
+        let reply = control.operator.request_admin(&addr, Request::Move { name: name.to_owned(), to_pool: to.pool() }).await?;
+        let Reply::Routed { name: moved, pool, route_generation } = reply else {
+            return Err(Anomaly::from_code(MOVE, format!("Control did not land {name}: {reply:?}")));
+        };
+        let route = self.registers.control_records().read_route(&rtdb_cell::records::Cell::new(CELL), db).await?
+            .map(|record| record.value)
+            .filter(|record| moved == name && record.pool == pool && pool == to.pool() && record.generation == route_generation)
+            .ok_or_else(|| Anomaly::from_code(MOVE, format!("Control did not publish the returned route for {name}")))?;
+        Ok(route)
     }
 
     async fn wait_for_member(&self, pool: &Pool, node: &rtdb_store::register::NodeId) -> Result<()> {
@@ -865,25 +889,6 @@ impl Node {
         }
         let (verdict, _) = to.agent.residency().wake(DatabaseId::from(db.0), WakeKind::Takeover).await?;
         Ok(verdict)
-    }
-
-    /// Moves `db`, bound to `name` in this node's pool, to `to`'s pool: this node ends it here with `to`'s pool as its
-    /// successor (`move_out`), `to` adopts the `End` and binds `name` there (`adopt`), the route moves to `to`'s pool
-    /// (`move_route`), and this node marks the old name moved, as the control plane's move drives the two pools.
-    /// Answers the route that names `to`'s pool.
-    pub async fn move_to(&self, db: Db, name: &str, to: &Node) -> Result<rtdb_cell::records::RouteRecord> {
-        let db_name = DatabaseName::parse(name)?;
-        match self.acts().move_out(db, to.pool()).await? {
-            LifecycleOutcome::Moved { to_pool, .. } if to_pool == to.pool() => {}
-            other => return Err(Anomaly::from_code(MOVE, format!("move_out answered {other:?}"))),
-        }
-        match to.acts().adopt(db, Some(&db_name), self.pool()).await? {
-            LifecycleOutcome::Moved { .. } => {}
-            other => return Err(Anomaly::from_code(MOVE, format!("adopt answered {other:?}"))),
-        }
-        let route = self.acts().records().move_route(self.acts().cell(), name, &self.pool(), &to.pool(), db).await?;
-        self.acts().mark_moved(db, Some(&db_name), to.pool()).await?;
-        Ok(route)
     }
 
     /// Drops `segment` under `coverage` through this node's log (IDEAL §0.1): K_S first, then the keepers' bytes.

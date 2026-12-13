@@ -449,7 +449,7 @@ async fn rewind_fork_floor(move_pools: bool) {
     let destination = if move_pools {
         let destination = cell.start_node_in(OTHER_POOL).await.unwrap();
         let source = node.log().database(child.0);
-        node.move_to(child, "child", &destination).await.unwrap();
+        cell.move_to(child, "child", &destination).await.unwrap();
         logkeeper_proto::Bucket::delete(cell.head_objects(), &logkeeper::head_key(&source.db)).await.unwrap();
         Some(destination)
     } else { None };
@@ -614,7 +614,7 @@ async fn rewind_loss_floor(move_pools: bool) {
     let destination = if move_pools {
         let destination = cell.start_node_in(OTHER_POOL).await.unwrap();
         let predecessor = node.log().database(lost.0);
-        node.move_to(successor, "orders", &destination).await.unwrap();
+        cell.move_to(successor, "orders", &destination).await.unwrap();
         logkeeper_proto::Bucket::delete(cell.head_objects(), &logkeeper::head_key(&predecessor.db)).await.unwrap();
         Some(destination)
     } else { None };
@@ -978,20 +978,9 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool { haystack.windows(needle.le
 // M4 plan: scenarios not yet written. Each body is `todo!()` until the hooks in the end-to-end harness's M4 plan exist.
 // ---------------------------------------------------------------------------------------------------------------------
 
-// Pool move.
-// Setup: one cell with two pools, P1 (`POOL`) and P2; node A in P1, node B in P2.
-// Actions and assertions:
-// 1. A creates D in P1 (v=1), writes (1,"moved"): `Hot { S1, writer: A }`, v=2. Note `last_masking` and the chain.
-// 2. Move D to P2. A parks first: it fences S1, cuts a root R exact at E(S1) and CASes `Cold { root: R, basis:
-//    Checkpoint(c) }` at v=3, dropping S1 under c. Then it CASes D's P1 head to
-//    `End { end: E(S1), root: Some(R), basis: Checkpoint(c), cause: Moved { to: (P2, D') } }` at v=4.
-// 3. B adopts: D' is created in P2 create-only as `Cold { root: R, through: E(S1), chain, basis: Checkpoint(c),
-//    last_masking }` at version 4 + 1 = 5, so the versions run on across the move (no reset to 1).
-// 4. A session on B wakes D' (`Hot { segment: S2, writer: B }`, v=6, `keys/e2e/db/<D>/seg/<S2>` exists, S2 a P2 segment) and
-//    reads `{1:"moved"}`; a new write reads back.
-// 5. S1 is dropped under c by the park: `keys/e2e/db/<D>/seg/<S1>` absent.
-// Must NOT happen: D written in P1 after the End; D' adopted at any version but End's + 1; a second adoption of D's End
-//    (the create-only CAS refuses it); A serving D after step 2.
+// A pool move parks the database, transfers the single head, and publishes
+// the route. The destination wakes it in the next head version. Both pools
+// observe the same head throughout, and the old placement redirects.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_pool_move_rehomes_one_head_with_continuous_versions() {
     let cell = Cell::new();
@@ -1002,15 +991,15 @@ async fn a_pool_move_rehomes_one_head_with_continuous_versions() {
     let (Head::Hot { segment: s1, writer, .. }, version) = first.head_version(db).await.unwrap() else { panic!("the write woke it") };
     assert_eq!((writer, version), (first.writer_key(), HeadVersion(2)));
 
-    let route = first.move_to(db, "orders", &second).await.unwrap();
+    let route = cell.move_to(db, "orders", &second).await.unwrap();
     let (adopted, version) = second.head_version(db).await.unwrap();
     assert_eq!(first.head_version(db).await.unwrap(), (adopted.clone(), version));
     assert!(matches!(adopted, Head::Cold(_)));
-    assert_eq!(version, HeadVersion(4));
+    assert_eq!(version, HeadVersion(5));
 
     let session = second.session(db).await.unwrap();
     let (Head::Hot { segment: s2, writer, genesis }, version) = second.head_version(db).await.unwrap() else { panic!("the session woke it") };
-    assert_eq!((writer, version, genesis.db.pool.name.as_str()), (second.writer_key(), HeadVersion(5), OTHER_POOL));
+    assert_eq!((writer, version, genesis.db.pool.name.as_str()), (second.writer_key(), HeadVersion(6), OTHER_POOL));
     assert!(matches!(cell.segment_key(OTHER_POOL, db, s2).await.unwrap(), SegmentKey::Present(_)), "the woken segment has its K_S");
     assert_eq!(session.docs(None).await.unwrap(), docs(&[(1, "moved")]));
     second.put(db, &[(2, "after the move")]).await.unwrap();
@@ -1021,8 +1010,9 @@ async fn a_pool_move_rehomes_one_head_with_continuous_versions() {
             if pool.as_str() == OTHER_POOL && route_generation == route.generation),
         "the old pool answers Moved with the route's pool and generation",
     );
-    second.acts().adopt(db, Some(&DatabaseName::parse("orders").unwrap()), first.pool()).await.unwrap();
-    assert_eq!(second.head_version(db).await.unwrap().1, HeadVersion(5), "a second adoption changes nothing");
+    let written = second.head_version(db).await.unwrap();
+    assert_eq!(cell.move_to(db, "orders", &second).await.unwrap().generation, route.generation);
+    assert_eq!(second.head_version(db).await.unwrap(), written, "repeating the placement changes nothing");
     assert_eq!(cell.segment_key(POOL, db, s1).await.unwrap(), SegmentKey::Retired, "the park dropped S1 under its checkpoint");
     first.kill().await;
     second.kill().await;
@@ -1044,10 +1034,12 @@ async fn a_pool_move_creates_the_destination_with_the_committed_floor() {
     let floor = RestorableFloor { position, time_micros: Some(time) };
     let raised = source.raise_restorable_floor(source.observe_head().await.unwrap(), floor, logkeeper_contract::Lsn(floor.position)).await.unwrap();
 
-    first.move_to(db, "orders", &second).await.unwrap();
-    let end = source.observe_head().await.unwrap();
+    cell.move_to(db, "orders", &second).await.unwrap();
+    let shared = source.observe_head().await.unwrap();
     let adopted = second.log().database(db.0).observe_head().await.unwrap();
-    assert_eq!(adopted.head.version.0, end.head.version.0 + 1);
+    assert_eq!(adopted.head, shared.head);
+    assert_eq!(adopted.head.pool.name.as_str(), OTHER_POOL);
+    assert!(adopted.head.version.0 > raised.version.0);
     assert_eq!(adopted.head.annex, raised.annex);
     let observed = second.head_evidence(db).await.unwrap();
     let ConfirmedKind::Parked { restorable_floor: FloorEvidence::Exact { floor: reported, frame }, .. } = observed.kind
@@ -1377,8 +1369,8 @@ async fn a_pool_move_away_and_back_ends_a_sessions_placement() {
     first.put(db, &[(1, "before")]).await.unwrap();
     let session = first.session(db).await.unwrap();
     assert_eq!(session.docs(None).await.unwrap(), docs(&[(1, "before")]));
-    first.move_to(db, "orders", &second).await.unwrap();
-    second.move_to(db, "orders", &first).await.unwrap();
+    cell.move_to(db, "orders", &second).await.unwrap();
+    cell.move_to(db, "orders", &first).await.unwrap();
     assert_eq!(written(&first, db).await, docs(&[(1, "before")]));
     placement_ended(&session, "the move back is a new placement").await;
     first.kill().await;
@@ -2395,7 +2387,7 @@ async fn seal_at_restore_marker(move_to_another_pool: bool) {
 
     let destination = if move_to_another_pool {
         let destination = cell.start_node_in(OTHER_POOL).await.unwrap();
-        node.move_to(parent, "parent", &destination).await.unwrap();
+        cell.move_to(parent, "parent", &destination).await.unwrap();
         Some(destination)
     } else {
         None
