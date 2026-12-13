@@ -384,15 +384,16 @@ A root predating admission of the epoch schema has no published corpus.
 A root that admits it must authenticate the checkpoint section.
 An axis advances when it drifts beyond `max(1, floor(epoch_axis / 64))` or a scoring denominator crosses zero.
 A term enters publication at `df >= 4096`, where the drift allowance reaches 64 postings, and leaves publication when it falls below 4096.
-BM25 combines the permitted label images and counts rare contributions exactly from the matching signed posting ranges.
+With full row access, BM25 combines the label images and counts rare contributions exactly from the matching signed posting ranges.
 When the combined df exceeds the independently published document count, inverse document frequency uses df as its corpus size.
 The bounded staleness is on the integer statistics inputs, as specified in `spec/index.allium`.
 The same witnessed guard and live matcher observe posting changes and advances of the scoring axes named by the read.
 The witness also binds a digest of those axes' effective values, so correcting an original sample invalidates evidence sealed for its earlier value at the same publication version.
 The private witness encoding is `rtdb.witness\x05`, and older seals require a fresh read.
 The witness has no epoch dependency for the exact rare-term contribution.
-A ranking can combine up to 64 place and label partitions before falling back to exact admitted statistics.
-Private overlays and valid-time tables use their exact admitted corpus.
+A ranking with full row access can combine up to 64 place and label partitions before falling back to exact statistics.
+Label-restricted ranking, private overlays and valid-time tables use their exact admitted signed corpus.
+Restricted ranking refuses with `Unsupported(row-visibility)` if the exact corpus cannot be opened within the read budget.
 Each label partition records its earliest physically held expiry at each retained cut.
 Signed updates share untouched label checkpoints, deadline counts and retained minima with the preceding head.
 Pruning a changed deadline timeline retains its baseline at or below the floor and every later minimum change.

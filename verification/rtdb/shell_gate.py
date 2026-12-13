@@ -365,6 +365,38 @@ OWNER_CODES = (
 
 
 class ShellTests(unittest.TestCase):
+    def test_scoped_text_corpus_mutants(self):
+        rule = json.loads((RULES / "scoped-text-corpus.json").read_text())
+        for law, original, mutant in (
+            ("SQL only selects epochs with full row access",
+             "let mut epoch_eligible = access == RowAccess::All\n        && matches!",
+             "let mut epoch_eligible = matches!"),
+            ("SQL pattern expansion and exact statistics use the admitted versions",
+             ".with_admitted_versions(self.admitted.as_ref())", ".with_admitted_versions(None)"),
+            ("typed ranking only selects epochs with full row access",
+             "let published = if access == RowAccess::All && query.staged.is_empty()",
+             "let published = if query.staged.is_empty()"),
+            ("typed ranking expands and folds through the admitted section view",
+             "sources = sources.into_iter().map(|source| RankedSectionsAtPlace {\n"
+             "            place: source.place,\n"
+             "            sections: source.sections.with_admitted_versions(Some(admitted)),",
+             "sources = sources.into_iter().map(|source| RankedSectionsAtPlace {\n"
+             "            place: source.place,\n"
+             "            sections: source.sections,"),
+            ("typed corpus funds document keys before retaining them",
+             "charge(entry.key.len().saturating_mul(3).saturating_add(128) as u64)?;", ""),
+            ("an unfunded or incomplete scoped corpus refuses with row visibility",
+             '.with_context("feature", "row-visibility".into())', ''),
+        ):
+            with self.subTest(law=law):
+                check = next(check for check in rule["checks"] if law in check["require"])
+                path, = check["paths"]
+                source = (ROOT / path).read_text()
+                self.assertEqual(source.count(original), 1)
+                regex = re.compile(check["require"][law], re.MULTILINE)
+                self.assertRegex(source, regex)
+                self.assertNotRegex(source.replace(original, mutant, 1), regex)
+
     def test_oidc_validity_mutants(self):
         for law, original, mutants in (
             ("OIDC validates a nonempty audience before discovery",
@@ -10527,7 +10559,8 @@ class ShellTests(unittest.TestCase):
             ('a side-index scan resolves its declaration from the pinned owner at the cut (SHARD-v2 ix-cut)',
              'partition.declaration(&scan.table.name.table, &claim.declaration_name)', ('partition.read().definition(&scan.table.name.table).and_then(|definition| definition.side_indexes.get(&claim.declaration_name)).cloned()',)),
             ("a placed text column's statistics are summed over every owner's places under one partition budget (SHARD-v2 ix-cut)",
-             'let mut budget = epochs::PartitionBudget::new(access, place_count)', ('let mut budget = epochs::PartitionBudget::new(access, 0)',)),
+             'let mut budget = epochs::PartitionBudget::new(RowAccess::All, place_count)',
+             ('let mut budget = epochs::PartitionBudget::new(RowAccess::All, 0)',)),
             ("a placed text column's statistics are read from each pinned owner at the cut's version and time (SHARD-v2 ix-cut)",
              'cut.basis.version(), cut.system_time, valid_at, budget.remaining(),', ('read.cut().basis.version(), read.cut().system_time, valid_at, budget.remaining(),', 'cut.basis.version(), cut.system_time, valid_at, usize::MAX,')),
             ("a placed text column's statistics require every owner's pin (SHARD-v2 ix-cut)",

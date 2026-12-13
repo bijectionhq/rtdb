@@ -2,7 +2,10 @@
 
 use std::collections::BTreeMap;
 
-use rtdb_value::{error::{Anomaly, Result}, index_key::split_ordered_place};
+use rtdb_value::{
+    error::{Anomaly, BusyKind, Kind, Result, UnsupportedKind}, index_key::split_ordered_place,
+    labels::RowAccess,
+};
 
 use crate::{
     derive::sliced_entry_key,
@@ -65,6 +68,18 @@ pub fn corrupt_posting() -> Anomaly {
     Anomaly::from_code(crate::errors::CORRUPT_SECTION, "A text section has an invalid posting")
 }
 
+/// A restricted scorer requires complete, funded evidence for its exact corpus.
+pub fn text_corpus_admission_error(access: RowAccess<'_>, error: Anomaly) -> Anomaly {
+    if access != RowAccess::All && (error.code == crate::errors::SECTION_MISSING
+        || error.is(&Kind::Busy(BusyKind::ResourceExhausted)))
+    {
+        let kind = Kind::Unsupported(UnsupportedKind::Unsupported);
+        return Anomaly::from_code(kind.code(), "Exact ranked text statistics cannot be admitted for this row visibility")
+            .with_context("feature", "row-visibility".into());
+    }
+    error
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -104,5 +119,20 @@ mod tests {
             documents: 1, length: 7, frequencies: BTreeMap::from([(b"fox".to_vec(), 1)]),
         });
         assert!(signed_corpus_delta(6, 7, &writes).is_err());
+    }
+
+    #[test]
+    fn unfunded_or_incomplete_scoped_corpus_refuses_row_visibility() {
+        let labels = [b"one".to_vec()].into();
+        let scoped = RowAccess::Labels(&labels);
+        for error in [
+            Anomaly::from_code(Kind::Busy(BusyKind::ResourceExhausted).code(), "a section exceeds the budget"),
+            Anomaly::from_code(crate::errors::SECTION_MISSING, "a section has no coverage"),
+        ] {
+            let refused = text_corpus_admission_error(scoped, error.clone());
+            assert!(refused.is(&Kind::Unsupported(UnsupportedKind::Unsupported)));
+            assert_eq!(refused.context.get("feature").and_then(|feature| feature.as_str()), Some("row-visibility"));
+            assert_eq!(text_corpus_admission_error(RowAccess::All, error.clone()).code, error.code);
+        }
     }
 }

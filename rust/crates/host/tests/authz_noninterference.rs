@@ -12,7 +12,7 @@ mod wire;
 
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
-use arrow_array::{ArrayRef, BinaryArray, Int64Array, RecordBatch, StringArray};
+use arrow_array::{ArrayRef, BinaryArray, Float64Array, Int64Array, RecordBatch, StringArray};
 use arrow_flight::sql::{CommandGetCatalogs, CommandGetTables, CommandStatementQuery};
 use flight_support::{Grpc, Native, Running, database_id, pool_sessions};
 use observations::{Flight, Refusal, authenticated, data_read, native_query, pg_query};
@@ -27,7 +27,7 @@ use rtdb_database::{
 use rtdb_native_api::grpc::NativeClient;
 use rtdb_plan::SystemCatalog;
 use rtdb_session::serving::Attachment;
-use rtdb_typed::model::{ColumnDef, ColumnType, Row, TableDef, TableName, ValidTime};
+use rtdb_typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, Row, TableDef, TableName, ValidTime};
 use rtdb_value::labels::LabelScope;
 use rtdb_wire::v1 as native;
 use tokio::{
@@ -52,6 +52,7 @@ type PgClient = wire::Client<rtdb_net::NetStream>;
 const GOVERNED: &str = "governed_rows";
 const TYPED_PUBLIC: &str = "typed_public";
 const TYPED_GOVERNED: &str = "typed_governed";
+const TYPED_TEXT_INDEX: &str = "by_body";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Difference {
@@ -231,26 +232,11 @@ impl World {
     }
 
     async fn seed_data(&self, database: &str, user: &str, name: &str, governed: bool, extra: bool) {
-        let definition = TableDef {
-            table: TableName::new("public", name).unwrap(),
-            columns: vec![ColumnDef { name: "body".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
-            indexes: vec![],
-            valid_time: false,
-            expires: false,
-            place_by: None,
-        };
+        let definition = typed_definition(name, governed);
         let visibility = governed.then_some("_place");
-        let row = |id: u8, place: &[u8], body: &str| Row {
-            id: vec![id],
-            place: place.to_vec(),
-            units: Default::default(),
-            valid: ValidTime::ALWAYS,
-            expires: None,
-            columns: [("body".into(), rtdb_typed::model::Value::Utf8(body.into()))].into(),
-        };
-        let mut rows = vec![row(1, b"one", "one report")];
+        let mut rows = vec![typed_text_row(1, b"one", "one report")];
         if extra {
-            rows.push(row(2, b"two", "second private report"));
+            rows.push(typed_text_row(2, b"two", "second private report"));
         }
         let ops = std::iter::once(data::mutation::Op::Define(typed::definition_to_wire(&definition, visibility)))
             .chain((0..rows.len()).map(|index| {
@@ -272,6 +258,40 @@ impl World {
             }],
             ..Default::default()
         };
+        self.commit_data(user, body).await;
+    }
+
+    async fn append_ranked_row(&self, id: u8, label: &'static [u8], place: &[u8], body: &str) {
+        let reply = NativeClient::new(self.grpc.clone()).transact(authenticated(OWNER, native::TransactRequest {
+            database: MAIN.into(),
+            key: vec![id + 16; 16],
+            ops: vec![native::Op { op: Some(native::op::Op::Put(native::Put {
+                table: format!("public.{GOVERNED}"),
+                rows: vec![protected_row(i64::from(id), label, body, 1, None)],
+                ..Default::default()
+            })) }],
+            ..Default::default()
+        })).await.unwrap().into_inner();
+        assert!(matches!(reply.outcome, Some(native::receipt::Outcome::Then(_))), "{reply:?}");
+
+        let definition = typed_definition(TYPED_GOVERNED, true);
+        self.commit_data(OWNER, data::SubmitRequest {
+            database: MAIN.into(),
+            database_id: database_id(MAIN).to_vec().into(),
+            retry_key: vec![id + 32; 16].into(),
+            mutations: vec![data::Mutation {
+                op: Some(data::mutation::Op::Put(data::Put { table: Some(table(TYPED_GOVERNED)), ..Default::default() })),
+                bound_debits: Vec::new(),
+            }],
+            rows: vec![data::TableRows {
+                table: Some(table(TYPED_GOVERNED)),
+                arrow_ipc: typed::rows::encode(&definition, &[typed_text_row(id, place, body)], None).unwrap(),
+            }],
+            ..Default::default()
+        }).await;
+    }
+
+    async fn commit_data(&self, user: &str, body: data::SubmitRequest) {
         let mut client = DataClient::new(self.grpc.clone());
         let request = authenticated(user, futures::stream::iter([body]));
         let mut replies = client.submit(request).await.unwrap().into_inner();
@@ -284,6 +304,39 @@ impl World {
             }
         }
         assert!(replies.message().await.unwrap().is_none());
+    }
+
+    async fn sealed_ranked_page(&self, queries: Vec<data::Query>) -> data::ReadPage {
+        use fixtures::sealed::{CellLogs, register_database, seal_with_hold};
+        use rtdb_adapter_server::{cell::heads::route::NodeHeads, protocol::verbs};
+        use rtdb_cell::{head_access::{HeadAccess, SealedChangesReader}, registers::Registers};
+        use rtdb_store::register::{Cell, Db, Pool};
+        use rtdb_value::timestamp::Timestamp;
+
+        let database = Db(self.running.uuid(MAIN));
+        self.running.seat(MAIN).maintenance().park_cold().await.unwrap();
+        self.running.detach(MAIN).await;
+        let cell = &self.running.cell;
+        cell.logs().set_time(500_000_000);
+        let logs = Arc::new(CellLogs(cell.logs().clone()));
+        let registers = Registers::in_memory();
+        register_database(&registers, MAIN, database).await;
+        let at = seal_with_hold(&logs, &registers, MAIN, database, Db(uuid::Uuid::from_u128(123)), None,
+            Some(Timestamp(1_000_000_000))).await;
+        let heads = NodeHeads::new(HeadAccess::new(registers, logs, None, Cell::new("cell")),
+            rtdb_host::database_runtime::install().frame_facts());
+        heads.attach_sealed_changes_reader(SealedChangesReader::new(Pool::new("pool"), cell.storage().clone()));
+        let auth = Authenticator::open(auth_config(), self.running.node.memory().clone(), self.running.node.monotonic(), None)
+            .await.unwrap();
+        let bound = heads.bind(auth.authenticate_trusted(READER).unwrap(), None);
+        let reply = verbs::sealed_read(&bound, data::SealedReadRequest {
+            database_id: bytes::Bytes::copy_from_slice(database.0.as_bytes()),
+            at,
+            queries,
+            ..Default::default()
+        }, &Default::default()).await.unwrap();
+        let Some(data::sealed_read_reply::Outcome::Page(page)) = reply.outcome else { panic!("expected a sealed page: {reply:?}") };
+        page
     }
 
     async fn pg_client(&self, user: &str, database: &str) -> PgClient {
@@ -378,6 +431,31 @@ fn scalar(value: ArrayRef) -> native::Cell {
 
 fn table(name: &str) -> data::Table {
     data::Table { schema: "public".into(), name: name.into() }
+}
+
+fn typed_definition(name: &str, governed: bool) -> TableDef {
+    TableDef {
+        table: TableName::new("public", name).unwrap(),
+        columns: vec![ColumnDef { name: "body".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
+        indexes: governed.then(|| IndexDef {
+            name: TYPED_TEXT_INDEX.into(),
+            kind: IndexKind::Text { column: "body".into(), analyzer: Default::default(), filter_fields: Vec::new() },
+        }).into_iter().collect(),
+        valid_time: false,
+        expires: false,
+        place_by: None,
+    }
+}
+
+fn typed_text_row(id: u8, place: &[u8], body: &str) -> Row {
+    Row {
+        id: vec![id],
+        place: place.to_vec(),
+        units: Default::default(),
+        valid: ValidTime::ALWAYS,
+        expires: None,
+        columns: [("body".into(), rtdb_typed::model::Value::Utf8(body.into()))].into(),
+    }
 }
 
 fn typed_query(name: &str, shape: data::query::Shape) -> data::Query {
@@ -631,6 +709,101 @@ async fn check_two_worlds(difference: Difference) {
     compare_sql(&left, &right).await;
     compare_typed(&left, &right).await;
     compare_catalogs(&left, &right).await;
+    left.stop().await;
+    right.stop().await;
+}
+
+fn score_bytes(rows: &observations::ArrowRows, column: &str) -> Vec<[u8; 8]> {
+    let index = rows.schema.index_of(column).unwrap();
+    rows.batches.iter().flat_map(|batch| {
+        batch.column(index).as_any().downcast_ref::<Float64Array>().unwrap().iter()
+            .map(|score| score.expect("a ranked hit has a score").to_be_bytes())
+    }).collect()
+}
+
+fn assert_typed_score_bytes(page: &data::ReadPage, expected: [u8; 8]) -> Vec<[u8; 8]> {
+    let [literal, pattern, fused] = page.answers.as_slice() else { panic!("expected three ranked answers: {page:?}") };
+    for answer in [literal, pattern] {
+        let Some(data::answer::Answer::Ranked(rows)) = &answer.answer else { panic!("expected a text answer: {answer:?}") };
+        let rows = observations::ArrowRows::from_ipc(&rows.arrow_ipc);
+        assert_eq!(score_bytes(&rows, "_score"), [expected], "Data text score");
+    }
+    let Some(data::answer::Answer::Fused(answer)) = &fused.answer else { panic!("expected fusion: {fused:?}") };
+    assert_eq!(answer.hits.len(), 2);
+    answer.hits.iter().map(|hit| hit.score.to_be_bytes()).collect()
+}
+
+#[tokio::test]
+async fn hidden_only_inserts_leave_scoped_ranked_score_bytes_identical() {
+    let left = World::start(Difference::HiddenLabels, false).await;
+    let right = World::start(Difference::HiddenLabels, false).await;
+    for world in [&left, &right] {
+        world.append_ranked_row(3, b"private-a", b"one", "extra").await;
+    }
+    right.append_ranked_row(4, b"private-b", b"two", "report report report classified filler").await;
+    for world in [&left, &right] {
+        world.running.flush(MAIN).await;
+    }
+
+    use rtdb_text::score::weights::{contribution, idf};
+    let expected = contribution(idf(2, 1), Some(1.5), 1, 2).to_be_bytes();
+    let mut sql_pair = SqlPair::new(&left, &right).await;
+    for probe in ["report", "rep*"] {
+        let query = format!("SELECT SEARCH_SCORE(body, '{probe}') AS score FROM governed_rows \
+            WHERE MATCH(body, '{probe}') ORDER BY score DESC LIMIT 1");
+        let [before, after] = &mut sql_pair.pg;
+        for pg in [before, after] {
+            pg.parse("", &query, &[]).await;
+            pg.bind_formats("", "", &[1]).await;
+            pg.execute("", 0).await;
+            pg.send(b'S', &[]).await;
+            let frames = pg.through(b'Z').await;
+            assert!(!wire::tags(&frames).contains(&b'E'), "{query}: {frames:?}");
+            assert_eq!(wire::rows(&frames), vec![vec![Some(expected.to_vec())]], "pgwire {query}");
+        }
+        let [before, after] = &mut sql_pair.flight;
+        for flight in [before, after] {
+            let result = flight.observe(sql(&query)).await.unwrap();
+            assert_eq!(score_bytes(&result.rows, "score"), [expected], "Flight SQL {query}");
+        }
+        for channel in &sql_pair.grpc {
+            let result = native_query(channel.clone(), READER, MAIN, &query).await.unwrap();
+            assert_eq!(score_bytes(&result.rows, "score"), [expected], "native SQL {query}");
+        }
+    }
+    drop(sql_pair);
+
+    let text = |query: &str| data::query::Text { index: TYPED_TEXT_INDEX.into(), query: query.into(), limit: 16, ..Default::default() };
+    let fuse = data::Query {
+        shape: Some(data::query::Shape::Fuse(data::query::Fuse {
+            components: ["report", "extra"].map(|probe| data::query::fuse::Component {
+                table: Some(table(TYPED_GOVERNED)),
+                places: vec![bytes::Bytes::from_static(b"one"), bytes::Bytes::from_static(b"two")],
+                rank: Some(data::query::fuse::component::Rank::Text(text(probe))),
+                weight: 1.0,
+                ..Default::default()
+            }).into(),
+            limit: 16,
+            ..Default::default()
+        })),
+        ..Default::default()
+    };
+    let queries = vec![
+        typed_query(TYPED_GOVERNED, data::query::Shape::Text(text("report"))),
+        typed_query(TYPED_GOVERNED, data::query::Shape::Text(text("rep*"))),
+        fuse,
+    ];
+    let mut fused_scores = Vec::new();
+    for world in [&left, &right] {
+        let replies = data_read(world.grpc.clone(), READER, MAIN, database_id(MAIN), queries.clone()).await.unwrap();
+        let [reply] = replies.as_slice() else { panic!("expected one Data.Read page: {replies:?}") };
+        let Some(data::read_reply::Outcome::Page(page)) = &reply.outcome else { panic!("expected a Data.Read page: {reply:?}") };
+        let live = assert_typed_score_bytes(page, expected);
+        let sealed = world.sealed_ranked_page(queries.clone()).await;
+        assert_eq!(live, assert_typed_score_bytes(&sealed, expected), "Data.SealedRead fusion scores");
+        fused_scores.push(live);
+    }
+    assert_eq!(fused_scores[0], fused_scores[1], "Data.Read fusion scores");
     left.stop().await;
     right.stop().await;
 }

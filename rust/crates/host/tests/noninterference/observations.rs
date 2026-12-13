@@ -87,7 +87,7 @@ pub struct ArrowRows {
 }
 
 impl ArrowRows {
-    fn from_ipc(bytes: &[u8]) -> Self {
+    pub(super) fn from_ipc(bytes: &[u8]) -> Self {
         let reader = StreamReader::try_new(bytes, None).expect("an Arrow result has an IPC schema");
         let schema = reader.schema();
         let batches = reader.collect::<Result<_, _>>().unwrap();

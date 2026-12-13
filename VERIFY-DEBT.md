@@ -6313,6 +6313,14 @@ Rust regressions and the new static mutation control are written and remain unru
 | The historical drop rewrite preserves the recorded pool and name. | GONE BY DESIGN for the retired rewrite. Historical read admission still uses the original binding and checks the pool and matching keeper End before serving held content. |
 | Only Sealed or Dropped records replay, and disposal requires a matching keeper End and the historical Dropped receipt. | KEPT in `terminal-disposal` and the retained-read and disposal regressions. |
 
+## Live BM25 scoped corpus
+
+- Written and unrun: `cargo test --locked -p rtdb-host --features hosted --test authz_noninterference hidden_only_inserts_leave_scoped_ranked_score_bytes_identical`.
+  The two worlds exercise binary pgwire, Flight SQL, native SQL, live typed reads and terminal `SealedRead`, with literal terms, wildcard scoring and typed fusion.
+- Written and unrun: `cargo test --locked -p rtdb-typed --lib scoped_bm25_uses_only_admitted_documents_lengths_and_postings` and `cargo test --locked -p rtdb-index --lib unfunded_or_incomplete_scoped_corpus_refuses_row_visibility`.
+- Unrun after sharing the terminal read fixture: `cargo test --locked -p rtdb-host --features hosted --test sealed_changes`.
+- Existing unrestricted SQL and typed ranking qualification remains owed: `cargo test --locked -p rtdb-host --features hosted --test search` and `cargo test --locked -p rtdb-host --features hosted --test session_serving text`.
+
 ## Live D18 lifecycle settlement
 
 - R3. Run `cargo test --locked -p rtdb-cell --lib a_lost_terminal_end_does_not_block_a_seal_at_a_later_head`, `cargo test --locked -p rtdb-cell --lib competing_evidence_at_the_same_predecessor_is_busy`, `cargo test --locked -p rtdb-cell --lib a_moved_projection_is_indeterminate_for_terminal_seal`, and `cargo test --locked -p rtdb-cell --lib terminal_seal_writes_its_evidence_before_the_end_it_references_and_is_refused_while_quarantined` during final qualification.

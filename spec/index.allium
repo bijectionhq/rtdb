@@ -194,7 +194,7 @@ rule ReadTotal {
 -- An axis publishes when its value leaves its own drift interval or a scoring denominator crosses zero.
 -- A frequency starts publishing when the term reaches the threshold and its published interval ends when it becomes rare.
 -- A commit counts each admitted text posting once for document frequency regardless of its within-document term frequency.
--- BM25 sums the published and exact axes of the admitted visibility partitions and scores admitted postings at the read cut.
+-- BM25 with full row access can sum the published and exact axes of the visibility partitions and scores postings at the read cut.
 -- Inverse document frequency uses the larger of published document count and combined term frequency as its corpus size so independently published inputs retain nonnegative term weights.
 -- The summed axis error is bounded by the sum of the admitted publication radii for that axis.
 -- The exact rare contributions have zero drift.
@@ -290,7 +290,7 @@ rule RebuildSectionsAtPruning {
 }
 
 rule RankTextAtCut {
-    -- I4 and R50: each selected place and visibility label contributes its admitted document count, total length and frequent-term epochs.
+    -- I4 and R50: with full row access, each selected place and visibility label contributes its document count, total length and frequent-term epochs.
     -- Each rare query term contributes its exact frequency from the admitted posting ranges.
     -- Reads with no applicable published epoch establish their exact corpus at the cut.
     -- The projection's analyzer, including its stop-word policy, derives documents and postings and analyzes the probe under the shared text grammar.
@@ -302,6 +302,9 @@ rule RankTextAtCut {
     -- Vector and spatial entries carry their valid slices the same way.
     -- Statistics and postings apply the same valid selector, expiry and erasure mask.
     -- Governed versions outside the reader's scope contribute neither statistics nor postings.
+    -- Restricted ranking always derives document count, total length and term frequencies from the exact admitted signed entries, independent of published epoch availability.
+    -- Unavailable exact coverage or insufficient corpus admission budget for restricted ranking refuses with Unsupported(row-visibility).
+    -- Across worlds differing only by unreadable rows, each admitted hit has byte-identical score inputs and score at the corresponding read cut.
     -- Staged edits remove the contributions of replaced or retracted keys, and admitted staged additions contribute to the corpus before scoring.
     -- The row filter selects hits after statistics are established, and callers cannot supply statistics.
     -- The projection's declared scalar filter fields enter its identity and every posting payload.

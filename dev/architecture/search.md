@@ -14,8 +14,10 @@ The probe is a literal or bound text parameter.
 SQL expression evaluation and ordered claims both use that statement's BM25 scorer.
 Document sections also nominate rows whose score is zero or null so that the ordinary SQL sort retains them.
 SQL and typed ranking establish corpus statistics before residual predicates and use only versions admitted by the read scope.
-A current committed SQL read uses the sum of its admitted label epochs under one 64-partition budget across the selected owners, as typed reads do.
-Historical and valid-time selections, inspected reads, overlays and unavailable epochs use exact signed corpus statistics from the same retained capture.
+A current committed SQL read with full row access can use the sum of its label epochs under one 64-partition budget across the selected owners, as typed reads do.
+Label-restricted scoring uses exact signed corpus statistics from the same retained capture, so hidden writes cannot switch the source of the scorer's inputs.
+Historical and valid-time selections, inspected reads, overlays and unavailable epochs also use the exact corpus.
+Restricted scoring refuses with `Unsupported(row-visibility)` when exact coverage or its corpus admission budget is unavailable.
 Apply and replay publish text epochs from signed changes under the locality and label of each source version, for staged and active SQL projections.
 SQL publishes a partition's future valid-time boundaries in its authenticated deadline timeline.
 New SQL checkpoints preserve the numeric contribution of each exact source version under its own label and locality.

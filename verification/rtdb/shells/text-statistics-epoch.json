@@ -47,7 +47,7 @@
         "rust/crates/typed/src/read.rs"
       ],
       "require": {
-        "epoch scoring consumes the published place statistics under whole-corpus admission": "(?s)let published = if query\\.staged\\.is_empty\\(\\).*?epochs::admit\\(access, sources\\.iter\\(\\)\\.map\\(\\|source\\| source\\.place\\), \\|place, access, remaining\\| \\{\\s*captured\\.text_statistics\\(&key, place, &terms, access, remaining\\).*?epochs\\.insert\\(\\(key\\.clone\\(\\), place\\.to_vec\\(\\)\\), published\\.epochs\\.clone\\(\\)\\);\\s*local\\.push\\(text\\.complete_statistics\\(source, published, &labels\\)\\?\\);.*?text\\.combine_statistics\\(local,.*?\\(Some\\(epochs\\), corpus\\)",
+        "epoch scoring consumes the published place statistics under whole-corpus admission": "(?s)let published = if access == RowAccess::All && query\\.staged\\.is_empty\\(\\).*?epochs::admit\\(access, sources\\.iter\\(\\)\\.map\\(\\|source\\| source\\.place\\), \\|place, access, remaining\\| \\{\\s*captured\\.text_statistics\\(&key, place, &terms, access, remaining\\).*?epochs\\.insert\\(\\(key\\.clone\\(\\), place\\.to_vec\\(\\)\\), published\\.epochs\\.clone\\(\\)\\);\\s*local\\.push\\(text\\.complete_statistics\\(source, published, &labels\\)\\?\\);.*?text\\.combine_statistics\\(local,.*?\\(Some\\(epochs\\), corpus\\)",
         "a non-temporal text read selects physical slices at the pinned cut": "(?s)let valid = if defined\\.def\\.valid_time \\{ query\\.predicate\\.valid \\} else \\{ ValidSelect::At\\(cut\\.system_time\\.0\\) \\};\\s*let mut text = TextRead::new\\(\\*analyzer, terms, &valid, cut\\.system_time\\.0\\)\\?"
       }
     },

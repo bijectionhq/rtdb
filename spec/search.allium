@@ -48,6 +48,10 @@ entity SearchIndex {
 -- An ordered SQL write records the authenticated numeric transition of each maintained source-backed projection and its first complete source image.
 -- Replay folds the recorded statistics independently of a later erase mask on source payloads.
 -- SQL scores rare term frequencies exactly from admitted posting ranges at the pinned cut.
+-- When row admission restricts a table, SQL derives document count, total length and term frequencies from the exact admitted signed corpus at that cut.
+-- Hidden versions affect neither score inputs nor whether the scorer uses published statistics.
+-- A table hidden entirely from a query has an empty scoring corpus.
+-- Unavailable exact coverage or insufficient corpus admission budget for a restricted scorer refuses with Unsupported(row-visibility).
 -- The next valid-time boundary of each label partition is authenticated with its epoch.
 -- A current read at or after an admitted boundary takes exact statistics until a table write rebuilds the affected partition.
 -- A source-backed SQL erase corrects only the retained epochs that sample its erased source contributions.
@@ -94,8 +98,8 @@ rule SearchCandidatesNarrowExactResolution {
 
 invariant PartitionLimitUsesExactStatistics {
     -- SQL binds a stored column with an active signed search declaration and a literal or bound text probe.
-    -- A current committed read admits the same per-label statistics epochs as the typed section reader.
-    -- The read sums its admitted visibility partitions across all selected owners under one budget of 64.
+    -- A current committed read with full row access admits the same statistics epochs as the typed section reader.
+    -- The read sums its visibility partitions across all selected owners under one budget of 64.
     -- Historical windows, private writes, inspected reads and unavailable epochs use exact admitted signed statistics at the pinned cut.
     for inp in ScoreInputs:
         not inp.text_statistics_partition_limit or inp.exact_statistics

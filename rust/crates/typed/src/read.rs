@@ -1946,19 +1946,25 @@ async fn text_page<S: RankedPageSource>(
     let table = defined.def.table.table_ref();
     let key = section_key(&defined.def, name, captured.generation(&table)).ok_or_else(|| invalid_predicate("No text projection"))?;
     let ranges = text.ranges(places);
+    let corpus_error = |error| rtdb_index::text::text_corpus_admission_error(access, error);
     let held = match ranges.section_range() {
-        Some(range) => Some(captured.sections(&key, &range, places, &[], budget).await?),
+        Some(range) => Some(captured.sections(&key, &range, places, &[], budget).await.map_err(corpus_error)?),
         None => None,
     };
     let mut sources = held.as_ref().map_or_else(Vec::new, |sections| sections.sources(places));
     let admitted = if matches!(access, RowAccess::Labels(_)) {
-        let documents = sources.iter().try_fold(BTreeSet::new(), |mut keys, source| {
-            let local = BTreeSet::from([source.place.to_vec()]);
-            keys.extend(text.document_rows(&text.ranges(&local), &source.sections)?);
-            Ok::<_, Anomaly>(keys)
-        })?;
-        let rows = captured.rows(defined, documents.iter().map(|key| index::row_point(key)).collect(), budget).await?;
-        Some(rows.into_iter().flatten().map(|(version, _)| version).collect())
+        let mut documents = BTreeSet::new();
+        for source in &sources {
+            text.collect_document_rows(source, &mut documents, |bytes| budget.charge(bytes)).map_err(corpus_error)?;
+        }
+        let rows = captured.rows(defined, documents.iter().map(|key| index::row_point(key)).collect(), budget)
+            .await.map_err(corpus_error)?;
+        let mut versions = BTreeSet::new();
+        for (version, _) in rows.into_iter().flatten() {
+            budget.charge(96).map_err(corpus_error)?;
+            versions.insert(version);
+        }
+        Some(versions)
     } else {
         None
     };
@@ -1968,9 +1974,10 @@ async fn text_page<S: RankedPageSource>(
             sections: source.sections.with_admitted_versions(Some(admitted)),
         }).collect();
     }
-    text.expand(sources.iter(), additions.iter().copied(), column, |bytes| budget.charge(bytes))?;
+    text.expand(sources.iter(), additions.iter().copied(), column, |bytes| budget.charge(bytes)).map_err(corpus_error)?;
     let terms: Vec<_> = text.scoring_terms().collect();
-    let published = if query.staged.is_empty() && !terms.is_empty()
+    // A hidden write can make an epoch available at a previously empty place.
+    let published = if access == RowAccess::All && query.staged.is_empty() && !terms.is_empty()
         && !defined.def.valid_time
         && valid.section_window().from < valid.section_window().to
     {

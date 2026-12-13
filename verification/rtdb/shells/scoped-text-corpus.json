@@ -1,0 +1,30 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/query/src/text_scores.rs"],
+      "require": {
+        "SQL only selects epochs with full row access": "(?s)let mut epoch_eligible = access == RowAccess::All\\s*&& matches!\\(scan\\.system_time, TemporalFilter::Default\\).*?if epoch_eligible && !query\\.has_patterns\\(\\) \\{\\s*select_epochs\\(&sources, &key, &terms\\).*?if query\\.has_patterns\\(\\) && epoch_eligible && .*?\\{\\s*published = select_epochs\\(&sources, &key, &terms\\)",
+        "SQL pattern expansion and exact statistics use the admitted versions": "(?s)label_index_versions\\(.*?source\\.admitted = Some\\(labels\\.into_keys\\(\\)\\.collect\\(\\)\\);.*?if query\\.has_patterns\\(\\) \\{\\s*let section = source\\.read\\(\\);.*?let exact = exact_statistics\\(execution, source, &section, &terms\\)\\?;.*?fn read\\(&self\\) -> IndexRead<'_> \\{[^\\n]*\\n[^\\n]*\\.with_admitted_versions\\(self\\.admitted\\.as_ref\\(\\)\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/typed/src/read.rs"],
+      "require": {
+        "typed ranking only selects epochs with full row access": "let published = if access == RowAccess::All && query\\.staged\\.is_empty\\(\\)",
+        "typed ranking expands and folds through the admitted section view": "(?s)async fn text_page.*?if let Some\\(admitted\\) = &admitted \\{\\s*sources = sources\\.into_iter\\(\\)\\.map\\(\\|source\\| RankedSectionsAtPlace \\{\\s*place: source\\.place,\\s*sections: source\\.sections\\.with_admitted_versions\\(Some\\(admitted\\)\\),\\s*\\}\\)\\.collect\\(\\);\\s*\\}\\s*text\\.expand\\(sources\\.iter\\(\\).*?let local = sources\\.iter\\(\\)\\.map\\(\\|source\\| text\\.statistics\\(source, &query\\.staged\\)\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/typed/src/text.rs"],
+      "require": {
+        "typed corpus funds document keys before retaining them": "(?s)fn collect_document_rows.*?for entry in source\\.sections\\(\\)\\.scan_valid\\(&range, self\\.window, self\\.now\\) \\{[^}]*charge\\([^;]*\\)\\?;\\s*let \\(place, id\\) = document_key\\(entry\\)\\?;\\s*keys\\.insert\\(row_key\\(&place, &id\\)\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/index/src/text.rs"],
+      "require": {
+        "an unfunded or incomplete scoped corpus refuses with row visibility": "(?s)fn text_corpus_admission_error.*?if access != RowAccess::All && \\(error\\.code == crate::errors::SECTION_MISSING\\s*\\|\\| error\\.is\\(&Kind::Busy\\(BusyKind::ResourceExhausted\\)\\)\\).*?let kind = Kind::Unsupported\\(UnsupportedKind::Unsupported\\);\\s*return Anomaly::from_code\\(kind\\.code\\(\\), [^\\n]+\\)\\s*\\.with_context\\(\"feature\", \"row-visibility\"\\.into\\(\\)\\)"
+      }
+    }
+  ]
+}

@@ -237,12 +237,20 @@ impl<'a> TextRead<'a> {
         TextRanges { places, documents, postings, dictionary, include_documents: self.include_documents }
     }
 
-    /// The indexed documents whose row visibility can affect the statistics at this cut.
-    pub fn document_rows(&self, ranges: &TextRanges<'_>, read: &IndexRead<'_>) -> Result<BTreeSet<Vec<u8>>> {
-        ranges.documents.iter().flat_map(|range| read.scan_valid(range, self.window, self.now)).map(|entry| {
+    /// Gather the keys whose versions must be admitted before the corpus fold.
+    pub(crate) fn collect_document_rows(
+        &self, source: &impl RankedSectionSource, keys: &mut BTreeSet<Vec<u8>>, mut charge: impl FnMut(u64) -> Result<()>,
+    ) -> Result<()> {
+        let mut prefix = ordered_place(source.place());
+        prefix.push(TEXT_DOCUMENT);
+        let range = prefix_range(prefix);
+        for entry in source.sections().scan_valid(&range, self.window, self.now) {
+            // Fund the key, point-range endpoints and set storage before retaining the lookup.
+            charge(entry.key.len().saturating_mul(3).saturating_add(128) as u64)?;
             let (place, id) = document_key(entry)?;
-            Ok(row_key(&place, &id))
-        }).collect()
+            keys.insert(row_key(&place, &id));
+        }
+        Ok(())
     }
 
     fn summary(&self, source: &impl RankedSectionSource, staged: &Staged, suffix: &[u8]) -> WideSummary {
@@ -475,4 +483,66 @@ fn posting(entry: &SignedEntry) -> Result<Posting<'_>> {
         })
     }
     decode(entry).ok_or_else(corrupt_posting)
+}
+
+#[cfg(test)]
+mod tests {
+    use rtdb_index::{
+        derive::{IndexTarget, signed}, projection::{Kind, Projection}, section::{EraseMask, Section},
+    };
+    use rtdb_value::id::TableRef;
+
+    use super::*;
+    use crate::{index_projection::Image, model::ValidTime};
+
+    #[test]
+    fn scoped_bm25_uses_only_admitted_documents_lengths_and_postings() {
+        let analyzer = TextAnalyzer::default();
+        let target = IndexTarget::new(TableRef::new("public", "docs"), 0, Projection {
+            kind: Kind::Text { column: "body".into(), analyzer: analyzer.0 },
+            filters: Vec::new(), partitions: Vec::new(), sums: Vec::new(), backfills: None,
+        }, &[]);
+        let document = |id, body: &str| Image {
+            version: VersionId { iid: [id; 16], system_from: 1, version: 1, ordinal: u64::from(id) },
+            row: Row {
+                id: vec![id], place: b"one".to_vec(), units: Default::default(), valid: ValidTime::ALWAYS,
+                expires: None, columns: [("body".into(), Value::Utf8(body.into()))].into(),
+            },
+        };
+        let hit = document(1, "one report");
+        let non_hit = document(2, "extra");
+        let retracted = document(3, "report report");
+        let hidden = document(4, "report report report classified filler");
+        let mut baseline = Vec::new();
+        for doc in [&hit, &non_hit, &retracted] {
+            signed(&target, (1, 1), doc, Sign::Plus, &[(0, i64::MAX)], true, &mut baseline);
+        }
+        signed(&target, (2, 2), &retracted, Sign::Minus, &[(0, i64::MAX)], true, &mut baseline);
+        let mut insertion = Vec::new();
+        signed(&target, (2, 2), &hidden, Sign::Plus, &[(0, i64::MAX)], true, &mut insertion);
+
+        let sections = [Section::new(baseline), Section::new(insertion)];
+        let mask = EraseMask::default();
+        let places = BTreeSet::from([b"one".to_vec()]);
+        let text = TextRead::new(analyzer, "report", &ValidSelect::At(2), 2).unwrap();
+        let ranges = text.ranges(&places);
+        let staged = Staged::default();
+        let allowed = BTreeSet::from([hit.version, non_hit.version, retracted.version]);
+        let rank = |sections, admitted| text.rank(
+            &[(&ranges, IndexRead::new(sections, 2, &mask).with_admitted_versions(admitted))],
+            &staged, std::iter::empty(), "body",
+        ).unwrap();
+        let before = rank(&sections[..1], Some(&allowed));
+        let after = rank(&sections, Some(&allowed));
+        let all = rank(&sections, None);
+
+        let expected = TextStatistics { documents: 2, length: 3, frequencies: vec![1] };
+        assert_eq!(before.statistics, expected);
+        assert_eq!(after.statistics, expected);
+        assert_eq!(after.hits.len(), 1);
+        assert_eq!(before.hits[0].score.0.to_be_bytes(), after.hits[0].score.0.to_be_bytes());
+        assert_eq!(all.statistics, TextStatistics { documents: 3, length: 8, frequencies: vec![2] });
+        let hit_in_all = all.hits.iter().find(|candidate| candidate.id == hit.row.id).unwrap();
+        assert_ne!(hit_in_all.score.0.to_be_bytes(), after.hits[0].score.0.to_be_bytes());
+    }
 }
