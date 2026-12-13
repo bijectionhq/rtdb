@@ -158,6 +158,7 @@ impl Default for NodeOptions {
 /// writer.
 pub const PGWIRE_CONNECT: &str = "rtdb.e2e/pgwire-connect";
 const PGWIRE_PASSWORD: &str = "cell-test-password";
+const PGWIRE_TLS_NAME: &str = "localhost";
 
 /// What the key home holds for a segment's key, K_S.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -418,7 +419,20 @@ impl Cell {
         let logs: Arc<dyn PoolLogs> = Arc::new(TierLogs { tier, cell, verifier: self.keepers.identities() });
 
         let yaml = format!("server: {{port: 0}}\nflightSql: null\nhealthz: null\ncompactor: {{threads: 0}}\nauthn: !SingleRootUser {{password: {PGWIRE_PASSWORD}}}");
-        let configuration = NodeConfiguration::from_yaml_with_environment(&yaml, &|_| None, false, std::time::UNIX_EPOCH)?;
+        let mut configuration = NodeConfiguration::from_yaml_with_environment(&yaml, &|_| None, false, std::time::UNIX_EPOCH)?;
+        let keys = rcgen::generate_simple_self_signed(vec![PGWIRE_TLS_NAME.to_owned()]).expect("a pgwire fixture identity");
+        let mut roots = rustls::RootCertStore::empty();
+        roots.add(keys.cert.der().clone()).expect("the pgwire fixture certificate");
+        let pgwire_tls = Arc::new(rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
+            .with_safe_default_protocol_versions().expect("the fixture TLS provider supports the default versions")
+            .with_root_certificates(roots).with_no_client_auth());
+        let certificate = tempfile::NamedTempFile::new().expect("a temporary certificate file");
+        let private_key = tempfile::NamedTempFile::new().expect("a temporary private key file");
+        std::fs::write(certificate.path(), keys.cert.pem()).expect("write the pgwire fixture certificate");
+        std::fs::write(private_key.path(), keys.signing_key.serialize_pem()).expect("write the pgwire fixture private key");
+        configuration.server.as_mut().expect("a pgwire listener is configured").ssl = Some(rtdb_host::config::PemIdentitySettings {
+            certificate: certificate.path().to_owned(), private_key: private_key.path().to_owned(),
+        });
         let memory = MemoryBudget::new(configuration.node_options(ALLOCATION_LIMIT)?.execution_memory_bytes);
         let placed = HostedOptions::default();
         let effects = rtdb_effects::system::effects();
@@ -479,7 +493,7 @@ impl Cell {
         let heads = rtdb_cell::head_access::HeadAccess::new(self.registers.clone(), logs, None, agent.acts().cell().clone());
         heads.install_deadline_owners(agent.deadline_owners());
         self.wait_for_member(&pool, &node_id).await?;
-        Ok(Node { identity, me, pool: options.pool, databases, keyrings, incidents, agent, heads, server, pgwire, cancellation, tasks, keepers: self.keepers.clone(), _standing })
+        Ok(Node { identity, me, pool: options.pool, databases, keyrings, incidents, agent, heads, server, pgwire, pgwire_tls, cancellation, tasks, keepers: self.keepers.clone(), _standing })
     }
 
     /// K_S of `segment` of `db` under `pool`'s KEK, read through the key home's segment-key client
@@ -829,6 +843,7 @@ pub struct Node {
     heads: rtdb_cell::head_access::HeadAccess,
     server: ServerHandle,
     pgwire: std::net::SocketAddr,
+    pgwire_tls: Arc<rustls::ClientConfig>,
     cancellation: CancellationToken,
     tasks: JoinSet<Result<()>>,
     keepers: MemoryKeepers,
@@ -1155,7 +1170,7 @@ impl Node {
         let db_id = DatabaseId::from(db.0);
         let (verdict, hold) = self.agent.residency().wake(db_id, WakeKind::Demand).await?;
         let hold = hold.ok_or_else(|| Anomaly::from_code(NOT_ACCEPTED, format!("{verdict:?}")))?;
-        Session::connect(self.pgwire, &catalog_name(db_id), hold).await
+        Session::connect(self.pgwire, Arc::clone(&self.pgwire_tls), &catalog_name(db_id), hold).await
     }
 
     /// Puts `rows` into `docs` as one transaction through `rtdb.v1.Transact`'s serving call, once `db` is awake
@@ -1311,9 +1326,25 @@ pub struct Session {
 }
 
 impl Session {
-    async fn connect(address: std::net::SocketAddr, database: &str, hold: InUse) -> Result<Self> {
-        let config = format!("host={} port={} dbname={} user={} password={PGWIRE_PASSWORD}", address.ip(), address.port(), database, rtdb_auth::ROOT_USERNAME);
-        let (client, connection) = tokio_postgres::connect(&config, tokio_postgres::NoTls).await
+    async fn connect(address: std::net::SocketAddr, tls: Arc<rustls::ClientConfig>, database: &str, hold: InUse) -> Result<Self> {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let timeout = Duration::from_secs(10);
+        let network = rtdb_net::TcpNetwork::new(rtdb_effects::system::monotonic());
+        let connect_error = |error: std::io::Error| Anomaly::from_code(PGWIRE_CONNECT_2, error.to_string());
+        let mut stream = network.dial(&address.into(), timeout).await?;
+        // PostgreSQL's SSLRequest upgrades the stream before sending credentials.
+        stream.write_i32(8).await.map_err(connect_error)?;
+        stream.write_i32(80877103).await.map_err(connect_error)?;
+        stream.flush().await.map_err(connect_error)?;
+        if stream.read_u8().await.map_err(connect_error)? != b'S' {
+            return Err(Anomaly::from_code(PGWIRE_CONNECT_2, "The listener refused TLS"));
+        }
+        let stream = stream.secure_client(PGWIRE_TLS_NAME.try_into().expect("the fixture DNS name"), tls, timeout).await?;
+        let mut config = tokio_postgres::Config::new();
+        config.dbname(database).user(rtdb_auth::ROOT_USERNAME).password(PGWIRE_PASSWORD)
+            .ssl_mode(tokio_postgres::config::SslMode::Disable);
+        let (client, connection) = config.connect_raw(stream, tokio_postgres::NoTls).await
             .map_err(|error| {
                 let message = error.as_db_error().map_or_else(|| error.to_string(), |refusal| refusal.message().to_owned());
                 Anomaly::from_code(PGWIRE_CONNECT_2, message)
