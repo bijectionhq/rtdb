@@ -23,7 +23,7 @@ use uuid::Uuid;
 
 use super::{Append, AttemptError, Authority, WriterCore};
 use super::super::AppendAuthority;
-use reactions::KeyedObservations;
+use reactions::{KeyedObservations, ReactionInterests};
 
 /// The row-deadline changes a record decides: the rows it removes, whose deadlines all end first
 /// (NoDeadlineOutlivesItsRow), then its own deadline edits.
@@ -656,6 +656,12 @@ impl DeadlineWriter {
         bind: impl Fn(RowDeadlineRoots) -> Option<RowDeadlineAppend> + Send, segment: SegmentId,
     ) -> std::result::Result<Option<ReservedRowDeadlines>, DeadlineAppendFailure> {
         if decisions.clone().next().is_none() { return Ok(None); }
+        let conversions: Vec<_> = decisions.clone().filter_map(|edits| edits.reactions.as_ref()).flat_map(|reaction| {
+            reaction.enrollments().iter().filter_map(|edit| match edit {
+                EnrollmentEdit::Repartition { id, .. } => Some((*id, reaction.version())),
+                _ => None,
+            })
+        }).collect();
         let log = &self.seat.log;
         let db = self.db;
         let pool = Pool::new(log.db.pool.name.as_str());
@@ -675,13 +681,7 @@ impl DeadlineWriter {
                 roots = edits.stage(&index, roots, &mut timers, &mut ended).await.map_err(before_append)?;
             }
             if roots == before { return Ok(None); }
-            let conversions = decisions.clone().filter_map(|edits| edits.reactions.as_ref()).flat_map(|reaction| {
-                reaction.enrollments().iter().filter_map(|edit| match edit {
-                    EnrollmentEdit::Repartition { id, .. } => Some((*id, reaction.version())),
-                    _ => None,
-                })
-            });
-            if self.reporter.is_none() && (!timers.is_empty() || conversions.clone().next().is_some()) {
+            if self.reporter.is_none() && (!timers.is_empty() || !conversions.is_empty()) {
                 return Err(before_append(timer_unavailable()));
             }
             let append = bind(roots).ok_or_else(|| before_append(invalid_frame()))?;
@@ -691,7 +691,7 @@ impl DeadlineWriter {
                         log: log.clone(), observed, append, reported: self.reported, ended, reporter: self.reporter.clone(),
                     };
                     if let Some(reporter) = &self.reporter {
-                        for (id, generation) in conversions {
+                        for &(id, generation) in &conversions {
                             if let Err(error) = reporter.arm_reaction_conversion(self.reported.0, id, generation).await {
                                 reserved.cancel().await?;
                                 return Err(before_append(error));

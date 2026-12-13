@@ -339,6 +339,17 @@ pub struct ArchiveSource {
 }
 
 impl ArchiveSource {
+    /// Reads the original Home frame from its live segment or retained seal pack.
+    async fn frame(&self, log: &DatabaseLog, at: Lsn) -> Result<Option<SealedFrame>> {
+        if let Some(segment) = log.segment_holding(at).await.map_err(log_error)?
+            && segment.genesis.db.same_database(&log.db)
+            && let Some(frame) = segment_frame(log, &segment, at).await?
+        {
+            return Ok(Some(frame));
+        }
+        archived_frame(self.store.as_ref(), &self.domain, log.database(), at).await
+    }
+
     /// The feed of `database`'s archive, its packs sealed under publications tagged with the writer epoch `epoch`, as a writer's
     /// own publications are.
     fn feed(&self, database: Uuid, epoch: WriterEpoch) -> ArchiveFeed {

@@ -807,10 +807,6 @@ impl Forks<'_> {
             self.install_cold(&cold).await?;
             None
         };
-        // SHARD-v2 R60 P1 §8: a parked database merged every owner back into home (a database of shards parks only through its merges),
-        // so its root restores as a database of one shard's, its masks admitted. A root still placing owners other than home holds
-        // their rows only in the roots it lists, and a restore in place rewinds every owner: its runtime runs it, awake.
-        let head = self.database.state().transactions.head();
         let database = &mut self.database;
         let Some(parked) = parked else { return Ok(None); };
         database.options.parent_roots.remember(log.db.clone(), &head.value, log.verifier.as_ref());

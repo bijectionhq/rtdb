@@ -117,10 +117,6 @@ pub struct PoolPorts {
     /// The cell authority used by rare, home-ordered tenure fence writes.
     pub fence_registers: Option<Arc<dyn crate::FenceRegisters>>,
     pub principal_revocations: Option<Arc<dyn crate::PrincipalRevocationReader>>,
-    /// Where hosted owner databases live after a pool move.
-    /// The shard runtime the opener's writers start when a database runs more than one shard (SHARD-v2 §2): the node's, which
-    /// carries its name, its peer front, its seat journal and the pool's live nodes. A test opener may leave it out, and its
-    /// databases run one shard.
 }
 
 /// What an opener is built from: each field is the assembly's.

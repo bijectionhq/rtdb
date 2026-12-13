@@ -374,10 +374,10 @@ async fn stage_distinct_batch(
     database: &mut WriterCore, staged: &mut VecDeque<Staged>, joined: &mut JoinedRetries, mut queued: Vec<Work>,
 ) {
     if queued.len() > 1 && queued.iter().all(|work| work.origin.scope().is_none()) {
+        let claims = VerifiedClaims::union(queued.iter().map(|work| &work.claims));
         let requests = queued.iter_mut()
             .map(|work| (&work.request, work.prefetched.take(), work.origin.transaction(), work.origin.basis_generation()))
             .collect();
-        let claims = VerifiedClaims::union(queued.iter().map(|work| &work.claims));
         let decisions = database.writes().decide_group(requests, &claims).await;
         for (work, decision) in queued.into_iter().zip(decisions) {
             stage(database, staged, joined, work, decision).await;

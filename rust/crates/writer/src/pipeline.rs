@@ -15,7 +15,7 @@ use logkeeper_contract::Lsn;
 use rtdb_tx::transact::{
     Decision, TransactState, TransactionRecord,
 };
-use crate::speculation::SpeculativeHead;
+use crate::{runtime, speculation::SpeculativeHead};
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::Version}, rtdb_budget::memory::MemoryBudget};
 use uuid::Uuid;
 
