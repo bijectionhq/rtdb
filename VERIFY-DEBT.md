@@ -6099,3 +6099,7 @@ Implementation only under owner items 31 and 33. The following commands and reca
 
 - Run `cargo test --locked -p rtdb-writer a_seated_fork_cannot_answer_after_the_owner_binding_ends` and `cargo test --locked -p rtdb-host --features hosted --test shard_birth_deadlines`.
 - shard-d2 placed receipt precedence and refusal typing (Rust unrun, handoff fixture follows `shard_erase.rs`): `cargo test --locked -p rtdb-host --features shard --test placed_typed a_placed_submit_replays_after_home_handoff_and_fences_only_a_miss` and `cargo test --locked -p rtdb-shard --lib a_stale_route_of_a_placed_typed_submission_answers_moved`. Full-pass advisories remain `dev/lint-vocabulary.sh`, `python3 -B verification/rtdb/shell_gate.py --selftest` and `python3 tools/crate-graph/persisted.py`.
+
+## Head register H10 immutable head arm
+
+- Run `cargo test --locked -p rtdb-fold-persisted --lib head_register_equality_distinguishes_the_retained_placement_trail`, `cargo test --locked -p rtdb-fold-persisted --lib a_db_head_with_no_placement_map_snapshots_no_placement_and_restores_absent`, and the head register replacement mutant.

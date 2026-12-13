@@ -46,7 +46,9 @@ impl HeadExtension for PlacedHead {
     }
 
     fn open(&self, snapshots: &Entry, inventory: &SchemaInventory, frontier: Version) -> Result<DbHead> {
-        DbHead::open_checkpoint_with(snapshots, inventory, frontier, ShardPlacement::open_checkpoint)
+        DbHead::open_checkpoint_with(snapshots, inventory, frontier, |snapshots, floor| {
+            Ok(ShardPlacement::open_checkpoint(snapshots, floor)?.into_head_arm())
+        })
     }
 
     fn checkpoint(&self, head: &DbHead, inventory: &SchemaInventory) -> Result<Entry> {

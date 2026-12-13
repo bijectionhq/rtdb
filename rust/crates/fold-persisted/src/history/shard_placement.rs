@@ -8,7 +8,7 @@
 //! shard that writes its own log, and whose last grants the map folds so that a home root checkpoint carries the full
 //! vector. A database that never moved a shard to stage 2 folds none of them, and encodes no byte of them.
 
-use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU32, sync::Arc};
+use std::{any::Any, collections::{BTreeMap, BTreeSet}, num::NonZeroU32, sync::Arc};
 
 use prost::Message;
 use rtdb_format::log_record::shard::{PlaceRange, ShardId};
@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 use crate::{proto, schemas::{
     PLACEMENT_TRAIL_ID, PLACEMENT_TRAIL_NAME, PLACED_HEAD_SNAPSHOT_ID, PLACED_HEAD_SNAPSHOT_NAME,
 }};
+use super::{HeadArm, PlacedArm};
 use super::unit_scope::{AnchorChange, BindingPremises, CarriedScopes, Registration, ScopedGrantEntry, UnitAnchor, UnitScopes};
 use rtdb_typed::erase::binding::{BindingPoint, BoundUnit};
 
@@ -400,6 +401,26 @@ pub struct VersionLease {
     /// SHARD-v2 R40: no reservation sequence above it is issued until a later lease is durable; 0 is none.
     #[serde(default)]
     pub through_reservation: u64,
+}
+
+impl HeadArm for ShardPlacement {
+    fn placement_epoch(&self) -> Option<u64> { self.placement_epoch() }
+
+    fn checkpoint_sections(&self, history_floor: u64) -> Result<Vec<Section>> { self.checkpoint_sections(history_floor) }
+
+    fn same_encoding(&self, other: &dyn HeadArm) -> bool {
+        (other as &dyn Any).downcast_ref::<Self>().is_some_and(|other| self.same_head_register(other))
+    }
+}
+
+impl ShardPlacement {
+    pub fn into_head_arm(self) -> PlacedArm {
+        if self.is_absent() && self.scopes.anchors().is_empty() {
+            PlacedArm::default()
+        } else {
+            PlacedArm::new(self)
+        }
+    }
 }
 
 impl ShardPlacement {

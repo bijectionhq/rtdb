@@ -58,7 +58,7 @@
         "rust/crates/fold-persisted/src/history.rs"
       ],
       "require": {
-        "the placed register replacement preserves the existing cut": "pub fn with_shard_placement\\(&self, placement: ShardPlacement\\) -> Self \\{\\s*let mut next = self\\.clone\\(\\);\\s*next\\.rest\\.1 = placement;\\s*next\\s*\\}"
+        "the placed register replacement preserves the existing cut": "pub fn with_placed_arm\\(&self, arm: PlacedArm\\) -> Self \\{\\s*let mut next = self\\.clone\\(\\);\\s*next\\.rest\\.1 = arm;\\s*next\\s*\\}"
       }
     },
     {

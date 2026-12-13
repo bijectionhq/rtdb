@@ -37,6 +37,8 @@ mod retention;
 mod schema;
 mod scoped_hold;
 mod shard_placement;
+mod head_arm;
+pub use head_arm::{HeadArm, PlacedArm};
 mod anchor_attempts;
 pub use anchor_attempts::AnchorAttempts;
 mod snapshots;
@@ -848,11 +850,11 @@ fn require_admitted_family<T: Schema>(admitted: &AdmittedSchemas) -> Result<()> 
 
 /// The host-root tuple of control registers folded outside [`IndexHead`] (Pass B §3.4, TB-30): the census (pass D), the SHARD-v1 placement map and the base reservation journal.
 #[derive(Clone, Debug, Default)]
-pub struct HostRegisters(CensusHostRegister, ShardPlacement, ReservationRegister);
+pub struct HostRegisters(CensusHostRegister, PlacedArm, ReservationRegister);
 
 impl PartialEq for HostRegisters {
     fn eq(&self, other: &Self) -> bool {
-        self.0 == other.0 && self.2 == other.2 && self.1.same_head_register(&other.1)
+        self.0 == other.0 && self.2 == other.2 && self.1 == other.1
     }
 }
 
@@ -884,7 +886,7 @@ impl RegisterSet<IndexHead> for HostRegisters {
     }
 
     fn restore(snapshots: &Entry, index: &IndexHead) -> Result<Self> {
-        Self::open(snapshots, index, ShardPlacement::open_checkpoint)
+        Self::open(snapshots, index, open_placed_arm)
     }
 }
 
@@ -896,13 +898,17 @@ impl HostRegisters {
     }
 
     fn open(
-        snapshots: &Entry, index: &IndexHead, placement: impl FnOnce(&Entry, u64) -> Result<ShardPlacement>,
+        snapshots: &Entry, index: &IndexHead, placement: impl FnOnce(&Entry, u64) -> Result<PlacedArm>,
     ) -> Result<Self> {
         let (census,) = <(CensusHostRegister,) as RegisterSet<IndexHead>>::restore(snapshots, index)?;
         let reservations = ReservationRegister::restore(snapshots)?;
         let placement = placement(snapshots, index.retention.raised.map_or(0, |raised| raised.position))?;
         Ok(Self(census, placement, reservations))
     }
+}
+
+fn open_placed_arm(snapshots: &Entry, floor: u64) -> Result<PlacedArm> {
+    Ok(ShardPlacement::open_checkpoint(snapshots, floor)?.into_head_arm())
 }
 
 /// The full folded head generation of a database (Pass B §3.4, TB-30).
@@ -939,7 +945,7 @@ impl Head<HostRegisters> {
     /// Opens the common registers and lets the head codec restore its placement state.
     pub fn open_checkpoint_with(
         snapshots: &Entry, inventory: &SchemaInventory, frontier: Version,
-        placement: impl FnOnce(&Entry, u64) -> Result<ShardPlacement>,
+        placement: impl FnOnce(&Entry, u64) -> Result<PlacedArm>,
     ) -> Result<Self> {
         Self::restore_with(snapshots, inventory, frontier, |snapshots, index| {
             let rest = HostRegisters::open(snapshots, index, placement)?;
@@ -954,14 +960,14 @@ impl Head<HostRegisters> {
     }
 
     pub(crate) fn restore_through(snapshots: &Entry, inventory: &SchemaInventory, frontier: Version) -> Result<Self> {
-        Self::open_checkpoint_with(snapshots, inventory, frontier, ShardPlacement::open_checkpoint)
+        Self::open_checkpoint_with(snapshots, inventory, frontier, open_placed_arm)
     }
 
     /// The epoch at which an owner-dependent register was folded.
     pub fn placement_epoch(&self) -> Option<u64> { self.rest.1.placement_epoch() }
 
     pub fn checkpoint_anchors(&self) -> Result<crate::catalog::AnchorTable> {
-        crate::catalog::AnchorTable::new(self.rest.1.unit_scopes().anchors().clone())
+        crate::catalog::AnchorTable::new(self.shard_placement().unit_scopes().anchors().clone())
     }
 
     /// The authenticated birth root supplies the admission with the attempt-bearing rows it carries.
@@ -1045,21 +1051,30 @@ impl Head<HostRegisters> {
     pub fn reservation_register(&self) -> &ReservationRegister { &self.rest.2 }
 
     /// The decisions shared by the aligned and placed transaction folds.
-    pub fn placed_decide(&self) -> &dyn PlacedDecide { &self.rest.1 }
+    pub fn placed_decide(&self) -> &dyn PlacedDecide { self.rest.1.decisions() }
+
+    pub fn placed_arm(&self) -> &PlacedArm { &self.rest.1 }
+
+    pub fn with_placed_arm(&self, arm: PlacedArm) -> Self {
+        let mut next = self.clone();
+        next.rest.1 = arm;
+        next
+    }
 
     /// The SHARD-v1 placement map, absent in a database of one shard.
-    pub fn shard_placement(&self) -> &ShardPlacement { &self.rest.1 }
+    pub fn shard_placement(&self) -> &ShardPlacement {
+        static EMPTY: std::sync::LazyLock<ShardPlacement> = std::sync::LazyLock::new(ShardPlacement::default);
+        self.rest.1.downcast_ref().unwrap_or(&EMPTY)
+    }
 
     /// Replaces the placed register on this head.
     pub fn with_shard_placement(&self, placement: ShardPlacement) -> Self {
-        let mut next = self.clone();
-        next.rest.1 = placement;
-        next
+        self.with_placed_arm(placement.into_head_arm())
     }
 
     /// Installs the checkpoint's Home registers together for a survivor replay (SHARD-v2 R60 §2 H2).
     pub fn with_shard_checkpoint(&self, home: &Self) -> Self {
-        let mut next = self.with_shard_placement(home.shard_placement().clone());
+        let mut next = self.with_placed_arm(home.rest.1.clone());
         next.rest.2 = home.reservation_register().clone();
         next
     }
@@ -1120,15 +1135,15 @@ impl Head<HostRegisters> {
 
     /// A legacy global or a family resolution folds its own erase marker and invalidates any local positive premises.
     pub fn discard_binding_premises(&mut self, digests: impl IntoIterator<Item = [u8; 32]>) {
-        self.rest.1.discard_binding_premises(digests);
+        let mut placement = self.shard_placement().clone();
+        placement.discard_binding_premises(digests);
+        self.rest.1 = placement.into_head_arm();
     }
 
     /// Folds the anchor `change` at the anchor table row of `unit` (SHARD-v2 §5.1 K2, K4, K6), which this shard owns. The
     /// head's cut and every other register stay; a refusal leaves this head standing.
     pub fn fold_anchor(&self, unit: &rtdb_value::unit_digest::UnitAnchorKey, change: &AnchorChange) -> Result<Self> {
-        let mut next = self.clone();
-        next.rest.1 = self.rest.1.fold_anchor(unit, change)?;
-        Ok(next)
+        Ok(self.with_shard_placement(self.shard_placement().fold_anchor(unit, change)?))
     }
 
     /// Keeps the verified unit binding at the writing carrier.
@@ -1136,30 +1151,24 @@ impl Head<HostRegisters> {
         &self, point: rtdb_typed::erase::binding::BindingPoint, unit: rtdb_typed::erase::binding::BoundUnit,
         carrier: rtdb_value::id::Place,
     ) -> Result<Self> {
-        Ok(self.with_shard_placement(self.rest.1.fold_binding_premise(point, unit, carrier)?))
+        Ok(self.with_shard_placement(self.shard_placement().fold_binding_premise(point, unit, carrier)?))
     }
 
     /// This head holding `rows` as its anchor table (SHARD-v2 §5.1 §2): the rows of the anchor-table page a root names, which
     /// an install restores into the head its placement snapshot gives, since the snapshot carries no anchor.
     pub(crate) fn with_anchors(&self, rows: std::collections::BTreeMap<rtdb_value::unit_digest::UnitAnchorKey, UnitAnchor>) -> Self {
-        let mut next = self.clone();
-        next.rest.1 = self.rest.1.with_anchors(rows);
-        next
+        self.with_shard_placement(self.shard_placement().with_anchors(rows))
     }
 
     /// Folds the marker `(unit, place)` of a write of this owner (SHARD-v2 §5.1 K3).
     pub fn fold_marker(&self, unit: &[u8; 32], place: rtdb_value::id::Place) -> Self {
-        let mut next = self.clone();
-        next.rest.1 = self.rest.1.fold_marker(unit, place);
-        next
+        self.with_shard_placement(self.shard_placement().fold_marker(unit, place))
     }
 
     /// Joins the scopes a `Place` carried from its giver (SHARD-v2 §5.1 K13): the moved anchors, the markers of the places
     /// it met, and the giver's closures.
     pub fn with_carried_scopes(&self, carried: &CarriedScopes) -> Self {
-        let mut next = self.clone();
-        next.rest.1 = self.rest.1.with_carried_scopes(carried);
-        next
+        self.with_shard_placement(self.shard_placement().with_carried_scopes(carried))
     }
 
     /// Folds a keeper witness whose lower bound on now is `lo`, carried by a frame the head folds at its cut: the bound
@@ -1689,7 +1698,7 @@ mod tests {
         let head = DbHead::new(TimedCut { basis: Cut::new([1; 16], 0), system_time: Timestamp(10) }, HostRegisters::default()).unwrap();
         let snapshots = head.snapshots().unwrap();
         assert!(snapshots.section(PlacementSnapshot::NAME).is_none(), "an empty ordering register records no placement snapshot");
-        assert!(DbHead::restore(&snapshots, &inventory).unwrap().rest().1.is_absent());
+        assert!(DbHead::restore(&snapshots, &inventory).unwrap().placed_arm().is_empty());
         let absent = PlacementSnapshot(crate::proto::PlacedHeadSnapshot { version: Some(0), ..Default::default() });
         let recorded_absent = Entry::new(snapshots.sections().iter().cloned()
             .chain([Framed::encode(&absent).unwrap().into_untyped()]).collect()).unwrap();

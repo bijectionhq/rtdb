@@ -8,35 +8,39 @@ use rtdb_value::{cell::Cell, coord::Version, error::Result, id::Place, timestamp
 
 use super::{DbHead, PlaceOwner, ShardPlacement, UnitAnchor};
 
+/// Placement-dependent decisions at a captured head.
 pub trait PlacedDecide: Send + Sync {
-    fn owner_shard(&self, cell: Cell) -> ShardId;
-    fn owner_shard_at(&self, cell: Cell, at: u64) -> Result<ShardId>;
-    fn unit_anchor_shard_at(&self, unit: UnitAnchorKey, at: u64) -> Result<ShardId>;
-    fn owner_shards(&self, place: Place) -> BTreeSet<ShardId>;
-    fn range_holders(&self) -> BTreeSet<ShardId>;
-    fn has_placed_owners(&self) -> bool;
-    fn uses_aligned_effects(&self) -> bool;
-    fn is_split(&self, place: Place) -> bool;
-    fn scopes_erasure(&self) -> bool;
-    fn registers_units(&self) -> bool;
-    fn is_unit_erased(&self, digest: &[u8; 32]) -> bool;
-    fn binding_at(&self, point: &BindingPoint, carrier: Place) -> Option<BoundUnit>;
-    fn block_holder(&self, owner: ShardId) -> ShardId;
-    fn folding_owner(&self, owner: ShardId) -> bool;
+    fn owner_shard(&self, _cell: Cell) -> ShardId { ShardId::HOME }
+    fn owner_shard_at(&self, cell: Cell, _at: u64) -> Result<ShardId> { Ok(self.owner_shard(cell)) }
+    fn unit_anchor_shard_at(&self, unit: UnitAnchorKey, at: u64) -> Result<ShardId> { self.owner_shard_at(unit.cell(), at) }
+    fn owner_shards(&self, _place: Place) -> BTreeSet<ShardId> { BTreeSet::from([ShardId::HOME]) }
+    fn range_holders(&self) -> BTreeSet<ShardId> { BTreeSet::from([ShardId::HOME]) }
+    fn has_placed_owners(&self) -> bool { false }
+    fn uses_aligned_effects(&self) -> bool { true }
+    fn is_split(&self, _place: Place) -> bool { false }
+    fn scopes_erasure(&self) -> bool { false }
+    fn registers_units(&self) -> bool { false }
+    fn is_unit_erased(&self, _digest: &[u8; 32]) -> bool { false }
+    fn binding_at(&self, _point: &BindingPoint, _carrier: Place) -> Option<BoundUnit> { None }
+    fn block_holder(&self, _owner: ShardId) -> ShardId { ShardId::HOME }
+    fn folding_owner(&self, _owner: ShardId) -> bool { false }
+    fn first_place(&self) -> Option<Version> { None }
+    fn held_by_home(&self) -> bool { true }
+    fn prepared_width(&self) -> Option<std::num::NonZeroU32> { None }
+    fn mark_time_floor(&self) -> Option<Timestamp> { None }
+    fn xact_cutover(&self) -> Option<(Version, Timestamp)> { None }
+    fn anchor(&self, _unit: &UnitAnchorKey) -> Option<&UnitAnchor> { None }
+    fn unit_marked(&self, _unit: &[u8; 32], _place: Place) -> bool { false }
+    fn sole_owner_at(&self, place: Place, at: u64) -> Result<ShardId> { self.owner_shard_at(place.anchor_cell(), at) }
+    fn anchor_owner_at(&self, anchor: UnitAnchorKey, at: u64) -> Result<PlaceOwner> {
+        Ok(PlaceOwner { shard: self.unit_anchor_shard_at(anchor, at)?, epoch: None })
+    }
+    fn stream_database(&self, _shard: ShardId) -> Option<uuid::Uuid> { None }
 
-    fn first_place(&self) -> Option<Version>;
-    fn held_by_home(&self) -> bool;
-    fn prepared_width(&self) -> Option<std::num::NonZeroU32>;
-    fn mark_time_floor(&self) -> Option<Timestamp>;
-    fn xact_cutover(&self) -> Option<(Version, Timestamp)>;
-    fn anchor(&self, unit: &UnitAnchorKey) -> Option<&UnitAnchor>;
-    fn unit_marked(&self, unit: &[u8; 32], place: Place) -> bool;
-    fn sole_owner_at(&self, place: Place, at: u64) -> Result<ShardId>;
-    fn anchor_owner_at(&self, anchor: UnitAnchorKey, at: u64) -> Result<PlaceOwner>;
-    fn stream_database(&self, shard: ShardId) -> Option<uuid::Uuid>;
-
-    fn close_units(&self, head: DbHead, digests: &[[u8; 32]], at: Version) -> DbHead;
+    fn close_units(&self, head: DbHead, _digests: &[[u8; 32]], _at: Version) -> DbHead { head }
 }
+
+impl PlacedDecide for crate::BaseHead {}
 
 impl PlacedDecide for ShardPlacement {
     fn owner_shard(&self, cell: Cell) -> ShardId { self.owner(cell).shard }
