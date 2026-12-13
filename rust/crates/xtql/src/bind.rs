@@ -568,7 +568,7 @@ impl Compiler<'_, '_> {
                 _ => {}
             }
         }
-        rtdb_plan::bind_clock_timezone(scalar_call(function, args)?, Some(self.timezone))
+        rtdb_plan::bind_clock_timezone(scalar_call(function, args, matches!(self.symbols, Symbols::Xtql))?, Some(self.timezone))
     }
 
     fn aggregate(&mut self, mut bound: Bound, bindings: &[Binding], parameters: &Parameters) -> Result<Bound> {
@@ -678,11 +678,14 @@ fn and(mut predicates: Vec<PExpr>) -> Option<PExpr> {
     let first = predicates.pop()?;
     Some(predicates.into_iter().fold(first, |left, right| PExpr::binary(BinaryOp::And, left, right)))
 }
+fn selects_payload(expr: &PExpr) -> bool {
+    matches!(expr, PExpr::Case { .. } | PExpr::SimpleCase { .. } | PExpr::Coalesce(_) | PExpr::Between { .. } | PExpr::In { .. }
+        | PExpr::Binary { op: BinaryOp::And | BinaryOp::Or, .. })
+}
+
 fn truth(expr: PExpr, demand_payload: bool) -> Result<PExpr> {
     let ty = expr.data_type();
-    let has_control = matches!(&expr, PExpr::Case { .. } | PExpr::SimpleCase { .. } | PExpr::Coalesce(_) | PExpr::Between { .. } | PExpr::In { .. }
-        | PExpr::Binary { op: BinaryOp::And | BinaryOp::Or, .. });
-    if !demand_payload && !has_control && ty != LogicalType::Nothing && !ty.nullable()
+    if !demand_payload && !selects_payload(&expr) && ty != LogicalType::Nothing && !ty.nullable()
         && !ty.legs().contains(&LogicalType::Scalar(ScalarType::Bool))
     {
         return Ok(PExpr::Literal(Value::Bool(true)));
@@ -690,7 +693,7 @@ fn truth(expr: PExpr, demand_payload: bool) -> Result<PExpr> {
     PExpr::call(ScalarId::Boolean, vec![expr])
 }
 
-fn scalar_call(name: &str, mut args: Vec<PExpr>) -> Result<PExpr> {
+fn scalar_call(name: &str, mut args: Vec<PExpr>, xtql: bool) -> Result<PExpr> {
     let binary = match name { "+" => Some(BinaryOp::Add), "-" => Some(BinaryOp::Subtract), "*" => Some(BinaryOp::Multiply), "/" => Some(BinaryOp::Divide),
         "=" | "==" => Some(BinaryOp::Eq), "<>" | "not=" => Some(BinaryOp::NotEq), "<" => Some(BinaryOp::Lt), "<=" => Some(BinaryOp::LtEq), ">" => Some(BinaryOp::Gt), ">=" => Some(BinaryOp::GtEq), "and" => Some(BinaryOp::And), "or" => Some(BinaryOp::Or), _ => None };
     if let Some(op) = binary {
@@ -754,7 +757,32 @@ fn scalar_call(name: &str, mut args: Vec<PExpr>) -> Result<PExpr> {
     if name == "generate_series" {
         return PExpr::call(rtdb_plan::ScalarId::GenerateSeries, args);
     }
-    PExpr::call_named(&name, args)
+    if !xtql {
+        return PExpr::call_named(&name, args);
+    }
+    use ScalarId as S;
+    let method = match FunctionCatalog::shared_builtins().resolve(&name) {
+        Some(Resolved::Scalar(S::BooleanPred | S::NumberPred | S::IntegerPred | S::FloatPred | S::StringPred
+            | S::KeywordPred | S::UuidPred | S::ListPred | S::SetPred | S::MapPred)) | None => None,
+        Some(Resolved::Scalar(_)) if matches!(name.as_str(), "substr" | "char_length" | "bit_length") => None,
+        Some(Resolved::Scalar(id)) => Some(id),
+        _ => None,
+    };
+    if let Some(method) = method {
+        return PExpr::call(method, args);
+    }
+    let Some(null) = args.iter().position(|arg| arg.data_type() == LogicalType::Null) else {
+        return Err(error(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, format!("No matching XTQL method for {name}")));
+    };
+    // A strict null specialization reads preceding selection controls when it discards their payloads.
+    let mut controls = args.into_iter().take(null + 1).filter(selects_payload).map(|arg| PExpr::Case {
+        branches: vec![(PExpr::unary(UnaryOp::IsNull, arg), PExpr::Literal(Value::Null))],
+        otherwise: Box::new(PExpr::Literal(Value::Null)),
+    }).collect::<Vec<_>>();
+    Ok(if controls.is_empty() { PExpr::Literal(Value::Null) } else {
+        controls.push(PExpr::Literal(Value::Null));
+        PExpr::Coalesce(controls)
+    })
 }
 fn required_expr(expr: &Expr, parameters: &Parameters, result: &mut BTreeSet<String>) {
     match expr {
