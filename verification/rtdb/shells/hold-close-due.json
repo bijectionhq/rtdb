@@ -44,6 +44,14 @@
     },
     {
       "paths": [
+        "rust/crates/writer/src/pipeline/erasure/hold.rs"
+      ],
+      "require": {
+        "H.19 G10 a Busy restore re-arms the standing hold issuer's due": "Ok\\(RestoreParty::Busy\\s*\\{\\s*issuer:\\s*standing\\s*\\}\\)\\s*=>\\s*\\{\\s*if let Some\\(dues\\) = &self\\.options\\.due_reporter\\s*&& let Err\\(error\\) = dues\\.arm_hold_fence_close\\(crate::due::HoldFenceClose\\(standing\\)\\)\\.await"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/cell/src/due_runner/node_executor.rs"
       ],
       "require": {

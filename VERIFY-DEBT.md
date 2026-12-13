@@ -6347,6 +6347,7 @@ Implementation only under owner items 31 and 33. The following commands and reca
 
 - Written and unrun: `cargo test --locked -p rtdb-cell --lib a_never_placed_head_holds_both_row_and_reaction_deadline_slots_at_home`.
 - Written and unrun: `cargo test --locked -p rtdb-cell --lib hold_fence_close_leaves_nothing_for_a_one_log_writer`.
+- Written and unrun: `cargo test --locked -p rtdb-cell --lib a_standing_one_log_hold_survives_its_due_until_issuer_seat_settle` exercises Busy restore re-arming, the unchanged standing instance across a one-log visit, and successor seat settlement.
 - Owed existing regressions: `cargo test --locked -p rtdb-cell --lib hold_close_rearms_the_existing_scope_marker_and_keeps_the_member_payload` and `cargo test --locked -p rtdb-cell --test lifecycle_cutover hold_close_wakes_only_its_issuer_and_retries_without_placed_due_dispatch`.
 - Owed existing hosted regressions: `cargo test --locked -p rtdb-host --features hosted --test cell a_pool_move_rehomes_one_head_with_continuous_versions` and `cargo test --locked -p rtdb-host --features hosted --test cell a_terminal_seal_of_a_parked_or_awake_database_carries_the_exact_seal_at_its_final_cut`.
 - Qualify never-placed and placed-before-merge deadline snapshots, pending pages and pool moves against their checked heads, and terminal sealing against its exact parked predecessor.

@@ -1234,6 +1234,59 @@ mod tests {
         assert_eq!(writer.confirmed_head().await.unwrap().cut(), before);
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn a_standing_one_log_hold_survives_its_due_until_issuer_seat_settle() {
+        use crate::due::DueReporter;
+        use crate::due_queue::{Attempt, DueMarker};
+        use crate::due_runner::CellDueReporter;
+        use crate::test_support::hosted_cell::HostedCell;
+        use rtdb_format::log_record::shard::FreezeAttempt;
+        use rtdb_store::register::NodeId;
+        use rtdb_unit_store::crypt::lineage::hold_fence::{HoldFence, HoldOpen, SlotRecord};
+        use rtdb_value::{error::BusyKind, timestamp::Timestamp};
+
+        let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+        let issuer = Uuid::from_u128(1);
+        cell.create(issuer).await;
+        let registers = Registers::in_memory();
+        let timers = registers.timers();
+        let pool = Pool::new("pool");
+        let node = NodeId::new("n");
+        let reporter = CellDueReporter::new(registers.clone(), pool.clone(), node.as_str());
+        let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
+            ports.due_reporter = Some(reporter.clone());
+        }));
+        let writer = logs.writer(issuer, 1).await.unwrap();
+        let (_, epoch) = logs.observer(issuer).head_with_epoch().await.unwrap();
+        let attempt = FreezeAttempt { coordinator: ShardId::HOME, epoch, h: 0 };
+        let held = [(b"hold".to_vec(), BTreeSet::from([[7; 32]]))].into();
+        let fence = HoldFence::hold(issuer, issuer, [2; 32], attempt, held);
+        let store = cell.store().as_ref();
+        let HoldOpen::Opened(standing) = fence.open_hold(store, Vec::new(), None, None, || 10).await.unwrap() else {
+            panic!("the issuer opens a hold in the empty family slot");
+        };
+
+        let close = HoldFenceClose(issuer);
+        let marker = DueMarker::scope_job(pool.clone(), 0, Db(issuer), &ScopeJobDue::HoldFenceClose(close));
+        reporter.arm_hold_fence_close(close).await.unwrap();
+        let work = timers.due(&pool, &marker.prefix(), 0, 1).await.unwrap().pop().unwrap();
+        let claim = timers.retime(&work, 100, Attempt::Claim { by: &node }).await.unwrap().unwrap();
+
+        let refusal = writer.restore_to(Timestamp(10), None).await.unwrap_err();
+        assert_eq!(refusal.kind, Kind::Busy(BusyKind::ErasureFenced));
+        let before = SlotRecord::current(store, issuer).await.unwrap();
+        assert_eq!(before.instances, [standing]);
+        assert_eq!(close_issued_hold_fences(&writer).await.unwrap(), ScopeJobLeft::Nothing);
+        assert_eq!(SlotRecord::current(store, issuer).await.unwrap(), before);
+
+        timers.settle(&claim.work, 1).await.unwrap();
+        assert_eq!(timers.markers_of(&pool, marker.subject()).await.unwrap(), [DueMarker { at: 1, ..marker }]);
+
+        drop(writer);
+        let _successor = logs.writer(issuer, 2).await.unwrap();
+        assert!(SlotRecord::current(store, issuer).await.unwrap().instances.is_empty());
+    }
+
     fn after(owed: OwedAfterErase, database: Uuid) -> AfterErase {
         AfterErase { position: 9, owed, owner: DueTarget::Shard(ShardId(2)), placed: 7, database }
     }
