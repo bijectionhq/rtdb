@@ -8,4 +8,5 @@ pub mod jobs;
 pub mod lineage;
 pub mod node;
 pub mod hosted_cell;
+pub mod sealed;
 pub mod suspension;

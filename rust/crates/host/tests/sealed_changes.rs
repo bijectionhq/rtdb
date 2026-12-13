@@ -1,8 +1,6 @@
 #![cfg(feature = "hosted")]
 #![recursion_limit = "256"]
 
-const POOL: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.test/pool", rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::NotFound));
-
 mod fixtures;
 #[path = "flight_support/multi.rs"]
 mod serving_fixture;
@@ -13,7 +11,7 @@ use rtdb_value::labels::DecisionVisibility;
 use std::sync::{Arc, atomic::{AtomicI64, Ordering}};
 
 use bytes::Bytes;
-use logkeeper_contract::{Ending, Head, Lsn, Next};
+use logkeeper_contract::{Head, Lsn};
 use rtdb_adapter_server::{
     cell::heads::route::{BoundHeads, NodeHeads},
     protocol::{
@@ -34,17 +32,14 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::{
     PoolLogs,
     head_access::{HeadAccess, SealedChangesReader},
-    records::NameRecord,
     registers::Registers,
-    records::NamedRecord,
 };
 use rtdb_fold_persisted::{meta::{DEFAULT_HISTORY_WINDOW}, durable_roots::ForkCut};
 use rtdb_history::writer_evidence::VerifiedSeal;
-use rtdb_log::{PoolLog, restorable_floor::RestorableFloor};
-use rtdb_value::coord::TerminalCut;
-use rtdb_log::terminal_register::{ScopedTerminalRecord, TerminalDecision, TerminalRecord, TerminalRegisters, cas_at};
+use rtdb_log::restorable_floor::RestorableFloor;
+use rtdb_log::terminal_register::{ScopedTerminalRecord, TerminalRecord, TerminalRegisters, cas_at};
 use rtdb_store::register::{CasOutcome, Cell, Db, Pool};
-use fixtures::hosted_cell::HostedCell;
+use fixtures::{hosted_cell::HostedCell, sealed::{CellLogs, register_database, seal_with_hold}};
 use rtdb_typed::{submit as adapter, model::{ColumnDef, ColumnType, TableDef, TableName, Value}};
 use rtdb_unit_store::reclaim_ledger::CollectionRecords;
 use rtdb_value::{
@@ -101,18 +96,6 @@ fn directory_request<T>(user: &str, message: T) -> tonic::Request<T> {
     let basic = base64::engine::general_purpose::STANDARD.encode(format!("{user}:secret"));
     request.metadata_mut().insert("authorization", format!("Basic {basic}").parse().unwrap());
     request
-}
-
-struct CellLogs(fixtures::cell_logs::CellLogs);
-
-#[async_trait::async_trait]
-impl PoolLogs for CellLogs {
-    async fn of(&self, pool: &Pool) -> Result<PoolLog> {
-        if pool.as_str() != "pool" {
-            return Err(Anomaly::from_code(POOL, "Unknown pool"));
-        }
-        Ok(PoolLog::new(Arc::new(self.0.handle(0)), self.0.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, fixtures::cell_logs::CellLogs::scope()))
-    }
 }
 
 async fn reader(grants: &[&str]) -> Arc<Principal> {
@@ -215,56 +198,6 @@ async fn sealed_read(
         Outcome::Page(page) => Ok(page),
         Outcome::Refusal(refusal) => Err(refusal.reason.unwrap()),
     }
-}
-
-async fn register_database(registers: &Registers, name: &str, db: Db) {
-    let (cell, pool) = (Cell::new("cell"), Pool::new("pool"));
-    registers.control_records().create_named(&cell, db, &NamedRecord {
-        birth_access: Some(rtdb_database::attached::TenantAccess::Open),
-        ..NamedRecord::new(name)
-    }).await.unwrap();
-    registers.control_records().claim_route(&cell, name, &pool, db, true).await.unwrap();
-    registers.control_records().put_name(&pool, name, None, &NameRecord::bound(db)).await.unwrap();
-}
-
-async fn seal_with_hold(
-    logs: &CellLogs,
-    registers: &Registers,
-    name: &str,
-    db: Db,
-    successor: Db,
-    floor: Option<(u64, i64)>,
-    retain_until: Option<Timestamp>,
-) -> u64 {
-    let log = logs.of(&Pool::new("pool")).await.unwrap().database(db.0);
-    let parked = match floor {
-        Some((position, time_micros)) => {
-            let observed = log.observe_head().await.unwrap();
-            log.raise_restorable_floor(observed, RestorableFloor { position, time_micros: Some(time_micros) }, logkeeper_contract::Lsn(position)).await.unwrap()
-        }
-        None => log.head().await.unwrap(),
-    };
-    let Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, .. }, .. }) = parked.value else {
-        panic!("expected a parked head before terminal seal");
-    };
-    let decision = TerminalDecision {
-        retain_for: if retain_until.is_some() { 3_600 } else { 0 },
-        ..TerminalDecision::successor(successor, TerminalCut { position: through.0, time_micros: None }, [9; 32])
-    };
-    let end = Next::End(Ending::Terminal {
-        expected_end: through,
-        memo: decision.memo().unwrap().encode().into_bytes(),
-    });
-    log.heads.seal(&log.db, parked.version, end).await.unwrap();
-    let scoped = ScopedTerminalRecord {
-        pool: Pool::new("pool"),
-        name: name.into(),
-        record: TerminalRecord::Sealed(decision),
-        retain_until,
-    };
-    let key = TerminalRegisters::terminal_key(&Cell::new("cell"), db).unwrap();
-    assert!(matches!(cas_at(registers.shared().objects(), &key, None, &scoped, 6).await.unwrap(), CasOutcome::Applied(_)));
-    through.0
 }
 
 fn sealed_request(db: Db, after: u64, through: Option<u64>, limit_groups: u32) -> proto::SealedChangesRequest {
