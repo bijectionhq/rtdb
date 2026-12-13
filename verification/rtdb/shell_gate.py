@@ -6176,10 +6176,11 @@ class ShellTests(unittest.TestCase):
             "append-witness", "the placed append updates the witness at the acknowledged end and checks that end",
             "if appended.end != expected {", ("if false {",),
         )
-        upper = "let upper = witnessed.map_or(Timestamp::MAX, |witness| Timestamp(witness.hi));"
+        upper = ("let upper = witnessed.map_or(Timestamp::MAX, "
+                 "|witness| witness.time_floor().map_or(Timestamp::MAX, Timestamp));")
         self.check_rejected_replacements(
             "append-witness", "the append upper bound comes from the keepers or fails closed",
-            upper, (upper.replace("Timestamp::MAX", "Timestamp::MIN"), upper.replace("witness.hi", "witness.lo")),
+            upper, (upper.replace("Timestamp::MAX", "Timestamp::MIN", 1), upper.replace("time_floor()", "earliest()")),
         )
 
     def test_every_stored_frame_has_a_bounded_overhead(self):
@@ -8978,11 +8979,12 @@ class ShellTests(unittest.TestCase):
     def test_reserved_keeper_groups_use_their_own_acknowledged_witness(self):
         for law, original, replacement in (
             ("a reserved keeper group updates its own acknowledged witness and checks the end",
-             "let upper = Timestamp(ack.witnessed.hi);", "let upper = Timestamp(ack.witnessed.lo);"),
+             "let upper = ack.stamps.time_floor().map_or(Timestamp::MAX, Timestamp);",
+             "let upper = ack.stamps.earliest().map_or(Timestamp::MAX, Timestamp);"),
             ("a reserved keeper group updates its own acknowledged witness and checks the end",
              "if ack.end != expected {", "if false {"),
             ("the final keeper group's quorum covers the earlier groups of the reserved append",
-             "previous.max(upper)", "previous.min(upper)"),
+             "landed = Some((at, upper));", "landed = landed.or(Some((at, upper)));"),
         ):
             self.check_rejected_replacements("append-witness", law, original, (replacement,))
 
