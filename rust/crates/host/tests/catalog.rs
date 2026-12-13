@@ -46,11 +46,38 @@ impl CatalogMetrics for Runtime {
         let gauge = |name: &str, database: &str, value| CatalogMetric::Gauge {
             name: name.into(), tags: BTreeMap::from([("database".into(), database.into())]), unit: None, value,
         };
-        Ok(CatalogRows::new(vec![
+        let mut rows = vec![
             gauge("local", "rtdb", 2.0),
             gauge("foreign", "other", 3.0),
             gauge("process", "", 4.0),
-        ], self.0.reserve(4096)?))
+        ];
+        for (database, observations) in [("rtdb", 2), ("other", 3)] {
+            let tags = BTreeMap::from([("database".into(), database.into())]);
+            rows.push(CatalogMetric::Timer {
+                name: "rtdb.replica.family.process".into(),
+                tags: tags.clone(),
+                count: observations,
+                total_ns: 20.0,
+                percentiles_ns: [10.0; 6],
+                mean_ns: Some(10),
+                max_ns: Some(10),
+                p75_ns: None,
+                p95_ns: None,
+                p99_ns: None,
+                p999_ns: None,
+            });
+            rows.push(CatalogMetric::Counter {
+                name: "fixture.database".into(),
+                tags,
+                count: observations as f64,
+            });
+        }
+        rows.push(CatalogMetric::Counter {
+            name: "fixture.process".into(),
+            tags: BTreeMap::new(),
+            count: 4.0,
+        });
+        Ok(CatalogRows::new(rows, self.0.reserve(4096)?))
     }
 }
 #[async_trait]
@@ -124,6 +151,22 @@ async fn catalog_roles_share_a_namespace_and_sort_login_names_before_granted_rol
         vec![Value::Utf8("role\u{ff21}".into()), Value::Bool(false), Value::Bool(false)],
     ]);
     assert_eq!(query(&context, "SELECT passwd IS NULL AS redacted FROM pg_user").await, vec![vec![Value::Bool(true)]]);
+}
+
+#[tokio::test]
+async fn sql_timers_and_counters_hide_other_databases() {
+    let context = context(true, None);
+    assert_eq!(
+        query(&context, "SELECT name, count FROM xt.metrics_timers ORDER BY name, count").await,
+        [vec![Value::Utf8("rtdb.replica.family.process".into()), Value::I64(2)]],
+    );
+    assert_eq!(
+        query(&context, "SELECT name, count FROM xt.metrics_counters ORDER BY name, count").await,
+        [
+            vec![Value::Utf8("fixture.database".into()), Value::F64(2.0)],
+            vec![Value::Utf8("fixture.process".into()), Value::F64(4.0)],
+        ],
+    );
 }
 
 #[tokio::test]

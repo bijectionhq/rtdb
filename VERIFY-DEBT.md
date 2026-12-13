@@ -6500,3 +6500,8 @@ Implementation only under owner items 31 and 33. The following commands and reca
 - After the underlying findings close, run `cargo test --locked -p rtdb-host --test authz_noninterference -- --ignored` and remove each `OPEN` marker only after its contract passes.
   The ignored cases track S1 catalog projection, S2 roster isolation, S3 numeric metrics, C3 identity proof, C4 cosmetic roles, C5 signed birth and pool admission, C7 native and direct Data refusal, C8 erasure authority, and OIDC audience binding.
 - The Rust tests were written and remain unrun under resume brief items 31 and 33.
+
+### Authz deny by default · diagnostic disclosure post-review
+
+- Written and unrun: `cargo test --locked -p rtdb-host --test catalog sql_timers_and_counters_hide_other_databases` and `cargo test --locked -p rtdb-host --test health node_wide_http_metrics_require_control_on_the_system_database`.
+- Updated and unrun: `cargo test --locked -p rtdb-host --test session authorization_relations_require_read_on_the_system_database`.

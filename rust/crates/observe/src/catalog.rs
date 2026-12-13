@@ -28,6 +28,11 @@ pub enum CatalogMetric {
 impl CatalogMetric {
     pub fn name(&self) -> &str { match self { Self::Timer { name, .. } | Self::DistributionSummary { name, .. } | Self::Gauge { name, .. } | Self::Counter { name, .. } => name } }
     pub fn tags(&self) -> &BTreeMap<String, String> { match self { Self::Timer { tags, .. } | Self::DistributionSummary { tags, .. } | Self::Gauge { tags, .. } | Self::Counter { tags, .. } => tags } }
+
+    /// The nonempty database tag identifies a database series.
+    pub fn database_tag(&self) -> Option<&str> {
+        self.tags().get("database").map(String::as_str).filter(|name| !name.is_empty())
+    }
 }
 
 /// Captures one coherent telemetry observation, retaining its allocation ownership.

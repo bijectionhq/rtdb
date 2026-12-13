@@ -16,6 +16,9 @@ Spec: [transaction.allium](../../spec/transaction.allium) · Lean namespace: `RT
 
 ## Scope and invariants
 
+The SQL authorization relations `pg_user`, `pg_roles` and `pg_auth_members` require both `Read` and `ReadProtected` over all labels on the system database and admission to its attachment.
+The SQL metrics relations return database-labelled timers, gauges and counters only for the session's database.
+
 A client can bind an erasure dependency stamp to an ordered decision.
 The canonical request and retry fingerprint commit to the stamp.
 The owner transaction writes a `CustodyEdep` section alongside its row effects, and replay checks it against the request and the effects.

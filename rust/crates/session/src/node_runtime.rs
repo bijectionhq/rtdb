@@ -140,6 +140,9 @@ impl Node {
     }
     pub fn catalog(&self) -> &Arc<LocalCatalog<Database>> { self.placement.catalog() }
 
+    /// The database holding the node's authorization catalog.
+    pub fn system_database(&self) -> &str { &self.runtime.system_database }
+
     /// The attachment lookup port for the node's serving protocols.
     pub fn serving_catalog(&self) -> Arc<dyn rtdb_database::serving::ServingCatalog> { self.catalog().clone() }
 

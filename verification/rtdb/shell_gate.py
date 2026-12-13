@@ -533,6 +533,32 @@ OWNER_CODES = (
 
 
 class ShellTests(unittest.TestCase):
+    def test_authz_diagnostic_disclosure_mutants(self):
+        for law, original, mutants in (
+            ("only a nonempty database tag identifies a database series",
+             'self.tags().get("database").map(String::as_str).filter(|name| !name.is_empty())',
+             ('self.tags().get("database").map(String::as_str)',
+              'self.tags().get("family").map(String::as_str).filter(|name| !name.is_empty())')),
+            ("SQL timers gauges and counters exclude series tagged for other session databases",
+             "if metric.database_tag().is_some_and(|name| name != context.catalog.default_database.as_str()) {",
+             ("if kind == SystemRelationId::MetricsGauges && metric.database_tag().is_some_and(|name| name != context.catalog.default_database.as_str()) {",
+              "if false {")),
+            ("Prometheus includes node series only with Control on the system database",
+             "return may_read_node_metrics;",
+             ("return true;",)),
+            ("Prometheus includes node series only with Control on the system database",
+             "principal.authorize_control(self.node.system_database()).is_ok()",
+             ("principal.authorize_scoped(self.node.system_database(), Right::Read).is_ok()",
+              'principal.authorize_control("tenant").is_ok()')),
+            ("the auth catalog requires unrestricted Read on the admitted system attachment",
+             "if self.principal.reader_scope(system_name) != ReaderScope::Unrestricted {",
+             ("if !matches!(self.principal.labels_on(system_name), LabelCoverage::All) {",)),
+            ("the auth catalog requires unrestricted Read on the admitted system attachment",
+             "&self.principal, system_name, Right::Read, &self.cancellation,",
+             ("&self.principal, system_name, Right::ReadProtected, &self.cancellation,",)),
+        ):
+            self.check_rejected_replacements("authz-deny-by-default", law, original, mutants)
+
     def test_authz_deny_by_default_mutants(self):
         for law, original, mutants in (
             ("omitted login rules match no user-list or OIDC account",

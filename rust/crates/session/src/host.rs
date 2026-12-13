@@ -55,6 +55,6 @@ impl SessionHost {
 
     /// The database holding the node's roles and users.
     pub fn system_database(&self) -> &str {
-        &self.node.runtime.system_database
+        self.node.system_database()
     }
 }

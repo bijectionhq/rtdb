@@ -211,6 +211,30 @@
       "require": {
         "the follower cell heads inherit the configured attachment policy": "let\\s+registers\\s+=\\s+Registers::new\\(store\\.clone\\(\\)\\)\\.with_unprovisioned_access\\(configuration\\.unprovisioned_attachments\\);[\\s\\S]*?HeadAccess::new\\(\\s+registers\\.clone\\(\\),"
       }
+    },
+    {
+      "paths": ["rust/crates/observe/src/catalog.rs"],
+      "require": {
+        "only a nonempty database tag identifies a database series": "fn\\s+database_tag\\(\\&self\\)\\s*->\\s*Option<\\&str>\\s*\\{\\s*self\\.tags\\(\\)\\.get\\(\"database\"\\)\\.map\\(String::as_str\\)\\.filter\\(\\|name\\|\\s*!name\\.is_empty\\(\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/query/src/catalog_relation.rs"],
+      "require": {
+        "SQL timers gauges and counters exclude series tagged for other session databases": "SystemRelationId::MetricsTimers\\s*\\|\\s*SystemRelationId::MetricsGauges\\s*\\|\\s*SystemRelationId::MetricsCounters\\s*=>\\s*\\{\\s*let metrics = metrics\\.as_ref\\(\\)[^;]+;\\s*for\\s+\\(index,\\s*metric\\)\\s+in\\s+metrics\\.rows\\(\\)\\.iter\\(\\)\\.enumerate\\(\\)\\s*\\{\\s*context\\.check_cancelled_at\\(index\\)\\?;\\s*if\\s+metric\\.database_tag\\(\\)\\.is_some_and\\(\\|name\\|\\s*name\\s*!=\\s*context\\.catalog\\.default_database\\.as_str\\(\\)\\)\\s*\\{\\s*continue;\\s*\\}\\s*if\\s+let\\s+Some\\(page\\)\\s*=\\s*metric_record"
+      }
+    },
+    {
+      "paths": ["rust/crates/host/src/health/admin.rs"],
+      "require": {
+        "Prometheus includes node series only with Control on the system database": "principal\\.revalidate\\(self\\.node\\.now\\(\\)\\)\\.await\\?;[\\s\\S]*?let\\s+may_read_node_metrics\\s*=\\s*principal\\.authorize_control\\(self\\.node\\.system_database\\(\\)\\)\\.is_ok\\(\\);[\\s\\S]*?rows\\.rows\\(\\)\\.iter\\(\\)\\.filter\\(\\|row\\|\\s*\\{\\s*let\\s+Some\\(name\\)\\s*=\\s*row\\.database_tag\\(\\)\\s+else\\s*\\{\\s*return\\s+may_read_node_metrics;\\s*\\};"
+      }
+    },
+    {
+      "paths": ["rust/crates/session/src/node_runtime/runtime.rs"],
+      "require": {
+        "the auth catalog requires unrestricted Read on the admitted system attachment": "impl\\s+SystemRelation\\s+for\\s+NodeAuthSystemRelation\\s*\\{[\\s\\S]*?let\\s+system_name\\s*=\\s*self\\.node\\.system_database\\(\\);\\s*if\\s+self\\.principal\\.reader_scope\\(system_name\\)\\s*!=\\s*ReaderScope::Unrestricted\\s*\\{\\s*return\\s+Err\\(crate::admission::catalog_not_admitted\\(\\)\\);\\s*\\}\\s*let\\s+system_database\\s*=\\s*ServiceAdmission::new\\(self\\.node\\.clone\\(\\)\\)\\.resolve_and_check\\(\\s*\\&self\\.principal,\\s*system_name,\\s*Right::Read,\\s*\\&self\\.cancellation,\\s*\\)\\?;\\s*let\\s+memberships\\s*=\\s*match\\s+id"
+      }
     }
   ]
 }

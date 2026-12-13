@@ -691,9 +691,7 @@ fn catalog_pages(
                 let metrics = metrics.as_ref().ok_or_else(|| invalid(crate::errors::CATALOG_RUNTIME, "Telemetry snapshot is absent"))?;
                 for (index, metric) in metrics.rows().iter().enumerate() {
                     context.check_cancelled_at(index)?;
-                    if kind == SystemRelationId::MetricsGauges
-                        && metric.tags().get("database").is_some_and(|name| !name.is_empty() && name != &context.catalog.default_database)
-                    {
+                    if metric.database_tag().is_some_and(|name| name != context.catalog.default_database.as_str()) {
                         continue;
                     }
                     if let Some(page) = metric_record(&mut output, kind, metric)? { yield page; }

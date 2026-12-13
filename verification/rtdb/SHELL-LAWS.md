@@ -588,3 +588,12 @@ Their runtime and proof verification is recorded in `VERIFY-DEBT.md`.
 | REBOUND | An unpublished fork yields no admission birth key. | `route-journal` on the resolved access state |
 | REBOUND | Opening a cursor pin requires the same write right as a named hold. | `change-feed` on the whole-right admission gate |
 | GONE BY DESIGN | The distinct `rtdb.multi/adapter-access` diagnostic for a present but unauthorized pool name exposed its existence. | `authz-deny-by-default` binds both cases to one typed Gone refusal. |
+
+## Authz diagnostic disclosure post-review
+
+| Classification | Law and control | Binding |
+| --- | --- | --- |
+| NEW | A nonempty database tag identifies a database series. The controls reject a different tag key and treating an empty tag as a database name. | `authz-deny-by-default` on `CatalogMetric::database_tag` |
+| NEW | SQL timers, gauges and counters filter out other databases' series before projecting a row. The controls reject filtering gauges alone and bypassing the filter. | `authz-deny-by-default` on the shared metrics relation scan |
+| NEW | Prometheus requires system-database Control to include process-wide rows. The controls reject unconditional inclusion, a Read grant, and Control for a different database. | `authz-deny-by-default` on the health scrape |
+| NEW | The SQL authorization catalog requires both unrestricted reader scope and Read admission to the system attachment. The controls reject all-label checks alone and using ReadProtected alone for admission. | `authz-deny-by-default` on `NodeAuthSystemRelation::open` |

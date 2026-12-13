@@ -2,14 +2,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use rtdb_auth::{AuthUser, AuthUsers, LabelCoverage, Principal, Right};
+use rtdb_auth::{AuthUser, AuthUsers, Principal, Right};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch};
 use rtdb_database::read_selector::ReadSelector;
 use rtdb_observe::{CatalogMetrics, CatalogRows};
 use rtdb_plan::{Scan, SystemRelation, SystemRelationId};
 use rtdb_query::catalog_relation::{CatalogColumns, Cell, catalog_name_order, checked, scale};
-use rtdb_value::{error::{Anomaly, Result}, hash::ValueHash};
+use rtdb_value::{error::{Anomaly, Result}, hash::ValueHash, labels::ReaderScope};
 use tokio_util::sync::CancellationToken;
 
 use crate::{MembershipRead, ServiceAdmission, check_attachment, role_memberships};
@@ -65,8 +65,8 @@ impl SystemRelation for NodeAuthSystemRelation {
     ) -> Result<BoxBatchCursor> {
         self.cancellation.run_until_cancelled(self.principal.revalidate(self.node.now())).await
             .ok_or_else(|| Anomaly::from_code(crate::errors::CONNECTION_CANCELLED, "Authorization catalog read was cancelled"))??;
-        let system_name = &self.node.runtime.system_database;
-        if !matches!(self.principal.labels_on(system_name), LabelCoverage::All) {
+        let system_name = self.node.system_database();
+        if self.principal.reader_scope(system_name) != ReaderScope::Unrestricted {
             return Err(crate::admission::catalog_not_admitted());
         }
         let system_database = ServiceAdmission::new(self.node.clone()).resolve_and_check(

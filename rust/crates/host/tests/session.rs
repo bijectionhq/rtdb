@@ -50,30 +50,46 @@ fn read_write() -> TransactionSettings { TransactionSettings { access: Some(Acce
 
 #[tokio::test]
 async fn authorization_relations_require_read_on_the_system_database() {
-    use rtdb_auth::{AccessPolicy, AccountIdentity, Principal, Right, RightSet, UserName};
+    use rtdb_auth::{AccessPolicy, AccountIdentity, PolicyGrant, Principal, Right, RightSet, UserName};
 
     let node = Placed::start(local()).await;
     node.attach("tenant").await;
-    let principal = |system_read| {
-        let mut grants = BTreeMap::from([("tenant".into(), RightSet::only(Right::Read))]);
-        if system_read { grants.insert("rtdb".into(), RightSet::only(Right::Read)); }
-        Principal::configured(
+    let read = RightSet::only(Right::Read);
+    let protected = RightSet::only(Right::ReadProtected);
+    let full_read = read.union(protected);
+    for (system_grant, allowed) in [
+        (None, false),
+        (Some(PolicyGrant::rights(read)), false),
+        (Some(PolicyGrant::rights(protected)), false),
+        (Some(PolicyGrant::scoped(full_read, Default::default())), false),
+        (Some(PolicyGrant::rights(full_read)), true),
+    ] {
+        let mut grants = BTreeMap::from([("tenant".into(), PolicyGrant::rights(read))]);
+        if let Some(grant) = system_grant {
+            grants.insert("rtdb".into(), grant);
+        }
+        let principal = Principal::configured(
             AccountIdentity::Local(UserName::new("reader").unwrap()),
-            AccessPolicy::new(RightSet::NONE, grants), node.node.memory(),
-        ).unwrap()
-    };
-    let mut tenant = node.node.session("tenant", principal(false)).unwrap();
-    let mut authorized = node.node.session("tenant", principal(true)).unwrap();
-    for sql in ["SELECT * FROM pg_user", "SELECT * FROM pg_roles", "SELECT * FROM pg_auth_members"] {
-        let error = match tenant.query_sql(sql, vec![]).await {
-            Ok(mut cursor) => cursor.next_batch().await.err().expect("authorization relation must be refused"),
-            Err(error) => error,
-        };
-        assert_eq!(error.code, rtdb_auth::errors::DATABASE_NOT_GRANTED);
-        let mut cursor = authorized.query_sql(sql, vec![]).await.unwrap();
-        assert!(cursor.next_batch().await.is_ok());
+            AccessPolicy::with_labels(PolicyGrant::rights(RightSet::NONE), grants),
+            node.node.memory(),
+        ).unwrap();
+        let mut session = node.node.session("tenant", principal).unwrap();
+        for sql in ["SELECT * FROM pg_user", "SELECT * FROM pg_roles", "SELECT * FROM pg_auth_members"] {
+            let result = match session.query_sql(sql, vec![]).await {
+                Ok(mut cursor) => cursor.next_batch().await.map(|_| ()),
+                Err(error) => Err(error),
+            };
+            if allowed {
+                result.unwrap();
+            } else {
+                assert_eq!(
+                    result.expect_err(sql).code,
+                    rtdb_auth::errors::DATABASE_NOT_GRANTED,
+                    "{sql}",
+                );
+            }
+        }
     }
-    drop((tenant, authorized));
     node.stop().await;
 }
 

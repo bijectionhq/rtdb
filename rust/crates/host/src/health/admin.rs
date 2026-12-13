@@ -84,10 +84,11 @@ impl AdminRoutes {
         // A catalog replacement during sampling can change which birth a series name denotes.
         let catalog_is_current = Arc::ptr_eq(&attachments, &self.node.catalog().open_database_map());
         let admission = ServiceAdmission::new(self.node.clone());
+        let may_read_node_metrics = principal.authorize_control(self.node.system_database()).is_ok();
         let _visible_memory = self.node.memory().reserve(rows.rows().len().saturating_mul(size_of::<&CatalogMetric>()))?;
         let visible: Vec<_> = rows.rows().iter().filter(|row| {
-            let Some(name) = row.tags().get("database").filter(|name| !name.is_empty()) else {
-                return true;
+            let Some(name) = row.database_tag() else {
+                return may_read_node_metrics;
             };
             catalog_is_current
                 && attachments.get(name).is_some_and(|sampled| admission

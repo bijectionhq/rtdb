@@ -1,9 +1,10 @@
 #![recursion_limit = "256"]
 
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
+use base64::{Engine, engine::general_purpose::STANDARD};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_session::node_runtime::{Node, NodeOptions, NodeServices};
-use rtdb_auth::{AuthConfig, AuthUser, AuthUsers, Authenticator, Secret};
+use rtdb_auth::{AuthConfig, AuthUser, AuthUsers, Authenticator, Method, MethodRule, PasswordHash, PolicyGrant, Right, RightSet, Secret};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_host::{health::{HealthConfig, HealthDriver}, prometheus};
 use rtdb_tx::transaction_api::TransactionAuthorization;
@@ -18,7 +19,14 @@ impl AuthUsers for Fixtures {
 }
 impl CatalogMetrics for Fixtures {
     fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> {
-        Ok(CatalogRows::new(vec![CatalogMetric::Counter { name: "query.error".into(), tags: BTreeMap::new(), count: 3.0 }], Arc::new(())))
+        Ok(CatalogRows::new(vec![
+            CatalogMetric::Counter { name: "query.error".into(), tags: BTreeMap::new(), count: 3.0 },
+            CatalogMetric::Counter {
+                name: "query.empty_db".into(),
+                tags: BTreeMap::from([("database".into(), String::new())]),
+                count: 2.0,
+            },
+        ], Arc::new(())))
     }
 }
 
@@ -76,6 +84,51 @@ async fn health_listener_routes_real_requests_and_joins_idle_connections() {
     tokio::time::timeout(Duration::from_secs(5), task).await.unwrap().unwrap().unwrap();
     drop(idle);
     assert!(tokio::net::TcpStream::connect(health.address().as_tcp().unwrap()).await.is_err());
+    node.shutdown();
+    node_task.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn node_wide_http_metrics_require_control_on_the_system_database() {
+    let services = rtdb_host::node_assembly::local_services(Arc::new(Fixtures), Arc::new(Fixtures), Arc::new(Fixtures));
+    let (node, node_driver) = rtdb_host::node_assembly::open(NodeOptions::default(), services).await.unwrap();
+    let node_task = tokio::spawn(node_driver.run());
+    let password = PasswordHash::bcrypt("fixture").unwrap();
+    let control = PolicyGrant::rights(RightSet::NONE).with_control().unwrap();
+    let read = PolicyGrant::rights(RightSet::only(Right::Read).with(Right::ReadProtected));
+    let auth = Authenticator::open(AuthConfig::UserList {
+        users: ["ungranted", "reader", "tenant_operator", "system_operator"].into_iter()
+            .map(|user| (user.into(), password.clone())).collect(),
+        rules: vec![MethodRule::any(Method::Password)],
+        grants: [
+            ("reader".into(), [("rtdb".into(), read)].into()),
+            ("tenant_operator".into(), [("tenant".into(), control.clone())].into()),
+            ("system_operator".into(), [("rtdb".into(), control)].into()),
+        ].into(),
+    }, node.memory().clone(), node.clock().clone(), None).await.unwrap();
+    let network = Arc::new(rtdb_net::TcpNetwork::new(node.monotonic()));
+    let (health, driver) = HealthDriver::bind(HealthConfig::default(), network.as_ref(),
+        node.clone(), Arc::new(Fixtures), auth, &CancellationToken::new()).await.unwrap();
+    let task = tokio::spawn(driver.run());
+    let base = format!("http://{}", health.address());
+    let endpoint = rtdb_outbound::InfrastructureEndpoint::new(&base, None).unwrap();
+    let grant = rtdb_outbound::Infrastructure::new(network, vec![endpoint], None).unwrap();
+    let client = rtdb_outbound::HttpClient::new(grant, MemoryBudget::new(1 << 20));
+    for (user, visible) in [
+        ("ungranted", false), ("reader", false), ("tenant_operator", false), ("system_operator", true),
+    ] {
+        let authorization = format!("Basic {}", STANDARD.encode(format!("{user}:fixture")));
+        let request = http::Request::builder().method(http::Method::GET).uri(format!("{base}/metrics"))
+            .header(http::header::AUTHORIZATION, authorization).body(bytes::Bytes::new()).unwrap();
+        let response = client.stream(request, rtdb_outbound::NonZeroTimeout::from_secs(5).unwrap(),
+            std::num::NonZeroUsize::new(1 << 20).unwrap()).await.unwrap();
+        assert_eq!(response.status(), 200, "{user}");
+        let body = response.text().await.unwrap();
+        assert_eq!(body.contains("query_error_total 3"), visible, "{user}");
+        assert_eq!(body.contains("query_empty_db_total{database=\"\"} 2"), visible, "{user}");
+    }
+    health.shutdown();
+    task.await.unwrap().unwrap();
     node.shutdown();
     node_task.await.unwrap().unwrap();
 }

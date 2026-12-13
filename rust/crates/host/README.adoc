@@ -14,6 +14,7 @@ An explicit non-loopback bind serves public probes only.
 On the loopback bind, `GET /metrics` and `/system/` requests use the client listeners' configured Password or Client Credentials login with the accepted peer address.
 Each request supplies fresh credentials through HTTP Basic for Password or `Authorization: Client <base64(client-id:client-secret)>` for Client Credentials.
 Prometheus exports a database-labelled series only when the caller has an unrestricted-label Read grant and the current attachment admits the caller.
+Series with an empty or absent database label require Control on the system database.
 `POST /system/finish-block?db=<name>` requires Control and tenant access for the single named attachment.
 The raw `db` value must match the database name.
 Missing, empty, or duplicate `db` parameters return HTTP 400.
