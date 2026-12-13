@@ -2230,7 +2230,7 @@ async fn all_label_native_receipts_are_private_to_the_authenticated_principal() 
 
     let legacy_body = put(3, 30);
     let memory = &running.cell.memory;
-    let old = rtdb_native_api::transact::request(legacy_body.clone(), memory, &|_, _, _, _, _| unreachable!()).unwrap();
+    let old = rtdb_native_api::transact::request(legacy_body.clone(), memory, &|_, _, _, _, _, _| unreachable!()).unwrap();
     let ordered = OrderedTransaction::from_native(old, memory.reserve(4096).unwrap()).unwrap();
     let seat = running.seat(DEFAULT_DATABASE);
     let legacy = seat.handle().transact(ordered).await.unwrap();
