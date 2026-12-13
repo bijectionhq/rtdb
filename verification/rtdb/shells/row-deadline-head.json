@@ -118,7 +118,7 @@
         "rust/crates/embedded/src/memory/deadlines.rs"
       ],
       "require": {
-        "the embedded owner selects and applies through the shared reaction decision (R73)": "let decision = self\\.reactions\\.decide\\(at, selected, \\|interests, decision\\| \\{[\\s\\S]*?interests\\.observe\\(decision, rows\\.iter\\(\\)\\.map\\(\\|\\(table, key\\)\\| \\(table, key\\.as_slice\\(\\)\\)\\),\\s*\\|table, key\\| keys\\.row_coordinate\\(table, key\\)\\)\\s*\\}\\)\\?;[\\s\\S]*?for observed in \\[&decision, &keyed\\] \\{\\s*for \\(address, edit\\) in observed\\.slots\\(\\) \\{[\\s\\S]*?edit\\.apply\\(observed\\.version\\(\\), slots\\)\\?;"
+        "the embedded owner selects and applies through the shared reaction decision (R73)": "let decision = self\\.reactions\\.decide\\(at, selected, \\|interests, decision\\| \\{[\\s\\S]*?interests\\.observe\\(decision, rows\\.iter\\(\\)\\.map\\(\\|\\(table, key\\)\\| \\(table, key\\.as_slice\\(\\)\\)\\),\\s*\\|table, key\\| keys\\.row_coordinate\\(table, key\\)\\)\\s*\\}\\)\\?;[\\s\\S]*?for observed in \\[&decision, &keyed\\] \\{\\s*for \\(address, edit\\) in observed\\.slots\\(\\) \\{[\\s\\S]*?edit\\.apply\\(observed\\.version\\(\\), &mut slots\\)\\?;\\s*self\\.deadlines\\.replace\\(row\\.clone\\(\\), slots\\);"
       }
     }
   ]

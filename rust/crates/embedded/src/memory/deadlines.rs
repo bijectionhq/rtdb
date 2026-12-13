@@ -1,6 +1,6 @@
 //! Passive row-deadline slots on an embedded database's head.
 
-use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, ops::Deref, sync::Arc};
 
 use rtdb_format::event::{ChangeEventOrder, change_event_key, is_writer_change_key};
 use rtdb_history::fork_filter::ForkFilter;
@@ -17,10 +17,93 @@ use uuid::Uuid;
 use rtdb_typed::{
     changes::{ChangeAction, ChangeCursor, KeySelector, KeyedSelection, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneGuard, LaneOrigin, LaneProgress, LanePublication}},
     model::TableName,
-    submit::{Mutation, Write, reaction::{AdmittedInterest, EnrollmentEdit, ReactionAddress, ReactionDebt, ReactionDebtSelection, ReactionDecision, ReactionFiring, ReactionLaneLookup, ReactionRegistry}},
+    submit::{Mutation, Write, reaction::{AdmittedInterest, EnrollmentEdit, ReactionAddress, ReactionDebt, ReactionDebtAddress, ReactionDebtChange, ReactionDebtCounts, ReactionDebtSelection, ReactionDecision, ReactionFiring, ReactionLaneLookup, ReactionRegistry}},
 };
 
 use super::{KeyedHistory, MemoryDatabase, Result, State, StoredChange, sort_feed};
+
+/// The passive deadline state of one embedded snapshot.
+#[derive(Clone, Default)]
+pub(super) struct DeadlineSlots {
+    rows: BTreeMap<RowAddress, Slots>,
+    counts: BTreeMap<ReactionDebtSelection, ReactionDebtCounts>,
+    armed: BTreeSet<(ReactionDebtSelection, i64, ReactionDebtAddress)>,
+}
+
+impl Deref for DeadlineSlots {
+    type Target = BTreeMap<RowAddress, Slots>;
+
+    fn deref(&self) -> &Self::Target { &self.rows }
+}
+
+impl DeadlineSlots {
+    fn reaction_debt(&self, place: &ReactionDebtSelection) -> ReactionDebt {
+        let counts = self.counts.get(place).copied().unwrap_or_default();
+        let earliest = if counts.has_armed() {
+            self.armed.range((place.clone(), i64::MIN, ReactionDebtAddress::Ordinary)..)
+                .next().filter(|(selected, _, _)| selected == place).map(|(_, at, _)| *at)
+        } else {
+            None
+        };
+        counts.observation(earliest).expect("the deadline state maintains its armed due index")
+    }
+
+    pub(super) fn replace(&mut self, row: RowAddress, next: Slots) {
+        let empty = Slots::default();
+        let before = self.rows.get(&row).unwrap_or(&empty);
+        if let Some(change) = ReactionDebtChange::between(&row, before, &next) {
+            Self::maintain_debt(&mut self.counts, &mut self.armed, change);
+        }
+        if next.is_empty() {
+            self.rows.remove(&row);
+        } else {
+            self.rows.insert(row, next);
+        }
+    }
+
+    pub(super) fn retain(&mut self, mut keep: impl FnMut(&RowAddress, &mut Slots) -> bool) {
+        self.rows.retain(|row, slots| {
+            let before = slots.clone();
+            let kept = keep(row, slots);
+            let empty = Slots::default();
+            let next = if kept { &*slots } else { &empty };
+            if let Some(change) = ReactionDebtChange::between(row, &before, next) {
+                Self::maintain_debt(&mut self.counts, &mut self.armed, change);
+            }
+            kept
+        });
+    }
+
+    fn from_rows(rows: BTreeMap<RowAddress, Slots>) -> Self {
+        let mut state = Self { rows, ..Self::default() };
+        for (row, slots) in &state.rows {
+            if let Some(change) = ReactionDebtChange::between(row, &Slots::default(), slots) {
+                Self::maintain_debt(&mut state.counts, &mut state.armed, change);
+            }
+        }
+        state
+    }
+
+    fn maintain_debt(
+        counts: &mut BTreeMap<ReactionDebtSelection, ReactionDebtCounts>,
+        armed: &mut BTreeSet<(ReactionDebtSelection, i64, ReactionDebtAddress)>,
+        change: ReactionDebtChange,
+    ) {
+        let next = counts.get(&change.place).copied().unwrap_or_default()
+            .apply(&change).expect("a reaction slot contributes to its deadline counts");
+        if let Some(at) = change.before_due() {
+            armed.remove(&(change.place.clone(), at, change.address));
+        }
+        if let Some(at) = change.after_due() {
+            armed.insert((change.place.clone(), at, change.address));
+        }
+        if next.is_empty() {
+            counts.remove(&change.place);
+        } else {
+            counts.insert(change.place, next);
+        }
+    }
+}
 
 impl MemoryDatabase {
     /// The armed and fired reaction debt of one place at the current embedded snapshot.
@@ -29,14 +112,7 @@ impl MemoryDatabase {
     ) -> Result<ReactionDebt> {
         rtdb_typed::submit::reaction::require_read_scope(Some(scope))?;
         self.require_live()?;
-        let mut debt = ReactionDebt::default();
-        if let Some(slots) = self.state.deadlines.get(place.ordinary()) {
-            debt.observe(place, place.ordinary(), slots);
-        }
-        for (row, slots) in self.state.deadlines.range(place.lanes()) {
-            debt.observe(place, row, slots);
-        }
-        Ok(debt)
+        Ok(self.state.deadlines.reaction_debt(place))
     }
 
     /// Open a current lane by its enroller, exact place, selector and revision.
@@ -179,11 +255,7 @@ impl MemoryDatabase {
 
         let state = Arc::make_mut(&mut self.state);
         for (row, slots) in changes {
-            if slots.is_empty() {
-                state.deadlines.remove(&row);
-            } else {
-                state.deadlines.insert(row, slots);
-            }
+            state.deadlines.replace(row, slots);
         }
         let entry = self.history.get_mut(&self.head).expect("the head snapshot is retained");
         entry.state = Arc::clone(&self.state);
@@ -247,7 +319,7 @@ impl MemoryDatabase {
         let cap_time = self.timed_cut(cap, state).system_time;
         let revision = Version(marker);
         let mut reactions = BTreeMap::new();
-        for (row, slots) in &state.deadlines {
+        for (row, slots) in state.deadlines.iter() {
             let Some((_, id)) = ReactionAddress::parts(&row.row_key) else { continue; };
             let reconciled = slots.rewind_reaction(self.state.deadlines.get(row), cap_time, marker, cap);
             let layout = state.reactions.enrollment(id).and_then(AdmittedInterest::layout);
@@ -265,10 +337,11 @@ impl MemoryDatabase {
                     .map(|(role, armed)| (role.to_owned(), armed)).collect();
                 (row.clone(), armings)
             }).collect();
-        state.deadlines = reconcile_restored_slots(
+        let mut restored = reconcile_restored_slots(
             folded, &self.state.deadlines, cap_time, marker, cap, self.retention.witnessed_time(),
         );
-        state.deadlines.extend(reactions);
+        restored.extend(reactions);
+        state.deadlines = DeadlineSlots::from_rows(restored);
         Ok(())
     }
 }
@@ -325,9 +398,9 @@ impl State {
         for observed in [&decision, &keyed] {
             for (address, edit) in observed.slots() {
                 let row = address.row();
-                let slots = self.deadlines.entry(row.clone()).or_default();
-                edit.apply(observed.version(), slots)?;
-                if slots.is_empty() { self.deadlines.remove(row); }
+                let mut slots = self.deadlines.get(row).cloned().unwrap_or_default();
+                edit.apply(observed.version(), &mut slots)?;
+                self.deadlines.replace(row.clone(), slots);
             }
         }
         for (address, _, edit) in decision.lane_edits() {
@@ -348,11 +421,7 @@ impl State {
                 |lane, through| db.require_lane_cursor(address, key, lane, through),
                 |lane| db.newest_lane_receipt(address, key, lane, at, feed))?;
             if let Some(staged) = staged {
-                if staged.successor.is_empty() {
-                    self.deadlines.remove(lane_address.row());
-                } else {
-                    self.deadlines.insert(lane_address.row().clone(), staged.successor);
-                }
+                self.deadlines.replace(lane_address.row().clone(), staged.successor);
                 self.reaction_progress.insert(address.clone(), staged.progress);
             }
         }

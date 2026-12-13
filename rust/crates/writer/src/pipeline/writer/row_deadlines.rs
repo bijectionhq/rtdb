@@ -21,6 +21,7 @@ use rtdb_value::{coord::Version, error::{Anomaly, ConflictKind, ForbiddenKind, K
 use uuid::Uuid;
 
 use super::{Append, AttemptError, Authority, WriterCore};
+use super::super::AppendAuthority;
 use reactions::{KeyedObservations, ReactionInterests};
 
 /// The row-deadline changes a record decides: the rows it removes, whose deadlines all end first
@@ -599,6 +600,27 @@ pub(super) struct OwnerReactions {
 }
 
 impl WriterCore {
+    pub(in crate::pipeline) async fn upgrade_reaction_debt(&self, log: &DatabaseLog, authority: AppendAuthority) -> Result<()> {
+        let Some(objects) = &self.options().row_deadline_store else { return Ok(()); };
+        let pool = Pool::new(log.db.pool.name.as_str());
+        let index = RowDeadlineIndex::new(objects, &self.options().memory, &pool, Db(log.database()));
+        let mut observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
+        for _ in 0..8 {
+            if observed.writer_epoch != authority.epoch.0 { return Err(rtdb_log::no_writer()); }
+            let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed.head).await.map_err(rtdb_log::log_error)?
+                else { return Ok(()); };
+            let next = index.stage_reaction_debt_upgrade(roots).await?;
+            if next == roots { return Ok(()); }
+            match log.compare_row_deadline_roots(observed.head, next).await {
+                Ok(_) => return Ok(()),
+                Err(WriteError::Definite(Refusal::HeadMoved { .. })) =>
+                    observed = log.observe_head().await.map_err(rtdb_log::log_error)?,
+                Err(error) => return Err(rtdb_log::write_error(error)),
+            }
+        }
+        Err(rtdb_log::log_error(Refusal::Busy))
+    }
+
     pub(in crate::pipeline) async fn arm_recovered_reaction_conversions(&self, log: &DatabaseLog) -> Result<()> {
         let (Some(objects), Some(reporter)) = (&self.options().row_deadline_store, &self.options().due_reporter)
             else { return Ok(()); };

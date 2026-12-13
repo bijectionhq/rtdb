@@ -1404,6 +1404,7 @@ async fn reaction_debt_observes_the_armed_successor_at_the_conversion_root() {
     };
     let empty = observe(&mut client, &request).await;
     assert_eq!((empty.armed, empty.fired, empty.earliest_armed_at_micros), (0, 0, None));
+    assert_eq!(empty.through.as_ref().unwrap().database_id, request.database_id);
     assert_eq!(empty.slots_root, roots.slots.map(|root| Bytes::copy_from_slice(&root)));
     let restricted = Some(Outcome::Refusal(proto::Refusal::new(
         Reason::Forbidden(Empty {}), proto::RefusalEffect::NotApplied,

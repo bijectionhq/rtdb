@@ -153,6 +153,8 @@ impl RowDeadlineIndex<'_> {
         let root = self.pages.root(roots.slots).await?;
         let Some(enrollment) = self.enrollment_at(root.as_ref(), id).await? else { return Ok((roots, None)); };
         enrollment.require_principal(principal)?;
+        let roots = self.stage_reaction_debt_upgrade(roots).await?;
+        let root = self.pages.root(roots.slots).await?;
         let stock = self.reaction_stock(root.as_ref(), principal).await?;
         if stock.owner == 0 || stock.database == 0 {
             return Err(invalid("A reaction enrollment was absent from its quota stock"));
@@ -207,7 +209,7 @@ impl RowDeadlineIndex<'_> {
         Ok(RowDeadlineRoots { slots, ..roots })
     }
 
-    async fn enrollment_at(&self, root: Option<&RootRef>, id: Uuid) -> Result<Option<ReactionEnrollment>> {
+    pub(super) async fn enrollment_at(&self, root: Option<&RootRef>, id: Uuid) -> Result<Option<ReactionEnrollment>> {
         let enrollment: Option<ReactionEnrollment> = self.reaction_value(root, id_key(id), ENROLLMENT_FORMAT).await?;
         if enrollment.as_ref().is_some_and(|entry| entry.interest.id != id) {
             return Err(invalid("The reaction enrollment differs from its id key"));
@@ -237,12 +239,15 @@ impl RowDeadlineIndex<'_> {
         let id = old_or_new.interest.id;
         let value = admit.then(|| encode_envelope(ENROLLMENT_FORMAT, old_or_new)).transpose()?;
         let selected = admit.then(|| encode_envelope(ENROLLMENT_FORMAT, &id)).transpose()?;
-        let edits = BTreeMap::from([
+        let mut edits = BTreeMap::from([
             (id_key(id), value),
             (selection_key(&table, id), selected),
             (owner_key(old_or_new.principal), stock_value(stock.owner)?),
             (vec![DATABASE_STOCK], stock_value(stock.database)?),
         ]);
+        if admit && stock.database == 1 {
+            super::reaction_debt::mark_debt_covered(&mut edits);
+        }
         let slots = self.apply(roots.slots, root, edits).await?;
         Ok(RowDeadlineRoots { slots, ..roots })
     }

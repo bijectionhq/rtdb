@@ -559,6 +559,7 @@ entity SealedSnapshotRead {
 -- The restricted reader receives neither hidden due addresses nor raw history progress.
 -- Only disclosed due positions advance the sealed continuation and watermark.
 -- ReactionDebt uses the same database and visibility admission and refuses a restricted scope before opening the slot root.
+-- It rechecks visibility and deadline custody before returning the selected holder's cut and slot root.
 -- Hosted and embedded debt observations classify the same exact-place reaction slots from their captured deadline state.
 -- QueryWork records the access path, declared indexes, logical rows examined and returned, contributing logical index views and monotonic server time.
 -- Each reported count includes only inputs the caller's R18 visibility and the R52 family erase mask admit at the read's cut.

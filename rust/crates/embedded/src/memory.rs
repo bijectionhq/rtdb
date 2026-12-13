@@ -146,7 +146,7 @@ struct State {
     incarnation: u64,
     tables: BTreeMap<TableName, Table>,
     sections: BTreeMap<rtdb_index::section::SectionKey, Section>,
-    deadlines: BTreeMap<RowAddress, Slots>,
+    deadlines: deadlines::DeadlineSlots,
     reactions: Arc<ReactionRegistry>,
     reaction_lane_origin: rtdb_typed::changes::lanes::LaneOrigin,
     reaction_progress: BTreeMap<rtdb_typed::submit::reaction::ReactionAddress, rtdb_typed::changes::lanes::LaneProgress<ChangeCursor>>,

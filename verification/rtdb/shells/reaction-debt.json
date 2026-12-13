@@ -1,33 +1,75 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/fold-persisted/src/row_deadlines/lanes.rs"],
+      "paths": [
+        "rust/crates/typed/src/submit/reaction.rs"
+      ],
       "require": {
-        "the exact-place tally opens the slot root once for both the ordinary row and every keyed generation": "(?s)pub async fn reaction_debt\\([^}]*?self\\.pages\\.root\\(roots\\.slots\\)\\.await\\?[^}]*?\\};\\s*let ordinary = self\\.read_slots\\(&root,.*?debt\\.observe\\(place, place\\.ordinary\\(\\), &ordinary\\);.*?let lanes = place\\.lanes\\(\\);.*?cow_tree::visit\\(&self\\.pages, &root, keys,.*?debt\\.observe\\(place, &address, &slots\\);"
+        "every reaction-purpose slot projects into its exact table, enrollment and place including ordinary and superseded keyed addresses": "(?s)fn at\\(slots: &Slots\\).*?match slots\\.get\\(REACTION_PURPOSE\\)\\?.*?Slot::Armed\\(armed\\) => Some\\(Self::Armed\\(armed\\.at_micros\\)\\),\\s*Slot::FiredPending\\(_\\) => Some\\(Self::Fired\\).*?pub fn between\\(row: &RowAddress, before: &Slots, after: &Slots\\).*?ReactionAddress::parts\\(&row\\.row_key\\)\\?;\\s*let place = ReactionDebtSelection::new\\(row\\.table\\.clone\\(\\), place, id\\)\\?;\\s*let address = match ReactionAddress::lane_parts\\(&row\\.row_key\\) \\{\\s*Some\\(\\(_, _, generation, start\\)\\) => ReactionDebtAddress::Keyed\\(generation, start\\),\\s*None => ReactionDebtAddress::Ordinary",
+        "the common fold subtracts the old state and adds the new armed or fired state": "(?s)pub fn apply\\(self, change: &ReactionDebtChange\\).*?if let Some\\(slot\\) = change\\.before \\{\\s*let count = next\\.count\\(slot\\);\\s*\\*count = count\\.checked_sub\\(1\\)\\?;\\s*\\}\\s*if let Some\\(slot\\) = change\\.after \\{\\s*let count = next\\.count\\(slot\\);\\s*\\*count = count\\.checked_add\\(1\\)\\?;.*?match slot \\{\\s*ReactionDebtSlot::Armed\\(_\\) => &mut self\\.armed,\\s*ReactionDebtSlot::Fired => &mut self\\.fired",
+        "the shared observation requires a due exactly when armed debt exists": "pub fn observation\\(self, earliest_armed_at_micros: Option<i64>\\) -> Option<ReactionDebt> \\{\\s*\\(self\\.has_armed\\(\\) == earliest_armed_at_micros\\.is_some\\(\\)\\)\\.then_some"
       }
     },
     {
-      "paths": ["rust/crates/typed/src/submit/reaction.rs"],
+      "paths": [
+        "rust/crates/fold-persisted/src/row_deadlines.rs"
+      ],
       "require": {
-        "the shared tally compares the table, exact place and enrollment and counts both slot variants": "(?s)pub fn observe\\(&mut self, place: &ReactionDebtSelection, row: &RowAddress, slots: &Slots\\).*?row\\.table != place\\.ordinary\\(\\)\\.table\\s*\\|\\| ReactionAddress::parts\\(&row\\.row_key\\) != ReactionAddress::parts\\(&place\\.ordinary\\(\\)\\.row_key\\).*?match slots\\.get\\(REACTION_PURPOSE\\).*?Slot::Armed\\(armed\\).*?earliest\\.min\\(at\\).*?Slot::FiredPending\\(_\\).*?self\\.fired \\+= 1"
+        "the persisted fold applies debt edits to the same slot root as the slot replacements": "(?s)pub async fn stage_rows_ending\\(.*?debt_changes\\.extend\\(ReactionDebtChange::between\\(&row, &before, &next\\)\\);.*?slot_edits\\.insert\\(key, slots\\);\\s*\\}\\s*self\\.stage_reaction_debt_changes\\(base\\.as_ref\\(\\), debt_changes, &mut slot_edits\\)\\.await\\?;\\s*let slots = self\\.apply\\(roots\\.slots, base\\.as_ref\\(\\), slot_edits\\)\\.await\\?;"
       }
     },
     {
-      "paths": ["rust/crates/embedded/src/memory/deadlines.rs"],
+      "paths": [
+        "rust/crates/fold-persisted/src/row_deadlines/lanes.rs"
+      ],
       "require": {
-        "embedded uses the shared reaction tally after unrestricted visibility admission": "(?s)pub fn reaction_debt\\(.*?require_read_scope\\(Some\\(scope\\)\\)\\?;.*?self\\.state\\.deadlines\\.get\\(place\\.ordinary\\(\\)\\).*?debt\\.observe\\(place, place\\.ordinary\\(\\), slots\\);.*?self\\.state\\.deadlines\\.range\\(place\\.lanes\\(\\)\\).*?debt\\.observe\\(place, row, slots\\);"
+        "conversion retires the superseded slot and stages its successor rows in one fold": "(?s)let mut rows = BTreeMap::from\\(\\[\\(old_address\\.row\\(\\)\\.clone\\(\\), Slots::default\\(\\)\\)\\]\\);.*?rows\\.insert\\(wake\\.row, slots\\);\\s*\\}\\s*let roots = self\\.stage_rows\\(roots, rows\\)\\.await\\?;"
       }
     },
     {
-      "paths": ["rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs"],
+      "paths": [
+        "rust/crates/fold-persisted/src/row_deadlines/reaction_cuts.rs"
+      ],
       "require": {
-        "hosted admits unrestricted visibility before reading and rechecks the database's scope before delivering": "(?s)async fn reaction_debt\\(.*?self\\.sealed_read_scope\\(database\\)\\.await\\?;\\s*rtdb_typed::submit::reaction::require_read_scope\\(Some\\(&scope\\)\\)\\.map_err\\(\\|_\\| Reason::Forbidden\\(Empty \\{\\}\\)\\)\\?;.*?self\\.heads\\.access\\.reaction_debt\\(reader, &pool, database, &request\\.place\\)\\.await.*?self\\.sealed_read_scope\\(database\\)\\.await\\? != \\(pool, scope\\)"
+        "fork and rewind route the resulting slots through the same debt-maintaining fold": "(?s)pub async fn stage_fork_reactions_into\\(.*?self\\.stage_rows\\(child, slots\\)\\.await.*?pub async fn stage_reaction_rewind\\(.*?let restored = self\\.stage_rows\\(restored, changes\\)\\.await\\?;"
       }
     },
     {
-      "paths": ["rust/crates/cell/src/head_access/row_deadlines.rs"],
+      "paths": [
+        "rust/crates/fold-persisted/src/row_deadlines/reaction_debt.rs"
+      ],
       "require": {
-        "hosted checks live custody and returns the same slot root that supplied both states": "(?s)pub async fn reaction_debt\\(.*?self\\.row_deadline_read\\(reader, pool, database, false\\)\\.await\\?.*?let SlotHolders::One\\(_, holder\\) = holders_of\\(&head, database, place\\.ordinary\\(\\)\\)\\? else.*?let roots = owner\\.as_ref\\(\\)\\.map_or\\(read\\.roots, \\|\\(held, _\\)\\| held\\.roots\\);.*?let debt = index\\.reaction_debt\\(roots, place\\)\\.await\\?;.*?read\\.confirm\\(\\)\\.await\\?;.*?held\\.confirm\\(\\)\\.await\\?;.*?slots_root: roots\\.slots, debt"
+        "hosted reads the exact count and at most one first due at the same slot root through the shared observation": "(?s)pub async fn reaction_debt\\([^\\n]*\\n(?!(?:(?!\\n    \\}).)*(?:read_slots|all_slots|reaction_slots|\\.lanes\\(|cow_tree::(?:scan|visit)))[ \\t]*let Some\\(root\\) = self\\.pages\\.root\\(roots\\.slots\\)\\.await\\? else \\{ return Ok\\(ReactionDebt::default\\(\\)\\); \\};\\s*let counts = self\\.debt_counts\\(&root, place\\)\\.await\\?;(?:(?!\\n    \\}).)*?let earliest = if counts\\.has_armed\\(\\) \\{ self\\.first_armed_due\\(&root, place\\)\\.await\\? \\} else \\{ None \\};\\s*counts\\.observation\\(earliest\\)",
+        "retiring the minimum clears its due entry and equal dues keep separate slot addresses": "(?s)if let Some\\(at\\) = change\\.before_due\\(\\) \\{\\s*edits\\.insert\\(due_key\\(change, at\\), None\\);\\s*\\}\\s*if let Some\\(at\\) = change\\.after_due\\(\\) \\{\\s*edits\\.insert\\(due_key\\(change, at\\), Some\\(Vec::new\\(\\)\\)\\);.*?fn due_key\\(.*?ordered_instant\\(at\\).*?match change\\.address \\{\\s*ReactionDebtAddress::Ordinary => key\\.push\\(0\\),\\s*ReactionDebtAddress::Keyed\\(generation, start\\) => \\{\\s*key\\.push\\(1\\);\\s*key\\.extend_from_slice\\(&generation\\.0\\.to_be_bytes\\(\\)\\);\\s*key\\.extend_from_slice\\(&start\\.to_be_bytes\\(\\)\\);",
+        "the due seek takes the first entry within the exact place prefix": "(?s)async fn first_armed_due\\(.*?let prefix = due_prefix\\(place\\);\\s*let mut first = None;\\s*cow_tree::visit\\(&self\\.pages, root, prefix_keys\\(prefix\\.clone\\(\\)\\),.*?first = Some\\(\\(at \\^ \\(1 << 63\\)\\) as i64\\);\\s*Ok\\(false\\)",
+        "no missing counter certifies zero for an uncovered legacy enrollment": "(?s)if counts\\.is_none\\(\\) && !self\\.debt_covered\\(&root\\)\\.await\\?\\s*&& self\\.enrollment_at\\(Some\\(&root\\), place\\.enrollment\\(\\)\\)\\.await\\?\\s*\\.is_some_and\\(\\|entry\\| entry\\.interest\\.table\\.table_ref\\(\\) == place\\.ordinary\\(\\)\\.table\\).*?Kind::Unavailable\\(UnavailableKind::Unavailable\\).*?let counts = counts\\.unwrap_or_default\\(\\);",
+        "legacy coverage is built from the same authoritative slot projection before count edits": "(?s)async fn backfill_debt\\(.*?cow_tree::visit\\(&self\\.pages, root, slots,.*?decode_envelope\\(ROW_DEADLINE_SLOT_FORMAT, &row\\.value\\)\\?;.*?ReactionDebtChange::between\\(&address, &Slots::default\\(\\), &state\\).*?apply_change\\(counts\\.entry\\(change\\.place\\.clone\\(\\)\\)\\.or_default\\(\\), &change, edits\\)\\?;.*?mark_debt_covered\\(edits\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/embedded/src/memory/deadlines.rs"
+      ],
+      "require": {
+        "embedded admits unrestricted visibility and uses the same bounded exact-place observation": "(?s)fn reaction_debt\\(&self, place: &ReactionDebtSelection\\) -> ReactionDebt \\{\\s*let counts = self\\.counts\\.get\\(place\\)\\.copied\\(\\)\\.unwrap_or_default\\(\\);\\s*let earliest = if counts\\.has_armed\\(\\) \\{\\s*self\\.armed\\.range\\(\\(place\\.clone\\(\\), i64::MIN, ReactionDebtAddress::Ordinary\\)\\.\\.\\)\\s*\\.next\\(\\)\\.filter\\(\\|\\(selected, _, _\\)\\| selected == place\\)\\.map\\(\\|\\(_, at, _\\)\\| \\*at\\)\\s*\\} else \\{\\s*None\\s*\\};\\s*counts\\.observation\\(earliest\\).*?pub fn reaction_debt\\([^\\{]*\\{\\s*rtdb_typed::submit::reaction::require_read_scope\\(Some\\(scope\\)\\)\\?;\\s*self\\.require_live\\(\\)\\?;\\s*Ok\\(self\\.state\\.deadlines\\.reaction_debt\\(place\\)\\)",
+        "embedded slot replacement and retention update the captured projection and restore rebuilds it": "(?s)pub\\(super\\) fn replace\\(.*?ReactionDebtChange::between\\(&row, before, &next\\).*?Self::maintain_debt\\(&mut self\\.counts, &mut self\\.armed, change\\);.*?pub\\(super\\) fn retain\\(.*?ReactionDebtChange::between\\(row, &before, next\\).*?Self::maintain_debt\\(&mut self\\.counts, &mut self\\.armed, change\\);.*?fn from_rows\\(.*?ReactionDebtChange::between\\(row, &Slots::default\\(\\), slots\\).*?Self::maintain_debt\\(&mut state\\.counts, &mut state\\.armed, change\\);.*?state\\.deadlines = DeadlineSlots::from_rows\\(restored\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs"
+      ],
+      "require": {
+        "hosted admits unrestricted visibility before reading and rechecks the database's scope before delivering": "(?s)async fn reaction_debt\\(.*?self\\.sealed_read_scope\\(database\\)\\.await\\?;\\s*rtdb_typed::submit::reaction::require_read_scope\\(Some\\(&scope\\)\\)\\.map_err\\(\\|_\\| Reason::Forbidden\\(Empty \\{\\}\\)\\)\\?;.*?self\\.heads\\.access\\.reaction_debt\\(reader, &pool, database, &request\\.place\\)\\.await.*?if self\\.sealed_read_scope\\(database\\)\\.await\\? != \\(pool, scope\\)",
+        "the wire cut uses the database identity and cut of the selected holder": "let cut = read\\.through;\\s*Ok\\(proto::ReactionDebtObservation \\{\\s*through: Some\\(proto::Cut \\{\\s*database_id: Bytes::copy_from_slice\\(read\\.holder\\.0\\.as_bytes\\(\\)\\), position: cut\\.basis\\.position\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/head_access/row_deadlines.rs"
+      ],
+      "require": {
+        "hosted checks live custody and returns the same slot root and cut that supplied both states": "(?s)pub async fn reaction_debt\\(.*?self\\.row_deadline_read\\(reader, pool, database, false\\)\\.await\\?.*?let SlotHolders::One\\(_, holder\\) = holders_of\\(&head, database, place\\.ordinary\\(\\)\\)\\? else \\{\\s*return Err\\(Anomaly::from_code\\(Kind::Unsupported\\(UnsupportedKind::Unsupported\\)\\.code\\(\\),.*?let \\(holder_read, holder_head\\) = owner\\.as_ref\\(\\)\\.map_or\\(\\(&read, &head\\), \\|\\(held, owner\\)\\| \\(held, owner\\)\\);\\s*let roots = holder_read\\.roots;\\s*let through = holder_head\\.cut\\(\\);.*?let debt = index\\.reaction_debt\\(roots, place\\)\\.await\\?;.*?read\\.confirm\\(\\)\\.await\\?;\\s*read\\.handle\\.require_current_family\\(&InflightBasis::of\\(&head\\)\\)\\.await\\?;\\s*if let Some\\(\\(held, owner\\)\\) = owner \\{\\s*held\\.confirm\\(\\)\\.await\\?;\\s*held\\.handle\\.require_current_family\\(&InflightBasis::of\\(&owner\\)\\)\\.await\\?;\\s*\\}\\s*Ok\\(ReactionDebtRead \\{ holder, through, slots_root: roots\\.slots, debt \\}\\)"
       }
     }
   ]

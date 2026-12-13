@@ -90,6 +90,7 @@ impl Writes<'_> {
         self.database.require_authority(writer_epoch)?;
         if let Some(seat) = self.database.db_log.seat() {
             row_deadlines::settle(&seat.log).await?;
+            self.database.upgrade_reaction_debt(&seat.log, writer_epoch).await?;
             self.database.arm_recovered_reaction_conversions(&seat.log).await?;
         }
         self.database.open_automatic_expiry().await?;

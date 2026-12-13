@@ -5,7 +5,7 @@ use rtdb_log::deadline::RowDeadlineRoots;
 use rtdb_store::register::{decode_envelope, encode_envelope};
 use rtdb_typed::{
     changes::{KeySelector, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneGuard, LaneOrigin, LaneProgress, LanePublication, Layout, stale_layout}},
-    submit::reaction::{AdmittedInterest, ReactionAddress, ReactionDebt, ReactionDebtSelection, ReactionFiring, ReactionLaneLookup},
+    submit::reaction::{AdmittedInterest, ReactionAddress, ReactionFiring, ReactionLaneLookup},
 };
 use rtdb_value::{coord::Version, error::Result, hash::Digest};
 use uuid::Uuid;
@@ -199,28 +199,6 @@ impl RowDeadlineIndex<'_> {
         }
         let roots = self.stage_rows(roots, rows).await?;
         Ok(Some(StagedReactionLanes { roots, armed, ended: vec![timer(target, old_address.row(), old)] }))
-    }
-
-    /// Reads both states of the ordinary and keyed reaction slots from the same slot tree.
-    pub async fn reaction_debt(&self, roots: RowDeadlineRoots, place: &ReactionDebtSelection) -> Result<ReactionDebt> {
-        let mut debt = ReactionDebt::default();
-        let Some(root) = self.pages.root(roots.slots).await? else { return Ok(debt); };
-        let ordinary = self.read_slots(&root, &super::slot_key(place.ordinary())).await?;
-        debt.observe(place, place.ordinary(), &ordinary);
-        let lanes = place.lanes();
-        let keys = RowRange {
-            table: Some(&lanes.start.table), start: &lanes.start.row_key, end: Some(&lanes.end.row_key),
-        }.fired_keys();
-        cow_tree::visit(&self.pages, &root, keys, &|_| true, self.memory, |row| {
-            let (address, slots): (rtdb_history::row_deadline::RowAddress, Slots) =
-                decode_envelope(super::ROW_DEADLINE_SLOT_FORMAT, &row.value)?;
-            if row.key != super::slot_key(&address) {
-                return Err(invalid("The reaction slot differs from its address"));
-            }
-            debt.observe(place, &address, &slots);
-            Ok(true)
-        }).await?;
-        Ok(debt)
     }
 
     /// Bounded scan of durable superseded firings. The continuation is independent of report delivery.

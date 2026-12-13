@@ -337,7 +337,7 @@ impl ReactionAddress {
 }
 
 /// One enrollment and exact member place, independent of lane and layout generation.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct ReactionDebtSelection(ReactionAddress);
 
 impl ReactionDebtSelection {
@@ -347,48 +347,119 @@ impl ReactionDebtSelection {
 
     pub fn ordinary(&self) -> &RowAddress { self.0.row() }
 
-    /// The candidate keyed rows for this enrollment, across all layout generations.
-    /// The place follows the lane coordinates in these keys, so the tally still checks the exact place.
-    pub fn lanes(&self) -> std::ops::Range<RowAddress> {
-        let (_, id) = ReactionAddress::parts(&self.ordinary().row_key).expect("a reaction address has an enrollment");
-        let (start, end) = rtdb_value::index_key::prefix_range(ReactionAddress::lane_prefix(id));
-        let row = |row_key| RowAddress { table: self.ordinary().table.clone(), row_key };
-        row(start)..row(end)
+    pub fn enrollment(&self) -> Uuid {
+        ReactionAddress::parts(&self.ordinary().row_key).expect("a reaction address has an enrollment").1
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum ReactionDebtAddress {
+    Ordinary,
+    Keyed(Version, u32),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum ReactionDebtSlot {
+    Armed(i64),
+    Fired,
+}
+
+impl ReactionDebtSlot {
+    fn at(slots: &Slots) -> Option<Self> {
+        match slots.get(REACTION_PURPOSE)? {
+            Slot::Armed(armed) => Some(Self::Armed(armed.at_micros)),
+            Slot::FiredPending(_) => Some(Self::Fired),
+        }
+    }
+
+    fn due(self) -> Option<i64> {
+        match self {
+            Self::Armed(at) => Some(at),
+            Self::Fired => None,
+        }
+    }
+}
+
+/// The projection change of one authoritative slot, shared by both deadline folds.
+pub struct ReactionDebtChange {
+    pub place: ReactionDebtSelection,
+    pub address: ReactionDebtAddress,
+    before: Option<ReactionDebtSlot>,
+    after: Option<ReactionDebtSlot>,
+}
+
+impl ReactionDebtChange {
+    pub fn between(row: &RowAddress, before: &Slots, after: &Slots) -> Option<Self> {
+        let before = ReactionDebtSlot::at(before);
+        let after = ReactionDebtSlot::at(after);
+        if before == after { return None; }
+        let (place, id) = ReactionAddress::parts(&row.row_key)?;
+        let place = ReactionDebtSelection::new(row.table.clone(), place, id)?;
+        let address = match ReactionAddress::lane_parts(&row.row_key) {
+            Some((_, _, generation, start)) => ReactionDebtAddress::Keyed(generation, start),
+            None => ReactionDebtAddress::Ordinary,
+        };
+        Some(Self { place, address, before, after })
+    }
+
+    pub fn before_due(&self) -> Option<i64> { self.before.and_then(ReactionDebtSlot::due) }
+
+    pub fn after_due(&self) -> Option<i64> { self.after.and_then(ReactionDebtSlot::due) }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReactionDebtCounts {
+    armed: u64,
+    fired: u64,
+}
+
+impl ReactionDebtCounts {
+    pub fn apply(self, change: &ReactionDebtChange) -> Option<Self> {
+        let mut next = self;
+        if let Some(slot) = change.before {
+            let count = next.count(slot);
+            *count = count.checked_sub(1)?;
+        }
+        if let Some(slot) = change.after {
+            let count = next.count(slot);
+            *count = count.checked_add(1)?;
+        }
+        Some(next)
+    }
+
+    fn count(&mut self, slot: ReactionDebtSlot) -> &mut u64 {
+        match slot {
+            ReactionDebtSlot::Armed(_) => &mut self.armed,
+            ReactionDebtSlot::Fired => &mut self.fired,
+        }
+    }
+
+    pub fn has_armed(self) -> bool { self.armed != 0 }
+
+    pub fn is_empty(self) -> bool { self.armed == 0 && self.fired == 0 }
+
+    /// The common observation algebra for the count point lookup and first armed due.
+    pub fn observation(self, earliest_armed_at_micros: Option<i64>) -> Option<ReactionDebt> {
+        (self.has_armed() == earliest_armed_at_micros.is_some()).then_some(ReactionDebt {
+            counts: self, earliest_armed_at_micros,
+        })
     }
 }
 
 /// Outstanding reaction slots at one captured deadline root.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ReactionDebt {
-    armed: u64,
-    fired: u64,
+    counts: ReactionDebtCounts,
     earliest_armed_at_micros: Option<i64>,
 }
 
 impl ReactionDebt {
-    pub fn armed(&self) -> u64 { self.armed }
+    pub fn armed(&self) -> u64 { self.counts.armed }
 
-    pub fn fired(&self) -> u64 { self.fired }
+    pub fn fired(&self) -> u64 { self.counts.fired }
 
     pub fn earliest_armed_at_micros(&self) -> Option<i64> { self.earliest_armed_at_micros }
-
-    /// Fold a candidate slot row from the captured root into the exact-place observation.
-    pub fn observe(&mut self, place: &ReactionDebtSelection, row: &RowAddress, slots: &Slots) {
-        if row.table != place.ordinary().table
-            || ReactionAddress::parts(&row.row_key) != ReactionAddress::parts(&place.ordinary().row_key)
-        {
-            return;
-        }
-        match slots.get(REACTION_PURPOSE) {
-            Some(Slot::Armed(armed)) => {
-                self.armed += 1;
-                let at = armed.at_micros;
-                self.earliest_armed_at_micros = Some(self.earliest_armed_at_micros.map_or(at, |earliest| earliest.min(at)));
-            }
-            Some(Slot::FiredPending(_)) => self.fired += 1,
-            None => {}
-        }
-    }
 }
 
 /// A keyed slot address and the particular firing that must still occupy it.

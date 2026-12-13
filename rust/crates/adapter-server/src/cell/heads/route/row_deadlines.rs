@@ -63,7 +63,7 @@ impl BoundHeads {
         let cut = read.through;
         Ok(proto::ReactionDebtObservation {
             through: Some(proto::Cut {
-                database_id: Bytes::copy_from_slice(&request.database.0), position: cut.basis.position(),
+                database_id: Bytes::copy_from_slice(read.holder.0.as_bytes()), position: cut.basis.position(),
                 time_micros: (cut.basis.position() > 0).then_some(cut.system_time.0),
             }),
             slots_root: read.slots_root.map(|root| Bytes::copy_from_slice(&root)),

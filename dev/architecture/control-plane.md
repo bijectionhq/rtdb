@@ -511,11 +511,13 @@ The `typed.keyed-reactions-fixed-fanout` capability requires an explicit validat
 The Cell due runner drains superseded fired entries in bounded pages under the current enrollment and converts exact old-generation wakes by deadline-root CAS.
 The `typed.reaction-debt` capability exposes the per-enrollment, exact-place `Data.ReactionDebt` read under the `PendingRowDues` database admission.
 The read requires unrestricted row visibility and one authoritative deadline holder for the place.
-It reads the ordinary reaction address and the enrollment's keyed address range in the captured slot tree, matching the exact member bytes across generations.
-The shared embedded and hosted tally counts armed and fired-pending slots and reports the earliest armed Store time.
-The hosted reply carries the database cut and the slot-tree root, so a firing or conversion can change the observed debt at the same database cut.
-Zero counts certify no slot debt for that tuple at the observed root.
+The slot-root fold maintains per-table, per-enrollment, exact-place armed and fired counts and an ordered armed due index, covering the ordinary address and all keyed generations.
+Each slot change updates the projection in the same root, and hosted and embedded build the observation using the same count and due rules.
+The read takes one count lookup and at most one first-due seek.
+The hosted reply carries the holder's cut and slot-tree root, so a firing or conversion can change the observed debt at the same holder cut.
+Zero counts certify that the tuple has no slots at the observed root.
 Terminal fired-only reads and places with multiple holders cannot certify this projection.
+A legacy root with an active enrollment but no projection refuses the read until custody stages the projection during writer open or a reaction slot transition.
 
 The passive lookup uses the delivered slot address for a point read, verifies that its exact UUID is pending, and opens the enrollment and partition from that same deadline root.
 It returns the enrollment's key selector, the lane's full current range, revision and exclusive receipt frontier for each constituent window.

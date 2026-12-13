@@ -41,9 +41,9 @@ impl State {
         let (writes, evidence) = match batch.outcome() {
             BatchOutcome::Writes { branch, writes, adds, condition_adds, row_deadlines, cancelled, erasures, fit_denials, .. } => {
                 for cancel in cancelled {
-                    self.deadlines.remove(&RowAddress {
+                    self.deadlines.replace(RowAddress {
                         table: cancel.address.key.table.clone(), row_key: cancel.address.key.bytes.to_vec(),
-                    });
+                    }, Slots::default());
                 }
                 let operations = request.selected_ops(*branch).expect("a judged branch was submitted");
                 for receipt in row_deadlines {
@@ -51,12 +51,13 @@ impl State {
                     let refused = |_| Refusal::RowDeadline { mutation };
                     let Some(Mutation::RowDeadline(edit)) = operations.get(mutation) else { return Err(Refusal::RowDeadline { mutation }); };
                     let key = RowAddress { table: edit.address.key.table.clone(), row_key: edit.address.key.bytes.to_vec() };
-                    let slots = self.deadlines.entry(key).or_default();
+                    let mut slots = self.deadlines.get(&key).cloned().unwrap_or_default();
                     let slot_edit = edit.slot_edit(receipt).ok_or(Refusal::RowDeadline { mutation })?;
                     let armed = slots.edit(&edit.address.role, slot_edit, || {
                         receipt.armed.expect("an arming edit has an arming receipt").event_id
                     }).map_err(refused)?;
                     if armed != receipt.armed { return Err(Refusal::RowDeadline { mutation }); }
+                    self.deadlines.replace(key, slots);
                 }
                 (writes.as_slice(), Evidence::Applied {
                     head, branch: *branch, batch_digest: *batch.fingerprint(), adds: adds.clone(), row_deadlines: row_deadlines.clone(),

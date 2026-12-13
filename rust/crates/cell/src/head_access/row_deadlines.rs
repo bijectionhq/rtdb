@@ -97,6 +97,7 @@ pub struct PendingRowDues {
 }
 
 pub struct ReactionDebtRead {
+    pub holder: Db,
     pub through: TimedCut,
     pub slots_root: Option<[u8; 32]>,
     pub debt: ReactionDebt,
@@ -591,7 +592,9 @@ impl HeadAccess {
             owner.check_erasure_pending(owner.cut(), tables).await?;
             Some((held, owner))
         };
-        let roots = owner.as_ref().map_or(read.roots, |(held, _)| held.roots);
+        let (holder_read, holder_head) = owner.as_ref().map_or((&read, &head), |(held, owner)| (held, owner));
+        let roots = holder_read.roots;
+        let through = holder_head.cut();
         let index = RowDeadlineIndex::new(self.registers.shared().objects(), &reader.opener.settings().memory, &reader.pool, holder);
         let debt = index.reaction_debt(roots, place).await?;
         read.confirm().await?;
@@ -600,7 +603,7 @@ impl HeadAccess {
             held.confirm().await?;
             held.handle.require_current_family(&InflightBasis::of(&owner)).await?;
         }
-        Ok(ReactionDebtRead { through: head.cut(), slots_root: roots.slots, debt })
+        Ok(ReactionDebtRead { holder, through, slots_root: roots.slots, debt })
     }
 
     pub async fn open_pending_row_dues<'a>(

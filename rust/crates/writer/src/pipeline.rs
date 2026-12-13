@@ -582,6 +582,10 @@ impl WriterCore {
                     registers.publish_birth(&birth).await.map_err(rtdb_log::log_anomaly)?;
                 }
             }
+            if let Some(seat) = self.db_log.seat() {
+                writer::row_deadlines::settle(&seat.log).await?;
+                self.upgrade_reaction_debt(&seat.log, writer_epoch).await?;
+            }
             self.flush_read().register_roots(writer_epoch, None).await?;
             if rtdb_unit_store::reclaim_ledger::CollectionRecords::new(self.store.as_ref()).any_writer_claim_before(self.options.database, writer_epoch.epoch.0).await? {
                 self.flush_read().collect_or_warn().await;

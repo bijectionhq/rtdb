@@ -2,6 +2,7 @@ pub mod enrollments;
 mod lanes;
 pub use lanes::{HandedReactionLanes, StagedReactionLanes};
 mod reaction_cuts;
+mod reaction_debt;
 pub use reaction_cuts::ReactionBasis;
 
 /// Which rows of one listing a birth takes its deadline slots from (SHARD-v2 R60 P1 §4, seam D). A child born from one parent
@@ -42,6 +43,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_value::object::PhysicalObjectName;
 use rtdb_format::cow_page::{PageDescriptor, PageDigest, RootRef, Row, digest};
 use rtdb_log::deadline::RowDeadlineRoots;
+use rtdb_typed::submit::reaction::ReactionDebtChange;
 use rtdb_history::row_deadline::{Armed, FiredKey, FiredRow, RowAddress, RowRange, Slots, reconcile_restored_slots, row_prefix, table_prefix};
 use rtdb_store::register::{Db, Pool, RegisterStore, decode_envelope, encode_envelope};
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, index_key::ordered_instant, ordered::StructFields, timestamp::Timestamp, value::Value};
@@ -570,6 +572,7 @@ impl<'a> RowDeadlineIndex<'a> {
         let mut slot_edits = BTreeMap::new();
         let mut fired_edits = BTreeMap::new();
         let mut ended = Vec::new();
+        let mut debt_changes = Vec::new();
         for (row, next) in changes {
             let key = slot_key(&row);
             let before = match &base {
@@ -577,6 +580,7 @@ impl<'a> RowDeadlineIndex<'a> {
                 None => Slots::default(),
             };
             if before == next { continue; }
+            debt_changes.extend(ReactionDebtChange::between(&row, &before, &next));
             if matches!(transition, DeadlineTransition::LineageMask) {
                 for event in before.arming_events() {
                     slot_edits.insert(masked_arming_key(event), Some(Vec::new()));
@@ -598,6 +602,7 @@ impl<'a> RowDeadlineIndex<'a> {
             let slots = (!next.is_empty()).then(|| encode_envelope(ROW_DEADLINE_SLOT_FORMAT, &(&row, &next))).transpose()?;
             slot_edits.insert(key, slots);
         }
+        self.stage_reaction_debt_changes(base.as_ref(), debt_changes, &mut slot_edits).await?;
         let slots = self.apply(roots.slots, base.as_ref(), slot_edits).await?;
         let fired_base = self.pages.root(roots.fired).await?;
         let fired = self.apply(roots.fired, fired_base.as_ref(), fired_edits).await?;

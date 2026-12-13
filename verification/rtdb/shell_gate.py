@@ -2872,6 +2872,78 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_reaction_debt_controls(self):
+        shell = "reaction-debt"
+        exact_place = "every reaction-purpose slot projects into its exact table, enrollment and place including ordinary and superseded keyed addresses"
+        counts = "the common fold subtracts the old state and adds the new armed or fired state"
+        bounded = "hosted reads the exact count and at most one first due at the same slot root through the shared observation"
+        custody = "hosted checks live custody and returns the same slot root and cut that supplied both states"
+        hosted_scope = "hosted admits unrestricted visibility before reading and rechecks the database's scope before delivering"
+        embedded = "embedded admits unrestricted visibility and uses the same bounded exact-place observation"
+        reconstruction = "embedded slot replacement and retention update the captured projection and restore rebuilds it"
+        for law, original, mutants in (
+            (exact_place, "None => ReactionDebtAddress::Ordinary,", ("None => return None,",)),
+            (exact_place, "Some((_, _, generation, start)) => ReactionDebtAddress::Keyed(generation, start),",
+             ("Some((_, _, generation, start)) if generation == current => ReactionDebtAddress::Keyed(generation, start),",)),
+            (exact_place, "ReactionDebtSelection::new(row.table.clone(), place, id)?",
+             ('ReactionDebtSelection::new(row.table.clone(), b"place", id)?',
+              "ReactionDebtSelection::new(table.clone(), place, id)?")),
+            (exact_place, "match slots.get(REACTION_PURPOSE)?", ('match slots.get("ordinary")?',)),
+            (counts, "ReactionDebtSlot::Fired => &mut self.fired", ("ReactionDebtSlot::Fired => &mut self.armed",)),
+            (counts, "*count = count.checked_sub(1)?;", ("",)),
+            (counts, "*count = count.checked_add(1)?;", ("",)),
+            ("the shared observation requires a due exactly when armed debt exists",
+             "self.has_armed() == earliest_armed_at_micros.is_some()", ("true",)),
+            ("the persisted fold applies debt edits to the same slot root as the slot replacements",
+             "self.stage_reaction_debt_changes(base.as_ref(), debt_changes, &mut slot_edits).await?;",
+             ("", "self.stage_reaction_debt_changes(base.as_ref(), debt_changes, &mut separate_root).await?;")),
+            ("conversion retires the superseded slot and stages its successor rows in one fold",
+             "rows.insert(wake.row, slots);", ("",)),
+            ("conversion retires the superseded slot and stages its successor rows in one fold",
+             "BTreeMap::from([(old_address.row().clone(), Slots::default())])", ("BTreeMap::new()",)),
+            ("fork and rewind route the resulting slots through the same debt-maintaining fold",
+             "self.stage_rows(child, slots).await", ("Ok(child)",)),
+            ("fork and rewind route the resulting slots through the same debt-maintaining fold",
+             "let restored = self.stage_rows(restored, changes).await?;", ("",)),
+            (bounded, "let counts = self.debt_counts(&root, place).await?;",
+             ("let _ = self.all_slots(roots).await?;\n        let counts = self.debt_counts(&root, place).await?;",)),
+            (bounded, "let earliest = if counts.has_armed() { self.first_armed_due(&root, place).await? } else { None };",
+             ("let earliest = self.first_armed_due(&root, place).await?;",
+              "let earliest = if counts.has_armed() { self.first_armed_due(other, place).await? } else { None };")),
+            ("retiring the minimum clears its due entry and equal dues keep separate slot addresses",
+             "edits.insert(due_key(change, at), None);", ("",)),
+            ("retiring the minimum clears its due entry and equal dues keep separate slot addresses",
+             "key.extend_from_slice(&ordered_instant(at));", ("key.extend_from_slice(&ordered_instant(!at));",)),
+            ("retiring the minimum clears its due entry and equal dues keep separate slot addresses",
+             "key.extend_from_slice(&start.to_be_bytes());", ("",)),
+            ("the due seek takes the first entry within the exact place prefix", "prefix_keys(prefix.clone())",
+             ("prefix_keys(vec![REACTION_DEBT])",)),
+            ("the due seek takes the first entry within the exact place prefix",
+             "first = Some((at ^ (1 << 63)) as i64);\n            Ok(false)",
+             ("first = Some((at ^ (1 << 63)) as i64);\n            Ok(true)",)),
+            ("no missing counter certifies zero for an uncovered legacy enrollment",
+             "if counts.is_none() && !self.debt_covered(&root).await?", ("if false",)),
+            ("legacy coverage is built from the same authoritative slot projection before count edits",
+             "apply_change(counts.entry(change.place.clone()).or_default(), &change, edits)?;", ("",)),
+            (embedded, "self.counts.get(place).copied().unwrap_or_default()", ("self.rows.iter().fold(ReactionDebtCounts::default(), fold)",)),
+            (embedded, ".next().filter(|(selected, _, _)| selected == place)", (".last().filter(|(selected, _, _)| selected == place)", ".next()")),
+            (embedded, "rtdb_typed::submit::reaction::require_read_scope(Some(scope))?;\n        self.require_live()?;\n        Ok(self.state.deadlines.reaction_debt(place))",
+             ("self.require_live()?;\n        Ok(self.state.deadlines.reaction_debt(place))",)),
+            (reconstruction, "state.deadlines = DeadlineSlots::from_rows(restored);", ("",)),
+            (reconstruction, "ReactionDebtChange::between(row, &before, next)", ("None",)),
+            (hosted_scope, "rtdb_typed::submit::reaction::require_read_scope(Some(&scope)).map_err(|_| Reason::Forbidden(Empty {}))?;", ("",)),
+            (hosted_scope, "if self.sealed_read_scope(database).await? != (pool, scope)", ("if false",)),
+            (custody, "let roots = holder_read.roots;", ("let roots = read.roots;",)),
+            (custody, "let through = holder_head.cut();", ("let through = head.cut();",)),
+            (custody, 'Kind::Unsupported(UnsupportedKind::Unsupported).code(),\n                "The reaction place spans multiple deadline holders"',
+             ('Kind::Unavailable(UnavailableKind::Unavailable).code(),\n                "The reaction place spans multiple deadline holders"',)),
+            (custody, "            held.confirm().await?;", ("",)),
+            ("the wire cut uses the database identity and cut of the selected holder",
+             "database_id: Bytes::copy_from_slice(read.holder.0.as_bytes()),",
+             ("database_id: Bytes::copy_from_slice(&request.database.0),",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def check_rejected_replacements(self, shell, law, original, replacements, *, source_root=ROOT, manifest=None,
                                     control_id=None, occurrences=1):
         manifest = manifest or RULES / f"{shell}.json"
@@ -26490,7 +26562,8 @@ class ShellTests(unittest.TestCase):
         law = "the embedded owner selects and applies through the shared reaction decision (R73)"
         for original, mutant in (
             ("self.reactions.decide(at, selected, |interests, decision|", "self.reactions.decide(at, None, |interests, decision|"),
-            ("edit.apply(observed.version(), slots)?;", ""),
+            ("edit.apply(observed.version(), &mut slots)?;", ""),
+            ("self.deadlines.replace(row.clone(), slots);", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
@@ -28742,11 +28815,12 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(shell, embedded_decision,
             "self.reaction_progress.insert(address.clone(), staged.progress);", ("drop(staged.progress);",))
         self.check_rejected_replacements(shell, embedded_decision,
-            "self.deadlines.insert(lane_address.row().clone(), staged.successor);", ("drop(staged.successor);",))
+            "self.deadlines.replace(lane_address.row().clone(), staged.successor);", ("drop(staged.successor);",))
         self.check_rejected_replacements(shell, "embedded boundary postings use the shared exclusive lane frontier (R74)",
             "if lane.owes_receipt(hash, cursor)", ("if lane.range().contains(hash)",))
         self.check_rejected_replacements(shell, "embedded registration opens the current lane owned by the enroller (R74)",
-            ".guarded(layout, guard)?;", (".lane(layout, guard.start).unwrap();",))
+            "self.state.reaction_progress(&address, enrollment).guarded(layout, guard)?;",
+            ("self.state.reaction_progress(&address, enrollment).lane(layout, guard.start).unwrap();",))
         self.check_rejected_replacements(shell, "owner checkpoints rebuild keyed postings and drop them with their signed receipt (R74)",
             "history.record(addresses);", ("history.commits.insert(version, Arc::new(addresses));",))
         self.check_rejected_replacements(shell, "owner checkpoints rebuild keyed postings and drop them with their signed receipt (R74)",

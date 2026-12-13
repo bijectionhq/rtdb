@@ -3084,7 +3084,7 @@ fn embedded_reaction_debt_counts_only_the_exact_place_at_each_snapshot() {
 #[test]
 fn embedded_fixed_fanout_restore_reopens_only_checkpoint_layout_wakes() {
     use rtdb_history::row_deadline::{REACTION_PURPOSE, RowRange};
-    use rtdb_typed::{changes::lanes::LaneCount, submit::reaction::ReactionFiring};
+    use rtdb_typed::{changes::lanes::LaneCount, submit::reaction::{ReactionDebtSelection, ReactionFiring}};
 
     let reaction = uuid::Uuid::from_u128(77);
     let two = LaneCount::try_from(2).unwrap();
@@ -3100,6 +3100,10 @@ fn embedded_fixed_fanout_restore_reopens_only_checkpoint_layout_wakes() {
     let marker = db.restore(cap, Timestamp(6)).unwrap().basis.version();
     let reopened = address.lane(marker, 0);
 
+    let scope = ReaderScope::Unrestricted;
+    let place = ReactionDebtSelection::new(table().table_ref(), b"one", reaction).unwrap();
+    let debt = db.reaction_debt(&place, &scope).unwrap();
+    assert_eq!((debt.armed(), debt.fired(), debt.earliest_armed_at_micros()), (3, 0, Some(0)));
     assert_eq!(db.state.deadlines.len(), 3);
     for (old, event) in obsolete.iter().zip(prior_events) {
         assert_eq!(event_at(&db, old.row()), event);
@@ -3113,7 +3117,8 @@ fn embedded_fixed_fanout_restore_reopens_only_checkpoint_layout_wakes() {
     let [fired] = fired.as_slice() else { panic!("one coalesced wake"); };
     assert_eq!(&fired.row, reopened.row());
     assert_eq!(fired.slot.armed.event_id, current);
-    let scope = ReaderScope::Unrestricted;
+    let debt = db.reaction_debt(&place, &scope).unwrap();
+    assert_eq!((debt.armed(), debt.fired(), debt.earliest_armed_at_micros()), (0, 1, None));
     let firing = ReactionFiring::new(fired.row.table.clone(), &fired.row.row_key, current).unwrap();
     let lane = db.reaction_lane_for_firing(&firing, [4; 32], &scope).unwrap().lane;
     let selection = KeyedSelection::row_id(table(), b"one".to_vec(), lane.range(), false).unwrap();

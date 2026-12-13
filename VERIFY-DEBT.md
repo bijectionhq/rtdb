@@ -6340,6 +6340,13 @@ Implementation only under owner items 31 and 33. The following commands and reca
   It covers an empty answer with a neighboring place armed, exact conversion with no fired entries, both states together, and typed refusal for public-only and label-scoped readers.
 - Written and unrun from `rust/`: `cargo test --locked -p rtdb-embedded embedded_reaction_debt_counts_only_the_exact_place_at_each_snapshot`, `cargo test --locked -p rtdb-adapter-server capabilities_publish_reaction_debt`, and `cargo test --locked -p rtdb-adapter-api every_data_rpc_travels_on_its_own_path`.
 - At owner qualification, run `dev/lint-vocabulary.sh` and qualify the new observation rule in `spec/control-plane.allium`.
+
+- `fix(data): maintain reaction debt at the deadline root` replaces the read scan with a maintained projection and certifies the selected holder's cut.
+  Written and unrun from `rust/`: `cargo test --locked -p rtdb-fold-persisted reaction_debt_`, `cargo test --locked -p rtdb-fold-persisted a_moved_reaction_index_rewinds_enrollment_and_slot_to_the_exact_version`, and `cargo test --locked -p rtdb-embedded embedded_fixed_fanout_restore_reopens_only_checkpoint_layout_wakes`.
+  Re-run the hosted conversion and embedded observation regressions above at qualification against the new fold.
+  Qualify legacy holder upgrade on writer open, retry after a competing slot publication, and the sole-owner cut and typed split-place refusal while the placed surface remains.
+  Qualify `ReactionDebtProjectionMatchesSlotRoot` and the strengthened `ReactionDebtReadsOneSlotRoot` against `spec/control-plane.allium`.
+
 ### Live D21B restricted redaction disclosure
 
 - Written and unrun: `cargo test --locked -p rtdb-query-scan a_restricted_sql_as_of_resolves_a_redaction_as_an_absent_row`.

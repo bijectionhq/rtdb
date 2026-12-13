@@ -804,11 +804,13 @@ message ReactionDebtReply {
 }
 
 message ReactionDebtObservation {
+  // The cut of the one deadline holder whose slot tree was read.
   Cut through = 1;
   // The authoritative slot-tree root, which can change without advancing through. Absent for an empty tree.
   optional bytes slots_root = 2;
   // Counts include every outstanding reaction slot for this tuple, including superseded keyed generations.
-  // Two zero counts certify absence at this root, regardless of whether an enrollment currently exists.
+  // Two zero counts certify that this tuple has no slots at this root.
+  // This is a slot observation; it does not certify the absence of receipts or the existence of an enrollment.
   uint64 armed = 3;
   uint64 fired = 4;
   // Absolute Store microseconds. Present exactly when armed is positive.

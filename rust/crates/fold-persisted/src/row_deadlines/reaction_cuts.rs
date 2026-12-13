@@ -179,6 +179,7 @@ impl RowDeadlineIndex<'_> {
         let restored = self.stage_reaction_registry(roots, historical).await?;
         let restored = self.restore_reaction_lanes(restored, historical, marker).await?;
         let restored = self.stage_rows(restored, changes).await?;
+        let restored = self.stage_reaction_debt_upgrade(restored).await?;
         Ok((self.record_reaction_cut(restored, marker).await?, rearmed))
     }
 }
@@ -266,6 +267,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_moved_reaction_index_rewinds_enrollment_and_slot_to_the_exact_version() {
+        use rtdb_typed::submit::reaction::{ReactionDebt, ReactionDebtSelection};
+
         let objects = RegisterStore::in_memory();
         let memory = MemoryBudget::new(1 << 22);
         let source_pool = Pool::new("source");
@@ -277,6 +280,7 @@ mod tests {
         let event = Uuid::from_u128(74);
         let table = TableName::new("app", "jobs").unwrap();
         let interest = ReactionInterest::new(id, table.clone(), None, None).unwrap();
+        let place = ReactionDebtSelection::new(table.table_ref(), b"place", id).unwrap();
         let row = ReactionAddress::new(table.table_ref(), b"place", id).unwrap().row().clone();
         let roots = source.stage_reaction_enroll(RowDeadlineRoots::default(), [1; 32], interest, Version(2)).await.unwrap();
         let roots = source.record_reaction_cut(roots, Version(2)).await.unwrap();
@@ -295,13 +299,18 @@ mod tests {
         let roots = source.record_reaction_cut(roots, Version(5)).await.unwrap();
 
         target.copy_from(&source, roots).await.unwrap();
+        assert_eq!(target.reaction_debt(roots, &place).await.unwrap(), ReactionDebt::default());
         let (roots, _) = target.stage_reaction_rewind(roots, Version(3), Timestamp(10), Version(6)).await.unwrap();
         assert_eq!(target.reaction_enrollment(roots, id).await.unwrap().unwrap().enrolled_at, Version(2));
         let actual = target.slots(roots, &row).await.unwrap().get(REACTION_PURPOSE).unwrap();
         let Slot::Armed(armed) = actual else { panic!("expected a rearmed reaction"); };
         let rekey = restored_deadline_event_id(event, 6, 3);
         assert_eq!(armed.event_id, rekey);
+        let debt = target.reaction_debt(roots, &place).await.unwrap();
+        assert_eq!((debt.armed(), debt.fired(), debt.earliest_armed_at_micros()), (1, 0, Some(0)));
         let (fired, _) = target.stage_fire(roots, row.clone(), REACTION_PURPOSE, rekey, 30).await.unwrap().unwrap();
+        let debt = target.reaction_debt(fired, &place).await.unwrap();
+        assert_eq!((debt.armed(), debt.fired(), debt.earliest_armed_at_micros()), (0, 1, None));
         let mut slots = target.slots(fired, &row).await.unwrap();
         assert!(slots.consume_reaction(rekey, 3, || unreachable!()).unwrap().is_none());
         assert_eq!(target.stage_reaction_rewind(fired, Version(3), Timestamp(10), Version(6)).await.unwrap().0, fired);

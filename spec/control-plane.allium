@@ -136,6 +136,8 @@ value PendingRowDuesPage {
 }
 
 value ReactionDebtObservation {
+    holder: Bytes
+    through: Integer
     slots_root: Bytes?
     armed: Integer
     fired: Integer
@@ -1914,17 +1916,35 @@ rule PendingRowDuesReadOnlyTheSelectedRows {
             d in page.read
 }
 
-rule ReactionDebtReadsOneSlotRoot {
-    -- Data.ReactionDebt selects one database, table, enrollment identifier and exact member place.
-    -- A successful read counts the ordinary reaction address and every keyed generation for that tuple at one committed slot root.
-    -- The authoritative slot state decides which slots are armed and which are fired pending.
-    -- A root transition that retires a superseded firing and arms its successor exposes the successor immediately.
-    -- The reply identifies the slot root in addition to the database cut, which can stay fixed while the slot root changes.
-    -- An empty result certifies that neither slot state is present for the tuple at the observed root.
-    -- Restricted readers are refused before slot access, and a terminal head or a place with multiple deadline holders cannot certify a complete observation.
-    when: ReactionDebtObserved(observation, armed_times, fired_slots)
+rule ReactionDebtProjectionMatchesSlotRoot {
+    -- The authoritative slot-root fold maintains one projection keyed by table, enrollment and exact canonical place.
+    -- Each transition updates counts and ordered armed due entries from the old and new states of each changed reaction-purpose slot.
+    -- The ordinary address and all keyed generations participate, including superseded slots until they are retired.
+    -- Creation, firing, conversion, retirement, restore and fork publish the projection with their resulting slots.
+    when: ReactionSlotRootStaged(armed_count, fired_count, due_entries, armed_slots, fired_slots, ordered_armed_dues)
 
     ensures:
+        armed_count = armed_slots.length
+        fired_count = fired_slots.length
+        due_entries = ordered_armed_dues
+}
+
+rule ReactionDebtReadsOneSlotRoot {
+    -- Data.ReactionDebt selects one database, table, enrollment identifier and exact member place.
+    -- One exact counter lookup and at most one ordered first-due seek supply the observation independently of the size of the slot tree.
+    -- A root transition that retires a superseded firing and arms its successor exposes the successor immediately.
+    -- The reply identifies the same holder, cut and slot root, whose root can change while its cut stays fixed.
+    -- After S3E one holder exists; until then the read refuses a split place.
+    -- Two zero counts certify the absence of slots for the tuple at the observed root.
+    -- The result makes no independent statement about receipts or enrollment existence.
+    -- Restricted readers are refused before slot access; scope and custody are rechecked before delivery.
+    -- Terminal fired-only evidence and uncovered legacy enrollments cannot certify an observation.
+    when: ReactionDebtObserved(observation, holder, holder_cut, slot_root, armed_times, fired_slots)
+
+    ensures:
+        observation.holder = holder
+        observation.through = holder_cut
+        observation.slots_root = slot_root
         observation.armed = armed_times.length
         observation.fired = fired_slots.length
         observation.armed = 0 implies observation.earliest_armed_at_micros = null
