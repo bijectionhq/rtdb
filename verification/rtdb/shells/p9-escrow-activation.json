@@ -11,14 +11,6 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/control.rs"
-      ],
-      "require": {
-        "Control gates issuer designation before reserving any birth": "fn admit_escrow_issuer_designation\\([^\\n]*\\n\\s*if principal.is_some\\(\\) \\{\\s*rtdb_typed::escrow::require_escrow_activation\\(\\)\\?;[\\s\\S]*?async fn create_placed\\(&self, order: ReceiptKey, request: PlacedCreate\\)[^\\n]*\\n\\s*admit_escrow_issuer_designation\\(request.escrow_issuer_principal\\)\\?;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/transact.rs"
       ],
       "require": {

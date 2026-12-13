@@ -58,8 +58,6 @@ pub const ACT_TIMEOUT: Duration = Duration::from_secs(120);
 pub struct PlacedCreate {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub custody_edep: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub escrow_issuer_principal: Option<[u8; 32]>,
     pub ordering: rtdb_typed::reservation::DatabaseOrdering,
     pub pool_class: PoolClass,
     pub name: DatabaseName,
@@ -69,13 +67,6 @@ pub struct PlacedCreate {
     pub census: CensusRegister,
     pub principals: std::collections::BTreeSet<String>,
     pub feed_key: Vec<u8>,
-}
-
-fn admit_escrow_issuer_designation(principal: Option<[u8; 32]>) -> Result<()> {
-    if principal.is_some() {
-        rtdb_typed::escrow::require_escrow_activation()?;
-    }
-    Ok(())
 }
 
 #[async_trait]
@@ -324,7 +315,6 @@ impl ControlPlane {
     }
 
     async fn create_placed(&self, order: ReceiptKey, request: PlacedCreate) -> Result<LifecycleOutcome> {
-        admit_escrow_issuer_designation(request.escrow_issuer_principal)?;
         let now = crate::wall_millis(self.wall.as_ref());
         self.desk.policy().resolve(request.history_window)?;
         let records = self.desk.records();
@@ -364,7 +354,7 @@ impl ControlPlane {
         let watermark = records.receipt_watermarks().read(&records.receipt_watermark_key(&pool)?).await?
             .map_or(i64::MIN, |record| record.value);
         order.check_admission(now, MAX_FUTURE_SKEW_MILLIS, watermark)?;
-        records.create_founder_authority(cell, db, request.escrow_issuer_principal, self.dialer.identity()).await?;
+        records.create_founder_authority(cell, db, self.dialer.identity()).await?;
         if !records.receipts().read(&records.receipt_key(&pool, &order)?).await?.is_some_and(|receipt| receipt.value.outcome.is_some()) {
             records.require_open_route_pool(cell, &pool).await?;
             records.reserve_create_name(cell, &pool, request.name.as_str(), db).await?;
@@ -1247,14 +1237,6 @@ async fn served_domain(registers: &Registers, pool: &Pool) -> Result<Domain> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn create_refuses_escrow_issuer_designation_until_activation() {
-        assert!(admit_escrow_issuer_designation(None).is_ok());
-        let error = admit_escrow_issuer_designation(Some([7; 32])).unwrap_err();
-        assert_eq!(error.code, rtdb_typed::errors::ESCROW_ACTIVATION_INCOMPLETE);
-        assert_eq!(error.category(), AnomalyCategory::Unsupported);
-    }
 
     #[test]
     fn missing_terminal_evidence_is_retryable_through_the_lifecycle() {

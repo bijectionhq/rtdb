@@ -2735,7 +2735,6 @@
    "rtdb.cell.v1.CreateRequest.class=10",
    "rtdb.cell.v1.CreateRequest.custody_edep=13",
    "rtdb.cell.v1.CreateRequest.database_id=5",
-   "rtdb.cell.v1.CreateRequest.escrow_issuer_principal=14",
    "rtdb.cell.v1.CreateRequest.feed_key=8",
    "rtdb.cell.v1.CreateRequest.grants=7",
    "rtdb.cell.v1.CreateRequest.name=1",

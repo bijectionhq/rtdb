@@ -506,12 +506,8 @@ impl TryFrom<proto::CreateRequest> for DecodedCreate {
 
         let invalid = |error| Invalid { database, error };
         let name = DatabaseName::parse(&request.name).map_err(invalid)?;
-        let escrow_issuer_principal = request.escrow_issuer_principal.as_deref().map(|principal| {
-            principal.try_into().map_err(|_| Malformed(invalid_request_status("The escrow issuer needs a 32-byte principal")))
-        }).transpose()?;
         let placement = PlacedCreate {
             custody_edep: request.custody_edep,
-            escrow_issuer_principal,
             ordering: rtdb_typed::reservation::DatabaseOrdering::Shared,
             name,
             pool_class,
@@ -948,6 +944,27 @@ mod tests {
         request.class = -1;
         assert!(matches!(DecodedCreate::try_from(request), Err(LifecycleDecodeError::Malformed(status))
             if status.code() == tonic::Code::InvalidArgument));
+    }
+
+    #[test]
+    fn retired_create_field_does_not_change_the_placed_birth() {
+        let request = proto::CreateRequest {
+            database_id: Bytes::from_static(&[1; 16]),
+            retry_key: Bytes::from_static(&[2; 16]),
+            name: "orders".into(),
+            pool_class: "installation".into(),
+            class: proto::DatabaseClass::Data.into(),
+            ..Default::default()
+        };
+        let mut bytes = request.encode_to_vec();
+        bytes.extend_from_slice(&[0x72, 0x20]);
+        bytes.extend_from_slice(&[3; 32]);
+        let decoded = proto::CreateRequest::decode(bytes.as_slice()).unwrap();
+        assert_eq!(decoded, request);
+        assert_eq!(
+            DecodedCreate::try_from(decoded).unwrap().placement,
+            DecodedCreate::try_from(request).unwrap().placement,
+        );
     }
 
     #[test]

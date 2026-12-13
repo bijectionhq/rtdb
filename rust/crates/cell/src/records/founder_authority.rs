@@ -4,7 +4,7 @@ use std::num::NonZeroU64;
 
 use rtdb_identity::NodeIdentity;
 use rtdb_tx::founder_authority::{FounderAuthority, FounderEdit, FounderOpening, signing_bytes};
-use rtdb_value::{error::{ConflictKind, Kind}, hash::Digest, names::CellName};
+use rtdb_value::{error::{ConflictKind, Kind}, names::CellName};
 use serde::{Deserialize, Serialize};
 
 use super::{Anomaly, CasOutcome, Cell, ControlFamily, ControlRecords, DEFAULT_CAS_BUDGET, Db, Register, Result, UpdateOutcome};
@@ -67,18 +67,19 @@ impl ControlRecords {
     }
 
     pub(crate) async fn create_founder_authority(
-        &self, cell: &Cell, db: Db, issuer: Option<Digest>, control: &NodeIdentity,
+        &self, cell: &Cell, db: Db, control: &NodeIdentity,
     ) -> Result<()> {
         let register = self.founders();
         let key = register.key(cell.as_str(), &[&db.to_string()])?;
         if let Some(record) = register.read(&key).await? {
-            return require_birth(&record.value, cell, db, issuer);
+            record.value.verify(cell, db)?;
+            return Ok(());
         }
-        let value = FounderAuthority::birth(CellName::try_from(cell.as_str().to_owned())?, *db.0.as_bytes(), issuer)?;
+        let value = FounderAuthority::birth(CellName::try_from(cell.as_str().to_owned())?, *db.0.as_bytes(), None)?;
         let signed = SignedFounder::sign(&value, control)?;
         if let CasOutcome::Conflict = register.create(&key, &signed).await? {
             let existing = register.read(&key).await?.ok_or_else(|| unavailable("The founder authority disappeared after its create"))?;
-            require_birth(&existing.value, cell, db, issuer)?;
+            existing.value.verify(cell, db)?;
         }
         Ok(())
     }
@@ -116,14 +117,6 @@ impl ControlRecords {
                 Err(unavailable("Unable to settle the founder entry replacement")),
         }
     }
-}
-
-fn require_birth(opening: &SignedFounder, cell: &Cell, db: Db, issuer: Option<Digest>) -> Result<()> {
-    let authority = opening.verify(cell, db)?;
-    if authority.entry_revision().get() == 1 && authority.term().map(|term| term.principal) != issuer {
-        return Err(unavailable("The founder entry disagrees with the admitted birth designation"));
-    }
-    Ok(())
 }
 
 fn unavailable(message: &'static str) -> Anomaly {

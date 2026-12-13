@@ -848,7 +848,8 @@ message CreateRequest {
   reserved 12;
   reserved "edep_stamp";
   optional uint64 custody_edep = 13;
-  optional bytes escrow_issuer_principal = 14;
+  reserved 14;
+  reserved "escrow_issuer_principal";
 }
 
 // What a database is for, recorded immutably with its birth.

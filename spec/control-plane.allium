@@ -13,9 +13,6 @@
 -- Each birth carries an immutable Shared or DedicatedFifo ordering provision for that exact database.
 -- The DedicatedFifo provision supplies positive attempt lease, live count and live lease-time limits.
 -- A continuing successor carries the predecessor's provision, and an independent fork has its own provision.
--- A placed Create requesting an escrow issuer is refused with Unsupported before it reserves a birth until external escrow activation is complete.
--- After activation, a placed Create can designate an escrow issuer by its exact authenticated Submit principal ID.
--- The birth retry identity binds the designation.
 -- Control writes the signed founder entry before name publication and starts its entry revision at one.
 -- The body, including the stale-work bound and optional issuer term, belongs to one whole-entry compare-and-swap revision.
 -- The first comparison requires the caller's expected entry revision.

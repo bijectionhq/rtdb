@@ -19277,8 +19277,6 @@ class ShellTests(unittest.TestCase):
             ("external escrow stays closed until all prerequisites land",
              "const ORDERED_PRINCIPAL_REVOCATION_ADMISSION_COMPLETE: bool = false;",
              ("const ORDERED_PRINCIPAL_REVOCATION_ADMISSION_COMPLETE: bool = true;",)),
-            ("Control gates issuer designation before reserving any birth",
-             "admit_escrow_issuer_designation(request.escrow_issuer_principal)?;", ("",)),
             ("the writer gates fresh Issue after retained receipts and before issuer authority",
              "request.admit_fresh_escrow_issue()?;\n        if request.needs_fresh_revocations()",
              ("if request.needs_fresh_revocations()",)),
