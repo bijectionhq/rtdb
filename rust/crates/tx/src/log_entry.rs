@@ -1786,7 +1786,7 @@ mod tests {
             let header = |stream, placed| FrameHeader::Continuing(ContinuingHeader { segment: logkeeper_contract::SegmentId(0), idle_rounds: Vec::new(),
                 tenancy: None,
                 time: ContinuingTime::Untimed, coordinates: FrameCoordinates { stream, offset: 4, ordinal: 0 },
-                digest: [0; 32], placed, commitment,
+                digest: [0; 32], placed, commitment: commitment.clone(),
             });
             assert!(matches!(decode_body(&bytes, &header(stream, true), Lsn(8)).unwrap(),
                 OpenedBody::Shard(operation) if operation.share_of().is_none()));
