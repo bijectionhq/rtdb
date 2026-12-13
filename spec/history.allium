@@ -412,6 +412,8 @@ rule SelectRecoveryBase {
     -- The opened image must have the registered owner, physical publication position and digest.
     -- A replay suffix must authenticate every contiguous frame from that image to the selected cut.
     -- For a cold Head the checked register supplies recorded time, including its absence.
+    -- If the inherited point is also the recorded Head, the register supplies Head and AsOf time at that version.
+    -- An archive opening authenticates the frame before interpreting its Home version and propagates the typed refusal for an opaque retired frame.
     when: RecoveryRequested(fold, candidates, restorable_floor, target_head)
     requires: target_head.version.value >= restorable_floor.value
 

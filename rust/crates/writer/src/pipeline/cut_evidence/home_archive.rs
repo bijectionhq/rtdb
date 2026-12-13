@@ -158,10 +158,8 @@ pub async fn certificate_log_end(log: &DatabaseLog, head: &Head) -> Result<Lsn> 
 
 fn admit_aligned_frame(frame: &SealedFrame) -> Result<Option<(Version, Option<Timestamp>)>> {
     let opened = frame.frame.verify(&frame.witness, frame.position()?)?;
-    let header = &opened.opening().header;
-    // The durable log may have entered placement since this archive captured its aligned head.
-    if header.is_genesis() || header.requires_extension() { return Ok(None); }
-    let version = AlignedFacts.home_version(&opened).map_err(|_| Invalid::Malformed.anomaly())?;
+    let version = AlignedFacts.home_version(&opened)?;
+    if opened.opening().header.is_genesis() { return Ok(None); }
     let time = match AlignedFacts.clock(&opened).map_err(|_| Invalid::Malformed.anomaly())? {
         FrameClock::Untimed => None,
         FrameClock::Batch(time) => Some(time),
@@ -207,5 +205,40 @@ mod tests {
         assert_eq!(single_log_page_cut(Version(2), Version(4), true), Some(Version(2)));
         assert_eq!(single_log_page_cut(Version(2), Version(4), false), Some(Version(4)));
         assert_eq!(single_log_page_cut(Version(4), Version(4), false), None);
+    }
+
+    #[test]
+    fn archive_evidence_refuses_an_authenticated_retired_frame() {
+        use logkeeper_contract::{
+            BatchSeal, CellId, DbId, DbRef, FeedKey, KeeperId, LOG_FORMAT, Member, NodeId, Predecessor,
+            SegmentGenesis, Signer, Zone, chain_base, plain_root,
+        };
+        use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening};
+        use rtdb_log::{sealed_frame::SealedFrames, writer_seal::WriterSeal};
+
+        let signer = Signer::generate().unwrap();
+        let at = Lsn(1);
+        let db = DbRef { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool"), db: DbId(1) };
+        let genesis = SegmentGenesis {
+            format: LOG_FORMAT, feed_key: FeedKey::for_database(db.db), db, writer: [1; 32],
+            writer_node: NodeId(1), segment_key: signer.public_key(), base: at, predecessor: Predecessor::Empty,
+            members: (1..=3).map(|id| Member { keeper: KeeperId(id), zone: Zone::new(format!("euw1-az{id}")).unwrap() }).collect(),
+            masking_base: Lsn(0), nonce: 1, last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS), time_floor: 0,
+        };
+        let header = FrameHeader::Continuing(ContinuingHeader {
+            segment: genesis.id(), idle_rounds: Vec::new(), time: ContinuingTime::Untimed,
+            coordinates: FrameCoordinates::default(), digest: [3; 32], commitment: None,
+        });
+        let mut bytes = header.encode().unwrap();
+        const FRAME_COORDINATES_TAG: usize = 2 + 16 + 32;
+        const RETIRED_CONTROL_STREAM: u8 = 0x08;
+        bytes[FRAME_COORDINATES_TAG] |= RETIRED_CONTROL_STREAM;
+        let opening = FrameOpening { header: FrameHeader::decode(&bytes).unwrap(), record_leaf: [7; 32] };
+        let root = plain_root(at, [opening.commitment().unwrap()].into_iter()).unwrap();
+        let seal = BatchSeal::sign_batch(&signer, genesis.id(), at, Lsn(0), chain_base(genesis.id()), [9; 32], root, at);
+        let mut frame = SealedFrames::open(WriterSeal { genesis, seal: Some(seal) }, vec![opening]).unwrap().take(at).unwrap();
+        assert_eq!(admit_aligned_frame(&frame).unwrap_err().code, rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED);
+        frame.frame.opening.record_leaf[0] ^= 1;
+        assert_eq!(admit_aligned_frame(&frame).unwrap_err().code, rtdb_log::seal_pack::malformed().code);
     }
 }

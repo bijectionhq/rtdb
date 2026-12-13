@@ -38,7 +38,7 @@
       ],
       "require": {
         "SHARD-v2 §9 the archive verifies the opening under the checked Home log keeper verifier": "home\\.check_not_undone\\(version\\.0\\)\\?;[\\s\\S]*?certificate::verify_single_log_owner_cut\\(\\s*&frame, self\\.log\\.database\\(\\)\\.into_bytes\\(\\), version\\.0, selection, &kind,\\s*&mut client, Some\\(self\\.log\\.verifier\\.as_ref\\(\\)\\),",
-        "SHARD-v2 §9 only an Exact authenticated aligned continuing frame supplies Home evidence": "let opened = frame\\.frame\\.verify\\(&frame\\.witness, frame\\.position\\(\\)\\?\\)\\?;\\s*let header = &opened\\.opening\\(\\)\\.header;\\s*(?://[^\\n]*\\n\\s*)?if header\\.is_genesis\\(\\) \\|\\| header\\.requires_extension\\(\\) \\{ return Ok\\(None\\); \\}\\s*let version = AlignedFacts\\.home_version\\(&opened\\)"
+        "SHARD-v2 §9 only an Exact authenticated aligned continuing frame supplies Home evidence": "let opened = frame\\.frame\\.verify\\(&frame\\.witness, frame\\.position\\(\\)\\?\\)\\?;\\s*let version = AlignedFacts\\.home_version\\(&opened\\)\\?;\\s*if opened\\.opening\\(\\)\\.header\\.is_genesis\\(\\) \\{ return Ok\\(None\\); \\}"
       }
     },
     {

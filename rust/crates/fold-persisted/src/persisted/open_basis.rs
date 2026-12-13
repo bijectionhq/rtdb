@@ -33,10 +33,10 @@ pub async fn open_basis<C>(
     let restores: Vec<_> = head.meta.lineage().restore_links().filter(|link| link.marker <= version).collect();
     let restore_links = restores.as_slice();
     let read = move |version| async move {
-        if let Some((at, time)) = inherited && version == at {
+        if let BasisHead::Recorded { version: at, time } = observed && version == at {
             return Ok(time);
         }
-        if let BasisHead::Recorded { version: at, time } = observed && version == at {
+        if let Some((at, time)) = inherited && version == at {
             return Ok(time);
         }
         data_time(head, buffers, restore_links, version).await
@@ -136,6 +136,17 @@ mod tests {
             assert_eq!(select(BasisRequest::Exact(Version(at)), 0, 0).await.unwrap_err().code.name, CUT_UNDONE);
         }
         assert_eq!(select(BasisRequest::Head, 0, 0).await?.cut().position(), 23);
+        for time in [None, Some(Timestamp(400))] {
+            let version = Version(23);
+            let recorded = BasisHead::Recorded { version, time };
+            for request in [BasisRequest::Head, BasisRequest::AsOf(Timestamp(400))] {
+                let opened = open_basis(
+                    &head, &pool, recorded, request, Version(0), Timestamp::MIN,
+                    Some((version, Some(Timestamp(300)))), (),
+                ).await?;
+                assert_eq!((opened.cut().version(), opened.recorded_time()), (version, time));
+            }
+        }
         Ok(())
     }
 }

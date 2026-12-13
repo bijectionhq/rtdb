@@ -23,7 +23,7 @@
         "rust/crates/fold-persisted/src/persisted/open_basis.rs"
       ],
       "require": {
-        "a recorded head uses the register time including its absence": "if let BasisHead::Recorded \\{ version: at, time \\} = observed && version == at \\{\\s*return Ok\\(time\\);\\s*\\}",
+        "a recorded head uses the register time including its absence": "let read = move \\|version\\| async move \\{\\s*if let BasisHead::Recorded \\{ version: at, time \\} = observed && version == at \\{\\s*return Ok\\(time\\);\\s*\\}\\s*if let Some\\(\\(at, time\\)\\) = inherited",
         "raw undone batch rows cannot supply the recorded data time": "if let Some\\(restore\\) = restore\\s*&& batch\\.is_none_or\\(\\|\\(at, _\\)\\| at < restore\\.marker\\)\\s*\\{[\\s\\S]*?return Ok\\(restore\\.cap_time\\);"
       }
     },

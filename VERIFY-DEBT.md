@@ -6771,3 +6771,9 @@ Rust regressions and the new static mutation control are written and remain unru
   It exercises cold rebuild, repair, armed-deadline paging and firing, and checks that the retired generation stays unclaimed.
 - Written and unrun: `cargo test --locked -p rtdb-cell --lib time_index_distinguishes_retired_erase_keys_from_malformed_keys`.
   Recheck the existing direct payload controls with `cargo test --locked -p rtdb-cell --lib retired_payloads_refuse_before_relocation_move_wait_or_claim` and `cargo test --locked -p rtdb-cell --lib retired_scope_and_router_markers_refuse_at_queue_selection`.
+
+### pc-d1 recorded Head time and archive refusal
+
+- Updated and unrun: `cargo test --locked -p rtdb-fold-persisted --lib hosted_basis_uses_marker_commit_and_independent_retention_coordinates` also covers a checked cold Head whose time is absent or differs from the inherited point.
+- Written and unrun: `cargo test --locked -p rtdb-writer --lib archive_evidence_refuses_an_authenticated_retired_frame`.
+- The cold and awake Keeper-fence census comparison and the focused mutations for substituting folded time and swallowing authenticated archive refusal remain unrun.
