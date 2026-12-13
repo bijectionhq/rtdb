@@ -364,11 +364,13 @@ mod tests {
 
     #[test]
     fn a_parent_and_a_block_round_trip_through_their_rows_and_conform_to_their_tables() {
-        let bound = BoundRow { mode: Mode::Lending, max: 10, free: 4, debt: 0, blocks: BTreeMap::from([(0, 6)]) };
-        let parent = parent_row(&key(), &bound);
-        parent.conforms(&bounds_table()).expect("a parent row conforms");
-        assert_eq!(read_parent(&parent), Some(bound));
-        assert_eq!(read_parent_key(&parent), Some(key()));
+        for mode in [Mode::Lending, Mode::Exact] {
+            let bound = BoundRow { mode, max: 10, free: 4, debt: 0, blocks: BTreeMap::from([(0, 6)]) };
+            let parent = parent_row(&key(), &bound);
+            parent.conforms(&bounds_table()).expect("a parent row conforms");
+            assert_eq!(read_parent(&parent), Some(bound));
+            assert_eq!(read_parent_key(&parent), Some(key()));
+        }
         let block = BlockRow { spent: 5, headroom: 1, lease_until: 99, lent_under: 10 };
         let stored = block_row(&key(), 3, &block);
         stored.conforms(&bound_blocks_table()).expect("a block row conforms");
