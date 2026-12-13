@@ -357,7 +357,7 @@ async fn remote_idle_beacon_requires_an_eligible_checked_archive_and_an_advanced
 async fn never_placed_sealed_changes_certifies_home_from_the_retained_single_log() {
     use rtdb_adapter_api::evidence::certificate::verify_owner_change_page;
     use rtdb_adapter_api::evidence::certificate::ClientState;
-    use rtdb_history::certificate::{Selection, SINGLE_LOG_TILE};
+    use rtdb_history::certificate::Selection;
     use rtdb_value::cell::CellRange;
 
     let clock = Arc::new(AtomicI64::new(100));
@@ -403,15 +403,13 @@ async fn never_placed_sealed_changes_certifies_home_from_the_retained_single_log
     let selection = Selection { tables: vec![oid], windows: vec![CellRange::ALL] };
     let mut state = ClientState::default().with_keeper_verifier(cell.logs().observer(db.0).verifier.clone());
     let verified = verify_owner_change_page(&page, database, after, &selection, 0, &mut state).unwrap();
-    assert_eq!(verified.owner_windows, [SINGLE_LOG_TILE]);
+    assert_eq!(verified.window, CellRange::ALL);
     let progress = verified.owner_page.unwrap();
     assert_eq!((progress.owner, progress.epoch, verified.version, progress.time), (0, 0, through, Some(receipt.system_time)));
 
     let mut tampered = page.clone();
     tampered.owner_complete_through.as_mut().unwrap().time_micros = Some(receipt.system_time.0 + 1);
     assert!(verify_owner_change_page(&tampered, database, after, &selection, 0, &mut state).is_err());
-    state.history.placed_from = Some(through);
-    assert!(verify_owner_change_page(&page, database, after, &selection, 0, &mut state).is_err());
 }
 
 

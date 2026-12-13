@@ -626,6 +626,14 @@ Their runtime and proof verification is recorded in `VERIFY-DEBT.md`.
 - The aligned declared-loss birth, ordinary feed addresses and Home retirement owner keep their base bindings.
 - D3 delta. A Changes open carrying retired tag 13 (`reuse_certificates`) is refused with `InvalidArgument` before protobuf decoding.
 
+### Post-S3E client evidence
+
+- The Home verifier authenticates the requested cell window and signed time.
+  The window mutant substitutes the full cell range.
+- Restore marker position, version and cap bind to the signed Home record fields.
+  The restore mutants substitute the logical version for the physical position or cap.
+- The placement trail fold, split hash scopes and placement stream markers retire with their mutants.
+
 ### GONE-WITH-MECHANISM
 
 - `adapter-judge-step`

@@ -48,7 +48,7 @@
         "rust/crates/adapter-server/src/protocol/verbs/directory.rs"
       ],
       "require": {
-        "A head observation uses the Home verifier": "let mut state = ClientState::default\\(\\);\\s*verify_head_observation\\(evidence, database, &mut state\\)"
+        "A head observation uses the Home verifier": "verify_head_observation\\(evidence, database\\)"
       }
     },
     {

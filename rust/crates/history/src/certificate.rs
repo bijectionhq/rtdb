@@ -1,9 +1,9 @@
 //! The base judge of a reply's cut evidence (R79 §5, CR5): what a client checks of single-log and embedded evidence, from
-//! the reply alone, with no writer epoch and without asking any node, and the neutral shapes every verifier shares.
+//! the reply alone, with no writer epoch and without asking any node.
 //!
 //! **Where it lives.** RTDB's tests, Bijection (through `rtdb_adapter_api::evidence::certificate`) and the embedded
 //! `MemoryDatabase` (`rtdb_embedded::memory`) all judge base evidence with [`judge`] here. The code sits in this Foundation
-//! crate, beside the frame header and the Mark fold it opens, because the embedded database's crate (`rtdb-embedded`) may use
+//! crate, beside the frame header it opens, because the embedded database's crate (`rtdb-embedded`) may use
 //! Foundation crates only: one code serves every path, and the embedded path names its absent frame
 //! ([`CutEvidence::Embedded`]) rather than skipping a check.
 //!
@@ -16,10 +16,9 @@
 pub use logkeeper_contract::IdentityVerifier;
 
 use logkeeper_contract::{BatchSeal, Lsn, PlainCommitmentPath, SegmentGenesis, SegmentId};
-use rtdb_value::{cell::CellRange, coord::{Lsn as HomeLsn, Version}, error::Anomaly, timestamp::Timestamp};
+use rtdb_value::{cell::CellRange, coord::{HOME_OWNER, Lsn as HomeLsn}, error::Anomaly, timestamp::Timestamp};
 
 use crate::frame_header::{FrameHeader, FrameOpening};
-use crate::mark_fold::{PlacementLeaf, TrailKind, UndoneLeaf};
 use crate::writer_evidence::{authenticate_frame, segment_genesis_digest};
 
 /// The step a certificate or single-log evidence failed. The extension refusal identifies a frame that needs its installed interpreter.
@@ -32,43 +31,21 @@ pub enum Invalid {
     Seal,
     /// Step 1: invalid home Mark, cut or fold, or a judge time below a sealed owner's committed time.
     Judge,
-    /// Step 2: the judge's home epoch is below the client's floor.
-    Tenure,
-    /// Step 2: the judge's incarnation is not the client's.
-    Incarnation,
-    /// Step 2: `v` lies in an undone interval, or the undone intervals are not the fold's.
-    Undone,
-    /// Step 2: `v` is above a known declared loss's `c0` and the judge predates the declaration.
-    Loss,
-    /// Step 3: the trail entry in force at `v` is not proven.
-    Membership,
-    /// Step 3: a selected table is not classified under `E_v`.
-    Tables,
-    /// Step 3: the placement does not tile a window.
-    Placement,
-    /// Step 3: the owner rows are not exactly `{home}` ∪ the shards meeting a window, each proven.
-    Owners,
-    /// Step 4: an owner is neither sealed in `[min(last_grant, v), J.w]` nor fenced at or past that bound.
-    Incomplete,
-    /// Step 4: an owner's frame names another stream, epoch or database than the row in force at its version.
+    /// A signed birth names another database.
     Identity,
-    /// Step 4: an owner's segment is not the one `J`'s index holds for its epoch at its log position.
-    Segment,
-    /// Step 4: no tenure admits the home epoch an owner's frame was granted under at its version.
-    HomeEpoch,
-    /// Step 5: a head read below the client's head watermark.
-    Head,
-    /// Step 5: a feed page crosses a trail leaf.
+    /// The signed loss evidence does not name the expected lineage.
+    Loss,
+    /// A Home owner page names an invalid owner, table or cell window.
+    Owners,
+    /// The feed cursor or time witness is outside the authenticated prefix.
     Feed,
     /// A scan page skips, repeats or exceeds the requested cell window.
     ScanWindow,
-    /// A reused certificate does not continue the verified page on the same trail leaf.
-    Reuse,
-    /// Step 5: an acknowledgement's commit frame is not among the verified owners at its version.
+    /// An acknowledgement does not open its committed frame.
     Ack,
     /// Single-log evidence is not home's frame of `D` at `v`.
     SingleLog,
-    /// Single-log evidence carries `PLACED`: a placed database's answer downgraded to single-log evidence.
+    /// The reply lacks the evidence required for this read.
     Downgrade,
 }
 
@@ -180,64 +157,11 @@ impl SealedFrame {
     }
 }
 
-/// Serde of a sealed frame inside a JSON record (a lifecycle receipt, a placed proof): the seal, header and path reuse their
-/// canonical codecs, so a record preserves the frame byte for byte across replay.
-pub mod sealed_frame_serde {
-    use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _, ser::Error as _};
-    use super::{FrameOpening, PlainCommitmentPath, SegmentGenesis, BatchSeal, SealedFrame};
-
-    #[derive(Serialize, Deserialize)]
-    struct Frame {
-        genesis: Vec<u8>,
-        seal: Vec<u8>,
-        opening: Vec<u8>,
-        index: u64,
-        siblings: Vec<[u8; 32]>,
-    }
-
-    pub fn serialize<S: Serializer>(frame: &SealedFrame, encoder: S) -> Result<S::Ok, S::Error> {
-        let mut seal = Vec::new();
-        frame.seal.put(&mut seal);
-        Frame {
-            genesis: frame.genesis.bytes().to_vec(), seal,
-            opening: frame.opening.encode().map_err(S::Error::custom)?,
-            index: frame.path.index, siblings: frame.path.siblings.clone(),
-        }.serialize(encoder)
-    }
-
-    pub fn deserialize<'de, D: Deserializer<'de>>(decoder: D) -> Result<SealedFrame, D::Error> {
-        let frame = Frame::deserialize(decoder)?;
-        if frame.siblings.len() > u64::BITS as usize {
-            return Err(D::Error::custom("Too many frame proof siblings"));
-        }
-        Ok(SealedFrame {
-            genesis: SegmentGenesis::decode(&frame.genesis).ok_or_else(|| D::Error::custom("Malformed segment genesis"))?,
-            seal: BatchSeal::decode(&frame.seal).ok_or_else(|| D::Error::custom("Malformed batch seal"))?,
-            opening: FrameOpening::decode(&frame.opening).map_err(D::Error::custom)?,
-            path: PlainCommitmentPath { index: frame.index, siblings: frame.siblings },
-        })
-    }
-
-    pub fn deserialize_boxed<'de, D: Deserializer<'de>>(decoder: D) -> Result<Box<SealedFrame>, D::Error> {
-        deserialize(decoder).map(Box::new)
-    }
-}
-
 /// What a reply selects: its tables by oid and its cell windows (`[0, 2^64)` for a whole-table read).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Selection {
     pub tables: Vec<u32>,
     pub windows: Vec<CellRange>,
-}
-
-/// What an acknowledgement commits through.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum AckCommit {
-    /// One owner's commit frame, at `v`.
-    Single { shard: u32 },
-    /// A cross-owner commit: the coordinator's `Xact` frame at `v + 1`, whose control opening names `v`, the coordinator and
-    /// the participants.
-    Cross { coordinator: u32, participants: Vec<u32> },
 }
 
 /// The signed time of an aligned owner page or an earlier frame of its log.
@@ -258,47 +182,16 @@ pub enum ReadKind {
     Coverage,
     /// A strict scan page whose start must equal the end of the preceding page, or the requested start.
     ScanPage { covered_from: u64 },
-    /// A dedicated one-version feed page at a roster change.
-    FeedBoundary { after: u64 },
     /// A feed page `(after, v]`.
     Feed { after: u64 },
     /// A page on the aligned version line.
     OwnerPage { after: u64, owner: u32, witness: Option<SingleLogTimeWitness> },
-        Ack(AckCommit),
 }
 
-/// A declared owner loss the client knows: its bound `c0` and the version of its declaration.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct KnownLoss {
-    pub c0: u64,
-    pub declared_at: u64,
-}
-
-/// What a client keeps between replies. Watermarks rise only after successful verification.
+/// The physical position of the latest authenticated restore on this stream.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ClientState {
-    pub home_epoch_floor: u64,
-    /// The incarnation: the home log position of the newest `Restored` marker, 0 at birth.
     pub incarnation_lsn: HomeLsn,
-    pub head_watermark: u64,
-    pub known_loss: Option<KnownLoss>,
-    /// The `w` of the newest verified judge (R79 §3.5): acknowledgements above it are provisional.
-    pub w_cache: u64,
-    pub placed_from: Option<u64>,
-    /// Greatest version admitted as single-log evidence.
-    pub single_log_high: u64,
-    /// The last verified page certificate of this cursor, discarded at a boundary.
-}
-
-
-
-impl ClientState {
-    pub fn require_single_log(&self, v: u64) -> Result<(), Invalid> {
-        if self.placed_from.is_some_and(|p| v >= p) {
-            return Err(Invalid::Downgrade);
-        }
-        Ok(())
-    }
 }
 
 /// Checks that this page continues at `covered_from` and lies wholly inside the requested window.
@@ -313,47 +206,12 @@ pub fn scan_page_selection(selection: &Selection, window: CellRange, covered_fro
 }
 
 
-/// What a verified certificate establishes.
+/// What a verified Home cut establishes for a requested cell window.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Verified {
-    pub database: [u8; 16],
     pub version: u64,
-    pub placed_from: u64,
-    pub incarnation_lsn: HomeLsn,
-    pub undone: Vec<UndoneLeaf>,
-    /// The exclusive cursor authenticated for a feed reply.
-    pub feed_after: Option<u64>,
-    pub boundary: Option<VerifiedBoundary>,
-    pub rows: Vec<OwnerIdentity>,
-    pub w: u64,
-    pub home_epoch: u64,
-    /// The committed time opened by the judge's sealed header, when present.
-    pub judge_time: Option<Timestamp>,
-    /// The owners of the selection at `v`, home first.
-    pub owners: Vec<u32>,
-    /// The proved placement clipped to the selected cell windows.
-    pub owner_windows: Vec<PlacementLeaf>,
-    /// Whole authenticated placement leaves meeting the selection.
-    pub owner_leaves: Vec<PlacementLeaf>,
+    pub window: CellRange,
     pub owner_page: Option<VerifiedOwnerPage>,
-}
-
-/// The selected trail leaf authenticated by a dedicated boundary page.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct VerifiedBoundary {
-    pub version: u64,
-    pub kind: TrailKind,
-    pub first_placement: bool,
-}
-
-/// An owner's identity at the certified cut, under the trail leaf in force there.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct OwnerIdentity {
-    pub shard: u32,
-    pub database: [u8; 16],
-    pub epoch: u64,
-    pub epoch_from: u64,
-    pub fenced_through: u64,
 }
 
 /// The scope owner and time lower bound authenticated for this page.
@@ -365,17 +223,6 @@ pub struct VerifiedOwnerPage {
 }
 
 
-
-/// The base evidence a reply carries of its cut. A placed certificate is judged only by the installed cut verifier
-
-/// The signed Home opening of a retained cut.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum CutOpening {
-    SingleLog(
-        #[serde(serialize_with = "sealed_frame_serde::serialize", deserialize_with = "sealed_frame_serde::deserialize_boxed")]
-        Box<SealedFrame>,
-    ),
-}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CutEvidence {
@@ -401,19 +248,17 @@ pub fn judge(
 ) -> Result<Verdict, Invalid> {
     match evidence {
         CutEvidence::SingleLog { frame } => {
-            state.require_single_log(v)?;
             if matches!(kind, ReadKind::OwnerPage { .. }) {
                 return verify_single_log_owner_cut(frame, database, v, selection, kind, state, keepers)
                     .map(Verdict::Certified);
             }
-            if matches!(kind, ReadKind::FeedBoundary { .. } | ReadKind::ScanPage { .. }) {
+            if matches!(kind, ReadKind::ScanPage { .. }) {
                 return Err(Invalid::Downgrade);
             }
             let at = single_log(frame, database, v)?;
-            state.single_log_high = state.single_log_high.max(v);
             Ok(Verdict::SingleLog { at })
         }
-        CutEvidence::Embedded if matches!(kind, ReadKind::OwnerPage { .. } | ReadKind::FeedBoundary { .. } | ReadKind::ScanPage { .. }) =>
+        CutEvidence::Embedded if matches!(kind, ReadKind::OwnerPage { .. } | ReadKind::ScanPage { .. }) =>
             Err(Invalid::Downgrade),
         CutEvidence::Embedded => Ok(Verdict::Embedded),
     }
@@ -432,57 +277,33 @@ fn open_single_log(frame: &SealedFrame, database: [u8; 16], v: u64) -> Result<Op
     Ok(opened)
 }
 
-/// The implicit placement authenticated by a Home frame on the single-log version line.
-pub const SINGLE_LOG_TILE: PlacementLeaf = PlacementLeaf { start: 0, end: None, shard: 0 };
-
 /// Admits an owner page or a pass's opening cut on the single-log version line.
 pub fn verify_single_log_owner_cut(
     frame: &SealedFrame, database: [u8; 16], v: u64, selection: &Selection, kind: &ReadKind, state: &mut ClientState,
     keepers: Option<&dyn IdentityVerifier>,
 ) -> Result<Verified, Invalid> {
-    state.require_single_log(v)?;
     let opened = open_single_log(frame, database, v)?;
-    if state.known_loss.is_some() {
-        return Err(Invalid::Downgrade);
-    }
-    let line_time = opened.header.system_time().map_err(|_| Invalid::FrameExtensionUnsupported)?;
-    let (feed_after, owner_page) = match kind {
+    let [window] = selection.windows.as_slice() else {
+        return Err(if matches!(kind, ReadKind::ScanPage { .. }) { Invalid::ScanWindow } else { Invalid::Owners });
+    };
+    let owner_page = match kind {
         ReadKind::OwnerPage { after, owner, witness } => {
             if *after > v { return Err(Invalid::Feed); }
-            if *owner != SINGLE_LOG_TILE.shard || selection.tables.len() != 1
-                || !matches!(selection.windows.as_slice(), [window] if window.end_wide() > u128::from(window.start))
-            {
+            if *owner != HOME_OWNER || selection.tables.len() != 1 || window.end_wide() <= u128::from(window.start) {
                 return Err(Invalid::Owners);
             }
             let time = verify_single_log_time_witness(frame, &opened, state.incarnation_lsn, database, v, witness.as_ref(), keepers)?;
-            (Some(*after), Some(VerifiedOwnerPage { owner: *owner, epoch: 0, time }))
+            Some(VerifiedOwnerPage { owner: *owner, epoch: 0, time })
         }
         ReadKind::ScanPage { covered_from } => {
-            let [window] = selection.windows.as_slice() else { return Err(Invalid::ScanWindow) };
             scan_page_selection(selection, *window, *covered_from)?;
-            (None, None)
+            None
         }
-        ReadKind::Pinned | ReadKind::Coverage => (None, None),
+        ReadKind::Pinned | ReadKind::Coverage if window.end_wide() > u128::from(window.start) => None,
+        ReadKind::Pinned | ReadKind::Coverage => return Err(Invalid::Owners),
         _ => return Err(Invalid::Downgrade),
     };
-    let owner_windows = match kind {
-        ReadKind::OwnerPage { .. } | ReadKind::ScanPage { .. } =>
-            selection.windows.iter().map(|window|
-            PlacementLeaf { start: window.start, end: window.end, shard: SINGLE_LOG_TILE.shard }).collect(),
-        ReadKind::Pinned | ReadKind::Coverage => match selection.windows.as_slice() {
-            [window] if window.end_wide() > u128::from(window.start) =>
-                vec![PlacementLeaf { start: window.start, end: window.end, shard: SINGLE_LOG_TILE.shard }],
-            _ => return Err(Invalid::Placement),
-        },
-        _ => return Err(Invalid::Downgrade),
-    };
-    state.single_log_high = state.single_log_high.max(v);
-    Ok(Verified {
-        database, version: v, placed_from: 0, incarnation_lsn: state.incarnation_lsn, undone: Vec::new(), feed_after, boundary: None,
-        rows: vec![OwnerIdentity { shard: SINGLE_LOG_TILE.shard, database, epoch: 0, epoch_from: 0, fenced_through: 0 }],
-        w: v, home_epoch: 0, judge_time: line_time, owners: vec![SINGLE_LOG_TILE.shard],
-        owner_windows, owner_leaves: vec![SINGLE_LOG_TILE], owner_page,
-    })
+    Ok(Verified { version: v, window: *window, owner_page })
 }
 
 

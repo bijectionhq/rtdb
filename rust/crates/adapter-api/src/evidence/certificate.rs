@@ -7,15 +7,12 @@ use sha2::{Digest as _, Sha256};
 use rtdb_history::{
     certificate::{self as core, ClientState as HistoryState, CutEvidence, Invalid, ReadKind, SealedFrame, Selection,
         Verdict, Verified},
-    mark_fold::FoldLeaf,
-    merkle::RangeProof,
 };
 use rtdb_value::{cell::CellRange, coord::Lsn, error::{Anomaly, Code, Kind, Result, UnsupportedKind}};
 
 use crate::data::v1::{self as proto, cut_certificate::Opening};
 
 pub use rtdb_history::errors::CERTIFICATE_INVALID;
-pub use rtdb_history::certificate::{OwnerIdentity, VerifiedBoundary};
 
 
 
@@ -89,19 +86,6 @@ pub fn exact_applied_frame(
     Ok(AppliedOpening { version: cut.position, time, owner: 0 })
 }
 
-/// Checks an Exact acknowledgement before advancing the client watermark.
-pub fn verify_applied(
-    applied: &proto::Applied, database: [u8; 16], state: &mut ClientState,
-) -> Result<()> {
-    let AppliedOpening { version, .. } = exact_applied_frame(applied, database)?;
-    state.history.require_single_log(version).map_err(Invalid::anomaly)?;
-    state.history.single_log_high = state.history.single_log_high.max(version);
-    state.history.head_watermark = state.history.head_watermark.max(version);
-    Ok(())
-}
-
-
-
 /// The frame `frame` opens under `sealed`, which must be an Exact seal with its segment's genesis inlined (a certificate
 /// judges an owner's segment by that genesis). Decoding verifies nothing; [`verify_wire`] and [`judge`] do.
 pub fn sealed_frame(sealed: &proto::SealEvidence, frame: &proto::FrameEvidence) -> Result<SealedFrame> {
@@ -113,30 +97,19 @@ pub fn sealed_frame(sealed: &proto::SealEvidence, frame: &proto::FrameEvidence) 
     ).map_err(Invalid::anomaly)
 }
 
-/// Authenticates the placement boundary in one Cell head observation.
+/// Checks the database named by a Cell head observation.
 pub fn verify_head_observation(
-    head: &crate::cell::v1::HeadEvidence, database: [u8; 16], state: &mut ClientState,
+    head: &crate::cell::v1::HeadEvidence, database: [u8; 16],
 ) -> Result<()> {
     if head.database_id.as_ref() != database {
         return Err(Invalid::Malformed.anomaly());
     }
-    verify_head_placement(None, state)
-}
-
-/// Refuses a retired placement indication before updating the single-log history.
-pub fn verify_head_placement(placed_from: Option<u64>, state: &ClientState) -> Result<()> {
-    if placed_from.is_some() {
-        return Err(unsupported_extension());
-    }
-    if state.history.placed_from.is_some() {
-        return Err(Invalid::Downgrade.anomaly());
-    }
     Ok(())
 }
 
-/// Verifies a singleton fork or loss successor birth and its predecessor's full placed cut.
+/// Verifies a singleton fork or loss successor birth.
 pub fn verify_fork_birth(
-    evidence: &crate::cell::v1::ForkBirthEvidence, child: [u8; 16], parent_state: &mut ClientState,
+    evidence: &crate::cell::v1::ForkBirthEvidence, child: [u8; 16],
 ) -> Result<rtdb_history::lineage::ForkedBirth> {
     let sealed = required(&evidence.sealed)?;
     let opened = required(&evidence.frame)?;
@@ -149,11 +122,6 @@ pub fn verify_fork_birth(
     let facts = &rtdb_history::frame_facts::AlignedFacts;
     let birth = frame.forked_birth(facts)?;
     if birth.child().0 != child { return Err(Invalid::Identity.anomaly()); }
-    if birth.point().is_some_and(|point| {
-        parent_state.history.placed_from.is_some_and(|first| point.cut.basis.position() >= first)
-    }) {
-        return Err(Invalid::Downgrade.anomaly());
-    }
     Ok(birth)
 }
 
@@ -170,7 +138,6 @@ pub fn verify_loss(
     }
     match &rescope.certificate {
         Some(wire) => verify_wire(wire, database, cut.position, &coverage(), &ReadKind::Coverage, state).map(Some),
-        None if state.history.placed_from.is_some_and(|first| cut.position >= first) => Err(Invalid::Downgrade.anomaly()),
         None => Ok(None),
     }
 }
@@ -186,24 +153,6 @@ fn coverage() -> Selection {
 pub fn required<T>(field: &Option<T>) -> Result<&T> {
     field.as_ref().ok_or_else(|| Invalid::Malformed.anomaly())
 }
-
-fn hashes(bytes: &[Bytes]) -> Result<Vec<[u8; 32]>> {
-    bytes.iter().map(|hash| hash.as_ref().try_into().map_err(|_| Invalid::Malformed.anomaly())).collect()
-}
-
-/// A run of encoded fold leaves.
-pub fn leaves<L: FoldLeaf>(wire: &[Bytes]) -> Result<Vec<L>> {
-    wire.iter().map(|leaf| L::decode(leaf).ok_or_else(|| Invalid::Malformed.anomaly())).collect()
-}
-
-/// A non-empty leaf run and its range proof.
-pub fn range<L: FoldLeaf>(wire: &proto::RangeProof) -> Result<(Vec<L>, RangeProof)> {
-    if wire.leaves.is_empty() || wire.left.len() > u64::BITS as usize || wire.right.len() > u64::BITS as usize {
-        return Err(Invalid::Malformed.anomaly());
-    }
-    Ok((leaves(&wire.leaves)?, RangeProof { first: wire.first, left: hashes(&wire.left)?, right: hashes(&wire.right)? }))
-}
-
 
 pub fn page_digest(wire: &proto::CutCertificate) -> [u8; 32] {
     let mut digest = Sha256::new();
@@ -288,7 +237,6 @@ pub fn verify_read_page(
     if matches!(kind, ReadKind::OwnerPage { .. }) {
         return Err(Invalid::Downgrade.anomaly());
     }
-    state.history.require_single_log(cut.position).map_err(Invalid::anomaly)?;
     match &evidence.anchor {
         Some(proto::read_cut_evidence::Anchor::Genesis(_)) if cut.position == 0
             && evidence.frame.is_none() && evidence.sealed.is_none() && evidence.frame_sealed.is_none() => Ok(None),
@@ -298,33 +246,6 @@ pub fn verify_read_page(
         }
         _ => Err(invalid()),
     }
-}
-
-/// Verifies a named-position row read against the pool's signed selection.
-pub fn verify_row_image_page(
-    page: &proto::ReadPage, database: [u8; 16], bound: &super::read_selection::BoundSelection, state: &mut ClientState,
-) -> Result<Option<Verdict>> {
-    let downgrade = || Invalid::Downgrade.anomaly();
-    let evidence = page.evidence.as_ref().ok_or_else(downgrade)?;
-    let kind = if bound.cell_bound() {
-        if evidence.anchor.is_some() || evidence.sealed.is_some() || evidence.frame.is_some() || evidence.frame_sealed.is_some() {
-            return Err(downgrade());
-        }
-        ReadKind::Pinned
-    } else {
-        if !matches!(evidence.anchor, Some(proto::read_cut_evidence::Anchor::Record(_)))
-            || evidence.sealed.is_none() || evidence.frame.is_none()
-        {
-            return Err(downgrade());
-        }
-        ReadKind::Exact
-    };
-    let wire = evidence.certificate.as_ref().ok_or_else(downgrade)?;
-    let cut = required(&page.cut)?;
-    if !bound.opens(cut, wire) {
-        return Err(Invalid::Malformed.anomaly());
-    }
-    verify_read_page(page, database, bound.selection(), &kind, state)
 }
 
 fn read_cut_frame(evidence: &proto::ReadCutEvidence) -> Result<SealedFrame> {
@@ -338,7 +259,7 @@ fn read_cut_frame(evidence: &proto::ReadCutEvidence) -> Result<SealedFrame> {
     Ok(frame)
 }
 
-/// Opens an owner pass at a retained read cut, authenticating the selected tiling.
+/// Opens the requested Home window at a retained read cut.
 /// A selection with no tables requests the full database's coverage.
 pub fn verify_owner_pass_cut(
     page: &proto::ReadPage, database: [u8; 16], selection: &Selection, state: &mut ClientState,
@@ -349,72 +270,14 @@ pub fn verify_owner_pass_cut(
     if cut.database_id.as_ref() != database {
         return Err(Invalid::Malformed.anomaly());
     }
-    if evidence.certificate.is_some() {
-        let mut next = state.clone();
-        let Some(Verdict::Certified(verified)) = verify_read_page(page, database, selection, &kind, &mut next)? else {
-            return Err(Invalid::Placement.anomaly());
-        };
-        if verified.owner_windows.is_empty() {
-            return Err(Invalid::Placement.anomaly());
-        }
-        *state = next;
-        return Ok(verified);
+    if let Some(certificate) = &evidence.certificate {
+        return verify_wire(certificate, database, cut.position, selection, &kind, state);
     }
     let frame = read_cut_frame(evidence)?;
     if frame.opening.header.system_time()?.is_some_and(|time| Some(time.0) != cut.time_micros) {
         return Err(Invalid::Judge.anomaly());
     }
     core::verify_single_log_owner_cut(&frame, database, cut.position, selection, &kind, &mut state.history, state.keepers.as_deref()).map_err(Invalid::anomaly)
-}
-
-/// The owner rows and placement authenticated immediately before a handoff.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Predecessor {
-    pub rows: Vec<OwnerIdentity>,
-    pub owner_windows: Vec<rtdb_history::mark_fold::PlacementLeaf>,
-}
-
-/// Opens the predecessor read for an already verified handoff.
-pub fn verify_handoff_predecessor(
-    page: &proto::ReadPage, database: [u8; 16], after: u64, boundary: &Verified,
-    window: CellRange, state: &mut ClientState,
-) -> Result<Predecessor> {
-    let downgrade = || Invalid::Downgrade.anomaly();
-    let edge = boundary.boundary.as_ref().ok_or_else(downgrade)?;
-    if boundary.database != database || boundary.feed_after != Some(after) || edge.version != boundary.version
-        || after.checked_add(1) != Some(boundary.version)
-    {
-        return Err(downgrade());
-    }
-    if boundary.incarnation_lsn != state.history.incarnation_lsn {
-        return Err(Invalid::Incarnation.anomaly());
-    }
-    let cut = required(&page.cut)?;
-    if cut.database_id.as_ref() != database || cut.position != after {
-        return Err(Invalid::Malformed.anomaly());
-    }
-    let evidence = required(&page.evidence)?;
-    let verified = if evidence.certificate.is_some() {
-        let Some(Verdict::Certified(verified)) = verify_read_page(page, database, &coverage(), &ReadKind::Coverage, state)? else {
-            return Err(downgrade());
-        };
-        verified
-    } else {
-        if !edge.first_placement || after.checked_add(1) != Some(boundary.placed_from) {
-            return Err(downgrade());
-        }
-        if boundary.undone.iter().any(|interval| interval.holds(after)) {
-            return Err(Invalid::Undone.anomaly());
-        }
-        let frame = read_cut_frame(evidence)?;
-        if frame.opening.header.system_time()?.is_some_and(|time| Some(time.0) != cut.time_micros) {
-            return Err(Invalid::Judge.anomaly());
-        }
-        let selection = Selection { tables: Vec::new(), windows: vec![window] };
-        core::verify_single_log_owner_cut(&frame, database, after, &selection, &ReadKind::Coverage, &mut state.history, state.keepers.as_deref())
-            .map_err(Invalid::anomaly)?
-    };
-    Ok(Predecessor { rows: verified.rows, owner_windows: verified.owner_windows })
 }
 
 /// Verifies a requested change page and its exact resume position.
@@ -493,16 +356,6 @@ fn decode_single_log_time_witness(wire: &proto::TimeWitness) -> Result<core::Sin
     match required(&wire.source)? {
         Source::Judge(_) => Ok(core::SingleLogTimeWitness::Judge),
         Source::OwnerFrame(opened) => decode_single_log_frame(opened).map(Box::new).map(core::SingleLogTimeWitness::OwnerFrame),
-    }
-}
-
-/// Encodes a leaf run and its range proof.
-pub fn encode_range<L: FoldLeaf>(leaves: &[L], proof: &RangeProof) -> proto::RangeProof {
-    proto::RangeProof {
-        first: proof.first,
-        leaves: leaves.iter().map(|leaf| Bytes::from(leaf.encode())).collect(),
-        left: proof.left.iter().map(|hash| Bytes::copy_from_slice(hash)).collect(),
-        right: proof.right.iter().map(|hash| Bytes::copy_from_slice(hash)).collect(),
     }
 }
 
@@ -645,7 +498,7 @@ mod tests {
             let wire = proto::OwnerCompleteThrough { edep_evidence: edep_evidence.clone(), ..Default::default() };
             let decoded = proto::OwnerCompleteThrough::decode(wire.encode_to_vec().as_slice()).unwrap();
             assert_eq!(decoded.edep_evidence, edep_evidence);
-            assert_eq!(admit(decoded.edep_evidence.as_ref(), Some(Opening::SingleLog), None).unwrap(), expected);
+            assert_eq!(admit(decoded.edep_evidence.as_ref(), Some(Opening::SingleLog)).unwrap(), expected);
         }
     }
 
@@ -670,25 +523,6 @@ mod tests {
 
 
 
-
-    #[test]
-    fn an_observed_placement_or_loss_cannot_downgrade_to_unsigned_evidence() {
-        let mut state = ClientState { history: HistoryState { placed_from: Some(5), ..HistoryState::default() }, ..ClientState::default() };
-        let before = state.clone();
-        let db = [1; 16];
-        assert_eq!(verify_head_placement(None, &state).unwrap_err().code, CERTIFICATE_INVALID);
-        let loss = proto::refusal::Gone {
-            cause: proto::refusal::GoneCause::Lost.into(),
-            rescope: Some(proto::refusal::Rescope {
-                database_id: Some(Bytes::from_static(&[2; 16])),
-                surviving_prefix: Some(proto::Cut { database_id: Bytes::from_static(&[1; 16]), position: 7, time_micros: None }),
-                certificate: None,
-            }),
-            ..Default::default()
-        };
-        assert_eq!(verify_loss(&loss, db, &mut state).unwrap_err().code, CERTIFICATE_INVALID);
-        assert_eq!(state.history, before.history);
-    }
 
     #[test]
     fn the_embedded_database_judges_through_the_same_verifier() {

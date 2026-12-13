@@ -26,7 +26,7 @@
         "rust/crates/history/src/certificate.rs"
       ],
       "require": {
-        "SHARD-v2 \u00a79 the verified Home tiling derives from an authenticated single-log frame": "pub fn verify_single_log_owner_cut\\([\\s\\S]*?state\\.require_single_log\\(v\\)\\?;\\s*let opened = open_single_log\\(frame, database, v\\)\\?;[\\s\\S]*?PlacementLeaf \\{ start: window\\.start, end: window\\.end, shard: SINGLE_LOG_TILE\\.shard \\}[\\s\\S]*?owner_windows, owner_leaves: vec!\\[SINGLE_LOG_TILE\\], owner_page",
+        "SHARD-v2 \u00a79 the verified Home tiling derives from an authenticated single-log frame": "pub fn verify_single_log_owner_cut\\([\\s\\S]*?let opened = open_single_log\\(frame, database, v\\)\\?;\\s*let \\[window\\] = selection\\.windows\\.as_slice\\(\\)[\\s\\S]*?if \\*owner != HOME_OWNER[\\s\\S]*?Ok\\(Verified \\{ version: v, window: \\*window, owner_page \\}\\)",
         "SHARD-v2 \u00a79 the single-log frame witnesses its own signed time": "verify_single_log_time_witness\\(frame, &opened, state\\.incarnation_lsn, database, v, witness\\.as_ref\\(\\), keepers\\)\\?;[\\s\\S]*?fn verify_single_log_time_witness\\([\\s\\S]*?match \\(judge\\.header\\.system_time\\(\\)\\.map_err\\(\\|_\\| Invalid::FrameExtensionUnsupported\\)\\?, witness\\) \\{\\s*\\(Some\\(time\\), Some\\(SingleLogTimeWitness::Judge\\)\\) => Ok\\(Some\\(time\\)\\),"
       }
     },

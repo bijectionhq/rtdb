@@ -6,7 +6,7 @@ use bytes::Bytes;
 use minicbor::{Decoder, Encoder};
 use prost::Message as _;
 use rtdb_crypto::signed::{Signable, Signed};
-use rtdb_history::certificate::{Invalid, Selection, Verified};
+use rtdb_history::certificate::{Invalid, Selection};
 use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
 use rtdb_typed::read::{ReadBinding, RowCell, point_keys};
 use rtdb_value::{cell::CellRange, error::Result};
@@ -167,18 +167,6 @@ impl BoundSelection {
         &self.cut == cut && self.certificate_digest == super::certificate::page_digest(wire)
     }
 
-    /// Requires every image key to belong to the owner of the fired index at the same cut.
-    pub fn require_fired_owner(&self, verified: &Verified, owner: u32) -> Result<()> {
-        if !self.cell_bound() || verified.database.as_slice() != self.cut.database_id.as_ref()
-            || verified.version != self.cut.position
-            || self.row_cells.iter().flatten().any(|row| !verified.owner_windows.iter().any(|leaf| {
-                leaf.shard == owner && leaf.start <= row.cell && u128::from(row.cell) < leaf.end_wide()
-            }))
-        {
-            return Err(Invalid::Owners.anomaly());
-        }
-        Ok(())
-    }
 }
 
 /// Opens the signed bindings for the original request.

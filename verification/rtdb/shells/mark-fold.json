@@ -12,15 +12,6 @@
     },
     {
       "paths": [
-        "rust/crates/history/src/mark_fold.rs"
-      ],
-      "require": {
-        "a fold decodes only its one encoding: peaks matching the trail's size and no trailing byte (R79 \u00a73.1, CR6)": "let\\s+trail\\s+=\\s+Peaks::from_parts\\(peaks,\\s+trail_size\\)\\?;[\\s\\S]*?cursor\\.is_empty\\(\\)\\.then_some\\(Self\\s+\\{",
-        "a Mark's digest is the domain-separated hash of its fold's canonical bytes (R79 \u00a73.1)": "pub\\s+fn\\s+digest\\(\\&self\\)\\s+\\->\\s+\\[u8;\\s+32\\]\\s+\\{\\s*mark_fold_digest\\(\\&self\\.encode\\(\\)\\)"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/history/src/frame_header.rs"
       ],
       "require": {

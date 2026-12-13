@@ -1320,7 +1320,7 @@ fn index_coverage_cursor_advances_with_a_catalog_publication_at_the_same_commit(
     use rtdb_value::coord::Version;
 
     let stage = proto::described::PreparedIndex::default();
-    let revision = |published| coverage_revision(5, 1, &[(rtdb_history::certificate::SINGLE_LOG_TILE.shard, Version(published))], Some(&stage));
+    let revision = |published| coverage_revision(5, 1, &[(rtdb_value::coord::HOME_OWNER, Version(published))], Some(&stage));
     assert_ne!(revision(7), revision(8));
     assert_eq!(revision(8), revision(8));
 }

@@ -13290,7 +13290,7 @@ class ShellTests(unittest.TestCase):
     def test_certificate_producers_keep_the_incarnation_lsn_separate_from_the_cut_version(self):
         for law, original, mutant in (
             ("the incarnation projects the physical Home position of the restore marker (R79 §6)",
-             "Lsn(self.marker_lsn)", "Lsn(self.marker_version)"),
+             "        marker_position,\n        marker_version: coordinates.version(marker_position)?,", "        marker_position: Lsn(coordinates.version(marker_position)?.0),\n        marker_version: coordinates.version(marker_position)?,"),
         ):
             self.check_rejected_replacements("cut-certificate", law, original, (mutant,))
 
@@ -13402,8 +13402,7 @@ class ShellTests(unittest.TestCase):
              "self.install_restore_census(frame_version, restored.with_meta(Arc::new(meta))).await?;",
              ("self.install_restore_census(frame_version, restored).await?;",)),
             ("the incarnation is the Restored marker's header control fields: its log position, its cap and its version (R79 §6)",
-             "Self { marker_lsn: fields.marker_position.0, cap_version: fields.cap_position.0, marker_version: fields.marker_version.0 }",
-             ("Self { marker_lsn: fields.marker_version.0, cap_version: fields.cap_position.0, marker_version: fields.marker_version.0 }",)),
+             "cap_position: restored.position,", ("cap_position: coordinates.version(marker_position)?,",)),
             ("a raised history floor prunes the Mark fold in the fold of home's own record, so every replay prunes alike (R79 §3.1, CR6)",
              "return Ok(extension.prune_below(next, Version(floor), Version(history_floor)));", ("return Ok(next);",)),
             ("the N = 1 structural law refuses a PLACED or HEADER_CONTROL header written through today's writer (R79 CR8)",
@@ -13424,10 +13423,6 @@ class ShellTests(unittest.TestCase):
              "hash.update([0x01]);\n    hash.update(left);", ("hash.update([0x00]);\n    hash.update(left);",)),
             ("the trail's peaks merge once per trailing set bit of its size (R79 §3.1)",
              "for _ in 0..self.size.trailing_ones() {", ("for _ in 0..self.size.count_ones() {",)),
-            ("a fold decodes only its one encoding: peaks matching the trail's size and no trailing byte (R79 §3.1, CR6)",
-             "let trail = Peaks::from_parts(peaks, trail_size)?;", ("let trail = Peaks::of(&peaks);",)),
-            ("a Mark's digest is the domain-separated hash of its fold's canonical bytes (R79 §3.1)",
-             "pub fn digest(&self) -> [u8; 32] {\n        mark_fold_digest(&self.encode())", ("pub fn digest(&self) -> [u8; 32] {\n        mark_fold_digest(&[])",)),
             ("the variant byte carries PLACED only for continuing placed frames and the critical successor genesis (R79 revised §3.1)",
              "[variant] if variant == CONTINUING | PLACED => (true, true, false),",
              ("[variant] if variant & PLACED != 0 => (variant & !PLACED == CONTINUING, true),",)),
@@ -19556,7 +19551,7 @@ class ShellTests(unittest.TestCase):
             ("SHARD-v2 §9 Home completeness is capped at the captured durable head and opens its Exact frame",
              "first.filter(|(version, _)| *version == cut)", "first.filter(|(version, _)| *version >= cut)"),
             ("SHARD-v2 §9 the verified Home tiling derives from an authenticated single-log frame",
-             "owner_windows, owner_leaves: vec![SINGLE_LOG_TILE], owner_page", "owner_windows: Vec::new(), owner_leaves: Vec::new(), owner_page"),
+             "Ok(Verified { version: v, window: *window, owner_page })", "Ok(Verified { version: v, window: CellRange::ALL, owner_page })"),
             ("SHARD-v2 §9 the single-log frame witnesses its own signed time",
              "(Some(time), Some(SingleLogTimeWitness::Judge)) => Ok(Some(time)),", "(Some(_), Some(SingleLogTimeWitness::Judge)) => Ok(Some(Timestamp(0))),"),
             ("SHARD-v2 §9 a pass with a single-log opening verifies the existing read frame",
@@ -19564,21 +19559,6 @@ class ShellTests(unittest.TestCase):
              "trust_owner_tiling(&frame, database, cut.position, selection, &kind, state)"),
         ):
             self.check_rejected_replacements("owner-single-log", law, original, (mutant,))
-
-    def test_r112_hash_ranges_follow_the_certified_owner_boundaries(self):
-        for shell, law, original, mutants in (
-            ("hash-range-owner-split", "R112 split a hash range into proved owner scopes without a gap or overlap",
-             "owned.intersect(&window).map(|cells| (leaf.shard, cells))",
-             ("Some((leaf.shard, window))",)),
-        ):
-            self.check_rejected_replacements(shell, law, original, mutants)
-
-    def test_r112_authenticated_stream_markers(self):
-        for law, original, mutants in (
-            ("SF2 only adjacent authenticated cuts may supply stream markers",
-             "current.feed_after != Some(previous.version)", ("false",)),
-        ):
-            self.check_rejected_replacements("feed-stream-markers", law, original, mutants)
 
     def test_r87_owner_page_handoff_and_time_sources(self):
         for shell, law, original, mutants in (

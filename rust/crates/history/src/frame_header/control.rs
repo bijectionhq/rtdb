@@ -20,7 +20,7 @@ pub struct ControlCommitment {
 }
 
 /// R79 §3.1: the control digest of a Mark, `SHA-256("rtdb/mark-fold/v1\0" ‖ fold)` over the fold's canonical bytes
-/// ([`crate::mark_fold::MarkFold::encode`]).
+/// written by the retired placement format.
 pub fn mark_fold_digest(fold: &[u8]) -> [u8; 32] {
     hash(b"rtdb/mark-fold/v1\0", &[fold])
 }

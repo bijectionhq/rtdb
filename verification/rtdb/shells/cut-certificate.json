@@ -2,10 +2,10 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/history/src/mark_fold.rs"
+        "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
-        "the incarnation projects the physical Home position of the restore marker (R79 §6)": "pub fn marker_position\\(self\\) -> Lsn \\{ Lsn\\(self\\.marker_lsn\\) \\}"
+        "the incarnation projects the physical Home position of the restore marker (R79 \u00a76)": "Ok\\(Some\\(rtdb_history::frame_header::RestoredControlFields \\{\\s*marker_position,\\s*marker_version: coordinates\\.version\\(marker_position\\)\\?,"
       }
     },
     {

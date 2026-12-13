@@ -142,7 +142,7 @@
         "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs"
       ],
       "require": {
-        "A unary owner refreshes its archive after eligible idle advance": "if owner\\.hint\\.is_none_or\\(\\|hint\\| hint == rtdb_history::certificate::SINGLE_LOG_TILE\\.shard\\)\\s*&& self\\.heads\\.access\\.advance_idle_owner_time\\(pool, &archive, after, target\\)\\.await\\.map_err\\(archive_refusal\\)\\?\\s*\\{\\s*archive = self\\.heads\\.access\\.open_owner_archive\\(reader, pool, id\\).await"
+        "A unary owner refreshes its archive after eligible idle advance": "if owner\\.hint\\.is_none_or\\(\\|hint\\| hint == rtdb_value::coord::HOME_OWNER\\)\\s*&& self\\.heads\\.access\\.advance_idle_owner_time\\(pool, &archive, after, target\\)\\.await\\.map_err\\(archive_refusal\\)\\?\\s*\\{\\s*archive = self\\.heads\\.access\\.open_owner_archive\\(reader, pool, id\\).await"
       }
     },
     {

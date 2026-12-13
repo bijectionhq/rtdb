@@ -181,7 +181,7 @@ async fn wake_page(
     let database = DatabaseId(binding.database_id.as_ref().try_into().map_err(|_| incomplete())?);
     let mut wakes = Vec::new();
     if after.is_none() && limit > 0 {
-        let owner = rtdb_history::certificate::SINGLE_LOG_TILE.shard;
+        let owner = rtdb_value::coord::HOME_OWNER;
         let tenure = Tenure { database, owner, epoch: binding.writer_epoch };
         if let Some(due) = archive.home().state().meta.owner_counter_due(tenure) {
             wakes.push(proto::OwnerCounterWake { scope: Some(scope), owner, due_at_micros: due });

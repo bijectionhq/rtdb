@@ -604,7 +604,7 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
     };
     use rtdb_cell::head_access::{HeadAccess, SealedChangesReader};
     use rtdb_adapter_api::evidence::certificate::ClientState;
-    use rtdb_history::certificate::{Selection, SINGLE_LOG_TILE};
+    use rtdb_history::certificate::Selection;
     use rtdb_store::register::{Cell as CellId, Db, Pool};
     use rtdb_trust::trust_roots::TrustRootFreshness;
     use rtdb_typed::{model::{TableDef, TableName}, submit::{Mutation, PutRow, Submit, SubmitSeal}};
@@ -676,9 +676,9 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
     let opening = verify_owner_pass_cut(&opening, database.0, &selection, &mut state).unwrap();
     let ceiling = verify_owner_pass_cut(&ceiling, database.0,
         &Selection { tables: vec![], windows: vec![CellRange::ALL] }, &mut state).unwrap();
-    assert_eq!(opening.owner_windows, [SINGLE_LOG_TILE]);
-    assert_eq!(ceiling.owner_windows, [SINGLE_LOG_TILE]);
-    let [tile] = opening.owner_windows.as_slice() else { unreachable!() };
+    assert_eq!(opening.window, CellRange::ALL);
+    assert_eq!(ceiling.window, CellRange::ALL);
+    let window = opening.window;
 
     let receiver = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(),
         DataRoutes::Pool(PoolData {
@@ -693,8 +693,8 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
             database: "tenant".into(), database_id: Bytes::copy_from_slice(&database.0), after: opening.version,
             through: Some(ceiling.version),
             owner_scope: Some(proto::OwnerScope {
-                table: Some(table.clone()), cells: Some(proto::CellWindow { start: tile.start, end: tile.end }),
-                owner_hint: Some(tile.shard),
+                table: Some(table.clone()), cells: Some(proto::CellWindow { start: window.start, end: window.end }),
+                owner_hint: Some(rtdb_value::coord::HOME_OWNER),
             }), ..Default::default()
         }),
         Command::RegisterAuthority(proto::RegisterAuthority { handle: 1, credential: Some(proto::InterestAuthority::default()) }),

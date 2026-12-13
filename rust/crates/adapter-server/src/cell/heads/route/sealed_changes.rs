@@ -197,7 +197,7 @@ impl BoundHeads {
         let selection = Selection { tables: vec![oid], windows: vec![owner.cells] };
         let after = Version(request.after);
         let target = Version(request.through.unwrap_or(u64::MAX));
-        if owner.hint.is_none_or(|hint| hint == rtdb_history::certificate::SINGLE_LOG_TILE.shard)
+        if owner.hint.is_none_or(|hint| hint == rtdb_value::coord::HOME_OWNER)
             && self.heads.access.advance_idle_owner_time(pool, &archive, after, target).await.map_err(archive_refusal)?
         {
             archive = self.heads.access.open_owner_archive(reader, pool, id).await.map_err(sealed_error())?;

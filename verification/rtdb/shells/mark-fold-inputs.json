@@ -5,15 +5,15 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "a replay that folds a Restored marker names the marker's home log position as the fold's incarnation (R79 §6)": "let\\s+restored\\s*=\\s*self\\.transactions\\.head\\(\\)\\.restored\\(restore\\)\\?;\\s*let restored = restored\\.with_restored_custody_edep\\(frame_version, &entry\\.sections\\)\\?;\\s*let\\s+extension\\s*=\\s*self\\.head_extension;\\s*let\\s+meta\\s*=\\s*extension\\.restored\\(restored\\.meta\\.as_ref\\(\\)\\.clone\\(\\),\\s*rtdb_fold_persisted::HeadRestore\\s*\\{\\s*marker:\\s*frame_version,\\s*cap:\\s*position,\\s*cap_time:\\s*Timestamp\\(cap\\),\\s*home_position:\\s*Some\\(rtdb_value::coord::Lsn\\(lsn\\.0\\)\\),\\s*\\}\\);\\s*self\\.install_restore_census\\(frame_version,\\s+restored\\.with_meta\\(Arc::new\\(meta\\)\\)\\)\\.await\\?;"
+        "a replay that folds a Restored marker names the marker's home log position as the fold's incarnation (R79 \u00a76)": "let\\s+restored\\s*=\\s*self\\.transactions\\.head\\(\\)\\.restored\\(restore\\)\\?;\\s*let restored = restored\\.with_restored_custody_edep\\(frame_version, &entry\\.sections\\)\\?;\\s*let\\s+extension\\s*=\\s*self\\.head_extension;\\s*let\\s+meta\\s*=\\s*extension\\.restored\\(restored\\.meta\\.as_ref\\(\\)\\.clone\\(\\),\\s*rtdb_fold_persisted::HeadRestore\\s*\\{\\s*marker:\\s*frame_version,\\s*cap:\\s*position,\\s*cap_time:\\s*Timestamp\\(cap\\),\\s*home_position:\\s*Some\\(rtdb_value::coord::Lsn\\(lsn\\.0\\)\\),\\s*\\}\\);\\s*self\\.install_restore_census\\(frame_version,\\s+restored\\.with_meta\\(Arc::new\\(meta\\)\\)\\)\\.await\\?;"
       }
     },
     {
       "paths": [
-        "rust/crates/history/src/mark_fold.rs"
+        "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
-        "the incarnation is the Restored marker's header control fields: its log position, its cap and its version (R79 §6)": "pub\\s+fn\\s+of_restored\\(fields:\\s+\\&crate::frame_header::RestoredControlFields\\)\\s+\\->\\s+Self\\s+\\{\\s*Self\\s+\\{\\s+marker_lsn:\\s+fields\\.marker_position\\.0,\\s+cap_version:\\s+fields\\.cap_position\\.0,\\s+marker_version:\\s+fields\\.marker_version\\.0\\s+\\}"
+        "the incarnation is the Restored marker's header control fields: its log position, its cap and its version (R79 \u00a76)": "RestoredControlFields \\{\\s*marker_position,\\s*marker_version: coordinates\\.version\\(marker_position\\)\\?,\\s*cap_position: restored\\.position,"
       }
     },
     {
@@ -21,7 +21,7 @@
         "rust/crates/fold-persisted/src/history.rs"
       ],
       "require": {
-        "a raised history floor prunes the Mark fold in the fold of home's own record, so every replay prunes alike (R79 §3.1, CR6)": "IndexFamily::HistoryFloorRaised\\(raise\\)\\s+=>\\s+Some\\(raise\\.position\\.0\\),[\\s\\S]*?if\\s+let\\s+Some\\(floor\\)\\s+=\\s+floor\\s+\\{\\s*let history_floor = index\\.retention\\.raised\\.map_or\\(0, \\|raised\\| raised.position\\);\\s*return Ok\\(extension\\.prune_below\\(next, Version\\(floor\\), Version\\(history_floor\\)\\)\\);"
+        "a raised history floor prunes the Mark fold in the fold of home's own record, so every replay prunes alike (R79 \u00a73.1, CR6)": "IndexFamily::HistoryFloorRaised\\(raise\\)\\s+=>\\s+Some\\(raise\\.position\\.0\\),[\\s\\S]*?if\\s+let\\s+Some\\(floor\\)\\s+=\\s+floor\\s+\\{\\s*let history_floor = index\\.retention\\.raised\\.map_or\\(0, \\|raised\\| raised.position\\);\\s*return Ok\\(extension\\.prune_below\\(next, Version\\(floor\\), Version\\(history_floor\\)\\)\\);"
       }
     },
     {
