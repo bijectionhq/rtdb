@@ -530,7 +530,7 @@ impl Membership {
 
     pub(crate) fn changes(&self) -> tokio::sync::watch::Receiver<()> { self.changed.subscribe() }
 
-    /// Shares the bounded wait for usable membership evidence across concurrent creates in a pool.
+    /// Shares a bounded wait for usable membership evidence across concurrent lifecycle acts in a pool.
     pub(crate) async fn await_initial_view(
         self: &Arc<Self>,
         registers: &Registers,

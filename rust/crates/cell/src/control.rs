@@ -95,7 +95,7 @@ impl ActDispatcher for ControlDispatcher {
         let db = act.db().ok_or_else(|| Anomaly::from_code(crate::errors::CONTROL_POOL, "This act stays on the control desk"))?;
         let key = db.to_string();
         let mut targets: Vec<_> = self.edge.ranked_members(pool.as_str(), &key).collect();
-        if targets.is_empty() && matches!(act, LifecycleAct::Create { .. }) {
+        if targets.is_empty() {
             self.edge.membership().await_initial_view(&self.registers, pool, &self.wall).await;
             targets = self.edge.ranked_members(pool.as_str(), &key).collect();
         }
