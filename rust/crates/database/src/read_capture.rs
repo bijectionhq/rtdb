@@ -201,6 +201,14 @@ impl CapturedHead {
         rtdb_shard::Placement::new(self.shard_placement()).read_shards(places)
     }
 
+    pub fn placed_from(&self) -> Option<u64> {
+        rtdb_shard::placed_from(&self.0.meta).map(|version| version.0)
+    }
+
+    pub fn feed_boundary(&self, after: u64) -> Option<u64> {
+        rtdb_shard::feed_boundary(&self.0.meta, rtdb_value::coord::Version(after)).map(|version| version.0)
+    }
+
     /// The placement this head folded: which shard owns each place.
     pub fn shard_placement(&self) -> &ShardPlacement {
         self.0.meta.shard_placement()

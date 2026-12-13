@@ -5919,3 +5919,6 @@ Rust regressions are written and remain unrun under resume item 31.
   Run `cargo test --locked -p rtdb-typed --lib a_lane_owes_only_receipts_after_their_own_window_frontiers`, `cargo test --locked -p rtdb-typed --lib lane_publication_retires_old_firings_and_seeds_only_successors_with_work`, and `cargo test --locked -p rtdb-embedded --lib embedded_keyed_submit_settles_receipts_and_wakes_across_lane_edits`.
 
 - `refactor(shard): remove the external escrow split refusal` (escrow-delete). Run `cargo test --locked -p rtdb-shard a_split_gives_places_to_a_new_shard_which_adopts_the_giver_s_tail_once` and `cargo test --locked -p rtdb-shard a_split_receiver_refers_to_a_giver_with_a_database_of_its_own_and_to_no_giver_in_home_s_log`. Rust unrun in the implementation lane.
+## Head register H9 serving
+
+- Run `cargo test --locked -p rtdb-shard --lib feed_caps_at_the_next_placement_trail_leaf`, `cargo test --locked -p rtdb-adapter-server --lib sealed_changes`, and the cut certificate and Mark header shell mutants.

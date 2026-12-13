@@ -2083,7 +2083,7 @@ impl Writes<'_> {
         let state = self.database.state();
         let top = state.stream.version(state.head)?;
         let head = state.transactions.head();
-        if head.meta.shard_placement().mark_fold_state().placed_from() != 0 || after > top || through <= top {
+        if self.database.plane().placed_from(&head.meta).is_some() || after > top || through <= top {
             return Ok(None);
         }
         let writer = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?;

@@ -9,6 +9,25 @@ use rtdb_shard_proof::PlacedFrameFacts;
 use rtdb_unit_store::seal_archive::Archive;
 use rtdb_value::{coord::Version, error::{Anomaly, AnomalyCategory, Result}};
 
+/// The first Place on the published Home version line.
+pub fn placed_from(head: &rtdb_fold_persisted::history::DbHead) -> Option<Version> {
+    let first = head.shard_placement().mark_fold_state().placed_from();
+    (first != 0).then_some(Version(first))
+}
+
+/// The next retained placement boundary visible to a feed at this head.
+pub fn feed_boundary(head: &rtdb_fold_persisted::history::DbHead, after: Version) -> Option<Version> {
+    let state = head.shard_placement().mark_fold_state();
+    next_feed_boundary(state.trail().values(), after.0, state.placed_from()).map(Version)
+}
+
+fn next_feed_boundary<'a>(
+    mut leaves: impl Iterator<Item = &'a rtdb_history::mark_fold::TrailLeaf>, after: u64, placed_from: u64,
+) -> Option<u64> {
+    leaves.find(|leaf| leaf.version > after && leaf.version >= placed_from)
+        .map(|leaf| leaf.version)
+}
+
 /// Whether Home alone holds the complete history that a park or terminal read serves.
 pub fn home_holds_history(head: &HeadState) -> bool {
     head.meta.shard_placement().held_by_home() && head.catalog().shard_roots().is_empty()
@@ -57,6 +76,20 @@ mod tests {
     use rtdb_value::schema::Schema;
     use rtdb_typed::reservation::Footprint;
     use rtdb_value::coord::Cut;
+
+    #[test]
+    fn feed_caps_at_the_next_placement_trail_leaf() {
+        use rtdb_history::{mark_fold::{TrailKind, TrailLeaf}, merkle::TreeRoot};
+
+        let empty = TreeRoot::empty();
+        let leaf = TrailLeaf {
+            version: 6, kind: TrailKind::Stream, placement: empty, tables: empty, owners: empty,
+        };
+        let leaves = [leaf, TrailLeaf { version: 8, kind: TrailKind::Place, ..leaf }];
+        assert_eq!(next_feed_boundary(leaves.iter(), 5, 1), Some(6));
+        assert_eq!(next_feed_boundary(leaves.iter(), 6, 1), Some(8));
+        assert_eq!(next_feed_boundary(leaves.iter(), 8, 1), None);
+    }
 
     #[test]
     fn a_never_placed_database_with_reservations_stays_base() {

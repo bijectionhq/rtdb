@@ -12,6 +12,7 @@
 -- Only the installed shard runtime interprets their contents and projects transaction facts.
 -- Without that runtime, a critical operation is refused before its frame can fold.
 -- The installed shard head codec records and opens the placed checkpoint sections and anchor page.
+-- The shard feed supplies the first Place and the next retained placement boundary from the same captured head.
 -- The common checkpoint uses the placement fold's epoch to validate carried row addresses and custody through the same cut.
 -- A durable history floor raise prunes the placed Mark and hold trails in the installed codec after the common history fold.
 -- It prunes a composed merge from the checkpoint only after the retiring Stream has folded.

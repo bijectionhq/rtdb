@@ -144,8 +144,12 @@ impl Plane for ShardPlane {
         head.placed().then_some(&crate::write::agreement::PlacedAgreement)
     }
 
+    fn placed_from(&self, head: &rtdb_fold_persisted::history::DbHead) -> Option<Version> {
+        crate::placed_from(head)
+    }
+
     fn continuing_appender(&self, head: &rtdb_fold_persisted::history::DbHead) -> Option<&'static dyn rtdb_writer::plane::ContinuingAppender> {
-        (head.placed() && head.shard_placement().mark_fold_state().placed_from() > 0)
+        (head.placed() && self.placed_from(head).is_some())
             .then_some(&crate::write::appender::PlacedAppender)
     }
 

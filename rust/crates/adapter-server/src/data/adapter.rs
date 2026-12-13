@@ -798,18 +798,12 @@ impl ReadCall {
         } else {
             None
         };
-        let selection = evidence_head.as_ref().filter(|head| head.shard_placement().mark_fold_state().placed_from() > 0)
+        let selection = evidence_head.as_ref().filter(|head| head.placed_from().is_some())
             .map(|head| feed_certificate_selection(head, request.interests)).transpose()?;
-        let boundary = evidence_head.as_ref().zip(selection.as_ref()).and_then(|(head, _)| {
-            let state = head.shard_placement().mark_fold_state();
-            next_feed_boundary(state.trail().values(), request.after, state.placed_from())
-        });
+        let boundary = evidence_head.as_ref().zip(selection.as_ref())
+            .and_then(|(head, _)| head.feed_boundary(request.after));
         let proof_boundary = if request.open.reuse_certificates {
-            evidence_head.as_ref().and_then(|head| {
-                let state = head.shard_placement().mark_fold_state();
-                state.trail().values().find(|leaf| leaf.version > request.after && leaf.version >= state.placed_from())
-                    .map(|leaf| leaf.version)
-            })
+            evidence_head.as_ref().and_then(|head| head.feed_boundary(request.after))
         } else {
             None
         };
@@ -863,8 +857,7 @@ impl ReadCall {
         let RowChangeResponse::Page(mut page) = polled else { return Ok(polled) };
         if let Some((kind, head)) = request.open.seal.zip(evidence_head.as_ref()) {
             let through = page.through.clone().ok_or_else(|| Reason::IncompleteHistory(proto::Empty {}))?;
-            let placed_from = head.shard_placement().mark_fold_state().placed_from();
-            if let Some(selection) = selection.as_ref().filter(|_| through.position >= placed_from) {
+            if let Some(selection) = selection.as_ref().filter(|_| head.placed_from().is_some_and(|first| through.position >= first)) {
                 use rtdb_history::certificate::ReadKind;
                 page.placement_boundary = boundary == Some(through.position) && request.after.checked_add(1) == Some(through.position);
                 let kind = if page.placement_boundary {
@@ -926,13 +919,6 @@ pub(crate) fn feed_certificate_selection<A>(
         }
     }
     Ok(selection)
-}
-
-pub(crate) fn next_feed_boundary<'a>(
-    mut leaves: impl Iterator<Item = &'a rtdb_history::mark_fold::TrailLeaf>, after: u64, placed_from: u64,
-) -> Option<u64> {
-    leaves.find(|leaf| leaf.version > after && leaf.version >= placed_from)
-        .map(|leaf| leaf.version)
 }
 
 impl WriteCall {
@@ -1415,19 +1401,6 @@ mod tests {
 
     use super::*;
 
-    #[test]
-    fn feed_caps_at_the_next_placement_trail_leaf() {
-        use rtdb_history::{mark_fold::{TrailKind, TrailLeaf}, merkle::TreeRoot};
-
-        let empty = TreeRoot::empty();
-        let leaf = TrailLeaf {
-            version: 6, kind: TrailKind::Stream, placement: empty, tables: empty, owners: empty,
-        };
-        let leaves = [leaf, TrailLeaf { version: 8, kind: TrailKind::Place, ..leaf }];
-        assert_eq!(next_feed_boundary(leaves.iter(), 5, 1), Some(6));
-        assert_eq!(next_feed_boundary(leaves.iter(), 6, 1), Some(8));
-        assert_eq!(next_feed_boundary(leaves.iter(), 8, 1), None);
-    }
 
     #[test]
     fn a_submit_decodes_a_dedicated_turn_ticket() {

@@ -12,7 +12,7 @@ use rtdb_typed::model::{Defined, TableName};
 use rtdb_value::coord::{Cut, TimedCut, Version};
 use rtdb_value::timestamp::Timestamp;
 
-use crate::data::{adapter::{feed_certificate_selection, next_feed_boundary, principal_pin_name}, decode::SealedChangeRange};
+use crate::data::{adapter::{feed_certificate_selection, principal_pin_name}, decode::SealedChangeRange};
 use crate::protocol::pages::{TypedChangeSource, TypedChangesRead, cursor_expired, feed_pin_refusal, feed_pin_replaced,
     frame_sealed_exactly, project_typed_changes, sealed_exactly};
 use crate::protocol::{RowChangeResponse, SealedChangeResponse, interests::InterestIndex};
@@ -84,14 +84,9 @@ impl BoundHeads {
         if let Some(requested) = request.through {
             sealed.head().check_not_undone(requested).map_err(|error| refusal(&error))?;
         }
-        let state = sealed.head().shard_placement().mark_fold_state();
-        let placed_from = state.placed_from();
+        let placed_from = sealed.head().placed_from().unwrap_or(0);
         let mut target = request.through.unwrap_or(terminal);
-        let boundary = if placed_from != 0 {
-            next_feed_boundary(state.trail().values(), request.after, placed_from)
-        } else {
-            None
-        };
+        let boundary = sealed.head().placed_from().and_then(|_| sealed.head().feed_boundary(request.after));
         if placed_from != 0 && request.after.saturating_add(1) < placed_from {
             target = target.min(placed_from - 1);
         }
@@ -358,8 +353,7 @@ struct SealedChanges<'a> {
 #[async_trait::async_trait]
 impl TypedChangeSource for SealedChanges<'_> {
     fn edep_opening(&self, version: u64) -> edep::Opening {
-        let first = self.sealed.head().shard_placement().mark_fold_state().placed_from();
-        edep::Opening::from_placed(first > 0 && version >= first)
+        edep::Opening::from_placed(self.sealed.head().placed_from().is_some_and(|first| version >= first))
     }
     fn cut_verifier(&self) -> Option<&'static dyn CutVerifier> { self.verifier }
 

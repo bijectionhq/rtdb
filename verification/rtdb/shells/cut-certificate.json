@@ -38,7 +38,7 @@
       ],
       "require": {
         "a placed feed caps each page before the next trail leaf or serves that leaf on a single-version boundary page (R79 §3.3)": "let cap = boundary\\.into_iter\\(\\)\\.chain\\(proof_boundary\\)\\.min\\(\\)\\s*\\.map\\(\\|at\\| if request.after.checked_add\\(1\\) == Some\\(at\\) \\{ at \\} else \\{ at - 1 \\}\\);[\\s\\S]*?through: cap,[\\s\\S]*?ReadKind::FeedBoundary \\{ after: request.after \\}[\\s\\S]*?page.certificate = Some\\(rtdb_adapter_api::evidence::certificate::encode",
-        "R112 SF1 stops at the next retained placement boundary": "next_feed_boundary\\(state\\.trail\\(\\)\\.values\\(\\), request\\.after, state\\.placed_from\\(\\)\\)[\\s\\S]*?adapter_evidence\\(through\\.position, selection, &kind,[\\s\\S]*?leaves\\.find\\(\\|leaf\\| leaf\\.version > after && leaf\\.version >= placed_from\\)"
+        "R112 SF1 stops at the next retained placement boundary": "head\\.feed_boundary\\(request\\.after\\)[\\s\\S]*?adapter_evidence\\(through\\.position, selection, &kind,"
       }
     },
     {
@@ -81,6 +81,14 @@
       ],
       "require": {
         "a reused judge checks the same physical marker as a fresh judge (R79 §6)": "cache\\.fold\\.incarnation\\.marker_position\\(\\) == state\\.incarnation_lsn"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/lifecycle.rs"
+      ],
+      "require": {
+        "R112 SF1 stops at the next retained placement boundary in the captured Mark trail": "next_feed_boundary\\(state\\.trail\\(\\)\\.values\\(\\), after\\.0, state\\.placed_from\\(\\)\\)[\\s\\S]*?leaves\\.find\\(\\|leaf\\| leaf\\.version > after && leaf\\.version >= placed_from\\)"
       }
     }
   ]

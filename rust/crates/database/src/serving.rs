@@ -171,8 +171,7 @@ impl PlacedWitnessCut {
 
 impl AdapterWitnessHead {
     pub fn placed_from(&self) -> Option<u64> {
-        let version = self.head.shard_placement().mark_fold_state().placed_from();
-        (version > 0).then_some(version)
+        self.head.placed_from()
     }
 
     pub fn cut(&self) -> Cut { self.cut }

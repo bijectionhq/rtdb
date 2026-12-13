@@ -401,6 +401,8 @@ pub trait Plane: Send + Sync + 'static {
     fn scopes_erasure(&self, head: &HeadState) -> bool;
 
     /// Whether Home holds the complete history needed to publish a parked root.
+    fn placed_from(&self, _head: &rtdb_fold_persisted::history::DbHead) -> Option<Version> { None }
+
     fn home_holds_history(&self, head: &HeadState) -> bool;
 
     /// Whether a cold root needs composition over placed owners for a fork or a restore.
