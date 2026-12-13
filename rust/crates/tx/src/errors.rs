@@ -32,10 +32,6 @@ pub const FORK_HEADER: Code = Code::new("rtdb.log/fork-header", Kind::Fault(Faul
 pub const FORMAT_UNSUPPORTED: Code = Code::new("rtdb/format-unsupported", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const FORWARDED_TRANSACTION: Code =
     Code::new("rtdb/forwarded-transaction", Kind::Incorrect(IncorrectKind::Invalid));
-/// A global record (V6') mixed with writes at places another shard owns: a definition, a drop or an erase by unit that
-/// writes a row, or holds a copy, at a place the deciding shard does not own (SHARD-v2 §5, R33). Refused definitely, with
-/// nothing appended: the work is split into one submission per owner.
-pub const GLOBAL_MIXED: Code = Code::new("rtdb.shard/global-mixed", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const IDEMPOTENCY_KEY: Code = Code::new("rtdb/idempotency-key", Kind::Conflict(ConflictKind::KeyConflict));
 pub const INCORRECT_SQL_ARG_COUNT: Code =
     Code::new("rtdb.resolve/incorrect-sql-arg-count", Kind::Incorrect(IncorrectKind::Invalid));
@@ -81,19 +77,11 @@ pub const RECORD_ENCODING: Code = Code::new("rtdb.tx/record-encoding", Kind::Fau
 pub const REPLAY: Code = Code::new("rtdb.adapter/replay", Kind::Fault(FaultKind::Internal));
 /// A committed create lost its create-only premise at the binding owner's copy.
 pub const BINDING_PREMISE: Code = Code::new("rtdb.shard/binding-premise", Kind::Fault(FaultKind::Internal));
-/// Internal role miss. The effects need an Xact with the binding point and anchor owners.
-pub const BINDING_PARTICIPANTS: Code = Code::new("rtdb.shard/binding-participants", Kind::Busy(BusyKind::Busy));
 /// Internal ordering signal. The writer parks the request without replying or retaining a refusal.
 pub const BINDING_REPLAN: Code = Code::new("rtdb.shard/binding-replan", Kind::Busy(BusyKind::Busy));
 
-/// Internal K9 replan for the exact proposed binding incarnation closed before append.
+/// A Stage proposal carries a closed binding incarnation.
 pub const BINDING_CLOSURE: Code = Code::new("rtdb.shard/binding-closure", Kind::Busy(BusyKind::Busy));
-
-pub fn binding_closure(digest: &[u8; 32]) -> Anomaly {
-    let digest: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
-    Anomaly::from_code(BINDING_CLOSURE, "An ordered binding needs a fresh predecessor after closure")
-        .with_context("unit-digest", digest.into())
-}
 
 pub fn binding_replan() -> Anomaly {
     Anomaly::from_code(BINDING_REPLAN, "The write needs a fresh ordered predecessor")

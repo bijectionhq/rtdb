@@ -6618,3 +6618,9 @@ Rust regressions and the new static mutation control are written and remain unru
 
 - Run `cargo test --locked -p rtdb-erasure --lib settlement_visits_sealed_successors_before_every_recorded_object`.
 - Run `cargo test --locked -p rtdb-erasure --lib a_record_that_retires_an_object_it_also_adds_keeps_it_and_settles` and the existing foreign-retirement-record, shared reach, retained birth and disposal coverage cases.
+
+### PC-D10 binding after E3
+
+- Written and unrun: `cargo test --locked -p rtdb-typed --lib exact_generation_selectors_keep_distinct_closure_digests_and_raise_the_floor`.
+- Updated and unrun: `cargo test --locked -p rtdb-adapter-server --lib stage_echoes_the_closed_reference_from_the_original_part`.
+- Recheck selected-arm Submit and Stage/Publish while an exact Home binding closes, including rejection of an unrelated unit and retention of every staged part.

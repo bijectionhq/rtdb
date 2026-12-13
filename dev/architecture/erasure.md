@@ -109,7 +109,8 @@ It preserves the existing closed-unit refusal for supplied bytes after closure a
 Home coordinates the install with the relevant anchor owners and the custodian.
 Only the custodian's share carries the directory edit, and Stage answers once the custodian has installed it.
 Unary and paged Publish enter the same ordered writer path and rejudge only the selected binding before settling the parts.
-A bound carrier that sees an anchor close or freeze during admission also returns to the binding judge.
+The judge reads the missing binding at the same predecessor using the selected carrier and its exact reference.
+A unit closure during candidate execution returns to the judge only when it names a unit in the selected binding verdicts.
 Commit or clear wakes the rejudgement at a current cut via applied-head progress or the poll interval.
 The park ends with ordinary Busy after X8 plus one failover, with the same code used for other incomplete predecessor evidence.
 Once the erase commits and masks the binding, the proposal for the closed unit refuses and a fresh proposal can create the next incarnation.

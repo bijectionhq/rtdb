@@ -21,7 +21,6 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/typed/spread.rs",
         "rust/crates/tx/src/typed/hold_places.rs",
         "rust/crates/tx/src/log_entry.rs",
         "rust/crates/tx/src/transact.rs",

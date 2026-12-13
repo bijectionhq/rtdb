@@ -376,8 +376,6 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
 
     fn now(&self) -> i64 { self.head.time.map_or(i64::MIN, |time| time.0) }
 
-
-
     pub(super) fn read_unit_binding(
         &mut self, binding: &rtdb_typed::erase::binding::BindingRef, carrier: &adapter::Key,
         locator: &crate::typed::placer::Locator, time: Timestamp,
@@ -481,7 +479,7 @@ impl Predecessor for ViewPredecessor<'_, '_> {
         -> std::result::Result<rtdb_typed::erase::binding::BindingEvidence, Refusal>
     {
         let key = (binding.clone(), carrier.clone());
-        self.bindings.get(&key).copied().ok_or(Refusal::BindingUnread { binding: key.0, carrier: key.1, branch: adapter::Branch::Primary })
+        self.bindings.get(&key).copied().ok_or(Refusal::BindingUnread { binding: key.0, carrier: key.1 })
     }
 
     fn global_generation(&self, record: &rtdb_typed::submit::GlobalRef) -> Option<Version> {

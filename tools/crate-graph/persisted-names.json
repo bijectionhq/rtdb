@@ -1539,7 +1539,6 @@
    "rtdb.shard-api/unknown-call",
    "rtdb.shard/anchor-invalid",
    "rtdb.shard/binding-closure",
-   "rtdb.shard/binding-participants",
    "rtdb.shard/binding-premise",
    "rtdb.shard/binding-replan",
    "rtdb.shard/birth-compose",
@@ -1551,7 +1550,6 @@
    "rtdb.shard/cross-shard",
    "rtdb.shard/floor-unacked",
    "rtdb.shard/fold-mismatch",
-   "rtdb.shard/global-mixed",
    "rtdb.shard/home-unreachable",
    "rtdb.shard/incomplete",
    "rtdb.shard/invalid-placement-snapshot",
@@ -15745,6 +15743,13 @@
     "serde.variant ScopeJobKind::FreezeClear"
    ],
    "reason": "K11 E3: retire placed owner jobs. The Home router-retirement and hold-close queue identities and payloads are the surviving formats."
+  },
+  {
+   "names": [
+    "error.code rtdb.shard/binding-participants",
+    "error.code rtdb.shard/global-mixed"
+   ],
+   "reason": "PC-D10 E3: S3E removed the placed coordinator, participant replans and mixed-global route. Home judges the exact selected carrier at its own predecessor."
   }
  ]
 }

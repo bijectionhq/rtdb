@@ -120,12 +120,6 @@ pub(crate) fn definition_delete(head: &HeadState, effect: &Effect) -> Option<u32
     }
 }
 
-/// The shards other than `own` that the bound rows of `effects` lie at by `placement`: the parent's owner for a borrow, a refill
-/// or a reclaim, and each other owner whose block a reclaim folded. Empty for a spend within its owner's own block.
-pub fn bound_shards<'a>(effects: impl IntoIterator<Item = &'a Effect>, head: &HeadState, own: u32) -> BTreeSet<u32> {
-    effects.into_iter().filter_map(|effect| effect_owner(head, effect)).filter(|&owner| owner != own).collect()
-}
-
 /// The rows a range read of `sys.bounds` or `sys.bound_blocks` (`table`) holds, each row's newest put, as the shard that holds them
 /// reads its own: the blocks a handoff, a restore or a fork folds, and the parents a fork's child finds (SHARD-v2 R59).
 pub fn stored_bound_rows(table: &TableDef, rows: &[Vec<StoredEvent>]) -> Result<Vec<Row>> {

@@ -959,11 +959,6 @@ impl Submit {
         }).flatten().collect()
     }
 
-    /// Opaque anchor addresses for the erase selectors, before opening a scoped grant.
-    pub fn erased_anchor_keys(&self) -> rtdb_value::error::Result<BTreeSet<rtdb_value::unit_digest::UnitAnchorKey>> {
-        self.erased_units().iter().map(|unit| rtdb_value::unit_digest::UnitAnchorKey::of(unit)).collect()
-    }
-
     pub fn validate_unit_ids(&self) -> rtdb_value::error::Result<()> {
         validate_unit_ids(self.all_ops(), self.selected_adds(Branch::Primary))
     }
@@ -1185,7 +1180,7 @@ pub enum Refusal {
     BindingProbeRetired,
     /// The selected arm requires a binding read at the same predecessor.
     #[serde(skip)]
-    BindingUnread { binding: crate::erase::binding::BindingRef, carrier: Key, branch: Branch },
+    BindingUnread { binding: crate::erase::binding::BindingRef, carrier: Key },
     /// Ordering control: retry the selected binding at a new predecessor after the outstanding decision settles.
     #[serde(skip)]
     BindingParked,
@@ -1723,24 +1718,21 @@ mod tests {
     }
 
     #[test]
-    fn r97_exact_generation_selectors_keep_their_opaque_identity() {
-        use rtdb_value::unit_digest::{GenerationUnit, UnitDigest, unit_anchor_cell};
+    fn exact_generation_selectors_keep_distinct_closure_digests_and_raise_the_floor() {
+        use rtdb_value::unit_digest::{GenerationUnit, UnitDigest};
 
         let previous = GenerationUnit { protection: [8; 32], generation: 1 };
         let next = GenerationUnit { generation: 2, ..previous };
-        let select = |unit: GenerationUnit| {
-            let submit = Submit {
-                database_id: [0; 32], retry_key: vec![1; 16], guards: vec![], alternative: None, within: None,
-                ops: vec![Mutation::Erase(EraseUnits { units: [unit.to_unit()].into(), permit: [7; 32], hold: None })],
-            };
-            let keys = submit.erased_anchor_keys().unwrap();
-            assert_eq!(keys.len(), 1);
-            let key = keys.into_iter().next().unwrap();
-            assert_eq!(key.cell(), unit_anchor_cell(&unit.to_unit()).unwrap());
-            assert_eq!(key.digest(), UnitDigest::of(&unit.to_unit()));
-            key
+        let submit = Submit {
+            database_id: [0; 32], retry_key: vec![1; 16], guards: vec![], alternative: None, within: None,
+            ops: vec![Mutation::Erase(EraseUnits {
+                units: [previous.to_unit(), next.to_unit()].into(), permit: [7; 32], hold: None,
+            })],
         };
-        assert_ne!(select(previous).digest(), select(next).digest());
+        let digests: BTreeSet<_> = submit.erased_units().iter().map(|unit| UnitDigest::of(unit)).collect();
+        assert_eq!(digests.len(), 2);
+        let floors = crate::generation_floor::purged_generations(&submit.ops);
+        assert_eq!(floors.get(&previous.protection), Some(next.generation));
     }
 
     #[test]

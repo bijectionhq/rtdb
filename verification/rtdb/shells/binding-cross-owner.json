@@ -2,6 +2,15 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/judgment.rs"
+      ],
+      "require": {
+        "UB8 a missing Home binding reads the exact reference and carrier at the same predecessor": "Err\\(Refusal::BindingUnread \\{ binding, carrier \\}\\) =>\\s*predecessor\\.read_unit_binding\\(&binding, &carrier, &binding_locator, assigned\\.ok_or_else\\(invalid_record\\)\\?\\)\\?,"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/tx/src/transact/candidate.rs"
       ],
       "require": {

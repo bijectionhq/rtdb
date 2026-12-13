@@ -126,7 +126,7 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
                 predecessor.read_guards(adapter, submit.arm_observations(branch), assigned, answer_replays, BTreeSet::new())?;
                 predecessor.observed_arm = Some(branch);
             }
-            Err(Refusal::BindingUnread { binding, carrier, .. }) =>
+            Err(Refusal::BindingUnread { binding, carrier }) =>
                 predecessor.read_unit_binding(&binding, &carrier, &binding_locator, assigned.ok_or_else(invalid_record)?)?,
             Err(Refusal::BoundUnread { keys }) => {
                 if !predecessor.read_bound_rows(view, keys, folding)? {

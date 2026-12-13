@@ -6907,8 +6907,11 @@ class ShellTests(unittest.TestCase):
         )
 
 
-    def test_cross_owner_binding(self):
+    def test_home_binding_at_the_selected_carrier(self):
         for law, original, mutant in (
+            ("UB8 a missing Home binding reads the exact reference and carrier at the same predecessor",
+             "predecessor.read_unit_binding(&binding, &carrier, &binding_locator, assigned.ok_or_else(invalid_record)?)?",
+             "predecessor.read_unit_binding(&binding, &request.key, &binding_locator, assigned.ok_or_else(invalid_record)?)?"),
             ("UB8 a conflict names the exact reference at its carrier-local index",
              "binding_ref_index,\n                binding_ref: binding.clone(),",
              "binding_ref_index: 0,\n                binding_ref: binding.clone(),"),
@@ -9628,6 +9631,8 @@ class ShellTests(unittest.TestCase):
         for law, original, mutant in (
             ("local Publish rejudges a selected binding after a candidate closure before settling the staged parts",
              "if resolved { crate::errors::binding_replan() } else { error }", "error"),
+            ("local Publish rejudges a selected binding after a candidate closure before settling the staged parts",
+             "bindings.iter().any(|verdict| verdict.verdict.unit().bytes() == unit)", "true"),
             ("Stage parks outside the ordering loop under the same deadline as Publish",
              "let binding_end = super::binding_caller_end(None, admission.grant);", "let binding_end = None;"),
             ("Stage parks outside the ordering loop under the same deadline as Publish",
@@ -9637,7 +9642,7 @@ class ShellTests(unittest.TestCase):
              "Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => return Err(error),\n"
              "                result => return result,"),
             ("paged Publish waits for the same ordered judgement as unary Publish before emitting any pages",
-             "let reply = self.publish_parts(target, request, verifier).await?;", "let reply = self.publish_parts_without_ordering(target, request, verifier).await?;"),
+             "let reply = self.publish_parts(target, request).await?;", "let reply = self.publish_parts_without_ordering(target, request).await?;"),
         ):
             self.check_rejected_replacements("staged-publication", law, original, (mutant,))
 
@@ -16288,11 +16293,11 @@ class ShellTests(unittest.TestCase):
             ("a selected arm attributes its materialization refusal",
              "_ if submit.alternative.is_some() => cause.at(branch.into()),", "_ if submit.alternative.is_some() => cause,"),
             ("a selected arm attributes its materialization refusal",
-             "        Refusal::BindingParked => cause,\n        _ if submit.alternative.is_some() => cause.at(branch.into()),",
+             "        Refusal::BindingUnread { .. } | Refusal::BindingParked => cause,\n        _ if submit.alternative.is_some() => cause.at(branch.into()),",
              "        _ if submit.alternative.is_some() => cause.at(branch.into()),"),
             ("a selected arm attributes its materialization refusal",
-             "Refusal::BindingUnread { binding, carrier, .. } => Refusal::BindingUnread { binding, carrier, branch },",
-             "Refusal::BindingUnread { binding, carrier, branch } => Refusal::BindingUnread { binding, carrier, branch },"),
+             "Refusal::DescendantBindingUnread { bindings, .. } => Refusal::DescendantBindingUnread { bindings, branch },",
+             "Refusal::DescendantBindingUnread { bindings, branch } => Refusal::DescendantBindingUnread { bindings, branch },"),
             (recorded, "position), system_time: batch.time() };", "position), system_time: now };"),
             (recorded, "let effects = reclaim_effects(batch.reclaimed_bounds(), cut)?;",
              "let effects = Vec::new();"),
@@ -19776,13 +19781,6 @@ class ShellTests(unittest.TestCase):
              "\n        _ if error.is(&Kind::Fault(FaultKind::Internal))",),
         )
 
-
-    def test_r114_mixed_global_and_scope_first_controls(self):
-        for shell, law, original, mutant, occurrences in (
-            ("unscoped-erase-mixed-unreachable", "an erase never selects the mixed-global route (R114 §4.2 and SHARD-v2 §5.1)",
-             "!submit.erases() && !submit.has_fence_writes()", "!submit.has_fence_writes()", 1),
-        ):
-            self.check_rejected_replacements(shell, law, original, (mutant,), occurrences=occurrences)
 
     def test_scalar_trace_characterization_preserves_its_observations(self):
         for law, original, mutant in (

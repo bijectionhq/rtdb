@@ -857,9 +857,8 @@ fn judge_arm<V: Predecessor>(
         (_, outcome) => outcome,
     };
     selected.map_err(|cause| match cause {
-        Refusal::BindingUnread { binding, carrier, .. } => Refusal::BindingUnread { binding, carrier, branch },
         Refusal::DescendantBindingUnread { bindings, .. } => Refusal::DescendantBindingUnread { bindings, branch },
-        Refusal::BindingParked => cause,
+        Refusal::BindingUnread { .. } | Refusal::BindingParked => cause,
         _ if submit.alternative.is_some() => cause.at(branch.into()),
         _ => cause,
     })

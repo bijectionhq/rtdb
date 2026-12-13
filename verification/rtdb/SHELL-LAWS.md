@@ -5161,3 +5161,13 @@ No shared descriptor source changed in S3E.
 | `shared-reach` · Read the additional listed images in a placed retirement record | **GONE BY DESIGN** | The Home path still asks the reachability kernel about each exact removal candidate and protects retained readers and registered birth roots. |
 | `shared-reach` · Re-admission protects the same object from its retirement record | **REBOUND** | The added set excludes its keys from both deletion and puncture. |
 | `shared-reach` · Retire bound successors with the exact original objects | **REBOUND** | Ordinary and final settlement share the successor-before-recorded-object order. |
+
+## PC-D10 binding after E3
+
+| Law | Disposition | Surviving coverage |
+| --- | --- | --- |
+| `binding-cross-owner` UB8 · Changing a placed grant's participant roles triggers another grant | **GONE BY DESIGN** | The Home judge reads the missing binding at the same predecessor for the selected carrier and its exact reference. |
+| `bound-judge` R59 · A binding or bound update requiring another owner plans a placed transaction before staging | **GONE BY DESIGN** | Home still loads any unread bound rows at the same predecessor and judges the whole batch against the exact bound. |
+| `unscoped-erase-mixed-unreachable` R114 · Erase bypasses the mixed-global placed route | **GONE BY DESIGN** | The placed route has no Home counterpart. The current R97 selector and generation-floor checks remain mounted. |
+| `staged-publication` and `adapter-window` · An unpublished closure or missing binding re-enters the ordered judge | **REBOUND** | An exact closure in the selected binding verdicts causes an internal replan before any staged part settles. Other candidate errors and the selected arm attribution remain intact. |
+| R97 · Generation selection and the surviving floor input | **UNCHANGED** | Each exact selector has its own closure digest and the highest selected generation feeds that protection's floor. |
