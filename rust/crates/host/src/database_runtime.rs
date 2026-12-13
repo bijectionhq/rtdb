@@ -8,7 +8,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::agent::Agent;
 use rtdb_cell::control::AdminExtension;
 use rtdb_cell::due_runner::DueExtension;
-use rtdb_cell::head_access::HeadAccess;
+use rtdb_cell::head_access::IdleBeacon;
 use rtdb_cell::lifecycle::extension::LifecycleExtension;
 use rtdb_cell::membership::Membership;
 use rtdb_cell::peer::ExtensionProtocol;
@@ -184,7 +184,8 @@ impl Installation {
 }
 
 pub(crate) trait NodeExtension: Send + Sync {
-    fn attach_head_access(&self, access: &HeadAccess) -> Option<OwnerFeedHome>;
+    fn owner_feed_home(&self) -> Option<OwnerFeedHome>;
+    fn idle_beacon(&self) -> Arc<dyn IdleBeacon>;
     fn prepare_listener(&mut self);
     fn attach_opener(
         &mut self, opener: DatabaseOpener, node: &NodeId, pool: PoolRuntime<'_>, membership: &Arc<Membership>,

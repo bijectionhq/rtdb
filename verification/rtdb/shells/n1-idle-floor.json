@@ -68,6 +68,41 @@
       "require": {
         "the Beacon verifies its fresh segment round and the maximum of the signed minima": "self\\.segment\\(\\) == genesis\\.id\\(\\)\\s*&& fresh\\.check\\(genesis, at, verifier\\)\\s*&& appends\\.windows\\(2\\)\\.all\\(\\|pair\\| pair\\[0\\]\\.through < pair\\[1\\]\\.through\\)\\s*&& appends\\.iter\\(\\)\\.all\\(\\|round\\| \\{\\s*let segment = round\\.stamps\\.segment;\\s*let header = if segment == genesis\\.id\\(\\) \\{ Some\\(genesis\\) \\} else \\{ tail\\.and_then\\(\\|tail\\| tail\\.get\\(&segment\\)\\) \\};\\s*header\\.is_some_and\\(\\|header\\| round\\.check_append\\(genesis, header, at, verifier\\)\\)\\s*\\}\\)[\\s\\S]*?filter_map\\(\\|round\\| round\\.stamps\\.earliest\\(\\)\\)\\.max\\(\\) == Some\\(lo\\.0\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/head_access.rs"
+      ],
+      "require": {
+        "The checked archive gates idle time before requesting a remote Beacon": "if archive\\.terminal \\|\\| after < archive\\.home\\.cut\\(\\)\\.basis\\.version\\(\\) \\|\\| after > archive\\.applied \\|\\| through <= archive\\.applied\\s*\\|\\| archive\\.home\\.placed_from\\(\\)\\.is_some\\(\\)\\s*\\{\\s*return Ok\\(false\\);[\\s\\S]*?seats\\.pool\\(\\)\\.as_str\\(\\) == pool[\\s\\S]*?seats\\.held\\(Db\\(database\\)\\)[\\s\\S]*?seat\\.advance_idle_owner_time\\(after, through\\)\\.await\\?\\.is_some\\(\\)[\\s\\S]*?let Some\\(beacon\\) = &archive\\.idle_beacon else \\{ return Ok\\(false\\); \\};[\\s\\S]*?if !matches!\\(observed\\.value, Head::Hot \\{ \\.\\. \\}\\) \\{\\s*return Ok\\(false\\);\\s*\\}\\s*Ok\\(beacon\\.request\\(DatabaseId::from\\(database\\), through\\)\\.await\\? > archive\\.applied\\)"
+      },
+      "forbid": {
+        "The idle Beacon has no legacy follower Home port": "\\b(?:FollowerHome|owner_time_home)\\b"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/database_runtime/shard_front.rs"
+      ],
+      "require": {
+        "The idle requester uses the authenticated Home route and Mark-only request": "self\\.route\\.addr_of\\(self\\.db_id\\)\\.await[\\s\\S]*?PeerDial::new\\(self\\.dialer\\.clone\\(\\), addr, pool, self\\.db_id, None\\)\\.dial\\(\\)\\.await[\\s\\S]*?let dial = FollowerDial \\{ route: Arc::clone\\(&self\\.route\\), dialer: self\\.dialer\\.clone\\(\\), db_id: database \\};\\s*remote_home\\(Arc::new\\(dial\\), HOME_ATTEMPTS\\)[\\s\\S]*?impl rtdb_cell::head_access::IdleBeacon for FollowerPorts \\{[\\s\\S]*?self\\.home_of\\(database\\)\\.mark\\(through, None\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs"
+      ],
+      "require": {
+        "A live owner refreshes its archive only on eligible idle advance": "if !partial && snapshot\\.seat\\.shard == ShardId::HOME\\s*&& self\\.heads\\.access\\.advance_idle_owner_time\\([\\s\\S]*?\\{\\s*return self\\.capture\\(after\\)\\.await;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs"
+      ],
+      "require": {
+        "A unary owner refreshes its archive after eligible idle advance": "if owner\\.hint\\.is_none_or\\(\\|hint\\| hint == ShardId::HOME\\)\\s*&& self\\.heads\\.access\\.advance_idle_owner_time\\(pool, &archive, after, target\\)\\.await\\.map_err\\(archive_refusal\\)\\?\\s*\\{\\s*archive = self\\.heads\\.access\\.open_owner_archive\\(reader, pool, id\\).await"
+      }
     }
   ]
 }

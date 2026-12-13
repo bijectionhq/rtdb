@@ -71,7 +71,7 @@
         "rust/crates/host/src/process.rs"
       ],
       "require": {
-        "production node attaches sealed changes reader from the configured writer storage": "let\\s+databases\\s+=\\s+rtdb_cell::databases::writer_databases\\([\\s\\S]*?\\);\\s+if let Some\\(extension\\) = &mut extension \\{\\s*extension\\.attach_readers\\(&settings\\.heads, databases\\.opener\\(\\), pool_runtime\\);\\s*\\}\\s+settings\\.heads\\.attach_sealed_changes_reader\\(rtdb_cell::head_access::SealedChangesReader::new\\(\\s*pool\\.clone\\(\\),\\s*databases\\.opener\\(\\)\\.clone\\(\\),?\\s*\\)\\);"
+        "production node attaches sealed changes reader from the configured writer storage": "let\\s+databases\\s+=\\s+rtdb_cell::databases::writer_databases\\([\\s\\S]*?\\);\\s+let mut reader = rtdb_cell::head_access::SealedChangesReader::new\\(pool\\.clone\\(\\), databases\\.opener\\(\\)\\.clone\\(\\)\\);\\s*if let Some\\(extension\\) = &mut extension \\{\\s*extension\\.attach_readers\\(&settings\\.heads, databases\\.opener\\(\\), pool_runtime\\);\\s*reader = reader\\.with_idle_beacon\\(extension\\.idle_beacon\\(\\)\\);\\s*\\}\\s*settings\\.heads\\.attach_sealed_changes_reader\\(reader\\);"
       }
     },
     {

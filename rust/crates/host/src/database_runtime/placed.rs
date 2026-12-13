@@ -99,10 +99,11 @@ struct PlacedNode {
 }
 
 impl NodeExtension for PlacedNode {
-    fn attach_head_access(&self, access: &HeadAccess) -> Option<OwnerFeedHome> {
-        access.install_owner_time_home(self.home.clone());
+    fn owner_feed_home(&self) -> Option<OwnerFeedHome> {
         self.remote_seats().then(|| OwnerFeedHome::new(self.home.clone()))
     }
+
+    fn idle_beacon(&self) -> Arc<dyn IdleBeacon> { self.home.clone() }
 
     fn prepare_listener(&mut self) {
         self.front = match self.mode {

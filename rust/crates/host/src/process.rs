@@ -550,7 +550,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
         registers.clone(), logs.clone(), Some((pool, logs.pool_feed())),
         rtdb_store::register::Cell::new(identity.scope().cell.to_string()),
     );
-    let owner_feed_home = extension.as_ref().and_then(|extension| extension.attach_head_access(&access));
+    let owner_feed_home = extension.as_ref().and_then(|extension| extension.owner_feed_home());
     let heads = rtdb_adapter_server::cell::heads::route::NodeHeads::new(access, owner_feed_home, runtime.cut_verifier(), runtime.frame_facts());
     configuration = configuration.with_adapter_heads(Arc::clone(&heads));
     configuration.trust_roots = Some(heads.clone());
@@ -704,12 +704,12 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         settings.heads.attach_footprint_inventory(rtdb_cell::head_access::FootprintInventory::new(opener.clone()));
         settings.heads.attach_fork_filter_reader(rtdb_cell::head_access::ForkFilterReader::new(pool.clone(), opener.clone()));
         let databases = rtdb_cell::databases::writer_databases(opener, collection, jobs, Arc::clone(&membership));
+        let mut reader = rtdb_cell::head_access::SealedChangesReader::new(pool.clone(), databases.opener().clone());
         if let Some(extension) = &mut extension {
             extension.attach_readers(&settings.heads, databases.opener(), pool_runtime);
+            reader = reader.with_idle_beacon(extension.idle_beacon());
         }
-        settings.heads.attach_sealed_changes_reader(rtdb_cell::head_access::SealedChangesReader::new(
-            pool.clone(), databases.opener().clone(),
-        ));
+        settings.heads.attach_sealed_changes_reader(reader);
         Ok::<_, Anomaly>((databases, roots, rotations, demand_registration))
     }.await;
     let (databases, roots, rotations, demand_registration) = match opened {

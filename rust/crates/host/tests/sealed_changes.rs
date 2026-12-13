@@ -516,6 +516,60 @@ async fn an_idle_owner_advances_the_archives_witness_at_the_same_version() {
 }
 
 #[tokio::test]
+async fn remote_idle_beacon_requires_an_eligible_checked_archive_and_an_advanced_reply() {
+    use rtdb_cell::head_access::IdleBeacon;
+    use rtdb_value::coord::{DatabaseId, Version};
+    use std::sync::Mutex;
+
+    struct Beacon {
+        response: Version,
+        requests: Mutex<Vec<(DatabaseId, Version)>>,
+    }
+
+    #[async_trait::async_trait]
+    impl IdleBeacon for Beacon {
+        async fn request(&self, database: DatabaseId, through: Version) -> Result<Version> {
+            self.requests.lock().unwrap().push((database, through));
+            Ok(self.response)
+        }
+    }
+
+    let cell = HostedCell::new(Arc::new(|| Timestamp(100)));
+    let database = Uuid::from_u128(0x424541434f4e);
+    cell.create(database).await;
+    let writer = cell.writer(database, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let db = DatabaseId::from(database);
+    let (receipt, _) = writer.adapter_submit(
+        epoch, [4; 32],
+        adapter::Submit {
+            database_id: rtdb_value::coord::LogId::of(db).bytes(), retry_key: vec![1; 16],
+            guards: vec![], ops: vec![define()], alternative: None, within: None,
+        },
+        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(),
+    ).await.unwrap();
+    let at = receipt.basis.version();
+    let through = Version(at.0 + 1);
+    let access = HeadAccess::new(Registers::in_memory(), Arc::new(CellLogs(cell.logs().clone())), None, Cell::new("cell"));
+    let reader = || SealedChangesReader::new(Pool::new("pool"), cell.storage().clone());
+    let passive = access.open_owner_archive(&reader(), "pool", database).await.unwrap();
+    assert!(!access.advance_idle_owner_time("pool", &passive, at, through).await.unwrap());
+
+    for (response, advanced) in [(at, false), (through, true)] {
+        let beacon = Arc::new(Beacon { response, requests: Mutex::default() });
+        let reader = reader().with_idle_beacon(beacon.clone());
+        let archive = access.open_owner_archive(&reader, "pool", database).await.unwrap();
+        assert_eq!(archive.home().cut().basis.version(), at);
+        assert!(!access.advance_idle_owner_time("pool", &archive, Version(at.0 - 1), through).await.unwrap());
+        assert!(!access.advance_idle_owner_time("pool", &archive, through, Version(through.0 + 1)).await.unwrap());
+        assert!(!access.advance_idle_owner_time("pool", &archive, at, at).await.unwrap());
+        assert!(beacon.requests.lock().unwrap().is_empty());
+        assert_eq!(access.advance_idle_owner_time("pool", &archive, at, through).await.unwrap(), advanced);
+        assert_eq!(*beacon.requests.lock().unwrap(), vec![(db, through)]);
+    }
+}
+
+#[tokio::test]
 async fn never_placed_sealed_changes_certifies_home_from_the_retained_single_log() {
     use rtdb_adapter_api::evidence::certificate::verify_owner_change_page;
     use rtdb_adapter_api::evidence::certificate::ClientState;

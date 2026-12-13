@@ -6203,3 +6203,7 @@ Implementation only under owner items 31 and 33. The following commands and reca
 ## Head and record post-review table fold
 
 - HR-3. Qualify R79 placed table changes on both ordinary and Adopted apply, the first-Place table seed, and never-placed checkpoint equality.
+## B4 pre-land G3 remote idle Beacon
+
+- Run `cargo test --locked -p rtdb-host --features shard --test sealed_changes remote_idle_beacon_requires_an_eligible_checked_archive_and_an_advanced_reply`.
+- Qualify remote and same-pool idle Beacon demand through the existing Mark-only peer service during the final hosted pass.

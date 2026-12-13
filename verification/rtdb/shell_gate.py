@@ -25505,8 +25505,8 @@ class ShellTests(unittest.TestCase):
              "seal_kind(page.sealed.as_ref(), proto::SealKind::Exact)?;",
              "seal_kind(page.sealed.as_ref(), proto::SealKind::Covering)?;"),
             ("production node attaches sealed changes reader from the configured writer storage",
-             "pool.clone(), databases.opener().clone(),",
-             "pool.clone(), opener.clone(),"),
+             "SealedChangesReader::new(pool.clone(), databases.opener().clone())",
+             "SealedChangesReader::new(pool.clone(), opener.clone())"),
         ):
             self.check_rejected_replacements("sealed-changes", law, original, (replacement,))
 
@@ -32033,6 +32033,20 @@ class ShellTests(unittest.TestCase):
              ".max(mark_floor).max(meta.witnessed_lo())", ".max(mark_floor)"),
             ("A fork child carries the source HeadWitness",
              "witness: *witness,", "witness: fresh.witness,"),
+            ("The checked archive gates idle time before requesting a remote Beacon",
+             "|| archive.home.placed_from().is_some()", ""),
+            ("The checked archive gates idle time before requesting a remote Beacon",
+             "if !matches!(observed.value, Head::Hot { .. }) {", "if false {"),
+            ("The checked archive gates idle time before requesting a remote Beacon",
+             "through).await? > archive.applied)", "through).await? >= archive.applied)"),
+            ("The idle requester uses the authenticated Home route and Mark-only request",
+             "self.home_of(database).mark(through, None).await",
+             "self.home_of(database).mark(through, Some([0; 32])).await"),
+            ("A live owner refreshes its archive only on eligible idle advance",
+             "if !partial && snapshot.seat.shard == ShardId::HOME", "if snapshot.seat.shard == ShardId::HOME"),
+            ("A unary owner refreshes its archive after eligible idle advance",
+             "\n            archive = self.heads.access.open_owner_archive(reader, pool, id).await.map_err(sealed_error(self.cut_verifier()))?;",
+             "\n            let _ = &archive;"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
         self.check_forbidden_replacements(shell, "A timer cannot append an idle Beacon while nobody reads",

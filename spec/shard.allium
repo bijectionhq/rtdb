@@ -1742,6 +1742,8 @@ entity ScopeCompactionFire {
 -- Its signed time, or a retained timed Home frame on the same line, supplies the time witness.
 -- A pass opening or upper cut uses its existing single-log read evidence to authenticate the same Home tile.
 -- An owner read caught up to a never-placed Home can request an idle Beacon through the writer's queue.
+-- The checked owner reader requests an idle Beacon from a held same-pool seat or through the authenticated Home route's Mark-only request after observing a hot log.
+-- A remote idle response advances the archive only when its version exceeds the checked applied version.
 -- A single-log owner's time evidence can be a sealed idle Beacon within the applied prefix and covered by a checkpoint.
 -- The single-log and placed paths verify owner time evidence before advancing client state.
 -- No idle Beacon is appended while there is no owner read demand.
@@ -2471,7 +2473,7 @@ entity PendingOwnerHistoryHold {
 -- The Move verifier independently checks the presented frame's Home role and floor position.
 -- An already followed database retains its replica and switches its reader bundle when that replica has applied placed catalog admission.
 -- Readers of the earlier bundle refuse a replaced generation.
--- Before admission a never-placed follower shares its base reader and opens no Home port.
+-- Before admission a never-placed follower shares its base reader and opens no placed Home port.
 -- The selected placed follower opens every owner through the same captured Home prefix from its replica.
 -- Its owner results include the stream reach, the replica's tenure, and original certificate frame access.
 -- Followed owner reads use the selected reader's capture to admit the owners under one read mask and obtain their certificates.

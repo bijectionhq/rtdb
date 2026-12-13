@@ -14,6 +14,7 @@ use rtdb_history::{
     certificate::{Invalid, SealedFrame, SingleLogTimeWitness, VerifiedOwnerPage}, evidence::PlacedEvidence, lineage::ForkFilterOpening,
 };
 use rtdb_writer::DatabaseOpener;
+use rtdb_value::coord::{DatabaseId, Version};
 use uuid::Uuid;
 
 use crate::PoolLogs;
@@ -54,7 +55,6 @@ pub struct HeadAccess {
     owners: std::sync::OnceLock<Arc<dyn DeadlineOwners>>,
     route_view: Arc<RouteView>,
     owner_time_seats: std::sync::OnceLock<std::sync::Weak<crate::lifecycle::seats::Seats>>,
-    owner_time_home: std::sync::OnceLock<Arc<dyn crate::pool_reads::FollowerHome>>,
 }
 
 pub struct ForkFilterReader {
@@ -71,11 +71,23 @@ impl ForkFilterReader {
 pub struct SealedChangesReader {
     pool: Pool,
     opener: DatabaseOpener,
+    idle_beacon: Option<Arc<dyn IdleBeacon>>,
+}
+
+/// Requests the single-log Home's idle time through the authenticated peer route.
+#[async_trait::async_trait]
+pub trait IdleBeacon: Send + Sync {
+    async fn request(&self, database: DatabaseId, through: Version) -> Result<Version>;
 }
 
 impl SealedChangesReader {
     pub fn new(pool: Pool, opener: DatabaseOpener) -> Self {
-        Self { pool, opener }
+        Self { pool, opener, idle_beacon: None }
+    }
+
+    pub fn with_idle_beacon(mut self, idle_beacon: Arc<dyn IdleBeacon>) -> Self {
+        self.idle_beacon = Some(idle_beacon);
+        self
     }
 }
 
@@ -209,6 +221,7 @@ pub struct OwnerArchive {
     admission: rtdb_database::ReadAdmission,
     floor: RestorableFloor,
     terminal: bool,
+    idle_beacon: Option<Arc<dyn IdleBeacon>>,
 }
 
 /// A scope's owner stream and the observed version of its installed head.
@@ -347,7 +360,7 @@ impl HeadAccess {
         cell: Cell,
     ) -> Self {
         Self { registers, logs, pool_feed, cell, owners: std::sync::OnceLock::new(), route_view: Arc::default(),
-            owner_time_seats: std::sync::OnceLock::new(), owner_time_home: std::sync::OnceLock::new() }
+            owner_time_seats: std::sync::OnceLock::new() }
     }
 
     /// Installs the resolver the fired-index check reads a row's slot through (once; a second install is ignored).
@@ -584,13 +597,9 @@ impl HeadAccess {
         let _ = self.owner_time_seats.set(Arc::downgrade(seats));
     }
 
-    pub fn install_owner_time_home(&self, home: Arc<dyn crate::pool_reads::FollowerHome>) {
-        let _ = self.owner_time_home.set(home);
-    }
-
     /// Requests a time witness from the seated Home of an admitted owner read.
     pub async fn advance_idle_owner_time(
-        &self, pool: &str, archive: &OwnerArchive, after: rtdb_value::coord::Version, through: rtdb_value::coord::Version,
+        &self, pool: &str, archive: &OwnerArchive, after: Version, through: Version,
     ) -> Result<bool> {
         if archive.terminal || after < archive.home.cut().basis.version() || after > archive.applied || through <= archive.applied
             || archive.home.placed_from().is_some()
@@ -604,12 +613,12 @@ impl HeadAccess {
         {
             return Ok(seat.advance_idle_owner_time(after, through).await?.is_some());
         }
-        let Some(home) = self.owner_time_home.get() else { return Ok(false); };
+        let Some(beacon) = &archive.idle_beacon else { return Ok(false); };
         let observed = self.logs.of(&Pool::new(pool)).await?.database(database).head().await.map_err(keeper_refusal)?;
         if !matches!(observed.value, Head::Hot { .. }) {
             return Ok(false);
         }
-        Ok(home.port_of(rtdb_value::coord::DatabaseId::from(database)).mark(through, None).await? > archive.applied)
+        Ok(beacon.request(DatabaseId::from(database), through).await? > archive.applied)
     }
 
     /// Opens an owner archive without waking Home or taking either writer seat.
@@ -648,7 +657,10 @@ impl HeadAccess {
         let (applied, home) = opened.replayed_head().await?;
         let home = admission.mask(&CapturedHead::from(home));
         let databases = rtdb_shard::shard_databases(&reader.opener, database, log).await?;
-        Ok(OwnerArchive { home, applied, handle, opener: reader.opener.clone(), databases, admission, floor, terminal })
+        Ok(OwnerArchive {
+            home, applied, handle, opener: reader.opener.clone(), databases, admission, floor, terminal,
+            idle_beacon: reader.idle_beacon.clone(),
+        })
     }
 
     pub async fn bound_database(&self, name: &str) -> Result<Option<Uuid>> {

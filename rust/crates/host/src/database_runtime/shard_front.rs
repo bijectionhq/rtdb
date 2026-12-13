@@ -27,7 +27,7 @@ use rtdb_identity::{Certified, PoolRole};
 use rtdb_store::register::Pool;
 use rtdb_cell::shard_node::HomeDial;
 use rtdb_shard_api::{CallerRole, Dial, Duplex, ShardId, remote_home, serve_connection};
-use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}};
+use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Result}};
 use rtdb_shard::{HomeEndpoint, HomeSide, RemoteShardPort, ShardPort, ShardServing};
 
 use crate::errors::{SHARD_FRONT_FORBIDDEN, SHARD_FRONT_NO_HOME};
@@ -300,12 +300,23 @@ pub(crate) struct FollowerPorts {
 
 impl FollowerPorts {
     pub(crate) fn new(route: Arc<rtdb_cell::pool_reads::HomeRoute>, dialer: Dialer) -> Self { Self { route, dialer } }
+
+    fn home_of(&self, database: DatabaseId) -> Arc<dyn HomeSide> {
+        let dial = FollowerDial { route: Arc::clone(&self.route), dialer: self.dialer.clone(), db_id: database };
+        remote_home(Arc::new(dial), HOME_ATTEMPTS)
+    }
+}
+
+#[async_trait::async_trait]
+impl rtdb_cell::head_access::IdleBeacon for FollowerPorts {
+    async fn request(&self, database: DatabaseId, through: Version) -> Result<Version> {
+        self.home_of(database).mark(through, None).await
+    }
 }
 
 impl rtdb_shard::OwnerFeedPorts for FollowerPorts {
     fn port_of(&self, database: DatabaseId) -> Arc<dyn ShardPort> {
-        let dial = FollowerDial { route: Arc::clone(&self.route), dialer: self.dialer.clone(), db_id: database };
-        Arc::new(RemoteShardPort::new(remote_home(Arc::new(dial), HOME_ATTEMPTS)))
+        Arc::new(RemoteShardPort::new(self.home_of(database)))
     }
 }
 
