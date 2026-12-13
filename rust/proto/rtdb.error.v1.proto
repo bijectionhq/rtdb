@@ -208,6 +208,10 @@ enum ErrorKind {
   reserved "ERROR_KIND_INCORRECT_UNIDENTIFIED_REDACTION";
   ERROR_KIND_INCORRECT_RESERVED_COLUMN = 173;
   ERROR_KIND_INCORRECT_PUBLICATION_WRONG_DATABASE = 174;
+  ERROR_KIND_CONFLICT_PUBLICATION_ABANDONED = 175;
+  ERROR_KIND_CONFLICT_STAGED_ERASED = 176;
+  ERROR_KIND_CONFLICT_STAGED_RESTORED = 177;
+  ERROR_KIND_CONFLICT_RETRY_UNVERIFIABLE = 178;
 }
 
 // The dimension of an overload refusal (Logkeeper endgame SPEC §11.1); carried only when Error.kind is
@@ -271,6 +275,12 @@ message ErrorDiagnostics {
   optional LimitKind limit = 3;
 }
 
+message StagingRelease {
+  uint64 position = 1;
+  optional uint64 cap = 2;
+  optional uint64 released_bytes = 3;
+}
+
 enum PublicationMovedCause {
   PUBLICATION_MOVED_CAUSE_UNSPECIFIED = 0;
   PUBLICATION_MOVED_CAUSE_MANIFEST = 1;
@@ -310,4 +320,6 @@ message Error {
   // For a non-overload Busy kind, the originating RTDB code copied through relays.
   optional string busy_code = 15;
   optional PublicationMovedCause publication_moved_cause = 16;
+  StagingRelease staging_release = 17;
+  optional uint64 receipt_position = 18;
 }

@@ -3,7 +3,8 @@
 use rtdb_typed::submit::{AdapterWriter, SubmitGrant};
 
 mod directory;
-pub use directory::{Directory, PreparedStagePart, StagedPart, StagedUnitRemoval};
+pub use directory::{Directory, PreparedStagePart, StagedPart};
+pub(crate) use directory::{ReleaseSlot, release_refusal};
 
 /// Writer binding and scoped grant established by the adapter before enqueueing an operation.
 #[derive(Clone, Copy, Debug)]

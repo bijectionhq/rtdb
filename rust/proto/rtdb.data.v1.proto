@@ -4495,6 +4495,12 @@ message Refusal {
     optional uint64 limit = 2;
   }
 
+  message StagingRelease {
+    uint64 position = 1;
+    optional uint64 cap = 2;
+    optional uint64 released_bytes = 3;
+  }
+
   message PublicationMoved {
     enum Cause {
       CAUSE_UNSPECIFIED = 0;
@@ -4683,6 +4689,9 @@ message Refusal {
     Empty key_column_changed = 142;
     Empty layout_generation_stale = 143;
     Empty publication_wrong_database = 144;
+    StagingRelease publication_abandoned = 145;
+    StagingRelease staged_erased = 146;
+    StagingRelease staged_restored = 147;
   }
   reserved 139;
   reserved "edep_floor_unwitnessed";

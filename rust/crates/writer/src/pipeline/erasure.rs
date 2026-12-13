@@ -135,7 +135,7 @@ impl ErasureWork<'_> {
             for erase in self.database.erasure_reader.current().unresolved() {
                 let resolution = rtdb_tx::request::FamilyResolution { erase };
                 let receipt = Box::pin(self.database.writes().apply_resolution(&resolution)).await?;
-                self.database.discard_stages_closed_at(receipt.basis.position()).await?;
+                self.database.retire_staged_payload_keys().await?;
                 self.database.erasure().ensure_owed_ledger_entry(receipt.basis.position()).await?;
             }
             self.refresh_ledgers_now().await?;
@@ -209,7 +209,7 @@ impl ErasureWork<'_> {
                 return self.database.erasure().finish_mark_publication(at).await;
             }
             let finished = async {
-                self.database.discard_stages_closed_at(position).await?;
+                self.database.retire_staged_payload_keys().await?;
                 self.database.erasure().ensure_owed_ledger_entry(position).await?;
                 self.refresh_ledgers_now().await?;
                 self.database.publish_exact_mirror();

@@ -127,9 +127,26 @@ impl DbHead {
         index.text_epochs.rewind(rtdb_value::coord::Version(position))?;
         index.total_clearance = Default::default();
         index.row_addresses.rewind(rtdb_value::coord::Version(position));
-        index.staging = super::StagingRoot::EMPTY;
+        index.staging = index.staging.without_pending();
         index.fence_floors.0.reset_confirmations();
         Ok(next)
+    }
+
+    /// Installs the ledger transition bound into the restore marker after rewinding the other registers.
+    pub fn with_restore_staging(
+        mut self, predecessor: &super::StagingRoot, edit: Option<super::StagingRootEdit>,
+    ) -> Result<Self> {
+        match (predecessor.charged_bytes(), edit) {
+            (0, None) => {}
+            (charged, Some(edit)) if charged > 0 && edit.next.charged_bytes() == 0
+                && edit.decision_time().is_none() && edit.next.release_ledger().is_some()
+                && edit.next.release_ledger() != predecessor.release_ledger() =>
+            {
+                self.index_mut().staging = edit.apply(predecessor)?;
+            }
+            _ => return Err(super::invalid("The restore marker does not bind its staging release")),
+        }
+        Ok(self)
     }
 
     /// This fold's global replica restored by home's `restore` (SHARD-v1 §8 "Restore", V6): the definitions go back to
@@ -152,7 +169,7 @@ impl DbHead {
         index.text_epochs.rewind(rtdb_value::coord::Version(restore.position))?;
         index.total_clearance = Default::default();
         index.row_addresses.rewind(rtdb_value::coord::Version(restore.position));
-        index.staging = super::StagingRoot::EMPTY;
+        index.staging = index.staging.without_pending();
         index.fence_floors.0.reset_confirmations();
         index.lineage.record_restore(restore);
         Ok(restored)

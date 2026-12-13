@@ -2,18 +2,29 @@ syntax = "proto3";
 
 package rtdb.fold;
 
-// The open staged-publication directory, the bytes it holds, and its retained abandonment receipts.
+// Open staged stock and an independent retained release ledger for this database.
 message StagingRoot {
+  reserved 3;
+  reserved "abandoned";
   optional bytes directory = 1;
   optional uint64 charged_bytes = 2;
-  optional bytes abandoned = 3;
   optional bytes unit_custody = 4;
+  optional bytes release_ledger = 5;
 }
 
-message StagingAbandonReceipt {
+message StagingRelease {
+  enum Disposition {
+    DISPOSITION_UNSPECIFIED = 0;
+    ABANDONED = 1;
+    ERASED = 2;
+    RESTORED = 3;
+  }
   optional bytes manifest = 1;
   optional uint64 released_bytes = 2;
-  optional sint64 expires_at_micros = 3;
+  optional uint64 position = 3;
+  optional sint64 decided_at_micros = 4;
+  Disposition disposition = 5;
+  optional uint64 restore_cap = 6;
 }
 
 // An acknowledged Stage or Abandon changes the root without advancing the row cut.

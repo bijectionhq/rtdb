@@ -549,6 +549,26 @@ impl SpeculativeHead {
         Ok(Decision::Append { position, entry })
     }
 
+    pub(crate) fn staged_erasure(&self, position: u64) -> Option<&ResolvedTransact> {
+        self.in_flight.back().filter(|pending| pending.position == position).map(|pending| &pending.tx)
+    }
+
+    /// Updates the pending record and its speculative metadata before either is exposed to append.
+    pub(crate) fn settle_erased_staging(
+        &mut self, position: u64, entry: &rtdb_history::Entry, edit: rtdb_fold_persisted::history::StagingRootEdit,
+    ) -> Result<rtdb_history::Entry> {
+        let pending = self.in_flight.back_mut().filter(|pending| pending.position == position)
+            .ok_or_else(|| order_error("The staging release has no pending transaction"))?;
+        let installed = pending.meta.staging_root();
+        let delta = rtdb_fold_persisted::history::StagingRootEdit::new(installed.clone(), edit.next.clone());
+        let delta = rtdb_value::schema::Framed::encode(&delta)?.into_untyped();
+        let meta = Arc::new(pending.meta.fold_control(&delta, position)?);
+        let entry = pending.tx.settle_erased_staging(entry, edit)?;
+        pending.meta = Arc::clone(&meta);
+        self.meta = meta;
+        Ok(entry)
+    }
+
     /// Folds every acknowledged decision through `through` into the durable state and returns
     /// their receipts in position order.
     pub fn acknowledge(&mut self, through: u64) -> Result<Vec<Receipt>> {

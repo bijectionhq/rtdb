@@ -163,9 +163,13 @@ rule ReleaseAbandonedPublication {
 -- A retry of Publish compares the receipt before opening the staging directory or checking its fresh order.
 -- Current serving and disclosure authority cover a retained answer.
 -- A stale order after a miss or a gate that blocks classification or disclosure returns its typed reason with key-relative MAY_HAVE_APPLIED.
--- Abandon installs a receipt for its manifest in the same control edit that releases the parts and their charge.
--- A retained Abandon receipt answers an exact retry with the released byte count and precludes reuse of its key.
--- Each later staging edit can prune a bounded page of Abandon receipts whose expiry has passed under witnessed time.
+-- Abandon records Abandoned with the exact manifest, released stock and original ordered cut in the same record as the directory release.
+-- A surviving Abandon replay returns the original released byte count and precludes reuse of its key.
+-- Abandon classifies its own retained release before the consumed Publish verdict and matching discard disposition.
+-- Erasure and restore record StagedErased and StagedRestored for each pre-release manifest they affect, in the same record as the stock release.
+-- Restore clears the pending directory and keeps the release ledger, which answers only dispositions whose original cut survives.
+-- Release evidence uses the common receipt expiry and keeps its elapsed key as a tombstone.
+-- Stage checks its candidate manifest against surviving retained releases at installation, including a same-body acknowledgement.
 -- The single-log writer claims each new allocation at its next uncheckpointed position before uploading the sealed page.
 -- It records each protected page's assigned key and writer epoch before uploading the body.
 -- Protected page custody survives a failed append, a lost reply and a settled directory edit.
@@ -173,7 +177,8 @@ rule ReleaseAbandonedPublication {
 -- An older writer cannot retire allocations claimed by a newer writer epoch.
 -- Replacement, Publish, Abandon, erasure and writer recovery puncture detached payload keys.
 -- Recovery and reclaim retry custody until both regions hold the puncture or the keyring's retirement.
--- A single-log unit erase or family resolution removes matching parts and settles their staged keys before its ledger mark.
+-- A single-log unit erase or family resolution removes all matching parts once in the closing record and settles their staged keys before its ledger mark.
+-- A terminal erase in an applied Publish and the Publish release share one staging transition.
 -- The page keyring publishes before the root edit can enter the ordered log.
 -- The single-log entrypoint refuses the retired participant request with its typed refusal.
 

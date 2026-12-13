@@ -47,7 +47,7 @@ mod unit_scope;
 pub(crate) use {definitions::Definitions, erasure::Erasure, lineage::Lineage, retention::Retention, scoped_hold::HeldScope};
 pub use retention::RaisedFloor;
 pub use erasure::{KeptCarries, MaskedGroup, MaskedRow, SettledEvents};
-pub use staging::{StagedFoldSet, StagedUnchangedPrefix, StagingAbandonReceipt, StagingPageReader, StagingPartRef, StagingRoot, StagingRootEdit, unit_custody_key};
+pub use staging::{StagedFoldSet, StagedUnchangedPrefix, StagingDisposition, StagingRelease, StagingPageReader, StagingPartRef, StagingRoot, StagingRootEdit, unit_custody_key};
 pub use text_epochs::{
     CorrectionKey, InheritedEraseMarks, InheritedTextErase, MaskedTextSubjects, MovedTextCorrections, TextSeat, masked_text_subjects, record_masked_text_subjects,
 };

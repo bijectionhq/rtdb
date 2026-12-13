@@ -126,7 +126,6 @@ pub const RESERVATION_FOOTPRINT: Code = Code::new("rtdb.tx/reservation-footprint
 pub const RESERVATION_DISABLED: Code = Code::new("rtdb.tx/reservation-disabled", Kind::Unsupported(UnsupportedKind::ReservationDisabled));
 pub const REPLAY_REMOVED: Code = Code::new("rtdb/replay-removed", Kind::Fault(FaultKind::Internal));
 pub const REQUIREMENT_FAILED: Code = Code::new("rtdb/requirement-failed", Kind::Conflict(ConflictKind::Conflict));
-pub const RETRY_UNVERIFIABLE: Code = Code::new("rtdb/retry-unverifiable", Kind::Conflict(ConflictKind::Conflict));
 pub const SCHEMA_HISTORY: Code = Code::new("rtdb/schema-history", Kind::Conflict(ConflictKind::Conflict));
 pub const SHARD_FRAME_UNSUPPORTED: Code = rtdb_history::errors::SHARD_FRAME_UNSUPPORTED;
 pub const SHARE_INVALID: Code = Code::new("rtdb.shard/share-invalid", Kind::Incorrect(IncorrectKind::Invalid));

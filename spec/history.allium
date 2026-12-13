@@ -666,7 +666,11 @@ rule RootImageRecordsTheHeadsRegisterSnapshots {
     -- A declared length limits the bytes accumulated from its pages, and an extra chunk refuses the body.
     -- Checkpoint reachability includes the unit-to-part custody tree, and its pages retire when superseded.
     -- A stage-directory control edit compares its predecessor and changes both the directory and its charge without advancing the row cut.
-    -- A fork starts with an empty staging directory, and a restore discards the restored database's pending directory.
+    -- A fork starts without its parent's pending parts or release ledger.
+    -- A restore discards this database's pending directory and records those release dispositions in the marker itself.
+    -- Checkpoint preserves the authenticated release ledger outside the open directory.
+    -- A disposition in a restore's undone interval cannot answer a retry.
+    -- A surviving disposition retains its original cut, manifest, released bytes and retention origin.
     -- Checkpoints preserve retained abandonment receipts with the staged directory and its charge.
     -- Replay and recovery open staged-directory edits, snapshots and transaction batches only at their current schema identities.
     -- Replay hands the original transaction record bytes from a current batch to the transaction decoder.

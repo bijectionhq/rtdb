@@ -82,6 +82,9 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             | ConflictKind::UnitErasedSinceDecision
             | ConflictKind::EraseRetired
             | ConflictKind::PublicationMoved { .. }
+            | ConflictKind::PublicationAbandoned { .. }
+            | ConflictKind::StagedErased { .. }
+            | ConflictKind::StagedRestored { .. }
             | ConflictKind::OptimisticConflict
             | ConflictKind::ReadExpired
             | ConflictKind::RankedContinuationStale
@@ -123,7 +126,8 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             | ConflictKind::GrantRootRotationStale
             | ConflictKind::ShardLate
             | ConflictKind::HoldGated
-            | ConflictKind::ShardMoved => SqlState("XX000"),
+            | ConflictKind::ShardMoved
+            | ConflictKind::RetryUnverifiable { .. } => SqlState("XX000"),
         },
         Kind::Busy(leaf) => match leaf {
             BusyKind::ErasurePending | BusyKind::NeedReads => SqlState("40001"),

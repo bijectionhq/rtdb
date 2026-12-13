@@ -162,6 +162,20 @@ pub(crate) fn lookup_view<T>(
     lookup(set, head, facts, |reads| read(&super::state::View { head, cut: head.cut(), reads }))
 }
 
+pub fn require_retained_staging_release(
+    release: rtdb_fold_persisted::history::StagingRelease, retention: std::time::Duration, witnessed: Option<Timestamp>,
+) -> Result<()> {
+    require_retained_publication_time(release.decided_at, retention, witnessed)
+}
+
+fn require_retained_publication_time(time: Timestamp, retention: std::time::Duration, witnessed: Option<Timestamp>) -> Result<()> {
+    if super::adapter_resolve::receipt_expired(time, retention, witnessed) {
+        let kind = rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::KeyExpired);
+        return Err(Anomaly::from_code(kind.code(), "The retained publication key expired"));
+    }
+    Ok(())
+}
+
 impl TransactState {
     /// A retry still goes through the typed judge, but its decision needs no new family cut.
     pub fn has_adapter_receipt(&self, set: &ReadSet, request: &GuardedWrite) -> Result<Lookup<bool>> {
@@ -177,6 +191,22 @@ impl TransactState {
                 return Err(conflicting_key());
             }
             Ok(())
+        })
+    }
+
+    /// Abandon may release held stock behind a recorded refusal, while an applied Publish already consumed the key.
+    pub fn require_unconsumed_publication(&self, set: &ReadSet, key: &[u8]) -> Result<Lookup<()>> {
+        lookup(set, self.head(), self.record_facts(), |reads| {
+            let Some(stored) = find_receipt(reads, key, None)? else { return Ok(()); };
+            if matches!(&stored.receipt.outcome, Outcome::Refused { .. }) { return Ok(()); }
+            let meta = &self.head().meta;
+            let retention = super::adapter_resolve::adapter_receipt_retention(self.adapter_receipt_retention(), meta.readable_window());
+            require_retained_publication_time(stored.receipt.system_time, retention, meta.witnessed_lo())?;
+            stored.require_comparable_body()?;
+            if stored.publication_intent.is_none() {
+                return Err(crate::ledger::retry_unverifiable(stored.receipt.basis.position()));
+            }
+            Err(crate::ledger::conflicting_key_with(&stored.receipt))
         })
     }
 

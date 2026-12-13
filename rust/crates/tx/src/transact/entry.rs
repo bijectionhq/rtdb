@@ -436,6 +436,26 @@ impl ResolvedTransact {
 
 }
 
+impl ResolvedTransact {
+    pub fn staging_settlement(&self) -> Option<&StagingRootEdit> { self.metadata.staging() }
+
+    /// Finalizes the staged root after the selected effects have named the units they close.
+    pub fn settle_erased_staging(&mut self, entry: &Entry, edit: StagingRootEdit) -> Result<Entry> {
+        let mut metadata = MetadataSections::from_entry(entry)?;
+        metadata.staging = Some(edit.clone());
+        self.metadata.settle_staging(edit);
+        let rebuilt = TransactionRecord::Tx(self.clone()).entry(&metadata)?;
+        let mut sections = rebuilt.sections().to_vec();
+        // Preserve append-owner sections that are outside transaction metadata.
+        for section in entry.sections() {
+            if rebuilt.section(section.family()).is_none() {
+                sections.push(section.clone());
+            }
+        }
+        Entry::new(sections)
+    }
+}
+
 impl TransactionRecord {
     /// The transaction in one owner's share and its placed-only sections, indexed after routing the effects, under the share's
     /// role in its `Xact` (R87 X.37.1).

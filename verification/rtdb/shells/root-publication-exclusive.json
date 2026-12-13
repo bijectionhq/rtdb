@@ -40,7 +40,7 @@
         "rust/crates/writer/src/pipeline/writer/decisions.rs"
       ],
       "require": {
-        "H.19 G4 an N = 1 hold committed at v becomes v's publication before it publishes (\u00a72.10-H.19 G4, H.15.8)": "fence\\.publish_hold\\(self\\.store\\.as_ref\\(\\),\\s*\\|phase\\|\\s*\\*phase\\s*==\\s*FencePhase::Captured,\\s*receipt\\.basis\\.position\\(\\)\\)\\.await\\?;\\s*\\}\\s*self\\.discard_stages_closed_at\\(receipt\\.basis\\.position\\(\\)\\)\\.await\\?;\\s*self\\.erasure\\(\\)\\.write_owed_ledger_entry\\(receipt\\.basis\\.position\\(\\)\\)\\.await\\?;"
+        "H.19 G4 an N = 1 hold committed at v becomes v's publication before it publishes (\u00a72.10-H.19 G4, H.15.8)": "fence\\.publish_hold\\(self\\.store\\.as_ref\\(\\),\\s*\\|phase\\|\\s*\\*phase\\s*==\\s*FencePhase::Captured,\\s*receipt\\.basis\\.position\\(\\)\\)\\.await\\?;\\s*\\}\\s*self\\.retire_staged_payload_keys\\(\\)\\.await\\?;\\s*self\\.erasure\\(\\)\\.write_owed_ledger_entry\\(receipt\\.basis\\.position\\(\\)\\)\\.await\\?;"
       }
     },
     {

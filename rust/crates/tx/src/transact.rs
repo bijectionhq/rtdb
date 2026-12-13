@@ -61,7 +61,7 @@ pub(crate) mod frame;
 mod publication;
 pub(crate) mod receipts;
 use receipts::{StoredReceipt, replay, unknown_receipt, validate_key};
-pub use receipts::{Lookup, ReceiptMatch, read_until};
+pub use receipts::{Lookup, ReceiptMatch, read_until, require_retained_staging_release};
 pub use adapter_resolve::probe_single_log_descendant_bindings;
 pub(crate) mod state;
 pub use state::{

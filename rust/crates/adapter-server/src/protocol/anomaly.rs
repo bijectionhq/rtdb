@@ -171,6 +171,14 @@ pub(super) fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
             })
         }
         Kind::Incorrect(IncorrectKind::PublicationWrongDatabase) => Reason::PublicationWrongDatabase(Empty {}),
+        Kind::Conflict(ConflictKind::PublicationAbandoned { position, released_bytes }) =>
+            Reason::PublicationAbandoned(proto::refusal::StagingRelease { position, cap: None, released_bytes: Some(released_bytes) }),
+        Kind::Conflict(ConflictKind::StagedErased { position, released_bytes }) =>
+            Reason::StagedErased(proto::refusal::StagingRelease { position, cap: None, released_bytes }),
+        Kind::Conflict(ConflictKind::RetryUnverifiable { position }) =>
+            Reason::RetryUnverifiable(proto::refusal::RetryUnverifiable { position }),
+        Kind::Conflict(ConflictKind::StagedRestored { position, cap, released_bytes }) =>
+            Reason::StagedRestored(proto::refusal::StagingRelease { position, cap: Some(cap), released_bytes: Some(released_bytes) }),
         Kind::Conflict(ConflictKind::PoolNotEmpty) => Reason::PoolNotEmpty(Empty {}),
         Kind::Conflict(ConflictKind::PoolClosed) => Reason::PoolClosed(Empty {}),
         Kind::Conflict(ConflictKind::GrantRootRotationStale) => Reason::GrantRootRotationStale(GrantRootRotationStale {

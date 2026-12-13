@@ -15,6 +15,8 @@ use rtdb_unit_store::{
 use rtdb_value::{error::{IncorrectKind, PublicationMoveCause, Result}, object::PhysicalObjectName, unit_digest::ProtectedUnits};
 use uuid::Uuid;
 
+use crate::publication::{Directory, ReleaseSlot, release_refusal};
+
 use super::super::flush::Publication;
 use super::{Anomaly, ConflictKind, DecisionVisibility, Kind, PublicationAdmission, Receipt, RequestKind, Timestamp, TransactState, TransactionOrder, WriterCore, misanswered, no_writer};
 
@@ -66,38 +68,57 @@ impl WriterCore {
         retire_unheld_payloads(&self.store, self.options.database, authority.epoch.0, self.options.units.lineage(), &root).await
     }
 
-    /// Removes active parts that carry a unit closed by an ordered erase, then settles their keys and orphan allocations.
-    pub(in crate::pipeline) async fn discard_stages_closed_at(&mut self, position: u64) -> Result<()> {
-        let Some(owed) = self.state().transactions.owed_notice().filter(|owed| owed.at().0 == position) else {
-            return Ok(());
-        };
-        let closed: std::collections::BTreeSet<_> = owed.units().iter().copied()
-            .map(rtdb_value::unit_digest::UnitDigest).collect();
-        if closed.is_empty() { return Ok(()); }
-        let pages = self.publication_pages()?;
-        let directory = crate::publication::Directory::new(&pages, &self.options.memory);
-        let root = self.state().transactions.head().meta.staging_root();
-        if let Some(removal) = directory.discard_closed_units(root, &closed).await? {
-            pages.finish().await?;
-            let epoch = self.authority()?;
-            self.writes().append_sections(epoch, rtdb_history::Entry::single(&removal.edit)?).await?;
-        }
-        self.retire_staged_payload_keys().await
-    }
-
     pub(super) fn publication_pages(&self) -> Result<PublicationPages> {
         let authority = self.authority()?;
         if !self.flush_read().settled_for_flush(authority)? {
             return Err(rtdb_log::no_writer());
         }
-        Ok(PublicationPages {
+        Ok(self.publication_pages_under(authority, rtdb_log::segment_log::next(self.state().head)?))
+    }
+
+    fn publication_pages_under(&self, authority: super::super::AppendAuthority, next: Lsn) -> PublicationPages {
+        PublicationPages {
             reader: Arc::clone(&self.store),
-            output: self.flush_read().publications()?.publication(),
+            output: self.flush_read().publications_under(authority).publication(),
             allocator: ObjectAllocator::fresh(),
             database: self.options.database,
             epoch: authority.epoch.0,
-            next: rtdb_log::segment_log::next(self.state().head)?,
-        })
+            next,
+        }
+    }
+
+    pub(super) async fn settle_erased_staging(
+        &mut self, authority: super::super::AppendAuthority, write: &mut super::Append,
+    ) -> Result<()> {
+        let writer = self.write_state.writer.as_ref().ok_or_else(no_writer)?;
+        let Some(tx) = writer.pipeline.staged_erasure(write.version.0) else { return Ok(()); };
+        let units: BTreeSet<_> = rtdb_tx::erased_units::closed_by(tx.effects()).into_iter().collect();
+        if units.is_empty() {
+            return Ok(());
+        }
+        let predecessor = self.durable_transactions().head().meta.staging_root();
+        let root = tx.staging_settlement().map_or(predecessor, |edit| &edit.next);
+        let pages = self.publication_pages_under(authority, write.at);
+        let directory = Directory::new(&pages, &self.options.memory);
+        let Some(edit) = directory.settle_erased_units(predecessor, root, &units, write.version.0, tx.commit_ts()).await? else {
+            return Ok(());
+        };
+        pages.finish().await?;
+        let writer = self.write_state.writer.as_mut().ok_or_else(no_writer)?;
+        write.entry.sections = writer.pipeline.settle_erased_staging(write.version.0, &write.entry.sections, edit)?;
+        Ok(())
+    }
+
+    pub(in crate::pipeline) async fn prepare_restore_staging_release(
+        &self, authority: super::super::AppendAuthority, at: Lsn, marker: u64, cap: u64, decided_at: Timestamp,
+    ) -> Result<Option<StagingRootEdit>> {
+        let pages = self.publication_pages_under(authority, at);
+        let root = self.durable_transactions().head().meta.staging_root();
+        let edit = Directory::new(&pages, &self.options.memory).settle_restore(root, marker, cap, decided_at).await?;
+        if edit.is_some() {
+            pages.finish().await?;
+        }
+        Ok(edit)
     }
 }
 
@@ -148,6 +169,7 @@ pub(super) enum StagingRootInstall<'a> {
     Stage {
         units: &'a rtdb_tx::publication::StageUnits,
         staging_limit: u64,
+        manifest: [u8; 32],
         lease_until: Option<Timestamp>,
         lease_cutoff: Option<Timestamp>,
     },
@@ -226,7 +248,7 @@ impl WriterCore {
             crate::publication::PreparedStagePart::at_attach_grant(part, closures, mark, lineage)?
         };
         prepared.unchanged_prefix = unchanged_prefix;
-        let (staged, edit) = directory.stage(&predecessor, id, key, expected, prepared, staging_limit, meta.witnessed_lo()).await?;
+        let (staged, edit) = directory.stage(&predecessor, id, key, expected, prepared, staging_limit).await?;
         let edit = match edit {
             Some(edit) => {
                 pages.finish().await?;
@@ -234,7 +256,7 @@ impl WriterCore {
             }
             None => StagingRootEdit::new(predecessor.clone(), predecessor),
         };
-        let install = StagingRootInstall::Stage { units: &staged_units, staging_limit, lease_until, lease_cutoff };
+        let install = StagingRootInstall::Stage { units: &staged_units, staging_limit, manifest: staged.manifest, lease_until, lease_cutoff };
         self.commit_staging_root(admission, id, edit, install).await?;
         if expected.is_some() {
             self.retire_staged_payload_keys().await?;
@@ -249,18 +271,55 @@ impl WriterCore {
         self.begin_publication(admission, id).await?;
         let pages = self.publication_pages()?;
         let directory = crate::publication::Directory::new(&pages, &self.options.memory);
-        let witnessed = self.write_state.writer.as_ref().ok_or_else(no_writer)?.keeper_time.witness().await?;
         let meta = &self.state().transactions.head().meta;
-        let retention = rtdb_tx::transact::adapter_receipt_retention(self.options.adapter_receipt_retention, meta.readable_window());
-        let micros = i64::try_from(retention.as_micros()).unwrap_or(i64::MAX);
-        let expires_at = Timestamp(witnessed.upper().0.saturating_add(micros));
-        let (released, edit) = directory.abandon(meta.staging_root(), id, manifest, witnessed.lower(), expires_at).await?;
-        if let Some(edit) = edit {
-            pages.finish().await?;
-            self.commit_staging_root(admission, id, edit, StagingRootInstall::Abandon).await?;
+        let retention = self.publication_release_retention();
+        if let Some(prior) = directory.release_for(meta, id, ReleaseSlot::Abandon, retention).await? {
+            if prior.manifest != manifest {
+                let kind = Kind::Conflict(ConflictKind::KeyConflict);
+                return Err(Anomaly::from_code(kind.code(), "The Abandon key names a different manifest"));
+            }
+            self.retire_staged_payload_keys().await?;
+            return Ok(prior.released_bytes.get());
         }
+        let key = rtdb_tx::publication::receipt_key(&id.principal, &id.key);
+        let read = TransactState::receipt_read_key(&key, None);
+        self.write_view().durable_lookup(BTreeSet::from([read]), |state, reads| {
+            state.require_unconsumed_publication(reads, &key)
+        }).await?;
+        if let Some(prior) = directory.release_for(meta, id, ReleaseSlot::Discard(manifest), retention).await? {
+            return Err(release_refusal(prior));
+        }
+        let witnessed = self.write_state.writer.as_ref().ok_or_else(no_writer)?.keeper_time.witness().await?;
+        let at = self.publication_decision_time(witnessed.upper()).await?;
+        let position = self.state().stream.version(pages.next)?.0;
+        let (released, edit) = directory.abandon(meta.staging_root(), id, manifest, position, at).await?;
+        pages.finish().await?;
+        self.commit_staging_root(admission, id, edit.at_stage_decision(at, None)?, StagingRootInstall::Abandon).await?;
         self.retire_staged_payload_keys().await?;
         Ok(released)
+    }
+
+    fn publication_release_retention(&self) -> std::time::Duration {
+        rtdb_tx::transact::adapter_receipt_retention(
+            self.options.adapter_receipt_retention, self.durable_transactions().head().meta.readable_window(),
+        )
+    }
+
+    async fn require_unreleased_publication(&self, id: &rtdb_tx::publication::PublicationId, manifest: [u8; 32]) -> Result<()> {
+        let pages = self.publication_pages()?;
+        let directory = Directory::new(&pages, &self.options.memory);
+        let meta = &self.durable_transactions().head().meta;
+        let retention = self.publication_release_retention();
+        for slot in [ReleaseSlot::Abandon, ReleaseSlot::Discard(manifest)] {
+            if let Some(prior) = directory.release_for(meta, id, slot, retention).await? {
+                if prior.manifest != manifest {
+                    let kind = Kind::Conflict(ConflictKind::KeyConflict);
+                    return Err(Anomaly::from_code(kind.code(), "The released publication key names a different manifest"));
+                }
+                return Err(release_refusal(prior));
+            }
+        }
+        Ok(())
     }
 
     pub(super) async fn require_staging_units_open(&mut self, units: &rtdb_tx::publication::StageUnits) -> Result<()> {
@@ -319,6 +378,8 @@ impl WriterCore {
             self.retire_staged_payload_keys().await.map_err(Anomaly::with_prior_use_unknown)?;
             return Ok(receipt);
         }
+        self.require_admitted(RequestKind::Write).map_err(Anomaly::with_prior_use_unknown)?;
+        self.require_unreleased_publication(id, manifest).await.map_err(release_lookup_failure)?;
         let order = self.require_publication_order(admission).await.map_err(Anomaly::with_prior_use_unknown)?;
         if require_turn_support {
             self.require_dedicated_turn().map_err(Anomaly::with_prior_use_unknown)?;
@@ -326,9 +387,11 @@ impl WriterCore {
         self.require_keyed_turn(&turn).map_err(Anomaly::with_prior_use_unknown)?;
         let pages = self.publication_pages()?;
         let directory = crate::publication::Directory::new(&pages, &self.options.memory);
-        let current = self.state().transactions.head();
+        self.erasure_work().refresh_ledgers_now().await.map_err(Anomaly::with_prior_use_unknown)?;
+        let current = self.state().transactions.head().with_lineage_erasures(self.erasure_reader.current());
+        let predecessor_position = self.state().stream.version(self.state().head)?.0;
         let holds = rtdb_unit_store::held_answers::HeldAnswers::new(Arc::clone(self.buffers.object_store()), self.options.database);
-        let request = directory.prepare_publish(current.meta.staging_root(), id, manifest, tail, within, visibility, current.snapshot()).await?
+        let request = directory.prepare_publish(current.meta.staging_root(), id, manifest, tail, within, visibility, current.snapshot(), predecessor_position).await?
             .with_custody_edep(custody_edep)?
             .with_binding_adoption(adoption)
             .open_adapter_witnesses(self.options.database, self.tokens.as_ref(), &holds).await
@@ -390,9 +453,10 @@ impl WriterCore {
     ) -> Result<()> {
         let order = self.begin_publication(admission, id).await?;
         let staging_limit = match install {
-            StagingRootInstall::Stage { units, staging_limit, .. } => {
+            StagingRootInstall::Stage { units, staging_limit, manifest, .. } => {
                 self.require_staging_units_open(units).await?;
                 self.require_open_publication(id).await?;
+                self.require_unreleased_publication(id, manifest).await?;
                 if let TransactionOrder::Granted { expiry: expires_at, .. } = order {
                     self.require_grant_unexpired(expires_at)?;
                 }
@@ -445,6 +509,19 @@ impl WriterCore {
             self.writes().append_sections(epoch, rtdb_history::Entry::single(&clock)?).await?;
         }
         Err(Anomaly::publication_moved(PublicationMoveCause::Lease, "The staged lease is not live at the ordered cut"))
+    }
+}
+
+fn release_lookup_failure(error: Anomaly) -> Anomaly {
+    if matches!(error.kind, Kind::Conflict(
+        ConflictKind::KeyConflict | ConflictKind::PublicationAbandoned { .. }
+            | ConflictKind::StagedErased { .. } | ConflictKind::StagedRestored { .. }
+            | ConflictKind::RetryUnverifiable { .. }
+    ) | Kind::NotFound(rtdb_value::error::NotFoundKind::KeyExpired))
+    {
+        error
+    } else {
+        error.with_prior_use_unknown()
     }
 }
 

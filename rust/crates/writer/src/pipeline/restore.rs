@@ -132,10 +132,14 @@ impl Forks<'_> {
                     shard: HOME_OWNER, digest,
                 }],
             };
-            let sections = rtdb_history::Entry::new(vec![
+            let mut sections = vec![
                 rtdb_value::schema::Framed::encode(&restored_section)?.into_untyped(),
                 rtdb_value::schema::Framed::encode(&census_section)?.into_untyped(),
-            ])?;
+            ];
+            if let Some(edit) = self.database.prepare_restore_staging_release(writer_epoch, at_lsn, at_version.0, position, time).await? {
+                sections.push(rtdb_value::schema::Framed::encode(&edit)?.into_untyped());
+            }
+            let sections = rtdb_history::Entry::new(sections)?;
             let restore_opening = self.database.writes().append_restore(writer_epoch, sections).await?;
             if let Some(opening) = restore_opening
                 && let Some(seat) = self.database.db_log.seat()
@@ -425,6 +429,9 @@ impl Forks<'_> {
                     rtdb_value::schema::Framed::encode(&restored_section)?.into_untyped(),
                     rtdb_value::schema::Framed::encode(&census_section)?.into_untyped(),
                 ];
+                if let Some(edit) = self.database.prepare_restore_staging_release(epoch, at, version.0, to.position, time).await? {
+                    sections.push(rtdb_value::schema::Framed::encode(&edit)?.into_untyped());
+                }
                 if let Some(cover) = custody_edep {
                     use rtdb_fold_persisted::history::custody_edep::CustodyEdep;
                     sections.push(rtdb_value::schema::Framed::encode(&CustodyEdep(cover))?.into_untyped());

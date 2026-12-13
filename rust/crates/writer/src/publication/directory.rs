@@ -6,15 +6,14 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_core::erasure::LedgerMark;
 use rtdb_fold_persisted::{
     cow_tree::{self, AllocatedPageStore, Edit, NoSummary},
-    history::{StagedFoldSet, StagedUnchangedPrefix, StagingAbandonReceipt, StagingPartRef, StagingRoot, StagingRootEdit, unit_custody_key as custody_key},
+    history::{DbHead, StagedFoldSet, StagedUnchangedPrefix, StagingDisposition, StagingPartRef, StagingRelease,
+        StagingRoot, StagingRootEdit, unit_custody_key as custody_key},
     snapshot::Snapshot,
 };
 use rtdb_format::cow_page::{RootRef, Row};
 use rtdb_tx::{publication::{self, Part, PartCell, PartKey, PublicationId, PublicationPlacements}, transact::GuardedWrite};
 use rtdb_typed::submit::HistoryWindow;
-use rtdb_value::{error::{Anomaly, PublicationMoveCause, Result}, hash::Digest, labels::DecisionVisibility, timestamp::Timestamp, unit_digest::UnitDigest};
-
-const ABANDON_PRUNE_PAGE: usize = 64;
+use rtdb_value::{error::{Anomaly, ConflictKind, Kind, PublicationMoveCause, Result}, hash::Digest, labels::DecisionVisibility, timestamp::Timestamp, unit_digest::UnitDigest};
 
 pub struct Directory<'a> {
     pages: &'a dyn AllocatedPageStore,
@@ -49,11 +48,21 @@ impl PreparedStagePart {
     }
 }
 
-/// A staging-root transition and the payload references it passes to erasure custody.
-#[derive(Debug)]
-pub struct StagedUnitRemoval {
-    pub edit: StagingRootEdit,
-    pub retired_parts: Vec<StagingPartRef>,
+#[derive(Clone, Copy)]
+pub(crate) enum ReleaseSlot {
+    Abandon,
+    Discard(Digest),
+}
+
+pub(crate) fn release_refusal(release: StagingRelease) -> Anomaly {
+    let position = release.position;
+    let released_bytes = release.released_bytes.get();
+    let kind = match release.disposition {
+        StagingDisposition::Abandoned => ConflictKind::PublicationAbandoned { position, released_bytes },
+        StagingDisposition::Erased => ConflictKind::StagedErased { position, released_bytes: Some(released_bytes) },
+        StagingDisposition::Restored { cap } => ConflictKind::StagedRestored { position, cap, released_bytes },
+    };
+    Anomaly::from_code(Kind::Conflict(kind).code(), "The staged manifest was already released")
 }
 
 impl<'a> Directory<'a> {
@@ -77,15 +86,11 @@ impl<'a> Directory<'a> {
     #[allow(clippy::too_many_arguments)]
     pub async fn stage(
         &self, root: &StagingRoot, id: &PublicationId, address: PartKey, expected: Option<Digest>,
-        part: impl Into<PreparedStagePart> + Send, limit: u64, witnessed_lo: Option<Timestamp>,
+        part: impl Into<PreparedStagePart> + Send, limit: u64,
     ) -> Result<(StagedPart, Option<StagingRootEdit>)> {
         let PreparedStagePart { body, unchanged_prefix, decision_fold_set } = part.into();
         if address.name.is_empty() || address.name.len() > rtdb_typed::model::MAX_KEY_BYTES {
             return Err(invalid("A stage part name is outside its bounds"));
-        }
-        let receipt_key = publication::receipt_key(&id.principal, &id.key);
-        if self.abandoned(root, &receipt_key).await?.is_some_and(|receipt| retained(receipt, witnessed_lo)) {
-            return Err(moved(PublicationMoveCause::Manifest));
         }
         let mut parts = self.entries(root, id).await?;
         let encoded = body.encode();
@@ -113,7 +118,7 @@ impl<'a> Directory<'a> {
             let next_charge = root.charged_bytes().checked_add(growth).filter(|used| growth == 0 || *used <= limit)
                 .ok_or_else(exhausted)?;
             let put = Edit::Put(Row { key: entry_key(id, &address), value: part.encode() });
-            let edit = self.edit(root, vec![put], Vec::new(), next_charge, root.abandoned().cloned()).await?;
+            let edit = self.edit(root, vec![put], Vec::new(), next_charge, root.release_ledger().cloned()).await?;
             return Ok((staged, Some(edit)));
         }
         if previous.map(|part| part.digest) != expected {
@@ -143,40 +148,60 @@ impl<'a> Directory<'a> {
         let empty = BTreeSet::new();
         let previous_units = previous.map_or(&empty, |part| &part.units);
         let custody = custody_edits(&key, previous_units, &part.units);
-        let expired = self.expired_abandons(root, witnessed_lo).await?;
-        let abandoned = self.edit_abandons(root, expired.into_values().collect()).await?;
-        let edit = self.edit(root, vec![Edit::Put(Row { key, value: part.encode() })], custody, next_charge, abandoned).await?;
+        let edit = self.edit(root, vec![Edit::Put(Row { key, value: part.encode() })], custody,
+            next_charge, root.release_ledger().cloned()).await?;
         parts.insert(address, part);
         Ok((StagedPart { part: digest, manifest: manifest(&parts) }, Some(edit)))
     }
 
     pub(crate) async fn abandon(
-        &self, root: &StagingRoot, id: &PublicationId, expected: Digest, witnessed_lo: Timestamp, expires_at: Timestamp,
-    ) -> Result<(u64, Option<StagingRootEdit>)> {
-        let key = publication::receipt_key(&id.principal, &id.key);
-        let prior = self.abandoned(root, &key).await?;
-        if let Some(prior) = prior.filter(|receipt| retained(*receipt, Some(witnessed_lo))) {
-            if prior.manifest != expected { return Err(moved(PublicationMoveCause::Manifest)); }
-            return Ok((prior.released_bytes.get(), None));
-        }
+        &self, root: &StagingRoot, id: &PublicationId, expected: Digest, position: u64, decided_at: Timestamp,
+    ) -> Result<(u64, StagingRootEdit)> {
         let parts = self.require_manifest(root, id, expected).await?;
         let (released, mut edit) = self.remove(root, id, &parts).await?;
-        let receipt = StagingAbandonReceipt {
-            manifest: expected, released_bytes: NonZeroU64::new(released).ok_or_else(|| invalid("An abandonment released no bytes"))?,
-            expires_at,
-        };
-        let mut edits = self.expired_abandons(root, Some(witnessed_lo)).await?;
-        if let Some(prior) = prior {
-            let expiry = expiry_key(prior.expires_at, &key);
-            edits.insert(expiry.clone(), Edit::Delete(expiry));
+        let release = release_fact(expected, released, position, decided_at, StagingDisposition::Abandoned)?;
+        let key = publication::receipt_key(&id.principal, &id.key);
+        let ledger = self.record_releases(root, [(key, release)]).await?;
+        edit.next = edit.next.with_releases(ledger);
+        Ok((released, edit))
+    }
+
+    /// The current branch's newest matching release. Expired facts stay as tombstones.
+    pub(crate) async fn release_for(
+        &self, head: &DbHead, id: &PublicationId, slot: ReleaseSlot, retention: std::time::Duration,
+    ) -> Result<Option<StagingRelease>> {
+        let Some(ledger) = head.staging_root().release_ledger() else { return Ok(None); };
+        let key = publication::receipt_key(&id.principal, &id.key);
+        let prefix = release_prefix(&key, slot);
+        let mut end = prefix.clone();
+        end.extend_from_slice(&[u8::MAX; 9]);
+        let rows = cow_tree::scan(self.pages, ledger, prefix.clone()..end, self.memory).await?;
+        for row in rows {
+            let suffix = row.key.strip_prefix(prefix.as_slice())
+                .and_then(|bytes| <[u8; 8]>::try_from(bytes).ok())
+                .ok_or_else(|| invalid("A staging release has an invalid ledger address"))?;
+            let position = !u64::from_be_bytes(suffix);
+            if head.undone_restore(position).is_some() {
+                continue;
+            }
+            let release = StagingRelease::decode(&row.value)
+                .map_err(|_| rtdb_tx::ledger::retry_unverifiable(position))?;
+            if row.key != release_key(&key, release) {
+                return Err(rtdb_tx::ledger::retry_unverifiable(position));
+            }
+            rtdb_tx::transact::require_retained_staging_release(release, retention, head.witnessed_lo())?;
+            return Ok(Some(release));
         }
-        let primary = abandon_key(&key);
-        edits.insert(primary.clone(), Edit::Put(Row { key: primary, value: receipt.encode() }));
-        let expiry = expiry_key(expires_at, &key);
-        edits.insert(expiry.clone(), Edit::Put(Row { key: expiry, value: Vec::new() }));
-        let abandoned = self.edit_abandons(root, edits.into_values().collect()).await?;
-        edit.next = edit.next.with_abandoned(abandoned);
-        Ok((released, Some(edit)))
+        Ok(None)
+    }
+
+    async fn record_releases(
+        &self, root: &StagingRoot, records: impl IntoIterator<Item = (Vec<u8>, StagingRelease)>,
+    ) -> Result<Option<RootRef>> {
+        let edits = records.into_iter().map(|(key, release)| {
+            Edit::Put(Row { key: release_key(&key, release), value: release.encode() })
+        }).collect();
+        cow_tree::apply(self.pages, root.release_ledger(), edits, &NoSummary, self.memory).await
     }
 
     async fn remove(
@@ -201,7 +226,7 @@ impl<'a> Directory<'a> {
         let released = root.charged_bytes() - remaining;
         let edit = self.edit(
             root, keys.into_iter().map(Edit::Delete).collect(), custody.into_iter().map(Edit::Delete).collect(),
-            remaining, root.abandoned().cloned(),
+            remaining, root.release_ledger().cloned(),
         ).await?;
         Ok((released, edit))
     }
@@ -209,9 +234,13 @@ impl<'a> Directory<'a> {
     /// Reads the exact authenticated cell-keyed bodies, ready to be judged as one publication.
     pub async fn prepare_publish(
         &self, root: &StagingRoot, id: &PublicationId, expected: Digest, tail: Option<&Part>,
-        within: Option<HistoryWindow>, visibility: DecisionVisibility, snapshot: &Snapshot,
+        within: Option<HistoryWindow>, visibility: DecisionVisibility, snapshot: &Snapshot, predecessor_position: u64,
     ) -> Result<GuardedWrite> {
         let entries = self.require_manifest(root, id, expected).await?;
+        if entries.values().any(|entry| entry.units.iter().any(|unit| snapshot.lineage_erasures().closes(&unit.0))) {
+            let kind = Kind::Conflict(ConflictKind::StagedErased { position: predecessor_position, released_bytes: None });
+            return Err(Anomaly::from_code(kind.code(), "The staged manifest carries a closed unit"));
+        }
         let live_until = manifest_lease(&entries)?;
         let bytes = entries.values().try_fold(0usize, |used, part| {
             used.checked_add(usize::try_from(part.body_bytes).ok()?)
@@ -250,23 +279,27 @@ impl<'a> Directory<'a> {
 
     async fn entries(&self, root: &StagingRoot, id: &PublicationId) -> Result<BTreeMap<PartKey, StagingPartRef>> {
         if !(16..=64).contains(&id.key.len()) { return Err(invalid("A publication key is outside its bounds")); }
+        self.entries_for_key(root, &publication::receipt_key(&id.principal, &id.key)).await
+    }
+
+    async fn entries_for_key(&self, root: &StagingRoot, key: &[u8]) -> Result<BTreeMap<PartKey, StagingPartRef>> {
         let Some(directory) = root.directory() else { return Ok(BTreeMap::new()); };
-        let range = entry_range(id);
+        let range = keyed_range(key);
         let prefix = range.start.clone();
         let entries = cow_tree::scan(self.pages, directory, range, self.memory).await?;
         entries.into_iter().map(|row| {
             if !row.key.starts_with(&prefix) { return Err(invalid("A staged part key is outside its publication")); }
             let address = parse_entry(&row.key)?;
-            let part = StagingPartRef::decode(&row.value).map_err(|_| invalid("A staged part reference is malformed"))?;
+            let part = StagingPartRef::decode(&row.value)?;
             Ok((address, part))
         }).collect()
     }
 
-    /// Prepares the local K6 removal against the root held at the scoped erase's grant.
-    /// The caller orders this edit with the closure and retains the returned inventory until purge settles.
-    pub async fn discard_closed_units(
-        &self, root: &StagingRoot, closed: &BTreeSet<UnitDigest>,
-    ) -> Result<Option<StagedUnitRemoval>> {
+    /// Settles K6 over the root after any selected Publish release. The emitted edit still compares the original root.
+    pub(crate) async fn settle_erased_units(
+        &self, predecessor: &StagingRoot, root: &StagingRoot, closed: &BTreeSet<UnitDigest>,
+        position: u64, decided_at: Timestamp,
+    ) -> Result<Option<StagingRootEdit>> {
         let mut matches: BTreeMap<Vec<u8>, BTreeSet<UnitDigest>> = BTreeMap::new();
         for &unit in closed {
             for key in self.part_keys_for_unit(root, unit).await? {
@@ -276,16 +309,54 @@ impl<'a> Directory<'a> {
         if matches.is_empty() { return Ok(None); }
 
         let mut retired = Vec::with_capacity(matches.len());
+        let mut affected = BTreeMap::<Vec<u8>, u64>::new();
         for (key, indexed) in matches {
             let address = parse_entry(&key)?;
             let part = self.leaf(root, &key).await?.ok_or_else(|| invalid("Staging custody names an absent part"))?;
             if !indexed.is_subset(&part.units) {
                 return Err(invalid("Staging custody names a part outside its units"));
             }
+            accumulate_release(&mut affected, &key, &address, &part)?;
             retired.push((key, address, part));
         }
+        let mut records = Vec::with_capacity(affected.len());
+        for (key, released) in affected {
+            let before = self.entries_for_key(root, &key).await?;
+            let release = release_fact(manifest(&before), released, position, decided_at, StagingDisposition::Erased)?;
+            records.push((key, release));
+        }
         let (_, edit) = self.remove_leaves(root, retired.iter().map(|(key, address, part)| (key.clone(), address, part))).await?;
-        Ok(Some(StagedUnitRemoval { edit, retired_parts: retired.into_iter().map(|(_, _, part)| part).collect() }))
+        let ledger = self.record_releases(root, records).await?;
+        Ok(Some(StagingRootEdit::new(predecessor.clone(), edit.next.with_releases(ledger))))
+    }
+
+    /// Clears pending stock at the restore marker and records each released manifest under that marker.
+    pub(crate) async fn settle_restore(
+        &self, root: &StagingRoot, marker: u64, cap: u64, decided_at: Timestamp,
+    ) -> Result<Option<StagingRootEdit>> {
+        let Some(directory) = root.directory() else { return Ok(None); };
+        let rows = cow_tree::scan(self.pages, directory, Vec::new()..vec![u8::MAX; 33], self.memory).await?;
+        let mut manifests = BTreeMap::<Vec<u8>, BTreeMap<PartKey, StagingPartRef>>::new();
+        let mut affected = BTreeMap::new();
+        for row in rows {
+            let address = parse_entry(&row.key)?;
+            let part = StagingPartRef::decode(&row.value)?;
+            accumulate_release(&mut affected, &row.key, &address, &part)?;
+            manifests.entry(row.key[..32].to_vec()).or_default().insert(address, part);
+        }
+        let mut released_total = 0u64;
+        let mut records = Vec::with_capacity(affected.len());
+        for (key, released) in affected {
+            let parts = manifests.remove(&key).ok_or_else(|| invalid("A restore release has no manifest"))?;
+            let release = release_fact(manifest(&parts), released, marker, decided_at, StagingDisposition::Restored { cap })?;
+            released_total = released_total.checked_add(released).ok_or_else(exhausted)?;
+            records.push((key, release));
+        }
+        if released_total != root.charged_bytes() {
+            return Err(invalid("A restore release does not account for the full staging balance"));
+        }
+        let ledger = self.record_releases(root, records).await?;
+        Ok(Some(StagingRootEdit::new(root.clone(), StagingRoot::EMPTY.with_releases(ledger))))
     }
 
     /// Opaque directory keys indexed under a unit digest at the held root.
@@ -304,11 +375,11 @@ impl<'a> Directory<'a> {
     }
 
     async fn edit(
-        &self, root: &StagingRoot, edits: Vec<Edit>, custody_edits: Vec<Edit>, charge: u64, abandoned: Option<RootRef>,
+        &self, root: &StagingRoot, edits: Vec<Edit>, custody_edits: Vec<Edit>, charge: u64, releases: Option<RootRef>,
     ) -> Result<StagingRootEdit> {
         let directory = cow_tree::apply(self.pages, root.directory(), edits, &NoSummary, self.memory).await?;
         let custody = cow_tree::apply(self.pages, root.unit_custody(), custody_edits, &NoSummary, self.memory).await?;
-        let next = StagingRoot::new(directory, charge, abandoned, custody)?;
+        let next = StagingRoot::new(directory, charge, releases, custody)?;
         Ok(StagingRootEdit::new(root.clone(), next))
     }
 
@@ -318,34 +389,6 @@ impl<'a> Directory<'a> {
         end.push(0);
         let rows = cow_tree::scan(self.pages, directory, key.to_vec()..end, self.memory).await?;
         rows.first().map(|row| StagingPartRef::decode(&row.value)).transpose()
-    }
-
-    async fn abandoned(&self, root: &StagingRoot, key: &[u8]) -> Result<Option<StagingAbandonReceipt>> {
-        let Some(root) = root.abandoned() else { return Ok(None); };
-        let start = abandon_key(key);
-        let mut end = start.clone();
-        end.push(0);
-        let rows = cow_tree::scan(self.pages, root, start..end, self.memory).await?;
-        rows.first().map(|row| StagingAbandonReceipt::decode(&row.value)).transpose()
-    }
-
-    async fn expired_abandons(&self, root: &StagingRoot, witnessed_lo: Option<Timestamp>) -> Result<BTreeMap<Vec<u8>, Edit>> {
-        let (Some(root), Some(lo)) = (root.abandoned(), witnessed_lo) else { return Ok(BTreeMap::new()); };
-        let end = lo.0.checked_add(1).map_or_else(|| vec![2], |next| expiry_key(Timestamp(next), &[]));
-        let mut edits = BTreeMap::new();
-        cow_tree::visit(self.pages, root, vec![1]..end, &|_| true, self.memory, |row| {
-            let key = row.key.get(9..).filter(|key| key.len() == 32).ok_or_else(|| invalid("Invalid abandonment expiry entry"))?;
-            let primary = abandon_key(key);
-            edits.insert(primary.clone(), Edit::Delete(primary));
-            edits.insert(row.key.clone(), Edit::Delete(row.key));
-            Ok(edits.len() < 2 * ABANDON_PRUNE_PAGE)
-        }).await?;
-        Ok(edits)
-    }
-
-    async fn edit_abandons(&self, root: &StagingRoot, edits: Vec<Edit>) -> Result<Option<RootRef>> {
-        if edits.is_empty() { return Ok(root.abandoned().cloned()); }
-        cow_tree::apply(self.pages, root.abandoned(), edits, &NoSummary, self.memory).await
     }
 
     async fn read_body(&self, part: &StagingPartRef) -> Result<Part> {
@@ -389,30 +432,58 @@ fn custody_edits(address: &[u8], previous: &BTreeSet<UnitDigest>, next: &BTreeSe
     removed.chain(inserted).collect::<BTreeMap<_, _>>().into_values().collect()
 }
 
-fn abandon_key(key: &[u8]) -> Vec<u8> {
-    let mut address = vec![0];
-    address.extend_from_slice(key);
+fn release_fact(
+    manifest: Digest, released_bytes: u64, position: u64, decided_at: Timestamp, disposition: StagingDisposition,
+) -> Result<StagingRelease> {
+    let released_bytes = NonZeroU64::new(released_bytes).ok_or_else(|| invalid("A release removed no staged stock"))?;
+    Ok(StagingRelease { manifest, released_bytes, position, decided_at, disposition })
+}
+
+fn accumulate_release(
+    affected: &mut BTreeMap<Vec<u8>, u64>, key: &[u8], address: &PartKey, part: &StagingPartRef,
+) -> Result<()> {
+    let charge = part_charge(address, part.body_bytes, part.units.len(), part.extension_bytes()).ok_or_else(exhausted)?;
+    let total = affected.entry(key[..32].to_vec()).or_default();
+    *total = total.checked_add(charge).ok_or_else(exhausted)?;
+    Ok(())
+}
+
+fn release_prefix(key: &[u8], slot: ReleaseSlot) -> Vec<u8> {
+    let mut address = Vec::with_capacity(73);
+    match slot {
+        ReleaseSlot::Abandon => {
+            address.push(0);
+            address.extend_from_slice(key);
+        }
+        ReleaseSlot::Discard(manifest) => {
+            address.push(1);
+            address.extend_from_slice(key);
+            address.extend_from_slice(&manifest);
+        }
+    }
     address
 }
 
-fn expiry_key(at: Timestamp, key: &[u8]) -> Vec<u8> {
-    let mut address = vec![1];
-    address.extend_from_slice(&((at.0 as u64) ^ (1 << 63)).to_be_bytes());
-    address.extend_from_slice(key);
-    address
+fn release_key(key: &[u8], release: StagingRelease) -> Vec<u8> {
+    let slot = match release.disposition {
+        StagingDisposition::Abandoned => ReleaseSlot::Abandon,
+        StagingDisposition::Erased | StagingDisposition::Restored { .. } => ReleaseSlot::Discard(release.manifest),
+    };
+    let mut key = release_prefix(key, slot);
+    key.extend_from_slice(&(!release.position).to_be_bytes());
+    key
 }
 
-fn retained(receipt: StagingAbandonReceipt, witnessed_lo: Option<Timestamp>) -> bool {
-    witnessed_lo.is_none_or(|lo| lo < receipt.expires_at)
+fn keyed_range(key: &[u8]) -> Range<Vec<u8>> {
+    let mut start = key.to_vec();
+    start.push(0);
+    let mut end = key.to_vec();
+    end.push(1);
+    start..end
 }
 
 fn entry_range(id: &PublicationId) -> Range<Vec<u8>> {
-    let key = publication::receipt_key(&id.principal, &id.key);
-    let mut start = key.clone();
-    start.push(0);
-    let mut end = key;
-    end.push(1);
-    start..end
+    keyed_range(&publication::receipt_key(&id.principal, &id.key))
 }
 
 fn entry_key(id: &PublicationId, address: &PartKey) -> Vec<u8> {
@@ -459,6 +530,12 @@ mod tests {
     use rtdb_fold_persisted::cow_tree::PackedPageStore;
     use rtdb_value::{cell::Cell, coord::LogId};
 
+    fn with_staging(root: &StagingRoot) -> DbHead {
+        let edit = StagingRootEdit::new(StagingRoot::EMPTY, root.clone());
+        let section = rtdb_value::schema::Framed::encode(&edit).unwrap().into_untyped();
+        DbHead::genesis([1; 16]).fold_control(&section, 8).unwrap()
+    }
+
     #[tokio::test]
     async fn lease_cutoff_uses_the_earlier_held_and_proposed_deadline() {
         use rtdb_tx::publication::StageLease;
@@ -470,7 +547,7 @@ mod tests {
         let key = PartKey { cell: PartCell::HOME, name: vec![4] };
         let body = |until| Part::new(Vec::new(), Vec::new(), None).unwrap()
             .with_stage_lease(Some(StageLease::Admitted { until: Timestamp(until), witnessed_upper: Timestamp(10) }));
-        let (_, edit) = directory.stage(&StagingRoot::EMPTY, &id, key.clone(), None, body(40), 4096, None).await.unwrap();
+        let (_, edit) = directory.stage(&StagingRoot::EMPTY, &id, key.clone(), None, body(40), 4096).await.unwrap();
         let held = edit.unwrap().next;
         assert_eq!(directory.stage_lease_cutoff(&StagingRoot::EMPTY, &id, &key, &body(60)).await.unwrap(), Some(Timestamp(60)));
         assert_eq!(directory.stage_lease_cutoff(&held, &id, &key, &body(60)).await.unwrap(), Some(Timestamp(40)));
@@ -497,7 +574,7 @@ mod tests {
             on_false: Vec::new(),
         })).unwrap();
         let before = StagingRoot::EMPTY;
-        let (first, stage) = directory.stage(&before, &id, key.clone(), None, body(b"old"), 1024, None).await.unwrap();
+        let (first, stage) = directory.stage(&before, &id, key.clone(), None, body(b"old"), 1024).await.unwrap();
         let stage = stage.unwrap();
         let old = UnitDigest::of(b"old");
         let new = UnitDigest::of(b"new");
@@ -508,16 +585,16 @@ mod tests {
         let body_bytes = body(b"old").encode().len() as u64;
         assert_eq!(charge, body_bytes + 98 + 2 * key.charged_bytes() + StagingPartRef::charge_protected_references(body_bytes));
         let (second, replacement) = directory.stage(
-            &stage.next, &id, key.clone(), Some(first.part), body(b"new"), charge, None,
+            &stage.next, &id, key.clone(), Some(first.part), body(b"new"), charge
         ).await.unwrap();
         let held = replacement.unwrap().next;
         assert!(directory.part_keys_for_unit(&held, old).await.unwrap().is_empty());
         assert_eq!(directory.part_keys_for_unit(&held, new).await.unwrap(), [entry]);
         let custody = ObjectKey::new(held.unit_custody().unwrap().object_key()).unwrap();
         assert!(held.reachable_objects(&pages).await.unwrap().contains(&custody));
-        let (released, abandoned) = directory.abandon(&held, &id, second.manifest, Timestamp(1), Timestamp(5)).await.unwrap();
+        let (released, abandoned) = directory.abandon(&held, &id, second.manifest, 5, Timestamp(1)).await.unwrap();
         assert_eq!(released, charge);
-        let settled = abandoned.unwrap().next;
+        let settled = abandoned.next;
         assert!(settled.unit_custody().is_none());
         assert!(!settled.reachable_objects(&pages).await.unwrap().contains(&custody));
     }
@@ -543,7 +620,7 @@ mod tests {
             }]).unwrap()),
             on_false: Vec::new(),
         })).unwrap();
-        let (_, stage) = directory.stage(&StagingRoot::EMPTY, &id, key, None, body(b"carried"), 1024, None).await.unwrap();
+        let (_, stage) = directory.stage(&StagingRoot::EMPTY, &id, key, None, body(b"carried"), 1024).await.unwrap();
         let held = stage.unwrap().next;
         let carried = BTreeSet::from([UnitDigest::of(b"carried")]);
         let unrelated = BTreeSet::from([UnitDigest::of(b"unrelated")]);
@@ -568,11 +645,11 @@ mod tests {
             table: TableName::new("app", "counts").unwrap(), place: vec![6], id: vec![7], column: "count".into(),
             delta: 1, min: 0, max: 10, overflow: Overflow::Refuse, expires: None, units_on_create,
         })], None).unwrap();
-        let (_, edit) = directory.stage(&StagingRoot::EMPTY, &id, unrelated.clone(), None, body([b"kept".to_vec()].into()), 4096, None).await.unwrap();
+        let (_, edit) = directory.stage(&StagingRoot::EMPTY, &id, unrelated.clone(), None, body([b"kept".to_vec()].into()), 4096).await.unwrap();
         let kept = edit.unwrap().next;
         let (staged, edit) = directory.stage(&kept, &id, target.clone(), None, body(
             [b"first".to_vec(), b"second".to_vec(), b"also-indexed".to_vec()].into(),
-        ), 4096, None).await.unwrap();
+        ), 4096).await.unwrap();
         let root = edit.unwrap().next;
         let target = directory.entries(&root, &id).await.unwrap().remove(&target).unwrap();
         let inventory = target.reachable_pages(&pages).await.unwrap();
@@ -589,15 +666,19 @@ mod tests {
         assert!(target.open_body(&pages, &memory).await.is_err());
 
         let closed = [UnitDigest::of(b"first"), UnitDigest::of(b"second")].into();
-        let removal = directory.discard_closed_units(&root, &closed).await.unwrap().unwrap();
-        assert_eq!(removal.edit.predecessor, root);
-        assert_eq!(removal.retired_parts, [target]);
-        assert_eq!(removal.retired_parts[0].reachable_pages(&pages).await.unwrap(), inventory);
-        let next = removal.edit.next;
+        let removal = directory.settle_erased_units(&root, &root, &closed, 6, Timestamp(10)).await.unwrap().unwrap();
+        assert_eq!(removal.predecessor, root);
+        let next = removal.next;
+        let head = with_staging(&next);
+        let release = directory.release_for(&head, &id, ReleaseSlot::Discard(staged.manifest), std::time::Duration::from_secs(1))
+            .await.unwrap().unwrap();
+        assert_eq!(release.disposition, StagingDisposition::Erased);
+        assert_eq!(release.position, 6);
+        assert_eq!(release.released_bytes.get(), root.charged_bytes() - next.charged_bytes());
         assert_eq!(next.charged_bytes(), kept.charged_bytes());
         assert_eq!(directory.entries(&next, &id).await.unwrap().into_keys().collect::<Vec<_>>(), [unrelated]);
         assert!(directory.part_keys_for_unit(&next, UnitDigest::of(b"also-indexed")).await.unwrap().is_empty());
-        assert!(directory.discard_closed_units(&next, &closed).await.unwrap().is_none());
+        assert!(directory.settle_erased_units(&next, &next, &closed, 7, Timestamp(11)).await.unwrap().is_none());
     }
 
     #[tokio::test]
@@ -608,13 +689,13 @@ mod tests {
         let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: vec![3; 16] };
         let address = PartKey { cell: PartCell::HOME, name: vec![4] };
         let part = Part::new(Vec::new(), Vec::new(), None).unwrap();
-        let (_, edit) = directory.stage(&StagingRoot::EMPTY, &id, address.clone(), None, part, 4096, None).await.unwrap();
+        let (_, edit) = directory.stage(&StagingRoot::EMPTY, &id, address.clone(), None, part, 4096).await.unwrap();
         let root = edit.unwrap().next;
         let unit = UnitDigest::of(b"unrelated");
         let forged = directory.edit(&root, Vec::new(), vec![Edit::Put(Row {
             key: custody_key(unit, &entry_key(&id, &address)), value: Vec::new(),
         })], root.charged_bytes(), None).await.unwrap().next;
-        let error = directory.discard_closed_units(&forged, &[unit].into()).await.unwrap_err();
+        let error = directory.settle_erased_units(&forged, &forged, &[unit].into(), 6, Timestamp(10)).await.unwrap_err();
         assert_eq!(error.code, rtdb_fold_persisted::errors::INVALID_SECTION);
     }
 
@@ -630,33 +711,37 @@ mod tests {
         let key = PartKey { cell: PartCell::HOME, name: vec![5] };
         let body = |tag| Part::new(Vec::new(), vec![Mutation::SetGlobal { key: vec![tag], value_digest: [tag; 32] }], None).unwrap();
         let limit = body(5).encode().len() as u64 + key.charged_bytes();
-        let (first, edit) = directory.stage(&StagingRoot::EMPTY, &id, key.clone(), None, body(5), limit, None).await.unwrap();
+        let (first, edit) = directory.stage(&StagingRoot::EMPTY, &id, key.clone(), None, body(5), limit).await.unwrap();
         let edit = Framed::encode(&edit.unwrap()).unwrap().into_untyped().decode::<StagingRootEdit>().unwrap();
         let held = edit.apply(&StagingRoot::EMPTY).unwrap();
         assert_eq!(held.charged_bytes(), limit);
-        assert_eq!(directory.stage(&held, &id, key.clone(), None, body(5), 0, None).await.unwrap(), (first, None));
-        let stale = directory.stage(&held, &id, key.clone(), None, body(6), limit, None).await.unwrap_err();
+        assert_eq!(directory.stage(&held, &id, key.clone(), None, body(5), 0).await.unwrap(), (first, None));
+        let stale = directory.stage(&held, &id, key.clone(), None, body(6), limit).await.unwrap_err();
         assert_eq!(stale.code, moved(PublicationMoveCause::Manifest).code);
         let other = PublicationId { key: vec![4; 16], ..id.clone() };
-        let full = directory.stage(&held, &other, key.clone(), None, body(6), limit, None).await.unwrap_err();
+        let full = directory.stage(&held, &other, key.clone(), None, body(6), limit).await.unwrap_err();
         assert_eq!(full.code, crate::errors::STAGING_EXHAUSTED);
 
-        let (second, edit) = directory.stage(&held, &id, key, Some(first.part), body(6), limit, None).await.unwrap();
+        let (second, edit) = directory.stage(&held, &id, key, Some(first.part), body(6), limit).await.unwrap();
         let edit = Framed::encode(&edit.unwrap()).unwrap().into_untyped().decode::<StagingRootEdit>().unwrap();
         assert!(edit.clone().apply(&StagingRoot::EMPTY).is_err());
         let replaced = edit.apply(&held).unwrap();
         assert_eq!(replaced.charged_bytes(), limit);
         assert_ne!(second.manifest, first.manifest);
-        let stale = directory.abandon(&replaced, &id, first.manifest, Timestamp(1), Timestamp(5)).await.unwrap_err();
+        let stale = directory.abandon(&replaced, &id, first.manifest, 5, Timestamp(1)).await.unwrap_err();
         assert_eq!(stale.code, moved(PublicationMoveCause::Manifest).code);
 
-        let (released, edit) = directory.abandon(&replaced, &id, second.manifest, Timestamp(1), Timestamp(5)).await.unwrap();
+        let (released, edit) = directory.abandon(&replaced, &id, second.manifest, 5, Timestamp(1)).await.unwrap();
         assert_eq!(released, limit);
-        let edit = Framed::encode(&edit.unwrap()).unwrap().into_untyped().decode::<StagingRootEdit>().unwrap();
+        let edit = Framed::encode(&edit).unwrap().into_untyped().decode::<StagingRootEdit>().unwrap();
         let abandoned = edit.clone().apply(&replaced).unwrap();
         assert!(edit.apply(&abandoned).is_err());
         assert_eq!(abandoned.charged_bytes(), 0);
-        assert_eq!(directory.abandon(&abandoned, &id, second.manifest, Timestamp(1), Timestamp(5)).await.unwrap(), (limit, None));
+        let head = with_staging(&abandoned);
+        let release = directory.release_for(&head, &id, ReleaseSlot::Abandon, std::time::Duration::from_secs(1)).await.unwrap().unwrap();
+        assert_eq!(release.released_bytes.get(), limit);
+        assert_eq!(release.manifest, second.manifest);
+        assert_eq!(release.position, 5);
     }
 
     #[tokio::test]
@@ -673,7 +758,7 @@ mod tests {
         for (cell, name, tag) in [(PartCell::at(Cell::At(1)), 1, 3), (PartCell::HOME, 2, 2), (PartCell::HOME, 1, 1)] {
             let key = PartKey { cell, name: vec![name] };
             let body = Part::new(Vec::new(), vec![observe(tag)], None).unwrap();
-            let (staged, edit) = directory.stage(&root, &id, key, None, body, 8192, None).await.unwrap();
+            let (staged, edit) = directory.stage(&root, &id, key, None, body, 8192).await.unwrap();
             root = edit.unwrap().apply(&root).unwrap();
             last_manifest = staged.manifest;
         }
@@ -685,7 +770,7 @@ mod tests {
         );
         let tail = Part::new(Vec::new(), vec![observe(4)], None).unwrap();
         let write = directory.prepare_publish(&root, &id, last_manifest, Some(&tail), None,
-            DecisionVisibility::unrestricted(), head.snapshot()).await.unwrap();
+            DecisionVisibility::unrestricted(), head.snapshot(), 1).await.unwrap();
         let (principal, submit) = write.adapter_submit().unwrap();
         assert_eq!(*principal, id.principal);
         assert_eq!(submit.ops, [observe(1), observe(2), observe(3), observe(4)]);
@@ -698,16 +783,16 @@ mod tests {
         let id = PublicationId { database: LogId::from_bytes([1; 32]), principal: [2; 32], key: vec![3; 16] };
         let directory = Directory::new(&pages, &memory);
         let body = Part::new(Vec::new(), Vec::new(), None).unwrap();
-        let (first, edit) = directory.stage(&StagingRoot::EMPTY, &id, PartKey { cell: PartCell::at(Cell::At(7)), name: vec![2] }, None, body.clone(), 32, None).await.unwrap();
+        let (first, edit) = directory.stage(&StagingRoot::EMPTY, &id, PartKey { cell: PartCell::at(Cell::At(7)), name: vec![2] }, None, body.clone(), 32).await.unwrap();
         let root = edit.unwrap().next;
         assert_eq!(root.charged_bytes(), 18);
-        assert_eq!(directory.stage(&root, &id, PartKey { cell: PartCell::at(Cell::At(8)), name: vec![2] }, None, body.clone(), 32, None).await.unwrap_err().code,
+        assert_eq!(directory.stage(&root, &id, PartKey { cell: PartCell::at(Cell::At(8)), name: vec![2] }, None, body.clone(), 32).await.unwrap_err().code,
             crate::errors::STAGING_EXHAUSTED);
-        let (second, edit) = directory.stage(&root, &id, PartKey { cell: PartCell::HOME, name: vec![2] }, None, body.clone(), 32, None).await.unwrap();
+        let (second, edit) = directory.stage(&root, &id, PartKey { cell: PartCell::HOME, name: vec![2] }, None, body.clone(), 32).await.unwrap();
         let root = edit.unwrap().next;
         let other = PublicationId { key: vec![5; 16], ..id.clone() };
         let address = PartKey { cell: PartCell::HOME, name: vec![2] };
-        let (unrelated, edit) = directory.stage(&root, &other, address.clone(), None, body.clone(), 32, None).await.unwrap();
+        let (unrelated, edit) = directory.stage(&root, &other, address.clone(), None, body.clone(), 32).await.unwrap();
         let root = edit.unwrap().next;
         drop(directory);
         let pages = PackedPageStore::from_bytes(pages.into_bytes());
@@ -733,25 +818,26 @@ mod tests {
         let reachable = root.reachable_objects(&pages).await.unwrap();
         assert!(abandoned_bodies.is_subset(&reachable));
         assert!(retained_bodies.is_subset(&reachable));
-        assert!(recovered.abandon(&root, &id, first.manifest, Timestamp(1), Timestamp(5)).await.is_err());
-        let write = recovered.prepare_publish(&root, &id, second.manifest, None, None, DecisionVisibility::unrestricted(), head.snapshot()).await.unwrap();
+        assert!(recovered.abandon(&root, &id, first.manifest, 5, Timestamp(1)).await.is_err());
+        let write = recovered.prepare_publish(&root, &id, second.manifest, None, None, DecisionVisibility::unrestricted(), head.snapshot(), 1).await.unwrap();
         assert_eq!(write.key, publication::receipt_key(&id.principal, &id.key));
-        let (released, abandon) = recovered.abandon(&root, &id, second.manifest, Timestamp(1), Timestamp(5)).await.unwrap();
-        let abandon = abandon.unwrap();
+        let (released, abandon) = recovered.abandon(&root, &id, second.manifest, 5, Timestamp(1)).await.unwrap();
         let reachable = abandon.next.reachable_objects(&pages).await.unwrap();
-        let receipt_root = ObjectKey::new(abandon.next.abandoned().unwrap().object_key()).unwrap();
+        let receipt_root = ObjectKey::new(abandon.next.release_ledger().unwrap().object_key()).unwrap();
         assert!(reachable.contains(&receipt_root));
         assert!(abandoned_bodies.is_disjoint(&reachable));
         assert!(retained_bodies.is_subset(&reachable));
         assert_eq!(released, 20);
         assert_eq!(abandon.next.charged_bytes(), 2);
-        assert!(recovered.prepare_publish(&abandon.next, &other, unrelated.manifest, None, None, DecisionVisibility::unrestricted(), head.snapshot()).await.is_ok());
-        assert_eq!(recovered.abandon(&abandon.next, &id, second.manifest, Timestamp(4), Timestamp(8)).await.unwrap(), (20, None));
-        assert!(recovered.abandon(&abandon.next, &id, first.manifest, Timestamp(4), Timestamp(8)).await.is_err());
-        assert!(recovered.stage(&abandon.next, &id, address.clone(), None, body.clone(), 32, Some(Timestamp(4))).await.is_err());
-        let (_, edit) = recovered.stage(&abandon.next, &id, address, None, body, 32, Some(Timestamp(5))).await.unwrap();
-        let next = edit.unwrap().next;
-        assert!(next.abandoned().is_none());
-        assert_eq!(next.charged_bytes(), 4);
+        assert!(recovered.prepare_publish(&abandon.next, &other, unrelated.manifest, None, None, DecisionVisibility::unrestricted(), head.snapshot(), 1).await.is_ok());
+        let retention = std::time::Duration::from_micros(4);
+        let head = with_staging(&abandon.next);
+        let retained = recovered.release_for(&head.witnessed(Timestamp(4)), &id, ReleaseSlot::Abandon, retention)
+            .await.unwrap().unwrap();
+        assert_eq!(retained.manifest, second.manifest);
+        assert_eq!(retained.released_bytes.get(), 20);
+        let expired = recovered.release_for(&head.witnessed(Timestamp(5)), &id, ReleaseSlot::Abandon, retention)
+            .await.unwrap_err();
+        assert_eq!(expired.kind, Kind::NotFound(rtdb_value::error::NotFoundKind::KeyExpired));
     }
 }

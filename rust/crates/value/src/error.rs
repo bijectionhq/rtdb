@@ -232,6 +232,10 @@ pub enum ConflictKind {
     ReadExpired,
     KeyConflict,
     PublicationMoved { cause: PublicationMoveCause },
+    PublicationAbandoned { position: u64, released_bytes: u64 },
+    StagedErased { position: u64, released_bytes: Option<u64> },
+    StagedRestored { position: u64, cap: u64, released_bytes: u64 },
+    RetryUnverifiable { position: u64 },
     Suspended,
     HeadMoved,
     CutUndone,
@@ -501,6 +505,7 @@ impl Kind {
             }
             // Another writer epoch holds the database now: the request goes to it.
             Self::Conflict(ConflictKind::Fenced) => Retry::Now,
+            Self::Conflict(ConflictKind::RetryUnverifiable { .. }) => Retry::ResolveFirst,
             Self::Conflict(
                 ConflictKind::Conflict
                 | ConflictKind::AssertFailed
@@ -509,6 +514,9 @@ impl Kind {
                 | ConflictKind::FusionImageConflict
                 | ConflictKind::KeyConflict
                 | ConflictKind::PublicationMoved { .. }
+                | ConflictKind::PublicationAbandoned { .. }
+                | ConflictKind::StagedErased { .. }
+                | ConflictKind::StagedRestored { .. }
                 | ConflictKind::Suspended
                 | ConflictKind::HeadMoved
                 | ConflictKind::CutUndone
@@ -595,7 +603,8 @@ impl Kind {
     pub fn effect(&self) -> OutcomeEffect {
         match self {
             Self::Unavailable(UnavailableKind::VectorUncalibrated) => OutcomeEffect::NotApplied,
-            Self::Interrupted(InterruptedKind::CompletionUnknown) | Self::Unavailable(_) | Self::Fault(_) => {
+            Self::Interrupted(InterruptedKind::CompletionUnknown) | Self::Unavailable(_) | Self::Fault(_)
+            | Self::Conflict(ConflictKind::RetryUnverifiable { .. }) => {
                 OutcomeEffect::MayHaveApplied
             }
             Self::Incorrect(_)
@@ -720,6 +729,10 @@ impl Kind {
             Self::Conflict(ConflictKind::CapacityExceeded) => "rtdb.error/conflict-capacity-exceeded",
             Self::Conflict(ConflictKind::ReservationStockExhausted(_)) => "rtdb.error/conflict-reservation-stock-exhausted",
             Self::Conflict(ConflictKind::PublicationMoved { .. }) => "rtdb.error/conflict-publication-moved",
+            Self::Conflict(ConflictKind::PublicationAbandoned { .. }) => "rtdb.error/conflict-publication-abandoned",
+            Self::Conflict(ConflictKind::StagedErased { .. }) => "rtdb.error/conflict-staged-erased",
+            Self::Conflict(ConflictKind::StagedRestored { .. }) => "rtdb.error/conflict-staged-restored",
+            Self::Conflict(ConflictKind::RetryUnverifiable { .. }) => "rtdb/retry-unverifiable",
             Self::Conflict(ConflictKind::PoolNotEmpty) => "rtdb.error/conflict-pool-not-empty",
             Self::Conflict(ConflictKind::PoolClosed) => "rtdb.error/conflict-pool-closed",
             Self::Conflict(ConflictKind::GrantRootRotationStale) => "rtdb.error/conflict-grant-root-rotation-stale",

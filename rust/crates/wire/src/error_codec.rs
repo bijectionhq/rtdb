@@ -11,7 +11,7 @@ use rtdb_value::error::{
 
 use crate::error::v1::{
     Error, ErrorDiagnostics, ErrorKind, LimitKind as WireLimit, OutcomeEffect as WireEffect,
-    OverloadDimension as WireOverload, ReservationStockExhausted,
+    OverloadDimension as WireOverload, ReservationStockExhausted, StagingRelease,
     reservation_stock_exhausted::Stock as WireReservationStock,
     Moved as WireMoved, PublicationMovedCause as WirePublicationMoveCause, RouteRefusal as WireRoute, route_refusal::Refusal as WireRouteOneof,
 };
@@ -148,6 +148,10 @@ pub fn wire_kind(kind: &Kind) -> ErrorKind {
         Kind::Conflict(ConflictKind::CapacityExceeded) => ErrorKind::ConflictCapacityExceeded,
         Kind::Conflict(ConflictKind::ReservationStockExhausted(_)) => ErrorKind::ConflictReservationStockExhausted,
         Kind::Conflict(ConflictKind::PublicationMoved { .. }) => ErrorKind::ConflictPublicationMoved,
+        Kind::Conflict(ConflictKind::PublicationAbandoned { .. }) => ErrorKind::ConflictPublicationAbandoned,
+        Kind::Conflict(ConflictKind::StagedErased { .. }) => ErrorKind::ConflictStagedErased,
+        Kind::Conflict(ConflictKind::StagedRestored { .. }) => ErrorKind::ConflictStagedRestored,
+        Kind::Conflict(ConflictKind::RetryUnverifiable { .. }) => ErrorKind::ConflictRetryUnverifiable,
         Kind::Busy(BusyKind::StagingExhausted) => ErrorKind::BusyStagingExhausted,
         Kind::Busy(BusyKind::ErasureBehind) => ErrorKind::BusyErasureBehind,
         Kind::Busy(BusyKind::EraseStagingHeld) => ErrorKind::BusyEraseStagingHeld,
@@ -340,6 +344,19 @@ pub fn encode_anomaly(native: &Anomaly) -> Error {
             _ => None,
         },
         busy_code: native.busy_code().map(str::to_owned),
+        receipt_position: match *kind {
+            Kind::Conflict(ConflictKind::RetryUnverifiable { position }) => Some(position),
+            _ => None,
+        },
+        staging_release: match *kind {
+            Kind::Conflict(ConflictKind::PublicationAbandoned { position, released_bytes }) =>
+                Some(StagingRelease { position, cap: None, released_bytes: Some(released_bytes) }),
+            Kind::Conflict(ConflictKind::StagedErased { position, released_bytes }) =>
+                Some(StagingRelease { position, cap: None, released_bytes }),
+            Kind::Conflict(ConflictKind::StagedRestored { position, cap, released_bytes }) =>
+                Some(StagingRelease { position, cap: Some(cap), released_bytes: Some(released_bytes) }),
+            _ => None,
+        },
         publication_moved_cause: match kind {
             Kind::Conflict(ConflictKind::PublicationMoved { cause }) => Some(match cause {
                 PublicationMoveCause::Manifest => WirePublicationMoveCause::Manifest,
@@ -350,6 +367,25 @@ pub fn encode_anomaly(native: &Anomaly) -> Error {
             _ => None,
         },
     }
+}
+
+fn decode_staging_release(wire: &Error) -> Kind {
+    let Some(&StagingRelease { position, cap, released_bytes }) = wire.staging_release.as_ref() else {
+        return Kind::Fault(FaultKind::Internal);
+    };
+    if position == 0 || released_bytes == Some(0) {
+        return Kind::Fault(FaultKind::Internal);
+    }
+    let kind = match (ErrorKind::try_from(wire.kind), cap, released_bytes) {
+        (Ok(ErrorKind::ConflictPublicationAbandoned), None, Some(released_bytes)) =>
+            ConflictKind::PublicationAbandoned { position, released_bytes },
+        (Ok(ErrorKind::ConflictStagedErased), None, released_bytes) =>
+            ConflictKind::StagedErased { position, released_bytes },
+        (Ok(ErrorKind::ConflictStagedRestored), Some(cap), Some(released_bytes)) if cap < position =>
+            ConflictKind::StagedRestored { position, cap, released_bytes },
+        _ => return Kind::Fault(FaultKind::Internal),
+    };
+    Kind::Conflict(kind)
 }
 
 /// Canonical single decoder from `rtdb.error.v1.Error` to Foundation `Anomaly`.
@@ -511,6 +547,12 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
             Some(WirePublicationMoveCause::Lease) => Kind::Conflict(ConflictKind::PublicationMoved { cause: PublicationMoveCause::Lease }),
             Some(WirePublicationMoveCause::Unspecified) | None => Kind::Fault(FaultKind::Internal),
         },
+        ErrorKind::ConflictPublicationAbandoned | ErrorKind::ConflictStagedErased | ErrorKind::ConflictStagedRestored =>
+            decode_staging_release(wire),
+        ErrorKind::ConflictRetryUnverifiable => match wire.receipt_position {
+            Some(position) if position > 0 => Kind::Conflict(ConflictKind::RetryUnverifiable { position }),
+            _ => Kind::Fault(FaultKind::Internal),
+        },
         ErrorKind::BusyStagingExhausted => Kind::Busy(BusyKind::StagingExhausted),
         ErrorKind::BusyErasureBehind => Kind::Busy(BusyKind::ErasureBehind),
         ErrorKind::BusyEraseStagingHeld => Kind::Busy(BusyKind::EraseStagingHeld),
@@ -610,6 +652,32 @@ pub fn encode_code(code: Code, message: impl Into<String>) -> Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retained_release_unverifiable_round_trips_its_position() {
+        let kind = Kind::Conflict(ConflictKind::RetryUnverifiable { position: 11 });
+        let error = Anomaly::from_code(kind.code(), "The recorded body cannot be compared");
+        let wire = encode_anomaly(&error);
+        let decoded = decode_anomaly(&wire);
+        assert_eq!(decoded.kind, kind);
+        assert_eq!(decoded.effect(), NativeEffect::MayHaveApplied);
+    }
+
+    #[test]
+    fn staging_release_round_trips_position_cap_and_bytes() {
+        for kind in [
+            ConflictKind::PublicationAbandoned { position: 11, released_bytes: 300 },
+            ConflictKind::StagedErased { position: 12, released_bytes: Some(200) },
+            ConflictKind::StagedErased { position: 13, released_bytes: None },
+            ConflictKind::StagedRestored { position: 14, cap: 11, released_bytes: 100 },
+        ] {
+            let error = Anomaly::from_code(Kind::Conflict(kind).code(), "Staging settled");
+            let wire = encode_anomaly(&error);
+            assert_eq!(decode_anomaly(&wire).kind, error.kind);
+            let malformed = Error { staging_release: None, ..wire };
+            assert_eq!(decode_anomaly(&malformed).kind, Kind::Fault(FaultKind::Internal));
+        }
+    }
 
     #[test]
     fn publication_movement_round_trips_one_code_and_each_cause() {

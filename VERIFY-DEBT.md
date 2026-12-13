@@ -6812,3 +6812,13 @@ Rust regressions and the new static mutation control are written and remain unru
 - Updated and unrun: `cargo test --locked -p rtdb-fold-persisted --lib hosted_basis_uses_marker_commit_and_independent_retention_coordinates` and `cargo test --locked -p rtdb-fold-persisted --lib snapshot_reopen_preserves_the_time_intervals_of_evicted_restores`.
 - Rebound and unrun: `cargo test --locked -p rtdb-fold-persisted --lib a_time_selector_includes_the_last_tied_version_on_an_offset_stream` and `cargo test --locked -p rtdb-host --test session_batches a_version_is_placed_at_the_batch_that_wrote_it_not_at_a_later_record_sharing_its_time`.
 - Written and unrun: `(cd verification/rtdb && python3 -B -m unittest shell_gate.ShellTests.test_time_holds_share_as_of_selection_and_clamp_at_the_restore_cap shell_gate.ShellTests.test_hosted_basis_authenticates_the_interval_and_applies_both_floors shell_gate.ShellTests.test_system_time_does_not_fall_with_versions_and_may_tie shell_gate.ShellTests.test_shared_batch_time_ports_stay_on_the_version_line)`.
+
+### pc-d11 Wave 3 · retained release records
+
+- `cargo test --locked -p rtdb-writer restore_preserves_surviving_abandon_and_records_its_own_staging_release`
+- `cargo test --locked -p rtdb-writer protected_staging_abandons_or_erases_only_the_retired_part_keys`
+- `cargo test --locked -p rtdb-writer publication::directory`
+- `cargo test --locked -p rtdb-wire staging_release_round_trips_position_cap_and_bytes`
+- `cargo test --locked -p rtdb-wire retained_release_unverifiable_round_trips_its_position`
+- `cargo test --locked -p rtdb-fold-persisted history::staging`
+- The staged-root descriptor cut needs joint golden recapture and qualification, including the hosted restore and erase paths.

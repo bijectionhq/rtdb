@@ -2704,7 +2704,7 @@ mod waiting_tests {
         let units = part.validate_stage(head.snapshot(), other.cell).unwrap();
         let pages = writer.publication_pages().unwrap();
         let directory = crate::publication::Directory::new(&pages, &writer.options.memory);
-        let (_, edit) = directory.stage(&held, &id, other, None, part.clone(), 8192, head.meta.witnessed_lo()).await.unwrap();
+        let (_, edit) = directory.stage(&held, &id, other, None, part.clone(), 8192).await.unwrap();
         let edit = edit.unwrap();
         pages.finish().await.unwrap();
 
@@ -2713,7 +2713,7 @@ mod waiting_tests {
             DecisionVisibility::unrestricted()).await.unwrap();
         assert_eq!(original.adapter, Some(Evidence::Refused(Refusal::OutsideWindow(WindowSide::Late))));
         assert_eq!(writer.head().meta.staging_root(), &held);
-        let install = StagingRootInstall::Stage { units: &units, staging_limit: 8192, lease_until: None, lease_cutoff: None };
+        let install = StagingRootInstall::Stage { units: &units, staging_limit: 8192, manifest: [0; 32], lease_until: None, lease_cutoff: None };
         let error = writer.commit_staging_root(admission, &id, edit, install).await.unwrap_err();
         assert_eq!(error.code, rtdb_tx::errors::IDEMPOTENCY_KEY);
         let duplicate = writer.stage_publication_part(admission, &id, key, None, part, 8192).await.unwrap_err();
@@ -2844,7 +2844,7 @@ mod waiting_tests {
         let stage = StagingRootEdit::new(StagingRoot::EMPTY, next.clone());
         let units = rtdb_tx::publication::Part::new(vec![], vec![], None).unwrap()
             .validate_stage(writer.head().snapshot(), rtdb_tx::publication::PartCell::HOME).unwrap();
-        let install = |staging_limit| StagingRootInstall::Stage { units: &units, staging_limit, lease_until: None, lease_cutoff: None };
+        let install = |staging_limit| StagingRootInstall::Stage { units: &units, staging_limit, manifest: [0; 32], lease_until: None, lease_cutoff: None };
         let refused = writer.commit_staging_root(admission, &id, stage.clone(), install(2047)).await.unwrap_err();
         assert_eq!(refused.code, crate::errors::STAGING_EXHAUSTED);
         assert_eq!(writer.head().meta.staging_root(), &StagingRoot::EMPTY);
@@ -2925,12 +2925,78 @@ mod waiting_tests {
             database_id: bind.db_log.bytes(), retry_key: vec![6; 16], guards: vec![], ops: vec![erase()],
             alternative: None, within: None,
         });
-        assert!(writer.apply_transaction(&request).await.unwrap().erasure.is_some());
+        let previous = writer.state().head;
+        let receipt = writer.apply_transaction(&request).await.unwrap();
+        assert!(receipt.erasure.is_some());
+        assert_eq!(writer.state().head.0, previous.0 + 1);
         assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
+        let release = writer.abandon_publication(admission, &publication(3), erased.manifest).await.unwrap_err();
+        assert!(matches!(release.kind, Kind::Conflict(ConflictKind::StagedErased { position, released_bytes: Some(bytes) })
+            if position == receipt.basis.position() && bytes > 0));
+        let publish = writer.publish_publication(admission, &publication(3), erased.manifest, None, None, DecisionVisibility::unrestricted())
+            .await.unwrap_err();
+        assert_eq!(publish.kind, release.kind);
         assert!(matches!(store.read_object(&erased_object, rtdb_store::ObjectRead::Fresh).await, Err(Error::KeyPunctured { .. })));
         assert!(CollectionRecords::new(&store).staged_payload_page(DATABASE, None).await.unwrap().0.is_empty());
         let refusal = writer.stage_publication_part(admission, &publication(3), key, None, protected(b"unit/subject"), 4096).await.unwrap_err();
         assert_eq!(refusal.erased_unit(), Some(b"unit/subject".as_slice()));
+    }
+
+    #[tokio::test]
+    async fn restore_preserves_surviving_abandon_and_records_its_own_staging_release() {
+        use crate::test_support::{Cell, DATABASE};
+        use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
+        use rtdb_typed::submit::Submit;
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let bind = writer.writes().adapter_writer().await.unwrap();
+        let admission = PublicationAdmission { writer: bind, grant: None };
+        let id = |tag| PublicationId { database: bind.db_log, principal: [1; 32], key: vec![tag; 16] };
+        let key = PartKey { cell: PartCell::HOME, name: vec![1] };
+        let body = Part::new(Vec::new(), Vec::new(), None).unwrap();
+        let write = |tag| GuardedWrite::adapter([1; 32], Submit {
+            database_id: bind.db_log.bytes(),
+            retry_key: vec![tag; 16],
+            guards: vec![],
+            ops: vec![adapter::Mutation::SetGlobal { key: vec![1], value_digest: [tag; 32] }],
+            alternative: None,
+            within: None,
+        });
+
+        cell.at(10_000);
+        let surviving = writer.stage_publication_part(admission, &id(2), key.clone(), None, body.clone(), 4096).await.unwrap();
+        let bytes = writer.abandon_publication(admission, &id(2), surviving.manifest).await.unwrap();
+        let cap = writer.apply_transaction(&write(5)).await.unwrap();
+        cell.at(20_000);
+        let undone = writer.stage_publication_part(admission, &id(3), key.clone(), None, body.clone(), 4096).await.unwrap();
+        writer.abandon_publication(admission, &id(3), undone.manifest).await.unwrap();
+        let pending = writer.stage_publication_part(admission, &id(4), key.clone(), None, body.clone(), 4096).await.unwrap();
+        let pending_bytes = writer.head().meta.staging_root().charged_bytes();
+        writer.apply_transaction(&write(6)).await.unwrap();
+
+        cell.at(30_000);
+        writer.forks().restore_to(cap.system_time, None).await.unwrap();
+        let marker = writer.head().meta.last_restore_marker().unwrap().0;
+        assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
+        assert!(writer.head().meta.staging_root().release_ledger().is_some());
+        drop(writer);
+
+        let mut writer = cell.writer(DATABASE, 2).await;
+        let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None };
+        let at = writer.state().head;
+        assert_eq!(writer.abandon_publication(admission, &id(2), surviving.manifest).await.unwrap(), bytes);
+        let former = writer.abandon_publication(admission, &id(3), undone.manifest).await.unwrap_err();
+        assert_eq!(former.kind, Kind::Conflict(ConflictKind::PublicationMoved {
+            cause: rtdb_value::error::PublicationMoveCause::Manifest,
+        }));
+        let release = writer.abandon_publication(admission, &id(4), pending.manifest).await.unwrap_err();
+        assert_eq!(release.kind, Kind::Conflict(ConflictKind::StagedRestored {
+            position: marker, cap: cap.basis.position(), released_bytes: pending_bytes,
+        }));
+        assert_eq!(writer.state().head, at);
+        assert_eq!(writer.stage_publication_part(admission, &id(3), key, None, body, 4096).await.unwrap(), undone);
     }
 
     #[tokio::test]
@@ -3130,7 +3196,7 @@ mod waiting_tests {
         writer.require_staging_units_open(&units).await.unwrap();
         let pages = writer.publication_pages().unwrap();
         let directory = crate::publication::Directory::new(&pages, &writer.options.memory);
-        let (_, edit) = directory.stage(&StagingRoot::EMPTY, &id, part_key, None, part, 4096, None).await.unwrap();
+        let (_, edit) = directory.stage(&StagingRoot::EMPTY, &id, part_key, None, part, 4096).await.unwrap();
         pages.finish().await.unwrap();
         let erase = GuardedWrite::adapter(id.principal, Submit {
             database_id: id.database.bytes(), retry_key: vec![6; 16], guards: vec![], ops: vec![erase()],
@@ -3138,7 +3204,7 @@ mod waiting_tests {
         });
         let receipt = writer.apply_transaction(&erase).await.unwrap();
         assert!(receipt.erasure.is_some());
-        let staging = StagingRootInstall::Stage { units: &units, staging_limit: 4096, lease_until: None, lease_cutoff: None };
+        let staging = StagingRootInstall::Stage { units: &units, staging_limit: 4096, manifest: [0; 32], lease_until: None, lease_cutoff: None };
         let error = writer.commit_staging_root(admission, &id, edit.unwrap(), staging).await.unwrap_err();
         assert_eq!(error.erased_unit(), Some(subject.as_slice()));
         assert_eq!(writer.head().meta.staging_root(), &StagingRoot::EMPTY);

@@ -922,6 +922,11 @@ impl Committed {
                     }
                     // This edit is folded with the transaction's metadata.
                 }
+                <rtdb_fold_persisted::history::StagingRootEdit as rtdb_value::schema::Schema>::NAME
+                    if entry.sections.section(<rtdb_history::lineage::Restored as rtdb_value::schema::Schema>::NAME).is_some() =>
+                {
+                    // The restore arm installs this release against the pre-marker root.
+                }
                 family if rtdb_fold_persisted::history::IndexHead::is_control(family) => {
                     if !self.rooted(frame_version) {
                         self.transactions.fold_control(|meta| meta.fold_control(section, frame_version.0))?;
@@ -981,7 +986,10 @@ impl Committed {
                             scope_change,
                             previous_marker: previous_marker.map(|marker| marker.0),
                         };
+                        let predecessor = self.transactions.head().meta.staging_root();
                         let restored = self.transactions.head().restored(restore)?;
+                        let meta = restored.meta.as_ref().clone().with_restore_staging(predecessor, entry.sections.decode_section()?)?;
+                        let restored = restored.with_meta(Arc::new(meta));
                         let restored = restored.with_restored_custody_edep(frame_version, &entry.sections)?;
                         self.install_restore_census(frame_version, restored).await?;
                     }

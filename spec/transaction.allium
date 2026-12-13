@@ -580,6 +580,9 @@ entity TypedSubmit {
 -- The successful publication's staging transition is transaction metadata and folds with the receipt and selected effects.
 -- A refused publication keeps the directory and its charge.
 -- Every recorded Publish outcome closes its key and retains the original commitment to the manifest, terminal part and time window with the same visibility and custody bindings.
+-- A retained Publish outcome takes precedence over a later staging release disposition.
+-- A fresh Publish whose exact held manifest carries a unit closed at the predecessor refuses with StagedErased before opening the protected body.
+-- An applied Publish with a terminal erase settles the publish and erase releases once at the same cut.
 -- This includes effect-free success and recorded capacity, window and fence refusals.
 -- A retained row without comparable intent still occupies its key.
 -- When no authenticated original intent can be opened, a retained retry without comparable intent returns RetryUnverifiable.

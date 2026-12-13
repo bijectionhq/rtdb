@@ -627,7 +627,7 @@ impl WriterCore {
             {
                 fence.publish_hold(self.store.as_ref(), |phase| *phase == FencePhase::Captured, receipt.basis.position()).await?;
             }
-            self.discard_stages_closed_at(receipt.basis.position()).await?;
+            self.retire_staged_payload_keys().await?;
             self.erasure().write_owed_ledger_entry(receipt.basis.position()).await?;
             // A cut older than the erase hides its rows only through the ledger, so its reads take the entry before
             // the erase is acknowledged.

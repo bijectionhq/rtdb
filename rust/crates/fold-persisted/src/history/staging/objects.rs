@@ -113,7 +113,7 @@ impl StagingRoot {
                 }
             }
         }
-        for root in self.abandoned().into_iter().chain(self.unit_custody()) {
+        for root in self.release_ledger().into_iter().chain(self.unit_custody()) {
             if !visit_tree_pages(pages, root, &mut visit).await? { return Ok(false); }
         }
         Ok(true)

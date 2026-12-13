@@ -451,10 +451,13 @@ impl Writes<'_> {
     pub(in crate::pipeline) async fn commit_one_reserving(
         &mut self,
         writer_epoch: AppendAuthority,
-        write: Append,
+        mut write: Append,
         reserve: u64,
     ) -> Result<(Timestamp, Vec<Receipt>)> {
         Box::pin(async move {
+        if let Err(error) = self.database.settle_erased_staging(writer_epoch, &mut write).await {
+            return Err(self.begin_write_recovery(AttemptError::BeforeAppend(error)));
+        }
         self.database.write_view().require_append_admitted(&write.entry)?;
         let mut authority = self.database.write_view().append_authority(writer_epoch.epoch)?;
         let Appended { upper, accepted, frame_digests, .. } = match authority.append(vec![write], reserve).await {

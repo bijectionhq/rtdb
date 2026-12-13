@@ -217,6 +217,10 @@ A successor writer and reclaim passes retry remaining custody.
 An ordered local unit erase or inherited family resolution removes affected parts and settles their keys before the ledger mark advances.
 On the single-log writer, `WriterCore::publish_publication` judges that assembled write at its ordered predecessor.
 An applied publication records its staging release in the same transaction as its receipt and row effects, including when its branch leaves the rows unchanged.
+Abandon, erase and restore record their dispositions and exact stock releases with the root edit.
+Restore clears pending parts and preserves the release ledger.
+A retained release answers from its original cut if that cut survives restore.
+The common receipt window applies, and expired evidence remains as a tombstone.
 The writer consults the durable receipt before opening a directory for Publish and refuses further staging under a completed key while that receipt is retained.
 Abandon records the exact manifest and released bytes in a receipt tree under the same ordered staging root edit.
 A retained receipt lets Abandon answer after a writer change without opening the released bodies or changing the visible cut.

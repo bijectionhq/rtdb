@@ -137,7 +137,7 @@ struct OpenStaging {
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct StagingRoot {
     open: Option<OpenStaging>,
-    abandoned: Option<RootRef>,
+    release_ledger: Option<RootRef>,
 }
 
 impl StagingRoot {
@@ -149,22 +149,22 @@ impl StagingRoot {
         }
     }
 
-    pub const EMPTY: Self = Self { open: None, abandoned: None };
+    pub const EMPTY: Self = Self { open: None, release_ledger: None };
 
     pub fn new(
-        directory: Option<RootRef>, charged_bytes: u64, abandoned: Option<RootRef>, unit_custody: Option<RootRef>,
+        directory: Option<RootRef>, charged_bytes: u64, release_ledger: Option<RootRef>, unit_custody: Option<RootRef>,
     ) -> Result<Self> {
         let open = match (directory, NonZeroU64::new(charged_bytes)) {
             (None, None) if unit_custody.is_none() => None,
             (Some(directory), Some(charged_bytes)) => Some(OpenStaging { directory, charged_bytes, unit_custody }),
             _ => return Err(invalid()),
         };
-        Ok(Self { open, abandoned })
+        Ok(Self { open, release_ledger })
     }
 
     pub fn directory(&self) -> Option<&RootRef> { self.open.as_ref().map(|open| &open.directory) }
 
-    pub fn abandoned(&self) -> Option<&RootRef> { self.abandoned.as_ref() }
+    pub fn release_ledger(&self) -> Option<&RootRef> { self.release_ledger.as_ref() }
 
     pub fn unit_custody(&self) -> Option<&RootRef> { self.open.as_ref().and_then(|open| open.unit_custody.as_ref()) }
 
@@ -172,7 +172,11 @@ impl StagingRoot {
         self.open.as_ref().map_or(0, |open| open.charged_bytes.get())
     }
 
-    pub fn with_abandoned(self, abandoned: Option<RootRef>) -> Self { Self { abandoned, ..self } }
+    pub fn with_releases(self, release_ledger: Option<RootRef>) -> Self { Self { release_ledger, ..self } }
+
+    pub(crate) fn without_pending(&self) -> Self {
+        Self { open: None, release_ledger: self.release_ledger.clone() }
+    }
 
     fn wire(&self) -> Result<proto::StagingRoot> {
         let encode = |root: &RootRef| {
@@ -182,7 +186,7 @@ impl StagingRoot {
         Ok(proto::StagingRoot {
             directory: self.directory().map(encode).transpose()?,
             charged_bytes: Some(self.charged_bytes()),
-            abandoned: self.abandoned().map(encode).transpose()?,
+            release_ledger: self.release_ledger().map(encode).transpose()?,
             unit_custody: self.unit_custody().map(encode).transpose()?,
         })
     }
@@ -191,7 +195,7 @@ impl StagingRoot {
         Self::new(
             wire.directory.as_deref().map(RootRef::decode).transpose()?,
             wire.charged_bytes.ok_or_else(invalid)?,
-            wire.abandoned.as_deref().map(RootRef::decode).transpose()?,
+            wire.release_ledger.as_deref().map(RootRef::decode).transpose()?,
             wire.unit_custody.as_deref().map(RootRef::decode).transpose()?,
         )
     }
@@ -199,27 +203,55 @@ impl StagingRoot {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct StagingAbandonReceipt {
-    pub manifest: Digest,
-    pub released_bytes: NonZeroU64,
-    pub expires_at: Timestamp,
+pub enum StagingDisposition {
+    Abandoned,
+    Erased,
+    Restored { cap: u64 },
 }
 
-impl StagingAbandonReceipt {
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct StagingRelease {
+    pub manifest: Digest,
+    pub released_bytes: NonZeroU64,
+    pub position: u64,
+    pub decided_at: Timestamp,
+    pub disposition: StagingDisposition,
+}
+
+impl StagingRelease {
     pub fn encode(self) -> Vec<u8> {
-        proto::StagingAbandonReceipt {
+        use proto::staging_release::Disposition;
+        let (disposition, restore_cap) = match self.disposition {
+            StagingDisposition::Abandoned => (Disposition::Abandoned, None),
+            StagingDisposition::Erased => (Disposition::Erased, None),
+            StagingDisposition::Restored { cap } => (Disposition::Restored, Some(cap)),
+        };
+        proto::StagingRelease {
             manifest: Some(self.manifest.to_vec()),
             released_bytes: Some(self.released_bytes.get()),
-            expires_at_micros: Some(self.expires_at.0),
+            position: Some(self.position),
+            decided_at_micros: Some(self.decided_at.0),
+            disposition: disposition.into(),
+            restore_cap,
         }.encode_to_vec()
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
-        let receipt = proto::StagingAbandonReceipt::decode(bytes).map_err(|_| invalid())?;
+        use proto::staging_release::Disposition;
+        let receipt = proto::StagingRelease::decode(bytes).map_err(|_| invalid())?;
+        let position = receipt.position.filter(|at| *at > 0).ok_or_else(invalid)?;
+        let disposition = match (Disposition::try_from(receipt.disposition), receipt.restore_cap) {
+            (Ok(Disposition::Abandoned), None) => StagingDisposition::Abandoned,
+            (Ok(Disposition::Erased), None) => StagingDisposition::Erased,
+            (Ok(Disposition::Restored), Some(cap)) if cap < position => StagingDisposition::Restored { cap },
+            _ => return Err(invalid()),
+        };
         let receipt = Self {
             manifest: receipt.manifest.and_then(|digest| digest.try_into().ok()).ok_or_else(invalid)?,
             released_bytes: receipt.released_bytes.and_then(NonZeroU64::new).ok_or_else(invalid)?,
-            expires_at: Timestamp(receipt.expires_at_micros.ok_or_else(invalid)?),
+            position,
+            decided_at: Timestamp(receipt.decided_at_micros.ok_or_else(invalid)?),
+            disposition,
         };
         if receipt.encode() != bytes { return Err(invalid()); }
         Ok(receipt)
@@ -337,10 +369,10 @@ mod tests {
             digest: PageDigest([4; 32]), length: 4096, height: 0, summary: vec![],
         };
         let staged = StagingRoot::new(Some(directory.clone()), 2048, None, Some(directory.clone()))?;
-        let abandoned = StagingRoot::new(None, 0, Some(directory), None)?;
-        let edit = StagingRootEdit::new(staged.clone(), abandoned.clone());
+        let release_ledger = StagingRoot::new(None, 0, Some(directory), None)?;
+        let edit = StagingRootEdit::new(staged.clone(), release_ledger.clone());
         let staged_bytes = staged.encode()?;
-        let abandoned_bytes = abandoned.encode()?;
+        let release_ledger_bytes = release_ledger.encode()?;
         let edit_bytes = edit.encode()?;
         for id in [
             SchemaId([
@@ -352,7 +384,7 @@ mod tests {
                 0x42, 0x1b, 0x25, 0x2f, 0x78, 0x0d, 0x9a, 0xf8, 0xbd, 0x69, 0x36, 0x96, 0x0c, 0x98, 0x44, 0xb9,
             ]),
         ] {
-            for bytes in [&staged_bytes, &abandoned_bytes] {
+            for bytes in [&staged_bytes, &release_ledger_bytes] {
                 let snapshot = Framed::from_parts(StagingRoot::NAME.into(), id, bytes.to_vec());
                 assert_eq!(snapshot.decode::<StagingRoot>().unwrap_err().code, rtdb_value::errors::BEHIND_SCHEMA);
             }

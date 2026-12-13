@@ -18,7 +18,7 @@
         "rust/crates/writer/src/pipeline/writer/publication.rs"
       ],
       "require": {
-        "Stage rechecks receipt closure after upload before comparing the install root": "(?s)async fn commit_staging_root\\((?:(?!fn publish_order_failure).)*?StagingRootInstall::Stage \\{ units, staging_limit, \\.\\. \\} => \\{\\s*self\\.require_staging_units_open\\(units\\)\\.await\\?;\\s*self\\.require_open_publication\\(id\\)\\.await\\?;.*?let current = self\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.staging_root\\(\\);",
+        "Stage rechecks receipt closure after upload before comparing the install root": "(?s)async fn commit_staging_root\\((?:(?!fn publish_order_failure).)*?StagingRootInstall::Stage \\{ units, staging_limit, manifest, \\.\\. \\} => \\{\\s*self\\.require_staging_units_open\\(units\\)\\.await\\?;\\s*self\\.require_open_publication\\(id\\)\\.await\\?;.*?let current = self\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.staging_root\\(\\);",
         "same-body Stage rechecks receipt closure against the held root before acknowledging": "(?s)None => StagingRootEdit::new\\(predecessor\\.clone\\(\\), predecessor\\),\\s*\\};\\s*let install = StagingRootInstall::Stage .*?self\\.commit_staging_root\\(admission, id, edit, install\\)\\.await\\?;"
       }
     },
@@ -27,7 +27,7 @@
         "rust/crates/writer/src/publication/directory.rs"
       ],
       "require": {
-        "stage and publish address the exact publication and keyed cell part": "(?s)fn entry_range\\(id: &PublicationId\\).*?let key = publication::receipt_key\\(&id\\.principal, &id\\.key\\);.*?fn entry_key\\(id: &PublicationId, address: &PartKey\\).*?let mut key = entry_range\\(id\\)\\.start;\\s*key\\.extend_from_slice\\(&address\\.cell\\.encode\\(\\)\\);\\s*key\\.extend_from_slice\\(&address\\.name\\);",
+        "stage and publish address the exact publication and keyed cell part": "(?s)fn entry_range\\(id: &PublicationId\\).*?keyed_range\\(&publication::receipt_key\\(&id\\.principal, &id\\.key\\)\\).*?fn entry_key\\(id: &PublicationId, address: &PartKey\\).*?let mut key = entry_range\\(id\\)\\.start;\\s*key\\.extend_from_slice\\(&address\\.cell\\.encode\\(\\)\\);\\s*key\\.extend_from_slice\\(&address\\.name\\);",
         "the staged byte charge replaces the replaced part's charge": "(?s)let old_charge = match previous \\{.*?Some\\(part\\) => part_charge\\(&address, part\\.body_bytes, part\\.units\\.len\\(\\), part\\.extension_bytes\\(\\)\\).*?let remaining = root\\.charged_bytes\\(\\)\\.checked_sub\\(old_charge\\).*?let next_charge = part_charge\\(&address, body_bytes, units\\.len\\(\\), extensions\\)\\s*\\.and_then\\(\\|bytes\\| remaining\\.checked_add\\(bytes\\)\\)",
         "publish binds the exact manifest before assembling the joint decision": "(?s)pub async fn prepare_publish\\((?:(?!async fn require_manifest).)*?let entries = self\\.require_manifest\\(root, id, expected\\)\\.await\\?;.*?for part in entries\\.values\\(\\) \\{\\s*parts\\.push\\(self\\.read_body\\(part\\)\\.await\\?\\);\\s*\\}.*?publication::join\\(id\\.database, id\\.key\\.clone\\(\\), within, parts\\.iter\\(\\)\\.chain\\(tail\\)\\)",
         "open publications share the staging stock": "if next_charge\\.saturating_sub\\(root\\.charged_bytes\\(\\)\\) > limit\\.saturating_sub\\(root\\.charged_bytes\\(\\)\\) \\{\\s*return Err\\(exhausted\\(\\)\\);",
@@ -106,12 +106,12 @@
       ],
       "require": {
         "a staging directory install compares the predecessor and spends only the balance increase": "(?s)if current != &edit\\.predecessor \\{.*?if edit\\.next\\.charged_bytes\\(\\).saturating_sub\\(charged\\) > staging_limit\\.saturating_sub\\(charged\\) \\{.*?self\\.writes\\(\\).append_sections\\(epoch, rtdb_history::Entry::single\\(&edit\\)\\?\\).await",
-        "Publish classifies the key on its refreshed serving database before checking fresh order": "(?s)async fn publish_publication_ordered\\(.*?self\\.refresh_publication\\(admission, id\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;.*?let key = receipt_key\\(&id\\.principal, &id\\.key\\);.*?state\\.retry_publication\\(reads, &key, intent\\).*?return Ok\\(receipt\\);\\s*\\}\\s*let order = self\\.require_publication_order\\(admission\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s*if require_turn_support \\{\\s*self\\.require_dedicated_turn\\(\\)\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s*\\}\\s*self\\.require_keyed_turn\\(&turn\\)\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;",
+        "Publish classifies the key on its refreshed serving database before checking fresh order": "(?s)async fn publish_publication_ordered\\(.*?self\\.refresh_publication\\(admission, id\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;.*?let key = receipt_key\\(&id\\.principal, &id\\.key\\);.*?state\\.retry_publication\\(reads, &key, intent\\).*?return Ok\\(receipt\\);\\s*\\}\\s*self\\.require_admitted\\(RequestKind::Write\\).*?self\\.require_unreleased_publication\\(id, manifest\\).*?let order = self\\.require_publication_order\\(admission\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s*if require_turn_support \\{\\s*self\\.require_dedicated_turn\\(\\)\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s*\\}\\s*self\\.require_keyed_turn\\(&turn\\)\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;",
         "queued publication checks both the bound epoch and grant expiry": "let epoch = admission\\.writer\\.epoch;\\s*match admission\\.grant \\{\\s*Some\\(rtdb_typed::submit::SubmitGrant \\{ expiry, erases \\}\\) => \\{\\s*self\\.require_scope_admitting\\(epoch, None, RequestKind::Write\\)\\.await\\?;\\s*self\\.require_grant_unexpired\\(expiry\\)\\?;\\s*Ok\\(TransactionOrder::Granted \\{ epoch, expiry, erases \\}\\)\\s*\\}\\s*None => \\{\\s*self\\.write_view\\(\\)\\.require_adapter_epoch\\(admission\\.writer\\.epoch\\)\\?;",
         "the staging keyring publishes before ordering the root edit": "(?s)let edit = match edit \\{\\s*Some\\(edit\\) => \\{\\s*pages\\.finish\\(\\)\\.await\\?;\\s*edit\\s*\\}.*?self\\.commit_staging_root\\(admission, id, edit, install\\)\\.await\\?;",
-        "Abandon publishes its keyring before ordering its release": "if let Some\\(edit\\) = edit \\{\\s*pages\\.finish\\(\\)\\.await\\?;\\s*self\\.commit_staging_root\\(admission, id, edit, StagingRootInstall::Abandon\\)\\.await\\?;",
+        "Abandon publishes its keyring before ordering its release": "(?s)directory\\.abandon\\(meta\\.staging_root\\(\\), id, manifest, position, at\\)\\.await\\?;\\s*pages\\.finish\\(\\)\\.await\\?;\\s*self\\.commit_staging_root\\(admission, id, edit\\.at_stage_decision\\(at, None\\)\\?, StagingRootInstall::Abandon\\)\\.await\\?;",
         "staging root installation rechecks publication admission before append": "(?s)async fn commit_staging_root\\(.*?\\) -> Result<\\(\\)> \\{\\s*let order = self\\.begin_publication\\(admission, id\\)\\.await\\?;[^{}]*match install \\{.*?\\};\\s*let epoch = self\\.authority\\(\\)\\?;",
-        "a protected Stage checks closures before allocation and again at installation": "(?s)let staged_units = part\\.validate_stage\\(snapshot, key\\.cell\\).*?\\?;\\s*self\\.require_staging_units_open\\(&staged_units\\)\\.await\\?;\\s*let unchanged_prefix = if part\\.guards\\(\\)\\.any\\(.*?async fn require_staging_units_open\\(.*?\\{\\s*if units\\.is_empty\\(\\) \\{ return Ok\\(\\(\\)\\); \\}\\s*self\\.erasure_work\\(\\)\\.refresh_ledgers_now\\(\\)\\.await\\?;\\s*let reads = self\\.durable_transactions\\(\\)\\.staging_unit_reads\\(units\\);\\s*self\\.write_view\\(\\)\\.durable_lookup\\(reads, \\|state, reads\\| state\\.require_staging_units_open\\(reads, units\\)\\)\\.await\\?;.*?StagingRootInstall::Stage \\{ units, staging_limit, \\.\\. \\} => \\{\\s*self\\.require_staging_units_open\\(units\\)\\.await\\?;"
+        "a protected Stage checks closures before allocation and again at installation": "(?s)let staged_units = part\\.validate_stage\\(snapshot, key\\.cell\\).*?\\?;\\s*self\\.require_staging_units_open\\(&staged_units\\)\\.await\\?;\\s*let unchanged_prefix = if part\\.guards\\(\\)\\.any\\(.*?async fn require_staging_units_open\\(.*?\\{\\s*if units\\.is_empty\\(\\) \\{ return Ok\\(\\(\\)\\); \\}\\s*self\\.erasure_work\\(\\)\\.refresh_ledgers_now\\(\\)\\.await\\?;\\s*let reads = self\\.durable_transactions\\(\\)\\.staging_unit_reads\\(units\\);\\s*self\\.write_view\\(\\)\\.durable_lookup\\(reads, \\|state, reads\\| state\\.require_staging_units_open\\(reads, units\\)\\)\\.await\\?;.*?StagingRootInstall::Stage \\{ units, staging_limit, manifest, \\.\\. \\} => \\{\\s*self\\.require_staging_units_open\\(units\\)\\.await\\?;"
       },
       "forbid": {
         "fresh publication admission cannot precede receipt lookup": "(?s)async fn publish_publication_ordered\\((?:(?!state\\.retry_publication).)*?self\\.(?:begin_publication|require_publication_order|require_grant_unexpired|require_scope_admitting|require_dedicated_turn|require_keyed_turn|require_current_turn)\\("
@@ -138,7 +138,7 @@
         "rust/crates/fold-persisted/src/history/staging/objects.rs"
       ],
       "require": {
-        "staging reachability includes the unit custody tree": "for root in self\\.abandoned\\(\\)\\.into_iter\\(\\)\\.chain\\(self\\.unit_custody\\(\\)\\) \\{\\s*if !visit_tree_pages\\(pages, root, &mut visit\\)\\.await\\? \\{ return Ok\\(false\\); \\}\\s*\\}[\\s\\S]*?async fn visit_tree_pages<F>\\([\\s\\S]*?let mut walk = ReachablePages::new\\(root\\);\\s*while let Some\\(\\(page, _\\)\\) = walk\\.next\\(pages\\)\\.await\\? \\{\\s*if !visit\\(ObjectKey::new\\(page\\.object_key\\(\\)\\)\\?\\)\\.await\\? \\{ return Ok\\(false\\); \\}",
+        "staging reachability includes the unit custody tree": "for root in self\\.release_ledger\\(\\)\\.into_iter\\(\\)\\.chain\\(self\\.unit_custody\\(\\)\\) \\{\\s*if !visit_tree_pages\\(pages, root, &mut visit\\)\\.await\\? \\{ return Ok\\(false\\); \\}\\s*\\}[\\s\\S]*?async fn visit_tree_pages<F>\\([\\s\\S]*?let mut walk = ReachablePages::new\\(root\\);\\s*while let Some\\(\\(page, _\\)\\) = walk\\.next\\(pages\\)\\.await\\? \\{\\s*if !visit\\(ObjectKey::new\\(page\\.object_key\\(\\)\\)\\?\\)\\.await\\? \\{ return Ok\\(false\\); \\}",
         "staging reachability follows the authenticated directory's part references": "(?s)let mut walk = ReachablePages::new\\(directory\\);.*?let part = StagingPartRef::decode\\(&row\\.value\\)\\?;\\s*match part\\.body \\{\\s*PartBody::Tree\\(root\\) => \\{\\s*if !visit_tree_pages\\(pages, &root, &mut visit\\)\\.await\\?",
         "protected staged page inventory needs no payload key": "PartBody::Protected\\(chunks\\) => \\{\\s*for chunk in chunks \\{\\s*if !visit\\(ObjectKey::new\\(chunk\\.object_key\\(\\)\\)\\?\\)\\.await\\?"
       }
@@ -185,20 +185,18 @@
       "require": {
         "Publish rechecks every opened part's cell range before preparing settlement": "(?s)let placements = PublicationPlacements::new\\(&submit\\);\\s*for \\(address, part\\) in entries\\.keys\\(\\)\\.zip\\(&parts\\) \\{\\s*part\\.validate_publish_cell\\(snapshot, address\\.cell, &placements\\)\\.map_err\\(\\|_\\| moved\\(PublicationMoveCause::Placement\\)\\)\\?;\\s*\\}\\s*let \\(_, settlement\\) = self\\.remove",
         "a directory only opens a publication's exact nonempty manifest": "if parts\\.is_empty\\(\\) \\|\\| manifest\\(&parts\\) != expected \\{ return Err\\(moved\\(PublicationMoveCause::Manifest\\)\\); \\}",
-        "a staging edit installs the custody tree with the directory and charge": "let directory = cow_tree::apply\\(self\\.pages, root\\.directory\\(\\), edits, &NoSummary, self\\.memory\\)\\.await\\?;\\s*let custody = cow_tree::apply\\(self\\.pages, root\\.unit_custody\\(\\), custody_edits, &NoSummary, self\\.memory\\)\\.await\\?;\\s*let next = StagingRoot::new\\(directory, charge, abandoned, custody\\)\\?;",
+        "a staging edit installs the custody tree with the directory and charge": "(?s)let custody = cow_tree::apply\\(self\\.pages, root\\.unit_custody\\(\\), custody_edits, &NoSummary, self\\.memory\\)\\.await\\?;\\s*let next = StagingRoot::new\\(directory, charge, releases, custody\\)\\?;",
         "scoped erasure confirms each reverse hit in the directory before releasing it": "(?s)for &unit in closed \\{\\s*for key in self\\.part_keys_for_unit\\(root, unit\\)\\.await\\? \\{\\s*matches\\.entry\\(key\\)\\.or_default\\(\\)\\.insert\\(unit\\);.*?for \\(key, indexed\\) in matches \\{\\s*let address = parse_entry\\(&key\\)\\?;\\s*let part = self\\.leaf\\(root, &key\\)\\.await\\?\\.ok_or_else\\(.*?\\)\\?;\\s*if !indexed\\.is_subset\\(&part\\.units\\) \\{\\s*return Err\\(invalid\\(.*?\\)\\);",
-        "scoped erasure gives the order point both the removal and retired payload inventory": "(?s)let \\(_, edit\\) = self\\.remove_leaves\\(root, retired\\.iter\\(\\)\\.map\\(\\|\\(key, address, part\\)\\| \\(key\\.clone\\(\\), address, part\\)\\)\\)\\.await\\?;\\s*Ok\\(Some\\(StagedUnitRemoval \\{ edit, retired_parts: retired\\.into_iter\\(\\)\\.map\\(\\|\\(_, _, part\\)\\| part\\)\\.collect\\(\\) \\}\\)\\)",
-        "retiring a staging leaf releases its stock and all its reverse entries together": "(?s)for \\(key, address, part\\) in parts \\{\\s*let charge = part_charge\\(address, part\\.body_bytes, part\\.units\\.len\\(\\), part\\.extension_bytes\\(\\)\\).*?remaining = remaining\\.checked_sub\\(charge\\).*?custody\\.extend\\(part\\.units\\.iter\\(\\)\\.map\\(\\|unit\\| custody_key\\(\\*unit, &key\\)\\)\\);\\s*if !keys\\.insert\\(key\\) \\{ return Err\\(invalid\\(.*?\\)\\); \\}\\s*\\}.*?self\\.edit\\(\\s*root, keys\\.into_iter\\(\\)\\.map\\(Edit::Delete\\)\\.collect\\(\\), custody\\.into_iter\\(\\)\\.map\\(Edit::Delete\\)\\.collect\\(\\),\\s*remaining, root\\.abandoned\\(\\)\\.cloned\\(\\),\\s*\\)",
+        "retiring a staging leaf releases its stock and all its reverse entries together": "(?s)for \\(key, address, part\\) in parts \\{\\s*let charge = part_charge\\(address, part\\.body_bytes, part\\.units\\.len\\(\\), part\\.extension_bytes\\(\\)\\).*?remaining = remaining\\.checked_sub\\(charge\\).*?custody\\.extend\\(part\\.units\\.iter\\(\\)\\.map\\(\\|unit\\| custody_key\\(\\*unit, &key\\)\\)\\);\\s*if !keys\\.insert\\(key\\) \\{ return Err\\(invalid\\(.*?\\)\\); \\}\\s*\\}.*?self\\.edit\\(\\s*root, keys\\.into_iter\\(\\)\\.map\\(Edit::Delete\\)\\.collect\\(\\), custody\\.into_iter\\(\\)\\.map\\(Edit::Delete\\)\\.collect\\(\\),\\s*remaining, root\\.release_ledger\\(\\)\\.cloned\\(\\),\\s*\\)",
         "the part's authenticated bytes must match its unit descriptor": "if decoded\\.units\\(\\) != part\\.units \\{\\s*return Err\\(invalid\\(\\\"The staged part body differs from its unit custody\\\"\\)\\);\\s*\\}",
         "the staging stock admits growth before writing a part's body": "(?s)if next_charge\\.saturating_sub\\(root\\.charged_bytes\\(\\)\\) > limit\\.saturating_sub\\(root\\.charged_bytes\\(\\)\\) \\{\\s*return Err\\(exhausted\\(\\)\\);\\s*\\}\\s*let mut part = StagingPartRef::store_body\\(self\\.pages, self\\.memory, &encoded, digest, units\\)\\.await\\?",
         "Stage charges and persists the checked guard prefix on its part leaf": "(?s)let extensions = references \\+ unchanged_prefix\\.as_ref\\(\\)\\.map_or\\(0, StagedUnchangedPrefix::charged_bytes\\)\\s*\\+ decision_fold_set\\.as_ref\\(\\)\\.map_or\\(0, StagedFoldSet::charged_bytes\\)\\s*\\+ lease\\.map_or\\(0, \\|_\\| StagingPartRef::LEASE_BYTES\\);\\s*let next_charge = part_charge\\(&address, body_bytes, units\\.len\\(\\), extensions\\).*?part\\.unchanged_prefix = unchanged_prefix;.*?value: part\\.encode\\(\\)",
         "Publish passes the verified parts' own guard prefixes to the joint judge": "(?s)let prefixes = parts\\.iter\\(\\)\\.zip\\(entries\\.values\\(\\)\\)\\.filter_map\\(\\|\\(part, entry\\)\\| \\{\\s*entry\\.unchanged_prefix\\.as_ref\\(\\)\\.map\\(\\|prefix\\| \\(part, prefix\\)\\)\\s*\\}\\);.*?\\.reuse_staged_guards\\(prefixes\\)\\?",
-        "an Abandon retry compares the retained manifest and returns the original release": "if let Some\\(prior\\) = prior\\.filter\\(\\|receipt\\| retained\\(\\*receipt, Some\\(witnessed_lo\\)\\)\\) \\{\\s*if prior\\.manifest != expected \\{ return Err\\(moved\\(PublicationMoveCause::Manifest\\)\\); \\}\\s*return Ok\\(\\(prior\\.released_bytes\\.get\\(\\), None\\)\\);",
-        "Abandon records its retry evidence in the same root edit that releases the parts": "(?s)let \\(released, mut edit\\) = self\\.remove\\(root, id, &parts\\)\\.await\\?;.*?let abandoned = self\\.edit_abandons\\(root, edits\\.into_values\\(\\)\\.collect\\(\\)\\)\\.await\\?;\\s*edit\\.next = edit\\.next\\.with_abandoned\\(abandoned\\);\\s*Ok\\(\\(released, Some\\(edit\\)\\)\\)",
-        "abandonment expiry uses a bounded page below keeper time": "(?s)let end = lo\\.0\\.checked_add\\(1\\).*?cow_tree::visit\\(self\\.pages, root, vec!\\[1\\]\\.\\.end, .*?Ok\\(edits\\.len\\(\\) < 2 \\* ABANDON_PRUNE_PAGE\\)"
+        "Abandon records its retry evidence in the same root edit that releases the parts": "(?s)let \\(released, mut edit\\) = self\\.remove\\(root, id, &parts\\)\\.await\\?;\\s*let release = release_fact\\(expected, released, position, decided_at, StagingDisposition::Abandoned\\)\\?;.*?let ledger = self\\.record_releases\\(root, \\[\\(key, release\\)\\]\\)\\.await\\?;\\s*edit\\.next = edit\\.next\\.with_releases\\(ledger\\);\\s*Ok\\(\\(released, edit\\)\\)",
+        "scoped erasure binds each affected manifest and stock delta to the edit": "(?s)let release = release_fact\\(manifest\\(&before\\), released, position, decided_at, StagingDisposition::Erased\\)\\?;\\s*records\\.push\\(\\(key, release\\)\\);.*?self\\.remove_leaves\\(root, retired\\.iter\\(\\).*?let ledger = self\\.record_releases\\(root, records\\)\\.await\\?;\\s*Ok\\(Some\\(StagingRootEdit::new\\(predecessor\\.clone\\(\\), edit\\.next\\.with_releases\\(ledger\\)\\)\\)\\)"
       },
       "forbid": {
-        "scoped erasure opens no staged body while preparing removal": "(?s)pub async fn discard_closed_units\\((?:(?!\\n    \\}).)*?(?:open_body|read_body|reachable_pages)\\("
+        "scoped erasure opens no staged body while preparing removal": "(?s)pub\\(crate\\) async fn settle_erased_units\\((?:(?!\\n    \\}).)*?(?:open_body|read_body)\\("
       }
     },
     {
@@ -292,7 +290,7 @@
       "require": {
         "protected payload keys are registered before uploading sealed pages": "(?s)if let Some\\(units\\) = protected \\{\\s*let seal = self\\.output\\.keys\\.assign\\(&key\\)\\.await\\?\\.seal;\\s*records\\.claim_staged_payload\\(\\s*self\\.database, StagedPayloadKey \\{ address, epoch: self\\.epoch, seal, units: units\\.clone\\(\\) \\},\\s*\\)\\.await\\?;\\s*\\}\\s*self\\.output\\.store\\.put_unit",
         "only a settled root can release an unheld staged payload at or below the writer epoch": "(?s)held = Some\\(root\\.protected_payloads\\(&reader\\)\\.await\\?\\);.*?if payload\\.epoch > epoch \\|\\| held\\.as_ref\\(\\)\\.is_some_and\\(\\|held\\| held\\.contains\\(&payload\\.address\\)\\) \\{\\s*continue;\\s*\\}.*?if payload\\.seal\\.lineage != lineage \\{\\s*return Err\\(.*?records\\.retire_staged_payload.*?if !self\\.flush_read\\(\\)\\.settled_for_flush\\(authority\\)\\? \\{ return Err\\(rtdb_log::no_writer\\(\\)\\); \\}\\s*let root = self\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.staging_root\\(\\)\\.clone\\(\\);\\s*retire_unheld_payloads\\(&self\\.store, self\\.options\\.database, authority\\.epoch\\.0, self\\.options\\.units\\.lineage\\(\\), &root\\)",
-        "an erased staged part is removed from the ordered root before puncture": "(?s)if let Some\\(removal\\) = directory\\.discard_closed_units\\(root, &closed\\)\\.await\\? \\{\\s*pages\\.finish\\(\\)\\.await\\?;\\s*let epoch = self\\.authority\\(\\)\\?;\\s*self\\.writes\\(\\)\\.append_sections\\(epoch, rtdb_history::Entry::single\\(&removal\\.edit\\)\\?\\)\\.await\\?;\\s*\\}\\s*self\\.retire_staged_payload_keys\\(\\)\\.await"
+        "an erased staged part is removed from the ordered root before puncture": "(?s)let root = tx\\.staging_settlement\\(\\)\\.map_or\\(predecessor, \\|edit\\| &edit\\.next\\);.*?directory\\.settle_erased_units\\(predecessor, root, &units, write\\.version\\.0, tx\\.commit_ts\\(\\)\\)\\.await\\?.*?pages\\.finish\\(\\)\\.await\\?;.*?write\\.entry\\.sections = writer\\.pipeline\\.settle_erased_staging\\(write\\.version\\.0, &write\\.entry\\.sections, edit\\)\\?;"
       }
     },
     {
@@ -310,8 +308,8 @@
         "rust/crates/writer/src/pipeline/writer/publication.rs"
       ],
       "require": {
-        "an acknowledged abandonment retires keys from the installed root even on retry": "(?s)commit_staging_root\\(admission, id, edit, StagingRootInstall::Abandon\\)\\.await\\?;\\s*\\}\\s*self\\.retire_staged_payload_keys\\(\\)\\.await\\?;\\s*Ok\\(released\\)",
-        "a unit erase retires closed staging before it publishes its ledger entry": "(?s)self\\.discard_stages_closed_at\\(receipt\\.basis\\.position\\(\\)\\)\\.await\\?;\\s*self\\.erasure\\(\\)\\.write_owed_ledger_entry"
+        "an acknowledged abandonment retires keys from the installed root even on retry": "(?s)if let Some\\(prior\\) = directory\\.release_for\\(meta, id, ReleaseSlot::Abandon, retention\\)\\.await\\? \\{.*?self\\.retire_staged_payload_keys\\(\\)\\.await\\?;\\s*return Ok\\(prior\\.released_bytes\\.get\\(\\)\\);.*?self\\.commit_staging_root\\(admission, id, edit\\.at_stage_decision\\(at, None\\)\\?, StagingRootInstall::Abandon\\)\\.await\\?;\\s*self\\.retire_staged_payload_keys\\(\\)\\.await\\?;\\s*Ok\\(released\\)",
+        "a unit erase retires closed staging before it publishes its ledger entry": "(?s)self\\.retire_staged_payload_keys\\(\\)\\.await\\?;\\s*self\\.erasure\\(\\)\\.write_owed_ledger_entry"
       }
     },
     {
@@ -423,6 +421,54 @@
       ],
       "require": {
         "an exact Publish retry answers before opening released staging pages": "state\\.retry_publication\\(reads, &key, intent\\)[\\s\\S]*?if let Some\\(receipt\\) = retry \\{(?:(?!let pages)[\\s\\S])*?return Ok\\(receipt\\);\\s*\\}[\\s\\S]*?let pages = self\\.publication_pages\\(\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer/publication.rs"
+      ],
+      "require": {
+        "an Abandon retry compares the retained manifest and returns the original release": "(?s)if let Some\\(prior\\) = directory\\.release_for\\(meta, id, ReleaseSlot::Abandon, retention\\)\\.await\\? \\{\\s*if prior\\.manifest != manifest \\{\\s*let kind = Kind::Conflict\\(ConflictKind::KeyConflict\\);.*?return Ok\\(prior\\.released_bytes\\.get\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/publication/directory.rs"
+      ],
+      "require": {
+        "release replay skips positions undone by restore and applies the shared receipt expiry": "(?s)let position = !u64::from_be_bytes\\(suffix\\);\\s*if head\\.undone_restore\\(position\\)\\.is_some\\(\\) \\{\\s*continue;\\s*\\}.*?require_retained_staging_release\\(release, retention, head\\.witnessed_lo\\(\\)\\)\\?;\\s*return Ok\\(Some\\(release\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/receipts.rs"
+      ],
+      "require": {
+        "a staging release uses the same expiry comparison as a Publish receipt": "(?s)pub fn require_retained_staging_release\\(.*?require_retained_publication_time\\(release\\.decided_at, retention, witnessed\\).*?if super::adapter_resolve::receipt_expired\\(time, retention, witnessed\\) \\{\\s*let kind = rtdb_value::error::Kind::NotFound\\(rtdb_value::error::NotFoundKind::KeyExpired\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer/append.rs"
+      ],
+      "require": {
+        "the closing record installs K6 before submission to the log": "(?s)async fn commit_one_reserving\\(.*?self\\.database\\.settle_erased_staging\\(writer_epoch, &mut write\\)\\.await.*?authority\\.append\\(vec!\\[write\\], reserve\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/restore.rs"
+      ],
+      "require": {
+        "both restore paths carry the release in the marker record": "(?s)prepare_restore_staging_release\\(writer_epoch, at_lsn, at_version\\.0, position, time\\)\\.await\\? \\{\\s*sections\\.push\\(rtdb_value::schema::Framed::encode\\(&edit\\)\\?\\.into_untyped\\(\\)\\);.*?append_restore\\(writer_epoch, sections\\).*?prepare_restore_staging_release\\(epoch, at, version\\.0, to\\.position, time\\)\\.await\\? \\{\\s*sections\\.push\\(rtdb_value::schema::Framed::encode\\(&edit\\)\\?\\.into_untyped\\(\\)\\);.*?seal_restore_entry\\(&frame_log, at, &mut entry\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/staging.rs"
+      ],
+      "require": {
+        "restoring clears pending stock and retains the release ledger": "pub\\(crate\\) fn without_pending\\(&self\\) -> Self \\{\\s*Self \\{ open: None, release_ledger: self\\.release_ledger\\.clone\\(\\) \\}"
       }
     }
   ]

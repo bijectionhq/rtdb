@@ -795,3 +795,8 @@ rule ClosedUnitsAreRemovedFromDataAndDerivedFilesByTheirLegalDeadline {
 -- A family resolution carries the cover of the mask it resolved.
 -- A read's current family mask keeps its cover when earlier owner history is selected.
 -- A hosted follower refuses a retired placed held-answer manifest before opening its body.
+
+-- A local unit closure and its staged-carrier stock release are one ordered record.
+-- The staged directory accounts for each removed part once even when several unit custody entries name it.
+-- StagedErased retains the pre-discard manifest, the closing position and the exact removed stock.
+-- Detached payload key custody settles from the accepted staging root under the existing erasure ledger rules.
