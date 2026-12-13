@@ -15,7 +15,7 @@
 //! committed. A quarantined or ended database has no writer, and a suspended one holds only a transient
 //! erase-only seat (Amendment 8).
 
-use rtdb_shard::HeadPlacement as _;
+use rtdb_shard::CapturedPlacement as _;
 use std::collections::BTreeSet;
 use std::future::Future;
 use std::sync::Arc;

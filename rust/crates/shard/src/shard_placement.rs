@@ -3398,9 +3398,20 @@ mod tests {
     }
 }
 
-/// The shard runtime's interpretation of a captured head.
-pub trait HeadPlacement: Sized {
+/// Placement queries for a captured database head.
+pub trait CapturedPlacement {
     fn placement_view(&self) -> &PlacementView;
+}
+
+impl CapturedPlacement for DbHead {
+    fn placement_view(&self) -> &PlacementView {
+        static ALIGNED: std::sync::LazyLock<PlacementView> = std::sync::LazyLock::new(PlacementView::default);
+        self.placed_arm().downcast_ref().unwrap_or(&ALIGNED)
+    }
+}
+
+/// The shard runtime's fold of a captured head.
+pub(crate) trait HeadPlacement: Sized {
     fn shard_placement(&self) -> &ShardPlacement;
     fn with_shard_placement(&self, placement: ShardPlacement) -> Self;
     fn with_placement_transfer(&self, places: &[PlaceRange], shard: ShardId, epoch: u64, seat: Option<&str>, at: u64) -> Result<Self>;
@@ -3408,11 +3419,6 @@ pub trait HeadPlacement: Sized {
 }
 
 impl HeadPlacement for DbHead {
-    fn placement_view(&self) -> &PlacementView {
-        static ALIGNED: std::sync::LazyLock<PlacementView> = std::sync::LazyLock::new(PlacementView::default);
-        self.placed_arm().downcast_ref().unwrap_or(&ALIGNED)
-    }
-
     fn shard_placement(&self) -> &ShardPlacement { &self.placement_view().0 }
 
     fn with_shard_placement(&self, placement: ShardPlacement) -> Self {

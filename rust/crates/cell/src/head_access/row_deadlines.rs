@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use rtdb_fold_persisted::history::RestoreCoverage;
-use rtdb_shard::{HeadPlacement as _, PlacementView};
+use rtdb_shard::{CapturedPlacement as _, PlacementView};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex};
 use rtdb_history::row_deadline::{FiredKey, FiredRow, RowAddress, RowRange};

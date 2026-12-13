@@ -2,7 +2,7 @@
 //! [`PoolLog`], [`Registers`], and node-level
 //! pool maintenance work (Pass C §1.5, §3.3, T11, T11a, T34, T39a, X7-r', X12, Amendment 7).
 
-use rtdb_shard::HeadPlacement as _;
+use rtdb_shard::CapturedPlacement as _;
 use std::sync::Arc;
 
 use async_trait::async_trait;

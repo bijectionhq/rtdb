@@ -1,7 +1,7 @@
 //! Reads of a database written across shards (SHARD-v1 §4): the shards a read touches answer at one version `v_r`,
 //! each part at its own last batch at or below it, and the read unions their rows. At one shard none of this runs.
 
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::{error::{Anomaly, Kind, RouteRefusal, Result}, id::TableRef, coord::Cut as Basis};

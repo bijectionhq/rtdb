@@ -320,7 +320,7 @@ impl Cell {
             Arc::clone(&storage.settings().memory),
             storage.settings().erase_ledger_bytes,
             Arc::clone(&storage.settings().monotonic), Arc::clone(&storage.settings().wall),
-        ));
+        ).with_head_codec(storage.head_codec()));
         let logs = CellLogs::new(storage.clone(), Arc::clone(&jobs), store.clone()).with_limits(LIMITS);
         // The keepers witness the cell's time, so timed and funded writes are decided where the test puts the clock.
         logs.set_time(time.load(Ordering::SeqCst));
@@ -457,7 +457,7 @@ fn erasure_storage(opener: &DatabaseOpener, registers: rtdb_log::terminal_regist
         Arc::clone(opener.incidents()),
         Arc::new(WriterParkedFloor(opener.clone())),
         objects,
-    ).with_frame_facts(opener.frame_facts())
+    ).with_frame_facts(opener.frame_facts()).with_head_codec(opener.head_codec())
 }
 
 /// The passes over whichever opener asks, as the cell's collection runs them.

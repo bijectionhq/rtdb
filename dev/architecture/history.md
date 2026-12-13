@@ -23,7 +23,11 @@ Every transaction entry frames its batch under that descriptor after its metadat
 `rtdb-fold-core` computes pure fold, temporal visibility, and erase-mask decisions; `rtdb-fold-persisted` applies them to `IndexHead` and `DbHead`.
 `IndexHead` holds registers only.
 The installed `HeadState` holds the rows it reads (`IndexRows`: the live index over the resident files of the folded catalog, and that catalog) beside the head at the same cut; a holder whose metadata runs ahead of the installed rows (speculation, a candidate, a staged or pending cut, a flush command, a shard's home, an image reader) holds a rowless head at its own cut.
-`DbHead = Head<HostRegisters>` composes the index head with the host registers: the census register (declaration history, a filtered fork's birth census and persisted census pages, deriving its tallies from the live rows `IndexHead` owns, which the fold driver recounts and installs through `DbHead::with_live`) and the SHARD-v1 placement map, which folds the frame's `Record::Shard` through `DbHead::fold_frame`.
+`DbHead = Head<HostRegisters>` adds the host census, the base dedicated-turn journal and an optional opaque head arm to the index head.
+The fold driver recounts census rows and installs them through `DbHead::with_live`.
+The installed shard runtime owns the placement and Mark folds and interprets their checkpoint descriptors and anchor page.
+Base code obtains ownership and scope decisions through head ports and validates carried row addresses with the arm's epoch token.
+An aligned checkpoint carries no head arm, and the dedicated-turn journal retains its own section and byte budget.
 
 At a fork, `rtdb-fold-persisted` records the inherited catalog boundary in `catalog::publish::ForkEdge`, carrying the predecessor's space, version and evidence digest.
 `rtdb-unit-store` records the pending or opened fork's collection pins in `crypt::lineage::ForkEdge`, keyed by child name in the parent's lineage manifest.

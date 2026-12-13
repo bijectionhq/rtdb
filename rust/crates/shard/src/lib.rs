@@ -63,6 +63,8 @@ mod write {
     pub(crate) mod records;
 }
 #[cfg(test)]
+mod placed_head_tests;
+#[cfg(test)]
 mod test_support;
 #[cfg(any(test, feature = "test-support"))]
 #[doc(hidden)]
@@ -155,7 +157,8 @@ pub use multi::home::READ_LEASE_MAX;
 pub use owner::monitor::retention::READ_LEASE_TTL;
 pub use owner::reads::index_read::{IndexSections, SectionSource};
 pub use owner::passive::key_frontier::{MergedKeys, OwnerKeys, merge_key_frontiers};
-pub use shard_placement::{HeadPlacement, PlacementChange, PlacementView};
+pub(crate) use shard_placement::HeadPlacement;
+pub use shard_placement::{CapturedPlacement, PlacementChange, PlacementView};
 pub use multi::plane::{OwnerLossBatch, OwnerLossOutcome, ShardPlane, WriterShards, seated_factory, shard_databases};
 pub use owner::actor::runtime::{RuntimeCore, ShardRuntime};
 pub use multi::actor::lane::REROUTES;

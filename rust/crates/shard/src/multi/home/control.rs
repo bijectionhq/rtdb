@@ -178,7 +178,7 @@ impl HomeState {
                 if entry.base_lsn == 0 || !placement.accepts_segment(shard, entry.epoch, seat.as_deref()) {
                     return Err(super::segments::refused(*entry, seat.as_deref()));
                 }
-                if placement.newest_segment(entry.shard, entry.epoch) == Some(&entry) {
+                if placement.newest_segment(entry.shard, entry.epoch) == Some(entry) {
                     return Ok(None);
                 }
                 ShardRecord::OwnerSegment {

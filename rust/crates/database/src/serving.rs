@@ -10,7 +10,7 @@ pub use family_member::{
 };
 pub use work_gate::WriterWorkGate;
 
-use rtdb_shard::HeadPlacement as _;
+use rtdb_shard::CapturedPlacement as _;
 use rtdb_typed::{filter::WitnessSelection, summary_witness::SummaryWitness};
 use std::future::Future;
 use std::{collections::BTreeSet, sync::Arc, time::Duration};

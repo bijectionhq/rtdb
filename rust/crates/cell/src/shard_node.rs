@@ -9,7 +9,7 @@
 //! Writer exit and nudges also wake reconciliation. Only failed observations or obligations retry on a deadline.
 //! Claimed after-erase dues reach the specific seated writer through the peer front.
 
-use rtdb_shard::HeadPlacement as _;
+use rtdb_shard::CapturedPlacement as _;
 use rtdb_shard::PlacementView;
 use std::{collections::BTreeSet, sync::{Arc, Mutex}, time::Duration};
 

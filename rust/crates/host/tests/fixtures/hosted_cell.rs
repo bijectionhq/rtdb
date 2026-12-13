@@ -138,7 +138,7 @@ impl HostedCell {
             domain, units, Arc::clone(opener.page_cache()), Arc::clone(&settings.lineage_secrets), collection.clone(),
             rtdb_host::node_assembly::default_derived_kinds(), Arc::clone(&memory), settings.erase_ledger_bytes,
             Arc::clone(&settings.monotonic), Arc::clone(&settings.wall),
-        ));
+        ).with_head_codec(opener.head_codec()));
         let store = Arc::clone(opener.store());
         let logs = CellLogs::new(opener, jobs, store).with_limits(LIMITS);
         logs.set_keeper_interval(0, 1);

@@ -1,7 +1,7 @@
 use rtdb_typed::summary_witness::SummaryWitness;
 use rtdb_typed::filter::WitnessSelection;
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_shard::{HeadPlacement as _, PlacementView};
+use rtdb_shard::{CapturedPlacement as _, PlacementView};
 use rtdb_format::log_record::shard::ShardId;
 use std::{collections::BTreeSet, sync::Arc};
 

@@ -1,6 +1,6 @@
 //! Request-aware ingress after the pool node has terminated TLS and authorized the client.
 
-use rtdb_shard::HeadPlacement as _;
+use rtdb_shard::CapturedPlacement as _;
 use std::sync::Arc;
 
 use rtdb_budget::memory::MemoryBudget;

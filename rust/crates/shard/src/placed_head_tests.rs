@@ -1,4 +1,4 @@
-use rtdb_shard::{HeadFold, HeadPlacement as _, PlacedHead};
+use crate::{HeadFold, HeadPlacement as _, PlacedHead};
 use rtdb_fold_persisted::{history::{DbHead, HostRegisters}, sections::HistoryFloorRaised};
 use rtdb_shard_proof::record::PlacedRecord as Record;
 use rtdb_history::Entry;
@@ -24,7 +24,7 @@ fn a_db_head_restores_the_installed_placement_and_refuses_it_in_the_base_fold() 
     use rtdb_fold_persisted::{BaseHead, HeadExtension};
     use rtdb_value::{error::{Kind, UnsupportedKind}, schema::Schema};
 
-    let placed_codec: &dyn HeadExtension = &rtdb_shard::PlacedHead;
+    let placed_codec: &dyn HeadExtension = &PlacedHead;
     let base_codec: &dyn HeadExtension = &BaseHead;
     let snapshots = placed_codec.checkpoint(&beacon, &inventory).unwrap();
     assert!(snapshots.section("rtdb.fold.PlacedHeadSnapshot").is_some());
@@ -36,6 +36,25 @@ fn a_db_head_restores_the_installed_placement_and_refuses_it_in_the_base_fold() 
     assert_eq!(beacon.fold_shard_record(&stale, 3).unwrap_err().code,
         rtdb_fold_persisted::errors::PLACEMENT_INVALID);
     assert_eq!(beacon.index().cut().basis, Cut::new([1; 16], 2), "a refused frame leaves the head standing");
+}
+
+#[test]
+fn the_placed_codec_refuses_the_retired_mixed_checkpoint_layout() {
+    use rtdb_fold_persisted::{BaseHead, HeadExtension};
+    use rtdb_history::Section;
+    use rtdb_value::schema::SchemaId;
+
+    let codec: &dyn HeadExtension = &PlacedHead;
+    let inventory = codec.inventory().unwrap();
+    let mut sections = codec.checkpoint(&DbHead::genesis([1; 16]), &inventory).unwrap().sections().to_vec();
+    sections.push(Section::from_parts(
+        "rtdb.fold.ShardPlacementSnapshot".into(), SchemaId([2; 32]), vec![0x08, 0x01],
+    ));
+    let snapshots = Entry::new(sections).unwrap();
+    for codec in [codec, &BaseHead] {
+        assert_eq!(codec.open(&snapshots, &codec.inventory().unwrap(), Version(0)).unwrap_err().code,
+            rtdb_value::errors::BEHIND_SCHEMA);
+    }
 }
 
 /// R79 §3.1, CR6: a raised history floor prunes the Mark fold's trail leaves below the leaf in force at the floor, keeping
@@ -57,7 +76,7 @@ fn a_raised_floor_prunes_the_mark_fold_trail_and_keeps_its_root() {
         .fold_shard_record(&place(6, 2), 30).unwrap();
     let before = placed.shard_placement();
     assert_eq!(before.mark_fold_state().trail().len(), 3);
-    let pruned = placed.fold_control_with(&raise(25, 50), 31, &rtdb_shard::PlacedHead).unwrap();
+    let pruned = placed.fold_control_with(&raise(25, 50), 31, &PlacedHead).unwrap();
     let after = pruned.shard_placement();
     assert_eq!(after.mark_fold_state().trail().keys().copied().collect::<Vec<_>>(), [1, 2], "the leaf in force at the floor stays");
     assert_eq!(after.trail_root(), before.trail_root(), "pruning drops leaves, never hashes");
@@ -79,7 +98,7 @@ fn a_checked_placement_retires_cuts_before_the_marker_during_floor_publication()
     assert!(checked.check_retained_version(Version(3)).is_ok());
 
     let raise = Framed::encode(&HistoryFloorRaised { position: Version(4), time: 30 }).unwrap().into_untyped();
-    let checked = checked.fold_control_with(&raise, 5, &rtdb_shard::PlacedHead).unwrap();
+    let checked = checked.fold_control_with(&raise, 5, &PlacedHead).unwrap();
     assert_eq!(checked.check_retained_version(Version(3)).unwrap_err().code, rtdb_fold_persisted::errors::CUT_RETIRED);
     assert!(checked.check_retained_version(Version(4)).is_ok());
 }
