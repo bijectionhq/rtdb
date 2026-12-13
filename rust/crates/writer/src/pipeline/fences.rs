@@ -122,7 +122,7 @@ impl super::WriterCore {
         let seat = self.db_log.seat().ok_or_else(super::no_writer)?;
         let mut recovered: BTreeMap<_, _> = meta.historical_founder_revision().map(|floor| (founder, floor)).into_iter().collect();
         if self.options.founder_authority.is_some() {
-            let predecessors: BTreeSet<_> = meta.birth_edge().map(|edge| edge.predecessor.0).into_iter()
+            let predecessors: BTreeSet<_> = meta.ancestors().first().map(|parent| parent.database_id).into_iter()
                 .chain(meta.succeeds_loss()).collect();
             for predecessor in predecessors {
                 if let Ok(parent) = seat.log.sibling(Uuid::from_bytes(predecessor)).observe_head().await {
