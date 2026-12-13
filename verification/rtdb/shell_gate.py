@@ -10920,12 +10920,6 @@ class ShellTests(unittest.TestCase):
             ("a cleared group has positive presence and full token support (R64)",
              "self.presence > 0 && self.support == self.presence",
              ("self.support == self.presence", "self.support > 0", "self.presence > 0")),
-            ("only complete committed live group rows may clear the admitted token (R64)",
-             "scope: key.scope.clone(), token: token.0, at",
-             ("scope: Vec::new(), token: token.0, at", "scope: key.scope.clone(), token: [0; 32], at")),
-            ("only complete committed live group rows may clear the admitted token (R64)",
-             "if !coverage.map_err(unavailable)?.complete() { return Err(Refusal::EvidenceUnavailable); }",
-             ("let _ = coverage;",)),
             (commits, "| Judged::Owed { bound: lent, block, others: folded } => {", (" => {",)),
             (no_bit, "disclosure: cleared.then_some(CapacityDisclosure { table, index, scope, full, contributors, first_crossing, exact_bound }),", ("disclosure: Some(CapacityDisclosure { table, index, scope, full, contributors, first_crossing, exact_bound }),", "disclosure: (!cleared).then_some(CapacityDisclosure { table, index, scope, full, contributors, first_crossing, exact_bound }),")),
             (debt, "if parent.overdraw(owner, &mut block, add).is_none() {",
@@ -18383,11 +18377,9 @@ class ShellTests(unittest.TestCase):
     def test_embedded_reservations_defer_in_one_direction_and_expire_without_publication(self):
         shell = "embedded-reservation"
         for law, original, replacement in (
-            ("only a strictly earlier intersecting turn with a covered requirement blocks a reserved attempt",
-             "sequence < own", "sequence != own"),
-            ("only a strictly earlier intersecting turn with a covered requirement blocks a reserved attempt",
-             "other.requirement.covered_by(standing)", "true"),
-            ("only a strictly earlier intersecting turn with a covered requirement blocks a reserved attempt",
+            ("only a strictly earlier intersecting turn blocks a reserved attempt",
+             "own_turn.is_none_or(|own| sequence < own)", "own_turn.is_none_or(|own| sequence != own)"),
+            ("only a strictly earlier intersecting turn blocks a reserved attempt",
              "rival.footprint.iter().any(|footprint| footprint.changed(changes, delta, occupied))", "true"),
             ("the reservation takes the earlier attempt's evidence and matches its signed dependency",
              "let footprint = conflict.footprint?;", "let footprint = Vec::new();"),
@@ -18414,11 +18406,11 @@ class ShellTests(unittest.TestCase):
             ("a deferred attempt publishes neither a receipt nor the candidate state",
              "return Ok(OrderedDecision::Deferred { until });", ""),
             ("a deferred attempt publishes neither a receipt nor the candidate state",
-             "let check = self.reservations.check(turn, standing);", "let check = reservation::Check::default();"),
+             "let check = self.reservations.check(turn);", "let check = reservation::Check::default();"),
             ("a recorded retry precedes reservation admission",
              "if self.receipts.contains_key(&(principal, request.retry_key.clone())) {", "if false {"),
             ("a recorded retry precedes reservation admission",
-             "return match self.submit_stamped(request, principal, visibility, time, stamp)",
+             "return match self.submit_stamped(request, principal, visibility, time, cover)",
              "return match self.submit(request, principal, visibility, time)"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))

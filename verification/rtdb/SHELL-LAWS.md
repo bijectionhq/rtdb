@@ -5386,3 +5386,11 @@ No shared descriptor source changed in S3E.
 | `hold-private-rewind` · a fenced-empty recovery is gated again | MOVED CONTROL | The control selects the original `hold_gate` rewind branch in `writer/src/pipeline/restore.rs` and replaces the explicit unsent cancellation. Another recovered branch now uses the same ticket expression. |
 | `expiry-folded-total` · logged folded counts match the submit and family resolution applies the carry at the assigned cut | MOVED CONTROL | Replay compares the folded lists directly and Home executes the exact resolution operations through its simplified port. Mutants drop the list comparison or execute no carry. |
 | `captured-erasure` · a decoded redaction preserves its original event without the payload | MOVED CONTROL | `fold-persisted/src/snapshot/event_masks.rs` now has two redaction branches. The binding requires both and the mutant targets the ordinary decoded-event branch. |
+
+## Gate debt · embedded admission and bound accounting
+
+| Shell and law | Classification | Live binding or retirement reason |
+| --- | --- | --- |
+| `embedded-reservation` · only a strictly earlier intersecting turn with a covered requirement blocks a reserved attempt | MOVED / GONE BY DESIGN | The fence-owned escrow and dedicated-turn cutover `dd0b638c55` removed per-turn standing as a rival filter. Strict earlier sequence and footprint intersection stay bound in `typed/src/reservation.rs` with separate mutants. |
+| `embedded-reservation` · deferred attempts publish nothing and recorded retries precede fresh admission | MOVED CONTROL | `embedded/src/memory/submissions.rs` checks the single reservation book and passes the admitted cover when replaying. Mutants bypass deferral or swap the replay entry point. |
+| `bound-judge` · only complete committed live group rows may clear the admitted token (R64) | GONE BY DESIGN | The escrow cutover `dd0b638c55` removed token clearance from the deciding transaction. The old controls mutated a deleted scope-to-clearance decision. The independent index laws for full support and masked committed evidence remain. |
