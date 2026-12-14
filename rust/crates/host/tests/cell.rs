@@ -2713,7 +2713,8 @@ async fn two_erase_only_submits_back_to_back_on_a_parked_suspended_database_both
     let writer = seat.handle();
     let writer_epoch = writer.adapter_writer().await.unwrap().epoch;
     let table = TableName::new("app", "rows").unwrap();
-    let unit = |id| vec![b'u', id];
+    let home = rtdb_value::unit_digest::HOME_UNIT_PREFIX.to_be_bytes();
+    let unit = |id| [home.as_slice(), &[id]].concat();
     let define = Mutation::Define(TableDef {
         table: table.clone(),
         columns: vec![ColumnDef { name: "value".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],

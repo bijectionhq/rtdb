@@ -2462,7 +2462,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
 
     /// Each count owns the connection fenced by its answer window. The
     /// publication channel remains available across the writes and retries.
-    async fn publication_count(server: &ServerHandle, at: Option<u64>) -> u64 {
+    async fn publication_count(server: &rtdb_flight_sql::ServerHandle, at: Option<u64>) -> u64 {
         let mut reader = Data::connect(server, Some("rtdb:secret")).await;
         count(&mut reader, at).await
     }
