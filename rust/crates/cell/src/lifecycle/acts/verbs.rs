@@ -23,7 +23,7 @@ use super::{
     BirthPlan, Born, DropEvidence, LifecycleActs, LossOrder, NameWrite, PostSealRecord, PreparedFork, SealOp, SealOutcome, SealPlan,
     VerifiedDiscardBirth,
 };
-use crate::decide::LossEvidence;
+use crate::decide::{LossEvidence, Outcome};
 use crate::due::{Disposition, DueSet, EndDisposition};
 use rtdb_history::fork_filter::admit_fork_filter;
 use crate::lifecycle::desk::{DropScope, GenesisDatabase, IdClaim, LifecycleAct};
@@ -320,9 +320,8 @@ impl LifecycleActs {
     }
 
     /// Two-phase fork preparation (`PrepareFork` / `PrepareFilteredFork`): verifies parent cut evidence and
-    /// cut time, arms fork expiry, stages and adopts `child`'s `Cold{ForkRoot}` under `child`'s turn, records
-    /// its create-only birth binding without binding a pool name yet (`Attach` binds it), and reports the
-    /// parked exact set before returning.
+    /// cut time, stages and adopts the child's root under its turn, then seats its writer to commit the
+    /// signed birth proof. Attach publishes the route and any pool name.
     pub async fn prepare_fork(&self, child: Db, fork: PreparedFork) -> Result<LifecycleOutcome> {
         if fork.parent == child {
             return Err(Anomaly::from_code(crate::errors::FORK, "A fork requires a distinct child database"));
@@ -337,13 +336,13 @@ impl LifecycleActs {
         let prepared = {
             let tenancy = self.residency.tenancy(child);
             let _turn = tenancy.lock_turn().await;
-            self.prepare_fork_under_turn(child, fork).await
+            self.prepare_fork_under_turn(child, &tenancy, fork).await
         };
         self.residency.prune_if_released(child);
         prepared
     }
 
-    async fn prepare_fork_under_turn(&self, child: Db, fork: PreparedFork) -> Result<LifecycleOutcome> {
+    async fn prepare_fork_under_turn(&self, child: Db, tenancy: &Tenancy, fork: PreparedFork) -> Result<LifecycleOutcome> {
         if self.records.fork_disposition(&self.pool, child).await?.is_some_and(|state| {
             matches!(state.value, ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. })
         }) {
@@ -371,15 +370,30 @@ impl LifecycleActs {
                 }
             }
         }
-        let exact = self.heads.derive(child, Disposition::Parked).await?;
-        self.due_reporter.report(child.0, crate::due::ReportPosition::sealed(born.version, Lsn(born.lsn)), &exact).await?;
-        self.heads.run_hygiene(child).await?;
+        let (writer_epoch, birth_bytes) = if born.birth_bytes.is_empty() {
+            let _permit = self.residency.admit_wake(child)?;
+            if !matches!(self.wake_locked(child, tenancy, true, SeatKind::Serving, None).await?, Outcome::Writing { .. }) {
+                return Err(Anomaly::from_code(crate::errors::ACT_OUTCOME, "The prepared fork is waiting for its birth writer"));
+            }
+            let birth_bytes = self.heads.fork_birth(child).await?.ok_or_else(|| {
+                Anomaly::from_code(crate::errors::ACT_OUTCOME, "The prepared fork has no signed birth record")
+            })?;
+            let head = self.heads.head_view(child).await?.ok_or_else(|| {
+                Anomaly::from_code(crate::errors::ACT_OUTCOME, "The prepared fork has no committed head")
+            })?;
+            (head.writer_epoch, birth_bytes)
+        } else {
+            let exact = self.heads.derive(child, self.standing_disposition(child)).await?;
+            self.due_reporter.report(child.0, crate::due::ReportPosition::sealed(born.version, Lsn(born.lsn)), &exact).await?;
+            self.heads.run_hygiene(child).await?;
+            (born.writer_epoch, born.birth_bytes)
+        };
         Ok(LifecycleOutcome::Forked {
             child,
             parent,
-            writer_epoch: born.writer_epoch,
+            writer_epoch,
             pool: self.pool.clone(),
-            birth_bytes: born.birth_bytes,
+            birth_bytes,
         })
     }
 

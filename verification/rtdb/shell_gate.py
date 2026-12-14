@@ -6737,7 +6737,7 @@ class ShellTests(unittest.TestCase):
              "birth.image.root.as_ref() == root && &birth.image.basis == basis",
              "birth.image.root.as_ref() == root"),
             ("normal and retried cell fork adoption use the registered birth image",
-             "log.adopt_fork_with_deadlines(image.root.clone(), image.basis.clone(), roots)",
+             "log.adopt_fork_with_feed_key(image.root.clone(), image.basis.clone(), roots, feed_key)",
              "log.adopt_fork_with_evidence(root.clone(), basis.clone(), roots, certificate.as_ref())"),
             ("cell lifecycle births and loss successors adopt the registered image",
              "log.adopt_fork_with_deadlines(image.root.clone(), image.basis.clone(), deadlines)",
@@ -13820,7 +13820,7 @@ class ShellTests(unittest.TestCase):
     def test_r79_lineage_carriers_bind_the_parent_and_first_placement_mark(self):
         for law, original, mutants in (
             ("a fork adopts the birth root together with its authenticated parent cut (R79 §6)",
-             "log.adopt_fork_with_deadlines(image.root.clone(), image.basis.clone(), roots).await {", ("log.adopt_fork_with_deadlines(image.root.clone(), basis, roots).await {",)),
+             "log.adopt_fork_with_feed_key(image.root.clone(), image.basis.clone(), roots, feed_key).await {", ("log.adopt_fork_with_feed_key(image.root.clone(), basis, roots, feed_key).await {",)),
             ("a Lost reply verifies its surviving predecessor prefix before accepting the certificate (R79 §6)",
              "Some(wire) => verify_wire(wire, database, cut.position, &coverage(), &ReadKind::Coverage, state).map(Some),", ("Some(_) => Ok(None),",)),
         ):

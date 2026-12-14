@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
-use logkeeper_contract::{CheckpointEvidence, Head, Lsn, Refusal, RootBasis, Versioned, WriteError};
+use logkeeper_contract::{CheckpointEvidence, FeedKey, Head, Lsn, Refusal, RootBasis, Versioned, WriteError};
 use rtdb_fold_persisted::persisted::history::ForkFrom;
 use rtdb_fold_persisted::durable_roots::{ColdImage as RootImage, ColdRoot};
 use rtdb_fold_persisted::durable_roots::retained::RegisteredForkBirth;
@@ -64,6 +64,8 @@ impl Seats {
         if parent == child {
             return Err(Anomaly::from_code(crate::errors::FORK, "A fork requires a distinct child database"));
         }
+        let feed_key = FeedKey::new(rtdb_log::feed_key::at_birth(&fork.feed_key, child.0))
+            .ok_or_else(|| Anomaly::from_code(crate::errors::FORK, "The fork feed key is invalid"))?;
         let version = Version(fork.cut.position);
         let ForkParentEvidence::LogSeal(seal) = &fork.evidence;
         let selection = fork
@@ -120,7 +122,7 @@ impl Seats {
             && let Some((filter, position, time_micros)) = &selection
             && let Some((root, basis)) = self.prepared_filtered_fork(parent, child, filter, *position, *time_micros).await?
         {
-            self.adopt_fork_head(child, root, basis).await?;
+            self.adopt_fork_head(child, root, basis, feed_key).await?;
             if let Err(error) = self.databases.collection().close_fork_edge(self.databases.opener(), &self.log(parent), child.0).await {
                 tracing::warn!(target: "rtdb_multi::cell", %child, code = %error.code.name, "A settled fork's edge stays open until its timer");
             }
@@ -158,7 +160,7 @@ impl Seats {
             })
             .await?;
 
-        self.adopt_fork_head(child, root, basis).await?;
+        self.adopt_fork_head(child, root, basis, feed_key).await?;
         if self.databases.collection().close_fork_edge(self.databases.opener(), &self.log(parent), child.0).await.is_ok() {
             let _ = self.registers.timers().clear(&edge).await;
         }
@@ -198,14 +200,14 @@ impl Seats {
     }
 
     async fn adopt_fork_head(
-        &self, child: Db, root: Bytes, basis: RootBasis,
+        &self, child: Db, root: Bytes, basis: RootBasis, feed_key: FeedKey,
     ) -> Result<()> {
         let registered = self.registered_fork_image(child, &root, &basis).await?;
         let log = self.log(child);
         let folded = self.fold_fork_birth(&registered).await?;
         let roots = self.fork_reaction_roots(&registered, &folded).await?;
         let image = registered.image();
-        match log.adopt_fork_with_deadlines(image.root.clone(), image.basis.clone(), roots).await {
+        match log.adopt_fork_with_feed_key(image.root.clone(), image.basis.clone(), roots, feed_key).await {
             Ok(_) => Ok(()),
             Err(error @ WriteError::Unknown(_)) => {
                 self.observe(child).await?.ok_or_else(|| write_error(error))?;

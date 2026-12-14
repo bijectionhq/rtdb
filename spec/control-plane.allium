@@ -1171,7 +1171,8 @@ rule AttachPublishesAReservedFork {
     -- A successful reply must prove the fork birth of that child.
     -- Attach claims the fork's original principal and retry key against discard.
     -- A named fork records the effective tenant access of its parent as its birth access.
-    -- A prepared fork holds its birth key and stays hidden until publication completes.
+    -- Preparation commits the child's signed Forked record under its reserved immutable feed key before answering.
+    -- The prepared child stays hidden until Attach publishes its route.
     -- RTDB selects an Open publication pool in the preparation pool's class and storage domain.
     -- The destination journal admits the birth before a relocation seals the prepared head.
     -- An admitted birth holds the destination against retirement and can publish even if the destination begins draining.

@@ -737,6 +737,14 @@ impl DatabaseLog {
     pub async fn adopt_fork_with_deadlines(
         &self, root: Bytes, basis: RootBasis, roots: crate::deadline::RowDeadlineRoots,
     ) -> WriteResult<Versioned<Head>> {
+        let feed_key = self.birth_feed_key().await?;
+        self.adopt_fork_with_feed_key(root, basis, roots, feed_key).await
+    }
+
+    /// Creates a reserved fork with the immutable feed key admitted by PrepareFork.
+    pub async fn adopt_fork_with_feed_key(
+        &self, root: Bytes, basis: RootBasis, roots: crate::deadline::RowDeadlineRoots, feed_key: FeedKey,
+    ) -> WriteResult<Versioned<Head>> {
         let RootBasis::Fork { parent, cap } = &basis else { return Err(Refusal::InvalidBasis.into()) };
         let _adoption = if roots == crate::deadline::RowDeadlineRoots::default() {
             None
@@ -745,7 +753,7 @@ impl DatabaseLog {
             Some(registers.scope_fork_row_deadlines(self.db.clone(), logkeeper_contract::root_digest(&root), roots))
         };
         let cut = fork_child(parent, *cap);
-        let birth = Birth { image: ColdImage { root, cut, basis }, feed_key: self.birth_feed_key().await? };
+        let birth = Birth { image: ColdImage { root, cut, basis }, feed_key };
         self.heads.birth(&self.db, birth).await
     }
 

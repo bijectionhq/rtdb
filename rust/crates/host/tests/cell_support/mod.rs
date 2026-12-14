@@ -68,15 +68,16 @@ use rtdb_cell::agent::admission::AdmissionOptions;
 use rtdb_cell::agent::{Agent, AgentOptions, AgentParts, residency::{InUse, WakeKind}};
 use rtdb_cell::{PoolLogs, lifecycle::LifecycleLogs};
 use rtdb_cell::decide::{LossEvidence, Outcome};
-use rtdb_cell::lifecycle::acts::LifecycleActs;
-use rtdb_cell::lifecycle::desk::{DropScope, LifecycleRead, LifecycleReadAnswer};
+use rtdb_cell::lifecycle::DispatchBudget;
+use rtdb_cell::lifecycle::acts::{LifecycleActs, PreparedFork};
+use rtdb_cell::lifecycle::desk::{ActDispatcher, AllowAuthorized, CallerScope, DropScope, LifecycleAct, LifecycleDesk, LifecycleRead, LifecycleReadAnswer, LifecycleRequest};
 use rtdb_cell::lifecycle::seats::Seats;
 use rtdb_cell::name::DatabaseName;
 use rtdb_cell::records::{
     ControlFamily, DropRecord, DueReportRecord, LifecycleOutcome, RestoreReceipt,
     ScopeRef, ServingScope,
 };
-use rtdb_standing::SuspensionId;
+use rtdb_standing::{ReceiptKey, SuspensionId};
 use rtdb_cell::peer::{self, Verdict, catalog_name, node::NodeHandler};
 use rtdb_value::coord::{DatabaseId, Version};
 use rtdb_cell::databases::WriterDatabases;
@@ -207,6 +208,71 @@ struct TestControl {
     process: HostHandle,
     operator: peer::Dialer,
     _standing: watch::Sender<Standing>,
+}
+
+/// A control desk wired directly to the fixture pool's node acts.
+pub struct ForkDesk {
+    desk: LifecycleDesk,
+    control: rtdb_cell::control::ControlLifecycleClient,
+    pool: Pool,
+    caller: CallerScope,
+    audience: rtdb_value::tenant::TenantSelectors,
+}
+
+struct LocalActs {
+    pool: Pool,
+    acts: Arc<LifecycleActs>,
+}
+
+#[async_trait::async_trait]
+impl ActDispatcher for LocalActs {
+    async fn dispatch(&self, pool: &Pool, act: LifecycleAct, _: DispatchBudget) -> Result<LifecycleOutcome> {
+        assert_eq!(pool, &self.pool);
+        self.acts.act(act).await
+    }
+
+    async fn read(&self, pool: &Pool, read: LifecycleRead, _: DispatchBudget) -> Result<LifecycleReadAnswer> {
+        assert_eq!(pool, &self.pool);
+        self.acts.read(read).await
+    }
+}
+
+impl ForkDesk {
+    fn order(&self) -> ReceiptKey {
+        ReceiptKey {
+            issued_at_millis: now_micros().div_euclid(1_000),
+            principal: self.caller.principal().to_owned(),
+            key: uuid::Uuid::new_v4().simple().to_string(),
+        }
+    }
+
+    pub async fn prepare(&self, parent_name: &str, child: Db, fork: PreparedFork) -> Result<(LifecycleOutcome, ReceiptKey)> {
+        let order = self.order();
+        let outcome = self.desk.admit(&self.caller, &order, order.issued_at_millis, LifecycleRequest::PrepareFork {
+            parent: Some(DatabaseName::parse(parent_name)?),
+            parent_db: fork.parent,
+            child,
+            pool: self.pool.clone(),
+            cut: fork.cut,
+            evidence: fork.evidence,
+            filter: fork.filter,
+            feed_key: fork.feed_key,
+            history_window: Some(fork.window),
+            custody_edep: fork.custody_edep,
+        }).await?;
+        Ok((outcome, order))
+    }
+
+    pub async fn attach(&self, child: Db, name: &str, reservation_receipt: ReceiptKey) -> Result<LifecycleOutcome> {
+        use rtdb_cell::control::{BirthPlacement, PlacedAttach};
+
+        self.control.attach(PlacedAttach {
+            child,
+            name: Some(DatabaseName::parse(name)?),
+            reservation: reservation_receipt,
+            audience: self.audience.clone(),
+        }).await
+    }
 }
 
 impl Drop for TestControl {
@@ -358,6 +424,30 @@ impl Cell {
                 if created == name && scope.pool == pool && scope.cell.as_str() == CELL && scope.r#ref.database_id == db => Ok(db),
             other => Err(Anomaly::from_code(CREATE, format!("Control did not create {name} in {pool}: {other:?}"))),
         }
+    }
+
+    pub async fn fork_desk(&self, node: &Node) -> Result<ForkDesk> {
+        let pool = node.pool();
+        let records = self.registers.control_records();
+        let class = rtdb_cell::pool_envelope::PoolClass::parse("standard")?;
+        records.bind_pool_class(&pool, &class).await?;
+        let domain = rtdb_store::register::Domain::new(node.storage().domain_name());
+        records.bind_pool_domain(&pool, &domain).await?;
+        let effects = rtdb_effects::system::effects();
+        let dialer = peer::Dialer::new(
+            Arc::new(rtdb_net::TcpNetwork::new(effects.monotonic().clone())),
+            node.identity().clone(), rtdb_cell::control::ACT_TIMEOUT, Arc::clone(effects.wall()),
+        )?;
+        let control = rtdb_cell::control::ControlLifecycleClient::new(records.clone(), dialer, Arc::clone(effects.wall()));
+        let acts = LocalActs { pool: pool.clone(), acts: Arc::clone(node.acts()) };
+        let principal = "rtdb".to_owned();
+        let caller = CallerScope::Pool { principal: principal.clone(), pool: pool.clone() };
+        let audience = rtdb_value::tenant::TenantSelectors::for_local(rtdb_value::names::CellName::try_from(CELL.to_owned())?, &principal, None)?;
+        let desk = LifecycleDesk::new(
+            rtdb_store::register::Cell::new(CELL), records, Default::default(),
+            60_000, Arc::new(AllowAuthorized), Arc::new(acts), Duration::from_secs(60),
+        );
+        Ok(ForkDesk { desk, control, pool, caller, audience })
     }
 
     /// Move the named database through the Control lifecycle desk and read

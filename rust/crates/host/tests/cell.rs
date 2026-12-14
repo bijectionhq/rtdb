@@ -2259,7 +2259,8 @@ async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
         rtdb_value::place::Selector::Places([b"patient".to_vec()].into()),
         Some(rtdb_history::fork_filter::ForkIdRange::new(start.to_vec(), Some(end.to_vec())).unwrap()),
     ).unwrap()]).unwrap();
-    let outcome = node.acts().prepare_fork(child, PreparedFork {
+    let desk = cell.fork_desk(&node).await.unwrap();
+    let (outcome, reservation) = desk.prepare("parent", child, PreparedFork {
         parent,
         cut: TerminalCut { position: observed.position, time_micros: observed.time_micros },
         evidence: ForkParentEvidence::LogSeal(parent_seal.bytes().unwrap()),
@@ -2274,6 +2275,7 @@ async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
     };
     assert_eq!(prepared_child, child);
     let birth = SealedBirth::decode(&birth_bytes).unwrap();
+    assert_eq!(birth.witness.genesis.feed_key.as_bytes(), b"filtered-fork");
     let header = &birth.frame.opening.header;
     let bytes = header.encode().unwrap();
     let canonical = filter.split_bytes().unwrap();
@@ -2305,7 +2307,7 @@ async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
     assert_eq!(frame, birth.frame);
     frame.verify(&witness, witness.genesis.base).unwrap();
 
-    let attached = node.acts().attach(child, Some(&DatabaseName::parse("child").unwrap())).await.unwrap();
+    let attached = desk.attach(child, "child", reservation).await.unwrap();
     assert!(matches!(attached, LifecycleOutcome::Created { database, .. } if database == child));
     node.put_fork_docs(child, &[(b"patient", b"id-start", "changed"), (b"patient", b"z", "child only")], false).await.unwrap();
     let cut = header.birth().unwrap().forked().unwrap().branch().unwrap();
@@ -2465,7 +2467,7 @@ async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires()
     assert_eq!(RestorableFloor::from_head(&sealed).unwrap(), floor);
 
     let filter = ForkFilter::family(rtdb_value::id::TableRef::new("app", "fork_docs"), &[1]).unwrap();
-    let prepare = |child, cut, evidence| node.acts().prepare_fork(child, PreparedFork {
+    let fork = |cut, evidence| PreparedFork {
         custody_edep: None,
         parent,
         cut,
@@ -2474,7 +2476,8 @@ async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires()
         feed_key: b"retained-fork".to_vec(),
         window: rtdb_history::history_pin::MAX_HISTORY_WINDOW,
         expires_at: now_micros().div_euclid(1_000) + 60_000,
-    });
+    };
+    let prepare = |child, cut, evidence| node.acts().prepare_fork(child, fork(cut, evidence));
     let cut = TerminalCut { position, time_micros: Some(time) };
     let older_cut = TerminalCut { position: older, time_micros: Some(older_time) };
     let past_end = TerminalCut { position: end + 1, ..expected };
@@ -2485,8 +2488,9 @@ async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires()
     assert_eq!(prepare(child, TerminalCut { time_micros: Some(time + 1), ..cut }, evidence.clone())
         .await.unwrap_err().code.name, "rtdb.multi/fork-evidence");
 
-    let LifecycleOutcome::Forked { child: prepared_child, birth_bytes, .. } = prepare(child, cut, evidence.clone()).await.unwrap()
-        else { panic!("expected Forked outcome") };
+    let desk = cell.fork_desk(&node).await.unwrap();
+    let (outcome, reservation) = desk.prepare("parent", child, fork(cut, evidence.clone())).await.unwrap();
+    let LifecycleOutcome::Forked { child: prepared_child, birth_bytes, .. } = outcome else { panic!("expected Forked outcome") };
     assert_eq!(prepared_child, child);
     let birth = SealedBirth::decode(&birth_bytes).unwrap();
     let header = birth.forked(&rtdb_history::frame_facts::AlignedFacts).unwrap().unwrap();
@@ -2496,7 +2500,7 @@ async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires()
     let opening = node.storage().record_keys().open_fork_filter(&node.log().database(child.0)).await.unwrap().unwrap();
     assert_eq!(opening.filter, filter);
     assert!(opening.verifies(point.filter.unwrap()).unwrap());
-    let attached = node.acts().attach(child, Some(&DatabaseName::parse("filtered").unwrap())).await.unwrap();
+    let attached = desk.attach(child, "filtered", reservation).await.unwrap();
     assert!(matches!(attached, LifecycleOutcome::Created { database, .. } if database == child));
     assert_eq!(node.session(child).await.unwrap().rows("SELECT v FROM app.fork_docs").await.unwrap(), vec![vec![Some("at cut".into())]]);
 
