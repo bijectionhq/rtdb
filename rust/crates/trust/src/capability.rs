@@ -14,7 +14,7 @@ use rtdb_crypto::{
 use rtdb_value::{
     error::{Anomaly, Result},
     key_range::{KeyRange, MAX_KEY_RANGE_BYTES},
-    labels::{LabelScope, ReaderScope},
+    labels::{BoundAuthority, DecisionVisibility, LabelScope, ReaderScope, WriteLabels},
     names::{CellName, PoolName, RootId},
     timestamp::Timestamp,
 };
@@ -73,6 +73,17 @@ impl LabelCoverage {
             Self::All => ReaderScope::Unrestricted,
             Self::Only(labels) => ReaderScope::scoped(labels.clone()),
         }
+    }
+
+    pub fn decision_visibility(&self, rights: RightSet) -> DecisionVisibility {
+        let write = rights.contains(Right::Write);
+        let writes = match (write, self) {
+            (true, Self::All) => WriteLabels::All,
+            (true, Self::Only(labels)) => WriteLabels::Only(labels.write.clone()),
+            (false, _) => WriteLabels::Only(Default::default()),
+        };
+        self.reader_scope(rights).for_decision().with_write_labels(writes)
+            .with_bound_authority(if write { BoundAuthority::Write } else { BoundAuthority::None })
     }
 
     pub fn valid(&self) -> bool {

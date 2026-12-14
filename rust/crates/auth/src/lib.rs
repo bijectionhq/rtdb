@@ -1074,16 +1074,8 @@ impl Principal {
     }
 
     pub fn decision_visibility(&self, database: &str) -> rtdb_value::labels::DecisionVisibility {
-        use rtdb_value::labels::{BoundAuthority, WriteLabels};
         let rights = self.capability().map_or_else(|| self.rights_on(database), AdmittedCapability::rights);
-        let write = rights.contains(Right::Write);
-        let writes = match (write, self.labels_on(database)) {
-            (true, LabelCoverage::All) => WriteLabels::All,
-            (true, LabelCoverage::Only(labels)) => WriteLabels::Only(labels.write.clone()),
-            (false, _) => WriteLabels::Only(Default::default()),
-        };
-        self.reader_scope(database).for_decision().with_write_labels(writes)
-            .with_bound_authority(if write { BoundAuthority::Write } else { BoundAuthority::None })
+        self.labels_on(database).decision_visibility(rights)
     }
 
     /// Admits a configured right and returns the visibility the caller must enforce.
