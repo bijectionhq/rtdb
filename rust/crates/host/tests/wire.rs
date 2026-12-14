@@ -2915,3 +2915,448 @@ async fn a_chain_whose_leaf_lives_past_five_minutes_is_refused() {
     let frames = chain_startup(0x31, ClientKey::Bound, 6 * MINUTE_MICROS).await;
     assert_eq!(frames.last().unwrap().0, b'E');
 }
+
+/// A server-side transport over an in-memory pipe that can be made to refuse writes and records the node's
+/// used memory at every flush.
+struct ProbedTransport {
+    inner: tokio::io::DuplexStream,
+    memory: Arc<MemoryBudget>,
+    refuse_writes: Arc<std::sync::atomic::AtomicBool>,
+    flushes: Arc<std::sync::Mutex<Vec<usize>>>,
+}
+
+impl tokio::io::AsyncRead for ProbedTransport {
+    fn poll_read(mut self: std::pin::Pin<&mut Self>, context: &mut std::task::Context<'_>, buffer: &mut tokio::io::ReadBuf<'_>) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.inner).poll_read(context, buffer)
+    }
+}
+
+impl tokio::io::AsyncWrite for ProbedTransport {
+    fn poll_write(mut self: std::pin::Pin<&mut Self>, context: &mut std::task::Context<'_>, bytes: &[u8]) -> std::task::Poll<std::io::Result<usize>> {
+        if self.refuse_writes.load(std::sync::atomic::Ordering::SeqCst) {
+            return std::task::Poll::Ready(Err(std::io::ErrorKind::BrokenPipe.into()));
+        }
+        std::pin::Pin::new(&mut self.inner).poll_write(context, bytes)
+    }
+    fn poll_flush(mut self: std::pin::Pin<&mut Self>, context: &mut std::task::Context<'_>) -> std::task::Poll<std::io::Result<()>> {
+        let used = self.memory.used_bytes();
+        self.flushes.lock().unwrap().push(used);
+        std::pin::Pin::new(&mut self.inner).poll_flush(context)
+    }
+    fn poll_shutdown(mut self: std::pin::Pin<&mut Self>, context: &mut std::task::Context<'_>) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.inner).poll_shutdown(context)
+    }
+}
+
+struct Probed {
+    client: Client<tokio::io::DuplexStream>,
+    refuse_writes: Arc<std::sync::atomic::AtomicBool>,
+    flushes: Arc<std::sync::Mutex<Vec<usize>>>,
+}
+
+async fn probed_client(running: &Running) -> Probed {
+    let (near, far) = tokio::io::duplex(1 << 16);
+    let refuse_writes = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let flushes = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let transport = ProbedTransport {
+        inner: far, memory: Arc::clone(running.node.memory()),
+        refuse_writes: Arc::clone(&refuse_writes), flushes: Arc::clone(&flushes),
+    };
+    let peer = rtdb_net::NetAddress::Tcp((std::net::Ipv4Addr::LOCALHOST, 5432).into());
+    running.server.serve_connection(rtdb_net::NetStream::plain(transport, peer, rtdb_effects::system::monotonic())).unwrap();
+    let client = Client::startup_on(near, "rtdb", "rtdb", None, None).await
+        .unwrap_or_else(|error| panic!("Startup failed: {}", String::from_utf8_lossy(&error)));
+    Probed { client, refuse_writes, flushes }
+}
+
+async fn connections_closed(running: &Running) {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while running.server.status().active_connections != 0 { tokio::time::sleep(Duration::from_millis(5)).await; }
+    }).await.expect("the connection closes");
+}
+
+/// Room for the error frame a refusal under memory pressure still has to write.
+const ERROR_ROOM: usize = 64 << 10;
+
+fn bind_body(portal: &str, statement: &str, formats: &[u16], arguments: &[Option<&[u8]>]) -> Vec<u8> {
+    let mut body = cstring(portal);
+    body.extend_from_slice(&cstring(statement));
+    body.extend_from_slice(&(formats.len() as u16).to_be_bytes());
+    for format in formats { body.extend_from_slice(&format.to_be_bytes()); }
+    body.extend_from_slice(&(arguments.len() as u16).to_be_bytes());
+    for argument in arguments {
+        match argument {
+            Some(bytes) => { body.extend_from_slice(&i32::try_from(bytes.len()).unwrap().to_be_bytes()); body.extend_from_slice(bytes); }
+            None => body.extend_from_slice(&(-1i32).to_be_bytes()),
+        }
+    }
+    body.extend_from_slice(&0u16.to_be_bytes());
+    body
+}
+
+#[tokio::test]
+async fn a_single_autocommit_write_reports_success_only_after_commit() {
+    let running = Running::start(ServerConfig::default(), None).await;
+    let mut client = Client::connect(&running.server, None).await;
+    let refused = client.query("INSERT INTO docs (_id, value) VALUES (NULL, 'invalid')").await;
+    assert_eq!(tags(&refused), b"EZ");
+    assert_eq!(refused[1].1, b"I");
+    let written = client.query("INSERT INTO docs (_id, value) VALUES (1, 'valid')").await;
+    assert_eq!(tags(&written), b"CZ");
+    assert_eq!(rows(&client.query("SELECT value FROM docs").await), [vec![Some(b"valid".to_vec())]]);
+    drop(client);
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn a_scalar_membership_over_null_is_described_and_returned_as_a_null_text_column() {
+    let running = Running::start(ServerConfig::default(), None).await;
+    let mut client = Client::connect(&running.server, None).await;
+    client.parse("null_in", "SELECT NULL IN (1) AS m", &[]).await;
+    let mut describe = vec![b'S'];
+    describe.extend_from_slice(&cstring("null_in"));
+    client.send(b'D', &describe).await;
+    client.bind("p", "null_in").await;
+    client.execute("p", 0).await;
+    client.send(b'S', &[]).await;
+    let frames = client.through(b'Z').await;
+    assert_eq!(tags(&frames), b"1tT2DCZ");
+    assert_eq!(frames[1].1, b"\0\0");
+    let description = &frames[2].1;
+    assert_eq!(&description[..4], b"\0\x01m\0");
+    assert_eq!(i32::from_be_bytes(description[10..14].try_into().unwrap()), 25);
+    assert_eq!(rows(&frames), [vec![None]]);
+    drop(client);
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn a_large_bind_holds_its_arguments_and_not_its_frame() {
+    let running = Running::start(ServerConfig::default(), None).await;
+    let memory = Arc::clone(running.node.memory());
+    let baseline = memory.used_bytes();
+    let mut client = Client::connect(&running.server, None).await;
+    client.parse("large", "SELECT $1 AS v", &[25]).await;
+    client.send(b'H', &[]).await;
+    assert_eq!(client.receive().await.0, b'1');
+    let statement = memory.used_bytes();
+
+    let argument = vec![b'x'; 4 << 20];
+    client.send(b'B', &bind_body("", "large", &[], &[Some(&argument)])).await;
+    client.send(b'H', &[]).await;
+    assert_eq!(client.receive().await.0, b'2');
+    let portal = memory.used_bytes() - statement;
+    assert!(portal >= argument.len() && portal < 2 * argument.len(), "the portal keeps its decoded argument, not the Bind frame: {portal}");
+    drop(client);
+    connections_closed(&running).await;
+    assert!(memory.used_bytes() - baseline < argument.len(), "closing releases the bound arguments: {}", memory.used_bytes() - baseline);
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn a_prepared_statement_charges_its_retained_text_not_a_multiple_of_it() {
+    let running = Running::start(ServerConfig::default(), None).await;
+    let memory = Arc::clone(running.node.memory());
+    let mut client = Client::connect(&running.server, None).await;
+    let baseline = memory.used_bytes();
+    let sql = format!("SELECT /*{}*/ 1 AS v", "x".repeat(1 << 20));
+    let bound = sql.len() + sql.len() / 2 + 4096;
+    client.parse("s", &sql, &[]).await;
+    client.send(b'H', &[]).await;
+    assert_eq!(client.receive().await.0, b'1');
+    let registered = memory.used_bytes() - baseline;
+    let mut close = vec![b'S'];
+    close.extend_from_slice(&cstring("s"));
+    client.send(b'C', &close).await;
+    client.send(b'S', &[]).await;
+    assert_eq!(tags(&client.through(b'Z').await), b"3Z");
+    let cached = memory.used_bytes() - baseline;
+    assert!(cached < bound, "{cached} retained for the shared plan");
+    let retained = registered - cached;
+    assert!(retained >= sql.len() && retained < bound, "{retained} for {} bytes of SQL", sql.len());
+    drop(client);
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn sync_answers_before_the_finished_transaction_releases_its_portals() {
+    let running = Running::start(ServerConfig::default(), None).await;
+    let memory = Arc::clone(running.node.memory());
+    let Probed { mut client, flushes, .. } = probed_client(&running).await;
+    client.parse("one", "SELECT 1 AS n", &[]).await;
+    for round in 0..2 {
+        client.bind("", "one").await;
+        client.execute("", 0).await;
+        client.send(b'H', &[]).await;
+        let executed = client.through(b'C').await;
+        assert_eq!(tags(&executed), if round == 0 { b"12DC".as_slice() } else { b"2DC".as_slice() });
+        let bound = memory.used_bytes();
+        client.send(b'S', &[]).await;
+        assert_eq!(client.through(b'Z').await, [(b'Z', b"I".to_vec())]);
+        let answered = *flushes.lock().unwrap().last().unwrap();
+        client.send(b'S', &[]).await;
+        assert_eq!(tags(&client.through(b'Z').await), b"Z");
+        let released = memory.used_bytes();
+        assert!(answered >= bound && released < bound, "Sync answers ({answered}) with the portal still held ({bound}), then releases it ({released})");
+    }
+    drop(client);
+    running.stop().await;
+}
+
+#[test]
+fn canonical_pgwire_arguments_fingerprint_as_their_rows() {
+    use rtdb_columnar::FundedBatch;
+    use rtdb_pg_codec::{Format, PgType};
+    use rtdb_tx::{resolution::WriteIntent, SqlArguments, TxOp};
+    use rtdb_tx::transaction_api::submission::SubmitOptions;
+
+    let memory = MemoryBudget::new(16 << 20);
+    let nan = 0x7fa0_0001u32.to_be_bytes();
+    let binary_array = [1i32, 0, 23, 1, 1, 4, -9].into_iter().flat_map(i32::to_be_bytes).collect::<Vec<_>>();
+    let binary_numeric = [2i16, 0, 0x4000, 3, 42, 1250].into_iter().flat_map(i16::to_be_bytes).collect::<Vec<_>>();
+    let inputs = [
+        (PgType::Int8, Format::Text, b"42".as_slice()),
+        (PgType::Float4, Format::Binary, nan.as_slice()),
+        (PgType::Int4s, Format::Text, b"{4,NULL,8}".as_slice()),
+        (PgType::Numeric, Format::Text, b"1.25".as_slice()),
+        (PgType::Json, Format::Text, br#"{"value":[1.5,null,2.5]}"#.as_slice()),
+        (PgType::Int8s, Format::Text, b"{NULL,-32,NULL,7}".as_slice()),
+        (PgType::Int4s, Format::Text, b"{NULL,NULL}".as_slice()),
+        (PgType::Int8s, Format::Text, b"{}".as_slice()),
+        (PgType::Int8s, Format::Binary, binary_array.as_slice()),
+        (PgType::Texts, Format::Text, br#"{NULL,"x,y",""}"#.as_slice()),
+        (PgType::Numeric, Format::Binary, binary_numeric.as_slice()),
+        (PgType::Numeric, Format::Text, b"-123456789012345678901234567890123e-200".as_slice()),
+    ];
+    let mut values = Vec::new();
+    let mut fields = Vec::new();
+    let mut arrays = Vec::new();
+    for (index, (ty, format, payload)) in inputs.into_iter().enumerate() {
+        let decoded = rtdb_pg_codec::decode(ty, format, payload, &memory).unwrap();
+        values.push(decoded.into_parts().0);
+        let (field, array, _) = rtdb_pg_codec::decode_argument(&format!("?_{index}"), ty, format, payload, &memory).unwrap();
+        fields.push(field);
+        arrays.push(array);
+    }
+    let batch = arrow_array::RecordBatch::try_new(Arc::new(arrow_schema::Schema::new(fields)), arrays).unwrap();
+    let page = FundedBatch::admit_raw(batch, &memory).unwrap();
+    let bound = rtdb_session::BoundSqlArguments::from_canonical_row(page, &memory).unwrap();
+    let typed = SqlArguments::from_canonical_arrow_row(bound.page().clone(), &memory).unwrap();
+    assert_eq!(bound.types(), typed.types());
+    let rows = SqlArguments::from_rows(vec![values], &memory).unwrap();
+    let fingerprint = |sql: &str, args| {
+        WriteIntent::new(vec![TxOp::Sql { sql: sql.into(), args: Some(args) }], SubmitOptions::default())
+            .fingerprint(&memory).unwrap()
+    };
+    let sql = "UPDATE docs SET v = $2 WHERE _id = $1";
+    assert_eq!(fingerprint(sql, typed.clone()), fingerprint(sql, rows.clone()));
+    let (mut typed_pair, mut row_pair) = (typed.clone(), rows.clone());
+    typed_pair.append(typed.clone()).unwrap();
+    row_pair.append(rows.clone()).unwrap();
+    assert_eq!(fingerprint(sql, typed_pair), fingerprint(sql, row_pair));
+}
+
+#[tokio::test]
+async fn a_refused_delivery_ends_the_connection_and_releases_its_memory() {
+    let running = Running::start(ServerConfig::default(), None).await;
+    let memory = Arc::clone(running.node.memory());
+    drop(probed_client(&running).await);
+    connections_closed(&running).await;
+    let baseline = memory.used_bytes();
+    let mut probed = probed_client(&running).await;
+    probed.refuse_writes.store(true, std::sync::atomic::Ordering::SeqCst);
+    probed.client.send(b'Q', &cstring("SELEC 1")).await;
+    let mut byte = [0];
+    let read = tokio::time::timeout(Duration::from_secs(10), probed.client.stream.read(&mut byte)).await.unwrap();
+    assert!(matches!(read, Ok(0) | Err(_)), "nothing reaches the client: {read:?}");
+    connections_closed(&running).await;
+    assert_eq!(memory.used_bytes(), baseline);
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn a_bind_refused_for_its_argument_slots_publishes_no_portal_and_keeps_its_statement() {
+    let running = Running::start(ServerConfig::default(), None).await;
+    let memory = Arc::clone(running.node.memory());
+    let mut client = Client::connect(&running.server, None).await;
+    client.parse("zone", "SET TIME ZONE 'UTC'", &[]).await;
+    client.send(b'S', &[]).await;
+    assert_eq!(tags(&client.through(b'Z').await), b"1Z");
+    let nulls = vec![None; 8192];
+    let bind = bind_body("candidate", "zone", &[], &nulls);
+    let before = memory.used_bytes();
+    let blocked = memory.reserve(memory.limit_bytes() - before - bind.len() - ERROR_ROOM).unwrap();
+    client.send(b'B', &bind).await;
+    client.send(b'S', &[]).await;
+    let refused = client.through(b'Z').await;
+    assert_eq!(tags(&refused), b"EZ");
+    let (state, _, detail) = error_fields(&refused[0].1);
+    assert_eq!((state.as_str(), detail["code"].as_str()), ("53000", Some("rtdb/memory-budget-exceeded")));
+    assert_eq!(memory.used_bytes(), before + blocked.bytes());
+    drop(blocked);
+
+    client.execute("candidate", 0).await;
+    client.send(b'S', &[]).await;
+    assert_eq!(tags(&client.through(b'Z').await), b"EZ", "the refused Bind published no portal");
+
+    client.send(b'B', &bind).await;
+    let mut close = vec![b'P'];
+    close.extend_from_slice(&cstring("candidate"));
+    client.send(b'C', &close).await;
+    client.send(b'S', &[]).await;
+    assert_eq!(tags(&client.through(b'Z').await), b"23Z", "the statement survived the refusal");
+    assert_eq!(memory.used_bytes(), before);
+    drop(client);
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn bind_distinguishes_argument_memory_exhaustion_from_malformed_input() {
+    let running = Running::start(ServerConfig::default(), None).await;
+    let memory = Arc::clone(running.node.memory());
+    let mut client = Client::connect(&running.server, None).await;
+    client.parse("p", "SELECT $1 AS v", &[1016]).await;
+    client.send(b'S', &[]).await;
+    assert_eq!(tags(&client.through(b'Z').await), b"1Z");
+    let text = format!("{{{}1}}", "1,".repeat(1999));
+    let mut binary = [1i32, 0, 23, 2000, 1].into_iter().flat_map(i32::to_be_bytes).collect::<Vec<_>>();
+    for value in 0..2000i32 { binary.extend_from_slice(&4i32.to_be_bytes()); binary.extend_from_slice(&value.to_be_bytes()); }
+    for (format, valid, malformed, sqlstate, code) in [
+        (0u16, text.as_bytes(), b"{x}".as_slice(), "22P02", "rtdb.pgwire/invalid-arg-text"),
+        (1u16, binary.as_slice(), b"\x2a".as_slice(), "22P03", "rtdb.pgwire/invalid-arg-binary"),
+    ] {
+        let valid = bind_body("candidate", "p", &[format], &[Some(valid)]);
+        let blocked = memory.reserve(memory.limit_bytes() - memory.used_bytes() - valid.len() - ERROR_ROOM).unwrap();
+        client.send(b'B', &valid).await;
+        client.send(b'S', &[]).await;
+        let refused = client.through(b'Z').await;
+        assert_eq!(tags(&refused), b"EZ");
+        let (state, _, detail) = error_fields(&refused[0].1);
+        assert_eq!((state.as_str(), detail["code"].as_str()), ("53000", Some("rtdb/memory-budget-exceeded")));
+        drop(blocked);
+
+        client.send(b'B', &bind_body("candidate", "p", &[format], &[Some(malformed)])).await;
+        client.send(b'S', &[]).await;
+        let refused = client.through(b'Z').await;
+        assert_eq!(tags(&refused), b"EZ");
+        let (state, _, detail) = error_fields(&refused[0].1);
+        assert_eq!((state.as_str(), detail["code"].as_str()), (sqlstate, Some(code)));
+        assert_eq!(detail["data"]["arg-idx"], 0);
+
+        client.send(b'B', &valid).await;
+        client.execute("candidate", 0).await;
+        client.send(b'S', &[]).await;
+        assert_eq!(tags(&client.through(b'Z').await), b"2DCZ");
+    }
+    drop(client);
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn simple_control_reaches_execution_at_a_budget_for_one_lowered_command() {
+    use rtdb_sql::{BatchStatement, ExecutableSyntax};
+
+    let sql = format!("SET TIME ZONE /*{}*/ COALESCE($1, REGEXP_REPLACE('UTC', 'U', 'U'))", "x".repeat(512));
+    let source = format!("-- début\r\n{sql} /* ignored */;  ");
+    let parse_probe = MemoryBudget::new(1 << 20);
+    let mut batch = rtdb_sql::parse_statement_batch(rtdb_pgwire::compat::normalized_simple_text(&source).0, &parse_probe).unwrap();
+    let BatchStatement { command, allocation, preparations } = batch.next().unwrap();
+    assert!(batch.next().is_none());
+    assert!(preparations.is_empty());
+    assert_eq!(command.source(), sql);
+    let syntax_bytes = parse_probe.used_bytes();
+    let ExecutableSyntax::Control(syntax) = command else { panic!("control syntax"); };
+    let control = syntax.bind(&Default::default()).unwrap();
+    assert!(matches!(control, rtdb_plan::ControlStatement::SetTimeZone(_)));
+    assert_eq!(control.parameter_count(), 1);
+    drop(control);
+    drop(allocation);
+    drop(batch);
+    assert_eq!(parse_probe.used_bytes(), 0);
+    // One lowered command: its syntax, one retained statement and its reply; never a multiple of the batch.
+    let execution_peak = parse_probe.peak_bytes().max(syntax_bytes + sql.len() + 8192) + ERROR_ROOM;
+
+    let running = Running::start(ServerConfig::default(), None).await;
+    let memory = Arc::clone(running.node.memory());
+    let mut client = Client::connect(&running.server, None).await;
+    let initial = client.query("SHOW TIME ZONE").await;
+    let baseline = memory.used_bytes();
+    let held = memory.reserve(memory.limit_bytes() - baseline - (source.len() + 1) - execution_peak).unwrap();
+    let refused = client.query(&source).await;
+    assert_eq!(tags(&refused), b"EZ");
+    assert_eq!(refused[1].1, b"I");
+    let (_, _, detail) = error_fields(&refused[0].1);
+    assert_eq!(detail["code"], "rtdb.plan/missing-parameter");
+    drop(held);
+    assert_eq!(rows(&client.query("SHOW TIME ZONE").await), rows(&initial));
+    drop(client);
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn an_extended_control_parse_refused_for_memory_keeps_the_registration_it_would_replace() {
+    let running = Running::start(ServerConfig::default(), None).await;
+    let memory = Arc::clone(running.node.memory());
+    let mut client = Client::connect(&running.server, None).await;
+    client.parse("zone", "SET TIME ZONE 'Europe/Paris'", &[]).await;
+    client.bind("old", "zone").await;
+    client.send(b'H', &[]).await;
+    assert_eq!(tags(&[client.receive().await, client.receive().await]), b"12");
+
+    let replacement = format!("SET TIME ZONE /*{}*/ 'UTC'", "x".repeat(1 << 20));
+    let mut parse = cstring("zone");
+    parse.extend_from_slice(&cstring(&replacement));
+    parse.extend_from_slice(&0u16.to_be_bytes());
+    let retained = memory.used_bytes();
+    let held = memory.reserve(memory.limit_bytes() - retained - parse.len() - ERROR_ROOM).unwrap();
+    client.send(b'P', &parse).await;
+    client.send(b'S', &[]).await;
+    let refused = client.through(b'Z').await;
+    assert_eq!(tags(&refused), b"EZ");
+    let (state, _, detail) = error_fields(&refused[0].1);
+    assert_eq!((state.as_str(), detail["code"].as_str()), ("53000", Some("rtdb/memory-budget-exceeded")));
+    assert_eq!(memory.used_bytes(), retained + held.bytes(), "the refused Parse releases its frame and probes");
+    drop(held);
+
+    client.bind("kept", "zone").await;
+    client.execute("kept", 0).await;
+    client.send(b'S', &[]).await;
+    assert_eq!(tags(&client.through(b'Z').await), b"2SCZ");
+    assert_eq!(rows(&client.query("SHOW TIME ZONE").await), [vec![Some(b"Europe/Paris".to_vec())]]);
+
+    client.send(b'P', &parse).await;
+    client.bind("new", "zone").await;
+    client.execute("new", 0).await;
+    client.send(b'S', &[]).await;
+    assert_eq!(tags(&client.through(b'Z').await), b"12SCZ");
+    assert_eq!(rows(&client.query("SHOW TIME ZONE").await), [vec![Some(b"UTC".to_vec())]]);
+    drop(client);
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn an_extended_prepare_replaces_the_sql_definition_only_when_executed() {
+    let running = Running::start(ServerConfig::default(), None).await;
+    let mut client = Client::connect(&running.server, None).await;
+    assert_eq!(tags(&client.query("PREPARE target AS SET TIME ZONE 'Europe/Paris'").await), b"CZ");
+    client.parse("wire", "PREPARE target AS SET TIME ZONE 'UTC'", &[]).await;
+    client.bind("portal", "wire").await;
+    client.send(b'S', &[]).await;
+    assert_eq!(tags(&client.through(b'Z').await), b"12Z");
+    assert_eq!(tags(&client.query("EXECUTE target").await), b"SCZ");
+    assert_eq!(rows(&client.query("SHOW TIME ZONE").await), [vec![Some(b"Europe/Paris".to_vec())]]);
+
+    client.bind("portal", "wire").await;
+    client.execute("portal", 0).await;
+    let mut close = vec![b'S'];
+    close.extend_from_slice(&cstring("wire"));
+    client.send(b'C', &close).await;
+    client.send(b'S', &[]).await;
+    let frames = client.through(b'Z').await;
+    assert_eq!(tags(&frames), b"2C3Z");
+    assert_eq!(frames[1].1, b"PREPARE\0");
+    assert_eq!(tags(&client.query("EXECUTE target").await), b"SCZ");
+    assert_eq!(rows(&client.query("SHOW TIME ZONE").await), [vec![Some(b"UTC".to_vec())]]);
+    drop(client);
+    running.stop().await;
+}

@@ -16,10 +16,15 @@
       }
     },
     {
-      "paths": ["rust/crates/pgwire/src/protocol.rs"],
+      "paths": ["rust/crates/host/tests/wire.rs"],
       "require": {
-        "the first restored Describe checks the old OID before bind and execute": "result_types: vec!\\[PgType::Null\\],[\\s\\S]*?encode_gateway_restore\\(Some\\(&sealed\\)\\)\\),\\s*\\(b'D', b\"Sold_null_in\\\\0\".to_vec\\(\\)\\),\\s*\\(b'B',[\\s\\S]*?assert_eq!\\(fields.integer\\(\\).unwrap\\(\\), 25\\);",
-        "signature comparison uses the independently saved expectation": "PgSignature::admits_logical\\(&saved.result_types, cursor.runtime_schema\\(\\)\\)"
+        "a prepared null-only membership is described as OID 25 before bind and execute": "client\\.parse\\(\"null_in\", \"SELECT NULL IN \\(1\\) AS m\", &\\[\\]\\)\\.await;[\\s\\S]*?assert_eq!\\(tags\\(&frames\\), b\"1tT2DCZ\"\\);[\\s\\S]*?assert_eq!\\(i32::from_be_bytes\\(description\\[10\\.\\.14\\]\\.try_into\\(\\)\\.unwrap\\(\\)\\), 25\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/pgwire/src/signature.rs"],
+      "require": {
+        "signature comparison refuses a Boolean execution schema against the null-only expectation": "PgSignature::admits_logical\\(&\\[PgType::Null\\], &boolean\\)\\.unwrap_err\\(\\);\\s*assert_eq!\\(err\\.code, PREPARED_QUERY_OUT_OF_DATE\\);"
       }
     },
     {

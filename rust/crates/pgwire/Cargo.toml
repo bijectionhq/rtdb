@@ -36,27 +36,8 @@ rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_r
 memmap2.workspace = true
 
 [dev-dependencies]
-rtdb-lineage.workspace = true
-rtdb-catalog.workspace = true
 rcgen = "=0.14.10"
-logkeeper-contract.workspace = true
-logkeeper-testkit.workspace = true
-rtdb-blob.workspace = true
 rtdb-crypto.workspace = true
-rtdb-fold-core.workspace = true
-rtdb-erase-ledger.workspace = true
-rtdb-fold-persisted.workspace = true
-rtdb-keys.workspace = true
-rtdb-log.workspace = true
-rtdb-maintenance.workspace = true
-rtdb-plan.workspace = true
-rtdb-sql.workspace = true
-rtdb-query.workspace = true
-rtdb-tx.workspace = true
-rtdb-unit-store.workspace = true
-rtdb-resolve.workspace = true
-rtdb-writer.workspace = true
-async-trait.workspace = true
 
 [lints]
 workspace = true

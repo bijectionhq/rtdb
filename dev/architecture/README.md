@@ -404,6 +404,22 @@ The layer permissions alone would admit some of them, so each is its own rule in
 | `rtdb-native-api` | `rtdb-fold-persisted` | The session provides the protocol translator's read ports. |
 | `rtdb-native-api` | `rtdb-row-deadlines` | The session provides the protocol translator's read ports. |
 | `rtdb-native-api` | `rtdb-store` | The database serving layer owns access to stored objects. |
+| `rtdb-pgwire` | `rtdb-blob` | The database serving layer owns access to stored objects. |
+| `rtdb-pgwire` | `rtdb-catalog` | The session provides the protocol translator's read ports. |
+| `rtdb-pgwire` | `rtdb-erase-ledger` | The session provides the protocol translator's read ports. |
+| `rtdb-pgwire` | `rtdb-fold-core` | The session provides the protocol translator's read ports. |
+| `rtdb-pgwire` | `rtdb-fold-persisted` | The session provides the protocol translator's read ports. |
+| `rtdb-pgwire` | `rtdb-keys` | The database serving layer owns access to stored objects. |
+| `rtdb-pgwire` | `rtdb-lineage` | The database serving layer owns access to stored objects. |
+| `rtdb-pgwire` | `rtdb-log` | The database serving layer owns access to stored objects. |
+| `rtdb-pgwire` | `rtdb-maintenance` | The session provides the protocol translator's write ports. |
+| `rtdb-pgwire` | `rtdb-plan` | The session prepares and executes the protocol translator's statements. |
+| `rtdb-pgwire` | `rtdb-query` | The session prepares and executes the protocol translator's statements. |
+| `rtdb-pgwire` | `rtdb-resolve` | The session provides the protocol translator's write ports. |
+| `rtdb-pgwire` | `rtdb-sql` | The session prepares and executes the protocol translator's statements. |
+| `rtdb-pgwire` | `rtdb-tx` | The session provides the protocol translator's write ports. |
+| `rtdb-pgwire` | `rtdb-unit-store` | The database serving layer owns access to stored objects. |
+| `rtdb-pgwire` | `rtdb-writer` | The session provides the protocol translator's write ports. |
 | `rtdb-sql-indexes` | `rtdb-store` | Section objects are reached only through the captured section ports. |
 | `rtdb-sql-indexes` | `tokio` | Runtime and file access go through ports the host implements. |
 | `rtdb-session` | `rtdb-cell` | Session uses the database attachment contract. |
