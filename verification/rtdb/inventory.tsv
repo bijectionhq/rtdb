@@ -2812,7 +2812,7 @@ verification/rtdb/RTDB/System/Sim.lean	-	lean	keep	r-w10-system	RTDB.System.Sim 
 verification/rtdb/RTDB/System/Units.lean	-	lean	keep	r-w10-system	RTDB.System.Units (ofMillis_le_ofMillis, ofMillis_sub) [spec/rtdb.allium; system composition]	design	active
 verification/rtdb/RTDB/System.lean	-	lean	keep	r-w10-system	RTDB.System import composition [spec/rtdb.allium; system composition]	design	active
 verification/rtdb/RTDB/Trace/Temporal.lean	-	lean	keep	r-w10-trace	RTDB.Trace.Temporal [spec/history.allium; rtdb-fold-core]	design	active
-verification/rtdb/RTDB/Trust/ReactionFiring.lean	-	lean	keep	authz-impl	RTDB.Trust.ReactionFiring (revoked_source_blocks_the_entire_arm, mixed_firing_retires_only_the_revoked_sources) [spec/writer.allium; rtdb-writer]	design	active
+verification/rtdb/RTDB/Trust/ReactionFiring.lean	-	lean	keep	eg-w8-access	RTDB.Trust.ReactionFiring (revoked_source_blocks_the_entire_arm, mixed_firing_retires_only_the_revoked_sources) [spec/writer.allium; rtdb-writer]	design	active
 verification/rtdb/RTDB/Trust/ReceiptScope.lean	-	lean	keep	eg-w8-access	RTDB.Trust.ReceiptScope (first_claim_selects_birth, original_birth_is_immutable) [rust/crates/trust/src/receipt_namespace.rs; rtdb-cell]	design	active
 verification/rtdb/RTDB/Writer/AdapterWindow.lean	-	lean	keep	r-w6-tenure	RTDB.Writer.AdapterWindow (judgedTime_code, inside_bounds) [spec/writer.allium; rtdb-writer]	design	active
 verification/rtdb/RTDB/Writer/AnchoredReceipts.lean	-	lean	keep	r-w6-tenure	RTDB.Writer.AnchoredReceipts (stripPrefix_append, stripPrefix_of_head) [spec/writer.allium; rtdb-writer]	design	active
