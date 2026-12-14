@@ -14,8 +14,10 @@ case "${1:-}" in
             set -- --trust "$directory/trust.pem" "$@"
         fi
         if [ "$command" != ingress ] && [ -n "${RTDB_CERTIFICATE:-}" ]; then
+            # A failed expansion inside a pipeline only ends that pipeline's subshell, so the key is checked before it is piped.
+            private_key=${RTDB_PRIVATE_KEY:?Missing private key for RTDB_CERTIFICATE}
             printf '%s' "$RTDB_CERTIFICATE" > "$directory/certificate.pem"
-            printf '%s' "${RTDB_PRIVATE_KEY:?Missing private key for RTDB_CERTIFICATE}" | base64 --decode > "$directory/private-key.der"
+            printf '%s' "$private_key" | base64 --decode > "$directory/private-key.der"
             set -- --certificate "$directory/certificate.pem" --private-key "$directory/private-key.der" "$@"
         fi
         if [ "$command" != ingress ] && [ -n "${RTDB_CONFIGURATION:-}" ]; then

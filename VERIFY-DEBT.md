@@ -83,7 +83,9 @@ The tree at ac5956bdde carries seven `#[ignore]` tests; every placed-Multi suite
   Evidence: the 19 call-graph unit tests passed at `55ada49984` (2026-12-14); the MIR wrapper was not run.
   Confirm that a reachable feature-enabled alternate Permit constructor, a client call to the host mint, a report missing constructor evidence, and a public probe reaching a protected read or sink each refuse qualification.
 - [ ] `python3 -m unittest discover -s rust/release -p 'test_*.py'`.
-  Evidence at `55ada49984` (2026-12-14, macOS): 44 of 45 pass; `test_multi_entrypoint.MultiEntrypointTests.test_certificate_without_private_key_is_refused` fails because `multi-entrypoint.sh` launched `node` with `RTDB_CERTIFICATE` and no `RTDB_PRIVATE_KEY` instead of refusing; rerun on the Linux release image to tell a script defect from a platform `sh` difference.
+  Evidence (2026-12-14, macOS): 45 of 45 pass on the tree of `fix(release): refuse a certificate without its private key before piping it`.
+  The earlier `test_certificate_without_private_key_is_refused` failure was a script defect on every POSIX `sh`, not a platform difference: the `${RTDB_PRIVATE_KEY:?}` expansion sat inside a pipeline, so it ended only that subshell and `base64` exited 0.
+  Rerun on the Linux release image at the final SHA.
 - [ ] Terraform in `aws/terraform/rtdb-cell`, `aws/terraform/rtdb-cell/keeper-fleet` and `aws/terraform/rtdb-pool`: `init -backend=false`, `validate`, `fmt -check` and `test`; render the deploy IAM policy fixtures [L7330].
 - [ ] `bash aws/terraform/rtdb-cell/keeper-fleet/tests/identity.sh <empty-scratch-directory>` on Linux, and keeper bootstrap and same-key renewal against a Function URL with AWS IAM and the configured HTTPS trust, refusing a leaf that names any other zone, node, key or pool [L100].
 - [ ] Lockfiles: `cargo generate-lockfile` and `cargo generate-lockfile --manifest-path bench/Cargo.toml` agree with the pinned Logkeeper revision, and the benchmark lockfile matches the workspace path dependencies [L4847] [L5788].
