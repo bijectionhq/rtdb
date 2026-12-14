@@ -8,22 +8,24 @@ use super::{FREQUENT_TERM_THRESHOLD, Sampled, invalid};
 
 pub(super) trait AxisValue: Copy + PartialEq {
     fn count(self) -> Option<i128>;
-    fn subtract(self, amount: i128) -> Self;
+    fn from_count(count: i128) -> Self;
+
+    fn subtract(self, amount: i128) -> Self {
+        if amount == 0 { return self; }
+        self.count().map_or(self, |count| Self::from_count(count - amount))
+    }
 }
 
 impl AxisValue for i128 {
     fn count(self) -> Option<i128> { Some(self) }
 
-    fn subtract(self, amount: i128) -> Self { self - amount }
+    fn from_count(count: i128) -> Self { count }
 }
 
 impl AxisValue for Option<i128> {
     fn count(self) -> Option<i128> { self }
 
-    fn subtract(self, amount: i128) -> Self {
-        if amount == 0 { return self; }
-        self.map(|count| count - amount).filter(|count| *count >= FREQUENT_TERM_THRESHOLD)
-    }
+    fn from_count(count: i128) -> Self { (count >= FREQUENT_TERM_THRESHOLD).then_some(count) }
 }
 
 #[derive(Clone, Debug)]
@@ -62,10 +64,16 @@ impl<T: AxisValue> Node<T> {
     fn less(node: &Arc<Self>, amount: i128) -> Result<Arc<Self>> {
         let Some(minimum) = node.minimum.filter(|_| amount != 0) else { return Ok(Arc::clone(node)); };
         if amount > minimum { return Err(invalid()); }
-        let mut next = node.as_ref().clone();
-        next.minimum = Some(minimum - amount);
-        next.removed += amount;
-        Ok(Arc::new(next))
+        let value = T::from_count(minimum - amount);
+        let removed = node.removed + amount;
+        if let Some(minimum) = value.count() {
+            return Ok(Arc::new(Self { minimum: Some(minimum), removed, ..node.as_ref().clone() }));
+        }
+        // Materialize retired leaves so they neither limit later erasures nor take part in signed give-backs.
+        match &node.contents {
+            Contents::Sample(sample) => Ok(Self::sample(node.first, Sampled { value, ..*sample })),
+            Contents::Branch(left, right) => Ok(Self::branch(Self::less(left, removed)?, Self::less(right, removed)?)),
+        }
     }
 
     fn children(&self, left: &Arc<Self>, right: &Arc<Self>) -> (Arc<Self>, Arc<Self>) {
@@ -163,7 +171,7 @@ impl<T: AxisValue> Samples<T> {
         });
     }
 
-    /// Updates the covered subtrees in place order, cloning at most the two boundary paths.
+    /// Updates covered subtrees lazily, descending across a threshold only to retire newly rare samples.
     /// Subtracts `amount` from every sample in `samples`; a negative `amount` gives back what an earlier subtraction took
     /// (SHARD-v2 R57 §3.1: the anchor applies an owner's signed correction with its sign). Whether a sign is admitted is the
     /// caller's rule: an unsplit place's erase admits only a positive one.
@@ -187,5 +195,26 @@ impl<T: AxisValue> FromIterator<(Version, Sampled<T>)> for Samples<T> {
         let mut samples = Self(None);
         for (at, sample) in iter { samples.insert(at, sample); }
         samples
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn retired_term_does_not_limit_later_overlapping_erasure() -> Result<()> {
+        let mut samples: Samples<_> = [(1, 4096), (2, 4096), (3, 10_000)]
+            .into_iter()
+            .map(|(at, count)| (Version(at), Sampled { clock: None, value: Some(count) }))
+            .collect();
+
+        samples.subtract(Version(1)..=Version(3), 1)?;
+        samples.subtract(Version(2)..=Version(3), 4096)?;
+
+        assert_eq!(samples.at(Version(1)).unwrap().1.value, None);
+        assert_eq!(samples.at(Version(2)).unwrap().1.value, None);
+        assert_eq!(samples.at(Version(3)).unwrap().1.value, Some(5903));
+        Ok(())
     }
 }

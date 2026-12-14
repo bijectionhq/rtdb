@@ -195,7 +195,7 @@
         "rust/crates/index/src/text/epochs/samples.rs"
       ],
       "require": {
-        "sample subtraction checks the subtree minimum and charges a wholly covered subtree once": "(?s)if amount > minimum \\{ return Err\\(invalid\\(\\)\\); \\}\\s*let mut next = node\\.as_ref\\(\\)\\.clone\\(\\);\\s*next\\.minimum = Some\\(minimum - amount\\);\\s*next\\.removed \\+= amount;.*?if samples\\.contains\\(&node\\.first\\) && samples\\.contains\\(&node\\.last\\) \\{ return Self::less\\(node, amount\\); \\}",
+        "sample subtraction checks the subtree minimum and retires newly rare samples": "(?s)if\\s+amount\\s+>\\s+minimum\\s+\\{\\s+return\\s+Err\\(invalid\\(\\)\\);\\s+\\}\\s+let\\s+value\\s+=\\s+T::from_count\\(minimum\\s+\\-\\s+amount\\);\\s+let\\s+removed\\s+=\\s+node\\.removed\\s+\\+\\s+amount;.*?if\\s+let\\s+Some\\(minimum\\)\\s+=\\s+value\\.count\\(\\)\\s+\\{\\s+return\\s+Ok\\(Arc::new\\(Self\\s+\\{\\s+minimum:\\s+Some\\(minimum\\),\\s+removed,\\s+\\.\\.node\\.as_ref\\(\\)\\.clone\\(\\)\\s+\\}\\)\\);\\s+\\}.*?Contents::Sample\\(sample\\)\\s+=>\\s+Ok\\(Self::sample\\(node\\.first,\\s+Sampled\\s+\\{\\s+value,\\s+\\.\\.\\*sample\\s+\\}\\)\\),.*?Self::branch\\(Self::less\\(left,\\s+removed\\)\\?,\\s+Self::less\\(right,\\s+removed\\)\\?\\).*?if\\s+samples\\.contains\\(\\&node\\.first\\)\\s+\\&\\&\\s+samples\\.contains\\(\\&node\\.last\\)\\s+\\{\\s+return\\s+Self::less\\(node,\\s+amount\\);\\s+\\}",
         "sample tree serialization and lookup preserve each effective value at its original clock": "(?s)\\(self\\.first, Sampled \\{ clock: sample\\.clock, value: sample\\.value\\.subtract\\(removed\\) \\}\\).*?visit\\(self\\.first, Sampled \\{ clock: sample\\.clock, value: sample\\.value\\.subtract\\(removed\\) \\}\\);"
       }
     },
