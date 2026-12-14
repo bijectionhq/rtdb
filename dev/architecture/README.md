@@ -76,7 +76,7 @@ It also owns the page and chunk descriptors consumed by the unit sealer.
 It owns the canonical `rtdb.error.v1.Error` codec, which carries an anomaly by its kind alone (field 2 `code` is reserved) and decodes it holding its kind's own code.
 
 `rtdb-index` owns projections, signed version-exact entries, exact additive summaries, index generations, text statistics epochs, derived-read witnesses and the passive AES-SIV read-token envelope.
-`rtdb-typed` owns the portable typed table and query models and the shared typed commit judge.
+`rtdb-typed` owns the portable typed table and query models and the shared typed commit judge, including the escrowed bound ledger (`bound::ledger`) the judge moves.
 Its serving contracts include managed read-index scope, speculative decision notices and the descendant binding probe port.
 It adapts typed declarations and row images to the index model and executes cut-pinned queries through its section source.
 

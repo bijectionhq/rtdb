@@ -3,7 +3,7 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64};
 
-use rtdb_budget::escrow::bound::{BlockRow, BoundRow, LEASE_MICROS, Mode};
+use rtdb_typed::bound::ledger::{BlockRow, BoundRow, LEASE_MICROS, Mode};
 use rtdb_index::total::Overflow;
 use rtdb_typed::{
     bound::{self, BoundKey},

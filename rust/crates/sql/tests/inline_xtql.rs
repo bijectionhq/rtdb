@@ -141,7 +141,7 @@ fn inline_xtql_arity_and_reader_errors_retain_original_sql_spans() {
 
 #[test]
 fn surrounding_sql_syntax_precedes_inline_xtql_reader_errors() {
-    let memory = MemoryBudget::new(0);
+    let memory = MemoryBudget::new(1 << 20);
     for source in ["XTQL ($$($$, 1)", "XTQL $$($$; SELEC 8"] {
         let error = parse_syntax_in(source, &memory).unwrap_err();
         assert_eq!(error.code.name, "rtdb.sql/sql-error", "{source}");
@@ -153,7 +153,17 @@ fn surrounding_sql_syntax_precedes_inline_xtql_reader_errors() {
     assert_eq!(error.code.name, "xtql/edn-reader");
     assert_eq!(error.context["position"], serde_json::json!(source.find("$$").unwrap() + 1));
     assert_eq!(statements.next().unwrap().resolve().unwrap().parameter_count(), 0);
-    assert_eq!(memory.peak_bytes(), 0);
+    assert!(memory.peak_bytes() > 0);
+    assert_eq!(memory.used_bytes(), 0);
+}
+
+#[test]
+fn sql_syntax_scratch_is_charged_to_the_callers_budget() {
+    let memory = MemoryBudget::new(16);
+    let error = parse_syntax_in("SELECT a, b, c FROM t WHERE a = 1", &memory).err().unwrap();
+    assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
+    assert!(memory.refused_count() > 0);
+    assert_eq!(memory.used_bytes(), 0);
 }
 
 #[tokio::test]
@@ -172,7 +182,7 @@ async fn anonymous_and_numbered_grouping_expressions_use_the_same_assigned_slot(
 
 #[test]
 fn numbered_parameter_values_are_checked_after_sql_grammar() {
-    let memory = MemoryBudget::new(0);
+    let memory = MemoryBudget::new(1 << 20);
     let error = parse_syntax_in("SELECT $0; SELEC 7", &memory).unwrap_err();
     assert_eq!(error.code.name, "rtdb.sql/sql-error");
     assert!(error.message.as_deref().unwrap().contains("SELEC"));

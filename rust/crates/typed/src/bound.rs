@@ -1,5 +1,5 @@
 //! The rows an escrowed bound is held in (SHARD-v2 R59): `sys.bounds`, the parent of each bound, and `sys.bound_blocks`, each
-//! owner's block of it. The law lives in [`rtdb_budget::escrow::bound`]; this module names the rows and their columns.
+//! owner's block of it. The law lives in [`ledger`]; this module names the rows and their columns.
 //!
 //! A bound is a bounded total's index at one scope group ([`BoundKey`]): the values of the bound's `scope` columns in a row.
 //!
@@ -18,9 +18,11 @@
 //! parent lists its owner (the judge deletes a block it empties), so the parent names every block there is. A table defined anew
 //! therefore starts every bound unlent: no row of an earlier generation is left to be read as one of its own.
 
+pub mod ledger;
+
 use std::collections::BTreeSet;
 
-use rtdb_budget::escrow::bound::{BlockRow, BoundRow, Mode, NO_RESTATEMENTS, decode_blocks, encode_blocks};
+use ledger::{BlockRow, BoundRow, Mode, NO_RESTATEMENTS, decode_blocks, encode_blocks};
 use rtdb_value::labels::BoundAuthority;
 use rtdb_value::place::row_key;
 use sha2::{Digest as _, Sha256};

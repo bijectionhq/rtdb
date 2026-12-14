@@ -290,3 +290,51 @@ fn concurrent_reservations_through_a_shared_child_never_exceed_the_limit_and_lea
     assert_eq!((live.load(Ordering::SeqCst), child.used_bytes(), root.used_bytes()), (0, 0, 0));
     assert!(root.peak_bytes() <= limit);
 }
+
+#[test]
+fn a_root_counts_each_reservation_its_limit_refuses() {
+    let root = MemoryBudget::new(100);
+    let held = root.reserve(60).unwrap();
+    assert_eq!(root.refused_count(), 0);
+    assert!(root.reserve(41).is_err());
+    assert!(root.try_reserve(41).is_none());
+    assert!(root.reserve(usize::MAX).is_err());
+    assert_eq!(root.refused_count(), 3);
+    let _fits = root.reserve(40).unwrap();
+    assert_eq!(root.refused_count(), 3);
+    drop(held);
+}
+
+#[test]
+fn a_child_refusal_is_counted_on_the_budget_whose_limit_refused() {
+    let root = MemoryBudget::new(100);
+    let child = root.scope_with_limit(50);
+    assert!(child.reserve(51).is_err());
+    assert_eq!((child.refused_count(), root.refused_count()), (1, 0));
+    let outside = root.reserve(80).unwrap();
+    assert!(child.reserve(30).is_err());
+    assert_eq!((child.refused_count(), root.refused_count()), (1, 1));
+    drop(outside);
+    let mut lease = Arc::into_inner(child.reserve(10).unwrap()).unwrap();
+    assert!(lease.grow_to(60).is_err());
+    assert_eq!((child.refused_count(), root.refused_count()), (2, 1));
+}
+
+#[test]
+fn a_prepaid_budget_counts_its_own_refusals_and_its_funding_refusals_apart() {
+    let root = MemoryBudget::new(100);
+    assert!(root.prepay(101).is_err());
+    assert_eq!(root.refused_count(), 1);
+    let prepaid = root.prepay(40).unwrap();
+    assert!(prepaid.reserve(41).is_err());
+    assert_eq!((prepaid.refused_count(), root.refused_count()), (1, 1));
+
+    let reclaimable = root.prepay_reclaimable(40).unwrap();
+    let _live = reclaimable.reserve(10).unwrap();
+    reclaimable.settle_prepaid();
+    assert!(reclaimable.reserve(31).is_err());
+    assert_eq!((reclaimable.refused_count(), root.refused_count()), (1, 1));
+    let _outside = root.reserve(50).unwrap();
+    assert!(reclaimable.reserve(1).is_err());
+    assert_eq!((reclaimable.refused_count(), root.refused_count()), (1, 2));
+}

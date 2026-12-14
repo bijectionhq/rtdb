@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/budget/src/escrow/bound.rs"
+        "rust/crates/typed/src/bound/ledger.rs"
       ],
       "require": {
         "a bound's rows conserve: the blocks' spent plus headroom, plus the parent's free amount, equal the maximum plus the debt of an unreclaimed lowering, at every cut (SHARD-v2 R59 conservation)": "pub fn conserved\\(&self\\) -> bool \\{\\s*self\\.free\\.min\\(self\\.debt\\) == 0\\s*&& self\\.blocks\\.checked_add\\(self\\.free\\)\\.is_some_and\\(\\|sum\\| Some\\(sum\\) == self\\.max\\.checked_add\\(self\\.debt\\)\\)\\s*\\}[\\s\\S]*?pub fn accounts\\(&self\\) -> Option<Accounts> \\{\\s*let blocks = self\\.blocks\\.values\\(\\)\\.try_fold\\(0u64, \\|sum, granted\\| sum\\.checked_add\\(\\*granted\\)\\)\\?;\\s*Some\\(Accounts \\{ max: self\\.max, blocks, free: self\\.free, debt: self\\.debt \\}\\)\\s*\\}",

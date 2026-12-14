@@ -137,6 +137,7 @@ impl Credit {
             return;
         }
         let mut state = self.inner.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        debug_assert!(bytes <= state.in_use, "Credit release of {bytes} bytes exceeds the {} bytes in use", state.in_use);
         let released = bytes.min(state.in_use);
         state.in_use -= released;
         state.available += released;

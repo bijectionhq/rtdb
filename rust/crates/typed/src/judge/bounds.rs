@@ -3,7 +3,7 @@
 //!
 //! Every row the batch puts, deletes or erases contributes its signed change of the bounded quantity (the row count, or the bound's
 //! `Int64` sum) to the bound its scope columns name, charged to the owner of the row ([`Predecessor::bound_owner`]). Each owner's net
-//! change of each bound is then judged by [`rtdb_budget::escrow::bound::judge`] over the rows at the batch's cut:
+//! change of each bound is then judged by [`crate::bound::ledger::judge`] over the rows at the batch's cut:
 //!
 //! - within the owner's live headroom, the block row alone changes: a local add;
 //! - past it, the parent row lends, and the batch writes the parent and the block: at N = 1 both lie at `Home` and it stays a local
@@ -36,7 +36,7 @@ use std::collections::{BTreeMap, BTreeSet};
 mod prefix;
 use prefix::Prefix;
 
-use rtdb_budget::escrow::bound::{self as ledger, BlockRow, BoundRow, Judged, Mode, OnFull};
+use crate::bound::ledger::{self, BlockRow, BoundRow, Judged, Mode, OnFull};
 use rtdb_value::labels::BoundAuthority;
 
 use super::{AtCommit, Overlay};

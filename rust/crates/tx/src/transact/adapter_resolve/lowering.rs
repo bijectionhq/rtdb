@@ -193,7 +193,7 @@ pub(super) fn reclaim_effects(writes: &[adapter::Write], cut: Cut) -> Result<Vec
     if writes.is_empty() {
         return Ok(Vec::new());
     }
-    use rtdb_budget::escrow::bound::Mode;
+    use rtdb_typed::bound::ledger::Mode;
     use rtdb_typed::bound;
     let parents = bound::bounds_table().table;
     let blocks = bound::bound_blocks_table().table;

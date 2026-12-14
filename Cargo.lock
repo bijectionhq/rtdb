@@ -4742,6 +4742,7 @@ dependencies = [
  "sha2 0.10.9",
  "tempfile",
  "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -5461,7 +5462,6 @@ dependencies = [
  "async-trait",
  "bincode",
  "bytes",
- "rtdb-budget",
  "rtdb-history",
  "rtdb-index",
  "rtdb-text",

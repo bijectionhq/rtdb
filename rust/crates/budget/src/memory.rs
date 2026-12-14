@@ -1,4 +1,4 @@
-use std::sync::{Arc, Mutex, atomic::{AtomicUsize, Ordering}};
+use std::sync::{Arc, Mutex, atomic::{AtomicU64, AtomicUsize, Ordering}};
 
 
 /// Default limit for the execution memory available to a serving process.
@@ -13,6 +13,7 @@ pub struct MemoryBudget {
     limit_bytes: usize,
     used_bytes: AtomicUsize,
     peak_bytes: AtomicUsize,
+    refused: AtomicU64,
     parent: Option<Arc<MemoryBudget>>,
     funding: Option<PrepaidFunding>,
 }
@@ -42,7 +43,7 @@ impl Refusal {
 
 impl MemoryBudget {
     fn with_parts(limit_bytes: usize, parent: Option<Arc<Self>>, funding: Option<PrepaidFunding>) -> Arc<Self> {
-        Arc::new(Self { limit_bytes, used_bytes: AtomicUsize::new(0), peak_bytes: AtomicUsize::new(0), parent, funding })
+        Arc::new(Self { limit_bytes, used_bytes: AtomicUsize::new(0), peak_bytes: AtomicUsize::new(0), refused: AtomicU64::new(0), parent, funding })
     }
 
     /// Creates a root budget with a byte limit; zero permits only zero-byte reservations.
@@ -138,7 +139,7 @@ impl MemoryBudget {
             if funding.settled {
                 let retained = self.used_bytes();
                 let next = retained.checked_add(bytes).filter(|next| *next <= self.limit_bytes)
-                    .ok_or(Refusal { bytes, limit: self.limit_bytes, retained })?;
+                    .ok_or_else(|| self.refuse(Refusal { bytes, limit: self.limit_bytes, retained }))?;
                 funding.lease.budget.admit(bytes)?;
                 funding.lease.bytes = next;
             }
@@ -181,7 +182,7 @@ impl MemoryBudget {
         let mut current = self.used_bytes.load(Ordering::Relaxed);
         loop {
             let next = current.checked_add(bytes).filter(|next| *next <= self.limit_bytes)
-                .ok_or(Refusal { bytes, limit: self.limit_bytes, retained: current })?;
+                .ok_or_else(|| self.refuse(Refusal { bytes, limit: self.limit_bytes, retained: current }))?;
             match self.used_bytes.compare_exchange_weak(current, next, Ordering::AcqRel, Ordering::Relaxed) {
                 Ok(_) => {
                     if next > self.peak_bytes.load(Ordering::Relaxed) { self.peak_bytes.fetch_max(next, Ordering::Relaxed); }
@@ -191,6 +192,15 @@ impl MemoryBudget {
             }
         }
     }
+
+    /// Counts a reservation this budget's own limit refused.
+    fn refuse(&self, refusal: Refusal) -> Refusal {
+        self.refused.fetch_add(1, Ordering::Relaxed);
+        refusal
+    }
+
+    /// Reservations this budget's own limit has refused; an ancestor's refusal is counted on that ancestor alone.
+    pub fn refused_count(&self) -> u64 { self.refused.load(Ordering::Relaxed) }
 
     /// Bytes retained by reservations on this budget and its descendants.
     pub fn used_bytes(&self) -> usize { self.used_bytes.load(Ordering::Acquire) }

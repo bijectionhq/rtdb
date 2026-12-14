@@ -85,7 +85,7 @@
     },
     {
       "paths": [
-        "rust/crates/budget/src/escrow/bound.rs"
+        "rust/crates/typed/src/bound/ledger.rs"
       ],
       "require": {
         "the debt-permitted ledger branch settles and lapses headroom after the reclaim (P11, R59)": "match on_full \\{\\s*OnFull::Refuse => refusal\\(&parent, &block, add\\)\\.map_or\\(Judged::Unrepresentable, Judged::Refused\\),\\s*OnFull::Owe => \\{\\s*if parent\\.overdraw\\(owner, &mut block, add\\)\\.is_none\\(\\) \\{\\s*return Judged::Unrepresentable;\\s*\\}\\s*parent\\.mode = Mode::Exact;\\s*block\\.lapse\\(i64::MIN\\);\\s*others\\.values_mut\\(\\)\\.for_each\\(\\|other\\| other\\.lapse\\(i64::MIN\\)\\);\\s*Judged::Owed \\{ bound: parent, block, others \\}",
@@ -150,7 +150,7 @@
     },
     {
       "paths": [
-        "rust/crates/budget/src/escrow/bound.rs"
+        "rust/crates/typed/src/bound/ledger.rs"
       ],
       "require": {
         "Exact settlement lapses only the complete set of native blocks": "(?s)pub fn enter_exact\\(&mut self, blocks: &mut BTreeMap<u64, BlockRow>\\) -> Result<\\(\\), Missing> \\{\\s*let owners: Vec<_> = self\\.owners\\(\\)\\.filter\\(\\|owner\\| !blocks\\.contains_key\\(owner\\)\\)\\.collect\\(\\);\\s*if !owners\\.is_empty\\(\\) \\{\\s*return Err\\(Missing \\{ owners \\}\\);\\s*\\}\\s*for \\(&owner, block\\) in blocks \\{\\s*self\\.fold\\(owner, block\\);\\s*block\\.lapse\\(i64::MIN\\);\\s*\\}\\s*self\\.mode = Mode::Exact;\\s*Ok\\(\\(\\)\\)\\s*\\}"

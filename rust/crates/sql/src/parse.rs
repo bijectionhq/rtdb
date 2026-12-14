@@ -392,12 +392,11 @@ pub fn parse_in<'input>(sql: &'input str, memory: &Arc<MemoryBudget>) -> Result<
 
 /// Parses the surrounding SQL and carries the caller's budget into `StatementSyntaxBatch::resolve_in`.
 /// Resolution interprets embedded XTQL text.
+/// Token and syntax-tree scratch is charged to a bounded child of `memory`, so a caller's budget admits the parse itself.
 pub fn parse_syntax_in<'input>(sql: &'input str, memory: &Arc<MemoryBudget>) -> Result<StatementSyntaxBatch<'input>> {
     let memory_owned = Arc::clone(memory);
-    // The syntax pass owns its bounded scratch before the caller's budget
-    // admits any operands retained by a reached statement.
-    let token_storage = std::mem::size_of::<Token>() * rtdb_sql_syntax::budget::DEFAULT_MAX_WORK;
-    let syntax_memory = MemoryBudget::new(sql.len().saturating_add(token_storage));
+    let token_storage = std::mem::size_of::<Token>().saturating_mul(rtdb_sql_syntax::budget::DEFAULT_MAX_WORK);
+    let syntax_memory = memory.scope_with_limit(sql.len().saturating_add(token_storage));
     let mut budget = ParseBudget::new(Arc::clone(&syntax_memory));
     let mut tokens = Lexer::new(sql)
         .tokenize(&mut budget)
