@@ -1,0 +1,179 @@
+{
+  "profiles": {
+    "release": {
+      "artifact": "rtdb",
+      "features": [
+        "cloudwatch"
+      ],
+      "crate_features": {
+        "rtdb": [
+          "cloudwatch"
+        ],
+        "rtdb_adapter_api": [],
+        "rtdb_adapter_server": [],
+        "rtdb_auth": [],
+        "rtdb_blob": [],
+        "rtdb_budget": [],
+        "rtdb_catalog": [],
+        "rtdb_cell": [],
+        "rtdb_columnar": [],
+        "rtdb_cow_tree": [],
+        "rtdb_crypto": [],
+        "rtdb_database": [],
+        "rtdb_delivery": [],
+        "rtdb_deploy": [],
+        "rtdb_effects": [],
+        "rtdb_erase_ledger": [],
+        "rtdb_erasure": [],
+        "rtdb_eval": [],
+        "rtdb_flight_sql": [],
+        "rtdb_fold_core": [],
+        "rtdb_fold_persisted": [],
+        "rtdb_format": [],
+        "rtdb_geometry": [],
+        "rtdb_grpc": [],
+        "rtdb_history": [],
+        "rtdb_host": [
+          "cloudwatch"
+        ],
+        "rtdb_identity": [],
+        "rtdb_identity_aws": [],
+        "rtdb_index": [],
+        "rtdb_index_witness": [],
+        "rtdb_keys": [],
+        "rtdb_lang": [],
+        "rtdb_layout": [],
+        "rtdb_lineage": [],
+        "rtdb_log": [
+          "memory"
+        ],
+        "rtdb_maintenance": [],
+        "rtdb_native_api": [],
+        "rtdb_net": [],
+        "rtdb_observe": [],
+        "rtdb_outbound": [],
+        "rtdb_pg_codec": [],
+        "rtdb_pgwire": [],
+        "rtdb_plan": [],
+        "rtdb_pool_feed": [],
+        "rtdb_query": [],
+        "rtdb_query_operators": [],
+        "rtdb_query_scan": [],
+        "rtdb_read_tiers": [],
+        "rtdb_reclaim": [],
+        "rtdb_reclaim_ledger": [],
+        "rtdb_resolve": [],
+        "rtdb_row_deadlines": [],
+        "rtdb_s3": [],
+        "rtdb_scratch": [],
+        "rtdb_seal": [],
+        "rtdb_session": [],
+        "rtdb_sql": [],
+        "rtdb_sql_ident": [],
+        "rtdb_sql_indexes": [],
+        "rtdb_sql_syntax": [],
+        "rtdb_store": [],
+        "rtdb_store_fs": [],
+        "rtdb_text": [],
+        "rtdb_text_epochs": [],
+        "rtdb_trust": [],
+        "rtdb_tx": [],
+        "rtdb_typed": [],
+        "rtdb_unit_store": [],
+        "rtdb_value": [
+          "arrow",
+          "default"
+        ],
+        "rtdb_wire": [
+          "grpc"
+        ],
+        "rtdb_writer": []
+      },
+      "entrypoints": {
+        "<rtdb_cell::control::ControlHandler as rtdb_cell::peer::Handler>::handle": "host",
+        "<rtdb_cell::peer::idle_owner::IdleOwnerProtocol as rtdb_cell::peer::ExtensionProtocol>::serve": "host",
+        "<rtdb_cell::peer::node::FollowerHandler as rtdb_cell::peer::Handler>::admit_adapter": "host",
+        "<rtdb_cell::peer::node::FollowerHandler as rtdb_cell::peer::Handler>::handle": "host",
+        "<rtdb_cell::peer::node::NodeHandler as rtdb_cell::peer::Handler>::admit_adapter": "host",
+        "<rtdb_cell::peer::node::NodeHandler as rtdb_cell::peer::Handler>::handle": "host",
+        "<rtdb_flight_sql::service::Service as arrow_flight::r#gen::flight_service_server::FlightService>::do_action": "client",
+        "<rtdb_flight_sql::service::Service as arrow_flight::r#gen::flight_service_server::FlightService>::do_exchange": "client",
+        "<rtdb_flight_sql::service::Service as arrow_flight::r#gen::flight_service_server::FlightService>::do_get": "client",
+        "<rtdb_flight_sql::service::Service as arrow_flight::r#gen::flight_service_server::FlightService>::do_put": "client",
+        "<rtdb_flight_sql::service::Service as arrow_flight::r#gen::flight_service_server::FlightService>::get_flight_info": "client",
+        "<rtdb_flight_sql::service::Service as arrow_flight::r#gen::flight_service_server::FlightService>::get_schema": "client",
+        "<rtdb_flight_sql::service::Service as arrow_flight::r#gen::flight_service_server::FlightService>::handshake": "client",
+        "<rtdb_flight_sql::service::Service as arrow_flight::r#gen::flight_service_server::FlightService>::list_actions": "client",
+        "<rtdb_flight_sql::service::Service as arrow_flight::r#gen::flight_service_server::FlightService>::list_flights": "client",
+        "<rtdb_flight_sql::service::Service as arrow_flight::r#gen::flight_service_server::FlightService>::poll_flight_info": "client",
+        "<rtdb_grpc::router::GrpcPathRouter as tower_service::Service<http::request::Request<B>>>::call": "client",
+        "<rtdb_host::process::PoolGrpc as rtdb_cell::peer::node::AdapterIngress>::accept_cell_ingress": "client",
+        "<rtdb_host::process::PoolGrpc as rtdb_cell::peer::node::AdapterIngress>::peer": "client",
+        "rtdb_adapter_server::ingress::RoutedIngress::serve": "client",
+        "rtdb_cell::edge::ingress::serve": "client",
+        "rtdb_host::health::HealthApplication::respond": "public",
+        "rtdb_host::peer_cache_server::serve_peer_connection": "host",
+        "rtdb_maintenance::jobs::serve_connection": "host",
+        "rtdb_pgwire::connection::ConnectionDriver::run": "client"
+      },
+      "boundaries": {
+        "<rtdb_delivery::delivery::DeliveryIo<W> as tokio::io::async_write::AsyncWrite>::poll_write": {
+          "effect": "release"
+        },
+        "<rtdb_delivery::delivery::DeliveryIo<W> as tokio::io::async_write::AsyncWrite>::poll_write_vectored": {
+          "effect": "release"
+        },
+        "<rtdb_s3::blob_store::S3BlobStore as rtdb_blob::store::BlobStore>::get_tagged": {
+          "effect": "read"
+        },
+        "<rtdb_s3::blob_store::S3BlobStore as rtdb_blob::store::BlobStore>::read": {
+          "effect": "read"
+        },
+        "<rtdb_store_fs::blob_store::FsBlobStore as rtdb_blob::store::BlobStore>::get_tagged": {
+          "effect": "read"
+        },
+        "<rtdb_store_fs::blob_store::FsBlobStore as rtdb_blob::store::BlobStore>::read": {
+          "effect": "read"
+        },
+        "rtdb_trust::authorization::Authorized::<rtdb_trust::authorization::DatabaseTarget>::bind_copy_actor": {
+          "authority": "permit",
+          "consumes": "rtdb_trust::authorization::Authorized<rtdb_trust::authorization::DatabaseTarget>",
+          "allows": [
+            "read"
+          ]
+        },
+        "rtdb_trust::authorization::Authorized::<rtdb_trust::authorization::DatabaseTarget>::into_read_release_deadline": {
+          "authority": "permit",
+          "consumes": "rtdb_trust::authorization::Authorized<rtdb_trust::authorization::DatabaseTarget>",
+          "allows": [
+            "release"
+          ]
+        },
+        "rtdb_trust::authorization::Authorized::<rtdb_trust::authorization::DatabaseTarget>::into_reader_scope": {
+          "authority": "permit",
+          "consumes": "rtdb_trust::authorization::Authorized<rtdb_trust::authorization::DatabaseTarget>",
+          "allows": [
+            "read"
+          ]
+        },
+        "rtdb_trust::authorization::Authorized::<rtdb_trust::authorization::DatabaseTarget>::into_write_visibility": {
+          "authority": "permit",
+          "consumes": "rtdb_trust::authorization::Authorized<rtdb_trust::authorization::DatabaseTarget>",
+          "allows": [
+            "stage"
+          ]
+        }
+      },
+      "constructors": {
+        "rtdb_trust::authorization::Authorized": {
+          "rtdb_trust::authorization::authorize": [
+            "client"
+          ],
+          "rtdb_trust::authorization::Authorized::<rtdb_trust::authorization::DatabaseTarget>::bind_copy_actor": [
+            "client"
+          ]
+        }
+      }
+    }
+  }
+}

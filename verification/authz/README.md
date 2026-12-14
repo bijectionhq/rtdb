@@ -4,9 +4,10 @@
 It requires the `rustc-dev` component of the same toolchain.
 It emits the resolved MIR graph before code generation for each compiled workspace crate, including feature-unified crates.
 Build scripts run on the build host and are not linked into the artifact, so the wrapper exports no graph for them.
-Use a fresh output directory for each qualification profile, and rebuild the audited artifact with that wrapper so the output and feature vector describe the same compilation.
+Use a fresh output directory for each qualification profile, and compile the audited artifact's crates with that wrapper so the output and feature vector describe the same compilation.
+The export runs after analysis, so `cargo check --release` reaches every workspace crate of the release build with the same features and `cfg`, without code generation.
 Set `RTDB_AUTHZ_RUST_SYSROOT` to the wrapper toolchain's sysroot and `RTDB_AUTHZ_MIR_OUTPUT` to the profile's export directory.
-Set `RUSTC_WORKSPACE_WRAPPER` to the compiled wrapper when building the artifact during qualification.
+Set `RUSTC_WORKSPACE_WRAPPER` to the compiled wrapper when compiling the artifact during qualification.
 
 The exporter keys every function, trait method and nominal type by the path `def_path_str` prints with the crate name and without re-export or trimmed paths, such as `<rtdb_cell::peer::node::NodeHandler as rtdb_cell::peer::Handler>::handle` or `rtdb_trust::authorization::Authorized::<rtdb_trust::authorization::DatabaseTarget>::into_reader_scope`.
 A caller in one crate and the callee's own export therefore name the same definition.
@@ -37,7 +38,45 @@ A closed dispatch entry asserts that the compiled profile contains every impleme
 Missing arguments, effects, feature profiles and dynamic dispatch evidence fail the gate.
 `--allow-open` reports reviewed exceptions for implementation work and cannot qualify a release.
 
+## Policy schema
+
+The checker refuses a policy whose structure is wrong before it reads any export.
+A policy holds only `profiles`, a non-empty object from profile name to profile.
+Each profile holds exactly these required fields and any of the optional ones:
+
+| Field | Shape |
+| --- | --- |
+| `artifact` | The audited artifact's crate name, which must be a key of `crate_features`. |
+| `features` | The artifact crate's enabled features, equal to its `crate_features` entry. |
+| `crate_features` | Every compiled workspace crate name mapped to its distinct enabled features, including `default` when Cargo enables it. |
+| `entrypoints` | A non-empty map from definition key to origin: `public`, `client` or `host`. |
+| `boundaries` | A map from definition key to either exactly `{"effect"}`, naming `read`, `stage`, `order`, `release` or `public-release`, or exactly `{"authority", "consumes", "allows"}`, with authority `permit` or `internal`, the consumed type and a non-empty list of distinct protected effects. |
+| `constructors` | One entry for each nominal type a consumer consumes, mapping each constructing definition key to a non-empty list of origins whose gate one of that type's consumers requires: `client` for `permit`, `host` for `internal`. |
+| `external_leaves` | Optional distinct definition keys without MIR that cannot call back into RTDB, disjoint from `entrypoints`. |
+| `closed_dispatch` | Optional distinct trait method keys whose every implementation is compiled in the profile. |
+| `dispatches` | Optional map from definition key to the non-empty list of its deferred edges. |
+| `open` | Optional map from definition key to the non-empty list of its reviewed OPEN problem kinds. |
+
 `test_call_graph.py` exercises the checker with generated graphs and checks that its qualification command requires the compiler export.
+It also holds the checked-in policy to this schema, to the workspace's crates and declared features, and to the release matrix.
+
+## RTDB release policy
+
+`policy.json` holds the `release` profile: the `rtdb` binary of `rtdb-cli` with the features `rust/release/matrix.json` selects for the release image, and the enabled features of each of the 71 workspace crates it compiles.
+Its entrypoints are the listener installations and request callbacks of that binary:
+
+* `client`: the pgwire connection driver, the shared gRPC path router that serves the Native, Data, Cell and Admin services, every Flight SQL method, the cell's pgwire and HTTP/2 ingress, and the pool relay and cell ingress callbacks into a node's gRPC listener;
+* `public`: the health listener's request handler;
+* `host`: the control, node and follower peer handlers and their adapter admission, the idle-owner peer extension, the worker job connection and the zone's peer cache connection.
+
+Its `permit` consumers are the by-value projections of `Authorized<DatabaseTarget>` into a reader scope, a release deadline, a write visibility and a copy-export actor, and its constructor inventory admits only `authorize` and `bind_copy_actor` from client entrypoints.
+Its terminal effects are the S3 and filesystem blob reads and the answer egress of `DeliveryIo`.
+
+The policy does not yet qualify the release.
+The health handler also routes loopback operator requests, so a public entrypoint reaches authenticated operator work.
+RTDB projects a consumed permit into a deadline or visibility that its caller then applies, while the checker admits an effect only inside the consumer's own call subtree.
+The node and protocol drivers reach blob stores, transports and handlers through trait objects and function pointers that the export reports as unresolved, and every call into a non-workspace crate is an unresolved external edge until it is reviewed as an external leaf.
+The macro-generated Native session and adapter dispatch callbacks are classified from the first export's list of unclassified compiled entrypoints.
 
 ## Gates
 
@@ -46,21 +85,20 @@ CI (`.github/workflows/rtdb.yml`) holds two checks on every commit, and the `rel
 * the `gate` job runs `python3 -B verification/authz/test_call_graph.py`;
 * the `authz-exporter` job compiles `mir_graph.rs` against its pinned nightly with `rustc-dev`.
 
-Release qualification is a separate gate, run once per deployment profile from the repository root:
+Release qualification is a separate gate, run from the repository root:
 
 ```sh
 rustup toolchain install nightly-2026-06-28 --profile minimal --component rustc-dev,llvm-tools
+mkdir -p target/authz/mir/release
 rustc +nightly-2026-06-28 --edition 2024 -O verification/authz/mir_graph.rs -o target/authz/mir_graph
 sysroot="$(rustc +nightly-2026-06-28 --print sysroot)"
-# Per PROFILE, with the features the policy lists for it:
 LD_LIBRARY_PATH="$sysroot/lib" DYLD_LIBRARY_PATH="$sysroot/lib" RTDB_AUTHZ_RUST_SYSROOT="$sysroot" \
-  RTDB_AUTHZ_MIR_OUTPUT="$PWD/target/authz/mir/PROFILE" RUSTC_WORKSPACE_WRAPPER="$PWD/target/authz/mir_graph" \
-  CARGO_TARGET_DIR="$PWD/target/authz/build/PROFILE" cargo +nightly-2026-06-28 build --locked -p rtdb-cli --features FEATURES
-python3 -B verification/authz/call_graph.py POLICY --mir PROFILE target/authz/mir/PROFILE
+  RTDB_AUTHZ_MIR_OUTPUT="$PWD/target/authz/mir/release" RUSTC_WORKSPACE_WRAPPER="$PWD/target/authz/mir_graph" \
+  CARGO_TARGET_DIR="$PWD/target/authz/build/release" \
+  cargo +nightly-2026-06-28 check --release --locked -p rtdb-cli --features rtdb-cli/cloudwatch
+python3 -B verification/authz/call_graph.py verification/authz/policy.json --mir release target/authz/mir/release
 ```
 
-The qualification gate does not yet run in CI or bind `release`, because no RTDB production policy is checked in.
-It still needs the remaining listener inventory, concrete dynamic targets, terminal effects, and phase-specific authority consumers.
-HTTP and Pgwire protocol entrypoints without a recognized trait or ABI export still need explicit inventory.
+The qualification gate does not yet run in CI or bind `release`.
 
 The exporter still reports function pointers, open trait dispatch and unenumerated destructor calls as unresolved.

@@ -13,6 +13,8 @@ PROTECTED_EFFECTS = frozenset({"read", "stage", "order", "release"})
 EFFECTS = PROTECTED_EFFECTS | {"public-release"}
 ORIGINS = frozenset({"public", "client", "host"})
 PREMISES = {"client": "permit", "host": "internal"}
+PROFILE_FIELDS = frozenset({"artifact", "features", "crate_features", "entrypoints", "boundaries", "constructors"})
+OPTIONAL_PROFILE_FIELDS = frozenset({"external_leaves", "closed_dispatch", "dispatches", "open"})
 
 # The compiler reports the declaring trait for transport implementations,
 # including callbacks introduced by a feature during assembly.
@@ -48,6 +50,71 @@ def effects(values, path):
     return selected
 
 
+def names(values, path, *, empty=True):
+    if (type(values) is not list or not all(type(value) is str and value for value in values)
+            or len(set(values)) != len(values) or not (empty or values)):
+        fail(f"{path} must be a list of distinct names")
+    return values
+
+
+def mapping(value, path, *, empty=True):
+    if type(value) is not dict or not (empty or value):
+        fail(f"{path} must be an object")
+    return value
+
+
+def validate_policy(policy):
+    """Refuse a policy whose profiles do not have the reviewed structure, before any compiler output is read."""
+    if set(mapping(policy, "policy")) != {"profiles"}:
+        fail("policy must hold only its profiles")
+    for profile, expected in mapping(policy["profiles"], "profiles", empty=False).items():
+        mapping(expected, profile)
+        if not PROFILE_FIELDS <= expected.keys() <= PROFILE_FIELDS | OPTIONAL_PROFILE_FIELDS:
+            fail(f"{profile} has missing or unknown policy fields")
+        crates = mapping(expected["crate_features"], f"{profile} crate features", empty=False)
+        for crate, features in crates.items():
+            names(features, f"{profile} features of {crate}")
+        artifact = expected["artifact"]
+        if type(artifact) is not str or artifact not in crates or sorted(names(expected["features"], f"{profile} features")) != sorted(crates[artifact]):
+            fail(f"{profile} artifact features differ from its crate features")
+
+        entrypoints = mapping(expected["entrypoints"], f"{profile} entrypoints", empty=False)
+        if not set(entrypoints.values()) <= ORIGINS:
+            fail(f"{profile} has an invalid entrypoint origin")
+        required_types = defaultdict(set)
+        for symbol, boundary in mapping(expected["boundaries"], f"{profile} boundaries").items():
+            if type(boundary) is dict and boundary.keys() == {"effect"}:
+                if boundary["effect"] not in EFFECTS:
+                    fail(f"{symbol} has an invalid effect kind")
+            elif type(boundary) is dict and boundary.keys() == {"authority", "consumes", "allows"}:
+                if boundary["authority"] not in PREMISES.values():
+                    fail(f"{symbol} has an unknown authority")
+                if type(boundary["consumes"]) is not str or not boundary["consumes"]:
+                    fail(f"{symbol} must name the authority type it consumes")
+                effects(names(boundary["allows"], f"{symbol} allowed effects", empty=False), symbol)
+                required_types[boundary["consumes"].split("<", 1)[0]].add(boundary["authority"])
+            else:
+                fail(f"{symbol} must be exactly a terminal effect or an authority consumer")
+
+        constructors = mapping(expected["constructors"], f"{profile} constructors")
+        if constructors.keys() != required_types.keys():
+            fail(f"{profile} must review constructors for every consumed authority type")
+        for authority_type, definitions in constructors.items():
+            mapping(definitions, f"{authority_type} constructors", empty=False)
+            allowed_origins = {origin for origin, gate in PREMISES.items() if gate in required_types[authority_type]}
+            for symbol, origins in definitions.items():
+                if not set(names(origins, f"{symbol} origins", empty=False)) <= allowed_origins:
+                    fail(f"{symbol} has an invalid origin for constructing {authority_type}")
+
+        if set(names(expected.get("external_leaves", []), f"{profile} external leaves")) & entrypoints.keys():
+            fail(f"{profile} has an entrypoint declared as an external leaf")
+        names(expected.get("closed_dispatch", []), f"{profile} closed dispatch")
+        for symbol, targets in mapping(expected.get("dispatches", {}), f"{profile} dispatches").items():
+            names(targets, f"{symbol} deferred edges", empty=False)
+        for symbol, reasons in mapping(expected.get("open", {}), f"{profile} OPEN paths").items():
+            names(reasons, f"{symbol} OPEN paths", empty=False)
+
+
 def chain(last, reached):
     result = []
     while last is not None:
@@ -57,6 +124,7 @@ def chain(last, reached):
 
 
 def validate(graph, policy):
+    validate_policy(policy)
     profile = graph["profile"]
     expected = policy["profiles"][profile]
     features = graph["features"]
@@ -67,10 +135,10 @@ def validate(graph, policy):
 
     nodes = graph["functions"]
     roots = expected["entrypoints"]
-    if not roots or set(graph["entrypoints"]) != set(roots):
+    if set(graph["entrypoints"]) != set(roots):
         fail(f"{profile} is missing declared entrypoints or has an unclassified entrypoint")
-    if not set(roots.values()) <= ORIGINS or not set(roots) <= nodes.keys():
-        fail(f"{profile} has an unresolved or invalid entrypoint")
+    if not set(roots) <= nodes.keys():
+        fail(f"{profile} has an unresolved entrypoint")
 
     boundaries = expected["boundaries"]
     if not set(boundaries) <= nodes.keys():
@@ -83,32 +151,17 @@ def validate(graph, policy):
         if node.get("effect") and boundaries.get(symbol, {}).get("effect") != node["effect"]:
             fail(f"{symbol} has an undeclared compiler-discovered effect")
 
-    required_types = defaultdict(set)
     for symbol, boundary in boundaries.items():
-        if "effect" in boundary:
-            if boundary["effect"] not in EFFECTS:
-                fail(f"{symbol} has an invalid effect kind")
-            if nodes[symbol].get("effect") != boundary["effect"]:
-                fail(f"{symbol} is missing the reviewed terminal effect")
-        if "authority" in boundary:
-            gate = boundary["authority"]
-            if gate not in PREMISES.values():
-                fail(f"{symbol} has an unknown authority")
-            effects(boundary["allows"], symbol)
-            if nodes[symbol].get("consumes") != boundary["consumes"]:
-                fail(f"{symbol} does not consume the reviewed authority type")
-            required_types[boundary["consumes"].split("<", 1)[0]].add(gate)
+        if "effect" in boundary and nodes[symbol].get("effect") != boundary["effect"]:
+            fail(f"{symbol} is missing the reviewed terminal effect")
+        if "authority" in boundary and nodes[symbol].get("consumes") != boundary["consumes"]:
+            fail(f"{symbol} does not consume the reviewed authority type")
 
     constructors = expected["constructors"]
-    if constructors.keys() != required_types.keys():
-        fail(f"{profile} must review constructors for every consumed authority type")
     for authority_type, definitions in constructors.items():
-        if not definitions or not definitions.keys() <= nodes.keys():
-            fail(f"{authority_type} has an absent or empty constructor inventory")
-        allowed_origins = {origin for origin, gate in PREMISES.items() if gate in required_types[authority_type]}
-        for symbol, origins in definitions.items():
-            if not origins or not set(origins) <= allowed_origins:
-                fail(f"{symbol} has an invalid origin for constructing {authority_type}")
+        if not definitions.keys() <= nodes.keys():
+            fail(f"{authority_type} has an absent constructor")
+        for symbol in definitions:
             if authority_type not in nodes[symbol]["constructs"]:
                 fail(f"{symbol} does not construct its reviewed authority type {authority_type}")
 
@@ -174,6 +227,7 @@ def check(graph, policy):
 
 
 def compiled_graph(directory, profile, policy):
+    validate_policy(policy)
     expected = policy["profiles"][profile]
     crates = expected["crate_features"]
     nodes = {}
@@ -199,8 +253,6 @@ def compiled_graph(directory, profile, policy):
     unknown = set(boundaries) - (nodes.keys() | external)
     if unknown:
         fail(f"{profile} has absent effect or authority boundaries: " + ", ".join(sorted(unknown)))
-    if roots & external:
-        fail(f"{profile} has an entrypoint declared as an external leaf")
 
     for symbol in external & nodes.keys():
         fail(f"{symbol} has MIR and cannot be treated as an external leaf")
@@ -267,6 +319,7 @@ def main(argv=None):
 
     try:
         policy = json.loads(args.policy.read_text())
+        validate_policy(policy)
         profiles = set(policy["profiles"])
         unverified = set(profiles)
         failed = False
@@ -280,7 +333,7 @@ def main(argv=None):
                 for (_, kind), trace in sorted(items.items()):
                     print(f"{profile}: {name} {kind}: {' -> '.join(trace)}")
             failed |= bool(failures or (open_paths and not args.allow_open))
-        if unverified or not profiles:
+        if unverified:
             fail("missing verified deployment profiles: " + ", ".join(sorted(unverified)))
         return int(failed)
     except (OSError, KeyError, TypeError, ValueError) as error:

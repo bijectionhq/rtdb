@@ -1,17 +1,24 @@
 from contextlib import redirect_stderr
+from copy import deepcopy
 from io import StringIO
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+import tomllib
 import unittest
 
-from call_graph import check, compiled_graph, main
+from call_graph import check, compiled_graph, main, validate_policy
+
+
+REPOSITORY = Path(__file__).resolve().parents[2]
+POLICY = REPOSITORY / "verification/authz/policy.json"
 
 
 def policy():
     return {"profiles": {"hosted": {
         "artifact": "rtdb",
         "features": ["hosted"],
+        "crate_features": {"rtdb": ["hosted"]},
         "entrypoints": {"receive": "client", "compact": "host", "health": "public"},
         "constructors": {
             "Authorized": {"authorize": ["client"]},
@@ -129,7 +136,6 @@ class CallGraphTests(unittest.TestCase):
 
     def test_pre_constructor_export_cannot_qualify(self):
         reviewed = policy()
-        reviewed["profiles"]["hosted"]["crate_features"] = {"rtdb": ["hosted"]}
         with TemporaryDirectory() as work:
             reports = Path(work)
             (reports / "old.json").write_text(json.dumps({
@@ -148,7 +154,6 @@ class CallGraphTests(unittest.TestCase):
 
     def test_mutant_protocol_callbacks_escape_the_profile_inventory(self):
         reviewed = policy()
-        reviewed["profiles"]["hosted"]["crate_features"] = {"rtdb": ["hosted"]}
         nodes = graph()["functions"]
         for node in nodes.values():
             node.update(exported=False, c_abi=False, owned_args=[node["consumes"]] if "consumes" in node else [],
@@ -185,7 +190,6 @@ class CallGraphTests(unittest.TestCase):
     def test_mutant_a_function_table_callback_escapes_the_profile_inventory(self):
         reviewed = policy()
         profile = reviewed["profiles"]["hosted"]
-        profile["crate_features"] = {"rtdb": ["hosted"]}
         profile["external_leaves"] = ["write_c_output"]
         profile["boundaries"]["write_c_output"] = {"effect": "release"}
         nodes = graph()["functions"]
@@ -243,7 +247,6 @@ class CallGraphTests(unittest.TestCase):
 
     def test_mutant_an_unreviewed_compiled_crate_cannot_hide_its_listener(self):
         reviewed = policy()
-        reviewed["profiles"]["hosted"]["crate_features"] = {"rtdb": ["hosted"]}
         with TemporaryDirectory() as work:
             reports = Path(work)
             (reports / "extra.json").write_text(json.dumps({
@@ -253,6 +256,81 @@ class CallGraphTests(unittest.TestCase):
             }))
             with self.assertRaisesRegex(ValueError, "unreviewed workspace crate unreviewed"):
                 compiled_graph(reports, "hosted", reviewed)
+
+
+class PolicySchemaTests(unittest.TestCase):
+    def test_mutant_profile_carries_an_unknown_field(self):
+        reviewed = policy()
+        reviewed["profiles"]["hosted"]["listeners"] = {}
+        with self.assertRaisesRegex(ValueError, "missing or unknown policy fields"):
+            validate_policy(reviewed)
+
+    def test_mutant_boundary_is_both_an_effect_and_a_consumer(self):
+        reviewed = policy()
+        reviewed["profiles"]["hosted"]["boundaries"]["read_store"]["authority"] = "permit"
+        with self.assertRaisesRegex(ValueError, "exactly a terminal effect or an authority consumer"):
+            validate_policy(reviewed)
+
+    def test_mutant_consumer_allows_nothing(self):
+        reviewed = policy()
+        reviewed["profiles"]["hosted"]["boundaries"]["read_with_permit"]["allows"] = []
+        with self.assertRaisesRegex(ValueError, "list of distinct names"):
+            validate_policy(reviewed)
+
+    def test_mutant_host_origin_constructs_a_client_permit(self):
+        reviewed = policy()
+        reviewed["profiles"]["hosted"]["constructors"]["Authorized"]["authorize"] = ["client", "host"]
+        with self.assertRaisesRegex(ValueError, "invalid origin for constructing Authorized"):
+            validate_policy(reviewed)
+
+    def test_mutant_artifact_features_drift_from_its_crate(self):
+        reviewed = policy()
+        reviewed["profiles"]["hosted"]["crate_features"]["rtdb"] = []
+        with self.assertRaisesRegex(ValueError, "artifact features differ"):
+            validate_policy(reviewed)
+
+    def test_mutant_entrypoint_has_an_unknown_origin(self):
+        reviewed = policy()
+        reviewed["profiles"]["hosted"]["entrypoints"]["receive"] = "operator"
+        with self.assertRaisesRegex(ValueError, "invalid entrypoint origin"):
+            validate_policy(reviewed)
+
+
+def workspace_crates():
+    """Map each compiled workspace crate name to its manifest's declared features."""
+    crates = {}
+    for manifest in sorted((REPOSITORY / "rust/crates").glob("*/Cargo.toml")):
+        package = tomllib.loads(manifest.read_text())
+        features = set(package.get("features", {})) | {"default"}
+        names = [target["name"] for target in package.get("bin", [])]
+        if (manifest.parent / "src/lib.rs").exists():
+            names.append(package["package"]["name"].replace("-", "_"))
+        for name in names:
+            crates[name] = features
+    return crates
+
+
+class ReleasePolicyTests(unittest.TestCase):
+    reviewed = json.loads(POLICY.read_text())
+
+    def test_checked_in_policy_has_the_reviewed_structure(self):
+        validate_policy(deepcopy(self.reviewed))
+
+    def test_release_profile_audits_the_release_image_features(self):
+        matrix = json.loads((REPOSITORY / "rust/release/matrix.json").read_text())
+        cli = tomllib.loads((REPOSITORY / "rust/crates/cli/Cargo.toml").read_text())
+        release = self.reviewed["profiles"]["release"]
+        self.assertEqual(release["artifact"], cli["bin"][0]["name"])
+        self.assertEqual(sorted(release["features"]),
+                         sorted(feature.removeprefix("rtdb-cli/") for feature in matrix["features"]))
+
+    def test_every_audited_crate_and_feature_is_declared_in_the_workspace(self):
+        crates = workspace_crates()
+        for profile, expected in self.reviewed["profiles"].items():
+            for crate, features in expected["crate_features"].items():
+                with self.subTest(profile=profile, crate=crate):
+                    self.assertIn(crate, crates)
+                    self.assertLessEqual(set(features), crates[crate])
 
 
 if __name__ == "__main__":
