@@ -67,6 +67,8 @@ impl Writes<'_> {
         let grant = writer.grant_witnessed(stream, &witnessed, census_moment, rtdb_tx::time_window::TimeWindow::OPEN)?;
         let kernel = Request::Resolve(resolution.clone());
         let (head, reads) = writer.pipeline.read_keys_for(&kernel, None)?;
+        let masks = head.snapshot().lineage_erasures().for_family_resolution_reads();
+        let head = head.with_lineage_erasures(Arc::new(masks));
         let frame = grant.frame().with_census_moment(census_moment.max(writer.pipeline.meta().census_fold().moment_time()));
         let claims = VerifiedClaims::default();
         let context = rtdb_tx::decide::DecisionContext::for_kernel(frame, witnessed.lower(), Timestamp::MIN, &claims);

@@ -425,6 +425,22 @@ impl LineageErasures {
         })
     }
 
+    /// The writer's private read of versions for an exact family resolution.
+    /// The inherited unit mask guards delivery immediately. Until the member
+    /// records its own erase, the writer still needs to enumerate the versions
+    /// that carry those units. Exact row masks and bulk retirement still apply.
+    pub fn for_family_resolution_reads(&self) -> Self {
+        let mut masks = self.clone();
+        for (key, erase) in &self.family {
+            if !self.resolved.contains(key) {
+                for unit in &erase.units {
+                    masks.closed.remove(unit);
+                }
+            }
+        }
+        masks
+    }
+
     pub fn has_closed_units(&self) -> bool { !self.closed.is_empty() || !self.bulk.is_empty() }
 
     pub fn closed_units(&self) -> impl Iterator<Item = [u8; 32]> + '_ {
