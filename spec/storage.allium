@@ -13,6 +13,8 @@
 -- A bucket has a fixed expiry from its class policy and covers one half-open witnessed time interval.
 -- All recovery objects, including the certificate and copies of manifests and closure effects, are authenticated under the bucket key.
 -- Regional shipments are registered before copying and are certified only after exact create-only readback in both regions.
+-- The first region in the signed pair fixes the certificate bytes by create-only publication after both inventories settle.
+-- A retry authenticates that certificate against the exact cut and publishes those same bytes in the partner region before reporting coverage.
 -- A recovery certificate binds an independent base, the contiguous suffix and the writer's keeper-authenticated tenure.
 -- The certificate's parent prefix contains the entire signed object inventory for that database cut.
 -- Preparation and restore refuse object keys outside the certificate prefix and references to the certificate itself.

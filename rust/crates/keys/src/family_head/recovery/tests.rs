@@ -73,6 +73,99 @@ fn recovery_inventory_rejects_objects_outside_its_readable_prefix() {
     }
 }
 
+#[tokio::test]
+async fn certificate_retry_uses_the_first_regions_exact_envelope() {
+    use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
+    use parking_lot::Mutex;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    struct Custody {
+        partner_available: AtomicBool,
+        stored: Mutex<BTreeMap<String, Vec<u8>>>,
+    }
+
+    #[async_trait]
+    impl RecoveryCustody for Custody {
+        async fn register_shipment(&self, _: &CertificateBody, _: &str) -> Result<()> { unreachable!() }
+
+        async fn create(&self, _: &Bucket, region: &str, locator: &str, sealed: &[u8]) -> Result<()> {
+            assert_eq!(locator, CERTIFICATE_LOCATOR);
+            if region == "west" && !self.partner_available.load(Ordering::SeqCst) {
+                return Err(fault("Test region unavailable"));
+            }
+            if let std::collections::btree_map::Entry::Vacant(slot) = self.stored.lock().entry(region.to_owned()) {
+                slot.insert(sealed.to_vec());
+                return Ok(());
+            }
+            Err(fault("Test create-only conflict"))
+        }
+
+        async fn read_sealed(&self, _: &Bucket, region: &str, locator: &str) -> Result<Vec<u8>> {
+            assert_eq!(locator, CERTIFICATE_LOCATOR);
+            self.stored.lock().get(region).cloned().ok_or_else(|| fault("Test certificate absent"))
+        }
+    }
+
+    struct Authority(PublicKey);
+
+    #[async_trait]
+    impl RecoveryAuthority for Authority {
+        async fn eligible_bucket(&self, bucket: &Bucket) -> Result<EligibleBucket> {
+            Ok(EligibleBucket {
+                bucket: bucket.clone(), window: window(), witnessed_now: Timestamp(25),
+                signed_restorable_floor: 2, key: DataKey::new([7; 32]),
+            })
+        }
+
+        async fn tenure(&self, bucket: &Bucket, epoch: NonZeroU64) -> Result<Tenure> {
+            Ok(Tenure {
+                domain: StorageDomain::new(bucket.domain.as_str())?, database: bucket.database, epoch,
+                start: 5, end: 9, signer: self.0.clone(),
+            })
+        }
+
+        async fn open_regional_bucket(&self, _: &Bucket, _: &RegionalKey) -> Result<EligibleBucket> { unreachable!() }
+        async fn committed_state(&self, _: &FamilyHeader) -> Result<CommittedRecoveryState> { unreachable!() }
+        async fn closure_interval(&self, _: IssuerMark, _: IssuerMark) -> Result<Vec<ClosureReplay>> { unreachable!() }
+        async fn register_exposure(&self, _: RecoveryExposure<'_>) -> Result<Exposure> { unreachable!() }
+    }
+
+    let active = RecoveryActivation(());
+    let signer = Ed25519KeyPair::from_seed_unchecked(&[4; 32]).unwrap();
+    let authority = Authority(PublicKey::from_raw(rtdb_crypto::SignatureAlgorithm::Ed25519, signer.public_key().as_ref()).unwrap());
+    let custody = Custody { partner_available: AtomicBool::new(false), stored: Mutex::default() };
+    let body = CertificateBody {
+        bucket: bucket(), writer_epoch: NonZeroU64::MIN, through: 7, through_time: Timestamp(18),
+        base: object("recovery/family/window/base", 7, 7, b"base"), base_marks: vec![], suffix: vec![],
+        certified: HeadIdentity { revision: 3, digest: [3; 32] },
+    };
+    let candidate = |body: CertificateBody| {
+        let signature = signer.sign(&canonical(CERTIFICATE, &body).unwrap()).as_ref().to_vec();
+        let certificate = Certificate { body, signature };
+        let sealed = aead::seal(
+            &DataKey::new([7; 32]), &certificate.body.bucket.aad(CERTIFICATE_LOCATOR).unwrap(),
+            &canonical(CERTIFICATE, &certificate).unwrap(),
+        ).unwrap();
+        CertifiedShipment { body: certificate.body, locator: CERTIFICATE_LOCATOR.into(), sealed }
+    };
+
+    let first = candidate(body.clone());
+    assert!(first.publish(&active, &custody, &authority).await.is_err());
+    let first_bytes = first.sealed;
+    assert_eq!(*custody.stored.lock(), BTreeMap::from([("east".to_owned(), first_bytes.clone())]));
+
+    custody.partner_available.store(true, Ordering::SeqCst);
+    let different = candidate(CertificateBody { through_time: Timestamp(19), ..body.clone() });
+    assert!(different.publish(&active, &custody, &authority).await.is_err());
+    assert!(!custody.stored.lock().contains_key("west"));
+
+    let retry = candidate(body);
+    assert_ne!(retry.sealed, first_bytes);
+    let settled = retry.publish(&active, &custody, &authority).await.unwrap();
+    assert_eq!(settled.0.certificate_digest, <[u8; 32]>::from(Sha256::digest(&first_bytes)));
+    assert_eq!(*custody.stored.lock(), BTreeMap::from([("east".to_owned(), first_bytes.clone()), ("west".to_owned(), first_bytes)]));
+}
+
 #[test]
 fn keeper_tenure_covers_only_its_database_domain_and_half_open_cut() {
     let bucket = bucket();

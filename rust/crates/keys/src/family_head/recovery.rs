@@ -234,17 +234,32 @@ pub struct CertifiedShipment {
 
 impl CertifiedShipment {
     /// Publish the certificate after all covered objects read back from both regions.
-    pub async fn publish(&self, custody: &dyn RecoveryCustody) -> Result<cell::ShippedDatabaseCut> {
-        for region in &self.body.bucket.regional_keys {
-            ship_exact(custody, &self.body.bucket, &region.region, &self.locator, &self.sealed).await?;
+    pub async fn publish(
+        &self, active: &RecoveryActivation, custody: &dyn RecoveryCustody, authority: &dyn RecoveryAuthority,
+    ) -> Result<cell::ShippedDatabaseCut> {
+        let bucket = &self.body.bucket;
+        authority.eligible_bucket(bucket).await?.check(bucket)?;
+        let [first, partner] = &bucket.regional_keys;
+        let put = custody.create(bucket, &first.region, &self.locator, &self.sealed).await;
+        let sealed = match custody.read_sealed(bucket, &first.region, &self.locator).await {
+            Ok(sealed) => sealed,
+            Err(error) => { put?; return Err(error); }
+        };
+        let tenure = authority.tenure(bucket, self.body.writer_epoch).await?;
+        let live = authority.eligible_bucket(bucket).await?;
+        live.check(bucket)?;
+        if open_certificate(active, bucket, &live, &tenure, &self.locator, &sealed)? != self.body {
+            return Err(fault("The registered certificate locator holds a different recovery cut"));
         }
+        drop(live);
+        ship_exact(custody, bucket, &partner.region, &self.locator, &sealed).await?;
         Ok(cell::ShippedDatabaseCut(cell::DatabaseCut {
             bucket: self.body.bucket.clone(),
             writer_epoch: self.body.writer_epoch,
             covered_position: self.body.through,
             covered_time: self.body.through_time,
             certificate_locator: self.locator.clone(),
-            certificate_digest: Sha256::digest(&self.sealed).into(),
+            certificate_digest: Sha256::digest(&sealed).into(),
         }))
     }
 }
@@ -305,6 +320,7 @@ fn open_certificate(
 #[async_trait]
 pub trait RecoveryCustody: Send + Sync {
     /// Record every exact destination durably before any bytes are copied.
+    /// An exact retry reopens the original registration for this certificate locator.
     async fn register_shipment(&self, body: &CertificateBody, certificate_locator: &str) -> Result<()>;
     /// Create absent bytes in the admitted bucket. An existing object is immutable.
     async fn create(&self, bucket: &Bucket, region: &str, locator: &str, sealed: &[u8]) -> Result<()>;

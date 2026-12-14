@@ -126,6 +126,8 @@ Hosted purge receipts include a Replica line once the regional key and deletion 
 
 The checkpoint and fenced-segment manifests authenticate their own contents.
 The E2 coverage journal commits a Cell manifest after both regions read back the exact sealed v2 database certificates and their signed inventories.
+The first region in the signed pair fixes the sealed certificate bytes by create-only publication.
+A retry authenticates that durable winner against the same certificate body and copies its exact bytes to the partner before reporting coverage.
 A witness barrier selects the complete database census and a dependency-closed vector of cuts.
 The Cell manifest binds that barrier, the region pair and a common grant prefix with one certificate locator and digest per database.
 The manifest link and its successor chain reach a fresh key-home issuer mark.
