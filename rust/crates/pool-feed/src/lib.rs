@@ -845,6 +845,8 @@ pub enum FeedEnd {
     NotInScope,
     /// The owner rejected the request as malformed.
     MalformedRequest,
+    /// Storage denied the request definitively.
+    StorageDenied { operation: logkeeper_contract::ObjectOperation, object: String },
     /// The keeper's reply failed integrity checks.
     Corrupted,
     /// Bounded backoff exhausted; carries the resumable [`FeedPosition`].
@@ -859,6 +861,7 @@ impl FeedEnd {
     pub fn into_anomaly(self) -> Anomaly {
         match self {
             Self::NotInScope => rtdb_log::log_error(Refusal::NotInScope),
+            Self::StorageDenied { operation, object } => rtdb_log::log_error(Refusal::StorageDenied { operation, object }),
             Self::MalformedRequest => rtdb_log::log_error(Refusal::Malformed),
             Self::Corrupted => rtdb_log::log_error(Refusal::Corrupted),
             Self::Unavailable { .. } => Anomaly::from_code(crate::errors::UNAVAILABLE, "Pool feed subscription ended after bounded backoff"),
@@ -972,6 +975,9 @@ impl FeedSubscription {
                 Err(FeedPollError::KeeperRefused(Refusal::NotInScope)) => return FeedEnd::NotInScope,
                 Err(FeedPollError::KeeperRefused(Refusal::Malformed)) => return FeedEnd::MalformedRequest,
                 Err(FeedPollError::KeeperRefused(Refusal::Corrupted)) => return FeedEnd::Corrupted,
+                Err(FeedPollError::KeeperRefused(Refusal::StorageDenied { operation, object })) => {
+                    return FeedEnd::StorageDenied { operation, object };
+                }
                 Err(FeedPollError::KeeperRefused(_)) => {
                     consecutive_failures = consecutive_failures.saturating_add(1);
                     if consecutive_failures >= self.config.max_consecutive_failures {
@@ -1024,6 +1030,9 @@ impl PoolFeedVerifier {
             return false;
         }
         let verifier = self.log.verifier.as_ref();
+        if !genesis.verify_writer_binding(verifier) {
+            return false;
+        }
         match &genesis.predecessor {
             Predecessor::Empty => true,
             Predecessor::Checkpoint(checkpoint) => checkpoint.verify_evidence(verifier).is_ok(),

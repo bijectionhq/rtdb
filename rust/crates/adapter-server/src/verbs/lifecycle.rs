@@ -283,6 +283,7 @@ mod restore_tests {
         source.feed_key = FeedKey::for_database(source.db.db);
         source.db.pool = logkeeper_testkit::test_pool("p");
         source.db.cell = CellId::new("c").unwrap();
+        let source = logkeeper_testkit::bind_writer(source);
         let seal = seal(signer, &source, 0, 8, chain_base(source.id()), [8; 32], 8);
         let predecessor = Predecessor::Checkpoint(Box::new(Checkpoint {
             db: source.db.clone(), through: seal.last, chain: seal.chain, root: [2; 32], last_masking: Lsn(0),
@@ -291,7 +292,7 @@ mod restore_tests {
         let mut marker = genesis(signer, 9, predecessor);
         marker.db = source.db;
         marker.feed_key = source.feed_key;
-        marker
+        logkeeper_testkit::bind_writer(marker)
     }
 
     #[test]
@@ -655,6 +656,13 @@ mod seal_terminal_tests {
         struct TrustedKeepers([[u8; 32]; 2]);
 
         impl IdentityVerifier for TrustedKeepers {
+            fn verify_caller(
+                &self, at_ms: u64, kind: SignKind, message: &[u8], signature: &IdentitySignature,
+            ) -> Option<logkeeper_contract::Caller> {
+                logkeeper_testkit::TestIdentities::new().verify_caller(at_ms, kind, message, signature)
+            }
+
+
             fn verify_identity(&self, keeper: KeeperId, _: u64, kind: SignKind, message: &[u8], signature: &IdentitySignature) -> Option<Zone> {
                 let key = match keeper.0 {
                     1 => &self.0[0],

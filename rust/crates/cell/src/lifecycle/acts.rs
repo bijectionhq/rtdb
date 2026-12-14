@@ -256,6 +256,12 @@ pub enum SealOutcome {
     Equivocated(EquivocationReport),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum BirthAdmission {
+    Fresh,
+    Replay,
+}
+
 /// The one injected storage port backing [`LifecycleActs`] (Pass C §4: `seam` deleted, one
 /// injected storage port stays). It keeps `LifecycleActs` testable over in-memory or real
 /// Logkeeper heads.
@@ -272,13 +278,12 @@ pub trait HeadAuthority: Send + Sync {
     async fn selected_loss(&self, db: Db, version: u64) -> Result<LossOrder>;
     async fn resume_cut(&self, db: Db, expected_version: u64, fence: SuspensionCut) -> Result<ResumeCut>;
     /// Births `db` (`Heads::birth` → `Cold`); create-only, so a retry answers the birth that stands.
-    async fn birth(&self, db: Db, plan: BirthPlan) -> Result<Born>;
+    async fn birth(&self, db: Db, plan: BirthPlan, admission: BirthAdmission) -> Result<Born>;
     /// Prepares a two-phase fork child (`PrepareFork` / `PrepareFilteredFork`): verifies parent cut
     /// evidence and time, arms fork expiry and stages the child's `Cold{ForkRoot}` without binding a name.
     async fn prepare_fork(&self, child: Db, fork: PreparedFork) -> Result<Born>;
-    /// Refuses an id anything ever used, read fresh: a head (an ended one is `crate::errors::PLANNED_ENDED`), a disposal
-    /// tombstone, or a birth root no head followed.
-    async fn require_unclaimed(&self, db: Db) -> Result<()>;
+    /// Refuses an id with a disposal tombstone or pre-existing birth media before recording a genesis claim.
+    async fn require_unused_media(&self, db: Db) -> Result<()>;
     /// Pass E's pure `derive` over `db`'s committed state, with or without a writer.
     async fn derive(&self, db: Db, disposition: Disposition) -> Result<DueSet>;
     /// Appends pass B's `Record::HistoryWindow` (an admitted window edit) on the writer this node holds of `db`,

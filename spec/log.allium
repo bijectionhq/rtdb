@@ -106,6 +106,12 @@ value SegmentGenesis {
 
 -- Hosted placement uses regional Availability Zone IDs for keeper groups, discovery hints and genesis members.
 -- A keeper uses its certified zone to admit a genesis and advertise placement.
+-- The writer signs its database, feed key, base, nonce, key identity, node and segment key with its authenticated node identity.
+-- The segment identifier commits to the writer binding signature digest.
+-- Keepers and RTDB's genesis verifiers check that signature at the genesis issue time and require the leaf to name the recorded key, node, cell, storage domain and pool.
+-- Log format 25, segment wire 0xD6 and keeper store version 6 form the writer-binding cutover.
+-- Birth and unborn retirement contend on the same head key using create-only writes.
+-- The head writer provisions its tagged seal-preparation object before publishing the birth.
 -- A call to a genesis member requires its TLS certificate to agree with the recorded zone.
 -- A fence quorum counts only signatures whose certified zone agrees with the corresponding genesis member.
 -- A historical genesis with an account-local AZ name cannot be opened through the hosted keeper boundary.

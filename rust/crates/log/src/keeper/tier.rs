@@ -11,11 +11,12 @@ use std::{
 };
 
 use logkeeper::{
-    KeeperDirectory, KeeperPort, KeeperSet, Log, LogConfig, NODE_BUCKETS, Objects,
+    KeeperPort, KeeperSet, Log, LogConfig, NODE_BUCKETS, Objects,
 };
-use logkeeper_contract::{CellId, IdentityVerifier, MAX_ADVANCE_HOLD_MS, Member, PoolId, RootFetch, Scope, SegmentKeys, Zone};
+use logkeeper_contract::{CellId, IdentityVerifier, MAX_ADVANCE_HOLD_MS, Member, PoolId, Refusal, RootFetch, Scope, SegmentKeys, Zone};
 
-use crate::scoped_head::{RootTime, ScopedHeadRegisters};
+use super::KeeperDirectory;
+use crate::scoped_head::{RootTime, ScopedHeadRegisters, read_error};
 
 /// How much of the cell's keeper hints a node reads and how many appends its writers keep in flight. A
 /// zone's hint buckets split as it grows, so no bucket count is configured.
@@ -175,12 +176,12 @@ impl LogTier {
     }
 
     /// Refreshes the client's keeper placement and the shared discovery from its zone hints.
-    pub async fn refresh_keepers(&self) -> io::Result<usize> {
+    pub async fn refresh_keepers(&self) -> Result<usize, Refusal> {
         let Placement::Hints(directory) = &self.placement else {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "keeper refresh requires hint placement"));
+            return Err(Refusal::InvalidBasis);
         };
-        let log = self.log()?;
-        directory.refresh(&log).await
+        let log = self.log().map_err(|_| Refusal::Corrupted)?;
+        directory.refresh(&log).await.map_err(read_error)
     }
 
     /// The segment lifetime every client of this tier rolls segments within.

@@ -4,11 +4,11 @@
 use std::io;
 use std::sync::Arc;
 
-use logkeeper::{Objects, KeeperDirectory, KeeperPort, TransportPort};
+use logkeeper::{Objects, KeeperPort, TransportPort};
 use logkeeper_contract::{CellId, IdentityVerifier};
 use logkeeper_net::{CaIdentityVerifier, Transport};
 use rtdb_identity::{NodeIdentity, Trust};
-use rtdb_log::keeper::{KeeperBoundary, Placement, Scale, Zones};
+use rtdb_log::keeper::{KeeperBoundary, KeeperDirectory, Placement, Scale, Zones};
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::names::AvailabilityZoneId;
 use rtdb_keys::StorageDomain;
@@ -124,5 +124,12 @@ mod tests {
         let (boundary, transport) = open(&identity, &domain, hints, Scale::default(), zones).unwrap();
         assert!(matches!(boundary.placement, Placement::Hints(_)));
         transport.renew(&identity).unwrap();
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
+        let kind = logkeeper_contract::SignKind::WriterBinding;
+        let signature = transport.0.sign(kind, b"binding").unwrap();
+        let verifier = verifier(identity.trust());
+        let caller = verifier.verify_caller(now, kind, b"binding", &signature).unwrap();
+        assert_eq!(caller, *transport_identity(&identity).unwrap().caller());
+        assert_eq!(verifier.verify_caller(now, kind, b"other binding", &signature), None);
     }
 }

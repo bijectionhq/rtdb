@@ -45,7 +45,7 @@
         "rust/crates/deploy/src/iam.rs"
       ],
       "require": {
-        "unconditional typed register writes are denied in their physical space": "Statement::deny\\(\"DenyUnconditionalWrites\",\\s*vec!\\[\"s3:PutObject\"\\],\\s*vec!\\[Resource::TypedRegisters,\\s*Resource::AllHeadObjects,\\s*Resource::AllHeadAnnexes\\],\\s*Condition::Unconditional\\)[\\s\\S]*?fn paths\\([\\s\\S]*?Self::TypedRegisters => vec!\\[typed_registers_path\\(\\)\\][\\s\\S]*?Self::AllHeadObjects => vec!\\[format!\\(\"\\{\\}\\*\", HeadCensus::PREFIX\\)\\][\\s\\S]*?fn resource_expression\\([\\s\\S]*?Resource::TypedRegisters => one\\(typed_registers_path\\(\\)\\)[\\s\\S]*?Resource::AllHeadObjects => one\\(format!\\(\"\\{\\}\\*\", HeadCensus::PREFIX\\)\\)"
+        "unconditional typed register writes are denied in their physical space": "Statement::deny\\(\"DenyUnconditionalWrites\",\\s*vec!\\[\"s3:PutObject\"\\],\\s*vec!\\[Resource::TypedRegisters,\\s*Resource::AllHeadObjects,\\s*Resource::AllHeadAnnexes\\],\\s*Condition::Unconditional\\)[\\s\\S]*?fn paths\\([\\s\\S]*?Self::TypedRegisters => vec!\\[typed_registers_path\\(\\)\\][\\s\\S]*?Self::AllHeadObjects => vec!\\[cell_prefixes\\(Part::Id\\(&cell\\)\\)\\.heads\\.pattern\\(\\)\\][\\s\\S]*?fn resource_expression\\([\\s\\S]*?Resource::TypedRegisters => one\\(typed_registers_path\\(\\)\\)[\\s\\S]*?Resource::AllHeadObjects => one\\(cell_prefixes\\(cell\\)\\.heads\\.pattern\\(\\)\\)"
       }
     },
     {

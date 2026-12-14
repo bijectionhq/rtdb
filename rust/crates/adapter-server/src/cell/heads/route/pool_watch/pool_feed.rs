@@ -144,7 +144,7 @@ impl PoolWatch {
 
 fn feed_end_refusal(end: FeedEnd) -> Option<Reason> {
     Some(match end {
-        FeedEnd::NotInScope => Reason::Forbidden(Empty {}),
+        FeedEnd::NotInScope | FeedEnd::StorageDenied { .. } => Reason::Forbidden(Empty {}),
         end @ FeedEnd::MalformedRequest => reason_for_anomaly(&end.into_anomaly()),
         FeedEnd::Unavailable { .. } => Reason::Unavailable(Empty {}),
         FeedEnd::Corrupted | FeedEnd::MalformedFrame { .. } => incomplete(),

@@ -5,7 +5,7 @@
         "rust/crates/deploy/src/iam.rs"
       ],
       "require": {
-        "head resources derive only from the registered domain": "Self::DomainHeads\\ =>\\ vec!\\[format!\\(\"head/\\{\\}/\\*\",\\ facts\\.domain\\)\\][\\s\\S]*?Resource::DomainHeads\\ =>\\ one\\(\"head/\\$\\{domain\\}/\\*\"\\.into\\(\\)\\)"
+        "head resources derive only from the registered domain": "let domain = DomainId::new\\(facts\\.domain\\.as_str\\(\\)\\)\\.expect\\(\"validated domain name\"\\);[\\s\\S]*?Self::DomainHeads => vec!\\[domain_prefixes\\(Part::Id\\(&cell\\), Part::Id\\(&domain\\)\\)\\.heads\\.pattern\\(\\)\\][\\s\\S]*?let domain = Part::Symbol\\(\"\\$\\{domain\\}\"\\);[\\s\\S]*?Resource::DomainHeads => one\\(domain_prefixes\\(cell, domain\\)\\.heads\\.pattern\\(\\)\\)"
       }
     },
     {

@@ -1396,7 +1396,8 @@ mod pool_desk {
         let signer = Signer::from_seed(&[7; 32]);
         let db = DbId(u128::from_be_bytes(*database.as_bytes()));
         let members = (1..=3).map(|id| Member { keeper: KeeperId(id), zone: Zone::new(format!("euw1-az{id}")).unwrap() }).collect();
-        let genesis = SegmentGenesis {
+        let genesis = logkeeper_testkit::bind_writer(SegmentGenesis {
+            writer_binding: logkeeper_testkit::unbound_writer(),
             format: LOG_FORMAT,
             db: DbRef { cell: CellId::new("c").unwrap(), pool: logkeeper_testkit::test_pool("p"), db },
             feed_key: FeedKey::for_database(db),
@@ -1409,7 +1410,7 @@ mod pool_desk {
             masking_base: Lsn(0),
             nonce: 1,
             last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS), time_floor: 0,
-        };
+        });
         let opening = FrameOpening {
             header: FrameHeader::Genesis { segment: genesis.id(),
                 coordinates: Default::default(),

@@ -240,9 +240,12 @@ impl HeadAuthority for Trace {
         Ok(SealOutcome::Sealed { version: state.0, lsn: state.1, writer_epoch: *self.epoch.lock() })
     }
 
-    async fn birth(&self, db: Db, plan: BirthPlan) -> Result<Born> {
+    async fn birth(&self, db: Db, plan: BirthPlan, admission: BirthAdmission) -> Result<Born> {
         let mut births = self.births.lock();
         if let Some(index) = births.iter().position(|(born, _)| *born == db) {
+            if admission == BirthAdmission::Fresh {
+                return Err(Anomaly::from_code(crate::errors::CLAIMED_ID_TAKEN, format!("{db} is used")));
+            }
             assert_eq!(births[index].1, plan, "a retried birth replays the same plan");
             self.events.lock().push(format!("birth-replayed:{db}"));
         } else {
@@ -262,11 +265,12 @@ impl HeadAuthority for Trace {
                 window: fork.window,
                 custody_edep: fork.custody_edep,
             },
+            BirthAdmission::Replay,
         )
         .await
     }
 
-    async fn require_unclaimed(&self, db: Db) -> Result<()> {
+    async fn require_unused_media(&self, db: Db) -> Result<()> {
         if self.births.lock().iter().any(|(born, _)| *born == db) {
             return Err(Anomaly::from_code(crate::errors::CLAIMED_ID_TAKEN, format!("{db} is used")));
         }
@@ -689,7 +693,7 @@ async fn a_first_claim_is_born_only_where_nothing_used_the_id_and_a_retry_finish
     let control = founder_control().await;
     records.create_founder_authority(&acts.cell, db, &acts.pool, rtdb_tx::founder_authority::StaleWorkBound::Undeclared, &control).await.unwrap();
     let founder = records.open_founder_birth(&acts.cell, db, &acts.pool).await.unwrap();
-    acts.heads.birth(db, BirthPlan::Created { founder, custody_edep: None, window, census: CensusRegister::ungrouped() }).await.unwrap();
+    acts.heads.birth(db, BirthPlan::Created { founder, custody_edep: None, window, census: CensusRegister::ungrouped() }, BirthAdmission::Fresh).await.unwrap();
 
     let refused = acts.act(create(IdClaim::First)).await.unwrap_err();
     assert_eq!(refused.code, crate::errors::CLAIMED_ID_TAKEN);

@@ -2009,10 +2009,10 @@ impl Writes<'_> {
     }
 
     pub(super) fn mutation_failed(&mut self, error: SegmentLogError) -> Anomaly {
-        if matches!(error, SegmentLogError::Fenced | SegmentLogError::Unauthorized | SegmentLogError::NotInScope | SegmentLogError::Ended { .. }) {
+        if matches!(error, SegmentLogError::Fenced | SegmentLogError::Unauthorized | SegmentLogError::NotInScope | SegmentLogError::StorageDenied { .. } | SegmentLogError::Ended { .. }) {
             self.database.seat.epoch = None;
         }
-        if matches!(error, SegmentLogError::Fenced | SegmentLogError::Unauthorized | SegmentLogError::NotInScope | SegmentLogError::Ended { .. }
+        if matches!(error, SegmentLogError::Fenced | SegmentLogError::Unauthorized | SegmentLogError::NotInScope | SegmentLogError::StorageDenied { .. } | SegmentLogError::Ended { .. }
             | SegmentLogError::Conflict { .. } | SegmentLogError::Unavailable)
         {
             self.withdraw_writer();

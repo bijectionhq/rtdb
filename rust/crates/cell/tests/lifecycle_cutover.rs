@@ -214,7 +214,7 @@ impl HeadAuthority for FakeHeads {
         Ok(SealOutcome::Sealed { version: entry.0, lsn: entry.1, writer_epoch: entry.2 })
     }
 
-    async fn birth(&self, db: Db, _plan: BirthPlan) -> Result<Born> {
+    async fn birth(&self, db: Db, _plan: BirthPlan, _: rtdb_cell::lifecycle::acts::BirthAdmission) -> Result<Born> {
         self.heads.lock().entry(db).or_insert((1, 0, 1, Standing::default()));
         let bytes = db.0.as_bytes().to_vec();
         self.births.lock().insert(db, bytes.clone());
@@ -230,7 +230,7 @@ impl HeadAuthority for FakeHeads {
         Ok(Born { version: 1, lsn: fork.cut.position, writer_epoch: 2, birth_bytes: bytes, loss_cut: None })
     }
 
-    async fn require_unclaimed(&self, db: Db) -> Result<()> {
+    async fn require_unused_media(&self, db: Db) -> Result<()> {
         if self.heads.lock().contains_key(&db) {
             return Err(Anomaly::from_code(rtdb_cell::errors::CLAIMED_ID_TAKEN, "used"));
         }

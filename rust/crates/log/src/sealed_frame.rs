@@ -407,7 +407,8 @@ pub(crate) mod tests {
                 zone: Zone::new(format!("euw1-az{id}")).unwrap(),
             })
             .collect();
-        SegmentGenesis {
+        logkeeper_testkit::bind_writer(SegmentGenesis {
+            writer_binding: logkeeper_testkit::unbound_writer(),
             format: LOG_FORMAT,
             db: DbRef {
                 cell: CellId::new("cell").unwrap(),
@@ -424,7 +425,7 @@ pub(crate) mod tests {
             masking_base: Lsn(0),
             nonce: 1,
             last_allowed: Lsn(base.0 - 1 + logkeeper_contract::MAX_SEGMENT_RECORDS), time_floor: 0,
-        }
+        })
     }
 
     #[test]

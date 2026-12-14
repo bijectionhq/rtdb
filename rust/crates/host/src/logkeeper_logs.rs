@@ -64,7 +64,7 @@ impl SegmentKeyReconciliation for SegmentKeyHome {
 /// store ([`LogkeeperLogs::refresh_keepers`]), never from a configured list: a node reads the leaves of its own few hash
 /// points in each of the cell's zones, a segment's members are the better loaded of two rendezvous candidates per zone
 /// among their eligible hints, and the transport dials the address each hint names, learned by the cell's one
-/// [`logkeeper::KeeperDirectory`] until its hint expires, or else looked up. A stale hint costs a failed genesis, never safety.
+/// [`rtdb_log::keeper::KeeperDirectory`] until its hint expires, or else looked up. A stale hint costs a failed genesis, never safety.
 pub(crate) struct LogkeeperLogs {
     tier: Arc<LogTier>,
     cell_id: CellId,
@@ -97,9 +97,7 @@ impl LogkeeperLogs {
     /// The transport dials the learned addresses until their hints expire.
     /// Returns how many are eligible.
     pub(crate) async fn refresh_keepers(&self) -> Result<usize> {
-        self.tier.refresh_keepers().await.map_err(|error| {
-            Anomaly::from_code(crate::errors::KEEPER_HINTS, format!("The keeper hints could not be read: {error:?}"))
-        })
+        self.tier.refresh_keepers().await.map_err(rtdb_log::log_error)
     }
 
     /// Refreshes keeper hints until cancelled.

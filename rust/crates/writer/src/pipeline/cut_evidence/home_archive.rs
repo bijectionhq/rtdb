@@ -220,12 +220,13 @@ mod tests {
         let signer = Signer::generate().unwrap();
         let at = Lsn(1);
         let db = DbRef { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool"), db: DbId(1) };
-        let genesis = SegmentGenesis {
+        let genesis = logkeeper_testkit::bind_writer(SegmentGenesis {
+            writer_binding: logkeeper_testkit::unbound_writer(),
             format: LOG_FORMAT, feed_key: FeedKey::for_database(db.db), db, writer: [1; 32],
             writer_node: NodeId(1), segment_key: signer.public_key(), base: at, predecessor: Predecessor::Empty,
             members: (1..=3).map(|id| Member { keeper: KeeperId(id), zone: Zone::new(format!("euw1-az{id}")).unwrap() }).collect(),
             masking_base: Lsn(0), nonce: 1, last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS), time_floor: 0,
-        };
+        });
         let header = FrameHeader::Continuing(ContinuingHeader {
             segment: genesis.id(), idle_rounds: Vec::new(), time: ContinuingTime::Untimed,
             coordinates: FrameCoordinates::default(), digest: [3; 32], commitment: None,

@@ -1,10 +1,11 @@
 mod annex_records;
-pub use annex_records::{HEAD_ANNEX_PREFIX, checked_control_body, control_record_key};
+pub use annex_records::{checked_control_body, control_record_key};
 
 use std::{future::Future, sync::{Arc, Mutex, OnceLock, Weak}};
 
 use bytes::Bytes;
-use logkeeper::{Condition, FencedPrefix, Log, RegisterError, Objects, Tag, head_key};
+use logkeeper::{Condition, FencedPrefix, Log, RegisterError, Objects, Tag};
+use logkeeper::locator::{HEAD_ROOT, head_key};
 use logkeeper::seal_plan::{Planned, Recovered, successor};
 use logkeeper_contract::{BatchSeal, BoxFuture, CheckpointEvidence, DbRef, Digest32, EndCause, Head, HeadRecord, HeadSlot, HeadVersion, Lsn, Predecessor, ReadResult, RootBasis, Scope, SegmentReads, Refusal, SegmentId, SegmentRef, UnbornFenceReceipt, Versioned};
 use logkeeper_contract::{
@@ -156,6 +157,8 @@ pub(crate) fn resume_refusal() -> Refusal {
 pub(crate) fn read_error(error: RegisterError) -> Refusal {
     match error {
         RegisterError::Busy | RegisterError::Lost => Refusal::Busy,
+        RegisterError::Denied { operation, object } => Refusal::StorageDenied { operation, object },
+        RegisterError::Unprovisioned { .. } => Refusal::Corrupted,
         RegisterError::Refused { code, detail } => Refusal::JudgeRefused { code, detail },
         RegisterError::Ambiguous | RegisterError::Failed(_) => Refusal::Unreachable,
     }
@@ -426,7 +429,7 @@ pub struct HeadCensus {
 
 impl HeadCensus {
     /// Physical prefix for the recovery listing and its deployment grant.
-    pub const PREFIX: &'static str = "head/";
+    pub const PREFIX: &'static str = HEAD_ROOT;
 
     pub fn new(bucket: Arc<dyn logkeeper_proto::Bucket>) -> Self {
         let heads = ScopedHeadRegisters::new(bucket.clone());
@@ -663,6 +666,7 @@ impl ScopedHeadRegisters {
         if let Some((id, _)) = self.move_control(&db, &head.into()).await.map_err(|error| {
             match error {
                 Refusal::Unreachable | Refusal::Busy => RegisterError::Busy,
+                Refusal::StorageDenied { operation, object } => RegisterError::denied(operation, object),
                 _ => malformed(),
             }
         })? {
@@ -1429,6 +1433,9 @@ impl ScopedHeadRegisters {
             };
             if key != head_key(&next.db) { return Err(malformed()); }
             if condition == Condition::Absent && next.version != HeadVersion(1) { return Err(malformed()); }
+            if condition == Condition::Absent {
+                self.provision_preparations(&next.db).await?;
+            }
             let envelope = match write {
                 HeadWrite::Direct => None,
                 HeadWrite::Seal(envelope) => {

@@ -300,6 +300,7 @@ impl DatabaseLog {
         self.segment_keys.delete(&self.db, id).await.map_err(|error| {
             let refusal = match error {
                 SegmentKeyError::Busy(_) => Refusal::Busy,
+                SegmentKeyError::Denied { operation, object } => Refusal::StorageDenied { operation, object },
                 SegmentKeyError::Corrupt(_) => Refusal::Corrupted,
                 SegmentKeyError::Invalid(_) => Refusal::InvalidSegmentKey,
                 SegmentKeyError::Punctured | SegmentKeyError::NotFound | SegmentKeyError::Conflict
@@ -868,7 +869,16 @@ impl DatabaseLog {
     /// Checks a head of this database as read ([`Head::check_basis`]), each checkpoint's evidence under the verifier.
     /// The head carries its own root bytes, which the basis names by digest, so nothing is fetched.
     pub fn check_head(&self, head: &Head) -> ReadResult<()> {
-        head.check_basis(&self.db, self.verifier.as_ref(), None)
+        let verifier = self.verifier.as_ref();
+        let genesis = match head {
+            Head::Hot { genesis, .. } => Some(genesis),
+            Head::End { cause: EndCause::Terminal { last: Some(last), .. }, .. } => Some(last.as_ref()),
+            _ => None,
+        };
+        if genesis.is_some_and(|genesis| !genesis.verify_writer_binding(verifier)) {
+            return Err(Refusal::Corrupted);
+        }
+        head.check_basis(&self.db, verifier, None)
     }
 }
 
@@ -912,6 +922,9 @@ pub fn fork_child(parent: &Checkpoint, cap: Lsn) -> Cut {
 /// could drop a record.
 pub fn fenced_end(verifier: &dyn IdentityVerifier, segment: &SegmentRef, certificate: FenceCertificate) -> Result<(Lsn, Digest32)> {
     let refused = || Anomaly::from_code(crate::errors::FENCE_CERTIFICATE, "The fence's certificate does not hold a quorum of signed replies");
+    if !segment.genesis.verify_writer_binding(verifier) {
+        return Err(refused());
+    }
     match certificate.check_for(segment.id, segment.genesis.predecessor_end(), &segment.genesis.members, verifier) {
         Ok((end, chain, true)) => Ok((end, chain)),
         Ok((_, _, false)) | Err(_) => Err(refused()),

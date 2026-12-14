@@ -15,13 +15,9 @@ impl Seats {
         }))
     }
 
-    /// Refuses an id anything ever used, read fresh: a head (an ended one is [`crate::errors::PLANNED_ENDED`]), a
-    /// disposal tombstone, or a birth root that no head followed.
-    pub async fn require_unclaimed(&self, db: Db) -> Result<()> {
+    /// Rejects a disposal tombstone or an existing birth root during a fresh claim.
+    pub async fn require_unused_media(&self, db: Db) -> Result<()> {
         let name = db.to_string();
-        if let Some(existing) = self.observe(db).await? {
-            return Err(decide::claim_refused(&name, db, &existing.head.value));
-        }
         let storage = self.databases.opener();
         if storage.disposed(db.0).await? {
             return Err(Anomaly::from_code(crate::errors::PLANNED_ENDED, format!("{name} is disposed")));
@@ -32,20 +28,17 @@ impl Seats {
         Ok(())
     }
 
-    /// Births `db` `Cold` with no writer. Create-only: a head already there is the birth that stands, and a
-    /// retry answers it.
-    pub async fn birth(&self, db: Db, plan: &crate::lifecycle::acts::BirthPlan) -> Result<crate::lifecycle::acts::Born> {
-        use crate::lifecycle::acts::BirthPlan;
+    /// Publishes a cold head create-only and settles a replay against the occupying head.
+    pub async fn birth(
+        &self, db: Db, plan: &crate::lifecycle::acts::BirthPlan, admission: crate::lifecycle::acts::BirthAdmission,
+    ) -> Result<crate::lifecycle::acts::Born> {
+        use crate::lifecycle::acts::{BirthAdmission, BirthPlan};
         if let BirthPlan::Created { founder, .. } = plan {
             founder.require_birth(&self.cell, db, &self.pool)?;
         }
-        if let Some(existing) = self.observe(db).await? {
-            if matches!(existing.head.value, Head::End { .. }) {
-                return Err(Anomaly::from_code(crate::errors::PLANNED_ENDED, format!("{db} ended; no database is born under it again")));
-            }
-            return self.born(db, existing).await;
-        }
-        if self.databases.opener().disposed(db.0).await? {
+        if admission == BirthAdmission::Fresh {
+            self.require_unused_media(db).await?;
+        } else if self.databases.opener().disposed(db.0).await? {
             return Err(Anomaly::from_code(crate::errors::PLANNED_ENDED, format!("{db} is disposed")));
         }
         let (root, basis) = match plan {
@@ -75,12 +68,17 @@ impl Seats {
                 log.adopt_fork_with_deadlines(image.root.clone(), image.basis.clone(), deadlines).await
             }
         };
-        match created {
-            Ok(_) | Err(WriteError::Definite(Refusal::Exists)) => {}
-            Err(error @ WriteError::Unknown(_)) => if self.observe(db).await?.is_none() { return Err(write_error(error)) },
+        let born = match created {
+            Ok(_) => self.observe(db).await?.ok_or_else(|| log_error(Refusal::Corrupted))?,
+            Err(WriteError::Definite(Refusal::Exists)) => {
+                let existing = self.observe(db).await?.ok_or_else(|| log_error(Refusal::Corrupted))?;
+                if admission == BirthAdmission::Fresh || matches!(existing.head.value, Head::End { .. }) {
+                    return Err(decide::claim_refused(&db.to_string(), db, &existing.head.value));
+                }
+                existing
+            }
             Err(error) => return Err(write_error(error)),
-        }
-        let born = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+        };
         self.born(db, born).await
     }
 

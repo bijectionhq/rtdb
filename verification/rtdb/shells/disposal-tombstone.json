@@ -96,7 +96,7 @@
         "rust/crates/cell/src/lifecycle/seats/birth.rs"
       ],
       "require": {
-        "claiming a database checks its head before any storage evidence": "pub\\s+async\\s+fn\\s+require_unclaimed\\(\\&self,\\s*db:\\s*Db\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*let\\s+name\\s*=\\s*db\\.to_string\\(\\);\\s*if\\s+let\\s+Some\\(existing\\)\\s*=\\s*self\\.observe\\(db\\)\\.await\\?\\s*\\{\\s*return\\s+Err\\(decide::claim_refused\\(&name,\\s*db,\\s*&existing\\.head\\.value\\)\\);\\s*\\}\\s*let\\s+storage\\s*=\\s*self\\.databases\\.opener\\(\\);\\s*if\\s+storage\\.disposed\\(db\\.0\\)\\.await\\?"
+        "birth refuses disposed media and decides head occupation by create-only publication": "pub async fn require_unused_media\\([^}]+?self\\.databases\\.opener\\(\\);\\s*if storage\\.disposed\\(db\\.0\\)\\.await\\?[\\s\\S]*?let created = match basis \\{\\s*RootBasis::Empty => log\\.create\\(root\\)\\.await,[\\s\\S]*?Err\\(WriteError::Definite\\(Refusal::Exists\\)\\) => \\{\\s*let existing = self\\.observe\\(db\\)\\.await\\?\\.ok_or_else\\(\\|\\| log_error\\(Refusal::Corrupted\\)\\)\\?;\\s*if admission == BirthAdmission::Fresh \\|\\| matches!\\(existing\\.head\\.value, Head::End \\{ \\.\\. \\}\\) \\{\\s*return Err\\(decide::claim_refused\\("
       }
     },
     {

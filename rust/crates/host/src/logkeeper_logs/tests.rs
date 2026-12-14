@@ -4,7 +4,7 @@ use bytes::Bytes;
 use logkeeper_contract::{CellId, Head, KeyDigest, Lsn, NodeId as LogNode, Next, Record, Refusal, RootBasis, WriteError};
 use logkeeper_net::Discovery;
 use logkeeper_proto::{Bucket as _, Objects as _};
-use logkeeper_proto::{HintState, KeeperHint, index_hint};
+use logkeeper_proto::{HintState, KeeperHint, NamedBuckets, index_hint, provision_zone};
 use rtdb_store::register::{Pool, RegisterStore};
 use rtdb_log::CellLimits;
 
@@ -182,9 +182,9 @@ async fn certified(authority: &Arc<rtdb_identity::local::LocalAuthority>, pool: 
 }
 
 /// The cell's keeper directory over `hints`, and the one discovery it teaches.
-fn directory_over(hints: Arc<dyn logkeeper::Objects>, names: impl IntoIterator<Item = String>) -> Arc<logkeeper::KeeperDirectory> {
+fn directory_over(hints: Arc<dyn logkeeper::Objects>, names: impl IntoIterator<Item = String>) -> Arc<rtdb_log::keeper::KeeperDirectory> {
     let zones = rtdb_log::keeper::Zones::new(names).unwrap();
-    Arc::new(logkeeper::KeeperDirectory::new(
+    Arc::new(rtdb_log::keeper::KeeperDirectory::new(
         hints, CellId::new("cell").unwrap(), zones.names().to_vec(),
         rtdb_log::keeper::Scale::default().node_buckets, [],
     ).unwrap())
@@ -225,9 +225,12 @@ async fn a_node_reads_the_keepers_of_its_cells_zones_from_their_leaves_by_gets_a
     let expired = hint(4, "euw1-az3", 1, &["[2001:db8::4]:5448"]);
     let other_zone = hint(5, "euw1-az4", far, &["[2001:db8::5]:5448"]);
     for hint in live.iter().chain([&expired, &other_zone]) {
-        index_hint(&objects, "cell", hint, now, &mut 0).await.unwrap();
+        provision_zone(&objects, "cell", &hint.zone).await.unwrap();
+        index_hint(&objects, "cell", hint, now, &mut NamedBuckets::default()).await.unwrap();
     }
-    index_hint(&objects, "other", &hint(9, "euw1-az1", far, &["[2001:db8::9]:5448"]), now, &mut 0).await.unwrap();
+    let foreign = hint(9, "euw1-az1", far, &["[2001:db8::9]:5448"]);
+    provision_zone(&objects, "other", &foreign.zone).await.unwrap();
+    index_hint(&objects, "other", &foreign, now, &mut NamedBuckets::default()).await.unwrap();
     logkeeper::Objects::put_if(&objects, "hint/cell/euw1-az1/b/stray", Bytes::from_static(b"not a hint"), logkeeper::Condition::Absent).await.unwrap();
 
     let objects = Arc::new(objects);
@@ -245,8 +248,10 @@ async fn a_node_reads_the_keepers_of_its_cells_zones_from_their_leaves_by_gets_a
         assert_eq!(directory.discovery().locate(hint.keeper).await.unwrap(), hint.addresses);
     }
 
-    objects.delete(&hint_members_key("cell", &logkeeper_contract::Zone::new("euw1-az1").unwrap(), HintBucket::ROOT)).await.unwrap();
-    assert_eq!(tier.refresh_keepers().await.unwrap(), live.len() - 1, "a zone whose summary is gone reads as empty: nothing lists it");
+    let root = hint_members_key("cell", &logkeeper_contract::Zone::new("euw1-az1").unwrap(), HintBucket::ROOT);
+    objects.delete(&root).await.unwrap();
+    assert_eq!(tier.refresh_keepers().await, Err(Refusal::Corrupted),
+        "a provisioned zone root the store answers absent fails the refresh, never reads as an empty zone");
 }
 
 async fn keeper_logs() -> (Arc<super::LogkeeperLogs>, KeyDigest) {
@@ -287,7 +292,8 @@ async fn logs_for_pool_with_port(
     for member in &members {
         let address = format!("[2001:db8::{:x}]:5448", member.keeper.0);
         let hint = hint(member.keeper.0, member.zone.as_str(), now + 60_000, &[&address]);
-        index_hint(hints.as_ref(), "cell", &hint, now, &mut 0).await.unwrap();
+        provision_zone(hints.as_ref(), "cell", &hint.zone).await.unwrap();
+        index_hint(hints.as_ref(), "cell", &hint, now, &mut NamedBuckets::default()).await.unwrap();
     }
     let directory = directory_over(hints, members.iter().map(|member| member.zone.as_str().to_owned()));
     let keepers_boundary = rtdb_log::keeper::KeeperBoundary::new(port, rtdb_log::keeper::Placement::Hints(directory));
@@ -381,8 +387,8 @@ async fn pool_adoption_keeps_the_feed_key_and_advances_the_source_version() {
     let born = from.heads.birth(&from.db, birth).await.unwrap();
     let adopted = to.seal(born.version, Next::Move { to: to.db.pool.clone() }).await.unwrap().into_head();
     assert_eq!(adopted.version.0, born.version.0 + 1);
-    assert_eq!(logkeeper::head_key(&from.db), logkeeper::head_key(&to.db));
-    assert_eq!(logkeeper::head_prefix(&to.db.pool.domain), "head/domain/");
+    assert_eq!(logkeeper::locator::head_key(&from.db), logkeeper::locator::head_key(&to.db));
+    assert_eq!(logkeeper::locator::head_prefix(&to.db.pool.domain), "head/domain/");
     assert_eq!(from.head().await.unwrap(), adopted);
     assert!(matches!(from.create(Bytes::new()).await, Err(logkeeper_contract::WriteError::Definite(Refusal::Exists))));
     let mut foreign_db = to.db.clone();
@@ -390,7 +396,7 @@ async fn pool_adoption_keeps_the_feed_key_and_advances_the_source_version() {
     assert_eq!(to.head_reads.head(&foreign_db).await, Err(Refusal::NotInScope));
 
     let raw = logkeeper::Objects::get(
-        logs.head_objects.as_ref(), &logkeeper::head_key(&to.db),
+        logs.head_objects.as_ref(), &logkeeper::locator::head_key(&to.db),
     ).await.unwrap().unwrap().0;
     assert_eq!(rtdb_log::scoped_head::decode_head_record(&raw).unwrap().feed_key, feed_key);
 }

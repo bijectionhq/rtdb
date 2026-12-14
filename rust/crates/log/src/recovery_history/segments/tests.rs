@@ -61,6 +61,12 @@ impl KeeperPort for SealedKeeperRecords {
     fn key(&self) -> KeyDigest { [2; 32] }
     fn node(&self) -> NodeId { NodeId(2) }
 
+    fn sign(&self, _: logkeeper_contract::SignKind, _: &[u8])
+        -> std::io::Result<logkeeper_contract::IdentitySignature>
+    {
+        Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "This read-only port does not sign"))
+    }
+
     fn call(&self, _: KeeperId, request: SegRequest) -> BoxFuture<'_, std::result::Result<SegReply, PortError>> {
         Box::pin(async move {
             let SegRequest::Read { segment, from, max } = request else { panic!("shipping only reads") };
@@ -92,14 +98,15 @@ impl ClosedFixture {
     fn new() -> Self {
         let writer = Signer::from_seed(&[1; 32]);
         let db = DbRef { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool"), db: DbId(1) };
-        let genesis = SegmentGenesis {
+        let genesis = logkeeper_testkit::bind_writer(SegmentGenesis {
+            writer_binding: logkeeper_testkit::unbound_writer(),
             format: LOG_FORMAT, feed_key: FeedKey::for_database(db.db), db,
             writer: [1; 32], writer_node: NodeId(1), segment_key: writer.public_key(), base: Lsn(1),
             predecessor: Predecessor::Empty,
             members: (1..=3).map(|id| Member { keeper: KeeperId(id), zone: Zone::new(format!("euw1-az{id}")).unwrap() }).collect(),
             masking_base: Lsn(0), nonce: 1,
             last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS), time_floor: 0,
-        };
+        });
         let segment = SegmentRef::new(genesis.clone());
         let records = (1..=CHUNK_RECORDS + 1).map(|at| logkeeper_testkit::sealed_fixture(false, &at.to_be_bytes())).collect::<Vec<_>>();
         let end = Lsn(records.len() as u64);
@@ -117,13 +124,14 @@ impl ClosedFixture {
             id: segment.id, base: genesis.base, end, members: genesis.members.clone(), chain,
             seal: Some(seal), fence, checkpoint: None,
         };
-        let successor = SegmentRef::new(SegmentGenesis {
+        let successor = SegmentRef::new(logkeeper_testkit::bind_writer(SegmentGenesis {
+            writer_binding: logkeeper_testkit::unbound_writer(),
             base: Lsn(end.0 + 1),
             time_floor: predecessor.time_floor(),
             predecessor,
             nonce: 2,
             ..genesis
-        });
+        }));
         Self { segment, successor, records, identities }
     }
 

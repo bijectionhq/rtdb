@@ -247,7 +247,7 @@ impl DatabaseHeads for HeadRegisters {
             pool: self.records.log_pool(pool).await?,
             db: logkeeper_contract::DbId(db.0.as_u128()),
         };
-        let Some((bytes, _)) = self.objects.get_tagged(&logkeeper::head_key(&address)).await? else { return Ok(None) };
+        let Some((bytes, _)) = self.objects.get_tagged(&logkeeper::locator::head_key(&address)).await? else { return Ok(None) };
         let record = rtdb_log::scoped_head::decode_head_record(&bytes).filter(|record| record.db.same_database(&address))
             .ok_or_else(|| unreadable(format!("{db}'s head register in {pool} is not a settled head")))?;
         if record.db.pool != address.pool { return Ok(None); }

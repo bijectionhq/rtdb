@@ -71,7 +71,7 @@
       ],
       "require": {
         "in-process members can be called only in their provisioned zone": "(?s)fn call_member\\(.*?if !self\\.shared\\.members\\.contains\\(member\\) \\{\\s*return Box::pin\\(async \\{ Err\\(PortError::Unreachable\\) \\}\\);\\s*\\}\\s*self\\.call\\(member\\.keeper, request\\)",
-        "in-process signatures verify with the zone provisioned for the signing key": "(?s)let \\(expected, zone\\) = self\\.0\\.get\\(\\&keeper\\)\\?;.*?verify_signature\\(expected, kind, bytes, value\\)\\)\\.then\\(\\|\\| zone\\.clone\\(\\)\\)"
+        "in-process signatures verify with the zone provisioned for the signing key": "(?s)let \\(expected, zone\\) = self\\.keepers\\.get\\(\\&keeper\\)\\?;.*?verify_signature\\(expected, kind, bytes, value\\)\\)\\.then\\(\\|\\| zone\\.clone\\(\\)\\)"
       }
     }
   ]

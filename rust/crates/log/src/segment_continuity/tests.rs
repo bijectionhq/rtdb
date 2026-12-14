@@ -17,7 +17,8 @@ impl Roll {
     fn new() -> Self {
         let writer = Signer::from_seed(&[1; 32]);
         let db = DbRef { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool"), db: DbId(1) };
-        let prior = SegmentGenesis {
+        let prior = logkeeper_testkit::bind_writer(SegmentGenesis {
+            writer_binding: logkeeper_testkit::unbound_writer(),
             format: LOG_FORMAT,
             feed_key: FeedKey::for_database(db.db),
             db,
@@ -30,13 +31,14 @@ impl Roll {
             masking_base: Lsn(0),
             nonce: 1,
             last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS), time_floor: 0,
-        };
+        });
         let held = BatchSeal::sign_batch(&writer, prior.id(), Lsn(2), Lsn(1), [2; 32], [3; 32], [4; 32], Lsn(1));
         let final_seal = BatchSeal::sign_batch(&writer, prior.id(), held.last, held.previous_last,
             held.previous, held.chain, held.plain_root, held.last);
         let identities = TestIdentities::new();
         let end = BatchEnd { segment: prior.id(), last: held.last, chain: held.chain };
-        let next = SegmentGenesis {
+        let next = logkeeper_testkit::bind_writer(SegmentGenesis {
+            writer_binding: logkeeper_testkit::unbound_writer(),
             base: Lsn(3),
             predecessor: Predecessor::Segment {
                 id: end.segment,
@@ -52,7 +54,7 @@ impl Roll {
             nonce: 2,
             time_floor: 1_000,
             ..prior.clone()
-        };
+        });
         Self { prior, next, writer, held, identities }
     }
 
@@ -86,6 +88,13 @@ fn fence(identities: &TestIdentities, prior: &SegmentGenesis, end: BatchEnd) -> 
 fn segment_continuity_accepts_a_fenced_reseal() {
     let roll = Roll::new();
     assert_eq!(roll.check(), Ok(BatchEnd { segment: roll.prior.id(), last: roll.held.last, chain: roll.held.chain }));
+}
+
+#[test]
+fn segment_continuity_refuses_an_unbound_writer_node() {
+    let mut roll = Roll::new();
+    roll.next.writer_node = NodeId(42);
+    assert_eq!(roll.check(), Err(ContinuityRefusal::MalformedGenesis));
 }
 
 #[test]
@@ -166,6 +175,7 @@ fn segment_continuity_accepts_an_empty_fenced_predecessor() {
         id: end.segment, base: roll.prior.base, end: end.last, members: roll.prior.members.clone(), chain: end.chain,
         seal: None, fence: fence(&roll.identities, &roll.prior, end), checkpoint: None,
     };
+    roll.next = logkeeper_testkit::bind_writer(roll.next);
     assert_eq!(roll.next.continuation_of(&roll.prior, None, Some(&roll.identities)), Ok(end));
 }
 

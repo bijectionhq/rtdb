@@ -2115,6 +2115,7 @@
    "collection/",
    "data/",
    "db/",
+   "dir/",
    "disposal-ready/",
    "disposal-settled/",
    "domain/",
@@ -2124,6 +2125,7 @@
    "erase-receipt/",
    "family/",
    "final-retirement/",
+   "head-annex/",
    "head/",
    "held-answers/",
    "hint/",
@@ -10475,6 +10477,12 @@
   ],
   "wire.literal": [
    "/rtdb.shard.v1.ShardPort/Mark",
+   "logkeeper LOG_FORMAT=25",
+   "logkeeper STORE_VERSION=6",
+   "logkeeper segment wire=0xD6",
+   "logkeeper/hint-bucket/v2",
+   "logkeeper/segment/v25",
+   "logkeeper/writer-binding/v1",
    "rtdb-shard/1"
   ]
  },

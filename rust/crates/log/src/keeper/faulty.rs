@@ -70,6 +70,12 @@ impl<K: KeeperPort + Send + Sync> KeeperPort for Faulty<K> {
         self.inner.node()
     }
 
+    fn sign(&self, kind: logkeeper_contract::SignKind, bytes: &[u8])
+        -> std::io::Result<logkeeper_contract::IdentitySignature>
+    {
+        self.inner.sign(kind, bytes)
+    }
+
     fn call(
         &self,
         keeper: KeeperId,
@@ -94,6 +100,12 @@ impl KeeperPort for ArcKeeperPort {
 
     fn node(&self) -> NodeId {
         self.0.node()
+    }
+
+    fn sign(&self, kind: logkeeper_contract::SignKind, bytes: &[u8])
+        -> std::io::Result<logkeeper_contract::IdentitySignature>
+    {
+        self.0.sign(kind, bytes)
     }
 
     fn call(

@@ -98,6 +98,9 @@ impl logkeeper::Objects for LocalHints {
                     Ok(Some((data.into(), logkeeper::Tag(tag))))
                 }
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+                    Err(logkeeper::RegisterError::denied(logkeeper_contract::ObjectOperation::Get, key.as_str()))
+                }
                 Err(error) => Err(logkeeper::RegisterError::Failed(error.to_string())),
             }
         })

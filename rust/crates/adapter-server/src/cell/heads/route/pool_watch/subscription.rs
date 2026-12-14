@@ -299,7 +299,7 @@ impl Subscriber {
 
 fn feed_wait_error(error: FeedPollError) -> Anomaly {
     match error {
-        FeedPollError::KeeperRefused(r @ (logkeeper_contract::Refusal::NotInScope | logkeeper_contract::Refusal::Malformed | logkeeper_contract::Refusal::Busy)) => {
+        FeedPollError::KeeperRefused(r @ (logkeeper_contract::Refusal::NotInScope | logkeeper_contract::Refusal::Malformed | logkeeper_contract::Refusal::Busy | logkeeper_contract::Refusal::StorageDenied { .. })) => {
             rtdb_log::log_error(r)
         }
         _ => feed_unavailable("The pool change feed could not answer"),

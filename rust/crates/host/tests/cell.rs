@@ -442,7 +442,7 @@ async fn rewind_fork_floor(move_pools: bool) {
         cell.move_to(child, "child", &destination).await.unwrap();
         let source = node.log().database(child.0);
         let adopted = destination.log().database(child.0);
-        assert_eq!(logkeeper::head_key(&source.db), logkeeper::head_key(&adopted.db), "the move adopts the shared head");
+        assert_eq!(logkeeper::locator::head_key(&source.db), logkeeper::locator::head_key(&adopted.db), "the move adopts the shared head");
         assert_eq!(adopted.head().await.unwrap().pool.name.as_str(), OTHER_POOL);
         Some(destination)
     } else { None };
@@ -608,7 +608,7 @@ async fn rewind_loss_floor(move_pools: bool) {
         let destination = cell.start_node_in(OTHER_POOL).await.unwrap();
         let predecessor = node.log().database(lost.0);
         cell.move_to(successor, "orders", &destination).await.unwrap();
-        logkeeper_proto::Bucket::delete(cell.head_objects(), &logkeeper::head_key(&predecessor.db)).await.unwrap();
+        logkeeper_proto::Bucket::delete(cell.head_objects(), &logkeeper::locator::head_key(&predecessor.db)).await.unwrap();
         Some(destination)
     } else { None };
     let serving = destination.as_ref().unwrap_or(&node);
@@ -2502,7 +2502,7 @@ async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
             assert!(!public.windows(clear.len()).any(|part| part == clear));
         }
     }
-    let (head_bytes, _) = logkeeper::Objects::get(cell.head_objects(), &logkeeper::head_key(&log.db)).await.unwrap().unwrap();
+    let (head_bytes, _) = logkeeper::Objects::get(cell.head_objects(), &logkeeper::locator::head_key(&log.db)).await.unwrap().unwrap();
     for clear in [start.as_slice(), end.as_slice(), canonical.as_slice()] {
         assert!(!head_bytes.windows(clear.len()).any(|part| part == clear));
     }

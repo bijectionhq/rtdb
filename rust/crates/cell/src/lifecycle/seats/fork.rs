@@ -80,15 +80,13 @@ impl Seats {
             })
             .transpose()?;
 
-        if let Some(existing) = self.observe(child).await? {
-            if matches!(existing.head.value, Head::End { .. }) {
-                return Err(Anomaly::from_code(crate::errors::PLANNED_ENDED, format!("{child} ended; no database is born under it again")));
+        if let Some((root, basis)) = self.prepared_fork_image(child, fork, selection.as_ref()).await? {
+            self.verify_fork_log_cut(parent, fork.cut, seal).await?;
+            let adopted = self.adopt_fork_head(child, fork, selection.as_ref(), root, basis, feed_key).await?;
+            if self.databases.collection().close_fork_edge(self.databases.opener(), &self.log(parent), child.0).await.is_err() {
+                tracing::warn!(%child, "A settled fork's edge stays open until its timer");
             }
-            if self.matches_existing_fork(parent, child, fork.cut, selection.as_ref(), &existing.head.value).await? {
-                self.verify_fork_log_cut(parent, fork.cut, seal).await?;
-                return self.born(child, existing).await;
-            }
-            return Err(Anomaly::from_code(crate::errors::CLAIMED_ID_TAKEN, "The child id already belongs to another birth"));
+            return self.born(child, adopted).await;
         }
 
         let parent_log = self.log(parent);
@@ -118,21 +116,6 @@ impl Seats {
 
         self.verify_fork_log_cut_at(parent, &observed, fork.cut, seal).await?;
 
-        if !moving
-            && let Some((filter, position, time_micros)) = &selection
-            && let Some((root, basis)) = self.prepared_filtered_fork(parent, child, filter, *position, *time_micros).await?
-        {
-            self.adopt_fork_head(child, root, basis, feed_key).await?;
-            if let Err(error) = self.databases.collection().close_fork_edge(self.databases.opener(), &self.log(parent), child.0).await {
-                tracing::warn!(target: "rtdb_multi::cell", %child, code = %error.code.name, "A settled fork's edge stays open until its timer");
-            }
-            let adopted = self.observe(child).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
-            if matches!(adopted.head.value, Head::End { .. }) {
-                return Err(Anomaly::from_code(crate::errors::PLANNED_ENDED, format!("{child} ended")));
-            }
-            return self.born(child, adopted).await;
-        }
-
         let expiry = DueMarker::of_db(self.pool.clone(), fork.expires_at, DueKind::Fork, child);
         self.registers.timers().arm_named(&expiry, self.node.as_str(), None).await?;
         let wall = self.databases.opener().settings().wall.now().as_millis().max(0);
@@ -160,13 +143,9 @@ impl Seats {
             })
             .await?;
 
-        self.adopt_fork_head(child, root, basis, feed_key).await?;
+        let adopted = self.adopt_fork_head(child, fork, selection.as_ref(), root, basis, feed_key).await?;
         if self.databases.collection().close_fork_edge(self.databases.opener(), &self.log(parent), child.0).await.is_ok() {
             let _ = self.registers.timers().clear(&edge).await;
-        }
-        let adopted = self.observe(child).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
-        if matches!(adopted.head.value, Head::End { .. }) {
-            return Err(Anomaly::from_code(crate::errors::PLANNED_ENDED, format!("{child} ended")));
         }
         self.born(child, adopted).await
     }
@@ -200,31 +179,59 @@ impl Seats {
     }
 
     async fn adopt_fork_head(
-        &self, child: Db, root: Bytes, basis: RootBasis, feed_key: FeedKey,
-    ) -> Result<()> {
+        &self, child: Db, fork: &PreparedFork, selection: Option<&(ForkFilter, u64, i64)>,
+        root: Bytes, basis: RootBasis, feed_key: FeedKey,
+    ) -> Result<rtdb_log::scoped_head::HeadObservation> {
         let registered = self.registered_fork_image(child, &root, &basis).await?;
         let log = self.log(child);
         let folded = self.fold_fork_birth(&registered).await?;
         let roots = self.fork_reaction_roots(&registered, &folded).await?;
         let image = registered.image();
-        match log.adopt_fork_with_feed_key(image.root.clone(), image.basis.clone(), roots, feed_key).await {
-            Ok(_) => Ok(()),
-            Err(error @ WriteError::Unknown(_)) => {
-                self.observe(child).await?.ok_or_else(|| write_error(error))?;
-                Ok(())
-            }
-            Err(error @ WriteError::Definite(Refusal::Exists)) => {
-                let existing = self.observe(child).await?;
-                if existing.as_ref().is_some_and(|obs| {
-                    matches!(&obs.head.value, Head::Cold(image) if image.root == root && image.basis == basis)
-                }) {
-                    Ok(())
-                } else {
-                    Err(write_error(error))
-                }
-            }
-            Err(error) => Err(write_error(error)),
+        let occupied = match log.adopt_fork_with_feed_key(image.root.clone(), image.basis.clone(), roots, feed_key).await {
+            Ok(_) => false,
+            Err(WriteError::Definite(Refusal::Exists)) => true,
+            Err(error) => return Err(write_error(error)),
+        };
+        let observed = self.observe(child).await?.ok_or_else(|| log_error(Refusal::Corrupted))?;
+        if matches!(observed.head.value, Head::End { .. }) {
+            return Err(decide::claim_refused(&child.to_string(), child, &observed.head.value));
         }
+        if occupied && !self.matches_existing_fork(fork.parent, child, fork.cut, selection, &observed.head.value).await? {
+            return Err(Anomaly::from_code(crate::errors::CLAIMED_ID_TAKEN, "The child id already belongs to another birth"));
+        }
+        Ok(observed)
+    }
+
+    /// The staged birth records the exact admitted parent cut and the immutable child image.
+    /// A replay of that image submits the same create-only head even while the parent is suspended.
+    async fn prepared_fork_image(
+        &self, child: Db, fork: &PreparedFork, selection: Option<&(ForkFilter, u64, i64)>,
+    ) -> Result<Option<(Bytes, RootBasis)>> {
+        if let Some((filter, position, time_micros)) = selection {
+            return self.prepared_filtered_fork(fork.parent, child, filter, *position, *time_micros).await;
+        }
+        let buffers = self.databases.opener().buffers();
+        let Some(cold) = rtdb_fold_persisted::durable_roots::birth_object(buffers.object_store().as_ref(), child.0).await? else {
+            return Ok(None);
+        };
+        use rtdb_fold_persisted::durable_roots::ForkCut;
+        if let ColdRoot::Fork(image) = cold.decode()?
+            && image.parent == fork.parent.0
+            && image.window == fork.window
+            && image.custody_edep == fork.custody_edep
+            && image.filtered.is_none()
+            && match image.cut {
+                ForkCut::Head => image.at == fork.cut.position && fork.cut.time_micros.is_none(),
+                ForkCut::Exact { position, time, .. } => position == fork.cut.position && Some(time.0) == fork.cut.time_micros,
+                ForkCut::DeclaredLoss { .. } => false,
+            }
+            && let RootBasis::Fork { parent, .. } = &cold.basis
+            && let Some(image) = image.checkpoint_image(parent)?
+        {
+            self.databases.opener().parent_roots().remember_object(parent.db.clone(), &image);
+            return Ok(Some((cold.root, cold.basis)));
+        }
+        Err(Anomaly::from_code(crate::errors::CLAIMED_ID_TAKEN, "The child id already belongs to another birth"))
     }
 
     pub(super) async fn registered_fork_image(&self, child: Db, root: &[u8], basis: &RootBasis) -> Result<RegisteredForkBirth> {
@@ -645,8 +652,8 @@ impl Seats {
 
     /// Runs `write` under a fresh fork-staging attempt of `child`. The preparer publishes its own cleanup (the
     /// pool-level collection item) before admitting any storage write, then checks after publishing `Writing`
-    /// that no disposition owns the reservation and no head exists, so a disposer that closes the reservation
-    /// either sees this attempt or wins before it touches storage.
+    /// that no disposition owns the reservation. A disposer that closes the reservation either sees this
+    /// attempt or wins before it touches storage. Birth still requires the create-only head write.
     pub(super) async fn write_fork_staging<T, F: Future<Output = Result<T>>>(
         &self, child: Db, write: impl FnOnce(WritingForkStaging) -> F,
     ) -> Result<T> {
@@ -662,9 +669,6 @@ impl Seats {
         let admission = async {
             if self.records.fork_disposition(&self.pool, child).await?.is_some() {
                 return Err(Anomaly::gone("The fork reservation has a disposition"));
-            }
-            if self.observe(child).await?.is_some() {
-                return Err(staging_pending());
             }
             Ok(())
         }.await;

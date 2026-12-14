@@ -269,6 +269,12 @@ impl KeeperPort for Silenceable {
         self.inner.node()
     }
 
+    fn sign(&self, kind: logkeeper_contract::SignKind, bytes: &[u8])
+        -> std::io::Result<logkeeper_contract::IdentitySignature>
+    {
+        self.inner.sign(kind, bytes)
+    }
+
     fn call(&self, keeper: KeeperId, request: SegRequest) -> BoxFuture<'_, std::result::Result<SegReply, PortError>> {
         if self.silences(&request) {
             return Box::pin(async { Err(PortError::Unreachable) });

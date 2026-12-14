@@ -2,7 +2,8 @@ use std::{collections::BTreeMap, num::NonZeroUsize, sync::Arc, time::{Duration, 
 
 use aws_sdk_s3::config::{Credentials, SharedCredentialsProvider};
 use bytes::Bytes;
-use logkeeper::{Condition, Objects, RegisterError, Tag, head_key};
+use logkeeper::{Condition, Objects, RegisterError, Tag};
+use logkeeper::locator::{HEAD_ROOT, directory_delta_key, directory_head_key, head_key};
 use logkeeper_contract::{CellId, DbId, DbRef, DomainId, KeeperId, PoolId, PoolName, Scope, SourceIncarnation};
 use logkeeper_proto::{RangeId, ViewChanges, ViewFollower, ViewLink, ViewUpdate};
 use rtdb_blob::{ObjectKey, ReadContext};
@@ -69,7 +70,7 @@ async fn mounted_s3_registers_and_logkeeper_use_independent_physical_namespaces(
     let db = fixture_db();
     let head = head_key(&db);
     let annex = control_record_key(&db, [0; 32]);
-    let hint = logkeeper_proto::hint_object_key("c1", KeeperId(1));
+    let hint = logkeeper::locator::hint_object_key("c1", KeeperId(1));
     let enrollments = ControlFamily::FenceEnrollment.declaration();
     let enrollment = enrollments.key("c1", &["ns", "ledger", "database"]).unwrap();
     let requests = capture(&db, &annex, &hint, enrollment.as_str(), REGION).await;
@@ -78,9 +79,9 @@ async fn mounted_s3_registers_and_logkeeper_use_independent_physical_namespaces(
     }
     let [
         register_read, list_family, list_namespace, head_create, stale_swap, annex_read, hint_read, census,
-        hint_write, advance_read, advance_create_check, delta_create, advance_create, advance_swap_check,
+        hint_write, advance_provision, advance_read, advance_create_check, delta_create, advance_create, advance_swap_check,
         delta_append, advance_swap, unavailable_directory,
-    ] = <[SignedRequest; 17]>::try_from(requests).ok().unwrap();
+    ] = <[SignedRequest; 18]>::try_from(requests).ok().unwrap();
     let register_key = format!("registers/{}", enrollment.as_str());
     register_read.assert_object("GET", &register_key);
     let facts = crate::iam::Facts {
@@ -111,24 +112,30 @@ async fn mounted_s3_registers_and_logkeeper_use_independent_physical_namespaces(
     assert!(!stale_swap.headers.contains_key("if-none-match"));
     annex_read.assert_object("GET", &annex);
     hint_read.assert_object("GET", &hint);
-    census.assert_list("head/");
+    census.assert_list(HEAD_ROOT);
     hint_write.assert_object("PUT", &hint);
     assert_eq!(hint_write.headers["if-none-match"], "*");
-    advance_read.assert_object("GET", "dir/c1/d1/p1/head");
-    advance_create_check.assert_object("GET", "dir/c1/d1/p1/head");
-    delta_create.assert_object("PUT", "dir/c1/d1/p1/v/1");
-    advance_create.assert_object("PUT", "dir/c1/d1/p1/head");
-    advance_swap_check.assert_object("GET", "dir/c1/d1/p1/head");
+    let scope = Scope { cell: db.cell.clone(), pool: db.pool.clone() };
+    let directory = directory_head_key(&scope);
+    advance_provision.assert_object("PUT", &directory);
+    advance_read.assert_object("GET", &directory);
+    advance_create_check.assert_object("GET", &directory);
+    assert_eq!(advance_create_check.headers["if-none-match"], "\"empty\"");
+    delta_create.assert_object("PUT", &directory_delta_key(&scope, 1));
+    advance_create.assert_object("PUT", &directory);
+    assert_eq!(advance_create.headers["if-match"], "\"empty\"");
+    advance_swap_check.assert_object("GET", &directory);
     assert_eq!(advance_swap_check.headers["if-none-match"], "\"view-1\"");
-    delta_append.assert_object("PUT", "dir/c1/d1/p1/v/2");
-    advance_swap.assert_object("PUT", "dir/c1/d1/p1/head");
-    for create in [&delta_create, &advance_create, &delta_append] {
+    delta_append.assert_object("PUT", &directory_delta_key(&scope, 2));
+    advance_swap.assert_object("PUT", &directory);
+    for create in [&advance_provision, &delta_create, &delta_append] {
         assert_eq!(create.headers["if-none-match"], "*");
         assert!(!create.headers.contains_key("if-match"));
     }
     assert_eq!(advance_swap.headers["if-match"], "\"view-1\"");
     assert!(!advance_swap.headers.contains_key("if-none-match"));
-    unavailable_directory.assert_object("GET", "dir/c1/d1/p2/head");
+    let other = Scope { pool: PoolId::new(db.pool.domain.clone(), PoolName::new("p2").unwrap()), ..scope };
+    unavailable_directory.assert_object("GET", &directory_head_key(&other));
     assert!(head.starts_with("head/d1/"));
     assert!(annex.starts_with("head-annex/d1/"));
     assert!(hint.starts_with("hint/c1/"));
@@ -138,7 +145,7 @@ async fn mounted_s3_registers_and_logkeeper_use_independent_physical_namespaces(
 async fn the_register_and_logkeeper_mounts_can_sign_for_different_regions_of_the_same_bucket() {
     let db = fixture_db();
     let annex = control_record_key(&db, [0; 32]);
-    let hint = logkeeper_proto::hint_object_key("c1", KeeperId(1));
+    let hint = logkeeper::locator::hint_object_key("c1", KeeperId(1));
     let enrollment = ControlFamily::FenceEnrollment.declaration().key("c1", &["ns", "ledger", "database"]).unwrap();
     let ambient_region = "eu-west-1";
     let requests = capture(&db, &annex, &hint, enrollment.as_str(), ambient_region).await;
@@ -187,6 +194,11 @@ async fn capture(db: &DbRef, annex: &str, hint: &str, enrollment: &str, sdk_regi
         .build();
     let location = RegistersBucket { bucket: BUCKET.into() };
 
+    let scope = Scope { cell: db.cell.clone(), pool: db.pool.clone() };
+    let fixture = logkeeper::MemoryRegisters::new();
+    ViewFollower::provision(&fixture, &scope).await.unwrap();
+    let (empty_head, _) = fixture.get(&directory_head_key(&scope)).await.unwrap().unwrap();
+    let empty_head = std::str::from_utf8(&empty_head).unwrap();
     let serve = async {
         let mut connection = listener.accept().await.unwrap().secure_server(&acceptance, timeout).await.unwrap();
         let replies = [
@@ -203,8 +215,9 @@ async fn capture(db: &DbRef, annex: &str, hint: &str, enrollment: &str, sdk_regi
             ("200 OK", "etag: \"fixture\"\r\n", "hint"),
             ("200 OK", "", LIST),
             ("200 OK", "etag: \"fixture\"\r\n", ""),
-            ("404 Not Found", "", "<Error><Code>NoSuchKey</Code></Error>"),
-            ("404 Not Found", "", "<Error><Code>NoSuchKey</Code></Error>"),
+            ("200 OK", "etag: \"empty\"\r\n", ""),
+            ("200 OK", "etag: \"empty\"\r\n", empty_head),
+            ("304 Not Modified", "etag: \"empty\"\r\n", ""),
             ("200 OK", "etag: \"delta-1\"\r\n", ""),
             ("200 OK", "etag: \"view-1\"\r\n", ""),
             ("304 Not Modified", "etag: \"view-1\"\r\n", ""),
@@ -260,7 +273,8 @@ async fn capture(db: &DbRef, annex: &str, hint: &str, enrollment: &str, sdk_regi
         assert!(HeadCensus::new(media.clone()).keys().await.unwrap().is_empty());
         media.put_if(hint, Bytes::from_static(b"hint"), Condition::Absent).await.unwrap();
         let verifier = logkeeper_net::CaIdentityVerifier::new(authority.trust().root_store());
-        let mut directory = ViewFollower::new(Scope { cell: db.cell.clone(), pool: db.pool.clone() });
+        ViewFollower::provision(media.as_ref(), &scope).await.unwrap();
+        let mut directory = ViewFollower::new(scope);
         assert_eq!(directory.refresh(media.as_ref(), &verifier).await.unwrap(), ViewUpdate::Unchanged);
         for epoch in [1u64, 2] {
             let key = NodeKey::generate().unwrap();
@@ -284,11 +298,15 @@ async fn capture(db: &DbRef, annex: &str, hint: &str, enrollment: &str, sdk_regi
             assert_eq!(directory.position().epoch, epoch);
             assert!(directory.current().members.contains(&member));
         }
-        let mut unopened = ViewFollower::new(Scope {
+        let denied_scope = Scope {
             cell: db.cell.clone(),
             pool: PoolId::new(db.pool.domain.clone(), PoolName::new("p2").unwrap()),
-        });
-        assert!(matches!(unopened.refresh(media.as_ref(), &verifier).await, Err(RegisterError::Failed(_))));
+        };
+        let denied_key = directory_head_key(&denied_scope);
+        let mut unopened = ViewFollower::new(denied_scope);
+        assert_eq!(unopened.refresh(media.as_ref(), &verifier).await,
+            Err(RegisterError::denied(logkeeper_contract::ObjectOperation::Get, denied_key)));
+
         assert_eq!(unopened.position(), ViewLink::default());
     };
     let (requests, ()) = tokio::time::timeout(timeout, async { tokio::join!(serve, exercise) }).await.unwrap();

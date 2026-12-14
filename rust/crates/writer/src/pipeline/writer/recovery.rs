@@ -19,12 +19,12 @@ impl Writes<'_> {
         // position."
         let definite = unsent || matches!(error, AttemptError::SegmentLog(
             SegmentLogError::Expired | SegmentLogError::PastEnd { .. } | SegmentLogError::Ended { split: true, .. }
-                | SegmentLogError::Fenced | SegmentLogError::Unauthorized | SegmentLogError::NotInScope
+                | SegmentLogError::Fenced | SegmentLogError::Unauthorized | SegmentLogError::NotInScope | SegmentLogError::StorageDenied { .. }
         ));
         let expired = matches!(error, AttemptError::SegmentLog(SegmentLogError::Expired));
         let anomaly = match error {
             AttemptError::SegmentLog(
-                error @ (SegmentLogError::Fenced | SegmentLogError::Unauthorized | SegmentLogError::NotInScope | SegmentLogError::Ended { .. }),
+                error @ (SegmentLogError::Fenced | SegmentLogError::Unauthorized | SegmentLogError::NotInScope | SegmentLogError::StorageDenied { .. } | SegmentLogError::Ended { .. }),
             ) => self.mutation_failed(error),
             AttemptError::SegmentLog(error) => super::super::segment_log_error(error),
             AttemptError::Local(error) | AttemptError::BeforeAppend(error) => error,

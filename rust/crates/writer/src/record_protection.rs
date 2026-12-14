@@ -317,7 +317,8 @@ mod tests {
             pool: logkeeper_testkit::test_pool("pool"),
             db: DbId(db.as_u128()),
         };
-        let genesis = SegmentGenesis {
+        let genesis = logkeeper_testkit::bind_writer(SegmentGenesis {
+            writer_binding: logkeeper_testkit::unbound_writer(),
             format: LOG_FORMAT,
             feed_key: FeedKey::for_database(db_ref.db),
             db: db_ref,
@@ -333,7 +334,7 @@ mod tests {
             masking_base: Lsn(0),
             nonce: 1,
             last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS), time_floor: 0,
-        };
+        });
         let rtdb_history::frame_header::FrameHeader::Continuing(next) = &mut opening.header else { unreachable!() };
         next.segment = genesis.id();
         let commit = opening.commitment().unwrap();

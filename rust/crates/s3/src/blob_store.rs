@@ -478,7 +478,8 @@ fn map_sdk_error<E: ProvideErrorMetadata + StdError + 'static>(key: &ObjectKey, 
     }
     match (status, code) {
         (Some(401 | 403), _)
-        | (_, Some("AccessDenied" | "ExpiredToken" | "InvalidAccessKeyId" | "InvalidToken" | "SignatureDoesNotMatch")) => {
+        | (_, Some("AccessDenied" | "ExpiredToken" | "InvalidAccessKeyId" | "InvalidToken" | "SignatureDoesNotMatch"
+            | "TokenRefreshRequired" | "AccountProblem" | "AllAccessDisabled")) => {
             Error::PermissionDenied { key: key.to_string(), message: describe_sdk_error(&error) }
         }
         (Some(429 | 503), _)
@@ -754,6 +755,7 @@ impl BlobStore for S3BlobStore {
                 let page = list_page(&client, &bucket, physical_prefix.as_deref().unwrap_or(""), token, limit)
                     .await
                     .map_err(|error| match error {
+                        ListError::Denied => Error::PermissionDenied { key: err_key.to_string(), message: error.to_string() },
                         ListError::Request(error) => map_sdk_error(&err_key, *error),
                         error => Error::Remote { key: err_key.to_string(), message: error.to_string() },
                     })?;

@@ -533,7 +533,7 @@ fn control_fence_recovery_can_list_and_read_the_physical_heads() {
         "StringLike": {"s3:prefix": [HeadCensus::PREFIX, enrollments, format!("{enrollments}/*")]}
     }));
     let address = DbRef { cell: CellId::new("c1").unwrap(), pool: logkeeper_contract::PoolId::new(logkeeper_contract::DomainId::new("domain").unwrap(), logkeeper_contract::PoolName::new("p1").unwrap()), db: DbId(1) };
-    let key = logkeeper::head_key(&address);
+    let key = logkeeper::locator::head_key(&address);
     assert!(key.starts_with(HeadCensus::PREFIX));
     let get = statement(&control, "ControlFenceRecoveryHeads");
     assert_eq!(get["Effect"], "Allow");
@@ -626,7 +626,7 @@ fn effective_register_bucket_policy_preserves_conditional_heads_and_annexes() {
     let keys = |db: &DbRef| {
         let control = rtdb_log::scoped_head::control_record_key(db, [0; 32]);
         let (annex, _) = control.rsplit_once('/').unwrap();
-        [logkeeper::head_key(db), format!("{annex}/seal-preparations"), control]
+        [logkeeper::locator::head_key(db), format!("{annex}/seal-preparations"), control]
     };
     let bucket = section(None, "bucket");
     let tls = [("aws:SecureTransport", "true")];
@@ -662,7 +662,7 @@ fn effective_register_bucket_policy_preserves_conditional_heads_and_annexes() {
         assert!(!s3_allowed(&node, "s3:PutObject", &resource, &set));
         assert!(!s3_allowed(&node, "s3:PutObject", &resource, &absent));
     }
-    let hint = |cell| format!("{REGISTERS}/{}", logkeeper_proto::hint_object_key(cell, logkeeper_contract::KeeperId(1)));
+    let hint = |cell| format!("{REGISTERS}/{}", logkeeper::locator::hint_object_key(cell, logkeeper_contract::KeeperId(1)));
     assert!(s3_allowed(&node, "s3:GetObject", &hint("c1"), &tls));
     assert!(!s3_allowed(&node, "s3:GetObject", &hint("c12"), &tls));
 }

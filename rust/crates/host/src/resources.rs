@@ -188,6 +188,11 @@ impl KeyHomeMedia {
 
 #[cfg(feature = "multi")]
 fn key_home_error(error: keyhome::Error) -> rtdb_value::error::Anomaly {
+    if let keyhome::Error::Denied { operation, object } = error {
+        use rtdb_value::error::{Anomaly, ForbiddenKind, Kind};
+        return Anomaly::from_code(Kind::Forbidden(ForbiddenKind::PermissionDenied).code(),
+            format!("The key home denied {operation} of {object}"));
+    }
     rtdb_value::error::Anomaly::from_code(crate::errors::KEY_HOME, format!("The domain's key home does not open: {error}"))
 }
 

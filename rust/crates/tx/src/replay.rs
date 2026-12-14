@@ -1927,6 +1927,7 @@ mod stream_index_tests {
         let signer = Signer::from_seed(&[1; 32]);
         let db = DbRef { cell: CellId::new("test").unwrap(), pool: logkeeper_contract::PoolId::new(logkeeper_contract::DomainId::new("test").unwrap(), logkeeper_contract::PoolName::new("test").unwrap()), db: DbId(parent.as_u128()) };
         let genesis = SegmentGenesis {
+            writer_binding: logkeeper_contract::IdentitySignature::new(Vec::new(), logkeeper_contract::ED25519, Vec::new()).unwrap(),
             format: LOG_FORMAT, feed_key: FeedKey::for_database(db.db),
             db: db.clone(), writer: [1; 32], writer_node: NodeId(1), segment_key: signer.public_key(),
             base: Lsn(1), predecessor: Predecessor::Empty, masking_base: last_masking, nonce: 1,

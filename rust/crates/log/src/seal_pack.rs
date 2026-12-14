@@ -256,7 +256,8 @@ pub(crate) mod tests {
         let members = (1..=3)
             .map(|id| Member { keeper: KeeperId(id), zone: Zone::new(format!("euw1-az{id}")).unwrap() })
             .collect();
-        SegmentGenesis {
+        logkeeper_testkit::bind_writer(SegmentGenesis {
+            writer_binding: logkeeper_testkit::unbound_writer(),
             format: LOG_FORMAT,
             db: DbRef { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool"), db: DbId(7) },
             feed_key: FeedKey::new(b"db-7".to_vec()).unwrap(),
@@ -269,7 +270,7 @@ pub(crate) mod tests {
             masking_base: Lsn(0),
             nonce: 1,
             last_allowed: Lsn(base.0 - 1 + logkeeper_contract::MAX_SEGMENT_RECORDS), time_floor: 0,
-        }
+        })
     }
 
     fn header_bytes(first: u64, last: u64, count: u32, genesis_bytes: u32, opening_bytes: u32, birth: bool) -> Vec<u8> {

@@ -80,14 +80,14 @@ impl LifecycleActs {
         if claim == IdClaim::Genesis {
             self.claim_genesis_birth(db, name, &named).await?;
         }
-        // A first claim is born only where nothing ever used the id, unless the name already binds it: the
-        // create was decided, and only its answer was lost.
-        if claim == IdClaim::First
+        let admission = if claim == IdClaim::First
             && self.records.name(&self.pool, name).await?.and_then(|observed| observed.value.serving()) != Some(db)
         {
-            self.heads.require_unclaimed(db).await?;
-        }
-        let born = self.heads.birth(db, plan).await?;
+            BirthAdmission::Fresh
+        } else {
+            BirthAdmission::Replay
+        };
+        let born = self.heads.birth(db, plan, admission).await?;
         if claim != IdClaim::Genesis
             && let CasOutcome::Conflict = self.records.create_named(&self.cell, db, &named).await?
         {
@@ -114,7 +114,7 @@ impl LifecycleActs {
             Anomaly::from_code(crate::errors::CONFIGURATION, "A genesis birth requires creator access")
         })?;
         let declaration = GenesisDatabase::require_pending(&self.records, &self.cell, &self.pool, &name, db, access).await?;
-        let claim = self.heads.require_unclaimed(db).await;
+        let claim = self.heads.require_unused_media(db).await;
         if claim.is_ok() {
             let _ = self.records.create_named(&self.cell, db, named).await?;
         }

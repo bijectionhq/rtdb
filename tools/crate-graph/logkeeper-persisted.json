@@ -1,0 +1,19 @@
+{
+  "revision": "ad94dcf13a68a1e99a7ad08ece542ef91856c30e",
+  "names": {
+    "key.prefix": [
+      "dir/",
+      "head/",
+      "head-annex/",
+      "hint/"
+    ],
+    "wire.literal": [
+      "logkeeper LOG_FORMAT=25",
+      "logkeeper STORE_VERSION=6",
+      "logkeeper segment wire=0xD6",
+      "logkeeper/hint-bucket/v2",
+      "logkeeper/segment/v25",
+      "logkeeper/writer-binding/v1"
+    ]
+  }
+}

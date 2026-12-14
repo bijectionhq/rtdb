@@ -357,6 +357,7 @@ impl SealedSubmits {
             let mut genesis = crate::protocol::seal_evidence::tests::genesis(&signer, 1 + index as u64 * 10, logkeeper_contract::Predecessor::Empty);
             genesis.db.db = logkeeper_contract::DbId(u128::from_be_bytes(DATABASE));
             genesis.feed_key = logkeeper_contract::FeedKey::for_database(genesis.db.db);
+            let genesis = logkeeper_testkit::bind_writer(genesis);
             (signer, genesis)
         }).collect();
         Self { segments, kind: None }

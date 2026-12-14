@@ -11,8 +11,8 @@ use std::{
 
 use logkeeper::{KeeperPort, PortError};
 use logkeeper_contract::{
-    BoxFuture, Caller, CellId, ED25519, IdentitySignature, IdentitySigner, IdentityVerifier,
-    KeeperId, KeyDigest, Member, NodeId, PoolId, Role, Scope, SignKind, Signer, Zone,
+    BoxFuture, Caller, CellId, DomainId, ED25519, IdentitySignature, IdentitySigner, IdentityVerifier,
+    KeeperId, KeyDigest, Member, NodeId, PoolId, PoolName, Role, Scope, SignKind, Signer, Zone,
     verify_signature,
 };
 use logkeeper_keeper::{Held, KeeperIdentity, SegmentStore, StoreSettings};
@@ -47,11 +47,49 @@ impl IdentitySigner for KeeperSigningKey {
     }
 }
 
-struct KeeperPublicKeys(HashMap<KeeperId, ([u8; 32], Zone)>);
+struct KeeperPublicKeys {
+    keepers: HashMap<KeeperId, ([u8; 32], Zone)>,
+    writer_authority: [u8; 32],
+}
+
+/// The in-process port signs for its fixed caller under this keeper set's private authority.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct WriterIdentity {
+    key: KeyDigest,
+    node: u128,
+    cell: String,
+    domain: String,
+    pool: String,
+}
+
+fn scoped_message(identity: &[u8], bytes: &[u8]) -> Vec<u8> {
+    let mut message = b"rtdb/memory-writer-identity/v1\0".to_vec();
+    message.extend_from_slice(&(identity.len() as u64).to_be_bytes());
+    message.extend_from_slice(identity);
+    message.extend_from_slice(bytes);
+    message
+}
 
 impl IdentityVerifier for KeeperPublicKeys {
+    fn verify_caller(&self, _: u64, kind: SignKind, bytes: &[u8], signature: &IdentitySignature) -> Option<Caller> {
+        let [identity] = signature.chain() else { return None; };
+        let value = <&[u8; 64]>::try_from(signature.signature()).ok()?;
+        if signature.scheme != ED25519 || !verify_signature(
+            &self.writer_authority, kind, &scoped_message(identity, bytes), value,
+        ) {
+            return None;
+        }
+        let identity: WriterIdentity = serde_json::from_slice(identity).ok()?;
+        Some(Caller {
+            key: identity.key,
+            node: NodeId(identity.node),
+            cell: CellId::new(identity.cell)?,
+            role: Role::Pool(PoolId::new(DomainId::new(identity.domain)?, PoolName::new(identity.pool)?)),
+        })
+    }
+
     fn verify_identity(&self, keeper: KeeperId, _at_ms: u64, kind: SignKind, bytes: &[u8], signature: &IdentitySignature) -> Option<Zone> {
-        let (expected, zone) = self.0.get(&keeper)?;
+        let (expected, zone) = self.keepers.get(&keeper)?;
         let [key] = signature.chain() else { return None; };
         let value = <&[u8; 64]>::try_from(signature.signature()).ok()?;
         (signature.scheme == ED25519 && key.as_slice() == expected.as_slice()
@@ -70,6 +108,7 @@ struct SharedKeepers {
     quiet_ms: u64,
     members: Vec<Member>,
     signers: HashMap<KeeperId, Arc<KeeperSigningKey>>,
+    writer_authority: Signer,
     verifier: Arc<dyn IdentityVerifier>,
     wall: Arc<dyn WallClock>,
     slots: Mutex<HashMap<KeeperId, Option<SegmentStore>>>,
@@ -188,6 +227,19 @@ impl KeeperPort for InProcessKeeperPort {
         self.caller.node
     }
 
+    fn sign(&self, kind: SignKind, bytes: &[u8]) -> io::Result<IdentitySignature> {
+        let pool = self.caller.pool().expect("an in-process port is scoped to a data pool");
+        let identity = serde_json::to_vec(&WriterIdentity {
+            key: self.caller.key,
+            node: self.caller.node.0,
+            cell: self.caller.cell.as_str().to_owned(),
+            domain: pool.domain.as_str().to_owned(),
+            pool: pool.name.as_str().to_owned(),
+        }).map_err(io::Error::other)?;
+        let signature = self.shared.writer_authority.sign(kind, &scoped_message(&identity, bytes));
+        IdentitySignature::new(vec![identity], ED25519, signature.to_vec())
+    }
+
     fn call_member(
         &self,
         member: &Member,
@@ -287,9 +339,13 @@ fn open_keepers(
         let keeper = member.keeper;
         Ok((keeper, Arc::new(KeeperSigningKey { keeper, signer: signer_for(keeper)? })))
     }).collect::<Result<_>>()?;
-    let verifier: Arc<dyn IdentityVerifier> = Arc::new(KeeperPublicKeys(members.iter()
-        .map(|member| (member.keeper, (signers[&member.keeper].signer.public_key(), member.zone.clone())))
-        .collect()));
+    let writer_authority = signer_for(KeeperId(0))?;
+    let verifier: Arc<dyn IdentityVerifier> = Arc::new(KeeperPublicKeys {
+        keepers: members.iter()
+            .map(|member| (member.keeper, (signers[&member.keeper].signer.public_key(), member.zone.clone())))
+            .collect(),
+        writer_authority: writer_authority.public_key(),
+    });
     let mut shared = SharedKeepers {
         _root_guard: root_guard,
         root,
@@ -297,6 +353,7 @@ fn open_keepers(
         quiet_ms,
         members,
         signers,
+        writer_authority,
         verifier,
         wall,
         slots: Mutex::new(HashMap::with_capacity(keeper_count)),

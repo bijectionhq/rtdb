@@ -72,6 +72,9 @@ impl SegmentContinuation for SegmentGenesis {
         }
 
         let verifier = verifier.ok_or(Unfenced)?;
+        if !prior.verify_writer_binding(verifier) || !self.verify_writer_binding(verifier) {
+            return Err(MalformedGenesis);
+        }
         match &self.predecessor {
             Predecessor::Segment { fence, checkpoint, .. } => {
                 let reached = match final_seal {

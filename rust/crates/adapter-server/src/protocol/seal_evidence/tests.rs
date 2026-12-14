@@ -19,7 +19,8 @@ fn members() -> Vec<Member> {
 
 pub fn genesis(signer: &Signer, base: u64, predecessor: Predecessor) -> SegmentGenesis {
     let time_floor = predecessor.time_floor();
-    SegmentGenesis {
+    logkeeper_testkit::bind_writer(SegmentGenesis {
+        writer_binding: logkeeper_testkit::unbound_writer(),
         format: LOG_FORMAT,
         db: DbRef { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool"), db: DbId(7) },
         feed_key: logkeeper_contract::FeedKey::for_database(DbId(7)),
@@ -32,7 +33,7 @@ pub fn genesis(signer: &Signer, base: u64, predecessor: Predecessor) -> SegmentG
         masking_base: Lsn(0),
         nonce: 1,
             last_allowed: Lsn(base - 1 + logkeeper_contract::MAX_SEGMENT_RECORDS), time_floor,
-    }
+    })
 }
 
 #[cfg(test)]
@@ -234,6 +235,7 @@ pub fn created_birth_evidence(
         db: DbId(u128::from_be_bytes(database)),
     };
     genesis.feed_key = logkeeper_contract::FeedKey::for_database(genesis.db.db);
+    let genesis = logkeeper_testkit::bind_writer(genesis);
     let opening = FrameOpening {
         header: FrameHeader::Genesis { segment: genesis.id(),
             coordinates: Default::default(), digest: [3; 32],
@@ -259,6 +261,7 @@ pub fn birth_evidence(
     let mut genesis = genesis(&signer, 1, Predecessor::Empty);
     genesis.db.db = DbId(u128::from_be_bytes(child));
     genesis.feed_key = logkeeper_contract::FeedKey::for_database(genesis.db.db);
+    let genesis = logkeeper_testkit::bind_writer(genesis);
     let opening = FrameOpening {
         header: FrameHeader::Genesis { segment: genesis.id(),
             coordinates: Default::default(), digest: [3; 32],
@@ -347,6 +350,7 @@ fn seal_succession_birth(
     let mut genesis = genesis(&signer, 1, Predecessor::Empty);
     genesis.db.db = DbId(u128::from_be_bytes(child));
     genesis.feed_key = logkeeper_contract::FeedKey::for_database(genesis.db.db);
+    let genesis = logkeeper_testkit::bind_writer(genesis);
     let point = ForkPoint { cut: TimedCut { basis: Cut::new([1; 16], 2), system_time: Timestamp(20) }, filter: None };
     let birth = ForkedBirth::new(DatabaseId(child), ForkOrigin::SucceedsLoss {
         lost: DatabaseId([1; 16]), start: LossStart::At(point),

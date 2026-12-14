@@ -13,6 +13,7 @@ Extracted from production source (test code, test targets and the test crates ar
   metric       dotted metric names in the metrics crate and in files that build `CatalogMetric`s
   error.code   namespaced `rtdb…/code` anomaly codes
   wire.literal frozen idle-owner ALPN and RPC path
+  External namespaces and formats are recorded against their exact dependency revision.
 
 Names are keyed by the name itself (with its owning type for serde and prost), never by file, so moving code does
 not change the snapshot. Under the per-family schema model (Pass B §3.3, X5), `--check` fails when a snapshot name
@@ -24,7 +25,8 @@ disappears or changes unless:
       snapshot via `--write --reason "<why>"` and states the reason in the commit.
 New names pass and are printed; `--write` records them.
 """
-import argparse, hashlib, json, os, re, sys
+import argparse, hashlib, json, os, re, sys, tomllib
+from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cg
 
@@ -569,6 +571,19 @@ def schema_evolved(old_schemas, cur_schemas, retired_ids, kind, entry):
 
 # driver -------------------------------------------------------------------------------------------------------------
 
+def external_names(root, add):
+    path = Path(root) / 'tools/crate-graph/logkeeper-persisted.json'
+    if not path.is_file():
+        return
+    record = json.loads(path.read_text(encoding='utf-8'))
+    manifest = tomllib.loads((Path(root) / 'Cargo.toml').read_text(encoding='utf-8'))
+    if record['revision'] != manifest['workspace']['dependencies']['logkeeper']['rev']:
+        raise ValueError('Logkeeper persisted names must record the active pin')
+    for kind, names in record['names'].items():
+        for name in names:
+            add(kind, name)
+
+
 def extract(root, crates):
     names, reserved = {}, {}
     def add(kind, name): names.setdefault(kind, set()).add(name)
@@ -581,6 +596,7 @@ def extract(root, crates):
             literal_names(c, f, add)
     for p in proto_files(root):
         proto_names(p, add, reserved)
+    external_names(root, add)
     schemas = extract_schemas(crates)
     return {k: sorted(v) for k, v in sorted(names.items())}, schemas, reserved
 

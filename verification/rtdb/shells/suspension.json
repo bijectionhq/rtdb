@@ -5,7 +5,7 @@
         "rust/crates/cell/src/lifecycle/seats/fork.rs"
       ],
       "require": {
-        "prepared fork replay reopens the existing child before checking parent suspension": "pub async fn prepare_fork\\([^}]*?\\{(?:(?!require_fork_parent)[\\s\\S])*?if let Some\\(existing\\) = self\\.observe\\(child\\)\\.await\\? \\{(?:(?!require_fork_parent)[\\s\\S])*?if self\\.matches_existing_fork\\([\\s\\S]*?return self\\.born\\(child, existing\\)\\.await;\\s*\\}[\\s\\S]*?let observed = self\\.observe\\(parent\\)\\.await\\?[\\s\\S]*?require_fork_parent\\(&parent_log, &observed, version\\)\\.await\\?;"
+        "replay verifies its admitted staged cut and settles create-only birth before checking fresh parent admission": "pub async fn prepare_fork\\([^}]*?\\{(?:(?!require_fork_parent)[\\s\\S])*?if let Some\\(\\(root, basis\\)\\) = self\\.prepared_fork_image\\(child, fork, selection\\.as_ref\\(\\)\\)\\.await\\? \\{\\s*self\\.verify_fork_log_cut\\(parent, fork\\.cut, seal\\)\\.await\\?;\\s*let adopted = self\\.adopt_fork_head\\(child, fork, selection\\.as_ref\\(\\), root, basis, feed_key\\)\\.await\\?;[\\s\\S]*?return self\\.born\\(child, adopted\\)\\.await;\\s*\\}[\\s\\S]*?let observed = self\\.observe\\(parent\\)\\.await\\?[\\s\\S]*?require_fork_parent\\(&parent_log, &observed, version\\)\\.await\\?;"
       }
     },
     {

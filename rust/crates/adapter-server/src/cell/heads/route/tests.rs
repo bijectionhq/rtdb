@@ -4,7 +4,8 @@ use std::collections::BTreeMap;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use logkeeper::{Condition, KeeperSet, Log, LogConfig, MemoryRegisters, Objects, head_key};
+use logkeeper::{Condition, KeeperSet, Log, LogConfig, MemoryRegisters, Objects};
+use logkeeper::locator::head_key;
 use logkeeper_contract::{
     DbRef, EMPTY_CHAIN, Ending, FetchedRoot, Head, Lsn, Next, NodeId, Refusal, RootBasis, Scope, chain_base, root_digest,
 };

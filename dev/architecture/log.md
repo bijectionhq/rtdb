@@ -20,9 +20,14 @@ Nodes and followers share a `KeeperDirectory` with their Logkeeper mTLS transpor
 The directory learns canonical IPv6 endpoint sets from `logkeeper/keeper-hint/v9` and resolves a keeper by its identity.
 The Logkeeper transport dials IPv6 and matches the keeper's certificate to the ID and zone in calls addressed to genesis members.
 The keeper derives its placement, hint zone and genesis admission from the same certificate.
+A writer signs the canonical Logkeeper binding with the node identity its keeper port presents.
+Keepers verify the writer binding before storing a genesis and RTDB checks it before using the writer node in head or history evidence.
+Logkeeper's typed locators supply the head census, annex keys and IAM paths.
+RTDB supplies only its annex leaf names.
+RTDB creates the tagged seal preparation object before publishing the database's create-only head.
 Hosted discovery is initialized with regional Availability Zone IDs, so it reads the prefixes written by those keepers.
-Hosted AWS keeper bootstrap requires a missing object in a granted prefix to return `NoSuchKey` (404).
-A 403 supplies no absence evidence and must refuse bootstrap as a storage permission misconfiguration.
+Keepers provision the initial directory head and zone root with create-only writes.
+An HTTP 403 is a typed storage denial, including when a client reads an unprovisioned zone under a policy that cannot list the hint namespace.
 The fence verifier counts only replies whose certified zone matches the corresponding genesis member.
 Legacy AZ-name rosters cannot be opened as hosted segments or validated from archived fence replies.
 An ambiguous scoped head write is accepted on exact readback of its stored bytes, including RTDB's annex and operation metadata.

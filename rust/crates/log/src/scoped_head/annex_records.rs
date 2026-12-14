@@ -9,20 +9,12 @@ use crate::head_annex::{ControlDigest, ControlKind, NeutralDigest};
 
 const NEUTRAL: &[u8] = b"rtdb/annex-neutral/v1\0";
 
-/// Evidence and preparation objects are outside the head census prefix.
-pub const HEAD_ANNEX_PREFIX: &str = "head-annex/";
-
-fn annex_prefix(db: &DbRef) -> String {
-    let head = head_key(db);
-    format!("{}{}", HEAD_ANNEX_PREFIX, &head[HeadCensus::PREFIX.len()..])
-}
-
 pub fn control_record_key(db: &DbRef, digest: Digest32) -> String {
-    format!("{}/{}", annex_prefix(db), rtdb_value::ordered_hex::hex_bytes(&digest))
+    logkeeper::locator::head_annex_key(db, &rtdb_value::ordered_hex::hex_bytes(&digest))
 }
 
 fn preparations_key(db: &DbRef) -> String {
-    format!("{}/seal-preparations", annex_prefix(db))
+    logkeeper::locator::head_annex_key(db, "seal-preparations")
 }
 
 /// Each immutable preparation is addressed by predecessor and digest within the database's tagged object.
@@ -94,12 +86,24 @@ impl ScopedHeadRegisters {
         (records.retired_before, records.drafts.values().map(BTreeMap::len).sum())
     }
 
-    async fn read_preparations(&self, key: &str) -> Result<(SealPreparations, Condition), RegisterError> {
-        let Some((bytes, tag)) = self.store.get(key).await? else {
-            return Ok((SealPreparations::default(), Condition::Absent));
-        };
+    async fn read_preparations(&self, key: &str) -> Result<(SealPreparations, Tag), RegisterError> {
+        let (bytes, tag) = self.store.get(key).await?
+            .ok_or_else(|| RegisterError::unprovisioned(key))?;
         let records = serde_json::from_slice(&bytes).map_err(|_| malformed())?;
-        Ok((records, Condition::Matches(tag)))
+        Ok((records, tag))
+    }
+
+    pub(super) async fn provision_preparations(&self, db: &DbRef) -> Result<(), RegisterError> {
+        let key = preparations_key(db);
+        let empty = serde_json::to_vec(&SealPreparations::default()).map_err(|_| malformed())?;
+        for _ in 0..MAX_HEAD_CAS_ATTEMPTS {
+            match self.store.put_if(&key, empty.clone().into(), Condition::Absent).await {
+                Ok(_) | Err(RegisterError::Lost) => return Ok(()),
+                Err(RegisterError::Ambiguous) => continue,
+                Err(error) => return Err(error),
+            }
+        }
+        Err(RegisterError::Ambiguous)
     }
 
     async fn update_preparations(
@@ -107,10 +111,10 @@ impl ScopedHeadRegisters {
     ) -> Result<(), RegisterError> {
         let key = preparations_key(db);
         for _ in 0..MAX_HEAD_CAS_ATTEMPTS {
-            let (mut records, condition) = self.read_preparations(&key).await?;
+            let (mut records, tag) = self.read_preparations(&key).await?;
             if !update(&mut records)? { return Ok(()); }
             let bytes = serde_json::to_vec(&records).map_err(|_| malformed())?;
-            match self.commit_head(&key, bytes.into(), condition).await {
+            match self.commit_head(&key, bytes.into(), Condition::Matches(tag)).await {
                 Ok(_) => return Ok(()),
                 Err(RegisterError::Lost) => continue,
                 Err(error) => return Err(error),
@@ -123,7 +127,7 @@ impl ScopedHeadRegisters {
         &self, db: &DbRef, predecessor: HeadVersion, digest: Digest32, body: &[u8],
     ) -> Result<(), RegisterError> {
         let published = match self.store.get(&head_key(db)).await? {
-            None => HeadVersion(0),
+            None => return Err(RegisterError::unprovisioned(head_key(db))),
             Some((bytes, _)) => {
                 let base = PendingRestore::decode(&bytes).map_or(bytes.as_ref(), |restore| restore.base);
                 let (_, _, _, _, last_seal) = decode(base).ok_or_else(malformed)?;
@@ -195,7 +199,8 @@ impl ScopedHeadRegisters {
     }
 
     async fn open_annex_record(&self, db: &DbRef, digest: Digest32) -> Result<Bytes, RegisterError> {
-        let (bytes, _) = self.store.get(&control_record_key(db, digest)).await?.ok_or(RegisterError::Busy)?;
+        let key = control_record_key(db, digest);
+        let (bytes, _) = self.store.get(&key).await?.ok_or_else(|| RegisterError::unprovisioned(&key))?;
         let found: Digest32 = Sha256::digest(&bytes).into();
         if found != digest { return Err(malformed()); }
         Ok(bytes)
@@ -255,6 +260,15 @@ mod tests {
     use super::*;
     use crate::deadline::RowDeadlineAppend;
 
+    async fn publish_empty_head(registers: &ScopedHeadRegisters, db: &DbRef) {
+        let birth = Birth::empty(db.db, Bytes::new());
+        let (initial, feed_key) = birth.initial_head(db);
+        let head = HeadRecord {
+            db: db.clone(), feed_key, version: initial.version, nonce: 1, annex: initial.annex, head: initial.value,
+        };
+        registers.put_if(&head_key(db), head.bytes().into(), Condition::Absent).await.unwrap();
+    }
+
     #[tokio::test]
     async fn both_annex_objects_share_the_head_identity_and_stay_outside_its_census() {
         let store = Arc::new(logkeeper::MemoryRegisters::new());
@@ -268,28 +282,27 @@ mod tests {
         moved.pool.name = logkeeper_contract::PoolName::new("p2").unwrap();
         let mut sibling = db.clone();
         sibling.pool.domain = logkeeper_contract::DomainId::new("d12").unwrap();
+        publish_empty_head(&registers, &db).await;
         let body = Bytes::from_static(b"control");
         let control = registers.prepare_control(&db, ControlKind::Standing, body.clone()).await.unwrap();
         let predecessor = HeadVersion(7);
         registers.prepare_seal_record(&db, predecessor, [1; 32], b"prepared").await.unwrap();
 
         assert_eq!(registers.open_control(&moved, control).await.unwrap(), body);
-        assert_eq!(registers.open_control(&sibling, control).await, Err(RegisterError::Busy));
+        assert_eq!(registers.open_control(&sibling, control).await,
+            Err(RegisterError::unprovisioned(control_record_key(&sibling, control.digest))));
         let (drafts, _) = registers.read_preparations(&preparations_key(&moved)).await.unwrap();
         assert_eq!(drafts.get(predecessor, [1; 32]), Some(b"prepared".as_slice()));
-        let (sibling_drafts, _) = registers.read_preparations(&preparations_key(&sibling)).await.unwrap();
-        assert!(sibling_drafts.get(predecessor, [1; 32]).is_none());
+        let sibling_key = preparations_key(&sibling);
+        assert_eq!(registers.read_preparations(&sibling_key).await.err(),
+            Some(RegisterError::unprovisioned(sibling_key)));
 
-        let head = head_key(&db);
-        let suffix = head.strip_prefix("head/d1/").unwrap();
-        let mut expected = [
-            format!("head-annex/d1/{suffix}/{}", rtdb_value::ordered_hex::hex_bytes(&control.digest)),
-            format!("head-annex/d1/{suffix}/seal-preparations"),
-        ];
+        let mut expected = [control_record_key(&db, control.digest), preparations_key(&db)];
         expected.sort();
-        let keys = store.keys();
-        assert_eq!(keys, expected);
-        assert!(!keys.iter().any(|key| key.starts_with(HeadCensus::PREFIX)));
+        let (heads, annexes): (Vec<_>, Vec<_>) = store.keys().into_iter()
+            .partition(|key| key.starts_with(HeadCensus::PREFIX));
+        assert_eq!(heads, [head_key(&db)]);
+        assert_eq!(annexes, expected);
     }
 
     #[tokio::test]
@@ -300,6 +313,7 @@ mod tests {
             pool: logkeeper_testkit::test_pool("pool"),
             db: logkeeper_contract::DbId(1),
         };
+        publish_empty_head(&registers, &db).await;
         let expected = HeadVersion(7);
         let root = Bytes::from_static(b"park root");
         let through = Lsn(4);

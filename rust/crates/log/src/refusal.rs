@@ -78,6 +78,11 @@ pub fn log_error(error: Refusal) -> Anomaly {
         Refusal::TailBeyondRoot { .. } | Refusal::RootBeyondTail { .. } | Refusal::Busy | Refusal::Full => crate::errors::REFUSED_BUSY,
         Refusal::NotFound | Refusal::RetiredUnborn { .. } | Refusal::Ended { .. } | Refusal::Trimmed { .. } | Refusal::Punctured | Refusal::CursorExpired { .. } => crate::errors::REFUSED_NOT_FOUND,
         Refusal::NotInScope => crate::errors::LOG_SCOPE,
+        Refusal::StorageDenied { operation, object } => {
+            return Anomaly::from_code(crate::errors::REFUSED_FORBIDDEN, format!("Storage denied {operation} of {object}"))
+                .with_context("operation", serde_json::Value::String(operation.to_string()))
+                .with_context("object", serde_json::Value::String(object.clone()));
+        }
         Refusal::NotWriter | Refusal::NotSilent { .. } | Refusal::Fenced | Refusal::Expired => {
             crate::errors::REFUSED_FORBIDDEN
         }
@@ -135,7 +140,7 @@ pub fn log_anomaly(error: Refusal) -> Anomaly {
         Refusal::RootUnavailable => Anomaly::from_code(crate::errors::LOG_UNAVAILABLE, "The fork's parent root could not be read"),
         Refusal::NotLost => Anomaly::from_code(crate::errors::NOT_LOST, "A quorum of the segment answered its fence: nothing is lost, so seal or fail over instead"),
         Refusal::Fenced | Refusal::Expired | Refusal::NotWriter | Refusal::NotSilent { .. } => no_writer(),
-        Refusal::NotInScope => crate::log_error(error),
+        Refusal::NotInScope | Refusal::StorageDenied { .. } => crate::log_error(error),
         Refusal::Malformed | Refusal::EnvelopeMismatch { .. } => crate::log_error(error),
         Refusal::UnprovenLoss => Anomaly::from_code(crate::errors::UNPROVEN_LOSS, "A declared loss needs evidence naming a lost quorum"),
         Refusal::Ended { current } if matches!(current.value, Head::End { cause: EndCause::Split { .. }, .. }) => Anomaly::ended(),

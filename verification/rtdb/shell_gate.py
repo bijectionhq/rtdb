@@ -5314,12 +5314,12 @@ class ShellTests(unittest.TestCase):
             ),
             (
                 "unconditional typed register writes are denied in their physical space",
-                'Self::AllHeadObjects => vec![format!("{}*", HeadCensus::PREFIX)],',
+                'Self::AllHeadObjects => vec![cell_prefixes(Part::Id(&cell)).heads.pattern()],',
                 'Self::AllHeadObjects => vec!["registers/head/*".into()],',
             ),
             (
                 "unconditional typed register writes are denied in their physical space",
-                'Resource::AllHeadObjects => one(format!("{}*", HeadCensus::PREFIX)),',
+                'Resource::AllHeadObjects => one(cell_prefixes(cell).heads.pattern()),',
                 'Resource::AllHeadObjects => one("registers/head/*".into()),',
             ),
             (
@@ -16881,7 +16881,7 @@ class ShellTests(unittest.TestCase):
 
     def test_prepared_fork_replays_before_parent_suspension_refusal(self):
         source = (ROOT / "rust/crates/cell/src/lifecycle/seats/fork.rs").read_text()
-        reopen = "        if let Some(existing) = self.observe(child).await? {"
+        reopen = "        if let Some((root, basis)) = self.prepared_fork_image(child, fork, selection.as_ref()).await? {"
         parent = (
             "        let parent_log = self.log(parent);\n"
             "        let observed = self.observe(parent).await?.ok_or_else(|| {\n"
@@ -16893,7 +16893,7 @@ class ShellTests(unittest.TestCase):
         end = source.index(parent, start)
         replay = source[start:end].rstrip()
         self.check_rejected_replacements(
-            "suspension", "prepared fork replay reopens the existing child before checking parent suspension",
+            "suspension", "replay verifies its admitted staged cut and settles create-only birth before checking fresh parent admission",
             source[start:end] + parent,
             (f"{parent}\n\n{replay}",),
         )

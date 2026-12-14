@@ -137,6 +137,7 @@ pub enum SegmentLogError {
     Unauthorized,
     /// The caller's authenticated scope does not admit the requested log operation.
     NotInScope,
+    StorageDenied { operation: logkeeper_contract::ObjectOperation, object: String },
     NotFound,
     Ended { size: Lsn, split: bool },
     /// A mutation may have taken effect.
@@ -1119,6 +1120,7 @@ pub fn log_error(error: Refusal) -> SegmentLogError {
         Refusal::Gap { accepted } => SegmentLogError::Conflict { head: accepted },
         Refusal::NotWriter => SegmentLogError::Unauthorized,
         Refusal::NotInScope => SegmentLogError::NotInScope,
+        Refusal::StorageDenied { operation, object } => SegmentLogError::StorageDenied { operation, object },
         Refusal::Ended { current } => SegmentLogError::Ended {
             size: current.value.recorded(),
             split: matches!(current.value, logkeeper_contract::Head::End { cause: logkeeper_contract::EndCause::Split { .. }, .. }),
@@ -1316,6 +1318,9 @@ pub fn segment_log_error(error: SegmentLogError) -> Anomaly {
         SegmentLogError::JudgeRefused { code, detail } => return crate::refusal::judge_anomaly(&code, detail),
         SegmentLogError::Fenced | SegmentLogError::Unauthorized => crate::errors::WRITER_FENCED,
         SegmentLogError::NotInScope => crate::errors::LOG_SCOPE,
+        SegmentLogError::StorageDenied { operation, object } => {
+            return crate::log_error(Refusal::StorageDenied { operation, object });
+        }
         SegmentLogError::PastEnd { .. } => crate::errors::REFUSED_CONFLICT,
         SegmentLogError::Expired => crate::errors::SEGMENT_EXPIRED,
         SegmentLogError::Ended { split: true, .. } => return Anomaly::ended(),
@@ -1572,6 +1577,7 @@ mod tests {
         let identities = logkeeper_testkit::TestIdentities::new();
         let db = DbRef { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool"), db: DbId(1) };
         let genesis = SegmentHeader {
+            writer_binding: [5; 32],
             format: LOG_FORMAT, feed_key: FeedKey::for_database(db.db), db,
             writer: [1; 32], writer_node: NodeId(1), segment_key: [2; 32], base: Lsn(3),
             predecessor_digest: [3; 32], masking_base: Lsn(0), nonce: 1, last_allowed: Lsn(100), time_floor: 0,

@@ -17,7 +17,8 @@
 //! `aws/terraform/rtdb-pool` render theirs with `templatefile`, and `rtdb iam-policy cell|pool` prints them.
 
 use rtdb_blob::{RegisterSpace, StorageRoot};
-use rtdb_log::scoped_head::{HEAD_ANNEX_PREFIX, HeadCensus};
+use logkeeper::locator::{Part, cell_prefixes, domain_prefixes};
+use logkeeper_contract::{CellId, DomainId};
 use rtdb_store::register::{GrantClass, RegisterNamespace, ScopeKind};
 use rtdb_value::{error::{Anomaly, Result}, names::{CellName, DomainName, PoolName}};
 use serde_json::{Map, Value, json};
@@ -485,6 +486,8 @@ pub struct Facts {
 
 impl Resource {
     fn paths(&self, facts: &Facts, pool: Option<&str>) -> Vec<String> {
+        let cell = CellId::new(facts.cell.as_str()).expect("validated cell name");
+        let domain = DomainId::new(facts.domain.as_str()).expect("validated domain name");
         match self {
             Self::Bucket => Vec::new(),
             Self::Root(path) => vec![(*path).to_owned()],
@@ -498,11 +501,11 @@ impl Resource {
                 };
                 vec![locator.path(binding, str::to_owned)]
             }
-            Self::AllHeadObjects => vec![format!("{}*", HeadCensus::PREFIX)],
-            Self::AllHeadAnnexes => vec![format!("{HEAD_ANNEX_PREFIX}*")],
-            Self::DomainHeadAnnexes => vec![format!("{HEAD_ANNEX_PREFIX}{}/*", facts.domain)],
-            Self::DomainHeads => vec![format!("head/{}/*", facts.domain)],
-            Self::Hints => vec![format!("hint/{}/*", facts.cell)],
+            Self::AllHeadObjects => vec![cell_prefixes(Part::Id(&cell)).heads.pattern()],
+            Self::AllHeadAnnexes => vec![cell_prefixes(Part::Id(&cell)).head_annexes.pattern()],
+            Self::DomainHeadAnnexes => vec![domain_prefixes(Part::Id(&cell), Part::Id(&domain)).head_annexes.pattern()],
+            Self::DomainHeads => vec![domain_prefixes(Part::Id(&cell), Part::Id(&domain)).heads.pattern()],
+            Self::Hints => vec![cell_prefixes(Part::Id(&cell)).hints.pattern()],
         }
     }
 
@@ -587,6 +590,8 @@ fn literal(text: &str) -> String {
 fn resource_expression(resource: &Resource, arn: bool) -> String {
     let front = if arn { "${registers}/" } else { "" };
     let one = |path: String| format!(r#"["{front}{path}"]"#);
+    let cell = Part::Symbol("${cell}");
+    let domain = Part::Symbol("${domain}");
     match resource {
         Resource::Bucket => "[registers]".into(),
         Resource::Root(path) => one(literal(path)),
@@ -600,11 +605,11 @@ fn resource_expression(resource: &Resource, arn: bool) -> String {
             };
             one(locator.path(binding, literal))
         }
-        Resource::AllHeadObjects => one(format!("{}*", HeadCensus::PREFIX)),
-        Resource::AllHeadAnnexes => one(format!("{HEAD_ANNEX_PREFIX}*")),
-        Resource::DomainHeadAnnexes => one(format!("{HEAD_ANNEX_PREFIX}${{domain}}/*")),
-        Resource::DomainHeads => one("head/${domain}/*".into()),
-        Resource::Hints => one("hint/${cell}/*".into()),
+        Resource::AllHeadObjects => one(cell_prefixes(cell).heads.pattern()),
+        Resource::AllHeadAnnexes => one(cell_prefixes(cell).head_annexes.pattern()),
+        Resource::DomainHeadAnnexes => one(domain_prefixes(cell, domain).head_annexes.pattern()),
+        Resource::DomainHeads => one(domain_prefixes(cell, domain).heads.pattern()),
+        Resource::Hints => one(cell_prefixes(cell).hints.pattern()),
     }
 }
 

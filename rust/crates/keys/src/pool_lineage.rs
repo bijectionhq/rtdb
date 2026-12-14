@@ -232,10 +232,10 @@ mod tests {
         assert!(matches!(reader.wrap(b"lineage", &key).await, Err(Error::Busy(_))));
         assert_eq!(reader.unwrap(b"lineage", &wrapped).await.unwrap(), key);
 
-        let denied = Arc::new(RefusedReads(MemoryKeyBucket::new("primary"), RegisterError::Failed("denied".into())));
+        let denied = Arc::new(RefusedReads(MemoryKeyBucket::new("primary"), RegisterError::denied(logkeeper_proto::ObjectOperation::Get, "lineage key")));
         let home = PublicationKeyHome::open("domain", denied, replica).await.unwrap();
         let reader = PoolLineageKms::new(&home, "cell/pool".into(), kms).unwrap();
-        assert_eq!(reader.unwrap(b"lineage", &wrapped).await.unwrap_err(), Error::Invalid("denied".into()));
+        assert_eq!(reader.unwrap(b"lineage", &wrapped).await.unwrap_err(), Error::Denied { operation: logkeeper_proto::ObjectOperation::Get, object: "lineage key".into() });
     }
 
     #[tokio::test]

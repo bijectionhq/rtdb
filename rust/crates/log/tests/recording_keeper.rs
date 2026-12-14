@@ -47,6 +47,12 @@ impl KeeperPort for RecordingKeeperPort {
         self.inner.node()
     }
 
+    fn sign(&self, kind: logkeeper_contract::SignKind, bytes: &[u8])
+        -> std::io::Result<logkeeper_contract::IdentitySignature>
+    {
+        self.inner.sign(kind, bytes)
+    }
+
     fn call(
         &self,
         keeper: KeeperId,

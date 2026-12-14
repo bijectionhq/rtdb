@@ -167,16 +167,16 @@ impl HeadAuthority for NodeHeads {
         self.seats.roll(db, reopening).await
     }
 
-    async fn birth(&self, db: Db, plan: BirthPlan) -> Result<Born> {
-        self.seats.birth(db, &plan).await
+    async fn birth(&self, db: Db, plan: BirthPlan, admission: super::acts::BirthAdmission) -> Result<Born> {
+        self.seats.birth(db, &plan, admission).await
     }
 
     async fn prepare_fork(&self, child: Db, fork: PreparedFork) -> Result<Born> {
         self.seats.prepare_fork(child, &fork).await
     }
 
-    async fn require_unclaimed(&self, db: Db) -> Result<()> {
-        self.seats.require_unclaimed(db).await
+    async fn require_unused_media(&self, db: Db) -> Result<()> {
+        self.seats.require_unused_media(db).await
     }
 
     async fn derive(&self, db: Db, disposition: Disposition) -> Result<DueSet> {

@@ -84,6 +84,9 @@ pub(super) async fn key_service(deployment: &Deployment, effects: &Effects) -> R
 }
 
 fn key_home_error(error: keyhome::Error) -> Anomaly {
+    if let keyhome::Error::Denied { operation, object } = error {
+        return rtdb_log::log_error(logkeeper_contract::Refusal::StorageDenied { operation, object });
+    }
     Anomaly::from_code(crate::errors::KEY_HOME, format!("The domain's key home does not open: {error}"))
 }
 

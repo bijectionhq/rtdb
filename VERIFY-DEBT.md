@@ -7803,3 +7803,14 @@ Rust regressions and the new static mutation control are written and remain unru
 - The explicit deploy state is Disabled until final-phase `FamilyHead.tla` TLC and its controls, qualified durable two-of-three consensus with lease-free ReadIndex and fresh voter identity after disk loss, and former-leader and disk-loss runtime fault tests pass.
 - The qualified state also requires real regional material and key custody, the durable shipment and live destruction and issuance journals, keeper-derived tenure, the checked PC-D1 image builder and exposure and replacement installation, and per-class restart, restore and destruction qualification.
 - Run the surviving-witness source mutation controls during final-phase verification.
+## Coordinated Logkeeper 0.22.0 repin (`ad94dcf1`)
+
+- Build and tests are owed to qualification. Verify both the root and bench lockfiles with Cargo under the pinned revision and verify that an RTDB release links injected-only `logkeeper-net/s3`.
+- Run `cargo test --locked -p rtdb-log --lib birth_and_unborn_retirement_share_one_domain_slot_across_pools`, `a_never_run_zone_denies_the_client_hint_read`, `both_annex_objects_share_the_head_identity_and_stay_outside_its_census`, and `prepared_park_cut_is_immutable_and_bound_to_its_transition_and_annex`.
+- Run the Cell lifecycle birth and discard regressions, the key-home primary-denial regression in `rtdb-keys`, and the deploy keeper renewal and signed S3 parity fixtures.
+- Run the IAM rendering parity tests and first-time control-register reads under the actual node and follower roles.
+- Qualify initial pool-directory creation and first signed view under the fleet role. The pin includes Logkeeper `6145d033`, whose decoder accepts exactly the all-zero provisioned epoch-zero head; run the signed S3 parity regression that reads back `ViewFollower::provision`'s bytes through epochs one and two.
+- Recapture the four never-placed writer fixtures in `rust/crates/writer/tests/fixtures/shard-n1` from the qualified format-25 build with `RTDB_N1_CURRENT=<output> cargo test --locked -p rtdb-writer --lib a_capture_is_deterministic`. The frame captures carry segment IDs and depend on signed genesis bytes. Run `n1_frames_keyring_names_and_units_equal_the_qualified_golden` on those captures.
+- Hint trie v2 (contract 0.22.0): run `cargo test --locked -p rtdb-log --lib keeper::tier::tests` (provisioned zones, member lookup by leaf walk only, cached named splits) and `cargo test --locked -p rtdb-host --features hosted --lib logkeeper_logs::tests` (a deleted zone root fails the refresh).
+  Qualify against a live fleet that a node's refresh fails until each zone's keeper rewrites its v1 root as v2, then succeeds.
+- Qualify the keeper's format-25 segment genesis and header vectors, segment wire D6, owner WAL `LKAOW2:` with store version 6, and the deliberate rejection of older head, segment and keeper store formats.

@@ -41,6 +41,12 @@ impl KeeperPort for OwnerFeedPort {
 
     fn node(&self) -> LogNode { self.outside.node() }
 
+    fn sign(&self, kind: logkeeper_contract::SignKind, bytes: &[u8])
+        -> std::io::Result<logkeeper_contract::IdentitySignature>
+    {
+        self.outside.sign(kind, bytes)
+    }
+
     fn call(&self, keeper: KeeperId, request: SegRequest) -> BoxFuture<'_, std::result::Result<SegReply, PortError>> {
         Box::pin(async move {
             use OwnerFeedCall as Call;
