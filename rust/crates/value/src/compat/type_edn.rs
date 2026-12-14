@@ -157,7 +157,7 @@ fn scalar_type_form(scalar: &ScalarType) -> Result<TypeForm<'_>> {
         S::IntervalMonthDayMicro => Vector(vec![Keyword("interval"), Keyword("month-day-micro")]),
         S::Keyword => Keyword("keyword"), S::Uuid => Keyword("uuid"), S::Uri => Keyword("uri"),
         S::Oid => Keyword("oid"), S::RegClass => Keyword("regclass"), S::RegProc => Keyword("regproc"),
-        S::U8 | S::U16 | S::U32 | S::U64 | S::F16 => return Err(Anomaly::from_code(crate::errors::TYPE_RENDERING, "JVM type EDN does not represent this numeric type")),
+        S::U8 | S::U16 | S::U32 | S::U64 | S::F16 => return Err(Anomaly::from_code(crate::errors::TYPE_RENDERING, "EDN type metadata does not support this numeric type")),
     })
 }
 
@@ -186,7 +186,9 @@ mod tests {
     fn type_form_validation_preserves_opaque_and_rendered_components() {
         let unsupported = LogicalType::Scalar(ScalarType::U8);
         let list = LogicalType::list(unsupported.clone()).maybe();
-        assert_eq!(list.validate_type_form().unwrap_err().code, list.type_form().unwrap_err().code);
+        let error = list.validate_type_form().unwrap_err();
+        assert_eq!(error.code, list.type_form().unwrap_err().code);
+        assert_eq!(error.message.as_deref(), Some("EDN type metadata does not support this numeric type"));
         let range = LogicalType::List { kind: ListKind::TimestampTzRange, element: Box::new(unsupported) };
         range.validate_type_form().unwrap();
         assert_eq!(range.to_edn().unwrap(), ":tstz-range");

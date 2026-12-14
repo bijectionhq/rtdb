@@ -47,8 +47,8 @@ fn calendar_objects_and_admitted_dates_report_the_same_invalid_identifier_type()
             let error = value.entity_id().unwrap_err();
             assert!(error.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidEntityId)));
             assert_eq!(error.code.name, "rtdb.value/invalid-id");
-            assert_eq!(error.message.as_deref(), Some("Invalid ID type: java.time.LocalDate"));
-            assert_eq!(error.context["type"], "java.time.LocalDate");
+            assert_eq!(error.message.as_deref(), Some("Invalid ID type: date"));
+            assert_eq!(error.context["type"], "date");
         }
     }
 }
