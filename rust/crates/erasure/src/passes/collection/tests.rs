@@ -142,6 +142,17 @@ impl Fixture {
         rtdb_fold_persisted::durable_roots::put_birth_root(self.store.as_ref(), db, &cold, None).await.unwrap();
         self.observer(db).create(cold.root).await.unwrap();
     }
+
+    async fn publish_unit(&self, database: Uuid, founder: Uuid, key: &ObjectKey, bytes: Bytes) {
+        use rtdb_keys::names::LineageId;
+        use rtdb_unit_store::{publication::UploadTag, unit_name::UnitName};
+
+        let tag = UploadTag::erase_job(Arc::clone(&self.store), database, 1);
+        let (keys, writer) = self.store.as_ref().clone().confined_to(LineageId(*founder.as_bytes())).publication(tag.clone());
+        writer.put_unit(&UnitName::new(key.clone()).unwrap(), &rtdb_seal::layout::FIXED, bytes).await.unwrap();
+        keys.publish().await.unwrap();
+        tag.release_all().await.unwrap();
+    }
 }
 
 fn fixture() -> (Fixture, Arc<UnitStore>) {
@@ -399,7 +410,7 @@ async fn a_collection_pass_deletes_unreached_retired_objects_over_fresh_evidence
     let store = store.as_ref();
     let collection = CollectionRecords::new(store);
     let object = ObjectKey::new(format!("~objects/{}/unreached", CHILD.simple())).unwrap();
-    cell.raw.plant(&object, Bytes::from_static(b"pending")).await;
+    cell.publish_unit(CHILD, CHILD, &object, Bytes::from_static(b"pending")).await;
     let record = Retirement::from_keys(1, [0; 32], [object.clone()], []).unwrap();
     collection.write_retirement(CHILD, &record).await.unwrap();
 
@@ -454,7 +465,7 @@ async fn collection_does_not_open_an_unshared_siblings_catalog() {
 
     let collection = CollectionRecords::new(store.as_ref());
     let upload = ObjectKey::new(format!("~objects/{}/isolated-retirement", CHILD.simple())).unwrap();
-    cell.raw.plant(&upload, Bytes::new()).await;
+    cell.publish_unit(CHILD, DATABASE, &upload, Bytes::from_static(b"isolated")).await;
     let record = Retirement::from_keys(1, [0; 32], [upload.clone()], []).unwrap();
     collection.write_retirement(CHILD, &record).await.unwrap();
     let result = Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE)).collect_after_head(CHILD, false, None, None).await.unwrap();
@@ -639,8 +650,8 @@ async fn a_record_that_retires_an_object_it_also_adds_keeps_it_and_settles() {
     let collection = CollectionRecords::new(store);
     let readmitted = ObjectKey::new(format!("~objects/{}/readmitted", CHILD.simple())).unwrap();
     let dropped = ObjectKey::new(format!("~objects/{}/dropped", CHILD.simple())).unwrap();
-    cell.raw.plant(&readmitted, Bytes::from_static(b"readmitted")).await;
-    cell.raw.plant(&dropped, Bytes::from_static(b"dropped")).await;
+    cell.publish_unit(CHILD, CHILD, &readmitted, Bytes::from_static(b"readmitted")).await;
+    cell.publish_unit(CHILD, CHILD, &dropped, Bytes::from_static(b"dropped")).await;
     let object = |key: &ObjectKey| RetiredObject::from_key(key.clone()).unwrap();
     let record = Retirement::new(1, [0; 32], [object(&readmitted), object(&dropped)].into(), [object(&readmitted)].into());
     collection.write_retirement(CHILD, &record).await.unwrap();
@@ -759,7 +770,7 @@ async fn a_declared_loss_past_its_seals_disposes_its_dead_tail_while_a_drop_of_t
     lineage::record_child(store_ref, DROPPED, CHILD, lineage::Birth::Fork { at: 0, as_of: None }, None).await.unwrap();
     assert_eq!(disposal(store_ref, CHILD).await.unwrap(), Disposal::Absent);
     let tail = ObjectKey::new(format!("~objects/{}/lost-tail", CHILD.simple())).unwrap();
-    cell.raw.plant(&tail, Bytes::from_static(b"lost tail")).await;
+    cell.publish_unit(CHILD, DROPPED, &tail, Bytes::from_static(b"lost tail")).await;
     collection.claim(CHILD, Claimant::LogTail(7), None, tail.clone()).await.unwrap();
 
     let named = rtdb_log::log_address::successor_ref(logkeeper_testkit::test_pool("pool"), DATABASE);
