@@ -317,10 +317,9 @@ where
         }
         Some(SegmentRetirementState::Withdrawn) | None => {}
     }
-    let admission = {
-        let _restore = log.scope_restore_register();
-        logkeeper_contract::admit_drop(log.head_reads.as_ref(), log.segments.as_ref(), segment, coverage, log.verifier.as_ref(), roots).await
-    };
+    let admission = logkeeper_contract::admit_drop(
+        log.head_reads.as_ref(), log.segments.as_ref(), segment, coverage, log.verifier.as_ref(), roots,
+    ).await;
     match admission {
         Ok(()) => {}
         Err(Refusal::Needed { .. }) => return Ok(DropDisposition::StillNeeded),

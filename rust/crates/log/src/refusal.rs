@@ -193,7 +193,7 @@ mod tests {
         let next = Next::Hot { checkpoint: None, last_allowed: None };
         let prepared = SealEnvelope::new(&db, version, next.clone()).with_annex(bytes::Bytes::from_static(b"selected"));
         let changed = prepared.clone().with_annex(bytes::Bytes::from_static(b"substituted"));
-        let refusal = SealEnvelope::bound(db, version, next, SealAnnex::Set(bytes::Bytes::from_static(b"substituted")), prepared.digest())
+        let refusal = SealEnvelope::bound(db, version, next, SealAnnex::Set(bytes::Bytes::from_static(b"substituted")), None, None, prepared.digest())
             .unwrap_err();
         assert_eq!(refusal, Refusal::EnvelopeMismatch { digest: changed.digest() });
         let anomaly = write_anomaly(refusal.into());

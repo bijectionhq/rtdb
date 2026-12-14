@@ -5,7 +5,8 @@
         "src/log/segment_io.rs"
       ],
       "require": {
-        "reseal returns a fresh writer only from the seal of its own head version": "(?s)async fn reseal_segment\\b(?:(?!\\n    \\}).)*?Head::Hot \\{ segment: current, \\.\\. \\} if \\*current == segment\\.id => \\{\\}.*?let next = Next::Hot \\{ checkpoint: checkpoint\\.clone\\(\\), last_allowed: None \\};\\s*let envelope = SealEnvelope::new\\(db, head\\.version, next\\);\\s*match self\\.seal_steps\\(&envelope, &mut sent\\)\\.await \\{\\s*Ok\\(Sealed::Hot \\{ writer, \\.\\. \\}\\) => return Ok\\(writer\\),.*?Err\\(WriteError::Definite\\(Refusal::HeadMoved \\{ current \\}\\)\\)\\s*if current\\.differs_only_by_annex\\(&head\\) =>\\s*\\{\\s*head = \\*current;\\s*\\}"
+        "reseal returns a fresh writer only from the seal of its own head version": "(?s)async fn reseal_segment\\b(?:(?!\\n    \\}).)*?Head::Hot \\{ segment: current, \\.\\. \\} if \\*current == segment\\.id => \\{\\}.*?let next = Next::Hot \\{ checkpoint: checkpoint\\.clone\\(\\), last_allowed: None \\};\\s*let mut envelope = SealEnvelope::new\\(db, head\\.version, next\\)\\.rolling_from\\(segment\\.id\\);\\s*if let Some\\(input\\) = self\\.heads\\.view_of\\(db\\) \\{\\s*envelope = envelope\\.with_register_input\\(input\\.clone\\(\\)\\);\\s*\\}\\s*match self\\.seal_steps\\(&envelope, &mut sent\\)\\.await \\{\\s*Ok\\(Sealed::Hot \\{ writer, \\.\\. \\}\\) => return Ok\\(writer\\),.*?Err\\(WriteError::Definite\\(Refusal::HeadMoved \\{ current \\}\\)\\)\\s*if current\\.differs_only_by_annex\\(&head\\) =>\\s*\\{\\s*head = \\*current;\\s*\\}",
+        "sixteen displaced reseals refuse Busy and consume the writer only after sending": "(?s)async fn reseal_segment\\((?:(?!\\n    \\}).)*?let mut sent = false;\\s*for _ in 0\\.\\.MAX_RESEAL_ATTEMPTS \\{.*?Err\\(WriteError::Definite\\(Refusal::HeadMoved \\{ current \\}\\)\\)\\s*if current\\.differs_only_by_annex\\(&head\\) =>\\s*\\{\\s*head = \\*current;\\s*\\}.*?Err\\(error\\) if sent => \\{\\s*return Err\\(ResealRefusal::Consume\\(after_send\\(error, UnknownCause::Keepers\\)\\)\\);\\s*\\}\\s*Err\\(error\\) => return Err\\(ResealRefusal::Retain\\(error\\)\\),\\s*\\}\\s*\\}.*?let busy = Refusal::Busy\\.into\\(\\);\\s*Err\\(if sent \\{\\s*ResealRefusal::Consume\\(busy\\)\\s*\\} else \\{\\s*ResealRefusal::Retain\\(busy\\)\\s*\\}\\)"
       }
     },
     {
@@ -13,10 +14,10 @@
         "src/log/heads/seal.rs"
       ],
       "require": {
-        "the hot seal prepares its fresh segment and key before the register CAS": "(?s)let version = over\\(envelope\\.expected\\(\\), &current\\)\\?;\\s*if let Some\\(sealed\\) = self\\.seal_attempt\\(&current, tag, version, envelope, sent\\)\\.await\\?.*?async fn seal_attempt\\b.*?Planned::Install \\{ base, last_allowed, predecessor, masking \\} => \\{(?:(?!\\.(?:put_head|cas_head)).)*?self\\s*\\.prepare\\(&target, &current\\.feed_key, current\\.version, base, last_allowed, \\*predecessor, masking\\)\\s*\\.await\\?;(?:(?!\\.(?:put_head|cas_head)).)*?self\\.heads\\.cas_head\\(&record, Condition::Matches\\(tag\\)\\)\\.await",
+        "the hot seal prepares its fresh segment and key before the register CAS": "(?s)let version = over\\(envelope\\.expected\\(\\), &current\\)\\?;\\s*(?://[^\\n]*\\n\\s*)*let hot_segment = match &current\\.head \\{\\s*Head::Hot \\{ segment, \\.\\. \\} => Some\\(segment\\.0\\),\\s*_ => None,\\s*\\};\\s*if !law::roll_admits\\(envelope\\.roll\\(\\)\\.map\\(\\|from\\| from\\.0\\), hot_segment\\) \\{\\s*return Err\\(Refusal::InvalidBasis\\.into\\(\\)\\);\\s*\\}\\s*if let Some\\(sealed\\) = self\\.seal_attempt\\(&current, tag, version, envelope, sent\\)\\.await\\?.*?async fn seal_attempt\\b.*?Planned::Install \\{ base, last_allowed, predecessor, masking \\} => \\{(?:(?!\\.(?:put_head|cas_head)).)*?self\\s*\\.prepare\\(&target, &current\\.feed_key, current\\.version, base, last_allowed, \\*predecessor, masking\\)\\s*\\.await\\?;(?:(?!\\.(?:put_head|cas_head)).)*?self\\.heads\\.cas_head\\(&record, Condition::Matches\\(tag\\), envelope\\)\\.await",
         "a successful writer install follows the won CAS": "(?s)let won = after\\.install;\\s*if !won \\{.*?if let Some\\(\\(segment, signer, data_key\\)\\) = prepared\\s*&& law::installs\\(true, won\\)\\s*\\{.*?let writer = self\\.install\\(segment, signer, data_key, predecessors\\);",
-        "the losing CAS records the prepared orphan and returns head moved": "(?s)let version = over\\(envelope\\.expected\\(\\), &current\\)\\?;\\s*if let Some\\(sealed\\) = self\\.seal_attempt\\(&current, tag, version, envelope, sent\\)\\.await\\? \\{\\s*return Ok\\(sealed\\);\\s*\\}.*?match self\\.heads\\.read_head\\(db\\)\\.await \\{\\s*Ok\\(Some\\(\\(now, _\\)\\)\\) => Err\\(lost_to\\(envelope\\.expected\\(\\), now\\)\\.into\\(\\)\\),.*?let after = law::after_cas\\(outcome\\);\\s*if let Some\\(\\(segment, _, _\\)\\) = &prepared \\{\\s*if after\\.record_orphan \\{\\s*self\\.record_orphan\\(&target, segment\\.id, segment\\.genesis\\.base\\);\\s*\\}\\s*if after\\.fence_unused \\{\\s*self\\.fence_unused\\(segment\\)\\.await;\\s*\\}\\s*\\}.*?let won = after\\.install;\\s*if !won \\{\\s*return Ok\\(None\\);\\s*\\}",
-        "seal checks scope before reading and validates the recorded pool again on retry": "(?s)let db = envelope\\.db\\(\\);\\s*let next = envelope\\.next\\(\\);.*?self\\.heads\\.scoped_head\\(db\\)\\?;\\s*self\\.heads\\.check_move\\(next\\)\\?;\\s*envelope\\.check_annex\\(\\)\\?;\\s*let \\(current, tag\\) = self\\.heads\\.read_head\\(db\\)\\.await\\?\\.ok_or\\(Refusal::NotFound\\)\\?;\\s*self\\.heads\\.scoped_record\\(&current, next\\)\\?;\\s*let version = over\\(envelope\\.expected\\(\\), &current\\)\\?;"
+        "the losing CAS records the prepared orphan and returns head moved": "(?s)let version = over\\(envelope\\.expected\\(\\), &current\\)\\?;\\s*(?://[^\\n]*\\n\\s*)*let hot_segment = match &current\\.head \\{\\s*Head::Hot \\{ segment, \\.\\. \\} => Some\\(segment\\.0\\),\\s*_ => None,\\s*\\};\\s*if !law::roll_admits\\(envelope\\.roll\\(\\)\\.map\\(\\|from\\| from\\.0\\), hot_segment\\) \\{\\s*return Err\\(Refusal::InvalidBasis\\.into\\(\\)\\);\\s*\\}\\s*if let Some\\(sealed\\) = self\\.seal_attempt\\(&current, tag, version, envelope, sent\\)\\.await\\? \\{\\s*return Ok\\(sealed\\);\\s*\\}.*?match self\\.heads\\.read_head_for\\(db, Some\\(envelope\\)\\)\\.await \\{\\s*Ok\\(Some\\(\\(now, _\\)\\)\\) => Err\\(lost_to\\(envelope\\.expected\\(\\), now\\)\\.into\\(\\)\\),.*?let after = law::after_cas\\(outcome\\);\\s*if let Some\\(\\(segment, _, _\\)\\) = &prepared \\{\\s*if after\\.record_orphan \\{\\s*self\\.record_orphan\\(&target, segment\\.id, segment\\.genesis\\.base\\);\\s*\\}\\s*if after\\.fence_unused \\{\\s*self\\.fence_unused\\(segment\\)\\.await;\\s*\\}\\s*\\}.*?let won = after\\.install;\\s*if !won \\{\\s*return Ok\\(None\\);\\s*\\}",
+        "seal checks scope before reading and validates the recorded pool again on retry": "(?s)let db = envelope\\.db\\(\\);\\s*let next = envelope\\.next\\(\\);.*?self\\.heads\\.scoped_head\\(db\\)\\?;\\s*self\\.heads\\.check_move\\(next\\)\\?;\\s*envelope\\.check\\(\\)\\?;\\s*if let Some\\(input\\) = self\\.heads\\.view_of\\(db\\)\\s*&& envelope\\.register_input\\(\\) != Some\\(input\\)\\s*\\{\\s*return Err\\(Refusal::InvalidBasis\\.into\\(\\)\\);\\s*\\}\\s*(?://[^\\n]*\\n\\s*)*let \\(current, tag\\) = self\\.heads\\.read_head_for\\(db, Some\\(envelope\\)\\)\\.await\\?\\.ok_or\\(Refusal::NotFound\\)\\?;\\s*self\\.heads\\.scoped_record\\(&current, next\\)\\?;\\s*let version = over\\(envelope\\.expected\\(\\), &current\\)\\?;\\s*(?://[^\\n]*\\n\\s*)*let hot_segment = match &current\\.head \\{\\s*Head::Hot \\{ segment, \\.\\. \\} => Some\\(segment\\.0\\),\\s*_ => None,\\s*\\};\\s*if !law::roll_admits\\(envelope\\.roll\\(\\)\\.map\\(\\|from\\| from\\.0\\), hot_segment\\) \\{\\s*return Err\\(Refusal::InvalidBasis\\.into\\(\\)\\);\\s*\\}"
       }
     },
     {
@@ -110,6 +111,22 @@
       ],
       "require": {
         "a fresh caller can join only a round whose send has not started": "let joinable = rounds\\.get\\(&key\\)\\.is_some_and\\(\\|round\\| law::may_join\\(round\\.sent\\)\\);\\s*if joinable \\{\\s*if let Some\\(round\\) = rounds\\.get_mut\\(&key\\) \\{\\s*round\\.replies\\.push\\(reply\\);"
+      }
+    },
+    {
+      "paths": [
+        "contract/src/roles.rs"
+      ],
+      "require": {
+        "writer reseal admits at most sixteen envelopes": "pub const MAX_RESEAL_ATTEMPTS: usize = 16;"
+      }
+    },
+    {
+      "paths": [
+        "law/src/head.rs"
+      ],
+      "require": {
+        "a roll must name the exact Hot predecessor segment": "(?s)pub fn roll_admits\\(from: Option<u128>, current: Option<u128>\\) -> bool \\{\\s*match from \\{\\s*None => true,\\s*Some\\(from\\) => match current \\{\\s*Some\\(segment\\) => segment == from,\\s*None => false,"
       }
     }
   ]

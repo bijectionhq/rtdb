@@ -309,6 +309,83 @@ async fn keeper_resume_seats_only_its_selected_predecessor_and_keeps_standing_th
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_private_restore_seals_and_rolls_under_its_own_turn() {
+    use crate::scoped_head::RestoreTurn;
+    use logkeeper_contract::{Lsn, Record, SealEnvelope, SegmentId};
+
+    let cell = CellId::new("cell").unwrap();
+    let pool = logkeeper_testkit::test_pool("pool");
+    let keepers = MemoryKeepers::new(3, 3, 1000).in_cell(cell.clone()).unwrap();
+    let tier = tier(&keepers, &cell, &pool, &cell);
+    let registers = tier.scoped_heads();
+    let log = crate::PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
+        .with_scoped_heads(registers.clone()).database(uuid::Uuid::from_u128(76));
+    let cold = log.create(Bytes::from_static(b"root")).await.unwrap();
+    let cold = log.heads.set_annex(&log.db, cold.version, cold.annex.clone()).await.unwrap();
+    let turn = RestoreTurn { db: log.db.clone(), retry: [7; 32], predecessor_epoch: cold.version.0, parking: false };
+    let input = turn.register_input();
+    let private = log.for_restore(turn.clone()).unwrap();
+    assert_eq!(private.heads.set_annex(&log.db, cold.version, cold.annex.clone()).await,
+        Err(WriteError::Definite(Refusal::InvalidBasis)));
+    registers.begin_restore(&log.db, cold.version, turn.retry, turn.predecessor_epoch).await.unwrap();
+    let wrong = RestoreTurn { retry: [8; 32], ..turn };
+    let wake = Next::Hot { checkpoint: None, last_allowed: None };
+    let implicit = SealEnvelope::new(&log.db, cold.version, wake.clone());
+    assert!(matches!(private.heads.seal(implicit).await, Err(WriteError::Definite(Refusal::InvalidBasis))));
+    let misbound = SealEnvelope::new(&log.db, cold.version, wake.clone())
+        .with_register_input(wrong.register_input());
+    assert!(matches!(private.heads.seal(misbound).await, Err(WriteError::Definite(Refusal::InvalidBasis))));
+    assert_eq!(private.head().await.unwrap(), cold);
+
+    let Sealed::Hot { head, writer } = private.seal(cold.version, wake.clone()).await.unwrap()
+        else { panic!("expected a private writer"); };
+    let observed = private.observe_head().await.unwrap();
+    let from = writer.segment().id;
+    let wrong_roll = SealEnvelope::new(&log.db, head.version, wake)
+        .rolling_from(SegmentId(from.0 ^ 1)).with_register_input(input);
+    assert!(matches!(private.heads.seal(wrong_roll).await, Err(WriteError::Definite(Refusal::InvalidBasis))));
+    assert_eq!(private.head().await.unwrap(), head);
+    let writer = writer.reseal(None).await.unwrap_or_else(|failed| panic!("the private roll was refused: {:?}", failed.error));
+    let segment = writer.segment().clone();
+    assert_ne!(segment.id, from);
+    let rolled = private.observe_head().await.unwrap();
+    assert_eq!(rolled.head.value.segment().unwrap().id, segment.id);
+    assert_eq!(rolled.head.version.0, head.version.0 + 1);
+    assert_eq!(rolled.writer_epoch, observed.writer_epoch);
+    assert_eq!(rolled.epoch_predecessor(), observed.epoch_predecessor());
+    writer.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"private"), [3; 32])]).unwrap().await.unwrap();
+    assert_eq!(log.head().await, Err(Refusal::Busy));
+    assert_eq!(log.segments.plain_batch(&segment, Lsn(1)).await.unwrap_err(), Refusal::Busy);
+    assert_eq!(private.segments.seal_holding(&segment, Lsn(1)).await.unwrap().last, Lsn(1));
+}
+
+#[tokio::test(start_paused = true)]
+async fn resume_seat_reopens_the_preparation_bound_to_the_restore_input() {
+    use crate::{database_scope::ResumeSeat, scoped_head::RestoreTurn};
+
+    let cell = CellId::new("cell").unwrap();
+    let pool = logkeeper_testkit::test_pool("pool");
+    let keepers = MemoryKeepers::new(3, 3, 1000).in_cell(cell.clone()).unwrap();
+    let tier = tier(&keepers, &cell, &pool, &cell);
+    let log = crate::PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
+        .with_scoped_heads(tier.scoped_heads()).database(uuid::Uuid::from_u128(77));
+    log.create(Bytes::from_static(b"root")).await.unwrap();
+    let cold = log.observe_head().await.unwrap();
+    log.begin_resume(&cold, Bytes::from_static(b"verified resume")).await.unwrap();
+    let selected = log.observe_head().await.unwrap();
+    let private = log.for_restore(RestoreTurn {
+        db: log.db.clone(), retry: [9; 32], predecessor_epoch: selected.head.version.0, parking: false,
+    }).unwrap();
+
+    let ResumeSeat::Installed { head, writer: _writer } = private.resume_seat_at(&selected).await.unwrap()
+        else { panic!("expected the private Resume seat"); };
+    assert_eq!(head.annex, selected.head.annex);
+    assert_eq!(private.head().await.unwrap(), head);
+    assert_eq!(log.head().await, Err(Refusal::Busy));
+    assert!(matches!(private.resume_seat_at(&selected).await, Ok(ResumeSeat::Replayed(original)) if original == head));
+}
+
+#[tokio::test(start_paused = true)]
 async fn many_park_resume_cycles_retain_only_the_current_seal_preparation() {
     use crate::{database_scope::ResumeSeat, scoped_head::RecordedCut};
     use logkeeper_contract::Lsn;
@@ -425,11 +502,11 @@ fn a_seal_retries_across_an_annex_raise_and_a_raise_retries_across_a_roll() {
     assert_eq!(RestorableFloor::from_head(&with_roots), Ok(floor));
 
     let from = hot.value.segment().unwrap().id;
-    let writer = hot.value.segment().unwrap().genesis.writer;
     let before_roll = log.observe_head().await.unwrap();
-    let _roll = log.scoped_heads.as_ref().unwrap().scope_roll(from, writer);
-    let rolled = log.seal(hot.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap().into_head();
-    drop(_roll);
+    let wrong = logkeeper_contract::SegmentId(from.0 ^ 1);
+    assert!(matches!(log.seal_roll(hot.version, wrong).await, Err(WriteError::Definite(Refusal::InvalidBasis))));
+    assert_eq!(log.head().await.unwrap(), before_roll.head);
+    let rolled = log.seal_roll(hot.version, from).await.unwrap().into_head();
     assert_eq!(rolled.annex, before_roll.head.annex);
     assert!(rolled.version > before_roll.head.version);
     let higher = RestorableFloor { position: 2, time_micros: Some(9) };

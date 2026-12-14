@@ -79,7 +79,6 @@ pub struct Seat {
     stand: Mutex<Arc<Stand>>,
     lifetime: Duration,
     archive_limit: Option<u64>,
-    scoped_heads: Option<Arc<crate::scoped_head::ScopedHeadRegisters>>,
     append_capacity: Option<Arc<AppendCapacity>>,
     /// The logical database this seat's appends are counted for when it is not the database its segment names: a shard
     /// of a placed database appends to a physical database of its own, whose appends are demand on the logical one
@@ -194,7 +193,6 @@ impl Seat {
             stand: Mutex::new(Arc::new(Stand::seated(segment, tail, runtime_now()))),
             lifetime: D_SEG,
             archive_limit: None,
-            scoped_heads: None,
             append_capacity: None,
             attributed_to: None,
             pipeline_occupancy: Arc::default(),
@@ -234,11 +232,6 @@ impl Seat {
         self.registration.as_ref()
             .and_then(|registration| lock(registration).acknowledged.filter(|(registered, _)| *registered == segment))
             .map(|(_, binding)| binding)
-    }
-
-    pub fn with_scoped_heads(mut self, scoped_heads: Option<Arc<crate::scoped_head::ScopedHeadRegisters>>) -> Self {
-        self.scoped_heads = scoped_heads;
-        self
     }
 
     pub fn with_append_capacity(mut self, capacity: Option<Arc<AppendCapacity>>) -> Self {
@@ -518,8 +511,9 @@ impl Seat {
     /// itself, since a batch any member answered `Fenced` is refused `Fenced`.
     /// A fence can still land between that check and this roll, and then both seals CAS the head from the same version,
     /// each with its own certificate of `from` whose recovered end may differ only by unacknowledged positions: one
-    /// installs, and its end holds every acknowledged append. A roll that loses (`HeadMoved`) is never tried again: it
-    /// marks the segment fenced, and the writer tears down. `Fenced` and `Unknown` answers to a call that drained after the
+    /// installs, and its end holds every acknowledged append. Logkeeper may reprepare across annex-only changes for
+    /// up to `MAX_RESEAL_ATTEMPTS` envelopes. A roll displaced by a different seal marks the segment fenced and tears
+    /// down the writer. `Fenced` and `Unknown` answers to a call that drained after the
     /// check refuse the ordinary roll. The caller settles `Unknown` with [`Self::recover_append`].
     pub async fn roll(&self, from: SegmentId, checkpoint: Option<Checkpoint>) -> WriteResult<Lsn> {
         let mut held = self.held.write().await;
@@ -536,7 +530,6 @@ impl Seat {
             return Err(WriteError::unknown(UnknownCause::Append));
         }
         let writer = held.take().ok_or(WriteError::Definite(Refusal::Fenced))?;
-        let _roll = self.scoped_heads.as_ref().map(|registers| registers.scope_roll(from, stand.segment.genesis.writer));
         match writer.reseal(checkpoint).await {
             Ok(fresh) => self.install_rolled(&mut held, &stand, fresh, Vec::new()).await,
             Err(failed) => {
@@ -563,9 +556,7 @@ impl Seat {
             return Ok(None);
         }
         while let Some(writer) = held.take() {
-            let roll = self.scoped_heads.as_ref().map(|registers| registers.scope_roll(from, stand.segment.genesis.writer));
             let resealed = writer.reseal(None).await;
-            drop(roll);
             match resealed {
                 Ok(fresh) => return self.install_rolled(&mut held, &stand, fresh, Vec::new()).await.map(Some),
                 Err(failed) => {
@@ -584,7 +575,7 @@ impl Seat {
                 }
             }
         }
-        let registers = self.scoped_heads.as_ref().ok_or(Refusal::Fenced)?;
+        log.scoped_heads.as_ref().ok_or(Refusal::Fenced)?;
         let mut sealed_without_capability = Vec::new();
         loop {
             let observed = match log.observe_head().await {
@@ -606,8 +597,7 @@ impl Seat {
             if *segment != from && sealed_without_capability.last().is_none_or(|prior: &SegmentRef| prior.id != *segment) {
                 sealed_without_capability.push(SegmentRef::new(genesis.clone()));
             }
-            let _roll = registers.scope_roll(*segment, *writer);
-            match log.seal(observed.head.version, Next::Hot { checkpoint: None, last_allowed: None }).await {
+            match log.seal_roll(observed.head.version, *segment).await {
                 Ok(Sealed::Hot { writer, .. }) => {
                     return self.install_rolled(&mut held, &stand, writer, sealed_without_capability).await.map(Some);
                 }
@@ -856,8 +846,7 @@ mod tests {
         let (db, head, attempts) = placed_head_for_uninstalled_reader(1).await;
         let segment = head.value.segment().unwrap();
         let from = segment.id;
-        let seat = Seat::reading(segment, Vec::new(), MonotonicInstant::now)
-            .with_scoped_heads(db.scoped_heads.clone());
+        let seat = Seat::reading(segment, Vec::new(), MonotonicInstant::now);
         let _ = seat.observed::<()>(Err(WriteError::unknown(UnknownCause::Append)));
         let error = tokio::time::timeout(Duration::from_secs(10), seat.recover_append(&db, from, head.version.0))
             .await.expect("the roll must stop on the judge refusal").unwrap_err();

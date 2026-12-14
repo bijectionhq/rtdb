@@ -2121,8 +2121,8 @@ class ShellTests(unittest.TestCase):
         shell = "founder-authority"
         for law, original, mutants in (
             ("the head binds its logical predecessor from its keeper seal and retains it across physical rolls",
-             "let birth = if roll.is_none() { birth.after_seal(&next.head, epoch) } else { birth };",
-             ("let birth = birth.after_seal(&next.head, epoch);",)),
+             "Some(epoch) => (epoch, birth),\n                None => (next.version.0, birth.after_seal(&next.head, next.version.0)),",
+             ("Some(epoch) => (epoch, birth.after_seal(&next.head, epoch)),\n                None => (next.version.0, birth.after_seal(&next.head, next.version.0)),",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -12020,24 +12020,40 @@ class ShellTests(unittest.TestCase):
              ".selected_control(crate::head_annex::ControlKind::Terminal)\n                    .ok_or(RegisterError::Ambiguous)?;",
              ".control_digest.unwrap();"),
             ("a successor or split End never rebases the exact evidence predecessor",
-             "SealEnvelope::new(&self.db, version, next).with_annex(prepared)",
-             "SealEnvelope::new(&self.db, observed.head.version, next).with_annex(prepared)"),
+             "self.seal_envelope(version, next).with_annex(prepared)",
+             "self.seal_envelope(observed.head.version, next).with_annex(prepared)"),
             ("Resume explicitly seals the exact selected Cold predecessor and annex",
-             "SealEnvelope::new(&self.db, current.version, next).with_annex(prepared)",
-             "SealEnvelope::new(&self.db, current.version, next)"),
+             "self.seal_envelope(predecessor.version, next).with_annex(predecessor.annex.clone())",
+             "SealEnvelope::new(&self.db, predecessor.version, next).with_annex(predecessor.annex.clone())"),
             ("an ordinary wake cannot consume the prepared Resume",
              "|| !matches!(envelope.annex(), SealAnnex::Set(prepared) if *prepared == current.annex)",
              "|| envelope.annex_over(&current.annex) != current.annex"),
             ("the Resume CAS opens the exact prepared seal and checks its installed successor",
-             "self.require_prepared_resume(&envelope, control).await?;", ""),
+             "self.require_prepared_resume(envelope, control).await?;", ""),
             ("the Resume CAS opens the exact prepared seal and checks its installed successor",
              "|| genesis.last_allowed != last_allowed", ""),
             ("only the exact Resume envelope opens its prepared control digest",
-             "let key = control_record_key(envelope.db(), envelope.digest());\n        let (bytes, _) = self.store.get(&key)",
-             "let key = control_record_key(envelope.db(), control.digest);\n        let (bytes, _) = self.store.get(&key)"),
+             "records.get(envelope.expected(), envelope.digest())",
+             "records.get(envelope.expected(), control.digest)"),
             ("a lost seal CAS only reprepares over a checked annex move on the same logical seal",
              "if observed.last_seal != previous.last_seal || observed.head.version < current.version",
              "if observed.head.version < current.version"),
+        ):
+            self.check_rejected_replacements("seal-evidence", law, original, (mutant,))
+
+    def test_private_roll_cannot_drop_either_seal_input(self):
+        for law, original, mutant in (
+            ("a Restore handle refuses a missing or substituted register input before admission",
+             "&& envelope.db() == db && envelope.register_input() != Some(input)", "&& envelope.db() == db && false"),
+            ("the register CAS checks the Restore input and the roll source independently",
+             "let turn = envelope.map(RestoreTurn::from_seal).transpose()?.flatten();", "let turn = None;"),
+            ("the register CAS checks the Restore input and the roll source independently",
+             "let roll = envelope.and_then(SealEnvelope::roll);", "let roll = None;"),
+            ("the register CAS checks the Restore input and the roll source independently",
+             "if from == segment && previous == *writer) => Some(*epoch),", "if from == segment) => Some(*epoch),"),
+            ("the register CAS checks the Restore input and the roll source independently",
+             "Some(epoch) => (epoch, birth),\n                        None => (restore_epoch",
+             "Some(epoch) => (epoch, birth.after_seal(&next.head, epoch)),\n                        None => (restore_epoch"),
         ):
             self.check_rejected_replacements("seal-evidence", law, original, (mutant,))
 
@@ -12679,11 +12695,14 @@ class ShellTests(unittest.TestCase):
             ("park installs its cut under the same database version and through",
              "registers.prepare_park_cut(&envelope, cut).await?;", ""),
             ("publication only takes the parked time at the matching cut",
-             "self.open_park_cut(&next.db, current.version, image, &next.annex).await?",
-             "self.open_park_cut(&next.db, next.version, image, &next.annex).await?"),
+             "self.open_park_cut(&next.db, current.version, image, &next.annex, register_input).await?",
+             "self.open_park_cut(&next.db, next.version, image, &next.annex, register_input).await?"),
             ("the staged Park cut binds the database revision root position chain and annex",
-             "SealEnvelope::new(db, expected, cut).with_annex(annex.clone()).digest()",
-             "SealEnvelope::new(db, expected, cut).digest()"),
+             "let envelope = SealEnvelope::new(db, expected, cut).with_annex(annex.clone());",
+             "let envelope = SealEnvelope::new(db, expected, cut);"),
+            ("the staged Park cut binds the database revision root position chain and annex",
+             "Some(input) => envelope.with_register_input(input.clone()).digest(),",
+             "Some(_) => envelope.digest(),"),
             ("a contender cannot overwrite or borrow a different prepared Park cut",
              "Some((existing, _)) if existing == bytes => Ok(()),", "Some(_) => Ok(()),"),
         ):
@@ -14904,6 +14923,17 @@ class ShellTests(unittest.TestCase):
              "if *current == segment.id => {}", "if true => {}"),
             ("reseal returns a fresh writer only from the seal of its own head version",
              "if current.differs_only_by_annex(&head) =>", "if current.version > head.version =>"),
+            ("reseal returns a fresh writer only from the seal of its own head version",
+             ".rolling_from(segment.id)", ""),
+            ("reseal returns a fresh writer only from the seal of its own head version",
+             "envelope = envelope.with_register_input(input.clone());", ""),
+            ("sixteen displaced reseals refuse Busy and consume the writer only after sending",
+             "for _ in 0..MAX_RESEAL_ATTEMPTS {", "loop {"),
+            ("sixteen displaced reseals refuse Busy and consume the writer only after sending",
+             "ResealRefusal::Retain(busy)", "ResealRefusal::Consume(busy)"),
+            ("writer reseal admits at most sixteen envelopes",
+             "pub const MAX_RESEAL_ATTEMPTS: usize = 16;", "pub const MAX_RESEAL_ATTEMPTS: usize = 17;"),
+            ("a roll must name the exact Hot predecessor segment", "Some(segment) => segment == from,", "Some(_) => true,"),
             ("seal checks scope before reading and validates the recorded pool again on retry",
              "self.heads.scoped_record(&current, next)?;", ""),
         ):
@@ -14918,7 +14948,7 @@ class ShellTests(unittest.TestCase):
         prepare = ("let (segment, signer, data_key) = self\n"
                    "                    .prepare(&target, &current.feed_key, current.version, base, last_allowed, *predecessor, masking)\n"
                    "                    .await?;")
-        cas = "self.heads.cas_head(&record, Condition::Matches(tag)).await;"
+        cas = "self.heads.cas_head(&record, Condition::Matches(tag), envelope).await;"
         self.check_rejected_replacements(
             "logkeeper-seat-roll", "the hot seal prepares its fresh segment and key before the register CAS",
             prepare, (f"{cas}\n                {prepare}",), source_root=self.logkeeper_root, manifest=LOGKEEPER_ROLL,
@@ -14927,7 +14957,7 @@ class ShellTests(unittest.TestCase):
     def test_logkeeper_competing_seals_must_use_the_expected_tag(self):
         if self.logkeeper_root is None:
             self.skipTest("Pass --logkeeper-root to exercise the pinned dependency")
-        cas = "self.heads.cas_head(&record, Condition::Matches(tag)).await"
+        cas = "self.heads.cas_head(&record, Condition::Matches(tag), envelope).await"
         self.check_rejected_replacements(
             "logkeeper-seat-roll", "the hot seal prepares its fresh segment and key before the register CAS",
             cas, (cas.replace("Condition::Matches(tag)", "Condition::Any"),),

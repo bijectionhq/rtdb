@@ -43,11 +43,34 @@ pub struct RestoreTurn {
     pub parking: bool,
 }
 
+impl RestoreTurn {
+    pub(crate) fn register_input(&self) -> Bytes {
+        let mut bytes = Vec::with_capacity(self.retry.len() + std::mem::size_of::<u64>() + 1);
+        bytes.extend_from_slice(&self.retry);
+        bytes.extend_from_slice(&self.predecessor_epoch.to_be_bytes());
+        bytes.push(u8::from(self.parking));
+        bytes.into()
+    }
+
+    fn from_register_input(db: &DbRef, input: &[u8]) -> Result<Self, RegisterError> {
+        let (retry, tail) = input.split_first_chunk().ok_or_else(malformed)?;
+        let (epoch, parking) = tail.split_first_chunk().ok_or_else(malformed)?;
+        let parking = match parking {
+            [0] => false,
+            [1] => true,
+            _ => return Err(malformed()),
+        };
+        Ok(Self { db: db.clone(), retry: *retry, predecessor_epoch: u64::from_be_bytes(*epoch), parking })
+    }
+
+    fn from_seal(envelope: &SealEnvelope) -> Result<Option<Self>, RegisterError> {
+        envelope.register_input().map(|input| Self::from_register_input(envelope.db(), input)).transpose()
+    }
+}
+
 #[derive(Default)]
 struct ActiveScopes {
     next_id: u64,
-    restoring: Vec<(u64, RestoreTurn)>,
-    rolling: Vec<(u64, SegmentId, [u8; 32])>,
     fork_row_deadlines: Vec<(u64, DbRef, Digest32, RowDeadlineRoots)>,
     seal_read_heads: Vec<(u64, ObservedRegister)>,
 }
@@ -58,9 +81,13 @@ struct PreparedMove {
     control: ControlDigest,
 }
 
+enum HeadWrite<'a> {
+    Direct,
+    Seal(&'a SealEnvelope),
+    Move(PreparedMove),
+}
+
 enum ScopeKind {
-    Restore,
-    Roll,
     ForkRowDeadlines,
     SealReadHead,
 }
@@ -76,8 +103,6 @@ impl Drop for ScopedHeadGuard {
     fn drop(&mut self) {
         let mut scopes = self.scopes.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         match self.kind {
-            ScopeKind::Restore => scopes.restoring.retain(|(id, _)| *id != self.id),
-            ScopeKind::Roll => scopes.rolling.retain(|(id, _, _)| *id != self.id),
             ScopeKind::ForkRowDeadlines => scopes.fork_row_deadlines.retain(|(id, _, _, _)| *id != self.id),
             ScopeKind::SealReadHead => scopes.seal_read_heads.retain(|(id, _)| *id != self.id),
         }
@@ -365,6 +390,7 @@ pub struct ScopedHeadRegisters {
 pub(crate) struct ScopedHeads {
     pub(crate) inner: Arc<dyn Heads>,
     pub(crate) registers: Arc<ScopedHeadRegisters>,
+    pub(crate) register_input: Option<(DbRef, Bytes)>,
 }
 
 impl Heads for ScopedHeads {
@@ -378,7 +404,12 @@ impl Heads for ScopedHeads {
 
     fn seal(&self, envelope: SealEnvelope) -> BoxFuture<'_, WriteResult<Sealed>> {
         Box::pin(async move {
-            envelope.check_annex()?;
+            envelope.check()?;
+            if let Some((db, input)) = &self.register_input
+                && envelope.db() == db && envelope.register_input() != Some(input)
+            {
+                return Err(Refusal::InvalidBasis.into());
+            }
             if matches!(envelope.next(), Next::Hot { .. }) {
                 self.registers.admit_resume_seal(&envelope).await?;
             }
@@ -455,6 +486,11 @@ impl ScopedHeadRegisters {
         let _ = self.source.set(BoundLog { client: Arc::downgrade(log), scope, roots, root_time });
     }
 
+    pub(crate) fn restore_log(&self, db: &DbRef, input: Bytes) -> ReadResult<Log> {
+        let log = self.source.get().and_then(|bound| bound.client.upgrade()).ok_or(Refusal::Unreachable)?;
+        log.with_register_input(db.clone(), input)
+    }
+
     pub(crate) async fn adopt_move_at(
         &self, db: &DbRef, observed: &HeadObservation, id: Uuid, verifier: &dyn IdentityVerifier,
     ) -> WriteResult<Sealed> {
@@ -487,7 +523,7 @@ impl ScopedHeadRegisters {
         record.head = adopted;
         match self.put_head(
             &register.key, record.bytes().into(), Condition::Matches(register.tag.clone()),
-            Some(PreparedMove { predecessor, control }),
+            HeadWrite::Move(PreparedMove { predecessor, control }),
         ).await {
             Ok(_) => Ok(Sealed::Settled(record.into())),
             Err(RegisterError::Lost) => {
@@ -501,7 +537,7 @@ impl ScopedHeadRegisters {
 
     async fn admit_resume_seal(&self, envelope: &SealEnvelope) -> ReadResult<()> {
         let db = envelope.db();
-        let turn = self.restore_turn(db);
+        let turn = RestoreTurn::from_seal(envelope).map_err(read_error)?;
         let observed = self.read(db, turn.as_ref()).await?;
         let current = &observed.head;
         if self.source.get().is_some_and(|bound| current.pool != bound.scope.pool) {
@@ -527,20 +563,6 @@ impl ScopedHeadRegisters {
         scopes.next_id
     }
 
-    pub fn scope_restore(&self, turn: RestoreTurn) -> ScopedHeadGuard {
-        let mut scopes = self.scopes.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let id = Self::alloc_scope_id(&mut scopes);
-        scopes.restoring.push((id, turn));
-        ScopedHeadGuard { scopes: Arc::clone(&self.scopes), kind: ScopeKind::Restore, id }
-    }
-
-    pub(crate) fn scope_roll(&self, from: SegmentId, writer: [u8; 32]) -> ScopedHeadGuard {
-        let mut scopes = self.scopes.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let id = Self::alloc_scope_id(&mut scopes);
-        scopes.rolling.push((id, from, writer));
-        ScopedHeadGuard { scopes: Arc::clone(&self.scopes), kind: ScopeKind::Roll, id }
-    }
-
     pub(crate) fn scope_fork_row_deadlines(
         &self, db: DbRef, birth: Digest32, roots: RowDeadlineRoots,
     ) -> ScopedHeadGuard {
@@ -561,21 +583,6 @@ impl ScopedHeadRegisters {
         let id = Self::alloc_scope_id(&mut scopes);
         scopes.seal_read_heads.push((id, head));
         ScopedHeadGuard { scopes: Arc::clone(&self.scopes), kind: ScopeKind::SealReadHead, id }
-    }
-
-    fn restore_turn(&self, db: &DbRef) -> Option<RestoreTurn> {
-        let scopes = self.scopes.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        scopes.restoring.iter().rev().find(|(_, turn)| turn.db == *db).map(|(_, turn)| turn.clone())
-    }
-
-    fn restore_turn_for_key(&self, key: &str) -> Option<RestoreTurn> {
-        let scopes = self.scopes.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        scopes.restoring.iter().rev().find(|(_, turn)| head_key(&turn.db) == key).map(|(_, turn)| turn.clone())
-    }
-
-    fn rolling_from_for(&self, writer: &[u8; 32]) -> Option<SegmentId> {
-        let scopes = self.scopes.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        scopes.rolling.iter().rev().find(|(_, _, active)| active == writer).map(|(_, segment, _)| *segment)
     }
 
     fn seal_read_head(&self, key: &str) -> Option<(Bytes, Tag)> {
@@ -1248,13 +1255,15 @@ fn encode_cut(bytes: &mut Vec<u8>, cut: RecordedCut) {
 
 impl ScopedHeadRegisters {
     async fn settle_row_deadline_reservation(
-        &self, next: &mut HeadRecord, current: &HeadRecord,
+        &self, next: &mut HeadRecord, current: &HeadRecord, register_input: Option<&Bytes>,
     ) -> Result<bool, RegisterError> {
         let mut annex = self.open_annex(&next.db, &next.annex).await?;
         if annex.row_deadline_append.is_none() { return Ok(false); }
         let through = next.head.recorded();
         let log = self.source.get().and_then(|bound| bound.client.upgrade()).ok_or_else(malformed)?;
-        annex.row_deadlines = decided_row_deadline_roots(log.as_ref(), &current.head, Some(through), &annex)
+        let view = register_input.map(|input| log.with_register_input(current.db.clone(), input.clone()))
+            .transpose().map_err(unreadable)?;
+        annex.row_deadlines = decided_row_deadline_roots(view.as_ref().unwrap_or(log.as_ref()), &current.head, Some(through), &annex)
             .await.map_err(unreadable)?;
         annex.row_deadline_append = None;
         next.annex = self.encode_annex(&next.db, &mut annex).await?;
@@ -1395,41 +1404,83 @@ impl Objects for ScopedHeadRegisters {
             if let Some(head) = self.seal_read_head(key) {
                 return Ok(Some(head));
             }
-            let Some((bytes, tag)) = self.store.get(key).await? else { return Ok(None) };
-            if let Some(receipt) = UnbornFenceReceipt::decode(&bytes) {
-                if key != head_key(&receipt.child) { return Err(malformed()); }
-                return Ok(Some((bytes, tag)));
-            }
-            let turn = self.restore_turn_for_key(key);
-            let (_, _, _, raw, _) = visible(&bytes, turn.as_ref())?;
-            Ok(Some((Bytes::copy_from_slice(raw), tag)))
+            self.read_head_slot(key, None).await
+        })
+    }
+
+    fn get_with_register_input<'a>(
+        &'a self, key: &'a str, db: &'a DbRef, input: &'a Bytes,
+    ) -> BoxFuture<'a, Result<Option<(Bytes, Tag)>, RegisterError>> {
+        Box::pin(async move {
+            if key != head_key(db) { return Err(malformed()); }
+            let turn = RestoreTurn::from_register_input(db, input)?;
+            self.read_head_slot(key, Some(&turn)).await
+        })
+    }
+
+    fn get_for_seal<'a>(
+        &'a self, key: &'a str, envelope: &'a SealEnvelope,
+    ) -> BoxFuture<'a, Result<Option<(Bytes, Tag)>, RegisterError>> {
+        Box::pin(async move {
+            if key != head_key(envelope.db()) { return Err(malformed()); }
+            let turn = RestoreTurn::from_seal(envelope)?;
+            self.read_head_slot(key, turn.as_ref()).await
         })
     }
 
     fn put_if<'a>(&'a self, key: &'a str, bytes: Bytes, condition: Condition) -> BoxFuture<'a, Result<Tag, RegisterError>> {
-        self.put_head(key, bytes, condition, None)
+        self.put_head(key, bytes, condition, HeadWrite::Direct)
+    }
+
+    fn put_for_seal<'a>(
+        &'a self, key: &'a str, bytes: Bytes, condition: Condition, envelope: &'a SealEnvelope,
+    ) -> BoxFuture<'a, Result<Tag, RegisterError>> {
+        self.put_head(key, bytes, condition, HeadWrite::Seal(envelope))
     }
 }
 
 impl ScopedHeadRegisters {
+    async fn read_head_slot(
+        &self, key: &str, turn: Option<&RestoreTurn>,
+    ) -> Result<Option<(Bytes, Tag)>, RegisterError> {
+        let Some((bytes, tag)) = self.store.get(key).await? else { return Ok(None); };
+        if let Some(receipt) = UnbornFenceReceipt::decode(&bytes) {
+            if key != head_key(&receipt.child) { return Err(malformed()); }
+            return Ok(Some((bytes, tag)));
+        }
+        let (_, _, _, raw, _) = visible(&bytes, turn)?;
+        Ok(Some((Bytes::copy_from_slice(raw), tag)))
+    }
+
     fn put_head<'a>(
-        &'a self, key: &'a str, bytes: Bytes, condition: Condition, prepared: Option<PreparedMove>,
+        &'a self, key: &'a str, bytes: Bytes, condition: Condition, write: HeadWrite<'a>,
     ) -> BoxFuture<'a, Result<Tag, RegisterError>> {
         Box::pin(async move {
             let mut next = match HeadSlot::decode(&bytes).ok_or_else(malformed)? {
                 HeadSlot::Head(record) => record,
                 HeadSlot::RetiredUnborn(receipt) => {
-                    if key != head_key(&receipt.child) || condition != Condition::Absent { return Err(malformed()); }
+                    if key != head_key(&receipt.child) || condition != Condition::Absent
+                        || !matches!(write, HeadWrite::Direct) { return Err(malformed()); }
                     return self.store.put_if(key, bytes, condition).await;
                 }
             };
             if key != head_key(&next.db) { return Err(malformed()); }
             if condition == Condition::Absent && next.version != HeadVersion(1) { return Err(malformed()); }
-            let turn = self.restore_turn(&next.db);
-            let roll = match &next.head {
-                Head::Hot { writer, .. } => self.rolling_from_for(writer),
-                _ => None,
+            let (envelope, prepared) = match write {
+                HeadWrite::Direct => (None, None),
+                HeadWrite::Move(move_order) => (None, Some(move_order)),
+                HeadWrite::Seal(envelope) => {
+                    if key != head_key(envelope.db()) || envelope.expected().0.checked_add(1) != Some(next.version.0)
+                        || !matches!(&condition, Condition::Matches(_))
+                    {
+                        return Err(RegisterError::Lost);
+                    }
+                    (Some(envelope), None)
+                }
             };
+            let turn = envelope.map(RestoreTurn::from_seal).transpose()?.flatten();
+            let register_input = envelope.and_then(SealEnvelope::register_input);
+            let roll = envelope.and_then(SealEnvelope::roll);
             let prior = match &condition {
                 Condition::Matches(expected) => {
                     let Some((before, tag)) = self.store.get(key).await? else { return Err(RegisterError::Lost); };
@@ -1441,6 +1492,7 @@ impl ScopedHeadRegisters {
             let before = prior.as_deref().map(|bytes| {
                 let (head, epoch, cut, _, last_seal) = visible(bytes, turn.as_ref())?;
                 if !head.db.same_database(&next.db) { return Err(malformed()); }
+                if envelope.is_some_and(|seal| head.version != seal.expected()) { return Err(RegisterError::Lost); }
                 if head.db.pool != next.db.pool {
                     let annex = HeadAnnex::decode(&head.annex).ok_or_else(malformed)?;
                     let Some(PreparedMove { predecessor, control }) = prepared else { return Err(RegisterError::Lost); };
@@ -1460,6 +1512,12 @@ impl ScopedHeadRegisters {
                 }
                 Ok((head, epoch, cut, last_seal))
             }).transpose()?;
+            let roll_epoch = match (roll, before.as_ref(), &next.head) {
+                (Some(segment), Some((before, epoch, _, _)), Head::Hot { writer, .. })
+                    if matches!(before.head, Head::Hot { segment: from, writer: previous, .. } if from == segment && previous == *writer) => Some(*epoch),
+                (Some(_), _, _) => return Err(RegisterError::Lost),
+                (None, _, _) => None,
+            };
             if matches!(&next.head, Head::End { .. }) {
                 let (current, ..) = before.as_ref().ok_or_else(malformed)?;
                 if prior.as_deref().is_some_and(|bytes| bytes.starts_with(RESTORE_TAG))
@@ -1508,7 +1566,7 @@ impl ScopedHeadRegisters {
             let bytes = if let Some((current, ..)) = &before
                 && matches!(current.head, Head::Hot { .. })
                 && matches!(next.head, Head::Hot { .. })
-                && self.settle_row_deadline_reservation(&mut next, current).await?
+                && self.settle_row_deadline_reservation(&mut next, current, register_input).await?
             {
                 Bytes::from(next.bytes())
             } else if let Some(roots) = fork_evidence.as_ref() {
@@ -1522,38 +1580,10 @@ impl ScopedHeadRegisters {
             let cut = if let (Some((current, ..)), Head::Cold(image)) = (before.as_ref(), &next.head)
                 && matches!(&current.head, Head::Hot { .. })
             {
-                self.open_park_cut(&next.db, current.version, image, &next.annex).await?
+                self.open_park_cut(&next.db, current.version, image, &next.annex, register_input).await?
             } else {
                 self.cut(&next, before.as_ref()).await.map_err(cut_refusal)?
             };
-            if let Some((turn, prior)) = turn.zip(prior.as_deref()) {
-                if let Some(pending) = PendingRestore::decode(prior) {
-                    let base = pending.base(&next.db).ok_or_else(malformed)?;
-                    let epoch = base.version.0.checked_add(1).ok_or_else(malformed)?;
-                    let working = encode_with_birth(epoch, cut, &bytes, birth.after_seal(&next.head, epoch), next.version);
-                    let staged = PendingRestore { working: &working, ..pending }.encode()?;
-                    return self.write_head(key, staged, condition).await;
-                }
-                let current = &before.as_ref().ok_or_else(malformed)?.0;
-                let epoch = next.version.0;
-                let working = encode_with_birth(epoch, cut, &bytes, birth.after_seal(&next.head, epoch), next.version);
-                let base = match (&current.head, &next.head) {
-                    (Head::Hot { .. }, Head::Cold(..)) if turn.parking => Some(working.as_ref()),
-                    (Head::Cold(..), Head::Hot { .. }) if !turn.parking => Some(prior),
-                    _ => None,
-                };
-                if let Some(base) = base {
-                    let staged = PendingRestore { retry: turn.retry, predecessor_epoch: turn.predecessor_epoch, base, working: &working }.encode()?;
-                    return self.write_head(key, staged, condition).await;
-                }
-            }
-            let epoch = match (roll, before.as_ref(), &next.head) {
-                (Some(segment), Some((before, epoch, _, _)), Head::Hot { writer, .. })
-                    if matches!(before.head, Head::Hot { segment: from, writer: previous, .. } if from == segment && previous == *writer) => *epoch,
-                (Some(_), _, _) => return Err(RegisterError::Lost),
-                (None, _, _) => next.version.0,
-            };
-            let birth = if roll.is_none() { birth.after_seal(&next.head, epoch) } else { birth };
             let resumed = if let Some(control) = HeadAnnex::decode(&next.annex)
                 .and_then(|annex| annex.selected_control(ControlKind::Resume))
             {
@@ -1575,11 +1605,48 @@ impl ScopedHeadRegisters {
                 {
                     return Err(resume_register_refusal());
                 }
-                let envelope = SealEnvelope::new(&next.db, current.version, wake).with_annex(next.annex.clone());
-                self.require_prepared_resume(&envelope, control).await?;
+                let envelope = envelope.ok_or_else(resume_register_refusal)?;
+                if envelope.next() != &wake || !matches!(envelope.annex(), SealAnnex::Set(annex) if *annex == next.annex) {
+                    return Err(resume_register_refusal());
+                }
+                self.require_prepared_resume(envelope, control).await?;
                 true
             } else {
                 false
+            };
+            if let Some((turn, prior)) = turn.zip(prior.as_deref()) {
+                let staged = if let Some(pending) = PendingRestore::decode(prior) {
+                    let base = pending.base(&next.db).ok_or_else(malformed)?;
+                    let restore_epoch = base.version.0.checked_add(1).ok_or_else(malformed)?;
+                    let (epoch, birth) = match roll_epoch {
+                        Some(epoch) => (epoch, birth),
+                        None => (restore_epoch, birth.after_seal(&next.head, restore_epoch)),
+                    };
+                    let working = encode_with_birth(epoch, cut, &bytes, birth, next.version);
+                    Some(PendingRestore { working: &working, ..pending }.encode()?)
+                } else {
+                    let current = &before.as_ref().ok_or_else(malformed)?.0;
+                    let epoch = next.version.0;
+                    let working = encode_with_birth(epoch, cut, &bytes, birth.after_seal(&next.head, epoch), next.version);
+                    let base = match (&current.head, &next.head) {
+                        (Head::Hot { .. }, Head::Cold(..)) if turn.parking => Some(working.as_ref()),
+                        (Head::Cold(..), Head::Hot { .. }) if !turn.parking => Some(prior),
+                        _ => None,
+                    };
+                    base.map(|base| PendingRestore {
+                        retry: turn.retry, predecessor_epoch: turn.predecessor_epoch, base, working: &working,
+                    }.encode()).transpose()?
+                };
+                if let Some(staged) = staged {
+                    if resumed {
+                        return self.commit_head(key, staged, condition).await;
+                    }
+                    return self.write_head(key, staged, condition).await;
+                }
+            }
+            let (epoch, birth) = match roll_epoch {
+                Some(epoch) => (epoch, birth),
+                None => (next.version.0, birth.after_seal(&next.head, next.version.0)),
             };
             let encoded = encode_with_birth(epoch, cut, &bytes, birth, next.version);
             let tag = if resumed || prepared.is_some()
@@ -2014,18 +2081,4 @@ mod tests {
         assert!(registers.pending_restore(&db).await.unwrap().is_some(), "another retry's rewind is left alone");
     }
 
-    #[tokio::test]
-    async fn explicit_scoped_guards_share_with_the_client_and_release_on_drop() {
-        let store = Arc::new(MemoryRegisters::new());
-        let parent = Arc::new(ScopedHeadRegisters::new(store));
-        let child = Arc::clone(&parent);
-        let writer = [3u8; 32];
-        let other = [4u8; 32];
-        let seg = SegmentId(u128::from_be_bytes([5u8; 16]));
-        let roll_guard = parent.scope_roll(seg, writer);
-        assert_eq!(child.rolling_from_for(&writer), Some(seg));
-        assert_eq!(child.rolling_from_for(&other), None);
-        drop(roll_guard);
-        assert_eq!(child.rolling_from_for(&writer), None);
-    }
 }

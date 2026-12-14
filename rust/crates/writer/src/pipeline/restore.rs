@@ -243,18 +243,19 @@ impl Forks<'_> {
         &mut self, log: &DatabaseLog, to: TerminalCut, expected: HeadVersion, scope: RestoreScopeChange,
         custody_edep: Option<u64>,
     ) -> Result<(Versioned<Head>, Option<RecordedRestore>)> {
-        let log = log.for_restore(RestoreTurn {
+        let private = log.scoped_heads.as_ref().map(|_| log.for_restore(RestoreTurn {
             db: log.db.clone(), retry: scope.retry_digest, predecessor_epoch: scope.predecessor_epoch, parking: false,
-        });
+        })).transpose().map_err(log_anomaly)?;
+        let working = private.as_ref().unwrap_or(log);
         // §2.10-H.19 G10: a parked issuer's restore takes `HOLD(lineage)` as an awake one's does.
         let party = self.database.take_restore_hold_party().await?;
-        let restored = Box::pin(self.restore_private(&log, to, expected, scope, custody_edep)).await;
+        let restored = Box::pin(self.restore_private(working, log, to, expected, scope, custody_edep)).await;
         party.release().await;
         restored
     }
 
     async fn restore_private(
-        &mut self, log: &DatabaseLog, to: TerminalCut, expected: HeadVersion, scope: RestoreScopeChange,
+        &mut self, log: &DatabaseLog, ordinary_log: &DatabaseLog, to: TerminalCut, expected: HeadVersion, scope: RestoreScopeChange,
         custody_edep: Option<u64>,
     ) -> Result<(Versioned<Head>, Option<RecordedRestore>)> {
         if self.database.write_state.writer.is_some() {
@@ -352,10 +353,7 @@ impl Forks<'_> {
         let mut private = None;
         let (frame, accepted, restore_opening) = match &recovered {
             Some((segment, _, frame)) => {
-                let batch = {
-                    let _restore = log.scope_restore_register();
-                    log.segments.plain_batch(segment, at).await.map_err(log_anomaly)?
-                };
+                let batch = log.segments.plain_batch(segment, at).await.map_err(log_anomaly)?;
                 let accepted = self.database.db_log.open_frame(at, frame, segment, &batch).await
                     .map_err(rtdb_log::segment_log::segment_log_error)?.ok_or_else(invalid_restore)?;
                 let opening = self.database.db_log.open_restore_opening(at, frame, segment, &batch).await
@@ -479,10 +477,7 @@ impl Forks<'_> {
             }
             None => Self::commit_restore_frame(log, private.ok_or_else(invalid_restore)?, at, frame, hold_gate.as_deref(), retry).await?,
         };
-        let seal = {
-            let _restore = log.scope_restore_register();
-            log.segments.seal_holding(&segment, at).await.map_err(log_anomaly)?
-        };
+        let seal = log.segments.seal_holding(&segment, at).await.map_err(log_anomaly)?;
         if seal.previous_last != parked.through || seal.last != at || seal.chain != keeper_chain
             || !seal.verifies_batch(&segment.genesis.header())
         {
@@ -545,7 +540,7 @@ impl Forks<'_> {
         let sealed = if log.scoped_heads.is_none()
             && let Some(roots) = restored_deadlines
         {
-            log.compare_row_deadline_roots(sealed, roots).await.map_err(write_anomaly)?
+            ordinary_log.compare_row_deadline_roots(sealed, roots).await.map_err(write_anomaly)?
         } else {
             sealed
         };
@@ -610,10 +605,7 @@ impl Forks<'_> {
         }
         let mut private = None;
         let (frame, accepted) = if let Some((segment, _, frame)) = &recovered {
-            let batch = {
-                let _restore = log.scope_restore_register();
-                log.segments.plain_batch(segment, at).await.map_err(log_anomaly)?
-            };
+            let batch = log.segments.plain_batch(segment, at).await.map_err(log_anomaly)?;
             let accepted = self.database.db_log.open_frame(at, frame, segment, &batch).await
                 .map_err(rtdb_log::segment_log::segment_log_error)?.ok_or_else(invalid_restore)?;
             (frame.clone(), accepted)
@@ -660,10 +652,7 @@ impl Forks<'_> {
             }
             None => Self::commit_restore_frame(log, private.ok_or_else(invalid_restore)?, at, frame, gate.as_deref(), scope.retry_digest).await?,
         };
-        let seal = {
-            let _restore = log.scope_restore_register();
-            log.segments.seal_holding(&segment, at).await.map_err(log_anomaly)?
-        };
+        let seal = log.segments.seal_holding(&segment, at).await.map_err(log_anomaly)?;
         if seal.previous_last != through || seal.last != at || seal.chain != keeper_chain
             || !seal.verifies_batch(&segment.genesis.header())
         {
@@ -847,7 +836,6 @@ impl Forks<'_> {
     ) -> Result<Option<(SegmentRef, [u8; 32], logkeeper_contract::Record)>> {
         let Some(segment) = working.value.segment() else { return Ok(None) };
         if segment.genesis.base != at { return Err(invalid_restore()); }
-        let _restore = log.scope_restore_register();
         let (end, chain) = fenced_end(log.verifier.as_ref(), &segment,
             log.maintenance.fence(&segment).await.map_err(write_anomaly)?)?;
         if end.0.checked_add(1) == Some(at.0) { return Ok(None); }
@@ -900,7 +888,6 @@ impl Forks<'_> {
                 Ok(ticket) => Some(ticket),
                 Err(error) => {
                     let (end, _) = {
-                        let _restore = log.scope_restore_register();
                         fenced_end(log.verifier.as_ref(), &segment,
                             log.maintenance.fence(&segment).await.map_err(write_anomaly)?)?
                     };
@@ -913,7 +900,6 @@ impl Forks<'_> {
             None => None,
         };
         // The append worker and fence both check the current head of the private restore.
-        let _restore = log.scope_restore_register();
         let pending = writer.send(at, vec![frame]).map_err(write_anomaly)?;
         let appended = pending.await.map_err(write_anomaly)?;
         drop(ticket);

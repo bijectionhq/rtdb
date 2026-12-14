@@ -111,6 +111,15 @@ value SegmentGenesis {
 -- Park and Resume preparation records are immutable within the database's tagged preparation object.
 -- The exact predecessor of a published seal authorizes removal of preparations at strictly smaller versions through a conditional write of that object.
 -- A pending restore permits retirement only from its published base until the working head is exposed.
+-- The seal envelope digest binds the optional Restore register input and the optional roll source independently.
+-- A roll names the exact Hot predecessor segment and requests a Hot successor.
+-- A same-writer roll preserves the writer epoch only when the exact predecessor names that source and the same writer.
+-- Only a seal carrying the matching Restore turn may advance the private working head.
+-- The private Restore's writer and readers use a database-bound read view, while ordinary readers cannot see its working head.
+-- A seal and its readback use the same envelope as the register CAS, and Resume opens the preparation bound to that envelope.
+-- A Restore handle refuses annex-only writes, which go through the ordinary handle.
+-- A writer reseal can reprepare only after an annex-only displacement of the same logical head.
+-- After sixteen such displacements the reseal refuses Busy with no seal installed, and returns the writer only if it sent no fence or genesis request.
 -- Fence recovery lists only head objects and opens annex records by address.
 
 value BatchSeal {

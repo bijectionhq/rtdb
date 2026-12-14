@@ -25,8 +25,14 @@ The fence verifier counts only replies whose certified zone matches the correspo
 Legacy AZ-name rosters cannot be opened as hosted segments or validated from archived fence replies.
 An ambiguous scoped head write is accepted on exact readback of its stored bytes, including RTDB's annex and operation metadata.
 Logkeeper's sole seal entry takes a digest-bound `SealEnvelope` whose CAS selects the transition and exact annex at one predecessor version.
+The digest binds the optional source segment for a same-writer roll and the optional private Restore register input independently.
+The seal's predecessor read, conditional write and lost-CAS readback carry the same envelope.
+Restore segment operations have a database-bound read view on the same keeper and writer state, and their writer reseals carry both inputs.
+Resume reopens the preparation under the exact envelope's digest.
+Annex-only writes use the ordinary handle.
 A lost CAS reads back the head and returns its refusal, allowing an ordinary caller to reprepare only after checking an annex-only move on the same logical seal.
-RTDB stages each Park cut create-only within the database's tagged preparation object, at an address bound to the predecessor, root, position, chain and annex.
+Writer reseal refuses Busy after sixteen annex-only displacements without installing a successor and keeps the writer only when no fence or genesis request was sent.
+RTDB stages each Park cut create-only within the database's tagged preparation object, at an address bound to the predecessor, root, position, chain, annex and Restore input.
 The register opens that exact cut and publishes it with the Cold head in the existing scoped-head encoding.
 Resume retains the selected standing through an explicit annex on the Cold-to-Hot seal.
 The register checks its immutable preparation at the envelope digest and confirms the Hot genesis against the selected Cold head.

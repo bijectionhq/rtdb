@@ -237,7 +237,11 @@ The dependency source checks bind Logkeeper from `Writer::reseal` to the same-ve
 The key record carries the expected head version and lives under the database prefix.
 Point `LOGKEEPER_SOURCE` at a clean checkout of the Logkeeper revision selected in the root `Cargo.lock` for the dependency checks and the control that moves the CAS before key preparation.
 Clause 8's local gate reads the fence flag while holding the capability exclusively, after append and checkpoint calls have returned.
-A lost CAS marks the old stand and the lifecycle withdraws or drops the writer, with no second in-place attempt.
+A CAS lost to a different seal marks the old stand and the lifecycle withdraws or drops the writer.
+The pinned dependency checks bind the bounded annex-only retry to sixteen envelopes and require a Busy refusal when all sixteen are displaced.
+The writer is returned on that refusal only when no fence or genesis request was sent.
+The successor CAS and readback use the same envelope as the predecessor read.
+The Restore input and the roll source bind independently, so a private roll keeps its Restore view, writer epoch and epoch predecessor.
 The pinned Logkeeper path records the unused genesis as an orphan, and each quorum certificate authenticates its own recovered end.
 The quorum intersection model bounds every acknowledged position by the winner's recovered end, and the original resend law excludes a local retry of `Unknown`.
 Each eligible attempt can install on the starting register, and after the first wins the other cannot install at the old version.

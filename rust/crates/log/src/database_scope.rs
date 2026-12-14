@@ -12,7 +12,7 @@ use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::coord::Version;
 use uuid::Uuid;
 
-use crate::{CellLimits, deadline::RowDeadlineRoots, restorable_floor::RestorableFloor, scoped_head::{HeadObservation, RecordedCut, RestoreTurn, ScopedHeadGuard, ScopedHeadRegisters, ScopedHeads, check_seal_predecessor}};
+use crate::{CellLimits, deadline::RowDeadlineRoots, restorable_floor::RestorableFloor, scoped_head::{HeadObservation, RecordedCut, RestoreTurn, ScopedHeadRegisters, ScopedHeads, check_seal_predecessor}};
 use crate::head_annex::{ControlDigest, ControlKind, HeadAnnex};
 use crate::log_address;
 use crate::append_capacity::AppendCapacity;
@@ -98,7 +98,7 @@ impl PoolLog {
     }
 
     pub fn with_scoped_heads(mut self, scoped_heads: Arc<ScopedHeadRegisters>) -> Self {
-        self.heads = Arc::new(ScopedHeads { inner: self.heads, registers: Arc::clone(&scoped_heads) });
+        self.heads = Arc::new(ScopedHeads { inner: self.heads, registers: Arc::clone(&scoped_heads), register_input: None });
         self.scoped_heads = Some(scoped_heads);
         self
     }
@@ -234,7 +234,6 @@ impl DatabaseLog {
         if !segment.consistent() || !segment.db().same_database(&self.db) {
             return Err(Refusal::InvalidBasis.into());
         }
-        let _restore = self.scope_restore_register();
         self.maintenance.drop_segment(segment, coverage).await?;
         Ok(self.regional_segment_drop(segment.id))
     }
@@ -297,15 +296,20 @@ impl DatabaseLog {
         Scope { cell: self.db.cell.clone(), pool: self.db.pool.clone() }
     }
 
-    /// Returns a handle on the same database authorised to read and seal under `turn`'s private restore.
-    pub fn for_restore(&self, turn: RestoreTurn) -> Self {
-        Self { restore: Some(turn), ..self.clone() }
-    }
-
-    /// Scopes this handle's private restore turn on its `ScopedHeadRegisters` for one Logkeeper call.
-    pub fn scope_restore_register(&self) -> Option<ScopedHeadGuard> {
-        self.restore.as_ref().zip(self.scoped_heads.as_ref())
-            .map(|(turn, registers)| registers.scope_restore(turn.clone()))
+    /// Returns a handle authorized to read and seal this database's private restore.
+    pub fn for_restore(&self, turn: RestoreTurn) -> ReadResult<Self> {
+        if turn.db != self.db { return Err(Refusal::InvalidBasis); }
+        let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
+        let input = turn.register_input();
+        let native = Arc::new(registers.restore_log(&turn.db, input.clone())?);
+        Ok(Self {
+            heads: Arc::new(ScopedHeads { inner: native.clone(), registers: registers.clone(), register_input: Some((turn.db.clone(), input)) }),
+            head_reads: native.clone(),
+            segments: native.clone(),
+            maintenance: native,
+            restore: Some(turn),
+            ..self.clone()
+        })
     }
 
     /// A linearizable read of the head register: `NotFound` if it was never created.
@@ -371,14 +375,13 @@ impl DatabaseLog {
             }
             self.require_open_seal(&observed.head).await?;
             let expected = observed.head.version;
-            let mut envelope = SealEnvelope::new(&self.db, expected, next.clone());
+            let mut envelope = self.seal_envelope(expected, next.clone());
             if let Some(registers) = &self.scoped_heads {
                 let mut annex = self.read_annex(&observed.head).await?;
                 if let Some(roots) = row_deadlines {
                     annex.row_deadlines = roots;
                     annex.row_deadline_append = None;
                 } else if annex.row_deadline_append.is_some() {
-                    let _restore = self.scope_restore_register();
                     annex.row_deadlines = crate::deadline::decided_row_deadline_roots(
                         self.segments.as_ref(), &observed.head.value, Some(*through), &annex,
                     ).await?;
@@ -386,12 +389,12 @@ impl DatabaseLog {
                 }
                 let prepared = self.prepare_seal_annex(annex, control).await?;
                 envelope = envelope.with_annex(prepared);
-                envelope.check_annex()?;
+                envelope.check()?;
                 registers.prepare_park_cut(&envelope, cut).await?;
             } else {
                 envelope = envelope.with_annex(observed.head.annex.clone());
             }
-            match self.send_seal(envelope).await {
+            match self.heads.seal(envelope).await {
                 Err(WriteError::Definite(Refusal::HeadMoved { current })) if control.is_none() => {
                     observed = self.refresh_seal_predecessor(observed, current).await?;
                 }
@@ -436,9 +439,9 @@ impl DatabaseLog {
             return Err(Refusal::InvalidBasis.into());
         }
         let next = Next::Hot { checkpoint: None, last_allowed: None };
-        let envelope = SealEnvelope::new(&self.db, predecessor.version, next).with_annex(predecessor.annex.clone());
+        let envelope = self.seal_envelope(predecessor.version, next).with_annex(predecessor.annex.clone());
         let installed = HeadVersion(predecessor.version.0.checked_add(1).ok_or(Refusal::Exhausted)?);
-        match self.send_seal(envelope.clone()).await {
+        match self.heads.seal(envelope.clone()).await {
             Ok(Sealed::Hot { head, writer }) => Ok(ResumeSeat::Installed { head, writer }),
             Ok(Sealed::Settled(_)) => Err(Refusal::Corrupted.into()),
             Err(error @ (WriteError::Definite(Refusal::HeadMoved { .. }) | WriteError::Unknown(_))) => {
@@ -502,6 +505,15 @@ impl DatabaseLog {
     }
 
     pub async fn seal(&self, version: HeadVersion, next: Next) -> WriteResult<Sealed> {
+        self.seal_over_annex_changes(version, next, None).await
+    }
+
+    pub(crate) async fn seal_roll(&self, version: HeadVersion, from: SegmentId) -> WriteResult<Sealed> {
+        let next = Next::Hot { checkpoint: None, last_allowed: None };
+        self.seal_over_annex_changes(version, next, Some(from)).await
+    }
+
+    async fn seal_over_annex_changes(&self, version: HeadVersion, next: Next, roll: Option<SegmentId>) -> WriteResult<Sealed> {
         if self.scoped_heads.is_some() {
             if matches!(&next, Next::End(_)) {
                 return Err(WriteError::unknown(logkeeper_contract::UnknownCause::Register));
@@ -512,8 +524,11 @@ impl DatabaseLog {
         for _ in 0..MAX_ANNEX_RETRY {
             Self::require_same_seal(&observed, version)?;
             self.require_open_seal(&observed.head).await?;
-            let envelope = SealEnvelope::new(&self.db, observed.head.version, next.clone());
-            match self.send_seal(envelope).await {
+            let mut envelope = self.seal_envelope(observed.head.version, next.clone());
+            if let Some(from) = roll {
+                envelope = envelope.rolling_from(from);
+            }
+            match self.heads.seal(envelope).await {
                 Err(WriteError::Definite(Refusal::HeadMoved { current })) => {
                     observed = self.refresh_seal_predecessor(observed, current).await?;
                 }
@@ -542,7 +557,7 @@ impl DatabaseLog {
         let control = registers.prepare_control(&self.db, ControlKind::Terminal, evidence)
             .await.map_err(crate::scoped_head::read_error)?;
         let prepared = self.prepare_seal_annex(annex, Some(control)).await?;
-        self.heads.seal(SealEnvelope::new(&self.db, version, next).with_annex(prepared)).await
+        self.heads.seal(self.seal_envelope(version, next).with_annex(prepared)).await
     }
 
     async fn prepare_seal_annex(&self, mut annex: HeadAnnex, control: Option<ControlDigest>) -> ReadResult<Bytes> {
@@ -556,9 +571,12 @@ impl DatabaseLog {
         }
     }
 
-    async fn send_seal(&self, envelope: SealEnvelope) -> WriteResult<Sealed> {
-        let _restore = self.scope_restore_register();
-        self.heads.seal(envelope).await
+    fn seal_envelope(&self, expected: HeadVersion, next: Next) -> SealEnvelope {
+        let envelope = SealEnvelope::new(&self.db, expected, next);
+        match &self.restore {
+            Some(turn) => envelope.with_register_input(turn.register_input()),
+            None => envelope,
+        }
     }
 
     fn require_same_seal(observed: &HeadObservation, expected: HeadVersion) -> ReadResult<()> {
@@ -736,7 +754,6 @@ impl DatabaseLog {
             Err(Refusal::NotFound) => return Ok(None),
             Err(error) => return Err(error),
         };
-        let _restore = self.scope_restore_register();
         Ok(match self.segments.read(&segment, segment.genesis.base, 1).await {
             Err(Refusal::Punctured) => None,
             _ => Some(segment),

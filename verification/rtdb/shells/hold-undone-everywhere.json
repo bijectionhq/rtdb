@@ -32,7 +32,7 @@
       ],
       "require": {
         "G10 an awake restore at an issuer holds HOLD(lineage) from before its first read to after its last write (§2.10-H.19 G10, U13)": "let\\s*party\\s*=\\s*self\\.database\\.take_restore_hold_party\\(\\)\\.await\\?;\\s*let\\s*restored\\s*=\\s*self\\.restore_under_party\\(time,\\s*keep_undone\\)\\.await;\\s*party\\.release\\(\\)\\.await;",
-        "G10 a parked issuer's restore takes HOLD(lineage) as an awake one's does (§2.10-H.19 G10)": "let\\s+party\\s+=\\s+self\\.database\\.take_restore_hold_party\\(\\)\\.await\\?;\\s+let\\s+restored\\s+=\\s+Box::pin\\(self\\.restore_private\\(\\&log,\\s+to,\\s+expected,\\s+scope,\\s+custody_edep\\)\\)\\.await;\\s+party\\.release\\(\\)\\.await;"
+        "G10 a parked issuer's restore takes HOLD(lineage) as an awake one's does (§2.10-H.19 G10)": "let\\s+party\\s+=\\s+self\\.database\\.take_restore_hold_party\\(\\)\\.await\\?;\\s+let\\s+restored\\s+=\\s+Box::pin\\(self\\.restore_private\\(working,\\s+log,\\s+to,\\s+expected,\\s+scope,\\s+custody_edep\\)\\)\\.await;\\s+party\\.release\\(\\)\\.await;"
       }
     },
     {

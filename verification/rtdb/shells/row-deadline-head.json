@@ -125,7 +125,7 @@
       ],
       "require": {
         "the seal clears active slots, freezes pending slots and removes the append reservation": "annex\\.retained_deadline_slots = roots\\.slots;\\s+annex\\.row_deadlines = RowDeadlineRoots \\{ slots: None, fired: roots\\.fired \\};\\s+annex\\.row_deadline_append = None;",
-        "the frozen row deadline root is written by the terminal head CAS": "(?s)async fn seal_terminal_at\\(.*?Ending::Terminal \\{ expected_end, \\.\\. \\} \\| Ending::Split \\{ expected_end, \\.\\. \\} = ending.*?decided_row_deadline_roots\\(\\s*self\\.segments\\.as_ref\\(\\), &observed\\.head\\.value, Some\\(\\*expected_end\\), &annex,\\s*\\)\\.await\\?;\\s*annex\\.retained_deadline_slots = roots\\.slots;.*?let prepared = self\\.prepare_seal_annex\\(annex, Some\\(control\\)\\)\\.await\\?;\\s*self\\.heads\\.seal\\(SealEnvelope::new\\(&self\\.db, version, next\\)\\.with_annex\\(prepared\\)\\)\\.await"
+        "the frozen row deadline root is written by the terminal head CAS": "(?s)async fn seal_terminal_at\\(.*?Ending::Terminal \\{ expected_end, \\.\\. \\} \\| Ending::Split \\{ expected_end, \\.\\. \\} = ending.*?decided_row_deadline_roots\\(\\s*self\\.segments\\.as_ref\\(\\), &observed\\.head\\.value, Some\\(\\*expected_end\\), &annex,\\s*\\)\\.await\\?;\\s*annex\\.retained_deadline_slots = roots\\.slots;.*?let prepared = self\\.prepare_seal_annex\\(annex, Some\\(control\\)\\)\\.await\\?;\\s*self\\.heads\\.seal\\(self\\.seal_envelope\\(version, next\\)\\.with_annex\\(prepared\\)\\)\\.await"
       }
     }
   ]

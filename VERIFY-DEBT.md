@@ -7067,3 +7067,12 @@ Rust regressions and the new static mutation control are written and remain unru
 - Written and unrun: `cargo test --locked -p rtdb-log --lib many_park_resume_cycles_retain_only_the_current_seal_preparation` and `cargo test --locked -p rtdb-log --lib prepared_park_cut_is_immutable_and_bound_to_its_transition_and_annex`.
 - Rerun the affected deploy IAM render and Terraform policy fixtures; verify retirement under a lost tag, ambiguous write reply and cancellation of private Restore.
 - Updated and unrun: `cargo test --locked -p rtdb-deploy logkeeper_heads_are_read_created_and_swapped_only_within_the_nodes_domain` includes the pool follower annex grant.
+
+## PC-D18 Wave 3 · Restore and roll seal inputs
+
+- Written and unrun: `cargo test --locked -p rtdb-log --lib a_private_restore_seals_and_rolls_under_its_own_turn`, `cargo test --locked -p rtdb-log --lib resume_seat_reopens_the_preparation_bound_to_the_restore_input` and `cargo test --locked -p rtdb-log --lib prepared_park_cut_is_immutable_and_bound_to_its_transition_and_annex`.
+- Rerun `cargo test --locked -p rtdb-log --lib a_seal_retries_across_an_annex_raise_and_a_raise_retries_across_a_roll`.
+- At Logkeeper `681f2dd25140391b55d9a25f736ac8c73dd5338e`, run `cargo test --locked --test log a_reseal_exhausts_its_attempts_under_annex_churn` and `cargo test --locked --test log -- register_input`.
+- Run the seal and reseal source mutations and dependency proof qualification in the final verification phase.
+- The advisory vocabulary check remains owed because it invokes Cargo.
+- Recheck awake and cold Restore, keeper-backed private append, failed legal-hold cancellation, faulted reseal, and the recovered-append seat at final joined qualification.

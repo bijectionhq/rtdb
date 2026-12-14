@@ -5,7 +5,7 @@ package rtdb where
   leanOptions := #[⟨`warningAsError, true⟩]
 
 require logkeeper from git "https://github.com/bijectionhq/logkeeper" @
-  "b8e3de174d85e9fec783cf6e76b539ff9c6e236c" / "verification/lean"
+  "681f2dd25140391b55d9a25f736ac8c73dd5338e" / "verification/lean"
 
 @[default_target]
 lean_lib RTDB

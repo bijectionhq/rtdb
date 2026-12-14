@@ -1886,8 +1886,7 @@ async fn heads_uses_one_observation_across_concurrent_head_replacement() {
     let address = address(db);
     let cold = fixture.log.head(&address).await.unwrap().unwrap();
     let (hot, writer) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&address, cold.version, Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
-    let writer = Seat::new(writer.unwrap(), Vec::new(), std::time::Instant::now)
-        .with_scoped_heads(Some(Arc::clone(&fixture.scoped_heads)));
+    let writer = Seat::new(writer.unwrap(), Vec::new(), std::time::Instant::now);
     let first = 9i64.to_be_bytes();
     writer.append(Lsn(1), vec![evidence_record(writer.segment().id, &first)], AppendKind::Other).await.unwrap();
     writer.roll(writer.segment().id, None).await.unwrap();
@@ -2372,8 +2371,7 @@ async fn serving_scope_survives_an_in_place_roll_and_changes_at_the_next_install
     let query = query(db);
     let cold = fixture.log.head(&database).await.unwrap().unwrap();
     let (hot, writer) = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&database, cold.version, Next::Hot { checkpoint: None, last_allowed: None })).await.unwrap().into_parts();
-    let writer = Seat::new(writer.unwrap(), Vec::new(), std::time::Instant::now)
-        .with_scoped_heads(Some(Arc::clone(&fixture.scoped_heads)));
+    let writer = Seat::new(writer.unwrap(), Vec::new(), std::time::Instant::now);
     writer.append(Lsn(1), vec![evidence_record(writer.segment().id, b"before roll")], AppendKind::Other).await.unwrap();
     let principal = reader(&["orders"]).await;
     let route = Arc::clone(&fixture.heads);

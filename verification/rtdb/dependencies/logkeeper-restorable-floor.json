@@ -5,7 +5,8 @@
         "src/log/heads.rs"
       ],
       "require": {
-        "the annex CAS returns the written version or a matching readback": "if\\s+current\\.version\\s+!=\\s+expected\\s+\\{\\s+return\\s+Err\\(annex_conflict\\(current\\)\\.into\\(\\)\\);\\s+\\}[\\s\\S]*?current\\.version\\s+=\\s+HeadVersion\\(expected\\.0\\.checked_add\\(1\\)\\.ok_or\\(Refusal::Exhausted\\)\\?\\);\\s+current\\.annex\\s+=\\s+annex;\\s+match\\s+self\\s*\\.write_head_record\\(\\&current,\\s+Condition::Matches\\(tag\\)\\)\\s*\\.await\\s+\\{\\s+Ok\\(_\\)\\s+=>\\s+Ok\\(current\\.into\\(\\)\\),[\\s\\S]*?if\\s+now\\.version\\s+>=\\s+current\\.version\\s+\\&\\&\\s+now\\.annex\\s+==\\s+current\\.annex\\s+\\{\\s+CasOutcome::Won\\(now\\)\\s+\\}\\s+else\\s+\\{\\s+CasOutcome::<_, \\(\\)>::Unknown\\s+\\}\\s+\\};\\s+match\\s+settle\\(self\\.read_ambiguous_head\\(db\\),\\s+judge\\)\\.await\\?\\s+\\{\\s+CasOutcome::Won\\(now\\)\\s+=>\\s+Ok\\(now\\.into\\(\\)\\),\\s+_\\s+=>\\s+Err\\(WriteError::unknown\\(UnknownCause::Register\\)\\),"
+        "the annex CAS returns the written version or a matching readback": "if\\s+current\\.version\\s+!=\\s+expected\\s+\\{\\s+return\\s+Err\\(annex_conflict\\(current\\)\\.into\\(\\)\\);\\s+\\}[\\s\\S]*?current\\.version\\s+=\\s+HeadVersion\\(expected\\.0\\.checked_add\\(1\\)\\.ok_or\\(Refusal::Exhausted\\)\\?\\);\\s+current\\.annex\\s+=\\s+annex;\\s+match\\s+self\\s*\\.write_head_record\\(\\&current,\\s+Condition::Matches\\(tag\\),\\s+None\\)\\s*\\.await\\s+\\{\\s+Ok\\(_\\)\\s+=>\\s+Ok\\(current\\.into\\(\\)\\),[\\s\\S]*?if\\s+now\\.version\\s+>=\\s+current\\.version\\s+\\&\\&\\s+now\\.annex\\s+==\\s+current\\.annex\\s+\\{\\s+CasOutcome::Won\\(now\\)\\s+\\}\\s+else\\s+\\{\\s+CasOutcome::<_, \\(\\)>::Unknown\\s+\\}\\s+\\};\\s+match\\s+settle\\(self\\.read_ambiguous_head\\(db,\\s+None\\),\\s+judge\\)\\.await\\?\\s+\\{\\s+CasOutcome::Won\\(now\\)\\s+=>\\s+Ok\\(now\\.into\\(\\)\\),\\s+_\\s+=>\\s+Err\\(WriteError::unknown\\(UnknownCause::Register\\)\\),",
+        "a Restore handle refuses an annex-only write before reading": "(?s)pub async fn set_annex\\(.*?self\\.scoped_head\\(db\\)\\?;.*?if self\\.view_of\\(db\\)\\.is_some\\(\\) \\{\\s*return Err\\(Refusal::InvalidBasis\\.into\\(\\)\\);\\s*\\}\\s*let \\(mut current, tag\\) = self\\.read_head\\(db\\)\\.await"
       }
     },
     {
@@ -14,8 +15,8 @@
       ],
       "require": {
         "the move target uses the record identity and only Move changes its pool": "let db = &current\\.db;\\s*let next = envelope\\.next\\(\\)\\.clone\\(\\);\\s*let target = match &next \\{\\s*Next::Move \\{ to \\} => DbRef \\{ cell: db\\.cell\\.clone\\(\\), pool: to\\.clone\\(\\), db: db\\.db \\},\\s*_ => db\\.clone\\(\\),\\s*\\};",
-        "a seal CAS carries the annex chosen by the envelope": "(?s)let record = HeadRecord \\{\\s*db: target\\.clone\\(\\),\\s*feed_key: current\\.feed_key\\.clone\\(\\),\\s*version,\\s*nonce: random_nonce\\(\\),\\s*head: value,\\s*annex: envelope\\.annex_over\\(&current\\.annex\\),\\s*\\};\\s*let \\(outcome, cas_error\\) = self\\.heads\\.cas_head\\(&record, Condition::Matches\\(tag\\)\\)\\.await;",
-        "a seal runs once at its expected revision and reads back a lost CAS": "(?s)envelope\\.check_annex\\(\\)\\?;\\s*let \\(current, tag\\) = self\\.heads\\.read_head\\(db\\)\\.await\\?\\.ok_or\\(Refusal::NotFound\\)\\?;.*?let version = over\\(envelope\\.expected\\(\\), &current\\)\\?;\\s*if let Some\\(sealed\\) = self\\.seal_attempt\\(&current, tag, version, envelope, sent\\)\\.await\\?\\s*\\{\\s*return Ok\\(sealed\\);\\s*\\}.*?match self\\.heads\\.read_head\\(db\\)\\.await \\{\\s*Ok\\(Some\\(\\(now, _\\)\\)\\) => Err\\(lost_to\\(envelope\\.expected\\(\\), now\\)\\.into\\(\\)\\),"
+        "a seal CAS carries the annex chosen by the envelope": "(?s)let record = HeadRecord \\{\\s*db: target\\.clone\\(\\),\\s*feed_key: current\\.feed_key\\.clone\\(\\),\\s*version,\\s*nonce: random_nonce\\(\\),\\s*head: value,\\s*annex: envelope\\.annex_over\\(&current\\.annex\\),\\s*\\};\\s*let \\(outcome, cas_error\\) = self\\.heads\\.cas_head\\(&record, Condition::Matches\\(tag\\), envelope\\)\\.await;",
+        "a seal runs once at its expected revision and reads back a lost CAS": "(?s)envelope\\.check\\(\\)\\?;\\s*if let Some\\(input\\) = self\\.heads\\.view_of\\(db\\)\\s*&& envelope\\.register_input\\(\\) != Some\\(input\\)\\s*\\{\\s*return Err\\(Refusal::InvalidBasis\\.into\\(\\)\\);\\s*\\}\\s*(?://[^\\n]*\\n\\s*)*let \\(current, tag\\) = self\\.heads\\.read_head_for\\(db, Some\\(envelope\\)\\)\\.await\\?\\.ok_or\\(Refusal::NotFound\\)\\?;.*?let version = over\\(envelope\\.expected\\(\\), &current\\)\\?;\\s*(?://[^\\n]*\\n\\s*)*let hot_segment = match &current\\.head \\{\\s*Head::Hot \\{ segment, \\.\\. \\} => Some\\(segment\\.0\\),\\s*_ => None,\\s*\\};\\s*if !law::roll_admits\\(envelope\\.roll\\(\\)\\.map\\(\\|from\\| from\\.0\\), hot_segment\\) \\{\\s*return Err\\(Refusal::InvalidBasis\\.into\\(\\)\\);\\s*\\}\\s*if let Some\\(sealed\\) = self\\.seal_attempt\\(&current, tag, version, envelope, sent\\)\\.await\\?\\s*\\{\\s*return Ok\\(sealed\\);\\s*\\}.*?match self\\.heads\\.read_head_for\\(db, Some\\(envelope\\)\\)\\.await \\{\\s*Ok\\(Some\\(\\(now, _\\)\\)\\) => Err\\(lost_to\\(envelope\\.expected\\(\\), now\\)\\.into\\(\\)\\),"
       }
     },
     {
@@ -24,7 +25,23 @@
       ],
       "require": {
         "Keep copies the predecessor annex and Set writes the digest-bound bytes": "(?s)pub fn annex_over\\(&self, current: &Bytes\\) -> Bytes \\{\\s*match &self\\.annex \\{\\s*SealAnnex::Keep => current\\.clone\\(\\),\\s*SealAnnex::Set\\(annex\\) => annex\\.clone\\(\\),",
-        "the canonical envelope refuses changed parts under a pinned digest": "(?s)pub fn bound\\(.*?let envelope = Self::bind\\(db, expected, next, annex\\);\\s*if envelope\\.digest == digest \\{\\s*Ok\\(envelope\\)\\s*\\} else \\{\\s*Err\\(Refusal::EnvelopeMismatch.*?fn envelope_digest\\(.*?let mut out = SEAL_ENVELOPE_TAG\\.to_vec\\(\\);\\s*put_db\\(&mut out, db\\);\\s*out\\.extend_from_slice\\(&expected\\.0\\.to_be_bytes\\(\\)\\);\\s*put_next\\(&mut out, next\\);\\s*match annex \\{.*?SealAnnex::Set\\(annex\\) => \\{\\s*out\\.push\\(1\\);\\s*put_bytes\\(&mut out, annex\\);.*?Sha256::digest\\(&out\\)\\.into\\(\\)"
+        "the canonical envelope refuses changed parts under a pinned digest": "(?s)pub fn bound\\(.*?let envelope = Self::bind\\(db, expected, next, annex, roll, register_input\\);\\s*if envelope\\.digest == digest \\{\\s*Ok\\(envelope\\)\\s*\\} else \\{\\s*Err\\(Refusal::EnvelopeMismatch.*?fn envelope_digest\\(.*?let mut out = SEAL_ENVELOPE_TAG\\.to_vec\\(\\);\\s*put_db\\(&mut out, db\\);\\s*out\\.extend_from_slice\\(&expected\\.0\\.to_be_bytes\\(\\)\\);\\s*put_next\\(&mut out, next\\);\\s*match annex \\{.*?SealAnnex::Set\\(annex\\) => \\{\\s*out\\.push\\(1\\);\\s*put_bytes\\(&mut out, annex\\);\\s*\\}\\s*\\}\\s*out\\.extend_from_slice\\(SEAL_ROLL_TAG\\);\\s*match roll \\{\\s*None => out\\.push\\(0\\),\\s*Some\\(from\\) => \\{\\s*out\\.push\\(1\\);\\s*out\\.extend_from_slice\\(&from\\.0\\.to_be_bytes\\(\\)\\);\\s*\\}\\s*\\}\\s*out\\.extend_from_slice\\(SEAL_REGISTER_INPUT_TAG\\);\\s*match register_input \\{\\s*None => out\\.push\\(0\\),\\s*Some\\(input\\) => \\{\\s*out\\.push\\(1\\);\\s*put_bytes\\(&mut out, input\\);\\s*\\}\\s*\\}\\s*Sha256::digest\\(&out\\)\\.into\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "src/log/mod.rs"
+      ],
+      "require": {
+        "seal reads carry the envelope and other reads carry the bound input": "(?s)async fn read_head_for\\(.*?self\\.read_slot\\(db, envelope\\)\\.await\\?.*?async fn read_slot\\(.*?let key = head_key\\(db\\);\\s*let object = match envelope \\{\\s*Some\\(envelope\\) => self\\.registers\\.get_for_seal\\(&key, envelope\\)\\.await,\\s*None => match self\\.view_of\\(db\\) \\{\\s*Some\\(input\\) => self\\.registers\\.get_with_register_input\\(&key, db, input\\)\\.await,\\s*None => self\\.registers\\.get\\(&key\\)\\.await,"
+      }
+    },
+    {
+      "paths": [
+        "src/log/heads.rs"
+      ],
+      "require": {
+        "the seal CAS and ambiguous readback both carry the original envelope": "(?s)async fn write_head_record\\(.*?Some\\(envelope\\) => self\\.registers\\.put_for_seal\\(&key, bytes, condition, envelope\\)\\.await,.*?async fn read_ambiguous_head\\(.*?self\\.read_head_for\\(db, envelope\\)\\.await.*?async fn put_head\\(.*?self\\.write_head_record\\(record, condition, envelope\\)\\.await.*?settle\\(self\\.read_ambiguous_head\\(&record\\.db, envelope\\), judge\\)\\.await.*?async fn cas_head\\(.*?self\\.put_head\\(record, condition, Some\\(envelope\\)\\)\\.await"
       }
     }
   ]
