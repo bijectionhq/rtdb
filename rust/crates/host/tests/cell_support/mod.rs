@@ -68,16 +68,15 @@ use rtdb_cell::agent::admission::AdmissionOptions;
 use rtdb_cell::agent::{Agent, AgentOptions, AgentParts, residency::{InUse, WakeKind}};
 use rtdb_cell::{PoolLogs, lifecycle::LifecycleLogs};
 use rtdb_cell::decide::{LossEvidence, Outcome};
-use rtdb_cell::lifecycle::acts::{Created, LifecycleActs};
-use rtdb_cell::lifecycle::desk::{DropScope, IdClaim, LifecycleRead, LifecycleReadAnswer};
+use rtdb_cell::lifecycle::acts::LifecycleActs;
+use rtdb_cell::lifecycle::desk::{DropScope, LifecycleRead, LifecycleReadAnswer};
 use rtdb_cell::lifecycle::seats::Seats;
 use rtdb_cell::name::DatabaseName;
 use rtdb_cell::records::{
-    ControlFamily, DatabaseClass, DropRecord, DueReportRecord, LifecycleOutcome, RestoreReceipt,
+    ControlFamily, DropRecord, DueReportRecord, LifecycleOutcome, RestoreReceipt,
     ScopeRef, ServingScope,
 };
 use rtdb_standing::SuspensionId;
-use rtdb_format::census::CensusRegister;
 use rtdb_cell::peer::{self, Verdict, catalog_name, node::NodeHandler};
 use rtdb_value::coord::{DatabaseId, Version};
 use rtdb_cell::databases::WriterDatabases;
@@ -337,6 +336,29 @@ impl Cell {
         Ok(control)
     }
 
+
+    pub async fn create(&self, name: &str, owner: &Node) -> Result<Db> {
+        use rtdb_cell::admin::{Reply, Request};
+        use rtdb_value::{names::CellName, tenant::TenantSelectors};
+
+        let control = self.control.get().ok_or_else(|| Anomaly::from_code(CREATE, "The test cell has no Control process"))?;
+        let peer = control.process.lifecycle().serving().await?.peer
+            .ok_or_else(|| Anomaly::from_code(CREATE, "The test Control process has no peer address"))?;
+        let addr = peer::advertised(&peer, None)?;
+        let pool = owner.pool();
+        let tenant_grants = TenantSelectors::for_local(CellName::try_from(CELL.to_owned())?, "rtdb", None)?;
+        let reply = control.operator.request_admin(&addr, Request::Create {
+            name: name.to_owned(),
+            pool: pool.clone(),
+            window_secs: Some(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW.as_secs()),
+            tenant_grants: Some(tenant_grants),
+        }).await?;
+        match reply {
+            Reply::Created { name: created, db, scope }
+                if created == name && scope.pool == pool && scope.cell.as_str() == CELL && scope.r#ref.database_id == db => Ok(db),
+            other => Err(Anomaly::from_code(CREATE, format!("Control did not create {name} in {pool}: {other:?}"))),
+        }
+    }
 
     /// Move the named database through the Control lifecycle desk and read
     /// the landed route at the generation returned to the operator.
@@ -1066,25 +1088,6 @@ impl Node {
     pub fn keyrings(&self) -> &Arc<UnitKeyrings> { &self.keyrings }
 
     /// Creates the database `name`, born parked.
-    pub async fn create(&self, name: &str) -> Result<Db> {
-        let db = Db(uuid::Uuid::new_v4());
-        let db_name = DatabaseName::parse(name)?;
-        let created = Created {
-            window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW,
-            class: DatabaseClass::Data,
-            census: CensusRegister::ungrouped(),
-            access: rtdb_database::attached::TenantAccess::for_local(
-                rtdb_value::names::CellName::try_from(self.acts().cell().to_string())?, "rtdb",
-            )?,
-            claim: IdClaim::First,
-            custody_edep: None,
-        };
-        match self.acts().create(db, &db_name, created).await? {
-            LifecycleOutcome::Created { database, .. } => Ok(database),
-            other => Err(Anomaly::from_code(CREATE, format!("create answered {other:?}"))),
-        }
-    }
-
     /// Forks `parent` at `cut_position` (or its current head when `None`) into `child_name`.
     pub async fn fork(
         &self,

@@ -56,7 +56,7 @@ async fn a_pool_member_requests_an_idle_beacon_from_the_remote_held_owner() {
     let cell = Cell::new();
     let owner = cell.start_node().await.unwrap();
     let reader = cell.start_node().await.unwrap();
-    let db = owner.create("orders").await.unwrap();
+    let db = cell.create("orders", &owner).await.unwrap();
     let database = DatabaseId::from(db.0);
     let _session = owner.session(db).await.unwrap();
     owner.put(db, &[(1, "last write")]).await.unwrap();
@@ -103,7 +103,7 @@ async fn the_idle_owner_listener_refuses_non_mark_calls_and_invalid_openings() {
     let owner = cell.start_node().await.unwrap();
     let reader = cell.start_node().await.unwrap();
     let foreign = cell.start_node_in(OTHER_POOL).await.unwrap();
-    let db = owner.create("orders").await.unwrap();
+    let db = cell.create("orders", &owner).await.unwrap();
     let _session = owner.session(db).await.unwrap();
     assert!(owner.seats().held(db).is_some());
 
@@ -182,7 +182,7 @@ async fn the_idle_owner_listener_refuses_non_mark_calls_and_invalid_openings() {
 // Create, write, fresh read.
 // Setup: one cell, one node.
 // Actions and assertions:
-// 1. `node.create("orders")` -> database id D. Head: `Cold { through: 0, basis: Empty, chain: EMPTY_CHAIN }`, v=1.
+// 1. `cell.create("orders", &node)` -> database id D. Head: `Cold { through: 0, basis: Empty, chain: EMPTY_CHAIN }`, v=1.
 //    No K_S exists yet under `keys/e2e/db/<D>/seg/`: a parked database has no segment.
 // 2. `node.put(D, [(1,"one"),(2,"two")])`. The first session wakes D: head `Hot { segment: S1, writer: node }`, v=2.
 //    `keys/e2e/db/<D>/seg/<S1>` exists and was written before the v=2 CAS (the CAS waits for it). The genesis of S1 names
@@ -195,7 +195,7 @@ async fn the_idle_owner_listener_refuses_non_mark_calls_and_invalid_openings() {
 async fn a_created_database_reads_back_its_acknowledged_write_on_a_fresh_session() {
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
-    let db = node.create("orders").await.unwrap();
+    let db = cell.create("orders", &node).await.unwrap();
     assert!(matches!(head(&node, db).await, Head::Cold(..)), "a database is born parked");
 
     node.put(db, &[(1, "one"), (2, "two")]).await.unwrap();
@@ -223,7 +223,7 @@ async fn a_killed_writers_acknowledged_write_is_served_by_the_node_that_fails_it
     let cell = Cell::new();
     let first = cell.start_node().await.unwrap();
     let second = cell.start_node().await.unwrap();
-    let db = first.create("orders").await.unwrap();
+    let db = cell.create("orders", &first).await.unwrap();
     first.put(db, &[(1, "acknowledged")]).await.unwrap();
     let Head::Hot { writer: killed, .. } = head(&first, db).await else { panic!("the write woke it") };
     let predecessor = first.serving_scope(db).await.unwrap();
@@ -265,7 +265,7 @@ async fn a_parked_database_wakes_on_another_node_with_every_write() {
     let cell = Cell::new();
     let first = cell.start_node().await.unwrap();
     let second = cell.start_node().await.unwrap();
-    let db = first.create("orders").await.unwrap();
+    let db = cell.create("orders", &first).await.unwrap();
     first.put(db, &[(1, "parked")]).await.unwrap();
 
     first.park(db).await.unwrap();
@@ -298,7 +298,7 @@ async fn a_parked_database_wakes_on_another_node_with_every_write() {
 async fn a_parks_drop_verifies_its_checkpoint_against_the_stored_root_and_erases_the_segment_key() {
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
-    let db = node.create("orders").await.unwrap();
+    let db = cell.create("orders", &node).await.unwrap();
     node.put(db, &[(1, "parked")]).await.unwrap();
     let (Head::Hot { segment: s1, genesis, .. }, _) = node.head_version(db).await.unwrap() else { panic!("the write woke it") };
     assert!(matches!(cell.segment_key(POOL, db, s1).await.unwrap(), SegmentKey::Present(_)));
@@ -332,7 +332,7 @@ async fn a_parks_drop_verifies_its_checkpoint_against_the_stored_root_and_erases
 async fn a_fork_at_a_past_cut_equals_its_parent_there_and_never_sees_its_later_writes() {
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
-    let parent = node.create("parent").await.unwrap();
+    let parent = cell.create("parent", &node).await.unwrap();
     let session = node.session(parent).await.unwrap();
     let (before, before_micros) = node.put_recorded(parent, &[(1, "before")]).await.unwrap();
     let at = cut().await;
@@ -361,7 +361,7 @@ async fn a_fork_at_a_past_cut_equals_its_parent_there_and_never_sees_its_later_w
 async fn a_parked_parents_cut_time_is_its_batch_time_there() {
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
-    let parent = node.create("parent").await.unwrap();
+    let parent = cell.create("parent", &node).await.unwrap();
     let (kept, kept_micros) = node.put_recorded(parent, &[(1, "kept")]).await.unwrap();
     node.checkpoint(parent).await.unwrap();
     assert!(matches!(head(&node, parent).await, Head::Cold(..)), "parked");
@@ -373,7 +373,7 @@ async fn a_parked_parents_cut_time_is_its_batch_time_there() {
 async fn a_restore_in_place_returns_the_database_to_a_past_cut_under_the_same_name() {
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
-    let db = node.create("orders").await.unwrap();
+    let db = cell.create("orders", &node).await.unwrap();
     let _session = node.session(db).await.unwrap();
     node.put(db, &[(1, "kept")]).await.unwrap();
     let at = cut().await;
@@ -416,7 +416,7 @@ async fn rewind_fork_floor(move_pools: bool) {
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
-    let parent = node.create("parent").await.unwrap();
+    let parent = cell.create("parent", &node).await.unwrap();
     let (position, time) = node.put_recorded(parent, &[(1, "inherited")]).await.unwrap();
     node.put(parent, &[(2, "outside the fork cut")]).await.unwrap();
     let (child, _) = node.fork(parent, "child", Some(position), None).await.unwrap();
@@ -479,7 +479,7 @@ async fn rewind_fork_floor(move_pools: bool) {
 async fn a_declared_loss_names_a_successor_at_the_newest_durable_root_and_reports_the_writes_above_it_lost() {
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
-    let db = node.create("orders").await.unwrap();
+    let db = cell.create("orders", &node).await.unwrap();
     node.put(db, &[(1, "acknowledged, then lost")]).await.unwrap();
     let durable = node.storage().newest_root(db.0).await.unwrap().expect("a database has its birth root").through;
     let Head::Hot { segment: s1, .. } = head(&node, db).await else { panic!("the write woke it") };
@@ -529,7 +529,7 @@ async fn a_declared_loss_names_a_successor_at_the_newest_durable_root_and_report
 async fn a_declared_loss_answers_the_prefix_its_successor_shares() {
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
-    let db = node.create("orders").await.unwrap();
+    let db = cell.create("orders", &node).await.unwrap();
     let (kept, kept_micros) = node.put_recorded(db, &[(1, "kept")]).await.unwrap();
     node.checkpoint(db).await.unwrap();
     let (lost_at, _) = node.put_recorded(db, &[(2, "lost")]).await.unwrap();
@@ -570,7 +570,7 @@ async fn rewind_loss_floor(move_pools: bool) {
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
-    let lost = node.create("orders").await.unwrap();
+    let lost = cell.create("orders", &node).await.unwrap();
     node.put(lost, &[(1, "durable")]).await.unwrap();
     node.checkpoint(lost).await.unwrap();
     node.put(lost, &[(2, "lost")]).await.unwrap();
@@ -635,7 +635,7 @@ async fn rewind_loss_floor(move_pools: bool) {
 async fn a_declared_loss_arms_no_disposal_and_its_objects_go_once_the_successor_rewrites_them() {
     let cell = Cell::new();
     let node = cell.start_node_with(NodeOptions { job_every: Some(Duration::from_millis(200)), ..NodeOptions::default() }).await.unwrap();
-    let db = node.create("orders").await.unwrap();
+    let db = cell.create("orders", &node).await.unwrap();
     for value in ["first", "second"] {
         for id in 0..8 {
             node.put(db, &[(id, value)]).await.unwrap();
@@ -716,7 +716,7 @@ async fn a_declared_loss_arms_no_disposal_and_its_objects_go_once_the_successor_
 async fn an_erased_entity_reads_absent_at_every_cut_in_the_issuer_and_a_fork_child_and_its_key_bytes_are_gone() {
     let cell = Cell::new();
     let node = cell.start_node_with(NodeOptions { segment_lifetime: Some(Duration::from_secs(2)), ..NodeOptions::default() }).await.unwrap();
-    let parent = node.create("parent").await.unwrap();
+    let parent = cell.create("parent", &node).await.unwrap();
     node.put(parent, &[(1, "personal"), (2, "kept")]).await.unwrap();
     let (Head::Hot { segment: logged, genesis, .. }, _) = node.head_version(parent).await.unwrap() else { panic!("the write woke it") };
     let written = cut().await;
@@ -771,7 +771,7 @@ async fn an_erased_entity_reads_absent_at_every_cut_in_the_issuer_and_a_fork_chi
 async fn after_search_a_fork_an_erase_and_a_refused_loss_every_object_is_sealed_or_passthrough_and_no_trace_of_the_successor_is_left() {
     let cell = Cell::new();
     let node = cell.start_node_with(NodeOptions { job_every: Some(Duration::from_millis(200)), ..NodeOptions::default() }).await.unwrap();
-    let parent = node.create("zebranameparent").await.unwrap();
+    let parent = cell.create("zebranameparent", &node).await.unwrap();
     node.declare_search(parent, "docs_v").await.unwrap();
     // Each id is written twice, so compaction leaves a historical trie, which a search file covers at any size.
     for value in ["zebracorn first", "zebracorn second"] {
@@ -907,7 +907,7 @@ async fn after_search_a_fork_an_erase_and_a_refused_loss_every_object_is_sealed_
 async fn a_dropped_segments_key_leaves_its_keeper_bytes_unreadable() {
     let cell = Cell::new();
     let node = cell.start_node_with(NodeOptions { segment_lifetime: Some(Duration::from_secs(2)), ..NodeOptions::default() }).await.unwrap();
-    let db = node.create("orders").await.unwrap();
+    let db = cell.create("orders", &node).await.unwrap();
     node.put(db, &[(1, "plaintext-one")]).await.unwrap();
     let (Head::Hot { segment: s1, genesis: g1, .. }, version) = node.head_version(db).await.unwrap() else { panic!("the write woke it") };
     assert_eq!(version, HeadVersion(2));
@@ -963,7 +963,7 @@ async fn a_pool_move_rehomes_one_head_with_continuous_versions() {
     let cell = Cell::new();
     let first = cell.start_node().await.unwrap();
     let second = cell.start_node_in(OTHER_POOL).await.unwrap();
-    let db = first.create("orders").await.unwrap();
+    let db = cell.create("orders", &first).await.unwrap();
     first.put(db, &[(1, "moved")]).await.unwrap();
     let (Head::Hot { segment: s1, writer, .. }, version) = first.head_version(db).await.unwrap() else { panic!("the write woke it") };
     assert_eq!((writer, version), (first.writer_key(), HeadVersion(2)));
@@ -1005,7 +1005,7 @@ async fn a_pool_move_creates_the_destination_with_the_committed_floor() {
     let cell = Cell::new();
     let first = cell.start_node().await.unwrap();
     let second = cell.start_node_in(OTHER_POOL).await.unwrap();
-    let db = first.create("orders").await.unwrap();
+    let db = cell.create("orders", &first).await.unwrap();
     let (position, time) = first.put_recorded(db, &[(1, "kept")]).await.unwrap();
     first.put(db, &[(2, "later")]).await.unwrap();
     first.park(db).await.unwrap();
@@ -1049,7 +1049,7 @@ async fn a_planned_handoff_fences_first_and_the_successor_claims_at_the_next_ver
     let cell = Cell::new();
     let first = cell.start_node().await.unwrap();
     let second = cell.start_node().await.unwrap();
-    let db = first.create("orders").await.unwrap();
+    let db = cell.create("orders", &first).await.unwrap();
     first.put(db, &[(1, "handed off")]).await.unwrap();
     let (Head::Hot { segment: s1, writer, genesis: g1 }, version) = first.head_version(db).await.unwrap() else { panic!("the write woke it") };
     assert_eq!((writer, version), (first.writer_key(), HeadVersion(2)));
@@ -1106,7 +1106,7 @@ async fn a_planned_handoff_fences_first_and_the_successor_claims_at_the_next_ver
 async fn pin_expiry_on_a_parked_database_collects_its_family_once_by_witnessed_time_without_waking_or_writing() {
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
-    let founder = node.create("founder").await.unwrap();
+    let founder = cell.create("founder", &node).await.unwrap();
     node.put(founder, &[(1, "pinned")]).await.unwrap();
     let mut family = vec![founder];
     for child in ["child-one", "child-two"] {
@@ -1166,7 +1166,7 @@ async fn the_writer_rolls_its_segment_at_d_seg_with_a_new_key_and_drops_the_old_
     const D_SEG: Duration = Duration::from_secs(2);
     let cell = Cell::new();
     let node = cell.start_node_with(NodeOptions { segment_lifetime: Some(D_SEG), ..NodeOptions::default() }).await.unwrap();
-    let db = node.create("orders").await.unwrap();
+    let db = cell.create("orders", &node).await.unwrap();
     node.put(db, &[(1, "first segment")]).await.unwrap();
     let (Head::Hot { segment: s1, .. }, version) = node.head_version(db).await.unwrap() else { panic!("the write woke it") };
     assert_eq!(version, HeadVersion(2));
@@ -1207,7 +1207,7 @@ async fn the_writer_rolls_its_segment_at_d_seg_with_a_new_key_and_drops_the_old_
 async fn a_session_reads_on_across_a_roll_on_its_node() {
     let cell = Cell::new();
     let node = cell.start_node_with(NodeOptions { segment_lifetime: Some(Duration::from_secs(2)), ..NodeOptions::default() }).await.unwrap();
-    let db = node.create("orders").await.unwrap();
+    let db = cell.create("orders", &node).await.unwrap();
     node.put(db, &[(1, "kept")]).await.unwrap();
     let (Head::Hot { segment: s1, .. }, _) = node.head_version(db).await.unwrap() else { panic!("the write woke it") };
     let serving = node.serving_scope(db).await.unwrap();
@@ -1245,7 +1245,7 @@ async fn a_session_reads_on_across_a_roll_on_its_node() {
 async fn a_park_and_a_wake_on_the_same_node_end_a_sessions_placement() {
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
-    let db = node.create("orders").await.unwrap();
+    let db = cell.create("orders", &node).await.unwrap();
     node.put(db, &[(1, "before")]).await.unwrap();
     let session = node.session(db).await.unwrap();
     assert_eq!(session.docs(None).await.unwrap(), docs(&[(1, "before")]));
@@ -1275,7 +1275,7 @@ async fn a_handoff_away_and_back_ends_a_sessions_placement() {
     let cell = Cell::new();
     let first = cell.start_node().await.unwrap();
     let second = cell.start_node().await.unwrap();
-    let db = first.create("orders").await.unwrap();
+    let db = cell.create("orders", &first).await.unwrap();
     first.put(db, &[(1, "before")]).await.unwrap();
     let session = first.session(db).await.unwrap();
     assert_eq!(session.docs(None).await.unwrap(), docs(&[(1, "before")]));
@@ -1292,7 +1292,7 @@ async fn a_statement_prepared_before_a_handoff_away_and_back_is_not_delivered() 
     let cell = Cell::new();
     let first = cell.start_node().await.unwrap();
     let second = cell.start_node().await.unwrap();
-    let db = first.create("orders").await.unwrap();
+    let db = cell.create("orders", &first).await.unwrap();
     first.put(db, &[(1, "before")]).await.unwrap();
     let session = first.session(db).await.unwrap();
     let prepared = session.prepare("SELECT _id, v FROM docs").await.unwrap();
@@ -1312,7 +1312,7 @@ async fn a_failover_back_ends_a_sessions_placement() {
     let cell = Cell::new();
     let first = cell.start_node().await.unwrap();
     let second = cell.start_node().await.unwrap();
-    let db = first.create("orders").await.unwrap();
+    let db = cell.create("orders", &first).await.unwrap();
     first.put(db, &[(1, "before")]).await.unwrap();
     let session = first.session(db).await.unwrap();
     assert_eq!(session.docs(None).await.unwrap(), docs(&[(1, "before")]));
@@ -1328,7 +1328,7 @@ async fn a_failover_back_ends_a_sessions_placement() {
 async fn a_restore_in_place_ends_a_sessions_placement() {
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
-    let db = node.create("orders").await.unwrap();
+    let db = cell.create("orders", &node).await.unwrap();
     let (position, time_micros) = node.put_recorded(db, &[(1, "before")]).await.unwrap();
     node.put(db, &[(2, "undone")]).await.unwrap();
     let session = node.session(db).await.unwrap();
@@ -1346,7 +1346,7 @@ async fn a_pool_move_away_and_back_ends_a_sessions_placement() {
     let cell = Cell::new();
     let first = cell.start_node().await.unwrap();
     let second = cell.start_node_in(OTHER_POOL).await.unwrap();
-    let db = first.create("orders").await.unwrap();
+    let db = cell.create("orders", &first).await.unwrap();
     first.put(db, &[(1, "before")]).await.unwrap();
     let session = first.session(db).await.unwrap();
     assert_eq!(session.docs(None).await.unwrap(), docs(&[(1, "before")]));
@@ -1362,7 +1362,7 @@ async fn a_pool_move_away_and_back_ends_a_sessions_placement() {
 async fn a_drop_ends_a_sessions_placement() {
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
-    let db = node.create("orders").await.unwrap();
+    let db = cell.create("orders", &node).await.unwrap();
     node.put(db, &[(1, "before")]).await.unwrap();
     let session = node.session(db).await.unwrap();
     assert_eq!(session.docs(None).await.unwrap(), docs(&[(1, "before")]));
@@ -1383,7 +1383,7 @@ async fn a_drop_ends_a_sessions_placement() {
 async fn an_idle_awake_databases_roll_drops_the_old_segment_and_its_log_copy() {
     let cell = Cell::new();
     let node = cell.start_node_with(NodeOptions { segment_lifetime: Some(Duration::from_secs(2)), ..NodeOptions::default() }).await.unwrap();
-    let db = node.create("orders").await.unwrap();
+    let db = cell.create("orders", &node).await.unwrap();
     node.put(db, &[(1, "erased")]).await.unwrap();
     node.erase(db, &[1]).await.unwrap();
     let (Head::Hot { segment: s1, genesis: g1, .. }, _) = node.head_version(db).await.unwrap() else { panic!("the write woke it") };
@@ -1565,7 +1565,7 @@ async fn a_write_an_expired_segment_refuses_is_definite_and_rolls_without_the_wr
     let node = cell.start_node_with(NodeOptions {
         segment_lifetime: Some(Duration::from_secs(2)), writer_tick: Some(Duration::from_secs(3600)), ..NodeOptions::default()
     }).await.unwrap();
-    let db = node.create("orders").await.unwrap();
+    let db = cell.create("orders", &node).await.unwrap();
     let _session = node.session(db).await.unwrap();
     node.put(db, &[(1, "one")]).await.unwrap();
     let (Head::Hot { segment: s1, writer, .. }, version) = node.head_version(db).await.unwrap() else { panic!("the write woke it") };
@@ -1619,7 +1619,7 @@ async fn a_write_fenced_after_send_is_unknown_and_its_keyed_retry_applies_it_exa
     const RETRIED: [&str; 4] = ["rtdb/no-writer", "rtdb/writer-fenced", "rtdb/log-unavailable", "rtdb/speculative-write-withdrawn"];
     let cell = Cell::new();
     let node = cell.start_node_with(NodeOptions { writer_tick: Some(Duration::from_secs(3600)), ..NodeOptions::default() }).await.unwrap();
-    let db = node.create("orders").await.unwrap();
+    let db = cell.create("orders", &node).await.unwrap();
     let db_id = DatabaseId::from(db.0);
     let residency = node.agent().residency();
     let (_, hold) = residency.wake(db_id, WakeKind::Demand).await.unwrap();
@@ -1701,7 +1701,7 @@ async fn a_fork_of_a_parent_whose_segment_expired_rolls_it_and_forks() {
     let node = cell.start_node_with(NodeOptions {
         segment_lifetime: Some(Duration::from_secs(2)), writer_tick: Some(Duration::from_secs(3600)), ..NodeOptions::default()
     }).await.unwrap();
-    let parent = node.create("parent").await.unwrap();
+    let parent = cell.create("parent", &node).await.unwrap();
     let _session = node.session(parent).await.unwrap();
     node.put(parent, &[(1, "one")]).await.unwrap();
     let (Head::Hot { segment: s1, .. }, version) = node.head_version(parent).await.unwrap() else { panic!("the write woke it") };
@@ -1729,7 +1729,7 @@ async fn an_append_in_flight_while_a_fork_rolls_the_parent_is_never_lost() {
     let node = cell.start_node_with(NodeOptions {
         segment_lifetime: Some(Duration::from_secs(2)), writer_tick: Some(Duration::from_secs(3600)), ..NodeOptions::default()
     }).await.unwrap();
-    let parent = node.create("parent").await.unwrap();
+    let parent = cell.create("parent", &node).await.unwrap();
     node.put(parent, &[(1, "one")]).await.unwrap();
     tokio::time::sleep(Duration::from_millis(2200)).await;
 
@@ -1767,7 +1767,7 @@ async fn a_fork_rolls_its_parent_in_place_and_the_parent_keeps_its_writer() {
     let node = cell.start_node_with(NodeOptions {
         segment_lifetime: Some(Duration::from_secs(2)), writer_tick: Some(Duration::from_secs(3600)), ..NodeOptions::default()
     }).await.unwrap();
-    let parent = node.create("parent").await.unwrap();
+    let parent = cell.create("parent", &node).await.unwrap();
     let _session = node.session(parent).await.unwrap();
     node.put(parent, &[(1, "one")]).await.unwrap();
     let (Head::Hot { segment: s1, .. }, _) = node.head_version(parent).await.unwrap() else { panic!("the write woke it") };
@@ -1800,7 +1800,7 @@ async fn concurrent_appends_while_a_fork_rolls_the_parent_each_land_exactly_once
     let node = cell.start_node_with(NodeOptions {
         segment_lifetime: Some(Duration::from_secs(2)), writer_tick: Some(Duration::from_secs(3600)), ..NodeOptions::default()
     }).await.unwrap();
-    let parent = node.create("parent").await.unwrap();
+    let parent = cell.create("parent", &node).await.unwrap();
     node.put(parent, &[(1, "one")]).await.unwrap();
     tokio::time::sleep(Duration::from_millis(2200)).await;
 
@@ -1847,7 +1847,7 @@ async fn concurrent_appends_while_a_fork_rolls_the_parent_each_land_exactly_once
 async fn a_segment_drop_without_a_covering_checkpoint_is_refused_and_the_writer_drops_it_under_its_own() {
     let cell = Cell::new();
     let node = cell.start_node_with(NodeOptions { segment_lifetime: Some(Duration::from_secs(2)), ..NodeOptions::default() }).await.unwrap();
-    let db = node.create("orders").await.unwrap();
+    let db = cell.create("orders", &node).await.unwrap();
     node.put(db, &[(1, "kept")]).await.unwrap();
     let (Head::Hot { segment: s1, genesis: g1, .. }, _) = node.head_version(db).await.unwrap() else { panic!("the write woke it") };
     let segment = SegmentRef::new(g1.clone());
@@ -1900,7 +1900,7 @@ async fn newest_checkpoint_from(cell: &Cell, db: Db, through: Lsn) -> logkeeper_
 async fn a_writer_key_under_another_pools_certificate_is_refused_not_in_scope() {
     let cell = Cell::new();
     let writer = cell.start_node().await.unwrap();
-    let db = writer.create("orders").await.unwrap();
+    let db = cell.create("orders", &writer).await.unwrap();
     writer.put(db, &[(1, "own")]).await.unwrap();
     let (Head::Hot { segment, genesis, .. }, version) = writer.head_version(db).await.unwrap() else { panic!("the write woke it") };
     assert_eq!(version, HeadVersion(2));
@@ -1964,7 +1964,7 @@ async fn fresh_reads_never_go_backwards_across_a_failover() {
     let cell = Cell::new();
     let first = cell.start_node().await.unwrap();
     let second = cell.start_node().await.unwrap();
-    let db = first.create("orders").await.unwrap();
+    let db = cell.create("orders", &first).await.unwrap();
     first.put(db, &[(1, "one"), (2, "two")]).await.unwrap();
     let (k1, rows, total) = first.fresh_read(db, &IDS).await.unwrap();
     assert_eq!((rows, total), (docs(&[(1, "one"), (2, "two")]), 2));
@@ -2014,7 +2014,7 @@ async fn fresh_reads_never_go_backwards_across_a_failover() {
 async fn a_dropped_parent_is_reclaimed_around_what_its_live_fork_child_still_reads() {
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
-    let parent = node.create("parent").await.unwrap();
+    let parent = cell.create("parent", &node).await.unwrap();
     node.put(parent, &[(1, "inherited")]).await.unwrap();
     let (child, _) = node.fork(parent, "child", None, None).await.unwrap();
     node.put(parent, &[(2, "parent only")]).await.unwrap();
@@ -2073,7 +2073,7 @@ async fn uploads(cell: &Cell) -> std::collections::BTreeSet<String> {
 async fn every_segment_key_wraps_a_data_key_of_its_own() {
     let cell = Cell::new();
     let node = cell.start_node_with(NodeOptions { segment_lifetime: Some(Duration::from_secs(2)), ..NodeOptions::default() }).await.unwrap();
-    let db = node.create("orders").await.unwrap();
+    let db = cell.create("orders", &node).await.unwrap();
     node.put(db, &[(1, "one")]).await.unwrap();
     let (Head::Hot { segment: s1, genesis: g1, .. }, _) = node.head_version(db).await.unwrap() else { panic!("the write woke it") };
     cell.keepers().stop(g1.members[0].keeper);
@@ -2151,7 +2151,7 @@ async fn seal_terminal(
 async fn a_fork_of_an_awake_parent_at_a_cut_inside_its_history_carries_the_exact_seal_of_that_batch() {
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
-    let parent = node.create("parent").await.unwrap();
+    let parent = cell.create("parent", &node).await.unwrap();
     let (first, _) = node.put_recorded(parent, &[(1, "one"), (2, "two")]).await.unwrap();
     node.put(parent, &[(3, "three")]).await.unwrap();
     let _ = node.fork(parent, "child", Some(first), None).await.unwrap();
@@ -2170,7 +2170,7 @@ async fn discard_of_an_unsigned_fork_fences_the_child_root_lsn() {
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
-    let parent = node.create("parent").await.unwrap();
+    let parent = cell.create("parent", &node).await.unwrap();
     let (version, time) = node.put_recorded(parent, &[(1, "kept")]).await.unwrap();
     node.put(parent, &[(2, "past the fork")]).await.unwrap();
     node.park(parent).await.unwrap();
@@ -2220,7 +2220,7 @@ async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
-    let parent = node.create("parent").await.unwrap();
+    let parent = cell.create("parent", &node).await.unwrap();
     node.session(parent).await.unwrap().execute(
         "INSERT INTO docs (_id, v) VALUES (X('000770617469656e7469642d7374617274'), 'inherited'), (X('7a'), 'filtered out')",
     ).await.unwrap();
@@ -2307,7 +2307,7 @@ async fn a_terminal_seal_of_a_parked_or_awake_database_carries_the_exact_seal_at
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
-    let parked = node.create("parked").await.unwrap();
+    let parked = cell.create("parked", &node).await.unwrap();
     node.put(parked, &[(1, "kept")]).await.unwrap();
     node.park(parked).await.unwrap();
     let Register::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, .. }, .. }) = head(&node, parked).await else { panic!("parked") };
@@ -2325,7 +2325,7 @@ async fn a_terminal_seal_of_a_parked_or_awake_database_carries_the_exact_seal_at
     else { panic!("expected replayed sealed terminal") };
     assert_eq!(exact_seal(evidence.sealed_batch, at.position).last, through, "the batch ending at the parked end");
 
-    let awake = node.create("awake").await.unwrap();
+    let awake = cell.create("awake", &node).await.unwrap();
     let awake_session = node.session(awake).await.unwrap();
     node.put(awake, &[(1, "written")]).await.unwrap();
     let stranger = Db(uuid::Uuid::new_v4());
@@ -2361,7 +2361,7 @@ async fn seal_at_restore_marker(move_to_another_pool: bool) {
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
-    let parent = node.create("parent").await.unwrap();
+    let parent = cell.create("parent", &node).await.unwrap();
     let (position, cap) = node.put_recorded(parent, &[(1, "kept")]).await.unwrap();
     let (_, undone_time) = node.put_recorded(parent, &[(1, "undone")]).await.unwrap();
     assert!(undone_time > cap);
@@ -2404,7 +2404,7 @@ async fn seal_at_restore_marker(move_to_another_pool: bool) {
 async fn a_fork_at_an_old_cut_inside_a_dropped_segment_carries_its_exact_seal() {
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
-    let parent = node.create("parent").await.unwrap();
+    let parent = cell.create("parent", &node).await.unwrap();
     let (old, _) = node.put_recorded(parent, &[(1, "old")]).await.unwrap();
     node.put(parent, &[(2, "later")]).await.unwrap();
     node.park(parent).await.unwrap();
@@ -2422,7 +2422,7 @@ async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires()
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
-    let parent = node.create("parent").await.unwrap();
+    let parent = cell.create("parent", &node).await.unwrap();
     let (older, older_time) = node.put_recorded(parent, &[(1, "older")]).await.unwrap();
     let session = node.session(parent).await.unwrap();
     session.execute("INSERT INTO docs (_id, v) VALUES (X('01'), 'at cut'), (X('02'), 'excluded by filter')").await.unwrap();
@@ -2513,7 +2513,7 @@ async fn a_plain_drop_cannot_supply_a_reserved_fork_even_with_exact_evidence() {
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
-    let parent = node.create("parent").await.unwrap();
+    let parent = cell.create("parent", &node).await.unwrap();
     let (position, time) = node.put_recorded(parent, &[(1, "dropped")]).await.unwrap();
     node.park(parent).await.unwrap();
     let evidence = node.seats().cut_seal_for(parent, Lsn(position)).await.unwrap().unwrap().bytes().unwrap();
@@ -2537,7 +2537,7 @@ async fn a_plain_drop_cannot_supply_a_reserved_fork_even_with_exact_evidence() {
 async fn a_suspended_parent_replays_a_prepared_fork_and_refuses_a_fresh_fork() {
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
-    let parent = node.create("parent").await.unwrap();
+    let parent = cell.create("parent", &node).await.unwrap();
     let (position, time) = node.put_recorded(parent, &[(1, "inherited")]).await.unwrap();
     node.park(parent).await.unwrap();
     let evidence = node.seats().cut_seal_for(parent, Lsn(position)).await.unwrap().unwrap().bytes().unwrap();
@@ -2580,7 +2580,7 @@ async fn a_family_erase_purges_idle_members_without_waking_or_resolving_them() {
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
-    let parent = node.create("root").await.unwrap();
+    let parent = cell.create("root", &node).await.unwrap();
     node.wake(parent).await.unwrap();
     let writer = node.agent().seats().held(parent).unwrap();
     let table = TableName::new("app", "rows").unwrap();
@@ -2660,7 +2660,7 @@ async fn two_erase_only_submits_back_to_back_on_a_parked_suspended_database_both
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
-    let db = node.create("orders").await.unwrap();
+    let db = cell.create("orders", &node).await.unwrap();
     node.put(db, &[(1, "erased"), (2, "erased too"), (3, "kept")]).await.unwrap();
     let writer_epoch = node.serving_scope(db).await.unwrap().r#ref.writer_epoch;
     let identity = SuspensionId { database_id: db.0, writer_epoch, retry_key: vec![9; 16] };
