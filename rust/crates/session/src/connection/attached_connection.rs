@@ -205,8 +205,9 @@ impl Node {
     #[allow(clippy::too_many_arguments)]
     async fn submit(&self, database: &str, operations: Vec<TxOp>, mut options: SubmitOptions, open: Option<OpenWrite>, commit: CommitKey, principal: &Principal, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<SubmittedTx> {
         self.admit_operation_erasure(database, &operations, principal, placement, cancellation).await?;
-        self.admit_attached(database, Right::Write, principal, placement, cancellation).await?;
+        let (_, admission) = self.admit_attached(database, Right::Write, principal, placement, cancellation).await?;
         let visibility = principal.decision_visibility(database);
+        let admitted = crate::admission::write_provenance(principal, database, admission)?;
         let database = self.writable_database(database, placement)?;
         options.user = principal.user_id().map(str::to_owned);
         options.default_tz = rtdb_lang::normalize_timezone(&options.default_tz)?;
@@ -214,7 +215,7 @@ impl Node {
         let submitting = Submitting::new(SubmissionKey::for_commit(commit.key, now, commit.statement_timeout), now, commit.statement_timeout);
         let monotonic = self.monotonic();
         let clocks = SubmitClocks { wall: self.clock().as_ref(), monotonic: monotonic.as_ref() };
-        let result = crate::connection::submit_placed_write(&database, operations, options, open, visibility, submitting, clocks, || self.now(), cancellation).await?;
+        let result = crate::connection::submit_placed_write(&database, operations, options, open, visibility, admitted, submitting, clocks, || self.now(), cancellation).await?;
         Ok(SubmittedTx { database: DatabaseId(database.database_id()), tx_id: result.tx_key().tx_id, settled: Some(result) })
     }
 

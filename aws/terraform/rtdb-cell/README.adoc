@@ -36,6 +36,8 @@ The cell passes `aws.replica` and nothing else for the recovery region: the modu
 | `keepers` | The composed Logkeeper keepers: `subnet_ids` (private IPv6-enabled, one per zone and at least three), `per_zone`, `instance_type`, `ami_id`, `image_repository_name`, `image_digest`, `q_ms`, `segment_expiry_secs`.
 | `assignment_root` | Optional: the cell's KMS assignment key by ARN (`kms_key_arn`), an asymmetric `SIGN_VERIFY` key whose public half the control process registers as the cell's first grant root at genesis.
 | `genesis_pools` | Initial data pool name by pool class for classes named by `genesis_databases`. Use those same names when applying the independent pool roots.
+| `configured_access` | Optional YAML text in the exact shape of the node engine `authn` section, whose digest the control process records as the cell's configured policy revision.
+Every node whose own `authn` grants differ refuses configured-grant reads and writes; null records the default `authn`, which configures no account.
 | `genesis_databases` | Optional list of declarations with distinct `role` and `pool_class` pairs, a `creator`, optional `tenant_grants`, and optional `stale_work_bound_micros`.
 Each class must exist in the release manifest's `pool_classes` and have an entry in `genesis_pools`.
 An omitted bound commissions a signed founder entry with an absent bound.

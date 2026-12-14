@@ -108,6 +108,39 @@
       "require": {
         "a configured grant id commits the account, key and contents": "(?s)b\\\"rtdb\\.authz/configured-grant/v1\\\\0\\\"\\);\\s*actor_fields\\(&mut hash, actor\\);\\s*text\\(&mut hash, database_key\\);\\s*hash\\.update\\(rights\\.bits\\(\\)\\.to_be_bytes\\(\\)\\);.*?hash\\.update\\(\\[u8::from\\(control\\)\\]\\);"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/auth/src/lib.rs"
+      ],
+      "require": {
+        "a cell node decides no configured read, write or revalidation at a drifted policy": "(?s)Authority::Configured \\{ account, policy, cell, \\.\\. \\} => \\{\\s*if let Some\\(cell\\) = cell \\{\\s*cell\\.position\\(\\)\\?;\\s*\\}\\s*let grant = policy\\.grant_on\\(database\\);.*?if let Authority::Configured \\{ policy, cell, \\.\\. \\} = &self\\.authority \\{\\s*if let Some\\(cell\\) = cell \\{\\s*cell\\.position\\(\\)\\?;\\s*\\}.*?Authority::Configured \\{ account, refresh, cell, \\.\\. \\} => \\{\\s*if let Some\\(cell\\) = cell \\{\\s*cell\\.position\\(\\)\\?;\\s*\\}",
+        "a configured write Permit records its grant id at the recorded policy position": "(?s)pub fn configured_provenance\\(.*?let position = cell\\.position\\(\\)\\?;.*?let actor = self\\.stable_actor\\(&cell\\.realm\\)\\.ok_or_else\\(authentication_required\\)\\?;\\s*let grant = policy\\.grant_id_on\\(&actor, database\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/trust/src/capability.rs"
+      ],
+      "require": {
+        "a configured position is the revision that recorded the node's own digest": "Some\\(policy\\) if policy\\.digest\\(\\) == digest => stream\\.position\\(policy\\.version\\(\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/control.rs"
+      ],
+      "require": {
+        "Control records the configured policy after the assignment-root genesis": "(?s)let genesis = plane\\.genesis\\(root\\)\\.await\\?;.*?if active \\{\\s*let realm = [^;]*;\\s*plane\\.record_configured_policy\\(configured_access\\.policy_digest\\(&realm\\)\\?\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/session/src/admission.rs"
+      ],
+      "require": {
+        "a configured session write records its configured provenance": "DatabaseAdmission::Configured\\(_\\) => principal\\.configured_provenance\\(database\\),"
+      }
     }
   ]
 }

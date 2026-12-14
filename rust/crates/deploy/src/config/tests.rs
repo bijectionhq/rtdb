@@ -337,6 +337,31 @@ fn a_control_config_carries_the_exact_genesis_database_id_name_and_pool() {
     assert_eq!(database.database_id.0.to_string(), "4a7c7c75-a187-4a56-8e0b-9bbcedc18c6f");
 }
 
+#[test]
+fn a_control_config_carries_the_cells_configured_access_in_the_node_authn_shape() {
+    let realm = rtdb_domain::names::CellName::try_from("local".to_owned()).unwrap();
+    let node = |authn: &str| NodeConfiguration::from_engine(rtdb_host::config::yaml::parse_yaml(authn).unwrap(), UNIX_EPOCH).unwrap()
+        .auth.policy_digest(&realm).unwrap();
+    let omitted = Config::decode(&local("  control: {listen: '[::1]:3005', legalErasureBound: P2D}\n")).unwrap();
+    let ProcessSpec { role: Role::Control(sections) } = omitted.spec(UNIX_EPOCH).unwrap() else { panic!("expected Role::Control") };
+    assert_eq!(sections.configured_access.policy_digest(&realm).unwrap(), node("{}"), "omission is the default engine authn");
+
+    let control = Config::decode(&local(concat!(
+        "  control:\n",
+        "    listen: '[::1]:3005'\n",
+        "    legalErasureBound: P2D\n",
+        "    configuredAccess: !SingleRootUser {insecureLocal: true}\n",
+    ))).unwrap();
+    let ProcessSpec { role: Role::Control(sections) } = control.spec(UNIX_EPOCH).unwrap() else { panic!("expected Role::Control") };
+    let digest = sections.configured_access.policy_digest(&realm).unwrap();
+    assert_eq!(digest, node("authn: !SingleRootUser {password: node-secret}"), "secrets do not enter the recorded digest");
+    assert_ne!(digest, node("{}"));
+
+    let malformed = Config::decode(&local("  control: {listen: '[::1]:3005', legalErasureBound: P2D, configuredAccess: !Unknown {}}\n"))
+        .and_then(|config| config.spec(UNIX_EPOCH));
+    assert!(malformed.is_err());
+}
+
 /// RFC 8032 test 1's Ed25519 public key as base64 DER SubjectPublicKeyInfo.
 const ASSIGNMENT_KEY: &str = "MCowBQYDK2VwAyEA11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=";
 

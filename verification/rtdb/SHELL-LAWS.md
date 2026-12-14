@@ -6071,3 +6071,18 @@ Every rebound law keeps its strength.
 | (new) `fence-actor` · only the shared derivation computes a fence actor digest | ADDED. | Forbids `Purpose::FenceActor` in every crate source outside `auth/src/lib.rs` and `trust/src/actor.rs`; an inline digest in `NodeHeads::fence_actor` is killed. |
 | `tenure-fences` · an operator override names one actor's one lineage | STRENGTHENED. | Binds `operator_actor` (force check and the 32-byte digest typed as `FenceActor`) and the namespace over it; the bare-namespace mutant and a dropped force check are killed. |
 | `fence-actor` · no fence lineage is keyed by a receipt principal or grant-scoped namespace | UNCHANGED. | The operator-namespace forbid mutant follows the new `operator_actor(request)?` text. |
+
+## Configured policy revision (authz root item 3)
+
+| Law | Disposition | Binding and mutation |
+| --- | --- | --- |
+| `authz-authority-cut` · a cell node decides no configured read, write or revalidation at a drifted policy | **ADDED** | `authorize_scoped`, `authorize_control` and `revalidate` each require the node's configured policy position. Removing any one of the three checks fails. |
+| `authz-authority-cut` · a configured write Permit records its grant id at the recorded policy position | **ADDED** | The provenance takes the recorded position and the grant id of the entry that decides the written database. Substituting the `*` entry fails. |
+| `authz-authority-cut` · a configured position is the revision that recorded the node's own digest | **ADDED** | Dropping the digest comparison, so any recorded revision admits, fails. |
+| `authz-authority-cut` · Control records the configured policy after the assignment-root genesis | **ADDED** | Removing the recording fails. |
+| `authz-authority-cut` · a configured session write records its configured provenance | **ADDED** | Recording none for a configured Permit fails. |
+| `authz-authority-cut` · Control opens the authority epoch before its first grant root | **REBOUND** | The epoch result is now bound to `active`, which gates the policy recording. The LegacyClosed substitution remains the mutation. |
+| `authz-erasure` · native ordering rechecks erasure and other writes on the bound attachment | **REBOUND** | `write_provenance` now also names the database, whose configured grant id it records. The existing mutation remains applicable. |
+| `drop-deadline` · the control process's desk takes the deployment's stated legal erasure bound (K11) | **REBOUND** | The destructured sections now also carry `configured_access`. The default-bound substitution remains the mutation. |
+| `funded-clock-range` · each session attempt guards its resolved operations with its claim | **REBOUND** | Each attempt's request now also carries the submit Permit's provenance; the law binds that call too. The existing mutations remain applicable. |
+| `submit-reader-scope` · typed Submit consumes the exact capability projection for the effects that can be selected | **REBOUND** | A configured grant now records its provenance; the capability projection, tag refusal without provenance and exact rights remain bound. The existing mutations remain applicable. |

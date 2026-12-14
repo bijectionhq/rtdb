@@ -139,6 +139,8 @@ pub(crate) struct Provider {
     wall: Arc<dyn WallClock>,
     issuer_exchange: IssuerExchange,
     memory: Arc<MemoryBudget>,
+    /// The cell whose recorded configured-policy revision decides this issuer's configured principals on a cell node.
+    cell: Option<Arc<crate::CellPolicy>>,
 }
 
 struct Token {
@@ -231,6 +233,7 @@ impl Provider {
         memory: Arc<MemoryBudget>,
         monotonic: Arc<dyn Monotonic>,
         transport: Option<OidcTransport>,
+        cell: Option<Arc<crate::CellPolicy>>,
     ) -> Result<Arc<Self>> {
         let audience = config.audience.as_ref().filter(|audience| !audience.trim().is_empty()).cloned()
             .ok_or_else(|| Anomaly::from_code(crate::errors::OIDC_CONFIGURATION, "OIDC requires an audience"))?;
@@ -295,6 +298,7 @@ impl Provider {
             wall,
             issuer_exchange: exchange,
             memory,
+            cell,
         }))
     }
 
@@ -449,7 +453,9 @@ impl Provider {
     fn admit(&self, account: ProvedAccount) -> Result<Arc<Principal>> {
         let policy = self.configured_policy(&account.identity);
         Principal::admit(
-            Authority::Configured { account: account.identity, policy, proof: crate::AccountProof::Proved, refresh: account.refresh },
+            Authority::Configured {
+                account: account.identity, policy, proof: crate::AccountProof::Proved, refresh: account.refresh, cell: self.cell.clone(),
+            },
             &self.memory,
         )
     }
@@ -730,7 +736,7 @@ mod issuer_exchange_tests {
     async fn open(token_endpoint: &'static str) -> (Result<Arc<Provider>>, Vec<(String, bool)>) {
         let http = Arc::new(Recording { token_endpoint, seen: Mutex::new(Vec::new()) });
         let transport = OidcTransport { http: http.clone(), wall: rtdb_effects::system::wall() };
-        let provider = Provider::open(config(), MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), Some(transport)).await;
+        let provider = Provider::open(config(), MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), Some(transport), None).await;
         let seen = http.seen.lock().unwrap().clone();
         (provider, seen)
     }

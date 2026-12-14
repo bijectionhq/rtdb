@@ -190,6 +190,12 @@ impl GrantRoots {
         TrustRootAdmin::new(CellRegister { grants: self }).apply(version, transition).await
     }
 
+    /// Records `digest` as the cell's configured access policy at the next stream version, unless it is the latest
+    /// revision already.
+    pub async fn record_policy(&self, digest: [u8; 32]) -> Result<()> {
+        TrustRootAdmin::new(CellRegister { grants: self }).record_policy(digest).await
+    }
+
     /// An in-band rotation of one cell root, signed under its current rule.
     pub async fn rotate(&self, rotation: Rotation) -> Result<u64> {
         let cell = CellName::try_from(self.cell.as_str().to_owned())?;
@@ -486,17 +492,48 @@ mod tests {
         #[derive(Serialize)]
         struct Previous {
             write_id: Uuid,
-            roots: RootSet,
+            incarnation: Uuid,
+            roots: PreviousRoots,
+        }
+        #[derive(Serialize)]
+        struct PreviousRoots {
+            version: u64,
+            roots: std::collections::BTreeMap<String, ()>,
         }
         let store = RegisterStore::in_memory();
         let cell = Cell::new("c");
-        let legacy = Previous { write_id: Uuid::new_v4(), roots: RootSet::genesis() };
+        let legacy = Previous {
+            write_id: Uuid::new_v4(), incarnation: Uuid::from_u128(7), roots: PreviousRoots { version: 0, roots: Default::default() },
+        };
         store
-            .create(&GrantRootRegisters::key(&cell).unwrap(), encode_envelope(6, &legacy).unwrap())
+            .create(&GrantRootRegisters::key(&cell).unwrap(), encode_envelope(7, &legacy).unwrap())
             .await
             .unwrap();
         let error = GrantRootRegisters { store: &store }.current(&cell).await.err().unwrap();
         assert_eq!(error.code.name, "rtdb.directory/format-unsupported");
+    }
+
+    #[tokio::test]
+    async fn each_configured_policy_revision_is_an_ordered_stream_position() {
+        let grants = GrantRoots::in_memory().await;
+        let stream = RootStream::new(GrantRootRegisters::stream(&grants.cell).unwrap(), Uuid::from_u128(7).into_bytes()).unwrap();
+        let observed = source(&grants, "pool").current().await.unwrap();
+        assert!(observed.configured_position(&[1; 32]).is_err(), "no revision is recorded before Control records one");
+
+        grants.record_policy([1; 32]).await.unwrap();
+        grants.record_policy([1; 32]).await.unwrap();
+        let first = source(&grants, "pool").current().await.unwrap();
+        assert_eq!(first.versions().cell, 1, "recording the current revision again records nothing");
+        assert_eq!(first.configured_position(&[1; 32]).unwrap(), stream.position(1).unwrap());
+        assert!(first.configured_position(&[2; 32]).is_err(), "a drifted node records no position");
+
+        let root = AssignmentRoot::new(PoolSigner::new(1, &[5; 32]).slot().key().clone());
+        assert_eq!(grants.genesis(&root).await.unwrap(), Genesis::Past);
+        grants.record_policy([2; 32]).await.unwrap();
+        let second = source(&grants, "pool").current().await.unwrap();
+        assert_eq!(second.configured_position(&[2; 32]).unwrap(), stream.position(2).unwrap());
+        assert!(second.configured_position(&[1; 32]).is_err(), "a superseded revision admits nothing");
+        assert!(grants.record_policy([0; 32]).await.is_err());
     }
 
     #[tokio::test]

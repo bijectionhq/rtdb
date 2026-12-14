@@ -219,6 +219,18 @@ variable "genesis_pools" {
   }
 }
 
+variable "configured_access" {
+  description = <<-EOT
+    Optional: the cell's configured access policy in the exact shape of the node engine `authn` section, as YAML text such
+    as `!UserList {users: {...}, grants: {...}}`. The control process records its digest as the cell's configured policy
+    revision, and every node whose own `authn` grants differ refuses configured-grant reads and writes. Secrets do not enter
+    the digest, so a root-only cell may state `!SingleRootUser {insecureLocal: true}`. Null records the default `authn`,
+    which configures no account.
+  EOT
+  type        = string
+  default     = null
+}
+
 variable "genesis_databases" {
   description = "One genesis data database per configured role and pool class. The control process creates it in that class's initial pool and grants attachment access to its creator."
   type = list(object({

@@ -90,6 +90,14 @@ impl KeyVaultSettings {
 #[derive(Clone, Debug)]
 pub enum ModuleSettings { CloudWatch { namespace: String } }
 
+/// A cell node's trust: the cell it serves and its observation of that cell's grant-root stream. Capability chains
+/// admit under it, and the node's configured access holds only while the cell records the node's policy in it.
+#[derive(Clone)]
+pub(crate) struct CellTrust {
+    pub(crate) realm: rtdb_domain::names::CellName,
+    pub(crate) roots: std::sync::Arc<dyn rtdb_auth::TrustRootLookup>,
+}
+
 #[derive(Clone)]
 pub struct NodeConfiguration {
     pub playground: bool,
@@ -98,7 +106,7 @@ pub struct NodeConfiguration {
     pub(crate) installation_admin: Option<std::sync::Arc<dyn rtdb_adapter_server::admin::installation::InstallationAdminAuthority>>,
     pub(crate) adapter_lifecycle: Option<std::sync::Arc<rtdb_adapter_server::cell::lifecycle::PoolLifecycle>>,
     pub(crate) adapter_heads: Option<std::sync::Arc<rtdb_adapter_server::cell::heads::route::NodeHeads>>,
-    pub(crate) trust_roots: Option<std::sync::Arc<dyn rtdb_auth::TrustRootLookup>>,
+    pub(crate) cell_trust: Option<CellTrust>,
     pub health: Option<HealthSettings>,
     pub remotes: BTreeMap<String, RemoteConfig>,
     pub memory_cache: MemoryCacheSettings,
@@ -206,7 +214,7 @@ impl NodeConfiguration {
                 installation_admin: None,
                 adapter_lifecycle: None,
                 adapter_heads: None,
-                trust_roots: None,
+                cell_trust: None,
                 health, remotes, memory_cache, disk_cache, peer_cache,
                 default_timezone: None, statement_timeout: None, indexer, compactor: compactor(None, environment)?, garbage: garbage(None)?, search: search(None)?, auth: authentication::default_auth(environment),
                 tracing: tracing(None)?, modules: Vec::new(), cloudwatch: None,
@@ -241,7 +249,7 @@ impl NodeConfiguration {
                 installation_admin,
                 adapter_lifecycle: None,
                 adapter_heads: None,
-                trust_roots: None,
+                cell_trust: None,
                 health, remotes, memory_cache, disk_cache, peer_cache, default_timezone, statement_timeout, indexer, compactor, garbage, search, auth, tracing, modules, cloudwatch: None, read_only_databases, default_v1_serving, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases, node_id, join_build_rows, generate_series_end_exclusive,
                 apple_sync,
                 domain_storage,
@@ -483,6 +491,17 @@ fn ratio(fields: &mut YamlFields, key: &str, default: f64) -> Result<f64> {
     Ok(value)
 }
 fn duration(fields: &mut YamlFields, key: &str, seconds: u64) -> Result<Duration> { fields.string(key)?.map(|value| parse_duration(&value)).transpose().map(|value| value.unwrap_or(Duration::from_secs(seconds))) }
+/// The control process's `configuredAccess`: the configured access policy of the cell's nodes, in the exact shape of
+/// a node engine's `authn` section, whose digest Control records in the grant-root stream. `rtdb-deploy` resolves its
+/// secret references first; no ambient process environment variable is consulted. Omission is the default engine
+/// `authn` under the same rule, which configures no account.
+pub fn configured_access(value: Option<Yaml>) -> Result<AuthConfig> {
+    match value {
+        Some(value) => authentication::decode(value, &|_| None),
+        None => Ok(authentication::default_auth(&|_| None)),
+    }
+}
+
 /// Parses a non-negative ISO-8601 duration of days, hours, minutes and seconds.
 pub fn parse_duration(value: &str) -> Result<Duration> {
     let nanos = duration_nanos(value)?;

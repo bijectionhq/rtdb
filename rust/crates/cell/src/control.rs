@@ -749,6 +749,18 @@ impl ControlPlane {
         Ok(row.revocation_id())
     }
 
+    /// Records the cell's effective configured access policy as the latest grant-root revision when it differs, and
+    /// wakes the data pools' nodes when a revision was recorded.
+    pub async fn record_configured_policy(&self, digest: [u8; 32]) -> Result<()> {
+        let before = self.grant_root_set().await?.version();
+        self.grant_roots.record_policy(digest).await?;
+        let after = self.grant_root_set().await?.version();
+        if after != before {
+            self.push_grant_roots(after).await;
+        }
+        Ok(())
+    }
+
     /// One edit of the cell's grant root set, which every pool of the cell then admits under.
     pub async fn edit_grant_root(&self, version: u64, transition: rtdb_trust::capability::RootTransition) -> Result<()> {
         self.grant_roots.apply(version, transition).await?;

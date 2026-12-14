@@ -148,4 +148,8 @@ pub struct ControlSections {
     /// The deployment's `domainStorage.legalErasureBound`: every database drop the process admits stamps its deadline
     /// with the bound in force at its admission (K11). The deployment states it; the process reads no default.
     pub legal_erasure_bound: Duration,
+    /// The cell's configured access policy, whose realm-scoped digest the process records as the cell's latest
+    /// configured policy revision after the assignment-root genesis. Every node enforcing a different policy refuses
+    /// configured-grant access.
+    pub configured_access: rtdb_auth::AuthConfig,
 }

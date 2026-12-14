@@ -151,7 +151,7 @@ pub(crate) fn resolve_engine_secrets(engine: &mut Yaml, environment: &Environmen
     Ok(())
 }
 
-fn resolve_authn(value: &mut Yaml, environment: &Environment) -> Result<()> {
+pub(crate) fn resolve_authn(value: &mut Yaml, environment: &Environment) -> Result<()> {
     let Yaml::Tagged(tagged) = value else {
         return reject_secret_tags(value, "authn");
     };

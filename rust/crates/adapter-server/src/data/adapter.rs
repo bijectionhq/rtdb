@@ -1286,19 +1286,27 @@ impl WriteCall {
     }
 
     /// The decision's row scope and the evidence the writer commits with its events. A capability Permit records
-    /// its provenance with the client's tag. A configured grant records none until its authority position is ordered,
-    /// so it refuses a tag before any effect rather than commit the tag alone.
+    /// its chain member, and a configured grant its grant id at the cell's recorded configured-policy revision, each
+    /// with the client's tag. Only a node outside any cell records none, and it refuses a tag before any effect rather
+    /// than commit the tag alone.
     fn submit_admission(
         &self, rights: RightSet, client_tag: Option<ClientAdmissionTag>,
     ) -> Outcome<(rtdb_value::labels::DecisionVisibility, Option<WriteAdmission>)> {
-        match self.authorize_submit(rights)? {
+        let (visibility, provenance) = match self.authorize_submit(rights)? {
             Some(permit) => {
                 let actor = self.principal.capability_actor().ok_or_else(|| Reason::Unauthorized(Default::default()))?;
                 let (visibility, provenance) = permit.into_write_admission(actor).map_err(|error| refusal_of(&error))?;
-                Ok((visibility, Some(WriteAdmission { provenance, client_tag })))
+                (visibility, Some(provenance))
             }
+            None => {
+                let provenance = self.principal.configured_provenance(self.database.name()).map_err(|error| refusal_of(&error))?;
+                (self.principal.decision_visibility(self.database.name()), provenance)
+            }
+        };
+        match provenance {
+            Some(provenance) => Ok((visibility, Some(WriteAdmission { provenance, client_tag }))),
             None if client_tag.is_some() => Err(Reason::Unavailable(proto::Empty {})),
-            None => Ok((self.principal.decision_visibility(self.database.name()), None)),
+            None => Ok((visibility, None)),
         }
     }
 

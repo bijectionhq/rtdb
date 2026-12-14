@@ -533,6 +533,10 @@ mod tenant_admission_tests {
             assert_eq!(cell, "cell");
             Ok(Arc::clone(&self.0))
         }
+
+        fn configured_position(&self, _: &str, digest: &[u8; 32]) -> rtdb_value::error::Result<rtdb_domain::admission::AuthorityPosition> {
+            self.0.observed()?.configured_position(digest)
+        }
     }
 
     #[tokio::test]

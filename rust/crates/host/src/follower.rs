@@ -151,7 +151,9 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
         ..Default::default()
     });
     configuration = configuration.with_adapter_heads(Arc::clone(&heads)).with_cloudwatch(cloudwatch);
-    configuration.trust_roots = Some(heads.clone());
+    configuration.cell_trust = Some(crate::config::CellTrust {
+        realm: rtdb_domain::names::CellName::try_from(cell.as_str().to_owned())?, roots: heads.clone(),
+    });
     // The storage domain is opened from the configuration as given, before the follower's own adjustments below.
     let storage_configuration = configuration.clone();
     // The serving engine is reached only through the peer relay.

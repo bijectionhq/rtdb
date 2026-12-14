@@ -34,7 +34,9 @@ impl GrantRootAdmin for RootAdmin {
 /// Assembles the operator API under the control pool's identity behind one [`HostDriver`] (Pass C §3.3, I05-36;
 /// Pass O §3.1: wiring only).
 pub(crate) async fn start_control(sections: ControlSections, providers: ControlProviders) -> Result<(HostHandle, HostDriver)> {
-    let ControlSections { listen, advertise_host, home_account, assignment_root, genesis_databases, legal_erasure_bound } = sections;
+    let ControlSections {
+        listen, advertise_host, home_account, assignment_root, genesis_databases, legal_erasure_bound, configured_access,
+    } = sections;
     let ControlProviders { effects, identity, certification, registers: store, heads, region_recovery, network } = providers;
     if !identity.scope().is_control() {
         return Err(Anomaly::from_code(rtdb_cell_records::errors::CONTROL_POOL, "The control process needs a certificate of the cell's control pool"));
@@ -63,19 +65,29 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
     let (plane, appender) = ControlPlane::new(
         store, heads, cell, dialer, member_agent.instance(), Arc::clone(&peer_wall), legal_erasure_bound,
     );
-    match plane.open_authority_epoch().await? {
+    let active = match plane.open_authority_epoch().await? {
         rtdb_cell_records::records::AuthorityEpoch::Active(incarnation) => {
             tracing::info!(%incarnation, "The cell's root authority epoch is active");
+            true
         }
         rtdb_cell_records::records::AuthorityEpoch::LegacyClosed => {
             tracing::warn!("The cell holds legacy authority without a closed cut; root authority stays closed");
+            false
         }
-    }
+    };
     // Round 28 items 6 and 8: the cell's first root is the deployment's assignment key, registered under this
     // process's own control-pool tenure before it serves; after genesis the set changes in-band or by operator edits.
     if let Some(root) = &assignment_root {
         let genesis = plane.genesis(root).await?;
         tracing::info!(?genesis, "The cell's assignment root genesis");
+    }
+    // The cell's configured access policy is an ordered revision of the grant-root stream, recorded only after the
+    // assignment-root genesis so that recording it never makes genesis past. A node enforcing another policy refuses
+    // configured-grant access until Control records its policy. A legacy cell has no stream, so its configured
+    // access stays closed with the rest of its root authority.
+    if active {
+        let realm = rtdb_domain::names::CellName::try_from(identity.scope().cell.to_string())?;
+        plane.record_configured_policy(configured_access.policy_digest(&realm)?).await?;
     }
     let membership = Arc::clone(plane.membership());
     let (operator_http2, incoming) = tokio::sync::mpsc::channel(32);

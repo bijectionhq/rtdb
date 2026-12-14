@@ -118,6 +118,10 @@ impl rtdb_auth::TrustRootLookup for NoRootLookup {
     ) -> rtdb_value::error::Result<Arc<rtdb_trust::trust_roots::TrustRootFreshness>> {
         panic!("a capability chain on an anonymous connection must be refused before looking up trust roots")
     }
+
+    fn configured_position(&self, _: &str, _: &[u8; 32]) -> rtdb_value::error::Result<rtdb_domain::admission::AuthorityPosition> {
+        Err(rtdb_trust::trust_roots::unavailable())
+    }
 }
 
 #[tokio::test]
@@ -155,6 +159,10 @@ impl rtdb_auth::TrustRootLookup for ChangesTrustRoots {
         &self, _: &str, _: rtdb_trust::capability::RootVersions,
     ) -> rtdb_value::error::Result<Arc<rtdb_trust::trust_roots::TrustRootFreshness>> {
         Ok(Arc::clone(&self.0))
+    }
+
+    fn configured_position(&self, _: &str, digest: &[u8; 32]) -> rtdb_value::error::Result<rtdb_domain::admission::AuthorityPosition> {
+        self.0.observed()?.configured_position(digest)
     }
 }
 

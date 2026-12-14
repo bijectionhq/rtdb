@@ -477,6 +477,10 @@ async fn chain_admission_revalidates_its_account_after_waiting_for_roots() {
             self.clock.set(1_000_000);
             Ok(Arc::clone(&self.roots))
         }
+
+        fn configured_position(&self, _: &str, digest: &[u8; 32]) -> Result<rtdb_domain::admission::AuthorityPosition> {
+            self.roots.observed()?.configured_position(digest)
+        }
     }
 
     let (auth, _, clock) = setup(vec![

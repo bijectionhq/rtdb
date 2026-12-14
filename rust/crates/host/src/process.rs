@@ -726,7 +726,9 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
                     pool_envelope: Some(pool_envelope),
                 });
                 configuration.adapter_heads = Some(Arc::clone(&heads));
-                configuration.trust_roots = Some(heads.clone());
+                configuration.cell_trust = Some(crate::config::CellTrust {
+                    realm: rtdb_domain::names::CellName::try_from(own_log.scope.cell.as_str().to_owned())?, roots: heads.clone(),
+                });
                 let placed = HostedOptions {
                     pool_data: Some(rtdb_adapter_server::data::service::PoolData {
                         ingress: adapter.clone(), heads: Arc::clone(&heads), successor: Some(successor),

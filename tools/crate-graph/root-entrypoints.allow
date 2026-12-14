@@ -147,6 +147,7 @@ rtdb-host	rust/crates/host/src/config/mod.rs	const APPLE_SYNC_SETTING	Parses or 
 rtdb-host	rust/crates/host/src/config/mod.rs	const QUERY_SPILL_LIMIT_SETTING	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	enum ModuleSettings	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	fn apple_sync	Parses or carries typed host startup configuration.
+rtdb-host	rust/crates/host/src/config/mod.rs	fn configured_access	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	fn default_compaction_threads	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	fn parse_duration	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	fn parse_signed_duration	Parses or carries typed host startup configuration.

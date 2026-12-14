@@ -443,6 +443,14 @@ impl TrustRootLookup for NodeHeads {
         let watch = self.pool_watch.as_ref().ok_or_else(rtdb_trust::trust_roots::unavailable)?;
         watch.roots.for_version(versions).await
     }
+
+    fn configured_position(&self, cell: &str, digest: &[u8; 32]) -> Result<rtdb_domain::admission::AuthorityPosition> {
+        if cell != self.access.cell() {
+            return Err(rtdb_trust::trust_roots::unavailable());
+        }
+        let watch = self.pool_watch.as_ref().ok_or_else(rtdb_trust::trust_roots::unavailable)?;
+        watch.roots.observed()?.configured_position(digest)
+    }
 }
 
 impl std::fmt::Debug for NodeHeads {

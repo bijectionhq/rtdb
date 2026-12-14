@@ -176,10 +176,24 @@ impl ServerDriver {
             }
             _ => None,
         };
-        let auth = Authenticator::open(config.auth.clone(), Arc::clone(&memory), Arc::clone(effects.monotonic()), oidc).await?;
         let (disk_cache, mut registrations) = crate::resources::open_disk_cache(&config, &memory, &metrics, Arc::clone(effects.monotonic()))?;
         let (placed, placement) = match place(&mut config, disk_cache.as_ref(), &metrics) {
             Ok(placement) => placement,
+            Err(error) => {
+                if let Some(cache) = &disk_cache { cache.close_and_wait().await; }
+                return Err(error);
+            }
+        };
+        // A cell node's configured access holds only while the cell records its policy; a node outside a cell has no
+        // grant-root stream.
+        let opened = match &config.cell_trust {
+            Some(trust) => Authenticator::open_in_cell(
+                config.auth.clone(), Arc::clone(&memory), Arc::clone(effects.monotonic()), oidc, trust.realm.clone(), trust.roots.clone(),
+            ).await,
+            None => Authenticator::open(config.auth.clone(), Arc::clone(&memory), Arc::clone(effects.monotonic()), oidc).await,
+        };
+        let auth = match opened {
+            Ok(auth) => auth,
             Err(error) => {
                 if let Some(cache) = &disk_cache { cache.close_and_wait().await; }
                 return Err(error);
@@ -235,7 +249,7 @@ impl ServerDriver {
                     pending_connections: settings.connections, read_only, transport, ..Default::default() };
                 configuration.parameters.insert("timezone".into(), timezone.clone());
                 // A chain in a startup's `rtdb.capability_chain` is admitted under the same trust roots as Flight SQL's.
-                let roots = config.trust_roots.clone();
+                let roots = config.cell_trust.as_ref().map(|trust| trust.roots.clone());
                 let (handle, driver) = rtdb_pgwire::ServerDriver::without_listener(configuration, sessions.clone(), auth.clone(), roots)?;
                 registrations.push(metrics.register_provider(handle.metrics_provider()?, crate::metrics::MetricScope::Process)?);
                 if read_only { addresses.read_only_pgwire = Some(handle.address().clone()); } else { addresses.pgwire = Some(handle.address().clone()); }
@@ -267,7 +281,7 @@ impl ServerDriver {
             // shared gRPC admission.
             let mut router = rtdb_grpc::router::GrpcPathRouter::default();
             let admission = rtdb_grpc::admission::AdmissionLayer::new(
-                auth.clone(), config.trust_roots.clone(), node.memory(), Arc::clone(effects.wall()),
+                auth.clone(), config.cell_trust.as_ref().map(|trust| trust.roots.clone()), node.memory(), Arc::clone(effects.wall()),
                 cancellation.child_token(), rtdb_grpc::server::MAXIMUM_CONCURRENT_CALLS,
             );
             let data = rtdb_adapter_server::data::service::DataService::new(node.serving_catalog(), node.monotonic(), Arc::clone(node.clock()), match pool_data {
@@ -309,7 +323,7 @@ impl ServerDriver {
                 let ports = rtdb_flight_sql::FlightPorts {
                     forwarded_peer: flight_peer,
                     // A chain opening a Flight SQL session is admitted under the same trust roots as a gRPC call's.
-                    chains: config.trust_roots.clone()
+                    chains: config.cell_trust.as_ref().map(|trust| trust.roots.clone())
                         .map(|roots| rtdb_auth::chain::ChainAdmission::new(auth.clone(), roots)),
                 };
                 let (flight_handle, flight_driver) = rtdb_flight_sql::ServerDriver::new(transport, ports, sessions.clone(), auth.clone())?;

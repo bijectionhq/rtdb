@@ -485,6 +485,10 @@ mod tests {
         async fn roots_for(&self, _: &str, _: RootVersions) -> Result<Arc<TrustRootFreshness>> {
             Ok(Arc::clone(&self.0))
         }
+
+        fn configured_position(&self, _: &str, digest: &[u8; 32]) -> Result<rtdb_domain::admission::AuthorityPosition> {
+            self.0.observed()?.configured_position(digest)
+        }
     }
 
     #[tokio::test]

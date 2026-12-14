@@ -56,6 +56,27 @@ pub trait TrustRootLookup: std::fmt::Debug + Send + Sync {
     /// The serving pool's roots once they reach `versions`, for a chain of `cell`: a chain names no pool, so a node
     /// admits it under the cell's grant roots and its own pool signer.
     async fn roots_for(&self, cell: &str, versions: RootVersions) -> Result<Arc<TrustRootFreshness>>;
+
+    /// The grant-root stream position at which `cell` recorded `digest` as its latest configured access policy
+    /// revision, as this node observes it. A node whose policy differs, or that observes no revision, is refused with
+    /// the typed grant-roots drift refusal.
+    fn configured_position(&self, cell: &str, digest: &[u8; 32]) -> Result<rtdb_domain::admission::AuthorityPosition>;
+}
+
+/// A cell node's configured access policy: the realm it serves, the digest of the configured policy this node
+/// enforces, and the node's observation of the cell's recorded revisions. Every configured decision on the node holds
+/// only while that digest is the cell's latest recorded revision.
+pub struct CellPolicy {
+    realm: rtdb_domain::names::CellName,
+    digest: [u8; 32],
+    roots: Arc<dyn TrustRootLookup>,
+}
+
+impl CellPolicy {
+    /// The position of the node's configured policy in the cell's grant-root stream, or the drift refusal.
+    fn position(&self) -> Result<rtdb_domain::admission::AuthorityPosition> {
+        self.roots.configured_position(self.realm.as_str(), &self.digest)
+    }
 }
 
 #[derive(Clone)]
@@ -295,6 +316,20 @@ impl AccessPolicy {
         Self { default, overrides }
     }
 
+    /// The fixed policy of the single root account.
+    fn superuser() -> Result<Self> {
+        let grant = PolicyGrant::rights(RightSet::only(Right::Read).with(Right::Write)).with_control()?;
+        Ok(Self::with_labels(grant, BTreeMap::new()))
+    }
+
+    /// The stable identity of every configured entry of this policy for `actor`: its `*` default and each database.
+    fn grant_ids(&self, actor: &rtdb_domain::tenant::TenantSelector) -> Vec<[u8; 32]> {
+        std::iter::once("*").chain(self.overrides.keys().map(String::as_str)).map(|database| {
+            let grant = if database == "*" { &self.default } else { &self.overrides[database] };
+            rtdb_trust::actor::configured_grant(actor, database, grant.rights, &grant.labels, grant.control == DatabaseControl::Granted)
+        }).collect()
+    }
+
     fn for_account(grants: Option<&BTreeMap<String, PolicyGrant>>) -> Self {
         let mut overrides = grants.cloned().unwrap_or_default();
         let default = overrides.remove("*").unwrap_or_else(|| PolicyGrant::scoped(RightSet::NONE, LabelScope::default()));
@@ -331,6 +366,40 @@ impl AccessPolicy {
 }
 
 impl AuthConfig {
+    /// The canonical digest of the configured access policy this configuration grants in `realm`: the sorted
+    /// configured grant ids of every configured account. Secrets, method rules and the node do not enter it, so every
+    /// node of a cell with the same grants computes the same digest.
+    pub fn policy_digest(&self, realm: &rtdb_domain::names::CellName) -> Result<[u8; 32]> {
+        use rtdb_domain::tenant::TenantSelector;
+
+        let local = |subject: &str| TenantSelector::Local { realm: realm.clone(), subject: subject.to_owned() };
+        let mut ids = Vec::new();
+        match self {
+            Self::Disabled => {}
+            Self::SingleRootUser { .. } | Self::InsecureLocalRoot => {
+                ids.extend(AccessPolicy::superuser()?.grant_ids(&local(ROOT_USERNAME)));
+            }
+            Self::UserList { grants, .. } => {
+                for (user, grants) in grants {
+                    ids.extend(AccessPolicy::for_account(Some(grants)).grant_ids(&local(user)));
+                }
+            }
+            Self::OpenIdConnect(config) => {
+                for (subject, grants) in &config.grants {
+                    let actor = TenantSelector::Oidc { issuer: config.issuer_url.clone(), subject: subject.clone() };
+                    ids.extend(AccessPolicy::for_account(Some(grants)).grant_ids(&actor));
+                }
+            }
+        }
+        ids.sort_unstable();
+        let mut hash = Sha256::new_with_prefix(b"rtdb.authz/configured-policy/v1\0");
+        hash.update((ids.len() as u64).to_be_bytes());
+        for id in ids {
+            hash.update(id);
+        }
+        Ok(hash.finalize().into())
+    }
+
     pub fn uses_remote_address(&self) -> bool {
         let rules = match self {
             Self::Disabled | Self::SingleRootUser { .. } => return false,
@@ -360,6 +429,7 @@ enum Authentication {
 pub struct Authenticator {
     authentication: Authentication,
     memory: Arc<MemoryBudget>,
+    cell: Option<Arc<CellPolicy>>,
 }
 
 pub const ROOT_USERNAME: &str = "rtdb";
@@ -372,6 +442,31 @@ impl Authenticator {
         monotonic: Arc<dyn Monotonic>,
         oidc: Option<OidcTransport>,
     ) -> Result<Arc<Self>> {
+        Self::open_with(config, memory, monotonic, oidc, None).await
+    }
+
+    /// The authenticator of a node serving `realm`: each configured decision holds only while the node's configured
+    /// policy digest is the cell's latest revision recorded in the grant-root stream `roots` observes, and each
+    /// configured write records its provenance at that revision's position.
+    pub async fn open_in_cell(
+        config: AuthConfig,
+        memory: Arc<MemoryBudget>,
+        monotonic: Arc<dyn Monotonic>,
+        oidc: Option<OidcTransport>,
+        realm: rtdb_domain::names::CellName,
+        roots: Arc<dyn TrustRootLookup>,
+    ) -> Result<Arc<Self>> {
+        let digest = config.policy_digest(&realm)?;
+        Self::open_with(config, memory, monotonic, oidc, Some(Arc::new(CellPolicy { realm, digest, roots }))).await
+    }
+
+    async fn open_with(
+        config: AuthConfig,
+        memory: Arc<MemoryBudget>,
+        monotonic: Arc<dyn Monotonic>,
+        oidc: Option<OidcTransport>,
+        cell: Option<Arc<CellPolicy>>,
+    ) -> Result<Arc<Self>> {
         let authentication = match config {
             AuthConfig::Disabled => Authentication::Disabled,
             AuthConfig::SingleRootUser { password } => Authentication::SingleRootUser { password },
@@ -381,10 +476,10 @@ impl Authenticator {
                 Authentication::UserList { users, rules, grants, passwords }
             }
             AuthConfig::OpenIdConnect(config) => {
-                Authentication::OpenIdConnect(oidc::Provider::open(config, Arc::clone(&memory), monotonic, oidc).await?)
+                Authentication::OpenIdConnect(oidc::Provider::open(config, Arc::clone(&memory), monotonic, oidc, cell.clone()).await?)
             }
         };
-        Ok(Arc::new(Self { authentication, memory }))
+        Ok(Arc::new(Self { authentication, memory, cell }))
     }
 
     pub fn method_for(&self, user: Option<&str>, remote_address: Option<&str>) -> Option<Method> {
@@ -493,17 +588,14 @@ impl Authenticator {
     ) -> Result<Arc<Principal>> {
         let policy = match (&self.authentication, &account) {
             (Authentication::SingleRootUser { .. } | Authentication::InsecureLocalRoot, AccountIdentity::Local(user))
-                if self.is_superuser(user.as_str()) => {
-                let grant = PolicyGrant::rights(RightSet::only(Right::Read).with(Right::Write)).with_control()?;
-                AccessPolicy::with_labels(grant, BTreeMap::new())
-            }
+                if self.is_superuser(user.as_str()) => AccessPolicy::superuser()?,
             (Authentication::UserList { grants, .. }, AccountIdentity::Local(user)) => {
                 AccessPolicy::for_account(grants.get(user.as_str()))
             }
             (Authentication::OpenIdConnect(provider), account) => provider.configured_policy(account),
             _ => AccessPolicy::for_account(None),
         };
-        Principal::admit(Authority::Configured { account, policy, proof, refresh }, &self.memory)
+        Principal::admit(Authority::Configured { account, policy, proof, refresh, cell: self.cell.clone() }, &self.memory)
     }
 
     pub fn admit_capability_chain(
@@ -761,6 +853,7 @@ enum Authority {
         policy: AccessPolicy,
         proof: AccountProof,
         refresh: Option<Arc<oidc::Credentials>>,
+        cell: Option<Arc<CellPolicy>>,
     },
     Capability {
         bearer: ChainBearer,
@@ -1030,7 +1123,10 @@ impl Principal {
     /// Admits a configured right and returns the visibility the caller must enforce.
     pub fn authorize_scoped(&self, database: &str, right: Right) -> Result<ReaderScope> {
         match &self.authority {
-            Authority::Configured { account, policy, .. } => {
+            Authority::Configured { account, policy, cell, .. } => {
+                if let Some(cell) = cell {
+                    cell.position()?;
+                }
                 let grant = policy.grant_on(database);
                 let rights = grant.rights;
                 if rights.contains(right) {
@@ -1048,7 +1144,10 @@ impl Principal {
     }
 
     pub fn authorize_control(&self, database: &str) -> Result<()> {
-        if let Authority::Configured { policy, .. } = &self.authority {
+        if let Authority::Configured { policy, cell, .. } = &self.authority {
+            if let Some(cell) = cell {
+                cell.position()?;
+            }
             let grant = policy.grant_on(database);
             if grant.control == DatabaseControl::Granted && grant.labels == LabelCoverage::All {
                 return Ok(());
@@ -1060,6 +1159,33 @@ impl Principal {
     /// Admits a configured right for an operation with no row visibility filter.
     pub fn authorize_whole(&self, database: &str, right: Right) -> Result<()> {
         require_unrestricted_read(&self.authorize_scoped(database, right)?)
+    }
+
+    /// The provenance a configured write Permit on `database` records: the proved account (a named development
+    /// account as its development origin) and the stable id of the configured entry deciding `database`, at the
+    /// grant-root position where the cell recorded the node's configured policy. A drifted node is refused typed. A
+    /// node outside any cell has no grant-root stream and records none; a capability authority records its own.
+    pub fn configured_provenance(&self, database: &str) -> Result<Option<rtdb_domain::admission::PermitProvenance>> {
+        use rtdb_domain::admission::{PermitOrigin, PermitProvenance};
+
+        let Authority::Configured { account, policy, proof, cell, .. } = &self.authority else {
+            return Err(Anomaly::from_code(crate::errors::CAPABILITY_TARGET, "A capability records the provenance of its own Permit"));
+        };
+        let Some(cell) = cell else { return Ok(None) };
+        let position = cell.position()?;
+        let origin = match proof {
+            AccountProof::Proved | AccountProof::EmbeddedOwner => {
+                let actor = self.stable_actor(&cell.realm).ok_or_else(authentication_required)?;
+                let grant = policy.grant_id_on(&actor, database);
+                PermitOrigin::Configured { actor, grant }
+            }
+            AccountProof::Named => {
+                let named = rtdb_domain::tenant::TenantSelector::Local { realm: cell.realm.clone(), subject: account.subject().to_owned() };
+                let rule = policy.grant_id_on(&named, database);
+                PermitOrigin::Development { realm: cell.realm.clone(), name: account.subject().to_owned(), rule }
+            }
+        };
+        PermitProvenance::recorded(&cell.realm, PermitProvenance::VERSION, position, origin).map(Some)
     }
 
     pub fn authorize_capability(
@@ -1080,9 +1206,14 @@ impl Principal {
 
     pub async fn revalidate(&self, now: Timestamp) -> Result<()> {
         match &self.authority {
-            Authority::Configured { refresh: None, .. } => Ok(()),
-            Authority::Configured { account, refresh: Some(credentials), .. } => {
-                credentials.revalidate(account.subject()).await
+            Authority::Configured { account, refresh, cell, .. } => {
+                if let Some(cell) = cell {
+                    cell.position()?;
+                }
+                if let Some(credentials) = refresh {
+                    credentials.revalidate(account.subject()).await?;
+                }
+                Ok(())
             }
             Authority::Capability { bearer, capability } => {
                 capability.check(WallTime::from_micros(now.0))?;
@@ -1140,6 +1271,88 @@ mod tests {
         let orders = policy.grant_id_on(&alice, "orders");
         assert_ne!(orders, default);
         assert_eq!(orders, rtdb_trust::actor::configured_grant(&alice, "orders", RightSet::only(Right::Read), &LabelCoverage::All, true));
+    }
+
+    #[test]
+    fn the_configured_policy_digest_names_every_grant_and_nothing_else() {
+        let realm = CellName::try_from("cell".to_owned()).unwrap();
+        let read = PolicyGrant::rights(RightSet::only(Right::Read));
+        let list = |grants: Grants, users: BTreeMap<String, PasswordHash>, rules: Vec<MethodRule>| AuthConfig::UserList { users, rules, grants };
+        let grants = |rights: RightSet| -> Grants {
+            [("alice".to_owned(), [("*".to_owned(), read.clone()), ("orders".to_owned(), PolicyGrant::rights(rights))].into())].into()
+        };
+        let base = list(grants(RightSet::only(Right::Read)), BTreeMap::new(), Vec::new()).policy_digest(&realm).unwrap();
+        assert_eq!(base, list(grants(RightSet::only(Right::Read)), BTreeMap::new(), Vec::new()).policy_digest(&realm).unwrap());
+        assert_ne!(base, list(grants(RightSet::only(Right::Read).with(Right::Write)), BTreeMap::new(), Vec::new()).policy_digest(&realm).unwrap(),
+            "a changed grant is a new revision");
+        let other = CellName::try_from("other".to_owned()).unwrap();
+        assert_ne!(base, list(grants(RightSet::only(Right::Read)), BTreeMap::new(), Vec::new()).policy_digest(&other).unwrap(),
+            "the digest is realm-scoped");
+        let removed: Grants = [("alice".to_owned(), [("*".to_owned(), read.clone())].into())].into();
+        assert_ne!(base, list(removed, BTreeMap::new(), Vec::new()).policy_digest(&realm).unwrap(), "a removed grant is a new revision");
+        assert_eq!(AuthConfig::Disabled.policy_digest(&realm).unwrap(), list(Grants::new(), BTreeMap::new(), Vec::new()).policy_digest(&realm).unwrap(),
+            "no configured account grants nothing either way");
+        assert_eq!(AuthConfig::InsecureLocalRoot.policy_digest(&realm).unwrap(),
+            AuthConfig::SingleRootUser { password: Secret::new("one") }.policy_digest(&realm).unwrap(),
+            "secrets do not enter the digest");
+    }
+
+    #[derive(Debug)]
+    struct RecordedPolicy(Mutex<[u8; 32]>);
+
+    #[async_trait]
+    impl TrustRootLookup for RecordedPolicy {
+        async fn roots_for(&self, _: &str, _: RootVersions) -> Result<Arc<TrustRootFreshness>> {
+            unreachable!("configured access reads no capability roots")
+        }
+
+        fn configured_position(&self, cell: &str, digest: &[u8; 32]) -> Result<rtdb_domain::admission::AuthorityPosition> {
+            assert_eq!(cell, "cell");
+            if *self.0.lock().unwrap() != *digest {
+                return Err(Anomaly::from_code(rtdb_trust::errors::GRANT_ROOTS, "drift"));
+            }
+            rtdb_domain::admission::AuthorityPosition::from_coordinates(1, [1; 32], [2; 16], 3)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_cell_node_decides_configured_access_only_at_the_recorded_policy_revision() {
+        use rtdb_domain::admission::{AuthorityPosition, PermitOrigin};
+
+        let realm = CellName::try_from("cell".to_owned()).unwrap();
+        let rights = RightSet::only(Right::Read).with(Right::Write);
+        let config = AuthConfig::UserList {
+            users: BTreeMap::new(), rules: Vec::new(),
+            grants: [("alice".to_owned(), [("orders".to_owned(), PolicyGrant::rights(rights))].into())].into(),
+        };
+        let recorded = Arc::new(RecordedPolicy(Mutex::new(config.policy_digest(&realm).unwrap())));
+        let auth = Authenticator::open_in_cell(
+            config.clone(), MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), None, realm.clone(), recorded.clone(),
+        ).await.unwrap();
+        let account = || ProvedAccount { identity: AccountIdentity::Local(UserName::new("alice").unwrap()), refresh: None };
+        let alice = auth.configured(account()).unwrap();
+        alice.authorize_scoped("orders", Right::Write).unwrap();
+        alice.revalidate(Timestamp(0)).await.unwrap();
+        let provenance = alice.configured_provenance("orders").unwrap().unwrap();
+        let actor = rtdb_domain::tenant::TenantSelector::Local { realm: realm.clone(), subject: "alice".into() };
+        assert_eq!(provenance.origin(), &PermitOrigin::Configured {
+            grant: rtdb_trust::actor::configured_grant(&actor, "orders", rights, &LabelCoverage::All, false), actor,
+        });
+        assert_eq!(provenance.position(), AuthorityPosition::from_coordinates(1, [1; 32], [2; 16], 3).unwrap());
+        let named = auth.configured_named(UserName::new("alice").unwrap()).unwrap();
+        assert!(matches!(named.configured_provenance("orders").unwrap().unwrap().origin(),
+            PermitOrigin::Development { name, .. } if name == "alice"), "a named account records a development origin");
+
+        *recorded.0.lock().unwrap() = [9; 32];
+        assert!(alice.authorize_scoped("orders", Right::Read).is_err(), "a drifted node decides no configured read");
+        assert!(alice.authorize_scoped("orders", Right::Write).is_err(), "a drifted node decides no configured write");
+        assert!(alice.revalidate(Timestamp(0)).await.is_err());
+        assert!(alice.configured_provenance("orders").is_err());
+
+        let outside = Authenticator::open(config, MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), None).await.unwrap();
+        let alice = outside.configured(account()).unwrap();
+        alice.authorize_scoped("orders", Right::Write).unwrap();
+        assert!(alice.configured_provenance("orders").unwrap().is_none(), "a node outside any cell has no grant-root stream");
     }
 
     struct TestMonotonic;
@@ -1457,6 +1670,7 @@ mod tests {
         let authenticator = Authenticator {
             authentication: Authentication::Disabled,
             memory: MemoryBudget::new(1 << 20),
+            cell: None,
         };
         let now = WallTime::from_micros(25);
         assert!(

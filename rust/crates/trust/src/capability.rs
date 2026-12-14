@@ -559,12 +559,28 @@ pub enum RootTransition {
 }
 
 /// The cell's grant root set: every root a chain of any pool of the cell may name, registered once for the cell and
-/// rotated in-band. A pool's own signer is not in it.
+/// rotated in-band, and the latest ordered revision of the cell's configured access policy. A pool's own signer is
+/// not in it.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "RootSetWire", into = "RootSetWire")]
 pub struct RootSet {
     version: u64,
     roots: BTreeMap<RootId, Root>,
+    configured_policy: Option<PolicyRevision>,
+}
+
+/// The digest of the cell's effective configured access policy and the root-set version that recorded it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PolicyRevision {
+    digest: [u8; 32],
+    version: u64,
+}
+
+impl PolicyRevision {
+    pub fn digest(&self) -> &[u8; 32] { &self.digest }
+
+    pub fn version(&self) -> u64 { self.version }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -572,13 +588,14 @@ pub struct RootSet {
 struct RootSetWire {
     version: u64,
     roots: BTreeMap<RootId, Root>,
+    configured_policy: Option<PolicyRevision>,
 }
 
 impl TryFrom<RootSetWire> for RootSet {
     type Error = Anomaly;
 
     fn try_from(wire: RootSetWire) -> Result<Self> {
-        let set = Self { version: wire.version, roots: wire.roots };
+        let set = Self { version: wire.version, roots: wire.roots, configured_policy: wire.configured_policy };
         if !set.valid() {
             return Err(invalid_transition());
         }
@@ -588,7 +605,7 @@ impl TryFrom<RootSetWire> for RootSet {
 
 impl From<RootSet> for RootSetWire {
     fn from(set: RootSet) -> Self {
-        Self { version: set.version, roots: set.roots }
+        Self { version: set.version, roots: set.roots, configured_policy: set.configured_policy }
     }
 }
 
@@ -609,8 +626,28 @@ impl RootSet {
         &self.roots
     }
 
+    /// The latest recorded revision of the cell's configured access policy.
+    pub fn configured_policy(&self) -> Option<&PolicyRevision> {
+        self.configured_policy.as_ref()
+    }
+
+    /// The successor that records `digest` as the cell's configured access policy at the next version. Recording the
+    /// policy already current is refused, so each revision is created once.
+    pub fn record_policy(&self, digest: [u8; 32]) -> Result<Self> {
+        if digest == [0; 32] || self.configured_policy.is_some_and(|current| current.digest == digest) {
+            return Err(invalid_transition());
+        }
+        let version = self.version.checked_add(1).ok_or_else(invalid_transition)?;
+        let next = Self { version, roots: self.roots.clone(), configured_policy: Some(PolicyRevision { digest, version }) };
+        if !next.valid() {
+            return Err(invalid_transition());
+        }
+        Ok(next)
+    }
+
     pub fn valid(&self) -> bool {
-        self.roots.len() <= MAX_ROOTS
+        self.configured_policy.is_none_or(|policy| policy.digest != [0; 32] && policy.version > 0 && policy.version <= self.version)
+            && self.roots.len() <= MAX_ROOTS
             && self.roots.iter().all(|(id, root)| {
                 root.version > 0
                     && root.version <= self.version
@@ -777,6 +814,18 @@ impl PoolRoots {
     /// The observed root set's position in the active epoch's grant-root stream.
     pub fn position(&self) -> Option<Result<AuthorityPosition>> {
         self.stream.map(|stream| stream.position(self.roots.version))
+    }
+
+    /// The position of the configured access policy `digest` in this observation's grant-root stream: the root-set
+    /// version that recorded it as the latest revision. A node whose policy differs from that revision has drifted,
+    /// and admits no configured grant that records a position.
+    pub fn configured_position(&self, digest: &[u8; 32]) -> Result<AuthorityPosition> {
+        let stream = self.stream.ok_or_else(crate::trust_roots::unavailable)?;
+        match self.roots.configured_policy() {
+            Some(policy) if policy.digest() == digest => stream.position(policy.version()),
+            _ => Err(Anomaly::from_code(crate::errors::GRANT_ROOTS,
+                "The node's configured access policy differs from the cell's recorded revision")),
+        }
     }
 
     pub fn cell(&self) -> &CellName {

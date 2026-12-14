@@ -77,6 +77,10 @@ mod tests {
         async fn roots_for(&self, _: &str, _: rtdb_trust::capability::RootVersions) -> Result<Arc<TrustRootFreshness>> {
             panic!("a chain on an anonymous connection never reads the trust roots")
         }
+
+        fn configured_position(&self, _: &str, _: &[u8; 32]) -> Result<rtdb_domain::admission::AuthorityPosition> {
+            panic!("an authenticator outside a cell never reads a configured policy position")
+        }
     }
 
     async fn admission() -> ChainAdmission {

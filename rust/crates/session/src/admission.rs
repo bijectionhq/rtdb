@@ -314,11 +314,11 @@ impl Admitted<'_> {
         if request.uses_erasure() {
             ports.principal.require_erasure(ports.database.name())?;
             let permit = authorize_principal(ports.principal, ports.database, Right::Erase, ports.node.now())?;
-            provenance = write_provenance(ports.principal, permit)?;
+            provenance = write_provenance(ports.principal, ports.database.name(), permit)?;
         }
         if request.uses_other_writes() {
             let permit = authorize_principal(ports.principal, ports.database, Right::Write, ports.node.now())?;
-            provenance = write_provenance(ports.principal, permit)?;
+            provenance = write_provenance(ports.principal, ports.database.name(), permit)?;
         }
         if request.uses_guards() {
             authorize_principal(ports.principal, ports.database, Right::Read, ports.node.now())?;
@@ -355,15 +355,18 @@ impl Admitted<'_> {
     }
 }
 
-/// The provenance a write Permit records: a capability's chain member at its grant-root position. A configured grant
-/// has no ordered authority position yet and records none.
-fn write_provenance(principal: &Principal, admission: DatabaseAdmission) -> Result<Option<rtdb_domain::admission::PermitProvenance>> {
+/// The provenance a write Permit on `database` records: a capability's chain member at its grant-root position, or
+/// a configured grant's id at the position where the cell recorded the node's configured policy. Only a node outside
+/// any cell records none.
+pub(crate) fn write_provenance(
+    principal: &Principal, database: &str, admission: DatabaseAdmission,
+) -> Result<Option<rtdb_domain::admission::PermitProvenance>> {
     match admission {
         DatabaseAdmission::Capability(permit) => {
             let actor = principal.capability_actor().ok_or_else(catalog_not_admitted)?;
             Ok(Some(permit.into_write_admission(actor)?.1))
         }
-        DatabaseAdmission::Configured(_) => Ok(None),
+        DatabaseAdmission::Configured(_) => principal.configured_provenance(database),
     }
 }
 

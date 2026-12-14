@@ -80,10 +80,11 @@ impl PlacedWrite {
 /// so a client resending them under the same key is answered the outcome the writer decided rather than applying them
 /// twice, and different operations under that key are refused.
 #[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 pub async fn submit_placed_write(
     database: &Arc<Database>, operations: Vec<TxOp>, options: SubmitOptions, open: Option<OpenWrite>,
-    visibility: DecisionVisibility, mut submitting: Submitting, clocks: SubmitClocks<'_>, now: impl Fn() -> Timestamp + Send + Sync,
-    cancellation: &CancellationToken,
+    visibility: DecisionVisibility, admitted: Option<rtdb_domain::admission::PermitProvenance>, mut submitting: Submitting,
+    clocks: SubmitClocks<'_>, now: impl Fn() -> Timestamp + Send + Sync, cancellation: &CancellationToken,
 ) -> Result<TransactionResult> {
     let driver = database.serving();
     let writer = driver.write();
@@ -101,7 +102,7 @@ pub async fn submit_placed_write(
         None => FirstAttempt::None,
     };
     let mut fresh = FreshRead { database, driver, intent: &intent, visibility, now: &now, cancellation };
-    complete_write(&writer, &mut submitting, user.as_deref(), fingerprint, first, &mut fresh, clocks, memory, cancellation).await
+    complete_write(&writer, &mut submitting, user.as_deref(), fingerprint, admitted.as_ref(), first, &mut fresh, clocks, memory, cancellation).await
 }
 
 struct FreshRead<'a, F> {

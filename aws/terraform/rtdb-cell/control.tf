@@ -21,7 +21,8 @@ data "aws_kms_public_key" "assignment" {
 }
 
 locals {
-  control_process = yamlencode({
+  # `configuredAccess` is a tagged YAML value, which yamlencode cannot emit, so it closes the control mapping as text.
+  control_process = join("", [yamlencode({
     process = {
       control = merge({
         listen        = "[::]:${local.peer_port}"
@@ -46,7 +47,7 @@ locals {
         })]
       })
     }
-  })
+    }), var.configured_access == null ? "" : "    configuredAccess: ${indent(6, trimspace(var.configured_access))}\n"])
 }
 
 # Nodes relay lifecycle requests, register disposals and in-band rotations to the control listener; an operator's

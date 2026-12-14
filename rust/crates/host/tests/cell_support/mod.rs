@@ -401,7 +401,7 @@ impl Cell {
             home_account: None,
             assignment_root: None,
             genesis_databases: Vec::new(),
-            legal_erasure_bound: Duration::from_secs(60),
+            legal_erasure_bound: Duration::from_secs(60), configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
         }) };
         let providers = Providers::Control(ControlProviders {
             effects,
@@ -775,7 +775,7 @@ impl Cell {
             erase_backlog: rtdb_writer::DEFAULT_ERASE_BACKLOG,
             erase_ledger_bytes: rtdb_writer::DEFAULT_ERASE_LEDGER_BYTES,
             adapter_receipt_retention: rtdb_writer::DEFAULT_ADAPTER_RECEIPT_RETENTION,
-            legal_erasure_bound: rtdb_writer::DEFAULT_LEGAL_ERASURE_BOUND,
+            legal_erasure_bound: rtdb_writer::DEFAULT_LEGAL_ERASURE_BOUND, configured_access: rtdb_auth::AuthConfig::InsecureLocalRoot,
             erase_inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT,
             hold_lease: rtdb_lineage::lineage::hold_fence::HOLD_LEASE,
         };

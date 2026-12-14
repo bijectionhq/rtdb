@@ -2634,6 +2634,10 @@ impl rtdb_auth::TrustRootLookup for FixedRoots {
     async fn roots_for(&self, _: &str, _: rtdb_trust::capability::RootVersions) -> Result<Arc<rtdb_trust::trust_roots::TrustRootFreshness>> {
         Ok(Arc::clone(&self.0))
     }
+
+    fn configured_position(&self, _: &str, digest: &[u8; 32]) -> Result<rtdb_domain::admission::AuthorityPosition> {
+        self.0.observed()?.configured_position(digest)
+    }
 }
 
 /// The self-signed key container a chain startup's client presents.

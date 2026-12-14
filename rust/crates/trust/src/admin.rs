@@ -105,6 +105,23 @@ impl<R: RootRegisterWrite> TrustRootAdmin<R> {
         }
     }
 
+    /// Records `digest` as the cell's configured access policy unless it is already the latest revision. A concurrent
+    /// recorder of the same digest settles the call.
+    pub async fn record_policy(&self, digest: [u8; 32]) -> Result<()> {
+        let held = self.register.current().await?;
+        if held.value.configured_policy().is_some_and(|policy| *policy.digest() == digest) {
+            return Ok(());
+        }
+        let next = held.value.record_policy(digest);
+        match self.register.publish(held.successor(next)?).await {
+            Ok(()) => Ok(()),
+            Err(error) => match self.register.current().await?.value.configured_policy() {
+                Some(policy) if *policy.digest() == digest => Ok(()),
+                _ => Err(error),
+            },
+        }
+    }
+
     /// Applies an in-band rotation of one cell root, signed under its current rule.
     pub async fn rotate(&self, cell: &CellName, rotation: Rotation) -> Result<u64> {
         let held = self.register.current().await?;

@@ -24,7 +24,7 @@ use rtdb_value::error::{Anomaly, Result};
 use serde::Deserialize;
 
 use crate::deployment::Deployment;
-use crate::secret::{Environment, resolve_engine_secrets};
+use crate::secret::{Environment, resolve_authn, resolve_engine_secrets};
 
 /// The document a process runs from.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -222,6 +222,11 @@ pub struct ControlProcess {
     /// bound every database drop the control process admits states its deadline under (K11). Required, with no
     /// default, so a cell never inherits a legal bound silently: a control process without it refuses to start.
     pub legal_erasure_bound: String,
+    /// The cell's configured access policy in the exact shape of the node engine `authn` section, whose digest the
+    /// control process records as the cell's configured policy revision. A node whose own `authn` grants differ refuses
+    /// every configured-grant access. Omission is the default engine `authn`, which configures no account.
+    #[serde(default)]
+    pub configured_access: Option<Yaml>,
 }
 
 fn enabled() -> bool { true }
@@ -246,7 +251,12 @@ impl Config {
             Process::Node(node) => resolve_engine_secrets(&mut node.engine, environment)?,
             Process::Worker(worker) => resolve_engine_secrets(&mut worker.engine, environment)?,
             Process::Follower(follower) => resolve_engine_secrets(&mut follower.engine, environment)?,
-            Process::Ingress(_) | Process::Control(_) => {}
+            Process::Control(control) => {
+                if let Some(access) = &mut control.configured_access {
+                    resolve_authn(access, environment)?;
+                }
+            }
+            Process::Ingress(_) => {}
         }
         Ok(config)
     }
@@ -495,6 +505,7 @@ impl ControlProcess {
                 assignment_root: self.assignment_root.clone(),
                 genesis_databases: self.genesis_databases.clone(),
                 legal_erasure_bound,
+                configured_access: rtdb_host::config::configured_access(self.configured_access.clone())?,
             }),
         })
     }
