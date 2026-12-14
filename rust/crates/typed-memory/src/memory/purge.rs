@@ -476,7 +476,7 @@ impl MemoryDatabase {
                     if versions.contains(&event.version) { event.operation = EventOperation::Erased; }
                 }
                 for section in state.sections.values_mut() {
-                    if section.entries().iter().any(|signed| versions.contains(&signed.version)) {
+                    if section.entries().any(|signed| versions.contains(&signed.version)) {
                         *section = section.retaining(|signed| !versions.contains(&signed.version));
                         work.sections += 1;
                     }

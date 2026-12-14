@@ -171,9 +171,7 @@ impl State {
             }
         }
         for (key, entries) in delta.iter() {
-            let mut merged = self.sections.get(key).map(|section| section.entries().to_vec()).unwrap_or_default();
-            merged.extend(entries.iter().cloned());
-            self.sections.insert(key.clone(), Section::new(merged));
+            self.sections.entry(key.clone()).or_default().apply(entries);
         }
         Ok(evidence)
     }

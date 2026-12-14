@@ -247,11 +247,73 @@ impl EraseMask {
 
 fn within((lo, hi): &KeyRange, key: &[u8]) -> bool { key >= lo.as_slice() && (hi.is_empty() || key < hi.as_slice()) }
 
-/// A sorted run of signed entries: the in-memory head section the writer builds at apply, or one segment's section.
+/// An immutable sorted run of signed entries: one segment's section, or a snapshot materialized from a [`HeadSection`].
 #[derive(Clone, Debug, Default)]
 pub struct Section {
     entries: Vec<SignedEntry>,
     blocks: Vec<OnceLock<SummaryBlock>>,
+}
+
+type EntryOrder = (Vec<u8>, VersionId, u64, Sign);
+
+/// One live segment's head section of one index: its entries in key order, shared copy-on-write across snapshots.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct HeadSection {
+    entries: imbl::OrdMap<EntryOrder, SignedEntry>,
+}
+
+impl HeadSection {
+    /// This section with `delta`, one commit's entries, added incrementally in key order.
+    pub fn applied(&self, delta: &[SignedEntry]) -> Self {
+        let mut entries = self.entries.clone();
+        for entry in delta {
+            entries.insert((entry.key.clone(), entry.version, entry.at, entry.sign), entry.clone());
+        }
+        Self { entries }
+    }
+
+    /// Adds `delta` in place in key order.
+    pub fn apply(&mut self, delta: &[SignedEntry]) {
+        for entry in delta {
+            self.entries.insert((entry.key.clone(), entry.version, entry.at, entry.sign), entry.clone());
+        }
+    }
+
+    /// Every entry in key order, as an immutable section.
+    pub fn section(&self) -> Section { Section::sorted(self.entries.values().cloned().collect()) }
+
+    /// The entries whose keys lie in `range`, as an immutable section.
+    pub fn within(&self, range: &KeyRange) -> Section {
+        Section::sorted(self.entries_in(range).cloned().collect())
+    }
+
+    /// Every entry in key order.
+    pub fn entries(&self) -> impl Iterator<Item = &SignedEntry> { self.entries.values() }
+
+    /// The entries whose keys lie in `range`, in key order.
+    pub fn entries_in<'a>(&'a self, (lo, hi): &'a KeyRange) -> impl Iterator<Item = &'a SignedEntry> {
+        let start = (lo.clone(), VersionId { iid: [0; 16], system_from: i64::MIN, version: 0, ordinal: 0 }, 0, Sign::Minus);
+        self.entries.range(start..)
+            .take_while(|((key, ..), _)| hi.is_empty() || key.as_slice() < hi.as_slice())
+            .map(|(_, entry)| entry)
+    }
+
+    /// This section without the entries of versions its flush masks.
+    pub fn masking(&self, hides: impl Fn(&VersionId) -> bool) -> Self {
+        self.retaining(|entry| !hides(&entry.version))
+    }
+
+    /// This section keeping only the entries accepted by `keep`.
+    pub fn retaining(&self, mut keep: impl FnMut(&SignedEntry) -> bool) -> Self {
+        Self {
+            entries: self.entries.iter().filter(|(_, entry)| keep(entry))
+                .map(|(order, entry)| (order.clone(), entry.clone())).collect(),
+        }
+    }
+
+    pub fn len(&self) -> usize { self.entries.len() }
+
+    pub fn is_empty(&self) -> bool { self.entries.is_empty() }
 }
 
 impl PartialEq for Section {
@@ -288,25 +350,6 @@ impl Section {
                 .saturating_add(sums).saturating_add(prefixes)
                 .saturating_add(4 * std::mem::size_of::<VersionId>())
         }) as u64
-    }
-
-    /// Adds the signed entries one commit wrote, merging them into key order.
-    pub fn apply(&mut self, mut delta: Vec<SignedEntry>) {
-        if delta.is_empty() { return; }
-        delta.sort_by(|left, right| left.order().cmp(&right.order()));
-        let held = std::mem::take(&mut self.entries);
-        let mut merged = Vec::with_capacity(held.len() + delta.len());
-        let (mut held, mut delta) = (held.into_iter().peekable(), delta.into_iter().peekable());
-        loop {
-            let next = match (held.peek(), delta.peek()) {
-                (Some(left), Some(right)) if left.order() <= right.order() => held.next(),
-                (Some(_), Some(_)) | (None, Some(_)) => delta.next(),
-                (Some(_), None) => held.next(),
-                (None, None) => break,
-            };
-            merged.extend(next);
-        }
-        *self = Self::sorted(merged);
     }
 
     /// The entries whose keys lie in `range`, as a section of their own.
@@ -1059,8 +1102,9 @@ mod tests {
 
     #[test]
     fn a_section_round_trips_its_stored_form_and_refuses_damaged_bytes() {
-        let mut section = Section::new(vec![entry(b"b", 2, 9, Sign::Minus, -4), entry(b"a", 1, 5, Sign::Plus, 10)]);
-        section.apply(vec![entry(b"a", 3, 11, Sign::Plus, 1)]);
+        let mut head = HeadSection::default().applied(&[entry(b"b", 2, 9, Sign::Minus, -4), entry(b"a", 1, 5, Sign::Plus, 10)]);
+        head.apply(&[entry(b"a", 3, 11, Sign::Plus, 1)]);
+        let section = head.section();
         assert_eq!(section.entries().iter().map(|entry| entry.key.clone()).collect::<Vec<_>>(), [b"a".to_vec(), b"a".to_vec(), b"b".to_vec()]);
         let bytes = section.encode();
         assert_eq!(Section::decode(&bytes).unwrap(), section);

@@ -45,49 +45,7 @@ pub fn masked_router_sections(erasures: &LineageErasures) -> std::collections::B
     }).map(router_section_identity).collect()
 }
 
-type EntryOrder = (Vec<u8>, VersionId, u64, Sign);
-
-/// One live segment's head section of one index: its entries in key order, shared between the heads that hold it.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct HeadSection {
-    entries: imbl::OrdMap<EntryOrder, SignedEntry>,
-}
-
-impl HeadSection {
-    /// This section with `delta`, one commit's entries, added.
-    pub fn applied(&self, delta: &[SignedEntry]) -> Self {
-        let mut entries = self.entries.clone();
-        for entry in delta {
-            entries.insert((entry.key.clone(), entry.version, entry.at, entry.sign), entry.clone());
-        }
-        Self { entries }
-    }
-
-    /// Every entry, as a section.
-    pub fn section(&self) -> Section { Section::new(self.entries.values().cloned().collect()) }
-
-    /// The entries whose keys lie in `range`, as a section.
-    pub fn within(&self, range: &KeyRange) -> Section {
-        Section::new(self.entries_in(range).cloned().collect())
-    }
-
-    fn entries_in<'a>(&'a self, (lo, hi): &'a KeyRange) -> impl Iterator<Item = &'a SignedEntry> {
-        let start = (lo.clone(), VersionId { iid: [0; 16], system_from: i64::MIN, version: 0, ordinal: 0 }, 0, Sign::Minus);
-        self.entries.range(start..)
-            .take_while(|((key, ..), _)| hi.is_empty() || key.as_slice() < hi.as_slice())
-            .map(|(_, entry)| entry)
-    }
-
-    /// This section without the entries of versions its flush masks.
-    pub(crate) fn masking(&self, hides: impl Fn(&VersionId) -> bool) -> Self {
-        Self { entries: self.entries.iter().filter(|(_, entry)| !hides(&entry.version))
-            .map(|(order, entry)| (order.clone(), entry.clone())).collect() }
-    }
-
-    pub fn len(&self) -> usize { self.entries.len() }
-
-    pub fn is_empty(&self) -> bool { self.entries.is_empty() }
-}
+pub use rtdb_index::section::HeadSection;
 
 /// Whether the lineage's erase ledgers hide `version` of `table`: erased with its entity, or erased exactly.
 pub fn hidden(erased: &LineageErasures, table: &TableRef, version: &VersionId) -> bool {

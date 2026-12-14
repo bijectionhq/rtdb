@@ -1,6 +1,6 @@
 //! The embedded retained occupancy source for the shared place census.
 
-use std::{collections::BTreeSet, future::ready, slice};
+use std::{collections::BTreeSet, future::ready};
 
 use rtdb_index::{
     occupancy,
@@ -146,14 +146,14 @@ impl PredecessorView<'_> {
     }
 }
 
-struct Occupancy<'a> {
-    sections: &'a [Section],
+struct Occupancy {
+    sections: Vec<Section>,
     cut: u64,
     mask: EraseMask,
 }
 
-impl Occupancy<'_> {
-    fn read(&self) -> IndexRead<'_> { IndexRead::new(self.sections, self.cut, &self.mask) }
+impl Occupancy {
+    fn read(&self) -> IndexRead<'_> { IndexRead::new(&self.sections, self.cut, &self.mask) }
 }
 
 impl State {
@@ -161,7 +161,8 @@ impl State {
         &self, probe: rtdb_typed::reservation::OccupancyProbe<'_>, cut: u64, erased: &BTreeSet<UnitDigest>,
     ) -> Result<bool> {
         let Some(section) = self.sections.get(&occupancy::key(probe.table.clone())) else { return Ok(false); };
-        let entries = section.in_range(&probe.range()).iter().filter(|entry| entry.at <= cut).filter_map(|entry| {
+        let range = probe.range();
+        let entries = section.entries_in(&range).filter(|entry| entry.at <= cut).filter_map(|entry| {
             occupancy::closed(entry, |unit| erased.contains(&UnitDigest(*unit))).map(|hidden| (!hidden).then_some(entry)).transpose()
         });
         occupancy::has_retained(entries, probe.generation)
@@ -172,7 +173,7 @@ impl State {
         frontier: &mut occupancy::Frontier,
     ) -> Result<()> {
         let Some(section) = self.sections.get(&occupancy::key(table.clone())) else { return Ok(()); };
-        let entries = section.in_range(range).iter().filter(|entry| entry.at <= cut).filter_map(|entry| {
+        let entries = section.entries_in(range).filter(|entry| entry.at <= cut).filter_map(|entry| {
             occupancy::closed(entry, |unit| erased.contains(&UnitDigest(*unit))).map(|hidden| (!hidden).then_some(entry)).transpose()
         });
         frontier.offer_run(entries, generation)
@@ -180,11 +181,12 @@ impl State {
 
     fn occupancy_at(
         &self, table: &TableRef, range: &KeyRange, cut: u64, erased: &BTreeSet<UnitDigest>,
-    ) -> Result<Occupancy<'_>> {
-        let sections = self.sections.get(&occupancy::key(table.clone())).map(slice::from_ref).unwrap_or_default();
+    ) -> Result<Occupancy> {
+        let sections: Vec<_> = self.sections.get(&occupancy::key(table.clone()))
+            .map(|section| section.within(range)).into_iter().collect();
         let mut hidden = Vec::new();
         if !erased.is_empty() {
-            for entry in sections.iter().flat_map(|section| section.in_range(range)) {
+            for entry in sections.iter().flat_map(|section| section.entries()) {
                 if occupancy::closed(entry, |unit| erased.contains(&UnitDigest(*unit)))? {
                     hidden.push(entry.version);
                 }

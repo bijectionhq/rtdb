@@ -51,7 +51,7 @@ use rtdb_index::{
     kept_total::{KeptGroup, KeptTotalIdentity},
     projection::VersionId,
     read_token::{AnswerHandle, AnswerReadToken, AnswerRecipeToken, DerivedReadToken, TokenPayload, TokenSealer},
-    section::{IndexDelta, Section, SectionKey},
+    section::{HeadSection, IndexDelta, Section, SectionKey},
     witness::{KeptCount, SummaryClock, WitnessEvidence},
 };
 
@@ -147,7 +147,7 @@ struct State {
     time: Option<Timestamp>,
     incarnation: u64,
     tables: BTreeMap<TableName, Table>,
-    sections: BTreeMap<rtdb_index::section::SectionKey, Section>,
+    sections: BTreeMap<rtdb_index::section::SectionKey, HeadSection>,
     deadlines: deadlines::DeadlineSlots,
     reactions: Arc<ReactionRegistry>,
     reaction_lane_origin: rtdb_typed::changes::lanes::LaneOrigin,

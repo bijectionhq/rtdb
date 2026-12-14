@@ -231,8 +231,9 @@ impl Predecessor for PredecessorView<'_> {
         let masked_rows = (!self.erased.is_empty()).then_some(&data.rows);
         let mask = EraseMask::new(masked_rows.into_iter().flat_map(|rows| rows.values()).flatten()
             .filter(|event| event.erased(self.erased)).map(|event| event.version));
-        let read = IndexRead::new(std::slice::from_ref(section), self.db.head, &mask);
         let range = rtdb_value::index_key::prefix_range(request.prefix.clone());
+        let section = section.within(&range);
+        let read = IndexRead::new(std::slice::from_ref(&section), self.db.head, &mask);
         let time = request.time.0;
         let temporal = request.sliced.then(|| (ValidSlice { from: time, to: time.saturating_add(1) }, time));
         Ok(rtdb_index::derive::ordered_keys(&read, &range, ScanDirection::Forward, temporal).count() as u64)
@@ -311,11 +312,11 @@ impl Predecessor for PredecessorView<'_> {
             let Some(replay) = read::AggregateReplay::new(
                 &table.def.def, query, table.generation, &query.predicate.places, access, label, |_| Ok(()),
             ).map_err(invalid)? else { return Ok(conflict()); };
-            let sections = self.db.state.sections.get(replay.section()).map(std::slice::from_ref).unwrap_or_default();
+            let sections: Vec<_> = self.db.state.sections.get(replay.section()).map(HeadSection::section).into_iter().collect();
             let mask = EraseMask::new(table.rows.values().flatten().filter(|event| event.erased(self.erased)).map(|event| event.version));
             let mut cut = self.db.cut();
             cut.system_time = time;
-            let signed = replay.answer(cut, Some(IndexRead::new(sections, self.db.head, &mask))).map_err(invalid)?;
+            let signed = replay.answer(cut, Some(IndexRead::new(&sections, self.db.head, &mask))).map_err(invalid)?;
             return Ok(if answer.agrees_signed_answer(&signed).map_err(invalid)? { None } else { conflict() });
         }
         let mut memberships = witness.footprint().memberships().peekable();
