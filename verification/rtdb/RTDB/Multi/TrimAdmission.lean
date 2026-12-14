@@ -18,14 +18,7 @@ they are holes (`a_refused_batch_appends_nothing_and_releases_its_versions`). Ev
 frame of a shard other than home and the laggard only while the log above the trim point holds less than `2U`
 (`a_non_laggard_shard_is_admitted_only_under_twice_u`); a refused batch's versions are released at home before the
 refusal. The absolute bound on the bytes above the trim point is the task's question, not proved here.
-(e) Home's own writer submits through the trim gate, as every other writer of stage 1 does (bound in the shell).
-
-Production correspondence (`shells/trim-admission.json`):
-- `rust/crates/shard/src/multi/home.rs`: `admit_terms` (`admitTerms`), `Home::append_group` (the lower read once
-  before the group is checked and appended; the refusal, `refuse`).
-- `rust/crates/shard/src/owner/writer.rs`, `home.rs`: every shard batch's `AppendTerms { admit_before: None, .. }`.
-- `rust/crates/shard/src/owner/flush.rs`: `TrimLedger::admit` (`admitGate`), `TrimGate::submit`.
-- `rust/crates/shard/src/multi/sharded.rs`: `start_shards` (`submit_through` the gate), `writer_parts`.
+(e) Home's own writer submits through the trim gate, as every other writer of stage 1 does.
 -/
 
 namespace RTDB.Multi.TrimAdmission

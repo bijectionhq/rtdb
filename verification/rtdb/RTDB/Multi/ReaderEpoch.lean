@@ -19,12 +19,6 @@ writer's holds. Laws: the progress always names the writer's epoch and never an 
 fenced epoch (below home's) is refused, so no fresh read is answered under it; after a self-recovery every reader of
 the writer, built before or after it, names the fence's epoch; home's epoch never falls, so a writer fenced by a
 failover is refused for good.
-
-Production correspondence (`shells/reader-epoch.json`):
-- `rust/crates/shard/src/owner/reads/fresh.rs`: `ShardProgress::{epoch, hold_epoch}`, `ShardReader` (no epoch field)
-  and its rounds in `fresh`;
-- `rust/crates/shard/src/owner/writer.rs`: `ShardWriter::{hold_epoch, reader, reopen_lost}`;
-- `rust/crates/shard/src/multi/home.rs`: `<Home as ShardPort>::{stream_round, reopen}`, `Home::current`.
 -/
 
 namespace RTDB.Multi.ReaderEpoch

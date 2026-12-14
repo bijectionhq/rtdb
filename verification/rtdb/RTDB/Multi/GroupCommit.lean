@@ -23,14 +23,8 @@ Laws:
   unique across streams by V1), so an adapter submission's Exact seal is the seal of its own append.
 
 Production correspondence (`shells/group-commit.json`):
-- `rust/crates/shard/src/multi/home.rs`: `take_group`, `GROUP_FRAMES`, `Home::lead`'s use of it;
-- `rust/crates/shard/src/owner/writer/entry.rs`: `ShardRequest::alone` (an adapter submission);
-- `rust/crates/shard/src/owner/writer.rs`: `ShardWriter::{run, attempt}` (an adapter submission runs alone in its
-  batch and marks it `alone`);
-- `rust/crates/tx/src/replay.rs`: `StreamIndexes::lsn`; `rust/crates/writer/src/pipeline/cut_evidence.rs`:
-  `WriteView::cut_lsn`.
-The unit test `a_group_takes_the_queue_in_arrival_order_up_to_its_size_and_an_alone_batch_by_itself` (in `home.rs`)
-runs `take_group`.
+- `rust/crates/tx/src/replay.rs` implements `StreamIndexes::lsn`.
+- `rust/crates/writer/src/pipeline/cut_evidence.rs` implements `WriteView::cut_lsn`.
 -/
 
 namespace RTDB.Multi.GroupCommit
