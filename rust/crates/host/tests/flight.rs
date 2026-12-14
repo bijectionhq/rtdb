@@ -202,7 +202,6 @@ async fn flight_redeems_ordered_distinct_from_index_batches_at_the_ticket_basis(
         {_id: 3, world: 1, key: 'b', label: 'public'},
         {_id: 4, world: 1, key: 'c', label: 'public'}", None).await;
     running.flush(DEFAULT_DATABASE).await;
-    running.compact(DEFAULT_DATABASE).await;
 
     let info = client.info("SELECT DISTINCT key FROM docs WHERE world = 1 AND label = 'public' ORDER BY key LIMIT 2", None).await;
     assert_eq!(info.clone().try_decode_schema().unwrap().field(0).data_type(), &DataType::Utf8);

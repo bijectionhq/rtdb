@@ -65,13 +65,24 @@ impl Definitions {
     pub(crate) fn index_declarations(&self, basis: Basis) -> Vec<rtdb_format::derived::IndexDeclaration> {
         let mut declarations = Vec::new();
         for (table, definition) in self.tables(basis) {
-            declarations.extend(definition.indexes.values().filter_map(|index| {
-                let generation = self.index_version(table, index, basis)?.position();
-                Some(index.declaration(table, generation))
-            }));
+            declarations.extend(definition.indexes.values().filter_map(|index| self.ordered_declaration(table, index, basis)));
             declarations.extend(definition.side_indexes.values().cloned());
         }
         declarations
+    }
+
+    pub(crate) fn index_declaration(&self, table: &TableRef, name: &str, basis: Basis) -> Option<rtdb_format::derived::IndexDeclaration> {
+        let definition = self.definition(table, basis).filter(|definition| !definition.dropped)?;
+        if let Some(index) = definition.indexes.get(name) {
+            self.ordered_declaration(table, index, basis)
+        } else {
+            definition.side_indexes.get(name).cloned()
+        }
+    }
+
+    fn ordered_declaration(&self, table: &TableRef, index: &IndexDefinition, basis: Basis) -> Option<rtdb_format::derived::IndexDeclaration> {
+        let generation = self.index_version(table, index, basis)?.position();
+        Some(index.declaration(table, generation))
     }
 
     pub fn count_constraints(&self, basis: Basis) -> impl Iterator<Item = (&TableRef, &str, &CountRange)> {

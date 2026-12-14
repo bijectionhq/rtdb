@@ -212,17 +212,20 @@ impl Partition {
 
     /// Ordered and active side-index declarations in this partition's catalog at its cut.
     pub fn index_declarations(&self) -> Vec<rtdb_format::derived::IndexDeclaration> {
-        let meta = self.read.meta();
-        let basis = match &self.pin {
-            PartitionPin::Owner(_) => rtdb_value::coord::Cut::new(meta.head().basis.database_id(), self.cut().basis.position()),
-            PartitionPin::Whole | PartitionPin::Missing(_) => meta.lookup_basis(self.read.cut().basis),
-        };
-        meta.definitions().index_declarations(basis)
+        self.read.meta().definitions().index_declarations(self.index_basis())
     }
 
-    /// The declaration `name` of `table` in force at the cut ([`Self::declarations`]).
+    /// The ordered or active side-index declaration in force at the admitted cut.
     pub fn declaration(&self, table: &TableRef, name: &str) -> Option<rtdb_format::derived::IndexDeclaration> {
-        self.definition(table)?.side_indexes.get(name).cloned()
+        self.read.meta().definitions().index_declaration(table, name, self.index_basis())
+    }
+
+    fn index_basis(&self) -> rtdb_value::coord::Cut {
+        let meta = self.read.meta();
+        match &self.pin {
+            PartitionPin::Owner(_) => rtdb_value::coord::Cut::new(meta.head().basis.database_id(), self.cut().basis.position()),
+            PartitionPin::Whole | PartitionPin::Missing(_) => meta.lookup_basis(self.read.cut().basis),
+        }
     }
 }
 
