@@ -25,7 +25,7 @@ The fence verifier counts only replies whose certified zone matches the correspo
 Legacy AZ-name rosters cannot be opened as hosted segments or validated from archived fence replies.
 An ambiguous scoped head write is accepted on exact readback of its stored bytes, including RTDB's annex and operation metadata.
 Logkeeper's sole seal entry takes a digest-bound `SealEnvelope` whose CAS selects the transition and exact annex at one predecessor version.
-The digest binds the optional source segment for a same-writer roll and the optional private Restore register input independently.
+The digest binds the optional source segment for a same-writer roll, the optional private Restore register input and the selected Move control independently.
 The seal's predecessor read, conditional write and lost-CAS readback carry the same envelope.
 Restore segment operations have a database-bound read view on the same keeper and writer state, and their writer reseals carry both inputs.
 Resume reopens the preparation under the exact envelope's digest.
@@ -36,8 +36,9 @@ RTDB stages each Park cut create-only within the database's tagged preparation o
 The register opens that exact cut and publishes it with the Cold head in the existing scoped-head encoding.
 Resume retains the selected standing through an explicit annex on the Cold-to-Hot seal.
 The register checks its immutable preparation at the envelope digest and confirms the Hot genesis against the selected Cold head.
-A prepared Home move binds its selected annex to the exact predecessor in the seal envelope.
-The register checks that selection, the Cold image and feed key, and the destination pool in the seal's conditional write.
+A prepared Home move binds its selected control digest to the exact predecessor in the seal envelope.
+The register compares that digest with the selected Move control in the predecessor's annex.
+The conditional write preserves the annex, Cold image and feed key, and authorizes the destination pool.
 The preparation object's compare-and-swap removes entries whose version is strictly before the predecessor of a published seal and advances its retirement watermark.
 A private restore uses its published base for this bound until it exposes its working head.
 The census lists the head prefix. Preparations and retained content-addressed annex evidence live under the separate head-annex prefix.

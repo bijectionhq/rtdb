@@ -483,9 +483,9 @@ impl ScopedHeadRegisters {
         log.with_register_input(db.clone(), input)
     }
 
-    pub(crate) async fn require_prepared_move(
+    pub(crate) async fn move_seal_control(
         &self, db: &DbRef, observed: &HeadObservation, id: Uuid,
-    ) -> ReadResult<()> {
+    ) -> ReadResult<Digest32> {
         let bound = self.source.get().ok_or(Refusal::Unreachable)?;
         if bound.scope.cell != db.cell || bound.scope.pool != db.pool {
             return Err(Refusal::NotInScope);
@@ -495,11 +495,14 @@ impl ScopedHeadRegisters {
         if !record.db.same_database(db) || record.db.pool == db.pool
             || !matches!(&record.head, Head::Cold(_))
             || Versioned::from(record) != observed.head
-            || self.move_control(db, &observed.head).await?.map(|(selected, _)| selected) != Some(id)
         {
             return Err(Refusal::InvalidBasis);
         }
-        Ok(())
+        let control = HeadAnnex::decode(&observed.head.annex).ok_or(Refusal::Corrupted)?
+            .selected_control(ControlKind::Move).ok_or(Refusal::InvalidBasis)?;
+        let (selected, _) = self.open_move_control(db, control).await.map_err(read_error)?;
+        if selected != id { return Err(Refusal::InvalidBasis); }
+        Ok(control.digest)
     }
 
     async fn admit_resume_seal(&self, envelope: &SealEnvelope) -> ReadResult<()> {
@@ -1462,14 +1465,16 @@ impl ScopedHeadRegisters {
                 Ok((head, epoch, cut, last_seal))
             }).transpose()?;
             let prepared = if let Some((head, ..)) = before.as_ref()
-                && head.db.pool != next.db.pool
+                && (head.db.pool != next.db.pool || envelope.is_some_and(|seal| matches!(seal.next(), Next::Move { .. })))
             {
                 let Some(seal) = envelope else { return Err(RegisterError::Lost); };
                 let annex = HeadAnnex::decode(&head.annex).ok_or_else(malformed)?;
+                let control = annex.selected_control(ControlKind::Move).ok_or(RegisterError::Lost)?;
                 if !matches!(seal.next(), Next::Move { to } if *to == next.db.pool)
-                    || !matches!(seal.annex(), SealAnnex::Set(selected) if *selected == head.annex)
+                    || !matches!(seal.annex(), SealAnnex::Keep)
                     || seal.register_input().is_some()
-                    || annex.selected_control(ControlKind::Move).is_none()
+                    || seal.move_control() != Some(control.digest)
+                    || head.db.pool == next.db.pool
                 {
                     return Err(RegisterError::Lost);
                 }
@@ -1671,7 +1676,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn home_move_seal_binds_the_selected_annex() {
+    async fn home_move_seal_binds_the_selected_control_and_preserves_the_annex() {
         use crate::{CellLimits, PoolLog, keeper::{LogTier, Placement}};
         use logkeeper_contract::{NoRoots, NodeId};
         use logkeeper_testkit::{MemoryKeepers, MemorySegmentKeys};
@@ -1698,13 +1703,16 @@ mod tests {
         let id = Uuid::from_u128(20);
         source.fence_parked_for_move(&initial, id, Bytes::from_static(b"move")).await.unwrap();
         let fenced = source.observe_head().await.unwrap();
+        let control = destination.scoped_heads.as_ref().unwrap().move_seal_control(&destination.db, &fenced, id).await.unwrap();
         let envelope = SealEnvelope::new(&destination.db, fenced.head.version, Next::Move { to: destination.db.pool.clone() });
 
         assert!(destination.heads.seal(envelope.clone()).await.is_err());
-        assert!(destination.heads.seal(envelope.clone().with_annex(initial.head.annex)).await.is_err());
+        assert!(destination.heads.seal(envelope.clone().with_move_control([0; 32])).await.is_err());
+        let envelope = envelope.with_move_control(control);
+        assert!(destination.heads.seal(envelope.clone().with_annex(fenced.head.annex.clone())).await.is_err());
         assert_eq!(source.observe_head().await.unwrap().head, fenced.head);
 
-        let sealed = destination.heads.seal(envelope.with_annex(fenced.head.annex.clone())).await.unwrap();
+        let sealed = destination.heads.seal(envelope).await.unwrap();
         let Sealed::Settled(head) = sealed else { panic!("a parked Home stays parked"); };
         assert_eq!(head.version.0, fenced.head.version.0 + 1);
         assert_eq!(head.pool, destination.db.pool);

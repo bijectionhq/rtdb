@@ -427,8 +427,8 @@ invariant DeclaredLossCoversSuffix {
 -- Resume explicitly sets the selected annex on a Cold-to-Hot seal.
 -- The register opens the preparation at the envelope digest and checks the successor plan before installing it.
 -- An envelope rebuilt with changed parts returns a definite EnvelopeMismatch.
--- A prepared Home move seals over the exact observed predecessor and selected Move annex.
--- The conditional register write admits only that annex, the same Cold image and feed identity, and the authorized destination pool.
+-- A prepared Home move carries the selected Move control digest in the seal over its exact observed predecessor.
+-- The conditional register write compares that digest with the predecessor's Move control and keeps its annex, Cold image and feed identity in the authorized destination pool.
 -- When scope refuses an already adopted Move before comparing its version, the caller checks fresh predecessor evidence.
 -- An observation opens any named standing or neutral record by digest and verifies its kind before using it.
 -- The digest-bearing annex preserves the floor, deadline roots and collection coordinates in at most 238 bytes.
