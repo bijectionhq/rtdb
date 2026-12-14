@@ -233,7 +233,7 @@ const REFUSAL_CODES: &[(proto::RecordedRefusalCode, rtdb_value::error::Code)] = 
     (proto::RecordedRefusalCode::VisibilityLabel, crate::errors::VISIBILITY_LABEL),
     (proto::RecordedRefusalCode::WriteScope, crate::errors::WRITE_SCOPE),
     (proto::RecordedRefusalCode::ClockRefused, crate::errors::CLOCK_REFUSED),
-    (proto::RecordedRefusalCode::PlacementImmutable, rtdb_fold_persisted::errors::PLACEMENT_IMMUTABLE),
+    (proto::RecordedRefusalCode::PlacementImmutable, rtdb_catalog::errors::PLACEMENT_IMMUTABLE),
     (proto::RecordedRefusalCode::PlacementLocality, rtdb_fold_persisted::errors::PLACEMENT_LOCALITY),
     (proto::RecordedRefusalCode::ReservedField, rtdb_fold_persisted::errors::RESERVED_FIELD),
     (proto::RecordedRefusalCode::FencesUnenrolled, rtdb_typed::errors::FENCES_UNENROLLED),
