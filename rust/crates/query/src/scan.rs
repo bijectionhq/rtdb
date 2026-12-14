@@ -333,6 +333,10 @@ impl ScanEvaluator for Execution {
     type Narrowing = PushdownFilters;
     type Filter = ScanFilter;
 
+    fn cancellation(&self) -> Option<[&tokio_util::sync::CancellationToken; 2]> {
+        Some([&self.context.cancellation, &self.context.owner_cancellation])
+    }
+
     async fn evaluate_constant(&self, expression: &Expr) -> Result<Value> {
         self.evaluate(&self.scope()?, expression, &Schema::default(), &[]).await
     }

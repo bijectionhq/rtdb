@@ -1,3 +1,5 @@
+use futures::{future::{Either, join_all, select}, lock::Mutex};
+use tokio_util::sync::CancellationToken;
 use std::{collections::{BTreeMap, BTreeSet, BinaryHeap, VecDeque}, ops::ControlFlow, sync::Arc};
 
 use arrow_array::Array;
@@ -6,7 +8,7 @@ use async_trait::async_trait;
 use futures::StreamExt;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_catalog::{CatalogTrie, TrieState, erasure_units_of};
-use rtdb_fold_persisted::live::{IndexBatch, LiveTable, LocatedRows, RowSource};
+use rtdb_fold_persisted::live::{IndexBatch, LiveTable, LocatedRows};
 use rtdb_fold_core::temporal::{HistoryResolver, ResolvedRow, basis::Basis, repr::{PointCell as AsOfResolver, covers_history}};
 use rtdb_format::metadata::{LeafStatistics, MetadataNode, iid_path::{MAX_IID_DEPTH, path_range}};
 use rtdb_format::trie::{PageSummary, PruningOptions, TemporalSummary, select_pages_from_iter, select_pages_with_scratch};
@@ -14,9 +16,9 @@ use rtdb_fold_persisted::snapshot::{Snapshot, masked_event_op, unit_mask_columns
 use rtdb_catalog::ForkCap;
 use rtdb_value::cell::{Cell, CellMask};
 use rtdb_unit_store::cache::{BufferPool, CacheLease};
-use rtdb_plan::{Expr, Field, QualifiedTable, Scan, Schema, TemporalFilter};
-use rtdb_columnar::{BatchCursor, BatchWork, BoxBatchCursor, Column, ColumnBatch, PredicateSelection};
-use rtdb_value::{time::{EventHeader, EventOp, TemporalBounds}, error::{Anomaly, Result}, id::{Iid, StatsSeed, TableRef}, labels::ReadVisibility, timestamp::Timestamp, value::Value};
+use rtdb_plan::{Expr, Field, Scan, Schema};
+use rtdb_columnar::{BatchCursor, BatchWork, Column, ColumnBatch, PredicateSelection};
+use rtdb_value::{time::{EventHeader, EventOp, TemporalBounds}, error::{Anomaly, Result}, id::{Iid, StatsSeed}, labels::ReadVisibility, timestamp::Timestamp, value::Value};
 use rtdb_format::table_keys::TrieKey;
 
 use crate::{invalid, CandidateIids, Head, JoinFilterHeaders, JoinFilterObservation,
@@ -49,6 +51,8 @@ pub trait ScanEvaluator: BatchWork + Clone + Send + 'static {
     type Narrowing: PartitionNarrowing;
     type Filter: PartitionFilter;
 
+    fn cancellation(&self) -> Option<[&CancellationToken; 2]> { None }
+
     async fn evaluate_constant(&self, expression: &Expr) -> Result<Value>;
     async fn select_filter(&self, filter: &Self::Filter, input: &ColumnBatch) -> Result<PredicateSelection>;
 }
@@ -71,6 +75,26 @@ pub fn point_resolver(
     }
 }
 
+const SCAN_WORKERS: usize = 4;
+
+async fn finish_scan_workers<F, T>(workers: impl IntoIterator<Item = F>, cancellation: Option<[&CancellationToken; 2]>) -> Option<Vec<T>>
+where F: std::future::Future<Output = T>,
+{
+    let workers = join_all(workers);
+    let Some([query, owner]) = cancellation else { return Some(workers.await); };
+    let cancelled = async {
+        let query = query.cancelled();
+        let owner = owner.cancelled();
+        futures::pin_mut!(query, owner);
+        select(query, owner).await;
+    };
+    futures::pin_mut!(cancelled, workers);
+    match select(cancelled, workers).await {
+        Either::Left(_) => None,
+        Either::Right((finished, _)) => Some(finished),
+    }
+}
+
 struct ScanReadAhead {
     next_index: usize,
     batch: RangeReadBatch,
@@ -80,14 +104,15 @@ struct ScanReadAhead {
 /// `None` once more than `max_rows` rows would be inspected.
 #[derive(Default)]
 struct FileDescriptors {
-    entries: Vec<Box<dyn RangeFile>>,
+    entries: Vec<Mutex<Box<dyn RangeFile>>>,
     _reservation: Option<Arc<MemoryReservation>>,
 }
 
 impl FileDescriptors {
     fn admit(&mut self, count: usize, descriptor_bytes: usize, memory: &Arc<MemoryBudget>) -> Result<()> {
         if self._reservation.is_some() { return Ok(()); }
-        let bytes = count.checked_mul(descriptor_bytes)
+        let mutex_bytes = size_of::<Mutex<Box<dyn RangeFile>>>() - size_of::<Box<dyn RangeFile>>();
+        let bytes = count.checked_mul(descriptor_bytes.saturating_add(mutex_bytes))
             .and_then(|bytes| bytes.checked_add(256))
             .ok_or_else(|| invalid(crate::errors::SCAN_FILE_SIZE, "Scan file descriptor capacity exceeds addressable memory"))?;
         let reservation = memory.reserve(bytes)?;
@@ -180,13 +205,6 @@ struct LoadedPage { rows: ActiveRows, _reservation: Arc<MemoryReservation> }
 impl ActiveRows {
     fn len(&self) -> usize { match self { Self::Live { rows, .. } => rows.located.len(), Self::File(batch) => batch.len(), Self::Absent => 0 } }
     fn is_empty(&self) -> bool { self.len() == 0 }
-    fn row(&self, index: usize) -> Result<RowSource> {
-        match self {
-            Self::Live { table, rows } => table.row_at(rows.located[index]),
-            Self::File(batch) => Ok(RowSource { batch: Arc::clone(batch), row: index }),
-            Self::Absent => Err(absent_row()),
-        }
-    }
     /// The batch holding row `index`, the slot that names it within this page, and the row's position in it.
     fn batch(&self, index: usize) -> Result<(usize, &Arc<IndexBatch>, u32)> {
         match self {
@@ -314,13 +332,15 @@ pub struct PartitionRead<W: ScanEvaluator> {
 }
 
 pub struct PartitionScan<W: ScanEvaluator> {
-    read: PartitionRead<W>,
+    read: Arc<PartitionRead<W>>,
     visibility: RowVisibility,
     initialized: bool,
-    files: FileDescriptors,
-    pages: PageDescriptors,
+    files: Arc<FileDescriptors>,
+    pages: Arc<PageDescriptors>,
     tasks: Option<ScanTaskPlan>,
     read_ahead: Option<ScanReadAhead>,
+    prefetched: VecDeque<Result<ResolvedScanTask>>,
+    retry: VecDeque<ScanTask>,
     loaded: BTreeMap<usize, LoadedPage>,
     output: VecDeque<rtdb_columnar::ColumnBatch>,
     output_reservation: Option<Arc<MemoryReservation>>,
@@ -334,7 +354,8 @@ pub struct PartitionScan<W: ScanEvaluator> {
 impl<W: ScanEvaluator> PartitionScan<W> {
     pub fn new(read: PartitionRead<W>, observation: Arc<dyn ScanObservation>) -> Self {
         let visibility = RowVisibility::for_partition(&read.snapshot, &read.scan.table.name.table, &read.visibility);
-        Self { read, visibility, candidate_iids: None, initialized: false, files: FileDescriptors::default(), pages: PageDescriptors::default(), tasks: None, read_ahead: None, loaded: BTreeMap::new(),
+        Self { read: Arc::new(read), visibility, candidate_iids: None, initialized: false, files: Arc::default(), pages: Arc::default(), tasks: None, read_ahead: None,
+            prefetched: VecDeque::new(), retry: VecDeque::new(), loaded: BTreeMap::new(),
             output: VecDeque::new(), output_reservation: None, filter: None, observation, join_filter: None, read_any_rows: false }
     }
     pub fn projected(mut self, candidates: Option<CandidateIids>, join_filter: Option<Arc<dyn JoinFilterObservation>>) -> Self {
@@ -387,10 +408,12 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         debug_assert!(self.loaded.is_empty() && self.output.is_empty());
         self.candidate_iids = Some(candidates);
         self.initialized = false;
-        self.files = FileDescriptors::default();
-        self.pages = PageDescriptors::default();
+        self.files = Arc::default();
+        self.pages = Arc::default();
         self.tasks = None;
         self.read_ahead = None;
+        self.prefetched.clear();
+        self.retry.clear();
     }
 
     fn pruning(&self) -> PruningOptions {
@@ -541,7 +564,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             let OpenedRange { metadata, file: reader } = source.open_range(slug, trie, memory,
                 &mut |descriptor_bytes| files.admit(file_count, descriptor_bytes, memory)).await?;
             let file = files.entries.len();
-            files.entries.push(reader);
+            files.entries.push(Mutex::new(reader));
             let metadata = &metadata.file;
             let trie_recency = recency(trie.key.recency())?;
             let trie_key = Arc::new(trie.key.clone());
@@ -586,8 +609,8 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         drop(candidate_reservation);
         for (index, page) in pages.entries.iter_mut().enumerate() { page.summary.page_index = u32::try_from(index).map_err(|error| invalid(crate::errors::PAGE_COUNT, error))?; }
         self.tasks = Some(ScanTaskPlan::new(pages.entries.iter().map(|page|PageRange { lower: page.lower,upper: page.upper }),self.read.evaluator.memory())?);
-        self.files = files;
-        self.pages = pages;
+        self.files = Arc::new(files);
+        self.pages = Arc::new(pages);
         self.initialized = true;
         Ok(())
     }
@@ -602,7 +625,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             return Ok(None);
         }
         let PageSource::File { file, .. } = self.pages.entries[selected[0]].source else { return Ok(None) };
-        let data = &mut self.files.entries[file];
+        let mut data = self.files.entries[file].lock().await;
         let mut candidates = [0; SCAN_BATCH_PAGES];
         let mut count = 0;
         for &index in selected.iter().take(SCAN_BATCH_PAGES) {
@@ -623,7 +646,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             return Ok(None);
         }
         let PageSource::File { file, page, .. } = self.pages.entries[index].source else { return Ok(None); };
-        let data = &self.files.entries[file];
+        let Some(data) = self.files.entries[file].try_lock() else { return Ok(None); };
         let memory = self.read.evaluator.memory();
         let is_loaded = |index, _page| self.loaded.contains_key(&index);
         let tasks = &mut self.tasks;
@@ -681,7 +704,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                         columns.push(column.to_owned());
                     }
                 }
-                let batch = self.files.entries[*file].decode(RangePageRead {
+                let batch = self.files.entries[*file].lock().await.decode(RangePageRead {
                     page: *page_index, columns, wire, memory: context.memory(),
                 }).await?;
                 if self.observation.observes_projection() {
@@ -754,15 +777,94 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         if !self.initialized { self.initialize().await?; }
         loop {
             self.read.evaluator.check_cancelled()?;
+            if let Some(result) = self.prefetched.pop_front() {
+                if result.is_err() { self.prefetched.clear(); }
+                return result.map(Some);
+            }
+            if let Some(task) = self.retry.pop_front() {
+                return self.resolve_task(&task).await.map(Some);
+            }
             let task = self.tasks.as_mut().map(ScanTaskPlan::next).transpose()?.flatten();
             let Some(task) = task else { self.read_ahead = None; self.loaded.clear(); return Ok(None); };
-            if self.path_matches(task.range.lower, task.range.upper) {
-                return self.resolve_task(task).await.map(Some);
+            if !self.path_matches(task.range.lower, task.range.upper) { continue; }
+            let Some(reservation) = self.parallel_reservation() else {
+                return self.resolve_task(&task).await.map(Some);
+            };
+            let mut tasks = self.independent_tasks(task);
+            if tasks.len() == 1 { return self.resolve_task(&tasks.pop_front().unwrap()).await.map(Some); }
+            let workers = tasks.iter().map(|task| {
+                let mut worker = self.task_worker();
+                async move {
+                    let result = worker.resolve_task(task).await;
+                    (result, worker.read_any_rows, worker.loaded)
+                }
+            }).collect::<Vec<_>>();
+            let Some(resolved) = finish_scan_workers(workers, self.read.evaluator.cancellation()).await else {
+                self.read.evaluator.check_cancelled()?;
+                unreachable!("A scan cancellation token was set");
+            };
+            drop(reservation);
+            self.read.evaluator.check_cancelled()?;
+            if resolved.iter().any(|(result, _, _)| result.as_ref().is_err_and(|error| {
+                error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted))
+            })) {
+                self.retry = tasks;
+                continue;
+            }
+            let last = tasks.back().expect("The worker group is nonempty").range.upper;
+            for (result, read_rows, loaded) in resolved {
+                self.read_any_rows |= read_rows;
+                self.loaded.extend(loaded.into_iter().filter(|(index, _)| self.pages.entries[*index].upper > last));
+                self.prefetched.push_back(result);
             }
         }
     }
 
-    async fn resolve_task(&mut self, task: ScanTask) -> Result<ResolvedScanTask> {
+    fn parallel_reservation(&self) -> Option<Arc<MemoryReservation>> {
+        const MIN_HEADROOM: usize = 8 << 20;
+        let memory = self.read.evaluator.memory();
+        if self.read_ahead.is_some() || !self.loaded.is_empty()
+            || self.read.confined.is_some() || self.read.scan.access.points().is_some()
+            || self.candidate_iids.is_some() || self.read.pushdowns.is_some()
+            || memory.limit_bytes().saturating_sub(memory.used_bytes()) < MIN_HEADROOM
+        {
+            return None;
+        }
+        memory.try_reserve(SCAN_WORKERS * (size_of::<Self>() + 4096))
+    }
+
+    fn independent_tasks(&mut self, first: ScanTask) -> VecDeque<ScanTask> {
+        let single_file = |task: &ScanTask| {
+            let [index] = task.pages.as_slice() else { return None; };
+            match self.pages.entries[*index].source {
+                PageSource::File { file, .. } => Some(file),
+                PageSource::Live { .. } => None,
+            }
+        };
+        let mut files = [None; SCAN_WORKERS];
+        files[0] = single_file(&first);
+        let mut tasks = VecDeque::from([first]);
+        let Some(plan) = self.tasks.as_mut().filter(|_| files[0].is_some()) else { return tasks; };
+        for index in 1..SCAN_WORKERS {
+            let Some(file) = plan.look_ahead(0).and_then(single_file) else { break; };
+            if files[..index].contains(&Some(file)) { break; }
+            files[index] = Some(file);
+            tasks.push_back(plan.next().expect("Lookahead retains a task").expect("The task was just inspected"));
+        }
+        tasks
+    }
+
+    fn task_worker(&self) -> Self {
+        Self {
+            read: Arc::clone(&self.read), visibility: self.visibility.clone(), initialized: true,
+            files: Arc::clone(&self.files), pages: Arc::clone(&self.pages), tasks: None, read_ahead: None,
+            prefetched: VecDeque::new(), retry: VecDeque::new(), loaded: BTreeMap::new(), output: VecDeque::new(),
+            output_reservation: None, filter: None, observation: Arc::clone(&self.observation),
+            join_filter: self.join_filter.clone(), read_any_rows: false, candidate_iids: None,
+        }
+    }
+
+    async fn resolve_task(&mut self, task: &ScanTask) -> Result<ResolvedScanTask> {
         let bound = task.pages.len().checked_mul(std::mem::size_of::<PageSummary>() + std::mem::size_of::<Head>() + std::mem::size_of::<rtdb_columnar::ColumnBatch>() + 256).and_then(|bytes|bytes.checked_add(4096)).ok_or_else(||invalid(crate::errors::SCAN_TASK_SIZE,"Scan task scratch exceeds addressable memory"))?;
         let reservation = self.read.evaluator.memory().reserve(bound)?;
         let entries = &self.pages.entries;
@@ -1033,4 +1135,39 @@ impl<W: ScanEvaluator> PartitionScan<W> {
 
 fn recency(date: Option<rtdb_value::calendar::CivilDate>) -> Result<Timestamp> {
     date.map(|date| date.epoch_day().checked_mul(86_400_000_000).map(Timestamp).ok_or_else(|| invalid(crate::errors::RECENCY, "Trie recency exceeds microsecond range"))).unwrap_or(Ok(Timestamp::MAX))
+}
+
+
+#[cfg(test)]
+mod worker_tests {
+    use super::*;
+    use std::{future::poll_fn, task::Poll};
+    use futures::channel::oneshot;
+
+    #[tokio::test]
+    async fn concurrent_scan_workers_return_iid_partitions_in_plan_order() {
+        let (second_reached, first_resume) = oneshot::channel();
+        let first = async { first_resume.await.unwrap(); 0 };
+        let second = async { second_reached.send(()).unwrap(); 1 };
+        let workers: [futures::future::BoxFuture<'_, usize>; 2] = [Box::pin(first), Box::pin(second)];
+        let finished = finish_scan_workers(workers, None).await.unwrap();
+        assert_eq!(finished, [0, 1]);
+    }
+
+    #[tokio::test]
+    async fn either_scan_token_cancels_pending_workers_and_releases_their_charges() {
+        for owner in [false, true] {
+            let memory = MemoryBudget::new(1024);
+            let tokens = [CancellationToken::new(), CancellationToken::new()];
+            let charge = memory.reserve(512).unwrap();
+            let cancel = &tokens[usize::from(owner)];
+            let worker = poll_fn(move |_| {
+                assert_eq!(charge.bytes(), 512);
+                cancel.cancel();
+                Poll::<()>::Pending
+            });
+            assert!(finish_scan_workers([worker], Some([&tokens[0], &tokens[1]])).await.is_none());
+            assert_eq!(memory.used_bytes(), 0);
+        }
+    }
 }

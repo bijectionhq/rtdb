@@ -24,6 +24,7 @@ use crate::point_read::{PointOutcome, PointRead, gather::PointGatherer};
 mod basis;
 mod erased_under_view;
 mod recency;
+mod parallel;
 
 
 async fn visit_trie_iids(
@@ -445,7 +446,9 @@ async fn assert_descriptor_lifetime(snapshot: Snapshot, table: TableRef, store: 
     let cursor_open = memory.used_bytes();
     let candidate_extent = if files_used == 0 { 0 } else { std::mem::size_of::<&CatalogTrie>() + 256 };
     let selected_extent = if files_used == 0 { 0 } else { std::mem::size_of::<usize>() + 256 };
-    let file_extent = if files_used == 0 { 0 } else { std::mem::size_of::<PageReader>() + 256 };
+    let mutex_bytes = size_of::<futures::lock::Mutex<Box<dyn rtdb_query_scan::RangeFile>>>()
+        - size_of::<Box<dyn rtdb_query_scan::RangeFile>>();
+    let file_extent = if files_used == 0 { 0 } else { size_of::<PageReader>() + mutex_bytes + 256 };
     let stack_extent = if files_used == 0 { 0 } else { 4 * std::mem::size_of::<MetadataVisit>() + 256 };
     if files_used != 0 {
         let pressure = memory.reserve(memory.limit_bytes() - cursor_open - (candidate_extent - 1)).unwrap();
