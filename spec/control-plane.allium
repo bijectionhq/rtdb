@@ -73,7 +73,8 @@
 -- Both entries are created before a first fence append.
 -- The disposal index uses the same register family and write authority as the namespace directory.
 -- After writers switch to the indexed enrollment protocol, disposal completes a backfill of earlier namespace entries before deleting them.
--- Control checkpoints each backfill page after publishing its entries and resumes an interrupted backfill at the last checkpoint.
+-- Control checkpoints the provider cursor after publishing each backfill page and resumes an interrupted backfill at that cursor.
+-- An older lexical checkpoint restarts the backfill with provider cursors.
 -- Listing enrollments uses the authenticated principal's fence namespace, in ledger and database order after the last returned pair.
 -- A dropped database is identified by its terminal evidence until disposal removes its directory entries.
 -- Terminal disposal lists only the indexed database's enrollment attempts.

@@ -4,6 +4,7 @@ pub mod rebuild;
 
 use std::{collections::BTreeSet, num::NonZeroU64};
 
+use rtdb_blob::ListContinuation;
 use rtdb_store::register::{CasOutcome, Cell, Register, RegisterKey, RegisterStore, Tagged};
 use rtdb_typed::fence::{FenceIssuer, FenceLineage, FenceNamespace, FenceRegister, LineageStamp};
 use rtdb_unit_store::{crypt::lineage, unit_store::UnitStore};
@@ -90,7 +91,10 @@ enum HeldEnrollment {
 
 #[derive(Serialize, Deserialize)]
 enum EnrollmentCutover {
-    IndexedThrough(String),
+    /// An earlier lexical checkpoint restarts at the beginning of the native inventory.
+    #[serde(rename = "IndexedThrough")]
+    RestartBackfill(String),
+    Scanning(ListContinuation),
     Complete,
 }
 
@@ -184,26 +188,22 @@ impl FenceEnrollments {
         let prefix = self.store.prefix(self.cell.as_str(), &[])?;
         loop {
             let progress = self.cutover.read(&cursor).await?;
-            let after = match progress.as_ref().map(|progress| &progress.value) {
+            let continuation = match progress.as_ref().map(|progress| &progress.value) {
                 Some(EnrollmentCutover::Complete) => return Ok(()),
-                Some(EnrollmentCutover::IndexedThrough(key)) => Some(key.as_str()),
-                None => None,
+                Some(EnrollmentCutover::Scanning(next)) => Some(next),
+                Some(EnrollmentCutover::RestartBackfill(_)) | None => None,
             };
-            let page = self.store.list_page(&prefix, after, ENROLLMENT_PAGE_SIZE).await?;
-            for key in &page {
-                let (namespace, enrollment) = key.strip_prefix(prefix.as_str())
+            let (page, next) = self.store.scan_page(&prefix, continuation, ENROLLMENT_PAGE_SIZE).await?;
+            for key in page {
+                let (namespace, enrollment) = key.as_str().strip_prefix(prefix.as_str())
                     .and_then(|suffix| suffix.split_once('/')).ok_or_else(invalid_record)?;
                 if namespace == ENROLLMENTS_BY_DATABASE { continue; }
                 let namespace = parse_namespace(namespace).ok_or_else(invalid_record)?;
                 let enrollment = FenceEnrollment::parse(enrollment).ok_or_else(invalid_record)?;
                 self.index(namespace, enrollment).await?;
             }
-            let done = page.len() < ENROLLMENT_PAGE_SIZE;
-            let next = if done {
-                EnrollmentCutover::Complete
-            } else {
-                EnrollmentCutover::IndexedThrough(page.into_iter().last().ok_or_else(invalid_record)?)
-            };
+            let next = next.map_or(EnrollmentCutover::Complete, EnrollmentCutover::Scanning);
+            let done = matches!(next, EnrollmentCutover::Complete);
             let advanced = self.cutover.cas(&cursor, progress.as_ref().map(|held| &held.tag), &next).await?;
             if done && matches!(advanced, CasOutcome::Applied(_)) { return Ok(()); }
         }
@@ -554,7 +554,11 @@ mod tests {
         let scanned = enrollments.store.key(cell.as_str(), &["0"]).unwrap();
         enrollments.store.create(&scanned, &HeldEnrollment::Legacy(())).await.unwrap();
         let cursor = enrollments.cutover.key(cell.as_str(), &[DISPOSAL_INDEX_CUTOVER]).unwrap();
-        enrollments.cutover.create(&cursor, &EnrollmentCutover::IndexedThrough(scanned.as_str().into())).await.unwrap();
+        let family = enrollments.store.prefix(cell.as_str(), &[]).unwrap();
+        let (_, next) = enrollments.store.scan_page(&family, None, 1).await.unwrap();
+        let next = next.unwrap();
+        assert_eq!(next.as_str(), scanned.as_str());
+        enrollments.cutover.create(&cursor, &EnrollmentCutover::Scanning(next)).await.unwrap();
 
         enrollments.remove_disposed(database).await.unwrap();
         assert!(enrollments.list(namespace, None, 10).await.unwrap().is_empty());
