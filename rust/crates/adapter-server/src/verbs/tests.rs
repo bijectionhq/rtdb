@@ -1498,7 +1498,9 @@ fn positioned_change_reply_checks_delivery_count_and_shared_image_bytes() {
     };
     let mut interests = InterestIndex::default();
     for id in [1, 2] {
-        interests.register_scoped(id, selection.clone(), ReaderScope::Unrestricted, None).unwrap();
+        let admission = rtdb_adapter_protocol::interests::Admission::request(ReaderScope::Unrestricted);
+        assert!(interests.register_authority(id, admission, None));
+        interests.register(id, selection.clone(), id, None).unwrap();
     }
     let event = proto::RowEvent {
         interest: 1, table: Some(items()), place: Bytes::from_static(b"home"), id: Bytes::from_static(b"a"),
