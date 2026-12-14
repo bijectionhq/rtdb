@@ -31,7 +31,7 @@ impl std::fmt::Debug for AzureConfig {
             .field("storage_account", &self.storage_account)
             .field("container", &self.container)
             .field("prefix", &self.prefix)
-            .field("storage_account_endpoint", &self.storage_account_endpoint)
+            .field("storage_account_endpoint", &self.storage_account_endpoint.as_ref().map(|_| "[redacted]"))
             .finish_non_exhaustive()
     }
 }
@@ -46,16 +46,16 @@ impl AzureConfig {
         }
     }
 
-    pub fn object_prefix(&self, storage_root: &StorageRoot) -> Result<ObjectKey> {
+    pub fn object_prefix(&self, storage_root: &StorageRoot) -> Result<Option<ObjectKey>> {
         let base = match self.prefix.as_deref().filter(|prefix| !prefix.is_empty()) {
             Some(prefix) => Some(ObjectKey::new(prefix)?),
             None => None,
         };
         match (base, storage_root.prefix()) {
-            (Some(base), Some(root)) => base.join(root),
-            (Some(base), None) => Ok(base),
-            (None, Some(root)) => Ok(root.clone()),
-            (None, None) => ObjectKey::new("root"),
+            (Some(base), Some(root)) => base.join(root).map(Some),
+            (Some(base), None) => Ok(Some(base)),
+            (None, Some(root)) => Ok(Some(root.clone())),
+            (None, None) => Ok(None),
         }
     }
 

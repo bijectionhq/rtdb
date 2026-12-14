@@ -22,12 +22,14 @@ base64.workspace = true
 bytes.workspace = true
 uuid.workspace = true
 quick-xml = { version = "=0.39.4", features = ["serialize"] }
+sha2.workspace = true
+tokio.workspace = true
+zeroize = { workspace = true, features = ["derive"] }
 
 [dev-dependencies]
 rtdb-budget.workspace = true
 rtdb-net.workspace = true
 tempfile.workspace = true
-tokio.workspace = true
 
 [lints]
 workspace = true

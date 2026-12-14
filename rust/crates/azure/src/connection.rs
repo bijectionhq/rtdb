@@ -20,7 +20,7 @@ pub(crate) fn resolve_endpoint(config: &AzureConfig) -> Result<ResolvedEndpoint>
         .clone()
         .unwrap_or_else(|| format!("https://{}.blob.core.windows.net", config.storage_account));
     let url = Url::parse(&raw)
-        .map_err(|_| Error::probe_refused("azure", format!("invalid Azure endpoint URL: {raw}")))?;
+        .map_err(|_| Error::probe_refused("azure", "invalid Azure endpoint URL"))?;
     if !matches!(url.scheme(), "http" | "https")
         || url.host_str().is_none()
         || !url.username().is_empty()

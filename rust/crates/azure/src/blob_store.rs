@@ -6,9 +6,7 @@
 //! properties once at open, and mints an exact [`NamespaceId`] from the probed facts.
 
 use std::{
-    collections::BTreeMap,
-    fs::File,
-    io::Read,
+    collections::{BTreeMap, HashSet},
     num::NonZeroUsize,
     ops::Range,
     sync::Arc,
@@ -26,7 +24,7 @@ use rtdb_blob::{
     ExpectedObject, ForkCancellation, ForkUploadId, ForkUploadToken, Holds, IoRegion,
     ListContinuation, ListPage, Locality, NamespaceId, ObjectKey, OpenedProvider, ProviderProfile,
     ReadContext, ReplaceOutcome, RetentionHolds, RetirementHandle, StageExpiry, StagePayload,
-    StorageRoot, Tag, UploadToken, VersionEntry, VersionInventory, VersionPage, Versioning,
+    StorageRoot, Tag, TaggedObject, UploadToken, VersionEntry, VersionInventory, VersionPage, Versioning,
     error::{Error, Result},
     object::ProviderChild,
     sha256, strong_entity_tag,
@@ -37,8 +35,11 @@ use rtdb_value::{
     timestamp::Timestamp,
 };
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use tokio::{fs::File, io::AsyncReadExt};
 use url::Url;
 use uuid::Uuid;
+use zeroize::Zeroizing;
 
 use crate::{
     AzureConfig,
@@ -52,6 +53,7 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
 
 const AZURE_API_VERSION: &str = "2023-11-03";
 const AZURE_BLOCK_BYTES: usize = 4 * 1024 * 1024;
+const AZURE_MAX_BLOCKS: usize = 50_000;
 /// Azure automatically garbage-collects uncommitted blocks after 7 days.
 const AZURE_UNCOMMITTED_BLOCK_EXPIRY: Duration = Duration::from_secs(7 * 86_400);
 
@@ -64,6 +66,7 @@ struct AzureUploadTokenPayload {
 
 /// Passive native Azure Blob byte store implementing [`BlobStore`], [`BlobRetirement`],
 /// [`VersionInventory`], and [`RetentionHolds`].
+#[derive(Clone)]
 pub struct AzureBlobStore {
     client: HttpClient<Infrastructure>,
     account: String,
@@ -100,8 +103,113 @@ impl AzureBlobStore {
 
     fn decode_token(&self, token: &UploadToken) -> Result<AzureUploadTokenPayload> {
         token.verify_namespace(&self.namespace)?;
-        serde_json::from_slice(token.opaque())
-            .map_err(|error| Error::Task(format!("malformed Azure upload token: {error}")))
+        let payload: AzureUploadTokenPayload = serde_json::from_slice(token.opaque())
+            .map_err(|error| Error::Task(format!("malformed Azure upload token: {error}")))?;
+        if payload.block_ids.is_empty() || payload.block_ids.len() > AZURE_MAX_BLOCKS
+            || !payload.block_ids.iter().all(|id| valid_block_id(id))
+        {
+            return Err(Error::Task("Azure upload token carries invalid block IDs".into()));
+        }
+        Ok(payload)
+    }
+
+    fn response_version(&self, physical: &ObjectKey, headers: &HeaderMap) -> Option<PhysicalObjectVersion> {
+        headers.get("x-ms-version-id").and_then(|value| value.to_str().ok())
+            .filter(|value| !value.is_empty())
+            .map(|value| PhysicalObjectVersion {
+                namespace: self.azure_namespace.clone(),
+                key: physical.to_string(),
+                version: value.to_owned(),
+            })
+    }
+
+    async fn read_observed(
+        &self,
+        key: &ObjectKey,
+        range: Option<Range<u64>>,
+        ctx: &ReadContext,
+    ) -> Result<(Bytes, Option<PhysicalObjectVersion>)> {
+        if let Some(r) = &range {
+            if r.start > r.end {
+                return Err(Error::InvalidRange { key: key.to_string(), start: r.start, end: r.end, length: 0 });
+            }
+            if r.is_empty() {
+                let meta = self.head(key, ctx).await?;
+                if r.end > meta.size {
+                    return Err(Error::InvalidRange { key: key.to_string(), start: r.start, end: r.end, length: meta.size });
+                }
+                return Ok((Bytes::new(), meta.version));
+            }
+        }
+        let bytes_hint = range.as_ref().map_or(0, |r| r.end - r.start);
+        let key = key.clone();
+        let store = self.clone();
+        self.io.run_async_sized(ctx, bytes_hint, async move {
+            let key = &key;
+            let physical = store.physical_key(key)?;
+            let url = store.blob_url(&physical)?;
+            let range_hdr = range.as_ref().map(|r| format!("bytes={}-{}", r.start, r.end - 1));
+            let headers: Vec<(&str, &str)> = range_hdr.as_deref().map(|v| ("x-ms-range", v)).into_iter().collect();
+            let response = store.send_authed(key, Method::GET, &url, Bytes::new(), &headers).await?;
+            let status = response.status().as_u16();
+            if !response.status().is_success() {
+                let text = response.text().await.unwrap_or_default();
+                return Err(map_status(key, status, &text));
+            }
+            let version = store.response_version(&physical, response.headers());
+            let bytes = response.bytes().await.map_err(|error| Error::Remote {
+                key: key.to_string(),
+                message: error.to_string(),
+            })?;
+            if let Some(r) = &range {
+                if bytes.len() as u64 != r.end - r.start {
+                    return Err(Error::InvalidRange {
+                        key: key.to_string(),
+                        start: r.start,
+                        end: r.end,
+                        length: r.start.saturating_add(bytes.len() as u64),
+                    });
+                }
+            }
+            Ok((bytes, version))
+        }).await
+    }
+
+    async fn read_conditional(
+        &self,
+        key: &ObjectKey,
+        known: Option<&Tag>,
+        ctx: &ReadContext,
+    ) -> Result<TaggedObject> {
+        let known = known.map(conditional_etag).transpose()?.map(str::to_owned);
+        let key = key.clone();
+        let store = self.clone();
+        let result = self.io.run_async(ctx, async move {
+            let key = &key;
+            let physical = store.physical_key(key)?;
+            let url = store.blob_url(&physical)?;
+            let headers = known.as_deref().map(|value| [("if-none-match", value)]);
+            let response = store.send_authed(key, Method::GET, &url, Bytes::new(), headers.as_ref().map_or(&[], |h| h.as_slice())).await?;
+            let status = response.status().as_u16();
+            if status == 304 && known.is_some() {
+                return Ok(TaggedObject::Unchanged);
+            }
+            if !response.status().is_success() {
+                let text = response.text().await.unwrap_or_default();
+                return Err(map_status(key, status, &text));
+            }
+            let tag = require_etag(key, response.headers())?;
+            let bytes = response.bytes().await.map_err(|error| Error::Remote {
+                key: key.to_string(),
+                message: error.to_string(),
+            })?;
+            Ok(TaggedObject::Changed(bytes, tag))
+        }).await;
+        // A missing result remains an error until the I/O region has checked the lease.
+        match result {
+            Err(Error::MissingObject(_)) => Ok(TaggedObject::Missing),
+            result => result,
+        }
     }
 
     async fn listing_page(
@@ -203,7 +311,7 @@ async fn send_azure_request(
             .map_err(|error| Error::Task(format!("invalid header name {name}: {error}")))?;
         let hval = http::header::HeaderValue::from_str(value)
             .map_err(|error| Error::Task(format!("invalid header value for {name}: {error}")))?;
-        headers.insert(hname, hval);
+        headers.append(hname, hval);
     }
 
     let auth_header = match auth {
@@ -235,9 +343,9 @@ fn sign_shared_key(
     content_length: usize,
     headers: &HeaderMap,
 ) -> std::result::Result<String, String> {
-    let key_bytes = base64::engine::general_purpose::STANDARD
+    let key_bytes = Zeroizing::new(base64::engine::general_purpose::STANDARD
         .decode(b64_key)
-        .map_err(|error| format!("invalid Azure shared key base64: {error}"))?;
+        .map_err(|error| format!("invalid Azure shared key base64: {error}"))?);
     let h = |name: &str| {
         headers
             .get(name)
@@ -250,20 +358,18 @@ fn sign_shared_key(
         content_length.to_string()
     };
 
-    let mut x_ms: BTreeMap<String, String> = BTreeMap::new();
+    let mut x_ms = BTreeMap::<&str, Vec<&str>>::new();
     for (name, value) in headers {
-        let lower = name.as_str().to_ascii_lowercase();
-        if lower.starts_with("x-ms-") {
-            if let Ok(v) = value.to_str() {
-                x_ms.insert(lower, v.trim().to_owned());
-            }
+        if name.as_str().starts_with("x-ms-") {
+            let value = value.to_str().map_err(|_| format!("invalid Azure signing header {name}"))?;
+            x_ms.entry(name.as_str()).or_default().push(value.trim());
         }
     }
     let mut canonical_headers = String::new();
-    for (k, v) in &x_ms {
-        canonical_headers.push_str(k);
+    for (name, values) in x_ms {
+        canonical_headers.push_str(name);
         canonical_headers.push(':');
-        canonical_headers.push_str(v);
+        canonical_headers.push_str(&values.join(","));
         canonical_headers.push('\n');
     }
 
@@ -328,10 +434,7 @@ async fn open_probed(
     io: Arc<IoRegion>,
 ) -> Result<(Arc<AzureBlobStore>, ProviderProfile)> {
     let resolved = resolve_endpoint(config)?;
-    let prefix = match config.prefix.as_deref().filter(|p| !p.is_empty()) {
-        Some(p) => Some(ObjectKey::new(p)?),
-        None => None,
-    };
+    let prefix = config.object_prefix(&StorageRoot::root())?;
     let mut container_url = resolved.endpoint.clone();
     container_url
         .path_segments_mut()
@@ -341,37 +444,43 @@ async fn open_probed(
 
     client.admit_origin(resolved.endpoint.as_str()).map_err(|error| Error::probe_refused("azure", error.to_string()))?;
 
-    let cred = credentials
-        .credential()
-        .await
-        .map_err(|error| Error::probe_refused("azure", format!("credential probe failed: {error}")))?;
+    let probe_credentials = credentials.clone();
+    let probe_client = client.clone();
+    let container = config.container.clone();
     let mut probe_url = container_url.clone();
     probe_url.query_pairs_mut().append_pair("restype", "container");
-    let probe_key = ObjectKey::new("probe").expect("valid");
-    let response = send_azure_request(&client, &cred.auth, &probe_key, Method::GET, &probe_url, Bytes::new(), &[])
-        .await
-        .map_err(|error| Error::probe_refused("azure", format!("container probe failed: {error}")))?;
-    if !response.status().is_success() {
-        return Err(Error::probe_refused(
-            "azure",
-            format!(
-                "container {} probe returned HTTP {} (container creation is a host provisioning command)",
-                config.container,
-                response.status().as_u16()
-            ),
-        ));
-    }
+    let (has_immutability, versioned_header) = io.run_async(&ReadContext::foreground(), async move {
+        let cred = probe_credentials
+            .credential()
+            .await
+            .map_err(|error| Error::probe_refused("azure", format!("credential probe failed: {error}")))?;
+        let probe_key = ObjectKey::new("probe").expect("valid");
+        let response = send_azure_request(&probe_client, &cred.auth, &probe_key, Method::GET, &probe_url, Bytes::new(), &[])
+            .await
+            .map_err(|error| Error::probe_refused("azure", format!("container probe failed: {error}")))?;
+        if !response.status().is_success() {
+            return Err(Error::probe_refused(
+                "azure",
+                format!(
+                    "container {} probe returned HTTP {} (container creation is a host provisioning command)",
+                    container,
+                    response.status().as_u16()
+                ),
+            ));
+        }
 
-    let has_immutability = response
-        .headers()
-        .get("x-ms-has-immutability-policy")
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.eq_ignore_ascii_case("true"));
-    let versioned_header = response
-        .headers()
-        .get("x-ms-versioning-enabled")
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.eq_ignore_ascii_case("true"));
+        let has_immutability = response
+            .headers()
+            .get("x-ms-has-immutability-policy")
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.eq_ignore_ascii_case("true"));
+        let versioned_header = response
+            .headers()
+            .get("x-ms-versioning-enabled")
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.eq_ignore_ascii_case("true"));
+        Ok((has_immutability, versioned_header))
+    }).await?;
 
     let namespace = NamespaceId::from_probe(format!(
         "azure:{}:{}:{}",
@@ -427,21 +536,23 @@ fn map_status(key: &ObjectKey, status: u16, body: &str) -> Error {
     }
 }
 
-fn require_write_etag(tag: &Tag) -> Result<&str> {
+fn conditional_etag(tag: &Tag) -> Result<&str> {
     let value = tag.0.trim();
     if value == "*" || value.is_empty() || value.starts_with("W/") || value.starts_with("w/") {
-        return Err(Error::Task("Azure conditional writes require a strong ETag".into()));
+        return Err(Error::Task("Azure preconditions require a strong ETag".into()));
     }
     Ok(value)
 }
 
+fn require_strong_etag(key: &ObjectKey, value: Option<&str>) -> Result<Tag> {
+    strong_entity_tag(value).filter(|tag| tag != "*").map(Tag).ok_or_else(|| Error::Remote {
+        key: key.to_string(),
+        message: "Azure response lacked a strong ETag".into(),
+    })
+}
+
 fn require_etag(key: &ObjectKey, headers: &HeaderMap) -> Result<Tag> {
-    strong_entity_tag(headers.get("etag").and_then(|v| v.to_str().ok()))
-        .map(Tag)
-        .ok_or_else(|| Error::Remote {
-            key: key.to_string(),
-            message: "Azure response lacked a strong ETag".into(),
-        })
+    require_strong_etag(key, headers.get("etag").and_then(|value| value.to_str().ok()))
 }
 
 #[derive(Deserialize)]
@@ -643,169 +754,131 @@ impl BlobStore for AzureBlobStore {
     }
 
     async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome> {
-        let physical = self.physical_key(key)?;
-        let url = self.blob_url(&physical)?;
-        let response = self
-            .send_authed(
-                key,
-                Method::PUT,
-                &url,
-                bytes,
-                &[("x-ms-blob-type", "BlockBlob"), ("if-none-match", "*")],
-            )
-            .await?;
-        let status = response.status().as_u16();
-        if status == 409 || status == 412 {
-            return Ok(CreateOutcome::Occupied);
-        }
-        if !response.status().is_success() {
-            let text = response.text().await.unwrap_or_default();
-            return Err(map_status(key, status, &text));
-        }
-        Ok(CreateOutcome::Created(require_etag(key, response.headers())?))
+        let key = key.clone();
+        let store = self.clone();
+        self.io.run_async(&ReadContext::foreground(), async move {
+            let key = &key;
+            let physical = store.physical_key(key)?;
+            let url = store.blob_url(&physical)?;
+            let response = store
+                .send_authed(
+                    key,
+                    Method::PUT,
+                    &url,
+                    bytes,
+                    &[("x-ms-blob-type", "BlockBlob"), ("if-none-match", "*")],
+                )
+                .await?;
+            let status = response.status().as_u16();
+            if status == 409 || status == 412 {
+                return Ok(CreateOutcome::Occupied);
+            }
+            if !response.status().is_success() {
+                let text = response.text().await.unwrap_or_default();
+                return Err(map_status(key, status, &text));
+            }
+            Ok(CreateOutcome::Created(require_etag(key, response.headers())?))
+        }).await
     }
 
     async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> Result<ReplaceOutcome> {
-        let etag = require_write_etag(tag)?;
-        let physical = self.physical_key(key)?;
-        let url = self.blob_url(&physical)?;
-        let response = self
-            .send_authed(
-                key,
-                Method::PUT,
-                &url,
-                bytes,
-                &[("x-ms-blob-type", "BlockBlob"), ("if-match", etag)],
-            )
-            .await?;
-        let status = response.status().as_u16();
-        if status == 404 || status == 409 || status == 412 {
-            return Ok(ReplaceOutcome::Conflict);
-        }
-        if !response.status().is_success() {
-            let text = response.text().await.unwrap_or_default();
-            return Err(map_status(key, status, &text));
-        }
-        Ok(ReplaceOutcome::Replaced(require_etag(key, response.headers())?))
+        let key = key.clone();
+        let tag = tag.clone();
+        let store = self.clone();
+        self.io.run_async(&ReadContext::foreground(), async move {
+            let key = &key;
+            let tag = &tag;
+            let etag = conditional_etag(tag)?;
+            let physical = store.physical_key(key)?;
+            let url = store.blob_url(&physical)?;
+            let response = store
+                .send_authed(
+                    key,
+                    Method::PUT,
+                    &url,
+                    bytes,
+                    &[("x-ms-blob-type", "BlockBlob"), ("if-match", etag)],
+                )
+                .await?;
+            let status = response.status().as_u16();
+            if status == 404 || status == 409 || status == 412 {
+                return Ok(ReplaceOutcome::Conflict);
+            }
+            if !response.status().is_success() {
+                let text = response.text().await.unwrap_or_default();
+                return Err(map_status(key, status, &text));
+            }
+            Ok(ReplaceOutcome::Replaced(require_etag(key, response.headers())?))
+        }).await
     }
 
     async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> {
-        let etag = require_write_etag(tag)?;
-        let physical = self.physical_key(key)?;
-        let url = self.blob_url(&physical)?;
-        let response = self
-            .send_authed(key, Method::DELETE, &url, Bytes::new(), &[("if-match", etag)])
-            .await?;
-        match response.status().as_u16() {
-            200 | 202 | 204 | 404 => Ok(true),
-            409 | 412 => Ok(false),
-            status => {
-                let text = response.text().await.unwrap_or_default();
-                Err(map_status(key, status, &text))
+        let key = key.clone();
+        let tag = tag.clone();
+        let store = self.clone();
+        self.io.run_async(&ReadContext::foreground(), async move {
+            let key = &key;
+            let tag = &tag;
+            let etag = conditional_etag(tag)?;
+            let physical = store.physical_key(key)?;
+            let url = store.blob_url(&physical)?;
+            let response = store
+                .send_authed(key, Method::DELETE, &url, Bytes::new(), &[("if-match", etag)])
+                .await?;
+            match response.status().as_u16() {
+                200 | 202 | 204 | 404 => Ok(true),
+                409 | 412 => Ok(false),
+                status => {
+                    let text = response.text().await.unwrap_or_default();
+                    Err(map_status(key, status, &text))
+                }
             }
-        }
+        }).await
     }
 
     async fn read(
-        &self,
-        key: &ObjectKey,
-        range: Option<Range<u64>>,
-        ctx: &ReadContext,
+        &self, key: &ObjectKey, range: Option<Range<u64>>, ctx: &ReadContext,
     ) -> Result<Bytes> {
-        if let Some(r) = &range {
-            if r.start > r.end {
-                return Err(Error::InvalidRange { key: key.to_string(), start: r.start, end: r.end, length: 0 });
-            }
-            if r.is_empty() {
-                let meta = self.head(key, ctx).await?;
-                if r.end > meta.size {
-                    return Err(Error::InvalidRange { key: key.to_string(), start: r.start, end: r.end, length: meta.size });
-                }
-                return Ok(Bytes::new());
-            }
-        }
-        let bytes_hint = range.as_ref().map_or(0, |r| r.end - r.start);
-        let _admission = self.io.admit_scheduled(ctx, bytes_hint).await?;
-        let physical = self.physical_key(key)?;
-        let url = self.blob_url(&physical)?;
-        let range_hdr = range.as_ref().map(|r| format!("bytes={}-{}", r.start, r.end - 1));
-        let headers: Vec<(&str, &str)> = range_hdr.as_deref().map(|v| ("x-ms-range", v)).into_iter().collect();
-        let response = self.send_authed(key, Method::GET, &url, Bytes::new(), &headers).await?;
-        let status = response.status().as_u16();
-        if !response.status().is_success() {
-            let text = response.text().await.unwrap_or_default();
-            return Err(map_status(key, status, &text));
-        }
-        let bytes = response.bytes().await.map_err(|error| Error::Remote {
-            key: key.to_string(),
-            message: error.to_string(),
-        })?;
-        if let Some(r) = &range {
-            if bytes.len() as u64 != r.end - r.start {
-                return Err(Error::InvalidRange {
-                    key: key.to_string(),
-                    start: r.start,
-                    end: r.end,
-                    length: r.start + bytes.len() as u64,
-                });
-            }
-        }
-        Ok(bytes)
+        self.read_observed(key, range, ctx).await.map(|(bytes, _)| bytes)
     }
 
     async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<BlobMeta> {
-        let _admission = self.io.admit_scheduled(ctx, 0).await?;
-        let physical = self.physical_key(key)?;
-        let url = self.blob_url(&physical)?;
-        let response = self.send_authed(key, Method::HEAD, &url, Bytes::new(), &[]).await?;
-        let status = response.status().as_u16();
-        if !response.status().is_success() {
-            let text = response.text().await.unwrap_or_default();
-            return Err(map_status(key, status, &text));
-        }
-        let size = response
-            .headers()
-            .get("content-length")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|s| s.parse::<u64>().ok())
-            .ok_or_else(|| Error::invalid_object_size(key))?;
-        let tag = require_etag(key, response.headers())?;
-        let version = response
-            .headers()
-            .get("x-ms-version-id")
-            .and_then(|v| v.to_str().ok())
-            .filter(|v| !v.is_empty())
-            .map(|v| PhysicalObjectVersion {
-                namespace: self.azure_namespace.clone(),
-                key: physical.as_str().to_owned(),
-                version: v.to_owned(),
-            });
-        Ok(BlobMeta { key: key.clone(), size, tag, sha256: None, version })
+        let key = key.clone();
+        let store = self.clone();
+        self.io.run_async(ctx, async move {
+            let key = &key;
+            let physical = store.physical_key(key)?;
+            let url = store.blob_url(&physical)?;
+            let response = store.send_authed(key, Method::HEAD, &url, Bytes::new(), &[]).await?;
+            let status = response.status().as_u16();
+            if !response.status().is_success() {
+                let text = response.text().await.unwrap_or_default();
+                return Err(map_status(key, status, &text));
+            }
+            let size = response
+                .headers()
+                .get("content-length")
+                .and_then(|v| v.to_str().ok())
+                .and_then(|s| s.parse::<u64>().ok())
+                .ok_or_else(|| Error::invalid_object_size(key))?;
+            let tag = require_etag(key, response.headers())?;
+            let version = store.response_version(&physical, response.headers());
+            Ok(BlobMeta { key: key.clone(), size, tag, sha256: None, version })
+        }).await
     }
 
-    async fn get_tagged(
-        &self,
-        key: &ObjectKey,
-        ctx: &ReadContext,
-    ) -> Result<Option<(Bytes, Tag)>> {
-        let _admission = self.io.admit_scheduled(ctx, 0).await?;
-        let physical = self.physical_key(key)?;
-        let url = self.blob_url(&physical)?;
-        let response = self.send_authed(key, Method::GET, &url, Bytes::new(), &[]).await?;
-        let status = response.status().as_u16();
-        if status == 404 {
-            return Ok(None);
+    async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<Option<(Bytes, Tag)>> {
+        match self.read_conditional(key, None, ctx).await? {
+            TaggedObject::Changed(bytes, tag) => Ok(Some((bytes, tag))),
+            TaggedObject::Missing => Ok(None),
+            TaggedObject::Unchanged => Err(Error::Remote {
+                key: key.to_string(), message: "unconditional Azure read returned no body".into(),
+            }),
         }
-        if !response.status().is_success() {
-            let text = response.text().await.unwrap_or_default();
-            return Err(map_status(key, status, &text));
-        }
-        let tag = require_etag(key, response.headers())?;
-        let bytes = response.bytes().await.map_err(|error| Error::Remote {
-            key: key.to_string(),
-            message: error.to_string(),
-        })?;
-        Ok(Some((bytes, tag)))
+    }
+
+    async fn get_if_changed(&self, key: &ObjectKey, known: &Tag, ctx: &ReadContext) -> Result<TaggedObject> {
+        self.read_conditional(key, Some(known), ctx).await
     }
 
     /// Single paged-listing helper for Azure Blob Storage (Pass L §3.1, I01-29).
@@ -816,91 +889,105 @@ impl BlobStore for AzureBlobStore {
         limit: usize,
         ctx: &ReadContext,
     ) -> Result<ListPage> {
-        let _admission = self.io.admit_scheduled(ctx, 0).await?;
-        let physical_prefix = ObjectKey::provider_directory_prefix(self.prefix.as_ref(), prefix)?;
-        let err_key = prefix.cloned().unwrap_or_else(|| ObjectKey::new("list").expect("valid"));
-        let (items, next) = self.listing_page(
-            &err_key, Listing::Current(limit), physical_prefix.as_deref(), continuation,
-        ).await?.into_page();
-        let mut entries = Vec::new();
-        for item in items {
-            let Some(logical) = ObjectKey::from_provider_listing(Some(&item.name), self.prefix.as_ref(), physical_prefix.as_deref(), &err_key)? else { continue };
-            let props = item.properties.as_ref();
-            let etag = strong_entity_tag(props.and_then(|p| p.etag.as_deref())).ok_or_else(|| Error::Remote {
-                key: logical.to_string(), message: "Azure listing lacks a strong ETag".into(),
-            })?;
-            let size = props.and_then(|p| p.content_length).ok_or_else(|| Error::invalid_object_size(&logical))?;
-            let version = item.version_id.map(|v| PhysicalObjectVersion {
-                namespace: self.azure_namespace.clone(),
-                key: item.name.clone(),
-                version: v,
-            });
-            entries.push(BlobMeta { key: logical, size, tag: Tag(etag), sha256: None, version });
-        }
-        Ok(ListPage { entries, next })
+        let prefix = prefix.cloned();
+        let continuation = continuation.cloned();
+        let store = self.clone();
+        self.io.run_async(ctx, async move {
+            let prefix = prefix.as_ref();
+            let continuation = continuation.as_ref();
+            let physical_prefix = ObjectKey::provider_directory_prefix(store.prefix.as_ref(), prefix)?;
+            let err_key = prefix.cloned().unwrap_or_else(|| ObjectKey::new("list").expect("valid"));
+            let (items, next) = store.listing_page(
+                &err_key, Listing::Current(limit), physical_prefix.as_deref(), continuation,
+            ).await?.into_page();
+            let mut entries = Vec::new();
+            for item in items {
+                let Some(logical) = ObjectKey::from_provider_listing(Some(&item.name), store.prefix.as_ref(), physical_prefix.as_deref(), &err_key)? else { continue };
+                let props = item.properties.as_ref();
+                let tag = require_strong_etag(&logical, props.and_then(|p| p.etag.as_deref()))?;
+                let size = props.and_then(|p| p.content_length).ok_or_else(|| Error::invalid_object_size(&logical))?;
+                let version = item.version_id.map(|v| PhysicalObjectVersion {
+                    namespace: store.azure_namespace.clone(),
+                    key: item.name.clone(),
+                    version: v,
+                });
+                entries.push(BlobMeta { key: logical, size, tag, sha256: None, version });
+            }
+            Ok(ListPage { entries, next })
+        }).await
     }
 
     async fn list_children(
         &self, prefix: &ObjectKey, request: ChildRequest, ctx: &ReadContext,
     ) -> Result<ChildPage> {
-        let _admission = self.io.admit_scheduled(ctx, 0).await?;
-        let directory = format!("{}/", self.physical_key(prefix)?.as_str());
-        let (limit, continuation) = request.provider_page(NonZeroUsize::new(5_000).unwrap(), prefix)?;
-        let mut url = self.container_url.clone();
-        url.query_pairs_mut().append_pair("restype", "container").append_pair("comp", "list")
-            .append_pair("prefix", &directory).append_pair("delimiter", "/")
-            .append_pair("maxresults", &limit.to_string());
-        if let Some(continuation) = &continuation {
-            url.query_pairs_mut().append_pair("marker", continuation.as_str());
-        }
-        let response = self.send_authed(prefix, Method::GET, &url, Bytes::new(), &[]).await?;
-        let status = response.status().as_u16();
-        let text = response.text().await.unwrap_or_default();
-        if !(200..300).contains(&status) {
-            return Err(map_status(prefix, status, &text));
-        }
-        let AzureChildResponse::EnumerationResults(page) = quick_xml::de::from_str(&text).map_err(|error| Error::Remote {
-            key: prefix.to_string(), message: format!("malformed Azure list XML: {error}"),
-        })?;
-        let bound = page.matches_request(&self.container, &directory, continuation.as_ref().map(ListContinuation::as_str));
-        let tail = if bound { page.tail() } else { ChildTail::Unknown };
-        Ok(ChildPage::from_provider_entries(
-            page.entries(), prefix, self.prefix.as_ref(), &directory, limit, tail, !bound || page.missing_names(),
-        ))
+        let prefix = prefix.clone();
+        let store = self.clone();
+        self.io.run_async(ctx, async move {
+            let prefix = &prefix;
+            let directory = format!("{}/", store.physical_key(prefix)?.as_str());
+            let (limit, continuation) = request.provider_page(NonZeroUsize::new(5_000).unwrap(), prefix)?;
+            let mut url = store.container_url.clone();
+            url.query_pairs_mut().append_pair("restype", "container").append_pair("comp", "list")
+                .append_pair("prefix", &directory).append_pair("delimiter", "/")
+                .append_pair("maxresults", &limit.to_string());
+            if let Some(continuation) = &continuation {
+                url.query_pairs_mut().append_pair("marker", continuation.as_str());
+            }
+            let response = store.send_authed(prefix, Method::GET, &url, Bytes::new(), &[]).await?;
+            let status = response.status().as_u16();
+            let text = response.text().await.unwrap_or_default();
+            if !(200..300).contains(&status) {
+                return Err(map_status(prefix, status, &text));
+            }
+            let AzureChildResponse::EnumerationResults(page) = quick_xml::de::from_str(&text).map_err(|error| Error::Remote {
+                key: prefix.to_string(), message: format!("malformed Azure list XML: {error}"),
+            })?;
+            let bound = page.matches_request(&store.container, &directory, continuation.as_ref().map(ListContinuation::as_str));
+            let tail = if bound { page.tail() } else { ChildTail::Unknown };
+            Ok(ChildPage::from_provider_entries(
+                page.entries(), prefix, store.prefix.as_ref(), &directory, limit, tail, !bound || page.missing_names(),
+            ))
+        }).await
     }
 
     /// Stages uncommitted blocks via `Put Block` (`comp=block`), keeping bytes invisible until [`Self::complete`].
     async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken> {
-        let physical = self.physical_key(key)?;
-        let bytes = match payload {
-            StagePayload::Bytes(b) => b,
-            StagePayload::File(path) => {
-                let mut file = File::open(&path).map_err(|error| Error::io(&path, error))?;
-                let mut out = Vec::new();
-                file.read_to_end(&mut out).map_err(|error| Error::io(&path, error))?;
-                Bytes::from(out)
-            }
-        };
-        let digest = sha256(&bytes);
-        let size = bytes.len() as u64;
-        let block_ids = azure_block_ids(Uuid::new_v4(), bytes.len());
-        self.put_blocks(key, &physical, &bytes, &block_ids).await?;
+        let key = key.clone();
+        let store = self.clone();
+        self.io.run_async(&ReadContext::foreground(), async move {
+            let key = &key;
+            let physical = store.physical_key(key)?;
+            let (block_ids, digest, size) = store.put_blocks(key, &physical, Uuid::new_v4(), payload).await?;
 
-        let opaque = serde_json::to_vec(&AzureUploadTokenPayload { block_ids, digest, size })
-            .map_err(|error| Error::Task(error.to_string()))?;
-        Ok(UploadToken::mint(self.namespace.clone(), key.clone(), opaque))
+            let opaque = serde_json::to_vec(&AzureUploadTokenPayload { block_ids, digest, size })
+                .map_err(|error| Error::Task(error.to_string()))?;
+            Ok(UploadToken::mint(store.namespace.clone(), key.clone(), opaque))
+        }).await
     }
 
     /// Commits staged blocks create-only via `Put Block List` (`comp=blocklist`, `if-none-match: *`).
     async fn complete(&self, token: &UploadToken) -> Result<CreateOutcome> {
-        let payload = self.decode_token(token)?;
-        self.commit_blocks(token.key(), &payload.block_ids).await
+        let token = token.clone();
+        let store = self.clone();
+        self.io.run_async(&ReadContext::foreground(), async move {
+            let token = &token;
+            let payload = store.decode_token(token)?;
+            store.commit_blocks(token.key(), &payload.block_ids).await
+        }).await
     }
 
-    /// Deletes only an uncommitted staged blob name via `DELETE` with `if-none-match: *`.
     async fn abort(&self, token: &UploadToken) -> Result<()> {
-        let _payload = self.decode_token(token)?;
-        self.delete_uncommitted(token.key()).await
+        let token = token.clone();
+        let store = self.clone();
+        self.io.run_async(&ReadContext::foreground(), async move {
+            let token = &token;
+            let payload = store.decode_token(token)?;
+            let ids: HashSet<_> = payload.block_ids.iter().map(String::as_str).collect();
+            if store.discard_uncommitted(token.key(), |id| ids.contains(id)).await? {
+                return Ok(());
+            }
+            Err(Error::Closed(format!("Azure still reports uncommitted blocks for {}", token.key())))
+        }).await
     }
 
     async fn completed(&self, token: &UploadToken) -> Result<Option<BlobMeta>> {
@@ -914,36 +1001,49 @@ impl BlobStore for AzureBlobStore {
         if meta.size != payload.size {
             return Ok(None);
         }
-        let bytes = self.read(token.key(), None, &ctx).await?;
-        Ok((sha256(&bytes) == payload.digest).then_some(meta))
+        let tagged = self.get_tagged(token.key(), &ctx).await?;
+        Ok(tagged.filter(|(bytes, tag)| *tag == meta.tag && sha256(bytes) == payload.digest).map(|_| meta))
     }
     async fn allocate_fork(&self, key: &ObjectKey, id: ForkUploadId, _size: u64) -> Result<ForkUploadToken> {
         self.physical_key(key)?;
-        let run_id = Uuid::new_v4();
-        Ok(ForkUploadToken::mint(id, self.namespace.clone(), key.clone(), run_id.as_bytes().to_vec()))
+        let key = key.clone();
+        let namespace = self.namespace.clone();
+        self.io.run_async(&ReadContext::foreground(), async move {
+            let run_id = Uuid::new_v4();
+            Ok(ForkUploadToken::mint(id, namespace, key, run_id.as_bytes().to_vec()))
+        }).await
     }
 
     async fn transfer_fork(
         &self, token: &ForkUploadToken, payload: StagePayload, expected: ExpectedObject,
     ) -> Result<CreateOutcome> {
-        let run_id = self.fork_block_run(token)?;
-        let key = token.key();
-        let physical = self.physical_key(key)?;
-        let bytes = payload.into_verified_bytes(key, expected).await?;
-        let block_ids = azure_block_ids(run_id, bytes.len());
-        self.put_blocks(key, &physical, &bytes, &block_ids).await
-            .map_err(|_| fork_block_error(key, "fork block transfer did not return a usable reply"))?;
-        self.commit_blocks(key, &block_ids).await
-            .map_err(|_| fork_block_error(key, "fork block completion did not return a usable reply"))
+        let token = token.clone();
+        let store = self.clone();
+        self.io.run_async(&ReadContext::foreground(), async move {
+            let token = &token;
+            let run_id = store.fork_block_run(token)?;
+            let key = token.key();
+            let physical = store.physical_key(key)?;
+            let (block_ids, digest, size) = store.put_blocks(key, &physical, run_id, payload).await?;
+            expected.check(key, digest, size)?;
+            store.commit_blocks(key, &block_ids).await
+        }).await
     }
 
     async fn cancel_fork(&self, token: &ForkUploadToken) -> Result<ForkCancellation> {
-        self.fork_block_run(token)?;
-        self.delete_uncommitted(token.key()).await
-            .map_err(|_| fork_block_error(token.key(), "fork block cancellation did not return a usable reply"))?;
-        // A name delete can race a delayed block request and does not fence its block identity.
-        Ok(ForkCancellation::Unconfirmed)
+        let token = token.clone();
+        let store = self.clone();
+        self.io.run_async(&ReadContext::foreground(), async move {
+            let token = &token;
+            let run = store.fork_block_run(token)?.simple().to_string();
+            store.discard_uncommitted(token.key(), |id| {
+                base64::engine::general_purpose::STANDARD.decode(id).is_ok_and(|bytes| bytes.starts_with(run.as_bytes()))
+            }).await?;
+            // A delayed Put Block can recreate the same uncommitted ID after the block-list check.
+            Ok(ForkCancellation::Unconfirmed)
+        }).await
     }
+
 }
 
 impl AzureBlobStore {
@@ -953,21 +1053,58 @@ impl AzureBlobStore {
     }
 
     async fn put_blocks(
-        &self, key: &ObjectKey, physical: &ObjectKey, bytes: &Bytes, block_ids: &[String],
-    ) -> Result<()> {
-        for (index, block_id) in block_ids.iter().enumerate() {
-            let start = index * AZURE_BLOCK_BYTES;
-            let end = (start + AZURE_BLOCK_BYTES).min(bytes.len());
-            let mut url = self.blob_url(physical)?;
-            url.query_pairs_mut().append_pair("comp", "block").append_pair("blockid", block_id);
-            let response = self.send_authed(key, Method::PUT, &url, bytes.slice(start..end), &[]).await?;
-            let status = response.status().as_u16();
-            if !response.status().is_success() {
-                let text = response.text().await.unwrap_or_default();
-                return Err(map_status(key, status, &text));
+        &self, key: &ObjectKey, physical: &ObjectKey, run_id: Uuid, payload: StagePayload,
+    ) -> Result<(Vec<String>, [u8; 32], u64)> {
+        let url = self.blob_url(physical)?;
+        let mut ids = Vec::new();
+        let mut digest = Sha256::new();
+        let mut size = 0;
+        match payload {
+            StagePayload::Bytes(bytes) => {
+                for chunk in bytes.chunks(AZURE_BLOCK_BYTES) {
+                    ids.push(self.put_block(key, &url, run_id, ids.len(), bytes.slice_ref(chunk)).await?);
+                    digest.update(chunk);
+                    size += chunk.len() as u64;
+                }
+            }
+            StagePayload::File(path) => {
+                let mut file = File::open(&path).await.map_err(|error| Error::io(&path, error))?;
+                let mut buffer = vec![0; AZURE_BLOCK_BYTES];
+                loop {
+                    let mut filled = 0;
+                    while filled < buffer.len() {
+                        let count = file.read(&mut buffer[filled..]).await.map_err(|error| Error::io(&path, error))?;
+                        if count == 0 { break; }
+                        filled += count;
+                    }
+                    if filled == 0 { break; }
+                    let chunk = &buffer[..filled];
+                    ids.push(self.put_block(key, &url, run_id, ids.len(), Bytes::copy_from_slice(chunk)).await?);
+                    digest.update(chunk);
+                    size += filled as u64;
+                }
             }
         }
-        Ok(())
+        if ids.is_empty() {
+            ids.push(self.put_block(key, &url, run_id, 0, Bytes::new()).await?);
+        }
+        Ok((ids, digest.finalize().into(), size))
+    }
+
+    async fn put_block(&self, key: &ObjectKey, url: &Url, run_id: Uuid, index: usize, bytes: Bytes) -> Result<String> {
+        if index >= AZURE_MAX_BLOCKS {
+            return Err(Error::Task("Azure upload exceeds the block count limit".into()));
+        }
+        let block_id = base64::engine::general_purpose::STANDARD.encode(format!("{}-{index:08}", run_id.simple()));
+        let mut url = url.clone();
+        url.query_pairs_mut().append_pair("comp", "block").append_pair("blockid", &block_id);
+        let response = self.send_authed(key, Method::PUT, &url, bytes, &[]).await?;
+        if !response.status().is_success() {
+            let status = response.status().as_u16();
+            let text = response.text().await.unwrap_or_default();
+            return Err(map_status(key, status, &text));
+        }
+        Ok(block_id)
     }
 
     async fn commit_blocks(&self, key: &ObjectKey, block_ids: &[String]) -> Result<CreateOutcome> {
@@ -1001,37 +1138,76 @@ impl AzureBlobStore {
         Ok(CreateOutcome::Created(require_etag(key, response.headers())?))
     }
 
-    async fn delete_uncommitted(&self, key: &ObjectKey) -> Result<()> {
+    async fn discard_uncommitted(&self, key: &ObjectKey, belongs_to_upload: impl Fn(&str) -> bool) -> Result<bool> {
         let physical = self.physical_key(key)?;
         let url = self.blob_url(&physical)?;
-        let response = self
-            .send_authed(
-                key,
-                Method::DELETE,
-                &url,
-                Bytes::new(),
-                &[("if-none-match", "*")],
-            )
-            .await?;
-        match response.status().as_u16() {
-            200 | 202 | 204 | 404 | 409 | 412 => Ok(()),
-            status => {
-                let text = response.text().await.unwrap_or_default();
-                Err(map_status(key, status, &text))
-            }
+        let blocks = self.uncommitted_blocks(key, &url).await?;
+        if !blocks.iter().any(|block| belongs_to_upload(&block.name)) {
+            return Ok(true);
         }
+        if blocks.iter().any(|block| !belongs_to_upload(&block.name)) {
+            return Ok(false);
+        }
+
+        // Azure can delete an uncommitted-only blob as a whole. The precondition protects
+        // a committed blob that wins the race. Only the block inventory proves absence.
+        let response = self.send_authed(key, Method::DELETE, &url, Bytes::new(), &[("if-none-match", "*")]).await?;
+        let status = response.status().as_u16();
+        if !matches!(status, 200 | 202 | 204 | 404 | 412) {
+            let text = response.text().await.unwrap_or_default();
+            return Err(map_status(key, status, &text));
+        }
+        let blocks = self.uncommitted_blocks(key, &url).await?;
+        Ok(!blocks.iter().any(|block| belongs_to_upload(&block.name)))
     }
 
+    async fn uncommitted_blocks(&self, key: &ObjectKey, url: &Url) -> Result<Vec<UncommittedBlock>> {
+        let mut url = url.clone();
+        url.query_pairs_mut().append_pair("comp", "blocklist").append_pair("blocklisttype", "uncommitted");
+        let response = self.send_authed(key, Method::GET, &url, Bytes::new(), &[]).await?;
+        let status = response.status().as_u16();
+        if status == 404 {
+            return Ok(Vec::new());
+        }
+        let text = response.text().await.map_err(|error| Error::Remote {
+            key: key.to_string(), message: error.to_string(),
+        })?;
+        if !(200..300).contains(&status) {
+            return Err(map_status(key, status, &text));
+        }
+        let AzureBlockListResponse::BlockList(list) = quick_xml::de::from_str(&text).map_err(|error| Error::Remote {
+            key: key.to_string(), message: format!("malformed Azure block list XML: {error}"),
+        })?;
+        Ok(list.uncommitted_blocks.blocks)
+    }
 }
 
-fn azure_block_ids(run_id: Uuid, size: usize) -> Vec<String> {
-    (0..size.max(1).div_ceil(AZURE_BLOCK_BYTES))
-        .map(|idx| base64::engine::general_purpose::STANDARD.encode(format!("{}-{idx:08}", run_id.simple())))
-        .collect()
+fn valid_block_id(id: &str) -> bool {
+    id.len() <= 88 && base64::engine::general_purpose::STANDARD.decode(id)
+        .is_ok_and(|bytes| !bytes.is_empty() && bytes.len() <= 64)
 }
 
-fn fork_block_error(key: &ObjectKey, message: &str) -> Error {
-    Error::Remote { key: key.to_string(), message: message.to_owned() }
+#[derive(Deserialize)]
+enum AzureBlockListResponse {
+    BlockList(UncommittedBlockList),
+}
+
+#[derive(Deserialize)]
+struct UncommittedBlockList {
+    #[serde(rename = "UncommittedBlocks")]
+    uncommitted_blocks: UncommittedBlocks,
+}
+
+#[derive(Deserialize)]
+struct UncommittedBlocks {
+    #[serde(default, rename = "Block")]
+    blocks: Vec<UncommittedBlock>,
+}
+
+#[derive(Deserialize)]
+struct UncommittedBlock {
+    #[serde(rename = "Name")]
+    name: String,
 }
 
 #[async_trait]
@@ -1045,31 +1221,7 @@ impl VersionInventory for AzureBlobStore {
         key: &ObjectKey,
         range: Option<Range<u64>>,
     ) -> Result<(Bytes, Option<PhysicalObjectVersion>)> {
-        let physical = self.physical_key(key)?;
-        let url = self.blob_url(&physical)?;
-        let range_hdr = range.as_ref().and_then(|r| (!r.is_empty()).then(|| format!("bytes={}-{}", r.start, r.end - 1)));
-        let headers: Vec<(&str, &str)> = range_hdr.as_deref().map(|v| ("x-ms-range", v)).into_iter().collect();
-        let response = self.send_authed(key, Method::GET, &url, Bytes::new(), &headers).await?;
-        let status = response.status().as_u16();
-        if !response.status().is_success() {
-            let text = response.text().await.unwrap_or_default();
-            return Err(map_status(key, status, &text));
-        }
-        let version = response
-            .headers()
-            .get("x-ms-version-id")
-            .and_then(|v| v.to_str().ok())
-            .filter(|v| !v.is_empty())
-            .map(|v| PhysicalObjectVersion {
-                namespace: self.azure_namespace.clone(),
-                key: physical.as_str().to_owned(),
-                version: v.to_owned(),
-            });
-        let bytes = response.bytes().await.map_err(|error| Error::Remote {
-            key: key.to_string(),
-            message: error.to_string(),
-        })?;
-        Ok((bytes, version))
+        self.read_observed(key, range, &ReadContext::foreground()).await
     }
 
     async fn list_versions(
@@ -1078,32 +1230,39 @@ impl VersionInventory for AzureBlobStore {
         continuation: Option<&ListContinuation>,
         limit: usize,
     ) -> Result<VersionPage> {
-        let physical_prefix = ObjectKey::provider_directory_prefix(self.prefix.as_ref(), prefix)?;
-        let err_key = prefix.cloned().unwrap_or_else(|| ObjectKey::new("versions").expect("valid"));
-        let (items, next) = self.listing_page(
-            &err_key, Listing::Versions(limit), physical_prefix.as_deref(), continuation,
-        ).await?.into_page();
-        let mut entries = Vec::new();
-        for item in items {
-            let Some(logical) = ObjectKey::from_provider_listing(Some(&item.name), self.prefix.as_ref(), physical_prefix.as_deref(), &err_key)? else { continue };
-            let ver = item.version_id.filter(|id| !id.is_empty()).ok_or_else(|| Error::Remote {
-                key: logical.to_string(), message: "Azure version inventory lacks a version identifier".into(),
-            })?;
-            let size = item.properties.as_ref().and_then(|p| p.content_length)
-                .ok_or_else(|| Error::invalid_object_size(&logical))?;
-            entries.push(VersionEntry {
-                key: logical,
-                version: PhysicalObjectVersion {
-                    namespace: self.azure_namespace.clone(),
-                    key: item.name.clone(),
-                    version: ver,
-                },
-                size,
-                is_latest: item.is_current_version.unwrap_or(false),
-                is_delete_marker: false,
-            });
-        }
-        Ok(VersionPage { entries, next })
+        let prefix = prefix.cloned();
+        let continuation = continuation.cloned();
+        let store = self.clone();
+        self.io.run_async(&ReadContext::background(), async move {
+            let prefix = prefix.as_ref();
+            let continuation = continuation.as_ref();
+            let physical_prefix = ObjectKey::provider_directory_prefix(store.prefix.as_ref(), prefix)?;
+            let err_key = prefix.cloned().unwrap_or_else(|| ObjectKey::new("versions").expect("valid"));
+            let (items, next) = store.listing_page(
+                &err_key, Listing::Versions(limit), physical_prefix.as_deref(), continuation,
+            ).await?.into_page();
+            let mut entries = Vec::new();
+            for item in items {
+                let Some(logical) = ObjectKey::from_provider_listing(Some(&item.name), store.prefix.as_ref(), physical_prefix.as_deref(), &err_key)? else { continue };
+                let ver = item.version_id.filter(|id| !id.is_empty()).ok_or_else(|| Error::Remote {
+                    key: logical.to_string(), message: "Azure version inventory lacks a version identifier".into(),
+                })?;
+                let size = item.properties.as_ref().and_then(|p| p.content_length)
+                    .ok_or_else(|| Error::invalid_object_size(&logical))?;
+                entries.push(VersionEntry {
+                    key: logical,
+                    version: PhysicalObjectVersion {
+                        namespace: store.azure_namespace.clone(),
+                        key: item.name.clone(),
+                        version: ver,
+                    },
+                    size,
+                    is_latest: item.is_current_version.unwrap_or(false),
+                    is_delete_marker: false,
+                });
+            }
+            Ok(VersionPage { entries, next })
+        }).await
     }
 }
 
@@ -1115,32 +1274,41 @@ impl RetentionHolds for AzureBlobStore {
         version: &PhysicalObjectVersion,
         retain_until: Timestamp,
     ) -> Result<()> {
-        let physical = self.physical_key(key)?;
-        let mut url = self.blob_url(&physical)?;
-        url.query_pairs_mut()
-            .append_pair("comp", "immutabilitypolicy")
-            .append_pair("versionid", &version.version);
-        let secs = retain_until.0.div_euclid(1_000_000);
-        let dt = chrono::DateTime::from_timestamp(secs, 0).unwrap_or(chrono::DateTime::UNIX_EPOCH);
-        let rfc1123 = dt.format("%a, %d %b %Y %H:%M:%S GMT").to_string();
-        let response = self
-            .send_authed(
-                key,
-                Method::PUT,
-                &url,
-                Bytes::new(),
-                &[
-                    ("x-ms-immutability-policy-until-date", &rfc1123),
-                    ("x-ms-immutability-policy-mode", "Locked"),
-                ],
-            )
-            .await?;
-        let status = response.status().as_u16();
-        if !response.status().is_success() {
-            let text = response.text().await.unwrap_or_default();
-            return Err(map_status(key, status, &text));
-        }
-        Ok(())
+        let key = key.clone();
+        let version = version.clone();
+        let store = self.clone();
+        self.io.run_async(&ReadContext::foreground(), async move {
+            let key = &key;
+            let physical = store.physical_key(key)?;
+            if version.namespace != store.azure_namespace || version.key != physical.as_str() || version.version.is_empty() {
+                return Err(Error::InvalidKey(version.key.clone()));
+            }
+            let mut url = store.blob_url(&physical)?;
+            url.query_pairs_mut()
+                .append_pair("comp", "immutabilitypolicy")
+                .append_pair("versionid", &version.version);
+            let secs = retain_until.0.div_euclid(1_000_000);
+            let dt = chrono::DateTime::from_timestamp(secs, 0).unwrap_or(chrono::DateTime::UNIX_EPOCH);
+            let rfc1123 = dt.format("%a, %d %b %Y %H:%M:%S GMT").to_string();
+            let response = store
+                .send_authed(
+                    key,
+                    Method::PUT,
+                    &url,
+                    Bytes::new(),
+                    &[
+                        ("x-ms-immutability-policy-until-date", &rfc1123),
+                        ("x-ms-immutability-policy-mode", "Locked"),
+                    ],
+                )
+                .await?;
+            let status = response.status().as_u16();
+            if !response.status().is_success() {
+                let text = response.text().await.unwrap_or_default();
+                return Err(map_status(key, status, &text));
+            }
+            Ok(())
+        }).await
     }
 }
 
@@ -1151,69 +1319,74 @@ impl BlobRetirement for AzureBlobStore {
     }
 
     async fn erase(&self, key: &ObjectKey) -> Result<EraseOutcome> {
-        let physical = self.physical_key(key)?;
-        let mut continuation = None;
-        let mut latest_hold: Option<Timestamp> = None;
-        let mut saw_any = false;
+        let key = key.clone();
+        let store = self.clone();
+        self.io.run_async(&ReadContext::background(), async move {
+            let key = &key;
+            let physical = store.physical_key(key)?;
+            let mut continuation = None;
+            let mut latest_hold: Option<Timestamp> = None;
+            let mut saw_any = false;
 
-        loop {
-            let (items, next) = self.listing_page(
-                key, Listing::Retirement, Some(physical.as_str()), continuation.as_ref(),
-            ).await?.into_page();
-            for item in items {
-                if item.name != physical.as_str() {
-                    continue;
-                }
-                saw_any = true;
-                let mut del_url = self.blob_url(&physical)?;
-                if let Some(vid) = &item.version_id {
-                    del_url.query_pairs_mut().append_pair("versionid", vid);
-                }
-                let del = self.send_authed(key, Method::DELETE, &del_url, Bytes::new(), &[]).await?;
-                match del.status().as_u16() {
-                    200 | 202 | 204 | 404 => {}
-                    403 | 409 | 412 => {
-                        if let Some(until) = item
-                            .properties
-                            .as_ref()
-                            .and_then(|p| p.immutability_until.as_deref())
-                            .and_then(parse_http_date_micros)
-                        {
-                            latest_hold = Some(latest_hold.map_or(until, |c| c.max(until)));
-                        } else {
-                            let status = del.status().as_u16();
+            loop {
+                let (items, next) = store.listing_page(
+                    key, Listing::Retirement, Some(physical.as_str()), continuation.as_ref(),
+                ).await?.into_page();
+                for item in items {
+                    if item.name != physical.as_str() {
+                        continue;
+                    }
+                    saw_any = true;
+                    let mut del_url = store.blob_url(&physical)?;
+                    if let Some(vid) = &item.version_id {
+                        del_url.query_pairs_mut().append_pair("versionid", vid);
+                    }
+                    let del = store.send_authed(key, Method::DELETE, &del_url, Bytes::new(), &[]).await?;
+                    match del.status().as_u16() {
+                        200 | 202 | 204 | 404 => {}
+                        403 | 409 | 412 => {
+                            if let Some(until) = item
+                                .properties
+                                .as_ref()
+                                .and_then(|p| p.immutability_until.as_deref())
+                                .and_then(parse_http_date_micros)
+                            {
+                                latest_hold = Some(latest_hold.map_or(until, |c| c.max(until)));
+                            } else {
+                                let status = del.status().as_u16();
+                                let err_text = del.text().await.unwrap_or_default();
+                                return Err(map_status(key, status, &err_text));
+                            }
+                        }
+                        s => {
                             let err_text = del.text().await.unwrap_or_default();
-                            return Err(map_status(key, status, &err_text));
+                            return Err(map_status(key, s, &err_text));
                         }
                     }
+                }
+                continuation = next;
+                if continuation.is_none() {
+                    break;
+                }
+            }
+
+            if !saw_any {
+                let del_url = store.blob_url(&physical)?;
+                let del = store.send_authed(key, Method::DELETE, &del_url, Bytes::new(), &[]).await?;
+                match del.status().as_u16() {
+                    200 | 202 | 204 | 404 => {}
                     s => {
                         let err_text = del.text().await.unwrap_or_default();
                         return Err(map_status(key, s, &err_text));
                     }
                 }
             }
-            continuation = next;
-            if continuation.is_none() {
-                break;
-            }
-        }
 
-        if !saw_any {
-            let del_url = self.blob_url(&physical)?;
-            let del = self.send_authed(key, Method::DELETE, &del_url, Bytes::new(), &[]).await?;
-            match del.status().as_u16() {
-                200 | 202 | 204 | 404 => {}
-                s => {
-                    let err_text = del.text().await.unwrap_or_default();
-                    return Err(map_status(key, s, &err_text));
-                }
+            match latest_hold {
+                Some(until) => Ok(EraseOutcome::Held { until }),
+                None => Ok(EraseOutcome::Settled),
             }
-        }
-
-        match latest_hold {
-            Some(until) => Ok(EraseOutcome::Held { until }),
-            None => Ok(EraseOutcome::Settled),
-        }
+        }).await
     }
 
     async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<bool> {
@@ -1321,6 +1494,7 @@ mod tests {
             assert!(probe.starts_with("get ") && probe.contains("restype=container"));
             let put_block = fixture_request(&listener).await;
             assert!(put_block.request.contains("comp=block&blockid="));
+            assert_eq!(put_block.body, b"data");
             blocks.fetch_add(1, Ordering::SeqCst);
             put_block.reply("201 Created", "", "").await;
             let commit = respond(&listener, "201 Created", "ETag: \"az-fork\"\r\n", "").await;
@@ -1338,7 +1512,9 @@ mod tests {
             let token = store.allocate_fork(&key, ForkUploadId(Uuid::new_v4()), 4).await.unwrap();
             assert_eq!(blocks.load(Ordering::SeqCst), 0);
             let expected = ExpectedObject { sha256: sha256(b"data"), length: Some(4) };
-            let result = store.transfer_fork(&token, StagePayload::Bytes(Bytes::from_static(b"data")), expected).await.unwrap();
+            let file = tempfile::NamedTempFile::new().unwrap();
+            tokio::fs::write(file.path(), b"data").await.unwrap();
+            let result = store.transfer_fork(&token, StagePayload::File(file.path().to_owned()), expected).await.unwrap();
             assert!(matches!(result, CreateOutcome::Created(_)));
             assert_eq!(blocks.load(Ordering::SeqCst), 1);
         };
@@ -1361,10 +1537,8 @@ mod tests {
             let req_list = respond(&listener, "201 Created", "ETag: \"az-1\"\r\n", "").await;
             assert!(req_list.contains("comp=blocklist"));
             assert!(req_list.contains("if-none-match: *"));
-            // 5. Abort DELETE with If-None-Match: *
-            let req_del = respond(&listener, "202 Accepted", "", "").await;
-            assert!(req_del.starts_with("delete "));
-            assert!(req_del.contains("if-none-match: *"));
+            let blocks = respond(&listener, "404 Not Found", "", "").await;
+            assert!(blocks.starts_with("get /cont/immutable/staged/blob?comp=blocklist&blocklisttype=uncommitted "));
         });
 
         let mut cfg = AzureConfig::new("acct", "cont");
@@ -1397,6 +1571,8 @@ mod tests {
         opened.immutable.abort(&token).await.unwrap();
         server.await.unwrap();
     }
+
+    mod http_contract;
 
     #[tokio::test]
     async fn version_listing_and_retirement_send_distinct_prefixes_and_replay_native_markers() {
@@ -1450,6 +1626,8 @@ mod tests {
     struct FixtureRequest {
         reader: BufReader<tokio::net::TcpStream>,
         request: String,
+        target: String,
+        body: Vec<u8>,
     }
 
     async fn fixture_request(listener: &TcpListener) -> FixtureRequest {
@@ -1467,20 +1645,31 @@ mod tests {
             if let Some(v) = lower.strip_prefix("content-length:") {
                 content_len = v.trim().parse().unwrap_or(0);
             }
-            req_text.push_str(&lower);
+            req_text.push_str(&line);
         }
-        if content_len > 0 {
-            let mut buf = vec![0u8; content_len];
-            reader.read_exact(&mut buf).await.unwrap();
-        }
-        FixtureRequest { reader, request: req_text }
+        let mut body = vec![0; content_len];
+        reader.read_exact(&mut body).await.unwrap();
+        let target = req_text.lines().next().unwrap().split_whitespace().nth(1).unwrap().to_owned();
+        FixtureRequest { reader, request: req_text.to_ascii_lowercase(), target, body }
+
     }
 
     impl FixtureRequest {
+        fn header(&self, name: &str) -> Option<&str> {
+            self.request.lines().skip(1).filter_map(|line| line.split_once(':'))
+                .find_map(|(header, value)| (header == name).then(|| value.trim()))
+        }
+
+        fn block_id(&self) -> String {
+            let url = Url::parse(&format!("http://localhost{}", self.target)).unwrap();
+            url.query_pairs().find_map(|(key, value)| (key == "blockid").then(|| value.into_owned())).unwrap()
+        }
+
         async fn reply(mut self, status: &str, extra: &str, body: &str) -> String {
             let reply = format!(
-                "HTTP/1.1 {status}\r\nContent-Length: {}\r\n{extra}Connection: close\r\n\r\n{body}",
-                body.len()
+                "HTTP/1.1 {status}\r\nContent-Length: {}\r\n{extra}Connection: close\r\n\r\n{}",
+                body.len(),
+                if self.request.starts_with("head ") { "" } else { body }
             );
             self.reader.get_mut().write_all(reply.as_bytes()).await.unwrap();
             self.request

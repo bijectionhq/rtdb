@@ -6,9 +6,10 @@
 use async_trait::async_trait;
 use rtdb_effects::WallTime;
 use rtdb_value::error::Result;
+use zeroize::{Zeroize, ZeroizeOnDrop};
 
 /// Authentication material accepted by Azure Blob Storage.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, Zeroize, ZeroizeOnDrop)]
 pub enum AzureAuth {
     SharedKey { account: String, key: String },
     BearerToken(String),
@@ -26,9 +27,10 @@ impl std::fmt::Debug for AzureAuth {
 }
 
 /// Resolved Azure credentials handed to the Azure leaf through [`AzureCredentialPort`].
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Zeroize, ZeroizeOnDrop)]
 pub struct AzureCredential {
     pub auth: AzureAuth,
+    #[zeroize(skip)]
     pub expires_at: Option<WallTime>,
 }
 

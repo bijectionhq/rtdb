@@ -5941,8 +5941,8 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "Azure allocates a block identity without submitting a block",
-            "self.physical_key(key)?;\n        let run_id = Uuid::new_v4();",
-            ("self.physical_key(key)?;\n        self.send_block().await?;\n        let run_id = Uuid::new_v4();",),
+            "let run_id = Uuid::new_v4();",
+            ("self.send_block().await?;\n            let run_id = Uuid::new_v4();",),
         )
         self.check_rejected_replacements(
             shell, "the provider is fenced before absence can be used",
@@ -5967,6 +5967,12 @@ class ShellTests(unittest.TestCase):
             shell, "GCS fork allocation opens a payload-free session and persists only its URL",
             '.send_authed(key, Method::POST, &url, Bytes::new(), &[("x-upload-content-length", &size.to_string())])',
             ('.send_authed(key, Method::POST, &url, payload, &[("x-upload-content-length", &size.to_string())])',),
+        )
+        self.check_rejected_replacements(
+            shell, "Azure cancellation can delete only an uncommitted name",
+            "let blocks = self.uncommitted_blocks(key, &url).await?;\n        "
+            "Ok(!blocks.iter().any(|block| belongs_to_upload(&block.name)))",
+            ("Ok(true)",),
         )
         self.check_rejected_replacements(
             shell, "the unborn fence is built from the matching Logkeeper CAS reply",
