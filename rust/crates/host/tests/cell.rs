@@ -1666,7 +1666,8 @@ async fn a_write_fenced_after_send_is_unknown_and_its_keyed_retry_applies_it_exa
     let before_append = cell.stored(POOL, first_keeper, s1).await.unwrap().unwrap().len();
     let remaining_keepers = &genesis.members[1..];
     for member in remaining_keepers {
-        cell.keepers().delay(member.keeper, Duration::from_secs(2));
+        // Keep delivery within the fixture's 300 ms call deadline.
+        cell.keepers().delay(member.keeper, Duration::from_millis(200));
     }
 
     let key = uuid::Uuid::new_v4().into_bytes();
