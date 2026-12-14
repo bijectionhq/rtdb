@@ -1,7 +1,10 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use rtdb_adapter_api::cell::v1 as cell;
-use rtdb_adapter_server::cell::heads::route::NodeHeads;
+use rtdb_adapter_server::cell::heads::{
+    collaborators::CellHeadsCollaborators,
+    route::{NodeHeads, PoolWatch},
+};
 use rtdb_adapter_server::verbs;
 use rtdb_cell::{
     PoolLogs,
@@ -152,21 +155,23 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
     let after_logs = Arc::new(CellLogs(after.running.cell.logs().clone()));
     let before_access = CountedPoolLogs::new(before_logs);
     let after_access = CountedPoolLogs::new(Arc::clone(&after_logs));
-    let heads = |registers, logs: Arc<CountedPoolLogs>| {
-        let heads = NodeHeads::new(
+    let heads = |registers, logs: Arc<CountedPoolLogs>, sealed_changes_reader| {
+        NodeHeads::new(
             HeadAccess::new(registers, logs, None, cell.clone()),
             &rtdb_history::frame_facts::AlignedFacts,
-        );
-        heads.attach_pool_watch(
-            pool.to_string(),
-            Arc::clone(&monotonic),
-            Arc::clone(&wall),
-            Arc::clone(&current),
-        );
-        heads
+            CellHeadsCollaborators {
+                pool_watch: Some(PoolWatch::new(
+                    pool.to_string(), Arc::clone(&monotonic), Arc::clone(&wall), Arc::clone(&current),
+                )),
+                sealed_changes_reader,
+                ..Default::default()
+            },
+        )
     };
-    let absent = heads(absent_records, Arc::clone(&before_access));
-    let private = heads(private_records.clone(), Arc::clone(&after_access));
+    let absent = heads(absent_records, Arc::clone(&before_access), None);
+    let private = heads(private_records.clone(), Arc::clone(&after_access), Some(SealedChangesReader::new(
+        pool.clone(), after.running.cell.storage().clone(),
+    )));
     let request = cell::RouteRequest {
         database_id: db.0.as_bytes().to_vec().into(),
     };
@@ -211,10 +216,6 @@ async fn capability_cell_route_and_archive_feed_hide_another_tenant() {
         Some(Timestamp(1_000_000_000)),
     )
     .await;
-    private.attach_sealed_changes_reader(SealedChangesReader::new(
-        pool,
-        after.running.cell.storage().clone(),
-    ));
     let request = data::SealedChangesRequest {
         database_id: db.0.as_bytes().to_vec().into(),
         through: Some(terminal),
