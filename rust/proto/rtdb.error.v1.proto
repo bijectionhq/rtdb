@@ -219,6 +219,7 @@ enum ErrorKind {
   ERROR_KIND_NOT_FOUND_FOUNDER_UNDECLARED = 184;
   ERROR_KIND_INCORRECT_FOUNDER_AUTHORITY_INTEGRITY = 185;
   ERROR_KIND_INCORRECT_NOT_A_FOUNDER = 186;
+  ERROR_KIND_CONFLICT_REACTION_SOURCES_RETIRED = 187;
 }
 
 // The dimension of an overload refusal (Logkeeper endgame SPEC §11.1); carried only when Error.kind is

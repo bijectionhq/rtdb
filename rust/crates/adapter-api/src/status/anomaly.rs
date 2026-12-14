@@ -117,6 +117,7 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
             ..Default::default()
         }),
         Kind::Conflict(ConflictKind::ReactionFiringNotPending) => Reason::ReactionFiringNotPending(Empty {}),
+        Kind::Conflict(ConflictKind::ReactionSourcesRetired) => Reason::ReactionSourcesRetired(Empty {}),
         Kind::Conflict(ConflictKind::GlobalChanged) => Reason::GlobalChanged(proto::refusal::GlobalChanged { guard_ordinal: None }),
         Kind::Incorrect(IncorrectKind::KeyColumnChanged) => Reason::KeyColumnChanged(Empty {}),
         Kind::Conflict(ConflictKind::LayoutGenerationStale) => Reason::LayoutGenerationStale(Empty {}),

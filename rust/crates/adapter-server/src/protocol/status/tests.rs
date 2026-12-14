@@ -21,6 +21,22 @@ fn refusal_verbs_cover_every_adapter_rpc() {
     assert_eq!(declared, classified);
 }
 
+#[test]
+fn retired_reaction_sources_require_reevaluation_after_a_definite_refusal() {
+    use rtdb_value::error::{ConflictKind, Kind, Retry};
+
+    let error = Anomaly::from_code(Kind::Conflict(ConflictKind::ReactionSourcesRetired).code(),
+        "The owner retired refused sources from the firing");
+    assert_eq!(error.retry(), Retry::Never);
+    let status = status_from_anomaly(error, RefusalEffect::NotApplied);
+    assert_eq!(status.code(), Code::FailedPrecondition);
+    let refusal = decode_status_refusal(&status).unwrap();
+    assert_eq!(refusal.effect(), Effect::NotApplied);
+    let reason = refusal.reason.unwrap();
+    assert_eq!(reason, Reason::ReactionSourcesRetired(Empty {}));
+    assert_eq!(effect_for(Verb::Submit, &reason, true), RefusalEffect::NotApplied);
+}
+
 fn all_reasons() -> Vec<Reason> {
     vec![
         Reason::RetryUnverifiable(refusal::RetryUnverifiable { position: 1 }),
@@ -202,6 +218,7 @@ fn all_reasons() -> Vec<Reason> {
         Reason::ClientAdmissionTagTooLarge(Empty {}),
         Reason::RetryBirthRebound(Empty {}),
         Reason::ReactionAuthorityRevoked(Empty {}),
+        Reason::ReactionSourcesRetired(Empty {}),
         Reason::VectorUncalibrated(refusal::VectorUncalibrated { expected_calibration_bound: Some(0.25) }),
         Reason::VectorWork(refusal::VectorWork { expected_calibration_bound: Some(0.25) }),
         Reason::Internal(Empty {}),

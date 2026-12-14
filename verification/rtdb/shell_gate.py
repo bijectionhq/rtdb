@@ -20069,6 +20069,14 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("keyed-changes", law, original, (mutant,))
 
+    def test_retired_reaction_sources_refusal_mutants(self):
+        self.check_rejected_replacements("keyed-changes", "retired reaction sources have a distinct typed refusal",
+            "Kind::Conflict(ConflictKind::ReactionSourcesRetired) => Reason::ReactionSourcesRetired(Empty {}),",
+            ("Kind::Conflict(ConflictKind::ReactionSourcesRetired) => Reason::ReactionAuthorityRevoked(Empty {}),",))
+        self.check_rejected_replacements("keyed-changes", "a retired prefix reports a definite mutation refusal even after handoff",
+            "| Reason::FencesUnenrolled(_)\n        | Reason::LayoutGenerationStale(_)\n        | Reason::ReactionFiringNotPending(_)\n        | Reason::ReactionSourcesRetired(_)",
+            ("| Reason::FencesUnenrolled(_)\n        | Reason::LayoutGenerationStale(_)\n        | Reason::ReactionFiringNotPending(_)",))
+
     def test_keyed_changes_mutants(self):
         shell = "keyed-changes"
         receipt_columns = "a signed put and delete retain the bound column coordinate (R74)"

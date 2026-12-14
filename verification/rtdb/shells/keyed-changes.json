@@ -1,6 +1,18 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/adapter-api/src/status/anomaly.rs"],
+      "require": {
+        "retired reaction sources have a distinct typed refusal": "Kind::Conflict\\(ConflictKind::ReactionSourcesRetired\\) => Reason::ReactionSourcesRetired\\(Empty \\{\\}\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/adapter-server/src/protocol/status.rs"],
+      "require": {
+        "a retired prefix reports a definite mutation refusal even after handoff": "(?s)Reason::BasisRetired\\(_\\)(?:(?!pub fn).)*?\\| Reason::ReactionSourcesRetired\\(_\\)(?:(?!pub fn).)*?=> RefusalEffect::NotApplied,"
+      }
+    },
+    {
       "paths": ["rust/crates/fold-persisted/src/history/address_history.rs"],
       "require": {
         "a firing cursor ends in a live window and cannot authenticate an empty prefix": "(?s)fn contains_firing_cursor.*?let last = through\\.receipt\\(\\)\\.map\\(\\|receipt\\| \\(through\\.version\\(\\), receipt\\)\\);.*?lane\\.windows\\(\\)\\.filter\\(\\|\\(_, after\\)\\| \\*after < through\\).*?last\\.map_or_else\\(\\|\\| after\\.unconsumed\\(\\), Bound::Included\\).*?self\\.keyed_windows\\(table, place, key, windows, through\\)\\.next\\(\\)\\.is_some\\(\\)"

@@ -311,6 +311,8 @@ pub enum ConflictKind {
     FenceLineageSuperseded,
     GlobalChanged,
     ReactionFiringNotPending,
+    /// The owner retired refused sources from a firing. The reaction must re-evaluate its effects.
+    ReactionSourcesRetired,
     LayoutGenerationStale,
     /// A descendant coordinator’s commit writes a unit protected by a family hold.
     HoldGated,
@@ -562,6 +564,7 @@ impl Kind {
                 | ConflictKind::FenceLineageSuperseded
                 | ConflictKind::GlobalChanged
                 | ConflictKind::ReactionFiringNotPending
+                | ConflictKind::ReactionSourcesRetired
                 | ConflictKind::LayoutGenerationStale,
             ) => Retry::Never,
             Self::Busy(BusyKind::Overloaded(_)) => Retry::Now,
@@ -756,6 +759,7 @@ impl Kind {
             Self::Conflict(ConflictKind::HoldGated) => "rtdb/hold-gated",
             Self::Conflict(ConflictKind::LayoutGenerationStale) => "rtdb.reaction/layout-generation-stale",
             Self::Conflict(ConflictKind::ReactionFiringNotPending) => "rtdb.error/conflict-reaction-firing-not-pending",
+            Self::Conflict(ConflictKind::ReactionSourcesRetired) => "rtdb.reaction/sources-retired",
             Self::Conflict(ConflictKind::GlobalChanged) => "rtdb/global-changed",
             Self::Busy(BusyKind::Busy) => "rtdb.error/busy",
             Self::Busy(BusyKind::ResourceExhausted) => "rtdb.error/busy-resource-exhausted",

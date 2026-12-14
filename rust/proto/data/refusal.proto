@@ -654,6 +654,8 @@ message Refusal {
     Empty founder_undeclared = 152;
     Empty founder_authority_integrity = 153;
     Empty not_a_founder = 154;
+    // NOT_APPLIED: the owner retired refused sources. Re-read and submit newly evaluated effects under a new key.
+    Empty reaction_sources_retired = 155;
   }
   reserved 139;
   reserved "edep_floor_unwitnessed";

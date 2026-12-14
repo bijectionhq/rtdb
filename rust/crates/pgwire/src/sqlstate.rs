@@ -108,6 +108,7 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             | ConflictKind::GlobalChanged
             | ConflictKind::LayoutGenerationStale
             | ConflictKind::ReactionFiringNotPending
+            | ConflictKind::ReactionSourcesRetired
             | ConflictKind::RetryBirthRebound => SqlState("55000"),
             ConflictKind::Conflict
             | ConflictKind::Suspended

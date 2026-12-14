@@ -171,6 +171,7 @@ pub fn wire_kind(kind: &Kind) -> ErrorKind {
         Kind::Conflict(ConflictKind::HoldGated) => ErrorKind::ConflictHoldGated,
         Kind::Conflict(ConflictKind::LayoutGenerationStale) => ErrorKind::ConflictLayoutGenerationStale,
         Kind::Conflict(ConflictKind::ReactionFiringNotPending) => ErrorKind::ConflictReactionFiringNotPending,
+        Kind::Conflict(ConflictKind::ReactionSourcesRetired) => ErrorKind::ConflictReactionSourcesRetired,
         Kind::Conflict(ConflictKind::GlobalChanged) => ErrorKind::ConflictGlobalChanged,
         Kind::Busy(BusyKind::FlushPressure) => ErrorKind::BusyFlushPressure,
         Kind::Busy(BusyKind::LogFull) => ErrorKind::BusyLogFull,
@@ -590,6 +591,7 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
         ErrorKind::ConflictHoldGated => Kind::Conflict(ConflictKind::HoldGated),
         ErrorKind::ConflictLayoutGenerationStale => Kind::Conflict(ConflictKind::LayoutGenerationStale),
         ErrorKind::ConflictReactionFiringNotPending => Kind::Conflict(ConflictKind::ReactionFiringNotPending),
+        ErrorKind::ConflictReactionSourcesRetired => Kind::Conflict(ConflictKind::ReactionSourcesRetired),
         ErrorKind::ConflictGlobalChanged => Kind::Conflict(ConflictKind::GlobalChanged),
         ErrorKind::RouteGone => Kind::Route(NativeRoute::Gone),
         // A Moved kind without its pool is malformed, read like an unknown kind.
@@ -928,6 +930,7 @@ mod tests {
             (Kind::Conflict(ConflictKind::HoldGated), ErrorKind::ConflictHoldGated),
             (Kind::Conflict(ConflictKind::GlobalChanged), ErrorKind::ConflictGlobalChanged),
             (Kind::Conflict(ConflictKind::ReactionFiringNotPending), ErrorKind::ConflictReactionFiringNotPending),
+            (Kind::Conflict(ConflictKind::ReactionSourcesRetired), ErrorKind::ConflictReactionSourcesRetired),
             (Kind::Forbidden(ForbiddenKind::NotOwner), ErrorKind::ForbiddenNotOwner),
             (Kind::Forbidden(ForbiddenKind::GrantRootRotationNotAuthorized), ErrorKind::ForbiddenGrantRootRotationNotAuthorized),
             (Kind::Forbidden(ForbiddenKind::ProtectedRowUnreadable), ErrorKind::ForbiddenProtectedRowUnreadable),

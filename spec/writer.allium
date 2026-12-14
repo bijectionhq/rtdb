@@ -549,6 +549,8 @@ invariant SpeculativeReadObservesDecided {
 -- The ordered owner seals every event in the consumed prefix with its committed WriteAdmission and re-admits each event against the deciding authority.
 -- A firing commits its selected arm only when every source admits the fire.
 -- If a source is definitively revoked and the entire prefix is authenticated, the owner commits only the typed retirements of revoked sources and returns the definite re-evaluate refusal after that commit.
+-- ReactionSourcesRetired is definite for the original mutation arm and does not request automatic retransmission.
+-- An exact replay preserves its ReactionSourcesRetired outcome.
 -- A source with unverified evidence withholds both the effects and the retirements.
 -- Re-evaluation reads the remaining eligible events under a new firing and recomputes the whole arm and its guards.
 -- A displaced root reservation discards the uninstalled plan and a retry judges the winning predecessor.
