@@ -97,6 +97,7 @@
         "crate::sections::TextEraseCorrections",
         "crate::sections::TextWriteUpdates",
         "crate::sections::TxBatch",
+        "rtdb_format::event::EventAdmission",
         "rtdb_history::Entry",
         "rtdb_history::admission::SchemaAdmitted",
         "rtdb_history::lineage::Birth",

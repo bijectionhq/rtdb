@@ -954,8 +954,15 @@ class ShellTests(unittest.TestCase):
             ("unreadable or mismatched Control rows give no evidence of vacancy",
              "return Err(unknown_birth());", "return Ok(None);"),
             ("the protected peer checks the live data node before reading or binding",
-             "self.plane.require_live_node(&peer, &pool).await?;\n        let cell = self.plane.desk.cell();",
-             "let cell = self.plane.desk.cell();"),
+             "async fn receipt_birth(&self, peer: Certified, owner: ReceiptBirthOwner) -> Result<Option<ReceiptBirth>> {\n"
+             "        let pool = peer::data_pool(peer.scope.pool())?;\n        self.plane.require_live_node(&peer, &pool).await?;",
+             "async fn receipt_birth(&self, peer: Certified, owner: ReceiptBirthOwner) -> Result<Option<ReceiptBirth>> {\n"
+             "        let pool = peer::data_pool(peer.scope.pool())?;"),
+            ("the protected peer checks the live data node before reading or binding",
+             "async fn bind_receipt_birth(&self, peer: Certified, owner: ReceiptBirthOwner, birth: ReceiptBirth) -> Result<ReceiptBirth> {\n"
+             "        let pool = peer::data_pool(peer.scope.pool())?;\n        self.plane.require_live_node(&peer, &pool).await?;",
+             "async fn bind_receipt_birth(&self, peer: Certified, owner: ReceiptBirthOwner, birth: ReceiptBirth) -> Result<ReceiptBirth> {\n"
+             "        let pool = peer::data_pool(peer.scope.pool())?;"),
             ("only Control has direct access to private cell registers",
              "(Node | Follower | Worker | Ingress, CellControlOnly) => Grant::NONE,",
              "(Node | Follower | Worker | Ingress, CellControlOnly) => Grant::read(Scope),"),
@@ -1017,7 +1024,10 @@ class ShellTests(unittest.TestCase):
             ("erasure requires a proved actor and whole-target label coverage",
              "&& self.labels_on(database) == &LabelCoverage::All {", "{"),
             ("erase status and floor raising select different authorities and seats",
-             "Right::Write, WriterPurpose::Serving).await? {", "Right::Write, WriterPurpose::Erasure).await? {"),
+             "admitted.principal().authorize_control(&body.database).map_err(pre)?;\n"
+             "        let (call, _held) = match self.writer(&admitted, &body.database, body.writer_epoch, Right::Write, WriterPurpose::Serving).await? {",
+             "admitted.principal().authorize_control(&body.database).map_err(pre)?;\n"
+             "        let (call, _held) = match self.writer(&admitted, &body.database, body.writer_epoch, Right::Write, WriterPurpose::Erasure).await? {"),
             ("public staging and publication reject erasing branches before storage dispatch",
              "if terminal.as_ref().is_some_and(Part::carries_erasure) {", "if false {"),
             ("native ordering rechecks erasure and other writes on the bound attachment",
@@ -2364,8 +2374,11 @@ class ShellTests(unittest.TestCase):
              "self.admit(&admitted, InstallationAdminAction::Delete { installation: &request.installation })?",
              "(self.0.lifecycle.clone().unwrap(), fallback_actor)"),
             ("both lifecycle verbs settle under the same current exact actor",
-             "self.api.require_current_installation_actor(actor).await?;\n        response",
-             "response"),
+             "self.api.require_current_installation_actor(actor).await?;\n        response\n    }\n\n    async fn delete_installation",
+             "response\n    }\n\n    async fn delete_installation"),
+            ("both lifecycle verbs settle under the same current exact actor",
+             "self.api.require_current_installation_actor(actor).await?;\n        response\n    }\n}",
+             "response\n    }\n}"),
             ("installation authority compares typed actors and keeps the creator verb separate",
              "matches!(action, rtdb_adapter_server::admin::installation::InstallationAdminAction::Create { .. }) && self.creators.contains(actor)",
              "self.creators.contains(actor)"),
@@ -2572,8 +2585,11 @@ class ShellTests(unittest.TestCase):
             ("internal event projection carries the admission column",
              "| EVENT_POSITION_FIELD | WRITE_ADMISSION_FIELD =>", "| EVENT_POSITION_FIELD =>"),
             ("the event returned for an erased assertion contains no admission bytes",
-             "StoredEvent { admission: None, operation: StoredOperation::Redacted, ..event }",
-             "StoredEvent { operation: StoredOperation::Redacted, ..event }"),
+             "EventMask::Redact => Some(StoredEvent { admission: None, operation: StoredOperation::Redacted, ..event }),\n        EventMask::Erase | EventMask::Delete => None,",
+             "EventMask::Redact => Some(StoredEvent { operation: StoredOperation::Redacted, ..event }),\n        EventMask::Erase | EventMask::Delete => None,"),
+            ("the event returned for an erased assertion contains no admission bytes",
+             "EventMask::Delete => Some(StoredEvent { admission: None, operation: StoredOperation::Delete, ..event }),\n        EventMask::Redact => Some(StoredEvent { admission: None, operation: StoredOperation::Redacted, ..event }),",
+             "EventMask::Delete => Some(StoredEvent { admission: None, operation: StoredOperation::Delete, ..event }),\n        EventMask::Redact => Some(StoredEvent { operation: StoredOperation::Redacted, ..event }),"),
             ("compaction selects a fixed output column whenever an input carries admission evidence",
              "index_of(rtdb_format::event::WRITE_ADMISSION_FIELD).is_ok()",
              "index_of(rtdb_format::event::WRITE_ADMISSION_FIELD).is_err()"),
@@ -2591,7 +2607,11 @@ class ShellTests(unittest.TestCase):
             ("admission is authenticated by the application entry without changing its transaction batch",
              "entry.push(Framed::encode(admission)?.into_untyped());", ""),
             ("only an authenticated entry or owner share opens recorded admission",
-             "tx.write_admission = entry.decode_section::<EventAdmission>()?;", "tx.write_admission = None;"),
+             "tx.metadata.custody_edep = entry.decode_section::<CustodyEdep>()?;\n        tx.write_admission = entry.decode_section::<EventAdmission>()?;",
+             "tx.metadata.custody_edep = entry.decode_section::<CustodyEdep>()?;\n        tx.write_admission = None;"),
+            ("only an authenticated entry or owner share opens recorded admission",
+             "tx.write_admission = entry.decode_section::<EventAdmission>()?;\n        tx.check_write_admission()?;",
+             "tx.write_admission = None;\n        tx.check_write_admission()?;"),
             ("stage stamps only application events and excludes engine bookkeeping",
              "&& *table != receipts_table()).then_some(table)", ").then_some(table)"),
             ("a write admission section cannot be replayed as a standalone operation",
@@ -2626,10 +2646,13 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements("authz-feed-admission", law, original, (mutant,))
 
     def test_authority_cut_mutants(self):
-        self.check_rejected_replacements(
-            "authz-receipt-birth", "the protected peer checks the live data node before reading or binding",
-            "records.require_active_authority_cut(cell).await.map_err(Anomaly::with_prior_use_unknown)?;", ("",),
-        )
+        for call in ("receipt_birth(cell, &owner)", "bind_receipt_birth(cell, owner, birth, &pool)"):
+            reply = f"records.{call}.await"
+            self.check_rejected_replacements(
+                "authz-receipt-birth", "the protected peer checks the live data node before reading or binding",
+                f"records.require_active_authority_cut(cell).await.map_err(Anomaly::with_prior_use_unknown)?;\n        {reply}",
+                (reply,),
+            )
         for law, original, mutant in (
             ("Control-only register keys are cell scoped",
              "Self::CellControlOnly => ScopeKind::Cell,", "Self::CellControlOnly => ScopeKind::Pool,"),
@@ -3829,9 +3852,9 @@ class ShellTests(unittest.TestCase):
              "Some(Slot::Tombstone) if matches!(header.op, EventOp::Put | EventOp::Redacted) => EventMask::Redact,",
              "Some(Slot::Tombstone) if matches!(header.op, EventOp::Put | EventOp::Redacted) => EventMask::Delete,"),
             ("an exact tombstone keeps the original valid slice and discards the payload",
-             "EventMask::Delete => Some(StoredEvent { operation: StoredOperation::Delete, ..event }),\n"
-             "        EventMask::Redact => Some(StoredEvent { operation: StoredOperation::Redacted, ..event }),",
-             "EventMask::Delete => Some(StoredEvent { operation: StoredOperation::Delete, ..event }),\n"
+             "EventMask::Delete => Some(StoredEvent { admission: None, operation: StoredOperation::Delete, ..event }),\n"
+             "        EventMask::Redact => Some(StoredEvent { admission: None, operation: StoredOperation::Redacted, ..event }),",
+             "EventMask::Delete => Some(StoredEvent { admission: None, operation: StoredOperation::Delete, ..event }),\n"
              "        EventMask::Redact => Some(event),"),
             ("projected histories read needed unit attachments and return the requested projection",
              "let source_columns = with_units.as_deref().or(put_columns);", "let source_columns = put_columns;"),
@@ -9792,8 +9815,8 @@ class ShellTests(unittest.TestCase):
             ("  optional bytes adapter_frame = 9;\n  optional bool receipt_elsewhere = 10;\n",))
         self.check_forbidden_replacements(
             shell, "a constructor that sets the receipt flag",
-            "request: Some(canonical_request), adapter_frame: None, receipt_elsewhere: false,",
-            ("request: Some(canonical_request), adapter_frame: None, receipt_elsewhere: true,",))
+            "request: Some(canonical_request), adapter_frame: None, write_admission: None, receipt_elsewhere: false,",
+            ("request: Some(canonical_request), adapter_frame: None, write_admission: None, receipt_elsewhere: true,",))
 
     def test_a_read_across_shards_serves_each_owned_row_once(self):
         shell = "shard-shares"
@@ -10316,8 +10339,8 @@ class ShellTests(unittest.TestCase):
              "Some(iid) => self.delete_at(table, row.id.clone(), iid, valid)?,",
              "Some(_) => self.write(table, row.id.clone(), valid, None)?,"),
             ("the buffer deletes a placed row at the iid it is given",
-             "self.append_to(table, StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from: self.tx_key.system_time, valid_time, operation: StoredOperation::Delete,",
-             "self.append_to(table, StoredEvent { position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid::default(), system_from: self.tx_key.system_time, valid_time, operation: StoredOperation::Delete,"),
+             "self.append_to(table, StoredEvent { admission: None, position: None, origin: None, commit_position: 0, entity_key: None, iid, system_from: self.tx_key.system_time, valid_time, operation: StoredOperation::Delete,",
+             "self.append_to(table, StoredEvent { admission: None, position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid::default(), system_from: self.tx_key.system_time, valid_time, operation: StoredOperation::Delete,"),
             ("a placed delete never masks",
              "Effect::Place { .. } | Effect::DeletePlaced { .. }\n        | Effect::CensusIndex { .. } => false,",
              "Effect::Place { .. }\n        | Effect::CensusIndex { .. } => false,\n        Effect::DeletePlaced { .. } => true,"),
