@@ -1089,7 +1089,7 @@ async fn a_planned_handoff_fences_first_and_the_successor_claims_at_the_next_ver
 
     let started = std::time::Instant::now();
     let mut phases = Vec::new();
-    assert!(matches!(first.handoff(db, &second).await.unwrap(), Verdict::Accept { scope } if scope.r#ref.database_id == db && scope.r#ref.writer_epoch == 3), "the successor seals at v=3");
+    first.agent().mover().move_to(rtdb_value::coord::DatabaseId::from(db.0), &second.identity().node().to_string()).await.unwrap();
     phases.push(("handoff", started.elapsed()));
     let fenced = g1.members.iter().filter(|member| cell.keepers().state(member.keeper, s1).is_some_and(|state| state.is_fenced())).count();
     assert!(fenced >= 2, "a quorum fenced S1 ({fenced} of 3)");
@@ -1123,6 +1123,23 @@ async fn a_planned_handoff_fences_first_and_the_successor_claims_at_the_next_ver
     assert!(started.elapsed() < MEMBER_TTL, "no member-record timeout was needed: {phases:?}");
     first.kill().await;
     second.kill().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_explicit_handoff_to_the_source_node_reseats_through_the_pinned_frame() {
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    let db = cell.create("orders", &node).await.unwrap();
+    node.put(db, &[(1, "same node")]).await.unwrap();
+    let log = node.log().database(db.0);
+    let original = log.observe_head().await.unwrap();
+
+    node.agent().mover().move_to(rtdb_value::coord::DatabaseId::from(db.0), &node.identity().node().to_string()).await.unwrap();
+    let successor = log.observe_head().await.unwrap();
+    assert!(successor.writer_epoch > original.writer_epoch);
+    assert_ne!(successor.head.value.segment().unwrap().id, original.head.value.segment().unwrap().id);
+    assert_eq!(successor.head.value.segment().unwrap().genesis.writer, node.writer_key());
+    node.kill().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -135,9 +135,6 @@ impl Mover {
         let candidate = self.presence.member_named(self.residency.seats().cell(), &NodeId::new(node), budget.deadline()).await.ok_or_else(|| {
             Anomaly::from_code(crate::errors::MOVE_TO, format!("{node} advertises no member record"))
         })?;
-        if candidate.node() == self.presence.node() {
-            return Err(Anomaly::from_code(crate::errors::MOVE_TO, "A planned handoff requires another node"));
-        }
         self.hand_over(db_id, &candidate, budget).await
     }
 

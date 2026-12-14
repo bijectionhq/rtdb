@@ -7731,3 +7731,4 @@ Rust regressions and the new static mutation control are written and remain unru
 
 - Written and unrun: `cargo test --locked -p rtdb-cell --lib a_move_that_reaches_its_cutoff_waiting_for_the_turn_does_not_fence`.
 - Qualify a fence that settles after the caller cutoff. A source turn obtained within budget retains custody through fence settlement, and an expired dispatch releases no successor frame.
+- Run `cargo test --locked -p rtdb-host --features hosted --test cell an_explicit_handoff_to_the_source_node_reseats_through_the_pinned_frame`. The existing planned handoff regression now invokes Mover over the real peer listener.
