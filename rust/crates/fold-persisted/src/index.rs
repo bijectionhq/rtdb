@@ -28,7 +28,7 @@ use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, timestamp::Times
 use rtdb_store::ObjectRead;
 use rtdb_unit_store::unit_store::UnitStore;
 
-use rtdb_catalog::{Admission, CatalogTrie, PublishedObject};
+use rtdb_catalog::{Admission, CatalogTrie, PublishedObject, TrieObjects};
 use crate::head::HeadState;
 use rtdb_catalog::ForkCap;
 use rtdb_format::event::StoredEvent;
@@ -365,11 +365,19 @@ pub fn file_section<'a>(
     trie: &'a CatalogTrie, key: &SectionKey,
 ) -> FileSection<impl Iterator<Item = &'a PublishedObject> + use<'a>> {
     let sections = trie.index_sections();
-    if sections.last_written.is_none_or(|last| last < key.generation) {
-        return FileSection::Predates;
-    }
     let mut runs = sections.runs(key).peekable();
-    if runs.peek().is_some() { FileSection::Advertised(runs) } else { FileSection::Missing }
+    if runs.peek().is_some() {
+        return FileSection::Advertised(runs);
+    }
+    // A compacted file can lack explicit row positions. Only a known
+    // earlier bound (or the block-numbered catalog) excludes its rows.
+    if sections.last_written.is_some_and(|last| last < key.generation)
+        || matches!(&trie.objects, TrieObjects::Keyed)
+    {
+        FileSection::Predates
+    } else {
+        FileSection::Missing
+    }
 }
 
 /// Opens a run after the unit store verifies its catalog digest over the sealed object.

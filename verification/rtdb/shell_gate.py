@@ -8572,10 +8572,14 @@ class ShellTests(unittest.TestCase):
 
     def test_a_visible_segment_without_a_section_is_repaired_and_never_reads_as_empty(self):
         shell = "pin-floor"
-        marked = "if runs.peek().is_some() { FileSection::Advertised(runs) } else { FileSection::Missing }"
+        marked = "FileSection::Predates\n    } else {\n        FileSection::Missing"
         self.check_rejected_replacements(
             shell, "a segment visible at the cut with no section is missing, never passed over as predating it", marked,
-            ("if runs.peek().is_some() { FileSection::Advertised(runs) } else { FileSection::Predates }",))
+            (marked.replace("FileSection::Missing", "FileSection::Predates"),))
+        self.check_rejected_replacements(
+            shell, "a segment visible at the cut with no section is missing, never passed over as predating it",
+            "sections.last_written.is_some_and(|last| last < key.generation)",
+            ("sections.last_written.is_none_or(|last| last < key.generation)",))
         self.check_rejected_replacements(
             shell, "a segment visible at the cut with no section is missing, never passed over as predating it",
             "last < key.generation", ("last <= key.generation",))
