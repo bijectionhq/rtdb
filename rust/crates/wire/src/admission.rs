@@ -15,13 +15,10 @@ pub fn encode_write_admission(recorded: &WriteAdmission) -> Vec<u8> {
 pub fn decode_write_admission(bytes: &[u8]) -> Result<v1::WriteAdmission> {
     use prost::Message as _;
     let admission = v1::WriteAdmission::decode(bytes).map_err(|_| invalid_write_admission())?;
-    let provenance = admission.provenance.as_ref().ok_or_else(invalid_write_admission)?;
-    if provenance.version != PermitProvenance::VERSION || provenance.actor.is_none()
-        || provenance.authority.is_none() || provenance.position.is_none() || admission.encode_to_vec() != bytes
-    {
+    if admission.encode_to_vec() != bytes {
         return Err(invalid_write_admission());
     }
-    admission.client_tag.as_ref().map(ClientAdmissionTag::try_from).transpose()?;
+    open_admission_body(&admission)?;
     Ok(admission)
 }
 
@@ -60,12 +57,18 @@ fn encode_actor(selector: TenantSelector, proof: v1::Proof) -> v1::Actor {
 
 /// Opens the actor of an already authenticated member delegation in this cell.
 pub fn open_proved_actor(wire: &v1::Actor, realm: &CellName) -> Result<TenantSelector> {
+    let actor = decode_proved_actor(wire)?;
+    actor.member_in(realm).ok_or_else(invalid)?;
+    Ok(actor)
+}
+
+fn decode_proved_actor(wire: &v1::Actor) -> Result<TenantSelector> {
     use v1::actor::Identity;
 
     if wire.proof != i32::from(v1::Proof::Proved) {
         return Err(invalid());
     }
-    let actor = match wire.identity.as_ref().ok_or_else(invalid)? {
+    Ok(match wire.identity.as_ref().ok_or_else(invalid)? {
         Identity::Local(local) => TenantSelector::Local {
             realm: CellName::try_from(local.realm.clone()).map_err(|_| invalid())?, subject: local.subject.clone(),
         },
@@ -74,9 +77,7 @@ pub fn open_proved_actor(wire: &v1::Actor, realm: &CellName) -> Result<TenantSel
             cell: CellName::try_from(key.cell.clone()).map_err(|_| invalid())?,
             key_digest: key.key_digest.as_slice().try_into().map_err(|_| invalid())?,
         },
-    };
-    actor.member_in(realm).ok_or_else(invalid)?;
-    Ok(actor)
+    })
 }
 
 fn invalid() -> Anomaly {
@@ -117,6 +118,12 @@ impl From<&WriteAdmission> for v1::WriteAdmission {
 
 /// Decodes the evidence carried by an already authenticated committed event or receipt.
 pub fn open_write_admission(wire: &v1::WriteAdmission, realm: &CellName) -> Result<WriteAdmission> {
+    let opened = open_admission_body(wire)?;
+    opened.provenance.require_realm(realm)?;
+    Ok(opened)
+}
+
+fn open_admission_body(wire: &v1::WriteAdmission) -> Result<WriteAdmission> {
     use v1::{actor::Identity, authority::Kind as Authority};
 
     let provenance = wire.provenance.as_ref().ok_or_else(invalid_write_admission)?;
@@ -128,10 +135,10 @@ pub fn open_write_admission(wire: &v1::WriteAdmission, realm: &CellName) -> Resu
     )?;
     let origin = match authority {
         Authority::ConfiguredGrantId(grant) => PermitOrigin::Configured {
-            actor: open_proved_actor(actor, realm).map_err(|_| invalid_write_admission())?, grant: fixed(grant)?,
+            actor: decode_proved_actor(actor).map_err(|_| invalid_write_admission())?, grant: fixed(grant)?,
         },
         Authority::ChainMemberDigest(member) => PermitOrigin::Capability {
-            actor: open_proved_actor(actor, realm).map_err(|_| invalid_write_admission())?, member: fixed(member)?,
+            actor: decode_proved_actor(actor).map_err(|_| invalid_write_admission())?, member: fixed(member)?,
         },
         Authority::DevelopmentRuleId(rule) => {
             let (Some(Identity::Local(local)), true) = (&actor.identity, actor.proof == i32::from(v1::Proof::Named)) else {
@@ -141,7 +148,7 @@ pub fn open_write_admission(wire: &v1::WriteAdmission, realm: &CellName) -> Resu
             PermitOrigin::Development { realm, name: local.subject.clone(), rule: fixed(rule)? }
         }
     };
-    let provenance = PermitProvenance::recorded(realm, provenance.version, position, origin)?;
+    let provenance = PermitProvenance::from_recorded_structure(provenance.version, position, origin)?;
     let client_tag = wire.client_tag.as_ref().map(ClientAdmissionTag::try_from).transpose()?;
     Ok(WriteAdmission { provenance, client_tag })
 }
@@ -156,6 +163,7 @@ fn invalid_write_admission() -> Anomaly {
 
 #[cfg(test)]
 mod tests {
+    use prost::Message as _;
     use super::*;
 
     #[test]
@@ -194,8 +202,10 @@ mod tests {
                 client_tag: Some(ClientAdmissionTag::from_versioned(1, &[0xff, 0x00, 0xfe]).unwrap()),
             };
             let mut wire = v1::WriteAdmission::from(&admission);
+            assert_eq!(decode_write_admission(&wire.encode_to_vec()).unwrap(), wire);
             assert_eq!(open_write_admission(&wire, &realm).unwrap(), admission);
             wire.provenance.as_mut().unwrap().actor.as_mut().unwrap().proof = v1::Proof::Unspecified.into();
+            assert!(decode_write_admission(&wire.encode_to_vec()).is_err());
             assert!(open_write_admission(&wire, &realm).is_err());
         }
     }
@@ -214,12 +224,39 @@ mod tests {
         assert_eq!(open_write_admission(&wire, &realm).unwrap(), admission);
         let mut malformed = wire.clone();
         malformed.provenance.as_mut().unwrap().version = 2;
+        assert!(decode_write_admission(&malformed.encode_to_vec()).is_err());
         assert!(open_write_admission(&malformed, &realm).is_err());
         let mut malformed = wire.clone();
         malformed.provenance.as_mut().unwrap().position.as_mut().unwrap().source.pop();
+        assert!(decode_write_admission(&malformed.encode_to_vec()).is_err());
         assert!(open_write_admission(&malformed, &realm).is_err());
         let mut malformed = wire;
         malformed.provenance.as_mut().unwrap().position.as_mut().unwrap().epoch = 0;
+        assert!(decode_write_admission(&malformed.encode_to_vec()).is_err());
         assert!(open_write_admission(&malformed, &realm).is_err());
+    }
+
+    #[test]
+    fn canonical_admission_bytes_still_require_a_valid_typed_body() {
+        use v1::authority::Kind;
+
+        let realm = CellName::try_from("home".to_owned()).unwrap();
+        let remote = CellName::try_from("other".to_owned()).unwrap();
+        let position = AuthorityPosition::from_coordinates(2, [1; 32], [2; 16], 41).unwrap();
+        let admission = WriteAdmission {
+            provenance: PermitProvenance::recorded(&realm, 1, position, PermitOrigin::Capability {
+                actor: TenantSelector::CapabilityKey { cell: realm.clone(), key_digest: [8; 32] }, member: [9; 32],
+            }).unwrap(),
+            client_tag: None,
+        };
+        let wire = v1::WriteAdmission::from(&admission);
+        assert_eq!(decode_write_admission(&wire.encode_to_vec()).unwrap(), wire);
+        assert!(open_write_admission(&wire, &remote).is_err());
+
+        for authority in [None, Some(Kind::ChainMemberDigest(vec![0; 32])), Some(Kind::ConfiguredGrantId(vec![7; 32]))] {
+            let mut malformed = wire.clone();
+            malformed.provenance.as_mut().unwrap().authority.as_mut().unwrap().kind = authority;
+            assert!(decode_write_admission(&malformed.encode_to_vec()).is_err());
+        }
     }
 }

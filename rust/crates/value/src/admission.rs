@@ -84,19 +84,35 @@ impl PermitProvenance {
     pub const VERSION: u32 = 1;
 
     pub fn recorded(realm: &CellName, version: u32, position: AuthorityPosition, origin: PermitOrigin) -> Result<Self> {
+        let opened = Self::from_recorded_structure(version, position, origin)?;
+        opened.require_realm(realm)?;
+        Ok(opened)
+    }
+
+    /// Validates the body of stored provenance before any use of its owning realm.
+    /// These facts do not authorize a reaction or another protected effect.
+    pub fn from_recorded_structure(version: u32, position: AuthorityPosition, origin: PermitOrigin) -> Result<Self> {
         let valid = match &origin {
             PermitOrigin::Configured { actor, grant } => {
-                *grant != [0; 32] && !matches!(actor, TenantSelector::CapabilityKey { .. }) && actor.member_in(realm).is_some()
+                *grant != [0; 32] && !matches!(actor, TenantSelector::CapabilityKey { .. }) && actor.valid()
             }
-            PermitOrigin::Capability { actor, member } => *member != [0; 32] && actor.member_in(realm).is_some(),
-            PermitOrigin::Development { realm: origin_realm, name, rule } => {
-                *rule != [0; 32] && origin_realm == realm && !name.trim().is_empty() && !name.contains('\0')
+            PermitOrigin::Capability { actor, member } => *member != [0; 32] && actor.valid(),
+            PermitOrigin::Development { name, rule, .. } => {
+                *rule != [0; 32] && !name.trim().is_empty() && !name.contains('\0')
             }
         };
         if version != Self::VERSION || !valid {
             return Err(invalid_provenance());
         }
         Ok(Self { position, origin })
+    }
+
+    pub fn require_realm(&self, realm: &CellName) -> Result<()> {
+        let matches = match &self.origin {
+            PermitOrigin::Configured { actor, .. } | PermitOrigin::Capability { actor, .. } => actor.member_in(realm).is_some(),
+            PermitOrigin::Development { realm: origin_realm, .. } => origin_realm == realm,
+        };
+        if matches { Ok(()) } else { Err(invalid_provenance()) }
     }
 
     pub fn position(&self) -> AuthorityPosition { self.position }

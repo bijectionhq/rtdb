@@ -34,6 +34,7 @@ pub fn authorize_keyed_reaction(
     current: AuthorityPosition,
     tombstones: &PrincipalRevocations,
 ) -> Result<Authorized<ReactionTarget>> {
+    provenance.require_realm(&requested.cell).map_err(|_| super::invalid_grant())?;
     let exact_event = requested.cell == *event_birth.cell && requested.pool == *event_birth.pool
         && requested.database != [0; 16] && requested.database == event_birth.database
         && !requested.birth_key.is_empty() && requested.birth_key.as_slice() == event_birth.key
@@ -97,6 +98,12 @@ mod tests {
         changed_event.event.ordinal += 1;
         assert!(authorize(changed_event, position(7), &snapshot).is_err());
         assert!(authorize(target.clone(), position(6), &snapshot).is_err());
+        let foreign = PermitProvenance::from_recorded_structure(1, position(7), PermitOrigin::Configured {
+            actor: TenantSelector::Local { realm: CellName::try_from("other".to_owned()).unwrap(), subject: "service".into() },
+            grant: [3; 32],
+        }).unwrap();
+        assert!(authorize_keyed_reaction(target.clone(), ExactBirth { cell: &cell, pool: &pool, database: [4; 16], key: &[5] },
+            event, &foreign, position(7), &snapshot).is_err());
 
         for digest in [actor::digest(Purpose::TerminalRevocation, &exact_actor), actor::authority_revocation(&cell, provenance.origin())] {
             let mut observed = snapshot.clone();

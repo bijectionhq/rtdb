@@ -12,7 +12,8 @@
       "paths": ["rust/crates/wire/src/admission.rs"],
       "require": {
         "proved and named origins keep their own authority evidence": "(?s)PermitOrigin::Configured \\{ actor, grant \\} => \\{.*?encode_actor\\(actor\\.clone\\(\\), v1::Proof::Proved\\), Kind::ConfiguredGrantId.*?PermitOrigin::Capability \\{ actor, member \\} => \\{.*?encode_actor\\(actor\\.clone\\(\\), v1::Proof::Proved\\), Kind::ChainMemberDigest.*?PermitOrigin::Development \\{ realm, name, rule \\} => \\{.*?encode_actor\\(local, v1::Proof::Named\\), Kind::DevelopmentRuleId",
-        "the recorded evidence decoder checks each coordinate and retains the opaque tag": "(?s)let position = AuthorityPosition::from_coordinates\\(\\s*position\\.epoch, fixed\\(&position\\.source\\)\\?, fixed\\(&position\\.incarnation\\)\\?, position\\.version,\\s*\\)\\?;.*?let provenance = PermitProvenance::recorded\\(realm, provenance\\.version, position, origin\\)\\?;\\s*let client_tag = wire\\.client_tag\\.as_ref\\(\\)\\.map\\(ClientAdmissionTag::try_from\\)\\.transpose\\(\\)\\?;\\s*Ok\\(WriteAdmission \\{ provenance, client_tag \\}\\)"
+        "the recorded evidence decoder checks each coordinate and retains the opaque tag": "(?s)let position = AuthorityPosition::from_coordinates\\(\\s*position\\.epoch, fixed\\(&position\\.source\\)\\?, fixed\\(&position\\.incarnation\\)\\?, position\\.version,\\s*\\)\\?;.*?let provenance = PermitProvenance::from_recorded_structure\\(provenance\\.version, position, origin\\)\\?;\\s*let client_tag = wire\\.client_tag\\.as_ref\\(\\)\\.map\\(ClientAdmissionTag::try_from\\)\\.transpose\\(\\)\\?;\\s*Ok\\(WriteAdmission \\{ provenance, client_tag \\}\\)",
+        "only the exact realm may open a candidate for use": "(?s)pub fn open_write_admission\\(.*?let opened = open_admission_body\\(wire\\)\\?;\\s*opened\\.provenance\\.require_realm\\(realm\\)\\?;\\s*Ok\\(opened\\)"
       }
     }
   ]

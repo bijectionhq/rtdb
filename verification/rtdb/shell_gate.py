@@ -1092,6 +1092,8 @@ class ShellTests(unittest.TestCase):
     def test_reaction_authority_mutants(self):
         for law, original, mutant in (
             ("reaction authority is bound to the exact authenticated event and birth",
+             "provenance.require_realm(&requested.cell).map_err(|_| super::invalid_grant())?;", ""),
+            ("reaction authority is bound to the exact authenticated event and birth",
              "requested.birth_key.as_slice() == event_birth.key", "true"),
             ("reaction advancement uses one authority stream and incarnation",
              "current.incarnation() == admitted.incarnation() && ", ""),
@@ -1116,6 +1118,8 @@ class ShellTests(unittest.TestCase):
              "fixed(&position.incarnation)?", "[1; 16]"),
             ("the recorded evidence decoder checks each coordinate and retains the opaque tag",
              "wire.client_tag.as_ref().map(ClientAdmissionTag::try_from).transpose()?", "None"),
+            ("only the exact realm may open a candidate for use",
+             "opened.provenance.require_realm(realm)?;", ""),
         ):
             self.check_rejected_replacements("authz-write-admission-evidence", law, original, (mutant,))
 
@@ -2639,7 +2643,9 @@ class ShellTests(unittest.TestCase):
             ("erased address markers never read stored admission",
              "writer_receipt(at, key, None)", "writer_receipt(at, key, admission)"),
             ("feed release decodes only canonical bounded admission bytes",
-             "|| admission.encode_to_vec() != bytes", ""),
+             "if admission.encode_to_vec() != bytes {", "if false {"),
+            ("feed release decodes only canonical bounded admission bytes",
+             "open_admission_body(&admission)?;", ""),
         ):
             self.check_rejected_replacements("authz-feed-admission", law, original, (mutant,))
 

@@ -728,6 +728,13 @@ Their runtime and proof verification is recorded in `VERIFY-DEBT.md`.
 | NEW | A checked firing ends at an exact owed receipt or at a complete cursor over an owed prefix. The controls accept an earlier receipt in place of the terminal receipt, accept an empty prefix, skip predecessor retention, or reuse the ordinary embedded advance gate. | `keyed-changes` on `contains_firing_cursor` and both owner paths |
 | NEW | Any definitively revoked source prevents the entire arm and only revoked sources retire. Unverified evidence withholds retirement as well. The controls order a mixed or empty arm, drop later decisions, ignore unverified evidence or return retired sources on re-evaluation. | `lean-AuthzReactionFiring.json` on `RTDB.Trust.ReactionFiring` |
 
+## Recorded admission opening
+
+| Classification | Law and control | Binding |
+| --- | --- | --- |
+| REBOUND | Append, replay and retained feed release verify the complete typed body after checking canonical encoding. The controls omit canonical encoding or accept protobuf fields without opening the actor, grant, coordinates and tag. | `authz-feed-admission` and `authz-write-admission-evidence` on `decode_write_admission` |
+| NEW | The typed body does not authorize use in a foreign realm. The controls bypass the realm check at exact open or reaction re-authorization. | `authz-write-admission-evidence` and `authz-reaction-authority` on `open_write_admission` and `authorize_keyed_reaction` |
+
 ## Native receipt birth binding
 
 | Classification | Law and control | Binding |

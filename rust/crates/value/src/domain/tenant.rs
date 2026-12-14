@@ -58,7 +58,7 @@ impl TenantSelector {
         }
     }
 
-    fn valid(&self) -> bool {
+    pub(crate) fn valid(&self) -> bool {
         let subject = match self {
             Self::Local { subject, .. } => subject,
             Self::Oidc { issuer, subject } => {
