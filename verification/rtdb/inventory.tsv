@@ -3018,7 +3018,7 @@ verification/rtdb/shells/hold-capture-givers.json	-	shell	retire	r-shard-xact	pl
 verification/rtdb/shells/hold-capture-large.json	-	shell	keep	r-shard-xact	H.15.7 an inline delta over HOLD_INLINE_BYTES refuses v retryably, and the third round raises CaptureTooLarge (§2.10-H.15.7, H.2.6) [rtdb-tx, rtdb-typed, rtdb-writer]	design	active
 verification/rtdb/shells/hold-capture-remote-seat.json	-	shell	keep	r-shard-xact	H.15.9 a coordinator seated on another node captures through that node's family reader (§2.10-H.15.9) [rtdb-writer]	design	active
 verification/rtdb/shells/hold-capture-settled-owner.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
-verification/rtdb/shells/hold-claims-swept.json	-	shell	keep	r-w3-reclaim	HG4 the first renewal sweeps and no later renewal does (§2.10-H.1.2) [rtdb-unit-store]	design	active
+verification/rtdb/shells/hold-claims-swept.json	-	shell	keep	r-w3-reclaim	HG4 lease renewal opens the live hold lease before reading its fence slot [rtdb-unit-store]	design	active
 verification/rtdb/shells/hold-close-due.json	-	shell	keep	r-shard-xact	H.2.5 the due removes an instance below Granted only when its ticket holds no live turn at this Home (§2.10-H.2.5) [rtdb-cell]	design	active
 verification/rtdb/shells/hold-copy-owner-in-p.json	-	shell	retire	r-shard-xact	retired cross-owner hold copies (e0e7935039); former binding: H.15.0 P adds the owners of the cells the held copies are written at, bound to the instance (§2.10-H.15.0, H.15.5) [rtdb-tx]	design	retired
 verification/rtdb/shells/hold-erases-fifo.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired

@@ -349,15 +349,13 @@ async fn indexed_with_limit(store: &UnitStore, parent: Uuid, index: &str, limit:
     let mut ids = BTreeSet::new();
     loop {
         let page = store.list_page(&directory, after.as_ref(), CHILD_PAGE_SIZE).await?;
-        for object in &page {
+        for object in &page.entries {
             let name = object.key.as_str().rsplit('/').next().ok_or_else(malformed)?;
             ids.insert(Uuid::try_parse(name).map_err(|_| malformed())?);
             if ids.len() > limit { return Err(reach_limit()); }
         }
-        if page.len() < CHILD_PAGE_SIZE {
-            return Ok(ids);
-        }
-        after = page.into_iter().last().map(|object| object.key);
+        let Some(next) = page.next else { return Ok(ids) };
+        after = Some(next);
     }
 }
 

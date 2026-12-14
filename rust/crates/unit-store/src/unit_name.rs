@@ -64,6 +64,17 @@ impl KeyFamily {
         family.ok_or_else(|| Error::UnsealedKeyFamily { key: key.to_string() })
     }
 
+    /// A concrete family directory, including its root, can qualify children in one provider space.
+    pub(crate) fn directory_space(directory: &ObjectKey) -> Option<FamilySpace> {
+        if directory.as_str() == "db" || directory.as_str().starts_with("db/") {
+            return Some(FamilySpace::Immutable);
+        }
+        Self::of(directory).or_else(|_| {
+            let child = directory.join(&ObjectKey::new("entry")?)?;
+            Self::of(&child)
+        }).ok().map(Self::space)
+    }
+
     /// Whether the family's objects are units, sealed under a publication keyring.
     pub fn sealed(self) -> bool {
         match self {

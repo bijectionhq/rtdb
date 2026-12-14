@@ -65,16 +65,15 @@ impl CollectionRecords<'_> {
         Ok(())
     }
 
-    /// Returns custody records in bounded key order. Settled records may disappear between list and get.
+    /// Returns one provider page of custody records. Settled records may disappear between list and get.
     pub async fn staged_payload_page(
-        &self, database: Uuid, after: Option<&ObjectKey>,
-    ) -> Result<(Vec<StagedPayloadKey>, Option<ObjectKey>)> {
+        &self, database: Uuid, after: Option<&rtdb_blob::ListContinuation>,
+    ) -> Result<(Vec<StagedPayloadKey>, Option<rtdb_blob::ListContinuation>)> {
         const PAGE: usize = 64;
         let prefix = ObjectKey::new(format!("collection/staged-payload/{}", database.simple()))?;
         let listed = self.store.list_page(&prefix, after, PAGE).await?;
-        let next = listed.last().filter(|_| listed.len() == PAGE).map(|entry| entry.key.clone());
-        let mut payloads = Vec::with_capacity(listed.len());
-        for entry in listed {
+        let mut payloads = Vec::with_capacity(listed.entries.len());
+        for entry in listed.entries {
             let CollectionKey::StagedPayload { address, .. } = CollectionKey::parse(&entry.key, database)? else {
                 return Err(bad_key(&entry.key, "unexpected key under staged payload custody"));
             };
@@ -84,7 +83,7 @@ impl CollectionRecords<'_> {
                 Err(error) => return Err(error.into()),
             }
         }
-        Ok((payloads, next))
+        Ok((payloads, listed.next))
     }
 
     /// The caller has proved that the allocation cannot belong to a live staged part.

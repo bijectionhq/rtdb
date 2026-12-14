@@ -211,6 +211,8 @@ entity PublicationReceipt {
 -- Opaque byte streams use fixed pages.
 -- A unit rejects column ordinals that cannot be represented distinctly in its chunk table.
 -- Fresh unit metadata bypasses all read tiers.
+-- A family directory inventory visits only that family's provider space.
+-- A paged inventory follows its provider continuation until exhausted, including across empty pages.
 -- A digest-qualified plaintext view read verifies the composed bytes.
 -- A page view has no sealed representation and refuses a sealed digest read.
 -- A register deletion that loses its tag precondition reports a failure.

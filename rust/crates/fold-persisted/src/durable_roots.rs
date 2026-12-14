@@ -732,8 +732,21 @@ pub async fn newest_checkpoint(store: &UnitStore, db: Uuid) -> Result<Option<Che
 }
 
 pub async fn oldest_root_position(store: &UnitStore, db: Uuid) -> Result<Option<u64>> {
-    let Some(oldest) = store.list_page(&roots_prefix_key(db)?, None, 1).await?.pop() else { return Ok(None) };
-    let bytes = match store.read_object(&oldest.key, ObjectRead::Fresh).await {
+    let prefix = roots_prefix_key(db)?;
+    let mut after = None;
+    let mut oldest = None;
+    loop {
+        let page = store.list_page(&prefix, after.as_ref(), 128).await?;
+        for entry in page.entries {
+            if oldest.as_ref().is_none_or(|key| &entry.key < key) {
+                oldest = Some(entry.key);
+            }
+        }
+        let Some(next) = page.next else { break };
+        after = Some(next);
+    }
+    let Some(oldest) = oldest else { return Ok(None) };
+    let bytes = match store.read_object(&oldest, ObjectRead::Fresh).await {
         Ok(bytes) => bytes,
         Err(rtdb_blob::error::Error::MissingObject(_)) => return Ok(Some(0)),
         Err(error) => return Err(error.into()),

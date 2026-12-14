@@ -57,7 +57,6 @@ struct GateState {
     masks: BTreeMap<Uuid, AncestorMask>,
     read_at: Option<Instant>,
     lease: Option<(HoldLease, Tag)>,
-    swept: bool,
 }
 
 impl GateState {
@@ -131,7 +130,6 @@ impl HoldGate {
             store, family, ancestors, stream, epoch, interval, marks,
             state: Arc::new(RwLock::new(GateState {
                 view: SlotView::default(), draining: BTreeMap::new(), masks: BTreeMap::new(), read_at: None, lease: None,
-                swept: false,
             })),
             settled: watch::channel(head).0,
             recovery_due: watch::channel(false).0,
@@ -261,10 +259,6 @@ impl HoldGate {
     async fn renew(&self) -> Result<()> {
         let mut state = self.state.write().await;
         if self.current(&state) { return Ok(()); }
-        if !state.swept {
-            self.sweep_claims().await?;
-            state.swept = true;
-        }
         if !state.lease.as_ref().is_some_and(|(lease, _)| matches!(lease.state, HoldLeaseState::Opening { .. } | HoldLeaseState::Open { .. })) {
             self.open_lease(&mut state).await?;
         }
@@ -368,15 +362,5 @@ impl HoldGate {
         Ok(())
     }
 
-    /// The one-time sweep of 8d10c7c61b's leaked per-append claims of this stream (H.1.2 cleanup).
-    async fn sweep_claims(&self) -> Result<()> {
-        let directory = ObjectKey::new(format!("{}/{}/hold-appends/{}", Register::Lineage.root(), self.family.simple(), self.stream.simple()))?;
-        let mut after = None;
-        loop {
-            let page = self.store.list_page(&directory, after.as_ref(), CHILD_PAGE_SIZE).await?;
-            for object in &page { self.store.delete(&object.key).await?; }
-            if page.len() < CHILD_PAGE_SIZE { return Ok(()); }
-            after = page.into_iter().last().map(|object| object.key);
-        }
-    }
+
 }

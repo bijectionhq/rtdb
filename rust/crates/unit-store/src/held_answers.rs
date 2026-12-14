@@ -252,9 +252,8 @@ impl HeldAnswers {
         let directory = self.directory()?;
         let mut after = None;
         loop {
-            let objects = self.store.list_page(&directory, after.as_ref(), 128).await?;
-            if objects.is_empty() { return Ok(()); }
-            for object in objects {
+            let page = self.store.list_page(&directory, after.as_ref(), 128).await?;
+            for object in page.entries {
                 let size = usize::try_from(object.size).ok().filter(|size| *size <= MAX_HELD_ANSWER_BYTES)
                     .ok_or_else(AnswerReadToken::invalid)?;
                 match self.store.read_object(&object.key, ObjectRead::FreshExact(size)).await {
@@ -267,8 +266,9 @@ impl HeldAnswers {
                     Ok(_) | Err(Error::MissingObject(_)) => {}
                     Err(error) => return Err(error.into()),
                 }
-                after = Some(object.key);
             }
+            let Some(next) = page.next else { return Ok(()) };
+            after = Some(next);
         }
     }
 
@@ -296,9 +296,8 @@ impl HeldAnswers {
         let mut after = None;
         let mut deleted = 0;
         loop {
-            let objects = self.store.list_page(&directory, after.as_ref(), 128).await?;
-            if objects.is_empty() { return Ok(deleted); }
-            for object in objects {
+            let page = self.store.list_page(&directory, after.as_ref(), 128).await?;
+            for object in page.entries {
                 let key = object.key;
                 let position = key.strip_prefix(&directory)
                     .and_then(|suffix| suffix.as_str().split_once('/').and_then(|(position, _)| u64::from_str_radix(position, 16).ok()))
@@ -327,8 +326,9 @@ impl HeldAnswers {
                         }
                     }
                 }
-                after = Some(key);
             }
+            let Some(next) = page.next else { return Ok(deleted) };
+            after = Some(next);
         }
     }
 }

@@ -746,11 +746,17 @@ pub(in crate::crypt) async fn retire_slot(
 ) -> Result<()> {
     let slot = SlotRecord::read(store, family).await?;
     let leases = Passthrough::register_entry(Register::Lineage, &format!("{}/hold-leases", family.simple()))?;
-    if slot.as_ref().is_some_and(|(slot, _)| !slot.instances.is_empty() || !slot.hold_queue.is_empty())
-        || !store.list_page(leases.key(), None, 1).await?.is_empty()
-    {
-        return Err(Anomaly::from_code(Kind::Busy(BusyKind::ErasureFenced).code(),
-            "The family fence cannot retire while an instance, waiter or lease remains"));
+    let occupied = || Anomaly::from_code(Kind::Busy(BusyKind::ErasureFenced).code(),
+        "The family fence cannot retire while an instance, waiter or lease remains");
+    if slot.as_ref().is_some_and(|(slot, _)| !slot.instances.is_empty() || !slot.hold_queue.is_empty()) {
+        return Err(occupied());
+    }
+    let mut after = None;
+    loop {
+        let page = store.list_page(leases.key(), after.as_ref(), 1).await?;
+        if !page.entries.is_empty() { return Err(occupied()); }
+        let Some(next) = page.next else { break };
+        after = Some(next);
     }
     destroy.await?;
     if let Some((_, tag)) = slot && !store.delete_tagged(&slot_key(family)?, &tag).await? {

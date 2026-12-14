@@ -875,10 +875,11 @@ impl UnitStore {
         self.inner.list(directory, &ctx).await
     }
 
-    /// At most `limit` keys strictly after `after` within `directory`, in key order.
-    pub async fn list_page(&self, directory: &ObjectKey, after: Option<&ObjectKey>, limit: usize) -> Result<Vec<StoredObject>> {
-        let ctx = self.read_ctx.current();
-        self.inner.list_page(directory, after, limit, &ctx).await
+    /// One unordered page in the directory's provider space, with the provider's opaque continuation.
+    pub async fn list_page(
+        &self, directory: &ObjectKey, after: Option<&rtdb_blob::ListContinuation>, limit: usize,
+    ) -> Result<rtdb_blob::ListPage> {
+        self.inner.list_page(directory, after, limit, &self.read_ctx.current()).await
     }
 
     pub(crate) async fn list_register_page(
@@ -1303,33 +1304,40 @@ impl ProviderBackend {
     }
 
     async fn list(&self, directory: Option<&ObjectKey>, ctx: &ReadContext) -> Result<Vec<StoredObject>> {
-        let mut out = Vec::new();
-        for meta in self.units.list_all(directory, ctx).await? {
-            out.push(StoredObject { key: meta.key, size: meta.size });
-        }
-        for meta in self.immutable.list_all(directory, ctx).await? {
-            out.push(StoredObject { key: meta.key, size: meta.size });
-        }
-        for meta in self.registers.list_all(directory, ctx).await? {
-            out.push(StoredObject { key: meta.key, size: meta.size });
-        }
-        Ok(out)
+        let entries = match directory {
+            Some(directory) => match KeyFamily::directory_space(directory) {
+                Some(FamilySpace::Unit) => self.units.list_all(Some(directory), ctx).await?,
+                Some(FamilySpace::Immutable) => self.immutable.list_all(Some(directory), ctx).await?,
+                Some(FamilySpace::Register) => self.registers.list_all(Some(directory), ctx).await?,
+                None => return Ok(Vec::new()),
+            },
+            None => {
+                let mut entries = self.units.list_all(None, ctx).await?;
+                entries.extend(self.immutable.list_all(None, ctx).await?);
+                entries.extend(self.registers.list_all(None, ctx).await?);
+                entries
+            }
+        };
+        Ok(entries.into_iter().map(|meta| StoredObject { key: meta.key, size: meta.size }).collect())
     }
 
     async fn list_page(
         &self,
         directory: &ObjectKey,
-        after: Option<&ObjectKey>,
+        after: Option<&rtdb_blob::ListContinuation>,
         limit: usize,
         ctx: &ReadContext,
-    ) -> Result<Vec<StoredObject>> {
-        let mut all = self.list(Some(directory), ctx).await?;
-        all.sort_by(|a, b| a.key.as_str().cmp(b.key.as_str()));
-        if let Some(after) = after {
-            all.retain(|entry| entry.key.as_str() > after.as_str());
+    ) -> Result<rtdb_blob::ListPage> {
+        let page = match KeyFamily::directory_space(directory) {
+            Some(FamilySpace::Unit) => self.units.list_page(Some(directory), after, limit, ctx).await?,
+            Some(FamilySpace::Immutable) => self.immutable.list_page(Some(directory), after, limit, ctx).await?,
+            Some(FamilySpace::Register) => self.registers.list_page(Some(directory), after, limit, ctx).await?,
+            None => return Ok(rtdb_blob::ListPage { entries: Vec::new(), next: None }),
+        };
+        if page.entries.len() > limit || page.next.as_ref().is_some_and(|next| Some(next) == after) {
+            return Err(Error::Remote { key: directory.to_string(), message: "Invalid provider inventory page".into() });
         }
-        all.truncate(limit);
-        Ok(all)
+        Ok(page)
     }
 
     async fn delete(&self, key: &ObjectKey) -> Result<()> {
@@ -1652,6 +1660,28 @@ mod tests {
         let seal = UnitHeader::parse(&key, &sealed).unwrap().seal;
         store.puncture_object(&key, seal).await.unwrap();
         assert!(matches!(replica_store().open_sealed(&key, &sealed).await, Err(Error::KeyPunctured { .. })));
+    }
+
+    #[tokio::test]
+    async fn a_family_inventory_uses_only_its_own_space_and_retains_native_continuations() {
+        let (blob, store, _, _) = provider_store().await;
+        let directory = ObjectKey::new("collection").unwrap();
+        let first = ObjectKey::new("collection/claims/a").unwrap();
+        let second = ObjectKey::new("collection/claims/b").unwrap();
+        for name in [&first, &second] {
+            store.put(name, Bytes::from_static(b"record")).await.unwrap();
+        }
+        let wrong_space = ObjectKey::new("units/collection/claims/other").unwrap();
+        blob.create(&wrong_space, Bytes::from_static(b"wrong space")).await.unwrap();
+
+        let page = store.list_page(&directory, None, 1).await.unwrap();
+        assert_eq!(page.entries.len(), 1);
+        let cursor = page.next.expect("another provider page");
+        let rest = store.list_page(&directory, Some(&cursor), 1).await.unwrap();
+        assert!(rest.next.is_none());
+        let keys: std::collections::BTreeSet<_> = page.entries.into_iter().chain(rest.entries).map(|meta| meta.key).collect();
+        assert_eq!(keys, [first, second].into_iter().collect());
+        assert_eq!(store.list(Some(&directory)).await.unwrap().len(), 2);
     }
 
     #[tokio::test]
