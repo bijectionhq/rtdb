@@ -2,6 +2,7 @@
 
 pub(crate) mod histogram;
 mod incidents;
+mod meter;
 mod trace;
 pub(crate) mod step;
 mod processor;
@@ -24,9 +25,12 @@ use rtdb_effects::{Monotonic, Tick};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows, ConnectionEvent, ExecutionError, ExecutionObserver, ExecutionTimer};
 use {rtdb_value::error::{Anomaly, Result}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 
-struct Counters { query_errors: step::Counter, query_warnings: step::Counter, transaction_errors: step::Counter, durable_commit_clock_invalid: step::Counter, staged_commit_clock_invalid: step::Counter, connections: [step::Counter; 3] }
+struct Counters { query_errors: step::Counter, query_warnings: step::Counter, transaction_errors: step::Counter, durable_commit_clock_invalid: step::Counter, staged_commit_clock_invalid: step::Counter, connections: [step::Counter; 3], memory_refused: step::ObservedCounter }
 impl Counters {
-    fn roll(&mut self, now: i64, closing: bool) {
+    /// `memory_refused` is the root budget's refusal total at `now`.
+    fn roll(&mut self, now: i64, closing: bool, memory_refused: u64) {
+        self.memory_refused.observe(memory_refused);
+        self.memory_refused.poll(now, closing);
         for counter in [&mut self.query_errors, &mut self.query_warnings, &mut self.transaction_errors, &mut self.durable_commit_clock_invalid, &mut self.staged_commit_clock_invalid].into_iter().chain(self.connections.iter_mut()) { counter.poll(now, closing); }
     }
 }
@@ -77,6 +81,7 @@ pub(crate) struct Registry {
     processor: Mutex<processor::CpuSampler>,
     _reservation: Arc<MemoryReservation>,
     providers: Arc<Mutex<Providers>>,
+    meters: Arc<Mutex<meter::Meters>>,
 }
 impl Registry {
     /// Registry allocations and returned catalog snapshots share the supplied execution budget.
@@ -88,8 +93,8 @@ impl Registry {
         let origin = monotonic.now();
         let now = 0i64;
         Ok(Arc::new(Self { node_id: node_id.to_owned(), memory, monotonic, origin,
-            state: Mutex::new(State { timers: ExecutionTimer::ALL.iter().map(|_| histogram::Timer::new(now)).collect(), counters: Counters { query_errors: step::Counter::new(now), query_warnings: step::Counter::new(now), transaction_errors: step::Counter::new(now), durable_commit_clock_invalid: step::Counter::new(now), staged_commit_clock_invalid: step::Counter::new(now), connections: [step::Counter::new(now); 3] }, pending: Vec::with_capacity(SAMPLE_SHARDS * SHARD_SAMPLES) }),
-            shards: (0..SAMPLE_SHARDS).map(|_| Shard(Mutex::new(Vec::with_capacity(SHARD_SAMPLES)))).collect(), processor: Mutex::new(processor::CpuSampler::new(origin)), _reservation: reservation, providers: Arc::new(Mutex::new(Providers::default())),
+            state: Mutex::new(State { timers: ExecutionTimer::ALL.iter().map(|_| histogram::Timer::new(now)).collect(), counters: Counters { query_errors: step::Counter::new(now), query_warnings: step::Counter::new(now), transaction_errors: step::Counter::new(now), durable_commit_clock_invalid: step::Counter::new(now), staged_commit_clock_invalid: step::Counter::new(now), connections: [step::Counter::new(now); 3], memory_refused: step::ObservedCounter::new(now) }, pending: Vec::with_capacity(SAMPLE_SHARDS * SHARD_SAMPLES) }),
+            shards: (0..SAMPLE_SHARDS).map(|_| Shard(Mutex::new(Vec::with_capacity(SHARD_SAMPLES)))).collect(), processor: Mutex::new(processor::CpuSampler::new(origin)), _reservation: reservation, providers: Arc::new(Mutex::new(Providers::default())), meters: Arc::new(Mutex::new(meter::Meters::default())),
         }))
     }
     /// Elapsed milliseconds since this registry was created, measured on its [`Monotonic`] port.
@@ -171,12 +176,15 @@ impl Registry {
     fn metric_rows(&self, provided: &[(CatalogRows<CatalogMetric>, MetricScope)], step: bool) -> Result<CatalogRows<CatalogMetric>> {
         let provided_count = provided.iter().try_fold(0usize, |count, (rows, _)| count.checked_add(rows.rows().len()).ok_or_else(overflow))?;
         let provided_bytes = provided.iter().flat_map(|(rows, _)| rows.rows()).try_fold(0usize, |bytes, row| bytes.checked_add(metric_bytes(row)?).ok_or_else(overflow))?;
-        // Five execution counters, three connections, and six gauges.
-        let count = (ExecutionTimer::ALL.len() + 14).checked_add(provided_count).ok_or_else(overflow)?;
+        let mut meters = self.meters.lock();
+        // Six execution counters, three connections, seven gauges, and one row per registered instrument.
+        let count = (ExecutionTimer::ALL.len() + 16).checked_add(meters.len()).and_then(|count| count.checked_add(provided_count)).ok_or_else(overflow)?;
         let per_metric = self.node_id.len().checked_add(2048).ok_or_else(overflow)?;
-        let bound = count.checked_mul(per_metric).and_then(|bytes| bytes.checked_add(provided_bytes)).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(overflow)?;
+        let meter_bytes = meters.label_bytes()?;
+        let bound = count.checked_mul(per_metric).and_then(|bytes| bytes.checked_add(provided_bytes)).and_then(|bytes| bytes.checked_add(meter_bytes)).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(overflow)?;
         let reservation = self.memory.reserve(bound)?;
         let allocated = self.memory.used_bytes();
+        let peak = self.memory.peak_bytes();
         let mut rows = Vec::with_capacity(count);
         let mut state = self.state.lock();
         state.absorb(&self.shards);
@@ -191,8 +199,13 @@ impl Registry {
         rows.push(self.counter("rtdb.replica.commit.clock_invalid", state.counters.durable_commit_clock_invalid.value(now, step)));
         rows.push(self.counter("rtdb.replica.commit.staged_clock_invalid", state.counters.staged_commit_clock_invalid.value(now, step)));
         for (name, count) in ["pgwire.total_connections", "pgwire.cancelled_connections", "pgwire.connections_refused"].into_iter().zip(&mut state.counters.connections) { rows.push(self.counter(name, count.value(now, step))); }
+        state.counters.memory_refused.observe(self.memory.refused_count());
+        rows.push(self.counter("rtdb.allocator.root.memory.refused", state.counters.memory_refused.value(now, step)));
         drop(state);
+        meters.rows(now, step, &self.tags(), &mut rows);
+        drop(meters);
         rows.push(self.gauge("rtdb.allocator.root.memory.allocated", allocated as f64));
+        rows.push(self.gauge("rtdb.allocator.root.memory.peak", peak as f64));
         rows.push(self.gauge("rtdb.allocator.root.memory.limit", self.memory.limit_bytes() as f64));
         let processors = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
         rows.push(CatalogMetric::Gauge { name: "system.cpu.count".into(), tags: self.tags(), unit: None, value: processors as f64 });
@@ -227,7 +240,8 @@ impl CatalogMetrics for Registry {
         self.metric_rows(&provided, false)
     }
     fn roll_step(&self, now_ms: i64, closing: bool) {
-        { let mut state = self.state.lock(); state.absorb(&self.shards); for timer in &mut state.timers { timer.roll_step(now_ms, closing); } state.counters.roll(now_ms, closing); }
+        { let mut state = self.state.lock(); state.absorb(&self.shards); for timer in &mut state.timers { timer.roll_step(now_ms, closing); } state.counters.roll(now_ms, closing, self.memory.refused_count()); }
+        self.meters.lock().roll_step(now_ms, closing);
         for provider in self.providers.lock().entries.values() { provider.value.roll_step(now_ms, closing); }
     }
     async fn sample_step(&self) -> Result<CatalogRows<CatalogMetric>> {
@@ -398,6 +412,17 @@ mod tests {
         assert!(snapshot.rows().iter().any(|metric| metric.name() == "fixture.live"));
         registry.connection_event(ConnectionEvent::Opened); registry.connection_event(ConnectionEvent::Cancelled); registry.connection_event(ConnectionEvent::Refused);
         assert_eq!(registry.metrics().unwrap().rows().iter().filter(|metric| matches!(metric, CatalogMetric::Counter { name, count, .. } if name.starts_with("pgwire.") && *count == 1.0)).count(), 3);
+    }
+    #[test]
+    fn root_memory_lists_its_peak_and_counts_refusals() {
+        let det = test_effects();
+        let memory = MemoryBudget::new(1 << 22);
+        let registry = Registry::new("node", Arc::clone(&memory), Arc::clone(det.effects().monotonic())).unwrap();
+        assert!(memory.reserve(1 << 23).is_err());
+        let rows = registry.metrics().unwrap();
+        let gauge = |expected: &str| rows.rows().iter().find_map(|row| match row { CatalogMetric::Gauge { name, unit: Some(rtdb_observe::CatalogMetricUnit::Bytes), value, .. } if name == expected => Some(*value), _ => None }).unwrap();
+        assert!(gauge("rtdb.allocator.root.memory.peak") >= gauge("rtdb.allocator.root.memory.allocated"));
+        assert!(rows.rows().iter().any(|row| matches!(row, CatalogMetric::Counter { name, count, .. } if name == "rtdb.allocator.root.memory.refused" && *count == 1.0)));
     }
     struct Shadowing { memory: Arc<MemoryBudget> }
     impl CatalogMetrics for Shadowing {

@@ -18,3 +18,7 @@ pub(crate) const SIZE: Code = Code::new(
     "rtdb.tracing/size",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
+pub(crate) const DUPLICATE_INSTRUMENT: Code = Code::new(
+    "rtdb.metrics/duplicate-instrument",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
