@@ -72,10 +72,9 @@ pub(crate) struct EmbeddedRegion {
 impl EmbeddedRegion {
     /// `config` is a configuration document (`rtdb_deploy::config::Config`) whose process is a node; `memory_bytes` is
     /// the node's allocation limit, which the open call owns.
-    pub(crate) fn open(config: &str, name: &str, memory_bytes: usize, properties: &str) -> Result<Arc<Self>> {
+    pub(crate) fn open(config: &str, name: &str, memory_bytes: usize) -> Result<Arc<Self>> {
         blocking_caller()?;
         if memory_bytes == 0 { return Err(super::invalid("A positive allocation limit is required")); }
-        validate_empty_properties(properties)?;
         let config = node_config(config, memory_bytes)?;
         let runtime = tokio::runtime::Builder::new_multi_thread().thread_stack_size(rtdb_host::process_runtime::WORKER_STACK_BYTES).enable_all().build().map_err(|error| Anomaly::from_code(crate::errors::RUNTIME, error.to_string()))?;
         let name = name.to_owned();
@@ -255,18 +254,6 @@ fn node_config(config: &str, memory_bytes: usize) -> Result<Config> {
     }
     node.memory_limit_bytes = Some(memory_bytes);
     Ok(config)
-}
-
-fn validate_empty_properties(properties: &str) -> Result<()> {
-    if properties.len() > 4096 {
-        return Err(Anomaly::from_code(crate::errors::INVALID_NODE_CONFIG, "Native system properties exceed 4096 bytes"));
-    }
-    let parsed: std::collections::BTreeMap<String, String> = serde_json::from_str(properties)
-        .map_err(|_| Anomaly::from_code(crate::errors::INVALID_NODE_CONFIG, "Native system properties must be a JSON object of string values"))?;
-    if !parsed.is_empty() {
-        return Err(Anomaly::from_code(crate::errors::INVALID_NODE_CONFIG, "Unsupported native system property"));
-    }
-    Ok(())
 }
 
 pub(crate) struct DatabaseHandle(pub Arc<EmbeddedRegion>);

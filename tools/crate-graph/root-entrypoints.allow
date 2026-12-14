@@ -59,7 +59,7 @@ rtdb-acceptance	rust/crates/acceptance/src/tiers.rs	fn recovery_lifecycle_cases	
 rtdb-acceptance	rust/crates/acceptance/src/tiers.rs	fn sql_cases	Supplies RTDB-owned cases for this acceptance tier.
 
 # rtdb-ffi
-rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_abi_v2	Exports the single versioned RTDB C ABI function table.
+rtdb-ffi	rust/crates/ffi/src/lib.rs	fn rtdb_abi_v3	Exports the single versioned RTDB C ABI function table.
 rtdb-ffi	rust/crates/ffi/src/lib.rs	struct RtdbAbi	Defines the complete C ABI v2 function table.
 rtdb-ffi	rust/crates/ffi/src/lib.rs	struct RtdbCommitResult	Defines the structured commit outcome passed at the C ABI.
 rtdb-ffi	rust/crates/ffi/src/lib.rs	struct RtdbSlice	Defines the borrowed byte slice passed at the C ABI.

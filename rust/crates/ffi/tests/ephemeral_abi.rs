@@ -1,7 +1,7 @@
-//! C ABI v2 integration tests for `rtdb-ffi` (Pass O §3.1, §3.3, N25, N27): exercises the ephemeral in-memory entry
+//! C ABI v3 integration tests for `rtdb-ffi` (Pass O §3.1, §3.3, N25, N27): exercises the ephemeral in-memory entry
 //! point (`database_open_ephemeral`) over `MemoryMedia::new(system_effects)`.
 
-use rtdb_ffi::{RtdbAbi, RtdbSlice, rtdb_abi_v2};
+use rtdb_ffi::{RtdbAbi, RtdbSlice, rtdb_abi_v3};
 
 fn checked(abi: &RtdbAbi, status: i32, error: u64) {
     if status != 0 {
@@ -19,8 +19,8 @@ fn checked(abi: &RtdbAbi, status: i32, error: u64) {
 
 #[test]
 fn ephemeral_database_opens_runs_sql_and_closes_over_c_abi() {
-    let abi: &RtdbAbi = unsafe { &*rtdb_abi_v2() };
-    assert_eq!(abi.major, 2);
+    let abi: &RtdbAbi = unsafe { &*rtdb_abi_v3() };
+    assert_eq!(abi.major, 3);
     assert_eq!(abi.size, std::mem::size_of::<RtdbAbi>());
 
     let db_name = b"ephemeral-db";
@@ -78,7 +78,7 @@ fn ephemeral_database_opens_runs_sql_and_closes_over_c_abi() {
 
 #[test]
 fn ephemeral_database_refuses_zero_memory_budget_with_protobuf_error() {
-    let abi: &RtdbAbi = unsafe { &*rtdb_abi_v2() };
+    let abi: &RtdbAbi = unsafe { &*rtdb_abi_v3() };
     let db_name = b"ephemeral-db";
     let mut database: u64 = 0;
     let mut error: u64 = 0;

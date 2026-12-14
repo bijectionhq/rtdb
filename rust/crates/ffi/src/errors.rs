@@ -90,7 +90,3 @@ pub(crate) const TX_CONTROL_AS_SQL: Code = Code::new(
     "rtdb.ffi/tx-control-as-sql",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub(crate) const INVALID_NODE_CONFIG: Code = Code::new(
-    "rtdb.host/invalid-node-config",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);

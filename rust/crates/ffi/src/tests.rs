@@ -7,7 +7,7 @@ use rtdb_budget::memory::MemoryBudget;
 use super::*;
 
 fn abi() -> &'static RtdbAbi {
-    unsafe { &*rtdb_abi_v2() }
+    unsafe { &*rtdb_abi_v3() }
 }
 
 fn imported_row(arguments: &rtdb_session::UploadedSqlArguments, row: usize) -> Vec<rtdb_value::value::Value> {
@@ -54,11 +54,11 @@ fn memory_exhausted(status: i32, error: u64) -> rtdb_value::error::Anomaly {
 struct Native { database: u64, session: u64, retained: Vec<u64>, name: String, _identity: Option<CellIdentity> }
 
 #[test]
-fn abi_v2_table_reports_major_size_and_non_null_entries() {
+fn abi_v3_table_reports_major_size_and_non_null_entries() {
     let table = abi();
-    assert_eq!(table.major, 2);
+    assert_eq!(table.major, 3);
     assert_eq!(table.size, std::mem::size_of::<RtdbAbi>());
-    assert_eq!(rtdb_abi_v2(), table as *const RtdbAbi);
+    assert_eq!(rtdb_abi_v3(), table as *const RtdbAbi);
 }
 
 #[test]
@@ -397,7 +397,7 @@ fn error_bytes_round_trips_rtdb_error_v1_protobuf_without_sqlstate_or_transit() 
 }
 
 #[test]
-fn database_properties_and_documents_other_than_a_node_are_refused_before_node_resources_open() {
+fn documents_other_than_a_node_are_refused_before_node_resources_open() {
     let document = |process: &str| format!("\
 deployment:
   local:
@@ -412,21 +412,14 @@ process:
 ");
     let node = document("node: {peer: '[::1]:0', cache: /var/lib/rtdb/cache, quotaBytes: 1024, maxRecordBytes: 64}");
     let name = b"refused";
-    let attach = |config: &[u8], properties: *const u8, properties_length: usize| {
+    let attach = |config: &[u8]| {
         let (mut database, mut error) = (42, 0);
-        let status = unsafe { (abi().database_attach)(config.as_ptr(), config.len(), name.as_ptr(), name.len(), 1 << 20, properties, properties_length, &mut database, &mut error) };
+        let status = unsafe { (abi().database_attach)(config.as_ptr(), config.len(), name.as_ptr(), name.len(), 1 << 20, &mut database, &mut error) };
         assert_eq!((status, database), (1, 0));
         let Handle::Error(diagnostic) = handles::get(error).unwrap() else { panic!("expected diagnostic") };
         handles::release(error).unwrap();
         diagnostic
     };
-    for properties in [r#"{"xtdb.vector.null-checks":"false"}"#, r#"{"java.util.Arrays.useLegacyMergeSort":true}"#] {
-        let diagnostic = attach(node.as_bytes(), properties.as_ptr(), properties.len());
-        assert_eq!(diagnostic.error.code.name, "rtdb.host/invalid-node-config");
-        assert!(diagnostic.error.message.as_deref().is_some_and(|message| message.contains("system propert")));
-    }
-    let diagnostic = attach(node.as_bytes(), std::ptr::null(), 4097);
-    assert!(diagnostic.error.message.as_deref().is_some_and(|message| message.contains("4096")));
     let limited = node.replace("maxRecordBytes: 64", "maxRecordBytes: 64, memoryLimitBytes: 1");
     let worker = document("worker: {listen: '[::1]:0'}");
     let refused: [(&[u8], &str); 4] = [
@@ -436,7 +429,7 @@ process:
         (worker.as_bytes(), "node process"),
     ];
     for (config, says) in refused {
-        let diagnostic = attach(config, std::ptr::null(), 0);
+        let diagnostic = attach(config);
         assert_eq!(diagnostic.error.code.name, "rtdb.ffi/invalid-argument");
         assert!(diagnostic.error.message.as_deref().is_some_and(|message| message.contains(says)), "{says}");
     }
@@ -507,7 +500,7 @@ impl Native {
         let identity = Cell::get().take();
         let config = identity.configuration.as_bytes();
         let (mut database, mut error) = (0, 0);
-        ok(unsafe { (abi().database_attach)(config.as_ptr(), config.len(), name.as_ptr(), name.len(), 512 * 1024 * 1024, std::ptr::null(), 0, &mut database, &mut error) }, error);
+        ok(unsafe { (abi().database_attach)(config.as_ptr(), config.len(), name.as_ptr(), name.len(), 512 * 1024 * 1024, &mut database, &mut error) }, error);
         let mut native = Self { database, session: 0, retained: Vec::new(), name: name.to_owned(), _identity: Some(identity) };
         let app = b"ffi-test";
         ok(unsafe { (abi().session_open)(database, name.as_ptr(), name.len(), app.as_ptr(), app.len(), 0, std::ptr::null(), 0, std::ptr::null(), 0, &mut native.session, &mut error) }, error);
@@ -560,7 +553,7 @@ fn native_attach_returns_the_scope_of_the_open_database() {
     let (mut database, mut scope, mut error) = (0, 0, 0);
     ok(unsafe {
         (abi().database_attach_scoped)(config.as_ptr(), config.len(), name.as_ptr(), name.len(), 512 * 1024 * 1024,
-            std::ptr::null(), 0, &mut database, &mut scope, &mut error)
+            &mut database, &mut scope, &mut error)
     }, error);
     let native = Native { database, session: 0, retained: vec![scope], name, _identity: Some(identity) };
     let mut view = RtdbSlice { data: std::ptr::null(), length: 0 };
@@ -1803,12 +1796,10 @@ fn embedded_ffi_calls_succeed_from_a_constrained_host_thread_stack() {
             let config = identity.configuration.as_bytes();
             let name = fresh_name();
             let app = b"constrained-stack";
-            let props = b"{}";
             let (mut database, mut error) = (0, 0);
             ok(unsafe {
                 (abi().database_attach)(
                     config.as_ptr(), config.len(), name.as_ptr(), name.len(), 256 * 1024 * 1024,
-                    props.as_ptr(), props.len(),
                     &mut database, &mut error,
                 )
             }, error);

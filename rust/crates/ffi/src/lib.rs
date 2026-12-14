@@ -1,4 +1,4 @@
-//! Versioned blocking C ABI (`rtdb_abi_v2()`); ownership and thread-safety requirements are in `include/rtdb.h`.
+//! Versioned blocking C ABI (`rtdb_abi_v3()`); ownership and thread-safety requirements are in `include/rtdb.h`.
 #![recursion_limit = "256"]
 mod arrow;
 mod auth;
@@ -54,7 +54,7 @@ impl From<rtdb_session::session::CommitResult> for RtdbCommitResult {
     }
 }
 
-/// Complete, mandatory function table for ABI major 2 (Pass N §3.5, I12-21).
+/// Complete, mandatory function table for ABI major 3 (Pass N §3.5, I12-21).
 /// Every entry is a non-null `extern "C"` function pointer; any change is a new major.
 #[repr(C)]
 pub struct RtdbAbi {
@@ -64,14 +64,12 @@ pub struct RtdbAbi {
         config: *const u8, config_length: usize,
         name: *const u8, name_length: usize,
         memory_bytes: usize,
-        properties: *const u8, properties_length: usize,
         out: *mut u64, error: *mut u64,
     ) -> i32,
     pub database_attach_scoped: unsafe extern "C" fn(
         config: *const u8, config_length: usize,
         name: *const u8, name_length: usize,
         memory_bytes: usize,
-        properties: *const u8, properties_length: usize,
         out: *mut u64, scope: *mut u64, error: *mut u64,
     ) -> i32,
     pub database_open_ephemeral: unsafe extern "C" fn(
@@ -170,8 +168,8 @@ pub struct RtdbAbi {
     pub cursor_consumer_error: unsafe extern "C" fn(handle: u64, error: *mut u64) -> i32,
 }
 
-static ABI_V2: RtdbAbi = RtdbAbi {
-    major: 2,
+static ABI_V3: RtdbAbi = RtdbAbi {
+    major: 3,
     size: std::mem::size_of::<RtdbAbi>(),
     database_attach,
     database_attach_scoped,
@@ -220,10 +218,10 @@ static ABI_V2: RtdbAbi = RtdbAbi {
     cursor_consumer_error,
 };
 
-/// Single exported C ABI entry point returning the complete ABI v2 function table.
+/// Single exported C ABI entry point returning the complete ABI v3 function table.
 #[unsafe(no_mangle)]
-pub extern "C" fn rtdb_abi_v2() -> *const RtdbAbi {
-    &ABI_V2
+pub extern "C" fn rtdb_abi_v3() -> *const RtdbAbi {
+    &ABI_V3
 }
 
 fn invalid(message: impl Into<String>) -> Anomaly {
@@ -282,13 +280,13 @@ unsafe fn call(error: *mut u64, work: impl FnOnce() -> Result<()>) -> i32 {
 
 unsafe extern "C" fn database_attach(
     config: *const u8, config_length: usize, name: *const u8, name_length: usize, memory_bytes: usize,
-    properties: *const u8, properties_length: usize, out: *mut u64, error: *mut u64,
+    out: *mut u64, error: *mut u64,
 ) -> i32 {
     unsafe {
         call(error, || {
             let out = output(out)?;
             *out = 0;
-            let region = attach_region(config, config_length, name, name_length, memory_bytes, properties, properties_length)?;
+            let region = attach_region(config, config_length, name, name_length, memory_bytes)?;
             *out = handles::insert(Handle::Database(Arc::new(region::DatabaseHandle(region))))?;
             Ok(())
         })
@@ -297,7 +295,7 @@ unsafe extern "C" fn database_attach(
 
 unsafe extern "C" fn database_attach_scoped(
     config: *const u8, config_length: usize, name: *const u8, name_length: usize, memory_bytes: usize,
-    properties: *const u8, properties_length: usize, out: *mut u64, scope: *mut u64, error: *mut u64,
+    out: *mut u64, scope: *mut u64, error: *mut u64,
 ) -> i32 {
     unsafe {
         call(error, || {
@@ -308,7 +306,7 @@ unsafe extern "C" fn database_attach_scoped(
             *out = 0;
             let scope = output(scope)?;
             *scope = 0;
-            let region = attach_region(config, config_length, name, name_length, memory_bytes, properties, properties_length)?;
+            let region = attach_region(config, config_length, name, name_length, memory_bytes)?;
             let opened_scope = scope_handle(&region)?;
             match handles::insert(Handle::Database(Arc::new(region::DatabaseHandle(region)))) {
                 Ok(database) => {
@@ -341,13 +339,8 @@ unsafe extern "C" fn database_open_ephemeral(
 
 unsafe fn attach_region(
     config: *const u8, config_length: usize, name: *const u8, name_length: usize, memory_bytes: usize,
-    properties: *const u8, properties_length: usize,
 ) -> Result<Arc<region::EmbeddedRegion>> {
-    if properties_length > 4096 {
-        return Err(invalid("Native system properties exceed 4096 bytes"));
-    }
-    let properties = unsafe { optional_text(properties, properties_length)? }.unwrap_or("{}");
-    unsafe { region::EmbeddedRegion::open(text(config, config_length)?, text(name, name_length)?, memory_bytes, properties) }
+    unsafe { region::EmbeddedRegion::open(text(config, config_length)?, text(name, name_length)?, memory_bytes) }
 }
 
 fn scope_handle(region: &region::EmbeddedRegion) -> Result<u64> {
