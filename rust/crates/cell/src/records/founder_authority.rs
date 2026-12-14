@@ -2,7 +2,7 @@
 
 use std::{num::NonZeroU64, sync::Arc};
 
-use rtdb_identity::{NodeIdentity, PoolRole, Trust, UrnSubjectCodec};
+use rtdb_identity::{NodeIdentity, PoolRole, Trust, subject::logkeeper::LogkeeperSubjectCodec};
 use rtdb_tx::founder_authority::{FounderAuthority, FounderEdit, FounderEditOutcome, StaleWorkBound, signing_bytes};
 use rtdb_unit_store::{crypt::lineage_secrets, unit_store::UnitStore};
 use rtdb_value::{error::{ConflictKind, IncorrectKind, Kind, NotFoundKind}, names::CellName};
@@ -77,7 +77,7 @@ struct TrustRevision {
 impl TrustRevision {
     fn trust(&self) -> Result<Trust> {
         let roots: Vec<_> = self.roots.iter().map(|der| CertificateDer::from(der.as_slice())).collect();
-        Trust::new(&roots, Arc::new(UrnSubjectCodec::rtdb()))
+        Trust::new(&roots, Arc::new(LogkeeperSubjectCodec))
             .map_err(|_| integrity("Invalid founder trust anchors"))
     }
 
@@ -423,7 +423,7 @@ mod tests {
 
     use rtdb_blob::{StorageRoot, faulty::Faulty, memory::MemoryBlobStore};
     use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
-    use rtdb_identity::{NodeSubject, PoolAddress, UrnSubjectCodec, local::LocalAuthority};
+    use rtdb_identity::{NodeSubject, PoolAddress, local::LocalAuthority};
     use rtdb_store::register::RegisterStore;
     use rtdb_value::{error::{OutcomeEffect, Retry}, names::NodeId};
     use uuid::Uuid;
@@ -434,7 +434,7 @@ mod tests {
     async fn control_identity(effects: &DeterministicEffects) -> NodeIdentity {
         let ports = effects.effects();
         let wall = ports.wall();
-        let authority = LocalAuthority::new(Arc::clone(wall), Duration::from_secs(60), UrnSubjectCodec::rtdb()).unwrap();
+        let authority = LocalAuthority::new(Arc::clone(wall), Duration::from_secs(60), LogkeeperSubjectCodec).unwrap();
         let subject = NodeSubject::member(NodeId::new(Uuid::from_u128(1)).unwrap(), PoolAddress::control("c1").unwrap());
         NodeIdentity::obtain(&authority.caller(subject), authority.trust(), wall.now().to_system_time().unwrap()).await.unwrap()
     }

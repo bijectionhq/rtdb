@@ -29,6 +29,7 @@
 -- The current strongly observed register tag orders decisions and prevents a data pool from replacing an entry with an older authentic body.
 -- Opening a committed founder entry or original accepted raise verifies its signature with the key in a same-cell Control member's certificate chain.
 -- The signature binds the recorded trust revision, and the certified signing key is checked at a time in the certificate's lifetime.
+-- Founder verification reads the node, cell and pool from the same Logkeeper subject names as the live Control peer.
 -- Control records anchor rotation by CAS on its current trust revision, with the preceding revision's digest.
 -- Committed founder bodies and exact accepted outcomes use the recorded anchors for their own revisions.
 -- Signing fresh founder bodies requires the current recorded anchor set and a Control member identity certified by that set.

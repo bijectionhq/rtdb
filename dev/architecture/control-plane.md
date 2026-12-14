@@ -21,6 +21,7 @@ The dispatcher reads the reservation for the selected database and pool and sign
 Omission yields an undeclared founder.
 An exact commissioned birth can replay after a raise without replacing the live declaration.
 Founder reads and retained successful decisions verify the stored signature under a same-cell Control member certificate anchored in the configured regional trust.
+Historical verification decodes the same Logkeeper certificate subject as live Control authentication.
 The historical certificate check applies to records already committed to the Control register and allows those records to outlive the signing credential.
 The family policy read resolves the member's founder from its immutable UnitStore birth record and opens that founder's current signed declaration.
 It follows a direct founder identity through forks and declared loss, so an intermediate parent's disposal cannot remove or rewind the inherited bound.

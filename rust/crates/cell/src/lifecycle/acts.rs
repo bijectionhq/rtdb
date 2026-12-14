@@ -1300,9 +1300,9 @@ mod tests {
     fn name(text: &str) -> crate::name::DatabaseName { crate::name::DatabaseName::parse(text).unwrap() }
 
     async fn founder_control() -> rtdb_identity::NodeIdentity {
-        use rtdb_identity::{NodeIdentity, NodeSubject, PoolAddress, UrnSubjectCodec, local::LocalAuthority};
+        use rtdb_identity::{NodeIdentity, NodeSubject, PoolAddress, local::LocalAuthority, subject::logkeeper::LogkeeperSubjectCodec};
         let wall = rtdb_effects::system::wall();
-        let ca = LocalAuthority::new(wall.clone(), Duration::from_secs(60), UrnSubjectCodec::rtdb()).unwrap();
+        let ca = LocalAuthority::new(wall.clone(), Duration::from_secs(60), LogkeeperSubjectCodec).unwrap();
         let subject = NodeSubject::member(rtdb_value::names::NodeId::new(Uuid::from_u128(1)).unwrap(), PoolAddress::control("c1").unwrap());
         NodeIdentity::obtain(&ca.caller(subject), ca.trust(), wall.now().to_system_time().unwrap()).await.unwrap()
     }
