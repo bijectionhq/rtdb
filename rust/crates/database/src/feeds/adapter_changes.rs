@@ -800,7 +800,8 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
             StoredOperation::Put(_) | StoredOperation::Delete | StoredOperation::Redacted => AdapterChange::Delete,
             StoredOperation::Erase => AdapterChange::Erase { end: erase_end() },
         };
-        changes.push((index, event, at, receipt, disclose_redaction, change));
+        let source_redacted = hidden || matches!(event.operation, StoredOperation::Redacted);
+        changes.push((index, event, at, receipt, disclose_redaction, source_redacted, change));
     }
     for (at, repair) in boundaries {
         if !repair && events.iter().any(|event| {
@@ -836,7 +837,7 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
             });
         }
     }
-    for (index, event, at, receipt, disclose_redaction, mut change) in changes.into_iter().rev() {
+    for (index, event, at, receipt, disclose_redaction, source_redacted, mut change) in changes.into_iter().rev() {
         let admits_marker = || {
             let basis = Basis::new(head.cut().basis.database_id(), at);
             let governed = rtdb_value::labels::Visibility::builtin(table).is_some()
@@ -852,7 +853,7 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
             }
         };
         let mut before = Vec::new();
-        if matches!(change, AdapterChange::Put { .. } | AdapterChange::Delete) {
+        if matches!(change, AdapterChange::Put { .. } | AdapterChange::Delete) && !source_redacted {
             let deleting = matches!(change, AdapterChange::Delete);
             let edits = events[index + 1..].iter().map(|previous| {
                 let image = match &previous.operation {
@@ -1194,6 +1195,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_delete_never_replaces_a_masked_predecessor_with_an_earlier_row() {
+        use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
         use rtdb_value::{labels::LabelScope, position::TxId, time::EventPosition as RowPosition};
 
         let head = CapturedHead::empty_in_memory([1; 16]);
@@ -1211,12 +1213,23 @@ mod tests {
         let receipt = writer_change_key(&table, delete.header());
         let key = row_key(b"queue", b"job");
         let scoped = ReaderScope::scoped(LabelScope { read: BTreeSet::from([vec![7]]), ..LabelScope::default() });
-        for (latest, scope, expected) in [
-            (put(7), scoped.clone(), (AdapterChange::Delete, true, Some(7))),
-            (put(8), scoped.clone(), (AdapterChange::Delete, false, None)),
-            (StoredOperation::Redacted, scoped.clone(), (AdapterChange::Delete, false, None)),
-            (StoredOperation::Redacted, ReaderScope::Unrestricted, (AdapterChange::ErasedDelete, true, None)),
+        for (latest, freshly_masked, scope, expected) in [
+            (put(7), false, scoped.clone(), (AdapterChange::Delete, true, Some(7))),
+            (put(8), false, scoped.clone(), (AdapterChange::Delete, false, None)),
+            (put(8), true, scoped.clone(), (AdapterChange::Delete, false, None)),
+            (put(8), true, ReaderScope::Unrestricted, (AdapterChange::ErasedDelete, true, None)),
+            (StoredOperation::Redacted, false, scoped.clone(), (AdapterChange::Delete, false, None)),
+            (StoredOperation::Redacted, false, ReaderScope::Unrestricted, (AdapterChange::ErasedDelete, true, None)),
         ] {
+            let redacted = freshly_masked || matches!(latest, StoredOperation::Redacted);
+            let latest = row(2, latest);
+            let head = if freshly_masked {
+                let mut masks = LineageErasures::default();
+                masks.erase_version(&table, latest.iid, EraseMark { time: Timestamp(50), version: 2, ordinal: 1 }, (Timestamp(60), 4));
+                CapturedHead::from(head.fold().with_lineage_erasures(Arc::new(masks)))
+            } else {
+                head.clone()
+            };
             let request = AdapterChangesRequest {
                 table: table.clone(), ranges: Vec::new(), after: 1, after_event: None,
                 scan_events: None, through: Some(3), scope,
@@ -1224,14 +1237,14 @@ mod tests {
             let erasures = RangeErasures::new(&head, &head.fold().meta, &table);
             let mut touches = Vec::new();
             project_row_touches(&head, &storage, &request, &mut storage.read_budget().unwrap(), &key,
-                &[delete.clone(), row(2, latest.clone()), row(1, put(7))], &erasures, &mut BTreeMap::new(), &mut BTreeMap::new(),
-                3, &|at| at == 3 || matches!(latest, StoredOperation::Redacted) && at == 2, &|_| false, &|_, _| true,
+                &[delete.clone(), latest.clone(), row(1, put(7))], &erasures, &mut BTreeMap::new(), &mut BTreeMap::new(),
+                3, &|at| at == 3 || redacted && at == 2, &|_| false, &|_, _| true,
                 &|_| async { Ok(Timestamp(50)) }, &mut touches,
             ).await.unwrap();
-            assert_eq!(touches.len(), if matches!(latest, StoredOperation::Redacted) { 2 } else { 1 });
-            if matches!(latest, StoredOperation::Redacted) {
+            assert_eq!(touches.len(), if redacted { 2 } else { 1 });
+            if redacted {
                 let redacted = &touches[0];
-                assert_eq!(redacted.event_key, writer_change_key(&table, row(2, latest).header()));
+                assert_eq!(redacted.event_key, writer_change_key(&table, latest.header()));
                 assert_eq!(redacted.change, if request.scope == ReaderScope::Unrestricted { AdapterChange::ErasedImage } else { AdapterChange::Delete });
                 assert_eq!(redacted.visible, request.scope == ReaderScope::Unrestricted);
                 assert!(redacted.before.is_empty());

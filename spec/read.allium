@@ -690,6 +690,7 @@ entity TypedFeedPage {
     -- This projection applies before SQL scan and as-of resolution, point histories, ordered history resolution and feed image or marker selection.
     -- Label-restricted SQL point lookups take the visibility-aware primary scan, and the header-only fast path also defers to the primary scan when applying the mask requires stored attachments.
     -- A restricted feed predecessor covers its redacted slice without returning an image or turning the following delete into an erased address.
+    -- A redacted event projected as a delete carries no before-image and uses the ordinary address admission; an older readable row cannot admit that address.
     -- An ancestor mask advance ends a live stream with incomplete history before a local apply or owner resolution is required.
     -- A historical event with an admitted address retains its receipt when an erase replaces its images with an address-only event.
     -- After the interest's place and visibility checks, an erased address contains only the table and writer receipt.

@@ -2983,6 +2983,9 @@ class ShellTests(unittest.TestCase):
             ("captured-erasure", "typed feed projects both the receipt and predecessor under the receipt visibility",
              "StoredOperation::Redacted => disclose_redaction.then_some(PriorImage::Masked),",
              "StoredOperation::Redacted => Some(PriorImage::Masked),"),
+            ("captured-erasure", "typed feed projects both the receipt and predecessor under the receipt visibility",
+             "if matches!(change, AdapterChange::Put { .. } | AdapterChange::Delete) && !source_redacted {",
+             "if matches!(change, AdapterChange::Put { .. } | AdapterChange::Delete) {"),
             ("captured-erasure", "scoped SQL feeds project the written image and keep denied predecessor coverage",
              "project_event_at_cut(head, &write.table, batch.cut.basis, &mut written, &scope);", ""),
         ):

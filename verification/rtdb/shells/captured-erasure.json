@@ -256,7 +256,7 @@
         "rust/crates/database/src/feeds/adapter_changes.rs"
       ],
       "require": {
-        "typed feed projects both the receipt and predecessor under the receipt visibility": "let disclose_redaction = redaction_disclosed\\(scope\\.for_table\\(visibility_at_change\\(head, table, event\\.system_from, Some\\(at\\)\\)\\.is_some\\(\\)\\)\\);[\\s\\S]*?StoredOperation::Redacted if disclose_redaction => AdapterChange::ErasedImage,[\\s\\S]*?StoredOperation::Put\\(_\\) \\| StoredOperation::Delete \\| StoredOperation::Redacted => AdapterChange::Delete,[\\s\\S]*?StoredOperation::Redacted => disclose_redaction\\.then_some\\(PriorImage::Masked\\),[\\s\\S]*?project_read_op\\(EventOp::Redacted, access\\) == EventOp::Redacted"
+        "typed feed projects both the receipt and predecessor under the receipt visibility": "let disclose_redaction = redaction_disclosed\\(scope\\.for_table\\(visibility_at_change\\(head, table, event\\.system_from, Some\\(at\\)\\)\\.is_some\\(\\)\\)\\);[\\s\\S]*?StoredOperation::Redacted if disclose_redaction => AdapterChange::ErasedImage,[\\s\\S]*?StoredOperation::Put\\(_\\) \\| StoredOperation::Delete \\| StoredOperation::Redacted => AdapterChange::Delete,[\\s\\S]*?if matches!\\(change, AdapterChange::Put \\{ \\.\\. \\} \\| AdapterChange::Delete\\) && !source_redacted \\{[\\s\\S]*?StoredOperation::Redacted => disclose_redaction\\.then_some\\(PriorImage::Masked\\),[\\s\\S]*?project_read_op\\(EventOp::Redacted, access\\) == EventOp::Redacted"
       }
     },
     {
