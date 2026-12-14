@@ -198,15 +198,8 @@ impl NodeIdentity {
     /// Mutual TLS as a server: presents this identity and requires a client
     /// certificate under the regional root that `admit` allows.
     pub fn server_config(&self, admit: PeerPolicy) -> Result<Arc<ServerConfig>> {
-        let provider = Arc::clone(self.inner.trust.provider());
-        let mut config = ServerConfig::builder_with_provider(provider)
-            .with_safe_default_protocol_versions()
-            .map_err(tls_error)?
-            .with_client_cert_verifier(self.inner.trust.client_verifier(admit))
-            .with_cert_resolver(Arc::new(Resolver(self.clone())));
-        config.session_storage = Arc::new(rustls::server::NoServerSessionStorage {});
-        config.send_tls13_tickets = 0;
-        Ok(Arc::new(config))
+        let clients = self.inner.trust.client_verifier(admit);
+        self.client_listener_with(clients).map(Arc::new)
     }
 
     /// The listener a node presents to its clients: this identity, following its renewals, so the certificate a
@@ -240,10 +233,14 @@ impl NodeIdentity {
     }
 
     pub fn server_only_config(&self) -> Result<ServerConfig> {
-        ServerConfig::builder_with_provider(Arc::clone(self.inner.trust.provider()))
+        let mut config = ServerConfig::builder_with_provider(Arc::clone(self.inner.trust.provider()))
             .with_safe_default_protocol_versions()
-            .map_err(tls_error)
-            .map(|config| config.with_no_client_auth().with_cert_resolver(Arc::new(Resolver(self.clone()))))
+            .map_err(tls_error)?
+            .with_no_client_auth()
+            .with_cert_resolver(Arc::new(Resolver(self.clone())));
+        config.session_storage = Arc::new(rustls::server::NoServerSessionStorage {});
+        config.send_tls13_tickets = 0;
+        Ok(config)
     }
 
     fn rustls_key(&self) -> Arc<CertifiedKey> {
@@ -253,12 +250,14 @@ impl NodeIdentity {
 
 impl Trust {
     pub fn server_client_config(&self, admit: PeerPolicy) -> Result<ClientConfig> {
-        ClientConfig::builder_with_provider(Arc::clone(self.provider()))
+        let mut config = ClientConfig::builder_with_provider(Arc::clone(self.provider()))
             .with_safe_default_protocol_versions()
-            .map_err(tls_error)
-            .map(|config| config.dangerous()
-                .with_custom_certificate_verifier(self.server_verifier(admit))
-                .with_no_client_auth())
+            .map_err(tls_error)?
+            .dangerous()
+            .with_custom_certificate_verifier(self.server_verifier(admit))
+            .with_no_client_auth();
+        config.resumption = rustls::client::Resumption::disabled();
+        Ok(config)
     }
 }
 
@@ -327,6 +326,24 @@ pub fn unix_seconds(instant: SystemTime) -> u64 {
 #[cfg(test)]
 mod policy_tests {
     use super::*;
+
+    #[tokio::test]
+    async fn server_only_identity_config_disables_server_sessions() {
+        use crate::{NodeSubject, UrnSubjectCodec, local::LocalAuthority};
+        use std::time::Duration;
+
+        let wall = rtdb_effects::system::wall();
+        let now = wall.now().to_system_time().unwrap();
+        let authority = LocalAuthority::new(wall, Duration::from_secs(60), UrnSubjectCodec::rtdb()).unwrap();
+        let subject = NodeSubject::member(
+            NodeId::new(uuid::Uuid::from_u128(1)).unwrap(),
+            PoolAddress::new("cell-a", "one").unwrap(),
+        );
+        let identity = NodeIdentity::obtain(&authority.caller(subject), authority.trust(), now).await.unwrap();
+        let server = identity.server_only_config().unwrap();
+        assert!(!server.session_storage.can_cache());
+        assert_eq!(server.send_tls13_tickets, 0);
+    }
 
     #[test]
     fn peer_policy_compares_validated_cells_and_pools() {

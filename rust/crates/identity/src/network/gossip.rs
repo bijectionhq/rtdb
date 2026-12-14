@@ -43,7 +43,6 @@ impl sealed::Role for GossipDial {
     fn issue(self, network: &Arc<dyn Network>, wall: &Arc<dyn WallClock>) -> Result<GossipDialer> {
         let mut tls = self.trust.server_client_config(PeerPolicy::Cell(self.cell.clone()))?;
         tls.alpn_protocols.push(GOSSIP_ALPN.to_vec());
-        tls.resumption = rustls::client::Resumption::disabled();
         Ok(GossipDialer { network: Arc::clone(network), wall: Arc::clone(wall), tls: Arc::new(tls), scope: self })
     }
 }
@@ -99,8 +98,6 @@ impl GossipListener {
         }
         let mut tls = identity.server_only_config()?;
         tls.alpn_protocols.push(GOSSIP_ALPN.to_vec());
-        tls.session_storage = Arc::new(rustls::server::NoServerSessionStorage {});
-        tls.send_tls13_tickets = 0;
         Ok(Self(Arc::new(tls)))
     }
 

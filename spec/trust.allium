@@ -152,7 +152,7 @@ rule ConfiguredLoginSelectsAccountGrants {
 -- That closure wakes pending reads and writes and prevents flush or shutdown from publishing buffered bytes.
 -- Server-authenticated membership gossip negotiates only its named protocol and does not issue client authority.
 -- The gossip client admits only the selected advertised member and rechecks the exact handshake at the reply boundary.
--- Its next connection proves the renewed identity in a full handshake.
+-- Node identity TLS configurations disable session resumption, so each connection proves the current identity in a full handshake.
 -- Identity issues distinct mutual TLS job and cache channels for the existing dedicated endpoints.
 -- Each end requires a data-pool member certificate for its own cell and pool.
 -- A dial binds the selected process node and any published key to the presented server certificate.
@@ -455,7 +455,8 @@ rule FeedKeyIntervalBindsItsDatabase {
 rule ConfirmationIsTheKeyDigest {
     -- A leaf binds its subject key: SHA-256 of the DER SubjectPublicKeyInfo of the TLS client certificate's key, never a certificate thumbprint.
     -- Pgwire and direct pool listeners use the client certificate as proof of the client's in-memory key.
-    -- The cell HTTP/2 ingress also verifies the certificate against the client CA anchors for its own certified cell and requires the certificate to authorize the pool named in each RPC.
+    -- The cell HTTP/2 ingress requires a client certificate chaining to its configured client CA anchors, naming its own certified cell and at least one valid data pool at the TLS handshake.
+    -- Each RPC requires the client's certificate to authorize its requested pool.
     -- A chain presented on a connection that proved another key, or no key, is refused.
     when: ChainAdmitted(leaf, connection)
     requires: leaf.subject_key == connection.spki_sha256

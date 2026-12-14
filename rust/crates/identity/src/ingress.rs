@@ -6,9 +6,9 @@ use rtdb_crypto::{KeyDigest, PublicKey};
 use rtdb_tls::validation::PeerChainVerifier;
 use rtdb_value::{error::Result, names::{CellName, PoolName}};
 use rustls::{pki_types::{CertificateDer, UnixTime, pem::PemObject}, server::danger::ClientCertVerifier};
-use x509_parser::extensions::GeneralName;
+use x509_parser::{certificate::X509Certificate, extensions::GeneralName};
 
-use crate::{certificate::{parse_certificate, valid_until}, subject::{invalid, logkeeper::KEEPERS_POOL}};
+use crate::{certificate::{parse_certificate, valid_until}, subject::invalid};
 
 const CELL_SAN: &str = "urn:rtdb:client-cell:";
 const POOL_SAN: &str = "urn:rtdb:client-pool:";
@@ -33,7 +33,12 @@ impl ClientPoolTrust {
     }
 
     pub fn tls_verifier(&self) -> Arc<dyn ClientCertVerifier> {
-        self.verifier.client_verifier(Arc::new(|_| Ok(())), true)
+        let cell = self.cell.clone();
+        let admit = Arc::new(move |leaf: &CertificateDer<'_>| {
+            parse_certificate(leaf).and_then(|cert| client_pools(&cert, &cell)).map(|_| ())
+                .map_err(|_| rustls::Error::InvalidCertificate(rustls::CertificateError::ApplicationVerificationFailure))
+        });
+        self.verifier.client_verifier(admit, true)
     }
 
     pub(crate) fn cell(&self) -> &CellName { &self.cell }
@@ -45,32 +50,37 @@ impl ClientPoolTrust {
         self.verifier.verify_client(leaf, intermediates, UnixTime::since_unix_epoch(since_epoch))
             .map_err(|_| invalid("The client certificate does not chain to an ingress client issuer"))?;
         let cert = parse_certificate(leaf)?;
-        let names = cert.subject_alternative_name().map_err(|_| invalid("Malformed subject alternative names"))?
-            .ok_or_else(|| invalid("The client certificate names no cell or pools"))?;
-        let mut cell = None;
-        let mut pools = BTreeSet::new();
-        for name in &names.value.general_names {
-            let GeneralName::URI(uri) = name else { continue };
-            if let Some(name) = uri.strip_prefix(CELL_SAN) {
-                if cell.replace(name).is_some() {
-                    return Err(invalid("The client certificate repeats its cell"));
-                }
-            } else if let Some(name) = uri.strip_prefix(POOL_SAN) {
-                let pool = PoolName::try_from(name.to_owned())?;
-                if pool.as_str() == KEEPERS_POOL || !pools.insert(pool) {
-                    return Err(invalid("The client certificate repeats a pool or names a reserved pool"));
-                }
-            }
-        }
-        if cell != Some(self.cell.as_str()) || pools.is_empty() {
-            return Err(invalid("The client certificate must grant pools of this cell"));
-        }
+        let pools = client_pools(&cert, &self.cell)?;
         let not_after = chain.iter().try_fold(valid_until(leaf)?, |prior, cert| {
             valid_until(cert).map(|bound| prior.min(bound))
         })?;
         let key = PublicKey::from_spki(cert.public_key().raw)?.digest();
         Ok(IngressClient { key, pools, not_after })
     }
+}
+
+fn client_pools(cert: &X509Certificate<'_>, expected_cell: &CellName) -> Result<BTreeSet<PoolName>> {
+    let names = cert.subject_alternative_name().map_err(|_| invalid("Malformed subject alternative names"))?
+        .ok_or_else(|| invalid("The client certificate names no cell or pools"))?;
+    let mut cell = None;
+    let mut pools = BTreeSet::new();
+    for name in &names.value.general_names {
+        let GeneralName::URI(uri) = name else { continue };
+        if let Some(name) = uri.strip_prefix(CELL_SAN) {
+            if cell.replace(name).is_some() {
+                return Err(invalid("The client certificate repeats its cell"));
+            }
+        } else if let Some(name) = uri.strip_prefix(POOL_SAN) {
+            let pool = PoolName::try_from(name.to_owned())?;
+            if !pools.insert(pool) {
+                return Err(invalid("The client certificate repeats a pool"));
+            }
+        }
+    }
+    if cell != Some(expected_cell.as_str()) || pools.is_empty() {
+        return Err(invalid("The client certificate must grant pools of this cell"));
+    }
+    Ok(pools)
 }
 
 /// The immutable route authority obtained from the TLS peer certificate.
@@ -123,6 +133,39 @@ mod tests {
         assert!(other_cell.client(std::slice::from_ref(leaf.der()), now).is_err());
         let self_signed = params.self_signed(&key).unwrap();
         assert!(trust.client(std::slice::from_ref(self_signed.der()), now).is_err());
+    }
+
+    #[test]
+    fn ingress_tls_requires_the_cell_and_valid_data_pool_grants() {
+        let ca_key = KeyPair::generate().unwrap();
+        let mut ca_params = CertificateParams::default();
+        ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        let ca = ca_params.self_signed(&ca_key).unwrap();
+        let issuer = Issuer::new(ca_params, ca_key);
+        let key = KeyPair::generate().unwrap();
+        let cell = CellName::try_from("cell-a".to_owned()).unwrap();
+        let verifier = ClientPoolTrust::new(cell, std::slice::from_ref(ca.der())).unwrap().tls_verifier();
+        let now = UnixTime::since_unix_epoch(Duration::from_secs(2_000_000_000));
+        let correct_cell = "urn:rtdb:client-cell:cell-a";
+        let pool = "urn:rtdb:client-pool:one";
+
+        for (uris, accepted) in [
+            (&[correct_cell, pool][..], true),
+            (&["urn:rtdb:client-cell:other", pool][..], false),
+            (&[correct_cell][..], false),
+            (&[pool][..], false),
+            (&[correct_cell, "urn:rtdb:client-pool:control"][..], false),
+            (&[correct_cell, "urn:rtdb:client-pool:invalid/name"][..], false),
+            (&[correct_cell, correct_cell, pool][..], false),
+            (&[correct_cell, pool, pool][..], false),
+        ] {
+            let mut params = CertificateParams::default();
+            params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ClientAuth];
+            params.subject_alt_names = uris.iter()
+                .map(|&uri| rcgen::SanType::URI(uri.try_into().unwrap())).collect();
+            let leaf = params.signed_by(&key, &issuer).unwrap();
+            assert_eq!(verifier.verify_client_cert(leaf.der(), &[], now).is_ok(), accepted, "{uris:?}");
+        }
     }
 
     #[tokio::test]
