@@ -1408,7 +1408,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 ## RESTORE-CHAIN: authenticated restore chain walk to birth or RestorableFloor
 
 - status: written d3244e7ae5 (against 374e2d8db9; the first control, an entry accepted after a birth-terminated link, is now refused by the unmodified verifier: `an_entry_after_a_birth_terminated_link_is_refused`)
-- files: `rust/crates/cell/src/seal_history.rs` (`SealHistory::restore_chain`, `ChainEnd`, `RestoreChainPage`), `rust/crates/cell/src/head_access.rs` (`HeadAccess::restore_chain`), `rust/crates/adapter-cell/src/heads/route/seal_history.rs` (`BoundHeads::restore_chain_page`), `rust/crates/adapter-protocol/src/seal_evidence.rs` (`verify_restore_chain_page`, `verify_restorable_floor`), `rust/crates/adapter-server/src/verbs/directory.rs` (`restore_chain_request`, `restore_chain_reply`) (lane moved-restore-opening, RESTORE-OPEN-v2).
+- files: `rust/crates/cell-records/src/seal_history.rs` (`SealHistory::restore_chain`, `ChainEnd`, `RestoreChainPage`), `rust/crates/cell/src/head_access.rs` (`HeadAccess::restore_chain`), `rust/crates/adapter-cell/src/heads/route/seal_history.rs` (`BoundHeads::restore_chain_page`), `rust/crates/adapter-protocol/src/seal_evidence.rs` (`verify_restore_chain_page`, `verify_restorable_floor`), `rust/crates/adapter-server/src/verbs/directory.rs` (`restore_chain_request`, `restore_chain_reply`) (lane moved-restore-opening, RESTORE-OPEN-v2).
 - obligation: each link's `previous_marker` equals its predecessor's `marker_position`; the walk ends either at `Birth` (oldest link has `previous_marker == None`) or at `Floor` carrying valid authenticated `RestorableFloor` evidence whose floor lies strictly above the retired predecessor marker, never silent truncation; `restore_chain` and `last_restore` enforce exactly `HeadEvidence` read authorization.
 - maps-to: `allium/rtdb-multi.allium` restore chain and restorable floor; `rust/proto/rtdb.adapter.v1.proto` `RestoreChainPage`.
 - mutation-controls: a chain skipping a link (`newer.previous_marker != Some(older.marker_position)` accepted); a `Floor` end without valid `RestorableFloor` evidence (or with `floor.cut.position <= stopped_at`); a `Birth` end accepted when `previous_marker` is `Some(_)`.
@@ -1457,7 +1457,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 - status: written d297717f68 (Lean laws, ablation controls and `shells/due-report.json`; "fire once" assumes a `Done` item leaves the stored set, which `records` owns and the shell does not bind)
 - split from: Pass C (coordinator ruling 2026-12-07); format and design sources under Pass C.
-- files: `rust/crates/writer/src/due.rs` (`ReportPosition`, `DueSet::apply_report`, `Release::join`, `derive`), `rust/crates/cell/src/lifecycle/acts.rs` (`SealPlan`, `LifecycleActs::execute_seal_plan`), `rust/crates/cell/src/due_runner.rs` (`report_due`, `DueRunner::{fire_purpose, fire_work, record_failure}`) (lane cx-control).
+- files: `rust/crates/writer/src/due.rs` (`ReportPosition`, `DueSet::apply_report`, `Release::join`, `derive`), `rust/crates/cell/src/lifecycle/acts.rs` (`SealPlan`, `LifecycleActs::execute_seal_plan`), `rust/crates/cell-due/src/due_runner.rs` (`report_due`, `DueRunner::{fire_purpose, fire_work, record_failure}`) (lane cx-control).
 - obligation: `SealPlan{cover, seal, exact}` + `ReportPosition` (`Cover < Sealed(lsn)`) superset invariant: stored report is always a superset of what the committed head owes; equal covers join toward firing (`App` earlier instant, `Release::Superseded` over `AtEnd` by lease generation); `Release::AtEnd` fires only on `End{Dropped}` without waking; Amendment 7 row deadlines defer while suspended and fire once after resume.
 - The deleted source-cursor due branch is archived with the [pre-removal Pass C2 task](https://github.com/bijectionhq/rtdb/blob/723fad63497994a47db0aa2a93de13ee2389a6d5/PROOF-TASKS.md#pass-c2--sealplan-reportposition-and-the-due-set).
 - maps-to: `allium/rtdb-multi.allium` (`ControlPlaneStandingAndDue`), `passes/C-control-plane/RECONCILED.md` §5, `DEVIATIONS.md` Amendments 6, 7, 8, 11.
@@ -1864,7 +1864,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 ## Audit 7 S8: shard-owned due firing under a claim (sc-due)
 
 - status: todo
-- files: `rust/crates/cell/src/due_queue.rs` (`DueRegisters::{retime, announce, arm_sole, rebuild, current}`), `rust/crates/cell/src/due_runner.rs` (`report_due`, `DueRunner::{review_shards, run_shard, fire_work, fire_marker}`).
+- files: `rust/crates/cell-due/src/due_queue.rs` (`DueRegisters::{retime, announce, arm_sole, rebuild, current}`), `rust/crates/cell-due/src/due_runner.rs` (`report_due`, `DueRunner::{review_shards, run_shard, fire_work, fire_marker}`).
 - obligation: (a) one invitation generation is fired at most once: a fire acts only after its CAS retires that generation (`retime(.., Attempt::Claim)`), and no other step re-indexes a retired generation; (b) no due is lost across a shard hand-off or a runner crash: at every step of `retime` the item is named by an indexed generation whose invitation is either a queue row or an entry of its shard summary's `publishing` set, which `rebuild`, `due_batch` and `repair_page` publish; (c) the act is bounded below the claim, so the successor never comes due while the act runs; (d) a report arms every invitation of its set before the record CAS, so the record never names an item the time index lacks.
 - The foreign-source invitation obligation is archived with the [pre-removal S8 task](https://github.com/bijectionhq/rtdb/blob/723fad63497994a47db0aa2a93de13ee2389a6d5/PROOF-TASKS.md#audit-7-s8-shard-owned-due-firing-under-a-claim-sc-due).
 - maps-to: `spec/control-plane.allium` `DueShardTenure`, `ClaimDueInvitation`, `ReportArmsInvitationsBeforeRecord`; `verification/rtdb/shells/due-report.json`.
@@ -1903,7 +1903,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 - status: todo
 - cause: `DuePurpose` gains `AfterErase(AfterErase)` and `DueKey::AfterErase`; it joins by the default arm (`(a, _) => a`) as `ResolveFamily` does, so the `Purpose` model of `RTDB/Due/Report.lean` needs no new case, but its binding inventory should name the variant as joined by the default arm.
-- files: `rust/crates/writer/src/due.rs`, `rust/crates/cell/src/due_queue.rs`, `rust/crates/cell/src/due_runner.rs`, `rust/crates/cell/src/due_runner/node_executor.rs`, `rust/crates/writer/src/multi/erasure.rs`
+- files: `rust/crates/writer/src/due.rs`, `rust/crates/cell-due/src/due_queue.rs`, `rust/crates/cell-due/src/due_runner.rs`, `rust/crates/cell/src/node_dues.rs`, `rust/crates/writer/src/multi/erasure.rs`
 - obligation: a follow-up is armed once per (erase position, owed kind, owner, placement version) before the masking mark passes the erase; a fire whose owner's witness is recorded changes nothing and wakes nothing; the pool-level erase job wakes no database.
 - maps-to: SHARD-v2 R52, R53; `verification/rtdb/shells/erase-follow-up-dues.json`.
 - mutation-controls: `verification/rtdb/shell_gate.py::test_an_erases_follow_ups_are_owner_targeted_dues_and_the_erase_job_wakes_nothing`.
@@ -2264,7 +2264,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 ## S3E P1 aligned loss succession
 
 - status: todo
-- files: `rust/crates/history/src/frame_facts.rs`, `rust/crates/cell/src/seal_history.rs`, `rust/crates/adapter-protocol/src/seal_evidence.rs`.
+- files: `rust/crates/history/src/frame_facts.rs`, `rust/crates/cell-records/src/seal_history.rs`, `rust/crates/adapter-protocol/src/seal_evidence.rs`.
 - obligation: An aligned succession end matches the expected link and authenticates a singleton birth of the chain's database whose `SucceedsLoss` origin has a surviving cut and whose signed aligned version lies strictly above its physical position.
 - maps-to: `spec/history.allium` `RecordInPlaceRestore`, SHARD-v2 R60 RV2, S3E R3 and D3.
 - mutation-controls: `verification/rtdb/shell_gate.py::test_a_loss_successor_restore_chain_ends_at_its_signed_birth_at_f_prime`.

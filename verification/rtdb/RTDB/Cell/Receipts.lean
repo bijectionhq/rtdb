@@ -8,7 +8,7 @@ watermark.
 
 Production correspondence (`shells/lifecycle-receipts.json`):
 - `rust/crates/cell/src/lifecycle/desk.rs`: `LifecycleDesk::admit` (`admitRequest`).
-- `rust/crates/cell/src/records.rs`: `check_receipt_admission` (`checks`), `ControlRecords::begin_receipt`
+- `rust/crates/cell-records/src/records.rs`: `check_receipt_admission` (`checks`), `ControlRecords::begin_receipt`
   (`begin`), `ControlRecords::finish_receipt` (`finish`), `ControlRecords::advance_receipt_watermark` (`advance`).
 
 A pool's receipts are a map from receipt keys to records; the watermark is one integer per pool. Admission is

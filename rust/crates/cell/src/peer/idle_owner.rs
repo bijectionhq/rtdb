@@ -15,7 +15,8 @@ use tonic_prost::ProstCodec;
 use tower::Service;
 
 use super::{Dialer, ExtensionProtocol};
-use crate::{agent::Agent, membership::WriterPeer, seat::Seat};
+use crate::{agent::Agent, seat::Seat};
+use rtdb_cell_membership::membership::WriterPeer;
 
 // The transport negotiates idle-owner sessions before dispatching PeerPort.Mark.
 pub(super) const IDLE_OWNER_ALPN: &str = "rtdb-shard/1";
@@ -31,11 +32,11 @@ pub(super) struct OwnerOpen {
 
 impl Dialer {
     pub(crate) async fn open_idle_owner(
-        &self, member: &WriterPeer, db_id: DatabaseId, budget: crate::dispatch::DispatchBudget,
+        &self, member: &WriterPeer, db_id: DatabaseId, budget: rtdb_cell_membership::dispatch::DispatchBudget,
     ) -> Result<NetStream> {
         let addr = member.addr();
         let channel = budget.run(self.dial_alpn(addr, IDLE_OWNER_ALPN)).await.ok_or_else(|| super::unreachable(addr))??;
-        if !member.authenticates(channel.peer(), crate::timing::wall_millis(self.wall())) {
+        if !member.authenticates(channel.peer(), rtdb_cell_records::timing::wall_millis(self.wall())) {
             return Err(super::unauthenticated());
         }
         budget.run(self.open(channel, addr, IDLE_OWNER_ALPN, &OwnerOpen { db_id, owner: None }))

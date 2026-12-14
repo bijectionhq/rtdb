@@ -19,7 +19,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/records/terminal_principal_revocations.rs"
+        "rust/crates/cell-records/src/records/terminal_principal_revocations.rs"
       ],
       "require": {
         "a private Control order keeps its cell observation guard through the conditional write": "(?s)async fn order<T, F: Future<Output = Result<T>>>\\(.*?let cell = self\\.cell\\(based_on\\.cell\\(\\)\\);\\s*let held = cell\\.lock\\(\\)\\.await;.*?let outcome = use_current\\(current\\)\\?\\.await;\\s*drop\\(held\\);\\s*outcome",
@@ -65,7 +65,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/records/terminal_principal_revocations.rs"
+        "rust/crates/cell-records/src/records/terminal_principal_revocations.rs"
       ],
       "require": {
         "a complete scan is accepted under the latest observation guard": "let cell = self\\.cell\\(observed\\.cell\\(\\)\\);\\s*let mut held = cell\\.lock\\(\\)\\.await;\\s*if let Some\\(accepted\\) = held\\.as_ref\\(\\) \\{\\s*if !observed\\.covers\\(accepted\\) \\{\\s*return Err\\(unavailable\\([^\\n]+\\)\\);[\\s\\S]+?\\*held = Some\\(Arc::clone\\(&observed\\)\\);[\\s\\S]+?self\\.revocation_observations\\.accept\\(rows\\)\\.await"
@@ -81,7 +81,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/registers.rs"
+        "rust/crates/cell-records/src/registers.rs"
       ],
       "require": {
         "all Control facades from one register assembly share accepted observations": "fn control_records\\(&self\\) -> crate::records::ControlRecords \\{\\s*let records = crate::records::ControlRecords::on\\(self\\.shared\\.objects\\(\\)\\.clone\\(\\)\\)\\s*\\.with_revocation_observations\\(Arc::clone\\(&self\\.revocation_observations\\)\\);"

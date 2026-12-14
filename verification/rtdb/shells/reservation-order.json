@@ -382,7 +382,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/records.rs"
+        "rust/crates/cell-records/src/records.rs"
       ],
       "require": {
         "a birth record's ordering provision cannot be replaced under its current tag (P11)": "if &current\\.tag != expected \\{\\s*return Ok\\(CasOutcome::Conflict\\);\\s*\\}[\\s\\S]+?if current\\.value\\.ordering != record\\.ordering \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::CONFIGURATION,[^\\n]+\\)\\);\\s*\\}\\s*\\}\\s*self\\.name_bindings\\(\\)\\.cas\\(&key, observed, &record\\)\\.await"

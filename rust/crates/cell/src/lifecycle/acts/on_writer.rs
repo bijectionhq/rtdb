@@ -8,19 +8,19 @@
 use std::future::Future;
 use std::time::Duration;
 
-use crate::standing::errors::STANDING_STATE;
+use rtdb_cell_records::standing::errors::STANDING_STATE;
 use rtdb_format::census::CensusRegister;
 use rtdb_store::register::Db;
 use rtdb_value::coord::Version;
 use rtdb_value::error::{Anomaly, Result};
 
 use super::{LifecycleActs, SealOutcome, WriterSeat};
-use crate::outcome::Outcome;
-use crate::restore_points::RestorePoints;
+use rtdb_cell_membership::outcome::Outcome;
+use rtdb_cell_records::restore_points::RestorePoints;
 use crate::lifecycle::seats::SeatKind;
-use crate::records::LifecycleOutcome;
+use rtdb_cell_records::records::LifecycleOutcome;
 use crate::residency::Tenancy;
-use crate::standing::Standing;
+use rtdb_cell_records::standing::Standing;
 
 /// Why an act on the writer did not run here: the wake answered something other than this node's writer.
 fn not_writing_here(db: Db, outcome: Outcome) -> Anomaly {
@@ -31,7 +31,7 @@ fn not_writing_here(db: Db, outcome: Outcome) -> Anomaly {
             Anomaly::from_code(STANDING_STATE, format!("{db} has ended"))
         }
         Outcome::Done | Outcome::Created { .. } | Outcome::Writing { .. } => {
-            Anomaly::from_code(crate::errors::WAKE_ANSWER, format!("{db}: a wake answered no writer and no route"))
+            Anomaly::from_code(rtdb_cell_records::errors::WAKE_ANSWER, format!("{db}: a wake answered no writer and no route"))
         }
     }
 }

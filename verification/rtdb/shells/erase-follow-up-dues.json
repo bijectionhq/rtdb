@@ -19,7 +19,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/due_queue.rs"
+        "rust/crates/cell-due/src/due_queue.rs"
       ],
       "require": {
         "arming a follow-up again finds the item it armed (SHARD-v2 R52, R53)": "matches!\\(marker\\.kind, DueKind::AfterErase \\| DueKind::ScopeJob \\| DueKind::Maintenance \\| DueKind::IndexExpiry \\| DueKind::ReactionConversion\\) && armed\\.id == marker\\.id",
@@ -29,7 +29,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/due_runner/firing.rs"
+        "rust/crates/cell-due/src/due_runner/firing.rs"
       ],
       "require": {
         "a fired follow-up runs only the payload its marker names (SHARD-v2 R52, R53)": "if !marker\\.names_after_erase\\(db, &after\\) \\{\\s*return Err\\(malformed\\(marker, \"matching erase follow-up payload\"\\)\\);"

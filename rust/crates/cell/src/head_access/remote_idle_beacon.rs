@@ -11,7 +11,8 @@ use tonic::{Request, Status, transport::{Channel, Endpoint}};
 use tonic_prost::ProstCodec;
 
 use super::IdleBeacon;
-use crate::{dispatch::DispatchBudget, membership::HomeWriter, peer::{Dialer, idle_owner::MAX_MESSAGE_BYTES}, pool_reads::HomeRoute};
+use rtdb_cell_membership::{dispatch::DispatchBudget, membership::HomeWriter};
+use crate::{peer::{Dialer, idle_owner::MAX_MESSAGE_BYTES}, pool_reads::HomeRoute};
 
 const HOME_ATTEMPTS: usize = 5;
 const HOME_UNREACHABLE: Code = Code::new("rtdb.shard/home-unreachable", Kind::Unavailable(UnavailableKind::PeerIo));

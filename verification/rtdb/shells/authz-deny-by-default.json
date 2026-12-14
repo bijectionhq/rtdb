@@ -159,7 +159,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/records.rs"
+        "rust/crates/cell-records/src/records.rs"
       ],
       "require": {
         "birth lookup resolves an explicit grant before the missing tenant policy": "let mut access = named\\.birth_access\\.clone\\(\\);[\\s\\S]*?access = Some\\(TenantAccess::Restricted \\{ identities: binding\\.audience \\}\\);[\\s\\S]*?access = Some\\(TenantAccess::Hidden\\)[\\s\\S]*?Some\\(tenant\\) => rtdb_database::serving::AttachmentAccess::from_birth\\(realm, tenant\\),\\s*None => rtdb_database::serving::AttachmentAccess::Closed,",
@@ -196,7 +196,7 @@
         "rust/crates/cell/src/lifecycle/desk/admission.rs"
       ],
       "require": {
-        "create binds the retry owner and records the admitted typed audience": "(?s)pub async fn admit\\(.*?if receipt_key\\.principal != caller\\.principal\\(\\) \\{.*?return Err\\(Anomaly::from_code\\(crate::errors::ACCESS_DENIED,.*?LifecycleRequest::Create \\{[^}]*\\baudience\\b[^}]*\\} => \\{.*?access: TenantAccess::restricted\\(audience\\.clone\\(\\)\\),\\s*claim: IdClaim::First"
+        "create binds the retry owner and records the admitted typed audience": "(?s)pub async fn admit\\(.*?if receipt_key\\.principal != caller\\.principal\\(\\) \\{.*?return Err\\(Anomaly::from_code\\(rtdb_cell_records::errors::ACCESS_DENIED,.*?LifecycleRequest::Create \\{[^}]*\\baudience\\b[^}]*\\} => \\{.*?access: TenantAccess::restricted\\(audience\\.clone\\(\\)\\),\\s*claim: IdClaim::First"
       }
     },
     {

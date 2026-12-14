@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/records.rs"
+        "rust/crates/cell-records/src/records.rs"
       ],
       "require": {
         "the authority transition is in one nondeletable Control-only register": "Self::AuthorityCut => RegisterFamily::new\\(\\s*GrantClass::CellControlOnly, WriteDiscipline::Cas, OWNER, \"authority-cut\", 1,"
@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/records/authority_cut.rs"
+        "rust/crates/cell-records/src/records/authority_cut.rs"
       ],
       "require": {
         "the old inventory requires a complete scan of every family": "!Family::ALL\\.iter\\(\\)\\.all\\(\\|family\\| self\\.complete_scans\\.get\\(family\\)\\.is_some_and\\(nonzero\\)\\)",
@@ -48,7 +48,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/records/authority_cut.rs"
+        "rust/crates/cell-records/src/records/authority_cut.rs"
       ],
       "require": {
         "a fresh plan follows two complete scans that find no authority record": "(?s)async fn fresh_plan.*?for _ in 0\\.\\.2 \\{\\s*if !self\\.scan_authority_records\\(cell\\)\\.await\\?\\.is_empty\\(\\) \\{\\s*return Ok\\(None\\);",
@@ -67,7 +67,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/grant_roots.rs"
+        "rust/crates/cell-records/src/grant_roots.rs"
       ],
       "require": {
         "every grant-root version carries a non-nil incarnation and only version zero is empty": "!incarnation\\.is_nil\\(\\) && roots\\.valid\\(\\) && \\(roots\\.version\\(\\) != 0 \\|\\| roots\\.roots\\(\\)\\.is_empty\\(\\)\\)",
@@ -79,7 +79,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/records/authority_cut.rs"
+        "rust/crates/cell-records/src/records/authority_cut.rs"
       ],
       "require": {
         "the stream predecessor is installed before activation": "install_epoch\\(cell, plan\\.successor\\)\\.await\\?;\\s*self\\.activate_authority_cut\\(cell, plan, closure\\)\\.await\\?;"

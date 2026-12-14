@@ -3,8 +3,8 @@ use std::collections::BTreeMap;
 use logkeeper_contract::{Ending, HeadVersion, Lsn, Next, Versioned};
 use rtdb_value::canonical_size::document_bytes;
 use rtdb_log::{PoolLog, restorable_floor::RestorableFloor};
-use crate::records::ScopeRef;
-use crate::standing::{Quarantine, Service, StandingEvent, SuspensionCut, SuspensionId};
+use rtdb_cell_records::records::ScopeRef;
+use rtdb_cell_records::standing::{Quarantine, Service, StandingEvent, SuspensionCut, SuspensionId};
 use crate::test_support::hosted_cell::HostedCell;
 use rtdb_tx::transact::{Cell as TxCell, Effects, Row, RowEffect, GuardedWrite, Window};
 use rtdb_value::{id::{EntityId, TableRef}, value::Value};
@@ -352,19 +352,9 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, durable_roots::{ColdImage, ColdRoot, put_birth_root}};
     use rtdb_format::census::{CensusGroup, CensusRegister};
     use rtdb_log::keeper::{LogTier, Placement};
-    use crate::{
-        databases::WriterDatabases,
-        lifecycle::{
-            acts::LifecycleActs,
-            node_heads::NodeHeads,
-            pool_heads::PoolHeads,
-            seats::{SeatKind, Seats, SeatsParts},
-        },
-        feed_keys::BirthFeedKeys,
-        name::DatabaseName,
-        records::LifecycleOutcome,
-        residency::Residency,
-    };
+    use crate::{databases::WriterDatabases, residency::Residency};
+    use crate::lifecycle::{acts::LifecycleActs, node_heads::NodeHeads, pool_heads::PoolHeads, seats::{SeatKind, Seats, SeatsParts}};
+    use rtdb_cell_records::{feed_keys::BirthFeedKeys, name::DatabaseName, records::LifecycleOutcome};
 
     struct MovePools(BTreeMap<Pool, PoolLog>);
     #[async_trait::async_trait]
@@ -437,7 +427,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
         }));
         let heads = PoolHeads::new(Cell::new("cell"), pool.clone(), own, logs.clone(), registers.control_records());
         let node_heads = Arc::new(NodeHeads::new(heads, seats.clone(), logs.clone(), rtdb_effects::system::monotonic()));
-        let reporter = crate::due_runner::CellDueReporter::new(registers.clone(), pool.clone(), "node");
+        let reporter = rtdb_cell_due::due_runner::CellDueReporter::new(registers.clone(), pool.clone(), "node");
         (Arc::new(LifecycleActs::new(
             Cell::new("cell"),
             pool.clone(),
@@ -471,26 +461,26 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
 
     let epoch = from_db.observe_head().await.unwrap().writer_epoch;
     let first = SuspensionId { database_id: db.0, writer_epoch: epoch, retry_key: vec![4; 16] };
-    let LifecycleOutcome::Suspended { cut, .. } = source.suspend(db, first, crate::due::DueSet::empty()).await.unwrap()
+    let LifecycleOutcome::Suspended { cut, .. } = source.suspend(db, first, rtdb_cell_due::due::DueSet::empty()).await.unwrap()
         else { panic!("expected a suspension"); };
     assert!(source_seats.held(db).is_none());
     assert_eq!(source.wake(db, crate::lifecycle::acts::WakeBasis::Ordinary, SeatKind::Serving).await.unwrap_err().code.name, rtdb_value::error::SUSPENDED);
     let expected = TerminalCut { position: cut.head_position, time_micros: cut.time_micros };
-    let resume_order = crate::standing::ResumeOrder {
-        key: crate::standing::ReceiptKey { issued_at_millis: 1, principal: "fixture".into(), key: "resume".into() },
+    let resume_order = rtdb_cell_records::standing::ResumeOrder {
+        key: rtdb_cell_records::standing::ReceiptKey { issued_at_millis: 1, principal: "fixture".into(), key: "resume".into() },
         fingerprint: [2; 32], retry_key: vec![1; 16],
     };
-    registers.control_records().begin_receipt(&from, &resume_order.key, &crate::records::ReceiptRecord {
+    registers.control_records().begin_receipt(&from, &resume_order.key, &rtdb_cell_records::records::ReceiptRecord {
         request_fingerprint: resume_order.fingerprint, planned: None, fork_expires_at: None, drop_plan: None,
         outcome: None, issued_at_millis: 1,
     }).await.unwrap().unwrap();
-    assert!(matches!(source.resume(db, epoch, expected, resume_order, crate::due::DueSet::empty()).await.unwrap(), LifecycleOutcome::Resumed { .. }));
+    assert!(matches!(source.resume(db, epoch, expected, resume_order, rtdb_cell_due::due::DueSet::empty()).await.unwrap(), LifecycleOutcome::Resumed { .. }));
 
 
     let epoch = from_db.observe_head().await.unwrap().writer_epoch;
     let retry_key = vec![5; 16];
     let identity = SuspensionId { database_id: db.0, writer_epoch: epoch, retry_key: retry_key.clone() };
-    let LifecycleOutcome::Suspended { cut, .. } = source.suspend(db, identity, crate::due::DueSet::empty()).await.unwrap()
+    let LifecycleOutcome::Suspended { cut, .. } = source.suspend(db, identity, rtdb_cell_due::due::DueSet::empty()).await.unwrap()
         else { panic!("expected a second suspension"); };
     let parked = from_db.head().await.unwrap();
     let fence = TerminalCut { position: cut.head_position, time_micros: cut.time_micros };
@@ -503,12 +493,12 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     let before_aggregate = before_aggregate.clone();
     let before_totals = assert_docs(before, &parked, 2);
 
-    use crate::records::{MoveAdmission, MoveAuthority, MoveReservation, Relocation, RouteGeneration};
+    use rtdb_cell_records::records::{MoveAdmission, MoveAuthority, MoveReservation, Relocation, RouteGeneration};
     let records = registers.control_records();
     let cell_name = Cell::new("cell");
     let order = Relocation::Balance(Uuid::from_u128(45));
-    records.create_named(&cell_name, db, &crate::records::NamedRecord::new("orders")).await.unwrap();
-    records.bind_name(&Cell::new("cell"), &from, "orders", db, crate::records::RouteClaim::Claim).await.unwrap();
+    records.create_named(&cell_name, db, &rtdb_cell_records::records::NamedRecord::new("orders")).await.unwrap();
+    records.bind_name(&Cell::new("cell"), &from, "orders", db, rtdb_cell_records::records::RouteClaim::Claim).await.unwrap();
     let MoveReservation::Selected(stamp) = records.reserve_route_move(
         &cell_name, &from, &to, db, RouteGeneration::FIRST, &order, MoveAdmission::Order { name: None },
     ).await.unwrap() else { panic!("expected a selected move") };
@@ -516,7 +506,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     assert!(matches!(source.move_out(db, to.clone(), &authority).await.unwrap(), LifecycleOutcome::Moved { to_pool, .. } if to_pool == to));
     let in_flight = access.logical_census(from.as_str(), db.0, parked.version.0, Some(&inventory)).await.unwrap_err();
     assert_eq!(in_flight.code, rtdb_log::errors::MOVING);
-    assert_eq!(in_flight.context.get("move-id").and_then(|value| value.as_str()), Some(stamp.destination.to_string().as_str()));
+    assert_eq!(in_flight.context.get("move-id").and_then(|value| value.as_str()), Some(stamp.destination().to_string().as_str()));
     assert_eq!(source.wake(db, crate::lifecycle::acts::WakeBasis::Ordinary, SeatKind::Erasure).await.unwrap_err().code, rtdb_log::errors::MOVING);
     assert_eq!(access.serving_epoch(from.as_str(), db.0).await.err().unwrap().code, rtdb_log::errors::MOVING);
     assert_eq!(access.read(from.as_str(), db.0, None, None).await.err().unwrap().code, rtdb_log::errors::MOVING);
@@ -583,7 +573,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
 #[tokio::test]
 async fn parent_erase_masking_a_suspended_child_advances_version_and_census_gives_head_changed_with_same_identity() {
     use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, durable_roots::ForkCut};
-    use crate::records::WriterAdmission;
+    use rtdb_cell_records::records::WriterAdmission;
 
     let fixture = Fixture::new().await;
     let parent = fixture.log.database();

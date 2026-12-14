@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_cell::due_store::DueStore;
+use rtdb_cell_due::due_store::DueStore;
 use rtdb_identity::{NodeIdentity, Standing, network_caps::{self, CachePeer, JobClient, MemberContext}};
 use crate::driver::{Addresses, HostDriver, Supervision};
 use crate::handle::{HostHandle, NodeParts};
@@ -41,8 +41,8 @@ use rtdb_adapter_server::cell::{
     heads::{collaborators::CellHeadsCollaborators, route::{NodeHeads, PoolWatch}},
     lifecycle::PoolLifecycle,
 };
-use rtdb_cell::routing::CellRouter;
-use rtdb_cell::membership::{Membership, MembershipClient};
+use rtdb_cell_membership::routing::CellRouter;
+use rtdb_cell_membership::membership::{Membership, MembershipClient};
 use rtdb_cell::edge::front::{Front, GrpcIngress, PgwireIngress};
 use rtdb_cell::edge::ingress::Splice;
 use rtdb_cell::head_access::{RemoteIdleBeacon, SealedChangesReader};
@@ -284,7 +284,7 @@ struct NodeSettings {
     effects: rtdb_effects::Effects,
     identity: NodeIdentity,
     /// The registers (`route/`, `name/`, `member/`, `due/`), opened from the deployment.
-    registers: rtdb_cell::due_store::DueStore,
+    registers: rtdb_cell_due::due_store::DueStore,
     /// The head registers of the cell's pools (SPEC r4 §5.2), through Logkeeper.
     logs: rtdb_cell::lifecycle::LifecycleLogs,
     access: rtdb_cell::head_access::HeadAccess,
@@ -315,10 +315,10 @@ struct NodeSettings {
     /// Whether this node's writers compact their own databases; off when the pool has workers.
     local_compaction: bool,
     agent: AgentOptions,
-    history_policy: rtdb_cell::records::HistoryPolicy,
-    pool_class: Option<rtdb_cell::pool_class::PoolClass>,
+    history_policy: rtdb_cell_records::records::HistoryPolicy,
+    pool_class: Option<rtdb_cell_records::pool_class::PoolClass>,
     /// The pool's limits, published with its membership headroom as its envelope.
-    pool_limits: rtdb_cell::pool_envelope::PoolLimits,
+    pool_limits: rtdb_cell_membership::pool_envelope::PoolLimits,
     follower_read_target: std::num::NonZeroU32,
 }
 
@@ -578,7 +578,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
         registers.clone(), logs.clone(), Some((pool, logs.pool_feed())),
         cell,
     );
-    let pool_limits = rtdb_cell::pool_envelope::PoolLimits {
+    let pool_limits = rtdb_cell_membership::pool_envelope::PoolLimits {
         max_nodes,
         max_open_per_node: u32::try_from(agent.admission.max_open).unwrap_or(u32::MAX),
         quota_bytes: limits.quota_bytes,
@@ -643,9 +643,9 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     if let Some(class) = &settings.pool_class {
         settings.registers.control_records().bind_pool_class(&pool, class).await?;
     }
-    let membership = Arc::new(rtdb_cell::membership::Membership::default());
+    let membership = Arc::new(rtdb_cell_membership::membership::Membership::default());
     let effects = settings.effects;
-    let pool_envelope = rtdb_cell::pool_envelope::PoolEnvelopeSource::new(
+    let pool_envelope = rtdb_cell_membership::pool_envelope::PoolEnvelopeSource::new(
         pool.clone(), settings.pool_limits, Arc::clone(&membership), Arc::clone(effects.wall()),
     );
     let lifecycle_acts = Arc::new(PoolActs::new(settings.network.clone(), &settings.identity, Arc::clone(effects.wall()))?);
@@ -668,7 +668,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     )?);
     let control_lifecycle = Arc::new(rtdb_cell::control::ControlLifecycleClient::new(
         settings.registers.control_records(),
-        rtdb_cell::peer::Dialer::new(settings.network.clone(), settings.identity.clone(), rtdb_cell::timing::ACT_TIMEOUT, Arc::clone(effects.wall()))?,
+        rtdb_cell::peer::Dialer::new(settings.network.clone(), settings.identity.clone(), rtdb_cell_records::timing::ACT_TIMEOUT, Arc::clone(effects.wall()))?,
         Arc::clone(effects.wall()),
     ));
     let lifecycle = Arc::new(PoolLifecycle::new(
@@ -703,9 +703,9 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
                 rtdb_log::backstop(own_log.limits.quota_bytes, opener.settings().limits.unpublished_bytes)?;
                 let cell = rtdb_store::register::Cell::new(own_log.scope.cell.as_str());
                 let demand_registration = register_pool_read_demand(metrics, &cell, &pool, Arc::clone(&demand))?;
-                let grants = rtdb_cell::grant_roots::GrantSource::new(settings.registers.directory().shared().clone(), cell.clone(), pool.clone());
+                let grants = rtdb_cell_records::grant_roots::GrantSource::new(settings.registers.directory().shared().clone(), cell.clone(), pool.clone());
                 let roots = rtdb_trust::trust_roots::follower::TrustRootFollower::new(Arc::clone(effects.monotonic()), grants, due_keys);
-                let seal_history = rtdb_cell::seal_history::SealHistory::new(
+                let seal_history = rtdb_cell_records::seal_history::SealHistory::new(
                     opener.buffers().object_store().clone(), opener.domain_name().into(),
                 );
                 let footprint_inventory = rtdb_cell::head_access::FootprintInventory::new(opener.clone());
@@ -854,9 +854,9 @@ pub(crate) async fn start_ingress(sections: IngressSections, providers: IngressP
     let IngressSections { cell, pgwire, http2, options } = sections;
     let IngressProviders { effects, trust, http2: routed, registers: store, network } = providers;
     let wall = Arc::clone(effects.wall());
-    let registers = DueStore::new(store);
+    let registers = rtdb_cell_records::registers::Registers::new(store);
     let membership_client = MembershipClient::new(network.clone(), cell.as_str(), trust, &wall)?;
-    let router = Arc::new(CellRouter::new(registers.directory().clone(), cell.clone(), options.route_ttl, None, Arc::clone(&wall)));
+    let router = Arc::new(CellRouter::new(registers.clone(), cell.clone(), options.route_ttl, None, Arc::clone(&wall)));
     let membership = Arc::clone(router.membership());
     let splice = Splice::new(network.clone(), router.clone(), options.clone())?;
     let listener = network.bind(pgwire.into()).await?;
@@ -884,7 +884,7 @@ pub(crate) async fn start_ingress(sections: IngressSections, providers: IngressP
     {
         let cancellation = cancellation.clone();
         driver.spawn(async move {
-            rtdb_cell::membership::run_cell(&membership, registers.directory(), &membership_client, wall.as_ref(), cancellation).await;
+            rtdb_cell_membership::membership::run_cell(&membership, &registers, &membership_client, wall.as_ref(), cancellation).await;
             Ok(())
         });
     }
@@ -901,7 +901,7 @@ pub(crate) struct PeerCache<'a> {
     pub(crate) wall: Arc<dyn rtdb_effects::WallClock>,
     pub(crate) identity: &'a NodeIdentity,
     pub(crate) registers: DueStore,
-    pub(crate) membership: Option<Arc<rtdb_cell::membership::Membership>>,
+    pub(crate) membership: Option<Arc<rtdb_cell_membership::membership::Membership>>,
     pub(crate) zone: String,
     pub(crate) settings: &'a PeerCacheSettings,
     pub(crate) cache: Arc<DiskCache>,
@@ -934,7 +934,7 @@ pub(crate) async fn join(peer: PeerCache<'_>, cancellation: CancellationToken, t
         let wall = Arc::clone(&peer.wall);
         let cancellation = cancellation.clone();
         tasks.spawn(async move {
-            rtdb_cell::membership::run_pool(&reader, registers.directory(), &client, &pool, &id, wall.as_ref(), cancellation).await;
+            rtdb_cell_membership::membership::run_pool(&reader, registers.directory(), &client, &pool, &id, wall.as_ref(), cancellation).await;
             Ok(())
         });
         membership

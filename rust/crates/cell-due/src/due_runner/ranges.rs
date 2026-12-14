@@ -1,0 +1,186 @@
+//! Ownership and reconciliation of the due queue ranges assigned to this process.
+
+use super::*;
+
+impl DueRunner {
+    /// Starts a tenure for each shard this node now ranks first for, and stops each tenure whose shard it no longer
+    /// owns or whose split changed.
+    pub(super) async fn review_buckets(
+        self: &Arc<Self>,
+        held: &mut BTreeMap<DueBucket, HeldBucket>,
+        tenures: &mut JoinSet<(DueBucket, u64)>,
+        next_tenure: &mut u64,
+        review_ranges: &watch::Sender<RangeRevisions>,
+        cancellation: &CancellationToken,
+    ) {
+        let shards = match self.registers.timers().buckets(&self.pool).await {
+            Ok(shards) => shards,
+            Err(error) => {
+                tracing::warn!(code = %error.code.name, "Could not read the due queue's shards");
+                return;
+            }
+        };
+        let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+        let owned: BTreeMap<DueBucket, bool> = shards
+            .into_iter()
+            .filter(|(shard, _)| self.ownership.owns(&shard.rank_key(&self.pool), now))
+            .collect();
+        held.retain(|shard, tenure| {
+            let keep = owned.get(shard) == Some(&tenure.split) && !tenure.stop.is_cancelled();
+            if !keep {
+                tenure.stop.cancel();
+            }
+            keep
+        });
+        for (shard, split) in owned {
+            if held.contains_key(&shard) {
+                continue;
+            }
+            *next_tenure += 1;
+            let tenure = *next_tenure;
+            let stop = cancellation.child_token();
+            let (runner, stopping, owned_shard) = (Arc::clone(self), stop.clone(), shard.clone());
+            let review_range = review_ranges.subscribe();
+            tenures.spawn(async move {
+                runner.run_bucket(owned_shard.clone(), split, stopping, review_range).await;
+                (owned_shard, tenure)
+            });
+            held.insert(shard, HeldBucket { split, tenure, stop });
+        }
+    }
+
+    /// One tenure of an owned shard. Acquisition reconciles this shard alone: [`DueRegisters::rebuild`] publishes what its
+    /// summary announced and pages its queue; nothing else in the pool is listed. The tenure ends when the node no longer
+    /// ranks first for the shard (asked before every batch and again before every fire in it), when a review stops it, or
+    /// at cancellation. Whatever it has not fired is still queued, so the next owner fires it.
+    ///
+    /// [`DueRegisters::rebuild`]: crate::due_queue::DueRegisters::rebuild
+    pub(super) async fn run_bucket(
+        self: Arc<Self>, shard: DueBucket, mut split: bool, stop: CancellationToken, mut review_range: watch::Receiver<RangeRevisions>,
+    ) {
+        let timers = self.registers.timers();
+        let notices = self.registers.timer_notices();
+        let mut invitations = notices.subscribe(&self.pool, &shard);
+        let rank_key = shard.rank_key(&self.pool);
+        let mut deadlines: BTreeMap<String, DueWork> = BTreeMap::new();
+        let children = shard.children();
+        let revisions = |ranges: &RangeRevisions| {
+            (ranges.get(&shard).copied(), children.as_ref().map(|children| children.each_ref().map(|child| ranges.get(child).copied())))
+        };
+        let mut seen = revisions(&review_range.borrow_and_update());
+        let mut repair_at = match timers.rebuild(&self.pool, &shard).await {
+            Ok(work) => {
+                deadlines.extend(work.into_iter().map(|work| (work.key(), work)));
+                None
+            }
+            Err(error) => {
+                tracing::warn!(code = %error.code, shard = shard.as_str(), "Could not reconcile an acquired due shard");
+                Some(self.monotonic.now().into_tokio() + BUCKET_REVIEW_EVERY)
+            }
+        };
+        let mut cursor = None;
+        let mut merge = split;
+        loop {
+            if merge && split && deadlines.is_empty() {
+                if let Err(error) = timers.merge_if_empty(&self.pool, &shard).await {
+                    tracing::warn!(code = %error.code, shard = shard.as_str(), "Could not merge an empty due shard");
+                    repair_at = Some(self.monotonic.now().into_tokio() + BUCKET_REVIEW_EVERY);
+                }
+            }
+            merge = false;
+            let next = deadlines.first_key_value().map(|(_, work)| work.marker.at);
+            tokio::select! {
+                _ = stop.cancelled() => break,
+                () = self.until_wall(next) => {
+                    let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+                    if !self.ownership.owns(&rank_key, now) {
+                        break;
+                    }
+                    let mut ready = Vec::new();
+                    while ready.len() < FIRE_BATCH
+                        && deadlines.first_key_value().is_some_and(|(_, work)| work.marker.at <= now)
+                    {
+                        ready.extend(deadlines.pop_first().map(|(_, work)| work));
+                    }
+                    if !split && deadlines.first_key_value().is_some_and(|(_, work)| work.marker.at <= now) {
+                        split = timers.split(&self.pool, &shard).await.unwrap_or_else(|error| {
+                            tracing::warn!(code = %error.code, shard = shard.as_str(), "Could not split a due shard");
+                            false
+                        });
+                    }
+                    let mut ranks_first = true;
+                    for work in ready {
+                        if stop.is_cancelled() {
+                            break;
+                        }
+                        if !self.ownership.owns(&rank_key, rtdb_cell_records::timing::wall_millis(self.wall.as_ref())) {
+                            ranks_first = false;
+                            break;
+                        }
+                        if let Err(error) = self.fire_work(&work, split).await {
+                            tracing::warn!(code = %error.code, key = %work.marker.key(), "Could not fire a due invitation");
+                            cursor = None;
+                            repair_at = Some(self.monotonic.now().into_tokio() + BUCKET_REVIEW_EVERY);
+                        }
+                    }
+                    if let Err(error) = timers.refresh_summary(&self.pool, &shard, None).await {
+                        tracing::warn!(code = %error.code, shard = shard.as_str(), "Could not refresh a due shard's summary");
+                        cursor = None;
+                        repair_at = Some(self.monotonic.now().into_tokio() + BUCKET_REVIEW_EVERY);
+                    }
+                    merge = true;
+                    if !ranks_first {
+                        break;
+                    }
+                }
+                event = invitations.recv() => match event {
+                    Ok((work, armed)) => {
+                        let key = work.key();
+                        if armed {
+                            deadlines.insert(key, work);
+                        } else {
+                            deadlines.remove(&key);
+                            merge = true;
+                        }
+                    }
+                    Err(broadcast::error::RecvError::Lagged(_)) => {
+                        cursor = None;
+                        repair_at = Some(self.monotonic.now().into_tokio());
+                    }
+                    Err(broadcast::error::RecvError::Closed) => break,
+                },
+                changed = async {
+                    review_range.wait_for(|ranges| revisions(ranges) != seen).await.map(|ranges| revisions(&ranges))
+                } => {
+                    let Ok(latest) = changed else { break; };
+                    if latest.0 != seen.0 {
+                        cursor = None;
+                        repair_at = Some(self.monotonic.now().into_tokio());
+                    }
+                    merge |= latest.1 != seen.1;
+                    seen = latest;
+                },
+                () = async {
+                    match repair_at {
+                        Some(at) => tokio::time::sleep_until(at).await,
+                        None => std::future::pending().await,
+                    }
+                } => {
+                    match timers.repair_page(&self.pool, &shard, cursor.clone(), next).await {
+                        Ok(page) => {
+                            cursor = page.through.clone();
+                            repair_at = cursor.as_ref().map(|_| self.monotonic.now().into_tokio());
+                            apply_repair_page(&mut deadlines, page);
+                            merge = cursor.is_none();
+                        }
+                        Err(error) => {
+                            tracing::warn!(code = %error.code, shard = shard.as_str(), "Could not reconcile a due shard range");
+                            repair_at = Some(self.monotonic.now().into_tokio() + BUCKET_REVIEW_EVERY);
+                        }
+                    }
+                },
+            }
+        }
+        notices.unsubscribe(&self.pool, &shard, invitations);
+    }
+}

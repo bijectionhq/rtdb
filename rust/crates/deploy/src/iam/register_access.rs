@@ -1,6 +1,6 @@
 //! Register-family metadata for grants and guards narrower than a grant class.
 
-use rtdb_cell::records::ControlFamily;
+use rtdb_cell_records::records::ControlFamily;
 use rtdb_identity::issuer_records::{PoolDomainRecord, accounts::CELL_ACCOUNTS};
 use rtdb_log::scoped_head::HeadCensus;
 use rtdb_store::register::RegisterFamily;

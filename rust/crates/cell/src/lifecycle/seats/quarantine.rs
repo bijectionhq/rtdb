@@ -4,13 +4,13 @@
 
 use logkeeper_contract::{Admit, BatchSeal, Lsn, Predecessor, Refusal, SegmentGenesis, SegmentRef};
 use rtdb_log::{log_error, segment_continuity::SegmentContinuation as _, write_error};
-use crate::standing::quarantined;
+use rtdb_cell_records::standing::quarantined;
 use rtdb_store::register::Db;
 use rtdb_value::error::{Anomaly, Result};
 
 use super::Seats;
 use crate::decide::{self, Place};
-use crate::records::QuarantineEvidenceRecord;
+use rtdb_cell_records::records::QuarantineEvidenceRecord;
 
 impl Seats {
     /// The position through which the keepers' recovered seal reseals the held batch `seal` of `db`'s
@@ -79,10 +79,10 @@ impl Seats {
 }
 
 fn corrupt() -> Anomaly {
-    Anomaly::from_code(crate::errors::QUARANTINE_EVIDENCE, "The quarantine evidence is malformed")
+    Anomaly::from_code(rtdb_cell_records::errors::QUARANTINE_EVIDENCE, "The quarantine evidence is malformed")
 }
 
 fn outside_bound(db: Db, through: Lsn) -> Anomaly {
-    Anomaly::from_code(crate::errors::QUARANTINE_OUTSIDE_BOUND, format!("Logkeeper cannot install an exact successor of {db} at the verified bound {}", through.0))
+    Anomaly::from_code(rtdb_cell_records::errors::QUARANTINE_OUTSIDE_BOUND, format!("Logkeeper cannot install an exact successor of {db} at the verified bound {}", through.0))
     .with_context("through", through.0.into())
 }

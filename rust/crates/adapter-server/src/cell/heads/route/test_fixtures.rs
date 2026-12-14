@@ -7,7 +7,9 @@ use logkeeper_testkit::{CountingPort, CountingRegisters, MemoryKeepers, MemorySe
 use crate::protocol::{decode::data::FootprintQuery, proto};
 use rtdb_auth::{AuthConfig, Authenticator, Method, MethodRule, PasswordHash, Principal};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_cell::{PoolLogs, head_access::HeadAccess, records::{NameRecord, NamedRecord}, due_store::DueStore};
+use rtdb_cell::{PoolLogs, head_access::HeadAccess};
+use rtdb_cell_records::records::{NameRecord, NamedRecord};
+use rtdb_cell_due::due_store::DueStore;
 use rtdb_log::{PoolLog, scoped_head::ScopedHeadRegisters, writer_seal::WriterSeal};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_trust::{capability::{PoolSigner as TestPoolSigner, SignerCustody}, rights::{Right, RightSet}};
@@ -320,7 +322,7 @@ impl Fixture {
             log: Arc::clone(&log), scoped_heads: Arc::clone(&scoped_heads), verifier: memory.identities(),
             destination: Arc::clone(&destination),
         });
-        let source = rtdb_cell::grant_roots::GrantSource::new(registers.directory().shared().clone(), Cell::new("cell"), Pool::new("pool"));
+        let source = rtdb_cell_records::grant_roots::GrantSource::new(registers.directory().shared().clone(), Cell::new("cell"), Pool::new("pool"));
         let effects = rtdb_effects::system::effects();
         let follower = rtdb_trust::trust_roots::follower::TrustRootFollower::new(Arc::clone(effects.monotonic()), source, SeedCustody(1));
         let watch = PoolWatch::new("pool".into(), Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), follower.freshness());
@@ -395,7 +397,7 @@ pub fn query(db: Db) -> proto::HeadQuery {
 
 /// Capability chains under a whole-cell root with Read, ReadProtected and ReadFootprint.
 pub async fn route_feed_chains(fixture: &Fixture, store: rtdb_blob::RegisterSpace) -> impl Fn(rtdb_trust::capability::Coverage, RightSet) -> Arc<Principal> {
-    use rtdb_cell::grant_roots::GrantRoots;
+    use rtdb_cell_records::grant_roots::GrantRoots;
     use rtdb_crypto::{KeyDigest, PublicKey, signed::Signed};
     use rtdb_identity::NodeKey;
     use rtdb_trust::capability::{Chain, Coverage, DUE_TICKET_MICROS, Leaf, RootCeiling, RootRef, RootRule, RootTransition};

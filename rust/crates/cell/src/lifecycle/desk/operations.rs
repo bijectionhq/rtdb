@@ -1,28 +1,28 @@
 //! Dispatches admitted lifecycle orders and completes their durable transitions.
 
-use crate::standing::ReceiptKey;
-use crate::standing::errors::STANDING_STATE;
+use rtdb_cell_records::standing::ReceiptKey;
+use rtdb_cell_records::standing::errors::STANDING_STATE;
 
 use super::*;
 use super::admission::ReceiptClaim;
-use crate::records::{MoveAdmission, MoveReservation, NamedMove};
+use rtdb_cell_records::records::{MoveAdmission, MoveReservation, NamedMove};
 
 
 impl LifecycleDesk {
     /// Opens the local loss birth referenced by an already admitted restore receipt.
-    pub async fn restore_loss_birth(&self, receipt: &crate::records::RestoreReceipt) -> Result<Vec<u8>> {
+    pub async fn restore_loss_birth(&self, receipt: &rtdb_cell_records::records::RestoreReceipt) -> Result<Vec<u8>> {
         use rtdb_history::lineage::restore::RestoreCutProof;
 
         let scope = &receipt.successor;
         if scope.cell != self.cell
             || !receipt.restored.as_ref().is_some_and(|cut| cut.proof == RestoreCutProof::DeclaredLoss)
         {
-            return Err(Anomaly::from_code(crate::errors::READ_ANSWER, "Restore receipt does not name a local loss birth"));
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::READ_ANSWER, "Restore receipt does not name a local loss birth"));
         }
         let read = LifecycleRead::ForkBirth { child: scope.r#ref.database_id, log_cut: None };
         match self.dispatcher.read(&scope.pool, read, DispatchBudget::standard()).await? {
             LifecycleReadAnswer::ForkBirth(Some(bytes)) => Ok(bytes),
-            _ => Err(Anomaly::from_code(crate::errors::READ_ANSWER, "The local loss birth has no signed opening")),
+            _ => Err(Anomaly::from_code(rtdb_cell_records::errors::READ_ANSWER, "The local loss birth has no signed opening")),
         }
     }
 
@@ -37,10 +37,10 @@ impl LifecycleDesk {
     ) -> Result<LifecycleReadAnswer> {
         let LifecycleReadRequest { name, pool, read } = request;
         if !caller.admits_pool(&pool) {
-            return Err(Anomaly::from_code(crate::errors::POOL_SCOPE, format!("Caller is not authorized to read pool {pool}")));
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::POOL_SCOPE, format!("Caller is not authorized to read pool {pool}")));
         }
         if !self.authorizer.admits(caller.principal(), LifecycleTarget::Name(&name), LifecycleVerb::Read).await? {
-            return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "Caller is not authorized to read this database's lifecycle"));
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "Caller is not authorized to read this database's lifecycle"));
         }
         self.dispatcher.read(&pool, read, budget).await
     }
@@ -53,11 +53,11 @@ impl LifecycleDesk {
                 Ok(LifecycleOutcome::PoolRetired { pool, position })
             }
             LifecycleAct::RetirePool { pool, mode: PoolRetirement::BeginDrain } => {
-                use crate::records::JournalReply;
+                use rtdb_cell_records::records::JournalReply;
                 match self.records.drain_route_pool(&self.cell, &pool).await? {
                     JournalReply::Draining(position) => Ok(LifecycleOutcome::PoolDraining { pool, position }),
                     JournalReply::Retired(position) => Ok(LifecycleOutcome::PoolRetired { pool, position }),
-                    JournalReply::Settled => Err(Anomaly::from_code(crate::errors::ACT_ANSWER, "The appender did not answer the drain request")),
+                    JournalReply::Settled => Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "The appender did not answer the drain request")),
                 }
             }
             other => self.dispatcher.dispatch(pool, other, budget).await,
@@ -68,10 +68,10 @@ impl LifecycleDesk {
         &self, caller: &CallerScope, name: DatabaseName, destination: Pool, now_millis: i64, budget: DispatchBudget,
     ) -> Result<(Pool, RouteGeneration)> {
         if !caller.admits_pool(&destination) {
-            return Err(Anomaly::from_code(crate::errors::POOL_SCOPE, "Caller is not authorized for the destination pool"));
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::POOL_SCOPE, "Caller is not authorized for the destination pool"));
         }
         if !self.authorizer.admits(caller.principal(), LifecycleTarget::Name(&name), LifecycleVerb::MovePool).await? {
-            return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "Caller is not authorized to move this database"));
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "Caller is not authorized to move this database"));
         }
         let (source, receipt) = match self.records.select_named_move(
             &self.cell, name.as_str(), &destination, caller.principal(),
@@ -95,8 +95,8 @@ impl LifecycleDesk {
             LifecycleOutcome::PoolMoved { to_pool, route_generation, .. } => {
                 Ok((to_pool, route_generation))
             }
-            LifecycleOutcome::Refused { message, .. } => Err(Anomaly::from_code(crate::errors::MOVE_CONFLICT, message)),
-            _ => Err(Anomaly::from_code(crate::errors::ACT_ANSWER, "Pool move returned without a route decision")),
+            LifecycleOutcome::Refused { message, .. } => Err(Anomaly::from_code(rtdb_cell_records::errors::MOVE_CONFLICT, message)),
+            _ => Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "Pool move returned without a route decision")),
         }
     }
 
@@ -130,7 +130,7 @@ impl LifecycleDesk {
                         }
                     }
                     MoveReservation::Lost => Ok(LifecycleOutcome::Refused {
-                        code: crate::errors::MOVE_CONFLICT.name.to_owned(),
+                        code: rtdb_cell_records::errors::MOVE_CONFLICT.name.to_owned(),
                         message: format!("{database} has a different route or move"),
                     }),
                 }
@@ -138,7 +138,7 @@ impl LifecycleDesk {
         ).await;
         let outcome = match settlement {
             Ok(outcome) => outcome,
-            Err(error) if error.code == crate::errors::RECEIPT_EXPIRED => {
+            Err(error) if error.code == rtdb_cell_records::errors::RECEIPT_EXPIRED => {
                 match self.resume_expired_pool_move(
                     pool, name_ref, to, database, generation, receipt, order, now_millis, fingerprint, budget,
                 ).await {
@@ -193,7 +193,7 @@ impl LifecycleDesk {
                 && self.move_source_ended_without_moving(source, database, budget).await? =>
             {
                 Ok(LifecycleOutcome::Refused {
-                    code: crate::errors::MOVE_CONFLICT.name.to_owned(),
+                    code: rtdb_cell_records::errors::MOVE_CONFLICT.name.to_owned(),
                     message: format!("{database} ended or was quarantined before the selected Move could adopt its source"),
                 })
             }
@@ -212,17 +212,17 @@ impl LifecycleDesk {
             pool, LifecycleAct::MovePool { db, to_pool: to_pool.clone(), authority: authority.clone() }, budget,
         ).await?;
         let LifecycleOutcome::Moved { database: moved_db, to_pool: moved_to, end_position: source_end } = moved else {
-            return Err(Anomaly::from_code(crate::errors::ACT_ANSWER, "Pool move did not return a prepared source"));
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "Pool move did not return a prepared source"));
         };
         if moved_db != db || moved_to != to_pool {
-            return Err(Anomaly::from_code(crate::errors::ACT_ANSWER, "Pool move returned a different source"));
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "Pool move returned a different source"));
         }
         let adopted = self.dispatcher.dispatch(&to_pool, LifecycleAct::Adopt { name, db, from_pool: pool.clone(), authority }, budget)
             .await.map_err(Anomaly::with_prior_use_unknown)?;
         let end_position = match adopted {
             LifecycleOutcome::Moved { database, to_pool: adopted_in, end_position }
                 if database == db && adopted_in == to_pool && end_position == source_end => end_position,
-            _ => return Err(Anomaly::from_code(crate::errors::ACT_ANSWER, "Pool adopt did not confirm the prepared source")),
+            _ => return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "Pool adopt did not confirm the prepared source")),
         };
         Ok(LifecycleOutcome::PoolMoved { database: db, to_pool, end_position, route_generation })
     }
@@ -234,7 +234,7 @@ impl LifecycleDesk {
             let authority = MoveAuthority::Route(source);
             match self.dispatcher.dispatch(pool, LifecycleAct::MarkMoved { name, db, to_pool: to_pool.clone(), authority }, budget).await {
                 Ok(LifecycleOutcome::MoveMarked { database, to_pool: marked }) if database == db && marked == to_pool => {}
-                Ok(_) => return Err(Anomaly::from_code(crate::errors::ACT_ANSWER, "The source marker confirmed a different move")),
+                Ok(_) => return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "The source marker confirmed a different move")),
                 Err(_) if !self.records.holds_move_reservation(&self.cell, db, relocation).await?
                     => return Ok(()),
                 Err(error) => return Err(error),
@@ -260,7 +260,7 @@ impl LifecycleDesk {
         watermark: i64,
     ) -> Result<()> {
         if reservation_receipt.principal != caller.principal() {
-            return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "Caller does not own this fork reservation"));
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "Caller does not own this fork reservation"));
         }
         let route_name = name.map(DatabaseName::as_str);
         let copy_identity = copy.as_ref().map(|permit| permit.source(child, name, reservation_receipt, audience))
@@ -269,7 +269,7 @@ impl LifecycleDesk {
             Some(existing) => existing.value,
             None => {
                 if reservation_receipt.issued_at_millis <= watermark {
-                    return Err(crate::errors::receipt_expired());
+                    return Err(rtdb_cell_records::errors::receipt_expired());
                 }
                 let receipt = self
                     .records
@@ -282,26 +282,26 @@ impl LifecycleDesk {
                         && record.outcome.as_ref().is_some_and(|outcome| outcome.admits_fork(child)))
                     .and_then(|record| record.outcome)
                 else {
-                    return Err(Anomaly::from_code(crate::errors::FORK_NEVER_ADMITTED, "Fork reservation has no admitted fork receipt for this child"));
+                    return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_NEVER_ADMITTED, "Fork reservation has no admitted fork receipt for this child"));
                 };
                 let child_birth = self.records.named(&self.cell, child).await?.map(|birth| birth.value)
-                    .ok_or_else(|| Anomaly::from_code(crate::errors::FORK_NEVER_ADMITTED, "The child has no prepared source"))?;
+                    .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::FORK_NEVER_ADMITTED, "The child has no prepared source"))?;
                 let prepared = child_birth.fork_source
-                    .ok_or_else(|| Anomaly::from_code(crate::errors::FORK_NEVER_ADMITTED, "The child has no prepared source"))?;
+                    .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::FORK_NEVER_ADMITTED, "The child has no prepared source"))?;
                 let source = self.records.binding(&self.cell, prepared.parent).await?
-                    .ok_or_else(|| Anomaly::from_code(crate::errors::ACCESS_DENIED, "No published fork source admits the requested audience"))?;
+                    .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "No published fork source admits the requested audience"))?;
                 let export = if let Some(copy) = copy {
                     let export = copy.source(child, name, reservation_receipt, audience)?;
                     if prepared != export.source || source.birth.feed_key != export.birth_key
                         || child_birth.feed_key.as_slice() != copy.child_birth_key()
                         || !self.records.read_route(&self.cell, prepared.parent).await?.is_some_and(|route| route.value.pool == export.pool)
                     {
-                        return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "The requested copy source cannot admit publication"));
+                        return Err(Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "The requested copy source cannot admit publication"));
                     }
                     Some(copy.claim(&self.records, &self.cell).await?)
                 } else {
                     if !source.access.contains_audience(audience) {
-                        return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "The requested audience exceeds the fork source audience"));
+                        return Err(Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "The requested audience exceeds the fork source audience"));
                     }
                     None
                 };
@@ -327,7 +327,7 @@ impl LifecycleDesk {
             }
         };
         match state {
-            ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. } => Err(Anomaly::from_code(crate::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork")),
+            ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. } => Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork")),
             ForkDisposition::Attaching { binding: prior } | ForkDisposition::Attached { binding: prior, .. }
                 if prior.owner == *reservation_receipt && prior.name.as_deref() == route_name && prior.audience == *audience
                     && prior.export.as_ref().map(|record| (record.source, &record.birth_key))
@@ -335,7 +335,7 @@ impl LifecycleDesk {
             {
                 Ok(())
             }
-            ForkDisposition::Attaching { .. } | ForkDisposition::Attached { .. } => Err(Anomaly::from_code(crate::errors::RETRY_CONFLICT, "Fork reservation is already attached under another binding")),
+            ForkDisposition::Attaching { .. } | ForkDisposition::Attached { .. } => Err(Anomaly::from_code(rtdb_cell_records::errors::RETRY_CONFLICT, "Fork reservation is already attached under another binding")),
         }
     }
 
@@ -357,10 +357,10 @@ impl LifecycleDesk {
             }
             ForkDisposition::Attaching { binding } if binding.name.as_deref() == name_ref => binding,
             ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. } => {
-                return Err(Anomaly::from_code(crate::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork"));
+                return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork"));
             }
             _ => {
-                return Err(Anomaly::from_code(crate::errors::RETRY_CONFLICT, "Fork disposition changed under attach"));
+                return Err(Anomaly::from_code(rtdb_cell_records::errors::RETRY_CONFLICT, "Fork disposition changed under attach"));
             }
         };
         if *placement != *pool {
@@ -369,7 +369,7 @@ impl LifecycleDesk {
             if domain.is_none() || class.is_none() || self.records.pool_domain(placement).await? != domain
                 || self.records.pool_class(placement).await? != class
             {
-                return Err(Anomaly::from_code(crate::errors::MOVE_CONFLICT, "Fork placement must stay in the preparation pool's storage domain and class"));
+                return Err(Anomaly::from_code(rtdb_cell_records::errors::MOVE_CONFLICT, "Fork placement must stay in the preparation pool's storage domain and class"));
             }
         }
         let destination = self.records.reserve_birth_pool(&self.cell, placement, child).await?;
@@ -380,7 +380,7 @@ impl LifecycleDesk {
         if destination != *pool && self.records.read_route(&self.cell, child).await?.is_none() {
             let moved = self.execute_admitted_pool_move(pool, None, child, destination.clone(), authority.clone(), budget).await?;
             if !matches!(moved, LifecycleOutcome::PoolMoved { .. }) {
-                return Err(Anomaly::from_code(crate::errors::ACT_ANSWER, "The prepared fork was not adopted"));
+                return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "The prepared fork was not adopted"));
             }
         }
         let outcome = self.dispatcher.dispatch(&destination, LifecycleAct::Attach { name, db: child }, budget).await?;
@@ -388,7 +388,7 @@ impl LifecycleDesk {
             return Ok(outcome);
         };
         if database != child || created_pool != destination {
-            return Err(Anomaly::from_code(crate::errors::ACT_ANSWER, "Fork attachment answered a different placement"));
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "Fork attachment answered a different placement"));
         }
         if destination != *pool {
             self.dispatcher.dispatch(pool, LifecycleAct::MarkMoved { name: None, db: child, to_pool: destination, authority }, budget).await?;
@@ -410,7 +410,7 @@ impl LifecycleDesk {
                 writer_epoch = recorded_epoch;
             }
             _ => {
-                return Err(Anomaly::from_code(crate::errors::RETRY_CONFLICT, "Fork disposition changed under attach"));
+                return Err(Anomaly::from_code(rtdb_cell_records::errors::RETRY_CONFLICT, "Fork disposition changed under attach"));
             }
         }
         Ok(LifecycleOutcome::Created { database, writer_epoch, pool: created_pool, birth_bytes })

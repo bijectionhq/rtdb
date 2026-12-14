@@ -1,4 +1,4 @@
-use rtdb_cell::records::{ControlFamily, CreateOnlyScope};
+use rtdb_cell_records::records::{ControlFamily, CreateOnlyScope};
 use rtdb_store::register::{GrantClass, RegisterNamespace, ScopeKind, WriteDiscipline};
 use serde_json::{Value, json};
 

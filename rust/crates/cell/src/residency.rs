@@ -9,7 +9,8 @@ use rtdb_maintenance::jobs::JobRoot;
 use rtdb_value::coord::DatabaseId;
 use tokio::{sync::Notify, time::Instant};
 
-use crate::{due_runner::Deadlines, peer::catalog_name};
+use rtdb_cell_due::due_runner::Deadlines;
+use crate::peer::catalog_name;
 use rtdb_store::register::Db;
 use rtdb_value::error::{Anomaly, Overload, Result};
 use rtdb_writer::SeatGrant;

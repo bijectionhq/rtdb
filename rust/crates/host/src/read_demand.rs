@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use rtdb_adapter_server::data::adapter::FollowerFanout;
-use rtdb_cell::records::{DatabaseLoadCounts, ReadPlacementLoad};
+use rtdb_cell_records::records::{DatabaseLoadCounts, ReadPlacementLoad};
 use rtdb_effects::Tick;
 use rtdb_effects::recent_counts::RecentCounts;
 use rtdb_grpc::origin::RequestOrigin;

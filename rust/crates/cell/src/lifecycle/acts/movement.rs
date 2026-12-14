@@ -3,9 +3,9 @@
 use rtdb_store::register::{Db, Pool};
 use rtdb_value::error::Result;
 use super::*;
-use crate::due::{Disposition, DueSet};
-use crate::name::DatabaseName;
-use crate::records::{LifecycleOutcome, MoveAuthority, MoveGuard, MovePhase};
+use rtdb_cell_due::due::{Disposition, DueSet};
+use rtdb_cell_records::name::DatabaseName;
+use rtdb_cell_records::records::{LifecycleOutcome, MoveAuthority, MoveGuard, MovePhase};
 use super::verbs::quarantined_during;
 
 impl LifecycleActs {
@@ -13,10 +13,9 @@ impl LifecycleActs {
     pub async fn move_out(&self, db: Db, to_pool: Pool, authority: &MoveAuthority) -> Result<LifecycleOutcome> {
         let tenancy = self.residency.tenancy(db);
         let _turn = tenancy.lock_turn().await;
-        MoveGuard {
-            records: &self.records, cell: &self.cell, database: db, from: &self.pool, to: &to_pool,
-            authority, phase: MovePhase::Adopt,
-        }.check().await?;
+        MoveGuard::new(
+            &self.records, &self.cell, db, &self.pool, &to_pool, authority, MovePhase::Adopt,
+        ).check().await?;
         match self.heads.apply_seal(db, SealOp::PrepareMove { to_pool: to_pool.clone(), authority: authority.clone() }).await? {
             SealOutcome::Sealed { lsn, .. } => Ok(LifecycleOutcome::Moved { database: db, to_pool, end_position: lsn }),
             SealOutcome::Equivocated(_) => Err(quarantined_during("pool move")),
@@ -28,10 +27,9 @@ impl LifecycleActs {
         &self, db: Db, name: Option<&DatabaseName>, from_pool: Pool, authority: &MoveAuthority,
     ) -> Result<LifecycleOutcome> {
         let source_version = self.heads.prepared_move_version(db, &from_pool, authority).await?;
-        let guard = MoveGuard {
-            records: &self.records, cell: &self.cell, database: db, from: &from_pool, to: &self.pool,
-            authority, phase: MovePhase::Adopt,
-        };
+        let guard = MoveGuard::new(
+            &self.records, &self.cell, db, &from_pool, &self.pool, authority, MovePhase::Adopt,
+        );
         guard.check().await?;
         let version = source_version.checked_add(1).ok_or_else(|| rtdb_log::log_error(logkeeper_contract::Refusal::Corrupted))?;
         let after = self.heads.derive(db, Disposition::Parked).await?;
@@ -58,10 +56,9 @@ impl LifecycleActs {
     pub async fn mark_moved(
         &self, db: Db, name: Option<&DatabaseName>, to_pool: Pool, authority: &MoveAuthority,
     ) -> Result<LifecycleOutcome> {
-        let guard = MoveGuard {
-            records: &self.records, cell: &self.cell, database: db, from: &self.pool, to: &to_pool,
-            authority, phase: MovePhase::MarkSource,
-        };
+        let guard = MoveGuard::new(
+            &self.records, &self.cell, db, &self.pool, &to_pool, authority, MovePhase::MarkSource,
+        );
         guard.check().await?;
         if let Some(name) = name {
             self.records.mark_name_moved(name.as_str(), &guard).await?;

@@ -167,12 +167,12 @@ impl Subscriber {
                     continue;
                 }
                 Ok(_) => {}
-                Err(error) if error.code == rtdb_cell::errors::MOVE_IN_FLIGHT => {}
+                Err(error) if error.code == rtdb_cell_records::errors::MOVE_IN_FLIGHT => {}
                 Err(error) => return Err(watch_subscription_refusal(&error)),
             }
             if !feed_advanced { continue; }
             let request = PoolWatchSelection {
-                pool: rtdb_cell::records::Pool::new(watch.pool.clone()),
+                pool: rtdb_cell_records::records::Pool::new(watch.pool.clone()),
                 intervals: vec![self.interval.clone()],
                 prior: self.prior.take(),
             };
@@ -198,7 +198,7 @@ impl Subscriber {
             self.catch_up = full;
             self.resume.position = page.position;
             self.prior = Some(DecodedWatchPosition {
-                cell: rtdb_cell::records::Cell::new(node.access.cell()),
+                cell: rtdb_cell_records::records::Cell::new(node.access.cell()),
                 intervals: vec![self.interval.clone()],
                 cursor: Some(position),
             });
@@ -358,7 +358,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_subscription_allows_an_idle_database_to_park() {
-        use rtdb_cell::outcome::Outcome;
+        use rtdb_cell_membership::outcome::Outcome;
         use crate::cell::test_support::cell::{FakeStorage, SharedLog, key, node};
         use rtdb_cell::lifecycle::desk::{LifecycleRead, LifecycleReadAnswer};
 

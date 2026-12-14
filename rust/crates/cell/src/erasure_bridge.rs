@@ -235,11 +235,11 @@ impl Default for ReadOnlyReclaim {
 #[async_trait::async_trait]
 impl DomainReclaim for ReadOnlyReclaim {
     async fn collect(&self, _: &DatabaseOpener, _: &DatabaseLog, _: &Versioned<Head>) -> Result<()> {
-        Err(rtdb_value::error::Anomaly::from_code(crate::errors::READ_ONLY_DOMAIN, "A read follower never collects its storage domain"))
+        Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::READ_ONLY_DOMAIN, "A read follower never collects its storage domain"))
     }
 
     async fn run_erasures(&self, _: &DatabaseOpener, _: &KeeperTime, _: Uuid) -> Result<()> {
-        Err(rtdb_value::error::Anomaly::from_code(crate::errors::READ_ONLY_DOMAIN, "A read follower never runs erase jobs"))
+        Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::READ_ONLY_DOMAIN, "A read follower never runs erase jobs"))
     }
 }
 

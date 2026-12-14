@@ -7,11 +7,12 @@ use rtdb_store::register::{Cell, Pool};
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::decide::Place;
-use crate::{dispatch::DispatchBudget, lifecycle::dispatch_unavailable};
+use rtdb_cell_membership::dispatch::DispatchBudget;
+use crate::lifecycle::dispatch_unavailable;
 use crate::lifecycle::acts::LifecycleActs;
 use crate::lifecycle::desk::{ActDispatcher, LifecycleAct, LifecycleRead, LifecycleReadAnswer};
 use crate::peer::{Answer, Dialer, Request};
-use crate::records::LifecycleOutcome;
+use rtdb_cell_records::records::LifecycleOutcome;
 
 use super::NodePresence;
 
@@ -25,14 +26,14 @@ impl LocalPool {
         let acts = self.acts.upgrade().ok_or_else(no_node)?;
         let presence = self.presence.upgrade().ok_or_else(no_node)?;
         if acts.pool() != pool {
-            return Err(Anomaly::from_code(crate::errors::CONTROL_POOL, format!("This node cannot act in {pool}")));
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::CONTROL_POOL, format!("This node cannot act in {pool}")));
         }
         Ok((acts, presence))
     }
 }
 
 fn no_node() -> Anomaly {
-    Anomaly::from_code(crate::errors::NO_NODE, "The pool node is not serving yet")
+    Anomaly::from_code(rtdb_cell_records::errors::NO_NODE, "The pool node is not serving yet")
 }
 
 /// Dispatches lifecycle acts and reads locally on this pool node and forwards writer-held requests
@@ -46,7 +47,7 @@ impl PoolActs {
     pub fn new(network: Arc<dyn rtdb_net::Network>, identity: &NodeIdentity, wall: Arc<dyn WallClock>) -> Result<Self> {
         Ok(Self {
             local: OnceLock::new(),
-            dialer: Dialer::new(network, identity.clone(), crate::timing::ACT_TIMEOUT, wall)?,
+            dialer: Dialer::new(network, identity.clone(), rtdb_cell_records::timing::ACT_TIMEOUT, wall)?,
         })
     }
 
@@ -66,7 +67,7 @@ impl PoolActs {
 impl ActDispatcher for PoolActs {
     async fn dispatch(&self, pool: &Pool, act: LifecycleAct, budget: DispatchBudget) -> Result<LifecycleOutcome> {
         if matches!(&act, LifecycleAct::Create { .. }) {
-            return Err(Anomaly::from_code(crate::errors::CONTROL_POOL, "Create is admitted by Control"));
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::CONTROL_POOL, "Create is admitted by Control"));
         }
         if budget.expired() { return Err(dispatch_unavailable()); }
         let (acts, presence) = self.local(pool)?;
@@ -82,7 +83,7 @@ impl ActDispatcher for PoolActs {
                     };
                     let Some(member) = presence.writer_peer(&cell, writer, budget.deadline()).await else {
                         if budget.expired() { return Err(dispatch_unavailable()); }
-                        return Err(Anomaly::from_code(crate::errors::WRITER_UNLISTED, "The writing member has no address"));
+                        return Err(Anomaly::from_code(rtdb_cell_records::errors::WRITER_UNLISTED, "The writing member has no address"));
                     };
                     let reply = self.dialer.request_writer_peer(&member, &Request::Act(act.clone()), budget).await?;
                     match reply {
@@ -90,7 +91,7 @@ impl ActDispatcher for PoolActs {
                         Answer::Refused(refusal) if refusal.is_not_here() => last_error = refusal,
                         Answer::Refused(refusal) => return Err(refusal),
                         _ => {
-                            return Err(Anomaly::from_code(crate::errors::ACT_ANSWER, "A node answered a lifecycle act with something else"));
+                            return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "A node answered a lifecycle act with something else"));
                         }
                     }
                 }
@@ -114,13 +115,13 @@ impl ActDispatcher for PoolActs {
                 let cell = Cell::new(self.dialer.identity().scope().cell.as_str());
                 let Some(member) = presence.writer_peer(&cell, writer, budget.deadline()).await else {
                     if budget.expired() { return Err(dispatch_unavailable()); }
-                    return Err(Anomaly::from_code(crate::errors::WRITER_UNLISTED, "The writing member has no address"));
+                    return Err(Anomaly::from_code(rtdb_cell_records::errors::WRITER_UNLISTED, "The writing member has no address"));
                 };
                 let reply = self.dialer.request_writer_peer(&member, &Request::Read(read), budget).await?;
                 match reply {
                     Answer::Read(answer) => Ok(answer),
                     Answer::Refused(refusal) => Err(refusal),
-                    _ => Err(Anomaly::from_code(crate::errors::READ_ANSWER, "A node answered a lifecycle read with something else")),
+                    _ => Err(Anomaly::from_code(rtdb_cell_records::errors::READ_ANSWER, "A node answered a lifecycle read with something else")),
                 }
             }
             Err(error) => Err(error),

@@ -2,7 +2,7 @@
 
 use prost::Message;
 use crate::protocol::decode::cell::{DecodedRouteChanges, DecodedRouteSnapshot};
-use rtdb_cell::records::{RouteChange, RouteChanges, RouteEntry, RouteEvent, RoutePosition, RouteRecord};
+use rtdb_cell_records::records::{RouteChange, RouteChanges, RouteEntry, RouteEvent, RoutePosition, RouteRecord};
 
 use super::*;
 

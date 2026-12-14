@@ -2,7 +2,7 @@
 
 use bytes::Bytes;
 use rtdb_adapter_api::typed::fences::state_to_wire;
-use rtdb_cell::fences::{FenceEnrollment, FenceEnrollmentStatus};
+use rtdb_cell_records::fences::{FenceEnrollment, FenceEnrollmentStatus};
 use rtdb_typed::fence::{FenceIncarnation, FenceKey, FenceNamespace, FenceRange, FenceRegister, FenceUpper};
 use rtdb_value::coord::{DatabaseId, TimedCut};
 

@@ -90,7 +90,7 @@
         "rust/crates/cell/src/node_dues.rs"
       ],
       "require": {
-        "staging retries take the feed key from the named reservation": "if\\s+let\\s+Some\\(named\\)\\s*=\\s*self\\.registers\\.control_records\\(\\)\\.named\\(&self\\.cell,\\s*child\\)\\.await\\?\\.map\\(\\|s\\|\\s*s\\.value\\)\\s*&&\\s*let\\s+Some\\(source\\)\\s*=\\s*named\\.fork_source\\s*&&\\s*matches!\\(\\s*self\\.registers\\.control_records\\(\\)\\.fork_disposition\\(&self\\.pool,\\s*child\\)\\.await\\?\\.map\\(\\|s\\|\\s*s\\.value\\),\\s*Some\\(crate::records::ForkDisposition::Discarded\\s*\\{\\s*\\.\\.\\s*\\}\\)\\s*\\)"
+        "staging retries take the feed key from the named reservation": "if\\s+let\\s+Some\\(named\\)\\s*=\\s*self\\.registers\\.control_records\\(\\)\\.named\\(&self\\.cell,\\s*child\\)\\.await\\?\\.map\\(\\|s\\|\\s*s\\.value\\)\\s*&&\\s*let\\s+Some\\(source\\)\\s*=\\s*named\\.fork_source\\s*&&\\s*matches!\\(\\s*self\\.registers\\.control_records\\(\\)\\.fork_disposition\\(&self\\.pool,\\s*child\\)\\.await\\?\\.map\\(\\|s\\|\\s*s\\.value\\),\\s*Some\\(rtdb_cell_records::records::ForkDisposition::Discarded\\s*\\{\\s*\\.\\.\\s*\\}\\)\\s*\\)"
       }
     },
     {

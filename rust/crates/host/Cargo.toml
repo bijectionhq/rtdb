@@ -37,6 +37,9 @@ rtdb-keys.workspace = true
 rtdb-unit-store.workspace = true
 parking_lot.workspace = true
 rtdb-cell.workspace = true
+rtdb-cell-due.workspace = true
+rtdb-cell-membership.workspace = true
+rtdb-cell-records.workspace = true
 rtdb-pool-feed.workspace = true
 rtdb-store.workspace = true
 rtdb-log = { workspace = true, features = ["memory"] }

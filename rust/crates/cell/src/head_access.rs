@@ -6,7 +6,7 @@ use logkeeper_contract::{DbRef, EndCause, Head, Lsn, Refusal, Versioned};
 use rtdb_log::{DatabaseLog, KeeperTime, restorable_floor::RestorableFloor, writer_seal::WriterSeal};
 use rtdb_store::register::Cell;
 use rtdb_database::serving::AttachmentAccess;
-use crate::due_store::DueStore;
+use rtdb_cell_due::due_store::DueStore;
 use {rtdb_value::error::{Anomaly, Result}, rtdb_log::sealed_frame::SealedFrames};
 use rtdb_history::lineage::ForkFilterOpening;
 use rtdb_writer::DatabaseOpener;
@@ -17,8 +17,8 @@ use crate::PoolLogs;
 use rtdb_database::{DatabaseHandle, read_capture::CapturedHead, read_files::DatabaseFiles};
 use crate::head_evidence::{self, BindingRefusal, ConfirmedHead, NameGone};
 use rtdb_pool_feed::{FeedEndKind, FeedStanding, PoolFeed, PoolFeedVerifier};
-use crate::standing::{Service, Standing, TerminalDecision};
-use crate::seal_history::{HistoryError, HistoryStart, SealHistory};
+use rtdb_cell_records::standing::{Service, Standing, TerminalDecision};
+use rtdb_cell_records::seal_history::{HistoryError, HistoryStart, SealHistory};
 
 mod remote_idle_beacon;
 pub use remote_idle_beacon::RemoteIdleBeacon;
@@ -37,8 +37,8 @@ pub use logical_census::{Census, CensusAt, CensusContents, CensusHead};
 pub use row_deadlines::{
     ARMED_DEADLINE_SCAN, FIRED_DEADLINE_SCAN, FiredDueGate, FiredDuePage, FiredRowDue, PendingDuesRead, PendingResume, PendingRowDues, PendingRowDuesError, PendingRowPosition, PendingScope, PendingWatermark, ReactionDebtRead,
 };
-pub use crate::fired_dues::{FiredDue, FiredDuePosition, FiredSelection, FiredTables};
-pub use crate::due_queue::{ArmedDeadlinePage, ArmedDeadlinePosition, ArmedRowDeadline};
+pub use rtdb_cell_due::fired_dues::{FiredDue, FiredDuePosition, FiredSelection, FiredTables};
+pub use rtdb_cell_due::due_queue::{ArmedDeadlinePage, ArmedDeadlinePosition, ArmedRowDeadline};
 pub use rtdb_store::register::{Db, Pool};
 pub use rtdb_fold_persisted::census::GroupTotals;
 pub use rtdb_row_deadlines::RowDeadlineTimer;
@@ -209,13 +209,13 @@ impl From<head_evidence::Binding> for Binding {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DatabaseRoute {
     pub pool: Pool,
-    pub generation: crate::records::RouteGeneration,
+    pub generation: rtdb_cell_records::records::RouteGeneration,
 }
 
 pub enum ServingEpoch {
     Current(u64),
     /// The database left the pool read: the route's pool and generation.
-    Moved { pool: Pool, route_generation: crate::records::RouteGeneration },
+    Moved { pool: Pool, route_generation: rtdb_cell_records::records::RouteGeneration },
     Retired,
     Absent,
     Ended,
@@ -235,18 +235,18 @@ impl HeadAccess {
     pub fn cell(&self) -> &str { self.cell.as_str() }
 
     pub async fn swap_fence_lineage(
-        &self, namespace: rtdb_typed::fence::FenceNamespace, proposal: &crate::fences::FenceLineageProposal,
+        &self, namespace: rtdb_typed::fence::FenceNamespace, proposal: &rtdb_cell_records::fences::FenceLineageProposal,
         database: &rtdb_database::serving::HostedDatabase,
-    ) -> Result<crate::fences::FenceLineageSwap> {
+    ) -> Result<rtdb_cell_records::fences::FenceLineageSwap> {
         let units = database.files().engine_files().object_store();
-        crate::fences::FenceLineages::new(self.registers.directory().shared().objects().clone(), self.cell.clone())
-            .swap(namespace, proposal, crate::fences::FenceSwapAuthority::Installation(units.as_ref())).await
+        rtdb_cell_records::fences::FenceLineages::new(self.registers.directory().shared().objects().clone(), self.cell.clone())
+            .swap(namespace, proposal, rtdb_cell_records::fences::FenceSwapAuthority::Installation(units.as_ref())).await
     }
 
     pub async fn fence_enrollments(
-        &self, namespace: rtdb_typed::fence::FenceNamespace, after: Option<crate::fences::FenceEnrollment>, limit: usize,
-    ) -> Result<Vec<crate::fences::FenceEnrollmentStatus>> {
-        use crate::fences::{FenceEnrollmentStatus, FenceEnrollments};
+        &self, namespace: rtdb_typed::fence::FenceNamespace, after: Option<rtdb_cell_records::fences::FenceEnrollment>, limit: usize,
+    ) -> Result<Vec<rtdb_cell_records::fences::FenceEnrollmentStatus>> {
+        use rtdb_cell_records::fences::{FenceEnrollmentStatus, FenceEnrollments};
         use rtdb_log::ended::LogEnded;
         use rtdb_value::error::{IncorrectKind, Kind};
 
@@ -283,7 +283,7 @@ impl HeadAccess {
     /// The published logical database of an owner feed, with its route generation from the same directory read.
     pub async fn owner_feed_binding(
         &self, database: Uuid, user: Option<rtdb_domain::tenant::TenantMember<'_>>, name: Option<&str>,
-    ) -> Result<std::result::Result<(Binding, crate::records::RouteGeneration), BindingRefusal>> {
+    ) -> Result<std::result::Result<(Binding, rtdb_cell_records::records::RouteGeneration), BindingRefusal>> {
         Ok(head_evidence::binding(self.registers.directory(), &self.cell, Db(database), user, |bound| {
             Ok(bound.is_some_and(|bound| name.is_none_or(|name| bound == name)))
         }).await?.map(|binding| {
@@ -316,11 +316,11 @@ impl HeadAccess {
 
     /// Replay from durable storage once. A caught-up read parks on the node's shared route view.
     pub async fn route_changes(
-        &self, pool: &Pool, after: crate::records::RoutePosition, limit: usize, clock: &dyn Monotonic, wait: Duration,
-    ) -> Result<crate::records::RouteChanges> {
+        &self, pool: &Pool, after: rtdb_cell_records::records::RoutePosition, limit: usize, clock: &dyn Monotonic, wait: Duration,
+    ) -> Result<rtdb_cell_records::records::RouteChanges> {
         let deadline = clock.now() + wait;
         let changes = self.registers.control_records().route_changes(&self.cell, pool, after, limit).await?;
-        if clock.now() < deadline && matches!(&changes, crate::records::RouteChanges::Page(entries) if entries.is_empty()) {
+        if clock.now() < deadline && matches!(&changes, rtdb_cell_records::records::RouteChanges::Page(entries) if entries.is_empty()) {
             return self.route_view.hold(pool, after, limit, clock, deadline).await;
         }
         Ok(changes)
@@ -328,8 +328,8 @@ impl HeadAccess {
 
     /// One page of the cell's route register; the first page (`start` absent) settles the journal's tip first.
     pub async fn route_snapshot(
-        &self, pool: &Pool, start: Option<(crate::records::RoutePosition, String)>, limit: usize,
-    ) -> Result<crate::records::RouteSnapshot> {
+        &self, pool: &Pool, start: Option<(rtdb_cell_records::records::RoutePosition, String)>, limit: usize,
+    ) -> Result<rtdb_cell_records::records::RouteSnapshot> {
         self.registers.control_records().route_snapshot(&self.cell, pool, start, limit).await
     }
 
@@ -377,10 +377,10 @@ impl HeadAccess {
         if head.pool != log.db.pool {
                 return Err(SealedChangesError::Gone(
                     match self.registers.control_records().departure(&self.cell, &reader.pool, db).await? {
-                        crate::records::Departure::Moved(route) => {
+                        rtdb_cell_records::records::Departure::Moved(route) => {
                             NameGone::Moved { pool: route.pool, route_generation: route.generation }
                         }
-                        crate::records::Departure::Gone => NameGone::Dropped,
+                        rtdb_cell_records::records::Departure::Gone => NameGone::Dropped,
                     },
                 ));
         }
@@ -561,10 +561,10 @@ impl HeadAccess {
         if head.pool != log.db.pool {
             return Ok(
                 match head_evidence::checked_departure(&self.registers.control_records(), &self.cell, &Pool::new(pool), Db(database), &head).await? {
-                    crate::records::Departure::Moved(route) => {
+                    rtdb_cell_records::records::Departure::Moved(route) => {
                         ServingEpoch::Moved { pool: route.pool, route_generation: route.generation }
                     }
-                    crate::records::Departure::Gone => ServingEpoch::Retired,
+                    rtdb_cell_records::records::Departure::Gone => ServingEpoch::Retired,
                 }
             );
         }
@@ -572,7 +572,7 @@ impl HeadAccess {
             Head::End { cause: logkeeper_contract::EndCause::Split { .. }, .. } => ServingEpoch::Ended,
             Head::End { .. } => ServingEpoch::Retired,
             _ => {
-                crate::standing::Standing::read_live(&log, &head).await?.require_reader_scope(&log.db, epoch, epoch)?;
+                rtdb_cell_records::standing::Standing::read_live(&log, &head).await?.require_reader_scope(&log.db, epoch, epoch)?;
                 ServingEpoch::Current(epoch)
             }
         })
@@ -614,7 +614,7 @@ impl HeadAccess {
         if head.pool != log.db.pool || current.is_none_or(|current| {
             current.value.pool != route.pool || current.value.generation != route.generation
         }) {
-            return Err(Anomaly::from_code(crate::errors::MOVE_IN_FLIGHT, "The database route changed during confirmation"));
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::MOVE_IN_FLIGHT, "The database route changed during confirmation"));
         }
         Ok(())
     }
@@ -622,7 +622,7 @@ impl HeadAccess {
     /// Reopens the source departure and current verified destination for a covered read.
     pub async fn moved_from(
         &self, source_pool: &str, database: Uuid, member: Option<rtdb_domain::tenant::TenantMember<'_>>,
-    ) -> Result<Option<(Vec<u8>, crate::records::RouteRecord)>> {
+    ) -> Result<Option<(Vec<u8>, rtdb_cell_records::records::RouteRecord)>> {
         let db = Db(database);
         let records = self.registers.control_records();
         let source = Pool::new(source_pool);
@@ -640,8 +640,8 @@ impl HeadAccess {
         };
         log.check_head(&head.value).map_err(keeper_refusal)?;
         Ok(match head_evidence::checked_departure(&records, &self.cell, &source, db, &head).await? {
-            crate::records::Departure::Moved(route) => Some((rtdb_log::feed_key::at_birth(&named.birth.feed_key, database), route)),
-            crate::records::Departure::Gone => None,
+            rtdb_cell_records::records::Departure::Moved(route) => Some((rtdb_log::feed_key::at_birth(&named.birth.feed_key, database), route)),
+            rtdb_cell_records::records::Departure::Gone => None,
         })
     }
 
@@ -652,7 +652,7 @@ impl HeadAccess {
     pub async fn restore_chain(
         &self, pool: &str, database: Uuid, writer_epoch: Option<u64>,
         history: &SealHistory, from_marker: Option<u64>, limit: usize,
-    ) -> std::result::Result<crate::seal_history::RestoreChainPage, HistoryError> {
+    ) -> std::result::Result<rtdb_cell_records::seal_history::RestoreChainPage, HistoryError> {
         let pool_log = self.logs.of(&Pool::new(pool)).await?;
         let db = Db(database);
         if let Some(epoch) = writer_epoch {
@@ -660,10 +660,10 @@ impl HeadAccess {
             if observed.head.pool != pool_log.scope.pool {
                 let end = observed.head.value.recorded();
                     return Err(match self.registers.control_records().departure(&self.cell, &Pool::new(pool), db).await? {
-                        crate::records::Departure::Moved(route) => {
+                        rtdb_cell_records::records::Departure::Moved(route) => {
                             HistoryError::Moved { pool: route.pool, route_generation: route.generation }
                         }
-                        crate::records::Departure::Gone => HistoryError::Retired(end.0),
+                        rtdb_cell_records::records::Departure::Gone => HistoryError::Retired(end.0),
                     });
             }
             match &observed.head.value {

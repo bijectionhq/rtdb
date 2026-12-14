@@ -5,10 +5,10 @@ use rtdb_store::register::Db;
 use rtdb_value::coord::Version;
 use rtdb_value::error::{Anomaly, Result};
 use super::*;
-use crate::due::Disposition;
-use crate::name::DatabaseName;
-use crate::records::{LifecycleOutcome, RestoreReceipt, ScopeRef, ServingScope};
-use crate::standing::{Service, Standing};
+use rtdb_cell_due::due::Disposition;
+use rtdb_cell_records::name::DatabaseName;
+use rtdb_cell_records::records::{LifecycleOutcome, RestoreReceipt, ScopeRef, ServingScope};
+use rtdb_cell_records::standing::{Service, Standing};
 use super::verbs::{ended, quarantined_during};
 
 impl LifecycleActs {
@@ -25,7 +25,7 @@ impl LifecycleActs {
         custody_edep: Option<u64>,
     ) -> Result<LifecycleOutcome> {
         if keep_as.as_ref().is_some_and(|(_, child)| *child == db) {
-            return Err(Anomaly::from_code(crate::errors::FORK, "A preserved pre-restore fork requires a distinct child database"));
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK, "A preserved pre-restore fork requires a distinct child database"));
         }
         let restored = {
             let tenancy = self.residency.tenancy(db);
@@ -46,9 +46,9 @@ impl LifecycleActs {
         custody_edep: Option<u64>,
     ) -> Result<LifecycleOutcome> {
         if let Some((recorded_kept, receipt)) = self.heads.recorded_restore(db, retry_digest).await? {
-            let marker_position = receipt.restored.as_ref().map(crate::records::RestoredCut::marker_lsn)
+            let marker_position = receipt.restored.as_ref().map(rtdb_cell_records::records::RestoredCut::marker_lsn)
                 .transpose()?.or(receipt.marker_home_lsn).ok_or_else(|| {
-                    Anomaly::from_code(crate::errors::RESTORE_SCOPE, "The recorded Restore has no original marker position")
+                    Anomaly::from_code(rtdb_cell_records::errors::RESTORE_SCOPE, "The recorded Restore has no original marker position")
                 })?.0;
             let writer_epoch = receipt.successor.r#ref.writer_epoch;
             return Ok(LifecycleOutcome::Restored {
@@ -72,7 +72,7 @@ impl LifecycleActs {
         }
         let (frontier, writer_epoch) = self.heads.restore_frontier(db, logkeeper_contract::HeadVersion(version)).await?;
         if target_position > frontier {
-            return Err(Anomaly::from_code(crate::errors::RESTORE_TARGET, format!("{db} cannot restore to version {target_position}, past its head at {frontier}")));
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::RESTORE_TARGET, format!("{db} cannot restore to version {target_position}, past its head at {frontier}")));
         }
         let kept = match keep_as {
             Some((name, kept)) => {
@@ -110,7 +110,7 @@ impl LifecycleActs {
                 let recorded = self.heads.recorded_restore(db, retry_digest).await?;
                 let (kept, receipt, marker_position, writer_epoch) = match recorded {
                     Some((recorded_kept, receipt)) => {
-                        let pos = receipt.restored.as_ref().map(crate::records::RestoredCut::marker_lsn)
+                        let pos = receipt.restored.as_ref().map(rtdb_cell_records::records::RestoredCut::marker_lsn)
                             .transpose()?.or(receipt.marker_home_lsn).map_or(marker_position, |at| at.0);
                         let epoch = receipt.successor.r#ref.writer_epoch;
                         (recorded_kept.or(kept), Some(Box::new(receipt)), pos, epoch)

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use rtdb_effects::{Monotonic, Tick, WallClock, WallTime};
-use crate::standing::ReceiptKey;
+use rtdb_cell_records::standing::ReceiptKey;
 use rtdb_trust::{
     access::AccessVerb,
     actor::{self, Purpose},
@@ -15,7 +15,7 @@ use rtdb_domain::{
     tenant::{TenantMember, TenantSelector, TenantSelectors},
 };
 
-use crate::{grant_roots::{GrantRootRegisters, GrantSource}, name::DatabaseName, records::{Cell, ControlRecords, Db, ExportedSource}};
+use rtdb_cell_records::{grant_roots::{GrantRootRegisters, GrantSource}, name::DatabaseName, records::{Cell, ControlRecords, Db, ExportedSource}};
 
 use super::{ControlPlane, CopyExportProof};
 
@@ -123,7 +123,7 @@ impl ControlPlane {
 }
 
 fn not_admitted() -> Anomaly {
-    Anomaly::from_code(crate::errors::ACCESS_DENIED, "The requested copy source cannot admit publication")
+    Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "The requested copy source cannot admit publication")
 }
 
 #[cfg(test)]
@@ -134,7 +134,7 @@ mod tests {
     use rtdb_value::coord::TerminalCut;
     use uuid::Uuid;
 
-    use crate::{records::{ForkSource, Pool}, registers::Registers};
+    use rtdb_cell_records::{records::{ForkSource, Pool}, registers::Registers};
 
     use super::*;
 
@@ -175,6 +175,6 @@ mod tests {
 
         let queued = create();
         records.revoke_principal(&cell, [5; 32]).await.unwrap();
-        assert_eq!(queued.claim(&records, &cell).await.unwrap_err().code, crate::errors::ACCESS_DENIED);
+        assert_eq!(queued.claim(&records, &cell).await.unwrap_err().code, rtdb_cell_records::errors::ACCESS_DENIED);
     }
 }

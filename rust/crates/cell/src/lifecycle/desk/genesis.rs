@@ -9,9 +9,9 @@ use rtdb_domain::tenant::TenantSelectors;
 use serde::{Deserialize, Serialize};
 
 use super::{IdClaim, LifecycleAct, LifecycleDesk};
-use crate::dispatch::DispatchBudget;
-use crate::name::DatabaseName;
-use crate::records::{ControlFamily, ControlRecords, DatabaseClass, LifecycleOutcome, NameRecord, NamedRecord};
+use rtdb_cell_membership::dispatch::DispatchBudget;
+use rtdb_cell_records::name::DatabaseName;
+use rtdb_cell_records::records::{ControlFamily, ControlRecords, DatabaseClass, LifecycleOutcome, NameRecord, NamedRecord};
 
 /// The one local creator selected by the deployment for this genesis database.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,9 +45,9 @@ impl GenesisDatabase {
         let mut ids = BTreeSet::new();
         for database in databases {
             PoolName::try_from(database.pool.to_string())?;
-            crate::pool_name::data_pool(database.pool.as_str())?;
+            rtdb_cell_records::pool_name::data_pool(database.pool.as_str())?;
             if database.database_id.0.is_nil() || !names.insert(&database.name) || !ids.insert(database.database_id) {
-                return Err(Anomaly::from_code(crate::errors::CONFIGURATION,
+                return Err(Anomaly::from_code(rtdb_cell_records::errors::CONFIGURATION,
                     "Genesis databases need distinct names and distinct, non-nil database ids"));
             }
             database.creator()?;
@@ -56,12 +56,12 @@ impl GenesisDatabase {
     }
 
     pub(crate) fn conflict(&self) -> Anomaly {
-        Anomaly::from_code(crate::errors::GENESIS_DATABASE_CONFLICT,
+        Anomaly::from_code(rtdb_cell_records::errors::GENESIS_DATABASE_CONFLICT,
             format!("Genesis database {} ({}) conflicts with a prior binding or declaration", self.name, self.database_id))
     }
 
     fn creator(&self) -> Result<&str> {
-        let invalid = || Anomaly::from_code(crate::errors::CONFIGURATION,
+        let invalid = || Anomaly::from_code(rtdb_cell_records::errors::CONFIGURATION,
             "A genesis database requires exactly one creating principal");
         let GenesisCreator::Granted { principals } = &self.access;
         if principals.len() != 1 { return Err(invalid()); }
@@ -98,12 +98,12 @@ impl GenesisDatabase {
                 && declaration.birth_access(cell)? == *access
             {
                 if record.value.created {
-                    return Err(Anomaly::from_code(crate::errors::ACT_OUTCOME, format!("Genesis already finished creating {name}")));
+                    return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_OUTCOME, format!("Genesis already finished creating {name}")));
                 }
                 return Ok(declaration);
             }
         }
-        Err(Anomaly::from_code(crate::errors::GENESIS_DATABASE_CONFLICT,
+        Err(Anomaly::from_code(rtdb_cell_records::errors::GENESIS_DATABASE_CONFLICT,
             format!("Genesis database {name} ({db}) conflicts with a prior binding or declaration")))
     }
 }
@@ -129,7 +129,7 @@ impl LifecycleDesk {
                 match register.create(&key, &pending).await? {
                     CasOutcome::Applied(tag) => Tagged { value: pending, tag },
                     CasOutcome::Conflict => register.read(&key).await?.ok_or_else(||
-                        Anomaly::from_code(crate::errors::ACT_OUTCOME, format!("Genesis declaration for {name} is unavailable")))?,
+                        Anomaly::from_code(rtdb_cell_records::errors::ACT_OUTCOME, format!("Genesis declaration for {name} is unavailable")))?,
                 }
             }
         };
@@ -148,7 +148,7 @@ impl LifecycleDesk {
         let bound = self.records.name(routed_pool, name.as_str()).await?;
         match bound.as_ref().map(|bound| &bound.value) {
             Some(bound) if bound.database() != *database_id => return Err(database.conflict()),
-            Some(NameRecord::Moved { .. }) => return Err(Anomaly::from_code(crate::errors::MOVE_IN_FLIGHT,
+            Some(NameRecord::Moved { .. }) => return Err(Anomaly::from_code(rtdb_cell_records::errors::MOVE_IN_FLIGHT,
                 format!("Genesis database {name} is moving"))),
             Some(_) if route.is_some() => {
                 if !self.records.named(&self.cell, *database_id).await?
@@ -158,10 +158,10 @@ impl LifecycleDesk {
                 }
             }
             Some(NameRecord::Dropped { .. } | NameRecord::Retiring { .. }) =>
-                return Err(Anomaly::from_code(crate::errors::PLANNED_ENDED, format!("Genesis database {name} already ended"))),
+                return Err(Anomaly::from_code(rtdb_cell_records::errors::PLANNED_ENDED, format!("Genesis database {name} already ended"))),
             Some(NameRecord::Bound { .. }) | None => {
                 if routed_pool != pool {
-                    return Err(Anomaly::from_code(crate::errors::MOVE_IN_FLIGHT, format!("Genesis database {name} is moving")));
+                    return Err(Anomaly::from_code(rtdb_cell_records::errors::MOVE_IN_FLIGHT, format!("Genesis database {name} is moving")));
                 }
                 self.records.require_open_route_pool(&self.cell, pool).await?;
                 let outcome = self.dispatch(pool, LifecycleAct::Create {
@@ -177,7 +177,7 @@ impl LifecycleDesk {
                 if !matches!(outcome, LifecycleOutcome::Created { database, pool: ref born_pool, .. }
                     if database == *database_id && born_pool == pool)
                 {
-                    return Err(Anomaly::from_code(crate::errors::ACT_ANSWER, format!("Unexpected genesis outcome for {name}")));
+                    return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, format!("Unexpected genesis outcome for {name}")));
                 }
             }
         }

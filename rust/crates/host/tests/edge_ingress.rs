@@ -4,12 +4,12 @@ mod fixtures;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_cell::routing::CellRouter;
+use rtdb_cell_membership::routing::CellRouter;
 use rtdb_cell::edge::ingress::{Splice, IngressOptions, NODE_CLIENT_PORT, serve};
 use rtdb_store::register::{Cell, Db, NodeId, Pool};
-use rtdb_cell::due_store::DueStore;
-use rtdb_cell::records::{MemberRecord, MemberRole};
-use rtdb_cell::records::NameRecord;
+use rtdb_cell_due::due_store::DueStore;
+use rtdb_cell_records::records::{MemberRecord, MemberRole};
+use rtdb_cell_records::records::NameRecord;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use rtdb_net::{Acceptance, MemoryNetwork, NetAddress, Network};
 use tokio_util::sync::CancellationToken;
@@ -55,7 +55,7 @@ impl Cluster {
         let options = IngressOptions { k: 1, route_ttl: Duration::from_secs(600), node_within: Duration::from_secs(5), node_client_port, ..Default::default() };
         let routes = CellRouter::new(self.registers.directory().clone(), self.cell.clone(), options.route_ttl, None, Arc::clone(&wall));
         let authority = rtdb_identity::local::LocalAuthority::new(Arc::clone(&wall), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
-        let client = rtdb_cell::membership::MembershipClient::new(Arc::new(rtdb_net::MemoryNetwork::new(rtdb_effects::system::monotonic())), self.cell.as_str(), authority.trust(), &wall).unwrap();
+        let client = rtdb_cell_membership::membership::MembershipClient::new(Arc::new(rtdb_net::MemoryNetwork::new(rtdb_effects::system::monotonic())), self.cell.as_str(), authority.trust(), &wall).unwrap();
         routes.membership().refresh_node(
             self.registers.directory(), &client, &Pool::new("pool-a"), &NodeId::new("pool-a-node"), wall.as_ref(),
             Duration::from_secs(10), false,
@@ -159,7 +159,7 @@ async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
     let cell = rtdb_store::register::Cell::new("c");
     let wall = rtdb_effects::system::wall();
     let admit = async |peer: &Certified| {
-        rtdb_cell::membership::Membership::admits_data_peer(&records, &cell, &pool, wall.as_ref(), peer).await
+        rtdb_cell_membership::membership::Membership::admits_data_peer(&records, &cell, &pool, wall.as_ref(), peer).await
     };
     let serving = |name: &str| {
         let records = records.clone();
@@ -229,7 +229,7 @@ async fn the_cell_resolves_local_names_and_admits_live_peer_nodes() {
         rtdb_net::errors::MEMBER_IPV4,
     );
     assert_eq!(
-        records.member_by_writer(&pool, peer.key, wall_millis, tokio::time::Instant::now() + rtdb_cell::timing::ACT_TIMEOUT)
+        records.member_by_writer(&pool, peer.key, wall_millis, tokio::time::Instant::now() + rtdb_cell_records::timing::ACT_TIMEOUT)
             .await.unwrap_err().code,
         rtdb_net::errors::MEMBER_IPV4,
     );

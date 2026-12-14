@@ -140,7 +140,7 @@ impl MemoryMedia {
                 cache_dir: cache_dir.to_owned(),
                 local_compaction: true,
                 agent: rtdb_cell::agent::AgentOptions::default(),
-                history_policy: rtdb_cell::records::HistoryPolicy::default(),
+                history_policy: rtdb_cell_records::records::HistoryPolicy::default(),
                 pool_class: None,
                 max_nodes: None,
                 follower_read_target: None,
@@ -184,8 +184,8 @@ impl MemoryMedia {
     }
 
     async fn registered_log_pool(&self, name: &str) -> Result<logkeeper_contract::PoolId> {
-        let pool = rtdb_cell::pool_name::data_pool(name)?;
-        let records = rtdb_cell::records::ControlRecords::new(self.registers.clone());
+        let pool = rtdb_cell_records::pool_name::data_pool(name)?;
+        let records = rtdb_cell_records::records::ControlRecords::new(self.registers.clone());
         records.bind_pool_domain(&pool, &rtdb_store::register::Domain::new(self.key_home.domain().as_str())).await?;
         records.log_pool(&pool).await
     }

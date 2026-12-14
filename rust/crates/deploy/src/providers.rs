@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_cell::registers::Registers;
+use rtdb_cell_records::registers::Registers;
 use rtdb_effects::{Effects, Monotonic, WallClock, WallTime, deadline_tick};
 use rtdb_host::KeyHomeMedia;
 use rtdb_host::providers::{
@@ -97,7 +97,7 @@ async fn node_providers(bound: &Bound<'_>, node: &NodeProcess) -> Result<Provide
     let scale = node.scale()?;
     let (identity, certification) = identity(bound).await?;
     let (registers, heads, hints) = registers::with_log_objects(bound).await?;
-    let records = rtdb_cell::records::ControlRecords::new(registers.clone());
+    let records = rtdb_cell_records::records::ControlRecords::new(registers.clone());
     let pool = records.log_pool(&rtdb_store::register::Pool::new(identity.scope().pool.as_str())).await?;
     if pool.domain.as_str() != deployment.domain() {
         return Err(Anomaly::from_code(rtdb_log::errors::LOG_SCOPE, "The deployment storage domain differs from the pool registry"));
@@ -159,7 +159,7 @@ async fn follower_providers(bound: &Bound<'_>, follower: &FollowerProcess) -> Re
     let scale = follower.scale()?;
     let (identity, certification) = identity(bound).await?;
     let (registers, heads, hints) = registers::with_log_objects(bound).await?;
-    let records = rtdb_cell::records::ControlRecords::new(registers.clone());
+    let records = rtdb_cell_records::records::ControlRecords::new(registers.clone());
     let pool = records.log_pool(&rtdb_store::register::Pool::new(identity.scope().pool.as_str())).await?;
     if pool.domain.as_str() != deployment.domain() {
         return Err(Anomaly::from_code(rtdb_log::errors::LOG_SCOPE, "The deployment storage domain differs from the pool registry"));

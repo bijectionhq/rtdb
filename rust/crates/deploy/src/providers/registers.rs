@@ -3,7 +3,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_blob::StorageRoot;
-use rtdb_cell::records::{ControlRecords, Pool};
+use rtdb_cell_records::records::{ControlRecords, Pool};
 use rtdb_effects::Effects;
 use rtdb_identity::KEEPERS_POOL;
 use rtdb_identity_aws::network::{Aws, AwsService};
@@ -46,7 +46,7 @@ async fn bound_domains(records: &ControlRecords, pools: Vec<Pool>) -> Result<BTr
     let mut bindings = BTreeMap::new();
     for pool in pools {
         let domain = records.pool_domain(&pool).await?.ok_or_else(|| {
-            Anomaly::from_code(rtdb_cell::errors::POOL_DOMAIN, format!("Pool {pool} has no storage domain binding"))
+            Anomaly::from_code(rtdb_cell_records::errors::POOL_DOMAIN, format!("Pool {pool} has no storage domain binding"))
         })?;
         bindings.insert(pool.to_string(), DomainName::try_from(domain.0)?);
     }
@@ -163,14 +163,14 @@ mod tests {
         records.bind_pool_domain(&first, &main).await.unwrap();
         records.bind_pool_domain(&second, &other).await.unwrap();
         records.bind_pool_domain(&first, &main).await.unwrap();
-        assert_eq!(records.bind_pool_domain(&first, &other).await.unwrap_err().code, rtdb_cell::errors::POOL_DOMAIN);
+        assert_eq!(records.bind_pool_domain(&first, &other).await.unwrap_err().code, rtdb_cell_records::errors::POOL_DOMAIN);
         assert_eq!(
             serde_json::to_value(bound_domains(&records, vec![first, second]).await.unwrap()).unwrap(),
             serde_json::json!({"first": "main", "second": "other"}),
         );
         assert_eq!(
             bound_domains(&records, vec![data_pool("missing").unwrap()]).await.unwrap_err().code,
-            rtdb_cell::errors::POOL_DOMAIN,
+            rtdb_cell_records::errors::POOL_DOMAIN,
         );
         assert!(data_pool("control").is_err());
         assert!(data_pool("keepers").is_err());

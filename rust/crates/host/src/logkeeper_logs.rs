@@ -4,11 +4,9 @@ use std::{
     time::Duration,
 };
 
-use rtdb_cell::{
-    PoolLogs,
-    lifecycle::LifecycleLogs,
-    feed_keys::BirthFeedKeys,
-};
+use rtdb_cell::PoolLogs;
+use rtdb_cell::lifecycle::LifecycleLogs;
+use rtdb_cell_records::feed_keys::BirthFeedKeys;
 use rtdb_pool_feed::{
     AdvanceWait, FeedStanding, KeeperAdvance, KeeperAdvanceSource, RangeCursor, RangeId, RangePage, RangePageEnd,
     RangeRef, ReadRangeError, ReplayGap, ReplayOutcome, ReplaySpan,
@@ -78,7 +76,7 @@ pub(crate) struct LogkeeperLogs {
     head_objects: Arc<dyn logkeeper::Objects>,
     /// The pool this node writes, whose log places segments.
     own: PoolId,
-    records: rtdb_cell::records::ControlRecords,
+    records: rtdb_cell_records::records::ControlRecords,
     append_capacity: Arc<AppendCapacity>,
     recovery: Option<SegmentShipper>,
     cell_write_fence: Option<Arc<dyn CellWriteFence>>,
@@ -124,7 +122,7 @@ impl LogkeeperLogs {
         storage_domain: &rtdb_keys::StorageDomain,
         keepers: KeeperBoundary,
         heads: Arc<dyn logkeeper::Objects>,
-        feed_keys: rtdb_cell::records::ControlRecords,
+        feed_keys: rtdb_cell_records::records::ControlRecords,
         limits: CellLimits,
         scale: Scale,
         verifier: Arc<dyn IdentityVerifier>,
@@ -143,9 +141,9 @@ impl LogkeeperLogs {
         let cell = CellId::new(identity.scope().cell)
             .ok_or_else(|| Anomaly::from_code(crate::errors::CELL, "The node certificate names no valid cell"))?;
         let domain = DomainId::new(storage_domain.as_str())
-            .ok_or_else(|| Anomaly::from_code(rtdb_cell::errors::POOL_DOMAIN, "The pool storage domain is not a valid Logkeeper domain"))?;
+            .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::POOL_DOMAIN, "The pool storage domain is not a valid Logkeeper domain"))?;
         let name = logkeeper_contract::PoolName::new(identity.scope().pool.as_str())
-            .ok_or_else(|| Anomaly::from_code(rtdb_cell::errors::POOL, "The node certificate names no valid pool"))?;
+            .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::POOL, "The node certificate names no valid pool"))?;
         let own = PoolId::new(domain, name);
         // The tier takes its root fetch at construction (API-v1), and the root fetch reads a parent's head through the
         // tier: it reaches the tier through a cell set once the tier is built.

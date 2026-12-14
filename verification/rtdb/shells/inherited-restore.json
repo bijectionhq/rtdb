@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/cell/src/floor_evidence.rs"
+        "rust/crates/cell-records/src/floor_evidence.rs"
       ],
       "require": {
         "a committed owned floor precedes the inherited evidence": "let\\s+floor\\s+=\\s+RestorableFloor::from_head\\(\\&head\\.head\\)\\.map_err\\(log_error\\)\\?;\\s+let\\s+value\\s+=\\s+\\&head\\.head\\.value;\\s+if\\s+floor\\.position\\s+>\\s+0\\s+\\{\\s+let\\s+boundary\\s+=\\s+exact_floor_frame\\(&VerifiedFloorFrames,\\s*log,\\s+head,\\s+history,\\s+Version\\(floor\\.position\\)\\)\\.await\\?;\\s+return\\s+Ok\\(FloorEvidence::Exact\\s+\\{\\s+floor,\\s+boundary\\s+\\}\\);\\s+\\}\\s+if\\s+let\\s+Some\\(birth\\)\\s+=\\s+head\\.fork_birth\\(\\&log\\.db\\)\\.map_err\\(log_error\\)\\?\\s+\\{\\s+return\\s+Ok\\(FloorEvidence::Fork\\(birth\\)\\);\\s+\\}[\\s\\S]*?if\\s+matches!\\(value,\\s+Head::Cold\\(logkeeper_contract::ColdImage\\s+\\{\\s+basis:\\s+RootBasis::Fork\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+RootBasis::Lost\\s+\\{\\s+\\.\\.\\s+\\},\\s+\\.\\.\\s+\\}\\)\\)\\s+\\{\\s+return\\s+Err\\(floor_unavailable\\(\\)\\);\\s+\\}",
@@ -78,7 +78,7 @@
         "rust/crates/cell/src/lifecycle/seats/restore.rs"
       ],
       "require": {
-        "public restore retry returns the retained proof and marker": "let\\s+Some\\(recorded\\)\\s*=\\s*reader\\.recorded_restore\\(retry_digest\\)\\.await\\?\\s*else\\s*\\{[\\s\\S]*?let\\s+proof\\s*=\\s*scope\\s*\\.proof\\s*\\.ok_or_else\\(\\|\\|\\s*Anomaly::from_code\\(crate::errors::RESTORE_SCOPE,\\s*\"The\\s+recorded\\s+restore\\s+has\\s+no\\s+cut\\s+evidence\"\\)\\)\\?;[\\s\\S]*?proof,\\s*marker:\\s*recorded\\.marker,"
+        "public restore retry returns the retained proof and marker": "let\\s+Some\\(recorded\\)\\s*=\\s*reader\\.recorded_restore\\(retry_digest\\)\\.await\\?\\s*else\\s*\\{[\\s\\S]*?let\\s+proof\\s*=\\s*scope\\s*\\.proof\\s*\\.ok_or_else\\(\\|\\|\\s*Anomaly::from_code\\(rtdb_cell_records::errors::RESTORE_SCOPE,\\s*\"The\\s+recorded\\s+restore\\s+has\\s+no\\s+cut\\s+evidence\"\\)\\)\\?;[\\s\\S]*?proof,\\s*marker:\\s*recorded\\.marker,"
       }
     },
     {
@@ -134,7 +134,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/errors.rs"
+        "rust/crates/cell-records/src/errors.rs"
       ],
       "require": {
         "RESTORE_SCOPE is declared rtdb.multi/restore-scope with kind Kind::Fault(FaultKind::Internal)": "pub\\s+const\\s+RESTORE_SCOPE:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb\\.multi/restore\\-scope\",\\s*Kind::Fault\\(FaultKind::Internal\\),?\\s*\\);"

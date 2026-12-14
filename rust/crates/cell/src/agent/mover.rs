@@ -5,7 +5,9 @@ use rtdb_store::register::{Db, NodeId};
 use {rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}}, rtdb_effects::WallClock};
 use tokio_util::sync::CancellationToken;
 
-use crate::{dispatch::DispatchBudget, lifecycle::dispatch_unavailable, membership::WriterPeer, peer::{self, Answer, Dialer, NodeRef, Request, Verdict}};
+use rtdb_cell_membership::{dispatch::DispatchBudget, membership::WriterPeer};
+use crate::lifecycle::dispatch_unavailable;
+use crate::peer::{self, Answer, Dialer, NodeRef, Request, Verdict};
 
 use super::{NodePresence, residency::{InUse, NodeServing, WakeKind, not_held}};
 
@@ -120,7 +122,7 @@ impl Mover {
     ) -> Option<rtdb_net::NetStream> {
         let scope = self.followers.identity().scope();
         let key = Db(db_id.uuid()).to_string();
-        let now = crate::timing::wall_millis(self.wall.as_ref());
+        let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
         for follower in self.presence.membership().resolve_followers(&scope, &key, now, width, ticket) {
             match self.followers.open_follower_adapter(&follower, proof, remote).await {
                 Ok(stream) => return Some(stream),
@@ -133,7 +135,7 @@ impl Mover {
     pub async fn move_to(&self, db_id: DatabaseId, node: &str) -> Result<()> {
         let budget = DispatchBudget::until(tokio::time::Instant::now() + TAKEOVER_WITHIN);
         let candidate = self.presence.member_named(self.residency.seats().cell(), &NodeId::new(node), budget.deadline()).await.ok_or_else(|| {
-            Anomaly::from_code(crate::errors::MOVE_TO, format!("{node} advertises no member record"))
+            Anomaly::from_code(rtdb_cell_records::errors::MOVE_TO, format!("{node} advertises no member record"))
         })?;
         self.hand_over(db_id, &candidate, budget).await
     }
@@ -142,8 +144,8 @@ impl Mover {
         self.residency.prune_history(db, parked).await
     }
 
-    pub(crate) async fn maintain(&self, db: Db, work: &crate::due_runner::MaintenanceWork) -> Result<crate::due_runner::FireOutcome> {
-        use crate::due_runner::{FireOutcome, MaintenanceWork};
+    pub(crate) async fn maintain(&self, db: Db, work: &rtdb_cell_due::due_runner::MaintenanceWork) -> Result<rtdb_cell_due::due_runner::FireOutcome> {
+        use rtdb_cell_due::due_runner::{FireOutcome, MaintenanceWork};
 
         let budget = DispatchBudget::until(tokio::time::Instant::now() + TAKEOVER_WITHIN);
         let database = DatabaseId::from(db.0);
@@ -165,13 +167,13 @@ impl Mover {
         };
         if !owed { return Ok(FireOutcome::Done); }
         if matches!(work, MaintenanceWork::ExpireIndex(_)) { return Ok(FireOutcome::NotYet); }
-        let now = crate::timing::wall_millis(self.wall.as_ref());
+        let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
         let delay = i64::try_from(self.residency.maintenance_retry().as_millis()).unwrap_or(i64::MAX);
         Ok(FireOutcome::Later { at: now.saturating_add(delay) })
     }
 
     pub(crate) async fn scope_job_at_home(
-        &self, db: Db, due: &crate::due::ScopeJobDue,
+        &self, db: Db, due: &rtdb_cell_due::due::ScopeJobDue,
     ) -> Result<crate::node_dues::HoldCloseOutcome> {
         use crate::node_dues::HoldCloseOutcome;
         let budget = DispatchBudget::until(tokio::time::Instant::now() + TAKEOVER_WITHIN);
@@ -185,13 +187,13 @@ impl Mover {
 
     /// The Home writer runs the exact job claimed by the sending due runner.
     pub(crate) async fn scope_job_here(
-        &self, db: Db, due: &crate::due::ScopeJobDue, claimant: &rtdb_store::register::NodeId,
+        &self, db: Db, due: &rtdb_cell_due::due::ScopeJobDue, claimant: &rtdb_store::register::NodeId,
     ) -> Result<crate::node_dues::HoldCloseOutcome> {
         let seats = self.residency.seats();
-        let now = crate::timing::wall_millis(self.wall.as_ref());
-        let marker = crate::due_queue::DueMarker::scope_job(seats.pool().clone(), 0, due);
+        let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+        let marker = rtdb_cell_due::due_queue::DueMarker::scope_job(seats.pool().clone(), 0, due);
         if marker.db() != Some(db) || !seats.registers().timers().holds_job_claim(&marker, claimant, now).await? {
-            return Err(Anomaly::from_code(crate::errors::DUE_EXECUTOR, "The peer holds no claim for this scope job"));
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_EXECUTOR, "The peer holds no claim for this scope job"));
         }
         let hold = self.residency.use_holding_for(DatabaseId::from(db.0), WakeKind::Demand)?.ok_or_else(not_held)?;
         self.residency.run_hold_close(hold).await
@@ -203,12 +205,12 @@ impl Mover {
 
     /// The current local writer serves the pool's already-claimed obligation.
     pub(crate) async fn maintain_here(
-        &self, db: Db, work: &crate::due_runner::MaintenanceWork, claimant: &rtdb_store::register::NodeId,
+        &self, db: Db, work: &rtdb_cell_due::due_runner::MaintenanceWork, claimant: &rtdb_store::register::NodeId,
     ) -> Result<bool> {
         let seats = self.residency.seats();
-        let now = crate::timing::wall_millis(self.wall.as_ref());
+        let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
         if !seats.registers().timers().holds_maintenance_claim(seats.pool(), db, work, claimant, now).await? {
-            return Err(Anomaly::from_code(crate::errors::DUE_EXECUTOR, "The peer holds no maintenance claim"));
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_EXECUTOR, "The peer holds no maintenance claim"));
         }
         let hold = self.residency.use_holding_for(DatabaseId::from(db.0), WakeKind::Demand)?.ok_or_else(not_held)?;
         self.residency.maintain_held(hold, work, self).await
@@ -224,7 +226,7 @@ impl Mover {
         match self.dialer.request_writer_peer(candidate, &request, budget).await? {
             Answer::Verdict(Verdict::Accept { .. }) => Ok(()),
             Answer::Refused(refusal) => Err(refusal),
-            other => Err(Anomaly::from_code(crate::errors::TAKEOVER, format!("{} did not take {db_id} over ({other:?}); it fails over after q", candidate.addr()))),
+            other => Err(Anomaly::from_code(rtdb_cell_records::errors::TAKEOVER, format!("{} did not take {db_id} over ({other:?}); it fails over after q", candidate.addr()))),
         }
     }
 
@@ -240,7 +242,7 @@ impl Mover {
     fn successor(&self, db_id: DatabaseId) -> Option<WriterPeer> {
         let seats = self.residency.seats();
         let key = Db(db_id.uuid()).to_string();
-        let now = crate::timing::wall_millis(self.wall.as_ref());
+        let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
         self.presence.membership().handoff_successor(seats.cell(), seats.pool(), &key, self.presence.node(), now)
     }
 

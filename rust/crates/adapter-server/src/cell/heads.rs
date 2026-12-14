@@ -1,7 +1,8 @@
 pub mod collaborators;
 
 use bytes::Bytes;
-use rtdb_cell::{head_evidence::{ConfirmedHead, ConfirmedKind, NameGone, ParkedEvidence}, floor_evidence::FloorEvidence};
+use rtdb_cell::head_evidence::{ConfirmedHead, ConfirmedKind, NameGone, ParkedEvidence};
+use rtdb_cell_records::floor_evidence::FloorEvidence;
 
 use crate::protocol::{Outcome, gone, proto::{self, head_evidence::Head as Kind, refusal::{Gone, GoneCause, Moved, Reason, Rescope}}};
 use crate::protocol::seal_evidence::{birth_evidence, fence_backed, fork_birth, frame_evidence, last_restore_evidence, seal_evidence};
@@ -87,7 +88,7 @@ pub fn basis_bytes(basis: &logkeeper_contract::RootBasis) -> Bytes {
 }
 
 /// A database that moved to another pool, at that pool's route generation.
-pub fn moved(pool: rtdb_cell::records::Pool, route_generation: rtdb_cell::records::RouteGeneration) -> Reason {
+pub fn moved(pool: rtdb_cell_records::records::Pool, route_generation: rtdb_cell_records::records::RouteGeneration) -> Reason {
     Reason::Moved(Moved { pool: pool.to_string(), route_generation: route_generation.0 })
 }
 
@@ -115,7 +116,7 @@ mod tests {
     #[test]
     fn a_moved_database_is_refused_moved_with_its_pool_and_route_generation() {
         let refused = name_gone(NameGone::Moved {
-            pool: rtdb_store::register::Pool::new("p3"), route_generation: rtdb_cell::records::RouteGeneration(4),
+            pool: rtdb_store::register::Pool::new("p3"), route_generation: rtdb_cell_records::records::RouteGeneration(4),
         });
         assert_eq!(refused, Reason::Moved(Moved { pool: "p3".into(), route_generation: 4 }));
     }

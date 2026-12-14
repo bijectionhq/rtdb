@@ -4,6 +4,9 @@
       "paths": [
         "rust/crates/tx/src/**/*.rs",
         "rust/crates/cell/src/**/*.rs",
+        "rust/crates/cell-records/src/**/*.rs",
+        "rust/crates/cell-membership/src/**/*.rs",
+        "rust/crates/cell-due/src/**/*.rs",
         "rust/crates/database/src/**/*.rs",
         "rust/crates/host/src/**/*.rs",
         "rust/crates/cell/src/edge/**/*.rs"

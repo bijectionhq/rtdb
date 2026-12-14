@@ -22,6 +22,7 @@ rtdb-effects.workspace = true
 rtdb-value.workspace = true
 rtdb-host.workspace = true
 rtdb-cell.workspace = true
+rtdb-cell-records.workspace = true
 rtdb-adapter-server.workspace = true
 rtdb-identity.workspace = true
 rtdb-deploy.workspace = true

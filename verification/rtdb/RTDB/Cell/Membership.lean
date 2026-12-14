@@ -6,7 +6,7 @@ set_option linter.unusedSimpArgs false
 Pass C4: conditional membership advertisements and a published `PoolView`'s three-valued liveness.
 
 Production correspondence (`shells/membership.json`):
-- `rust/crates/cell/src/membership/agent.rs`: `MembershipConfig::new`, `MembershipAgent::renew_once` (its write and
+- `rust/crates/cell-membership/src/membership/agent.rs`: `MembershipConfig::new`, `MembershipAgent::renew_once` (its write and
   readback classification, `classify`, and the pure steps `plan_renew` and `renew_step`, `renew`) and the displaced
   exit of `MembershipAgent::run` (`exitDrain`). Since bd77185162 a conflicting write displaces only when the readback
   finds a present record; an absent one is rejoined by an
@@ -14,9 +14,9 @@ Production correspondence (`shells/membership.json`):
   Since be1c9003b7 a readback that finds this process's own record (same node and instance, e.g. a renewal whose CAS
   applied but whose reply was lost) adopts that record's tag and rewrites over it (`ConflictOwnPresent`); only a present
   foreign record displaces.
-- `rust/crates/cell/src/records/control_members.rs`: `MemberStanding::update_control` admits an absent-tag registration
+- `rust/crates/cell-records/src/records/control_members.rs`: `MemberStanding::update_control` admits an absent-tag registration
   over an expired control lease and requires the exact tag for a live lease or a tagged renewal.
-- `rust/crates/cell/src/membership.rs`: `Membership::replace` and `PoolView::{is_fresh, by_writer_key, by_node}`
+- `rust/crates/cell-membership/src/membership.rs`: `Membership::replace` and `PoolView::{is_fresh, by_writer_key, by_node}`
   (`install`, `fresh`, `lookup`); `PoolMembership` was deleted as a duplicate monitor of the same view.
 Since 6745f4187b the pure steps live in `membership/renew_step.rs` (`plan_renew`, `renew_step`) and
 `membership/snapshot_step.rs` (`should_install_snapshot`, `is_snapshot_fresh`, `lookup_by_writer_key`, `lookup_by_node`),

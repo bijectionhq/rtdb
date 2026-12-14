@@ -11,7 +11,7 @@
 //! carries the annex forward through the seal and refuses every later annex write, so the head's
 //! own [`EndCause`] is the authority for [`Standing::Ended`] and `terminal_standing` derives the
 //! [`TerminalDecision`] from it. A `seal_terminal` decision's evidence digest is the digest of the
-//! create-only [`TerminalSealEvidenceRecord`](crate::records::TerminalSealEvidenceRecord) written
+//! create-only [`TerminalSealEvidenceRecord`](rtdb_cell_records::records::TerminalSealEvidenceRecord) written
 //! before the `End` that references it.
 
 use std::sync::Arc;
@@ -21,7 +21,7 @@ use logkeeper_contract::{
     DbId, DbRef, EndCause, Ending, FeedKey, Head, HeadVersion, Lsn, Next, Refusal, RetireUnborn,
     RetireUnbornOutcome, Sealed, Versioned, WriteError,
 };
-use crate::standing::errors::STANDING_STATE;
+use rtdb_cell_records::standing::errors::STANDING_STATE;
 use rtdb_log::terminal_memo::TerminalMemo;
 use rtdb_log::terminal_register::{TerminalCause, TerminalDecision as RecordedTerminalDecision};
 use rtdb_log::{DatabaseLog, PoolLog, log_error};
@@ -33,8 +33,8 @@ use super::acts::SealOutcome;
 use super::move_fence::{MoveFence, MoveStep};
 use crate::PoolLogs;
 use crate::decide::{AfterUnknown, QuietWindow, after_unknown_seal};
-use crate::records::{ControlRecords, ForkDiscard};
-use crate::standing::{Standing, TerminalDecision};
+use rtdb_cell_records::records::{ControlRecords, ForkDiscard};
+use rtdb_cell_records::standing::{Standing, TerminalDecision};
 
 /// How many times a seal whose outcome is unknown is sent again from a head that did not move.
 const SEAL_ATTEMPTS: usize = 3;
@@ -69,7 +69,7 @@ fn terminal_standing(head: &Versioned<Head>, sealed_evidence: Option<[u8; 32]>) 
             TerminalDecision::Lost { successor: uuid::Uuid::from_u128(successor.0), end_position }
         }
         EndCause::Lost { successor: None } => {
-            return Err(Anomaly::from_code(crate::errors::STANDING_STEP, "A declared loss ended with no successor"));
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::STANDING_STEP, "A declared loss ended with no successor"));
         }
         EndCause::Terminal { memo, .. } if memo.is_empty() => TerminalDecision::Dropped { end_position },
         EndCause::Terminal { memo, .. } => {
@@ -77,13 +77,13 @@ fn terminal_standing(head: &Versioned<Head>, sealed_evidence: Option<[u8; 32]>) 
                 return Err(Anomaly::from_code(rtdb_store::errors::FORMAT_UNSUPPORTED, "Unknown terminal memo layout"));
             };
             let evidence_digest = sealed_evidence.ok_or_else(|| {
-                Anomaly::from_code(crate::errors::TERMINAL_EVIDENCE_UNSETTLED, "The terminal decision's evidence is not readable yet; retry")
+                Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_EVIDENCE_UNSETTLED, "The terminal decision's evidence is not readable yet; retry")
             })?;
             TerminalDecision::Sealed { successor, capture_digest, end_position, evidence_digest }
         }
         EndCause::Split { successors } => {
             let evidence_digest = sealed_evidence.ok_or_else(|| {
-                Anomaly::from_code(crate::errors::TERMINAL_EVIDENCE_UNSETTLED, "The split terminal decision's evidence is not readable yet; retry")
+                Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_EVIDENCE_UNSETTLED, "The split terminal decision's evidence is not readable yet; retry")
             })?;
             let children = successors
                 .iter()
@@ -107,10 +107,10 @@ pub fn ending_for(db: Db, decision: &TerminalDecision, through: Lsn) -> Result<N
             memo: TerminalMemo { successor: *successor, capture_digest: *capture_digest }.encode().into_bytes(),
         },
         TerminalDecision::Lost { .. } => {
-            return Err(Anomaly::from_code(crate::errors::LOSS_EVIDENCE_REQUIRED, format!("{db}: a declared loss seals only a Hot head, over operator evidence of a lost quorum")));
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::LOSS_EVIDENCE_REQUIRED, format!("{db}: a declared loss seals only a Hot head, over operator evidence of a lost quorum")));
         }
         TerminalDecision::Split { .. } => {
-            return Err(Anomaly::from_code(crate::errors::SEAL_TERMINAL_SPLIT, format!("{db}: a split ending requires resolving each child's pool via PoolHeads")));
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::SEAL_TERMINAL_SPLIT, format!("{db}: a split ending requires resolving each child's pool via PoolHeads")));
         }
     }))
 }
@@ -139,12 +139,12 @@ fn not_parked(db: Db) -> Anomaly {
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
 pub(super) enum PreparedTerminal {
-    Successor { predecessor: u64, evidence: crate::records::TerminalSealEvidenceRecord },
+    Successor { predecessor: u64, evidence: rtdb_cell_records::records::TerminalSealEvidenceRecord },
     Drop { predecessor: u64, database: Db, cut: u64, evidence: super::acts::DropEvidence },
     Loss {
         predecessor: u64,
         database: Db,
-        cut: crate::standing::SuspensionCut,
+        cut: rtdb_cell_records::standing::SuspensionCut,
         order: Box<super::acts::LossOrder>,
     },
 }
@@ -172,7 +172,7 @@ pub(crate) fn decode_drop_envelope(db: Db, head: &Versioned<Head>, bytes: &[u8])
 
 /// The evidence named by the committed End, including its keeper-witnessed hold.
 pub(crate) async fn open_sealed_terminal(log: &DatabaseLog, db: Db, head: &Versioned<Head>)
-    -> Result<Option<crate::records::TerminalSealEvidenceRecord>>
+    -> Result<Option<rtdb_cell_records::records::TerminalSealEvidenceRecord>>
 {
     let needs_evidence = matches!(
         &head.value,
@@ -199,18 +199,18 @@ pub(crate) async fn open_sealed_terminal(log: &DatabaseLog, db: Db, head: &Versi
         retain_for: evidence.retain_for,
     };
     if evidence.database != db || !recorded.matches_head(&head.value) {
-        return Err(Anomaly::from_code(crate::errors::TERMINAL_EVIDENCE_UNSETTLED,
+        return Err(Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_EVIDENCE_UNSETTLED,
             "The versioned terminal evidence disagrees with the committed End"));
     }
     if (evidence.retain_for > 0) != evidence.retain_until_micros.is_some() {
-        return Err(Anomaly::from_code(crate::errors::TERMINAL_RETENTION,
+        return Err(Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_RETENTION,
             "The sealed terminal decision and its retention deadline disagree"));
     }
     Ok(Some(evidence))
 }
 
 fn terminal_unsettled() -> Anomaly {
-    Anomaly::from_code(crate::errors::TERMINAL_EVIDENCE_UNSETTLED, "The keeper head's selected terminal envelope is unavailable")
+    Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_EVIDENCE_UNSETTLED, "The keeper head's selected terminal envelope is unavailable")
 }
 
 /// Result of retiring a reserved fork child: either the keepers fenced it unborn with a receipt,
@@ -361,8 +361,8 @@ impl PoolHeads {
         let change = if matches!(
             (&committed.standing, next),
             (
-                Standing::Live { service: crate::standing::Service::Resuming { .. }, quarantine: Some(_) },
-                Standing::Live { service: crate::standing::Service::Serving { .. }, quarantine: Some(mark) },
+                Standing::Live { service: rtdb_cell_records::standing::Service::Resuming { .. }, quarantine: Some(_) },
+                Standing::Live { service: rtdb_cell_records::standing::Service::Serving { .. }, quarantine: Some(mark) },
             ) if mark.verified_through.is_some()
         ) {
             // Recovering a seated Resume releases its keeper fence before the quarantined segment can roll.
@@ -463,7 +463,7 @@ impl PoolHeads {
             match result {
                 Ok(Sealed::Settled(head)) => return Ok(head),
                 Ok(Sealed::Hot { .. }) => {
-                    return Err(Anomaly::from_code(crate::errors::SEAL, "An End seal installed a Hot head"));
+                    return Err(Anomaly::from_code(rtdb_cell_records::errors::SEAL, "An End seal installed a Hot head"));
                 }
                 Err(WriteError::Definite(Refusal::HeadMoved { .. })) => {
                     return Err(head_moved(db, "the terminal predecessor no longer admits the End"));
@@ -504,7 +504,7 @@ impl PoolHeads {
         let current = Standing::read_live(&log, &observed.head).await?;
         current.require_unquarantined(db)?;
         let changed = if finishing {
-            let Standing::Live { service: crate::standing::Service::Resuming { selected, .. }, .. } = &current else {
+            let Standing::Live { service: rtdb_cell_records::standing::Service::Resuming { selected, .. }, .. } = &current else {
                 return Err(terminal_unsettled());
             };
             if observed.writer_epoch != selected.successor_epoch || !matches!(&observed.head.value, Head::Hot { .. }) {
@@ -519,13 +519,13 @@ impl PoolHeads {
         })
     }
 
-    pub(super) async fn record_quarantine(&self, db: Db, mark: crate::standing::Quarantine) -> Result<SealOutcome> {
-        use crate::standing::StandingEvent;
+    pub(super) async fn record_quarantine(&self, db: Db, mark: rtdb_cell_records::standing::Quarantine) -> Result<SealOutcome> {
+        use rtdb_cell_records::standing::StandingEvent;
 
-        let key = crate::records::ControlFamily::QuarantineEvidence.key(self.cell.as_str(), &[&db.to_string()])?;
+        let key = rtdb_cell_records::records::ControlFamily::QuarantineEvidence.key(self.cell.as_str(), &[&db.to_string()])?;
         let evidence = self.records.quarantine_evidence().read(&key).await?;
         if !evidence.is_some_and(|record| record.value.database == db && record.value.digest() == mark.evidence_digest) {
-            return Err(Anomaly::from_code(crate::errors::QUARANTINE_EVIDENCE,
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::QUARANTINE_EVIDENCE,
                 format!("{db}'s quarantine mark does not open its recorded incident")));
         }
         let local = self.log(db);
@@ -536,7 +536,7 @@ impl PoolHeads {
             let owner = self.pools.of(&at).await?.database(db.0);
             let id = fence.id()?;
             fence.standing = fence.standing.step(StandingEvent::RecordQuarantine(mark))
-                .map_err(crate::standing::StandingRefusal::into_anomaly)?;
+                .map_err(rtdb_cell_records::standing::StandingRefusal::into_anomaly)?;
             let changed = match phase {
                 MoveStep::Fenced => owner.finish_move(&observed, id, fence.standing.encode()?).await,
                 MoveStep::Adopted => {
@@ -549,14 +549,14 @@ impl PoolHeads {
             });
         }
         let current = Standing::read_live(&local, &observed.head).await?;
-        let resuming = matches!(&current, Standing::Live { service: crate::standing::Service::Resuming { .. }, .. });
+        let resuming = matches!(&current, Standing::Live { service: rtdb_cell_records::standing::Service::Resuming { .. }, .. });
         let event = if resuming && matches!(&observed.head.value, Head::Cold(_)) {
             let next_head_version = observed.head.version.0.checked_add(1).ok_or_else(|| log_error(Refusal::Exhausted))?;
             StandingEvent::QuarantineUnseatedResume { mark, next_head_version }
         } else {
             StandingEvent::RecordQuarantine(mark)
         };
-        let next = current.step(event).map_err(crate::standing::StandingRefusal::into_anomaly)?;
+        let next = current.step(event).map_err(rtdb_cell_records::standing::StandingRefusal::into_anomaly)?;
         if resuming {
             let changed = local.quarantine_resume(&observed, next.encode()?).await.map_err(rtdb_log::write_error)?;
             return Ok(SealOutcome::Sealed {
@@ -567,7 +567,7 @@ impl PoolHeads {
     }
 
     pub(super) async fn prepared_move_version(
-        &self, db: Db, from: &Pool, authority: &crate::records::MoveAuthority,
+        &self, db: Db, from: &Pool, authority: &rtdb_cell_records::records::MoveAuthority,
     ) -> Result<u64> {
         let log = self.log(db);
         let observed = log.observe_head().await.map_err(log_error)?;
@@ -579,7 +579,7 @@ impl PoolHeads {
     }
 
     pub(super) async fn read_for_attach(&self, db: Db) -> Result<Option<Committed>> {
-        use crate::records::{MoveAuthority, MoveGuard, MovePhase};
+        use rtdb_cell_records::records::{MoveAuthority, MoveGuard, MovePhase};
         let log = self.log(db);
         let observed = match log.observe_head().await {
             Ok(observed) => observed,
@@ -600,10 +600,9 @@ impl PoolHeads {
         } else {
             MovePhase::Adopt
         };
-        MoveGuard {
-            records: &self.records, cell: &self.cell, database: db, from: &fence.source, to: &self.pool,
-            authority: &fence.authority, phase,
-        }.check().await?;
+        MoveGuard::new(
+            &self.records, &self.cell, db, &fence.source, &self.pool, &fence.authority, phase,
+        ).check().await?;
         fence.standing.require_unquarantined(db)?;
         Ok(Some(Committed {
             head: observed.head, writer_epoch: observed.writer_epoch, time_micros: observed.cut.time_micros,
@@ -648,14 +647,14 @@ mod tests {
     use logkeeper_contract::{ColdImage, RootBasis};
 
     use super::*;
-    use crate::standing::{SuspensionCut, SuspensionId};
+    use rtdb_cell_records::standing::{SuspensionCut, SuspensionId};
 
     fn suspended() -> Standing {
         let id = SuspensionId { database_id: uuid::Uuid::from_u128(1), writer_epoch: 4, retry_key: b"k".to_vec() };
         let cut = SuspensionCut { head_position: 9, head_version: 5, time_micros: None, frame_digest: None };
         Standing::default()
-            .step(crate::standing::StandingEvent::BeginSuspend { identity: id.clone(), cut })
-            .and_then(|suspending| suspending.step(crate::standing::StandingEvent::CompleteSuspend { identity: id, cut }))
+            .step(rtdb_cell_records::standing::StandingEvent::BeginSuspend { identity: id.clone(), cut })
+            .and_then(|suspending| suspending.step(rtdb_cell_records::standing::StandingEvent::CompleteSuspend { identity: id, cut }))
             .unwrap()
     }
 
@@ -675,7 +674,7 @@ mod tests {
 
     #[test]
     fn an_annex_edit_can_carry_only_the_suspension_selected_by_park() {
-        use crate::standing::{Quarantine, Service, StandingEvent};
+        use rtdb_cell_records::standing::{Quarantine, Service, StandingEvent};
 
         let sealed = suspended();
         let Standing::Live { service: Service::Suspended { identity, fence, .. }, .. } = &sealed else {
@@ -705,8 +704,8 @@ mod tests {
         use logkeeper_contract::{CellId, NodeId, NoRoots, Scope};
         use logkeeper_testkit::{MemoryKeepers, MemorySegmentKeys};
         use rtdb_log::keeper::{LogTier, Placement};
-        use crate::records::{MoveAuthority, QuarantineEvidenceRecord, RouteGeneration, RouteMoveAdmission, RouteStamp};
-        use crate::standing::Quarantine;
+        use rtdb_cell_records::records::{MoveAuthority, QuarantineEvidenceRecord, RouteGeneration, RouteMoveAdmission, RouteStamp};
+        use rtdb_cell_records::standing::Quarantine;
         use uuid::Uuid;
 
         struct TestPools(Pool, PoolLog, PoolLog);
@@ -739,7 +738,7 @@ mod tests {
         let source_log = open(&source, 1);
         let destination_log = open(&destination, 2);
         let pools = Arc::new(TestPools(source.clone(), source_log.clone(), destination_log.clone()));
-        let records = crate::registers::Registers::in_memory().control_records();
+        let records = rtdb_cell_records::registers::Registers::in_memory().control_records();
         let heads = PoolHeads::new(cell.clone(), source.clone(), source_log.clone(), pools, records.clone());
 
         for (database, already_adopted) in [(12, false), (13, true)] {
@@ -763,9 +762,9 @@ mod tests {
             let fenced = source_db.observe_head().await.unwrap();
             let incident = QuarantineEvidenceRecord { database: db, genesis: vec![1], held: Some(vec![2]), sent: vec![3] };
             let mark = Quarantine { evidence_digest: incident.digest(), verified_through: None };
-            assert_eq!(heads.record_quarantine(db, mark).await.unwrap_err().code, crate::errors::QUARANTINE_EVIDENCE);
+            assert_eq!(heads.record_quarantine(db, mark).await.unwrap_err().code, rtdb_cell_records::errors::QUARANTINE_EVIDENCE);
             assert_eq!(source_db.observe_head().await.unwrap().head, fenced.head);
-            let key = crate::records::ControlFamily::QuarantineEvidence.key(cell.as_str(), &[&db.to_string()]).unwrap();
+            let key = rtdb_cell_records::records::ControlFamily::QuarantineEvidence.key(cell.as_str(), &[&db.to_string()]).unwrap();
             records.quarantine_evidence().create(&key, &incident).await.unwrap();
 
             if already_adopted { destination_db.adopt_move_at(&fenced, id).await.unwrap(); }
@@ -818,7 +817,7 @@ mod tests {
 
         let memo = TerminalMemo { successor: uuid::Uuid::from_u128(8), capture_digest: [6; 32] }.encode().into_bytes();
         let sealed = annexed(ended(EndCause::Terminal { last: None, memo }), &live);
-        assert_eq!(terminal_standing(&sealed, None).unwrap_err().code, crate::errors::TERMINAL_EVIDENCE_UNSETTLED);
+        assert_eq!(terminal_standing(&sealed, None).unwrap_err().code, rtdb_cell_records::errors::TERMINAL_EVIDENCE_UNSETTLED);
         assert_eq!(
             terminal_standing(&sealed, Some([4; 32])).unwrap(),
             Standing::Ended(TerminalDecision::Sealed {
@@ -850,7 +849,7 @@ mod tests {
         assert_eq!(ending_for(db, &TerminalDecision::Dropped { end_position: 8 }, Lsn(9)).unwrap_err().code.name, HEAD_MOVED);
         assert_eq!(
             ending_for(db, &TerminalDecision::Lost { successor: uuid::Uuid::from_u128(2), end_position: 9 }, Lsn(9)).unwrap_err().code,
-            crate::errors::LOSS_EVIDENCE_REQUIRED
+            rtdb_cell_records::errors::LOSS_EVIDENCE_REQUIRED
         );
     }
 }

@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/cell/src/seal_history.rs"
+        "rust/crates/cell-records/src/seal_history.rs"
       ],
       "require": {
         "the signed version of every history boundary is checked for undo": "if frame\\.position\\(\\)\\? != boundary \\|\\| !frame\\.witness\\.genesis\\.db\\.same_database\\(&log\\.db\\) \\{\\s+return Err\\(HistoryError::Discontinuous\\);\\s+\\}\\s+if first == Some\\(boundary\\) && let Some\\(\\(segment, chain\\)\\) = genesis \\{\\s+let opened = &frame\\.witness\\.genesis;\\s+if opened\\.base != boundary \\|\\| opened\\.id\\(\\) != segment \\|\\| chain_base\\(segment\\) != chain \\{\\s+return Err\\(HistoryError::Discontinuous\\);\\s+\\}\\s+\\}\\s+let version = frame\\.checked_home_version\\(log\\.database\\(\\)\\.into\\(\\), boundary, log\\.facts\\(\\)\\)\\?;\\s+if let Some\\(mark\\) = observed\\.undone_restore\\(&log\\.db, version\\)\\? \\{\\s*return Err\\(HistoryError::Undone\\(mark\\)\\);\\s*\\}"
@@ -165,7 +165,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/floor_evidence.rs"
+        "rust/crates/cell-records/src/floor_evidence.rs"
       ],
       "require": {
         "Heads verifies the positive floor against its observed head": "let\\s+floor\\s+=\\s+RestorableFloor::from_head\\(\\&head\\.head\\)\\.map_err\\(log_error\\)\\?;\\s+let\\s+value\\s+=\\s+\\&head\\.head\\.value;\\s+if\\s+floor\\.position\\s+>\\s+0\\s+\\{\\s+let\\s+boundary\\s+=\\s+exact_floor_frame\\(&VerifiedFloorFrames,\\s*log,\\s+head,\\s+history,\\s+Version\\(floor\\.position\\)\\)\\.await\\?;\\s+return\\s+Ok\\(FloorEvidence::Exact\\s+\\{\\s+floor,\\s+boundary\\s+\\}\\);\\s+\\}"

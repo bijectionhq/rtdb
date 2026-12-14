@@ -1,3 +1,4 @@
 = rtdb-cell
 
-Owns database placement, membership, routing and lifecycle within a cell.
+Orchestrates control, lifecycle acts, writer residency and peer operations within a cell.
+Uses `rtdb-cell-records` for durable control records, `rtdb-cell-membership` for membership and routes, and `rtdb-cell-due` for due work.

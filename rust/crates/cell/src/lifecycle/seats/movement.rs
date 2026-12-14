@@ -24,10 +24,9 @@ impl Seats {
         let old = from_log.observe_head().await.map_err(log_error)?;
         rtdb_log::checked_head(&from_log, &old.head.value)?;
         let records = self.registers.control_records();
-        let guard = MoveGuard {
-            records: &records, cell: &self.cell, database: db, from, to: &self.pool,
-            authority, phase: MovePhase::Adopt,
-        };
+        let guard = MoveGuard::new(
+            &records, &self.cell, db, from, &self.pool, authority, MovePhase::Adopt,
+        );
         guard.check().await?;
         let (fence, step) = MoveFence::open(&from_log, &old).await?
             .ok_or_else(|| head_moved(db, "the prepared Move is unavailable"))?;
@@ -53,10 +52,10 @@ impl Seats {
             let floor = rtdb_log::restorable_floor::RestorableFloor::from_head(&old.head).map_err(log_error)?;
             let floor_frame = if floor.position > 0 {
                 let storage = self.databases.opener();
-                let history = crate::seal_history::SealHistory::new(
+                let history = rtdb_cell_records::seal_history::SealHistory::new(
                     Arc::clone(storage.buffers().object_store()), storage.domain_name().to_owned(),
                 );
-                Some(crate::floor_evidence::exact_floor_frame(
+                Some(rtdb_cell_records::floor_evidence::exact_floor_frame(
                     read.as_ref(), &from_log, &old, Some(&history), Version(floor.position),
                 ).await?)
             } else {
@@ -66,7 +65,7 @@ impl Seats {
         }
         let timers = self.registers.timers();
         timers.stage_database_move(&guard, db).await?;
-        crate::due_runner::row_deadlines::stage_move(
+        rtdb_cell_due::due_runner::row_deadlines::stage_move(
             &self.registers, &guard, roots, self.node.as_str(), &self.databases.opener().settings().memory,
         ).await?;
         self.registers.fired_dues().stage_database_move(&guard, db).await?;
@@ -99,7 +98,7 @@ impl Seats {
         };
         let read = opener.runtime(Arc::new(reader)).await?.read;
         let folded = read.applied_head().await?;
-        crate::fences::require_move_cell(
+        rtdb_cell_records::fences::require_move_cell(
             log.scope().cell.as_str(), self.own.scope.cell.as_str(), folded.meta.fence_floors(),
         )?;
         Ok(MoveMembership {
@@ -133,10 +132,9 @@ impl Seats {
     ) -> Result<SealOutcome> {
         let log = self.log(db);
         pools.of(to).await?;
-        let guard = MoveGuard {
-            records: &self.records, cell: &self.cell, database: db, from: &self.pool,
-            to, authority: &authority, phase: MovePhase::Adopt,
-        };
+        let guard = MoveGuard::new(
+            &self.records, &self.cell, db, &self.pool, to, &authority, MovePhase::Adopt,
+        );
         guard.check().await?;
         let observed = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
         if let Some((fence, _)) = MoveFence::open(&log, &observed).await? {
@@ -191,7 +189,7 @@ impl Seats {
 
     /// Retires source dues and releases the freeze only after the selected route is published.
     pub(in crate::lifecycle) async fn retire_moved_dues(&self, guard: &MoveGuard<'_>, destination: &PoolLog) -> Result<()> {
-        let db = guard.database;
+        let db = guard.database();
         let destination = destination.database(db.0);
         guard.check().await?;
         let adopted = destination.observe_head().await.map_err(log_error)?;
@@ -200,13 +198,13 @@ impl Seats {
             // Only matching publication can clear a selected adoption. A retry already passed cleanup.
             return Ok(());
         };
-        fence.require_order(guard.from, guard.to, guard.authority)?;
+        fence.require_order(guard.source(), guard.destination(), guard.authority())?;
         if phase != MoveStep::Adopted { return Err(log_error(Refusal::Busy)); }
         self.registers.timers().retire_database_move(guard, db).await?;
         self.registers.fired_dues().retire_database_move(guard, db).await?;
         let version = adopted.head.version.0.checked_add(1).ok_or_else(|| log_error(Refusal::Exhausted))?;
-        let standing = fence.standing.step(crate::standing::StandingEvent::PoolMove { next_head_version: version })
-            .map_err(crate::standing::StandingRefusal::into_anomaly)?;
+        let standing = fence.standing.step(rtdb_cell_records::standing::StandingEvent::PoolMove { next_head_version: version })
+            .map_err(rtdb_cell_records::standing::StandingRefusal::into_anomaly)?;
         guard.check().await?;
         destination.finish_move(&adopted, fence.id()?, standing.encode()?).await.map_err(write_error)?;
         Ok(())

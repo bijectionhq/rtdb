@@ -50,9 +50,9 @@ use rtdb_writer::{DatabaseOpener, DatabaseSettings, OpenerParts, WriterHandle};
 use rtdb_lineage::lineage_secrets::KeyHomeLineageSecrets;
 use rtdb_erasure::ByReachability;
 use rtdb_store::register::{Db, Pool};
-use rtdb_cell::due_store::DueStore;
-use rtdb_cell::due::{Disposition, DuePurpose, DueSet, ReportPosition};
-use rtdb_cell::due_runner::FireOutcome;
+use rtdb_cell_due::due_store::DueStore;
+use rtdb_cell_due::due::{Disposition, DuePurpose, DueSet, ReportPosition};
+use rtdb_cell_due::due_runner::FireOutcome;
 use rtdb_identity::local::LocalAuthority;
 use rtdb_identity::{Certified, IdentityPort, NodeIdentity, NodeKey, PoolAddress, Standing, NodeSubject};
 use logkeeper::{Condition, KeeperPort, LogConfig, RegisterError, Objects, Tag};
@@ -66,18 +66,20 @@ use logkeeper_contract::{KeyDigest, ReadResult, Scope as LogScope, WriteResult};
 use rtdb_log::{CellLimits, PoolLog};
 use rtdb_cell::agent::admission::AdmissionOptions;
 use rtdb_cell::agent::{Agent, AgentOptions, AgentParts, residency::{InUse, WakeKind}};
-use rtdb_cell::{PoolLogs, lifecycle::LifecycleLogs};
-use rtdb_cell::{decide::LossEvidence, outcome::Outcome};
-use rtdb_cell::dispatch::DispatchBudget;
+use rtdb_cell::PoolLogs;
+use rtdb_cell::lifecycle::LifecycleLogs;
+use rtdb_cell::decide::LossEvidence;
+use rtdb_cell_membership::outcome::Outcome;
+use rtdb_cell_membership::dispatch::DispatchBudget;
 use rtdb_cell::lifecycle::acts::{LifecycleActs, PreparedFork};
 use rtdb_cell::lifecycle::desk::{ActDispatcher, AllowAuthorized, CallerScope, DropScope, LifecycleAct, LifecycleDesk, LifecycleRead, LifecycleReadAnswer, LifecycleRequest};
 use rtdb_cell::lifecycle::seats::Seats;
-use rtdb_cell::name::DatabaseName;
-use rtdb_cell::records::{
+use rtdb_cell_records::name::DatabaseName;
+use rtdb_cell_records::records::{
     ControlFamily, DropRecord, DueReportRecord, LifecycleOutcome, RestoreReceipt,
     ScopeRef, ServingScope,
 };
-use rtdb_cell::standing::{ReceiptKey, SuspensionId};
+use rtdb_cell_records::standing::{ReceiptKey, SuspensionId};
 use rtdb_cell::peer::{self, Verdict, catalog_name, node::NodeHandler};
 use rtdb_value::coord::{DatabaseId, Version};
 use rtdb_cell::databases::WriterDatabases;
@@ -391,7 +393,7 @@ impl Cell {
         let effects = rtdb_effects::system::effects();
         let network = Arc::new(rtdb_net::TcpNetwork::new(effects.monotonic().clone()));
         let operator = peer::Dialer::new(
-            network.clone(), identity.clone(), rtdb_cell::timing::ACT_TIMEOUT, Arc::clone(effects.wall()),
+            network.clone(), identity.clone(), rtdb_cell_records::timing::ACT_TIMEOUT, Arc::clone(effects.wall()),
         )?;
         let spec = ProcessSpec { role: Role::Control(ControlSections {
             listen: "[::1]:0".parse().unwrap(),
@@ -446,14 +448,14 @@ impl Cell {
     pub async fn fork_desk(&self, node: &Node) -> Result<ForkDesk> {
         let pool = node.pool();
         let records = self.registers.control_records();
-        let class = rtdb_cell::pool_class::PoolClass::parse("standard")?;
+        let class = rtdb_cell_records::pool_class::PoolClass::parse("standard")?;
         records.bind_pool_class(&pool, &class).await?;
         let domain = rtdb_store::register::Domain::new(node.storage().domain_name());
         records.bind_pool_domain(&pool, &domain).await?;
         let effects = rtdb_effects::system::effects();
         let dialer = peer::Dialer::new(
             Arc::new(rtdb_net::TcpNetwork::new(effects.monotonic().clone())),
-            node.identity().clone(), rtdb_cell::timing::ACT_TIMEOUT, Arc::clone(effects.wall()),
+            node.identity().clone(), rtdb_cell_records::timing::ACT_TIMEOUT, Arc::clone(effects.wall()),
         )?;
         let control = rtdb_cell::control::ControlLifecycleClient::new(records.clone(), dialer, Arc::clone(effects.wall()));
         let acts = LocalActs { pool: pool.clone(), acts: Arc::clone(node.acts()) };
@@ -469,7 +471,7 @@ impl Cell {
 
     /// Move the named database through the Control lifecycle desk and read
     /// the landed route at the generation returned to the operator.
-    pub async fn move_to(&self, db: Db, name: &str, to: &Node) -> Result<rtdb_cell::records::RouteRecord> {
+    pub async fn move_to(&self, db: Db, name: &str, to: &Node) -> Result<rtdb_cell_records::records::RouteRecord> {
         use rtdb_cell::admin::{Reply, Request};
 
         let control = self.control.get().ok_or_else(|| Anomaly::from_code(MOVE, "The test cell has no Control process"))?;
@@ -488,7 +490,7 @@ impl Cell {
         let Reply::Routed { name: moved, pool, route_generation } = reply else {
             return Err(Anomaly::from_code(MOVE, format!("Control did not land {name}: {reply:?}")));
         };
-        let route = self.registers.control_records().read_route(&rtdb_cell::records::Cell::new(CELL), db).await?
+        let route = self.registers.control_records().read_route(&rtdb_cell_records::records::Cell::new(CELL), db).await?
             .map(|record| record.value)
             .filter(|record| moved == name && record.pool == pool && pool == to.pool() && record.generation == route_generation)
             .ok_or_else(|| Anomaly::from_code(MOVE, format!("Control did not publish the returned route for {name}")))?;
@@ -951,7 +953,7 @@ struct DomainDatabases {
     opener: DatabaseOpener,
     collection: Arc<rtdb_cell::erasure_bridge::DomainCollection>,
     jobs: Arc<rtdb_maintenance::jobs::DomainJobs>,
-    membership: Arc<rtdb_cell::membership::Membership>,
+    membership: Arc<rtdb_cell_membership::membership::Membership>,
 }
 
 #[async_trait::async_trait]
@@ -962,7 +964,7 @@ impl WriterDatabases for DomainDatabases {
     fn opener(&self) -> &DatabaseOpener { &self.opener }
     fn collection(&self) -> &rtdb_cell::erasure_bridge::DomainCollection { &self.collection }
     fn jobs(&self) -> &Arc<rtdb_maintenance::jobs::DomainJobs> { &self.jobs }
-    fn membership(&self) -> Option<Arc<rtdb_cell::membership::Membership>> { Some(self.membership.clone()) }
+    fn membership(&self) -> Option<Arc<rtdb_cell_membership::membership::Membership>> { Some(self.membership.clone()) }
 }
 
 /// One running node. Active: its agent and serving engine run on their own tasks until [`Node::kill`].
@@ -1002,7 +1004,7 @@ impl Node {
     }
 
     async fn read_head_evidence(&self, db: Db, epoch: Option<u64>) -> Result<rtdb_cell::head_evidence::ConfirmedHead> {
-        let history = rtdb_cell::seal_history::SealHistory::new(Arc::clone(self.databases.opener.store()), self.databases.opener.domain_name().into());
+        let history = rtdb_cell_records::seal_history::SealHistory::new(Arc::clone(self.databases.opener.store()), self.databases.opener.domain_name().into());
         self.heads.read(&self.pool, db.0, epoch, Some(&history)).await
     }
 
@@ -1042,7 +1044,7 @@ impl Node {
 
     /// Fences the source writer and invokes the receiving half of the pinned handoff.
     pub async fn handoff(&self, db: Db, to: &Node) -> Result<Verdict> {
-        let budget = rtdb_cell::dispatch::DispatchBudget::until(tokio::time::Instant::now() + Duration::from_secs(30));
+        let budget = rtdb_cell_membership::dispatch::DispatchBudget::until(tokio::time::Instant::now() + Duration::from_secs(30));
         let handed = self.acts().move_writer(db, budget).await?.ok_or_else(|| unexpected("handoff", &Outcome::Done))?;
         let (verdict, _) = to.agent.residency().seal_handoff(
             DatabaseId::from(db.0), logkeeper_contract::HeadVersion(handed.version), handed.last_writer,

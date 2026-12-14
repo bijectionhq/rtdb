@@ -1,0 +1,42 @@
+[package]
+name = "rtdb-cell-due"
+description = "RTDB Cell due queue, shard scheduler and fired deadline index"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+bytes.workspace = true
+futures.workspace = true
+logkeeper-contract.workspace = true
+parking_lot.workspace = true
+rtdb-blob.workspace = true
+rtdb-budget.workspace = true
+rtdb-cell-membership.workspace = true
+rtdb-cell-records.workspace = true
+rtdb-database.workspace = true
+rtdb-effects.workspace = true
+rtdb-history.workspace = true
+rtdb-log.workspace = true
+rtdb-row-deadlines.workspace = true
+rtdb-store.workspace = true
+rtdb-typed.workspace = true
+rtdb-value.workspace = true
+rtdb-writer.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+rtdb-reclaim.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true

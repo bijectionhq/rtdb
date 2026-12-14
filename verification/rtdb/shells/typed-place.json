@@ -47,7 +47,10 @@
         "rust/crates/tx/src/**/*.rs",
         "rust/crates/writer/src/**/*.rs",
         "rust/crates/database/src/**/*.rs",
-        "rust/crates/cell/src/**/*.rs"
+        "rust/crates/cell/src/**/*.rs",
+        "rust/crates/cell-records/src/**/*.rs",
+        "rust/crates/cell-membership/src/**/*.rs",
+        "rust/crates/cell-due/src/**/*.rs"
       ],
       "forbid": {
         "no placer locates a typed place by its bytes alone: every locator names the table (SHARD-v2 typed place_by)": "fn\\(&\\[u8\\]\\)\\s*->\\s*Place|\\bfn\\s+home_place\\b"

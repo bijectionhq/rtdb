@@ -19,8 +19,10 @@ use parking_lot::Mutex;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::PoolLogs;
 use rtdb_cell::databases::WriterDatabases;
-use rtdb_cell::{decide::LossEvidence, outcome::Outcome};
-use rtdb_cell::{due_runner::{CellDueReporter, DueRunner, DueRunnerConfig, DueRunnerParts, ShardOwnership}, node_dues::{NodeDueExecutor, NodeDueParts, NodePoolDueWork, RegisterDisposal}};
+use rtdb_cell::decide::LossEvidence;
+use rtdb_cell_membership::outcome::Outcome;
+use rtdb_cell_due::due_runner::{CellDueReporter, DueRunner, DueRunnerConfig, DueRunnerParts, ShardOwnership};
+use rtdb_cell::node_dues::{NodeDueExecutor, NodeDueParts, NodePoolDueWork, RegisterDisposal};
 
 /// The fixture node owns every due-queue shard of its pool.
 pub struct EveryShard;
@@ -34,8 +36,8 @@ pub struct NoControlProcess;
 
 #[async_trait::async_trait]
 impl RegisterDisposal for NoControlProcess {
-    async fn dispose(&self, claimed: &rtdb_cell::due_queue::DueMarker) -> rtdb_value::error::Result<rtdb_cell::due_runner::Disposal> {
-        Err(rtdb_value::error::Anomaly::from_code(rtdb_cell::errors::REGISTER_DISPOSAL_UNAVAILABLE,
+    async fn dispose(&self, claimed: &rtdb_cell_due::due_queue::DueMarker) -> rtdb_value::error::Result<rtdb_cell_due::due_runner::Disposal> {
+        Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::REGISTER_DISPOSAL_UNAVAILABLE,
             format!("No control process answers {} in this fixture", claimed.key())))
     }
 }
@@ -44,9 +46,9 @@ use rtdb_cell::lifecycle::desk::IdClaim;
 use rtdb_cell::lifecycle::node_heads::NodeHeads;
 use rtdb_cell::lifecycle::pool_heads::PoolHeads;
 use rtdb_cell::lifecycle::seats::{SeatKind, Seats, SeatsParts};
-use rtdb_cell::name::DatabaseName;
-use rtdb_cell::records::{DatabaseClass, LifecycleOutcome, MemberRecord, MemberRole};
-use rtdb_cell::due_store::DueStore;
+use rtdb_cell_records::name::DatabaseName;
+use rtdb_cell_records::records::{DatabaseClass, LifecycleOutcome, MemberRecord, MemberRole};
+use rtdb_cell_due::due_store::DueStore;
 use rtdb_cell::residency::Residency;
 use rtdb_erasure::ByReachability;
 use rtdb_catalog::Limits;
@@ -246,7 +248,7 @@ impl WriterDatabases for TestDatabases {
         &self.jobs
     }
 
-    fn membership(&self) -> Option<Arc<rtdb_cell::membership::Membership>> {
+    fn membership(&self) -> Option<Arc<rtdb_cell_membership::membership::Membership>> {
         None
     }
 }

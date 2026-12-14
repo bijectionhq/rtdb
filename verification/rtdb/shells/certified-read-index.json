@@ -51,7 +51,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/membership.rs"
+        "rust/crates/cell-membership/src/membership.rs"
       ],
       "require": {
         "the relay rotates only inside the demand-sized follower prefix": "(?s)fn resolve_followers\\([\\s\\S]*?let mut placed: Vec<_> = view\\.followers\\(key, now, None\\)\\.into_iter\\(\\)\\.take\\(width\\)\\s*\\.map\\(\\|candidate\\| FollowerPeer \\{\\s*scope: scope\\.clone\\(\\),\\s*addr: candidate\\.record\\.addr\\(\\)\\.to_owned\\(\\),\\s*node: candidate\\.key\\.node,\\s*valid_before: view\\.refresh_by\\(\\)\\.min\\(candidate\\.record\\.expires_at_millis\\),\\s*\\}\\)\\s*\\.collect\\(\\);\\s*if !placed\\.is_empty\\(\\) \\{\\s*let first = \\(ticket % placed\\.len\\(\\) as u64\\) as usize;\\s*placed\\.rotate_left\\(first\\);\\s*\\}\\s*placed\\s*\\}"

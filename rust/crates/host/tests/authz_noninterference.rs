@@ -351,7 +351,8 @@ impl World {
         use fixtures::sealed::{CellLogs, register_database, seal_with_hold};
         use rtdb_adapter_server::cell::heads::route::NodeHeads;
         use rtdb_adapter_server::verbs;
-        use rtdb_cell::{head_access::{HeadAccess, SealedChangesReader}, due_store::DueStore};
+        use rtdb_cell::head_access::{HeadAccess, SealedChangesReader};
+        use rtdb_cell_due::due_store::DueStore;
         use rtdb_store::register::{Cell, Db, Pool};
         use rtdb_value::timestamp::Timestamp;
 

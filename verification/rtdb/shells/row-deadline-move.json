@@ -21,7 +21,7 @@
         "rust/crates/cell/src/lifecycle/seats/movement.rs"
       ],
       "require": {
-        "the destination stages the moved head's roots and invitations before adopting it": "let\\ rtdb_log::deadline::RowDeadlineHead::Open\\(roots\\)\\ =[\\s\\S]*?rtdb_log::deadline::RowDeadlineHead::from_head\\(\\&old\\.head\\)[\\s\\S]*?crate::due_runner::row_deadlines::stage_move\\(\\s*&self\\.registers, &guard, roots, self\\.node\\.as_str\\(\\), &self\\.databases\\.opener\\(\\)\\.settings\\(\\)\\.memory,\\s*\\)\\.await\\?;[\\s\\S]*?self\\.registers\\.fired_dues\\(\\)\\.stage_database_move\\(\\&guard,\\ db\\)\\.await\\?;[\\s\\S]*?\\blog\\.adopt_move_at\\(&old, fence\\.id\\(\\)\\?\\)\\.await"
+        "the destination stages the moved head's roots and invitations before adopting it": "let\\ rtdb_log::deadline::RowDeadlineHead::Open\\(roots\\)\\ =[\\s\\S]*?rtdb_log::deadline::RowDeadlineHead::from_head\\(\\&old\\.head\\)[\\s\\S]*?rtdb_cell_due::due_runner::row_deadlines::stage_move\\(\\s*&self\\.registers, &guard, roots, self\\.node\\.as_str\\(\\), &self\\.databases\\.opener\\(\\)\\.settings\\(\\)\\.memory,\\s*\\)\\.await\\?;[\\s\\S]*?self\\.registers\\.fired_dues\\(\\)\\.stage_database_move\\(\\&guard,\\ db\\)\\.await\\?;[\\s\\S]*?\\blog\\.adopt_move_at\\(&old, fence\\.id\\(\\)\\?\\)\\.await"
       }
     },
     {
@@ -38,12 +38,12 @@
         "rust/crates/cell/src/lifecycle/seats/movement.rs"
       ],
       "require": {
-        "source cleanup waits for the destination pool in the shared head": "if adopted\\.head\\.pool != destination\\.db\\.pool \\{ return Err\\(log_error\\(Refusal::Busy\\)\\); \\}[\\s\\S]*?fence\\.require_order\\(guard\\.from, guard\\.to, guard\\.authority\\)\\?;[\\s\\S]*?self\\.registers\\.timers\\(\\)\\.retire_database_move\\(guard, db\\)\\.await\\?;"
+        "source cleanup waits for the destination pool in the shared head": "if adopted\\.head\\.pool != destination\\.db\\.pool \\{ return Err\\(log_error\\(Refusal::Busy\\)\\); \\}[\\s\\S]*?fence\\.require_order\\(guard\\.source\\(\\), guard\\.destination\\(\\), guard\\.authority\\(\\)\\)\\?;[\\s\\S]*?self\\.registers\\.timers\\(\\)\\.retire_database_move\\(guard, db\\)\\.await\\?;"
       }
     },
     {
       "paths": [
-        "rust/crates/cell/src/due_runner/row_deadlines.rs"
+        "rust/crates/cell-due/src/due_runner/row_deadlines.rs"
       ],
       "require": {
         "copied roots stage only armed work through the destination due queue": "(?s)destination\\.copy_from\\(&source, roots\\)\\.await\\?;.*?destination\\.visit_armed\\(roots, \\|row\\| async move \\{.*?let marker = DueMarker::of_row_deadline\\(to\\.clone\\(\\), db, &row\\);\\s*timers\\.arm_at_move\\(&marker, armed_by, Some\\(&payload\\), guard\\)\\.await\\s*\\}\\)\\.await",

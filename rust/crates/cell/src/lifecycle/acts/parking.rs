@@ -3,9 +3,9 @@
 use rtdb_store::register::Db;
 use rtdb_value::error::Result;
 use super::*;
-use crate::due::Disposition;
+use rtdb_cell_due::due::Disposition;
 use crate::residency::Tenancy;
-use crate::standing::Standing;
+use rtdb_cell_records::standing::Standing;
 use super::verbs::ended;
 
 impl LifecycleActs {

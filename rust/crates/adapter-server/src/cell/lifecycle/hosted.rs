@@ -11,14 +11,14 @@ use rtdb_cell::lifecycle::desk::{
     CallerScope, DropScope, LifecycleDesk, LifecycleRead, LifecycleReadAnswer, LifecycleReadRequest,
     LifecycleRequest, TerminalReplay,
 };
-use rtdb_cell::name::DatabaseName;
-use rtdb_cell::standing::ReceiptKey;
-use rtdb_cell::records::{
+use rtdb_cell_records::name::DatabaseName;
+use rtdb_cell_records::standing::ReceiptKey;
+use rtdb_cell_records::records::{
     Cell, Db, DiscardedBirth, DropOrigin, ForkDiscard,
     ForkDiscardFence, ForkDiscardTarget, LifecycleOutcome, NameRecord, Pool, ScopeRef,
     ServingScope, TerminalSealEvidenceRecord,
 };
-use rtdb_cell::standing::{Service, Standing, SuspensionCut, SuspensionId};
+use rtdb_cell_records::standing::{Service, Standing, SuspensionCut, SuspensionId};
 use rtdb_effects::WallClock;
 use rtdb_log::sealed_frame::SealedBirth;
 use rtdb_log::terminal_register::TerminalSource;
@@ -112,7 +112,7 @@ impl LifecycleApi {
             .await?
         {
             LifecycleReadAnswer::ForkTime { lo_micros, .. } => Ok(lo_micros),
-            _ => Err(Anomaly::from_code(rtdb_cell::errors::READ_ANSWER, "Expected ForkTime answer")),
+            _ => Err(Anomaly::from_code(rtdb_cell_records::errors::READ_ANSWER, "Expected ForkTime answer")),
         }
     }
 
@@ -180,7 +180,7 @@ impl LifecycleApi {
     ) -> Reply<Done> {
         let audience = |additional| {
             let creator = creator.cloned().ok_or_else(|| Anomaly::from_code(
-                rtdb_cell::errors::ACCESS_DENIED, "Publication requires an authenticated creator",
+                rtdb_cell_records::errors::ACCESS_DENIED, "Publication requires an authenticated creator",
             ))?;
             rtdb_domain::tenant::TenantSelectors::provision(creator, additional)
         };
@@ -533,7 +533,7 @@ impl LifecycleApi {
     }
 
     async fn restore_cut_proof(
-        &self, receipt: &rtdb_cell::records::RestoreReceipt, proof: &rtdb_history::lineage::restore::RestoreCutProof,
+        &self, receipt: &rtdb_cell_records::records::RestoreReceipt, proof: &rtdb_history::lineage::restore::RestoreCutProof,
     ) -> Result<proto::restore_cut_evidence::Proof> {
         use proto::restore_cut_evidence::Proof;
         use rtdb_history::lineage::restore::RestoreCutProof;
@@ -606,7 +606,7 @@ impl LifecycleApi {
         };
         let evidence = self.desk.records().read_terminal_evidence(self.desk.cell(), db, end_version).await?;
         if evidence.digest() != requested_digest {
-            return Err(Anomaly::from_code(rtdb_cell::errors::TERMINAL_SEAL, "The terminal receipt's evidence does not match the admitted request"));
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_SEAL, "The terminal receipt's evidence does not match the admitted request"));
         }
         render_terminal_sealed(db, &evidence).map(|reply| reply.map(Done::TerminalSealed))
     }

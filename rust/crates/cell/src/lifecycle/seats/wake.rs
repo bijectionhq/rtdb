@@ -84,7 +84,7 @@ impl Seats {
             }
         };
         let Sealed::Hot { head: won, writer } = sealed else {
-            return Err(Anomaly::from_code(crate::errors::SEAT, "A seat installed a head that is not Hot"));
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::SEAT, "A seat installed a head that is not Hot"));
         };
         let seat_version = won.version.0;
         if is_resume && seat_version != writer_epoch { return Err(head_moved(db, "the sealed Resume epoch differs from its selection")); }
@@ -106,7 +106,7 @@ impl Seats {
             && *seated < writer_epoch
         {
             self.release(db).await;
-            return Err(Anomaly::from_code(crate::errors::SEAT_EPOCH, format!("{db}: the seat landed at writer epoch {seated}, below the retired floor's successor {writer_epoch}")));
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::SEAT_EPOCH, format!("{db}: the seat landed at writer epoch {seated}, below the retired floor's successor {writer_epoch}")));
         }
         Ok(committed)
     }
@@ -185,10 +185,10 @@ impl Seats {
         &self, db: Db, log: DatabaseLog, won: Versioned<Head>, writer: Box<dyn LogWriter>, previous: Head, grant: SeatGrant,
     ) -> Result<(Arc<Seat>, Opened)> {
         let Some(segment) = won.value.segment() else {
-            return Err(Anomaly::from_code(crate::errors::OPEN, "A writer opens only on a Hot head"));
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::OPEN, "A writer opens only on a Hot head"));
         };
         if segment.id != writer.segment().id {
-            return Err(Anomaly::from_code(crate::errors::OPEN, "The seal's writer does not write the segment its head names"));
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::OPEN, "The seal's writer does not write the segment its head names"));
         }
         rtdb_log::checked_head(&log, &previous)?;
         // The woken segment continues the parked end and chain.
@@ -205,14 +205,14 @@ impl Seats {
         let won = match previous {
             cold @ Head::Cold(..) => Won {
                 log, writer, version: won.version,
-                root: RootImage::of_cold_head(&cold).ok_or_else(|| Anomaly::from_code(crate::errors::OPEN, "A Cold head names no root"))?,
+                root: RootImage::of_cold_head(&cold).ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::OPEN, "A Cold head names no root"))?,
                 tail: Vec::new(),
             },
             Head::Hot { .. } => {
                 let buffers = self.databases.opener().buffers();
                 Won::failover(log, writer, buffers.object_store().as_ref(), won).await?
             }
-            Head::End { .. } => return Err(Anomaly::from_code(crate::errors::OPEN, "An ended head has no writer to open")),
+            Head::End { .. } => return Err(Anomaly::from_code(rtdb_cell_records::errors::OPEN, "An ended head has no writer to open")),
         };
         self.open_won(db, won, grant).await
     }

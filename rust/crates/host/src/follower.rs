@@ -19,10 +19,10 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_cell::membership::agent::{MembershipAgent, MembershipConfig, StatelessDrain};
+use rtdb_cell_membership::membership::agent::{MembershipAgent, MembershipConfig, StatelessDrain};
 use rtdb_cell::pool_reads::{PoolReads, PoolReadsParts};
-use rtdb_cell::records::{ControlRecords, MemberRole};
-use rtdb_cell::due_store::DueStore;
+use rtdb_cell_records::records::{ControlRecords, MemberRole};
+use rtdb_cell_due::due_store::DueStore;
 use rtdb_cell::zone_peers;
 use rtdb_cell::peer::node::{AdapterIngress, FollowerHandler, FollowerRelays, PoolNodes};
 use rtdb_identity::Certified;
@@ -112,7 +112,7 @@ struct MemberNodes {
 #[async_trait::async_trait]
 impl PoolNodes for MemberNodes {
     async fn admits_pool_node(&self, peer: &Certified) -> Result<bool> {
-        rtdb_cell::membership::Membership::admits_data_peer(&self.records, &self.cell, &self.pool, self.wall.as_ref(), peer).await
+        rtdb_cell_membership::membership::Membership::admits_data_peer(&self.records, &self.cell, &self.pool, self.wall.as_ref(), peer).await
     }
 }
 
@@ -140,7 +140,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     if let Err(error) = logs.refresh_keepers().await {
         tracing::warn!(code = %error.code.name, "The keeper hints could not be read at startup; the follower retries");
     }
-    let grants = rtdb_cell::grant_roots::GrantSource::new(registers.directory().shared().clone(), cell.clone(), pool.clone());
+    let grants = rtdb_cell_records::grant_roots::GrantSource::new(registers.directory().shared().clone(), cell.clone(), pool.clone());
     let roots = rtdb_trust::trust_roots::follower::TrustRootFollower::new(Arc::clone(effects.monotonic()), grants, due_keys);
     let heads = NodeHeads::new(rtdb_cell::head_access::HeadAccess::new(
         registers.clone(), logs.clone(), Some((pool.clone(), logs.pool_feed())), cell.clone(),

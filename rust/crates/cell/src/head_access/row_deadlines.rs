@@ -8,15 +8,15 @@ use {
     rtdb_log::{deadline::{RowDeadlineHead, RowDeadlineRoots}, scoped_head::HeadObservation},
     rtdb_history::row_deadline::{Armed, FiredPending, Slot},
 };
-use crate::fired_dues::{FiredDue, FiredDuePosition, FiredSelection};
-use crate::standing::Standing;
+use rtdb_cell_due::fired_dues::{FiredDue, FiredDuePosition, FiredSelection};
+use rtdb_cell_records::standing::Standing;
 use rtdb_database::read_progress::InflightBasis;
 use rtdb_database::read_tokens::ReadTokens;
 use rtdb_typed::submit::reaction::{ReactionDebt, ReactionDebtSelection};
 use rtdb_value::{coord::TimedCut, error::{Anomaly, Kind, UnsupportedKind}, labels::ReaderScope, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 
-use crate::restore_points::RestoreMark;
+use rtdb_cell_records::restore_points::RestoreMark;
 
 use super::*;
 
@@ -128,14 +128,14 @@ impl SealedChangesReader {
 
 
 /// A typed row's cell, located by its table's placement in the head: `Home` for a table no placement declares.
-fn row_cell_at_head(head: &rtdb_database::read_capture::CapturedHead, table: &rtdb_value::id::TableRef, row_key: &[u8]) -> Result<rtdb_value::cell::Cell> {
+fn row_cell_at_head(head: &rtdb_database::read_capture::CapturedHead, table: &rtdb_value::id::TableRef, row_key: &[u8]) -> Result<rtdb_domain::cell::Cell> {
     Ok(match rtdb_value::place::split_key(row_key) {
         Some((name, _)) => {
             let locality = rtdb_value::id::EntityId::Binary(name.to_vec());
             head.row_iids(table).cell(&rtdb_value::id::EntityId::Binary(row_key.to_vec()), Some(&locality))
-                .unwrap_or(rtdb_value::cell::Cell::Home)
+                .unwrap_or(rtdb_domain::cell::Cell::Home)
         }
-        None => rtdb_value::cell::Cell::Home,
+        None => rtdb_domain::cell::Cell::Home,
     })
 }
 
@@ -202,14 +202,14 @@ enum FiredStanding {
 impl HeadAccess {
 
     /// One page of `pool`'s armed row deadlines whose due time lies in `window` (inclusive, Store microseconds) and
-    /// that `select` admits: read from the due queue's per-shard time index ([`crate::due_queue::DueRegisters::armed_row_deadlines`]),
+    /// that `select` admits: read from the due queue's per-shard time index ([`rtdb_cell_due::due_queue::DueRegisters::armed_row_deadlines`]),
     /// never from a database's own log, so a page costs one list per due shard it reaches and one subject read per
     /// listed entry, at most [`ARMED_DEADLINE_SCAN`] entries, whatever the number of databases.
     pub async fn armed_row_deadlines(
         &self, pool: &str, window: (i64, i64), resume: Option<&ArmedDeadlinePosition>, limit: usize,
         select: impl Fn(Db, &RowDeadlineTimer) -> bool,
     ) -> Result<ArmedDeadlinePage> {
-        let window = (crate::due_queue::pacing_millis(window.0), window.1.div_euclid(1_000));
+        let window = (rtdb_cell_due::due_queue::pacing_millis(window.0), window.1.div_euclid(1_000));
         self.registers.timers()
             .armed_row_deadlines(&Pool::new(pool), window, resume, limit, ARMED_DEADLINE_SCAN, select).await
     }
@@ -238,7 +238,7 @@ impl HeadAccess {
         let mut scan = resume.cloned();
         let mut after = resume.cloned();
         loop {
-            let want = (FIRED_DEADLINE_SCAN - examined).min(crate::fired_dues::LIST_PAGE);
+            let want = (FIRED_DEADLINE_SCAN - examined).min(rtdb_cell_due::fired_dues::LIST_PAGE);
             let entries = fired.row_page(&pool, selection, scan.as_ref(), want).await?;
             let complete = entries.len() < want;
             for entry in entries {
@@ -291,7 +291,7 @@ impl HeadAccess {
     }
 
     async fn fired_standing(&self, pool: &Pool, due: &FiredDue) -> Result<FiredStanding> {
-        crate::due_runner::row_deadlines::require_home_target(due.timer.target)?;
+        rtdb_cell_due::due_runner::row_deadlines::require_home_target(due.timer.target)?;
         if self.registers.control_records().holds_incoming_dues(&self.cell, pool, due.db).await? {
             return Ok(FiredStanding::Undecided);
         }
@@ -440,7 +440,7 @@ impl PendingDuesRead<'_> {
         &self, resume: Option<PendingResume>, limit: usize,
     ) -> std::result::Result<PendingRowDues, PendingRowDuesError> {
         if !(1..=128).contains(&limit) {
-            return Err(Anomaly::from_code(crate::errors::PENDING_ROW_DUES, "Invalid pending row due page size").into());
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::PENDING_ROW_DUES, "Invalid pending row due page size").into());
         }
         let Self { access, reader, database, scope, read, head, suspended, .. } = self;
         let (database, suspended) = (*database, *suspended);
@@ -601,7 +601,7 @@ fn home_cursor_root(roots: RowDeadlineRoots, suspended: bool) -> Option<[u8; 32]
 }
 
 fn changed() -> Anomaly {
-    Anomaly::from_code(crate::errors::ROW_DEADLINE_READ_MOVED, "The row deadline head changed during the read")
+    Anomaly::from_code(rtdb_cell_records::errors::ROW_DEADLINE_READ_MOVED, "The row deadline head changed during the read")
 }
 
 const ROW_DEADLINE_VISIBILITY_READ_BYTES: u64 = 64 << 20;

@@ -1,6 +1,6 @@
 # Control-plane subsystem
 
-Spec: [control-plane.allium](../../spec/control-plane.allium) · Lean namespace: `RTDB.ControlPlane` · Crates: `rtdb-cell`, `rtdb-edge`, `rtdb-pool-feed`, `rtdb-standing`.
+Spec: [control-plane.allium](../../spec/control-plane.allium) · Lean namespace: `RTDB.ControlPlane` · Crates: `rtdb-cell`, `rtdb-cell-records`, `rtdb-cell-membership`, `rtdb-cell-due`, `rtdb-pool-feed`.
 
 ## Scope and invariants
 
@@ -69,7 +69,7 @@ The raise carries the exact nonnegative issuance stamp and stable retry nonce, a
 The Move desk carries the selected source route stamp through peer preparation, destination adoption, and source marking.
 The acting pool verifies the selected phase after observing its keeper predecessor.
 The source marker removes only the invitation generations, fired entry tags, and name tag observed under that published move.
-`rtdb-cell` records each database's `DatabaseClass` (`Data` or `Ledger`) immutably in its create-only name-binding `NamedRecord`, from `CreateRequest.class`.
+`rtdb-cell-records` records each database's `DatabaseClass` (`Data` or `Ledger`) immutably in its create-only name-binding `NamedRecord`, from `CreateRequest.class`.
 A ledger database is never forked, restored, rewound or succeeded after a declared loss: the control process and the pool node both refuse those acts `LEDGER_CLASS`, answered `Refusal.ledger_class`.
 The control plane enforces the shared `MAX_FORK_FILTER_ENTRIES = 64` bound from `rtdb-value::fork_filter`.
 A fork filter is a set of (table, place selector, optional id range) entries in canonical sorted order (`rtdb_history::fork_filter::ForkFilter`); a parent row is inherited when an entry names its table, its selector admits the row's place and its id range holds the row's id.
@@ -78,7 +78,7 @@ Fork deadline preparation checks the exact pinned Home catalog against the retai
 The cell adapter decodes `Heads` and `ForkFilterOpening` to database identities before dispatching to the directory.
 The heads batch preserves request order and refuses duplicate identities or more than 1024 entries.
 Entries of one table select disjoint, non-adjacent rows; raw key ranges are not accepted.
-`rtdb-cell::edge` (the client splice and front) and `rtdb-adapter-server::ingress` (the cell ingress) route through `rtdb-cell::routing::CellRouter`, which resolves `route/` and ranks a pool's published `PoolView`; no second routing port or pool-membership monitor exists.
+`rtdb-cell::edge` (the client splice and front) and `rtdb-adapter-server::ingress` (the cell ingress) route through `rtdb-cell-membership::routing::CellRouter`, which resolves `route/` and ranks a pool's published `PoolView`; no second routing port or pool-membership monitor exists.
 A node's client front (`rtdb_cell::edge::front`) terminates TLS for its pool's SNI name and speaks the protocol the client's ALPN offers that the node serves, pgwire (`postgresql`) before its gRPC listener (`h2`), which serves Flight SQL beside RTDB's gRPC services.
 The shared `rtdb.error.v1.Error` codec carries the producer's RTDB code for every non-overload Busy in `busy_code`, including through a relay.
 The decoded kind determines retry and effect and holds its own local code.
@@ -151,18 +151,14 @@ They include the directory, due queue and fired-due index, tenure fences, and gr
 `rtdb-issuer-records` declares the two families read by certificate issuance.
 The account register keeps its `rtdb-identity` owner, and the pool-domain binding keeps its `rtdb-cell` owner.
 
-Two concepts build no control register key, and each is its own crate below `rtdb-cell`.
-`rtdb-standing` owns `Standing`, the head annex's total seal-gating state machine, with its events, refusals and codec.
-`rtdb-pool-feed` owns the pool change feed over Logkeeper's head-advance stream: `PoolFeed`, `FeedSubscription`, their positions and continuity checks, and `classify_head`.
-The cell projects the lifecycle state the feed needs from the annex's `Standing` record.
-The host supplies that projection with each keeper advance, and the feed refuses a decode error when it selects the advance.
-`rtdb-cell` and `rtdb-adapter-server::cell` use both crates directly.
-`rtdb-adapter-server::protocol` decodes positions using `rtdb-pool-feed`.
-
-The rest of `rtdb-cell` is one module of SPEC r4 §3.3 and §5, and its parts call each other by design.
-Control drives lifecycle acts, and the peer protocol dispatches requests to lifecycle acts and to the agent.
-`ControlRecords` routes name and route writes through the control client and the route appender.
-The due runner fires lifecycle acts and the agent's mover and disposal runner, and lifecycle seats arm row deadlines through it.
+`rtdb-cell-records` owns the durable directory, receipt, enrollment and lineage contracts and the `Standing` head annex.
+It orders route journal pages under a control-provided appender authority and publishes names through a control-provided route port.
+`rtdb-cell-membership` depends on records and owns membership publication, gossip, ranking and routing.
+`rtdb-cell-due` depends on both crates and owns timer invitations, shard scheduling, reports and the fired-due index.
+`DueStore` shares register access with the directory and keeps the timer maps and notices local to the process.
+`rtdb-cell` supplies the timer executor and remote disposal transport, drives lifecycle acts, and supervises writer residency.
+`rtdb-pool-feed` owns the pool change feed over Logkeeper's head-advance stream, including its positions and continuity checks.
+The host supplies the projection from the annex's `Standing` with each keeper advance, and the feed refuses a decode error when it selects the advance.
 `decide` is the pure core of the lifecycle act, with no consumer outside the lifecycle.
 `Seat` supervises one placed writer for the cell's residency, its only consumer.
 
@@ -270,7 +266,7 @@ Coordinate the upgrade of membership participants before enabling the signal bec
 
 ## Read followers
 
-A member advertises one of `Node`, `Worker`, `Follower` or `Control` (`rtdb-cell::records::MemberRole`).
+A member advertises one of `Node`, `Worker`, `Follower` or `Control` (`rtdb-cell-records::records::MemberRole`).
 `PoolView` keeps the pool's followers beside its nodes, and `PoolView::followers` ranks the live, undrained ones for a database by headroom-weighted rendezvous (`rank::follower_order`), as `placement_order` ranks nodes, so every node relays one database's reads to the same followers.
 Followers serve caller-bounded reads and writer-certified head reads after they apply the required cut.
 A certified read uses the database's first k eligible rendezvous ranks.
@@ -522,7 +518,7 @@ A later restore preserves a rekeyed event when its marker survives at the cap, a
 `rtdb.cell.v1` `ArmedDeadlines` answers a pool-wide question from the due queue alone: one page of the pool's armed row deadlines by due time, table, row-key prefix and purpose (`HeadAccess::armed_row_deadlines` over `DueRegisters::armed_row_deadlines`), paging the shards' time indexes in name order with at most 1024 examined entries, listing an entry only while its subject indexes that generation at that shard, and only for databases whose feed the capability reads (`AccessTarget::FeedOf`); a fired deadline leaves it, its pending slot read per database by `PendingRowDues`, so a reader watching many databases' deadlines pays per due shard, never per database.
 The fired index is keyed by row (table, then row key) and then firing, so `pending_row_dues` reads only the fired range of the rows its selection names and pages in that order.
 The adapter passes a typed database and half-open selection into this read, preserving the selection bytes used to bind continuations.
-The pool's fired index (`rtdb_cell::fired_dues::FiredDues`, register family `row-due-fired`) projects every database's fired, unclaimed row deadlines pool-wide, under `row/<table digest>/<purpose>/<row key head>.<db>.<event>` and `db/<db>/<event>`.
+The pool's fired index (`rtdb_cell_due::fired_dues::FiredDues`, register family `row-due-fired`) projects every database's fired, unclaimed row deadlines pool-wide, under `row/<table digest>/<purpose>/<row key head>.<db>.<event>` and `db/<db>/<event>`.
 During a pool move, fired-deadline discovery hides the fenced source and admitted destination entries while retaining both projections until the destination route is published.
 It is a superset of the heads' pending fired slots, never a subset, ordered around the head CAS that is the only commit: a fire records its entry before the CAS that publishes it, a write that claims, re-arms or moves a fired slot or deletes its row forgets the entry after its append settled (`DueReporter::row_deadlines_ended`), a restore or pool move re-indexes the database's pending fires (`FiredDues::reconcile`), and register disposal forgets a disposed database's entries.
 `NoDeadlineOutlivesItsRow` binds both deadline roots to the append removing a row, including a table drop and the fork-family resolution of an erase by unit.

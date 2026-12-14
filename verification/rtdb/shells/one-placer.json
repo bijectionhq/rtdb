@@ -26,6 +26,9 @@
         "rust/crates/tx/src/log_entry.rs",
         "rust/crates/tx/src/transact.rs",
         "rust/crates/cell/src/**/*.rs",
+        "rust/crates/cell-records/src/**/*.rs",
+        "rust/crates/cell-membership/src/**/*.rs",
+        "rust/crates/cell-due/src/**/*.rs",
         "rust/crates/database/src/**/*.rs"
       ],
       "forbid": {

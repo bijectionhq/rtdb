@@ -10,28 +10,28 @@ use rtdb_database::attached::TenantAccess;
 use rtdb_database::serving::AttachmentAccess;
 use rtdb_format::census::CensusRegister;
 use super::*;
-use crate::outcome::Outcome;
-use crate::due::{Disposition, EndDisposition};
+use rtdb_cell_membership::outcome::Outcome;
+use rtdb_cell_due::due::{Disposition, EndDisposition};
 use rtdb_history::fork_filter::admit_fork_filter;
 use crate::lifecycle::desk::{GenesisDatabase, IdClaim};
-use crate::name::DatabaseName;
-use crate::records::{DatabaseClass, DiscardedBirth, ForkDiscard, ForkDiscardFence, ForkDiscardTarget, ForkDisposition, ForkSource, LifecycleOutcome, NamedRecord, RouteClaim};
+use rtdb_cell_records::name::DatabaseName;
+use rtdb_cell_records::records::{DatabaseClass, DiscardedBirth, ForkDiscard, ForkDiscardFence, ForkDiscardTarget, ForkDisposition, ForkSource, LifecycleOutcome, NamedRecord, RouteClaim};
 use crate::lifecycle::pool_heads::RetireOutcome;
 use crate::lifecycle::seats::SeatKind;
 use crate::residency::Tenancy;
-use crate::standing::{Standing, StandingEvent, TerminalDecision};
+use rtdb_cell_records::standing::{Standing, StandingEvent, TerminalDecision};
 use super::verbs::{ended, quarantined_during};
 
 fn discard_fence_bytes(fence: &ForkDiscardFence) -> Result<Vec<u8>> {
     match fence {
         ForkDiscardFence::Unborn(bytes) => Ok(bytes.clone()),
         born @ ForkDiscardFence::Born { .. } => serde_json::to_vec(born)
-            .map_err(|error| Anomaly::from_code(crate::errors::FORK_DISCARD_RECEIPT, error.to_string())),
+            .map_err(|error| Anomaly::from_code(rtdb_cell_records::errors::FORK_DISCARD_RECEIPT, error.to_string())),
     }
 }
 
 pub(super) fn birth_conflict(db: Db) -> Anomaly {
-    Anomaly::from_code(crate::errors::CLAIMED_ID_BOUND, format!("{db} is already bound to another name"))
+    Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_BOUND, format!("{db} is already bound to another name"))
 }
 
 /// What a create births: its history window, class and census register.
@@ -75,7 +75,7 @@ impl LifecycleActs {
     ) -> Result<Born> {
         let takes_name = !matches!(plan, BirthPlan::LossSuccessor { .. });
         let name = named.name.as_deref().ok_or_else(|| {
-            Anomaly::from_code(crate::errors::NAME_TRANSITION, "A named birth requires a name")
+            Anomaly::from_code(rtdb_cell_records::errors::NAME_TRANSITION, "A named birth requires a name")
         })?;
         if claim == IdClaim::Genesis {
             self.claim_genesis_birth(db, name, &named).await?;
@@ -103,7 +103,7 @@ impl LifecycleActs {
             self.records.bind_name(&self.cell, &self.pool, name, db, RouteClaim::Claim).await?;
         }
         let exact = self.heads.derive(db, Disposition::Parked).await?;
-        self.due_reporter.report(db.0, crate::due::ReportPosition::sealed(born.version, Lsn(born.lsn)), &exact).await?;
+        self.due_reporter.report(db.0, rtdb_cell_due::due::ReportPosition::sealed(born.version, Lsn(born.lsn)), &exact).await?;
         self.heads.run_hygiene(db).await?;
         Ok(born)
     }
@@ -111,7 +111,7 @@ impl LifecycleActs {
     async fn claim_genesis_birth(&self, db: Db, name: &str, named: &NamedRecord) -> Result<()> {
         let name = DatabaseName::parse(name)?;
         let access = named.birth_access.as_ref().ok_or_else(|| {
-            Anomaly::from_code(crate::errors::CONFIGURATION, "A genesis birth requires creator access")
+            Anomaly::from_code(rtdb_cell_records::errors::CONFIGURATION, "A genesis birth requires creator access")
         })?;
         let declaration = GenesisDatabase::require_pending(&self.records, &self.cell, &self.pool, &name, db, access).await?;
         let claim = self.heads.require_unused_media(db).await;
@@ -125,7 +125,7 @@ impl LifecycleActs {
             Some(_) => Err(declaration.conflict()),
             None => {
                 claim?;
-                Err(Anomaly::from_code(crate::errors::ACT_OUTCOME, format!("Genesis birth binding for {db} is unavailable")))
+                Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_OUTCOME, format!("Genesis birth binding for {db} is unavailable")))
             }
         }
     }
@@ -193,12 +193,12 @@ impl LifecycleActs {
     /// signed birth proof. Attach publishes the route and any pool name.
     pub async fn prepare_fork(&self, child: Db, fork: PreparedFork) -> Result<LifecycleOutcome> {
         if fork.parent == child {
-            return Err(Anomaly::from_code(crate::errors::FORK, "A fork requires a distinct child database"));
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK, "A fork requires a distinct child database"));
         }
         if let Some(filter) = &fork.filter {
             admit_fork_filter(filter)?;
             if fork.cut.time_micros.is_none() {
-                return Err(Anomaly::from_code(crate::errors::FORK_EVIDENCE, "A filtered fork requires an exact cut time"));
+                return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_EVIDENCE, "A filtered fork requires an exact cut time"));
             }
         }
         self.records.require_rebuildable(&self.cell, fork.parent).await?;
@@ -242,18 +242,18 @@ impl LifecycleActs {
         let (writer_epoch, birth_bytes) = if born.birth_bytes.is_empty() {
             let _permit = self.residency.admit_wake(child)?;
             if !matches!(self.wake_locked(child, tenancy, &super::WakeBasis::UnpublishedChild, SeatKind::Serving, None).await?, Outcome::Writing { .. }) {
-                return Err(Anomaly::from_code(crate::errors::ACT_OUTCOME, "The prepared fork is waiting for its birth writer"));
+                return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_OUTCOME, "The prepared fork is waiting for its birth writer"));
             }
             let birth_bytes = self.heads.fork_birth(child).await?.ok_or_else(|| {
-                Anomaly::from_code(crate::errors::ACT_OUTCOME, "The prepared fork has no signed birth record")
+                Anomaly::from_code(rtdb_cell_records::errors::ACT_OUTCOME, "The prepared fork has no signed birth record")
             })?;
             let head = self.heads.head_view(child).await?.ok_or_else(|| {
-                Anomaly::from_code(crate::errors::ACT_OUTCOME, "The prepared fork has no committed head")
+                Anomaly::from_code(rtdb_cell_records::errors::ACT_OUTCOME, "The prepared fork has no committed head")
             })?;
             (head.writer_epoch, birth_bytes)
         } else {
             let exact = self.heads.derive(child, self.standing_disposition(child)).await?;
-            self.due_reporter.report(child.0, crate::due::ReportPosition::sealed(born.version, Lsn(born.lsn)), &exact).await?;
+            self.due_reporter.report(child.0, rtdb_cell_due::due::ReportPosition::sealed(born.version, Lsn(born.lsn)), &exact).await?;
             self.heads.run_hygiene(child).await?;
             (born.writer_epoch, born.birth_bytes)
         };
@@ -282,11 +282,11 @@ impl LifecycleActs {
             if self.records.fork_disposition(&reservation, db).await?.is_some_and(|state| {
                 matches!(state.value, ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. })
             }) {
-                return Err(Anomaly::from_code(crate::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork"));
+                return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork"));
             }
         }
         let Some(before) = self.heads.head_for_attach(db).await? else {
-            return Err(Anomaly::from_code(crate::errors::UNKNOWN_DATABASE, format!("{db} does not exist")));
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::UNKNOWN_DATABASE, format!("{db} does not exist")));
         };
         if before.standing.is_ended() {
             return Err(ended(db));
@@ -301,7 +301,7 @@ impl LifecycleActs {
             if let Some(name) = name {
                 self.records.drop_name(&self.pool, name.as_str(), db).await?;
             }
-            return Err(Anomaly::from_code(crate::errors::LIFECYCLE_CONFLICT, format!("{db}: the fork ended before publication; retry")));
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::LIFECYCLE_CONFLICT, format!("{db}: the fork ended before publication; retry")));
         }
         let birth_bytes = self.heads.fork_birth(db).await?.unwrap_or_default();
         self.heads.run_hygiene(db).await?;
@@ -324,12 +324,12 @@ impl LifecycleActs {
         target: ForkDiscardTarget,
     ) -> Result<LifecycleOutcome> {
         if target.parent == child {
-            return Err(Anomaly::from_code(crate::errors::FORK, "A fork requires a distinct child database"));
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK, "A fork requires a distinct child database"));
         }
         if let Some(filter) = &target.filter {
             admit_fork_filter(filter)?;
             if target.cut.time_micros.is_none() {
-                return Err(Anomaly::from_code(crate::errors::FORK_EVIDENCE, "A filtered fork requires an exact cut time"));
+                return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_EVIDENCE, "A filtered fork requires an exact cut time"));
             }
         }
         let discarded = {
@@ -374,7 +374,7 @@ impl LifecycleActs {
         let observed = self.records.fork_disposition(&self.pool, child).await?;
         let (prior_tag, known_fence) = match observed.as_ref().map(|tagged| &tagged.value) {
             Some(ForkDisposition::Attaching { .. } | ForkDisposition::Attached { .. }) => {
-                return Err(Anomaly::from_code(crate::errors::FORK_ATTACH_SELECTED, "Attach owns the reserved fork"));
+                return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_ATTACH_SELECTED, "Attach owns the reserved fork"));
             }
             Some(ForkDisposition::Discarded { order: recorded, fence }) if *recorded == order => {
                 self.heads.run_hygiene(child).await?;
@@ -395,7 +395,7 @@ impl LifecycleActs {
                 match self.records.put_fork_disposition(&self.pool, child, None, &claim).await? {
                     CasOutcome::Applied(tag) => (Some(tag), None),
                     CasOutcome::Conflict => {
-                        return Err(Anomaly::from_code(crate::errors::FORK_DISPOSITION_MOVED, format!("{child}'s fork disposition moved under the discard; retry")));
+                        return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_DISPOSITION_MOVED, format!("{child}'s fork disposition moved under the discard; retry")));
                     }
                 }
             }
@@ -462,7 +462,7 @@ impl LifecycleActs {
             CasOutcome::Conflict => {
                 let latest = self.records.fork_disposition(&self.pool, child).await?.map(|t| t.value);
                 if latest != Some(finished) {
-                    return Err(Anomaly::from_code(crate::errors::FORK_DISPOSITION_MOVED, format!("{child}'s fork disposition moved under the discard; retry")));
+                    return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_DISPOSITION_MOVED, format!("{child}'s fork disposition moved under the discard; retry")));
                 }
             }
         }

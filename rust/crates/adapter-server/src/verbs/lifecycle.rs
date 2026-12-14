@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 
 use logkeeper_contract::Lsn;
 use prost::Message;
-use rtdb_cell::records::{Db, ScopeRef};
+use rtdb_cell_records::records::{Db, ScopeRef};
 use rtdb_history::frame_facts::FrameFacts;
 use rtdb_log::writer_seal::WriterSeal;
 use rtdb_value::coord::{TerminalCut, Version};

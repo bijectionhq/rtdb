@@ -7,10 +7,10 @@ use rtdb_log::scoped_head::{HeadCensus, HeadObservation};
 use rtdb_typed::fence::{FenceAuthority, FenceNamespace, FenceRegister, LineageStamp};
 use rtdb_value::coord::DatabaseId;
 
-use crate::fences::{FenceEnrollment, FenceEnrollments, FenceLineages, invalid_record, registers_unavailable};
-use crate::fences::rebuild::{FenceHome, FenceHomePresence, FenceLedgerListing, FenceRebuildPools, FenceRebuilder};
+use rtdb_cell_records::fences::{FenceEnrollment, FenceEnrollments, FenceLineages, invalid_record, registers_unavailable};
+use crate::fence_rebuild::{FenceHome, FenceHomePresence, FenceLedgerListing, FenceRebuildPools, FenceRebuilder};
 use crate::fence_recovery_wire::{FenceRecoveryAnswer, FenceRecoveryRequest};
-use crate::membership::{HomeWriter, MemberStatus};
+use rtdb_cell_membership::membership::{HomeWriter, MemberStatus};
 
 use super::*;
 
@@ -175,7 +175,7 @@ async fn writer_member(
     records: &ControlRecords, pool: &Pool, writer: [u8; 32], wall: &dyn WallClock, budget: DispatchBudget,
 ) -> Result<MemberStatus> {
     let view = budget.run(Membership::published(records, pool)).await.ok_or_else(registers_unavailable)??;
-    Ok(view.map_or(MemberStatus::Unknown, |view| view.by_writer_key(writer, crate::timing::wall_millis(wall))))
+    Ok(view.map_or(MemberStatus::Unknown, |view| view.by_writer_key(writer, rtdb_cell_records::timing::wall_millis(wall))))
 }
 
 #[async_trait]
@@ -196,7 +196,7 @@ impl FenceRebuildPools for PoolRecovery<'_> {
                 views.insert(pool.clone(), view);
             }
         }
-        let now = crate::timing::wall_millis(self.plane.wall.as_ref());
+        let now = rtdb_cell_records::timing::wall_millis(self.plane.wall.as_ref());
         let mut checks = stream::iter(hot).map(|(pool, database, writer_epoch, writer)| async move {
             let route = self.budget.run(records.read_route(cell, Db(database.uuid()))).await
                 .ok_or_else(registers_unavailable)??;

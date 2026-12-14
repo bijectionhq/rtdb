@@ -10,7 +10,7 @@ use logkeeper_contract::KeyDigest;
 use rtdb_identity::NodeIdentity;
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::{dispatch::DispatchBudget, membership::Membership};
+use rtdb_cell_membership::{dispatch::DispatchBudget, membership::Membership};
 use crate::peer::{Answer, Dialer, Request, Verdict};
 use rtdb_value::coord::DatabaseId;
 
@@ -48,15 +48,15 @@ impl HandToSuccessor {
         let budget = DispatchBudget::until(tokio::time::Instant::now() + SEAL_WITHIN);
         let cell = Cell::new(self.dialer.identity().scope().cell.as_str());
         let key = Db(db_id.uuid()).to_string();
-        let now = crate::timing::wall_millis(self.wall.as_ref());
+        let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
         let successor = self.membership.handoff_successor(&cell, &self.pool, &key, &self.member, now)
             .ok_or_else(|| Anomaly::from_code(
-                crate::errors::HANDOFF_SUCCESSOR, "No other node of the pool ranks for the database",
+                rtdb_cell_records::errors::HANDOFF_SUCCESSOR, "No other node of the pool ranks for the database",
             ))?;
         let request = Request::SealHandoff { db_id, handed, last_writer };
         match self.dialer.request_writer_peer(&successor, &request, budget).await? {
             Answer::Verdict(Verdict::Accept { .. }) => Ok(()),
-            other => Err(Anomaly::from_code(crate::errors::HANDOFF_SEAL, format!("{} did not seal over {db_id} ({other:?})", successor.addr()))),
+            other => Err(Anomaly::from_code(rtdb_cell_records::errors::HANDOFF_SEAL, format!("{} did not seal over {db_id} ({other:?})", successor.addr()))),
         }
     }
 }
@@ -72,7 +72,7 @@ mod tests {
     use std::sync::Arc;
 
     use parking_lot::Mutex;
-    use crate::records::{MemberRecord, MemberRole};
+    use rtdb_cell_records::records::{MemberRecord, MemberRole};
     use rtdb_net::Network;
     use tokio_util::sync::CancellationToken;
 
@@ -86,8 +86,8 @@ mod tests {
     impl Handler for Recorded {
         async fn handle(&self, request: Request, mut channel: rtdb_identity::network_caps::CellChannel) {
             self.0.lock().push(request);
-            let _ = write_frame(&mut channel, &Answer::Verdict(Verdict::Accept { scope: crate::records::ServingScope {
-                r#ref: crate::records::ScopeRef {
+            let _ = write_frame(&mut channel, &Answer::Verdict(Verdict::Accept { scope: rtdb_cell_records::records::ServingScope {
+                r#ref: rtdb_cell_records::records::ScopeRef {
                     database_id: rtdb_store::register::Db(uuid::Uuid::nil()), writer_epoch: 8,
                 },
                 pool: rtdb_store::register::Pool::new("p"), cell: rtdb_store::register::Cell::new("c"),
@@ -138,7 +138,7 @@ mod tests {
         let database = DatabaseId::from_log_number(0x77);
         let membership = Arc::new(Membership::default());
         let hook = HandToSuccessor::new(network, &old, Arc::clone(&membership), Arc::clone(&wall)).unwrap();
-        let now = crate::timing::wall_millis(wall.as_ref());
+        let now = rtdb_cell_records::timing::wall_millis(wall.as_ref());
         let expires = now + 60_000;
         let pool = Pool::new("pool");
         let source = member(&old, "[::1]:1".into(), expires);
@@ -149,15 +149,15 @@ mod tests {
         *writer_key = other.key().digest();
         for (index, wrong) in [member(&other, addr, expires), wrong_key].into_iter().enumerate() {
             let held = membership.pool(&pool);
-            let view = crate::membership::PoolView::published(index as u64 + 1, now, expires, vec![source.clone(), wrong]);
-            membership.replace(&pool, held.as_deref(), Some(view));
+            let view = rtdb_cell_membership::membership::PoolView::published(index as u64 + 1, now, expires, vec![source.clone(), wrong]);
+            membership.install_fixture(&pool, held.as_deref(), view);
             let error = hook.seal_successor(database, 7, last_writer).await.unwrap_err();
-            assert_eq!(error.code, crate::errors::WRITER_MOVING);
+            assert_eq!(error.code, rtdb_cell_records::errors::WRITER_MOVING);
             assert!(recorded.0.lock().is_empty());
         }
         let held = membership.pool(&pool);
-        let view = crate::membership::PoolView::published(3, now, expires, vec![source, correct]);
-        membership.replace(&pool, held.as_deref(), Some(view));
+        let view = rtdb_cell_membership::membership::PoolView::published(3, now, expires, vec![source, correct]);
+        membership.install_fixture(&pool, held.as_deref(), view);
         hook.seal_successor(database, 7, last_writer).await.unwrap();
         assert_eq!(*recorded.0.lock(), vec![Request::SealHandoff { db_id: database, handed: 7, last_writer }]);
 
@@ -167,7 +167,7 @@ mod tests {
 
     #[tokio::test]
     async fn handoff_and_maintenance_frames_require_the_selected_live_writer() {
-        use crate::{due_runner::MaintenanceWork, due_store::DueStore};
+        use rtdb_cell_due::{due_runner::MaintenanceWork, due_store::DueStore};
 
         let wall = rtdb_effects::system::wall();
         let authority = rtdb_identity::local::LocalAuthority::new(wall.clone(), Duration::from_secs(3600), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
@@ -183,7 +183,7 @@ mod tests {
         let pool = Pool::new("pool");
         let membership = Membership::default();
         let records = DueStore::in_memory().control_records();
-        let now = crate::timing::wall_millis(wall.as_ref());
+        let now = rtdb_cell_records::timing::wall_millis(wall.as_ref());
         let cutoff = now + 60_000;
         let good = member(&target, addr.clone(), cutoff + 60_000);
         let wrong = member(&other, addr, cutoff + 60_000);
@@ -193,7 +193,7 @@ mod tests {
             Request::SealHandoff { db_id, handed: 1, last_writer: source.key().digest() },
             Request::Maintain { db: Db(db_id.uuid()), work: MaintenanceWork::Pass },
         ];
-        membership.replace(&pool, None, Some(crate::membership::PoolView::published(1, now, cutoff, vec![good.clone(), wrong])));
+        membership.install_fixture(&pool, None, rtdb_cell_membership::membership::PoolView::published(1, now, cutoff, vec![good.clone(), wrong]));
         let wrong = membership.resolve_named_writer(&records, &cell, &pool, &wrong_node, wall.as_ref(), tokio::time::Instant::now() + SEAL_WITHIN).await.unwrap();
         let correct = membership.published_writer_peer(&cell, &pool, good.writer_key().unwrap(), now).unwrap();
         let dialer = Dialer::new(network.clone(), source.clone(), SEAL_WITHIN, wall).unwrap();
@@ -202,8 +202,8 @@ mod tests {
         let budget = DispatchBudget::until(tokio::time::Instant::now() + SEAL_WITHIN);
 
         for request in &requests {
-            assert_eq!(dialer.request_writer_peer(&wrong, request, budget).await.unwrap_err().code, crate::errors::WRITER_MOVING);
-            assert_eq!(stale_dialer.request_writer_peer(&correct, request, budget).await.unwrap_err().code, crate::errors::WRITER_MOVING);
+            assert_eq!(dialer.request_writer_peer(&wrong, request, budget).await.unwrap_err().code, rtdb_cell_records::errors::WRITER_MOVING);
+            assert_eq!(stale_dialer.request_writer_peer(&correct, request, budget).await.unwrap_err().code, rtdb_cell_records::errors::WRITER_MOVING);
         }
         assert!(recorded.0.lock().is_empty());
         for request in &requests {

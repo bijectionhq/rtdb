@@ -1,13 +1,13 @@
 //! The lifecycle reads [`LifecycleActs`] answers on the holding node (Pass C §3.2): no receipt, no seal; a read
 //! that needs the folded head (restore points) or a head this node may seal (a restore's time) runs under the turn.
 
-use crate::standing::errors::STANDING_STATE;
+use rtdb_cell_records::standing::errors::STANDING_STATE;
 use rtdb_store::register::Db;
 use rtdb_value::error::{Anomaly, Result};
 
 use super::LifecycleActs;
 use crate::lifecycle::desk::{LifecycleRead, LifecycleReadAnswer, TerminalReplay};
-use crate::standing::{Service, Standing, TerminalDecision};
+use rtdb_cell_records::standing::{Service, Standing, TerminalDecision};
 
 impl LifecycleActs {
     /// Answers one [`LifecycleRead`] dispatched by the control process's `LifecycleDesk`.
@@ -58,10 +58,10 @@ impl LifecycleActs {
         db: Db,
         end_version: u64,
         expected_digest: [u8; 32],
-    ) -> Result<crate::records::TerminalSealEvidenceRecord> {
+    ) -> Result<rtdb_cell_records::records::TerminalSealEvidenceRecord> {
         let evidence = self.records.read_terminal_evidence(&self.cell, db, end_version).await?;
         if evidence.digest() != expected_digest {
-            return Err(Anomaly::from_code(crate::errors::TERMINAL_SEAL, "The terminal decision's kept evidence does not match the head's digest"));
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_SEAL, "The terminal decision's kept evidence does not match the head's digest"));
         }
         Ok(evidence)
     }

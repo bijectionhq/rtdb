@@ -324,7 +324,8 @@ impl CellService {
     /// Admit the pool lifecycle grant and forward the act to the control process.
     async fn retire_pool(&self, request: Request<proto::RetirePoolRequest>) -> Result<Response<proto::RetirePoolReply>, Status> {
         use proto::{Empty, refusal::Reason, retire_pool_reply::Outcome};
-        use rtdb_cell::{lifecycle::desk::PoolRetirement, records::LifecycleOutcome};
+        use rtdb_cell::lifecycle::desk::PoolRetirement;
+        use rtdb_cell_records::records::LifecycleOutcome;
 
         let admitted = Admitted::of(&request)?;
         let chain = request.metadata().get(rtdb_auth::CAPABILITY_CHAIN_HEADER).map(|value| value.as_encoded_bytes().to_vec());
@@ -340,7 +341,7 @@ impl CellService {
                 Ok(proto::PoolRetirementMode::BeginDrain) => PoolRetirement::BeginDrain,
                 Err(_) => return Err(Reason::InvalidRequest(Empty {})),
             };
-            let pool = rtdb_cell::pool_name::data_pool(&body.pool).map_err(|error| {
+            let pool = rtdb_cell_records::pool_name::data_pool(&body.pool).map_err(|error| {
                 anomaly_refusal(&error).unwrap_or(Reason::InvalidRequest(Empty {}))
             })?;
             let target = rtdb_domain::names::PoolName::try_from(pool.as_str().to_owned())

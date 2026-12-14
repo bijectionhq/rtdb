@@ -10,8 +10,8 @@ use std::sync::Arc;
 use rtdb_cell::agent::Agent;
 use rtdb_cell::agent::residency::{InUse, WakeKind};
 use rtdb_cell::peer::{Verdict, catalog_name};
-use rtdb_cell::records::{NameRecord, ServingScope};
-use rtdb_cell::due_store::DueStore;
+use rtdb_cell_records::records::{NameRecord, ServingScope};
+use rtdb_cell_due::due_store::DueStore;
 use rtdb_adapter_server::cell::lifecycle::{InstallationLifecycle, PoolLifecycle};
 use rtdb_wire::admin::v1 as admin;
 use rtdb_store::register::Pool;
@@ -71,7 +71,7 @@ impl HostHandle {
     /// Attaches the database `name`, creating it in this node's pool when the name is unbound, and holds it in use on
     /// this node. Control admits a create only after the node publishes its membership.
     pub async fn attach(&self, name: &str) -> Result<Attachment> {
-        rtdb_cell::name::DatabaseName::parse(name)?;
+        rtdb_cell_records::name::DatabaseName::parse(name)?;
         let node = self.node.as_ref()
             .ok_or_else(|| Anomaly::from_code(crate::errors::ATTACH_ROLE, "Only a node attaches a database"))?;
         self.lifecycle().serving().await?;

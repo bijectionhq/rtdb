@@ -11,7 +11,7 @@ use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_value::{error::{Code, Kind, UnsupportedKind}, labels::ProtectedRowUnreadable};
 use serde::{Deserialize, Serialize};
 
-use crate::standing::Standing;
+use rtdb_cell_records::standing::Standing;
 use super::*;
 
 const CROSS_POOL: Code = Code::new(

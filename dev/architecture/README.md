@@ -20,7 +20,7 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 | `catalog` | [catalog.allium](../../spec/catalog.allium) | `RTDB.Catalog` | [catalog.md](catalog.md) | `rtdb-catalog`, `rtdb-fold-persisted`, `rtdb-format` |
 | `compaction` | [compaction.allium](../../spec/compaction.allium) | `RTDB.Reclaim.Compaction` | [compaction.md](compaction.md) | `rtdb-maintenance` |
 | `reclamation` | [reclamation.allium](../../spec/reclamation.allium) | `RTDB.Reclamation` | [reclamation.md](reclamation.md) | `rtdb-reclaim`, `rtdb-erasure`, `rtdb-erase-ledger` |
-| `control-plane` | [control-plane.allium](../../spec/control-plane.allium) | `RTDB.ControlPlane` | [control-plane.md](control-plane.md) | `rtdb-cell`, `rtdb-pool-feed` |
+| `control-plane` | [control-plane.allium](../../spec/control-plane.allium) | `RTDB.ControlPlane` | [control-plane.md](control-plane.md) | `rtdb-cell`, `rtdb-cell-records`, `rtdb-cell-membership`, `rtdb-cell-due`, `rtdb-pool-feed` |
 | `trust` | [trust.allium](../../spec/trust.allium) | `RTDB.Trust` | [trust.md](trust.md) | `rtdb-crypto`, `rtdb-trust`, `rtdb-auth`, `rtdb-identity`, `rtdb-identity-aws`, `rtdb-outbound` |
 | `log` | [log.allium](../../spec/log.allium) | `RTDB.Log` | [log.md](log.md) | `rtdb-log` |
 | `storage` | [storage.allium](../../spec/storage.allium) | `RTDB.Storage` | [storage.md](storage.md) | `rtdb-blob`, `rtdb-layout`, `rtdb-seal`, `rtdb-keys`, `rtdb-unit-store`, `rtdb-delivery`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-read-tiers`, `rtdb-scratch`, `rtdb-store`, `rtdb-store-fs`, `rtdb-s3` |
@@ -276,11 +276,13 @@ Conformance drives `rtdb-typed-memory` through its typed entry points, and Adapt
 
 ## 7. Control plane
 
-**Crates.** `rtdb-cell`, `rtdb-pool-feed`.
+**Crates.** `rtdb-cell`, `rtdb-cell-records`, `rtdb-cell-membership`, `rtdb-cell-due`, `rtdb-pool-feed`.
 
 **Owns.** The cell owns database lifecycle, names, routes, members, timers and writer residency.
-`rtdb-cell::standing` owns the head annex's seal-gating state machine, including its events, refusals and codec.
-The cell owns the class-based register records (`RegisterFamily`) and the lifecycle retry records that arm due timers.
+`rtdb-cell-records::standing` owns the head annex's seal-gating state machine, including its events, refusals and codec.
+`rtdb-cell-records` defines the class-based register families, their codecs, and lifecycle retry records.
+`rtdb-cell-membership` reads those records to publish and gossip membership, rank candidates, and resolve routes.
+`rtdb-cell-due` uses published membership to own timer shards and drives invitations through a `DueExecutor` supplied by `rtdb-cell`.
 Its directory continuations use the cell's bound on register-derived fields.
 The cell serves archived Home cuts and handles the idle time requests that let live owner feeds advance.
 The cell confirms database heads.
@@ -328,7 +330,7 @@ Flight SQL and pgwire translate SQL requests and responses at session ports.
 `rtdb-adapter-server::data` serves `rtdb.data.v1` through placed database ports and pool routing.
 `rtdb-adapter-server::cell::service` and `rtdb-adapter-server::admin` serve `rtdb.cell.v1` and `rtdb.admin.v1` through cell ports with constructor-injected collaborators.
 `rtdb-adapter-server::cell` owns the cell routes that the verbs drive and the host constructs.
-`rtdb-adapter-server::ingress::RoutedIngress` is the cell ingress: it authorizes each client RPC's target pool against the client certificate and forwards it to a ranked member of that pool through `rtdb-cell::routing::CellRouter` and the peer `Dialer`, driving the ingress-private family scan exchange itself.
+`rtdb-adapter-server::ingress::RoutedIngress` is the cell ingress: it authorizes each client RPC's target pool against the client certificate and forwards it to a ranked member of that pool through `rtdb-cell-membership::routing::CellRouter` and the peer `Dialer`, driving the ingress-private family scan exchange itself.
 The adapter bindings share the internal `protocol` module for request checks, refusals, evidence, and typed page projection.
 `rtdb-adapter-api` generates and owns the `rtdb.data.v1` and `rtdb.cell.v1` messages.
 The service schemas publicly import their domain messages from `rust/proto/data/` and `rust/proto/cell/`.
@@ -397,6 +399,9 @@ The layer permissions alone would admit some of them, so each is its own rule in
 | Source | Target | Reason |
 | --- | --- | --- |
 | `rtdb-adapter-api` | `rtdb-cell` | The adapter API owns wire contracts and has no serving dependencies. |
+| `rtdb-adapter-api` | `rtdb-cell-records` | The adapter API owns wire contracts and has no serving dependencies. |
+| `rtdb-adapter-api` | `rtdb-cell-membership` | The adapter API owns wire contracts and has no serving dependencies. |
+| `rtdb-adapter-api` | `rtdb-cell-due` | The adapter API owns wire contracts and has no serving dependencies. |
 | `rtdb-adapter-api` | `rtdb-database` | The adapter API owns wire contracts and has no serving dependencies. |
 | `rtdb-adapter-api` | `rtdb-session` | The adapter API owns wire contracts and has no serving dependencies. |
 | `rtdb-adapter-server` | `rtdb-session` | The adapter uses placed database contracts. |
@@ -431,6 +436,9 @@ The layer permissions alone would admit some of them, so each is its own rule in
 | `rtdb-sql-indexes` | `rtdb-store` | Section objects are reached only through the captured section ports. |
 | `rtdb-sql-indexes` | `tokio` | Runtime and file access go through ports the host implements. |
 | `rtdb-session` | `rtdb-cell` | Session uses the database attachment contract. |
+| `rtdb-session` | `rtdb-cell-records` | Session uses the database attachment contract. |
+| `rtdb-session` | `rtdb-cell-membership` | Session uses the database attachment contract. |
+| `rtdb-session` | `rtdb-cell-due` | Session uses the database attachment contract. |
 | `rtdb-session` | `rtdb-fold-core` | The database serving layer provides session's read and write ports. |
 | `rtdb-session` | `rtdb-catalog` | The database serving layer provides session's read and write ports. |
 | `rtdb-session` | `rtdb-cow-tree` | The database serving layer provides session's read and write ports. |

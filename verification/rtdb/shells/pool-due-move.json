@@ -13,7 +13,7 @@
         "rust/crates/cell/src/decide.rs"
       ],
       "require": {
-        "an owner database is ended or gone and anything else waits": "Ok\\(Versioned \\{ value: Head::End \\{ \\.\\. \\}, \\.\\. \\}\\) \\| Err\\(Refusal::NotFound\\) => Ok\\(\\(\\)\\),\\s*Ok\\(_\\) => Err\\(Anomaly::from_code\\(\\s*crate::errors::MOVE_OWNER_UNENDED"
+        "an owner database is ended or gone and anything else waits": "Ok\\(Versioned \\{ value: Head::End \\{ \\.\\. \\}, \\.\\. \\}\\) \\| Err\\(Refusal::NotFound\\) => Ok\\(\\(\\)\\),\\s*Ok\\(_\\) => Err\\(Anomaly::from_code\\(\\s*rtdb_cell_records::errors::MOVE_OWNER_UNENDED"
       }
     },
     {
@@ -34,7 +34,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/due_queue.rs"
+        "rust/crates/cell-due/src/due_queue.rs"
       ],
       "require": {
         "stage keeps exact database and row subjects": "let subject = db\\.to_string\\(\\);\\s*self\\.move_subject\\(guard, db, &subject, &operation\\)\\.await\\?;\\s*let root = [^\\n]*;\\s*let prefix = format!\\(\\\"\\{root\\}\\{subject\\}-\\\"\\);[\\s\\S]*?self\\.move_subject\\(guard, db, subject, &operation\\)\\.await\\?;",
@@ -44,7 +44,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/due_runner/firing.rs"
+        "rust/crates/cell-due/src/due_runner/firing.rs"
       ],
       "require": {
         "a fenced source neither starts a due nor supersedes a pending copy": "async fn fire_work\\([\\s\\S]*?if self\\.holds_due_for_move\\(&work\\.marker\\)\\.await\\? \\{\\s*timers\\.retime\\(work, now\\.saturating_add\\(millis\\(ceiling\\)\\), Attempt::Wait\\)\\.await\\?;\\s*return Ok\\(\\(\\)\\);\\s*\\}[\\s\\S]*?let outcome = if self\\.holds_due_for_move\\(&work\\.marker\\)\\.await\\? \\{ FireOutcome::NotYet \\} else \\{ outcome \\};[\\s\\S]*?async fn fire_marker\\([^\\n]*\\{\\s*if self\\.holds_due_for_move\\(marker\\)\\.await\\? \\{\\s*return Ok\\(FireOutcome::NotYet\\);"
@@ -71,7 +71,7 @@
         "rust/crates/cell/src/lifecycle/seats/movement.rs"
       ],
       "require": {
-        "a move stages source timers and row deadlines before adopting": "timers\\.stage_database_move\\(&guard, db\\)\\.await\\?;\\s*crate::due_runner::row_deadlines::stage_move\\(\\s*&self\\.registers, &guard, roots, self\\.node\\.as_str\\(\\), &self\\.databases\\.opener\\(\\)\\.settings\\(\\)\\.memory,\\s*\\)\\.await\\?;\\s*self\\.registers\\.fired_dues\\(\\)\\.stage_database_move\\(&guard, db\\)\\.await\\?;\\s*guard\\.check\\(\\)\\.await\\?;\\s*if let Err\\(error\\) = log\\.adopt_move_at\\(&old, fence\\.id\\(\\)\\?\\)\\.await"
+        "a move stages source timers and row deadlines before adopting": "timers\\.stage_database_move\\(&guard, db\\)\\.await\\?;\\s*rtdb_cell_due::due_runner::row_deadlines::stage_move\\(\\s*&self\\.registers, &guard, roots, self\\.node\\.as_str\\(\\), &self\\.databases\\.opener\\(\\)\\.settings\\(\\)\\.memory,\\s*\\)\\.await\\?;\\s*self\\.registers\\.fired_dues\\(\\)\\.stage_database_move\\(&guard, db\\)\\.await\\?;\\s*guard\\.check\\(\\)\\.await\\?;\\s*if let Err\\(error\\) = log\\.adopt_move_at\\(&old, fence\\.id\\(\\)\\?\\)\\.await"
       }
     }
   ]

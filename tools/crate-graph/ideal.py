@@ -22,7 +22,7 @@ BANDS = {
     'Query engine': 'eval lang plan query '
                     'query-operators query-scan resolve sql sql-indexes',
     'Database serving': 'database typed-memory',
-    'Control plane': 'cell pool-feed',
+    'Control plane': 'cell-records cell-membership cell-due cell pool-feed',
     'Data plane': 'auth session',
     'Protocols': 'adapter-api adapter-server flight-sql grpc native-api pgwire',
     'Roots': 'acceptance conformance deploy ffi host identity-issuer cli',
@@ -79,11 +79,14 @@ USES = {
     'query-operators': 'eval keys lang scratch plan',
     'query-scan': 'blob unit-store plan',
     'resolve': 'sql tx',
-    'cell': 'database pool-feed',
+    'cell-records': 'database',  # Birth records use the shared attachment access contract.
+    'cell-membership': 'cell-records',
+    'cell-due': 'cell-records cell-membership database',  # Reaction conversion reads the attached database head.
+    'cell': 'cell-records cell-membership cell-due database pool-feed',
     'auth': 'net outbound trust',
     'session': 'auth database keys log tx',
     'adapter-api': 'keys trust',  # Recovery receipts use the shared passive key-home verifier.
-    'adapter-server': 'cell grpc identity keys log net pool-feed trust tx',  # Peer relays carry NetStream; the cell ingress admits client certificates.
+    'adapter-server': 'cell cell-records cell-membership cell-due grpc identity keys log net pool-feed trust tx',  # Peer relays carry NetStream; the cell ingress admits client certificates.
     'flight-sql': 'grpc lang outbound trust',
     'pgwire': 'net',  # NetStream carries PostgreSQL and performs SSLRequest TLS upgrades.
     'grpc': 'net tx',  # The HTTP/2 listener serves NetStream connections.
@@ -102,6 +105,9 @@ FORBIDDEN = {
     ('rtdb-adapter-api', 'rtdb-session'): 'The adapter API owns wire contracts and has no serving dependencies.',
     ('rtdb-adapter-api', 'rtdb-database'): 'The adapter API owns wire contracts and has no serving dependencies.',
     ('rtdb-adapter-api', 'rtdb-cell'): 'The adapter API owns wire contracts and has no serving dependencies.',
+    ('rtdb-adapter-api', 'rtdb-cell-records'): 'The adapter API owns wire contracts and has no serving dependencies.',
+    ('rtdb-adapter-api', 'rtdb-cell-membership'): 'The adapter API owns wire contracts and has no serving dependencies.',
+    ('rtdb-adapter-api', 'rtdb-cell-due'): 'The adapter API owns wire contracts and has no serving dependencies.',
     ('rtdb-adapter-server', 'rtdb-session'): 'The adapter uses placed database contracts.',
     ('rtdb-flight-sql', 'rtdb-catalog'): "The session provides the protocol translator's read ports.",
     ('rtdb-flight-sql', 'rtdb-cow-tree'): "The session provides the protocol translator's read ports.",
@@ -134,6 +140,9 @@ FORBIDDEN = {
     ('rtdb-sql-indexes', 'rtdb-store'): 'Section objects are reached only through the captured section ports.',
     ('rtdb-sql-indexes', 'tokio'): 'Runtime and file access go through ports the host implements.',
     ('rtdb-session', 'rtdb-cell'): 'Session uses the database attachment contract.',
+    ('rtdb-session', 'rtdb-cell-records'): 'Session uses the database attachment contract.',
+    ('rtdb-session', 'rtdb-cell-membership'): 'Session uses the database attachment contract.',
+    ('rtdb-session', 'rtdb-cell-due'): 'Session uses the database attachment contract.',
     ('rtdb-session', 'rtdb-fold-core'): "The database serving layer provides session's read and write ports.",
     ('rtdb-session', 'rtdb-catalog'): "The database serving layer provides session's read and write ports.",
     ('rtdb-session', 'rtdb-cow-tree'): "The database serving layer provides session's read and write ports.",

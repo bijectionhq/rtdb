@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/cell/src/records/principal_receipt_births.rs"
+        "rust/crates/cell-records/src/records/principal_receipt_births.rs"
       ],
       "require": {
         "the proposed horizon explicitly records a cutoff or the original omission": "(?s)pub struct ReceiptBirth \\{\\s*database: Db,\\s*feed_key: Vec<u8>,\\s*retry_horizon: RetryHorizon,\\s*\\}[\\s\\S]*?pub fn new\\(database: Db, feed_key: Vec<u8>, not_after: Option<Timestamp>\\).*?retry_horizon: not_after\\.map_or\\(RetryHorizon::Unbounded, RetryHorizon::At\\)",
@@ -19,7 +19,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/records.rs"
+        "rust/crates/cell-records/src/records.rs"
       ],
       "require": {
         "the horizon is required by the current private binding format": "Self::PrincipalReceiptBirth => RegisterFamily::new\\(\\s*GrantClass::CellControlOnly, WriteDiscipline::CreateThenDelete, OWNER, \"principal-receipt-birth\", 2,"

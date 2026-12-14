@@ -6,7 +6,7 @@ impl Seats {
     /// Declares `db`'s `Hot` head at `version` lost to `successor` (already born from `db`'s newest durable
     /// root): `End{Lost{successor}}` sealed without a quorum fence, over the operator's `evidence`. The caller
     /// waited out the quiet window first. A head sealed onward by a quorum lost nothing and refuses
-    /// [`crate::errors::LOSS_REFUTED`]; a retry that finds the loss sealed to `successor` answers it.
+    /// [`rtdb_cell_records::errors::LOSS_REFUTED`]; a retry that finds the loss sealed to `successor` answers it.
     pub(in crate::lifecycle) async fn declare_lost(&self, db: Db, version: u64, order: Box<crate::lifecycle::acts::LossOrder>) -> Result<SealOutcome> {
         decide::check_loss_evidence(&order.evidence)?;
         let successor = order.successor;
@@ -23,7 +23,7 @@ impl Seats {
             return Err(head_moved(db, format!("expected version {version}, found {}", current.head.version.0)));
         }
         let durable = self.durable(db).await?
-            .ok_or_else(|| Anomaly::from_code(crate::errors::LOSS_DURABLE, format!("{db} has a loss successor but no durable point")))?;
+            .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::LOSS_DURABLE, format!("{db} has a loss successor but no durable point")))?;
         let continued = Continued {
             successor: log_address::successor_ref(self.own.scope.pool.clone(), successor.0),
             root: durable.1,
@@ -61,7 +61,7 @@ impl Seats {
         for _ in 0..SEAL_ATTEMPTS {
             match log.seal_terminal_at(expected, next.clone(), envelope.clone()).await {
                 Ok(Sealed::Settled(head)) => return Ok(Ok(head)),
-                Ok(Sealed::Hot { .. }) => return Err(Anomaly::from_code(crate::errors::SEAL, "An End seal installed a Hot head")),
+                Ok(Sealed::Hot { .. }) => return Err(Anomaly::from_code(rtdb_cell_records::errors::SEAL, "An End seal installed a Hot head")),
                 Err(WriteError::Definite(refusal)) => return Ok(Err(refusal)),
                 Err(WriteError::Unknown(unknown)) => {
                     let observed = log.observe_head().await.map_err(log_error)?;

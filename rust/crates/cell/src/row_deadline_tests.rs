@@ -18,12 +18,12 @@ use rtdb_row_deadlines::{RowDeadlineIndex, RowDeadlineTimer};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::Result;
 
-use crate::due_queue::DueMarker;
-use crate::due_runner::row_deadlines::*;
-use crate::due_store::DueStore;
+use rtdb_cell_due::due_queue::DueMarker;
+use rtdb_cell_due::due_runner::row_deadlines::*;
+use rtdb_cell_due::due_store::DueStore;
 
-use crate::fired_dues::{FiredSelection, FiredTables};
-use crate::feed_keys::BirthFeedKeys;
+use rtdb_cell_due::fired_dues::{FiredSelection, FiredTables};
+use rtdb_cell_records::feed_keys::BirthFeedKeys;
 use rtdb_blob::{
     BlobMeta, CreateOutcome, ListContinuation, ListPage, NamespaceId, ObjectKey, ReadContext, ReplaceOutcome, StagePayload,
     Tag as BlobTag, UploadToken, error::Result as StoreResult,
@@ -88,7 +88,7 @@ fn row_deadline_work_charges_the_shared_runtime_budget() {
         slots.edit(&timer.role, Edit::Set { at_micros: 0 }, || timer.event_id).unwrap();
         let roots = index.stage_rows(RowDeadlineRoots::default(), BTreeMap::from([(row.clone(), slots)])).await.unwrap();
         let head = log.compare_row_deadline_roots(created, roots).await.unwrap();
-        let due = crate::due::RowDeadlineDue::from(&timer);
+        let due = rtdb_cell_due::due::RowDeadlineDue::from(&timer);
         let marker = DueMarker::of_row_deadline(pool.clone(), db, &timer);
 
         let reservation = memory.reserve(memory.limit_bytes()).unwrap();
@@ -261,14 +261,14 @@ fn a_refused_home_table_shapes_no_fired_deadline_page_or_token() {
             let mut dues = Vec::new();
             for (table, key, event) in rows {
                 let timer = RowDeadlineTimer {
-                    target: crate::due::DueTarget::Unsharded,
+                    target: rtdb_cell_due::due::DueTarget::Unsharded,
                     table: TableRef::new("app", table), row_key: key.as_bytes().to_vec(), role: "ready".into(),
                     at_micros: 0, event_id: Uuid::from_u128(event),
                 };
                 let mut slots = Slots::default();
                 slots.edit("ready", Edit::Set { at_micros: 0 }, || timer.event_id).unwrap();
                 staged.insert(RowAddress { table: timer.table.clone(), row_key: timer.row_key.clone() }, slots);
-                dues.push(crate::due::RowDeadlineDue::from(&timer));
+                dues.push(rtdb_cell_due::due::RowDeadlineDue::from(&timer));
             }
             let roots = index.stage_rows(RowDeadlineRoots::default(), staged).await.unwrap();
             log.compare_row_deadline_roots(created, roots).await.unwrap();
@@ -313,20 +313,9 @@ fn a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_e
     use rtdb_typed::model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue};
     use rtdb_value::timestamp::Timestamp;
 
-    use crate::{
-        PoolLogs,
-        databases::WriterDatabases,
-        head_access::{HeadAccess, SealedChangesReader},
-        lifecycle::{
-            acts::LifecycleActs,
-            node_heads::NodeHeads,
-            pool_heads::PoolHeads,
-            seats::{Seats, SeatsParts},
-        },
-        name::DatabaseName,
-        records::{LifecycleOutcome, Relocation, RouteClaim, RouteGeneration},
-        residency::Residency,
-    };
+    use crate::{PoolLogs, databases::WriterDatabases, head_access::{HeadAccess, SealedChangesReader}, residency::Residency};
+    use crate::lifecycle::{acts::LifecycleActs, node_heads::NodeHeads, pool_heads::PoolHeads, seats::{Seats, SeatsParts}};
+    use rtdb_cell_records::{name::DatabaseName, records::{LifecycleOutcome, Relocation, RouteClaim, RouteGeneration}};
 
     struct MoveLogs(BTreeMap<Pool, PoolLog>);
     #[async_trait::async_trait]
@@ -403,7 +392,7 @@ fn a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_e
         }));
         let heads = PoolHeads::new(Cell::new("cell"), pool.clone(), own, logs.clone(), registers.control_records());
         let node_heads = Arc::new(NodeHeads::new(heads, seats, logs.clone(), Arc::clone(&monotonic)));
-        let reporter = crate::due_runner::CellDueReporter::new(registers.clone(), pool.clone(), "node");
+        let reporter = rtdb_cell_due::due_runner::CellDueReporter::new(registers.clone(), pool.clone(), "node");
         Arc::new(LifecycleActs::new(
             Cell::new("cell"),
             pool.clone(),
@@ -487,12 +476,12 @@ fn a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_e
     let cell_name = Cell::new("cell");
     let relocation = Relocation::Balance(Uuid::from_u128(31));
     records.bind_name(&cell_name, &from, orders.as_str(), db, RouteClaim::Claim).await.unwrap();
-    let crate::records::MoveReservation::Selected(stamp) = records.reserve_route_move(
-        &cell_name, &from, &to, db, RouteGeneration::FIRST, &relocation, crate::records::MoveAdmission::Order { name: None },
+    let rtdb_cell_records::records::MoveReservation::Selected(stamp) = records.reserve_route_move(
+        &cell_name, &from, &to, db, RouteGeneration::FIRST, &relocation, rtdb_cell_records::records::MoveAdmission::Order { name: None },
     ).await.unwrap() else { panic!("expected a selected move") };
-    let authority = crate::records::MoveAuthority::Route(stamp);
+    let authority = rtdb_cell_records::records::MoveAuthority::Route(stamp);
     assert!(records.holds_incoming_dues(&cell_name, &to, db).await.unwrap());
-    let after = crate::due::AfterErase::router_retirement(db.0, 1);
+    let after = rtdb_cell_due::due::AfterErase::router_retirement(db.0, 1);
     let payload = serde_json::to_string(&after).unwrap();
     let follow_up = DueMarker::after_erase(from.clone(), db, &after);
     timers.arm_named(&follow_up, "test", Some(&payload)).await.unwrap();
@@ -535,7 +524,7 @@ fn a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_e
     assert!(records.publish_route_move(&cell_name, &from, db, &relocation).await.unwrap().is_some());
     assert!(!records.holds_incoming_dues(&cell_name, &to, db).await.unwrap());
     let copied = timers.markers_of(&to, &db.to_string()).await.unwrap().into_iter()
-        .filter(|marker| matches!(marker.kind, crate::due_queue::DueKind::AfterErase))
+        .filter(|marker| matches!(marker.kind, rtdb_cell_due::due_queue::DueKind::AfterErase))
         .collect::<Vec<_>>();
     assert_eq!(copied, [copied_follow_up]);
     let reader = SealedChangesReader::new(to.clone(), cell.storage().clone());
@@ -583,7 +572,7 @@ fn a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_e
 
 #[tokio::test]
 async fn a_due_row_deadline_does_not_advance_a_suspended_parked_head() {
-    use crate::standing::{Standing, SuspensionCut, SuspensionId};
+    use rtdb_cell_records::standing::{Standing, SuspensionCut, SuspensionId};
 
     let pool = Pool::new("pool");
     let (cell_id, pool_id) = (CellId::new("cell").unwrap(), logkeeper_testkit::test_pool(pool.as_str()));
@@ -634,7 +623,7 @@ fn a_due_row_deadline_is_deferred_while_suspended_reported_by_pending_row_dues_a
     let monotonic = Arc::clone(effects.monotonic());
     det.block_on(async move {
     use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, durable_roots::{ColdImage, put_birth_root}};
-    use crate::standing::{Service, Standing, SuspensionCut, SuspensionId};
+    use rtdb_cell_records::standing::{Service, Standing, SuspensionCut, SuspensionId};
     use crate::test_support::hosted_cell::HostedCell;
     use rtdb_typed::submit::{Mutation, PutRow, Submit, Term};
     use rtdb_typed::model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue};
@@ -844,7 +833,9 @@ fn in_place_restore_reconciles_due_timers_refires_with_new_event_id_and_reports_
     use rtdb_typed::model::{ColumnDef, ColumnType, TableDef, TableName, Value as TypedValue};
     use rtdb_value::timestamp::Timestamp;
 
-    use crate::{PoolLogs, head_access::{HeadAccess, PendingRowDuesError, SealedChangesReader}, restore_points::RestoreMark, due_runner::CellDueReporter};
+    use crate::{PoolLogs, head_access::{HeadAccess, PendingRowDuesError, SealedChangesReader}};
+    use rtdb_cell_records::restore_points::RestoreMark;
+    use rtdb_cell_due::due_runner::CellDueReporter;
 
     struct SinglePool(PoolLog);
     #[async_trait::async_trait]
@@ -993,7 +984,7 @@ fn in_place_restore_reconciles_due_timers_refires_with_new_event_id_and_reports_
     // (d) Cell due registers outside the fold contain ONLY the restored armed timers (no stale_above, no old fire_above_id).
     let mut due_ids = Vec::new();
     for (marker, _) in registers.timers().row_deadline_markers_of(&pool, db).await.unwrap() {
-        assert_eq!(marker.kind, crate::due_queue::DueKind::RowDeadline);
+        assert_eq!(marker.kind, rtdb_cell_due::due_queue::DueKind::RowDeadline);
         let payload = registers.timers().marker_name(&marker).await.unwrap().expect("row deadline payload");
         let row_timer: RowDeadlineTimer = serde_json::from_str(&payload).unwrap();
         due_ids.push((row_timer.role, row_timer.at_micros, row_timer.event_id));
@@ -1061,8 +1052,8 @@ impl rtdb_blob::BlobStore for Listings {
 
 #[tokio::test]
 async fn the_pool_lists_fired_unclaimed_deadlines_by_table_purpose_and_prefix_until_claimed_or_rearmed() {
-    use crate::due::DueReporter;
-    use crate::fired_dues::{FiredDue, FiredSelection, FiredTables};
+    use rtdb_cell_due::due::DueReporter;
+    use rtdb_cell_due::fired_dues::{FiredDue, FiredSelection, FiredTables};
     use crate::head_access::HeadAccess;
     use rtdb_log::deadline::RowDeadlineHead;
 
@@ -1125,22 +1116,22 @@ async fn the_pool_lists_fired_unclaimed_deadlines_by_table_purpose_and_prefix_un
     let before = log.head().await.unwrap();
     let indexed_before = registers.fired_dues().of_database(&pool, db, 16).await.unwrap();
     for candidate in [armed.clone(), timer(b"range/absent", "owner", 7)] {
-        let placed = RowDeadlineTimer { target: crate::due::DueTarget::Shard(2), ..candidate };
+        let placed = RowDeadlineTimer { target: rtdb_cell_due::due::DueTarget::Shard(2), ..candidate };
         let marker = DueMarker::of_row_deadline(pool.clone(), db, &placed);
         registers.timers().clear(&marker).await.unwrap();
         arm(&registers, &pool, db, &placed, "test").await.unwrap();
-        assert_eq!(fire(&registers, &logs, &marker).await.unwrap_err().code, crate::errors::EXTENSION_UNSUPPORTED);
-        assert_eq!(registers.timers().invitation(&marker).await.unwrap(), crate::due_queue::Invitation::Armed { claim: None });
+        assert_eq!(fire(&registers, &logs, &marker).await.unwrap_err().code, rtdb_cell_records::errors::EXTENSION_UNSUPPORTED);
+        assert_eq!(registers.timers().invitation(&marker).await.unwrap(), rtdb_cell_due::due_queue::Invitation::Armed { claim: None });
         assert_eq!(log.head().await.unwrap(), before);
         registers.timers().clear(&marker).await.unwrap();
     }
     assert_eq!(registers.fired_dues().of_database(&pool, db, 16).await.unwrap(), indexed_before);
     arm(&registers, &pool, db, &armed, "test").await.unwrap();
     let retired = FiredDue { db, timer: RowDeadlineTimer {
-        target: crate::due::DueTarget::Shard(2), ..timer(b"range/absent", "owner", 7)
+        target: rtdb_cell_due::due::DueTarget::Shard(2), ..timer(b"range/absent", "owner", 7)
     }};
     registers.fired_dues().record(&pool, &retired).await.unwrap();
-    assert_eq!(heads.fired_row_deadlines_of(pool.as_str(), db, 16).await.unwrap_err().code, crate::errors::EXTENSION_UNSUPPORTED);
+    assert_eq!(heads.fired_row_deadlines_of(pool.as_str(), db, 16).await.unwrap_err().code, rtdb_cell_records::errors::EXTENSION_UNSUPPORTED);
     assert!(registers.fired_dues().of_database(&pool, db, 16).await.unwrap().contains(&retired));
     registers.fired_dues().forget(&pool, &retired).await.unwrap();
 
@@ -1174,7 +1165,7 @@ async fn the_pool_lists_fired_unclaimed_deadlines_by_table_purpose_and_prefix_un
     let family = TableRef::new("app", "range");
     assert_eq!(page_all(FiredTables::Prefix(&family), "owner", b"range/", 1).await,
         vec![b"range/a".to_vec(), b"range/b".to_vec(), b"range/c".to_vec()]);
-    let directory = crate::records::ControlFamily::FiredRowDues
+    let directory = rtdb_cell_records::records::ControlFamily::FiredRowDues
         .prefix(pool.as_str(), &["family", "owner", "app"]).unwrap().into_string();
     let pages = listed.lock().unwrap();
     assert!(!pages.is_empty());
@@ -1198,8 +1189,8 @@ async fn the_pool_lists_fired_unclaimed_deadlines_by_table_purpose_and_prefix_un
     ).await.unwrap();
     assert_eq!(ended.len(), 2);
     log.compare_row_deadline_roots(head, next).await.unwrap();
-    let reporter = crate::due_runner::CellDueReporter::new(registers.clone(), pool.clone(), "test");
-    reporter.row_deadlines_ended(db.0, &[crate::due::RowDeadlineDue::from(rearmed)]).await.unwrap();
+    let reporter = rtdb_cell_due::due_runner::CellDueReporter::new(registers.clone(), pool.clone(), "test");
+    reporter.row_deadlines_ended(db.0, &[rtdb_cell_due::due::RowDeadlineDue::from(rearmed)]).await.unwrap();
     let indexed = |due: &RowDeadlineTimer| FiredDue { db, timer: due.clone() };
     assert!(!registers.fired_dues().of_database(&pool, db, 16).await.unwrap().contains(&indexed(rearmed)));
     assert!(registers.fired_dues().of_database(&pool, db, 16).await.unwrap().contains(&indexed(claimed)));
@@ -1215,13 +1206,13 @@ async fn the_pool_lists_fired_unclaimed_deadlines_by_table_purpose_and_prefix_un
 }
 
 async fn fire(registers: &DueStore, logs: &PoolLog, marker: &DueMarker) -> Result<bool> {
-    let invalid = |message: String| rtdb_value::error::Anomaly::from_code(crate::errors::ROW_DEADLINE_PAYLOAD, message);
+    let invalid = |message: String| rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::ROW_DEADLINE_PAYLOAD, message);
     if marker.pool.as_str() != logs.scope.pool.name.as_str() { return Err(invalid("The deadline marker is outside this pool".into())); }
     let (db, event_id) = marker.row_deadline_subject().ok_or_else(|| invalid("Malformed row deadline marker".into()))?;
     let Some(payload) = registers.timers().marker_name(marker).await? else { return Ok(true); };
     let due: RowDeadlineTimer = serde_json::from_str(&payload).map_err(|error| invalid(error.to_string()))?;
     require_home_target(due.target)?;
-    if due.event_id != event_id || due.at_micros < 0 || crate::due_queue::pacing_millis(due.at_micros) > marker.at {
+    if due.event_id != event_id || due.at_micros < 0 || rtdb_cell_due::due_queue::pacing_millis(due.at_micros) > marker.at {
         return Err(invalid("The row deadline payload does not match the marker".into()));
     }
     fire_due(registers, logs, &marker.pool, db, &(&due).into(), &MemoryBudget::new(1 << 20)).await

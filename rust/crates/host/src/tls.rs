@@ -98,12 +98,12 @@ fn read_private_input(path: &std::path::Path, limit: usize) -> Result<Vec<u8>> {
 mod grant_rotation_tests {
     use std::sync::Arc;
     use keyhome::{Key32, MemoryKeyBucket, MemoryKms};
-    use rtdb_cell::grant_roots::{GrantRoots, GrantSource};
+    use rtdb_cell_records::grant_roots::{GrantRoots, GrantSource};
     use crate::due_signing::DueSigningCustody;
     use rtdb_unit_store::crypt::due_signing::DueSigningKeys;
     use rtdb_trust::trust_roots::follower::TrustRootFollower;
     use rtdb_store::register::Pool;
-    use rtdb_cell::registers::Registers;
+    use rtdb_cell_records::registers::Registers;
     use {rtdb_value::timestamp::Timestamp, rtdb_trust::capability::{AccessTarget, LabelCoverage, PoolSigner}};
 
     fn pool_tls_key() -> rcgen::KeyPair {

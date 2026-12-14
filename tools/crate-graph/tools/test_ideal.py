@@ -18,9 +18,9 @@ def package(dependencies=()):
 class Architecture(unittest.TestCase):
     def test_adapter_server_production_edges_reach_the_protocol_rule(self):
         packages = {name: package() for name in ideal.MAP}
-        implementation_crates = ('identity', 'store', 'writer')
+        implementation_crates = ('store', 'writer')
         packages['rtdb-adapter-server'] = package(
-            [(dst, None) for dst in ('value', 'database', 'cell', *implementation_crates)]
+            [(dst, None) for dst in ('value', 'database', 'cell', 'cell-records', 'cell-membership', 'cell-due', 'identity', *implementation_crates)]
             + [(dst, 'dev') for dst in implementation_crates]
         )
         self.assertEqual(ideal.inversions(packages), {
@@ -64,6 +64,14 @@ class Architecture(unittest.TestCase):
         self.assertEqual(ideal.MAP['rtdb-grpc'], 'Protocols')
         self.assertTrue(ideal.permits('rtdb-cell', 'rtdb-net', 'normal'))
         self.assertFalse(ideal.permits('rtdb-cell', 'rtdb-session', 'normal'))
+
+    def test_cell_crates_depend_toward_records(self):
+        ordered = ('rtdb-cell-records', 'rtdb-cell-membership', 'rtdb-cell-due', 'rtdb-cell')
+        for index, owner in enumerate(ordered):
+            for leaf in ordered[:index]:
+                with self.subTest(owner=owner, leaf=leaf):
+                    self.assertTrue(ideal.permits(owner, leaf, 'normal'))
+                    self.assertFalse(ideal.permits(leaf, owner, 'normal'))
 
     def test_roots_and_leaves_have_incoming_restrictions(self):
         self.assertTrue(ideal.permits('rtdb-cli', 'rtdb-host', 'normal'))
@@ -149,6 +157,9 @@ class Architecture(unittest.TestCase):
     def test_each_forbidden_edge_fires_under_every_dependency_kind(self):
         self.assertEqual(set(ideal.FORBIDDEN), {
             ('rtdb-adapter-api', 'rtdb-cell'),
+            ('rtdb-adapter-api', 'rtdb-cell-due'),
+            ('rtdb-adapter-api', 'rtdb-cell-membership'),
+            ('rtdb-adapter-api', 'rtdb-cell-records'),
             ('rtdb-adapter-api', 'rtdb-database'),
             ('rtdb-adapter-api', 'rtdb-session'),
             ('rtdb-adapter-server', 'rtdb-session'),
@@ -164,17 +175,36 @@ class Architecture(unittest.TestCase):
             ('rtdb-native-api', 'rtdb-fold-persisted'),
             ('rtdb-native-api', 'rtdb-row-deadlines'),
             ('rtdb-native-api', 'rtdb-store'),
-            ('rtdb-sql-indexes', 'rtdb-store'),
-            ('rtdb-sql-indexes', 'tokio'),
-            ('rtdb-session', 'rtdb-cell'),
-            ('rtdb-session', 'rtdb-fold-core'),
+            ('rtdb-pgwire', 'rtdb-blob'),
+            ('rtdb-pgwire', 'rtdb-catalog'),
+            ('rtdb-pgwire', 'rtdb-erase-ledger'),
+            ('rtdb-pgwire', 'rtdb-fold-core'),
+            ('rtdb-pgwire', 'rtdb-fold-persisted'),
+            ('rtdb-pgwire', 'rtdb-keys'),
+            ('rtdb-pgwire', 'rtdb-lineage'),
+            ('rtdb-pgwire', 'rtdb-log'),
+            ('rtdb-pgwire', 'rtdb-maintenance'),
+            ('rtdb-pgwire', 'rtdb-plan'),
+            ('rtdb-pgwire', 'rtdb-query'),
+            ('rtdb-pgwire', 'rtdb-resolve'),
+            ('rtdb-pgwire', 'rtdb-sql'),
+            ('rtdb-pgwire', 'rtdb-tx'),
+            ('rtdb-pgwire', 'rtdb-unit-store'),
+            ('rtdb-pgwire', 'rtdb-writer'),
             ('rtdb-session', 'rtdb-catalog'),
+            ('rtdb-session', 'rtdb-cell'),
+            ('rtdb-session', 'rtdb-cell-due'),
+            ('rtdb-session', 'rtdb-cell-membership'),
+            ('rtdb-session', 'rtdb-cell-records'),
             ('rtdb-session', 'rtdb-cow-tree'),
             ('rtdb-session', 'rtdb-erase-ledger'),
+            ('rtdb-session', 'rtdb-fold-core'),
             ('rtdb-session', 'rtdb-fold-persisted'),
             ('rtdb-session', 'rtdb-row-deadlines'),
             ('rtdb-session', 'rtdb-store'),
             ('rtdb-session', 'rtdb-writer'),
+            ('rtdb-sql-indexes', 'rtdb-store'),
+            ('rtdb-sql-indexes', 'tokio'),
         })
         for src, dst in ideal.FORBIDDEN:
             for kind in (None, 'build', 'dev'):

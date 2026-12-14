@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
 use super::*;
-use crate::records::{MoveAuthority, Relocation, RouteGeneration, RouteRecord};
+use rtdb_cell_records::records::{MoveAuthority, Relocation, RouteGeneration, RouteRecord};
 
 use pressure::{JournalWindow, PoolPressure};
 
@@ -76,7 +76,7 @@ impl ControlPlane {
     async fn balance_cell(&self, journals: &mut BTreeMap<Pool, JournalWindow>) -> Result<()> {
         let records = self.desk.records();
         let cell = self.desk.cell();
-        let now = crate::timing::wall_millis(self.wall.as_ref());
+        let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
         let mut classes = BTreeMap::<PoolClass, Vec<Pool>>::new();
         let mut pressure = BTreeMap::new();
         for (pool, _) in self.membership().pool_views() {
@@ -85,7 +85,7 @@ impl ControlPlane {
                 if let Err(error) = journal.refresh(records, cell, &pool, now).await {
                     tracing::debug!(pool = pool.as_str(), code = %error.code, "The journal rate was unavailable");
                 }
-                let observed_at = crate::timing::wall_millis(self.wall.as_ref());
+                let observed_at = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
                 let observed = self.membership().pool(&pool)
                     .map_or_else(PoolPressure::default, |view| PoolPressure::observe(&view, journal, observed_at));
                 pressure.insert(pool.clone(), observed);
@@ -156,7 +156,7 @@ impl ControlPlane {
             BalanceWork::Retire(pool) => {
                 match self.desk.records().retire_route_pool(self.desk.cell(), &pool).await {
                     Ok(_) => {}
-                    Err(error) if error.code == crate::errors::POOL_NOT_EMPTY => {}
+                    Err(error) if error.code == rtdb_cell_records::errors::POOL_NOT_EMPTY => {}
                     Err(error) => return Err(error),
                 }
                 None
@@ -180,7 +180,7 @@ impl ControlPlane {
                 for route in snapshot.routes {
                     let to = match self.choose_pool(class, route.database, Some(&domain), Some(pool)).await {
                         Ok(to) => to,
-                        Err(error) if error.code == crate::errors::NO_NODE => break,
+                        Err(error) if error.code == rtdb_cell_records::errors::NO_NODE => break,
                         Err(error) => return Err(error),
                     };
                     if let Some(work) = self.plan_move(route, to).await? {
@@ -206,7 +206,7 @@ impl ControlPlane {
         for pool in pools {
             match records.require_open_route_pool(cell, pool).await {
                 Ok(()) => {}
-                Err(error) if error.code == crate::errors::POOL_CLOSED => continue,
+                Err(error) if error.code == rtdb_cell_records::errors::POOL_CLOSED => continue,
                 Err(error) => return Err(error),
             }
             if let Some(domain) = records.pool_domain(pool).await? {
@@ -218,7 +218,7 @@ impl ControlPlane {
             for database in source_load.hot_databases() {
                 let Some(route) = records.read_route(cell, database).await? else { continue };
                 if route.value.pool != *source { continue; }
-                let now = crate::timing::wall_millis(self.wall.as_ref());
+                let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
                 let candidates = open.iter().filter_map(|(pool, candidate_domain)| {
                     let PlacementCapacity::Available(weight) = self.membership().placement_capacity(pool, now) else {
                         return None;
@@ -250,7 +250,7 @@ impl ControlPlane {
                 .is_some_and(|bound| bound.value.database == route.database) => Some(DatabaseName::parse(&name)?),
             _ => None,
         };
-        let now = crate::timing::wall_millis(self.wall.as_ref());
+        let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
         if !matches!(self.membership().placement_capacity(&to, now), PlacementCapacity::Available(_)) {
             return Ok(None);
         }
@@ -265,13 +265,13 @@ impl ControlPlane {
         let records = self.desk.records();
         let cell = self.desk.cell();
         let owner = Relocation::Balance(work.order);
-        use crate::records::{MoveAdmission, MoveReservation};
+        use rtdb_cell_records::records::{MoveAdmission, MoveReservation};
         let source = match records.reserve_route_move(
             cell, &work.from, &work.to, work.db, work.generation, &owner, MoveAdmission::Order { name: None },
         ).await {
             Ok(MoveReservation::Selected(source)) => source,
             Ok(MoveReservation::Lost) => return Ok(false),
-            Err(error) if error.code == crate::errors::POOL_CLOSED
+            Err(error) if error.code == rtdb_cell_records::errors::POOL_CLOSED
                 && !records.holds_move_reservation(cell, work.db, &owner).await? =>
             {
                 return Ok(false);
@@ -285,7 +285,7 @@ impl ControlPlane {
                 Ok(false)
             }
             Err(error) => Err(error),
-            Ok(_) => Err(Anomaly::from_code(crate::errors::ACT_ANSWER, "Pool balance returned without moving the database")),
+            Ok(_) => Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "Pool balance returned without moving the database")),
         }
     }
 }

@@ -1,15 +1,15 @@
 //! Authorizes lifecycle orders and settles their retry receipts.
 
-use crate::standing::ReceiptKey;
+use rtdb_cell_records::standing::ReceiptKey;
 use super::*;
-use crate::records::check_receipt_admission;
+use rtdb_cell_records::records::check_receipt_admission;
 
 const FORK_RESERVATION_MILLIS: i64 = 5 * 60 * 1_000;
 
 pub(super) enum ReceiptClaim {
     Ordinary(Option<Db>),
     Move(Db),
-    Drop(crate::records::DropPlan),
+    Drop(rtdb_cell_records::records::DropPlan),
 }
 
 impl ReceiptClaim {
@@ -24,13 +24,13 @@ impl ReceiptClaim {
 
 impl LifecycleDesk {
     pub(crate) async fn raise_stale_work_bound(
-        &self, caller: &CallerScope, founder: Db, request: crate::records::FounderRaise,
+        &self, caller: &CallerScope, founder: Db, request: rtdb_cell_records::records::FounderRaise,
         receipt: &ReceiptKey, now_millis: i64, control: &rtdb_identity::NodeIdentity,
     ) -> Result<rtdb_tx::founder_authority::FounderAuthority> {
         if !matches!(caller, CallerScope::Control { .. }) || receipt.principal != caller.principal()
             || !self.authorizer.admits(caller.principal(), LifecycleTarget::Database(founder), LifecycleVerb::RaiseStaleWorkBound).await?
         {
-            return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "Caller is not authorized to raise this founder's bound"));
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "Caller is not authorized to raise this founder's bound"));
         }
         self.records.raise_stale_work_bound(
             &self.cell, founder, request, receipt, now_millis, self.max_future_skew_millis, control,
@@ -44,28 +44,28 @@ impl LifecycleDesk {
     ) -> Result<LifecycleOutcome> {
         let budget = DispatchBudget::standard();
         if receipt_key.principal != caller.principal() || !caller.admits_pool(&pool) {
-            return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "Caller does not own this Drop receipt"));
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "Caller does not own this Drop receipt"));
         }
         let key = self.records.receipt_key(&pool, receipt_key)?;
         let original = self.records.receipts().read(&key).await?.and_then(|record| record.value.drop_plan);
         let (name, deadline) = match original {
             Some(plan) if plan.database == database => (plan.name, plan.record.unreadable_by_micros),
-            Some(_) => return Err(Anomaly::from_code(crate::errors::RETRY_CONFLICT, "The original Drop names another database")),
+            Some(_) => return Err(Anomaly::from_code(rtdb_cell_records::errors::RETRY_CONFLICT, "The original Drop names another database")),
             None => {
                 let name = self.records.binding(&self.cell, database).await?
                     .and_then(|binding| binding.birth.name).unwrap_or_else(|| database.to_string());
                 let name = DatabaseName::parse(&name)?;
                 if !self.authorizer.admits(caller.principal(), LifecycleTarget::Name(&name), LifecycleVerb::Drop).await? {
-                    return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "Caller is not authorized to Drop this database"));
+                    return Err(Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "Caller is not authorized to Drop this database"));
                 }
                 let LifecycleReadAnswer::ForkTime { lo_micros, .. } = self.dispatcher.read(&pool, LifecycleRead::ForkTime, budget).await?
-                    else { return Err(Anomaly::from_code(crate::errors::ACT_ANSWER, "The pool did not answer the keeper time for Drop")); };
-                (name, self.drop_record(lo_micros, crate::records::DropOrigin::default()).unreadable_by_micros)
+                    else { return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "The pool did not answer the keeper time for Drop")); };
+                (name, self.drop_record(lo_micros, rtdb_cell_records::records::DropOrigin::default()).unreadable_by_micros)
             }
         };
         let record = DropRecord {
             unreadable_by_micros: deadline,
-            origin: crate::records::DropOrigin { caller_label, retry: None, scope_epoch: Some(writer_epoch) },
+            origin: rtdb_cell_records::records::DropOrigin { caller_label, retry: None, scope_epoch: Some(writer_epoch) },
         };
         self.admit_until(caller, receipt_key, now_millis, LifecycleRequest::Drop {
             name, pool, db: database, record, scope: DropScope::Ordinary,
@@ -102,14 +102,14 @@ impl LifecycleDesk {
     ) -> Result<LifecycleOutcome> {
         let pool = request.pool().clone();
         if receipt_key.principal != caller.principal() {
-            return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "Caller does not own this lifecycle receipt"));
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "Caller does not own this lifecycle receipt"));
         }
         if !caller.admits_pool(&pool) {
-            return Err(Anomaly::from_code(crate::errors::POOL_SCOPE, format!("Caller is not authorized to act on pool {pool}")));
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::POOL_SCOPE, format!("Caller is not authorized to act on pool {pool}")));
         }
-        let verb = request.base_verb().ok_or_else(crate::extension::unsupported)?;
+        let verb = request.base_verb().ok_or_else(rtdb_cell_records::extension::unsupported)?;
         if !self.authorizer.admits(caller.principal(), request.target(), verb).await? {
-            return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "Caller is not authorized for this lifecycle verb"));
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "Caller is not authorized for this lifecycle verb"));
         }
 
         let mut fingerprint = request.fingerprint()?;
@@ -122,11 +122,11 @@ impl LifecycleDesk {
                     .chain_update(&source.birth_key).finalize().into();
                 Some(copy)
             }
-            (_, Some(_)) => return Err(Anomaly::from_code(crate::errors::ACCESS_DENIED, "Copy authorization requires its exact attachment")),
+            (_, Some(_)) => return Err(Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "Copy authorization requires its exact attachment")),
         };
         if let LifecycleRequest::MovePool { name, from_pool, to_pool, db, route_generation } = request {
             if !caller.admits_pool(&to_pool) {
-                return Err(Anomaly::from_code(crate::errors::POOL_SCOPE, "Caller is not authorized for the destination pool"));
+                return Err(Anomaly::from_code(rtdb_cell_records::errors::POOL_SCOPE, "Caller is not authorized for the destination pool"));
             }
             return self.settle_pool_move(name, from_pool, to_pool, db, route_generation, receipt_key, now_millis, fingerprint, budget).await;
         }
@@ -142,12 +142,12 @@ impl LifecycleDesk {
             parent_db, child, cut, evidence, filter, feed_key, history_window, custody_edep, ..
         } = &request {
             if parent_db == child {
-                return Err(Anomaly::from_code(crate::errors::FORK, "A fork requires a distinct child database"));
+                return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK, "A fork requires a distinct child database"));
             }
             if let Some(filter) = filter {
                 rtdb_history::fork_filter::admit_fork_filter(filter)?;
                 if cut.time_micros.is_none() {
-                    return Err(Anomaly::from_code(crate::errors::FORK_EVIDENCE, "A filtered fork requires an exact cut time"));
+                    return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_EVIDENCE, "A filtered fork requires an exact cut time"));
                 }
             }
             let window = self.policy.resolve(*history_window)?;
@@ -156,7 +156,7 @@ impl LifecycleDesk {
                     if self.records.fork_disposition(pool_ref, *child).await?.is_some_and(|state| {
                         matches!(state.value, ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. })
                     }) {
-                        return Err(Anomaly::from_code(crate::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork"));
+                        return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork"));
                     }
                     let expires_at = self.prepare_fork_expiry(pool_ref, receipt_key, fingerprint, budget).await?;
                     self.dispatch(pool_ref, LifecycleAct::PrepareFork {
@@ -180,7 +180,7 @@ impl LifecycleDesk {
                     let keep_as = match (keep_as, selected) {
                         (None, None) => None,
                         (Some(name), Some(child)) => Some((name.clone(), child)),
-                        _ => return Err(Anomaly::from_code(crate::errors::ACT_OUTCOME, "The Restore receipt has a different kept database plan")),
+                        _ => return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_OUTCOME, "The Restore receipt has a different kept database plan")),
                     };
                     self.dispatch(pool_ref, LifecycleAct::Restore {
                         custody_edep: *custody_edep,
@@ -196,10 +196,10 @@ impl LifecycleDesk {
 
         if let LifecycleRequest::Drop { name, db, record, scope, .. } = &request {
             let mut selected = record.clone();
-            selected.origin.retry = Some(crate::records::RetryId::new(
+            selected.origin.retry = Some(rtdb_cell_records::records::RetryId::new(
                 caller.principal(), receipt_key.key.as_bytes(),
             ));
-            let plan = crate::records::DropPlan { database: *db, name: name.clone(), record: selected };
+            let plan = rtdb_cell_records::records::DropPlan { database: *db, name: name.clone(), record: selected };
             return self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, ReceiptClaim::Drop(plan),
                 |_, _, _| async move {
                     let key = self.records.receipt_key(pool_ref, receipt_key)?;
@@ -249,12 +249,12 @@ impl LifecycleDesk {
             LifecycleRequest::Attach { child, name, .. } => LifecycleAct::Attach { name: name.clone(), db: *child },
             LifecycleRequest::DiscardFork { db, order, target, .. } => {
                 if target.parent == *db {
-                    return Err(Anomaly::from_code(crate::errors::FORK, "A fork requires a distinct child database"));
+                    return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK, "A fork requires a distinct child database"));
                 }
                 if let Some(filter) = &target.filter {
                     rtdb_history::fork_filter::admit_fork_filter(filter)?;
                     if target.cut.time_micros.is_none() {
-                        return Err(Anomaly::from_code(crate::errors::FORK_EVIDENCE, "A filtered fork requires an exact cut time"));
+                        return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_EVIDENCE, "A filtered fork requires an exact cut time"));
                     }
                 }
                 let expected_feed_key = rtdb_log::feed_key::at_birth(&target.feed_key, db.0);
@@ -277,7 +277,7 @@ impl LifecycleDesk {
             LifecycleRequest::Resume { db, suspended_epoch, expected_cut, retry_key, .. } => {
                 LifecycleAct::Resume {
                     db: *db, suspended_epoch: *suspended_epoch, expected_cut: *expected_cut,
-                    order: crate::standing::ResumeOrder {
+                    order: rtdb_cell_records::standing::ResumeOrder {
                         key: receipt_key.clone(), fingerprint, retry_key: retry_key.clone(),
                     },
                 }
@@ -288,11 +288,11 @@ impl LifecycleDesk {
             }
             LifecycleRequest::SealTerminal { name, db, evidence, .. } => {
                 if evidence.database != *db {
-                    return Err(Anomaly::from_code(crate::errors::TERMINAL_EVIDENCE, "Terminal-seal evidence names another database"));
+                    return Err(Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_EVIDENCE, "Terminal-seal evidence names another database"));
                 }
                 evidence.validate_split()?;
                 if evidence.retain_for > self.policy.max_window.as_secs() {
-                    return Err(Anomaly::from_code(crate::errors::TERMINAL_RETENTION, format!(
+                    return Err(Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_RETENTION, format!(
                             "This history policy allows a terminal retention hold of at most {} seconds",
                             self.policy.max_window.as_secs()
                         )));
@@ -314,7 +314,7 @@ impl LifecycleDesk {
             LifecycleRequest::EditCensusRegister { name, db, declaration, .. } => {
                 LifecycleAct::EditCensusRegister { name: name.clone(), db: *db, declaration: declaration.clone() }
             }
-            LifecycleRequest::Extension { .. } => return Err(crate::extension::unsupported()),
+            LifecycleRequest::Extension { .. } => return Err(rtdb_cell_records::extension::unsupported()),
         };
 
         let request_ref = &request;
@@ -323,20 +323,20 @@ impl LifecycleDesk {
                 self.records.require_open_route_pool(&self.cell, pool_ref).await?;
             }
             if let LifecycleRequest::Create { founder, planned, name, class, audience, .. } = request_ref {
-                let owner = crate::records::RetryId::new(caller.principal(), receipt_key.key.as_bytes());
+                let owner = rtdb_cell_records::records::RetryId::new(caller.principal(), receipt_key.key.as_bytes());
                 let provision = match founder {
                     FounderProvision::Declare { stale_work_bound_micros } => {
-                        let provision = crate::records::Provisioned {
+                        let provision = rtdb_cell_records::records::Provisioned {
                             owner,
                             request: rtdb_value::ordered_hex::hex_bytes(&fingerprint),
                             pool: pool_ref.clone(),
                             stale_work_bound_micros: *stale_work_bound_micros,
                         };
-                        let birth = crate::records::NamedRecord {
+                        let birth = rtdb_cell_records::records::NamedRecord {
                             class: *class,
                             birth_access: Some(TenantAccess::restricted(audience.clone())),
                             provisioned: Some(provision.clone()),
-                            ..crate::records::NamedRecord::new(name.as_str())
+                            ..rtdb_cell_records::records::NamedRecord::new(name.as_str())
                         };
                         self.records.create_named(&self.cell, *planned, &birth).await?;
                         provision
@@ -345,12 +345,12 @@ impl LifecycleDesk {
                         provision.clone()
                     }
                     FounderProvision::Reserved(_) => return Err(Anomaly::from_code(
-                        crate::errors::CLAIMED_ID_TAKEN, "The founder reservation belongs to a different birth",
+                        rtdb_cell_records::errors::CLAIMED_ID_TAKEN, "The founder reservation belongs to a different birth",
                     )),
                 };
                 let birth = self.records.named(&self.cell, *planned).await?;
                 if birth.as_ref().and_then(|birth| birth.value.provisioned.as_ref()) != Some(&provision) {
-                    return Err(Anomaly::from_code(crate::errors::CLAIMED_ID_TAKEN, "The database id belongs to a different birth"));
+                    return Err(Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN, "The database id belongs to a different birth"));
                 }
             }
 
@@ -443,16 +443,16 @@ impl LifecycleDesk {
                 if created_fresh && !matches!(claim, ReceiptClaim::Move(_)) {
                     let _ = self.records.delete_unfinished_receipt(pool, receipt_key, fingerprint).await;
                 }
-                return Err(crate::errors::receipt_expired());
+                return Err(rtdb_cell_records::errors::receipt_expired());
             }
             ReceiptAdmissionStep::FutureSkew => {
                 if created_fresh && !matches!(claim, ReceiptClaim::Move(_)) {
                     let _ = self.records.delete_unfinished_receipt(pool, receipt_key, fingerprint).await;
                 }
-                return Err(Anomaly::from_code(crate::errors::RECEIPT_SKEW, "Retry key issued_at exceeds allowed clock skew"));
+                return Err(Anomaly::from_code(rtdb_cell_records::errors::RECEIPT_SKEW, "Retry key issued_at exceeds allowed clock skew"));
             }
             ReceiptAdmissionStep::Conflict => {
-                return Err(Anomaly::from_code(crate::errors::RETRY_CONFLICT, "Retry key was already used for a different lifecycle request"));
+                return Err(Anomaly::from_code(rtdb_cell_records::errors::RETRY_CONFLICT, "Retry key was already used for a different lifecycle request"));
             }
             ReceiptAdmissionStep::Replay(outcome) => return Ok(outcome),
             ReceiptAdmissionStep::Dispatch => {}
@@ -489,7 +489,7 @@ impl LifecycleDesk {
             .ok_or_else(unsettled)?;
         if let Some(expires_at) = known.value.fork_expires_at { return Ok(expires_at); }
         let LifecycleReadAnswer::ForkTime { lo_micros, .. } = self.dispatcher.read(pool, LifecycleRead::ForkTime, budget).await?
-            else { return Err(Anomaly::from_code(crate::errors::ACT_ANSWER, "The pool did not answer the fork keeper time")); };
+            else { return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "The pool did not answer the fork keeper time")); };
         let expires_at = lo_micros.div_euclid(1_000).saturating_add(FORK_RESERVATION_MILLIS);
         let outcome = records.cas_update(&key, rtdb_store::register::DEFAULT_CAS_BUDGET, |current| {
             let Some(current) = current.filter(|record| record.request_fingerprint == fingerprint
@@ -534,7 +534,7 @@ impl LifecycleDesk {
             FinishReceiptStep::Recorded(recorded) | FinishReceiptStep::ReplayWinner(recorded) => {
                 Ok(recorded)
             }
-            FinishReceiptStep::Conflict => Err(Anomaly::from_code(crate::errors::RETRY_CONFLICT, "Retry key was already used for a different lifecycle request")),
+            FinishReceiptStep::Conflict => Err(Anomaly::from_code(rtdb_cell_records::errors::RETRY_CONFLICT, "Retry key was already used for a different lifecycle request")),
             FinishReceiptStep::Unavailable => {
                 let latest_watermark = self
                     .records

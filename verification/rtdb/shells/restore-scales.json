@@ -161,7 +161,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/floor_evidence.rs"
+        "rust/crates/cell-records/src/floor_evidence.rs"
       ],
       "require": {
         "Heads resolves its positive floor by version": "let boundary = exact_floor_frame\\(&VerifiedFloorFrames,\\s*log, head, history, Version\\(floor\\.position\\)\\)\\.await\\?;\\s+return Ok\\(FloorEvidence::Exact \\{ floor, boundary \\}\\);"
@@ -185,7 +185,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/seal_history.rs"
+        "rust/crates/cell-records/src/seal_history.rs"
       ],
       "require": {
         "SealsAfter checks undone intervals in the signed endpoint version": "if frame\\.position\\(\\)\\? != boundary \\|\\| !frame\\.witness\\.genesis\\.db\\.same_database\\(&log\\.db\\) \\{\\s+return Err\\(HistoryError::Discontinuous\\);\\s+\\}\\s+if first == Some\\(boundary\\) && let Some\\(\\(segment, chain\\)\\) = genesis \\{\\s+let opened = &frame\\.witness\\.genesis;\\s+if opened\\.base != boundary \\|\\| opened\\.id\\(\\) != segment \\|\\| chain_base\\(segment\\) != chain \\{\\s+return Err\\(HistoryError::Discontinuous\\);\\s+\\}\\s+\\}\\s+let version = frame\\.checked_home_version\\(log\\.database\\(\\)\\.into\\(\\), boundary, log\\.facts\\(\\)\\)\\?;\\s+if let Some\\(mark\\) = observed\\.undone_restore\\(&log\\.db, version\\)\\? \\{"
@@ -193,7 +193,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/seal_history.rs"
+        "rust/crates/cell-records/src/seal_history.rs"
       ],
       "require": {
         "a restore's predecessor is a Restored opening the index resolves, or the successor's birth whose F′ it is (SHARD-v2 R60 RV2, A9)": "if let Some\\(restore\\) = rtdb_reclaim_ledger::receipt_seals::restore_marker\\(self\\.store\\.as_ref\\(\\), &self\\.domain, &log\\.db, version, log\\.facts\\(\\)\\)\\.await\\? \\{\\s*return Ok\\(Predecessor::Restored\\(restore\\)\\);\\s*\\}\\s*if let Some\\(birth\\) = self\\.kept_any_birth\\(log\\)\\.await\\? \\{\\s*let opening = birth\\.frame\\.verify\\(&birth\\.witness, birth\\.witness\\.genesis\\.base\\)\\?;\\s*if log\\.facts\\(\\)\\.succession_first\\(&opening\\)\\? == Some\\(version\\) \\{\\s*return Ok\\(Predecessor::Succession\\(birth\\)\\);\\s*\\}\\s*\\}\\s*Err\\(HistoryError::Unsealable\\)"
@@ -204,7 +204,7 @@
         "rust/crates/cell/src/head_access/floors.rs"
       ],
       "require": {
-        "a predecessor at the successor's birth mark retired the birth incarnation (SHARD-v2 R60 RV2)": "Some\\(version\\) => match history\\.predecessor\\(log, version\\)\\.await\\? \\{\\s+crate::seal_history::Predecessor::Restored\\(previous\\) => \\{\\s+let previous = previous\\.marker_position\\(\\);\\s+if previous >= entry\\.marker_position\\(\\) \\{ return Err\\(HistoryError::Discontinuous\\); \\}\\s+Some\\(previous\\)\\s+\\}\\s+crate::seal_history::Predecessor::Succession\\(_\\) => None,"
+        "a predecessor at the successor's birth mark retired the birth incarnation (SHARD-v2 R60 RV2)": "Some\\(version\\) => match history\\.predecessor\\(log, version\\)\\.await\\? \\{\\s+rtdb_cell_records::seal_history::Predecessor::Restored\\(previous\\) => \\{\\s+let previous = previous\\.marker_position\\(\\);\\s+if previous >= entry\\.marker_position\\(\\) \\{ return Err\\(HistoryError::Discontinuous\\); \\}\\s+Some\\(previous\\)\\s+\\}\\s+rtdb_cell_records::seal_history::Predecessor::Succession\\(_\\) => None,"
       }
     },
     {

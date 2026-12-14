@@ -100,7 +100,7 @@
       ],
       "require": {
         "a hot local head must park and only cold heads classify as parked": "if\\ current\\.pool\\.name\\.as_str\\(\\)\\ !=\\ here\\.as_str\\(\\)\\ \\{[\\s\\S]*?return\\ Place::Ended\\ \\{\\ moved:\\ Some\\(pool_of\\(\\&current\\.pool\\)\\)\\ \\};[\\s\\S]*?Head::End \\{ \\.\\. \\} => Place::Ended \\{ moved: None \\},\\s*Head::Hot \\{ writer, \\.\\. \\} if \\*writer != me => Place::Writer\\(\\*writer\\),\\s*Head::Hot \\{ \\.\\. \\} => Place::Here,\\s*Head::Cold\\(logkeeper_contract::ColdImage \\{ root, \\.\\. \\}\\) => Place::Parked \\{ version: current\\.version, root: root\\.clone\\(\\) \\},",
-        "an unrecorded fork refuses retryably": "Anomaly::from_code\\(crate::errors::TERMINAL_SUCCESSOR_UNRECORDED, format!\\("
+        "an unrecorded fork refuses retryably": "Anomaly::from_code\\(rtdb_cell_records::errors::TERMINAL_SUCCESSOR_UNRECORDED, format!\\("
       }
     },
     {
@@ -244,7 +244,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/errors.rs"
+        "rust/crates/cell-records/src/errors.rs"
       ],
       "require": {
         "TERMINAL_SUCCESSOR_UNRECORDED is declared rtdb.multi/terminal-successor-unrecorded with kind Kind::Unavailable(UnavailableKind::Unavailable)": "pub\\s+const\\s+TERMINAL_SUCCESSOR_UNRECORDED:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb\\.multi/terminal\\-successor\\-unrecorded\",\\s*Kind::Unavailable\\(UnavailableKind::Unavailable\\),?\\s*\\);"

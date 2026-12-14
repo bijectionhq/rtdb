@@ -13,8 +13,8 @@
 //!
 //! It NEVER reads or seals a database head.
 
-use crate::extension::ExtensionPayload;
-use crate::dispatch::DispatchBudget;
+use rtdb_cell_records::extension::ExtensionPayload;
+use rtdb_cell_membership::dispatch::DispatchBudget;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -28,12 +28,12 @@ use rtdb_store::register::{Cell, Db, Millis, Pool, UpdateOutcome};
 use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 
-use crate::name::DatabaseName;
+use rtdb_cell_records::name::DatabaseName;
 
 mod genesis;
 pub use genesis::{GenesisCreator, GenesisDatabase};
-use crate::standing::ReceiptKey;
-use crate::records::{
+use rtdb_cell_records::standing::ReceiptKey;
+use rtdb_cell_records::records::{
     ControlRecords, DatabaseClass, DropRecord, ForkDiscard, ForkDiscardTarget, ForkDisposition, ForkPublication, ForkSource,
     HistoryPolicy, LifecycleOutcome, MoveAuthority, ReceiptRecord, Relocation, RouteGeneration,
     TerminalSealEvidenceRecord,
@@ -41,7 +41,7 @@ use crate::records::{
 use rtdb_format::census::CensusRegister;
 use rtdb_history::fork_filter::ForkFilter;
 use crate::decide::{LossEvidence, check_loss_evidence};
-use crate::standing::SuspensionId;
+use rtdb_cell_records::standing::SuspensionId;
 pub use super::receipt_step::{
     ExistingReceipt, FinishReceiptStep, ReceiptAdmissionStep, admit_receipt_step, finish_receipt_step,
 };
@@ -221,7 +221,7 @@ pub enum LifecycleRequest {
         from_pool: Pool,
         to_pool: Pool,
         db: Db,
-        route_generation: crate::records::RouteGeneration,
+        route_generation: rtdb_cell_records::records::RouteGeneration,
     },
     EditHistoryWindow {
         name: DatabaseName,
@@ -356,7 +356,7 @@ impl LifecycleRequest {
     fn fingerprint(&self) -> Result<[u8; 32]> {
         fn json<T: serde::Serialize>(h: &mut Sha256, value: &T) -> Result<()> {
             let bytes = serde_json::to_vec(value)
-                .map_err(|error| Anomaly::from_code(crate::errors::REQUEST_FINGERPRINT, error.to_string()))?;
+                .map_err(|error| Anomaly::from_code(rtdb_cell_records::errors::REQUEST_FINGERPRINT, error.to_string()))?;
             h.update((bytes.len() as u64).to_be_bytes());
             h.update(bytes);
             Ok(())
@@ -549,7 +549,7 @@ impl LifecycleRequest {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FounderProvision {
     Declare { stale_work_bound_micros: Option<u64> },
-    Reserved(crate::records::Provisioned),
+    Reserved(rtdb_cell_records::records::Provisioned),
 }
 
 /// Whether a create's planned id is claimed by this dispatch: the first dispatch of a receipt claims it, and is
@@ -608,7 +608,7 @@ pub enum LifecycleAct {
         retry_digest: [u8; 32],
     },
     Suspend { name: DatabaseName, db: Db, identity: SuspensionId },
-    Resume { db: Db, suspended_epoch: u64, expected_cut: TerminalCut, order: crate::standing::ResumeOrder },
+    Resume { db: Db, suspended_epoch: u64, expected_cut: TerminalCut, order: rtdb_cell_records::standing::ResumeOrder },
     /// The source pool's half of a pool move: `End{Moved{to_pool}}`.
     MovePool { db: Db, to_pool: Pool, authority: MoveAuthority },
     /// The destination pool's half of a pool move: adopt what `from_pool` ended and bind `name` there.
@@ -699,11 +699,11 @@ pub enum TerminalReplay {
     /// The database is still live (no terminal decision stands).
     NoDecision,
     /// A single-successor terminal seal stands with its verified evidence record.
-    Sealed { decision: crate::standing::TerminalDecision, evidence: TerminalSealEvidenceRecord },
+    Sealed { decision: rtdb_cell_records::standing::TerminalDecision, evidence: TerminalSealEvidenceRecord },
     /// A multi-child split terminal seal stands with its verified evidence record.
-    Split { decision: crate::standing::TerminalDecision, evidence: TerminalSealEvidenceRecord },
+    Split { decision: rtdb_cell_records::standing::TerminalDecision, evidence: TerminalSealEvidenceRecord },
     /// The database ended otherwise (dropped, moved, or declared lost).
-    Ended(crate::standing::TerminalDecision),
+    Ended(rtdb_cell_records::standing::TerminalDecision),
     /// No head exists for the database.
     Gone,
 }
@@ -727,7 +727,7 @@ pub struct HeadView {
     pub position: u64,
     pub time_micros: Option<i64>,
     pub writer_epoch: u64,
-    pub standing: crate::standing::Standing,
+    pub standing: rtdb_cell_records::standing::Standing,
 }
 
 /// What a [`LifecycleRead`] answers, variant for variant.
@@ -735,7 +735,7 @@ pub struct HeadView {
 pub enum LifecycleReadAnswer {
     /// `None` before the database's birth.
     Head(Option<HeadView>),
-    RestorePoints(crate::restore_points::RestorePoints),
+    RestorePoints(rtdb_cell_records::restore_points::RestorePoints),
     /// `None` until the child's head carries a signed birth.
     ForkBirth(Option<Vec<u8>>),
     ForkTime { lo_micros: i64, hi_micros: i64 },
@@ -778,7 +778,7 @@ impl LifecycleDesk {
         let budget = DispatchBudget::standard();
         match self.dispatcher.read(pool, LifecycleRead::Head { db }, budget).await? {
             LifecycleReadAnswer::Head(head) => Ok(head.is_some_and(|head| !head.standing.is_ended() && !head.standing.is_quarantined())),
-            _ => Err(Anomaly::from_code(crate::errors::READ_ANSWER, "A pool balance probe did not answer with a head")),
+            _ => Err(Anomaly::from_code(rtdb_cell_records::errors::READ_ANSWER, "A pool balance probe did not answer with a head")),
         }
     }
 
@@ -787,7 +787,7 @@ impl LifecycleDesk {
             LifecycleReadAnswer::Head(head) => Ok(head.is_some_and(|head| {
                 head.standing.is_quarantined() || head.standing.is_ended()
             })),
-            _ => Err(Anomaly::from_code(crate::errors::READ_ANSWER, "A pool balance probe did not answer with a head")),
+            _ => Err(Anomaly::from_code(rtdb_cell_records::errors::READ_ANSWER, "A pool balance probe did not answer with a head")),
         }
     }
 
@@ -805,8 +805,8 @@ impl LifecycleDesk {
 
     /// The record of a drop this desk admits now, its deadline `fork_time_lo_micros` plus the configured legal erasure
     /// bound (K11: stamped per drop, never recomputed).
-    pub fn drop_record(&self, fork_time_lo_micros: i64, origin: crate::records::DropOrigin) -> crate::records::DropRecord {
-        crate::records::DropRecord::stamp(fork_time_lo_micros, self.legal_erasure_bound, origin)
+    pub fn drop_record(&self, fork_time_lo_micros: i64, origin: rtdb_cell_records::records::DropOrigin) -> rtdb_cell_records::records::DropRecord {
+        rtdb_cell_records::records::DropRecord::stamp(fork_time_lo_micros, self.legal_erasure_bound, origin)
     }
 
     pub fn cell(&self) -> &Cell { &self.cell }
@@ -844,7 +844,7 @@ impl LifecycleDesk {
     pub(crate) async fn rotate_grant_root(
         &self, rotation: rtdb_trust::rotation::Rotation,
     ) -> Result<u64> {
-        crate::grant_roots::GrantRoots::new(self.records.store().space().clone(), self.cell.clone())
+        rtdb_cell_records::grant_roots::GrantRoots::new(self.records.store().space().clone(), self.cell.clone())
             .rotate(rotation).await
     }
 }

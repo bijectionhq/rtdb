@@ -12,7 +12,7 @@
     {
       "paths": ["rust/crates/cell/src/databases.rs"],
       "require": {
-        "a job matches the selected worker before it writes and gates the decoded reply": "self\\.dialer\\.open\\(worker\\.target\\(\\)\\)\\.await[\\s\\S]*?self\\.membership\\.still_routes_worker\\(worker, crate::timing::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\)\\)[\\s\\S]*?request_job\\(&mut channel, request\\)\\.await;\\s*channel\\.check_live\\(\\)"
+        "a job matches the selected worker before it writes and gates the decoded reply": "self\\.dialer\\.open\\(worker\\.target\\(\\)\\)\\.await[\\s\\S]*?self\\.membership\\.still_routes_worker\\(worker, rtdb_cell_records::timing::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\)\\)[\\s\\S]*?request_job\\(&mut channel, request\\)\\.await;\\s*channel\\.check_live\\(\\)"
       }
     },
     {
@@ -28,7 +28,7 @@
       }
     },
     {
-      "paths": ["rust/crates/cell/src/membership.rs"],
+      "paths": ["rust/crates/cell-membership/src/membership.rs"],
       "require": {
         "a cache lifetime ranks separately from the membership-selected process and writer key": "let Some\\(id\\) = node_uuid\\(record\\.rank_id\\(\\)\\)[\\s\\S]*?let Some\\(node\\) = node_uuid\\(record\\.node\\.as_str\\(\\)\\)[\\s\\S]*?CacheRoute \\{ node, address: addr\\.to_owned\\(\\), key: record\\.writer_key\\(\\) \\}"
       }

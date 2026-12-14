@@ -14,16 +14,16 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use crate::standing::errors::STANDING_STATE;
+use rtdb_cell_records::standing::errors::STANDING_STATE;
 use rtdb_format::census::CensusRegister;
 use rtdb_history::fork_filter::ForkFilter;
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use rtdb_writer::EquivocationReport;
 
-use crate::due::{Disposition, DueReporter, DueSet, ReportPosition};
-use crate::name::DatabaseName;
-use crate::records::{
+use rtdb_cell_due::due::{Disposition, DueReporter, DueSet, ReportPosition};
+use rtdb_cell_records::name::DatabaseName;
+use rtdb_cell_records::records::{
     ControlFamily, ControlRecords, DropRecord, ForkDiscard, ForkDiscardTarget, LifecycleOutcome,
     MoveAuthority, MoveGuard, MovePhase, QuarantineEvidenceRecord, RestoreReceipt, TerminalSealEvidenceRecord,
 };
@@ -31,10 +31,10 @@ use crate::decide::{LossEvidence, Place};
 use crate::lifecycle::desk::HeadView;
 use crate::lifecycle::pool_heads::RetireOutcome;
 use rtdb_value::coord::{Lsn, TerminalCut, Version, WriterEpoch};
-use crate::restore_points::RestorePoints;
+use rtdb_cell_records::restore_points::RestorePoints;
 use crate::lifecycle::seats::{Reopening, Rolled};
 use crate::residency::{Residency, Tenancy, TenancyState};
-use crate::standing::{
+use rtdb_cell_records::standing::{
     CompletedResume, ExpectedHead, Quarantine, ResumeOrder, ResumeSelection, Service, Standing, StandingEvent, SuspensionCut, SuspensionId,
     TerminalDecision, quarantined,
 };
@@ -168,7 +168,7 @@ pub struct PreparedFork {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BirthPlan {
     /// A new empty database, born with its census register.
-    Created { founder: crate::records::OpenedFounder, window: Duration, census: CensusRegister, custody_edep: Option<u64> },
+    Created { founder: rtdb_cell_records::records::OpenedFounder, window: Duration, census: CensusRegister, custody_edep: Option<u64> },
     /// A child of `parent` at its `cut_position`, optionally filtered to admitted key ranges.
     Forked { parent: Db, cut_position: u64, filter: Option<ForkFilter>, window: Duration, custody_edep: Option<u64> },
     /// The successor of a database declared lost, inheriting its newest durable root.
@@ -184,7 +184,7 @@ pub struct Born {
     pub writer_epoch: u64,
     /// The signed birth (created or forked) as Create, Attach and head evidence carry it.
     pub birth_bytes: Vec<u8>,
-    pub loss_cut: Option<crate::records::LossRecord>,
+    pub loss_cut: Option<rtdb_cell_records::records::LossRecord>,
 }
 
 /// Exact seals for both ends of the erase-only interval selected by Resume.
@@ -233,7 +233,7 @@ pub enum NameWrite {
     /// `Bound{db} → Dropped{db}`: the drop's `End` stands.
     Drop { name: DatabaseName, db: Db },
     /// `Bound{lost} → Bound{successor}`: the declared loss's `End` stands.
-    Succeed { name: DatabaseName, lost: Db, successor: Db, loss_cut: Option<crate::records::LossRecord> },
+    Succeed { name: DatabaseName, lost: Db, successor: Db, loss_cut: Option<rtdb_cell_records::records::LossRecord> },
 }
 
 fn drop_projections(db: Db, evidence: DropEvidence) -> Vec<PostSealRecord> {
@@ -492,7 +492,7 @@ impl LifecycleActs {
             match record {
                 PostSealRecord::DropEvidence(ev) => {
                     if self.records.record_drop(&self.pool, db, &ev).await? != ev {
-                        return Err(Anomaly::from_code(crate::errors::TERMINAL_EVIDENCE_UNSETTLED,
+                        return Err(Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_EVIDENCE_UNSETTLED,
                             "The Drop projection disagrees with the selected keeper evidence"));
                     }
                 }
@@ -509,10 +509,9 @@ impl LifecycleActs {
     async fn write_name(&self, write: NameWrite) -> Result<()> {
         match write {
             NameWrite::Adopt { name, db, from, authority } => {
-                let guard = MoveGuard {
-                    records: &self.records, cell: &self.cell, database: db, from: &from, to: &self.pool,
-                    authority: &authority, phase: MovePhase::Adopt,
-                };
+                let guard = MoveGuard::new(
+                    &self.records, &self.cell, db, &from, &self.pool, &authority, MovePhase::Adopt,
+                );
                 self.records.bind_adopted_name(name.as_str(), &guard).await
             }
             NameWrite::Drop { name, db } => self.records.drop_name(&self.pool, name.as_str(), db).await,

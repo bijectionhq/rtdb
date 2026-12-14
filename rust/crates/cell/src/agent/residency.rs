@@ -14,7 +14,10 @@ use tokio::{sync::watch::Receiver, time::Instant};
 #[cfg(test)]
 use rtdb_value::timestamp::Timestamp;
 
-use crate::{databases::WriterDatabases, decide::{self, Place}, outcome::Outcome, due_queue::{DueKind, DueMarker}, due_runner::MIN_TICK, dispatch::DispatchBudget, lifecycle::{dispatch_unavailable, acts::{Handed, LifecycleActs, WakeBasis}, seats::{Reopening, Rolled, SeatKind, Seats, erase_only_refusal}}, membership::{HotWriter, NamedWriter}, peer::{Verdict, catalog_name}, seat::Seat};
+use crate::{databases::WriterDatabases, decide::{self, Place}, peer::{Verdict, catalog_name}, seat::Seat};
+use crate::lifecycle::{dispatch_unavailable, acts::{Handed, LifecycleActs, WakeBasis}, seats::{Reopening, Rolled, SeatKind, Seats, erase_only_refusal}};
+use rtdb_cell_membership::{outcome::Outcome, dispatch::DispatchBudget, membership::{HotWriter, NamedWriter}};
+use rtdb_cell_due::{due_queue::{DueKind, DueMarker}, due_runner::MIN_TICK};
 
 use super::{
     AgentOptions,
@@ -159,7 +162,8 @@ impl NodeServing {
 
     /// A departed database has no local attachment. Its published binding can still answer a wake with a redirect.
     async fn departed_wake(&self, db: Db) -> Result<Verdict> {
-        use crate::{head_evidence, records::Departure};
+        use crate::head_evidence;
+        use rtdb_cell_records::records::Departure;
 
         let registers = self.seats.registers();
         let records = registers.control_records();
@@ -175,7 +179,7 @@ impl NodeServing {
         Ok(match head_evidence::checked_departure(&records, cell, source, db, &observed.head).await? {
             Departure::Moved(route) if route.pool == binding.pool && route.generation == binding.route_generation =>
                 Verdict::Moved { pool: route.pool, route_generation: route.generation },
-            Departure::Moved(_) => return Err(Anomaly::from_code(crate::errors::MOVE_IN_FLIGHT, "The wake observed a change to the database's route")),
+            Departure::Moved(_) => return Err(Anomaly::from_code(rtdb_cell_records::errors::MOVE_IN_FLIGHT, "The wake observed a change to the database's route")),
             Departure::Gone => Verdict::Gone,
         })
     }
@@ -285,10 +289,10 @@ impl NodeServing {
             Ok(Outcome::Elsewhere { .. }) => {
                 let records = self.seats.registers().control_records();
                 Ok(match records.departure(self.seats.cell(), self.seats.pool(), db).await? {
-                    crate::records::Departure::Moved(route) => {
+                    rtdb_cell_records::records::Departure::Moved(route) => {
                         Verdict::Moved { pool: route.pool, route_generation: route.generation }
                     }
-                    crate::records::Departure::Gone => Verdict::Gone,
+                    rtdb_cell_records::records::Departure::Gone => Verdict::Gone,
                 })
             }
             Ok(Outcome::Gone) => Ok(Verdict::Gone),
@@ -302,8 +306,8 @@ impl NodeServing {
     async fn writing_verdict(&self, db: Db) -> Result<Verdict> {
         let Some(observed) = self.seats.observe(db).await? else { return Ok(Verdict::Redirect { to: None }) };
         Ok(match decide::place(&observed.head, self.seats.me(), self.seats.pool()) {
-            Place::Here => Verdict::Accept { scope: crate::records::ServingScope {
-                r#ref: crate::records::ScopeRef { database_id: db, writer_epoch: observed.writer_epoch },
+            Place::Here => Verdict::Accept { scope: rtdb_cell_records::records::ServingScope {
+                r#ref: rtdb_cell_records::records::ScopeRef { database_id: db, writer_epoch: observed.writer_epoch },
                 pool: self.seats.pool().clone(),
                 cell: self.seats.cell().clone(),
             } },
@@ -466,8 +470,8 @@ impl NodeServing {
         self.wake_admitted(database, WakeKind::Demand, budget).await
     }
 
-    pub(super) async fn maintain_held(&self, hold: InUse, work: &crate::due_runner::MaintenanceWork, mover: &super::mover::Mover) -> Result<bool> {
-        use crate::due_runner::MaintenanceWork;
+    pub(super) async fn maintain_held(&self, hold: InUse, work: &rtdb_cell_due::due_runner::MaintenanceWork, mover: &super::mover::Mover) -> Result<bool> {
+        use rtdb_cell_due::due_runner::MaintenanceWork;
         use rtdb_typed::submit::{Evidence, Refusal, WindowSide};
         let db = Db(hold.db_id.uuid());
         let seat = hold.attachment.upgrade().ok_or_else(not_held)?;
@@ -482,7 +486,7 @@ impl NodeServing {
                     Ok(owed)
                 }
                 Some(Evidence::Unrecorded(Refusal::OutsideWindow(WindowSide::Early))) => Ok(true),
-                other => Err(Anomaly::from_code(crate::errors::DUE_EXECUTOR, format!("Index stage expiry answered {other:?}"))),
+                other => Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_EXECUTOR, format!("Index stage expiry answered {other:?}"))),
             };
         }
         let cancellation = seat.bind_maintenance()?;
@@ -639,7 +643,7 @@ impl NodeServing {
             };
             if matches!(&current.jobs, JobPlan::Reported(previous) if *previous == inputs) { return Ok(()); }
         }
-        let now = crate::timing::wall_millis(self.presence.wall.as_ref());
+        let now = rtdb_cell_records::timing::wall_millis(self.presence.wall.as_ref());
         let delay = i64::try_from(self.job_delay.as_millis()).unwrap_or(i64::MAX);
         let marker = DueMarker::of_db(self.seats.pool().clone(), now.saturating_add(delay), DueKind::Maintenance, db);
         self.seats.registers().timers().arm(&marker, self.presence.node().as_str()).await?;

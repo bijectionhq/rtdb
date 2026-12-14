@@ -7,11 +7,11 @@ use uuid::Uuid;
 
 use super::*;
 use super::suspension::resume_unsettled;
-use crate::due::DuePurpose;
+use rtdb_cell_due::due::DuePurpose;
 use crate::lifecycle::desk::{DropScope, IdClaim, LifecycleAct};
-use crate::records::{DatabaseClass, ForkDiscard, ForkDisposition, MoveAdmission, MoveReservation, Relocation, RouteClaim, RouteGeneration};
-use crate::restore_points::RestorePoints;
-use crate::standing::Quarantine;
+use rtdb_cell_records::records::{DatabaseClass, ForkDiscard, ForkDisposition, MoveAdmission, MoveReservation, Relocation, RouteClaim, RouteGeneration};
+use rtdb_cell_records::restore_points::RestorePoints;
+use rtdb_cell_records::standing::Quarantine;
 const UNAVAILABLE: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.test/unavailable", rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable));
 
 #[derive(Default)]
@@ -244,7 +244,7 @@ impl HeadAuthority for Trace {
         let mut births = self.births.lock();
         if let Some(index) = births.iter().position(|(born, _)| *born == db) {
             if admission == BirthAdmission::Fresh {
-                return Err(Anomaly::from_code(crate::errors::CLAIMED_ID_TAKEN, format!("{db} is used")));
+                return Err(Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN, format!("{db} is used")));
             }
             assert_eq!(births[index].1, plan, "a retried birth replays the same plan");
             self.events.lock().push(format!("birth-replayed:{db}"));
@@ -272,7 +272,7 @@ impl HeadAuthority for Trace {
 
     async fn require_unused_media(&self, db: Db) -> Result<()> {
         if self.births.lock().iter().any(|(born, _)| *born == db) {
-            return Err(Anomaly::from_code(crate::errors::CLAIMED_ID_TAKEN, format!("{db} is used")));
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN, format!("{db} is used")));
         }
         Ok(())
     }
@@ -299,15 +299,15 @@ impl HeadAuthority for Trace {
     async fn restore_points(&self, _db: Db) -> Result<RestorePoints> {
         self.events.lock().push("points".into());
         Ok(RestorePoints {
-            readable_floor: crate::restore_points::ReadableFloor { system_time_micros: 5, history_window_secs: 60 },
-            restorable: crate::restore_points::RestorableRange { from_micros: 5, through_micros: 9 },
+            readable_floor: rtdb_cell_records::restore_points::ReadableFloor { system_time_micros: 5, history_window_secs: 60 },
+            restorable: rtdb_cell_records::restore_points::RestorableRange { from_micros: 5, through_micros: 9 },
         })
     }
 
     async fn verify_quarantine_bound(&self, _db: Db, evidence: &QuarantineEvidenceRecord, seal: &[u8]) -> Result<u64> {
         assert_eq!(evidence.held.as_deref(), Some(seal), "only the held seal is verified");
         self.events.lock().push("verify-bound".into());
-        self.verified_bound.lock().ok_or_else(|| Anomaly::from_code(crate::errors::QUARANTINE_EVIDENCE, "not resealed"))
+        self.verified_bound.lock().ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::QUARANTINE_EVIDENCE, "not resealed"))
     }
 
     async fn install_quarantine_successor(
@@ -319,7 +319,7 @@ impl HeadAuthority for Trace {
     ) -> Result<()> {
         if *self.successor_outside_bound.lock() {
             self.events.lock().push("successor-outside-bound".into());
-            return Err(Anomaly::from_code(crate::errors::QUARANTINE_OUTSIDE_BOUND, "no exact successor"));
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::QUARANTINE_OUTSIDE_BOUND, "no exact successor"));
         }
         self.events.lock().push(format!("install-successor:@{verified_through}"));
         Ok(())
@@ -395,7 +395,7 @@ fn test_birth_access(cell: &Cell, subject: &str) -> rtdb_database::attached::Ten
 
 fn test_resume_order(number: u8) -> ResumeOrder {
     ResumeOrder {
-        key: crate::standing::ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: number.to_string() },
+        key: rtdb_cell_records::standing::ReceiptKey { issued_at_millis: 1, principal: "owner".into(), key: number.to_string() },
         fingerprint: [number; 32], retry_key: vec![number; 16],
     }
 }
@@ -600,7 +600,7 @@ fn harness_for_pool(
     (trace, acts, residency)
 }
 
-fn name(text: &str) -> crate::name::DatabaseName { crate::name::DatabaseName::parse(text).unwrap() }
+fn name(text: &str) -> rtdb_cell_records::name::DatabaseName { rtdb_cell_records::name::DatabaseName::parse(text).unwrap() }
 
 async fn founder_control() -> rtdb_identity::NodeIdentity {
     use rtdb_identity::{NodeIdentity, NodeSubject, PoolAddress, UrnSubjectCodec, local::LocalAuthority};
@@ -661,11 +661,11 @@ async fn create_births_cold_binds_the_name_and_reports_exact_before_answering_an
         custody_edep: None, name: name("orders"), db, window, class: DatabaseClass::Data,
         census: CensusRegister::ungrouped(), claim: IdClaim::Again,
     }).await.unwrap_err();
-    assert_eq!(another_creator.code, crate::errors::CLAIMED_ID_BOUND);
+    assert_eq!(another_creator.code, rtdb_cell_records::errors::CLAIMED_ID_BOUND);
     assert_eq!(records.binding(&Cell::new("c1"), db).await.unwrap().unwrap().access, binding.access);
 
     let other = acts.act(LifecycleAct::Create { access: test_birth_access(&acts.cell, "alice"), custody_edep: None, name: name("billing"), db, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), claim: IdClaim::First }).await.unwrap_err();
-    assert_eq!(other.code, crate::errors::CLAIMED_ID_TAKEN);
+    assert_eq!(other.code, rtdb_cell_records::errors::CLAIMED_ID_TAKEN);
 
     let taken = acts
         .act(LifecycleAct::Create { access: test_birth_access(&acts.cell, "alice"), custody_edep: None, name: name("orders"), db: Db(Uuid::from_u128(23)), window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), claim: IdClaim::First })
@@ -696,7 +696,7 @@ async fn a_first_claim_is_born_only_where_nothing_used_the_id_and_a_retry_finish
     acts.heads.birth(db, BirthPlan::Created { founder, custody_edep: None, window, census: CensusRegister::ungrouped() }, BirthAdmission::Fresh).await.unwrap();
 
     let refused = acts.act(create(IdClaim::First)).await.unwrap_err();
-    assert_eq!(refused.code, crate::errors::CLAIMED_ID_TAKEN);
+    assert_eq!(refused.code, rtdb_cell_records::errors::CLAIMED_ID_TAKEN);
     assert!(records.name(&Pool::new("p1"), "orders").await.unwrap().is_none(), "a refused claim binds nothing");
 
     acts.act(create(IdClaim::Again)).await.unwrap();
@@ -717,7 +717,7 @@ async fn a_ledger_is_born_with_its_class_and_refuses_fork_restore_and_declared_l
         .act(LifecycleAct::Create { access: test_birth_access(&acts.cell, "alice"), custody_edep: None, name: name("journal"), db: ledger, window, class: DatabaseClass::Data, census: CensusRegister::ungrouped(), claim: IdClaim::First })
         .await
         .unwrap_err();
-    assert_eq!(reclassed.code, crate::errors::CLAIMED_ID_BOUND);
+    assert_eq!(reclassed.code, rtdb_cell_records::errors::CLAIMED_ID_BOUND);
     trace.events.lock().clear();
 
     let fork = acts
@@ -764,7 +764,7 @@ async fn a_ledger_is_born_with_its_class_and_refuses_fork_restore_and_declared_l
         .await
         .unwrap_err();
     for refused in [fork, restore, kept, lost] {
-        assert_eq!(refused.code, crate::errors::LEDGER_CLASS);
+        assert_eq!(refused.code, rtdb_cell_records::errors::LEDGER_CLASS);
     }
     assert!(trace.events.lock().is_empty(), "a refused rebuild seals, births and reports nothing");
     assert_eq!(*trace.quiet_waits.lock(), 0);
@@ -833,7 +833,7 @@ async fn restore_judges_the_target_and_kept_fork_on_the_recorded_version_line() 
     assert!(trace.events.lock().is_empty());
 
     let past = acts.restore(db, Version(51), None, window, [2; 32], None).await.unwrap_err();
-    assert_eq!(past.code, crate::errors::RESTORE_TARGET);
+    assert_eq!(past.code, rtdb_cell_records::errors::RESTORE_TARGET);
 
     let restored = acts.restore(db, Version(40), Some((name("orders-before"), kept)), window, [3; 32], None).await.unwrap();
     assert!(matches!(restored, LifecycleOutcome::Restored { marker_position: 11, kept: Some(kept_db), .. } if kept_db == kept));
@@ -845,7 +845,7 @@ async fn restore_judges_the_target_and_kept_fork_on_the_recorded_version_line() 
 async fn drop_brackets_the_end_seal_writes_drop_evidence_and_a_retry_finishes_the_standing_seal() {
     let (trace, acts, records, _) = harness((4, 10, Standing::default()));
     let db = Db(Uuid::from_u128(40));
-    let record = DropRecord { unreadable_by_micros: 77, origin: crate::records::DropOrigin::default() };
+    let record = DropRecord { unreadable_by_micros: 77, origin: rtdb_cell_records::records::DropOrigin::default() };
     records.bind_name(&Cell::new("c1"), &Pool::new("p1"), "orders", db, RouteClaim::Claim).await.unwrap();
 
     let dropped = acts
@@ -855,11 +855,11 @@ async fn drop_brackets_the_end_seal_writes_drop_evidence_and_a_retry_finishes_th
     assert_eq!(dropped, LifecycleOutcome::Dropped { database: db, end_position: 10, record: record.clone() });
     assert_eq!(*trace.events.lock(), vec!["cover:v5", "end:v5", "exact:v5", "hygiene"]);
     assert_eq!(records.dropped(&Pool::new("p1"), db).await.unwrap(), Some(record.clone()));
-    assert_eq!(records.name(&Pool::new("p1"), "orders").await.unwrap().unwrap().value, crate::records::NameRecord::Dropped { db });
+    assert_eq!(records.name(&Pool::new("p1"), "orders").await.unwrap().unwrap().value, rtdb_cell_records::records::NameRecord::Dropped { db });
 
     trace.events.lock().clear();
     records.forget_drop(&Pool::new("p1"), db).await.unwrap();
-    let retry = DropRecord { unreadable_by_micros: 999, origin: crate::records::DropOrigin::default() };
+    let retry = DropRecord { unreadable_by_micros: 999, origin: rtdb_cell_records::records::DropOrigin::default() };
     let retried = tokio::time::timeout(
         Duration::from_secs(5),
         acts.act(LifecycleAct::Drop { name: name("orders"), db, record: retry, scope: DropScope::Ordinary }),
@@ -867,7 +867,7 @@ async fn drop_brackets_the_end_seal_writes_drop_evidence_and_a_retry_finishes_th
     assert_eq!(records.dropped(&Pool::new("p1"), db).await.unwrap(), Some(record));
     assert_eq!(retried, dropped);
     assert_eq!(*trace.events.lock(), vec!["exact:v5", "hygiene"], "a retry seals nothing and only finishes");
-    assert_eq!(records.name(&Pool::new("p1"), "orders").await.unwrap().unwrap().value, crate::records::NameRecord::Dropped { db });
+    assert_eq!(records.name(&Pool::new("p1"), "orders").await.unwrap().unwrap().value, rtdb_cell_records::records::NameRecord::Dropped { db });
 }
 
 #[tokio::test]
@@ -877,7 +877,7 @@ async fn a_quarantined_database_is_dropped_only_by_an_explicit_drop_of_the_quara
         .unwrap();
     let (trace, acts, records, _) = harness((4, 10, quarantined));
     let db = Db(Uuid::from_u128(41));
-    let record = DropRecord { unreadable_by_micros: 77, origin: crate::records::DropOrigin::default() };
+    let record = DropRecord { unreadable_by_micros: 77, origin: rtdb_cell_records::records::DropOrigin::default() };
 
     let refused = acts
         .act(LifecycleAct::Drop { name: name("orders"), db, record: record.clone(), scope: DropScope::Ordinary })
@@ -988,7 +988,7 @@ async fn accepting_a_quarantine_refuses_evidence_its_standing_does_not_reference
     assert!(matches!(records.quarantine_evidence().create(&key, &forged).await.unwrap(), rtdb_store::register::CasOutcome::Applied(_)));
 
     let refused = acts.act(LifecycleAct::ClearQuarantine { name: name("orders"), db, seal: vec![2] }).await.unwrap_err();
-    assert_eq!(refused.code, crate::errors::QUARANTINE_EVIDENCE);
+    assert_eq!(refused.code, rtdb_cell_records::errors::QUARANTINE_EVIDENCE);
     assert!(trace.events.lock().is_empty());
     assert!(trace.standing.lock().2.is_quarantined());
 }
@@ -1004,7 +1004,7 @@ async fn terminal_seal_writes_its_evidence_before_the_end_it_references_and_is_r
     let prefix = ControlFamily::TerminalSealEvidence.prefix(cell.as_str(), &[&db.to_string()]).unwrap();
 
     let refused = acts.act(LifecycleAct::SealTerminal { name: name("orders"), db, evidence: evidence.clone() }).await.unwrap_err();
-    assert_eq!(refused.code, crate::standing::StandingRefusal::Quarantined.into_anomaly().code);
+    assert_eq!(refused.code, rtdb_cell_records::standing::StandingRefusal::Quarantined.into_anomaly().code);
     assert!(records.terminal_evidence().scan_page(&prefix, None, 1).await.unwrap().0.is_empty());
     assert!(trace.events.lock().is_empty());
 
@@ -1117,7 +1117,7 @@ async fn a_pool_move_preserves_the_sources_suspension_for_the_destination() {
     ).await.unwrap() else { panic!("expected a selected move") };
     let authority = MoveAuthority::Route(stamp);
     let early = source.act(LifecycleAct::MarkMoved { name: Some(name("orders")), db, to_pool: to.clone(), authority: authority.clone() }).await.unwrap_err();
-    assert_eq!(early.code, crate::errors::MOVE_CONFLICT, "a name says Moved only once its database moved");
+    assert_eq!(early.code, rtdb_cell_records::errors::MOVE_CONFLICT, "a name says Moved only once its database moved");
     source.suspend(db, id.clone(), DueSet::empty()).await.unwrap();
     let suspended = source_trace.standing.lock().2.clone();
     source_trace.events.lock().clear();
@@ -1145,7 +1145,7 @@ async fn a_pool_move_preserves_the_sources_suspension_for_the_destination() {
     assert_eq!(marked, LifecycleOutcome::MoveMarked { database: db, to_pool: to.clone() });
     assert_eq!(
         source_records.name(&Pool::new("p1"), "orders").await.unwrap().unwrap().value,
-        crate::records::NameRecord::Moved { db, pool: Pool::new("p2") }
+        rtdb_cell_records::records::NameRecord::Moved { db, pool: Pool::new("p2") }
     );
     source_records.release_route_move(&cell, &from, db, &relocation).await.unwrap();
     source_records.bind_name(&cell, &from, "orders", db, RouteClaim::Keep).await.unwrap();
@@ -1156,7 +1156,7 @@ async fn a_pool_move_preserves_the_sources_suspension_for_the_destination() {
     ).await.unwrap(), MoveReservation::Selected(_)));
     *source_trace.standing.lock() = (12, 24, Standing::default());
     source_trace.events.lock().clear();
-    assert_eq!(source.move_out(db, to, &authority).await.unwrap_err().code, crate::errors::MOVE_CONFLICT);
+    assert_eq!(source.move_out(db, to, &authority).await.unwrap_err().code, rtdb_cell_records::errors::MOVE_CONFLICT);
     assert!(source_trace.events.lock().is_empty());
     let Standing::Live { service: Service::Suspended { identity, .. }, .. } = destination_trace.standing.lock().2.clone() else {
         panic!("a suspended database stays suspended across a pool move");
@@ -1169,7 +1169,7 @@ async fn declared_loss_waits_the_quiet_window_births_the_successor_then_ends_the
     let (trace, acts, records, _) = harness((4, 10, Standing::default()));
     let lost = Db(Uuid::from_u128(70));
     let successor = Db(Uuid::from_u128(71));
-    records.create_named(acts.cell(), lost, &crate::records::NamedRecord::new("orders")).await.unwrap();
+    records.create_named(acts.cell(), lost, &rtdb_cell_records::records::NamedRecord::new("orders")).await.unwrap();
     records.bind_name(&Cell::new("c1"), &Pool::new("p1"), "orders", lost, RouteClaim::Claim).await.unwrap();
 
     let request = LifecycleAct::DeclareLost {
@@ -1203,7 +1203,7 @@ async fn declared_loss_waits_the_quiet_window_births_the_successor_then_ends_the
     let route = records.read_named_route(&Cell::new("c1"), "orders").await.unwrap().unwrap().value;
     assert_eq!(
         (route.database, route.generation),
-        (successor, crate::records::RouteGeneration::FIRST),
+        (successor, rtdb_cell_records::records::RouteGeneration::FIRST),
         "the lost database's route is gone once the loss is sealed, and the successor's is claimed in its pool"
     );
 }
@@ -1289,7 +1289,7 @@ async fn a_wake_seats_at_the_standing_floor_and_reports_the_seat_before_hygiene(
     let (trace, acts, _, _) = harness((4, 10, Standing::default()));
     let db = Db(Uuid::from_u128(100));
     let woken = acts.wake(db, super::WakeBasis::Ordinary, crate::lifecycle::seats::SeatKind::Serving).await.unwrap();
-    assert_eq!(woken, crate::outcome::Outcome::Writing { db });
+    assert_eq!(woken, rtdb_cell_membership::outcome::Outcome::Writing { db });
     assert_eq!(*trace.events.lock(), vec!["seat:v5:e1", "exact:v5", "hygiene"]);
     assert_eq!(*trace.derived.lock(), vec![(db, Disposition::Serving)]);
 }
@@ -1302,10 +1302,10 @@ fn absence_of(version: u64, writer: logkeeper_contract::KeyDigest) -> super::Wak
         ),
         db: logkeeper_contract::DbId(101),
     };
-    let subject = crate::membership::HotWriter::named(
+    let subject = rtdb_cell_membership::membership::HotWriter::named(
         db, version, logkeeper_contract::SegmentId(9), writer, rtdb_store::register::NodeId::new("writer-node"),
     );
-    super::WakeBasis::Absent(crate::membership::WriterAbsence::certified_miss(subject, 0))
+    super::WakeBasis::Absent(rtdb_cell_membership::membership::WriterAbsence::certified_miss(subject, 0))
 }
 
 #[tokio::test]
@@ -1315,13 +1315,13 @@ async fn a_wake_of_a_head_another_node_writes_redirects_unless_the_exact_writer_
     let other = logkeeper_contract::KeyDigest::from([7; 32]);
     *trace.place.lock() = Some(Place::Writer(other));
     let redirected = acts.wake(db, super::WakeBasis::Ordinary, crate::lifecycle::seats::SeatKind::Serving).await.unwrap();
-    assert_eq!(redirected, crate::outcome::Outcome::Redirect { writer: other });
+    assert_eq!(redirected, rtdb_cell_membership::outcome::Outcome::Redirect { writer: other });
     let reevaluated = acts.wake(db, super::WakeBasis::Reevaluate, crate::lifecycle::seats::SeatKind::Serving).await.unwrap();
-    assert_eq!(reevaluated, crate::outcome::Outcome::Redirect { writer: other });
+    assert_eq!(reevaluated, rtdb_cell_membership::outcome::Outcome::Redirect { writer: other });
     assert!(trace.events.lock().is_empty(), "a redirect seals nothing");
 
     let taken = acts.wake(db, absence_of(4, other), crate::lifecycle::seats::SeatKind::Serving).await.unwrap();
-    assert_eq!(taken, crate::outcome::Outcome::Writing { db });
+    assert_eq!(taken, rtdb_cell_membership::outcome::Outcome::Writing { db });
     assert_eq!(*trace.events.lock(), vec!["seat:v5:e1", "exact:v5", "hygiene"]);
 }
 
@@ -1333,7 +1333,7 @@ async fn an_absence_of_another_predecessor_or_writer_seals_nothing() {
     *trace.place.lock() = Some(Place::Writer(other));
     for stale in [absence_of(3, other), absence_of(4, [8; 32])] {
         let answer = acts.wake(db, stale, crate::lifecycle::seats::SeatKind::Serving).await.unwrap();
-        assert_eq!(answer, crate::outcome::Outcome::Redirect { writer: other });
+        assert_eq!(answer, rtdb_cell_membership::outcome::Outcome::Redirect { writer: other });
     }
     assert!(trace.events.lock().is_empty(), "an absence of a different head nominates no fence");
 }
@@ -1376,7 +1376,7 @@ async fn a_handoff_seals_only_the_pinned_head_and_refuses_a_moved_predecessor() 
     assert!(trace.events.lock().is_empty());
 
     let sealed = acts.handoff(db, Handed { version: 4, last_writer }).await.unwrap();
-    assert_eq!(sealed, crate::outcome::Outcome::Writing { db });
+    assert_eq!(sealed, rtdb_cell_membership::outcome::Outcome::Writing { db });
     assert_eq!(*trace.events.lock(), vec!["seat:v5:e1", "exact:v5", "hygiene"]);
 }
 
@@ -1416,7 +1416,8 @@ async fn a_roll_runs_under_the_turn() {
 
 #[tokio::test(start_paused = true)]
 async fn a_move_that_reaches_its_cutoff_waiting_for_the_turn_does_not_fence() {
-    use crate::{dispatch::DispatchBudget, lifecycle::dispatch_unavailable};
+    use rtdb_cell_membership::dispatch::DispatchBudget;
+    use crate::lifecycle::dispatch_unavailable;
 
     let (trace, acts, _, residency) = harness((4, 10, Standing::default()));
     let db = Db(Uuid::from_u128(105));

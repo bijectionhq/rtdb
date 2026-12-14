@@ -2016,12 +2016,12 @@ class ControlPlaneShellTests(ShellCase):
                 "self.restore_drop_timers().await; self.run_writer_tick(cancellation),",
             ),
             (
-                "rust/crates/cell/src/due_runner.rs",
+                "rust/crates/cell-due/src/due_runner.rs",
                 "pub const TIMER_FAILURE_SERIES: usize =",
                 "fn restore_drop_timers() {} pub const TIMER_FAILURE_SERIES: usize =",
             ),
             (
-                "rust/crates/cell/src/due_runner/firing.rs",
+                "rust/crates/cell-due/src/due_runner/firing.rs",
                 "impl DueRunner {",
                 "impl DueRunner { fn restore_drop_timers() {}",
             ),

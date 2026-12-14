@@ -2854,7 +2854,7 @@ fn seals_after_requires_a_start_and_the_same_database() {
         ..request.clone()
     };
     let decoded = DecodedSealsAfter::try_from(genesis.clone()).unwrap();
-    assert!(matches!(decoded.start, Ok(rtdb_cell::seal_history::HistoryStart::Genesis {
+    assert!(matches!(decoded.start, Ok(rtdb_cell_records::seal_history::HistoryStart::Genesis {
         segment: logkeeper_contract::SegmentId(segment), chain, position: logkeeper_contract::Lsn(0),
     }) if segment.to_be_bytes() == [1; 16] && chain == [2; 32]));
     assert!(DecodedSealsAfter::try_from(proto::SealsAfterRequest { start: None, ..genesis }).is_err());

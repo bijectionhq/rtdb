@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/cell/src/grant_roots.rs"
+        "rust/crates/cell-records/src/grant_roots.rs"
       ],
       "require": {
         "observations use the authenticated source cell and signer pool": "(?s)impl RootRegisterRead for GrantSource.*?registers\\.current\\(&self\\.cell\\), registers\\.signer\\(&self\\.pool\\).*?let cell = CellName::try_from\\(self\\.cell\\.as_str\\(\\)\\.to_owned\\(\\)\\)\\?;\\s*let pool = PoolName::try_from\\(self\\.pool\\.as_str\\(\\)\\.to_owned\\(\\)\\)\\?;.*?None => PoolRoots::new\\(cell, pool, RootSet::genesis\\(\\), signer\\),.*?RootStream::new\\(GrantRootRegisters::stream\\(&self\\.cell\\)\\?, held\\.value\\.incarnation\\.into_bytes\\(\\)\\)\\?;"

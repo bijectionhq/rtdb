@@ -75,12 +75,12 @@ impl ChainRestore {
         // A predecessor at a loss successor's birth mark retired the birth incarnation (SHARD-v2 R60 RV2): it has no Restored frame.
         let previous_marker = match entry.previous_marker() {
             Some(version) => match history.predecessor(log, version).await? {
-                crate::seal_history::Predecessor::Restored(previous) => {
+                rtdb_cell_records::seal_history::Predecessor::Restored(previous) => {
                     let previous = previous.marker_position();
                     if previous >= entry.marker_position() { return Err(HistoryError::Discontinuous); }
                     Some(previous)
                 }
-                crate::seal_history::Predecessor::Succession(_) => None,
+                rtdb_cell_records::seal_history::Predecessor::Succession(_) => None,
             },
             None => None,
         };
@@ -202,9 +202,9 @@ impl HeadAccess {
                 return Err(too_many().into());
             }
             match page.end {
-                crate::seal_history::ChainEnd::More(next) => from = Some(next.0),
-                crate::seal_history::ChainEnd::Birth | crate::seal_history::ChainEnd::Floor(_)
-                | crate::seal_history::ChainEnd::Succession(_) => break,
+                rtdb_cell_records::seal_history::ChainEnd::More(next) => from = Some(next.0),
+                rtdb_cell_records::seal_history::ChainEnd::Birth | rtdb_cell_records::seal_history::ChainEnd::Floor(_)
+                | rtdb_cell_records::seal_history::ChainEnd::Succession(_) => break,
             }
         }
 

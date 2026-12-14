@@ -637,7 +637,7 @@ mod tests {
             ..Default::default()
         };
         let pool = rtdb_store::register::Pool::new("pool");
-        let shard = rtdb_cell::due_queue::DueBucket::roots().remove(5);
+        let shard = rtdb_cell_due::due_queue::DueBucket::roots().remove(5);
         let position = ArmedDeadlinePosition::from_parts(&pool, shard.as_str().into(), "00000000000000000007/row_deadline/x/y").unwrap();
         let binding = armed_binding(&DecodedArmedDeadlines::try_from(request.clone()).unwrap(), "cell");
         assert_eq!(rtdb_value::ordered_hex::hex_bytes(&binding), "3f361a36c90c2083008cba76ffa621f18f4754b041a051b02d6763b0926bcf22");

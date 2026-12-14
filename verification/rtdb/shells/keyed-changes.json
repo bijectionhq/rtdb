@@ -293,7 +293,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/due_runner/row_deadlines.rs"
+        "rust/crates/cell-due/src/due_runner/row_deadlines.rs"
       ],
       "require": {
         "conversion reserves successors before the head CAS (R74)": "(?s)reader_at_head\\(log\\.clone\\(\\), observed\\.clone\\(\\),.*?state\\.meta\\.newest_reaction_cursor\\(&due\\.table, place, key, lane, at\\).*?for successor in &converted\\.armed \\{\\s*arm\\(registers, pool, db, successor, \"keyed-reaction-conversion\"\\)\\.await\\?;\\s*\\}.*?compare_row_deadline_roots\\(observed, converted\\.roots\\)\\.await.*?Err\\(WriteError::Definite\\(Refusal::HeadMoved \\{ \\.\\. \\}\\)\\) => continue"

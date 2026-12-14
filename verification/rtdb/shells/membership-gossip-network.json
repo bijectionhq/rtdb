@@ -20,7 +20,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/membership/gossip.rs"
+        "rust/crates/cell-membership/src/membership/gossip.rs"
       ],
       "require": {
         "the gossip consumer checks expiry after decoding": "let followed = match \\(current, log\\)[\\s\\S]*?channel\\.check_live\\(\\)\\?;\\s*Ok\\(followed\\)",
@@ -32,7 +32,7 @@
         "rust/crates/cell/src/peer.rs"
       ],
       "require": {
-        "the keyless ALPN dispatches only to passive gossip": "if stream\\.alpn_protocol\\(\\) == Some\\(GOSSIP_ALPN\\) \\{[\\s\\S]*?listener\\.accept\\(stream\\)[\\s\\S]*?membership::gossip::serve\\(membership, &pool, channel, wall\\.as_ref\\(\\), monotonic\\.as_ref\\(\\)\\)\\.await;\\s*\\}\\s*return;"
+        "the keyless ALPN dispatches only to passive gossip": "if stream\\.alpn_protocol\\(\\) == Some\\(GOSSIP_ALPN\\) \\{[\\s\\S]*?listener\\.accept\\(stream\\)[\\s\\S]*?rtdb_cell_membership::membership::serve_gossip\\(membership, &pool, channel, wall\\.as_ref\\(\\), monotonic\\.as_ref\\(\\)\\)\\.await;\\s*\\}\\s*return;"
       }
     }
   ]

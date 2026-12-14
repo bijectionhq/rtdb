@@ -8,7 +8,7 @@ use logkeeper_contract::{CellId, DbId, DbRef, DomainId, KeeperId, PoolId, PoolNa
 use logkeeper_proto::{RangeId, ViewChanges, ViewFollower, ViewLink, ViewUpdate};
 use rtdb_blob::{ObjectKey, ReadContext};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_cell::records::ControlFamily;
+use rtdb_cell_records::records::ControlFamily;
 use rtdb_identity::{ClientDomain, NodeIdentity, NodeKey, NodeSubject, PoolAddress, UrnSubjectCodec, issuance::{CertificateAuthority, IssuableSubject}, local::LocalAuthority};
 use rtdb_log::scoped_head::{HeadCensus, control_record_key};
 use rtdb_net::{Acceptance, MemoryNetwork, NetAddress, Network};

@@ -9,8 +9,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use crate::records::MoveAuthority;
-use crate::standing::{Standing, SuspensionCut};
+use rtdb_cell_records::records::MoveAuthority;
+use rtdb_cell_records::standing::{Standing, SuspensionCut};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -35,7 +35,7 @@ pub(crate) enum MoveStep {
 impl MoveFence {
     pub fn id(&self) -> Result<Uuid> {
         match &self.authority {
-            MoveAuthority::Route(proof) => Ok(proof.destination),
+            MoveAuthority::Route(proof) => Ok(proof.destination()),
             MoveAuthority::PreparedFork(receipt) => {
                 let key = serde_json::to_vec(receipt).map_err(codec)?;
                 let mut digest = Sha256::new();

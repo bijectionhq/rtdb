@@ -18,7 +18,7 @@ Production correspondence (`shells/lifecycle-receipts.json`):
   dispatch (`Step.dispatch`), `ControlRecords::finish_receipt` (`Step.finishApplied`, `Step.finishLost`), the
   readback with `finish_receipt_step` (`Step.readback`, `finishStep`) and the last watermark re-check
   (`Step.recheck`).
-- `rust/crates/cell/src/records.rs`: `ControlRecords::advance_receipt_watermark` (`Step.advance`).
+- `rust/crates/cell-records/src/records.rs`: `ControlRecords::advance_receipt_watermark` (`Step.advance`).
 
 Each store operation is one atomic step. `begin_receipt` is a create and, on conflict, a read; it is modelled at the
 read. `finish_receipt`'s `Contended` and `Unchanged` both continue to a readback, modelled as its own step, so the

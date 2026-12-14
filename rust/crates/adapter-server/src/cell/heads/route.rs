@@ -12,7 +12,8 @@ use crate::protocol::proto::{self, Empty, head_evidence::Head as Kind, refusal::
 use crate::protocol::{Outcome as Reply, gone, seal_evidence::seal_evidence};
 use rtdb_auth::{AccessTarget, LabelCoverage, Principal, Right, TrustRootLookup};
 use rtdb_cell::head_access::{Binding, ForkFilterReader, HeadAccess, SealedChangesReader, ServingEpoch};
-use rtdb_cell::{head_evidence::BindingRefusal, records::Pool};
+use rtdb_cell::head_evidence::BindingRefusal;
+use rtdb_cell_records::records::Pool;
 use crate::protocol::decode::cell::{DecodedArmedDeadlines, DecodedFeedPosition, DecodedFiredDeadlines, DecodedPoolHeadReplay, DecodedPoolWatch, DecodedRestoreChain, DecodedSealsAfter, HeadQuery};
 use crate::protocol::decode::data::{CensusQuery, DecodedPendingRowDues, DecodedReactionDebt, DecodedSealedChanges, DecodedSealedRead, FootprintQuery};
 use rtdb_value::coord::DatabaseId;
@@ -47,11 +48,11 @@ const IN_FLIGHT: usize = 32;
 pub struct NodeHeads {
     access: HeadAccess,
     pool_watch: Option<pool_watch::PoolWatch>,
-    seal_history: Option<rtdb_cell::seal_history::SealHistory>,
+    seal_history: Option<rtdb_cell_records::seal_history::SealHistory>,
     fork_filter_reader: Option<ForkFilterReader>,
     sealed_changes_reader: Option<SealedChangesReader>,
     footprint_inventory: Option<rtdb_cell::head_access::FootprintInventory>,
-    pool_envelope: Option<rtdb_cell::pool_envelope::PoolEnvelopeSource>,
+    pool_envelope: Option<rtdb_cell_membership::pool_envelope::PoolEnvelopeSource>,
 
     frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
 }
@@ -205,15 +206,15 @@ impl BoundHeads {
     }
 
     pub async fn swap_fence_lineage(
-        &self, lineage: &rtdb_typed::fence::FenceLineageName, proposal: &rtdb_cell::fences::FenceLineageProposal,
+        &self, lineage: &rtdb_typed::fence::FenceLineageName, proposal: &rtdb_cell_records::fences::FenceLineageProposal,
         database: &rtdb_database::serving::HostedDatabase,
-    ) -> Result<rtdb_cell::fences::FenceLineageSwap> {
+    ) -> Result<rtdb_cell_records::fences::FenceLineageSwap> {
         self.heads.access.swap_fence_lineage(self.fence_namespace(lineage), proposal, database).await
     }
 
     pub async fn fence_enrollments(
-        &self, lineage: &rtdb_typed::fence::FenceLineageName, after: Option<rtdb_cell::fences::FenceEnrollment>, limit: usize,
-    ) -> Result<Vec<rtdb_cell::fences::FenceEnrollmentStatus>> {
+        &self, lineage: &rtdb_typed::fence::FenceLineageName, after: Option<rtdb_cell_records::fences::FenceEnrollment>, limit: usize,
+    ) -> Result<Vec<rtdb_cell_records::fences::FenceEnrollmentStatus>> {
         self.heads.access.fence_enrollments(self.fence_namespace(lineage), after, limit).await
     }
 

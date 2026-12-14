@@ -16,10 +16,10 @@ use std::sync::Arc;
 
 use rtdb_database::{DatabaseHandle, ReplicaRead};
 use crate::followers::{Followers, open_pool_follower};
-use crate::membership::{HomeWriter, Membership};
+use rtdb_cell_membership::membership::{HomeWriter, Membership};
 use rtdb_database::serving::AttachmentAccess;
-use crate::records::NameRecord;
-use crate::due_store::DueStore;
+use rtdb_cell_records::records::NameRecord;
+use rtdb_cell_due::due_store::DueStore;
 
 mod family;
 pub use family::{FamilyMember, FamilyRoster};
@@ -120,12 +120,12 @@ impl PoolReads {
 pub struct HomeRoute {
     pool: Pool,
     log: PoolLog,
-    records: crate::records::ControlRecords,
+    records: rtdb_cell_records::records::ControlRecords,
     wall: Arc<dyn rtdb_effects::WallClock>,
 }
 
 impl HomeRoute {
-    pub fn new(pool: Pool, log: PoolLog, records: crate::records::ControlRecords, wall: Arc<dyn rtdb_effects::WallClock>) -> Self {
+    pub fn new(pool: Pool, log: PoolLog, records: rtdb_cell_records::records::ControlRecords, wall: Arc<dyn rtdb_effects::WallClock>) -> Self {
         Self { pool, log, records, wall }
     }
 
@@ -143,7 +143,7 @@ impl HomeRoute {
     }
 
     /// Membership evidence for the node that writes `db_id` now.
-    pub async fn peer_of(&self, db_id: DatabaseId, budget: crate::dispatch::DispatchBudget) -> Result<HomeWriter> {
+    pub async fn peer_of(&self, db_id: DatabaseId, budget: rtdb_cell_membership::dispatch::DispatchBudget) -> Result<HomeWriter> {
         let open = async {
             let (pool, log) = self.address_of(db_id).await?;
             let head = log.database(db_id.uuid()).head().await.map_err(log_error)?;
@@ -167,7 +167,7 @@ mod tests {
 
     #[tokio::test]
     async fn pool_admission_hides_absent_unprovisioned_and_unauthorized_databases_equally() {
-        use crate::records::NamedRecord;
+        use rtdb_cell_records::records::NamedRecord;
         use rtdb_database::attached::TenantAccess;
 
         let host = HostedCell::new(Arc::new(|| Timestamp(10)));

@@ -14,10 +14,12 @@ use rtdb_value::coord::Lsn;
 use rtdb_value::error::{Anomaly, ConflictKind, Kind, Result};
 
 use super::{LifecycleActs, SealOp, SealOutcome};
-use crate::{decide::{self, Place, Wake}, outcome::Outcome};
-use crate::membership::WriterAbsence;
-use crate::due::{Disposition, ReportPosition};
-use crate::{dispatch::DispatchBudget, lifecycle::dispatch_unavailable};
+use crate::decide::{self, Place, Wake};
+use rtdb_cell_membership::outcome::Outcome;
+use rtdb_cell_membership::membership::WriterAbsence;
+use rtdb_cell_due::due::{Disposition, ReportPosition};
+use rtdb_cell_membership::dispatch::DispatchBudget;
+use crate::lifecycle::dispatch_unavailable;
 use crate::lifecycle::seats::{Reopening, Rolled, SeatKind, Seats, seat_grant, seat_kind, standing_floor};
 use crate::residency::Tenancy;
 
@@ -161,7 +163,7 @@ impl LifecycleActs {
             self.heads.run_hygiene(db).await?;
             return Ok(Outcome::Writing { db });
         }
-        Err(Anomaly::from_code(crate::errors::WAKE_CONTENDED, format!("{db}'s head kept moving; retry")))
+        Err(Anomaly::from_code(rtdb_cell_records::errors::WAKE_CONTENDED, format!("{db}'s head kept moving; retry")))
     }
 
     /// The seat report: the exact report of the seal that seated the writer. A writer whose report did not land

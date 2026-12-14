@@ -10,7 +10,7 @@ use std::time::Duration;
 use bytes::Bytes;
 use rtdb_lineage::lineage::ChildBirth;
 use rtdb_store::register::{Db, Pool};
-use crate::records::HistoryPolicy;
+use rtdb_cell_records::records::HistoryPolicy;
 use rtdb_value::coord::Version;
 use logkeeper_contract::{
     Checkpoint, DbId, EndCause, Ending, Head, HeadVersion, KeyDigest, Lsn, Member, Next, PoolId, Predecessor, Refusal,
@@ -19,7 +19,7 @@ use logkeeper_contract::{
 use rtdb_log::log_address;
 use rtdb_value::error::{Anomaly, BusyKind, Kind, Result, UnavailableKind};
 
-use crate::outcome::Outcome;
+use rtdb_cell_membership::outcome::Outcome;
 
 pub(crate) fn pool_of(id: &PoolId) -> Pool { Pool::new(id.name.as_str()) }
 
@@ -32,7 +32,7 @@ pub struct QuietWindow(Duration);
 impl QuietWindow {
     pub fn from_limits(limits: rtdb_log::CellLimits) -> Result<Self> {
         if limits.quiet_micros == 0 {
-            return Err(Anomaly::from_code(crate::errors::QUIET_WINDOW, "Keeper quiet_micros must be non-zero for a declared loss"));
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::QUIET_WINDOW, "Keeper quiet_micros must be non-zero for a declared loss"));
         }
         Ok(Self(Duration::from_micros(limits.quiet_micros)))
     }
@@ -60,7 +60,7 @@ impl LossEvidence {
     pub fn from_operator(keepers: Vec<String>, terminated: Vec<String>, statement: String, confirmed: bool) -> Result<Self> {
         let keepers = keepers.into_iter().map(|hex| {
             u128::from_str_radix(&hex, 16).map_err(|_| {
-                Anomaly::from_code(crate::errors::LOSS_EVIDENCE, format!("Malformed keeper id {hex}"))
+                Anomaly::from_code(rtdb_cell_records::errors::LOSS_EVIDENCE, format!("Malformed keeper id {hex}"))
             })
         }).collect::<Result<Vec<_>>>()?;
         Ok(Self { keepers, terminated, statement, confirmed })
@@ -105,19 +105,19 @@ pub fn place(current: &Versioned<Head>, me: KeyDigest, here: &Pool) -> Place {
 // -------------------------------------------------------------------------------------------------
 // Create, fork
 
-/// Why a claimed id cannot be born, from what already holds it: an ended head is [`crate::errors::PLANNED_ENDED`], since nothing is
-/// ever born under an ended id again, and any other head is another database's, [`crate::errors::CLAIMED_ID_TAKEN`].
+/// Why a claimed id cannot be born, from what already holds it: an ended head is [`rtdb_cell_records::errors::PLANNED_ENDED`], since nothing is
+/// ever born under an ended id again, and any other head is another database's, [`rtdb_cell_records::errors::CLAIMED_ID_TAKEN`].
 pub fn claim_refused(name: &str, db: Db, existing: &Head) -> Anomaly {
     match existing {
-        Head::End { .. } => Anomaly::from_code(crate::errors::PLANNED_ENDED, format!("{name}: {db} ended; no database is born under it again")),
-        _ => Anomaly::from_code(crate::errors::CLAIMED_ID_TAKEN, format!("{name}: {db} is another database's id")),
+        Head::End { .. } => Anomaly::from_code(rtdb_cell_records::errors::PLANNED_ENDED, format!("{name}: {db} ended; no database is born under it again")),
+        _ => Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN, format!("{name}: {db} is another database's id")),
     }
 }
 
 /// A planned database's head from an earlier attempt, unless its timer ended it.
 pub fn unended(name: &str, existing: Versioned<Head>) -> Result<Versioned<Head>> {
     if matches!(existing.value, Head::End { .. }) {
-        return Err(Anomaly::from_code(crate::errors::PLANNED_ENDED, format!("{name}: the planned database ended before its name bound")));
+        return Err(Anomaly::from_code(rtdb_cell_records::errors::PLANNED_ENDED, format!("{name}: the planned database ended before its name bound")));
     }
     Ok(existing)
 }
@@ -333,7 +333,7 @@ pub fn successor_fork(birth: ChildBirth, expected: Version, time_micros: Option<
 }
 
 pub fn successor_unrecorded(successor: Db) -> Anomaly {
-    Anomaly::from_code(crate::errors::TERMINAL_SUCCESSOR_UNRECORDED, format!(
+    Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_SUCCESSOR_UNRECORDED, format!(
         "The cut of {successor}, which this database forked, is not recorded in this domain; retry once it is readable here"))
 }
 
@@ -353,7 +353,7 @@ pub fn owner_ended(owner: uuid::Uuid, head: std::result::Result<Versioned<Head>,
     match head {
         Ok(Versioned { value: Head::End { .. }, .. }) | Err(Refusal::NotFound) => Ok(()),
         Ok(_) => Err(Anomaly::from_code(
-            crate::errors::MOVE_OWNER_UNENDED, format!("The moving database's owner {owner} is not ended; its disposal has not run"),
+            rtdb_cell_records::errors::MOVE_OWNER_UNENDED, format!("The moving database's owner {owner} is not ended; its disposal has not run"),
         )),
         Err(refusal) => Err(rtdb_log::log_error(refusal)),
     }
@@ -364,7 +364,7 @@ pub fn owner_ended(owner: uuid::Uuid, head: std::result::Result<Versioned<Head>,
 
 pub fn check_loss_evidence(evidence: &LossEvidence) -> Result<()> {
     if evidence.is_complete() { return Ok(()); }
-    Err(Anomaly::from_code(crate::errors::LOSS_UNCONFIRMED, "A declared loss needs the operator's confirmation that at least two of the segment's keepers are terminated, \
+    Err(Anomaly::from_code(rtdb_cell_records::errors::LOSS_UNCONFIRMED, "A declared loss needs the operator's confirmation that at least two of the segment's keepers are terminated, \
          naming them, their instances and how the termination was established"))
 }
 
@@ -435,15 +435,15 @@ fn names_two(members: &[Member], keepers: &[u128]) -> bool {
 }
 
 pub fn not_hot(name: &str) -> Anomaly {
-    Anomaly::from_code(crate::errors::LOSS_NOT_HOT, format!("{name} is not awake: an ended database has no keeper state to lose"))
+    Anomaly::from_code(rtdb_cell_records::errors::LOSS_NOT_HOT, format!("{name} is not awake: an ended database has no keeper state to lose"))
 }
 
 pub fn successor_ended(successor: Db) -> Anomaly {
-    Anomaly::from_code(crate::errors::LOSS_SUCCESSOR_ENDED, format!("The loss successor {successor} was ended before the loss was sealed; declare the loss again"))
+    Anomaly::from_code(rtdb_cell_records::errors::LOSS_SUCCESSOR_ENDED, format!("The loss successor {successor} was ended before the loss was sealed; declare the loss again"))
 }
 
 pub fn not_lost(name: &str, db: Db) -> Anomaly {
-    Anomaly::from_code(crate::errors::LOSS_REFUTED, format!("{name} ({db}) was not lost: its keepers' quorum is reachable, so the loss evidence was wrong. Nothing was \
+    Anomaly::from_code(rtdb_cell_records::errors::LOSS_REFUTED, format!("{name} ({db}) was not lost: its keepers' quorum is reachable, so the loss evidence was wrong. Nothing was \
                  declared, the name still binds the same database, and it failed over normally"))
 }
 

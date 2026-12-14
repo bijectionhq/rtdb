@@ -1,13 +1,14 @@
 use std::{sync::Arc, time::Duration};
 
-use rtdb_cell::{timing::ACT_TIMEOUT, control::{ControlHandler, ControlPlane}};
-use rtdb_cell::membership::{
+use rtdb_cell_records::timing::ACT_TIMEOUT;
+use rtdb_cell::control::{ControlHandler, ControlPlane};
+use rtdb_cell_membership::membership::{
     MembershipClient,
     agent::{MembershipAgent, MembershipConfig, PresenceState, StatelessDrain},
 };
 use rtdb_cell::peer::{self, Dialer};
-use rtdb_cell::records::{ControlRecords, MemberRole};
-use rtdb_cell::registers::Registers;
+use rtdb_cell_records::records::{ControlRecords, MemberRole};
+use rtdb_cell_records::registers::Registers;
 use rtdb_adapter_server::admin::grant_roots::GrantRootAdmin;
 use rtdb_store::register::{Cell, NodeId, Pool};
 use rtdb_value::error::{Anomaly, Result};
@@ -36,7 +37,7 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
     let ControlSections { listen, advertise_host, home_account, assignment_root, genesis_databases, legal_erasure_bound } = sections;
     let ControlProviders { effects, identity, certification, registers: store, heads, region_recovery, network } = providers;
     if !identity.scope().is_control() {
-        return Err(Anomaly::from_code(rtdb_cell::errors::CONTROL_POOL, "The control process needs a certificate of the cell's control pool"));
+        return Err(Anomaly::from_code(rtdb_cell_records::errors::CONTROL_POOL, "The control process needs a certificate of the cell's control pool"));
     }
     let cell = Cell::new(identity.scope().cell.to_string());
     let records = ControlRecords::new(store.clone());
@@ -63,10 +64,10 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
         store, heads, cell, dialer, member_agent.instance(), Arc::clone(&peer_wall), legal_erasure_bound,
     );
     match plane.open_authority_epoch().await? {
-        rtdb_cell::records::AuthorityEpoch::Active(incarnation) => {
+        rtdb_cell_records::records::AuthorityEpoch::Active(incarnation) => {
             tracing::info!(%incarnation, "The cell's root authority epoch is active");
         }
-        rtdb_cell::records::AuthorityEpoch::LegacyClosed => {
+        rtdb_cell_records::records::AuthorityEpoch::LegacyClosed => {
             tracing::warn!("The cell holds legacy authority without a closed cut; root authority stays closed");
         }
     }
@@ -107,7 +108,7 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
         let refresh_wall = Arc::clone(&peer_wall);
         let cancellation = cancellation.clone();
         driver.spawn(async move {
-            rtdb_cell::membership::run_cell(&membership, &registers, &membership_client, refresh_wall.as_ref(), cancellation).await;
+            rtdb_cell_membership::membership::run_cell(&membership, &registers, &membership_client, refresh_wall.as_ref(), cancellation).await;
             Ok(())
         });
     }

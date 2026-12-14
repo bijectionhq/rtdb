@@ -13,14 +13,14 @@ use support::cell::*;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use logkeeper_contract::EndCause;
-use rtdb_cell::due::DuePurpose;
+use rtdb_cell_due::due::DuePurpose;
 use rtdb_cell::lifecycle::desk::{
     ActDispatcher, AllowAuthorized, CallerScope, DropScope, LifecycleAct, LifecycleDesk, LifecycleRead, LifecycleReadAnswer,
     LifecycleRequest,
 };
-use rtdb_cell::standing::ReceiptKey;
-use rtdb_cell::records::{DropRecord, HistoryPolicy, NameRecord, RouteGeneration};
-use rtdb_cell::routing::{CellRouter as Edge, Next as EdgeNext, RouteControl as Control};
+use rtdb_cell_records::standing::ReceiptKey;
+use rtdb_cell_records::records::{DropRecord, HistoryPolicy, NameRecord, RouteGeneration};
+use rtdb_cell_membership::routing::{CellRouter as Edge, Next as EdgeNext, RouteControl as Control};
 
 async fn created<L>(registers: &Registers, node: &Node<L>, name: &str) -> Db {
     node.create(registers, name, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.expect("create")
@@ -65,7 +65,7 @@ struct MoveDispatch {
 
 #[async_trait::async_trait]
 impl ActDispatcher for MoveDispatch {
-    async fn dispatch(&self, pool: &Pool, act: LifecycleAct, _budget: rtdb_cell::dispatch::DispatchBudget) -> Result<LifecycleOutcome> {
+    async fn dispatch(&self, pool: &Pool, act: LifecycleAct, _budget: rtdb_cell_membership::dispatch::DispatchBudget) -> Result<LifecycleOutcome> {
         let acts = if pool == self.source.pool() { &self.source } else { &self.destination };
         let prepared = match &act {
             LifecycleAct::MovePool { db, .. } => Some(*db),
@@ -80,7 +80,7 @@ impl ActDispatcher for MoveDispatch {
         Ok(result)
     }
 
-    async fn read(&self, _: &Pool, read: LifecycleRead, _budget: rtdb_cell::dispatch::DispatchBudget) -> Result<LifecycleReadAnswer> {
+    async fn read(&self, _: &Pool, read: LifecycleRead, _budget: rtdb_cell_membership::dispatch::DispatchBudget) -> Result<LifecycleReadAnswer> {
         panic!("unexpected read {read:?}");
     }
 }
@@ -280,7 +280,7 @@ async fn a_redirect_uses_the_writer_without_modifying_the_membership_rank() {
     let wall = rtdb_effects::system::wall();
     let edge = Edge::new(registers.directory().clone(), Cell::new("c"), Duration::from_secs(60), None, Arc::clone(&wall));
     let authority = rtdb_identity::local::LocalAuthority::new(Arc::clone(&wall), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
-    let client = rtdb_cell::membership::MembershipClient::new(Arc::new(rtdb_net::MemoryNetwork::new(rtdb_effects::system::monotonic())), "c", authority.trust(), &wall).unwrap();
+    let client = rtdb_cell_membership::membership::MembershipClient::new(Arc::new(rtdb_net::MemoryNetwork::new(rtdb_effects::system::monotonic())), "c", authority.trust(), &wall).unwrap();
     edge.membership().refresh_node(registers.directory(), &client, &p, &NodeId::new("x"), wall.as_ref(), Duration::from_secs(10), false).await.unwrap();
 
     let resolved = edge.resolve("n").await.expect("resolve");

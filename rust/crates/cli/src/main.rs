@@ -186,7 +186,7 @@ async fn operator_dialer(arguments: &Arguments, effects: &rtdb_effects::Effects)
     let (trust, source) = arguments.operator()?;
     let environment = rtdb_deploy::secret::Environment::from_process();
     let (identity, _certification) = providers::open_identity(&trust, &source, &environment, effects).await?;
-    Dialer::new(Arc::new(rtdb_net::MemberNetwork::new(effects.monotonic().clone())), identity, rtdb_cell::timing::ACT_TIMEOUT, Arc::clone(effects.wall()))
+    Dialer::new(Arc::new(rtdb_net::MemberNetwork::new(effects.monotonic().clone())), identity, rtdb_cell_records::timing::ACT_TIMEOUT, Arc::clone(effects.wall()))
 }
 
 fn print(answer: &impl serde::Serialize) -> Result<()> {
@@ -203,12 +203,12 @@ async fn due_signing_key(arguments: &Arguments, effects: &rtdb_effects::Effects)
     let version = arguments.required_number("version")?;
     let bound = providers::Bound::open(&config.deployment, effects.clone()).await?;
     let space = providers::register_store(&bound).await?;
-    let records = rtdb_cell::records::ControlRecords::new(space.clone());
+    let records = rtdb_cell_records::records::ControlRecords::new(space.clone());
     if records.pool_domain(&pool).await?.is_some_and(|bound| bound.as_str() != config.deployment.domain()) {
         return Err(usage("The configuration names a different storage domain than the pool".into()));
     }
     let keys = providers::key_home(&bound).await?.due_signing_keys(&scope.cell, &scope.pool)?;
-    rtdb_cell::grant_roots::GrantRoots::new(space, rtdb_cell::peer::own_cell(&scope)).activate_signer(&pool, version, &keys).await
+    rtdb_cell_records::grant_roots::GrantRoots::new(space, rtdb_cell::peer::own_cell(&scope)).activate_signer(&pool, version, &keys).await
 }
 
 /// `--ready-file`, an absolute path, for a local cell's process only.

@@ -3,8 +3,8 @@ rust/crates/cell/src/custody_retirement/epoch_retirement/page.rs	erase_kernel	ve
 rust/crates/cell/src/custody_retirement/epoch_retirement/retired_cut.rs	erase_kernel	verus	retire	eg-multi-serve	input deleted at 99e38d4759; was: RTDB.Erase	inferred	retired
 rust/crates/cell/src/custody_retirement/survivor_readiness/admission.rs	erase_kernel	verus	retire	eg-multi-serve	input deleted at 99e38d4759; was: RTDB.Erase mounted survivor readiness admission (0b22cb0dcc)	design	retired
 rust/crates/cell/src/lifecycle/receipt_step.rs	receipt_step	verus	keep	pass-C	RTDB.Cell.ReceiptRace admitStep/finishStep	design	active
-rust/crates/cell/src/membership/renew_step.rs	membership_step	verus	keep	pass-C	RTDB.Cell.Membership renew/install/fresh/lookup	design	active
-rust/crates/cell/src/membership/snapshot_step.rs	membership_step	verus	keep	pass-C	RTDB.Cell.Membership renew/install/fresh/lookup	design	active
+rust/crates/cell-membership/src/membership/renew_step.rs	membership_step	verus	keep	pass-C	RTDB.Cell.Membership renew/install/fresh/lookup	design	active
+rust/crates/cell-membership/src/membership/snapshot_step.rs	membership_step	verus	keep	pass-C	RTDB.Cell.Membership renew/install/fresh/lookup	design	active
 rust/crates/trust/src/authorization/decision.rs	capability_admission	verus	keep	eg-w8-access	Exact birth, rights and monotone grant observation [rtdb-trust]	design	active
 verification/rtdb/RTDB/Cell/Membership.lean	-	lean	keep	pass-C	Membership lookup preserves verified positives and requires fresh complete coverage for absence; control registration replaces an expired lease under an absent tag	design	active
 rust/crates/crypt/src/aad.rs	retained_watch_journal	verus	retire	r-w7-erase	commissioned record envelope removed with commissioning at cb96929919 with no successor; last baseline at 58340013f4	design	retired

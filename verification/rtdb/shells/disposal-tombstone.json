@@ -104,7 +104,7 @@
         "rust/crates/cell/src/decide.rs"
       ],
       "require": {
-        "an ended head refuses an ID claim": "pub\\s+fn\\s+claim_refused[\\s\\S]*?match\\s+existing\\s+\\{\\s*Head::End\\s+\\{\\s*\\.\\.\\s*\\}\\s+=>\\s+Anomaly::from_code\\(crate::errors::PLANNED_ENDED,"
+        "an ended head refuses an ID claim": "pub\\s+fn\\s+claim_refused[\\s\\S]*?match\\s+existing\\s+\\{\\s*Head::End\\s+\\{\\s*\\.\\.\\s*\\}\\s+=>\\s+Anomaly::from_code\\(rtdb_cell_records::errors::PLANNED_ENDED,"
       }
     },
     {
@@ -112,7 +112,7 @@
         "rust/crates/cell/src/agent/disposal.rs"
       ],
       "require": {
-        "a still marked disposal leaves its timer armed": "let\\s+step\\s*=\\s*self\\.dispose_step\\(ended\\)\\.await;\\s*if\\s+!matches!\\(step,\\s*Ok\\(None\\)\\)\\s*\\{\\s*self\\.page_unfinished_drop\\(ended\\.db\\(\\)\\)\\.await;\\s*return\\s+step;\\s*\\}\\s*let\\s+now\\s*=\\s*crate::timing::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\);\\s*let\\s+opener\\s*=\\s*self\\.databases\\.opener\\(\\);\\s*if\\s+opener\\.disposed\\(ended\\.db\\(\\)\\)\\.await\\?\\s*\\{\\s*return\\s+Ok\\(Some\\(now\\s*\\+\\s*DISPOSAL_RETRY_MS\\)\\);\\s*\\}"
+        "a still marked disposal leaves its timer armed": "let\\s+step\\s*=\\s*self\\.dispose_step\\(ended\\)\\.await;\\s*if\\s+!matches!\\(step,\\s*Ok\\(None\\)\\)\\s*\\{\\s*self\\.page_unfinished_drop\\(ended\\.db\\(\\)\\)\\.await;\\s*return\\s+step;\\s*\\}\\s*let\\s+now\\s*=\\s*rtdb_cell_records::timing::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\);\\s*let\\s+opener\\s*=\\s*self\\.databases\\.opener\\(\\);\\s*if\\s+opener\\.disposed\\(ended\\.db\\(\\)\\)\\.await\\?\\s*\\{\\s*return\\s+Ok\\(Some\\(now\\s*\\+\\s*DISPOSAL_RETRY_MS\\)\\);\\s*\\}"
       }
     },
     {
@@ -145,7 +145,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/errors.rs"
+        "rust/crates/cell-records/src/errors.rs"
       ],
       "require": {
         "PLANNED_ENDED is declared rtdb.multi/planned-ended with kind Kind::Conflict(ConflictKind::Conflict)": "pub\\s+const\\s+PLANNED_ENDED:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb\\.multi/planned\\-ended\",\\s*Kind::Conflict\\(ConflictKind::Conflict\\),?\\s*\\);"

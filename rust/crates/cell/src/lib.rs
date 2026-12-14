@@ -23,48 +23,30 @@
 //!
 //! **Timer before decision:** any timer that covers a decision is created before that decision's CAS. Timers are
 //! create-only, never seal, and never act outside their pool; a fired timer sends a request into its pool, where a
-//! node does the act under the seal rules ([`due_runner`]).
+//! node does the act under the seal rules ([`rtdb_cell_due::due_runner`]).
 //!
 //! The registers and timers are inert (T9): every act re-reads the head it depends on, so a stale route, ring or timer
 //! costs a redirect or a wasted wake, never safety.
 
 #![recursion_limit = "256"]
 
-pub mod errors;
 pub mod edge;
-pub mod standing;
-pub mod fences;
 pub mod admin;
 pub mod agent;
 pub mod control;
-pub mod grant_roots;
 pub mod databases;
 pub mod decide;
-pub mod due;
-pub mod due_queue;
-pub mod due_store;
-pub mod due_runner;
-pub mod fired_dues;
 pub mod erasure_bridge;
 pub(crate) mod fresh;
 pub mod head_access;
 pub mod head_evidence;
 pub mod handoff;
-pub mod pool_envelope;
-pub mod seal_history;
 pub mod seat;
 pub mod lifecycle;
-pub mod feed_keys;
 pub mod followers;
 pub mod pool_reads;
 pub mod peer;
-pub mod peer_protocol;
-pub(crate) mod rank;
-pub mod records;
-pub mod registers;
 pub mod residency;
-pub mod routing;
-pub mod membership;
 pub mod zone_peers;
 
 use rtdb_log::PoolLog;
@@ -78,23 +60,13 @@ pub trait PoolLogs: Send + Sync {
     async fn of(&self, pool: &Pool) -> Result<PoolLog>;
 }
 
-pub mod name;
 #[cfg(test)]
 pub(crate) mod test_support;
 #[cfg(test)]
 mod serving_tests;
 
-pub mod dispatch;
-pub mod extension;
+mod fence_rebuild;
 pub mod fence_recovery_wire;
-pub mod floor_evidence;
 pub mod node_dues;
-pub mod outcome;
-pub mod pool_class;
-pub mod pool_name;
-pub mod restore_points;
-pub mod timing;
 #[cfg(test)]
 mod row_deadline_tests;
-#[cfg(test)]
-mod receipt_watermark;

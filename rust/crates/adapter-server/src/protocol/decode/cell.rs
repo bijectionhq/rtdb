@@ -4,9 +4,10 @@ use std::{collections::BTreeSet, sync::LazyLock, time::Duration};
 
 use bytes::Bytes;
 use prost::Message as _;
-use rtdb_cell::{control::PlacedCreate, name::DatabaseName, pool_class::PoolClass, records::{DatabaseClass, ForkRetryKey}};
+use rtdb_cell::control::PlacedCreate;
+use rtdb_cell_records::{name::DatabaseName, pool_class::PoolClass, records::{DatabaseClass, ForkRetryKey}};
 use rtdb_adapter_api::status::invalid_request_status;
-use rtdb_cell::{
+use rtdb_cell_records::{
     records::{Cell, Db, MAX_CURSOR_FIELD_BYTES, Pool, RoutePosition, ScopeRef, TerminalSealEvidenceRecord},
     seal_history::HistoryStart,
 };
@@ -202,7 +203,7 @@ impl TryFrom<proto::RouteSnapshotRequest> for DecodedRouteSnapshot {
 
 fn route_pool(pool: Option<&str>) -> Result<Pool, Status> {
     let invalid = || invalid_request_status("adapter route read requires a data pool");
-    rtdb_cell::pool_name::data_pool(pool.ok_or_else(invalid)?).map_err(|_| invalid())
+    rtdb_cell_records::pool_name::data_pool(pool.ok_or_else(invalid)?).map_err(|_| invalid())
 }
 
 fn route_limit(limit: u32, message: &'static str) -> Result<usize, Status> {
@@ -786,7 +787,7 @@ impl TryFrom<proto::DropRequest> for DecodedDrop {
 
     fn try_from(request: proto::DropRequest) -> Result<Self, Status> {
         let scope = decode_scope(request.scope.as_ref())?;
-        let bound = rtdb_cell::records::MAX_DROP_CALLER_LABEL_BYTES;
+        let bound = rtdb_cell_records::records::MAX_DROP_CALLER_LABEL_BYTES;
         require_limit(request.caller_label.len() <= bound,
             proto::refusal::LimitKind::CallerLabelBytes, bound as u64, "drop caller label exceeds 256 bytes")?;
         retry_key(&request.retry_key)?;
@@ -984,7 +985,7 @@ mod tests {
 
         let cell = "c".repeat(300);
         let pool = "p".repeat(300);
-        let after = rtdb_cell::records::ControlFamily::RoutePoolReference
+        let after = rtdb_cell_records::records::ControlFamily::RoutePoolReference
             .key(&cell, &[&pool, "00000000000000000000000000000001", "1"]).unwrap().into_string();
         let cursor = proto::RouteSnapshotCursor { cell, pool: pool.clone(), after, position: u64::MAX };
         let bytes = Bytes::from(cursor.encode_to_vec());

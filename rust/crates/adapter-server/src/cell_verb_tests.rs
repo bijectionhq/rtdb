@@ -13,7 +13,7 @@ use crate::protocol::{decode::{cell::DecodedRestoreChain, data::CensusQuery}, pr
 use crate::protocol::seal_evidence::seal_evidence;
 use rtdb_auth::{AuthConfig, Authenticator, LabelCoverage};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_cell::due_store::DueStore;
+use rtdb_cell_due::due_store::DueStore;
 use rtdb_store::register::{Cell, Pool};
 use rtdb_trust::rights::{Right, RightSet};
 use rtdb_value::coord::DatabaseId;
@@ -22,7 +22,7 @@ use uuid::Uuid;
 #[tokio::test]
 async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     use proto::retained_footprint_entry::Outcome;
-    use rtdb_cell::grant_roots::GrantRoots;
+    use rtdb_cell_records::grant_roots::GrantRoots;
     use rtdb_crypto::{KeyDigest, PublicKey, signed::Signed};
     use rtdb_identity::NodeKey;
     use rtdb_trust::{
@@ -169,7 +169,7 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
 async fn restricted_deadline_discovery_refuses_before_cursors_or_watch_pages() {
     use crate::verbs::{self, WatchRequest, WatchSubscription};
     use proto::{armed_deadlines_reply, fired_deadlines_reply, pool_watch_reply, watch_session_reply, watch_session_request};
-    use rtdb_cell::due_queue::DueMarker;
+    use rtdb_cell_due::due_queue::DueMarker;
     use rtdb_row_deadlines::{DueTarget, RowDeadlineTimer};
     use rtdb_trust::capability::Coverage;
     use rtdb_value::labels::LabelScope;
@@ -310,7 +310,7 @@ async fn sealed_changes_refuses_writer_epoch_unauthorized_and_unattached_reader(
 #[tokio::test]
 async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_intervals() {
     use logkeeper_contract::chain_base;
-    use rtdb_cell::seal_history::SealHistory;
+    use rtdb_cell_records::seal_history::SealHistory;
     use rtdb_history::frame_header::RestoredControlFields;
     use proto::seals_after_request::Start;
 
@@ -456,7 +456,7 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
 #[tokio::test]
 async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering() {
     use proto::restore_chain_page::End;
-    use rtdb_cell::seal_history::SealHistory;
+    use rtdb_cell_records::seal_history::SealHistory;
     use rtdb_history::frame_header::RestoredControlFields;
     use rtdb_log::{restorable_floor::RestorableFloor};
 
@@ -675,7 +675,7 @@ async fn retained_floor_answers_the_live_floor_and_pending_collection() {
 #[tokio::test]
 async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lowered_by_a_promotable_fork() {
     use proto::incarnation::Opened;
-    use rtdb_cell::seal_history::SealHistory;
+    use rtdb_cell_records::seal_history::SealHistory;
     use rtdb_history::frame_header::{FrameCoordinates, RestoredControlFields};
     use rtdb_log::{restorable_floor::RestorableFloor};
 

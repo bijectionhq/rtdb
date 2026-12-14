@@ -81,7 +81,7 @@ fn node_spec(media: &MemoryMedia, cache: &std::path::Path) -> ProcessSpec {
         cache_dir: cache.to_owned(),
         local_compaction: true,
         agent: rtdb_cell::agent::AgentOptions::default(),
-        history_policy: rtdb_cell::records::HistoryPolicy::default(),
+        history_policy: rtdb_cell_records::records::HistoryPolicy::default(),
         pool_class: None,
         max_nodes: None,
         follower_read_target: None,
@@ -95,7 +95,7 @@ fn hosted_node_spec(media: &MemoryMedia, cache: &std::path::Path, class: &str) -
     node.configuration.auth = rtdb_auth::AuthConfig::SingleRootUser {
         password: rtdb_auth::Secret::new("secret"),
     };
-    node.pool_class = Some(rtdb_cell::pool_class::PoolClass::parse(class).unwrap());
+    node.pool_class = Some(rtdb_cell_records::pool_class::PoolClass::parse(class).unwrap());
     spec
 }
 
@@ -169,10 +169,9 @@ fn with_chain<T>(body: T, chain: &rtdb_trust::capability::Chain) -> tonic::Reque
 
 #[tokio::test]
 async fn control_retirement_refuses_the_same_unauthorized_order_before_membership() {
-    use rtdb_cell::{
-        lifecycle::desk::PoolRetirement, peer::{Answer, Dialer, Request},
-        records::{ControlRecords, MemberRecord, MemberRole},
-    };
+    use rtdb_cell::lifecycle::desk::PoolRetirement;
+    use rtdb_cell::peer::{Answer, Dialer, Request};
+    use rtdb_cell_records::records::{ControlRecords, MemberRecord, MemberRole};
     use rtdb_store::register::{NodeId, Pool};
     use rtdb_trust::{access::{Access, AssignmentRoot}, capability::{Coverage, PoolSigner}, rights::{Right, RightSet}};
 
@@ -203,7 +202,7 @@ async fn control_retirement_refuses_the_same_unauthorized_order_before_membershi
         chain: denied.encode_base64url().into_bytes(), proved_key: holder,
     };
     let (empty, _) = dialer.request(&address, &request).await.unwrap();
-    assert!(matches!(&empty, Answer::Refused(error) if error.code == rtdb_cell::errors::ACCESS_DENIED));
+    assert!(matches!(&empty, Answer::Refused(error) if error.code == rtdb_cell_records::errors::ACCESS_DENIED));
 
     let records = ControlRecords::new(media.registers.clone());
     let node = NodeId::new(member.node().to_string());
@@ -229,7 +228,8 @@ async fn hosted_pool_retirement_orders_drain_and_close_through_control() {
         cell::v1::{PoolRetirementMode, RetirePoolRequest, retire_pool_reply::Outcome},
         data::v1::refusal::{Effect, Reason},
     };
-    use rtdb_cell::{lifecycle::desk::GenesisDatabase, name::DatabaseName};
+    use rtdb_cell::lifecycle::desk::GenesisDatabase;
+    use rtdb_cell_records::name::DatabaseName;
     use rtdb_store::register::{Db, Pool};
     use rtdb_trust::{
         access::{Access, AssignmentRoot},
@@ -324,7 +324,7 @@ async fn hosted_create_requires_cell_wide_recover_and_the_chain_creator_can_read
         cell::v1 as proto,
         data::v1::{Cut, read_reply::Outcome as ReadOutcome, refusal::{Effect, Reason}},
     };
-    use rtdb_cell::{grant_roots::GrantRoots, records::ControlRecords};
+    use rtdb_cell_records::{grant_roots::GrantRoots, records::ControlRecords};
     use rtdb_crypto::signed::Signed;
     use rtdb_store::register::Db;
     use rtdb_tx::founder_authority::StaleWorkBound;
@@ -807,18 +807,18 @@ async fn one_cell_ingress_tls_session_serves_two_authorized_pools_and_refuses_th
     assert_eq!(client.pool_envelope(with_chain(PoolEnvelopeRequest {}, &chain)).await.unwrap_err().code(), tonic::Code::InvalidArgument);
     let root = nodes[0].1.attach("family-root").await.unwrap();
     let root_id = root.serving_scope().r#ref.database_id;
-    let founder = rtdb_cell::records::ControlRecords::new(media.registers.clone())
+    let founder = rtdb_cell_records::records::ControlRecords::new(media.registers.clone())
         .founder_authority(&Cell::new(MEMORY_CELL), root_id).await.unwrap();
     assert_eq!(founder.founder(), *root_id.0.as_bytes());
     assert_eq!(founder.stale_work_bound(), rtdb_tx::founder_authority::StaleWorkBound::Undeclared);
     let child_id = rtdb_store::register::Db(uuid::Uuid::new_v4());
-    let child_name = rtdb_cell::name::DatabaseName::parse("family-child").unwrap();
+    let child_name = rtdb_cell_records::name::DatabaseName::parse("family-child").unwrap();
     let fork = nodes[1].1.node_agent().acts().fork(
         root_id, child_id, &child_name, 0, None, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, None,
     ).await.unwrap();
-    assert!(matches!(fork, rtdb_cell::records::LifecycleOutcome::Forked { child, pool, .. }
+    assert!(matches!(fork, rtdb_cell_records::records::LifecycleOutcome::Forked { child, pool, .. }
         if child == child_id && pool.as_str() == "pool-b"));
-    let child_entry = rtdb_cell::records::ControlRecords::new(media.registers.clone())
+    let child_entry = rtdb_cell_records::records::ControlRecords::new(media.registers.clone())
         .founder_authority(&Cell::new(MEMORY_CELL), child_id).await.unwrap_err();
     assert!(child_entry.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::NotAFounder)));
 
@@ -1009,7 +1009,7 @@ async fn control_operator_repeats_a_terminal_principal_revocation_receipt() {
     let mut client = RootAdminClient::new(channel.clone());
     let invalid = RevokePrincipalRequest { principal: vec![1; 31] };
     assert_eq!(client.revoke_principal(invalid).await.unwrap_err().code(), tonic::Code::InvalidArgument);
-    let records = rtdb_cell::due_store::DueStore::new(media.registers.clone()).control_records();
+    let records = rtdb_cell_due::due_store::DueStore::new(media.registers.clone()).control_records();
     let cell = Cell::new(MEMORY_CELL);
     assert!(records.terminal_principal_revocations(&cell).await.unwrap().is_empty());
 
@@ -1112,7 +1112,7 @@ async fn control_operator_records_cell_accounts_over_cell_v1() {
 async fn a_control_process_registers_the_deployments_assignment_root_at_genesis_and_never_again() {
     let media = media();
     let key = |seed| rtdb_trust::capability::PoolSigner::new(1, &[seed; 32]).slot().key().clone();
-    let grants = rtdb_cell::grant_roots::GrantRoots::new(media.registers.clone(), Cell::new(MEMORY_CELL));
+    let grants = rtdb_cell_records::grant_roots::GrantRoots::new(media.registers.clone(), Cell::new(MEMORY_CELL));
     let assignment = rtdb_domain::names::RootId::try_from(rtdb_trust::access::ASSIGNMENT_ROOT.to_owned()).unwrap();
     for seed in [3, 4] {
         let spec = ProcessSpec {
@@ -1144,8 +1144,8 @@ async fn a_control_process_registers_the_deployments_assignment_root_at_genesis_
 #[tokio::test]
 async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement() {
     use rtdb_cell::lifecycle::desk::GenesisDatabase;
-    use rtdb_cell::name::DatabaseName;
-    use rtdb_cell::records::ControlRecords;
+    use rtdb_cell_records::name::DatabaseName;
+    use rtdb_cell_records::records::ControlRecords;
     use rtdb_store::register::{Db, Pool};
 
     let media = media();
@@ -1227,7 +1227,7 @@ async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement
     let (handle, driver) = assemble(control(other), media.control_providers().await.unwrap()).await.unwrap();
     let run = tokio::spawn(driver.run());
     let error = tokio::time::timeout(Duration::from_secs(10), handle.lifecycle().serving()).await.unwrap().unwrap_err();
-    assert_eq!(error.code, rtdb_cell::errors::GENESIS_DATABASE_CONFLICT);
+    assert_eq!(error.code, rtdb_cell_records::errors::GENESIS_DATABASE_CONFLICT);
     assert_eq!(run.await.unwrap().unwrap_err().code, error.code);
     assert!(records.named(&cell, other).await.unwrap().is_none());
     assert!(records.founder_authority(&cell, other).await.is_err());
@@ -1239,7 +1239,8 @@ async fn control_genesis_commissions_the_configured_id_and_refuses_a_replacement
 async fn admin_create_provisions_the_kernel_only_on_the_commissioned_database() {
     use rtdb_adapter_api::data::v1::read_reply::Outcome;
     use rtdb_auth::{AuthConfig, Method, MethodRule, PasswordHash, PolicyGrant, Right, RightSet};
-    use rtdb_cell::{admin::{Reply, Request}, peer::{self, Dialer}, records::ControlRecords};
+    use rtdb_cell::{admin::{Reply, Request}, peer::{self, Dialer}};
+    use rtdb_cell_records::records::ControlRecords;
     use rtdb_identity::{CONTROL_POOL, PoolRole};
     use rtdb_store::register::Pool;
     use rtdb_domain::tenant::TenantMember;

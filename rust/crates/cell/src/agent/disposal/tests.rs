@@ -2,7 +2,7 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_erase_ledger::masking_mark::{MaskingMark, MaskingMarkRegisters};
 use rtdb_fold_persisted::durable_roots::ColdImage;
-use crate::records::{ForkDisposition, ForkPublication, NamedRecord, ParkedSeal, QuarantineRecord, QuarantineStatus};
+use rtdb_cell_records::records::{ForkDisposition, ForkPublication, NamedRecord, ParkedSeal, QuarantineRecord, QuarantineStatus};
 use rtdb_log::terminal_register::TerminalRegisters;
 use rtdb_store::register::RegisterStore;
 use crate::test_support::{cell_logs::CellLogs, hosted_cell::HostedCell};
@@ -12,8 +12,8 @@ use rtdb_writer::{DatabaseOpener, WriterHandle};
 use uuid::Uuid;
 
 use super::*;
-use crate::records::NameRecord;
-use crate::due_queue::DueMarker;
+use rtdb_cell_records::records::NameRecord;
+use rtdb_cell_due::due_queue::DueMarker;
 
 struct TestDatabases {
     opener: DatabaseOpener,
@@ -60,7 +60,7 @@ impl DatabaseHeads for FinalHead {
 
 #[tokio::test]
 async fn register_disposal_collects_only_unselected_terminal_evidence() {
-    use crate::records::{ControlFamily, TerminalSealEvidenceRecord};
+    use rtdb_cell_records::records::{ControlFamily, TerminalSealEvidenceRecord};
     use rtdb_log::terminal_register::{ScopedTerminalRecord, TerminalDecision, TerminalRecord, TerminalRegisters, cas_at};
     use rtdb_value::coord::TerminalCut;
 
@@ -165,7 +165,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
                 audience: rtdb_domain::tenant::TenantSelectors::provision(rtdb_domain::tenant::TenantSelector::Local {
                     realm: rtdb_domain::names::CellName::try_from(cell.to_string()).unwrap(), subject: "user".into(),
                 }, None).unwrap(),
-                owner: crate::standing::ReceiptKey { issued_at_millis: 1, principal: "user".into(), key: "fork".into() },
+                owner: rtdb_cell_records::standing::ReceiptKey { issued_at_millis: 1, principal: "user".into(), key: "fork".into() },
                 birth_bytes: Vec::new(),
                 export: None,
             },
@@ -178,10 +178,10 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     let old_name = registers.control_records().name(&former, name).await.unwrap().unwrap();
     registers.control_records().put_name(&former, name, Some(&old_name), &NameRecord::Moved { db, pool: pool.clone() }).await.unwrap();
 
-    let drop = crate::records::DropRecord { unreadable_by_micros: 10, origin: Default::default() };
+    let drop = rtdb_cell_records::records::DropRecord { unreadable_by_micros: 10, origin: Default::default() };
     let drop_key = registers.control_records().drop_key(&pool, db).unwrap().into_string();
     registers.control_records().record_drop(&pool, db, &drop).await.unwrap();
-    fixture_logs.set_time(crate::due_runner::drop_deadline_retained_through(&drop) + 60_000_000);
+    fixture_logs.set_time(rtdb_cell_due::due_runner::drop_deadline_retained_through(&drop) + 60_000_000);
     let ended = fixture_logs.end(db.0).await.unwrap();
     let runner = DisposalRunner::new(rtdb_effects::system::wall(), cell.clone(), pool.clone(), registers.clone(), log.clone(), Arc::new(TestDatabases::of(&cell_fixture)));
     assert!(runner.dispose_until(ended).await.unwrap().is_some());
@@ -211,72 +211,72 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
     assert!(before.contains(&named_key) && !after.contains(&named_key));
 
     let db_str = db.to_string();
-    let has_family = |set: &BTreeSet<String>, family: crate::records::ControlFamily, needle: &str| {
+    let has_family = |set: &BTreeSet<String>, family: rtdb_cell_records::records::ControlFamily, needle: &str| {
         let marker = format!("/rtdb-cell/{}/", family.declaration().family());
         set.iter().any(|key| key.contains(&marker) && key.contains(needle))
     };
-    for family in crate::records::ControlFamily::ALL {
+    for family in rtdb_cell_records::records::ControlFamily::ALL {
         match family {
-            crate::records::ControlFamily::Route => {
+            rtdb_cell_records::records::ControlFamily::Route => {
                 assert!(before.contains(&current_route) && !after.contains(&current_route));
             }
-            crate::records::ControlFamily::RouteName => {
+            rtdb_cell_records::records::ControlFamily::RouteName => {
                 assert!(before.contains(&route_name) && after.contains(&route_name));
                 assert!(registers.control_records().read_named_route(&cell, name).await.unwrap().is_none());
             }
-            crate::records::ControlFamily::Name => {
+            rtdb_cell_records::records::ControlFamily::Name => {
                 assert!(before.contains(&former_name) && !after.contains(&former_name));
                 assert!(before.contains(&local_name) && !after.contains(&local_name));
             }
-            crate::records::ControlFamily::LifecycleRetry => {}
-            crate::records::ControlFamily::NameBinding
-            | crate::records::ControlFamily::DropEvidence
-            | crate::records::ControlFamily::ForkDisposition
-            | crate::records::ControlFamily::ParkedSeal
-            | crate::records::ControlFamily::NameIndex
-            | crate::records::ControlFamily::Quarantine => {
+            rtdb_cell_records::records::ControlFamily::LifecycleRetry => {}
+            rtdb_cell_records::records::ControlFamily::NameBinding
+            | rtdb_cell_records::records::ControlFamily::DropEvidence
+            | rtdb_cell_records::records::ControlFamily::ForkDisposition
+            | rtdb_cell_records::records::ControlFamily::ParkedSeal
+            | rtdb_cell_records::records::ControlFamily::NameIndex
+            | rtdb_cell_records::records::ControlFamily::Quarantine => {
                 assert!(has_family(&before, family, &db_str), "fixture did not produce {family:?}");
                 assert!(!has_family(&after, family, &db_str), "disposal left {family:?}");
             }
-            crate::records::ControlFamily::DueTimeIndex => {
+            rtdb_cell_records::records::ControlFamily::DueTimeIndex => {
                 assert!(has_family(&before, family, &db_str), "fixture did not produce {family:?}");
                 assert!(!has_family(&after, family, &db_str), "disposal left {family:?}");
             }
-            crate::records::ControlFamily::DueItemState => {
+            rtdb_cell_records::records::ControlFamily::DueItemState => {
                 assert!(has_family(&before, family, &db_str), "fixture did not produce {family:?}");
                 assert!(!has_family(&after, family, &db_str), "disposal left {family:?}");
             }
-            crate::records::ControlFamily::TerminalSealEvidence
-            | crate::records::ControlFamily::RouteJournal
-            | crate::records::ControlFamily::RouteJournalBounds
-            | crate::records::ControlFamily::RoutePoolReference
-            | crate::records::ControlFamily::RoutePoolClosure
-            | crate::records::ControlFamily::RoutePoolDrain
-            | crate::records::ControlFamily::PoolClass
-            | crate::records::ControlFamily::PoolClassBalance
-            | crate::records::ControlFamily::GenesisDatabase
-            | crate::records::ControlFamily::QuarantineEvidence
-            | crate::records::ControlFamily::Member
-            | crate::records::ControlFamily::ControlMembers
-            | crate::records::ControlFamily::MembershipHistory(_)
-            | crate::records::ControlFamily::MembershipSummary
-            | crate::records::ControlFamily::DueReport
-            | crate::records::ControlFamily::DueBuckets
-            | crate::records::ControlFamily::FiredRowDues
-            | crate::records::ControlFamily::Receipt
-            | crate::records::ControlFamily::ReceiptWatermark
-            | crate::records::ControlFamily::CensusFence
-            | crate::records::ControlFamily::GrantRoots
-            | crate::records::ControlFamily::FounderAuthority
-            | crate::records::ControlFamily::FounderTrust
-            | crate::records::ControlFamily::TerminalPrincipalRevocation
-            | crate::records::ControlFamily::PrincipalReceiptBirth
-            | crate::records::ControlFamily::AuthorityCut
-            | crate::records::ControlFamily::FenceEnrollment
-            | crate::records::ControlFamily::FenceLineage
-            | crate::records::ControlFamily::FenceInstallation
-            | crate::records::ControlFamily::FenceRebuild
-            | crate::records::ControlFamily::PoolSigner => {}
+            rtdb_cell_records::records::ControlFamily::TerminalSealEvidence
+            | rtdb_cell_records::records::ControlFamily::RouteJournal
+            | rtdb_cell_records::records::ControlFamily::RouteJournalBounds
+            | rtdb_cell_records::records::ControlFamily::RoutePoolReference
+            | rtdb_cell_records::records::ControlFamily::RoutePoolClosure
+            | rtdb_cell_records::records::ControlFamily::RoutePoolDrain
+            | rtdb_cell_records::records::ControlFamily::PoolClass
+            | rtdb_cell_records::records::ControlFamily::PoolClassBalance
+            | rtdb_cell_records::records::ControlFamily::GenesisDatabase
+            | rtdb_cell_records::records::ControlFamily::QuarantineEvidence
+            | rtdb_cell_records::records::ControlFamily::Member
+            | rtdb_cell_records::records::ControlFamily::ControlMembers
+            | rtdb_cell_records::records::ControlFamily::MembershipHistory(_)
+            | rtdb_cell_records::records::ControlFamily::MembershipSummary
+            | rtdb_cell_records::records::ControlFamily::DueReport
+            | rtdb_cell_records::records::ControlFamily::DueBuckets
+            | rtdb_cell_records::records::ControlFamily::FiredRowDues
+            | rtdb_cell_records::records::ControlFamily::Receipt
+            | rtdb_cell_records::records::ControlFamily::ReceiptWatermark
+            | rtdb_cell_records::records::ControlFamily::CensusFence
+            | rtdb_cell_records::records::ControlFamily::GrantRoots
+            | rtdb_cell_records::records::ControlFamily::FounderAuthority
+            | rtdb_cell_records::records::ControlFamily::FounderTrust
+            | rtdb_cell_records::records::ControlFamily::TerminalPrincipalRevocation
+            | rtdb_cell_records::records::ControlFamily::PrincipalReceiptBirth
+            | rtdb_cell_records::records::ControlFamily::AuthorityCut
+            | rtdb_cell_records::records::ControlFamily::FenceEnrollment
+            | rtdb_cell_records::records::ControlFamily::FenceLineage
+            | rtdb_cell_records::records::ControlFamily::FenceInstallation
+            | rtdb_cell_records::records::ControlFamily::FenceRebuild
+            | rtdb_cell_records::records::ControlFamily::PoolSigner => {}
         }
     }
     for legacy in ["terminal/", "terminal-seal/", "masking-mark/"] {
@@ -294,10 +294,10 @@ mod drop_record_tests {
     use rtdb_store::register::{Db, Pool, RegisterStore};
 
     use crate::agent::disposal::{DISPOSAL_RETRY_MS, collect_drop_record};
-    use crate::timing::RETRY_FOR;
-    use crate::records::DropRecord;
-    use crate::due_queue::DueKind;
-    use crate::due_store::DueStore;
+    use rtdb_cell_records::timing::RETRY_FOR;
+    use rtdb_cell_records::records::DropRecord;
+    use rtdb_cell_due::due_queue::DueKind;
+    use rtdb_cell_due::due_store::DueStore;
 
     struct UnreachableClock;
 
@@ -332,7 +332,7 @@ mod drop_record_tests {
         assert_eq!(collect_drop_record(&registers, &pool, db, next, &keeper_time).await.unwrap(),
             Some(next + DISPOSAL_RETRY_MS));
         assert_eq!(drops.dropped(&pool, db).await.unwrap(), Some(record));
-        let retire = crate::due_queue::DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, db);
+        let retire = rtdb_cell_due::due_queue::DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, db);
         assert!(!registers.timers().armed(&retire).await.unwrap());
 
         keepers.set_time(retain_through + 1);
@@ -351,7 +351,7 @@ mod drop_record_tests {
         let db = Db(uuid::Uuid::from_u128(1));
         let record = DropRecord { unreadable_by_micros: 10_000, origin: Default::default() };
         registers.control_records().record_drop(&pool, db, &record).await.unwrap();
-        let expiry = crate::due_runner::drop_expiry_marker(&pool, db, &record);
+        let expiry = rtdb_cell_due::due_runner::drop_expiry_marker(&pool, db, &record);
         registers.timers().arm(&expiry, "node").await.unwrap();
 
         let keepers = KeeperCell::new(Duration::from_millis(100), Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).unwrap();
@@ -362,7 +362,7 @@ mod drop_record_tests {
 
         let next = collect_drop_record(&registers, &pool, db, expiry.at - 1, &unavailable).await.unwrap();
         assert_eq!(next, Some(expiry.at));
-        assert_eq!(expiry.at, 10 + crate::timing::millis(RETRY_FOR) + 1);
+        assert_eq!(expiry.at, 10 + rtdb_cell_records::timing::millis(RETRY_FOR) + 1);
 
         let restarted = DueStore::new(space);
         let rebuilt = restarted.timers().rebuild(&pool, &expiry.prefix()).await.unwrap();

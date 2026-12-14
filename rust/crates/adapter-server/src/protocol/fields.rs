@@ -7,7 +7,7 @@ use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_adapter_api::typed as typed_wire;
 
 use logkeeper_contract::Lsn;
-use rtdb_cell::records::Db;
+use rtdb_cell_records::records::Db;
 use prost::Message;
 use rtdb_history::writer_evidence::VerifiedSeal;
 use rtdb_log::writer_seal::WriterSeal;

@@ -11,7 +11,7 @@ use rtdb_value::error::{Anomaly, Result};
 
 use super::{Seats, head_moved};
 use crate::decide::{self, SuccessorFork};
-use crate::records::TerminalSealEvidenceRecord;
+use rtdb_cell_records::records::TerminalSealEvidenceRecord;
 
 fn terminal_cut_at(observed: &HeadObservation, expected: Lsn) -> Option<RecordedCut> {
     (observed.head.value.recorded() == expected).then_some(observed.cut)
@@ -84,7 +84,7 @@ impl Seats {
             .await?;
             return match decide::successor_fork(birth, version, evidence.cut_time_micros) {
                 SuccessorFork::At => Ok(()),
-                SuccessorFork::NotAt { .. } => Err(Anomaly::from_code(crate::errors::NOT_FORKED_AT, format!("{successor} is not a direct fork of {db} at version {}", version.0))),
+                SuccessorFork::NotAt { .. } => Err(Anomaly::from_code(rtdb_cell_records::errors::NOT_FORKED_AT, format!("{successor} is not a direct fork of {db} at version {}", version.0))),
                 SuccessorFork::Unrecorded => Err(decide::successor_unrecorded(successor)),
             };
         }
@@ -98,7 +98,7 @@ impl Seats {
 
         for (child, filter_digest) in &evidence.split_children {
             let not_reserved = || {
-                Anomaly::from_code(crate::errors::SPLIT_CHILD_NOT_RESERVED, format!("Split child {child} is not a live reserved fork of {source_db}"))
+                Anomaly::from_code(rtdb_cell_records::errors::SPLIT_CHILD_NOT_RESERVED, format!("Split child {child} is not a live reserved fork of {source_db}"))
             };
             let Some(named) = self.records.binding(&self.cell, *child).await? else {
                 return Err(not_reserved());
@@ -129,7 +129,7 @@ impl Seats {
                 .fork_birth_evidence(&head.value)
                 .await?
                 .ok_or_else(|| {
-                    Anomaly::from_code(crate::errors::FORK_BIRTH_PENDING, "The reserved split child's signed birth is unavailable")
+                    Anomaly::from_code(rtdb_cell_records::errors::FORK_BIRTH_PENDING, "The reserved split child's signed birth is unavailable")
                 })?;
             let birth = birth.forked(child_log.facts())?.ok_or_else(rtdb_log::seal_pack::malformed)?;
             let point = birth.branch().ok_or_else(rtdb_log::seal_pack::malformed)?;
@@ -137,10 +137,10 @@ impl Seats {
                 return Err(not_reserved());
             }
             if point.cut.basis.version != source_version || point.time_micros() != source_time {
-                return Err(Anomaly::from_code(crate::errors::SPLIT_CHILD_WRONG_CUT, format!("Split child {child} was not forked at source version {}", source_version.0)));
+                return Err(Anomaly::from_code(rtdb_cell_records::errors::SPLIT_CHILD_WRONG_CUT, format!("Split child {child} was not forked at source version {}", source_version.0)));
             }
             if point.filter.map(|digest| digest.0) != Some(*filter_digest) {
-                return Err(Anomaly::from_code(crate::errors::SPLIT_CHILD_WRONG_FILTER, format!("Split child {child}'s signed filter digest does not match the split decision")));
+                return Err(Anomaly::from_code(rtdb_cell_records::errors::SPLIT_CHILD_WRONG_FILTER, format!("Split child {child}'s signed filter digest does not match the split decision")));
             }
         }
         Ok(())

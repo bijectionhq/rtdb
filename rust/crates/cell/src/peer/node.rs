@@ -12,7 +12,7 @@ use rtdb_value::coord::DatabaseId;
 use rtdb_net::NetStream;
 use rtdb_store::register::{Db, NodeId, Pool};
 
-use crate::membership::{MemberStatus, Membership};
+use rtdb_cell_membership::membership::{MemberStatus, Membership};
 use crate::peer::{self, Answer, Handler, Request, Verdict};
 
 pub trait AdapterIngress: Send + Sync {
@@ -43,18 +43,18 @@ impl AdapterSession {
 
 pub struct NodeHandler {
     pub node: Arc<crate::agent::Agent>,
-    pub records: crate::records::ControlRecords,
+    pub records: rtdb_cell_records::records::ControlRecords,
     pub wall: Arc<dyn rtdb_effects::WallClock>,
     pub extension_protocols: Vec<Arc<dyn peer::ExtensionProtocol>>,
     /// The node's gRPC listener, which serves relayed and cell-ingress connections.
     pub grpc: Option<Arc<dyn AdapterIngress>>,
     pub roots_rotated: Arc<dyn Fn(u64) + Send + Sync>,
-    pub membership: Arc<crate::membership::Membership>,
+    pub membership: Arc<rtdb_cell_membership::membership::Membership>,
 }
 
 #[async_trait::async_trait]
 impl Handler for NodeHandler {
-    fn pool_membership(&self) -> Option<&crate::membership::Membership> { Some(&self.membership) }
+    fn pool_membership(&self) -> Option<&rtdb_cell_membership::membership::Membership> { Some(&self.membership) }
 
     fn ingress_http2(&self) -> Option<&dyn AdapterIngress> { self.grpc.as_deref() }
 
@@ -64,7 +64,7 @@ impl Handler for NodeHandler {
         if self.node.admits_pool_node(peer).await? && let Some(ingress) = self.grpc.clone() {
             return Ok(AdapterSession { ingress, relay: None });
         }
-        Err(Anomaly::from_code(crate::errors::ADAPTER_RELAY, "This member cannot relay gRPC"))
+        Err(Anomaly::from_code(rtdb_cell_records::errors::ADAPTER_RELAY, "This member cannot relay gRPC"))
     }
 
     fn extension_protocols(&self) -> &[Arc<dyn peer::ExtensionProtocol>] { &self.extension_protocols }
@@ -102,7 +102,7 @@ impl Handler for NodeHandler {
                     Err(error) => Answer::refused(&error),
                 }
             }
-            Request::SealHandoff { .. } => Answer::refused(&Anomaly::from_code(crate::errors::TAKEOVER_POOL, "Only a node of this pool seals over a handoff")),
+            Request::SealHandoff { .. } => Answer::refused(&Anomaly::from_code(rtdb_cell_records::errors::TAKEOVER_POOL, "Only a node of this pool seals over a handoff")),
             Request::Maintain { db, work } if live_member => {
                 let claimant = NodeId::new(peer.node.to_string());
                 match self.node.mover().maintain_here(db, &work, &claimant).await {
@@ -147,12 +147,12 @@ impl Handler for NodeHandler {
                 (self.roots_rotated)(version);
                 Answer::Done
             }
-            Request::Act(_) | Request::Read(_) => Answer::refused(&Anomaly::from_code(crate::errors::CONTROL_ONLY, "Only the control process dispatches lifecycle acts and reads")),
+            Request::Act(_) | Request::Read(_) => Answer::refused(&Anomaly::from_code(rtdb_cell_records::errors::CONTROL_ONLY, "Only the control process dispatches lifecycle acts and reads")),
             Request::Admin(_) | Request::DisposeRegisters { .. } | Request::RetirePool { .. } | Request::RotateGrantRoot(_)
             | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } | Request::AppendRoutes { .. }
             | Request::CreateInstallation { .. } | Request::CreatePlaced { .. } | Request::AttachPlaced(_)
             | Request::ReadReceiptBirth(_) | Request::BindReceiptBirth { .. } => {
-                Answer::refused(&Anomaly::from_code(crate::errors::NOT_CONTROL, "This request goes to a control process"))
+                Answer::refused(&Anomaly::from_code(rtdb_cell_records::errors::NOT_CONTROL, "This request goes to a control process"))
             }
         };
         let _ = peer::write_frame(&mut channel, &answer).await;
@@ -254,11 +254,11 @@ impl Handler for FollowerHandler {
     async fn admit_adapter(&self, peer: &Certified) -> Result<AdapterSession> {
         if self.pool_nodes.admits_pool_node(peer).await? && let Some(ingress) = self.grpc.clone() {
             let permit = self.relays.admit().ok_or_else(|| {
-                Anomaly::from_code(crate::errors::FOLLOWER_DRAINING, "This read follower is draining; relay the read to another")
+                Anomaly::from_code(rtdb_cell_records::errors::FOLLOWER_DRAINING, "This read follower is draining; relay the read to another")
             })?;
             return Ok(AdapterSession { ingress, relay: Some(permit) });
         }
-        Err(Anomaly::from_code(crate::errors::ADAPTER_RELAY, "Only a node of this pool relays a read to its follower"))
+        Err(Anomaly::from_code(rtdb_cell_records::errors::ADAPTER_RELAY, "Only a node of this pool relays a read to its follower"))
     }
 
     async fn handle(&self, request: Request, mut channel: CellChannel) {
@@ -270,13 +270,13 @@ impl Handler for FollowerHandler {
             Request::Move { .. } | Request::SealHandoff { .. } | Request::Drain
             | Request::Act(_) | Request::Read(_) | Request::FenceRecovery(_) | Request::Maintain { .. }
             | Request::RunScopeJob { .. } => {
-                Answer::refused(&Anomaly::from_code(crate::errors::FOLLOWER_READS, "A read follower writes, holds and moves no database"))
+                Answer::refused(&Anomaly::from_code(rtdb_cell_records::errors::FOLLOWER_READS, "A read follower writes, holds and moves no database"))
             }
             Request::Admin(_) | Request::DisposeRegisters { .. } | Request::RetirePool { .. } | Request::RotateGrantRoot(_)
             | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } | Request::AppendRoutes { .. }
             | Request::CreateInstallation { .. } | Request::CreatePlaced { .. } | Request::AttachPlaced(_)
             | Request::ReadReceiptBirth(_) | Request::BindReceiptBirth { .. } => {
-                Answer::refused(&Anomaly::from_code(crate::errors::NOT_CONTROL, "This request goes to a control process"))
+                Answer::refused(&Anomaly::from_code(rtdb_cell_records::errors::NOT_CONTROL, "This request goes to a control process"))
             }
         };
         let _ = peer::write_frame(&mut channel, &answer).await;

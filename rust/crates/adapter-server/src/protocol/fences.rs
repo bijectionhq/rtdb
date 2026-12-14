@@ -1,5 +1,5 @@
 use rtdb_adapter_api::{status::invalid_request_status, typed::fences};
-use rtdb_cell::fences::{FenceLineageProposal, FenceLineageSwap};
+use rtdb_cell_records::fences::{FenceLineageProposal, FenceLineageSwap};
 use rtdb_typed::fence::{FenceLineageName, FenceNamespace};
 use tonic::Status;
 

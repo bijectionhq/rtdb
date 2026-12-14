@@ -19,7 +19,7 @@ pub mod seats;
 pub(crate) use seats::{keep_parked_fence, keep_parked_seal, sealed_at_park};
 
 pub(crate) fn dispatch_unavailable() -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::from_code(crate::errors::NO_NODE, "No serving node answered within the lifecycle deadline")
+    rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::NO_NODE, "No serving node answered within the lifecycle deadline")
 }
 
 /// How long a create or fork may take before its timer ends what it left, and how far ahead an awake cover fires.

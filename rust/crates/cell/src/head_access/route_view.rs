@@ -9,7 +9,7 @@ use rtdb_value::error::{Anomaly, Result};
 use tokio::sync::{Notify, Semaphore, watch};
 use tokio_util::sync::CancellationToken;
 
-use crate::records::{ControlRecords, RouteChanges, RoutePosition};
+use rtdb_cell_records::records::{ControlRecords, RouteChanges, RoutePosition};
 
 const PAGE_LIMIT: usize = 1024;
 const MAX_WAITERS: usize = 256;
@@ -83,7 +83,7 @@ impl RouteView {
         &self, pool: &Pool, after: RoutePosition, limit: usize, clock: &dyn Monotonic, deadline: Tick,
     ) -> Result<RouteChanges> {
         let _slot = self.slots.try_acquire().map_err(|_| {
-            Anomaly::from_code(crate::errors::ROUTE, "Too many held route reads on this node")
+            Anomaly::from_code(rtdb_cell_records::errors::ROUTE, "Too many held route reads on this node")
         })?;
         let mut page = self.subscribe(pool, after);
         let _interest = Interest { view: self, pool, after };

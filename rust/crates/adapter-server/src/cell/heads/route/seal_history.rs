@@ -1,5 +1,5 @@
 use logkeeper_contract::Lsn;
-use rtdb_cell::seal_history::{HistoryError, HistoryStart};
+use rtdb_cell_records::seal_history::{HistoryError, HistoryStart};
 use rtdb_log::{feed_key, writer_seal::WriterSeal};
 
 use super::*;
@@ -81,12 +81,12 @@ impl BoundHeads {
             .collect::<std::result::Result<Vec<_>, _>>()
             .map_err(|error| refusal(&error))?;
         let end = match page.end {
-            rtdb_cell::seal_history::ChainEnd::More(next) => proto::restore_chain_page::End::NextMarker(next.0),
-            rtdb_cell::seal_history::ChainEnd::Birth => proto::restore_chain_page::End::Birth(Empty {}),
-            rtdb_cell::seal_history::ChainEnd::Floor(floor) => proto::restore_chain_page::End::Floor(
+            rtdb_cell_records::seal_history::ChainEnd::More(next) => proto::restore_chain_page::End::NextMarker(next.0),
+            rtdb_cell_records::seal_history::ChainEnd::Birth => proto::restore_chain_page::End::Birth(Empty {}),
+            rtdb_cell_records::seal_history::ChainEnd::Floor(floor) => proto::restore_chain_page::End::Floor(
                 crate::cell::heads::floor_evidence(&database_id, floor).map_err(|_| Reason::Unavailable(Empty {}))?,
             ),
-            rtdb_cell::seal_history::ChainEnd::Succession(birth) => proto::restore_chain_page::End::Succession(
+            rtdb_cell_records::seal_history::ChainEnd::Succession(birth) => proto::restore_chain_page::End::Succession(
                 crate::protocol::seal_evidence::fork_birth(&birth).map_err(|error| refusal(&error))?,
             ),
         };

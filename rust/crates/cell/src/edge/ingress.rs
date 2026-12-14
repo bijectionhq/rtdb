@@ -9,12 +9,12 @@ use parking_lot::Mutex;
 use rtdb_net::{Acceptance, BoundListener, NetStream, Network, dial_name, timeout};
 use rtdb_net::listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening};
 use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}};
-use rtdb_value::cell::{Cell};
+use rtdb_domain::cell::Cell;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 
-use crate::routing::{Candidate, CellRouter};
+use rtdb_cell_membership::routing::{Candidate, CellRouter};
 
 
 /// The port a node accepts client TLS on (`front`), on the host its member record advertises.

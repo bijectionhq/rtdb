@@ -1,6 +1,6 @@
 use rtdb_cell::head_access::{FootprintInventory, ForkFilterReader, SealedChangesReader};
-use rtdb_cell::pool_envelope::PoolEnvelopeSource;
-use rtdb_cell::seal_history::SealHistory;
+use rtdb_cell_membership::pool_envelope::PoolEnvelopeSource;
+use rtdb_cell_records::seal_history::SealHistory;
 
 use super::route::PoolWatch;
 

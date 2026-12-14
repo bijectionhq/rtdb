@@ -15,7 +15,7 @@ use rtdb_value::{error::{Anomaly, Result}};
 use rtdb_domain::{names::NodeId};
 use uuid::Uuid;
 
-use crate::membership::{CacheRoute, Membership};
+use rtdb_cell_membership::membership::{CacheRoute, Membership};
 
 /// The default `--peer-cache-port` of nodes and workers: after the peer listener (3001) and the jobs listener (3002).
 pub const PEER_CACHE_PORT: u16 = 3003;
@@ -68,16 +68,16 @@ impl RosterPeers {
     }
 
     pub fn route(&self, cache: NodeId) -> Option<CacheRoute> {
-        self.membership.pool(&self.pool)?.cache_route(&self.zone, cache, crate::timing::wall_millis(self.wall.as_ref()))
+        self.membership.pool(&self.pool)?.cache_route(&self.zone, cache, rtdb_cell_records::timing::wall_millis(self.wall.as_ref()))
     }
 }
 
 impl ZonePeers for RosterPeers {
     fn peers(&self) -> Vec<NodeId> {
         self.membership.pool(&self.pool).map_or_else(Vec::new, |snapshot| {
-            snapshot.cache_peers(&self.zone, crate::timing::wall_millis(self.wall.as_ref()))
+            snapshot.cache_peers(&self.zone, rtdb_cell_records::timing::wall_millis(self.wall.as_ref()))
         })
     }
 }
 
-fn io(error: std::io::Error) -> Anomaly { Anomaly::from_code(crate::errors::PEER_CACHE, error.to_string()) }
+fn io(error: std::io::Error) -> Anomaly { Anomaly::from_code(rtdb_cell_records::errors::PEER_CACHE, error.to_string()) }

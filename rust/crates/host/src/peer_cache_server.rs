@@ -7,7 +7,8 @@ use bytes::Bytes;
 use parking_lot::Mutex;
 use rtdb_blob::{error::{Error, Result as BlobResult}, key::ObjectKey};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_cell::{membership::CacheRoute, zone_peers::RosterPeers};
+use rtdb_cell_membership::membership::CacheRoute;
+use rtdb_cell::zone_peers::RosterPeers;
 use rtdb_read_tiers::peer_cache::{
     MAX_PEER_RANGE_BYTES, PeerCacheConfig, PeerFetch, PeerTransport,
 };

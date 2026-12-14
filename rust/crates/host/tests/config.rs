@@ -618,7 +618,7 @@ async fn a_storage_domain_over_a_shared_key_service_is_refused_for_want_of_the_k
         recovery_history: None,
     };
     let memory = rtdb_budget::memory::MemoryBudget::new(1 << 30);
-    let registers = rtdb_cell::due_store::DueStore::in_memory();
+    let registers = rtdb_cell_due::due_store::DueStore::in_memory();
     let seat = rtdb_host::process::PoolSeat {
         registers: &registers,
         pool: &rtdb_store::register::Pool::new("pool-a"),

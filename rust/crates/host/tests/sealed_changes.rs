@@ -26,7 +26,8 @@ use rtdb_auth::{
     Principal,
 };
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_cell::{PoolLogs, head_access::{HeadAccess, SealedChangesReader}, due_store::DueStore};
+use rtdb_cell::{PoolLogs, head_access::{HeadAccess, SealedChangesReader}};
+use rtdb_cell_due::due_store::DueStore;
 use rtdb_fold_persisted::{meta::{DEFAULT_HISTORY_WINDOW}, durable_roots::ForkCut};
 use rtdb_history::writer_evidence::VerifiedSeal;
 use rtdb_log::restorable_floor::RestorableFloor;
@@ -1324,7 +1325,7 @@ async fn family_subject_scan_finds_a_parked_child_binding_for_root_erasure() {
         filter::{Predicate, ValidSelect},
     };
     use rtdb_value::{coord::{DatabaseId, LogId}, labels::{ProtectedRowUnreadable, ReaderScope, Visibility}};
-    use rtdb_value::cell::{Cell as RowCell};
+    use rtdb_domain::cell::Cell as RowCell;
     use tokio_util::sync::CancellationToken;
 
     struct Grant(ReaderScope);

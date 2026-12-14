@@ -119,7 +119,7 @@ fn an_unbound_timer_ends_only_a_parked_head() {
 
 #[test]
 fn a_planned_head_its_timer_ended_is_refused() {
-    assert_eq!(unended("a", ended(None, false)).expect_err("ended").code, crate::errors::PLANNED_ENDED);
+    assert_eq!(unended("a", ended(None, false)).expect_err("ended").code, rtdb_cell_records::errors::PLANNED_ENDED);
     assert!(unended("a", cold(1)).is_ok());
     assert!(ended_before_bind(None, HeadVersion(1)));
     assert!(ended_before_bind(Some(&cold(2)), HeadVersion(1)));
@@ -139,7 +139,7 @@ fn a_loss_of_a_parked_or_ended_head_is_refused_and_a_sealed_one_finishes() {
         Loss::Refused(anomaly) => anomaly.code.name,
         other => panic!("{other:?}"),
     };
-    assert_eq!(refused(cold(1).value), crate::errors::LOSS_REFUTED.name);
+    assert_eq!(refused(cold(1).value), rtdb_cell_records::errors::LOSS_REFUTED.name);
     assert_eq!(refused(ended(None, false).value), "rtdb.multi/loss-not-hot");
     assert_eq!(loss("a", db(1), ended(Some((pool_b(), db_id(db(2)))), true).value, db(2), &evidence()), Loss::Declared);
     assert_eq!(refused(ended(Some((pool_b(), db_id(db(3)))), true).value), "rtdb.multi/loss-not-hot", "lost to another successor");
@@ -220,7 +220,7 @@ fn a_successor_passes_only_as_a_direct_fork_at_the_expected_cut() {
 
     assert_eq!(successor_fork(forked(47, Some(1)), expected, None), SuccessorFork::At, "no batch time for an as-of cut to miss");
     assert_eq!(successor_unrecorded(db(2)).category(), rtdb_value::error::AnomalyCategory::Unavailable, "retryable");
-    assert_eq!(successor_unrecorded(db(2)).code, crate::errors::TERMINAL_SUCCESSOR_UNRECORDED);
+    assert_eq!(successor_unrecorded(db(2)).code, rtdb_cell_records::errors::TERMINAL_SUCCESSOR_UNRECORDED);
 }
 
 #[test]
@@ -237,6 +237,6 @@ fn a_pool_move_waits_for_every_owner_database_to_end() {
     let terminal = EndCause::Terminal { last: None, memo: Bytes::new() };
     assert!(owner_ended(owner, Ok(ended_by(terminal))).is_ok(), "a disposed owner holds nothing");
     assert!(owner_ended(owner, Err(Refusal::NotFound)).is_ok(), "a collected owner is gone");
-    assert_eq!(owner_ended(owner, Ok(cold(2))).unwrap_err().code, crate::errors::MOVE_OWNER_UNENDED, "a Cold owner is disposed of first");
+    assert_eq!(owner_ended(owner, Ok(cold(2))).unwrap_err().code, rtdb_cell_records::errors::MOVE_OWNER_UNENDED, "a Cold owner is disposed of first");
     assert!(owner_ended(owner, Err(Refusal::Unreachable)).is_err(), "an unreadable owner proves nothing");
 }

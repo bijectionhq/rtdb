@@ -1,6 +1,6 @@
 //! Hosted lifecycle API tests over [`LifecycleDesk`] and a mock [`ActDispatcher`].
 
-use rtdb_cell::standing::ReceiptKey;
+use rtdb_cell_records::standing::ReceiptKey;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -10,8 +10,8 @@ use rtdb_cell::lifecycle::desk::{
     ActDispatcher, AllowAuthorized, CallerScope, HeadView, LifecycleAct, LifecycleDesk,
     LifecycleRead, LifecycleReadAnswer, TerminalReplay,
 };
-use rtdb_cell::records::{ControlRecords, HistoryPolicy, LifecycleOutcome};
-use rtdb_cell::standing::Standing;
+use rtdb_cell_records::records::{ControlRecords, HistoryPolicy, LifecycleOutcome};
+use rtdb_cell_records::standing::Standing;
 use rtdb_store::register::{Cell, Db, Pool, RegisterStore};
 use rtdb_value::error::Result;
 use uuid::Uuid;
@@ -28,7 +28,7 @@ struct RecordingDispatcher {
 
 #[async_trait]
 impl ActDispatcher for RecordingDispatcher {
-    async fn dispatch(&self, pool: &Pool, act: LifecycleAct, _budget: rtdb_cell::dispatch::DispatchBudget) -> Result<LifecycleOutcome> {
+    async fn dispatch(&self, pool: &Pool, act: LifecycleAct, _budget: rtdb_cell_membership::dispatch::DispatchBudget) -> Result<LifecycleOutcome> {
         self.acts.lock().push(act.clone());
         match act {
             LifecycleAct::Create { db, .. } => Ok(LifecycleOutcome::Created {
@@ -60,7 +60,7 @@ impl ActDispatcher for RecordingDispatcher {
                 identity: SuspensionId { database_id: db.0, writer_epoch: 2, retry_key: vec![1; 16] },
                 successor_epoch: 3,
                 resumed_position: expected_cut.position,
-                evidence: Box::new(rtdb_cell::records::ResumeEvidence {
+                evidence: Box::new(rtdb_cell_records::records::ResumeEvidence {
                     pool: pool.clone(), retry_key: order.retry_key,
                     suspension: SuspensionCut { head_position: 5, head_version: 3, time_micros: Some(500), frame_digest: None },
                     cut: SuspensionCut { head_position: expected_cut.position, head_version: 4,
@@ -72,7 +72,7 @@ impl ActDispatcher for RecordingDispatcher {
         }
     }
 
-    async fn read(&self, _pool: &Pool, read: LifecycleRead, _budget: rtdb_cell::dispatch::DispatchBudget) -> Result<LifecycleReadAnswer> {
+    async fn read(&self, _pool: &Pool, read: LifecycleRead, _budget: rtdb_cell_membership::dispatch::DispatchBudget) -> Result<LifecycleReadAnswer> {
         self.reads.lock().push(read.clone());
         match read {
             LifecycleRead::ForkTime => Ok(LifecycleReadAnswer::ForkTime { lo_micros: 1_000, hi_micros: 2_000 }),
@@ -178,7 +178,7 @@ async fn resume_replays_without_a_fresh_head_read_and_binds_the_original_scope_a
     let (api, dispatcher, _) = api_harness();
     let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("pool-1") };
     let original = DecodedResume {
-        scope: rtdb_cell::records::ScopeRef { database_id: Db(Uuid::from_u128(42)), writer_epoch: 2 },
+        scope: rtdb_cell_records::records::ScopeRef { database_id: Db(Uuid::from_u128(42)), writer_epoch: 2 },
         retry_key: Bytes::from(vec![9; 16]),
         expected: rtdb_value::coord::TerminalCut { position: 5, time_micros: Some(500) },
     };
@@ -203,7 +203,7 @@ async fn drop_reopens_the_original_plan_after_the_binding_is_gone() {
     let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("pool-1") };
     let cell = Cell::new("cell-1");
     let db = Db(Uuid::from_u128(99));
-    records.create_named(&cell, db, &rtdb_cell::records::NamedRecord::new("orders")).await.unwrap();
+    records.create_named(&cell, db, &rtdb_cell_records::records::NamedRecord::new("orders")).await.unwrap();
     let req = DecodedDrop::try_from(proto::DropRequest {
         scope: Some(proto::ScopeRef { database_id: Bytes::copy_from_slice(db.0.as_bytes()), writer_epoch: 2 }),
         retry_key: Bytes::from(vec![8; 16]),

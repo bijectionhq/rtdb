@@ -8,8 +8,8 @@ use rtdb_tx::founder_authority::{FounderAuthority, StaleWorkBound};
 use rtdb_domain::tenant::TenantSelectors;
 use serde::{Deserialize, Serialize};
 
-use crate::restore_points::RestorePoints;
-use crate::extension::ExtensionPayload;
+use rtdb_cell_records::restore_points::RestorePoints;
+use rtdb_cell_records::extension::ExtensionPayload;
 
 /// An operator's admin request.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -114,11 +114,11 @@ pub enum Reply {
     Done,
     FenceRegistersRebuilt { issuer: rtdb_typed::fence::FenceIssuer },
     /// A new database (create, fork, a declared loss's successor) exists and `name` binds it.
-    Created { name: String, db: Db, scope: crate::records::ServingScope },
+    Created { name: String, db: Db, scope: rtdb_cell_records::records::ServingScope },
     /// The restore landed; `kept` holds the undone head when `keep_undone` was given.
     Restored {
         name: String,
-        receipt: crate::records::RestoreReceipt,
+        receipt: rtdb_cell_records::records::RestoreReceipt,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         kept: Option<Db>,
     },
@@ -128,7 +128,7 @@ pub enum Reply {
     Gone,
     /// `name` routes to `pool` at RTDB's route generation `route_generation`: a move's or a route repair's receipt.
     /// A client's pool hint takes it and is replaced only by a higher generation.
-    Routed { name: String, pool: Pool, route_generation: crate::records::RouteGeneration },
+    Routed { name: String, pool: Pool, route_generation: rtdb_cell_records::records::RouteGeneration },
     /// The name and its database, when it has a current binding.
     Resolved { name: String, db: Option<Db> },
     StaleWorkBound {
@@ -140,7 +140,7 @@ pub enum Reply {
     FounderTrustRotated { revision: NonZeroU64 },
     Quarantine {
         db: Db,
-        incident: Option<crate::records::QuarantineRecord>,
+        incident: Option<rtdb_cell_records::records::QuarantineRecord>,
     },
     /// The pool-signer entry of a pool's current grant root set, for the database `name`.
     PoolSigner { name: String, pool_signer: PublishedPoolSigner },
@@ -213,7 +213,7 @@ mod tests {
         assert!(serde_json::from_value::<Request>(retired).is_err(), "a rebuild never names a bare namespace");
     }
 
-    use crate::restore_points::{ReadableFloor, RestorableRange};
+    use rtdb_cell_records::restore_points::{ReadableFloor, RestorableRange};
 
     #[test]
     fn admin_requests_read_as_operators_write_them() {
@@ -299,7 +299,7 @@ mod tests {
 
     #[test]
     fn a_move_receipt_names_the_pool_and_its_route_generation() {
-        let reply = Reply::Routed { name: "orders".into(), pool: Pool::new("p2"), route_generation: crate::records::RouteGeneration(3) };
+        let reply = Reply::Routed { name: "orders".into(), pool: Pool::new("p2"), route_generation: rtdb_cell_records::records::RouteGeneration(3) };
         assert_eq!(serde_json::to_value(&reply).unwrap(), serde_json::json!({
             "outcome": "routed", "name": "orders", "pool": "p2", "route_generation": 3,
         }));

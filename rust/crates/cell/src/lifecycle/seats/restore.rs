@@ -67,7 +67,7 @@ impl Seats {
         let time_micros = self.cut_time(db, target_position).await?;
         let to = TerminalCut { position: target_position.0, time_micros };
         let successor_epoch = version.checked_add(1)
-            .ok_or_else(|| Anomaly::from_code(crate::errors::RESTORE_EPOCH, "The restore head version is exhausted"))?;
+            .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::RESTORE_EPOCH, "The restore head version is exhausted"))?;
         let scope_change = RestoreScopeChange {
             database: db.0.into_bytes(),
             retry_digest,
@@ -116,7 +116,7 @@ impl Seats {
         let restore = recorded.restore;
         let scope = restore
             .scope_change
-            .ok_or_else(|| Anomaly::from_code(crate::errors::RESTORE_SCOPE, "The recorded restore has no scope transition"))?;
+            .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::RESTORE_SCOPE, "The recorded restore has no scope transition"))?;
         let scope_db = Db(uuid::Uuid::from_bytes(scope.database));
         let at = |writer_epoch| ServingScope {
             r#ref: ScopeRef { database_id: scope_db, writer_epoch },
@@ -125,12 +125,12 @@ impl Seats {
         };
         let proof = scope
             .proof
-            .ok_or_else(|| Anomaly::from_code(crate::errors::RESTORE_SCOPE, "The recorded restore has no cut evidence"))?;
+            .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::RESTORE_SCOPE, "The recorded restore has no cut evidence"))?;
         let receipt = RestoreReceipt {
             predecessor: at(scope.predecessor_epoch),
             successor: at(scope.successor_epoch),
             restored: Some(RestoredCut {
-                mark: crate::restore_points::RestoreMark {
+                mark: rtdb_cell_records::restore_points::RestoreMark {
                     cap: Version(restore.position),
                     at: Version(restore.at),
                     cap_time_micros: scope.cut_time_micros,
@@ -152,7 +152,7 @@ impl Seats {
         let log = self.log(db);
         let Ok(head) = log.head().await else { return Ok(()) };
         if let Ok(rtdb_log::deadline::RowDeadlineHead::Open(roots)) = log.read_row_deadline_head(&head).await {
-            crate::due_runner::row_deadlines::reconcile_restored(
+            rtdb_cell_due::due_runner::row_deadlines::reconcile_restored(
                 &self.registers,
                 &self.pool,
                 db,
@@ -171,7 +171,7 @@ impl Seats {
     }
 
     pub(super) async fn arm_row_expiry(&self, db: Db, set: &DueSet) -> Result<()> {
-        if let Some(expiry) = crate::due::due_commit(set).into_iter().find(|due| due.kind == DueKind::RowExpiry) {
+        if let Some(expiry) = rtdb_cell_due::due::due_commit(set).into_iter().find(|due| due.kind == DueKind::RowExpiry) {
             let marker = DueMarker::of_db(self.pool.clone(), expiry.at, DueKind::RowExpiry, db);
             self.registers.timers().arm(&marker, self.node.as_str()).await?;
         }
@@ -194,7 +194,7 @@ impl Seats {
             if at.0 == 0 { return Ok(None); }
             self.cut_seal_at_observation(db, &log, &observed, at).await?
                 .and_then(|seal| seal.bytes()).map(Some).ok_or_else(|| {
-                    Anomaly::from_code(crate::errors::TERMINAL_EVIDENCE_UNSETTLED, "The Resume cut has no exact seal")
+                    Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_EVIDENCE_UNSETTLED, "The Resume cut has no exact seal")
                 })
             }
         };

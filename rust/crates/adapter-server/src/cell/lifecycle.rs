@@ -8,7 +8,7 @@ use std::{fmt, sync::Arc};
 use prost::Message;
 use rtdb_cell::control::BirthPlacement;
 use rtdb_cell::lifecycle::desk::{CallerScope, LifecycleDesk};
-use rtdb_cell::records::Pool;
+use rtdb_cell_records::records::Pool;
 use rtdb_effects::WallClock;
 use rtdb_wire::admin::v1 as admin;
 use rtdb_trust::{access::AccessVerb, trust_roots::AdmittedCapability};
@@ -64,7 +64,7 @@ enum Done {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ForkedChild {
-    pub child: rtdb_cell::records::Db,
+    pub child: rtdb_cell_records::records::Db,
     pub scope: proto::ServingScope,
     pub birth: proto::ForkBirthEvidence,
 }

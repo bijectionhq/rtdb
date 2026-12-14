@@ -657,7 +657,7 @@ fn unread_heads(pool_watch: Option<PoolWatch>) -> Arc<rtdb_adapter_server::cell:
     }
 
     rtdb_adapter_server::cell::heads::route::NodeHeads::new(rtdb_cell::head_access::HeadAccess::new(
-        rtdb_cell::due_store::DueStore::in_memory(), Arc::new(NoPoolLogs), None, rtdb_store::register::Cell::new("cell"),
+        rtdb_cell_due::due_store::DueStore::in_memory(), Arc::new(NoPoolLogs), None, rtdb_store::register::Cell::new("cell"),
     ), &AlignedFacts, CellHeadsCollaborators { pool_watch, ..Default::default() })
 }
 
@@ -691,9 +691,9 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
     let database = DatabaseId(*db.0.as_bytes());
     let pool = Pool::new("pool");
     let cell = CellId::new("cell");
-    let registers = rtdb_cell::due_store::DueStore::in_memory();
+    let registers = rtdb_cell_due::due_store::DueStore::in_memory();
     let records = registers.control_records();
-    use rtdb_cell::records::{NameRecord, NamedRecord};
+    use rtdb_cell_records::records::{NameRecord, NamedRecord};
     let birth = NamedRecord {
         birth_access: Some(rtdb_database::attached::TenantAccess::Open),
         ..NamedRecord::new("tenant")
@@ -1264,8 +1264,8 @@ mod pool_desk {
     use rtdb_cell::lifecycle::desk::{
         AccessAuthorizer, ActDispatcher, LifecycleAct, LifecycleDesk, LifecycleRead, LifecycleReadAnswer, LifecycleTarget, LifecycleVerb,
     };
-    use rtdb_cell::records::{ControlRecords, HistoryPolicy, LifecycleOutcome, RouteClaim};
-    use rtdb_cell::name::DatabaseName;
+    use rtdb_cell_records::records::{ControlRecords, HistoryPolicy, LifecycleOutcome, RouteClaim};
+    use rtdb_cell_records::name::DatabaseName;
     use rtdb_adapter_server::cell::lifecycle::PoolLifecycle;
     use rtdb_history::frame_facts::AlignedFacts;
     use rtdb_store::register::{Cell, Db, Pool, RegisterStore};
@@ -1297,7 +1297,7 @@ mod pool_desk {
 
     #[async_trait::async_trait]
     impl ActDispatcher for AnsweringPool {
-        async fn dispatch(&self, pool: &Pool, act: LifecycleAct, _budget: rtdb_cell::dispatch::DispatchBudget) -> Result<LifecycleOutcome> {
+        async fn dispatch(&self, pool: &Pool, act: LifecycleAct, _budget: rtdb_cell_membership::dispatch::DispatchBudget) -> Result<LifecycleOutcome> {
             self.acts.lock().unwrap().push(act.clone());
             match act {
                 LifecycleAct::Create { name, db, .. } => {
@@ -1309,7 +1309,7 @@ mod pool_desk {
             }
         }
 
-        async fn read(&self, _: &Pool, read: LifecycleRead, _budget: rtdb_cell::dispatch::DispatchBudget) -> Result<LifecycleReadAnswer> {
+        async fn read(&self, _: &Pool, read: LifecycleRead, _budget: rtdb_cell_membership::dispatch::DispatchBudget) -> Result<LifecycleReadAnswer> {
             match read {
                 LifecycleRead::ForkTime => Ok(LifecycleReadAnswer::ForkTime { lo_micros: 1_000, hi_micros: 2_000 }),
                 other => panic!("unexpected read: {other:?}"),
@@ -1322,7 +1322,7 @@ mod pool_desk {
     #[async_trait::async_trait]
     impl rtdb_cell::control::BirthPlacement for TestPlacement {
         async fn create(
-            &self, order: &rtdb_cell::standing::ReceiptKey, request: rtdb_cell::control::PlacedCreate,
+            &self, order: &rtdb_cell_records::standing::ReceiptKey, request: rtdb_cell::control::PlacedCreate,
         ) -> Result<LifecycleOutcome> {
             use rtdb_cell::lifecycle::desk::{CallerScope, LifecycleRequest};
             let caller = CallerScope::Control { principal: order.principal.clone() };
@@ -1338,7 +1338,7 @@ mod pool_desk {
         }
 
         async fn create_installation(
-            &self, order: &rtdb_cell::standing::ReceiptKey, request: rtdb_cell::control::InstallationCreate,
+            &self, order: &rtdb_cell_records::standing::ReceiptKey, request: rtdb_cell::control::InstallationCreate,
         ) -> Result<LifecycleOutcome> {
             self.1.installations_at_control.lock().unwrap().push(request.clone());
             let pool = Pool::new("p");
@@ -1380,11 +1380,11 @@ mod pool_desk {
         let request = InstallationCreate {
             name: DatabaseName::parse("ledger").unwrap(), database: Db(uuid::Uuid::from_u128(8)), actor: actor("https://one.example"),
         };
-        let order = rtdb_cell::standing::ReceiptKey {
+        let order = rtdb_cell_records::standing::ReceiptKey {
             issued_at_millis: now, principal: rtdb_trust::actor::installation_principal(&actor("https://two.example")), key: "key".into(),
         };
         let error = request.admit(&desk, Pool::new("p"), &order, now).await.unwrap_err();
-        assert_eq!(error.code, rtdb_cell::errors::ACCESS_DENIED);
+        assert_eq!(error.code, rtdb_cell_records::errors::ACCESS_DENIED);
         assert!(access.0.lock().unwrap().is_empty());
         assert!(pool.acts.lock().unwrap().is_empty());
     }
@@ -1593,7 +1593,7 @@ async fn a_cell_directory_read_is_unimplemented_where_no_directory_route_is_serv
 
 #[tokio::test]
 async fn grant_roots_answers_without_credentials_and_serves_only_verification_material() {
-    use rtdb_cell::grant_roots::{GrantRoots, GrantSource};
+    use rtdb_cell_records::grant_roots::{GrantRoots, GrantSource};
     use rtdb_store::register::{Cell as CellId, Pool, RegisterStore};
     use rtdb_trust::{
         access::{ASSIGNMENT_ROOT, AssignmentRoot},
@@ -1635,12 +1635,8 @@ async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every
     use std::{time::{Duration, SystemTime}, sync::Mutex};
     use rtdb_auth::{AuthConfig, Authenticator, Secret};
     use rtdb_budget::memory::MemoryBudget;
-    use rtdb_cell::{
-        control::{ControlHandler, ControlLifecycleClient, ControlPlane},
-        grant_roots::GrantSource,
-        peer::{self, Dialer},
-        records::{ControlRecords, MemberRecord, MemberRole},
-    };
+    use rtdb_cell::{control::{ControlHandler, ControlLifecycleClient, ControlPlane}, peer::{self, Dialer}};
+    use rtdb_cell_records::{grant_roots::GrantSource, records::{ControlRecords, MemberRecord, MemberRole}};
     use rtdb_crypto::signed::Signed;
     use rtdb_effects::system;
     use rtdb_identity::{ClientDomain, NodeIdentity, NodeSubject, PoolAddress, UrnSubjectCodec, local::LocalAuthority};
@@ -1685,7 +1681,7 @@ async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every
         writer_append_capacity: None,
         placement_load: None,
     };
-    use rtdb_cell::membership::agent::{MembershipAgent, MembershipConfig, PresenceState, StatelessDrain};
+    use rtdb_cell_membership::membership::agent::{MembershipAgent, MembershipConfig, PresenceState, StatelessDrain};
     let control_member = MembershipAgent::new(
         Arc::clone(wall), Pool::new(control_scope.pool()), NodeId::new(control.node().to_string()),
         "zone-a".into(), MemberRole::Control { addr: control_listener.local_addr().to_string() },
@@ -1705,7 +1701,7 @@ async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every
     let (a, b, next) = (PoolSigner::new(1, &[1; 32]), PoolSigner::new(1, &[2; 32]), PoolSigner::new(1, &[3; 32]));
     let root_id = RootId::try_from(ASSIGNMENT_ROOT.to_owned()).unwrap();
     let ceiling = AssignmentRoot::ceiling();
-    rtdb_cell::grant_roots::GrantRoots::new(store.space().clone(), cell.clone()).install_test_epoch().await.unwrap();
+    rtdb_cell_records::grant_roots::GrantRoots::new(store.space().clone(), cell.clone()).install_test_epoch().await.unwrap();
     plane.edit_grant_root(1, RootTransition::Register {
         id: root_id.clone(), ceiling: ceiling.clone(),
         rule: RootRule::Threshold(ThresholdRule::new(2, vec![a.slot().key().clone(), b.slot().key().clone()]).unwrap()),
@@ -1837,7 +1833,7 @@ mod writer_scope {
     use proto::{changes_reply, read_reply, refusal::{Gone, Reason, WriterEpochStale}};
     use rtdb_database::attached::AttachmentAt;
     use rtdb_session::serving::Attachment;
-    use rtdb_cell::due_store::DueStore;
+    use rtdb_cell_due::due_store::DueStore;
     use crate::fixtures::hosted_cell::HostedCell;
     use rtdb_value::timestamp::Timestamp;
     use crate::fixtures::suspension;
@@ -2289,7 +2285,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
     #[tokio::test]
     async fn a_speculative_erase_on_an_open_scoped_submit_stream_rechecks_suspension() {
         let running = start().await;
-        let registers = rtdb_cell::due_store::DueStore::in_memory();
+        let registers = rtdb_cell_due::due_store::DueStore::in_memory();
         let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
         cell.create(DATABASE).await;
         let logs = cell.logs().with_storage(cell.storage().reattached(|ports| {
@@ -2579,7 +2575,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
     async fn both_publication_verbs_commit_keyed_layout_and_program_head_at_one_cut() {
         use std::sync::atomic::{AtomicI64, Ordering};
         use proto::reaction_edit::{Edit, Enroll, EnrollKeyed, Repartition};
-        use rtdb_cell::due_runner::CellDueReporter;
+        use rtdb_cell_due::due_runner::CellDueReporter;
         use rtdb_store::register::Pool;
 
         let running = start().await;

@@ -3,18 +3,18 @@
 use logkeeper_contract::{CheckpointEvidence, Head, RootBasis};
 use rtdb_log::{DatabaseLog, PoolLog, log_error, scoped_head::HeadObservation};
 use rtdb_store::register::{Cell, Db};
-use crate::registers::Registers;
+use rtdb_cell_records::registers::Registers;
 use rtdb_database::serving::AttachmentAccess;
-use crate::records::{ControlRecords, LossStage, NamedRecord, ParkedSeal};
-use crate::records::NameRecord;
+use rtdb_cell_records::records::{ControlRecords, LossStage, NamedRecord, ParkedSeal};
+use rtdb_cell_records::records::NameRecord;
 use {
     rtdb_value::error::{Anomaly, Result},
     rtdb_log::{fence_backed::FenceBacked, sealed_frame::SealedBirth, writer_seal::WriterSeal},
 };
 
 
-use crate::floor_evidence::{FloorEvidence, restorable_floor};
-use crate::seal_history::SealHistory;
+use rtdb_cell_records::floor_evidence::{FloorEvidence, restorable_floor};
+use rtdb_cell_records::seal_history::SealHistory;
 
 /// Evidence attached to an observed parked head.
 pub enum ParkedEvidence {
@@ -33,7 +33,7 @@ pub async fn require_scope(pool: &PoolLog, db: Db, observed: &HeadObservation, a
     let log = pool.database(db.0);
     log.require_not_moving(&observed.head).await.map_err(log_error)?;
     if observed.head.pool != pool.scope.pool { return Err(log_error(logkeeper_contract::Refusal::NotInScope)); }
-    crate::standing::Standing::read_live(&log, &observed.head).await?
+    rtdb_cell_records::standing::Standing::read_live(&log, &observed.head).await?
         .require_reader_scope(&log.db, observed.writer_epoch, asked_epoch)
 }
 
@@ -73,7 +73,7 @@ pub struct Binding {
     pub name: Option<String>,
     pub pool: rtdb_store::register::Pool,
     /// RTDB's route generation of the route that named `pool`.
-    pub route_generation: crate::records::RouteGeneration,
+    pub route_generation: rtdb_cell_records::records::RouteGeneration,
     pub feed_key: Vec<u8>,
 }
 
@@ -88,7 +88,7 @@ pub enum NameGone {
     Dropped,
     Rebound([u8; 16]),
     /// The database left the addressed pool: the route's pool and generation (round 28 G3).
-    Moved { pool: rtdb_store::register::Pool, route_generation: crate::records::RouteGeneration },
+    Moved { pool: rtdb_store::register::Pool, route_generation: rtdb_cell_records::records::RouteGeneration },
     Lost {
         predecessor: [u8; 16], successor: [u8; 16], position: u64, time_micros: Option<i64>,
 
@@ -131,7 +131,7 @@ pub(crate) async fn admitted_birth(
     records: &ControlRecords, cell: &Cell, db: Db, admits: impl FnOnce(&AttachmentAccess) -> bool,
     may_read: impl FnOnce(Option<&str>) -> Result<bool>,
 ) -> Result<std::result::Result<NamedRecord, BindingRefusal>> {
-    let Some(crate::records::DatabaseBinding { birth, access }) = records.binding(cell, db).await? else {
+    let Some(rtdb_cell_records::records::DatabaseBinding { birth, access }) = records.binding(cell, db).await? else {
         return Ok(Err(BindingRefusal::Gone(NameGone::Unknown)));
     };
     if access.is_hidden() || !admits(&access) {
@@ -160,7 +160,7 @@ pub(crate) async fn routed_binding(
     if let Some(name) = named.name.as_deref() {
         let state = records.name(&pool, name).await?.map(|observed| observed.value);
         if matches!(state, Some(NameRecord::Moved { .. })) {
-            return Err(Anomaly::from_code(crate::errors::MOVE_IN_FLIGHT, format!("{db}'s route does not name its pool yet; retry")));
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::MOVE_IN_FLIGHT, format!("{db}'s route does not name its pool yet; retry")));
         }
         if state.as_ref().and_then(NameRecord::serving) != Some(db) {
             return Ok(Err(BindingRefusal::Gone(name_gone(Some((db, &named)), state))));
@@ -184,7 +184,7 @@ pub enum ConfirmedKind {
         restorable_floor: FloorEvidence,
     },
     /// The database left the pool read: the route's pool and generation.
-    Moved { pool: rtdb_store::register::Pool, route_generation: crate::records::RouteGeneration },
+    Moved { pool: rtdb_store::register::Pool, route_generation: rtdb_cell_records::records::RouteGeneration },
     Retired,
 }
 
@@ -220,8 +220,8 @@ async fn birth_evidence(
 pub(crate) async fn checked_departure(
     records: &ControlRecords, cell: &Cell, source: &rtdb_store::register::Pool, db: Db,
     head: &logkeeper_contract::Versioned<Head>,
-) -> Result<crate::records::Departure> {
-    use crate::records::Departure;
+) -> Result<rtdb_cell_records::records::Departure> {
+    use rtdb_cell_records::records::Departure;
     if matches!(&head.value, Head::End { .. }) { return Ok(Departure::Gone); }
     let Some(route) = records.read_route(cell, db).await? else { return Ok(Departure::Gone); };
     if route.value.pool.as_str() != head.pool.name.as_str() || &route.value.pool == source
@@ -242,8 +242,8 @@ pub async fn read(
     database_log.require_not_moving(&observed.head).await.map_err(log_error)?;
     if observed.head.pool != log.scope.pool {
         let kind = match checked_departure(&registers.control_records(), cell, pool, db, &observed.head).await? {
-            crate::records::Departure::Moved(route) => ConfirmedKind::Moved { pool: route.pool, route_generation: route.generation },
-            crate::records::Departure::Gone => ConfirmedKind::Retired,
+            rtdb_cell_records::records::Departure::Moved(route) => ConfirmedKind::Moved { pool: route.pool, route_generation: route.generation },
+            rtdb_cell_records::records::Departure::Gone => ConfirmedKind::Retired,
         };
         return Ok(ConfirmedHead {
             version: observed.head.version.0, writer_epoch: observed.writer_epoch,
@@ -287,7 +287,7 @@ pub async fn read(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::records::{LossRecord, SurvivingCut};
+    use rtdb_cell_records::records::{LossRecord, SurvivingCut};
 
     #[test]
     fn gone_tells_a_drop_a_loss_and_a_rebind_apart() {

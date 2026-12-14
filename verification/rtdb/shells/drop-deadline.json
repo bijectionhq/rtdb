@@ -5,7 +5,7 @@
         "rust/crates/cell/src/lifecycle/desk/admission.rs"
       ],
       "require": {
-        "a scoped Drop reuses its recorded deadline or stamps the keeper lower bound (K11)": "pub async fn admit_scoped_drop\\([\\s\\S]*?Some\\(plan\\) if plan\\.database == database => \\(plan\\.name, plan\\.record\\.unreadable_by_micros\\),[\\s\\S]*?let LifecycleReadAnswer::ForkTime \\{ lo_micros, \\.\\. \\} = self\\.dispatcher\\.read\\(&pool, LifecycleRead::ForkTime, budget\\)\\.await\\?[\\s\\S]*?\\(name, self\\.drop_record\\(lo_micros, crate::records::DropOrigin::default\\(\\)\\)\\.unreadable_by_micros\\)"
+        "a scoped Drop reuses its recorded deadline or stamps the keeper lower bound (K11)": "pub async fn admit_scoped_drop\\([\\s\\S]*?Some\\(plan\\) if plan\\.database == database => \\(plan\\.name, plan\\.record\\.unreadable_by_micros\\),[\\s\\S]*?let LifecycleReadAnswer::ForkTime \\{ lo_micros, \\.\\. \\} = self\\.dispatcher\\.read\\(&pool, LifecycleRead::ForkTime, budget\\)\\.await\\?[\\s\\S]*?\\(name, self\\.drop_record\\(lo_micros, rtdb_cell_records::records::DropOrigin::default\\(\\)\\)\\.unreadable_by_micros\\)"
       }
     },
     {
@@ -28,9 +28,9 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/records/due_reports.rs",
-        "rust/crates/cell/src/records.rs",
-        "rust/crates/cell/src/records/drop.rs"
+        "rust/crates/cell-records/src/records/due_reports.rs",
+        "rust/crates/cell-records/src/records.rs",
+        "rust/crates/cell-records/src/records/drop.rs"
       ],
       "require": {
         "the per-pool drop CAS preserves and returns its first record": "ControlFamily::DropEvidence\\.key\\(pool\\.as_str\\(\\),\\s*&\\[&db\\.to_string\\(\\)\\]\\)[\\s\\S]*?let\\s+key\\s+=\\s+self\\.drop_key\\(pool,\\s+db\\)\\?;\\s+match\\s+self\\.drops\\(\\)\\.create\\(\\&key,\\s+record\\)\\.await\\?\\s+\\{\\s+CasOutcome::Applied\\(_\\)\\s+=>\\s+Ok\\(record\\.clone\\(\\)\\),\\s+CasOutcome::Conflict\\s+=>\\s+self\\s*\\.drops\\(\\)\\s*\\.read\\(\\&key\\)\\s*\\.await\\?\\s*\\.map\\(\\|recorded\\|\\s+recorded\\.value\\)"
@@ -42,8 +42,8 @@
     {
       "paths": [
         "rust/crates/cell/src/agent.rs",
-        "rust/crates/cell/src/due_runner/firing.rs",
-        "rust/crates/cell/src/due_runner.rs"
+        "rust/crates/cell-due/src/due_runner/firing.rs",
+        "rust/crates/cell-due/src/due_runner.rs"
       ],
       "forbid": {
         "node startup does not scan drop records to restore timers": "restore_drop_timers|restore_drop_timer_page|drop_ids"
@@ -76,7 +76,7 @@
         "a failed drop-register read pages with an unknown deadline": "match\\s+self\\.registers\\.control_records\\(\\)\\.dropped\\(\\&self\\.pool,\\s*Db\\(db\\)\\)\\.await\\s+\\{[\\s\\S]*?Ok\\(None\\)\\s+=>\\s+tracing::warn!\\([^\\n]*\\),\\s*Err\\(error\\)\\s+=>\\s+\\{\\s*tracing::warn!\\([^\\n]*\\);\\s*collection\\.page_unfinished_drop\\(opener,\\s+\\&time,\\s*db,\\s*None\\)\\.await;\\s*\\}",
         "the register disposal invitation precedes removal of the drop deadline": "let marker = DueMarker::of_db\\(pool\\.clone\\(\\), 0, DueKind::RegisterDisposal, db\\);\\s*registers\\.timers\\(\\)\\.arm\\(&marker, \"disposal\"\\)\\.await\\?;\\s*drops\\.forget_drop\\(pool, db\\)\\.await\\?;",
         "control checks the exact invitation and retained drop record before cleanup": "let claim = match self\\.0\\.timers\\(\\)\\.invitation\\(&marker\\)\\.await\\? \\{\\s*Invitation::Absent => None,\\s*Invitation::Armed \\{ claim \\} => claim,\\s*\\};[\\s\\S]*?if self\\.0\\.control_records\\(\\)\\.dropped\\(pool, db\\)\\.await\\?\\.is_some\\(\\) \\{[\\s\\S]*?\\}\\s*match self\\.drop_proven\\(heads, cell, pool, db\\)\\.await\\? \\{\\s*DropProof::Proven \\{ selected_predecessor \\} => self\\.dispose_registers\\(cell, pool, db, selected_predecessor\\)\\.await,",
-        "control disposes only for the node holding the invitation's claim from a due shard it ranks first for": "if !claim\\.is_some_and\\(\\|claim\\| claim\\.node == \\*node && owners\\.ranks_first\\(pool, node, &claim\\.shard\\.rank_key\\(pool\\), now\\)\\) \\{\\s*return Err\\(rtdb_value::error::Anomaly::from_code\\(crate::errors::REGISTER_DISPOSAL_NOT_OWNER,[\\s\\S]*?\\}\\s*if self\\.0\\.control_records\\(\\)\\.dropped\\(pool, db\\)\\.await\\?\\.is_some\\(\\) \\{[\\s\\S]*?\\}\\s*match self\\.drop_proven\\(heads, cell, pool, db\\)\\.await\\? \\{\\s*DropProof::Proven \\{ selected_predecessor \\} => self\\.dispose_registers\\(cell, pool, db, selected_predecessor\\)\\.await,",
+        "control disposes only for the node holding the invitation's claim from a due shard it ranks first for": "if !claim\\.is_some_and\\(\\|claim\\| claim\\.node == \\*node && owners\\.ranks_first\\(pool, node, &claim\\.shard\\.rank_key\\(pool\\), now\\)\\) \\{\\s*return Err\\(rtdb_value::error::Anomaly::from_code\\(rtdb_cell_records::errors::REGISTER_DISPOSAL_NOT_OWNER,[\\s\\S]*?\\}\\s*if self\\.0\\.control_records\\(\\)\\.dropped\\(pool, db\\)\\.await\\?\\.is_some\\(\\) \\{[\\s\\S]*?\\}\\s*match self\\.drop_proven\\(heads, cell, pool, db\\)\\.await\\? \\{\\s*DropProof::Proven \\{ selected_predecessor \\} => self\\.dispose_registers\\(cell, pool, db, selected_predecessor\\)\\.await,",
         "control disposes only a database whose head proves its drop, and only the registers of the claim's pool and of pools the database left": "DropProof::Proven \\{ selected_predecessor \\} => self\\.dispose_registers\\(cell, pool, db, selected_predecessor\\)\\.await,\\s*DropProof::Disposed => Ok\\(\\(\\)\\),\\s*DropProof::Unproven => Err\\([\\s\\S]*?async fn drop_proven\\(&self, heads: &dyn DatabaseHeads, cell: &Cell, pool: &Pool, db: Db\\) -> Result<DropProof> \\{\\s*let Some\\(head\\) = heads\\.head\\(pool, db\\)\\.await\\? else \\{ return Ok\\(DropProof::Unproven\\) \\};[\\s\\S]*?match LogEnded::read\\(self\\.0\\.directory\\(\\)\\.shared\\(\\), cell, db\\.0, &head\\.value\\)\\.await \\{\\s*Ok\\(_\\) => Ok\\(DropProof::Proven \\{ selected_predecessor \\}\\),[\\s\\S]*?if bound_pool != \\*pool && self\\.names_as_its_own\\(&bound_pool, name, db\\)\\.await\\? \\{\\s*named_elsewhere = Some\\(bound_pool\\);\\s*continue;\\s*\\}[\\s\\S]*?if let Some\\(elsewhere\\) = named_elsewhere \\{\\s*return Err\\("
       },
       "forbid": {
@@ -113,14 +113,14 @@
         "rust/crates/cell/src/node_dues.rs"
       ],
       "require": {
-        "a node's register disposal goes to the control process through its disposal port": "async\\s+fn\\s+dispose_registers\\(&self,\\s*claimed:\\s*&crate::due_queue::DueMarker\\)\\s*->\\s*Result<Disposal>\\s*\\{\\s*self\\.disposal\\.dispose\\(claimed\\)\\.await\\s*\\}"
+        "a node's register disposal goes to the control process through its disposal port": "async\\s+fn\\s+dispose_registers\\(&self,\\s*claimed:\\s*&rtdb_cell_due::due_queue::DueMarker\\)\\s*->\\s*Result<Disposal>\\s*\\{\\s*self\\.disposal\\.dispose\\(claimed\\)\\.await\\s*\\}"
       }
     },
     {
       "paths": [
         "rust/crates/cell/src/node_dues.rs",
-        "rust/crates/cell/src/due_runner/firing.rs",
-        "rust/crates/cell/src/due_runner.rs",
+        "rust/crates/cell-due/src/due_runner/firing.rs",
+        "rust/crates/cell-due/src/due_runner.rs",
         "rust/crates/cell/src/agent.rs"
       ],
       "forbid": {
@@ -137,7 +137,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/due_queue.rs"
+        "rust/crates/cell-due/src/due_queue.rs"
       ],
       "require": {
         "a claim's successor records the claiming node and the shard it claimed from, and no other successor records a claim": "Self::Claim \\{ by \\} => Some\\(DueClaim \\{ node: by\\.clone\\(\\), shard: from\\.clone\\(\\), rearmed: false \\}\\),\\s*Self::Renew => held,\\s*Self::Succeeded \\| Self::Retry \\| Self::Wait => None,[\\s\\S]*?let claim = attempt\\.claim\\(&work\\.shard, entry\\.body\\.claim\\.clone\\(\\)\\);\\s*let body = MarkerBody \\{ failures, claim, \\.\\.entry\\.body\\.clone\\(\\) \\};\\s*if let Some\\(successor\\) = self\\.replace_occurrence\\(&key, index, work, at, body\\)\\.await\\? \\{[\\s\\S]*?async fn replace_occurrence\\([^\\n]*body: MarkerBody\\)[\\s\\S]*?index\\.value\\.insert\\(later\\.index_key\\(\\), IndexedMarker \\{ generation, shard, body \\}\\);"
@@ -212,8 +212,8 @@
     {
       "paths": [
         "rust/crates/cell/src/control.rs",
-        "rust/crates/cell/src/records/due_reports.rs",
-        "rust/crates/cell/src/records.rs",
+        "rust/crates/cell-records/src/records/due_reports.rs",
+        "rust/crates/cell-records/src/records.rs",
         "rust/crates/cell/src/lifecycle/acts/verbs.rs",
         "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs",
         "rust/crates/host/src/control.rs",
@@ -235,6 +235,9 @@
     {
       "paths": [
         "rust/crates/cell/src/**/*.rs",
+        "rust/crates/cell-records/src/**/*.rs",
+        "rust/crates/cell-membership/src/**/*.rs",
+        "rust/crates/cell-due/src/**/*.rs",
         "rust/crates/adapter-server/src/**/*.rs",
         "rust/crates/host/src/**/*.rs",
         "rust/crates/deploy/src/**/*.rs",

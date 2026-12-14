@@ -6,16 +6,16 @@
 //! (a retry after a crash between the seal and its exact report) runs only the post-seal steps and
 //! answers the outcome the head records, so the exact report lands before the request's receipt.
 
-use crate::standing::errors::STANDING_STATE;
+use rtdb_cell_records::standing::errors::STANDING_STATE;
 use rtdb_store::register::Db;
 use rtdb_value::coord::{Lsn, Version};
 use rtdb_value::error::{Anomaly, Result};
 use super::{LifecycleActs, PostSealRecord, PreparedFork};
-use crate::due::{Disposition, DueSet};
+use rtdb_cell_due::due::{Disposition, DueSet};
 use crate::lifecycle::desk::LifecycleAct;
-use crate::records::LifecycleOutcome;
+use rtdb_cell_records::records::LifecycleOutcome;
 use crate::residency::{Tenancy, TenancyState};
-use crate::standing::quarantined;
+use rtdb_cell_records::standing::quarantined;
 
 pub(super) fn quarantined_during(verb: &str) -> Anomaly {
     Anomaly::from_code(rtdb_writer::errors::WRITER_QUARANTINED, format!("Writer equivocated during {verb}; database quarantined"))
@@ -30,7 +30,7 @@ impl LifecycleActs {
     pub async fn act(&self, act: LifecycleAct) -> Result<LifecycleOutcome> {
         match act {
             LifecycleAct::RetirePool { .. } => {
-                Err(Anomaly::from_code(crate::errors::CONTROL_POOL, "Only the control lifecycle desk retires a pool"))
+                Err(Anomaly::from_code(rtdb_cell_records::errors::CONTROL_POOL, "Only the control lifecycle desk retires a pool"))
             }
             LifecycleAct::Create { name, db, window, class, census, access, claim, custody_edep } => {
                 self.create(db, &name, super::Created { window, class, census, access, claim, custody_edep }).await
@@ -60,7 +60,7 @@ impl LifecycleActs {
             LifecycleAct::MarkMoved { name, db, to_pool, authority } => self.mark_moved(db, name.as_ref(), to_pool, &authority).await,
             LifecycleAct::EditHistoryWindow { db, window, .. } => self.edit_history_window(db, window).await,
             LifecycleAct::EditCensusRegister { db, declaration, .. } => self.edit_census_register(db, declaration).await,
-            LifecycleAct::Extension { .. } => Err(crate::extension::unsupported()),
+            LifecycleAct::Extension { .. } => Err(rtdb_cell_records::extension::unsupported()),
             LifecycleAct::ClearQuarantine { db, seal, .. } => self.clear_quarantine(db, &seal).await,
             LifecycleAct::SealTerminal { db, evidence, .. } => self.seal_terminal(db, evidence).await,
             LifecycleAct::DeclareLost { name, db, successor, window, evidence, custody_edep } => {
@@ -105,7 +105,7 @@ impl LifecycleActs {
         self.release_sealed_tenancy(tenancy).await;
 
         self.write_post_seal_records(db, records).await?;
-        self.due_reporter.report(db.0, crate::due::ReportPosition::sealed(version, Lsn(lsn)), exact).await?;
+        self.due_reporter.report(db.0, rtdb_cell_due::due::ReportPosition::sealed(version, Lsn(lsn)), exact).await?;
         self.heads.run_hygiene(db).await
     }
 }

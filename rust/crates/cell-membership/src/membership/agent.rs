@@ -1,0 +1,701 @@
+//! One `MembershipAgent` Active Object per process (node, worker, control)
+//! (Pass C §1.7, §2, §3.3, T23, T24a, T25, T25a, T26, T41a, I05-13, I05-14, I05-36, I05-37).
+//!
+//! - Sole writer of its own advertisement, keyed by node id with a sealed [`MemberRole`] taken
+//!   from the process certificate. The control process renews its entry in one conditional roster.
+//! - Writes conditionally on its own last observed [`Tag`] (never `put_over`), so a rank-id
+//!   change is an in-place rewrite.
+//! - A foreign tag ends advertisement terminally in [`PresenceState::Displaced`] with an incident,
+//!   stops admitting acts/wakes, leaves placement, parks every held database within a required
+//!   non-zero bounded deadline, and returns [`MembershipExit::Displaced`] so the process exits fatally.
+//! - Persistent renewal failure enters [`PresenceState::Lapsed`] with an incident; renewal
+//!   continues and nothing drains.
+//! - Withdraws its own advertisement by observed `Tag` when stopping or draining.
+//! - Reads NO pool format floor (T41a).
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use async_trait::async_trait;
+use parking_lot::Mutex;
+use rtdb_effects::WallClock;
+use rtdb_log::append_capacity::AppendCapacity;
+use rtdb_store::register::{Db, NodeId, Pool};
+use rtdb_blob::Tag;
+use rtdb_store::register::CasOutcome;
+use rtdb_value::error::{Anomaly, Result};
+use tokio_util::sync::CancellationToken;
+
+use rtdb_cell_records::records::{
+    ControlRecords, DatabaseLoadCounts, MemberPlacementLoad, MemberRecord, MemberRole,
+    ReadPlacementLoad, WriterAppendCapacity, WriterSubmitGrouping,
+};
+
+pub type ObserveReadPlacement = dyn Fn() -> ReadPlacementLoad + Send + Sync;
+pub use super::renew_step::{RenewState, RenewWriteOutcome, plan_renew, renew_step};
+
+/// Hook called on [`PresenceState::Displaced`] to stop admitting, leave placement, and park every
+/// held database within a required bounded deadline (T25a).
+#[async_trait]
+pub trait DisplacedDrain: Send + Sync {
+    async fn stop_admitting_and_park_all(&self, deadline: Duration);
+}
+
+/// No-op drain hook for stateless worker/control processes holding no databases.
+pub struct StatelessDrain;
+
+#[async_trait]
+impl DisplacedDrain for StatelessDrain {
+    async fn stop_admitting_and_park_all(&self, _deadline: Duration) {}
+}
+
+/// Terminal exit reason of [`MembershipAgent::run`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MembershipExit {
+    /// Clean shutdown via cancellation (member record withdrawn by own tag).
+    Stopped,
+    /// Foreign tag observed on our own member key: process parked all held databases and must exit fatally.
+    Displaced,
+}
+
+/// Current advertisement state of this process's [`MembershipAgent`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PresenceState {
+    Starting,
+    Active { tag: Tag, expires_at_millis: i64 },
+    Lapsed { since_millis: i64, last_tag: Option<Tag> },
+    Displaced,
+}
+
+impl From<PresenceState> for RenewState<Tag> {
+    fn from(state: PresenceState) -> Self {
+        match state {
+            PresenceState::Starting => Self::Starting,
+            PresenceState::Active { tag, expires_at_millis } => {
+                Self::Active { tag, expires_at_millis }
+            }
+            PresenceState::Lapsed { since_millis, last_tag } => {
+                Self::Lapsed { since_millis, last_tag }
+            }
+            PresenceState::Displaced => Self::Displaced,
+        }
+    }
+}
+
+impl From<RenewState<Tag>> for PresenceState {
+    fn from(state: RenewState<Tag>) -> Self {
+        match state {
+            RenewState::Starting => Self::Starting,
+            RenewState::Active { tag, expires_at_millis } => {
+                Self::Active { tag, expires_at_millis }
+            }
+            RenewState::Lapsed { since_millis, last_tag } => {
+                Self::Lapsed { since_millis, last_tag }
+            }
+            RenewState::Displaced => Self::Displaced,
+        }
+    }
+}
+
+/// Configuration for [`MembershipAgent`]; enforces non-zero TTL and displaced park deadline.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MembershipConfig {
+    pub ttl: Duration,
+    pub displaced_park_deadline: Duration,
+}
+
+impl MembershipConfig {
+    pub fn new(ttl: Duration, displaced_park_deadline: Duration) -> Result<Self> {
+        if ttl.is_zero() || displaced_park_deadline.is_zero() {
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::MEMBERSHIP_CONFIG, "Membership TTL and displaced park deadline must be non-zero"));
+        }
+        Ok(Self { ttl, displaced_park_deadline })
+    }
+
+    pub fn heartbeat_interval(self) -> Duration {
+        (self.ttl / 3).max(Duration::from_millis(100))
+    }
+}
+
+/// One membership Active Object per process (node, worker or control).
+pub struct MembershipAgent {
+    wall: Arc<dyn WallClock>,
+    pool: Pool,
+    node: NodeId,
+    instance: uuid::Uuid,
+    zone: String,
+    role: Mutex<MemberRole>,
+    utilization: Mutex<f64>,
+    append_capacity: Option<Arc<AppendCapacity>>,
+    read_placement: Option<Arc<ObserveReadPlacement>>,
+    config: MembershipConfig,
+    records: ControlRecords,
+    drain: Arc<dyn DisplacedDrain>,
+    state: Mutex<PresenceState>,
+}
+
+impl MembershipAgent {
+    pub fn new(
+        wall: Arc<dyn WallClock>,
+        pool: Pool,
+        node: NodeId,
+        zone: String,
+        role: MemberRole,
+        config: MembershipConfig,
+        records: ControlRecords,
+        drain: Arc<dyn DisplacedDrain>,
+    ) -> Result<Self> {
+        if matches!(&role, MemberRole::Control { .. }) != (pool.as_str() == rtdb_identity::CONTROL_POOL) {
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::CONTROL_POOL, "The membership role does not match the pool"));
+        }
+        match &role {
+            MemberRole::Control { addr } => rtdb_net::check_member_endpoint(addr)?,
+            _ => role.require_data_advertisement()?,
+        }
+        Ok(Self {
+            wall,
+            pool,
+            node,
+            instance: uuid::Uuid::new_v4(),
+            zone,
+            role: Mutex::new(role),
+            utilization: Mutex::new(0.0),
+            append_capacity: None,
+            read_placement: None,
+            config,
+            records,
+            drain,
+            state: Mutex::new(PresenceState::Starting),
+        })
+    }
+
+    pub fn with_append_capacity(mut self, capacity: Option<Arc<AppendCapacity>>) -> Self {
+        self.append_capacity = capacity;
+        self
+    }
+
+    pub fn with_read_placement(mut self, read_placement: Option<Arc<ObserveReadPlacement>>) -> Self {
+        self.read_placement = read_placement;
+        self
+    }
+
+    pub fn instance(&self) -> uuid::Uuid { self.instance }
+
+    pub fn state(&self) -> PresenceState { self.state.lock().clone() }
+
+    /// Updates the serving state for the next conditional rewrite.
+    pub fn set_draining(&self, value: bool) {
+        match &mut *self.role.lock() {
+            MemberRole::Node { draining, .. }
+            | MemberRole::Worker { draining, .. }
+            | MemberRole::Follower { draining, .. } => *draining = value,
+            MemberRole::Control { .. } => {}
+        }
+    }
+
+    /// Sets the admission load the next conditional rewrite advertises.
+    pub fn update_utilization(&self, utilization: f64) {
+        *self.utilization.lock() = utilization;
+    }
+
+    fn build_record(&self, now_millis: i64) -> MemberRecord {
+        let role = self.role.lock().clone();
+        let writer_append_capacity = self.append_capacity.as_ref()
+            .filter(|_| matches!(&role, MemberRole::Node { draining: false, .. }))
+            .and_then(|capacity| capacity.estimate())
+            .map(|estimate| WriterAppendCapacity {
+                appends_per_second: estimate.appends_per_second,
+                valid_until_millis: now_millis.saturating_add(estimate.valid_for.as_millis() as i64),
+                grouping: estimate.grouping.map(|grouping| WriterSubmitGrouping {
+                    submits_per_batch_milli: grouping.submits_per_batch_milli,
+                    valid_until_millis: now_millis.saturating_add(grouping.valid_for.as_millis() as i64),
+                }),
+            });
+        let placement_load = matches!(&role, MemberRole::Node { draining: false, .. }).then(|| MemberPlacementLoad {
+            sampled_at_millis: now_millis,
+            appends: self.append_capacity.as_ref().map(|capacity| {
+                let counts = capacity.demand();
+                DatabaseLoadCounts {
+                    total: counts.total,
+                    heaviest: counts.heaviest.into_iter().map(|(db, count)| (Db(uuid::Uuid::from_u128(db)), count)).collect(),
+                }
+            }),
+            reads: self.read_placement.as_ref().map(|read| read()),
+        });
+        MemberRecord {
+            node: self.node.clone(),
+            instance: self.instance,
+            zone: self.zone.clone(),
+            role,
+            expires_at_millis: now_millis.saturating_add(self.config.ttl.as_millis() as i64),
+            utilization: *self.utilization.lock(),
+            writer_append_capacity,
+            placement_load,
+        }
+    }
+
+    /// Executes one conditional advertisement step against this member’s current standing.
+    ///
+    /// - Writes conditional on our own last observed [`Tag`] (or `Absent` on first write / rejoin).
+    /// - On `CasOutcome::Conflict`, reads the key to distinguish a PRESENT foreign writer from an
+    ///   ABSENT deleted/expired record:
+    ///   - PRESENT foreign record -> terminal [`PresenceState::Displaced`].
+    ///   - ABSENT record -> re-registers via
+    ///     an Absent-CAS rejoin without draining (or stays [`PresenceState::Lapsed`] with
+    ///     `last_tag: None` if the rejoin cannot complete yet).
+    /// - A transport error leaves renewal retrying and enters [`PresenceState::Lapsed`] once
+    ///   `expires_at_millis` passes.
+    pub async fn renew_once(&self) -> PresenceState {
+        let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+        let current = RenewState::from(self.state());
+        let Some((last_tag, prior_expiry)) = plan_renew(&current) else {
+            return PresenceState::Displaced;
+        };
+
+        let record = self.build_record(now);
+        let reg = self.records.member_standing(&self.pool, &self.node);
+        let outcome = match reg.cas(last_tag.as_ref(), &record, now).await {
+            Ok(CasOutcome::Applied(tag)) => {
+                RenewWriteOutcome::Applied { tag, expires_at_millis: record.expires_at_millis }
+            }
+            Ok(CasOutcome::Conflict) => match reg.read(self.wall.as_ref()).await {
+                Ok(Some(existing)) if existing.value.node == self.node && existing.value.instance == self.instance => {
+                    match reg.cas(Some(&existing.tag), &record, now).await {
+                        Ok(CasOutcome::Applied(tag)) => RenewWriteOutcome::Applied {
+                            tag,
+                            expires_at_millis: record.expires_at_millis,
+                        },
+                        Ok(CasOutcome::Conflict) => match reg.read(self.wall.as_ref()).await {
+                            Ok(Some(latest)) if latest.value.node == self.node && latest.value.instance == self.instance => {
+                                RenewWriteOutcome::ConflictOwnPresent {
+                                    tag: latest.tag,
+                                    expires_at_millis: latest.value.expires_at_millis,
+                                }
+                            }
+                            Ok(Some(_foreign)) => {
+                                tracing::error!(
+                                    target: "rtdb::incident",
+                                    pool = %self.pool,
+                                    node = %self.node,
+                                    "Member key conflicted with a present foreign record after adopting own tag; entering terminal Displaced state"
+                                );
+                                RenewWriteOutcome::ConflictForeignPresent
+                            }
+                            Ok(None) => RenewWriteOutcome::ConflictAbsent,
+                            Err(_) => RenewWriteOutcome::ConflictOwnPresent {
+                                tag: existing.tag,
+                                expires_at_millis: existing.value.expires_at_millis,
+                            },
+                        },
+                        Err(_) => RenewWriteOutcome::ConflictOwnPresent {
+                            tag: existing.tag,
+                            expires_at_millis: existing.value.expires_at_millis,
+                        },
+                    }
+                }
+                Ok(Some(_foreign)) => {
+                    tracing::error!(
+                        target: "rtdb::incident",
+                        pool = %self.pool,
+                        node = %self.node,
+                        "Member key conflicted with a present foreign record; entering terminal Displaced state"
+                    );
+                    RenewWriteOutcome::ConflictForeignPresent
+                }
+                Ok(None) => {
+                    tracing::warn!(
+                        target: "rtdb::incident",
+                        pool = %self.pool,
+                        node = %self.node,
+                        "No member standing remains; attempting Absent-CAS rejoin"
+                    );
+                    let rejoin_now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+                    let record = self.build_record(rejoin_now);
+                    match reg.cas(None, &record, rejoin_now).await {
+                        Ok(CasOutcome::Applied(tag)) => RenewWriteOutcome::Applied {
+                            tag,
+                            expires_at_millis: record.expires_at_millis,
+                        },
+                        Ok(CasOutcome::Conflict) => match reg.read(self.wall.as_ref()).await {
+                            Ok(Some(existing)) if existing.value.node == self.node && existing.value.instance == self.instance => {
+                                RenewWriteOutcome::ConflictOwnPresent {
+                                    tag: existing.tag,
+                                    expires_at_millis: existing.value.expires_at_millis,
+                                }
+                            }
+                            Ok(Some(_foreign)) => {
+                                tracing::error!(
+                                    target: "rtdb::incident",
+                                    pool = %self.pool,
+                                    node = %self.node,
+                                    "Absent-CAS rejoin conflicted with a present foreign record; entering terminal Displaced state"
+                                );
+                                RenewWriteOutcome::ConflictForeignPresent
+                            }
+                            Ok(None) => RenewWriteOutcome::ConflictAbsent,
+                            Err(_) => RenewWriteOutcome::ConflictAbsent,
+                        },
+                        Err(_) => RenewWriteOutcome::ConflictAbsent,
+                    }
+                }
+                Err(error) => {
+                    tracing::warn!(
+                        target: "rtdb::incident",
+                        pool = %self.pool,
+                        node = %self.node,
+                        code = %error.code.name,
+                        "Failed to read member key after conflict"
+                    );
+                    RenewWriteOutcome::TransportError
+                }
+            },
+            Err(error) => {
+                tracing::warn!(
+                    target: "rtdb::incident",
+                    pool = %self.pool,
+                    node = %self.node,
+                    code = %error.code.name,
+                    "Failed to renew member advertisement"
+                );
+                RenewWriteOutcome::TransportError
+            }
+        };
+        let next = PresenceState::from(renew_step(&current, now, prior_expiry, outcome));
+        *self.state.lock() = next.clone();
+        next
+    }
+
+    pub async fn withdraw(&self) {
+        let tag = match self.state() {
+            PresenceState::Active { tag, .. } => Some(tag),
+            PresenceState::Lapsed { last_tag, .. } => last_tag,
+            _ => None,
+        };
+        if let Some(tag) = tag {
+            let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+            if let Err(error) = self.records.member_standing(&self.pool, &self.node).withdraw(&tag, now).await {
+                tracing::warn!(pool = %self.pool, node = %self.node, code = %error.code,
+                    "Could not withdraw the member advertisement");
+            }
+        }
+    }
+
+    /// Runs the per-process membership Active Object until cancelled or [`MembershipExit::Displaced`].
+    pub async fn run(self: Arc<Self>, cancellation: CancellationToken) -> MembershipExit {
+        let interval = self.config.heartbeat_interval();
+        loop {
+            if matches!(self.renew_once().await, PresenceState::Displaced) {
+                let _ = tokio::time::timeout(
+                    self.config.displaced_park_deadline,
+                    self.drain.stop_admitting_and_park_all(self.config.displaced_park_deadline),
+                )
+                .await;
+                return MembershipExit::Displaced;
+            }
+            tokio::select! {
+                _ = cancellation.cancelled() => {
+                    self.withdraw().await;
+                    return MembershipExit::Stopped;
+                }
+                _ = tokio::time::sleep(interval) => {}
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use super::*;
+    use crate::membership::{MemberStatus, PoolView};
+
+    struct RecordingDrain(AtomicBool);
+    #[async_trait]
+    impl DisplacedDrain for RecordingDrain {
+        async fn stop_admitting_and_park_all(&self, _deadline: Duration) {
+            self.0.store(true, Ordering::SeqCst);
+        }
+    }
+
+    #[tokio::test]
+    async fn foreign_tag_triggers_terminal_displaced_and_bounded_park_drain() {
+        let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
+        let pool = Pool::new("p1");
+        let node = NodeId::new("n1");
+        let drain = Arc::new(RecordingDrain(AtomicBool::new(false)));
+        let cfg = MembershipConfig::new(Duration::from_secs(15), Duration::from_secs(5)).unwrap();
+        let role = MemberRole::Node {
+            writer_key: [7; 32],
+            addr: "[fd00::1]:1".into(),
+            peer_cache: None,
+            cache: None,
+            schemas: Default::default(),
+            draining: false,
+        };
+        let agent = Arc::new(MembershipAgent::new(
+            rtdb_effects::system::wall(),
+            pool.clone(),
+            node.clone(),
+            "z1".into(),
+            role.clone(),
+            cfg,
+            records.clone(),
+            drain.clone(),
+        ).unwrap());
+
+        // Initial conditional claim succeeds.
+        assert!(matches!(agent.renew_once().await, PresenceState::Active { .. }));
+
+        // Another writer (different process instance) overwrites our key with a different tag (foreign displacement).
+        let key = records.member_key(&pool, &node).unwrap();
+        let current = records.members().read(&key).await.unwrap().unwrap();
+        let mut hijacked = current.value.clone();
+        hijacked.instance = uuid::Uuid::new_v4();
+        hijacked.zone = "z-other".into();
+        records.members().cas(&key, Some(&current.tag), &hijacked).await.unwrap();
+
+        // Next run step sees foreign tag, triggers bounded drain, and exits Displaced.
+        let exit = agent.run(CancellationToken::new()).await;
+        assert_eq!(exit, MembershipExit::Displaced);
+        assert!(drain.0.load(Ordering::SeqCst));
+    }
+
+    #[tokio::test]
+    async fn the_advertisement_owner_withdraws_and_the_pool_view_answers_three_states() {
+        let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
+        let pool = Pool::new("p1");
+        let stale_node = NodeId::new("dead-node");
+        let cfg = MembershipConfig::new(Duration::from_secs(15), Duration::from_secs(5)).unwrap();
+        let agent = MembershipAgent::new(
+            rtdb_effects::system::wall(),
+            pool.clone(),
+            NodeId::new("live-node"),
+            "z1".into(),
+            MemberRole::Worker {
+                addr: "[fd00::2]:1".into(), peer_cache: None, cache: None,
+                schemas: Default::default(), draining: false,
+            },
+            cfg,
+            records.clone(),
+            Arc::new(StatelessDrain),
+        ).unwrap();
+        agent.renew_once().await;
+        let owner = NodeId::new("live-node");
+        assert!(records.read_member(&pool, &owner).await.unwrap().is_some());
+        agent.withdraw().await;
+        assert!(records.read_member(&pool, &owner).await.unwrap().is_none());
+
+        let live = MemberRecord {
+            node: NodeId::new("n1"),
+            instance: uuid::Uuid::from_u128(2),
+            zone: "z1".into(),
+            role: MemberRole::Node {
+                writer_key: [3; 32],
+                addr: "[fd00::3]:1".into(),
+                peer_cache: None,
+                cache: None,
+                schemas: Default::default(),
+                draining: false,
+            },
+            expires_at_millis: 500,
+            utilization: 0.1,
+            writer_append_capacity: None,
+            placement_load: None,
+        };
+        let view = PoolView::published(1, 100, 5_100, vec![live.clone()]);
+        assert_eq!(view.by_writer_key([3; 32], 200), MemberStatus::Live(live.clone()));
+        assert_eq!(view.by_node(&NodeId::new("n1"), 200), MemberStatus::Live(live));
+        assert_eq!(view.by_writer_key([4; 32], 200), MemberStatus::Absent);
+        assert_eq!(view.by_node(&stale_node, 200), MemberStatus::Absent);
+        assert_eq!(view.by_writer_key([3; 32], 10_000), MemberStatus::Unknown, "a view past its refresh deadline answers Unknown");
+        assert_eq!(view.by_node(&stale_node, 10_000), MemberStatus::Unknown, "a view past its refresh deadline answers Unknown");
+    }
+
+    #[tokio::test]
+    async fn expired_and_deleted_member_rejoins_via_absent_cas_without_draining() {
+        let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
+        let pool = Pool::new("p1");
+        let node = NodeId::new("n1");
+        let drain = Arc::new(RecordingDrain(AtomicBool::new(false)));
+        let cfg = MembershipConfig::new(Duration::from_secs(15), Duration::from_secs(5)).unwrap();
+        let role = MemberRole::Node {
+            writer_key: [9; 32],
+            addr: "[fd00::5]:1".into(),
+            peer_cache: None,
+            cache: None,
+            schemas: Default::default(),
+            draining: false,
+        };
+        let agent = Arc::new(MembershipAgent::new(
+            rtdb_effects::system::wall(),
+            pool.clone(),
+            node.clone(),
+            "z1".into(),
+            role,
+            cfg,
+            records.clone(),
+            drain.clone(),
+        ).unwrap());
+
+        // Initial registration succeeds.
+        assert!(matches!(agent.renew_once().await, PresenceState::Active { .. }));
+
+        // Simulate the record expiring and being no longer present while the
+        // agent still holds its old tag.
+        let key = records.member_key(&pool, &node).unwrap();
+        let current = records.members().read(&key).await.unwrap().unwrap();
+        assert!(records.members().delete_tagged(&key, &current.tag).await.unwrap());
+        assert!(records.members().read(&key).await.unwrap().is_none());
+
+        // Next renewal sees Conflict against an ABSENT record and rejoins via Absent-CAS without
+        // displacing or parking held databases.
+        let rejoined = agent.renew_once().await;
+        assert!(matches!(rejoined, PresenceState::Active { .. }));
+        assert!(!drain.0.load(Ordering::SeqCst));
+        assert!(records.members().read(&key).await.unwrap().is_some());
+    }
+
+    #[test]
+    fn pure_renew_step_distinguishes_absent_conflict_from_present_foreign_displacement() {
+        let active = RenewState::Active { tag: "t1", expires_at_millis: 100 };
+        assert_eq!(plan_renew(&active), Some((Some("t1"), Some(100))));
+        assert_eq!(plan_renew(&RenewState::<&str>::Displaced), None);
+
+        // Absent conflict lapses with last_tag = None (never Displaced).
+        let lapsed = renew_step(&active, 120, Some(100), RenewWriteOutcome::ConflictAbsent);
+        assert_eq!(lapsed, RenewState::Lapsed { since_millis: 100, last_tag: None });
+        assert_eq!(plan_renew(&lapsed), Some((None, Some(100))));
+
+        // Present foreign conflict displaces terminally.
+        assert_eq!(
+            renew_step(&active, 120, Some(100), RenewWriteOutcome::ConflictForeignPresent),
+            RenewState::Displaced,
+        );
+        assert_eq!(
+            renew_step(&lapsed, 125, Some(100), RenewWriteOutcome::ConflictForeignPresent),
+            RenewState::Displaced,
+        );
+
+        // Transport error lapses only when expired, keeping tag.
+        assert_eq!(
+            renew_step(&active, 50, Some(100), RenewWriteOutcome::TransportError),
+            active,
+        );
+        assert_eq!(
+            renew_step(&active, 100, Some(100), RenewWriteOutcome::TransportError),
+            RenewState::Lapsed { since_millis: 100, last_tag: Some("t1") },
+        );
+
+        // Own record present after lost reply adopts its tag and never displaces.
+        assert_eq!(
+            renew_step(&active, 50, Some(100), RenewWriteOutcome::ConflictOwnPresent { tag: "t2", expires_at_millis: 150 }),
+            RenewState::Active { tag: "t2", expires_at_millis: 150 },
+        );
+        assert_eq!(
+            renew_step(&active, 200, Some(100), RenewWriteOutcome::ConflictOwnPresent { tag: "t2", expires_at_millis: 150 }),
+            RenewState::Lapsed { since_millis: 150, last_tag: Some("t2") },
+        );
+    }
+
+    #[tokio::test]
+    async fn lost_cas_reply_adopts_own_tag_and_stays_live_on_next_renewal() {
+        use bytes::Bytes;
+        use rtdb_blob::{
+            BlobMeta, BlobStore, CreateOutcome, ListContinuation, ListPage, NamespaceId, ReadContext, ReplaceOutcome,
+            StagePayload, StorageRoot, Tag, UploadToken, error::{Error, Result as BlobResult}, key::ObjectKey,
+            memory::MemoryBlobStore,
+        };
+
+        /// A provider leaf that, once armed, applies the next write and loses its reply.
+        struct LostReplyStore {
+            inner: Arc<dyn BlobStore>,
+            drop_next_put_reply: Arc<AtomicBool>,
+        }
+
+        impl LostReplyStore {
+            fn lose(&self, key: &ObjectKey) -> BlobResult<()> {
+                if self.drop_next_put_reply.swap(false, Ordering::SeqCst) {
+                    return Err(Error::Remote { key: key.as_str().to_owned(), message: "lost CAS reply".into() });
+                }
+                Ok(())
+            }
+        }
+
+        #[async_trait]
+        impl BlobStore for LostReplyStore {
+            fn namespace(&self) -> &NamespaceId { self.inner.namespace() }
+            async fn create(&self, key: &ObjectKey, bytes: Bytes) -> BlobResult<CreateOutcome> {
+                let outcome = self.inner.create(key, bytes).await?;
+                if matches!(outcome, CreateOutcome::Created(_)) { self.lose(key)?; }
+                Ok(outcome)
+            }
+            async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> BlobResult<ReplaceOutcome> {
+                let outcome = self.inner.replace(key, tag, bytes).await?;
+                if matches!(outcome, ReplaceOutcome::Replaced(_)) { self.lose(key)?; }
+                Ok(outcome)
+            }
+            async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> BlobResult<bool> { self.inner.delete_tagged(key, tag).await }
+            async fn read(&self, key: &ObjectKey, range: Option<std::ops::Range<u64>>, ctx: &ReadContext) -> BlobResult<Bytes> { self.inner.read(key, range, ctx).await }
+            async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> BlobResult<BlobMeta> { self.inner.head(key, ctx).await }
+            async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> BlobResult<Option<(Bytes, Tag)>> { self.inner.get_tagged(key, ctx).await }
+            async fn list_page(&self, prefix: Option<&ObjectKey>, continuation: Option<&ListContinuation>, limit: usize, ctx: &ReadContext) -> BlobResult<ListPage> {
+                self.inner.list_page(prefix, continuation, limit, ctx).await
+            }
+            async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> BlobResult<UploadToken> { self.inner.stage(key, payload).await }
+            async fn complete(&self, token: &UploadToken) -> BlobResult<CreateOutcome> { self.inner.complete(token).await }
+            async fn abort(&self, token: &UploadToken) -> BlobResult<()> { self.inner.abort(token).await }
+            async fn completed(&self, token: &UploadToken) -> BlobResult<Option<BlobMeta>> { self.inner.completed(token).await }
+        }
+
+        let drop_next_put_reply = Arc::new(AtomicBool::new(false));
+        let (opened, _) = MemoryBlobStore::new("ns-membership")
+            .open_decorated(&StorageRoot::root(), |inner| Arc::new(LostReplyStore { inner, drop_next_put_reply: Arc::clone(&drop_next_put_reply) }))
+            .unwrap();
+        let records = ControlRecords::new(opened.registers);
+        let pool = Pool::new("p1");
+        let node = NodeId::new("n1");
+        let drain = Arc::new(RecordingDrain(AtomicBool::new(false)));
+        let cfg = MembershipConfig::new(Duration::from_secs(15), Duration::from_secs(5)).unwrap();
+        let role = MemberRole::Node {
+            writer_key: [11; 32],
+            addr: "[fd00::8]:1".into(),
+            peer_cache: None,
+            cache: None,
+            schemas: Default::default(),
+            draining: false,
+        };
+        let agent = Arc::new(MembershipAgent::new(
+            rtdb_effects::system::wall(),
+            pool.clone(),
+            node.clone(),
+            "z1".into(),
+            role,
+            cfg,
+            records.clone(),
+            drain.clone(),
+        ).unwrap());
+
+        let PresenceState::Active { tag: first_tag, .. } = agent.renew_once().await else {
+            panic!("initial renewal must activate");
+        };
+
+        // Second renewal updates the record so its tag changes, succeeds in the store,
+        // and loses the reply as a transport error so the agent keeps `first_tag`.
+        agent.update_utilization(0.25);
+        drop_next_put_reply.store(true, Ordering::SeqCst);
+        let after_lost_reply = agent.renew_once().await;
+        assert!(matches!(after_lost_reply, PresenceState::Active { ref tag, .. } if *tag == first_tag));
+
+        // Third renewal conflicts with our own newer record, reads it back, adopts its tag,
+        // and stays Active without triggering Displaced or drain.
+        agent.update_utilization(0.5);
+        let recovered = agent.renew_once().await;
+        assert!(matches!(recovered, PresenceState::Active { ref tag, .. } if *tag != first_tag));
+        assert!(!drain.0.load(Ordering::SeqCst));
+        let key = records.member_key(&pool, &node).unwrap();
+        let stored = records.members().read(&key).await.unwrap().unwrap();
+        assert_eq!(stored.value.instance, agent.instance());
+        assert_eq!(stored.value.utilization(), 0.5);
+    }
+}

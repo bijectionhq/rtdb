@@ -5,13 +5,16 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "RTDB cell: names, routes, members, timers and the database lifecycle on a shared cell"
+description = "RTDB cell lifecycle, control, residency and peer orchestration"
 
 [features]
 test-support = []
 
 [dependencies]
 rtdb-domain.workspace = true
+rtdb-cell-due.workspace = true
+rtdb-cell-membership.workspace = true
+rtdb-cell-records.workspace = true
 rtdb-reclaim-ledger.workspace = true
 rtdb-lineage.workspace = true
 rtdb-index.workspace = true
@@ -32,7 +35,6 @@ rtdb-catalog.workspace = true
 rtdb-fold-persisted.workspace = true
 rtdb-row-deadlines.workspace = true
 rtdb-format.workspace = true
-rtdb-reclaim.workspace = true
 rtdb-unit-store.workspace = true
 logkeeper.workspace = true
 logkeeper-contract.workspace = true
@@ -68,6 +70,8 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+rtdb-cell-membership = { workspace = true, features = ["test-fixtures"] }
+rtdb-cell-records = { workspace = true, features = ["test-fixtures"] }
 logkeeper-testkit.workspace = true
 rtdb-fold-core.workspace = true
 rtdb-log = { workspace = true, features = ["test-fixtures"] }

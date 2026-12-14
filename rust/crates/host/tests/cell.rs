@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rtdb_store::register::Db;
-use rtdb_cell::due::DuePurpose;
+use rtdb_cell_due::due::DuePurpose;
 mod cell_support;
 use cell_support as support;
 
@@ -28,10 +28,10 @@ use rtdb_reclaim_ledger::collection::{CollectionKey, CollectionRecords};
 use rtdb_cell::decide::LossEvidence;
 use rtdb_cell::lifecycle::acts::PreparedFork;
 use rtdb_cell::lifecycle::desk::{LifecycleRead, LifecycleReadAnswer, TerminalReplay};
-use rtdb_cell::name::DatabaseName;
+use rtdb_cell_records::name::DatabaseName;
 use rtdb_cell::peer::Verdict;
-use rtdb_cell::records::{LifecycleOutcome, TerminalSealEvidenceRecord};
-use rtdb_cell::standing::SuspensionId;
+use rtdb_cell_records::records::{LifecycleOutcome, TerminalSealEvidenceRecord};
+use rtdb_cell_records::standing::SuspensionId;
 use rtdb_blob::key::ObjectKey;
 
 fn docs(rows: &[(i64, &str)]) -> BTreeMap<i64, String> {
@@ -44,7 +44,8 @@ async fn head(node: &Node, db: Db) -> Head {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_pool_member_requests_an_idle_beacon_from_the_remote_held_owner() {
-    use rtdb_cell::{head_access::{IdleBeacon, RemoteIdleBeacon, SealedChangesReader}, dispatch::DispatchBudget, membership::HomeWriter, peer::Dialer, pool_reads::HomeRoute};
+    use rtdb_cell::{head_access::{IdleBeacon, RemoteIdleBeacon, SealedChangesReader}, peer::Dialer, pool_reads::HomeRoute};
+    use rtdb_cell_membership::{dispatch::DispatchBudget, membership::HomeWriter};
     use rtdb_history::certificate::{Selection, SingleLogTimeWitness};
     use rtdb_value::{coord::{DatabaseId, Version}, id::TableRef};
     use rtdb_domain::{cell::CellRange};
@@ -92,7 +93,8 @@ async fn a_pool_member_requests_an_idle_beacon_from_the_remote_held_owner() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_idle_owner_listener_refuses_non_mark_calls_and_invalid_openings() {
-    use rtdb_cell::{dispatch::DispatchBudget, membership::HomeWriter, peer, peer_protocol, pool_reads::HomeRoute};
+    use rtdb_cell_membership::{dispatch::DispatchBudget, membership::HomeWriter, peer_protocol};
+    use rtdb_cell::{peer, pool_reads::HomeRoute};
     use rtdb_identity::{NodeIdentity, PeerPolicy};
     use rtdb_net::{NetStream, TcpNetwork, dial_name};
     use rtdb_value::{coord::DatabaseId, error::Result};
@@ -126,7 +128,7 @@ async fn the_idle_owner_listener_refuses_non_mark_calls_and_invalid_openings() {
     };
     for (identity, shard) in [(reader.identity(), Some(0)), (reader.identity(), Some(1)), (foreign.identity(), None)] {
         let Err(refusal) = open(identity, database, shard).await else { panic!("Invalid owner opening was admitted") };
-        assert!(refusal.is(&rtdb_cell::errors::PEER_SCOPE.kind), "{refusal:?}");
+        assert!(refusal.is(&rtdb_cell_records::errors::PEER_SCOPE.kind), "{refusal:?}");
     }
     let missing = DatabaseId::from_log_number(7);
     let Err(refusal) = open(reader.identity(), missing, None).await else { panic!("An unheld owner admitted a Mark session") };
@@ -420,7 +422,8 @@ async fn a_moved_fork_child_rewinds_to_its_reported_inherited_floor() {
 }
 
 async fn rewind_fork_floor(move_pools: bool) {
-    use rtdb_cell::{head_evidence::ConfirmedKind, floor_evidence::FloorEvidence};
+    use rtdb_cell::head_evidence::ConfirmedKind;
+    use rtdb_cell_records::floor_evidence::FloorEvidence;
     use rtdb_value::coord::TerminalCut;
     use rtdb_history::lineage::restore::RestoreCutProof;
 
@@ -576,7 +579,8 @@ async fn a_moved_loss_successor_rewinds_to_its_reported_inherited_floor() {
 }
 
 async fn rewind_loss_floor(move_pools: bool) {
-    use rtdb_cell::{head_evidence::ConfirmedKind, floor_evidence::FloorEvidence};
+    use rtdb_cell::head_evidence::ConfirmedKind;
+    use rtdb_cell_records::floor_evidence::FloorEvidence;
     use rtdb_value::coord::TerminalCut;
     use rtdb_history::lineage::restore::RestoreCutProof;
 
@@ -821,7 +825,7 @@ async fn after_search_a_fork_and_an_erase_a_refused_loss_reclaims_its_successors
     };
     let successor = Db(uuid::Uuid::new_v4());
     let refused = node.declare_lost(parent, "zebranameparent", successor, evidence).await.unwrap_err();
-    assert_eq!(refused.code, rtdb_cell::errors::LOSS_REFUTED, "every keeper of a healthy database answers the fence");
+    assert_eq!(refused.code, rtdb_cell_records::errors::LOSS_REFUTED, "every keeper of a healthy database answers the fence");
     drop(session);
     wait_for_storage_disposal(&cell, &node, &[successor]).await;
     assert!(node.registers().control_records().dropped(&node.pool(), successor).await.unwrap().is_some(),
@@ -1023,7 +1027,8 @@ async fn a_pool_move_rehomes_one_head_with_continuous_versions() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_pool_move_creates_the_destination_with_the_committed_floor() {
-    use rtdb_cell::{head_evidence::ConfirmedKind, floor_evidence::FloorEvidence};
+    use rtdb_cell::head_evidence::ConfirmedKind;
+    use rtdb_cell_records::floor_evidence::FloorEvidence;
     use rtdb_log::restorable_floor::RestorableFloor;
 
     let cell = Cell::new();
@@ -1148,13 +1153,13 @@ async fn a_delayed_handoff_cannot_seat_over_an_annex_revision() {
     let second = cell.start_node().await.unwrap();
     let db = cell.create("orders", &first).await.unwrap();
     first.put(db, &[(1, "before handoff")]).await.unwrap();
-    let budget = rtdb_cell::dispatch::DispatchBudget::until(tokio::time::Instant::now() + Duration::from_secs(30));
+    let budget = rtdb_cell_membership::dispatch::DispatchBudget::until(tokio::time::Instant::now() + Duration::from_secs(30));
     let handed = first.acts().move_writer(db, budget).await.unwrap().unwrap();
     let log = second.log().database(db.0);
     let before = log.observe_head().await.unwrap();
     assert_eq!(before.head.version.0, handed.version);
 
-    let standing = rtdb_cell::standing::Standing::read_live(&log, &before.head).await.unwrap();
+    let standing = rtdb_cell_records::standing::Standing::read_live(&log, &before.head).await.unwrap();
     let revised = log.compare_control_annex(before.head, standing.encode().unwrap()).await.unwrap();
     assert!(revised.version.0 > handed.version);
     assert_eq!(log.observe_head().await.unwrap().writer_epoch, before.writer_epoch);
@@ -1175,8 +1180,9 @@ async fn a_delayed_handoff_cannot_seat_over_an_annex_revision() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_fence_due_can_seat_its_confirmed_segment_only_once() {
-    use rtdb_cell::due_queue::{SegmentSubject, SubjectMember};
-    use rtdb_cell::{due_runner::FireOutcome, node_dues::SegmentDuePayload};
+    use rtdb_cell_due::due_queue::{SegmentSubject, SubjectMember};
+    use rtdb_cell_due::due_runner::FireOutcome;
+    use rtdb_cell::node_dues::SegmentDuePayload;
 
     let cell = Cell::new();
     let first = cell.start_node().await.unwrap();
@@ -1193,7 +1199,7 @@ async fn a_fence_due_can_seat_its_confirmed_segment_only_once() {
     };
     let payload = serde_json::to_vec(&SegmentDuePayload { segment_id: segment.id.0, subject }).unwrap();
     let due = DuePurpose::Fence { segment: payload, at_micros: 0 };
-    let budget = rtdb_cell::dispatch::DispatchBudget::until(tokio::time::Instant::now() + Duration::from_secs(30));
+    let budget = rtdb_cell_membership::dispatch::DispatchBudget::until(tokio::time::Instant::now() + Duration::from_secs(30));
     let handed = first.acts().move_writer(db, budget).await.unwrap().unwrap();
     let runner = second.agent().due_runner();
     assert_eq!(runner.fire_purpose(db, &due).await.unwrap(), FireOutcome::Done);
@@ -2412,10 +2418,8 @@ async fn a_fork_of_an_awake_parent_at_a_cut_inside_its_history_carries_the_exact
 
 #[tokio::test(flavor = "multi_thread")]
 async fn discard_of_an_unsigned_fork_fences_the_child_root_lsn() {
-    use rtdb_cell::{
-        lifecycle::acts::{BirthPlan, VerifiedDiscardBirth},
-        records::{DiscardedBirth, ForkDiscard, ForkDiscardFence, ForkDiscardTarget},
-    };
+    use rtdb_cell::lifecycle::acts::{BirthPlan, VerifiedDiscardBirth};
+    use rtdb_cell_records::records::{DiscardedBirth, ForkDiscard, ForkDiscardFence, ForkDiscardTarget};
     use rtdb_value::coord::TerminalCut;
 
     let cell = Cell::new();

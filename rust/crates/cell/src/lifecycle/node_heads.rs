@@ -17,17 +17,17 @@ use rtdb_format::census::CensusRegister;
 
 use super::acts::{BirthPlan, Born, Handed, HeadAuthority, PreparedFork, SealOp, SealOutcome, VerifiedDiscardBirth, WriterSeat};
 use super::desk::HeadView;
-use crate::restore_points::RestorePoints;
+use rtdb_cell_records::restore_points::RestorePoints;
 use rtdb_value::coord::{TerminalCut, Version, WriterEpoch};
 use super::pool_heads::{PoolHeads, RetireOutcome};
 use super::seats::{Reopening, Rolled, Seats};
 use crate::PoolLogs;
 use crate::decide::Place;
-use crate::due::{Disposition, DueSet, EndDisposition, ReportPosition};
-use crate::records::{
+use rtdb_cell_due::due::{Disposition, DueSet, EndDisposition, ReportPosition};
+use rtdb_cell_records::records::{
     ForkDiscard, ForkDiscardTarget, MoveGuard, QuarantineEvidenceRecord, RestoreReceipt, TerminalSealEvidenceRecord,
 };
-use crate::standing::Standing;
+use rtdb_cell_records::standing::Standing;
 
 /// The node's one injected head port: [`PoolHeads`] and [`Seats`].
 pub struct NodeHeads {
@@ -155,7 +155,7 @@ impl HeadAuthority for NodeHeads {
         self.heads.selected_drop(db, version).await
     }
 
-    async fn resume_cut(&self, db: Db, expected_version: u64, fence: crate::standing::SuspensionCut) -> Result<super::acts::ResumeCut> {
+    async fn resume_cut(&self, db: Db, expected_version: u64, fence: rtdb_cell_records::standing::SuspensionCut) -> Result<super::acts::ResumeCut> {
         self.seats.resume_cut(db, expected_version, fence).await
     }
 
@@ -276,12 +276,12 @@ impl HeadAuthority for NodeHeads {
         Ok(())
     }
 
-    async fn prepared_move_version(&self, db: Db, from_pool: &Pool, authority: &crate::records::MoveAuthority) -> Result<u64> {
+    async fn prepared_move_version(&self, db: Db, from_pool: &Pool, authority: &rtdb_cell_records::records::MoveAuthority) -> Result<u64> {
         self.heads.prepared_move_version(db, from_pool, authority).await
     }
 
     async fn retire_moved_dues(&self, guard: &MoveGuard<'_>) -> Result<()> {
-        self.seats.retire_moved_dues(guard, &self.pools.of(guard.to).await?).await
+        self.seats.retire_moved_dues(guard, &self.pools.of(guard.destination()).await?).await
     }
 
     async fn run_hygiene(&self, db: Db) -> Result<()> {

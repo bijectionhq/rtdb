@@ -1,4 +1,4 @@
-//! Node-side [`DueExecutor`] bridging [`DueRunner`](crate::due_runner::DueRunner) to [`LifecycleActs`],
+//! Node-side [`DueExecutor`] bridging [`DueRunner`](rtdb_cell_due::due_runner::DueRunner) to [`LifecycleActs`],
 //! [`PoolLog`], [`DueStore`], and node-level
 //! pool maintenance work (Pass C §1.5, §3.3, T11, T11a, T34, T39a, X7-r', X12, Amendment 7).
 
@@ -15,23 +15,24 @@ use rtdb_store::register::{Cell, Db, Millis, Pool};
 use rtdb_value::error::{Anomaly, BusyKind, ConflictKind, IncorrectKind, Kind, NotFoundKind, Result};
 use uuid::Uuid;
 
-use crate::due_runner::{
+use rtdb_cell_due::due_runner::{
     DueExecutor, Disposal, FireOutcome, MaintenanceWork, HeadFireState,
     row_deadlines,
 };
 use crate::agent::disposal::DisposalRunner;
 use crate::databases::WriterDatabases;
 use rtdb_writer::reclaim::DomainReclaim as _;
-use crate::{outcome::Outcome, decide::Place};
-use crate::due::{AfterErase, AppDue, DuePurpose, HoldFenceClose, RowDeadlineDue, ScopeJobDue};
-use crate::due_queue::SegmentSubject;
-use crate::dispatch::DispatchBudget;
+use rtdb_cell_membership::outcome::Outcome;
+use crate::decide::Place;
+use rtdb_cell_due::due::{AfterErase, AppDue, DuePurpose, HoldFenceClose, RowDeadlineDue, ScopeJobDue};
+use rtdb_cell_due::due_queue::SegmentSubject;
+use rtdb_cell_membership::dispatch::DispatchBudget;
 use crate::lifecycle::acts::{Handed, LifecycleActs, WakeBasis};
-use crate::membership::{HotWriter, Membership, NamedWriter};
+use rtdb_cell_membership::membership::{HotWriter, Membership, NamedWriter};
 use crate::lifecycle::seats::SeatKind;
-use crate::due_store::DueStore;
+use rtdb_cell_due::due_store::DueStore;
 use crate::residency::TenancyState;
-use crate::standing::{Service, Standing, TerminalDecision};
+use rtdb_cell_records::standing::{Service, Standing, TerminalDecision};
 
 /// Narrow passive port for pool-level storage, disposal, reclaim and segment-fencing work invoked
 /// by [`NodeDueExecutor`].
@@ -246,10 +247,10 @@ impl NodePoolDueWork {
             .iter()
             .map(|member| {
                 let keeper = u128::from_str_radix(&member.keeper, 16).map_err(|_| {
-                    Anomaly::from_code(crate::errors::TIMER, format!("Segment due names malformed keeper {}", member.keeper))
+                    Anomaly::from_code(rtdb_cell_records::errors::TIMER, format!("Segment due names malformed keeper {}", member.keeper))
                 })?;
                 let zone = logkeeper_contract::Zone::new(member.zone.clone()).ok_or_else(|| {
-                    Anomaly::from_code(crate::errors::TIMER, format!("Segment due names malformed keeper zone {}", member.zone))
+                    Anomaly::from_code(rtdb_cell_records::errors::TIMER, format!("Segment due names malformed keeper zone {}", member.zone))
                 })?;
                 Ok(Member { keeper: KeeperId(keeper), zone })
             })
@@ -282,7 +283,7 @@ fn retirement_ready(issuer: Uuid, evidence: &rtdb_erasure::progress::EraseEviden
 }
 
 fn scope_job_pending(what: &str) -> Anomaly {
-    Anomaly::from_code(crate::errors::SCOPE_JOB_PENDING, format!("A scoped-erase job waits: {what}"))
+    Anomaly::from_code(rtdb_cell_records::errors::SCOPE_JOB_PENDING, format!("A scoped-erase job waits: {what}"))
 }
 
 fn router_retirement_pending() -> Anomaly {
@@ -308,7 +309,7 @@ impl PoolDueWork for NodePoolDueWork {
 
     async fn maintain(&self, db: Db, work: &MaintenanceWork) -> Result<FireOutcome> {
         let peers = self.family_peers.as_ref().ok_or_else(|| {
-            Anomaly::from_code(crate::errors::DUE_EXECUTOR, "The maintenance claim has no writer route")
+            Anomaly::from_code(rtdb_cell_records::errors::DUE_EXECUTOR, "The maintenance claim has no writer route")
         })?;
         peers.maintain(db, work).await
     }
@@ -320,7 +321,7 @@ impl PoolDueWork for NodePoolDueWork {
 
     async fn after_erase_owed(&self, issuer: Db, after: &AfterErase) -> Result<bool> {
         require_base_erase_follow_up(issuer, after)?;
-        if let crate::due::AfterErasePurpose::RewriteCondemned { issuer: erased_by, .. } = &after.purpose {
+        if let rtdb_cell_due::due::AfterErasePurpose::RewriteCondemned { issuer: erased_by, .. } = &after.purpose {
             let opener = self.databases.opener();
             let storage = self.databases.collection().erasure(opener);
             let time = KeeperTime::new(&self.log.database(after.database));
@@ -347,7 +348,7 @@ impl PoolDueWork for NodePoolDueWork {
 
     async fn after_erase(&self, issuer: Db, after: &AfterErase) -> Result<()> {
         require_base_erase_follow_up(issuer, after)?;
-        if let crate::due::AfterErasePurpose::RewriteCondemned { .. } = &after.purpose {
+        if let rtdb_cell_due::due::AfterErasePurpose::RewriteCondemned { .. } = &after.purpose {
             let pending = || Anomaly::from_code(Kind::Busy(BusyKind::Busy).code(), "The reader still holds a condemned inherited file");
             let seated = self.acts.residency().get(issuer).and_then(|tenancy| tenancy.held()).ok_or_else(pending)?;
             seated.seat.writer().rewrite_inherited_files(self.databases.jobs()).await?;
@@ -429,7 +430,7 @@ impl PoolDueWork for NodePoolDueWork {
 
     async fn reclaim(&self, db: Db) -> Result<()> {
         let Some(seated) = self.acts.residency().get(db).and_then(|tenancy| tenancy.held()) else {
-            return Err(Anomaly::from_code(crate::errors::SWEEP_UNWRITTEN, format!("This node no longer writes {db}; the sweep fires again")));
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::SWEEP_UNWRITTEN, format!("This node no longer writes {db}; the sweep fires again")));
         };
         seated.seat.writer().reclaim_keys().await
     }
@@ -458,7 +459,7 @@ impl PoolDueWork for NodePoolDueWork {
             };
             observed = settled;
         }
-        if let Some(crate::records::ForkDisposition::Discarding { .. }) =
+        if let Some(rtdb_cell_records::records::ForkDisposition::Discarding { .. }) =
             self.registers.control_records().fork_disposition(&self.pool, child).await?.map(|s| s.value)
         {
             if !self.acts.end_unbound(child).await? {
@@ -469,7 +470,7 @@ impl PoolDueWork for NodePoolDueWork {
             && let Some(source) = named.fork_source
             && matches!(
                 self.registers.control_records().fork_disposition(&self.pool, child).await?.map(|s| s.value),
-                Some(crate::records::ForkDisposition::Discarded { .. })
+                Some(rtdb_cell_records::records::ForkDisposition::Discarded { .. })
             )
         {
             self.close_fork_edge(source.parent, child).await?;
@@ -479,11 +480,11 @@ impl PoolDueWork for NodePoolDueWork {
 
     async fn fence_segment(&self, db: Db, segment: &[u8], orphan: bool) -> Result<SegmentFenceOutcome> {
         let payload: SegmentDuePayload = serde_json::from_slice(segment).map_err(|error| {
-            Anomaly::from_code(crate::errors::TIMER, format!("Malformed segment due payload: {error}"))
+            Anomaly::from_code(rtdb_cell_records::errors::TIMER, format!("Malformed segment due payload: {error}"))
         })?;
         let id = SegmentId(payload.segment_id);
         if payload.subject.db != db {
-            return Err(Anomaly::from_code(crate::errors::TIMER, "The segment due names another database"));
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::TIMER, "The segment due names another database"));
         }
         let log = self.log.database(db.0);
         let selected = match log.head().await {
@@ -506,7 +507,7 @@ impl PoolDueWork for NodePoolDueWork {
             Err(error) => return Err(log_error(error)),
         };
         if genesis.id != id || !genesis.consistent() || !genesis.db().same_database(&log.db) {
-            return Err(Anomaly::from_code(crate::errors::TIMER, "The segment due names a foreign genesis"));
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::TIMER, "The segment due names a foreign genesis"));
         }
         if orphan
             && genesis.genesis.writer == self.me
@@ -549,7 +550,7 @@ pub struct NodeDueParts {
     pub disposal: Arc<dyn RegisterDisposal>,
 }
 
-/// Passive node [`DueExecutor`] wired into [`DueRunner`](crate::due_runner::DueRunner).
+/// Passive node [`DueExecutor`] wired into [`DueRunner`](rtdb_cell_due::due_runner::DueRunner).
 pub struct NodeDueExecutor {
     cell: Cell,
     pool: Pool,
@@ -687,7 +688,7 @@ impl NodeDueExecutor {
     /// parked. An unreachable Home is visited again after a delay. An ended issuer holds no work (H.19 U7).
     async fn fire_hold_fence_close(&self, issuer: Db, due: HoldFenceClose) -> Result<FireOutcome> {
         if issuer != Db(due.0) {
-            return Err(Anomaly::from_code(crate::errors::DUE_KEY, "The hold close issuer differs from its due database"));
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_KEY, "The hold close issuer differs from its due database"));
         }
         match self.classify_head(issuer).await? {
             HeadFireState::EndDropped | HeadFireState::EndMoved | HeadFireState::OtherEnd => return Ok(FireOutcome::Superseded),
@@ -711,7 +712,7 @@ impl NodeDueExecutor {
             HoldCloseOutcome::Nothing => Ok(FireOutcome::Done),
             HoldCloseOutcome::Elsewhere => {
                 let now = self.work.hold_close_now(issuer).await?;
-                Ok(FireOutcome::Later { at: crate::due_queue::pacing_millis(now.0.saturating_add(5_000_000)) })
+                Ok(FireOutcome::Later { at: rtdb_cell_due::due_queue::pacing_millis(now.0.saturating_add(5_000_000)) })
             }
         }
     }
@@ -931,12 +932,12 @@ impl DueExecutor for NodeDueExecutor {
             },
             DuePurpose::App(app) => self.work.run_app_due(db, app).await,
             DuePurpose::RowDeadline(_) => {
-                Err(Anomaly::from_code(crate::errors::DUE_EXECUTOR, "Row deadlines are dispatched directly by DueRunner"))
+                Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_EXECUTOR, "Row deadlines are dispatched directly by DueRunner"))
             }
         }
     }
 
-    async fn dispose_registers(&self, claimed: &crate::due_queue::DueMarker) -> Result<Disposal> {
+    async fn dispose_registers(&self, claimed: &rtdb_cell_due::due_queue::DueMarker) -> Result<Disposal> {
         self.disposal.dispose(claimed).await
     }
 }
@@ -953,9 +954,9 @@ mod tests {
 
     #[tokio::test]
     async fn a_standing_one_log_hold_survives_its_due_until_issuer_seat_settle() {
-        use crate::due::DueReporter;
-        use crate::due_queue::{Attempt, DueMarker};
-        use crate::due_runner::CellDueReporter;
+        use rtdb_cell_due::due::DueReporter;
+        use rtdb_cell_due::due_queue::{Attempt, DueMarker};
+        use rtdb_cell_due::due_runner::CellDueReporter;
         use crate::test_support::hosted_cell::HostedCell;
         use rtdb_format::log_record::scope::FreezeAttempt;
         use rtdb_store::register::NodeId;
@@ -1081,7 +1082,7 @@ mod tests {
         let base = AfterErase::router_retirement(issuer.0, 9);
         let other = AfterErase::router_retirement(Uuid::from_u128(2), 9);
         assert!(require_base_erase_follow_up(issuer, &base).is_ok());
-        assert_eq!(require_base_erase_follow_up(issuer, &other).unwrap_err().code, crate::errors::DUE_KEY);
+        assert_eq!(require_base_erase_follow_up(issuer, &other).unwrap_err().code, rtdb_cell_records::errors::DUE_KEY);
     }
 
     #[test]
@@ -1101,7 +1102,7 @@ fn require_base_erase_follow_up(target: Db, after: &AfterErase) -> Result<()> {
     if after.database == target.0 {
         return Ok(());
     }
-    Err(Anomaly::from_code(crate::errors::DUE_KEY, "The erase follow-up belongs to another database"))
+    Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_KEY, "The erase follow-up belongs to another database"))
 }
 
 mod register_disposal;

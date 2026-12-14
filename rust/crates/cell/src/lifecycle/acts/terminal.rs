@@ -1,20 +1,20 @@
 //! Drop, terminal seals, quarantine and declared loss.
 
 use std::time::Duration;
-use crate::standing::errors::STANDING_STATE;
+use rtdb_cell_records::standing::errors::STANDING_STATE;
 use rtdb_store::register::Db;
 use rtdb_store::register::CasOutcome;
 use rtdb_value::coord::Lsn;
 use rtdb_value::error::{Anomaly, Result};
 use super::*;
 use crate::decide::LossEvidence;
-use crate::due::{Disposition, EndDisposition};
+use rtdb_cell_due::due::{Disposition, EndDisposition};
 use crate::lifecycle::desk::{DropScope, IdClaim};
-use crate::name::DatabaseName;
-use crate::records::{ControlFamily, DropRecord, ForkDisposition, LifecycleOutcome, NamedRecord, TerminalSealEvidenceRecord};
+use rtdb_cell_records::name::DatabaseName;
+use rtdb_cell_records::records::{ControlFamily, DropRecord, ForkDisposition, LifecycleOutcome, NamedRecord, TerminalSealEvidenceRecord};
 use crate::lifecycle::seats::SeatKind;
 use crate::residency::Tenancy;
-use crate::standing::{Service, Standing, StandingEvent, TerminalDecision, quarantined};
+use rtdb_cell_records::standing::{Service, Standing, StandingEvent, TerminalDecision, quarantined};
 use super::birth::birth_conflict;
 use super::verbs::{ended, quarantined_during};
 
@@ -49,7 +49,7 @@ fn require_terminal_standing(db: Db, standing: &Standing, decision: &TerminalDec
 }
 
 fn loss_outcome(database: Db, successor: Db, end_position: u64, born: super::Born) -> LifecycleOutcome {
-    let cut = born.loss_cut.as_ref().map(|record| crate::records::LossCut {
+    let cut = born.loss_cut.as_ref().map(|record| rtdb_cell_records::records::LossCut {
         version: record.surviving.position, time_micros: record.surviving.time_micros,
     });
     LifecycleOutcome::Lost { database, successor, end_position, birth_bytes: born.birth_bytes, cut, undone: None, cause: None }
@@ -143,10 +143,10 @@ impl LifecycleActs {
         if evidence.retain_for > 0 && evidence.retain_until_micros.is_none() {
             let (_, upper) = self.heads.fork_time().await?;
             let duration = i64::try_from(Duration::from_secs(evidence.retain_for).as_micros()).map_err(|_| {
-                Anomaly::from_code(crate::errors::TERMINAL_RETENTION, "Terminal retention hold overflows timestamp range")
+                Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_RETENTION, "Terminal retention hold overflows timestamp range")
             })?;
             let until = upper.checked_add(duration).ok_or_else(|| {
-                Anomaly::from_code(crate::errors::TERMINAL_RETENTION, "Terminal retention hold overflows timestamp range")
+                Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_RETENTION, "Terminal retention hold overflows timestamp range")
             })?;
             evidence.retain_until_micros = Some(until);
         }
@@ -302,10 +302,10 @@ impl LifecycleActs {
         };
         let key = ControlFamily::QuarantineEvidence.key(self.cell.as_str(), &[&db.to_string()])?;
         let evidence = self.records.quarantine_evidence().read(&key).await?.map(|tagged| tagged.value).ok_or_else(|| {
-            Anomaly::from_code(crate::errors::QUARANTINE_EVIDENCE, format!("{db} is quarantined but its quarantine evidence is missing"))
+            Anomaly::from_code(rtdb_cell_records::errors::QUARANTINE_EVIDENCE, format!("{db} is quarantined but its quarantine evidence is missing"))
         })?;
         if evidence.digest() != quarantine.evidence_digest {
-            return Err(Anomaly::from_code(crate::errors::QUARANTINE_EVIDENCE, format!("{db}'s quarantine evidence is not the one its standing references")));
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::QUARANTINE_EVIDENCE, format!("{db}'s quarantine evidence is not the one its standing references")));
         }
         if evidence.held.as_deref() != Some(seal) {
             return Err(quarantined(db));
@@ -373,7 +373,7 @@ impl LifecycleActs {
                 if matches!(evidence, DropEvidence::Unbound { .. }) {
                     let dropped = self.heads.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
                     self.write_post_seal_records(db, super::drop_projections(db, evidence)).await?;
-                    self.due_reporter.report(db.0, crate::due::ReportPosition::sealed(view.version, Lsn(view.position)), &dropped).await?;
+                    self.due_reporter.report(db.0, rtdb_cell_due::due::ReportPosition::sealed(view.version, Lsn(view.position)), &dropped).await?;
                     self.heads.run_hygiene(db).await?;
                 }
             }
@@ -382,7 +382,7 @@ impl LifecycleActs {
         view.standing.require_not_resuming()?;
         self.retain_completed_resume(db, &view.standing).await?;
         let (lo, _) = self.heads.fork_time().await?;
-        let drop_record = DropRecord::stamp(lo, self.legal_erasure_bound, crate::records::DropOrigin::default());
+        let drop_record = DropRecord::stamp(lo, self.legal_erasure_bound, rtdb_cell_records::records::DropOrigin::default());
         let standing_set = self.heads.derive(db, self.standing_disposition(db)).await?;
         let dropped_set = self.heads.derive(db, Disposition::Ended(EndDisposition::Dropped)).await?;
         let plan = SealPlan::for_drop(

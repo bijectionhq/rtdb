@@ -1,0 +1,56 @@
+[package]
+name = "rtdb-cell-records"
+description = "RTDB Cell register families, durable records and head evidence"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+test-fixtures = []
+
+[dependencies]
+async-trait.workspace = true
+base64.workspace = true
+bytes.workspace = true
+futures.workspace = true
+logkeeper.workspace = true
+logkeeper-contract.workspace = true
+parking_lot.workspace = true
+rtdb-blob.workspace = true
+rtdb-crypto.workspace = true
+rtdb-database.workspace = true
+rtdb-domain.workspace = true
+rtdb-effects.workspace = true
+rtdb-erasure.workspace = true
+rtdb-fold-persisted.workspace = true
+rtdb-history.workspace = true
+rtdb-identity.workspace = true
+rtdb-lineage.workspace = true
+rtdb-log.workspace = true
+rtdb-net.workspace = true
+rtdb-reclaim-ledger.workspace = true
+rtdb-store.workspace = true
+rtdb-trust.workspace = true
+rtdb-tx.workspace = true
+rtdb-typed.workspace = true
+rtdb-unit-store.workspace = true
+rtdb-value.workspace = true
+rtdb-writer.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+
+[dev-dependencies]
+logkeeper-testkit.workspace = true
+rtdb-effects = { workspace = true, features = ["deterministic"] }
+tokio = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true

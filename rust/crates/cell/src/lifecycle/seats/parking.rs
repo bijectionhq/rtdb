@@ -140,10 +140,9 @@ impl Seats {
                     {
                         return Err(head_moved(db, "the writer changed while preparing Move"));
                     }
-                    MoveGuard {
-                        records: &self.records, cell: &self.cell, database: db, from: &self.pool,
-                        to: &destination, authority: &authority, phase: MovePhase::Adopt,
-                    }.check().await?;
+                    MoveGuard::new(
+                        &self.records, &self.cell, db, &self.pool, &destination, &authority, MovePhase::Adopt,
+                    ).check().await?;
                     let fence = MoveFence {
                         database: db, source: self.pool.clone(), destination, authority,
                         predecessor: current.head.version.0, cut, standing, original_digest: None,
@@ -188,7 +187,7 @@ impl Seats {
     }
 
     pub(super) async fn keep_parked_exact(&self, db: Db, writer_epoch: u64, seal: &WriterSeal) -> Result<()> {
-        let sealed = seal.bytes().ok_or_else(|| Anomaly::from_code(crate::errors::PARKED_SEAL, "A parked seal carries no seal"))?;
+        let sealed = seal.bytes().ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::PARKED_SEAL, "A parked seal carries no seal"))?;
         keep_parked_seal(&self.registers, &self.cell, db, &ParkedSeal::Exact { writer_epoch, sealed }).await
     }
 
@@ -198,7 +197,7 @@ impl Seats {
     async fn drop_parked_segment(&self, segment: &SegmentRef, parked: &Versioned<Head>) -> Result<()> {
         let Head::Cold(..) = &parked.value else { return Ok(()) };
         let coverage = parked.value.checkpoint()
-            .ok_or_else(|| Anomaly::from_code(crate::errors::PARK_UNCHECKED, "A park from a Hot head carries no checkpoint"))?;
+            .ok_or_else(|| Anomaly::from_code(rtdb_cell_records::errors::PARK_UNCHECKED, "A park from a Hot head carries no checkpoint"))?;
         let log = self.own.database(log_address::database(segment.db()));
         let reader = self.databases.reader_database(DatabaseId::from(log.database())).await?;
         reader.drop_parked_history(&log, segment, coverage).await

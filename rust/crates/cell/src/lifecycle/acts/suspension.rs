@@ -59,7 +59,7 @@ impl LifecycleActs {
             }
             Standing::Live { service: Service::Resuming { selected, .. }, .. } => {
                 if selected.order != order {
-                    return Err(crate::standing::StandingRefusal::ResumeBusy { fingerprint: selected.order.fingerprint }.into_anomaly());
+                    return Err(rtdb_cell_records::standing::StandingRefusal::ResumeBusy { fingerprint: selected.order.fingerprint }.into_anomaly());
                 }
                 current.require_unquarantined(db)?;
                 (current, view.version)
@@ -70,7 +70,7 @@ impl LifecycleActs {
                     return Err(Anomaly::gone("The suspension scope has been replaced"));
                 }
                 if expected_cut != (TerminalCut { position: view.position, time_micros: view.time_micros }) {
-                    return Err(crate::standing::StandingRefusal::HeadMismatch {
+                    return Err(rtdb_cell_records::standing::StandingRefusal::HeadMismatch {
                         current_head: view.position, current_version: view.version, suspension_identity: identity.clone(),
                     }.into_anomaly());
                 }
@@ -88,7 +88,7 @@ impl LifecycleActs {
                     expected_head: ExpectedHead { position: view.position, version: view.version },
                     retire_through: retired_through.max(identity.writer_epoch),
                     selected,
-                }).map_err(crate::standing::StandingRefusal::into_anomaly)?;
+                }).map_err(rtdb_cell_records::standing::StandingRefusal::into_anomaly)?;
                 match self.heads.apply_seal(db, SealOp::BeginResume {
                     expected_version: view.version, next_standing: resuming.clone(),
                 }).await? {
@@ -128,7 +128,7 @@ impl LifecycleActs {
         };
         let completion_version = seated_version.checked_add(1).ok_or_else(exhausted)?;
         let next_standing = resuming.step(StandingEvent::CompleteResume { successor_epoch, completion_version })
-            .map_err(crate::standing::StandingRefusal::into_anomaly)?;
+            .map_err(rtdb_cell_records::standing::StandingRefusal::into_anomaly)?;
         let Standing::Live { service: Service::Serving { resumed: Some(completed), .. }, .. } = &next_standing else {
             return Err(resume_unsettled());
         };
@@ -182,11 +182,11 @@ impl LifecycleActs {
 }
 
 fn resume_outcome(completed: &CompletedResume) -> LifecycleOutcome {
-    crate::records::LifecycleOutcome::Resumed {
+    rtdb_cell_records::records::LifecycleOutcome::Resumed {
         identity: completed.identity.clone(),
         successor_epoch: completed.selected.successor_epoch,
         resumed_position: completed.selected.cut.head_position,
-        evidence: Box::new(crate::records::ResumeEvidence {
+        evidence: Box::new(rtdb_cell_records::records::ResumeEvidence {
             pool: completed.selected.pool.clone(),
             retry_key: completed.selected.order.retry_key.clone(),
             suspension: completed.selected.fence,

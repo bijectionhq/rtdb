@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/cell/src/membership.rs"
+        "rust/crates/cell-membership/src/membership.rs"
       ],
       "require": {
         "a seat candidate is a live, undrained data-plane node of the pool view (SHARD-v2 \u00a77)": "pub\\s+fn\\s+seat_candidates\\(&self,\\s*now:\\s*Millis\\)\\s*->\\s*Vec<NodeId>\\s*\\{\\s*self\\.live_nodes\\(now\\)\\s*\\.filter\\(\\|candidate\\|\\s*!candidate\\.record\\.draining\\(\\)\\)"

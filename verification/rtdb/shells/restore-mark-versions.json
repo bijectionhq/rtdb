@@ -9,7 +9,7 @@
       }
     },
     {
-      "paths": ["rust/crates/cell/src/restore_points.rs"],
+      "paths": ["rust/crates/cell-records/src/restore_points.rs"],
       "require": {
         "restore mark exposes only logical versions for cap and marker": "pub struct RestoreMark \\{\\s*pub cap: Version,\\s*pub at: Version,"
       }

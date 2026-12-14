@@ -12,8 +12,8 @@ use rtdb_writer::{DatabaseOpener, PoolPorts, WriterHandle};
 use rtdb_store::register::{Cell, Pool};
 use {rtdb_keys::StorageDomain, rtdb_unit_store::keyrings::LeaseClock};
 use crate::erasure_bridge::DomainCollection;
-use crate::due_store::DueStore;
-use crate::membership::{Membership, WorkerPeer};
+use rtdb_cell_due::due_store::DueStore;
+use rtdb_cell_membership::membership::{Membership, WorkerPeer};
 use rtdb_identity::network_caps::{Job, MemberDialer};
 use rtdb_value::{error::{Anomaly, Result}};
 use rtdb_domain::{names::NodeId};
@@ -58,14 +58,14 @@ pub fn pool_ports(
     lease: Arc<dyn LeaseClock>,
 ) -> PoolPorts {
     PoolPorts {
-        due_reporter: Some(crate::due_runner::CellDueReporter::new(registers.clone(), pool.clone(), node.as_str())),
+        due_reporter: Some(rtdb_cell_due::due_runner::CellDueReporter::new(registers.clone(), pool.clone(), node.as_str())),
         masking_marks: Some(rtdb_erase_ledger::erase_ledger::MaskingMarks::new(
             registers.directory().shared().clone(), domain.as_str().to_owned(), lease,
         )),
         census_fence_reader: Some(Arc::new(registers.control_records())),
         reservation_limits: Some(Arc::new(registers.control_records())),
         row_deadline_store: Some(registers.directory().shared().objects().clone()),
-        fence_registers: Some(Arc::new(crate::fences::HostedFenceRegisters::new(registers.directory().shared().objects().clone()))),
+        fence_registers: Some(Arc::new(rtdb_cell_records::fences::HostedFenceRegisters::new(registers.directory().shared().objects().clone()))),
         principal_revocations: Some(Arc::new(registers.control_records())),
     }
 }
@@ -142,12 +142,12 @@ impl MemberWorkers {
     }
 
     fn worker_peers(&self) -> Vec<WorkerPeer> {
-        self.membership.resolve_workers(&self.dialer.scope(), crate::timing::wall_millis(self.wall.as_ref()))
+        self.membership.resolve_workers(&self.dialer.scope(), rtdb_cell_records::timing::wall_millis(self.wall.as_ref()))
     }
 
     async fn request_to(&self, worker: &WorkerPeer, request: &JobRequest) -> Result<JobReply> {
         let mut channel = self.dialer.open(worker.target()).await.map_err(worker_unreachable)?;
-        if !self.membership.still_routes_worker(worker, crate::timing::wall_millis(self.wall.as_ref())) {
+        if !self.membership.still_routes_worker(worker, rtdb_cell_records::timing::wall_millis(self.wall.as_ref())) {
             return Err(worker_unreachable(format!("Worker {} no longer matches the published membership", worker.node())));
         }
         let reply = request_job(&mut channel, request).await;
@@ -174,7 +174,7 @@ impl JobWorkers for MemberWorkers {
 }
 
 fn worker_unreachable(message: impl std::fmt::Display) -> Anomaly {
-    Anomaly::from_code(crate::errors::WORKER_UNREACHABLE, message.to_string())
+    Anomaly::from_code(rtdb_cell_records::errors::WORKER_UNREACHABLE, message.to_string())
 }
 
 #[cfg(test)]
@@ -202,7 +202,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_job_frame_requires_the_selected_worker_and_fresh_membership() {
-        use crate::records::{MemberRecord, MemberRole};
+        use rtdb_cell_records::records::{MemberRecord, MemberRole};
         let now = rtdb_effects::system::wall().now();
         let micros = Arc::new(AtomicI64::new(now.as_micros()));
         let wall = rtdb_effects::manual::SharedWall::over(micros.clone());
@@ -247,9 +247,9 @@ mod tests {
         let membership = Arc::new(Membership::default());
         let publish = |version, updated, refresh, member| {
             let current = membership.pool(&pool);
-            membership.replace(&pool, current.as_deref(), Some(crate::membership::PoolView::published(
+            membership.install_fixture(&pool, current.as_deref(), rtdb_cell_membership::membership::PoolView::published(
                 version, updated, refresh, vec![advertised(member)],
-            )));
+            ));
         };
         let dialer = network::bind(JobClient, &net, &MemberContext { identity: writer, wall: wall.clone() }).unwrap();
         let workers = MemberWorkers::new(dialer, membership.clone(), wall);
@@ -260,7 +260,7 @@ mod tests {
             job: JobKind::Compaction { table: TableRef::new("public", "docs"), output: "unplanned".into() },
         };
         publish(1, now, refresh_by, writer_id);
-        assert_eq!(workers.request(writer_id, &request, &cancel).await.unwrap_err().code, crate::errors::WORKER_UNREACHABLE);
+        assert_eq!(workers.request(writer_id, &request, &cancel).await.unwrap_err().code, rtdb_cell_records::errors::WORKER_UNREACHABLE);
 
         publish(2, now, refresh_by, worker_id);
         let [selected]: [WorkerPeer; 1] = membership.resolve_workers(&scope, now).try_into().ok().unwrap();
@@ -268,7 +268,7 @@ mod tests {
         micros.store(refresh_by * 1_000, Ordering::SeqCst);
         assert!(workers.worker_peers().is_empty());
         publish(3, refresh_by, now + 60_000, worker_id);
-        assert_eq!(workers.request_to(&selected, &request).await.unwrap_err().code, crate::errors::WORKER_UNREACHABLE);
+        assert_eq!(workers.request_to(&selected, &request).await.unwrap_err().code, rtdb_cell_records::errors::WORKER_UNREACHABLE);
         let domain = StorageDomain::new("pool").unwrap();
         assert_eq!(workers.workers(&domain).await.unwrap(), [worker_id]);
         assert!(matches!(workers.request(worker_id, &request, &cancel).await.unwrap(), JobReply::NotOffered));

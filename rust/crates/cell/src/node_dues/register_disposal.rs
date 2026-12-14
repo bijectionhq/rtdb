@@ -14,14 +14,14 @@ use async_trait::async_trait;
 use rtdb_effects::WallClock;
 use rtdb_value::error::{Anomaly, ForbiddenKind, Kind, Result};
 
-use crate::due_queue::DueMarker;
-use crate::membership::{ControlQuery, ControlRank, Membership};
+use rtdb_cell_due::due_queue::DueMarker;
+use rtdb_cell_membership::membership::{ControlQuery, ControlRank, Membership};
 use crate::peer::{Answer, Dialer, Request};
-use crate::registers::Registers;
+use rtdb_cell_records::registers::Registers;
 
-use crate::due_runner::Disposal;
+use rtdb_cell_due::due_runner::Disposal;
 
-/// Passive port through which a node's [`DueExecutor`](crate::due_runner::DueExecutor) disposes a disposed database's registers.
+/// Passive port through which a node's [`DueExecutor`](rtdb_cell_due::due_runner::DueExecutor) disposes a disposed database's registers.
 #[async_trait]
 pub trait RegisterDisposal: Send + Sync {
     /// Disposes the registers `claimed` names: the armed `register_disposal` invitation this node's claim indexed.
@@ -44,7 +44,7 @@ impl ControlRegisterDisposal {
 
 #[async_trait]
 impl RegisterDisposal for ControlRegisterDisposal {
-    /// Asks the live control replicas in rendezvous order for the invitation's subject, at most [`crate::rank::K`] of
+    /// Asks the live control replicas in rendezvous order for the invitation's subject, at most [`rtdb_cell_membership::rank::K`] of
     /// them. The first control replica that answers decides: a `NotOwner` refusal is [`Disposal::NotOwner`],
     /// any other refusal is returned as is, and the claim backs off.
     async fn dispose(&self, claimed: &DueMarker) -> Result<Disposal> {
@@ -53,17 +53,17 @@ impl RegisterDisposal for ControlRegisterDisposal {
             &records, self.wall.as_ref(), ControlQuery::Ranked(ControlRank::RegisterDisposal(claimed.subject())),
         ).await?;
         let request = Request::DisposeRegisters { key: claimed.key() };
-        for member in ordered.iter().take(crate::rank::K) {
+        for member in ordered.iter().take(rtdb_cell_membership::rank::K) {
             match self.dialer.request_control_member(&records, member, &request).await {
                 Ok(Answer::Done) => return Ok(Disposal::Disposed),
                 Ok(Answer::Refused(refusal)) if refusal.is(&Kind::Forbidden(ForbiddenKind::NotOwner)) => return Ok(Disposal::NotOwner),
                 Ok(Answer::Refused(refusal)) => return Err(refusal),
-                Ok(other) => return Err(Anomaly::from_code(crate::errors::UNEXPECTED_ANSWER,
+                Ok(other) => return Err(Anomaly::from_code(rtdb_cell_records::errors::UNEXPECTED_ANSWER,
                     format!("Unexpected answer to register disposal: {other:?}"))),
                 Err(error) => tracing::debug!(code = %error.code, node = member.node().as_str(), "A control replica did not answer register disposal"),
             }
         }
-        Err(Anomaly::from_code(crate::errors::REGISTER_DISPOSAL_UNAVAILABLE,
+        Err(Anomaly::from_code(rtdb_cell_records::errors::REGISTER_DISPOSAL_UNAVAILABLE,
             format!("No live control replica answered the register disposal {}", claimed.key())))
     }
 }

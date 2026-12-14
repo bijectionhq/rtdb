@@ -42,7 +42,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/records.rs"
+        "rust/crates/cell-records/src/records.rs"
       ],
       "require": {
         "terminal evidence is written at the predecessor head version and read from the committed End": "(?s)fn terminal_predecessor\\(end_version: u64\\).*?end_version\\.checked_sub\\(1\\)\\.filter\\(\\|predecessor\\| \\*predecessor != 0\\).*?pub fn terminal_evidence_key\\(.*?ControlFamily::TerminalSealEvidence\\.key\\(cell\\.as_str\\(\\), &\\[&db\\.to_string\\(\\), &predecessor\\.to_string\\(\\)\\]\\)\\s*\\}.*?pub async fn read_terminal_evidence\\(.*?let predecessor = terminal_predecessor\\(end_version\\)\\?;\\s*let key = self\\.terminal_evidence_key\\(cell, db, predecessor\\)\\?;\\s*self\\.terminal_evidence\\(\\)\\.read\\(&key\\)\\.await\\?"
@@ -69,7 +69,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/records/terminal_evidence_cutover.rs",
+        "rust/crates/cell-records/src/records/terminal_evidence_cutover.rs",
         "rust/crates/host/src/process.rs"
       ],
       "require": {
@@ -179,7 +179,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/seal_history.rs"
+        "rust/crates/cell-records/src/seal_history.rs"
       ],
       "require": {
         "history links the next batch from the certified predecessor and held seal": "if\\s+genesis\\.predecessor_end\\(\\)\\s+!=\\s+before\\.last\\s+\\|\\|\\s+seal\\.previous_last\\s+!=\\s+before\\.last\\s+\\|\\|\\s+seal\\.previous\\s+!=\\s+chain_base\\(genesis\\.id\\(\\)\\)\\s+\\{\\s+return\\s+Ok\\(false\\);\\s+\\}\\s+Ok\\(genesis\\.continuation_of\\(\\&prior\\.genesis,\\s+Some\\(before\\),\\s+Some\\(log\\.verifier\\.as_ref\\(\\)\\)\\)\\.is_ok\\(\\)\\)"
