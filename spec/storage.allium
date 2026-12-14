@@ -9,6 +9,14 @@
 -- A fresh protocol read uses a quorum-confirmed witness ReadIndex and opens only the selected identity from a region that can verify its contents.
 -- Retry recovers the exact candidate revision even after a later advance.
 -- The live family transition and its provider wiring arrive in a separate activation.
+-- Bucketed recovery remains unavailable until the qualified family-witness, restore and destruction gates open.
+-- A bucket has a fixed expiry from its class policy and covers one half-open witnessed time interval.
+-- All recovery objects, including the certificate and copies of manifests and closure effects, are authenticated under the bucket key.
+-- Regional shipments are registered before copying and are certified only after exact create-only readback in both regions.
+-- A recovery certificate binds an independent base, the contiguous suffix and the writer's keeper-authenticated tenure.
+-- Recovery opens the certified family revision from the witness and follows its committed chain to a fresh quorum-confirmed tip.
+-- The restore verifies each issuer chain interval and applies its closures before the exact family revision registers exposure.
+-- An uncovered retirement refuses recovery, and a competing family advance requires a fresh admission.
 
 -- S3 conditional reads, create-only puts, tag replacement and tagged deletion use Logkeeper's S3 object adapter.
 -- S3 blob and register inventories use Logkeeper's bounded object page before projecting keys and metadata.

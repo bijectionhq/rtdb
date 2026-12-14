@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use rtdb_value::error::{Anomaly, Result};
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -12,13 +13,16 @@ use crate::{
     errors::{KEY_HOME, KEY_HOME_FAULT},
 };
 
+pub mod recovery;
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FamilyAddress {
     pub domain: StorageDomain,
     pub founder: Uuid,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct HeadIdentity {
     pub revision: u64,
     pub digest: [u8; 32],
@@ -149,6 +153,10 @@ impl FamilyHead {
     pub async fn read(&self) -> Result<FamilyHeader> {
         let head = self.witness.read_index(&self.family).await?
             .ok_or_else(|| Anomaly::from_code(KEY_HOME, "Family witness has no committed head"))?;
+        self.open_witnessed(head).await
+    }
+
+    async fn open_witnessed(&self, head: HeadIdentity) -> Result<FamilyHeader> {
         let serving = self.open(self.serving.as_ref(), head).await;
         match serving {
             Ok(header) => Ok(header),

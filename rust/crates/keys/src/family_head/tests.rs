@@ -258,3 +258,18 @@ fn family_header_binds_scope_predecessor_operation_and_root() {
         revision: u64::MAX, digest: [0; 32],
     }), [2; 32], [9; 32]).is_err());
 }
+
+#[tokio::test]
+async fn recovery_chain_opens_the_exact_committed_revision_and_requires_fresh_quorum() {
+    let (home, journal, _, _) = family_head();
+    let base = successor(&home, None, 1);
+    home.commit(&base).await.unwrap();
+    let live = successor(&home, Some(base.identity()), 2);
+    home.commit(&live).await.unwrap();
+    let chain = home.recovery_chain(base.identity()).await.unwrap();
+    assert_eq!(chain, [base.clone(), live]);
+    let uncommitted = successor(&home, None, 9);
+    assert!(home.recovery_chain(uncommitted.identity()).await.is_err());
+    journal.unavailable.store(true, SeqCst);
+    assert!(home.recovery_chain(base.identity()).await.is_err());
+}

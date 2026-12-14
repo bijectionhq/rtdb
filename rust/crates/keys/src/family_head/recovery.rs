@@ -1,0 +1,560 @@
+//! Evidence and passive admission for the bucketed family-recovery cut.
+
+use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64};
+
+use async_trait::async_trait;
+use rtdb_crypto::{PublicKey, Signer};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use uuid::Uuid;
+use zeroize::Zeroizing;
+
+use crate::{DataKey, Generation, StorageDomain, aead, errors::{KEY_HOME, KEY_HOME_FAULT}};
+use super::{FamilyHead, FamilyHeader, HeadIdentity};
+
+const CERTIFICATE: &[u8] = b"rtdb.recovery-certificate/v1\0";
+const BUCKET: &[u8] = b"rtdb.recovery-bucket/v1\0";
+const CHAIN: &[u8] = b"rtdb.recovery-issuer-chain/v1\0";
+
+/// The owner releases this gate after the qualification recorded in VERIFY-DEBT.
+pub struct RecoveryActivation(());
+
+impl RecoveryActivation {
+    pub fn require() -> Result<Self> {
+        Err(Anomaly::from_code(KEY_HOME, "Bucketed family recovery has not passed the activation gate"))
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Bucket {
+    pub domain: String,
+    pub database: Uuid,
+    pub founder: Uuid,
+    pub class: String,
+    pub epoch: NonZeroU64,
+    pub start: Timestamp,
+    pub expires_at: Timestamp,
+    pub regional_keys: [RegionalKey; 2],
+    pub escrow: Generation,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RegionalKey {
+    pub region: String,
+    pub generation: Generation,
+}
+
+/// Immutable policy read for the bucket's named class and format epoch.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Window {
+    pub width_micros: NonZeroU64,
+    pub window_micros: NonZeroU64,
+}
+
+impl Bucket {
+    fn check(&self, policy: Window, at: Timestamp) -> Result<()> {
+        StorageDomain::new(self.domain.as_str())?;
+        let [first, second] = &self.regional_keys;
+        let width = i64::try_from(policy.width_micros.get()).map_err(|_| invalid_bucket())?;
+        let window = i64::try_from(policy.window_micros.get()).map_err(|_| invalid_bucket())?;
+        let next = self.start.0.checked_add(width).ok_or_else(invalid_bucket)?;
+        let expiry = self.start.0.checked_add(window).ok_or_else(invalid_bucket)?;
+        if self.database.is_nil() || self.founder.is_nil() || self.class.is_empty()
+            || first.region.is_empty() || first.region >= second.region
+            || [first.generation, second.generation, self.escrow].iter().any(|key| key.database != self.database)
+            || window < width || self.start == Timestamp::MIN || self.expires_at != Timestamp(expiry)
+            || at < self.start || at >= Timestamp(next)
+        {
+            return Err(invalid_bucket());
+        }
+        Ok(())
+    }
+
+    fn aad(&self, locator: &str) -> Result<Vec<u8>> {
+        canonical(BUCKET, &(self, locator))
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct IssuerMark {
+    pub issuer: Uuid,
+    pub position: u64,
+    pub chain: [u8; 32],
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ClosureLink {
+    pub before: IssuerMark,
+    pub position: u64,
+    pub effect: [u8; 32],
+}
+
+impl ClosureLink {
+    pub fn after(self) -> Result<IssuerMark> {
+        if self.position <= self.before.position {
+            return Err(fault("A recovery closure link does not advance its issuer"));
+        }
+        let mut digest = Sha256::new();
+        digest.update(CHAIN);
+        digest.update(self.before.issuer.as_bytes());
+        digest.update(self.before.position.to_be_bytes());
+        digest.update(self.before.chain);
+        digest.update(self.position.to_be_bytes());
+        digest.update(self.effect);
+        Ok(IssuerMark { issuer: self.before.issuer, position: self.position, chain: digest.finalize().into() })
+    }
+}
+
+/// Proves the complete interval by starting at the signed base mark and ending at
+/// the mark opened from committed family material.
+pub fn verify_issuer_interval(base: IssuerMark, target: IssuerMark, interval: &[ClosureLink]) -> Result<()> {
+    let mut previous = base;
+    for link in interval {
+        if link.before != previous {
+            return Err(fault("Recovery issuer chain omits or replaces a closure"));
+        }
+        previous = link.after()?;
+    }
+    if previous != target {
+        return Err(fault("Recovery issuer chain does not reach the committed mark"));
+    }
+    Ok(())
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Object {
+    pub locator: String,
+    pub sha256: [u8; 32],
+    pub size: NonZeroU64,
+    /// Inclusive position range. A base image covers its one applied position.
+    pub first: u64,
+    pub last: u64,
+}
+
+impl Object {
+    pub fn verify(&self, sealed: &[u8]) -> Result<()> {
+        let digest: [u8; 32] = Sha256::digest(sealed).into();
+        if u64::try_from(sealed.len()).ok() != Some(self.size.get()) || digest != self.sha256 {
+            return Err(fault("Recovery object does not match the signed inventory"));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CertificateBody {
+    pub bucket: Bucket,
+    pub writer_epoch: NonZeroU64,
+    pub through: u64,
+    pub through_time: Timestamp,
+    pub base: Object,
+    pub base_marks: Vec<IssuerMark>,
+    pub suffix: Vec<Object>,
+    pub certified: HeadIdentity,
+}
+
+impl CertificateBody {
+    fn check(&self, window: Window) -> Result<()> {
+        self.bucket.check(window, self.through_time)?;
+        if self.base.first != self.base.last || self.certified.revision == 0
+            || !self.base_marks.windows(2).all(|pair| pair[0].issuer < pair[1].issuer)
+        {
+            return Err(fault("Recovery certificate has an invalid base or family identity"));
+        }
+        let mut through = self.base.last;
+        let mut names = BTreeSet::new();
+        for object in std::iter::once(&self.base).chain(&self.suffix) {
+            if object.locator.is_empty() || !names.insert(&object.locator) {
+                return Err(fault("Recovery certificate repeats an inventory object"));
+            }
+        }
+        for extent in &self.suffix {
+            if through.checked_add(1) != Some(extent.first) || extent.last < extent.first {
+                return Err(fault("Recovery certificate does not cover a contiguous suffix"));
+            }
+            through = extent.last;
+        }
+        if through != self.through {
+            return Err(fault("Recovery inventory does not reach the certified cut"));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Certificate {
+    body: CertificateBody,
+    signature: Vec<u8>,
+}
+
+/// A keeper-authenticated writer signing key at its position interval.
+pub struct Tenure {
+    pub epoch: NonZeroU64,
+    pub start: u64,
+    pub end: u64,
+    pub signer: PublicKey,
+}
+
+impl Tenure {
+    fn covers(&self, body: &CertificateBody) -> bool {
+        self.epoch == body.writer_epoch && self.start <= body.through && body.through < self.end
+    }
+}
+
+/// The immutable sealed bytes for this certificate creation attempt.
+pub struct CertifiedShipment {
+    bucket: Bucket,
+    locator: String,
+    sealed: Vec<u8>,
+}
+
+impl CertifiedShipment {
+    /// Publish the certificate after all covered objects read back from both regions.
+    pub async fn publish(&self, custody: &dyn RecoveryCustody) -> Result<()> {
+        for region in &self.bucket.regional_keys {
+            ship_exact(custody, &self.bucket, &region.region, &self.locator, &self.sealed).await?;
+        }
+        Ok(())
+    }
+}
+
+pub async fn prepare_shipment(
+    active: &RecoveryActivation, family: &FamilyHead, body: CertificateBody, window: Window, tenure: &Tenure,
+    writer: &dyn Signer, custody: &dyn RecoveryCustody, key: &DataKey, locator: &str,
+    sealed_objects: &BTreeMap<String, Vec<u8>>,
+) -> Result<CertifiedShipment> {
+    body.check(window)?;
+    family.require_bucket_family(&body.bucket)?;
+    family.recovery_chain(body.certified).await?;
+    if !tenure.covers(&body) || tenure.signer.digest() != writer.key_digest() {
+        return Err(fault("The recovery signing key is outside its keeper tenure"));
+    }
+    if locator.is_empty() || sealed_objects.contains_key(locator) || sealed_objects.len() != body.suffix.len() + 1 {
+        return Err(fault("Recovery shipment has an invalid certificate locator or object count"));
+    }
+    custody.register_shipment(&body, locator).await?;
+    for object in std::iter::once(&body.base).chain(&body.suffix) {
+        let sealed = sealed_objects.get(&object.locator).ok_or_else(|| fault("Recovery shipment lacks a covered object"))?;
+        object.verify(sealed)?;
+        // Check the outer AEAD before certifying that the object is under this bucket key.
+        open_object(active, &body.bucket, object, key, sealed)?;
+        for region in &body.bucket.regional_keys {
+            ship_exact(custody, &body.bucket, &region.region, &object.locator, sealed).await?;
+        }
+    }
+    let signature = writer.sign(&canonical(CERTIFICATE, &body)?)?;
+    let certificate = Certificate { body, signature };
+    let envelope = canonical(CERTIFICATE, &certificate)?;
+    let sealed = aead::seal(key, &certificate.body.bucket.aad(locator)?, &envelope)?;
+    Ok(CertifiedShipment { bucket: certificate.body.bucket, locator: locator.to_owned(), sealed })
+}
+
+/// Read-only certificate access requires the live journal and its exact bucket key.
+fn open_certificate(
+    _active: &RecoveryActivation, expected: &Bucket, window: Window, tenure: &Tenure,
+    witnessed_now: Timestamp, key: &DataKey, locator: &str, sealed: &[u8],
+) -> Result<CertificateBody> {
+    if witnessed_now == Timestamp::MIN || witnessed_now >= expected.expires_at {
+        return Err(Anomaly::from_code(KEY_HOME, "The recovery bucket is outside its witnessed lifetime"));
+    }
+    let opened = aead::open(key, &expected.aad(locator)?, sealed)?;
+    let bytes = opened.strip_prefix(CERTIFICATE).ok_or_else(invalid_bucket)?;
+    let certificate: Certificate = serde_json::from_slice(bytes).map_err(|_| invalid_bucket())?;
+    if canonical(CERTIFICATE, &certificate)?.as_slice() != opened.as_slice()
+        || certificate.body.bucket != *expected || !tenure.covers(&certificate.body)
+        || !tenure.signer.verify_der_signature(&canonical(CERTIFICATE, &certificate.body)?, &certificate.signature)
+    {
+        return Err(fault("Recovery certificate does not authenticate its exact bucket and writer cut"));
+    }
+    certificate.body.check(window)?;
+    Ok(certificate.body)
+}
+
+#[async_trait]
+pub trait RecoveryCustody: Send + Sync {
+    /// Record every exact destination durably before any bytes are copied.
+    async fn register_shipment(&self, body: &CertificateBody, certificate_locator: &str) -> Result<()>;
+    /// Create absent bytes in the admitted bucket. An existing object is immutable.
+    async fn create(&self, bucket: &Bucket, region: &str, locator: &str, sealed: &[u8]) -> Result<()>;
+    /// Read the exact sealed bytes from the named durable regional medium.
+    async fn read_sealed(&self, bucket: &Bucket, region: &str, locator: &str) -> Result<Vec<u8>>;
+}
+
+async fn ship_exact(
+    custody: &dyn RecoveryCustody, bucket: &Bucket, region: &str, locator: &str, sealed: &[u8],
+) -> Result<()> {
+    let put = custody.create(bucket, region, locator, sealed).await;
+    if custody.read_sealed(bucket, region, locator).await? != sealed {
+        put?;
+        return Err(fault("Regional recovery readback disagrees with the exact shipment bytes"));
+    }
+    Ok(())
+}
+
+/// One region's durable outcome for an enumerated recovery bucket.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RegionalSettlement {
+    Pending,
+    UnavailableSince(Timestamp),
+    TombstoneAndIssuedMaterialSettled,
+}
+
+/// The aggregate receipt retains every unavailable region's outage start.
+#[derive(Debug, Eq, PartialEq)]
+pub enum ReplicaSettlement {
+    Pending,
+    UnavailableRegions(BTreeMap<String, Timestamp>),
+    Settled,
+}
+
+/// A bucket selected by the shipment register after the append boundary and freeze.
+pub struct BucketSettlement<'a> {
+    pub bucket: &'a Bucket,
+    pub regional: [RegionalSettlement; 2],
+    pub escrow_irreversibly_expired: bool,
+    pub other_issued_material_settled: bool,
+}
+
+impl ReplicaSettlement {
+    pub fn from_frozen_shipments(buckets: &[BucketSettlement<'_>]) -> Self {
+        let mut unavailable = BTreeMap::<String, Timestamp>::new();
+        for bucket in buckets {
+            if !bucket.escrow_irreversibly_expired || !bucket.other_issued_material_settled {
+                return Self::Pending;
+            }
+            for (region, outcome) in bucket.bucket.regional_keys.iter().zip(bucket.regional) {
+                match outcome {
+                    RegionalSettlement::Pending => return Self::Pending,
+                    RegionalSettlement::UnavailableSince(since) => {
+                        unavailable.entry(region.region.clone()).and_modify(|earliest| *earliest = (*earliest).min(since)).or_insert(since);
+                    }
+                    RegionalSettlement::TombstoneAndIssuedMaterialSettled => {}
+                }
+            }
+        }
+        if unavailable.is_empty() { Self::Settled } else { Self::UnavailableRegions(unavailable) }
+    }
+}
+
+impl Window {
+    /// The class bound while both regions are available. An outage gives no finite bound.
+    pub fn available_region_settlement_bound(self, deletion_micros: NonZeroU64) -> Result<u64> {
+        self.window_micros.get().checked_add(self.width_micros.get())
+            .and_then(|bound| bound.checked_add(deletion_micros.get()))
+            .ok_or_else(invalid_bucket)
+    }
+}
+
+impl FamilyHead {
+    fn require_bucket_family(&self, bucket: &Bucket) -> Result<()> {
+        if self.family.domain.as_str() != bucket.domain || self.family.founder != bucket.founder {
+            return Err(fault("Recovery bucket belongs to another family or storage domain"));
+        }
+        Ok(())
+    }
+
+    /// Open the exact certified revision and the subsequent quorum-selected chain.
+    pub async fn recovery_chain(&self, certified: HeadIdentity) -> Result<Vec<FamilyHeader>> {
+        let tip = self.read().await?;
+        if certified.revision == 0 || certified.revision > tip.identity().revision {
+            return Err(fault("Recovery certificate names an uncommitted family revision"));
+        }
+        let mut current = tip;
+        let mut chain = Vec::new();
+        while current.identity().revision > certified.revision {
+            let previous = current.predecessor().ok_or_else(|| fault("Recovery family chain ends before the certified revision"))?;
+            let committed = self.witness.committed_at(&self.family, previous.revision).await?;
+            if committed != previous || committed.revision.checked_add(1) != Some(current.identity().revision) {
+                return Err(fault("Recovery family chain disagrees with the committed journal"));
+            }
+            chain.push(current);
+            current = self.open_witnessed(committed).await?;
+        }
+        if current.identity() != certified
+            || self.witness.committed_at(&self.family, certified.revision).await? != certified
+        {
+            return Err(fault("Recovery certificate does not name the committed family revision"));
+        }
+        chain.push(current);
+        chain.reverse();
+        Ok(chain)
+    }
+}
+
+pub struct EligibleBucket {
+    pub witnessed_now: Timestamp,
+    pub signed_restorable_floor: u64,
+    pub key: DataKey,
+}
+
+pub struct CommittedRecoveryState {
+    pub issuer_marks: BTreeMap<Uuid, IssuerMark>,
+    /// Ordered retirement effects introduced by this revision.
+    pub retired_effects: Vec<[u8; 32]>,
+}
+
+pub struct ClosureReplay {
+    pub link: ClosureLink,
+    pub effect: Vec<u8>,
+}
+
+pub trait RecoveryImage: Send {
+    fn cut_time(&self) -> Timestamp;
+    fn apply_closure(&mut self, issuer: Uuid, position: u64, bytes: &[u8]) -> Result<()>;
+    /// Coverage of the original authenticated basis, independent of any later applied changes.
+    fn certified_basis_covers_retirement(&self, effect: [u8; 32]) -> Result<bool>;
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Exposure {
+    Registered,
+    HeadChanged,
+}
+
+#[async_trait]
+pub trait RecoveryAuthority: Send + Sync {
+    /// Check the current destruction journal and witnessed time before issuing this exact bucket key.
+    async fn eligible_bucket(&self, bucket: &Bucket) -> Result<EligibleBucket>;
+    /// Open the reported key from the keeper's authenticated half-open tenure.
+    async fn tenure(&self, bucket: &Bucket, epoch: NonZeroU64) -> Result<Tenure>;
+    /// Open the complete committed state under the header's state root and derive its recovery marks.
+    async fn committed_state(&self, header: &FamilyHeader) -> Result<CommittedRecoveryState>;
+    async fn closure_interval(&self, base: IssuerMark, target: IssuerMark) -> Result<Vec<ClosureReplay>>;
+    /// Register the verified restore at this exact family revision after checking the live bucket, floor and expiry.
+    /// Recover an ambiguous outcome by the exact registration before returning.
+    async fn register_exposure(
+        &self, bucket: &Bucket, through: u64, observed: HeadIdentity, restore: Uuid,
+    ) -> Result<Exposure>;
+}
+
+#[async_trait]
+pub trait RecoveryImageBuilder: Send + Sync {
+    type Image: RecoveryImage;
+
+    /// Build the checked PC-D1 image from the validated base and contiguous suffix at the requested cut.
+    async fn build(&self, body: &CertificateBody, through: u64, objects: Vec<Zeroizing<Vec<u8>>>) -> Result<Self::Image>;
+}
+
+pub struct RestoreRequest<'a> {
+    pub bucket: &'a Bucket,
+    pub window: Window,
+    pub writer_epoch: NonZeroU64,
+    pub region: &'a str,
+    pub certificate_locator: &'a str,
+    pub through: u64,
+    pub member: Uuid,
+}
+
+pub async fn admit_restore<B: RecoveryImageBuilder>(
+    active: &RecoveryActivation, family: &FamilyHead, request: RestoreRequest<'_>,
+    custody: &dyn RecoveryCustody, authority: &dyn RecoveryAuthority, builder: &B,
+) -> Result<B::Image> {
+    family.require_bucket_family(request.bucket)?;
+    if request.member.is_nil() || !request.bucket.regional_keys.iter().any(|key| key.region == request.region) {
+        return Err(invalid_bucket());
+    }
+    for _ in 0..16 {
+        let live = authority.eligible_bucket(request.bucket).await?;
+        if request.through < live.signed_restorable_floor {
+            return Err(Anomaly::from_code(KEY_HOME, "Recovery request precedes the signed restorable floor"));
+        }
+        let tenure = authority.tenure(request.bucket, request.writer_epoch).await?;
+        let sealed = custody.read_sealed(request.bucket, request.region, request.certificate_locator).await?;
+        let body = open_certificate(
+            active, request.bucket, request.window, &tenure, live.witnessed_now, &live.key, request.certificate_locator, &sealed,
+        )?;
+        if tenure.epoch != request.writer_epoch || request.through < body.base.last || request.through > body.through {
+            return Err(fault("Recovery request is outside the certificate coverage"));
+        }
+        let chain = family.recovery_chain(body.certified).await?;
+        let mut objects = Vec::new();
+        for object in std::iter::once(&body.base).chain(&body.suffix) {
+            let sealed = custody.read_sealed(request.bucket, request.region, &object.locator).await?;
+            objects.push(open_object(active, request.bucket, object, &live.key, &sealed)?);
+        }
+        let mut image = builder.build(&body, request.through, objects).await?;
+        request.bucket.check(request.window, image.cut_time())?;
+        let mut marks = body.base_marks.iter().map(|mark| (mark.issuer, *mark)).collect::<BTreeMap<_, _>>();
+        for (index, header) in chain.iter().enumerate() {
+            let state = authority.committed_state(header).await?;
+            if index != 0 {
+                for effect in &state.retired_effects {
+                    if !image.certified_basis_covers_retirement(*effect)? {
+                        return Err(Anomaly::from_code(
+                            rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::CutRetired).code(),
+                            "A retired family effect is absent from the certified recovery basis",
+                        ));
+                    }
+                }
+            }
+            apply_closures(authority, &mut image, &mut marks, state.issuer_marks).await?;
+        }
+        let observed = chain.last().ok_or_else(|| fault("Recovery needs an observed committed family head"))?.identity();
+        match authority.register_exposure(request.bucket, request.through, observed, request.member).await? {
+            Exposure::Registered => return Ok(image),
+            Exposure::HeadChanged => continue,
+        }
+    }
+    Err(Anomaly::from_code(KEY_HOME, "Recovery exposure could not settle at an exact family revision"))
+}
+
+async fn apply_closures(
+    authority: &dyn RecoveryAuthority, image: &mut dyn RecoveryImage,
+    marks: &mut BTreeMap<Uuid, IssuerMark>, target: BTreeMap<Uuid, IssuerMark>,
+) -> Result<()> {
+    if marks.keys().any(|issuer| !target.contains_key(issuer)) {
+        return Err(fault("The committed recovery state is missing a previously opened issuer"));
+    }
+    for (&issuer, &target_mark) in &target {
+        if target_mark.issuer != issuer {
+            return Err(fault("The recovery issuer mark disagrees with its committed key"));
+        }
+        let base = marks.get(&issuer).copied().unwrap_or(IssuerMark { issuer, position: 0, chain: [0; 32] });
+        if base == target_mark { continue; }
+        let interval = authority.closure_interval(base, target_mark).await?;
+        let links = interval.iter().map(|record| record.link).collect::<Vec<_>>();
+        verify_issuer_interval(base, target_mark, &links)?;
+        for record in interval {
+            let effect: [u8; 32] = Sha256::digest(&record.effect).into();
+            if effect != record.link.effect {
+                return Err(fault("Recovery closure bytes disagree with the committed chain"));
+            }
+            image.apply_closure(issuer, record.link.position, &record.effect)?;
+        }
+    }
+    *marks = target;
+    Ok(())
+}
+
+/// All recovery objects, including base, manifests and closure copies, use the bucket's outer AEAD.
+pub fn seal_object(
+    _active: &RecoveryActivation, bucket: &Bucket, locator: &str, key: &DataKey, bytes: &[u8],
+) -> Result<Vec<u8>> {
+    aead::seal(key, &bucket.aad(locator)?, bytes)
+}
+
+pub fn open_object(
+    _active: &RecoveryActivation, bucket: &Bucket, object: &Object, key: &DataKey, sealed: &[u8],
+) -> Result<Zeroizing<Vec<u8>>> {
+    object.verify(sealed)?;
+    aead::open(key, &bucket.aad(&object.locator)?, sealed)
+}
+
+fn canonical<T: Serialize>(domain: &[u8], value: &T) -> Result<Vec<u8>> {
+    let mut bytes = domain.to_vec();
+    serde_json::to_writer(&mut bytes, value).map_err(|_| fault("Recovery evidence could not be encoded"))?;
+    Ok(bytes)
+}
+
+fn invalid_bucket() -> Anomaly { fault("Invalid recovery bucket coordinates or policy") }
+fn fault(message: &'static str) -> Anomaly { Anomaly::from_code(KEY_HOME_FAULT, message) }
+
+#[cfg(test)]
+mod tests;

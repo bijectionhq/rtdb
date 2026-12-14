@@ -152,3 +152,10 @@ The material ports prepare the candidate and keep its referenced content in cust
 Fresh reads open only the digest selected by witness ReadIndex.
 An exact retry reads the original journal revision if the live head has advanced past it.
 Runtime composition, concrete regional material storage and the durable witness service are E2 work.
+
+Bucketed recovery prepares a certificate from the exact family revision, checked base and ordered suffix.
+Each listed object has exact create-only readback in both registered regions, and the certificate is written last.
+The writer key must match a keeper-authenticated tenure containing the certified cut.
+Before restore exposure, the recovery protocol opens the certified revision from the witness, confirms a fresh quorum tip and checks every closure chain against committed state.
+Exposure compares that same family revision and the live bucket authority.
+The production activation remains closed pending the independent witness, regional custody, destruction journal and qualification.
