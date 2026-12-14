@@ -1,7 +1,9 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/trust/src/capability.rs"],
+      "paths": [
+        "rust/crates/trust/src/capability.rs"
+      ],
       "require": {
         "creator membership stays pinned to the first verified delegator": "fn verify_delegations\\([\\s\\S]+?let mut link = root_rule\\.verify\\(&delegations\\.first\\)\\.ok_or_else\\(invalid_capability\\)\\?;\\s*self\\.admit_delegation\\(&link, Parent::root\\(ceiling\\), now\\)\\?;\\s*let member = link\\.delegate\\.digest\\(\\);[\\s\\S]+?Ok\\(\\(member, link\\)\\)"
       }
@@ -181,7 +183,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/acts/verbs.rs"
+        "rust/crates/cell/src/lifecycle/acts/birth.rs"
       ],
       "require": {
         "plain and genesis create record a creator grant before publishing the name": "if\\s+claim\\s+==\\s+IdClaim::Genesis\\s+\\{\\s+self\\.claim_genesis_birth\\(db,\\s+name,\\s+\\&named\\)\\.await\\?;\\s+\\}[\\s\\S]*?let\\s+CasOutcome::Conflict\\s+=\\s+self\\.records\\.create_named\\(\\&self\\.cell,\\s+db,\\s+\\&named\\)\\.await\\?[\\s\\S]*?bound\\.birth\\.birth_access\\s+!=\\s+named\\.birth_access[\\s\\S]*?self\\.records\\.bind_name\\(\\&self\\.cell,\\s+\\&self\\.pool,\\s+name,\\s+db,\\s+RouteClaim::Claim\\)\\.await\\?;[\\s\\S]*?GenesisDatabase::require_pending\\(\\&self\\.records,\\s*\\&self\\.cell,\\s*\\&self\\.pool,\\s*\\&name,\\s*db,\\s*access\\)\\.await\\?;[\\s\\S]*?self\\.records\\.create_named\\(\\&self\\.cell,\\s+db,\\s+named\\)\\.await\\?;[\\s\\S]*?GenesisDatabase::matches_birth\\(\\&name,\\s*access,\\s*\\&bound\\)[\\s\\S]*?let\\s+named\\s+=\\s+NamedRecord\\s+\\{\\s+class,\\s+birth_access:\\s+Some\\(access\\),\\s+\\.\\.NamedRecord::new\\(name\\.as_str\\(\\)\\)\\s+\\};"

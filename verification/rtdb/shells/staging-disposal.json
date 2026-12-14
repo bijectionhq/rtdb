@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/seats.rs"
+        "rust/crates/cell/src/lifecycle/seats/fork.rs"
       ],
       "require": {
         "the staging timer is durable before admission and the write precedes its completion": "self\\.registers\\.timers\\(\\)\\.arm_named\\(&due,\\s*self\\.node\\.as_str\\(\\),\\s*Some\\(&token\\)\\)\\.await\\?;\\s*let\\s+writing\\s*=\\s*stages\\.start\\(preparing\\)\\.await\\?;[\\s\\S]*?let\\s+staged\\s*=\\s*write\\(writing\\.clone\\(\\)\\)\\.await\\?;\\s*writing\\.finish\\(\\)\\.await\\?;"
@@ -99,7 +99,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/acts/verbs.rs"
+        "rust/crates/cell/src/lifecycle/acts/birth.rs"
       ],
       "require": {
         "the unsealed fork witness takes the inherited source cut": "VerifiedDiscardBirth::Unsealed \\{ root_lsn \\} if Lsn\\(end_position\\) == root_lsn => \\{\\s+DiscardedBirth::EndedBeforeSeal\\s+\\}\\s+VerifiedDiscardBirth::Unsealed \\{ \\.\\. \\} => return Err\\(conflict\\(\\)\\),",

@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/seats.rs"
+        "rust/crates/cell/src/lifecycle/seats/movement.rs"
       ],
       "require": {
         "the destination stages the moved head's roots and invitations before adopting it": "let\\ rtdb_log::deadline::RowDeadlineHead::Open\\(roots\\)\\ =[\\s\\S]*?rtdb_log::deadline::RowDeadlineHead::from_head\\(\\&old\\.head\\)[\\s\\S]*?crate::due_runner::row_deadlines::stage_move\\(\\&self\\.registers,\\ \\&guard,\\ roots,\\ self\\.node\\.as_str\\(\\)\\)\\.await\\?;[\\s\\S]*?self\\.registers\\.fired_dues\\(\\)\\.stage_database_move\\(\\&guard,\\ db\\)\\.await\\?;[\\s\\S]*?\\blog\\.adopt_move_at\\(&old, fence\\.id\\(\\)\\?\\)\\.await"
@@ -35,7 +35,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/seats.rs"
+        "rust/crates/cell/src/lifecycle/seats/movement.rs"
       ],
       "require": {
         "source cleanup waits for the destination pool in the shared head": "if adopted\\.head\\.pool != destination\\.db\\.pool \\{ return Err\\(log_error\\(Refusal::Busy\\)\\); \\}[\\s\\S]*?fence\\.require_order\\(guard\\.from, guard\\.to, guard\\.authority\\)\\?;[\\s\\S]*?self\\.registers\\.timers\\(\\)\\.retire_database_move\\(guard, db\\)\\.await\\?;"

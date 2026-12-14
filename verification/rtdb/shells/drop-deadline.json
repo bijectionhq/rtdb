@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/acts/verbs.rs"
+        "rust/crates/cell/src/lifecycle/acts/terminal.rs"
       ],
       "require": {
         "the drop plan records drop evidence and seals via SealPlan::for_drop": "let plan = SealPlan::for_drop\\(\\s*&standing,\\s*dropped\\.clone\\(\\),\\s*SealOp::Drop\\s*\\{\\s*expected_version:\\s*version,\\s*evidence: DropEvidence::Named \\{ name: name\\.clone\\(\\), record, scope \\},\\s*\\},",
@@ -169,7 +169,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/acts/verbs.rs"
+        "rust/crates/cell/src/lifecycle/acts/terminal.rs"
       ],
       "require": {
         "a drop a node ends itself is stamped with that node's configured bound (K11)": "DropRecord::stamp\\(lo,\\s*self\\.legal_erasure_bound,"
@@ -217,7 +217,16 @@
         "rust/crates/cell/src/lifecycle/acts/verbs.rs",
         "rust/crates/adapter-cell/src/lifecycle/hosted.rs",
         "rust/crates/host/src/control.rs",
-        "rust/crates/host/src/process.rs"
+        "rust/crates/host/src/process.rs",
+        "rust/crates/cell/src/lifecycle/acts/birth.rs",
+        "rust/crates/cell/src/lifecycle/acts/movement.rs",
+        "rust/crates/cell/src/lifecycle/acts/on_writer.rs",
+        "rust/crates/cell/src/lifecycle/acts/parking.rs",
+        "rust/crates/cell/src/lifecycle/acts/reads.rs",
+        "rust/crates/cell/src/lifecycle/acts/restoration.rs",
+        "rust/crates/cell/src/lifecycle/acts/suspension.rs",
+        "rust/crates/cell/src/lifecycle/acts/terminal.rs",
+        "rust/crates/cell/src/lifecycle/acts/wake.rs"
       ],
       "forbid": {
         "a drop's deadline never carries the default bound: it comes from the configured bound or the stamped record (K11)": "LEGAL_ERASURE_BOUND|erasure_time::legal_erase_by\\("

@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/seats.rs"
+        "rust/crates/cell/src/lifecycle/seats/movement.rs"
       ],
       "require": {
         "U7 hold-draining judges every instance its database issued, hold or publication (§2.10-H.19 U7)": "let\\s*slot\\s*=\\s*hold_fence::SlotRecord::current\\(store\\.as_ref\\(\\),\\s*family\\)\\.await\\?;\\s*if\\s*slot\\.instances\\.iter\\(\\)\\.any\\(\\|instance\\|\\s*instance\\.identity\\.issuer\\s*==\\s*db\\.0\\)\\s*\\{\\s*return\\s*Err\\(hold_fence::hold_draining\\(\\)\\);\\s*\\}"

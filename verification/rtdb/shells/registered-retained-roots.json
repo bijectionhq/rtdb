@@ -91,7 +91,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/seats.rs"
+        "rust/crates/cell/src/lifecycle/seats/restore.rs"
       ],
       "require": {
         "cold restore prepares its frontier and resolves time through the registry check": "let cold = self\\.checked_restore_root\\(db, &observed\\.head\\.value\\)\\.await\\?;\\s*let opener = self\\.databases\\.opener\\(\\);[\\s\\S]*?else \\{\\s*opener\\.recorded_reader_at_head\\(log, observed\\.head\\)\\.await\\?[\\s\\S]*?RegisteredRetainedRoot::require\\([\\s\\S]*?registered\\.bind\\(&image\\)\\?[\\s\\S]*?self\\.checked_restore_root\\(db, &head\\.value\\)\\.await\\?;[\\s\\S]*?storage\\.reader_at_head"
@@ -123,7 +123,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/seats.rs"
+        "rust/crates/cell/src/lifecycle/seats/birth.rs"
       ],
       "require": {
         "cell lifecycle births and loss successors adopt the registered image": "(?s)let registered = self\\.registered_fork_image\\(db, &root, &basis\\)\\.await\\?;.*?let folded = self\\.fold_fork_birth\\(&registered\\)\\.await\\?;.*?self\\.fork_reaction_roots\\(&registered, &folded\\)\\.await\\?;.*?let image = registered\\.image\\(\\);\\s*log\\.adopt_fork_with_deadlines\\(image\\.root\\.clone\\(\\), image\\.basis\\.clone\\(\\), deadlines\\)\\.await"

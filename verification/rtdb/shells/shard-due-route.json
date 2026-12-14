@@ -39,7 +39,7 @@
         "rust/crates/cell/src/due_runner/node_executor.rs"
       ],
       "require": {
-        "The runner checks Home and fires against its deadline slot": "async fn fire_row_deadline\\([^{]*\\{\\s*row_deadlines::require_home_target\\(row\\.target\\)\\?;\\s*if self\\.work\\.convert_reaction_due\\(db, row\\)\\.await\\? \\{ return Ok\\(\\(\\)\\); \\}\\s*self\\.work\\.require_deadline_home\\(db\\)\\.await\\?;\\s*let fired = row_deadlines::fire_due\\(&self\\.registers, &self\\.log, &self\\.pool, db, row\\)\\.await\\?;\\s*if !fired && !self\\.work\\.convert_reaction_due\\(db, row\\)\\.await\\? \\{\\s*return Err\\(log_error\\(Refusal::Busy\\)\\);\\s*\\}\\s*self\\.work\\.require_deadline_home\\(db\\)\\.await"
+        "The runner fires against the database's own slots and retries a competing reaction conversion": "(?s)async fn fire_row_deadline\\([^{]*\\{\\s*if self\\.work\\.convert_reaction_due\\(db, row\\)\\.await\\? \\{ return Ok\\(\\(\\)\\); \\}\\s*let fired = row_deadlines::fire_due\\(&self\\.registers, &self\\.log, &self\\.pool, db, row\\)\\.await\\?;\\s*if !fired && !self\\.work\\.convert_reaction_due\\(db, row\\)\\.await\\? \\{\\s*return Err\\(log_error\\(Refusal::Busy\\)\\);\\s*\\}\\s*Ok\\(\\(\\)\\)"
       }
     },
     {
@@ -57,7 +57,17 @@
         "rust/crates/cell/src/records.rs",
         "rust/crates/cell/src/registers.rs",
         "rust/crates/cell/src/lifecycle/seats.rs",
-        "rust/crates/cell/src/due_runner/node_executor.rs"
+        "rust/crates/cell/src/due_runner/node_executor.rs",
+        "rust/crates/cell/src/lifecycle/seats/birth.rs",
+        "rust/crates/cell/src/lifecycle/seats/fence_recovery.rs",
+        "rust/crates/cell/src/lifecycle/seats/fork.rs",
+        "rust/crates/cell/src/lifecycle/seats/loss.rs",
+        "rust/crates/cell/src/lifecycle/seats/movement.rs",
+        "rust/crates/cell/src/lifecycle/seats/parking.rs",
+        "rust/crates/cell/src/lifecycle/seats/quarantine.rs",
+        "rust/crates/cell/src/lifecycle/seats/restore.rs",
+        "rust/crates/cell/src/lifecycle/seats/terminal.rs",
+        "rust/crates/cell/src/lifecycle/seats/wake.rs"
       ],
       "forbid": {
         "the shard-home register and the owning resolver are gone: a headless database's due is superseded (SHARD-v2 R4)": "shard_homes|ShardHomes?\\b|shard-home|fn owning\\("
@@ -68,15 +78,15 @@
         "rust/crates/cell/src/head_access/row_deadlines.rs"
       ],
       "require": {
-        "the captured never-placed head resolves ordinary and reaction deadlines to home": "pub\\(crate\\) fn deadline_holders_at_head\\(\\s*_head: &CapturedHead, home: Uuid,[^}]*?Ok\\(SlotHolders::One\\(HOME_OWNER, Db\\(home\\)\\)\\)"
+        "fired and reaction-debt reads use the selected database's own slots": "(?s)async fn fired_standing\\([^\\n]*\\).*?let log = self\\.logs\\.of\\(pool\\)\\.await\\?\\.database\\(due\\.db\\.0\\);.*?RowDeadlineIndex::new\\(self\\.registers\\.shared\\(\\)\\.objects\\(\\), &memory, pool, due\\.db\\).*?pub async fn reaction_debt\\(.*?let holder = Db\\(database\\);.*?index\\.reaction_debt\\(roots, place\\)\\.await\\?;"
       }
     },
     {
       "paths": [
-        "rust/crates/cell/src/due_runner/node_executor.rs"
+        "rust/crates/cell/src/due_runner/row_deadlines.rs"
       ],
       "require": {
-        "a held or registered Home owns its row deadline slots": "let holder = SlotHolders::One\\(HOME_OWNER, home\\);\\s*if self\\.acts\\.residency\\(\\)\\.get\\(home\\)\\.and_then\\(\\|tenancy\\| tenancy\\.held\\(\\)\\)\\.is_some\\(\\) \\{\\s*return Ok\\(Some\\(holder\\)\\);\\s*\\}\\s*match self\\.log\\.database\\(home\\.0\\)\\.head\\(\\)\\.await \\{\\s*Ok\\(_\\) => Ok\\(Some\\(holder\\)\\),\\s*Err\\(Refusal::NotFound\\) => Ok\\(None\\),"
+        "firing reads the home head and retries while the head is missing": "(?s)async fn fire_timer\\(.*?let log = logs\\.database\\(db\\.0\\);.*?let mut observed = log\\.head\\(\\)\\.await\\.map_err\\(\\|error\\| \\{\\s*rtdb_log::log_error\\(if error == Refusal::NotFound \\{ Refusal::Busy \\} else \\{ error \\}\\)\\s*\\}\\)\\?;.*?RowDeadlineIndex::new\\(registers\\.shared\\(\\)\\.objects\\(\\), &memory, pool, db\\)"
       }
     }
   ]

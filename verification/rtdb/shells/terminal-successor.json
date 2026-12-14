@@ -63,7 +63,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/acts/verbs.rs"
+        "rust/crates/cell/src/lifecycle/acts/terminal.rs"
       ],
       "require": {
         "a parked terminal seal checks time and successor before ordering": "pub\\s+async\\s+fn\\s+seal_terminal\\([\\s\\S]*?if\\s+lsn\\s+!=\\s+evidence\\.cut_position\\s+\\{[\\s\\S]*?self\\.heads\\.prepare_terminal_seal\\(db,\\s+version,\\s+&evidence\\)\\.await\\?[\\s\\S]*?self\\.records\\.terminal_evidence\\(\\)\\.create\\(&key,\\s+&evidence\\)\\.await\\?[\\s\\S]*?SealPlan::bracketed\\([\\s\\S]*?SealOp::End\\s+\\{\\s+expected_version:\\s+predecessor,\\s+decision:\\s+decision\\.clone\\(\\)\\s+\\}"
@@ -189,7 +189,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/seats.rs"
+        "rust/crates/cell/src/lifecycle/seats/movement.rs"
       ],
       "require": {
         "pool adoption passes its checked source head for cut evidence": "let\\ old\\ =\\ from_log\\.observe_head\\(\\)\\.await\\.map_err\\(log_error\\)\\?;[\\s\\S]*?rtdb_log::checked_head\\(\\&from_log,\\ \\&old\\.head\\.value\\)\\?;[\\s\\S]*?fence\\.cut\\.head_version != expected_version[\\s\\S]*?\\blog\\.adopt_move_at\\(&old, fence\\.id\\(\\)\\?\\)\\.await",
@@ -251,7 +251,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/seats.rs"
+        "rust/crates/cell/src/lifecycle/seats/movement.rs"
       ],
       "require": {
         "pool adoption reads the logical birth version from the checked source fold": "let\\ MoveMembership\\ \\{\\ inherited_version,\\ read\\ \\}\\ =\\ self\\.move_membership\\(\\&from_log,\\ \\&old\\.head\\)\\.await\\?;[\\s\\S]*?old\\.verify_move_evidence\\(\\&from_log\\.db,\\ inherited_version,[\\s\\S]*?let\\ read\\ =\\ opener\\.runtime\\(Arc::new\\(reader\\)\\)\\.await\\?\\.read;\\s*let\\ folded\\ =\\ read\\.applied_head\\(\\)\\.await\\?;[\\s\\S]*?inherited_version:\\ folded\\.meta\\.inherited_birth_version\\(\\),"

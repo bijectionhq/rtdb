@@ -11,9 +11,9 @@
     {
       "paths": [
         "rust/crates/standing/src/lib.rs",
-        "rust/crates/cell/src/lifecycle/seats.rs",
-        "rust/crates/cell/src/lifecycle/acts.rs",
-        "rust/crates/cell/src/lifecycle/desk/admission.rs"
+        "rust/crates/cell/src/lifecycle/desk/admission.rs",
+        "rust/crates/cell/src/lifecycle/seats/parking.rs",
+        "rust/crates/cell/src/lifecycle/acts/suspension.rs"
       ],
       "require": {
         "the head supplies the suspension scope and original fence for narrowed admission": "\\| Service::Suspended \\{ identity, fence: cut, retired_through, \\.\\. \\}, \\.\\. \\} => WriterAdmission::Suspended \\{\\s*scope: ScopeRef \\{ database_id: rtdb_store::register::Db\\(identity\\.database_id\\), writer_epoch: identity\\.writer_epoch \\},\\s*fence: Some\\(rtdb_value::coord::TerminalCut \\{ position: cut\\.head_position, time_micros: cut\\.time_micros \\}\\)",
@@ -48,7 +48,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/seats.rs"
+        "rust/crates/cell/src/lifecycle/seats/wake.rs"
       ],
       "require": {
         "the new writer uses its sampled admission": "database\\.open_writer_with_grant\\(won,\\s+grant\\)\\.await\\?;",
@@ -57,15 +57,17 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/agent/residency.rs"
+        "rust/crates/cell/src/agent/residency.rs",
+        "rust/crates/cell/src/residency.rs"
       ],
       "require": {
-        "a suspended database held for erase answers suspended, never NotHere": "if let Some\\(suspended\\) = &tenancy\\.erase_only\\s+&& !matches!\\(kind, WakeKind::Erasure\\)\\s+\\{\\s+return Some\\(Err\\(suspended\\.clone\\(\\)\\)\\);\\s+\\}[\\s\\S]*?Ok\\(Some\\(InUse \\{ residency: self\\.me\\.clone\\(\\), db_id, attachment: entered\\? \\}\\)\\)[\\s\\S]*?let erase_only = if seated\\.transient_erase\\(\\) \\{\\s*erase_only_refusal\\(seated\\.grant, &self\\.log\\(\\)\\.database\\(db\\.0\\)\\.db\\)"
+        "a suspended database held for erase answers suspended, never NotHere": "(?s)let Some\\(entered\\) = self\\.residency\\.holdings\\.lock\\(\\)\\.enter\\(db_id, matches!\\(kind, WakeKind::Erasure\\)\\) else \\{ return Ok\\(None\\) \\};\\s*Ok\\(Some\\(InUse \\{ residency: self\\.me\\.clone\\(\\), db_id, attachment: entered\\? \\}\\)\\).*?let erase_only = if seated\\.transient_erase\\(\\) \\{\\s*erase_only_refusal\\(seated\\.grant, &self\\.log\\(\\)\\.database\\(db\\.0\\)\\.db\\)",
+        "request admission preserves the suspended refusal for every use except erasure": "(?s)fn enter\\([^\\n]*\\).*?if let Some\\(suspended\\) = &attachment\\.erase_only && !erasure \\{\\s*return Some\\(Err\\(suspended\\.clone\\(\\)\\)\\);\\s*\\}"
       }
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/acts.rs"
+        "rust/crates/cell/src/lifecycle/acts/suspension.rs"
       ],
       "require": {
         "a matching Resume retry reuses its selected keeper decision": "Service::Resuming \\{ selected, \\.\\. \\}, \\.\\. \\} => \\{\\s*if selected\\.order != order \\{\\s*return Err\\(rtdb_standing::StandingRefusal::ResumeBusy \\{ fingerprint: selected\\.order\\.fingerprint \\}\\.into_anomaly\\(\\)\\);\\s*\\}\\s*current\\.require_unquarantined\\(db\\)\\?;\\s*\\(current, view\\.version\\)",
@@ -184,7 +186,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/acts/verbs.rs"
+        "rust/crates/cell/src/lifecycle/acts/restoration.rs"
       ],
       "require": {
         "the cold restore checks suspension against the head it will replace": "(?s)pub\\s+async\\s+fn\\s+restore\\(.*?let\\s+restored\\s*=\\s*\\{\\s*let\\s+tenancy\\s*=\\s*self\\.residency\\.tenancy\\(db\\);\\s*let\\s+_turn\\s*=\\s*tenancy\\.lock_turn\\(\\)\\.await;\\s*self\\.restore_locked\\(\\&tenancy,\\s*db,\\s*target_position,\\s*keep_as,\\s*window,\\s*retry_digest,\\s*custody_edep\\)\\.await\\s*\\};.*?async\\s+fn\\s+restore_locked\\(\\s+\\&self,\\s+tenancy:\\s+\\&Tenancy,\\s+db:\\s+Db,\\s+target_position:\\s+Version,\\s+keep_as:\\s+Option<\\(DatabaseName,\\s+Db\\)>,\\s+window:\\s+Duration,\\s+retry_digest:\\s+\\[u8;\\s+32\\],\\s+custody_edep:\\s+Option<u64>,\\s+\\)\\s+\\->\\s+Result<LifecycleOutcome>\\s+\\{\\s+if\\s+let\\s+Some\\(\\(recorded_kept,\\s+receipt\\)\\)\\s+=\\s+self\\.heads\\.recorded_restore\\(db,\\s+retry_digest\\)\\.await\\?\\s+\\{\\s+let\\s+marker_position\\s+=\\s+receipt\\.restored\\.as_ref\\(\\)\\.map\\(crate::records::RestoredCut::marker_lsn\\)\\s+\\.transpose\\(\\)\\?\\.or\\(receipt\\.marker_home_lsn\\)\\.ok_or_else\\(\\|\\|\\s+\\{[^}]+\\}\\)\\?\\.0;\\s+let\\s+writer_epoch\\s+=\\s+receipt\\.successor\\.r\\#ref\\.writer_epoch;\\s+return\\s+Ok\\(LifecycleOutcome::Restored\\s+\\{\\s+database:\\s+db,\\s+writer_epoch,\\s+kept:\\s+recorded_kept\\.or_else\\(\\|\\|\\s+keep_as\\.map\\(\\|\\(_,\\s+k\\)\\|\\s+k\\)\\),\\s+marker_position,\\s+receipt:\\s+Some\\(Box::new\\(receipt\\)\\),\\s+\\}\\);\\s+\\}\\s+let\\s+\\(version,\\s+lsn,\\s+current\\)\\s+=\\s+self\\.heads\\.read_standing\\(db\\)\\.await\\?;\\s+if\\s+let\\s+Standing::Ended\\(_\\)\\s+=\\s+current\\s+\\{\\s+return\\s+Err\\(ended\\(db\\)\\);\\s+\\}\\s+current\\.require_not_resuming\\(\\)\\?;\\s+self\\.records\\.require_rebuildable\\(\\&self\\.cell,\\s+db\\)\\.await\\?;\\s+if\\s+let\\s+Standing::Live\\s+\\{\\s+service:\\s+Service::Suspending\\s+\\{\\s+identity,\\s+cut,\\s+\\.\\.\\s+\\}\\s+\\|\\s+Service::Suspended\\s+\\{\\s+identity,\\s+fence:\\s+cut,\\s+\\.\\.\\s+\\},\\s+\\.\\.\\s+\\}\\s+=\\s+&current\\s+\\{\\s+return\\s+Err\\(Anomaly::suspended\\(\\s+\\*identity\\.database_id\\.as_bytes\\(\\),\\s+identity\\.writer_epoch,\\s+Some\\(\\(cut\\.head_position,\\s+cut\\.time_micros\\)\\),\\s+\\)\\.with_context\\(\\\"pool\\\",\\s+self\\.pool\\.as_str\\(\\)\\.into\\(\\)\\)\\.with_context\\(\\\"cell\\\",\\s+self\\.cell\\.as_str\\(\\)\\.into\\(\\)\\)\\);\\s+\\}\\s+let\\s+\\(frontier,\\s+writer_epoch\\)\\s+=\\s+self\\.heads\\.restore_frontier\\(db,\\s+logkeeper_contract::HeadVersion\\(version\\)\\)\\.await\\?;\\s+if\\s+target_position\\s+>\\s+frontier\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(crate::errors::RESTORE_TARGET,\\s+format!\\(\"\\{db\\}\\s+cannot\\s+restore\\s+to\\s+version\\s+\\{target_position\\},\\s+past\\s+its\\s+head\\s+at\\s+\\{frontier\\}\"\\)\\)\\);\\s+\\}\\s+let\\s+kept\\s+=\\s+match\\s+keep_as\\s+\\{\\s+Some\\(\\(name,\\s+kept\\)\\)\\s+=>\\s+\\{\\s+self\\.fork\\(db,\\s+kept,\\s+\\&name,\\s+frontier\\.0,\\s+None,\\s+window,\\s+None\\)\\.await\\?;\\s+Some\\(kept\\)\\s+\\}\\s+None\\s+=>\\s+None,\\s+\\};\\s+if\\s+target_position\\s+==\\s+frontier\\s+\\&\\&\\s+custody_edep\\.is_none\\(\\)\\s+\\{\\s+let\\s+epoch\\s+=\\s+writer_epoch\\.0;\\s+let\\s+scope\\s+=\\s+ServingScope\\s+\\{\\s+r\\#ref:\\s+ScopeRef\\s+\\{\\s+database_id:\\s+db,\\s+writer_epoch:\\s+epoch\\s+\\},\\s+pool:\\s+self\\.pool\\.clone\\(\\),\\s+cell:\\s+self\\.cell\\.clone\\(\\),\\s+\\};\\s+let\\s+receipt\\s+=\\s+RestoreReceipt\\s+\\{\\s+predecessor:\\s+scope\\.clone\\(\\),\\s+successor:\\s+scope,\\s+restored:\\s+None,\\s+marker_home_lsn:\\s+None,\\s+\\};\\s+return\\s+Ok\\(LifecycleOutcome::Restored\\s+\\{\\s+database:\\s+db,\\s+writer_epoch:\\s+epoch,\\s+kept,\\s+marker_position:\\s+lsn,\\s+receipt:\\s+Some\\(Box::new\\(receipt\\)\\),\\s+\\}\\);\\s+\\}\\s+let\\s+standing\\s+=\\s+self\\.heads\\.derive\\(db,\\s+self\\.standing_disposition\\(db\\)\\)\\.await\\?;\\s+let\\s+after\\s+=\\s+self\\.heads\\.derive\\(db,\\s+Disposition::Parked\\)\\.await\\?;\\s+let\\s+plan\\s+=\\s+SealPlan\\s+\\{\\s+cover:\\s+Some\\(standing\\.join\\(\\&after\\)\\),\\s+seal:\\s+SealOp::Restore\\s+\\{\\s+expected_version:\\s+version,\\s+target_position,\\s+next_standing:\\s+current,\\s+retry_digest,\\s+kept,\\s+custody_edep\\s+\\},.*?self\\.execute_seal_plan_locked\\(db,\\s*tenancy,\\s*plan,\\s*Vec::new\\(\\)\\)\\.await\\?"
@@ -244,7 +246,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/acts/verbs.rs"
+        "rust/crates/cell/src/lifecycle/acts/terminal.rs"
       ],
       "require": {
         "terminal order checks suspension after each candidate head and before its seal": "pub async fn seal_terminal\\([\\s\\S]*?let \\(version, lsn, current\\) = self\\.heads\\.read_standing\\(db\\)\\.await\\?;[\\s\\S]*?require_terminal_standing\\(db, &current, &decision\\)\\?;[\\s\\S]*?if predecessor != version \\{[\\s\\S]*?require_terminal_standing\\(db, &parked_standing, &decision\\)\\?;\\s*\\}[\\s\\S]*?SealOp::End \\{ expected_version: predecessor, decision: decision\\.clone\\(\\) \\}",
