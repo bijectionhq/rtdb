@@ -5,7 +5,6 @@
 //! The same channel serves `rtdb.cell.v1.Cell` cell account reads and edits.
 
 use std::{
-    convert::Infallible,
     io,
     pin::Pin,
     sync::Arc,
@@ -33,7 +32,6 @@ use tonic::{
     transport::{Server, server::Connected},
 };
 use tonic_prost::ProstCodec;
-use tower::Service;
 
 type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
 
@@ -69,16 +67,10 @@ impl NamedService for RootAdminService {
     const NAME: &'static str = admin_paths::SERVICE;
 }
 
-impl Service<http::Request<Body>> for RootAdminService {
-    type Response = http::Response<Body>;
-    type Error = Infallible;
-    type Future = BoxFuture<std::result::Result<Self::Response, Self::Error>>;
+crate::dispatch::http_service!(RootAdminService);
 
-    fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<std::result::Result<(), Self::Error>> {
-        Poll::Ready(Ok(()))
-    }
-
-    fn call(&mut self, req: http::Request<Body>) -> Self::Future {
+impl RootAdminService {
+    fn dispatch(&self, req: http::Request<Body>) -> crate::dispatch::HttpReply {
         let backend = Arc::clone(&self.roots);
         match req.uri().path() {
             admin_paths::READ_GRANT_ROOTS => {

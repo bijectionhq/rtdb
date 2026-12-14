@@ -14,11 +14,9 @@ pub mod installation;
 pub mod grant_roots;
 
 use std::{
-    convert::Infallible,
     future::Future,
     pin::Pin,
     sync::Arc,
-    task::{Context, Poll},
 };
 
 use rtdb_auth::Principal;
@@ -33,7 +31,6 @@ use tonic::{
     server::{Grpc, NamedService, UnaryService},
 };
 use tonic_prost::ProstCodec;
-use tower::Service;
 
 use rtdb_adapter_protocol::{
     RefusalEffect,
@@ -149,16 +146,10 @@ macro_rules! unary {
     }};
 }
 
-impl Service<http::Request<Body>> for AdminService {
-    type Response = http::Response<Body>;
-    type Error = Infallible;
-    type Future = BoxFuture<Result<Self::Response, Self::Error>>;
+crate::dispatch::http_service!(AdminService);
 
-    fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-        Poll::Ready(Ok(()))
-    }
-
-    fn call(&mut self, request: http::Request<Body>) -> Self::Future {
+impl AdminService {
+    fn dispatch(&self, request: http::Request<Body>) -> crate::dispatch::HttpReply {
         let service = self.clone();
         match request.uri().path() {
             admin_paths::CREATE_INSTALLATION =>

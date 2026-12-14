@@ -8,11 +8,9 @@
 //! directory read goes directly to its evidence route and wakes no database.
 
 use std::{
-    convert::Infallible,
     future::Future,
     pin::Pin,
     sync::Arc,
-    task::{Context, Poll},
 };
 
 use futures::{Stream, StreamExt, stream::BoxStream};
@@ -34,7 +32,6 @@ use tonic::{
     server::{Grpc, NamedService, StreamingService, UnaryService},
 };
 use tonic_prost::ProstCodec;
-use tower::Service;
 
 use crate::verbs::{self, WatchRequest, WatchSubscription};
 use rtdb_adapter_protocol::{
@@ -600,16 +597,10 @@ macro_rules! unary {
     }};
 }
 
-impl Service<http::Request<Body>> for CellService {
-    type Response = http::Response<Body>;
-    type Error = Infallible;
-    type Future = BoxFuture<Result<Self::Response, Self::Error>>;
+crate::dispatch::http_service!(CellService);
 
-    fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-        Poll::Ready(Ok(()))
-    }
-
-    fn call(&mut self, request: http::Request<Body>) -> Self::Future {
+impl CellService {
+    fn dispatch(&self, request: http::Request<Body>) -> crate::dispatch::HttpReply {
         let service = self.clone();
         match request.uri().path() {
             cell_paths::WATCH_SESSION => {

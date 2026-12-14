@@ -1,12 +1,11 @@
 //! The force arm of Data.SwapFenceLineage, served only on cell control mTLS.
 
-use std::{convert::Infallible, future::Future, pin::Pin, sync::Arc, task::{Context, Poll}};
+use std::{future::Future, pin::Pin, sync::Arc};
 
 use rtdb_adapter_api::{data::v1 as proto, data_paths};
 use rtdb_cell::control::ControlPlane;
 use tonic::{Request, Response, Status, body::Body, server::{Grpc, NamedService, UnaryService}};
 use tonic_prost::ProstCodec;
-use tower::Service;
 
 use rtdb_adapter_protocol::{RefusalEffect, fences, status::{status_from_anomaly, unsupported_status}};
 
@@ -37,16 +36,10 @@ impl UnaryService<proto::SwapFenceLineageRequest> for OperatorFences {
     }
 }
 
-impl Service<http::Request<Body>> for OperatorFences {
-    type Response = http::Response<Body>;
-    type Error = Infallible;
-    type Future = BoxFuture<Result<Self::Response, Self::Error>>;
+crate::dispatch::http_service!(OperatorFences);
 
-    fn poll_ready(&mut self, _: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-        Poll::Ready(Ok(()))
-    }
-
-    fn call(&mut self, request: http::Request<Body>) -> Self::Future {
+impl OperatorFences {
+    fn dispatch(&self, request: http::Request<Body>) -> crate::dispatch::HttpReply {
         let service = self.clone();
         Box::pin(async move {
             if request.uri().path() != data_paths::SWAP_FENCE_LINEAGE {

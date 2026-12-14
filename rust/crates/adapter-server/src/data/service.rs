@@ -22,11 +22,9 @@ use rtdb_adapter_protocol::status::observe_wire_edep;
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_adapter_protocol::database::to_wire;
 use std::{
-    convert::Infallible,
     future::Future,
     pin::Pin,
     sync::{Arc, Mutex},
-    task::{Context, Poll},
 };
 
 use futures::{Stream, StreamExt, stream::BoxStream};
@@ -63,6 +61,7 @@ use tonic::{
     transport::Channel,
 };
 use tonic_prost::ProstCodec;
+#[cfg(test)]
 use tower::Service;
 
 use super::adapter::{AdapterIngress, Call, FeedPort, FollowerFanout, PublicationTarget, ReadCall, ReadIndexRouting, ReaderTarget, Reading, WriteCall, WriterPurpose, WriterTarget, publication_target};
@@ -1511,16 +1510,10 @@ where
         .unary(Method(Some(forward)), request).await
 }
 
-impl Service<http::Request<Body>> for DataService {
-    type Response = http::Response<Body>;
-    type Error = Infallible;
-    type Future = BoxFuture<Result<Self::Response, Self::Error>>;
+crate::dispatch::http_service!(DataService);
 
-    fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-        Poll::Ready(Ok(()))
-    }
-
-    fn call(&mut self, request: http::Request<Body>) -> Self::Future {
+impl DataService {
+    fn dispatch(&self, request: http::Request<Body>) -> crate::dispatch::HttpReply {
         if let Err(status) = rtdb_grpc::router::require_egress::<Arc<ConnectionEgress>>(request.extensions()) {
             return Box::pin(async move { Ok(Self::refusal(status).into_http()) });
         }

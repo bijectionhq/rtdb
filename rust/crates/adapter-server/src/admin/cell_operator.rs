@@ -1,11 +1,9 @@
 //! Cell lifecycle operations on the same-cell control mTLS listener.
 
 use std::{
-    convert::Infallible,
     future::Future,
     pin::Pin,
     sync::Arc,
-    task::{Context, Poll},
 };
 
 use rtdb_adapter_api::{cell::v1 as proto, cell_paths, data::v1 as data, status::invalid_request_status};
@@ -20,7 +18,6 @@ use tonic::{
     server::{Grpc, NamedService, UnaryService},
 };
 use tonic_prost::ProstCodec;
-use tower::Service;
 
 use rtdb_adapter_protocol::{RefusalEffect, status::{status_from_anomaly, unsupported_status}};
 
@@ -180,16 +177,10 @@ macro_rules! unary {
     }};
 }
 
-impl Service<http::Request<Body>> for CellOperatorService {
-    type Response = http::Response<Body>;
-    type Error = Infallible;
-    type Future = BoxFuture<Result<Self::Response, Self::Error>>;
+crate::dispatch::http_service!(CellOperatorService);
 
-    fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-        Poll::Ready(Ok(()))
-    }
-
-    fn call(&mut self, request: http::Request<Body>) -> Self::Future {
+impl CellOperatorService {
+    fn dispatch(&self, request: http::Request<Body>) -> crate::dispatch::HttpReply {
         match request.uri().path() {
             cell_paths::SET_CELL_ACCOUNT =>
                 unary!(self.clone(), request, set, proto::SetCellAccountRequest, proto::SetCellAccountReply, 1024),
