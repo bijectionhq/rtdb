@@ -53,9 +53,9 @@
         "rust/crates/history/proto/entry.proto": "ae009f5e40a08886d3edf326fe5cea1b80281987af3df71b46d812ee215a9818",
         "rust/crates/history/proto/fork_entry.proto": "ec3e26ca0842c238061a777d0f2ecaea6537e07fc089ac915ccd905c7795bc7a",
         "rust/crates/history/proto/lineage.proto": "3e4f24f9f236fc355bc61062ab22aad1e9fce787d48a2cf790b542b8aff41768",
-        "rust/crates/tx/proto/outcome.proto": "4d0d55b6a5cb8a90634311a55b8158608144287d6271acdea578ac7a873a4f64"
+        "rust/crates/tx/proto/outcome.proto": "f06ed973cacf63868bf8b04baa874655025ed7a282ca32ca791b1f3889e7cd14"
       },
-      "note": "Frozen non-lazy descriptor source closures, including TxBatch through outcome.proto (PO-1). CU1 changes the shared transaction descriptor for single-owner and placed adoption. LW adds the shared lineage-attachment verdict. R74 fixed fan-out replaces the shared keyed reaction edit. S3E qualification refreshes the intentional Home restore-time, staged lease and release, and retired bound-movement descriptor cuts."
+      "note": "Frozen non-lazy descriptor source closures, including TxBatch through outcome.proto (PO-1). CU1 changes the shared transaction descriptor for single-owner and placed adoption. LW adds the shared lineage-attachment verdict. R74 fixed fan-out replaces the shared keyed reaction edit. S3E qualification refreshes the intentional Home restore-time, staged lease and release, and retired bound-movement descriptor cuts. The keyed firing check adds its consumed cursor to the shared reaction edit."
     },
     {
       "paths": [
