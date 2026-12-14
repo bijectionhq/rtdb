@@ -7,7 +7,7 @@ use rtdb_value::error::{
 
 use crate::data::v1 as proto;
 use proto::{
-    self, Cut, Empty, ScopeRef, ServingScope, SuspensionIdentity,
+    Cut, Empty, ScopeRef, ServingScope, SuspensionIdentity,
     refusal::{
         Busy, CapacityExceeded, Duplicate, Erased, Expired, Fenced, Gone, GoneCause, GrantRootRotationStale, HeadMoved, LimitExceeded, LimitKind, Moved, NameTaken, OutOfWindow,
         OverloadDimension, Overloaded, Reason, RowAbsent, Suspended, Undone, UnknownTable, Unsupported,
