@@ -265,7 +265,7 @@ async fn the_root_set_is_answered_to_any_caller_and_carries_only_public_verifica
         let rule: serde_json::Value = serde_json::from_slice(&root.rule).unwrap();
         assert!(rule.as_object().unwrap().keys().all(|field| ["kind", "key", "k", "keys"].contains(&field.as_str())), "{rule}");
         let scope: serde_json::Value = serde_json::from_slice(&root.maximum_scope).unwrap();
-        assert!(scope.as_object().unwrap().keys().all(|field| ["coverage", "rights"].contains(&field.as_str())), "{scope}");
+        assert!(scope.as_object().unwrap().keys().all(|field| ["pool_ceiling", "coverage", "rights"].contains(&field.as_str())), "{scope}");
     }
     let encoded = set.encode_to_vec();
     for seed in [[1u8; 32], [9u8; 32]] {
