@@ -79,7 +79,7 @@ impl Branch {
     /// declarations apply before rows, so applying it would reorder the client's branch.
     pub fn declare(&mut self, table: TableRef, change: Declaration) -> Result<()> {
         if self.rows.iter().any(|row| row.table() == &table) {
-            return Err(Anomaly::from_code(DEFINITION_AFTER_ROWS, format!("Table {table} is declared after rows it was written")));
+            return Err(Anomaly::from_code(DEFINITION_AFTER_ROWS, format!("Table {table} is declared after rows were written to it")));
         }
         self.declarations.push(Declare { table, change });
         Ok(())
