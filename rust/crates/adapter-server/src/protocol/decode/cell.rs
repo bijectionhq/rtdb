@@ -1032,7 +1032,7 @@ mod tests {
         assert_eq!(decoded.placement.feed_key, b"orders-and-returns");
         assert_eq!(decoded.placement.census, rtdb_format::census::CensusRegister::ungrouped());
 
-        request.name = "invalid name".into();
+        request.name = "invalid/name".into();
         assert!(matches!(DecodedCreate::try_from(request.clone()),
             Err(LifecycleDecodeError::Invalid { database: id, .. }) if id == database));
         request.class = -1;
