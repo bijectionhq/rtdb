@@ -5855,6 +5855,10 @@ class ShellTests(unittest.TestCase):
         moved = "cut: SuspensionCut { head_version: next_head_version, ..*cut },\n                            verified_through"
         release = ("        if releases_tenancy {\n            tenancy.swap_state(TenancyState::Released);\n"
                    "            self.residency.prune_if_released(db);\n        }")
+        releases_tenancy = (
+            "let releases_tenancy = matches!(plan.seal, SealOp::Park { .. } | SealOp::Suspend { .. }"
+            " | SealOp::End { .. } | SealOp::Drop { .. } | SealOp::DeclareLost { .. });"
+        )
         for law, original, replacement in (
             ("an ended standing refuses every event with its decision before any event is read", ended,
              "let (service, quarantine) = match self {\n            Self::Live { service, quarantine } => (service, quarantine),\n"
@@ -5867,38 +5871,38 @@ class ShellTests(unittest.TestCase):
             ("a floor raise or pool move keeps the suspension identity and the parked position and advances the version",
              moved, moved.replace("head_version: next_head_version", "head_position: next_head_version")),
             ("a resume is refused while quarantined, after a non-erase record, or at a stale head, and retires the suspended epochs",
-             "if quarantine.is_some() {", "if false {"),
+             "if quarantine.is_some() {\n                    return Err(StandingRefusal::Quarantined);",
+             "if false {\n                    return Err(StandingRefusal::Quarantined);"),
             ("a resume is refused while quarantined, after a non-erase record, or at a stale head, and retires the suspended epochs",
              ".max(retire_through).max(identity.writer_epoch)", ".max(retire_through)"),
             ("a resume completes only with a writer epoch above the retired ones",
-             "if successor_epoch <= *retired_through {", "if successor_epoch < *retired_through {"),
+             "if selected.successor_epoch <= retired_through {", "if selected.successor_epoch < retired_through {"),
             ("a quarantine is kept by every event but its clearance",
              "quarantine: Some(quarantine.unwrap_or(mark)),", "quarantine: None,"),
             ("only a suspended service holds no idle seat",
              "matches!(self, Self::Suspended { .. })", "false"),
-            ("a suspension steps through Suspending to Suspended, parks under that standing and releases the tenancy",
+            ("a successful suspension seal releases the tenancy before reporting and hygiene",
              release, release.replace("            tenancy.swap_state(TenancyState::Released);\n", "")),
-            ("a suspension steps through Suspending to Suspended, parks under that standing and releases the tenancy",
-             "let releases_tenancy = matches!(plan.seal, SealOp::Park { .. } | SealOp::End { .. } | SealOp::DeclareLost { .. });",
-             "let releases_tenancy = matches!(plan.seal, SealOp::End { .. } | SealOp::DeclareLost { .. });"),
-            ("a suspension steps through Suspending to Suspended, parks under that standing and releases the tenancy",
-             "let releases_tenancy = matches!(plan.seal, SealOp::Park { .. } | SealOp::End { .. } | SealOp::DeclareLost { .. });",
-             "let releases_tenancy = matches!(plan.seal, SealOp::Park { .. } | SealOp::End { .. });"),
-            ("a suspension steps through Suspending to Suspended, parks under that standing and releases the tenancy",
-             f"{release}\n\n        // 3. Create-only post-seal record writes.",
-             "// 3. Create-only post-seal record writes."),
-            ("a resume steps with the caller's expected head, retires the suspension writer epoch, and seats the successor before completing",
-             ".step(StandingEvent::BeginResume { expected_head, retire_through })",
-             ".step(StandingEvent::BeginResume { expected_head: ExpectedHead { position: _lsn, version }, retire_through })"),
-            ("a resume steps with the caller's expected head, retires the suspension writer epoch, and seats the successor before completing",
-             "let retire_through = identity.writer_epoch;",
-             "let retire_through = version;"),
-            ("a resume steps with the caller's expected head, retires the suspension writer epoch, and seats the successor before completing",
-             "let successor_epoch = retired_through + 1;",
-             "let successor_epoch = version + 1;"),
-            ("a resume steps with the caller's expected head, retires the suspension writer epoch, and seats the successor before completing",
-             "SealOp::Seat {\n                        expected_version: version,\n                        writer_epoch: successor_epoch,\n                        next_standing: resuming.clone(),\n                    },",
-             "SealOp::CommitStanding {\n                        expected_version: version,\n                        next_standing: resuming.clone(),\n                    },"),
+            ("a successful suspension seal releases the tenancy before reporting and hygiene",
+             releases_tenancy, releases_tenancy.replace("SealOp::Park { .. } | ", "")),
+            ("a successful suspension seal releases the tenancy before reporting and hygiene",
+             releases_tenancy, releases_tenancy.replace(" | SealOp::Suspend { .. }", "")),
+            ("a successful suspension seal releases the tenancy before reporting and hygiene",
+             releases_tenancy, releases_tenancy.replace(" | SealOp::DeclareLost { .. }", "")),
+            ("a successful suspension seal releases the tenancy before reporting and hygiene",
+             release, release.replace("            self.residency.prune_if_released(db);\n", "")),
+            ("a resume checks the requested cut and observed head, retires the suspension epoch, and seats the successor before completing",
+             "expected_head: ExpectedHead { position: view.position, version: view.version },",
+             "expected_head: ExpectedHead { position: view.position, version: view.version.saturating_sub(1) },"),
+            ("a resume checks the requested cut and observed head, retires the suspension epoch, and seats the successor before completing",
+             "retire_through: retired_through.max(identity.writer_epoch),",
+             "retire_through: retired_through,"),
+            ("a resume checks the requested cut and observed head, retires the suspension epoch, and seats the successor before completing",
+             "let successor_epoch = began.checked_add(1).ok_or_else(exhausted)?;",
+             "let successor_epoch = began;"),
+            ("a resume checks the requested cut and observed head, retires the suspension epoch, and seats the successor before completing",
+             "SealOp::Seat {\n                expected_version: predecessor, writer_epoch: successor_epoch, next_standing: resuming.clone(),",
+             "SealOp::Seat {\n                expected_version: view.version, writer_epoch: successor_epoch, next_standing: resuming.clone(),"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         forbid_check = next(
@@ -15327,7 +15331,7 @@ class ShellTests(unittest.TestCase):
 
     def test_suspension_checks_the_wake_read_and_both_write_guards(self):
         wake = ("let (_, _, standing) = self.heads.read_standing(db).await?;\n"
-                "            seat_grant(&standing, kind)?;")
+                "            standing.require_not_resuming()?;\n            seat_grant(&standing, kind)?;")
         self.check_rejected_replacements(
             "suspension", "wake reads admission after the head and before the seal", wake,
             ("let standing = Standing::default();",
@@ -15414,7 +15418,7 @@ class ShellTests(unittest.TestCase):
             "        let observed = self.observe(parent).await?.ok_or_else(|| {\n"
             '            Anomaly::from_code(crate::errors::UNKNOWN_DATABASE, format!("{parent} does not exist"))\n'
             "        })?;\n"
-            "        require_fork_parent_unsuspended(&parent_log, &observed.head)?;"
+            "        let moving = self.require_fork_parent(&parent_log, &observed, version).await?;"
         )
         start = source.index(reopen, source.index("pub async fn prepare_fork("))
         end = source.index(parent, start)
@@ -15431,20 +15435,20 @@ class ShellTests(unittest.TestCase):
              "ReceiptAdmissionStep::Replay(outcome) => return Ok(outcome),",
              "ReceiptAdmissionStep::Replay(_) => return Err(unavailable()),"),
             ("the adapter renders every fresh or retained typed cell outcome for the requested verb",
-             "let cell_req = LifecycleRequest::Suspend {\n                    name,\n                    pool: self.pool.clone(),\n                    db: scope.database_id,\n                    identity,\n                };\n                match self.desk.admit(caller, &key, now, cell_req).await {\n                    Ok(outcome) => self.render_outcome(&outcome, None).await.unwrap_or_else(|e| Err(refusal(&e))),",
+             "let cell_req = LifecycleRequest::Suspend {\n                    name,\n                    pool: self.pool.clone(),\n                    db: scope.database_id,\n                    identity,\n                };\n                match self.desk.admit(caller, &key, now, cell_req).await {\n                    Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(refusal(&e))),",
              "let cell_req = LifecycleRequest::Suspend {\n                    name,\n                    pool: self.pool.clone(),\n                    db: scope.database_id,\n                    identity,\n                };\n                match self.desk.admit(caller, &key, now, cell_req).await {\n                    Ok(_) => Err(unavailable()),"),
-            ("a matching resume retry reuses its register decision",
-             "ResumeStep::Answer { resume: resume.clone(), successor_epoch: *successor_epoch }",
-             "ResumeStep::Busy"),
+            ("a matching Resume retry reuses its selected keeper decision",
+             "if selected.order != order {",
+             "if false {"),
             ("the suspend retry uses its register decision after reserving the key",
              "ReceiptAdmissionStep::Replay(outcome) => return Ok(outcome),",
              "ReceiptAdmissionStep::Replay(_) => {},"),
             ("a terminal seal checks admission after rereading the head",
              "if matches!(standing, Standing::Live { service: Service::Suspending { .. } | Service::Suspended { .. }, .. }) {",
              "if false {"),
-            ("resume clears at the verified park before waking",
-             "let successor_epoch = retired_through + 1;",
-             "let successor_epoch = retired_through;"),
+            ("a verified park selects Resume before seating the exact successor",
+             "let successor_epoch = selected.successor_epoch;",
+             "let successor_epoch = selected.cut.head_version;"),
         ):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
         # A cell directory read that woke its database, or bound a lifecycle route, before dispatch would refuse a
@@ -15504,20 +15508,23 @@ class ShellTests(unittest.TestCase):
 
     def test_suspension_requires_verified_parks_and_fresh_resume_epochs(self):
         for law, original, replacement in (
-            ("verification extends only the previous verified head",
-             "from <= *verified_through && through >= *verified_through", "through >= *verified_through"),
-            ("clearing requires the verified cut and retires the suspended epoch",
-             "*verified_through == resume.resumed.position", "true"),
-            ("clearing requires the verified cut and retires the suspended epoch",
-             "retired_through >= suspension.scope.writer_epoch", "true"),
-            ("the resumed epoch must exceed every retired epoch",
-             "successor_epoch > *retired_through", "successor_epoch >= *retired_through"),
+            ("one keeper Park seal installs the selected suspension at its parked cut",
+             "let standing = standing.suspend_at(identity, cut)?;",
+             "let standing = standing.clone();"),
+            ("the selected suspension begins and completes at the same parked cut",
+             "suspending.step(StandingEvent::CompleteSuspend { identity, cut }).map_err(StandingRefusal::into_anomaly)",
+             "Ok(suspending)"),
+            ("only the exact previous suspended cut advances erase verification and keeps the original fence",
+             "if expected_head.position != cut.head_position || expected_head.version != cut.head_version {",
+             "if expected_head.position != cut.head_position {"),
+            ("only the exact previous suspended cut advances erase verification and keeps the original fence",
+             "verified_through: if merged_non_erase.is_none() {", "verified_through: if true {"),
             ("either parked checkpoint retains a local undropped segment",
              "    let (CheckpointEvidence::Sealed { genesis, .. } | CheckpointEvidence::Committed { genesis, .. }) = &checkpoint.evidence;",
              "    let CheckpointEvidence::Sealed { genesis, .. } = &checkpoint.evidence else { return Ok(None) };"),
-            ("resume clears at the verified park before waking",
-             "StandingEvent::BeginResume { expected_head, retire_through }",
-             "StandingEvent::BeginResume { expected_head, retire_through: 0 }"),
+            ("a verified park selects Resume before seating the exact successor",
+             "let ResumeCut { cut, fence_sealed, sealed } = self.heads.resume_cut(db, view.version, *fence).await?;",
+             "let ResumeCut { cut, fence_sealed, sealed } = self.heads.resume_cut(db, view.version, SuspensionCut { head_version: view.version, ..*fence }).await?;"),
             ("dropping covered segments honours suspension retention",
              "drop_covered(&coverage, database.drop_limit(),",
              "drop_covered(&coverage, Lsn(u64::MAX),"),
@@ -15529,8 +15536,11 @@ class ShellTests(unittest.TestCase):
              "retry_from.unwrap_or_else(|| self.database.drop_limit().0)"),
             ("dropping segments checks both root coverage and the release limit",
              "coverage.through.min(through)", "coverage.through"),
-            ("a non erasure keeps the earliest recorded position and freezes the verified head",
-             "|at| at.min(position)", "|at| at.max(position)"),
+            ("the first non erase remains sticky and prevents resume",
+             "(Some(a), Some(b)) => Some(a.min(b)),", "(Some(a), Some(b)) => Some(a.max(b)),"),
+            ("the first non erase remains sticky and prevents resume",
+             "                            } else {\n                                *verified_through\n                            },",
+             "                            } else {\n                                next_cut.head_position\n                            },"),
             ("a non erasure increments the incident metric and names its position",
              'self.database.options.incidents.record(rtdb_observe::Incident::new(\n                    crate::incidents::SUSPENSION_NON_ERASE_RECORD_TOTAL,\n                    crate::errors::SUSPENSION_NON_ERASE_RECORD.name,\n                    format!("The record at {} commits more than erasure under a suspension", lsn.0),\n                ).with_database(self.database.options.database.to_string()));', ""),
             ("the cold restore refuses a head changed since admission",
@@ -15538,6 +15548,16 @@ class ShellTests(unittest.TestCase):
              "registers.begin_restore(&log.db, log.head().await?.version, retry, scope.predecessor_epoch)"),
         ):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
+        self.check_rejected_replacements(
+            "standing", "a resume is refused while quarantined, after a non-erase record, or at a stale head, and retires the suspended epochs",
+            "expected_head.position > *verified_through",
+            ("expected_head.position > expected_head.position",),
+        )
+        self.check_rejected_replacements(
+            "standing", "a resume completes only with a writer epoch above the retired ones",
+            "if successor_epoch != selected.successor_epoch {",
+            ("if successor_epoch < selected.successor_epoch {",),
+        )
 
     def test_covered_drop_does_not_forget_a_segment_still_needed(self):
         self.check_rejected_replacements(
