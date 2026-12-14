@@ -1,4 +1,5 @@
 mod decisions;
+mod maintenance_authority;
 mod ports;
 mod publication;
 mod recovery;
@@ -6,6 +7,7 @@ mod revocations;
 mod submission;
 
 use decisions::resolve_prefetched;
+use maintenance_authority::MaintenancePermit;
 use submission::burst;
 use revocations::{Observation, RevocationPoll};
 #[cfg(test)]
@@ -208,6 +210,7 @@ impl Origin {
 #[derive(Clone, Copy)]
 pub(super) enum TransactionOrder<'a> {
     Local,
+    Maintenance(&'a MaintenancePermit),
     Admitted(&'a DecisionVisibility, Option<[u8; 32]>),
     Scoped(WriteAuthority<'a>, &'a DecisionVisibility),
     /// A typed submit's transaction: it applies only while `epoch`, the writer epoch its exchange bound, is this
@@ -228,7 +231,7 @@ impl<'a> TransactionOrder<'a> {
     fn visibility(self) -> Option<&'a DecisionVisibility> {
         match self {
             Self::Admitted(visibility, _) | Self::Scoped(_, visibility) => Some(visibility),
-            Self::Local | Self::Bound { .. } | Self::Granted { .. } | Self::Typed { .. } => None,
+            Self::Local | Self::Maintenance(_) | Self::Bound { .. } | Self::Granted { .. } | Self::Typed { .. } => None,
         }
     }
 
@@ -236,7 +239,7 @@ impl<'a> TransactionOrder<'a> {
         match self {
             Self::Scoped(scope, _) => Some(scope),
             Self::Admitted(_, namespace) => namespace.map(WriteAuthority::all_labels),
-            Self::Local | Self::Bound { .. } | Self::Granted { .. } | Self::Typed { .. } => None,
+            Self::Local | Self::Maintenance(_) | Self::Bound { .. } | Self::Granted { .. } | Self::Typed { .. } => None,
         }
     }
 }
@@ -465,6 +468,7 @@ impl WriterHandle {
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         use super::erasure::{ProbeProgress, ProbeRound};
 
+        maintenance_authority::require_public_submit(&submit)?;
         let database = Uuid::from_bytes(self.database_id);
         let local = rtdb_unit_store::held_answers::HeldAnswers::new(Arc::clone(self.buffers.object_store()), database);
         let holds: &dyn rtdb_tx::transact::AnswerHolds = self.answer_holds.get().map_or(&local as &dyn rtdb_tx::transact::AnswerHolds, Arc::as_ref);
@@ -652,6 +656,9 @@ impl WriterHandle {
     async fn order<T>(
         &self, request: GuardedWrite, claims: VerifiedClaims, origin: impl FnOnce(Reply<T>) -> Origin,
     ) -> Result<T> {
+        if let Some((_, submit)) = request.adapter_submit() {
+            maintenance_authority::require_public_submit(submit)?;
+        }
         let (reply, result) = oneshot::channel();
         let origin = origin(reply);
         let mut work = Work { request, claims, origin, prefetched: None };

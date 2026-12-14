@@ -36,6 +36,10 @@
 -- The single-log writer compares retained Submit and granted transaction receipts before requiring the bound epoch, granted scope or grant expiry for fresh work.
 -- After a miss, a stale order gate preserves its typed reason and leaves prior use of the key unknown.
 -- The Submit session routes to the serving writer while preserving the requested epoch for that writer's fresh-order check.
+-- Live row sweeps and staged-index expiry use a host-minted maintenance Permit bound to the exact database, writer epoch and nominated operation.
+-- The ordered owner consumes this Permit and checks the live seat before looking up its receipt and before appending.
+-- An ordinary writer command cannot obtain maintenance authority by supplying the reserved principal digest or by naming a maintenance mutation in either branch.
+-- Authenticated historical expiry replay retains its original principal digest and validates the original nomination.
 -- An erasure receipt still waits for home to settle the erase ledger before it is returned at ingress.
 -- A cold park archives Exact evidence through the proposed cut while the seated segment is still readable.
 -- The park invalidates the segment lease before asking the keepers to fence and returns a parked root only if the fence recovers the archived end.

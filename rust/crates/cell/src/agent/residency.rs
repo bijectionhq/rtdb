@@ -608,19 +608,11 @@ impl Residency {
 
     pub(super) async fn maintain_held(&self, hold: InUse, work: &crate::due_runner::MaintenanceWork, mover: &super::mover::Mover) -> Result<bool> {
         use crate::due_runner::MaintenanceWork;
-        use rtdb_typed::submit::{Evidence, Refusal, SWEEP_PRINCIPAL, Submit, SubmitSeal, WindowSide};
+        use rtdb_typed::submit::{Evidence, Refusal, WindowSide};
         let db = Db(hold.db_id.uuid());
         let seat = hold.attachment.upgrade().ok_or_else(not_held)?;
         if let MaintenanceWork::ExpireIndex(expiry) = work {
-            let writer = seat.handle().adapter_writer().await?;
-            let mut attempt = [0; 32];
-            attempt[..16].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
-            attempt[16..].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
-            let submit = Submit::expire_index_stage(writer.db_log.bytes(), expiry.clone(), attempt);
-            let (receipt, _) = seat.handle().adapter_submit(
-                writer.epoch, SWEEP_PRINCIPAL, submit,
-                SubmitSeal::ReceiptOnly, None, rtdb_value::labels::DecisionVisibility::unrestricted(),
-            ).await?;
+            let receipt = seat.writer().expire_index_stage(expiry.clone()).await?;
             return match receipt.adapter {
                 Some(Evidence::Applied { .. } | Evidence::Validated { .. }) => {
                     let cancellation = seat.bind_maintenance()?;

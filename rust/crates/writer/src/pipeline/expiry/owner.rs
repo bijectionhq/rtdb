@@ -6,9 +6,9 @@ use rtdb_row_deadlines::{ExpiryDeadline, RowDeadlineIndex, RowRemovals};
 use rtdb_history::row_deadline::RowAddress;
 use rtdb_log::{deadline::{RowDeadlineHead, RowDeadlineRoots}, segment_log::SeatedLog};
 use rtdb_store::register::{Db, Pool};
-use rtdb_typed::{model::TableName, seek, submit::{Evidence, ExpiryEntry, Refusal, SWEEP_PAGE_SIZE, SWEEP_PRINCIPAL, Submit, WindowSide}};
+use rtdb_typed::{model::TableName, seek, submit::{Evidence, ExpiryEntry, Refusal, SWEEP_PAGE_SIZE, WindowSide}};
 use rtdb_tx::request::RequestKind;
-use rtdb_value::{coord::{DatabaseId, LogId, TimedCut}, error::Result, labels::DecisionVisibility};
+use rtdb_value::{coord::TimedCut, error::Result};
 
 use super::{CLOCK_RETRY_MICROS, WriterCore, expiry_indexes, expiry_keys, sweep_error};
 use crate::pipeline::Role;
@@ -128,7 +128,7 @@ impl WriterCore {
 
     pub(in crate::pipeline) async fn sweep_row_expiry_page(&mut self) -> Result<bool> {
         self.require_admitted(RequestKind::Write)?;
-        let Role::Writer(epoch) = self.role() else { return Err(rtdb_log::no_writer()); };
+        let Role::Writer(_) = self.role() else { return Err(rtdb_log::no_writer()); };
         let Some(next) = self.row_expiry_due() else { return Ok(false); };
         let now = self.options.wall.now().as_micros();
         if next > now { return Ok(false); }
@@ -149,9 +149,7 @@ impl WriterCore {
                     .ok_or_else(|| sweep_error("Invalid automatic expiry table"))?;
                 Ok(ExpiryEntry { table, key: deadline.row.row_key.clone(), expires: deadline.at_micros })
             }).collect::<Result<Vec<_>>>()?;
-            let database = LogId::of(DatabaseId(self.database_id())).bytes();
-            let submit = Submit::sweep(database, basis, entries);
-            let receipt = self.writes().adapter_submit(epoch.0, SWEEP_PRINCIPAL, submit, DecisionVisibility::unrestricted()).await?;
+            let receipt = self.order_expiry_sweep(basis, entries).await?;
             match receipt.adapter {
                 Some(Evidence::Applied { .. }) => true,
                 Some(Evidence::Validated { .. }) => {

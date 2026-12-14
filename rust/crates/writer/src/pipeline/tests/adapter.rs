@@ -405,12 +405,18 @@ async fn row_expiry_deadlines_follow_the_exact_keeper_append() {
     assert_eq!(index.next_automatic_expiry(roots).await.unwrap(), Some(2_000));
     assert!(roots.fired.is_none());
 
-    let database = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(DATABASE.into_bytes())).bytes();
-    let sweep = adapter::Submit::sweep(database, writer.head().cut().basis.position(), vec![adapter::ExpiryEntry {
+    let basis = writer.head().cut().basis.position();
+    let entries = vec![adapter::ExpiryEntry {
         table: definition.table, key: adapter_key(b"soon"), expires: 2_000,
-    }]);
+    }];
     cell.at(2_000);
-    let receipt = writer.writes().adapter_submit(epoch, adapter::SWEEP_PRINCIPAL, sweep, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
+    let database = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(DATABASE.into_bytes())).bytes();
+    let sweep = adapter::Submit::sweep(database, basis, entries.clone());
+    let denied = writer.writes().adapter_submit(epoch, adapter::SWEEP_PRINCIPAL, sweep, DecisionVisibility::unrestricted())
+        .await.unwrap_err();
+    assert!(denied.is(&Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied)));
+    assert_eq!(writer.head().cut().basis.position(), basis);
+    let receipt = writer.order_expiry_sweep(basis, entries).await.unwrap();
     assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
     let after = log.head().await.unwrap();
     let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&after).await.unwrap() else { panic!("expected an open head"); };
@@ -3282,11 +3288,12 @@ use rtdb_row_deadlines::{RowDeadlineIndex};
     log.compare_row_deadline_roots(observed, fired).await.unwrap();
 
     cell.at(10_001);
-    let page = adapter::Submit::sweep(rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId::from(DATABASE)).bytes(), receipt.basis.position(), vec![
+    let basis = receipt.basis.position();
+    let entries = vec![
         adapter::ExpiryEntry { table: adapter_table(), key: adapter_key(b"gone"), expires: 10_000 },
         adapter::ExpiryEntry { table: adapter_table(), key: adapter_key(b"kept"), expires: 10_000 },
-    ]);
-    let swept = writer.writes().adapter_submit(epoch, adapter::SWEEP_PRINCIPAL, page.clone(), rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
+    ];
+    let swept = writer.order_expiry_sweep(basis, entries.clone()).await.unwrap();
     let Some(Evidence::Applied { cancelled, .. }) = &swept.adapter else { panic!("applied sweep: {swept:?}"); };
     assert_eq!(cancelled, &expected);
     let after = roots(log.head().await.unwrap());
@@ -3297,8 +3304,7 @@ use rtdb_row_deadlines::{RowDeadlineIndex};
 
     drop(writer);
     let mut reopened = cell.writer(DATABASE, 1).await;
-    let epoch = reopened.writes().adapter_writer().await.unwrap().epoch;
-    let replayed = reopened.writes().adapter_submit(epoch, adapter::SWEEP_PRINCIPAL, page, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
+    let replayed = reopened.order_expiry_sweep(basis, entries).await.unwrap();
     assert!(replayed.replayed);
     assert_eq!(replayed.adapter, swept.adapter);
 }

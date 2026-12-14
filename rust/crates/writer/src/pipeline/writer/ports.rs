@@ -135,6 +135,7 @@ pub(super) enum WriterControl {
 
 /// Typed control operations that wait for any in-flight flush cut upload to finish before running.
 pub(super) enum AfterCutControl {
+    ExpireIndexStage { permit: MaintenancePermit, reply: Reply<Receipt> },
     RedeemConflict {
         epoch: u64,
         conflict: rtdb_typed::reservation::AfterConflict,
@@ -556,6 +557,10 @@ impl WriterControl {
 impl AfterCutControl {
     pub(super) async fn execute(self, db: &mut WriterCore, status: &Observations) {
         match self {
+            Self::ExpireIndexStage { permit, reply } => {
+                let result = permit.execute(db).await;
+                finish(db, status, reply, result);
+            }
             Self::RedeemConflict { epoch, conflict, deadline, reply } => {
                 let result = db.redeem_local_conflict(epoch, conflict, deadline).await;
                 finish(db, status, reply, result);
@@ -738,7 +743,7 @@ impl WriterHandle {
         self.request(|reply| Submission::Control(Box::new(control(reply)))).await
     }
 
-    async fn call_after_cut<T>(&self, control: impl FnOnce(Reply<T>) -> AfterCutControl) -> Result<T> {
+    pub(super) async fn call_after_cut<T>(&self, control: impl FnOnce(Reply<T>) -> AfterCutControl) -> Result<T> {
         self.request(|reply| Submission::AfterCut(Box::new(control(reply)))).await
     }
 

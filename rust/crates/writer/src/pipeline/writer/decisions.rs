@@ -470,6 +470,14 @@ impl WriterCore {
     async fn retry_transaction(
         &self, request: &GuardedWrite, order: TransactionOrder<'_>, basis: Option<SpeculativeGeneration>,
     ) -> Result<Option<Receipt>> {
+        match order {
+            TransactionOrder::Maintenance(permit) => permit.check(self, request)?,
+            _ => {
+                if let Some((_, submit)) = request.adapter_submit() {
+                    maintenance_authority::require_public_submit(submit)?;
+                }
+            }
+        }
         let receipt = self.write_view().retry_receipt(request, order.authority()).await?;
         if receipt.is_none() {
             self.require_speculative_basis(basis)?;
@@ -480,6 +488,7 @@ impl WriterCore {
 
     async fn require_fresh_transaction_order(&self, request: &GuardedWrite, order: TransactionOrder<'_>) -> Result<()> {
         let (order, require_dedicated_turn) = match order {
+            TransactionOrder::Maintenance(permit) => return permit.check(self, request),
             TransactionOrder::Typed { epoch, grant, scope, require_dedicated_turn } => {
                 if let Some(scope) = scope {
                     self.require_scope_in_pool(scope.epoch, scope.pool.as_deref()).await.map_err(Anomaly::with_prior_use_unknown)?;

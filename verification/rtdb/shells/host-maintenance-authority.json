@@ -1,0 +1,29 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/writer/src/pipeline/writer/maintenance_authority.rs"],
+      "require": {
+        "maintenance is exact to the nominated database and request": "self\\.database != writer\\.database_id\\(\\) \\|\\| !std::ptr::eq\\(&self\\.request, request\\)",
+        "the permit checks the current writer epoch and append authority": "require_adapter_epoch\\(self\\.epoch\\)\\?;\\s*if writer\\.authority\\(\\)\\?\\.epoch\\.0 != self\\.epoch",
+        "the host consumes the permit on its nominated write": "async fn execute\\(self, writer: &mut WriterCore\\)[\\s\\S]+?apply_serial_transaction\\(&self\\.request, TransactionOrder::Maintenance\\(&self\\), None\\)",
+        "the public command rejects expiry in either branch": "submit\\.names_sweep\\(\\)\\.is_some\\(\\) \\|\\| submit\\.names_index_expiry\\(\\)\\.is_some\\(\\)"
+      },
+      "forbid": {
+        "a maintenance permit has no external constructor": "pub(?:\\([^)]*\\))? fn mint"
+      }
+    },
+    {
+      "paths": ["rust/crates/writer/src/pipeline/writer/decisions.rs"],
+      "require": {
+        "checking a maintenance permit or rejecting a public command precedes lookup": "TransactionOrder::Maintenance\\(permit\\) => permit\\.check\\(self, request\\)\\?,[\\s\\S]+?maintenance_authority::require_public_submit\\(submit\\)\\?;[\\s\\S]+?let receipt = self\\.write_view\\(\\)\\.retry_receipt",
+        "the fresh order rechecks the maintenance permit": "TransactionOrder::Maintenance\\(permit\\) => return permit\\.check\\(self, request\\),"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell/src/agent/residency.rs"],
+      "require": {
+        "Cell nominates expiry through its held seat's maintenance port": "seat\\.writer\\(\\)\\.expire_index_stage\\(expiry\\.clone\\(\\)\\)\\.await\\?"
+      }
+    }
+  ]
+}

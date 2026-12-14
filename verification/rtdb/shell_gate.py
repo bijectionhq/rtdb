@@ -2180,6 +2180,31 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("exact-replica-admission", law, original, (mutant,))
 
+    def test_host_maintenance_authority_mutants(self):
+        for law, original, mutant in (
+            ("maintenance is exact to the nominated database and request",
+             "self.database != writer.database_id() || !std::ptr::eq(&self.request, request)",
+             "!std::ptr::eq(&self.request, request)"),
+            ("maintenance is exact to the nominated database and request",
+             " || !std::ptr::eq(&self.request, request)", ""),
+            ("the permit checks the current writer epoch and append authority",
+             "writer.authority()?.epoch.0 != self.epoch", "false"),
+            ("the host consumes the permit on its nominated write",
+             "async fn execute(self, writer: &mut WriterCore)", "async fn execute(&self, writer: &mut WriterCore)"),
+            ("a maintenance permit has no external constructor",
+             "fn mint(database:", "pub fn mint(database:"),
+            ("the public command rejects expiry in either branch",
+             " || submit.names_index_expiry().is_some()", ""),
+            ("checking a maintenance permit or rejecting a public command precedes lookup",
+             "TransactionOrder::Maintenance(permit) => permit.check(self, request)?,", "TransactionOrder::Maintenance(_) => (),"),
+            ("the fresh order rechecks the maintenance permit",
+             "TransactionOrder::Maintenance(permit) => return permit.check(self, request),", "TransactionOrder::Maintenance(_) => return Ok(()),"),
+            ("Cell nominates expiry through its held seat's maintenance port",
+             "seat.writer().expire_index_stage(expiry.clone()).await?", "seat.handle().adapter_submit_raw(expiry.clone()).await?"),
+        ):
+            self.check_rejected_replacements("host-maintenance-authority", law, original, (mutant,))
+
+
     def test_public_health_uses_listener_lifecycle_mutants(self):
         for law, original, mutant in (
             ("the bound listener passes only its shutdown signal to public probes",
