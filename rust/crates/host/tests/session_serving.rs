@@ -1537,11 +1537,7 @@ async fn typed_text_scores_over_the_place_before_filtering_and_retracts_deleted_
     use rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence;
     use rtdb_typed::{submit::Mutation, filter::{Column, Compare, Filter}, model::{IndexDef, IndexKind, Value}, query::{Answer, Projection, Shape}};
 
-    let clock = Arc::new(AtomicI64::new(100));
-    let cell = HostedCell::new({
-        let clock = Arc::clone(&clock);
-        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
-    });
+    let (cell, clock) = HostedClock::new(100);
     let id = Uuid::from_u128(1);
     cell.create(id).await;
     let mut writer = cell.writer(id, 1).await;
@@ -1554,9 +1550,9 @@ async fn typed_text_scores_over_the_place_before_filtering_and_retracts_deleted_
         },
     });
     submit_typed!(&writer, epoch, 0, vec![Mutation::Define(definition)]);
-    clock.fetch_add(10, Ordering::SeqCst);
+    clock.advance_by(10);
     let before = submit_typed!(&writer, epoch, 1, vec![note_write(b"kept", Some("The foxes")), note_write(b"other", Some("owl owl owl"))]);
-    clock.fetch_add(61_000_000, Ordering::SeqCst);
+    clock.advance_by(61_000_000);
     assert!(writer.flush().await.unwrap().is_some());
     submit_typed!(&writer, epoch, 2, vec![note_write(b"other", None)]);
     let driver = HostedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(writer)), Arc::clone(&cell.memory));
@@ -1701,11 +1697,7 @@ async fn restricted_text_scores_ignore_invisible_epoch_advances() {
     use rtdb_typed::{model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value}, query::{Answer, Projection, Shape}, submit::{Mutation, Term}};
     use rtdb_value::labels::{LabelScope, ReaderScope};
 
-    let clock = Arc::new(AtomicI64::new(100));
-    let cell = HostedCell::new({
-        let clock = Arc::clone(&clock);
-        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
-    });
+    let (cell, clock) = HostedClock::new(100);
     let id = Uuid::from_u128(1);
     cell.create(id).await;
     let writer = cell.writer(id, 1).await;
@@ -1727,13 +1719,13 @@ async fn restricted_text_scores_ignore_invisible_epoch_advances() {
         row.columns.insert("label".into(), Term::Value(Value::Binary(vec![label])));
         mutation
     };
-    clock.fetch_add(10, Ordering::SeqCst);
+    clock.advance_by(10);
     let initial = submit_typed!(&writer, epoch, 1, vec![put(b"a", "fox", 1), put(b"b", "owl", 3)]);
-    clock.fetch_add(10, Ordering::SeqCst);
+    clock.advance_by(10);
     let invisible = submit_typed!(&writer, epoch, 2, vec![put(b"hidden", "fox fox fox fox", 2)]);
-    clock.fetch_add(10, Ordering::SeqCst);
+    clock.advance_by(10);
     let within = submit_typed!(&writer, epoch, 3, vec![put(b"c", "lynx", 3)]);
-    clock.fetch_add(10, Ordering::SeqCst);
+    clock.advance_by(10);
     let outside = submit_typed!(&writer, epoch, 4, vec![put(b"d", "hare", 3)]);
 
     let driver = HostedDatabase::new(DatabaseHandle::open(Arc::new(writer)), Arc::clone(&cell.memory));
@@ -1964,11 +1956,7 @@ async fn weighted_fuse_reads_filtered_tables_at_one_cut_across_compaction() {
     };
     use rtdb_value::labels::ReaderScope;
 
-    let clock = Arc::new(AtomicI64::new(100));
-    let cell = HostedCell::new({
-        let clock = Arc::clone(&clock);
-        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
-    });
+    let (cell, clock) = HostedClock::new(100);
     let id = Uuid::from_u128(1);
     cell.create(id).await;
     let writer = Arc::new(cell.writer(id, 1).await);
@@ -1991,10 +1979,10 @@ async fn weighted_fuse_reads_filtered_tables_at_one_cut_across_compaction() {
         row.columns.insert("v".into(), Term::Value(embedding));
         Mutation::Put { table: right_table.clone(), row }
     };
-    clock.fetch_add(61_000_000, Ordering::SeqCst);
+    clock.advance_by(61_000_000);
     submit_typed!(&writer, epoch, 1, vec![note_write(b"excluded", Some("fox")), note_write(b"same", Some("fox"))]);
     writer.flush().await.unwrap().unwrap();
-    clock.fetch_add(61_000_000, Ordering::SeqCst);
+    clock.advance_by(61_000_000);
     let cut = submit_typed!(&writer, epoch, 2, vec![
         vector(b"same", Value::Vector(vec![F32(1.0), F32(0.0)])), vector(b"null", Value::Null),
     ]).basis.position();
@@ -2812,11 +2800,7 @@ async fn typed_decimal_totals_apply_overflow_after_signed_sections_and_places_ar
     use rtdb_index::total::Overflow;
     use rtdb_value::{error::{IncorrectKind, Kind}, labels::ReaderScope};
 
-    let clock = Arc::new(AtomicI64::new(100));
-    let cell = HostedCell::new({
-        let clock = Arc::clone(&clock);
-        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
-    });
+    let (cell, clock) = HostedClock::new(100);
     let id = Uuid::from_u128(1);
     cell.create(id).await;
     let mut writer = cell.writer(id, 1).await;
@@ -2841,19 +2825,19 @@ async fn typed_decimal_totals_apply_overflow_after_signed_sections_and_places_ar
         op
     };
     let large = 10i128.pow(38) - 1;
-    clock.fetch_add(10, Ordering::SeqCst);
+    clock.advance_by(10);
     let overflowing = submit_typed!(&writer, epoch, 1, vec![
         put(b"a", b"public", "sales", Some(large)), put(b"b", b"public", "sales", Some(large)),
         put(b"c", b"public", "returns", Some(-large)), put(b"d", b"public", "returns", Some(-large)),
     ]);
     assert!(matches!(overflowing.adapter, Some(Evidence::Applied { .. })));
-    clock.fetch_add(61_000_000, Ordering::SeqCst);
+    clock.advance_by(61_000_000);
     assert!(writer.flush().await.unwrap().is_some());
     let offset = submit_typed!(&writer, epoch, 2, vec![
         put(b"a", b"west", "sales", Some(-large)), put(b"c", b"west", "returns", Some(large)),
     ]);
     assert!(matches!(offset.adapter, Some(Evidence::Applied { .. })));
-    clock.fetch_add(10, Ordering::SeqCst);
+    clock.advance_by(10);
     let retracted = submit_typed!(&writer, epoch, 3, vec![put(b"b", b"public", "sales", None)]);
     assert!(matches!(retracted.adapter, Some(Evidence::Applied { .. })));
 
@@ -2895,11 +2879,7 @@ async fn typed_totals_use_signed_sections_at_historical_and_current_cuts() {
     use rtdb_typed::{submit::{Evidence, Mutation, Term}, model::{ColumnDef, ColumnType, IndexDef, IndexKind, Row, ValidTime, Value}, query::{Answer, Projection, Shape, Staged}};
     use rtdb_value::labels::{LabelScope, ReaderScope};
 
-    let clock = Arc::new(AtomicI64::new(100));
-    let cell = HostedCell::new({
-        let clock = Arc::clone(&clock);
-        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
-    });
+    let (cell, clock) = HostedClock::new(100);
     let id = Uuid::from_u128(1);
     cell.create(id).await;
     let mut writer = cell.writer(id, 1).await;
@@ -2941,7 +2921,7 @@ async fn typed_totals_use_signed_sections_at_historical_and_current_cuts() {
         put(b"other-place", b"other", "picked", Value::Int64(19), 1),
     ]);
     assert!(matches!(at.adapter, Some(Evidence::Applied { .. })));
-    clock.fetch_add(61_000_000, Ordering::SeqCst);
+    clock.advance_by(61_000_000);
     assert!(writer.flush().await.unwrap().is_some());
     let head = submit_typed!(&writer, epoch, 2, vec![
         put(b"a", b"public", "elsewhere", Value::Int64(19), 2),
@@ -3606,11 +3586,7 @@ async fn a_grouped_expiry_replacement_preserves_its_old_total_after_flush_and_ta
     };
     use rtdb_value::labels::ReaderScope;
 
-    let clock = Arc::new(AtomicI64::new(100));
-    let cell = HostedCell::new({
-        let clock = Arc::clone(&clock);
-        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
-    });
+    let (cell, clock) = HostedClock::new(100);
     let id = Uuid::from_u128(1);
     cell.create(id).await;
     let writer = cell.writer(id, 1).await;
@@ -3633,9 +3609,9 @@ async fn a_grouped_expiry_replacement_preserves_its_old_total_after_flush_and_ta
         row.expires = Some(Instant::At(expires));
         Mutation::Put { table, row }
     };
-    clock.store(110, Ordering::SeqCst);
+    clock.advance_to(110);
     let before = submit_typed!(&writer, epoch, 2, vec![event("old", -9, 120)]).basis.position();
-    clock.store(130, Ordering::SeqCst);
+    clock.advance_to(130);
     let replaced = submit_typed!(&writer, epoch, 3, vec![event("new", 23, 1_000)]);
     assert!(matches!(replaced.adapter, Some(Evidence::Applied { .. })));
     writer.flush().await.unwrap();
@@ -3658,11 +3634,7 @@ async fn a_family_resolution_folds_only_the_expired_child_event() {
     use rtdb_typed::{model::{IndexDef, IndexKind, OnExpire}, query::{Answer, Shape}, submit::{EraseUnits, Evidence, Instant, Mutation}};
     use rtdb_value::labels::ReaderScope;
 
-    let clock = Arc::new(AtomicI64::new(100));
-    let cell = HostedCell::new({
-        let clock = Arc::clone(&clock);
-        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
-    });
+    let (cell, clock) = HostedClock::new(100);
     let parent_id = Uuid::from_u128(1);
     let child_id = Uuid::from_u128(2);
     cell.create(parent_id).await;
@@ -3691,17 +3663,17 @@ async fn a_family_resolution_folds_only_the_expired_child_event() {
         row.expires = Some(Instant::At(expires));
         Mutation::Put { table, row }
     };
-    clock.store(110, Ordering::SeqCst);
+    clock.advance_to(110);
     let rows = vec![event(b"expired", 120, &units), event(b"live", 1_000, &units)];
     assert!(matches!(submit_typed!(&child, child_epoch, 1, rows).adapter, Some(Evidence::Applied { .. })));
 
-    clock.store(130, Ordering::SeqCst);
+    clock.advance_to(130);
     let erased = submit_typed!(parent.handle(), parent_epoch, 2, vec![Mutation::Erase(EraseUnits {
         units, permit: [9; 32], hold: None,
     })]);
     assert!(matches!(erased.adapter, Some(Evidence::Applied { .. })));
     cell.past_lease();
-    clock.store(140, Ordering::SeqCst);
+    clock.advance_to(140);
     let later = submit_typed!(&child, child_epoch, 2, vec![event(b"other", 1_000, &BTreeSet::new())]);
     assert!(matches!(later.adapter, Some(Evidence::Applied { .. })));
 
@@ -3954,11 +3926,7 @@ async fn adapter_changes_keep_the_receipted_slot_and_resend_the_survivor_at_the_
     use rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest};
     use rtdb_typed::submit::{EraseUnits, Mutation};
 
-    let clock = Arc::new(AtomicI64::new(100));
-    let cell = HostedCell::new({
-        let clock = Arc::clone(&clock);
-        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
-    });
+    let (cell, clock) = HostedClock::new(100);
     let id = Uuid::from_u128(2);
     cell.create(id).await;
     let writer = cell.writer(id, 1).await;
@@ -3967,16 +3935,16 @@ async fn adapter_changes_keep_the_receipted_slot_and_resend_the_survivor_at_the_
     let start = submit_typed!(&writer, epoch, 9, vec![notes_definition()]).basis.position();
     let Mutation::Put { table: named, mut row } = note_write(b"one", Some("private")) else { unreachable!() };
     row.units.insert(b"unit/erase".to_vec());
-    clock.store(110, Ordering::SeqCst);
+    clock.advance_to(110);
     let private = submit_typed!(&writer, epoch, 1, vec![Mutation::Put { table: named, row }]).basis.position();
-    clock.store(120, Ordering::SeqCst);
+    clock.advance_to(120);
     let public = submit_typed!(&writer, epoch, 2, vec![
         note_write(b"one", Some("public")),
         note_write(b"masked-head", Some("older")),
     ]).basis.position();
     let Mutation::Put { table: named, mut row } = note_write(b"masked-head", Some("private")) else { unreachable!() };
     row.units.insert(b"unit/erase".to_vec());
-    clock.store(125, Ordering::SeqCst);
+    clock.advance_to(125);
     let masked = submit_typed!(&writer, epoch, 5, vec![Mutation::Put { table: named, row }]).basis.position();
     let seat = Seat::new(writer);
     let driver = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
@@ -3989,11 +3957,11 @@ async fn adapter_changes_keep_the_receipted_slot_and_resend_the_survivor_at_the_
     let event_key = touches[0].event_key;
     assert!(matches!(touches[0].change, AdapterChange::Put { .. }));
 
-    clock.store(130, Ordering::SeqCst);
+    clock.advance_to(130);
     let erased = submit_typed!(seat.handle(), epoch, 3, vec![Mutation::Erase(EraseUnits {
         units: BTreeSet::from([b"unit/erase".to_vec()]), permit: [9; 32], hold: None,
     })]).basis.position();
-    clock.store(140, Ordering::SeqCst);
+    clock.advance_to(140);
     submit_typed!(seat.handle(), epoch, 4, vec![note_write(b"one", Some("later"))]);
     let AdapterChanges::Touches { touches, .. } = driver.adapter_changes(request.clone(), &cancel).await.unwrap()
         else { panic!("address-only change page") };
@@ -4406,11 +4374,7 @@ async fn typed_memory_and_durable_paths_answer_the_same_pages_guards_and_interes
     use rtdb_typed::{interest::Selection, query::Answer, submit::{Evidence, Guard, Refusal}};
     use rtdb_value::labels::ReaderScope;
 
-    let clock = Arc::new(AtomicI64::new(100));
-    let cell = HostedCell::new({
-        let clock = Arc::clone(&clock);
-        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
-    });
+    let (cell, clock) = HostedClock::new(100);
     let id = Uuid::from_u128(1);
     cell.create(id).await;
     let mut writer = cell.writer(id, 1).await;
@@ -4428,12 +4392,12 @@ async fn typed_memory_and_durable_paths_answer_the_same_pages_guards_and_interes
         let receipt = writer.adapter_submit(epoch, [4; 32], request.clone(), rtdb_typed::submit::SubmitSeal::ReceiptOnly, None, authority.clone()).await.unwrap().0;
         assert!(matches!(memory.submit(&request, [4; 32], &authority, receipt.system_time).unwrap(), Evidence::Applied { .. }));
         cuts.push((receipt.basis.position(), memory.cut().basis.position()));
-        clock.fetch_add(61_000_000, Ordering::SeqCst);
+        clock.advance_by(61_000_000);
         if number == 1 { assert!(writer.flush().await.unwrap().is_some()); }
     }
     let mut guard = typed_submit(*id.as_bytes(), 10, vec![note_write(b"c", Some("fox"))]);
     guard.guards.push(Guard::Absent { predicate: notes_rows(1, false, None).predicate });
-    assert_eq!(memory.submit(&guard, [4; 32], &authority, Timestamp(clock.load(Ordering::SeqCst))).unwrap_err(), Refusal::AssertFailed { guard: 0 });
+    assert_eq!(memory.submit(&guard, [4; 32], &authority, clock.now()).unwrap_err(), Refusal::AssertFailed { guard: 0 });
     let refusal = writer.adapter_submit(epoch, [4; 32], guard, rtdb_typed::submit::SubmitSeal::ReceiptOnly, None, authority).await.unwrap().0;
     assert!(matches!(refusal.adapter, Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0 }))));
     let seat = Seat::new(writer);
@@ -4443,7 +4407,7 @@ async fn typed_memory_and_durable_paths_answer_the_same_pages_guards_and_interes
     for _ in 0..2 {
         let query = notes_rows(1, false, after.take());
         let (durable, _) = driver.adapter_read(vec![query.clone()], None, AdapterReadEvidence::None, &scope, &cancellation, false).await.unwrap();
-        let embedded = memory.read(&[query], None, &scope, 1 << 20, Timestamp(clock.load(Ordering::SeqCst)), None).await.unwrap();
+        let embedded = memory.read(&[query], None, &scope, 1 << 20, clock.now(), None).await.unwrap();
         let (durable, next) = answered_rows(&durable);
         let Answer::Rows { rows, resume } = &embedded.result.answers[0].answer else { panic!("embedded rows") };
         assert_eq!(durable.iter().map(|(row, _)| row).collect::<Vec<_>>(), rows.iter().map(|(row, _)| row).collect::<Vec<_>>());
