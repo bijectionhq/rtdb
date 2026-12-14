@@ -314,7 +314,7 @@ async fn pgwire_timezone_controls_have_distinct_tags_and_rollback_together() {
     let invalid = parse("SET TIME ZONE 'Mars/Olympus'");
     let Err(error) = session.execute_control_with(&invalid, &[], &token, options).await else { panic!("unknown zone accepted"); };
     assert_eq!(error.category(), rtdb_value::error::AnomalyCategory::Incorrect);
-    assert_eq!(error.code.name, "rtdb.value/invalid-timezone");
+    assert_eq!(error.code, rtdb_value::errors::INVALID_TIMEZONE);
     assert_eq!(error.message.as_deref(), Some("Unknown time-zone ID: Mars/Olympus"));
     assert_eq!(session.state().effective_timezone(), "America/New_York");
     session.execute_control_with(&parse("ROLLBACK"), &[], &token, options).await.unwrap();
