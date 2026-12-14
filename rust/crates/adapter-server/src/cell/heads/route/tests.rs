@@ -2091,10 +2091,11 @@ fn heads_reports_the_declared_loss_successors_surviving_basis() {
 
     let names = fixture.registers.control_records();
     let observed = names.named(&cell, lost).await.unwrap().unwrap();
+    let birth_access = observed.value.birth_access.clone();
     let surviving = SurvivingCut { position: 1, time_micros: Some(5) };
     let record = NamedRecord { loss: Some(LossRecord { successor, surviving, stage: LossStage::Pending }), ..observed.value };
     names.replace_named(&cell, lost, &observed.tag, &record).await.unwrap().applied().unwrap();
-    names.create_named(&cell, successor, &NamedRecord { succeeds: Some(lost), ..NamedRecord::new("orders") })
+    names.create_named(&cell, successor, &NamedRecord { succeeds: Some(lost), birth_access, ..NamedRecord::new("orders") })
         .await.unwrap().applied().unwrap();
     let keepers: Vec<_> = writer.segment().genesis.members[..2].iter().map(|member| member.keeper).collect();
     for keeper in &keepers { fixture.memory.stop(*keeper); }
@@ -2104,8 +2105,8 @@ fn heads_reports_the_declared_loss_successors_surviving_basis() {
         successor: Some((pool_id(), address(successor).db)),
     }), Bytes::from(serde_json::json!({"predecessor": hot.version.0}).to_string())).await.unwrap();
     for keeper in keepers { fixture.memory.restart_without_wal(keeper); }
-    let observed = fixture.registers.control_records().name(&pool, "orders").await.unwrap().unwrap();
-    fixture.registers.control_records().put_name(&pool, "orders", Some(&observed), &NameRecord::bound(successor)).await.unwrap();
+    names.succeed_name(&cell, &pool, "orders", lost, successor).await.unwrap();
+    assert_eq!(names.read_named_route(&cell, "orders").await.unwrap().unwrap().value.database, successor);
 
     let loss_birth = ForkedBirth::new(successor.0.into(), ForkOrigin::SucceedsLoss {
         lost: lost.0.into(),
@@ -2122,7 +2123,7 @@ fn heads_reports_the_declared_loss_successors_surviving_basis() {
     successor_log.scoped_heads.as_ref().unwrap().publish_fork_birth(&birth).await.unwrap();
 
     let answered = fixture.read(reader(&["orders"]).await, &[query(successor)]).await.pop().unwrap();
-    assert!(matches!(answered.head, Some(Kind::Awake(_))));
+    assert!(matches!(answered.head, Some(Kind::Awake(_))), "{:?}", answered.head);
     let floor = answered.restorable_floor.unwrap();
     assert_eq!(floor.cut, Some(proto::Cut { database_id: query(successor).database_id, position: 1, time_micros: Some(5) }));
     let Some(Evidence::ForkBirth(evidence)) = floor.evidence else { panic!("expected signed loss birth evidence") };
