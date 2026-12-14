@@ -3150,6 +3150,8 @@ message ChangeWriterReceipt {
   Cut commit = 1;
   // The opaque 32-byte identity of the event within the commit.
   bytes event_key = 2;
+  // The original write admission of the readable event. Omitted from redaction and repair records.
+  rtdb.admission.v1.WriteAdmission write_admission = 3;
 }
 
 message RowChangeGroup {

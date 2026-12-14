@@ -2497,6 +2497,19 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("authz-ordered-admission", law, original, (mutant,))
 
+    def test_change_feed_admission_mutants(self):
+        for law, original, mutant in (
+            ("only actual readable nonredacted events project stored admission",
+             "visible && !source_redacted && !matches!(change, AdapterChange::ErasedDelete)", "visible"),
+            ("the feed exposes exact admission only when the selected event remains visible",
+             "touch.admission.as_ref().filter(|_| touch.visible && !touch.withheld)", "touch.admission.as_ref()"),
+            ("erased address markers never read stored admission",
+             "writer_receipt(at, key, None)", "writer_receipt(at, key, admission)"),
+            ("feed release decodes only canonical bounded admission bytes",
+             "|| admission.encode_to_vec() != bytes", ""),
+        ):
+            self.check_rejected_replacements("authz-feed-admission", law, original, (mutant,))
+
     def test_authority_cut_mutants(self):
         self.check_rejected_replacements(
             "authz-receipt-birth", "the protected peer checks the live data node before reading or binding",
@@ -14759,9 +14772,9 @@ class ShellTests(unittest.TestCase):
              "HostedChange::ErasedAddress { .. } => touch.visible.then(|| change.clone())",
              "HostedChange::ErasedAddress { .. } => Some(change.clone())"),
             ("positioned erased images reuse their receipt after interest and visibility admission",
-             "writer_receipt(touch.at, touch.event_key)?", "writer_receipt(touch.at, [0; 32])?"),
+             "writer_receipt(touch.at, touch.event_key, admission)?", "writer_receipt(touch.at, [0; 32], admission)?"),
             ("retained markers use the signed position under their own interest on every page",
-             "writer_receipt(at, key)?", "writer_receipt(at, [0; 32])?"),
+             "writer_receipt(at, key, None)?", "writer_receipt(at, [0; 32], None)?"),
             ("retained markers use the signed position under their own interest on every page",
              "(key.as_slice(), interest) <= (after.event_key.as_ref(), after.interest)",
              "(key.as_slice(), interest) < (after.event_key.as_ref(), after.interest)"),

@@ -3205,6 +3205,7 @@
    "rtdb.data.v1.ChangeRangeCompleteness.range=2",
    "rtdb.data.v1.ChangeWriterReceipt.commit=1",
    "rtdb.data.v1.ChangeWriterReceipt.event_key=2",
+   "rtdb.data.v1.ChangeWriterReceipt.write_admission=3",
    "rtdb.data.v1.ChangesCommand.acknowledge_cursor=6",
    "rtdb.data.v1.ChangesCommand.open=1",
    "rtdb.data.v1.ChangesCommand.register_authority=7",

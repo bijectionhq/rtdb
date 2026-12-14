@@ -1319,6 +1319,7 @@ impl change_feed::ChangeFeedPort for FeedBackend {
             event: Some(proto::row_event::Event::Touched(proto::Empty {})),
             before: Vec::new(),
             writer_receipt: Some(proto::ChangeWriterReceipt {
+                write_admission: None,
                 commit: Some(proto::Cut { database_id: to_wire(read.open.database), position: head, time_micros: None }),
                 event_key: Bytes::from_static(&[7; 32]),
             }),
@@ -1506,6 +1507,7 @@ fn positioned_change_reply_checks_delivery_count_and_shared_image_bytes() {
         interest: 1, table: Some(items()), place: Bytes::from_static(b"home"), id: Bytes::from_static(b"a"),
         event: Some(proto::row_event::Event::Put(0)), before: vec![0],
         writer_receipt: Some(proto::ChangeWriterReceipt {
+            write_admission: None,
             commit: Some(cut(1)), event_key: Bytes::from_static(&[7; 32]),
         }),
     };
@@ -2094,7 +2096,7 @@ fn adapter_feed_reply_rejects_mismatched_change_coverage() {
         id: Bytes::from_static(b"a"),
         event: Some(event),
         before: Vec::new(),
-        writer_receipt: Some(proto::ChangeWriterReceipt { commit: Some(cut(7)), event_key: Bytes::from_static(&[7; 32]) }),
+        writer_receipt: Some(proto::ChangeWriterReceipt { write_admission: None, commit: Some(cut(7)), event_key: Bytes::from_static(&[7; 32]) }),
     };
     let group = |events| proto::RowChangeGroup { at: 7, events };
     page.groups = vec![group(vec![event(7, "items", proto::row_event::Event::Touched(proto::Empty {}))])];
@@ -3645,7 +3647,7 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
                 interest: 9,
                 table: Some(table.clone()),
                 event: Some(proto::row_event::Event::ErasedAddress(proto::Empty {})),
-                writer_receipt: Some(proto::ChangeWriterReceipt { commit: Some(cut(3)), event_key: vec![6; 32].into() }),
+                writer_receipt: Some(proto::ChangeWriterReceipt { write_admission: None, commit: Some(cut(3)), event_key: vec![6; 32].into() }),
                 ..Default::default()
             }],
         }],

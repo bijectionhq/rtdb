@@ -52,6 +52,7 @@ pub struct AdapterTouch {
     pub event_key: [u8; 32],
     pub key: Vec<u8>,
     pub change: AdapterChange,
+    pub admission: Option<rtdb_format::event::EventAdmission>,
     pub before: Vec<(Interval, StructFields<Value>)>,
     pub visible: bool,
     pub withheld: bool,
@@ -708,6 +709,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
             let receipt = change_event_key(table, ChangeEventOrder::RangeErase, &[lo, range_end]);
             if request.retains_event(at, receipt) && within_frontier(at, receipt) {
                 touches.push(AdapterTouch {
+                    admission: None,
                     at, event_key: receipt, key: lo.clone(),
                     change: AdapterChange::Erase { end: hi.clone() }, before: Vec::new(), visible, withheld, latest_erasure,
                 });
@@ -722,6 +724,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
                 let StoredOperation::Put(cells) = &event.operation else { continue };
                 let change = AdapterChange::Put { cells: cells.clone(), valid: event.valid_time };
                 touches.push(AdapterTouch {
+                    admission: None,
                     at, event_key: receipt,
                     key: key.clone(), change, before: Vec::new(),
                     visible: readable_at(head, table, event, t_e, position, scope),
@@ -816,6 +819,7 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
         let erase_receipt = change_event_key(table, ChangeEventOrder::Ledger, &[&newest.iid.0]);
         if request.retains_event(at, erase_receipt) && within_frontier(at, erase_receipt) {
             touches.push(AdapterTouch {
+                admission: None,
                 at, event_key: erase_receipt, key: key.to_vec(),
                 change: AdapterChange::Erase { end: erase_end() }, visible,
                 before: Vec::new(), withheld, latest_erasure,
@@ -831,6 +835,7 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
         {
             budget.charge(Value::document_retained_bytes(cells)? as u64)?;
             touches.push(AdapterTouch {
+                admission: None,
                 at, event_key: image_receipt, key: key.to_vec(),
                 change: AdapterChange::Put { cells: cells.clone(), valid: survivor.valid_time },
                 before: Vec::new(), visible: true, withheld, latest_erasure,
@@ -880,7 +885,10 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
                 visible = admits_marker();
             }
         }
-        touches.push(AdapterTouch { at, event_key: receipt, key: key.to_vec(), change, before, visible, withheld, latest_erasure });
+        let admission = (visible && !source_redacted && !matches!(change, AdapterChange::ErasedDelete))
+            .then(|| event.admission.clone()).flatten();
+        if let Some(admission) = &admission { budget.charge(admission.encoded().len() as u64)?; }
+        touches.push(AdapterTouch { at, event_key: receipt, key: key.to_vec(), change, admission, before, visible, withheld, latest_erasure });
     }
     Ok(latest_erasure)
 }
@@ -1210,7 +1218,8 @@ mod tests {
             system_from: Timestamp(50), valid_time: Interval::ALL, recency: None, operation,
         };
         let put = |label| StoredOperation::Put(StructFields::from([("hold".into(), Value::Binary(vec![label]))]));
-        let delete = row(3, StoredOperation::Delete);
+        let mut delete = row(3, StoredOperation::Delete);
+        delete.admission = Some(rtdb_format::event::EventAdmission::from_encoded(b"opaque encoded evidence").unwrap());
         let receipt = writer_change_key(&table, delete.header());
         let key = row_key(b"queue", b"job");
         let scoped = ReaderScope::scoped(LabelScope { read: BTreeSet::from([vec![7]]), ..LabelScope::default() });
@@ -1253,6 +1262,8 @@ mod tests {
             let touch = touches.last().expect("the delete receipt");
             assert_eq!(touch.event_key, receipt);
             assert_eq!((&touch.change, touch.visible), (&expected.0, expected.1));
+            let carries_admission = expected.1 && matches!(expected.0, AdapterChange::Delete);
+            assert_eq!(touch.admission.is_some(), carries_admission);
             assert_eq!(touch.before.len(), usize::from(expected.2.is_some()));
             if let Some(label) = expected.2 {
                 assert_eq!(touch.before[0].1.get("hold"), Some(&Value::Binary(vec![label])));
@@ -1519,6 +1530,7 @@ mod tests {
             (row(table.clone(), 0, false), [11; 32]),
         ]).unwrap();
         let surviving = AdapterTouch {
+            admission: None,
             at: 6, event_key: receipt(5), key: row_key(b"place", b"id"), change: AdapterChange::Delete,
             before: Vec::new(), visible: true, withheld: false, latest_erasure: None,
         };

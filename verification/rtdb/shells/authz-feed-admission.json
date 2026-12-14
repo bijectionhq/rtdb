@@ -1,0 +1,29 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/database/src/feeds/adapter_changes.rs"
+      ],
+      "require": {
+        "only actual readable nonredacted events project stored admission": "(?s)let admission = \\(visible && !source_redacted && !matches!\\(change, AdapterChange::ErasedDelete\\)\\)\\s*\\.then\\(\\|\\| event\\.admission\\.clone\\(\\)\\)\\.flatten\\(\\);.*?AdapterTouch \\{ at, event_key: receipt, key: key\\.to_vec\\(\\), change, admission, before, visible, withheld, latest_erasure \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-protocol/src/pages.rs"
+      ],
+      "require": {
+        "the feed exposes exact admission only when the selected event remains visible": "(?s)write_admission: admission\\.map\\(\\|held\\| rtdb_wire::admission::decode_write_admission\\(held\\.encoded\\(\\)\\)\\).*?if let Some\\(selected\\) = selected \\{\\s*let admission = touch\\.admission\\.as_ref\\(\\)\\.filter\\(\\|_\\| touch\\.visible && !touch\\.withheld\\);\\s*groups\\.entry\\(touch\\.at\\)\\.or_default\\(\\)\\.push\\(InterestChange \\{\\s*interest, change: selected, writer_receipt: Some\\(writer_receipt\\(touch\\.at, touch\\.event_key, admission\\)\\?\\),",
+        "erased address markers never read stored admission": "change: HostedChange::ErasedAddress \\{ table: name\\.clone\\(\\) \\},\\s*writer_receipt: Some\\(writer_receipt\\(at, key, None\\)\\?\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/wire/src/admission.rs"
+      ],
+      "require": {
+        "feed release decodes only canonical bounded admission bytes": "(?s)pub fn decode_write_admission\\(bytes: &\\[u8\\]\\).*?admission\\.encode_to_vec\\(\\) != bytes.*?admission\\.client_tag\\.as_ref\\(\\)\\.map\\(ClientAdmissionTag::try_from\\)\\.transpose\\(\\)\\?;\\s*Ok\\(admission\\)"
+      }
+    }
+  ]
+}

@@ -778,5 +778,7 @@ invariant BirthOffsetZero {
 -- The original event fingerprint commits the same bytes the event supplies to authorized release.
 -- Copying or compacting a retained event preserves those bytes unmodified.
 -- Replacing an erased event with a synthetic mask removes its write admission from the rewritten history.
+-- Typed feed projection places original admission evidence only on the writer receipt of a readable event.
+-- A redacted writer receipt and a repair event carry no admission evidence, even where an address or surviving image remains readable.
 -- Unstamped births and restores omit the optional cover.
 -- A root with no named generations emits no GlobalGenerations section.

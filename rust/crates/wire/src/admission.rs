@@ -11,6 +11,20 @@ pub fn encode_write_admission(recorded: &WriteAdmission) -> Vec<u8> {
     v1::WriteAdmission::from(recorded).encode_to_vec()
 }
 
+/// Opens the exact canonical protobuf of admission bytes from an authenticated retained event.
+pub fn decode_write_admission(bytes: &[u8]) -> Result<v1::WriteAdmission> {
+    use prost::Message as _;
+    let admission = v1::WriteAdmission::decode(bytes).map_err(|_| invalid_write_admission())?;
+    let provenance = admission.provenance.as_ref().ok_or_else(invalid_write_admission)?;
+    if provenance.version != PermitProvenance::VERSION || provenance.actor.is_none()
+        || provenance.authority.is_none() || provenance.position.is_none() || admission.encode_to_vec() != bytes
+    {
+        return Err(invalid_write_admission());
+    }
+    admission.client_tag.as_ref().map(ClientAdmissionTag::try_from).transpose()?;
+    Ok(admission)
+}
+
 impl TryFrom<&v1::ClientAdmissionTag> for ClientAdmissionTag {
     type Error = Anomaly;
 

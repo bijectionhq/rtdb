@@ -248,6 +248,7 @@ mod tests {
         let event = |before: Vec<Row>, after: Row| InterestChange {
             interest: 7,
             writer_receipt: Some(proto::ChangeWriterReceipt {
+                write_admission: None,
                 commit: Some(proto::Cut { database_id: Bytes::from_static(&[9; 16]), position: 9, time_micros: Some(12) }),
                 event_key: Bytes::from(vec![after.id[0]; 32]),
             }),
@@ -281,6 +282,7 @@ mod tests {
             interest: 7,
             change: HostedChange::ErasedAddress { table: TableName::new("app", "records").unwrap() },
             writer_receipt: Some(proto::ChangeWriterReceipt {
+                write_admission: None,
                 commit: Some(proto::Cut { database_id: Bytes::from_static(&[9; 16]), position: 9, time_micros: Some(12) }),
                 event_key: Bytes::from_static(&[2; 32]),
             }),

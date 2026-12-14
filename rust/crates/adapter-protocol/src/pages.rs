@@ -176,11 +176,13 @@ async fn project_change_window<A>(
     };
     let incomplete = || Reason::IncompleteHistory(proto::Empty {});
     let mut groups = BTreeMap::<u64, Vec<SharedChange>>::new();
-    let writer_receipt = |at, event_key: [u8; 32]| -> Outcome<proto::ChangeWriterReceipt> {
+    let writer_receipt = |at, event_key: [u8; 32], admission: Option<&rtdb_format::event::EventAdmission>| -> Outcome<proto::ChangeWriterReceipt> {
         let time = times.get(&at).ok_or_else(incomplete)?;
         Ok(proto::ChangeWriterReceipt {
             commit: Some(proto::Cut { database_id: to_wire(database), position: at, time_micros: Some(time.0) }),
             event_key: event_key.to_vec().into(),
+            write_admission: admission.map(|held| rtdb_wire::admission::decode_write_admission(held.encoded()))
+                .transpose().map_err(|_| incomplete())?,
         })
     };
     for (name, scope, keyed, touches, markers) in touched {
@@ -229,8 +231,9 @@ async fn project_change_window<A>(
                     HostedChange::ErasedRange { .. } | HostedChange::ErasedAddress { .. } => touch.visible.then(|| change.clone()),
                 };
                 if let Some(selected) = selected {
+                    let admission = touch.admission.as_ref().filter(|_| touch.visible && !touch.withheld);
                     groups.entry(touch.at).or_default().push(InterestChange {
-                        interest, change: selected, writer_receipt: Some(writer_receipt(touch.at, touch.event_key)?),
+                        interest, change: selected, writer_receipt: Some(writer_receipt(touch.at, touch.event_key, admission)?),
                     });
                 }
             }
@@ -253,7 +256,7 @@ async fn project_change_window<A>(
                 }
                 groups.entry(at).or_default().push(InterestChange {
                     interest, change: HostedChange::ErasedAddress { table: name.clone() },
-                    writer_receipt: Some(writer_receipt(at, key)?),
+                    writer_receipt: Some(writer_receipt(at, key, None)?),
                 });
             }
         }
@@ -741,6 +744,7 @@ mod tests {
         let point = rtdb_value::place::row_key(place, b"id");
         let point_end = [point.as_slice(), &[0u8]].concat();
         let erase = |ordinal, key, end| rtdb_database::feeds::AdapterTouch {
+            admission: None,
             at: 1, event_key: [ordinal; 32], key, change: AdapterChange::Erase { end },
             before: Vec::new(), visible: true, withheld: false, latest_erasure: Some(1),
         };
@@ -783,6 +787,7 @@ mod tests {
             let denied = !request.scope.for_table(true).admits(Some(b"blue"));
             self.0.lock().unwrap().push(request.scope);
             let touches = (1..=self.1.max(1)).rev().map(|id| rtdb_database::feeds::AdapterTouch {
+                admission: None,
                 at: 1,
                 event_key: [id; 32],
                 key: rtdb_value::place::row_key(b"home", &[id]),
@@ -825,6 +830,7 @@ mod tests {
         let place = b"home";
         let id = b"one";
         let touch = |at, change, before| rtdb_database::feeds::AdapterTouch {
+            admission: None,
             at, event_key: [at as u8; 32], key: rtdb_value::place::row_key(place, id),
             change, before, visible: true, withheld: false, latest_erasure: None,
         };
@@ -906,6 +912,7 @@ mod tests {
             InterestChange {
                 interest,
                 writer_receipt: Some(proto::ChangeWriterReceipt {
+                    write_admission: None,
                     commit: Some(proto::Cut { database_id: to_wire(DatabaseId([1; 16])), position: 1, time_micros: Some(5) }),
                     event_key: vec![2; 32].into(),
                 }),
@@ -953,6 +960,7 @@ mod tests {
         interests.register_scoped(1, selection("items", &[b"home"]), ReaderScope::Unrestricted, None).unwrap();
         interests.register_scoped(2, selection("items", &[b"idle"]), ReaderScope::Unrestricted, None).unwrap();
         let touches = (1..=2).map(|key| rtdb_database::feeds::AdapterTouch {
+            admission: None,
             at: 9, event_key: [key; 32], key: rtdb_value::place::row_key(b"home", &[key]),
             change: AdapterChange::Delete, before: Vec::new(), visible: true, withheld: false, latest_erasure: None,
         }).collect();
@@ -975,7 +983,11 @@ mod tests {
 
     #[tokio::test]
     async fn positioned_change_pages_reuse_an_erased_events_receipt_without_returning_its_key() {
+        use rtdb_value::admission::{AuthorityPosition, ClientAdmissionTag, PermitOrigin, PermitProvenance, WriteAdmission};
+        use rtdb_value::tenant::TenantSelector;
+
         let touch = |key, change, visible| rtdb_database::feeds::AdapterTouch {
+            admission: None,
             at: 1, event_key: [key; 32], key: rtdb_value::place::row_key(b"home", &[key]), change,
             before: Vec::new(), visible, withheld: false, latest_erasure: None,
         };
@@ -986,10 +998,21 @@ mod tests {
         interests.register_scoped(3, selection("items", &[b"elsewhere"]), ReaderScope::Unrestricted, None).unwrap();
         let limits = ChangeLimits { events: 1, ..Default::default() };
         let database = DatabaseId([1; 16]);
-        let first = Recording(Mutex::default(), vec![touch(1, AdapterChange::Delete, true)], Vec::new());
+        let realm = rtdb_value::names::CellName::try_from("home".to_owned()).unwrap();
+        let recorded = WriteAdmission {
+            provenance: PermitProvenance::recorded(&realm, 1, AuthorityPosition::from_coordinates(1, [1; 32], [2; 16], 9).unwrap(),
+                PermitOrigin::Configured { actor: TenantSelector::Local { realm: realm.clone(), subject: "writer".into() }, grant: [3; 32] }).unwrap(),
+            client_tag: Some(ClientAdmissionTag::from_versioned(1, &[0xff, 0x00, 0xfe]).unwrap()),
+        };
+        let mut readable = touch(1, AdapterChange::Delete, true);
+        readable.admission = Some(rtdb_format::event::EventAdmission::from_encoded(&rtdb_wire::admission::encode_write_admission(&recorded)).unwrap());
+        let first = Recording(Mutex::default(), vec![readable], Vec::new());
         let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: Some(limits) };
         let RowChangeResponse::Page(first) = project_typed_changes(&first, database, read).await.unwrap()
             else { panic!("expected first page") };
+        let original = first.groups[0].events[0].writer_receipt.as_ref().unwrap();
+        let admission = original.write_admission.as_ref().expect("the readable event carries its admission");
+        assert_eq!(rtdb_wire::admission::open_write_admission(admission, &realm).unwrap(), recorded);
 
         let erased = Recording(Mutex::default(), vec![
             touch(1, AdapterChange::ErasedImage, true),
@@ -1002,7 +1025,9 @@ mod tests {
         let [event] = next.groups[0].events.as_slice() else { panic!("expected only the second delivery") };
         assert_eq!(event.event, Some(proto::row_event::Event::ErasedAddress(proto::Empty {})));
         assert_eq!(event.interest, 2);
-        assert_eq!(event.writer_receipt, first.groups[0].events[0].writer_receipt);
+        let receipt = event.writer_receipt.as_ref().unwrap();
+        assert_eq!((&receipt.commit, &receipt.event_key), (&original.commit, &original.event_key));
+        assert!(receipt.write_admission.is_none());
         assert!(event.id.is_empty() && event.place.is_empty() && event.before.is_empty());
         assert!(next.rows.is_empty());
         assert!(next.through_event.is_none());
@@ -1014,6 +1039,7 @@ mod tests {
         interests.register_scoped(1, selection("items", &[b"home"]), ReaderScope::Unrestricted, None).unwrap();
         interests.register_scoped(2, selection("items", &[b"elsewhere"]), ReaderScope::Unrestricted, None).unwrap();
         let source = Recording(Mutex::default(), vec![rtdb_database::feeds::AdapterTouch {
+            admission: None,
             at: 1, event_key: [5; 32], key: rtdb_value::place::row_key(b"home", b"gone"),
             change: AdapterChange::ErasedDelete, before: Vec::new(), visible: true, withheld: false, latest_erasure: None,
         }], Vec::new());
@@ -1106,6 +1132,7 @@ mod tests {
         use rtdb_value::time::Interval;
 
         let put = |at, place: &[u8], id: &[u8]| AdapterTouch {
+            admission: None,
             at, event_key: [at as u8; 32], key: rtdb_value::place::row_key(place, id),
             change: AdapterChange::Put {
                 cells: rtdb_value::ordered::StructFields::from([(
