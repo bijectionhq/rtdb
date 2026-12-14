@@ -650,18 +650,36 @@ mod tests {
             fn encode(&self) -> Result<Vec<u8>> { Ok(Vec::new()) }
             fn try_decode(_: &[u8]) -> Result<Self> { Ok(Self) }
         }
+        struct FutureHead;
+        impl HeadExtension for FutureHead {
+            fn inventory(&self) -> Result<SchemaInventory> {
+                let mut inventory = base_inventory();
+                inventory.add::<FutureFamily>()?;
+                Ok(inventory)
+            }
+
+            fn open(&self, snapshots: &rtdb_history::Entry, inventory: &SchemaInventory, frontier: Version) -> Result<DbHead> {
+                crate::BaseHead.open(snapshots, inventory, frontier)
+            }
+
+            fn checkpoint(&self, head: &DbHead, inventory: &SchemaInventory) -> Result<rtdb_history::Entry> {
+                crate::BaseHead.checkpoint(head, inventory)
+            }
+        }
 
         let catalogs = catalogs();
         let at_build = parent_meta();
         let head = open_pinned_fork(pinned(&catalogs, &at_build).await, &catalogs).await.unwrap();
         assert_eq!(head.meta.admitted_schemas(), at_build.admitted_schemas());
 
-        let mut future_inventory = base_inventory();
-        future_inventory.add::<FutureFamily>().unwrap();
         let future = SchemaAdmitted::from_single(FutureFamily::NAME, FutureFamily::ID);
-        let above_catalogs = self::catalogs();
-        let above = parent_meta().admit_schemas(future, &future_inventory).unwrap();
-        let refusal = open_pinned_fork(pinned(&above_catalogs, &above).await, &above_catalogs).await.unwrap_err();
+        let reader = self::catalogs();
+        let writer = Catalogs { head_extension: &FutureHead, ..reader.clone() };
+        let above = parent_meta().admit_schemas(future, &writer.schemas().unwrap()).unwrap();
+        let pin = pinned(&writer, &above).await;
+        let child = open_pinned_fork(pin, &writer).await.unwrap();
+        assert_eq!(child.meta.admitted_schemas(), above.admitted_schemas());
+        let refusal = open_pinned_fork(pin, &reader).await.unwrap_err();
         assert!(refusal.is(&Kind::Unsupported(UnsupportedKind::BehindSchema)), "{refusal:?}");
     }
 
