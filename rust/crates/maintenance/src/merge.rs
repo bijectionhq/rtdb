@@ -579,10 +579,14 @@ impl SegmentCompactor {
             let (data_object, metadata_object) = (input.data_object(), input.metadata_object());
             // An input this node's cache lacks may come whole from a zone peer before the reads below.
             for (key, expected) in [(&data_key, &data_object), (&meta_key, &metadata_object)] {
-                self.store.prefetch_sealed(key, expected).await.map_err(crate::invalid)?;
+                self.store.prefetch_sealed(key, expected).await?;
             }
-            let data_size = self.store.head(&data_key).await.map_err(crate::invalid)?.size;
-            let metadata_size = self.store.head(&meta_key).await.map_err(crate::invalid)?.size;
+            let data_size = data_object.length.ok_or_else(|| crate::invalid("A compaction input has no data length"))?;
+            let metadata_size = match metadata_object.length {
+                Some(length) => length,
+                // Older Arrow metadata descriptors can omit the length.
+                None => self.store.head(&meta_key).await?.size,
+            };
             let data = PrimaryData::cached(&self.store, &data_key, Some(&data_object), spill,
                 data_size, &self.memory, retained_data, cancellation).await?;
             metadata.push(open_metadata(&self.store, &meta_key, Some(&metadata_object), spill,

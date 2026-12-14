@@ -302,7 +302,7 @@ pub(crate) fn offer(mut jobs: Vec<CompactionJob>, indexed: &BTreeSet<TableRef>, 
     if exclusive && jobs.iter().any(|job| job.purge.is_some()) {
         jobs.retain(|job| job.purge.is_some());
     }
-    jobs.sort_by_key(|job| (job.rank(indexed.contains(&job.table)), job.purge));
+    jobs.sort_by_key(|job| (job.rank(indexed.contains(&job.table)), job.purge.is_none(), job.purge));
     jobs
 }
 
@@ -566,7 +566,7 @@ pub(crate) mod tests {
         let erasure = job("plain", vec![input(9, FileClass::Current, None)], Some(Version(1)), None);
         let jobs = vec![compaction, purging("plain", 7, 300), erasure, purging("other", 8, 100), purging("plain", 6, 200)];
         let offered = offer(jobs, &BTreeSet::new(), false);
-        assert_eq!(order(&offered), [9, 8, 6, 7, 1], "the erase witnesses first, then the removals by deadline, then compaction");
+        assert_eq!(order(&offered), [8, 6, 7, 9, 1], "unit removals run by deadline before erase witnesses and compaction");
     }
 
     #[test]

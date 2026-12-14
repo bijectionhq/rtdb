@@ -404,6 +404,8 @@ impl DomainJobs {
         }.await;
         let added = match built {
             Ok(added) => added,
+            Err(error) if cancellation.is_cancelled() || matches!(error.category(),
+                AnomalyCategory::Interrupted | AnomalyCategory::Unavailable | AnomalyCategory::Busy) => return Err(error),
             Err(error) => {
                 tracing::warn!(table = %key.table, %trie, projection = ?key.identity, code = %error.code.name,
                     "Building an index section failed");

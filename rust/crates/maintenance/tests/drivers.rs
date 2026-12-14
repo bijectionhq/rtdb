@@ -224,3 +224,39 @@ async fn request_capacity_includes_awaiters_already_received_by_the_driver() {
     cancel.cancel();
     task.await.unwrap().unwrap();
 }
+
+#[tokio::test]
+async fn automatic_follow_up_does_not_delay_completed_awaiters() {
+    let worker = Arc::new(GatedCycle { started: Semaphore::new(0), release: Semaphore::new(0), calls: AtomicUsize::new(0) });
+    let (driver, handle) = CycleDriver::new(worker.clone(), true, 1).unwrap();
+    let cancel = CancellationToken::new();
+    let task = tokio::spawn(driver.run(cancel.clone()));
+    let mut request = Box::pin(handle.await_cycle());
+    assert!(futures::poll!(request.as_mut()).is_pending());
+    worker.started.acquire().await.unwrap().forget();
+    handle.signal();
+    worker.release.add_permits(1);
+    worker.started.acquire().await.unwrap().forget();
+    assert_eq!(futures::poll!(request.as_mut()), Poll::Ready(Ok(())));
+    cancel.cancel();
+    task.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn disabled_cycles_ignore_signals_received_during_manual_collection() {
+    let worker = Arc::new(GatedCycle { started: Semaphore::new(0), release: Semaphore::new(0), calls: AtomicUsize::new(0) });
+    let (driver, handle) = CycleDriver::new(worker.clone(), false, 1).unwrap();
+    let cancel = CancellationToken::new();
+    let mut run = Box::pin(driver.run(cancel.clone()));
+    let mut request = Box::pin(handle.await_cycle());
+    assert!(futures::poll!(request.as_mut()).is_pending());
+    assert!(futures::poll!(run.as_mut()).is_pending());
+    assert_eq!(worker.calls.load(Ordering::SeqCst), 1);
+    handle.signal();
+    worker.release.add_permits(1);
+    assert!(futures::poll!(run.as_mut()).is_pending());
+    assert_eq!(futures::poll!(request.as_mut()), Poll::Ready(Ok(())));
+    assert_eq!(worker.calls.load(Ordering::SeqCst), 1);
+    cancel.cancel();
+    run.await.unwrap();
+}

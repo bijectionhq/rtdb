@@ -13,6 +13,7 @@ use "./catalog.allium" as catalog
 
 enum JobPriority {
     erasure_rewrite
+    unmask_rewrite
     indexed_cap_rewrite
     standard_compaction
     horizon_rewrite
@@ -25,6 +26,7 @@ value CompactionJob {
     inputs: List<catalog/TrieKey>
     outputs: List<catalog/TrieEntry>
     witnessed_erase: history/Version?
+    unit_purge_deadline: Integer?
     horizon: history/Version?
 }
 
@@ -50,14 +52,15 @@ entity Compactor {
 ---- Rules
 
 rule PlanAvailableJob {
-    -- available_jobs plans erasure rewrites first, then indexed cap rewrites, then L0/L1/Ln compactions, then horizon rewrites, then other cap rewrites.
+    -- Unit purge jobs run first, earliest rewrite deadline first, followed by other erasure rewrites.
+    -- Masked file rewrites run next at a bounded rate, followed by indexed cap rewrites, L0/L1/Ln compactions, horizon rewrites, and other cap rewrites.
     when: JobPlanned(compactor, job)
     requires: not compactor.catalog.retired
         and job.inputs.non_empty
         and (for inp in job.inputs:
                 compactor.catalog.tries.contains(inp)
                 and compactor.catalog.tries[inp].state == live)
-        and (job.priority == erasure_rewrite implies job.witnessed_erase != null)
+        and (job.priority == erasure_rewrite implies (job.witnessed_erase != null or job.unit_purge_deadline != null))
         and (job.priority != erasure_rewrite implies
                 (for inp in job.inputs:
                     compactor.catalog.tries[inp].admitted_at.value >= compactor.catalog.last_erase.value))
@@ -113,3 +116,6 @@ invariant TaintedInputRequiresErasureRewrite {
 -- A planner distinguishes an unavailable writer from a successful read of an absent job root.
 -- An index section build reads the owning definition at the job root and uses current time to judge the preparation lease.
 -- Physical erasure deadlines and throttle decisions use the keeper-witnessed lower bound for the database that owns the input catalog.
+-- Cancelled, interrupted, unavailable, and busy section builds return their error and leave the section eligible for retry.
+-- Cycle awaiters receive the result of the cycle that served them before a follow-up starts.
+-- Only enabled cycle drivers accept automatic signals, including follow-up signals.

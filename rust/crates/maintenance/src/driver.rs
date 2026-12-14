@@ -228,16 +228,12 @@ impl CycleDriver {
                 while let Ok(request) = self.requests.try_recv() { pending.push(request); }
                 let result = self.worker.collect(&cancellation).await;
                 if cancellation.is_cancelled() { break; }
-                if result.is_err() {
-                    for request in pending.drain(..) { let _ = request.send(result.clone()); }
-                    break;
-                }
-                let mut again = self.signals.try_recv().is_ok();
+                let failed = result.is_err();
+                for request in pending.drain(..) { request.send(result.clone()); }
+                if failed { break; }
+                let mut again = self.enabled && self.signals.try_recv().is_ok();
                 while let Ok(request) = self.requests.try_recv() { pending.push(request); again = true; }
-                if !again {
-                    for request in pending.drain(..) { let _ = request.send(Ok(())); }
-                    break;
-                }
+                if !again { break; }
             }
             if cancellation.is_cancelled() { break; }
         }
