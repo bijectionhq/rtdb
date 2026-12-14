@@ -100,7 +100,10 @@ def without_fixture_code(rel, text):
     lines = text.splitlines(keepends=True)
     for node in ast.walk(tree):
         test_class = isinstance(node, ast.ClassDef) and any(
-            isinstance(base, ast.Attribute) and base.attr == 'TestCase' for base in node.bases)
+            (isinstance(base, ast.Attribute) and base.attr == 'TestCase')
+            or (rel.startswith('verification/rtdb/shell_tests/')
+                and isinstance(base, ast.Name) and base.id == 'ShellCase')
+            for base in node.bases)
         test_function = isinstance(node, ast.FunctionDef) and node.name.endswith('_selftest')
         if test_class or test_function:
             lines[node.lineno - 1:node.end_lineno] = ['\n'] * (node.end_lineno - node.lineno + 1)

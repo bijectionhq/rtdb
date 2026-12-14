@@ -76,6 +76,11 @@ with tempfile.TemporaryDirectory(prefix='stalerefs-fixture-') as d:
         'def resolver_selftest():\n'
         '    return "verification/fake_fixture.lean"\n'
         'path = "verification/missing_input.lean"\n')
+    (root / 'verification/rtdb/shell_tests').mkdir()
+    (root / 'verification/rtdb/shell_tests/control.py').write_text(
+        'class ControlShellTests(ShellCase):\n'
+        '    path = "verification/fake_shell_fixture.lean"\n'
+        'path = "verification/missing_shell_input.lean"\n')
     (root / 'verification/note.md').write_text('See verification/model.olean.\n')
     (root / 'verification/rtdb/shells').mkdir()
     (root / 'verification/rtdb/shells/fixture.json').write_text(json.dumps({
@@ -91,6 +96,8 @@ with tempfile.TemporaryDirectory(prefix='stalerefs-fixture-') as d:
                    '  verification/model.lean\n' in out and out.count('  verification/model.olean\n') == 1, out))
     checks.append(('synthetic fixtures do not hide missing files in runner code',
                    'fake_fixture.lean' not in out and 'missing_input.lean' in out, out))
+    checks.append(('split shell fixtures do not hide missing files in runner code',
+                   'fake_shell_fixture.lean' not in out and 'missing_shell_input.lean' in out, out))
     checks.append(('shell patterns are left to the shell gate while shell notes are checked',
                    'pattern-without-a-file' not in out and '  rust/crates/alpha/src/t\n' not in out
                    and 'rust/crates/alpha/src/missing.rs' in out, out))
