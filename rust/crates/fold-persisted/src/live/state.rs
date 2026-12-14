@@ -1513,7 +1513,7 @@ mod tests {
     }
 
     #[test]
-    fn block_relayout_remaps_legacy_operation_tags_without_reordering_nested_values() {
+    fn block_relayout_remaps_redaction_tags_without_reordering_nested_values() {
         let memory = MemoryBudget::new(16 << 20);
         let table = TableRef::new("public", "docs");
         let doc = Value::Struct(StructFields::from([("v".into(), Value::list(vec![
@@ -1525,6 +1525,7 @@ mod tests {
             StoredOperation::Delete,
             StoredOperation::Erase,
             StoredOperation::Put(StructFields::new()),
+            StoredOperation::Redacted,
         ];
         let events: Vec<_> = operations.into_iter().enumerate().map(|(index, operation)| StoredEvent {
             position: Some(EventPosition { transaction: rtdb_value::position::TxId(1), ordinal: index as u64 }),
@@ -1537,18 +1538,31 @@ mod tests {
             operation,
             recency: None,
         }).collect();
-        let legacy = rtdb_format::batch::copy_event_batch(&events, Some(fields.clone()), None).unwrap();
-        let batch = IndexBatch::new(legacy, &memory).unwrap();
+        let (redacted, ordinary) = events.split_last().unwrap();
+        let ordinary = IndexBatch::copy_events_with_put_schema(ordinary, &fields, &memory).unwrap();
+        let redacted = rtdb_format::batch::copy_compaction_batch(
+            std::slice::from_ref(redacted), None, None, false, true, None, &memory,
+        ).unwrap();
+        let redaction_tag = |schema: &arrow_schema::Schema| {
+            let DataType::Union(arms, _) = schema.field_with_name("op").unwrap().data_type() else { unreachable!() };
+            arms.iter().find(|(_, field)| field.name() == "redacted").unwrap().0
+        };
+        assert_eq!(redaction_tag(redacted.schema()), 2);
+        let redacted = IndexBatch::from_funded(redacted, &memory).unwrap();
         let table = LiveTable::new(table, TrieConfig::default())
-            .append(&TableWrite::new(fields, Some(batch)), Timestamp(1)).unwrap();
+            .append(&TableWrite::new(fields.clone(), Some(ordinary)), Timestamp(1)).unwrap()
+            .append(&TableWrite::new(fields, Some(redacted)), Timestamp(1)).unwrap();
         let pages = table.block_pages(&memory).unwrap();
         assert!(pages.sources.is_none());
-        let order = [3, 1, 0, 2];
+        assert_eq!(redaction_tag(pages.schema()), 3);
+        let order = [3, 4, 1, 0, 2];
         let output = pages.copy_relayout(&order).unwrap().unwrap();
         let expected: Vec<_> = order.into_iter().map(|row| events[row as usize].clone()).collect();
-        let expected = IndexBatch::copy_events_with_put_schema(&expected, table.column_types(), &memory).unwrap();
+        let expected = rtdb_format::batch::copy_compaction_batch(
+            &expected, Some(table.column_types().clone()), None, false, true, None, &memory,
+        ).unwrap();
         let bytes = |batch: &RecordBatch| rtdb_format::ipc::write_file(batch.schema_ref(), std::slice::from_ref(batch)).unwrap();
-        assert_eq!(bytes(output.as_record_batch()), bytes(expected.arrow()));
+        assert_eq!(bytes(output.as_record_batch()), bytes(expected.as_record_batch()));
     }
 
 
