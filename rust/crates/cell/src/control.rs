@@ -499,7 +499,7 @@ impl ControlPlane {
         let order = ReceiptKey {
             issued_at_millis: request.reservation.issued_at_millis,
             principal: request.reservation.principal.clone(),
-            key: format!("attach:{}", request.reservation.key),
+            key: format!("attach-{}", request.reservation.key),
         };
         let caller = CallerScope::Control { principal: order.principal.clone() };
         let now = crate::wall_millis(self.wall.as_ref());
