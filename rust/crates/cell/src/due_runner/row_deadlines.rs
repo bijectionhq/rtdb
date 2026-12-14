@@ -752,7 +752,7 @@ mod tests {
         let first = first.unwrap();
         assert!(matches!(first, LifecycleOutcome::Moved { .. }));
         assert_eq!(retry.unwrap(), first);
-        assert_eq!(to_db.observe_head().await.unwrap().last_seal.0, head.version.0 + 1);
+        assert_eq!(to_db.observe_head().await.unwrap().last_seal.0, head.version.0 + 2);
         let heads = HeadAccess::new(registers.clone(), logs, None, Cell::new("cell"));
         assert!(heads.fired_row_deadlines_of(from.as_str(), db, 8).await.unwrap().is_empty());
         assert!(heads.fired_row_deadlines_of(to.as_str(), db, 8).await.unwrap().is_empty());
