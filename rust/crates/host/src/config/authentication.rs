@@ -174,14 +174,12 @@ fn rules(values: Option<Vec<Yaml>>) -> Result<Vec<MethodRule>> {
     }).collect()
 }
 
-#[cfg(feature = "multi")]
 #[derive(Debug)]
 struct InstallationAdministrators {
     administrators: BTreeSet<rtdb_value::tenant::TenantSelector>,
     creators: BTreeSet<rtdb_value::tenant::TenantSelector>,
 }
 
-#[cfg(feature = "multi")]
 impl rtdb_adapter_server::admin::installation::InstallationAdminAuthority for InstallationAdministrators {
     fn authorize(
         &self, actor: &rtdb_value::tenant::TenantSelector, action: rtdb_adapter_server::admin::installation::InstallationAdminAction<'_>,
@@ -196,7 +194,6 @@ impl rtdb_adapter_server::admin::installation::InstallationAdminAuthority for In
 }
 
 /// Parses an explicit host grant. Flight verifies the credential and scope before applying it.
-#[cfg(feature = "multi")]
 pub(super) fn installation_administrators(
     administrators: Option<Vec<Yaml>>,
     creators: Option<Vec<Yaml>>,
@@ -208,7 +205,6 @@ pub(super) fn installation_administrators(
     }))
 }
 
-#[cfg(feature = "multi")]
 fn installation_selectors(
     field: &str, values: Option<Vec<Yaml>>,
 ) -> Result<BTreeSet<rtdb_value::tenant::TenantSelector>> {
@@ -234,7 +230,7 @@ fn installation_selectors(
     TenantSelectors::try_from(principals).map(BTreeSet::from)
 }
 
-#[cfg(all(test, feature = "multi"))]
+#[cfg(test)]
 mod installation_tests {
     use super::*;
     use rtdb_adapter_server::admin::installation::InstallationAdminAction::{Create, Delete};

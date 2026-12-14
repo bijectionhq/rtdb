@@ -19,16 +19,11 @@ use crate::{
 pub struct HostedOptions {
     pub flight_peer: Option<Arc<dyn rtdb_flight_sql::FlightPeerVerifier>>,
     /// The hosted native enrollment authority for database births, installations and replica instances.
-    #[cfg(feature = "multi")]
     pub exact_replicas: Option<Arc<dyn rtdb_native_api::grpc::ExactReplicaResolver>>,
     /// A pool member's data routes; absent, the data service serves this node's catalog only.
-    #[cfg(feature = "multi")]
     pub pool_data: Option<rtdb_adapter_server::data::service::PoolData>,
-    #[cfg(feature = "multi")]
     pub control_lifecycle: Option<Arc<rtdb_cell::control::ControlLifecycleClient>>,
-    #[cfg(feature = "multi")]
     pub recovery_coverage: Option<Arc<dyn rtdb_keys::family_head::recovery::cell::CellCoverageRead>>,
-    #[cfg(feature = "multi")]
     pub key_home: Option<Arc<keyhome::KeyHome>>,
 }
 
@@ -189,15 +184,10 @@ impl ServerDriver {
         };
         let HostedOptions {
             flight_peer,
-            #[cfg(feature = "multi")]
             exact_replicas,
-            #[cfg(feature = "multi")]
             pool_data,
-            #[cfg(feature = "multi")]
             control_lifecycle,
-            #[cfg(feature = "multi")]
             recovery_coverage,
-            #[cfg(feature = "multi")]
             key_home,
         } = placed;
         let mut services = NodeServices { execution_observer: Some(metrics.clone()), tracer,
@@ -216,7 +206,6 @@ impl ServerDriver {
         let cancellation = CancellationToken::new();
         let listeners = async {
         registrations.push(metrics.register_provider(node.metrics_provider()?, rtdb_metrics::MetricScope::Process)?);
-        #[cfg(feature = "multi")]
         if let Some(home) = key_home {
             registrations.push(crate::prometheus::register_key_home(&metrics, home)?);
         }
@@ -241,10 +230,7 @@ impl ServerDriver {
                     gateway_listener: true, ..Default::default() };
                 configuration.parameters.insert("timezone".into(), timezone.clone());
                 // A chain in a startup's `rtdb.capability_chain` is admitted under the same trust roots as Flight SQL's.
-                #[cfg(feature = "multi")]
                 let roots = config.trust_roots.clone();
-                #[cfg(not(feature = "multi"))]
-                let roots = None;
                 let (handle, driver) = rtdb_pgwire::ServerDriver::without_listener(configuration, sessions.clone(), auth.clone(), roots)?;
                 registrations.push(metrics.register_provider(handle.metrics_provider()?, rtdb_metrics::MetricScope::Process)?);
                 if read_only { addresses.read_only_pgwire = Some(handle.address().clone()); } else { addresses.pgwire = Some(handle.address().clone()); }
@@ -279,19 +265,14 @@ impl ServerDriver {
             let ports = rtdb_flight_sql::FlightPorts {
                 forwarded_peer: flight_peer,
                 // A chain opening a Flight SQL session is admitted under the same trust roots as a gRPC call's.
-                #[cfg(feature = "multi")]
                 chains: config.trust_roots.clone()
                     .map(|roots| rtdb_auth::chain::ChainAdmission::new(auth.clone(), roots)),
-                #[cfg(not(feature = "multi"))]
-                chains: None,
             };
-            #[cfg(feature = "multi")]
             let maximum_concurrent_calls = transport.maximum_concurrent_calls;
             let (handle, driver) = rtdb_flight_sql::ServerDriver::without_listener(transport, ports, sessions.clone(), auth.clone())?;
             // `rtdb.v1.Rtdb`, `rtdb.data.v1.Data`, `rtdb.cell.v1.Cell` and `rtdb.admin.v1.Admin` share the Flight SQL
             // listener, routed by path, behind the shared gRPC admission.
             let mut router = rtdb_grpc::router::GrpcPathRouter::default();
-            #[cfg(feature = "multi")]
             {
                 let admission = rtdb_grpc::admission::AdmissionLayer::new(
                     auth.clone(), config.trust_roots.clone(), node.memory(), Arc::clone(effects.wall()),

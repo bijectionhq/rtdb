@@ -11,39 +11,22 @@
 //! process; a host process embeds a node by attaching a database through its [`handle::HostHandle`].
 #![recursion_limit = "256"]
 
-#[cfg_attr(not(feature = "hosted"), allow(dead_code))]
 pub mod errors;
-#[cfg(feature = "hosted")]
 mod control;
-#[cfg(feature = "hosted")]
 pub mod assemble;
-#[cfg(feature = "hosted")]
 pub mod handle;
-#[cfg(feature = "hosted")]
 pub mod memory;
-#[cfg(feature = "hosted")]
 pub mod providers;
-#[cfg(feature = "hosted")]
 pub mod due_signing;
-#[cfg(feature = "hosted")]
 pub mod spec;
-#[cfg(feature = "hosted")]
 pub mod process;
-#[cfg(feature = "hosted")]
 mod routed_ingress;
-#[cfg(feature = "hosted")]
 pub mod database_runtime;
-#[cfg(feature = "hosted")]
 mod worker;
-#[cfg(feature = "hosted")]
 mod follower;
-#[cfg(feature = "hosted")]
 mod read_demand;
-#[cfg(feature = "hosted")]
 mod jobs;
-#[cfg(feature = "hosted")]
 mod logkeeper_logs;
-#[cfg(feature = "hosted")]
 mod peer_cache_server;
 
 pub mod driver;
@@ -60,5 +43,4 @@ pub mod process_runtime;
 pub mod node_assembly;
 mod resources;
 pub use runtime::{ServerDriver, ServerHandle, ListenerAddresses, HostedOptions};
-#[cfg(feature = "multi")]
 pub use resources::KeyHomeMedia;

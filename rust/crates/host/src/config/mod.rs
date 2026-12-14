@@ -4,7 +4,6 @@ mod remotes;
 mod node;
 mod bounded;
 mod hosted;
-#[cfg(feature = "multi")]
 mod domain;
 
 use std::{collections::{BTreeMap, BTreeSet}, path::PathBuf, time::Duration};
@@ -14,9 +13,7 @@ use {rtdb_value::error::{Anomaly, Result}, rtdb_value::position::TxId};
 
 pub use remotes::RemoteConfig;
 pub use bounded::{ConfigurationEnvironment, EnvironmentValue, ParsedConfiguration, ParsedYamlDocument};
-#[cfg(feature = "multi")]
 pub use hosted::HOSTED_CONFIGURATION_FIELDS;
-#[cfg(feature = "multi")]
 pub use domain::{DomainSettings, EraseRetirementSettings, PlaintextCacheSettings};
 
 #[derive(Clone, Debug)]
@@ -89,13 +86,9 @@ pub struct NodeConfiguration {
     pub playground: bool,
     pub server: Option<PgwireSettings>,
     pub flight_sql: Option<FlightSettings>,
-    #[cfg(feature = "multi")]
     pub(crate) installation_admin: Option<std::sync::Arc<dyn rtdb_adapter_server::admin::installation::InstallationAdminAuthority>>,
-    #[cfg(feature = "multi")]
     pub(crate) adapter_lifecycle: Option<std::sync::Arc<rtdb_adapter_server::cell::lifecycle::PoolLifecycle>>,
-    #[cfg(feature = "multi")]
     pub(crate) adapter_heads: Option<std::sync::Arc<rtdb_adapter_server::cell::heads::route::NodeHeads>>,
-    #[cfg(feature = "multi")]
     pub(crate) trust_roots: Option<std::sync::Arc<dyn rtdb_auth::TrustRootLookup>>,
     pub health: Option<HealthSettings>,
     pub remotes: BTreeMap<String, RemoteConfig>,
@@ -123,9 +116,7 @@ pub struct NodeConfiguration {
     /// Overrides the per-query spill limit: `query.spillLimitBytes`, else `RTDB_QUERY_SPILL_LIMIT_BYTES`.
     pub query_spill_limit_bytes: Option<u64>,
     pub generate_series_end_exclusive: bool,
-    #[cfg(feature = "multi")]
     pub apple_sync: rtdb_store_fs::AppleSync,
-    #[cfg(feature = "multi")]
     pub domain_storage: DomainSettings,
 }
 impl std::fmt::Debug for NodeConfiguration {
@@ -136,21 +127,18 @@ impl std::fmt::Debug for NodeConfiguration {
 
 impl NodeConfiguration {
     /// Mounts the host's installation authority on the ordinary Flight listener.
-    #[cfg(feature = "multi")]
     pub fn with_installation_admin(mut self, authority: std::sync::Arc<dyn rtdb_adapter_server::admin::installation::InstallationAdminAuthority>) -> Self {
         self.installation_admin = Some(authority);
         self
     }
 
     /// Mounts the pool's lifecycle route on the ordinary Flight listener.
-    #[cfg(feature = "multi")]
     pub fn with_adapter_lifecycle(mut self, route: std::sync::Arc<rtdb_adapter_server::cell::lifecycle::PoolLifecycle>) -> Self {
         self.adapter_lifecycle = Some(route);
         self
     }
 
     /// Serves the adapter's batched head read on the ordinary Flight listener through `route`.
-    #[cfg(feature = "multi")]
     pub fn with_adapter_heads(mut self, route: std::sync::Arc<rtdb_adapter_server::cell::heads::route::NodeHeads>) -> Self {
         self.adapter_heads = Some(route);
         self
@@ -161,7 +149,6 @@ impl NodeConfiguration {
     /// the deployment does, and `rtdb-deploy` resolves [`SecretRef`]s on secret fields before calling here. No ambient
     /// process environment variable is consulted (Pass O §3.3, N18). A null mapping takes every default.
     /// CloudWatch export comes from the deployment document.
-    #[cfg(feature = "multi")]
     pub fn from_engine(mut value: Yaml, wall: std::time::SystemTime) -> Result<Self> {
         if value.is_null() { value = Yaml::Mapping(Default::default()); }
         reject_retired_compactor_setting(&value)?;
@@ -195,27 +182,19 @@ impl NodeConfiguration {
         let default_erasure = DefaultErasureSettings {
             local: erasure_flag(&mut fields, "defaultLocalErasure", "RTDB_DEFAULT_LOCAL_ERASURE", environment)?,
         };
-        #[cfg(feature = "multi")]
         let domain_storage = fields.take_nullable("domainStorage").map(DomainSettings::decode).transpose()?.unwrap_or_default();
-        #[cfg(feature = "multi")]
         let apple_sync = apple_sync(environment)?;
         let configuration = if ingest {
             Self { playground: false, server: None, flight_sql: None,
-                #[cfg(feature = "multi")]
                 installation_admin: None,
-                #[cfg(feature = "multi")]
                 adapter_lifecycle: None,
-                #[cfg(feature = "multi")]
                 adapter_heads: None,
-                #[cfg(feature = "multi")]
                 trust_roots: None,
                 health, remotes, memory_cache, disk_cache, peer_cache,
                 default_timezone: None, statement_timeout: None, indexer, compactor: compactor(None, environment)?, garbage: garbage(None)?, search: search(None)?, auth: authentication::default_auth(environment),
                 tracing: tracing(None)?, modules: Vec::new(),
                 read_only_databases: false, default_v1_serving: false, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases: BTreeSet::new(), node_id, join_build_rows, generate_series_end_exclusive,
-                #[cfg(feature = "multi")]
                 apple_sync,
-                #[cfg(feature = "multi")]
                 domain_storage,
             }
         } else {
@@ -227,11 +206,9 @@ impl NodeConfiguration {
             let garbage = garbage(fields.take("garbageCollector"))?;
             let search = search(fields.take("search"))?;
             let auth = fields.take("authn").map(|value| authentication::decode(value, environment)).transpose()?.unwrap_or_else(|| authentication::default_auth(environment));
-            #[cfg(feature = "multi")]
             let installation_admin = authentication::installation_administrators(
                 fields.sequence("installationAdminPrincipals")?, fields.sequence("installationCreatePrincipals")?,
             )?;
-            #[cfg(feature = "multi")]
             if installation_admin.is_some() && !flight_sql.as_ref().is_some_and(|flight| flight.port >= 0) {
                 return Err(invalid("Installation administration grants require an ordinary Flight SQL listener"));
             }
@@ -244,18 +221,12 @@ impl NodeConfiguration {
                 None => environment("RTDB_SKIP_DBS").into_iter().flat_map(|value| value.split(',').map(str::trim).filter(|value| !value.is_empty()).map(str::to_owned).collect::<Vec<_>>()).collect(),
             };
             Self { playground: false, server, flight_sql,
-                #[cfg(feature = "multi")]
                 installation_admin,
-                #[cfg(feature = "multi")]
                 adapter_lifecycle: None,
-                #[cfg(feature = "multi")]
                 adapter_heads: None,
-                #[cfg(feature = "multi")]
                 trust_roots: None,
                 health, remotes, memory_cache, disk_cache, peer_cache, default_timezone, statement_timeout, indexer, compactor, garbage, search, auth, tracing, modules, read_only_databases, default_v1_serving, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases, node_id, join_build_rows, generate_series_end_exclusive,
-                #[cfg(feature = "multi")]
                 apple_sync,
-                #[cfg(feature = "multi")]
                 domain_storage,
             }
         };
@@ -299,7 +270,6 @@ pub const APPLE_SYNC_SETTING: &str = "RTDB_APPLE_SYNC";
 
 /// Validates `RTDB_APPLE_SYNC` from the startup environment.
 /// - Errors: a value other than blank, `full` or `fsync`.
-#[cfg(feature = "multi")]
 pub fn apple_sync(environment: &impl Fn(&str) -> Option<String>) -> Result<rtdb_store_fs::AppleSync> {
     rtdb_store_fs::AppleSync::from_setting(environment(APPLE_SYNC_SETTING).as_deref())
         .map_err(|error| error.with_context("setting", APPLE_SYNC_SETTING.into()))

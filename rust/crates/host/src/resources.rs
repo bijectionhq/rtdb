@@ -104,7 +104,6 @@ impl rtdb_observe::CatalogMetrics for DiskCacheMetrics {
     async fn sample_step(&self) -> Result<rtdb_observe::CatalogRows<rtdb_observe::CatalogMetric>> { self.rows(true) }
 }
 
-#[cfg(feature = "multi")]
 pub(crate) fn reclaim_incidents(registry: &Registry) -> Result<Arc<dyn rtdb_observe::IncidentSink>> {
     registry.register_incidents(rtdb_erasure::incidents::METRICS.into_iter().chain(rtdb_writer::incidents::METRICS))
 }
@@ -112,7 +111,6 @@ pub(crate) fn reclaim_incidents(registry: &Registry) -> Result<Arc<dyn rtdb_obse
 /// A storage domain's key home: its two key buckets and its KMS. Every key-home service of the domain (lineage keys,
 /// due signing keys, session-state keys, segment keys) opens over the same media. `rtdb-deploy` opens a real key home;
 /// memory media hold a memory one.
-#[cfg(feature = "multi")]
 #[derive(Clone)]
 pub struct KeyHomeMedia {
     domain: rtdb_keys::StorageDomain,
@@ -122,7 +120,6 @@ pub struct KeyHomeMedia {
     kms: Arc<dyn keyhome::Kms>,
 }
 
-#[cfg(feature = "multi")]
 impl KeyHomeMedia {
     /// The key home of `domain` over its two key buckets and its KMS.
     pub fn new(
@@ -149,7 +146,6 @@ impl KeyHomeMedia {
     }
 
     /// The due-ticket signing keys of `cell`'s `pool`, kept in this key home.
-    #[cfg(feature = "hosted")]
     pub fn due_signing_keys(&self, cell: &str, pool: &str) -> Result<crate::due_signing::DueSigningCustody> {
         let domain = rtdb_value::names::DomainName::try_from(self.domain.as_str().to_owned())?;
         let cell = rtdb_value::names::CellName::try_from(cell.to_owned())?;
@@ -161,7 +157,6 @@ impl KeyHomeMedia {
     }
 
     /// The session-state keys of `cell`'s `pool`, kept in this key home.
-    #[cfg(feature = "hosted")]
     pub fn session_state_keys(&self, cell: &str, pool: &str) -> Result<rtdb_unit_store::crypt::session_state::SessionStateKeys> {
         let domain = rtdb_value::names::DomainName::try_from(self.domain.as_str().to_owned())?;
         let cell = rtdb_value::names::CellName::try_from(cell.to_owned())?;
@@ -186,7 +181,6 @@ impl KeyHomeMedia {
     }
 }
 
-#[cfg(feature = "multi")]
 fn key_home_error(error: keyhome::Error) -> rtdb_value::error::Anomaly {
     if let keyhome::Error::Denied { operation, object } = error {
         use rtdb_value::error::{Anomaly, ForbiddenKind, Kind};

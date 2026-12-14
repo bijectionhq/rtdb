@@ -30,7 +30,7 @@ rtdb-cloud-identity.workspace = true
 rtdb-edge.workspace = true
 rtdb-effects.workspace = true
 rtdb-gcs.workspace = true
-rtdb-host = { workspace = true, features = ["hosted"] }
+rtdb-host.workspace = true
 rtdb-identity.workspace = true
 rtdb-identity-aws.workspace = true
 rtdb-keys.workspace = true

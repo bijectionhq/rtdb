@@ -1,24 +1,19 @@
-#[cfg(any(feature = "multi", test))]
 use super::yaml::Yaml;
 use serde_json::Value;
 
-#[cfg(any(feature = "multi", test))]
 use super::invalid;
-#[cfg(any(feature = "multi", test))]
 use rtdb_value::error::Result;
 
 /// The structural contract of a node's and a worker's engine settings, shared with the image release's label.
 /// A cloud node gets its CloudWatch destination from the deployment document.
 pub const HOSTED_CONFIGURATION_FIELDS: &str = include_str!("hosted-fields.json");
 
-#[cfg(any(feature = "multi", test))]
 pub(super) fn check(document: &Yaml) -> Result<()> {
     let fields = serde_json::from_str(HOSTED_CONFIGURATION_FIELDS)
         .expect("the embedded hosted configuration contract is valid JSON");
     check_value(document, &fields)
 }
 
-#[cfg(any(feature = "multi", test))]
 fn check_value(value: &Yaml, fields: &Value) -> Result<()> {
     let rejected = || invalid("Unexpected field, tag, or value shape in Multi RTDB configuration");
     if let Some(tags) = fields.get("$tags") {

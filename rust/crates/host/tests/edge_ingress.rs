@@ -1,4 +1,3 @@
-#![cfg(feature = "hosted")]
 
 mod fixtures;
 

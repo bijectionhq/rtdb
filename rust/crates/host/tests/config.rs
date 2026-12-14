@@ -213,7 +213,6 @@ fn the_retired_reader_scope_grant_field_is_refused() {
     assert!(config.is_err());
 }
 
-#[cfg(feature = "multi")]
 #[test]
 fn installation_administration_grants_require_explicit_principals_and_flight() {
     let local = "installationAdminPrincipals: [{kind: local, realm: cell, subject: automation}]";
@@ -229,13 +228,11 @@ fn installation_administration_grants_require_explicit_principals_and_flight() {
     assert!(decode("installationCreatePrincipals: [123]").is_err());
 }
 
-#[cfg(feature = "multi")]
 const DOMAIN_STORAGE: &str = "domainStorage:
   collectionInterval: PT5M
   jobInterval: PT10S
 ";
 
-#[cfg(feature = "multi")]
 #[test]
 fn a_domain_storage_section_names_the_collection_and_job_cadence_and_no_medium() {
     let settings = decode(DOMAIN_STORAGE).unwrap().domain_storage;
@@ -254,7 +251,6 @@ fn a_domain_storage_section_names_the_collection_and_job_cadence_and_no_medium()
     }
 }
 
-#[cfg(feature = "multi")]
 #[test]
 fn a_domain_storage_section_names_t_inflight_and_refuses_one_outside_its_bounds() {
     assert_eq!(decode(DOMAIN_STORAGE).unwrap().domain_storage.erase_inflight, Duration::from_secs(60 * 60));
@@ -266,7 +262,6 @@ fn a_domain_storage_section_names_t_inflight_and_refuses_one_outside_its_bounds(
     }
 }
 
-#[cfg(feature = "multi")]
 #[test]
 fn a_processs_engine_settings_follow_the_one_engine_contract() {
     use rtdb_host::config::NodeConfiguration;
@@ -278,7 +273,6 @@ fn a_processs_engine_settings_follow_the_one_engine_contract() {
     assert!(engine("defaultV1Serving: true").is_err());
 }
 
-#[cfg(feature = "multi")]
 #[test]
 fn a_collection_grace_is_no_longer_accepted() {
     let error = decode(&DOMAIN_STORAGE.replace("  collectionInterval: PT5M\n", "  collectionInterval: PT5M\n  collectionGrace: PT30M\n")).unwrap_err();
@@ -433,7 +427,6 @@ fn compactor_config_refuses_automatic_in_yaml() {
     let decoders: &[fn(&str) -> rtdb_value::error::Result<NodeConfiguration>] = &[
         decode,
         |yaml| NodeConfiguration::from_ingest_yaml(yaml, std::time::UNIX_EPOCH),
-        #[cfg(feature = "multi")]
         |yaml| NodeConfiguration::from_engine(rtdb_host::config::yaml::parse_yaml(yaml)?, std::time::UNIX_EPOCH),
     ];
     for value in ["true", "false", "null", "!Env RTDB_RETIRED_COMPACTOR_AUTOMATIC"] {
@@ -460,7 +453,6 @@ fn a_java_keystore_setting_is_refused_by_every_decoder() {
     let decoders: &[fn(&str) -> rtdb_value::error::Result<NodeConfiguration>] = &[
         decode,
         |yaml| NodeConfiguration::from_ingest_yaml(yaml, std::time::UNIX_EPOCH),
-        #[cfg(feature = "multi")]
         |yaml| NodeConfiguration::from_engine(rtdb_host::config::yaml::parse_yaml(yaml)?, std::time::UNIX_EPOCH),
     ];
     for (yaml, key) in [
@@ -557,7 +549,6 @@ fn key_vaults_are_captured_from_the_startup_environment() {
     assert_eq!(decode("").unwrap().key_vaults, KeyVaultSettings::default());
 }
 
-#[cfg(feature = "multi")]
 #[test]
 fn apple_sync_is_validated_from_the_startup_environment() {
     let typo = |name: &str| (name == rtdb_host::config::APPLE_SYNC_SETTING).then(|| "fsnyc".to_owned());
@@ -583,7 +574,6 @@ fn startup_does_not_read_the_retired_checkpoint_segments_setting() {
     NodeConfiguration::from_yaml_with_environment("server: null\nflightSql: null", &environment, false, std::time::UNIX_EPOCH).unwrap();
 }
 
-#[cfg(feature = "hosted")]
 #[tokio::test]
 async fn a_storage_domain_over_a_shared_key_service_is_refused_for_want_of_the_key_retirement() {
     use std::sync::Arc;

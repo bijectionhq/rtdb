@@ -1,4 +1,3 @@
-#![cfg(feature = "hosted")]
 
 //! Deterministic whole-system simulation scenarios over [`support::CellMedia`] and
 //! [`rtdb_host::assemble::assemble`] (Pass O §3.2, N8, N9, N10, X9).

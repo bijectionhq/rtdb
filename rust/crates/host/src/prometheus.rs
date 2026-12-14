@@ -8,7 +8,6 @@ use rtdb_value::error::{Anomaly, Result};
 
 const SECONDARY_REPAIR_STUCK_TOTAL: &str = "keyhome_secondary_repair_stuck_total";
 
-#[cfg(any(feature = "multi", test))]
 pub(crate) fn register_key_home(
     metrics: &rtdb_metrics::Registry, home: Arc<keyhome::KeyHome>,
 ) -> Result<rtdb_metrics::MetricRegistration> {

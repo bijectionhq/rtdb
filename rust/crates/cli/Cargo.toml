@@ -20,7 +20,7 @@ rtdb-net.workspace = true
 rtdb-wire.workspace = true
 rtdb-effects.workspace = true
 rtdb-value.workspace = true
-rtdb-host = { workspace = true, features = ["hosted"] }
+rtdb-host.workspace = true
 rtdb-cell.workspace = true
 rtdb-adapter-server.workspace = true
 rtdb-identity.workspace = true

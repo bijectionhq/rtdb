@@ -1,4 +1,3 @@
-#![cfg(feature = "hosted")]
 #![recursion_limit = "256"]
 
 mod fixtures;

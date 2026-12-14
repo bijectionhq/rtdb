@@ -101,7 +101,7 @@ fn read_private_input(path: &std::path::Path, limit: usize) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-#[cfg(all(test, feature = "hosted"))]
+#[cfg(test)]
 mod grant_rotation_tests {
     use std::sync::Arc;
     use keyhome::{Key32, MemoryKeyBucket, MemoryKms};

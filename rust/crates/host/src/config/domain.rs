@@ -122,10 +122,8 @@ impl DomainSettings {
         if job_interval.is_zero() {
             return Err(invalid("domainStorage.jobInterval must be positive"));
         }
-        #[cfg(feature = "multi")]
         rtdb_fold_core::erasure::EraseInflight::new(erase_inflight, rtdb_fold_core::erasure::ERASE_REWRITE_BOUND)
             .map_err(|error| invalid(format!("domainStorage.eraseInflight: {}", error.message.unwrap_or_default())))?;
-        #[cfg(feature = "multi")]
         rtdb_fold_core::erasure::ErasurePolicy::new(rtdb_fold_core::erasure::EraseInflight::new(erase_inflight, rtdb_fold_core::erasure::ERASE_REWRITE_BOUND)
             .map_err(|error| invalid(format!("domainStorage.eraseInflight: {}", error.message.unwrap_or_default())))?)
             .with_bounds(legal_erasure_bound, erase_rewrite_bound, erase_window, erase_rewrite_throughput)

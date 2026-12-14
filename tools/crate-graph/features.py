@@ -13,14 +13,12 @@ TEST_FEATURES = {'dst', 'testing', 'test-util', 'test-key', 'test-support'}
 CONFIGS = [
     ('workspace default', ['--workspace']),
     ('rtdb-host default', ['-p', 'rtdb-host']),
-    ('rtdb-host --features hosted', ['-p', 'rtdb-host', '--features', 'hosted']),
     ('rtdb-cli (the rtdb binary)', ['-p', 'rtdb-cli']),
     ('rtdb-flight-sql default', ['-p', 'rtdb-flight-sql']),
 ]
 # (label, base config, config with the feature): what the feature adds.
 DELTAS = [
     ('features over the default workspace build', 'workspace default', 'workspace all features'),
-    ('rtdb-host hosted', 'rtdb-host default', 'rtdb-host --features hosted'),
 ]
 
 

@@ -8,48 +8,45 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-default = []
-hosted = ["multi", "dep:rtdb-crypto", "dep:rtdb-wire", "dep:rtdb-adapter-api", "dep:rtdb-blob", "dep:rtdb-edge", "dep:rtdb-log", "rtdb-log/memory", "dep:rtdb-pool-feed", "dep:rtdb-store", "dep:logkeeper", "dep:logkeeper-contract", "dep:tonic", "dep:tower", "hyper/http2"]
-multi = ["dep:rtdb-reclaim-ledger", "dep:rtdb-lineage", "dep:logkeeper-proto", "dep:rtdb-cell", "dep:rtdb-history", "dep:rtdb-fold-core", "dep:rtdb-keys", "dep:rtdb-store-fs", "dep:rtdb-unit-store", "dep:rtdb-erasure", "dep:rtdb-adapter-server", "dep:rtdb-native-api", "rtdb-flight-sql/multi", "dep:rtdb-writer", "dep:rtdb-maintenance"]
 cloudwatch = ["dep:aws-config", "dep:aws-sdk-cloudwatch"]
 
 [dependencies]
-rtdb-reclaim-ledger = { workspace = true, optional = true }
-rtdb-lineage = { workspace = true, optional = true }
+rtdb-reclaim-ledger.workspace = true
+rtdb-lineage.workspace = true
 rtdb-index.workspace = true
 rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
-rtdb-wire = { workspace = true, features = ["grpc"], optional = true }
+rtdb-wire = { workspace = true, features = ["grpc"] }
 rtdb-database.workspace = true
-rtdb-blob = { workspace = true, optional = true }
+rtdb-blob.workspace = true
 rtdb-read-tiers.workspace = true
 rtdb-trust.workspace = true
 rtdb-budget.workspace = true
 rtdb-effects.workspace = true
 rtdb-format.workspace = true
-rtdb-history = { workspace = true, optional = true }
+rtdb-history.workspace = true
 rtdb-value.workspace = true
-logkeeper = { workspace = true, optional = true }
-logkeeper-contract = { workspace = true, optional = true }
-logkeeper-proto = { workspace = true, optional = true }
+logkeeper.workspace = true
+logkeeper-contract.workspace = true
+logkeeper-proto.workspace = true
 rtdb-query.workspace = true
 rtdb-query-scan.workspace = true
 rtdb-sql-indexes.workspace = true
-rtdb-keys = { workspace = true, optional = true }
-rtdb-unit-store = { workspace = true, optional = true }
+rtdb-keys.workspace = true
+rtdb-unit-store.workspace = true
 parking_lot.workspace = true
-rtdb-cell = { workspace = true, optional = true }
-rtdb-pool-feed = { workspace = true, optional = true }
-rtdb-store = { workspace = true, optional = true }
-rtdb-edge = { workspace = true, optional = true }
-rtdb-log = { workspace = true, optional = true }
+rtdb-cell.workspace = true
+rtdb-pool-feed.workspace = true
+rtdb-store.workspace = true
+rtdb-edge.workspace = true
+rtdb-log = { workspace = true, features = ["memory"] }
 rtdb-net.workspace = true
-rtdb-fold-core = { workspace = true, optional = true }
+rtdb-fold-core.workspace = true
 rtdb-erase-ledger.workspace = true
 rtdb-catalog.workspace = true
 rtdb-fold-persisted.workspace = true
-rtdb-adapter-server = { workspace = true, optional = true }
-rtdb-adapter-api = { workspace = true, optional = true }
-rtdb-native-api = { workspace = true, optional = true }
+rtdb-adapter-server.workspace = true
+rtdb-adapter-api.workspace = true
+rtdb-native-api.workspace = true
 rtdb-observe.workspace = true
 async-trait.workspace = true
 chrono.workspace = true
@@ -57,10 +54,10 @@ aws-config = { workspace = true, optional = true }
 aws-sdk-cloudwatch = { version = "=1.136.0", default-features = false, features = ["rt-tokio"], optional = true }
 serde.workspace = true
 rtdb-outbound.workspace = true
-rtdb-writer = { workspace = true, optional = true }
-rtdb-erasure = { workspace = true, optional = true }
+rtdb-writer.workspace = true
+rtdb-erasure.workspace = true
 rtdb-identity.workspace = true
-rtdb-maintenance = { workspace = true, optional = true }
+rtdb-maintenance.workspace = true
 rtdb-tx.workspace = true
 rtdb-auth.workspace = true
 rtdb-session.workspace = true
@@ -71,17 +68,17 @@ rtdb-tls.workspace = true
 rtdb-lang.workspace = true
 rtdb-metrics.workspace = true
 rtdb-flight-sql.workspace = true
-rtdb-store-fs = { workspace = true, optional = true }
+rtdb-store-fs.workspace = true
 keyhome = { workspace = true, features = ["local"] }
 regex.workspace = true
 uuid.workspace = true
 bytes.workspace = true
 http.workspace = true
 http-body-util = "=0.1.3"
-hyper = { version = "=1.12.0", features = ["http1", "server"] }
+hyper = { version = "=1.12.0", features = ["http1", "http2", "server"] }
 hyper-util = { version = "=0.1.18", features = ["tokio"] }
-tonic = { version = "=0.14.5", optional = true }
-tower = { version = "=0.5.3", features = ["util"], optional = true }
+tonic = { version = "=0.14.5" }
+tower = { version = "=0.5.3", features = ["util"] }
 tokio.workspace = true
 tokio-util.workspace = true
 serde_json.workspace = true
@@ -91,7 +88,7 @@ zeroize.workspace = true
 futures.workspace = true
 fs2.workspace = true
 tracing.workspace = true
-rtdb-crypto = { workspace = true, optional = true }
+rtdb-crypto.workspace = true
 
 [dev-dependencies]
 rtdb-reclaim-ledger.workspace = true
@@ -121,7 +118,6 @@ rtdb-columnar.workspace = true
 rtdb-crypto.workspace = true
 rtdb-erasure.workspace = true
 rtdb-eval.workspace = true
-rtdb-flight-sql = { workspace = true, features = ["multi"] }
 rtdb-fold-core.workspace = true
 rtdb-row-deadlines.workspace = true
 rtdb-history.workspace = true
