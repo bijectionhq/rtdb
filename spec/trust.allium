@@ -133,7 +133,7 @@ rule ConfiguredLoginSelectsAccountGrants {
 -- Outbound HTTP response bytes are bounded and requests do not follow redirects.
 -- An HTTP connection may be reused within its original grant, origin and TLS settings after its response body is consumed.
 -- A transient proactive cloud credential refresh failure may use the cached credential only while it is still live.
--- The AWS token-file source requires a positive refresh TTL and applies it when the file supplies no absolute expiry.
+-- The AWS token-file source requires a positive refresh TTL and reloads at that deadline when the file supplies no absolute expiry.
 -- The source refuses a token-file expiry that has ended or exceeds the wall clock range.
 -- A follower certificate carries its role under urn:rtdb:role:follower, alongside the Logkeeper identity SANs.
 -- Certificate validation, renewal and AWS signing fail when the required wall time cannot be represented.

@@ -14,7 +14,7 @@ use rtdb_s3::credential_port::{S3Credential, S3CredentialPort};
 use rtdb_value::error::{Anomaly, Result};
 use serde::Deserialize;
 
-use refresh::Refreshing;
+use refresh::{CredentialLifetime, Refreshing};
 
 const REFRESH_MARGIN: Duration = Duration::from_secs(60);
 
@@ -54,7 +54,7 @@ impl S3CredentialPort for AwsDefaultChainSource {
                         session_token: creds.session_token().map(str::to_owned),
                         expires_at,
                     },
-                    expires_at,
+                    expires_at.into(),
                 ))
             })
             .await
@@ -112,7 +112,7 @@ impl AwsTokenFileSource {
     /// `ttl_secs` bounds reuse of files that omit an absolute expiration.
     pub fn new(path: PathBuf, wall: Arc<dyn WallClock>, ttl_secs: NonZeroU64) -> Self {
         let ttl = Duration::from_secs(ttl_secs.get());
-        Self { path, ttl, cache: Refreshing::new(Arc::clone(&wall), REFRESH_MARGIN.min(ttl / 2)), wall }
+        Self { path, ttl, cache: Refreshing::new(Arc::clone(&wall), REFRESH_MARGIN), wall }
     }
 }
 
@@ -137,15 +137,19 @@ impl S3CredentialPort for AwsTokenFileSource {
                 }.filter(|expiry| now < *expiry).ok_or_else(|| {
                     Anomaly::from_code(crate::errors::TOKEN_FILE, "AWS token file expiration must be live and within the clock range")
                 })?;
-                let expires_at = Some(expires_at);
+                let lifetime = if payload.expires_at_unix_secs.is_some() {
+                    CredentialLifetime::ExpiresAt(expires_at)
+                } else {
+                    CredentialLifetime::ReadAgainAt(expires_at)
+                };
                 Ok((
                     S3Credential {
                         access_key_id: payload.access_key_id,
                         secret_access_key: payload.secret_access_key,
                         session_token: payload.session_token,
-                        expires_at,
+                        expires_at: Some(expires_at),
                     },
-                    expires_at,
+                    lifetime,
                 ))
             })
             .await
