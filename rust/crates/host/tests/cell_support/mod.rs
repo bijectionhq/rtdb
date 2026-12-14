@@ -266,12 +266,25 @@ impl ForkDesk {
     pub async fn attach(&self, child: Db, name: &str, reservation_receipt: ReceiptKey) -> Result<LifecycleOutcome> {
         use rtdb_cell::control::{BirthPlacement, PlacedAttach};
 
-        self.control.attach(PlacedAttach {
+        let request = PlacedAttach {
             child,
             name: Some(DatabaseName::parse(name)?),
             reservation: reservation_receipt,
             audience: self.audience.clone(),
-        }).await
+        };
+        // Control discovers new pools on its census tick. Keep the same
+        // reservation while waiting for the fixture's pool to be admitted.
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(16);
+        loop {
+            match self.control.attach(request.clone()).await {
+                Err(error) if matches!(error.kind, rtdb_value::error::Kind::Unavailable(_))
+                    && tokio::time::Instant::now() < deadline =>
+                {
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+                result => return result,
+            }
+        }
     }
 }
 
