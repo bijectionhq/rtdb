@@ -811,7 +811,8 @@ impl ControlPlane {
     }
 
     async fn admit_pool_retirement(
-        &self, source_pool: &rtdb_value::names::PoolName, chain: &rtdb_trust::capability::Chain, proved_key: rtdb_crypto::KeyDigest,
+        &self, source_pool: &rtdb_value::names::PoolName, target_pool: &rtdb_value::names::PoolName,
+        chain: &rtdb_trust::capability::Chain, proved_key: rtdb_crypto::KeyDigest,
     ) -> Result<rtdb_effects::WallTime> {
         use rtdb_trust::{capability::PoolRoots, trust_roots::TrustRootFreshness};
         use rtdb_value::names::CellName;
