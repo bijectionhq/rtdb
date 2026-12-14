@@ -1,7 +1,7 @@
 use std::{net::SocketAddr, sync::Arc};
 
 use arrow_flight::flight_service_server::FlightServiceServer;
-use rtdb_auth::Authenticator;
+use rtdb_auth::{Authenticator, ListenerAuth};
 use rtdb_database::delivery::egress::{ConnectionEgress, EgressIo};
 use rtdb_crypto::ConnectionProof;
 use rtdb_effects::WallClock;
@@ -44,11 +44,11 @@ impl ServerHandle {
     pub fn watch_status(&self) -> watch::Receiver<ServerStatus> { self.status.clone() }
 
     pub fn accept_pool_relay(&self, stream: NetStream, proof: ConnectionProof, remote: Option<SocketAddr>) -> Result<()> {
-        self.serve_pooled(stream, RequestOrigin { proof, remote, relayed: true, authorized_pool: None })
+        self.serve_pooled(stream, RequestOrigin { proof, remote, relayed: true, ..Default::default() })
     }
 
     pub fn serve_connection(&self, stream: NetStream, remote: Option<SocketAddr>, proof: ConnectionProof) -> Result<()> {
-        self.serve_pooled(stream, RequestOrigin { proof, remote, relayed: false, authorized_pool: None })
+        self.serve_pooled(stream, RequestOrigin { proof, remote, ..Default::default() })
     }
 
     fn serve_pooled(&self, stream: NetStream, origin: RequestOrigin) -> Result<()> {
@@ -61,7 +61,8 @@ impl ServerHandle {
         self.serve_with_extensions(stream, RequestOrigin::default(), extensions)
     }
 
-    fn serve_with_extensions(&self, stream: NetStream, origin: RequestOrigin, mut extensions: http::Extensions) -> Result<()> {
+    fn serve_with_extensions(&self, stream: NetStream, mut origin: RequestOrigin, mut extensions: http::Extensions) -> Result<()> {
+        origin.listener = ListenerAuth::from_tls(stream.is_tls());
         let fence = Arc::new(ConnectionEgress::default());
         let stream = EgressIo::new(stream, Arc::clone(&fence));
         extensions.insert(fence);

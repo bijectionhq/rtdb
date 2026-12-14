@@ -19,7 +19,7 @@ use rtdb_trust::{
     trust_roots::{AdmittedCapability, TrustRootFreshness},
 };
 use rtdb_value::{
-    error::{Anomaly, Code, ForbiddenKind, IncorrectKind, Kind, Result},
+    error::{Anomaly, Result},
     labels::{LabelScope, ReaderScope},
     timestamp::Timestamp,
 };
@@ -86,151 +86,43 @@ pub enum Method {
     ClientCredentials,
 }
 
-pub const PLAIN_LISTENER_SECRET: Code = Code::new(
-    "rtdb.auth/plain-listener-secret",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
+/// Transport established by the accept loop before selecting an authentication rule.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ListenerAuth {
+    #[default]
+    Plain,
+    Tls,
+}
 
-pub const CHAIN_REQUIRES_KEY: Code = Code::new(
-    "rtdb.auth/chain-requires-key",
-    Kind::Forbidden(ForbiddenKind::NoMatchingRule),
-);
+impl ListenerAuth {
+    pub fn from_tls(encrypted: bool) -> Self {
+        if encrypted { Self::Tls } else { Self::Plain }
+    }
 
-/// Authentication methods permitted on a plaintext (non-TLS) listener.
-/// No method carrying a reusable secret on the wire exists in this enum (N-4).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum PlainMethod { Trust, DeviceAuth }
+    pub fn select(self, auth: &Authenticator, user: Option<&str>, peer: Option<&str>) -> Result<Option<Method>> {
+        let method = auth.method_for(user, peer);
+        if matches!(method, Some(Method::Password | Method::ClientCredentials)) {
+            self.require_secret_transport()?;
+        }
+        Ok(method)
+    }
 
-impl TryFrom<Method> for PlainMethod {
-    type Error = Anomaly;
-    fn try_from(method: Method) -> Result<Self> {
-        match method {
-            Method::Trust => Ok(Self::Trust),
-            Method::DeviceAuth => Ok(Self::DeviceAuth),
-            Method::Password | Method::ClientCredentials => Err(Anomaly::from_code(
-                PLAIN_LISTENER_SECRET,
+    pub fn require_secret_transport(self) -> Result<()> {
+        match self {
+            Self::Tls => Ok(()),
+            Self::Plain => Err(Anomaly::from_code(
+                errors::PLAIN_LISTENER_SECRET,
                 "Password and client-credentials authentication require a TLS listener",
             )),
         }
     }
-}
 
-impl From<PlainMethod> for Method {
-    fn from(method: PlainMethod) -> Self {
-        match method {
-            PlainMethod::Trust => Self::Trust,
-            PlainMethod::DeviceAuth => Self::DeviceAuth,
-        }
+    pub async fn client_credentials(
+        self, auth: &Authenticator, id: &str, secret: &str, peer: Option<&str>,
+    ) -> Result<MethodOutcome> {
+        self.require_secret_transport()?;
+        auth.resolve_client_credentials(id, secret, peer).await
     }
-}
-
-/// Authentication methods permitted on a TLS listener (N-4).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum TlsMethod { Trust, DeviceAuth, Password, ClientCredentials }
-
-impl From<Method> for TlsMethod {
-    fn from(method: Method) -> Self {
-        match method {
-            Method::Trust => Self::Trust,
-            Method::DeviceAuth => Self::DeviceAuth,
-            Method::Password => Self::Password,
-            Method::ClientCredentials => Self::ClientCredentials,
-        }
-    }
-}
-
-impl From<TlsMethod> for Method {
-    fn from(method: TlsMethod) -> Self {
-        match method {
-            TlsMethod::Trust => Self::Trust,
-            TlsMethod::DeviceAuth => Self::DeviceAuth,
-            TlsMethod::Password => Self::Password,
-            TlsMethod::ClientCredentials => Self::ClientCredentials,
-        }
-    }
-}
-
-/// A listener authentication rule typed by its transport method set.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ListenerRule<M> {
-    pub method: M,
-    pub user: Option<String>,
-    pub remote_address: Option<AddressBlock>,
-}
-
-impl<M> ListenerRule<M> {
-    pub fn any(method: M) -> Self {
-        Self { method, user: None, remote_address: None }
-    }
-}
-
-impl TryFrom<MethodRule> for ListenerRule<PlainMethod> {
-    type Error = Anomaly;
-    fn try_from(rule: MethodRule) -> Result<Self> {
-        Ok(Self {
-            method: PlainMethod::try_from(rule.method)?,
-            user: rule.user,
-            remote_address: rule.remote_address,
-        })
-    }
-}
-
-impl From<MethodRule> for ListenerRule<TlsMethod> {
-    fn from(rule: MethodRule) -> Self {
-        Self {
-            method: TlsMethod::from(rule.method),
-            user: rule.user,
-            remote_address: rule.remote_address,
-        }
-    }
-}
-
-/// Transport-typed listener authentication rules (N-4).
-/// Reusable-secret rules are unrepresentable under `Plain`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ListenerAuth {
-    Plain { rules: Vec<ListenerRule<PlainMethod>> },
-    Tls { rules: Vec<ListenerRule<TlsMethod>> },
-}
-
-impl ListenerAuth {
-    pub fn plain_from_rules(rules: &[MethodRule]) -> Result<Self> {
-        let rules = rules
-            .iter()
-            .cloned()
-            .map(ListenerRule::<PlainMethod>::try_from)
-            .collect::<Result<Vec<_>>>()?;
-        Ok(Self::Plain { rules })
-    }
-
-    pub fn tls_from_rules(rules: &[MethodRule]) -> Self {
-        let rules = rules.iter().cloned().map(ListenerRule::<TlsMethod>::from).collect();
-        Self::Tls { rules }
-    }
-
-    pub fn is_tls(&self) -> bool {
-        matches!(self, Self::Tls { .. })
-    }
-
-    pub fn method_for(&self, user: Option<&str>, remote_address: Option<&str>) -> Option<Method> {
-        let caller = remote_address.and_then(|address| address.parse::<IpAddr>().ok());
-        match self {
-            Self::Plain { rules } => match_typed_rule(rules, user, caller).map(Method::from),
-            Self::Tls { rules } => match_typed_rule(rules, user, caller).map(Method::from),
-        }
-    }
-}
-
-fn match_typed_rule<M: Copy>(rules: &[ListenerRule<M>], user: Option<&str>, caller: Option<IpAddr>) -> Option<M> {
-    for rule in rules {
-        if rule.user.as_deref().is_some_and(|required| Some(required) != user) { continue; }
-        let Some(block) = &rule.remote_address else { return Some(rule.method) };
-        let caller = caller?;
-        if block.contains(caller) { return Some(rule.method); }
-    }
-    None
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -501,12 +393,17 @@ impl Authenticator {
         }
     }
 
+    fn configured_user_names(&self) -> impl Iterator<Item = &str> {
+        let (root, users) = match &self.authentication {
+            Authentication::Disabled | Authentication::OpenIdConnect(_) => (None, None),
+            Authentication::UserList { users, .. } => (None, Some(users)),
+            Authentication::SingleRootUser { .. } | Authentication::InsecureLocalRoot => (Some(ROOT_USERNAME), None),
+        };
+        root.into_iter().chain(users.into_iter().flat_map(|users| users.keys().map(String::as_str)))
+    }
+
     pub fn known_users(&self) -> Vec<String> {
-        match &self.authentication {
-            Authentication::Disabled => Vec::new(),
-            Authentication::UserList { users, .. } => users.keys().cloned().collect(),
-            _ => vec![ROOT_USERNAME.into()],
-        }
+        self.configured_user_names().map(str::to_owned).collect()
     }
 
     pub fn is_superuser(&self, user: &str) -> bool {
@@ -515,17 +412,20 @@ impl Authenticator {
 
     pub fn trust_outcome(&self, user: Option<&str>, remote_address: Option<&str>) -> Result<MethodOutcome> {
         match self.method_for(user, remote_address) {
-            Some(Method::Trust) => {
-                let name = match (user, &self.authentication) {
-                    (Some(user), _) => user,
-                    (None, Authentication::InsecureLocalRoot) => ROOT_USERNAME,
-                    (None, _) => return Err(authentication_required()),
-                };
-                Ok(MethodOutcome::Named(UserName::new(name)?))
-            }
+            Some(Method::Trust) => self.name_trusted(user),
             None => Ok(MethodOutcome::NoRule),
             Some(_) => Err(authentication_required()),
         }
+    }
+
+    /// Produces the account name after a listener has selected Trust.
+    pub fn name_trusted(&self, user: Option<&str>) -> Result<MethodOutcome> {
+        let name = match (user, &self.authentication) {
+            (Some(user), _) => user,
+            (None, Authentication::InsecureLocalRoot) => ROOT_USERNAME,
+            (None, _) => return Err(authentication_required()),
+        };
+        Ok(MethodOutcome::Named(UserName::new(name)?))
     }
 
     pub async fn resolve_password(
@@ -585,12 +485,10 @@ impl Authenticator {
         &self, account: AccountIdentity, proof: AccountProof, refresh: Option<Arc<oidc::Credentials>>,
     ) -> Result<Arc<Principal>> {
         let policy = match (&self.authentication, &account) {
-            (Authentication::SingleRootUser { .. }, AccountIdentity::Local(user)) if self.is_superuser(user.as_str()) => {
+            (Authentication::SingleRootUser { .. } | Authentication::InsecureLocalRoot, AccountIdentity::Local(user))
+                if self.is_superuser(user.as_str()) => {
                 let grant = PolicyGrant::rights(RightSet::only(Right::Read).with(Right::Write)).with_control()?;
                 AccessPolicy::with_labels(grant, BTreeMap::new())
-            }
-            (Authentication::InsecureLocalRoot, AccountIdentity::Local(user)) if self.is_superuser(user.as_str()) => {
-                AccessPolicy::new(RightSet::only(Right::Read).with(Right::Write), BTreeMap::new())
             }
             (Authentication::UserList { grants, .. }, AccountIdentity::Local(user)) => {
                 AccessPolicy::for_account(grants.get(user.as_str()))
@@ -626,10 +524,11 @@ impl Authenticator {
         let proved_key = proof.key().ok_or_else(invalid_capability)?;
         let chain = decode_chain(raw)?;
         let roots = lookup.roots_for(chain.cell().as_str(), RootVersions::naming(chain.root(), chain.root_version())).await?;
+        if let ChainBearer::Account(ProvedAccount { identity, refresh: Some(credentials) }) = &bearer {
+            credentials.revalidate(identity.subject()).await?;
+        }
         let admitted = roots.admit(&chain, proved_key, now)?;
-        let principal = self.build_capability_principal(bearer, admitted)?;
-        principal.revalidate(Timestamp(now.as_micros())).await?;
-        Ok(principal)
+        self.build_capability_principal(bearer, admitted)
     }
 
     /// Admits a login from the matched rule's [`MethodOutcome`], an optional capability chain,
@@ -649,9 +548,7 @@ impl Authenticator {
     ) -> Result<Arc<Principal>> {
         match chain {
             Some(raw) => {
-                let key = proof.key().ok_or_else(|| {
-                    Anomaly::from_code(CHAIN_REQUIRES_KEY, "A capability chain requires a TLS client key proof")
-                })?;
+                require_chain_key(proof)?;
                 let Some(roots) = roots else {
                     return Err(invalid_capability());
                 };
@@ -661,18 +558,22 @@ impl Authenticator {
                 };
                 self.admit_capability_chain_with_lookup(
                     raw,
-                    ConnectionProof::Keyed(key),
+                    proof,
                     bearer,
                     roots,
                     WallTime::from_micros(now.0),
                 )
                 .await
             }
-            None => match outcome {
-                MethodOutcome::Proved(account) => self.configured(account),
-                MethodOutcome::Named(name) => self.configured_named(name),
-                MethodOutcome::NoRule => Err(authentication_required()),
-            },
+            None => self.admit_configured(outcome),
+        }
+    }
+
+    pub fn admit_configured(&self, outcome: MethodOutcome) -> Result<Arc<Principal>> {
+        match outcome {
+            MethodOutcome::Proved(account) => self.configured(account),
+            MethodOutcome::Named(name) => self.configured_named(name),
+            MethodOutcome::NoRule => Err(authentication_required()),
         }
     }
 
@@ -687,7 +588,7 @@ impl Authenticator {
         }
     }
 
-    async fn prove_password(&self, user: &str, password: &str) -> Result<ProvedAccount> {
+    pub async fn prove_password(&self, user: &str, password: &str) -> Result<ProvedAccount> {
         match &self.authentication {
             Authentication::SingleRootUser { password: configured } => {
                 let expected = Sha256::digest(configured.expose().as_bytes());
@@ -729,6 +630,13 @@ impl Authenticator {
             _ => Err(Anomaly::from_code(crate::errors::DEVICE_AUTH_UNSUPPORTED, "Authenticator does not support device authorization")),
         }
     }
+}
+
+pub fn require_chain_key(proof: ConnectionProof) -> Result<()> {
+    if proof.is_keyed() {
+        return Ok(());
+    }
+    Err(Anomaly::from_code(errors::CHAIN_REQUIRES_KEY, "A capability chain requires a TLS client key proof"))
 }
 
 fn decode_chain(raw: &[u8]) -> Result<Chain> {
@@ -1305,17 +1213,26 @@ mod tests {
         assert!(reader.require(true, Some(b"team")).is_ok());
         assert!(!reader.admits_write_label(b"team"));
     }
-    #[test]
-    fn plain_listener_refuses_reusable_secret_methods_at_decode() {
-        assert!(ListenerAuth::plain_from_rules(&[MethodRule::any(Method::Trust), MethodRule::any(Method::DeviceAuth)]).is_ok());
-        for forbidden_method in [Method::Password, Method::ClientCredentials] {
-            let error = ListenerAuth::plain_from_rules(&[MethodRule::any(forbidden_method)]).unwrap_err();
-            assert_eq!(error.kind, Kind::Incorrect(IncorrectKind::Invalid));
-            assert_eq!(error.code, PLAIN_LISTENER_SECRET);
+    #[tokio::test]
+    async fn plain_listener_refuses_the_matching_secret_rule_without_falling_through() {
+        let auth = Authenticator::open(
+            AuthConfig::UserList {
+                users: BTreeMap::new(),
+                grants: Grants::new(),
+                rules: vec![
+                    MethodRule { method: Method::Password, user: Some("alice".into()), remote_address: None },
+                    MethodRule { method: Method::ClientCredentials, user: Some("client".into()), remote_address: None },
+                    MethodRule::any(Method::Trust),
+                ],
+            },
+            MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), None,
+        ).await.unwrap();
+        for (user, method) in [("alice", Method::Password), ("client", Method::ClientCredentials)] {
+            let error = ListenerAuth::Plain.select(&auth, Some(user), None).unwrap_err();
+            assert_eq!(error.code, errors::PLAIN_LISTENER_SECRET);
+            assert_eq!(ListenerAuth::Tls.select(&auth, Some(user), None).unwrap(), Some(method));
         }
-        let tls = ListenerAuth::tls_from_rules(&[MethodRule::any(Method::Password), MethodRule::any(Method::ClientCredentials)]);
-        assert!(tls.is_tls());
-        assert_eq!(tls.method_for(Some("alice"), None), Some(Method::Password));
+        assert_eq!(ListenerAuth::Plain.select(&auth, Some("other"), None).unwrap(), Some(Method::Trust));
     }
 
     #[tokio::test]
@@ -1335,8 +1252,8 @@ mod tests {
             None,
             Timestamp(10),
         ).await.err().unwrap();
-        assert_eq!(err.code, CHAIN_REQUIRES_KEY);
-        assert_eq!(err.kind, Kind::Forbidden(ForbiddenKind::NoMatchingRule));
+        assert_eq!(err.code, errors::CHAIN_REQUIRES_KEY);
+        assert_eq!(err.kind, errors::CHAIN_REQUIRES_KEY.kind);
 
         let named = auth.admit_login(
             MethodOutcome::Named(UserName::new("alice").unwrap()),
@@ -1354,7 +1271,7 @@ mod tests {
             None,
             Timestamp(10),
         ).await.err().unwrap();
-        assert_eq!(no_rule.kind, Kind::Forbidden(ForbiddenKind::NoMatchingRule));
+        assert_eq!(no_rule.kind, errors::NO_MATCHING_RULE.kind);
     }
 
     #[tokio::test]

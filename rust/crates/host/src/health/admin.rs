@@ -69,12 +69,14 @@ impl AdminRoutes {
         }
         let credentials = Credentials::parse(headers).ok()?;
         let peer = peer.to_string();
-        match &credentials {
-            Credentials::Basic { user, .. } if self.auth.method_for(Some(user), Some(&peer)) == Some(AuthMethod::Password) => {}
-            Credentials::Client { .. } => {}
+        let outcome = match &credentials {
+            Credentials::Basic { user, secret, .. } if self.auth.method_for(Some(user), Some(&peer)) == Some(AuthMethod::Password) => {
+                rtdb_auth::MethodOutcome::Proved(self.auth.prove_password(user, secret).await.ok()?)
+            }
+            Credentials::Client { id, secret, .. } => self.auth.resolve_client_credentials(id, secret, Some(&peer)).await.ok()?,
             _ => return None,
-        }
-        login::configured(&self.auth, &credentials, Some(&peer), "health HTTP").await.ok()
+        };
+        self.auth.admit_configured(outcome).ok()
     }
 
     async fn scrape(&self, principal: &Principal, cancellation: &CancellationToken) -> Result<Bytes> {

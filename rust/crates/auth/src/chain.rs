@@ -13,14 +13,6 @@ use rtdb_crypto::ConnectionProof;
 use rtdb_effects::WallTime;
 use rtdb_value::error::Result;
 
-/// The login a chain-bearing request presents beside its chain.
-pub enum ChainLogin<'a> {
-    /// No credentials: the chain alone, so the principal is key-only.
-    KeyOnly,
-    Password { user: &'a str, secret: &'a str, peer: Option<&'a str> },
-    ClientCredentials { id: &'a str, secret: &'a str, peer: Option<&'a str> },
-}
-
 /// Admits capability chains under one node's authenticator and the cell's trust roots.
 #[derive(Clone)]
 pub struct ChainAdmission {
@@ -43,19 +35,12 @@ impl ChainAdmission {
         Ok((chain, roots))
     }
 
-    /// The bearer a login gives a chain: an account only when the rule's method proved one.
-    pub async fn bearer(&self, login: ChainLogin<'_>) -> Result<ChainBearer> {
-        let outcome = match login {
-            ChainLogin::KeyOnly => return Ok(ChainBearer::KeyOnly),
-            ChainLogin::Password { user, secret, peer } => self.authenticator.resolve_password(user, secret, peer).await?,
-            ChainLogin::ClientCredentials { id, secret, peer } => {
-                self.authenticator.resolve_client_credentials(id, secret, peer).await?
-            }
-        };
-        Ok(match outcome {
-            MethodOutcome::Proved(account) => ChainBearer::Account(account),
-            MethodOutcome::Named(_) | MethodOutcome::NoRule => ChainBearer::KeyOnly,
-        })
+    pub async fn admit_login(
+        &self, raw: &[u8], proof: ConnectionProof, outcome: MethodOutcome, now: WallTime,
+    ) -> Result<Arc<Principal>> {
+        self.authenticator.admit_login(
+            outcome, Some(raw), proof, Some(self.roots.as_ref()), rtdb_value::timestamp::Timestamp(now.as_micros()),
+        ).await
     }
 
     /// Admits `raw` against the connection's proved key for `bearer`.
@@ -103,20 +88,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_chain_without_credentials_is_key_only() {
-        assert!(matches!(admission().await.bearer(ChainLogin::KeyOnly).await.unwrap(), ChainBearer::KeyOnly));
-    }
-
-    #[tokio::test]
-    async fn a_trust_named_login_leaves_the_chain_key_only() {
-        let bearer = admission().await.bearer(ChainLogin::Password { user: "rtdb", secret: "", peer: Some("127.0.0.1") }).await.unwrap();
-        assert!(matches!(bearer, ChainBearer::KeyOnly));
-    }
-
-    #[tokio::test]
     async fn a_chain_on_an_anonymous_connection_is_refused_before_the_roots_are_read() {
         let refused = admission().await
-            .admit(b"chain", ConnectionProof::Anonymous, ChainBearer::KeyOnly, WallTime::from_micros(0))
+            .admit_login(b"chain", ConnectionProof::Anonymous, MethodOutcome::NoRule, WallTime::from_micros(0))
             .await;
         assert!(refused.is_err());
     }

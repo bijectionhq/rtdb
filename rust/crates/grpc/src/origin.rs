@@ -6,6 +6,7 @@
 use std::net::SocketAddr;
 
 use prost::Message;
+use rtdb_auth::ListenerAuth;
 use rtdb_crypto::{ConnectionProof, KeyDigest};
 use rtdb_value::names::PoolName;
 use rtdb_wire::gateway::v1::RoutedClient;
@@ -22,6 +23,7 @@ pub const ISOLATED_WATCH_FORWARD: &str = "isolated-watch";
 #[derive(Clone, Debug, Default)]
 pub struct RequestOrigin {
     pub proof: ConnectionProof,
+    pub listener: ListenerAuth,
     pub remote: Option<SocketAddr>,
     pub relayed: bool,
     /// The client certificate's pool when the ingress addressed a different pool.
@@ -81,7 +83,7 @@ pub(crate) fn take_routed_client(headers: &mut http::HeaderMap, connection: Opti
     metadata.remove_bin(ROUTED_CLIENT_HEADER);
     *headers = metadata.into_headers();
     // The cell ingress itself terminates client TLS. A same-pool member relay cannot assert this origin.
-    Ok(Some(RequestOrigin { proof: ConnectionProof::Keyed(key), remote, relayed: false, authorized_pool }))
+    Ok(Some(RequestOrigin { proof: ConnectionProof::Keyed(key), listener: ListenerAuth::Tls, remote, relayed: false, authorized_pool }))
 }
 
 pub(crate) fn routed_origin_refused() -> Status {

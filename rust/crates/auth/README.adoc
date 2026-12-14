@@ -3,18 +3,20 @@
 Owns native credentials, password and OIDC authentication, `Principal`, rights-based authorization, and capability admission against `rtdb-trust`.
 This crate implements the pinned `Authenticator`, `PasswordHash`, and `Principal` contracts using native Rust password hashing and HTTP.
 The source reference is `core/src/main/kotlin/xtdb/api/Authenticator.kt`, `PasswordHash.kt`, `core/src/main/clojure/xtdb/authn.clj`, and the corresponding upstream authentication tests.
-No authentication request or test has run in Phase 1.
 
 `Authenticator` is a passive immutable configuration handle.
 It routes ordered authentication rules, verifies root or configured-user passwords, discovers OIDC endpoints, and returns principals.
 `Principal` is passive and stores an immutable user identifier plus either static credentials or one mutex-protected token value.
 A caller refreshes expired credentials while holding that principal's asynchronous mutex; successful refresh replaces the complete token, and a failed refresh leaves it available for a later retry.
 `DeviceAuthorization` is a caller-owned polling workflow with explicit cancellation.
-`NativeHttp` is a passive request adapter whose response-body limit and memory reservations bound JSON buffering and decoded response ownership.
-Reqwest connection-pool and TLS allocations remain outside those reservations and require a separate operational memory qualification.
+The authenticator receives a passive `rtdb-outbound::HttpExchange` for OIDC.
+Host composition supplies an outbound HTTP client with an External grant and pinned issuer anchors.
+The exchange bounds response bodies, and reservations cover retained JSON and credential data.
 
 Root password authentication requires the username `rtdb`.
 The explicit insecure-local root mode selects trust only for connections whose peer address is loopback.
+Both single-root modes grant the built-in root account Control.
+Pgwire, gRPC and Flight SQL share the rule selection and require TLS for password or client-credentials authentication.
 The user-list authenticator retains tagged Argon2id and bcrypt encodings and applies the first matching rule.
 User-list and OIDC account logins require an explicit matching rule, and configured access requires a grant for the account and database.
 An unknown remote address rejects a matching address-constrained rule before later rules are considered.
@@ -36,6 +38,7 @@ OIDC supports password, client-credentials, device, and refresh-token grants for
 OIDC discovery and issuer-advertised endpoints use the HTTPS External scope supplied by `rtdb-outbound`.
 Configure the issuer's PEM anchors in `issuerCaCertificate` and list any other discovery endpoint hosts in `endpointHosts`.
 The HTTPS verifier uses only those pinned anchors.
+Private destinations are denied by default, with an explicit development or test opt-in through `OidcConfig`.
 Configure `audience` and `maxProofAgeSeconds` for the expected resource and proof lifetime.
 The issuer must advertise an authenticated token-introspection endpoint within the same HTTPS grant.
 Login and refresh require active status for the exact token, with the configured `issuerUrl`, exchange client, resource and subject.
@@ -55,11 +58,14 @@ The lifetime starts on the monotonic clock before the token request, and the tok
 Token, introspection and UserInfo exchange time count against the lifetime.
 A validated issuer expiry or configured proof limit can shorten it.
 A signed token's issuance time bounds its proof age, and receiving the same token again cannot renew it.
+An expired password or device credential requires a refresh token before making a request.
 A missing refresh token in a successful refresh retains the previous token.
 Client-credentials refresh uses that principal's client credentials.
 Responses and transport errors omit token bodies and credentials from diagnostics.
 Endpoint redirects are rejected; HTTP response-size limits and malformed-response validation are explicit native limits requiring compatibility qualification.
 Device authorization uses the same monotonic clock for expiry and polling.
+A missing or zero device polling interval uses five seconds.
+A `slow_down` response adds five seconds to every later polling interval.
 Principal identities, refresh grants, and device payloads retain reservations after their HTTP response is released.
 Configuration cloning and caller-returned `known_users()` copies remain outside the execution-budget accounting.
 

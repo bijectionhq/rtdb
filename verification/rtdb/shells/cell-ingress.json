@@ -33,7 +33,7 @@
       ],
       "require": {
         "the relay refuses a request naming a different pool": "if client\\.pool != connection\\.0\\.as_str\\(\\) \\{\\s*return Err\\(routed_origin_refused\\(\\)\\);",
-        "the relay decodes the certified home when it differs from the target": "if client\\.authorized_pool\\.is_empty\\(\\) \\|\\| client\\.authorized_pool == client\\.pool \\{\\s*None\\s*\\} else \\{\\s*Some\\(PoolName::try_from\\(client\\.authorized_pool\\)\\.map_err\\(\\|_\\| routed_origin_refused\\(\\)\\)\\?\\)\\s*\\};[\\s\\S]*?ConnectionProof::Keyed\\(key\\), remote, relayed: false, authorized_pool"
+        "the relay decodes the certified home when it differs from the target": "if client\\.authorized_pool\\.is_empty\\(\\) \\|\\| client\\.authorized_pool == client\\.pool \\{\\s*None\\s*\\} else \\{\\s*Some\\(PoolName::try_from\\(client\\.authorized_pool\\)\\.map_err\\(\\|_\\| routed_origin_refused\\(\\)\\)\\?\\)\\s*\\};[\\s\\S]*?ConnectionProof::Keyed\\(key\\), listener: ListenerAuth::Tls, remote, relayed: false, authorized_pool"
       }
     },
     {

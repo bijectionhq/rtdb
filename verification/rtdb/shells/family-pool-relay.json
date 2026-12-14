@@ -28,7 +28,15 @@
         "rust/crates/grpc/src/admission.rs"
       ],
       "require": {
-        "FX2 the receiving listener re-admits the chain against the routed proof": "route == Route::FamilyMember && origin\\.relayed\\s*&& !headers\\.contains_key\\(rtdb_auth::CAPABILITY_CHAIN_HEADER\\)[\\s\\S]*?let chain = login::capability_chain\\(headers\\)\\?;[\\s\\S]*?chains\\.admit\\(raw, origin\\.proof, bearer, inner\\.wall\\.now\\(\\)\\)\\.await"
+        "FX2 the receiving listener re-admits the chain against the routed proof": "route == Route::FamilyMember && origin\\.relayed\\s*&& !headers\\.contains_key\\(rtdb_auth::CAPABILITY_CHAIN_HEADER\\)[\\s\\S]*?let chain = login::capability_chain\\(headers\\)\\?;[\\s\\S]*?login::admit_chain\\(\\s*&inner\\.authenticator, origin\\.listener, &credentials, peer\\.as_deref\\(\\), \"gRPC\",\\s*chains, raw, origin\\.proof, inner\\.wall\\.now\\(\\),\\s*\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/grpc/src/login.rs"
+      ],
+      "require": {
+        "FX2 the shared login passes the connection proof through to chain admission": "pub async fn admit_chain\\([\\s\\S]*?require_chain_key\\(proof\\)\\.map_err\\(auth_error\\)\\?;[\\s\\S]*?chains\\.admit_login\\(raw, proof, outcome, now\\)\\.await"
       }
     },
     {

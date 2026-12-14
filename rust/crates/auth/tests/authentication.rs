@@ -85,6 +85,10 @@ async fn root_password_changes_method_without_granting_another_user_root() {
     assert!(owner.proved_account().is_none());
     assert!(matches!(owner.tenant_member(), Some(rtdb_value::tenant::TenantMember::Local("rtdb"))));
     assert!(principal.proved_account().is_some());
+    assert!(named.authorize_control("rtdb").is_ok());
+    assert!(principal.authorize_control("rtdb").is_ok());
+    assert!(trust.is_superuser("rtdb"));
+    assert_eq!(trust.known_users(), ["rtdb"]);
     assert!(auth.authenticate_default_trust().is_err());
 }
 
@@ -100,6 +104,8 @@ async fn insecure_local_root_matches_only_loopback_peers() {
     let disabled = open(AuthConfig::Disabled).await;
     assert_eq!(disabled.method_for(Some("rtdb"), Some("127.0.0.1")), None);
     assert!(disabled.authenticate_default_trust().is_err());
+    assert!(disabled.known_users().is_empty());
+    assert!(disabled.users().unwrap().rows().is_empty());
 }
 
 #[test]

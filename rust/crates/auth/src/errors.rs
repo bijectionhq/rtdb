@@ -14,6 +14,10 @@ pub const CAPABILITY_TARGET: Code = Code::new(
     "rtdb.auth/capability-target",
     Kind::Forbidden(ForbiddenKind::PermissionDenied),
 );
+pub const CHAIN_REQUIRES_KEY: Code = Code::new(
+    "rtdb.auth/chain-requires-key",
+    Kind::Forbidden(ForbiddenKind::NoMatchingRule),
+);
 pub const CLIENT_CREDENTIALS_UNSUPPORTED: Code = Code::new(
     "rtdb.auth/client-credentials-unsupported",
     Kind::Unsupported(UnsupportedKind::Unsupported),
@@ -42,10 +46,6 @@ pub const INVALID_RESPONSE: Code = Code::new(
     "rtdb.auth/invalid-response",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const ISSUER_CA: Code = Code::new(
-    "rtdb.auth/issuer-ca",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 pub const NO_MATCHING_RULE: Code = Code::new(
     "rtdb.auth/no-matching-rule",
     Kind::Forbidden(ForbiddenKind::NoMatchingRule),
@@ -72,6 +72,10 @@ pub const PASSWORD_HASH: Code = Code::new(
 );
 pub const PASSWORD_MEMORY: Code = Code::new(
     "rtdb.auth/password-memory",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const PLAIN_LISTENER_SECRET: Code = Code::new(
+    "rtdb.auth/plain-listener-secret",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
 pub const PRINCIPAL_ALLOCATION: Code = Code::new(

@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use rtdb_auth::{Authenticator, Method, MethodOutcome, PlainMethod, TrustRootLookup};
+use rtdb_auth::{Authenticator, ListenerAuth, Method, MethodOutcome, TrustRootLookup};
 use rtdb_net::{Acceptance, NetStream};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_session::session::Session;
@@ -250,16 +250,16 @@ async fn startup(
                 let database = parsed.database.as_str();
                 let user = parsed.user.as_deref();
                 let remote = stream.peer_addr().as_tcp().map(|address| address.ip().to_string());
-                let matched_method = auth.method_for(user, remote.as_deref());
-                if !encrypted && let Some(method) = matched_method {
-                    // Enforce N-4: no reusable secret method may run over a plaintext connection.
-                    PlainMethod::try_from(method)?;
+                let listener = ListenerAuth::from_tls(encrypted);
+                let matched_method = listener.select(auth, user, remote.as_deref())?;
+                if parsed.capability_chain.is_some() {
+                    rtdb_auth::require_chain_key(proof)?;
                 }
                 let mut device_auth_completed = false;
-                let (outcome, proved_principal) = match matched_method {
-                    None => (MethodOutcome::NoRule, None),
-                    Some(Method::Trust) => (auth.trust_outcome(user, remote.as_deref())?, None),
-                    Some(Method::Password) => {
+                let outcome = match matched_method {
+                    None => MethodOutcome::NoRule,
+                    Some(Method::Trust) => auth.name_trusted(user)?,
+                    Some(method @ (Method::Password | Method::ClientCredentials)) => {
                         Writer::new(&mut *stream, Arc::clone(host.memory())).auth(3).await.map_err(Failure::into_anomaly)?;
                         let password = Reader::new(&mut *stream, Arc::clone(host.memory()))
                             .read(STARTUP_LIMIT)
@@ -274,33 +274,12 @@ async fn startup(
                         let mut input = Input::new(&password.body);
                         let secret = input.string()?;
                         input.end()?;
-                        let principal = auth.verify_password(user.unwrap_or_default(), secret).await?;
-                        let outcome = principal
-                            .proved_account()
-                            .map_or(MethodOutcome::NoRule, MethodOutcome::Proved);
-                        (outcome, Some(principal))
-                    }
-                    Some(Method::ClientCredentials) => {
-                        Writer::new(&mut *stream, Arc::clone(host.memory())).auth(3).await.map_err(Failure::into_anomaly)?;
-                        let password = Reader::new(&mut *stream, Arc::clone(host.memory()))
-                            .read(STARTUP_LIMIT)
-                            .await?
-                            .ok_or_else(|| protocol("Connection closed during authentication"))?;
-                        if password.tag != b'p' {
-                            return Err(Anomaly::from_code(
-                                crate::errors::INVALID_AUTH_SPEC,
-                                format!("password authentication failed for user: {}", user.unwrap_or_default()),
-                            ));
+                        if method == Method::ClientCredentials {
+                            let (id, secret) = client_credentials(secret)?;
+                            listener.client_credentials(auth, id, secret, remote.as_deref()).await?
+                        } else {
+                            MethodOutcome::Proved(auth.prove_password(user.unwrap_or_default(), secret).await?)
                         }
-                        let mut input = Input::new(&password.body);
-                        let secret = input.string()?;
-                        input.end()?;
-                        let (id, secret) = client_credentials(secret)?;
-                        let principal = auth.verify_client_credentials(id, secret).await?;
-                        let outcome = principal
-                            .proved_account()
-                            .map_or(MethodOutcome::NoRule, MethodOutcome::Proved);
-                        (outcome, Some(principal))
                     }
                     Some(Method::DeviceAuth) => {
                         let device = auth.start_device_auth(user.unwrap_or_default()).await?;
@@ -312,16 +291,10 @@ async fn startup(
                             .map_err(Failure::into_anomaly)?;
                         let principal = device.await_principal(cancellation).await?;
                         device_auth_completed = true;
-                        let outcome = principal
-                            .proved_account()
-                            .map_or(MethodOutcome::NoRule, MethodOutcome::Proved);
-                        (outcome, Some(principal))
+                        principal.proved_account().map_or(MethodOutcome::NoRule, MethodOutcome::Proved)
                     }
                 };
-                let principal = match (parsed.capability_chain.as_deref(), proved_principal) {
-                    (None, Some(principal)) => principal,
-                    (chain, _) => auth.admit_login(outcome, chain, proof, roots, host.node().now()).await?,
-                };
+                let principal = auth.admit_login(outcome, parsed.capability_chain.as_deref(), proof, roots, host.node().now()).await?;
                 let mut session = host.node().session(database, principal)?;
                 let database_id = session.database_id()?;
                 if let Some(required) = &parsed.require_installation {

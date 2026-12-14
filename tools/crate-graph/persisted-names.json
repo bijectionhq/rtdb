@@ -392,7 +392,6 @@
    "rtdb.auth/http",
    "rtdb.auth/invalid-remote-address",
    "rtdb.auth/invalid-response",
-   "rtdb.auth/issuer-ca",
    "rtdb.auth/malformed-client-credentials",
    "rtdb.auth/no-matching-rule",
    "rtdb.auth/oidc-configuration",
@@ -8497,7 +8496,6 @@
    "PhysicalObjectPublication=snake_case",
    "PlacedAttachAudience=snake_case",
    "Placement=camelCase",
-   "PlainMethod=kebab-case",
    "PoolCeiling=snake_case",
    "Predecessor=snake_case",
    "Process=camelCase",
@@ -8532,7 +8530,6 @@
    "TenantAccess=snake_case",
    "TenantSelector=snake_case",
    "Term=snake_case",
-   "TlsMethod=kebab-case",
    "TopologyModel=snake_case",
    "TransportSecurity=snake_case",
    "UnavailableKind=kebab-case",
@@ -9691,8 +9688,6 @@
    "PlacementClass::Group",
    "PlacementClass::Home",
    "PlacementClass::PlaceBy",
-   "PlainMethod::device-auth",
-   "PlainMethod::trust",
    "PoolCeiling::cell_wide",
    "PoolCeiling::pools",
    "PoolRetirement::BeginDrain",
@@ -10365,10 +10360,6 @@
    "TimeUnit::Millisecond",
    "TimeUnit::Nanosecond",
    "TimeUnit::Second",
-   "TlsMethod::client-credentials",
-   "TlsMethod::device-auth",
-   "TlsMethod::password",
-   "TlsMethod::trust",
    "TopMeta::Inline",
    "TopMeta::Paged",
    "TopologyModel::binary64_exact",
@@ -16208,6 +16199,20 @@
     "error.code rtdb.ffi/not-attached"
    ],
    "reason": "Reserve the retired unchecked embedded username mode and use the existing database admission diagnostic"
+  },
+  {
+   "names": [
+    "error.code rtdb.auth/issuer-ca",
+    "serde.rename_all PlainMethod=kebab-case",
+    "serde.rename_all TlsMethod=kebab-case",
+    "serde.variant PlainMethod::device-auth",
+    "serde.variant PlainMethod::trust",
+    "serde.variant TlsMethod::client-credentials",
+    "serde.variant TlsMethod::device-auth",
+    "serde.variant TlsMethod::password",
+    "serde.variant TlsMethod::trust"
+   ],
+   "reason": "Listener admission now uses the configured Method directly. The issuer CA error code had no callers."
   }
  ]
 }

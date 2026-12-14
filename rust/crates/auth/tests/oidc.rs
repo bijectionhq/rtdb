@@ -162,6 +162,7 @@ fn config(audience: Option<String>) -> OidcConfig {
         issuer_url: "https://issuer.example".into(),
         issuer_anchors: rtdb_outbound::TrustAnchors::new(vec![vec![1]]).unwrap(),
         endpoint_hosts: Vec::new(),
+        allow_private: false,
         audience,
         client_id: "configured-client".into(),
         client_secret: Secret::new("configured-secret"),
@@ -215,6 +216,31 @@ async fn oidc_exchange_time_counts_against_the_token_lifetime() {
         assert_eq!(auth.verify_password("login", "secret").await.err().unwrap().code, errors::FAILED);
         assert!(script.responses.lock().await.is_empty());
     }
+}
+
+#[tokio::test]
+async fn expired_password_token_without_a_refresh_token_refuses_before_http() {
+    let (auth, script, clock) = setup(vec![
+        (200, json!({"access_token":"access", "expires_in":1})),
+        (200, json!({"sub":"subject", "aud":"rtdb"})),
+    ], false).await;
+    assert!(auth.known_users().is_empty());
+    assert!(auth.users().unwrap().rows().is_empty());
+
+    let principal = auth.verify_password("login", "secret").await.unwrap();
+    clock.set(1_000_000);
+    let error = principal.revalidate(Timestamp(0)).await.unwrap_err();
+    assert_eq!(error.code, errors::REFRESH_FAILED);
+    assert_eq!(script.refreshes.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn private_oidc_addresses_require_explicit_opt_in() {
+    let mut issuer = config(Some("rtdb".into()));
+    issuer.issuer_url = "https://10.0.0.1".parse().unwrap();
+    assert!(issuer.egress().admit_url(issuer.issuer_url.as_str()).is_err());
+    issuer.allow_private = true;
+    assert!(issuer.egress().admit_url(issuer.issuer_url.as_str()).is_ok());
 }
 
 #[tokio::test]
@@ -427,6 +453,52 @@ async fn a_valid_signed_access_token_still_requires_active_status() {
 }
 
 #[tokio::test]
+async fn chain_admission_revalidates_its_account_after_waiting_for_roots() {
+    use rtdb_crypto::ConnectionProof;
+    use rtdb_effects::WallTime;
+    use rtdb_trust::{
+        capability::{PoolRoots, PoolSigner, RootSet, RootVersions},
+        trust_roots::TrustRootFreshness,
+    };
+    use rtdb_value::names::{CellName, PoolName};
+
+    struct Lookup {
+        clock: Arc<TestClock>,
+        roots: Arc<TrustRootFreshness>,
+    }
+
+    impl std::fmt::Debug for Lookup {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("Lookup") }
+    }
+
+    #[async_trait]
+    impl TrustRootLookup for Lookup {
+        async fn roots_for(&self, _: &str, _: RootVersions) -> Result<Arc<TrustRootFreshness>> {
+            self.clock.set(1_000_000);
+            Ok(Arc::clone(&self.roots))
+        }
+    }
+
+    let (auth, _, clock) = setup(vec![
+        (200, json!({"access_token":"access", "expires_in":1})),
+        (200, json!({"sub":"subject", "aud":"rtdb"})),
+    ], false).await;
+    let principal = auth.verify_password("login", "secret").await.unwrap();
+    let cell = CellName::try_from("cell".to_owned()).unwrap();
+    let pool = PoolName::try_from("pool".to_owned()).unwrap();
+    let signer = PoolSigner::new(1, &[7; 32]);
+    let roots = Arc::new(TrustRootFreshness::new(clock.clone()));
+    roots.install(PoolRoots::new(cell.clone(), pool.clone(), RootSet::genesis(), Some(signer.slot())), clock.now());
+    let key = [8; 32];
+    let chain = signer.issue(&cell, &pool, [1; 16], vec![7], key, Timestamp(1)).unwrap();
+    let error = auth.admit_capability_chain_with_lookup(
+        &chain.encode_cbor(), ConnectionProof::Keyed(key),
+        ChainBearer::Account(principal.proved_account().unwrap()), &Lookup { clock, roots }, WallTime::from_micros(1),
+    ).await.err().unwrap();
+    assert_eq!(error.code, errors::REFRESH_FAILED);
+}
+
+#[tokio::test]
 async fn oidc_checks_configured_audience_and_ignores_custom_issuer_claims() {
     let (auth, _, _) = setup(
         vec![
@@ -503,11 +575,12 @@ async fn oidc_uses_only_the_configured_subjects_database_and_label_grant() {
     });
 }
 
-#[tokio::test]
-async fn device_flow_polls_pending_then_returns_userinfo_subject_and_supports_cancellation() {
+#[tokio::test(start_paused = true)]
+async fn device_flow_throttles_all_later_polls_on_slow_down_and_supports_cancellation() {
     let (auth, _, _) = setup(
         vec![
             (200, json!({"device_code":"device", "verification_uri_complete":"https://issuer.example/activate?code=1", "interval":0, "expires_in":60})),
+            (400, json!({"error":"slow_down"})),
             (400, json!({"error":"authorization_pending"})),
             (200, json!({"access_token":"device-token", "refresh_token":"device-refresh", "expires_in":60})),
             (200, json!({"sub":"device-subject", "aud":"rtdb"})),
@@ -518,7 +591,9 @@ async fn device_flow_polls_pending_then_returns_userinfo_subject_and_supports_ca
     .await;
     let device = auth.start_device_auth("ignored-login").await.unwrap();
     assert!(device.url().as_str().contains("code=1"));
+    let start = tokio::time::Instant::now();
     let principal = device.await_principal(&CancellationToken::new()).await.unwrap();
+    assert!((Duration::from_secs(20)..Duration::from_secs(21)).contains(&start.elapsed()));
     assert_eq!(principal.user_id(), Some("device-subject"));
     let device = auth.start_device_auth("ignored-login").await.unwrap();
     let cancellation = CancellationToken::new();
@@ -588,6 +663,7 @@ async fn discovered_plaintext_or_metadata_token_endpoints_never_receive_secrets(
                 issuer_url: "https://issuer.example".into(),
                 issuer_anchors: rtdb_outbound::TrustAnchors::new(vec![vec![1]]).unwrap(),
                 endpoint_hosts: vec!["169.254.169.254".into(), "fd00:ec2::254".into()],
+                allow_private: false,
                 audience: Some("rtdb".into()),
                 client_id: "configured-client".into(),
                 client_secret: Secret::new("never sent"),
@@ -633,6 +709,7 @@ async fn discovery_over_memory_network_verifies_the_pinned_issuer() {
         issuer_url: "https://issuer.example".into(),
         issuer_anchors: TrustAnchors::new(vec![ca.der().as_ref().to_vec()]).unwrap(),
         endpoint_hosts: vec!["login.example".into()],
+        allow_private: false,
         audience: Some("rtdb".into()),
         client_id: "client".into(),
         client_secret: Secret::new("secret"),

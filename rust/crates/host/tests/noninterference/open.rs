@@ -251,6 +251,7 @@ async fn oidc_login_requires_the_configured_resource_binding() {
         issuer_url: "https://issuer.example".into(),
         issuer_anchors: TrustAnchors::from_pem(cert.cert.pem().as_bytes()).unwrap(),
         endpoint_hosts: vec![],
+        allow_private: false,
         audience: None,
         client_id: "rtdb-client".into(),
         client_secret: Secret::new(PASSWORD),

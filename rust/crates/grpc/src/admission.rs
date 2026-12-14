@@ -262,20 +262,17 @@ impl AdmissionLayer {
                 Some(raw) => {
                     let chains = inner.chains.as_ref()
                         .ok_or_else(|| login::unauthenticated("capability chains require configured trust roots"))?;
-                    let bearer = chains.bearer(credentials.chain_login(peer.as_deref())?).await.map_err(login::auth_error)?;
-                    chains.admit(raw, origin.proof, bearer, inner.wall.now()).await.map_err(login::auth_error)
+                    login::admit_chain(
+                        &inner.authenticator, origin.listener, &credentials, peer.as_deref(), "gRPC",
+                        chains, raw, origin.proof, inner.wall.now(),
+                    ).await
                 }
                 None if credentials.raw().is_none() => Err(login::unauthenticated("Pool requests require their own credentials")),
-                None => login::configured(&inner.authenticator, &credentials, peer.as_deref(), "gRPC").await,
+                None => login::configured(&inner.authenticator, origin.listener, &credentials, peer.as_deref(), "gRPC").await,
             }
         };
         let principal = inner.cancellation.run_until_cancelled(logging_in).await
             .ok_or_else(|| Status::unavailable("The listener is stopping"))??;
-        if let Some(capability) = principal.capability()
-            && origin.proof.key() != Some(capability.subject_key())
-        {
-            return Err(Status::permission_denied("The capability does not match the connection key"));
-        }
         let routed_delivery = delivery_route.is_some_and(|value| value == "forward" || value == ISOLATED_WATCH_FORWARD);
         Ok(Entered::Caller(Admitted { principal, origin, routed_delivery, memory: Arc::clone(memory), scope }))
     }
@@ -419,6 +416,7 @@ mod tests {
         request.headers_mut().insert("authorization", "Basic cnRkYjo=".parse().unwrap());
         request.extensions_mut().insert(RequestOrigin {
             proof,
+            listener: rtdb_auth::ListenerAuth::from_tls(proof.is_keyed()),
             remote: Some(SocketAddr::from(([127, 0, 0, 1], 9))),
             relayed,
             authorized_pool: None,
@@ -428,6 +426,26 @@ mod tests {
 
     fn admitted(response: &http::Response<Body>) -> bool {
         response.headers().get("x-admitted").is_some_and(|value| value == "1")
+    }
+
+    #[tokio::test]
+    async fn password_admission_uses_transport_tls_without_requiring_a_client_certificate() {
+        let memory = MemoryBudget::new(1 << 24);
+        let auth = Authenticator::open(
+            AuthConfig::SingleRootUser { password: rtdb_auth::Secret::new("secret") },
+            Arc::clone(&memory), rtdb_effects::system::monotonic(), None,
+        ).await.unwrap();
+        let layer = AdmissionLayer::new(auth, None, &memory, rtdb_effects::system::wall(), CancellationToken::new(), 4);
+        let request = http::Request::builder()
+            .header("authorization", "Basic cnRkYjpzZWNyZXQ=")
+            .body(Body::empty()).unwrap();
+        let mut origin = RequestOrigin::default();
+
+        let error = layer.admission(request.headers(), Some(&origin), Route::Ordinary).await.err().unwrap();
+        assert_eq!(error.code(), tonic::Code::Unauthenticated);
+        assert!(error.message().contains("require a TLS listener"));
+        origin.listener = rtdb_auth::ListenerAuth::Tls;
+        assert!(matches!(layer.admission(request.headers(), Some(&origin), Route::Ordinary).await, Ok(Entered::Caller(_))));
     }
 
     #[tokio::test]

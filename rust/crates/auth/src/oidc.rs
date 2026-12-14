@@ -25,6 +25,8 @@ pub struct OidcConfig {
     pub issuer_url: String,
     pub issuer_anchors: TrustAnchors,
     pub endpoint_hosts: Vec<String>,
+    /// Enables private issuer addresses for explicitly configured development and test deployments.
+    pub allow_private: bool,
     pub audience: Option<String>,
     pub client_id: String,
     pub client_secret: Secret,
@@ -44,7 +46,7 @@ impl OidcConfig {
         EgressPolicy {
             allowed_hosts: issuer.chain(self.endpoint_hosts.iter().map(String::as_str))
                 .map(|host| HostRule::Exact(host.to_owned())).collect(),
-            allow_private: true,
+            allow_private: self.allow_private,
             ..EgressPolicy::default()
         }
     }
@@ -155,7 +157,7 @@ impl Credentials {
         let fields = match &self.grant {
             RefreshGrant::Password => fields([
                 ("grant_type", "refresh_token"),
-                ("refresh_token", token.refresh.as_ref().map_or("", Secret::expose)),
+                ("refresh_token", token.refresh.as_ref().ok_or_else(|| refresh_failed(None))?.expose()),
             ]),
             RefreshGrant::ClientCredentials { id, secret, .. } => fields([
                 ("grant_type", "client_credentials"),
@@ -496,8 +498,10 @@ impl Provider {
             return Err(Anomaly::from_code(crate::errors::FAILED, format!("Failed to obtain device info from {}", endpoint.authority()))
                 .with_context("status", response.status.into()));
         }
-        let interval = response.body.get("interval").and_then(Value::as_u64)
-            .ok_or_else(|| invalid("OIDC device response has no polling interval"))?;
+        let interval = match response.body.get("interval") {
+            None => 5,
+            Some(interval) => interval.as_u64().ok_or_else(|| invalid("OIDC device polling interval is invalid"))?,
+        };
         let url = string(&response.body, "verification_uri_complete")?;
         let code = string(&response.body, "device_code")?;
         let expires_at = expires_at(&response.body, started_at)?;
@@ -510,7 +514,7 @@ impl Provider {
             provider: Arc::clone(self),
             url: Url::parse(url).map_err(|_| invalid("OIDC verification URL is invalid"))?,
             code: Secret::new(code),
-            interval: Duration::from_secs(interval),
+            interval: Duration::from_secs(if interval == 0 { 5 } else { interval }),
             _reservation: reservation,
             expires_at,
         })
@@ -535,6 +539,7 @@ impl DeviceAuthorization {
     pub async fn await_principal(self, cancellation: &CancellationToken) -> Result<Arc<Principal>> {
         cancellation
             .run_until_cancelled(async {
+                let mut interval = self.interval;
                 loop {
                     if self.provider.monotonic.now() >= self.expires_at {
                         return Err(Anomaly::from_code(crate::errors::FAILED, "Device authorization has expired"));
@@ -555,7 +560,11 @@ impl DeviceAuthorization {
                             return self.provider.principal(token, RefreshGrant::Password).await;
                         }
                         400 if response.body.get("error").and_then(Value::as_str) == Some("authorization_pending") => {
-                            self.provider.monotonic.sleep(self.interval).await;
+                            self.wait_for_poll(interval).await;
+                        }
+                        400 if response.body.get("error").and_then(Value::as_str) == Some("slow_down") => {
+                            interval = interval.saturating_add(Duration::from_secs(5));
+                            self.wait_for_poll(interval).await;
                         }
                         status => {
                             return Err(Anomaly::from_code(crate::errors::FAILED, format!("Device authentication failed with status {status}"))
@@ -566,6 +575,11 @@ impl DeviceAuthorization {
             })
             .await
             .ok_or_else(|| Anomaly::from_code(crate::errors::CANCELLED, "Device authorization cancelled"))?
+    }
+
+    async fn wait_for_poll(&self, interval: Duration) {
+        let clock = &self.provider.monotonic;
+        clock.sleep_until(clock.now().checked_add(interval).unwrap_or(self.expires_at).min(self.expires_at)).await;
     }
 }
 

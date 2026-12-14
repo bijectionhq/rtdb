@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use rtdb_auth::{Authenticator, Principal};
+use rtdb_auth::{Authenticator, ListenerAuth, Principal};
 use subtle::ConstantTimeEq;
 use tonic::{Request, Status};
 use uuid::Uuid;
@@ -14,7 +14,7 @@ pub(crate) fn cookie<T>(request: &Request<T>) -> Option<&str> {
 }
 pub(crate) fn equal(left: &[u8], right: &[u8]) -> bool { bool::from(left.ct_eq(right)) }
 pub(crate) struct Authentication {
-    authenticator: Arc<Authenticator>,
+    pub(crate) authenticator: Arc<Authenticator>,
     pub keyring: FlightSessionKeyring,
 }
 impl Authentication {
@@ -22,8 +22,8 @@ impl Authentication {
         Self { authenticator, keyring }
     }
 
-    pub async fn authenticate(&self, credentials: &Credentials<'_>, peer: Option<&str>) -> Result<Arc<Caller<Principal>>, Status> {
-        let principal = login::configured(&self.authenticator, credentials, peer, "Flight SQL").await?;
+    pub async fn authenticate(&self, listener: ListenerAuth, credentials: &Credentials<'_>, peer: Option<&str>) -> Result<Arc<Caller<Principal>>, Status> {
+        let principal = login::configured(&self.authenticator, listener, credentials, peer, "Flight SQL").await?;
         let owner = if matches!(credentials, Credentials::None) { CallerOwner::Anonymous } else { CallerOwner::Authenticated(Uuid::new_v4()) };
         Ok(Arc::new(Caller { owner, principal, mac: credentials.raw().map(|raw| self.keyring.credential_mac(raw)) }))
     }
@@ -77,6 +77,7 @@ mod tests {
         let authenticator = Authenticator::open(AuthConfig::OpenIdConnect(OidcConfig {
             issuer_url: "https://issuer.example".into(),
             issuer_anchors: rtdb_outbound::TrustAnchors::new(vec![vec![1]]).unwrap(),            endpoint_hosts: Vec::new(),
+            allow_private: false,
             audience: Some("rtdb".into()),
             client_id: "client".into(),
             client_secret: Secret::new("configured"),
@@ -88,7 +89,7 @@ mod tests {
         let mut request = Request::new(());
         request.metadata_mut().insert("authorization", "Client Y2xpZW50OnNlY3JldA==".parse().unwrap());
         let credentials = Credentials::parse(request.metadata().as_ref()).unwrap();
-        let caller = Authentication::new(authenticator, keyring()).authenticate(&credentials, None).await.unwrap();
+        let caller = Authentication::new(authenticator, keyring()).authenticate(ListenerAuth::Tls, &credentials, None).await.unwrap();
         assert_eq!(caller.principal.user_id(), Some("client"));
         assert!(caller.principal.configured_account().is_some());
         assert!(caller.principal.capability().is_none());
@@ -105,11 +106,28 @@ mod tests {
         let credentials = Credentials::parse(request.metadata().as_ref()).unwrap();
         for config in [AuthConfig::InsecureLocalRoot, AuthConfig::SingleRootUser { password: Secret::new("secret") }] {
             let auth = Authenticator::open(config, memory.clone(), rtdb_effects::system::monotonic(), None).await.unwrap();
-            let caller = Authentication::new(auth, keyring()).authenticate(&credentials, Some("127.0.0.1")).await.unwrap();
+            let caller = Authentication::new(auth, keyring()).authenticate(ListenerAuth::Tls, &credentials, Some("127.0.0.1")).await.unwrap();
             assert_eq!(caller.principal.user_id(), Some("rtdb"));
             assert!(caller.principal.capability().is_none());
             assert!(caller.principal.configured_account().is_some());
         }
+    }
+
+    #[tokio::test]
+    async fn password_login_requires_tls() {
+        let auth = Authenticator::open(
+            rtdb_auth::AuthConfig::SingleRootUser { password: rtdb_auth::Secret::new("secret") },
+            rtdb_budget::memory::MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), None,
+        ).await.unwrap();
+        let auth = Authentication::new(auth, keyring());
+        let mut request = Request::new(());
+        request.metadata_mut().insert("authorization", "Basic cnRkYjpzZWNyZXQ=".parse().unwrap());
+        let credentials = Credentials::parse(request.metadata().as_ref()).unwrap();
+
+        let error = auth.authenticate(ListenerAuth::Plain, &credentials, Some("127.0.0.1")).await.err().unwrap();
+        assert_eq!(error.code(), tonic::Code::Unauthenticated);
+        assert!(error.message().contains("require a TLS listener"));
+        assert!(auth.authenticate(ListenerAuth::Tls, &credentials, Some("127.0.0.1")).await.is_ok());
     }
 
     #[test]
@@ -204,6 +222,7 @@ mod tests {
         let authenticator = Authenticator::open(AuthConfig::OpenIdConnect(OidcConfig {
             issuer_url: "https://issuer.example".into(),
             issuer_anchors: rtdb_outbound::TrustAnchors::new(vec![vec![1]]).unwrap(),            endpoint_hosts: Vec::new(),
+            allow_private: false,
             audience: Some("rtdb".into()),
             client_id: "client".into(),
             client_secret: Secret::new("configured"),
@@ -218,19 +237,19 @@ mod tests {
         }), memory.clone(), rtdb_effects::system::monotonic(), Some(rtdb_auth::OidcTransport { http: Arc::new(Issuer), wall: rtdb_effects::system::wall() })).await.unwrap();
         let auth = Authentication::new(authenticator, keyring());
 
-        let err = auth.authenticate(&Credentials::None, None).await.err().unwrap();
+        let err = auth.authenticate(ListenerAuth::Tls, &Credentials::None, None).await.err().unwrap();
         assert_eq!((err.code(), err.message()), (tonic::Code::Unauthenticated, "authentication required"));
 
         let basic = |user: &str| Credentials::Basic { raw: "", user: Zeroizing::new(user.into()), secret: Zeroizing::new("pw".into()) };
-        let err = auth.authenticate(&basic("svc"), None).await.err().unwrap();
+        let err = auth.authenticate(ListenerAuth::Tls, &basic("svc"), None).await.err().unwrap();
         assert_eq!((err.code(), err.message()), (tonic::Code::Unauthenticated, "send client credentials as `authorization: Client <base64(client-id:client-secret)>`"));
-        let err = auth.authenticate(&basic("dev"), None).await.err().unwrap();
+        let err = auth.authenticate(ListenerAuth::Tls, &basic("dev"), None).await.err().unwrap();
         assert_eq!((err.code(), err.message()), (tonic::Code::Unimplemented, "device authorisation isn't supported over Flight SQL"));
-        let err = auth.authenticate(&basic("ghost"), None).await.err().unwrap();
+        let err = auth.authenticate(ListenerAuth::Tls, &basic("ghost"), None).await.err().unwrap();
         assert_eq!((err.code(), err.message()), (tonic::Code::Unauthenticated, "no authentication record found for user: ghost"));
 
         let client = Credentials::Client { raw: "", id: Zeroizing::new("client".into()), secret: Zeroizing::new("secret".into()) };
-        let err = auth.authenticate(&client, None).await.err().unwrap();
+        let err = auth.authenticate(ListenerAuth::Tls, &client, None).await.err().unwrap();
         assert_eq!((err.code(), err.message()), (tonic::Code::Unauthenticated, "Client credentials authentication failed for client: client"));
     }
 
@@ -299,6 +318,7 @@ mod tests {
                 let authenticator = Authenticator::open(AuthConfig::OpenIdConnect(OidcConfig {
                     issuer_url: "https://issuer.example".into(),
                     issuer_anchors: rtdb_outbound::TrustAnchors::new(vec![vec![1]]).unwrap(),                    endpoint_hosts: Vec::new(),
+                    allow_private: false,
                     audience: Some("rtdb".into()),
                     client_id: "client".into(),
                     client_secret: Secret::new("configured"),
@@ -320,21 +340,21 @@ mod tests {
         let client = Credentials::parse(client_req.metadata().as_ref()).unwrap();
 
         let no_rules = oidc(Vec::new()).await;
-        let error = no_rules.authenticate(&Credentials::None, None).await.err().unwrap();
+        let error = no_rules.authenticate(ListenerAuth::Tls, &Credentials::None, None).await.err().unwrap();
         assert_eq!((error.code(), error.message()), (tonic::Code::Unauthenticated, "authentication required"));
-        let error = no_rules.authenticate(&basic, None).await.err().unwrap();
+        let error = no_rules.authenticate(ListenerAuth::Tls, &basic, None).await.err().unwrap();
         assert_eq!((error.code(), error.message()), (tonic::Code::Unauthenticated, "no authentication record found for user: alice"));
 
         let client_only = oidc(vec![MethodRule::any(Method::ClientCredentials)]).await;
-        let error = client_only.authenticate(&basic, None).await.err().unwrap();
+        let error = client_only.authenticate(ListenerAuth::Tls, &basic, None).await.err().unwrap();
         assert_eq!((error.code(), error.message()), (tonic::Code::Unauthenticated, "send client credentials as `authorization: Client <base64(client-id:client-secret)>`"));
 
         let device_only = oidc(vec![MethodRule::any(Method::DeviceAuth)]).await;
-        let error = device_only.authenticate(&basic, None).await.err().unwrap();
+        let error = device_only.authenticate(ListenerAuth::Tls, &basic, None).await.err().unwrap();
         assert_eq!((error.code(), error.message()), (tonic::Code::Unimplemented, "device authorisation isn't supported over Flight SQL"));
 
         let password_only = oidc(vec![MethodRule { method: Method::Password, user: Some("alice".into()), remote_address: None }]).await;
-        let error = password_only.authenticate(&client, None).await.err().unwrap();
+        let error = password_only.authenticate(ListenerAuth::Tls, &client, None).await.err().unwrap();
         assert_eq!((error.code(), error.message()), (tonic::Code::Unauthenticated, "Client credentials authentication failed for client: client"));
     }
 

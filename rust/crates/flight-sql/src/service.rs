@@ -271,7 +271,7 @@ impl Service {
             let caller = match chain {
                 Some(raw) => self.0.cancellation.run_until_cancelled(self.admit_chain(raw, &credentials, transport, peer.as_deref()))
                     .await.ok_or_else(cancelled)??,
-                None => self.0.cancellation.run_until_cancelled(self.0.auth.authenticate(&credentials, peer.as_deref()))
+                None => self.0.cancellation.run_until_cancelled(self.0.auth.authenticate(transport.map(|origin| origin.listener).unwrap_or_default(), &credentials, peer.as_deref()))
                     .await.ok_or_else(cancelled)??,
             };
             let placement = {
@@ -325,11 +325,10 @@ impl Service {
         let chains = self.0.chains.as_ref()
             .ok_or_else(|| login::unauthenticated("capability chains require configured trust roots"))?;
         let origin = transport.ok_or_else(|| login::unauthenticated("A capability chain requires a direct connection"))?;
-        let bearer = chains.bearer(credentials.chain_login(peer)?).await.map_err(login::auth_error)?;
-        let principal = chains.admit(raw, origin.proof, bearer, self.0.node.clock().now()).await.map_err(login::auth_error)?;
-        if principal.capability().is_some_and(|capability| origin.proof.key() != Some(capability.subject_key())) {
-            return Err(Status::permission_denied("The capability does not match the connection key"));
-        }
+        let principal = login::admit_chain(
+            &self.0.auth.authenticator, origin.listener, credentials, peer, "Flight SQL",
+            chains, raw, origin.proof, self.0.node.clock().now(),
+        ).await?;
         Ok(Arc::new(Caller {
             owner: CallerOwner::Authenticated(Uuid::new_v4()),
             principal,

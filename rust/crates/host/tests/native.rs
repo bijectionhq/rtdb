@@ -844,6 +844,7 @@ async fn caller_or_node_cancellation_drops_inflight_identity_refresh_before_quer
                 rtdb_auth::AuthConfig::OpenIdConnect(rtdb_auth::OidcConfig {
                     issuer_url: "https://issuer.example".into(),
                     issuer_anchors: rtdb_outbound::TrustAnchors::new(vec![vec![1]]).unwrap(),                    endpoint_hosts: Vec::new(),
+                    allow_private: false,
                     audience: Some("rtdb".into()),
                     client_id: "rtdb".into(),
                     client_secret: rtdb_auth::Secret::new("secret"),

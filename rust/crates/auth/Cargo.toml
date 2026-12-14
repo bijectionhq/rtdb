@@ -32,6 +32,7 @@ zeroize.workspace = true
 
 [dev-dependencies]
 aws-lc-rs = { version = "=1.19.0", features = ["ring-io"] }
+tokio = { workspace = true, features = ["test-util"] }
 rcgen = "=0.14.10"
 rtdb-net.workspace = true
 rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std"] }

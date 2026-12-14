@@ -2,17 +2,19 @@
 //!
 //! Flight SQL and the gRPC services parse the same `authorization` and `x-rtdb-capability-chain` headers and run the
 //! same rule's method; this module is that one owner. A capability chain is authority, not a credential: it is admitted
-//! by [`rtdb_auth::chain::ChainAdmission`], and the credentials beside it only decide its bearer ([`Credentials::chain_login`]).
+//! by [`rtdb_auth::chain::ChainAdmission`], and the credentials beside it only decide its bearer.
 
 use std::sync::Arc;
 
 use base64::{Engine, engine::general_purpose::{STANDARD, STANDARD_NO_PAD}};
-use rtdb_auth::{Authenticator, CAPABILITY_CHAIN_HEADER, MAX_CAPABILITY_CHAIN_HEADER_BYTES, Method, MethodOutcome, Principal};
+use rtdb_auth::{Authenticator, CAPABILITY_CHAIN_HEADER, ListenerAuth, MAX_CAPABILITY_CHAIN_HEADER_BYTES, Method, MethodOutcome, Principal};
 use rtdb_value::error::{Anomaly, AnomalyCategory};
 use tonic::Status;
 use zeroize::Zeroizing;
 
-use rtdb_auth::chain::ChainLogin;
+use rtdb_auth::chain::ChainAdmission;
+use rtdb_crypto::ConnectionProof;
+use rtdb_effects::WallTime;
 
 /// The request's one capability chain header, bounded; `None` without one.
 pub fn capability_chain(headers: &http::HeaderMap) -> Result<Option<&[u8]>, Status> {
@@ -83,50 +85,52 @@ impl<'a> Credentials<'a> {
         if let Self::Bearer(id) = self { Some(id) } else { None }
     }
 
-    /// The login these credentials present beside a capability chain. A bearer token names a session, which a chain
-    /// never resumes.
-    pub fn chain_login<'b>(&'b self, peer: Option<&'b str>) -> Result<ChainLogin<'b>, Status> {
-        Ok(match self {
-            Self::None => ChainLogin::KeyOnly,
-            Self::Bearer(_) => return Err(unauthenticated("unknown session")),
-            Self::Basic { user, secret, .. } => ChainLogin::Password { user, secret, peer },
-            Self::Client { id, secret, .. } => ChainLogin::ClientCredentials { id, secret, peer },
-        })
-    }
 }
 
-/// The configured principal chainless credentials log in as, by the rule matching `(user, peer)`: its method alone
-/// decides, and `transport` names the protocol in the refusal of a method it cannot run.
-pub async fn configured(
-    authenticator: &Authenticator, credentials: &Credentials<'_>, peer: Option<&str>, transport: &str,
-) -> Result<Arc<Principal>, Status> {
-    let trust = |user: Option<&str>| -> Result<Arc<Principal>, Status> {
-        match authenticator.trust_outcome(user, peer).map_err(auth_error)? {
-            MethodOutcome::Named(name) => authenticator.configured_named(name).map_err(auth_error),
-            MethodOutcome::Proved(account) => authenticator.configured(account).map_err(auth_error),
-            MethodOutcome::NoRule => Err(unauthenticated("authentication required")),
-        }
-    };
+async fn outcome(
+    authenticator: &Authenticator, listener: ListenerAuth, credentials: &Credentials<'_>,
+    peer: Option<&str>, protocol: &str, with_chain: bool,
+) -> Result<MethodOutcome, Status> {
     match credentials {
-        Credentials::None => trust(None),
+        Credentials::None if with_chain => Ok(MethodOutcome::NoRule),
+        Credentials::None => match listener.select(authenticator, None, peer).map_err(auth_error)? {
+            Some(Method::Trust) => authenticator.name_trusted(None).map_err(auth_error),
+            _ => Err(unauthenticated("authentication required")),
+        },
         Credentials::Bearer(_) => Err(unauthenticated("unknown session")),
-        Credentials::Basic { user, secret, .. } => match authenticator.method_for(Some(user), peer) {
-            Some(Method::Trust) => trust(Some(user)),
-            Some(Method::Password) => authenticator.verify_password(user, secret).await.map_err(auth_error),
+        Credentials::Basic { user, secret, .. } => match listener.select(authenticator, Some(user), peer).map_err(auth_error)? {
+            Some(Method::Trust) => authenticator.name_trusted(Some(user)).map_err(auth_error),
+            Some(Method::Password) => authenticator.prove_password(user, secret).await.map(MethodOutcome::Proved).map_err(auth_error),
             Some(Method::ClientCredentials) => {
                 Err(unauthenticated("send client credentials as `authorization: Client <base64(client-id:client-secret)>`"))
             }
-            Some(Method::DeviceAuth) => Err(Status::unimplemented(format!("device authorisation isn't supported over {transport}"))),
+            Some(Method::DeviceAuth) => Err(Status::unimplemented(format!("device authorisation isn't supported over {protocol}"))),
+            None if with_chain => Ok(MethodOutcome::NoRule),
             None => Err(unauthenticated(format!("no authentication record found for user: {}", user.as_str()))),
         },
         Credentials::Client { id, secret, .. } => {
-            let principal = authenticator.verify_client_credentials(id, secret).await.map_err(auth_error)?;
-            if authenticator.method_for(principal.user_id(), peer) != Some(Method::ClientCredentials) {
-                return Err(unauthenticated(format!("Client credentials authentication failed for client: {}", id.as_str())));
-            }
-            Ok(principal)
+            listener.client_credentials(authenticator, id, secret, peer).await.map_err(auth_error)
         }
     }
+}
+
+/// A configured principal admitted over the listener's observed transport.
+pub async fn configured(
+    authenticator: &Authenticator, listener: ListenerAuth, credentials: &Credentials<'_>,
+    peer: Option<&str>, protocol: &str,
+) -> Result<Arc<Principal>, Status> {
+    let outcome = outcome(authenticator, listener, credentials, peer, protocol, false).await?;
+    authenticator.admit_configured(outcome).map_err(auth_error)
+}
+
+/// A chain admitted against the proved connection key and the listener's login outcome.
+pub async fn admit_chain(
+    authenticator: &Authenticator, listener: ListenerAuth, credentials: &Credentials<'_>,
+    peer: Option<&str>, protocol: &str, chains: &ChainAdmission, raw: &[u8], proof: ConnectionProof, now: WallTime,
+) -> Result<Arc<Principal>, Status> {
+    rtdb_auth::require_chain_key(proof).map_err(auth_error)?;
+    let outcome = outcome(authenticator, listener, credentials, peer, protocol, true).await?;
+    chains.admit_login(raw, proof, outcome, now).await.map_err(auth_error)
 }
 
 /// The status an authentication anomaly answers with: a fault discloses nothing, and every other refusal is
@@ -174,12 +178,16 @@ mod tests {
         assert!(capability_chain(&headers).is_err());
     }
 
-    #[test]
-    fn a_bearer_token_never_logs_a_chain_in() {
+    #[tokio::test]
+    async fn a_bearer_token_never_logs_a_chain_in() {
+        let auth = Authenticator::open(
+            rtdb_auth::AuthConfig::Disabled, rtdb_budget::memory::MemoryBudget::new(1 << 20),
+            rtdb_effects::system::monotonic(), None,
+        ).await.unwrap();
         let headers = headers("Bearer sess-1");
         let credentials = Credentials::parse(&headers).unwrap();
-        assert_eq!(credentials.chain_login(None).err().unwrap().code(), tonic::Code::Unauthenticated);
-        assert!(matches!(Credentials::None.chain_login(None).unwrap(), ChainLogin::KeyOnly));
+        assert_eq!(outcome(&auth, ListenerAuth::Tls, &credentials, None, "gRPC", true).await.err().unwrap().code(), tonic::Code::Unauthenticated);
+        assert!(matches!(outcome(&auth, ListenerAuth::Tls, &Credentials::None, None, "gRPC", true).await.unwrap(), MethodOutcome::NoRule));
     }
 
     #[test]

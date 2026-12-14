@@ -92,6 +92,7 @@ pub(super) fn decode(value: Yaml, environment: &impl Fn(&str) -> Option<String>)
             }
             let config = OidcConfig {
                 issuer_url, issuer_anchors, endpoint_hosts,
+                allow_private: false,
                 audience: Some(audience),
                 client_id: fields.required_string("clientId")?,
                 client_secret: Secret::new(fields.required_string("clientSecret")?),
