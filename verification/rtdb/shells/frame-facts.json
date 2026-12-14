@@ -40,9 +40,6 @@
         "rust/crates/**/*.rs"
       ],
       "exclude": [
-        "rust/crates/shard/**/*.rs",
-        "rust/crates/shard-api/**/*.rs",
-        "rust/crates/shard-proof/**/*.rs",
         "rust/crates/history/src/frame_header.rs"
       ],
       "note": "L2 (frame-header decision 12). The base header's aligned accessors refuse Extension with FRAME_EXTENSION_UNSUPPORTED. Fixture constructors may write placed values.",
