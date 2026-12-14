@@ -4,7 +4,7 @@ use std::panic::RefUnwindSafe;
 use std::sync::Arc;
 
 use arrow_array::{
-    ArrowPrimitiveType, BooleanArray, DictionaryArray, FixedSizeBinaryArray, FixedSizeListArray,
+    ArrowPrimitiveType, BooleanArray, DictionaryArray, FixedSizeBinaryArray,
     GenericByteArray, GenericListArray, MapArray, NullArray, OffsetSizeTrait, PrimitiveArray,
     RunArray, StructArray,
     types::{
@@ -12,8 +12,8 @@ use arrow_array::{
         Decimal32Type, Decimal64Type, Decimal128Type, Decimal256Type, DurationMicrosecondType,
         DurationMillisecondType, DurationNanosecondType, DurationSecondType, Float16Type,
         Float32Type, Float64Type, Int8Type, Int16Type, Int32Type, Int64Type,
-        IntervalDayTimeType, IntervalMonthDayNanoType, IntervalYearMonthType, LargeBinaryType,
-        LargeUtf8Type, RunEndIndexType, Time32MillisecondType, Time32SecondType,
+        IntervalDayTimeType, IntervalMonthDayNanoType, IntervalYearMonthType,
+        RunEndIndexType, Time32MillisecondType, Time32SecondType,
         Time64MicrosecondType, Time64NanosecondType, TimestampMicrosecondType,
         TimestampMillisecondType, TimestampNanosecondType, TimestampSecondType, UInt8Type,
         UInt16Type, UInt32Type, UInt64Type, Utf8Type,
@@ -115,7 +115,6 @@ pub struct FundedBitmapBuilder {
 }
 
 pub type FundedNullBufferBuilder = FundedBitmapBuilder;
-pub type FundedBooleanBufferBuilder = FundedBitmapBuilder;
 
 impl FundedBitmapBuilder {
     pub fn new(credit: &Credit) -> Self {
@@ -559,9 +558,7 @@ where
 }
 
 pub type FundedStringBuilder = FundedGenericByteBuilder<Utf8Type>;
-pub type FundedLargeStringBuilder = FundedGenericByteBuilder<LargeUtf8Type>;
 pub type FundedBinaryBuilder = FundedGenericByteBuilder<BinaryType>;
-pub type FundedLargeBinaryBuilder = FundedGenericByteBuilder<LargeBinaryType>;
 
 /// Funded builder for Arrow `FixedSizeBinaryArray`.
 pub struct FundedFixedSizeBinaryBuilder {
@@ -659,7 +656,6 @@ where
 }
 
 pub type FundedList32Builder<B> = FundedListBuilder<i32, B>;
-pub type FundedLargeListBuilder<B> = FundedListBuilder<i64, B>;
 
 impl<O, B> FundedListBuilder<O, B>
 where
@@ -727,58 +723,6 @@ where
                 .into_iter()
                 .chain(values.owners().iter().cloned())
                 .chain(nulls_owner),
-        ))
-    }
-}
-
-/// Funded builder for Arrow `FixedSizeListArray`.
-pub struct FundedFixedSizeListBuilder<B: FundedColumnBuilder> {
-    field: FieldRef,
-    size: i32,
-    values: B,
-    nulls: FundedBitmapBuilder,
-}
-
-impl<B: FundedColumnBuilder> FundedFixedSizeListBuilder<B> {
-    pub fn new(credit: &Credit, field: FieldRef, size: i32, values: B) -> Result<Self> {
-        if size < 0 {
-            return Err(Anomaly::from_code(crate::errors::RTDB_INVALID_ARROW, "FixedSizeList length must be non-negative"));
-        }
-        Ok(Self {
-            field,
-            size,
-            values,
-            nulls: FundedBitmapBuilder::new(credit),
-        })
-    }
-
-    pub fn values(&mut self) -> &mut B {
-        &mut self.values
-    }
-
-    pub fn append(&mut self, is_valid: bool) -> Result<()> {
-        self.nulls.append(is_valid)
-    }
-}
-
-impl<B: FundedColumnBuilder> FundedColumnBuilder for FundedFixedSizeListBuilder<B> {
-    fn len(&self) -> usize {
-        self.nulls.len()
-    }
-
-    fn finish(self) -> Result<FundedColumn> {
-        let values = self.values.finish()?;
-        let (nulls, nulls_owner) = self.nulls.finish_null_buffer();
-        let array = FixedSizeListArray::try_new(
-            self.field,
-            self.size,
-            Arc::clone(values.array()),
-            nulls,
-        )
-        .map_err(super::arrow_error)?;
-        Ok(FundedColumn::from_parts(
-            Arc::new(array),
-            values.owners().iter().cloned().chain(nulls_owner),
         ))
     }
 }

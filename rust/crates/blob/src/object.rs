@@ -1,4 +1,4 @@
-use std::{collections::BTreeSet, fs::File, io::Read, num::NonZeroUsize, ops::Range, path::{Path, PathBuf}};
+use std::{collections::BTreeSet, fs::File, io::Read, num::NonZeroUsize, path::{Path, PathBuf}};
 
 use bytes::Bytes;
 use rtdb_value::{position::PhysicalObjectVersion, timestamp::Timestamp};
@@ -301,13 +301,6 @@ impl ExpectedObject {
         }
         Ok(())
     }
-}
-
-/// A frame range within an object for aligned reads.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FrameRange {
-    pub range: Range<u64>,
-    pub ends: Vec<u64>,
 }
 
 pub fn sha256(bytes: &[u8]) -> [u8; 32] {

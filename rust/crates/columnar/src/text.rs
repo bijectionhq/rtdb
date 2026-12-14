@@ -111,18 +111,3 @@ pub fn binary_cell<'a>(field: &'a Field, array: &'a dyn Array, row: usize) -> Re
     }
     Ok(Some(array.as_binary::<i32>().value(row)))
 }
-
-/// Borrows the elements of an ordinary Arrow string-list cell.
-pub fn utf8_list<'a>(field: &'a Field, array: &'a dyn Array, row: usize) -> Result<Option<impl Iterator<Item = Result<&'a str>>>> {
-    let Some((field, array, row)) = selected_cell(field, array, row)? else { return Ok(None); };
-    let DataType::List(child) = field.data_type() else { return Err(invalid("Expected an Arrow list of strings")); };
-    if field.metadata().contains_key(crate::EXTENSION_NAME_KEY) { return Err(invalid("Expected an ordinary list of strings")); }
-    let list = array.as_list::<i32>();
-    let logical = from_field(child)?;
-    let offsets = list.value_offsets();
-    let cells = offsets[row] as usize..offsets[row + 1] as usize;
-    Ok(Some(cells.map(move |index| match text_cell(&logical, child, list.values().as_ref(), index)? {
-        TextCell::Utf8(text) => Ok(text),
-        _ => Err(invalid("List contains a missing or non-text element")),
-    })))
-}

@@ -5,8 +5,6 @@ use std::sync::{Arc, Mutex};
 pub use allocator_api2::alloc::{AllocError, Allocator};
 pub use allocator_api2::collections::{TryReserveError, TryReserveErrorKind};
 
-/// A heap allocation backed by [`BudgetAlloc`].
-pub type FundedBox<T> = allocator_api2::boxed::Box<T, BudgetAlloc>;
 /// A growable vector backed by [`BudgetAlloc`].
 pub type FundedVec<T> = allocator_api2::vec::Vec<T, BudgetAlloc>;
 

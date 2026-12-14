@@ -811,22 +811,6 @@ pub fn mutable_array_data_copy(
     run_bounded_array(sources, bound, budget, || build(&data).map(make_array))
 }
 
-/// Routes a borrowed `arrow_data::transform::MutableArrayData` copy through the bounded kernel
-/// boundary with an explicit pre-computed `bound`.
-pub fn mutable_array_data_copy_from_arrays(
-    sources: &[&dyn Array],
-    bound: usize,
-    budget: &Arc<MemoryBudget>,
-    build: impl FnOnce(&[ArrayData]) -> Result<ArrayData>,
-) -> Result<FundedColumn> {
-    let shared = sources.iter().try_fold(0usize, |acc, array| {
-        sum_bound(acc, array.get_buffer_memory_size())
-    })?;
-    let total_bound = sum_bound(bound, shared)?;
-    let data = sources.iter().map(|array| array.to_data()).collect::<Vec<_>>();
-    run_bounded_array(&[], total_bound, budget, || build(&data).map(make_array))
-}
-
 fn run_take_bound<R: RunEndIndexType>(
     array: &RunArray<R>,
     indices: &[u32],

@@ -2290,20 +2290,6 @@ pub trait BatchCursor: Send {
 }
 pub type BoxBatchCursor = Box<dyn BatchCursor>;
 
-pub fn observed_scalar_column(values: impl Array + 'static) -> Result<Column> {
-    let len = values.len();
-    let nulls = values.null_count();
-    let (array, nullable): (ArrayRef, bool) = if nulls == len {
-        drop(values);
-        (Arc::new(NullArray::new(len)), true)
-    } else {
-        (Arc::new(values), nulls != 0)
-    };
-    let field = Arc::new(ArrowField::new("value", array.data_type().clone(), nullable));
-    let logical = crate::from_field(&field)?;
-    Ok(Column::Arrow { array, field, logical: Some(logical) })
-}
-
 #[cfg(test)]
 mod row_roundtrip_tests {
     use super::*;

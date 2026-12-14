@@ -1,9 +1,7 @@
-use std::collections::HashMap;
-
 use arrow_array::{Array, TimestampMicrosecondArray};
 use arrow_schema::{DataType, Field as ArrowField, TimeUnit as ArrowUnit};
 use rtdb_budget::allocation::AllocationScope;
-use crate::{ArrowCell, TextCell, from_field, text_cell};
+use crate::ArrowCell;
 use rtdb_value::{
     error::Result,
     logical::{ListKind, LogicalType, ScalarType, TimeUnit},
@@ -23,34 +21,6 @@ pub fn expression_value(
         scope.reserve(column.bound(row)?)?;
     }
     column.execution_value(row, admit_dates)
-}
-
-/// Caches inferred `LogicalType`s per Arrow `Field` pointer when scanning text cells across a batch.
-#[derive(Default)]
-pub struct TextTypes<'a>(HashMap<usize, (&'a ArrowField, LogicalType)>);
-
-impl<'a> TextTypes<'a> {
-    fn infer(&mut self, field: &'a ArrowField) -> Result<&LogicalType> {
-        use std::collections::hash_map::Entry;
-        let entry = match self.0.entry(std::ptr::from_ref(field) as usize) {
-            Entry::Occupied(entry) => entry.into_mut(),
-            Entry::Vacant(entry) => entry.insert((field, from_field(field)?)),
-        };
-        Ok(&entry.1)
-    }
-
-    pub fn text(&mut self, column: &'a Column, row: usize) -> Result<TextCell<'a>> {
-        match column.arrow_cell(row).flatten() {
-            None => Ok(TextCell::Missing),
-            Some((array, field, logical, index)) => {
-                let logical = match logical {
-                    Some(logical) => logical,
-                    None => self.infer(field)?,
-                };
-                text_cell(logical, field, array, index)
-            }
-        }
-    }
 }
 
 /// Columnar period and zoned-microsecond timestamp readers used by temporal joins.

@@ -1,29 +1,11 @@
 use std::ops::Range;
 
-use async_trait::async_trait;
 use rtdb_blob::{ExpectedObject, ObjectKey};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StoredObject {
     pub key: ObjectKey,
     pub size: u64,
-}
-
-/// Metadata or bytes and the physical version named by the same provider response.
-pub struct ObjectObservation<T> {
-    pub value: T,
-    pub version: Option<rtdb_value::position::PhysicalObjectVersion>,
-}
-
-/// Reads the provider's current hold on a specific physical version.
-#[async_trait]
-pub trait ObjectVersionHold: Send + Sync {
-    async fn require_held(&self, key: &ObjectKey, version: &rtdb_value::position::PhysicalObjectVersion)
-        -> rtdb_value::error::Result<()>;
-
-    /// Observes length, physical version and active hold in the same provider response.
-    async fn observe_held_current(&self, key: &ObjectKey)
-        -> rtdb_value::error::Result<(u64, rtdb_value::position::PhysicalObjectVersion)>;
 }
 
 /// One read of an object's bytes, and the tiers it may be served from.

@@ -33,16 +33,16 @@ pub use iid::{IidView, build_iids, iid_data_type};
 pub use interleave::{copy_event_cells, copy_nullable_cells, copy_selected_cells, interleave};
 pub use hash::{decimal_cell_as_f64, hash_cell, hash_float_components, hash_value, hash_value_murmur3, xxhash32};
 pub use builders::{
-    FundedBinaryBuilder, FundedBitmapBuilder, FundedBooleanBufferBuilder, FundedBooleanBuilder,
+    FundedBinaryBuilder, FundedBitmapBuilder, FundedBooleanBuilder,
     FundedBufferBuilder, FundedColumnBuilder, FundedDate32Builder, FundedDate64Builder,
     FundedDecimal32Builder, FundedDecimal64Builder, FundedDecimal128Builder,
     FundedDecimal256Builder, FundedDurationMicrosecondBuilder, FundedDurationMillisecondBuilder,
     FundedDurationNanosecondBuilder, FundedDurationSecondBuilder, FundedFixedSizeBinaryBuilder,
-    FundedFixedSizeListBuilder, FundedFloat16Builder, FundedFloat32Builder, FundedFloat64Builder,
+    FundedFloat16Builder, FundedFloat32Builder, FundedFloat64Builder,
     FundedGenericByteBuilder, FundedInt8Builder, FundedInt16Builder, FundedInt32Builder,
     FundedInt64Builder, FundedIntervalDayTimeBuilder, FundedIntervalMonthDayNanoBuilder,
-    FundedIntervalYearMonthBuilder, FundedLargeBinaryBuilder, FundedLargeListBuilder,
-    FundedLargeStringBuilder, FundedList32Builder, FundedListBuilder, FundedMapBuilder,
+    FundedIntervalYearMonthBuilder,
+    FundedList32Builder, FundedListBuilder, FundedMapBuilder,
     FundedNullBufferBuilder, FundedNullBuilder, FundedPrimitiveBuilder, FundedRunBuilder,
     FundedStringBuilder, FundedStringDictionaryBuilder, FundedTime32MillisecondBuilder,
     FundedTime32SecondBuilder, FundedTime64MicrosecondBuilder, FundedTime64NanosecondBuilder,
@@ -56,7 +56,7 @@ pub use funded::{
 };
 pub use memory::{ChargedColumn, Selection};
 pub use schema::{EXTENSION_METADATA_KEY, EXTENSION_NAME_KEY, ExtensionType, from_field, leg_name, to_field};
-pub use text::{TextCell, binary_cell, selected_cell, text_cell, utf8_list};
+pub use text::{TextCell, binary_cell, selected_cell, text_cell};
 pub use values::{ColumnReader, build_array, build_array_refs, build_list_array, build_struct_array, copy_array, copy_array_refs, copy_evaluated_cells, pack_runs, read_execution_entity_id_as, read_execution_owned_entity_id, read_value, read_value_as, repack_numeric_list, repack_scalar_list, struct_field_cell};
 pub use values_funded::{
     build_funded_column, build_funded_column_refs, copy_evaluated_funded_column,
@@ -93,7 +93,7 @@ pub mod gather;
 
 pub use apply::ApplyPages;
 pub use batch::*;
-pub use cells::{TextTypes, expression_value, periods};
+pub use cells::{expression_value, periods};
 pub use float_vector::{FloatVector, nonnull, relayout};
 pub use float_vectors::{PackedFloatColumn, float_vector_kind, pack_float_vectors};
 pub use join_positions::{JoinPositions, ProbeRunSpans, ProbeRuns};
