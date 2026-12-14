@@ -296,7 +296,8 @@ impl SpilledBlocks {
         let count = partition_count(self.blocks, minimum)?;
         let base = count.checked_mul(size_of::<Vec<SpillPosition>>()).and_then(|bytes| bytes.checked_add(512)).ok_or_else(size_error)?;
         let mut reservation = memory.reserve(base)?;
-        let mut offsets = vec![Vec::new(); count];
+        let mut offsets = Vec::with_capacity(count);
+        offsets.resize_with(count, Vec::new);
         let width = self.schema.logical.len();
         let _columns = memory.reserve(width.checked_mul(size_of::<usize>()).ok_or_else(size_error)?)?;
         let positions: Vec<_> = (0..width).collect();
