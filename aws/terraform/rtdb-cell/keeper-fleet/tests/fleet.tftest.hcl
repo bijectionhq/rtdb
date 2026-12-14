@@ -91,8 +91,20 @@ run "groups_and_discovery_use_the_physical_zone_ids" {
   }
 
   assert {
-    condition     = toset(jsondecode(aws_iam_role_policy.keeper_registers.policy).Statement[*].Sid) == toset(["KeeperHints"])
-    error_message = "A fleet without bound pools has no advance directory grant."
+    condition = (
+      toset(jsondecode(aws_iam_role_policy.keeper_registers.policy).Statement[*].Sid) == toset(["KeeperHints", "KeeperBootstrapList"]) &&
+      one([
+        for grant in jsondecode(aws_iam_role_policy.keeper_registers.policy).Statement : grant
+        if grant.Sid == "KeeperBootstrapList"
+      ]) == jsondecode(jsonencode({
+        Sid       = "KeeperBootstrapList"
+        Effect    = "Allow"
+        Action    = ["s3:ListBucket"]
+        Resource  = "arn:aws:s3:::rtdb-registers"
+        Condition = { StringLike = { "s3:prefix" = ["hint/cell-a/*"] } }
+      }))
+    )
+    error_message = "A fleet without bound pools may list only the cell's hint prefix in its own bucket."
   }
 }
 
@@ -114,7 +126,7 @@ run "keeper_hints_and_advance_directory_use_the_home_bucket" {
   assert {
     condition = (
       aws_iam_role_policy.keeper_registers.role == aws_iam_role.keeper.name &&
-      toset(jsondecode(aws_iam_role_policy.keeper_registers.policy).Statement[*].Sid) == toset(["KeeperHints", "KeeperAdvanceDirectory"]) &&
+      toset(jsondecode(aws_iam_role_policy.keeper_registers.policy).Statement[*].Sid) == toset(["KeeperHints", "KeeperAdvanceDirectory", "KeeperBootstrapList"]) &&
       alltrue([
         for grant in jsondecode(aws_iam_role_policy.keeper_registers.policy).Statement :
         grant.Effect == "Allow" && toset(grant.Action) == toset(["s3:GetObject", "s3:PutObject"]) &&
@@ -125,9 +137,28 @@ run "keeper_hints_and_advance_directory_use_the_home_bucket" {
             "arn:aws:s3:::cell.registers/dir/c1/d12/p3/*",
           ])
         )
+        if grant.Sid != "KeeperBootstrapList"
       ]) &&
       !strcontains(aws_iam_role_policy.keeper.policy, "s3:")
     )
     error_message = "The materialized keeper role grants hint and directory object reads and writes only in the home bucket and bound scopes."
+  }
+
+  assert {
+    condition = alltrue([
+      for grant in jsondecode(aws_iam_role_policy.keeper_registers.policy).Statement :
+      grant.Effect == "Allow" && toset(grant.Action) == toset(["s3:ListBucket"]) &&
+      grant.Resource == "arn:aws:s3:::cell.registers" &&
+      keys(grant.Condition) == tolist(["StringLike"]) &&
+      keys(grant.Condition.StringLike) == tolist(["s3:prefix"]) &&
+      toset(grant.Condition.StringLike["s3:prefix"]) == toset([
+        "hint/c1/*",
+        "dir/c1/d1/p1/*",
+        "dir/c1/d1/p2/*",
+        "dir/c1/d12/p3/*",
+      ])
+      if grant.Sid == "KeeperBootstrapList"
+    ])
+    error_message = "Keeper listing is limited to this cell's hints and the exact bound directory prefixes of the home bucket."
   }
 }

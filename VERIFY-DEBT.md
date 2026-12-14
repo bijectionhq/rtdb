@@ -7667,9 +7667,10 @@ Rust regressions and the new static mutation control are written and remain unru
   Qualify those operations and hint publication under the fleet's actual principal and pinned image.
   Probe foreign bucket, cell, domain and pool and missing directory grants in an isolated managed deployment.
 - The signed capture separately returns `403 AccessDenied` on a fresh directory head and requires the pinned follower to refuse without advancing.
-  Qualify the absent-head response using the actual fleet role.
-  The checked-in fleet grants object reads and writes for bound directories, while S3 requires bucket list authority to disclose a missing key on `GetObject`.
-  The first-view bootstrap under the deployed policy needs owner disposition. [S3 GetObject permissions](https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetObject.html#API_GetObject_RequestSyntax)
+  The fleet policy grants `s3:ListBucket` scoped to the keeper's cell hint and configured directory prefixes.
+  Run the fleet mock regressions above for the empty and mixed-domain pool sets, and qualify that missing-key `GetObject` returns `NoSuchKey` under the actual fleet role with successful first-view publication.
+  Check that listing with an empty prefix, a parent, a sibling scope or a foreign bucket is denied.
+  The pinned keeper collapses an S3 `AccessDenied` response to a generic register failure. After the Logkeeper owner preserves typed denial through bootstrap and RTDB updates the coordinated pin, check that 403 refuses with the typed permission error and publishes nothing for the denied key. [S3 GetObject permissions](https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetObject.html#API_GetObject_RequestSyntax)
 - Written and unrun. Run `cargo test --locked -p rtdb-log --lib both_annex_objects_share_the_head_identity_and_stay_outside_its_census`.
   The fixture exercises the annex owner for control records and seal preparations, including same-domain lookup from another pool and separation from a sibling domain.
 - Written and unrun. Run `cargo test --locked -p rtdb-deploy --lib the_register_and_logkeeper_mounts_can_sign_for_different_regions_of_the_same_bucket`.

@@ -21,6 +21,8 @@ The directory learns canonical IPv6 endpoint sets from `logkeeper/keeper-hint/v9
 The Logkeeper transport dials IPv6 and matches the keeper's certificate to the ID and zone in calls addressed to genesis members.
 The keeper derives its placement, hint zone and genesis admission from the same certificate.
 Hosted discovery is initialized with regional Availability Zone IDs, so it reads the prefixes written by those keepers.
+Hosted AWS keeper bootstrap requires a missing object in a granted prefix to return `NoSuchKey` (404).
+A 403 supplies no absence evidence and must refuse bootstrap as a storage permission misconfiguration.
 The fence verifier counts only replies whose certified zone matches the corresponding genesis member.
 Legacy AZ-name rosters cannot be opened as hosted segments or validated from archived fence replies.
 An ambiguous scoped head write is accepted on exact readback of its stored bytes, including RTDB's annex and operation metadata.

@@ -194,6 +194,9 @@ Those IDs are the deployment's `keepers.zones` and select the hint prefixes the 
 Each keeper asks the RTDB issuer to certify its local key on first boot and at renewal, using its IMDSv2 credentials and AZ ID.
 An external `identity` provider must implement the same keeper issuance contract.
 The fleet grants the keepers access to the owner-feed directory prefixes of the data pools registered in `node_pools`.
+The keeper instance role requires `s3:ListBucket` on the cell's registers bucket with `s3:prefix` restricted to `hint/<cell>/` and the configured `dir/<cell>/<domain>/<pool>/` prefixes and their descendants.
+Hosted bootstrap requires a missing-key `GetObject` in these scopes to return `NoSuchKey` (404) under the actual keeper role.
+If the provider returns 403, bootstrap must fail as a storage permission misconfiguration.
 Keepers hold no keys and store ciphertext only.
 The keeper groups require private IPv6-enabled subnets in `serving_network.vpc_id`, in the home VPC at bootstrap or the shared member VPC after transit is configured.
 Each keeper listens on IPv6 TCP port 5448 and publishes its IPv6 endpoint in its `hints.advertise` list.

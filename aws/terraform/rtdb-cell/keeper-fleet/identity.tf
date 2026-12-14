@@ -1,5 +1,8 @@
 locals {
   keeper_prefix = "hint/${var.cell}/"
+  keeper_directory_prefixes = var.advance_directory == null ? [] : [
+    for pool in var.advance_directory.pools : "dir/${var.cell}/${pool.domain}/${pool.name}/"
+  ]
   source_instance = {
     ArnLike       = { "ec2:SourceInstanceARN" = "arn:${local.partition}:ec2:${local.region}:${local.account}:instance/*" }
     NumericEquals = { "ec2:RoleDelivery" = "2.0" }
@@ -99,12 +102,23 @@ resource "aws_iam_role_policy" "keeper_registers" {
         Action   = ["s3:GetObject", "s3:PutObject"]
         Resource = "${local.registers_arn}/${local.keeper_prefix}*"
       },
+      {
+        Sid      = "KeeperBootstrapList"
+        Effect   = "Allow"
+        Action   = ["s3:ListBucket"]
+        Resource = local.registers_arn
+        Condition = {
+          StringLike = {
+            "s3:prefix" = [for prefix in concat([local.keeper_prefix], local.keeper_directory_prefixes) : "${prefix}*"]
+          }
+        }
+      },
       ], var.advance_directory == null ? [] : [{
         Sid    = "KeeperAdvanceDirectory"
         Effect = "Allow"
         Action = ["s3:GetObject", "s3:PutObject"]
-        Resource = [for pool in var.advance_directory.pools :
-          "${local.registers_arn}/dir/${var.cell}/${pool.domain}/${pool.name}/*"
+        Resource = [for prefix in local.keeper_directory_prefixes :
+          "${local.registers_arn}/${prefix}*"
         ]
     }])
   })
