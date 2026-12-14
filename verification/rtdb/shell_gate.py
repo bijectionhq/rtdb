@@ -14921,9 +14921,9 @@ class ShellTests(unittest.TestCase):
             self.skipTest("use --logkeeper-root to check the pinned Logkeeper source")
         for law, original, replacement in (
             ("trim moves the original commitment before advancing the base",
-             "self.trimmed_commits.push(record.plain_commit);", "self.trimmed_commits.push([0; 32]);"),
+             "self.history.push_commit(record.plain_commit);", "self.history.push_commit([0; 32]);"),
             ("trimmed and held commitments resolve at their original positions",
-             "at.0.checked_sub(self.genesis.base.0)?", "at.0.checked_sub(self.base.0)?"),
+             "low.checked_sub(self.genesis.base.0)", "low.checked_sub(self.base.0)"),
             ("the signed leaf hashes the position and commitment",
              "hash.update(at.0.to_be_bytes());", ""),
         ):

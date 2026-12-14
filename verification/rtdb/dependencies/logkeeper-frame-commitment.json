@@ -14,8 +14,8 @@
         "keeper/src/core/live.rs"
       ],
       "require": {
-        "trim moves the original commitment before advancing the base": "while\\s+self\\.base\\s+<\\s+new_base\\s+\\{\\s+let\\s+record\\s+=\\s+self\\.records\\.pop_front\\(\\)\\.expect\\(\"a\\s+record\\s+per\\s+position\"\\);\\s+self\\.trimmed_commits\\.push\\(record\\.plain_commit\\);\\s+self\\.base_chain\\s+=\\s+self\\.chains\\.pop_front\\(\\)\\.expect\\(\"a\\s+chain\\s+per\\s+record\"\\);\\s+self\\.base\\s+=\\s+Lsn\\(self\\.base\\.0\\s+\\+\\s+1\\);\\s+\\}",
-        "trimmed and held commitments resolve at their original positions": "if\\s+at\\s+<\\s+self\\.base\\s+\\{\\s+let\\s+index\\s+=\\s+usize::try_from\\(at\\.0\\.checked_sub\\(self\\.genesis\\.base\\.0\\)\\?\\)\\.ok\\(\\)\\?;\\s+self\\.trimmed_commits\\.get\\(index\\)\\.copied\\(\\)\\s+\\}\\s+else\\s+\\{\\s+self\\.held\\(at\\)\\.map\\(\\|record\\|\\s+record\\.plain_commit\\)\\s+\\}"
+        "trim moves the original commitment before advancing the base": "for\\s+at\\s+in\\s+self\\.base\\.0\\.\\.new_base\\.0\\s+\\{\\s+let\\s+record\\s+=\\s+self\\.window\\.record\\(Lsn\\(at\\)\\)\\.expect\\(\"a\\s+record\\s+per\\s+position\"\\);\\s+self\\.history\\.push_commit\\(record\\.plain_commit\\);\\s+\\}[\\s\\S]*?self\\.base_chain\\s+=\\s+self\\.chain_at\\(Lsn\\(new_base\\.0\\s+-\\s+1\\)\\)\\.expect\\(\"a\\s+chain\\s+per\\s+record\"\\);\\s+self\\.base\\s+=\\s+new_base;",
+        "trimmed and held commitments resolve at their original positions": "let\\s+Some\\(index\\)\\s+=\\s+low\\.checked_sub\\(self\\.genesis\\.base\\.0\\)\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\};\\s+Some\\(\\(low,\\s+self\\.history\\.commits\\(index,\\s+\\(high\\s+-\\s+low\\s+\\+\\s+1\\)\\s+as\\s+usize\\)\\?\\)\\)[\\s\\S]*?Some\\(\\(low,\\s+commits\\)\\)\\s+if\\s+pos\\s+<\\s+trimmed_end\\s+=>\\s+\\{\\s+commits\\.get\\(usize::try_from\\(pos\\.checked_sub\\(\\*low\\)\\?\\)\\.ok\\(\\)\\?\\)\\.copied\\(\\)\\s+\\}\\s+_\\s+=>\\s+self\\.held\\(Lsn\\(pos\\)\\)\\.map\\(\\|record\\|\\s+record\\.plain_commit\\),"
       }
     },
     {
@@ -31,7 +31,7 @@
         "keeper/src/core/apply.rs"
       ],
       "require": {
-        "dropping replaces the live segment with its tombstone": "Event::Dropped\\s+\\{\\s+segment\\s+\\}\\s+=>\\s+\\{\\s+let\\s+tombstone\\s+=\\s+match\\s+self\\.slots\\.get\\(\\&segment\\)\\s+\\{\\s+Some\\(Slot::Live\\(live\\)\\)\\s+=>\\s+Slot::Tombstone\\s+\\{[\\s\\S]*?self\\.restore_slot\\(segment,\\s+tombstone\\);"
+        "dropping replaces the live segment with its tombstone": "Event::Dropped\\s+\\{\\s+segment\\s+\\}\\s+=>\\s+\\{[\\s\\S]*?let\\s+tombstone\\s+=\\s+match\\s+self\\.slots\\.get\\(\\&segment\\)\\s+\\{\\s+Some\\(Slot::Live\\(live\\)\\)\\s+=>\\s+Tombstone::of\\(live\\),[\\s\\S]*?self\\.restore_slot\\(segment,\\s+Slot::Tombstone\\(tombstone\\)\\);"
       }
     }
   ]

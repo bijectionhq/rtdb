@@ -5977,3 +5977,14 @@ The selftest controls follow `19f593963f`, which split out `rtdb-index-witness` 
 | Prior law | Disposition | Binding and mutation controls |
 | --- | --- | --- |
 | `unit-binding-retirement` AD2: Submit propagates a failed probe without retrying the decision. | MOVED to the `let`-chain over `after_refusal` in the reshaped writer loop. | The mutant turns a failed probe into a retry. |
+
+## Logkeeper 0.23.0 repin (`83970bd3`)
+
+| Prior law | Disposition | Binding and mutation controls |
+| --- | --- | --- |
+| Trim moves each original commitment into the trimmed history before it advances the base. | Rebound to the windowed keeper history. | `logkeeper-frame-commitment.json` binds `history.push_commit(record.plain_commit)` for every position below the new base, then the base chain and base. The mutant pushes a zero commitment. |
+| Trimmed and held commitments resolve at their original positions. | Rebound to `batch_commits`. | The trimmed page indexes from the genesis base and held records answer their own commitment. The mutant indexes from the current base. |
+| Dropping replaces the live segment with its tombstone. | Rebound to `Tombstone::of(live)`. | The tombstone keeps the genesis bounds, scope and writer key (store version 7). |
+| Seal reads carry the envelope, other reads carry the bound input, and the seal CAS and its readback carry the original envelope. | Rebound from `Objects` to Logkeeper's `HeadRegister` field. | `logkeeper-restorable-floor.json` and `logkeeper-unborn-retirement.json` bind `self.register`; the existing mutants are unchanged. |
+| The segment key write is create only. | Rebound to the generation-bound segment key envelope. | `logkeeper-seat-roll.json` binds `seg_aad(pool, Some(generation), ..)` and `seg_payload(pool, generation, ..)` before the create-only commit. It already failed at `ad94dcf1`. |
+| RTDB's head judge is reached by every head read and seal of a client. | Strengthened. | `ScopedHeadRegisters` implements `HeadRegister` and no longer `Objects`, so no client can address it as a plain store; plain stores reach Logkeeper only through the blanket `HeadRegister` defaults, which refuse register inputs and move controls. |

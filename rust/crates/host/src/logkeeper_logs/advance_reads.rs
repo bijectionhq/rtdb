@@ -64,7 +64,7 @@ pub(super) trait OwnerTails: Send + Sync {
 
 impl OwnerTails for logkeeper::Log {
     fn routes<'a>(&'a self, range: &'a FeedKeyRange, stream: &'a AdvanceStream) -> BoxFuture<'a, ReadResult<AdvanceRouting>> {
-        Box::pin(self.advance_routes(range, std::slice::from_ref(stream)))
+        PoolFeed::advance_routes(self, range, std::slice::from_ref(stream))
     }
 
     fn hold<'a>(&'a self, view: u64, cursor: &'a OwnerCursor, bound: Duration) -> BoxFuture<'a, ReadResult<HeldAdvance>> {

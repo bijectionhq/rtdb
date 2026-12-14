@@ -10387,7 +10387,7 @@
   "wire.literal": [
    "/rtdb.peer.v1.PeerPort/Mark",
    "logkeeper LOG_FORMAT=25",
-   "logkeeper STORE_VERSION=6",
+   "logkeeper STORE_VERSION=7",
    "logkeeper segment wire=0xD6",
    "logkeeper/hint-bucket/v2",
    "logkeeper/segment/v25",
@@ -16391,6 +16391,12 @@
     "error.code rtdb.eval/negate"
    ],
    "reason": "Retire diagnostics superseded by bound operator dispatch"
+  },
+  {
+   "names": [
+    "wire.literal logkeeper STORE_VERSION=6"
+   ],
+   "reason": "Logkeeper 83970bd3 (contract 0.23.0) moves keeper stores to version 7; version 6 keeper media do not open (zero users, hard cut)"
   }
  ]
 }

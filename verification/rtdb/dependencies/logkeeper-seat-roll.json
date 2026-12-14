@@ -52,7 +52,7 @@
         "keyhome/src/segment.rs"
       ],
       "require": {
-        "the segment key write is create only": "(?s)pub async fn create_segment_key\\b.*?let aad = seg_aad\\(pool, db, segment, expected\\);\\s*let sealed = crate::seal\\(&kek, &aad, key\\.as_bytes\\(\\)\\)\\?;\\s*let payload = seg_payload\\(pool, expected, &sealed\\)\\?;(?:(?!\\n    \\}).)*?self\\s*\\.home\\s*\\.commit\\(&seg_path\\(db, segment\\), Change::Create\\(&payload\\)\\)\\s*\\.await\\?;\\s*if !created\\.won",
+        "the segment key write is create only": "(?s)pub async fn create_segment_key\\b.*?let aad = seg_aad\\(pool, Some\\(generation\\), db, segment, expected\\);\\s*let sealed = crate::seal\\(&kek, &aad, key\\.as_bytes\\(\\)\\)\\?;\\s*let payload = seg_payload\\(pool, generation, expected, &sealed\\);(?:(?!\\n    \\}).)*?self\\s*\\.home\\s*\\.commit\\(&seg_path\\(db, segment\\), Change::Create\\(&payload\\)\\)\\s*\\.await\\?;\\s*if !created\\.won",
         "the segment key envelope retains the expected head version": "fn seg_payload\\b[^\\{]+\\{(?s:.*?)payload\\.push\\(SEG_PAYLOAD_TAG\\);\\s*payload\\.extend_from_slice\\(&expected\\.to_be_bytes\\(\\)\\);"
       }
     },

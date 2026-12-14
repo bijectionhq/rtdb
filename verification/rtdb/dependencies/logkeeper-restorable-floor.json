@@ -33,7 +33,7 @@
         "src/log/mod.rs"
       ],
       "require": {
-        "seal reads carry the envelope and other reads carry the bound input": "(?s)async fn read_head_for\\(.*?self\\.read_slot\\(db, envelope\\)\\.await\\?.*?async fn read_slot\\(.*?let key = head_key\\(db\\);\\s*let object = match envelope \\{\\s*Some\\(envelope\\) => self\\.registers\\.get_for_seal\\(&key, envelope\\)\\.await,\\s*None => match self\\.view_of\\(db\\) \\{\\s*Some\\(input\\) => self\\.registers\\.get_with_register_input\\(&key, db, input\\)\\.await,\\s*None => self\\.registers\\.get\\(&key\\)\\.await,"
+        "seal reads carry the envelope and other reads carry the bound input": "(?s)async fn read_head_for\\(.*?self\\.read_slot\\(db, envelope\\)\\.await\\?.*?async fn read_slot\\(.*?let key = head_key\\(db\\);\\s*let object = match envelope \\{\\s*Some\\(envelope\\) => self\\.register\\.get_for_seal\\(&key, envelope\\)\\.await,\\s*None => match self\\.view_of\\(db\\) \\{\\s*Some\\(input\\) => self\\.register\\.get_with_register_input\\(&key, db, input\\)\\.await,\\s*None => self\\.register\\.get\\(&key\\)\\.await,"
       }
     },
     {
@@ -41,7 +41,7 @@
         "src/log/heads.rs"
       ],
       "require": {
-        "the seal CAS and ambiguous readback both carry the original envelope": "(?s)async fn write_head_record\\(.*?Some\\(envelope\\) => self\\.registers\\.put_for_seal\\(&key, bytes, condition, envelope\\)\\.await,.*?async fn read_ambiguous_head\\(.*?self\\.read_head_for\\(db, envelope\\)\\.await.*?async fn put_head\\(.*?self\\.write_head_record\\(record, condition, envelope\\)\\.await.*?settle\\(self\\.read_ambiguous_head\\(&record\\.db, envelope\\), judge\\)\\.await.*?async fn cas_head\\(.*?self\\.put_head\\(record, condition, Some\\(envelope\\)\\)\\.await"
+        "the seal CAS and ambiguous readback both carry the original envelope": "(?s)async fn write_head_record\\(.*?Some\\(envelope\\) => self\\.register\\.put_for_seal\\(&key, bytes, condition, envelope\\)\\.await,.*?async fn read_ambiguous_head\\(.*?self\\.read_head_for\\(db, envelope\\)\\.await.*?async fn put_head\\(.*?self\\.write_head_record\\(record, condition, envelope\\)\\.await.*?settle\\(self\\.read_ambiguous_head\\(&record\\.db, envelope\\), judge\\)\\.await.*?async fn cas_head\\(.*?self\\.put_head\\(record, condition, Some\\(envelope\\)\\)\\.await"
       }
     }
   ]

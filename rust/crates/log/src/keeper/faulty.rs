@@ -5,7 +5,7 @@ use std::{future::Future, sync::Arc};
 
 use bytes::Bytes;
 use logkeeper::{Condition, KeeperPort, PortError, RegisterError, Objects, Tag};
-use logkeeper_contract::{BoxFuture, DbRef, KeeperId, KeyDigest, Member, NodeId, SealEnvelope};
+use logkeeper_contract::{BoxFuture, KeeperId, KeyDigest, Member, NodeId};
 use logkeeper_proto::TaggedObject;
 use logkeeper_proto::{SegReply, SegRequest};
 use rtdb_effects::deterministic::{CallSite, Consultation, ProcessIdentity};
@@ -164,8 +164,8 @@ impl<R: Objects + Send + Sync> FaultyRegisters<R> {
     }
 }
 
-/// Every [`Objects`] method reaches the inner registers under the same fault plan: a register's own register-input and
-/// seal paths are never replaced by the trait's defaults.
+/// Every [`Objects`] method reaches the inner store under the same fault plan. The decorated store is a plain object
+/// store: a register that judges seal inputs implements [`logkeeper::HeadRegister`] over it, above this decorator.
 impl<R: Objects + Send + Sync> Objects for FaultyRegisters<R> {
     fn get<'a>(
         &'a self,
@@ -181,33 +181,6 @@ impl<R: Objects + Send + Sync> Objects for FaultyRegisters<R> {
         condition: Condition,
     ) -> BoxFuture<'a, Result<Tag, RegisterError>> {
         Box::pin(self.faulted("put", key, move || self.inner.put_if(key, bytes, condition)))
-    }
-
-    fn get_with_register_input<'a>(
-        &'a self,
-        key: &'a str,
-        db: &'a DbRef,
-        input: &'a Bytes,
-    ) -> BoxFuture<'a, Result<Option<(Bytes, Tag)>, RegisterError>> {
-        Box::pin(self.faulted("get", key, move || self.inner.get_with_register_input(key, db, input)))
-    }
-
-    fn get_for_seal<'a>(
-        &'a self,
-        key: &'a str,
-        envelope: &'a SealEnvelope,
-    ) -> BoxFuture<'a, Result<Option<(Bytes, Tag)>, RegisterError>> {
-        Box::pin(self.faulted("get", key, move || self.inner.get_for_seal(key, envelope)))
-    }
-
-    fn put_for_seal<'a>(
-        &'a self,
-        key: &'a str,
-        bytes: Bytes,
-        condition: Condition,
-        envelope: &'a SealEnvelope,
-    ) -> BoxFuture<'a, Result<Tag, RegisterError>> {
-        Box::pin(self.faulted("put", key, move || self.inner.put_for_seal(key, bytes, condition, envelope)))
     }
 
     fn get_if_changed<'a>(
@@ -237,32 +210,6 @@ impl Objects for ArcObjects {
         condition: Condition,
     ) -> BoxFuture<'a, Result<Tag, RegisterError>> {
         self.0.put_if(key, bytes, condition)
-    }
-    fn get_with_register_input<'a>(
-        &'a self,
-        key: &'a str,
-        db: &'a DbRef,
-        input: &'a Bytes,
-    ) -> BoxFuture<'a, Result<Option<(Bytes, Tag)>, RegisterError>> {
-        self.0.get_with_register_input(key, db, input)
-    }
-
-    fn get_for_seal<'a>(
-        &'a self,
-        key: &'a str,
-        envelope: &'a SealEnvelope,
-    ) -> BoxFuture<'a, Result<Option<(Bytes, Tag)>, RegisterError>> {
-        self.0.get_for_seal(key, envelope)
-    }
-
-    fn put_for_seal<'a>(
-        &'a self,
-        key: &'a str,
-        bytes: Bytes,
-        condition: Condition,
-        envelope: &'a SealEnvelope,
-    ) -> BoxFuture<'a, Result<Tag, RegisterError>> {
-        self.0.put_for_seal(key, bytes, condition, envelope)
     }
 
     fn get_if_changed<'a>(

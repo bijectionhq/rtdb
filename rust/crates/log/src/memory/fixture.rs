@@ -133,7 +133,7 @@ impl KeeperCell {
     }
 
     fn handle_on(
-        &self, node: u8, roots: Arc<dyn logkeeper_contract::RootFetch>, registers: Arc<dyn logkeeper::Objects>,
+        &self, node: u8, roots: Arc<dyn logkeeper_contract::RootFetch>, registers: Arc<dyn logkeeper::HeadRegister>,
     ) -> logkeeper::Log {
         let key = Self::key(node);
         let boundary = self.shared.ports.boundary(key, NodeId(u128::from(node)), self.shared.scope.pool.clone());

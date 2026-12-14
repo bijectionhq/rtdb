@@ -520,6 +520,15 @@ impl SegmentReads for Hooked {
     fn recovery_bound<'a>(&'a self, segment: &'a SegmentRef, held: &'a BatchSeal) -> BoxFuture<'a, ReadResult<logkeeper_contract::RecoveryBound>> {
         SegmentReads::recovery_bound(&*self.inner, segment, held)
     }
+    /// Faulted as [`LogCall::Query`], one round of every member, as Logkeeper's `FaultLog` faults it.
+    fn quorum_fence<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, ReadResult<logkeeper_contract::QuorumFenceOutcome>> {
+        Box::pin(async move {
+            if let Some(refusal) = self.hooks.refusal(LogCall::Query) {
+                return Err(refusal);
+            }
+            SegmentReads::quorum_fence(&*self.inner, segment).await
+        })
+    }
 }
 
 impl Maintenance for Hooked {

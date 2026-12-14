@@ -15,7 +15,7 @@ use logkeeper_contract::{
     KeeperId, KeyDigest, Member, NodeId, PoolId, PoolName, Role, Scope, SignKind, Signer, Zone,
     verify_signature,
 };
-use logkeeper_keeper::{Held, KeeperIdentity, SegmentStore, StoreSettings};
+use logkeeper_keeper::{Held, KeeperIdentity, KeeperStore, StoreSettings};
 use logkeeper_proto::{SegReply, SegRequest};
 use parking_lot::Mutex;
 use rtdb_effects::{Effects, Skew, Skewed, WallClock};
@@ -111,11 +111,11 @@ struct SharedKeepers {
     writer_authority: Signer,
     verifier: Arc<dyn IdentityVerifier>,
     wall: Arc<dyn WallClock>,
-    slots: Mutex<HashMap<KeeperId, Option<SegmentStore>>>,
+    slots: Mutex<HashMap<KeeperId, Option<KeeperStore>>>,
 }
 
 impl SharedKeepers {
-    fn open_one(&self, member: &Member, media: KeeperMedia, skew: Skew) -> Result<SegmentStore> {
+    fn open_one(&self, member: &Member, media: KeeperMedia, skew: Skew) -> Result<KeeperStore> {
         let dir = self.root.join(member.keeper.0.to_string());
         if media == KeeperMedia::Fresh && dir.exists() {
             fs::remove_dir_all(&dir).map_err(|err| {
@@ -133,7 +133,7 @@ impl SharedKeepers {
         );
         let settings = StoreSettings::new(identity, self.quiet_ms);
         let clock = Skewed::new(Arc::clone(&self.wall), skew);
-        SegmentStore::open_with_clock(&dir, settings, Arc::new(move || clock.now().as_micros())).map_err(|err| {
+        KeeperStore::open_with_clock(&dir, settings, Arc::new(move || clock.now().as_micros())).map_err(|err| {
             Anomaly::from_code(crate::errors::KEEPER_OPEN, format!("Could not open in-process keeper {}: {err}", member.keeper.0))
         })
     }
@@ -160,7 +160,7 @@ impl KeeperSet {
     /// again at once, as a stopping keeper ends them, and find it stopped. Returns `true` if `keeper` was running.
     pub fn stop(&self, keeper: KeeperId) -> bool {
         let stopped = self.shared.slots.lock().get_mut(&keeper).and_then(Option::take);
-        stopped.inspect(SegmentStore::end_holds).is_some()
+        stopped.inspect(|store| store.owners.end_holds()).is_some()
     }
 
     /// Starts `keeper` over `Retained` or `Fresh` media under the same identity, anchoring a
@@ -284,7 +284,7 @@ impl InProcessKeeperPort {
     fn decide<T>(
         &self,
         keeper: KeeperId,
-        decision: impl FnOnce(&SegmentStore, &Caller) -> std::io::Result<T>,
+        decision: impl FnOnce(&KeeperStore, &Caller) -> std::io::Result<T>,
     ) -> std::result::Result<T, PortError> {
         let slots = self.shared.slots.lock();
         let store = slots

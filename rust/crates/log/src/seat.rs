@@ -814,13 +814,56 @@ mod tests {
         }
     }
 
+    /// The head register a [`Log`] writes through, counting every write that reaches RTDB's judge above it.
+    struct CountedJudge {
+        judge: Arc<crate::scoped_head::ScopedHeadRegisters>,
+        puts: std::sync::atomic::AtomicUsize,
+    }
+
+    impl CountedJudge {
+        fn puts(&self) -> usize { self.puts.load(std::sync::atomic::Ordering::SeqCst) }
+    }
+
+    impl logkeeper::HeadRegister for CountedJudge {
+        fn get<'a>(&'a self, key: &'a str) -> logkeeper_contract::BoxFuture<'a, Result<Option<(bytes::Bytes, logkeeper::Tag)>, logkeeper::RegisterError>> {
+            logkeeper::HeadRegister::get(self.judge.as_ref(), key)
+        }
+
+        fn put_if<'a>(
+            &'a self, key: &'a str, bytes: bytes::Bytes, condition: logkeeper::Condition,
+        ) -> logkeeper_contract::BoxFuture<'a, Result<logkeeper::Tag, logkeeper::RegisterError>> {
+            self.puts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            logkeeper::HeadRegister::put_if(self.judge.as_ref(), key, bytes, condition)
+        }
+
+        fn get_with_register_input<'a>(
+            &'a self, key: &'a str, db: &'a logkeeper_contract::DbRef, input: &'a bytes::Bytes,
+        ) -> logkeeper_contract::BoxFuture<'a, Result<Option<(bytes::Bytes, logkeeper::Tag)>, logkeeper::RegisterError>> {
+            logkeeper::HeadRegister::get_with_register_input(self.judge.as_ref(), key, db, input)
+        }
+
+        fn get_for_seal<'a>(
+            &'a self, key: &'a str, envelope: &'a logkeeper_contract::SealEnvelope,
+        ) -> logkeeper_contract::BoxFuture<'a, Result<Option<(bytes::Bytes, logkeeper::Tag)>, logkeeper::RegisterError>> {
+            logkeeper::HeadRegister::get_for_seal(self.judge.as_ref(), key, envelope)
+        }
+
+        fn put_for_seal<'a>(
+            &'a self, key: &'a str, bytes: bytes::Bytes, condition: logkeeper::Condition,
+            envelope: &'a logkeeper_contract::SealEnvelope,
+        ) -> logkeeper_contract::BoxFuture<'a, Result<logkeeper::Tag, logkeeper::RegisterError>> {
+            self.puts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            logkeeper::HeadRegister::put_for_seal(self.judge.as_ref(), key, bytes, condition, envelope)
+        }
+    }
+
     async fn placed_head_for_uninstalled_reader(
         receiver: u8,
-    ) -> (DatabaseLog, logkeeper_contract::Versioned<Head>, Arc<logkeeper_testkit::CountingRegisters>) {
+    ) -> (DatabaseLog, logkeeper_contract::Versioned<Head>, Arc<CountedJudge>) {
         use bytes::Bytes;
         use logkeeper::{KeeperSet, Log, LogConfig, MemoryRegisters};
         use logkeeper_contract::{Record, Scope};
-        use logkeeper_testkit::{CountingRegisters, MemoryKeepers, MemorySegmentKeys};
+        use logkeeper_testkit::{MemoryKeepers, MemorySegmentKeys};
         use rtdb_history::frame_header::{FrameHeader, FrameOpening};
 
         let scope = Scope { cell: CellId::new("cell").unwrap(), pool: logkeeper_testkit::test_pool("pool") };
@@ -829,7 +872,7 @@ mod tests {
         let keys = Arc::new(MemorySegmentKeys::new());
         let open = |node: u8| {
             let judge = Arc::new(crate::scoped_head::ScopedHeadRegisters::new(store.clone()));
-            let attempts = CountingRegisters::new(judge.clone());
+            let attempts = Arc::new(CountedJudge { judge: judge.clone(), puts: Default::default() });
             let log = Arc::new(Log::new(
                 keepers.port([node; 32], NodeId(node.into()), scope.cell.clone(), scope.pool.clone()),
                 attempts.clone(), keys.clone(), KeeperSet::new(keepers.members()), scope.cell.clone(),
@@ -881,7 +924,7 @@ mod tests {
         tokio::time::advance(TAKEOVER_QUIET).await;
         let error = db.seal(head.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap_err();
         assert_frame_extension_refused(error);
-        assert_eq!(attempts.counts.get("put"), 1);
+        assert_eq!(attempts.puts(), 1);
         assert_eq!(db.head().await.unwrap(), head);
     }
 
@@ -896,7 +939,7 @@ mod tests {
             .await.expect("the roll must stop on the judge refusal").unwrap_err();
         assert_frame_extension_refused(error);
         assert!(seat.stand().fence_seen());
-        assert_eq!(attempts.counts.get("put"), 1);
+        assert_eq!(attempts.puts(), 1);
         assert_eq!(db.head().await.unwrap(), head);
     }
 

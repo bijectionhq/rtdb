@@ -1119,10 +1119,10 @@ impl logkeeper_contract::SegmentReads for ConcurrentHeadRead {
     }
     fn seal_holding<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef, at: logkeeper_contract::Lsn) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::BatchSeal>> {
         Box::pin(async move {
-            let (raw, _) = self.registers.get(&self.key).await.unwrap().unwrap();
+            let (raw, _) = logkeeper::HeadRegister::get(self.registers.as_ref(), &self.key).await.unwrap().unwrap();
             *self.seen_by_lookup.lock() = logkeeper_contract::HeadRecord::decode(&raw);
             let (registers, key) = (Arc::clone(&self.registers), self.key.clone());
-            let (raw, _) = tokio::spawn(async move { registers.get(&key).await }).await.unwrap().unwrap().unwrap();
+            let (raw, _) = tokio::spawn(async move { logkeeper::HeadRegister::get(registers.as_ref(), &key).await }).await.unwrap().unwrap().unwrap();
             *self.seen_by_other_task.lock() = logkeeper_contract::HeadRecord::decode(&raw);
             self.inner.seal_holding(segment, at).await
         })
@@ -1135,6 +1135,9 @@ impl logkeeper_contract::SegmentReads for ConcurrentHeadRead {
     }
     fn stamp<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Stamps>> {
         self.inner.stamp(segment)
+    }
+    fn quorum_fence<'a>(&'a self, segment: &'a logkeeper_contract::SegmentRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::QuorumFenceOutcome>> {
+        self.inner.quorum_fence(segment)
     }
 }
 

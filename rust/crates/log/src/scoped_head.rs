@@ -1388,7 +1388,9 @@ async fn recovered_cut(
 
 fn malformed() -> RegisterError { RegisterError::Failed("Invalid RTDB head register".into()) }
 
-impl Objects for ScopedHeadRegisters {
+/// RTDB's head register: the judge over the plain object store it was built on. It is the head authority a [`Log`]
+/// reads and seals through; it is never itself a plain object store, so no caller reaches the head bytes past it.
+impl logkeeper::HeadRegister for ScopedHeadRegisters {
     fn get<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<Option<(Bytes, Tag)>, RegisterError>> {
         Box::pin(async move {
             if let Some(head) = self.seal_read_head(key) {
@@ -1760,10 +1762,10 @@ mod tests {
             annex: HeadAnnex::default().encode().unwrap(),
             head: Head::Cold(logkeeper_contract::ColdImage::empty(Bytes::new())),
         };
-        let original = registers.put_if(&key, current.bytes().into(), Condition::Absent).await.unwrap();
+        let original = logkeeper::HeadRegister::put_if(&registers, &key, current.bytes().into(), Condition::Absent).await.unwrap();
         current.version = HeadVersion(2);
         current.annex = HeadAnnex { control: Bytes::from_static(b"control"), ..HeadAnnex::default() }.encode().unwrap();
-        let tag = registers.put_if(&key, current.bytes().into(), Condition::Matches(original.clone())).await.unwrap();
+        let tag = logkeeper::HeadRegister::put_if(&registers, &key, current.bytes().into(), Condition::Matches(original.clone())).await.unwrap();
 
         let envelope = Bytes::from_static(br#"{"predecessor":2,"evidence":"selected ending"}"#);
         let control = registers.prepare_control(&db, crate::head_annex::ControlKind::Terminal, envelope.clone()).await.unwrap();
@@ -1779,17 +1781,17 @@ mod tests {
             annex: annex.clone(),
             ..current.clone()
         };
-        assert_eq!(registers.put_if(&key, end.bytes().into(), Condition::Matches(original)).await, Err(RegisterError::Lost));
+        assert_eq!(logkeeper::HeadRegister::put_if(&registers, &key, end.bytes().into(), Condition::Matches(original)).await, Err(RegisterError::Lost));
         let stale = registers.prepare_control(&db, ControlKind::Terminal, Bytes::from_static(br#"{"predecessor":1}"#))
             .await.unwrap();
         let mismatched = HeadRecord {
             annex: HeadAnnex { control_digest: Some(stale), ..HeadAnnex::default() }.encode().unwrap(),
             ..end.clone()
         };
-        assert_eq!(registers.put_if(&key, mismatched.bytes().into(), Condition::Matches(tag.clone())).await,
+        assert_eq!(logkeeper::HeadRegister::put_if(&registers, &key, mismatched.bytes().into(), Condition::Matches(tag.clone())).await,
             Err(RegisterError::Lost));
         assert_eq!(registers.read(&db, None).await.unwrap().head, current.into());
-        registers.put_if(&key, end.bytes().into(), Condition::Matches(tag)).await.unwrap();
+        logkeeper::HeadRegister::put_if(&registers, &key, end.bytes().into(), Condition::Matches(tag)).await.unwrap();
         let ended = registers.read(&db, None).await.unwrap();
         assert_eq!(ended.head, end.into());
         let selected = registers.read_control_record(&db, &annex, crate::head_annex::ControlKind::Terminal).await.unwrap();
@@ -1809,7 +1811,7 @@ mod tests {
             annex: HeadAnnex::default().encode().unwrap(),
             head: Head::Cold(logkeeper_contract::ColdImage::empty(Bytes::new())),
         };
-        let tag = registers.put_if(&key, cold.bytes().into(), Condition::Absent).await.unwrap();
+        let tag = logkeeper::HeadRegister::put_if(&registers, &key, cold.bytes().into(), Condition::Absent).await.unwrap();
         for cause in [
             EndCause::Terminal { last: None, memo: Bytes::from_static(b"memo") },
             EndCause::Split { successors: vec![(DbRef { db: DbId(2), ..db.clone() }, [1; 32])] },
@@ -1822,7 +1824,7 @@ mod tests {
                 },
                 ..cold.clone()
             };
-            assert_eq!(registers.put_if(&key, end.bytes().into(), Condition::Matches(tag.clone())).await,
+            assert_eq!(logkeeper::HeadRegister::put_if(&registers, &key, end.bytes().into(), Condition::Matches(tag.clone())).await,
                 Err(RegisterError::Ambiguous));
             assert_eq!(registers.read(&db, None).await.unwrap().head, cold.clone().into());
         }

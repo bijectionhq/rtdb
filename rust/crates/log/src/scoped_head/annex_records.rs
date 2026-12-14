@@ -269,7 +269,7 @@ mod tests {
         let head = HeadRecord {
             db: db.clone(), feed_key, version: initial.version, nonce: 1, annex: initial.annex, head: initial.value,
         };
-        registers.put_if(&head_key(db), head.bytes().into(), Condition::Absent).await.unwrap();
+        logkeeper::HeadRegister::put_if(registers, &head_key(db), head.bytes().into(), Condition::Absent).await.unwrap();
     }
 
     #[tokio::test]

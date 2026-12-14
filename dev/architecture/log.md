@@ -28,6 +28,8 @@ Keepers verify the writer binding before storing a genesis and RTDB checks it be
 Logkeeper's typed locators supply the head census, annex keys and IAM paths.
 RTDB supplies only its annex leaf names.
 RTDB creates the tagged seal preparation object before publishing the database's create-only head.
+The scoped head register is RTDB's Logkeeper `HeadRegister`: every head read and seal of a client passes its judge, and the plain object store below it is never handed to a client as a register.
+`SegmentReads::quorum_fence` gives a read-only, offline-verifiable proof that a quorum of a segment's members is fenced; RTDB acts only on a certified proof that it verifies again where it is used.
 Hosted discovery is initialized with regional Availability Zone IDs, so it reads the prefixes written by those keepers.
 Keepers provision the initial directory head and zone root with create-only writes.
 An HTTP 403 is a typed storage denial, including when a client reads an unprovisioned zone under a policy that cannot list the hint namespace.
