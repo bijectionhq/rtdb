@@ -1982,8 +1982,9 @@ impl Objects for ContendingBucket {
                 let mut successors = Vec::new();
                 for page in 0..rival.pages {
                     let over = rival.keyrings.fresh_successors(&rival.object, rival.seal, page).await.unwrap().into_iter().collect();
-                    let patch = format!("data/test/patches/{}/{:016x}-rival{n}p{page}", DATABASE.simple(), rival.position);
-                    successors.push(PageSuccessor { page, successor: Successor { patch, page: 0, scope: [0xee; 16], segment: 1 }, over });
+                    let suffix = (u128::from(n) << 32) | u128::from(page);
+                    let patch = format!("data/test/patches/{}/{:016x}-{suffix:032x}.pages", DATABASE.simple(), rival.position);
+                    successors.push(PageSuccessor { page, successor: Successor { patch, page: 0, scope: [0xee; 16], segment: rival.position }, over });
                 }
                 let edit = ObjectErasure::successors(rival.object.clone(), rival.seal, NonEmptySuccessors::from_vec(successors).unwrap(), None);
                 rival.keyrings.erase(rival.seal.ring(), &[edit]).await.unwrap();
