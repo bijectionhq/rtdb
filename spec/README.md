@@ -8,7 +8,7 @@ A commit that changes a subsystem's behaviour updates the owning spec in the sam
 ## Spec-to-proof traceability
 
 Pass P1–P5 in `PROOF-TASKS.md` plan to generate `RTDB.<Subsystem>.Spec`, `RTDB.Env` and `RTDB.System.Guarantee_<Name>` from these files with a `spec-lean` elaborator.
-That elaborator does not exist yet, so the generated-Lean pipeline is future tooling and does not gate traceability.
+That elaborator does not exist yet, so the generated-Lean pipeline is optional future tooling: those tasks are `deferred`, not `blocked`, and do not gate traceability.
 Until it exists, the table below is the authoritative link from each spec to the proofs that exist today.
 The hand-written Lean proofs live under namespaces that predate the per-subsystem names in `dev/architecture/README.md` (for example `RTDB.Repr.Catalog` rather than `RTDB.Catalog`).
 A change that adds, moves or retires a Lean module, a Verus area or a shell rule updates the matching row in the same commit.

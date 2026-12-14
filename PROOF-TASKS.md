@@ -2,15 +2,15 @@
 
 Design sources for holistic-RTDB proof tasks live outside this repository at `/Users/sachaichbiah/code/tension-redesign/holistic-rtdb/passes/` (each pass's `RECONCILED.md` and cross-pass amendments) and `/Users/sachaichbiah/code/tension-redesign/holistic-rtdb/implementation/DEVIATIONS.md`.
 Target proof format (Pass P): Lean models under `RTDB.<Subsystem>`, hand-written `Laws` and guard-ablated negative-control theorems, Verus contracts inline on compiled product functions with ghost-only laws modules in the owning crate, and no TLA+/mCRL2/HyperLTL/Apalache/SMT.
-Generating `Spec` from `spec/<subsystem>.allium` (Pass P1–P5) is future tooling; until it exists, `spec/README.md` maps each spec to its Lean modules, Verus areas and shell rules, and `verification/rtdb/TRACE.md` maps obligations and the twenty system guarantees to their proofs.
+Generating `Spec` from `spec/<subsystem>.allium` (Pass P1–P5) is optional future tooling that gates no task here; until it exists, `spec/README.md` maps each spec to its Lean modules, Verus areas and shell rules, and `verification/rtdb/TRACE.md` maps obligations and the twenty system guarantees to their proofs.
 Codex agents implement the proofs; Claude lanes write source, specs and tests only (owner, 2026-12-04, PROOFS-v1).
 A source lane that changes code a proof mounts appends a task here instead of editing Verus, Lean or TLA, and keeps only the mechanical `area.json` path re-points the pre-push binding check needs.
 No prover runs until the final pass: a written task names its checker command in the commit's `Verify:` trailer and in `VERIFY-DEBT.md`.
 
-## Ledger rules
+Ledger rules:
 
-- Every task is one `##` entry whose first field is `- status:`.
-- `status:` is `todo`, `claimed`, `written <sha>` (the proof landed and awaits its final-pass checker run) or `blocked: <reason>` (an external dependency or owner decision; name it).
+- Every `##` heading is one task whose first field is `- status:`.
+- `status:` is `todo`, `claimed`, `written <sha>` (the proof landed and awaits its final-pass checker run), `blocked: <reason>` (an external dependency or owner decision that holds the task; name it) or `deferred: <reason>` (optional future work that gates no other task and no traceability; name the prerequisite that makes it `todo`).
 - A task that is discharged, superseded or whose mechanism is deleted is removed from this file in the commit that retires it, and that commit message names the reason.
 - Retired, GONE-WITH-MECHANISM, moved and split entries were pruned at `64eb11e4c3`; the full ledger with every retired statement is preserved at [RTDB revision 64eb11e4c3](https://github.com/bijectionhq/rtdb/blob/64eb11e4c3aa2df77bb0e6a6ed0f3e284bdbe9dd/PROOF-TASKS.md).
 
@@ -1158,7 +1158,7 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## Saturating adapter counters
 
-- status: written; see the sub-statuses
+- status: written 616fcb9676
 - status (saturatingDelta binding, 64-bit fit and materialize shell): written 6aabf2752b
 - status (runProgram threading and replay outcomes): written 79877ac3a3
 - status (BoundedAdd restatement after 2507734570, RT-B): written 616fcb9676
@@ -1649,14 +1649,6 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 - maps-to: SHARD-v1 §0, §8 (root of roots), V1; supersedes the `multiplexed_from` witness clause of the aligned-replay task above.
 - mutation-controls: fold the witnesses only below `multiplexed_from`; fold them under `FoldScope::Shard`; omit `pending_witness` from the root group's meta.
 
-## aligned-switch stage-2 witness fold: pending law (not yet built)
-
-- status: blocked: not built (pending law; at 8c1018dd32 `tx/src/replay.rs` folds `FoldMetaEffect::Witnessed` only under `FoldScope::Home` and no own-log shard writer in `shard/src/multi/own/own_log.rs` folds its own log's witnesses; the law is written when both fold them)
-- files: `verification/rtdb/shells/aligned-switch.json`, `rust/crates/tx/src/replay.rs`, `rust/crates/shard/src/multi/own/own_log.rs`
-- obligation: in stage 2 each own-log shard's writer folds the keeper witnesses of its own log into its fold metadata and its replay folds the same; home folds only its own log's. Not built: an own-log shard writer folds none, and its replay (`FoldScope::Shard`) folds none, which agree. No rule binds it yet; a rule is written when it is built.
-- maps-to: SHARD-v1 §0, §9 (stage 2)
-- mutation-controls: (none until built)
-
 ## SHARD-v1: a shard's write judges not_before on the keepers' witnessed lower bound (Pass E-window at N > 1)
 
 - status: written e7102cf320 (home's grant bound from a fresh keeper round, in `RTDB.Writer.Window` and `shells/window-pending.json`; the shard-writer judgement is 5c7360714e's and the non-home no-witness-fold clause a51f437888's)
@@ -1732,7 +1724,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## Pass P1 — `spec-lean` elaborator pin and single `proof/` Lake package
 
-- status: blocked: external tooling (`spec-lean` elaborator and Verus-to-Lean bridge have no named source or revision); this does not gate spec traceability, which `spec/README.md` and `verification/rtdb/TRACE.md` carry by hand
+- status: deferred: optional future tooling; becomes `todo` once the `spec-lean` elaborator and the Verus-to-Lean bridge have a named source and revision. Spec traceability does not wait on it: `spec/README.md` and `verification/rtdb/TRACE.md` carry it by hand.
 - design: `/Users/sachaichbiah/code/tension-redesign/holistic-rtdb/passes/P-specs-and-verification/RECONCILED.md` (§1 items 1–4, §2, §3.2, §4, X11) and `/Users/sachaichbiah/code/tension-redesign/holistic-rtdb/implementation/DEVIATIONS.md` (SHARD-v1 stands; item 12).
 - format: Lean models under `RTDB.<Subsystem>` (`Spec` generated from `spec/<subsystem>.allium`, hand-written `Laws` and guard-ablated negative-control theorems), Verus on product functions, no TLA+.
 - files: `proof/lakefile.lean` (new), `proof/lake-manifest.json` (new), `proof/lean-toolchain` (new), `proof/RTDB/<Subsystem>/Laws.lean` (new, one per `spec/<subsystem>.allium`), `proof/RTDB/System.lean` (new); merges surviving Lean proofs from `verification/rtdb/RTDB/**`, `verification/lean/*.lean`, `verification/multi/lean/*.lean`, and `verification/ordered-index/*.lean`; migrates differential fixtures `verification/rtdb/RTDB/Repr/fixtures/{catalog,merge-key,merge-stream,temporal}.tsv`.
@@ -1755,7 +1747,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## Pass P2 — `RTDB.Read` snapshot model and Pass I `RTDB.Query` reference semantics (X2 / X2' / X2'(b') / X2'(d'))
 
-- status: blocked: external tooling (`spec-lean` elaborator and Verus-to-Lean bridge have no named source or revision); this does not gate spec traceability, which `spec/README.md` and `verification/rtdb/TRACE.md` carry by hand
+- status: deferred: optional future tooling; becomes `todo` once the `spec-lean` elaborator and the Verus-to-Lean bridge have a named source and revision. Spec traceability does not wait on it: `spec/README.md` and `verification/rtdb/TRACE.md` carry it by hand.
 - design: `/Users/sachaichbiah/code/tension-redesign/holistic-rtdb/passes/P-specs-and-verification/RECONCILED.md` (§2, §3.1, §8 I & J, X2', X2'(b'), X2'(d')) and `/Users/sachaichbiah/code/tension-redesign/holistic-rtdb/passes/I-query-language-definition/RECONCILED.md`.
 - format: Lean models under `RTDB.Read` and `RTDB.Query` (hand-written `RTDB.Query` with no Allium source; `RTDB.Read.Laws` instantiates generated `RTDB.Read.Spec.Model`), Verus contracts on `rtdb-lang`/`rtdb-eval`/`rtdb-plan` kernels, no TLA+.
 - files: `proof/RTDB/Read/Snapshot.lean` (new), `proof/RTDB/Read/Laws.lean` (new), `proof/RTDB/Query/Eval.lean` (new), `proof/RTDB/Query/Laws.lean` (new), `proof/RTDB/System/ReferenceAnswer.lean` (new).
@@ -1773,7 +1765,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## Pass P3 — `RTDB.Env` premises and `proof/providers/` Logkeeper package (X11)
 
-- status: blocked: external tooling (`spec-lean` elaborator and Verus-to-Lean bridge have no named source or revision); this does not gate spec traceability, which `spec/README.md` and `verification/rtdb/TRACE.md` carry by hand
+- status: deferred: optional future tooling; becomes `todo` once the `spec-lean` elaborator and the Verus-to-Lean bridge have a named source and revision. Spec traceability does not wait on it: `spec/README.md` and `verification/rtdb/TRACE.md` carry it by hand.
 - design: `/Users/sachaichbiah/code/tension-redesign/holistic-rtdb/passes/P-specs-and-verification/RECONCILED.md` (§1 item 7, §2, §3.4, §4, X11).
 - format: `RTDB.Env` generated from `spec/rtdb.allium` inside `proof/`; separate `proof/providers/` Lake package discharging provider contracts; no axioms, no TLA+.
 - files: `proof/RTDB/Env.lean` (generated from `spec/rtdb.allium`), `proof/providers/lakefile.lean` (new), `proof/providers/lake-manifest.json` (new), `proof/providers/RTDB/Providers/Logkeeper.lean` (new); retires `verification/rtdb/RTDB/Log/Logkeeper*.lean`, `verification/rtdb/RTDB/System/Multi/Logkeeper.lean`, `verification/rtdb/RTDB/System/Scope.lean`, and `require logkeeper` from the core package.
@@ -1787,7 +1779,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## Pass P4 — In-place Verus contracts on product functions and external Verus-to-Lean bridge
 
-- status: blocked: external tooling (`spec-lean` elaborator and Verus-to-Lean bridge have no named source or revision); this does not gate spec traceability, which `spec/README.md` and `verification/rtdb/TRACE.md` carry by hand
+- status: deferred: optional future tooling; becomes `todo` once the `spec-lean` elaborator and the Verus-to-Lean bridge have a named source and revision. Spec traceability does not wait on it: `spec/README.md` and `verification/rtdb/TRACE.md` carry it by hand.
 - design: `/Users/sachaichbiah/code/tension-redesign/holistic-rtdb/passes/P-specs-and-verification/RECONCILED.md` (§1 item 5, §2, §3.3, §4, X3, X4').
 - format: Verus contracts inline (`#[cfg_attr(verus_keep_ghost, verus_spec(...))]`) on compiled product functions with ghost-only laws modules inside the owning product crates, translated by the external pinned Verus-to-Lean bridge keyed by Rust path; no `#[path]` mounts, no `area.json`, no TLA+/SMT.
 - files: product crates owning each pure decision kernel (specifically `rust/crates/format`, `rust/crates/fold-core`, `rust/crates/reclaim`, `rust/crates/tx`, `rust/crates/writer`, `rust/crates/query-operators`, `rust/crates/value`, `rust/crates/search`, `rust/crates/ordered-index`, `rust/crates/vector`, `rust/crates/spatial`, `rust/crates/cell`, `rust/crates/lang`), `proof/lakefile.lean` (bridge output import); retires `verification/verus/*/proof.rs`, `verification/verus/*/area.json`, `rust/crates/resolve/src/resolver/resolution_candidate.rs`, `rust/crates/fold-core/src/{ack,cover,kafka,ready,select}.rs` test-only models, and remaining `verification/rtdb/link/areas/erase_kernel/fixtures.tsv`.
@@ -1806,7 +1798,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## Pass P5 — `rtdb-model` executable, `abs` trace refinement, and `proof-status` query
 
-- status: blocked: external tooling (`spec-lean` elaborator and Verus-to-Lean bridge have no named source or revision); this does not gate spec traceability, which `spec/README.md` and `verification/rtdb/TRACE.md` carry by hand
+- status: deferred: optional future tooling; becomes `todo` once the `spec-lean` elaborator and the Verus-to-Lean bridge have a named source and revision. Spec traceability does not wait on it: `spec/README.md` and `verification/rtdb/TRACE.md` carry it by hand.
 - design: `/Users/sachaichbiah/code/tension-redesign/holistic-rtdb/passes/P-specs-and-verification/RECONCILED.md` (§1 items 3 & 6, §2, §3.2, §3.3, §4, X2', X11).
 - format: Lean `lean_exe` targets in `proof/` (`rtdb-model` and `proof-status`) and hand-written `abs` in `RTDB.<Subsystem>.Refines` (or `.Trace`); no `SpecEvent` generated into Rust, no TLA+.
 - files: `proof/RTDB/Model/Main.lean` (new `rtdb-model` `lean_exe`), `proof/RTDB/Status/Main.lean` (new `proof-status` `lean_exe`), `proof/RTDB/<Subsystem>/Refines.lean` (hand-written `abs` over bridge-translated port observation types); retires `rtdb-tracecheck`, `rtdb-oracle`, `verification/rtdb/oracle/`, `verification/rtdb/RTDB/Recovery/TraceLegacy.lean`, and `verification/rtdb/recovery_fixtures/`.
@@ -1822,7 +1814,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## Pass P6 — Post-migration proof tree and ledger retirement
 
-- status: blocked: Pass P1–P5 and Pass O CI proof jobs
+- status: deferred: optional future tooling; becomes `todo` once Pass P1–P5 and Pass O's CI proof jobs have landed.
 - design: `/Users/sachaichbiah/code/tension-redesign/holistic-rtdb/passes/P-specs-and-verification/RECONCILED.md` (§1 item 8, §3.2, §4, §6, X11) and `/Users/sachaichbiah/code/tension-redesign/holistic-rtdb/implementation/DEVIATIONS.md` (item 12; SHARD-v1 stands).
 - format: plain `lake build` (in `proof/` and `proof/providers/`) and `cargo verus` wired in Pass O's CI workflow; no legacy proof trees or trackers.
 - files: retires `verification/rtdb/{RTDB/,RTDB.lean,lakefile.lean,lake-manifest.json,lean-toolchain,oracle/,recovery_fixtures/,system/,link/,check_verus_bindings.py}`, `verification/verus/`, `verification/lean/`, `verification/multi/`, `verification/ordered-index/`, `PROOF-TASKS.md`, `VERIFY-DEBT.md`; keeps `verification/rtdb/shell_gate.py`, `verification/rtdb/shells/`, `verification/rtdb/SHELL-LAWS.md` (DEVIATIONS item 12 until owner names a replacement) and `verification/future/ShardedOrder*.tla` (SHARD-v1 stands).
@@ -1951,7 +1943,8 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 
 ## SHARD-v2 R56 X18: only the settled scoped erase prefix advances the masking mark
 
-- status: todo, first in the final verification pass with the other R56 obligations
+- status: todo
+- note: first in the final verification pass with the other R56 obligations.
 - Reconstruct the book from every durable scoped grant through home's installed end and the live masking mark.
 - Prove that the mark never passes an unresolved lower grant, or a committed lower grant without an entry built from all its authenticated copies.
 - Model a crash after sealing the entry, after publishing its keys and after raising its mark.
@@ -2503,7 +2496,8 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ## K11 family-head witness model
 
-- status: written, execution owed to the owner phase
+- status: written ca84e594cd
+- note: execution is owed to the owner phase.
 - `verification/rtdb/RTDB/Erase/FamilyHead.lean` (`RTDB.Erase.FamilyHead`) replaces the retired `FamilyHead` TLA+ model as the E2 and E4 activation gate.
   One witness advance admits the exact next revision after every regional preparation, one attempt wins each revision, and a decided revision stays final under later commits.
 - The shared version carries attachments from two units, and a pin on either attachment blocks destruction after the other unit closes.
