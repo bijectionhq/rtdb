@@ -11,7 +11,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads.rs"
+        "rust/crates/adapter-cell/src/heads.rs"
       ],
       "require": {
         "the reported inherited cut comes from its own evidence": "FloorEvidence::Fork\\(birth\\)\\s+=>\\s+\\{[\\s\\S]*?let\\s+\\(position,\\s+time_micros\\)\\s+=\\s+birth\\.forked\\(facts\\)\\?\\s*\\.ok_or_else\\(rtdb_log::seal_pack::malformed\\)\\?\\s*\\.point\\(\\)\\s*\\.map_or\\(\\(0,\\s+None\\),\\s+\\|cut\\|\\s+\\(cut\\.cut\\.basis\\.version\\.0,\\s+cut\\.time_micros\\(\\)\\)\\);\\s+\\(position,\\s+time_micros,\\s+Evidence::ForkBirth\\(fork_birth\\(\\&birth\\)\\?\\),\\s+None\\)\\s+\\}\\s+\\};"
@@ -158,7 +158,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads.rs"
+        "rust/crates/adapter-cell/src/heads.rs"
       ],
       "require": {
         "every successful head reports its floor": "(?s)let \\(kind, floor\\) = match head\\.kind \\{.*?let floor = floor_evidence\\(&database_id, floor\\).*?restorable_floor: Some\\(floor\\),"

@@ -16,7 +16,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
+        "rust/crates/adapter-cell/src/lifecycle/hosted.rs"
       ],
       "require": {
         "a hosted terminal receipt renders the admitted evidence from its End version": "async fn render_terminal_outcome\\([\\s\\S]*?let end_version = match outcome \\{\\s*LifecycleOutcome::TerminalSealed \\{ end_version, \\.\\. \\} \\| LifecycleOutcome::TerminalSplit \\{ end_version, \\.\\. \\} => \\{\\s*\\*end_version\\s*\\}[\\s\\S]*?self\\.desk\\.records\\(\\)\\.read_terminal_evidence\\(self\\.desk\\.cell\\(\\), db, end_version\\)\\.await\\?;\\s*if evidence\\.digest\\(\\) != requested_digest \\{[\\s\\S]*?\\}\\s*render_terminal_sealed\\(db, &evidence\\)"
@@ -160,7 +160,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs"
+        "rust/crates/adapter-cell/src/heads/route/pool_watch.rs"
       ],
       "require": {
         "the adapter passes its authenticated cursor to the cell continuity check": "let\\s+previous\\s+=\\s+cursor_head\\(verifier,\\s+db,\\s+state\\)\\?;\\s+let\\s+last\\s+=\\s+last_seal\\(verifier,\\s+db,\\s+state\\)\\?;\\s+verifier\\s*\\.links_head\\(previous,\\s+last,\\s+\\&observed\\.head\\.value,\\s+is_lost\\)\\s*\\.map_err\\(\\|_\\|\\s+incomplete\\(\\)\\)",

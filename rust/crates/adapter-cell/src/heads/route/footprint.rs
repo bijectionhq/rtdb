@@ -107,7 +107,7 @@ impl BoundHeads {
                     node.access.confirm_database_route(database, &rtdb_cell::head_access::DatabaseRoute {
                         pool: binding.pool.clone(), generation: binding.route_generation,
                     }).await.map_err(|error| refusal(&error))?;
-                    return Err(crate::cell::heads::moved(binding.pool, binding.route_generation));
+                    return Err(crate::heads::moved(binding.pool, binding.route_generation));
                 }
                 Err(_) => {
                     let Some((key, route)) = node.access.moved_from(grant.pool, database).await.map_err(|_| Reason::Unavailable(Empty {}))? else {
@@ -117,7 +117,7 @@ impl BoundHeads {
                     node.access.confirm_database_route(database, &rtdb_cell::head_access::DatabaseRoute {
                         pool: route.pool.clone(), generation: route.generation,
                     }).await.map_err(|error| refusal(&error))?;
-                    return Err(crate::cell::heads::moved(route.pool, route.generation));
+                    return Err(crate::heads::moved(route.pool, route.generation));
                 }
             }
         } else {

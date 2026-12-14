@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs"
+        "rust/crates/adapter-cell/src/heads/route/row_deadlines.rs"
       ],
       "require": {
         "the shared due event encoder emits the owner and lineage": "owner: Some\\(owner\\), lineage_id: Some\\(Bytes::copy_from_slice\\(&lineage\\)\\)"

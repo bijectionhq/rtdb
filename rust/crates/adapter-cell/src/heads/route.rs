@@ -32,7 +32,7 @@ mod owner_counters;
 mod seal_history;
 mod sealed_changes;
 mod owner_feed;
-pub(crate) use owner_feed::{OwnerFeedOpen, OwnerFeedPort};
+pub use owner_feed::{OwnerFeedOpen, OwnerFeedPort};
 mod sealed_read;
 
 /// The root id under which a pool's node names that pool's own signer, as `rtdb.cell.v1.GrantRoots` does.
@@ -174,7 +174,7 @@ fn authorize_whole_name(principal: &Principal, name: Option<&str>, right: Right)
     name.map_or(Ok(false), |name| principal.authorize_whole(name, right).map(|()| true))
 }
 
-fn refused(reason: Reason) -> Kind {
+pub fn refused(reason: Reason) -> Kind {
     Kind::Refusal(proto::Refusal::new(reason, rtdb_adapter_protocol::RefusalEffect::NotApplied))
 }
 
@@ -186,9 +186,9 @@ pub struct BoundHeads {
 }
 
 impl BoundHeads {
-    pub(crate) fn frame_facts(&self) -> &'static dyn rtdb_history::frame_facts::FrameFacts { self.heads.frame_facts() }
+    pub fn frame_facts(&self) -> &'static dyn rtdb_history::frame_facts::FrameFacts { self.heads.frame_facts() }
 
-    pub(crate) async fn fence_ledger_name(&self, ledger: DatabaseId) -> Reply<String> {
+    pub async fn fence_ledger_name(&self, ledger: DatabaseId) -> Reply<String> {
         self.heads.access.binding(ledger.uuid(), self.principal.tenant_member(), |name| {
             authorize_whole_name(&self.principal, name, Right::Write)
         }).await.map_err(|error| refusal(&error))?
@@ -198,14 +198,14 @@ impl BoundHeads {
             })?.name.ok_or(Reason::Forbidden(Empty {}))
     }
 
-    pub(crate) async fn swap_fence_lineage(
+    pub async fn swap_fence_lineage(
         &self, proposal: &rtdb_cell::fences::FenceLineageProposal, database: &rtdb_database::serving::HostedDatabase,
     ) -> Result<rtdb_cell::fences::FenceLineageSwap> {
         let namespace = rtdb_typed::fence::FenceNamespace(rtdb_adapter_protocol::principal::submit_principal(&self.principal));
         self.heads.access.swap_fence_lineage(namespace, proposal, database).await
     }
 
-    pub(crate) async fn fence_enrollments(
+    pub async fn fence_enrollments(
         &self, after: Option<rtdb_cell::fences::FenceEnrollment>, limit: usize,
     ) -> Result<Vec<rtdb_cell::fences::FenceEnrollmentStatus>> {
         let namespace = rtdb_typed::fence::FenceNamespace(rtdb_adapter_protocol::principal::submit_principal(&self.principal));
@@ -226,11 +226,11 @@ impl BoundHeads {
 
 /// The directory reads, each authorized for the bound principal and answered on its own.
 impl BoundHeads {
-    pub(crate) async fn heads(&self, queries: Vec<HeadQuery>) -> Reply<Vec<proto::HeadEvidence>> {
+    pub async fn heads(&self, queries: Vec<HeadQuery>) -> Reply<Vec<proto::HeadEvidence>> {
         Ok(self.heads.answer(&self.principal, queries, self.writer_epoch).await)
     }
 
-    pub(crate) async fn retained_footprint(&self, queries: Vec<FootprintQuery>) -> Reply<Vec<proto::RetainedFootprintEntry>> {
+    pub async fn retained_footprint(&self, queries: Vec<FootprintQuery>) -> Reply<Vec<proto::RetainedFootprintEntry>> {
         Ok(self.footprints(queries).await)
     }
 
@@ -242,37 +242,37 @@ impl BoundHeads {
         self.retained_history_floor(database).await
     }
 
-    pub(crate) async fn logical_census(&self, queries: Vec<CensusQuery>) -> Reply<Vec<proto::LogicalCensusEntry>> {
+    pub async fn logical_census(&self, queries: Vec<CensusQuery>) -> Reply<Vec<proto::LogicalCensusEntry>> {
         Ok(self.censuses(queries).await)
     }
 
-    pub(crate) async fn seals_after(&self, request: DecodedSealsAfter) -> Reply<proto::SealsAfterPage> {
+    pub async fn seals_after(&self, request: DecodedSealsAfter) -> Reply<proto::SealsAfterPage> {
         self.seal_history(request).await
     }
 
-    pub(crate) async fn restore_chain(&self, request: DecodedRestoreChain) -> Reply<proto::RestoreChainPage> {
+    pub async fn restore_chain(&self, request: DecodedRestoreChain) -> Reply<proto::RestoreChainPage> {
         self.restore_chain_page(request).await
     }
 
-    pub(crate) async fn pending_row_dues(&self, request: DecodedPendingRowDues) -> Reply<rtdb_adapter_protocol::PendingRowDuesResponse> {
+    pub async fn pending_row_dues(&self, request: DecodedPendingRowDues) -> Reply<rtdb_adapter_protocol::PendingRowDuesResponse> {
         self.read_pending_row_dues(request).await
     }
 
-    pub(crate) async fn armed_deadlines(&self, request: DecodedArmedDeadlines) -> Reply<proto::ArmedDeadlinesPage> {
+    pub async fn armed_deadlines(&self, request: DecodedArmedDeadlines) -> Reply<proto::ArmedDeadlinesPage> {
         self.read_armed_deadlines(request).await
     }
 
-    pub(crate) async fn fired_deadlines(&self, request: DecodedFiredDeadlines) -> Reply<proto::FiredDeadlinesPage> {
+    pub async fn fired_deadlines(&self, request: DecodedFiredDeadlines) -> Reply<proto::FiredDeadlinesPage> {
         self.read_fired_deadlines(request).await
     }
 
-    pub(crate) async fn sealed_changes(
+    pub async fn sealed_changes(
         &self, request: DecodedSealedChanges,
     ) -> Reply<(rtdb_adapter_protocol::SealedChangeResponse, rtdb_adapter_protocol::interests::InterestIndex)> {
         self.sealed_changes_read(request).await
     }
 
-    pub(crate) async fn sealed_read(&self, request: DecodedSealedRead) -> Reply<proto::ReadPage> {
+    pub async fn sealed_read(&self, request: DecodedSealedRead) -> Reply<proto::ReadPage> {
         self.sealed_snapshot_read(request).await
     }
 
@@ -292,7 +292,7 @@ impl BoundHeads {
         })
     }
 
-    pub(crate) async fn feed_position(&self, request: DecodedFeedPosition) -> Reply<proto::PoolWatchPosition> {
+    pub async fn feed_position(&self, request: DecodedFeedPosition) -> Reply<proto::PoolWatchPosition> {
         if self.writer_epoch.is_some() {
             return Err(Reason::Forbidden(Empty {}));
         }
@@ -300,7 +300,7 @@ impl BoundHeads {
         watch.position(&self.heads, &self.principal, request).await
     }
 
-    pub(crate) async fn pool_watch(&self, request: DecodedPoolWatch) -> Reply<proto::PoolWatchPage> {
+    pub async fn pool_watch(&self, request: DecodedPoolWatch) -> Reply<proto::PoolWatchPage> {
         if self.writer_epoch.is_some() {
             return Err(Reason::Forbidden(Empty {}));
         }
@@ -308,7 +308,7 @@ impl BoundHeads {
         watch.poll(&self.heads, &self.principal, request).await
     }
 
-    pub(crate) async fn pool_head_replay(&self, request: DecodedPoolHeadReplay) -> Reply<proto::PoolHeadReplayPage> {
+    pub async fn pool_head_replay(&self, request: DecodedPoolHeadReplay) -> Reply<proto::PoolHeadReplayPage> {
         if self.writer_epoch.is_some() {
             return Err(Reason::Forbidden(Empty {}));
         }
@@ -316,7 +316,7 @@ impl BoundHeads {
         watch.replay_heads(&self.heads, &self.principal, request).await
     }
 
-    pub(crate) async fn subscribe_feed(
+    pub async fn subscribe_feed(
         &self, selection: DecodedPoolWatch, memory: Arc<rtdb_budget::memory::MemoryBudget>,
     ) -> Reply<rtdb_adapter_protocol::PoolFeedSubscription> {
         if self.writer_epoch.is_some() {
@@ -440,6 +440,8 @@ impl NodeHeads {
     }
 }
 
+#[cfg(any(test, feature = "test-fixtures"))]
+pub mod test_fixtures;
 #[cfg(test)]
 mod tests;
 

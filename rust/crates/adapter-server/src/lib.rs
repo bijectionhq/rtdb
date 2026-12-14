@@ -12,4 +12,4 @@ pub mod verbs;
 #[cfg(test)]
 mod status_tests;
 #[cfg(test)]
-pub(crate) mod test_support;
+mod cell_verb_tests;

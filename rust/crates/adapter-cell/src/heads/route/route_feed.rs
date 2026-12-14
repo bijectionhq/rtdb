@@ -22,7 +22,7 @@ impl BoundHeads {
     }
 
     /// The route changes after the request's exclusive cursor, or the floor a cursor below retention resumes from.
-    pub(crate) async fn route_changes(&self, request: DecodedRouteChanges) -> Reply<proto::route_changes_reply::Outcome> {
+    pub async fn route_changes(&self, request: DecodedRouteChanges) -> Reply<proto::route_changes_reply::Outcome> {
         use proto::route_changes_reply::Outcome;
         self.reads_the_cell()?;
         let pool = request.pool;
@@ -42,7 +42,7 @@ impl BoundHeads {
     }
 
     /// One page of the route register; the first page reports the settled journal position to follow the feed from.
-    pub(crate) async fn route_snapshot(&self, request: DecodedRouteSnapshot) -> Reply<proto::RouteSnapshotPage> {
+    pub async fn route_snapshot(&self, request: DecodedRouteSnapshot) -> Reply<proto::RouteSnapshotPage> {
         self.reads_the_cell()?;
         let cell = self.heads.access.cell();
         let pool = request.pool;

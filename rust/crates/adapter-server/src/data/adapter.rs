@@ -1449,7 +1449,7 @@ mod tests {
         use uuid::Uuid;
 
         use super::*;
-        use crate::test_support::{hosted_cell::HostedCell, suspension};
+        use rtdb_adapter_cell::test_support::{hosted_cell::HostedCell, suspension};
 
         const TENANT: DatabaseId = DatabaseId([17; 16]);
         const DATABASE: Uuid = Uuid::from_bytes(TENANT.0);

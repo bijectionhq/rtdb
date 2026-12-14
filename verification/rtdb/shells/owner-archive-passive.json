@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs"
+        "rust/crates/adapter-cell/src/heads/route/sealed_changes.rs"
       ],
       "require": {
         "OP2 the archive rechecks custody and lineage before emitting a page": "archive\\.check_family_closure\\(\\)\\.await\\.map_err\\(\\|error\\|\\ refusal\\(\\&error\\)\\)\\?;"

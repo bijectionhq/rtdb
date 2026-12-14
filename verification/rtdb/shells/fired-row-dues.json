@@ -57,7 +57,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs"
+        "rust/crates/adapter-cell/src/heads/route/row_deadlines.rs"
       ],
       "require": {
         "deadline disclosure requires the same unrestricted read scope as native admission": "rtdb_auth::require_unrestricted_read\\(&capability\\.reader_scope\\(\\)\\)\\s*\\.map_err\\(\\|_\\| Reason::Unsupported",
@@ -68,7 +68,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs"
+        "rust/crates/adapter-cell/src/heads/route/pool_watch.rs"
       ],
       "require": {
         "pool watch polls admit deadline disclosure before reading feed evidence": "let capability = self\\.admit\\(node, principal, request\\.pool\\.as_str\\(\\), target\\)\\?;\\s*if database\\.is_none\\(\\) \\{\\s*row_deadlines::admit_deadline_disclosure\\(&capability\\)\\?;\\s*\\}\\s*let feed",
@@ -77,7 +77,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs"
+        "rust/crates/adapter-cell/src/heads/route/pool_watch/pool_feed.rs"
       ],
       "require": {
         "watch session pool feeds admit deadline disclosure before reading feed evidence": "let capability = self\\.admit\\([^\\n]*\\)\\?;\\s*row_deadlines::admit_deadline_disclosure\\(&capability\\)\\?;\\s*let feed"

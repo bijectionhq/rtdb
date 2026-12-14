@@ -5,7 +5,7 @@ use rtdb_adapter_server::admin::{
     AdminRoutes,
     installation::{InstallationAdminAction, InstallationAdminAuthority},
 };
-use rtdb_adapter_server::cell::lifecycle::InstallationLifecycle;
+use rtdb_adapter_cell::lifecycle::InstallationLifecycle;
 use rtdb_auth::Principal;
 use rtdb_value::{error::{Anomaly, ForbiddenKind, Kind, NotFoundKind, Result}, tenant::TenantMember};
 use rtdb_wire::admin::v1 as proto;

@@ -27,13 +27,13 @@ pub(crate) struct FeedPort {
     pool: Option<String>,
     /// The directory the feed's restorable floors are read through, with the database id they name (wave 46 R6);
     /// absent on a listener serving no directory reads, whose feeds carry no floor advance.
-    floors: Option<(Arc<crate::cell::heads::route::NodeHeads>, bytes::Bytes)>,
+    floors: Option<(Arc<rtdb_adapter_cell::heads::route::NodeHeads>, bytes::Bytes)>,
 }
 
 impl FeedPort {
     pub(crate) fn new(
         opened: ReadCall, chains: Option<ChainAdmission>, origin: RequestOrigin, pool: Option<String>,
-        floors: Option<(Arc<crate::cell::heads::route::NodeHeads>, bytes::Bytes)>,
+        floors: Option<(Arc<rtdb_adapter_cell::heads::route::NodeHeads>, bytes::Bytes)>,
     ) -> Self {
         Self { opened, family_basis: tokio::sync::OnceCell::new(), history_pin: None, chains, origin, pool, floors }
     }
@@ -77,10 +77,10 @@ impl FeedPort {
 
     async fn floor_delivery(
         &self, interests: &InterestIndex<ReadCall>, registered: Option<InterestId>,
-    ) -> Option<(Vec<InterestId>, crate::cell::heads::route::FloorsSealer)> {
+    ) -> Option<(Vec<InterestId>, rtdb_adapter_cell::heads::route::FloorsSealer)> {
         let (heads, database_id) = self.floors.as_ref()?;
         let mut admitted = Vec::new();
-        let mut sealer = None::<crate::cell::heads::route::FloorsSealer>;
+        let mut sealer = None::<rtdb_adapter_cell::heads::route::FloorsSealer>;
         for (_, call, members) in interests.active_authorities() {
             if registered.is_some_and(|id| !members.contains(&id)) {
                 continue;
@@ -513,7 +513,7 @@ mod tenant_admission_tests {
     async fn scoped_tls_chain_can_open_an_interest_only_for_its_verified_tenant_member() {
         let effects = rtdb_effects::system::effects();
         let now = effects.wall().now();
-        let media = crate::test_support::hosted_cell::HostedCell::new(Arc::new(|| Timestamp(10)));
+        let media = rtdb_adapter_cell::test_support::hosted_cell::HostedCell::new(Arc::new(|| Timestamp(10)));
         let db = uuid::Uuid::from_u128(77);
         media.create(db).await;
         let handle = Arc::new(DatabaseHandle::open(Arc::new(media.writer(db, 1).await)));

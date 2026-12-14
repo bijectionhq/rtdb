@@ -6,7 +6,7 @@ use logkeeper_contract::{
 };
 use prost::Message;
 
-use crate::cell::row_due::RowDueStatement;
+use crate::row_due::RowDueStatement;
 use rtdb_adapter_protocol::{decode::cell::PoolWatchSelection, seal_evidence::decode};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_cell::pool_feed::{
@@ -228,7 +228,7 @@ impl PoolWatch {
             .map(|read| read.page)
     }
 
-    pub(in crate::cell::heads::route) async fn replay_heads(
+    pub(in crate::heads::route) async fn replay_heads(
         &self,
         node: &NodeHeads,
         principal: &Principal,

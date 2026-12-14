@@ -25,7 +25,7 @@ BANDS = {
     'Database serving': 'database embedded',
     'Control plane': 'cell edge standing',
     'Data plane': 'auth session',
-    'Protocols': 'adapter-api adapter-protocol adapter-server flight-sql grpc native-api pgwire xtdb-wire',
+    'Protocols': 'adapter-api adapter-protocol adapter-cell adapter-server flight-sql grpc native-api pgwire xtdb-wire',
     'Roots': 'acceptance cloud-identity conformance deploy ffi host identity-issuer metrics cli xtdb-import',
 }
 MAP = {f'rtdb-{crate}': band for band, crates in BANDS.items() for crate in crates.split()}
@@ -85,7 +85,8 @@ USES = {
     'session': 'auth database keys log tx',
     'adapter-api': 'trust',
     'adapter-protocol': 'adapter-api auth cell database keys log tx',
-    'adapter-server': 'adapter-protocol grpc trust log net standing tx',  # Peer relays carry NetStream.
+    'adapter-cell': 'adapter-api adapter-protocol auth blob cell database erase-ledger erasure fold-core fold-persisted grpc identity keys log maintenance standing store trust unit-store writer',
+    'adapter-server': 'adapter-protocol adapter-cell grpc trust log net tx',  # Peer relays carry NetStream.
     'flight-sql': 'grpc lang net outbound trust',
     'pgwire': 'net',  # NetStream carries PostgreSQL and performs SSLRequest TLS upgrades.
     'grpc': 'tx',
@@ -95,13 +96,14 @@ USES = {
     'cli': 'deploy host',
 }
 USES = {crate: set(deps.split()) for crate, deps in USES.items()}
-PROTOCOL_SERVERS = set(BANDS['Protocols'].split()) - PROTOCOL_CONTRACTS - {'adapter-protocol'}
+PROTOCOL_SERVERS = set(BANDS['Protocols'].split()) - PROTOCOL_CONTRACTS - {'adapter-protocol', 'adapter-cell'}
 
 # Edges forbidden under every dependency kind (normal, build and dev), to workspace and external crates alike.
 # The layer rules alone would admit some of them (a dev edge, a named port, an external crate), so each is a rule of its
 # own, listed under "Forbidden edges" in the target, and no allowlist entry exempts one.
 FORBIDDEN = {
     ('rtdb-adapter-protocol', 'rtdb-session'): 'The adapter uses placed database contracts.',
+    ('rtdb-adapter-cell', 'rtdb-session'): 'The adapter uses placed database contracts.',
     ('rtdb-adapter-server', 'rtdb-session'): 'The adapter uses placed database contracts.',
     ('rtdb-flight-sql', 'rtdb-cow-tree'): "The session provides the protocol translator's read ports.",
     ('rtdb-flight-sql', 'rtdb-erase-ledger'): "The session provides the protocol translator's read ports.",

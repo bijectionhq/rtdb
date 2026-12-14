@@ -37,7 +37,7 @@ use tokio_util::sync::CancellationToken;
 
 use rtdb_cell::agent::{Agent, AgentOptions, AgentParts, mover::{AdapterOrigin, AdapterWriter}, pool_acts::PoolActs, residency::WakeKind};
 use rtdb_cell::lifecycle::desk::{AllowAuthorized, LifecycleDesk};
-use rtdb_adapter_server::cell::lifecycle::PoolLifecycle;
+use rtdb_adapter_cell::lifecycle::PoolLifecycle;
 use rtdb_cell::routing::CellRouter;
 use rtdb_cell::membership::{Membership, MembershipClient};
 use rtdb_edge::front::{FlightIngress, Front, PgwireIngress};
@@ -285,7 +285,7 @@ struct NodeSettings {
     registers: rtdb_cell::registers::Registers,
     /// The head registers of the cell's pools (SPEC r4 §5.2), through Logkeeper.
     logs: rtdb_cell::lifecycle::LifecycleLogs,
-    heads: Arc<rtdb_adapter_server::cell::heads::route::NodeHeads>,
+    heads: Arc<rtdb_adapter_cell::heads::route::NodeHeads>,
     own_log: rtdb_log::PoolLog,
     runtime: Installation,
     /// The certificate's renewal standing, from `rtdb_identity::Renewal::standing`.
@@ -561,7 +561,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
         registers.clone(), logs.clone(), Some((pool, logs.pool_feed())),
         cell,
     );
-    let heads = rtdb_adapter_server::cell::heads::route::NodeHeads::new(access, runtime.frame_facts());
+    let heads = rtdb_adapter_cell::heads::route::NodeHeads::new(access, runtime.frame_facts());
     configuration = configuration.with_adapter_heads(Arc::clone(&heads));
     configuration.trust_roots = Some(heads.clone());
     let pool_limits = rtdb_cell::pool_envelope::PoolLimits {

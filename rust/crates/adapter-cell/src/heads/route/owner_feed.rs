@@ -30,7 +30,7 @@ use rtdb_adapter_protocol::{
 use super::{sealed_changes::{archive_refusal, render_owner_page, sealed_error}, *};
 
 /// A passive feed port. The protocol driver owns the stream and decides when to read, wait or process a command.
-pub(crate) struct OwnerFeedPort {
+pub struct OwnerFeedPort {
     heads: Arc<NodeHeads>,
     authority: OwnerAuthority,
     scope: DecodedOwnerScope,
@@ -93,7 +93,7 @@ impl OwnerAuthority {
     }
 }
 
-pub(crate) struct OwnerFeedOpen<'a> {
+pub struct OwnerFeedOpen<'a> {
     pub database: DatabaseId,
     pub name: Option<&'a str>,
     pub after: u64,
@@ -108,7 +108,7 @@ struct OwnerSnapshot {
 }
 
 impl NodeHeads {
-    pub(crate) fn supports_owner_feeds(&self) -> bool {
+    pub fn supports_owner_feeds(&self) -> bool {
         self.pool_watch.get().is_some() && self.sealed_changes_reader.get().is_some()
     }
 
@@ -158,7 +158,7 @@ impl OwnerSnapshot {
 }
 
 impl OwnerFeedPort {
-    pub(crate) async fn open(
+    pub async fn open(
         heads: Arc<NodeHeads>, open: OwnerFeedOpen<'_>, authorized_pool: &str,
         opener: Arc<Principal>, origin: RequestOrigin, chains: Option<ChainAdmission>,
     ) -> Reply<Self> {
@@ -194,7 +194,7 @@ impl OwnerFeedPort {
         Ok((port, checked))
     }
 
-    pub(crate) async fn sealed(
+    pub async fn sealed(
         heads: Arc<NodeHeads>, decoded: DecodedSealedChanges, scope: DecodedOwnerScope,
         authorized_pool: &str, opener: Arc<Principal>, origin: RequestOrigin,
     ) -> Reply<(SealedChangeResponse, InterestIndex)> {

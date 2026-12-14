@@ -45,22 +45,22 @@ struct Subscriber {
 }
 
 impl PoolWatch {
-    pub(in crate::cell::heads::route) fn serving_pool(&self) -> &str { &self.pool }
+    pub(in crate::heads::route) fn serving_pool(&self) -> &str { &self.pool }
 
-    pub(in crate::cell::heads::route) async fn confirm_interval(
+    pub(in crate::heads::route) async fn confirm_interval(
         &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid,
     ) -> Result<FeedInterval> {
         self.confirm_database(node, principal, db, &LabelCoverage::All).await
     }
 
-    pub(in crate::cell::heads::route) async fn confirm_database(
+    pub(in crate::heads::route) async fn confirm_database(
         &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid, labels: &LabelCoverage,
     ) -> Result<FeedInterval> {
         let key = node.access.published_birth_feed_key(db).await?;
         self.confirm_key(node, principal, db, labels, key)
     }
 
-    pub(in crate::cell::heads::route) async fn confirm_fork_opening(
+    pub(in crate::heads::route) async fn confirm_fork_opening(
         &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid,
     ) -> Result<()> {
         let key = node.access.birth_feed_key(db).await?;
@@ -87,7 +87,7 @@ impl PoolWatch {
         Ok(interval)
     }
 
-    pub(in crate::cell::heads::route) async fn subscribe(
+    pub(in crate::heads::route) async fn subscribe(
         &self, node: Arc<NodeHeads>, principal: Arc<Principal>, request: proto::SubscribeRequest, memory: Arc<rtdb_budget::memory::MemoryBudget>,
     ) -> Result<Subscription> {
         let id = uuid::Uuid::from_slice(&request.database_id)
@@ -382,7 +382,7 @@ mod tests {
         );
         let mut subscriber = Subscriber {
             node: NodeHeads::new(HeadAccess::new(registers, Arc::new(TestLogs(host.log.clone())), None, host.acts.cell().clone()), &rtdb_history::frame_facts::AlignedFacts),
-            principal: crate::cell::heads::route::tests::reader(&["orders"]).await,
+            principal: crate::heads::route::test_fixtures::reader(&["orders"]).await,
             database: db.0, database_id: database_id.clone(), interval: database_interval(database_id.to_vec()),
             from: 0, resume: Resume::default(), prior: None, scope: Some(wire_scope.clone()), pending: VecDeque::new(), ended: false,
             memory: rtdb_budget::memory::MemoryBudget::new(1 << 20), retained: None, catch_up: true,

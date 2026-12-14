@@ -486,7 +486,7 @@ impl LifecycleApi {
             LifecycleOutcome::Resumed { identity, successor_epoch, resumed_position, evidence } => {
                 let db = Db(identity.database_id);
                 let mut suspension = render_suspension_receipt(identity, &evidence.suspension, &evidence.pool, cell);
-                suspension.sealed = crate::cell::lifecycle::custody_seal(evidence.fence_sealed.as_deref())?;
+                suspension.sealed = crate::lifecycle::custody_seal(evidence.fence_sealed.as_deref())?;
                 Done::Resumed(proto::ResumptionReceipt {
                     suspension: Some(suspension),
                     successor: Some(placed_scope(
@@ -498,7 +498,7 @@ impl LifecycleApi {
                         position: *resumed_position,
                         time_micros: evidence.cut.time_micros,
                     }),
-                    sealed: crate::cell::lifecycle::custody_seal(evidence.sealed.as_deref())?,
+                    sealed: crate::lifecycle::custody_seal(evidence.sealed.as_deref())?,
                 })
             }
             LifecycleOutcome::Refused { code, message } => {

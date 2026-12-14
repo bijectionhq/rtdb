@@ -1418,7 +1418,7 @@ A continuation keeps its issuing stream, owner, generation and exclusive sequenc
 A parent cursor can address a child without interpreting the parent's numeric position in the child stream.
 Duplicate seal advances for the same segment, end and commit leave the database cut unchanged.
 The adapter rejects the retired per-keeper cursor shape.
-Code: `rust/crates/{adapter-server/src/cell/heads/route/pool_watch.rs,cell/src/pool_watch/page.rs,multi/src/logkeeper_logs/watch.rs}`.
+Code: `rust/crates/{adapter-cell/src/heads/route/pool_watch.rs,cell/src/pool_watch/page.rs,multi/src/logkeeper_logs/watch.rs}`.
 Mutation controls: Broadcast to live keepers, drop the issuing owner during failover, persist the next owner cursor before consuming an entry, duplicate a consumed seal, or accept retired cursor fields.
 
 ## SHARD-v1 §9 step 2, V8: a replay follows an `Adopted` reference, restricted to the moved places
@@ -1464,7 +1464,7 @@ Mutation controls: Broadcast to live keepers, drop the issuing owner during fail
 
 - status: folded into Pass C5, written 5ecd97d8d4 (source eaaf0cfb00, aa14ee7eba): a Busy (`Unavailable`) answer to a read or to the repair fails the page with a retryable error that carries no position, whatever the earlier iterations of the page advanced or repaired, so the caller's input position stands and no reset is published (`an_unavailable_read_fails_the_page`, `an_unavailable_repair_fails_the_page`; shell rule `an unavailable or malformed keeper answer fails the page`); a `Reset` is only a `Gap` from a refused replay, at the unchanged position.
 - ruling: (coordinator 2026-12-07) folded into Pass C5 (blocked on source).
-- files: `rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs`, `pool_watch/row_feed.rs`.
+- files: `rust/crates/adapter-cell/src/heads/route/pool_watch.rs`, `pool_watch/row_feed.rs`.
 - obligation: If any selected keeper shard replies Busy, the selection yields a retryable refusal and publishes no cursor or snapshot reset, even if a sibling's cursor expired. Recovery from a keeper expiry can start only after all selected shards have answered without a retryable refusal.
 - maps-to: `collect_owner_pages`, `PoolWatch::sources`, `PoolWatch::poll_row_feed`.
 - mutation-controls: return the first expiry before collecting later shard replies, turn Busy into an empty page, or rebaseline the selection on an unavailable shard.
@@ -1867,7 +1867,7 @@ mutation-controls: duplicate a range for disjoint intervals, promote a merge aft
 ## RESTORE-CHAIN: authenticated restore chain walk to birth or RestorableFloor
 
 - status: written d3244e7ae5 (against 374e2d8db9; the first control, an entry accepted after a birth-terminated link, is now refused by the unmodified verifier: `an_entry_after_a_birth_terminated_link_is_refused`)
-- files: `rust/crates/cell/src/seal_history.rs` (`SealHistory::restore_chain`, `ChainEnd`, `RestoreChainPage`), `rust/crates/cell/src/head_access.rs` (`HeadAccess::restore_chain`), `rust/crates/adapter-server/src/cell/heads/route/seal_history.rs` (`BoundHeads::restore_chain_page`), `rust/crates/adapter-protocol/src/seal_evidence.rs` (`verify_restore_chain_page`, `verify_restorable_floor`), `rust/crates/adapter-server/src/verbs/directory.rs` (`restore_chain_request`, `restore_chain_reply`) (lane moved-restore-opening, RESTORE-OPEN-v2).
+- files: `rust/crates/cell/src/seal_history.rs` (`SealHistory::restore_chain`, `ChainEnd`, `RestoreChainPage`), `rust/crates/cell/src/head_access.rs` (`HeadAccess::restore_chain`), `rust/crates/adapter-cell/src/heads/route/seal_history.rs` (`BoundHeads::restore_chain_page`), `rust/crates/adapter-protocol/src/seal_evidence.rs` (`verify_restore_chain_page`, `verify_restorable_floor`), `rust/crates/adapter-server/src/verbs/directory.rs` (`restore_chain_request`, `restore_chain_reply`) (lane moved-restore-opening, RESTORE-OPEN-v2).
 - obligation: each link's `previous_marker` equals its predecessor's `marker_position`; the walk ends either at `Birth` (oldest link has `previous_marker == None`) or at `Floor` carrying valid authenticated `RestorableFloor` evidence whose floor lies strictly above the retired predecessor marker, never silent truncation; `restore_chain` and `last_restore` enforce exactly `HeadEvidence` read authorization.
 - maps-to: `allium/rtdb-multi.allium` restore chain and restorable floor; `rust/proto/rtdb.adapter.v1.proto` `RestoreChainPage`.
 - mutation-controls: a chain skipping a link (`newer.previous_marker != Some(older.marker_position)` accepted); a `Floor` end without valid `RestorableFloor` evidence (or with `floor.cut.position <= stopped_at`); a `Birth` end accepted when `previous_marker` is `Some(_)`.
@@ -4319,7 +4319,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 ## R87 C.1 passive owner archive serving
 
 - status: todo
-- files: `rust/crates/{cell/src/head_access.rs,shard/src/multi/reads/certificate.rs,database/src/feeds/adapter_changes.rs,history/src/certificate.rs,adapter-server/src/cell/heads/route/sealed_changes.rs}`, `verification/tla/OwnerArchiveSources.tla`.
+- files: `rust/crates/{cell/src/head_access.rs,shard/src/multi/reads/certificate.rs,database/src/feeds/adapter_changes.rs,history/src/certificate.rs,adapter-cell/src/heads/route/sealed_changes.rs}`, `verification/tla/OwnerArchiveSources.tla`.
 - obligation: Relative to the admitted cell window, archived delivery uses only available sealed owner history, authenticates the same roster under one retained Mark, and never discloses a row or signed erase marker outside the window. An owner boundary opens exactly the next scope-affecting leaf.
 - maps-to: R87 C.1 P1–P5, OP1–OP6 and C.11 D1, `owner-archive-passive`, `owner-page-routing`, `owner-page-ct`.
 - mutation-controls: read the writer's unsealed head, admit a writer epoch, take the idle cut for an owed copy, admit a foreign cell, or omit the leaf check on a boundary.
@@ -4968,7 +4968,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 - status: retired (S3E, GONE-WITH-MECHANISM)
 - former status: todo
-- files: `rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs`, `rust/crates/adapter-server/src/data/service.rs`, `rust/crates/cell/src/head_access.rs`, `rust/crates/shard/src/multi/reads/certificate.rs`, `rust/crates/history/src/certificate.rs`.
+- files: `rust/crates/adapter-cell/src/heads/route/owner_feed.rs`, `rust/crates/adapter-server/src/data/service.rs`, `rust/crates/cell/src/head_access.rs`, `rust/crates/shard/src/multi/reads/certificate.rs`, `rust/crates/history/src/certificate.rs`.
 - obligation: Every released owner page is scoped by the caller's proved key, the logical database's route and birth grant, the local installed owner head, and the same locally witnessed named hold when requested.
   A same-version continuation can finish only the remainder of an admitted positioned commit and cannot skip a placement or tenancy boundary.
 - maps-to: R112 RX1 and SR1, R87 C.1 OP1–OP6 and R76.
@@ -5135,7 +5135,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 ### R112 owner relay target capability
 
 - status: todo
-- files: `rust/crates/adapter-server/src/{data/service.rs,cell/heads/route/owner_feed.rs}`
+- files: `rust/crates/adapter-server/src/data/service.rs`, `rust/crates/adapter-cell/src/heads/route/owner_feed.rs`
 - obligation: Extend RX1 with agreement between advertisement and feature admission at a Data target, and prove that both routed feed verbs perform the owner checks before delivery.
 - maps-to: SHARD-v2 §3, R112 RX1, `owner-feed-routed`.
 - mutation-controls: advertise on an unassembled target, ignore the missing archive reader, or bypass the target's feature check.

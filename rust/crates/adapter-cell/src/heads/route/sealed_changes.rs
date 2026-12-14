@@ -39,7 +39,7 @@ impl BoundHeads {
             let binding = self.heads.access.sealed_binding(id, self.principal.tenant_member(), |name| {
                 name.map_or(Ok(false), |name| self.principal.authorize_scoped(name, Right::Read).map(|_| true))
             }).await.map_err(|error| refusal(&error))?.map_err(|failure| match failure {
-                BindingRefusal::Gone(gone) => crate::cell::heads::name_gone(gone),
+                BindingRefusal::Gone(gone) => crate::heads::name_gone(gone),
                 BindingRefusal::Unauthorized => Reason::Unauthorized(Default::default()),
             })?;
             let name = binding.name.ok_or_else(|| Reason::Unauthorized(Default::default()))?;
@@ -383,7 +383,7 @@ fn sealed_refusal(error: SealedChangesError) -> Reason {
             guard_index: None,
         }),
         SealedChangesError::NotSealed => Reason::NoDecision(Empty {}),
-        SealedChangesError::Gone(gone) => crate::cell::heads::name_gone(gone),
+        SealedChangesError::Gone(gone) => crate::heads::name_gone(gone),
         SealedChangesError::Read(error) => refusal(&error),
     }
 }

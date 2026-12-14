@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use rtdb_adapter_protocol::pages::{cursor_expired, sealed_exactly};
-use crate::cell::row_due::RowDueStatement;
+use crate::row_due::RowDueStatement;
 use rtdb_adapter_protocol::{PendingRowDuesResponse, decode::cell::FiredDeadlineTable};
 
 use super::*;
@@ -53,7 +53,7 @@ impl pool_watch::PoolWatch {
 }
 
 impl BoundHeads {
-    pub(crate) async fn reaction_debt(&self, request: DecodedReactionDebt) -> Reply<proto::ReactionDebtObservation> {
+    pub async fn reaction_debt(&self, request: DecodedReactionDebt) -> Reply<proto::ReactionDebtObservation> {
         let database = request.database.uuid();
         let (pool, scope) = self.sealed_read_scope(database).await?;
         rtdb_typed::submit::reaction::require_read_scope(Some(&scope)).map_err(|_| Reason::Forbidden(Empty {}))?;

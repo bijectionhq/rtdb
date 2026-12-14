@@ -4302,7 +4302,7 @@ No shared descriptor source changed in S3E.
 - `funded-clock-range` · a session write resolves at a linearizable read with every table resident · `rust/crates/session/src/serving/multi.rs`
 - `staged-publication` · an exact Publish retry answers before opening released staging pages · `rust/crates/writer/src/pipeline/writer/publication.rs`
 - `due-coordinates` · pending dues retain the Home ordinal and the captured lineage · `rust/crates/cell/src/head_access/row_deadlines.rs`
-- `due-coordinates` · the shared due event encoder emits the owner and lineage · `rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs`
+- `due-coordinates` · the shared due event encoder emits the owner and lineage · `rust/crates/adapter-cell/src/heads/route/row_deadlines.rs`
 - `cut-verifier` · A retired critical placed opening refuses before protobuf decoding · `rust/crates/adapter-api/src/evidence/retired_wire.rs`
 - `cutover-before-open-replay` · The base first open checks tail schema admission before interpreting or folding the frame (S3-R9 R18) · `rust/crates/tx/src/replay.rs`
 
@@ -4837,7 +4837,7 @@ No shared descriptor source changed in S3E.
 - `page-successors` · a failing pass retains previous unresolved erases and every unprocessed position · `rust/crates/erasure/src/passes/erasure.rs`
 - `pending-dues-scope` · a due fired by a suspended write's armed deadline obeys the same coordinate window (R78) · `rust/crates/cell/src/head_access/row_deadlines.rs`
 - `pending-dues-scope` · a due outside the scope's coordinate window is skipped before it is judged (R78) · `rust/crates/cell/src/head_access/row_deadlines.rs`
-- `pending-dues-scope` · a pending selection binds its owner, and a watermark with it (R78) · `rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs`
+- `pending-dues-scope` · a pending selection binds its owner, and a watermark with it (R78) · `rust/crates/adapter-cell/src/heads/route/row_deadlines.rs`
 - `pending-dues-scope` · a snapshot checks the visibility of each pending home slot before keeping it · `rust/crates/cell/src/head_access/row_deadlines.rs`
 - `pending-dues-scope` · pending dues authorize the captured row before collecting a page · `rust/crates/cell/src/head_access/row_deadlines.rs`
 - `pending-dues-scope` · suspended pending dues authorize the captured row before collecting a page · `rust/crates/cell/src/head_access/row_deadlines.rs`
@@ -4930,7 +4930,7 @@ No shared descriptor source changed in S3E.
 - `restorable-floor` · awake collection waits for the raise and passes its returned head · `rust/crates/writer/src/pipeline/flush.rs`
 - `frame-address` · a genesis frame is sealed under home's aligned coordinates · `rust/crates/tx/src/log_entry.rs`
 - `hold-private-rewind` · G11 a pending private rewind is captured from its base's registered retained root, never waiting on exposure or the restorer (§2.10-H.19 G11 step 3) · `rust/crates/writer/src/pipeline/erasure/hold.rs`
-- `inherited-restore` · every successful head reports its floor · `rust/crates/adapter-server/src/cell/heads.rs`
+- `inherited-restore` · every successful head reports its floor · `rust/crates/adapter-cell/src/heads.rs`
 - `multi-replay` · writer activation follows replay and an epoch check · `rust/crates/writer/src/pipeline/seat.rs`
 - `owner-edep` · R103 a read joins the owner value at its cut with the admitted mask · `rust/crates/database/src/read_capture.rs`
 - `owner-page-mark` · the aligned writer resumes at or above the durable Mark floor · `rust/crates/writer/src/pipeline/seat.rs`
@@ -5233,7 +5233,7 @@ No shared descriptor source changed in S3E.
 - `change-feed` · the writer orders cursor enrollment and first activation on its own task moves to the writer orders cursor enrollment on its own task · `rust/crates/writer/src/pipeline/writer/ports.rs`
 - `database-runtime` · a seated or certified fork image goes through the selected lifecycle moves to seated and cold ordinary forks use the checked lifecycle · `rust/crates/cell/src/lifecycle/seats/fork.rs`
 - `due-coordinates` · pending dues retain the source index owner and the captured home lineage (R82) moves to pending dues retain the Home ordinal and the captured lineage · `rust/crates/cell/src/head_access/row_deadlines.rs`
-- `due-coordinates` · the shared due event encoder emits the owner and lineage (R82) moves to the shared due event encoder emits the owner and lineage · `rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs`
+- `due-coordinates` · the shared due event encoder emits the owner and lineage (R82) moves to the shared due event encoder emits the owner and lineage · `rust/crates/adapter-cell/src/heads/route/row_deadlines.rs`
 - `family-subjects` · MR fixes explicit subject ceilings before reading the selected owner's history moves to the family page admits the explicit ceiling before reading its history · `rust/crates/database/src/serving/family_member.rs`
 - `fired-row-dues` · unrestricted pending dues check masked liveness at HOME without a declaration moves to unrestricted pending dues check the captured Home row without requiring a declaration · `rust/crates/cell/src/head_access/row_deadlines.rs`
 - `fold-subfolds` · fork carries shared state and Home anchors and starts database local subfolds fresh (HP-2) moves to fork carries shared state at its selected cut and starts local state fresh · `rust/crates/fold-persisted/src/history/fork_child.rs`

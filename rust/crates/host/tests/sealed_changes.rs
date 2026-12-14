@@ -20,7 +20,8 @@ use rtdb_adapter_protocol::{
     },
     seal_evidence::decode,
 };
-use rtdb_adapter_server::{cell::heads::route::{BoundHeads, NodeHeads}, verbs};
+use rtdb_adapter_cell::heads::route::{BoundHeads, NodeHeads};
+use rtdb_adapter_server::verbs;
 use rtdb_auth::{
     AuthConfig, Authenticator, Method, MethodRule, PasswordHash,
     Principal,

@@ -580,7 +580,7 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolRoute {
 }
 
 /// A pool member's heads over no pool log: the calls this file makes never read a directory.
-fn unread_heads() -> Arc<rtdb_adapter_server::cell::heads::route::NodeHeads> {
+fn unread_heads() -> Arc<rtdb_adapter_cell::heads::route::NodeHeads> {
     struct NoPoolLogs;
 
     #[async_trait::async_trait]
@@ -590,7 +590,7 @@ fn unread_heads() -> Arc<rtdb_adapter_server::cell::heads::route::NodeHeads> {
         }
     }
 
-    rtdb_adapter_server::cell::heads::route::NodeHeads::new(rtdb_cell::head_access::HeadAccess::new(
+    rtdb_adapter_cell::heads::route::NodeHeads::new(rtdb_cell::head_access::HeadAccess::new(
         rtdb_cell::registers::Registers::in_memory(), Arc::new(NoPoolLogs), None, rtdb_store::register::Cell::new("cell"),
     ), &AlignedFacts)
 }
@@ -599,10 +599,8 @@ fn unread_heads() -> Arc<rtdb_adapter_server::cell::heads::route::NodeHeads> {
 async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
     use crate::fixtures::cell_logs::CellLogs;
     use rtdb_adapter_api::evidence::certificate::{verify_owner_change_page, verify_owner_pass_cut};
-    use rtdb_adapter_server::{
-        cell::heads::route::NodeHeads,
-        data::service::PoolData,
-    };
+    use rtdb_adapter_cell::heads::route::NodeHeads;
+    use rtdb_adapter_server::data::service::PoolData;
     use rtdb_cell::head_access::{HeadAccess, SealedChangesReader};
     use rtdb_adapter_api::evidence::certificate::ClientState;
     use rtdb_history::certificate::Selection;
@@ -1192,7 +1190,7 @@ mod pool_desk {
     };
     use rtdb_cell::records::{ControlRecords, HistoryPolicy, LifecycleOutcome, RouteClaim};
     use rtdb_cell::name::DatabaseName;
-    use rtdb_adapter_server::cell::lifecycle::PoolLifecycle;
+    use rtdb_adapter_cell::lifecycle::PoolLifecycle;
     use rtdb_history::frame_facts::AlignedFacts;
     use rtdb_store::register::{Cell, Pool, RegisterStore};
     use rtdb_value::error::Result;

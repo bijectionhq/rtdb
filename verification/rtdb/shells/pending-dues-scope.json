@@ -13,7 +13,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs"
+        "rust/crates/adapter-cell/src/heads/route/row_deadlines.rs"
       ],
       "require": {
         "a pending selection binds its coordinate window and a watermark with it (R78)": "digest\\.update\\(window\\.end\\(\\)\\.to_be_bytes\\(\\)\\);",
@@ -82,7 +82,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs"
+        "rust/crates/adapter-cell/src/heads/route/row_deadlines.rs"
       ],
       "require": {
         "a pending selection binds its owner, and a watermark with it (R78)": "(?s)if let Some\\(owner\\) = request\\.owner \\{\\s*digest\\.update\\(b\"\\\\0owner\\\\0\"\\);\\s*digest\\.update\\(owner\\.to_be_bytes\\(\\)\\);\\s*\\}.*?fn encode_watermark\\(watermark: PendingWatermark, binding: Bytes\\).*?selection_digest: binding, through: watermark\\.cut"

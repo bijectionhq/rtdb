@@ -44,8 +44,8 @@ use rtdb_adapter_protocol::{
     },
     watch_bytes_refusal, watch_memory, watch_subscription_refusal,
 };
-use crate::cell::heads::route::{BoundHeads, NodeHeads};
-use crate::cell::lifecycle::{BoundLifecycle, PoolLifecycle};
+use rtdb_adapter_cell::heads::route::{BoundHeads, NodeHeads};
+use rtdb_adapter_cell::lifecycle::{BoundLifecycle, PoolLifecycle};
 
 /// The largest request or reply message the service decodes or encodes.
 pub const MAX_MESSAGE_BYTES: usize = 64 * 1024 * 1024;

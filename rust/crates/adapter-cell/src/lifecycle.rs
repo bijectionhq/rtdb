@@ -19,7 +19,7 @@ use rtdb_adapter_protocol::proto::{self, Empty};
 use rtdb_adapter_protocol::{Outcome as Reply, SuspensionRead, lifecycle::{refusal, unavailable}};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Verb {
+pub enum Verb {
     Create,
     Drop,
     Fork,
@@ -63,10 +63,10 @@ enum Done {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct ForkedChild {
-    pub(crate) child: rtdb_cell::records::Db,
-    pub(crate) scope: proto::ServingScope,
-    pub(crate) birth: proto::ForkBirthEvidence,
+pub struct ForkedChild {
+    pub child: rtdb_cell::records::Db,
+    pub scope: proto::ServingScope,
+    pub birth: proto::ForkBirthEvidence,
 }
 
 impl Request {
@@ -103,7 +103,7 @@ pub struct BoundLifecycle {
 
 impl BoundLifecycle {
 
-    pub(crate) fn frame_facts(&self) -> &'static dyn rtdb_history::frame_facts::FrameFacts {
+    pub fn frame_facts(&self) -> &'static dyn rtdb_history::frame_facts::FrameFacts {
         self.api.frame_facts
     }
 
@@ -139,77 +139,77 @@ impl BoundLifecycle {
 
 /// The control plane's lifecycle actions. Each is idempotent under the request's retry key.
 impl BoundLifecycle {
-    pub(crate) async fn create(&self, request: DecodedCreate) -> Reply<proto::Created> {
+    pub async fn create(&self, request: DecodedCreate) -> Reply<proto::Created> {
         match self.run(Request::Create(request)).await? {
             Done::Created(created) => Ok(created),
             _ => Err(unavailable()),
         }
     }
 
-    pub(crate) fn refuse_decoding(&self, verb: Verb, error: &Anomaly) -> Reason {
+    pub fn refuse_decoding(&self, verb: Verb, error: &Anomaly) -> Reason {
         match self.admit(verb) {
             Ok(()) => refusal(error),
             Err(reason) => reason,
         }
     }
 
-    pub(crate) async fn drop_database(&self, request: DecodedDrop) -> Reply<proto::Dropped> {
+    pub async fn drop_database(&self, request: DecodedDrop) -> Reply<proto::Dropped> {
         match self.run(Request::Drop(request)).await? {
             Done::Dropped(dropped) => Ok(dropped),
             _ => Err(unavailable()),
         }
     }
 
-    pub(crate) async fn fork(&self, request: DecodedFork) -> Reply<ForkedChild> {
+    pub async fn fork(&self, request: DecodedFork) -> Reply<ForkedChild> {
         match self.run(Request::Fork(request)).await? {
             Done::Forked(forked) => Ok(forked),
             _ => Err(unavailable()),
         }
     }
 
-    pub(crate) async fn discard_fork(&self, request: DecodedFork) -> Reply<proto::ForkDiscarded> {
+    pub async fn discard_fork(&self, request: DecodedFork) -> Reply<proto::ForkDiscarded> {
         match self.run(Request::DiscardFork(request)).await? {
             Done::ForkDiscarded(discarded) => Ok(discarded),
             _ => Err(unavailable()),
         }
     }
 
-    pub(crate) async fn attach(&self, request: DecodedAttach) -> Reply<proto::Created> {
+    pub async fn attach(&self, request: DecodedAttach) -> Reply<proto::Created> {
         match self.run(Request::Attach(request)).await? {
             Done::Created(created) => Ok(created),
             _ => Err(unavailable()),
         }
     }
 
-    pub(crate) async fn restore(&self, request: DecodedRestore) -> Reply<proto::RestoreDone> {
+    pub async fn restore(&self, request: DecodedRestore) -> Reply<proto::RestoreDone> {
         match self.run(Request::Restore(request)).await? {
             Done::Restored(done) => Ok(done),
             _ => Err(unavailable()),
         }
     }
 
-    pub(crate) async fn seal_terminal(&self, request: DecodedSealTerminal) -> Reply<proto::TerminalSealed> {
+    pub async fn seal_terminal(&self, request: DecodedSealTerminal) -> Reply<proto::TerminalSealed> {
         match self.run(Request::SealTerminal(request)).await? {
             Done::TerminalSealed(sealed) => Ok(sealed),
             _ => Err(unavailable()),
         }
     }
 
-    pub(crate) async fn suspend(&self, request: DecodedSuspend) -> Reply<proto::SuspensionReceipt> {
+    pub async fn suspend(&self, request: DecodedSuspend) -> Reply<proto::SuspensionReceipt> {
         match self.run(Request::Suspend(request)).await? {
             Done::Suspended(receipt) => Ok(receipt),
             _ => Err(unavailable()),
         }
     }
 
-    pub(crate) async fn read_suspension(&self, request: DecodedReadSuspension) -> Reply<SuspensionRead> {
+    pub async fn read_suspension(&self, request: DecodedReadSuspension) -> Reply<SuspensionRead> {
         match self.run(Request::ReadSuspension(request)).await? {
             Done::SuspensionRead(read) => Ok(read),
             _ => Err(unavailable()),
         }
     }
 
-    pub(crate) async fn resume(&self, request: DecodedResume) -> Reply<proto::ResumptionReceipt> {
+    pub async fn resume(&self, request: DecodedResume) -> Reply<proto::ResumptionReceipt> {
         match self.run(Request::Resume(request)).await? {
             Done::Resumed(receipt) => Ok(receipt),
             _ => Err(unavailable()),

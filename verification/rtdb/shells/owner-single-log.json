@@ -2,8 +2,8 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs",
-        "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs",
+        "rust/crates/adapter-cell/src/heads/route/owner_feed.rs",
+        "rust/crates/adapter-cell/src/heads/route/sealed_changes.rs",
         "rust/crates/cell/src/head_access/owner_archive.rs",
         "rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs"
       ],

@@ -1,0 +1,422 @@
+use std::{collections::BTreeMap, sync::Arc, time::Duration};
+
+use bytes::Bytes;
+use logkeeper::{Condition, KeeperSet, Log, LogConfig, MemoryRegisters, Objects, RegisterError, Tag};
+use logkeeper_contract::{BoxFuture, CellId, DbRef, FetchedRoot, IdentityVerifier, NodeId, PoolId, Record, Refusal, RootFetch, Scope, root_digest};
+use logkeeper_testkit::{CountingPort, CountingRegisters, MemoryKeepers, MemorySegmentKeys};
+use rtdb_adapter_protocol::{decode::data::FootprintQuery, proto};
+use rtdb_auth::{AuthConfig, Authenticator, Method, MethodRule, PasswordHash, Principal};
+use rtdb_budget::memory::MemoryBudget;
+use rtdb_cell::{PoolLogs, head_access::HeadAccess, records::{NameRecord, NamedRecord}, registers::Registers};
+use rtdb_log::{PoolLog, scoped_head::ScopedHeadRegisters, writer_seal::WriterSeal};
+use rtdb_store::register::{Cell, Db, Pool};
+use rtdb_trust::{capability::{PoolSigner as TestPoolSigner, SignerCustody}, rights::{Right, RightSet}};
+use rtdb_value::{coord::DatabaseId, error::Result};
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
+
+use super::NodeHeads;
+
+pub fn footprint_query(database: Db) -> FootprintQuery {
+    FootprintQuery::Database(DatabaseId(database.0.into_bytes()))
+}
+
+pub(super) const Q: Duration = Duration::from_millis(1000);
+
+pub(super) fn cell_id() -> CellId { CellId::new("cell").unwrap() }
+
+pub(super) fn pool_id() -> PoolId { logkeeper_testkit::test_pool("pool") }
+
+pub fn address(db: Db) -> DbRef { rtdb_log::log_address::db_ref(&Scope { cell: cell_id(), pool: pool_id() }, db.0) }
+
+struct RouteLogs {
+    log: Arc<Log>,
+    scoped_heads: Arc<ScopedHeadRegisters>,
+    verifier: Arc<dyn IdentityVerifier>,
+    destination: Arc<std::sync::OnceLock<PoolLog>>,
+}
+
+#[async_trait::async_trait]
+impl PoolLogs for RouteLogs {
+    async fn of(&self, pool: &Pool) -> Result<PoolLog> {
+        if let Some(destination) = self.destination.get()
+            && pool.as_str() == destination.scope.pool.name.as_str()
+        {
+            return Ok(destination.clone());
+        }
+        Ok(PoolLog::new(Arc::clone(&self.log), Arc::clone(&self.verifier), rtdb_log::CellLimits::TEST_DEFAULT, Scope { cell: cell_id(), pool: pool_id() })
+            .with_scoped_heads(Arc::clone(&self.scoped_heads)))
+    }
+}
+
+pub(super) struct ChangingRegisters {
+    pub(super) inner: MemoryRegisters,
+    pub(super) after_get: std::sync::Mutex<Option<Bytes>>,
+    pub(super) reads: std::sync::atomic::AtomicUsize,
+}
+
+impl Objects for ChangingRegisters {
+    fn get<'a>(&'a self, key: &'a str) -> BoxFuture<'a, std::result::Result<Option<(Bytes, Tag)>, RegisterError>> {
+        Box::pin(async move {
+            self.reads.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let observed = self.inner.get(key).await?;
+            let next = self.after_get.lock().unwrap().take();
+            if let Some(next) = next {
+                let (_, tag) = observed.as_ref().unwrap();
+                self.inner.put_if(key, next, Condition::Matches(tag.clone())).await?;
+            }
+            Ok(observed)
+        })
+    }
+
+    fn put_if<'a>(&'a self, key: &'a str, bytes: Bytes, condition: Condition) -> BoxFuture<'a, std::result::Result<Tag, RegisterError>> {
+        self.inner.put_if(key, bytes, condition)
+    }
+}
+
+impl rtdb_log::scoped_head::FeedKeyLookup for ChangingRegisters {
+    fn feed_key<'a>(&'a self, db: &'a DbRef) -> BoxFuture<'a, std::result::Result<Vec<u8>, RegisterError>> {
+        Box::pin(async move { Ok(db.db.0.to_be_bytes().to_vec()) })
+    }
+}
+
+#[derive(Default)]
+pub(super) struct EmptyAdvanceSource {
+    pub(super) reads: std::sync::atomic::AtomicUsize,
+    pub(super) waits: std::sync::atomic::AtomicUsize,
+    pub(super) advance: tokio::sync::Notify,
+    pub(super) elapsed: tokio::sync::Notify,
+}
+
+#[async_trait::async_trait]
+impl rtdb_cell::pool_feed::KeeperAdvanceSource for EmptyAdvanceSource {
+    fn admits_replay_bounds(&self, after: &rtdb_cell::pool_feed::RangeCursor, through: &rtdb_cell::pool_feed::RangeCursor) -> bool {
+        after == through && after.at.as_slice() == 0u64.to_be_bytes().as_slice()
+    }
+
+    async fn lookup(
+        &self,
+        selection: &[rtdb_log::feed_key::FeedInterval],
+    ) -> std::result::Result<Vec<rtdb_cell::pool_feed::RangeRef>, Refusal> {
+        let range_id = rtdb_cell::pool_feed::RangeId {
+            interval: selection[0].clone(),
+            birth_view: 1,
+        };
+        Ok(vec![rtdb_cell::pool_feed::RangeRef {
+            start_cursor: rtdb_cell::pool_feed::RangeCursor {
+                range_id: range_id.clone(),
+                at: 0u64.to_be_bytes().to_vec(),
+            },
+            range_id,
+        }])
+    }
+
+    async fn read(
+        &self,
+        cursor: &rtdb_cell::pool_feed::RangeCursor,
+        _limit: usize,
+    ) -> std::result::Result<rtdb_cell::pool_feed::RangePage, rtdb_cell::pool_feed::ReadRangeError> {
+        self.reads.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Ok(rtdb_cell::pool_feed::RangePage {
+            complete_through_us: None,
+            entries: Vec::new(),
+            end: rtdb_cell::pool_feed::RangePageEnd::More { next_cursor: cursor.clone() },
+        })
+    }
+
+    async fn replay(
+        &self,
+        cursor: &rtdb_cell::pool_feed::RangeCursor,
+        _span: &rtdb_cell::pool_feed::ReplaySpan<'_>,
+    ) -> std::result::Result<rtdb_cell::pool_feed::ReplayOutcome, rtdb_cell::pool_feed::ReadRangeError> {
+        Ok(rtdb_cell::pool_feed::ReplayOutcome::Page {
+            examined: 0,
+            page: rtdb_cell::pool_feed::RangePage {
+                complete_through_us: None,
+                entries: Vec::new(),
+                end: rtdb_cell::pool_feed::RangePageEnd::More { next_cursor: cursor.clone() },
+            },
+        })
+    }
+
+    async fn await_advance(
+        &self,
+        _cursor: &rtdb_cell::pool_feed::RangeCursor,
+        bound: std::time::Duration,
+    ) -> std::result::Result<rtdb_cell::pool_feed::AdvanceWait, rtdb_cell::pool_feed::ReadRangeError> {
+        self.waits.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        use rtdb_cell::pool_feed::AdvanceWait;
+        Ok(tokio::select! {
+            _ = self.advance.notified() => AdvanceWait::Advanced,
+            _ = self.elapsed.notified() => AdvanceWait::Elapsed,
+            _ = tokio::time::sleep(bound) => AdvanceWait::Elapsed,
+        })
+    }
+}
+
+pub fn evidence_record(segment: logkeeper_contract::SegmentId, bytes: &[u8]) -> Record {
+    evidence_record_with_birth(segment, bytes, None)
+}
+
+pub(super) fn evidence_record_with_birth(segment: logkeeper_contract::SegmentId, bytes: &[u8], birth: Option<rtdb_history::lineage::Birth>) -> Record {
+    evidence_record_at(segment, bytes, birth, Default::default())
+}
+
+pub fn evidence_record_at(
+    segment: logkeeper_contract::SegmentId,
+    bytes: &[u8], birth: Option<rtdb_history::lineage::Birth>, coordinates: rtdb_history::frame_header::FrameCoordinates,
+) -> Record {
+    use rtdb_history::frame_header::{ContinuingHeader, FrameHeader, ContinuingTime, FrameOpening, hiding_digest, record_leaf};
+    let time = <[u8; 8]>::try_from(bytes).ok().map_or(ContinuingTime::Untimed, |bytes| {
+        ContinuingTime::Committed(rtdb_value::timestamp::Timestamp(i64::from_be_bytes(bytes)))
+    });
+    let salt = [6; 32];
+    let digest = hiding_digest(&salt, bytes);
+    let header = match birth {
+        Some(birth) => FrameHeader::Genesis { segment, birth, coordinates, digest },
+        None => FrameHeader::Continuing(ContinuingHeader { segment, idle_rounds: Vec::new(), time, coordinates, digest, commitment: None }),
+    };
+    let opening = FrameOpening { header, record_leaf: record_leaf(&salt, bytes) };
+    let commit = opening.commitment().unwrap();
+    let bytes = rtdb_log::segment_log::commitment::StoredFrame { opening, ciphertext: b"fixture ciphertext" }.encode().unwrap();
+    Record::plain(bytes, commit)
+}
+
+pub fn restored_evidence_record(
+    segment: logkeeper_contract::SegmentId,
+    fields: rtdb_history::frame_header::RestoredControlFields,
+    record_salt: [u8; 32],
+    plaintext: &[u8],
+) -> (Record, rtdb_history::frame_header::FrameOpening, rtdb_history::frame_header::RestoredRecordOpening) {
+    use rtdb_history::frame_header::{ContinuingHeader, FrameHeader, ContinuingTime, FrameOpening, RestoredRecordOpening, hiding_digest, record_leaf, restore_open_salt};
+    let restore_opening = RestoredRecordOpening {
+        fields,
+        salt: restore_open_salt(&record_salt),
+    };
+    let header = FrameHeader::Continuing(ContinuingHeader { segment, idle_rounds: Vec::new(),
+        time: ContinuingTime::Untimed,
+        coordinates: rtdb_history::frame_header::FrameCoordinates::aligned_at(fields.marker_position, fields.marker_version).unwrap(),
+        digest: hiding_digest(&record_salt, plaintext),
+        commitment: Some(rtdb_history::frame_header::HeaderCommitment::Restore(restore_opening.digest().unwrap())),
+    });
+    let frame_opening = FrameOpening { header, record_leaf: record_leaf(&record_salt, plaintext) };
+    let commit = frame_opening.commitment().unwrap();
+    let bytes = rtdb_log::segment_log::commitment::StoredFrame {
+        opening: frame_opening.clone(),
+        ciphertext: b"fixture restored ciphertext",
+    }.encode().unwrap();
+    (Record::masking(bytes, commit), frame_opening, restore_opening)
+}
+
+pub fn sealed_restore_from_singleton(
+    genesis: &logkeeper_contract::SegmentGenesis,
+    seal: logkeeper_contract::BatchSeal,
+    frame_opening: rtdb_history::frame_header::FrameOpening,
+    opening: rtdb_history::frame_header::RestoredRecordOpening,
+) -> rtdb_log::sealed_frame::SealedRestore {
+    let witness = WriterSeal { genesis: genesis.clone(), seal: Some(seal) };
+    let batch = rtdb_log::sealed_frame::SealedFrames::open(witness.clone(), vec![frame_opening]).unwrap();
+    let [frame] = <[rtdb_log::sealed_frame::FrameProof; 1]>::try_from(batch.frames).unwrap();
+    rtdb_log::sealed_frame::SealedRestore { sealed: witness, frame, opening }
+}
+
+/// A principal that may read the databases named in `grants` and no others.
+pub async fn reader(grants: &[&str]) -> Arc<Principal> {
+    configured_reader(grants, rtdb_auth::PolicyGrant::rights(RightSet::only(Right::Read).with(Right::ReadProtected))).await
+}
+
+pub async fn footprint_reader(grants: &[&str]) -> Arc<Principal> {
+    configured_reader(grants, rtdb_auth::PolicyGrant::rights(RightSet::only(Right::Read).with(Right::ReadFootprint).with(Right::ReadProtected))).await
+}
+
+pub async fn configured_reader(grants: &[&str], grant: rtdb_auth::PolicyGrant) -> Arc<Principal> {
+    let auth = Authenticator::open(AuthConfig::UserList {
+        users: [("reader".into(), PasswordHash::bcrypt("secret").unwrap())].into(),
+        rules: vec![MethodRule::any(Method::Password)],
+        grants: [("reader".into(), grants.iter().map(|name| (name.to_string(), grant.clone())).collect())].into(),
+    }, MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), None).await.unwrap();
+    auth.verify_password("reader", "secret").await.unwrap()
+}
+
+/// A pool's log over counting keepers and a counting head register, and the directory's registers beside it.
+pub struct Fixture {
+    pub(super) memory: MemoryKeepers,
+    keepers: Arc<CountingPort>,
+    head_registers: Arc<CountingRegisters>,
+    pub logs: Arc<dyn PoolLogs>,
+    destination: Arc<std::sync::OnceLock<PoolLog>>,
+    pub log: Arc<Log>,
+    scoped_heads: Arc<ScopedHeadRegisters>,
+    pub(super) changing: Arc<ChangingRegisters>,
+    feed: Arc<rtdb_cell::pool_feed::PoolFeed>,
+    pub registers: Registers,
+    pub heads: Arc<NodeHeads>,
+    pub(super) roots: Arc<WatchRoots>,
+}
+
+#[derive(Default)]
+pub(super) struct WatchRoots(pub(super) std::sync::Mutex<Vec<FetchedRoot>>);
+
+impl RootFetch for WatchRoots {
+    fn fetch_root(&self, db: &DbRef, digest: &[u8; 32]) -> Option<FetchedRoot> {
+        self.0.lock().unwrap().iter().find(|root| root.db == *db && root_digest(&root.bytes) == *digest).cloned()
+    }
+}
+
+impl Fixture {
+    pub fn watch_authority(&self) -> (&Arc<rtdb_trust::trust_roots::TrustRootFreshness>, &dyn rtdb_effects::WallClock) {
+        let watch = self.heads.pool_watch.get().unwrap();
+        (&watch.roots, watch.wall.as_ref())
+    }
+
+    pub fn new() -> Self {
+        Self::with_registers(Registers::in_memory())
+    }
+
+    pub fn with_registers(registers: Registers) -> Self {
+        Self::with_root_fetch(registers, None)
+    }
+
+    pub(super) fn with_root_fetch(registers: Registers, root_fetch: Option<Arc<dyn RootFetch>>) -> Self {
+        Self::with_advance_source(registers, root_fetch, Arc::new(EmptyAdvanceSource::default()))
+    }
+
+    pub(super) fn with_advance_source(
+        registers: Registers,
+        root_fetch: Option<Arc<dyn RootFetch>>,
+        source: Arc<dyn rtdb_cell::pool_feed::KeeperAdvanceSource>,
+    ) -> Self {
+        let memory = MemoryKeepers::new(3, 3, u64::try_from(Q.as_millis()).unwrap()).in_cell(cell_id()).unwrap();
+        let keepers = CountingPort::new(memory.port([1; 32], NodeId(1), cell_id(), pool_id()));
+        let changing = Arc::new(ChangingRegisters { inner: MemoryRegisters::new(), after_get: Default::default(), reads: Default::default() });
+        let head_registers = CountingRegisters::new(changing.clone());
+        let scoped_heads = Arc::new(ScopedHeadRegisters::new(head_registers.clone()));
+        let segment_keys = Arc::new(MemorySegmentKeys::new());
+        let roots = Arc::new(WatchRoots::default());
+        let root_fetch = root_fetch.unwrap_or_else(|| roots.clone());
+        let log = Arc::new(Log::new(
+            keepers.clone(), scoped_heads.clone(), segment_keys.clone(), KeeperSet::new(memory.members()),
+            cell_id(), pool_id(), LogConfig::new(Q), memory.identities(), Arc::clone(&root_fetch),
+        ).unwrap());
+        scoped_heads.bind_log(&log, Scope { cell: cell_id(), pool: pool_id() }, root_fetch, Some(|_| Ok(None)));
+        let feed = Arc::new(rtdb_cell::pool_feed::PoolFeed::new(source));
+        let destination = Arc::new(std::sync::OnceLock::new());
+        let logs: Arc<dyn PoolLogs> = Arc::new(RouteLogs {
+            log: Arc::clone(&log), scoped_heads: Arc::clone(&scoped_heads), verifier: memory.identities(),
+            destination: Arc::clone(&destination),
+        });
+        let heads = NodeHeads::new(HeadAccess::new(
+            registers.clone(), Arc::clone(&logs), Some((Pool::new("pool"), Arc::clone(&feed))), Cell::new("cell"),
+        ), &rtdb_history::frame_facts::AlignedFacts);
+        let source = rtdb_cell::grant_roots::GrantSource::new(registers.shared().clone(), Cell::new("cell"), Pool::new("pool"));
+        let effects = rtdb_effects::system::effects();
+        let follower = rtdb_trust::trust_roots::follower::TrustRootFollower::new(Arc::clone(effects.monotonic()), source, SeedCustody(1));
+        heads.attach_pool_watch("pool".into(), Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), follower.freshness());
+        let rotations = rtdb_cell::grant_roots::GrantRotations::new(registers.shared().clone(), Cell::new("cell"), Pool::new("pool"));
+        drop(tokio::spawn(follower.follow(rotations, CancellationToken::new())));
+        Self { memory, keepers, head_registers, logs, destination, log, scoped_heads, changing, feed, registers, heads, roots }
+    }
+
+    pub(super) fn add_destination(&self, pool: &Pool) -> PoolLog {
+        use rtdb_log::keeper::{LogTier, Placement};
+        let cell = cell_id();
+        let pool = logkeeper_testkit::test_pool(pool.as_str());
+        let port = self.memory.port([2; 32], NodeId(2), cell.clone(), pool.clone());
+        let tier = LogTier::new(port, self.head_registers.clone(), Placement::Static(self.memory.members()),
+            cell.clone(), pool.clone(), Q.as_millis() as u64, LogConfig::new(Q), self.memory.identities(),
+            Arc::new(MemorySegmentKeys::new()), self.roots.clone()).unwrap();
+        let log = PoolLog::new(tier.log().unwrap(), self.memory.identities(), rtdb_log::CellLimits::TEST_DEFAULT, Scope { cell, pool })
+            .with_scoped_heads(tier.scoped_heads());
+        assert!(self.destination.set(log.clone()).is_ok());
+        log
+    }
+
+    pub async fn bind(&self, name: &str, n: u128) -> Db {
+        self.bind_with_birth_access(name, n, Some(rtdb_database::attached::TenantAccess::Open)).await
+    }
+
+    pub(super) async fn bind_with_birth_access(&self, name: &str, n: u128, birth_access: Option<rtdb_database::attached::TenantAccess>) -> Db {
+        let (cell, pool, db) = (Cell::new("cell"), Pool::new("pool"), Db(Uuid::from_u128(n)));
+        self.registers.control_records().create_named(&cell, db, &NamedRecord { birth_access, ..NamedRecord::new(name) }).await.unwrap();
+        self.registers.control_records().claim_route(&cell, name, &pool, db, true).await.unwrap();
+        self.registers.control_records().put_name(&pool, name, None, &NameRecord::bound(db)).await.unwrap();
+        db
+    }
+
+    /// A database bound to `name` in the pool, born parked.
+    pub async fn create(&self, name: &str, n: u128) -> Db {
+        let db = self.bind(name, n).await;
+        self.log.birth(&address(db), logkeeper_contract::Birth::empty(address(db).db, Bytes::from_static(b"root"))).await.unwrap();
+        db
+    }
+
+    /// The keeper calls and head register calls since the last take, by kind.
+    pub fn take(&self) -> (BTreeMap<&'static str, usize>, BTreeMap<&'static str, usize>) {
+        (self.keepers.counts.take(), self.head_registers.counts.take())
+    }
+
+    pub(super) async fn read(&self, principal: Arc<Principal>, queries: &[proto::HeadQuery]) -> Vec<proto::HeadEvidence> {
+        Arc::clone(&self.heads).bind(principal, None).heads(queries.iter().map(|query| DatabaseId::from_slice(&query.database_id).unwrap().into()).collect()).await.unwrap()
+    }
+
+}
+
+pub(super) struct SeedCustody(pub(super) u8);
+
+impl SignerCustody for SeedCustody {
+    async fn stage(&self, version: u64) -> Result<TestPoolSigner> {
+        Ok(TestPoolSigner::new(version, &[self.0; 32]))
+    }
+
+    async fn open(&self, version: u64) -> Result<TestPoolSigner> {
+        self.stage(version).await
+    }
+}
+
+pub fn query(db: Db) -> proto::HeadQuery {
+    proto::HeadQuery { database_id: Bytes::copy_from_slice(db.0.as_bytes()), incarnation_name: None }
+}
+
+/// Capability chains under a whole-cell root with Read, ReadProtected and ReadFootprint.
+pub async fn route_feed_chains(fixture: &Fixture, store: rtdb_blob::RegisterSpace) -> impl Fn(rtdb_trust::capability::Coverage, RightSet) -> Arc<Principal> {
+    use rtdb_cell::grant_roots::GrantRoots;
+    use rtdb_crypto::{KeyDigest, PublicKey, signed::Signed};
+    use rtdb_identity::NodeKey;
+    use rtdb_trust::capability::{Chain, Coverage, DUE_TICKET_MICROS, Leaf, RootCeiling, RootRef, RootRule, RootTransition};
+    use rtdb_value::names::{CellName, RootId};
+
+    let key = NodeKey::generate().unwrap();
+    let roots = GrantRoots::new(store, Cell::new("cell"));
+    let root_id = RootId::try_from("routes".to_owned()).unwrap();
+    roots.apply(1, RootTransition::Register {
+        id: root_id.clone(),
+        ceiling: RootCeiling { coverage: Coverage::Cell, rights: RightSet::only(Right::Read).with(Right::ReadFootprint).with(Right::ReadProtected) },
+        rule: RootRule::Single { key: PublicKey::from_spki(key.spki()).unwrap() },
+    }).await.unwrap();
+    let watch = fixture.heads.pool_watch.get().unwrap();
+    watch.roots.for_version(rtdb_trust::capability::RootVersions { cell: 1, signer: 0 }).await.unwrap();
+    let wall_now = watch.wall.now();
+    let now = rtdb_value::timestamp::Timestamp(wall_now.as_micros());
+    let auth = Authenticator::open(AuthConfig::Disabled, MemoryBudget::new(1 << 20), rtdb_effects::system::monotonic(), None)
+        .await.unwrap();
+    let roots = Arc::clone(&watch.roots);
+    move |coverage, rights| {
+        let cell_name = CellName::try_from("cell".to_owned()).unwrap();
+        let leaf = Leaf {
+            cell: cell_name.clone(),
+            root: RootRef::Operator(root_id.clone()),
+            root_version: 1,
+            parent_digest: [0; 32],
+            subject_key: KeyDigest::from([7; 32]),
+            coverage,
+            rights,
+            expires_at: rtdb_value::timestamp::Timestamp(now.0 + DUE_TICKET_MICROS),
+            access: None,
+        };
+        let signed = Signed::sign(&leaf, key.signer().as_ref()).unwrap();
+        let chain = Chain::single_leaf(cell_name, leaf.root.clone(), 1, signed).unwrap();
+        auth.admit_capability_chain(
+            &chain.encode_cbor(), rtdb_crypto::ConnectionProof::Keyed([7; 32]), rtdb_auth::ChainBearer::KeyOnly, &roots, wall_now,
+        ).unwrap()
+    }
+}

@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs"
+        "rust/crates/adapter-cell/src/heads/route/sealed_changes.rs"
       ],
       "require": {
         "OP3 row delivery is bounded by the planned owner certificate": "let version = certificate\\.version\\(\\);[\\s\\S]*?through: Some\\(version\\), \\.\\.read"
@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs"
+        "rust/crates/adapter-cell/src/heads/route/sealed_changes.rs"
       ],
       "require": {
         "OP4 owner progress time and witness come from verification": "time_micros:\\ verified\\.time\\.map\\(\\|time\\|\\ time\\.0\\),"

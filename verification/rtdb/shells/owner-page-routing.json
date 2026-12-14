@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs"
+        "rust/crates/adapter-cell/src/heads/route/sealed_changes.rs"
       ],
       "require": {
         "OP1 archive authorization precedes the passive owner open": "let\\ \\(pool,\\ scope\\)\\ =\\ self\\.sealed_read_scope\\(id\\)\\.await\\?;\\\n\\ \\ \\ \\ \\ \\ \\ \\ let\\ \\(mut\\ interests,\\ indexed\\)"

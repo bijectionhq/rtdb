@@ -84,7 +84,7 @@ pub(crate) fn exact_custody_seal(sealed: &proto::SealEvidence, at: u64) -> Resul
 }
 
 pub(crate) fn forked(
-    forked: &crate::cell::lifecycle::ForkedChild,
+    forked: &rtdb_adapter_cell::lifecycle::ForkedChild,
     child: Db,
     parent: Db,
     cut: rtdb_value::coord::TerminalCut,
@@ -455,7 +455,7 @@ mod seal_terminal_tests {
     pub(super) fn decoded_fork(request: &proto::ForkRequest) -> Result<DecodedFork, tonic::Status> {
         DecodedFork::decode(request)
     }
-    use crate::cell::lifecycle::ForkedChild;
+    use rtdb_adapter_cell::lifecycle::ForkedChild;
     use proto::terminal_sealed::Evidence;
 
     fn request() -> proto::SealTerminalRequest {

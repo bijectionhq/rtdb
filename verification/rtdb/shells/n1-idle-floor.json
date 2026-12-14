@@ -132,7 +132,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs"
+        "rust/crates/adapter-cell/src/heads/route/owner_feed.rs"
       ],
       "require": {
         "A live owner refreshes its archive only on eligible idle advance": "if !partial\\s*&& self\\.heads\\.access\\.advance_idle_owner_time\\([\\s\\S]*?\\{\\s*return self\\.capture\\(after\\)\\.await;"
@@ -140,7 +140,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs"
+        "rust/crates/adapter-cell/src/heads/route/sealed_changes.rs"
       ],
       "require": {
         "A unary owner refreshes its archive after eligible idle advance": "if owner\\.hint\\.is_none_or\\(\\|hint\\| hint == rtdb_value::coord::HOME_OWNER\\)\\s*&& self\\.heads\\.access\\.advance_idle_owner_time\\(pool, &archive, after, target\\)\\.await\\.map_err\\(archive_refusal\\)\\?\\s*\\{\\s*archive = self\\.heads\\.access\\.open_owner_archive\\(reader, pool, id\\).await"

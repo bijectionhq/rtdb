@@ -9,7 +9,7 @@ use super::*;
 use rtdb_adapter_protocol::{PoolFeedSubscription, status::reason_for_anomaly, watch_bytes_refusal};
 
 impl PoolWatch {
-    pub(in crate::cell::heads::route) async fn subscribe_feed(
+    pub(in crate::heads::route) async fn subscribe_feed(
         &self,
         node: Arc<NodeHeads>,
         principal: Arc<Principal>,

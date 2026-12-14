@@ -23,7 +23,7 @@ use std::{
 
 use rtdb_auth::Principal;
 use crate::admin::installation::{InstallationAdminAction, InstallationAdminAuthority, database_id};
-use crate::cell::lifecycle::InstallationLifecycle;
+use rtdb_adapter_cell::lifecycle::InstallationLifecycle;
 use rtdb_grpc::admission::{Admitted, AdmittedRoutes, Route};
 use rtdb_wire::admin::v1 as proto;
 use rtdb_adapter_api::admin_paths;

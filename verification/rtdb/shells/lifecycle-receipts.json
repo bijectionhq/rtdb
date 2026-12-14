@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/lifecycle.rs"
+        "rust/crates/adapter-cell/src/lifecycle.rs"
       ],
       "require": {
         "hosted database lifecycle binds only a capability admitted on its pool": "pub fn bind\\(&self, principal: &rtdb_auth::Principal\\) -> Option<BoundLifecycle> \\{\\s*let capability = principal\\.capability\\(\\)\\?;\\s*if capability\\.pool\\(\\)\\.as_str\\(\\) != self\\.pool\\.as_str\\(\\) \\{\\s*return None;\\s*\\}\\s*Some\\(BoundLifecycle \\{\\s*api: Arc::clone\\(&self\\.api\\),\\s*caller: CallerScope::Pool \\{ principal: assigned_principal\\(capability\\), pool: self\\.pool\\.clone\\(\\) \\},\\s*capability: capability\\.clone\\(\\)",

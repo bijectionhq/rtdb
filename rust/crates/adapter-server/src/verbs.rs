@@ -22,8 +22,8 @@ use rtdb_adapter_protocol::decode::cell::{
     DecodedReadSuspension, DecodedRestore, DecodedRestoreChain, DecodedResume, DecodedRouteChanges, DecodedRouteSnapshot, DecodedSealTerminal, DecodedSealsAfter,
     DecodedSuspend, LifecycleDecodeError,
 };
-use crate::cell::heads::route::{BoundHeads, NodeHeads};
-use crate::cell::lifecycle::{BoundLifecycle, Verb as LifecycleVerb};
+use rtdb_adapter_cell::heads::route::{BoundHeads, NodeHeads};
+use rtdb_adapter_cell::lifecycle::{BoundLifecycle, Verb as LifecycleVerb};
 use rtdb_adapter_protocol::decode::data::{
     DecodedCensusRequest, DecodedChangesOpen, DecodedFloorRequest, DecodedFootprintRequest, DecodedPendingRowDues, DecodedReactionDebt, DecodedRead, DecodedSealedChanges, DecodedSealedRead,
     DecodedEraseStatus, DecodedHandoff, DecodedPinFeed, DecodedRaiseFloor, DecodedReleaseFeedPin, PinFeedOrder, SealedChangeRange, SealedReadDecodeError,

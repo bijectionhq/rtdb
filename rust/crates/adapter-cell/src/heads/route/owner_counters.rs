@@ -28,7 +28,7 @@ impl NodeHeads {
 }
 
 impl BoundHeads {
-    pub(crate) async fn pending_owner_counter_wakes(
+    pub async fn pending_owner_counter_wakes(
         &self,
         request: proto::PendingOwnerCounterWakesRequest,
     ) -> Reply<proto::PendingOwnerCounterWakesPage> {

@@ -19,14 +19,13 @@ futures.workspace = true
 http.workspace = true
 hyper-util = { version = "=0.1.18", features = ["tokio"] }
 logkeeper-contract.workspace = true
-minicbor = { version = "=2.3.1", features = ["alloc"] }
 prost.workspace = true
 rtdb-adapter-api.workspace = true
+rtdb-adapter-cell.workspace = true
 rtdb-adapter-protocol.workspace = true
 rtdb-auth.workspace = true
 rtdb-budget.workspace = true
 rtdb-cell.workspace = true
-rtdb-standing.workspace = true
 rtdb-effects.workspace = true
 rtdb-format.workspace = true
 rtdb-history.workspace = true
@@ -47,22 +46,13 @@ tower = { version = "=0.5.3", features = ["util"] }
 uuid.workspace = true
 
 [dev-dependencies]
+rtdb-adapter-cell = { workspace = true, features = ["test-fixtures"] }
 rtdb-adapter-protocol = { workspace = true, features = ["test-fixtures"] }
-rtdb-keys.workspace = true
-rtdb-observe.workspace = true
-logkeeper.workspace = true
 logkeeper-testkit.workspace = true
-parking_lot.workspace = true
-rtdb-blob.workspace = true
 rtdb-crypto.workspace = true
-rtdb-erasure.workspace = true
-rtdb-fold-core.workspace = true
-rtdb-erase-ledger.workspace = true
 rtdb-fold-persisted.workspace = true
 rtdb-row-deadlines.workspace = true
 rtdb-identity.workspace = true
-rtdb-log = { workspace = true, features = ["test-fixtures"] }
-rtdb-maintenance.workspace = true
 rtdb-store.workspace = true
 rtdb-unit-store.workspace = true
 rtdb-writer.workspace = true
