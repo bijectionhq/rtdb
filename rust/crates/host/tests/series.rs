@@ -338,7 +338,8 @@ async fn a_valid_time_read_prunes_the_files_and_pages_whose_valid_extents_lie_ou
     fixture.insert("samples", &["_id", "n", "_valid_from", "_valid_to"], rows).await;
     fixture.flush().await;
     fixture.compact().await;
-    let tries = fixture.placed.trie_catalog("rtdb").await.current_tries(&TableRef::new("public", "samples")).len() as i64;
+    let samples = TableRef::new("public", "samples");
+    let tries = fixture.placed.trie_catalog("rtdb", &samples).await.current_tries(&samples).len() as i64;
     assert!(tries >= WEEKS, "compaction wrote a file per week of recency: {tries}");
 
     let numbers = |rows: Vec<Vec<Value>>| { let mut numbers: Vec<i64> = rows.into_iter().map(|row| match row[0] { Value::I64(n) => n, _ => panic!("n is an integer") }).collect(); numbers.sort_unstable(); numbers };
@@ -383,7 +384,8 @@ async fn a_read_of_a_long_history_prunes_the_files_of_versions_superseded_before
     fixture.set_clock(EPOCH + WEEKS * WEEK);
     fixture.flush().await;
     fixture.compact().await;
-    let tries = fixture.placed.trie_catalog("rtdb").await.current_tries(&TableRef::new("public", "prices")).len() as i64;
+    let prices = TableRef::new("public", "prices");
+    let tries = fixture.placed.trie_catalog("rtdb", &prices).await.current_tries(&prices).len() as i64;
     assert!(tries >= WEEKS - 1, "compaction wrote a file per week in which a version was superseded: {tries}");
 
     // The value now: the files of the versions superseded before this week are behind the read.
@@ -444,7 +446,10 @@ async fn point_reads_on_tries_without_table_history_agree_with_the_scan_and_open
     fixture.insert("docs", &["_id", "v"], vec![vec![Value::I64(7), Value::I64(77)]]).await;
     fixture.flush().await;
     let table = TableRef::new("public", "docs");
-    assert!(fixture.placed.trie_catalog("rtdb").await.current_tries(&table).iter().all(|trie| trie.intrinsic_artefact(
+    let catalog = fixture.placed.trie_catalog("rtdb", &table).await;
+    let tries = catalog.current_tries(&table);
+    assert!(!tries.is_empty());
+    assert!(tries.iter().all(|trie| trie.intrinsic_artefact(
         rtdb_fold_persisted::derived::entity_history::DESCRIPTOR).is_none()));
     for compacted in [false, true] {
         if compacted { fixture.compact().await; }

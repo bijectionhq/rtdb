@@ -131,9 +131,10 @@ async fn a_built_vector_index_ranks_compacted_and_live_rows_exactly_as_the_exact
     commit(&mut session, "INSERT INTO vecs RECORDS {_id: 5, label: 'a'}").await;
     placed.flush("rtdb").await;
     placed.compact_all("rtdb").await;
-    let catalog = placed.trie_catalog("rtdb").await;
+    let vecs = TableRef::new("public", "vecs");
+    let catalog = placed.trie_catalog("rtdb", &vecs).await;
     assert!(
-        catalog.current_tries(&TableRef::new("public", "vecs")).into_iter()
+        catalog.current_tries(&vecs).into_iter()
             .flat_map(|trie| trie.derived_files())
             .any(|(record, _)| record.kind() == "vector"),
         "the writer built a vector artefact"

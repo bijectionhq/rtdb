@@ -63,7 +63,8 @@ async fn versions_one_transaction_wrote_resolve_in_its_order_after_compaction_sp
     placed.flush("rtdb").await;
     for (query, expected) in &queries { assert_eq!(&rows(session.query_sql(query, vec![]).await.unwrap()).await, expected, "level 0: {query}"); }
     placed.compact_all("rtdb").await;
-    let tries: Vec<String> = placed.trie_catalog("rtdb").await.current_tries(&TableRef::new("public", "docs")).iter().map(|trie| trie.key.to_string()).collect();
+    let docs = TableRef::new("public", "docs");
+    let tries: Vec<String> = placed.trie_catalog("rtdb", &docs).await.current_tries(&docs).iter().map(|trie| trie.key.to_string()).collect();
     assert!(tries.iter().any(|key| key.contains("-r")), "compaction split the versions by recency: {tries:?}");
     for (query, expected) in &queries { assert_eq!(&rows(session.query_sql(query, vec![]).await.unwrap()).await, expected, "compacted into {tries:?}: {query}"); }
     drop(session);

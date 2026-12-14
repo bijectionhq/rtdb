@@ -267,9 +267,13 @@ impl Placed {
         self.seat(name).maintenance().applied_head().await.unwrap()
     }
 
-    /// The tries of `name`'s applied head whose leaves are resident.
-    pub async fn trie_catalog(&self, name: &str) -> Arc<TrieCatalog> {
-        Arc::clone(self.head(name).await.snapshot().trie_catalog_ref())
+    /// The applied head with the requested table's persisted catalog leaves available to inspect.
+    pub async fn head_with_table(&self, name: &str, table: &TableRef) -> HeadState {
+        self.head(name).await.make_resident(std::slice::from_ref(table)).await.unwrap()
+    }
+
+    pub async fn trie_catalog(&self, name: &str, table: &TableRef) -> Arc<TrieCatalog> {
+        Arc::clone(self.head_with_table(name, table).await.snapshot().trie_catalog_ref())
     }
 
     pub async fn stop(self) {

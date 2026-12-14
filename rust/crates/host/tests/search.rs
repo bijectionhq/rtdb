@@ -60,7 +60,7 @@ async fn a_database_without_side_index_plugins_builds_entity_history() {
     ]).await));
     placed.flush("rtdb").await;
     placed.compact_all("rtdb").await;
-    let catalog = placed.trie_catalog("rtdb").await;
+    let catalog = placed.trie_catalog("rtdb", &table).await;
     let tries = catalog.current_tries(&table);
     assert!(!tries.is_empty());
     assert!(tries.iter().all(|trie| trie.intrinsic_artefact(
@@ -224,7 +224,7 @@ async fn the_lane_records_a_signed_section_on_every_settled_search_trie() {
     placed.flush("rtdb").await;
     placed.compact_all("rtdb").await;
     let docs = TableRef::new("public", "docs");
-    let head = placed.head("rtdb").await;
+    let head = placed.head_with_table("rtdb", &docs).await;
     let key = search_section(&head, &docs, "docs_body");
     let settled: Vec<_> = head.snapshot().trie_catalog().current_tries(&docs).into_iter().filter(|trie| trie.key.level() > 0).collect();
     assert!(!settled.is_empty(), "compaction produced no settled trie");
@@ -270,7 +270,7 @@ async fn accelerated_match_returns_what_the_unaccelerated_predicate_returns_at_e
     }
     let ids = |rows: Vec<Vec<Value>>| { let mut ids: Vec<_> = rows.into_iter().map(|row| row[0].clone()).map(|value| match value { Value::I64(id) => id, other => panic!("{other:?}") }).collect(); ids.sort_unstable(); ids };
     let docs = TableRef::new("public", "docs");
-    let head = placed.head("rtdb").await;
+    let head = placed.head_with_table("rtdb", &docs).await;
     let key = search_section(&head, &docs, "docs_body");
     let tries = head.snapshot().trie_catalog().current_tries(&docs);
     assert!(tries.iter().any(|trie| trie.key.level() > 0));
@@ -399,7 +399,7 @@ async fn compaction_publishes_each_trie_with_its_signed_search_section() {
     placed.flush("rtdb").await;
     placed.compact_all("rtdb").await;
     let docs = TableRef::new("public", "docs");
-    let head = placed.head("rtdb").await;
+    let head = placed.head_with_table("rtdb", &docs).await;
     let key = search_section(&head, &docs, "docs_body");
     let settled: Vec<_> = head.snapshot().trie_catalog().current_tries(&docs).into_iter().filter(|trie| trie.key.level() > 0).collect();
     assert!(!settled.is_empty());
@@ -429,7 +429,7 @@ async fn a_missing_signed_search_section_is_repaired_inside_the_capture() {
     placed.flush("rtdb").await;
     placed.compact_all("rtdb").await;
     let docs = TableRef::new("public", "docs");
-    let head = placed.head("rtdb").await;
+    let head = placed.head_with_table("rtdb", &docs).await;
     let section = search_section(&head, &docs, "docs_body");
     let tries = head.snapshot().trie_catalog().current_tries(&docs);
     let key = tries.iter().find_map(|trie| trie.index_sections().runs(&section).next()).unwrap().key.clone();
@@ -454,7 +454,7 @@ async fn a_dropped_index_leaves_no_active_search_declaration() {
     placed.flush("rtdb").await;
     placed.compact_all("rtdb").await;
     let docs = TableRef::new("public", "docs");
-    let head = placed.head("rtdb").await;
+    let head = placed.head_with_table("rtdb", &docs).await;
     let section = search_section(&head, &docs, "docs_body");
     assert!(head.snapshot().trie_catalog().current_tries(&docs).iter().any(|trie| trie.index_sections().runs(&section).next().is_some()));
     assert!(session.state_mut().execute_tx(vec![sql("DROP SEARCH INDEX docs_body").into()], AutonomousTxOptions::default()).await.unwrap().committed());
@@ -749,7 +749,7 @@ async fn a_signed_index_answers_past_queries_even_with_the_history_option_disabl
         placed.compact_all("rtdb").await;
     }
     let docs = TableRef::new("public", "docs");
-    let head = placed.head("rtdb").await;
+    let head = placed.head_with_table("rtdb", &docs).await;
     let section = search_section(&head, &docs, "docs_body");
     let tries = head.snapshot().trie_catalog().current_tries(&docs);
     let history: Vec<_> = tries.iter().filter(|trie| trie.key.recency().is_some()).collect();

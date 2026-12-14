@@ -63,7 +63,7 @@ const ORDERED: &str = "SELECT _id FROM orders WHERE customer = 'a' ORDER BY prio
 fn orders() -> TableRef { TableRef::new("public", "orders") }
 
 async fn pack_names(placed: &Placed, name: &str) -> BTreeSet<ObjectName> {
-    let catalog = placed.trie_catalog(name).await;
+    let catalog = placed.trie_catalog(name, &orders()).await;
     catalog.current_tries(&orders()).into_iter().flat_map(|trie| trie.derived_files())
         .filter(|(record, _)| record.kind() == ORDERED_KIND)
         .map(|(_, object)| object.name).collect()
@@ -108,7 +108,7 @@ async fn per_owner_ordered_sections_serve_keyset_pages_across_repeated_l0_compac
         placed.flush("rtdb").await;
         placed.compact_all("rtdb").await;
 
-        let catalog = placed.trie_catalog("rtdb").await;
+        let catalog = placed.trie_catalog("rtdb", &orders()).await;
         assert!(catalog.current_tries(&orders()).iter().all(|trie| trie.key.level() > 0));
         assert!(!pack_names(&placed, "rtdb").await.is_empty());
         assert_eq!(ids(session.query_sql(KEYSET, vec![]).await.unwrap()).await, expected);
@@ -156,7 +156,8 @@ async fn a_fork_child_reads_its_parents_ordered_index() {
     let placement = AttachmentAt { database: child_id, version: 1_000, segment: 0 };
     placed.node.attach_hosted("child".into(), Arc::clone(&serving), placement, permit).await.unwrap();
 
-    let child_catalog = Arc::clone(seat.maintenance().applied_head().await.unwrap().snapshot().trie_catalog_ref());
+    let child_head = seat.maintenance().applied_head().await.unwrap().make_resident(&[orders()]).await.unwrap();
+    let child_catalog = child_head.snapshot().trie_catalog_ref();
     let inherited = child_catalog.iter_tries(&orders()).flat_map(|trie| trie.derived_files())
         .any(|(record, _)| record.kind() == ORDERED_KIND);
     assert!(inherited, "the child's root records its parent's packs");
