@@ -7100,3 +7100,9 @@ Rust regressions and the new static mutation control are written and remain unru
 - Recheck the existing typed, SQL and embedded preparation, activation and Describe regressions at qualification.
 - Written and unrun: the rebound `section-coverage` and `index-prefetch` mutation controls for preserving the admitted counts, the exclusive deadline and each dialect's stage requirement.
 - The vocabulary advisory remains owed because it invokes Cargo.
+
+## PC-D25 Wave 4 · persisted-family carrier freeze
+
+- Written and unrun: `cargo test --locked -p rtdb-fold-persisted --lib an_empty_checkpoint_keeps_the_exact_eager_batch_admission`.
+- At the freeze revision record the generated exact fence edit and floor IDs, then compare the runtime descriptor pins and canonical dedicated-turn, trust-only, Stage, reaction and receipt bytes against the dispatch result.
+- Qualify the startup matrix at adjacent and overlapping floors, including position-bound predecessor enrollment, exact-repeat and first-use cases, and protected root and log evidence across a floor advance.

@@ -378,6 +378,32 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_checkpoint_keeps_the_exact_eager_batch_admission() -> Result<()> {
+        use crate::{BaseHead, history::PrincipalRevocationCheckpoint, sections::TxBatch};
+        use rtdb_history::admission::{AdmittedSchemas, SchemaAdmitted};
+        use rtdb_value::schema::Schema;
+
+        let inventory = base_inventory();
+        let current = AdmittedSchemas::default().admissions(&inventory)?.unwrap();
+        let head = DbHead::genesis([1; 16]).admit_schemas(current.clone(), &inventory)?;
+        let snapshots = BaseHead.checkpoint(&head, &inventory)?;
+        assert!(snapshots.section(TxBatch::NAME).is_none());
+        assert!(snapshots.section(PrincipalRevocationCheckpoint::NAME).is_none());
+
+        let reopened = BaseHead.open(&snapshots, &inventory, Version(0))?;
+        assert_eq!(reopened.admitted_schemas(), head.admitted_schemas());
+        assert!(reopened.admitted_schemas().schemas().any(|entry| entry == (TxBatch::NAME, TxBatch::ID)));
+        assert!(reopened.admitted_schemas().schemas().all(|(family, _)| family != PrincipalRevocationCheckpoint::NAME));
+        assert_eq!(reopened.admit_schemas(current, &inventory)?.admitted_schemas(), reopened.admitted_schemas());
+
+        let mut other = TxBatch::ID;
+        other.0[0] ^= 1;
+        let error = reopened.admit_schemas(SchemaAdmitted::from_single(TxBatch::NAME, other), &inventory).err().unwrap();
+        assert!(error.is(&Kind::Unsupported(UnsupportedKind::BehindSchema)));
+        Ok(())
+    }
+
+    #[test]
     fn retired_founder_revision_schema_is_refused() {
         use rtdb_history::admission::{AdmittedSchemas, SchemaAdmitted};
         use rtdb_value::schema::SchemaId;

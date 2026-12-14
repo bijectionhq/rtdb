@@ -1,5 +1,7 @@
 # History subsystem
 
+The [base persisted-family carrier freeze](history-codec-baseline.md) records the inputs to the exact codec dispatch migration.
+
 Spec: [history.allium](../../spec/history.allium) · Lean namespace: `RTDB.Core.History` · Crates: `rtdb-history`, `rtdb-format`, `rtdb-cow-tree`, `rtdb-fold-core`, `rtdb-fold-persisted`.
 
 ## Scope and invariants
