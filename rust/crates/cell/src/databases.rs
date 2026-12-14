@@ -211,7 +211,8 @@ mod tests {
     #[tokio::test]
     async fn dispatches_to_a_live_worker_advertised_by_dns_name() {
         use crate::records::{MemberRecord, MemberRole};
-        let wall = rtdb_effects::system::wall();
+        let now = rtdb_effects::system::wall().now();
+        let wall = rtdb_effects::manual::FixedWall::at_micros(now.as_micros());
         let authority = LocalAuthority::new(wall.clone(), Duration::from_secs(60), UrnSubjectCodec::rtdb()).unwrap();
         let scope = PoolAddress::new("cell", "pool").unwrap();
         let issue = |node| authority.caller(NodeSubject::member(node, scope.clone()));
