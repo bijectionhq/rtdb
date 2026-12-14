@@ -138,6 +138,21 @@ impl RegisteredForkBirth {
     pub fn fork(&self) -> &ForkRoot { &self.fork }
 
     pub fn image(&self) -> &ColdImage { &self.image }
+
+    /// The exact parent catalog held by this child's registered, unprojected birth.
+    pub(crate) fn inherited_parent_root(&self) -> Result<Option<RegisteredRetainedRoot>> {
+        if self.fork.filtered.is_some() || self.fork.shared.is_some() {
+            return Ok(None);
+        }
+        if self.fork.parent == self.database {
+            return Err(unregistered());
+        }
+        Ok(Some(RegisteredRetainedRoot {
+            database: self.fork.parent,
+            through: Lsn(self.fork.at),
+            digest: self.fork.root,
+        }))
+    }
 }
 
 fn check_fork_floor(cut: Version, root_floor: Version, parent_floor: Version) -> Result<()> {

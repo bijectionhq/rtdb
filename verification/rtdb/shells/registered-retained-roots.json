@@ -60,7 +60,8 @@
         "rust/crates/fold-persisted/src/catalog/roots.rs"
       ],
       "require": {
-        "birth replay and fork preparation enter through sealed root handles": "pub async fn open_fork\\(\\s*database: Uuid, registered: RegisteredRetainedRoot,[\\s\\S]*?pub async fn open_fork_birth\\(registered: &RegisteredForkBirth, catalogs: &Catalogs\\)"
+        "birth replay and fork preparation enter through sealed root handles": "pub async fn open_fork\\(\\s*database: Uuid, registered: RegisteredRetainedRoot,[\\s\\S]*?pub async fn open_fork_birth\\(registered: &RegisteredForkBirth, catalogs: &Catalogs\\)",
+        "an unprojected birth replays the exact parent catalog from its own retained reference": "pub async fn open_fork_birth\\(registered: &RegisteredForkBirth, catalogs: &Catalogs\\)[\\s\\S]*?let Some\\(parent\\) = registered\\.inherited_parent_root\\(\\)\\? \\{\\s*return open_fork\\(database, parent, None, None, fork\\.birth_time, catalogs\\)\\.await;"
       }
     },
     {

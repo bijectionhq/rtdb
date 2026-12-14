@@ -257,8 +257,7 @@ async fn open_inherited_catalog(database: Uuid, registered: RegisteredRetainedRo
 pub async fn open_fork_birth(registered: &RegisteredForkBirth, catalogs: &Catalogs) -> Result<HeadState> {
     let database = registered.database();
     let fork = registered.fork();
-    if fork.filtered.is_none() && fork.shared.is_none() {
-        let parent = RegisteredRetainedRoot::require(catalogs.store.as_ref(), fork.parent, logkeeper_contract::Lsn(fork.at), fork.root).await?;
+    if let Some(parent) = registered.inherited_parent_root()? {
         return open_fork(database, parent, None, None, fork.birth_time, catalogs).await;
     }
     open_projected_birth(database, fork, catalogs).await

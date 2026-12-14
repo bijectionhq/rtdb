@@ -2034,6 +2034,11 @@ async fn a_fork_childs_birth_root_keeps_the_parents_root_through_a_collection_be
         Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).collect_db(&handle.sibling(db)).await.unwrap();
     }
 
+    use rtdb_fold_persisted::durable_roots::retained::{RegisteredForkBirth, RegisteredRetainedRoot};
+    let birth = RegisteredForkBirth::current(cell.store.as_ref(), CHILD).await.unwrap().unwrap();
+    let fork = birth.fork();
+    assert_eq!(RegisteredRetainedRoot::require(cell.store.as_ref(), DATABASE, Lsn(fork.at), fork.root)
+        .await.unwrap_err().code, rtdb_fold_persisted::errors::BASIS_RETIRED);
     let child = wake_db(&cell, &handle, CHILD).await;
     assert_eq!(super::visible_docs(&child).await, 1);
 }
