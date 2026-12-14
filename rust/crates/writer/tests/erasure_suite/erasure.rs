@@ -638,15 +638,21 @@ async fn the_audit_finds_what_an_erase_left_reachable_before_its_job_and_nothing
 
 #[tokio::test]
 async fn an_erase_whose_audit_finds_a_leftover_readable_page_does_not_complete() {
+    use rtdb_erase_ledger::erase_ledger;
+    use rtdb_erasure::progress::{EraseProgress, EraseProgressRecords};
+
     let (cell, _parent, _child) = erased_in_a_family().await;
-    let position = rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
+    let position = erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
+    let (entry, subjects) = erase_ledger::subjects(cell.store.as_ref(), "test", DATABASE, position).await.unwrap();
+    let mask = erase_ledger::family_mask_digest(DATABASE, entry.ordinary_purge_units().unwrap(), &subjects);
     // The child recorded as covered, so the pass walks the parent alone and leaves the child's own erased version open.
     let keys = Arc::new(rtdb_unit_store::keyrings::PublicationKeys::new(Arc::clone(cell.storage.units().keys()), rtdb_keys::names::LineageId(*DATABASE.as_bytes())));
     let raw: Arc<UnitStore> = cell.store.clone();
     let sealing = cell.storage.units().sealing(Arc::clone(&keys),
         rtdb_unit_store::publication::UploadTag::erase_job(raw, DATABASE, position));
-    rtdb_erasure::progress::EraseProgressRecords::new(sealing.as_ref(), "test")
-        .write(DATABASE, position, &rtdb_erasure::progress::EraseProgress::Covered { db: *CHILD.as_bytes(), through: u64::MAX }).await.unwrap();
+    let records = EraseProgressRecords::new(sealing.as_ref(), "test");
+    records.write(DATABASE, position, &EraseProgress::Covered { db: *CHILD.as_bytes(), through: u64::MAX }).await.unwrap();
+    records.write(DATABASE, position, &EraseProgress::Settled { at_micros: None, family_mask_digest: Some(mask) }).await.unwrap();
     keys.publish().await.unwrap();
 
     let failed = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap_err();
@@ -1051,24 +1057,42 @@ fn leaves(metadata: &rtdb_format::metadata::MetadataFile) -> BTreeMap<usize, rtd
     }).collect()
 }
 
-/// The metadata of `one_row_of_many_erased`'s file as published and as its issuer reads it after the erase job, opened,
+/// A file's metadata as published and as its issuer reads it after the erase job, opened,
 /// and the seed its statistics hash under.
-async fn patched_metadata() -> (rtdb_format::metadata::MetadataFile, rtdb_format::metadata::MetadataFile, rtdb_value::id::StatsSeed) {
-    let (cell, writer, data) = one_row_of_many_erased().await;
+async fn patched_metadata(cell: &Cell, writer: &WriterHandle, data: &Stored) -> (rtdb_format::metadata::MetadataFile, rtdb_format::metadata::MetadataFile, rtdb_value::id::StatsSeed) {
     let catalog = writer.applied_head().await.unwrap().catalog().with_successors(Arc::new(rtdb_fold_persisted::catalog::NoSuccessors));
-    let original = source_file(&catalog, &data).await;
-    let before = opened_metadata(&cell, &original).await;
+    let original = source_file(&catalog, data).await;
+    let before = opened_metadata(cell, &original).await;
     Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
-    let (followed, _) = followed_file(&cell.reader(DATABASE).await, &data).await;
+    let (followed, _) = followed_file(&cell.reader(DATABASE).await, data).await;
     assert_ne!(followed.metadata, original.metadata, "the issuer reads the file's metadata through its successor");
     let seed = cell.storage.lineage_keys(DATABASE).await.unwrap().stats_seed();
-    (before, opened_metadata(&cell, &followed).await, seed)
+    (before, opened_metadata(cell, &followed).await, seed)
 }
 
 #[tokio::test]
 async fn the_patched_leafs_bloom_no_longer_matches_the_erased_key() {
-    let (original, patched, seed) = patched_metadata().await;
-    let erased = Value::I64(7);
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let writer = cell.writer(DATABASE, 1).await;
+    let mut write = put_many(1, 1..=128);
+    let RowEffect::Put { rows, .. } = &mut write.then.rows[0] else { unreachable!() };
+    for (row, key) in rows.iter_mut().zip(1..=128) {
+        row.id = EntityId::String(format!("key-{key}"));
+    }
+    writer.transact(write).await.unwrap();
+    writer.retained_root(None).await.unwrap();
+    compact_all(&cell, DATABASE, &writer).await;
+    writer.retained_root(None).await.unwrap();
+    let [data]: [Stored; 1] = published_data(&writer).await.try_into().ok().expect("one compacted data file");
+    let key = "key-7".to_owned();
+    cell.at(2_000);
+    writer.transact(request(2, RowEffect::Erase { table: table(), ids: vec![EntityId::String(key.clone())], permit_digest: None })).await.unwrap();
+    writer.retained_root(None).await.unwrap();
+
+    let (original, patched, seed) = patched_metadata(&cell, &writer, &data).await;
+    let erased = Value::Utf8(key);
     let matches = |leaf: &rtdb_format::metadata::LeafColumns| {
         let statistics = leaf.statistics().unwrap();
         let blooms: Vec<Vec<u8>> = statistics.named("_id").filter_map(|column| column.bloom().map(<[u8]>::to_vec)).collect();
@@ -1082,7 +1106,8 @@ async fn the_patched_leafs_bloom_no_longer_matches_the_erased_key() {
 
 #[tokio::test]
 async fn the_patched_metadata_recomputes_the_leaf_statistics_and_drops_the_column_sketches() {
-    let (original, patched, _) = patched_metadata().await;
+    let (cell, writer, data) = one_row_of_many_erased().await;
+    let (original, patched, _) = patched_metadata(&cell, &writer, &data).await;
     assert_eq!(patched.column_sketches().unwrap(), None, "a register cannot forget a value, so the distinct counts go");
     let (original, patched) = (leaves(&original), leaves(&patched));
     assert_eq!(original.keys().collect::<Vec<_>>(), patched.keys().collect::<Vec<_>>(), "every block keeps its leaf");
