@@ -207,7 +207,7 @@
         "rust/crates/cell/src/agent/mover.rs"
       ],
       "require": {
-        "planned moves send only to the selected authenticated writer": "async fn hand_over\\([\\s\\S]*?let Some\\(fenced\\) = self\\.residency\\.acts\\(\\)\\.move_writer\\(Db\\(db_id\\.uuid\\(\\)\\)\\)\\.await\\?[\\s\\S]*?let request = Request::SealHandoff \\{ db_id, handed: fenced\\.version, last_writer: fenced\\.last_writer \\};\\s*match self\\.dialer\\.request_writer_peer\\(candidate, &request, budget\\)\\.await\\?",
+        "planned moves send only to the selected authenticated writer": "async fn hand_over\\([\\s\\S]*?let Some\\(fenced\\) = self\\.residency\\.acts\\(\\)\\.move_writer\\(Db\\(db_id\\.uuid\\(\\)\\), budget\\)\\.await\\?[\\s\\S]*?let request = Request::SealHandoff \\{ db_id, handed: fenced\\.version, last_writer: fenced\\.last_writer \\};\\s*match self\\.dialer\\.request_writer_peer\\(candidate, &request, budget\\)\\.await\\?",
         "maintenance forwarding binds the current Home writer and redirect node before sending": "async fn remote_peer\\([\\s\\S]*?budget\\.run\\(self\\.residency\\.remote_writer\\(db\\)\\)[\\s\\S]*?self\\.presence\\.writer_peer\\(self\\.residency\\.seats\\(\\)\\.cell\\(\\), writer, budget\\.deadline\\(\\)\\)\\.await[\\s\\S]*?let Some\\(candidate\\) = self\\.remote_peer\\(db, budget\\)\\.await\\?\\s*\\.filter\\(\\|candidate\\| candidate\\.node\\(\\)\\.as_str\\(\\) == node\\.as_str\\(\\)\\)[\\s\\S]*?let request = Request::Maintain \\{ db, work: work\\.clone\\(\\) \\};\\s*match self\\.dialer\\.request_writer_peer\\(&candidate, &request, budget\\)\\.await\\?"
       },
       "forbid": {
@@ -314,6 +314,14 @@
       "require": {
         "segment due seating requires a verified fence for the checked Hot revision": "let selected = match log\\.head\\(\\)\\.await \\{[\\s\\S]*?checked_head\\(&log, &head\\.value\\)\\?;[\\s\\S]*?Head::Hot \\{ segment, writer, \\.\\. \\} if \\*segment == id && head\\.pool == log\\.db\\.pool =>\\s*Some\\(Handed \\{ version: head\\.version\\.0, last_writer: \\*writer \\}\\)[\\s\\S]*?let certificate = match self\\.log\\.maintenance\\.fence\\(&genesis\\)\\.await \\{\\s*Ok\\(certificate\\) => certificate,\\s*Err\\(WriteError::Definite\\(Refusal::NotFound\\)\\) => return Ok\\(unconfirmed\\(\\)\\),[\\s\\S]*?fenced_end\\(self\\.log\\.verifier\\.as_ref\\(\\), &genesis, certificate\\)\\?;[\\s\\S]*?ConfirmedSegmentFence \\{ database: db, predecessor \\}",
         "a confirmed due only seats its pinned predecessor": "SegmentFenceOutcome::Pending => Ok\\(FireOutcome::NotYet\\),\\s*SegmentFenceOutcome::Confirmed\\(fence\\) => match self\\.acts\\.handoff\\(fence\\.database, fence\\.predecessor\\)\\.await \\{\\s*Err\\(error\\) if error\\.is\\(&Kind::Conflict\\(ConflictKind::HeadMoved\\)\\) => Ok\\(FireOutcome::NotYet\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/acts/wake.rs"
+      ],
+      "require": {
+        "a source waiting for its database turn spends the caller deadline before fencing": "fn move_writer\\(&self, db: Db, budget: DispatchBudget\\)[^\\n]*\\n\\s*let tenancy = self\\.residency\\.tenancy\\(db\\);\\s*let _turn = budget\\.run\\(tenancy\\.lock_turn\\(\\)\\)\\.await\\.ok_or_else\\(dispatch_unavailable\\)\\?;\\s*self\\.heads\\.fence_for_move\\(db\\)\\.await"
       }
     }
   ]

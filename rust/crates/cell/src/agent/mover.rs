@@ -222,8 +222,7 @@ impl Mover {
     async fn hand_over(&self, db_id: DatabaseId, candidate: &WriterPeer, budget: DispatchBudget) -> Result<()> {
         if budget.expired() { return Err(dispatch_unavailable()); }
         self.residency.plan_jobs(db_id).await?;
-        if budget.expired() { return Err(dispatch_unavailable()); }
-        let Some(fenced) = self.residency.acts().move_writer(Db(db_id.uuid())).await? else { return Ok(()) };
+        let Some(fenced) = self.residency.acts().move_writer(Db(db_id.uuid()), budget).await? else { return Ok(()) };
         let request = Request::SealHandoff { db_id, handed: fenced.version, last_writer: fenced.last_writer };
         match self.dialer.request_writer_peer(candidate, &request, budget).await? {
             Answer::Verdict(Verdict::Accept { .. }) => Ok(()),

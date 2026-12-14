@@ -1040,7 +1040,8 @@ impl Node {
 
     /// Fences the source writer and invokes the receiving half of the pinned handoff.
     pub async fn handoff(&self, db: Db, to: &Node) -> Result<Verdict> {
-        let handed = self.acts().move_writer(db).await?.ok_or_else(|| unexpected("handoff", &Outcome::Done))?;
+        let budget = rtdb_cell::lifecycle::DispatchBudget::until(tokio::time::Instant::now() + Duration::from_secs(30));
+        let handed = self.acts().move_writer(db, budget).await?.ok_or_else(|| unexpected("handoff", &Outcome::Done))?;
         let (verdict, _) = to.agent.residency().seal_handoff(
             DatabaseId::from(db.0), logkeeper_contract::HeadVersion(handed.version), handed.last_writer,
         ).await?;

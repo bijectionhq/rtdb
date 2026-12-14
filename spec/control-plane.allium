@@ -460,6 +460,16 @@ rule PlannedHandoffPinsConfirmedFence {
         frame.predecessor = predecessor
 }
 
+rule PlannedHandoffTurnUsesCallerDeadline {
+    -- Waiting for the source database turn spends the deadline already used to select the successor.
+    -- At the cutoff the waiting request cannot start a fence.
+    when: PlannedHandoffTurn(caller, now, fence)
+    requires: now < caller.deadline
+
+    ensures:
+        fence.dispatch_deadline = caller.deadline
+}
+
 rule HandoffConsumesExactPredecessor {
     -- The private handoff opening is admitted from the authenticated source writer in the same pool.
     -- The keeper selection compares the handed revision, including annex edits.

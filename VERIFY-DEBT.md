@@ -7726,3 +7726,8 @@ Rust regressions and the new static mutation control are written and remain unru
 
 - Written and unrun: `cargo test --locked -p rtdb-host --features hosted --test cell a_fence_due_can_seat_its_confirmed_segment_only_once` and `cargo test --locked -p rtdb-cell --test lifecycle_cutover node_due_executor_runs_pool_purposes_pin_expiry_fork_expiry_and_unbound_cleanup`.
 - Qualify a definite missing current segment, an ambiguous keeper reply, and an annex or Home transition between the due's observation and the keeper compare. Run the written segment-due source mutations.
+
+## PC-D37 Wave 4 · planned handoff source cutoff
+
+- Written and unrun: `cargo test --locked -p rtdb-cell --lib a_move_that_reaches_its_cutoff_waiting_for_the_turn_does_not_fence`.
+- Qualify a fence that settles after the caller cutoff. A source turn obtained within budget retains custody through fence settlement, and an expired dispatch releases no successor frame.

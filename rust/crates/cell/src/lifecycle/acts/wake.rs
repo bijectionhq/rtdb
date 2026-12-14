@@ -15,6 +15,7 @@ use rtdb_value::error::{Anomaly, ConflictKind, HEAD_MOVED, Kind, Result};
 use super::{LifecycleActs, SealOp, SealOutcome};
 use crate::decide::{self, Outcome, Place, Wake};
 use crate::due::{Disposition, ReportPosition};
+use crate::lifecycle::{DispatchBudget, dispatch_unavailable};
 use crate::lifecycle::seats::{Reopening, Rolled, SeatKind, Seats, seat_grant, seat_kind, standing_floor};
 use crate::residency::Tenancy;
 
@@ -54,9 +55,9 @@ impl LifecycleActs {
     }
 
     /// Fences the local writer under the database turn and returns its predecessor for the planned handoff.
-    pub async fn move_writer(&self, db: Db) -> Result<Option<Handed>> {
+    pub async fn move_writer(&self, db: Db, budget: DispatchBudget) -> Result<Option<Handed>> {
         let tenancy = self.residency.tenancy(db);
-        let _turn = tenancy.lock_turn().await;
+        let _turn = budget.run(tenancy.lock_turn()).await.ok_or_else(dispatch_unavailable)?;
         self.heads.fence_for_move(db).await
     }
 

@@ -16742,6 +16742,13 @@ class ShellTests(unittest.TestCase):
             ("self.acts.wake(db, true, SeatKind::Serving).await",),
         )
 
+    def test_planned_handoff_uses_the_caller_cutoff_at_the_turn(self):
+        self.check_rejected_replacements(
+            "membership", "a source waiting for its database turn spends the caller deadline before fencing",
+            "let _turn = budget.run(tenancy.lock_turn()).await.ok_or_else(dispatch_unavailable)?;",
+            ("let _turn = tenancy.lock_turn().await;",),
+        )
+
     def test_declared_loss_waits_before_taking_either_turn_and_reuses_the_deadline(self):
         for law, original, replacement in (
             ("a declared loss derives its quiet window from the keepers' required limits",

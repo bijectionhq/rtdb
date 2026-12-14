@@ -5813,3 +5813,9 @@ No shared descriptor source changed in S3E.
 | Prior law | Disposition | Binding and mutation controls |
 | --- | --- | --- |
 | Fence or Orphan runs the selected segment's keeper operation. | Preserved. Only a verified certificate authorizes seating, and the same checked Hot revision is passed to the exact seal. | `membership.json` binds the predecessor checked before the fence, certificate verification and the exact recovery call. A missing current segment and a changed head remain retryable. |
+
+## PC-D37 planned handoff source cutoff
+
+| Prior law | Disposition | Binding and mutation controls |
+| --- | --- | --- |
+| The caller's deadline governs planned membership selection and the successor exchange. | Extended to admission at the source's database turn. | `membership.json` checks the same budget at selection, turn admission and frame dispatch. The written mutant bypasses the cutoff while waiting for the turn. |

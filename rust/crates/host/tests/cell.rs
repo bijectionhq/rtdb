@@ -1132,7 +1132,8 @@ async fn a_delayed_handoff_cannot_seat_over_an_annex_revision() {
     let second = cell.start_node().await.unwrap();
     let db = cell.create("orders", &first).await.unwrap();
     first.put(db, &[(1, "before handoff")]).await.unwrap();
-    let handed = first.acts().move_writer(db).await.unwrap().unwrap();
+    let budget = rtdb_cell::lifecycle::DispatchBudget::until(tokio::time::Instant::now() + Duration::from_secs(30));
+    let handed = first.acts().move_writer(db, budget).await.unwrap().unwrap();
     let log = second.log().database(db.0);
     let before = log.observe_head().await.unwrap();
     assert_eq!(before.head.version.0, handed.version);
@@ -1176,7 +1177,8 @@ async fn a_fence_due_can_seat_its_confirmed_segment_only_once() {
     };
     let payload = serde_json::to_vec(&SegmentDuePayload { segment_id: segment.id.0, subject }).unwrap();
     let due = DuePurpose::Fence { segment: payload, at_micros: 0 };
-    let handed = first.acts().move_writer(db).await.unwrap().unwrap();
+    let budget = rtdb_cell::lifecycle::DispatchBudget::until(tokio::time::Instant::now() + Duration::from_secs(30));
+    let handed = first.acts().move_writer(db, budget).await.unwrap().unwrap();
     let runner = second.agent().due_runner();
     assert_eq!(runner.fire_purpose(db, &due).await.unwrap(), FireOutcome::Done);
 

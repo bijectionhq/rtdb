@@ -1335,3 +1335,26 @@ async fn a_roll_runs_under_the_turn() {
     assert_eq!(acts.roll(Db(Uuid::from_u128(105)), crate::lifecycle::seats::no_reopening()).await.unwrap(), Rolled::Kept);
     assert_eq!(*trace.events.lock(), vec!["roll"]);
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_move_that_reaches_its_cutoff_waiting_for_the_turn_does_not_fence() {
+    use crate::lifecycle::{DispatchBudget, dispatch_unavailable};
+
+    let (trace, acts, _, residency) = harness((4, 10, Standing::default()));
+    let db = Db(Uuid::from_u128(105));
+    let tenancy = residency.tenancy(db);
+    let held = tenancy.lock_turn().await;
+    let delay = Duration::from_secs(1);
+    let budget = DispatchBudget::until(tokio::time::Instant::now() + delay);
+    let moving = acts.move_writer(db, budget);
+    tokio::pin!(moving);
+    assert!(futures::poll!(&mut moving).is_pending());
+
+    tokio::time::advance(delay).await;
+    drop(held);
+    assert_eq!(moving.await.unwrap_err().code, dispatch_unavailable().code);
+    assert!(trace.events.lock().is_empty());
+
+    acts.move_writer(db, DispatchBudget::standard()).await.unwrap();
+    assert_eq!(*trace.events.lock(), vec!["fence-for-move"]);
+}
