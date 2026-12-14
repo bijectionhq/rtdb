@@ -11,12 +11,13 @@ use rtdb_typed::{
     interest::Selection,
     model::{
         ColumnDef, ColumnType, F32, F64, IndexDef, IndexKind, OnExpire, PlaceBy, Row,
-        TableDef, TableName, ValidTime, Value,
+        TableDef, TableName, TotalBound, ValidTime, Value,
     },
     query::{Group, Measure, Projection, Query, Shape, SpatialArea, Staged, FuseComponent, FuseRank},
     submit::{
-        BoundedAdd, EraseUnits, GlobalRef, Guard, HistoryWindow, Instant, Key, Mutation, PutRow, Refusal,
-        RowDeadlineAddress, RowDeadlineEdit, Term, WindowSide,
+        BoundContributors, BoundCrossing, BoundDebit, BoundDebits, BoundDisposition, BoundGroup, BoundedAdd, Capacity,
+        CapacityDisclosure, EraseUnits, GlobalRef, Guard, HistoryWindow, Instant, Key, Mutation, PutRow, Refusal,
+        RowDeadlineAddress, RowDeadlineEdit, SubmitSite, Term, WindowSide,
     },
 };
 use rtdb_value::{place::row_key, timestamp::Timestamp};
@@ -47,6 +48,7 @@ pub fn vectors(epoch: Timestamp) -> Vec<Vector> {
     vectors.push(f.primary_and_speculative_rows());
     vectors.push(f.ranked_place_closure());
     vectors.push(f.bounded_add());
+    vectors.extend(f.bound_prefixes());
     vectors.push(f.answer_guard());
     vectors.push(f.global_guard_ordinal());
     vectors.push(f.place_census());
@@ -62,6 +64,58 @@ struct Fixture {
 }
 
 impl Fixture {
+    fn bound_prefixes(&self) -> [Vector; 2] {
+        let case = |name, features, maximum, first, debit, fitting| {
+            let mut def = self.def(name);
+            def.columns = vec![column("amount", ColumnType::Int64, false, None)];
+            def.indexes = vec![IndexDef {
+                name: "exposure".into(),
+                kind: IndexKind::Total {
+                    group_by: vec![], sums: vec!["amount".into()], keeps_erased: false,
+                    overflow: Default::default(), on_expire: Default::default(),
+                    bound: Some(TotalBound::new("amount".into(), maximum, vec![])),
+                },
+            }];
+            let insert = |id, amount| {
+                let mut row = row(HERE, id, "");
+                row.columns = [("amount".into(), Term::Value(Value::Int64(amount)))].into();
+                row.bound_debits = BoundDebits::new(vec![BoundDebit {
+                    group: BoundGroup { table: def.table.clone(), index: "exposure".into(), scope: vec![] },
+                    disposition: BoundDisposition::Refuse,
+                }]).unwrap();
+                put(&def, row)
+            };
+            let denied = self.batch(2, vec![insert(1, first), insert(2, debit), insert(2, fitting)]);
+            let expected = || Expected::Refused(Refusal::CapacityExceeded(Box::new(Capacity {
+                disclosure: Some(CapacityDisclosure {
+                    table: def.table.clone(), index: "exposure".into(), scope: vec![], full: maximum == 0,
+                    exact_bound: true, contributors: BoundContributors {
+                        mutations: if first > 0 { [0, 1].into() } else { [1].into() },
+                        condition_adds: Default::default(),
+                    },
+                    first_crossing: Some(BoundCrossing { site: SubmitSite::Primary, mutation_index: 1, headroom: maximum }),
+                }),
+            })).at(SubmitSite::Primary));
+            let selection = shape(&def, Shape::Count);
+            Vector {
+                name,
+                features,
+                setup: vec![self.batch(1, vec![define(&def)])],
+                operation: vec![
+                    submit(denied.clone(), expected()),
+                    submit(denied, expected()),
+                    read(None, selection.clone(), Expected::Read(ReadAnswer::Count(0))),
+                    applied(self.batch(3, vec![insert(1, first), insert(2, fitting)]), "fits"),
+                    read(Some("fits"), selection, Expected::Read(ReadAnswer::Count(2))),
+                ],
+            }
+        };
+        [
+            case("first_bound_crossing", &["typed.bound-first-crossing", "typed.bound-prefix-judgement"][..], 5, 4, 2, 1),
+            case("zero_bound_maximum", &["typed.bound-zero-maximum"][..], 0, 0, 1, 0),
+        ]
+    }
+
     fn place_census(&self) -> Vector {
         let def = self.def("place_census");
         let insert = |place: &[u8], id| put(&def, row(place, id, "occupied"));
