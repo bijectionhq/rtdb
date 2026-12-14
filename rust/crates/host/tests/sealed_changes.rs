@@ -1038,23 +1038,31 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
     };
 
     clock.store(105, Ordering::SeqCst);
+    cell.logs().set_time(105);
     writer.adapter_submit(epoch, [4; 32], submit(0, 105, b""), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
 
     clock.store(110, Ordering::SeqCst);
-    let cap_pos = writer.adapter_submit(epoch, [4; 32], submit(1, 110, b"v1"), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
+    cell.logs().set_time(110);
+    let (cap_receipt, _) = writer.adapter_submit(epoch, [4; 32], submit(1, 110, b"v1"), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+    let (cap_pos, cap_time) = (cap_receipt.basis.position(), cap_receipt.system_time);
     writer.flush().await.unwrap();
 
     clock.store(120, Ordering::SeqCst);
-    let undone_pos = writer.adapter_submit(epoch, [4; 32], submit(2, 120, b"v2"), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
+    cell.logs().set_time(120);
+    let (undone_receipt, _) = writer.adapter_submit(epoch, [4; 32], submit(2, 120, b"v2"), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+    assert!(cap_time < undone_receipt.system_time);
+    let undone_pos = undone_receipt.basis.position();
     writer.flush().await.unwrap();
 
-    writer.restore_to(Timestamp(110), None).await.unwrap();
+    writer.restore_to(cap_time, None).await.unwrap();
     let marker = writer.applied_head().await.unwrap().meta.restores().last().unwrap().at;
     assert!(cap_pos < undone_pos && undone_pos < marker);
 
     clock.store(150, Ordering::SeqCst);
+    cell.logs().set_time(150);
     let after_restore = writer.adapter_submit(epoch, [4; 32], submit(3, 150, b"v3"), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
-    writer.park().await.unwrap();
+    let parked = writer.park_cold().await.unwrap();
+    assert!(matches!(writer.seal_parked(parked).await.unwrap().value, Head::Cold(_)));
     drop(writer);
 
     let retain_until = Timestamp(1_000_000_000);
@@ -1064,8 +1072,8 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
 
     let authorized = route.bind(reader(&["orders"]).await, None);
     let expected = Reason::Undone(proto::refusal::Undone {
-        restored_marker: Some(proto::Cut { database_id: Bytes::copy_from_slice(db.0.as_bytes()), position: marker, time_micros: Some(110) }),
-        cap: Some(proto::Cut { database_id: Bytes::copy_from_slice(db.0.as_bytes()), position: cap_pos, time_micros: Some(110) }),
+        restored_marker: Some(proto::Cut { database_id: Bytes::copy_from_slice(db.0.as_bytes()), position: marker, time_micros: Some(cap_time.0) }),
+        cap: Some(proto::Cut { database_id: Bytes::copy_from_slice(db.0.as_bytes()), position: cap_pos, time_micros: Some(cap_time.0) }),
     });
     assert_eq!(sealed_changes(&authorized, sealed_request(db, undone_pos, None, 10)).await.err(), Some(expected.clone()));
     assert_eq!(sealed_changes(&authorized, sealed_request(db, 0, Some(undone_pos), 10)).await.err(), Some(expected));
