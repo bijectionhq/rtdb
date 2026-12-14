@@ -4769,7 +4769,8 @@ async fn staged_reaction_edits_settle_only_at_publish() {
     cell.reach(200);
     let error = publish(stale).await.unwrap_err();
     assert!(error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Conflict)));
-    assert!(index.slots(root().await.1, &row).await.unwrap().get(REACTION_PURPOSE).is_some());
+    assert_eq!(root().await.1, roots);
+    assert_eq!(writer.adapter_writer().await.unwrap().epoch, binding.epoch);
 
     let cursor = stage(3, vec![advance(armed.event_id)]).await;
     cell.reach(300);

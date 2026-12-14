@@ -148,6 +148,7 @@ rule ReleaseAbandonedPublication {
 -- If an attempted lease decision first reaches the deadline, an ordered time record establishes lapse while leaving the root and stock held.
 -- A keeper observation alone cannot establish lapse.
 -- An ambiguous append is resolved at its original cut before a retry can receive another ordered time.
+-- A write refused before sending a frame abandons its speculative tail and can resume from its acknowledged cut while its seat remains held and has no unknown outcome.
 -- Lapse alone leaves the part and its stock held in the Home directory.
 -- A lease-bearing Publish requires every staged leg to carry a lease and its deciding commit time to precede every deadline.
 -- A lapsed leg refuses the whole decision with no edits, and a retained Publish receipt still answers its original decision.

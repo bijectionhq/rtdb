@@ -14,9 +14,10 @@ impl Writes<'_> {
     }
 
     pub(in crate::pipeline) fn begin_write_recovery(&mut self, error: AttemptError) -> Anomaly {
+        let unsent = matches!(error, AttemptError::BeforeAppend(_));
         // Logkeeper's contract: "Expired: nothing of this batch was appended; retry on a new segment at the same
         // position."
-        let definite = matches!(error, AttemptError::SegmentLog(SegmentLogError::Expired | SegmentLogError::PastEnd { .. } | SegmentLogError::Ended { split: true, .. }) | AttemptError::BeforeAppend(_));
+        let definite = unsent || matches!(error, AttemptError::SegmentLog(SegmentLogError::Expired | SegmentLogError::PastEnd { .. } | SegmentLogError::Ended { split: true, .. }));
         let expired = matches!(error, AttemptError::SegmentLog(SegmentLogError::Expired));
         let anomaly = match error {
             AttemptError::SegmentLog(
@@ -36,9 +37,17 @@ impl Writes<'_> {
         let local_expired_reset = expired
             && self.database.db_log.seat().is_some_and(|seat| seat.stand().fence_seen())
             && self.database.seat.health.prefix().is_some();
-        let stream = local_expired_reset
-            .then(|| self.database.seat.health.prefix().map(|state| state.stream))
-            .flatten();
+        let stream = self.database.seat.health.prefix().and_then(|state| {
+            let local_unsent_reset = unsent
+                && self.database.db_log.seat().is_some_and(|seat| {
+                    let stand = seat.stand();
+                    !stand.fence_seen() && !stand.unknown_seen()
+                })
+                && self.database.write_state.writer.as_ref().is_some_and(|writer| {
+                    !writer.recovering && writer.acknowledged == state.head && writer.writer_epoch.epoch >= state.epoch
+                });
+            (local_expired_reset || local_unsent_reset).then_some(state.stream)
+        });
         if let Some(writer) = &mut self.database.write_state.writer {
             tracing::debug!(database = %self.database.options.database, epoch = ?writer.writer_epoch.epoch,
                 refusal = %anomaly.code.name, "Recovering the log writer after an interrupted write");
