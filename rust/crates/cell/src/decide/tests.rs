@@ -26,7 +26,7 @@ fn ended_by(cause: EndCause) -> Versioned<Head> {
     }
 }
 
-/// An `End` as the old `successor` and `lost` named it: a move with a successor, a loss with `lost`, a drop otherwise.
+/// A lost or dropped `End` on this pool's log.
 fn ended(successor: Option<(PoolId, DbId)>, lost: bool) -> Versioned<Head> {
     ended_by(if lost {
         EndCause::Lost { successor }
@@ -116,7 +116,7 @@ fn an_unbound_timer_ends_only_a_parked_head() {
     let decided = ended_by(EndCause::Terminal { last: None, memo: Bytes::from_static(b"decision") });
     assert_eq!(unbound(Some(&decided)), Unbound::Nothing, "a terminal seal's decision is disposed of only by its drop");
     assert_eq!(unbound(Some(&ended(Some((pool_b(), db_id(db(2)))), true))), Unbound::Nothing, "a declared loss is never disposed");
-    assert_eq!(unbound(Some(&ended(Some((pool_b(), db_id(db(1)))), false))), Unbound::Nothing);
+    assert_eq!(unbound(Some(&ended(None, true))), Unbound::Nothing);
     assert_eq!(unbound(None), Unbound::Nothing);
 }
 
