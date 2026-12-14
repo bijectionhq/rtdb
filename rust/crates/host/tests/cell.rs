@@ -892,7 +892,7 @@ async fn after_search_a_fork_and_an_erase_a_refused_loss_reclaims_its_successors
             || key.strip_prefix("db/").and_then(|rest| rest.split_once('/')).is_some_and(|(_, rest)| rest.starts_with("roots/"))
             || key.strip_prefix("data/e2e/adapter-seals/")
                 .and_then(|rest| rest.split_once('/'))
-                .is_some_and(|(db, file)| Uuid::parse_str(db).is_ok() && file == "manifest")
+                .is_some_and(|(db, file)| uuid::Uuid::parse_str(db).is_ok() && file == "manifest")
     };
     // A secret at rest is wrapped by the key service: a key-named or `~rtdb-v1/` object of exactly an AES-256 key's
     // 32 bytes is one stored raw.
