@@ -269,6 +269,42 @@ fn typed_statement_schema_borrows_fields_by_position_and_exports_independent_met
 }
 
 #[test]
+fn embedded_c_abi_preserves_window_binding_and_public_result_fields() {
+    let mut native = Native::open_ephemeral();
+    let operation = native.operation();
+    let statement = native.statement("SELECT RANK() OVER (ORDER BY missing)");
+    let mut error = 0;
+    let status = unsafe { (abi().statement_prepare)(statement, operation, &mut error) };
+    let anomaly = diagnostic(status, error);
+    assert_eq!(anomaly.code.name, "rtdb.sql/sql-unsupported");
+    assert_eq!(anomaly.message.as_deref(), Some("Window function rank"));
+
+    native.set_sql(statement, "SELECT id, ROW_NUMBER() OVER (ORDER BY id + 1) AS rn FROM (VALUES (2), (1)) AS t(id) ORDER BY rn");
+    ok(unsafe { (abi().statement_prepare)(statement, operation, &mut error) }, error);
+    let mut reported = FFI_ArrowSchema::empty();
+    ok(unsafe { (abi().statement_schema)(statement, operation, 0, &mut reported, &mut error) }, error);
+    let reported = Schema::try_from(&reported).unwrap();
+    let fields = reported.fields().iter().map(|field| (field.name().as_str(), field.data_type())).collect::<Vec<_>>();
+    assert_eq!(fields, [("id", &DataType::Int64), ("rn", &DataType::Int64)]);
+
+    let cursor = native.query(statement, operation);
+    let mut rows = Vec::new();
+    loop {
+        let mut array = FFI_ArrowArray::empty();
+        let mut schema = FFI_ArrowSchema::empty();
+        let mut present = 0;
+        ok(unsafe { (abi().cursor_next)(cursor, &mut array, &mut schema, &mut present, &mut error) }, error);
+        if present == 0 { break; }
+        assert_eq!(Schema::try_from(&schema).unwrap(), reported);
+        let batch = StructArray::from(unsafe { from_ffi(array, &schema) }.unwrap());
+        let id = batch.column(0).as_any().downcast_ref::<Int64Array>().unwrap();
+        let rn = batch.column(1).as_any().downcast_ref::<Int64Array>().unwrap();
+        rows.extend((0..batch.len()).map(|row| (id.value(row), rn.value(row))));
+    }
+    assert_eq!(rows, [(1, 1), (2, 2)]);
+}
+
+#[test]
 fn error_bytes_round_trips_rtdb_error_v1_protobuf_without_sqlstate_or_transit() {
     let anomaly = Anomaly::from_code(
         rtdb_value::error::Code::new(

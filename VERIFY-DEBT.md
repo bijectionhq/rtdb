@@ -7397,6 +7397,18 @@ Rust regressions and the new static mutation control are written and remain unru
   Run the source mutation cases in `ShellTests.test_peer_io_lifetime_is_terminal` and the existing IPv6 and certificate admission controls.
   The composed peer-channel and final relay handoff controls are still owed.
 
+## PC-D31 Wave 4 · SQL grammar, grouping and window characterization
+
+- Run `cargo test --locked -p rtdb-sql --test grammar_rejections --test group_by --test inline_xtql --test row_limits --test windows` for the written characterization fixtures.
+  Run `cargo test --locked -p rtdb-sql --test control --test identifiers --test binding --test strings --test periods --test returning --test window_order_projection --test explain` for the companion baseline rows.
+- Run `cargo test --locked -p rtdb-query-operators --lib window::page_tests` for the physical-admission fallback fixtures.
+  Capture resident and spilled results and errors at the same input sequence, including late inventory refusal and separately observed reached key evaluation.
+- Run `cargo test --locked -p rtdb-host --features hosted --test wire window_callable_refusal_reaches_simple_batch_and_extended_prepare_at_their_existing_phases`, `cargo test --locked -p rtdb-host --features hosted --test flight flight_reports_reached_window_binding_and_exposes_only_public_window_fields`, and `cargo test --locked -p rtdb-ffi --lib embedded_c_abi_preserves_window_binding_and_public_result_fields`.
+  Also qualify `cargo test --locked -p rtdb-resolve --test returning`, `cargo test --locked -p rtdb-pgwire --lib scalar_membership_handoff_preserves_null_oid_and_saved_signature`, and `cargo test --locked -p rtdb-session --lib connection::write_retry`.
+- Run the N = 1 entry matrix in `dev/architecture/sql-parity.md` at the pre-cutover revision and retain observed lexical and bind phases, catalog and evaluation traces, logical and EXPLAIN outputs, old idle-image and first-Describe bytes, resolved retry, and governed hosted/embedded row and schema parity.
+  The SQL grammar, Session protocol and Query execution owners must sign the observed baseline and any permitted deltas.
+  The implementation lane ran no Rust tests, builds, proofs, byte captures or acceptance runs.
+
 ## PC-D29 server-authenticated membership gossip
 
 - Run `cargo test --locked -p rtdb-cell --lib membership_gossips_log_entries_not_the_membership_to_a_keyless_client` and `cargo test --locked -p rtdb-cell --lib only_gossip_negotiates_without_a_client_certificate`.

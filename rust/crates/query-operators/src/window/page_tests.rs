@@ -343,6 +343,111 @@ async fn incompatible_physical_window_order_key_replays_the_prefix_and_tail() {
 }
 
 #[tokio::test]
+async fn later_nonempty_page_after_a_short_page_replays_the_same_keyed_stream() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use rtdb_plan::{Expr, RelationNode};
+
+    struct CountedInput {
+        cursor: BoxBatchCursor,
+        pulls: Arc<AtomicUsize>,
+    }
+    #[async_trait]
+    impl BatchCursor for CountedInput {
+        async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
+            self.pulls.fetch_add(1, Ordering::Relaxed);
+            self.cursor.next_batch().await
+        }
+    }
+
+    for sort_memory_bytes in [1, 64 << 20] {
+        let execution = Arc::new(TestExecution::new(TestOptions { batch_rows: 2, sort_memory_bytes }, 1 << 26));
+        let memory = &execution.context.memory;
+        let baseline = memory.used_bytes();
+        let schema = schema();
+        let order_by = vec![SortExpr { expr: schema.fields()[0].expression(), descending: false, nulls_first: false }];
+        let pages = vec![vec![row(2, 20), row(2, 21)], vec![row(2, 22)], vec![], vec![row(1, 10), row(2, 23)], vec![row(3, 30)]];
+        let source = Arc::new(Relation::new(schema.clone(), RelationNode::Values {
+            rows: pages.iter().flatten().map(|row| row.iter().cloned().map(Expr::Literal).collect()).collect(),
+        }).unwrap());
+        let sorted = Arc::new(Relation::new(schema.clone(), RelationNode::Sort { input: source, order_by: order_by.clone() }).unwrap());
+        let runtime = EmittedRelation::derive(sorted, execution.expressions.parameters.types(), memory).unwrap();
+        let planned = rtdb_plan::WindowInputOrder::plan(runtime.physical(), &[], &order_by).unwrap();
+
+        for try_reuse in [false, true] {
+            let proof = try_reuse.then(|| InputOrder::from_plan(&planned, memory).unwrap());
+            let pulls = Arc::new(AtomicUsize::new(0));
+            let source = Box::new(CountedInput { cursor: input(pages.clone(), &execution), pulls: Arc::clone(&pulls) });
+            let mut cursor = BatchWindow::with_input_order(source, schema.clone(), &[], order_by.clone(),
+                &expressions(&[WindowFunction::RowNumber]), false, execution.clone(), false, proof).unwrap();
+            let mut rows = Vec::new();
+            while let Some(batch) = cursor.next_batch().await.unwrap() {
+                rows.extend((0..batch.len).map(|row| (batch.columns[1].value(row).unwrap(), batch.columns[2].value(row).unwrap())));
+            }
+            let expected = [10, 20, 21, 22, 23, 30].into_iter().zip(1..=6)
+                .map(|(value, position)| (Value::I64(value), Value::I64(position))).collect::<Vec<_>>();
+            assert_eq!(rows, expected, "{try_reuse}, {sort_memory_bytes}");
+            assert_eq!(pulls.load(Ordering::Relaxed), pages.len() + 1, "{try_reuse}, {sort_memory_bytes}");
+            assert_eq!(execution.context.spill_bytes(), 0);
+            assert_eq!(execution.context.spill_peak_bytes() > 0, sort_memory_bytes == 1);
+        }
+        drop(runtime);
+        assert_eq!(memory.used_bytes(), baseline);
+    }
+}
+
+#[tokio::test]
+async fn later_selected_window_key_checks_each_backing_layout_before_any_output() {
+    use rtdb_columnar::{EXTENSION_NAME_KEY, gather_column_cells};
+    use rtdb_plan::{WindowInputOrder, WindowKeyLayout};
+    use rtdb_value::id::Keyword;
+
+    struct Pages(VecDeque<ColumnBatch>);
+    #[async_trait]
+    impl BatchCursor for Pages {
+        async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> { Ok(self.0.pop_front()) }
+    }
+
+    for sort_memory_bytes in [1, 64 << 20] {
+        let execution = Arc::new(TestExecution::new(TestOptions { batch_rows: 2, sort_memory_bytes }, 1 << 26));
+        let memory = &execution.context.memory;
+        let baseline = memory.used_bytes();
+        let mut fields = schema().fields().to_vec();
+        fields[0].data_type = LogicalType::Scalar(ScalarType::Utf8);
+        let schema = Schema::new(fields).unwrap();
+        let order_by = vec![SortExpr { expr: schema.fields()[0].expression(), descending: false, nulls_first: false }];
+        let start = ColumnBatch::from_rows(&[
+            vec![Value::Utf8("a".into()), Value::I64(10)], vec![Value::Utf8("b".into()), Value::I64(11)],
+        ], memory).unwrap();
+        let backings = [
+            ColumnBatch::from_rows(&[vec![Value::Utf8("c".into())]], memory).unwrap(),
+            ColumnBatch::from_rows(&[vec![Value::Keyword(Keyword::from_name("d"))]], memory).unwrap(),
+        ];
+        let (key, owner) = gather_column_cells(|index| &backings[index], [Some((0, 0)), Some((1, 0))].into_iter(), 2, 0, true, memory).unwrap();
+        let Column::Selected(selected) = &key else { panic!("expected a selected window key") };
+        assert_eq!(selected.source_layouts().map(|(_, field, _)| field.metadata().contains_key(EXTENSION_NAME_KEY)).collect::<Vec<_>>(), [false, true]);
+        let mut later = ColumnBatch::with_column_capacity(2, 2, memory).unwrap();
+        later.append_funded_column(key, owner, memory).unwrap();
+        let ids = ColumnBatch::from_rows(&[vec![Value::I64(12)], vec![Value::I64(13)]], memory).unwrap();
+        later.append_funded_column(ids.columns[0].duplicate(), Arc::clone(ids.column_reservation(0)), memory).unwrap();
+        let mut failures = Vec::new();
+        for try_reuse in [false, true] {
+            let proof = try_reuse.then(|| InputOrder::from_plan(&WindowInputOrder { keys: vec![(0, WindowKeyLayout::Utf8)] }, memory).unwrap());
+            let pages = [start.try_clone(memory).unwrap(), later.try_clone(memory).unwrap()];
+            let mut cursor = BatchWindow::with_input_order(Box::new(Pages(pages.into())), schema.clone(), &[], order_by.clone(),
+                &expressions(&[WindowFunction::RowNumber]), false, execution.clone(), false, proof).unwrap();
+            let error = cursor.next_batch().await.err().expect("the mixed key storage must refuse before ranks are emitted");
+            assert_eq!(error.code, rtdb_lang::errors::FUNCTION_TYPE_MISMATCH);
+            failures.push(error);
+            assert!(cursor.next_batch().await.unwrap().is_none());
+        }
+        assert_eq!(failures[0], failures[1], "{sort_memory_bytes}");
+        drop((start, later, backings, ids));
+        assert_eq!(execution.context.spill_bytes(), 0);
+        assert_eq!(memory.used_bytes(), baseline);
+    }
+}
+
+#[tokio::test]
 async fn timestamp_partition_order_reuses_stable_peers_across_pages() {
     use rtdb_plan::{Expr, Relation, RelationNode};
     use rtdb_value::logical::TimeUnit;

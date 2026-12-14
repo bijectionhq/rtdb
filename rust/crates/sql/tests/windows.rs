@@ -224,6 +224,33 @@ async fn window_order_reuse_keeps_float_order_peers_with_and_without_partitions(
 }
 
 #[tokio::test]
+async fn current_signed_zero_prefix_reuse_differs_from_sort_at_a_secondary_key() {
+    let input = "SELECT CAST(v AS DOUBLE PRECISION) AS score, id \
+                 FROM (VALUES ('0.0', 1), ('-0.0', 9)) AS t(v, id) ORDER BY score, id";
+    for sort_memory in [1, 1 << 26] {
+        for (window_order, limit, reused, first, second) in [
+            ("score", "", 1, 9, 1),
+            ("score", "LIMIT 2", 0, 9, 1),
+            ("score, id", "", 1, 9, 1),
+            ("score, id", "LIMIT 2", 0, 1, 9),
+        ] {
+            let tracer = Arc::new(WindowTrace::default());
+            let context = traced_context(sort_memory, tracer.clone());
+            let sql = format!("SELECT id, ROW_NUMBER() OVER w AS rn, LEAD(id) OVER w AS next_id, LAG(id) OVER w AS prev_id \
+                               FROM ({input} {limit}) AS s WINDOW w AS (ORDER BY {window_order}) ORDER BY rn");
+            let (schema, rows) = query_at(&sql, context).await.unwrap();
+            let names = schema.fields().iter().map(|field| field.name.as_str()).collect::<Vec<_>>();
+            assert_eq!(names, ["id", "rn", "next_id", "prev_id"], "{sql}");
+            assert_eq!(rows, [
+                vec![V::I64(first), V::I64(1), V::I64(second), V::Null],
+                vec![V::I64(second), V::I64(2), V::Null, V::I64(first)],
+            ], "{sql}, {sort_memory}");
+            assert_eq!(*tracer.0.lock().unwrap(), [reused], "{sql}, {sort_memory}");
+        }
+    }
+}
+
+#[tokio::test]
 async fn partitioned_windows_sort_when_the_input_order_proof_does_not_match() {
     let input = "SELECT p,v,id FROM (VALUES (1,2,20),(2,0,40),(1,1,10),(1,NULL,30)) AS t(p,v,id)";
     for (suffix, expected_ids, expected_ordinals) in [
@@ -357,6 +384,28 @@ async fn unsupported_window_surfaces_preserve_pinned_failures() {
         "SELECT ROW_NUMBER() OVER(ORDER BY alias) AS alias FROM (VALUES (1)) AS t(v)",
         "SELECT v FROM (VALUES (1)) AS t(v) WHERE ROW_NUMBER() OVER()=1",
     ] { assert!(query(sql).await.is_err(), "{sql}"); }
+}
+
+#[tokio::test]
+async fn lead_and_lag_preserve_offset_and_modifier_diagnostics() {
+    for function in ["LEAD", "LAG"] {
+        let source = format!("SELECT {function}(v, 0) OVER w, {function}(v, 9223372036854775807) OVER w \
+                              FROM (VALUES (7)) AS t(v) WINDOW w AS (ORDER BY v)");
+        assert_eq!(query(&source).await.unwrap().1, [vec![V::I64(7), V::Null]]);
+
+        for (call_suffix, code, message) in [
+            ("(v, 9223372036854775808)", "rtdb.sql/sql-error", "Window offset exceeds signed 64 bits"),
+            ("(v, ?)", "rtdb.sql/sql-error", "Errors parsing SQL statement:\n  - A window offset other than an unsigned integer literal is not part of the XTDB SQL grammar"),
+            ("(v, -1)", "rtdb.sql/sql-error", "Errors parsing SQL statement:\n  - A window offset other than an unsigned integer literal is not part of the XTDB SQL grammar"),
+            ("(v, 1, 0) IGNORE NULLS", "rtdb.sql/lead-lag-default-expr", "LEAD/LAG default expressions are not currently supported"),
+            ("(v) RESPECT NULLS", "rtdb.sql/lead-lag-ignore-nulls", "LEAD/LAG IGNORE NULLS is not currently supported"),
+            ("(v + 1)", "rtdb.sql/lead-lag-expr", "LEAD/LAG currently only supports column references, not arbitrary expressions"),
+        ] {
+            let source = format!("SELECT {function}{call_suffix} OVER (ORDER BY missing) FROM (VALUES (7)) AS t(v)");
+            let error = query(&source).await.unwrap_err();
+            assert_eq!((error.code.name, error.message.as_deref()), (code, Some(message)), "{source}");
+        }
+    }
 }
 
 fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {

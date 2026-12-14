@@ -160,6 +160,14 @@ fn surrounding_sql_syntax_precedes_inline_xtql_reader_errors() {
 async fn anonymous_and_numbered_grouping_expressions_use_the_same_assigned_slot() {
     let sql = "SELECT v + ? AS x FROM (VALUES (1)) t(v) GROUP BY v + $1";
     assert_eq!(query(sql, vec![V::I64(2)]).await.unwrap(), [vec![V::I64(3)]]);
+
+    let numbered = "SELECT v + $1 AS x FROM (VALUES (1)) t(v) GROUP BY v + $1";
+    assert_eq!(query(numbered, vec![V::I64(2)]).await.unwrap(), [vec![V::I64(3)]]);
+
+    let anonymous = "SELECT v + ? AS x FROM (VALUES (1)) t(v) GROUP BY v + ?";
+    let error = query(anonymous, vec![V::I64(2), V::I64(5)]).await.unwrap_err();
+    assert_eq!(error.code.name, "rtdb.sql/sql-error");
+    assert_eq!(error.message.as_deref(), Some("Column v must appear in GROUP BY or be used in an aggregate"));
 }
 
 #[test]

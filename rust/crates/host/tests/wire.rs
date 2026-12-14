@@ -1430,6 +1430,70 @@ async fn simple_batch_binds_each_statement_and_continues_after_reached_errors() 
 }
 
 #[tokio::test]
+async fn window_callable_refusal_reaches_simple_batch_and_extended_prepare_at_their_existing_phases() {
+    let running = Running::start(ServerConfig::default(), None).await;
+    let mut client = Client::connect(&running.server, None).await;
+    let sql = "SELECT RANK() OVER (ORDER BY missing)";
+
+    let syntax_failure = client.query("SELECT 'é' AS prefix; SELEC 7").await;
+    assert_eq!(tags(&syntax_failure), b"EZ");
+    assert_eq!(syntax_failure[1].1, b"I");
+
+    let simple = client.query(&format!("SELECT 'é' AS prefix; {sql}; SELECT 7 AS suffix")).await;
+    assert_eq!(tags(&simple), b"TDCETDCZ");
+    assert_eq!(simple[7].1, b"I");
+    assert_eq!(rows(&simple), [vec![Some("é".as_bytes().to_vec())], vec![Some(b"7".to_vec())]]);
+    let (state, message, detail) = error_fields(&simple[3].1);
+    assert_eq!(state, "0A000");
+    assert_eq!(message, "Window function rank");
+    assert_eq!(detail["code"], "rtdb.sql/sql-unsupported");
+
+    for source in [sql.to_owned(), format!("COPY ({sql}) TO STDOUT WITH (FORMAT 'arrow-stream')")] {
+        client.parse("window", &source, &[]).await;
+        client.send(b'S', &[]).await;
+        let extended = client.through(b'Z').await;
+        assert_eq!(tags(&extended), b"EZ", "{source}");
+        assert_eq!(extended[1].1, b"I");
+        assert_eq!(error_fields(&extended[0].1), (state.clone(), message.clone(), detail.clone()), "{source}");
+    }
+
+    client.parse("window", &format!("PREPARE win AS {sql}"), &[]).await;
+    client.bind("", "window").await;
+    client.execute("", 0).await;
+    client.send(b'S', &[]).await;
+    let prepared = client.through(b'Z').await;
+    assert_eq!(tags(&prepared), b"12EZ");
+    assert_eq!(prepared[3].1, b"I");
+    assert_eq!(error_fields(&prepared[2].1), (state, message, detail));
+
+    let sql = "SELECT id, ROW_NUMBER() OVER (ORDER BY id + 1) AS rn FROM (VALUES (2), (1)) AS t(id) ORDER BY rn";
+    client.parse("window_rows", sql, &[]).await;
+    let mut describe = vec![b'S'];
+    describe.extend_from_slice(&cstring("window_rows"));
+    client.send(b'D', &describe).await;
+    client.bind("", "window_rows").await;
+    client.execute("", 0).await;
+    client.send(b'S', &[]).await;
+    let frames = client.through(b'Z').await;
+    assert_eq!(tags(&frames), b"1tT2DDCZ");
+    assert_eq!(frames[1].1, [0, 0]);
+    let mut description = 2u16.to_be_bytes().to_vec();
+    for field in ["id", "rn"] {
+        description.extend(cstring(field));
+        description.extend(0u32.to_be_bytes());
+        description.extend(0i16.to_be_bytes());
+        description.extend(20u32.to_be_bytes());
+        description.extend(8i16.to_be_bytes());
+        description.extend((-1i32).to_be_bytes());
+        description.extend(0i16.to_be_bytes());
+    }
+    assert_eq!(frames[2].1, description);
+    assert_eq!(rows(&frames), [vec![Some(b"1".to_vec()); 2], vec![Some(b"2".to_vec()); 2]]);
+    drop(client);
+    running.stop().await;
+}
+
+#[tokio::test]
 async fn whole_simple_markers_bypass_tokenization_and_preserve_transaction_status() {
     let running = Running::start(ServerConfig::default(), None).await;
     let mut client = Client::connect(&running.server, None).await;

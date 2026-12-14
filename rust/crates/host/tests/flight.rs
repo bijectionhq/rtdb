@@ -980,6 +980,42 @@ async fn schema_and_prepare_report_direct_parser_errors_and_keep_the_flight_sess
 }
 
 #[tokio::test]
+async fn flight_reports_reached_window_binding_and_exposes_only_public_window_fields() {
+    let running = Running::start(None, FlightTransport::default()).await;
+    let mut client = Client::connect(&running.server, None).await;
+    let sql = "SELECT RANK() OVER (ORDER BY missing)";
+    let command = CommandStatementQuery { query: sql.into(), transaction_id: None };
+    let request = client.request(FlightDescriptor::new_cmd(command.as_any().encode_to_vec()));
+    let describe_error = client.client.get_schema(request).await.unwrap_err();
+    let request = ActionCreatePreparedStatementRequest { query: sql.into(), transaction_id: None };
+    let prepare_error = client.action("CreatePreparedStatement", request.as_any().encode_to_vec().into()).await.unwrap_err();
+    for error in [describe_error, prepare_error] {
+        assert_eq!(error.code(), tonic::Code::Unimplemented);
+        assert_eq!(error.message(), "Window function rank");
+        let detail = rtdb_wire::grpc::decode_status_anomaly(&error).unwrap();
+        assert_eq!(detail.kind, rtdb_value::error::Kind::Unsupported(rtdb_value::error::UnsupportedKind::Unsupported));
+        assert_eq!(detail.code, detail.kind.code());
+        assert_eq!(detail.message.as_deref(), Some("Window function rank"));
+    }
+
+    let sql = "SELECT id, ROW_NUMBER() OVER (ORDER BY id + 1) AS rn FROM (VALUES (2), (1)) AS t(id) ORDER BY rn";
+    let prepared = client.prepare(sql, None).await;
+    let command = CommandPreparedStatementQuery { prepared_statement_handle: prepared.prepared_statement_handle };
+    let request = client.request(FlightDescriptor::new_cmd(command.as_any().encode_to_vec()));
+    let info = client.client.get_flight_info(request).await.unwrap().into_inner();
+    let schema = info.clone().try_decode_schema().unwrap();
+    let fields = schema.fields().iter().map(|field| (field.name().as_str(), field.data_type())).collect::<Vec<_>>();
+    assert_eq!(fields, [("id", &DataType::Int64), ("rn", &DataType::Int64)]);
+    let mut result = Vec::new();
+    for batch in client.redeem(&info).await {
+        assert_eq!(batch.schema().as_ref(), &schema);
+        result.extend((0..batch.num_rows()).map(|row| (integer(&batch, 0, row), integer(&batch, 1, row))));
+    }
+    assert_eq!(result, [(1, 1), (2, 2)]);
+    running.stop().await;
+}
+
+#[tokio::test]
 async fn uploaded_statement_errors_keep_direct_diagnostics_and_allow_the_next_update() {
     let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;

@@ -51,6 +51,29 @@ async fn sql_row_limit_opens_its_input_before_reading_the_limit_parameter() {
     assert_eq!(error.code.name, "rtdb.lang/division-by-zero");
 }
 
+#[tokio::test]
+async fn select_order_ordinals_and_qualified_columns_keep_distinct_targets() {
+    let source = "SELECT t.m AS n, t.n AS m FROM (VALUES (1, 2), (2, 1)) AS t(n, m) GROUP BY t.n, t.m";
+    for order in ["1", "n", "t.m"] {
+        assert_eq!(query(&format!("{source} ORDER BY {order}"), vec![]).await.unwrap(), [
+            vec![V::I64(1), V::I64(2)], vec![V::I64(2), V::I64(1)],
+        ], "{order}");
+    }
+    for order in ["2", "m", "t.n"] {
+        assert_eq!(query(&format!("{source} ORDER BY {order}"), vec![]).await.unwrap(), [
+            vec![V::I64(2), V::I64(1)], vec![V::I64(1), V::I64(2)],
+        ], "{order}");
+    }
+    for (order, message) in [
+        ("0", "SQL column positions start at one"),
+        ("3", "ORDER BY position is out of range"),
+        ("18446744073709551616", "SQL column positions start at one"),
+    ] {
+        let error = query(&format!("{source} ORDER BY {order}"), vec![]).await.unwrap_err();
+        assert_eq!((error.code.name, error.message.as_deref()), ("rtdb.sql/sql-error", Some(message)), "{order}");
+    }
+}
+
 #[test]
 fn sql_row_limit_syntax_rejects_expression_bounds_and_erased_limit_all() {
     let context = context();

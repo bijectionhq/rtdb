@@ -43,11 +43,38 @@ fn constructs_outside_the_reference_grammar_report_syntax_errors() {
 }
 
 #[test]
-fn batch_syntax_error_reports_correct_span() {
-    let sql = "SELECT 1;\n  SELECT CAST(a AS BLOB) FROM docs";
-    let statements = parse(sql).unwrap();
-    let error = statements.into_iter().nth(1).unwrap().bind(&Fixture, &PrepareOptions::default()).unwrap_err();
+fn a_cast_target_in_the_second_statement_fails_at_binding_with_its_original_span() {
+    let sql = "SELECT 'é';\n  SELECT CAST(a AS BLOB) FROM docs";
+    let mut statements = parse(sql).unwrap().into_iter();
+    let options = PrepareOptions::default();
+    assert!(matches!(statements.next().unwrap().bind(&Fixture, &options).unwrap().statement, Statement::Query(_)));
+    let error = statements.next().unwrap().bind(&Fixture, &options).unwrap_err();
     assert_eq!((error.category(), error.code.name), (AnomalyCategory::Incorrect, "rtdb.sql/sql-error"));
+    assert_eq!(error.message.as_deref(), Some("Errors parsing SQL statement:\n  - Cast type blob is not part of the XTDB SQL grammar"));
+    let start = sql.find("CAST").unwrap();
+    let end = sql.find(')').unwrap() + 1;
+    assert_eq!(error.context["span"], serde_json::json!({"start": start, "end": end}));
+    assert_eq!(error.context["position"], serde_json::json!(start + 1));
+    assert!(statements.next().is_none());
+}
+
+#[test]
+fn direct_script_diagnostics_keep_utf8_byte_coordinates_at_lexing_and_statement_end() {
+    let memory = MemoryBudget::new(1 << 20);
+    let source = "SELEC 1; SELECT 'é', @";
+    let error = rtdb_sql::parse_syntax_in(source, &memory).err().unwrap();
+    assert_eq!(error.code.name, "rtdb.sql/sql-error");
+    assert_eq!(error.message.as_deref(), Some("Invalid character in SQL source"));
+    let start = source.find('@').unwrap();
+    assert_eq!(error.context["span"], serde_json::json!({"start": start, "end": start + 1}));
+    assert_eq!(error.context["position"], serde_json::json!(start + 1));
+
+    let source = "SELECT 'é';\n SELECT 2 + /* tail */";
+    let error = rtdb_sql::parse_syntax_in(source, &memory).err().unwrap();
+    assert_eq!(error.code.name, "rtdb.sql/sql-error");
+    let end = source.find('+').unwrap() + 1;
+    assert_eq!(error.context["span"], serde_json::json!({"start": end, "end": end}));
+    assert_eq!(error.context["position"], serde_json::json!(end + 1));
 }
 
 #[test]
@@ -303,6 +330,27 @@ fn malformed_window_arguments_are_grammar_errors() {
         let error = rejection(&sql);
         assert_eq!((error.category(), error.code.name), (AnomalyCategory::Incorrect, "rtdb.sql/sql-error"), "{sql}");
         assert!(error.message.as_deref().unwrap().starts_with("Errors parsing SQL statement:\n  - "), "{sql}");
+    }
+}
+
+#[test]
+fn window_binding_preserves_declaration_callable_and_key_error_order() {
+    let call_grammar = "Errors parsing SQL statement:\n  - Window function abs is not part of the XTDB SQL grammar";
+    for (sql, code, message) in [
+        ("SELECT ABS(1) OVER missing WINDOW w AS (unseen)", "rtdb.sql/sql-error", "Unknown window unseen"),
+        ("SELECT ABS(1) OVER missing", "rtdb.sql/sql-error", call_grammar),
+        ("SELECT RANK() OVER (ORDER BY missing)", "rtdb.sql/sql-unsupported", "Window function rank"),
+        ("SELECT RANK() OVER (ORDER BY missing ROWS UNBOUNDED PRECEDING)", "rtdb.sql/sql-unsupported", "Window frames are unsupported"),
+        ("SELECT ROW_NUMBER() OVER (ORDER BY missing)", "rtdb.plan/column-not-found", "Column not found: missing"),
+        ("SELECT ROW_NUMBER() OVER (ORDER BY 1)", "rtdb.sql/sql-error", "Window ORDER BY has no output ordinal positions"),
+    ] {
+        let mut statements = parse(sql).unwrap().into_iter();
+        let error = statements.next().unwrap().bind(&Fixture, &PrepareOptions::default()).unwrap_err();
+        assert_eq!((error.code.name, error.message.as_deref()), (code, Some(message)), "{sql}");
+        if code == "rtdb.plan/column-not-found" {
+            let start = sql.find("missing").unwrap();
+            assert_eq!(error.context["span"], serde_json::json!({"start": start, "end": start + 7}), "{sql}");
+        }
     }
 }
 

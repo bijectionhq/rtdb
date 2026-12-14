@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use rtdb_columnar::read_value;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::PartitionState;
-use rtdb_plan::Statement;
+use rtdb_plan::{RelationNode, Statement};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_sql::{PrepareOptions};
 use rtdb_unit_store::cache::BufferPool;
@@ -39,6 +39,60 @@ async fn a_repeated_grouping_key_groups_once() {
     let mut rows = query("SELECT - t.col2 FROM (VALUES (1, 58), (2, 79), (3, 58)) AS t (col0, col2) GROUP BY t.col2, t.col2").await.unwrap();
     rows.sort_by_key(|row| match row[0] { V::I64(value) => value, _ => 0 });
     assert_eq!(rows, [vec![V::I64(-79)], vec![V::I64(-58)]]);
+}
+
+#[tokio::test]
+async fn current_grouping_lookup_collides_on_literal_whitespace() {
+    let rows = query("SELECT concat(v, 'a b') AS k FROM (VALUES ('x')) AS t(v) GROUP BY concat(v, 'a  b')").await.unwrap();
+    assert_eq!(rows, [vec![V::Utf8("xa  b".into())]]);
+
+    let source = "SELECT concat(v, 'ab') AS k FROM (VALUES ('x')) AS t(v) GROUP BY concat(v, 'a  b')";
+    let error = query(source).await.unwrap_err();
+    assert_eq!(error.code.name, "rtdb.sql/sql-error");
+    assert_eq!(error.message.as_deref(), Some("Column v must appear in GROUP BY or be used in an aggregate"));
+    let start = source.find("v,").unwrap();
+    assert_eq!(error.context["span"], serde_json::json!({"start": start, "end": start + 1}));
+}
+
+#[tokio::test]
+async fn a_grouped_correlated_value_uses_one_apply_and_projects_the_group_slot() {
+    let sql = "SELECT (SELECT t.n + 7) AS grouped FROM (VALUES (2)) AS t(n) GROUP BY (SELECT t.n + 7)";
+    let context = context();
+    let Statement::Query(plan) = prepare(sql, &context.catalog, &PrepareOptions::default()).unwrap().statement else { panic!("expected query") };
+    let RelationNode::Project { input, expressions } = plan.node() else { panic!("expected SELECT projection") };
+    let [projection] = expressions.as_slice() else { panic!("expected one public result field") };
+    assert_eq!(projection.field.name, "grouped");
+    let RelationNode::Aggregate { input, groups, .. } = input.node() else { panic!("expected grouping") };
+    let [group] = groups.as_slice() else { panic!("expected one group producer") };
+    let RelationNode::Apply { input, arguments, output: Some(output), .. } = input.node() else { panic!("expected group input Apply") };
+    assert_eq!(arguments.len(), 1);
+    assert_eq!(arguments[0].1, input.schema().fields()[0].expression());
+    assert_eq!(group.expr, output.expression());
+    assert_eq!(projection.expr, group.field.expression());
+    assert_eq!(query(sql).await.unwrap(), [vec![V::I64(9)]]);
+}
+
+#[tokio::test]
+async fn an_independent_correlated_projection_attaches_after_grouping() {
+    let sql = "SELECT (SELECT t.n + 7) AS grouped, (SELECT t.m + 8) AS independent \
+               FROM (VALUES (2, 5)) AS t(n, m) GROUP BY t.m, (SELECT t.n + 7)";
+    let context = context();
+    let Statement::Query(plan) = prepare(sql, &context.catalog, &PrepareOptions::default()).unwrap().statement else { panic!("expected query") };
+    let RelationNode::Project { input, expressions } = plan.node() else { panic!("expected SELECT projection") };
+    let [grouped_projection, independent_projection] = expressions.as_slice() else { panic!("expected two public result fields") };
+    let RelationNode::Apply { input, arguments, output: Some(output), .. } = input.node() else { panic!("expected projection Apply") };
+    assert_eq!(independent_projection.expr, output.expression());
+    let RelationNode::Aggregate { input, groups, .. } = input.node() else { panic!("expected grouping before projection Apply") };
+    let [column, grouped] = groups.as_slice() else { panic!("expected a column and a scalar subquery group") };
+    assert_eq!(column.field.name, "m");
+    assert_eq!(arguments.len(), 1);
+    assert_eq!(arguments[0].1, column.field.expression());
+    assert_eq!(grouped_projection.expr, grouped.field.expression());
+    let RelationNode::Apply { input, arguments, output: Some(output), .. } = input.node() else { panic!("expected group input Apply") };
+    assert_eq!(arguments.len(), 1);
+    assert_eq!(arguments[0].1, input.schema().fields()[0].expression());
+    assert_eq!(grouped.expr, output.expression());
+    assert_eq!(query(sql).await.unwrap(), [vec![V::I64(9), V::I64(13)]]);
 }
 
 #[tokio::test]
