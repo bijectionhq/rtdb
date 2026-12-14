@@ -1622,6 +1622,21 @@ mod tests {
             Arc::new(call(Some(epoch)).await.bind(replica(Arc::clone(writer), &request), Right::Read).unwrap())
         }
 
+        async fn protected_reading(writer: &Arc<HostedDatabase>, epoch: Option<u64>) -> ReadCall {
+            let rights = RightSet::only(Right::Read).with(Right::ReadProtected);
+            let principal = configured_for_orders("client", rights, writer.memory()).await;
+            let position = if epoch.is_some() {
+                writer.linearizable_head().await.unwrap().cut().basis.position()
+            } else {
+                0
+            };
+            let request = ReadRequest {
+                database: "orders".into(), selector: Some(proto::read_request::Selector::MinCut(position)), ..read()
+            };
+            Call::unbound(rtdb_effects::system::monotonic(), rtdb_effects::system::wall(),
+                principal, CancellationToken::new(), epoch).bind(replica(Arc::clone(writer), &request), Right::Read).unwrap()
+        }
+
         fn table() -> proto::Table {
             proto::Table { schema: "app".into(), name: "rows".into() }
         }
@@ -1815,7 +1830,7 @@ mod tests {
                 ..read()
             };
             let writer = Arc::new(HostedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&raw))), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open));
-            let read = reading(&writer, epoch).await;
+            let read = Arc::new(protected_reading(&writer, Some(epoch)).await);
             let mut replies = Arc::clone(&read).checked_read(DecodedRead::try_from(&request).unwrap()).await.unwrap().chunks;
             let page = replies.next().await.unwrap().unwrap();
             let seal = |number: usize| {
@@ -1900,11 +1915,16 @@ mod tests {
             assert!(advances.invalidated.iter().all(|event| event.observed.as_ref().unwrap().position >= grant.basis.position()));
             let (guarded, _) = send(3, Vec::new(), vec![typed::Guard::Witnessed { sealed: sealed.to_vec() }]).await.unwrap();
             assert!(matches!(guarded.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::AssertFailed { guard: 0 }))));
+            let unit_id = |id| {
+                let mut bytes = rtdb_value::unit_digest::HOME_UNIT_PREFIX.to_be_bytes().to_vec();
+                bytes.push(id);
+                bytes
+            };
             let put = |id: u8, place: &[u8]| typed::Mutation::Put {
                 table: table.clone(),
                 row: typed::PutRow {
                     bound_debits: Default::default(),
-                    id: vec![id], place: place.to_vec(), units: [vec![id]].into(),
+                    id: vec![id], place: place.to_vec(), units: [unit_id(id)].into(),
                     valid_from: None, valid_to: None, expires: None,
                     columns: [("category".into(), typed::Term::Value(Value::Utf8("chosen".into())))].into(),
                 },
@@ -1933,7 +1953,7 @@ mod tests {
             let current_recipe = &current.answers[1].answer_recipe;
             let guard = || typed::Guard::Answer { sealed: current_handle.to_vec(), recipe: current_recipe.to_vec() };
             let erase = |unit| typed::Mutation::Erase(typed::EraseUnits {
-                units: [vec![unit]].into(), permit: [7; 32], hold: None,
+                units: [unit_id(unit)].into(), permit: [7; 32], hold: None,
             });
             let (outside, _) = send(6, vec![erase(3)], Vec::new()).await.unwrap();
             assert!(matches!(outside.adapter, Some(typed::Evidence::Applied { .. })));
@@ -2007,7 +2027,8 @@ mod tests {
             let selection = family_query.predicate.as_mut().unwrap();
             selection.places.clear();
             selection.families = vec![bytes::Bytes::from_static(b"tenant")];
-            let mut answer = reading(&writer, epoch).await.checked_read(DecodedRead::try_from(&ReadRequest { queries: vec![query, family_query], ..read() }).unwrap())
+            let mut answer = Arc::new(protected_reading(&writer, Some(epoch)).await)
+                .checked_read(DecodedRead::try_from(&ReadRequest { queries: vec![query, family_query], ..read() }).unwrap())
                 .await.unwrap().chunks;
             let page = answer.next().await.unwrap().unwrap();
             let Some(proto::read_footprint::Dependency::Derived(sealed)) =
@@ -2065,20 +2086,14 @@ mod tests {
             assert!(matches!(family_changed.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::AssertFailed { guard: 0 }))));
         }
 
-        /// A selection of every place of `app.rows`, which only an interest bound to the writer epoch follows.
+        /// A selection of every place of `app.rows`.
         fn every_row() -> rtdb_typed::interest::Selection {
             typed_wire::selection(&proto::Selection { table: Some(table()), ..Default::default() }).unwrap()
         }
 
         /// A feed of `writer`'s database opened by a call bound to no writer epoch, under configured credentials.
         async fn feed(writer: &Arc<HostedDatabase>) -> FeedPort {
-            let rights = RightSet::only(Right::Read).with(Right::ReadProtected);
-            let principal = configured_for_orders("client", rights, writer.memory()).await;
-            let request = ReadRequest {
-                database: "orders".into(), selector: Some(proto::read_request::Selector::MinCut(0)), ..read()
-            };
-            let opened = Call::unbound(rtdb_effects::system::monotonic(), rtdb_effects::system::wall(),
-                principal, CancellationToken::new(), None).bind(replica(Arc::clone(writer), &request), Right::Read).unwrap();
+            let opened = protected_reading(writer, None).await;
             FeedPort::new(opened, None, RequestOrigin::default(), None, None)
         }
 
@@ -2329,7 +2344,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn an_every_place_interest_is_admitted_under_its_own_writer_epoch_on_a_feed_opened_without_one() {
+        async fn a_protected_feed_admits_every_place_and_checks_the_interests_writer_epoch() {
             let registers = Registers::in_memory();
             let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
             let (writer, epoch, _) = writer(&cell, &registers).await;
@@ -2337,8 +2352,8 @@ mod tests {
             let port = feed(&writer).await;
             let unbound = proto::InterestAuthority::default();
             let unbound = port.admit_authority(&unbound).await.unwrap();
-            let refused = port.admit(&unbound, &every_row()).await.err();
-            assert!(matches!(refused, Some(Reason::Unauthorized(_))), "every place needs the interest's own writer epoch");
+            port.admit(&unbound, &every_row()).await.unwrap();
+            assert_eq!(unbound.authority.writer_epoch, None);
             let bound = proto::InterestAuthority { writer_epoch: Some(epoch), ..Default::default() };
             let admitted = port.admit_authority(&bound).await.unwrap();
             port.admit(&admitted, &every_row()).await.unwrap();
