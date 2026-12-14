@@ -276,7 +276,7 @@ impl LiveTable {
         Ok(erases)
     }
 
-    pub(super) fn masking_erased(&self, erased: &LineageErasures, memory: &Arc<MemoryBudget>) -> Result<Option<(Self, BTreeSet<VersionId>)>> {
+    pub(in crate::live) fn masking_erased(&self, erased: &LineageErasures, memory: &Arc<MemoryBudget>) -> Result<Option<(Self, BTreeSet<VersionId>)>> {
         let mut events = Vec::new();
         let mut masked = false;
         let mut tombstones = BTreeSet::new();
