@@ -1980,6 +1980,26 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("terminal-principal-revocations", law, original, mutants)
 
+    def test_oidc_proof_is_preserved_in_login_and_chain_mutants(self):
+        for law, original, mutant in (
+            ("the verified account passes its credential proof into configured admission",
+             "self.configured_with_proof(account.identity, AccountProof::Proved, account.refresh)",
+             "self.configured_with_proof(account.identity, AccountProof::Proved, None)"),
+            ("a proved principal carries its provider proof through extraction",
+             "Some(ProvedAccount { identity: account.clone(), refresh: refresh.clone() })",
+             "Some(ProvedAccount { identity: account.clone(), refresh: None })"),
+            ("account capability renewal requires both credential proof and current roots",
+             "credentials.revalidate(identity.subject()).await?;",
+             ""),
+            ("account capability renewal requires both credential proof and current roots",
+             "credentials.revalidate(identity.subject()).await?;\n                    capability.check(WallTime::from_micros(now.0))?;",
+             "credentials.revalidate(identity.subject()).await?;"),
+            ("subscription renewal checks the current principal before reusing its proof",
+             "admitted.revalidate(rtdb_value::timestamp::Timestamp(now.as_micros())).await?;",
+             ""),
+        ):
+            self.check_rejected_replacements("oidc-proof-lifetime", law, original, (mutant,))
+
     def test_bound_capability_use_mutants(self):
         for law, original, mutant in (
             ("root positions compare only for the same target chain and observation source",

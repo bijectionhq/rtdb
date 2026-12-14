@@ -66,6 +66,7 @@ impl ChainAdmission {
     /// Admits a further chain presented inside an already admitted call (a watch subscription), keeping the
     /// admitted principal's account as its bearer.
     pub async fn subscription(&self, raw: &[u8], proof: ConnectionProof, admitted: &Principal, now: WallTime) -> Result<Arc<Principal>> {
+        admitted.revalidate(rtdb_value::timestamp::Timestamp(now.as_micros())).await?;
         let bearer = match admitted.proved_account() {
             Some(account) => ChainBearer::Account(account),
             None => ChainBearer::KeyOnly,

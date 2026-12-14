@@ -553,8 +553,8 @@ impl Authenticator {
     ) -> Result<MethodOutcome> {
         match &self.authentication {
             Authentication::OpenIdConnect(provider) => {
-                let (account, _) = provider.authenticate_client_credentials(id, secret).await?;
-                if self.method_for(Some(account.subject()), remote_address) != Some(Method::ClientCredentials) {
+                let account = provider.authenticate_client_credentials(id, secret).await?;
+                if self.method_for(Some(account.identity.subject()), remote_address) != Some(Method::ClientCredentials) {
                     return Err(Anomaly::from_code(crate::errors::FAILED, format!("Client credentials authentication failed for client: {id}")));
                 }
                 Ok(MethodOutcome::Proved(account))
@@ -572,18 +572,20 @@ impl Authenticator {
     }
 
     pub fn authenticate_trusted(&self, user: &str) -> Result<Arc<Principal>> {
-        self.configured(AccountIdentity::Local(UserName::new(user)?))
+        self.configured_with_proof(AccountIdentity::Local(UserName::new(user)?), AccountProof::Proved, None)
     }
 
-    pub fn configured(&self, account: AccountIdentity) -> Result<Arc<Principal>> {
-        self.configured_with_proof(account, AccountProof::Proved)
+    pub fn configured(&self, account: ProvedAccount) -> Result<Arc<Principal>> {
+        self.configured_with_proof(account.identity, AccountProof::Proved, account.refresh)
     }
 
     pub fn configured_named(&self, name: UserName) -> Result<Arc<Principal>> {
-        self.configured_with_proof(AccountIdentity::Local(name), AccountProof::Named)
+        self.configured_with_proof(AccountIdentity::Local(name), AccountProof::Named, None)
     }
 
-    fn configured_with_proof(&self, account: AccountIdentity, proof: AccountProof) -> Result<Arc<Principal>> {
+    fn configured_with_proof(
+        &self, account: AccountIdentity, proof: AccountProof, refresh: Option<Arc<oidc::Credentials>>,
+    ) -> Result<Arc<Principal>> {
         let policy = match (&self.authentication, &account) {
             (Authentication::SingleRootUser { .. }, AccountIdentity::Local(user)) if self.is_superuser(user.as_str()) => {
                 let grant = PolicyGrant::rights(RightSet::only(Right::Read).with(Right::Write)).with_control()?;
@@ -598,7 +600,7 @@ impl Authenticator {
             (Authentication::OpenIdConnect(provider), account) => provider.configured_policy(account),
             _ => AccessPolicy::for_account(None),
         };
-        Principal::admit(Authority::Configured { account, policy, proof, refresh: None }, &self.memory)
+        Principal::admit(Authority::Configured { account, policy, proof, refresh }, &self.memory)
     }
 
     pub fn admit_capability_chain(
@@ -627,7 +629,9 @@ impl Authenticator {
         let chain = decode_chain(raw)?;
         let roots = lookup.roots_for(chain.cell().as_str(), RootVersions::naming(chain.root(), chain.root_version())).await?;
         let admitted = roots.admit(&chain, proved_key, now)?;
-        self.build_capability_principal(bearer, admitted)
+        let principal = self.build_capability_principal(bearer, admitted)?;
+        principal.revalidate(Timestamp(now.as_micros())).await?;
+        Ok(principal)
     }
 
     /// Admits a login from the matched rule's [`MethodOutcome`], an optional capability chain,
@@ -685,13 +689,13 @@ impl Authenticator {
         }
     }
 
-    async fn prove_password(&self, user: &str, password: &str) -> Result<AccountIdentity> {
+    async fn prove_password(&self, user: &str, password: &str) -> Result<ProvedAccount> {
         match &self.authentication {
             Authentication::SingleRootUser { password: configured } => {
                 let expected = Sha256::digest(configured.expose().as_bytes());
                 let supplied = Sha256::digest(password.as_bytes());
                 if bool::from(expected.as_slice().ct_eq(supplied.as_slice())) && user == ROOT_USERNAME {
-                    Ok(AccountIdentity::Local(UserName::new(user)?))
+                    Ok(ProvedAccount { identity: AccountIdentity::Local(UserName::new(user)?), refresh: None })
                 } else {
                     Err(password_failed(user))
                 }
@@ -700,31 +704,23 @@ impl Authenticator {
                 if let Some(hash) = users.get(user)
                     && passwords.verify(hash, password).await?
                 {
-                    return Ok(AccountIdentity::Local(UserName::new(user)?));
+                    return Ok(ProvedAccount { identity: AccountIdentity::Local(UserName::new(user)?), refresh: None });
                 }
                 Err(password_failed(user))
             }
-            Authentication::OpenIdConnect(provider) => {
-                let (account, _) = provider.authenticate_password(user, password).await?;
-                Ok(account)
-            }
+            Authentication::OpenIdConnect(provider) => provider.authenticate_password(user, password).await,
             Authentication::Disabled | Authentication::InsecureLocalRoot => Err(password_failed(user)),
         }
     }
 
     pub async fn verify_password(&self, user: &str, password: &str) -> Result<Arc<Principal>> {
-        match &self.authentication {
-            Authentication::OpenIdConnect(provider) => provider.password(user, password).await,
-            Authentication::Disabled | Authentication::InsecureLocalRoot | Authentication::SingleRootUser { .. } | Authentication::UserList { .. } => {
-                let account = self.prove_password(user, password).await?;
-                self.configured(account)
-            }
-        }
+        self.configured(self.prove_password(user, password).await?)
     }
 
     pub async fn verify_client_credentials(&self, client_id: &str, client_secret: &str) -> Result<Arc<Principal>> {
         match &self.authentication {
-            Authentication::OpenIdConnect(provider) => provider.client_credentials(client_id, client_secret).await,
+            Authentication::OpenIdConnect(provider) =>
+                self.configured(provider.authenticate_client_credentials(client_id, client_secret).await?),
             _ => Err(Anomaly::from_code(crate::errors::CLIENT_CREDENTIALS_UNSUPPORTED, "Authenticator does not support client credentials")),
         }
     }
@@ -859,16 +855,29 @@ pub enum Identity {
     Key(KeyDigest),
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+/// An account returned by credential verification, with its provider proof lifetime.
+#[derive(Clone)]
+pub struct ProvedAccount {
+    identity: AccountIdentity,
+    refresh: Option<Arc<oidc::Credentials>>,
+}
+
+impl std::fmt::Debug for ProvedAccount {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ProvedAccount").field("identity", &self.identity).finish_non_exhaustive()
+    }
+}
+
+#[derive(Clone, Debug)]
 pub enum MethodOutcome {
-    Proved(AccountIdentity),
+    Proved(ProvedAccount),
     Named(UserName),
     NoRule,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug)]
 pub enum ChainBearer {
-    Account(AccountIdentity),
+    Account(ProvedAccount),
     KeyOnly,
 }
 
@@ -890,7 +899,7 @@ enum Authority {
         account: AccountIdentity,
         policy: AccessPolicy,
         proof: AccountProof,
-        refresh: Option<oidc::Credentials>,
+        refresh: Option<Arc<oidc::Credentials>>,
     },
     Capability {
         bearer: ChainBearer,
@@ -1049,7 +1058,7 @@ impl Principal {
     }
 
     pub fn account_capability(
-        account: AccountIdentity,
+        account: ProvedAccount,
         capability: AdmittedCapability,
         memory: &Arc<MemoryBudget>,
     ) -> Result<Arc<Self>> {
@@ -1067,7 +1076,7 @@ impl Principal {
             }
             Authority::Capability { bearer, capability } => {
                 let bearer_bytes = match bearer {
-                    ChainBearer::Account(account) => account.memory_bytes(),
+                    ChainBearer::Account(account) => account.identity.memory_bytes(),
                     ChainBearer::KeyOnly => 0,
                 };
                 let coverage_bytes = match capability.coverage() {
@@ -1104,7 +1113,7 @@ impl Principal {
     pub fn identity(&self) -> Identity {
         match &self.authority {
             Authority::Configured { account, .. }
-            | Authority::Capability { bearer: ChainBearer::Account(account), .. } => {
+            | Authority::Capability { bearer: ChainBearer::Account(ProvedAccount { identity: account, .. }), .. } => {
                 Identity::Account(account.clone())
             }
             Authority::Capability { bearer: ChainBearer::KeyOnly, capability } => {
@@ -1116,7 +1125,7 @@ impl Principal {
     pub fn account(&self) -> Option<&AccountIdentity> {
         match &self.authority {
             Authority::Configured { account, .. }
-            | Authority::Capability { bearer: ChainBearer::Account(account), .. } => Some(account),
+            | Authority::Capability { bearer: ChainBearer::Account(ProvedAccount { identity: account, .. }), .. } => Some(account),
             Authority::Capability { bearer: ChainBearer::KeyOnly, .. } => None,
         }
     }
@@ -1132,7 +1141,7 @@ impl Principal {
         match &self.authority {
             Authority::Configured { proof: AccountProof::Named, .. } => None,
             Authority::Configured { account, proof: AccountProof::Proved, .. }
-            | Authority::Capability { bearer: ChainBearer::Account(account), .. } => Some(match account {
+            | Authority::Capability { bearer: ChainBearer::Account(ProvedAccount { identity: account, .. }), .. } => Some(match account {
                 AccountIdentity::Local(user) => TenantMember::Local(user.as_str()),
                 AccountIdentity::Oidc { issuer, sub } => TenantMember::Oidc {
                     issuer: issuer.as_str(),
@@ -1154,10 +1163,13 @@ impl Principal {
         }
     }
 
-    pub fn proved_account(&self) -> Option<AccountIdentity> {
+    pub fn proved_account(&self) -> Option<ProvedAccount> {
         match &self.authority {
-            Authority::Configured { proof: AccountProof::Named, .. } => None,
-            _ => self.account().cloned(),
+            Authority::Configured { account, proof: AccountProof::Proved, refresh, .. } =>
+                Some(ProvedAccount { identity: account.clone(), refresh: refresh.clone() }),
+            Authority::Capability { bearer: ChainBearer::Account(account), .. } => Some(account.clone()),
+            Authority::Configured { proof: AccountProof::Named, .. }
+            | Authority::Capability { bearer: ChainBearer::KeyOnly, .. } => None,
         }
     }
 
@@ -1289,7 +1301,14 @@ impl Principal {
             Authority::Configured { account, refresh: Some(credentials), .. } => {
                 credentials.revalidate(account.subject()).await
             }
-            Authority::Capability { capability, .. } => capability.check(WallTime::from_micros(now.0)),
+            Authority::Capability { bearer, capability } => {
+                capability.check(WallTime::from_micros(now.0))?;
+                if let ChainBearer::Account(ProvedAccount { identity, refresh: Some(credentials) }) = bearer {
+                    credentials.revalidate(identity.subject()).await?;
+                    capability.check(WallTime::from_micros(now.0))?;
+                }
+                Ok(())
+            }
         }
     }
 }
@@ -1592,7 +1611,7 @@ mod tests {
         assert!(first.account().is_none());
         assert!(first.is_keyed_only());
 
-        let account = AccountIdentity::Local(UserName::new("alice").unwrap());
+        let account = ProvedAccount { identity: AccountIdentity::Local(UserName::new("alice").unwrap()), refresh: None };
         let with_account = authenticator
             .admit_capability_chain(
                 &chain_v1_reissued.encode_base64url().into_bytes(),
@@ -1602,8 +1621,8 @@ mod tests {
                 now,
             )
             .unwrap();
-        assert_eq!(with_account.identity(), Identity::Account(account.clone()));
-        assert_eq!(with_account.proved_account(), Some(account.clone()));
+        assert_eq!(with_account.identity(), Identity::Account(account.identity.clone()));
+        assert_eq!(with_account.proved_account().unwrap().identity, account.identity);
         assert!(!with_account.is_keyed_only());
         assert_eq!(first.receipt_namespace(), with_account.receipt_namespace());
 

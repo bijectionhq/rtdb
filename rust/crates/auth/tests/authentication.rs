@@ -80,7 +80,7 @@ async fn root_password_changes_method_without_granting_another_user_root() {
     let MethodOutcome::Named(name) = trust.trust_outcome(None, Some("127.0.0.1")).unwrap() else {
         panic!("trust must name the configured root account");
     };
-    let named = trust.configured(AccountIdentity::Local(name)).unwrap();
+    let named = trust.configured_named(name).unwrap();
     assert_eq!(named.configured_account(), principal.configured_account());
     assert_eq!(named.rights_on("rtdb"), principal.rights_on("rtdb"));
     assert!(auth.authenticate_default_trust().is_err());
@@ -90,7 +90,7 @@ async fn root_password_changes_method_without_granting_another_user_root() {
 async fn insecure_local_root_matches_only_loopback_peers() {
     let trust = open(AuthConfig::InsecureLocalRoot).await;
     for peer in [None, Some("localhost"), Some("192.0.2.1"), Some("::ffff:192.0.2.1")] {
-        assert_eq!(trust.trust_outcome(Some("rtdb"), peer).unwrap(), MethodOutcome::NoRule);
+        assert!(matches!(trust.trust_outcome(Some("rtdb"), peer).unwrap(), MethodOutcome::NoRule));
     }
     for peer in ["127.0.0.1", "::1", "::ffff:127.0.0.1"] {
         assert_eq!(trust.method_for(Some("rtdb"), Some(peer)), Some(Method::Trust));
@@ -157,10 +157,8 @@ async fn trust_names_only_when_a_rule_matches() {
         remote_address: Some(AddressBlock::parse("127.0.0.1").unwrap()),
     }];
     let auth = open(AuthConfig::UserList { users: BTreeMap::new(), rules, grants: Grants::new() }).await;
-    assert_eq!(auth.trust_outcome(Some("reader"), Some("127.0.0.2")).unwrap(), MethodOutcome::NoRule);
-    assert_eq!(
-        auth.trust_outcome(Some("reader"), Some("127.0.0.1")).unwrap(),
-        MethodOutcome::Named(UserName::new("reader").unwrap()),
-    );
-    assert_eq!(auth.trust_outcome(None, Some("127.0.0.1")).unwrap(), MethodOutcome::NoRule);
+    assert!(matches!(auth.trust_outcome(Some("reader"), Some("127.0.0.2")).unwrap(), MethodOutcome::NoRule));
+    assert!(matches!(auth.trust_outcome(Some("reader"), Some("127.0.0.1")).unwrap(),
+        MethodOutcome::Named(name) if name.as_str() == "reader"));
+    assert!(matches!(auth.trust_outcome(None, Some("127.0.0.1")).unwrap(), MethodOutcome::NoRule));
 }

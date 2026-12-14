@@ -274,6 +274,49 @@ async fn client_credentials_refresh_requires_expiry_and_uses_its_own_client() {
 }
 
 #[tokio::test]
+async fn login_outcomes_and_account_capabilities_keep_the_oidc_proof() {
+    use rtdb_crypto::ConnectionProof;
+    use rtdb_effects::WallTime;
+    use rtdb_trust::{
+        capability::{PoolRoots, PoolSigner, RootSet},
+        trust_roots::TrustRootFreshness,
+    };
+    use rtdb_value::names::{CellName, PoolName};
+
+    let (auth, script, clock) = setup(
+        vec![
+            (200, json!({"access_token":"access-0", "refresh_token":"refresh-0", "expires_in":1})),
+            (200, json!({"sub":"subject", "aud":"rtdb"})),
+            (200, json!({"access_token":"access-1", "expires_in":1})),
+            (200, json!({"sub":"foreign-subject", "aud":"rtdb"})),
+            (200, json!({"access_token":"access-2", "expires_in":1})),
+            (200, json!({"sub":"subject", "aud":"rtdb"})),
+        ],
+        false,
+    ).await;
+    let outcome = auth.resolve_password("login", "secret", None).await.unwrap();
+    let configured = auth.admit_login(outcome, None, ConnectionProof::Anonymous, None, Timestamp(1)).await.unwrap();
+
+    let pool = PoolName::try_from("pool".to_owned()).unwrap();
+    let cell = CellName::try_from("cell".to_owned()).unwrap();
+    let signer = PoolSigner::new(1, &[7; 32]);
+    let roots = Arc::new(TrustRootFreshness::new(clock.clone()));
+    roots.install(PoolRoots::new(pool.clone(), RootSet::genesis(), Some(signer.slot())), clock.now());
+    let key = [8; 32];
+    let chain = signer.issue(&cell, &pool, [1; 16], vec![7], key, Timestamp(1)).unwrap();
+    let capability = auth.admit_capability_chain(
+        &chain.encode_cbor(), ConnectionProof::Keyed(key),
+        ChainBearer::Account(configured.proved_account().unwrap()), &roots, WallTime::from_micros(1),
+    ).unwrap();
+    assert_eq!(capability.account(), configured.account());
+    clock.set(1_000_000);
+    assert_eq!(capability.revalidate(Timestamp(1_000_000)).await.unwrap_err().code, errors::REFRESH_FAILED);
+    configured.revalidate(Timestamp(1_000_000)).await.unwrap();
+    capability.revalidate(Timestamp(1_000_000)).await.unwrap();
+    assert_eq!(script.refreshes.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
 async fn oidc_checks_configured_audience_and_ignores_custom_issuer_claims() {
     let (auth, _, _) = setup(
         vec![

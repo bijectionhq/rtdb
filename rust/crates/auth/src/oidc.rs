@@ -15,7 +15,7 @@ use url::Url;
 
 use crate::{
     AccessPolicy, AccountIdentity, Authority, Grants, MethodRule,
-    OidcSub, Principal, Secret,
+    OidcSub, Principal, ProvedAccount, Secret,
 };
 
 #[derive(Clone, Debug)]
@@ -284,7 +284,7 @@ impl Provider {
 
     /// The UserInfo account of `token` and its refreshable credentials.
     /// RTDB reads only the UserInfo `sub` and `aud` claims.
-    async fn authenticate_token(self: &Arc<Self>, token: Token, grant: RefreshGrant) -> Result<(AccountIdentity, Credentials)> {
+    async fn authenticate_token(self: &Arc<Self>, token: Token, grant: RefreshGrant) -> Result<ProvedAccount> {
         let response = self.userinfo(&token).await?;
         if response.status != 200 {
             return Err(Anomaly::from_code(crate::errors::FAILED, format!("Failed to obtain user info from {}", self.userinfo_endpoint.authority()))
@@ -294,16 +294,16 @@ impl Provider {
             return Err(Anomaly::from_code(crate::errors::FAILED, "OIDC userinfo audience does not match configuration"));
         }
         let user = string(&response.body, "sub")?;
-        let account = AccountIdentity::Oidc { issuer: self.issuer.clone(), sub: OidcSub::new(user)? };
-        let credentials = Credentials { provider: Arc::clone(self), grant, token: Mutex::new(token) };
-        Ok((account, credentials))
+        let identity = AccountIdentity::Oidc { issuer: self.issuer.clone(), sub: OidcSub::new(user)? };
+        let refresh = Arc::new(Credentials { provider: Arc::clone(self), grant, token: Mutex::new(token) });
+        Ok(ProvedAccount { identity, refresh: Some(refresh) })
     }
 
     /// The configured principal of an authenticated OIDC account.
-    fn admit(&self, account: AccountIdentity, credentials: Credentials) -> Result<Arc<Principal>> {
-        let policy = self.configured_policy(&account);
+    fn admit(&self, account: ProvedAccount) -> Result<Arc<Principal>> {
+        let policy = self.configured_policy(&account.identity);
         Principal::admit(
-            Authority::Configured { account, policy, proof: crate::AccountProof::Proved, refresh: Some(credentials) },
+            Authority::Configured { account: account.identity, policy, proof: crate::AccountProof::Proved, refresh: account.refresh },
             &self.memory,
         )
     }
@@ -317,11 +317,10 @@ impl Provider {
     }
 
     async fn principal(self: &Arc<Self>, token: Token, grant: RefreshGrant) -> Result<Arc<Principal>> {
-        let (account, credentials) = self.authenticate_token(token, grant).await?;
-        self.admit(account, credentials)
+        self.admit(self.authenticate_token(token, grant).await?)
     }
 
-    pub async fn authenticate_password(self: &Arc<Self>, user: &str, password: &str) -> Result<(AccountIdentity, Credentials)> {
+    pub async fn authenticate_password(self: &Arc<Self>, user: &str, password: &str) -> Result<ProvedAccount> {
         let (started_at, response) = self.token(fields([
             ("grant_type", "password"),
             ("scope", "openid"),
@@ -337,16 +336,11 @@ impl Provider {
         self.authenticate_token(token, RefreshGrant::Password).await
     }
 
-    pub async fn password(self: &Arc<Self>, user: &str, password: &str) -> Result<Arc<Principal>> {
-        let (account, credentials) = self.authenticate_password(user, password).await?;
-        self.admit(account, credentials)
-    }
-
     pub async fn authenticate_client_credentials(
         self: &Arc<Self>,
         id: &str,
         secret: &str,
-    ) -> Result<(AccountIdentity, Credentials)> {
+    ) -> Result<ProvedAccount> {
         let (started_at, response) = self.token(fields([
             ("grant_type", "client_credentials"),
             ("scope", "openid"),
@@ -369,11 +363,6 @@ impl Provider {
             RefreshGrant::ClientCredentials { id: id.into(), secret: Secret::new(secret), _reservation: reservation },
         )
         .await
-    }
-
-    pub async fn client_credentials(self: &Arc<Self>, id: &str, secret: &str) -> Result<Arc<Principal>> {
-        let (account, credentials) = self.authenticate_client_credentials(id, secret).await?;
-        self.admit(account, credentials)
     }
 
     pub async fn device(self: &Arc<Self>) -> Result<DeviceAuthorization> {

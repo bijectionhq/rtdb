@@ -699,7 +699,7 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     let configured = footprint_reader(&["orders"]).await;
     let beside = auth.admit_capability_chain(
         &raw, rtdb_crypto::ConnectionProof::Keyed([7; 32]),
-        rtdb_auth::ChainBearer::Account(configured.account().unwrap().clone()), &watch.roots, wall_now,
+        rtdb_auth::ChainBearer::Account(configured.proved_account().unwrap()), &watch.roots, wall_now,
     ).unwrap();
     let empty_labels = configured_reader(&["orders"], rtdb_auth::PolicyGrant::scoped(
         RightSet::only(Right::Read), rtdb_value::labels::LabelScope::default(),

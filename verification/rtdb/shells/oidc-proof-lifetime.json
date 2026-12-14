@@ -1,0 +1,18 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/auth/src/lib.rs"],
+      "require": {
+        "the verified account passes its credential proof into configured admission": "pub fn configured\\(&self, account: ProvedAccount\\)[\\s\\S]+?self\\.configured_with_proof\\(account\\.identity, AccountProof::Proved, account\\.refresh\\)",
+        "a proved principal carries its provider proof through extraction": "pub fn proved_account\\(&self\\) -> Option<ProvedAccount> \\{\\s*match &self\\.authority \\{\\s*Authority::Configured \\{ account, proof: AccountProof::Proved, refresh, \\.\\. \\} =>\\s*Some\\(ProvedAccount \\{ identity: account\\.clone\\(\\), refresh: refresh\\.clone\\(\\) \\}\\),\\s*Authority::Capability \\{ bearer: ChainBearer::Account\\(account\\), \\.\\. \\} => Some\\(account\\.clone\\(\\)\\),",
+        "account capability renewal requires both credential proof and current roots": "Authority::Capability \\{ bearer, capability \\} => \\{\\s*capability\\.check\\(WallTime::from_micros\\(now\\.0\\)\\)\\?;\\s*if let ChainBearer::Account\\(ProvedAccount \\{ identity, refresh: Some\\(credentials\\) \\}\\) = bearer \\{\\s*credentials\\.revalidate\\(identity\\.subject\\(\\)\\)\\.await\\?;\\s*capability\\.check\\(WallTime::from_micros\\(now\\.0\\)\\)\\?;"
+      }
+    },
+    {
+      "paths": ["rust/crates/auth/src/chain.rs"],
+      "require": {
+        "subscription renewal checks the current principal before reusing its proof": "pub async fn subscription\\([\\s\\S]+?admitted\\.revalidate\\(rtdb_value::timestamp::Timestamp\\(now\\.as_micros\\(\\)\\)\\)\\.await\\?;\\s*let bearer = match admitted\\.proved_account\\(\\)"
+      }
+    }
+  ]
+}

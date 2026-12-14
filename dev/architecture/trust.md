@@ -37,6 +37,8 @@ User-list and OIDC account logins require an explicit matching authentication ru
 OIDC startup requires a nonempty configured audience, and login and renewal require the issuer's UserInfo response to match it.
 The provider's positive `expires_in` supplies the lifetime from the start of the token request on the monotonic clock.
 UserInfo must complete strictly before that deadline, and a cached token requires revalidation once the deadline is reached.
+Verified login results keep their renewable proof through configured admission, capability admission and watch subscription renewal.
+A capability that carries an OIDC account revalidates the account proof as well as the chain.
 A configured account has no rights on a database unless its grants name that database or include an explicit wildcard.
 An operation without a row filter requires unrestricted reader scope after checking the required configured right.
 Public-only grants and selected label grants receive the same typed `Unsupported(row-visibility)` refusal at that boundary.
