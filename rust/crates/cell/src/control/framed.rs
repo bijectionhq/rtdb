@@ -27,7 +27,7 @@ pub(super) fn operation(request: &Request) -> OperatorOperation {
         Request::ReadStaleWorkBound { founder } | Request::RaiseStaleWorkBound { founder, .. } =>
             OperatorTarget::Founder { founder: *founder.0.as_bytes() },
         Request::RebuildFenceRegisters { actor, lineage, .. } =>
-            OperatorTarget::FenceLineage { actor: *actor, lineage: lineage.as_str().to_owned() },
+            OperatorTarget::FenceLineage { actor: actor.digest(), lineage: lineage.as_str().to_owned() },
         Request::Create { name, pool, .. } => OperatorTarget::Create { pool: pool.as_str().to_owned(), name: name.clone() },
         Request::Fork { parent, child, .. } => OperatorTarget::Fork { parent: parent.clone(), child: child.clone() },
         Request::Drop { name } | Request::Restore { name, .. } | Request::DeclareLoss { name, .. }
