@@ -48,14 +48,12 @@ pub fn authorize_keyed_reaction(
     };
     let actor_revoked = tombstones.get(&actor::digest(Purpose::TerminalRevocation, &actor)).is_some();
     let grant_revoked = tombstones.get(&actor::authority_revocation(&requested.cell, provenance.origin())).is_some();
-    if decision::reaction_live(exact_event, same_authority, admitted.version(), current.version(), actor_revoked, grant_revoked) {
-        return Ok(Authorized { target: requested });
+    match decision::reaction_decision(exact_event, same_authority, admitted.version(), current.version(), actor_revoked, grant_revoked) {
+        decision::ReactionDecision::Admitted => Ok(Authorized { target: requested }),
+        decision::ReactionDecision::Revoked => Err(Anomaly::from_code(Kind::Forbidden(ForbiddenKind::ReactionAuthorityRevoked).code(),
+            "The authority that admitted the reaction's event is revoked")),
+        decision::ReactionDecision::Unverified => Err(super::invalid_grant()),
     }
-    if exact_event && same_authority && (actor_revoked || grant_revoked) {
-        return Err(Anomaly::from_code(Kind::Forbidden(ForbiddenKind::ReactionAuthorityRevoked).code(),
-            "The authority that admitted the reaction's event is revoked"));
-    }
-    Err(super::invalid_grant())
 }
 
 impl Authorized<ReactionTarget> {
@@ -105,6 +103,11 @@ mod tests {
             observed.observe(revoke(digest)).unwrap();
             let failure = authorize(target.clone(), position(8), &observed).err().unwrap();
             assert_eq!(failure.kind, Kind::Forbidden(ForbiddenKind::ReactionAuthorityRevoked));
+            let stale = authorize(target.clone(), position(6), &observed).err().unwrap();
+            assert_eq!(stale.code, super::super::invalid_grant().code);
+            let foreign = AuthorityPosition::from_coordinates(2, [1; 32], [3; 16], 8).unwrap();
+            let wrong_incarnation = authorize(target.clone(), foreign, &observed).err().unwrap();
+            assert_eq!(wrong_incarnation.code, super::super::invalid_grant().code);
         }
     }
 }

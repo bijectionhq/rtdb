@@ -1,4 +1,4 @@
-use crate::production::{allows, covers};
+use crate::production::{ReactionDecision, allows, covers, reaction_decision};
 use vstd::prelude::*;
 
 verus! {
@@ -36,15 +36,25 @@ verus! {
     {}
 
     fn reaction_refuses_each_terminal_tombstone_at_the_accepted_position(position: u64) {
-        let actor = crate::production::reaction_live(true, true, position, position, true, false);
-        let grant = crate::production::reaction_live(true, true, position, position, false, true);
-        assert(!actor && !grant);
+        let actor = reaction_decision(true, true, position, position, true, false);
+        let grant = reaction_decision(true, true, position, position, false, true);
+        assert(actor == ReactionDecision::Revoked && grant == ReactionDecision::Revoked);
     }
 
     fn reaction_needs_the_same_exact_event_and_current_authority() {
-        let different_event = crate::production::reaction_live(false, true, 2, 3, false, false);
-        let different_authority = crate::production::reaction_live(true, false, 2, 3, false, false);
-        let rolled_back = crate::production::reaction_live(true, true, 3, 2, false, false);
-        assert(!different_event && !different_authority && !rolled_back);
+        let different_event = reaction_decision(false, true, 2, 3, false, false);
+        let different_authority = reaction_decision(true, false, 2, 3, false, false);
+        let rolled_back = reaction_decision(true, true, 3, 2, false, false);
+        assert(different_event == ReactionDecision::Unverified);
+        assert(different_authority == ReactionDecision::Unverified);
+        assert(rolled_back == ReactionDecision::Unverified);
+    }
+
+    fn a_definite_revocation_requires_the_current_matching_observation(admitted: u64, accepted: u64)
+        requires accepted < admitted,
+    {
+        let stale = reaction_decision(true, true, admitted, accepted, true, true);
+        let foreign = reaction_decision(true, false, admitted, admitted, true, true);
+        assert(stale == ReactionDecision::Unverified && foreign == ReactionDecision::Unverified);
     }
 }

@@ -720,6 +720,7 @@ invariant ScopedCredentialEnforcesScope {
 -- A client tag grants no authority and changes no admission, revocation or reaction decision.
 -- Trust re-admits a keyed reaction for the exact event, birth, enrollment, firing and selected effect.
 -- The current authority observation must cover the recorded position in the same authority stream and incarnation.
+-- Trust attributes a typed revocation only after establishing those event and authority bindings.
 -- Either a matching actor tombstone or a matching admitting-authority tombstone refuses the reaction with its definite typed revocation outcome.
 -- A rebind refusal established by authenticated original-birth absence and a reaction revocation refusal are definite.
 

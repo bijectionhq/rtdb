@@ -11,6 +11,7 @@ Client entrypoints can reach only reviewed client Permit constructors, and host 
 Session and held-delivery waits pass the previously admitted placement into the catalog's reopen monitor.
 The monitor follows a reopen of that placement through a same-writer roll.
 Bound session waits also check current credential and Read authority before entering the monitor.
+The compiled keyed reaction decision selects the typed revocation verdict only when the authenticated event and current authority observation match the recorded provenance.
 It assumes authenticated Control and receipt observations and models one full issued key at a time.
 
 The AWS Private CA issuer and AWS HTTPS credential providers use the same outbound Smithy transport as storage and CloudWatch.
