@@ -392,6 +392,7 @@ The SWB1–SWB2 rows retire the staged helper and its checks.
 | Law | Binding and rejected mutation |
 | --- | --- |
 | Committed founder identity and authorized signer | `founder-authority` checks the same-cell Control member certificate against the regional trust, binds its exact key to the signature and checks the signed founder identity against the register key. The controls remove the cell or signing-key binding. |
+| SWB2 family inheritance | **REDESIGNED** for the E1 family policy read. The member's immutable birth record addresses the same live signed founder declaration. The control substitutes the member's ID for the inherited founder. |
 
 ## Governed live pending dues
 

@@ -14,8 +14,14 @@ const SIGNATURE_DOMAIN: &[u8] = b"rtdb.control/founder-authority/v1\0";
 pub struct FounderAuthority {
     cell: CellName,
     founder: [u8; 16],
-    stale_work_bound_micros: Option<u64>,
+    stale_work_bound: StaleWorkBound,
     entry_revision: NonZeroU64,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum StaleWorkBound {
+    Undeclared,
+    Declared(u64),
 }
 
 /// The edit is applied to the entire current signed body on each attempt.
@@ -35,13 +41,13 @@ impl FounderEdit {
         let mut next = current.clone();
         match self {
             Self::RaiseStaleWorkBound(requested) => {
-                if let Some(held) = current.stale_work_bound_micros {
+                if let StaleWorkBound::Declared(held) = current.stale_work_bound {
                     if requested == held { return Ok(FounderEditOutcome::Unchanged); }
                     if requested < held {
                         return Ok(FounderEditOutcome::Lowered);
                     }
                 }
-                next.stale_work_bound_micros = Some(requested);
+                next.stale_work_bound = StaleWorkBound::Declared(requested);
             }
         }
         next.entry_revision = advance(current.entry_revision)?;
@@ -53,19 +59,23 @@ impl FounderAuthority {
     pub fn birth(cell: CellName, database: [u8; 16]) -> Result<Self> {
         if database == [0; 16] { return Err(invalid("A founder has a nonzero database ID")); }
         Ok(Self {
-            cell, founder: database, stale_work_bound_micros: None, entry_revision: NonZeroU64::MIN,
+            cell, founder: database, stale_work_bound: StaleWorkBound::Undeclared, entry_revision: NonZeroU64::MIN,
         })
     }
 
     pub fn cell(&self) -> &CellName { &self.cell }
     pub fn founder(&self) -> [u8; 16] { self.founder }
     pub fn entry_revision(&self) -> NonZeroU64 { self.entry_revision }
-    pub fn stale_work_bound_micros(&self) -> Option<u64> { self.stale_work_bound_micros }
+    pub fn stale_work_bound(&self) -> StaleWorkBound { self.stale_work_bound }
 
     pub fn canonical_body(&self) -> Vec<u8> {
         proto::FounderAuthority {
             cell: self.cell.as_str().to_owned(), founder_database_id: self.founder.to_vec(),
-            stale_work_bound_micros: self.stale_work_bound_micros, entry_revision: self.entry_revision.get(),
+            stale_work_bound_micros: match self.stale_work_bound {
+                StaleWorkBound::Undeclared => None,
+                StaleWorkBound::Declared(micros) => Some(micros),
+            },
+            entry_revision: self.entry_revision.get(),
         }.encode_to_vec()
     }
 
@@ -74,7 +84,11 @@ impl FounderAuthority {
         let cell = CellName::try_from(wire.cell)?;
         let founder = array(wire.founder_database_id, "founder database")?;
         let entry_revision = positive(wire.entry_revision, "entry revision")?;
-        let value = Self { cell, founder, stale_work_bound_micros: wire.stale_work_bound_micros, entry_revision };
+        let stale_work_bound = match wire.stale_work_bound_micros {
+            None => StaleWorkBound::Undeclared,
+            Some(micros) => StaleWorkBound::Declared(micros),
+        };
+        let value = Self { cell, founder, stale_work_bound, entry_revision };
         if founder == [0; 16] || value.canonical_body() != body {
             return Err(invalid("The founder authority body is not canonical"));
         }
@@ -102,6 +116,7 @@ mod tests {
     fn founder_birth_and_stale_work_raise_keep_the_signed_identity() {
         let cell = CellName::try_from("c1".to_owned()).unwrap();
         let birth = FounderAuthority::birth(cell.clone(), [1; 16]).unwrap();
+        assert_eq!(birth.stale_work_bound(), StaleWorkBound::Undeclared);
         assert_eq!(FounderAuthority::from_canonical_body(&birth.canonical_body()).unwrap(), birth);
         assert_eq!(birth.entry_revision(), NonZeroU64::MIN);
 
@@ -109,7 +124,8 @@ mod tests {
         let FounderEditOutcome::Raised(current) = raise.apply(&birth).unwrap() else { panic!("expected a raise") };
         assert_eq!(current.cell(), &cell);
         assert_eq!(current.founder(), [1; 16]);
-        assert_eq!(current.stale_work_bound_micros(), Some(100));
+        assert_eq!(current.stale_work_bound(), StaleWorkBound::Declared(100));
+        assert_eq!(FounderAuthority::from_canonical_body(&current.canonical_body()).unwrap(), current);
         assert_eq!(current.entry_revision().get(), 2);
         assert!(matches!(raise.apply(&current).unwrap(), FounderEditOutcome::Unchanged));
         assert!(matches!(FounderEdit::RaiseStaleWorkBound(99).apply(&current).unwrap(), FounderEditOutcome::Lowered));

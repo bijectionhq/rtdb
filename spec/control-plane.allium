@@ -16,6 +16,9 @@
 -- Opening a committed founder entry or original accepted raise verifies its signature with the key in a same-cell Control member's certificate chain.
 -- Verify that chain against the configured regional trust at a time in its certified lifetime.
 -- A historical signer check applies only to a committed record and supplies no authority for a fresh caller.
+-- A family member names its founder in its immutable UnitStore birth record.
+-- The family authority read uses that founder's current signed entry for ordinary forks and declared-loss successors, including after an intermediate parent is disposed.
+-- A missing birth or founder entry refuses the opening.
 -- The authenticated Control operator owns the retry key for the named cell founder.
 -- The founder's immutable commissioning pool supplies the receipt watermark throughout its life.
 -- Control verifies the entire CAS predecessor and checks the admitted key against the pool watermark.

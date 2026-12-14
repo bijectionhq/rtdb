@@ -7090,3 +7090,7 @@ Rust regressions and the new static mutation control are written and remain unru
 
 - Written and unrun: `cargo test --locked -p rtdb-host --features hosted --lib keeper_owner_feed_replay_refuses_substituted_nested_and_inverted_ceilings_before_io`.
 - Qualify resumed keeper repair with the original ceiling during owner and range changes, and use the nested ceiling and vector-order comparisons as negative controls.
+## Erase B Wave 3 · founder declaration inheritance
+
+- Written and unrun: `cargo test --locked -p rtdb-cell --lib a_loss_successor_reads_the_live_founder_bound_after_its_parent_is_disposed` and `cargo test --locked -p rtdb-tx --lib founder_birth_and_stale_work_raise_keep_the_signed_identity`.
+- Rerun the founder-authority inheritance mutation in the final phase.

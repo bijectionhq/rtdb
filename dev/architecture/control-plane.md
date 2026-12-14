@@ -10,6 +10,9 @@ The desk's admission module checks caller authority and request policy before re
 The in-process founder raise first checks the Control caller and ownership of the retry key.
 Founder reads and retained successful decisions verify the stored signature under a same-cell Control member certificate anchored in the configured regional trust.
 The historical certificate check applies to records already committed to the Control register and allows those records to outlive the signing credential.
+The family policy read resolves the member's founder from its immutable UnitStore birth record and opens that founder's current signed declaration.
+It follows a direct founder identity through forks and declared loss, so an intermediate parent's disposal cannot remove or rewind the inherited bound.
+The signed body distinguishes an undeclared bound from a declared count of microseconds.
 The founder register binds receipts to the commissioning pool's watermark and keeps that scope across later routing changes.
 One tagged replacement stores the signed authority and the exact keyed outcome, so a retry after an ambiguous acknowledgement can reopen its original revision after later raises.
 A replacement may collect decisions at or below the confirmed watermark, which also refuses those keys at admission.

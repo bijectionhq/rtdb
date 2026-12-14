@@ -4,6 +4,7 @@ use std::num::NonZeroU64;
 
 use rtdb_identity::{NodeIdentity, PoolRole, Trust};
 use rtdb_tx::founder_authority::{FounderAuthority, FounderEdit, FounderEditOutcome, signing_bytes};
+use rtdb_unit_store::{crypt::lineage_secrets, unit_store::UnitStore};
 use rtdb_value::{error::{ConflictKind, IncorrectKind, Kind}, names::CellName};
 use serde::{Deserialize, Serialize};
 
@@ -132,6 +133,14 @@ impl ControlRecords {
         record.value.authority.verify(cell, db, trust)
     }
 
+    /// Reads the current declaration of the founder named by a member's immutable birth record.
+    pub(crate) async fn member_founder_authority(
+        &self, cell: &Cell, domain: &UnitStore, member: Db, trust: &Trust,
+    ) -> Result<FounderAuthority> {
+        let founder = lineage_secrets::lineage_of(domain, member.0).await?;
+        self.founder_authority(cell, Db(founder), trust).await
+    }
+
     /// Commits the keyed decision and the signed authority under the same register tag.
     pub(crate) async fn raise_stale_work_bound(
         &self, cell: &Cell, db: Db, request: FounderRaise, receipt: &ReceiptKey,
@@ -201,6 +210,7 @@ mod tests {
     use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
     use rtdb_identity::{NodeSubject, PoolAddress, UrnSubjectCodec, local::LocalAuthority};
     use rtdb_store::register::RegisterStore;
+    use rtdb_tx::founder_authority::StaleWorkBound;
     use rtdb_value::{error::{OutcomeEffect, Retry}, names::NodeId};
     use uuid::Uuid;
 
@@ -239,6 +249,38 @@ mod tests {
     }
 
     #[test]
+    fn a_loss_successor_reads_the_live_founder_bound_after_its_parent_is_disposed() {
+        let effects = DeterministicEffects::new(Seed(1), FaultPlan::empty()).unwrap();
+        let (opened, _) = MemoryBlobStore::new("founder-inheritance")
+            .open_with_retirement(&StorageRoot::root()).unwrap();
+        let records = ControlRecords::new(opened.registers);
+        effects.block_on(async {
+            let identity = control_identity(&effects).await;
+            let [founder, child, successor] = [2, 3, 4].map(|id| Db(Uuid::from_u128(id)));
+            let cell = Cell::new("c1");
+            let pool = Pool::new("commissioning");
+            let domain = rtdb_unit_store::memory::units();
+            records.create_founder_authority(&cell, founder, &pool, &identity).await.unwrap();
+            lineage_secrets::write_birth(&domain, founder.0, founder.0).await.unwrap();
+            lineage_secrets::write_birth(&domain, child.0, founder.0).await.unwrap();
+            lineage_secrets::write_birth(&domain, successor.0, child.0).await.unwrap();
+
+            let read = |member| records.member_founder_authority(&cell, &domain, member, identity.trust());
+            let inherited = read(child).await.unwrap();
+            assert_eq!(inherited.founder(), *founder.0.as_bytes());
+            assert_eq!(inherited.stale_work_bound(), StaleWorkBound::Undeclared);
+
+            lineage_secrets::forget_birth(&domain, child.0).await.unwrap();
+            assert!(read(child).await.is_err());
+            let retry = ReceiptKey { issued_at_millis: 100, principal: "operator".into(), key: "raise".into() };
+            let request = FounderRaise { expected_revision: inherited.entry_revision(), bound_micros: 10 };
+            let raised = records.raise_stale_work_bound(&cell, founder, request, &retry, 102, 1_000, &identity).await.unwrap();
+            assert_eq!(read(successor).await.unwrap(), raised);
+            assert_eq!(raised.stale_work_bound(), StaleWorkBound::Declared(10));
+        });
+    }
+
+    #[test]
     fn a_founder_raise_returns_its_installed_outcome_when_the_watermark_overtakes_its_cas() {
         let effects = DeterministicEffects::new(Seed(1), FaultPlan::empty()).unwrap();
         let blob = MemoryBlobStore::new("founder-watermark-race");
@@ -257,7 +299,7 @@ mod tests {
             let records = advance_after_write(&blob, &register, pool.clone(), retry.issued_at_millis);
             let raised = records.raise_stale_work_bound(&cell, founder, request, &retry, 102, 1_000, &identity).await.unwrap();
 
-            assert_eq!(raised.stale_work_bound_micros(), Some(10));
+            assert_eq!(raised.stale_work_bound(), StaleWorkBound::Declared(10));
             assert_eq!(raised.entry_revision().get(), 2);
             assert_eq!(plain.founder_authority(&cell, founder, identity.trust()).await.unwrap(), raised);
             assert_eq!(plain.founder_receipt_watermark(&pool).await.unwrap(), retry.issued_at_millis);
@@ -296,12 +338,12 @@ mod tests {
             let raise = |key, request| records.raise_stale_work_bound(&cell, founder, request, key, 102, 1_000, &identity);
             assert_eq!(raise(&retry, first).await.unwrap_err().code, rtdb_store::errors::OUTCOME_UNKNOWN);
             let original = records.founder_authority(&cell, founder, identity.trust()).await.unwrap();
-            assert_eq!(original.stale_work_bound_micros(), Some(10));
+            assert_eq!(original.stale_work_bound(), StaleWorkBound::Declared(10));
 
             let second_key = ReceiptKey { issued_at_millis: 101, key: "second".into(), ..retry.clone() };
             let second = FounderRaise { expected_revision: original.entry_revision(), bound_micros: 20 };
             let latest = raise(&second_key, second).await.unwrap();
-            assert_eq!(latest.stale_work_bound_micros(), Some(20));
+            assert_eq!(latest.stale_work_bound(), StaleWorkBound::Declared(20));
             assert_eq!(latest.entry_revision().get(), 3);
 
             records.advance_receipt_watermark(&Pool::new("another-pool"), retry.issued_at_millis).await.unwrap();
