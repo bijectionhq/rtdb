@@ -306,7 +306,7 @@
     },
     {
       "paths": [
-        "rust/crates/value/src/tenant.rs"
+        "rust/crates/value/src/domain/tenant.rs"
       ],
       "require": {
         "restricted audiences match the same tenant selector that publication derives": "TenantSelector::from_member\\(realm, member\\)\\.is_some_and\\(\\|selector\\| self\\.0\\.contains\\(\\&selector\\)\\)"

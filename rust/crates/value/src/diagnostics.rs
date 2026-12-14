@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, fmt};
 
 use crate::error::{Anomaly, AnomalyCategory};
-use crate::type_edn::TypeForm;
+use crate::compat::type_edn::TypeForm;
 use serde::{Serialize, Serializer, ser::{SerializeMap, SerializeSeq}};
 use serde_json::Value;
 
@@ -164,7 +164,7 @@ fn write_type_sequence(values: &[Value], open: &str, close: &str, output: &mut i
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::type_edn::{TypeForm, vector_type_data};
+    use crate::compat::type_edn::{TypeForm, vector_type_data};
 
     #[test]
     fn vector_type_context_projects_without_losing_its_transit_identity() {

@@ -4,9 +4,10 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
+use super::names::CellName;
+
 use crate::{
     error::{Anomaly, Code, IncorrectKind, Kind, Result},
-    names::CellName,
     ordered_hex::hex_bytes,
     uri::UriParts,
 };
