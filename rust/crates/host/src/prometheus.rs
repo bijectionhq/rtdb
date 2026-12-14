@@ -160,23 +160,25 @@ mod tests {
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_observe::CatalogMetrics;
 
-    #[tokio::test]
-    async fn host_registers_keyhome_secondary_repair_counter_with_prometheus_help() {
+    #[test]
+    fn host_registers_keyhome_secondary_repair_counter_with_prometheus_help() {
         let det = rtdb_effects::deterministic::DeterministicEffects::new(
             rtdb_effects::deterministic::Seed(1),
             rtdb_effects::deterministic::FaultPlan::empty(),
         ).unwrap();
         let memory = MemoryBudget::new(1 << 22);
         let registry = rtdb_metrics::Registry::new("node-1", Arc::clone(&memory), Arc::clone(det.effects().monotonic())).unwrap();
-        let home = keyhome::KeyHome::open("test",
-            Arc::new(keyhome::MemoryKeyBucket::new("primary")),
-            Arc::new(keyhome::MemoryKeyBucket::new("secondary")),
-        ).await.unwrap();
-        let _registration = register_key_home(&registry, Arc::new(home)).unwrap();
-        let rows = registry.metrics().unwrap();
-        let bytes = render(rows.rows(), &memory).unwrap();
-        let text = std::str::from_utf8(&bytes).unwrap();
-        assert!(text.contains(SECONDARY_REPAIR_STUCK_TOTAL));
-        assert!(text.contains("Repairs of a corrupt secondary key-home copy refused, each awaiting an operator"));
+        det.block_on(async {
+            let home = keyhome::KeyHome::open("test",
+                Arc::new(keyhome::MemoryKeyBucket::new("primary")),
+                Arc::new(keyhome::MemoryKeyBucket::new("secondary")),
+            ).await.unwrap();
+            let _registration = register_key_home(&registry, Arc::new(home)).unwrap();
+            let rows = registry.metrics().unwrap();
+            let bytes = render(rows.rows(), &memory).unwrap();
+            let text = std::str::from_utf8(&bytes).unwrap();
+            assert!(text.contains(SECONDARY_REPAIR_STUCK_TOTAL));
+            assert!(text.contains("Repairs of a corrupt secondary key-home copy refused, each awaiting an operator"));
+        });
     }
 }
