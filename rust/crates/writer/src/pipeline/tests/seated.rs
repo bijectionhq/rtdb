@@ -2925,11 +2925,12 @@ async fn a_burst_batch_refused_again_after_its_one_resend_fails_its_writes_and_t
 #[tokio::test]
 async fn an_unknown_burst_outcome_is_unknown_to_its_write_and_the_writer_recovers_before_writing_on() {
     let cell = Cell::new();
-    cell.create(DATABASE).await;
     let (inner, registers) = cell.logs.scoped_handle(1);
     let faults = Arc::new(FaultLog::new(inner.as_ref().clone()));
     let log = cell.logs.database_log(Arc::clone(&faults), DATABASE).pool().with_scoped_heads(registers).database(DATABASE);
-    let cold = log.head().await.unwrap();
+    let empty = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).unwrap();
+    rtdb_fold_persisted::durable_roots::put_birth_root(cell.store.as_ref(), DATABASE, &empty, None).await.unwrap();
+    let cold = log.create(empty.root).await.unwrap();
     let writer = wake(&cell, &log, cold).await;
     let before = log.observe_head().await.unwrap();
     let handle = crate::WriterHandle::new(writer);
