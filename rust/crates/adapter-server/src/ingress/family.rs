@@ -230,7 +230,7 @@ impl RoutedIngress {
         opening: &proto::ReadRequest,
         member: proto::FamilyScanMember,
     ) -> Result<proto::FamilyScanResult, Status> {
-        let target = PoolName::try_from(member.pool).map_err(anomaly)?;
+        let target = PoolName::try_from(member.pool).map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))?;
         let mut body = member.request.ok_or_else(unavailable)?;
         if &target == home
             || body.delegation.is_some()
