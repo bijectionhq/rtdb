@@ -558,8 +558,10 @@ mod tenant_admission_tests {
             let ReadConsistency::Bounded(read) = ReadConsistency::of(None, None, Some(0)) else { unreachable!() };
             let database = Reading::Replica { attachment, read, name: "orders".to_owned(), covering_seal: None };
             let call = Call::unbound(Arc::clone(&monotonic), Arc::clone(effects.wall()), Arc::clone(&principal),
-                CancellationToken::new(), None).bind(database, Right::Read).unwrap();
-            FeedPort::new(call, Some(chains.clone()), RequestOrigin { proof, ..Default::default() }, Some(pool.to_string()), None)
+                CancellationToken::new(), None).bind(database, Right::Read)?;
+            Ok::<_, rtdb_value::error::Anomaly>(FeedPort::new(
+                call, Some(chains.clone()), RequestOrigin { proof, ..Default::default() }, Some(pool.to_string()), None,
+            ))
         };
         let restricted = |key_digest| AttachmentAccess::from_birth(cell.clone(), TenantAccess::Restricted {
             identities: TenantSelectors::try_from(std::collections::BTreeSet::from([
@@ -568,7 +570,7 @@ mod tenant_admission_tests {
         });
         let interest = proto::InterestAuthority { capability_chain: chain.into(), writer_epoch: None };
         let granted = restricted(member.slot().key().digest());
-        let admitted = port(granted.clone(), proof, birth_key.clone()).admit_authority(&interest).await.unwrap();
+        let admitted = port(granted.clone(), proof, birth_key.clone()).unwrap().admit_authority(&interest).await.unwrap();
         assert_eq!(admitted.scope, ReaderScope::scoped(scope));
         for access in [
             AttachmentAccess::default(),
@@ -576,9 +578,10 @@ mod tenant_admission_tests {
             AttachmentAccess::from_birth(cell.clone(), TenantAccess::restricted(TenantSelectors::for_local(cell.clone(), "orders", None).unwrap())),
             restricted(connection_key),
         ] {
-            assert!(port(access, proof, birth_key.clone()).admit_authority(&interest).await.is_err());
+            assert!(port(access, proof, birth_key.clone()).unwrap().admit_authority(&interest).await.is_err());
         }
-        assert!(port(granted.clone(), ConnectionProof::Keyed([4; 32]), birth_key).admit_authority(&interest).await.is_err());
-        assert!(port(granted, proof, vec![1]).admit_authority(&interest).await.is_err());
+        assert!(port(granted.clone(), ConnectionProof::Keyed([4; 32]), birth_key).unwrap().admit_authority(&interest).await.is_err());
+        let wrong_birth = port(granted, proof, vec![1]).err().unwrap();
+        assert_eq!(wrong_birth.code, rtdb_trust::errors::WORKLOAD_GRANT);
     }
 }
