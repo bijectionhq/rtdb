@@ -139,7 +139,7 @@ fn ending_step(admission: &DisposalAdmission) -> kernel_step::EndingStep<Option<
         DisposalAdmission::Retired(ending) | DisposalAdmission::Tombstoned { ending, .. } => match ending {
             RecordedEnding::Terminal { .. } => kernel_step::EndingStep::Dropped,
             RecordedEnding::UnsealedFork { end } => kernel_step::EndingStep::UnsealedFork {
-                end_position: end, inherited_cut: end,
+                end_position: *end, inherited_cut: *end,
             },
             RecordedEnding::Unborn => kernel_step::EndingStep::Unborn,
             RecordedEnding::DeclaredLoss => kernel_step::EndingStep::Lost(None),
