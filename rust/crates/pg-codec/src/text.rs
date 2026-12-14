@@ -5,8 +5,6 @@ use crate::{PgType, interval::parse as interval};
 
 mod column;
 pub use column::{read_text_column, read_vector_column, tstzrange_field};
-mod wal_array;
-pub use wal_array::{WalArrayRow, WalListColumn, WalListRow, read_wal_array};
 mod json_input;
 use json_input::read_json;
 
