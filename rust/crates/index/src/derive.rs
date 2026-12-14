@@ -159,7 +159,7 @@ pub fn signed<I: ProjectableImage>(
 }
 
 pub fn carries_valid_slices(projection: &Projection) -> bool {
-    matches!(projection.kind, Kind::Text { .. } | Kind::Vector { .. } | Kind::Spatial { .. }) || whole_slices(projection)
+    matches!(projection.kind, Kind::Text { .. } | Kind::SqlText { .. } | Kind::Vector { .. } | Kind::Spatial { .. }) || whole_slices(projection)
 }
 
 pub fn whole_slices(projection: &Projection) -> bool {

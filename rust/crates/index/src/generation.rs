@@ -212,7 +212,7 @@ impl IndexSurface {
     pub fn of(kind: &Kind) -> &'static [IndexSurface] {
         match kind {
             Kind::Vector { .. } => &[Self::Sections, Self::Head, Self::Router],
-            Kind::Ordered(_) | Kind::Text { .. } | Kind::Spatial { .. } => &[Self::Sections, Self::Head],
+            Kind::Ordered(_) | Kind::Text { .. } | Kind::SqlText { .. } | Kind::Spatial { .. } => &[Self::Sections, Self::Head],
         }
     }
 }
@@ -220,6 +220,7 @@ impl IndexSurface {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::projection::{SpatialEncoding, VectorEncoding};
 
     fn generation(byte: u8, staged_at: u64) -> Generation { Generation { identity: [byte; 32], staged_at } }
 
@@ -241,8 +242,8 @@ mod tests {
 
     #[test]
     fn only_a_vector_index_keeps_a_router_surface() {
-        assert!(IndexSurface::of(&Kind::Vector { column: "v".to_owned(), dimensions: 2, model: None, router: crate::projection::RouterScheme::LearnedPerPlace }).contains(&IndexSurface::Router));
-        assert!(!IndexSurface::of(&Kind::Spatial { column: "at".to_owned() }).contains(&IndexSurface::Router));
+        assert!(IndexSurface::of(&Kind::Vector { column: "v".to_owned(), dimensions: 2, encoding: VectorEncoding::Typed { model: None }, router: crate::projection::RouterScheme::LearnedPerPlace }).contains(&IndexSurface::Router));
+        assert!(!IndexSurface::of(&Kind::Spatial { column: "at".to_owned(), encoding: SpatialEncoding::TypedPoint }).contains(&IndexSurface::Router));
     }
 
     #[test]

@@ -118,11 +118,27 @@ pub enum Kind {
     Ordered(Ordered),
     /// One document entry per version (its token count) and one term entry per distinct token (its frequency).
     Text { column: String, analyzer: Analyzer },
-    /// One entry per version holding a point, keyed by the leaf cell of the point.
-    Spatial { column: String },
+    /// Text keyed by the physical SQL row IID.
+    SqlText { column: String, analyzer: Analyzer },
+    /// Spatial postings keyed by the declared cell or cover encoding.
+    Spatial { column: String, encoding: SpatialEncoding },
     /// One entry per version holding a finite nonzero vector, keyed by its router generation and cell path.
     /// The declared column width and the cell and code recipe are part of the projection's identity.
-    Vector { column: String, dimensions: u16, model: Option<String>, router: RouterScheme },
+    Vector { column: String, dimensions: u16, encoding: VectorEncoding, router: RouterScheme },
+}
+
+/// The spatial posting format selected by the declaration.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SpatialEncoding {
+    TypedPoint,
+    SqlCover { spec: Vec<u8> },
+}
+
+/// The vector operands and postings selected by the declaration.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum VectorEncoding {
+    Typed { model: Option<String> },
+    SqlCosine,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -183,7 +199,7 @@ pub fn vector_cell_prefix(place: &[u8], generation: u64, path: &[u32]) -> Vec<u8
 pub const SQL_VECTOR_EXCEPTIONS: u64 = u64::MAX;
 pub const SQL_VECTOR_NULL: u8 = 0;
 pub const SQL_VECTOR_RESIDUAL: u8 = 1;
-pub const SQL_VECTOR_RECIPE: &[u8] = b"sql-cosine-f64-with-flat-exceptions-v1";
+const SQL_VECTOR_RECIPE: &[u8] = b"sql-cosine-f64-with-flat-exceptions-v1";
 
 /// The leading byte of a text document entry's key after its place and partitions.
 pub const TEXT_DOCUMENT: u8 = 0;
@@ -276,13 +292,13 @@ impl Projection {
                 for column in columns { text(&mut digest, column); }
                 if let Ordered::TotalClearance { column, .. } = ordered { text(&mut digest, column); }
             }
-            Kind::Text { column, analyzer } => {
+            Kind::Text { column, analyzer } | Kind::SqlText { column, analyzer } => {
                 digest.update([2]);
                 text(&mut digest, column);
                 text(&mut digest, analyzer.name());
                 digest.update(rtdb_text::ANALYZER_VERSION.to_be_bytes());
             }
-            Kind::Spatial { column } => {
+            Kind::Spatial { column, .. } => {
                 digest.update([3]);
                 text(&mut digest, column);
                 text(&mut digest, rtdb_geometry::cells::RECIPE);
@@ -314,12 +330,25 @@ impl Projection {
             digest.update(backfills);
         }
         let declared = digest.finalize();
-        if let Kind::Vector { model: Some(model), .. } = &self.kind {
-            let mut named = Sha256::new_with_prefix(b"rtdb.index.v1/embedding-model\0").chain_update(declared);
-            text(&mut named, model);
-            named.finalize().into()
-        } else {
-            declared.into()
+        match &self.kind {
+            Kind::SqlText { .. } => Sha256::new_with_prefix(b"rtdb.index.v1/sql-row-iid\0")
+                .chain_update(declared).finalize().into(),
+            Kind::Vector { encoding: VectorEncoding::SqlCosine, .. } => {
+                Sha256::new_with_prefix(b"rtdb.index.v1/sql-row-iid\0")
+                    .chain_update(declared).chain_update(SQL_VECTOR_RECIPE).finalize().into()
+            }
+            Kind::Spatial { encoding: SpatialEncoding::SqlCover { spec }, .. } => {
+                Sha256::new_with_prefix(b"rtdb.index.v1/sql-spatial-iid\0")
+                    .chain_update(declared).chain_update(rtdb_geometry::spatial_index::ENCODING)
+                    .chain_update(spec).finalize().into()
+            }
+            Kind::Vector { encoding: VectorEncoding::Typed { model: Some(model) }, .. } => {
+                let mut named = Sha256::new_with_prefix(b"rtdb.index.v1/embedding-model\0").chain_update(declared);
+                text(&mut named, model);
+                named.finalize().into()
+            }
+            Kind::Ordered(_) | Kind::Text { .. } | Kind::Spatial { encoding: SpatialEncoding::TypedPoint, .. }
+            | Kind::Vector { encoding: VectorEncoding::Typed { model: None }, .. } => declared.into(),
         }
     }
 
@@ -371,7 +400,7 @@ impl Projection {
                 }
                 entries.push((keyed(&body), filters, self.contribution(row, 0)));
             }
-            Kind::Text { column, analyzer } => {
+            Kind::Text { column, analyzer } | Kind::SqlText { column, analyzer } => {
                 let text = match row.field(column) { FieldValue::Utf8(text) => text, _ => "" };
                 let (length, frequencies) = analyze_document(*analyzer, text);
                 entries.push((keyed(&[TEXT_DOCUMENT]), filters.clone(), self.contribution(row, i64::from(length))));
@@ -382,30 +411,35 @@ impl Projection {
                     entries.push((keyed(&body), payload, Summary { rows: 1, length: i64::from(frequency), sums: vec![0; self.sums.len()] }));
                 }
             }
-            Kind::Spatial { column } => {
+            Kind::Spatial { column, .. } => {
                 row.spatial(column).project(|key, residual| {
                     let payload = [filters.as_slice(), residual].concat();
                     entries.push((keyed(key), payload, self.contribution(row, 0)));
                 });
             }
-            Kind::Vector { column, dimensions, .. } => {
+            Kind::Vector { column, dimensions, encoding, .. } => {
                 let mut payload = filters;
-                let vector = match row.sql_vector(column) {
-                    Some(SqlVector::Numeric { exact, routing: point }) if point.len() == usize::from(*dimensions) => {
-                        payload.extend(exact.iter().flat_map(|component| component.to_be_bytes()));
-                        std::borrow::Cow::Owned(point)
-                    }
-                    Some(other) => {
-                        if routing.generation() == 0 {
-                            let mut body = SQL_VECTOR_EXCEPTIONS.to_be_bytes().to_vec();
-                            body.push(if matches!(other, SqlVector::Null) { SQL_VECTOR_NULL } else { SQL_VECTOR_RESIDUAL });
-                            entries.push((keyed(&body), payload, self.contribution(row, 0)));
-                        }
-                        return Derived { entries };
-                    }
-                    None => {
+                let vector = match encoding {
+                    VectorEncoding::Typed { .. } => {
                         let FieldValue::Vector(vector) = row.field(column) else { return Derived::default() };
                         vector
+                    }
+                    VectorEncoding::SqlCosine => {
+                        let Some(value) = row.sql_vector(column) else { return Derived::default() };
+                        match value {
+                            SqlVector::Numeric { exact, routing: point } if point.len() == usize::from(*dimensions) => {
+                                payload.extend(exact.iter().flat_map(|component| component.to_be_bytes()));
+                                std::borrow::Cow::Owned(point)
+                            }
+                            other => {
+                                if routing.generation() == 0 {
+                                    let mut body = SQL_VECTOR_EXCEPTIONS.to_be_bytes().to_vec();
+                                    body.push(if matches!(other, SqlVector::Null) { SQL_VECTOR_NULL } else { SQL_VECTOR_RESIDUAL });
+                                    entries.push((keyed(&body), payload, self.contribution(row, 0)));
+                                }
+                                return Derived { entries };
+                            }
+                        }
                     }
                 };
                 if vector.len() != usize::from(*dimensions) || vector.iter().any(|component| !component.is_finite())
@@ -448,9 +482,9 @@ impl Projection {
             Kind::Ordered(Ordered::Total { group_by } | Ordered::KeptTotal { group_by }
                 | Ordered::ExpiryFoldedTotal { group_by, .. }) => group_by.iter().any(String::is_empty),
             Kind::Ordered(Ordered::TotalClearance { scope, column }) => column.is_empty() || scope.iter().any(String::is_empty),
-            Kind::Text { column, .. } | Kind::Spatial { column } => column.is_empty(),
-            Kind::Vector { column, dimensions, model, .. } => column.is_empty() || *dimensions == 0
-                || model.as_ref().is_some_and(String::is_empty),
+            Kind::Text { column, .. } | Kind::SqlText { column, .. } | Kind::Spatial { column, .. } => column.is_empty(),
+            Kind::Vector { column, dimensions, encoding, .. } => column.is_empty() || *dimensions == 0
+                || matches!(encoding, VectorEncoding::Typed { model: Some(model) } if model.is_empty()),
         };
         let mut sums: Vec<_> = self.sums.iter().map(SumColumn::name).collect();
         sums.sort();
@@ -569,10 +603,10 @@ mod tests {
 
     #[test]
     fn spatial_and_vector_versions_without_a_usable_value_derive_nothing() {
-        let spatial = projection(Kind::Spatial { column: "at".to_owned() });
+        let spatial = projection(Kind::Spatial { column: "at".to_owned(), encoding: SpatialEncoding::TypedPoint });
         assert_eq!(spatial.derive(&version(1, [("at", Owned::Point(2.35, 48.85))]), &FlatRouting).entries.len(), 1);
         assert!(spatial.derive(&version(1, [("at", Owned::Point(f64::NAN, 0.0))]), &FlatRouting).entries.is_empty());
-        let vector = projection(Kind::Vector { column: "v".to_owned(), dimensions: 2, model: None, router: crate::projection::RouterScheme::LearnedPerPlace });
+        let vector = projection(Kind::Vector { column: "v".to_owned(), dimensions: 2, encoding: VectorEncoding::Typed { model: None }, router: crate::projection::RouterScheme::LearnedPerPlace });
         assert_eq!(vector.derive(&version(1, [("v", Owned::Vector(vec![0.5, -0.5]))]), &FlatRouting).entries.len(), 1);
         assert!(vector.derive(&version(1, [("v", Owned::Vector(vec![0.5]))]), &FlatRouting).entries.is_empty());
         assert!(vector.derive(&version(1, [("v", Owned::Vector(vec![0.0, -0.0]))]), &FlatRouting).entries.is_empty());

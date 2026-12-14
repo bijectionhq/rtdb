@@ -2,8 +2,6 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
-use sha2::{Digest, Sha256};
-
 use rtdb_catalog::Admission;
 use crate::{history::DbHead, live::{sql_place, sql_place_key}, read::Partition, snapshot::Snapshot};
 use rtdb_budget::memory::MemoryBudget;
@@ -15,7 +13,7 @@ use rtdb_format::{
     vector_index_spec::{VECTOR_KIND, VectorSpec, cosine_components},
 };
 use rtdb_text::spec::SearchSpec;
-use rtdb_index::{derive::{IndexTarget, ProjectableImage}, projection::{Kind, Ordered, Projection, RowImage, SQL_VECTOR_RECIPE, SqlVector, VersionId, RouterScheme}, router::{CommittedRouter, invalid_record}, section::{IndexDelta, IndexRead, Section, SectionKey}, spatial::{COVER_RECIPE, SpatialImage}};
+use rtdb_index::{derive::{IndexTarget, ProjectableImage}, projection::{Kind, Ordered, Projection, RouterScheme, RowImage, SpatialEncoding, SqlVector, VectorEncoding, VersionId}, router::{CommittedRouter, invalid_record}, section::{IndexDelta, IndexRead, Section, SectionKey}, spatial::SpatialImage};
 use rtdb_typed::read::OwnerSectionSource;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
@@ -37,45 +35,35 @@ pub fn maintained_kind(kind: &KindId) -> bool {
 
 /// The signed-section projections a SQL declaration maintains under a table incarnation.
 pub fn targets(declaration: &IndexDeclaration, generation: u64) -> Result<Vec<IndexTarget<'static>>> {
-    let spatial = (declaration.kind == SPATIAL_KIND).then(|| SpatialSpec::decode(&declaration.spec)).transpose()?;
+    let spatial = declaration.kind == SPATIAL_KIND;
     let kinds: Vec<_> = if declaration.kind == ORDERED_KIND {
         vec![Kind::Ordered(Ordered::SqlRows { columns: declaration.columns.clone() })]
     } else if declaration.kind == SEARCH_KIND {
         let analyzer = SearchSpec::decode(&declaration.spec)?.analyzer;
-        declaration.columns.iter().map(|column| Kind::Text { column: column.clone(), analyzer }).collect()
+        declaration.columns.iter().map(|column| Kind::SqlText { column: column.clone(), analyzer }).collect()
     } else if declaration.kind == VECTOR_KIND {
         let spec = VectorSpec::decode(&declaration.spec)?;
         let [column] = declaration.columns.as_slice() else { return Err(invalid_record()); };
         let dimensions = u16::try_from(spec.dimensions).map_err(|_| invalid_record())?;
         vec![Kind::Vector {
-            column: column.clone(), dimensions, model: None, router: RouterScheme::LearnedPerPlace,
+            column: column.clone(), dimensions, encoding: VectorEncoding::SqlCosine, router: RouterScheme::LearnedPerPlace,
         }]
-    } else if spatial.is_some() {
+    } else if spatial {
+        SpatialSpec::decode(&declaration.spec)?;
         let [column] = declaration.columns.as_slice() else {
             return Err(rtdb_geometry::spatial_read::invalid("A spatial index requires one geometry column"));
         };
-        vec![Kind::Spatial { column: column.clone() }]
+        vec![Kind::Spatial {
+            column: column.clone(), encoding: SpatialEncoding::SqlCover { spec: declaration.spec.clone() },
+        }]
     } else {
         return Ok(Vec::new());
     };
     kinds.into_iter().map(|kind| {
-        let partitions = spatial.as_ref().map_or_else(Vec::new, |_| declaration.partition_columns.clone());
+        let partitions = if spatial { declaration.partition_columns.clone() } else { Vec::new() };
         let projection = Projection { kind, filters: Vec::new(), partitions, sums: Vec::new(), backfills: None };
         projection.validate()?;
-        let mut target = IndexTarget::unrouted(declaration.table.clone(), generation, projection);
-        if declaration.kind == SEARCH_KIND {
-            target.key.identity = Sha256::new_with_prefix(b"rtdb.index.v1/sql-row-iid\0")
-                .chain_update(target.key.identity).finalize().into();
-        }
-        if declaration.kind == VECTOR_KIND {
-            target.key.identity = Sha256::new_with_prefix(b"rtdb.index.v1/sql-row-iid\0")
-                .chain_update(target.key.identity).chain_update(SQL_VECTOR_RECIPE).finalize().into();
-        }
-        if spatial.is_some() {
-            target.key.identity = Sha256::new_with_prefix(b"rtdb.index.v1/sql-spatial-iid\0")
-                .chain_update(target.key.identity).chain_update(COVER_RECIPE).chain_update(&declaration.spec).finalize().into();
-        }
-        Ok(target)
+        Ok(IndexTarget::unrouted(declaration.table.clone(), generation, projection))
     }).collect()
 }
 
@@ -394,6 +382,12 @@ mod tests {
         time::{EventPosition, Interval, TemporalBounds},
     };
 
+    fn assert_identity(target: &IndexTarget<'_>, expected: &str) {
+        assert_eq!(target.key.identity, target.projection.identity());
+        let hex: String = target.key.identity.iter().map(|byte| format!("{byte:02x}")).collect();
+        assert_eq!(hex, expected);
+    }
+
     #[tokio::test]
     async fn captured_sql_sections_include_private_writes_under_the_pinned_declaration() {
         use crate::{HeadState, catalog::PageCache, live::TransactionBuffer, meta::BranchTable, read};
@@ -417,6 +411,7 @@ mod tests {
             generation: 1,
             spec: vec![1],
         };
+        assert_identity(&targets(&declaration, 1).unwrap()[0], "c0f372543a3f36ef2d19bd414d62daf3ef43ffa0c152f47d62c2f6d9f7a05636");
         let cut = TimedCut { basis: Cut::new(database, 1), system_time: Timestamp(10) };
         let tx = |position| TransactionKey { tx_id: TxId(position), system_time: Timestamp(position * 10) };
         let mut first = TransactionBuffer::new(head.snapshot().clone(), tx(1), Arc::clone(&memory)).unwrap();
@@ -599,7 +594,7 @@ mod tests {
         let target = targets(&declaration, 0).unwrap().pop().unwrap();
         declaration.partition_columns.clear();
         assert_ne!(target.key, targets(&declaration, 0).unwrap()[0].key);
-        assert_ne!(target.key.identity, target.projection.identity());
+        assert_identity(&target, "f91a513fe71e5cb50d3eb63658a0ff86071cc65ee4318a5af5eedc44db0a30bb");
 
         let put = |at, zone: &str, location, valid_time| StoredEvent {
             position: Some(EventPosition { transaction: TxId(at), ordinal: 0 }),
@@ -671,7 +666,7 @@ mod tests {
         let flat = targets(&declaration, 0).unwrap().pop().unwrap();
         declaration.spec = VectorSpec { recall: 0.88, ..spec }.encode();
         assert_eq!(flat.key, targets(&declaration, 0).unwrap()[0].key);
-        assert_ne!(flat.key.identity, flat.projection.identity());
+        assert_identity(&flat, "8aba2a17194abe67e94043ffea80cc5aa85dfe07c9020622c7a5c11318017c66");
 
         let training: Vec<[f32; 2]> = (0..512).map(|row| [1.0, row as f32 - 256.0]).collect();
         let inputs: Vec<_> = training.iter().map(|vector| vector.as_slice()).collect();
@@ -788,7 +783,8 @@ mod tests {
         let projections = targets(&declaration, 0).unwrap();
         let [title, body] = projections.as_slice() else { panic!("expected both projected columns") };
         assert_ne!(title.key, body.key);
-        assert_ne!(title.key.identity, title.projection.identity());
+        assert_identity(title, "b281b7f243385b0c7425ffecc98a699498f37074ae618b93c0f148332002f18b");
+        assert_identity(body, "07fa362e5657cc10298f7bf80296bec1e8ab36a5a8198a8258f3acbd87a9fb2d");
         declaration.spec = SearchSpec::named("simple", false).unwrap().encode();
         assert_eq!(targets(&declaration, 0).unwrap()[0].key, title.key);
 

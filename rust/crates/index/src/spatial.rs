@@ -7,7 +7,6 @@ use rtdb_geometry::{
 };
 use rtdb_value::{error::Result, index_key::ordered_instant};
 
-pub const COVER_RECIPE: &str = rtdb_geometry::spatial_index::ENCODING;
 pub const COVERING_GEOMETRY: u8 = 0;
 /// This row requires exact evaluation even if a query's cover names no posting for it.
 pub const GEOMETRY_RESIDUAL: u8 = 1;

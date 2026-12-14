@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rtdb_index::{
     derive::{IndexTarget, ProjectableImage, signed},
     kept_total::{ErasedColumns, KeptGroup, KeptTotal},
-    projection::{Kind, Ordered, Projection, RowImage, SumColumn, VersionId},
+    projection::{Kind, Ordered, Projection, RowImage, SpatialEncoding, SumColumn, VectorEncoding, VersionId},
     router::CommittedRouter,
     section::{SectionKey, Sign, SignedEntry},
 };
@@ -64,11 +64,11 @@ fn project(def: &TableDef, index: &IndexDef, added: &[ColumnDef], sliced: bool) 
             (Kind::Text { column: column.clone(), analyzer: analyzer.0 }, filter_fields.clone(), Vec::new(), Vec::new()),
         IndexKind::Vector { column, filter_fields, model, router, .. } => {
             let ColumnType::Vector { dims } = &field(column)?.ty else { return None };
-            let kind = Kind::Vector { column: column.clone(), dimensions: *dims, model: model.clone(), router: *router };
+            let kind = Kind::Vector { column: column.clone(), dimensions: *dims, encoding: VectorEncoding::Typed { model: model.clone() }, router: *router };
             (kind, filter_fields.clone(), Vec::new(), Vec::new())
         }
         IndexKind::Spatial { column, partition_fields } =>
-            (Kind::Spatial { column: column.clone() }, Vec::new(), partition_fields.clone(), Vec::new()),
+            (Kind::Spatial { column: column.clone(), encoding: SpatialEncoding::TypedPoint }, Vec::new(), partition_fields.clone(), Vec::new()),
     };
     let backfills = backfills(index.fields(), field);
     Some(Projection { kind, filters, partitions, sums, backfills })

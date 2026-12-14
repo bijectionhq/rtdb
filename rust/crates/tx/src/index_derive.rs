@@ -86,7 +86,7 @@ pub(crate) fn derive_write<'a>(
         let iids: BTreeSet<_> = events.iter().map(|event| event.iid).collect();
         let before = iids.into_iter().map(|iid| histories.history(table, iid)).collect::<Result<Vec<_>>>()?;
         let table_delta = sql::write_entries(&targets, &events, &before, class)?;
-        let mut text = targets.iter().filter(|target| matches!(target.projection.kind, Kind::Text { .. })).peekable();
+        let mut text = targets.iter().filter(|target| matches!(target.projection.kind, Kind::SqlText { .. })).peekable();
         if text.peek().is_none() {
             delta.extend(table_delta);
             continue;
