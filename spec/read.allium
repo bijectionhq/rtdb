@@ -1040,6 +1040,9 @@ entity FollowedRead {
     -- A committed inherited mask absent from that admission ends the stream with IncompleteHistory so the caller can rebuild its view from a fresh read.
     -- An idle feed checks the live marks on its existing applied wait, even if its own version does not advance.
     -- A follower that has not applied the read's cut within the read's bounded wait refuses BasisAhead, to be retried.
+    -- Raw follower statements and projected SQL statements share the same bounded wait.
+    -- A projected statement checks its requested cut against the scope's visible history at each new capture.
+    -- A followed replica retries cut selection when its applied head progresses.
     -- The follower folds the same head a writer does, visibility history included, so it serves every database.
     -- A replica follows the one writer segment it opened on: once a successor fences that segment, or when it opened on
     -- a parked database, it ends, and the next read follows the database afresh from its current head.

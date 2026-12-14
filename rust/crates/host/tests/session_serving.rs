@@ -406,9 +406,16 @@ async fn multi_serving_scoped_requires_preserves_projected_coordinates() {
 
     transaction.key = vec![5; 16];
     transaction.requires.truncate(1);
+    let query = driver.query();
+    let next_visible = rtdb_value::coord::Cut::new(receipt.basis.database_id(), 2);
+    let mut waiting = Box::pin(query.query_scoped(ReadSelector::at_least(next_visible), false, Timestamp(11), &scope, &cancel));
+    assert!(tokio::time::timeout(Duration::from_millis(20), &mut waiting).await.is_err());
+
     let selected = driver.write().transact_scoped(transaction.into(), scope.clone(), &cancel).await.unwrap();
     assert_eq!(selected.outcome, Outcome::Otherwise { failed: vec![0] });
     assert_eq!(selected.basis.position(), 2, "hidden writes and refused requirements leave the projected basis where it was");
+    let admitted = tokio::time::timeout(Duration::from_secs(10), waiting).await.unwrap().unwrap();
+    assert_eq!(admitted.cut.basis, next_visible);
     let page = driver.feed().changes_scoped(changes(), &scope, &cancel).await.unwrap();
     assert_eq!(page.through, selected.basis);
     let [group] = page.groups.as_slice() else { panic!("expected one change group"); };

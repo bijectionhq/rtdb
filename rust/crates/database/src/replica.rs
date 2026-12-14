@@ -277,6 +277,10 @@ impl ReplicaHandle {
         self.db_log.watch_applied(positions)
     }
 
+    pub(crate) fn watch_head(&self) -> watch::Receiver<AppliedHead> {
+        self.applied.clone()
+    }
+
     /// Asks the replica to catch up to the log head now, and answers the writer head's basis and stream version.
     pub async fn progress(&self) -> Result<(Basis, u64)> {
         let (tx, rx) = oneshot::channel();
@@ -292,7 +296,7 @@ impl ReplicaHandle {
     }
 }
 
-fn replica_closed() -> Anomaly {
+pub(crate) fn replica_closed() -> Anomaly {
     Anomaly::from_code(crate::errors::REPLICA_CLOSED, "The replica task ended")
 }
 
@@ -304,6 +308,92 @@ fn behind(min_cut: u64, applied: u64) -> Anomaly {
     Anomaly::from_code(rtdb_fold_persisted::errors::BASIS_AHEAD, "The follower has not applied the cut the read must see")
         .with_context("min-cut", min_cut.into())
         .with_context("applied", applied.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{cell::Cell, future::ready};
+
+    use futures::FutureExt;
+
+    use super::*;
+    use crate::read_progress::{READ_CUT_WAIT, ReadCutProgress};
+
+    fn applied(position: u64, ended: bool) -> AppliedHead {
+        AppliedHead {
+            position: Lsn(position),
+            epoch: WriterEpoch(1),
+            head: None,
+            fault: None,
+            opening: None,
+            ended,
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_projected_statement_rechecks_its_cut_only_after_replica_progress() {
+        let clock = rtdb_effects::system::monotonic();
+        let (head, watch) = watch::channel(applied(0, false));
+        let mut progress = ReadCutProgress::Replica(watch);
+        let attempts = Cell::new(0);
+        let projected = Cell::new(0);
+        let mut admit = Box::pin(progress.admit(clock.as_ref(), || {
+            attempts.set(attempts.get() + 1);
+            let visible = projected.get();
+            ready(if visible < 1 { Err(behind(1, visible)) } else { Ok(visible) })
+        }));
+
+        assert!(futures::poll!(&mut admit).is_pending());
+        assert!(futures::poll!(&mut admit).is_pending());
+        assert_eq!(attempts.get(), 1);
+
+        head.send_replace(applied(1, false));
+        assert!(futures::poll!(&mut admit).is_pending());
+        assert_eq!(attempts.get(), 2);
+
+        projected.set(1);
+        head.send_replace(applied(2, false));
+        assert_eq!(admit.await.unwrap(), 1);
+        assert_eq!(attempts.get(), 3);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_projected_statement_keeps_its_original_deadline_across_progress() {
+        let clock = rtdb_effects::system::monotonic();
+        let started = tokio::time::Instant::now();
+        let (head, watch) = watch::channel(applied(0, false));
+        let mut progress = ReadCutProgress::Replica(watch);
+        let attempts = Cell::new(0);
+        let mut admit = Box::pin(progress.admit(clock.as_ref(), || {
+            attempts.set(attempts.get() + 1);
+            ready(Err::<(), _>(behind(1, 0)))
+        }));
+        assert!(futures::poll!(&mut admit).is_pending());
+
+        let last_second = Duration::from_secs(1);
+        tokio::time::advance(READ_CUT_WAIT - last_second).await;
+        head.send_replace(applied(1, false));
+        assert!(futures::poll!(&mut admit).is_pending());
+        assert_eq!(attempts.get(), 2);
+
+        let error = admit.await.unwrap_err();
+        assert_eq!(error.code, behind(1, 0).code);
+        assert_eq!(attempts.get(), 3);
+        assert!(started.elapsed() < READ_CUT_WAIT + last_second);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_ended_replica_refuses_an_unapplied_statement_cut_without_waiting() {
+        let clock = rtdb_effects::system::monotonic();
+        let (head, watch) = watch::channel(applied(0, false));
+        let mut progress = ReadCutProgress::Replica(watch);
+        let mut admit = Box::pin(progress.admit(clock.as_ref(), || ready(Err::<(), _>(behind(1, 0)))));
+        assert!(futures::poll!(&mut admit).is_pending());
+
+        head.send_replace(applied(0, true));
+        let error = (&mut admit).now_or_never().unwrap().unwrap_err();
+        assert_eq!(error.code, behind(1, 0).code);
+    }
 }
 
 

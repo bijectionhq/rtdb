@@ -1,4 +1,4 @@
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use rtdb_database::{
@@ -9,7 +9,7 @@ use rtdb_database::{
     transaction::{OrderedReceipt, OrderedTransaction},
 };
 use rtdb_value::{
-    error::{Anomaly, BusyKind, Kind, Result},
+    error::{Anomaly, Result},
     labels::ReaderScope, timestamp::Timestamp,
 };
 use tokio_util::sync::CancellationToken;
@@ -220,31 +220,17 @@ impl FeedPort<'_> {
 impl QueryPort<'_> {
     pub async fn query_scoped(&self, at: ReadSelector, track: bool, now: Timestamp,
                           scope: &ServingScope, cancellation: &CancellationToken) -> Result<AdmittedQuery> {
-        self.0.placed.serve(async {
-            cancellation.run_until_cancelled(async {
-                let deadline = self.0.placed.runtime_now() + Duration::from_secs(30);
-                let mut applied = self.0.placed.handle().watch_applied().await;
-                loop {
-                    applied.mark_seen();
-                    let head = self.0.placed.current_head().await?;
-                    let admission = self.0.placed.handle().admit_replica_read(None).await?;
-                    let head = admission.mask(&head);
-                    match scope.query(&head, self.0.placed.files(), self.0.placed.memory(), at, now).await {
-                        Ok((mut query, raw)) => {
-                            admission.require_cut(raw.position())?;
-                            if track {
-                                query.claim = Some(self.0.placed.read_tokens().seal_scoped_claim(raw, &scope.labels).await?);
-                            }
-                            return Ok(query);
-                        }
-                        Err(error) if error.is(&Kind::Busy(BusyKind::BasisAhead)) && self.0.placed.runtime_now() < deadline => {
-                            drop(head);
-                            applied.changed(deadline).await?;
-                        }
-                        Err(error) => return Err(error),
-                    }
-                }
-            }).await.ok_or_else(interrupted)?
+        let placed = &self.0.placed;
+        placed.admit_statement_cut(cancellation, || async {
+            let head = placed.current_head().await?;
+            let admission = placed.handle().admit_replica_read(None).await?;
+            let head = admission.mask(&head);
+            let (mut query, raw) = scope.query(&head, placed.files(), placed.memory(), at, now).await?;
+            admission.require_cut(raw.position())?;
+            if track {
+                query.claim = Some(placed.read_tokens().seal_scoped_claim(raw, &scope.labels).await?);
+            }
+            Ok(query)
         }).await
     }
 }

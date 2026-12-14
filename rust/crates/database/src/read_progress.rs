@@ -1,13 +1,19 @@
-use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, OnceLock}};
+use std::{collections::{BTreeMap, BTreeSet}, future::Future, sync::{Arc, OnceLock}, time::Duration};
 
 use logkeeper_contract::Lsn;
+use rtdb_effects::{Monotonic, Tick};
 use rtdb_fold_persisted::{HeadState};
 use rtdb_fold_core::{erasure::LineageErasures};
 use rtdb_fold_core::erasure::{EraseBasis, EraseHead, EraseInflight, require_within};
 use rtdb_log::{AppliedWatch, FreshProbe, QuorumHead};
-use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
+use rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, timestamp::Timestamp};
 use rtdb_writer::WriterHandle;
+use tokio::sync::watch;
 use tokio::time::Instant;
+
+use crate::replica::AppliedHead;
+
+pub(crate) const READ_CUT_WAIT: Duration = Duration::from_secs(30);
 
 /// Progress of an attached database, without a lease on the attachment.
 pub struct AppliedProgress(AppliedWatch);
@@ -27,6 +33,54 @@ impl AppliedProgress {
 
     pub async fn local_changed(&mut self) -> Result<()> {
         self.0.local_changed().await
+    }
+}
+
+/// Progress that can admit a statement cut, whether it names a raw or a projected position.
+pub(crate) enum ReadCutProgress {
+    Replica(watch::Receiver<AppliedHead>),
+    Attachment(AppliedProgress),
+}
+
+impl ReadCutProgress {
+    pub(crate) async fn admit<T, F>(
+        &mut self, clock: &dyn Monotonic, mut try_cut: impl FnMut() -> F,
+    ) -> Result<T>
+    where
+        F: Future<Output = Result<T>>,
+    {
+        let deadline = clock.now().saturating_add(READ_CUT_WAIT);
+        loop {
+            // Mark before capture so an advance racing with the cut check can wake it.
+            let can_advance = match self {
+                Self::Replica(applied) => {
+                    let state = applied.borrow_and_update();
+                    !state.ended && state.fault.is_none()
+                }
+                Self::Attachment(applied) => {
+                    applied.mark_seen();
+                    true
+                }
+            };
+            let result = try_cut().await;
+            match &result {
+                Err(error) if error.is(&Kind::Busy(BusyKind::BasisAhead)) && can_advance && clock.now() < deadline => {
+                    self.changed(clock, deadline).await?;
+                }
+                _ => return result,
+            }
+        }
+    }
+
+    async fn changed(&mut self, clock: &dyn Monotonic, deadline: Tick) -> Result<()> {
+        match self {
+            // The replica drives its own log reads. A record waiting to be folded is not apply progress.
+            Self::Replica(applied) => tokio::select! {
+                changed = applied.changed() => changed.map_err(|_| crate::replica::replica_closed()),
+                () = clock.sleep_until(deadline) => Ok(()),
+            },
+            Self::Attachment(applied) => applied.changed(deadline.into_tokio()).await,
+        }
     }
 }
 

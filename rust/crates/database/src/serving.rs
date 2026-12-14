@@ -33,7 +33,7 @@ use crate::{
     held_read::HeldRead,
     read_capture::CapturedHead,
     read_files::DatabaseFiles,
-    read_progress::{AppliedProgress, FeedActivity, FeedAdvance, FeedFamilyBasis, FeedTouch, FeedWatch, InflightBasis},
+    read_progress::{AppliedProgress, FeedActivity, FeedAdvance, FeedFamilyBasis, FeedTouch, FeedWatch, InflightBasis, ReadCutProgress},
     read_selector::{ReadPoint, ReadSelector},
     read_tokens::ReadTokens,
     transaction::{AnchorRouter, OrderedReceipt, OrderedTransaction},
@@ -396,6 +396,29 @@ impl HostedDatabase {
 
     pub async fn watch_applied(&self) -> AppliedProgress {
         self.handle.watch_applied().await
+    }
+
+    /// Admits a statement cut, waiting on progress within the statement read bound if it is ahead.
+    pub async fn admit_statement_cut<T, F>(
+        &self, cancellation: &CancellationToken, try_cut: impl FnMut() -> F,
+    ) -> Result<T>
+    where
+        F: Future<Output = Result<T>>,
+    {
+        self.serve(async {
+            cancellation.run_until_cancelled(self.wait_for_statement_cut(try_cut)).await.ok_or_else(interrupted)?
+        }).await
+    }
+
+    async fn wait_for_statement_cut<T, F>(&self, try_cut: impl FnMut() -> F) -> Result<T>
+    where
+        F: Future<Output = Result<T>>,
+    {
+        let mut applied = match &self.handle.follower {
+            Some(followed) => ReadCutProgress::Replica(followed.replica.watch_head()),
+            None => ReadCutProgress::Attachment(self.watch_applied().await),
+        };
+        applied.admit(self.monotonic.as_ref(), try_cut).await
     }
 
     pub async fn is_writer(&self) -> bool {
@@ -1320,11 +1343,13 @@ impl HostedFollower {
         if !matches!(at.point, ReadPoint::Head | ReadPoint::Exact(_)) {
             return Err(Anomaly::from_code(crate::errors::FOLLOWER_SOURCE, "The follower selects Latest, AtLeast or Exactly"));
         }
-        let admission = self.serving.handle.admit_replica_read(at.required_basis().map(|basis| basis.position())).await?;
-        let head = admission.mask(&self.follower_head()?);
-        let selected = crate::read_capture::admit(&head, &self.serving.storage, at).await?;
-        admission.require_cut(selected.cut().basis.position())?;
-        Ok(HeldRead::from(selected))
+        self.serving.wait_for_statement_cut(|| async {
+            let admission = self.serving.handle.admit_replica_read(at.required_basis().map(|basis| basis.position())).await?;
+            let head = admission.mask(&self.follower_head()?);
+            let selected = crate::read_capture::admit(&head, &self.serving.storage, at).await?;
+            admission.require_cut(selected.cut().basis.position())?;
+            Ok(HeldRead::from(selected))
+        }).await
     }
 
     /// Refuses delivery when the selected basis is no longer readable.
