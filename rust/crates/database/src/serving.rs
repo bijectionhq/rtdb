@@ -229,27 +229,6 @@ mod attachment_access_tests {
     }
 }
 
-/// Live Monitor Object holding an attachment's current access policy; read on every admission.
-pub struct AccessRegister {
-    current: parking_lot::RwLock<AttachmentAccess>,
-}
-
-impl AccessRegister {
-    pub fn new(access: AttachmentAccess) -> Arc<Self> {
-        Arc::new(Self {
-            current: parking_lot::RwLock::new(access),
-        })
-    }
-
-    pub fn update(&self, access: AttachmentAccess) {
-        *self.current.write() = access;
-    }
-
-    pub fn admits(&self, principal: Option<TenantMember<'_>>) -> bool {
-        self.current.read().admits(principal)
-    }
-}
-
 /// Reader visibility and the identity that may start a Mark round under epoch-free authority.
 #[derive(Clone, Copy)]
 pub struct AdapterReadAuthority<'a> {
@@ -267,7 +246,7 @@ pub struct HostedDatabase {
     database_id: [u8; 16],
     capability_scope: Option<(String, Vec<u8>)>,
     anchor_router: Option<Arc<dyn AnchorRouter>>,
-    access: Arc<AccessRegister>,
+    access: AttachmentAccess,
     tokens: ReadTokens,
     memory: Arc<MemoryBudget>,
     storage: DatabaseFiles,
@@ -329,7 +308,7 @@ impl HostedDatabase {
             storage: buffers,
             capability_scope: None,
             anchor_router: None,
-            access: AccessRegister::new(AttachmentAccess::default()),
+            access: AttachmentAccess::default(),
             memory,
             writer_gate: None,
         }
@@ -362,12 +341,7 @@ impl HostedDatabase {
     }
 
     pub fn with_attachment_access(mut self, access: AttachmentAccess) -> Self {
-        self.access = AccessRegister::new(access);
-        self
-    }
-
-    pub fn with_access_register(mut self, register: Arc<AccessRegister>) -> Self {
-        self.access = register;
+        self.access = access;
         self
     }
 

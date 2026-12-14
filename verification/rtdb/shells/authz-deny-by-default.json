@@ -300,6 +300,14 @@
       "require": {
         "create retry identity binds the typed audience": "(?s)Self::Create \\{ history_window, planned, class, census, audience, \\.\\. \\} => \\{.*?json\\(&mut h, census\\)\\?;\\s*json\\(&mut h, audience\\)\\?;"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/serving.rs"
+      ],
+      "require": {
+        "the attachment keeps its resolved birth fact as an immutable value": "pub struct HostedDatabase \\{[^}]*\\baccess: AttachmentAccess,[\\s\\S]+?pub fn with_attachment_access\\(mut self, access: AttachmentAccess\\) -> Self \\{\\s*self\\.access = access;\\s*self\\s*\\}"
+      }
     }
   ]
 }

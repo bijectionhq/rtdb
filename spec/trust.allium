@@ -153,6 +153,7 @@ rule RetireTokenKeyGeneration {
 -- Passwordless single-root mode requires explicit operator opt-in, loopback listener binds, and a known loopback peer at login.
 -- Startup in passwordless single-root mode emits a warning.
 -- A database attachment requires the tenant fact in its immutable birth or ordered first publication.
+-- A serving attachment carries that resolved fact for its lifetime.
 -- An absent tenant fact and a hidden birth both deny on nodes and read followers.
 -- Local tenant selectors match a proved subject in the deployment cell's authentication realm.
 -- OIDC tenant selectors match the proved issuer and subject exactly.

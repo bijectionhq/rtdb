@@ -41,6 +41,7 @@ Public-only grants and selected label grants receive the same typed `Unsupported
 Session admission, exact replicas, owner feeds and sealed reads use the admitted scope to enforce the grant's visibility.
 Client admission also checks the database attachment's tenant policy.
 The immutable birth or ordered first publication owns the tenant audience.
+An attachment holds the resolved tenant fact as an immutable value for its lifetime.
 A missing or hidden tenant fact denies admission.
 A key-only chain matches its cell and the stable member key proved by chain verification.
 An account-bound chain matches its proved account.
