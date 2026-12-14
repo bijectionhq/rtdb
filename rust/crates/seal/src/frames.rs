@@ -74,7 +74,7 @@ impl<S: KeySource> FrameKeyProvider<S> for KeyMaterial<S> {
     fn chunk_key(&self, _page: u32, _of: ChunkOf, salt: &[u8; 16]) -> Result<Option<KeyMaterial<S>>> {
         let derived = hkdf_sha256::<32>(salt, self.expose(), &[b"rtdb/seal/frames/v1", S::DOMAIN.as_bytes()])
             .map_err(|_| invalid_frame("HKDF refused a frame key"))?;
-        Ok(Some(KeyMaterial::new(*derived)))
+        Ok(Some(KeyMaterial::from_zeroizing(derived)))
     }
 }
 
@@ -82,24 +82,25 @@ impl<S: KeySource> FrameKeyProvider<S> for KeyMaterial<S> {
 struct FrameEntry {
     start: u64,
     length: u32,
-    of: ChunkOf,
+    code: u16,
     page: u32,
 }
 
 /// Parsed header and chunk table of a [`Frames`] ciphertext.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FrameHeader {
-    pub length: u64,
+    length: u64,
     salt: [u8; 16],
     pages: u32,
     entries: Vec<FrameEntry>,
     digest: [u8; 32],
 }
 
-fn of_code(of: ChunkOf) -> u16 {
+fn of_code(of: ChunkOf) -> Result<u16> {
     match of {
-        ChunkOf::Page => 0,
-        ChunkOf::Column(column) => column.saturating_add(1),
+        ChunkOf::Page => Ok(0),
+        ChunkOf::Column(column) => column.checked_add(1)
+            .ok_or_else(|| invalid_frame("The frame column ordinal exceeds the chunk table encoding")),
     }
 }
 
@@ -153,7 +154,14 @@ pub fn frame_header_bytes(prefix: &[u8]) -> Result<usize> {
 /// Total stored byte length of a [`Frames`] object from at least [`FIXED_HEADER_BYTES`].
 pub fn frame_stored_length(prefix: &[u8]) -> Result<u64> {
     let (length, _, chunks) = parse_counts(prefix)?;
-    Ok(frame_header_bytes(prefix)? as u64 + length + chunks * FRAME_TAG_BYTES)
+    stored_length(FIXED_HEADER_BYTES as u64 + chunks * ENTRY_BYTES as u64, length, chunks)
+}
+
+fn stored_length(header: u64, plaintext: u64, chunks: u64) -> Result<u64> {
+    chunks.checked_mul(FRAME_TAG_BYTES)
+        .and_then(|tags| header.checked_add(tags))
+        .and_then(|overhead| overhead.checked_add(plaintext))
+        .ok_or_else(|| invalid_frame("The stored frame length overflows"))
 }
 
 impl FrameHeader {
@@ -173,7 +181,7 @@ impl FrameHeader {
                 entries.push(FrameEntry {
                     start,
                     length: *length,
-                    of: *of,
+                    code: of_code(*of)?,
                     page: page as u32,
                 });
                 start = start
@@ -194,7 +202,8 @@ impl FrameHeader {
 
     pub fn parse(bytes: &[u8]) -> Result<Self> {
         let (length, pages, chunks) = parse_counts(bytes)?;
-        let end = frame_header_bytes(bytes)?;
+        let end = FIXED_HEADER_BYTES + chunks as usize * ENTRY_BYTES;
+        stored_length(end as u64, length, chunks)?;
         let encoded = bytes
             .get(..end)
             .ok_or_else(|| invalid_frame("The frame chunk table is truncated"))?;
@@ -209,11 +218,11 @@ impl FrameHeader {
                     .try_into()
                     .map_err(|_| invalid_frame("A frame chunk entry is malformed"))?,
             );
-            let of = code_of(u16::from_be_bytes(
+            let code = u16::from_be_bytes(
                 entry[4..6]
                     .try_into()
                     .map_err(|_| invalid_frame("A frame chunk entry is malformed"))?,
-            ));
+            );
             let current = match (entry[6], page) {
                 (1, None) => 0,
                 (1, Some(previous)) => previous + 1,
@@ -224,7 +233,7 @@ impl FrameHeader {
             entries.push(FrameEntry {
                 start,
                 length: chunk_len,
-                of,
+                code,
                 page: current,
             });
             start = start
@@ -254,7 +263,7 @@ impl FrameHeader {
         let mut previous = None;
         for entry in &self.entries {
             bytes.extend_from_slice(&entry.length.to_be_bytes());
-            bytes.extend_from_slice(&of_code(entry.of).to_be_bytes());
+            bytes.extend_from_slice(&entry.code.to_be_bytes());
             bytes.push(u8::from(previous != Some(entry.page)));
             previous = Some(entry.page);
         }
@@ -263,6 +272,10 @@ impl FrameHeader {
 
     pub fn header_bytes(&self) -> usize {
         FIXED_HEADER_BYTES + self.entries.len() * ENTRY_BYTES
+    }
+
+    pub fn plaintext_length(&self) -> u64 {
+        self.length
     }
 
     pub fn page_count(&self) -> u32 {
@@ -277,8 +290,8 @@ impl FrameHeader {
         &self.salt
     }
 
-    pub fn sealed_length(&self) -> u64 {
-        self.header_bytes() as u64 + self.length + self.entries.len() as u64 * FRAME_TAG_BYTES
+    pub fn sealed_length(&self) -> Result<u64> {
+        stored_length(self.header_bytes() as u64, self.length, self.entries.len() as u64)
     }
 
     pub fn page_range(&self, page: u32) -> Option<Range<u64>> {
@@ -332,7 +345,7 @@ impl FrameHeader {
             ctx.update(&(chunks.len() as u64).to_be_bytes());
             for chunk in chunks {
                 ctx.update(&chunk.length.to_be_bytes());
-                ctx.update(&of_code(chunk.of).to_be_bytes());
+                ctx.update(&of_code(chunk.of)?.to_be_bytes());
             }
         }
         Ok(ctx.finalize().into())
@@ -355,12 +368,12 @@ impl Frames {
         }
         let salt = resolve_salt(salt_mode)?;
         let header = FrameHeader::build(layout, salt)?;
-        let mut out = Vec::with_capacity(usize::try_from(header.sealed_length()).unwrap_or(0));
+        let mut out = Vec::with_capacity(usize::try_from(header.sealed_length()?).unwrap_or(0));
         out.extend_from_slice(&header.encode());
         for (chunk, entry) in header.entries.iter().enumerate() {
             let start = entry.start as usize;
             let mut buffer = plaintext[start..start + entry.length as usize].to_vec();
-            let Some(material) = keys.chunk_key(entry.page, entry.of, &header.salt)? else {
+            let Some(material) = keys.chunk_key(entry.page, code_of(entry.code), &header.salt)? else {
                 return Ok(Err(LeaseStopped));
             };
             seal_chunk(&material, &header, binding, chunk, &mut buffer)?;
@@ -387,7 +400,7 @@ impl Frames {
         for (chunk, entry) in header.entries.iter().enumerate() {
             let mut buffer = vec![0u8; entry.length as usize];
             source.read_exact(&mut buffer).map_err(io)?;
-            let Some(material) = keys.chunk_key(entry.page, entry.of, &header.salt)? else {
+            let Some(material) = keys.chunk_key(entry.page, code_of(entry.code), &header.salt)? else {
                 return Ok(Err(LeaseStopped));
             };
             seal_chunk(&material, &header, binding, chunk, &mut buffer)?;
@@ -398,7 +411,7 @@ impl Frames {
             return Err(invalid_frame("The stream source is longer than its page layout"));
         }
         let digest: [u8; 32] = digest.finalize().into();
-        Ok(Ok((digest, header.sealed_length())))
+        Ok(Ok((digest, header.sealed_length()?)))
     }
 
     pub fn open<S: KeySource>(
@@ -408,7 +421,7 @@ impl Frames {
     ) -> Result<Bytes> {
         let raw = sealed.as_bytes();
         let header = FrameHeader::parse(raw)?;
-        if raw.len() as u64 != header.sealed_length() {
+        if raw.len() as u64 != header.sealed_length()? {
             return Err(invalid_frame("The framed ciphertext length differs from its header"));
         }
         let chunks = 0..header.entries.len();
@@ -459,9 +472,10 @@ fn chunk_nonce(chunk: usize) -> [u8; 12] {
 }
 
 fn chunk_aad<S: KeySource>(header: &FrameHeader, binding: &Binding, chunk: usize) -> Vec<u8> {
-    let mut aad = Vec::with_capacity(32 + 1 + S::DOMAIN.len() + binding.as_bytes().len());
+    let mut aad = Vec::with_capacity(32 + 1 + 8 + S::DOMAIN.len() + binding.as_bytes().len());
     aad.extend_from_slice(&header.digest);
     aad.push(u8::from(chunk + 1 == header.entries.len()));
+    aad.extend_from_slice(&(S::DOMAIN.len() as u64).to_be_bytes());
     aad.extend_from_slice(S::DOMAIN.as_bytes());
     aad.extend_from_slice(binding.as_bytes());
     aad
@@ -495,7 +509,7 @@ fn open_chunks<S: KeySource>(
             .split_at_checked(length as usize)
             .ok_or_else(|| invalid_frame("A frame chunk is truncated"))?;
         let material = keys
-            .chunk_key(entry.page, entry.of, &header.salt)?
+            .chunk_key(entry.page, code_of(entry.code), &header.salt)?
             .ok_or_else(|| invalid_frame("Frame key unavailable"))?;
         let mut buffer = bytes.to_vec();
         let opened = Aes256Gcm::new(material.expose())
@@ -520,7 +534,7 @@ fn invalid_frame(message: &str) -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use crate::layout::FIXED_PAGE_BYTES;
+    use crate::{errors::INVALID_ENVELOPE, layout::FIXED_PAGE_BYTES};
 
     use super::*;
 
@@ -547,6 +561,47 @@ mod tests {
         fn draw_u64(&self) -> Result<u64> {
             Ok(self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed) as u64)
         }
+    }
+
+    #[test]
+    fn frame_layout_refuses_the_reserved_column_overflow() {
+        let layout = |ordinal| {
+            PageLayout::new(vec![vec![Chunk { length: 1, of: ChunkOf::Column(ordinal) }]]).unwrap()
+        };
+        let key = KeyMaterial::<UnitSource>::new([0x42; 32]);
+        let binding = Binding::new("test/column");
+        let salt = SaltMode::Derived([0; 16]);
+        let last = layout(u16::MAX - 1);
+        let sealed = Frames::seal(&key, &binding, &last, salt, b"a").unwrap().unwrap();
+        let header = FrameHeader::parse(sealed.as_bytes()).unwrap();
+        assert_eq!(code_of(header.entries[0].code), ChunkOf::Column(u16::MAX - 1));
+
+        let invalid = layout(u16::MAX);
+        assert_eq!(FrameHeader::layout_digest(&invalid).unwrap_err().code, INVALID_ENVELOPE);
+        let refused = Frames::seal(&key, &binding, &invalid, SaltMode::Derived([0; 16]), b"a");
+        assert_eq!(refused.unwrap_err().code, INVALID_ENVELOPE);
+    }
+
+    #[test]
+    fn frame_length_overflow_is_refused_before_reading_the_chunk_table() {
+        let mut header = FrameHeader::build(&PageLayout::fixed(1), [0; 16]).unwrap();
+        header.length = u64::MAX;
+        let bytes = header.encode();
+        assert_eq!(frame_stored_length(&bytes[..FIXED_HEADER_BYTES]).unwrap_err().code, INVALID_ENVELOPE);
+        assert_eq!(FrameHeader::parse(&bytes[..FIXED_HEADER_BYTES]).unwrap_err().code, INVALID_ENVELOPE);
+        assert_eq!(header.sealed_length().unwrap_err().code, INVALID_ENVELOPE);
+    }
+
+    #[test]
+    fn frame_aad_delimits_the_key_source_domain() {
+        let header = FrameHeader::build(&PageLayout::fixed(1), [0; 16]).unwrap();
+        let binding = Binding::new("test/binding").with_u64(42);
+        let mut expected = header.digest.to_vec();
+        expected.push(1);
+        expected.extend_from_slice(&(UnitSource::DOMAIN.len() as u64).to_be_bytes());
+        expected.extend_from_slice(UnitSource::DOMAIN.as_bytes());
+        expected.extend_from_slice(binding.as_bytes());
+        assert_eq!(chunk_aad::<UnitSource>(&header, &binding, 0), expected);
     }
 
     #[test]

@@ -6,6 +6,8 @@ use rtdb_value::error::{Anomaly, Result};
 use crate::{PublicKey, SignatureAlgorithm, Signer, sign::p256_der_to_raw};
 
 const SIGN1: Tag = Tag::new(18);
+const COSE_ES256: i32 = -7;
+const COSE_EDDSA: i32 = -8;
 const MAX_ENVELOPE_OVERHEAD: usize = 256;
 
 pub trait Signable: Sized {
@@ -141,8 +143,8 @@ impl<T: Signable> Signed<T> {
     /// Use [`Self::verify`] before relying on any claims from the payload.
     pub fn unverified_payload(&self) -> Result<T> {
         let (header, payload, signature) = self.parts().ok_or_else(invalid)?;
-        if (header != protected(SignatureAlgorithm::Ed25519, T::DOMAIN).as_slice()
-            && header != protected(SignatureAlgorithm::EcdsaP256Sha256, T::DOMAIN).as_slice())
+        let algorithm = protected_algorithm(header).ok_or_else(invalid)?;
+        if header != protected(algorithm, T::DOMAIN).as_slice()
             || self.bytes != envelope(header, payload, signature)
         {
             return Err(invalid());
@@ -177,10 +179,25 @@ impl<T: Signable> PartialEq for Signed<T> {
 impl<T: Signable> Eq for Signed<T> {}
 
 fn protected(algorithm: SignatureAlgorithm, domain: &str) -> Vec<u8> {
-    let alg = match algorithm { SignatureAlgorithm::EcdsaP256Sha256 => -7, SignatureAlgorithm::Ed25519 => -8 };
+    let alg = match algorithm {
+        SignatureAlgorithm::EcdsaP256Sha256 => COSE_ES256,
+        SignatureAlgorithm::Ed25519 => COSE_EDDSA,
+    };
     let mut buffer = Encoder::new(Vec::new());
     buffer.map(2).and_then(|b| b.u8(1)?.i32(alg)?.u8(3)?.str(domain)).expect("Vec write");
     buffer.into_writer()
+}
+
+fn protected_algorithm(header: &[u8]) -> Option<SignatureAlgorithm> {
+    let mut decoder = Decoder::new(header);
+    if decoder.map().ok()? != Some(2) || decoder.u8().ok()? != 1 {
+        return None;
+    }
+    match decoder.i32().ok()? {
+        COSE_ES256 => Some(SignatureAlgorithm::EcdsaP256Sha256),
+        COSE_EDDSA => Some(SignatureAlgorithm::Ed25519),
+        _ => None,
+    }
 }
 
 fn read_header<'a>(decoder: &mut Decoder<'a>) -> Option<&'a [u8]> {
@@ -311,6 +328,7 @@ mod tests {
         let signed = prepared.attach_der(der.as_ref()).unwrap();
 
         assert_eq!(signed.verify(&public).unwrap(), value);
+        assert_eq!(signed.unverified_payload().unwrap(), value);
         let padded = [0x30, 7, 2, 2, 0, 0x80, 2, 1, 1];
         let mut raw = [0; 64];
         raw[31] = 0x80;

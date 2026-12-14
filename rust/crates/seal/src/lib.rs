@@ -22,5 +22,5 @@ pub use frames::{
     LeaseStopped, MAX_FRAME_CHUNKS, MAX_FRAME_PAGES, SaltMode, derive_unit_salt,
     SINGLE_CHUNK_OVERHEAD, frame_header_bytes, frame_stored_length,
 };
-pub use key_source::{Binding, KeyMaterial, KeySource, Sealed, derive_subsalt};
+pub use key_source::{Binding, KeyMaterial, KeySource, Sealed};
 pub use record::{NonceMode, RECORD_FORMAT, Record};

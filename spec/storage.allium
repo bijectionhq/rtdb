@@ -224,6 +224,9 @@ entity PublicationReceipt {
 
 -- Opening managed scratch keeps the directory and removes its previous contents.
 -- Opening managed scratch refuses a symlink as the directory itself.
+-- A Frames header refuses a stored extent that exceeds the unsigned 64-bit length bound.
+-- A Frames layout refuses a column ordinal outside its chunk-table encoding.
+-- Every Frames chunk authenticates the length-delimited key source domain and consumer binding together with the header digest and the final-chunk flag.
 -- Process-local scratch seals each block to a unique file identity and block position under its region key.
 -- Opening a finished scratch file checks its physical length against the charged sealed extent.
 -- The region atomically admits the physical extension before writing and reports a typed quota refusal when acquisition loses.

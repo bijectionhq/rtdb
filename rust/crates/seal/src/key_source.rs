@@ -3,7 +3,6 @@ use std::{fmt, marker::PhantomData};
 use bytes::Bytes;
 use rtdb_effects::Entropy;
 use rtdb_value::error::Result;
-use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
@@ -27,19 +26,17 @@ pub struct KeyMaterial<S: KeySource> {
 
 impl<S: KeySource> KeyMaterial<S> {
     pub fn new(bytes: [u8; 32]) -> Self {
-        Self {
-            bytes: Zeroizing::new(bytes),
-            _source: PhantomData,
-        }
+        Self::from_zeroizing(Zeroizing::new(bytes))
+    }
+
+    pub fn from_zeroizing(bytes: Zeroizing<[u8; 32]>) -> Self {
+        Self { bytes, _source: PhantomData }
     }
 
     pub fn random(entropy: &dyn Entropy) -> Result<Self> {
         let mut bytes = Zeroizing::new([0u8; 32]);
         entropy.fill_bytes(&mut *bytes)?;
-        Ok(Self {
-            bytes,
-            _source: PhantomData,
-        })
+        Ok(Self::from_zeroizing(bytes))
     }
 
     pub fn expose(&self) -> &[u8; 32] {
@@ -160,13 +157,4 @@ impl Binding {
     pub fn as_bytes(&self) -> &[u8] {
         &self.encoded
     }
-}
-
-/// Derives a domain-separated subsalt `SHA-256(domain || record_salt)` so public openings never
-/// reveal an underlying record salt (RESTORE-OPEN-v2 / SUBSALT-HIDING, Amendment 4).
-pub fn derive_subsalt(domain: &'static [u8], record_salt: &[u8]) -> [u8; 32] {
-    let mut ctx = Sha256::new();
-    ctx.update(domain);
-    ctx.update(record_salt);
-    ctx.finalize().into()
 }

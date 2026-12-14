@@ -1,3 +1,4 @@
+use aes_siv::{KeyInit, siv::Aes256Siv as Siv};
 use aws_lc_rs::{
     aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey},
     error::Unspecified,
@@ -40,6 +41,29 @@ impl Aes256Gcm {
         self.0.open_in_place_separate_tag(Nonce::assume_unique_for_key(nonce), Aad::from(aad), tag, ciphertext).map(drop)
     }
 
+}
+
+pub const SIV_TAG_BYTES: usize = aes_siv::siv::IV_SIZE;
+
+/// AES-256-SIV with separate authenticated data components and a 64-byte key.
+pub struct Aes256Siv(Siv);
+
+impl Aes256Siv {
+    pub fn new(key: &[u8; 64]) -> Self {
+        Self(Siv::new(key.into()))
+    }
+
+    pub fn seal(&mut self, aad: &[&[u8]], plaintext: &[u8]) -> Result<Vec<u8>, Unspecified> {
+        self.0.encrypt(aad.iter().copied(), plaintext).map_err(|_| Unspecified)
+    }
+
+    pub fn open(&mut self, aad: &[&[u8]], sealed: &[u8]) -> Result<Zeroizing<Vec<u8>>, Unspecified> {
+        let (tag, encrypted) = sealed.split_first_chunk::<SIV_TAG_BYTES>().ok_or(Unspecified)?;
+        let mut plaintext = Zeroizing::new(encrypted.to_vec());
+        self.0.decrypt_in_place_detached(aad.iter().copied(), &mut plaintext, tag.into())
+            .map_err(|_| Unspecified)?;
+        Ok(plaintext)
+    }
 }
 
 struct Length<const N: usize>;

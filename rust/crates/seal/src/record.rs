@@ -1,5 +1,4 @@
-use aes_siv::{KeyInit, siv::Aes256Siv};
-use rtdb_crypto::symmetric::hkdf_sha256;
+use rtdb_crypto::symmetric::{Aes256Siv, SIV_TAG_BYTES, hkdf_sha256};
 use rtdb_effects::Entropy;
 use rtdb_value::error::{Anomaly, Result};
 use zeroize::Zeroizing;
@@ -12,7 +11,6 @@ pub const RECORD_FORMAT: u8 = 1;
 const MODE_DERIVED: u8 = 0;
 const MODE_RANDOM: u8 = 1;
 const NONCE_BYTES: usize = 16;
-const TAG_BYTES: usize = 16;
 const FIXED_HEADER_BYTES: usize = MAGIC.len() + 1 + 1;
 
 /// Whether a [`Record`] is sealed deterministically or with fresh randomness.
@@ -30,9 +28,9 @@ pub struct Record;
 
 impl Record {
     /// Exact sealed byte length for `plaintext_bytes` under `random` or derived mode.
-    pub fn sealed_size(random: bool, plaintext_bytes: usize) -> Option<usize> {
+    pub const fn sealed_size(random: bool, plaintext_bytes: usize) -> Option<usize> {
         let header = FIXED_HEADER_BYTES + if random { NONCE_BYTES } else { 0 };
-        header.checked_add(TAG_BYTES)?.checked_add(plaintext_bytes)
+        (header + SIV_TAG_BYTES).checked_add(plaintext_bytes)
     }
 
     pub fn seal<S: KeySource>(
@@ -55,7 +53,7 @@ impl Record {
         }
         let mut cipher = siv(key)?;
         let ciphertext = cipher
-            .encrypt([header.as_slice(), S::DOMAIN.as_bytes(), binding.as_bytes()], plaintext)
+            .seal(&[header.as_slice(), S::DOMAIN.as_bytes(), binding.as_bytes()], plaintext)
             .map_err(|_| invalid_record())?;
         let mut out = Vec::with_capacity(header.len() + ciphertext.len());
         out.extend_from_slice(&header);
@@ -83,53 +81,16 @@ impl Record {
         let (header, ciphertext) = raw
             .split_at_checked(header_len)
             .ok_or_else(invalid_record)?;
-        if ciphertext.len() < TAG_BYTES {
-            return Err(invalid_record());
-        }
-        let mut cipher = siv(key)?;
-        let plaintext = cipher
-            .decrypt([header, S::DOMAIN.as_bytes(), binding.as_bytes()], ciphertext)
-            .map_err(|_| invalid_record())?;
-        Ok(Zeroizing::new(plaintext))
+        siv(key)?
+            .open(&[header, S::DOMAIN.as_bytes(), binding.as_bytes()], ciphertext)
+            .map_err(|_| invalid_record())
     }
-
-    /// Wraps `inner` as a [`Record`] under `outer`.
-    pub fn wrap_key<Outer: KeySource, Inner: KeySource>(
-        outer: &KeyMaterial<Outer>,
-        binding: &Binding,
-        mode: NonceMode<'_>,
-        inner: &KeyMaterial<Inner>,
-    ) -> Result<Sealed<Outer>> {
-        let wrapped_binding = wrap_binding::<Inner>(binding);
-        Self::seal(outer, &wrapped_binding, mode, inner.expose())
-    }
-
-    /// Unwraps a key previously wrapped by [`Self::wrap_key`].
-    pub fn unwrap_key<Outer: KeySource, Inner: KeySource>(
-        outer: &KeyMaterial<Outer>,
-        binding: &Binding,
-        sealed: &Sealed<Outer>,
-    ) -> Result<KeyMaterial<Inner>> {
-        let wrapped_binding = wrap_binding::<Inner>(binding);
-        let bytes = Self::open(outer, &wrapped_binding, sealed)?;
-        let raw: [u8; 32] = bytes
-            .as_slice()
-            .try_into()
-            .map_err(|_| invalid_record())?;
-        Ok(KeyMaterial::new(raw))
-    }
-}
-
-fn wrap_binding<Inner: KeySource>(binding: &Binding) -> Binding {
-    Binding::new("rtdb/seal/wrap-key/v1")
-        .with_str(Inner::DOMAIN)
-        .with_part(binding.as_bytes())
 }
 
 fn siv<S: KeySource>(key: &KeyMaterial<S>) -> Result<Aes256Siv> {
     let derived = hkdf_sha256::<64>(b"rtdb/seal/record/v1", key.expose(), &[S::DOMAIN.as_bytes()])
         .map_err(|_| invalid_record())?;
-    Ok(Aes256Siv::new((&*derived).into()))
+    Ok(Aes256Siv::new(&derived))
 }
 
 fn invalid_record() -> Anomaly {
@@ -139,7 +100,6 @@ fn invalid_record() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::derive_subsalt;
 
     struct AlphaKey;
     impl KeySource for AlphaKey {
@@ -205,25 +165,4 @@ mod tests {
         assert_eq!(Record::open(&key, &binding, &second).unwrap().as_slice(), b"secret");
     }
 
-    #[test]
-    fn wrap_and_unwrap_key_binds_inner_key_source() {
-        let outer = KeyMaterial::<AlphaKey>::new([0x33; 32]);
-        let inner = KeyMaterial::<BetaKey>::new([0x44; 32]);
-        let binding = Binding::new("test/wrap").with_u64(7);
-        let entropy = FixedEntropy::new(9);
-        let wrapped = Record::wrap_key(&outer, &binding, NonceMode::Random(&entropy), &inner).unwrap();
-        let unwrapped: KeyMaterial<BetaKey> = Record::unwrap_key(&outer, &binding, &wrapped).unwrap();
-        assert_eq!(unwrapped, inner);
-        assert!(Record::unwrap_key::<AlphaKey, AlphaKey>(&outer, &binding, &wrapped).is_err());
-    }
-
-    #[test]
-    fn derive_subsalt_separates_domains_without_exposing_record_salt() {
-        let record_salt = [0x5a; 32];
-        let salt_r = derive_subsalt(b"rtdb/restore-salt/v1\0", &record_salt);
-        let salt_f = derive_subsalt(b"rtdb/fork-filter-salt/v1\0", &record_salt);
-        assert_ne!(salt_r, record_salt);
-        assert_ne!(salt_f, record_salt);
-        assert_ne!(salt_r, salt_f);
-    }
 }

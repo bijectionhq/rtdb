@@ -3723,11 +3723,13 @@ dependencies = [
 name = "rtdb-crypto"
 version = "0.1.0"
 dependencies = [
+ "aes-siv",
  "aws-lc-rs",
  "minicbor",
  "rtdb-value",
  "serde",
  "sha2 0.10.9",
+ "subtle",
  "zeroize",
 ]
 
@@ -5027,7 +5029,6 @@ dependencies = [
 name = "rtdb-seal"
 version = "0.1.0"
 dependencies = [
- "aes-siv",
  "bytes",
  "rtdb-crypto",
  "rtdb-effects",

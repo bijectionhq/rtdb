@@ -1,5 +1,6 @@
 use aws_lc_rs::error::Unspecified;
 use rtdb_value::id::{EntityId, Iid, TableRef};
+use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
 use crate::symmetric::{HmacSha256, hkdf_sha256};
@@ -19,7 +20,9 @@ impl RowIidKey {
         Ok(Self { bytes, hmac })
     }
 
-    pub fn same_key(&self, other: &Self) -> bool { *self.bytes == *other.bytes }
+    pub fn same_key(&self, other: &Self) -> bool {
+        bool::from(self.bytes.as_slice().ct_eq(other.bytes.as_slice()))
+    }
 
     /// The keyed typed handle digest, truncated to sixteen bytes.
     pub fn iid(&self, table: &TableRef, tag: u8, payload: &[u8]) -> Iid {
