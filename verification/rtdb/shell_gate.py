@@ -2697,6 +2697,11 @@ class ShellTests(unittest.TestCase):
              "tx.write_admission = None;\n        tx.check_write_admission()?;"),
             ("stage stamps only application events and excludes engine bookkeeping",
              "&& *table != receipts_table()).then_some(table)", ").then_some(table)"),
+            ("Arrow puts carry only the ordered application admission",
+             "write_admission.filter(|_| application_event_table(effect).is_some())", "write_admission"),
+            ("Arrow puts carry only the ordered application admission",
+             "buffer.append_funded_put_document(table, document, header, admission)?;",
+             "buffer.append_funded_put_document(table, document, header, None)?;"),
             ("a write admission section cannot be replayed as a standalone operation",
              "entry.section(EventAdmission::NAME).is_some() && entry.section(TxBatch::NAME).is_none()", "false"),
         ):

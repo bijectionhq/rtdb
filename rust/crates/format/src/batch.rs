@@ -15,7 +15,7 @@ use arrow_buffer::ScalarBuffer;
 use arrow_schema::{DataType, Field, Schema, SchemaRef, TimeUnit as ArrowTimeUnit, UnionFields, UnionMode};
 use rtdb_budget::{credit::Credit, memory::{MemoryBudget, MemoryReservation}};
 use rtdb_columnar::{
-    FundedBatch, FundedBufferBuilder, FundedColumn, FundedColumnBuilder, FundedFixedSizeBinaryBuilder,
+    FundedBatch, FundedBinaryBuilder, FundedBufferBuilder, FundedColumn, FundedColumnBuilder, FundedFixedSizeBinaryBuilder,
     IidView, build_array_refs, build_funded_column_refs, build_iids,
     build_struct_array, copy_array_refs, copy_funded_column_refs, iid_data_type,
     to_field,
@@ -1040,6 +1040,18 @@ pub fn append_empty_write_admissions(batch: &FundedBatch, memory: &Arc<MemoryBud
     let charge = memory.reserve(bytes)?;
     let array = arrow_array::new_null_array(&DataType::Binary, rows);
     batch.with_appended_column(write_admission_field(), FundedColumn::admit_transport(array, charge, None)?)
+}
+
+/// Attaches the admission of a single newly authored Arrow put.
+pub fn append_put_admission(batch: &FundedBatch, admission: &EventAdmission, memory: &Arc<MemoryBudget>) -> Result<FundedBatch> {
+    let rows = batch.as_record_batch().num_rows();
+    if rows != 1 || batch.schema().index_of(WRITE_ADMISSION_FIELD).is_ok() {
+        return Err(invalid("Write admission requires one unadmitted put"));
+    }
+    let credit = Credit::with_chunk(memory, 0);
+    let mut builder = FundedBinaryBuilder::with_capacity(&credit, rows, admission.encoded().len())?;
+    builder.append_option(Some(admission.encoded()))?;
+    batch.with_appended_column(write_admission_field(), builder.finish()?)
 }
 
 pub fn origin_array(origins: impl IntoIterator<Item = Option<EventOrigin>>) -> Result<FixedSizeBinaryArray> {

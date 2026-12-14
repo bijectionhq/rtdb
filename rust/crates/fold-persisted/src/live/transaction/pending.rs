@@ -22,6 +22,11 @@ impl PendingTable {
         WritePosition { events: self.events.len(), batches: self.batches.len() }
     }
 
+    pub(super) fn last_batch(&self) -> Option<&IndexBatch> {
+        self.batches.last().filter(|batch| batch.preceding_events == self.events.len())
+            .map(|batch| batch.batch.as_ref())
+    }
+
     pub(super) fn compatible_runs_since(&self, written: WritePosition) -> Option<&[PendingBatch]> {
         let runs = &self.batches[written.batches..];
         if written.events != self.events.len() || runs.len() < 2 { return None; }

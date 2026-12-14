@@ -773,6 +773,7 @@ fn stage_over(
         {
             continue;
         }
+        let typed_put = typed_puts.and_then(|rows| rows.get(&index));
         match effect {
             // A marker row is addressed by its receipt IID, which `_id` alone would not derive.
             Effect::Put { table, cells, .. } if *table == receipts_table() => ReceiptRow::from_cells(cells)?.append(cut, &mut buffer)?,
@@ -785,7 +786,7 @@ fn stage_over(
                 if let Some(label) = meta.visibility(table).and_then(|visibility| visibility.label(cells)) {
                     labels.push(label.to_vec());
                 }
-                if let Some(row) = typed_puts.and_then(|rows| rows.get(&index)) {
+                if let Some(row) = typed_put {
                     let Some(Value::Binary(key)) = cells.get("_id") else { return Err(super::invalid_record()); };
                     let iid = buffer.row_iid(table, &EntityId::Binary(key.clone()), Some(cells))?;
                     let document = crate::typed::cells::document(row, key, cut.basis, memory)?;
@@ -793,7 +794,8 @@ fn stage_over(
                         iid, system_from: cut.system_time, valid_time: *valid, op: rtdb_value::time::EventOp::Put,
                         position: None, commit_position: 0,
                     };
-                    buffer.append_funded_put_documents(table, document, vec![header])?;
+                    let admission = write_admission.filter(|_| application_event_table(effect).is_some());
+                    buffer.append_funded_put_document(table, document, header, admission)?;
                 } else if adapter_batch && *table != crate::typed::routers::router_generations_table() {
                     buffer.put_byte_key(table.clone(), cells.clone(), *valid)?;
                 } else {
@@ -885,7 +887,7 @@ fn stage_over(
             }
             Effect::CensusIndex { table, rows } => reindexed.push((table, rows)),
         }
-        if let Some(admission) = write_admission && let Some(table) = application_event_table(effect) {
+        if typed_put.is_none() && let Some(admission) = write_admission && let Some(table) = application_event_table(effect) {
             buffer.record_last_write_admission(table, admission)?;
         }
         if address_admitted && let Some((table, header)) = addressed_event(&buffer, effect)?

@@ -84,6 +84,44 @@ fn staged_batches_release_event_builder_scratch_before_they_enter_the_live_index
 
 
 #[test]
+fn staged_row_and_arrow_events_preserve_their_own_addresses_and_admission() {
+    use rtdb_budget::credit::Credit;
+    use rtdb_columnar::{FundedColumn, FundedColumnBuilder, FundedInt64Builder};
+    use rtdb_format::event::EventAdmission;
+
+    let memory = MemoryBudget::new(1 << 20);
+    let key = TransactionKey { tx_id: rtdb_value::position::TxId(7), system_time: Timestamp(10) };
+    let table = TableRef::new("public", "docs");
+    let mut transaction = TransactionBuffer::new(TestBase::empty(), key, Arc::clone(&memory)).unwrap();
+    transaction.put(table.clone(), StructFields::from([("_id".into(), Value::I64(1))]), Interval::ALL).unwrap();
+
+    let credit = Credit::with_chunk(&memory, 0);
+    let mut id = FundedInt64Builder::with_capacity(&credit, 1).unwrap();
+    id.append_option(Some(2)).unwrap();
+    let fields = vec![Field::new("_id", DataType::Int64, false)].into();
+    let document = FundedColumn::from_struct(fields, vec![id.finish().unwrap()], None, 1).unwrap();
+    let admission = EventAdmission::from_encoded(&[0x0a, 0x03, 0x00, 0xfe, 0x01]).unwrap();
+    let iid = test_iid(&table, &EntityId::Integer(2));
+    let header = EventHeader {
+        iid, system_from: key.system_time, valid_time: Interval::ALL, op: EventOp::Put,
+        position: None, commit_position: 0,
+    };
+    transaction.append_funded_put_document(&table, document, header, Some(&admission)).unwrap();
+    let addressed = transaction.last_buffered_event(&table).unwrap();
+    assert_eq!(addressed, EventHeader { position: Some(EventPosition { transaction: key.tx_id, ordinal: 1 }), ..header });
+    assert!(transaction.record_last_write_admission(&table, &admission).is_err());
+
+    transaction.delete(table.clone(), &EntityId::Integer(2), Interval::ALL).unwrap();
+    let last = transaction.last_buffered_event(&table).unwrap();
+    assert_eq!(last.op, EventOp::Delete);
+    assert_eq!(last.position.unwrap().ordinal, 2);
+    let batch = transaction.tables[&table].copy_since(WritePosition::default(), &memory).unwrap();
+    assert!(batch.view().read_event(0).unwrap().admission.is_none());
+    assert_eq!(batch.view().read_event(1).unwrap().admission, Some(admission));
+    assert!(batch.view().read_event(2).unwrap().admission.is_none());
+}
+
+#[test]
 fn staged_put_headers_are_the_headers_their_rows_decode_to() {
     use arrow_array::Int64Array;
 

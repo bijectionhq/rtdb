@@ -83,14 +83,22 @@ impl<S: TransactionBase> TransactionBuffer<S> {
     }
     pub fn tx_key(&self) -> TransactionKey { self.tx_key }
 
-    /// The header assigned to the last single event buffered for this table.
+    /// The header assigned to the last event buffered for this table.
     pub fn last_buffered_event(&self, table: &TableRef) -> Option<EventHeader> {
-        self.tables.get(table)?.events.last().map(StoredEvent::header)
+        let pending = self.tables.get(table)?;
+        if let Some(batch) = pending.last_batch() {
+            batch.headers().last().copied()
+        } else {
+            pending.events.last().map(StoredEvent::header)
+        }
     }
 
     /// Protects the event just staged by an application effect with its exact committed admission bytes.
     pub fn record_last_write_admission(&mut self, table: &TableRef, admission: &rtdb_format::event::EventAdmission) -> Result<()> {
         let pending = self.tables.get_mut(table).ok_or_else(|| invalid("Write admission requires its buffered event"))?;
+        if pending.last_batch().is_some() {
+            return Err(invalid("An Arrow put carries write admission when it is staged"));
+        }
         let event = pending.events.last_mut().ok_or_else(|| invalid("Write admission requires its buffered event"))?;
         if event.admission.is_some() || matches!(event.operation, StoredOperation::Redacted) {
             return Err(invalid("The buffered event cannot accept write admission"));
@@ -318,13 +326,18 @@ impl<S: TransactionBase> TransactionBuffer<S> {
         self.append_written_puts(table, headers, None, |headers, budget| rtdb_format::batch::owned_put_batch(documents, headers, source_bytes, budget))
     }
 
-    /// Stages row-derived put documents whose Arrow buffers already carry memory grants.
+    /// Stages a row-derived put whose Arrow buffers already carry memory grants.
     /// Their observed cells contribute to the table schema as rows, with no additional declaration.
-    pub fn append_funded_put_documents(
-        &mut self, table: &TableRef, documents: rtdb_columnar::FundedColumn, headers: Vec<EventHeader>,
+    pub fn append_funded_put_document(
+        &mut self, table: &TableRef, document: rtdb_columnar::FundedColumn, header: EventHeader,
+        admission: Option<&rtdb_format::event::EventAdmission>,
     ) -> Result<()> {
-        self.append_written_puts(table, headers, Some(&StructFields::new()), |headers, budget| {
-            rtdb_format::batch::funded_put_batch(Arc::clone(documents.array()), headers, budget)
+        self.append_written_puts(table, vec![header], Some(&StructFields::new()), |headers, budget| {
+            let batch = rtdb_format::batch::funded_put_batch(Arc::clone(document.array()), headers, budget)?;
+            match admission {
+                Some(admission) => rtdb_format::batch::append_put_admission(&batch, admission, budget),
+                None => Ok(batch),
+            }
         })
     }
 
