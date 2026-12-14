@@ -556,6 +556,7 @@ rule DescribeStages {
 }
 
 -- An operator may await Describe coverage for one database, table, staged projection and lease owner.
+-- The selector compares the diagnostic label exactly, including the empty label, and admits at most 64 bytes.
 -- The cursor advances with the contributing catalog publications even at the same commit position.
 -- A watch resumes only within that scope, rechecks serving authority after capture, and completes at its wait bound or on cancellation.
 -- Without a waiting call there is no coverage observer armed on a cadence.

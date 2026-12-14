@@ -7167,3 +7167,9 @@ Rust regressions and the new static mutation control are written and remain unru
 
 - Written and unrun: `cargo test --locked -p rtdb-cell --lib founder_raise_requires_the_exact_revision_and_stamped_key_shape`.
 - Updated and unrun: `cargo test --locked -p rtdb-host --features hosted --lib admin_create_provisions_the_kernel_only_on_the_commissioned_database` checks the same-cell mTLS operator read, exact repeat, successful raise and typed lowering over the peer channel.
+
+## PC-D5 Wave 4 · Watch diagnostic label
+
+- Written and unrun: `cargo test --locked -p rtdb-adapter-server --lib watch_selector_`.
+- Written and unrun: the Watch selector mutations in `section-coverage` for the label bounds, exact matching, cursor binding and validation before routing.
+- Qualify an empty-label Prepare and Watch on the hosted Data route across a same-cut publication, a stale cursor, and cancellation of the watched stage.

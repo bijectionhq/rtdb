@@ -8047,6 +8047,25 @@ class ShellTests(unittest.TestCase):
             ("    let (live_held, live_missing) = (snapshot.live().row_count().min(1), 0);",))
 
 
+    def test_watch_coverage_keeps_the_exact_diagnostic_label_in_its_scope(self):
+        shell = "section-coverage"
+        self.check_rejected_replacements(
+            shell, "Watch admits the same diagnostic label lengths as Prepare",
+            "scope.lease_owner.len() <= StageLease::MAX_OWNER_BYTES",
+            ("(1..=StageLease::MAX_OWNER_BYTES).contains(&scope.lease_owner.len())", "true"))
+        self.check_rejected_replacements(
+            shell, "Watch binds the entire selector to its echoed cursor scope",
+            "after.scope.as_ref() == Some(scope) && after.revision.len() == 32",
+            ("after.revision.len() == 32",))
+        self.check_rejected_replacements(
+            shell, "Watch validates the selector before opening the writer route",
+            "if !valid_selector(scope, body.after.as_ref()) {",
+            ("if false {",))
+        self.check_rejected_replacements(
+            shell, "Watch matches the diagnostic label exactly even when it is empty",
+            "stage.owner.as_slice() == selected.lease_owner.as_ref()",
+            ("(selected.lease_owner.is_empty() || stage.owner.as_slice() == selected.lease_owner.as_ref())",))
+
     def test_idle_owner_service_binds_no_listener_of_its_own(self):
         shell = "remote-port"
         self.check_forbidden_replacements(
