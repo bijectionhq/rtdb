@@ -898,6 +898,38 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn a_dated_unit_cannot_be_sealed_in_an_untimed_restore_frame() {
+        use std::{collections::BTreeSet, num::NonZeroU64};
+        use crate::log_entry::RecordLog;
+        use logkeeper_contract::Lsn;
+        use rtdb_format::log_record::ContinuingRecord;
+        use rtdb_history::{frame_header::FrameCoordinates, lineage::Restored};
+        use rtdb_log::segment_log::{Entry, SegmentLog};
+        use rtdb_value::{coord::WriterEpoch, list_value::ListValue, schema::Framed, unit_digest::UnitDigest};
+
+        let unit = b"unit-incarnation".to_vec();
+        let units = ListValue::try_from_cells([Ok(Value::Binary(unit.clone()))].into_iter()).unwrap();
+        let mut tx = record(vec![Effect::Put {
+            table: TableRef::new("public", "docs"), valid: Interval::ALL,
+            cells: StructFields::from([(rtdb_typed::model::UNITS.to_owned(), Value::List(units))]),
+        }], Metadata::default());
+        tx.record_unit_mints(DatabaseId([6; 16]), BTreeSet::from([UnitDigest::of(&unit)]), NonZeroU64::MIN).unwrap();
+        let batch = TransactionRecord::Tx(tx).entry(&MetadataSections::default()).unwrap();
+        let restore = Framed::encode(&Restored {
+            cap: 10, marker_commit_micros: 30, position: LogVersion(1), at: rtdb_value::coord::Lsn(2),
+            root: [1; 32], kept: None, scope_change: None, previous_marker: None,
+        }).unwrap().into_untyped();
+        let sections = rtdb_history::Entry::new(batch.sections().iter().cloned().chain([restore]).collect()).unwrap();
+        let mut entry = Entry {
+            epoch: WriterEpoch(2), record: ContinuingRecord::Beacon, sections,
+            witnessed: Vec::new(), fork: None, coordinates: FrameCoordinates::default(),
+        };
+        let log = SegmentLog::new(uuid::Uuid::from_bytes([7; 16]));
+        let error = log.encode(Lsn(2), FrameCoordinates::aligned(1), &mut entry).await.unwrap_err();
+        assert_eq!(error.code, crate::errors::INVALID_RESOLVED_TRANSACTION);
+    }
+
     fn every_effect() -> Vec<Effect> {
         let table = TableRef::new("public", "docs");
         let valid = Interval::new(Timestamp(1), Timestamp(9)).unwrap();

@@ -531,6 +531,9 @@ impl EntryBatch {
             }
             return Ok(None);
         };
+        if entry.section(rtdb_history::lineage::Restored::NAME).is_some() {
+            return Err(invalid_record());
+        }
         if has_trust_authority(&batch) {
             admit_trust()?;
             return Ok(Some(Self::Trust(open_trust_batch(entry, &batch)?)));

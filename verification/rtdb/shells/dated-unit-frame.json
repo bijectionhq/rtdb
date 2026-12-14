@@ -9,6 +9,12 @@
       }
     },
     {
+      "paths": ["rust/crates/tx/src/transact/entry.rs"],
+      "require": {
+        "transaction batches refuse a restore marker before opening the batch": "(?s)let Some\\(batch\\) = entry\\.decode_section::<TxBatch>\\(\\)\\? else.*?if entry\\.section\\(rtdb_history::lineage::Restored::NAME\\)\\.is_some\\(\\) \\{\\s*return Err\\(invalid_record\\(\\)\\);\\s*\\}\\s*if has_trust_authority\\(&batch\\)"
+      }
+    },
+    {
       "paths": ["rust/crates/tx/src/transact/dated_work.rs"],
       "require": {
         "the encoded mint time agrees with the receipt's ordered system time": "admission\\.origin\\.system_time != self\\.receipt\\.system_time"
