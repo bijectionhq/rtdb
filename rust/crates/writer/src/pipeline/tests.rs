@@ -1736,10 +1736,7 @@ async fn a_grandchild_capped_inside_its_parents_range_reads_each_ancestors_rows_
     cell.at(40);
     child.apply_transaction(&put(4, 4, "above the grandchild's cap")).await.unwrap();
 
-    let point = child.forks().fork_point(child_cut).await.unwrap();
-    child.forks().fork(rtdb_value::coord::DatabaseId::from(GRANDCHILD), point.at).await.unwrap();
-    cell.capped_child(GRANDCHILD, CHILD, point.at, point.root, child_cut).await;
-    let mut grandchild = cell.writer(GRANDCHILD, 1).await;
+    let mut grandchild = capped_fork_as(&cell, &mut child, child_cut, GRANDCHILD).await;
     assert_eq!(visible_docs(&grandchild).await, 2);
     for (key, kept) in [(1, true), (2, false), (3, true), (4, false)] {
         assert_eq!(grandchild.writes().tx_status(&[key; 16]).await.is_ok(), kept, "write {key}");
@@ -1806,10 +1803,7 @@ async fn a_grandchild_of_a_capped_child_keeps_both_caps_until_it_has_rewritten_w
     let child_cut = child.head().cut().system_time;
     child.apply_transaction(&put(4, 4, "after the child's cut")).await.unwrap();
 
-    let point = child.forks().fork_point(child_cut).await.unwrap();
-    child.forks().fork(rtdb_value::coord::DatabaseId::from(GRANDCHILD), point.at).await.unwrap();
-    cell.capped_child(GRANDCHILD, CHILD, point.at, point.root, child_cut).await;
-    let mut grandchild = cell.writer(GRANDCHILD, 1).await;
+    let mut grandchild = capped_fork_as(&cell, &mut child, child_cut, GRANDCHILD).await;
     assert_eq!(grandchild.head().meta.fork_caps().len(), 2);
     materialize(&cell, GRANDCHILD, &mut grandchild, 20).await;
     for (key, kept) in [(1, true), (2, false), (3, true), (4, false)] {
