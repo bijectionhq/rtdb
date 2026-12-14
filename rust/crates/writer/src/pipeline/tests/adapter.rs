@@ -2605,7 +2605,6 @@ use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex};
     use rtdb_history::row_deadline::RowAddress;
     use {rtdb_log::deadline::RowDeadlineHead, rtdb_history::row_deadline::Edit};
     use crate::due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue};
-    use rtdb_log::terminal_register::Registers;
     use rtdb_store::register::{Db, Pool};
     use std::sync::Mutex;
 
@@ -2635,8 +2634,7 @@ use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex};
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
-    let registers = Registers::in_memory();
-    writer.options.row_deadline_store = Some(registers.objects().clone());
+    let objects = writer.options.row_deadline_store.clone().unwrap();
     let invitations = Arc::new(Invitations::default());
     writer.options.due_reporter = Some(invitations.clone());
 
@@ -2664,7 +2662,7 @@ use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex};
     let log = cell.logs.observer(DATABASE);
     let pool = Pool::new(log.db.pool.name.as_str());
     let memory = Arc::clone(&writer.options.memory);
-    let index = RowDeadlineIndex::new(registers.objects(), &memory, &pool, Db(DATABASE));
+    let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(DATABASE));
     let observed = log.head().await.unwrap();
     let RowDeadlineHead::Open(roots) = RowDeadlineHead::from_head(&observed).unwrap() else { panic!("expected an open head"); };
     let (fired, notice) = index.stage_fire(roots, row.clone(), "expire", armed.event_id, armed.at_micros).await.unwrap().unwrap();
@@ -2815,7 +2813,6 @@ use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex};
     use rtdb_history::row_deadline::RowAddress;
     use {rtdb_log::deadline::RowDeadlineHead, rtdb_history::row_deadline::Edit};
     use crate::due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue};
-    use rtdb_log::terminal_register::Registers;
     use rtdb_store::register::{Db, Pool};
     use std::sync::Mutex;
 
@@ -2842,8 +2839,7 @@ use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex};
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
-    let registers = Registers::in_memory();
-    writer.options.row_deadline_store = Some(registers.objects().clone());
+    let objects = writer.options.row_deadline_store.clone().unwrap();
     let ended = Arc::new(Ended::default());
     writer.options.due_reporter = Some(ended.clone());
     let arm = |id: &[u8]| adapter::Mutation::RowDeadline(adapter::RowDeadlineEdit {
@@ -2860,7 +2856,7 @@ use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex};
     let log = cell.logs.observer(DATABASE);
     let pool = Pool::new(log.db.pool.name.as_str());
     let memory = Arc::clone(&writer.options.memory);
-    let index = RowDeadlineIndex::new(registers.objects(), &memory, &pool, Db(DATABASE));
+    let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(DATABASE));
     let observed = log.head().await.unwrap();
     let RowDeadlineHead::Open(roots) = RowDeadlineHead::from_head(&observed).unwrap() else { panic!("expected an open head"); };
     let (fired, _) = index.stage_fire(roots, address(b"gone"), "expire", gone_event, 10_000).await.unwrap().unwrap();
@@ -3104,7 +3100,7 @@ async fn the_ordered_expiry_sweep_cancels_row_deadlines_and_replays_its_receipt(
 use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex};
     use rtdb_history::row_deadline::RowAddress;
     use {rtdb_log::deadline::RowDeadlineHead, rtdb_history::row_deadline::Edit};
-    use rtdb_store::register::{Db, Pool, RegisterStore};
+    use rtdb_store::register::{Db, Pool};
 
     struct Timer;
     impl crate::due::DueReporter for Timer {
@@ -3121,8 +3117,7 @@ use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex};
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
-    let objects = RegisterStore::in_memory();
-    writer.options.row_deadline_store = Some(objects.clone());
+    let objects = writer.options.row_deadline_store.clone().unwrap();
     writer.options.due_reporter = Some(Arc::new(Timer));
     cell.at(1_000);
 
