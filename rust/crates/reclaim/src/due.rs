@@ -46,7 +46,7 @@ pub fn due_items(evidence: &DueEvidence) -> Vec<DueItem> {
     if let Some(ending) = evidence.ending
         && evidence.disposal_remaining
     {
-        let due = match ending.kind {
+        let due = match ending.kind() {
             EndingKind::Dropped { retain_until } => retain_until,
             EndingKind::Lost { .. } | EndingKind::Unborn | EndingKind::UnsealedFork { .. } => None,
         };

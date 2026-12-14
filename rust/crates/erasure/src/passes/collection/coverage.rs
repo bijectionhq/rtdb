@@ -1,13 +1,8 @@
 //! Generation-range coverage (Pass D law 5): what the collector projects into [`rtdb_reclaim::Coverage`] before any
 //! removal or disposal decision, built from the database's stored certification evidence and never from a literal.
 //!
-//! - The newest stored root object folds every generation through its position (a fork birth root through the
-//!   inherited cut, an empty birth root through none), so it is the certified prefix.
-//! - Each sealed evidence pack the seal archive's manifest lists certifies every generation of its range one by one.
-//!   Packs that continue the prefix without a gap fold into it; the rest stay individual certified generations.
-//! - With no root object left (a disposal sweep has deleted them), the stored generations start at the first sealed
-//!   pack, or past the archive's retired prefix when no pack is left either.
-//!
+//! The newest cold root certifies its generation prefix, and the archive manifest provides the compacted prefix and
+//! the ranges of remaining sealed packs.
 //! [`StoredGenerations::stored`] covers what is still stored; [`StoredGenerations::through_end`] covers a checked
 //! ending's whole range, and [`StoredGenerations::through_loss`] a declared loss's range through its durable point.
 //! All are [`CertifiedGenerations::project`]: any gap projects to `Coverage::Unknown`, which the
@@ -27,6 +22,8 @@ use uuid::Uuid;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct StoredGenerations {
     certified: CertifiedGenerations,
+    newest_root: Option<u64>,
+    certified_before_first_gap: Option<u64>,
     sealed_through: u64,
 }
 
@@ -47,25 +44,37 @@ impl StoredGenerations {
     /// Folds the evidence: `rooted` is the newest stored root's position, `retired_through` the archive's retired
     /// prefix and `packs` the inclusive generation ranges of its sealed packs, in manifest order.
     pub(crate) fn from_evidence(rooted: Option<u64>, retired_through: u64, packs: &[(u64, u64)]) -> Self {
-        let mut certified_prefix =
-            rooted.unwrap_or_else(|| packs.first().map_or(retired_through, |&(first, _)| first.saturating_sub(1)));
-        let mut certified_frames = BTreeSet::new();
-        let mut gapped = false;
+        let mut certified = CertifiedGenerations {
+            certified_prefix: rooted.unwrap_or(0),
+            certified_frames: BTreeSet::new(),
+        };
+        // The archive advances this prefix only after retiring its packs under the committed floor.
+        certified.compact(retired_through.saturating_add(1), retired_through, retired_through, None);
+        let certified_before_first_gap = if let (None, Some(&(first, _))) = (rooted, packs.first())
+            && first.saturating_sub(1) > certified.certified_prefix
+        {
+            let before_gap = certified.certified_prefix;
+            // Stored coverage starts at the first remaining pack. A checked end still sees the gap.
+            certified.certified_prefix = first - 1;
+            Some(before_gap)
+        } else {
+            None
+        };
         for &(first, last) in packs {
-            if gapped {
-                certified_frames.extend(first.max(certified_prefix.saturating_add(1))..=last);
-            } else if last <= certified_prefix {
+            if last <= certified.certified_prefix {
                 continue;
-            } else if first <= certified_prefix.saturating_add(1) {
-                certified_prefix = last;
+            }
+            if first <= certified.certified_prefix.saturating_add(1) {
+                certified.certified_prefix = last;
             } else {
-                gapped = true;
-                certified_frames.extend(first..=last);
+                certified.certified_frames.extend(first..=last);
             }
         }
-        let sealed_through = packs.iter().map(|&(_, last)| last).max().unwrap_or(0);
-        Self { certified: CertifiedGenerations { certified_prefix, certified_frames }, sealed_through }
+        let sealed_through = packs.last().map_or(retired_through, |&(_, last)| last);
+        Self { certified, newest_root: rooted, certified_before_first_gap, sealed_through }
     }
+
+    pub(super) fn newest_root(&self) -> Option<u64> { self.newest_root }
 
     /// Coverage of every generation the database still stores evidence for.
     pub(crate) fn stored(&self) -> Coverage {
@@ -75,7 +84,8 @@ impl StoredGenerations {
 
     /// Coverage of a checked ending's range, through its `end` position.
     pub(crate) fn through_end(&self, end: u64) -> Coverage {
-        self.certified.project(self.certified.certified_prefix, end.max(self.sealed_through))
+        let after = self.certified_before_first_gap.unwrap_or(self.certified.certified_prefix);
+        self.certified.project(after, end.max(self.sealed_through))
     }
 
     /// Coverage of a declared loss's range. With checked loss evidence naming the `durable` point, only the
@@ -87,7 +97,13 @@ impl StoredGenerations {
             Some(durable) => {
                 let live_through = rtdb_reclaim::kernel_step::loss_live_through(durable, end);
                 let after = self.certified.certified_prefix;
-                self.certified.project(after, live_through.max(after))
+                if let Some(before_gap) = self.certified_before_first_gap
+                    && live_through > before_gap
+                {
+                    self.certified.project(before_gap, live_through)
+                } else {
+                    self.certified.project(after, live_through.max(after))
+                }
             }
             None => self.through_end(end),
         }

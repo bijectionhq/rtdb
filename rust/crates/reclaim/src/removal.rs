@@ -133,7 +133,7 @@ pub fn rank_root_objects(input: &RootRankingInput) -> Vec<(ObjectKey, RemovalDec
 
     let own_roots_withheld = kernel_step::own_roots_withheld(
         input.has_final_retirement,
-        input.checked_ending.is_some_and(|ending| ending.database == input.database),
+        input.checked_ending.is_some_and(|ending| ending.database() == input.database),
     );
 
     let is_published = |info: &RootObjectInfo| -> bool {
@@ -262,6 +262,25 @@ mod tests {
             .into_iter()
             .filter_map(|(key, decision)| decision.may_delete().then_some(key))
             .collect()
+    }
+
+    #[test]
+    fn root_ranking_keeps_unpublished_roots_when_the_ending_names_another_database() {
+        let first = root(8, 1, 1, 80);
+        let mut second = root(8, 1, 2, 80);
+        second.key = ObjectKey::new("other-root-at-eight").unwrap();
+        let rank = rank_root_objects(&RootRankingInput {
+            database: DB,
+            listed: vec![second.clone(), first.clone()],
+            has_final_retirement: true,
+            checked_ending: Some(CheckedEnding::dropped(Uuid::from_u128(123), 8, None)),
+            ..RootRankingInput::default()
+        });
+        assert_eq!(rank, vec![
+            (first.key, RemovalDecision::Keep(KeepReason::AboveNewestRoot)),
+            (second.key, RemovalDecision::Keep(KeepReason::AboveNewestRoot)),
+        ]);
+        assert!(rank_root_objects(&RootRankingInput::default()).is_empty());
     }
 
     #[test]

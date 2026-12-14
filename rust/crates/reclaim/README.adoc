@@ -1,3 +1,20 @@
-= rtdb-reclaim
+= Reclamation
 
-Defines authenticated reclaim images, reachability decisions and retained floors.
+== Layer 0
+
+`kernel_step` contains the storage-independent rules for coverage, reachability, removal, retention, and disposal.
+Verus checks its executable steps against the contracts beside them, including the `verus_keep_ghost` specifications.
+`history` owns the history floor gate and its Verus contract.
+
+== Layer 1
+
+Evidence types give the kernel database identity, checked endings, rooted generations, reachability, and keeper-witnessed time.
+The decision layer projects that evidence into the kernel and returns typed keep, retire, sweep, or wait outcomes.
+Only a Gone verdict over an admitted, swept database produces the `CondemnedSeries` accepted by the key service.
+
+== Erasure driver
+
+`rtdb-erasure` owns the trusted disposal read port implementation and all storage effects.
+Before retirement it projects a checked log ending, using the lineage birth cut to check an unsealed fork.
+On retry it reads the durable ending from the final retirement or the tombstone.
+It checks current roots, claims, fork staging, lineage, and the swept prefixes again before unlinking the database or destroying its series.

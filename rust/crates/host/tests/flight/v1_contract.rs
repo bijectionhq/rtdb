@@ -580,8 +580,8 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     let installation = uuid::Uuid::new_v4();
     let instance = uuid::Uuid::new_v4();
     let database = support::database_uuid("writer-db", 0);
-    let (keys, retirement) = LocalKeyService::default().with_retirement();
-    let keys: Arc<dyn KeyService> = keys;
+    let key_fixture = Arc::new(LocalKeyService::default());
+    let keys: Arc<dyn KeyService> = key_fixture.clone();
     let token_db = support::database_uuid("token-series", 0);
     let successor_db = support::database_uuid("successor-series", 0);
     let token_gen = fixture_generation(token_db);
@@ -763,8 +763,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     assert!(!ints(&batch_one).is_empty());
 
     tokio::time::timeout(Duration::from_secs(5), fenced.paused.notified()).await.unwrap();
-    let data_keys = rtdb_keys::database_keys::DatabaseKeys::new(Arc::clone(&keys), database, data_gen.space);
-    data_keys.destroy_series(&retirement, &condemned(database)).await.unwrap();
+    key_fixture.destroy_fixture_generation(data_gen).await.unwrap();
     fenced.resume.notify_one();
 
     let mid_stream_err = stream.next().await.unwrap().unwrap_err();
@@ -830,8 +829,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     assert_eq!(ints(&batches), vec![1]);
     let token = page_one.next.expect("continuation token");
 
-    let token_keys = rtdb_keys::database_keys::DatabaseKeys::new(Arc::clone(&keys), token_db, token_gen.space);
-    token_keys.destroy_series(&retirement, &condemned(token_db)).await.unwrap();
+    key_fixture.destroy_fixture_generation(token_gen).await.unwrap();
     let token_err = get::<_, v1::QueryTrailer>(&mut replica, paged_query(token)).await.unwrap_err();
     assert_eq!(token_err.code(), tonic::Code::NotFound);
     error(token_err, rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::NotFound));
@@ -1819,35 +1817,6 @@ struct FixtureTokenKeys(rtdb_unit_store::crypt::tokens::TokenKey);
 
 fn fixture_generation(database: uuid::Uuid) -> rtdb_keys::names::KeyName {
     rtdb_keys::names::KeyName { space: rtdb_value::coord::SpaceId::catalog(database.into()), generation: 1 }
-}
-
-fn condemned(database: uuid::Uuid) -> rtdb_reclaim::CondemnedSeries {
-    use rtdb_reclaim::{
-        CheckedEnding, Coverage, DisposalEvidence, DisposalVerdict, LineageEvidence,
-        TombstoneEvidence, disposal_verdict,
-    };
-
-    let verdict = disposal_verdict(&DisposalEvidence {
-        ending: CheckedEnding::dropped(database, 1, None),
-        witness: None,
-        lineage_destroyed: false,
-        successor_rooted_or_ended: true,
-        coverage: Coverage::Known,
-        has_root_objects: false,
-        has_root_register: false,
-        has_final_retirement: false,
-        tombstone: TombstoneEvidence::default(),
-        has_fork_staging_writers: false,
-        lineage: LineageEvidence::default(),
-        remaining_objects: false,
-        condemned_until: None,
-        progress_swept: true,
-        ledger_swept: true,
-    });
-    let DisposalVerdict::Gone(grant) = verdict else {
-        panic!("disposed database did not yield a grant: {verdict:?}");
-    };
-    grant
 }
 
 #[async_trait]

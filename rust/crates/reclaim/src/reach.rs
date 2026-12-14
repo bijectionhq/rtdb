@@ -143,18 +143,23 @@ fn member_id(members: &mut Vec<Uuid>, ids: &mut BTreeMap<Uuid, u64>, database: U
 /// still name objects shared through its birth catalog.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BirthReleaseCheck {
-    pub is_disposed: bool,
+    pub certified_disposal: bool,
     pub has_lineage_holds: bool,
     pub has_pending_registry: bool,
     pub has_incoming_birth: bool,
+    pub kept_covered_by_birth: bool,
 }
 
 impl BirthReleaseCheck {
-    pub fn ready(self) -> bool {
-        self.is_disposed
+    pub fn may_check_kept(self) -> bool {
+        self.certified_disposal
             && !self.has_lineage_holds
             && !self.has_pending_registry
             && self.has_incoming_birth
+    }
+
+    pub fn ready(self) -> bool {
+        self.may_check_kept() && self.kept_covered_by_birth
     }
 }
 

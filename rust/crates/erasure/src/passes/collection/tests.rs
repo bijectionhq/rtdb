@@ -709,9 +709,74 @@ fn contiguous_packs_past_the_root_extend_coverage_and_a_gap_is_unknown() {
 
 #[test]
 fn without_roots_the_stored_generations_start_at_the_first_pack() {
-    assert_eq!(super::coverage::StoredGenerations::from_evidence(None, 3, &[(40, 60), (61, 90)]).stored(), rtdb_reclaim::Coverage::Known);
+    let remaining = super::coverage::StoredGenerations::from_evidence(None, 3, &[(40, 60), (61, 90)]);
+    assert_eq!(remaining.stored(), rtdb_reclaim::Coverage::Known);
+    assert_eq!(remaining.through_end(90), rtdb_reclaim::Coverage::Unknown);
+    assert_eq!(remaining.through_loss(Some(3), 90), rtdb_reclaim::Coverage::Known);
+    assert_eq!(remaining.through_loss(Some(4), 90), rtdb_reclaim::Coverage::Unknown);
     assert_eq!(super::coverage::StoredGenerations::from_evidence(None, 3, &[(40, 60), (70, 90)]).stored(), rtdb_reclaim::Coverage::Unknown);
     assert_eq!(super::coverage::StoredGenerations::from_evidence(None, 3, &[]).stored(), rtdb_reclaim::Coverage::Known, "nothing is stored");
+}
+
+#[test]
+fn the_archive_compacts_its_retired_prefix_and_preserves_a_gap_above_it() {
+    use super::coverage::StoredGenerations;
+    use rtdb_reclaim::Coverage;
+
+    assert_eq!(StoredGenerations::from_evidence(Some(4), 8, &[(9, 12)]).through_end(12), Coverage::Known);
+    assert_eq!(StoredGenerations::from_evidence(Some(4), 8, &[(10, 12)]).through_end(12), Coverage::Unknown);
+}
+
+#[tokio::test]
+async fn a_disposed_loss_yields_a_series_grant_only_after_its_claim_is_swept() {
+    use super::disposal_evidence::{Ending, verdict};
+    use rtdb_reclaim::DisposalVerdict;
+    use rtdb_unit_store::reclaim_ledger::Claimant;
+    use rtdb_value::coord::SpaceId;
+
+    let (cell, store) = fixture();
+    let records = CollectionRecords::new(store.as_ref());
+    let reclamation = Reclamation::over(&cell.erasure, cell.keeper_time(CHILD));
+    records.write_tombstone(CHILD, Some(DATABASE), DisposalEnd::DeclaredLoss).await.unwrap();
+    let object = ObjectKey::new(format!("~objects/{}/tail", CHILD.simple())).unwrap();
+    let claim = records.claim(CHILD, Claimant::LogTail(7), None, object).await.unwrap();
+
+    assert_eq!(verdict(&reclamation, CHILD, Ending::Recorded).await.unwrap(), DisposalVerdict::Sweep);
+    records.release_claim_key(claim.claim_key()).await.unwrap();
+    let DisposalVerdict::Gone(grant) = verdict(&reclamation, CHILD, Ending::Recorded).await.unwrap() else {
+        panic!("a swept loss must condemn its own generation series");
+    };
+    assert_eq!(grant.space(), SpaceId::catalog(CHILD.into()));
+}
+
+#[tokio::test]
+async fn loss_retirement_needs_a_rooted_successor_and_certified_durable_generations() {
+    use super::disposal_evidence::{Ending, verdict};
+    use logkeeper_contract::{DurablePoint, LossEvidence, Lsn, RootBasis};
+    use rtdb_reclaim::{AwaitReason, DisposalVerdict};
+
+    let (cell, store) = fixture();
+    let reclamation = Reclamation::over(&cell.erasure, cell.keeper_time(CHILD));
+    let successor = rtdb_log::log_address::successor_ref(logkeeper_testkit::test_pool("pool"), DATABASE);
+    let loss = |basis| Ending::Loss {
+        lost: LostEnd::checked(CHILD, &Head::End {
+            end: Lsn(5), root: None, chain: [0; 32], basis,
+            cause: EndCause::Lost { successor: Some(successor.clone()) }, last_masking: Lsn(0),
+        }).unwrap(),
+        successor_ended: None,
+    };
+    assert_eq!(verdict(&reclamation, CHILD, loss(RootBasis::Empty)).await.unwrap(),
+        DisposalVerdict::Await(AwaitReason::SuccessorUnrooted { successor: DATABASE }));
+    CollectionRecords::new(store.as_ref()).write_root_register(DATABASE, 1, [(1, [9; 32])], None).await.unwrap();
+    assert_eq!(verdict(&reclamation, CHILD, loss(RootBasis::Empty)).await.unwrap(),
+        DisposalVerdict::Await(AwaitReason::UncertifiedCoverage));
+    let checked = loss(RootBasis::Lost {
+        durable: DurablePoint::Empty, evidence: LossEvidence { keepers: Vec::new(), statement: Bytes::new() },
+    });
+    let DisposalVerdict::Retire(plan) = verdict(&reclamation, CHILD, checked).await.unwrap() else {
+        panic!("no volatile generation must be certified for a loss with a durable cut of zero");
+    };
+    assert!(plan.include_root_objects);
 }
 
 #[test]

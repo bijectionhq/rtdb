@@ -12,14 +12,13 @@ pub mod reach;
 pub mod removal;
 
 pub use disposal::{
-    AwaitReason, CondemnedSeries, DisposalEvidence, DisposalVerdict, FinalRetirementPlan, disposal_verdict,
-    ending_skips_coverage, retention_hold_active, retention_hold_pin,
+    AwaitReason, CondemnedSeries, DisposalAdmission, DisposalEvidence, DisposalInventory, DisposalObservation,
+    DisposalRead, DisposalVerdict, FinalRetirementPlan, RecordedEnding, disposal_verdict, retention_hold_active,
 };
 pub use due::{DueEvidence, DueItem, due_items};
 pub use evidence::{
     BirthReference, CatalogRoot, CertifiedGenerations, CheckedEnding, ClaimEvidence, ClaimantKind,
-    Claims, Coverage, EndingKind, LineageEvidence, RetirementEvidence, Retirements,
-    RootObjectInfo, RootSet, TombstoneEvidence, Witness,
+    Claims, Coverage, EndingKind, LineageEvidence, RootObjectInfo, RootSet, Witness,
 };
 pub use history::{Refusal, check_history_floor};
 pub use physical::{

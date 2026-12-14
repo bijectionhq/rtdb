@@ -33,7 +33,7 @@
         "rust/crates/erasure/src/passes/collection.rs"
       ],
       "require": {
-        "disposal waits before removing objects or tags of any unresolved staging": "if\\s+self\\.fork_uploads_in_flight\\(db_id\\)\\.await\\?\\s*\\{\\s*return\\s+Ok\\(\\(Collected::default\\(\\),\\s*DisposalProgress::Remaining\\s*\\{\\s*until:\\s*self\\.next_disposal_pass\\(\\)\\s*\\}\\)\\);\\s*\\}\\s*refuse_owner_references\\(store, db_id\\)\\.await\\?;\\s*collection\\.delete_root_register\\(db_id\\)\\.await\\?;",
+        "disposal waits before removing objects or tags of any unresolved staging": "match\\s*disposal_evidence::verdict\\(self,\\s*db_id,\\s*Ending::Recorded\\)\\.await\\?\\s*\\{\\s*DisposalVerdict::Await\\(_\\)\\s*\\|\\s*DisposalVerdict::Retire\\(_\\)\\s*=>\\s*return\\s*Ok\\(\\(Collected::default\\(\\),\\s*DisposalProgress::Remaining\\s*\\{\\s*until:\\s*self\\.next_disposal_pass\\(\\)\\s*\\}\\)\\),[\\s\\S]*?DisposalVerdict::Sweep\\s*\\|\\s*DisposalVerdict::Gone\\(_\\)\\s*=>\\s*\\{\\}\\s*\\}[\\s\\S]*?refuse_owner_references\\(store,\\s*db_id\\)\\.await\\?;\\s*collection\\.delete_root_register\\(db_id\\)\\.await\\?;",
         "the shared collection gate checks the exact child's staging custody": "async fn fork_uploads_in_flight\\(&self, db: Uuid\\) -> Result<bool> \\{\\s*self\\.storage\\.fork_staging\\(rtdb_store::register::Db\\(db\\)\\)\\?\\.has_writers\\(\\)\\.await\\s*\\}",
         "retirement keeps upload tags while fork staging is unresolved": "let keep_upload_tags = self\\.fork_uploads_in_flight\\(db\\)\\.await\\?;[\\s\\S]*?self\\.settle_records\\(&mut family, db, records, keep_upload_tags\\)\\.await\\?;"
       }
@@ -128,7 +128,7 @@
         "rust/crates/erasure/src/passes/collector.rs"
       ],
       "require": {
-        "disposal records retirement before writing the tombstone": "DisposalVerdict::Retire\\(plan\\)\\s*=>\\s*\\{\\s*let\\s+parent\\s*=\\s*rtdb_unit_store::crypt::lineage::lineage\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\),\\s*plan\\.database\\)\\.await\\?\\.parent\\(\\);\\s*let\\s+log_end\\s*=\\s*match\\s+ended\\.kind\\(\\)\\s*\\{\\s*EndKind::Unborn\\s*=>\\s*DisposalEnd::Unborn,[\\s\\S]*?\\};\\s*reclamation\\.record_disposal\\(plan\\.database,\\s*log_end\\)\\.await\\?;\\s*records\\.write_tombstone\\(plan\\.database,\\s*parent,\\s*log_end\\)\\.await\\?;\\s*return\\s+reclamation\\.collect_disposed\\(log\\)\\.await;\\s*\\}"
+        "disposal records retirement before writing the tombstone": "DisposalVerdict::Retire\\(plan\\)\\s*=>\\s*\\{[\\s\\S]*?reclamation\\.record_disposal\\(plan\\.database,\\s*log_end,\\s*plan\\.include_root_objects\\)\\.await\\?;[\\s\\S]*?if\\s*let\\s*Some\\(parent\\)\\s*=\\s*plan\\.parent_for_tombstone\\s*\\{[\\s\\S]*?records\\.write_tombstone\\(plan\\.database,\\s*parent,\\s*log_end\\)\\.await\\?;\\s*reclamation\\.collect_disposed\\(log\\)\\.await"
       }
     },
     {

@@ -9,7 +9,10 @@
 -- Its entries stay stored, and supply no reachability or permission to retire objects.
 -- An exhausted inventory refuses the decision and never certifies that a candidate is unreachable.
 -- It also covers two-phase leaf birth-reference release and exact census quantities and first moments.
--- Only a Gone disposal verdict yields the CondemnedSeries required to destroy a database's generation series.
+-- Only a Gone disposal verdict over an observed disposal tombstone and complete sweep yields the CondemnedSeries required to destroy a database's generation series.
+-- A pending ending has no series grant, even when its owned prefixes are already empty.
+-- A retry reads the terminal, unborn, or declared-loss ending from its durable admission record.
+-- An unsealed fork can skip initial coverage only when its checked end agrees with the cut in its lineage birth.
 -- Custody groups leave RTDB per cross-pass X13.
 
 use "./history.allium" as history
@@ -42,14 +45,26 @@ value CensusRegister {
 }
 
 value BirthReleaseCheck {
-    -- A disposal is certified once its ending retired: a loss after its successor rooted or ended, and every ending
-    -- that does not skip coverage after its generations are certified. It awaits no predicate resolution: no erase
-    -- names rows by an entity-id predicate (owner ruling 2026-12-10).
+    -- A disposal is certified by its tombstone and certification of the generations still stored.
+    -- A loss may retire once its successor rooted or ended and its durable range is certified.
+    -- It awaits no predicate resolution because no erase names rows by an entity-id predicate.
     certified_disposal: Boolean
     has_lineage_holds: Boolean
     has_pending_registry: Boolean
     has_incoming_birth: Boolean
     kept_covered_by_birth: Boolean
+}
+
+value DisposalSweepCheck {
+    tombstone_observed: Boolean
+    stored_coverage_known: Boolean
+    ending_skips_coverage: Boolean
+    has_fork_staging_writers: Boolean
+    has_lineage_holds: Boolean
+    roots_cleared: Boolean
+    owned_objects_and_claims_cleared: Boolean
+    progress_swept: Boolean
+    ledger_swept: Boolean
 }
 
 entity ReclamationState {
@@ -197,14 +212,24 @@ rule TwoPhaseLeafBirthRelease {
 }
 
 rule DestroyDisposedGenerationSeries {
-    -- Physical erasure destroys the condemned generation series of a disposed database once no fork edge or pin retains it.
+    -- Physical erasure destroys the condemned generation series only after observing the database's disposal tombstone.
+    -- The sweep must clear its stored roots, upload claims, owned objects, progress records, and erase ledger.
+    -- The collector also checks stored generation coverage, fork staging writers, and lineage holds before destruction.
     -- A generation is destroyed only once both key buckets, the serving region's and the recovery region's, hold its tombstone; one destroyed only in the serving region is destroyed again.
     -- A publication keyring collection retires is destroying while only the serving region holds its tombstone: collection settles it through the key home and fails the pass until both regions hold the tombstone, keeping the retirement record that names it.
     -- If the keyring still protects other objects, the pass settles the puncture revision through the key home, including on a retry whose puncture changes nothing in the primary.
     -- For an expired archive or other orphan without a retirement record, the pass settles the puncture before deleting the object so a retry still has the stored seal.
     -- An absent keyring can settle an unsealed upload claim; a recorded seal whose keyring is absent is missing evidence.
-    when: GenerationSeriesDestroyed(state)
+    when: GenerationSeriesDestroyed(state, check)
     requires: state.disposed and state.live_pins.is_empty and state.active_fork_edges.is_empty
+        and check.tombstone_observed
+        and (check.stored_coverage_known or check.ending_skips_coverage)
+        and not check.has_fork_staging_writers
+        and not check.has_lineage_holds
+        and check.roots_cleared
+        and check.owned_objects_and_claims_cleared
+        and check.progress_swept
+        and check.ledger_swept
 
     ensures:
         state.generation_series_destroyed = true

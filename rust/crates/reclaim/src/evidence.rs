@@ -76,23 +76,6 @@ pub struct Claims {
     pub unrooted_tail: BTreeSet<ObjectKey>,
 }
 
-/// One projected `Retirement` candidate record.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct RetirementEvidence {
-    pub database: Uuid,
-    pub at: u64,
-    pub root: [u8; 32],
-    pub retired: Vec<ObjectKey>,
-    pub added: Vec<ObjectKey>,
-}
-
-/// Projected retirement state for one database.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct Retirements {
-    pub records: Vec<RetirementEvidence>,
-    pub final_retirement: Option<Vec<ObjectKey>>,
-}
-
 /// A birth-catalog reference between a parent (catalog owner) and child database.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BirthReference {
@@ -106,14 +89,12 @@ pub struct LineageEvidence {
     pub parent: Option<Uuid>,
     pub has_live_children: bool,
     pub has_open_edges: bool,
-    pub incoming_birth: Option<BirthReference>,
-    pub outgoing_births: Vec<BirthReference>,
-    pub pinned_roots: BTreeSet<(u64, [u8; 32])>,
+    pub has_pending_child_edit: bool,
 }
 
 impl LineageEvidence {
     pub fn has_lineage_holds(&self) -> bool {
-        self.has_live_children || self.has_open_edges
+        self.has_live_children || self.has_open_edges || self.has_pending_child_edit
     }
 }
 
@@ -193,12 +174,18 @@ pub enum EndingKind {
 /// A verified ending of one database read from its checked log head or retirement receipt.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CheckedEnding {
-    pub database: Uuid,
-    pub end_position: u64,
-    pub kind: EndingKind,
+    database: Uuid,
+    end_position: u64,
+    kind: EndingKind,
 }
 
 impl CheckedEnding {
+    pub fn database(self) -> Uuid { self.database }
+
+    pub fn end_position(self) -> u64 { self.end_position }
+
+    pub fn kind(self) -> EndingKind { self.kind }
+
     pub fn dropped(database: Uuid, end_position: u64, retain_until: Option<Timestamp>) -> Self {
         Self { database, end_position, kind: EndingKind::Dropped { retain_until } }
     }
@@ -220,9 +207,23 @@ impl CheckedEnding {
     }
 }
 
-/// Projected create-only tombstone state for one database.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct TombstoneEvidence {
-    pub present: bool,
-    pub parent: Option<Uuid>,
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compaction_preserves_certificates_above_the_effective_floor() {
+        let mut generations = CertifiedGenerations {
+            certified_prefix: 4,
+            certified_frames: (5..=12).collect(),
+        };
+        generations.compact(10, 12, 12, Some(7));
+        assert_eq!(generations.certified_prefix, 6);
+        assert_eq!(generations.project(6, 12), Coverage::Known);
+
+        generations.compact(10, 12, 8, None);
+        assert_eq!(generations.certified_prefix, 8);
+        assert_eq!(generations.project(6, 12), Coverage::Unknown);
+        assert_eq!(generations.project(8, 12), Coverage::Known);
+    }
 }

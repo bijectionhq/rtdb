@@ -11,7 +11,8 @@
         "rust/crates/erasure/src/passes/collection/loss.rs",
         "rust/crates/erasure/src/passes/collection/retirement_seals.rs",
         "rust/crates/erasure/src/passes/collection/root_objects.rs",
-        "rust/crates/erasure/src/passes/erasure/*.rs"
+        "rust/crates/erasure/src/passes/erasure/*.rs",
+        "rust/crates/erasure/src/passes/collection/disposal_evidence.rs"
       ],
       "forbid": {
         "no production erasure code constructs Known coverage from a literal": "(?<![=!]= )\\b(?:rtdb_reclaim::)?Coverage::Known\\b"
@@ -30,7 +31,7 @@
         "each decision reads the database protections and coverage again": "self\\.disposed\\s+=\\s+CollectionRecords::new\\(store\\)\\.is_disposed\\(db\\)\\.await\\?;\\s+self\\.roots\\s+=\\s+current_roots\\(store,\\s+db,\\s+self\\.disposed\\)\\.await\\?;\\s+self\\.coverage\\s+=\\s+coverage::StoredGenerations::read\\(store,\\s+storage\\.domain_name\\(\\),\\s+db\\)\\.await\\?\\.stored\\(\\);\\s+self\\.root_set\\.live\\s+=\\s+self\\.roots\\.clone\\(\\);\\s+self\\.graph_entries\\s+=\\s+0;\\s+self\\.evidence\\.disposed\\.clear\\(\\);\\s+self\\.evidence\\.member_roots\\.clear\\(\\);\\s+self\\.evidence\\.incoming_birth\\.clear\\(\\);\\s+self\\.evidence\\.outgoing_births\\.clear\\(\\);\\s+let\\s+roots\\s+=\\s+self\\.roots\\.clone\\(\\);\\s+self\\.project_member\\(db,\\s+self\\.disposed,\\s+roots\\)\\.await",
         "a member is projected with its birth references both ways before its roots": "let\\s+incoming\\s+=\\s+lineage::incoming_birth_catalog\\(store,\\s+member\\)\\.await\\?;\\s+let\\s+outgoing\\s+=\\s+lineage::live_birth_catalogs\\(store,\\s+member\\)\\.await\\?;(?:(?!\\n    \\})[\\s\\S])*?if\\s+let\\s+Some\\(\\(owner,\\s+\\(at,\\s+digest\\)\\)\\)\\s+=\\s+incoming\\s+\\{\\s+self\\.evidence\\.incoming_birth\\.insert\\(member,\\s+BirthReference\\s+\\{\\s+database:\\s+owner,\\s+root:\\s+\\(owner,\\s+at,\\s+digest\\)\\s+\\}\\);\\s+\\}\\s+self\\.evidence\\.outgoing_births\\.insert\\(member,\\s+outgoing\\.into_iter\\(\\)\\s+\\.map\\(\\|\\(child,\\s+\\(at,\\s+digest\\)\\)\\|\\s+BirthReference\\s+\\{\\s+database:\\s+child,\\s+root:\\s+\\(member,\\s+at,\\s+digest\\)\\s+\\}\\)\\.collect\\(\\)\\);\\s+if\\s+disposed\\s+\\{\\s+self\\.evidence\\.disposed\\.insert\\(member\\);\\s+\\}\\s+self\\.evidence\\.member_roots\\.insert\\(member,\\s+roots\\);",
         "birth sharing evidence reads the birth catalog with historical erasure successors": "MissingEvidence::BirthHistoricalObjects\\(root\\)\\s+=>\\s+\\{\\s+let\\s+reached\\s+=\\s+self\\.probes\\.catalog_matches\\(root,\\s+true,\\s+\\|object\\|\\s+object\\s+==\\s+key\\)\\.await\\?;\\s+self\\.evidence\\.birth_historical_objects\\.insert\\(root,\\s+reached\\.then\\(\\|\\|\\s+key\\.clone\\(\\)\\)\\.into_iter\\(\\)\\.collect\\(\\)\\);",
-        "a swept database forgets its lineage and key series only over certified stored generations": "let\\s+coverage\\s+=\\s+coverage::StoredGenerations::read\\(store,\\s+self\\.storage\\.domain_name\\(\\),\\s+db_id\\)\\.await\\?\\.stored\\(\\);\\s+if\\s+coverage\\s+!=\\s+Coverage::Known\\s+\\{[\\s\\S]*?let\\s+gone_evidence\\s+=\\s+rtdb_reclaim::DisposalEvidence\\s+\\{[\\s\\S]*?coverage,\\s+has_root_objects:\\s+false,",
+        "a swept database forgets its lineage and key series only over certified stored generations": "let\\s*condemned\\s*=\\s*match\\s*disposal_evidence::verdict\\(self,\\s*db_id,\\s*Ending::Recorded\\)\\.await\\?\\s*\\{[\\s\\S]*?DisposalVerdict::Gone\\(condemned\\)\\s*=>\\s*condemned,[\\s\\S]*?DisposalVerdict::Await\\(_\\)\\s*\\|\\s*DisposalVerdict::Retire\\(_\\)\\s*\\|\\s*DisposalVerdict::Sweep\\s*=>\\s*return\\s*Ok\\(\\(0,\\s*DisposalProgress::Remaining\\s*\\{\\s*until:\\s*self\\.next_disposal_pass\\(\\)\\s*\\}\\)\\),[\\s\\S]*?refuse_owner_references\\(store,\\s*db_id\\)\\.await\\?;[\\s\\S]*?db_keys\\.destroy_series\\(retirement,\\s*\\&condemned\\)\\.await\\?;",
         "an ended head never raises its archive floor, so cert-compact stays pinned through any retention hold": "if\\s+rtdb_fold_persisted::durable_roots::ColdImage::of_cold_head\\(\\&observed\\.head\\.value\\)\\.is_some\\(\\)\\s+\\&\\&\\s+let\\s+Some\\(witnessed\\)\\s+=\\s+self\\.witnessed_lower\\(db\\)\\.await"
       }
     },
@@ -39,12 +40,10 @@
         "rust/crates/erasure/src/passes/collector.rs"
       ],
       "require": {
-        "disposal projects coverage through the checked end before its tombstone and over what is stored after": "let\\s+generations\\s+=\\s+super::collection::coverage::StoredGenerations::read\\(\\s+self\\.storage\\.store\\(\\)\\.as_ref\\(\\),\\s+self\\.storage\\.domain_name\\(\\),\\s+database,\\s+\\)\\.await\\?;\\s+let\\s+coverage\\s+=\\s+match\\s+stored\\s+\\{\\s+Disposal::Undisposed\\s+\\|\\s+Disposal::Absent\\s+=>\\s+generations\\.through_end\\(ending\\.end_position\\),\\s+Disposal::Disposing\\s+=>\\s+generations\\.stored\\(\\),\\s+\\};\\s+let\\s+evidence\\s+=\\s+DisposalEvidence\\s+\\{\\s+ending,\\s+witness,\\s+lineage_destroyed,\\s+successor_rooted_or_ended:\\s+true,\\s+coverage,",
-        "the disposal verdict judges the drop retention hold from the checked ending": "EndKind::Dropped\\s+=>\\s+Ok\\(CheckedEnding::dropped\\(database,\\s+ended\\.end\\(\\)\\.0,\\s+ended\\.retain_until\\(\\)\\)\\),",
-        "the drop retention hold is judged only by the kernel call": "let\\s+tombstone_present\\s+=\\s+matches!\\(self\\.storage\\.disposed\\(ended\\.db\\(\\)\\)\\.await,\\s+Ok\\(true\\)\\);\\s+let\\s+\\(lineage_destroyed,\\s+witness\\)\\s+=\\s+self\\.hold_evidence\\(ended,\\s+tombstone_present\\)\\.await;\\s+retention_hold_active\\(\\&ending,\\s+tombstone_present,\\s+lineage_destroyed,\\s+witness\\)\\s+\\}[\\s\\S]*?if\\s+self\\.retained_disposal_until\\(ended\\)\\.await\\.is_some\\(\\)\\s+\\{[\\s\\S]*?let\\s+\\(lineage_destroyed,\\s+witness\\)\\s+=\\s+self\\.hold_evidence\\(ended,\\s+tombstone_present\\)\\.await;[\\s\\S]*?ending,\\s+witness,\\s+lineage_destroyed,"
+        "the drop retention hold is judged only by the kernel call": "let\\s*until\\s*=\\s*ended\\.retain_until\\(\\)\\?;[\\s\\S]*?let\\s*ending\\s*=\\s*CheckedEnding::dropped\\(ended\\.db\\(\\),\\s*ended\\.end\\(\\)\\.0,\\s*Some\\(until\\)\\);[\\s\\S]*?let\\s*tombstone_present\\s*=\\s*matches!\\(self\\.storage\\.disposed\\(ended\\.db\\(\\)\\)\\.await,\\s*Ok\\(true\\)\\);[\\s\\S]*?let\\s*\\(lineage_destroyed,\\s*witness\\)\\s*=\\s*self\\.hold_evidence\\(ended,\\s*tombstone_present\\)\\.await;[\\s\\S]*?retention_hold_active\\(\\&ending,\\s*tombstone_present,\\s*lineage_destroyed,\\s*witness\\)"
       },
       "forbid": {
-        "the drop retention hold is judged only by the kernel": "\\.(?:lower|upper)\\b(?:\\(\\))?\\s*(?:>=|<=|<|>)|(?:>=|<=|<|>)\\s*\\*?until\\b|\\.retain_until\\(\\)\\?"
+        "the drop retention hold is judged only by the kernel": "\\.(?:lower|upper)\\b(?:\\(\\))?\\s*(?:>=|<=|<|>)|(?:>=|<=|<|>)\\s*\\*?until\\b"
       }
     },
     {
@@ -60,16 +59,16 @@
         "rust/crates/erasure/src/passes/collection/coverage.rs"
       ],
       "require": {
-        "coverage is CertifiedGenerations::project over the stored roots and sealed packs": "Some\\(ColdRoot::Root\\(root\\)\\)\\s+=>\\s+Some\\(root\\.through\\.0\\),\\s+Some\\(ColdRoot::Fork\\(fork\\)\\)\\s+=>\\s+Some\\(fork\\.at\\),\\s+Some\\(ColdRoot::Empty\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+Some\\(0\\),\\s+None\\s+=>\\s+None,\\s+\\};\\s+let\\s+\\(retired_through,\\s+packs\\)\\s+=\\s+Archive::new\\(store,\\s+domain,\\s+database\\)\\.certified_ranges\\(\\)\\.await\\?;\\s+let generations = packs\\.into_iter\\(\\)\\.map\\(\\|\\(first, last\\)\\| \\(first\\.0, last\\.0\\)\\)\\.collect::<Vec<_>>\\(\\);\\s+Ok\\(Self::from_evidence\\(rooted, retired_through\\.0, &generations\\)\\)[\\s\\S]*?for\\s+\\&\\(first,\\s+last\\)\\s+in\\s+packs\\s+\\{\\s+if\\s+gapped\\s+\\{\\s+certified_frames\\.extend\\(first\\.max\\(certified_prefix\\.saturating_add\\(1\\)\\)\\.\\.=last\\);\\s+\\}\\s+else\\s+if\\s+last\\s+<=\\s+certified_prefix\\s+\\{\\s+continue;\\s+\\}\\s+else\\s+if\\s+first\\s+<=\\s+certified_prefix\\.saturating_add\\(1\\)\\s+\\{\\s+certified_prefix\\s+=\\s+last;\\s+\\}\\s+else\\s+\\{\\s+gapped\\s+=\\s+true;\\s+certified_frames\\.extend\\(first\\.\\.=last\\);\\s+\\}\\s+\\}[\\s\\S]*?pub\\(crate\\)\\s+fn\\s+stored\\(\\&self\\)\\s+\\->\\s+Coverage\\s+\\{\\s+let\\s+after\\s+=\\s+self\\.certified\\.certified_prefix;\\s+self\\.certified\\.project\\(after,\\s+after\\.max\\(self\\.sealed_through\\)\\)\\s+\\}[\\s\\S]*?pub\\(crate\\)\\s+fn\\s+through_end\\(\\&self,\\s+end:\\s+u64\\)\\s+\\->\\s+Coverage\\s+\\{\\s+self\\.certified\\.project\\(self\\.certified\\.certified_prefix,\\s+end\\.max\\(self\\.sealed_through\\)\\)\\s+\\}",
-        "a declared loss certifies its range above the durable point as dead, from its checked loss evidence only": "pub\\(crate\\)\\s+fn\\s+through_loss\\(\\&self,\\s+durable:\\s+Option<u64>,\\s+end:\\s+u64\\)\\s+\\->\\s+Coverage\\s+\\{\\s+match\\s+durable\\s+\\{\\s+Some\\(durable\\)\\s+=>\\s+\\{\\s+let\\s+live_through\\s+=\\s+rtdb_reclaim::kernel_step::loss_live_through\\(durable,\\s+end\\);\\s+let\\s+after\\s+=\\s+self\\.certified\\.certified_prefix;\\s+self\\.certified\\.project\\(after,\\s+live_through\\.max\\(after\\)\\)\\s+\\}\\s+None\\s+=>\\s+self\\.through_end\\(end\\),\\s+\\}\\s+\\}"
+        "coverage is CertifiedGenerations::project over the stored roots and sealed packs": "Some\\(ColdRoot::Root\\(root\\)\\)\\s*=>\\s*Some\\(root\\.through\\.0\\),\\s*Some\\(ColdRoot::Fork\\(fork\\)\\)\\s*=>\\s*Some\\(fork\\.at\\),\\s*Some\\(ColdRoot::Empty\\s*\\{\\s*\\.\\.\\s*\\}\\)\\s*=>\\s*Some\\(0\\),\\s*None\\s*=>\\s*None,[\\s\\S]*?Archive::new\\(store,\\s*domain,\\s*database\\)\\.certified_ranges\\(\\)\\.await\\?;[\\s\\S]*?certified\\.compact\\(retired_through\\.saturating_add\\(1\\),\\s*retired_through,\\s*retired_through,\\s*None\\);[\\s\\S]*?\\&\\&\\s*first\\.saturating_sub\\(1\\)\\s*>\\s*certified\\.certified_prefix[\\s\\S]*?certified\\.certified_prefix\\s*=\\s*first\\s*\\-\\s*1;[\\s\\S]*?if\\s*first\\s*<=\\s*certified\\.certified_prefix\\.saturating_add\\(1\\)\\s*\\{\\s*certified\\.certified_prefix\\s*=\\s*last;\\s*\\}\\s*else\\s*\\{\\s*certified\\.certified_frames\\.extend\\(first\\.\\.=last\\);\\s*\\}[\\s\\S]*?self\\.certified\\.project\\(after,\\s*after\\.max\\(self\\.sealed_through\\)\\)[\\s\\S]*?let\\s*after\\s*=\\s*self\\.certified_before_first_gap\\.unwrap_or\\(self\\.certified\\.certified_prefix\\);[\\s\\S]*?self\\.certified\\.project\\(after,\\s*end\\.max\\(self\\.sealed_through\\)\\)",
+        "a declared loss certifies its range above the durable point as dead, from its checked loss evidence only": "fn\\s*through_loss\\(\\&self,\\s*durable:\\s*Option<u64>,\\s*end:\\s*u64\\)\\s*\\->\\s*Coverage\\s*\\{\\s*match\\s*durable\\s*\\{\\s*Some\\(durable\\)\\s*=>\\s*\\{[\\s\\S]*?let\\s*live_through\\s*=\\s*rtdb_reclaim::kernel_step::loss_live_through\\(durable,\\s*end\\);[\\s\\S]*?if\\s*let\\s*Some\\(before_gap\\)\\s*=\\s*self\\.certified_before_first_gap\\s*\\&\\&\\s*live_through\\s*>\\s*before_gap[\\s\\S]*?self\\.certified\\.project\\(before_gap,\\s*live_through\\)[\\s\\S]*?self\\.certified\\.project\\(after,\\s*live_through\\.max\\(after\\)\\)[\\s\\S]*?None\\s*=>\\s*self\\.through_end\\(end\\),"
       }
     },
     {
       "paths": [
-        "rust/crates/erasure/src/passes/collection/loss.rs"
+        "rust/crates/erasure/src/passes/collection/disposal_evidence.rs"
       ],
       "require": {
-        "loss release projects coverage through the durable point its checked loss evidence names": "let\\s+coverage\\s+=\\s+super::coverage::StoredGenerations::read\\(store,\\s+domain,\\s+lost\\.db\\(\\)\\)\\.await\\?\\.through_loss\\(lost\\.durable\\(\\),\\s+lost\\.end\\(\\)\\);[\\s\\S]*?coverage,"
+        "loss release projects coverage through the durable point its checked loss evidence names": "\\(DisposalAdmission::Pending\\(_\\),\\s*Ending::Loss\\s*\\{\\s*lost,\\s*\\.\\.\\s*\\}\\)\\s*=>\\s*generations\\.through_loss\\(lost\\.durable\\(\\),\\s*lost\\.end\\(\\)\\),"
       }
     },
     {
@@ -104,6 +103,29 @@
       ],
       "require": {
         "the owner-reference probe reads the retired lineage directory and treats a listed entry as present": "format!\\(\"\\{\\}/\\{\\}/references\", Register::Lineage\\.root\\(\\), owner\\.simple\\(\\)\\)[\\s\\S]*?list_register_page\\(&directory, next\\.as_ref\\(\\), 1\\)\\.await\\?;\\s*if !page\\.entries\\.is_empty\\(\\) \\{ return Ok\\(true\\); \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/collection/disposal_evidence.rs"
+      ],
+      "require": {
+        "disposal projects coverage through the checked end before its tombstone and over what is stored after": "let\\s*generations\\s*=\\s*StoredGenerations::read\\(store,\\s*storage\\.domain_name\\(\\),\\s*database\\)\\.await\\?;[\\s\\S]*?let\\s*coverage\\s*=\\s*match\\s*\\(\\&admission,\\s*self\\.ending\\)\\s*\\{[\\s\\S]*?\\(DisposalAdmission::Pending\\(ending\\),\\s*_\\)\\s*=>\\s*generations\\.through_end\\(ending\\.end_position\\(\\)\\),[\\s\\S]*?\\(DisposalAdmission::Retired\\(_\\)\\s*\\|\\s*DisposalAdmission::Tombstoned\\s*\\{\\s*\\.\\.\\s*\\},\\s*_\\)\\s*=>\\s*generations\\.stored\\(\\),",
+        "the disposal verdict judges the drop retention hold from the checked ending": "EndKind::Dropped\\s*=>\\s*Ok\\(CheckedEnding::dropped\\(db,\\s*end,\\s*ended\\.retain_until\\(\\)\\)\\),",
+        "an unsealed ending must match the position stored in lineage": "EndKind::UnsealedFork\\s*=>\\s*manifest\\.born_of[\\s\\S]*?\\.filter\\(\\|parent\\|\\s*matches!\\(parent\\.birth,\\s*lineage::Birth::Fork\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)[\\s\\S]*?\\.and_then\\(\\|parent\\|\\s*CheckedEnding::unsealed_fork\\(db,\\s*end,\\s*parent\\.source_through\\)\\)",
+        "admission and sweep evidence are read from storage": "let\\s*tombstones\\s*=\\s*records\\.tombstones\\(database\\)\\.await\\?;[\\s\\S]*?let\\s*retirement\\s*=\\s*records\\.final_retirement\\(database\\)\\.await\\?;[\\s\\S]*?DisposalAdmission::Tombstoned\\s*\\{\\s*ending:\\s*recorded\\(tombstone\\.ending\\(\\)\\),\\s*key:\\s*tombstone\\.key\\(\\)\\.clone\\(\\),\\s*has_final_retirement:\\s*retirement\\.is_some\\(\\),\\s*\\}[\\s\\S]*?let\\s*inventory\\s*=\\s*inventory\\(store,\\s*storage\\.domain_name\\(\\),\\s*database\\)\\.await\\?;[\\s\\S]*?has_root_register:\\s*records\\.read_root_register\\(database\\)\\.await\\?\\.is_some\\(\\),[\\s\\S]*?has_fork_staging_writers:\\s*self\\.reclamation\\.fork_uploads_in_flight\\(database\\)\\.await\\?,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/*/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/reclaim/src/disposal.rs",
+        "rust/crates/erasure/src/passes/collection/disposal_evidence.rs"
+      ],
+      "forbid": {
+        "only the erasure storage adapter can project disposal observations in production": "\\bimpl(?:\\s*<[^>]+>)?\\s+(?:rtdb_reclaim(?:::disposal)?::)?DisposalRead\\s+for\\b|\\bDisposalObservation\\s*\\{|\\bDisposalEvidence::read\\s*\\("
       }
     }
   ]

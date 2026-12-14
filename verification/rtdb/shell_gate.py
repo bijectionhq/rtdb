@@ -5819,13 +5819,11 @@ class ShellTests(unittest.TestCase):
             )
 
     def test_disposal_cannot_write_its_tombstone_before_its_record(self):
-        steps = (
-            "reclamation.record_disposal(plan.database, log_end).await?;\n"
-            "                records.write_tombstone(plan.database, parent, log_end).await?;"
-        )
+        record = "reclamation.record_disposal(plan.database, log_end, plan.include_root_objects).await?;"
+        mark = "records.write_tombstone(plan.database, parent, log_end).await?;"
         self.check_rejected_replacements(
             "disposal-tombstone", "the disposal writes the retirement record before its tombstone",
-            steps, ("\n                ".join(reversed(steps.splitlines())),),
+            record, ("", mark),
         )
 
     def test_staging_disposal_requires_its_fence_and_checks_its_obligations(self):
@@ -5954,7 +5952,7 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "disposal records retirement before writing the tombstone",
-            "reclamation.record_disposal(plan.database, log_end).await?;",
+            "reclamation.record_disposal(plan.database, log_end, plan.include_root_objects).await?;",
             ("",),
         )
 
@@ -7309,13 +7307,13 @@ class ShellTests(unittest.TestCase):
              "store, fork.catalog_owner(), child, fork.at, fork.catalog_root().digest,",
              "store, fork.parent, child, fork.at, fork.catalog_root().digest,"),
             ("disposal forgets the birth reference only after child and open edges leave",
-             " || !lineage.edges.is_empty()", ""),
+             "DisposalVerdict::Gone(condemned) => condemned,", "DisposalVerdict::Gone(_) => todo!(),"),
         ):
             self.check_rejected_replacements("reverse-birth", law, original, (replacement,))
 
     def test_two_phase_leaf_birth_release_guards_pending_disposal(self):
         ready = (
-            "self.is_disposed\n"
+            "self.certified_disposal\n"
             "            && !self.has_lineage_holds\n"
             "            && !self.has_pending_registry\n"
             "            && self.has_incoming_birth"
@@ -7325,7 +7323,7 @@ class ShellTests(unittest.TestCase):
             "two-phase leaf birth release requires certified disposal without holds or registry",
             ready,
             (
-                ready.replace("self.is_disposed\n            && ", ""),
+                ready.replace("self.certified_disposal\n            && ", ""),
                 ready.replace("            && !self.has_lineage_holds\n", ""),
                 ready.replace("            && !self.has_pending_registry\n", ""),
                 ready.replace("\n            && self.has_incoming_birth", ""),
@@ -7339,10 +7337,10 @@ class ShellTests(unittest.TestCase):
         )
         for original, replacement in (
             ("&& !self.certified_leaf_birth_release(&mut family, db_id, &mut collected).await?", "&& false"),
-            ("is_disposed: collection.is_disposed(db_id).await?,", "is_disposed: true,"),
+            ("let certified_disposal = collection.is_disposed(db_id).await?", "let certified_disposal = true"),
             ("has_lineage_holds: self.has_lineage_holds(db_id).await?,", "has_lineage_holds: false,"),
             ("has_pending_registry: self.disposal_pending(db_id).await?.is_some(),", "has_pending_registry: false,"),
-            ("family.covered_by_birth((owner, at, digest), &kept).await", "Ok(true)"),
+            ("family.covered_by_birth((owner, at, digest), &kept).await?", "true"),
         ):
             self.check_rejected_replacements(
                 "reverse-birth",
@@ -7532,9 +7530,9 @@ class ShellTests(unittest.TestCase):
             ("the retirement names the child, its reserved feed key and the order's reservation and decision",
              "reservation: order.reservation, decision: order.decision };",
              "reservation: order.decision, decision: order.decision };"),
-            ("an unborn end records, retires and tombstones like other ends",
-             "EndKind::Unborn => Ok(CheckedEnding::unborn(database)),",
-             "EndKind::Unborn => Ok(CheckedEnding::dropped(database, ended.end().0, None)),"),
+            ("an unborn end keeps its distinct checked ending",
+             "EndKind::Unborn => Ok(CheckedEnding::unborn(db)),",
+             "EndKind::Unborn => Ok(CheckedEnding::dropped(db, end, None)),"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -12189,40 +12187,23 @@ class ShellTests(unittest.TestCase):
         ))
 
     def test_loss_release_cannot_bypass_a_witness_or_disposal_guard(self):
-        rooted = "let rooted = SuccessorRooted::read(store, self.storage.domain_name(), lost).await?;"
-        self.check_rejected_replacements(
-            "lost-roots", "the release refuses an unrooted successor before any release edit",
-            rooted, ("let rooted = SuccessorRooted { lost: db_id };",),
-        )
-        self.check_rejected_replacements(
-            "lost-roots", "the unrooted successor refusal comes strictly from reclaim disposal_verdict",
-            "let successor_rooted_or_ended = CollectionRecords::new(store).has_registered_root(lost.successor()).await?;",
-            ("let successor_rooted_or_ended = true;",),
-        )
-        self.check_rejected_replacements(
-            "lost-roots", "the unrooted successor refusal comes strictly from reclaim disposal_verdict",
-            "DisposalVerdict::Await(reason @ AwaitReason::SuccessorUnrooted { .. }) => {\n                return Err(map_await(reason));\n            }",
-            ("DisposalVerdict::Await(AwaitReason::SuccessorUnrooted { .. }) => {}",),
-        )
-        self.check_rejected_replacements(
-            "lost-roots", "a checked drop releases only the predecessor that names it",
-            "if lost.successor() != dropped.db() || collection.has_final_retirement(db_id).await?",
-            ("if false || collection.has_final_retirement(db_id).await?",
-             "if lost.successor() != dropped.db() || false"),
-        )
-        self.check_rejected_replacements(
-            "lost-roots", "a checked drop releases only the predecessor that names it",
-            "Disposal::Absent if !lineage::exists(store, db_id).await? => Ok(()),\n            Disposal::Disposing => Ok(()),",
-            ("Disposal::Disposing => Ok(()),",
-             "Disposal::Absent if !lineage::exists(store, db_id).await? => Ok(()),\n"
-             "            Disposal::Disposing => self.record_loss_release(db_id).await,"),
-        )
+        for law, original, replacement in (
+            ("the release refuses an unrooted successor before any release edit",
+             "DisposalVerdict::Await(reason) => return Err(LossReleaseRefusal::Await(reason)),",
+             "DisposalVerdict::Await(_) => {},"),
+            ("the unrooted successor refusal comes strictly from reclaim disposal_verdict",
+             "records.has_registered_root(lost.successor()).await?", "true"),
+            ("a checked drop releases only the predecessor that names it",
+             "lost.successor() != dropped.db() || ", ""),
+            ("a checked drop releases only the predecessor that names it",
+             "CollectionRecords::new(store).has_final_retirement(db_id).await?", "false"),
+        ):
+            self.check_rejected_replacements("lost-roots", law, original, (replacement,))
 
     def test_loss_release_retry_cannot_collect_before_deregistration(self):
-        resume = "collection.delete_root_register(db_id).await?;\n        }\n        Ok(self.collect_after_head(db_id, true, None, None).await?)"
         self.check_rejected_replacements(
             "lost-roots", "an interrupted marked release finishes deregistration before collecting",
-            resume, (resume.replace("collection.delete_root_register(db_id).await?;", ""),),
+            "records.delete_root_register(database).await?;", ("",),
         )
 
     def test_a_fork_childs_objects_stay_claimed_until_it_publishes_its_own_roots(self):
@@ -12291,11 +12272,11 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_loss_reclamation_waits_for_lineage_and_preserves_a_finished_release(self):
-        safety = "if !lineage.has_live_children() && lineage.edges.is_empty() {"
+        safety = "if let DisposalVerdict::Retire(plan) = verdict"
         absent = "Disposal::Absent if !lineage::exists(store, db_id).await? => return Ok(Collected::default()),\n            Disposal::Disposing => return Ok(self.dispose_pass(db_id, None).await?.0),"
         self.check_rejected_replacements(
             "lost-roots", "a released loss enters disposal only after its children and edges leave",
-            safety, (safety.replace("&&", "||"),),
+            safety, ("if let Some(plan) = unchecked_retirement",),
         )
         self.check_rejected_replacements(
             "lost-roots", "a collected loss cannot restart the release",
@@ -12338,7 +12319,7 @@ class ShellTests(unittest.TestCase):
         check = next(check for check in json.loads(manifest.read_text())["checks"] if "forbid" in check)
         relative, = check["paths"]
         source = (ROOT / relative).read_text()
-        opening = "async fn release(&self, rooted: SuccessorRooted) -> Result<()> {"
+        opening = ") -> std::result::Result<(), LossReleaseRefusal> {"
         self.assertEqual(source.count(opening), 1)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -15213,18 +15194,18 @@ class ShellTests(unittest.TestCase):
             ("birth sharing evidence reads the birth catalog with historical erasure successors",
              "catalog_matches(root, true, |object| object == key).await?;", "catalog_matches(root, false, |object| object == key).await?;"),
             ("a swept database forgets its lineage and key series only over certified stored generations",
-             "if coverage != Coverage::Known {", "if false {"),
+             "DisposalVerdict::Gone(condemned) => condemned,", "DisposalVerdict::Gone(_) => todo!(),"),
             ("an ended head never raises its archive floor, so cert-compact stays pinned through any retention hold",
              "ColdImage::of_cold_head(&observed.head.value).is_some()",
              "ColdImage::of_end_head(&observed.head.value).or(ColdImage::of_cold_head(&observed.head.value)).is_some()"),
             ("disposal projects coverage through the checked end before its tombstone and over what is stored after",
-             "Disposal::Undisposed | Disposal::Absent => generations.through_end(ending.end_position),",
-             "Disposal::Undisposed | Disposal::Absent => generations.stored(),"),
+             "(DisposalAdmission::Pending(ending), _) => generations.through_end(ending.end_position()),",
+             "(DisposalAdmission::Pending(_), _) => generations.stored(),"),
             ("the disposal verdict judges the drop retention hold from the checked ending",
-             "EndKind::Dropped => Ok(CheckedEnding::dropped(database, ended.end().0, ended.retain_until())),",
-             "EndKind::Dropped => Ok(CheckedEnding::dropped(database, ended.end().0, None)),"),
+             "EndKind::Dropped => Ok(CheckedEnding::dropped(db, end, ended.retain_until())),",
+             "EndKind::Dropped => Ok(CheckedEnding::dropped(db, end, None)),"),
             ("loss release projects coverage through the durable point its checked loss evidence names",
-             ".through_loss(lost.durable(), lost.end());", ".through_end(lost.end());"),
+             ".through_loss(lost.durable(), lost.end()),", ".through_end(lost.end()),"),
             ("a declared loss certifies its range above the durable point as dead, from its checked loss evidence only",
              "let live_through = rtdb_reclaim::kernel_step::loss_live_through(durable, end);", "let live_through = end;"),
             ("a declared loss certifies its range above the durable point as dead, from its checked loss evidence only",
@@ -15238,9 +15219,9 @@ class ShellTests(unittest.TestCase):
             ("root objects are kept while a stored generation is uncertified and retire only on the kernel ranking",
              ".filter_map(|(key, decision)| decision.may_delete().then_some(key))", ".map(|(key, _)| key)"),
             ("coverage is CertifiedGenerations::project over the stored roots and sealed packs",
-             "} else if first <= certified_prefix.saturating_add(1) {", "} else if true {"),
+             "if first <= certified.certified_prefix.saturating_add(1) {", "if true {"),
             ("coverage is CertifiedGenerations::project over the stored roots and sealed packs",
-             "self.certified.project(self.certified.certified_prefix, end.max(self.sealed_through))",
+             "self.certified.project(after, end.max(self.sealed_through))",
              "self.certified.project(self.certified.certified_prefix, self.certified.certified_prefix)"),
             ("coverage is CertifiedGenerations::project over the stored roots and sealed packs",
              "Some(ColdRoot::Root(root)) => Some(root.through.0),", "Some(ColdRoot::Root(_)) => Some(u64::MAX),"),
@@ -15255,12 +15236,10 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements("reverse-birth", law, original, (replacement,))
         literal = "no production erasure code constructs Known coverage from a literal"
         for original, replacement in (
-            ("            coverage,\n            has_root_objects: matches!(stored, Disposal::Undisposed),",
-             "            coverage: Coverage::Known,\n            has_root_objects: matches!(stored, Disposal::Undisposed),"),
-            ("            coverage,\n            has_root_objects: true,",
-             "            coverage: rtdb_reclaim::Coverage::Known,\n            has_root_objects: true,"),
-            ("            coverage,\n            has_root_objects: false,",
-             "            coverage: rtdb_reclaim::Coverage::Known,\n            has_root_objects: false,"),
+            ("            coverage,\n            newest_root: generations.newest_root(),",
+             "            coverage: Coverage::Known,\n            newest_root: generations.newest_root(),"),
+            ("            coverage,\n            newest_root: generations.newest_root(),",
+             "            coverage: rtdb_reclaim::Coverage::Known,\n            newest_root: generations.newest_root(),"),
             ("root_set: RootSet::default(), coverage: Coverage::Unknown,",
              "root_set: RootSet::default(), coverage: Coverage::Known,"),
         ):
@@ -15547,7 +15526,7 @@ class ShellTests(unittest.TestCase):
     def test_disposal_cannot_delete_before_fork_staging_writers_drain(self):
         finish = "collection.delete_root_register(db_id).await?;"
         law = "fork staging writers precede any disposal pass deletion"
-        remaining = "return Ok((Collected::default(), DisposalProgress::Remaining { until: self.next_disposal_pass() }));"
+        remaining = "return Ok((Collected::default(), DisposalProgress::Remaining { until: self.next_disposal_pass() })),"
         self.check_rejected_replacements(
             "custody-destroy", law, remaining, (f"{finish}\n            {remaining}",),
         )
@@ -17371,7 +17350,7 @@ class ShellTests(unittest.TestCase):
         withheld = (
             "let own_roots_withheld = kernel_step::own_roots_withheld(\n"
             "        input.has_final_retirement,\n"
-            "        input.checked_ending.is_some_and(|ending| ending.database == input.database),\n"
+            "        input.checked_ending.is_some_and(|ending| ending.database() == input.database),\n"
             "    );"
         )
         self.check_rejected_replacements(
@@ -17380,7 +17359,7 @@ class ShellTests(unittest.TestCase):
             withheld,
             (
                 "let own_roots_withheld = input.has_final_retirement;",
-                "let own_roots_withheld = input.checked_ending.is_some_and(|ending| ending.database == input.database);",
+                "let own_roots_withheld = input.checked_ending.is_some_and(|ending| ending.database() == input.database);",
                 withheld.replace("input.has_final_retirement,", "true,"),
             ),
         )
@@ -17399,8 +17378,8 @@ class ShellTests(unittest.TestCase):
         self.check_forbidden_replacements(
             "disposal-tombstone",
             "disposal_verdict never reads a local clock",
-            "let db = evidence.ending.database;",
-            ("let _ = std::time::SystemTime::now();\n    let db = evidence.ending.database;",),
+            "let db = evidence.database;",
+            ("let _ = std::time::SystemTime::now();\n    let db = evidence.database;",),
         )
 
         gone_law = "disposal_verdict yields Gone only with complete swept evidence and no active holds"
@@ -17473,7 +17452,7 @@ class ShellTests(unittest.TestCase):
             gone_arm,
             ("kernel_step::Disposal::Gone => DisposalVerdict::Sweep,",),
         )
-        sweep_arm = "kernel_step::Disposal::Sweep => DisposalVerdict::Sweep,"
+        sweep_arm = "kernel_step::Disposal::Sweep => match observed.admission {"
         self.check_forbidden_replacements(
             "disposal-tombstone",
             "CondemnedSeries has no second construction site in disposal",
@@ -17544,12 +17523,6 @@ class ShellTests(unittest.TestCase):
             "disposal_verdict enforces drop retention holds strictly on keeper-witnessed lower bounds",
             "if tombstone_present || lineage_destroyed {\n        return None;\n    }",
             ("if tombstone_present {\n        return None;\n    }",),
-        )
-        self.check_rejected_replacements(
-            "reclaim-kernel-step",
-            "ending_skips_coverage and retention_hold_active delegate to the kernel step",
-            "if retention_hold_active(ending, tombstone_present, lineage_destroyed, witness).is_some() {\n        Some(committed_floor)\n    } else {\n        None\n    }",
-            ("None",),
         )
         self.check_rejected_replacements(
             "disposal-tombstone",
@@ -17677,7 +17650,8 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements("reclaim-wiring", "the drop retention hold is judged only by the kernel call", call, (local,))
         self.check_rejected_replacements(
             "reclaim-wiring", "the drop retention hold is judged only by the kernel call",
-            "            witness,\n            lineage_destroyed,", ("            witness: None,\n            lineage_destroyed: false,",),
+            "retention_hold_active(&ending, tombstone_present, lineage_destroyed, witness)",
+            ("retention_hold_active(&ending, tombstone_present, false, None)",),
         )
 
     def test_reach_walks_only_through_the_kernel_reach_step(self):
@@ -17749,18 +17723,18 @@ class ShellTests(unittest.TestCase):
             ("claim_collectable delegates to kernel_step::claim_collectable_step",
              "ClaimantKind::LogTail(_) | ClaimantKind::Rewrite(_) => kernel_step::ClaimStep::Held,",
              "ClaimantKind::LogTail(_) | ClaimantKind::Rewrite(_) => kernel_step::ClaimStep::WriterEpoch(0),"),
-            ("ending_skips_coverage and retention_hold_active delegate to the kernel step",
+            ("ending projection and retention_hold_active delegate to the kernel step",
              "EndingKind::Unborn => kernel_step::EndingStep::Unborn,", "EndingKind::Unborn => kernel_step::EndingStep::Dropped,"),
-            ("ending_skips_coverage and retention_hold_active delegate to the kernel step",
+            ("ending projection and retention_hold_active delegate to the kernel step",
              "let witness_lower = witness.map(|witness| witness.lower.0);",
              "let witness_lower = witness.map(|witness| witness.upper.0);"),
-            ("ending_skips_coverage and retention_hold_active delegate to the kernel step",
+            ("ending projection and retention_hold_active delegate to the kernel step",
              "EndingKind::Lost { .. } | EndingKind::Unborn | EndingKind::UnsealedFork { .. } => None,\n    };",
              "EndingKind::Lost { .. } | EndingKind::Unborn | EndingKind::UnsealedFork { .. } => Some(1),\n    };"),
             ("disposal_verdict delegates its gate to kernel_step::disposal_step over the fresh evidence",
-             "coverage_known: evidence.coverage == Coverage::Known,", "coverage_known: true,"),
+             "coverage_known: observed.coverage == Coverage::Known,", "coverage_known: true,"),
             ("disposal_verdict delegates its gate to kernel_step::disposal_step over the fresh evidence",
-             "lineage_holds: evidence.lineage.has_lineage_holds(),", "lineage_holds: false,"),
+             "lineage_holds: observed.lineage.has_lineage_holds(),", "lineage_holds: false,"),
             ("disposal_verdict delegates its gate to kernel_step::disposal_step over the fresh evidence",
              "        held,\n        successor_rooted_or_ended", "        held: None,\n        successor_rooted_or_ended"),
             ("disposal_verdict delegates its gate to kernel_step::disposal_step over the fresh evidence",

@@ -46,7 +46,7 @@
         "rust/crates/erasure/src/passes/collector.rs"
       ],
       "require": {
-        "an unborn end records, retires and tombstones like other ends": "EndKind::Dropped\\s+=>\\s+Ok\\(CheckedEnding::dropped\\(database,\\s+ended\\.end\\(\\)\\.0,\\s+ended\\.retain_until\\(\\)\\)\\),\\s+EndKind::Unborn\\s+=>\\s+Ok\\(CheckedEnding::unborn\\(database\\)\\),\\s+EndKind::UnsealedFork\\s+=>\\s+CheckedEnding::unsealed_fork\\(database,\\s+ended\\.end\\(\\)\\.0,\\s+ended\\.end\\(\\)\\.0\\)\\s+\\.ok_or_else\\(\\|\\|\\s+Anomaly::from_code\\(rtdb_log::errors::NOT_ENDED,\\s+\"UnsealedFork\\s+end\\s+must\\s+match\\s+inherited\\s+cut\"\\)\\),[\\s\\S]*?let\\s+ending\\s+=\\s+Self::checked_ending\\(ended\\)\\?;[\\s\\S]*?DisposalVerdict::Retire\\(plan\\)\\s+=>\\s+\\{\\s+let\\s+parent\\s+=\\s+rtdb_unit_store::crypt::lineage::lineage\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\),\\s+plan\\.database\\)\\.await\\?\\.parent\\(\\);\\s+let\\s+log_end\\s*=\\s*match\\s+ended\\.kind\\(\\)\\s*\\{\\s*EndKind::Unborn\\s*=>\\s*DisposalEnd::Unborn,[\\s\\S]*?\\};\\s*reclamation\\.record_disposal\\(plan\\.database,\\s*log_end\\)\\.await\\?;\\s*records\\.write_tombstone\\(plan\\.database,\\s*parent,\\s*log_end\\)\\.await\\?;"
+        "an unborn end records, retires and tombstones like other ends": "match\\s*ended\\.kind\\(\\)\\s*\\{\\s*EndKind::Unborn\\s*=>\\s*DisposalEnd::Unborn,[\\s\\S]*?reclamation\\.record_disposal\\(plan\\.database,\\s*log_end,\\s*plan\\.include_root_objects\\)\\.await\\?;[\\s\\S]*?if\\s*let\\s*Some\\(parent\\)\\s*=\\s*plan\\.parent_for_tombstone\\s*\\{\\s*records\\.write_tombstone\\(plan\\.database,\\s*parent,\\s*log_end\\)\\.await\\?;[\\s\\S]*?reclamation\\.collect_disposed\\(log\\)\\.await"
       }
     },
     {
@@ -72,6 +72,14 @@
       "require": {
         "unsigned discard carries the checked root LSN independently of the selected version": "pub async fn verify_discard_birth\\(&self, child: Db, target: &ForkDiscardTarget\\) -> Result<VerifiedDiscardBirth>[\\s\\S]*?let folded = self\\.fold_fork_birth\\(&registered\\)\\.await\\?;\\s+if folded\\.inherited_birth_version\\(\\) != Some\\(requested\\) \\{\\s+return Err\\(conflict\\(\\)\\);\\s+\\}\\s+Ok\\(VerifiedDiscardBirth::Unsealed \\{ root_lsn: rtdb_value::coord::Lsn\\(image\\.through\\.0\\) \\}\\)",
         "unsigned discard opens the inherited version of the checked registered birth": "let requested = Version\\(target\\.cut\\.position\\);[\\s\\S]*?RegisteredForkBirth::current\\([\\s\\S]*?Head::Cold\\(cold\\) if cold\\.root == image\\.root => &cold\\.basis,[\\s\\S]*?\\*through == image\\.through && \\*digest == logkeeper_contract::root_digest\\(&image\\.root\\)[\\s\\S]*?if basis != &image\\.basis \\|\\| fork\\.parent != target\\.parent\\.0[\\s\\S]*?self\\.fold_fork_birth\\(&registered\\)\\.await\\?;\\s+if folded\\.inherited_birth_version\\(\\) != Some\\(requested\\) \\{\\s+return Err\\(conflict\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/collection/disposal_evidence.rs"
+      ],
+      "require": {
+        "an unborn end keeps its distinct checked ending": "EndKind::Unborn\\s*=>\\s*Ok\\(CheckedEnding::unborn\\(db\\)\\),"
       }
     }
   ]

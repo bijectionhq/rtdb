@@ -1,10 +1,13 @@
 //! Stateless disposal verdict recomputed from fresh evidence (Pass D §2, §3.5, N7, N7a, N7b, X13-g'').
 
-use rtdb_value::{coord::SpaceId, timestamp::Timestamp};
+use std::future::Future;
+
+use rtdb_blob::key::ObjectKey;
+use rtdb_value::{coord::SpaceId, error::Result, timestamp::Timestamp};
 use uuid::Uuid;
 
 use crate::{
-    evidence::{CheckedEnding, Coverage, EndingKind, LineageEvidence, TombstoneEvidence, Witness},
+    evidence::{CheckedEnding, Coverage, EndingKind, LineageEvidence, Witness},
     kernel_step,
 };
 
@@ -21,8 +24,6 @@ pub enum AwaitReason {
     ForkStagingActive,
     /// Live fork children or open fork edges still reference this database.
     LineageHoldsRemain,
-    /// Retired or swept objects remain reached by another database; retry by `until` if condemned.
-    ObjectsRemaining { until: Option<Timestamp> },
 }
 
 /// What the `Disposer`'s single `Retire` arm writes for any checked ending variant.
@@ -56,42 +57,89 @@ pub enum DisposalVerdict {
     Gone(CondemnedSeries),
 }
 
-/// Fresh evidence gathered by `Disposer` before asking [`disposal_verdict`].
+/// The ending preserved in a durable final retirement or disposal tombstone.
+/// A terminal record covers drops and forks that ended before sealing birth.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RecordedEnding {
+    Terminal { end: u64 },
+    Unborn,
+    DeclaredLoss,
+}
+
+/// Durable admission state, read in tombstone-first order.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct DisposalEvidence {
-    pub ending: CheckedEnding,
+pub enum DisposalAdmission {
+    Pending(CheckedEnding),
+    Retired(RecordedEnding),
+    Tombstoned { ending: RecordedEnding, key: ObjectKey, has_final_retirement: bool },
+}
+
+/// Inventory of database-owned prefixes, including upload claims and retirement records.
+/// Each list must come from the same database and be complete for the corresponding prefixes.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DisposalInventory {
+    pub objects_and_claims: Vec<ObjectKey>,
+    pub progress: Vec<ObjectKey>,
+    pub ledger: Vec<ObjectKey>,
+}
+
+/// Projection supplied by the storage-owning disposal driver.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DisposalObservation {
+    pub admission: DisposalAdmission,
     pub witness: Option<Witness>,
     pub lineage_destroyed: bool,
     pub successor_rooted_or_ended: bool,
     pub coverage: Coverage,
-    pub has_root_objects: bool,
+    pub newest_root: Option<u64>,
     pub has_root_register: bool,
-    pub has_final_retirement: bool,
-    pub tombstone: TombstoneEvidence,
     pub has_fork_staging_writers: bool,
     pub lineage: LineageEvidence,
-    pub remaining_objects: bool,
-    pub condemned_until: Option<Timestamp>,
-    pub progress_swept: bool,
-    pub ledger_swept: bool,
+    pub inventory: DisposalInventory,
 }
 
-/// Only [`EndingKind::Unborn`] and [`EndingKind::UnsealedFork`] (with `end_position == inherited_cut`)
-/// skip generation-range coverage certification; [`EndingKind::Dropped`] and [`EndingKind::Lost`]
-/// never skip coverage (Pass D law 6).
-pub fn ending_skips_coverage(ending: &CheckedEnding) -> bool {
-    kernel_step::skips_coverage_step(&ending_step(ending))
+/// Trusted read port of the disposal driver.
+/// Implementations must read the admission records, protections and owned prefixes from the same storage domain.
+pub trait DisposalRead {
+    fn observe_disposal(&self, database: Uuid) -> impl Future<Output = Result<DisposalObservation>> + Send;
 }
 
-/// The ending's kind as the kernel step sees it.
-fn ending_step(ending: &CheckedEnding) -> kernel_step::EndingStep<Uuid> {
-    match ending.kind {
-        EndingKind::Dropped { .. } => kernel_step::EndingStep::Dropped,
-        EndingKind::Lost { successor } => kernel_step::EndingStep::Lost(successor),
-        EndingKind::Unborn => kernel_step::EndingStep::Unborn,
-        EndingKind::UnsealedFork { inherited_cut } => {
-            kernel_step::EndingStep::UnsealedFork { end_position: ending.end_position, inherited_cut }
-        }
+/// Fresh disposal evidence bound to a database by its storage driver.
+///
+/// ```compile_fail
+/// let evidence = rtdb_reclaim::DisposalEvidence {
+///     database: uuid::Uuid::nil(),
+///     observation: todo!(),
+/// };
+/// ```
+pub struct DisposalEvidence {
+    database: Uuid,
+    observation: DisposalObservation,
+}
+
+impl DisposalEvidence {
+    pub async fn read(database: Uuid, reader: &impl DisposalRead) -> Result<Self> {
+        let observation = reader.observe_disposal(database).await?;
+        Ok(Self { database, observation })
+    }
+}
+
+/// A recorded loss has already cleared the successor gate, so its original successor is no longer needed.
+fn ending_step(admission: &DisposalAdmission) -> kernel_step::EndingStep<Option<Uuid>> {
+    match admission {
+        DisposalAdmission::Pending(ending) => match ending.kind() {
+            EndingKind::Dropped { .. } => kernel_step::EndingStep::Dropped,
+            EndingKind::Lost { successor } => kernel_step::EndingStep::Lost(Some(successor)),
+            EndingKind::Unborn => kernel_step::EndingStep::Unborn,
+            EndingKind::UnsealedFork { inherited_cut } => kernel_step::EndingStep::UnsealedFork {
+                end_position: ending.end_position(), inherited_cut,
+            },
+        },
+        DisposalAdmission::Retired(ending) | DisposalAdmission::Tombstoned { ending, .. } => match ending {
+            RecordedEnding::Terminal { .. } => kernel_step::EndingStep::Dropped,
+            RecordedEnding::Unborn => kernel_step::EndingStep::Unborn,
+            RecordedEnding::DeclaredLoss => kernel_step::EndingStep::Lost(None),
+        },
     }
 }
 
@@ -105,7 +153,7 @@ pub fn retention_hold_active(
     lineage_destroyed: bool,
     witness: Option<Witness>,
 ) -> Option<Timestamp> {
-    let dropped_until = match ending.kind {
+    let dropped_until = match ending.kind() {
         EndingKind::Dropped { retain_until } => retain_until.map(|until| until.0),
         EndingKind::Lost { .. } | EndingKind::Unborn | EndingKind::UnsealedFork { .. } => None,
     };
@@ -113,54 +161,45 @@ pub fn retention_hold_active(
     kernel_step::retention_hold_step(dropped_until, tombstone_present, lineage_destroyed, witness_lower).map(Timestamp)
 }
 
-/// Returns the cert-compact floor pin (`Some(committed_floor)`) while an RH hold is active on a
-/// dropped database, or `None` once released or for any non-Dropped ending (Pass D law 7).
-pub fn retention_hold_pin(
-    ending: &CheckedEnding,
-    tombstone_present: bool,
-    lineage_destroyed: bool,
-    witness: Option<Witness>,
-    committed_floor: u64,
-) -> Option<u64> {
-    if retention_hold_active(ending, tombstone_present, lineage_destroyed, witness).is_some() {
-        Some(committed_floor)
-    } else {
-        None
-    }
-}
-
 /// Computes the next disposal step from fresh evidence alone.
 ///
 /// Key destruction happens ONLY on [`DisposalVerdict::Gone`], which is the sole constructor of
 /// [`CondemnedSeries`] (Pass D §2, §3.5, X13-g'').
 pub fn disposal_verdict(evidence: &DisposalEvidence) -> DisposalVerdict {
-    let db = evidence.ending.database;
-    let held = retention_hold_active(
-        &evidence.ending,
-        evidence.tombstone.present,
-        evidence.lineage_destroyed,
-        evidence.witness,
-    );
+    let db = evidence.database;
+    let observed = &evidence.observation;
+    let tombstone_present = matches!(observed.admission, DisposalAdmission::Tombstoned { .. });
+    let held = match observed.admission {
+        DisposalAdmission::Pending(ending) => {
+            retention_hold_active(&ending, tombstone_present, observed.lineage_destroyed, observed.witness)
+        }
+        DisposalAdmission::Retired(_) | DisposalAdmission::Tombstoned { .. } => None,
+    };
     let facts = kernel_step::DisposalFacts {
-        ending: ending_step(&evidence.ending),
+        ending: ending_step(&observed.admission),
         held,
-        successor_rooted_or_ended: evidence.successor_rooted_or_ended,
-        coverage_known: evidence.coverage == Coverage::Known,
-        has_root_objects: evidence.has_root_objects,
-        has_root_register: evidence.has_root_register,
-        has_final_retirement: evidence.has_final_retirement,
-        tombstone_present: evidence.tombstone.present,
-        has_fork_staging_writers: evidence.has_fork_staging_writers,
-        lineage_holds: evidence.lineage.has_lineage_holds(),
-        remaining_objects: evidence.remaining_objects,
-        progress_swept: evidence.progress_swept,
-        ledger_swept: evidence.ledger_swept,
+        successor_rooted_or_ended: observed.successor_rooted_or_ended,
+        coverage_known: observed.coverage == Coverage::Known,
+        has_root_objects: observed.newest_root.is_some(),
+        has_root_register: observed.has_root_register,
+        has_final_retirement: match observed.admission {
+            DisposalAdmission::Pending(_) => false,
+            DisposalAdmission::Retired(_) => true,
+            DisposalAdmission::Tombstoned { has_final_retirement, .. } => has_final_retirement,
+        },
+        tombstone_present,
+        has_fork_staging_writers: observed.has_fork_staging_writers,
+        lineage_holds: observed.lineage.has_lineage_holds(),
+        remaining_objects: !observed.inventory.objects_and_claims.is_empty(),
+        progress_swept: tombstone_present && observed.inventory.progress.is_empty(),
+        ledger_swept: tombstone_present && observed.inventory.ledger.is_empty(),
     };
     match kernel_step::disposal_step(facts) {
         kernel_step::Disposal::AwaitHeld(until) => DisposalVerdict::Await(AwaitReason::RetentionHeld { until }),
-        kernel_step::Disposal::AwaitSuccessor(successor) => {
+        kernel_step::Disposal::AwaitSuccessor(Some(successor)) => {
             DisposalVerdict::Await(AwaitReason::SuccessorUnrooted { successor })
         }
+        kernel_step::Disposal::AwaitSuccessor(None) => unreachable!("a recorded loss has already retired"),
         kernel_step::Disposal::AwaitCoverage => DisposalVerdict::Await(AwaitReason::UncertifiedCoverage),
         kernel_step::Disposal::AwaitForkStaging => DisposalVerdict::Await(AwaitReason::ForkStagingActive),
         kernel_step::Disposal::AwaitLineage => DisposalVerdict::Await(AwaitReason::LineageHoldsRemain),
@@ -168,10 +207,17 @@ pub fn disposal_verdict(evidence: &DisposalEvidence) -> DisposalVerdict {
             DisposalVerdict::Retire(FinalRetirementPlan {
                 database: db,
                 include_root_objects,
-                parent_for_tombstone: tombstone_names_parent.then_some(evidence.lineage.parent),
+                parent_for_tombstone: tombstone_names_parent.then_some(observed.lineage.parent),
             })
         }
-        kernel_step::Disposal::Sweep => DisposalVerdict::Sweep,
+        kernel_step::Disposal::Sweep => match observed.admission {
+            DisposalAdmission::Retired(_) => DisposalVerdict::Retire(FinalRetirementPlan {
+                database: db,
+                include_root_objects: false,
+                parent_for_tombstone: Some(observed.lineage.parent),
+            }),
+            DisposalAdmission::Pending(_) | DisposalAdmission::Tombstoned { .. } => DisposalVerdict::Sweep,
+        },
         // Key destruction happens only on Gone, the sole constructor of the condemned series.
         kernel_step::Disposal::Gone => DisposalVerdict::Gone(CondemnedSeries::from_gone(db)),
     }
@@ -180,190 +226,110 @@ pub fn disposal_verdict(evidence: &DisposalEvidence) -> DisposalVerdict {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::{future::ready, pin::pin, task::{Context, Poll, Waker}};
 
-    const DB: Uuid = Uuid::from_u128(11);
-    const SUCC: Uuid = Uuid::from_u128(22);
+    const DB: Uuid = Uuid::from_u128(1);
+    const SUCCESSOR: Uuid = Uuid::from_u128(2);
+    const PARENT: Uuid = Uuid::from_u128(3);
 
-    fn base(ending: CheckedEnding) -> DisposalEvidence {
-        DisposalEvidence {
-            ending,
+    struct Store(DisposalObservation);
+
+    impl DisposalRead for Store {
+        fn observe_disposal(&self, database: Uuid) -> impl Future<Output = Result<DisposalObservation>> + Send {
+            assert_eq!(database, DB);
+            ready(Ok(self.0.clone()))
+        }
+    }
+
+    fn verdict(store: &Store) -> DisposalVerdict {
+        let Poll::Ready(evidence) = pin!(DisposalEvidence::read(DB, store))
+            .poll(&mut Context::from_waker(Waker::noop())) else {
+            panic!("the in-memory reader is immediately ready");
+        };
+        disposal_verdict(&evidence.unwrap())
+    }
+
+    fn store(ending: CheckedEnding) -> Store {
+        Store(DisposalObservation {
+            admission: DisposalAdmission::Pending(ending),
             witness: None,
             lineage_destroyed: false,
             successor_rooted_or_ended: false,
-            coverage: Coverage::Known,
-            has_root_objects: true,
-            has_root_register: true,
-            has_final_retirement: false,
-            tombstone: TombstoneEvidence::default(),
-            has_fork_staging_writers: false,
-            lineage: LineageEvidence::default(),
-            remaining_objects: true,
-            condemned_until: None,
-            progress_swept: false,
-            ledger_swept: false,
-        }
-    }
-
-    #[test]
-    fn loss_without_successor_constructs_no_checked_ending() {
-        assert!(CheckedEnding::lost(DB, 5, None).is_none());
-        assert!(CheckedEnding::lost(DB, 5, Some(SUCC)).is_some());
-    }
-
-    #[test]
-    fn drop_retention_hold_requires_witnessed_lower_bound() {
-        let mut ev = base(CheckedEnding::dropped(DB, 5, Some(Timestamp(100))));
-        assert_eq!(disposal_verdict(&ev), DisposalVerdict::Await(AwaitReason::RetentionHeld { until: Timestamp(100) }));
-
-        // Upper bound >= until is insufficient; lower bound must reach until.
-        ev.witness = Some(Witness { lower: Timestamp(99), upper: Timestamp(150) });
-        assert_eq!(disposal_verdict(&ev), DisposalVerdict::Await(AwaitReason::RetentionHeld { until: Timestamp(100) }));
-
-        ev.witness = Some(Witness { lower: Timestamp(100), upper: Timestamp(150) });
-        assert!(matches!(disposal_verdict(&ev), DisposalVerdict::Retire(_)));
-    }
-
-    #[test]
-    fn loss_awaits_rooted_successor_then_retires_then_sweeps_then_gone_with_grant() {
-        let ending = CheckedEnding::lost(DB, 5, Some(SUCC)).unwrap();
-        let mut ev = base(ending);
-        assert_eq!(disposal_verdict(&ev), DisposalVerdict::Await(AwaitReason::SuccessorUnrooted { successor: SUCC }));
-
-        ev.successor_rooted_or_ended = true;
-        assert_eq!(
-            disposal_verdict(&ev),
-            DisposalVerdict::Retire(FinalRetirementPlan {
-                database: DB,
-                include_root_objects: true,
-                parent_for_tombstone: Some(None),
-            }),
-        );
-
-        ev.has_final_retirement = true;
-        ev.tombstone.present = true;
-        ev.has_fork_staging_writers = true;
-        assert_eq!(disposal_verdict(&ev), DisposalVerdict::Await(AwaitReason::ForkStagingActive));
-
-        ev.has_fork_staging_writers = false;
-        assert_eq!(disposal_verdict(&ev), DisposalVerdict::Sweep);
-
-        ev.has_root_objects = false;
-        ev.has_root_register = false;
-        ev.remaining_objects = false;
-        ev.progress_swept = true;
-        // Ledger not yet swept -> still Sweep, NOT Gone.
-        assert_eq!(disposal_verdict(&ev), DisposalVerdict::Sweep);
-
-        ev.ledger_swept = true;
-        // Remaining root objects never return Gone.
-        let mut with_roots = ev.clone();
-        with_roots.has_root_objects = true;
-        assert_eq!(disposal_verdict(&with_roots), DisposalVerdict::Sweep);
-
-        match disposal_verdict(&ev) {
-            DisposalVerdict::Gone(grant) => {
-                assert_eq!(grant.space(), rtdb_value::coord::SpaceId::catalog(DB.into()));
-            }
-            other => panic!("expected Gone, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn absent_drop_returns_gone_while_absent_unborn_and_tombstoned_disposal_retire_or_sweep() {
-        let absent_drop = DisposalEvidence {
-            ending: CheckedEnding::dropped(DB, 5, None),
-            witness: None,
-            lineage_destroyed: false,
-            successor_rooted_or_ended: true,
-            coverage: Coverage::Known,
-            has_root_objects: false,
+            coverage: Coverage::Unknown,
+            newest_root: None,
             has_root_register: false,
-            has_final_retirement: false,
-            tombstone: TombstoneEvidence::default(),
             has_fork_staging_writers: false,
-            lineage: LineageEvidence::default(),
-            remaining_objects: false,
-            condemned_until: None,
-            progress_swept: true,
-            ledger_swept: true,
-        };
-        assert!(matches!(disposal_verdict(&absent_drop), DisposalVerdict::Gone(_)));
-
-        let absent_unborn = DisposalEvidence {
-            ending: CheckedEnding::unborn(DB),
-            ..absent_drop.clone()
-        };
-        assert!(matches!(disposal_verdict(&absent_unborn), DisposalVerdict::Retire(_)));
-
-        let disposing = DisposalEvidence {
-            tombstone: TombstoneEvidence { present: true, parent: None },
-            remaining_objects: true,
-            ..absent_drop
-        };
-        assert_eq!(disposal_verdict(&disposing), DisposalVerdict::Sweep);
+            lineage: LineageEvidence { parent: Some(PARENT), ..LineageEvidence::default() },
+            inventory: DisposalInventory { objects_and_claims: vec![], progress: vec![], ledger: vec![] },
+        })
     }
 
     #[test]
-    fn only_unborn_and_unsealed_fork_skip_coverage() {
-        assert!(CheckedEnding::unsealed_fork(DB, 7, 5).is_none());
-        let unsealed = CheckedEnding::unsealed_fork(DB, 5, 5).expect("end == inherited cut");
-        let unborn = CheckedEnding::unborn(DB);
-        let dropped = CheckedEnding::dropped(DB, 5, None);
-        let lost = CheckedEnding::lost(DB, 5, Some(SUCC)).unwrap();
-
-        // Only Unborn and UnsealedFork (end == inherited cut) skip coverage; Dropped and Lost do not.
-        assert!(ending_skips_coverage(&unborn));
-        assert!(ending_skips_coverage(&unsealed));
-        assert!(!ending_skips_coverage(&dropped));
-        assert!(!ending_skips_coverage(&lost));
-
-        for skips in [unborn, unsealed] {
-            let mut ev = base(skips);
-            ev.coverage = Coverage::Unknown;
-            assert!(matches!(disposal_verdict(&ev), DisposalVerdict::Retire(_)));
-        }
-        for requires_coverage in [dropped, lost] {
-            let mut ev = base(requires_coverage);
-            ev.successor_rooted_or_ended = true;
-            ev.coverage = Coverage::Unknown;
-            assert_eq!(disposal_verdict(&ev), DisposalVerdict::Await(AwaitReason::UncertifiedCoverage));
-        }
+    fn only_a_fork_end_at_the_inherited_cut_skips_coverage() {
+        assert!(CheckedEnding::unsealed_fork(DB, 8, 7).is_none());
+        assert!(CheckedEnding::unsealed_fork(DB, 6, 7).is_none());
+        let fork = CheckedEnding::unsealed_fork(DB, 7, 7).unwrap();
+        assert!(matches!(verdict(&store(fork)), DisposalVerdict::Retire(_)));
+        assert_eq!(verdict(&store(CheckedEnding::dropped(DB, 7, None))),
+            DisposalVerdict::Await(AwaitReason::UncertifiedCoverage));
     }
 
     #[test]
-    fn drop_retention_hold_releases_early_on_whole_database_destroy_and_pins_cert_compact() {
-        use std::collections::BTreeSet;
-        use crate::evidence::CertifiedGenerations;
+    fn a_loss_needs_a_successor_and_certification_before_retiring() {
+        assert!(CheckedEnding::lost(DB, 5, None).is_none());
+        let mut store = store(CheckedEnding::lost(DB, 5, Some(SUCCESSOR)).unwrap());
+        assert_eq!(verdict(&store), DisposalVerdict::Await(AwaitReason::SuccessorUnrooted { successor: SUCCESSOR }));
+        store.0.successor_rooted_or_ended = true;
+        assert_eq!(verdict(&store), DisposalVerdict::Await(AwaitReason::UncertifiedCoverage));
+        store.0.coverage = Coverage::Known;
+        store.0.lineage.has_open_edges = true;
+        assert_eq!(verdict(&store), DisposalVerdict::Retire(FinalRetirementPlan {
+            database: DB, include_root_objects: true, parent_for_tombstone: None,
+        }));
+        store.0.admission = DisposalAdmission::Retired(RecordedEnding::DeclaredLoss);
+        assert_eq!(verdict(&store), DisposalVerdict::Await(AwaitReason::LineageHoldsRemain));
+    }
 
-        let held = CheckedEnding::dropped(DB, 10, Some(Timestamp(100)));
-        let mut ev = base(held);
-        assert_eq!(disposal_verdict(&ev), DisposalVerdict::Await(AwaitReason::RetentionHeld { until: Timestamp(100) }));
+    #[test]
+    fn only_the_keeper_lower_bound_or_destruction_releases_an_unadmitted_hold() {
+        let mut store = store(CheckedEnding::dropped(DB, 5, Some(Timestamp(100))));
+        store.0.coverage = Coverage::Known;
+        store.0.witness = Some(Witness { lower: Timestamp(99), upper: Timestamp(105) });
+        assert_eq!(verdict(&store), DisposalVerdict::Await(AwaitReason::RetentionHeld { until: Timestamp(100) }));
+        store.0.lineage_destroyed = true;
+        assert!(matches!(verdict(&store), DisposalVerdict::Retire(_)));
+        store.0.lineage_destroyed = false;
+        store.0.witness = Some(Witness { lower: Timestamp(100), upper: Timestamp(105) });
+        assert!(matches!(verdict(&store), DisposalVerdict::Retire(_)));
+    }
 
-        // While held, cert-compact is pinned at the committed floor (5), preserving Coverage::Known for (5, 10].
-        let mut cert = CertifiedGenerations {
-            certified_prefix: 0,
-            certified_frames: (1..=10).collect::<BTreeSet<_>>(),
+    #[test]
+    fn a_series_grant_requires_admission_and_a_complete_observed_sweep() {
+        let mut store = store(CheckedEnding::dropped(DB, 5, None));
+        store.0.coverage = Coverage::Known;
+        assert!(matches!(verdict(&store), DisposalVerdict::Retire(_)));
+        store.0.admission = DisposalAdmission::Retired(RecordedEnding::Terminal { end: 5 });
+        assert!(matches!(verdict(&store), DisposalVerdict::Retire(_)));
+        store.0.admission = DisposalAdmission::Tombstoned {
+            ending: RecordedEnding::Terminal { end: 5 },
+            key: ObjectKey::new("collection/tombstone/observed").unwrap(),
+            has_final_retirement: false,
         };
-        let pin = retention_hold_pin(&held, false, false, None, 5);
-        assert_eq!(pin, Some(5));
-        cert.compact(9, 10, 10, pin);
-        assert_eq!(cert.certified_prefix, 4);
-        assert_eq!(cert.project(5, 10), Coverage::Known);
-
-        // Non-Dropped endings never carry a hold or pin cert-compact.
-        let lost = CheckedEnding::lost(DB, 10, Some(SUCC)).unwrap();
-        assert_eq!(retention_hold_pin(&lost, false, false, None, 5), None);
-        assert_eq!(retention_hold_pin(&CheckedEnding::unborn(DB), false, false, None, 5), None);
-        assert_eq!(retention_hold_pin(&CheckedEnding::unsealed_fork(DB, 5, 5).unwrap(), false, false, None, 5), None);
-
-        // Whole-database destroy releases the RH hold early even with no keeper witness (or lower < until).
-        ev.witness = Some(Witness { lower: Timestamp(50), upper: Timestamp(60) });
-        ev.lineage_destroyed = true;
-        assert!(matches!(disposal_verdict(&ev), DisposalVerdict::Retire(_)));
-        assert_eq!(retention_hold_pin(&held, false, true, ev.witness, 5), None);
-
-        // Once released, cert-compact can fold up to retained_from - 1.
-        cert.compact(9, 10, 10, None);
-        assert_eq!(cert.certified_prefix, 8);
+        store.0.inventory = DisposalInventory {
+            objects_and_claims: vec![ObjectKey::new("collection/claims/observed").unwrap()],
+            progress: vec![ObjectKey::new("progress/observed").unwrap()],
+            ledger: vec![ObjectKey::new("ledger/observed").unwrap()],
+        };
+        assert_eq!(verdict(&store), DisposalVerdict::Sweep);
+        store.0.inventory.objects_and_claims.clear();
+        assert_eq!(verdict(&store), DisposalVerdict::Sweep);
+        store.0.inventory.progress.clear();
+        assert_eq!(verdict(&store), DisposalVerdict::Sweep);
+        store.0.inventory.ledger.clear();
+        store.0.has_fork_staging_writers = true;
+        assert_eq!(verdict(&store), DisposalVerdict::Await(AwaitReason::ForkStagingActive));
+        store.0.has_fork_staging_writers = false;
+        let DisposalVerdict::Gone(grant) = verdict(&store) else { panic!("swept database must be gone") };
+        assert_eq!(grant.space(), SpaceId::catalog(DB.into()));
     }
 }

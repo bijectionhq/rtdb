@@ -50,6 +50,12 @@ impl LocalKeyService {
         })
     }
 
+    /// Simulates an already destroyed generation in an in-memory integration fixture.
+    #[cfg(feature = "test-support")]
+    pub async fn destroy_fixture_generation(&self, generation: ServiceGeneration) -> Result<()> {
+        self.destroy_key(generation).await
+    }
+
     fn with_key<T>(
         &self,
         generation: ServiceGeneration,

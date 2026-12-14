@@ -5,7 +5,7 @@
 //! are type parameters. The kernel functions call these steps and only translate their own evidence and verdict types:
 //! [`crate::evidence::CertifiedGenerations::project`] and `compact`, [`crate::removal::decide_object_removal`],
 //! [`crate::removal::claim_collectable`], [`crate::removal::rank_root_objects`]'s own-root withholding,
-//! [`crate::disposal::retention_hold_active`], [`crate::disposal::ending_skips_coverage`],
+//! [`crate::disposal::retention_hold_active`],
 //! [`crate::disposal::disposal_verdict`] and [`crate::evidence::CheckedEnding::lost`].
 //!
 //! `verification/verus/reclaim_kernel_step` mounts this file. Its contracts state the decisions of

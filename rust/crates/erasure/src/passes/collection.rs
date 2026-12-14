@@ -23,7 +23,7 @@ use crate::storage::{DisposalStep, ErasureStorage};
 use rtdb_store::ObjectRead;
 use super::reach::{BirthEdges, CatalogRoot};
 use rtdb_reclaim::{
-    BirthReference, ClaimEvidence, ClaimantKind, Claims, Coverage, KeepReason, MissingEvidence, ReachEvidence,
+    BirthReference, ClaimEvidence, ClaimantKind, Claims, Coverage, DisposalVerdict, KeepReason, MissingEvidence, ReachEvidence,
     ReachReaders, RemovalDecision, RootSet,
 };
 use std::{
@@ -36,6 +36,7 @@ use std::{
 use bytes::Bytes;
 use logkeeper_contract::{Head, Lsn, Versioned};
 use futures::StreamExt;
+use rtdb_fold_persisted::durable_roots;
 use rtdb_fold_persisted::catalog::{BoundedCatalog, PageCache, reachable_index_pages, reachable_pages};
 use rtdb_catalog::Successors;
 use rtdb_blob::key::ObjectKey;
@@ -59,11 +60,12 @@ mod root_objects;
 mod history_floor;
 mod erase_retirement;
 mod disposed_log;
+pub(super) mod disposal_evidence;
 
 pub use erase_retirement::SignedLineageFloor;
 
 pub use loss::LossReleaseRefusal;
-use loss::SuccessorRooted;
+use disposal_evidence::Ending;
 
 use rtdb_fold_persisted::catalog::root_ref;
 
@@ -198,8 +200,7 @@ impl ByReachability {
             {
                 reclamation.release_lost_to_dropped(lost, ended).await?;
             }
-            let stored = disposal(storage.store().as_ref(), ended.db()).await?;
-            collector.drive_disposal(&log, ended, stored, self.retirement.as_ref()).await
+            collector.drive_disposal(&log, ended, self.retirement.as_ref()).await
         }.await;
         match disposed {
             Ok(progress) => Ok(match progress {
@@ -771,10 +772,15 @@ impl Reclamation<'_> {
         }
         if let Some(final_record) = records.final_retirement(db).await? {
             refuse_owner_references(store, db).await?;
-            let lineage = lineage::lineage(store, db).await?;
-            if !lineage.has_live_children() && lineage.edges.is_empty() {
-                records.write_tombstone(db, lineage.parent(), final_record.ending).await?;
+            let verdict = disposal_evidence::verdict(self, db, Ending::Recorded).await?;
+            if let DisposalVerdict::Retire(plan) = verdict
+                && let Some(parent) = plan.parent_for_tombstone
+            {
+                records.write_tombstone(plan.database, parent, final_record.ending).await?;
                 return Ok(self.dispose_pass(db, log).await?.0);
+            }
+            if matches!(verdict, DisposalVerdict::Await(rtdb_reclaim::AwaitReason::ForkStagingActive)) {
+                return Ok(Collected { deleted: 0, pending: 1 });
             }
             records.delete_root_register(db).await?;
         } else if lost {
@@ -1267,8 +1273,10 @@ impl Reclamation<'_> {
         let store = self.storage.store().as_ref();
         let collection = CollectionRecords::new(store);
         // The deadline worker must observe or fence every admitted upload before we delete objects or their tags.
-        if self.fork_uploads_in_flight(db_id).await? {
-            return Ok((Collected::default(), DisposalProgress::Remaining { until: self.next_disposal_pass() }));
+        match disposal_evidence::verdict(self, db_id, Ending::Recorded).await? {
+            DisposalVerdict::Await(_) | DisposalVerdict::Retire(_) =>
+                return Ok((Collected::default(), DisposalProgress::Remaining { until: self.next_disposal_pass() })),
+            DisposalVerdict::Sweep | DisposalVerdict::Gone(_) => {}
         }
         refuse_owner_references(store, db_id).await?;
         collection.delete_root_register(db_id).await?;
@@ -1324,16 +1332,19 @@ impl Reclamation<'_> {
         let store = self.storage.store().as_ref();
         let collection = CollectionRecords::new(store);
         let incoming = lineage::incoming_birth_catalog(store, db_id).await?;
-        let check = rtdb_reclaim::BirthReleaseCheck {
-            is_disposed: collection.is_disposed(db_id).await?,
+        let Some((owner, (at, digest))) = incoming else { return Ok(false) };
+        let certified_disposal = collection.is_disposed(db_id).await?
+            && coverage::StoredGenerations::read(store, self.storage.domain_name(), db_id).await?.stored() == Coverage::Known;
+        let mut check = rtdb_reclaim::BirthReleaseCheck {
+            certified_disposal,
             has_lineage_holds: self.has_lineage_holds(db_id).await?,
             has_pending_registry: self.disposal_pending(db_id).await?.is_some(),
             has_incoming_birth: incoming.is_some(),
+            kept_covered_by_birth: false,
         };
-        if !check.ready() {
+        if !check.may_check_kept() {
             return Ok(false);
         }
-        let Some((owner, (at, digest))) = incoming else { return Ok(false) };
         let retry = self.settle_records(family, db_id, collection.retirements(db_id).await?, false).await?;
         collected.deleted += retry.deleted;
         collected.pending = retry.pending;
@@ -1359,24 +1370,25 @@ impl Reclamation<'_> {
                 Err(error) => return Err(error.into()),
             }
         }
-        family.covered_by_birth((owner, at, digest), &kept).await
+        check.kept_covered_by_birth = family.covered_by_birth((owner, at, digest), &kept).await?;
+        Ok(check.ready())
     }
 
     /// Writes `db_id`'s create-only [`FinalRetirement`] before its tombstone: everything its own current roots reach
     /// and every object its log tail claims beyond them.
-    pub(crate) async fn record_disposal(&self, db_id: Uuid, ending: DisposalEnd) -> Result<()> {
+    pub(super) async fn record_disposal(&self, db_id: Uuid, ending: DisposalEnd, include_root_objects: bool) -> Result<()> {
         let records = CollectionRecords::new(self.storage.store().as_ref());
         if !records.has_final_retirement(db_id).await? {
-            self.write_disposal_record(db_id, ending).await?;
+            let store = self.storage.store().as_ref();
+            refuse_owner_references(store, db_id).await?;
+            let mut retired = self.ended_reach(db_id).await?;
+            if include_root_objects {
+                retired.extend(durable_roots::root_objects(store, db_id).await?.into_iter().map(|(key, _)| key));
+            }
+            let record = FinalRetirement::from_keys(db_id, ending, retired)?;
+            records.write_final_retirement(&record).await?;
         }
         Ok(())
-    }
-
-    async fn write_disposal_record(&self, db_id: Uuid, ending: DisposalEnd) -> Result<()> {
-        refuse_owner_references(self.storage.store().as_ref(), db_id).await?;
-        let retired = self.ended_reach(db_id).await?;
-        let record = FinalRetirement::from_keys(db_id, ending, retired)?;
-        CollectionRecords::new(self.storage.store().as_ref()).write_final_retirement(&record).await
     }
 
     /// Everything the ended `db_id`'s own current roots reach, and every object its log tail claims beyond them.
@@ -1401,7 +1413,6 @@ impl Reclamation<'_> {
 
     pub async fn release_lost(&self, lost: rtdb_log::lost_end::LostEnd) -> std::result::Result<Collected, LossReleaseRefusal> {
         let store = self.storage.store().as_ref();
-        let collection = CollectionRecords::new(store);
         let db_id = lost.db();
         match disposal(store, db_id).await? {
             Disposal::Absent if !lineage::exists(store, db_id).await? => return Ok(Collected::default()),
@@ -1409,12 +1420,7 @@ impl Reclamation<'_> {
             Disposal::Absent | Disposal::Undisposed => {}
         }
         refuse_owner_references(store, db_id).await?;
-        if !collection.has_final_retirement(db_id).await? {
-            let rooted = SuccessorRooted::read(store, self.storage.domain_name(), lost).await?;
-            self.release(rooted).await?;
-        } else {
-            collection.delete_root_register(db_id).await?;
-        }
+        self.admit_loss(lost, None).await?;
         Ok(self.collect_after_head(db_id, true, None, None).await?)
     }
 
@@ -1422,35 +1428,40 @@ impl Reclamation<'_> {
         &self, lost: rtdb_log::lost_end::LostEnd, dropped: rtdb_log::ended::LogEnded,
     ) -> Result<()> {
         let store = self.storage.store().as_ref();
-        let collection = CollectionRecords::new(store);
         let db_id = lost.db();
-        if lost.successor() != dropped.db() || collection.has_final_retirement(db_id).await? {
+        if lost.successor() != dropped.db() || CollectionRecords::new(store).has_final_retirement(db_id).await? {
             return Ok(());
         }
         match disposal(store, db_id).await? {
             Disposal::Absent if !lineage::exists(store, db_id).await? => Ok(()),
             Disposal::Disposing => Ok(()),
-            Disposal::Absent | Disposal::Undisposed => {
-                refuse_owner_references(store, db_id).await?;
-                self.record_loss_release(db_id).await
+            Disposal::Absent | Disposal::Undisposed => self.admit_loss(lost, Some(dropped)).await
+                .map_err(|error| error.into_anomaly(db_id)),
+        }
+    }
+
+    async fn admit_loss(
+        &self, lost: rtdb_log::lost_end::LostEnd, successor_ended: Option<rtdb_log::ended::LogEnded>,
+    ) -> std::result::Result<(), LossReleaseRefusal> {
+        let database = lost.db();
+        let store = self.storage.store().as_ref();
+        let records = CollectionRecords::new(store);
+        if !records.has_final_retirement(database).await? {
+            match disposal_evidence::verdict(self, database, Ending::Loss { lost, successor_ended }).await? {
+                DisposalVerdict::Await(reason) => return Err(LossReleaseRefusal::Await(reason)),
+                DisposalVerdict::Retire(plan) => {
+                    self.record_disposal(plan.database, DisposalEnd::DeclaredLoss, plan.include_root_objects).await?;
+                    if let Some(parent) = plan.parent_for_tombstone {
+                        records.write_tombstone(plan.database, parent, DisposalEnd::DeclaredLoss).await?;
+                    }
+                }
+                DisposalVerdict::Sweep | DisposalVerdict::Gone(_) => return Ok(()),
             }
         }
-    }
-
-    async fn release(&self, rooted: SuccessorRooted) -> Result<()> {
-        self.record_loss_release(rooted.lost()).await
-    }
-
-    async fn record_loss_release(&self, db_id: Uuid) -> Result<()> {
-        let store = self.storage.store().as_ref();
-        let collection = CollectionRecords::new(store);
-        if !collection.has_final_retirement(db_id).await? {
-            let mut retired = self.ended_reach(db_id).await?;
-            retired.extend(rtdb_fold_persisted::durable_roots::root_objects(store, db_id).await?.into_iter().map(|(key, _)| key));
-            let record = FinalRetirement::from_keys(db_id, DisposalEnd::DeclaredLoss, retired)?;
-            collection.write_final_retirement(&record).await?;
+        if !self.fork_uploads_in_flight(database).await? {
+            records.delete_root_register(database).await?;
         }
-        collection.delete_root_register(db_id).await
+        Ok(())
     }
 
     /// The database `db` succeeds as its declared-loss successor, as `db`'s lineage manifest records its birth.
@@ -1472,29 +1483,19 @@ impl Reclamation<'_> {
     async fn has_lineage_holds(&self, database: Uuid) -> Result<bool> {
         let store = self.storage.store().as_ref();
         let manifest = lineage::lineage(store, database).await?;
-        Ok(manifest.has_live_children() || !manifest.edges.is_empty())
+        Ok(manifest.has_live_children() || manifest.has_pending_child_edit() || !manifest.edges.is_empty())
     }
 
     async fn sweep_disposed(&self, family: &mut Reachability<'_>, db_id: Uuid) -> Result<Swept> {
         let store = self.storage.store().as_ref();
         let collection = CollectionRecords::new(store);
-        let database_id: String = rtdb_fold_persisted::catalog::database_id(db_id).0.iter().map(|byte| format!("{byte:02x}")).collect();
-        let mut prefixes = vec![
-            format!("{PAGES}/{database_id}"), format!("~rtdb-v1/{}", db_id.simple()), format!("db/{db_id}"),
-            rtdb_unit_store::receipt_seals::prefix(self.storage.domain_name(), db_id),
-            rtdb_unit_store::held_answers::HeldAnswers::prefix(db_id),
-        ];
-        prefixes.extend(CollectionRecords::sweep_prefixes(db_id));
-        // A descendant reads `db_id`'s erase ledger by reference and follows the successors that name its patches; every
-        // descendant hangs under a fork child that the lineage manifest still lists.
+        let inventory = disposal_evidence::inventory(store, self.storage.domain_name(), db_id).await?;
+        let mut listed = inventory.objects_and_claims;
+        // A descendant can read the erase ledger and progress through the lineage's live fork edges.
         let ledger_kept = self.has_lineage_holds(db_id).await?;
         if !ledger_kept {
-            prefixes.extend(crate::progress::EraseProgressRecords::disposal_prefixes(self.storage.domain_name(), db_id));
-            prefixes.push(super::erasure::patch_prefix(self.storage.domain_name(), db_id));
-        }
-        let mut listed = Vec::new();
-        for prefix in prefixes {
-            listed.extend(store.list(Some(&ObjectKey::new(prefix)?)).await?.into_iter().map(|object| object.key));
+            listed.extend(inventory.progress);
+            listed.extend(inventory.ledger);
         }
         let seals: BTreeMap<ObjectKey, UnitSeal> = self.seals_of(&listed).await?.into_iter().collect();
         let (mut deleted, mut kept) = (Vec::new(), ledger_kept);
@@ -1569,16 +1570,11 @@ impl Reclamation<'_> {
         let collection = CollectionRecords::new(store);
         let tombstones = collection.tombstones(db_id).await?;
         let Some(tombstone) = tombstones.first() else { return Ok((0, self.disposal_progress(db_id).await?)) };
-        let lineage = lineage::lineage(store, db_id).await?;
-        if lineage.has_live_children() || !lineage.edges.is_empty() {
-            return Ok((0, DisposalProgress::Remaining { until: self.next_disposal_pass() }));
-        }
-        // What the sweep left must still be certified before the lineage forgets the leaf and its key series goes.
-        let coverage = coverage::StoredGenerations::read(store, self.storage.domain_name(), db_id).await?.stored();
-        if coverage != Coverage::Known {
-            tracing::warn!(database = %db_id, "A swept database's stored generations are not certified, so its key series stays");
-            return Ok((0, DisposalProgress::Remaining { until: self.next_disposal_pass() }));
-        }
+        let condemned = match disposal_evidence::verdict(self, db_id, Ending::Recorded).await? {
+            DisposalVerdict::Gone(condemned) => condemned,
+            DisposalVerdict::Await(_) | DisposalVerdict::Retire(_) | DisposalVerdict::Sweep =>
+                return Ok((0, DisposalProgress::Remaining { until: self.next_disposal_pass() })),
+        };
         refuse_owner_references(store, db_id).await?;
         let reference = lineage::incoming_birth_catalog(store, db_id).await?;
         let parent = tombstone.parent();
@@ -1593,26 +1589,7 @@ impl Reclamation<'_> {
         if let Some((owner, _)) = reference {
             lineage::release_birth_root(store, owner, db_id).await?;
         }
-        let gone_evidence = rtdb_reclaim::DisposalEvidence {
-            ending: rtdb_reclaim::CheckedEnding::dropped(db_id, 0, None),
-            witness: None,
-            lineage_destroyed: false,
-            successor_rooted_or_ended: true,
-            coverage,
-            has_root_objects: false,
-            has_root_register: false,
-            has_final_retirement: true,
-            tombstone: rtdb_reclaim::TombstoneEvidence { present: true, parent },
-            has_fork_staging_writers: false,
-            lineage: rtdb_reclaim::LineageEvidence::default(),
-            remaining_objects: false,
-            condemned_until: None,
-            progress_swept: true,
-            ledger_swept: true,
-        };
-        if let (Some(retirement), rtdb_reclaim::DisposalVerdict::Gone(condemned)) =
-            (self.retirement, rtdb_reclaim::disposal_verdict(&gone_evidence))
-        {
+        if let Some(retirement) = self.retirement {
             let db_keys = rtdb_keys::database_keys::DatabaseKeys::new(
                 Arc::clone(self.storage.keys()),
                 db_id,

@@ -1,0 +1,186 @@
+//! Storage projection for the reclamation kernel's disposal decision.
+
+use super::{Reclamation, coverage::StoredGenerations, durable_roots, lineage};
+use rtdb_blob::key::ObjectKey;
+use rtdb_log::{ended::{EndKind, LogEnded}, lost_end::LostEnd};
+use rtdb_reclaim::{
+    CheckedEnding, DisposalAdmission, DisposalEvidence, DisposalInventory, DisposalObservation, DisposalRead,
+    DisposalVerdict, LineageEvidence, RecordedEnding, Witness, disposal_verdict,
+};
+use rtdb_unit_store::{reclaim_ledger::{CollectionRecords, DisposalEnd}, unit_store::UnitStore};
+use rtdb_value::error::{Anomaly, Result};
+use uuid::Uuid;
+
+#[derive(Clone, Copy)]
+pub(in crate::passes) enum Ending {
+    Terminal(LogEnded),
+    Loss { lost: LostEnd, successor_ended: Option<LogEnded> },
+    Recorded,
+}
+
+struct Reader<'a, 'storage> {
+    reclamation: &'a Reclamation<'storage>,
+    ending: Ending,
+}
+
+pub(in crate::passes) async fn verdict(
+    reclamation: &Reclamation<'_>, database: Uuid, ending: Ending,
+) -> Result<DisposalVerdict> {
+    let reader = Reader { reclamation, ending };
+    Ok(disposal_verdict(&DisposalEvidence::read(database, &reader).await?))
+}
+
+fn recorded(end: DisposalEnd) -> RecordedEnding {
+    match end {
+        DisposalEnd::Dropped { end } => RecordedEnding::Terminal { end },
+        DisposalEnd::Unborn => RecordedEnding::Unborn,
+        DisposalEnd::DeclaredLoss => RecordedEnding::DeclaredLoss,
+    }
+}
+
+fn terminal(ended: LogEnded, manifest: &lineage::Lineage) -> Result<CheckedEnding> {
+    let db = ended.db();
+    let end = ended.end().0;
+    match ended.kind() {
+        EndKind::Dropped => Ok(CheckedEnding::dropped(db, end, ended.retain_until())),
+        EndKind::Unborn => Ok(CheckedEnding::unborn(db)),
+        EndKind::UnsealedFork => manifest.born_of
+            .filter(|parent| matches!(parent.birth, lineage::Birth::Fork { .. }))
+            .and_then(|parent| CheckedEnding::unsealed_fork(db, end, parent.source_through))
+            .ok_or_else(|| Anomaly::from_code(rtdb_log::errors::NOT_ENDED,
+                "UnsealedFork end must match the cut recorded by its fork birth")),
+    }
+}
+
+impl DisposalRead for Reader<'_, '_> {
+    async fn observe_disposal(&self, database: Uuid) -> Result<DisposalObservation> {
+        let storage = self.reclamation.storage;
+        let store = storage.store().as_ref();
+        let records = CollectionRecords::new(store);
+        let manifest = lineage::lineage(store, database).await?;
+        let tombstones = records.tombstones(database).await?;
+        let retirement = records.final_retirement(database).await?;
+        let admission = if let Some(tombstone) = tombstones.first() {
+            if tombstones.iter().any(|other| other.ending() != tombstone.ending() || other.parent() != tombstone.parent())
+                || retirement.as_ref().is_some_and(|record| record.ending != tombstone.ending())
+            {
+                return Err(Anomaly::from_code(crate::errors::DISPOSED_MARK_LOST,
+                    "The stored disposal admission records disagree"));
+            }
+            DisposalAdmission::Tombstoned {
+                ending: recorded(tombstone.ending()),
+                key: tombstone.key().clone(),
+                has_final_retirement: retirement.is_some(),
+            }
+        } else if let Some(retirement) = retirement {
+            DisposalAdmission::Retired(recorded(retirement.ending))
+        } else {
+            let checked = match self.ending {
+                Ending::Terminal(ended) if ended.db() == database => terminal(ended, &manifest)?,
+                Ending::Loss { lost, .. } if lost.db() == database => {
+                    CheckedEnding::lost(database, lost.end(), Some(lost.successor()))
+                        .ok_or_else(|| Anomaly::from_code(crate::errors::LOST_ENDING, "LostEnd must name a successor"))?
+                }
+                _ => return Err(Anomaly::from_code(crate::errors::NOT_DISPOSED, "The database has no checked disposal ending")),
+            };
+            DisposalAdmission::Pending(checked)
+        };
+        let generations = StoredGenerations::read(store, storage.domain_name(), database).await?;
+        let coverage = match (&admission, self.ending) {
+            (DisposalAdmission::Pending(_), Ending::Loss { lost, .. }) =>
+                generations.through_loss(lost.durable(), lost.end()),
+            (DisposalAdmission::Pending(ending), _) => generations.through_end(ending.end_position()),
+            (DisposalAdmission::Retired(_) | DisposalAdmission::Tombstoned { .. }, _) => generations.stored(),
+        };
+        let successor_rooted_or_ended = match self.ending {
+            Ending::Loss { lost, successor_ended } => {
+                successor_ended.is_some_and(|ended| ended.db() == lost.successor())
+                    || records.has_registered_root(lost.successor()).await?
+                    || records.disposal_admitted(lost.successor()).await?
+            }
+            Ending::Terminal(_) | Ending::Recorded => false,
+        };
+        let (lineage_destroyed, witness) = match &admission {
+            DisposalAdmission::Pending(ending)
+                if matches!(ending.kind(), rtdb_reclaim::EndingKind::Dropped { retain_until: Some(_) }) => {
+                let destroyed = storage.families().database_destroyed(database).await?;
+                let witness = if destroyed { None } else {
+                    self.reclamation.time.witness_scope().await.ok()
+                        .map(|now| Witness { lower: now.lower(), upper: now.upper() })
+                };
+                (destroyed, witness)
+            }
+            _ => (false, None),
+        };
+        let inventory = inventory(store, storage.domain_name(), database).await?;
+        Ok(DisposalObservation {
+            admission,
+            witness,
+            lineage_destroyed,
+            successor_rooted_or_ended,
+            coverage,
+            newest_root: generations.newest_root(),
+            has_root_register: records.read_root_register(database).await?.is_some(),
+            has_fork_staging_writers: self.reclamation.fork_uploads_in_flight(database).await?,
+            lineage: LineageEvidence {
+                parent: manifest.parent(),
+                has_live_children: manifest.has_live_children(),
+                has_open_edges: !manifest.edges.is_empty(),
+                has_pending_child_edit: manifest.has_pending_child_edit(),
+            },
+            inventory,
+        })
+    }
+}
+
+/// Exactly the owned prefixes the disposal sweep is responsible for.
+pub(super) async fn inventory(store: &UnitStore, domain: &str, database: Uuid) -> Result<DisposalInventory> {
+    let catalog: String = rtdb_fold_persisted::catalog::database_id(database).0.iter()
+        .map(|byte| format!("{byte:02x}")).collect();
+    let mut objects = vec![
+        format!("{}/{catalog}", super::PAGES),
+        format!("~rtdb-v1/{}", database.simple()),
+        format!("db/{database}"),
+        rtdb_unit_store::receipt_seals::prefix(domain, database),
+        rtdb_unit_store::held_answers::HeldAnswers::prefix(database),
+    ];
+    objects.extend(CollectionRecords::sweep_prefixes(database));
+    let progress = crate::progress::EraseProgressRecords::disposal_prefixes(domain, database);
+    let ledger = [crate::passes::erasure::patch_prefix(domain, database)];
+    Ok(DisposalInventory {
+        objects_and_claims: list(store, objects).await?,
+        progress: list(store, progress).await?,
+        ledger: list(store, ledger).await?,
+    })
+}
+
+async fn list(store: &UnitStore, prefixes: impl IntoIterator<Item = String>) -> Result<Vec<ObjectKey>> {
+    let mut keys = Vec::new();
+    for prefix in prefixes {
+        keys.extend(store.list(Some(&ObjectKey::new(prefix)?)).await?.into_iter().map(|object| object.key));
+    }
+    Ok(keys)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bytes::Bytes;
+    use logkeeper_contract::{EndCause, Head, Lsn, RootBasis};
+
+    #[tokio::test]
+    async fn unsealed_fork_ending_uses_the_lineage_cut() {
+        let store = rtdb_unit_store::memory::units();
+        let parent = Uuid::from_u128(1);
+        let fork = Uuid::from_u128(2);
+        let head = Head::End {
+            end: Lsn(8), root: None, chain: [0; 32], basis: RootBasis::Empty,
+            cause: EndCause::Terminal { last: None, memo: Bytes::new() }, last_masking: Lsn(0),
+        };
+        let ended = LogEnded::unsealed_fork(fork, &head, Lsn(8)).unwrap();
+        assert!(terminal(ended, &lineage::lineage(&store, fork).await.unwrap()).is_err());
+        lineage::record_child(&store, parent, fork, lineage::Birth::Fork { at: 7, as_of: None }, None)
+            .await.unwrap();
+        assert!(terminal(ended, &lineage::lineage(&store, fork).await.unwrap()).is_err());
+    }
+}
