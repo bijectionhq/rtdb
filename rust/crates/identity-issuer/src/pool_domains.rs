@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rtdb_cell::records::PoolDomainRecord;
+use rtdb_issuer_records::PoolDomainRecord;
 use rtdb_identity::PoolAddress;
 use rtdb_identity_aws::{PoolDomainSource, registers::S3IssuerRegisters};
 use rtdb_value::{error::Result, names::DomainName};

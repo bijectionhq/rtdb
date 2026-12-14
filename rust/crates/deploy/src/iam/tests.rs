@@ -278,7 +278,7 @@ fn the_authority_cut_rejects_all_deletions_and_limits_observation_and_order_to_c
 
 #[test]
 fn the_issuer_can_read_cell_accounts_and_control_cannot_delete_them() {
-    use rtdb_identity::accounts::account_key;
+    use rtdb_issuer_records::accounts::account_key;
     use rtdb_value::cell_account::AccountId;
 
     let key = account_key("c1", &AccountId::parse("000011112222").unwrap()).unwrap();
@@ -310,7 +310,7 @@ fn the_issuer_can_read_cell_accounts_and_control_cannot_delete_them() {
 
 #[test]
 fn the_issuer_can_only_read_and_confirm_absence_of_pool_domain_records() {
-    use rtdb_cell::records::PoolDomainRecord;
+    use rtdb_issuer_records::PoolDomainRecord;
 
     let issuer = section(None, "issuer");
     let read = statement(&issuer, "ReadIssuerPoolDomain");
@@ -361,7 +361,7 @@ fn the_break_glass_statement_deletes_exactly_every_pools_domain_binding() {
     let [resource] = <[String; 1]>::try_from(strings(&rebind["Resource"])).expect("one resource");
     assert_eq!(strings(&rebind["Action"]), ["s3:DeleteObject"]);
     for pool in ["p1", "p2", "a-pool-added-later"] {
-        let binding = format!("{REGISTERS}/registers/{}", rtdb_cell::records::PoolDomainRecord::key(pool).unwrap().as_str());
+        let binding = format!("{REGISTERS}/registers/{}", rtdb_issuer_records::PoolDomainRecord::key(pool).unwrap().as_str());
         assert!(covers(&resource, &binding), "{resource} misses {binding}");
         assert!(!covers(&resource, &format!("{binding}-other")), "{resource}");
     }

@@ -20,7 +20,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use rtdb_database::attached::TenantAccess;
-use rtdb_identity::accounts::{AccountRecords, CellAccountSource};
+use rtdb_issuer_records::accounts::{AccountRecords, CellAccountSource};
 use rtdb_value::cell_account::{AccountEdit, AccountId, CellAccount, CellAccountPage, CellAccountState};
 use rtdb_store::register::CasOutcome;
 use rtdb_value::coord::TerminalCut;

@@ -131,10 +131,12 @@ Evidence staged without a matching verified committed End cannot be migrated as 
 
 ## Crate boundaries
 
-`register_owner!` writes the declaring package's name into the `<owner>` segment of every register key, so a register family belongs to the crate that declares it.
-`ControlFamily` declares every control register family under the `rtdb-cell` owner, and every module that builds a control register key from it stays in `rtdb-cell`.
-That includes the directory store `ControlRecords`, the due queue and fired-due index, tenure fences, grant roots and the `Registers` bundle.
-Moving one of them would rename its persisted keys and the IAM prefixes rendered from them.
+`register_owner!` uses the declaring package's name as the durable `<owner>` segment when a register family is first declared.
+A moved declaration explicitly retains its persisted owner, preserving its register keys and IAM prefixes.
+`ControlFamily` declares cell-private register families under the `rtdb-cell` owner.
+They include the directory, due queue and fired-due index, tenure fences, and grant roots.
+`rtdb-issuer-records` declares the two families read by certificate issuance.
+The account register keeps its `rtdb-identity` owner, and the pool-domain binding keeps its `rtdb-cell` owner.
 
 Two concepts build no control register key, and each is its own crate below `rtdb-cell`.
 `rtdb-standing` owns `Standing`, the head annex's total seal-gating state machine, with its events, refusals and codec.
@@ -151,10 +153,8 @@ The due runner fires lifecycle acts and the agent's mover and disposal runner, a
 `decide` is the pure core of the lifecycle act, with no consumer outside the lifecycle.
 `Seat` supervises one placed writer for the cell's residency, its only consumer.
 
-Two crates use one item each of `rtdb-cell`, and both uses stay.
-`rtdb-identity-issuer` reads `PoolDomainRecord`, whose key `ControlFamily::PoolDomain` builds under the `rtdb-cell` owner.
+`rtdb-cell` and the issuer use the same `PoolDomainRecord` declaration to address and decode the durable binding.
 `rtdb-edge` ranks candidates with `CellRouter::ranked_members` over the published `PoolView`, which is built from `MemberRecord`, the format of a control register family.
-Either cut would need an adapter trait or a record format split from its family.
 
 ## Pool membership as a log
 

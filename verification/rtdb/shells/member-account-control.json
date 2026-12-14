@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/crates/identity/src/accounts.rs"
+        "rust/crates/issuer-records/src/accounts.rs"
       ],
       "require": {
         "an account edit compares the observed revision": "if\\ revision\\ !=\\ expected\\ \\|\\|\\ current\\.copied\\(\\)\\.is_some_and\\(is_repeat\\)\\ \\{"

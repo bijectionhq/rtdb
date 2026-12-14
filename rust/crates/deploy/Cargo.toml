@@ -30,6 +30,7 @@ rtdb-edge.workspace = true
 rtdb-effects.workspace = true
 rtdb-host.workspace = true
 rtdb-identity.workspace = true
+rtdb-issuer-records.workspace = true
 rtdb-network-caps.workspace = true
 rtdb-identity-aws.workspace = true
 rtdb-keys.workspace = true

@@ -84,36 +84,39 @@ impl fmt::Display for Db {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { write!(f, "{}", self.0.simple()) }
 }
 
-/// The `<owner>` key segment of a [`RegisterFamily`], constructible only via [`register_owner!`],
-/// which expands to the declaring crate's `CARGO_PKG_NAME`.
+/// The durable `<owner>` key segment of a [`RegisterFamily`], declared by [`register_owner!`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Owner {
-    package: &'static str,
+    segment: &'static str,
 }
 
 impl Owner {
     /// Internal constructor used only by [`register_owner!`].
     #[doc(hidden)]
-    pub const fn __from_macro_pkg_name(package: &'static str) -> Self {
-        Self { package }
+    pub const fn __from_macro_segment(segment: &'static str) -> Self {
+        Self { segment }
     }
 
     pub const fn as_str(self) -> &'static str {
-        self.package
+        self.segment
     }
 }
 
 impl fmt::Display for Owner {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.package)
+        f.write_str(self.segment)
     }
 }
 
-/// Builds an [`Owner`] segment bound to the declaring crate's `CARGO_PKG_NAME`.
+/// Declares the crate name as the durable owner segment for a register family.
+/// Use `persisted` to retain the deployed segment when the declaration moves to another crate.
 #[macro_export]
 macro_rules! register_owner {
     () => {
-        $crate::register::Owner::__from_macro_pkg_name(env!("CARGO_PKG_NAME"))
+        $crate::register::Owner::__from_macro_segment(env!("CARGO_PKG_NAME"))
+    };
+    (persisted $segment:literal) => {
+        $crate::register::Owner::__from_macro_segment($segment)
     };
 }
 
@@ -209,7 +212,7 @@ pub enum WriteDiscipline {
     CasThenDelete,
 }
 
-/// Declared register family: scope kind, grant class, write discipline, crate owner, family name
+/// Declared register family: scope kind, grant class, write discipline, durable owner, family name
 /// and envelope format version.
 ///
 /// Its [`key`](Self::key) and [`prefix`](Self::prefix) methods are the sole key builders, emitting

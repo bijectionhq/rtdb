@@ -8,6 +8,7 @@
 
 use rtdb_standing::ReceiptKey;
 use rtdb_database::attached::TenantAccess;
+use rtdb_issuer_records::PoolDomainRecord;
 use std::collections::{BTreeSet, VecDeque};
 use std::num::NonZeroUsize;
 use std::ops::ControlFlow;
@@ -147,8 +148,6 @@ pub enum ControlFamily {
     ReceiptWatermark,
     /// Pool-scoped fork attachment / discard disposition (T9).
     ForkDisposition,
-    /// Pool-scoped create-only pool -> storage domain binding.
-    PoolDomain,
     /// Cell-scoped monotone keeper-witnessed census read fence.
     CensusFence,
     /// Cell-scoped evidence of a database's newest parked end.
@@ -212,7 +211,6 @@ impl ControlFamily {
         Self::Receipt,
         Self::ReceiptWatermark,
         Self::ForkDisposition,
-        Self::PoolDomain,
         Self::CensusFence,
         Self::ParkedSeal,
         Self::NameIndex,
@@ -283,7 +281,6 @@ impl ControlFamily {
             Self::Receipt => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "receipt", 2),
             Self::ReceiptWatermark => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "receipt-watermark", 1),
             Self::ForkDisposition => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "fork-disposition", 4),
-            Self::PoolDomain => Self::create_only(CreateOnlyScope::Pool, WriteDiscipline::CreateOnly, "pool-domain", 1),
             Self::CensusFence => RegisterFamily::new(GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "census-fence", 1),
             Self::ParkedSeal => RegisterFamily::new(GrantClass::CellMutable, WriteDiscipline::CasThenDelete, OWNER, "parked-seal", 2),
             Self::NameIndex => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "name-index", 1),
@@ -779,25 +776,6 @@ pub(crate) fn check_receipt_admission(key: &ReceiptKey, now_millis: i64, max_fut
 mod receipts;
 pub use receipts::{RetryId, DropPlan, LifecycleOutcome, ResumeEvidence, ForkRetryKey, ReceiptRecord};
 
-/// Pool -> storage domain binding (`ControlFamily::PoolDomain`).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PoolDomainRecord {
-    pub domain: Domain,
-}
-
-impl PoolDomainRecord {
-    pub const KEY_SUFFIX: &'static str = "domain";
-
-    pub fn key(pool: &str) -> Result<RegisterKey> {
-        ControlFamily::PoolDomain.key(pool, &[Self::KEY_SUFFIX])
-    }
-
-    pub fn decode(bytes: &[u8]) -> Result<Self> {
-        rtdb_store::register::decode_envelope(ControlFamily::PoolDomain.declaration().format(), bytes)
-    }
-}
-
 /// Passive typed facade over all `rtdb-cell` control-plane families.
 #[derive(Clone)]
 pub struct ControlRecords {
@@ -863,7 +841,7 @@ impl ControlRecords {
     pub fn membership_summaries(&self) -> Register<MembershipSummaryRecord> { self.store.family(ControlFamily::MembershipSummary.declaration()) }
     pub fn receipts(&self) -> Register<ReceiptRecord> { self.store.family(ControlFamily::Receipt.declaration()) }
     pub fn receipt_watermarks(&self) -> Register<i64> { self.store.family(ControlFamily::ReceiptWatermark.declaration()) }
-    pub fn pool_domains(&self) -> Register<PoolDomainRecord> { self.store.family(ControlFamily::PoolDomain.declaration()) }
+    fn pool_domains(&self) -> Register<PoolDomainRecord> { self.store.family(PoolDomainRecord::FAMILY) }
     pub fn census_fences(&self) -> Register<CensusFenceRecord> { self.store.family(ControlFamily::CensusFence.declaration()) }
     pub fn parked_seals(&self) -> Register<ParkedSeal> { self.store.family(ControlFamily::ParkedSeal.declaration()) }
     pub fn name_indexes(&self) -> Register<()> { self.store.family(ControlFamily::NameIndex.declaration()) }

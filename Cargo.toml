@@ -51,6 +51,7 @@ rtdb-lineage = { path = "rust/crates/lineage" }
 rtdb-delivery = { path = "rust/crates/delivery" }
 rtdb-identity = { path = "rust/crates/identity" }
 rtdb-identity-aws = { path = "rust/crates/identity-aws" }
+rtdb-issuer-records = { path = "rust/crates/issuer-records" }
 rtdb-observe = { path = "rust/crates/observe" }
 rtdb-net = { path = "rust/crates/net" }
 rtdb-network-caps = { path = "rust/crates/network-caps" }

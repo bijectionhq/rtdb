@@ -45,7 +45,7 @@
     },
     {
       "paths": [
-        "rust/crates/identity/src/accounts.rs"
+        "rust/crates/issuer-records/src/accounts.rs"
       ],
       "require": {
         "List seeks exclusively with a bounded page and one continuation witness": "self\\.register\\.list_page\\(&prefix, after\\.as_ref\\(\\)\\.map\\(RegisterKey::as_str\\), limit \\+ 1\\)\\.await\\?",

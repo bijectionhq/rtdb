@@ -15,11 +15,11 @@ path = "src/main.rs"
 [dependencies]
 async-trait.workspace = true
 rtdb-budget.workspace = true
-rtdb-cell.workspace = true
 rtdb-effects.workspace = true
 rtdb-net.workspace = true
 rtdb-outbound.workspace = true
 rtdb-identity.workspace = true
+rtdb-issuer-records.workspace = true
 rtdb-identity-aws.workspace = true
 rtdb-value.workspace = true
 aws-config.workspace = true

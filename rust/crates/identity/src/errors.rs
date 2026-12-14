@@ -2,14 +2,6 @@
 
 use rtdb_value::error::{Code, FaultKind, ForbiddenKind, IncorrectKind, Kind, UnavailableKind};
 
-pub const CELL_ACCOUNT_PAGE_SIZE: Code = Code::new(
-    "rtdb.identity/member-account-page-size",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
-pub const CELL_ACCOUNT_RECORD: Code = Code::new(
-    "rtdb.identity/member-account-record",
-    Kind::Fault(FaultKind::Internal),
-);
 pub const ACK_LOST: Code = Code::new(
     "rtdb.identity/ack-lost",
     Kind::Unavailable(UnavailableKind::Unavailable),
