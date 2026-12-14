@@ -308,13 +308,19 @@ async fn query_tickets_are_unbounded_by_concurrent_calls_and_redeem_repeatedly_a
         infos.push(client.info("SELECT count(*) AS n FROM docs", None).await);
         client.update(&format!("INSERT INTO docs (_id,n) VALUES ({n},{n})"), None).await;
     }
+    // A socket carrying protected answers closes at its egress cutoff. The ordinary
+    // tickets remain redeemable on fresh sessions and can be redeemed twice at each cut.
     for (index, info) in infos.iter().enumerate() {
+        let mut reader = Client::connect(&running.server, None).await;
         let expected = i64::try_from(index).unwrap() + 1;
-        assert_eq!(integer(&client.redeem(info).await[0], 0, 0), expected);
-        assert_eq!(integer(&client.redeem(info).await[0], 0, 0), expected);
+        assert_eq!(integer(&reader.redeem(info).await[0], 0, 0), expected);
+        assert_eq!(integer(&reader.redeem(info).await[0], 0, 0), expected);
     }
-    for _ in 0..200 {
-        assert_eq!(integer(&client.query("SELECT count(*) AS n FROM docs").await[0], 0, 0), 41);
+    for _ in 0..20 {
+        let mut reader = Client::connect(&running.server, None).await;
+        for _ in 0..10 {
+            assert_eq!(integer(&reader.query("SELECT count(*) AS n FROM docs").await[0], 0, 0), 41);
+        }
     }
     running.stop().await;
 }
