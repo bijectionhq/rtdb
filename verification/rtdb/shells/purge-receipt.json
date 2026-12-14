@@ -28,6 +28,7 @@
     {
       "paths": [
         "rust/crates/erasure/src/receipt.rs",
+        "rust/crates/erasure/src/settlement.rs",
         "rust/crates/database/src/adapter.rs"
       ],
       "forbid": {

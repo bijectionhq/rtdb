@@ -1971,10 +1971,10 @@ class ShellTests(unittest.TestCase):
         shell = "scoped-erase"
         for law, original, mutants in (
             ('a purge receipt landed is the settlement the adapter answers Purged by, read from the ledger alone (SHARD-v2 §2, R1)',
-             'Ok(matches!(settled(site, position, &committed.into_entry()).await?, Settlement::Purged(_)))',
-             ('Ok(true)', 'Ok(matches!(settled(site, position, &committed.into_entry()).await?, Settlement::Pending))')),
+             'Ok(matches!(self.settlement(position, committed.entry()).await?, Settlement::Purged(_)))',
+             ('Ok(true)', 'Ok(matches!(self.settlement(position, committed.entry()).await?, Settlement::Pending))')),
             ('the adapter answers Purged by the same settlement a purge receipt is read by (SHARD-v2 §2, R1)',
-             'match settled(&site, position, &entry).await? {\n            Settlement::Purged(settled) => settled,',
+             'match self.settlement(position, entry).await? {\n            Settlement::Purged(settled) => settled,',
              ('match Settlement::Pending {\n            Settlement::Purged(settled) => settled,',)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
@@ -8347,21 +8347,26 @@ class ShellTests(unittest.TestCase):
             "(rtdb_history::erasure_time::purge_target(observed), entry.erase_by)",
         ))
         self.check_rejected_replacements("placed-erase-receipt", law, "system_time: entry.t_e };", ("system_time: observed };",))
+        unknown = "an erase status with no committed ledger entry finds no erase"
         self.check_rejected_replacements(
-            "placed-erase-receipt", law,
-            "site.committed_entry(site.database, position).await?",
-            ("site.committed_entry(site.database, position + 1).await?",
-             "rtdb_erase_ledger::erase_ledger::written_entry(site.store.as_ref(), &site.domain, site.database, position).await?"),
+            "placed-erase-receipt", unknown,
+            "records.committed(erased.position()).await?",
+            ("records.committed(erased.position() + 1).await?",),
         )
         self.check_rejected_replacements(
-            "placed-erase-receipt", law,
+            "placed-erase-receipt", unknown,
             "return Err(Anomaly::from_code(crate::errors::UNKNOWN_ERASURE,",
             ("return Err(Anomaly::from_code(crate::errors::NO_SUCH_DB,",),
         )
+        self.check_rejected_replacements(
+            "placed-erase-receipt", "hosted erase status reads its erase site's masking marks",
+            "ErasureRecords::new(&site.store, &site.domain, site.database, site.masking_marks())",
+            ("ErasureRecords::new(&site.store, &site.domain, site.database, None)",),
+        )
         self.check_forbidden_replacements(
             "placed-erase-receipt", "the erase status never recomputes the legal deadline",
-            "let observed = head.cut().system_time;",
-            ("let observed = head.cut().system_time; let _ = rtdb_history::erasure_time::legal_erase_by(observed);",),
+            "let erased = TimedCut { basis: erased, system_time: entry.t_e };",
+            ("let erased = TimedCut { basis: erased, system_time: entry.t_e }; let _ = rtdb_history::erasure_time::legal_erase_by(observed);",),
         )
 
     def test_republishing_authenticates_the_unit_and_settles_its_original_keyring(self):
@@ -8398,11 +8403,11 @@ class ShellTests(unittest.TestCase):
              "Some(through) if through == position => entry(store, &self.domain, issuer, position).await.map(Some),",
              ("Some(through) if through >= position => written_entry(store, &self.domain, issuer, position).await,",)),
             ("a later erase counts toward a receipt only once its entry is committed (SHARD-v2 R53)",
-             "let Some(committed) = site.committed_entry(site.database, later).await? else { continue };",
-             ("let Some(committed) = site.committed_entry(site.database, position).await? else { continue };",)),
+             "let Some(committed) = self.committed(later).await? else { continue };",
+             ("let Some(committed) = self.committed(position).await? else { continue };",)),
             ("hosted erase status uses the configured marks",
-             "Some(marks) => marks.committed_entry(self.store.as_ref(), issuer, position).await,",
-             ("Some(_) => rtdb_erase_ledger::erase_ledger::written_entry(self.store.as_ref(), &self.domain, issuer, position).await,",)),
+             "Some(marks) => marks.committed_entry(self.store, self.issuer, position).await,",
+             ("Some(_) => erase_ledger::written_entry(self.store, self.domain, self.issuer, position).await,",)),
             ("the erase site receives the domain masking marks",
              "masking_marks: self.database.options.masking_marks.clone(),",
              ("masking_marks: None,",)),
@@ -8417,7 +8422,7 @@ class ShellTests(unittest.TestCase):
         ))
         self.check_rejected_replacements(
             "placed-erase-receipt", law,
-            "match family_receipt(site, position, entry, &evidence).await? {",
+            "match self.family_receipt(position, entry, &evidence).await? {",
             ("match Ok(Default::default()) {",),
         )
 
@@ -8735,7 +8740,7 @@ class ShellTests(unittest.TestCase):
              "inflight_micros, units, resolves,\n        kept_totals,",
              "inflight_micros, units: Vec::new(), resolves,\n        kept_totals,"),
             ("a family member's read of its chain's ledgers closes every unit their entries name (R5b)",
-             "entry.read_into(store, domain, &mut erased, *db, position, &subjects, limit).await?;", "let _ = (&entry, &subjects);"),
+             "entry.read_into(store, domain, &mut ledger.masks, *db, position, &subjects, limit).await?;", "let _ = (&entry, &subjects);"),
             ("a remask past a moved ancestor's mark closes the units its new entries name (R5b)",
              "entry.read_into(store, domain, &mut delta, db, position, &subjects, limit).await?;", "let _ = (&entry, &subjects);"),
             ("an entry read masks its versions, closes its units, and owes or resolves its family erase (R5c)",
@@ -8800,15 +8805,15 @@ class ShellTests(unittest.TestCase):
         work = "the family receipt includes the evidence of every position it settled from, and the work attributed to the erase (SHARD-v2 R53)"
         logs = "the family receipt counts a log once after every job's punctures are accounted for"
         for law, original, replacement in (
-            (work, "purge.include(MemberPurge::read(site, site.database, at, evidence).await?)?;", "let _ = (at, evidence);"),
+            (work, "purge.include(MemberPurge::read(self, at, evidence).await?)?;", "let _ = (at, evidence);"),
             (work, "purge.attribute(receipt.work);", ""),
             (work, "self.progress.patched = work.patched;", "self.progress.patched += work.patched;"),
             (work, "self.progress.keyrings.extend(member.progress.keyrings);", ""),
             (work, "self.progress.audited.extend(member.progress.audited);", ""),
             (work, "self.landings_judged &= member.landings_judged;", "self.landings_judged |= member.landings_judged;"),
             (work, "self.progress.settled.zip(member.progress.settled).map(|(left, right)| left.max(right))", "self.progress.settled.max(member.progress.settled)"),
-            (logs, "unlogged_punctures(site.store.as_ref(), &site.domain, issuer, database).await?",
-             "unlogged_punctures(site.store.as_ref(), &site.domain, issuer, issuer).await?"),
+            (logs, "unlogged_punctures(records.store, records.domain, records.issuer, database).await?",
+             "unlogged_punctures(records.store, records.domain, records.issuer, records.issuer).await?"),
             (logs, ".and_modify(|settled| *settled &= logged).or_insert(logged)", ".or_insert(logged)"),
             (logs, "purge.logs.values().filter(|logged| **logged).count()", "purge.logs.len()"),
         ):
@@ -11699,7 +11704,7 @@ class ShellTests(unittest.TestCase):
             (once, "receipt.passes.insert((at, pass));", ("let _ = pass;",)),
             (once, "receipt.work = receipt.passes.iter()", ("receipt.work = receipt.passes.iter().chain(receipt.passes.iter())",)),
             (once, "receipt.passes = window.swept_by_pass.keys().map(|pass| (erase, *pass)).collect();", ("receipt.passes = BTreeSet::new();",)),
-            (settles, "match family_receipt(site, position, entry, &evidence).await? {", ("match Ok(Default::default()) {",)),
+            (settles, "match self.family_receipt(position, entry, &evidence).await? {", ("match Ok(Default::default()) {",)),
             (settles, "let receipt = if !units.is_empty() && entry.resolves.is_empty() {", ("let receipt = if false {",)),
             (reads, "if !units.is_subset(&closes) { continue; }", ("if !closes.is_subset(&units) { continue; }",)),
             (reads, "Ok(settle(position, &positions).map(|receipt| {", ("Ok(settle(position, &BTreeMap::new()).map(|receipt| {",)),
@@ -11710,8 +11715,8 @@ class ShellTests(unittest.TestCase):
             "    let Some(own) = positions.get(&erase) else { return Err(Owed::Unread) };\n    let _ = DueKind::ResolveFamily;",
             "    let Some(own) = positions.get(&erase) else { return Err(Owed::Unread) };\n    let _ = crate::peer::Answer::Done;",
         ))
-        self.check_forbidden_replacements(shell, never, "    let units: BTreeSet<[u8; 32]> = entry.units.iter().copied().collect();", (
-            "    let units: BTreeSet<[u8; 32]> = entry.units.iter().copied().collect();\n    let _ = rtdb_erase_ledger::erase_ledger::family_resolutions(site.store.as_ref(), &site.domain, site.database, position).await?;",
+        self.check_forbidden_replacements(shell, never, "        let units: BTreeSet<[u8; 32]> = entry.units.iter().copied().collect();", (
+            "        let units: BTreeSet<[u8; 32]> = entry.units.iter().copied().collect();\n        let _ = erase_ledger::family_resolutions(self.store, self.domain, self.issuer, position).await?;",
         ))
 
     def test_the_purge_receipt_signature_rejects_an_omitted_durable_position(self):
@@ -11734,8 +11739,8 @@ class ShellTests(unittest.TestCase):
         for original, mutant in (
             ("Err(Owed::StagingHeld { .. }) => return Ok(Settlement::StagingHeld),",
              "Err(Owed::StagingHeld { .. }) => return Ok(Settlement::Pending),"),
-            ("Settlement::StagingHeld => return Err(Anomaly::from_code(rtdb_erasure::errors::ERASE_STAGING_HELD,",
-             "Settlement::StagingHeld => return Err(Anomaly::from_code(rtdb_erasure::errors::ERASE_RECOVERY_BEHIND,"),
+            ("Settlement::StagingHeld => return Err(Anomaly::from_code(crate::errors::ERASE_STAGING_HELD,",
+             "Settlement::StagingHeld => return Err(Anomaly::from_code(crate::errors::ERASE_RECOVERY_BEHIND,"),
         ):
             self.check_rejected_replacements("purge-receipt", law, original, (mutant,))
 
@@ -12050,7 +12055,7 @@ class ShellTests(unittest.TestCase):
             ("a router follow-up is owed only once the erase reached what it waits on (SHARD-v2 ix-routers I3)",
              "if !retirement_ready(issuer.0, &evidence) {", ("if false {",)),
             ("purge status checks the original issuer for router retirements",
-             "evidence.retired_routers(*issuer.as_bytes()", ("evidence.retired_routers([0; 16]",)),
+             "evidence.retired_routers(*self.issuer.as_bytes()", ("evidence.retired_routers([0; 16]",)),
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
 

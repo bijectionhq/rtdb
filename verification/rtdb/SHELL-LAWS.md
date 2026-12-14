@@ -5895,3 +5895,17 @@ The selftest controls follow `822db90f21` (retire settled tombstones by witnesse
 | `bulk-retire-after-resolution` BK2: ordinary retirement requires an entry without a bulk closure. | MOVED to `ordinary_purge_units()?`, which yields nothing for a bulk entry. | The mutant reads the entry's raw units. The in-flight deadline half moved to the elapsed-windows law above. |
 | The hosted archive precedes arming collection on every settled status retry. | MOVED to `ErasureRecords::archive_settled` in `rtdb-erasure`. | Mutants arm collection unconditionally, archive an unsettled receipt or report an archive that was never stored. |
 | `unit-binding-retirement` AD1: existing retirement heads activate the horizon when configuration is absent. | MOVED to the admission frontier's windows. | The mutant ignores a head when no configuration is present. |
+
+## Gate debt 2: erase settlement in `rtdb-erasure`
+
+The selftest controls follow `d6c90114bc`, which moved purge settlement, retired-erase lookup and erase-state assembly from `rtdb-database`'s adapter into `rtdb_erasure::settlement` behind `ErasureRecords`.
+
+| Prior law | Disposition | Binding and mutation controls |
+| --- | --- | --- |
+| `scoped-erase`: a landed purge receipt and the adapter's Purged answer read the same settlement. | MOVED to `ErasureRecords::purge_landed` and `ErasureRecords::state`. | Mutants answer landed unconditionally, read Pending as landed, or bypass the settlement. |
+| `placed-erase-receipt`: the receipt returns the bound from its ledger entry, including the committed lookup and the unknown-erasure refusal. | Split. The bound stays on `state`; the lookup and refusal MOVED to the existing law "an erase status with no committed ledger entry finds no erase". | Mutants shift the looked-up position or the refusal code, and drop the erase site's masking marks from `ErasureRecords::new`. The forbidden legal-deadline recomputation is planted beside the entry-time cut. |
+| A later erase counts toward a receipt only once its entry is committed; hosted status uses the configured marks; the family mask does not wait for member purge. | MOVED to `ErasureRecords::committed` and `family_receipt`. | Existing mutants re-pointed to the `self.` receivers. |
+| `purge-receipt`: an originating erase by unit settles only through its family window; an unsettled staging claim is refused distinctly. | MOVED with the settlement, whose refusal now uses `crate::errors`. | Existing mutants re-pointed. |
+| `purge-receipt`: a receipt never reads a wake or a peer reply. | Strengthened. The forbid now also covers `erasure/src/settlement.rs`, where the receipt reads moved. | The family-resolution read is planted in `family_receipt`. |
+| `erased-units`: the family receipt includes each settled position's evidence and counts each log once; a family member's ledger read closes every named unit. | MOVED to `MemberPurge::read(self, …)`, `ErasureRecords`' store fields and `ledger.masks`. | Existing mutants re-pointed. |
+| `shard-routers`: purge status checks the original issuer for router retirements. | MOVED to `ErasureRecords::retired_routers`. | The mutant substitutes a zero issuer. |
