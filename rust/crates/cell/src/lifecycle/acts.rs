@@ -523,6 +523,8 @@ impl LifecycleActs {
         identity: SuspensionId,
         parked_set: DueSet,
     ) -> Result<LifecycleOutcome> {
+        let tenancy = self.residency.tenancy(db);
+        let _turn = tenancy.lock_turn().await;
         let (version, _, current) = self.heads.read_standing(db).await?;
         if let Standing::Live { service: Service::Suspended { identity: held, fence: cut, .. }, .. } = &current
             && held == &identity
@@ -537,7 +539,7 @@ impl LifecycleActs {
             SealOp::Suspend { expected_version: version, identity: identity.clone() },
             successor,
         );
-        match self.execute_seal_plan(db, plan, Vec::new()).await? {
+        match self.execute_seal_plan_locked(db, &tenancy, plan, Vec::new()).await? {
             SealOutcome::Sealed { .. } => {
                 let (_, _, standing) = self.heads.read_standing(db).await?;
                 if let Standing::Live { service: Service::Suspended { identity: held, fence: cut, .. }, .. } = standing

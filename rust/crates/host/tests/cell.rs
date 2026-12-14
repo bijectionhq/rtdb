@@ -2718,9 +2718,10 @@ async fn two_erase_only_submits_back_to_back_on_a_parked_suspended_database_both
         ops: std::iter::once(define).chain(rows).collect(), alternative: None, within: None,
     }, SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
     assert!(matches!(seeded.adapter, Some(Evidence::Applied { .. })), "the three seeded rows apply");
-    drop(hold);
+    let writer_epoch = node.serving_scope(db).await.unwrap().r#ref.writer_epoch;
     let identity = SuspensionId { database_id: db.0, writer_epoch, retry_key: vec![9; 16] };
     let suspended = node.suspend(db, identity).await.unwrap();
+    drop(hold);
     assert!(matches!(suspended, LifecycleOutcome::Suspended { .. }));
     assert!(matches!(head(&node, db).await, Head::Cold(..)), "the suspension parked the database");
     let parked = node.head_version(db).await.unwrap().1;
