@@ -2389,9 +2389,6 @@ class ShellTests(unittest.TestCase):
             ("an erase is admitted whatever the removal's standing (K11)",
              'pub fn admit_erasing(self: &Arc<Self>, batch: u64, max_l0: u32) -> Result<Admission> {\n        let live = self.live.lock();',
              ('pub fn admit_erasing(self: &Arc<Self>, batch: u64, max_l0: u32) -> Result<Admission> {\n        self.refuse_while_throttled()?;\n        let live = self.live.lock();',)),
-            ("a system Xact is admitted whatever the removal's standing (K11)",
-             'pub fn admit_system(self: &Arc<Self>, batch: u64) -> Result<Admission> {\n        let reservation = self.reserve(batch)?;',
-             ('pub fn admit_system(self: &Arc<Self>, batch: u64) -> Result<Admission> {\n        self.refuse_while_throttled()?;\n        let reservation = self.reserve(batch)?;',)),
             ("the throttle's refusal is Busy erasure-behind (K11)",
              'pub const ERASURE_BEHIND: Code = Code::new("rtdb/erasure-behind", Kind::Busy(BusyKind::ErasureBehind));',
              ('pub const ERASURE_BEHIND: Code = Code::new("rtdb/erasure-behind", Kind::Fault(FaultKind::Internal));',
@@ -10849,24 +10846,6 @@ class ShellTests(unittest.TestCase):
         lower = "lowering the maximum takes what it can from free and owes the rest as debt (SHARD-v2 R59)"
         debt = "what comes back to the parent pays the debt first (SHARD-v2 R59)"
         half = "a refill lends half of what is free and never less than the spend needs, so blocks shrink near the limit (SHARD-v2 R59)"
-        restate = "a volatile block is restated at what its owner holds: what it holds past its account is taken from free, the rest owed as debt, so the account stays conserved (SHARD-v2 R59, U)"
-        lapsed = "a reclaim of a volatile bound folds back only lapsed headroom: a live one may be spent in memory already (SHARD-v2 R59, U)"
-        asks = "a failed volatile reclaim closes lending and keeps every other account pending its restatement (R95)"
-        answers = "an owner asked for its headroom gives it back at its next movement (SHARD-v2 R59, U)"
-        window = "an owner spends a volatile block for only two thirds of its lease, so it stops before the parent may reclaim it (SHARD-v2 R59, asymmetric lease)"
-        for law, original, mutants in (
-            (restate, "self.debt = self.debt.saturating_add(excess - taken);", ("self.debt = self.debt;",)),
-            (restate, "self.credit(owner, excess);", ("let _ = excess;",)),
-            (lapsed, "if now >= block.lease_until {", ("if true {", "if now >= block.lease_until - LEASE_MICROS {")),
-            (asks, "return if listed.is_empty() { refusal(&parent, &block, need)", ("return if true { refusal(&parent, &block, need)",)),
-            (asks, "parent = before_reclaim;", ("let _ = before_reclaim;",)),
-            (asks, "parent.asked = parent.owners().filter(|other| *other != owner).collect();", ("parent.asked.clear();",)),
-            (asks, "parent.mode = Mode::Closed;", ("parent.mode = Mode::Lending;",)),
-            (answers, "if parent.asked.contains(&owner) || parent.mode == Mode::Closed {\n        parent.give_back(owner, &mut block, held);",
-             ("if false {\n        parent.give_back(owner, &mut block, held);",)),
-            (window, "pub const SPEND_MICROS: i64 = LEASE_MICROS / 3 * 2;", ("pub const SPEND_MICROS: i64 = LEASE_MICROS;",)),
-        ):
-            self.check_rejected_replacements(shell, law, original, mutants)
         for law, original, mutants in (
             (conserve, "self.blocks.checked_add(self.free).is_some_and(|sum| Some(sum) == self.max.checked_add(self.debt))",
              ("self.blocks.checked_add(self.free).is_some_and(|sum| Some(sum) <= self.max.checked_add(self.debt))",
@@ -11108,20 +11087,6 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
-
-    def test_volatile_escrow_fences_the_holder_before_ordering_return(self):
-        for law, original, mutants in (
-            ("taking a borrow statement fences the spent grant under the admission lock",
-             "        quota.fence();",
-             ("        let _ = &quota;",)),
-            ("taking a voluntary return statement uses the same admission lock",
-             "        self.quota.lock().fence();",
-             ("        let _ = self.quota.lock();",)),
-            ("returning holds no spendable quota",
-             "Share::Returning { .. } => 0,",
-             ("Share::Returning { granted } => granted,",)),
-        ):
-            self.check_rejected_replacements("volatile-escrow-fence", law, original, mutants)
 
     def test_the_cell_quota_backstops_u_at_every_open(self):
         shell = "quota-backstop"

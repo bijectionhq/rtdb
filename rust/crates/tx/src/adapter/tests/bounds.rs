@@ -236,7 +236,7 @@ fn at_one_owner_a_first_spend_borrows_from_the_parent_at_home_and_the_next_is_a_
 #[test]
 fn a_spend_past_the_bound_refuses_capacity_exceeded_and_a_refund_is_never_refused() {
     let mut full = view(2, "", &[seat(b"a", 1), seat(b"b", 1)]);
-    with_parent(&mut full, &key(2, ""), &BoundRow { mode: Mode::Lending, max: 2, free: 0, debt: 0, blocks: [(0, 2)].into(), asked: Default::default() });
+    with_parent(&mut full, &key(2, ""), &BoundRow { mode: Mode::Lending, max: 2, free: 0, debt: 0, blocks: [(0, 2)].into() });
     with_block(&mut full, &key(2, ""), 0, &BlockRow { spent: 2, headroom: 0, lease_until: ALIVE, lent_under: 2 });
     assert_eq!(denied(decide(&full, &submit(vec![put_seat(b"c", 1)]))), capacity(true, &[0], (0, 0)).at(SubmitSite::Primary), "2 of 2 spent: full");
     let (_, blocks) = moved(&writes(&full, vec![delete_seat(b"a")]));
@@ -250,7 +250,7 @@ fn two_owners() -> View { two_owners_for("") }
 
 fn two_owners_for(sum: &str) -> View {
     let mut view = view(10, sum, &[]);
-    with_parent(&mut view, &key(10, sum), &BoundRow { mode: Mode::Lending, max: 10, free: 0, debt: 0, blocks: [(0, 4), (7, 6)].into(), asked: Default::default() });
+    with_parent(&mut view, &key(10, sum), &BoundRow { mode: Mode::Lending, max: 10, free: 0, debt: 0, blocks: [(0, 4), (7, 6)].into() });
     with_block(&mut view, &key(10, sum), 0, &BlockRow { spent: 4, headroom: 0, lease_until: ALIVE, lent_under: 10 });
     with_block(&mut view, &key(10, sum), 7, &BlockRow { spent: 2, headroom: 4, lease_until: ALIVE, lent_under: 10 });
     view
@@ -288,7 +288,7 @@ fn a_bound_row_the_judge_has_not_read_re_plans_the_batch_and_refuses_nothing() {
 fn lowering_the_maximum_owes_debt_and_refuses_new_spends_until_the_total_is_back_under_it() {
     let rows = [seat(b"a", 1), seat(b"b", 1), seat(b"c", 1), seat(b"d", 1), seat(b"e", 1)];
     let mut lowered = view(3, "", &rows);
-    with_parent(&mut lowered, &key(3, ""), &BoundRow { mode: Mode::Lending, max: 10, free: 4, debt: 0, blocks: [(0, 6)].into(), asked: Default::default() });
+    with_parent(&mut lowered, &key(3, ""), &BoundRow { mode: Mode::Lending, max: 10, free: 4, debt: 0, blocks: [(0, 6)].into() });
     with_block(&mut lowered, &key(3, ""), 0, &BlockRow { spent: 5, headroom: 1, lease_until: ALIVE, lent_under: 10 });
     assert_eq!(denied(decide(&lowered, &submit(vec![put_seat(b"f", 1)]))), capacity(true, &[0], (0, 0)).at(SubmitSite::Primary),
         "headroom lent under 10 does not spend under 3");
@@ -296,7 +296,7 @@ fn lowering_the_maximum_owes_debt_and_refuses_new_spends_until_the_total_is_back
     assert_eq!(parent, None, "a refund asks nobody");
     assert_eq!((blocks[&0].spent, blocks[&0].headroom), (2, 4), "the 5 spent above the new maximum were never refused retroactively");
     let mut refunded = view(3, "", &rows[3..]);
-    with_parent(&mut refunded, &key(3, ""), &BoundRow { mode: Mode::Lending, max: 10, free: 4, debt: 0, blocks: [(0, 6)].into(), asked: Default::default() });
+    with_parent(&mut refunded, &key(3, ""), &BoundRow { mode: Mode::Lending, max: 10, free: 4, debt: 0, blocks: [(0, 6)].into() });
     with_block(&mut refunded, &key(3, ""), 0, &blocks[&0]);
     let (parent, blocks) = moved(&writes(&refunded, vec![put_seat(b"f", 1)]));
     let parent = parent.expect("the spend re-lends under the lowered maximum");
@@ -309,7 +309,7 @@ fn lowering_to_zero_invalidates_a_live_lease_and_refunds_still_fit() {
     let existing = seat(b"existing", 1);
     let mut held = view(4, "amount", &[existing]);
     let key = key(4, "amount");
-    with_parent(&mut held, &key, &BoundRow { mode: Mode::Lending, max: 4, free: 2, debt: 0, blocks: [(0, 2)].into(), asked: Default::default() });
+    with_parent(&mut held, &key, &BoundRow { mode: Mode::Lending, max: 4, free: 2, debt: 0, blocks: [(0, 2)].into() });
     with_block(&mut held, &key, 0, &BlockRow { spent: 1, headroom: 1, lease_until: ALIVE, lent_under: 4 });
 
     let redefine = writes(&held, vec![Mutation::Define(bounded(0, "amount"))]);
@@ -327,7 +327,7 @@ fn lowering_to_zero_invalidates_a_live_lease_and_refunds_still_fit() {
 #[test]
 fn a_bounded_add_spends_its_delta_on_a_sum_bound() {
     let mut view = view(10, "amount", &[seat(b"a", 3)]);
-    with_parent(&mut view, &key(10, "amount"), &BoundRow { mode: Mode::Lending, max: 10, free: 5, debt: 0, blocks: [(0, 5)].into(), asked: Default::default() });
+    with_parent(&mut view, &key(10, "amount"), &BoundRow { mode: Mode::Lending, max: 10, free: 5, debt: 0, blocks: [(0, 5)].into() });
     with_block(&mut view, &key(10, "amount"), 0, &BlockRow { spent: 3, headroom: 2, lease_until: ALIVE, lent_under: 10 });
     let add = |delta| Mutation::Add(BoundedAdd {
         bound_debits: Default::default(),
@@ -382,7 +382,7 @@ fn governed(scope: &[&str]) -> View {
         view.rows.insert((seats(), row.key()), vec![row.clone()]);
     }
     let key = BoundKey::of(&seats(), "charges", &bound, &rows[0]);
-    with_parent(&mut view, &key, &BoundRow { mode: Mode::Lending, max: 2, free: 0, debt: 0, blocks: [(0, 2)].into(), asked: Default::default() });
+    with_parent(&mut view, &key, &BoundRow { mode: Mode::Lending, max: 2, free: 0, debt: 0, blocks: [(0, 2)].into() });
     with_block(&mut view, &key, 0, &BlockRow { spent: 2, headroom: 0, lease_until: ALIVE, lent_under: 2 });
     view
 }
@@ -505,7 +505,7 @@ fn a_later_cleared_spend_is_judged_against_max_plus_debt() {
 fn only_the_arm_a_condition_selects_is_judged_against_a_bound() {
     // `seats` is full at 2. The condition adds 1 to seat `a`'s amount, true while it stays at most `max`; it changes no count.
     let mut full = view(2, "", &[seat(b"a", 1), seat(b"b", 1)]);
-    with_parent(&mut full, &key(2, ""), &BoundRow { mode: Mode::Lending, max: 2, free: 0, debt: 0, blocks: [(0, 2)].into(), asked: Default::default() });
+    with_parent(&mut full, &key(2, ""), &BoundRow { mode: Mode::Lending, max: 2, free: 0, debt: 0, blocks: [(0, 2)].into() });
     with_block(&mut full, &key(2, ""), 0, &BlockRow { spent: 2, headroom: 0, lease_until: ALIVE, lent_under: 2 });
     let condition = |max| BoundedAdd {
         bound_debits: Default::default(),
@@ -532,7 +532,7 @@ fn a_bound_denial_attributes_the_net_overlay_and_condition_adds_separately() {
     let rows = [seat(b"a", 3), seat(b"b", 2)];
     let mut full = view(6, "amount", &rows);
     let key = key(6, "amount");
-    with_parent(&mut full, &key, &BoundRow { mode: Mode::Lending, max: 6, free: 0, debt: 0, blocks: [(0, 6)].into(), asked: Default::default() });
+    with_parent(&mut full, &key, &BoundRow { mode: Mode::Lending, max: 6, free: 0, debt: 0, blocks: [(0, 6)].into() });
     with_block(&mut full, &key, 0, &BlockRow { spent: 5, headroom: 1, lease_until: ALIVE, lent_under: 6 });
     let add = |id: &[u8], delta| BoundedAdd {
         bound_debits: Default::default(),
@@ -813,7 +813,7 @@ fn a_drop_and_a_fresh_define_start_a_fresh_bound() {
 #[test]
 fn a_reclaim_that_empties_a_block_deletes_it_and_its_parent_no_longer_lists_it() {
     let mut view = view(10, "", &[]);
-    with_parent(&mut view, &key(10, ""), &BoundRow { mode: Mode::Lending, max: 10, free: 0, debt: 0, blocks: [(0, 4), (7, 6)].into(), asked: Default::default() });
+    with_parent(&mut view, &key(10, ""), &BoundRow { mode: Mode::Lending, max: 10, free: 0, debt: 0, blocks: [(0, 4), (7, 6)].into() });
     with_block(&mut view, &key(10, ""), 0, &BlockRow { spent: 4, headroom: 0, lease_until: ALIVE, lent_under: 10 });
     with_block(&mut view, &key(10, ""), 7, &BlockRow { spent: 0, headroom: 6, lease_until: ALIVE, lent_under: 10 });
     let writes = writes(&view, vec![put_seat(b"c", 1)]);

@@ -2906,7 +2906,6 @@ verification/rtdb/shells/shard-lifecycle-guard.json	-	shell	keep	r-w6-tenure	the
 verification/rtdb/shells/shard-loss.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/shard-owner-loss.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/shard-placement.json	-	shell	keep	r-w2-fold	place refuses a version at or below the map's and a lower epoch before it changes anything [rtdb-fold-persisted, rtdb-history, rtdb-tx]	design	active
-verification/rtdb/shells/shard-quota.json	-	shell	keep	r-shard-xact	an owner's bound is the least of U and the block its row grants, so a shard refuses on its own only while its block is full (SHARD-v2 R59) [rtdb-fold-persisted, rtdb-typed, rtdb-budget]	design	active
 verification/rtdb/shells/shard-ranked-merge.json	-	shell	keep	r-shard-xact	the shard layer never orders or merges ranked results itself; it hands out sources and the typed engine is the only comparator (SHARD-v2 ix-stats, R34) [rtdb-index, rtdb-typed]	design	active
 verification/rtdb/shells/shard-records.json	-	shell	keep	r-w6-tenure	reserve_control refuses every shard record but Place, Adopted and Reservation before reserving a position [rtdb-writer, rtdb-tx, rtdb-fold-persisted]	design	active
 verification/rtdb/shells/shard-remote-run.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
@@ -2986,7 +2985,6 @@ verification/rtdb/shells/version-time.json	-	shell	keep	r-w2-fold	shared time lo
 verification/rtdb/shells/view-cache.json	-	shell	keep	eg-multi-holder	a waiting round leaves the monitor before its refresh result is published [rtdb-database, rtdb-session, rtdb-writer, rtdb-native-api, rtdb-fold-persisted, rtdb-query, rtdb-adapter-server]	design	active
 verification/rtdb/shells/void-never-from-trimmed-read.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/void-run-across-successor-chain.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
-verification/rtdb/shells/volatile-escrow-fence.json	-	shell	keep	r-w2-fold	taking a borrow statement fences the spent grant under the admission lock [rtdb-fold-persisted]	design	active
 verification/rtdb/shells/volatile-escrow-restatement.json	-	shell	retire	s3e	GONE-WITH-MECHANISM	S3-R9	retired
 verification/rtdb/shells/window-pending.json	-	shell	keep	r-shard-xact	the window opens only once the witnessed lower bound reaches not_before, and retry_after is the remaining gap [rtdb-writer, rtdb-tx]	design	active
 verification/rtdb/shells/witness-owners.json	-	shell	keep	r-shard-xact	the membership group's owners are pinned first and held while the data owners are discovered (SHARD-v2 R43) [rtdb-tx]	design	active

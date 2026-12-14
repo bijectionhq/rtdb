@@ -28,7 +28,7 @@ pub use pages::{
 };
 pub use pages::read::{DEFAULT_SKETCH_FETCHES, PageCache, reachable_index_pages, reachable_pages};
 pub use erasure_behind::{ErasureBehind, ErasureBehindRegistry, ErasureStage, ErasureStep};
-pub use pressure::{Admission, Limits, Share, Shortfall, UnpublishedBudget, WritePressure, admit_bytes};
+pub use pressure::{Admission, Limits, UnpublishedBudget, WritePressure, admit_bytes};
 pub use publication::{Decision, PublicationRequest, PublicationView};
 pub use crate::proto::catalog as proto;
 pub use publish_record::{

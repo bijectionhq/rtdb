@@ -203,7 +203,7 @@ pub(super) fn reclaim_effects(writes: &[adapter::Write], cut: Cut) -> Result<Vec
             let key = bound::read_parent_key(row).ok_or_else(invalid_record)?;
             let parent = bound::read_parent(row).ok_or_else(invalid_record)?;
             if row.key() != key.parent_key() || bound::block_bound(row) != Some(key.id())
-                || parent.mode != Mode::Exact || !parent.asked.is_empty() || !parent.accounts().is_some_and(|accounts| accounts.conserved())
+                || parent.mode != Mode::Exact || !parent.accounts().is_some_and(|accounts| accounts.conserved())
                 || accounts.insert(key.id(), parent).is_some()
             {
                 return Err(invalid_record());

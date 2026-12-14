@@ -53,64 +53,14 @@ pub fn admit_bytes(unpublished: u64, batch: u64, max_l0: u32, l: &Limits) -> std
 /// A database's `U` budget: the live index's retained bytes plus the bytes of admitted batches not yet absorbed into it.
 /// Admitted bytes are held as reservations in a budget limited to `U`; live bytes are reported by the writer after each
 /// apply and absorb.
-///
-/// `U` is an escrowed bound (SHARD-v2 R59) held in the escrow's rows (`sys.bounds`, `sys.bound_blocks`) as a runtime bound. An
-/// unplaced database has one owner, which holds the whole of `U` and asks nobody (N = 1). Once the database is placed
-/// ([`Self::lease`]) each owner holds a block of it ([`Share::Block`]): an admission within the block is the owner's own spend, made
-/// here and never committed; a publish refunds it, here too; and an owner whose block runs out, or whose lease's spend window ends,
-/// moves its block by a system `Xact` that states what it holds ([`Self::lent`] takes the block it left). This budget is the owner's
-/// mirror of its own block row: the rows are the truth, and every movement restates the block from what is held here.
 #[derive(Debug)]
 pub struct UnpublishedBudget {
     limits: Limits,
     budget: Arc<MemoryBudget>,
     live: Mutex<u64>,
-    /// This owner's share of `U`. When both locks are needed, take `live` before `quota`.
-    quota: Mutex<Share>,
     /// This database's physical removal against its deadlines (SHARD-v2 §5.1 K11): while throttled, a write is refused
     /// `rtdb/erasure-behind`. It is the database's own, so no sibling database sees it.
     behind: Arc<super::ErasureBehind>,
-}
-
-/// What one owner may hold of the database's `U`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Share {
-    /// An unplaced database's one owner holds the whole of `U` and moves nothing (N = 1, unchanged).
-    Whole,
-    /// A placed owner's block, as the last system `Xact` that moved it left its row: `granted` bytes in all (what it held then plus its
-    /// headroom), spendable until `spend_until` on the history clock, in microseconds.
-    Block { granted: u64, spend_until: i64 },
-    /// A movement is returning or renewing this grant. Only its committed replacement can authorize spends.
-    Returning { granted: u64 },
-}
-
-impl Share {
-    fn shortfall(self, held: u64, batch: u64, now: i64) -> Option<Shortfall> {
-        match self {
-            Self::Whole => None,
-            Self::Block { granted, spend_until } => {
-                let need = held.saturating_add(batch).saturating_sub(granted);
-                (now >= spend_until || need > 0).then_some(Shortfall { held, need })
-            }
-            Self::Returning { granted } => Some(Shortfall { held, need: held.saturating_add(batch).saturating_sub(granted) }),
-        }
-    }
-
-    fn fence(&mut self) {
-        if let Self::Block { granted, .. } = *self {
-            *self = Self::Returning { granted };
-        }
-    }
-}
-
-/// What a leased owner must move its block for before it admits more: the bytes its block lacks (zero for a renewal of a lease
-/// whose spend window ended).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Shortfall {
-    /// What the owner holds of `U` now: the amount its system `Xact` states.
-    pub held: u64,
-    /// What its block lacks for the admission.
-    pub need: u64,
 }
 
 impl UnpublishedBudget {
@@ -120,7 +70,7 @@ impl UnpublishedBudget {
     pub fn behind(limits: Limits, behind: Arc<super::ErasureBehind>) -> Result<Arc<Self>> {
         let limit = usize::try_from(limits.unpublished_bytes)
             .map_err(|_| Anomaly::from_code(crate::errors::UNPUBLISHED_LIMIT, "The unpublished byte limit exceeds addressable memory"))?;
-        Ok(Arc::new(Self { limits, budget: MemoryBudget::new(limit), live: Mutex::new(0), quota: Mutex::new(Share::Whole), behind }))
+        Ok(Arc::new(Self { limits, budget: MemoryBudget::new(limit), live: Mutex::new(0), behind }))
     }
 
     /// Whether the database's removal is behind its deadlines past reprioritizing: its writes are refused.
@@ -133,69 +83,6 @@ impl UnpublishedBudget {
     }
 
     pub fn limits(&self) -> &Limits { &self.limits }
-
-    /// The bytes this budget may hold unpublished: `U`, or the block of it this owner holds while the database is placed. The lease's
-    /// spend window is the writer's to keep ([`Self::shortfall`]): it moves its block before it admits past the window's end.
-    pub fn bound(&self) -> u64 {
-        match *self.quota.lock() {
-            Share::Whole => self.limits.unpublished_bytes,
-            Share::Block { granted, .. } => self.limits.unpublished_bytes.min(granted),
-            Share::Returning { .. } => 0,
-        }
-    }
-
-    /// The database is placed across owners: this owner's whole of `U` becomes a block, which holds nothing until its first system
-    /// `Xact` restates what it holds and borrows. One-way, and idempotent.
-    pub fn lease(&self) {
-        let mut quota = self.quota.lock();
-        if *quota == Share::Whole {
-            *quota = Share::Block { granted: 0, spend_until: i64::MIN };
-        }
-    }
-
-    /// Whether the database is placed and this owner holds a block rather than the whole of `U`.
-    pub fn is_leased(&self) -> bool { *self.quota.lock() != Share::Whole }
-
-    /// This owner's share as it stands.
-    pub fn share(&self) -> Share { *self.quota.lock() }
-
-    /// What a leased owner must move its block for, at history time `now`, before it admits `batch` more bytes: `None` for the owner
-    /// of the whole of `U`, and while its block holds the room within its spend window. A spend within the block asks nobody.
-    pub fn shortfall(&self, batch: u64, now: i64) -> Option<Shortfall> {
-        let live = self.live.lock();
-        self.quota.lock().shortfall(Self::total(*live, &self.budget), batch, now)
-    }
-
-    /// Fences the old spending window and takes the statement for a borrow that may return it.
-    pub fn take_shortfall(&self, batch: u64, now: i64) -> Option<Shortfall> {
-        let live = self.live.lock();
-        let mut quota = self.quota.lock();
-        let shortfall = quota.shortfall(Self::total(*live, &self.budget), batch, now)?;
-        quota.fence();
-        Some(shortfall)
-    }
-
-    /// Fences the old spending window and states what still counts against its return.
-    pub fn fence_spending(&self) -> u64 {
-        let live = self.live.lock();
-        self.quota.lock().fence();
-        Self::total(*live, &self.budget)
-    }
-
-    /// Takes the block a system `Xact` left in this owner's row: `granted` bytes in all, spendable until `spend_until`.
-    pub fn lent(&self, granted: u64, spend_until: i64) {
-        let mut quota = self.quota.lock();
-        if *quota != Share::Whole {
-            *quota = Share::Block { granted, spend_until };
-        }
-    }
-
-    /// Admits a system `Xact` of `batch` bytes, which moves this owner's block itself and so is held outside it: counted as
-    /// unpublished, refused only where the memory `U` sizes is full.
-    pub fn admit_system(self: &Arc<Self>, batch: u64) -> Result<Admission> {
-        let reservation = self.reserve(batch)?;
-        Ok(Admission { scope: Scope::Unpublished(Arc::clone(self)), reservation, charged: 0 })
-    }
 
     /// Live bytes plus admitted bytes not yet absorbed: the `unpublished` input to [`admit_bytes`].
     pub fn unpublished(&self) -> u64 { Self::total(*self.live.lock(), &self.budget) }
@@ -216,7 +103,7 @@ impl UnpublishedBudget {
     /// is admitted whatever the removal's standing, and bounded by `U` alone.
     pub fn admit_erasing(self: &Arc<Self>, batch: u64, max_l0: u32) -> Result<Admission> {
         let live = self.live.lock();
-        admit_bytes(Self::total(*live, &self.budget), batch, max_l0, &Limits { unpublished_bytes: self.bound(), ..self.limits })
+        admit_bytes(Self::total(*live, &self.budget), batch, max_l0, &self.limits)
             .map_err(WritePressure::into_anomaly)?;
         let reservation = self.reserve(batch)?;
         drop(live);
@@ -232,7 +119,7 @@ impl UnpublishedBudget {
     fn grow(&self, reservation: &mut MemoryReservation, to: u64) -> Result<()> {
         let live = self.live.lock();
         let extra = to.saturating_sub(reservation.bytes() as u64);
-        if Self::total(*live, &self.budget).checked_add(extra).is_none_or(|total| total > self.bound()) {
+        if Self::total(*live, &self.budget).checked_add(extra).is_none_or(|total| total > self.limits.unpublished_bytes) {
             return Err(WritePressure::UnpublishedBytes.into_anomaly());
         }
         let to = usize::try_from(to).map_err(|_| WritePressure::UnpublishedBytes.into_anomaly())?;
@@ -294,7 +181,7 @@ impl Admission {
     pub fn staging_room(&self) -> u64 {
         match &self.scope {
             Scope::Unpublished(budget) => {
-                let free = budget.bound().saturating_sub(budget.unpublished());
+                let free = budget.limits.unpublished_bytes.saturating_sub(budget.unpublished());
                 self.reserved().saturating_sub(self.charged).saturating_add(free)
             }
             Scope::Read => u64::MAX,
@@ -348,52 +235,7 @@ mod tests {
     }
 
     #[test]
-    fn an_unplaced_database_holds_the_whole_of_u_and_moves_nothing() {
-        let budget = UnpublishedBudget::new(LIMITS).unwrap();
-        assert!(!budget.is_leased());
-        assert_eq!(budget.bound(), 100);
-        assert_eq!(budget.shortfall(100, i64::MAX), None);
-        assert_eq!(budget.take_shortfall(100, i64::MAX), None);
-        assert_eq!(budget.fence_spending(), 0);
-        let all = budget.admit(100, 0).unwrap();
-        drop(all);
-    }
-
-    #[test]
-    fn a_leased_owner_admits_within_its_block_and_moves_it_only_when_short_or_lapsed() {
-        let budget = UnpublishedBudget::new(LIMITS).unwrap();
-        budget.lease();
-        assert_eq!(budget.bound(), 0, "a leased owner holds nothing until its first movement");
-        assert_eq!(budget.shortfall(10, 0), Some(Shortfall { held: 0, need: 10 }));
-        budget.lent(50, 1_000);
-        assert_eq!(budget.shortfall(50, 10), None, "an admission within the block asks nobody");
-        let first = budget.admit(50, 0).unwrap();
-        assert_eq!(budget.shortfall(1, 10), Some(Shortfall { held: 50, need: 1 }), "an exhausted block moves");
-        drop(first);
-        assert_eq!(budget.shortfall(0, 10), None, "a publish refunds the block here, asking nobody");
-        assert_eq!(budget.shortfall(0, 1_000), Some(Shortfall { held: 0, need: 0 }), "past its spend window the owner renews before it admits");
-    }
-
-    #[test]
-    fn a_returning_owner_stops_new_spends_and_growth_until_it_folds_a_replacement() {
-        let budget = UnpublishedBudget::new(LIMITS).unwrap();
-        budget.lease();
-        budget.lent(50, 1_000);
-        let mut admitted = budget.admit(25, 0).unwrap();
-        assert_eq!(budget.take_shortfall(26, 10), Some(Shortfall { held: 25, need: 1 }));
-        assert_eq!(budget.take_shortfall(26, 11), Some(Shortfall { held: 25, need: 1 }));
-        assert!(budget.admit(1, 0).is_err());
-        assert!(admitted.charge(26).is_err());
-        drop(admitted);
-        assert!(budget.admit(1, 0).is_err());
-        budget.lent(40, 2_000);
-        assert!(budget.admit(1, 0).is_ok());
-        assert_eq!(budget.fence_spending(), 0);
-        assert!(budget.admit_erasing(1, 0).is_err());
-    }
-
-    #[test]
-    fn a_throttled_database_refuses_writes_and_admits_erases_and_system_xacts() {
+    fn a_throttled_database_refuses_writes_and_admits_erases() {
         let behind = Arc::new(super::super::ErasureBehind::default());
         let budget = UnpublishedBudget::behind(LIMITS, Arc::clone(&behind)).unwrap();
         assert!(budget.admit(1, 0).is_ok(), "a database on track admits writes");
@@ -404,7 +246,6 @@ mod tests {
         assert_eq!(budget.admit(1, 0).unwrap_err().code, crate::errors::ERASURE_BEHIND);
         assert_eq!(budget.unpublished(), 0, "a refusal reserves nothing");
         assert!(budget.admit_erasing(1, 0).is_ok(), "an erase is never refused");
-        assert!(budget.admit_system(1).is_ok(), "a system Xact is never refused");
         behind.evaluate(true);
         assert!(budget.admit(1, 0).is_ok(), "the throttle releases");
     }
@@ -419,16 +260,6 @@ mod tests {
         registry.of(behind).evaluate(false);
         assert!(throttled.admit(1, 0).is_err());
         assert!(free.admit(1, 0).is_ok());
-    }
-
-    #[test]
-    fn a_system_xact_is_admitted_outside_the_block_it_moves() {
-        let budget = UnpublishedBudget::new(LIMITS).unwrap();
-        budget.lease();
-        assert!(budget.admit(1, 0).is_err(), "an empty block admits nothing");
-        let moving = budget.admit_system(1).unwrap();
-        assert_eq!(budget.unpublished(), 1);
-        drop(moving);
     }
 
     #[test]

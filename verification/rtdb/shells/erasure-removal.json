@@ -125,8 +125,7 @@
       ],
       "require": {
         "a write is refused while the database's removal is throttled (K11)": "self\\.refuse_while_throttled\\(\\)\\?;\\\n\\ \\ \\ \\ \\ \\ \\ \\ self\\.admit_erasing\\(batch,\\ max_l0\\)",
-        "an erase is admitted whatever the removal's standing (K11)": "pub\\ fn\\ admit_erasing\\(self:\\ \\&Arc<Self>,\\ batch:\\ u64,\\ max_l0:\\ u32\\)\\ \\->\\ Result<Admission>\\ \\{\\\n\\ \\ \\ \\ \\ \\ \\ \\ let\\ live\\ =\\ self\\.live\\.lock\\(\\);",
-        "a system Xact is admitted whatever the removal's standing (K11)": "pub\\ fn\\ admit_system\\(self:\\ \\&Arc<Self>,\\ batch:\\ u64\\)\\ \\->\\ Result<Admission>\\ \\{\\\n\\ \\ \\ \\ \\ \\ \\ \\ let\\ reservation\\ =\\ self\\.reserve\\(batch\\)\\?;"
+        "an erase is admitted whatever the removal's standing (K11)": "pub\\ fn\\ admit_erasing\\(self:\\ \\&Arc<Self>,\\ batch:\\ u64,\\ max_l0:\\ u32\\)\\ \\->\\ Result<Admission>\\ \\{\\\n\\ \\ \\ \\ \\ \\ \\ \\ let\\ live\\ =\\ self\\.live\\.lock\\(\\);"
       }
     },
     {

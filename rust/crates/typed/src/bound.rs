@@ -20,7 +20,7 @@
 
 use std::collections::BTreeSet;
 
-use rtdb_budget::escrow::bound::{BlockRow, BoundRow, Mode, decode_blocks, decode_owners, encode_blocks, encode_owners};
+use rtdb_budget::escrow::bound::{BlockRow, BoundRow, Mode, NO_RESTATEMENTS, decode_blocks, encode_blocks};
 use rtdb_value::labels::BoundAuthority;
 use rtdb_value::place::row_key;
 use sha2::{Digest as _, Sha256};
@@ -288,8 +288,8 @@ pub fn parent_row(key: &BoundKey, bound: &BoundRow) -> Row {
         ("free", int(bound.free)),
         ("debt", int(bound.debt)),
         ("blocks", Value::Binary(encode_blocks(&bound.blocks))),
-        ("asked", Value::Binary(encode_owners(&bound.asked))),
-        ("mode", Value::Int64(match bound.mode { Mode::Lending => 0, Mode::Exact => 1, Mode::Closed => 2 })),
+        ("asked", Value::Binary(NO_RESTATEMENTS.to_vec())),
+        ("mode", Value::Int64(match bound.mode { Mode::Lending => 0, Mode::Exact => 1 })),
     ])
 }
 
@@ -299,19 +299,16 @@ pub fn read_parent(row: &Row) -> Option<BoundRow> {
         Some(Value::Binary(bytes)) => decode_blocks(bytes)?,
         _ => return None,
     };
-    let asked = match row.columns.get("asked") {
-        Some(Value::Binary(bytes)) => decode_owners(bytes)?,
-        _ => return None,
-    };
+    if !matches!(row.columns.get("asked"), Some(Value::Binary(bytes)) if bytes.as_slice() == NO_RESTATEMENTS) {
+        return None;
+    }
     let mode = match row.columns.get("mode") {
-        None | Some(Value::Null | Value::Int64(0)) if asked.is_empty() => Mode::Lending,
-        None | Some(Value::Null | Value::Int64(0)) => Mode::Closed,
+        None | Some(Value::Null | Value::Int64(0)) => Mode::Lending,
         Some(Value::Int64(1)) => Mode::Exact,
-        Some(Value::Int64(2)) => Mode::Closed,
         _ => return None,
     };
     read_parent_key(row)?;
-    let parent = BoundRow { mode, max: read_int(row, "max")?, free: read_int(row, "free")?, debt: read_int(row, "debt")?, blocks, asked };
+    let parent = BoundRow { mode, max: read_int(row, "max")?, free: read_int(row, "free")?, debt: read_int(row, "debt")?, blocks };
     parent.accounts()?.conserved().then_some(parent)
 }
 
@@ -367,7 +364,7 @@ mod tests {
 
     #[test]
     fn a_parent_and_a_block_round_trip_through_their_rows_and_conform_to_their_tables() {
-        let bound = BoundRow { mode: Mode::Lending, max: 10, free: 4, debt: 0, blocks: BTreeMap::from([(0, 6)]), asked: BTreeSet::from([0]) };
+        let bound = BoundRow { mode: Mode::Lending, max: 10, free: 4, debt: 0, blocks: BTreeMap::from([(0, 6)]) };
         let parent = parent_row(&key(), &bound);
         parent.conforms(&bounds_table()).expect("a parent row conforms");
         assert_eq!(read_parent(&parent), Some(bound));
@@ -379,6 +376,22 @@ mod tests {
         assert_ne!(key().block_key(3), key().block_key(4), "each owner has its own block");
         assert_ne!(key().parent_key(), key().block_key(0));
         assert_eq!((block_owner_of_key(&key().block_key(3)), stored.key()), (Some(3), key().block_key(3)), "a block's key names the shard it lies at");
+    }
+
+    #[test]
+    fn a_declared_total_parent_refuses_retired_restatement_bytes() {
+        let parent = parent_row(&key(), &BoundRow::new(10));
+        assert_eq!(parent.columns.get("asked"), Some(&Value::Binary(vec![1])));
+
+        let mut outstanding = parent.clone();
+        let mut asked = vec![1];
+        asked.extend_from_slice(&0u64.to_le_bytes());
+        outstanding.columns.insert("asked".into(), Value::Binary(asked));
+        assert_eq!(read_parent(&outstanding), None);
+
+        let mut closed = parent;
+        closed.columns.insert("mode".into(), Value::Int64(2));
+        assert_eq!(read_parent(&closed), None);
     }
 
     #[test]

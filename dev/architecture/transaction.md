@@ -103,6 +103,8 @@ A token update first influences subsequent decisions and leaves the escrow ident
 Submit, Stage and Publish carry an optional `reader_scope_token` under the database's explicit `assert-reader-scope` right.
 An absent assertion, a principal without that right, or a token outside the declared set receives least bound clearance.
 An uncleared debit that exceeds the bound commits using escrow debt and discloses no fit bit.
+The database accounts live and reserved unpublished bytes under one memory budget U.
+Escrow rows govern declared totals.
 A cleared debit can settle against one owner's live escrow block without an application guard on the Total.
 The fast path checks the selected arm's peak prefix and applies its net debit to the block without reading clearance evidence or the parent row.
 An uncovered peak still uses the bound's common-cut headroom for first-crossing judgement.

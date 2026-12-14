@@ -308,6 +308,8 @@ rule CommitTransaction {
 -- After the Home lookup, each owner seeks only the range for that retry key in the receipt rows.
 -- Receipt retries bind the admitted token and, for Publish, the admitted assertion and exact manifest that determine it.
 -- A writer the bound is above is never refused on fit: its debit commits, taking what is free and owing the rest as the parent's debt, and no fit or full bit reaches it.
+-- The database's unpublished-byte budget directly accounts for live bytes and pending reservations against U.
+-- Declared-total bounds govern committed row effects and their debt.
 -- A debt lapses the lease of every block at its cut, so a refund's headroom is spent only once re-lent, and the lend pays the debt first: a later cleared spend is refused until the bounded quantity is back under the maximum, as after a lowering.
 -- A bound lives exactly as long as the definition that declares it.
 -- A batch that drops a bounded table, or redefines it without a bound it declared (the bound lifted, its index dropped, or the table defined anew), deletes that bound's parent and every block the parent lists in its own commit, before any spend of the batch.

@@ -3231,18 +3231,6 @@ Their runtime and proof verification is recorded in `VERIFY-DEBT.md`.
   - replay folds a Place at its frame's version
   - a database head folds a SHARD-v1 record into its placement register only, leaving its cut
   - a host head omits an absent placement and refuses an explicitly absent snapshot
-- `shard-quota`
-  - a batch holds its spend of U in its owner's block before any of it is admitted (SHARD-v2 R59)
-  - only a system Xact, which moves the block itself, is admitted outside it (SHARD-v2 R59)
-  - a block of U moves only by a system Xact that states what the owner holds (SHARD-v2 R59)
-  - a shard refuses Overloaded only on the escrow's refusal, which comes only once no other owner holds headroom, and waits while asked owners give theirs back (SHARD-v2 R59)
-  - a colocated merge folds its blocks after composition and before retirement, outside Restoring (R87 §2.7.3–§2.7.4)
-  - a remote merge folds its blocks after composition and before retirement (R87 §2.7.3)
-  - a fork's child and a declared loss fold the inherited blocks of absent owners into home's before serving (SHARD-v2 R59)
-  - no admission of a shard writer bypasses its block (SHARD-v2 R59)
-  - a restore folds every owner's headroom and every absent owner's block, each by a system Xact (SHARD-v2 R59, fork and restore)
-  - a writer here runs its restore fold right after the restore (SHARD-v2 R60 §3, R59)
-  - a seat on another node runs its restore fold once home's shipped Restored is applied, after a push and after a batch (SHARD-v2 R60 §3, S2)
 - `shard-ranked-merge`
   - the shard layer never orders or merges ranked results itself; it hands out sources and the typed engine is the only comparator (SHARD-v2 ix-stats, R34)
   - the shard layer holds no second Total path: a total is the typed engine's partial/combine/finish over SectionSource::owner_sections (SHARD-v2 R35)
@@ -3610,8 +3598,6 @@ Their runtime and proof verification is recorded in `VERIFY-DEBT.md`.
   - The installed Held contributes its own specification
 - `suspension`
   - a granted shard erasure passes a suspended scope only under erase rights
-- `system-xact`
-  - a system Xact runs through the client's path: the same judge, Xact and receipt key (SHARD-v2 R59)
 - `terminal-at-slot-after-same-epoch-takeover`
   - The placed Held requires the encoded terminal time even when zero
   - A reopened same-epoch holder uses the recovered terminal before asking for a successor slot
@@ -3725,14 +3711,6 @@ Their runtime and proof verification is recorded in `VERIFY-DEBT.md`.
   - The first other data frame ends the run
   - An exhausted run waits for later evidence
   - A successor decision binds to the durable Held digest
-- `volatile-escrow-fence`
-  - a borrow sends the fenced statement and only a committed block restores the local quota
-  - an explicit return fences before giving any credit back to the parent
-- `volatile-escrow-restatement`
-  - the holder pulls its request from the bound parent at its exact key cell
-  - a durable ask or a refunded Closed account triggers an ordered return by its holder
-  - an idle colocated lane retries a reachable restatement
-  - an idle seated writer retries a reachable restatement
 - `window-pending`
   - a shard writer judges a write's not_before on its grant's keeper-witnessed lower bound
   - a shard writer's window-pending answer releases its versions and writes no frame
@@ -5194,6 +5172,12 @@ No shared descriptor source changed in S3E.
 | Folding an ended shard owner's block deletes its row. | GONE BY DESIGN with owner movement. Native bounds still delete a definition's ended parent and every listed block in the same commit, as bound in `bound-judge`. |
 | No client wire carries standalone bound movement. | KEPT by removal of the operation and reservation of its private transaction tag. A decoded mutation still requires an admitted kind. |
 | An invalid archive owner hint refuses as shard movement. | GONE BY DESIGN for the retired outcome. MB5 keeps the owner and window checks with the existing certificate-invalid outcome. |
+| `shard-quota` · Block-bounded admission and growth, local spends and refunds, renewal at shortfall or lapse, and exact overload after other owners return their headroom. | GONE-WITH-MECHANISM. The database accounts its unpublished bytes directly against U. |
+| `shard-quota` · System movements alone bypass the block, restate it, and fold ended or inherited blocks after merge, fork, declared loss or restore at every seat. | GONE-WITH-MECHANISM. Runtime blocks and their movement are retired. |
+| `shard-quota` · No static shares or second runtime escrow parent. | GONE-WITH-MECHANISM. There is one database budget with no distributed account. |
+| `escrow-bounds` · Volatile restatement and debt, lapsed-only reclaim, failed reclaim closure, returning an asked-for grant, and the asymmetric spend window. | GONE-WITH-MECHANISM. The declared-total conservation, reclaim, lease and debt laws remain bound in `escrow-bounds`. |
+| `volatile-escrow-fence` and `volatile-escrow-restatement` · Fence the spent grant before borrowing or returning, await a committed replacement, and retry durable return requests at idle seats. | GONE-WITH-MECHANISM. No runtime grant is returned or replaced. |
+| `erasure-removal` · A system Xact bypasses the erasure throttle. | GONE-WITH-MECHANISM for the retired request. Erasure still bypasses the physical-removal throttle. |
 
 - `page-successors` · the final owed set retains audit failures, lagging regional copies and unsettled retired shards moves to the final owed set retains failed, unfinished, recovery, retirement and staging work · `rust/crates/erasure/src/passes/erasure.rs`
 - `pin-floor` · a database's pinned floor is the lowest of its own pins and home's moves to the history floor keeps the oldest live pin and the reaction lane hold · `rust/crates/writer/src/pipeline/fork.rs`

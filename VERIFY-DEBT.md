@@ -6887,3 +6887,9 @@ Rust regressions and the new static mutation control are written and remain unru
 - Updated and unrun: `cargo test --locked -p rtdb-writer --lib single_log_owner_pages_use_home_and_finish_a_partial_commit_before_advancing` and `cargo test --locked -p rtdb-tx --lib adapter::tests::bounds`.
 - Run `test_retired_shard_movement_leaves_reserved_wire_numbers_and_bound_authority` during static mutation qualification.
 - Qualify the changed `TxBatch` schema identity and recapture any affected private record and public descriptor goldens.
+
+## Small-batch Wave 3 · runtime escrow retirement
+
+- Written and unrun: `cargo test --locked -p rtdb-typed --lib a_declared_total_parent_refuses_retired_restatement_bytes`.
+- Updated and unrun: `cargo test --locked -p rtdb-fold-persisted --lib catalog::pressure`, `cargo test --locked -p rtdb-budget --lib escrow::bound`, and `cargo test --locked -p rtdb-tx --lib adapter::tests::bounds`.
+- Qualify the already-landed `62f9503f33` TxBatch byte cut against pre-cut logs and roots and recapture its goldens.
