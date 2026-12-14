@@ -53,6 +53,8 @@ Session admission and Data binding use that same check.
 Cell-heads reads and pool attachments use the same policy for a database birth.
 Pool readers receive the same typed Gone refusal for an absent name and a denied attachment.
 The host Prometheus scrape requires Control on the system database to include series whose database label is absent or empty.
+The public health probes are served after listener bind, and readiness ends when the listener starts draining.
+Their source receives only the listener shutdown token.
 `read_footprint` grants metering only.
 `assert-reader-scope` is an explicit right to assert an opaque submit scope token on an admitted database write.
 Assigned Write access preserves the right only when the underlying capability grants it.

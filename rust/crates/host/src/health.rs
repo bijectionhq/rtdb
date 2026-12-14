@@ -50,8 +50,8 @@ impl HealthDriver {
         let address = listener.local_addr();
         let admin = address.as_tcp().filter(|bound| bound.ip().to_canonical().is_loopback())
             .map(|_| AdminRoutes::new(node.clone(), metrics, auth));
-        let checks = HealthChecks::new(node);
         let cancellation = parent.child_token();
+        let checks = HealthChecks::new(cancellation.clone());
         let handle = HealthHandle { address, cancellation: cancellation.clone() };
         let listener = Listening::new(
             listener,

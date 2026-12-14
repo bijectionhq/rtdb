@@ -1,0 +1,18 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/host/src/health.rs"],
+      "require": {
+        "the bound listener passes only its shutdown signal to public probes": "let cancellation = parent\\.child_token\\(\\);\\s*let checks = HealthChecks::new\\(cancellation\\.clone\\(\\)\\);",
+        "the three public routes delegate to the process probe source": "\"/healthz/started\" => self\\.checks\\.started\\(\\),\\s*\"/healthz/alive\" => self\\.checks\\.alive\\(\\),\\s*\"/healthz/ready\" => self\\.checks\\.ready\\(\\),"
+      }
+    },
+    {
+      "paths": ["rust/crates/host/src/health/checks.rs"],
+      "require": {
+        "public readiness reads the listener shutdown signal": "pub fn ready\\(&self\\) -> HealthResponse \\{\\s*if self\\.shutdown\\.is_cancelled\\(\\) \\{\\s*HealthResponse \\{ status: 503, body: \"Draining\\.\" \\}",
+        "public liveness reports the running listener": "pub fn alive\\(&self\\) -> HealthResponse \\{\\s*HealthResponse \\{ status: 200, body: \"Alive\\.\" \\}\\s*\\}"
+      }
+    }
+  ]
+}

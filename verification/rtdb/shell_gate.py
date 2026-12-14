@@ -1977,6 +1977,23 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("terminal-principal-revocations", law, original, mutants)
 
+    def test_public_health_uses_listener_lifecycle_mutants(self):
+        for law, original, mutant in (
+            ("the bound listener passes only its shutdown signal to public probes",
+             "let checks = HealthChecks::new(cancellation.clone());",
+             "let checks = HealthChecks::new(node.clone());"),
+            ("the three public routes delegate to the process probe source",
+             '"/healthz/alive" => self.checks.alive(),',
+             '"/healthz/alive" => self.admin.as_ref().unwrap().default_attachment_liveness(),'),
+            ("public readiness reads the listener shutdown signal",
+             "if self.shutdown.is_cancelled() {",
+             "if false {"),
+            ("public liveness reports the running listener",
+             '        HealthResponse { status: 200, body: "Alive." }',
+             '        liveness(self.node.catalog().open_database_map().get(DEFAULT_DATABASE))'),
+        ):
+            self.check_rejected_replacements("public-health", law, original, (mutant,))
+
     def test_founder_edits_use_the_verified_cas_predecessor(self):
         shell = "founder-authority"
         for law, original, mutants in (

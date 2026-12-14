@@ -167,6 +167,8 @@ rule RetireTokenKeyGeneration {
 -- The operator provisions one database's additional tenant identities at birth, and this supplies no configured rights on any name.
 -- The host health HTTP listener defaults to loopback when its host is omitted or null.
 -- Public startup, liveness and readiness replies carry fixed bodies without database names or attachment diagnostics.
+-- Reaching a bound health listener establishes startup and liveness, and its shutdown signal ends readiness.
+-- Status, bodies, headers and request work depend only on public listener state, even when the private default attachment fails or is absent.
 -- The host serves metrics and system operations only through a loopback-bound health listener to known loopback peers.
 -- Each such request proves a configured account using the client authentication rules for Password or Client Credentials.
 -- A Prometheus reply includes a database-labelled series only when the caller has Read over all labels and the current attachment admits the caller.
