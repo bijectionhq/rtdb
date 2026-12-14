@@ -43,7 +43,6 @@ rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use tiers::bitemporal_history_
 rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use tiers::client_driver_cases	Re-exports the public rtdb-acceptance harness API.
 rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use tiers::recovery_lifecycle_cases	Re-exports the public rtdb-acceptance harness API.
 rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use tiers::sql_cases	Re-exports the public rtdb-acceptance harness API.
-rtdb-acceptance	rust/crates/acceptance/src/lib.rs	use clients::run_client	Re-exports the public rtdb-acceptance harness API.
 rtdb-acceptance	rust/crates/acceptance/src/runner.rs	enum RunError	Exposes the Active AcceptanceRun harness and its CaseExecutor port.
 rtdb-acceptance	rust/crates/acceptance/src/runner.rs	impl<E> AcceptanceRun<E> where E: CaseExecutor, > fn new	Exposes the Active AcceptanceRun harness and its CaseExecutor port.
 rtdb-acceptance	rust/crates/acceptance/src/runner.rs	impl<E> AcceptanceRun<E> where E: CaseExecutor, > fn run	Exposes the Active AcceptanceRun harness and its CaseExecutor port.
@@ -173,12 +172,8 @@ rtdb-host	rust/crates/host/src/health/checks.rs	impl HealthChecks > fn ready	Con
 rtdb-host	rust/crates/host/src/health/checks.rs	impl HealthChecks > fn started	Connects host readiness and liveness to the health listener.
 rtdb-host	rust/crates/host/src/health/checks.rs	struct HealthChecks	Connects host readiness and liveness to the health listener.
 rtdb-host	rust/crates/host/src/health/checks.rs	struct HealthResponse	Connects host readiness and liveness to the health listener.
-rtdb-host	rust/crates/host/src/host_effects.rs	enum LogFormat	Supplies root production effects and parsed host observability config.
 rtdb-host	rust/crates/host/src/host_effects.rs	fn install_logging	Installs the process-wide tracing subscriber at the root boundary.
 rtdb-host	rust/crates/host/src/host_effects.rs	fn process_environment	Reads the process environment at the root boundary.
-rtdb-host	rust/crates/host/src/host_effects.rs	impl ObservabilityConfig > fn from_env	Supplies root production effects and parsed host observability config.
-rtdb-host	rust/crates/host/src/host_effects.rs	impl ObservabilityConfig > fn from_lookup	Supplies root production effects and parsed host observability config.
-rtdb-host	rust/crates/host/src/host_effects.rs	struct ObservabilityConfig	Supplies root production effects and parsed host observability config.
 rtdb-host	rust/crates/host/src/lib.rs	mod assemble	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/lib.rs	mod config	Exposes the shared host assembly and lifecycle API to launchers.
 rtdb-host	rust/crates/host/src/lib.rs	mod errors	Declares the codes a launcher compares against a refused assembly or attach.

@@ -3806,6 +3806,7 @@
    "rtdb.data.v1.PublishRequest.custody_edep=14",
    "rtdb.data.v1.PublishRequest.dedicated_turn=17",
    "rtdb.data.v1.PublishRequest.expect_global=11",
+   "rtdb.data.v1.PublishRequest.generation_lease=20",
    "rtdb.data.v1.PublishRequest.manifest=2",
    "rtdb.data.v1.PublishRequest.reserve_dedicated_turn_before_micros=18",
    "rtdb.data.v1.PublishRequest.seal_evidence=4",
@@ -4603,6 +4604,7 @@
    "rtdb.data.v1.SubmitRequest.expect_global=22",
    "rtdb.data.v1.SubmitRequest.expected_incarnation=21",
    "rtdb.data.v1.SubmitRequest.fence_claims=20",
+   "rtdb.data.v1.SubmitRequest.generation_lease=33",
    "rtdb.data.v1.SubmitRequest.guards=4",
    "rtdb.data.v1.SubmitRequest.mutations=5",
    "rtdb.data.v1.SubmitRequest.report_work=18",
@@ -8424,10 +8426,7 @@
    "Cut.position",
    "Items.item",
    "Lineage.placed_ever",
-   "OwnerOpen.shard",
-   "UncommittedBlock.Name",
-   "UncommittedBlockList.UncommittedBlocks",
-   "UncommittedBlocks.Block"
+   "OwnerOpen.shard"
   ],
   "serde.rename": [
    "Cut=Basis",
@@ -9031,6 +9030,7 @@
    "EntityId::String",
    "EntityId::Uuid",
    "EraseProgress::Audited",
+   "EraseProgress::AuditedBatch",
    "EraseProgress::Covered",
    "EraseProgress::Disposed",
    "EraseProgress::Judged",
@@ -10399,6 +10399,12 @@
   ],
   "wire.literal": [
    "/rtdb.peer.v1.PeerPort/Mark",
+   "logkeeper LOG_FORMAT=25",
+   "logkeeper STORE_VERSION=6",
+   "logkeeper segment wire=0xD6",
+   "logkeeper/hint-bucket/v2",
+   "logkeeper/segment/v25",
+   "logkeeper/writer-binding/v1",
    "rtdb-shard/1"
   ]
  },
@@ -16310,6 +16316,14 @@
     "wire.literal /rtdb.shard.v1.ShardPort/Mark"
    ],
    "reason": "Rename the private idle-owner Mark protocol from rtdb.shard.v1.ShardPort to rtdb.peer.v1.PeerPort."
+  },
+  {
+   "names": [
+    "serde.field UncommittedBlock.Name",
+    "serde.field UncommittedBlockList.UncommittedBlocks",
+    "serde.field UncommittedBlocks.Block"
+   ],
+   "reason": "Retire Azure Blob Storage uncommitted block-list payload names"
   }
  ]
 }
