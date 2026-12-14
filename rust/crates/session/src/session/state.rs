@@ -29,12 +29,11 @@ pub struct QueryBasis<C> {
 }
 
 impl<C> QueryBasis<C> {
-    /// What a statement at this basis reads under: its clock (observed), time zone and `SNAPSHOT_TIME` cap, unrestricted,
-    /// its answer's delivery checked against `delivery_guard`.
-    pub fn read_settings(&self, delivery_guard: Option<Arc<dyn rtdb_query::QueryDeliveryGuard>>) -> rtdb_query::ReadSettings {
+    /// What a statement reads under: its observed clock, time zone, `SNAPSHOT_TIME` cap and admitted scope.
+    pub fn read_settings<V>(&self, reader_scope: V, delivery_guard: Option<Arc<dyn rtdb_query::QueryDeliveryGuard>>) -> rtdb_query::ReadSettings<V> {
         rtdb_query::ReadSettings {
             system_time_cap: self.snapshot_time, delivery_guard,
-            ..rtdb_query::ReadSettings::at(self.current_time, self.timezone.clone())
+            ..rtdb_query::ReadSettings::at(self.current_time, self.timezone.clone(), reader_scope)
         }
     }
 

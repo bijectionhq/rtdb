@@ -39,7 +39,7 @@ fn context(transaction_scoped: bool) -> Arc<QueryContext> {
             .collect();
         CatalogSnapshot::new("xtdb", databases).unwrap()
     };
-    QueryContext::new(catalog, memory, Timestamp(100), "UTC", QueryOptions { batch_rows: 1, ..Default::default() }, &CancellationToken::new()).unwrap()
+    QueryContext::new(catalog, memory, Timestamp(100), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions { batch_rows: 1, ..Default::default() }, &CancellationToken::new()).unwrap()
 }
 
 async fn query(sql: &str) -> Result<Vec<Vec<Value>>> {

@@ -117,6 +117,7 @@ It prepares and reads against the default database captured when it created the 
 A statement's `QueryContext` takes the host's execution ports (entropy, monotonic and wall clocks, scan indexes, side indexes) as one `QueryHost` value when it is built (`QueryContext::hosted`; `QueryContext::new` is the detached host), and no builder sets one afterwards.
 A statement's context also takes one `Observation` when it is built (execution observer, tracer and span parent, application name, CPU budget): every statement a node serves, wire reads included, is observed through the node's configured observer and tracer, and `Observation::unobserved` stands only where none is configured.
 The context takes its clock, time zone, system-time cap, snapshot token, reader scope and delivery guard from the admitted basis and the bound statement settings.
+Read settings and detached query constructors require an explicit reader or decision scope.
 Every execution context holds its plaintext delivery scope from construction.
 SQL preparation, cached-plan rebinding and result-field emission consume a borrowed `QueryBinding` containing the catalog, time zone, dialect option, memory allowance, cancellation and preparation tracing.
 The [SQL parity matrix](sql-parity.md) records the current grammar, binding and window execution observations to qualify before changing their owners.

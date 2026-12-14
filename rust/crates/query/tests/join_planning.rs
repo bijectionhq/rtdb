@@ -35,6 +35,7 @@ async fn a_smaller_late_build_keeps_payload_columns_and_avoids_spilling_the_inte
         let (tracer, mut receiver) = rtdb_observe::recording::trace_recording(Arc::clone(&memory), 32, true, false).unwrap();
         let observation = rtdb_query::Observation { tracer: Some(tracer.clone()), ..rtdb_query::Observation::unobserved() };
         let context = QueryContext::observed(catalog, observation, memory, Timestamp(0), "UTC",
+            rtdb_value::labels::ReaderScope::Unrestricted,
             QueryOptions { join_build_rows: threshold, ..Default::default() }, &CancellationToken::new()).unwrap();
         let statement = PreparedStatement { statement: Statement::Query(Arc::clone(&relation)), parameter_types: BTreeMap::new(),
             source: String::new(), notices: vec![], settings: Default::default() };

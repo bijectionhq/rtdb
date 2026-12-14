@@ -17,7 +17,7 @@ fn traced(context: &QueryContext, tracer: Arc<dyn rtdb_observe::Tracer>) -> Arc<
 
 /// `context`'s statement rebuilt over the same catalog, memory, clock and options, observed through `observation`.
 fn observed(context: &QueryContext, observation: rtdb_query::Observation) -> Arc<QueryContext> {
-    QueryContext::observed(context.catalog.clone(), observation, Arc::clone(&context.memory), context.current_time, context.timezone.clone(), context.options.clone(), &context.cancellation).unwrap()
+    QueryContext::observed(context.catalog.clone(), observation, Arc::clone(&context.memory), context.current_time, context.timezone.clone(), rtdb_value::labels::ReaderScope::Unrestricted, context.options.clone(), &context.cancellation).unwrap()
 }
 
 fn scalar(ty: ScalarType) -> LogicalType { LogicalType::Scalar(ty) }
@@ -25,7 +25,7 @@ fn field(id: u32, name: &str, ty: LogicalType) -> Field { Field { id: ColumnId(i
 fn query_context(options: QueryOptions) -> Arc<QueryContext> {
     let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 24, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
-    QueryContext::new(catalog, MemoryBudget::new(1 << 27), Timestamp(100), "UTC", options, &CancellationToken::new()).unwrap()
+    QueryContext::new(catalog, MemoryBudget::new(1 << 27), Timestamp(100), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, options, &CancellationToken::new()).unwrap()
 }
 
 #[tokio::test]

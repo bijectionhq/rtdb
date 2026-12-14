@@ -626,20 +626,13 @@ pub struct ReadSettings<V = rtdb_value::labels::ReaderScope> {
     pub delivery_guard: Option<Arc<dyn QueryDeliveryGuard>>,
 }
 
-impl ReadSettings {
-    /// An unrestricted read at the observed instant `clock` in `timezone`, with no cap, token or delivery guard.
-    pub fn at(clock: impl Into<rtdb_value::instant_text::Instant>, timezone: impl Into<String>) -> Self {
+impl<V> ReadSettings<V> {
+    /// Reads at the observed instant under the caller's supplied scope, with no cap, token or delivery guard.
+    pub fn at(clock: impl Into<rtdb_value::instant_text::Instant>, timezone: impl Into<String>, reader_scope: V) -> Self {
         Self {
             clock: clock.into(), pinned: false, timezone: timezone.into(), system_time_cap: None, snapshot_token: None,
-            reader_scope: rtdb_value::labels::ReaderScope::Unrestricted, delivery_guard: None,
+            reader_scope, delivery_guard: None,
         }
-    }
-}
-
-impl ReadSettings {
-    pub fn for_decision(self, visibility: rtdb_value::labels::DecisionVisibility) -> ReadSettings<rtdb_value::labels::DecisionVisibility> {
-        let Self { clock, pinned, timezone, system_time_cap, snapshot_token, reader_scope: _, delivery_guard } = self;
-        ReadSettings { clock, pinned, timezone, system_time_cap, snapshot_token, reader_scope: visibility, delivery_guard }
     }
 }
 
@@ -898,13 +891,22 @@ impl MaterializedDelivery {
 
 impl QueryContext {
     /// An unobserved statement on a [`QueryHost::detached`] host, cancelled by `parent_cancellation` alone.
-    pub fn new(catalog: CatalogSnapshot, memory: Arc<MemoryBudget>, current_time: impl Into<rtdb_value::instant_text::Instant>, timezone: impl Into<String>, options: QueryOptions, parent_cancellation: &CancellationToken) -> Result<Arc<Self>> {
-        Self::observed(catalog, Observation::unobserved(), memory, current_time, timezone, options, parent_cancellation)
+    pub fn new(
+        catalog: CatalogSnapshot, memory: Arc<MemoryBudget>, current_time: impl Into<rtdb_value::instant_text::Instant>,
+        timezone: impl Into<String>, reader_scope: impl Into<rtdb_value::labels::ReadVisibility>, options: QueryOptions,
+        parent_cancellation: &CancellationToken,
+    ) -> Result<Arc<Self>> {
+        Self::observed(catalog, Observation::unobserved(), memory, current_time, timezone, reader_scope, options, parent_cancellation)
     }
     /// A statement on a [`QueryHost::detached`] host observed through `observation`, cancelled by `parent_cancellation`
     /// alone.
-    pub fn observed(catalog: CatalogSnapshot, observation: Observation, memory: Arc<MemoryBudget>, current_time: impl Into<rtdb_value::instant_text::Instant>, timezone: impl Into<String>, options: QueryOptions, parent_cancellation: &CancellationToken) -> Result<Arc<Self>> {
-        Self::hosted(catalog, QueryHost::detached(), observation, ReadSettings::at(current_time, timezone), memory, options, parent_cancellation, parent_cancellation)
+    #[allow(clippy::too_many_arguments)]
+    pub fn observed(
+        catalog: CatalogSnapshot, observation: Observation, memory: Arc<MemoryBudget>,
+        current_time: impl Into<rtdb_value::instant_text::Instant>, timezone: impl Into<String>,
+        reader_scope: impl Into<rtdb_value::labels::ReadVisibility>, options: QueryOptions, parent_cancellation: &CancellationToken,
+    ) -> Result<Arc<Self>> {
+        Self::hosted(catalog, QueryHost::detached(), observation, ReadSettings::at(current_time, timezone, reader_scope), memory, options, parent_cancellation, parent_cancellation)
     }
     /// A statement executing with `host`'s ports, observed through `observation`, reading under `settings`. Both
     /// cancellation sources end active pulls; cancelling a cursor leaves either parent unchanged. The query holds a child
@@ -1387,11 +1389,24 @@ mod apply_argument_tests {
     use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, Schema};
     use rtdb_value::logical::ScalarType;
 
+    #[test]
+    fn a_detached_query_keeps_its_supplied_reader_scope() {
+        use rtdb_value::labels::{ReadVisibility, ReaderScope};
+
+        let database = DatabaseSnapshot::without_partitions(
+            Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), crate::open_source,
+        );
+        let catalog = CatalogSnapshot::new("xtdb", [("xtdb".into(), database)].into()).unwrap();
+        let context = QueryContext::new(catalog, MemoryBudget::new(1 << 24), Timestamp(0), "UTC",
+            ReaderScope::PublicOnly, QueryOptions::default(), &CancellationToken::new()).unwrap();
+        assert!(matches!(context.visibility(), ReadVisibility::Query(ReaderScope::PublicOnly)));
+    }
+
     fn execution() -> Execution {
         let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), crate::open_source);
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
         let memory = MemoryBudget::new(1 << 24);
-        let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap();
+        let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions::default(), &CancellationToken::new()).unwrap();
         let parameters = rtdb_eval::parameters::BoundParameters::infer(vec![Value::I64(7), Value::I64(8)], &memory).unwrap();
         Execution {
             context,
@@ -1602,7 +1617,7 @@ async fn materialized_grants_keep_the_cutoff_while_lazy_grants_keep_the_catalog(
     let clock = Arc::clone(&time);
     let cutoff = 10_000_000;
     catalog.read_lease = Some(Arc::new(rtdb_unit_store::ReadLease::new(cutoff, Arc::new(move || clock.load(Ordering::Relaxed)))));
-    let context = QueryContext::new(catalog, MemoryBudget::new(4 << 20), Timestamp(1), "UTC", QueryOptions::default(), &CancellationToken::new())?;
+    let context = QueryContext::new(catalog, MemoryBudget::new(4 << 20), Timestamp(1), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions::default(), &CancellationToken::new())?;
 
     let lazy = context.delivery_grant().await?;
     let (_, delivery) = context.materialize(async { Ok(()) }).await?;
@@ -1692,7 +1707,7 @@ fn spill_replay_honours_execution_and_owner_cancellation_and_releases_its_quota(
         let parent = CancellationToken::new();
         let owner = CancellationToken::new();
         let memory = MemoryBudget::new(1 << 20);
-        let context = QueryContext::hosted(catalog, QueryHost::detached(), crate::Observation::unobserved(), crate::ReadSettings::at(rtdb_value::timestamp::Timestamp(0), "UTC"), Arc::clone(&memory), QueryOptions::default(), &parent, &owner)?;
+        let context = QueryContext::hosted(catalog, QueryHost::detached(), crate::Observation::unobserved(), crate::ReadSettings::at(rtdb_value::timestamp::Timestamp(0), "UTC", rtdb_value::labels::ReaderScope::Unrestricted), Arc::clone(&memory), QueryOptions::default(), &parent, &owner)?;
         let execution = context.execution_child();
         let mut writer = context.spill.create(&context.memory)?;
         writer.write_frame(b"first")?;

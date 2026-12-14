@@ -11,7 +11,7 @@ use tokio_util::sync::CancellationToken;
 async fn scalar_aliases_bind_null_parameters_without_losing_nonnull_result_types() {
     let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb",BTreeMap::from([("xtdb".into(),database)])).unwrap();
-    let context = QueryContext::new(catalog,MemoryBudget::new(1 << 25),Timestamp(0),"UTC",QueryOptions::default(),&CancellationToken::new()).unwrap();
+    let context = QueryContext::new(catalog,MemoryBudget::new(1 << 25),Timestamp(0),"UTC", rtdb_value::labels::ReaderScope::Unrestricted,QueryOptions::default(),&CancellationToken::new()).unwrap();
     let input = Arc::new(Relation::new(Schema::default(),RelationNode::Values { rows: vec![vec![]] }).unwrap());
     let mut expressions = Vec::new();
     for (index,name) in ["true?","false?","distinct_from","_meta_double","compare_nulls_first","compare_nulls_last","compare"].into_iter().enumerate() {

@@ -117,7 +117,7 @@ async fn open(snapshot: &Snapshot, labels: impl IntoIterator<Item = u8>, sql: &s
         "rtdb",
         BTreeMap::from([("rtdb".into(), DatabaseSnapshot::new(vec![read], storage, rtdb_query::open_source))]))?;
     let cancellation = CancellationToken::new();
-    let settings = ReadSettings { reader_scope: ReaderScope::scoped(scope), ..ReadSettings::at(SYSTEM, "UTC") };
+    let settings = ReadSettings::at(SYSTEM, "UTC", ReaderScope::scoped(scope));
     let context = QueryContext::hosted(catalog, QueryHost::detached(), Observation::unobserved(), settings, Arc::clone(&memory), QueryOptions::default(), &cancellation, &cancellation)?;
     let prepared = rtdb_sql::prepare_in(sql, &context.catalog, &PrepareOptions::default(), &memory)?;
     let cursor = PreparedQuery::from_prepared(prepared, &memory)?.execute(context, Vec::new()).await?;
@@ -209,7 +209,7 @@ async fn a_match_on_an_admitted_erasures_value_returns_nothing() -> Result<()> {
             let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(snap)], storage, rtdb_query::open_source);
             let catalog = CatalogSnapshot::new("rtdb", BTreeMap::from([("rtdb".into(), database)]))?;
             let prepared = rtdb_sql::prepare_in(sql, &catalog, &PrepareOptions::default(), &memory)?;
-            let context = QueryContext::new(catalog, Arc::clone(&memory), SYSTEM, "UTC", QueryOptions::default(), &CancellationToken::new())?;
+            let context = QueryContext::new(catalog, Arc::clone(&memory), SYSTEM, "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions::default(), &CancellationToken::new())?;
             let mut cursor = PreparedQuery::from_prepared(prepared, &memory)?.execute(context, Vec::new()).await?;
             let mut ids = Vec::new();
             while let Some(page) = cursor.next_batch().await? {

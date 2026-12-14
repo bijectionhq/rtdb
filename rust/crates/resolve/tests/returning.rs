@@ -62,7 +62,7 @@ async fn returning_projects_the_same_rows_that_the_transaction_changes() {
         let catalog = CatalogSnapshot::new(
             "xtdb",
             BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![read], Arc::clone(&context.storage), rtdb_query::open_source))])).unwrap();
-        let query_context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(101), "UTC", QueryOptions::default(), &context.cancellation).unwrap();
+        let query_context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(101), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions::default(), &context.cancellation).unwrap();
         let plan = rtdb_sql::prepare_in("SELECT _id,foo FROM docs ORDER BY _id", &query_context.catalog, &Default::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap();
         let prepared = PreparedQuery::from_prepared(plan, &memory).unwrap();
         let mut cursor = prepared.execute(Arc::clone(&query_context), vec![]).await.unwrap();

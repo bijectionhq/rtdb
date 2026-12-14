@@ -18,7 +18,7 @@ fn context(batch_rows: usize) -> Arc<QueryContext> {
 fn observed_context(batch_rows: usize, observation: rtdb_query::Observation) -> Arc<QueryContext> {
     let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
-    QueryContext::observed(catalog, observation, MemoryBudget::new(1 << 27), Timestamp(0), "UTC", QueryOptions { batch_rows, ..Default::default() }, &CancellationToken::new()).unwrap()
+    QueryContext::observed(catalog, observation, MemoryBudget::new(1 << 27), Timestamp(0), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions { batch_rows, ..Default::default() }, &CancellationToken::new()).unwrap()
 }
 async fn query(context: &Arc<QueryContext>, sql: &str) -> Result<Vec<StructFields<Value>>> {
     let prepared = prepare(sql, &context.catalog, &PrepareOptions::default())?;
@@ -153,7 +153,7 @@ async fn optimized_scan_predicate_runs_after_latest_visible_version_resolution()
     }
     let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(state.value().snapshot())], Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
-    let context = QueryContext::new(catalog, memory, Timestamp(3), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap();
+    let context = QueryContext::new(catalog, memory, Timestamp(3), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions::default(), &CancellationToken::new()).unwrap();
     assert!(query(&context, "SELECT v FROM history WHERE v = 1").await.unwrap().is_empty());
     assert_eq!(query(&context, "SELECT v FROM history WHERE v = 2").await.unwrap(), [BTreeMap::from([("v".into(), Value::I64(2))])]);
 }
@@ -167,7 +167,7 @@ async fn api_test_explain_projection_rename_and_scan_predicate_describe_executed
     state.apply(&transaction.stage().unwrap()).unwrap();
     let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(state.value().snapshot())], Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
-    let context = QueryContext::new(catalog, memory, Timestamp(1), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap();
+    let context = QueryContext::new(catalog, memory, Timestamp(1), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions::default(), &CancellationToken::new()).unwrap();
     let rows = query(&context, "EXPLAIN SELECT v FROM foo WHERE _id = 1").await.unwrap();
     assert_eq!(rows.iter().map(|row| row["op"].clone()).collect::<Vec<_>>(), [op("project"), op("rename"), op("scan")]);
     let Value::Struct(project) = &rows[0]["explain"] else { panic!("Expected projection metadata") };
@@ -350,7 +350,7 @@ async fn canceled_analyze_open_and_spill_failure_release_partial_materialization
     assert_eq!(context.memory.used_bytes(), 0);
 
     let base = self::context(1);
-    let context = QueryContext::new(base.catalog.clone(), Arc::clone(&base.memory), Timestamp(0), "UTC", QueryOptions { spill_limit_bytes: 1, materialized_spill_rows: 0, ..Default::default() }, &CancellationToken::new()).unwrap();
+    let context = QueryContext::new(base.catalog.clone(), Arc::clone(&base.memory), Timestamp(0), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions { spill_limit_bytes: 1, materialized_spill_rows: 0, ..Default::default() }, &CancellationToken::new()).unwrap();
     assert!(self::query(&context, "WITH MATERIALIZED c AS (SELECT 1 AS n) SELECT n FROM c").await.is_err());
     assert_eq!(context.spill_bytes(), 0);
     assert_eq!(context.memory.used_bytes(), 0);

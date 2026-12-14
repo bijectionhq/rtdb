@@ -9,7 +9,7 @@ use tokio_util::sync::CancellationToken;
 fn context() -> Arc<QueryContext> {
     let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
-    QueryContext::new(catalog, MemoryBudget::new(1 << 24), Timestamp(0), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap()
+    QueryContext::new(catalog, MemoryBudget::new(1 << 24), Timestamp(0), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions::default(), &CancellationToken::new()).unwrap()
 }
 
 /// `SELECT a FROM (VALUES (?)) t(a) WHERE CAST(a AS BIGINT) = 1`, the parameter typed as text by the plan.

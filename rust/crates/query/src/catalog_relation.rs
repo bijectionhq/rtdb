@@ -1151,7 +1151,7 @@ mod tests {
         );
         let catalog = CatalogSnapshot::new("rtdb", BTreeMap::from([("rtdb".into(), database)])).unwrap();
         let options = QueryOptions { batch_rows, ..Default::default() };
-        QueryContext::new(catalog, MemoryBudget::new(memory), rtdb_value::timestamp::Timestamp(0), "UTC", options, &CancellationToken::new()).unwrap()
+        QueryContext::new(catalog, MemoryBudget::new(memory), rtdb_value::timestamp::Timestamp(0), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, options, &CancellationToken::new()).unwrap()
     }
 
     fn system_scan(schema: &str, table: &str, projection: &[&str]) -> (Scan, SystemRelationId) {
@@ -1349,7 +1349,7 @@ mod tests {
         );
         let cancellation = CancellationToken::new();
         let host = crate::QueryHost { side_indexes: registry, ..crate::QueryHost::detached() };
-        let context = QueryContext::hosted(catalog, host, crate::Observation::unobserved(), crate::ReadSettings::at(rtdb_value::timestamp::Timestamp(0), "UTC"), MemoryBudget::new(1 << 20), QueryOptions::default(), &cancellation, &cancellation)
+        let context = QueryContext::hosted(catalog, host, crate::Observation::unobserved(), crate::ReadSettings::at(rtdb_value::timestamp::Timestamp(0), "UTC", rtdb_value::labels::ReaderScope::Unrestricted), MemoryBudget::new(1 << 20), QueryOptions::default(), &cancellation, &cancellation)
             .unwrap();
         let (scan, id) = system_scan("xt", "indexes", &["table", "name", "kind", "generation"]);
         let mut pages = Box::pin(catalog_pages(scan, id, context));

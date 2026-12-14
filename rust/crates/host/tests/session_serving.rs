@@ -72,7 +72,7 @@ async fn titles(read: HeldRead, cell: &HostedCell) -> Vec<Value> {
     let snapshot = DatabaseSnapshot::admitted(read.into_admitted(), Arc::clone(&cell.buffers), rtdb_query::open_source).unwrap();
     let catalog = CatalogSnapshot::new("rtdb", std::collections::BTreeMap::from([("rtdb".into(), snapshot)])).unwrap();
     let prepared = rtdb_sql::prepare_in("SELECT title FROM notes", &catalog, &Default::default(), &cell.memory).unwrap();
-    let context = QueryContext::new(catalog, Arc::clone(&cell.memory), cut.recorded_time.unwrap_or(Timestamp(10)), "UTC", QueryOptions::default(), &CancellationToken::new())
+    let context = QueryContext::new(catalog, Arc::clone(&cell.memory), cut.recorded_time.unwrap_or(Timestamp(10)), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions::default(), &CancellationToken::new())
         .unwrap();
     let mut rows = PreparedQuery::from_prepared(prepared, &cell.memory).unwrap().execute(context, Vec::new()).await.unwrap();
     let mut values = Vec::new();
@@ -194,7 +194,7 @@ async fn a_followed_query_reads_the_replica_s_applied_cut_and_reports_the_writer
     reader.placed().check_retained_delivery(&cancellation).await.unwrap();
     let context = |snapshot: DatabaseSnapshot| {
         let catalog = CatalogSnapshot::new("rtdb", std::collections::BTreeMap::from([("rtdb".into(), snapshot)])).unwrap();
-        let settings = rtdb_query::ReadSettings { system_time_cap: Some(first.system_time), ..rtdb_query::ReadSettings::at(first.system_time, "UTC") };
+        let settings = rtdb_query::ReadSettings { system_time_cap: Some(first.system_time), ..rtdb_query::ReadSettings::at(first.system_time, "UTC", rtdb_value::labels::ReaderScope::Unrestricted) };
         QueryContext::hosted(catalog, rtdb_query::QueryHost::detached(), rtdb_query::Observation::unobserved(), settings, Arc::clone(&memory), QueryOptions::default(), &cancellation, &cancellation).unwrap()
     };
     let original = context(DatabaseSnapshot::new(vec![original.into_engine_read()], Arc::clone(&buffers), rtdb_query::open_source));
@@ -254,6 +254,7 @@ async fn multi_serving_uses_the_settled_cut_for_queries_and_change_pages() {
         Arc::clone(&cell.memory),
         Timestamp(11),
         "UTC",
+        rtdb_value::labels::ReaderScope::Unrestricted,
         QueryOptions::default(),
         &cancel,
     )
@@ -627,7 +628,7 @@ async fn a_materialized_changes_page_releases_its_source_pin_before_egress_drain
     let cancellation = CancellationToken::new();
     let context = QueryContext::hosted(catalog, QueryHost::detached(), Observation::unobserved(), ReadSettings {
         delivery_guard: Some(Arc::new(WriterRelease(Arc::clone(&database)))),
-        ..ReadSettings::at(first.system_time, "UTC")
+        ..ReadSettings::at(first.system_time, "UTC", rtdb_value::labels::ReaderScope::Unrestricted)
     }, Arc::clone(&cell.memory), QueryOptions::default(), &cancellation, &cancellation).unwrap();
     clock.advance_to(2_000_000);
     let second = database.transact(write(2, "after", None).into()).await.unwrap();
@@ -1134,7 +1135,7 @@ async fn opened_titles(view: HeldRead, cell: &HostedCell) -> Result<Vec<Value>> 
     let snapshot = DatabaseSnapshot::admitted(view.into_admitted(), cell.storage().unshared_buffers(1 << 20), rtdb_query::open_source)?;
     let catalog = CatalogSnapshot::new("rtdb", std::collections::BTreeMap::from([("rtdb".into(), snapshot)]))?;
     let prepared = rtdb_sql::prepare_in("SELECT title FROM notes", &catalog, &Default::default(), &cell.memory)?;
-    let context = QueryContext::new(catalog, Arc::clone(&cell.memory), cut.recorded_time.unwrap(), "UTC", QueryOptions::default(), &CancellationToken::new())?;
+    let context = QueryContext::new(catalog, Arc::clone(&cell.memory), cut.recorded_time.unwrap(), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions::default(), &CancellationToken::new())?;
     let mut rows = PreparedQuery::from_prepared(prepared, &cell.memory)?.execute(context, Vec::new()).await?;
     let mut values = Vec::new();
     while let Some(result) = rows.next_batch().await? {
@@ -1166,7 +1167,7 @@ async fn scanned_titles(view: HeldRead, cell: &HostedCell) -> Result<Vec<Value>>
     let snapshot = DatabaseSnapshot::admitted(view.into_admitted(), cell.storage().unshared_buffers(1 << 20), rtdb_query::open_source)?;
     let catalog = CatalogSnapshot::new("rtdb", std::collections::BTreeMap::from([("rtdb".into(), snapshot)]))?;
     let prepared = rtdb_sql::prepare_in("SELECT title FROM notes", &catalog, &Default::default(), &cell.memory)?;
-    let context = QueryContext::new(catalog, Arc::clone(&cell.memory), cut.recorded_time.unwrap(), "UTC", QueryOptions::default(), &CancellationToken::new())?;
+    let context = QueryContext::new(catalog, Arc::clone(&cell.memory), cut.recorded_time.unwrap(), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions::default(), &CancellationToken::new())?;
     let mut rows = PreparedQuery::from_prepared(prepared, &cell.memory)?.execute(context, Vec::new()).await?;
     let mut values = Vec::new();
     while let Some(result) = rows.next_batch().await? {

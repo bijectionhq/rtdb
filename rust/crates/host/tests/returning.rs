@@ -23,7 +23,7 @@ fn prepared_dml_exposes_returning_schema_and_arguments_and_retains_full_sql() {
     );
     let database = fixture.snapshot(rtdb_effects::system::monotonic());
     let catalog = CatalogSnapshot::new("rtdb", BTreeMap::from([("rtdb".into(), database)])).unwrap();
-    let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(2), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap();
+    let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(2), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions::default(), &CancellationToken::new()).unwrap();
     for (sql, values) in [
         ("UPDATE docs SET value=? WHERE _id=? RETURNING value,?", vec![Value::I64(7), Value::I64(1), Value::I64(9)]),
         ("INSERT INTO docs RECORDS {_id:2} RETURNING _id", vec![]),

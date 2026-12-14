@@ -170,7 +170,7 @@ fn period_context() -> Arc<QueryContext> {
     state.apply(&second.stage().unwrap()).unwrap();
     let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(state.value().snapshot())], Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
-    QueryContext::new(catalog, memory, Timestamp(25), "UTC", QueryOptions { batch_rows: 1, ..Default::default() }, &CancellationToken::new()).unwrap()
+    QueryContext::new(catalog, memory, Timestamp(25), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions { batch_rows: 1, ..Default::default() }, &CancellationToken::new()).unwrap()
 }
 
 async fn collect_rows(relation: Arc<Relation>, context: Arc<QueryContext>) -> Result<(Schema, Vec<Vec<V>>)> {

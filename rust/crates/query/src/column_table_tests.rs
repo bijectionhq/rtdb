@@ -36,6 +36,7 @@ fn execution_with_budget(batch_rows: usize, arguments: Vec<Value>, memory: Arc<M
         memory,
         Timestamp(0),
         "UTC",
+        rtdb_value::labels::ReaderScope::Unrestricted,
         QueryOptions {
             batch_rows,
             list_batch_rows: 3,

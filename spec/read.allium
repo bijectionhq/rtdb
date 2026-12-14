@@ -505,6 +505,7 @@ entity SealedSnapshotRead {
 -- SQL mutation inputs, assertions, and tracked reads of a read-write transaction are decision reads.
 -- Native transactions, SQL decision reads and typed mutations derive decision visibility from the admitted principal's authority.
 -- The effective reader scope governs decision reads and the Write right and raw write-label coverage govern write labels independently.
+-- Every query context uses the reader or decision scope supplied by its admission, including detached contexts and empty-partition delivery.
 -- SQL examines a restricted decision's winning version before applying data predicates or joins.
 -- A protected version filtered at the selected cut still shadows older versions it would otherwise displace.
 -- Typed read visibility and index generation select the declaration by the admitted cut's version.

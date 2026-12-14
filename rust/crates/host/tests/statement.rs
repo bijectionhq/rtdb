@@ -25,7 +25,7 @@ fn context(state: Option<&PartitionState>, memory: &Arc<MemoryBudget>) -> Arc<Qu
 fn observed_context(state: Option<&PartitionState>, memory: &Arc<MemoryBudget>, observation: rtdb_query::Observation) -> Arc<QueryContext> {
     let database = DatabaseSnapshot::new(state.map(|state| vec![state.value().snapshot()]).unwrap_or_default().into_iter().map(rtdb_fold_persisted::read::over_bare_snapshot).collect(), Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("rtdb", BTreeMap::from([("rtdb".into(), database)])).unwrap();
-    QueryContext::observed(catalog, observation, Arc::clone(memory), Timestamp(100), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap()
+    QueryContext::observed(catalog, observation, Arc::clone(memory), Timestamp(100), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions::default(), &CancellationToken::new()).unwrap()
 }
 
 #[tokio::test]
@@ -327,6 +327,7 @@ async fn prepared_projection_uses_the_execution_clock_and_zone_for_arrow_dates()
 
     for (timezone, clock, input_day, today) in [("UTC", -1, 0, -1), ("America/New_York", 18_000_000_000, -1, 0)] {
         let reached = QueryContext::new(initial.catalog.clone(), Arc::clone(&memory), Timestamp(clock), timezone,
+            rtdb_value::labels::ReaderScope::Unrestricted,
             QueryOptions::default(), &CancellationToken::new()).unwrap();
         for (value, date) in [(Some(0), Value::DateDay(input_day)), (None, Value::Null)] {
             let input = TimestampMicrosecondArray::from(vec![value, Some(86_400_000_000)]).with_timezone("UTC");
@@ -440,7 +441,7 @@ async fn prepared_temporal_cast_schema_rebinds_to_execution_timezone() {
     let initial = context(None,&memory);
     let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("rtdb",BTreeMap::from([("rtdb".into(),database)])).unwrap();
-    let later = QueryContext::new(catalog,Arc::clone(&memory),Timestamp(100),"Europe/Paris",QueryOptions::default(),&CancellationToken::new()).unwrap();
+    let later = QueryContext::new(catalog,Arc::clone(&memory),Timestamp(100),"Europe/Paris", rtdb_value::labels::ReaderScope::Unrestricted,QueryOptions::default(),&CancellationToken::new()).unwrap();
     let statement = PreparedSql::prepare("SELECT CAST('1970-01-01Z' AS TIMESTAMPTZ) AS value",&initial,PrepareOptions::default()).unwrap();
     let expected = LogicalType::Scalar(ScalarType::Timestamp { unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("Europe/Paris".into()) });
     assert_eq!(statement.result_schema(&later,&[]).unwrap().schema().fields()[0].data_type,expected);
@@ -463,7 +464,7 @@ async fn cancelling_a_large_sorted_series_stops_it_promptly() {
     let token = CancellationToken::new();
     let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("rtdb", BTreeMap::from([("rtdb".into(), database)])).unwrap();
-    let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(100), "UTC", QueryOptions::default(), &token).unwrap();
+    let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(100), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions::default(), &token).unwrap();
     let prepared = PreparedSql::prepare("FROM GENERATE_SERIES(1,10000000) AS system(_id) ORDER BY _id", &context, PrepareOptions::default()).unwrap();
     let canceller = { let token = token.clone(); tokio::spawn(async move { tokio::time::sleep(std::time::Duration::from_millis(2000)).await; token.cancel(); }) };
     let started = std::time::Instant::now();
@@ -859,7 +860,7 @@ async fn prepared_series_uses_the_nodes_captured_endpoint_policy() {
         let memory = MemoryBudget::new(1 << 26);
         let base = context(None,&memory);
         let options = QueryOptions { generate_series_end_exclusive: end_exclusive, ..Default::default() };
-        let context = QueryContext::new(base.catalog.clone(),Arc::clone(&memory),Timestamp(100),"UTC",options,&CancellationToken::new()).unwrap();
+        let context = QueryContext::new(base.catalog.clone(),Arc::clone(&memory),Timestamp(100),"UTC", rtdb_value::labels::ReaderScope::Unrestricted,options,&CancellationToken::new()).unwrap();
         let prepare = PrepareOptions { generate_series_end_exclusive: !end_exclusive, ..Default::default() };
         let statement = PreparedSql::prepare("SELECT GENERATE_SERIES(1,3) AS value",&context,prepare).unwrap();
         let mut cursor = statement.open_query(context,vec![]).await.unwrap();
@@ -938,7 +939,7 @@ fn query_rebinding_admits_syntax_in_the_reached_budget_through_plan_admission() 
     // cached plan misses and `bind` actually enters the rebinding path.
     let rebound_context = |memory: &Arc<MemoryBudget>| {
         let base = context(None, memory);
-        QueryContext::new(base.catalog.clone(), Arc::clone(memory), Timestamp(100), "America/New_York", QueryOptions::default(), &CancellationToken::new()).unwrap()
+        QueryContext::new(base.catalog.clone(), Arc::clone(memory), Timestamp(100), "America/New_York", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions::default(), &CancellationToken::new()).unwrap()
     };
 
     let short = MemoryBudget::new(0);
@@ -1282,7 +1283,7 @@ async fn a_column_join_returns_the_row_joins_rows_in_its_order() {
         let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(state.value().snapshot())], Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
         let catalog = CatalogSnapshot::new("rtdb", BTreeMap::from([("rtdb".into(), database)])).unwrap();
         let options = QueryOptions { join_build_rows: build_rows, ..QueryOptions::default() };
-        let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(100), "UTC", options, &CancellationToken::new()).unwrap();
+        let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(100), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, options, &CancellationToken::new()).unwrap();
         for suffix in ["", " LIMIT 5000"] {
             let sql = format!("SELECT c.region, o._id, o.amount, c._id AS customer FROM orders o JOIN customers c ON o.customer = c._id ORDER BY c.region{suffix}");
             let statement = PreparedSql::prepare(&sql, &context, PrepareOptions::default()).unwrap();
@@ -1434,7 +1435,7 @@ async fn an_inner_join_whose_left_input_exceeds_the_build_limit_builds_its_right
     for id in 0..300i64 { buffer.put(TableRef::new("public", "orders"), StructFields::from([("_id".into(), Value::I64(1000 + id)), ("customer_id".into(), Value::I64(id % 40))]), Interval::from_micros(0, i64::MAX).unwrap()).unwrap(); }
     state.apply(&buffer.stage().unwrap()).unwrap();
     let base = context(Some(&state), &memory);
-    let context = QueryContext::new(base.catalog.clone(), Arc::clone(&memory), Timestamp(100), "UTC", QueryOptions { join_build_rows: 50, ..Default::default() }, &CancellationToken::new()).unwrap();
+    let context = QueryContext::new(base.catalog.clone(), Arc::clone(&memory), Timestamp(100), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions { join_build_rows: 50, ..Default::default() }, &CancellationToken::new()).unwrap();
     let statement = PreparedSql::prepare("SELECT c.name, COUNT(*), SUM(o._id) FROM orders o JOIN customers c ON o.customer_id = c._id GROUP BY c.name ORDER BY c.name", &context, PrepareOptions::default()).unwrap();
     let rows = rows_of(statement.open_query(Arc::clone(&context), vec![]).await.unwrap()).await;
     let mut expected: BTreeMap<String, (i64, i64)> = BTreeMap::new();

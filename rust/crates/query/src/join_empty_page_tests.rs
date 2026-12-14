@@ -16,7 +16,7 @@ fn extension_retains_the_input_cardinality_used_for_outer_join_build_selection()
     let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), crate::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
     let context = QueryContext::new(
-        catalog, MemoryBudget::new(1 << 25), Timestamp(0), "UTC", QueryOptions::default(), &CancellationToken::new(),
+        catalog, MemoryBudget::new(1 << 25), Timestamp(0), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions::default(), &CancellationToken::new(),
     ).unwrap();
     let execution = Execution {
         parameters: Arc::new(BoundParameters::infer(vec![], &context.memory).unwrap()),

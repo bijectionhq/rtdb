@@ -11,7 +11,7 @@ use tokio_util::sync::CancellationToken;
 fn context() -> Arc<QueryContext> {
     let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
-    QueryContext::new(catalog, MemoryBudget::new(1 << 25), Timestamp(0), "UTC", QueryOptions { batch_rows: 1, sort_memory_bytes: 128, ..Default::default() }, &CancellationToken::new()).unwrap()
+    QueryContext::new(catalog, MemoryBudget::new(1 << 25), Timestamp(0), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions { batch_rows: 1, sort_memory_bytes: 128, ..Default::default() }, &CancellationToken::new()).unwrap()
 }
 
 async fn query(sql: &str, parameters: Vec<Value>) -> Result<(Schema, Vec<Vec<Value>>)> {

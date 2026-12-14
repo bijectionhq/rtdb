@@ -135,10 +135,7 @@ impl Node {
     ) -> Result<crate::StatementAdmission> {
         let held = self.admit_attached(database, Right::Read, principal, None, cancellation).await?;
         let snapshot = crate::admitted_snapshot(read, held.storage())?;
-        let settings = ReadSettings {
-            reader_scope: principal.reader_scope(database),
-            ..ReadSettings::at(current_time, self.default_timezone())
-        };
+        let settings = ReadSettings::at(current_time, self.default_timezone(), principal.reader_scope(database));
         self.build_query_admission(database, &held, snapshot, settings, None, None, cancellation).map(crate::StatementAdmission::over)
     }
 
@@ -168,12 +165,11 @@ impl Node {
         let held = self.admit_attached(database, Right::Read, principal, placement, cancellation).await?;
         let build = |snapshot: DatabaseSnapshot, guard| {
             basis.require_applied(database, snapshot.partitions().first().and_then(|partition| partition.snapshot().tx_basis()))?;
-            let settings = basis.read_settings(Some(guard));
             if basis.capture.as_ref().and_then(QueryCapture::claim_reads).is_some() {
-                let settings = settings.for_decision(principal.decision_visibility(database));
+                let settings = basis.read_settings(principal.decision_visibility(database), Some(guard));
                 self.build_query_admission(database, &held, snapshot, settings, system_reader, application_name, cancellation)
             } else {
-                let settings = ReadSettings { reader_scope: principal.reader_scope(database), ..settings };
+                let settings = basis.read_settings(principal.reader_scope(database), Some(guard));
                 self.build_query_admission(database, &held, snapshot, settings, system_reader, application_name, cancellation)
             }
         };

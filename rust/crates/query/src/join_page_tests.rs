@@ -14,7 +14,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
 fn execution(batch_rows: usize,threshold: i64) -> Execution {
     let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), crate::open_source);
     let catalog = CatalogSnapshot::new("xtdb",BTreeMap::from([("xtdb".into(),database)])).unwrap();
-    let context = QueryContext::new(catalog,MemoryBudget::new(1 << 27),Timestamp(0),"UTC",QueryOptions { batch_rows,join_build_rows: threshold,..Default::default() },&CancellationToken::new()).unwrap();
+    let context = QueryContext::new(catalog,MemoryBudget::new(1 << 27),Timestamp(0),"UTC", rtdb_value::labels::ReaderScope::Unrestricted,QueryOptions { batch_rows,join_build_rows: threshold,..Default::default() },&CancellationToken::new()).unwrap();
     Execution { parameters: Arc::new(BoundParameters::infer(vec![],&context.memory).unwrap()),outer: OuterRows::empty(&context.memory).unwrap(),context,bindings: None,analysis: None }
 }
 fn field(id: u32,ty: LogicalType) -> Field { Field { id: ColumnId(id),name: format!("c{id}"),qualifier: None,qualified_only: false,unnamed: false,data_type: ty } }
@@ -290,7 +290,7 @@ fn outer_build_estimates_use_catalog_rows_and_preserve_unknown_live_only_counts(
         let snapshot = Snapshot::new(Arc::new(TrieCatalog::new(1 << 20).unwrap()),Arc::new(catalog),Arc::new(LiveIndex::new(None, rtdb_format::trie::TrieConfig::default())), rtdb_keys::memory::lineage_keys());
         let database = DatabaseSnapshot::from_read(rtdb_fold_persisted::read::over_bare_snapshot(snapshot), Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), crate::open_source);
         let catalog = CatalogSnapshot::new("xtdb",BTreeMap::from([("xtdb".into(),database)])).unwrap();
-        let context = QueryContext::new(catalog,MemoryBudget::new(1 << 24),Timestamp(0),"UTC",QueryOptions::default(),&CancellationToken::new()).unwrap();
+        let context = QueryContext::new(catalog,MemoryBudget::new(1 << 24),Timestamp(0),"UTC", rtdb_value::labels::ReaderScope::Unrestricted,QueryOptions::default(),&CancellationToken::new()).unwrap();
         let execution = Execution { parameters: Arc::new(BoundParameters::infer(vec![],&context.memory).unwrap()),outer: OuterRows::empty(&context.memory).unwrap(),context,bindings: None,analysis: None };
         let filtered = Arc::new(Relation::new(scan.schema().clone(),RelationNode::Filter { input: Arc::clone(&scan),predicate: Expr::Literal(Value::Bool(false)) }).unwrap());
         assert_eq!(crate::join::build_left(&filtered,&numbers(1,&[1,2]),JoinKind::Left,&execution).unwrap(),expected_left);

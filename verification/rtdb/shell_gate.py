@@ -16550,6 +16550,13 @@ class ShellTests(unittest.TestCase):
 
     def test_sql_queries_filter_and_decisions_refuse_unreadable_versions(self):
         for shell, law, original, replacement in (
+            ("queries-filter", "read settings require the supplied scope",
+             "reader_scope, delivery_guard: None,", "reader_scope: rtdb_value::labels::ReaderScope::Unrestricted, delivery_guard: None,"),
+            ("queries-filter", "detached query construction passes the supplied scope",
+             "ReadSettings::at(current_time, timezone, reader_scope), memory, options, parent_cancellation, parent_cancellation",
+             "ReadSettings::at(current_time, timezone, rtdb_value::labels::ReaderScope::Unrestricted), memory, options, parent_cancellation, parent_cancellation"),
+            ("queries-filter", "empty-partition feed delivery takes the admitted scope",
+             "                    self.reader_scope().clone(),", "                    ReaderScope::Unrestricted,"),
             ("queries-filter", "a plain query filters a hidden winning version",
              "Self::Query(scope) => Ok(scope.for_table(governed).admits(label)),",
              "Self::Query(_) => Ok(true),"),
@@ -16562,12 +16569,12 @@ class ShellTests(unittest.TestCase):
              "Self::Decision(visibility) => visibility.require(governed, label).map(|()| true),",
              "Self::Decision(_) => Ok(false),"),
             ("decisions-refuse", "SQL mutation resolution opens decision reads",
-             "ReadSettings::at(time, timezone).for_decision(visibility.clone()),", "ReadSettings::at(time, timezone),"),
+             "ReadSettings::at(time, timezone, visibility.clone()),", "ReadSettings::at(time, timezone, visibility.read_scope().clone()),"),
             ("decisions-refuse", "a restricted decision inspects winners before content pruning",
              "self.visibility.requires_inspection() || columns.has_redacted_assertions()", "columns.has_redacted_assertions()"),
             ("decisions-refuse", "a SQL read recorded in an OCC claim uses decision visibility",
-             "let settings = settings.for_decision(principal.decision_visibility(database));",
-             "let settings = settings.for_decision(principal.reader_scope(database).for_decision());"),
+             "let settings = basis.read_settings(principal.decision_visibility(database), Some(guard));",
+             "let settings = basis.read_settings(principal.reader_scope(database).for_decision(), Some(guard));"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

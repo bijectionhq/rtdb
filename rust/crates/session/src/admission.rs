@@ -287,6 +287,7 @@ impl Admitted<'_> {
                     database.storage(),
                     Arc::clone(memory),
                     now,
+                    self.reader_scope().clone(),
                     ports.node.wire_observation(None),
                     cancellation,
                 )?;

@@ -159,7 +159,7 @@ mod tests {
     fn query_context() -> Arc<QueryContext> {
         let memory = MemoryBudget::new(1 << 24);
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), crate::open_source))])).unwrap();
-        QueryContext::new(catalog, memory, Timestamp(0), "UTC", QueryOptions { list_batch_rows: 3, ..Default::default() }, &CancellationToken::new()).unwrap()
+        QueryContext::new(catalog, memory, Timestamp(0), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions { list_batch_rows: 3, ..Default::default() }, &CancellationToken::new()).unwrap()
     }
 
     async fn open(relation: Arc<Relation>, context: Arc<QueryContext>) -> BoxBatchCursor {

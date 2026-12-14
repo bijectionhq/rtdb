@@ -24,7 +24,7 @@ fn context() -> Arc<QueryContext> {
     state.apply(&tx.stage().unwrap()).unwrap();
     let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(state.value().snapshot())], Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
-    QueryContext::new(catalog, MemoryBudget::new(1 << 27), Timestamp(2), "UTC", QueryOptions { batch_rows: 1, ..Default::default() }, &CancellationToken::new()).unwrap()
+    QueryContext::new(catalog, MemoryBudget::new(1 << 27), Timestamp(2), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions { batch_rows: 1, ..Default::default() }, &CancellationToken::new()).unwrap()
 }
 async fn rows(context: &Arc<QueryContext>, sql: &str) -> Result<Vec<StructFields<Value>>> {
     let prepared = PreparedQuery::from_prepared(prepare(sql, &context.catalog, &PrepareOptions::default())?, &context.memory)?;
@@ -100,7 +100,7 @@ async fn empty_build_retains_empty_iid_descriptor_and_outer_joins_keep_unmatched
 async fn cancellation_drops_probe_filters_and_build_spool() {
     for join_build_rows in [0, 100_000] {
         let base = context();
-        let context = QueryContext::new(base.catalog.clone(), MemoryBudget::new(1 << 27), Timestamp(2), "UTC", QueryOptions { join_build_rows, ..base.options.clone() }, &CancellationToken::new()).unwrap();
+        let context = QueryContext::new(base.catalog.clone(), MemoryBudget::new(1 << 27), Timestamp(2), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions { join_build_rows, ..base.options.clone() }, &CancellationToken::new()).unwrap();
         let prepared = PreparedQuery::from_prepared(prepare("SELECT f.v, b.w FROM foo f JOIN bar b ON f._id = b._id", &context.catalog, &PrepareOptions::default()).unwrap(), &context.memory).unwrap();
         let mut cursor = prepared.execute(Arc::clone(&context), vec![]).await.unwrap();
         drop(cursor.next_batch().await.unwrap().unwrap());
@@ -116,7 +116,7 @@ async fn cancellation_drops_probe_filters_and_build_spool() {
 #[tokio::test]
 async fn builds_exceeding_the_threshold_disable_filters_without_changing_join_rows() {
     let base = context();
-    let context = QueryContext::new(base.catalog.clone(), MemoryBudget::new(1 << 27), Timestamp(2), "UTC", QueryOptions { join_build_rows: 1, batch_rows: 1, ..Default::default() }, &CancellationToken::new()).unwrap();
+    let context = QueryContext::new(base.catalog.clone(), MemoryBudget::new(1 << 27), Timestamp(2), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions { join_build_rows: 1, batch_rows: 1, ..Default::default() }, &CancellationToken::new()).unwrap();
     let sql = "SELECT f.v, b.w FROM foo f JOIN bar b ON f._id = b._id";
     assert_eq!(rows(&context, sql).await.unwrap().len(), 2);
     let measured = rows(&context, &format!("EXPLAIN ANALYZE {sql}")).await.unwrap();

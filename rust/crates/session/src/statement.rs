@@ -1079,7 +1079,7 @@ fn arrow_surface_preparation_reuses_the_first_plan_across_query_budgets() {
     let catalog = CatalogSnapshot::new("xtdb", [("xtdb".into(), DatabaseSnapshot::without_partitions(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source))].into_iter().collect()).unwrap();
     let cancellation = tokio_util::sync::CancellationToken::new();
     let statement_budget = MemoryBudget::new(1 << 20);
-    let context = QueryContext::new(catalog, Arc::clone(&statement_budget), rtdb_value::timestamp::Timestamp(0), "UTC", QueryOptions::default(), &cancellation).unwrap();
+    let context = QueryContext::new(catalog, Arc::clone(&statement_budget), rtdb_value::timestamp::Timestamp(0), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions::default(), &cancellation).unwrap();
     let prepared = PreparedSql::prepare("SELECT 1", &context, Default::default()).unwrap();
     let original = {
         let cached = prepared.data.plan.lock();
@@ -1108,7 +1108,7 @@ fn a_bound_plan_matches_exactly_the_options_its_arguments_bind_with() {
 
     let catalog = CatalogSnapshot::new("xtdb", [("xtdb".into(), DatabaseSnapshot::without_partitions(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source))].into_iter().collect()).unwrap();
     let cancellation = tokio_util::sync::CancellationToken::new();
-    let context = QueryContext::new(catalog, MemoryBudget::new(1 << 22), rtdb_value::timestamp::Timestamp(0), "UTC", QueryOptions::default(), &cancellation).unwrap();
+    let context = QueryContext::new(catalog, MemoryBudget::new(1 << 22), rtdb_value::timestamp::Timestamp(0), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions::default(), &cancellation).unwrap();
     let (unsigned, signed, text) = (LogicalType::Scalar(ScalarType::U32), LogicalType::Scalar(ScalarType::I64), LogicalType::Scalar(ScalarType::Utf8));
     let options = PrepareOptions { parameter_types: [(1, unsigned.clone())].into_iter().collect(), ..Default::default() };
     let prepared = PreparedSql::prepare("SELECT $1 AS a, $2 AS b, $3 AS c", &context, options).unwrap();
@@ -1151,7 +1151,7 @@ fn statements_prepared_in_different_sessions_share_the_nodes_plan() {
     let cancellation = tokio_util::sync::CancellationToken::new();
     let session = || {
         let catalog = CatalogSnapshot::new("xtdb", [("xtdb".into(), DatabaseSnapshot::without_partitions(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source))].into_iter().collect()).unwrap();
-        QueryContext::new(catalog, MemoryBudget::new(1 << 20), rtdb_value::timestamp::Timestamp(0), "UTC", QueryOptions::default(), &cancellation).unwrap()
+        QueryContext::new(catalog, MemoryBudget::new(1 << 20), rtdb_value::timestamp::Timestamp(0), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions::default(), &cancellation).unwrap()
     };
     let sql = "SELECT 1 AS one";
     let (first, second) = (session(), session());
@@ -1178,7 +1178,7 @@ mod shared_plan_tests {
     fn session(databases: &[(&str, &MemoryDatabase)], default: &str, timezone: &str) -> Arc<QueryContext> {
         let snapshots = databases.iter().map(|(name, state)| ((*name).to_owned(), state.snapshot(rtdb_effects::system::monotonic()))).collect::<BTreeMap<_, _>>();
         let catalog = CatalogSnapshot::new(default, snapshots).unwrap();
-        QueryContext::new(catalog, MemoryBudget::new(1 << 26), Timestamp(100), timezone, QueryOptions::default(), &tokio_util::sync::CancellationToken::new()).unwrap()
+        QueryContext::new(catalog, MemoryBudget::new(1 << 26), Timestamp(100), timezone, rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions::default(), &tokio_util::sync::CancellationToken::new()).unwrap()
     }
 
     async fn first_value(statement: &PreparedSql, context: &Arc<QueryContext>) -> Value {
@@ -1235,7 +1235,7 @@ mod shared_plan_tests {
         let at = |timezone| {
             let context = session(&[("xtdb", &state)], "xtdb", timezone);
             let observation = rtdb_query::Observation { tracer: Some(Arc::new(PreparationTracer(Arc::clone(&stages)))), ..rtdb_query::Observation::unobserved() };
-            QueryContext::observed(context.catalog.clone(), observation, Arc::clone(&context.memory), context.current_time, context.timezone.clone(), context.options.clone(), &cancellation).unwrap()
+            QueryContext::observed(context.catalog.clone(), observation, Arc::clone(&context.memory), context.current_time, context.timezone.clone(), rtdb_value::labels::ReaderScope::Unrestricted, context.options.clone(), &cancellation).unwrap()
         };
         let utc = at("UTC");
         let prepare = || PreparedSql::prepare_typed_with_cache("SELECT v FROM docs", &utc, vec!["public".into()], &[], true, Some(&plans)).unwrap();
@@ -1731,7 +1731,7 @@ mod argument_cast_tests {
         let source_memory = MemoryBudget::new(1 << 24);
         let database = DatabaseSnapshot::without_partitions(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
         let catalog = CatalogSnapshot::new("xtdb", [("xtdb".into(), database)].into()).unwrap();
-        let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap();
+        let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions::default(), &CancellationToken::new()).unwrap();
         let options = PrepareOptions {
             parameter_types: [
                 (0, LogicalType::list(LogicalType::Scalar(ScalarType::F32))),

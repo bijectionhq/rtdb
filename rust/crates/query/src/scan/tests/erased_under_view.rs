@@ -75,6 +75,7 @@ async fn an_admitted_erasure_past_the_cut_masks_its_rows_and_keeps_the_others() 
         memory,
         Timestamp(100),
         "UTC",
+        rtdb_value::labels::ReaderScope::Unrestricted,
         QueryOptions::default(),
         &CancellationToken::new(),
     )?;
@@ -110,6 +111,7 @@ async fn an_admitted_erasure_past_the_cut_masks_its_rows_and_keeps_the_others() 
         Arc::clone(&context.memory),
         context.current_time,
         context.timezone.clone(),
+        rtdb_value::labels::ReaderScope::Unrestricted,
         context.options.clone(),
         &CancellationToken::new(),
     )?;
@@ -198,7 +200,7 @@ async fn a_captured_erase_masks_a_put_ordered_before_it_at_its_own_time_and_keep
         crate::open_source,
     );
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]))?;
-    let context = QueryContext::new(catalog, memory, Timestamp(100), "UTC", QueryOptions::default(), &CancellationToken::new())?;
+    let context = QueryContext::new(catalog, memory, Timestamp(100), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions::default(), &CancellationToken::new())?;
     let query = PreparedQuery::new(Arc::new(Relation::scan(scan)?))?;
     assert_eq!(first_column(query.execute(context, Vec::new()).await?).await?, vec![Value::I64(2)],
         "the put at ordinal 0 is masked by the erase at ordinal 1, and the put at ordinal 1 re-inserts after the erase at ordinal 0");
@@ -249,7 +251,7 @@ async fn erased_under_view_cap_cannot_mask_an_erasure_in_the_cut() -> Result<()>
         catalog,
         crate::QueryHost::detached(),
         crate::Observation::unobserved(),
-        crate::ReadSettings { system_time_cap: Some(Timestamp(100)), ..crate::ReadSettings::at(Timestamp(110), "UTC") },
+        crate::ReadSettings { system_time_cap: Some(Timestamp(100)), ..crate::ReadSettings::at(Timestamp(110), "UTC", rtdb_value::labels::ReaderScope::Unrestricted) },
         memory,
         QueryOptions::default(),
         &cancellation,

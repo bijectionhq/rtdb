@@ -11,7 +11,7 @@ use crate::{CatalogSnapshot,DatabaseSnapshot,QueryContext,QueryOptions};
 pub(super) fn context() -> Arc<QueryContext> {
     let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), crate::open_source);
     let catalog = CatalogSnapshot::new("xtdb",BTreeMap::from([("xtdb".into(),database)])).unwrap();
-    QueryContext::new(catalog,MemoryBudget::new(1 << 24),Timestamp(0),"UTC",QueryOptions::default(),&CancellationToken::new()).unwrap()
+    QueryContext::new(catalog,MemoryBudget::new(1 << 24),Timestamp(0),"UTC", rtdb_value::labels::ReaderScope::Unrestricted,QueryOptions::default(),&CancellationToken::new()).unwrap()
 }
 
 #[test]
@@ -418,7 +418,7 @@ use rtdb_value::value::Value;
         let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), crate::open_source);
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
         let options = QueryOptions { sort_memory_bytes, batch_rows, ..Default::default() };
-        let context = QueryContext::new(catalog, MemoryBudget::new(budget), Timestamp(0), "UTC", options, &CancellationToken::new()).unwrap();
+        let context = QueryContext::new(catalog, MemoryBudget::new(budget), Timestamp(0), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, options, &CancellationToken::new()).unwrap();
         Execution {
             parameters: Arc::new(BoundParameters::infer(vec![], &context.memory).unwrap()),
             outer: OuterRows::empty(&context.memory).unwrap(),

@@ -11,7 +11,7 @@ use tokio_util::sync::CancellationToken;
 async fn query(sql: &str, timezone: &str) -> Result<Vec<Value>> {
     let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]))?;
-    let context = QueryContext::new(catalog, MemoryBudget::new(1 << 24), Timestamp(0), timezone, QueryOptions::default(), &CancellationToken::new())?;
+    let context = QueryContext::new(catalog, MemoryBudget::new(1 << 24), Timestamp(0), timezone, rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions::default(), &CancellationToken::new())?;
     let Statement::Query(relation) = prepare(sql, &context.catalog, &PrepareOptions::default())?.statement else { panic!("expected query") };
     let mut cursor = PreparedQuery::new(relation)?.execute(context, vec![]).await?;
     let batch = cursor.next_batch().await?.unwrap();

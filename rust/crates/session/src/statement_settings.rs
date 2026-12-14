@@ -168,6 +168,7 @@ mod tests {
             memory,
             Timestamp(25),
             "UTC",
+            rtdb_value::labels::ReaderScope::Unrestricted,
             QueryOptions { batch_rows: 1, ..Default::default() },
             &CancellationToken::new(),
         )

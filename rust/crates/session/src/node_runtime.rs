@@ -218,7 +218,7 @@ impl Node {
     ) -> Result<StatementAdmission> {
         let snapshot = crate::admitted_snapshot(read, storage)?;
         let catalog = CatalogSnapshot::new(database, [(database.to_owned(), snapshot)].into())?;
-        let settings = ReadSettings { reader_scope, ..ReadSettings::at(clock, "UTC") };
+        let settings = ReadSettings::at(clock, "UTC", reader_scope);
         QueryAdmission::new(
             catalog, self.query_host(), self.wire_observation(cpu), settings, memory,
             Default::default(), cancellation, self.run.query_owner(),
@@ -289,7 +289,7 @@ impl Node {
         let mut host = self.query_host();
         host.side_indexes = Arc::new(host.side_indexes.without_acceleration());
         // A fragment is part of a statement its origin node observes.
-        let context = QueryContext::hosted(catalog, host, Observation::unobserved(), ReadSettings::at(self.query_instant(), fragment.timezone.clone()), Arc::clone(&self.factory.memory), self.factory.options.query.clone(), cancellation, self.run.query_owner())?;
+        let context = QueryContext::hosted(catalog, host, Observation::unobserved(), ReadSettings::at(self.query_instant(), fragment.timezone.clone(), ReaderScope::Unrestricted), Arc::clone(&self.factory.memory), self.factory.options.query.clone(), cancellation, self.run.query_owner())?;
         rtdb_query::evaluate_fragment_retained(context, fragment).await
     }
 

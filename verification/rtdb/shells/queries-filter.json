@@ -1,6 +1,19 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/query/src/context.rs"],
+      "require": {
+        "read settings require the supplied scope": "(?s)impl<V> ReadSettings<V> \\{.*?pub fn at\\(clock: impl Into<rtdb_value::instant_text::Instant>, timezone: impl Into<String>, reader_scope: V\\) -> Self \\{.*?reader_scope, delivery_guard: None,",
+        "detached query construction passes the supplied scope": "ReadSettings::at\\(current_time, timezone, reader_scope\\), memory, options, parent_cancellation, parent_cancellation"
+      }
+    },
+    {
+      "paths": ["rust/crates/session/src/admission.rs"],
+      "require": {
+        "empty-partition feed delivery takes the admitted scope": "StatementRead::without_partitions\\(\\s*database\\.name\\(\\),\\s*database\\.storage\\(\\),\\s*Arc::clone\\(memory\\),\\s*now,\\s*self\\.reader_scope\\(\\)\\.clone\\(\\),"
+      }
+    },
+    {
       "paths": [
         "rust/crates/value/src/labels.rs"
       ],

@@ -567,7 +567,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
             clamp_valid_time: false, access: rtdb_plan::ScanAccess::default(), predicates: Vec::new(), nullness: Default::default(),
         };
         let memory = MemoryBudget::new(1 << 24);
-        let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(100), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap();
+        let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(100), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions::default(), &CancellationToken::new()).unwrap();
         let execution = Execution {
             parameters: Arc::new(BoundParameters::infer(Vec::new(), &memory).unwrap()),
             outer: OuterRows::empty(&memory).unwrap(), context, bindings: None, analysis: None,
@@ -3014,7 +3014,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         };
         let root = MemoryBudget::new(1 << 24);
         let memory = root.scope();
-        let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(200), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap();
+        let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(200), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions::default(), &CancellationToken::new()).unwrap();
         let execution = Execution {
             parameters: Arc::new(BoundParameters::infer(Vec::new(), &memory).unwrap()),
             outer: OuterRows::empty(&memory).unwrap(), context, bindings: None, analysis: None,

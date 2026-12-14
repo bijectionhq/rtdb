@@ -35,7 +35,7 @@ impl Drop for Input { fn drop(&mut self) { self.dropped.store(true,Ordering::Seq
 fn context() -> Arc<QueryContext> {
     let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), crate::open_source);
     let catalog = CatalogSnapshot::new("xtdb",BTreeMap::from([("xtdb".into(),database)])).unwrap();
-    QueryContext::new(catalog,MemoryBudget::new(1 << 24),Timestamp(0),"UTC",QueryOptions::default(),&CancellationToken::new()).unwrap()
+    QueryContext::new(catalog,MemoryBudget::new(1 << 24),Timestamp(0),"UTC", rtdb_value::labels::ReaderScope::Unrestricted,QueryOptions::default(),&CancellationToken::new()).unwrap()
 }
 async fn cursor(context: &Arc<QueryContext>, pages: Vec<Vec<InputRow>>, from: i64,to: i64) -> (BatchPatchGaps,Arc<AtomicUsize>,Arc<AtomicBool>) {
     cursor_with_extra(context,pages,from,to,false).await

@@ -268,13 +268,14 @@ impl Session {
 }
 
 impl StatementRead {
-    /// An unrestricted read over a database with no partition, which holds no table, observed through `observation`.
+    /// A read over a database with no partition under its admitted scope.
     pub fn without_partitions(
-        database: &str, storage: &DatabaseFiles, memory: Arc<MemoryBudget>, clock: Timestamp, observation: Observation,
+        database: &str, storage: &DatabaseFiles, memory: Arc<MemoryBudget>, clock: Timestamp,
+        reader_scope: rtdb_value::labels::ReaderScope, observation: Observation,
         cancellation: &CancellationToken,
     ) -> Result<Self> {
         let snapshot = DatabaseSnapshot::without_partitions(Arc::clone(storage.engine_files()), open_source);
-        detached_admission(database, snapshot, memory, ReadSettings::at(clock, "UTC"), observation, cancellation)?
+        detached_admission(database, snapshot, memory, ReadSettings::at(clock, "UTC", reader_scope), observation, cancellation)?
             .open(Default::default()).map(Self::new)
     }
 

@@ -34,7 +34,7 @@ fn context(with_runtime: bool, document: Option<StructFields<Value>>) -> Arc<Que
             metrics: Some(runtime),
         });
     }
-    QueryContext::new(catalog, memory, Timestamp(10), "UTC", QueryOptions { batch_rows: 2, ..Default::default() }, &CancellationToken::new()).unwrap()
+    QueryContext::new(catalog, memory, Timestamp(10), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions { batch_rows: 2, ..Default::default() }, &CancellationToken::new()).unwrap()
 }
 struct Runtime(Arc<MemoryBudget>);
 impl AuthUsers for Runtime {

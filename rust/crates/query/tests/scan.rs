@@ -30,7 +30,7 @@ fn traced(context: &QueryContext, tracer: Arc<dyn rtdb_observe::Tracer>) -> Arc<
 
 /// `context`'s statement rebuilt over the same catalog, memory, clock and options, observed through `observation`.
 fn observed(context: &QueryContext, observation: rtdb_query::Observation) -> Arc<QueryContext> {
-    QueryContext::observed(context.catalog.clone(), observation, Arc::clone(&context.memory), context.current_time, context.timezone.clone(), context.options.clone(), &context.cancellation).unwrap()
+    QueryContext::observed(context.catalog.clone(), observation, Arc::clone(&context.memory), context.current_time, context.timezone.clone(), rtdb_value::labels::ReaderScope::Unrestricted, context.options.clone(), &context.cancellation).unwrap()
 }
 
 fn table() -> TableRef { TableRef::new("public", "docs") }
@@ -100,7 +100,7 @@ async fn delegated_scan_refuses_a_later_erase_horizon_and_falls_back() {
     let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(captured)], Arc::new(BufferPool::new(store, 1 << 26, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap()
         .with_fragmenter(Some(replica.clone()), None);
-    let coordinator = QueryContext::new(catalog, memory, Timestamp(50), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap();
+    let coordinator = QueryContext::new(catalog, memory, Timestamp(50), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions::default(), &CancellationToken::new()).unwrap();
     let relation = scan(&coordinator, &["v"], TemporalFilter::All, at(10), None);
     assert_eq!(collect(relation, coordinator).await.unwrap(), vec![vec![Value::Utf8("captured".into())]],
         "local fallback must preserve the coordinator's captured row");
@@ -142,7 +142,7 @@ async fn a_delegated_scan_preserves_definite_refusals() {
         let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(snapshot.clone())], Arc::new(BufferPool::new(Arc::clone(&store) as Arc<UnitStore>, 1 << 26, rtdb_effects::system::monotonic())), rtdb_query::open_source);
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap()
             .with_fragmenter(Some(Arc::new(Peer(answer))), None);
-        let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(50), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap();
+        let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(50), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions::default(), &CancellationToken::new()).unwrap();
         let relation = scan(&context, &["v"], TemporalFilter::All, at(10), None);
         collect(relation, context).await
     };
@@ -239,7 +239,7 @@ async fn a_fragment_filters_visible_versions_before_copying_wide_payloads() {
     let basis = snapshot.tx_basis().unwrap();
     let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(snapshot)], Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
-    let context = QueryContext::new(catalog, MemoryBudget::new(1 << 19), Timestamp(50), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap();
+    let context = QueryContext::new(catalog, MemoryBudget::new(1 << 19), Timestamp(50), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions::default(), &CancellationToken::new()).unwrap();
     let relation = scan(&context, &["v", "_id", "payload", "_system_from", "_valid_to"], at(50), at(200), None);
     let rtdb_plan::RelationNode::Scan(source) = relation.node() else { unreachable!() };
     let predicates = [
@@ -437,7 +437,7 @@ async fn delegated_scan_keeps_its_snapshot_until_cancelled_provider_reads_drain(
     let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(snapshot)], Arc::new(BufferPool::new(store, 1 << 26, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
     let cancellation = CancellationToken::new();
-    let context = QueryContext::new(catalog, memory, Timestamp(50), "UTC", QueryOptions::default(), &cancellation).unwrap();
+    let context = QueryContext::new(catalog, memory, Timestamp(50), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions::default(), &cancellation).unwrap();
     let relation = scan(&context, &["v", "_id"], TemporalFilter::All, at(10), None);
     let rtdb_plan::RelationNode::Scan(scan) = relation.node() else { unreachable!() };
     let mut scan = scan.clone();
@@ -532,7 +532,7 @@ async fn compressed_trie_metadata_and_pages_preserve_history_and_release_decode_
             let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(snapshot.clone())], Arc::new(BufferPool::new(store, 1 << 26, rtdb_effects::system::monotonic())), rtdb_query::open_source);
             let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
             let budget = MemoryBudget::new(64 << 20);
-            let context = QueryContext::new(catalog, Arc::clone(&budget), Timestamp(50), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap();
+            let context = QueryContext::new(catalog, Arc::clone(&budget), Timestamp(50), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions::default(), &CancellationToken::new()).unwrap();
             let relation = scan(&context, &["v"], TemporalFilter::All, at(25), None);
             assert_eq!(collect(relation, context).await.unwrap_err().code.name, "rtdb/memory-budget-exceeded");
             assert_eq!(budget.used_bytes(), 0);
@@ -665,7 +665,7 @@ fn at(value: i64) -> TemporalFilter { TemporalFilter::At(Expr::Literal(timestamp
 fn query_context(snapshot: Snapshot, store: Arc<UnitStore>, bypass: bool) -> Arc<QueryContext> {
     let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(snapshot)], Arc::new(BufferPool::new(store, 1 << 26, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
-    QueryContext::new(catalog, MemoryBudget::new(1 << 28), Timestamp(50), "UTC", QueryOptions { batch_rows: 2, bypass_temporal_pruning: bypass, ..QueryOptions::default() }, &CancellationToken::new()).unwrap()
+    QueryContext::new(catalog, MemoryBudget::new(1 << 28), Timestamp(50), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions { batch_rows: 2, bypass_temporal_pruning: bypass, ..QueryOptions::default() }, &CancellationToken::new()).unwrap()
 }
 fn scan(context: &QueryContext, columns: &[&str], valid_time: TemporalFilter, system_time: TemporalFilter, iids: Option<BTreeSet<Iid>>) -> Arc<Relation> {
     let binding = context.catalog.table(&QualifiedTable { database: "xtdb".into(), table: table() }).unwrap().unwrap();
@@ -954,7 +954,7 @@ async fn scan_project_and_sort_pages_preserve_patch_history_across_output_batch_
     for batch_rows in [1,2,1024] {
         let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(state.value().snapshot())], Arc::new(BufferPool::new(Arc::clone(&store) as Arc<UnitStore>,1 << 26, rtdb_effects::system::monotonic())), rtdb_query::open_source);
         let catalog = CatalogSnapshot::new("xtdb",BTreeMap::from([("xtdb".into(),database)])).unwrap();
-        let context = QueryContext::new(catalog,MemoryBudget::new(1 << 28),Timestamp(0),"UTC",QueryOptions { batch_rows,sort_memory_bytes: 4096,..Default::default() },&CancellationToken::new()).unwrap();
+        let context = QueryContext::new(catalog,MemoryBudget::new(1 << 28),Timestamp(0),"UTC", rtdb_value::labels::ReaderScope::Unrestricted,QueryOptions { batch_rows,sort_memory_bytes: 4096,..Default::default() },&CancellationToken::new()).unwrap();
         let source = scan(&context,&["_iid","_valid_from","_valid_to","v"],TemporalFilter::All,TemporalFilter::Default,None);
         let source = Arc::new(source.clone().sort(vec![SortExpr { expr: source.schema().fields()[0].expression(),descending: false,nulls_first: false },SortExpr { expr: source.schema().fields()[1].expression(),descending: false,nulls_first: false }]).unwrap());
         let expressions = source.schema().fields().iter().map(|field|NamedExpr { field: field.clone(),expr: field.expression() }).collect();
@@ -1100,7 +1100,7 @@ async fn each_partition_uses_its_own_read_basis() {
     }
     let database = DatabaseSnapshot::new(partitions.into_iter().map(rtdb_fold_persisted::read::over_bare_snapshot).collect(), Arc::new(BufferPool::new(store, 1 << 26, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
-    let context = QueryContext::new(catalog, Arc::clone(&budget), Timestamp(50), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap();
+    let context = QueryContext::new(catalog, Arc::clone(&budget), Timestamp(50), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions::default(), &CancellationToken::new()).unwrap();
     let mut rows = collect(scan(&context, &["_id", "v"], TemporalFilter::Default, TemporalFilter::Default, None), context).await.unwrap();
     rows.sort_by_key(|row| match row[0] { Value::I64(id) => id, _ => panic!("Fixture row needs an integer id") });
     assert_eq!(rows, vec![vec![Value::I64(1), Value::I64(1)], vec![Value::I64(2), Value::I64(2)]]);

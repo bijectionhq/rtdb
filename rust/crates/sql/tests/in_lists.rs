@@ -15,7 +15,7 @@ fn context(cancellation: &CancellationToken, spill_limit_bytes: u64) -> Arc<Quer
 fn context_on(host: rtdb_query::QueryHost, cancellation: &CancellationToken, spill_limit_bytes: u64) -> Arc<QueryContext> {
     let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
-    QueryContext::hosted(catalog, host, rtdb_query::Observation::unobserved(), rtdb_query::ReadSettings::at(Timestamp(0), "UTC"), MemoryBudget::new(1 << 27), QueryOptions { batch_rows: 1, spill_limit_bytes, ..Default::default() }, cancellation, cancellation).unwrap()
+    QueryContext::hosted(catalog, host, rtdb_query::Observation::unobserved(), rtdb_query::ReadSettings::at(Timestamp(0), "UTC", rtdb_value::labels::ReaderScope::Unrestricted), MemoryBudget::new(1 << 27), QueryOptions { batch_rows: 1, spill_limit_bytes, ..Default::default() }, cancellation, cancellation).unwrap()
 }
 
 async fn query_at(context: Arc<QueryContext>, sql: &str, arguments: Vec<V>) -> Result<Vec<Vec<V>>> {
@@ -138,6 +138,7 @@ async fn spilled_scalar_shared_marks_select_raw_hash_candidates_before_comparing
     let base = context(&cancellation, 1 << 27);
     let spilled = QueryContext::new(
         base.catalog.clone(), Arc::clone(&base.memory), Timestamp(0), "UTC",
+        rtdb_value::labels::ReaderScope::Unrestricted,
         QueryOptions { join_build_rows: 0, ..base.options.clone() }, &cancellation,
     ).unwrap();
     let needle = V::Timestamp { value: i64::MAX, unit: TimeUnit::Second, timezone: Some("UTC".into()) };
@@ -191,7 +192,7 @@ fn cancelled_candidate_construction_and_spill_failure_release_partial_owners() {
         assert_eq!(context.memory.used_bytes(), 0);
         assert_eq!(context.spill_bytes(), 0);
         let base = self::context(&CancellationToken::new(), 1);
-        let limited = QueryContext::new(base.catalog.clone(), MemoryBudget::new(1 << 27), Timestamp(0), "UTC", QueryOptions { join_build_rows: 0, ..base.options.clone() }, &CancellationToken::new()).unwrap();
+        let limited = QueryContext::new(base.catalog.clone(), MemoryBudget::new(1 << 27), Timestamp(0), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions { join_build_rows: 0, ..base.options.clone() }, &CancellationToken::new()).unwrap();
         assert_eq!(query_at(limited, "SELECT 1 IN (1,2,3,4,5,6,7,8,9)", vec![]).await.unwrap_err().code.name,"rtdb.query/spill-limit");
     });
 }
