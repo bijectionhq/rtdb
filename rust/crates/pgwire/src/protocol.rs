@@ -24,7 +24,7 @@ use crate::{
     GATEWAY_SESSION_STATE_TAG, ServerConfig,
     compat::{SimpleQueryMarker, normalized_simple_text, simple_query_marker},
     connection::{Startup, apply_startup, display_parameter},
-    error::{Failure, Step, cancelled, protocol},
+    error::{Failure, Step, cancelled, failed_transaction, protocol},
     handoff::{PgHandoff, PreparedPgStatement, decode_gateway_restore, open_handoff, seal_handoff},
     server::CancellationSlot,
     wire::{Column, Frame, Input, Writer},
@@ -878,7 +878,7 @@ impl ProtocolSession {
         let prepared = Arc::clone(&portal.prepared);
         let failed = self.session.state().status() == TransactionStatus::Failed;
         let control = prepared.control();
-        if failed && !matches!(control.map(SessionControl::kind), Some(ControlKind::Rollback)) { return Err(protocol("current transaction is aborted, commands ignored until ROLLBACK is received").into()); }
+        if failed && !matches!(control.map(SessionControl::kind), Some(ControlKind::Rollback)) { return Err(failed_transaction().into()); }
         let (kind, source, command) = match &prepared.body {
             PreparedBody::Ordinary { kind, source, command } => (kind, source.as_str(), command.as_str()),
             PreparedBody::SqlPrepare(syntax) => return Box::pin(self.execute_sql_prepare(syntax, portal, writer)).await,
@@ -1136,7 +1136,7 @@ impl ProtocolSession {
             BatchExecution::Command(command) => command,
             BatchExecution::Prepare(statement) => {
                 if self.session.state().status() == TransactionStatus::Failed {
-                    return Err(protocol("current transaction is aborted, commands ignored until ROLLBACK is received").into());
+                    return Err(failed_transaction().into());
                 }
                 let token = self.token();
                 let _allocation = self.session.admit_frontend_prepare(&[], &token).await?;

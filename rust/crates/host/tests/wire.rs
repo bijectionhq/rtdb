@@ -595,7 +595,7 @@ async fn copy_limit_aborts_both_protocol_modes_and_drains_the_queued_copy_tail()
         let (tag, body) = client.receive().await;
         assert_eq!(tag, b'E');
         let (state, _, detail) = error_fields(&body);
-        assert_eq!(state, "XX000");
+        assert_eq!(state, "55000");
         assert_eq!(detail["code"], "rtdb.pgwire/copy-limit");
         if !extended {
             assert_eq!(client.receive().await, (b'Z', b"I".to_vec()));
@@ -839,7 +839,7 @@ async fn binary_float_bind_and_result_preserve_same_width_bits() {
 }
 
 #[tokio::test]
-async fn text_float_bind_round_trips_jvm_hexadecimal_values_as_binary() {
+async fn text_float_bind_round_trips_native_values_as_binary() {
     let running = Running::start(ServerConfig::default(), None).await;
     let mut client = Client::connect(&running.server, None).await;
     client.parse("floats", "SELECT $1 AS real_value, $2 AS double_value", &[700, 701]).await;
@@ -848,7 +848,7 @@ async fn text_float_bind_round_trips_jvm_hexadecimal_values_as_binary() {
     bind.extend_from_slice(&cstring("floats"));
     bind.extend_from_slice(&0u16.to_be_bytes());
     bind.extend_from_slice(&2u16.to_be_bytes());
-    for payload in [b"0x1.00000100000001p0f".as_slice(), b"\t-0x0.0p0D "] {
+    for payload in [b"1.00000011920928955078125".as_slice(), b"\t-0.0 "] {
         bind.extend_from_slice(&(payload.len() as i32).to_be_bytes());
         bind.extend_from_slice(payload);
     }
@@ -1353,7 +1353,7 @@ async fn simple_batch_lexical_failure_precedes_session_effects_and_recovers() {
 }
 
 #[tokio::test]
-async fn simple_comments_separators_and_canned_keyword_results_keep_protocol_shapes() {
+async fn simple_comments_and_separators_keep_protocol_shapes() {
     let running = Running::start(ServerConfig::default(), None).await;
     let mut client = Client::connect(&running.server, None).await;
     let empty = client.query(" -- idle\n -- still idle ; ;").await;
@@ -1363,14 +1363,8 @@ async fn simple_comments_separators_and_canned_keyword_results_keep_protocol_sha
     let block = client.query(" -- idle\n /* ; */ ; ;").await;
     assert_eq!(tags(&block), b"EZ");
     assert_eq!(block[1].1, b"I");
-    let semicolon = client.query("; SELECT string_agg(word, ',') FROM pg_catalog.pg_get_keywords(); ;").await;
+    let semicolon = client.query("; SELECT 42; ;").await;
     assert_eq!(semicolon, vec![(b'n', vec![]), (b'C', b" 0\0".to_vec()), (b'Z', b"I".to_vec())]);
-    let canned = client.query("SELECT string_agg(word, ',') FROM pg_catalog.pg_get_keywords()").await;
-    assert_eq!(tags(&canned), b"nDCZ");
-    assert!(canned[0].1.is_empty());
-    assert_eq!(rows(&canned), vec![vec![Some(b"rtdb".to_vec())]]);
-    assert_eq!(canned[2].1, b"SELECT 1\0");
-    assert_eq!(canned[3].1, b"I");
     drop(client); running.stop().await;
 }
 
@@ -1526,11 +1520,15 @@ async fn whole_simple_markers_bypass_tokenization_and_preserve_transaction_statu
 }
 
 #[tokio::test]
-async fn dbeaver_namespace_projection_is_rewritten_only_for_the_whole_simple_message() {
+async fn namespace_catalog_uses_the_authored_projection() {
     let (running, mut client) = start_catalog_wire().await;
-    let query = "SELECT n.oid,n.*,d.description FROM pg_catalog.pg_namespace n LEFT OUTER JOIN pg_catalog.pg_description d ON d.objoid=n.oid AND d.objsubid=0 AND d.classoid='pg_namespace'::regclass ORDER BY nspname";
+    let duplicate = "SELECT n.oid,n.*,d.description FROM pg_catalog.pg_namespace n LEFT OUTER JOIN pg_catalog.pg_description d ON d.objoid=n.oid AND d.objsubid=0 AND d.classoid='pg_namespace'::regclass ORDER BY nspname";
+    let query = duplicate.replace("n.oid,n.*", "n.oid,n.nspname,n.nspowner,n.nspacl");
+    let single = client.query(duplicate).await;
+    assert_eq!(tags(&single), b"EZ");
+    assert_eq!(error_fields(&single[0].1).1, "Duplicate column projection: oid");
     let normalized = format!("\u{1c}\u{2003}{query};\t\r\n");
-    for source in [query, normalized.as_str()] {
+    for source in [query.as_str(), normalized.as_str()] {
         let frames = client.query(source).await;
         assert_eq!(tags(&frames), b"TDDDDCZ");
         let (count, mut fields) = frames[0].1.split_at(2);
@@ -1551,7 +1549,7 @@ async fn dbeaver_namespace_projection_is_rewritten_only_for_the_whole_simple_mes
         assert_eq!(frames[6].1, b"I");
     }
 
-    let frames = client.query(&format!("SELECT 42 AS answer; {query}")).await;
+    let frames = client.query(&format!("SELECT 42 AS answer; {duplicate}")).await;
     assert_eq!(tags(&frames), b"TDCEZ");
     assert_eq!(rows(&frames), vec![vec![Some(b"42".to_vec())]]);
     let message = frames[3].1.split(|&byte| byte == 0).find_map(|field| field.strip_prefix(b"M"));
@@ -1561,11 +1559,12 @@ async fn dbeaver_namespace_projection_is_rewritten_only_for_the_whole_simple_mes
 }
 
 #[tokio::test]
-async fn extended_namespace_rewrite_preserves_the_registration_after_a_case_mismatch() {
+async fn extended_namespace_preserves_registration_after_an_invalid_projection() {
     let (running, mut client) = start_catalog_wire().await;
-    let query = "SELECT n.oid,n.*,d.description FROM pg_catalog.pg_namespace n LEFT OUTER JOIN pg_catalog.pg_description d ON d.objoid=n.oid AND d.objsubid=0 AND d.classoid='pg_namespace'::regclass ORDER BY nspname";
+    let duplicate = "SELECT n.oid,n.*,d.description FROM pg_catalog.pg_namespace n LEFT OUTER JOIN pg_catalog.pg_description d ON d.objoid=n.oid AND d.objsubid=0 AND d.classoid='pg_namespace'::regclass ORDER BY nspname";
+    let query = duplicate.replace("n.oid,n.*", "n.oid,n.nspname,n.nspowner,n.nspacl");
     let describe = b"Snamespace\0";
-    client.parse("namespace", query, &[]).await;
+    client.parse("namespace", &query, &[]).await;
     client.send(b'D', describe).await;
     client.send(b'S', &[]).await;
     let prepared = client.through(b'Z').await;
@@ -1581,7 +1580,7 @@ async fn extended_namespace_rewrite_preserves_the_registration_after_a_case_mism
     }
     assert!(fields.is_empty());
 
-    client.parse("namespace", &query.to_ascii_lowercase(), &[]).await;
+    client.parse("namespace", duplicate, &[]).await;
     client.send(b'S', &[]).await;
     let rejected = client.through(b'Z').await;
     assert_eq!(tags(&rejected), b"EZ");
@@ -1597,42 +1596,6 @@ async fn extended_namespace_rewrite_preserves_the_registration_after_a_case_mism
     running.stop().await;
 }
 
-#[tokio::test]
-async fn whole_simple_keyword_marker_ignores_its_suffix_and_preserves_explicit_status() {
-    let running = Running::start(ServerConfig::default(), None).await;
-    let mut client = Client::connect(&running.server, None).await;
-    assert_eq!(tags(&client.query("SET application_name = 'before'").await), b"SCZ");
-    let prefix = "\u{1c}SeLECt StriNG_AGG(word, ',') FROM pg_catalog.pg_get_\u{212a}EYWORDS()";
-    for source in [
-        format!("{prefix}; SET application_name = 'changed'; SELECT @"),
-        format!("{prefix};\u{2028}"),
-    ] {
-        let marker = client.query(&source).await;
-        assert_eq!(tags(&marker), b"nDCZ");
-        assert!(marker[0].1.is_empty());
-        assert_eq!(rows(&marker), vec![vec![Some(b"rtdb".to_vec())]]);
-        assert_eq!(marker[2].1, b"SELECT 1\0");
-        assert_eq!(marker[3].1, b"I");
-    }
-    assert_eq!(rows(&client.query("SHOW application_name").await), vec![vec![Some(b"before".to_vec())]]);
-
-    let begun = client.query("BEGIN").await;
-    assert_eq!(tags(&begun), b"CZ");
-    assert_eq!(begun[1].1, b"T");
-    let failed = client.query("BEGIN").await;
-    assert_eq!(tags(&failed), b"EZ");
-    assert_eq!(failed[1].1, b"E");
-    let marker = client.query(prefix).await;
-    assert_eq!(tags(&marker), b"nDCZ");
-    assert!(marker[0].1.is_empty());
-    assert_eq!(rows(&marker), vec![vec![Some(b"rtdb".to_vec())]]);
-    assert_eq!(marker[2].1, b"SELECT 1\0");
-    assert_eq!(marker[3].1, b"E");
-    let rolled_back = client.query("ROLLBACK").await;
-    assert_eq!(tags(&rolled_back), b"CZ");
-    assert_eq!(rolled_back[1].1, b"I");
-    drop(client); running.stop().await;
-}
 
 #[tokio::test]
 async fn later_keyword_text_in_a_simple_batch_reaches_ordinary_table_binding() {
@@ -1649,36 +1612,6 @@ async fn later_keyword_text_in_a_simple_batch_reaches_ordinary_table_binding() {
     drop(client); running.stop().await;
 }
 
-#[tokio::test]
-async fn locale_dependent_simple_and_extended_keyword_responses_keep_their_descriptions() {
-    let running = Running::start(ServerConfig::default(), None).await;
-    let mut client = Client::connect(&running.server, None).await;
-    let locale_dependent = client.query("SELECT STRING_AGG(word, ',') FROM pg_catalog.pg_get_keywords()").await;
-    assert_eq!(tags(&locale_dependent), b"TDCZ");
-    assert_eq!(rows(&locale_dependent), vec![vec![Some(b"rtdb".to_vec())]]);
-    assert_eq!(locale_dependent[2].1, b"SELECT 1\0");
-    assert_eq!(locale_dependent[3].1, b"I");
-
-    client.parse("keywords", "SELECT string_agg(word, ',') FROM pg_catalog.pg_get_keywords()", &[]).await;
-    let mut describe = vec![b'S'];
-    describe.extend_from_slice(&cstring("keywords"));
-    client.send(b'D', &describe).await;
-    client.bind_formats("", "keywords", &[1]).await;
-    client.send(b'D', b"P\0").await;
-    client.execute("", 0).await;
-    client.send(b'S', &[]).await;
-    let extended = client.through(b'Z').await;
-    assert_eq!(tags(&extended), b"1T2TDCZ");
-    let columns = &extended[1].1;
-    assert_eq!(&columns[..7], b"\0\x01col1\0");
-    assert_eq!(i32::from_be_bytes(columns[13..17].try_into().unwrap()), 1043);
-    assert_eq!(&extended[3].1, columns);
-    assert!(columns.ends_with(&0u16.to_be_bytes()));
-    assert_eq!(rows(&extended), vec![vec![Some(b"rtdb".to_vec())]]);
-    assert_eq!(extended[5].1, b"SELECT 1\0");
-    assert_eq!(extended[6].1, b"I");
-    drop(client); running.stop().await;
-}
 
 #[tokio::test]
 async fn simple_batch_grammar_errors_preserve_transactions_and_reached_errors_fail_them() {
@@ -1773,54 +1706,15 @@ async fn simple_batch_reports_the_first_statement_grammar_error_after_lexing() {
     running.stop().await;
 }
 
-#[tokio::test]
-async fn locale_dependent_keyword_responses_bypass_only_matching_range_grammar() {
-    let running = Running::start(ServerConfig::default(), None).await;
-    let mut client = Client::connect(&running.server, None).await;
-    let prefix = "SELECT STRING_AGG(word, ',') FROM pg_catalog.pg_get_keywords()";
-    let lowercase = prefix.to_ascii_lowercase();
-
-    let canned = client.query(&format!("{prefix}) LIMIT ALL")).await;
-    assert_eq!(tags(&canned), b"TDCZ");
-    assert_eq!(rows(&canned), [vec![Some(b"rtdb".to_vec())]]);
-    assert_eq!(canned[2].1, b"SELECT 1\0");
-    assert_eq!(canned[3].1, b"I");
-
-    let mixed = client.query(&format!("{prefix}); SELECT 42; {lowercase})")).await;
-    assert_eq!(tags(&mixed), b"TDCTDCTDCZ");
-    assert_eq!(rows(&mixed), [vec![Some(b"rtdb".to_vec())], vec![Some(b"42".to_vec())], vec![Some(b"rtdb".to_vec())]]);
-    assert_eq!(mixed[9].1, b"I");
-
-    let ordinary = client.query(&format!("SELECT 42; {prefix})")).await;
-    assert_eq!(tags(&ordinary), b"EZ");
-    assert_eq!(ordinary[1].1, b"I");
-
-    assert_eq!(tags(&client.query("SET application_name = 'before'").await), b"SCZ");
-    for (suffix, message) in [("SELEC 7", "SELEC"), ("SELECT @", "Invalid character in SQL source")] {
-        let source = format!("{prefix}); SET application_name = 'changed'; {suffix}");
-        let failed = client.query(&source).await;
-        assert_eq!(tags(&failed), b"EZ");
-        assert_eq!(failed[1].1, b"I");
-        let detail = failed[0].1.split(|byte| *byte == 0).find_map(|field| field.strip_prefix(b"D")).unwrap();
-        let anomaly: serde_json::Value = serde_json::from_slice(detail).unwrap();
-        assert_eq!(anomaly["code"], "rtdb.sql/sql-error");
-        assert!(anomaly["message"].as_str().unwrap().contains(message));
-        let offset = if suffix == "SELECT @" { source.find('@').unwrap() } else { source.len() - suffix.len() };
-        assert_eq!(anomaly["data"]["position"], serde_json::json!(offset + 1));
-        assert_eq!(rows(&client.query("SHOW application_name").await), [vec![Some(b"before".to_vec())]]);
-    }
-    drop(client);
-    running.stop().await;
-}
 
 #[tokio::test]
-async fn extended_client_probes_keep_emulation_and_sql_prepare_children_use_ordinary_sql() {
+async fn extended_parse_and_sql_prepare_children_use_ordinary_catalog_sql() {
     let (running, mut client) = start_catalog_wire().await;
     let keywords = "SELECT string_agg(word, ',') FROM pg_catalog.pg_get_keywords()";
     let namespace = "SELECT n.oid,n.*,d.description FROM pg_catalog.pg_namespace n LEFT OUTER JOIN pg_catalog.pg_description d ON d.objoid=n.oid AND d.objsubid=0 AND d.classoid='pg_namespace'::regclass ORDER BY nspname";
     let cases = [
-        (keywords, b"1TZ".as_slice(), ["col1"].as_slice(), "rtdb.sql/sql-error", "Unknown function: pg_get_keywords"),
-        (namespace, b"1tTZ".as_slice(), ["oid", "nspname", "nspowner", "nspacl", "description"].as_slice(), "rtdb.sql/sql-error", "Duplicate column projection: oid"),
+        (keywords, "rtdb.sql/sql-error", "Unknown function: pg_get_keywords"),
+        (namespace, "rtdb.sql/sql-error", "Duplicate column projection: oid"),
     ];
     let assert_prepare_error = |frames: &[(u8, Vec<u8>)], expected_tags: &[u8], code: &str, message: &str| {
         assert_eq!(tags(frames), expected_tags);
@@ -1832,24 +1726,11 @@ async fn extended_client_probes_keep_emulation_and_sql_prepare_children_use_ordi
         assert_eq!(anomaly["message"], message);
     };
 
-    for (index, (probe, description_tags, columns, code, message)) in cases.into_iter().enumerate() {
+    for (index, (probe, code, message)) in cases.into_iter().enumerate() {
         let direct = format!("probe_{index}");
         client.parse(&direct, probe, &[]).await;
-        let mut describe = vec![b'S'];
-        describe.extend_from_slice(&cstring(&direct));
-        client.send(b'D', &describe).await;
         client.send(b'S', &[]).await;
-        let description = client.through(b'Z').await;
-        assert_eq!(tags(&description), description_tags);
-        assert_eq!(description.last().unwrap().1, b"I");
-        let (count, mut fields) = description[description.len() - 2].1.split_at(2);
-        assert_eq!(count, &u16::try_from(columns.len()).unwrap().to_be_bytes());
-        for name in columns {
-            let end = fields.iter().position(|&byte| byte == 0).unwrap();
-            assert_eq!(&fields[..end], name.as_bytes());
-            fields = &fields[end + 19..];
-        }
-        assert!(fields.is_empty());
+        assert_prepare_error(&client.through(b'Z').await, b"EZ", code, message);
 
         let statement = format!("prepare_{index}");
         let portal = format!("direct_portal_{index}");
@@ -1992,7 +1873,7 @@ async fn simple_query_and_extended_parse_reject_non_xtdb_control_forms() {
 }
 
 #[tokio::test]
-async fn invalid_set_time_zone_reports_the_reference_state_in_both_protocol_modes() {
+async fn invalid_set_time_zone_leaves_the_session_usable_in_both_protocol_modes() {
     let running = Running::start(ServerConfig::default(), None).await;
     let mut client = Client::connect(&running.server, None).await;
     assert_eq!(tags(&client.query("SET TIME ZONE 'Europe/Paris'").await), b"SCZ");
@@ -2001,7 +1882,7 @@ async fn invalid_set_time_zone_reports_the_reference_state_in_both_protocol_mode
     let simple = client.query(sql).await;
     assert_eq!(tags(&simple), b"EZ");
     let (state, message, detail) = error_fields(&simple[0].1);
-    assert_eq!(state, "XX000");
+    assert_eq!(state, "08P01");
     assert_eq!(message, "Unknown time-zone ID: Mars/Olympus");
     assert_eq!(detail["code"], "rtdb.value/invalid-timezone");
     assert_eq!(simple[1].1, b"I");

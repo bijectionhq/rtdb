@@ -46,8 +46,6 @@ The error message uses the normalized statement batch, and the structured detail
 Shared control parsing and execution live in `rtdb-sql` and `rtdb-node`.
 Parse/Bind/Describe/Execute/Close/Flush/Sync retain named prepared statements and portals across protocol messages.
 Extended Parse validates the grammar of every SQL `PREPARE` body before sending ParseComplete.
-Extended Parse charges any increase in the temporary syntax estimate between the complete Parse SQL input and the DBeaver namespace replacement.
-The original input classification and any supplemental syntax charge stay reserved through ordinary SQL preparation.
 Prepared statements admit their projected parameter OID capacity before expanding it.
 A Bind admits its typed argument slots, reservation handles and retained portal name before creating the argument vectors.
 The portal carries the charge through argument and cursor release.
@@ -77,7 +75,6 @@ SHOW describes zero parameters, and other classic controls describe only NoData.
 Describing a prepared COPY FROM STDIN returns an empty ParameterDescription followed by NoData.
 BEGIN, SET TRANSACTION, SET TIME ZONE, and SET AWAIT_TOKEN use the OID list supplied in Parse when decoding non-null Bind arguments.
 OID zero decodes as text, and a missing OID for one of these arguments reports the reference's `XX000` error.
-The keyword probe always describes and sends text.
 A query Bind with multiple result format codes reports the format list and result column count if their lengths differ.
 Direct DML Bind requires matching argument and OID counts and a declared type for each non-null value.
 SQL EXECUTE derives its DML argument types from expressions; SQL argument-width validation occurs during submission and transaction resolution.
@@ -88,9 +85,7 @@ Execute limits suspend the portal even when the limit exactly matches the remain
 Statement close releases portals bound from that registration, including portals that execute a different statement through SQL EXECUTE.
 Transaction completion releases transaction-scoped portals.
 
-The frontend preserves the reference's JDBC type-lookup exception inside a write transaction and its DBeaver projection rewrite from issue 4528.
-It also preserves the canned keyword response.
-SQL `PREPARE` bodies use ordinary SQL preparation for both queries.
+Queries from all clients and SQL `PREPARE` bodies use ordinary SQL preparation.
 Startup `options` extracts `-c name=value` assignments with the reference's ASCII word grammar and echoes the original parameter.
 The server read-only flag applies to DML and COPY IN.
 COPY IN also enforces the connection's read-only transaction state.
@@ -129,18 +124,11 @@ Inside an explicit transaction, all batches remain buffered until the user's com
 Keyword document keys use the source normalization, including `:xt/id` to `_id`; the literal string `xt/id` remains a different key.
 
 Frame, parameter, environment, prepared-registration, portal-descriptor, decoded-row, and encoded-value owners retain memory reservations.
-Simple Query recognizes empty, line-comment-only, leading-semicolon and locale-independent keyword probe markers on the whole message before tokenization.
+Simple Query recognizes empty, line-comment-only and leading-semicolon markers on the whole message before tokenization.
 The marker check left-trims Java whitespace and removes one semicolon at the end or before the final line terminator, allowing ASCII regex whitespace after the semicolon.
 A leading semicolon that survives that check returns NoData and a zero-row command tag.
 The empty marker returns EmptyQueryResponse.
-A normalized message selects the keyword marker when its prefix lowercases to `select string_agg(word, ',') from pg_catalog.pg_get_keywords()` under every Java default locale.
-It ignores the rest of the message and returns NoData, one text row containing `xtdb`, and the `SELECT 1` command tag.
-When the normalized whole-message prefix is locale-dependent, Simple Query validates the full message lexically and recognizes keyword probes per range using ASCII case-insensitive prefix matching.
-A matching range bypasses SQL grammar checks and returns RowDescription, one text row containing `xtdb`, and the `SELECT 1` command tag.
-Every other range must pass grammar validation before any statement runs.
 On success the markers preserve an existing explicit transaction's status and settle an implicit transaction through the normal Simple Query path.
-The DBeaver namespace query rewrite matches the complete normalized Simple message before tokenization.
-The namespace query keeps its original projection when it appears in a multi-statement message.
 Ordinary Simple Query retains the batch's parsed syntax before any statement can change the session.
 The grammar validates nested PREPARE statements and requires a statement between separators.
 The tokenizer charges the located-token array as it grows and releases it after syntax construction.

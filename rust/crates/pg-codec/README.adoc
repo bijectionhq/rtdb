@@ -22,7 +22,7 @@ Their output allocations must remain covered until transferred into another char
 
 Text input follows `core/src/main/kotlin/xtdb/pgwire/PgType.kt`, `PgTypes.kt`, and the Arrow object writer's value-type choices.
 `bytea` text input decodes the PostgreSQL hexadecimal and escape forms.
-Text Bind accepts JVM hexadecimal floating-point literals and type suffixes for `real` and `double precision` scalars and arrays.
+Text Bind uses native float parsing for `real` and `double precision` scalars and arrays.
 Binary `text[]` Bind accepts null elements with either the nullable header flag or the legacy zero flag.
 Text `integer[]` and `bigint[]` Bind preserve null elements through execution.
 Binary numerics follow `NumericBin` framing, including the pinned sign bit for zero.

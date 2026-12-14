@@ -8,6 +8,13 @@ pub(crate) fn protocol(message: impl Into<String>) -> Anomaly {
     Anomaly::from_code(PROTOCOL_VIOLATION, message)
 }
 
+pub(crate) fn failed_transaction() -> Anomaly {
+    Anomaly::from_code(
+        rtdb_session::errors::TX_FAILED,
+        "current transaction is aborted, commands ignored until ROLLBACK is received",
+    )
+}
+
 pub(crate) fn network(error: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(CONNECTION_ERROR, error.to_string())
 }
