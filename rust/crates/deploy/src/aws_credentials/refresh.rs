@@ -76,6 +76,7 @@ impl<C: Clone> Refreshing<C> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::errors::{AWS_CREDENTIALS, TOKEN_FILE};
     use std::{future::ready, sync::atomic::{AtomicI64, Ordering}};
     use rtdb_value::error::Anomaly;
 
@@ -93,18 +94,16 @@ mod tests {
         let clock = Arc::new(Clock::default());
         let cache = Refreshing::new(clock.clone(), Duration::from_secs(60));
         let expires_at = WallTime::from_secs(120).unwrap();
-        let unavailable = crate::errors::AWS_CREDENTIALS;
-        let invalid = crate::errors::TOKEN_FILE;
         let failure = |code| ready(Err(Anomaly::from_code(code, "failed to refresh")));
         assert_eq!(cache.get_or_refresh(|| ready(Ok(("first", CredentialLifetime::ExpiresAt(expires_at))))).await.unwrap(), "first");
 
         clock.0.store(70_000_000, Ordering::Relaxed);
-        assert_eq!(cache.get_or_refresh(|| failure(unavailable)).await.unwrap(), "first");
-        assert_eq!(cache.get_or_refresh(|| failure(invalid)).await.unwrap_err().code, invalid);
+        assert_eq!(cache.get_or_refresh(|| failure(AWS_CREDENTIALS)).await.unwrap(), "first");
+        assert_eq!(cache.get_or_refresh(|| failure(TOKEN_FILE)).await.unwrap_err().code, TOKEN_FILE);
 
         assert_eq!(cache.get_or_refresh(|| {
             clock.0.store(expires_at.as_micros(), Ordering::Relaxed);
-            failure(unavailable)
-        }).await.unwrap_err().code, unavailable);
+            failure(AWS_CREDENTIALS)
+        }).await.unwrap_err().code, AWS_CREDENTIALS);
     }
 }
