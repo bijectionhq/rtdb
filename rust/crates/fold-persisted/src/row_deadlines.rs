@@ -664,7 +664,7 @@ impl<'a> RowDeadlineIndex<'a> {
                 let mut unchanged = encoded.is_none();
                 if let Some(root) = &base {
                     let range = key.clone()..strictly_after(key.clone());
-                    cow_tree::visit(&self.pages, root, range, &|_| true, self.memory, |row| {
+                    rtdb_cow_tree::visit(&self.pages, root, range, &|_| true, self.memory, |row| {
                         unchanged = encoded.as_deref() == Some(row.value.as_slice());
                         Ok(false)
                     }).await?;
