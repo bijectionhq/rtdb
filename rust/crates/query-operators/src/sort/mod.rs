@@ -48,25 +48,36 @@ fn merge_sort(
     let mid = len / 2;
     merge_sort(&mut values[..mid], &mut scratch[..mid], compare)?;
     merge_sort(&mut values[mid..], &mut scratch[mid..], compare)?;
-    let (mut left, mut right, mut out) = (0usize, mid, 0usize);
-    while left < mid && right < len {
-        if compare(values[left], values[right])? != Ordering::Greater {
-            scratch[out] = values[left];
-            left += 1;
+    let (left, right) = values.split_at(mid);
+    let mut output = scratch.iter_mut();
+    merge_ordinals(left.iter().copied().map(Ok), right.iter().copied().map(Ok), compare, |ordinal| {
+        *output.next().expect("Each input ordinal is written once") = ordinal;
+        Ok(())
+    })?;
+    values.copy_from_slice(scratch);
+    Ok(())
+}
+
+fn merge_ordinals(
+    mut left: impl Iterator<Item = Result<usize>>,
+    mut right: impl Iterator<Item = Result<usize>>,
+    compare: &mut impl FnMut(usize, usize) -> Result<Ordering>,
+    mut write: impl FnMut(usize) -> Result<()>,
+) -> Result<()> {
+    let mut left_head = left.next().transpose()?;
+    let mut right_head = right.next().transpose()?;
+    while let (Some(a), Some(b)) = (left_head, right_head) {
+        if compare(a, b)? == Ordering::Greater {
+            write(b)?;
+            right_head = right.next().transpose()?;
         } else {
-            scratch[out] = values[right];
-            right += 1;
+            write(a)?;
+            left_head = left.next().transpose()?;
         }
-        out += 1;
     }
-    if left < mid {
-        scratch[out..out + (mid - left)].copy_from_slice(&values[left..mid]);
-        out += mid - left;
+    for ordinal in left_head.into_iter().map(Ok).chain(left).chain(right_head.into_iter().map(Ok)).chain(right) {
+        write(ordinal?)?;
     }
-    if right < len {
-        scratch[out..out + (len - right)].copy_from_slice(&values[right..len]);
-    }
-    values.copy_from_slice(&scratch[..len]);
     Ok(())
 }
 
@@ -161,4 +172,34 @@ fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> rt
 
 pub fn sort_size_error() -> rtdb_value::error::Anomaly {
     rtdb_value::error::Anomaly::from_code(crate::errors::SORT_SIZE, "Sort state exceeds addressable memory")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ordinal_merge_compares_the_right_half_first_and_keeps_stable_ties() {
+        let mut ordinals = [0, 1, 2];
+        let mut compared = Vec::new();
+        let keys = [0, 1, 1];
+        stable_sort(&mut ordinals, |left, right| {
+            compared.push((left, right));
+            Ok(keys[left].cmp(&keys[right]))
+        }).unwrap();
+        assert_eq!(compared, [(1, 2), (0, 1)]);
+        assert_eq!(ordinals, [0, 1, 2]);
+    }
+
+    #[test]
+    fn ordinal_merge_stops_at_the_first_comparison_refusal() {
+        let mut ordinals = [0, 1, 2];
+        let mut compared = Vec::new();
+        let refused = stable_sort(&mut ordinals, |left, right| {
+            compared.push((left, right));
+            Err(sort_size_error())
+        }).unwrap_err();
+        assert_eq!(refused, sort_size_error());
+        assert_eq!(compared, [(1, 2)]);
+    }
 }

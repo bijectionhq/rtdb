@@ -9,6 +9,10 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Standing items
 
+- pc-d12 stable ordinal merge extraction.
+  Run `cargo test --locked -p rtdb-query-operators --lib ordinal_merge_`.
+  Qualify the exact oriented comparison sequence, stable ties and first refusal.
+
 - pc-d12 SQL PATCH document custody.
   Run `cargo test --locked -p rtdb-columnar --lib document_builder_funds_selected_rows_through_arrow_conversion` and `cargo test --locked -p rtdb-resolve --lib sql_inserts_patches_and_updates_store_the_iid_their_transaction_derives_from_each_id`.
   Qualify retained row order and presence, failed acquisition before cell decoding, and simultaneous row/Arrow funding at conversion.
