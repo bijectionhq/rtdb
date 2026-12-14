@@ -7278,3 +7278,7 @@ Rust regressions and the new static mutation control are written and remain unru
 - pc-d37 exact reads for retained census keys and direct lookup cutoff.
   Run `cargo test --locked -p rtdb-cell --lib a_complete_listing_does_not_withdraw_an_unresolved_previously_known_member`, `cargo test --locked -p rtdb-cell --lib a_later_name_page_progresses_while_earlier_point_reads_stall`, and `cargo test --locked -p rtdb-cell --lib a_listing_timeout_preserves_exact_withdrawal_evidence`.
   Qualify the membership source mutants and malformed-page cases, and exercise exact provider misses and an exact key read that settles at the caller or key deadline.
+
+- pc-d37 pool placement and balancing capacity.
+  Run `cargo test --locked -p rtdb-cell --lib placement_excludes_stale_and_saturated_views_and_weights_the_rest_by_free_capacity`, `cargo test --locked -p rtdb-cell --lib an_interrupted_census_still_supplies_positive_member_evidence`, and `cargo test --locked -p rtdb-cell --lib an_unreadable_advertisement_does_not_block_the_first_membership_view`.
+  Qualify the route-journal placement mutants, a pool crossing refresh equality between admission I/O and selection, and balancing against an enumerated partial census.

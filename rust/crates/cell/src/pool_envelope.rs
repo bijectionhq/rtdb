@@ -45,14 +45,32 @@ impl From<PoolClass> for String {
 /// Protects room for rising load while distributing births across the eligible pools.
 const ADMISSION_FREE_SHARE: f64 = 0.15;
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum PlacementCapacity {
+    Available(f64),
+    Insufficient,
+    Unknown,
+}
+
 impl PoolHeadroom {
-    pub(crate) fn placement_weight(&self, now: Millis) -> Option<f64> {
+    fn placement_capacity(&self, now: Millis) -> PlacementCapacity {
+        if now >= self.refresh_by_millis { return PlacementCapacity::Unknown; }
+        let CensusCoverage::Enumerated(unreadable) = self.coverage else { return PlacementCapacity::Unknown; };
         let available_nodes = f64::from(self.live_nodes.saturating_sub(self.draining_nodes));
-        let CensusCoverage::Enumerated(unreadable) = self.coverage else { return None };
-        let upper_bound = available_nodes + unreadable as f64;
-        (self.refresh_by_millis > now && available_nodes > 0.0
-            && self.free_node_capacity >= upper_bound * ADMISSION_FREE_SHARE)
-            .then_some(self.free_node_capacity)
+        let saturated_bound = available_nodes + unreadable as f64;
+        if available_nodes > 0.0 && self.free_node_capacity >= saturated_bound * ADMISSION_FREE_SHARE {
+            PlacementCapacity::Available(self.free_node_capacity)
+        } else if unreadable == 0 {
+            PlacementCapacity::Insufficient
+        } else {
+            PlacementCapacity::Unknown
+        }
+    }
+}
+
+impl Membership {
+    pub(crate) fn placement_capacity(&self, pool: &Pool, now: Millis) -> PlacementCapacity {
+        self.pool(pool).map_or(PlacementCapacity::Unknown, |view| view.headroom(now).placement_capacity(now))
     }
 }
 
@@ -212,12 +230,19 @@ mod tests {
             summary_version: 1, updated_at_millis: 900, refresh_by_millis: refresh_by,
             live_nodes: 4, draining_nodes: 0, coverage: CensusCoverage::Enumerated(0), free_node_capacity: free,
         };
-        assert_eq!(share(2.0, now).placement_weight(now), None);
-        assert_eq!(share(0.5, now + 1).placement_weight(now), None);
-        let narrow = share(0.75, now + 1).placement_weight(now).unwrap();
-        let incomplete = PoolHeadroom { coverage: CensusCoverage::Enumerated(2), ..share(0.75, now + 1) };
-        assert_eq!(incomplete.placement_weight(now), None);
-        let wide = share(3.0, now + 1).placement_weight(now).unwrap();
+        use PlacementCapacity::{Available, Insufficient, Unknown};
+
+        assert_eq!(share(2.0, now).placement_capacity(now), Unknown);
+        assert_eq!(share(0.5, now + 1).placement_capacity(now), Insufficient);
+        assert_eq!(share(0.75, now + 1).placement_capacity(now), Available(0.75));
+        let partial = PoolHeadroom { coverage: CensusCoverage::Enumerated(2), ..share(0.75, now + 1) };
+        assert_eq!(partial.placement_capacity(now), Unknown);
+        let covered_bound = PoolHeadroom { free_node_capacity: 1.0, ..partial };
+        assert_eq!(covered_bound.placement_capacity(now), Available(1.0));
+        let incomplete = PoolHeadroom { coverage: CensusCoverage::Incomplete, ..covered_bound };
+        assert_eq!(incomplete.placement_capacity(now), Unknown);
+        let (narrow, wide) = (0.75, 3.0);
+        assert_eq!(share(wide, now + 1).placement_capacity(now), Available(wide));
         let mut wide_wins = 0;
         for id in 1..=128 {
             let database = Db(uuid::Uuid::from_u128(id));

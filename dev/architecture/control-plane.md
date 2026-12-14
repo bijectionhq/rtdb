@@ -149,6 +149,10 @@ Absence, total pool headroom and member-derived balancing pressure require a com
 
 A pool publishes its envelope (round 28 converged item 3), its limits and headroom in one record, through `rtdb.cell.v1` `Cell.PoolEnvelope`, for clients placing databases and for Control deciding when a class needs another pool.
 The limits (`PoolLimits`: the node bound `maxNodes`, the databases one node holds awake, a database's retained-byte quota and largest record) are the pool root's node configuration, which every node of the pool runs under.
+Membership projects fresh placement capacity separately from observed load.
+An enumerated unreadable member counts as saturated when computing a safe weight.
+Insufficient headroom requires complete coverage.
+Control reprojects capacity after reading class, storage domain and Open route admission.
 The headroom (`PoolHeadroom`) is the pool's membership summary: its version and refresh deadline, the live and draining nodes, and the free share `1 - utilization` summed over the live nodes taking placement.
 A node answers from the complete `PoolView` it already holds (`PoolEnvelopeSource`) in time linear in the pool's members.
 It refuses Unavailable until it has a complete view.

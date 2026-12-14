@@ -33,7 +33,7 @@ use crate::lifecycle::desk::{
 use crate::membership::{ControlQuery, ControlRank, Membership};
 use crate::name::DatabaseName;
 use crate::peer::{self, Answer, Dialer, Handler};
-use crate::pool_envelope::{PoolClass, placement_pool};
+use crate::pool_envelope::{PlacementCapacity, PoolClass, placement_pool};
 use rtdb_standing::ReceiptKey;
 use crate::records::{
     ControlFamily, ControlRecords, DatabaseClass, DropOrigin, FounderRaise, HistoryPolicy,
@@ -345,10 +345,10 @@ impl ControlPlane {
     async fn choose_pool(&self, desired: &PoolClass, db: Db, domain: Option<&Domain>, exclude: Option<&Pool>) -> Result<Pool> {
         let records = self.desk.records();
         let now = crate::wall_millis(self.wall.as_ref());
-        let mut candidates = Vec::new();
-        for (pool, view) in self.membership().pool_views() {
+        let mut open = Vec::new();
+        for (pool, _) in self.membership().pool_views() {
             if exclude == Some(&pool) { continue; }
-            let Some(weight) = view.headroom(now).placement_weight(now) else { continue };
+            if !matches!(self.membership().placement_capacity(&pool, now), PlacementCapacity::Available(_)) { continue; }
             if records.pool_class(&pool).await?.as_ref() != Some(desired) {
                 continue;
             }
@@ -358,11 +358,16 @@ impl ControlPlane {
                 continue;
             }
             match records.require_open_route_pool(self.desk.cell(), &pool).await {
-                Ok(()) => candidates.push((pool, weight)),
+                Ok(()) => open.push(pool),
                 Err(error) if error.code == crate::errors::POOL_CLOSED => {}
                 Err(error) => return Err(error),
             }
         }
+        let now = crate::wall_millis(self.wall.as_ref());
+        let candidates = open.into_iter().filter_map(|pool| {
+            let PlacementCapacity::Available(weight) = self.membership().placement_capacity(&pool, now) else { return None; };
+            Some((pool, weight))
+        }).collect();
         placement_pool(db, candidates).ok_or_else(|| {
             Anomaly::from_code(crate::errors::NO_NODE, format!("No open pool of class {} has headroom", desired.as_str()))
         })

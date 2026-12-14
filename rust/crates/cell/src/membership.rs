@@ -1086,7 +1086,10 @@ mod tests {
         Arc::make_mut(&mut view.summary).coverage = CensusCoverage::Incomplete;
         assert_eq!(view.by_node(&healthy.node, 25), MemberStatus::Live(healthy.clone()));
         assert_eq!(view.by_node(&NodeId::new("other"), 25), MemberStatus::Unknown);
-        assert!(view.headroom(25).placement_weight(25).is_none());
+        let pool = Pool::new("pool");
+        let membership = Membership::default();
+        membership.replace(&pool, None, Some(view));
+        assert_eq!(membership.placement_capacity(&pool, 25), crate::pool_envelope::PlacementCapacity::Unknown);
     }
 
     fn node_member(node: &str, expires_at: Millis, draining: bool) -> MemberRecord {
@@ -1137,7 +1140,7 @@ mod tests {
         assert_eq!(view.by_node(&healthy.node, now), MemberStatus::Live(healthy.clone()));
         assert_eq!(view.by_node(&unreadable, now), MemberStatus::Unknown);
         assert_eq!(view.by_writer_key([0; 32], now), MemberStatus::Unknown);
-        assert!(view.headroom(now).placement_weight(now).is_some());
+        assert!(matches!(membership.placement_capacity(&pool, now), crate::pool_envelope::PlacementCapacity::Available(_)));
 
         assert!(records.members().delete_tagged(&key, &tag).await.unwrap());
         publish(&membership, &registers, &pool, wall.as_ref()).await;

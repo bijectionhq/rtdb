@@ -79,20 +79,23 @@ impl ControlPlane {
         let now = crate::wall_millis(self.wall.as_ref());
         let mut classes = BTreeMap::<PoolClass, Vec<Pool>>::new();
         let mut pressure = BTreeMap::new();
-        for (pool, view) in self.membership().pool_views() {
+        for (pool, _) in self.membership().pool_views() {
             if let Some(class) = records.pool_class(&pool).await? {
                 let journal = journals.entry(pool.clone()).or_default();
                 if let Err(error) = journal.refresh(records, cell, &pool, now).await {
                     tracing::debug!(pool = pool.as_str(), code = %error.code, "The journal rate was unavailable");
                 }
-                pressure.insert(pool.clone(), PoolPressure::observe(&view, journal, now));
+                let observed_at = crate::wall_millis(self.wall.as_ref());
+                let observed = self.membership().pool(&pool)
+                    .map_or_else(PoolPressure::default, |view| PoolPressure::observe(&view, journal, observed_at));
+                pressure.insert(pool.clone(), observed);
                 classes.entry(class).or_default().push(pool);
             }
         }
         journals.retain(|pool, _| pressure.contains_key(pool));
         let pressure = &pressure;
         stream::iter(classes).for_each_concurrent(CANDIDATES, |(class, pools)| async move {
-            if let Err(error) = self.balance_class(&class, &pools, pressure, now).await {
+            if let Err(error) = self.balance_class(&class, &pools, pressure).await {
                 tracing::debug!(class = class.as_str(), code = %error.code, "The class balance step was deferred");
             }
         }).await;
@@ -103,7 +106,7 @@ impl ControlPlane {
         self.desk.records().store().family(ControlFamily::PoolClassBalance.declaration())
     }
 
-    async fn balance_class(&self, class: &PoolClass, pools: &[Pool], pressure: &BTreeMap<Pool, PoolPressure>, now: i64) -> Result<()> {
+    async fn balance_class(&self, class: &PoolClass, pools: &[Pool], pressure: &BTreeMap<Pool, PoolPressure>) -> Result<()> {
         let key = ControlFamily::PoolClassBalance.key(self.desk.cell().as_str(), &[class.as_str()])?;
         let tenures = self.class_tenures();
         let observed = tenures.read(&key).await?;
@@ -133,7 +136,7 @@ impl ControlPlane {
             None => {
                 let available = match self.find_drain_work(class, pools).await? {
                     Some(work) => Some(work),
-                    None => self.find_pressure_work(pools, pressure, now).await?,
+                    None => self.find_pressure_work(pools, pressure).await?,
                 };
                 let Some(work) = available else { return Ok(()) };
                 let value = ClassTenure { holder: self.instance, work: Some(work.clone()) };
@@ -194,7 +197,7 @@ impl ControlPlane {
     }
 
     async fn find_pressure_work(
-        &self, pools: &[Pool], pressure: &BTreeMap<Pool, PoolPressure>, now: i64,
+        &self, pools: &[Pool], pressure: &BTreeMap<Pool, PoolPressure>,
     ) -> Result<Option<BalanceWork>> {
         let records = self.desk.records();
         let cell = self.desk.cell();
@@ -206,17 +209,19 @@ impl ControlPlane {
                 Err(error) => return Err(error),
             }
             if let Some(domain) = records.pool_domain(pool).await? {
-                let weight = self.membership().pool(pool).and_then(|view| view.headroom(now).placement_weight(now));
-                open.insert(pool.clone(), (domain, weight));
+                open.insert(pool.clone(), domain);
             }
         }
-        for (source, (domain, _)) in &open {
+        for (source, domain) in &open {
             let source_load = &pressure[source];
             for database in source_load.hot_databases() {
                 let Some(route) = records.read_route(cell, database).await? else { continue };
                 if route.value.pool != *source { continue; }
-                let candidates = open.iter().filter_map(|(pool, (candidate_domain, weight))| {
-                    let weight = (*weight)?;
+                let now = crate::wall_millis(self.wall.as_ref());
+                let candidates = open.iter().filter_map(|(pool, candidate_domain)| {
+                    let PlacementCapacity::Available(weight) = self.membership().placement_capacity(pool, now) else {
+                        return None;
+                    };
                     (pool != source && candidate_domain == domain && pressure[pool].accepts(source_load, database))
                         .then(|| (pool.clone(), weight))
                 }).collect();
@@ -244,6 +249,10 @@ impl ControlPlane {
                 .is_some_and(|bound| bound.value.database == route.database) => Some(DatabaseName::parse(&name)?),
             _ => None,
         };
+        let now = crate::wall_millis(self.wall.as_ref());
+        if !matches!(self.membership().placement_capacity(&to, now), PlacementCapacity::Available(_)) {
+            return Ok(None);
+        }
         Ok(Some(BalanceWork::Move(BalanceMove {
             db: route.database, name, from: route.pool, to, generation: route.generation,
             order: Uuid::new_v4(),

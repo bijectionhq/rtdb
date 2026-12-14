@@ -185,7 +185,7 @@
         "rust/crates/cell/src/control.rs"
       ],
       "require": {
-        "placement uses fresh headroom and the requested class of open pools": "let Some\\(weight\\) = view\\.headroom\\(now\\)\\.placement_weight\\(now\\) else \\{ continue \\};\\s+if records\\.pool_class\\(&pool\\)\\.await\\?\\.as_ref\\(\\) != Some\\(desired\\) \\{\\s+continue;\\s+\\}[\\s\\S]*?match records\\.require_open_route_pool\\(self\\.desk\\.cell\\(\\), &pool\\)\\.await \\{\\s+Ok\\(\\(\\)\\) => candidates\\.push\\(\\(pool, weight\\)\\),",
+        "placement uses fresh headroom and the requested class of open pools": "if !matches!\\(self\\.membership\\(\\)\\.placement_capacity\\(&pool, now\\), PlacementCapacity::Available\\(_\\)\\) \\{ continue; \\};?\\s*if records\\.pool_class\\(&pool\\)\\.await\\?\\.as_ref\\(\\) != Some\\(desired\\) \\{\\s+continue;\\s+\\}[\\s\\S]*?pool_domain\\(&pool\\)\\.await\\?\\.as_ref\\(\\) != Some\\(domain\\)[\\s\\S]*?match records\\.require_open_route_pool\\(self\\.desk\\.cell\\(\\), &pool\\)\\.await \\{\\s*Ok\\(\\(\\)\\) => open\\.push\\(pool\\),[\\s\\S]*?let now = crate::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\);\\s*let candidates = open\\.into_iter\\(\\)\\.filter_map\\(\\|pool\\| \\{\\s*let PlacementCapacity::Available\\(weight\\) = self\\.membership\\(\\)\\.placement_capacity\\(&pool, now\\)",
         "placed creation dispatches only through the reserved pool and name": "records\\.create_named\\(cell, db, &record\\)\\.await\\?;[\\s\\S]*?\\.filter\\(\\|reserved\\| reserved\\.owner == owner && reserved\\.request == fingerprint\\s*&& reserved\\.stale_work_bound_micros == request\\.stale_work_bound_micros\\)[\\s\\S]*?let pool = reserved\\.pool;[\\s\\S]*?records\\.reserve_create_name\\(cell, &pool, request\\.name\\.as_str\\(\\), db\\)\\.await\\?;[\\s\\S]*?LifecycleRequest::Create \\{\\s+name: request\\.name, pool,",
         "fork route publication is authorized at its chosen destination": "let disposition = records\\.fork_disposition\\(&reservation, db\\)\\.await\\?;[\\s\\S]*?=> binding\\.name == name,[\\s\\S]*?\\|\\| records\\.birth_pool\\(cell, db\\)\\.await\\?\\.as_ref\\(\\) != Some\\(&pool\\)"
       }
@@ -270,6 +270,14 @@
       "require": {
         "the route reservation releases a terminal loser after receipt settlement": "(?s)let settlement = self\\.with_receipt\\(.*?let outcome = match settlement.*?else if matches!\\(outcome, LifecycleOutcome::Refused \\{ \\.\\. \\}\\) \\{\\s*self\\.records\\.abort_admitted_move\\(&self\\.cell, database, pool, order\\)\\.await\\?;",
         "a move dispatch failure becomes a loser only on witnessed terminal source": "(?s)async fn execute_selected_route_move.*?Err\\(error\\) if \\(error\\.code == STANDING_STATE \\|\\| error\\.code == rtdb_writer::errors::WRITER_QUARANTINED\\s*\\|\\| error\\.code == rtdb_log::errors::HEAD_MOVED \\|\\| error\\.is_gone\\(\\)\\)\\s*&& self\\.move_source_ended_without_moving\\(source, database\\)\\.await\\? =>\\s*\\{\\s*Ok\\(LifecycleOutcome::Refused"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/pool_envelope.rs"
+      ],
+      "require": {
+        "placement weighs only current enumerated coverage and refuses to certify an unknown shortfall": "fn placement_capacity\\(&self, now: Millis\\) -> PlacementCapacity \\{\\s*if now >= self\\.refresh_by_millis \\{ return PlacementCapacity::Unknown; \\}\\s*let CensusCoverage::Enumerated\\(unreadable\\) = self\\.coverage else \\{ return PlacementCapacity::Unknown; \\};[\\s\\S]*?let saturated_bound = available_nodes \\+ unreadable as f64;[\\s\\S]*?self\\.free_node_capacity >= saturated_bound \\* ADMISSION_FREE_SHARE[\\s\\S]*?else if unreadable == 0 \\{\\s*PlacementCapacity::Insufficient\\s*\\} else \\{\\s*PlacementCapacity::Unknown"
       }
     }
   ]

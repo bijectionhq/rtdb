@@ -1104,6 +1104,21 @@ rule PoolClassOwnerDrainsClosedPools {
         db.pool = chosen_pool
 }
 
+rule PoolPlacementConsidered {
+    -- Placement can use a fresh enumerated census that treats each unreadable member as saturated.
+    -- Unknown coverage supplies no destination weight.
+    -- When unreadable members remain, a lower bound that fails the threshold cannot certify that a pool is full.
+    -- The weight is projected again after checking class, storage domain and Open route admission.
+    when: PoolPlacementRead(pool, observation, now, result)
+    requires: observation.pool == pool
+
+    ensures:
+        if result.has_weight:
+            now < observation.refresh_by and observation.enumerated_census
+        if result.insufficient:
+            now < observation.refresh_by and observation.complete_census
+}
+
 rule PoolClassOwnerMovesObservedHotDatabases {
     -- The class owner gives Closed pools priority and also balances Open pools that exceed the headroom envelope.
     -- It uses the R20 physical append rate and pool writer capacity, the R13 read rate and follower target, and the per-pool journal rate at its cursor retention budget.
