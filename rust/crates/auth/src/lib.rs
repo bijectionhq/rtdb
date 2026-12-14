@@ -1141,7 +1141,7 @@ mod tests {
     impl MemRegister {
         fn observed(&self) -> PoolRoots {
             let (roots, signer) = self.0.lock().unwrap().clone();
-            PoolRoots::new(CellName::try_from("cell".to_owned()).unwrap(), PoolName::try_from("pool".to_owned()).unwrap(), roots, signer)
+            PoolRoots::new(CellName::try_from("cell".to_owned()).unwrap(), PoolName::try_from("pool".to_owned()).unwrap(), roots, signer).in_stream(rtdb_trust::capability::RootStream::new([9; 32], [9; 16]).unwrap())
         }
     }
     impl RootRegisterWrite for MemRegister {
