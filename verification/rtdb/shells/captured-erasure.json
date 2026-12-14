@@ -120,8 +120,8 @@
       ],
       "require": {
         "decoded and encoded row masks match any attached unit by digest": "fn closes_any\\(masks: &LineageErasures, units: &\\[UnitDigest\\]\\) -> bool \\{\\s*units\\.iter\\(\\)\\.any\\(\\|unit\\| masks\\.closes\\(&unit\\.0\\)\\)\\s*\\}[\\s\\S]*?event_mask::<Anomaly>\\(masks, table, header, \\|_\\| Ok\\(closes_any\\(masks, &read_event_units\\(\\)\\?\\)\\)\\)[\\s\\S]*?attachment_digests\\(columns, cells\\.get\\(\\*column\\)\\)\\s*\\.map_or\\(true, \\|units\\| closes_any\\(masks, &units\\)\\)",
-        "an attachment-only match redacts after checking the exact event coordinate": "match masks\\.slot\\(table, header\\.iid, header\\.system_from, version\\.transaction_version\\(\\)\\.0, version\\.ordinal\\(\\)\\) \\{\\s*Some\\(Slot::Erased\\) => EventMask::Erase,\\s*Some\\(Slot::Tombstone\\) => EventMask::Delete,\\s*None => \\{\\s*let columns = unit_mask_columns\\(masks, table\\);\\s*if header\\.op == EventOp::Put && !columns\\.is_empty\\(\\) && attached_unit_closed\\(columns\\)\\? \\{\\s*EventMask::Redact\\b",
-        "an exact tombstone keeps the original valid slice and discards the payload": "EventMask::Delete => Some\\(StoredEvent \\{ operation: StoredOperation::Delete, \\.\\.event \\}\\)"
+        "an attachment-only match redacts after checking the exact event coordinate": "match masks\\.slot\\(table, header\\.iid, header\\.system_from, version\\.transaction_version\\(\\)\\.0, version\\.ordinal\\(\\)\\) \\{\\s*Some\\(Slot::Erased\\) => EventMask::Erase,\\s*Some\\(Slot::Tombstone\\)\\ if\\ matches!\\(header\\.op,\\ EventOp::Put\\ \\|\\ EventOp::Redacted\\)\\ =>\\ EventMask::Redact,\\s*Some\\(Slot::Tombstone\\) => EventMask::Delete,\\s*None => \\{\\s*let columns = unit_mask_columns\\(masks, table\\);\\s*if header\\.op == EventOp::Put && !columns\\.is_empty\\(\\) && attached_unit_closed\\(columns\\)\\? \\{\\s*EventMask::Redact\\b",
+        "an exact tombstone keeps the original valid slice and discards the payload": "EventMask::Redact => Some\\(StoredEvent \\{ operation: StoredOperation::Redacted, \\.\\.event \\}\\)"
       }
     },
     {

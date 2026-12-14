@@ -44,6 +44,7 @@ fn event_mask<E>(
     let version = header.version();
     Ok(match masks.slot(table, header.iid, header.system_from, version.transaction_version().0, version.ordinal()) {
         Some(Slot::Erased) => EventMask::Erase,
+        Some(Slot::Tombstone) if matches!(header.op, EventOp::Put | EventOp::Redacted) => EventMask::Redact,
         Some(Slot::Tombstone) => EventMask::Delete,
         None => {
             let columns = unit_mask_columns(masks, table);
@@ -143,13 +144,13 @@ mod tests {
         assert_eq!(tombstone, StoredEvent { operation: StoredOperation::Redacted, ..erased.clone() });
         let kept = StoredEvent { system_from: Timestamp(9), ..make(&[b"kept"]) };
         assert_eq!(masked_stored_event(&masks, &table, kept.clone()), Some(kept.clone()));
-        assert_eq!(masked_stored_event(&masks, &TableRef::new("public", "rows"), erased.clone()), Some(tombstone));
+        assert_eq!(masked_stored_event(&masks, &TableRef::new("public", "rows"), erased.clone()).as_ref(), Some(&tombstone));
 
         let fields = StructFields::from([
             (UNITS.into(), Value::list(vec![Value::Binary(vec![1])]).logical_type()),
             ("body".into(), Value::Binary(Vec::new()).logical_type()),
         ]);
-        let rows = rtdb_format::batch::build_event_batch(&[erased, kept], Some(fields), None).unwrap();
+        let rows = rtdb_format::batch::build_event_batch(&[erased.clone(), kept], Some(fields), None).unwrap();
         let rows = rtdb_format::batch::EventBatch::new(rows).unwrap();
         let memory = MemoryBudget::new(1 << 20);
         let masked_op = |index| masked_event_op(&masks, &table, rows.header(index).unwrap(), || {
@@ -157,6 +158,18 @@ mod tests {
         }).unwrap();
         assert_eq!(masked_op(0), Some(EventOp::Redacted));
         assert_eq!(masked_op(1), Some(EventOp::Put));
+
+        let version = erased.header().version();
+        let mark = rtdb_fold_core::erasure::EraseMark {
+            time: erased.system_from,
+            version: version.transaction_version().0,
+            ordinal: version.ordinal(),
+        };
+        let mut exact = LineageErasures::default();
+        exact.erase_version(&table, erased.iid, mark, (Timestamp(40), 5));
+        assert_eq!(masked_stored_event(&exact, &table, erased.clone()), Some(tombstone));
+        assert_eq!(masked_event_op(&exact, &table, erased.header(), || Ok(Vec::new())).unwrap(), Some(EventOp::Redacted));
+        assert_eq!(project_read_op(EventOp::Redacted, RowAccess::Hidden), EventOp::Delete);
     }
 
     #[test]
