@@ -650,25 +650,7 @@ pub async fn admit_restore<B: RecoveryImageBuilder>(
             current.check_cut(bucket, through)?;
             objects.push(open_object(active, bucket, object, &current.key, &sealed)?);
         }
-        let mut image = builder.build(bucket, &body.base, &body.suffix, objects).await?;
-        if image.cut_time() != body.through_time {
-            return Err(fault("The checked recovery image disagrees with the certified cut time"));
-        }
-        let mut marks = body.open_base_marks(image.base_issuer_marks())?;
-        for (index, header) in chain.iter().enumerate() {
-            let state = authority.committed_state(header).await?;
-            if index != 0 {
-                for effect in &state.retired_effects {
-                    if !image.certified_basis_covers_retirement(*effect)? {
-                        return Err(Anomaly::from_code(
-                            Kind::NotFound(NotFoundKind::CutRetired).code(),
-                            "A retired family effect is absent from the certified recovery basis",
-                        ));
-                    }
-                }
-            }
-            apply_closures(authority, &mut image, &mut marks, state.issuer_marks).await?;
-        }
+        let image = check_recovery_image(&body, &chain, objects, builder, authority).await?;
         let observed = chain.last().ok_or_else(|| fault("Recovery needs an observed committed family head"))?.identity();
         match authority.register_exposure(RecoveryExposure {
             cut, region: regional, fence: request.fence, observed_family: observed, replacement: request.member,
@@ -678,6 +660,32 @@ pub async fn admit_restore<B: RecoveryImageBuilder>(
         }
     }
     Err(Anomaly::from_code(KEY_HOME, "Recovery exposure could not settle at an exact family revision"))
+}
+
+async fn check_recovery_image<B: RecoveryImageBuilder>(
+    body: &CertificateBody, chain: &[FamilyHeader], objects: Vec<Zeroizing<Vec<u8>>>,
+    builder: &B, authority: &dyn RecoveryAuthority,
+) -> Result<B::Image> {
+    let mut image = builder.build(&body.bucket, &body.base, &body.suffix, objects).await?;
+    if image.cut_time() != body.through_time {
+        return Err(fault("The checked recovery image disagrees with the certified cut time"));
+    }
+    let mut marks = body.open_base_marks(image.base_issuer_marks())?;
+    for (index, header) in chain.iter().enumerate() {
+        let state = authority.committed_state(header).await?;
+        if index != 0 {
+            for effect in &state.retired_effects {
+                if !image.certified_basis_covers_retirement(*effect)? {
+                    return Err(Anomaly::from_code(
+                        Kind::NotFound(NotFoundKind::CutRetired).code(),
+                        "A retired family effect is absent from the certified recovery basis",
+                    ));
+                }
+            }
+        }
+        apply_closures(authority, &mut image, &mut marks, state.issuer_marks).await?;
+    }
+    Ok(image)
 }
 
 async fn apply_closures(
