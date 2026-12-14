@@ -357,6 +357,8 @@ fn corpus_score<const N: usize>(query: &str, body: &str, documents: u64, tokens:
 #[tokio::test]
 async fn sql_text_keeps_its_epoch_inside_the_drift_box_and_falls_back_at_a_valid_boundary() {
     let placed = placed(options(), services()).await;
+    placed.clock.hold(true);
+    placed.cell.set_keeper_interval(999_999, 1_000_000);
     let mut session = placed.node.session("rtdb", placed::principal().await).unwrap();
     let first = placed.transact("rtdb", vec![
         search_index("docs", "docs_body", &["body"], false),
@@ -364,10 +366,12 @@ async fn sql_text_keeps_its_epoch_inside_the_drift_box_and_falls_back_at_a_valid
     ]).await;
     assert!(committed(&first));
     let future = Timestamp(first.system_time.0 + 1_000_000);
-    assert!(committed(&placed.transact("rtdb", vec![
+    let second = placed.transact("rtdb", vec![
         put("docs", vec![doc(128, [("body", text("alpha"))])], None),
         put("docs", vec![doc(129, [("body", text("beta"))])], valid(future, None)),
-    ]).await));
+    ]).await;
+    assert!(committed(&second));
+    placed.clock.set(second.system_time.0);
     let statement = "SELECT SEARCH_SCORE(body, 'alpha') AS score FROM docs WHERE _id = 0 ORDER BY score DESC LIMIT 1";
     let cursor = session.query_sql(statement, vec![]).await.unwrap();
     assert_eq!(cursor.text_statistics_footprint(), Some(rtdb_query::TextStatisticsFootprint::default()));
@@ -380,7 +384,10 @@ async fn sql_text_keeps_its_epoch_inside_the_drift_box_and_falls_back_at_a_valid
     }));
     assert_eq!(rows(cursor).await, [vec![Value::F64(corpus_score("alpha", "alpha", 130, 130, [("alpha", 129)]))]]);
 
-    assert!(committed(&placed.put("rtdb", "docs", vec![doc(130, [("body", text("alpha"))])]).await));
+    placed.cell.set_keeper_interval(future.0 - 1, future.0);
+    let third = placed.put("rtdb", "docs", vec![doc(130, [("body", text("alpha"))])]).await;
+    assert!(committed(&third));
+    placed.clock.set(third.system_time.0);
     let cursor = session.query_sql(statement, vec![]).await.unwrap();
     assert_eq!(cursor.text_statistics_footprint(), Some(rtdb_query::TextStatisticsFootprint::default()));
     assert_eq!(rows(cursor).await, [vec![Value::F64(corpus_score("alpha", "alpha", 131, 131, [("alpha", 130)]))]]);
