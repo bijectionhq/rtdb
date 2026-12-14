@@ -2537,13 +2537,13 @@ class ShellTests(unittest.TestCase):
              "let (next, live) = self.correct_erasure_samples(at, corrections)?;",
              "let (next, live) = (self.clone(), BTreeMap::new());"),
             ("erasure applies the signed live transition after the bounded sample subtractions",
-             "epochs.documents.values.subtract(range, subtraction.count)?", "()"),
+             "self.documents.values.subtract(range, step.count)", "()"),
             ("an inherited erase corrects matching source evidence at the unchanged row cut",
              "if decision <= at || at < self.through()",
              "if decision < at || at < self.through()"),
             ("an inherited erase corrects matching source evidence at the unchanged row cut",
-             "previous.fold_live_delta(head.into(), delta.corpus, floor)?",
-             "previous.fold_live_delta(decision.into(), delta.corpus, floor)?"),
+             "next.update_partitions(head.into(), floor, live, PartitionUpdate::InheritedErasure)?",
+             "next.update_partitions(decision.into(), floor, live, PartitionUpdate::InheritedErasure)?"),
             ("reflecting a mask installs its corrected samples and retires only unbacked images",
              "for (key, place) in self.unbacked.clone() {", "for (key, place) in self.images.keys().cloned() {"),
             ("reflecting a mask installs its corrected samples and retires only unbacked images",
@@ -3657,11 +3657,6 @@ class ShellTests(unittest.TestCase):
 
     def test_text_statistics_epoch_keeps_the_erase_and_frequency_boundaries(self):
         self.check_rejected_replacements(
-            "text-statistics-epoch", "epoch replay checks both the published and live term axes before restoring them",
-            "published.frequencies.keys().chain(live.frequencies.keys())",
-            ("live.frequencies.keys()",),
-        )
-        self.check_rejected_replacements(
             "text-statistics-epoch", "the corpus delta counts each posting once under its sign and place",
             "*delta.corpus.frequencies.entry(term).or_default() += sign;",
             ("*delta.corpus.frequencies.entry(term).or_default() += sign * i128::from(entry.summary.length);",
@@ -3744,10 +3739,10 @@ class ShellTests(unittest.TestCase):
     def test_text_statistics_axis_publication_and_exact_postings(self):
         for law, original, mutants in (
             ("a SQL validity transition applies the signed difference under ordinary drift",
-             "previous.apply(cut, observed.corpus, floor)?",
-             ("CorpusEpochs::from_corpus(cut, observed.corpus)?",)),
+             "previous.apply(cut, delta.corpus, floor)?",
+             ("CorpusEpochs::from_corpus(cut, delta.corpus)?",)),
             ("a SQL validity transition applies the signed difference under ordinary drift",
-             "observed.corpus.documents -= live.documents;", ("",)),
+             "documents: live.map_or(0, |live| live.documents),", ("documents: 0,",)),
             ("each scoring denominator independently checks its own drift and zero boundary",
              "advance_count(&mut next.length, cut, counts.length);",
              ("advance_count(&mut next.length, cut, counts.documents);", "")),
@@ -3810,8 +3805,8 @@ class ShellTests(unittest.TestCase):
             ("an inherited erase retires the prefix its ledger covers and the versions it names exactly, among those a place holds",
              "held.iter().copied().filter(|version| {", ("self.exact.iter().copied().filter(|version| {",)),
             ("source-backed replay verifies the numeric evidence before installing retired sources",
-             "if expected != corrections { return Err(invalid()); }\n        let mut next = self.fold_erasure",
-             ("let mut next = self.fold_erasure", "if false { return Err(invalid()); }\n        let mut next = self.fold_erasure")),
+             "if &expected != corrections { return Err(invalid()); }",
+             ("", "if false { return Err(invalid()); }")),
             ("source-backed replay verifies the numeric evidence before installing retired sources",
              "let mut next = self.fold_erasure(cut, corrections, floor)?;\n        next.sources = Some(sources);",
              ("let next = self.fold_erasure(cut, corrections, floor)?;",)),
@@ -3819,7 +3814,7 @@ class ShellTests(unittest.TestCase):
              "let through = images.peek().map_or(last, |(next, _)| Version(next.0 - 1));",
              ("let through = last;",)),
             ("erase corrects each original source interval and subtracts remaining live contribution once",
-             "corrections.entry(erased.label).or_default().live.subtract(live);", ("",)),
+             "delta.subtract(live.edits());", ("",)),
             ("ordered numeric erase evidence rejects malformed intervals and noncanonical partition bytes",
              "sample.count <= 0 || sample.from > sample.through || sample.through >= version",
              ("sample.count == 0", "sample.count <= 0 || sample.from > sample.through")),
@@ -3887,8 +3882,8 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "only touched partitions publish from a complete signed label delta",
-            "let epoch = match self.images.partitions.get(&label) {\n                Some(previous) => previous.apply",
-            ("let epoch = match self.images.partitions.get(&None) {\n                Some(previous) => previous.apply",),
+            "let previous = self.images.partitions.get(&label);",
+            ("let previous = self.images.partitions.get(&None);",),
         )
         self.check_rejected_replacements(
             shell, "each sign uses the visibility of the version that produced it",

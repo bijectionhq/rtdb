@@ -15,7 +15,7 @@ use arrow_buffer::i256;
 use rtdb_value::{coord::{TimedCut, Version}, error::Result};
 use serde::{Deserialize, Serialize};
 
-use super::{CorpusDelta, ErasePartition, PartitionDelta, PlaceEpochs, SourceDeltas, SourceErase, TextLabel, invalid, sources::{self, Sources}};
+use super::{PartitionCounters, ZeroCounts, CorpusDelta, ErasePartition, PartitionDelta, PlaceEpochs, SourceDeltas, SourceErase, TextLabel, invalid, sources::{self, Sources}};
 use crate::total::{self, Overflow};
 
 /// One label's exact signed share of a place at one owner.
@@ -31,21 +31,15 @@ impl LabelPartial {
     fn is_zero(&self) -> bool { self.documents == 0 && self.length == 0 && self.terms.is_empty() && self.expiries.is_empty() }
 
     fn add(&mut self, delta: &PartitionDelta) -> Result<()> {
-        let narrow = |value: i128| i64::try_from(value).map_err(|_| invalid());
-        let add = |count: i64, change: i128| count.checked_add(narrow(change)?).ok_or_else(invalid);
-        self.documents = add(self.documents, delta.corpus.documents)?;
-        self.length = add(self.length, delta.corpus.length)?;
-        for (term, &change) in &delta.corpus.frequencies {
-            let count = add(self.terms.get(term).copied().unwrap_or_default(), change)?;
-            if count == 0 { self.terms.remove(term); } else { self.terms.insert(term.clone(), count); }
-        }
-        for (&deadline, &change) in &delta.expiries {
-            let count = add(self.expiries.get(&deadline).copied().unwrap_or_default(), change)?;
-            if count == 0 { self.expiries.remove(&deadline); } else { self.expiries.insert(deadline, count); }
-        }
-        Ok(())
+        let mut counters = PartitionCounters {
+            documents: &mut self.documents, length: &mut self.length,
+            frequencies: &mut self.terms, expiries: &mut self.expiries,
+        };
+        counters.edit(delta.edits(), ZeroCounts::Remove, |count, change| {
+            let change = i64::try_from(change).map_err(|_| invalid())?;
+            count.checked_add(change).ok_or_else(invalid)
+        })
     }
-
 
 }
 
@@ -198,7 +192,7 @@ impl PlaceEpochs {
     /// empty at `cut`, the cut before the anchor's first sample, and advances on that sample through [`Self::publish_sum`] as any
     /// later one does. It holds no source records: the owners' partials are the rows' records.
     pub fn born_history(cut: TimedCut, visibility: Option<&str>) -> Result<Self> {
-        Self::from_partitions(cut, visibility, BTreeMap::new()).map(|empty| empty.history())
+        Ok(Self::empty(cut.into(), visibility))
     }
 
     /// Whether this set is a shared place's published history, held by its anchor, rather than one owner's whole set.

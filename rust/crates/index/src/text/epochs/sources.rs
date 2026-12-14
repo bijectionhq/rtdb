@@ -49,7 +49,8 @@ impl Sources {
                 && let Some(previous) = source.current().filter(|image| **image != PartitionDelta::default())
             {
                 let mut delta = PartitionDelta::default();
-                delta.subtract(previous);
+                delta.subtract(previous.edits());
+                delta.remove_zeros();
                 changes.insert(version, (source.label, delta));
             }
         }
@@ -91,7 +92,9 @@ impl Sources {
             if let Some(erased) = next.0.remove(version)
                 && let Some(live) = erased.current()
             {
-                corrections.entry(erased.label).or_default().live.subtract(live);
+                let delta = &mut corrections.entry(erased.label).or_default().live;
+                delta.subtract(live.edits());
+                delta.remove_zeros();
             }
         }
         Ok((next, corrections))
@@ -127,8 +130,7 @@ impl Sources {
             let previous = source.current();
             let mut image = previous.cloned().unwrap_or_default();
             image.accumulate(delta.clone());
-            image.corpus.frequencies.retain(|_, count| *count != 0);
-            image.expiries.retain(|_, count| *count != 0);
+            image.remove_zeros();
             if !scope.valid_image(&image) { return Err(invalid()); }
             if previous.map_or_else(|| image != PartitionDelta::default(), |previous| *previous != image) {
                 source.images.insert(at, image);
@@ -182,19 +184,6 @@ impl Sources {
 }
 
 impl PartitionDelta {
-    fn subtract(&mut self, other: &Self) {
-        self.corpus.documents -= other.corpus.documents;
-        self.corpus.length -= other.corpus.length;
-        for (term, &count) in &other.corpus.frequencies {
-            *self.corpus.frequencies.entry(term.clone()).or_default() -= count;
-        }
-        for (&expiry, &count) in &other.expiries {
-            *self.expiries.entry(expiry).or_default() -= count;
-        }
-        self.corpus.frequencies.retain(|_, count| *count != 0);
-        self.expiries.retain(|_, count| *count != 0);
-    }
-
     fn subtractions(&self, from: Version, through: Version, scope: SourceScope, out: &mut Vec<SampleSubtraction>) -> Result<()> {
         let mut add = |axis, count| {
             if scope.admits_count(count) { out.push(SampleSubtraction { axis, from, through, count }); }
@@ -221,8 +210,7 @@ pub fn by_label(sources: &SourceDeltas) -> BTreeMap<TextLabel, PartitionDelta> {
         changes.entry(*label).or_default().accumulate(delta.clone());
     }
     changes.retain(|_, delta| {
-        delta.corpus.frequencies.retain(|_, count| *count != 0);
-        delta.expiries.retain(|_, count| *count != 0);
+        delta.remove_zeros();
         *delta != PartitionDelta::default()
     });
     changes

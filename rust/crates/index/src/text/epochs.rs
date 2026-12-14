@@ -4,10 +4,10 @@ mod partials;
 mod samples;
 mod sources;
 
-use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet, btree_map::Entry}, convert::Infallible, sync::Arc};
 
 use imbl::OrdMap;
-use rtdb_text::score::epoch::{StatisticsCheckpoint, StatisticsEpoch, within_statistics_band};
+use rtdb_text::score::epoch::within_statistics_band;
 use rtdb_value::{coord::{TimedCut, Version}, error::{Anomaly, Result}, labels::RowAccess, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -124,16 +124,91 @@ pub struct PartitionDelta {
     pub expiries: BTreeMap<i64, i128>,
 }
 
+/// A mutable view of the same counters in a whole place delta or an owner's narrower partial.
+struct PartitionCounters<'a, Count> {
+    documents: &'a mut Count,
+    length: &'a mut Count,
+    frequencies: &'a mut BTreeMap<Vec<u8>, Count>,
+    expiries: &'a mut BTreeMap<i64, Count>,
+}
+
+struct CounterEdits<F, E> {
+    documents: i128,
+    length: i128,
+    frequencies: F,
+    expiries: E,
+}
+
+#[derive(Clone, Copy)]
+enum ZeroCounts { Keep, Remove }
+
+impl<Count: Copy + Default + PartialEq> PartitionCounters<'_, Count> {
+    fn edit<E>(
+        &mut self, edits: CounterEdits<impl IntoIterator<Item = (Vec<u8>, i128)>, impl IntoIterator<Item = (i64, i128)>>,
+        zeros: ZeroCounts, edit_count: impl Fn(Count, i128) -> std::result::Result<Count, E>,
+    ) -> std::result::Result<(), E> {
+        *self.documents = edit_count(*self.documents, edits.documents)?;
+        *self.length = edit_count(*self.length, edits.length)?;
+        for (term, change) in edits.frequencies {
+            edit_entry(self.frequencies.entry(term), change, zeros, &edit_count)?;
+        }
+        for (deadline, change) in edits.expiries {
+            edit_entry(self.expiries.entry(deadline), change, zeros, &edit_count)?;
+        }
+        Ok(())
+    }
+}
+
+fn edit_entry<K: Ord, Count: Copy + Default + PartialEq, E>(
+    entry: Entry<'_, K, Count>, change: i128, zeros: ZeroCounts,
+    edit_count: impl Fn(Count, i128) -> std::result::Result<Count, E>,
+) -> std::result::Result<(), E> {
+    let before = match &entry {
+        Entry::Occupied(entry) => *entry.get(),
+        Entry::Vacant(_) => Count::default(),
+    };
+    let after = edit_count(before, change)?;
+    let remove = matches!(zeros, ZeroCounts::Remove) && after == Count::default();
+    match (entry, remove) {
+        (Entry::Occupied(entry), true) => { entry.remove(); }
+        (Entry::Occupied(mut entry), false) => { *entry.get_mut() = after; }
+        (Entry::Vacant(entry), false) => { entry.insert(after); }
+        (Entry::Vacant(_), true) => {}
+    }
+    Ok(())
+}
+
 impl PartitionDelta {
+    fn counters(&mut self) -> PartitionCounters<'_, i128> {
+        PartitionCounters {
+            documents: &mut self.corpus.documents, length: &mut self.corpus.length,
+            frequencies: &mut self.corpus.frequencies, expiries: &mut self.expiries,
+        }
+    }
+
+    fn edits(&self) -> CounterEdits<impl Iterator<Item = (Vec<u8>, i128)> + '_, impl Iterator<Item = (i64, i128)> + '_> {
+        CounterEdits {
+            documents: self.corpus.documents, length: self.corpus.length,
+            frequencies: self.corpus.frequencies.iter().map(|(term, &count)| (term.clone(), count)),
+            expiries: self.expiries.iter().map(|(&at, &count)| (at, count)),
+        }
+    }
+
     pub fn accumulate(&mut self, other: Self) {
-        self.corpus.documents += other.corpus.documents;
-        self.corpus.length += other.corpus.length;
-        for (term, count) in other.corpus.frequencies {
-            *self.corpus.frequencies.entry(term).or_default() += count;
-        }
-        for (expiry, count) in other.expiries {
-            *self.expiries.entry(expiry).or_default() += count;
-        }
+        let edits = CounterEdits {
+            documents: other.corpus.documents, length: other.corpus.length,
+            frequencies: other.corpus.frequencies, expiries: other.expiries,
+        };
+        self.counters().edit(edits, ZeroCounts::Keep, |count, delta| Ok::<_, Infallible>(count + delta)).unwrap();
+    }
+
+    fn subtract(&mut self, edits: CounterEdits<impl IntoIterator<Item = (Vec<u8>, i128)>, impl IntoIterator<Item = (i64, i128)>>) {
+        self.counters().edit(edits, ZeroCounts::Keep, |count, delta| Ok::<_, Infallible>(count - delta)).unwrap();
+    }
+
+    fn remove_zeros(&mut self) {
+        self.corpus.frequencies.retain(|_, count| *count != 0);
+        self.expiries.retain(|_, count| *count != 0);
     }
 }
 
@@ -259,6 +334,9 @@ impl ExpiryTimeline {
     }
 }
 
+#[derive(Clone, Copy)]
+enum PartitionUpdate { Delta, Image, InheritedErasure }
+
 impl PlaceEpochs {
     pub fn from_label_images(images: LabelEpochImages) -> Self {
         Self { images, expiry: OrdMap::new(), sources: None }
@@ -266,7 +344,7 @@ impl PlaceEpochs {
 
     /// Constructs the checkpoint of a table without a visibility declaration.
     pub fn from_corpus(at: Version, corpus: CorpusDelta) -> Result<Self> {
-        Ok(Self::from_unlabelled(Arc::new(CorpusEpochs::from_corpus(at, corpus)?)))
+        Self::from_corpora(at, None, BTreeMap::from([(None, corpus)]))
     }
 
     /// Reads the unlabelled image of an ungoverned table, where no label admission is needed.
@@ -291,16 +369,16 @@ impl PlaceEpochs {
 
     pub fn from_partitions(cut: impl Into<SampleCut>, visibility: Option<&str>, corpora: BTreeMap<TextLabel, PartitionDelta>) -> Result<Self> {
         let cut = cut.into();
-        let at = cut.at;
-        let mut out = Self::from_label_images(LabelEpochImages {
-            visibility: visibility.map(str::to_owned), since: at, through: at, clock: cut.clock,
+        let mut next = Self::empty(cut, visibility);
+        next.update_partitions(cut, cut.at, corpora, PartitionUpdate::Delta)?;
+        Ok(next)
+    }
+
+    fn empty(cut: SampleCut, visibility: Option<&str>) -> Self {
+        Self::from_label_images(LabelEpochImages {
+            visibility: visibility.map(str::to_owned), since: cut.at, through: cut.at, clock: cut.clock,
             partitions: OrdMap::new(),
-        });
-        for (label, delta) in corpora {
-            out.images.partitions.insert(label, Arc::new(CorpusEpochs::from_corpus(cut, delta.corpus)?));
-            out.apply_expiries(label, at, delta.expiries, at)?;
-        }
-        Ok(out)
+        })
     }
 
     /// Seeds both the scoring image and the source histories from the same complete corpus.
@@ -354,9 +432,7 @@ impl PlaceEpochs {
     pub fn apply_source_erasure(
         &self, cut: TimedCut, edit: &SourceErase, corrections: BTreeMap<TextLabel, ErasePartition>, floor: Version,
     ) -> Result<Self> {
-        let sources = self.sources.as_ref().ok_or_else(invalid)?;
-        let (sources, expected) = sources.erase(cut.basis.version(), edit)?;
-        if expected != corrections { return Err(invalid()); }
+        let sources = self.check_source_erasure(cut.basis.version(), edit, &corrections)?;
         let mut next = self.fold_erasure(cut, corrections, floor)?;
         next.sources = Some(sources);
         Ok(next)
@@ -374,20 +450,20 @@ impl PlaceEpochs {
         {
             return Err(invalid());
         }
-        let sources = self.sources.as_ref().ok_or_else(invalid)?;
-        let (sources, expected) = sources.erase(decision, edit)?;
-        if expected != corrections { return Err(invalid()); }
+        let sources = self.check_source_erasure(decision, edit, &corrections)?;
         let (mut next, live) = self.correct_erasure_samples(decision, corrections)?;
-        for (label, delta) in live {
-            let previous = next.images.partitions.get(&label).ok_or_else(invalid)?;
-            let epoch = previous.fold_live_delta(head.into(), delta.corpus, floor)?;
-            next.images.partitions.insert(label, Arc::new(epoch));
-            next.apply_expiries(label, at, delta.expiries, floor)?;
-        }
-        next.images.through = at;
-        next.images.clock = Some(head.system_time);
+        next.update_partitions(head.into(), floor, live, PartitionUpdate::InheritedErasure)?;
         next.sources = Some(sources);
         Ok(next)
+    }
+
+    fn check_source_erasure(
+        &self, decision: Version, edit: &SourceErase, corrections: &BTreeMap<TextLabel, ErasePartition>,
+    ) -> Result<Sources> {
+        let sources = self.sources.as_ref().ok_or_else(invalid)?;
+        let (sources, expected) = sources.erase(decision, edit)?;
+        if &expected != corrections { return Err(invalid()); }
+        Ok(sources)
     }
 
     pub fn matches_visibility(&self, visibility: Option<&str>) -> bool { self.images.visibility.as_deref() == visibility }
@@ -477,48 +553,44 @@ impl PlaceEpochs {
     pub fn reconcile_partitions(
         &mut self, cut: TimedCut, floor: Version, partitions: BTreeMap<TextLabel, PartitionDelta>,
     ) -> Result<()> {
-        let at = cut.basis.version();
-        for (label, mut observed) in partitions {
-            let epoch = match self.images.partitions.get(&label) {
-                Some(previous) => {
-                    let live = &previous.live.as_ref().ok_or_else(invalid)?.value;
-                    observed.corpus.documents -= live.documents;
-                    observed.corpus.length -= live.length;
-                    for (term, &count) in &live.terms {
-                        *observed.corpus.frequencies.entry(term.clone()).or_default() -= count;
-                    }
-                    previous.apply(cut, observed.corpus, floor)?
-                }
-                None => CorpusEpochs::from_corpus(cut, observed.corpus)?,
-            };
-            self.images.partitions.insert(label, Arc::new(epoch));
-            if let Some(previous) = self.expiry.get(&label).and_then(|history| history.live.as_ref()) {
-                for (deadline, count) in previous {
-                    *observed.expiries.entry(*deadline).or_default() -= count;
-                }
-            }
-            self.apply_expiries(label, at, observed.expiries, floor)?;
-        }
-        self.images.through = at;
-        self.images.clock = Some(cut.system_time);
-        Ok(())
+        self.update_partitions(cut.into(), floor, partitions, PartitionUpdate::Image)
     }
 
     /// Folds the owner's signed entries at its commit cut.
     pub fn apply(&self, at: Version, clock: i64, changes: BTreeMap<TextLabel, PartitionDelta>, floor: Version) -> Result<Self> {
         let cut = SampleCut { at, clock: Some(Timestamp(clock)) };
         let mut next = self.clone();
-        next.images.through = at;
-        next.images.clock = cut.clock;
-        for (label, delta) in changes {
-            let epoch = match self.images.partitions.get(&label) {
-                Some(previous) => previous.apply(cut, delta.corpus, floor)?,
-                None => CorpusEpochs::from_corpus(cut, delta.corpus)?,
-            };
-            next.images.partitions.insert(label, Arc::new(epoch));
-            next.apply_expiries(label, at, delta.expiries, floor)?;
-        }
+        next.update_partitions(cut, floor, changes, PartitionUpdate::Delta)?;
         Ok(next)
+    }
+
+    fn update_partitions(
+        &mut self, cut: SampleCut, floor: Version, changes: BTreeMap<TextLabel, PartitionDelta>, update: PartitionUpdate,
+    ) -> Result<()> {
+        for (label, mut delta) in changes {
+            let previous = self.images.partitions.get(&label);
+            if matches!(update, PartitionUpdate::Image) {
+                let live = previous.map(|previous| previous.live.as_ref().map(|sample| &sample.value).ok_or_else(invalid)).transpose()?;
+                let expiry = self.expiry.get(&label).and_then(|history| history.live.as_ref());
+                delta.subtract(CounterEdits {
+                    documents: live.map_or(0, |live| live.documents),
+                    length: live.map_or(0, |live| live.length),
+                    frequencies: live.into_iter().flat_map(|live| live.terms.iter()).map(|(term, &count)| (term.clone(), count)),
+                    expiries: expiry.into_iter().flat_map(|live| live.iter()).map(|(&at, &count)| (at, count)),
+                });
+            }
+            let epoch = match (update, previous) {
+                (PartitionUpdate::Delta | PartitionUpdate::Image, Some(previous)) => previous.apply(cut, delta.corpus, floor)?,
+                (PartitionUpdate::Delta | PartitionUpdate::Image, None) => CorpusEpochs::from_corpus(cut, delta.corpus)?,
+                (PartitionUpdate::InheritedErasure, Some(previous)) => previous.fold_live_delta(cut, delta.corpus, floor)?,
+                (PartitionUpdate::InheritedErasure, None) => return Err(invalid()),
+            };
+            self.images.partitions.insert(label, Arc::new(epoch));
+            self.apply_expiries(label, cut.at, delta.expiries, floor)?;
+        }
+        self.images.through = cut.at;
+        self.images.clock = cut.clock;
+        Ok(())
     }
 
     /// Applies pre-resolved numeric erase evidence from this owner.
@@ -551,19 +623,10 @@ impl PlaceEpochs {
                 let previous = next.images.partitions.get_mut(&label).ok_or_else(invalid)?;
                 let epochs = Arc::make_mut(previous);
                 for subtraction in correction.published {
-                    if subtraction.through >= decision || subtraction.from > subtraction.through || subtraction.count <= 0 {
-                        return Err(invalid());
-                    }
-                    let range = subtraction.from..=subtraction.through;
-                    match subtraction.axis {
-                        StatisticsAxis::Documents => epochs.documents.values.subtract(range, subtraction.count)?,
-                        StatisticsAxis::Length => epochs.length.values.subtract(range, subtraction.count)?,
-                        StatisticsAxis::Frequency(term) => {
-                            if let Some(axis) = epochs.terms.get_mut(term.as_slice()) {
-                                axis.values.subtract(range, subtraction.count)?;
-                            }
-                            correction.live.corpus.frequencies.entry(term.to_vec()).or_default();
-                        }
+                    if subtraction.count <= 0 { return Err(invalid()); }
+                    epochs.correct_sample(decision, subtraction)?;
+                    if let StatisticsAxis::Frequency(term) = subtraction.axis {
+                        correction.live.corpus.frequencies.entry(term.to_vec()).or_default();
                     }
                 }
             }
@@ -587,17 +650,7 @@ impl PlaceEpochs {
             let gives = subtractions.iter().filter(|subtraction| subtraction.count < 0);
             let takes = subtractions.iter().filter(|subtraction| subtraction.count > 0);
             for step in gives.chain(takes) {
-                if step.through >= decision || step.from > step.through { return Err(invalid()); }
-                let (window, amount) = (step.from..=step.through, step.count);
-                match step.axis {
-                    StatisticsAxis::Documents => epochs.documents.values.subtract(window, amount)?,
-                    StatisticsAxis::Length => epochs.length.values.subtract(window, amount)?,
-                    StatisticsAxis::Frequency(term) => {
-                        if let Some(axis) = epochs.terms.get_mut(term.as_slice()) {
-                            axis.values.subtract(window, amount)?;
-                        }
-                    }
-                }
+                epochs.correct_sample(decision, *step)?;
             }
         }
         Ok(next)
@@ -833,6 +886,21 @@ impl LiveCorpus {
 }
 
 impl CorpusEpochs {
+    fn correct_sample(&mut self, decision: Version, step: SampleSubtraction) -> Result<()> {
+        if step.through >= decision || step.from > step.through { return Err(invalid()); }
+        let range = step.from..=step.through;
+        match step.axis {
+            StatisticsAxis::Documents => self.documents.values.subtract(range, step.count),
+            StatisticsAxis::Length => self.length.values.subtract(range, step.count),
+            StatisticsAxis::Frequency(term) => {
+                if let Some(axis) = self.terms.get_mut(term.as_slice()) {
+                    axis.values.subtract(range, step.count)?;
+                }
+                Ok(())
+            }
+        }
+    }
+
     fn empty(cut: SampleCut) -> Self { Self::from_corpus(cut, CorpusDelta::default()).expect("zero corpus") }
 
     fn first(&self) -> Version { self.documents.values.first().expect("a corpus has document statistics") }
