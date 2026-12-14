@@ -112,9 +112,7 @@ impl SubmitFrame {
             fences: None,
             reclaimed_bounds: Vec::new(),
             reaction_only: false,
-            fingerprint: super::ordered_fingerprint(submission, &submission.submit, tag)
-                .map(|digest| submission.visibility.bind_submit_fingerprint(digest))
-                .map_err(|_| invalid_frame())?,
+            fingerprint: super::ordered_fingerprint(submission, &submission.submit, tag).map_err(|_| invalid_frame())?,
             outcome: BatchOutcome::Writes {
                 branch, writes: Vec::new(), bindings: Vec::new(), adds: Vec::new(), condition_adds: Vec::new(),
                 row_deadlines: Vec::new(), cancelled: Vec::new(), erasures: Vec::new(), fit_denials: Vec::new(),

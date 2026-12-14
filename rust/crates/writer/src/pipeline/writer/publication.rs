@@ -380,11 +380,8 @@ impl WriterCore {
             return Err(no_writer().with_prior_use_unknown());
         }
         let key = receipt_key(&id.principal, &id.key);
-        let intent = rtdb_tx::adapter::bind_custody_edep_fingerprint(
-            visibility.bind_submit_fingerprint(publish_intent(manifest, tail, within)), custody_edep,
-        );
-        let intent = rtdb_tx::adapter::bind_client_admission_fingerprint(
-            intent, client_admission_tag.as_ref().map(ClientAdmissionTag::commitment),
+        let intent = rtdb_tx::publication::retained_intent(
+            publish_intent(manifest, tail, within), custody_edep, client_admission_tag.as_ref().map(ClientAdmissionTag::commitment),
         );
         let read = TransactState::receipt_read_key(&key, None);
         let (retry, _) = self.write_view().durable_lookup(BTreeSet::from([read]), |state, reads| {

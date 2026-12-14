@@ -89,8 +89,7 @@ The host Prometheus scrape requires Control on the system database to include se
 The public health probes are served after listener bind, and readiness ends when the listener starts draining.
 Their source receives only the listener shutdown token.
 `read_footprint` grants metering only.
-`assert-reader-scope` is an explicit right to assert an opaque submit scope token on an admitted database write.
-Assigned Write access preserves the right only when the underlying capability grants it.
+The retired `assert-reader-scope` right is refused in rights masks and names.
 `rtdb-identity`, `rtdb-identity-aws`, and `rtdb-tls` own node certificate identity, AWS Private CA issuance, and verified rustls path validation.
 `rtdb-tls` owns PEM key-material loading and the certificate path validation used by RTDB's node identity and outbound HTTPS client.
 The host refuses `server.ssl.keyStore` with `rtdb.server/java-keystore`.

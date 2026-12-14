@@ -1097,7 +1097,7 @@ class ShellTests(unittest.TestCase):
             ("Publish validates the tag before both entry points route",
              "let tag = decode_client_admission_tag(body.client_admission_tag.as_ref())?;", "let tag = None;"),
             ("Publish compares the client's tag commitment before any fresh effect",
-             "intent, client_admission_tag.as_ref().map(ClientAdmissionTag::commitment),", "intent, None,"),
+             "custody_edep, client_admission_tag.as_ref().map(ClientAdmissionTag::commitment),", "custody_edep, None,"),
             ("only the original tag permits a committed publication replay",
              "client_admission_tag: Some(ClientAdmissionTag { version: 1, payload: vec![0xff, 0, 4] }), ..publish.clone()",
              "client_admission_tag: publish.client_admission_tag.clone(), ..publish.clone()"),
@@ -10937,28 +10937,13 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_publication_replay_binds_the_manifest_and_fence_premises(self):
-        condition = (
-            "|| ((manifest.is_some() || submit.has_fence_writes() || !adapter.fences.is_empty()\n"
-            "            || submit.binding_points().next().is_some() || adapter.custody_edep.is_some()\n"
-            "            || submit.fit_condition().is_some() || submit.has_reaction_edits()\n"
-            "            || [adapter::Branch::Primary, adapter::Branch::Alternative].into_iter()\n"
-            "                .flat_map(|branch| submit.selected_adds(branch)).any(|add| !add.bound_debits.is_empty())\n"
-            "            || submit.all_ops().filter_map(adapter::Mutation::bound_debits).any(|debits| !debits.is_empty())\n"
-            "            || submit.all_ops().any(|op| matches!(op, adapter::Mutation::AddOwnerCounter(_) | adapter::Mutation::SettleOwnerCounter(_))))\n"
-            "            && crate::adapter::ordered_fingerprint(adapter, submit, request.client_admission_digest())\n"
-            "                .map(|digest| adapter.visibility.bind_submit_fingerprint(digest)).ok().as_ref() != Some(&tx.fingerprint))"
-        )
+        condition = "|| crate::adapter::ordered_fingerprint(adapter, submit, request.client_admission_digest()).ok() != Some(tx.fingerprint)"
         self.check_rejected_replacements(
-            "staged-publication", "publication replay checks the receipt fingerprint against the manifest in its request",
+            "staged-publication", "replay checks every typed record's fingerprint against the manifest and premises in its request",
             condition, (
                 "",
-                condition.replace("manifest.is_some() || ", ""),
-                condition.replace(" || submit.binding_points().next().is_some()", ""),
-                condition.replace(" || adapter.custody_edep.is_some()", ""),
-                condition.replace(" || submit.has_reaction_edits()", ""),
-                condition.replace(" | adapter::Mutation::SettleOwnerCounter(_)", ""),
-                condition.replace("!debits.is_empty()", "debits.is_empty()"),
-                condition.replace("!add.bound_debits.is_empty()", "add.bound_debits.is_empty()"),
+                "|| (manifest.is_some() && crate::adapter::ordered_fingerprint(adapter, submit, request.client_admission_digest()).ok() != Some(tx.fingerprint))",
+                condition.replace("!=", "=="),
             ),
         )
         for original, mutant in (
@@ -16677,8 +16662,8 @@ class ShellTests(unittest.TestCase):
             ("reservation-order", "only the keyed order conversion makes an undone reservation indeterminate (F1)",
              "        error.with_prior_use_unknown()\n    } else {",
              ("        error\n    } else {",)),
-            ("reservation-order", "the retained Submit compares at the witnessed cutoff with the admitted visibility fingerprint (F1)",
-             "adapter.visibility.bind_submit_fingerprint(digest)", ("digest",)),
+            ("reservation-order", "the retained Submit compares at the witnessed cutoff with the canonical request fingerprint (F1)",
+             "|| crate::adapter::ordered_fingerprint(adapter, submit, request.client_admission_digest()))", ("|| Ok([0; 32]))",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

@@ -1534,7 +1534,7 @@ impl SubmitJudge {
         Self::judge_at_with_fences(view, visibility, principal, submit, observed, fingerprint, assign_time, None, work, None, || Ok(()))
     }
 
-    /// Classifies the scoped slot using the canonical, visibility-bound fingerprint when it is comparable.
+    /// Classifies the scoped slot using the canonical request fingerprint when it is comparable.
     pub fn compare_receipt(
         retained: Option<RetainedReceipt>, work: Option<&SubmitWork>, fingerprint: impl FnOnce() -> Result<Digest, Refusal>,
     ) -> Result<Option<crate::submit::Recorded>, Refusal> {
@@ -1579,7 +1579,6 @@ impl SubmitJudge {
         generations: Option<LiveGenerations<'_>>,
         fences: impl FnOnce() -> Result<(), crate::fence::FenceRefusal>,
     ) -> Result<Resolution, Refusal> {
-        let fingerprint = |submit: &Submit| fingerprint(submit).map(|digest| visibility.bind_submit_fingerprint(digest));
         let head = view.head();
         if submit.database_id != head.cut.log.bytes() {
             return Err(Refusal::HistoryRegressed { head });

@@ -497,28 +497,27 @@ fn publication_receipts_share_a_key_across_manifests_but_bind_the_exact_manifest
 
 #[test]
 fn publication_scope_is_request_local_and_the_retired_part_token_is_refused() {
-    use rtdb_value::labels::ReaderScopeToken;
+    use rtdb_value::labels::{LabelScope, ReaderScope};
 
     let adapter = request_value(vec![4; 16]).adapter.unwrap();
-    let token = ReaderScopeToken([11; 32]);
     let part = crate::publication::Part::new(Vec::new(), Vec::new(), None).unwrap();
     let mut retired = part.encode();
-    prost::encoding::bytes::encode(4, &token.0.to_vec(), &mut retired);
+    prost::encoding::bytes::encode(4, &vec![11; 32], &mut retired);
     assert_eq!(crate::publication::Part::decode(&retired), Err(crate::publication::PartError::InvalidEncoding));
 
-    let request = |asserted| GuardedWrite::publication_admitted(
-        adapter.principal, adapter.submit.clone(), [4; 32], Some(&part),
-        DecisionVisibility::unrestricted().with_reader_scope_token(asserted),
-    );
-    let admitted = request(Some(token));
-    let unscoped = request(None);
-    assert_eq!(admitted.reader_scope_token(), Some(token));
-    assert_eq!(unscoped.reader_scope_token(), None);
-    let canonical = admitted.canonical_request().unwrap();
-    assert_eq!(canonical.as_bytes(), unscoped.canonical_request().unwrap().as_bytes());
+    let request = |visibility| GuardedWrite::publication_admitted(adapter.principal, adapter.submit.clone(), [4; 32], Some(&part), visibility);
+    let scoped = request(ReaderScope::scoped(LabelScope { read: [b"low".to_vec()].into(), write: [b"low".to_vec()].into() }).for_decision());
+    let unrestricted = request(DecisionVisibility::unrestricted());
+    let canonical = scoped.canonical_request().unwrap();
+    assert_eq!(canonical, unrestricted.canonical_request().unwrap());
+    let fingerprint = |request: &GuardedWrite| {
+        let adapter = request.adapter.as_ref().unwrap();
+        crate::adapter::ordered_fingerprint(adapter, &adapter.submit, request.client_admission_digest()).unwrap()
+    };
+    assert_eq!(fingerprint(&scoped), fingerprint(&unrestricted));
     let reopened = canonical.decode().unwrap();
-    assert_eq!(reopened.reader_scope_token(), None);
-    assert_eq!(reopened.adapter.unwrap().publication_intent, admitted.adapter.unwrap().publication_intent);
+    assert_eq!(fingerprint(&reopened), fingerprint(&scoped));
+    assert_eq!(reopened.adapter.unwrap().publication_intent, scoped.adapter.unwrap().publication_intent);
 }
 
 #[test]
@@ -1614,5 +1613,32 @@ async fn refusal_time_exact_transition_is_adopted_and_replayed() -> Result<()> {
     assert_eq!(seats.follower.clone().apply(3, TransactionRecord::Tx(widened)).unwrap_err().code, invalid_record().code);
 
     assert!(matches!(seats.adopt_and_replay(&denied, 3).await?.outcome, Outcome::Refused { .. }));
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_scoped_typed_submit_replays_without_its_request_local_visibility() -> Result<()> {
+    use rtdb_value::labels::{LabelScope, ReaderScope};
+
+    let mut seats = BoundedSeats::new().await?;
+    let scoped = ReaderScope::scoped(LabelScope { read: [b"low".to_vec()].into(), write: [b"low".to_vec()].into() }).for_decision();
+    let request = BoundedSeats::request(2, vec![BoundedSeats::put(1, Some(2), 0)], scoped);
+    assert_eq!(seats.adopt_and_replay(&request, 2).await?.outcome, Outcome::Then);
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_ordinary_typed_record_whose_request_does_not_match_its_fingerprint_is_refused() -> Result<()> {
+    let mut seats = BoundedSeats::new().await?;
+    let request = BoundedSeats::request(2, vec![BoundedSeats::put(1, None, 1)], DecisionVisibility::unrestricted());
+    let changed = BoundedSeats::request(2, vec![BoundedSeats::put(1, None, 2)], DecisionVisibility::unrestricted());
+    assert_eq!(request.key, changed.key);
+    let (append, _) = prepare_typed(&seats.author, &seats.buffers, &request, 2).await?;
+    let TransactionRecord::Tx(tx) = append.record();
+    let mut tampered = tx.clone();
+    tampered.request = Some(changed.canonical_request()?);
+    assert_eq!(seats.follower.clone().apply(2, TransactionRecord::Tx(tampered)).unwrap_err().code, invalid_record().code);
+
+    assert_eq!(seats.adopt_and_replay(&request, 2).await?.outcome, Outcome::Then);
     Ok(())
 }

@@ -40,7 +40,6 @@ pub enum ReaderScope {
 pub struct DecisionVisibility {
     rows: ReaderScope,
     writes: WriteLabels,
-    reader_scope_token: Option<ReaderScopeToken>,
     bound_authority: BoundAuthority,
 }
 
@@ -91,7 +90,7 @@ impl ReaderScope {
             Self::Scoped { labels } => WriteLabels::Only(labels.write.clone()),
             Self::PublicOnly => WriteLabels::Only(BTreeSet::new()),
         };
-        DecisionVisibility { rows: self, writes, reader_scope_token: None, bound_authority: BoundAuthority::Write }
+        DecisionVisibility { rows: self, writes, bound_authority: BoundAuthority::Write }
     }
 
     /// The effective read scope, including the distinction between public and
@@ -194,22 +193,6 @@ impl DecisionVisibility {
             WriteLabels::All => true,
             WriteLabels::Only(labels) => labels.contains(label),
         }
-    }
-
-    pub const fn reader_scope_token(&self) -> Option<ReaderScopeToken> { self.reader_scope_token }
-
-    /// Carries a token already admitted by the caller's authority boundary.
-    pub fn with_reader_scope_token(mut self, admitted: Option<ReaderScopeToken>) -> Self {
-        self.reader_scope_token = admitted;
-        self
-    }
-
-    /// A retry must carry the same admitted scope before it can read the original decision.
-    pub fn bind_submit_fingerprint(&self, fingerprint: [u8; 32]) -> [u8; 32] {
-        use sha2::{Digest, Sha256};
-        let Some(token) = self.reader_scope_token else { return fingerprint; };
-        Sha256::new_with_prefix(b"rtdb.submit/reader-scope/v1\0")
-            .chain_update(fingerprint).chain_update(token.0).finalize().into()
     }
 
     pub fn require(&self, governed: bool, label: Option<&[u8]>) -> Result<(), ProtectedRowUnreadable> {

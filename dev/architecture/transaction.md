@@ -99,17 +99,9 @@ A conflict in an observation points to the exact failed guard for hosted reserva
 Embedded reservation overlap includes the common guards, the condition's guards and the selected arm's observations when an observation conflicts.
 The guard index numbers the existing common and condition guards first, followed by the primary observations and then the false-arm observations.
 
-A declared total bound can clear opaque 32-byte tokens for every group with `cleared_reader_scopes`, or for each group with `cleared_reader_scope_column`.
-The designated Binary column is outside both the total grouping key and the bound scope key.
-Its value holds a sequence of concatenated 32-byte tokens.
-The bound key locates a private clearance entry of the Total index at the ordered predecessor.
-Each owner's entry holds presence and support for the admitted token, maintained by the same signed puts and retractions as the Total.
-The commit advances the view for the admitted erasure capture alongside its underlying summary.
-At the assigned instant, the counts across all owners must agree and be nonzero.
-Empty groups and missing, null, empty or malformed values confer least clearance.
-A token update first influences subsequent decisions and leaves the escrow identity intact.
-Submit, Stage and Publish carry an optional `reader_scope_token` under the database's explicit `assert-reader-scope` right.
-An absent assertion, a principal without that right, or a token outside the declared set receives least bound clearance.
+A declared total bound clears no reader scopes: its retired `cleared_reader_scopes` and `cleared_reader_scope_column` fields are reserved.
+Submit, Stage and Publish carry no reader-scope token: the retired `assert-reader-scope` right and token field are refused, and a decision's read scope is request-local, outside its canonical request and retry fingerprint.
+A decision without bound write authority receives least bound clearance.
 An uncleared debit that exceeds the bound commits using escrow debt and discloses no fit bit.
 The database accounts live and reserved unpublished bytes under one memory budget U.
 Escrow rows govern declared totals.

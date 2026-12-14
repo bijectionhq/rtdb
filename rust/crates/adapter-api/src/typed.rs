@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use bytes::Bytes;
 use prost::Message;
 use rtdb_typed::{filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey, Predicate, ValidSelect}, model::{ColumnDef, ColumnType, F32, F64, FieldType, IndexDef, IndexKind, MAX_KEY_BYTES, MAX_QUERIES, PlaceBy, Row, TableDef, TableName, ValidTime, Value}, query::{Group, MAX_STAGED_BYTES, MAX_STAGED_EDITS, MAX_WKB_BYTES, Measure, Nearness, Projection, Query, RankedCursor, RankedPosition, ReadFootprint, Shape, SpatialArea, Staged, FuseComponent, FuseRank, MAX_FUSE_COMPONENTS, VectorServed}};
-use rtdb_value::{coord::{Cut, Version}, error::{ConflictKind, Kind}, labels::{ReaderScopeToken, Visibility}};
+use rtdb_value::{coord::{Cut, Version}, error::{ConflictKind, Kind}, labels::Visibility};
 use tonic::Status;
 
 use crate::{data::v1 as proto, status::invalid_request_status};
@@ -284,10 +284,6 @@ pub struct DecodedDefinition {
     pub def: TableDef,
     pub visibility: Option<Visibility>,
     pub uncovered_fields: std::collections::BTreeSet<String>,
-}
-
-pub fn reader_scope_token(bytes: &[u8]) -> Result<ReaderScopeToken, Status> {
-    bytes.try_into().map(ReaderScopeToken).map_err(|_| invalid("a reader-scope token must contain 32 bytes"))
 }
 
 pub fn definition(def: &proto::TableDef) -> Result<DecodedDefinition, Status> {

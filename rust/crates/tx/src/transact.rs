@@ -531,10 +531,6 @@ impl GuardedWrite {
         }
         Ok(self)
     }
-    /// The reader-scope token the caller was admitted under (SHARD-v2 R64), `None` for the least clearance.
-    pub fn reader_scope_token(&self) -> Option<rtdb_value::labels::ReaderScopeToken> {
-        self.adapter.as_ref().and_then(|adapter| adapter.visibility.reader_scope_token())
-    }
 
     /// The principal and submission of an adapter transaction.
     pub fn adapter_submit(&self) -> Option<(&[u8; 32], &rtdb_typed::submit::Submit)> {
