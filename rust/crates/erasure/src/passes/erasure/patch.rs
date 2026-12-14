@@ -230,7 +230,7 @@ impl<'a> Patcher<'a> {
             }
             let sha256 = object.sha256.as_deref().and_then(|digest| digest.try_into().ok())
                 .ok_or_else(|| corrupt(format!("An index section of {} has no valid digest", site.table)))?;
-            let expected = ExpectedObject { sha256, length: object.length };
+            let expected = rtdb_store::ExpectedObject { sha256, length: object.length };
             let bytes = store.read_object(&key, ObjectRead::Sealed(&expected)).await?;
             let section = rtdb_index::section::Section::decode(&bytes)?;
             let kept = section.retaining(|entry| {
