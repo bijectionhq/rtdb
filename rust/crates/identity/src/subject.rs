@@ -331,7 +331,11 @@ impl SubjectCodec for UrnSubjectCodec {
             PoolRole::Follower => NodeSubject::follower(node, scope)?,
         };
         match domain {
-            Some(domain) => subject.with_domain(DomainName::try_from(domain.to_owned())?),
+            Some(domain) => {
+                let domain = DomainName::try_from(domain.to_owned())
+                    .map_err(|_| invalid("The certificate names an invalid storage domain"))?;
+                subject.with_domain(domain)
+            }
             None => Ok(subject),
         }
     }
