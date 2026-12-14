@@ -501,7 +501,16 @@ impl DatabaseLog {
 
     pub async fn adopt_move_at(&self, observed: &HeadObservation, id: Uuid) -> WriteResult<Sealed> {
         let registers = self.scoped_heads.as_ref().ok_or(Refusal::InvalidBasis)?;
-        registers.adopt_move_at(&self.db, observed, id, self.verifier.as_ref()).await
+        registers.require_prepared_move(&self.db, observed, id).await?;
+        let next = Next::Move { to: self.db.pool.clone() };
+        let envelope = self.seal_envelope(observed.head.version, next).with_annex(observed.head.annex.clone());
+        let sealed = self.heads.seal(envelope).await;
+        if matches!(&sealed, Err(WriteError::Definite(Refusal::InvalidBasis))) {
+            // Logkeeper evaluates destination scope before version when the Move has already won.
+            let current = registers.read(&self.db, None).await?;
+            check_seal_predecessor(&current.head, observed.head.version)?;
+        }
+        sealed
     }
 
     pub async fn seal(&self, version: HeadVersion, next: Next) -> WriteResult<Sealed> {

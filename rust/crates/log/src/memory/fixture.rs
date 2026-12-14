@@ -127,8 +127,8 @@ impl KeeperCell {
         &self, node: u8, roots: Arc<dyn logkeeper_contract::RootFetch>, root_time: crate::scoped_head::RootTime,
     ) -> (Arc<logkeeper::Log>, Arc<crate::scoped_head::ScopedHeadRegisters>) {
         let registers = Arc::new(crate::scoped_head::ScopedHeadRegisters::new(self.shared.registers.clone()));
-        let log = Arc::new(self.handle_on(node, roots.clone(), registers.clone()));
-        registers.bind_log(&log, self.scope(), roots, Some(root_time));
+        let log = Arc::new(self.handle_on(node, roots, registers.clone()));
+        registers.bind_log(&log, self.scope(), Some(root_time));
         (log, registers)
     }
 

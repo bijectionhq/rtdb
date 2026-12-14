@@ -13126,9 +13126,10 @@ class ShellTests(unittest.TestCase):
         matching = "cold rehome changes placement by CAS and keeps the image, feed key and annex"
         for law, original, replacement in (
             (matching, "if !head.db.same_database(&next.db) { return Err(malformed()); }", ""),
-            (matching, "let Some(PreparedMove { predecessor, control }) = prepared else { return Err(RegisterError::Lost); };", ""),
-            (matching, "if head.version != predecessor || predecessor.0.checked_add(1) != Some(next.version.0)",
-             "if head.version < predecessor || predecessor.0.checked_add(1) != Some(next.version.0)"),
+            (matching, "let Some(seal) = envelope else { return Err(RegisterError::Lost); };", ""),
+            (matching, "if envelope.is_some_and(|seal| head.version != seal.expected()) { return Err(RegisterError::Lost); }",
+             "if envelope.is_some_and(|seal| head.version < seal.expected()) { return Err(RegisterError::Lost); }"),
+            (matching, "|| !matches!(seal.annex(), SealAnnex::Set(selected) if *selected == head.annex)", ""),
             (matching, "|| head.feed_key != next.feed_key || head.annex != next.annex", "|| head.feed_key != next.feed_key"),
             (matching, "(Head::Cold(before), Head::Cold(after)) if before == after", "(Head::Cold(_), Head::Cold(_))"),
             ("adoption verifies the inherited proof for the recorded origin under the empty annex",

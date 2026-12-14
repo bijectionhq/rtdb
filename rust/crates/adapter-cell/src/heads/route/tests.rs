@@ -331,9 +331,9 @@ async fn private_restore_retry() {
         let log = Arc::new(Log::new(
             memory.port([node; 32], NodeId(u128::from(node)), cell_id(), pool_id()),
             registers.clone(), keys.clone(), KeeperSet::new(memory.members()), cell_id(), pool_id(),
-            LogConfig::new(Q), memory.identities(), roots.clone(),
+            LogConfig::new(Q), memory.identities(), roots,
         ).unwrap());
-        registers.bind_log(&log, scope.clone(), roots, None);
+        registers.bind_log(&log, scope.clone(), None);
         let limits = rtdb_log::CellLimits::from_quiet_ms(Q.as_millis() as u64, 64 << 20, 1 << 20);
         PoolLog::new(log, memory.identities(), limits, scope.clone()).with_scoped_heads(registers).database(db)
     };

@@ -36,6 +36,8 @@ RTDB stages each Park cut create-only within the database's tagged preparation o
 The register opens that exact cut and publishes it with the Cold head in the existing scoped-head encoding.
 Resume retains the selected standing through an explicit annex on the Cold-to-Hot seal.
 The register checks its immutable preparation at the envelope digest and confirms the Hot genesis against the selected Cold head.
+A prepared Home move binds its selected annex to the exact predecessor in the seal envelope.
+The register checks that selection, the Cold image and feed key, and the destination pool in the seal's conditional write.
 The preparation object's compare-and-swap removes entries whose version is strictly before the predecessor of a published seal and advances its retirement watermark.
 A private restore uses its published base for this bound until it exposes its working head.
 The census lists the head prefix. Preparations and retained content-addressed annex evidence live under the separate head-annex prefix.

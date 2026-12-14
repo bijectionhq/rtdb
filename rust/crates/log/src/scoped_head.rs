@@ -5,10 +5,10 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use bytes::Bytes;
 use logkeeper::{Condition, FencedPrefix, Log, RegisterError, Objects, Tag, head_key};
-use logkeeper::seal_plan::{Planned, Recovered, check_planned, check_seal_inputs, successor};
+use logkeeper::seal_plan::{Planned, Recovered, successor};
 use logkeeper_contract::{BatchSeal, BoxFuture, CheckpointEvidence, DbRef, Digest32, EndCause, Head, HeadRecord, HeadSlot, HeadVersion, Lsn, Predecessor, ReadResult, RootBasis, Scope, SegmentReads, Refusal, SegmentId, SegmentRef, UnbornFenceReceipt, Versioned};
 use logkeeper_contract::{
-    Birth, Heads, IdentityVerifier, Next, RetireUnborn, RetireUnbornOutcome, RootFetch, SealAnnex, SealEnvelope, Sealed,
+    Birth, Heads, Next, RetireUnborn, RetireUnbornOutcome, SealAnnex, SealEnvelope, Sealed,
     UnknownCause, WriteError, WriteResult,
 };
 use logkeeper_proto::{CasOutcome, settle};
@@ -75,16 +75,9 @@ struct ActiveScopes {
     seal_read_heads: Vec<(u64, ObservedRegister)>,
 }
 
-#[derive(Clone, Copy)]
-struct PreparedMove {
-    predecessor: HeadVersion,
-    control: ControlDigest,
-}
-
 enum HeadWrite<'a> {
     Direct,
     Seal(&'a SealEnvelope),
-    Move(PreparedMove),
 }
 
 enum ScopeKind {
@@ -468,7 +461,6 @@ impl HeadCensus {
 struct BoundLog {
     client: Weak<Log>,
     scope: Scope,
-    roots: Arc<dyn RootFetch>,
     root_time: Option<RootTime>,
 }
 
@@ -482,8 +474,8 @@ impl ScopedHeadRegisters {
         self
     }
 
-    pub fn bind_log(&self, log: &Arc<Log>, scope: Scope, roots: Arc<dyn RootFetch>, root_time: Option<RootTime>) {
-        let _ = self.source.set(BoundLog { client: Arc::downgrade(log), scope, roots, root_time });
+    pub fn bind_log(&self, log: &Arc<Log>, scope: Scope, root_time: Option<RootTime>) {
+        let _ = self.source.set(BoundLog { client: Arc::downgrade(log), scope, root_time });
     }
 
     pub(crate) fn restore_log(&self, db: &DbRef, input: Bytes) -> ReadResult<Log> {
@@ -491,48 +483,23 @@ impl ScopedHeadRegisters {
         log.with_register_input(db.clone(), input)
     }
 
-    pub(crate) async fn adopt_move_at(
-        &self, db: &DbRef, observed: &HeadObservation, id: Uuid, verifier: &dyn IdentityVerifier,
-    ) -> WriteResult<Sealed> {
-        let unknown = || WriteError::unknown(UnknownCause::Register);
-        let bound = self.source.get().ok_or_else(unknown)?;
+    pub(crate) async fn require_prepared_move(
+        &self, db: &DbRef, observed: &HeadObservation, id: Uuid,
+    ) -> ReadResult<()> {
+        let bound = self.source.get().ok_or(Refusal::Unreachable)?;
         if bound.scope.cell != db.cell || bound.scope.pool != db.pool {
-            return Err(Refusal::NotInScope.into());
+            return Err(Refusal::NotInScope);
         }
         let register = observed.register.as_ref().ok_or(Refusal::InvalidBasis)?;
-        let mut record = HeadRecord::decode(&register.raw).ok_or(Refusal::Corrupted)?;
-        if !record.db.same_database(db) || record.db.pool == db.pool || record.version != observed.head.version
+        let record = HeadRecord::decode(&register.raw).ok_or(Refusal::Corrupted)?;
+        if !record.db.same_database(db) || record.db.pool == db.pool
             || !matches!(&record.head, Head::Cold(_))
+            || Versioned::from(record) != observed.head
             || self.move_control(db, &observed.head).await?.map(|(selected, _)| selected) != Some(id)
         {
-            return Err(Refusal::InvalidBasis.into());
+            return Err(Refusal::InvalidBasis);
         }
-        let control = HeadAnnex::decode(&record.annex)
-            .and_then(|annex| annex.selected_control(crate::head_annex::ControlKind::Move))
-            .ok_or(Refusal::Corrupted)?;
-        let predecessor = record.version;
-        let next = Next::Move { to: db.pool.clone() };
-        let root = check_seal_inputs(&record.db, &observed.head, &next, verifier, bound.roots.as_ref())?;
-        let Planned::Commit(adopted) = successor(&observed.head, next, Recovered::NotRun, root)? else {
-            return Err(Refusal::Corrupted.into());
-        };
-        check_planned(db, &adopted, verifier)?;
-        record.db = db.clone();
-        record.version = HeadVersion(predecessor.0.checked_add(1).ok_or(Refusal::Exhausted)?);
-        record.nonce = Uuid::new_v4().as_u128();
-        record.head = adopted;
-        match self.put_head(
-            &register.key, record.bytes().into(), Condition::Matches(register.tag.clone()),
-            HeadWrite::Move(PreparedMove { predecessor, control }),
-        ).await {
-            Ok(_) => Ok(Sealed::Settled(record.into())),
-            Err(RegisterError::Lost) => {
-                let current = self.read(db, None).await.map_err(|_| unknown())?.head;
-                Err(Refusal::HeadMoved { current: Box::new(current) }.into())
-            }
-            Err(RegisterError::Ambiguous) => Err(unknown()),
-            Err(error) => Err(read_error(error).into()),
-        }
+        Ok(())
     }
 
     async fn admit_resume_seal(&self, envelope: &SealEnvelope) -> ReadResult<()> {
@@ -1466,16 +1433,15 @@ impl ScopedHeadRegisters {
             };
             if key != head_key(&next.db) { return Err(malformed()); }
             if condition == Condition::Absent && next.version != HeadVersion(1) { return Err(malformed()); }
-            let (envelope, prepared) = match write {
-                HeadWrite::Direct => (None, None),
-                HeadWrite::Move(move_order) => (None, Some(move_order)),
+            let envelope = match write {
+                HeadWrite::Direct => None,
                 HeadWrite::Seal(envelope) => {
                     if key != head_key(envelope.db()) || envelope.expected().0.checked_add(1) != Some(next.version.0)
                         || !matches!(&condition, Condition::Matches(_))
                     {
                         return Err(RegisterError::Lost);
                     }
-                    (Some(envelope), None)
+                    Some(envelope)
                 }
             };
             let turn = envelope.map(RestoreTurn::from_seal).transpose()?.flatten();
@@ -1493,25 +1459,32 @@ impl ScopedHeadRegisters {
                 let (head, epoch, cut, _, last_seal) = visible(bytes, turn.as_ref())?;
                 if !head.db.same_database(&next.db) { return Err(malformed()); }
                 if envelope.is_some_and(|seal| head.version != seal.expected()) { return Err(RegisterError::Lost); }
-                if head.db.pool != next.db.pool {
-                    let annex = HeadAnnex::decode(&head.annex).ok_or_else(malformed)?;
-                    let Some(PreparedMove { predecessor, control }) = prepared else { return Err(RegisterError::Lost); };
-                    if head.version != predecessor || predecessor.0.checked_add(1) != Some(next.version.0)
-                        || annex.selected_control(crate::head_annex::ControlKind::Move) != Some(control)
-                    {
-                        return Err(RegisterError::Lost);
-                    }
-                    let destination = self.source.get().ok_or_else(malformed)?;
-                    if destination.scope.pool != next.db.pool || destination.scope.cell != next.db.cell
-                        || head.feed_key != next.feed_key || head.annex != next.annex
-                        || !matches!((&head.head, &next.head),
-                            (Head::Cold(before), Head::Cold(after)) if before == after)
-                    {
-                        return Err(malformed());
-                    }
-                }
                 Ok((head, epoch, cut, last_seal))
             }).transpose()?;
+            let prepared = if let Some((head, ..)) = before.as_ref()
+                && head.db.pool != next.db.pool
+            {
+                let Some(seal) = envelope else { return Err(RegisterError::Lost); };
+                let annex = HeadAnnex::decode(&head.annex).ok_or_else(malformed)?;
+                if !matches!(seal.next(), Next::Move { to } if *to == next.db.pool)
+                    || !matches!(seal.annex(), SealAnnex::Set(selected) if *selected == head.annex)
+                    || seal.register_input().is_some()
+                    || annex.selected_control(ControlKind::Move).is_none()
+                {
+                    return Err(RegisterError::Lost);
+                }
+                let destination = self.source.get().ok_or_else(malformed)?;
+                if destination.scope.pool != next.db.pool || destination.scope.cell != next.db.cell
+                    || head.feed_key != next.feed_key || head.annex != next.annex
+                    || !matches!((&head.head, &next.head),
+                        (Head::Cold(before), Head::Cold(after)) if before == after)
+                {
+                    return Err(malformed());
+                }
+                Some(seal)
+            } else {
+                None
+            };
             let roll_epoch = match (roll, before.as_ref(), &next.head) {
                 (Some(segment), Some((before, epoch, _, _)), Head::Hot { writer, .. })
                     if matches!(before.head, Head::Hot { segment: from, writer: previous, .. } if from == segment && previous == *writer) => Some(*epoch),
@@ -1649,9 +1622,7 @@ impl ScopedHeadRegisters {
                 None => (next.version.0, birth.after_seal(&next.head, next.version.0)),
             };
             let encoded = encode_with_birth(epoch, cut, &bytes, birth, next.version);
-            let tag = if resumed || prepared.is_some()
-                && before.as_ref().is_some_and(|(current, ..)| current.db.pool != next.db.pool)
-            {
+            let tag = if resumed || prepared.is_some() {
                 self.commit_head(key, encoded, condition).await?
             } else {
                 self.write_head(key, encoded, condition).await?
@@ -1697,6 +1668,48 @@ mod tests {
             let registers = ScopedHeadRegisters::new(Arc::new(UnacknowledgedHead { observed }));
             assert_eq!(registers.write_head("head", next.clone(), Condition::Absent).await, expected);
         }
+    }
+
+    #[tokio::test]
+    async fn home_move_seal_binds_the_selected_annex() {
+        use crate::{CellLimits, PoolLog, keeper::{LogTier, Placement}};
+        use logkeeper_contract::{NoRoots, NodeId};
+        use logkeeper_testkit::{MemoryKeepers, MemorySegmentKeys};
+
+        let cell = CellId::new("c").unwrap();
+        let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell.clone()).unwrap();
+        let registers = Arc::new(MemoryRegisters::new());
+        let keys = Arc::new(MemorySegmentKeys::new());
+        let open = |name, node: u8| {
+            let pool = logkeeper_testkit::test_pool(name);
+            let scope = Scope { cell: cell.clone(), pool: pool.clone() };
+            let tier = LogTier::new(
+                keepers.port([node; 32], NodeId(node.into()), cell.clone(), pool.clone()), registers.clone(),
+                Placement::Static(keepers.members()), cell.clone(), pool, 1_000,
+                logkeeper::LogConfig::new(std::time::Duration::from_secs(1)), keepers.identities(), keys.clone(), Arc::new(NoRoots),
+            ).unwrap();
+            PoolLog::new(tier.log().unwrap(), keepers.identities(), CellLimits::TEST_DEFAULT, scope)
+                .with_scoped_heads(tier.scoped_heads())
+        };
+        let source = open("source", 1).database(Uuid::from_u128(10));
+        let destination = open("destination", 2).database(Uuid::from_u128(10));
+        source.create(Bytes::new()).await.unwrap();
+        let initial = source.observe_head().await.unwrap();
+        let id = Uuid::from_u128(20);
+        source.fence_parked_for_move(&initial, id, Bytes::from_static(b"move")).await.unwrap();
+        let fenced = source.observe_head().await.unwrap();
+        let envelope = SealEnvelope::new(&destination.db, fenced.head.version, Next::Move { to: destination.db.pool.clone() });
+
+        assert!(destination.heads.seal(envelope.clone()).await.is_err());
+        assert!(destination.heads.seal(envelope.clone().with_annex(initial.head.annex)).await.is_err());
+        assert_eq!(source.observe_head().await.unwrap().head, fenced.head);
+
+        let sealed = destination.heads.seal(envelope.with_annex(fenced.head.annex.clone())).await.unwrap();
+        let Sealed::Settled(head) = sealed else { panic!("a parked Home stays parked"); };
+        assert_eq!(head.version.0, fenced.head.version.0 + 1);
+        assert_eq!(head.pool, destination.db.pool);
+        assert_eq!(head.annex, fenced.head.annex);
+        assert_eq!(head.value, fenced.head.value);
     }
 
     #[tokio::test]

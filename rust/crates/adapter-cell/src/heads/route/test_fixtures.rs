@@ -296,9 +296,9 @@ impl Fixture {
         let root_fetch = root_fetch.unwrap_or_else(|| roots.clone());
         let log = Arc::new(Log::new(
             keepers.clone(), scoped_heads.clone(), segment_keys.clone(), KeeperSet::new(memory.members()),
-            cell_id(), pool_id(), LogConfig::new(Q), memory.identities(), Arc::clone(&root_fetch),
+            cell_id(), pool_id(), LogConfig::new(Q), memory.identities(), root_fetch,
         ).unwrap());
-        scoped_heads.bind_log(&log, Scope { cell: cell_id(), pool: pool_id() }, root_fetch, Some(|_| Ok(None)));
+        scoped_heads.bind_log(&log, Scope { cell: cell_id(), pool: pool_id() }, Some(|_| Ok(None)));
         let feed = Arc::new(rtdb_pool_feed::PoolFeed::new(source));
         let destination = Arc::new(std::sync::OnceLock::new());
         let logs: Arc<dyn PoolLogs> = Arc::new(RouteLogs {
