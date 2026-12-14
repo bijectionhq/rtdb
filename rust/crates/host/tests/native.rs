@@ -1459,13 +1459,14 @@ async fn an_updated_row_is_valid_from_the_transaction_time_to_the_end_of_the_ver
         let mut session = node.session("rtdb", placed::principal().await).unwrap();
         let instant = |time: Timestamp| Value::Timestamp { value: time.0, unit: rtdb_value::logical::TimeUnit::Microsecond, timezone: Some("UTC".into()) };
         let row = |id: i64, value: i64| StructFields::from([("_id".into(), Value::I64(id)), ("v".into(), Value::I64(value))]);
-        let (start, end) = (Timestamp(500), Timestamp(10_000_000_000));
+        let (start, end) = (Timestamp(0), Timestamp(10_000_000_000));
         let bounded = session.state_mut().execute_tx(vec![put_rows(node, "spans", vec![row(1, 10)], Some(start), Some(end)).into()], AutonomousTxOptions::default()).await.unwrap();
         let open = session.state_mut().execute_tx(vec![put_rows(node, "spans", vec![row(2, 20)], None, None).into()], AutonomousTxOptions::default()).await.unwrap();
         assert!(bounded.committed() && open.committed());
         let updated = session.state_mut().execute_tx(vec![sql(node, "UPDATE spans SET v = v + 1", vec![]).into()], AutonomousTxOptions::default()).await.unwrap();
         assert!(updated.committed(), "{:?}", updated.error());
         let now = updated.tx_key().system_time;
+        assert!(start < now && now < end);
         let history = rows(session.query_sql("SELECT _id, v, _valid_from, _valid_to FROM spans FOR ALL VALID_TIME ORDER BY _id, _valid_from", vec![]).await.unwrap()).await;
         assert_eq!(history, vec![
             vec![Value::I64(1), Value::I64(10), instant(start), instant(now)],
