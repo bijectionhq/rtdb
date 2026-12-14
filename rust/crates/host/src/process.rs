@@ -547,7 +547,7 @@ impl AdapterIngress for PoolGrpc {
 /// [`HostDriver`]. The node serves once its listeners are bound and its member record names its peer address.
 pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders) -> Result<(HostHandle, HostDriver)> {
     let NodeProviders {
-        effects, identity, certification, registers: store, heads, log, keeper_verifier, segment_keys, domain,
+        effects, cloudwatch, identity, certification, registers: store, heads, log, keeper_verifier, segment_keys, domain,
         region_recovery, network,
     } = providers;
     // The node presents its own identity to clients; the certification held below keeps it renewed.
@@ -557,6 +557,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
         configuration, allocation_limit_bytes, memory, limits, scale, peer, client, advertise_host, peer_cache, cache_dir,
         local_compaction, agent, history_policy, pool_class, max_nodes, follower_read_target,
     } = sections;
+    let configuration = configuration.with_cloudwatch(cloudwatch);
     let registers = Registers::new(store.clone());
     let cell = rtdb_store::register::Cell::new(identity.scope().cell.to_string());
     let pool = rtdb_cell::peer::own_pool(&identity.scope())?;

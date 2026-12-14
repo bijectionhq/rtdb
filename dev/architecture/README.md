@@ -145,13 +145,14 @@ Filesystem and cloud providers are leaves named only by Roots, including in test
 `NetStream` carries the presented chain, and the passive `faulty::Faulty<N>` decorator acts below TLS.
 The member transport consumes the passive address contract from `logkeeper-proto` and maps its refusals to RTDB's error kinds.
 `rtdb-outbound` owns verified outbound transport, external egress policy (`External`), exact infrastructure origins and typed instance metadata (`Infrastructure`), `NonZeroTimeout`, the pooled streaming HTTP client.
-Its Smithy adapter admits AWS SDK requests under exact pinned HTTPS origins or separately granted EC2 or ECS metadata, using that same client.
+Its Smithy adapter admits AWS SDK requests only under exact pinned HTTPS origins, using that same client; EC2 and ECS credentials use typed metadata exchanges owned by `rtdb-identity-aws`.
 `rtdb-identity::network_caps` issues scoped capabilities for telemetry, cloud credential and object transport, and membership gossip.
 `rtdb-net::tls` owns PEM encoding and key-material loading and the certificate path validation used by outbound HTTPS and node identity.
 `rtdb-trust` owns capability proofs, rights, root observations and signing custody ports.
 `rtdb-identity` owns node certificate identity, renewal, trust-anchor configuration and the mapping from validated node certificates to subjects.
 It also owns the Logkeeper subject codec and reserved keeper pool.
 `rtdb-identity-aws` implements AWS attestation, Private CA issuance and the signed function URL client.
+It also owns the process's AWS composition (`network::Aws`): one environment snapshot, a closed credential-source selection acquired once before any service client exists, and per-service origin scopes issued as `rtdb_outbound::AwsScope`.
 
 **Allowed dependencies.** Foundation plus these named edges within or across the layers at this rank.
 
@@ -162,6 +163,7 @@ It also owns the Logkeeper subject codec and reserved keeper pool.
 - `rtdb-identity -> rtdb-store` shares the cell account register declaration and codec between Control and the issuer.
 - The AWS issuer uses the physical register namespace from `rtdb-blob` for read-only membership and pool-domain views.
 - `rtdb-identity-aws -> rtdb-identity` implements certificate issuance and `rtdb-identity-aws -> rtdb-outbound` sends signed function URL and AWS credential-provider requests.
+- `rtdb-identity-aws -> rtdb-net` binds each AWS service scope and the selected credential exchange to the injected network.
 - `rtdb-s3` uses `rtdb-outbound` for the process-provided AWS transport and may use `rtdb-net` in transport contract tests.
 - `rtdb-deploy` uses the AWS credential SDK to implement the S3 credential port.
 - `rtdb-unit-store -> rtdb-trust` uses pool signer values for due-signing custody over the storage domain's wrapped key generations.
@@ -357,7 +359,7 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
 - `rtdb-acceptance` drives the RTDB binary black-box across RTDB-owned SQL, client-driver, bitemporal history and recovery acceptance tiers.
 - `rtdb-conformance` owns the portable typed data conformance vectors exercised through the memory engine and live Data adapter.
 - `rtdb-deploy` owns the configuration document `Config { deployment, process }` and the sealed `Deployment::{Cloud, Local}`.
-  It opens S3 and filesystem storage providers and owns the AWS default-chain, static and token-file S3 credential sources.
+  It opens S3 and filesystem storage providers over the process's bound AWS composition (`providers::Bound`) and owns the bound-provider, static and token-file S3 credential sources.
   `rtdb-host` uses the filesystem provider's `AppleSync` setting in process configuration.
   `rtdb-deploy` also renders registers-bucket IAM from the register-family grant classes, with cell-wide statements for `aws/terraform/rtdb-cell` and pool-scoped node and worker statements for each `aws/terraform/rtdb-pool` root (control-plane record, "Deployment roots").
   The host assembles memory media, and a node presents its own identity on client listeners.

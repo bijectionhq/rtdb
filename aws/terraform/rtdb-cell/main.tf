@@ -101,7 +101,7 @@ locals {
     printf '%s' "$RTDB_TRUST" > trust.pem
     export RTDB_AWS_HTTPS_CA_PEM="$(printf '%s' '${base64encode(var.aws_https_ca_pem)}' | base64 -d)"
     export RTDB_AWS_HTTPS_ORIGINS='${join(" ", local.aws_api_origins)}'
-    export RTDB_AWS_METADATA=ecs
+    export RTDB_AWS_CREDENTIALS=ecs
     address=::1
     zone=local
     if [ "$${RTDB_ADVERTISE:-0}" = 1 ]; then

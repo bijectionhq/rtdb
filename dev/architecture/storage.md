@@ -23,6 +23,7 @@ S3 data, register and key-bucket exchanges and KMS calls use the Smithy adapter 
 The checked-in cell IAM template grants fence recovery `ListBucket` at the `head/` census prefix and `GetObject` under that physical Logkeeper namespace.
 RTDB supplies Logkeeper's register and object ports and constructs the key home's regional AWS clients over that same adapter before handing them to `keyhome::AwsKms` for segment keys.
 Each recovery-region S3 or KMS origin needs its own entry in the grant.
+Deploy binds the process's AWS composition once (`providers::Bound`); every S3 bucket and KMS client is scoped to its own bucket or service origins in the region its key ARN or the process names, and all of them share the one explicit credential provider.
 A read of a lineage pool KEK can use the recovery bucket when the primary reports `Busy`.
 Creating a lineage pool KEK requires the primary, and a definite primary refusal propagates to the caller.
 

@@ -3,7 +3,7 @@ use std::time::UNIX_EPOCH;
 use super::*;
 use crate::deployment::{IdentitySource, CloudObjects};
 
-const CLOUD: &str = "\
+pub(crate) const CLOUD: &str = "\
 deployment:
   cloud:
     trust: trust.pem

@@ -4319,7 +4319,6 @@ name = "rtdb-identity-issuer"
 version = "0.1.0"
 dependencies = [
  "async-trait",
- "aws-config",
  "aws-sdk-acmpca",
  "aws-sdk-s3",
  "reqwest",
@@ -4328,7 +4327,6 @@ dependencies = [
  "rtdb-identity",
  "rtdb-identity-aws",
  "rtdb-net",
- "rtdb-outbound",
  "rtdb-value",
  "serde_json",
  "tokio",
@@ -4576,6 +4574,7 @@ name = "rtdb-outbound"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "aws-credential-types",
  "aws-smithy-runtime-api",
  "aws-smithy-types",
  "base64 0.22.1",

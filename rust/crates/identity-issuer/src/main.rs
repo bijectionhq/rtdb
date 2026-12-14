@@ -20,6 +20,8 @@
 //! - `RTDB_ISSUER_CA_ARN`: the cell's private CA.
 //! - `RTDB_ISSUER_KEEPER_ROLE` and `RTDB_ISSUER_EC2_ENDPOINT`: the keeper's home-account EC2 instance role and
 //!   the pinned regional EC2 endpoint from which to attest its placement.
+//! - `RTDB_AWS_CREDENTIALS`, `RTDB_AWS_HTTPS_ORIGINS` and `RTDB_AWS_HTTPS_CA_PEM`: the function's bound AWS uses
+//!   (`rtdb_identity_aws::network`); the function selects `supplied`, the Lambda runtime's role session.
 //! - `RTDB_ISSUER_CLIENT_DOMAIN`: optional, the domain the cell's pools serve clients under. Every certificate of a
 //!   data pool `p` then names `p.<domain>`, and the ingress certificate names `*.<domain>`.
 //!   The control pool carries no DNS SAN.
@@ -32,7 +34,10 @@ use rtdb_effects::WallClock;
 
 use rtdb_identity::{PoolAddress, issuance::Issuance};
 use rtdb_value::cell_account::AccountId;
-use rtdb_identity_aws::{PrivateCa, accounts::S3CellAccounts, ec2::Ec2KeeperPlacement, issuance::{AwsAttestation, handle}, registers::S3IssuerRegisters};
+use rtdb_identity_aws::{
+    PrivateCa, accounts::S3CellAccounts, ec2::Ec2KeeperPlacement, issuance::{AwsAttestation, handle},
+    network::{Aws, AwsService, AwsSettings}, registers::S3IssuerRegisters,
+};
 use rtdb_value::names::DomainName;
 
 mod pool_domains;
@@ -139,10 +144,12 @@ async fn configure(wall: Arc<dyn WallClock>) -> Result<(Issuance<AwsAttestation>
     use rtdb_identity::UrnSubjectCodec;
     use std::env::VarError;
 
-    let network = Arc::new(rtdb_net::TcpNetwork::new(rtdb_effects::system::monotonic()));
+    let network: Arc<dyn rtdb_net::Network> = Arc::new(rtdb_net::TcpNetwork::new(rtdb_effects::system::monotonic()));
     let memory = rtdb_budget::memory::MemoryBudget::new(2 << 20);
-    let http = rtdb_outbound::AwsHttpClient::from_environment(network, memory).map_err(|error| error.to_string())?;
-    let config = aws_config::defaults(aws_config::BehaviorVersion::latest()).http_client(http.clone()).load().await;
+    let settings = AwsSettings::decode(|name| std::env::var(name).ok()).map_err(|error| error.to_string())?;
+    let aws = Aws::bind(&settings, network, memory).await.map_err(|error| error.to_string())?;
+    let region = aws.region().map_err(|error| error.to_string())?.to_owned();
+    let config = |service| aws.sdk_config(service, &region).map_err(|error| error.to_string());
 
     let codec = Arc::new(UrnSubjectCodec::logkeeper());
     let clients = match std::env::var("RTDB_ISSUER_CLIENT_DOMAIN") {
@@ -150,17 +157,18 @@ async fn configure(wall: Arc<dyn WallClock>) -> Result<(Issuance<AwsAttestation>
         Err(VarError::NotPresent) => None,
         Err(VarError::NotUnicode(_)) => return Err("RTDB_ISSUER_CLIENT_DOMAIN is not a DNS domain".into()),
     };
-    let registers = Arc::new(S3IssuerRegisters::new(aws_sdk_s3::Client::new(&config), bucket, account.clone()));
+    let registers = Arc::new(S3IssuerRegisters::new(
+        aws_sdk_s3::Client::new(&config(AwsService::S3 { bucket: &bucket })?), bucket.clone(), account.clone(),
+    ));
     let members = Arc::new(S3CellAccounts::new(Arc::clone(&registers), cell.clone()));
     let bindings = Arc::new(pool_domains::S3PoolDomains(registers));
-    let ca = PrivateCa::new(aws_sdk_acmpca::Client::new(&config), authority, codec, clients, domain, bindings);
+    let ca = PrivateCa::new(aws_sdk_acmpca::Client::new(&config(AwsService::AcmPca)?), authority, codec, clients, domain, bindings);
     let mut attestation = AwsAttestation::new(account.clone(), members, cell);
     match (std::env::var("RTDB_ISSUER_KEEPER_ROLE"), std::env::var("RTDB_ISSUER_EC2_ENDPOINT")) {
         (Ok(role), Ok(endpoint)) if !role.is_empty() && !endpoint.is_empty() => {
-            let region = config.region().ok_or("The keeper issuer requires an AWS region")?.as_ref().to_owned();
-            let credentials = config.credentials_provider().ok_or("The keeper issuer requires AWS credentials")?;
-            let placement = Ec2KeeperPlacement::new(http.infrastructure_client(), credentials, region.clone(), account,
-                endpoint, wall);
+            let ec2 = aws.scope(AwsService::Ec2, &region).map_err(|error| error.to_string())?;
+            let placement = Ec2KeeperPlacement::new(ec2.http().infrastructure_client(), ec2.credentials().clone(),
+                region.clone(), account, endpoint, wall);
             attestation = attestation.with_keepers(role, region, Arc::new(placement));
         }
         (Err(VarError::NotPresent), Err(VarError::NotPresent)) => {}

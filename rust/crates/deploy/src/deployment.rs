@@ -34,6 +34,9 @@ pub struct Cloud {
     pub keys: KmsKeyHome,
     pub recovery_history_bucket: String,
     pub metrics: CloudMetrics,
+    /// The process's AWS settings, read from the root's environment snapshot when the document is decoded.
+    #[serde(skip)]
+    pub(crate) aws: rtdb_identity_aws::network::AwsSettings,
 }
 
 /// The CloudWatch destination every cloud node uses for its metrics, including its pool's read demand.

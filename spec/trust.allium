@@ -124,6 +124,13 @@ rule ConfiguredLoginSelectsAccountGrants {
 -- Signing requires a signer opened from custody whose public slot still agrees with a fresh observation.
 
 -- RTDB's AWS clients for Logkeeper storage and segment keys authenticate each exact granted origin with pinned anchors.
+-- A process reads its AWS settings once from its root environment and selects exactly one credential source: supplied material, ECS task metadata, EC2 IMDSv2, web identity or a named profile.
+-- The selected source acquires its first credential before any AWS service client exists, and a failed acquisition refuses startup.
+-- Refresh reuses the selected provider; no ambient credential chain or fallback provider is reachable.
+-- An executable credential source, including one reached through a nested source profile, is refused before anything can spawn.
+-- Each AWS service client admits only the configured origins of its own service in its own region, and admits no metadata.
+-- A credential exchange admits only its source's typed metadata target or its STS and SSO origins.
+-- The signed issuer URL uses its own origin and anchors with the process's explicit credential provider.
 -- External grants admit outbound HTTP and HTTPS origins according to the configured egress policy and refuse instance metadata.
 -- An External policy with no allowed hosts admits none.
 -- Infrastructure grants admit only their configured origins.

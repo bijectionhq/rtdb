@@ -3373,6 +3373,57 @@ class ShellTests(unittest.TestCase):
                 self.assertTrue(any(f"{path}: {manifest.stem}: forbidden {law}" in failure
                                     for failure in check_shell(SourceTree(root), manifest)))
 
+    def test_executable_credentials_and_ambient_logkeeper_aws_are_forbidden_in_every_manifest(self):
+        manifest = RULES / "aws-sdk-https.json"
+        for path, source, law in (
+            ("Cargo.toml", '[workspace.dependencies]\naws-config = { version = "1", default-features = false, '
+             'features = ["rt-tokio", "credentials-process"] }\n', "the aws-config executable credential source"),
+            ("rust/crates/deploy/Cargo.toml", '[dependencies]\nlogkeeper-net = { workspace = true, features = ["s3", "aws-env"] }\n',
+             "the Logkeeper ambient AWS configuration"),
+        ):
+            with self.subTest(path=path), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                (root / "Cargo.toml").write_text('[workspace.dependencies]\naws-config = { version = "1", default-features = false }\n')
+                self.assertEqual(check_shell(SourceTree(root), manifest), [])
+                driver = root / path
+                driver.parent.mkdir(parents=True, exist_ok=True)
+                driver.write_text(source)
+                self.assertTrue(any(f"{path}:1: {manifest.stem}: forbidden {law}" in failure
+                                    or f"{path}:2: {manifest.stem}: forbidden {law}" in failure
+                                    for failure in check_shell(SourceTree(root), manifest)))
+
+    def test_aws_clients_are_composed_only_from_the_bound_credential_source(self):
+        shell = "aws-credential-composition"
+        manifest = RULES / f"{shell}.json"
+        network = ROOT / "rust/crates/identity-aws/src/network.rs"
+        source = network.read_text()
+        for original, mutant in (
+            ("        credentials.provide_credentials().await\n", "        let _ = &credentials;\n"),
+            ("let grant = Infrastructure::new(Arc::clone(&self.network), endpoints, None)?;",
+             "let grant = Infrastructure::new(Arc::clone(&self.network), endpoints, Some(MetadataService::Ecs))?;"),
+            (".credentials_provider(scope.credentials().clone())", ".credentials_provider(ambient())"),
+        ):
+            with self.subTest(mutant=mutant), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                target = root / "rust/crates/identity-aws/src/network.rs"
+                target.parent.mkdir(parents=True)
+                self.assertIn(original, source)
+                target.write_text(source)
+                self.assertEqual(check_shell(SourceTree(root), manifest), [])
+                target.write_text(source.replace(original, mutant, 1))
+                self.assertTrue(check_shell(SourceTree(root), manifest))
+        for ambient in (
+            "let config = aws_config::defaults(aws_config::BehaviorVersion::latest()).load().await;",
+            "let http = AwsHttpClient::from_environment(network, memory)?;",
+            "let objects = S3Objects::from_env(bucket).await;",
+        ):
+            with self.subTest(ambient=ambient), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                target = root / "rust/crates/identity-aws/src/network.rs"
+                target.parent.mkdir(parents=True)
+                target.write_text(source + "\nfn ambient() {\n    " + ambient + "\n}\n")
+                self.assertTrue(any("forbidden" in failure for failure in check_shell(SourceTree(root), manifest)))
+
     def test_the_manifest_shell_allows_logkeeper_s3_with_injected_transport(self):
         manifest = RULES / "aws-sdk-https.json"
         with tempfile.TemporaryDirectory() as directory:

@@ -30,7 +30,7 @@ use rtdb_value::{error::{Anomaly, Code, Result}, names::DomainName};
 use rustls::pki_types::CertificateDer;
 
 use rtdb_effects::WallClock;
-use rtdb_outbound::{AwsHttpClient, HttpClient, Infrastructure, NonZeroTimeout};
+use rtdb_outbound::{HttpClient, Infrastructure, NonZeroTimeout};
 use rtdb_identity::{Certificate, Certified, ClientDomain, IdentityPort, NodeKey, PoolAddress, SubjectCodec, Trust, Usage,
     issuance::{CertificateAuthority, IssuableSubject}};
 
@@ -38,6 +38,7 @@ pub mod accounts;
 pub mod ec2;
 pub mod issuance;
 pub mod errors;
+pub mod network;
 pub mod registers;
 use issuance::{Request, Response};
 
@@ -215,21 +216,6 @@ impl FunctionUrlPort {
             return Err(unavailable(crate::errors::ISSUANCE, "Issuance requires an HTTPS URL without userinfo or a fragment"));
         }
         Ok(Self { url, region: region.into(), credentials, http, trust, wall })
-    }
-
-    /// Credentials from the ECS task role, through the default chain.
-    pub async fn from_environment(
-        url: &str, trust: Trust, wall: Arc<dyn WallClock>, http: HttpClient<Infrastructure>, aws: AwsHttpClient,
-    ) -> Result<Arc<Self>> {
-        let config = aws_config::defaults(aws_config::BehaviorVersion::latest()).http_client(aws).load().await;
-        let region = config
-            .region()
-            .map(|region| region.as_ref().to_owned())
-            .ok_or_else(|| unavailable(crate::errors::ISSUANCE, "no AWS region configured"))?;
-        let credentials = config
-            .credentials_provider()
-            .ok_or_else(|| unavailable(crate::errors::ISSUANCE, "no AWS credentials configured"))?;
-        Ok(Arc::new(Self::new(url, region, credentials, trust, wall, http)?))
     }
 
     async fn request(&self, key: &NodeKey) -> Result<Certificate> {

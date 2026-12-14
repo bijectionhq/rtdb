@@ -1,12 +1,18 @@
 {
   "checks": [
     {
-      "paths": ["**/Cargo.toml"],
+      "paths": [
+        "**/Cargo.toml"
+      ],
       "cargo_aws_https": {
         "sdk": "an AWS SDK default HTTPS connector",
         "logkeeper": "the Logkeeper default-https feature"
       },
-      "note": "RTDB supplies the outbound connector to AWS clients. No repository manifest may enable an SDK HTTPS connector or opt Logkeeper into one."
+      "forbid": {
+        "the aws-config executable credential source": "credentials-process",
+        "the Logkeeper ambient AWS configuration": "logkeeper-net[^\\n]*\"aws-env\""
+      },
+      "note": "RTDB supplies the outbound connector to AWS clients. No repository manifest may enable an SDK HTTPS connector, opt Logkeeper into one or into its ambient AWS environment, or link an executable credential source."
     }
   ]
 }

@@ -17,7 +17,7 @@ use rtdb_store::register::{Register, RegisterStore};
 use rtdb_value::names::{AvailabilityZoneId, NodeId};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-use super::{RegistersBucket, aws_register_spaces};
+use super::{RegistersBucket, register_spaces};
 
 const BUCKET: &str = "cell.registers";
 const REGION: &str = "eu-north-1";
@@ -189,10 +189,12 @@ async fn capture(db: &DbRef, annex: &str, hint: &str, enrollment: &str, sdk_regi
         HttpClient::new(grant, MemoryBudget::new(1 << 20)),
         NonZeroTimeout::new(timeout).unwrap(), NonZeroUsize::new(1 << 20).unwrap(),
     );
+    let credentials = SharedCredentialsProvider::new(Credentials::new("fixture", "test-secret", None, None, "test"));
+    let scope = rtdb_outbound::AwsScope::new(http.clone(), sdk_region.to_owned(), credentials.clone());
     let sdk = aws_config::SdkConfig::builder()
         .behavior_version(aws_config::BehaviorVersion::latest())
         .region(aws_config::Region::new(sdk_region.to_owned()))
-        .credentials_provider(SharedCredentialsProvider::new(Credentials::new("fixture", "test-secret", None, None, "test")))
+        .credentials_provider(credentials)
         .endpoint_url(ORIGIN)
         .http_client(http.clone())
         .build();
@@ -259,7 +261,7 @@ async fn capture(db: &DbRef, annex: &str, hint: &str, enrollment: &str, sdk_regi
         requests.into_iter().skip(4).collect()
     };
     let exercise = async {
-        let (registers, media) = aws_register_spaces(&location, &effects, http, &sdk).await.unwrap();
+        let (registers, media) = register_spaces(&location, &effects, &scope, &sdk).await.unwrap();
         assert!(registers.namespace().as_str().contains(&format!("{REGION}:{BUCKET}")));
         let key = ObjectKey::new(enrollment).unwrap();
         assert_eq!(registers.get_tagged(&key, &ReadContext::foreground()).await.unwrap().unwrap().0, "register");

@@ -47,7 +47,7 @@ fn decorate_storage(storage: StorageMedia, consultation: &Consultation, process:
 pub fn decorate(providers: Providers, consultation: &Consultation, process: ProcessIdentity) -> Providers {
     match providers {
         Providers::Node(NodeProviders {
-            effects, identity, certification, registers, heads, log, keeper_verifier, segment_keys, domain,
+            effects, cloudwatch, identity, certification, registers, heads, log, keeper_verifier, segment_keys, domain,
             region_recovery, network,
         }) => {
             let KeeperBoundary { port, placement } = log;
@@ -55,6 +55,7 @@ pub fn decorate(providers: Providers, consultation: &Consultation, process: Proc
             let storage = decorate_storage(storage, consultation, &process);
             Providers::Node(NodeProviders {
                 effects,
+                cloudwatch,
                 identity,
                 certification,
                 registers: registers.faulty(consultation.clone(), process.clone()),
@@ -81,13 +82,14 @@ pub fn decorate(providers: Providers, consultation: &Consultation, process: Proc
             })
         }
         Providers::Follower(FollowerProviders {
-            effects, identity, certification, registers, heads, log, keeper_verifier, segment_keys, storage, due_keys,
-            session_state, network,
+            effects, cloudwatch, identity, certification, registers, heads, log, keeper_verifier, segment_keys, storage,
+            due_keys, session_state, network,
         }) => {
             let KeeperBoundary { port, placement } = log;
             let storage = decorate_storage(storage, consultation, &process);
             Providers::Follower(FollowerProviders {
                 effects,
+                cloudwatch,
                 identity,
                 certification,
                 registers: registers.faulty(consultation.clone(), process.clone()),

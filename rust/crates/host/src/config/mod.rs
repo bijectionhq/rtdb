@@ -115,6 +115,8 @@ pub struct NodeConfiguration {
     pub auth: AuthConfig,
     pub tracing: TracingSettings,
     pub modules: Vec<ModuleSettings>,
+    /// The bound AWS use a CloudWatch module publishes through, joined from the process's providers; never decoded.
+    pub(crate) cloudwatch: Option<rtdb_outbound::AwsScope>,
     pub read_only_databases: bool,
     pub default_v1_serving: bool,
     pub default_erasure: DefaultErasureSettings,
@@ -144,6 +146,12 @@ impl NodeConfiguration {
     /// Mounts the pool's lifecycle route on the ordinary Flight listener.
     pub fn with_adapter_lifecycle(mut self, route: std::sync::Arc<rtdb_adapter_server::cell::lifecycle::PoolLifecycle>) -> Self {
         self.adapter_lifecycle = Some(route);
+        self
+    }
+
+    /// Joins the process's bound CloudWatch use to the configured CloudWatch module.
+    pub(crate) fn with_cloudwatch(mut self, scope: Option<rtdb_outbound::AwsScope>) -> Self {
+        self.cloudwatch = scope;
         self
     }
 
@@ -201,7 +209,7 @@ impl NodeConfiguration {
                 trust_roots: None,
                 health, remotes, memory_cache, disk_cache, peer_cache,
                 default_timezone: None, statement_timeout: None, indexer, compactor: compactor(None, environment)?, garbage: garbage(None)?, search: search(None)?, auth: authentication::default_auth(environment),
-                tracing: tracing(None)?, modules: Vec::new(),
+                tracing: tracing(None)?, modules: Vec::new(), cloudwatch: None,
                 read_only_databases: false, default_v1_serving: false, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases: BTreeSet::new(), node_id, join_build_rows, generate_series_end_exclusive,
                 apple_sync,
                 domain_storage,
@@ -234,7 +242,7 @@ impl NodeConfiguration {
                 adapter_lifecycle: None,
                 adapter_heads: None,
                 trust_roots: None,
-                health, remotes, memory_cache, disk_cache, peer_cache, default_timezone, statement_timeout, indexer, compactor, garbage, search, auth, tracing, modules, read_only_databases, default_v1_serving, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases, node_id, join_build_rows, generate_series_end_exclusive,
+                health, remotes, memory_cache, disk_cache, peer_cache, default_timezone, statement_timeout, indexer, compactor, garbage, search, auth, tracing, modules, cloudwatch: None, read_only_databases, default_v1_serving, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases, node_id, join_build_rows, generate_series_end_exclusive,
                 apple_sync,
                 domain_storage,
             }

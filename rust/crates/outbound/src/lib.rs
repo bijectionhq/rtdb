@@ -17,7 +17,7 @@ pub mod timeout;
 pub mod errors;
 
 pub use connector::External;
-pub use aws::AwsHttpClient;
+pub use aws::{AwsHttpClient, AwsScope};
 pub use egress::{Destination, DestinationScheme, EgressPolicy, HostRule};
 pub use http_client::{HttpAuth, HttpClient, HttpExchange, HttpMethod, HttpRequest, HttpResponse};
 pub use http_stream::HttpStream;

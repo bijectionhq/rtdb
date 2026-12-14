@@ -6,16 +6,20 @@ use rtdb_blob::StorageRoot;
 use rtdb_cell::records::{ControlRecords, Pool};
 use rtdb_effects::Effects;
 use rtdb_identity::KEEPERS_POOL;
+use rtdb_identity_aws::network::{Aws, AwsService};
+use rtdb_outbound::AwsScope;
 use rtdb_store::register::Domain;
 use rtdb_value::{error::{Anomaly, Result}, names::{DomainName, PoolName}};
 
+use super::Bound;
 use crate::deployment::{Deployment, RegistersBucket};
 
 /// Binds a pool before its AWS task roles or service can use the cell's domain.
 pub async fn bind_pool_domain(deployment: &Deployment, name: &str, effects: &Effects) -> Result<()> {
     let pool = data_pool(name)?;
     let domain = DomainName::try_from(deployment.domain().to_owned())?;
-    let records = ControlRecords::new(super::register_store(deployment, effects).await?);
+    let bound = Bound::open(deployment, effects.clone()).await?;
+    let records = ControlRecords::new(super::register_store(&bound).await?);
     records.bind_pool_domain(&pool, &Domain::new(domain.as_str())).await
 }
 
@@ -24,7 +28,8 @@ pub async fn pool_domains<'a>(
     deployment: &Deployment, names: impl IntoIterator<Item = &'a str>, effects: &Effects,
 ) -> Result<BTreeMap<String, DomainName>> {
     let pools = names.into_iter().map(data_pool).collect::<Result<Vec<_>>>()?;
-    let records = ControlRecords::new(super::register_store(deployment, effects).await?);
+    let bound = Bound::open(deployment, effects.clone()).await?;
+    let records = ControlRecords::new(super::register_store(&bound).await?);
     bound_domains(&records, pools).await
 }
 
@@ -49,17 +54,15 @@ async fn bound_domains(records: &ControlRecords, pools: Vec<Pool>) -> Result<BTr
 
 /// Opens the RTDB control records and the Logkeeper objects used by the process.
 pub(super) async fn with_log_objects(
-    deployment: &Deployment, effects: &Effects,
+    bound: &Bound<'_>,
 ) -> Result<(rtdb_blob::RegisterSpace, Arc<dyn logkeeper_proto::Bucket>, Arc<dyn logkeeper::Objects>)> {
-    match deployment {
+    match bound.deployment() {
         Deployment::Cloud(cloud) => {
-            let http = super::aws_http(effects)?;
-            let aws = aws_config::defaults(aws_config::BehaviorVersion::latest()).http_client(http.clone()).load().await;
-            let (controls, media) = aws_register_spaces(&cloud.registers, effects, http, &aws).await?;
+            let (controls, media) = aws_register_spaces(&cloud.registers, bound.effects(), bound.aws()?).await?;
             Ok((controls, media.clone(), media))
         }
         Deployment::Local(local) => {
-            let controls = super::register_store(deployment, effects).await?;
+            let controls = super::register_store(bound).await?;
             let root = local.directory.join("logkeeper");
             let heads = Arc::new(keyhome::FileKeyBucket::new("logkeeper-heads", &root));
             let hints = Arc::new(LocalHints(root));
@@ -69,12 +72,39 @@ pub(super) async fn with_log_objects(
 }
 
 async fn aws_register_spaces(
-    location: &RegistersBucket, effects: &Effects, http: rtdb_outbound::AwsHttpClient, aws: &aws_config::SdkConfig,
+    location: &RegistersBucket, effects: &Effects, aws: &Aws,
 ) -> Result<(rtdb_blob::RegisterSpace, Arc<logkeeper_net::S3Objects>)> {
-    let controls = open_s3(location, effects, http, aws).await?;
+    let scope = aws.scope(AwsService::S3 { bucket: &location.bucket }, aws.region()?)?;
+    register_spaces(location, effects, &scope, &rtdb_identity_aws::network::sdk_config(&scope)).await
+}
+
+/// RTDB's control registers and Logkeeper's bucket-root objects over one bound S3 scope and its SDK configuration.
+async fn register_spaces(
+    location: &RegistersBucket, effects: &Effects, scope: &AwsScope, sdk: &aws_config::SdkConfig,
+) -> Result<(rtdb_blob::RegisterSpace, Arc<logkeeper_net::S3Objects>)> {
+    let controls = controls(location, effects, scope, sdk.endpoint_url()).await?;
     // Logkeeper's keepers and IAM use the bucket's head/ and hint/ namespaces.
-    let media = Arc::new(logkeeper_net::S3Objects::new(aws_sdk_s3::Client::new(aws), &location.bucket));
+    let media = Arc::new(logkeeper_net::S3Objects::new(aws_sdk_s3::Client::new(sdk), &location.bucket));
     Ok((controls, media))
+}
+
+/// The RTDB control registers at the register bucket's root, in the process's region and scoped to that bucket.
+pub(super) async fn s3(location: &RegistersBucket, effects: &Effects, aws: &Aws) -> Result<rtdb_blob::RegisterSpace> {
+    let scope = aws.scope(AwsService::S3 { bucket: &location.bucket }, aws.region()?)?;
+    controls(location, effects, &scope, None).await
+}
+
+async fn controls(
+    location: &RegistersBucket, effects: &Effects, scope: &AwsScope, endpoint: Option<&str>,
+) -> Result<rtdb_blob::RegisterSpace> {
+    let mut cfg = rtdb_s3::S3Config::new(location.bucket.clone());
+    cfg.region = Some(scope.region().to_owned());
+    cfg.endpoint = endpoint.map(str::to_owned);
+    let creds = Arc::new(crate::aws_credentials::AwsBoundCredentials::from_provider(
+        scope.credentials().clone(), Arc::clone(effects.wall()),
+    ));
+    let opened = cfg.open(scope.http().clone(), creds, rtdb_blob::IoRegion::new(), &StorageRoot::root()).await?;
+    Ok(opened.registers)
 }
 
 /// Read the raw files published by local Logkeeper servers in their configured hint directory.
@@ -113,27 +143,6 @@ impl logkeeper::Objects for LocalHints {
     }
 }
 
-/// The RTDB control registers under the deployment's storage root.
-pub(super) async fn s3(location: &RegistersBucket, effects: &Effects) -> Result<rtdb_blob::RegisterSpace> {
-    let http = super::aws_http(effects)?;
-    let aws = aws_config::defaults(aws_config::BehaviorVersion::latest()).http_client(http.clone()).load().await;
-    open_s3(location, effects, http, &aws).await
-}
-
-async fn open_s3(
-    location: &RegistersBucket, effects: &Effects, http: rtdb_outbound::AwsHttpClient, aws: &aws_config::SdkConfig,
-) -> Result<rtdb_blob::RegisterSpace> {
-    let mut cfg = rtdb_s3::S3Config::new(location.bucket.clone());
-    cfg.region = aws.region().map(|r| r.as_ref().to_owned());
-    cfg.endpoint = aws.endpoint_url().map(str::to_owned);
-    let creds = Arc::new(crate::aws_credentials::AwsDefaultChainSource::from_sdk_config(aws, Arc::clone(effects.wall()))?);
-    let storage_root = match location.prefix.as_deref() {
-        None | Some("") => StorageRoot::root(),
-        Some(prefix) => StorageRoot::parse(prefix)?,
-    };
-    let opened = cfg.open(http, creds, rtdb_blob::IoRegion::new(), &storage_root).await?;
-    Ok(opened.registers)
-}
 
 #[cfg(test)]
 mod iam_parity;

@@ -184,7 +184,8 @@ fn now(effects: &rtdb_effects::Effects) -> SystemTime {
 /// Builds an authenticated peer dialer for one operator command (`admin`, `move`, or `drain`).
 async fn operator_dialer(arguments: &Arguments, effects: &rtdb_effects::Effects) -> Result<Dialer> {
     let (trust, source) = arguments.operator()?;
-    let (identity, _certification) = providers::open_identity(&trust, &source, effects).await?;
+    let environment = rtdb_deploy::secret::Environment::from_process();
+    let (identity, _certification) = providers::open_identity(&trust, &source, &environment, effects).await?;
     Dialer::new(Arc::new(rtdb_net::MemberNetwork::new(effects.monotonic().clone())), identity, rtdb_cell::control::ACT_TIMEOUT, Arc::clone(effects.wall()))
 }
 
@@ -200,12 +201,13 @@ async fn due_signing_key(arguments: &Arguments, effects: &rtdb_effects::Effects)
     let scope = rtdb_identity::PoolAddress::new(arguments.required("cell")?, arguments.required("pool")?)?;
     let pool = rtdb_cell::peer::own_pool(&scope)?;
     let version = arguments.required_number("version")?;
-    let space = providers::register_store(&config.deployment, effects).await?;
+    let bound = providers::Bound::open(&config.deployment, effects.clone()).await?;
+    let space = providers::register_store(&bound).await?;
     let records = rtdb_cell::records::ControlRecords::new(space.clone());
     if records.pool_domain(&pool).await?.is_some_and(|bound| bound.as_str() != config.deployment.domain()) {
         return Err(usage("The configuration names a different storage domain than the pool".into()));
     }
-    let keys = providers::key_home(&config.deployment, effects).await?.due_signing_keys(&scope.cell, &scope.pool)?;
+    let keys = providers::key_home(&bound).await?.due_signing_keys(&scope.cell, &scope.pool)?;
     rtdb_cell::grant_roots::GrantRoots::new(space, rtdb_cell::peer::own_cell(&scope)).activate_signer(&pool, version, &keys).await
 }
 

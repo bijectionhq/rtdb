@@ -44,6 +44,8 @@ impl Providers {
 /// A node's port handles.
 pub struct NodeProviders {
     pub effects: Effects,
+    /// The bound AWS use of the deployment's CloudWatch destination; local and memory media have none.
+    pub cloudwatch: Option<rtdb_outbound::AwsScope>,
     pub identity: NodeIdentity,
     /// How the identity's certificate stays current.
     pub certification: Certification,
@@ -84,6 +86,8 @@ pub struct WorkerProviders {
 /// engine and grant-root follower open.
 pub struct FollowerProviders {
     pub effects: Effects,
+    /// The bound AWS use of the deployment's CloudWatch destination; local and memory media have none.
+    pub cloudwatch: Option<rtdb_outbound::AwsScope>,
     pub identity: NodeIdentity,
     /// How the identity's certificate stays current.
     pub certification: Certification,

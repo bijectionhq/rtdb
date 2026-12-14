@@ -1,6 +1,8 @@
 use std::{
-    env, fmt, num::NonZeroUsize, pin::Pin, sync::{Arc, Mutex}, task::{Context, Poll}, time::Duration,
+    fmt, num::NonZeroUsize, pin::Pin, sync::Mutex, task::{Context, Poll}, time::Duration,
 };
+
+use aws_credential_types::provider::SharedCredentialsProvider;
 
 use aws_smithy_runtime_api::client::{
     http::{HttpClient as SmithyClient, HttpConnector, HttpConnectorFuture, HttpConnectorSettings, SharedHttpConnector},
@@ -12,11 +14,9 @@ use aws_smithy_types::body::SdkBody;
 use bytes::Bytes;
 use futures::{Stream, stream::try_unfold};
 use hyper::body::{Body, Frame};
-use rtdb_budget::memory::MemoryBudget;
-use rtdb_net::Network;
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::{HttpClient, HttpStream, Infrastructure, InfrastructureEndpoint, MetadataService, NonZeroTimeout, TrustAnchors};
+use crate::{HttpClient, HttpStream, Infrastructure, NonZeroTimeout};
 
 /// Passive Smithy transport sharing the infrastructure client's connection pool.
 #[derive(Clone)]
@@ -38,50 +38,39 @@ impl AwsHttpClient {
     /// Share the same pinned infrastructure grant with an AWS Query API client.
     pub fn infrastructure_client(&self) -> HttpClient<Infrastructure> { self.http.clone() }
 
-    /// Loads the process's explicit AWS origins and trust bundle.
-    pub fn from_environment(network: Arc<dyn Network>, memory: Arc<MemoryBudget>) -> Result<Self> {
-        let variable = |name| env::var(name).map_err(|error| {
-            crate::egress::egress_denied(format!("{name}: {error}"))
-        });
-        let pem = variable("RTDB_AWS_HTTPS_CA_PEM")?;
-        let origins = variable("RTDB_AWS_HTTPS_ORIGINS")?;
-        let metadata = match env::var("RTDB_AWS_METADATA").as_deref() {
-            Err(env::VarError::NotPresent) => None,
-            Ok("ecs") => Some(MetadataService::Ecs),
-            Ok("ec2-ipv4") => Some(MetadataService::Ec2Ipv4),
-            Ok("ec2-ipv6") => Some(MetadataService::Ec2Ipv6),
-            _ => return Err(crate::egress::egress_denied("RTDB_AWS_METADATA must name ecs, ec2-ipv4 or ec2-ipv6")),
-        };
-        let http = Self::infrastructure(network, memory, &pem, &origins, metadata)?;
-        Ok(Self::new(http, NonZeroTimeout::from_secs(120)?, NonZeroUsize::new(1 << 30).unwrap()))
-    }
-
-    fn infrastructure(
-        network: Arc<dyn Network>, memory: Arc<MemoryBudget>, pem: &str, origins: &str,
-        metadata: Option<MetadataService>,
-    ) -> Result<HttpClient<Infrastructure>> {
-        let anchors = TrustAnchors::from_pem(pem.as_bytes())?;
-        let endpoints = origins.split_ascii_whitespace().map(|origin| {
-            let uri = origin.parse::<http::Uri>().map_err(|_| crate::egress::egress_denied("Invalid AWS HTTPS origin"))?;
-            if uri.scheme() != Some(&http::uri::Scheme::HTTPS) || !matches!(uri.path(), "" | "/")
-                || uri.query().is_some() || origin.contains(['@', '#'])
-            {
-                return Err(crate::egress::egress_denied("AWS HTTPS grants require exact origins without paths or queries"));
-            }
-            InfrastructureEndpoint::new(origin, Some(anchors.clone()))
-        }).collect::<Result<Vec<_>>>()?;
-        if endpoints.is_empty() {
-            return Err(crate::egress::egress_denied("RTDB_AWS_HTTPS_ORIGINS must name at least one pinned HTTPS origin"));
-        }
-        Ok(HttpClient::new(Infrastructure::new(network, endpoints, metadata)?, memory))
-    }
-
     fn connector(&self, settings: &HttpConnectorSettings) -> AwsConnector {
         AwsConnector {
             client: self.clone(),
             connect_timeout: settings.connect_timeout(),
             read_timeout: settings.read_timeout(),
         }
+    }
+}
+
+/// One AWS service client's bound use: its origin-scoped transport, signing region and the process's explicit
+/// credential provider. `rtdb_identity_aws::network::Aws` issues it at composition; no environment is read here.
+#[derive(Clone)]
+pub struct AwsScope {
+    http: AwsHttpClient,
+    region: String,
+    credentials: SharedCredentialsProvider,
+}
+
+impl AwsScope {
+    pub fn new(http: AwsHttpClient, region: String, credentials: SharedCredentialsProvider) -> Self {
+        Self { http, region, credentials }
+    }
+
+    pub fn http(&self) -> &AwsHttpClient { &self.http }
+
+    pub fn region(&self) -> &str { &self.region }
+
+    pub fn credentials(&self) -> &SharedCredentialsProvider { &self.credentials }
+}
+
+impl fmt::Debug for AwsScope {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AwsScope").field("region", &self.region).finish_non_exhaustive()
     }
 }
 
@@ -180,18 +169,16 @@ fn response_body(stream: HttpStream) -> SdkBody {
 mod tests {
     use std::{sync::Arc, time::Duration};
 
-    use http_body_util::BodyExt;
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_net::{MemoryNetwork, NetAddress, Network};
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     use super::*;
     use crate::MetadataService;
 
     #[tokio::test]
-    async fn aws_streams_through_the_typed_metadata_grant_and_rejects_other_origins() {
+    async fn the_smithy_connector_refuses_plaintext_even_beside_a_metadata_grant() {
         let network = Arc::new(MemoryNetwork::new(rtdb_effects::system::monotonic()));
-        let mut listener = network.bind(NetAddress::Tcp("169.254.170.2:80".parse().unwrap())).await.unwrap();
+        let _listener = network.bind(NetAddress::Tcp("169.254.170.2:80".parse().unwrap())).await.unwrap();
         let memory = MemoryBudget::new(1024);
         let client = AwsHttpClient::new(
             HttpClient::new(Infrastructure::new(network, vec![], Some(MetadataService::Ecs)).unwrap(), memory.clone()),
@@ -200,26 +187,13 @@ mod tests {
         );
         let connector = client.connector(&HttpConnectorSettings::builder().build());
         let request = |url: &str| HttpRequest::try_from(http::Request::get(url).body(SdkBody::empty()).unwrap()).unwrap();
-        for address in ["https://service.example/", "http://169.254.169.254/latest/", "http://169.254.170.2:81/"] {
-            assert!(connector.call(request(address)).await.unwrap_err().is_user());
+        for address in [
+            "https://service.example/", "http://169.254.169.254/latest/", "http://169.254.170.2:81/",
+            "http://169.254.170.2/v2/credentials/task",
+        ] {
+            let error = tokio::time::timeout(Duration::from_secs(3), connector.call(request(address))).await.unwrap();
+            assert!(error.unwrap_err().is_user(), "{address}");
         }
-        let signed = http::Request::get("http://169.254.170.2/v2/credentials/fixture")
-            .header(http::header::AUTHORIZATION, "AWS4-HMAC-SHA256 Credential=fixture")
-            .body(SdkBody::empty()).unwrap();
-        assert!(connector.call(HttpRequest::try_from(signed).unwrap()).await.unwrap_err().is_user());
-        let server = async {
-            let mut stream = listener.accept().await.unwrap();
-            let mut head = Vec::new();
-            while !head.ends_with(b"\r\n\r\n") { head.push(stream.read_u8().await.unwrap()); }
-            assert!(head.starts_with(b"GET /v2/credentials/firmware HTTP/1.1\r\n"));
-            stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nabc").await.unwrap();
-        };
-        let exchange = async {
-            let response = connector.call(request("http://169.254.170.2/v2/credentials/firmware")).await.unwrap();
-            let bytes = response.into_body().collect().await.unwrap().to_bytes();
-            assert_eq!(bytes, "abc");
-        };
-        tokio::time::timeout(Duration::from_secs(3), async { tokio::join!(server, exchange) }).await.unwrap();
         assert_eq!(memory.used_bytes(), 0);
     }
 }

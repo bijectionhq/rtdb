@@ -16,6 +16,10 @@ The compiled keyed reaction decision selects the typed revocation verdict only w
 It assumes authenticated Control and receipt observations and models one full issued key at a time.
 
 The AWS Private CA issuer and AWS HTTPS credential providers use the same outbound Smithy transport as storage and CloudWatch.
+`rtdb_identity_aws::network::Aws` composes every AWS use of a process from one environment snapshot (pc-d29 slice 1).
+It selects one closed credential source (`RTDB_AWS_CREDENTIALS`), acquires its first credential before any service client exists, and reuses that provider for refresh with no ambient chain.
+`aws-config` is linked without `credentials-process`, so an executable profile, direct or nested, is refused while the profile chain is resolved.
+Each service client receives an `rtdb_outbound::AwsScope` cut from the configured origin ceiling to its own service and region; ECS and EC2 credentials use RTDB's own typed metadata exchanges.
 Their HTTPS trust comes from explicitly configured PEM anchors under exact Infrastructure grants.
 Those grants also govern the AWS clients RTDB provides for Logkeeper's storage and segment-key custody.
 The signed function URL has a separate HTTPS origin and trust bundle, and the cell CA anchors validate the node certificates returned by the issuer.

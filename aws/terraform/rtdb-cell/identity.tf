@@ -146,6 +146,8 @@ resource "aws_lambda_function" "issuer" {
       RTDB_ISSUER_CA_ARN           = aws_acmpca_certificate_authority.cell[0].arn
       RTDB_ISSUER_KEEPER_ROLE      = "${var.name}-keeper"
       RTDB_ISSUER_EC2_ENDPOINT     = local.issuer_ec2_endpoint
+      # The Lambda runtime supplies the function role's session; the function selects it explicitly.
+      RTDB_AWS_CREDENTIALS         = "supplied"
       RTDB_AWS_HTTPS_CA_PEM        = var.aws_https_ca_pem
       RTDB_AWS_HTTPS_ORIGINS       = join(" ", [
         "https://acm-pca.${local.region}.${local.aws_suffix}",

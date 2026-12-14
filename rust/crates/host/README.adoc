@@ -40,9 +40,12 @@ Trace exporter failures report diagnostics without failing user queries or trans
 Configured CloudWatch modules construct native clients and publish from the shared registry's sixty-second step accumulators.
 The exporter owner polls rollover independently of in-flight requests, skips overlapping publication for a destination and retains each request's metric snapshot through completion.
 Shutdown joins current sends and publishes the final partial step within a thirty-second drain period.
-CloudWatch requires the `cloudwatch` feature, included by the release image (`rtdb-cli/cloudwatch`), and uses the AWS SDK's default credential and region providers.
-The AWS HTTPS transport uses `RTDB_AWS_HTTPS_CA_PEM` and `RTDB_AWS_HTTPS_ORIGINS`, a whitespace-delimited list of exact HTTPS origins.
-Grant the credential provider its HTTPS origins as needed, and set `RTDB_AWS_METADATA` to `ecs`, `ec2-ipv4` or `ec2-ipv6` when the process obtains credentials from that metadata service.
+CloudWatch requires the `cloudwatch` feature, included by the release image (`rtdb-cli/cloudwatch`).
+It publishes only through the AWS use the deployment's providers bind for it: the `monitoring` origins of the process's region, its region and its explicit credential provider.
+A CloudWatch module without that bound use refuses to start; no AWS SDK default credential, region or endpoint provider is consulted.
+The process root reads its AWS settings once (`rtdb_identity_aws::network::AwsSettings`): `RTDB_AWS_HTTPS_CA_PEM`, `RTDB_AWS_HTTPS_ORIGINS` (a whitespace-delimited list of exact HTTPS origins), `AWS_REGION` and the credential source `RTDB_AWS_CREDENTIALS`.
+`RTDB_AWS_CREDENTIALS` is `supplied` (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, optional `AWS_SESSION_TOKEN`), `ecs` (`AWS_CONTAINER_CREDENTIALS_RELATIVE_URI` on the typed task metadata target), `ec2-ipv4` or `ec2-ipv6` (IMDSv2), `web-identity` (`AWS_ROLE_ARN`, `AWS_WEB_IDENTITY_TOKEN_FILE` and the regional `sts` origin) or `profile` (`AWS_PROFILE`, resolved over the configured `sts`, `portal.sso` and `oidc` origins).
+Executable credential sources are not linked, so a profile naming `credential_process`, directly or through a source profile, fails startup before anything spawns.
 A provider registers rows as the process's own series, tagged with its `node-id`, or as a shared series (`MetricScope::Shared`) that carries the provider's tags so the metric store can aggregate across processes.
 A cloud node requires `deployment.cloud.metrics.namespace` and starts a CloudWatch exporter for that namespace at startup.
 The exporter publishes the shared `rtdb.pool.bounded_reads` series with the node's cell and pool, so the follower service can scale from zero even when the node loads its engine settings from a secret.

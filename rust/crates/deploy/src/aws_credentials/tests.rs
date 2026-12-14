@@ -13,7 +13,7 @@ use aws_credential_types::{
 use rtdb_effects::{WallClock, deterministic::{DeterministicEffects, FaultPlan, Seed}};
 use rtdb_s3::credential_port::S3CredentialPort;
 
-use super::{AwsDefaultChainSource, AwsTokenFileSource};
+use super::{AwsBoundCredentials, AwsTokenFileSource};
 
 struct RotatingAws {
     calls: Arc<AtomicUsize>,
@@ -57,7 +57,7 @@ fn aws_monitor_refreshes_expiring_credentials_and_caches_fresh_ones() {
     let wall = Arc::clone(det.effects().wall());
     det.block_on(async move {
         let calls = Arc::new(AtomicUsize::new(0));
-        let source = AwsDefaultChainSource::from_provider(
+        let source = AwsBoundCredentials::from_provider(
             SharedCredentialsProvider::new(RotatingAws {
                 calls: Arc::clone(&calls),
                 wall: Arc::clone(&wall),

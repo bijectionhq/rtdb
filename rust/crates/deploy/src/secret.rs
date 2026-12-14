@@ -53,20 +53,6 @@ impl Environment {
         Self(std::env::vars().collect())
     }
 
-    /// The endpoint and presence flags needed to select the Azure managed identity transport.
-    pub(crate) fn azure_managed_identity(&self) -> Self {
-        let mut values = BTreeMap::new();
-        if let Some(endpoint) = self.get("IDENTITY_ENDPOINT") {
-            values.insert("IDENTITY_ENDPOINT".to_owned(), endpoint.to_owned());
-        }
-        for name in ["IDENTITY_SERVER_THUMBPRINT", "IMDS_ENDPOINT", "MSI_ENDPOINT", "MSI_SECRET", "IDENTITY_HEADER"] {
-            if let Some(value) = self.get(name) {
-                values.insert(name.to_owned(), if value.is_empty() { "" } else { "set" }.to_owned());
-            }
-        }
-        Self(values)
-    }
-
     /// Looks up `name` in this environment map.
     pub fn get(&self, name: &str) -> Option<&str> {
         self.0.get(name).map(String::as_str)

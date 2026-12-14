@@ -206,13 +206,11 @@ impl HttpClient<Infrastructure> {
         B: Body<Data = Bytes> + Send + 'static,
         B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
     {
-        if request.uri().scheme() == Some(&http::uri::Scheme::HTTPS) {
-            return self.stream_origin(request, connect_timeout, timeout, maximum_response_bytes).await;
+        // AWS SDK traffic is HTTPS to a granted origin only; platform credentials use typed metadata exchanges.
+        if request.uri().scheme() != Some(&http::uri::Scheme::HTTPS) {
+            return Err(crate::egress::egress_denied("AWS SDK requests require a granted HTTPS origin"));
         }
-        let destination = self.connector.aws_metadata(&request)?;
-        let metadata_limit = NonZeroUsize::new(64 * 1024).expect("positive metadata limit");
-        self.stream_metadata(&destination, request.map(box_body), connect_timeout, timeout,
-            maximum_response_bytes.min(metadata_limit)).await
+        self.stream_origin(request, connect_timeout, timeout, maximum_response_bytes).await
     }
 
     async fn stream_origin<B>(
@@ -238,6 +236,23 @@ impl HttpClient<Infrastructure> {
             .unwrap_or_else(|| http::uri::PathAndQuery::from_static("/")));
         let request = Request::from_parts(parts, box_body(body));
         self.start(&destination, security, request, self.connector.network(), connect, timeout, maximum_response_bytes).await
+    }
+
+    /// One bounded exchange with the grant's own typed metadata service at the origin-form `path`.
+    /// URL admission can never reach a metadata target, so only a grant built with that service sends here.
+    pub async fn send_metadata(
+        &self,
+        path: http::uri::PathAndQuery,
+        method: Method,
+        headers: HeaderMap,
+        timeout: NonZeroTimeout,
+        maximum_response_bytes: NonZeroUsize,
+    ) -> Result<HttpResponse> {
+        let destination = self.connector.metadata(path)?;
+        let mut request = Request::new(box_body(Full::new(Bytes::new())));
+        *request.method_mut() = method;
+        *request.headers_mut() = headers;
+        collect(self.stream_metadata(&destination, request, timeout, timeout, maximum_response_bytes).await?).await
     }
 
     async fn stream_metadata(

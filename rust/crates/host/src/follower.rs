@@ -121,8 +121,8 @@ impl PoolNodes for MemberNodes {
 /// member record names its peer address.
 pub(crate) async fn start_follower(sections: FollowerSections, providers: FollowerProviders) -> Result<(HostHandle, HostDriver)> {
     let FollowerProviders {
-        effects, identity, certification, registers: store, heads, log, keeper_verifier, segment_keys, storage, due_keys,
-        session_state, network,
+        effects, cloudwatch, identity, certification, registers: store, heads, log, keeper_verifier, segment_keys, storage,
+        due_keys, session_state, network,
     } = providers;
     let FollowerSections {
         mut configuration, allocation_limit_bytes, memory, limits, scale, peer, advertise_host, zone, cache_dir,
@@ -150,7 +150,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
         )),
         ..Default::default()
     });
-    configuration = configuration.with_adapter_heads(Arc::clone(&heads));
+    configuration = configuration.with_adapter_heads(Arc::clone(&heads)).with_cloudwatch(cloudwatch);
     configuration.trust_roots = Some(heads.clone());
     // The storage domain is opened from the configuration as given, before the follower's own adjustments below.
     let storage_configuration = configuration.clone();

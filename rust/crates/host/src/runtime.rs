@@ -148,12 +148,12 @@ impl ServerDriver {
         )?;
         let metric_export = crate::metric_export::MetricsExporter::open(
             &config.modules,
+            config.cloudwatch.clone(),
             metrics.clone(),
             Arc::clone(&memory),
             Arc::clone(effects.monotonic()),
             Arc::clone(effects.wall()),
             Arc::clone(effects.entropy()),
-            Arc::clone(&network),
         ).await?;
         let tracing = if let Some(export) = telemetry.otlp {
             match export.and_then(|export| crate::tracing::TraceExporter::open(

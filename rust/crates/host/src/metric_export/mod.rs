@@ -40,19 +40,19 @@ impl MetricsExporter {
     /// Initializes configured clients without starting a task; the server owns and joins `run`.
     pub(crate) async fn open(
         modules: &[ModuleSettings],
+        cloudwatch: Option<rtdb_outbound::AwsScope>,
         metrics: Arc<dyn CatalogMetrics>,
         memory: Arc<MemoryBudget>,
         monotonic: Arc<dyn Monotonic>,
         wall: Arc<dyn WallClock>,
         entropy: Arc<dyn Entropy>,
-        network: Arc<dyn rtdb_net::Network>,
     ) -> Result<Option<(MetricExportHandle, Self)>> {
         if modules.is_empty() { return Ok(None); }
         let reservation = memory.reserve(modules.len().checked_mul(4096).and_then(|size| size.checked_add(4096)).ok_or_else(|| invalid("Metric publisher allocation size overflow"))?)?;
         let origin = monotonic.now();
         let mut publishers = Vec::with_capacity(modules.len());
         for module in modules {
-            let value = open_publisher(module, &memory, &network).await?;
+            let value = open_publisher(module, &memory, cloudwatch.as_ref())?;
             let random = entropy.draw_u64()?;
             let offset = (random % 48_000).saturating_sub(2) as i64;
             let delay = STEP_MS + 2 + offset;
@@ -119,19 +119,21 @@ impl MetricsExporter {
 }
 impl Drop for MetricsExporter { fn drop(&mut self) { self.handle.close(); } }
 
-async fn open_publisher(
+/// A CloudWatch module publishes only through the AWS use its process's providers bound for it.
+fn open_publisher(
     module: &ModuleSettings,
     memory: &Arc<MemoryBudget>,
-    network: &Arc<dyn rtdb_net::Network>,
+    scope: Option<&rtdb_outbound::AwsScope>,
 ) -> Result<Arc<dyn MetricPublisher>> {
     let ModuleSettings::CloudWatch { namespace } = module;
     #[cfg(feature = "cloudwatch")]
     {
-        Ok(Arc::new(cloudwatch::CloudWatch::open(namespace, Arc::clone(memory), Arc::clone(network)).await?))
+        let scope = scope.ok_or_else(|| invalid("A CloudWatch module is missing its bound AWS use"))?;
+        Ok(Arc::new(cloudwatch::CloudWatch::open(namespace, Arc::clone(memory), scope)?))
     }
     #[cfg(not(feature = "cloudwatch"))]
     {
-        let _ = (namespace, memory, network);
+        let _ = (namespace, memory, scope);
         Err(Anomaly::from_code(crate::errors::CLOUDWATCH_NOT_COMPILED, "CloudWatch metrics require the cloudwatch server feature"))
     }
 }
@@ -181,11 +183,28 @@ mod tests {
             let registry = crate::metrics::Registry::new("fixture", Arc::clone(&memory), Arc::clone(effects.monotonic())).unwrap();
             let result = MetricsExporter::open(
                 &[ModuleSettings::CloudWatch { namespace: "fixture".into() }],
+                None,
                 registry, memory,
                 Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), Arc::clone(effects.entropy()),
-                Arc::new(rtdb_net::MemoryNetwork::new(Arc::clone(effects.monotonic()))),
             ).await;
             assert!(matches!(result, Err(error) if error.code.name == "rtdb.metrics/cloudwatch-not-compiled"));
+        });
+    }
+    #[cfg(feature = "cloudwatch")]
+    #[test]
+    fn a_cloudwatch_module_without_its_bound_aws_use_refuses_to_start() {
+        let det = DeterministicEffects::new(Seed(23), FaultPlan::empty()).unwrap();
+        let effects = det.effects();
+        det.block_on(async move {
+            let memory = MemoryBudget::new(1 << 22);
+            let registry = crate::metrics::Registry::new("fixture", Arc::clone(&memory), Arc::clone(effects.monotonic())).unwrap();
+            let result = MetricsExporter::open(
+                &[ModuleSettings::CloudWatch { namespace: "fixture".into() }],
+                None,
+                registry, memory,
+                Arc::clone(effects.monotonic()), Arc::clone(effects.wall()), Arc::clone(effects.entropy()),
+            ).await;
+            assert!(matches!(result, Err(error) if error.code == crate::errors::METRICS_EXPORT));
         });
     }
     #[test]

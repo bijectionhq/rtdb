@@ -14,13 +14,14 @@ use rtdb_host::providers::{
     OpenedObjects, Providers, StorageMedia, WorkerProviders,
 };
 use rtdb_identity::{Certificate, IdentityPort, NodeIdentity, NodeKey, Policy, PoolAddress, Renewal, Standing, Trust};
+use rtdb_identity_aws::network::{Aws, AwsService, AwsSettings};
 use rtdb_net::{MemberNetwork, Network, TcpNetwork};
-use rtdb_outbound::AwsHttpClient;
 use rtdb_value::error::{Anomaly, Result};
 use tokio::sync::watch;
 
 use crate::config::{FollowerProcess, NodeProcess, Process};
 use crate::deployment::{CertificateFiles, CloudObjects, Deployment, IdentitySource};
+use crate::secret::Environment;
 
 mod key_home;
 mod keepers;
@@ -32,31 +33,76 @@ pub use registers::{bind_pool_domain, pool_domains};
 #[cfg(test)]
 mod tests;
 
+/// A process's uses of its deployment, bound once at the process root: a cloud deployment binds its AWS composition
+/// (pc-d29 slice 1) from the environment snapshot its configuration decoded, before any AWS service client exists.
+/// A local deployment binds no cloud use.
+pub struct Bound<'a> {
+    deployment: &'a Deployment,
+    effects: Effects,
+    aws: Option<Aws>,
+}
+
+impl<'a> Bound<'a> {
+    /// Binds `deployment`'s cloud uses for this process; a cloud deployment refuses startup if its AWS uses do not bind.
+    pub async fn open(deployment: &'a Deployment, effects: Effects) -> Result<Self> {
+        let aws = match deployment {
+            Deployment::Cloud(cloud) => Some(bind_aws(&cloud.aws, &effects).await?),
+            Deployment::Local(_) => None,
+        };
+        Ok(Self { deployment, effects, aws })
+    }
+
+    pub fn deployment(&self) -> &'a Deployment { self.deployment }
+
+    pub fn effects(&self) -> &Effects { &self.effects }
+
+    /// The bound AWS composition of a cloud deployment.
+    fn aws(&self) -> Result<&Aws> {
+        self.aws.as_ref().ok_or_else(|| Anomaly::from_code(
+            rtdb_identity_aws::errors::AWS_CREDENTIALS, "A cloud medium was opened without its bound AWS composition",
+        ))
+    }
+
+    /// The CloudWatch destination's bound AWS use, for a cloud deployment's serving processes.
+    fn cloudwatch(&self) -> Result<Option<rtdb_outbound::AwsScope>> {
+        self.aws.as_ref().map(|aws| aws.scope(AwsService::CloudWatch, aws.region()?)).transpose()
+    }
+}
+
+async fn bind_aws(settings: &AwsSettings, effects: &Effects) -> Result<Aws> {
+    let network: Arc<dyn Network> = Arc::new(TcpNetwork::new(Arc::clone(effects.monotonic())));
+    Aws::bind(settings, network, rtdb_budget::memory::MemoryBudget::new(1 << 30)).await
+}
+
 /// Opens only the providers `process` requires over `deployment` (Pass O §3.1, §3.3): a node opens keepers, storage
 /// domain with key retirement and client TLS; a worker opens storage with a shared key service and no retirement; a
 /// read follower opens keepers and storage with a shared key service and no retirement; the HTTP/2 ingress opens its dedicated identity, client trust and registers; control opens a control-pool identity and registers.
+/// The deployment's cloud uses are bound once, here, for every provider of the process.
 pub async fn providers(deployment: &Deployment, process: &Process, effects: Effects) -> Result<Providers> {
+    let bound = Bound::open(deployment, effects).await?;
     match process {
-        Process::Node(node) => node_providers(deployment, node, effects).await,
-        Process::Worker(_) => worker_providers(deployment, effects).await,
-        Process::Follower(follower) => follower_providers(deployment, follower, effects).await,
-        Process::Ingress(ingress) => ingress_providers(deployment, ingress, effects).await,
-        Process::Control(_) => control_providers(deployment, effects).await,
+        Process::Node(node) => node_providers(&bound, node).await,
+        Process::Worker(_) => worker_providers(&bound).await,
+        Process::Follower(follower) => follower_providers(&bound, follower).await,
+        Process::Ingress(ingress) => ingress_providers(&bound, ingress).await,
+        Process::Control(_) => control_providers(&bound).await,
     }
 }
 
 /// A node's providers over `deployment`: its identity, the cell's registers, a keeper boundary presenting that
 /// identity, the storage domain's media under the domain's key home, and the cell's client certificate.
-async fn node_providers(deployment: &Deployment, node: &NodeProcess, effects: Effects) -> Result<Providers> {
+async fn node_providers(bound: &Bound<'_>, node: &NodeProcess) -> Result<Providers> {
+    let deployment = bound.deployment();
+    let effects = bound.effects().clone();
     let scale = node.scale()?;
-    let (identity, certification) = identity(deployment, &effects).await?;
-    let (registers, heads, hints) = registers::with_log_objects(deployment, &effects).await?;
+    let (identity, certification) = identity(bound).await?;
+    let (registers, heads, hints) = registers::with_log_objects(bound).await?;
     let records = rtdb_cell::records::ControlRecords::new(registers.clone());
     let pool = records.log_pool(&rtdb_store::register::Pool::new(identity.scope().pool.as_str())).await?;
     if pool.domain.as_str() != deployment.domain() {
         return Err(Anomaly::from_code(rtdb_log::errors::LOG_SCOPE, "The deployment storage domain differs from the pool registry"));
     }
-    let key_home = key_home::open_domain(deployment, rtdb_keys::StorageDomain::new(pool.domain.as_str())?, &effects).await?;
+    let key_home = key_home::open_domain(bound, rtdb_keys::StorageDomain::new(pool.domain.as_str())?).await?;
     let segment_keys = key_home.segment_keys().await?;
     let zones = keeper_zones(deployment.keepers().zones.iter().cloned())?;
     let (log, transport) = keepers::open(&identity, key_home.domain(), hints, scale, zones)?;
@@ -65,11 +111,13 @@ async fn node_providers(deployment: &Deployment, node: &NodeProcess, effects: Ef
     if let Certification::Renewed(renewal) = &certification {
         renewal.on_renew(Arc::new(move |renewed: &NodeIdentity| transport.renew(renewed)));
     }
-    let domain = domain_media(deployment, &key_home, &identity.scope(), &effects).await?;
+    let domain = domain_media(bound, &key_home, &identity.scope()).await?;
     let keeper_verifier = keepers::verifier(identity.trust());
     let network: Arc<dyn Network> = Arc::new(MemberNetwork::new(Arc::clone(effects.monotonic())));
+    let cloudwatch = bound.cloudwatch()?;
     Ok(Providers::Node(NodeProviders {
         effects,
+        cloudwatch,
         identity,
         certification,
         registers,
@@ -85,11 +133,12 @@ async fn node_providers(deployment: &Deployment, node: &NodeProcess, effects: Ef
 
 /// A compaction worker's providers over `deployment`: its identity, the cell's registers, and the storage domain's
 /// objects and shared key service (no key retirement, no provider retirement handle).
-pub async fn worker_providers(deployment: &Deployment, effects: Effects) -> Result<Providers> {
-    let (identity, certification) = identity(deployment, &effects).await?;
-    let registers = register_store(deployment, &effects).await?;
-    let key_home = key_home(deployment, &effects).await?;
-    let storage = worker_storage_media(deployment, &key_home, &identity.scope(), &effects).await?;
+async fn worker_providers(bound: &Bound<'_>) -> Result<Providers> {
+    let effects = bound.effects().clone();
+    let (identity, certification) = identity(bound).await?;
+    let registers = register_store(bound).await?;
+    let key_home = key_home(bound).await?;
+    let storage = worker_storage_media(bound, &key_home, &identity.scope()).await?;
     let network: Arc<dyn Network> = Arc::new(MemberNetwork::new(Arc::clone(effects.monotonic())));
     Ok(Providers::Worker(WorkerProviders {
         effects,
@@ -104,16 +153,18 @@ pub async fn worker_providers(deployment: &Deployment, effects: Effects) -> Resu
 /// A read follower's providers over `deployment`: its identity, the cell's registers, a keeper boundary presenting that
 /// identity, the storage domain's objects with a shared key service (no key retirement, no provider retirement
 /// handle), and the key home's due-signing and session-state keys.
-pub async fn follower_providers(deployment: &Deployment, follower: &FollowerProcess, effects: Effects) -> Result<Providers> {
+async fn follower_providers(bound: &Bound<'_>, follower: &FollowerProcess) -> Result<Providers> {
+    let deployment = bound.deployment();
+    let effects = bound.effects().clone();
     let scale = follower.scale()?;
-    let (identity, certification) = identity(deployment, &effects).await?;
-    let (registers, heads, hints) = registers::with_log_objects(deployment, &effects).await?;
+    let (identity, certification) = identity(bound).await?;
+    let (registers, heads, hints) = registers::with_log_objects(bound).await?;
     let records = rtdb_cell::records::ControlRecords::new(registers.clone());
     let pool = records.log_pool(&rtdb_store::register::Pool::new(identity.scope().pool.as_str())).await?;
     if pool.domain.as_str() != deployment.domain() {
         return Err(Anomaly::from_code(rtdb_log::errors::LOG_SCOPE, "The deployment storage domain differs from the pool registry"));
     }
-    let key_home = key_home::open_domain(deployment, rtdb_keys::StorageDomain::new(pool.domain.as_str())?, &effects).await?;
+    let key_home = key_home::open_domain(bound, rtdb_keys::StorageDomain::new(pool.domain.as_str())?).await?;
     let segment_keys = key_home.segment_keys().await?;
     let zones = keeper_zones(deployment.keepers().zones.iter().cloned())?;
     let (log, transport) = keepers::open(&identity, key_home.domain(), hints, scale, zones)?;
@@ -121,11 +172,13 @@ pub async fn follower_providers(deployment: &Deployment, follower: &FollowerProc
         renewal.on_renew(Arc::new(move |renewed: &NodeIdentity| transport.renew(renewed)));
     }
     let scope = identity.scope();
-    let storage = worker_storage_media(deployment, &key_home, &scope, &effects).await?;
+    let storage = worker_storage_media(bound, &key_home, &scope).await?;
     let keeper_verifier = keepers::verifier(identity.trust());
     let network: Arc<dyn Network> = Arc::new(MemberNetwork::new(Arc::clone(effects.monotonic())));
+    let cloudwatch = bound.cloudwatch()?;
     Ok(Providers::Follower(FollowerProviders {
         effects,
+        cloudwatch,
         due_keys: key_home.due_signing_keys(scope.cell.as_str(), scope.pool.as_str())?,
         session_state: key_home.session_state_keys(scope.cell.as_str(), scope.pool.as_str())?,
         identity,
@@ -141,9 +194,11 @@ pub async fn follower_providers(deployment: &Deployment, follower: &FollowerProc
 }
 
 /// The ingress reads membership and, when serving HTTP/2, holds its own certificate and the client trust anchors.
-pub async fn ingress_providers(deployment: &Deployment, ingress: &crate::config::IngressProcess, effects: Effects) -> Result<Providers> {
+async fn ingress_providers(bound: &Bound<'_>, ingress: &crate::config::IngressProcess) -> Result<Providers> {
+    let deployment = bound.deployment();
+    let effects = bound.effects().clone();
     let trust = trust(deployment)?;
-    let registers = register_store(deployment, &effects).await?;
+    let registers = register_store(bound).await?;
     let network: Arc<dyn Network> = Arc::new(MemberNetwork::new(Arc::clone(effects.monotonic())));
     let http2 = if ingress.flight_listen.is_some() {
         let cell = rtdb_value::names::CellName::try_from(ingress.cell.clone())?;
@@ -152,7 +207,7 @@ pub async fn ingress_providers(deployment: &Deployment, ingress: &crate::config:
             None => trust_pem(deployment)?,
         };
         let clients = rtdb_identity::ingress::ClientPoolTrust::from_pem(cell, &anchors)?;
-        let (identity, certification) = identity(deployment, &effects).await?;
+        let (identity, certification) = identity(bound).await?;
         Some(IngressHttp2 { identity, certification, clients })
     } else {
         None
@@ -167,9 +222,10 @@ pub async fn ingress_providers(deployment: &Deployment, ingress: &crate::config:
 }
 
 /// The control process's providers over `deployment`: its control-pool identity and the cell's registers.
-pub async fn control_providers(deployment: &Deployment, effects: Effects) -> Result<Providers> {
-    let (identity, certification) = identity(deployment, &effects).await?;
-    let (registers, heads, _) = registers::with_log_objects(deployment, &effects).await?;
+async fn control_providers(bound: &Bound<'_>) -> Result<Providers> {
+    let effects = bound.effects().clone();
+    let (identity, certification) = identity(bound).await?;
+    let (registers, heads, _) = registers::with_log_objects(bound).await?;
     let network: Arc<dyn Network> = Arc::new(MemberNetwork::new(Arc::clone(effects.monotonic())));
     Ok(Providers::Control(ControlProviders {
         effects,
@@ -194,45 +250,65 @@ pub fn trust_pem(deployment: &Deployment) -> Result<Vec<u8>> {
 
 /// The process identity and how its certificate stays current; a renewed certificate renews for as long as the
 /// process holds its [`Certification`].
-pub async fn identity(deployment: &Deployment, effects: &Effects) -> Result<(NodeIdentity, Certification)> {
-    match deployment {
-        Deployment::Cloud(cloud) => open_identity(&cloud.trust, &cloud.identity, effects).await,
-        Deployment::Local(local) => open_identity(&local.trust, &IdentitySource::Certificate(local.identity.clone()), effects).await,
+async fn identity(bound: &Bound<'_>) -> Result<(NodeIdentity, Certification)> {
+    let effects = bound.effects();
+    match bound.deployment() {
+        Deployment::Cloud(cloud) => match &cloud.identity {
+            IdentitySource::Issued { url, ca_certificate } => {
+                issued_identity(&cloud.trust, url, ca_certificate, bound.aws()?, effects).await
+            }
+            IdentitySource::Certificate(files) => fixed_identity(files, read_trust(&cloud.trust)?, effects),
+        },
+        Deployment::Local(local) => fixed_identity(&local.identity, read_trust(&local.trust)?, effects),
     }
 }
 
-/// An identity from `source`, under the anchors at `trust`: a deployment's, or an operator's own.
-pub async fn open_identity(trust: &Path, source: &IdentitySource, effects: &Effects) -> Result<(NodeIdentity, Certification)> {
-    let trust = Trust::from_pem(&read(trust)?, Arc::new(rtdb_identity::UrnSubjectCodec::logkeeper()))?;
-    let wall = Arc::clone(effects.wall());
-    let monotonic = Arc::clone(effects.monotonic());
+/// An operator's own identity from `source`, under the anchors at `trust`. An issued identity binds the operator
+/// process's AWS composition from `environment`, the snapshot its root captured; a certificate binds none.
+pub async fn open_identity(
+    trust: &Path, source: &IdentitySource, environment: &Environment, effects: &Effects,
+) -> Result<(NodeIdentity, Certification)> {
     match source {
         IdentitySource::Issued { url, ca_certificate } => {
-            let anchors = rtdb_outbound::TrustAnchors::from_pem(ca_certificate.as_bytes())?;
-            let network = Arc::new(TcpNetwork::new(Arc::clone(&monotonic)));
-            let memory = rtdb_budget::memory::MemoryBudget::new(2 << 20);
-            let aws = AwsHttpClient::from_environment(network.clone(), memory.clone())?;
-            let endpoint = rtdb_outbound::InfrastructureEndpoint::new(url, Some(anchors))?;
-            let grant = rtdb_outbound::Infrastructure::new(network, vec![endpoint], None)?;
-            let http = rtdb_outbound::HttpClient::new(grant, memory);
-            let port = rtdb_identity_aws::FunctionUrlPort::from_environment(url, trust.clone(), Arc::clone(&wall), http, aws).await?;
-            let now = wall.now().to_system_time().ok_or_else(|| {
-                Anomaly::from_code(rtdb_identity::errors::INVALID_CERTIFICATE, "The deployment identity clock is outside its supported range")
-            })?;
-            let identity = NodeIdentity::obtain(port.as_ref(), trust, now).await?;
-            let renewal = Renewal::spawn(identity.clone(), port as Arc<dyn IdentityPort>, Policy::default(), wall, monotonic);
-            Ok((identity, Certification::Renewed(renewal)))
+            let settings = AwsSettings::decode(|name| environment.get(name).map(str::to_owned))?;
+            let aws = bind_aws(&settings, effects).await?;
+            issued_identity(trust, url, ca_certificate, &aws, effects).await
         }
-        IdentitySource::Certificate(files) => fixed_identity(files, trust, wall, monotonic),
+        IdentitySource::Certificate(files) => fixed_identity(files, read_trust(trust)?, effects),
     }
 }
 
-fn fixed_identity(
-    files: &CertificateFiles,
-    trust: Trust,
-    wall: Arc<dyn WallClock>,
-    monotonic: Arc<dyn Monotonic>,
+fn read_trust(trust: &Path) -> Result<Trust> {
+    Trust::from_pem(&read(trust)?, Arc::new(rtdb_identity::UrnSubjectCodec::logkeeper()))
+}
+
+/// An identity issued by the cell's function URL: the request is signed with the process's bound AWS credentials and
+/// posted only to the URL's origin under its own HTTPS anchors; the cell CA anchors at `trust` verify the result.
+async fn issued_identity(
+    trust: &Path, url: &str, ca_certificate: &str, aws: &Aws, effects: &Effects,
 ) -> Result<(NodeIdentity, Certification)> {
+    let trust = read_trust(trust)?;
+    let wall = Arc::clone(effects.wall());
+    let monotonic = Arc::clone(effects.monotonic());
+    let anchors = rtdb_outbound::TrustAnchors::from_pem(ca_certificate.as_bytes())?;
+    let network: Arc<dyn Network> = Arc::new(TcpNetwork::new(Arc::clone(&monotonic)));
+    let endpoint = rtdb_outbound::InfrastructureEndpoint::new(url, Some(anchors))?;
+    let grant = rtdb_outbound::Infrastructure::new(network, vec![endpoint], None)?;
+    let http = rtdb_outbound::HttpClient::new(grant, rtdb_budget::memory::MemoryBudget::new(2 << 20));
+    let port = Arc::new(rtdb_identity_aws::FunctionUrlPort::new(
+        url, aws.region()?, aws.credentials(), trust.clone(), Arc::clone(&wall), http,
+    )?);
+    let now = wall.now().to_system_time().ok_or_else(|| {
+        Anomaly::from_code(rtdb_identity::errors::INVALID_CERTIFICATE, "The deployment identity clock is outside its supported range")
+    })?;
+    let identity = NodeIdentity::obtain(port.as_ref(), trust, now).await?;
+    let renewal = Renewal::spawn(identity.clone(), port as Arc<dyn IdentityPort>, Policy::default(), wall, monotonic);
+    Ok((identity, Certification::Renewed(renewal)))
+}
+
+fn fixed_identity(files: &CertificateFiles, trust: Trust, effects: &Effects) -> Result<(NodeIdentity, Certification)> {
+    let wall = Arc::clone(effects.wall());
+    let monotonic = Arc::clone(effects.monotonic());
     let certificate = Certificate::from_pem(&read(&files.certificate)?)?;
     let key = NodeKey::from_pkcs8(&read(&files.private_key)?)?;
     let now = wall.now().to_system_time().ok_or_else(|| {
@@ -274,14 +350,14 @@ fn static_standing(identity: NodeIdentity, wall: Arc<dyn WallClock>, monotonic: 
 }
 
 /// The cell's registers.
-pub async fn registers(deployment: &Deployment, effects: &Effects) -> Result<Registers> {
-    Ok(Registers::new(register_store(deployment, effects).await?))
+pub async fn registers(bound: &Bound<'_>) -> Result<Registers> {
+    Ok(Registers::new(register_store(bound).await?))
 }
 
 /// The register space the cell's registers live in: a local provider leaf under the deployment's `registers/`
 /// directory, or an S3 bucket's register space with conditional puts.
-pub async fn register_store(deployment: &Deployment, effects: &Effects) -> Result<rtdb_blob::RegisterSpace> {
-    match deployment {
+pub async fn register_store(bound: &Bound<'_>) -> Result<rtdb_blob::RegisterSpace> {
+    match bound.deployment() {
         Deployment::Local(local) => {
             let dir = local.directory.join("registers");
             std::fs::create_dir_all(&dir).map_err(|error| {
@@ -292,29 +368,28 @@ pub async fn register_store(deployment: &Deployment, effects: &Effects) -> Resul
                 .await?;
             Ok(opened.registers)
         }
-        Deployment::Cloud(cloud) => registers::s3(&cloud.registers, effects).await,
+        Deployment::Cloud(cloud) => registers::s3(&cloud.registers, bound.effects(), bound.aws()?).await,
     }
 }
 
 /// The key home of the deployment's storage domain.
-pub async fn key_home(deployment: &Deployment, effects: &Effects) -> Result<KeyHomeMedia> {
-    key_home::open(deployment, effects).await
+pub async fn key_home(bound: &Bound<'_>) -> Result<KeyHomeMedia> {
+    key_home::open(bound).await
 }
 
 /// The media of the deployment's storage domain for a node of `scope`'s pool: its objects (opened at the
 /// deployment's provider leaf with its retirement handle) and the services of its key home, `key_home`.
-pub async fn domain_media(
-    deployment: &Deployment, key_home: &KeyHomeMedia, scope: &PoolAddress, effects: &Effects,
-) -> Result<DomainMedia> {
+pub async fn domain_media(bound: &Bound<'_>, key_home: &KeyHomeMedia, scope: &PoolAddress) -> Result<DomainMedia> {
+    let effects = bound.effects();
     let domain = key_home.domain().clone();
     tracing::info!(cell = %scope.cell, pool = %scope.pool, %domain, "Opening the pool's storage domain");
     let root = rtdb_blob::StorageRoot::parse(&format!("data/{domain}"))?;
-    let objects = match deployment {
+    let objects = match bound.deployment() {
         Deployment::Local(local) => local_objects(&local.directory, &root, true).await?,
-        Deployment::Cloud(cloud) => cloud_objects(&cloud.objects, &root, effects, true).await?,
+        Deployment::Cloud(cloud) => cloud_objects(&cloud.objects, &root, effects, bound.aws()?, true).await?,
     };
-    let recovery_history = match deployment {
-        Deployment::Cloud(cloud) => Some(key_home::recovery_history(cloud, effects).await?),
+    let recovery_history = match bound.deployment() {
+        Deployment::Cloud(cloud) => Some(key_home::recovery_history(cloud, bound.aws()?)?),
         Deployment::Local(_) => None,
     };
     Ok(DomainMedia {
@@ -323,7 +398,7 @@ pub async fn domain_media(
             objects,
             recovery_history,
             // A node over a storage domain disposes of its databases' key series, so it holds the retirement.
-            keys: Keys::Retiring(key_home::key_service(deployment, effects).await?.with_retirement().1),
+            keys: Keys::Retiring(key_home::key_service(bound).await?.with_retirement().1),
             key_home: key_home.home().await?,
             keyrings: key_home.keyrings(scope).await?,
         },
@@ -334,21 +409,20 @@ pub async fn domain_media(
 
 /// The storage media of `deployment` for a compaction worker of `scope`'s pool: its objects (without a provider
 /// retirement handle) and the shared key service (without a key retirement).
-pub async fn worker_storage_media(
-    deployment: &Deployment, key_home: &KeyHomeMedia, scope: &PoolAddress, effects: &Effects,
-) -> Result<StorageMedia> {
+pub async fn worker_storage_media(bound: &Bound<'_>, key_home: &KeyHomeMedia, scope: &PoolAddress) -> Result<StorageMedia> {
+    let effects = bound.effects();
     let domain = key_home.domain().clone();
     tracing::info!(cell = %scope.cell, pool = %scope.pool, %domain, "Opening the pool's worker storage domain");
     let root = rtdb_blob::StorageRoot::parse(&format!("data/{domain}"))?;
-    let objects = match deployment {
+    let objects = match bound.deployment() {
         Deployment::Local(local) => local_objects(&local.directory, &root, false).await?,
-        Deployment::Cloud(cloud) => cloud_objects(&cloud.objects, &root, effects, false).await?,
+        Deployment::Cloud(cloud) => cloud_objects(&cloud.objects, &root, effects, bound.aws()?, false).await?,
     };
     Ok(StorageMedia {
         domain,
         objects,
         recovery_history: None,
-        keys: Keys::Shared(Arc::new(key_home::key_service(deployment, effects).await?)),
+        keys: Keys::Shared(Arc::new(key_home::key_service(bound).await?)),
         key_home: key_home.home().await?,
         keyrings: key_home.keyrings(scope).await?,
     })
@@ -371,29 +445,23 @@ async fn local_objects(
 }
 
 /// A cloud domain's objects at their provider, under the domain's root, together with its retirement handle when
-/// `with_retirement` is true (nodes only; workers never delete).
+/// `with_retirement` is true (nodes only; workers never delete). S3 objects use the process's bound AWS composition.
 async fn cloud_objects(
-    objects: &CloudObjects, root: &rtdb_blob::StorageRoot, effects: &Effects, with_retirement: bool,
+    objects: &CloudObjects, root: &rtdb_blob::StorageRoot, effects: &Effects, aws: &Aws, with_retirement: bool,
 ) -> Result<OpenedObjects> {
     let io = rtdb_blob::IoRegion::new();
     let wall = Arc::clone(effects.wall());
     let CloudObjects::S3(location) = objects;
-    let http = aws_http(effects)?;
-    let aws = aws_config::defaults(aws_config::BehaviorVersion::latest()).http_client(http.clone()).load().await;
+    let scope = aws.scope(AwsService::S3 { bucket: &location.bucket }, aws.region()?)?;
     let mut config = rtdb_s3::S3Config::new(location.bucket.clone());
     config.prefix = location.prefix.clone();
-    config.region = aws.region().map(|region| region.as_ref().to_owned());
+    config.region = Some(scope.region().to_owned());
     let creds: Arc<dyn rtdb_s3::credential_port::S3CredentialPort> =
-        Arc::new(crate::aws_credentials::AwsDefaultChainSource::from_sdk_config(&aws, wall)?);
+        Arc::new(crate::aws_credentials::AwsBoundCredentials::from_provider(scope.credentials().clone(), wall));
+    let http = scope.http().clone();
     let opened = config.open(http.clone(), Arc::clone(&creds), Arc::clone(&io), root).await?;
     let retirement = if with_retirement { Some(Arc::new(config.open_retirement(http, creds, io, root).await?)) } else { None };
     Ok(OpenedObjects { opened, retirement })
-}
-
-fn aws_http(effects: &Effects) -> Result<AwsHttpClient> {
-    AwsHttpClient::from_environment(
-        Arc::new(TcpNetwork::new(Arc::clone(effects.monotonic()))), rtdb_budget::memory::MemoryBudget::new(1 << 30),
-    )
 }
 
 /// The client-facing TLS configuration: the cell's public certificate, never the node identity.

@@ -215,6 +215,7 @@ impl MemoryMedia {
         };
         Ok(Providers::Node(NodeProviders {
             effects: self.effects.clone(),
+            cloudwatch: None,
             identity,
             certification,
             registers: self.registers.clone(),
@@ -274,6 +275,7 @@ impl MemoryMedia {
         };
         Ok(Providers::Follower(FollowerProviders {
             effects: self.effects.clone(),
+            cloudwatch: None,
             identity,
             certification,
             registers: self.registers.clone(),

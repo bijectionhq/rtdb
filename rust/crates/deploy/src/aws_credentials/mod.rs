@@ -18,28 +18,21 @@ use refresh::{CredentialLifetime, Refreshing};
 
 const REFRESH_MARGIN: Duration = Duration::from_secs(60);
 
-/// Production AWS credential source over the AWS default chain, refreshed via a Monitor Object
-/// driven by the injected [`WallClock`].
-pub struct AwsDefaultChainSource {
+/// Production AWS credential source over the process's explicitly bound provider (`rtdb_identity_aws::network::Aws`),
+/// refreshed via a Monitor Object driven by the injected [`WallClock`]. It never selects a provider itself.
+pub struct AwsBoundCredentials {
     provider: SharedCredentialsProvider,
     cache: Refreshing<S3Credential>,
 }
 
-impl AwsDefaultChainSource {
+impl AwsBoundCredentials {
     pub fn from_provider(provider: SharedCredentialsProvider, wall: Arc<dyn WallClock>) -> Self {
         Self { provider, cache: Refreshing::new(wall, REFRESH_MARGIN) }
-    }
-
-    pub fn from_sdk_config(config: &aws_config::SdkConfig, wall: Arc<dyn WallClock>) -> Result<Self> {
-        let provider = config.credentials_provider().ok_or_else(|| {
-            Anomaly::from_code(crate::errors::AWS_CREDENTIALS, "AWS default credential chain yielded no provider")
-        })?;
-        Ok(Self::from_provider(provider, wall))
     }
 }
 
 #[async_trait]
-impl S3CredentialPort for AwsDefaultChainSource {
+impl S3CredentialPort for AwsBoundCredentials {
     async fn credential(&self) -> Result<S3Credential> {
         self.cache
             .get_or_refresh(|| async {

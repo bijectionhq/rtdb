@@ -70,33 +70,6 @@ pub struct Infrastructure {
 }
 
 impl Infrastructure {
-    pub(crate) fn aws_metadata<B>(&self, request: &http::Request<B>) -> Result<MetadataDestination> {
-        let service = self.metadata.ok_or_else(|| {
-            egress_denied("AWS instance or task credentials require a configured metadata grant")
-        })?;
-        let uri = request.uri();
-        let path = uri.path_and_query().cloned()
-            .ok_or_else(|| egress_denied("AWS metadata request requires a path"))?;
-        let destination = self.metadata(path)?;
-        let matches_service = uri.authority().is_some_and(|authority| {
-            authority.as_str() == destination.http.http_authority() || authority.as_str() == service.address().to_string()
-        });
-        if uri.scheme() != Some(&http::uri::Scheme::HTTP) || !matches_service {
-            return Err(egress_denied("AWS plaintext traffic is limited to the configured metadata service"));
-        }
-        let headers = request.headers();
-        let service_auth = headers.get(http::header::AUTHORIZATION).is_some_and(|value| {
-            service != MetadataService::Ecs || request.method() != http::Method::GET
-                || value.as_bytes().starts_with(b"AWS4")
-        });
-        if service_auth || headers.contains_key(http::header::PROXY_AUTHORIZATION)
-            || headers.contains_key("x-amz-security-token") || headers.contains_key("x-amz-date")
-        {
-            return Err(egress_denied("AWS metadata cannot carry service credentials"));
-        }
-        Ok(destination)
-    }
-
     pub fn new(
         network: Arc<dyn Network>,
         endpoints: Vec<InfrastructureEndpoint>,
@@ -135,7 +108,7 @@ impl Infrastructure {
         }
     }
 
-    fn metadata(&self, path: PathAndQuery) -> Result<MetadataDestination> {
+    pub(crate) fn metadata(&self, path: PathAndQuery) -> Result<MetadataDestination> {
         let service = self.metadata.ok_or_else(|| egress_denied("No instance metadata service is configured"))?;
         if !path.path().starts_with('/') || path.path().starts_with("//") {
             return Err(egress_denied("Metadata requires an origin-form request path"));

@@ -237,10 +237,8 @@ impl Config {
     /// against `environment` and refusing environment references everywhere else (Pass O §3.3, N18).
     pub fn decode_with_environment(text: &str, environment: &Environment) -> Result<Self> {
         let mut config: Self = serde_yaml::from_str(text).map_err(|error| invalid(format!("Invalid configuration: {error}")))?;
-        if let Deployment::Cloud(cloud) = &mut config.deployment
-            && let crate::deployment::CloudObjects::Azure(azure) = &mut cloud.objects
-        {
-            azure.environment = environment.azure_managed_identity();
+        if let Deployment::Cloud(cloud) = &mut config.deployment {
+            cloud.aws = rtdb_identity_aws::network::AwsSettings::decode(|name| environment.get(name).map(str::to_owned))?;
         }
         config.deployment.validate()?;
         config.process.validate_network(matches!(config.deployment, Deployment::Local(_)))?;
@@ -507,4 +505,4 @@ fn invalid(message: impl Into<String>) -> Anomaly {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

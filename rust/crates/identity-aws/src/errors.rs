@@ -22,3 +22,7 @@ pub const PRIVATE_CA_MISSING_LEAF: Code = Code::new(
     "rtdb.identity/private-ca-missing-leaf",
     Kind::Unavailable(UnavailableKind::Unavailable),
 );
+pub const AWS_CREDENTIALS: Code = Code::new(
+    "rtdb.identity/aws-credentials",
+    Kind::Unavailable(UnavailableKind::Unavailable),
+);
