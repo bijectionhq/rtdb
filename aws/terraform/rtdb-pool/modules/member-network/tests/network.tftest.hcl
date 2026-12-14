@@ -20,19 +20,19 @@ mock_provider "aws" {
   }
   mock_data "aws_ec2_transit_gateway_vpc_attachment" {
     defaults = {
-      vpc_id                             = "vpc-22222222"
-      vpc_owner_id                       = "234567890123"
-      transit_gateway_id                 = "tgw-22222222"
-      ipv6_support                       = "enable"
+      vpc_id             = "vpc-22222222"
+      vpc_owner_id       = "234567890123"
+      transit_gateway_id = "tgw-22222222"
+      ipv6_support       = "enable"
     }
   }
 }
 
 variables {
   cell = {
-    name         = "rtdb-test"
-    region       = "eu-north-1"
-    home_account = "123456789012"
+    name                 = "rtdb-test"
+    region               = "eu-north-1"
+    home_account         = "123456789012"
     trusted_prefix_lists = { ipv6 = "pl-22222222" }
     member_transit = {
       gateways = {
@@ -54,12 +54,28 @@ variables {
 
 override_data {
   target = data.aws_subnet.private["eun1-az1"]
-  values = { availability_zone_id = "eun1-az1" }
+  values = {
+    availability_zone_id            = "eun1-az1"
+    vpc_id                          = "vpc-22222222"
+    owner_id                        = "234567890123"
+    cidr_block                      = "10.64.1.0/24"
+    ipv6_cidr_block                 = "fd00:2:1::/64"
+    map_public_ip_on_launch         = false
+    assign_ipv6_address_on_creation = true
+  }
 }
 
 override_data {
   target = data.aws_subnet.private["eun1-az2"]
-  values = { availability_zone_id = "eun1-az2", cidr_block = "10.64.2.0/24", ipv6_cidr_block = "fd00:2:2::/64" }
+  values = {
+    availability_zone_id            = "eun1-az2"
+    vpc_id                          = "vpc-22222222"
+    owner_id                        = "234567890123"
+    cidr_block                      = "10.64.2.0/24"
+    ipv6_cidr_block                 = "fd00:2:2::/64"
+    map_public_ip_on_launch         = false
+    assign_ipv6_address_on_creation = true
+  }
 }
 
 run "member_roles_route_ipv6_with_overlapping_local_ipv4" {
@@ -139,7 +155,15 @@ run "a_member_subnet_outside_its_ipv6_gateway_range_is_refused" {
   command = plan
   override_data {
     target = data.aws_subnet.private["eun1-az2"]
-    values = { availability_zone_id = "eun1-az2", ipv6_cidr_block = "fd00:1:2::/64" }
+    values = {
+      availability_zone_id            = "eun1-az2"
+      vpc_id                          = "vpc-22222222"
+      owner_id                        = "234567890123"
+      cidr_block                      = "10.64.2.0/24"
+      ipv6_cidr_block                 = "fd00:1:2::/64"
+      map_public_ip_on_launch         = false
+      assign_ipv6_address_on_creation = true
+    }
   }
   expect_failures = [aws_security_group.role]
 }

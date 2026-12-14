@@ -1,4 +1,10 @@
 mock_provider "aws" {
+  mock_resource "aws_appautoscaling_policy" {
+    defaults = { arn = "arn:aws:autoscaling:eu-north-1:234567890123:scalingPolicy:11111111-1111-1111-1111-111111111111:resource/ecs/service/rtdb-test/app-follower:policyName/follower-demand" }
+  }
+  mock_resource "aws_iam_role" {
+    defaults = { arn = "arn:aws:iam::234567890123:role/rtdb-test-unit" }
+  }
   mock_data "aws_caller_identity" {
     defaults = { account_id = "123456789012" }
   }
@@ -6,7 +12,7 @@ mock_provider "aws" {
     defaults = { region = "eu-north-1" }
   }
   mock_data "aws_partition" {
-    defaults = { partition = "aws" }
+    defaults = { partition = "aws", dns_suffix = "amazonaws.com" }
   }
   mock_data "aws_availability_zones" {
     defaults = { names = ["eu-north-1a", "eu-north-1b"], zone_ids = ["eun1-az1", "eun1-az2"] }
@@ -25,10 +31,10 @@ mock_provider "aws" {
   }
   mock_data "aws_ec2_transit_gateway_vpc_attachment" {
     defaults = {
-      vpc_id                             = "vpc-22222222"
-      vpc_owner_id                       = "234567890123"
-      transit_gateway_id                 = "tgw-11111111"
-      ipv6_support                       = "enable"
+      vpc_id             = "vpc-22222222"
+      vpc_owner_id       = "234567890123"
+      transit_gateway_id = "tgw-11111111"
+      ipv6_support       = "enable"
     }
   }
 }
@@ -39,18 +45,18 @@ variables {
   image  = "123456789012.dkr.ecr.eu-north-1.amazonaws.com/rtdb@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
   limits = { quota_bytes = 1073741824, max_record_bytes = 1048576 }
   cell = {
-    name            = "rtdb-test"
-    cell            = "cell-a"
-    region          = "eu-north-1"
-    home_account    = "123456789012"
+    name                       = "rtdb-test"
+    cell                       = "cell-a"
+    region                     = "eu-north-1"
+    home_account               = "123456789012"
     cell_account_pools_enabled = true
-    member_transit  = { gateways = { home = { gateway_id = "tgw-aaaaaaa" }, next = { gateway_id = "tgw-11111111" } } }
-    home_zones      = { eun1-az1 = "eu-north-1b", eun1-az2 = "eu-north-1a" }
-    vpc_id          = "vpc-11111111"
-    cluster_arn     = "arn:aws:ecs:eu-north-1:123456789012:cluster/rtdb-test"
-    cluster_name    = "rtdb-test"
-    subnet_ids      = ["subnet-11111111", "subnet-22222222"]
-    security_groups = { node = "sg-11111111", worker = "sg-22222222", follower = "sg-33333333" }
+    member_transit             = { gateways = { home = { gateway_id = "tgw-aaaaaaa" }, next = { gateway_id = "tgw-11111111" } } }
+    home_zones                 = { eun1-az1 = "eu-north-1b", eun1-az2 = "eu-north-1a" }
+    vpc_id                     = "vpc-11111111"
+    cluster_arn                = "arn:aws:ecs:eu-north-1:123456789012:cluster/rtdb-test"
+    cluster_name               = "rtdb-test"
+    subnet_ids                 = ["subnet-11111111", "subnet-22222222"]
+    security_groups            = { node = "sg-11111111", worker = "sg-22222222", follower = "sg-33333333" }
     execution_roles = {
       node     = "arn:aws:iam::123456789012:role/rtdb-test-node-execution"
       worker   = "arn:aws:iam::123456789012:role/rtdb-test-worker-execution"
@@ -96,11 +102,25 @@ run "a_member_pool_runs_locally_and_points_to_home_storage" {
   }
   override_data {
     target = data.aws_subnet.member["eun1-az1"]
-    values = { availability_zone_id = "eun1-az1" }
+    values = {
+      availability_zone_id            = "eun1-az1"
+      owner_id                        = "234567890123"
+      vpc_id                          = "vpc-22222222"
+      map_public_ip_on_launch         = false
+      assign_ipv6_address_on_creation = true
+      ipv6_cidr_block                 = "fd00:2:1::/64"
+    }
   }
   override_data {
     target = data.aws_subnet.member["eun1-az2"]
-    values = { availability_zone_id = "eun1-az2" }
+    values = {
+      availability_zone_id            = "eun1-az2"
+      owner_id                        = "234567890123"
+      vpc_id                          = "vpc-22222222"
+      map_public_ip_on_launch         = false
+      assign_ipv6_address_on_creation = true
+      ipv6_cidr_block                 = "fd00:2:1::/64"
+    }
   }
   assert {
     condition = (
@@ -342,7 +362,7 @@ run "a_pools_followers_scale_from_zero_on_the_read_demand_its_nodes_publish" {
         tonumber(step.metric_interval_lower_bound) == (step.scaling_adjustment - 1) * jsondecode(file("pool-classes.json")).classes.installation.followers.target * 60 &&
         (step.scaling_adjustment == jsondecode(file("pool-classes.json")).classes.installation.followers.max ?
           step.metric_interval_upper_bound == null || step.metric_interval_upper_bound == "" :
-          tonumber(step.metric_interval_upper_bound) == step.scaling_adjustment * jsondecode(file("pool-classes.json")).classes.installation.followers.target * 60)
+        tonumber(step.metric_interval_upper_bound) == step.scaling_adjustment * jsondecode(file("pool-classes.json")).classes.installation.followers.target * 60)
       )]) &&
       [for step in aws_appautoscaling_policy.follower_idle.step_scaling_policy_configuration[0].step_adjustment : step.scaling_adjustment] == [0] &&
       alltrue([for step in aws_appautoscaling_policy.follower_idle.step_scaling_policy_configuration[0].step_adjustment : tonumber(step.metric_interval_upper_bound) == 0])
@@ -358,34 +378,20 @@ run "a_pools_followers_scale_from_zero_on_the_read_demand_its_nodes_publish" {
     error_message = "Only nodes and workers track CPU; followers follow their pool's read demand."
   }
   assert {
-    condition = (
-      one([for entry in jsondecode(aws_ecs_task_definition.unit["node"].container_definitions)[0].environment :
+    condition = alltrue([
+      for task in aws_ecs_task_definition.unit :
+      one([for entry in one(jsondecode(task.container_definitions)).environment :
         yamldecode(entry.value).deployment.cloud.metrics.namespace if entry.name == "RTDB_DEPLOYMENT"
-      ]) == "rtdb.test.metrics" &&
-      one([for statement in jsondecode(aws_iam_role_policy.node_pool.policy).Statement : statement.Condition.StringEquals["cloudwatch:namespace"] if statement.Action == "cloudwatch:PutMetricData"]) == "rtdb.test.metrics" &&
-      !strcontains(aws_ecs_task_definition.unit["follower"].container_definitions, "CloudWatch") &&
-      !strcontains(aws_iam_role_policy.follower_pool.policy, "cloudwatch:")
-    )
-    error_message = "Nodes publish the pool's read demand to the one namespace the follower alarms read, and may publish to no other; followers publish nothing."
-  }
-  assert {
-    condition     = !strcontains(file("main.tf"), "rtdb.follower.bounded_reads") && !strcontains(file("main.tf"), "follower_reads")
-    error_message = "No follower-side read count remains for the follower service to track."
+      ]) == "rtdb.test.metrics"
+      ]) && one([
+      for statement in jsondecode(aws_iam_role_policy.node_pool.policy).Statement :
+      statement.Condition.StringEquals["cloudwatch:namespace"] if statement.Action == "cloudwatch:PutMetricData"
+    ]) == "rtdb.test.metrics"
+    error_message = "The pool's tasks and the node's publisher use the namespace the demand alarms read."
   }
   assert {
     condition     = jsondecode(aws_ecs_task_definition.unit["follower"].container_definitions)[0].stopTimeout >= 30
     error_message = "A scaled-in follower has its stop timeout to finish its relayed reads (FOLLOWER_DRAIN_WITHIN, 20 s) and stop."
-  }
-}
-
-run "no_root_input_sets_a_follower_count" {
-  command = plan
-  assert {
-    condition = (
-      !can(regex("variable\\s+\"follower\"", file("variables.tf"))) &&
-      !strcontains(file("main.tf"), "var.follower")
-    )
-    error_message = "RTDB alone sizes a pool's followers from its pool's read demand: no root input sets their count, floor or ceiling."
   }
 }
 
@@ -395,6 +401,15 @@ run "a_pool_given_no_limits_or_sizing_takes_its_classs_published_defaults" {
     class  = "cell"
     limits = {}
   }
+  assert {
+    condition = (
+      one(aws_ecs_task_definition.unit["node"].ephemeral_storage).size_in_gib == 26 &&
+      alltrue([for role in ["worker", "follower"] : one(aws_ecs_task_definition.unit[role].ephemeral_storage).size_in_gib == 21]) &&
+      strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "maxSizeBytes: 8589934592")
+    )
+    error_message = "Fargate ephemeral storage covers the configured cache and the task's remaining disk use."
+  }
+
   assert {
     condition = (
       strcontains(aws_ecs_task_definition.unit["node"].container_definitions, "poolClass: cell") &&

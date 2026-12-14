@@ -51,6 +51,32 @@ jobs:
       - name: Landing gate (shells, self-tests, schema and graph checks)
         run: dev/lint-vocabulary.sh
 
+  terraform:
+    name: Terraform and keeper identity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+        with:
+          terraform_version: 1.15.8
+          terraform_wrapper: false
+      - name: Test the cell, keeper fleet, pool and member network
+        shell: bash
+        run: |
+          set -euo pipefail
+          export TF_PLUGIN_CACHE_DIR="$RUNNER_TEMP/terraform-providers"
+          mkdir -p "$TF_PLUGIN_CACHE_DIR"
+          for module in rtdb-cell rtdb-cell/keeper-fleet rtdb-pool rtdb-pool/modules/member-network; do
+            terraform -chdir="aws/terraform/$module" init -backend=false -input=false
+            terraform -chdir="aws/terraform/$module" test
+          done
+      - name: Test keeper certificate issuance and renewal
+        shell: bash
+        run: |
+          scratch="$(mktemp -d)"
+          trap 'rm -rf "$scratch"' EXIT
+          bash aws/terraform/rtdb-cell/keeper-fleet/tests/identity.sh "$scratch"
+
   workspace:
     name: Cargo workspace
     runs-on: ubuntu-latest
@@ -252,7 +278,7 @@ jobs:
   release:
     name: Publish release artifacts
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: [gate, workspace, simulation, binary, issuer, proofs]
+    needs: [gate, terraform, workspace, simulation, binary, issuer, proofs]
     runs-on: ubuntu-latest
     permissions:
       contents: write

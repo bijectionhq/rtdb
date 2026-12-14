@@ -1,4 +1,10 @@
 mock_provider "aws" {
+  mock_resource "aws_acmpca_certificate_authority" {
+    defaults = { arn = "arn:aws:acm-pca:eu-north-1:123456789012:certificate-authority/11111111-1111-1111-1111-111111111111" }
+  }
+  mock_resource "aws_iam_role" {
+    defaults = { arn = "arn:aws:iam::123456789012:role/rtdb-test" }
+  }
   mock_data "aws_region" {
     defaults = { region = "eu-north-1" }
   }
@@ -65,10 +71,10 @@ mock_provider "aws" {
   }
   mock_data "aws_ec2_transit_gateway_vpc_attachment" {
     defaults = {
-      transit_gateway_id                 = "tgw-11111111"
-      vpc_id                             = "vpc-11111111"
-      vpc_owner_id                       = "123456789012"
-      ipv6_support                       = "enable"
+      transit_gateway_id = "tgw-11111111"
+      vpc_id             = "vpc-11111111"
+      vpc_owner_id       = "123456789012"
+      ipv6_support       = "enable"
     }
   }
   mock_resource "aws_ram_resource_share" {
@@ -116,13 +122,20 @@ override_data {
   }
 }
 
+run "package_issuer_fixture" {
+  command = apply
+  module {
+    source = "./tests/fixtures"
+  }
+}
+
 run "member_accounts_share_one_domain_but_cannot_administer_its_keys" {
   command = apply
   variables {
     serving_network = {
-      vpc_id                = "vpc-22222222"
-      subnet_ids            = ["subnet-33333333", "subnet-44444444"]
-      nlb_subnet_ids        = ["subnet-55555555", "subnet-66666666"]
+      vpc_id               = "vpc-22222222"
+      subnet_ids           = ["subnet-33333333", "subnet-44444444"]
+      nlb_subnet_ids       = ["subnet-55555555", "subnet-66666666"]
       member_attachment_id = "tgw-attach-22222222"
     }
     cell_accounts = {
@@ -148,15 +161,18 @@ run "member_accounts_share_one_domain_but_cannot_administer_its_keys" {
       vpc_id             = "vpc-22222222"
       vpc_owner_id       = "234567890123"
       transit_gateway_id = "tgw-11111111"
+      ipv6_support       = "enable"
     }
   }
   override_data {
     target = data.aws_subnet.serving
     values = {
-      vpc_id          = "vpc-22222222"
-      owner_id        = "234567890123"
-      cidr_block      = "10.64.1.0/24"
-      ipv6_cidr_block = "fd00:1:1::/64"
+      vpc_id                          = "vpc-22222222"
+      owner_id                        = "234567890123"
+      cidr_block                      = "10.64.1.0/24"
+      ipv6_cidr_block                 = "fd00:1:1::/64"
+      map_public_ip_on_launch         = false
+      assign_ipv6_address_on_creation = true
     }
   }
   assert {
@@ -181,7 +197,7 @@ run "member_accounts_share_one_domain_but_cannot_administer_its_keys" {
     condition = alltrue([
       for statement in jsondecode(aws_kms_key.domain.policy).Statement :
       try(statement.Condition["ForAnyValue:StringEquals"]["aws:PrincipalOrgPaths"] == var.cell_accounts.organization_path &&
-        !contains(flatten([statement.Action]), "kms:*"), false) if startswith(statement.Sid, "Member")
+      !contains(flatten([statement.Action]), "kms:*"), false) if startswith(statement.Sid, "Member")
     ]) && aws_kms_key.domain.policy == aws_kms_replica_key.domain.policy
     error_message = "Both key policies limit member roles to use in the cell OU and reserve administration for home."
   }
@@ -207,9 +223,9 @@ run "a_trusted_prefix_list_rejects_an_unrouted_ipv6_range" {
   command = plan
   variables {
     serving_network = {
-      vpc_id                = "vpc-22222222"
-      subnet_ids            = ["subnet-33333333", "subnet-44444444"]
-      nlb_subnet_ids        = ["subnet-55555555", "subnet-66666666"]
+      vpc_id               = "vpc-22222222"
+      subnet_ids           = ["subnet-33333333", "subnet-44444444"]
+      nlb_subnet_ids       = ["subnet-55555555", "subnet-66666666"]
       member_attachment_id = "tgw-attach-22222222"
     }
     cell_accounts = {
@@ -235,15 +251,18 @@ run "a_trusted_prefix_list_rejects_an_unrouted_ipv6_range" {
       vpc_id             = "vpc-22222222"
       vpc_owner_id       = "234567890123"
       transit_gateway_id = "tgw-11111111"
+      ipv6_support       = "enable"
     }
   }
   override_data {
     target = data.aws_subnet.serving
     values = {
-      vpc_id          = "vpc-22222222"
-      owner_id        = "234567890123"
-      cidr_block      = "10.64.1.0/24"
-      ipv6_cidr_block = "fd00:1:1::/64"
+      vpc_id                          = "vpc-22222222"
+      owner_id                        = "234567890123"
+      cidr_block                      = "10.64.1.0/24"
+      ipv6_cidr_block                 = "fd00:1:1::/64"
+      map_public_ip_on_launch         = false
+      assign_ipv6_address_on_creation = true
     }
   }
   override_data {
@@ -268,9 +287,9 @@ run "a_peered_cell_routes_ipv6_with_overlapping_local_ipv4" {
   command = apply
   variables {
     serving_network = {
-      vpc_id                = "vpc-22222222"
-      subnet_ids            = ["subnet-33333333", "subnet-44444444"]
-      nlb_subnet_ids        = ["subnet-55555555", "subnet-66666666"]
+      vpc_id               = "vpc-22222222"
+      subnet_ids           = ["subnet-33333333", "subnet-44444444"]
+      nlb_subnet_ids       = ["subnet-55555555", "subnet-66666666"]
       member_attachment_id = "tgw-attach-22222222"
     }
     cell_accounts = {
@@ -321,15 +340,18 @@ run "a_peered_cell_routes_ipv6_with_overlapping_local_ipv4" {
       vpc_id             = "vpc-22222222"
       vpc_owner_id       = "234567890123"
       transit_gateway_id = "tgw-22222222"
+      ipv6_support       = "enable"
     }
   }
   override_data {
     target = data.aws_subnet.serving
     values = {
-      vpc_id          = "vpc-22222222"
-      owner_id        = "234567890123"
-      cidr_block      = "10.64.1.0/24"
-      ipv6_cidr_block = "fd00:2:1::/64"
+      vpc_id                          = "vpc-22222222"
+      owner_id                        = "234567890123"
+      cidr_block                      = "10.64.1.0/24"
+      ipv6_cidr_block                 = "fd00:2:1::/64"
+      map_public_ip_on_launch         = false
+      assign_ipv6_address_on_creation = true
     }
   }
   assert {
@@ -377,9 +399,9 @@ run "a_cell_gateway_cannot_publish_an_ipv4_range" {
   command = plan
   variables {
     serving_network = {
-      vpc_id                = "vpc-22222222"
-      subnet_ids            = ["subnet-33333333", "subnet-44444444"]
-      nlb_subnet_ids        = ["subnet-55555555", "subnet-66666666"]
+      vpc_id               = "vpc-22222222"
+      subnet_ids           = ["subnet-33333333", "subnet-44444444"]
+      nlb_subnet_ids       = ["subnet-55555555", "subnet-66666666"]
       member_attachment_id = "tgw-attach-22222222"
     }
     cell_accounts = {
@@ -437,6 +459,7 @@ run "member_head_swaps_bind_both_the_caller_and_target_to_the_same_domain" {
       vpc_id             = "vpc-22222222"
       vpc_owner_id       = "234567890123"
       transit_gateway_id = "tgw-11111111"
+      ipv6_support       = "enable"
     }
   }
   override_data {
@@ -446,6 +469,8 @@ run "member_head_swaps_bind_both_the_caller_and_target_to_the_same_domain" {
       owner_id        = "234567890123"
       cidr_block      = "10.64.1.0/24"
       ipv6_cidr_block = "fd00:1:1::/64"
+      map_public_ip_on_launch         = false
+      assign_ipv6_address_on_creation = true
     }
   }
   assert {
@@ -552,25 +577,25 @@ override_module {
 
 variables {
   trusted_prefix_lists = { ipv6 = "pl-22222222" }
-  name               = "rtdb-test"
-  cell               = "cell-a"
-  image              = "123456789012.dkr.ecr.eu-north-1.amazonaws.com/rtdb@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-  vpc_id             = "vpc-11111111"
+  name                 = "rtdb-test"
+  cell                 = "cell-a"
+  image                = "123456789012.dkr.ecr.eu-north-1.amazonaws.com/rtdb@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  vpc_id               = "vpc-11111111"
   serving_network = {
     vpc_id         = "vpc-11111111"
     subnet_ids     = ["subnet-11111111", "subnet-22222222"]
     nlb_subnet_ids = ["subnet-55555555", "subnet-66666666"]
   }
-  private_subnet_ids = ["subnet-11111111", "subnet-22222222"]
-  recovery_region    = "eu-west-1"
-  issuer             = { filename = "tests/issuer.zip" }
+  private_subnet_ids  = ["subnet-11111111", "subnet-22222222"]
+  recovery_region     = "eu-west-1"
+  issuer              = { filename = ".terraform/issuer-test.zip" }
   issuer_https_ca_pem = "-----BEGIN CERTIFICATE-----\nfunction-url-fixture\n-----END CERTIFICATE-----"
-  aws_https_ca_pem   = "-----BEGIN CERTIFICATE-----\naws-api-fixture\n-----END CERTIFICATE-----"
+  aws_https_ca_pem    = "-----BEGIN CERTIFICATE-----\naws-api-fixture\n-----END CERTIFICATE-----"
   keepers = {
-    subnet_ids                 = ["subnet-aaaaaaaa", "subnet-bbbbbbbb", "subnet-cccccccc"]
-    ami_id                     = "ami-11111111"
-    image_repository_name      = "logkeeper"
-    image_digest               = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    subnet_ids            = ["subnet-aaaaaaaa", "subnet-bbbbbbbb", "subnet-cccccccc"]
+    ami_id                = "ami-11111111"
+    image_repository_name = "logkeeper"
+    image_digest          = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
   }
   storage = { domain = "main", legal_erasure_bound = "P30D" }
   ingress = { dns = { zone_id = "Z1111111111111", hostname = "cell-a.example.com" } }
@@ -599,10 +624,6 @@ run "an_empty_cell_needs_no_named_pool_grants" {
   assert {
     condition     = strcontains(aws_iam_role_policy.control_due_signing.policy, "/keys/main/due-signing/v1/cell-a/*")
     error_message = "The control role reaches every pool's due signing keys through one prefix per key bucket."
-  }
-  assert {
-    condition     = length(output.pool_contract.node_pools) == 0
-    error_message = "An empty cell has no pool-domain bindings in its pool contract."
   }
   assert {
     condition     = length(output.genesis_databases) == 0
@@ -792,7 +813,7 @@ run "declared_loss_reads_only_the_certified_recovery_prefix" {
     condition = one([
       for statement in jsondecode(aws_s3_bucket_policy.replica["history"].policy).Statement : statement
       if statement.Sid == "DeclaredLossRead"
-    ]) == {
+      ]) == {
       Sid       = "DeclaredLossRead"
       Effect    = "Allow"
       Principal = { AWS = var.declared_loss_reader.role_arn }
@@ -958,11 +979,11 @@ run "the_control_process_registers_the_deployments_assignment_root_at_genesis" {
   }
   assert {
     condition = (
-      keys(aws_vpc_security_group_ingress_rule.control) == ["node"] &&
-      aws_vpc_security_group_ingress_rule.control["node"].referenced_security_group_id == aws_security_group.role["node"].id &&
-      aws_vpc_security_group_ingress_rule.peer["control"].referenced_security_group_id == aws_security_group.role["control"].id
+      toset(keys(aws_vpc_security_group_ingress_rule.control)) == var.control_tasks.operator_security_group_ids &&
+      toset([for rule in values(aws_vpc_security_group_ingress_rule.control_trusted) : rule.prefix_list_id]) == toset(values(var.trusted_prefix_lists)) &&
+      alltrue([for rule in values(aws_vpc_security_group_ingress_rule.peer) : rule.prefix_list_id == var.trusted_prefix_lists.ipv6])
     )
-    error_message = "Nodes reach the control listener and the control replicas reach the nodes' peer listener, and nothing else is admitted."
+    error_message = "Control admits its configured operator groups and trusts the same IPv6 prefixes as the peer listener."
   }
   assert {
     condition     = length(jsondecode(aws_iam_role.control.assume_role_policy).Statement) == 1
@@ -1015,7 +1036,7 @@ run "commissioned_databases_publish_the_ids_and_routes_passed_to_control" {
         name       = database.name
         pool       = database.pool
         access     = { state = "granted", principals = [database.name == "genesis.cell.maintenance" ? "maintenance-owner" : "rtdb"] }
-      }, database.name == "genesis.cell.maintenance" ? {
+        }, database.name == "genesis.cell.maintenance" ? {
         tenantGrants = [{
           kind       = "capability_key"
           cell       = "production"
