@@ -506,7 +506,7 @@ fn adbc_system_table_endpoints_keep_declared_schema_and_conformed_null_buffers()
     assert!(!prepared.schema.field(0).is_nullable());
     let cursor = statement.query(&token).unwrap();
     assert_eq!(cursor.schema().as_ref(), &prepared.schema);
-    let batch = cursor.next().unwrap().unwrap();
+    let batch = cursor.deliver(Ok, std::convert::identity).unwrap().unwrap();
     assert!(Arc::ptr_eq(batch.declared_schema(), cursor.schema()));
     assert_eq!(batch.batch().column(0).null_count(), 1);
     assert!(batch.batch().schema().field(0).is_nullable());
@@ -514,8 +514,69 @@ fn adbc_system_table_endpoints_keep_declared_schema_and_conformed_null_buffers()
     let exported = Schema::try_from(&schema).unwrap();
     assert_eq!(&exported, cursor.schema().as_ref());
     assert_eq!(array.child(0).null_count(), 1);
-    assert!(cursor.next().unwrap().is_none());
+    assert!(cursor.deliver(Ok, std::convert::identity).unwrap().is_none());
     drop(array); drop(schema);
+}
+
+#[test]
+fn c_cursor_export_failure_retires_the_advanced_result() {
+    let mut native = Native::open();
+    let operation = native.operation();
+    let statement = handles::statement(native.statement("SELECT 1 AS v UNION ALL SELECT 2 AS v")).unwrap();
+    let token = handles::cancellation(operation, &statement.session).unwrap();
+    let control = statement.query(&token).unwrap();
+    assert!(control.deliver(Ok, std::convert::identity).unwrap().is_some());
+    assert!(control.deliver(Ok, std::convert::identity).unwrap().is_some());
+
+    let cursor = statement.query(&token).unwrap();
+    let refused = cursor.deliver(
+        |batch| {
+            let _schema = arrow::export_schema(batch.declared_schema(), cursor.region.memory())?;
+            let budget = rtdb_budget::memory::MemoryBudget::new(0);
+            arrow::export_declared_array(batch, &budget)
+        },
+        |_| panic!("failed export reached publication"),
+    );
+    assert!(refused.is_err());
+    assert!(cursor.deliver(Ok, std::convert::identity).unwrap().is_none());
+    assert!(!token.is_cancelled());
+}
+
+#[test]
+fn c_cursor_close_orders_with_publication_of_prepared_arrow_owners() {
+    let mut native = Native::open();
+    let operation = native.operation();
+    let statement = handles::statement(native.statement("SELECT 1 AS v")).unwrap();
+    let token = handles::cancellation(operation, &statement.session).unwrap();
+    let first = statement.query(&token).unwrap();
+    let (array, schema) = first.deliver(
+        |batch| arrow::export_declared_batch(batch, first.region.memory()),
+        std::convert::identity,
+    ).unwrap().unwrap();
+    first.close();
+    assert_eq!(array.len(), 1);
+    assert_eq!(Schema::try_from(&schema).unwrap().field(0).name(), "v");
+    drop((array, schema));
+
+    let second = statement.query(&token).unwrap();
+    let worker_cursor = Arc::clone(&second);
+    let (ready, prepared) = std::sync::mpsc::channel();
+    let (resume, paused) = std::sync::mpsc::channel();
+    let worker = std::thread::spawn(move || worker_cursor.deliver(
+        |batch| {
+            let owners = arrow::export_declared_batch(batch, worker_cursor.region.memory())?;
+            ready.send(()).unwrap();
+            paused.recv().unwrap();
+            Ok(owners)
+        },
+        |_| panic!("closed cursor published its prepared owners"),
+    ));
+    prepared.recv().unwrap();
+    second.close();
+    resume.send(()).unwrap();
+    let error = worker.join().unwrap().unwrap_err();
+    assert_eq!(error.code, super::cancelled().code);
+    assert!(!token.is_cancelled());
 }
 
 #[test]
@@ -856,7 +917,7 @@ fn adbc_unsigned_parameter_buffers_execute_as_signed_and_preserve_typed_nulls() 
         statement.bind(imported).unwrap();
         let cursor = statement.query(&token).unwrap();
         assert_eq!(cursor.schema().field(0).data_type(), &DataType::Int64);
-        let page = cursor.next().unwrap().unwrap();
+        let page = cursor.deliver(Ok, std::convert::identity).unwrap().unwrap();
         let expected = value.map(|_| rtdb_value::value::Value::I64(-1)).unwrap_or(rtdb_value::value::Value::Null);
         assert_eq!(rtdb_columnar::read_value(page.batch().schema().field(0), page.batch().column(0).as_ref(), 0).unwrap(), expected);
     }
@@ -877,7 +938,7 @@ fn adbc_unsigned_bulk_documents_admit_ids_before_submission() {
     assert_eq!(statement.update(&token).unwrap(), 1);
     statement.replace_source("SELECT _id,v FROM unsigned_docs", false).unwrap();
     let cursor = statement.query(&token).unwrap();
-    let page = cursor.next().unwrap().unwrap();
+    let page = cursor.deliver(Ok, std::convert::identity).unwrap().unwrap();
     for column in 0..2 { assert_eq!(rtdb_columnar::read_value(page.batch().schema().field(column), page.batch().column(column).as_ref(), 0).unwrap(), rtdb_value::value::Value::I64(-1)); }
 }
 
@@ -1504,7 +1565,7 @@ fn show_latest_submitted_after_async_submit_does_not_await_a_future_token() {
     let token = handles::cancellation(operation, &session).unwrap();
     let cancellation = token.clone();
     let (sender, receiver) = std::sync::mpsc::channel();
-    let worker = std::thread::spawn(move || { let result = statement.query(&token).and_then(|cursor| cursor.next()).map(|batch| batch.unwrap().batch().num_rows()); let _ = sender.send(result); });
+    let worker = std::thread::spawn(move || { let result = statement.query(&token).and_then(|cursor| cursor.deliver(Ok, std::convert::identity)).map(|batch| batch.unwrap().batch().num_rows()); let _ = sender.send(result); });
     let result = receiver.recv_timeout(std::time::Duration::from_secs(2));
     cancellation.cancel(); worker.join().unwrap();
     assert_eq!(result.unwrap().unwrap(), 1);

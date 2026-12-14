@@ -288,9 +288,10 @@ fn not_prepared() -> Anomaly { Anomaly::from_code(crate::errors::NOT_PREPARED, "
 
 pub(crate) struct CursorHandle {
     pub region: Arc<EmbeddedRegion>,
-    pub token: CancellationToken,
+    token: CancellationToken,
     schema: DeclaredSchema,
-    state: Mutex<Option<CursorInput>>,
+    pull: parking_lot::Mutex<()>,
+    state: parking_lot::Mutex<Option<CursorInput>>,
 }
 enum CursorInput { Query(ResultCursor), Batch(FundedBatch) }
 impl CursorHandle {
@@ -299,34 +300,68 @@ impl CursorHandle {
         for field in cursor.schema().fields() { bound = super::add(bound, super::add(super::mul(field.data_type.retained_bytes()?, 8)?, super::mul(field.name.len(), 4)?)?)?; }
         let reservation = region.memory().reserve(bound)?;
         let schema = DeclaredSchema::with_reservation(crate::arrow::logical_schema(cursor.schema())?, reservation);
-        Ok(Arc::new(Self { region, token, schema, state: Mutex::new(Some(CursorInput::Query(cursor))) }))
+        Ok(Arc::new(Self { region, token, schema, pull: Default::default(), state: parking_lot::Mutex::new(Some(CursorInput::Query(cursor))) }))
     }
     pub(crate) fn from_batch(region: Arc<EmbeddedRegion>, batch: FundedBatch, token: CancellationToken) -> Result<Arc<Self>> {
         let schema = batch.as_record_batch().schema_ref().as_ref();
         let reservation = region.memory().reserve(crate::arrow::schema_bound(schema)?)?;
         let schema = DeclaredSchema::with_reservation(schema.clone(), reservation);
-        Ok(Arc::new(Self { region, token: token.child_token(), schema, state: Mutex::new(Some(CursorInput::Batch(batch))) }))
+        Ok(Arc::new(Self { region, token: token.child_token(), schema, pull: Default::default(), state: parking_lot::Mutex::new(Some(CursorInput::Batch(batch))) }))
     }
     pub(crate) fn schema(&self) -> &SchemaRef { self.schema.schema() }
-    pub(crate) fn next(self: &Arc<Self>) -> Result<Option<DeclaredBatch>> {
-        let cursor_handle = Arc::clone(self);
-        self.region.run(move || async move {
-            let mut state = cursor_handle.state.lock().await;
-            if cursor_handle.token.is_cancelled() { state.take(); return Err(super::cancelled()); }
-            if matches!(state.as_ref(), Some(CursorInput::Batch(_))) {
-                let Some(CursorInput::Batch(batch)) = state.take() else { unreachable!() };
-                return cursor_handle.schema.conform(batch, cursor_handle.region.memory()).map(Some);
+    pub(crate) fn deliver<T, U>(
+        self: &Arc<Self>,
+        prepare: impl FnOnce(DeclaredBatch) -> Result<T>,
+        accept: impl FnOnce(T) -> U,
+    ) -> Result<Option<U>> {
+        let _pull = self.pull.lock();
+        let input = {
+            let mut state = self.state.lock();
+            if self.token.is_cancelled() {
+                state.take();
+                return Err(super::cancelled());
             }
-            let Some(CursorInput::Query(cursor)) = state.as_mut() else { return Ok(None); };
-            let result = cursor.next_batch().await.and_then(|batch| {
-                batch.map(|batch| cursor_handle.schema.conform(batch, cursor_handle.region.memory()).inspect_err(|_| cursor.record_consumer_error())).transpose()
-            });
-            if !matches!(&result, Ok(Some(_))) { state.take(); }
-            result
-        })
+            state.take()
+        };
+        let Some(input) = input else { return Ok(None); };
+        let cursor_handle = Arc::clone(self);
+        let page = self.region.run(move || async move {
+            if cursor_handle.token.is_cancelled() { return Err(super::cancelled()); }
+            let memory = cursor_handle.region.memory();
+            match input {
+                CursorInput::Query(mut cursor) => {
+                    let batch = cursor_handle.token.run_until_cancelled(cursor.next_batch()).await.ok_or_else(super::cancelled)??;
+                    let Some(batch) = batch else { return Ok(None); };
+                    let batch = cursor_handle.schema.conform(batch, memory).inspect_err(|_| cursor.record_consumer_error())?;
+                    Ok(Some((batch, Some(cursor))))
+                }
+                CursorInput::Batch(batch) => cursor_handle.schema.conform(batch, memory).map(|batch| Some((batch, None))),
+            }
+        })?;
+        let Some((batch, positioned)) = page else {
+            return if self.token.is_cancelled() { Err(super::cancelled()) } else { Ok(None) };
+        };
+        let output = prepare(batch).inspect_err(|_| {
+            if let Some(cursor) = &positioned { cursor.record_consumer_error(); }
+        })?;
+
+        let mut state = self.state.lock();
+        if self.token.is_cancelled() { return Err(super::cancelled()); }
+        let accepted = accept(output);
+        *state = positioned.map(CursorInput::Query);
+        Ok(Some(accepted))
     }
-    pub(crate) fn consumer_error(&self) { if let Some(CursorInput::Query(cursor)) = self.state.blocking_lock().as_ref() { cursor.record_consumer_error(); } }
-    pub(crate) fn close(&self) { self.token.cancel(); if let Some(CursorInput::Query(mut cursor)) = self.state.blocking_lock().take() { cursor.cancel(); } }
+
+    pub(crate) fn consumer_error(&self) {
+        let _pull = self.pull.lock();
+        if let Some(CursorInput::Query(cursor)) = self.state.lock().as_ref() { cursor.record_consumer_error(); }
+    }
+
+    pub(crate) fn close(&self) {
+        let mut state = self.state.lock();
+        self.token.cancel();
+        if let Some(CursorInput::Query(mut cursor)) = state.take() { cursor.cancel(); }
+    }
 }
 impl Drop for CursorHandle {
     fn drop(&mut self) {

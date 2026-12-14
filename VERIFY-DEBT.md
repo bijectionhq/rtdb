@@ -9,6 +9,10 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Standing items
 
+- pc-d12 C cursor publication and abandonment.
+  Run `cargo test --locked -p rtdb-ffi --lib c_cursor_` and `cargo test --locked -p rtdb-ffi --lib adbc_system_table_endpoints_keep_declared_schema_and_conformed_null_buffers`.
+  Qualify both publication orders, array-only and paired Arrow exports, budget refusal after schema preparation, and the unchanged ABI surface.
+
 - pc-d12 cursor consuming input ownership.
   Run `cargo test --locked -p rtdb-query --lib an_abandoned_consuming_pull_retires_its_position` and `cargo test --locked -p rtdb-query --lib columns_and_ordered_pages_share_a_funded_zero_field_schema`.
   The pending first pull loses its input and funding when dropped, and the next pull cannot expose a later page.

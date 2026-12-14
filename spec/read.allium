@@ -534,6 +534,11 @@ entity SealedSnapshotRead {
 -- A SQL cursor transfers its positioned input and cached result schema to the consuming pull before advancing the input.
 -- Only a successful pull with a prepared page restores the advanced input to the live cursor.
 -- Abandoning a consuming pull retires that position and its funding, so another pull cannot skip its lost page.
+-- A C cursor prepares every requested funded Arrow owner before publishing an output pointer.
+-- The in-process acceptance gate orders publication with close and installs the batch flag after all the owners.
+-- If close wins, the unpublished owners return their funding.
+-- Accepted Arrow owners keep their funding through their independent release callbacks.
+-- Failed conformance or export retires the advancing position, and subsequent pulls on an uncancelled handle return no batch.
 -- Signed index totals and text corpus statistics account only for versions admitted by the same visibility rule.
 -- A cached block summary may contribute only when every version in the block passes that rule and the erase mask.
 -- For live, replicated and sealed typed reads, report_work adds one QueryWork per query in request order.

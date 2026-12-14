@@ -862,13 +862,14 @@ unsafe extern "C" fn cursor_next(
             }
             let cursor = handles::cursor(handle)?;
             let _admitted = cursor.region.enter()?;
-            if let Some(batch) = cursor.next()? {
-                let (array, schema) =
-                    arrow::export_declared_batch(batch, cursor.region.memory()).inspect_err(|_| cursor.consumer_error())?;
-                *out_array = array;
-                *out_schema = schema;
-                *has_batch = 1;
-            }
+            let _ = cursor.deliver(
+                |batch| arrow::export_declared_batch(batch, cursor.region.memory()),
+                |(array, schema)| {
+                    *out_array = array;
+                    *out_schema = schema;
+                    *has_batch = 1;
+                },
+            )?;
             Ok(())
         })
     }
@@ -887,11 +888,13 @@ unsafe extern "C" fn cursor_next_array(
             }
             let cursor = handles::cursor(handle)?;
             let _admitted = cursor.region.enter()?;
-            if let Some(batch) = cursor.next()? {
-                *out_array =
-                    arrow::export_declared_array(batch, cursor.region.memory()).inspect_err(|_| cursor.consumer_error())?;
-                *has_batch = 1;
-            }
+            let _ = cursor.deliver(
+                |batch| arrow::export_declared_array(batch, cursor.region.memory()),
+                |array| {
+                    *out_array = array;
+                    *has_batch = 1;
+                },
+            )?;
             Ok(())
         })
     }
