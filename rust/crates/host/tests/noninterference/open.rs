@@ -28,7 +28,6 @@ async fn adding_an_unrelated_account_does_not_change_role_catalog_replies() {
 }
 
 #[tokio::test]
-#[ignore = "OPEN C3: a name-only login must not satisfy a tenant grant that requires proved identity"]
 async fn tenant_membership_requires_proof_of_the_account() {
     let world = World::start(Difference::OtherTenant, true).await;
     let mut authenticated = world.pg_client(TENANT_B, TENANT).await;
