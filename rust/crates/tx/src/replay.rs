@@ -134,13 +134,19 @@ impl CheckedEntry {
         entry: &Entry<Record>, predecessor: Option<&AdmittedSchemas>, inventory: &SchemaInventory,
         facts: &dyn rtdb_format::log_record::RecordFacts, cell: Option<&str>,
     ) -> Result<Self> {
-        use rtdb_fold_persisted::{history::{PrincipalRevocationCheckpoint, StagingRootEdit}, sections::TxBatch};
+        use rtdb_fold_persisted::{history::{FencesEnrolled, PrincipalRevocationCheckpoint, StagingRootEdit}, sections::TxBatch};
         use rtdb_value::schema::Schema;
 
         require_base_entry(entry)?;
         let admission = entry.sections.decode_section::<SchemaAdmitted>()?;
         if let Some(admission) = &admission {
             inventory.require_reads(admission)?;
+        }
+        if let Some(enrollment) = entry.sections.decode_section::<FencesEnrolled>()? {
+            predecessor.ok_or_else(no_retained_admission_basis)?.require::<FencesEnrolled>()?;
+            if !matches!(entry.record, Record::Beacon) || entry.sections.sections().len() != 1 || enrollment.open.get() != entry.epoch.0 {
+                return Err(invalid("Fence enrollment requires the current writer epoch in a standalone Home frame"));
+            }
         }
         let batch = if entry.sections.section(TxBatch::NAME).is_some() {
             if entry.sections.decode_section::<StagingRootEdit>()?.is_some_and(|edit| edit.decision_time().is_some()) {
@@ -1462,6 +1468,33 @@ mod schema_admission_tests {
     use rtdb_value::error::Result;
     use rtdb_value::schema::{Framed, SchemaId};
     use rtdb_history::admission::SchemaAdmitted;
+
+    #[test]
+    fn fence_enrollment_cannot_name_another_writer_epoch() -> Result<()> {
+        use super::*;
+        use rtdb_fold_persisted::history::FencesEnrolled;
+        use rtdb_typed::fence::FenceIncarnation;
+        use rtdb_value::schema::Schema;
+
+        let inventory = rtdb_fold_persisted::catalog::roots::base_inventory();
+        let schemas = AdmittedSchemas::default().apply(
+            SchemaAdmitted::from_single(FencesEnrolled::NAME, FencesEnrolled::ID), &inventory,
+        )?;
+        let record = FencesEnrolled {
+            incarnation: FenceIncarnation { database: Uuid::from_u128(42).into(), marker: Version(0) },
+            open: std::num::NonZeroU64::MIN,
+            tags: Default::default(),
+        };
+        let mut entry = Entry {
+            record: Record::Beacon, epoch: WriterEpoch(2), coordinates: FrameCoordinates::aligned(17),
+            sections: rtdb_history::Entry::single(&record)?, fork: None, witnessed: Vec::new(),
+        };
+        let facts = &rtdb_format::log_record::AlignedRecordFacts;
+        assert!(CheckedEntry::open(&entry, Some(&schemas), &inventory, facts, None).is_err());
+        entry.epoch = WriterEpoch(1);
+        CheckedEntry::open(&entry, Some(&schemas), &inventory, facts, None)?;
+        Ok(())
+    }
 
     #[tokio::test]
     async fn base_replay_refuses_the_first_required_extension_admission() {

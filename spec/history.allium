@@ -76,6 +76,8 @@
 -- Restore keeps entries and seals from the head and clears all confirmations.
 -- Birth joins the latest source listings independently of the data cut and clears confirmations and enrollment bits.
 -- The fence incarnation identifies a database and its latest logical restore marker.
+-- FencesEnrolled is a standalone Home control frame with a previously admitted schema and a writer epoch equal to the frame's authenticated epoch.
+-- At the matching database incarnation it replaces the claim tags, so any omitted lineage becomes unenrolled.
 -- The fence floor carries the highest applied issuer generation and its lineage per namespace.
 -- The highest complete lineage stamp is retained independently of the floor.
 -- Restores preserve them and births join them from the latest source listings.

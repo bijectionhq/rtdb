@@ -257,12 +257,38 @@ async fn fence_first_raise_enrolls_before_reading_lineage_and_later_raises_need_
     assert_eq!(writer.state().head, through);
     assert_eq!(*port.calls.lock().unwrap(), ["enroll", "read", "read"]);
 
+    writer.resume_fence_lineage(fence.namespace, rebuild).await.unwrap();
+    let mut poll = crate::pipeline::fences::FenceEnrollmentPoll::new(writer.monotonic().now());
+    let stale = poll.next(&writer).await.unwrap();
+    let rebuild = Uuid::from_u128(66);
+    writer.drain_fence_lineage(fence.namespace, rebuild).await.unwrap();
+    writer.resume_fence_lineage(fence.namespace, rebuild).await.unwrap();
+    writer.order_fence_enrollment(stale).await.unwrap();
+    assert_eq!(writer.state().head, through);
+    assert_eq!(writer.apply_transaction(&write).await.unwrap().adapter,
+        Some(Evidence::Unrecorded(Refusal::Fence(FenceRefusal::FencesUnenrolled { fence }))));
+
+    let mut poll = crate::pipeline::fences::FenceEnrollmentPoll::new(writer.monotonic().now());
+    let observed = poll.next(&writer).await.unwrap();
+    let row_cut = writer.head().cut();
+    writer.order_fence_enrollment(observed).await.unwrap();
+    assert_eq!(writer.state().head, Lsn(through.0 + 2));
+    assert_eq!(writer.head().cut(), row_cut);
+    assert_eq!(writer.head().meta.fence_floors().claim_enrollment(fence.namespace, lineage.ledger), Some(issuer));
+    assert!(matches!(writer.apply_transaction(&write).await.unwrap().adapter, Some(Evidence::Applied { .. })));
+
     use rtdb_value::principal_revocation::{PrincipalRevocations, TerminalPrincipalRevocation};
     let cell_name = writer.db_log.seat().unwrap().log.scope().cell.to_string();
     let mut observation = PrincipalRevocations::empty(cell_name.clone());
     let row = TerminalPrincipalRevocation::new(cell_name.clone(), PRINCIPAL, Uuid::from_u128(73)).unwrap();
     observation.observe(row.clone()).unwrap();
     let authority = writer.authority().unwrap();
+    use rtdb_fold_persisted::history::PrincipalRevocationCheckpoint;
+    use rtdb_value::schema::Schema;
+    let admission = rtdb_history::admission::SchemaAdmitted::from_single(
+        PrincipalRevocationCheckpoint::NAME, PrincipalRevocationCheckpoint::ID,
+    );
+    writer.writes().append_sections(authority, rtdb_history::Entry::single(&admission).unwrap()).await.unwrap();
     writer.ingest_principal_revocations(authority, &observation).await.unwrap();
     let at = writer.head().meta.principal_revocations().receipt(&PRINCIPAL).unwrap().1;
     let before_incomplete = writer.state().head;

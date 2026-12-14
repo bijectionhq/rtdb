@@ -518,6 +518,7 @@ impl SeatLifecycle<'_> {
         let first = self.database.prepare_birth_append(&cold, cold_birth_version, cold_cut_time, unwritten).await?;
         let birth_at = is_birth.then(|| rtdb_log::segment_log::next(opened)).transpose()?;
         self.database.start_writer(writer_epoch, first, birth_at).await?;
+        self.database.start_fence_open();
         let state = self.database.state();
         let version = state.stream.version(state.head)?;
         self.database.open_automatic_expiry().await?;

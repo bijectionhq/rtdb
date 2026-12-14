@@ -10,6 +10,7 @@ use decisions::resolve_prefetched;
 use maintenance_authority::MaintenancePermit;
 use submission::burst;
 use revocations::{Observation, RevocationPoll};
+use super::fences::FenceEnrollmentPoll;
 #[cfg(test)]
 use submission::{JoinedRetries, Staged, stage_batch};
 pub mod row_deadlines;
@@ -1003,6 +1004,7 @@ impl Writer {
         let mut barrier = None;
         let mut pending = None;
         let mut revocations = RevocationPoll::new(database.monotonic().now());
+        let mut fence_enrollment = FenceEnrollmentPoll::new(database.monotonic().now());
         // A typed Submit sends its committed receipt here so the Home writer can resolve its Exact seal between submissions.
         let (seal_jobs, mut seals) = mpsc::unbounded_channel::<SealJob>();
         // The flush cut whose files are uploading while groups go on committing, and the derived publications it holds back.
@@ -1062,6 +1064,16 @@ impl Writer {
             } else {
                 tokio::select! {
                     (epoch, observation) = revocations.next(&database) => Submission::RevocationPoll(epoch, observation),
+                    observed = fence_enrollment.next(&database) => {
+                        if let Ok(observed) = observed {
+                            if let Err(error) = Box::pin(database.order_fence_enrollment(observed)).await {
+                                tracing::warn!(code = %error.code, "Home will retry fence enrollment");
+                                Box::pin(database.writes().recover_after_failure()).await;
+                            }
+                            status.publish(&database);
+                        }
+                        continue;
+                    }
                     submission = input.recv() => match submission {
                         Some(submission) => submission,
                         None => return,

@@ -567,6 +567,10 @@ invariant SpeculativeReadObservesDecided {
 -- An ordered restore authenticates the signed predecessor and publishes its marker under the held family restore party.
 -- A birth takes the parent's aligned deadline state at the registered cut.
 -- The writer refreshes fence enrollments independently of live grants.
+-- A fence-free open admits no enrollment schema and performs no fence register read.
+-- A nonempty open or resumed drain admits custody only after the Home orders the replacement tags read for that open.
+-- A drain closes custody immediately and invalidates every observation issued before it.
+-- A lineage mutation supplies fresh tags only through the durable fold of that mutation.
 -- A custody claim can use an enrollment only after the ordered fence update that it names has folded.
 
 entity OpenDatabaseQuota {
