@@ -314,7 +314,7 @@ async fn never_placed_sealed_changes_certifies_home_from_the_retained_single_log
     );
     let after = submit(1, vec![define()]).await.unwrap().0.basis.position();
     clock.store(120, Ordering::SeqCst);
-    let receipt = submit(2, vec![put(b"one", b"value", b"unit")]).await.unwrap().0;
+    let receipt = submit(2, vec![put(b"one", b"value", b"unit-one")]).await.unwrap().0;
     let through = receipt.basis.position();
     let oid = writer.confirmed_head().await.unwrap().snapshot().table_entry(&table().table_ref()).unwrap().oid;
     writer.park().await.unwrap();
@@ -543,7 +543,7 @@ async fn a_lagging_follower_refuses_both_bounds_below_an_acknowledged_raise() {
     let (older, _) = writer.adapter_submit(epoch, [4; 32], submit(1, vec![define()]),
         adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
     clock.store(200, Ordering::SeqCst);
-    let (newer, _) = writer.adapter_submit(epoch, [4; 32], submit(2, vec![put(b"kept", b"v", b"u")]),
+    let (newer, _) = writer.adapter_submit(epoch, [4; 32], submit(2, vec![put(b"kept", b"v", b"unit-kept")]),
         adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
     writer.park().await.unwrap();
     drop(writer);
@@ -792,7 +792,7 @@ async fn speculative_delivery_refuses_a_capture_below_a_new_live_floor() {
     let (_, held, generation, older) = capture().await.unwrap();
 
     clock.store(200, Ordering::SeqCst);
-    let (newer, _) = writer.adapter_submit(epoch, [4; 32], submit(2, vec![put(b"new", b"v", b"unit")]),
+    let (newer, _) = writer.adapter_submit(epoch, [4; 32], submit(2, vec![put(b"new", b"v", b"unit-new")]),
         adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
     let floor = newer.basis.position();
     assert!(older < floor);
@@ -1030,7 +1030,7 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
         database_id,
         retry_key: vec![retry; 16],
         guards: vec![],
-        ops: if retry == 0 { vec![define()] } else { vec![put(b"k", value, b"unit-k")] },
+        ops: if retry == 0 { vec![define()] } else { vec![put(b"k", value, b"unit-key")] },
         alternative: None,
         within: None,
     };
@@ -1128,7 +1128,7 @@ async fn retained_place_census_on_a_fork_includes_its_inherited_cap_and_own_hist
         row.place = place.to_vec();
         adapter::Mutation::Put { table, row }
     };
-    parent.adapter_submit(parent_epoch, [4; 32], batch(parent_id, 1, vec![define(), put(b"inherited", b"old", b"u-old")]),
+    parent.adapter_submit(parent_epoch, [4; 32], batch(parent_id, 1, vec![define(), put(b"inherited", b"old", b"unit-old")]),
         adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
     clock.store(110, Ordering::SeqCst);
     parent.adapter_submit(parent_epoch, [4; 32], batch(parent_id, 2, vec![delete(b"inherited")]),
@@ -1137,13 +1137,13 @@ async fn retained_place_census_on_a_fork_includes_its_inherited_cap_and_own_hist
     parent.fork_at(DatabaseId::from(child_id), at).await.unwrap();
     cell.logs().bear_fork(child_id, parent_id, at, root, ForkCut::Head, DEFAULT_HISTORY_WINDOW).await.unwrap();
     clock.store(120, Ordering::SeqCst);
-    parent.adapter_submit(parent_epoch, [4; 32], batch(parent_id, 3, vec![at_place(b"later", b"parent-later", b"u-later")]),
+    parent.adapter_submit(parent_epoch, [4; 32], batch(parent_id, 3, vec![at_place(b"later", b"parent-later", b"unit-later")]),
         adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
 
     let child = Arc::new(cell.writer(child_id, 2).await);
     let child_epoch = child.adapter_writer().await.unwrap().epoch;
     clock.store(130, Ordering::SeqCst);
-    child.adapter_submit(child_epoch, [4; 32], batch(child_id, 1, vec![at_place(b"local", b"own", b"u-own")]),
+    child.adapter_submit(child_epoch, [4; 32], batch(child_id, 1, vec![at_place(b"local", b"own", b"unit-own")]),
         adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
     let driver = HostedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&child))), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open);
     let cancellation = CancellationToken::new();
@@ -1154,7 +1154,7 @@ async fn retained_place_census_on_a_fork_includes_its_inherited_cap_and_own_hist
     assert!(matches!(before.page.next, Next::Witness(_)));
 
     clock.store(140, Ordering::SeqCst);
-    parent.adapter_submit(parent_epoch, [4; 32], batch(parent_id, 4, vec![erase(b"u-old")]),
+    parent.adapter_submit(parent_epoch, [4; 32], batch(parent_id, 4, vec![erase(b"unit-old")]),
         adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
     let report = rtdb_typed::read::ReadReport::default();
     let (after, _) = driver.place_census(request(), &ReaderScope::Unrestricted, &cancellation, &report).await.unwrap();
@@ -1340,7 +1340,7 @@ async fn family_subject_scan_finds_a_parked_child_binding_for_root_erasure() {
     let cell_number = binding_cell(&place, subject);
     let unit = BoundUnit::new_dated(cell_number, 0, [19; 10]).unwrap();
     let binding = BindingRef { place: place.clone(), subject, intent: BindingIntent::Propose(unit) };
-    let adapter::Mutation::Put { table, mut row } = put(b"child-row", b"value", b"fixture") else { unreachable!() };
+    let adapter::Mutation::Put { table, mut row } = put(b"child-row", b"value", b"unit-fixture") else { unreachable!() };
     row.units.clear();
     clock.store(105, Ordering::SeqCst);
     child.adapter_submit(child_epoch, [4; 32], batch(child_id, 1, vec![
