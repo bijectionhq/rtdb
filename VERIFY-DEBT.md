@@ -740,3 +740,7 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 - Written and unrun: `cargo test --locked -p rtdb-adapter-api --lib fenced_database_evidence_requires_the_exact_settled_loss_and_live_reader`.
   It covers the settled writer generation and the reader's exclusive expiry on the checked cut passed to the image verifier.
+
+
+- `rtdb-deploy` build break, found by source review at `8664418e5c`: `decode_with_environment` in `rust/crates/deploy/src/config.rs` still matches `CloudObjects::Azure`, which 3fb80a9bb8 removed (`CloudObjects` now has only `S3`); eb3e6afbbe brought the match back on rebase.
+  Remove the Azure branch and its `azure_managed_identity` helper in `rust/crates/deploy/src/secret.rs`, then run `cargo check --locked -p rtdb-deploy --all-targets` and `cargo test --locked -p rtdb-deploy` (unrun).
