@@ -7,7 +7,7 @@ use bytes::Bytes;
 use logkeeper::{Condition, FencedPrefix, Log, RegisterError, Objects, Tag};
 use logkeeper::locator::{HEAD_ROOT, head_key};
 use logkeeper::seal_plan::{Planned, Recovered, successor};
-use logkeeper_contract::{BoxFuture, CheckpointEvidence, DbRef, Digest32, EndCause, Head, HeadRecord, HeadSlot, HeadVersion, Lsn, Predecessor, ReadResult, RootBasis, Scope, Refusal, SegmentRef, UnbornFenceReceipt, Versioned};
+use logkeeper_contract::{BatchSeal, BoxFuture, CheckpointEvidence, DbRef, Digest32, EndCause, Head, HeadRecord, HeadSlot, HeadVersion, Lsn, Predecessor, ReadResult, RootBasis, Scope, Refusal, SegmentReads, SegmentRef, UnbornFenceReceipt, Versioned};
 use logkeeper_contract::{
     BatchSeal, Birth, Heads, Next, RetireUnborn, RetireUnbornOutcome, SealAnnex, SealEnvelope,
     Sealed, SegmentReads, UnknownCause, WriteError, WriteResult,

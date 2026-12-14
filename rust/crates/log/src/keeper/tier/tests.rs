@@ -18,7 +18,7 @@ use logkeeper_testkit::{
     CountingPort, CountingRegisters, CountingSegmentKeys, MemoryKeepers, MemorySegmentKeys, TestIdentities,
 };
 
-use super::{LogTier, MAX_CALL_TIMEOUT, Placement, Scale, TierRefusal, Zones};
+use super::{KeeperDirectory, LogTier, MAX_CALL_TIMEOUT, Placement, Scale, TierRefusal, Zones};
 
 fn directory(hints: Arc<dyn Objects>, zones: &Zones) -> Arc<KeeperDirectory> {
     Arc::new(KeeperDirectory::new(
