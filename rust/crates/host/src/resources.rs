@@ -41,7 +41,7 @@ struct DiskCacheMetrics {
     _reservation: Arc<rtdb_budget::memory::MemoryReservation>,
 }
 
-fn register_disk_cache(registry: &Registry, cache: Arc<DiskCache>) -> Result<crate::metrics::MetricRegistration> {
+pub(crate) fn register_disk_cache(registry: &Registry, cache: Arc<DiskCache>) -> Result<crate::metrics::MetricRegistration> {
     let reservation = registry.memory().reserve(512)?;
     let now = registry.now_ms();
     registry.register_provider(Arc::new(DiskCacheMetrics {

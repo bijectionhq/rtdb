@@ -13,20 +13,59 @@ use std::{sync::Arc, time::Duration};
 use rtdb_cell::membership::agent::{MembershipAgent, MembershipConfig, StatelessDrain};
 use rtdb_cell::records::{ControlRecords, MemberRole};
 use rtdb_cell::registers::Registers;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::zone_peers;
 use rtdb_identity::network_caps::{self, JobServer, MemberContext};
+use rtdb_net::Network;
 use rtdb_read_tiers::DiskCache;
 use rtdb_store::register::NodeId;
 use rtdb_value::error::Result;
 
+use crate::config::NodeConfiguration;
 use crate::driver::{Addresses, HostDriver, Supervision};
 use crate::handle::HostHandle;
+use crate::metric_export::{MetricExportHandle, MetricsExporter};
+use crate::metrics::{MetricRegistration, Registry};
 use crate::process::{PeerCache, join, worker_jobs};
 use crate::providers::WorkerProviders;
 use crate::spec::WorkerSections;
 
 /// A worker's disk cache size when the engine settings give only a path.
 const DEFAULT_WORKER_CACHE_BYTES: u64 = 1 << 30;
+
+/// A worker's process telemetry: its registry with its disk cache's series, published by the configured metric modules.
+struct Telemetry {
+    handle: MetricExportHandle,
+    exporter: MetricsExporter,
+    registrations: Vec<MetricRegistration>,
+}
+
+/// Opens the worker's telemetry when a metric module is configured; a worker serves no `/metrics`, so without a module
+/// nothing would read its registry and none is built.
+async fn telemetry(
+    configuration: &NodeConfiguration, node_id: &str, memory: &Arc<MemoryBudget>, disk: Option<&Arc<DiskCache>>,
+    effects: &rtdb_effects::Effects, network: &Arc<dyn Network>,
+) -> Result<Option<Telemetry>> {
+    if configuration.modules.is_empty() {
+        return Ok(None);
+    }
+    let registry = Registry::new(node_id, Arc::clone(memory), Arc::clone(effects.monotonic()))?;
+    let registrations: Vec<MetricRegistration> = disk
+        .map(|disk| crate::resources::register_disk_cache(&registry, Arc::clone(disk)))
+        .transpose()?
+        .into_iter()
+        .collect();
+    let opened = MetricsExporter::open(
+        &configuration.modules,
+        registry,
+        Arc::clone(memory),
+        Arc::clone(effects.monotonic()),
+        Arc::clone(effects.wall()),
+        Arc::clone(effects.entropy()),
+        Arc::clone(network),
+    ).await?;
+    Ok(opened.map(|(handle, exporter)| Telemetry { handle, exporter, registrations }))
+}
 
 /// Assembles a compaction worker under one [`HostDriver`], delegating membership presence to [`MembershipAgent`]
 /// (Pass C §3.3, I05-37; Pass O §3.1).
@@ -67,10 +106,35 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
             return Err(error);
         }
     };
+    let telemetry = match telemetry(&configuration, &node_id, &memory, disk.as_ref(), &effects, &network).await {
+        Ok(telemetry) => telemetry,
+        Err(error) => {
+            if let Some(disk) = disk {
+                disk.close_and_wait().await;
+            }
+            return Err(error);
+        }
+    };
     let listening = listener.local_addr();
     let addr = rtdb_cell::peer::advertised(&listening, advertise_host.as_deref())?;
     let Supervision { mut driver, commands, lifecycle } = HostDriver::supervise();
     let cancellation = driver.cancellation();
+    if let Some(Telemetry { handle, exporter, registrations }) = telemetry {
+        driver.hold(registrations);
+        let cancellation = cancellation.clone();
+        driver.spawn(async move {
+            let run = exporter.run();
+            tokio::pin!(run);
+            tokio::select! {
+                () = &mut run => {}
+                () = cancellation.cancelled() => {
+                    handle.close();
+                    run.await;
+                }
+            }
+            Ok(())
+        });
+    }
     let (mut cache, mut peer_cache) = (None, None);
     if let (Some(settings), Some(opened)) = (&configuration.disk_cache, &disk) {
         let lifetime = zone_peers::cache_lifetime(&settings.path)?;
@@ -127,4 +191,46 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
         Ok(Addresses { listen: vec![listening], node: Some(node_id), ..Addresses::default() })
     }));
     Ok((HostHandle::new(commands, lifecycle, None), driver))
+}
+
+#[cfg(test)]
+mod tests {
+    use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
+
+    use super::*;
+
+    fn configuration() -> NodeConfiguration {
+        NodeConfiguration::from_yaml_with_environment(
+            "server: {port: 0}\ngrpc: null\nhealthz: null\ncompactor: {threads: 0}\nauthn: !UserList {users: {}, rules: [], grants: {}}",
+            &|_| None, false, std::time::UNIX_EPOCH,
+        ).unwrap()
+    }
+
+    #[test]
+    fn a_worker_without_metric_modules_builds_no_registry() {
+        let det = DeterministicEffects::new(Seed(31), FaultPlan::empty()).unwrap();
+        let effects = det.effects();
+        det.block_on(async move {
+            let memory = MemoryBudget::new(1 << 24);
+            let network: Arc<dyn Network> = Arc::new(rtdb_net::MemoryNetwork::new(Arc::clone(effects.monotonic())));
+            assert!(telemetry(&configuration(), "worker-1", &memory, None, &effects, &network).await.unwrap().is_none());
+            assert_eq!(memory.used_bytes(), 0);
+        });
+    }
+
+    #[cfg(not(feature = "cloudwatch"))]
+    #[test]
+    fn a_worker_whose_metric_module_cannot_open_releases_its_registry() {
+        let det = DeterministicEffects::new(Seed(32), FaultPlan::empty()).unwrap();
+        let effects = det.effects();
+        det.block_on(async move {
+            let memory = MemoryBudget::new(1 << 24);
+            let network: Arc<dyn Network> = Arc::new(rtdb_net::MemoryNetwork::new(Arc::clone(effects.monotonic())));
+            let mut configuration = configuration();
+            configuration.modules = vec![crate::config::ModuleSettings::CloudWatch { namespace: "rtdb.metrics".into() }];
+            let result = telemetry(&configuration, "worker-1", &memory, None, &effects, &network).await;
+            assert!(matches!(result, Err(error) if error.code.name == "rtdb.metrics/cloudwatch-not-compiled"));
+            assert_eq!(memory.used_bytes(), 0);
+        });
+    }
 }
