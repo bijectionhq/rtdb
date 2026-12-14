@@ -696,15 +696,16 @@ async fn split_terminal_seals_ordered_children_and_replay_terminal_reads_standin
     );
 
     let replayed = desk.read(&caller, read_req(parent)).await.unwrap();
+    let retained = TerminalSealEvidenceRecord { retain_until_micros: Some(60_000_200), ..split };
     assert_eq!(
         replayed,
         LifecycleReadAnswer::Terminal(TerminalReplay::Split {
             decision: TerminalDecision::Split {
                 children: vec![(child_a.0, [1; 32]), (child_b.0, [2; 32])],
                 end_position: 42,
-                evidence_digest: split.digest(),
+                evidence_digest: retained.digest(),
             },
-            evidence: split,
+            evidence: retained,
         })
     );
 }
