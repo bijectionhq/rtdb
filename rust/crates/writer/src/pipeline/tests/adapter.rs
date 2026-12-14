@@ -2871,7 +2871,7 @@ async fn arming_and_removing_a_row_share_a_keeper_group_with_other_submits() {
 use rtdb_row_deadlines::{RowDeadlineIndex};
     use rtdb_history::row_deadline::RowAddress;
     use {rtdb_log::deadline::RowDeadlineHead, rtdb_history::row_deadline::Edit};
-    use rtdb_store::register::{Db, Pool, RegisterStore};
+    use rtdb_store::register::{Db, Pool};
     use std::sync::Mutex;
 
     #[derive(Default)]
@@ -2893,10 +2893,9 @@ use rtdb_row_deadlines::{RowDeadlineIndex};
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
-    let objects = RegisterStore::in_memory();
+    let objects = writer.options.row_deadline_store.clone().unwrap();
     let memory = Arc::clone(&writer.options.memory);
     let invites = Arc::new(Invitations::default());
-    writer.options.row_deadline_store = Some(objects.clone());
     writer.options.due_reporter = Some(invites.clone());
 
     let arm = |key: &[u8], role: &str| adapter::Mutation::RowDeadline(adapter::RowDeadlineEdit {
@@ -3018,7 +3017,7 @@ use rtdb_fold_persisted::persisted::history::ForkFrom;
 use rtdb_row_deadlines::RowDeadlineIndex;
     use rtdb_history::row_deadline::RowAddress;
     use {rtdb_log::deadline::RowDeadlineHead, rtdb_history::row_deadline::Edit};
-    use rtdb_store::register::{Db, Pool, RegisterStore};
+    use rtdb_store::register::{Db, Pool};
 
     struct Timer;
     impl crate::due::DueReporter for Timer {
@@ -3035,8 +3034,7 @@ use rtdb_row_deadlines::RowDeadlineIndex;
     cell.create(DATABASE).await;
     let (mut root, root_epoch) = writer_with_history(&cell).await;
     let (mut fork, epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
-    let objects = RegisterStore::in_memory();
-    fork.options.row_deadline_store = Some(objects.clone());
+    let objects = fork.options.row_deadline_store.clone().unwrap();
     fork.options.due_reporter = Some(Arc::new(Timer));
     let arm = |id: &[u8]| adapter::Mutation::RowDeadline(adapter::RowDeadlineEdit {
         address: adapter::RowDeadlineAddress { key: deadline_key(id), role: "expire".into() },
