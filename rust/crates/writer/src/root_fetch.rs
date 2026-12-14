@@ -66,7 +66,7 @@ mod tests {
     fn every_fetch_runs_on_the_one_worker() {
         let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
         let fetch = BlockingFetch::start(runtime.handle().clone()).unwrap();
-        let threads = Arc::new(Mutex::new(std::collections::BTreeSet::new()));
+        let threads = Arc::new(Mutex::new(std::collections::HashSet::new()));
         let answers: Vec<_> = (0..64).map(|n| {
             let threads = Arc::clone(&threads);
             fetch.run(Duration::from_secs(5), async move {
