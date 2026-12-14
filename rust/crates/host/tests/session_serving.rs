@@ -3817,8 +3817,8 @@ async fn adapter_changes_page_across_a_flush_and_mark_a_cursor_inside_a_restore(
     assert!(cap <= second.basis.position() && second.basis.position() < at, "{cap} {at}");
 
     clock.advance_to(10_000);
-    let epoch = seat.maintenance().adapter_writer().await.unwrap().epoch;
-    let recent = submit_typed!(seat.maintenance(), epoch, 3, vec![note_write(b"recent", Some("three"))]);
+    let epoch = seat.handle().adapter_writer().await.unwrap().epoch;
+    let (recent, _) = submit_typed!(seat.handle(), epoch, 3, vec![note_write(b"recent", Some("three"))]);
     assert!(matches!(&recent.adapter, Some(rtdb_typed::submit::Evidence::Applied { .. })), "{:?}", recent.adapter);
     seat.maintenance().set_history_window(std::time::Duration::from_micros(5)).await.unwrap();
     seat.maintenance().retained_root(None).await.unwrap();
