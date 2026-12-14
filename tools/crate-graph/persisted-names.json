@@ -10203,6 +10203,7 @@
    "SurfaceState::Punctured",
    "SystemRelationFamily::Auth",
    "SystemRelationFamily::Catalog",
+   "SystemRelationFamily::LiveInventory",
    "SystemRelationFamily::Metrics",
    "SystemRelationFamily::StorageInventory",
    "TableFnId::Extension",
