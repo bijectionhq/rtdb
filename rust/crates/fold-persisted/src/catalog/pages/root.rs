@@ -498,7 +498,7 @@ impl BoundedCatalog {
 
     /// The catalog after the `RootPublish` of a root through `t_through` is folded under the history window `window` and
     /// the oldest pin `pin`.
-    /// This catalog folding an `RootPublish`: the history floor raised, and the definitions ended at or below the floor
+    /// This catalog folding a `RootPublish`: the history floor raised, and the definitions ended strictly below the floor
     /// pruned from the registry and its schema page.
     pub fn with_published(&self, t_through: Timestamp, window: std::time::Duration, pin: Option<Timestamp>) -> Self {
         let mut fold = self.root.fold.clone();

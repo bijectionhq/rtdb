@@ -1599,8 +1599,10 @@ async fn a_definition_ended_below_the_published_floor_is_pruned_alike_on_writer_
     let window = std::time::Duration::ZERO;
     let below = held.with_published(Timestamp(19), window, None);
     assert_eq!(below.table_catalog().definition_ordinal(&key(1)), Some(first), "a read at 19 still resolves the first version");
-    let writer = held.with_published(Timestamp(20), window, None);
-    let follower = held.clone().with_published(Timestamp(20), window, None);
+    let tied = held.with_published(Timestamp(20), window, None);
+    assert_eq!(tied.table_catalog().definition_ordinal(&key(1)), Some(first), "an exact cut in the tie may still resolve the first version");
+    let writer = held.with_published(Timestamp(21), window, None);
+    let follower = held.clone().with_published(Timestamp(21), window, None);
     assert_eq!(writer.table_catalog().definition_ordinal(&key(1)), None, "the floor passed the version's end");
     assert_eq!(writer.table_catalog().definition_of(first), None);
     assert!(writer.table_catalog().definition_ordinal(&key(2)).is_some());
