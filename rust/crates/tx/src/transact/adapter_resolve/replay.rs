@@ -60,7 +60,6 @@ pub(in crate::transact) fn check_record(
         || applied.cut.through.0 != receipt.basis.position() || applied.time != Some(receipt.system_time)
         || receipt.adapter != Some(frame.evidence(adapter::batch_digest(frame_bytes)))
         || tx.receipt_namespace.is_some()
-        || receipt.erasure.is_some()
     {
         return Err(invalid_record());
     }

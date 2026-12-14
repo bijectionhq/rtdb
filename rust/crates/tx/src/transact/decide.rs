@@ -37,7 +37,7 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
         return adapter_resolve::resolve_adapter(view, adapter_resolve::AdapterResolve {
             request, principal, submit, stored: stored.as_ref(), position, time, commit_ts, witnessed_lower, now,
             canonical_request: request.canonical_request()?, receipt_retention: adapter_receipt_retention, typed_places, counter_epoch, answer_replays,
-            committed_fence_head,
+            committed_fence_head, legal_erasure_bound,
         });
     }
     if let Some(stored) = &stored {

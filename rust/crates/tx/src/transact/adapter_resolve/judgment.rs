@@ -29,6 +29,7 @@ pub(in crate::transact) struct AdapterResolve<'a> {
     pub(in crate::transact) now: Timestamp,
     pub(in crate::transact) canonical_request: CanonicalRequest,
     pub(in crate::transact) receipt_retention: std::time::Duration,
+    pub(in crate::transact) legal_erasure_bound: std::time::Duration,
     /// Locates a typed row's place name under its table, as a hold's source place is checked (SHARD-v2 R33).
     pub(in crate::transact) typed_places: crate::typed::placer::TypedPlaces,
     pub(in crate::transact) counter_epoch: Option<rtdb_value::coord::WriterEpoch>,
@@ -39,7 +40,7 @@ pub(in crate::transact) struct AdapterResolve<'a> {
 /// One adapter submission, decided at `view`. A submission that resolves to writes records them, and its submit frame,
 /// at `position`, at the time its grant assigned.
 pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Result<Decision> {
-    let AdapterResolve { request, principal, submit, stored, position, time, commit_ts, witnessed_lower, now, receipt_retention, typed_places, counter_epoch, answer_replays, committed_fence_head, .. } = input;
+    let AdapterResolve { request, principal, submit, stored, position, time, commit_ts, witnessed_lower, now, receipt_retention, typed_places, counter_epoch, answer_replays, committed_fence_head, legal_erasure_bound, .. } = input;
     let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;
     if let Some(stored) = stored {
         return retry_adapter(view.cut, view.meta(), request, stored, receipt_retention).map(Decision::Answer);
@@ -269,7 +270,9 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
     };
     let receipt = Receipt {
         key: request.key.clone(), basis: cut.basis, system_time: cut.system_time, outcome, replayed: false,
-        erasure: None, adapter: Some(evidence), reservation_guard: None, extension: None, cancelled_deadlines: Vec::new(), not_after: None,
+        erasure: effects.iter().any(Effect::is_erase)
+            .then(|| rtdb_history::erasure_time::legal_erase_by_bound(cut.system_time, legal_erasure_bound)),
+        adapter: Some(evidence), reservation_guard: None, extension: None, cancelled_deadlines: Vec::new(), not_after: None,
     };
     let commit_ts = commit_ts.unwrap_or_else(|| cut.system_time.max(view.meta().census_fold().moment_time()));
     Ok(Decision::Append {
