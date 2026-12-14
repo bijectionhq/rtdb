@@ -13,7 +13,7 @@ use rtdb_value::error::{Anomaly, Result};
 
 use crate::decide::Outcome;
 use crate::lifecycle::millis;
-use crate::membership::{MemberStatus, Membership};
+use crate::membership::{MemberStatus, Membership, WriterPeer};
 use crate::rank::K;
 use crate::records::{NameRecord, RouteRecord};
 use crate::registers::Registers;
@@ -172,6 +172,10 @@ impl CellRouter {
             .pool(&Pool::new(name))
             .into_iter()
             .flat_map(|snapshot| snapshot.rank(key, crate::wall_millis(self.wall.as_ref()), self.schemas.as_ref()))
+    }
+
+    pub(crate) fn ranked_writer_peers(&self, pool: &Pool, key: &str) -> Vec<WriterPeer> {
+        self.membership.ranked_writer_peers(&self.cell, pool, key, crate::wall_millis(self.wall.as_ref()), self.schemas.as_ref())
     }
 
     /// The member whose writer key is `writer`.

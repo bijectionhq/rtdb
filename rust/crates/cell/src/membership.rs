@@ -630,10 +630,17 @@ impl Membership {
     pub(crate) fn handoff_successor(
         &self, cell: &Cell, pool: &Pool, key: &str, source: &NodeId, now: Millis,
     ) -> Option<WriterPeer> {
-        let view = self.pool(pool)?;
-        let target = view.rank(key, now, None).into_iter().find(|candidate| candidate.key.node != *source)?;
-        let valid_before = view.refresh_by().min(target.record.expires_at_millis);
-        WriterPeer::observed(cell, pool, &target.record, valid_before)
+        self.ranked_writer_peers(cell, pool, key, now, None).into_iter().find(|candidate| candidate.node != *source)
+    }
+
+    pub(crate) fn ranked_writer_peers(
+        &self, cell: &Cell, pool: &Pool, key: &str, now: Millis, schemas: Option<&AdmittedSchemas>,
+    ) -> Vec<WriterPeer> {
+        let Some(view) = self.pool(pool) else { return Vec::new() };
+        view.rank(key, now, schemas).into_iter().filter_map(|candidate| {
+            let valid_before = view.refresh_by().min(candidate.record.expires_at_millis);
+            WriterPeer::observed(cell, pool, &candidate.record, valid_before)
+        }).collect()
     }
 
     pub(crate) fn resolve_followers(
@@ -1394,6 +1401,24 @@ mod tests {
                 .await.unwrap(),
             HomeWriter::Unknown,
         ));
+    }
+
+    #[test]
+    fn ranked_recovery_peers_hold_the_original_publication_deadline() {
+        let cell = Cell::new("cell-a");
+        let pool = Pool::new("pool-a");
+        let membership = Membership::default();
+        let held = view(50, vec![node_record("a", 100), node_record("b", 100)]);
+        let ordered = held.rank("orders", 49, None);
+        membership.replace(&pool, None, Some(held));
+        let candidates = membership.ranked_writer_peers(&cell, &pool, "orders", 49, None);
+        assert_eq!(candidates.len(), 2);
+        for (candidate, ranked) in candidates.iter().zip(ordered) {
+            assert_eq!(candidate.node, ranked.record.node);
+            assert_eq!(candidate.writer, ranked.record.writer_key().unwrap());
+            assert_eq!(candidate.valid_before, 50);
+        }
+        assert!(membership.ranked_writer_peers(&cell, &pool, "orders", 50, None).is_empty());
     }
 
     #[tokio::test]

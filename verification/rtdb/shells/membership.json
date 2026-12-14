@@ -170,7 +170,7 @@
         "rust/crates/cell/src/membership.rs"
       ],
       "require": {
-        "the handoff rank excludes the source and bounds the evidence by the publication and the lease": "fn handoff_successor\\([\\s\\S]*?let view = self\\.pool\\(pool\\)\\?;\\s*let target = view\\.rank\\(key, now, None\\)\\.into_iter\\(\\)\\.find\\(\\|candidate\\| candidate\\.key\\.node != \\*source\\)\\?;\\s*let valid_before = view\\.refresh_by\\(\\)\\.min\\(target\\.record\\.expires_at_millis\\);\\s*WriterPeer::observed\\(cell, pool, &target\\.record, valid_before\\)"
+        "the handoff rank excludes the source and bounds the evidence by the publication and the lease": "fn handoff_successor\\([\\s\\S]*?self\\.ranked_writer_peers\\(cell, pool, key, now, None\\)\\.into_iter\\(\\)\\.find\\(\\|candidate\\| candidate\\.node != \\*source\\)[\\s\\S]*?fn ranked_writer_peers\\([\\s\\S]*?let Some\\(view\\) = self\\.pool\\(pool\\)[\\s\\S]*?view\\.rank\\(key, now, schemas\\)\\.into_iter\\(\\)\\.filter_map\\(\\|candidate\\| \\{\\s*let valid_before = view\\.refresh_by\\(\\)\\.min\\(candidate\\.record\\.expires_at_millis\\);\\s*WriterPeer::observed\\(cell, pool, &candidate\\.record, valid_before\\)"
       }
     },
     {

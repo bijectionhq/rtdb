@@ -10,7 +10,7 @@ use rtdb_value::coord::DatabaseId;
 use crate::fences::{FenceEnrollment, FenceEnrollments, FenceLineages, invalid_record, registers_unavailable};
 use crate::fences::rebuild::{FenceHome, FenceHomePresence, FenceLedgerListing, FenceRebuildPools, FenceRebuilder};
 use crate::fences::rebuild::peer::{FenceRecoveryAnswer, FenceRecoveryRequest};
-use crate::membership::{MemberStatus, Membership};
+use crate::membership::{HomeWriter, MemberStatus, Membership, WriterPeer};
 
 use super::*;
 
@@ -69,10 +69,9 @@ impl PoolRecovery<'_> {
     }
 
     async fn ask_member(
-        &self, pool: &Pool, member: &crate::records::MemberRecord, request: &peer::Request,
+        &self, member: &WriterPeer, request: &peer::Request,
     ) -> Result<FenceRecoveryAnswer> {
-        let writer = member.writer_key().ok_or_else(registers_unavailable)?;
-        let answer = self.plane.dialer.request_member(member.addr(), pool, &member.node, writer, request).await?;
+        let answer = self.plane.dialer.request_writer_peer(member, request).await?;
         match answer {
             Answer::FenceRecovery(answer) => Ok(answer),
             Answer::Refused(error) => Err(error),
@@ -84,8 +83,8 @@ impl PoolRecovery<'_> {
         let key = database.hex();
         let request = peer::Request::FenceRecovery(request);
         let mut unavailable = registers_unavailable();
-        for candidate in self.plane.edge.ranked_members(pool.as_str(), &key).take(CANDIDATES) {
-            match self.ask_member(pool, &candidate.record, &request).await {
+        for candidate in self.plane.edge.ranked_writer_peers(pool, &key).into_iter().take(CANDIDATES) {
+            match self.ask_member(&candidate, &request).await {
                 Ok(answer) => return Ok(answer),
                 Err(error) => unavailable = error,
             }
@@ -102,12 +101,13 @@ impl PoolRecovery<'_> {
         };
         if head.head.pool != address.pool || head.writer_epoch != home.writer_epoch { return Ok(None); }
         let Head::Hot { genesis, .. } = &head.head.value else { return Ok(None) };
-        match self.writer_member(&home.pool, genesis.writer).await? {
-            MemberStatus::Live(member) => self.ask_member(
-                &home.pool, &member, &peer::Request::FenceRecovery(request),
-            ).await.map(Some),
-            MemberStatus::Absent | MemberStatus::Unknown => Err(registers_unavailable()),
-        }
+        let control_pool = Pool::new(rtdb_identity::CONTROL_POOL);
+        let deadline = tokio::time::Instant::now() + ACT_TIMEOUT;
+        let HomeWriter::Live(member) = Membership::resolve_home_writer(
+            self.plane.desk.records(), self.plane.desk.cell(), &control_pool, &home.pool,
+            genesis.writer, self.plane.wall.as_ref(), deadline,
+        ).await? else { return Err(registers_unavailable()) };
+        self.ask_member(&member, &peer::Request::FenceRecovery(request)).await.map(Some)
     }
 
     async fn ledger(&self, home: &ObservedHome, namespace: FenceNamespace, through: Lsn) -> Result<FenceLedgerListing> {

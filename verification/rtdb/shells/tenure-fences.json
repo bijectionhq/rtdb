@@ -22,7 +22,7 @@
         "rust/crates/cell/src/control/fence_recovery.rs"
       ],
       "require": {
-        "both recovery paths send through the selected member identity": "async fn ask_member\\([\\s\\S]*?let writer = member\\.writer_key\\(\\)\\.ok_or_else\\(registers_unavailable\\)\\?;\\s*let answer = self\\.plane\\.dialer\\.request_member\\(member\\.addr\\(\\), pool, &member\\.node, writer, request\\)\\.await\\?;[\\s\\S]*?self\\.ask_member\\(pool, &candidate\\.record, &request\\)\\.await[\\s\\S]*?MemberStatus::Live\\(member\\) => self\\.ask_member\\(\\s*&home\\.pool, &member, &peer::Request::FenceRecovery\\(request\\),"
+        "both recovery paths send through the selected member identity": "async fn ask_member\\([\\s\\S]*?let answer = self\\.plane\\.dialer\\.request_writer_peer\\(member, request\\)\\.await\\?;[\\s\\S]*?let key = database\\.hex\\(\\);[\\s\\S]*?self\\.plane\\.edge\\.ranked_writer_peers\\(pool, &key\\)\\.into_iter\\(\\)\\.take\\(CANDIDATES\\)[\\s\\S]*?self\\.ask_member\\(&candidate, &request\\)\\.await[\\s\\S]*?if head\\.head\\.pool != address\\.pool \\|\\| head\\.writer_epoch != home\\.writer_epoch \\{ return Ok\\(None\\); \\}[\\s\\S]*?let HomeWriter::Live\\(member\\) = Membership::resolve_home_writer\\(\\s*self\\.plane\\.desk\\.records\\(\\), self\\.plane\\.desk\\.cell\\(\\), &control_pool, &home\\.pool,\\s*genesis\\.writer, self\\.plane\\.wall\\.as_ref\\(\\), deadline,\\s*\\)\\.await\\? else \\{ return Err\\(registers_unavailable\\(\\)\\) \\};\\s*self\\.ask_member\\(&member, &peer::Request::FenceRecovery\\(request\\)\\)\\.await"
       }
     },
     {
