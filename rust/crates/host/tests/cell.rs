@@ -1683,16 +1683,18 @@ async fn put_after_roll(node: &Node, db: Db, rows: &[(i64, &str)]) {
 }
 
 async fn write_through_roll(node: &Node, db: Db, rows: &[(i64, &str)], key: [u8; 16]) {
-    tokio::time::timeout(Duration::from_secs(10), async {
+    let mut last_refusal = None;
+    let result = tokio::time::timeout(Duration::from_secs(10), async {
         loop {
             match node.put_keyed(db, rows, key).await {
                 Ok(()) => return,
-                Err(error) if retryable_roll_write(&error) => {}
+                Err(error) if retryable_roll_write(&error) => last_refusal = Some(error),
                 Err(error) => panic!("{error:?}"),
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
-    }).await.expect("the keyed write lands within 10s of the roll");
+    }).await;
+    assert!(result.is_ok(), "the keyed write for {rows:?} lands within 10s of the roll; last refusal: {last_refusal:?}");
 }
 
 fn retryable_roll_write(error: &rtdb_value::error::Anomaly) -> bool {
@@ -2385,6 +2387,7 @@ async fn a_fork_of_an_awake_parent_at_a_cut_inside_its_history_carries_the_exact
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
     let parent = cell.create("parent", &node).await.unwrap();
+    let _session = node.session(parent).await.unwrap();
     let (first, _) = node.put_recorded(parent, &[(1, "one"), (2, "two")]).await.unwrap();
     node.put(parent, &[(3, "three")]).await.unwrap();
     let _ = node.fork(parent, "child", Some(first), None).await.unwrap();
