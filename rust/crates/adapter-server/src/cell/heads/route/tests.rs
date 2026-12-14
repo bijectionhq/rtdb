@@ -961,7 +961,7 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
     }
 
     let openings = (1_u64..=2).map(|at| {
-        let record = evidence_record(writer.segment().id, &at.to_be_bytes());
+        let record = evidence_record(first.id, &at.to_be_bytes());
         rtdb_log::segment_log::commitment::StoredFrame::decode(&record.bytes).unwrap().opening
     }).collect::<Vec<_>>();
     let packed = rtdb_log::seal_pack::encode(&first.genesis, &old, &openings).unwrap();
