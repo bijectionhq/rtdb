@@ -174,23 +174,3 @@ message Publication {
     reserved 12, 1000;
     reserved "filtered_custody", "ordered_index_erase";
 }
-
-enum TrieState {
-    NASCENT = 0;
-    LIVE = 1;
-    GARBAGE = 2;
-}
-
-message TrieDetails {
-    optional string table_name = 1;
-    optional string trie_key = 2;
-    optional int64 data_file_size = 3;
-    optional rtdb.format.trie.TrieMetadata trie_metadata = 4;
-    optional TrieState trie_state = 5;
-    optional int64 garbage_as_of = 6;
-    repeated rtdb.format.trie.ArtefactRecord artefacts = 1000;
-    optional uint64 metadata_file_size = 1003;
-    optional rtdb.format.trie.RunIndex run_index = 1004;
-    reserved 7, 8, 1001, 1002;
-    reserved "data_footer_size", "published_files";
-}
