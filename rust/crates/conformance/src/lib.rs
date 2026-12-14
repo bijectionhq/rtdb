@@ -435,10 +435,12 @@ pub async fn run(runner: &mut impl Runner, vector: &Vector) -> Result<()> {
                         selection,
                     )
                     .await?;
+                let literal = selection.literal_union();
+                let admitted = literal.as_ref().unwrap_or(selection);
                 for change in &rows {
-                    assert!(selection.admits_place(&change.place));
+                    assert!(admitted.admits_place(&change.place));
                     for row in change.before.iter().chain(&change.after) {
-                        assert!(selection.matches(row));
+                        assert!(admitted.matches(row));
                         assert_eq!((&row.place, &row.id), (&change.place, &change.id));
                     }
                 }

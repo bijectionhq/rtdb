@@ -4,7 +4,10 @@ use bytes::Bytes;
 use rtdb_history::row_deadline::Edit;
 use rtdb_index::{lifecycle::StageLease, total::{Overflow, TotalFrame}};
 use rtdb_typed::{
-    filter::{Predicate, ValidSelect},
+    filter::{
+        Column, Compare, Filter, MembershipInterval, MembershipIntervalSet, MembershipRegistry,
+        PlaceSetSelector, PlaceSetUnion, Predicate, ValidSelect,
+    },
     interest::Selection,
     model::{
         ColumnDef, ColumnType, F32, F64, IndexDef, IndexKind, OnExpire, PlaceBy, Row,
@@ -37,6 +40,8 @@ pub fn vectors(epoch: Timestamp) -> Vec<Vector> {
     vectors.extend(f.lifecycle());
     vectors.push(f.activation());
     vectors.push(f.place_closure());
+    vectors.push(f.literal_destinations());
+    vectors.push(f.indexed_destinations());
     vectors.push(f.delete_before_image());
     vectors.push(f.unit_id_minimum());
     vectors.push(f.primary_and_speculative_rows());
@@ -577,6 +582,116 @@ impl Fixture {
                         role: "run".into(),
                     }]),
                 },
+            ],
+        }
+    }
+
+    fn literal_destinations(&self) -> Vector {
+        let def = self.def("literal_destinations");
+        let exact = b"team\0one\0exact";
+        let neighboring = b"team\0one\0neighbor";
+        let filter = Filter::PlaceSetUnion {
+            union: PlaceSetUnion::new([
+                PlaceSetSelector::ExactDestination(exact.to_vec()),
+                PlaceSetSelector::ExactDestination(HERE.to_vec()),
+                PlaceSetSelector::ExactDestination(exact.to_vec()),
+            ]).unwrap(),
+            residual: Some(Box::new(Filter::Compare {
+                column: Column::Field("body".into()), op: Compare::Eq, value: Value::Utf8("included".into()),
+            })),
+        };
+        let selection = Selection {
+            table: def.table.clone(), places: BTreeSet::new(), families: BTreeSet::new(),
+            filter: Some(filter.clone()), ids_only: false,
+        };
+        let query = Query {
+            predicate: Predicate { places: BTreeSet::new(), filter: Some(filter), ..predicate(&def, HERE) },
+            ..shape(&def, Shape::Count)
+        };
+        Vector {
+            name: "Literal destinations apply exactly once before the same residual in reads and changes",
+            features: &["typed.place-set-exact-destination", "typed.place-set-literal-selection"],
+            setup: vec![],
+            operation: vec![
+                applied(self.batch(1, vec![define(&def)]), "defined"),
+                applied(self.batch(2, vec![
+                    put(&def, row(exact, 1, "included")),
+                    put(&def, row(HERE, 2, "included")),
+                    put(&def, row(exact, 3, "excluded")),
+                    put(&def, row(neighboring, 4, "included")),
+                ]), "written"),
+                read(Some("written"), query, Expected::Read(ReadAnswer::Count(2))),
+                Check {
+                    operation: Operation::Changes { after: "defined", through: "written", selection },
+                    expected: Expected::Changes(vec![(exact.to_vec(), vec![1]), (HERE.to_vec(), vec![2])]),
+                },
+            ],
+        }
+    }
+
+    fn indexed_destinations(&self) -> Vector {
+        let def = self.def("indexed_destinations");
+        let mut registry = self.def("places_registry");
+        registry.columns = vec![
+            column("rank", ColumnType::Int64, false, None),
+            column("member", ColumnType::Id, false, None),
+        ];
+        registry.indexes.push(IndexDef {
+            name: "by_rank".into(), kind: IndexKind::Ordered { columns: vec!["rank".into(), "member".into()] },
+        });
+        let registry_place = b"registry";
+        let grant = |id, rank, member: &[u8]| {
+            let mut record = row(registry_place, id, "");
+            record.columns = BTreeMap::from([
+                ("rank".into(), Term::Value(Value::Int64(rank))),
+                ("member".into(), Term::Value(Value::Id(member.to_vec()))),
+            ]);
+            put(&registry, record)
+        };
+        let interval = |family: &[u8], lower, upper| MembershipInterval {
+            family: family.to_vec(), lower: Some(vec![Value::Int64(lower)]), upper: Some(vec![Value::Int64(upper)]),
+        };
+        let selector = PlaceSetSelector::IndexedIntervals {
+            registry: MembershipRegistry {
+                table: registry.table.clone(), index: "by_rank".into(), place: registry_place.to_vec(),
+                valid: None, member_column: "member".into(),
+            },
+            intervals: MembershipIntervalSet::new(vec![interval(b"tenant", 1, 3), interval(b"other_", 5, 7)]).unwrap(),
+        };
+        let gap = b"other_\0gap";
+        let union = PlaceSetUnion::new([selector, PlaceSetSelector::ExactDestination(HERE.to_vec())]).unwrap();
+        let place_set = |residual| Some(Filter::PlaceSetUnion { union: union.clone(), residual });
+        let query = Query {
+            predicate: Predicate {
+                places: BTreeSet::new(),
+                filter: place_set(None),
+                ..predicate(&def, HERE)
+            },
+            ..shape(&def, Shape::Count)
+        };
+        let check_absent = |retry| Batch {
+            guards: vec![Guard::Absent { predicate: Predicate {
+                filter: place_set(Some(Box::new(Filter::Compare {
+                    column: Column::Field("body".into()), op: Compare::Eq, value: Value::Utf8("in the gap".into()),
+                }))),
+                ..query.predicate.clone()
+            } }],
+            ..self.batch(retry, vec![])
+        };
+        Vector {
+            name: "An indexed union excludes gaps and rechecks the admitted membership for a guard",
+            features: &["typed.place-set-union", "typed.place-set-interval-set", "typed.place-set-indexed-guard"],
+            setup: vec![self.batch(1, vec![define(&def), define(&registry)])],
+            operation: vec![
+                applied(self.batch(2, vec![
+                    put(&def, row(HERE, 1, "first")), put(&def, row(THERE, 2, "second")),
+                    put(&def, row(gap, 3, "in the gap")), grant(1, 1, HERE), grant(2, 5, THERE), grant(3, 4, gap),
+                ]), "initial"),
+                read(Some("initial"), query.clone(), Expected::Read(ReadAnswer::Count(2))),
+                submit(check_absent(3), Expected::Validated),
+                applied(self.batch(4, vec![grant(4, 6, gap)]), "admitted"),
+                read(Some("admitted"), query.clone(), Expected::Read(ReadAnswer::Count(3))),
+                submit(check_absent(5), Expected::Refused(Refusal::AssertFailed { guard: 0 })),
             ],
         }
     }
