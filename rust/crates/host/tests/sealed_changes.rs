@@ -317,7 +317,8 @@ async fn never_placed_sealed_changes_certifies_home_from_the_retained_single_log
     let receipt = submit(2, vec![put(b"one", b"value", b"unit-one")]).await.unwrap().0;
     let through = receipt.basis.position();
     let oid = writer.confirmed_head().await.unwrap().snapshot().table_entry(&table().table_ref()).unwrap().oid;
-    writer.park().await.unwrap();
+    let parked = writer.park_cold().await.unwrap();
+    assert!(matches!(writer.seal_parked(parked).await.unwrap().value, logkeeper_contract::Head::Cold(_)));
     drop(writer);
 
     let logs = Arc::new(CellLogs(cell.logs().clone()));
@@ -412,7 +413,8 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
     let erase_pos = writer.adapter_submit(epoch, [4; 32], submit(7, 160, vec![erase(b"unit-erased")]),
         adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
 
-    writer.park().await.unwrap();
+    let parked = writer.park_cold().await.unwrap();
+    assert!(matches!(writer.seal_parked(parked).await.unwrap().value, logkeeper_contract::Head::Cold(_)));
     drop(writer);
 
     let retain_until = Timestamp(1_000_000_000);
@@ -1218,7 +1220,8 @@ async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_it
     let changed = write(5, vec![grant(new), data(b"boundary", old)]).await;
     let tail = write(6, vec![data(b"old-tail", old), data(b"new-tail", new)]).await;
     let reverted = write(7, vec![grant(old)]).await;
-    writer.park().await.unwrap();
+    let parked = writer.park_cold().await.unwrap();
+    assert!(matches!(writer.seal_parked(parked).await.unwrap().value, logkeeper_contract::Head::Cold(_)));
     cell.logs().set_time(500_000_000);
     let terminal = seal_with_hold(&logs, &registers, "orders", db, successor, None, Some(Timestamp(1_000_000_000))).await;
     assert!(reverted <= terminal);
