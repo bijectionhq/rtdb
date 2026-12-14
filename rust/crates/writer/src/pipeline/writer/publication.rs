@@ -8,7 +8,7 @@ use rtdb_fold_persisted::history::{StagingPageReader, StagingRoot, StagingRootEd
 use rtdb_format::cow_page::{PageDescriptor, RootRef};
 use rtdb_unit_store::{allocation::ObjectAllocator, unit_name::UnitName, unit_store::UnitStore};
 use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::StagedPayloadKey};
-use rtdb_value::{admission::ClientAdmissionTag, error::{IncorrectKind, PublicationMoveCause, Result}, object::PhysicalObjectName, unit_digest::ProtectedUnits};
+use rtdb_value::{admission::{ClientAdmissionTag, WriteAdmission}, error::{IncorrectKind, PublicationMoveCause, Result}, object::PhysicalObjectName, unit_digest::ProtectedUnits};
 use uuid::Uuid;
 
 use crate::publication::{Directory, ReleaseSlot, release_refusal};
@@ -368,7 +368,7 @@ impl WriterCore {
         manifest: [u8; 32], tail: Option<&rtdb_tx::publication::Part>, within: Option<rtdb_typed::submit::HistoryWindow>,
         visibility: DecisionVisibility, turn: rtdb_typed::reservation::Turn,
         require_turn_support: bool, custody_edep: Option<u64>,
-        client_admission_tag: Option<ClientAdmissionTag>,
+        write_admission: Option<WriteAdmission>,
         generation_lease: Option<rtdb_typed::generation_floor::GenerationLease>,
         adoption: rtdb_typed::erase::binding::AdoptionEvidence,
     ) -> Result<Receipt> {
@@ -380,6 +380,7 @@ impl WriterCore {
             return Err(no_writer().with_prior_use_unknown());
         }
         let key = receipt_key(&id.principal, &id.key);
+        let client_admission_tag = write_admission.as_ref().and_then(|admission| admission.client_tag.clone());
         let intent = rtdb_tx::publication::retained_intent(
             publish_intent(manifest, tail, within), custody_edep, client_admission_tag.as_ref().map(ClientAdmissionTag::commitment),
         );
@@ -410,6 +411,7 @@ impl WriterCore {
         let request = directory.prepare_publish(current.meta.staging_root(), id, manifest, tail, within, visibility, current.snapshot(), predecessor_position).await?
             .with_custody_edep(custody_edep)?
             .with_client_admission_tag(client_admission_tag)
+            .with_permit_provenance(write_admission.map(|admission| admission.provenance))?
             .with_generation_lease(generation_lease)
             .with_binding_adoption(adoption)
             .open_adapter_witnesses(self.options.database, self.tokens.as_ref(), &holds).await

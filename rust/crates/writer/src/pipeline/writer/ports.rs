@@ -163,7 +163,7 @@ pub(super) enum AfterCutControl {
         turn: rtdb_typed::reservation::Turn,
         require_turn_support: bool,
         custody_edep: Option<u64>,
-        client_admission_tag: Option<rtdb_value::admission::ClientAdmissionTag>,
+        write_admission: Option<rtdb_value::admission::WriteAdmission>,
         generation_lease: Option<rtdb_typed::generation_floor::GenerationLease>,
         adoption: rtdb_typed::erase::binding::AdoptionEvidence,
         reply: Reply<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)>,
@@ -248,7 +248,7 @@ impl WriterControl {
             Self::TxStatusScoped { key, labels, receipt_namespace, reply } => {
                 let result = db
                     .writes()
-                    .tx_status_scoped(&key, WriteAuthority { labels: Some(&labels), receipt_namespace, admission: None })
+                    .tx_status_scoped(&key, WriteAuthority { labels: Some(&labels), receipt_namespace })
                     .await;
                 finish(db, status, reply, result);
             }
@@ -568,9 +568,9 @@ impl AfterCutControl {
                 let result = db.stage_publication_part(admission, &id, key, expected, part, staging_limit).await;
                 finish(db, status, reply, result);
             }
-            Self::PublishParts { admission, id, manifest, tail, within, visibility, seal, turn, require_turn_support, custody_edep, client_admission_tag, generation_lease, adoption, reply } => {
+            Self::PublishParts { admission, id, manifest, tail, within, visibility, seal, turn, require_turn_support, custody_edep, write_admission, generation_lease, adoption, reply } => {
                 let result = async {
-                    let receipt = db.publish_publication_ordered(admission, &id, manifest, tail.as_ref(), within, visibility, turn, require_turn_support, custody_edep, client_admission_tag, generation_lease, adoption).await?;
+                    let receipt = db.publish_publication_ordered(admission, &id, manifest, tail.as_ref(), within, visibility, turn, require_turn_support, custody_edep, write_admission, generation_lease, adoption).await?;
                     // The publication seals its receipt as a typed submit's (SHARD-v2 R37).
                     db.write_view().submit_seal(receipt, seal).await.map_err(Anomaly::with_prior_use_unknown)
                 }.await;
@@ -678,7 +678,7 @@ impl WriterHandle {
         &self, admission: PublicationAdmission, id: PublicationId, manifest: [u8; 32], tail: Option<Part>,
         within: Option<HistoryWindow>, visibility: DecisionVisibility, seal: SubmitSeal, turn: rtdb_typed::reservation::Turn,
         require_turn_support: bool, custody_edep: Option<u64>,
-        client_admission_tag: Option<rtdb_value::admission::ClientAdmissionTag>,
+        write_admission: Option<rtdb_value::admission::WriteAdmission>,
         generation_lease: Option<rtdb_typed::generation_floor::GenerationLease>,
         descendant_reader: Option<Arc<dyn rtdb_typed::erase::binding::DescendantBindingReader>>,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
@@ -690,7 +690,7 @@ impl WriterHandle {
             let mut applied = self.watch_applied();
             let result = self.call_after_cut(|reply| AfterCutControl::PublishParts {
                 admission, id: id.clone(), manifest, tail: tail.clone(), within, visibility: visibility.clone(), seal,
-                turn: turn.clone(), require_turn_support, custody_edep, client_admission_tag: client_admission_tag.clone(),
+                turn: turn.clone(), require_turn_support, custody_edep, write_admission: write_admission.clone(),
                 generation_lease: generation_lease.clone(), adoption: probes.evidence(), reply,
             }).await;
             match result {

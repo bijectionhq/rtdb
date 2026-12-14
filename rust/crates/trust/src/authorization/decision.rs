@@ -64,3 +64,10 @@ pub(crate) fn reaction_decision(
         ReactionDecision::Admitted
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (writes && exact_actor && recorded == observed),
+))]
+pub(crate) fn write_admission(writes: bool, exact_actor: bool, recorded: u64, observed: u64) -> bool {
+    writes && exact_actor && recorded == observed
+}

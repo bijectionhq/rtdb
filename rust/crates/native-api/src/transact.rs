@@ -413,9 +413,14 @@ fn basis(basis: proto::Basis) -> Result<Basis, Status> {
     Basis::from_bytes(&basis.value).map_err(rtdb_wire::grpc::anomaly)
 }
 
-pub fn receipt(receipt: NativeReceipt) -> proto::Receipt {
+/// The reply for `receipt`, carrying the write admission committed with its events exactly as the writer recorded it.
+pub fn receipt(receipt: NativeReceipt) -> Result<proto::Receipt, Status> {
     use proto::receipt::Outcome;
-    proto::Receipt {
+    let write_admission = receipt.admission.as_ref()
+        .map(|admission| rtdb_wire::admission::decode_write_admission(admission.encoded()))
+        .transpose().map_err(rtdb_wire::grpc::anomaly)?;
+    Ok(proto::Receipt {
+        write_admission,
         key: receipt.key,
         basis: Some(receipt.basis.into()),
         system_time_micros: receipt.system_time.0,
@@ -439,7 +444,7 @@ pub fn receipt(receipt: NativeReceipt) -> proto::Receipt {
             event_id: deadline.armed.event_id.as_bytes().to_vec(),
             at_micros: deadline.armed.at_micros,
         }).collect(),
-    }
+    })
 }
 
 /// The shortest and longest retry key a transaction may carry.

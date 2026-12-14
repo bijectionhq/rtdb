@@ -310,16 +310,20 @@ impl Admitted<'_> {
     pub async fn transact(&self, request: NativeWrite) -> Result<NativeReceipt> {
         let ports = &self.ports;
         self.check_still_attached()?;
+        let mut provenance = None;
         if request.uses_erasure() {
             ports.principal.require_erasure(ports.database.name())?;
-            authorize_principal(ports.principal, ports.database, Right::Erase, ports.node.now())?;
+            let permit = authorize_principal(ports.principal, ports.database, Right::Erase, ports.node.now())?;
+            provenance = write_provenance(ports.principal, permit)?;
         }
         if request.uses_other_writes() {
-            authorize_principal(ports.principal, ports.database, Right::Write, ports.node.now())?;
+            let permit = authorize_principal(ports.principal, ports.database, Right::Write, ports.node.now())?;
+            provenance = write_provenance(ports.principal, permit)?;
         }
         if request.uses_guards() {
             authorize_principal(ports.principal, ports.database, Right::Read, ports.node.now())?;
         }
+        let request = request.admitted_by(provenance)?;
         let visibility = ports.principal.decision_visibility(ports.database.name());
         let receipt = self.transaction_writer().transact(request, visibility, ports.cancellation).await?;
         confirm_transact_reply(receipt, || self.check_still_attached())
@@ -351,6 +355,18 @@ impl Admitted<'_> {
     }
 }
 
+/// The provenance a write Permit records: a capability's chain member at its grant-root position. A configured grant
+/// has no ordered authority position yet and records none.
+fn write_provenance(principal: &Principal, admission: DatabaseAdmission) -> Result<Option<rtdb_value::admission::PermitProvenance>> {
+    match admission {
+        DatabaseAdmission::Capability(permit) => {
+            let actor = principal.capability_actor().ok_or_else(catalog_not_admitted)?;
+            Ok(Some(permit.into_write_admission(actor)?.1))
+        }
+        DatabaseAdmission::Configured(_) => Ok(None),
+    }
+}
+
 fn confirm_transact_reply(receipt: NativeReceipt, check_attachment: impl FnOnce() -> Result<()>) -> Result<NativeReceipt> {
     check_attachment().map_err(Anomaly::with_prior_use_unknown)?;
     Ok(receipt)
@@ -371,7 +387,7 @@ fn native_reply_failure_preserves_the_reason_and_leaves_prior_use_unknown() {
     let receipt = || NativeReceipt {
         key: vec![7; 16], basis: Basis::new([2; 16], 9), system_time: Timestamp(10),
         outcome: NativeOutcome::Refused(detached.clone()), replayed: true,
-        unreadable_by: None, cancelled_deadlines: Vec::new(),
+        unreadable_by: None, cancelled_deadlines: Vec::new(), admission: None,
     };
     let refusal = confirm_transact_reply(receipt(), || Err(detached.clone())).err().unwrap();
     assert_eq!(refusal.kind, detached.kind);

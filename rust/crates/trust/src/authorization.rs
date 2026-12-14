@@ -26,6 +26,7 @@ pub struct DatabaseTarget {
     birth_key: Vec<u8>,
     needed: RightSet,
     chain_digest: [u8; 32],
+    member_key: Option<[u8; 32]>,
     roots: Arc<TrustRootFreshness>,
     positions: RootVersions,
     position: Option<AuthorityPosition>,
@@ -79,12 +80,27 @@ impl Authorized<DatabaseTarget> {
         Ok(self.target.fresh_until)
     }
 
-    /// Projects the admitted grant's row scope into a decision with an admitted write or erasure effect.
-    pub fn into_write_visibility(self) -> Result<DecisionVisibility> {
-        if !self.target.needed.contains(Right::Write) && !self.target.needed.contains(Right::Erase) {
+    /// Consumes a write or erasure permit into the decision's row scope and the provenance the writer records with
+    /// each event it commits. `actor` is the principal's proved identity; a key-only actor must be the chain's stable
+    /// assigned key. The position is the grant-root stream version that admitted the chain, so a permit observed
+    /// outside the active authority epoch admits no write.
+    pub fn into_write_admission(self, actor: TenantSelector) -> Result<(DecisionVisibility, PermitProvenance)> {
+        let target = self.target;
+        let position = target.position.ok_or_else(invalid_grant)?;
+        let exact_actor = match actor.member_in(&target.cell) {
+            Some(TenantMember::CapabilityKey { key_digest, .. }) => target.member_key == Some(key_digest),
+            Some(TenantMember::Local(_) | TenantMember::Oidc { .. }) => true,
+            None => false,
+        };
+        if !decision::write_admission(
+            target.needed.contains(Right::Write) || target.needed.contains(Right::Erase),
+            exact_actor, position.version(), target.positions.cell,
+        ) {
             return Err(invalid_grant());
         }
-        Ok(self.target.visibility)
+        let provenance = PermitProvenance::recorded(&target.cell, PermitProvenance::VERSION, position,
+            PermitOrigin::Capability { actor, member: target.chain_digest })?;
+        Ok((target.visibility, provenance))
     }
 
     pub fn fresh_until(&self) -> Tick {
@@ -143,6 +159,7 @@ pub(crate) fn authorize(
         target: DatabaseTarget {
             cell: capability.cell().clone(), pool: capability.pool().clone(), id, birth_key: birth_key.to_vec(), needed,
             chain_digest: capability.chain_digest(),
+            member_key: capability.tenant_member_key(),
             roots: Arc::clone(capability.root_source()),
             positions: observation.versions(),
             position: observation.position(),

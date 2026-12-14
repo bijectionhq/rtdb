@@ -329,6 +329,11 @@ message Receipt {
   reserved 9, 10;
   reserved "decision_clock", "funded_appointment";
   repeated CancelledDeadline cancelled_deadlines = 11;
+  // The write admission RTDB committed with this transaction's events: the
+  // provenance of the Permit that admitted the write and the request's
+  // client_admission_tag, verbatim. It is never derived from a retrying
+  // credential. A validation and an event-free transaction carry none.
+  rtdb.admission.v1.WriteAdmission write_admission = 12;
 }
 enum Order { ORDER_ASCENDING = 0; ORDER_DESCENDING = 1; }
 enum Images {

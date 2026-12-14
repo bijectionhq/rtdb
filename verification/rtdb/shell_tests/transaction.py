@@ -268,11 +268,10 @@ class TransactionShellTests(ShellCase):
     def test_ordered_write_admission_mutants(self):
         for law, original, mutant in (
             ("the ordered decision takes admission only from trusted authority and actual application effects",
-             "tx.write_admission = input.authority.and_then(|authority| authority.admission).cloned();",
-             "tx.write_admission = input.request.admission.clone();"),
+             "record_admission(&mut decision, input.request)?;", "let _ = input.request;"),
             ("the ordered decision takes admission only from trusted authority and actual application effects",
-             "&& !matches!(tx.receipt.outcome, Outcome::Refused { .. })\n            && tx.effects.iter().any(|effect| db_writer::application_event_table(effect).is_some())",
-             "&& tx.effects.iter().any(|effect| db_writer::application_event_table(effect).is_some())"),
+             "if !matches!(tx.receipt.outcome, Outcome::Refused { .. })\n        && tx.effects.iter().any(|effect| db_writer::application_event_table(effect).is_some())",
+             "if tx.effects.iter().any(|effect| db_writer::application_event_table(effect).is_some())"),
             ("the ordered stage and replay stage each use the record admission",
              "metadata: &tx.metadata, effects: &effects, typed_puts: None, text_erase: tx.text_erase(),\n            write_admission: tx.write_admission.as_ref(),",
              "metadata: &tx.metadata, effects: &effects, typed_puts: None, text_erase: tx.text_erase(),\n            write_admission: None,"),
@@ -302,8 +301,9 @@ class TransactionShellTests(ShellCase):
     def test_ordered_admission_custody_mutants(self):
         for law, original, mutant in (
             ("fresh resolution verifies recorded tag custody before staging a new application event",
-             "tx.write_admission = input.authority.and_then(|authority| authority.admission).cloned();\n            tx.check_write_admission()?;",
-             "tx.write_admission = input.authority.and_then(|authority| authority.admission).cloned();"),
+             "    }\n    tx.check_write_admission()\n}", "    }\n    Ok(())\n}"),
+            ("fresh resolution verifies recorded tag custody before staging a new application event",
+             "tx.receipt.admission = request.write_admission.clone();", "tx.receipt.admission = None;"),
             ("ordered and replayed records match presence and bytes to the canonical request commitment",
              "actual.as_ref().map(rtdb_value::admission::ClientAdmissionTag::commitment) != expected",
              "actual.is_some() != expected.is_some()"),
@@ -2439,11 +2439,11 @@ class TransactionShellTests(ShellCase):
             ("hosted Publish bounds and admits the terminal part before queueing it with the manifest",
              "id, manifest, terminal.as_ref(), within", "id, manifest, None, within"),
             ("hosted Publish forwards the admitted terminal part unchanged to the writer",
-             "self.writes.publish_publication_with_edep(admission, id, manifest, terminal.cloned(), within, visibility, seal, turn, require_turn_support, custody_edep, client_admission_tag, generation_lease, descendant_reader)",
-             "self.writes.publish_publication_with_edep(admission, id, manifest, None, within, visibility, seal, turn, require_turn_support, custody_edep, client_admission_tag, generation_lease, descendant_reader)"),
+             "self.writes.publish_publication_with_edep(admission, id, manifest, terminal.cloned(), within, visibility, seal, turn, require_turn_support, custody_edep, write_admission, generation_lease, descendant_reader)",
+             "self.writes.publish_publication_with_edep(admission, id, manifest, None, within, visibility, seal, turn, require_turn_support, custody_edep, write_admission, generation_lease, descendant_reader)"),
             ("hosted Publish forwards the admitted terminal part unchanged through the serving attachment",
-             "self.handle.publish_publication(admission, id, manifest, terminal, within, visibility, seal, turn, require_turn_support, custody_edep, client_admission_tag, generation_lease, descendant_reader)",
-             "self.handle.publish_publication(admission, id, manifest, None, within, visibility, seal, turn, require_turn_support, custody_edep, client_admission_tag, generation_lease, descendant_reader)"),
+             "self.handle.publish_publication(admission, id, manifest, terminal, within, visibility, seal, turn, require_turn_support, custody_edep, write_admission, generation_lease, descendant_reader)",
+             "self.handle.publish_publication(admission, id, manifest, None, within, visibility, seal, turn, require_turn_support, custody_edep, write_admission, generation_lease, descendant_reader)"),
             ("the retained Publish intent distinguishes an absent terminal part and commits the exact body",
              "digest.update([u8::from(tail.is_some())]);", "digest.update([0]);"),
             ("the retained Publish intent distinguishes an absent terminal part and commits the exact body",
@@ -3144,8 +3144,9 @@ class TransactionShellTests(ShellCase):
              "self.writes.anchored_receipt(key, None, anchor, rtdb_tx::transact::ReceiptMatch::AdapterFingerprint(fingerprint))",
              ("self.writes.anchored_receipt(key, None, anchor, rtdb_tx::transact::ReceiptMatch::Key)",)),
             ("anchored status carries the recorded coordinator opening into and out of the database port",
-             "Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, reservation_guard: None, extension, cancelled_deadlines, not_after }",
-             ("Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, reservation_guard: None, extension: None, cancelled_deadlines, not_after }",)),
+             "Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, reservation_guard: None, extension, cancelled_deadlines, not_after, admission }",
+             ("Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, reservation_guard: None, extension: None, cancelled_deadlines, not_after, admission }",
+              "Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, reservation_guard: None, extension, cancelled_deadlines, not_after, admission: None }")),
         ):
             self.check_rejected_replacements("anchored-receipts", law, original, mutants)
 
@@ -3432,8 +3433,8 @@ class TransactionShellTests(ShellCase):
              "self.visibility.get(table).map(String::as_str).or_else(|| self.view.view.label_column(table))",
              "self.visibility.get(table).map(String::as_str)"),
             ("a typed submit places the admitted principal scope on the writer decision",
-             "visibility, turn, work, options, fences, order.custody_edep, order.client_admission_tag, self.descendant_reader.clone(), &self.cancellation",
-             "ReaderScope::Unrestricted.for_decision(), turn, work, options, fences, order.custody_edep, order.client_admission_tag, self.descendant_reader.clone(), &self.cancellation"),
+             "visibility, turn, work, options, fences, order.custody_edep, write_admission, self.descendant_reader.clone(), &self.cancellation",
+             "ReaderScope::Unrestricted.for_decision(), turn, work, options, fences, order.custody_edep, write_admission, self.descendant_reader.clone(), &self.cancellation"),
         ):
             self.check_rejected_replacements("decisions-refuse", law, original, (replacement,))
 

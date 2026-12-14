@@ -40,6 +40,7 @@ use crate::protocol::principal::{principal_pin_name, submit_principal};
 use rtdb_auth::{Coverage, Principal, Right, RightSet};
 use rtdb_trust::authorization::{Authorized, DatabaseTarget};
 use rtdb_value::labels::ReaderScope;
+use rtdb_value::admission::{ClientAdmissionTag, WriteAdmission};
 use rtdb_cell::handoff::HandToSuccessor;
 use rtdb_effects::{WallClock, WallTime};
 use rtdb_database::feeds::AdapterReadDelivery;
@@ -957,7 +958,7 @@ impl WriteCall {
             DataSubmitError::UnitIdTooShort => Reason::UnitIdTooShort(proto::Empty {}),
             DataSubmitError::Malformed(_) => Reason::IncompleteHistory(proto::Empty {}),
         })?;
-        let visibility = self.submit_visibility(transaction.required_rights())?;
+        let (visibility, write_admission) = self.submit_admission(transaction.required_rights(), order.client_admission_tag)?;
         let fences = std::mem::take(&mut transaction.fences);
         let mut submit = transaction.bind(writer.db_log);
         submit.resolve_literal_unions();
@@ -994,7 +995,7 @@ impl WriteCall {
         let result = self.attachment()
             .adapter_submit_ordered(
                 epoch, principal, submit, seal, grant,
-                visibility, turn, work, options, fences, order.custody_edep, order.client_admission_tag, self.descendant_reader.clone(), &self.cancellation,
+                visibility, turn, work, options, fences, order.custody_edep, write_admission, self.descendant_reader.clone(), &self.cancellation,
             ).await;
         let (receipt, exact) = match result {
             Ok(answer) => answer,
@@ -1274,10 +1275,20 @@ impl WriteCall {
         Ok(None)
     }
 
-    fn submit_visibility(&self, rights: RightSet) -> Outcome<rtdb_value::labels::DecisionVisibility> {
+    /// The decision's row scope and the evidence the writer commits with its events. A capability Permit records
+    /// its provenance with the client's tag. A configured grant records none until its authority position is ordered,
+    /// so it refuses a tag before any effect rather than commit the tag alone.
+    fn submit_admission(
+        &self, rights: RightSet, client_tag: Option<ClientAdmissionTag>,
+    ) -> Outcome<(rtdb_value::labels::DecisionVisibility, Option<WriteAdmission>)> {
         match self.authorize_submit(rights)? {
-            Some(permit) => permit.into_write_visibility().map_err(|error| refusal_of(&error)),
-            None => Ok(self.principal.decision_visibility(self.database.name())),
+            Some(permit) => {
+                let actor = self.principal.capability_actor().ok_or_else(|| Reason::Unauthorized(Default::default()))?;
+                let (visibility, provenance) = permit.into_write_admission(actor).map_err(|error| refusal_of(&error))?;
+                Ok((visibility, Some(WriteAdmission { provenance, client_tag })))
+            }
+            None if client_tag.is_some() => Err(Reason::Unavailable(proto::Empty {})),
+            None => Ok((self.principal.decision_visibility(self.database.name()), None)),
         }
     }
 

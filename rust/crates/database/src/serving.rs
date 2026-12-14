@@ -1115,12 +1115,12 @@ impl HostedDatabase {
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
         turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, options: rtdb_tx::adapter::AdapterSubmitOptions,
         fences: rtdb_tx::transact::FencePremises, custody_edep: Option<u64>,
-        client_admission_tag: Option<rtdb_value::admission::ClientAdmissionTag>,
+        write_admission: Option<rtdb_value::admission::WriteAdmission>,
         descendant_reader: Option<Arc<dyn rtdb_typed::erase::binding::DescendantBindingReader>>,
         cancellation: &CancellationToken,
     ) -> Result<(rtdb_typed::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         self.serve(async {
-            cancellation.run_until_cancelled(self.handle.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, turn, work, options, fences, custody_edep, client_admission_tag, descendant_reader))
+            cancellation.run_until_cancelled(self.handle.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, turn, work, options, fences, custody_edep, write_admission, descendant_reader))
                 .await.ok_or_else(interrupted)?
         }).await
     }
@@ -1154,14 +1154,14 @@ impl HostedDatabase {
         manifest: rtdb_value::hash::Digest, terminal: Option<&rtdb_tx::publication::Part>, within: Option<rtdb_typed::submit::HistoryWindow>,
         visibility: rtdb_value::labels::DecisionVisibility, seal: rtdb_typed::submit::SubmitSeal,
         turn: rtdb_typed::reservation::Turn, require_turn_support: bool, custody_edep: Option<u64>,
-        client_admission_tag: Option<rtdb_value::admission::ClientAdmissionTag>,
+        write_admission: Option<rtdb_value::admission::WriteAdmission>,
         generation_lease: Option<rtdb_typed::generation_floor::GenerationLease>,
         descendant_reader: Option<Arc<dyn rtdb_typed::erase::binding::DescendantBindingReader>>,
         cancellation: &CancellationToken,
     ) -> Result<(rtdb_typed::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         let admission = rtdb_writer::publication::PublicationAdmission { writer, grant };
         self.serve(async {
-            cancellation.run_until_cancelled(self.handle.publish_publication(admission, id, manifest, terminal, within, visibility, seal, turn, require_turn_support, custody_edep, client_admission_tag, generation_lease, descendant_reader))
+            cancellation.run_until_cancelled(self.handle.publish_publication(admission, id, manifest, terminal, within, visibility, seal, turn, require_turn_support, custody_edep, write_admission, generation_lease, descendant_reader))
                 .await.ok_or_else(interrupted)?
         }).await
     }

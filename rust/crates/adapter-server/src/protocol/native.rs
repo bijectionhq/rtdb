@@ -105,6 +105,7 @@ pub fn complete_submit(database: DatabaseId, recorded: tx::Recorded) -> SubmitRe
             fences,
             ..
         } => SubmitResult::Applied(proto::Applied {
+            write_admission: None,
             cut: Some(submit_cut_to_wire(database, head)),
             took_alternative: branch == tx::Branch::Alternative,
             batch_digest: Bytes::copy_from_slice(&batch_digest),
@@ -189,10 +190,14 @@ pub fn receipt_submit(
             }))
         }
         Some(evidence @ tx::Evidence::Unrecorded(refusal)) => Ok(refused_submit(database, None, refusal, evidence.prior_use_unknown())),
-        Some(evidence) => evidence
-            .recorded(applied)
-            .map(|recorded| complete_submit(database, recorded))
-            .ok_or_else(unavailable),
+        Some(evidence) => {
+            let mut result = evidence.recorded(applied).map(|recorded| complete_submit(database, recorded)).ok_or_else(unavailable)?;
+            if let SubmitResult::Applied(applied) = &mut result {
+                applied.write_admission = receipt.admission.as_deref()
+                    .map(rtdb_wire::admission::decode_write_admission).transpose().map_err(|_| unavailable())?;
+            }
+            Ok(result)
+        }
         None => Err(unavailable()),
     }
 }

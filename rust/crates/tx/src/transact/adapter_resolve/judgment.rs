@@ -12,7 +12,7 @@ pub(in crate::transact) fn answer(key: &[u8], cut: Cut, evidence: Evidence) -> R
     };
     Receipt {
         key: key.to_vec(), basis: cut.basis, system_time: cut.system_time, outcome, replayed: false,
-        erasure: None, adapter: Some(evidence), reservation_guard: None, extension: None, cancelled_deadlines: Vec::new(), not_after: None,
+        erasure: None, adapter: Some(evidence), reservation_guard: None, extension: None, admission: None, cancelled_deadlines: Vec::new(), not_after: None,
     }
 }
 
@@ -288,7 +288,7 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
         key: request.key.clone(), basis: cut.basis, system_time: cut.system_time, outcome, replayed: false,
         erasure: effects.iter().any(Effect::records_erasure)
             .then(|| rtdb_history::erasure_time::legal_erase_by_bound(cut.system_time, legal_erasure_bound)),
-        adapter: Some(evidence), reservation_guard: None, extension: None, cancelled_deadlines: Vec::new(), not_after: None,
+        adapter: Some(evidence), reservation_guard: None, extension: None, admission: None, cancelled_deadlines: Vec::new(), not_after: None,
     };
     let census_moment = census_moment.unwrap_or_else(|| cut.system_time.max(view.meta().census_fold().moment_time()));
     let fingerprint = *batch.fingerprint();

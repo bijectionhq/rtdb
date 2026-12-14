@@ -40,7 +40,7 @@
         "rust/crates/session/src/admission.rs"
       ],
       "require": {
-        "native ordering rechecks erasure and other writes on the bound attachment": "(?s)pub async fn transact\\(.*?if request\\.uses_erasure\\(\\) \\{\\s*ports\\.principal\\.require_erasure\\(ports\\.database\\.name\\(\\)\\)\\?;\\s*authorize_principal\\(ports\\.principal, ports\\.database, Right::Erase, ports\\.node\\.now\\(\\)\\)\\?;.*?if request\\.uses_other_writes\\(\\) \\{\\s*authorize_principal\\(ports\\.principal, ports\\.database, Right::Write, ports\\.node\\.now\\(\\)\\)\\?;.*?self\\.transaction_writer\\(\\)\\.transact\\("
+        "native ordering rechecks erasure and other writes on the bound attachment": "(?s)pub async fn transact\\(.*?if request\\.uses_erasure\\(\\) \\{\\s*ports\\.principal\\.require_erasure\\(ports\\.database\\.name\\(\\)\\)\\?;\\s*let permit = authorize_principal\\(ports\\.principal, ports\\.database, Right::Erase, ports\\.node\\.now\\(\\)\\)\\?;\\s*provenance = write_provenance\\(ports\\.principal, permit\\)\\?;.*?if request\\.uses_other_writes\\(\\) \\{\\s*let permit = authorize_principal\\(ports\\.principal, ports\\.database, Right::Write, ports\\.node\\.now\\(\\)\\)\\?;\\s*provenance = write_provenance\\(ports\\.principal, permit\\)\\?;.*?self\\.transaction_writer\\(\\)\\.transact\\("
       }
     },
     {

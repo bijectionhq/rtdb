@@ -693,7 +693,7 @@ impl TransactState {
         let head = HeadState::new(self.head.snapshot().with_applied(&write)?, Arc::clone(self.head.catalog()), meta);
         self.head = head;
         self.taint(taints, owed)?;
-        Ok(Applied { receipt: Some(receipt), effects, staged: Some(write) })
+        Ok(Applied { receipt: Some(Receipt { admission: tx.write_admission.clone(), ..receipt }), effects, staged: Some(write) })
     }
 }
 
@@ -795,15 +795,22 @@ pub(super) fn resolve(
 ) -> Result<Resolved> {
     prepare(head, memory, set, input.request.adapter_submit().map(|(_, submit)| submit), facts, |view| {
         let mut decision = super::decide::decide_request(view, input, adapter_receipt_retention)?;
-        if let super::decide::Decision::Append { tx, .. } = &mut decision
-            && !matches!(tx.receipt.outcome, Outcome::Refused { .. })
-            && tx.effects.iter().any(|effect| db_writer::application_event_table(effect).is_some())
-        {
-            tx.write_admission = input.authority.and_then(|authority| authority.admission).cloned();
-            tx.check_write_admission()?;
-        }
+        record_admission(&mut decision, input.request)?;
         Ok(decision)
     })
+}
+
+/// Commits the request's admission evidence with each application event a decision appends, and releases it with that
+/// decision's receipt. A refused or event-free decision commits none.
+pub(crate) fn record_admission(decision: &mut super::decide::Decision, request: &GuardedWrite) -> Result<()> {
+    let super::decide::Decision::Append { tx, .. } = decision else { return Ok(()) };
+    if !matches!(tx.receipt.outcome, Outcome::Refused { .. })
+        && tx.effects.iter().any(|effect| db_writer::application_event_table(effect).is_some())
+    {
+        tx.write_admission = request.write_admission.clone();
+        tx.receipt.admission = request.write_admission.clone();
+    }
+    tx.check_write_admission()
 }
 
 pub(crate) fn prepare(

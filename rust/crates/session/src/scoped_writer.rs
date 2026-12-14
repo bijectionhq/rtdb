@@ -25,6 +25,15 @@ impl NativeWrite {
     pub(crate) fn uses_guards(&self) -> bool { self.0.uses_guards() }
 
     pub(crate) fn uses_other_writes(&self) -> bool { self.0.uses_other_writes() }
+
+    /// The request with the provenance of the Permit that admitted its writes. A client tag without that provenance
+    /// is refused before ordering.
+    pub(crate) fn admitted_by(self, provenance: Option<rtdb_value::admission::PermitProvenance>) -> Result<Self> {
+        if provenance.is_none() && self.0.carries_client_tag() {
+            return Err(rtdb_auth::unrecorded_write_admission());
+        }
+        Ok(Self(self.0.with_permit_provenance(provenance)?))
+    }
 }
 
 impl TransactionWriter<'_> {

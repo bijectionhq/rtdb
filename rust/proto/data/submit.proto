@@ -484,6 +484,11 @@ message Applied {
   reserved "escrow";
   reserved 14;
   reserved "extension", "xact_opening";
+  // The write admission RTDB committed with this decision's events: the
+  // provenance of the Permit that admitted the write and the request's
+  // client_admission_tag, verbatim. It is never derived from a retrying
+  // credential. A validation and an event-free decision carry none.
+  rtdb.admission.v1.WriteAdmission write_admission = 15;
   // One 16-byte erasure id per erase in the selected arm, in ordinal order:
   // the batch position (8 bytes) then the erase's ordinal (4 bytes), big-endian,
   // then four zero bytes. erase_status answers for it.

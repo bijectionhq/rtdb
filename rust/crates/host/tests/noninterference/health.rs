@@ -68,7 +68,7 @@ async fn public_probes_are_equal_with_no_default_and_a_failed_private_default() 
             if_absent: false,
         }].into(),
         otherwise: Default::default(), requires: Vec::new(), adapter: None,
-        request_digest: None, request_memory: None, client_admission_tag: None, anchor: Default::default(),
+        request_digest: None, request_memory: None, client_admission_tag: None, write_admission: None, anchor: Default::default(),
     };
     writer.transact(write(1)).await.unwrap();
     let segment = logs.head(database).await.unwrap().value.segment().unwrap();

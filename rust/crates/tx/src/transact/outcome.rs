@@ -206,7 +206,7 @@ pub(super) fn receipt_of(receipt: Option<proto::Receipt>) -> Result<Receipt> {
         erasure: receipt.erasure.map(Timestamp),
         adapter: receipt.adapter.map(|evidence| evidence_of(evidence, head)).transpose()?,
         reservation_guard: None,
-        extension: None,
+        extension: None, admission: None,
         cancelled_deadlines: receipt.cancelled_deadlines.into_iter().map(cancelled_deadline_of).collect::<Result<_>>()?,
         not_after: receipt.not_after.map(Timestamp),
     })
@@ -820,7 +820,7 @@ mod tests {
     fn record(effects: Vec<Effect>, metadata: Metadata) -> ResolvedTransact {
         let request = GuardedWrite {
             key: b"key".to_vec(), require: Vec::new(), window: Window::default(), guards: Vec::new(), then: Effects::default(),
-            otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: None, request_memory: None, client_admission_tag: None,
+            otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: None, request_memory: None, client_admission_tag: None, write_admission: None,
             anchor: Place::Home,
         }.canonical_request().unwrap();
         ResolvedTransact {
@@ -828,7 +828,7 @@ mod tests {
             receipt: Receipt {
                 key: b"key".to_vec(), basis: Basis::new([7; 16], 3), system_time: Timestamp(30),
                 outcome: Outcome::Otherwise { failed: vec![0, 2] }, replayed: false, erasure: Some(Timestamp(40)), adapter: None,
-                reservation_guard: None, extension: None,
+                reservation_guard: None, extension: None, admission: None,
                 cancelled_deadlines: Vec::new(), not_after: Some(Timestamp(50)),
             },
             metadata, effects, dated_units: Vec::new(), receipt_namespace: Some([1; 32]), admitted_at: Timestamp(20), census_moment: Timestamp(30),

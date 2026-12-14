@@ -18,7 +18,8 @@ pub fn native_transaction(request: wire::ClientWrite, memory: Arc<MemoryReservat
         otherwise: effects(request.otherwise),
         adapter: None,
         request_digest: None,
-        request_memory: Some(memory), client_admission_tag: request.client_admission_tag.map(tx::ClientAdmission::Payload), anchor: Default::default(),
+        request_memory: Some(memory), client_admission_tag: request.client_admission_tag.map(tx::ClientAdmission::Payload), write_admission: None,
+        anchor: Default::default(),
     }
 }
 

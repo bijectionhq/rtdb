@@ -1194,6 +1194,10 @@ invariant ABoundHeldInRowsConservesAndRefusesExactly {
         bound.refused implies bound.spent + bound.delta > bound.max
 }
 -- The admitted authority supplies write admission separately from canonical client input.
+-- Data Submit and Publish and Native Transact record the provenance of the Permit that admitted the write with the request's client tag.
+-- A peer forward carries that evidence from the admitting node, and the receiving writer refuses evidence whose tag differs from the forwarded tag.
+-- The reply of the decision that commits application events releases exactly the evidence committed with them, and a write-free or refused decision releases none.
+-- A retry never derives that evidence from the retrying credential.
 -- A private authenticated owner section accompanies a committed transaction batch only when it has an actual application event.
 -- The resolved stage and the replayed stage attach the same evidence to each written application row event.
 -- Application evidence never becomes a second copy in the internal receipt row or in other bookkeeping.

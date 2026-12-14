@@ -243,8 +243,9 @@ pub(crate) fn dispatch(
                 counter_epoch: context.write.counter_epoch,
                 legal_erasure_bound: context.write.legal_erasure_bound,
             };
-            decide_request(view, input, context.write.adapter_receipt_retention)
-                .map(DispatchOutcome::Transaction)
+            let mut decision = decide_request(view, input, context.write.adapter_receipt_retention)?;
+            state::record_admission(&mut decision, write)?;
+            Ok(DispatchOutcome::Transaction(decision))
         }
         Request::Resolve(resolution) => {
             crate::transact::decide::resolve::decide_resolution(view, resolution, context.frame, context.now, context.write.legal_erasure_bound)
@@ -374,7 +375,7 @@ mod tests {
             requires: Vec::new(),
             adapter: None,
             request_digest: None,
-            request_memory: None, client_admission_tag: None,
+            request_memory: None, client_admission_tag: None, write_admission: None,
             anchor: Default::default(),
         }
     }

@@ -1,4 +1,4 @@
-use crate::production::{ReactionDecision, allows, covers, reaction_decision};
+use crate::production::{ReactionDecision, allows, covers, reaction_decision, write_admission};
 use vstd::prelude::*;
 
 verus! {
@@ -56,5 +56,15 @@ verus! {
         let stale = reaction_decision(true, true, admitted, accepted, true, true);
         let foreign = reaction_decision(true, false, admitted, admitted, true, true);
         assert(stale == ReactionDecision::Unverified && foreign == ReactionDecision::Unverified);
+    }
+
+    fn write_provenance_needs_a_write_permit_its_exact_actor_and_observed_position(position: u64, other: u64)
+        requires position != other,
+    {
+        let read_only = write_admission(false, true, position, position);
+        let foreign_actor = write_admission(true, false, position, position);
+        let other_position = write_admission(true, true, other, position);
+        let admitted = write_admission(true, true, position, position);
+        assert(!read_only && !foreign_actor && !other_position && admitted);
     }
 }

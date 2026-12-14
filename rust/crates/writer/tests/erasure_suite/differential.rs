@@ -52,7 +52,7 @@ impl Write {
             Write::Delete(id) => RowEffect::Delete { table: docs(), ids: vec![EntityId::Integer(*id)], valid: None },
         };
         GuardedWrite {
-            adapter: None, request_digest: None, request_memory: None, client_admission_tag: None, anchor: Default::default(), key: vec![key; 16], require: vec![], window: Window::default(),
+            adapter: None, request_digest: None, request_memory: None, client_admission_tag: None, write_admission: None, anchor: Default::default(), key: vec![key; 16], require: vec![], window: Window::default(),
             guards: vec![], then: op.into(), otherwise: Effects::default(), requires: vec![],
         }
     }

@@ -2817,7 +2817,7 @@ async fn pgwire_filters_queries_and_refuses_decisions_when_a_delegated_leaf_omit
         requires: Vec::new(),
         adapter: None,
         request_digest: None,
-        request_memory: None, client_admission_tag: None,
+        request_memory: None, client_admission_tag: None, write_admission: None,
         anchor: Default::default(),
     };
     let cancel = tokio_util::sync::CancellationToken::new();

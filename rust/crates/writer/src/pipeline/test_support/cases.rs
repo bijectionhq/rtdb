@@ -105,7 +105,7 @@ macro_rules! writer_case_helpers {
             GuardedWrite {
                 adapter: None,
                 request_digest: None,
-                request_memory: None, client_admission_tag: None, anchor: Default::default(),
+                request_memory: None, client_admission_tag: None, write_admission: None, anchor: Default::default(),
                 key: vec![key; 16],
                 require: vec![],
                 window: Window::default(),

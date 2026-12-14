@@ -121,7 +121,7 @@
         "rust/crates/database/src/transaction.rs"
       ],
       "require": {
-        "anchored status carries the recorded coordinator opening into and out of the database port": "(?s)impl From<Receipt> for OrderedReceipt.*?Self \\{ key, basis, system_time, outcome, replayed, erasure, adapter, extension, cancelled_deadlines, not_after \\}.*?pub fn into_kernel_receipt.*?Receipt \\{ key, basis, system_time, outcome, replayed, erasure, adapter, reservation_guard: None, extension, cancelled_deadlines, not_after \\}"
+        "anchored status carries the recorded coordinator opening into and out of the database port": "(?s)impl From<Receipt> for OrderedReceipt.*?Self \\{ key, basis, system_time, outcome, replayed, erasure, adapter, extension, cancelled_deadlines, not_after, admission \\}.*?pub fn into_kernel_receipt.*?Receipt \\{ key, basis, system_time, outcome, replayed, erasure, adapter, reservation_guard: None, extension, cancelled_deadlines, not_after, admission \\}"
       }
     },
     {

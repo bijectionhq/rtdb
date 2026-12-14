@@ -42,13 +42,13 @@ impl DatabaseHandle {
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
         turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, options: AdapterSubmitOptions,
         fences: rtdb_tx::transact::FencePremises, custody_edep: Option<u64>,
-        client_admission_tag: Option<rtdb_value::admission::ClientAdmissionTag>,
+        write_admission: Option<rtdb_value::admission::WriteAdmission>,
         descendant_reader: Option<Arc<dyn rtdb_typed::erase::binding::DescendantBindingReader>>,
     ) -> Result<(AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
-        let (receipt, seal) = self.writes.adapter_submit_with_fences(epoch, principal, submit, seal, grant, visibility, turn, work, options, fences, custody_edep, client_admission_tag, descendant_reader).await?;
+        let (receipt, seal) = self.writes.adapter_submit_with_fences(epoch, principal, submit, seal, grant, visibility, turn, work, options, fences, custody_edep, write_admission, descendant_reader).await?;
         Ok((AdapterReceipt {
             basis: receipt.basis, system_time: receipt.system_time, adapter: receipt.adapter, reservation_guard: receipt.reservation_guard,
-            extension: receipt.extension,
+            extension: receipt.extension, admission: receipt.admission.map(|admission| admission.encoded().to_vec()),
         }, seal))
     }
 
@@ -72,14 +72,14 @@ impl DatabaseHandle {
     pub(crate) async fn publish_publication(
         &self, admission: PublicationAdmission, id: PublicationId, manifest: Digest, terminal: Option<&Part>, within: Option<HistoryWindow>,
         visibility: DecisionVisibility, seal: SubmitSeal, turn: rtdb_typed::reservation::Turn, require_turn_support: bool, custody_edep: Option<u64>,
-        client_admission_tag: Option<rtdb_value::admission::ClientAdmissionTag>,
+        write_admission: Option<rtdb_value::admission::WriteAdmission>,
         generation_lease: Option<rtdb_typed::generation_floor::GenerationLease>,
         descendant_reader: Option<Arc<dyn rtdb_typed::erase::binding::DescendantBindingReader>>,
     ) -> Result<(AdapterReceipt, Option<SealedFrame>)> {
-        let (receipt, seal) = self.writes.publish_publication_with_edep(admission, id, manifest, terminal.cloned(), within, visibility, seal, turn, require_turn_support, custody_edep, client_admission_tag, generation_lease, descendant_reader).await?;
+        let (receipt, seal) = self.writes.publish_publication_with_edep(admission, id, manifest, terminal.cloned(), within, visibility, seal, turn, require_turn_support, custody_edep, write_admission, generation_lease, descendant_reader).await?;
         Ok((AdapterReceipt {
             basis: receipt.basis, system_time: receipt.system_time, adapter: receipt.adapter, reservation_guard: receipt.reservation_guard,
-            extension: receipt.extension,
+            extension: receipt.extension, admission: receipt.admission.map(|admission| admission.encoded().to_vec()),
         }, seal))
     }
 

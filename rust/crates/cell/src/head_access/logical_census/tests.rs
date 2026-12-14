@@ -76,7 +76,7 @@ async fn verify_fixture_erases(log: &DatabaseLog, head: Versioned<Head>, through
 
 fn request(key: u8, op: RowEffect) -> GuardedWrite {
     GuardedWrite {
-        adapter: None, request_digest: None, request_memory: None, client_admission_tag: None, anchor: Default::default(), key: vec![key; 16],
+        adapter: None, request_digest: None, request_memory: None, client_admission_tag: None, write_admission: None, anchor: Default::default(), key: vec![key; 16],
         require: vec![], window: Window::default(), guards: vec![], then: op.into(), otherwise: Effects::default(), requires: vec![],
     }
 }

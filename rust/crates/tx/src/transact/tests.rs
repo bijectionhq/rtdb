@@ -11,7 +11,7 @@ fn receipt(key: &[u8]) -> Receipt {
     Receipt {
         key: key.to_vec(), basis: Basis::new([7; 16], 3), system_time: Timestamp(30), outcome: Outcome::Then,
         replayed: false, erasure: Some(rtdb_history::erasure_time::legal_erase_by(Timestamp(30))),
-        adapter: None, reservation_guard: None, extension: None, cancelled_deadlines: Vec::new(), not_after: None,
+        adapter: None, reservation_guard: None, extension: None, admission: None, cancelled_deadlines: Vec::new(), not_after: None,
     }
 }
 
@@ -54,7 +54,6 @@ async fn ordered_admission_bytes_stay_with_application_events_after_replay() -> 
         cells: StructFields::from([("body".to_owned(), Cell::Value(Value::Utf8("value".into())))]),
     }], if_absent: false }];
     let tag = ClientAdmissionTag::from_versioned(1, &[0xff, 0, 0xfe])?;
-    request = request.with_client_admission_tag(Some(tag.clone()));
     let realm = CellName::try_from("cell".to_owned())?;
     let provenance = PermitProvenance::recorded(&realm, PermitProvenance::VERSION,
         AuthorityPosition::from_coordinates(1, [1; 32], [2; 16], 12)?,
@@ -63,10 +62,12 @@ async fn ordered_admission_bytes_stay_with_application_events_after_replay() -> 
     let encoded = |client_tag| EventAdmission::from_encoded(&rtdb_wire::admission::encode_write_admission(&WriteAdmission {
         provenance: provenance.clone(), client_tag,
     }));
-    let admission = encoded(Some(tag))?;
+    let admission = encoded(Some(tag.clone()))?;
+    request = request.with_client_admission_tag(Some(tag)).with_permit_provenance(Some(provenance.clone()))?;
+    assert_eq!(request.write_admission.as_ref(), Some(&admission));
     let unattached = rtdb_history::Entry::single(&admission)?;
     assert!(EntryBatch::read(&unattached, &rtdb_format::log_record::AlignedRecordFacts).is_err());
-    let authority = WriteAuthority { receipt_namespace: [9; 32], labels: None, admission: Some(&admission) };
+    let authority = WriteAuthority { receipt_namespace: [9; 32], labels: None };
     let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
     let predecessor = state.cut();
     let mut reads = ReadSet::empty(predecessor);
@@ -77,6 +78,8 @@ async fn ordered_admission_bytes_stay_with_application_events_after_replay() -> 
             Resolved::Decided(append, staged) => {
                 let event = staged.tables()[&table].batch().unwrap().view().read_event(0)?;
                 assert_eq!(event.admission.as_ref(), Some(&admission));
+                let TransactionRecord::Tx(decided) = append.record();
+                assert_eq!(decided.receipt().admission.as_ref(), Some(&admission), "the writer releases what it committed");
                 break append;
             }
             _ => panic!("the ordered write must stage its event"),
@@ -193,7 +196,7 @@ fn a_receipt_anchored_at_a_place_takes_that_place_s_id_and_iid_and_a_home_receip
 fn request(key: &[u8]) -> CanonicalRequest {
     GuardedWrite {
         key: key.to_vec(), require: Vec::new(), window: Window::default(), guards: Vec::new(), then: Effects::default(),
-        otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: None, request_memory: None, client_admission_tag: None,
+        otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: None, request_memory: None, client_admission_tag: None, write_admission: None,
         anchor: Place::Home,
     }.canonical_request().unwrap()
 }
@@ -312,7 +315,7 @@ fn an_anchored_request_carries_its_anchor_in_its_canonical_encoding_and_a_home_r
     use rtdb_value::id::Place;
     let home = GuardedWrite {
         key: vec![4; 16], require: Vec::new(), window: Window::default(), guards: Vec::new(), then: Effects::default(), otherwise: Effects::default(),
-        requires: Vec::new(), adapter: None, request_digest: None, request_memory: None, client_admission_tag: None, anchor: Place::Home,
+        requires: Vec::new(), adapter: None, request_digest: None, request_memory: None, client_admission_tag: None, write_admission: None, anchor: Place::Home,
     };
     let bytes = home.canonical_request().unwrap();
     assert_eq!(bytes.as_bytes(), crate::family::request::guarded_write(&home, home.window).encode_to_vec().as_slice(),
@@ -392,7 +395,7 @@ fn request_value(key: Vec<u8>) -> GuardedWrite {
             ops: vec![Mutation::Delete { table: TableName::new("app", "notes").unwrap(), place: b"p".to_vec(), id: b"a".to_vec() }],
             alternative: None, within: None,
         } }),
-        request_digest: None, request_memory: None, client_admission_tag: None, anchor: Place::Home,
+        request_digest: None, request_memory: None, client_admission_tag: None, write_admission: None, anchor: Place::Home,
     }
 }
 
@@ -1655,11 +1658,12 @@ async fn refusal_time_exact_transition_is_adopted_and_replayed() -> Result<()> {
         PermitOrigin::Configured { actor: TenantSelector::Local { realm: realm.clone(), subject: "writer".into() }, grant: [3; 32] },
     )?;
     let admission = EventAdmission::from_encoded(&rtdb_wire::admission::encode_write_admission(&WriteAdmission {
-        provenance, client_tag: Some(tag.clone()),
+        provenance: provenance.clone(), client_tag: Some(tag.clone()),
     }))?;
-    let authority = WriteAuthority { receipt_namespace: [9; 32], labels: None, admission: Some(&admission) };
+    let authority = WriteAuthority { receipt_namespace: [9; 32], labels: None };
     let denied = BoundedSeats::request(3, vec![BoundedSeats::put(2, Some(4), 0)], DecisionVisibility::unrestricted())
-        .with_client_admission_tag(Some(tag));
+        .with_client_admission_tag(Some(tag)).with_permit_provenance(Some(provenance))?;
+    assert_eq!(denied.write_admission.as_ref(), Some(&admission));
     let (append, staged) = prepare_typed(&seats.author, &seats.buffers, &denied, 3, Some(authority)).await?;
     let TransactionRecord::Tx(tx) = append.record();
     let frame = crate::adapter::SubmitFrame::decode(tx.adapter_frame().unwrap())?;

@@ -350,6 +350,9 @@ pub struct GuardedWrite {
     pub request_memory: Option<Arc<rtdb_budget::memory::MemoryReservation>>,
     /// A client-owned payload that enters the canonical intent and itself grants no authority.
     pub client_admission_tag: Option<ClientAdmission>,
+    /// The admitting Permit's provenance with this request's client tag, as the writer commits it with each application
+    /// event ([`Self::with_permit_provenance`]). The canonical bytes leave it out: a retry never regenerates it.
+    pub write_admission: Option<rtdb_format::event::EventAdmission>,
     /// The place the request's receipt is anchored at (SHARD-v1 §11 F8), `Home` unless it names one. Its canonical
     /// encoding carries an anchor place ahead of the payload, so a home request keeps its bytes.
     pub anchor: Place,
@@ -443,6 +446,23 @@ impl GuardedWrite {
     pub fn with_client_admission_tag(mut self, tag: Option<ClientAdmissionTag>) -> Self {
         self.client_admission_tag = tag.map(ClientAdmission::Payload);
         self
+    }
+
+    /// Records the admitting Permit's provenance, with this request's client tag, as the evidence the writer commits
+    /// with each application event. A client tag is never committed without the provenance of the Permit that
+    /// admitted its write.
+    pub fn with_permit_provenance(mut self, provenance: Option<rtdb_value::admission::PermitProvenance>) -> Result<Self> {
+        let client_tag = match &self.client_admission_tag {
+            None => None,
+            Some(ClientAdmission::Payload(tag)) => Some(tag.clone()),
+            Some(ClientAdmission::Commitment(_)) => return Err(invalid_record()),
+        };
+        self.write_admission = match provenance {
+            Some(provenance) => Some(recorded_admission(rtdb_value::admission::WriteAdmission { provenance, client_tag })?),
+            None if client_tag.is_some() => return Err(invalid_record()),
+            None => None,
+        };
+        Ok(self)
     }
 
     pub fn with_generation_lease(mut self, lease: Option<rtdb_typed::generation_floor::GenerationLease>) -> Self {
@@ -623,7 +643,7 @@ impl GuardedWrite {
                 turn: Default::default(), unique_claims: None, closed_ancestors: false, binding_retirement: None, binding_adoption: None, hold_family: None,
             }),
             request_digest: None,
-            request_memory: None, client_admission_tag: None, anchor: Default::default(),
+            request_memory: None, client_admission_tag: None, write_admission: None, write_admission: None, anchor: Default::default(),
         }
     }
 
@@ -1254,6 +1274,10 @@ pub struct Receipt {
     pub cancelled_deadlines: Vec<rtdb_typed::submit::CancelledDeadline>,
     /// The retry-ledger retention horizon (`not_after`) under which this receipt is retained.
     pub not_after: Option<Timestamp>,
+    /// The admission evidence the writer committed with this decision's application events, released with the receipt
+    /// of the write that committed them. Its record carries it in the entry's owner section, not in the receipt row.
+    #[serde(skip)]
+    pub admission: Option<rtdb_format::event::EventAdmission>,
 }
 
 pub const LINEARIZABLE: &str = "linearizable";
@@ -1266,13 +1290,17 @@ use crate::transaction_api::{TIMED_TRANSACT, TRANSACT_REQUIRES};
 pub struct WriteAuthority<'a> {
     pub receipt_namespace: [u8; 32],
     pub labels: Option<&'a LabelScope>,
-    pub admission: Option<&'a rtdb_format::event::EventAdmission>,
 }
 
 impl WriteAuthority<'_> {
     pub fn all_labels(receipt_namespace: [u8; 32]) -> Self {
-        Self { receipt_namespace, labels: None, admission: None }
+        Self { receipt_namespace, labels: None }
     }
+}
+
+/// The encoded evidence of one admitted write.
+pub fn recorded_admission(admission: rtdb_value::admission::WriteAdmission) -> Result<rtdb_format::event::EventAdmission> {
+    rtdb_format::event::EventAdmission::from_encoded(&rtdb_wire::admission::encode_write_admission(&admission))
 }
 
 /// A transaction as its log carries it: its entry's `TxBatch` section embeds it, a cross-shard share carries it whole,

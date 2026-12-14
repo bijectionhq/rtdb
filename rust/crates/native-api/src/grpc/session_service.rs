@@ -263,7 +263,7 @@ impl NativeService {
         )?;
         let transaction = NativeWrite::from_request(request, call.request_reservation()).map_err(rtdb_wire::grpc::anomaly)?;
         let receipt = admitted.transact(transaction).await.map_err(rtdb_wire::grpc::anomaly)?;
-        Ok(transact::receipt(receipt))
+        transact::receipt(receipt)
     }
 
     pub async fn v1_tx_status(
@@ -276,7 +276,7 @@ impl NativeService {
         let database = self.wire_attachment(call, Right::Write)?;
         let admitted = self.admit_attached(call, &database, Right::Write)?;
         let receipt = admitted.tx_status(request.key, anchor).await.map_err(rtdb_wire::grpc::anomaly)?;
-        Ok(transact::receipt(receipt))
+        transact::receipt(receipt)
     }
 
     pub(crate) fn wire_database(

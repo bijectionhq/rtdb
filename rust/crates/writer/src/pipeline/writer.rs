@@ -119,7 +119,6 @@ impl Scope {
         WriteAuthority {
             labels: Some(&self.labels),
             receipt_namespace: self.namespace,
-            admission: None,
         }
     }
 }
@@ -469,7 +468,7 @@ impl WriterHandle {
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
         turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, options: AdapterSubmitOptions,
         fences: rtdb_tx::transact::FencePremises, custody_edep: Option<u64>,
-        client_admission_tag: Option<rtdb_value::admission::ClientAdmissionTag>,
+        write_admission: Option<rtdb_value::admission::WriteAdmission>,
         descendant_reader: Option<Arc<dyn rtdb_typed::erase::binding::DescendantBindingReader>>,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         use super::erasure::{ProbeProgress, ProbeRound};
@@ -483,7 +482,8 @@ impl WriterHandle {
             .with_span(options.span)
             .with_fence_premises(fences)?
             .with_custody_edep(custody_edep)?
-            .with_client_admission_tag(client_admission_tag)
+            .with_client_admission_tag(write_admission.as_ref().and_then(|admission| admission.client_tag.clone()))
+            .with_permit_provenance(write_admission.map(|admission| admission.provenance))?
             .with_generation_lease(options.generation_lease.take())
             .open_adapter_witnesses(database, self.tokens.as_ref(), holds).await;
         let mut reordering = Reordering::new(binding_caller_end(request.adapter_submit().and_then(|(_, submit)| submit.within), grant));

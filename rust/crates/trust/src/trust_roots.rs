@@ -544,14 +544,15 @@ mod tests {
 
     #[test]
     fn a_write_permit_keeps_the_raw_write_labels_when_protected_reads_are_absent() {
-        use rtdb_value::labels::{BoundAuthority, LabelScope, ReaderScope};
+        use rtdb_value::{admission::PermitOrigin, labels::{BoundAuthority, LabelScope, ReaderScope}, tenant::TenantSelector};
 
         let det = DeterministicEffects::new(Seed(39), FaultPlan::empty()).unwrap();
         let monotonic = Arc::clone(det.effects().monotonic());
         let roots = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
         let now = WallTime::from_micros(1);
         let operator = PoolSigner::new(9, &[9; 32]);
-        roots.install(with_operator(&PoolSigner::new(1, &[1; 32]), &operator), monotonic.now());
+        let stream = crate::capability::RootStream::new([3; 32], [4; 16]).unwrap();
+        roots.install(with_operator(&PoolSigner::new(1, &[1; 32]), &operator).in_stream(stream), monotonic.now());
         let leaf = Leaf {
             cell: cell(), pool_ceiling: crate::capability::PoolCeiling::CellWide,
             root: RootRef::Operator(root_id()), root_version: 1, parent_digest: [0; 32], subject_key: [2; 32],
@@ -562,16 +563,46 @@ mod tests {
         };
         let chain = Chain::single_leaf(cell(), leaf.root.clone(), 1, Signed::sign(&leaf, &operator).unwrap()).unwrap();
         let capability = roots.admit(&chain, leaf.subject_key, now).unwrap();
+        let actor = TenantSelector::Local { realm: cell(), subject: "writer".into() };
         let read = capability.authorize_database("pool", [4; 16], &[8], RightSet::only(Right::Read), now).unwrap();
-        assert!(read.into_write_visibility().is_err());
+        assert!(read.into_write_admission(actor.clone()).is_err());
         let write = capability.authorize_database("pool", [4; 16], &[8], RightSet::only(Right::Write), now).unwrap();
-        let scope = write.into_write_visibility().unwrap();
+        let foreign = TenantSelector::Local { realm: CellName::try_from("other".to_owned()).unwrap(), subject: "writer".into() };
+        assert!(write.into_write_admission(foreign).is_err());
+        let write = capability.authorize_database("pool", [4; 16], &[8], RightSet::only(Right::Write), now).unwrap();
+        let unassigned = TenantSelector::CapabilityKey { cell: cell(), key_digest: [5; 32] };
+        assert!(write.into_write_admission(unassigned).is_err(), "a key-only actor must be the chain's assigned stable key");
+        let write = capability.authorize_database("pool", [4; 16], &[8], RightSet::only(Right::Write), now).unwrap();
+        let (scope, provenance) = write.into_write_admission(actor.clone()).unwrap();
+        assert_eq!(provenance.position(), stream.position(1).unwrap());
+        assert_eq!(provenance.origin(), &PermitOrigin::Capability { actor, member: capability.chain_digest() });
         assert_eq!(scope.read_scope(), &ReaderScope::PublicOnly);
         assert_eq!(scope.bound_authority(), BoundAuthority::Write);
         assert!(scope.admits_write_label(b"writable"));
         assert!(!scope.admits_write_label(b"readable"));
         let write = capability.authorize_database("pool", [4; 16], &[8], RightSet::only(Right::Write), now).unwrap();
         assert!(write.into_read_release_deadline().is_err());
+    }
+
+    #[test]
+    fn a_write_permit_outside_the_active_authority_epoch_records_no_provenance() {
+        let det = DeterministicEffects::new(Seed(41), FaultPlan::empty()).unwrap();
+        let monotonic = Arc::clone(det.effects().monotonic());
+        let roots = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
+        let now = WallTime::from_micros(1);
+        let operator = PoolSigner::new(9, &[9; 32]);
+        roots.install(with_operator(&PoolSigner::new(1, &[1; 32]), &operator), monotonic.now());
+        let leaf = Leaf {
+            cell: cell(), pool_ceiling: crate::capability::PoolCeiling::CellWide,
+            root: RootRef::Operator(root_id()), root_version: 1, parent_digest: [0; 32], subject_key: [2; 32],
+            coverage: Coverage::Database { id: [4; 16], birth_key: vec![8], labels: LabelCoverage::All },
+            rights: RightSet::only(Right::Write), expires_at: Timestamp(10_000_000), access: None,
+        };
+        let chain = Chain::single_leaf(cell(), leaf.root.clone(), 1, Signed::sign(&leaf, &operator).unwrap()).unwrap();
+        let capability = roots.admit(&chain, leaf.subject_key, now).unwrap();
+        let write = capability.authorize_database("pool", [4; 16], &[8], RightSet::only(Right::Write), now).unwrap();
+        let actor = rtdb_value::tenant::TenantSelector::Local { realm: cell(), subject: "writer".into() };
+        assert!(write.into_write_admission(actor).is_err());
     }
 
     #[test]

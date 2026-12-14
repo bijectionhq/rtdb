@@ -27,19 +27,21 @@ pub struct OrderedReceipt {
     pub extension: Option<Vec<u8>>,
     pub cancelled_deadlines: Vec<CancelledDeadline>,
     pub not_after: Option<Timestamp>,
+    /// The admission evidence committed with this write's events, released only with this receipt.
+    pub admission: Option<rtdb_format::event::EventAdmission>,
 }
 
 impl From<Receipt> for OrderedReceipt {
     fn from(receipt: Receipt) -> Self {
-        let Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, extension, cancelled_deadlines, not_after, .. } = receipt;
-        Self { key, basis, system_time, outcome, replayed, erasure, adapter, extension, cancelled_deadlines, not_after }
+        let Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, extension, cancelled_deadlines, not_after, admission, .. } = receipt;
+        Self { key, basis, system_time, outcome, replayed, erasure, adapter, extension, cancelled_deadlines, not_after, admission }
     }
 }
 
 impl OrderedReceipt {
     pub fn into_kernel_receipt(self) -> Receipt {
-        let Self { key, basis, system_time, outcome, replayed, erasure, adapter, extension, cancelled_deadlines, not_after } = self;
-        Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, reservation_guard: None, extension, cancelled_deadlines, not_after }
+        let Self { key, basis, system_time, outcome, replayed, erasure, adapter, extension, cancelled_deadlines, not_after, admission } = self;
+        Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, reservation_guard: None, extension, cancelled_deadlines, not_after, admission }
     }
 }
 
@@ -57,6 +59,7 @@ pub fn native_receipt(receipt: OrderedReceipt) -> NativeReceipt {
         replayed: receipt.replayed,
         unreadable_by: receipt.erasure,
         cancelled_deadlines: receipt.cancelled_deadlines,
+        admission: receipt.admission,
     }
 }
 
@@ -112,6 +115,15 @@ impl OrderedTransaction {
             !branch.catalog.is_empty() || branch.rows.iter().any(|effect| !effect.is_erase())
         })
     }
+
+    /// Records the admitting Permit's provenance with the request's client tag for the writer to commit with each
+    /// event. A tagged request needs that provenance; its caller refuses one without it before ordering.
+    pub fn with_permit_provenance(mut self, provenance: Option<rtdb_value::admission::PermitProvenance>) -> Result<Self> {
+        self.request = self.request.with_permit_provenance(provenance)?;
+        Ok(self)
+    }
+
+    pub fn carries_client_tag(&self) -> bool { self.request.client_admission_tag.is_some() }
 
     /// Carries the admitted authority with the request through local ordered submission and retries.
     pub fn with_visibility(mut self, visibility: rtdb_value::labels::DecisionVisibility) -> Self {
@@ -198,7 +210,7 @@ impl ResolvedEffects {
         let then = Effects { catalog: self.0, rows: self.1 };
         let mut request = GuardedWrite {
             key, require: Vec::new(), window: Window { not_after: Some(not_after), ..Window::default() }, guards: vec![Guard::Unchanged(claim)], then,
-            otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: Some(fingerprint), request_memory: None, client_admission_tag: None, anchor: self.2,
+            otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: Some(fingerprint), request_memory: None, client_admission_tag: None, write_admission: None, anchor: self.2,
         };
         let bytes = request.canonical_request()?.as_bytes().len();
         request.request_memory = Some(memory.reserve(bytes)?);
@@ -228,7 +240,7 @@ fn native_receipt_keeps_the_armed_erase_deadline_and_row_deadline_cancellations(
         adapter: None,
         cancelled_deadlines: vec![cancelled.clone()],
         not_after: None,
-        reservation_guard: None, extension: None,
+        reservation_guard: None, extension: None, admission: None,
     }.into());
     assert_eq!(receipt.basis, basis);
     assert_eq!(receipt.system_time, time);

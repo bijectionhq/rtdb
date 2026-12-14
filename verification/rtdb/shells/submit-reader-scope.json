@@ -47,7 +47,7 @@
         "rust/crates/trust/src/authorization.rs"
       ],
       "require": {
-        "a sealed read-only permit cannot produce the database write projection": "(?s)pub fn into_write_visibility\\(self\\) -> Result<DecisionVisibility> \\{\\s*if !self\\.target\\.needed\\.contains\\(Right::Write\\) && !self\\.target\\.needed\\.contains\\(Right::Erase\\) \\{\\s*return Err\\(invalid_grant\\(\\)\\);\\s*\\}\\s*Ok\\(self\\.target\\.visibility\\).*?visibility: labels\\.decision_visibility\\(rights\\),"
+        "a sealed read-only permit cannot produce the database write projection": "(?s)pub fn into_write_admission\\(self, actor: TenantSelector\\) -> Result<\\(DecisionVisibility, PermitProvenance\\)> \\{\\s*let target = self\\.target;\\s*let position = target\\.position\\.ok_or_else\\(invalid_grant\\)\\?;\\s*let exact_actor = match actor\\.member_in\\(&target\\.cell\\) \\{\\s*Some\\(TenantMember::CapabilityKey \\{ key_digest, \\.\\. \\}\\) => target\\.member_key == Some\\(key_digest\\),\\s*Some\\(TenantMember::Local\\(_\\) \\| TenantMember::Oidc \\{ \\.\\. \\}\\) => true,\\s*None => false,\\s*\\};\\s*if !decision::write_admission\\(\\s*target\\.needed\\.contains\\(Right::Write\\) \\|\\| target\\.needed\\.contains\\(Right::Erase\\),\\s*exact_actor, position\\.version\\(\\), target\\.positions\\.cell,\\s*\\) \\{\\s*return Err\\(invalid_grant\\(\\)\\);\\s*\\}.*?Ok\\(\\(target\\.visibility, provenance\\)\\).*?visibility: labels\\.decision_visibility\\(rights\\),"
       }
     },
     {
@@ -55,7 +55,7 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "typed Submit consumes the exact capability projection for the effects that can be selected": "(?s)async fn submit_bound\\(.*?let visibility = self\\.submit_visibility\\(transaction\\.required_rights\\(\\)\\)\\?;.*?adapter_submit_ordered\\(\\s*epoch, principal, submit, seal, grant,\\s*visibility,.*?fn authorize_submit\\(.*?self\\.principal\\.require_erasure\\(name\\).*?capability\\.authorize_database\\(pool, attachment\\.database_id\\(\\), birth_key, rights, self\\.wall\\.now\\(\\)\\).*?fn submit_visibility\\(.*?match self\\.authorize_submit\\(rights\\)\\? \\{\\s*Some\\(permit\\) => permit\\.into_write_visibility\\(\\)\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\),\\s*None => Ok\\(self\\.principal\\.decision_visibility\\(self\\.database\\.name\\(\\)\\)\\),"
+        "typed Submit consumes the exact capability projection for the effects that can be selected": "(?s)async fn submit_bound\\(.*?let \\(visibility, write_admission\\) = self\\.submit_admission\\(transaction\\.required_rights\\(\\), order\\.client_admission_tag\\)\\?;.*?adapter_submit_ordered\\(\\s*epoch, principal, submit, seal, grant,\\s*visibility,.*?fn authorize_submit\\(.*?self\\.principal\\.require_erasure\\(name\\).*?capability\\.authorize_database\\(pool, attachment\\.database_id\\(\\), birth_key, rights, self\\.wall\\.now\\(\\)\\).*?fn submit_admission\\(.*?match self\\.authorize_submit\\(rights\\)\\? \\{\\s*Some\\(permit\\) => \\{\\s*let actor = self\\.principal\\.capability_actor\\(\\)\\.ok_or_else\\(\\|\\| Reason::Unauthorized\\(Default::default\\(\\)\\)\\)\\?;\\s*let \\(visibility, provenance\\) = permit\\.into_write_admission\\(actor\\)\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;\\s*Ok\\(\\(visibility, Some\\(WriteAdmission \\{ provenance, client_tag \\}\\)\\)\\)\\s*\\}\\s*None if client_tag\\.is_some\\(\\) => Err\\(Reason::Unavailable\\(proto::Empty \\{\\}\\)\\),\\s*None => Ok\\(\\(self\\.principal\\.decision_visibility\\(self\\.database\\.name\\(\\)\\), None\\)\\),"
       }
     },
     {
@@ -63,7 +63,7 @@
         "rust/crates/adapter-server/src/data/adapter/publication.rs"
       ],
       "require": {
-        "Publish uses the authenticated principal's current decision visibility (P11)": "let visibility = self\\.submit_visibility\\(RightSet::only\\(Right::Write\\)\\)\\.map_err\\(publish_refusal\\)\\?;[\\s\\S]+?\\.adapter_publish\\([\\s\\S]+?id, manifest, terminal\\.as_ref\\(\\), within, visibility, seal, turn,"
+        "Publish uses the authenticated principal's current decision visibility (P11)": "let \\(visibility, write_admission\\) = self\\.submit_admission\\(RightSet::only\\(Right::Write\\), tag\\)\\.map_err\\(publish_refusal\\)\\?;[\\s\\S]+?\\.adapter_publish\\([\\s\\S]+?id, manifest, terminal\\.as_ref\\(\\), within, visibility, seal, turn,"
       }
     },
     {

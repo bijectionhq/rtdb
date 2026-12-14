@@ -639,6 +639,11 @@ impl Authenticator {
     }
 }
 
+/// Refuses a client admission tag on a write whose admitting authority has no ordered position to record with it.
+pub fn unrecorded_write_admission() -> Anomaly {
+    rtdb_trust::trust_roots::unavailable()
+}
+
 pub fn require_chain_key(proof: ConnectionProof) -> Result<()> {
     if proof.is_keyed() {
         return Ok(());
@@ -902,6 +907,13 @@ impl Principal {
                     key_digest,
                 }),
         }
+    }
+
+    /// The proved actor a capability Permit records with a write, qualified by the capability's cell: the bearer's
+    /// proved account, or the chain's stable assigned key for a key-only bearer.
+    pub fn capability_actor(&self) -> Option<rtdb_value::tenant::TenantSelector> {
+        let capability = self.capability()?;
+        rtdb_value::tenant::TenantSelector::from_member(capability.cell(), self.tenant_member()?)
     }
 
     pub fn configured_account(&self) -> Option<&AccountIdentity> {

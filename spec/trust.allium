@@ -756,6 +756,11 @@ invariant AdmittedConfiguredPrincipalHasAnAccount {
 -- Typed version-one provenance binds the authority epoch, exact source and incarnation, and the authority's observed version.
 -- Configured and capability provenance carry a proved actor, while development authority records the named local identity and explicit rule.
 -- A client tag grants no authority and changes no admission, revocation or reaction decision.
+-- Consuming a capability write or erasure Permit yields its row scope and the provenance the writer records with each event.
+-- That provenance names the principal's proved actor, the verified chain member and the grant-root position that admitted the chain.
+-- A key-only actor must be the chain's stable assigned key in the exact cell, and an account actor must open in that cell's realm.
+-- A Permit observed outside the active authority epoch, or at a position other than its observed root version, records no provenance and admits no write.
+-- A write admitted without recordable provenance carries no client tag: a tagged write is refused before any effect.
 -- Canonical protobuf bytes alone are insufficient evidence of provenance.
 -- Append, replay and feed release verify the typed actor, proof arm, authority identifier and authority coordinates before accepting recorded admission bytes.
 -- Re-authorization opens that evidence only in the authenticated target's realm.

@@ -76,7 +76,7 @@ mod tests {
     fn plain(window: Window) -> GuardedWrite {
         GuardedWrite {
             key: vec![1; 16], require: Vec::new(), window, guards: Vec::new(), then: Effects::default(),
-            otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: None, request_memory: None, client_admission_tag: None,
+            otherwise: Effects::default(), requires: Vec::new(), adapter: None, request_digest: None, request_memory: None, client_admission_tag: None, write_admission: None,
             anchor: rtdb_value::id::Place::Home,
         }
     }
