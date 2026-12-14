@@ -4349,6 +4349,7 @@ async fn a_legal_hold_captures_an_undone_descendant_version() {
     child.forks().restore_to(kept.system_time, None).await.unwrap();
     assert!(!adapter_rows(&child).await.iter().any(|(id, _)| id == b"undone"));
 
+    end_idle_hold(&child).await;
     let erase = submission(&cell, &root, 1, vec![], vec![hold_unit_erase()]);
     assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
     assert_eq!(legal_hold_sources(&root).await, [Value::Binary(b"undone".to_vec())]);
@@ -4370,6 +4371,7 @@ async fn a_legal_hold_keeps_a_descendants_undone_version_through_a_later_restore
     assert!(!put_refused(&cell, &mut child, child_epoch, 2, b"undone", UNIT).await);
     child.forks().restore_to(kept.system_time, None).await.unwrap();
 
+    end_idle_hold(&child).await;
     let erase = submission(&cell, &root, 1, vec![], vec![hold_unit_erase()]);
     assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
     child.forks().restore_to(kept.system_time, None).await.unwrap();
@@ -4404,7 +4406,8 @@ async fn an_n1_hold_erase_publishes_through_its_own_instance() {
     let (mut root, epoch) = writer_with_history(&cell).await;
     let (mut child, child_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
     assert!(!put_refused(&cell, &mut child, child_epoch, 1, b"child-only", UNIT).await);
-    child.flush_writer().park().await.unwrap();
+    let parked = child.seat_lifecycle().park_cold().await.unwrap();
+    child.seat_lifecycle().seal_parked(parked).await.unwrap();
     drop(child);
     let before = SlotRecord::current(cell.store.as_ref(), DATABASE).await.unwrap().gating_gen;
     let erase = submission(&cell, &root, 1, vec![], vec![hold_unit_erase()]);

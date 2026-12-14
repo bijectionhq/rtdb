@@ -567,6 +567,8 @@ async fn an_erase_hides_and_covers_a_descendants_history_of_a_table_it_has_since
     let held = visible_docs_at(&child, before_the_drop).await;
     child.transact(request(3, CatalogEffect::Declare { table: table(), change: rtdb_tx::transact::Declaration::Drop })).await.unwrap();
     child.retained_root(None).await.unwrap();
+    let parked = child.park_cold().await.unwrap();
+    child.seal_parked(parked).await.unwrap();
     drop(child);
 
     cell.at(3_000);
@@ -2374,7 +2376,7 @@ async fn a_descendant_reads_an_ancestors_new_erase_within_l_key_and_reads_its_ma
 
 /// A parent with rows 1 and 2, forked into `CHILD`, which flushes its own version of row 1, and the entity-history job
 /// the child's root then offers, built: no erase has been recorded yet.
-async fn a_childs_history_built_before_an_erase() -> (Cell, WriterHandle, WriterHandle, rtdb_maintenance::jobs::JobRequest, rtdb_catalog::PublishRecord) {
+async fn a_childs_history_built_before_an_erase(barrier: Option<Arc<super::cell_logs::AppendBarrier>>) -> (Cell, WriterHandle, WriterHandle, rtdb_maintenance::jobs::JobRequest, rtdb_catalog::PublishRecord) {
     use rtdb_maintenance::jobs::{JobBuilder, JobKind};
     let cell = Cell::new();
     cell.at(1_000);
@@ -2385,10 +2387,20 @@ async fn a_childs_history_built_before_an_erase() -> (Cell, WriterHandle, Writer
     let (at, root) = parent.retained_root(None).await.unwrap();
     parent.fork_at(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
-    let mut child = cell.writer(CHILD, 1).await;
+    let child = cell.logs.with_append_barrier(barrier).writer(CHILD, 1).await.unwrap();
     cell.at(2_000);
     child.transact(put(3, 1, "the child's own, before the erase")).await.unwrap();
     child.retained_root(None).await.unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        use rtdb_unit_store::crypt::lineage::hold_fence::{HoldLease, HoldLeaseState};
+        loop {
+            let held = HoldLease::read(cell.store.as_ref(), DATABASE, CHILD).await.unwrap();
+            if held.is_none_or(|(lease, _)| matches!(lease.state, HoldLeaseState::Ended { .. })) {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    }).await.unwrap();
     let cancellation = tokio_util::sync::CancellationToken::new();
     let request = cell.jobs.artefact_requests(CHILD, child.job_root().await.unwrap().unwrap(), &cancellation).await.unwrap().into_iter()
         .find(|request| matches!(&request.job, JobKind::Artefact { kind, .. } if kind == rtdb_catalog::derived::entity_history::DESCRIPTOR.id.as_str()))
@@ -2423,18 +2435,19 @@ async fn erased_and_patched(cell: &Cell, parent: &WriterHandle) -> u64 {
 
 #[tokio::test]
 async fn a_history_planned_before_an_ancestors_erase_and_published_after_its_patch_fails_the_audit_until_the_next_pass_drops_and_punctures_it() {
-    let (cell, mut parent, mut child, request, built) = a_childs_history_built_before_an_erase().await;
-    let position = erased_and_patched(&cell, &mut parent).await;
-
-    // The entry out of every listing while the child publishes, as an entry recorded after the publish's last ledger read is.
-    let entry = rtdb_blob::key::ObjectKey::new(format!("data/test/erase-ledger/{}/{position:016x}", DATABASE.simple())).unwrap();
-    let recorded = cell.raw(&entry).await.unwrap();
-    cell.lose(&entry).await;
-    let published = child.publish_job(built, request.ledger.clone()).await;
-    let rooted = child.retained_root(None).await;
-    cell.plant(&entry, recorded).await;
+    let barrier = Arc::new(super::cell_logs::AppendBarrier::default());
+    let (cell, parent, child, request, built) = a_childs_history_built_before_an_erase(Some(Arc::clone(&barrier))).await;
+    barrier.armed.store(true, std::sync::atomic::Ordering::SeqCst);
+    let publish = child.publish_job(built, request.ledger);
+    let erase = async {
+        tokio::time::timeout(std::time::Duration::from_secs(10), barrier.entered.notified()).await.unwrap();
+        let position = erased_and_patched(&cell, &parent).await;
+        barrier.release.notify_one();
+        position
+    };
+    let (published, position) = tokio::join!(publish, erase);
     assert_eq!(published.unwrap(), rtdb_catalog::Decision::Applied);
-    rooted.unwrap();
+    child.retained_root(None).await.unwrap();
     let histories = history_objects(&cell.reader(CHILD).await).await;
     assert_eq!(histories.len(), 1, "the child reads the history past the patch of a file whose content now reads clean");
 
@@ -2455,7 +2468,7 @@ async fn a_history_planned_before_an_ancestors_erase_and_published_after_its_pat
 #[tokio::test]
 async fn a_history_planned_after_the_erase_is_left_in_the_view_and_open_by_its_next_pass() {
     use rtdb_maintenance::jobs::{JobBuilder, JobKind, JobReply};
-    let (cell, mut parent, mut child, _, _) = a_childs_history_built_before_an_erase().await;
+    let (cell, mut parent, mut child, _, _) = a_childs_history_built_before_an_erase(None).await;
     let position = erased_and_patched(&cell, &mut parent).await;
 
     child.retained_root(None).await.unwrap();

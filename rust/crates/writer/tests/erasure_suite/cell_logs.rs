@@ -4,7 +4,7 @@
 //! root the head names, or from the newest root object and the segments above it while the database is awake.
 
 use rtdb_unit_store::unit_store::UnitStore;
-use std::{sync::Arc, time::Duration};
+use std::{sync::{Arc, atomic::{AtomicBool, Ordering}}, time::Duration};
 
 use logkeeper_contract::{
     CellId, Clock, DbRef, Ending, Feed, Head, Heads, IdentityVerifier, KeyDigest, Lsn, Maintenance, Next, HeadReads, Record, RootBasis, Scope, Sealed, SegmentReads, Versioned,
@@ -15,6 +15,66 @@ use uuid::Uuid;
 
 use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, ForkCut, ForkRoot, recovery::Won};
 use rtdb_writer::{DatabaseOpener, WriterHandle};
+use tokio::sync::Notify;
+
+/// A one-shot barrier at the child's keeper-store append.
+#[derive(Default)]
+pub(crate) struct AppendBarrier {
+    pub(crate) armed: AtomicBool,
+    pub(crate) entered: Notify,
+    pub(crate) release: Notify,
+}
+
+struct GatedWriter {
+    inner: Arc<Box<dyn logkeeper_contract::Writer>>,
+    barrier: Arc<AppendBarrier>,
+}
+
+impl logkeeper_contract::Writer for GatedWriter {
+    fn segment(&self) -> &logkeeper_contract::SegmentRef { self.inner.segment() }
+
+    fn send(&self, at: Lsn, records: Vec<Record>) -> logkeeper_contract::WriteResult<logkeeper_contract::Pending> {
+        if !self.barrier.armed.swap(false, Ordering::SeqCst) {
+            return self.inner.send(at, records);
+        }
+        let last = Lsn(at.0 + records.len() as u64 - 1);
+        let barrier = Arc::clone(&self.barrier);
+        let writer = Arc::clone(&self.inner);
+        let append = tokio::spawn(async move {
+            barrier.entered.notify_one();
+            barrier.release.notified().await;
+            writer.send(at, records)?.await
+        });
+        Ok(logkeeper_contract::Pending::new(at, last, Box::pin(async move { append.await.unwrap() })))
+    }
+
+    fn ready(&self) -> logkeeper_contract::BoxFuture<'_, ()> { self.inner.ready() }
+
+    fn checkpoint(&self, through: Lsn, root: logkeeper_contract::Digest32, last_masking: Lsn)
+        -> logkeeper_contract::ReadResult<logkeeper_contract::Checkpoint> {
+        self.inner.checkpoint(through, root, last_masking)
+    }
+
+    fn committed_seal(&self, through: Lsn) -> logkeeper_contract::ReadResult<logkeeper_contract::BatchSeal> {
+        self.inner.committed_seal(through)
+    }
+
+    fn committed_seal_holding(&self, at: Lsn) -> logkeeper_contract::ReadResult<logkeeper_contract::BatchSeal> {
+        self.inner.committed_seal_holding(at)
+    }
+
+    fn stamps(&self) -> logkeeper_contract::BoxFuture<'_, logkeeper_contract::ReadResult<logkeeper_contract::Stamps>> {
+        self.inner.stamps()
+    }
+
+    fn needs_reseal(&self) -> bool { self.inner.needs_reseal() }
+
+    fn reseal(self: Box<Self>, checkpoint: Option<logkeeper_contract::Checkpoint>)
+        -> logkeeper_contract::BoxFuture<'static, std::result::Result<Box<dyn logkeeper_contract::Writer>, logkeeper_contract::ResealFailed>> {
+        let writer = Arc::into_inner(self.inner).expect("the test reseals without an outstanding append");
+        writer.reseal(checkpoint)
+    }
+}
 
 /// The node that only reads the register: it seals nothing, so its key is never a segment's writer.
 const OBSERVER: u8 = 0;
@@ -34,6 +94,7 @@ pub struct CellLogs {
     storage: DatabaseOpener,
     jobs: Arc<rtdb_maintenance::jobs::DomainJobs>,
     store: Arc<UnitStore>,
+    append_barrier: Option<Arc<AppendBarrier>>,
 }
 
 impl CellLogs {
@@ -42,7 +103,11 @@ impl CellLogs {
     /// objects, as a node's log does.
     pub fn new(storage: DatabaseOpener, jobs: Arc<rtdb_maintenance::jobs::DomainJobs>, store: Arc<UnitStore>) -> Self {
         let keepers = KeeperCell::new(QUIET, Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).expect("in-process keepers start");
-        Self { keepers, limits: CellLimits::TEST_DEFAULT, storage, jobs, store }
+        Self { keepers, limits: CellLimits::TEST_DEFAULT, storage, jobs, store, append_barrier: None }
+    }
+
+    pub(crate) fn with_append_barrier(&self, append_barrier: Option<Arc<AppendBarrier>>) -> Self {
+        Self { append_barrier, ..self.clone() }
     }
 
     /// The same log, whose databases open from here on under `storage`, a reconfiguration of this cell's own.
@@ -248,7 +313,7 @@ impl CellLogs {
         let log = self.database_log(log, db_id);
         let current = log.head().await.map_err(log_anomaly)?;
         checked_head(&log, &current.value)?;
-        let won = match current.value.clone() {
+        let mut won = match current.value.clone() {
             Head::Cold(..) => {
                 let sealed = log.heads.seal(logkeeper_contract::SealEnvelope::new(&log.db, current.version, Next::Hot { checkpoint: None, last_allowed: None })).await.map_err(write_anomaly)?;
                 let Sealed::Hot { head, writer } = sealed else { return Err(no_writer()) };
@@ -266,6 +331,9 @@ impl CellLogs {
             }
             Head::End { .. } => return Err(Anomaly::gone("The database has ended")),
         };
+        if let Some(barrier) = &self.append_barrier {
+            won.writer = Box::new(GatedWriter { inner: Arc::new(won.writer), barrier: Arc::clone(barrier) });
+        }
         let database = self.storage.writer_database(db_id).await?;
         match grant {
             Some(grant) => database.open_writer_with_grant(won, grant).await?,
