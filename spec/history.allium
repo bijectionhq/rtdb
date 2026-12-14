@@ -782,6 +782,7 @@ invariant BirthOffsetZero {
 -- Mask covers follow the admitted lineage and remain outside the restored register.
 
 -- Write admission is stored in the protected section of its exact event, outside the application document.
+-- Ordered replay accepts a write admission section only with the application transaction batch that owns it.
 -- The original event fingerprint commits the same bytes the event supplies to authorized release.
 -- Copying or compacting a retained event preserves those bytes unmodified.
 -- Replacing an erased event with a synthetic mask removes its write admission from the rewritten history.
