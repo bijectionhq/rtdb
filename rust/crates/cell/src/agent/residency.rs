@@ -1,15 +1,15 @@
-use std::{collections::BTreeMap, future::Future, ops::Bound::{Excluded, Unbounded}, sync::{Arc, Weak, atomic::{AtomicU64, Ordering}}, time::Duration};
+use std::{future::Future, sync::{Arc, Weak, atomic::{AtomicU64, Ordering}}, time::Duration};
 
 use logkeeper_contract::{Head, HeadVersion, KeyDigest, Versioned};
-use parking_lot::Mutex;
 use rtdb_identity::Standing;
 use rtdb_log::{PoolLog, log_error};
 use rtdb_store::register::Db;
 use {rtdb_value::{coord::DatabaseId, error::{Anomaly, Kind, Result, UnsupportedKind}}, rtdb_effects::Monotonic};
-use crate::residency::ResidencyOverload;
+use crate::residency::{JobInputs, JobPlan, Residency, ResidencyOverload, ServingAttachment, Usage, needs_reseal};
+use crate::residency::handed_off;
 use rtdb_database::attached::{LocalAttachments, AttachmentOpenPermit, AttachmentAt};
-use rtdb_maintenance::jobs::{JobDispatcher, JobRoot};
-use tokio::{sync::{Notify, watch::Receiver}, time::Instant};
+use rtdb_maintenance::jobs::JobDispatcher;
+use tokio::{sync::watch::Receiver, time::Instant};
 
 #[cfg(test)]
 use rtdb_value::timestamp::Timestamp;
@@ -18,11 +18,11 @@ use crate::{
     databases::WriterDatabases,
     decide::{self, Outcome, Place},
     due_queue::{DueKind, DueMarker},
-    due_runner::{Deadlines, MIN_TICK},
+    due_runner::MIN_TICK,
     lifecycle::{
         DispatchBudget, dispatch_unavailable,
         acts::{Handed, LifecycleActs},
-        seats::{Reopening, Rolled, SeatKind, Seats, ServingEnds, erase_only_refusal},
+        seats::{Reopening, Rolled, SeatKind, Seats, erase_only_refusal},
     },
     peer::{Verdict, catalog_name},
     seat::Seat,
@@ -49,166 +49,28 @@ struct ServingRegion {
     erase_only: Option<Anomaly>,
 }
 
-/// One attachment serving requests on this node.
-struct Tenancy {
-    serving: Arc<Seat>,
-    /// A transient erase-only seat while suspended (Amendment 8), with the `rtdb/suspended` refusal every other use of
-    /// it answers: never `NotHere`, so a caller retries for erasure.
-    erase_only: Option<Anomaly>,
-    usage: Usage,
-    /// When the writer tick visits it next; kept in step with [`Tenancies::deadlines`].
-    due: Option<Instant>,
-    /// When its writer last reported progress.
-    appended: Option<Instant>,
-    jobs: JobPlan,
-}
-
-impl Tenancy {
-    fn needs_reseal(&self) -> bool {
-        self.erase_only.is_none() && self.serving.writer().status().needs_reseal
-    }
-}
-
-#[derive(PartialEq, Eq)]
-struct JobInputs {
-    home: Option<JobRoot>,
-    owners: Vec<JobRoot>,
-    appended: Option<Instant>,
-}
-
-/// The inputs for which this seat has already published durable maintenance demand.
-enum JobPlan {
-    Deferred { recovering: bool },
-    Reported(JobInputs),
-}
-
-impl JobPlan {
-    fn wants_root(&self, wrote: bool) -> bool {
-        !matches!(self, Self::Deferred { recovering: false }) || wrote
-    }
-}
-
-/// The databases this node writes, and the writer tick's deadline for each: one value, so a tenancy and its deadline
-/// come and go together.
-#[derive(Default)]
-struct Tenancies {
-    held: BTreeMap<DatabaseId, Tenancy>,
-    deadlines: Deadlines<DatabaseId>,
-    requests: usize,
-}
-
-impl Tenancies {
-    fn get(&self, db_id: &DatabaseId) -> Option<&Tenancy> { self.held.get(db_id) }
-    fn get_mut(&mut self, db_id: &DatabaseId) -> Option<&mut Tenancy> { self.held.get_mut(db_id) }
-    fn len(&self) -> usize { self.held.len() }
-
-    fn after(&self, cursor: Option<DatabaseId>) -> impl Iterator<Item = (DatabaseId, &Tenancy)> {
-        self.held.range((cursor.map_or(Unbounded, Excluded), Unbounded))
-            .map(|(&id, tenancy)| (id, tenancy))
-    }
-
-    /// Holds `tenancy` for `db_id`, replacing any it held, due for a visit at `first_visit`.
-    fn insert(&mut self, db_id: DatabaseId, mut tenancy: Tenancy, first_visit: Instant) {
-        self.remove(&db_id);
-        tenancy.due = None;
-        self.deadlines.schedule(db_id, &mut tenancy.due, first_visit);
-        self.requests += tenancy.usage.requests();
-        self.held.insert(db_id, tenancy);
-    }
-
-    fn remove(&mut self, db_id: &DatabaseId) -> Option<Tenancy> {
-        let mut tenancy = self.held.remove(db_id)?;
-        self.deadlines.unschedule(*db_id, &mut tenancy.due);
-        self.requests -= tenancy.usage.requests();
-        Some(tenancy)
-    }
-
-    /// Enters `db_id` for a use of `kind`: `None` when it is not held here (or is handed off or parking), and the
-    /// suspended refusal when it is held only for erasure and `kind` is not an erase.
-    fn enter(&mut self, db_id: DatabaseId, kind: WakeKind) -> Option<Result<Weak<Seat>>> {
-        let tenancy = self.held.get_mut(&db_id)?;
-        if let Some(suspended) = &tenancy.erase_only
-            && !matches!(kind, WakeKind::Erasure)
-        {
-            return Some(Err(suspended.clone()));
-        }
-        if handed_off(&tenancy.serving) { return None; }
-        let Usage::Serving(requests) = &mut tenancy.usage else { return None };
-        *requests += 1;
-        self.requests += 1;
-        Some(Ok(Arc::downgrade(&tenancy.serving)))
-    }
-
-    fn leave(&mut self, db_id: DatabaseId, attachment: &Weak<Seat>, now: Instant) -> bool {
-        let Some(tenancy) = self.held.get_mut(&db_id) else { return false; };
-        if !attachment.ptr_eq(&Arc::downgrade(&tenancy.serving)) { return false; }
-        let Usage::Serving(requests) = &mut tenancy.usage else { return false; };
-        *requests -= 1;
-        self.requests -= 1;
-        // A failed append can leave no progress to wake the tick, even while another request still uses the seat.
-        (*requests == 0 || tenancy.needs_reseal()) && self.deadlines.schedule(db_id, &mut tenancy.due, now)
-    }
-
-    fn record_progress(&mut self, db_id: DatabaseId, attachment: &Weak<Seat>, now: Instant, tick: Duration) -> bool {
-        let Some(tenancy) = self.held.get_mut(&db_id).filter(|tenancy| attachment.ptr_eq(&Arc::downgrade(&tenancy.serving))) else {
-            return false;
-        };
-        tenancy.appended = Some(now);
-        self.schedule(db_id, now + tick)
-    }
-
-    /// Brings `db_id`'s next visit forward to `at`. Answers whether the tick must wake for it.
-    fn schedule(&mut self, db_id: DatabaseId, at: Instant) -> bool {
-        let Some(tenancy) = self.held.get_mut(&db_id) else { return false };
-        self.deadlines.schedule(db_id, &mut tenancy.due, at)
-    }
-
-    /// The databases due by `now`, out of the queue until their visit schedules them again.
-    fn take_due(&mut self, now: Instant) -> Vec<DatabaseId> {
-        let due = self.deadlines.take_due(now);
-        for db_id in &due {
-            if let Some(tenancy) = self.held.get_mut(db_id) { tenancy.due = None; }
-        }
-        due
-    }
-
-    fn next_due(&self) -> Option<Instant> { self.deadlines.next() }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Usage {
-    Serving(usize),
-    Parking,
-}
-
-impl Usage {
-    fn requests(self) -> usize {
-        match self { Self::Serving(requests) => requests, Self::Parking => 0 }
-    }
-}
-
-struct Parking { residency: Weak<Residency>, db_id: DatabaseId, attachment: Weak<Seat> }
+struct Parking { residency: Weak<NodeServing>, db_id: DatabaseId, attachment: Weak<Seat> }
 
 impl Drop for Parking {
     fn drop(&mut self) {
         let Some(residency) = self.residency.upgrade() else { return };
-        if let Some(tenancy) = residency.holdings.lock().get_mut(&self.db_id)
-            && self.attachment.ptr_eq(&Arc::downgrade(&tenancy.serving)) && tenancy.usage == Usage::Parking
+        if let Some((seated, tenancy)) = residency.residency.holdings.lock().get_mut(&self.db_id)
+            && self.attachment.ptr_eq(&Arc::downgrade(&seated.seat)) && tenancy.usage == Usage::Parking
         {
             tenancy.usage = Usage::Serving(0);
         }
-        residency.parking_finished.notify_waiters();
+        residency.residency.parking_finished.notify_waiters();
     }
 }
 
 /// Keeps a database in use until an admitted operation releases it.
-pub struct InUse { residency: Weak<Residency>, db_id: DatabaseId, attachment: Weak<Seat> }
+pub struct InUse { residency: Weak<NodeServing>, db_id: DatabaseId, attachment: Weak<Seat> }
 
 impl Drop for InUse {
     fn drop(&mut self) {
         let Some(residency) = self.residency.upgrade() else { return };
-        if residency.holdings.lock().leave(self.db_id, &self.attachment, residency.monotonic.now().into_tokio()) {
-            residency.rescheduled.notify_one();
+        if residency.residency.holdings.lock().leave(self.db_id, &self.attachment, residency.monotonic.now().into_tokio()) {
+            residency.residency.rescheduled.notify_one();
         }
     }
 }
@@ -230,8 +92,8 @@ impl WakeKind {
     }
 }
 
-pub struct Residency {
-    me: Weak<Residency>,
+pub struct NodeServing {
+    me: Weak<NodeServing>,
     monotonic: Arc<dyn Monotonic>,
     acts: Arc<LifecycleActs>,
     seats: Arc<Seats>,
@@ -240,31 +102,16 @@ pub struct Residency {
     databases: Arc<dyn WriterDatabases>,
     jobs: Arc<JobDispatcher>,
     attachments: Arc<dyn LocalAttachments>,
-    holdings: Mutex<Tenancies>,
+    residency: Arc<Residency>,
     /// This node's pool reads: the databases it follows to serve reads of databases it does not write.
     reads: crate::pool_reads::PoolReads,
-    rescheduled: Notify,
-    parking_finished: Notify,
     admission: Admission,
     cover_failures: AtomicU64,
     job_delay: Duration,
     tick: Duration,
 }
 
-/// The agent's answer to [`Seats`]' end of a serving region: the node stops answering for the database before its
-/// writer shuts down.
-pub(super) struct ServingEnd(pub(super) Weak<Residency>);
-
-#[async_trait::async_trait]
-impl ServingEnds for ServingEnd {
-    async fn end(&self, db: Db) {
-        if let Some(residency) = self.0.upgrade() {
-            residency.end_serving(DatabaseId::from(db.0)).await;
-        }
-    }
-}
-
-impl Residency {
+impl NodeServing {
     pub(super) fn new(
         me: Weak<Self>, monotonic: Arc<dyn Monotonic>, acts: Arc<LifecycleActs>, seats: Arc<Seats>,
         presence: Arc<NodePresence>, standing: Receiver<Standing>, databases: Arc<dyn WriterDatabases>,
@@ -277,10 +124,8 @@ impl Residency {
             log: seats.pool_log().clone(), opener: databases.opener().clone(), max_followed: options.admission.max_followed,
         });
         Self {
+            residency: Arc::clone(acts.residency()),
             me, monotonic, acts, seats, presence, standing, databases, jobs, attachments, reads,
-            holdings: Default::default(),
-            rescheduled: Notify::new(),
-            parking_finished: Notify::new(),
             admission,
             cover_failures: AtomicU64::new(0),
             job_delay: options.job_every,
@@ -298,20 +143,20 @@ impl Residency {
     }
 
     pub(super) fn held_page(&self, cursor: Option<DatabaseId>, limit: usize) -> Vec<(DatabaseId, u64)> {
-        self.holdings.lock().after(cursor).take(limit)
-            .map(|(id, tenancy)| (id, tenancy.serving.writer().status().unflushed_bytes))
+        self.residency.holdings.lock().after(cursor).take(limit)
+            .map(|(id, seated)| (id, seated.seat.writer().status().unflushed_bytes))
             .collect()
     }
 
-    pub(super) fn next_deadline(&self) -> Option<Instant> { self.holdings.lock().next_due() }
-    pub(super) async fn rescheduled(&self) { self.rescheduled.notified().await; }
+    pub(super) fn next_deadline(&self) -> Option<Instant> { self.residency.holdings.lock().next_due() }
+    pub(super) async fn rescheduled(&self) { self.residency.rescheduled.notified().await; }
 
     pub fn admission(&self) -> &Admission { &self.admission }
     pub fn cover_failures(&self) -> u64 { self.cover_failures.load(Ordering::Relaxed) }
-    pub fn held_databases(&self) -> Vec<DatabaseId> { self.holdings.lock().held.keys().copied().collect() }
+    pub fn held_databases(&self) -> Vec<DatabaseId> { self.residency.holdings.lock().after(None).map(|(id, _)| id).collect() }
 
     pub(super) fn use_holding_for(&self, db_id: DatabaseId, kind: WakeKind) -> Result<Option<InUse>> {
-        let Some(entered) = self.holdings.lock().enter(db_id, kind) else { return Ok(None) };
+        let Some(entered) = self.residency.holdings.lock().enter(db_id, matches!(kind, WakeKind::Erasure)) else { return Ok(None) };
         Ok(Some(InUse { residency: self.me.clone(), db_id, attachment: entered? }))
     }
 
@@ -417,12 +262,12 @@ impl Residency {
     async fn held_verdict(&self, db_id: DatabaseId, kind: WakeKind, budget: DispatchBudget) -> Option<Result<(Verdict, Option<InUse>)>> {
         let db = Db(db_id.uuid());
         loop {
-            let finished = self.parking_finished.notified();
+            let finished = self.residency.parking_finished.notified();
             let (entered, usage, withdrawn) = {
-                let mut holdings = self.holdings.lock();
-                let entered = holdings.enter(db_id, kind);
-                let current = holdings.get(&db_id)?;
-                (entered, current.usage, handed_off(&current.serving))
+                let mut holdings = self.residency.holdings.lock();
+                let entered = holdings.enter(db_id, matches!(kind, WakeKind::Erasure));
+                let (seated, current) = holdings.get(&db_id)?;
+                (entered, current.usage, handed_off(&seated.seat))
             };
             if let Some(entered) = entered {
                 return Some(match entered {
@@ -431,8 +276,7 @@ impl Residency {
                 });
             }
             if matches!(kind, WakeKind::Erasure) && usage == Usage::Parking {
-                // A concurrent erase can seat the Cold successor after the
-                // idle park. The current seat cannot admit it while closing.
+                // A concurrent erase can seat the Cold successor after the idle park.
                 if budget.run(finished).await.is_none() {
                     return Some(Err(dispatch_unavailable()));
                 }
@@ -516,7 +360,7 @@ impl Residency {
 
     /// The node's own load, as admission reads it.
     fn load(&self) -> Load {
-        let holdings = self.holdings.lock();
+        let holdings = self.residency.holdings.lock();
         Load {
             memory_available: self.attachments.memory().available_bytes() as u64,
             open: holdings.len(),
@@ -534,7 +378,7 @@ impl Residency {
         match self.acts.roll(db, reopening).await {
             Ok(Rolled::InPlace) => {
                 tracing::info!(%db, "The writer rolled onto a fresh segment");
-                let serving = self.holdings.lock().get(&DatabaseId::from(db.0)).map(|tenancy| Arc::clone(&tenancy.serving));
+                let serving = self.residency.holdings.lock().get(&DatabaseId::from(db.0)).map(|(seated, _)| Arc::clone(&seated.seat));
                 if let Some(serving) = serving {
                     self.cover_rolled(db, serving).await;
                 }
@@ -561,7 +405,7 @@ impl Residency {
         // is no longer the one this open or roll left, and its successor covers on its own.
         let Some(tenancy) = self.acts.residency().get(db) else { return };
         let _turn = tenancy.lock_turn().await;
-        let current = self.holdings.lock().get(&DatabaseId::from(db.0)).is_some_and(|tenancy| Arc::ptr_eq(&tenancy.serving, &serving));
+        let current = self.residency.holdings.lock().get(&DatabaseId::from(db.0)).is_some_and(|(seated, _)| Arc::ptr_eq(&seated.seat, &serving));
         if !current { return }
         let flushed = serving.writer().flush().await;
         if let Err(error) = flushed {
@@ -579,7 +423,7 @@ impl Residency {
         let tenancy = self.acts.residency().get(db).ok_or_else(not_held)?;
         let turn = tenancy.lock_turn().await;
         let seated = tenancy.held().ok_or_else(not_held)?;
-        if self.holdings.lock().get(&db_id).is_some_and(|tenancy| Arc::ptr_eq(&tenancy.serving, &seated.seat)) {
+        if self.residency.holdings.lock().get(&db_id).is_some_and(|(current, _)| Arc::ptr_eq(&current.seat, &seated.seat)) {
             return self.use_holding_for(db_id, kind)?.ok_or_else(not_held);
         }
         let started = async {
@@ -596,10 +440,10 @@ impl Residency {
                 placement, permit, feed_key: seated.opened.feed_key.clone(), rolled: seated.opened.rolled, erase_only,
             }).await
         }.await;
-        drop(turn);
         if started.is_err() {
-            self.acts.release(db).await;
+            self.seats.release(db).await;
         }
+        drop(turn);
         started
     }
 
@@ -620,12 +464,13 @@ impl Residency {
         self.attachments.attach(catalog_name(db_id), Arc::clone(serving.handle()), placement, permit, access, self.seats.pool().to_string(), feed_key).await?;
         let now = self.monotonic.now().into_tokio();
         let transient_erase = erase_only.is_some();
-        self.holdings.lock().insert(db_id, Tenancy {
-            serving: Arc::clone(&serving), erase_only, usage: Usage::Serving(1), due: None, appended: None,
+        let attached = self.residency.holdings.lock().attach(db_id, &serving, ServingAttachment {
+            erase_only, usage: Usage::Serving(1), due: None, appended: None,
             jobs: JobPlan::Deferred { recovering: rolled },
         }, now);
+        if !attached { return Err(not_held()); }
         let hold = InUse { residency: self.me.clone(), db_id, attachment: hold_attachment };
-        self.rescheduled.notify_one();
+        self.residency.rescheduled.notify_one();
         if rolled && !transient_erase && let Some(residency) = self.me.upgrade() {
             tokio::spawn(async move { residency.cover_rolled(db, serving).await });
         }
@@ -690,27 +535,10 @@ impl Residency {
         }.await;
         drop(hold);
         if parked {
-            let erase_only = self.holdings.lock().get(&database).is_some_and(|holding| holding.erase_only.is_some());
+            let erase_only = self.residency.holdings.lock().get(&database).is_some_and(|(_, holding)| holding.erase_only.is_some());
             self.park_idle(database, erase_only).await?;
         }
         result
-    }
-
-    /// Closes the node's view of `db_id`: it stops answering for it once the detach returns.
-    async fn close_view(&self, db_id: DatabaseId) {
-        let name = catalog_name(db_id);
-        if self.attachments.attached(&name)
-            && let Err(error) = self.attachments.detach(name).await
-        {
-            tracing::warn!(%db_id, code = %error.code.name, "The local detach failed");
-        }
-    }
-
-    /// Ends this node's serving of `db_id` once its seat ends ([`ServingEnd`]): out of the map and view closed; the
-    /// seat then shuts the writer down, which stops its write pipeline and jobs.
-    async fn end_serving(&self, db_id: DatabaseId) {
-        self.holdings.lock().remove(&db_id);
-        self.close_view(db_id).await;
     }
 
     /// Park of a held database (a drain, a displaced node): `LifecycleActs::park`, whose plan reports what the parked
@@ -725,13 +553,13 @@ impl Residency {
     /// Returns whether the park ran. A serving writer due for reseal is left to the tick's chores.
     async fn park_idle(&self, db_id: DatabaseId, transient_erase: bool) -> Result<bool> {
         let parking = {
-            let mut holdings = self.holdings.lock();
-            let Some(tenancy) = holdings.get_mut(&db_id) else { return Ok(false) };
-            if tenancy.usage != Usage::Serving(0) || tenancy.erase_only.is_some() != transient_erase || tenancy.needs_reseal() {
+            let mut holdings = self.residency.holdings.lock();
+            let Some((seated, tenancy)) = holdings.get_mut(&db_id) else { return Ok(false) };
+            if tenancy.usage != Usage::Serving(0) || tenancy.erase_only.is_some() != transient_erase || needs_reseal(seated, tenancy) {
                 return Ok(false);
             }
             tenancy.usage = Usage::Parking;
-            Parking { residency: self.me.clone(), db_id, attachment: Arc::downgrade(&tenancy.serving) }
+            Parking { residency: self.me.clone(), db_id, attachment: Arc::downgrade(&seated.seat) }
         };
         let parked = self.acts.park(Db(db_id.uuid())).await;
         drop(parking);
@@ -740,10 +568,10 @@ impl Residency {
 
     /// `due`, most unflushed bytes first (§9 Q7).
     pub(super) fn take_due(&self) -> Vec<DatabaseId> {
-        let mut holdings = self.holdings.lock();
+        let mut holdings = self.residency.holdings.lock();
         let mut due = holdings.take_due(self.monotonic.now().into_tokio());
         due.sort_by_cached_key(|db_id| {
-            let unflushed = holdings.get(db_id).map_or(0, |tenancy| tenancy.serving.writer().status().unflushed_bytes);
+            let unflushed = holdings.get(db_id).map_or(0, |(seated, _)| seated.seat.writer().status().unflushed_bytes);
             (std::cmp::Reverse(unflushed), *db_id)
         });
         due
@@ -752,15 +580,15 @@ impl Residency {
     /// Retries an unsettled park within a tick.
     fn visit_soon(&self, db_id: DatabaseId) {
         let at = self.monotonic.now().into_tokio() + self.tick;
-        if self.holdings.lock().schedule(db_id, at) {
-            self.rescheduled.notify_one();
+        if self.residency.holdings.lock().schedule(db_id, at) {
+            self.residency.rescheduled.notify_one();
         }
     }
 
     fn appended(&self, db_id: DatabaseId, attachment: &Weak<Seat>) {
         let now = self.monotonic.now().into_tokio();
-        if self.holdings.lock().record_progress(db_id, attachment, now, self.tick) {
-            self.rescheduled.notify_one();
+        if self.residency.holdings.lock().record_progress(db_id, attachment, now, self.tick) {
+            self.residency.rescheduled.notify_one();
         }
     }
 
@@ -769,8 +597,8 @@ impl Residency {
         let db = Db(db_id.uuid());
         let now = self.monotonic.now().into_tokio();
         let (usage, transient_erase, park_due) = {
-            let holdings = self.holdings.lock();
-            let Some(tenancy) = holdings.get(&db_id) else { return; };
+            let holdings = self.residency.holdings.lock();
+            let Some((_, tenancy)) = holdings.get(&db_id) else { return; };
             (tenancy.usage, tenancy.erase_only.is_some(), (tenancy.usage == Usage::Serving(0)).then_some(now))
         };
         if !transient_erase && usage != Usage::Parking && let Err(error) = self.plan_jobs(db_id).await {
@@ -793,9 +621,9 @@ impl Residency {
         let again = self.chores(db).await;
         let now = self.monotonic.now().into_tokio();
         let notify = {
-            let mut holdings = self.holdings.lock();
-            let Some(tenancy) = holdings.get(&db_id) else { return };
-            let maintenance_due = tenancy.serving.writer().status().roll_due.into_iter()
+            let mut holdings = self.residency.holdings.lock();
+            let Some((seated, tenancy)) = holdings.get(&db_id) else { return };
+            let maintenance_due = seated.seat.writer().status().roll_due.into_iter()
                 .chain(again.then_some(now + self.tick))
                 .min()
                 .map(|due| due.max(now + MIN_TICK));
@@ -804,15 +632,15 @@ impl Residency {
                 .is_some_and(|next| holdings.schedule(db_id, next))
         };
         if notify {
-            self.rescheduled.notify_one();
+            self.residency.rescheduled.notify_one();
         }
     }
 
     /// Publishes an obligation on real writer progress or a recovering seat before that seat can park.
     pub(super) async fn plan_jobs(&self, db_id: DatabaseId) -> Result<()> {
-        let held = self.holdings.lock().get(&db_id).filter(|tenancy| tenancy.erase_only.is_none()
+        let held = self.residency.holdings.lock().get(&db_id).filter(|(_, tenancy)| tenancy.erase_only.is_none()
             && tenancy.jobs.wants_root(tenancy.appended.is_some()))
-            .map(|tenancy| (Arc::clone(&tenancy.serving), tenancy.appended));
+            .map(|(seated, tenancy)| (Arc::clone(&seated.seat), tenancy.appended));
         let Some((serving, appended)) = held else { return Ok(()); };
         let db = Db(db_id.uuid());
         let Some(tenancy) = self.acts.residency().get(db) else { return Ok(()); };
@@ -820,8 +648,8 @@ impl Residency {
         let home = serving.writer().job_root().await?;
         let inputs = JobInputs { home, owners: Vec::new(), appended };
         {
-            let holdings = self.holdings.lock();
-            let Some(current) = holdings.get(&db_id).filter(|tenancy| Arc::ptr_eq(&tenancy.serving, &serving)) else {
+            let holdings = self.residency.holdings.lock();
+            let Some((_, current)) = holdings.get(&db_id).filter(|(seated, _)| Arc::ptr_eq(&seated.seat, &serving)) else {
                 return Ok(());
             };
             if matches!(&current.jobs, JobPlan::Reported(previous) if *previous == inputs) { return Ok(()); }
@@ -830,8 +658,8 @@ impl Residency {
         let delay = i64::try_from(self.job_delay.as_millis()).unwrap_or(i64::MAX);
         let marker = DueMarker::of_db(self.seats.pool().clone(), now.saturating_add(delay), DueKind::Maintenance, db);
         self.seats.registers().timers().arm(&marker, self.presence.node().as_str()).await?;
-        let mut holdings = self.holdings.lock();
-        if let Some(current) = holdings.get_mut(&db_id).filter(|tenancy| Arc::ptr_eq(&tenancy.serving, &serving)) {
+        let mut holdings = self.residency.holdings.lock();
+        if let Some((_, current)) = holdings.get_mut(&db_id).filter(|(seated, _)| Arc::ptr_eq(&seated.seat, &serving)) {
             current.jobs = JobPlan::Reported(inputs);
         }
         Ok(())
@@ -839,12 +667,12 @@ impl Residency {
 
     /// Whether the writer serving `db` here needs its roll (`SeatStatus::needs_reseal`).
     fn needs_reseal(&self, db: Db) -> bool {
-        self.holdings.lock().get(&DatabaseId::from(db.0)).is_some_and(Tenancy::needs_reseal)
+        self.residency.holdings.lock().get(&DatabaseId::from(db.0)).is_some_and(|(seated, attachment)| needs_reseal(seated, attachment))
     }
 
     /// Observes the seated head and retries a writer roll only while it is still owed.
     async fn chores(&self, db: Db) -> bool {
-        let serving = self.holdings.lock().get(&DatabaseId::from(db.0)).map(|tenancy| Arc::clone(&tenancy.serving));
+        let serving = self.residency.holdings.lock().get(&DatabaseId::from(db.0)).map(|(seated, _)| Arc::clone(&seated.seat));
         if let Some(serving) = &serving
             && let Err(error) = serving.writer().observe_head().await
         {
@@ -856,11 +684,6 @@ impl Residency {
         self.needs_reseal(db)
     }
 
-}
-
-/// Storage's adapter handoff fenced and withdrew this database's writer (`SeatStatus::handed_off`).
-pub(super) fn handed_off(serving: &Seat) -> bool {
-    serving.writer().status().handed_off
 }
 
 /// The writer a request for a handed-off database goes to: the one `db`'s checked head names, if not `me`. `None`
@@ -889,28 +712,39 @@ async fn a_cold_read_only_wake_leaves_job_planning_dormant() {
 }
 
 #[cfg(test)]
+fn attach_for_test(
+    residency: &Residency, db: DatabaseId, seat: Arc<Seat>, erase_only: Option<Anomaly>, at: Instant,
+) {
+    use crate::residency::{Opened, Seated, TenancyState};
+
+    residency.tenancy(Db(db.uuid())).swap_state(TenancyState::Held(Seated {
+        seat_version: 1,
+        grant: Default::default(),
+        seat: seat.clone(),
+        kind: if erase_only.is_some() { SeatKind::Erasure } else { SeatKind::Serving },
+        opened: Opened { segment: 1, feed_key: Vec::new(), rolled: false },
+    }));
+    assert!(residency.holdings.lock().attach(db, &seat, ServingAttachment {
+        erase_only, usage: Usage::Serving(0), due: None, appended: None,
+        jobs: JobPlan::Deferred { recovering: false },
+    }, at));
+}
+
+#[cfg(test)]
 #[tokio::test]
 async fn tenancy_cursor_advances_after_a_database_leaves() {
     let cell = crate::test_support::hosted_cell::HostedCell::new(Arc::new(|| Timestamp(10)));
     let ids = [1, 2, 3].map(DatabaseId::from_log_number);
-    let now = Instant::now();
-    let mut holdings = Tenancies::default();
+    let residency = Residency::new(10, 10);
     for id in ids {
         cell.create(id.uuid()).await;
-        holdings.insert(id, Tenancy {
-            serving: Arc::new(Seat::new(cell.reader(id.uuid()).await)),
-            erase_only: None,
-            usage: Usage::Serving(0),
-            due: None,
-            appended: None,
-            jobs: JobPlan::Deferred { recovering: false },
-        }, now);
+        attach_for_test(&residency, id, Arc::new(Seat::new(cell.reader(id.uuid()).await)), None, Instant::now());
     }
 
-    let page: Vec<_> = holdings.after(None).take(2).map(|(id, _)| id).collect();
+    let page: Vec<_> = residency.holdings.lock().after(None).take(2).map(|(id, _)| id).collect();
     assert_eq!(page, ids[..2]);
-    holdings.remove(&ids[1]);
-    assert_eq!(holdings.after(Some(ids[1])).map(|(id, _)| id).collect::<Vec<_>>(), [ids[2]]);
+    residency.tenancy(Db(ids[1].uuid())).swap_state(crate::residency::TenancyState::Released);
+    assert_eq!(residency.holdings.lock().after(Some(ids[1])).map(|(id, _)| id).collect::<Vec<_>>(), [ids[2]]);
 }
 
 #[cfg(test)]
@@ -920,25 +754,18 @@ async fn requests_and_progress_follow_the_owning_attachment() {
     let db = DatabaseId::from_log_number(1);
     cell.create(db.uuid()).await;
     let now = Instant::now();
-    let tenancy = |database| Tenancy {
-        serving: Arc::new(Seat::new(database)),
-        erase_only: None,
-        usage: Usage::Serving(0),
-        due: None,
-        appended: None,
-        jobs: JobPlan::Deferred { recovering: false },
-    };
-    let mut holdings = Tenancies::default();
-    holdings.insert(db, tenancy(cell.reader(db.uuid()).await), now);
-    let old = holdings.enter(db, WakeKind::Demand).unwrap().unwrap();
-    assert_eq!(holdings.requests, 1);
+    let residency = Residency::new(10, 10);
+    attach_for_test(&residency, db, Arc::new(Seat::new(cell.reader(db.uuid()).await)), None, now);
+    let old = residency.holdings.lock().enter(db, false).unwrap().unwrap();
+    assert_eq!(residency.holdings.lock().requests, 1);
 
-    holdings.insert(db, tenancy(cell.reader(db.uuid()).await), now);
-    let replacement = holdings.enter(db, WakeKind::Demand).unwrap().unwrap();
+    attach_for_test(&residency, db, Arc::new(Seat::new(cell.reader(db.uuid()).await)), None, now);
+    let mut holdings = residency.holdings.lock();
+    let replacement = holdings.enter(db, false).unwrap().unwrap();
     holdings.record_progress(db, &old, now, Duration::from_secs(1));
-    assert_eq!(holdings.get(&db).unwrap().appended, None);
+    assert_eq!(holdings.get(&db).unwrap().1.appended, None);
     holdings.record_progress(db, &replacement, now, Duration::from_secs(1));
-    assert_eq!(holdings.get(&db).unwrap().appended, Some(now));
+    assert_eq!(holdings.get(&db).unwrap().1.appended, Some(now));
     assert!(!holdings.leave(db, &old, now));
     assert_eq!(holdings.requests, 1);
     holdings.take_due(now);
@@ -955,22 +782,14 @@ async fn only_erases_can_hold_a_transient_seat_and_the_last_release_makes_it_due
     cell.create(db.uuid()).await;
     let now = Instant::now();
     let deadline = now + Duration::from_secs(60);
-    let mut holdings = Tenancies::default();
-    holdings.insert(db, Tenancy {
-        serving: Arc::new(Seat::new(cell.reader(db.uuid()).await)),
-        erase_only: Some(rtdb_value::error::Anomaly::suspended([1; 16], 1, None)),
-        usage: Usage::Serving(0),
-        due: None,
-        appended: None,
-        jobs: JobPlan::Deferred { recovering: false },
-    }, deadline);
-
-    for kind in [WakeKind::Demand, WakeKind::Takeover] {
-        let refused = holdings.enter(db, kind).expect("held for erasure").expect_err("only erases use a transient seat");
-        assert_eq!(refused.code.name, rtdb_value::error::SUSPENDED, "a suspended database held for erase answers suspended, never NotHere");
-    }
-    let first = holdings.enter(db, WakeKind::Erasure).unwrap().unwrap();
-    let second = holdings.enter(db, WakeKind::Erasure).unwrap().unwrap();
+    let residency = Residency::new(10, 10);
+    let refusal = Anomaly::suspended([1; 16], 1, None);
+    attach_for_test(&residency, db, Arc::new(Seat::new(cell.reader(db.uuid()).await)), Some(refusal), deadline);
+    let mut holdings = residency.holdings.lock();
+    let refused = holdings.enter(db, false).unwrap().unwrap_err();
+    assert_eq!(refused.code.name, rtdb_value::error::SUSPENDED);
+    let first = holdings.enter(db, true).unwrap().unwrap();
+    let second = holdings.enter(db, true).unwrap().unwrap();
     assert!(!holdings.leave(db, &first, now));
     assert_eq!(holdings.next_due(), Some(deadline));
     assert!(holdings.leave(db, &second, now));

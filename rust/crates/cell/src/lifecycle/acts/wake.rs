@@ -65,7 +65,7 @@ impl LifecycleActs {
             let _turn = tenancy.lock_turn().await;
             self.heads.fence_for_move(db).await
         };
-        self.residency.prune_if_released(db);
+
         Ok(if moved? { Outcome::Redirect { writer: to } } else { Outcome::Done })
     }
 
@@ -77,7 +77,7 @@ impl LifecycleActs {
             let _turn = tenancy.lock_turn().await;
             self.heads.release(db).await;
         }
-        self.residency.prune_if_released(db);
+
     }
 
     /// Where `db`'s head leaves this node, read without the turn: `None` when it does not exist.

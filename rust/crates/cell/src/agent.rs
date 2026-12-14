@@ -48,7 +48,7 @@ use admission::AdmissionOptions;
 use mover::Mover;
 use pool_acts::PoolActs;
 use rtdb_database::attached::LocalAttachments;
-use residency::{JOB_RETRY_INTERVALS, Residency, ServingEnd};
+use residency::{JOB_RETRY_INTERVALS, NodeServing};
 
 const DISPLACED_PARK_DEADLINE: Duration = Duration::from_secs(30);
 /// How long a node waits to reach one control replica before it tries the next.
@@ -58,7 +58,7 @@ const CONTROL_DIAL: Duration = Duration::from_secs(2);
 /// node admission and parks every held database within the bounded deadline (Pass C §3.3, T25a).
 struct NodeDisplacedDrain {
     draining: Arc<AtomicBool>,
-    residency: OnceLock<Weak<Residency>>,
+    residency: OnceLock<Weak<NodeServing>>,
 }
 
 impl NodeDisplacedDrain {
@@ -66,7 +66,7 @@ impl NodeDisplacedDrain {
         Self { draining, residency: OnceLock::new() }
     }
 
-    fn bind_residency(&self, residency: Weak<Residency>) {
+    fn bind_residency(&self, residency: Weak<NodeServing>) {
         let _ = self.residency.set(residency);
     }
 }
@@ -141,7 +141,7 @@ impl NodePresence {
         Ok(Self { wall, pool, node, rank_id, membership, registers, domain, agent, drain, ttl, draining })
     }
 
-    pub(super) fn bind_residency(&self, residency: Weak<Residency>) {
+    pub(super) fn bind_residency(&self, residency: Weak<NodeServing>) {
         self.drain.bind_residency(residency);
     }
 
@@ -319,7 +319,7 @@ impl Default for AgentOptions {
 }
 
 pub struct Agent {
-    residency: Arc<Residency>,
+    residency: Arc<NodeServing>,
     presence: Arc<NodePresence>,
     membership_client: crate::membership::MembershipClient,
     mover: Arc<Mover>,
@@ -371,7 +371,7 @@ impl Agent {
         )?);
         // The agent's `Admission` bounds the node's residency (memory, opens, writes in flight); the tenancy
         // registry adds none of its own.
-        let tenancies = Arc::new(crate::residency::Residency::new(usize::MAX, usize::MAX));
+        let tenancies = Arc::new(crate::residency::Residency::new(usize::MAX, usize::MAX).with_attachments(Arc::clone(&attachments)));
         let route_control = Arc::new(crate::control::ControlLifecycleClient::new(
             registers.control_records(),
             crate::peer::Dialer::new(network.clone(), identity.clone(), crate::control::ACT_TIMEOUT, Arc::clone(&wall))?,
@@ -382,7 +382,7 @@ impl Agent {
             let seats = Arc::new(Seats::new(SeatsParts {
                 cell: cell_id.clone(), pool: pool.clone(), node: presence.node().clone(), me: writer_key, own: log.clone(),
                 databases: databases.clone(), registers: registers.clone(), residency: Arc::clone(&tenancies),
-                ends: Arc::new(ServingEnd(me.clone())),
+
             }));
             let heads = PoolHeads::new(cell_id.clone(), pool.clone(), log.clone(), Arc::clone(&logs.pools), registers.control_records());
             let node_heads = Arc::new(NodeHeads::new(heads, Arc::clone(&seats), Arc::clone(&logs.pools), Arc::clone(&monotonic)));
@@ -392,7 +392,7 @@ impl Agent {
                 registers.control_records().with_route_control(route_control), reporter, node_heads,
                 databases.opener().legal_erasure_bound(),
             ));
-            Residency::new(
+            NodeServing::new(
                 me.clone(), Arc::clone(&monotonic), acts, seats, presence.clone(), standing, databases.clone(),
                 jobs, attachments, &options,
             )
@@ -451,7 +451,7 @@ impl Agent {
             &self.presence.registers.control_records(), self.seats().cell(), self.pool(), self.presence.wall.as_ref(), peer,
         ).await
     }
-    pub fn residency(&self) -> &Residency { &self.residency }
+    pub fn residency(&self) -> &NodeServing { &self.residency }
     pub fn mover(&self) -> &Mover { &self.mover }
     pub fn due_runner(&self) -> &Arc<DueRunner> { &self.due_runner }
     /// The placement-owner resolver the pool's fired-index check reads a row's slot through (SHARD-v2 R12).

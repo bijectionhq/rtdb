@@ -83,7 +83,7 @@ impl LifecycleActs {
                 Standing::Live { .. } => self.heads.resolve_restore_time(db, as_of_micros).await,
             }
         };
-        self.residency.prune_if_released(db);
+
         resolved
     }
 }

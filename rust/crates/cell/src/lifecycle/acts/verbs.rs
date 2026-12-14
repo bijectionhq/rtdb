@@ -173,7 +173,7 @@ impl LifecycleActs {
             let _turn = tenancy.lock_turn().await;
             self.birth_under_turn(db, &tenancy, plan, named, claim).await
         };
-        self.residency.prune_if_released(db);
+
         born
     }
 
@@ -255,7 +255,7 @@ impl LifecycleActs {
         let tenancy = self.residency.tenancy(db);
         let _turn = tenancy.lock_turn().await;
         tenancy.swap_state(TenancyState::Released);
-        self.residency.prune_if_released(db);
+
         self.write_post_seal_records(db, records).await?;
         self.due_reporter.report(db.0, crate::due::ReportPosition::sealed(version, Lsn(lsn)), exact).await?;
         self.heads.run_hygiene(db).await
@@ -338,7 +338,7 @@ impl LifecycleActs {
             let _turn = tenancy.lock_turn().await;
             self.prepare_fork_under_turn(child, &tenancy, fork).await
         };
-        self.residency.prune_if_released(child);
+
         prepared
     }
 
@@ -404,7 +404,7 @@ impl LifecycleActs {
             let _turn = tenancy.lock_turn().await;
             self.attach_under_turn(db, name).await
         };
-        self.residency.prune_if_released(db);
+
         attached
     }
 
@@ -468,7 +468,7 @@ impl LifecycleActs {
             let _turn = tenancy.lock_turn().await;
             self.discard_under_turn(child, order, &target).await
         };
-        self.residency.prune_if_released(child);
+
         discarded
     }
 
@@ -1027,7 +1027,7 @@ impl LifecycleActs {
             let _turn = tenancy.lock_turn().await;
             self.clear_quarantine_locked(db, &tenancy, seal).await
         };
-        self.residency.prune_if_released(db);
+
         cleared
     }
 
@@ -1084,7 +1084,7 @@ impl LifecycleActs {
             let _turn = tenancy.lock_turn().await;
             self.end_unbound_locked(db, &tenancy).await
         };
-        self.residency.prune_if_released(db);
+
         ended
     }
 

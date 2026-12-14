@@ -1,19 +1,18 @@
-//! Node residency Monitor registry (`Residency`) and per-database Monitor (`Tenancy`)
-//! (Pass C §1.3, §2, §3.2, T18, I05-05, I02-11).
-//!
-//! Each database on a node has at most one [`Tenancy`] Monitor holding:
-//! - one sealed [`TenancyState`] value swapped whole (`Waking | Held | Parking | Released`), and
-//! - the database's single async turn lock (`tokio::sync::Mutex<()>`).
-//!
-//! There are no separate `held` and `turns` side maps and no `hold_turn`.
+//! Node residency monitor for lifecycle turns and serving attachments.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, ops::Bound::{Excluded, Unbounded}, time::Duration};
 use std::sync::{
-    Arc,
+    Arc, Weak,
     atomic::{AtomicUsize, Ordering},
 };
 
 use parking_lot::Mutex;
+use rtdb_database::attached::LocalAttachments;
+use rtdb_maintenance::jobs::JobRoot;
+use rtdb_value::coord::DatabaseId;
+use tokio::{sync::Notify, time::Instant};
+
+use crate::{due_runner::Deadlines, peer::catalog_name};
 use rtdb_store::register::Db;
 use rtdb_value::error::{Anomaly, Overload, Result};
 use rtdb_writer::SeatGrant;
@@ -80,7 +79,7 @@ impl Seated {
     pub fn transient_erase(&self) -> bool { matches!(self.kind, SeatKind::Erasure) }
 }
 
-/// Sealed per-database tenancy state swapped whole inside [`Tenancy`].
+/// A snapshot of the database's lifecycle state.
 #[derive(Clone)]
 pub enum TenancyState {
     Waking {
@@ -110,50 +109,217 @@ impl std::fmt::Debug for TenancyState {
     }
 }
 
-/// Per-database Monitor holding one sealed [`TenancyState`] swapped whole plus the database's
-/// sole async lifecycle turn.
+/// A handle to an entry, keeping its turn stable until the last caller leaves.
 pub struct Tenancy {
     db: Db,
-    state: Mutex<TenancyState>,
-    turn: Arc<tokio::sync::Mutex<()>>,
+    holdings: Arc<Mutex<Holdings>>,
+    turn: Option<Arc<tokio::sync::Mutex<()>>>,
 }
 
 impl Tenancy {
-    pub fn new(db: Db, initial: TenancyState) -> Self {
-        Self { db, state: Mutex::new(initial), turn: Arc::new(tokio::sync::Mutex::new(())) }
-    }
-
     pub const fn db(&self) -> Db { self.db }
 
-    /// Acquires the database's sole turn lock.
-    pub async fn lock_turn(&self) -> tokio::sync::OwnedMutexGuard<()> {
-        Arc::clone(&self.turn).lock_owned().await
+    pub async fn lock_turn(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.turn.as_ref().expect("live tenancy owns its turn").lock().await
     }
 
-    /// Atomically swaps the whole [`TenancyState`] value and returns the prior state.
     pub fn swap_state(&self, next: TenancyState) -> TenancyState {
-        std::mem::replace(&mut *self.state.lock(), next)
+        self.holdings.lock().swap_state(self.db, next)
     }
 
-    /// Reads a snapshot of the current [`TenancyState`].
     pub fn state(&self) -> TenancyState {
-        self.state.lock().clone()
+        self.holdings.lock().entries[&self.db].state.clone()
     }
 
-    /// The seated writer iff currently [`TenancyState::Held`].
     pub fn held(&self) -> Option<Seated> {
-        match &*self.state.lock() {
-            TenancyState::Held(seated) => Some(seated.clone()),
+        match self.state() {
+            TenancyState::Held(seated) => Some(seated),
             _ => None,
         }
     }
+}
 
-    pub fn is_released(&self) -> bool {
-        matches!(*self.state.lock(), TenancyState::Released)
+impl Drop for Tenancy {
+    fn drop(&mut self) {
+        let mut holdings = self.holdings.lock();
+        drop(self.turn.take());
+        let entry = &holdings.entries[&self.db];
+        if matches!(entry.state, TenancyState::Released) && Arc::strong_count(&entry.turn) == 1 {
+            holdings.entries.remove(&self.db);
+        }
     }
 }
 
-/// RAII permit accounting for one concurrent wake in flight against [`Residency`].
+struct Entry {
+    state: TenancyState,
+    turn: Arc<tokio::sync::Mutex<()>>,
+    attachment: Option<ServingAttachment>,
+}
+
+impl Default for Entry {
+    fn default() -> Self {
+        Self { state: TenancyState::Released, turn: Arc::default(), attachment: None }
+    }
+}
+
+pub(crate) struct ServingAttachment {
+    pub(crate) erase_only: Option<Anomaly>,
+    pub(crate) usage: Usage,
+    pub(crate) due: Option<Instant>,
+    pub(crate) appended: Option<Instant>,
+    pub(crate) jobs: JobPlan,
+}
+
+pub(crate) fn needs_reseal(seated: &Seated, attached: &ServingAttachment) -> bool {
+    attached.erase_only.is_none() && seated.seat.writer().status().needs_reseal
+}
+
+pub(crate) fn handed_off(serving: &Seat) -> bool {
+    serving.writer().status().handed_off
+}
+
+#[derive(PartialEq, Eq)]
+pub(crate) struct JobInputs {
+    pub(crate) home: Option<JobRoot>,
+    pub(crate) owners: Vec<JobRoot>,
+    pub(crate) appended: Option<Instant>,
+}
+
+pub(crate) enum JobPlan {
+    Deferred { recovering: bool },
+    Reported(JobInputs),
+}
+
+impl JobPlan {
+    pub(crate) fn wants_root(&self, wrote: bool) -> bool {
+        !matches!(self, Self::Deferred { recovering: false }) || wrote
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Usage {
+    Serving(usize),
+    Parking,
+}
+
+impl Usage {
+    fn requests(self) -> usize {
+        match self { Self::Serving(requests) => requests, Self::Parking => 0 }
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct Holdings {
+    entries: BTreeMap<Db, Entry>,
+    deadlines: Deadlines<DatabaseId>,
+    pub(crate) requests: usize,
+    attached: usize,
+    occupied: usize,
+}
+
+impl Holdings {
+    fn swap_state(&mut self, db: Db, next: TenancyState) -> TenancyState {
+        self.remove_attachment(DatabaseId::from(db.0));
+        let occupied = !matches!(next, TenancyState::Released);
+        let previous = std::mem::replace(&mut self.entries.get_mut(&db).expect("tenancy handle owns the entry").state, next);
+        self.occupied += usize::from(occupied);
+        self.occupied -= usize::from(!matches!(previous, TenancyState::Released));
+        previous
+    }
+
+    pub(crate) fn get(&self, id: &DatabaseId) -> Option<(&Seated, &ServingAttachment)> {
+        let entry = self.entries.get(&Db(id.uuid()))?;
+        let TenancyState::Held(seated) = &entry.state else { return None };
+        Some((seated, entry.attachment.as_ref()?))
+    }
+
+    pub(crate) fn get_mut(&mut self, id: &DatabaseId) -> Option<(&Seated, &mut ServingAttachment)> {
+        let entry = self.entries.get_mut(&Db(id.uuid()))?;
+        let TenancyState::Held(seated) = &entry.state else { return None };
+        Some((seated, entry.attachment.as_mut()?))
+    }
+
+    pub(crate) fn len(&self) -> usize { self.attached }
+
+    pub(crate) fn after(&self, cursor: Option<DatabaseId>) -> impl Iterator<Item = (DatabaseId, &Seated)> {
+        self.entries.range((cursor.map_or(Unbounded, |id| Excluded(Db(id.uuid()))), Unbounded))
+            .filter_map(|(&db, entry)| match (&entry.state, &entry.attachment) {
+                (TenancyState::Held(seated), Some(_)) => Some((DatabaseId::from(db.0), seated)),
+                _ => None,
+            })
+    }
+
+    pub(crate) fn attach(
+        &mut self, id: DatabaseId, seat: &Arc<Seat>, mut attachment: ServingAttachment, first_visit: Instant,
+    ) -> bool {
+        let Some(entry) = self.entries.get_mut(&Db(id.uuid())) else { return false };
+        if !matches!(&entry.state, TenancyState::Held(seated) if Arc::ptr_eq(&seated.seat, seat)) || entry.attachment.is_some() {
+            return false;
+        }
+        self.deadlines.schedule(id, &mut attachment.due, first_visit);
+        self.requests += attachment.usage.requests();
+        self.attached += 1;
+        entry.attachment = Some(attachment);
+        true
+    }
+
+    fn remove_attachment(&mut self, id: DatabaseId) {
+        if let Some(mut attachment) = self.entries.get_mut(&Db(id.uuid())).and_then(|entry| entry.attachment.take()) {
+            self.deadlines.unschedule(id, &mut attachment.due);
+            self.requests -= attachment.usage.requests();
+            self.attached -= 1;
+        }
+    }
+
+    pub(crate) fn enter(&mut self, id: DatabaseId, erasure: bool) -> Option<Result<Weak<Seat>>> {
+        let (seated, attachment) = self.get_mut(&id)?;
+        if let Some(suspended) = &attachment.erase_only && !erasure {
+            return Some(Err(suspended.clone()));
+        }
+        if handed_off(&seated.seat) { return None; }
+        let Usage::Serving(requests) = &mut attachment.usage else { return None };
+        *requests += 1;
+        let seat = Arc::downgrade(&seated.seat);
+        self.requests += 1;
+        Some(Ok(seat))
+    }
+
+    pub(crate) fn leave(&mut self, id: DatabaseId, seat: &Weak<Seat>, now: Instant) -> bool {
+        let Some((seated, attachment)) = self.get_mut(&id) else { return false };
+        if !seat.ptr_eq(&Arc::downgrade(&seated.seat)) { return false; }
+        let Usage::Serving(requests) = &mut attachment.usage else { return false };
+        *requests -= 1;
+        let visit = *requests == 0 || needs_reseal(seated, attachment);
+        self.requests -= 1;
+        visit && self.schedule(id, now)
+    }
+
+    pub(crate) fn record_progress(&mut self, id: DatabaseId, seat: &Weak<Seat>, now: Instant, tick: Duration) -> bool {
+        let Some((seated, attachment)) = self.get_mut(&id) else { return false };
+        if !seat.ptr_eq(&Arc::downgrade(&seated.seat)) { return false; }
+        attachment.appended = Some(now);
+        self.schedule(id, now + tick)
+    }
+
+    pub(crate) fn schedule(&mut self, id: DatabaseId, at: Instant) -> bool {
+        let Some(attachment) = self.entries.get_mut(&Db(id.uuid())).and_then(|entry| entry.attachment.as_mut()) else {
+            return false;
+        };
+        self.deadlines.schedule(id, &mut attachment.due, at)
+    }
+
+    pub(crate) fn take_due(&mut self, now: Instant) -> Vec<DatabaseId> {
+        let due = self.deadlines.take_due(now);
+        for id in &due {
+            if let Some((_, attachment)) = self.get_mut(id) { attachment.due = None; }
+        }
+        due
+    }
+
+    pub(crate) fn next_due(&self) -> Option<Instant> { self.deadlines.next() }
+}
+
+/// RAII permit accounting for one concurrent wake in flight.
 pub struct WakePermit {
     in_flight: Arc<AtomicUsize>,
 }
@@ -164,10 +330,11 @@ impl Drop for WakePermit {
     }
 }
 
-/// Node Monitor registry `Db -> Arc<Tenancy>` that IS the set of held databases and owns node
-/// residency admission limits (Pass C §2, §3.2, T18).
 pub struct Residency {
-    tenancies: Mutex<BTreeMap<Db, Arc<Tenancy>>>,
+    pub(crate) holdings: Arc<Mutex<Holdings>>,
+    pub(crate) rescheduled: Notify,
+    pub(crate) parking_finished: Notify,
+    attachments: Option<Arc<dyn LocalAttachments>>,
     max_held: usize,
     max_wakes_in_flight: usize,
     wakes_in_flight: Arc<AtomicUsize>,
@@ -176,75 +343,62 @@ pub struct Residency {
 impl Residency {
     pub fn new(max_held: usize, max_wakes_in_flight: usize) -> Self {
         Self {
-            tenancies: Mutex::new(BTreeMap::new()),
+            holdings: Arc::default(),
+            rescheduled: Notify::new(),
+            parking_finished: Notify::new(),
+            attachments: None,
             max_held: max_held.max(1),
             max_wakes_in_flight: max_wakes_in_flight.max(1),
             wakes_in_flight: Arc::new(AtomicUsize::new(0)),
         }
     }
 
-    /// Returns the existing [`Tenancy`] for `db` or inserts a new `Released` entry.
-    pub fn tenancy(&self, db: Db) -> Arc<Tenancy> {
-        let mut map = self.tenancies.lock();
-        Arc::clone(map.entry(db).or_insert_with(|| Arc::new(Tenancy::new(db, TenancyState::Released))))
+    pub(crate) fn with_attachments(mut self, attachments: Arc<dyn LocalAttachments>) -> Self {
+        self.attachments = Some(attachments);
+        self
     }
 
-    pub fn get(&self, db: Db) -> Option<Arc<Tenancy>> {
-        self.tenancies.lock().get(&db).cloned()
+    pub fn tenancy(&self, db: Db) -> Tenancy {
+        let turn = Arc::clone(&self.holdings.lock().entries.entry(db).or_default().turn);
+        Tenancy { db, holdings: Arc::clone(&self.holdings), turn: Some(turn) }
     }
 
-    /// Admits a wake against the node's `max_held` and `max_wakes_in_flight` bounds.
-    pub fn admit_wake(&self, db: Db) -> Result<WakePermit> {
-        let held_count = {
-            let map = self.tenancies.lock();
-            if map.get(&db).is_some_and(|t| !t.is_released()) {
-                0
-            } else {
-                map.values().filter(|t| !t.is_released()).count()
+    pub fn get(&self, db: Db) -> Option<Tenancy> {
+        let turn = Arc::clone(&self.holdings.lock().entries.get(&db)?.turn);
+        Some(Tenancy { db, holdings: Arc::clone(&self.holdings), turn: Some(turn) })
+    }
+
+    /// Withdraws request admission before closing the local view.
+    pub(crate) async fn stop_serving(&self, db: Db) {
+        let id = DatabaseId::from(db.0);
+        self.holdings.lock().remove_attachment(id);
+        if let Some(attachments) = &self.attachments {
+            let name = catalog_name(id);
+            if attachments.attached(&name) && let Err(error) = attachments.detach(name).await {
+                tracing::warn!(db_id = %id, code = %error.code.name, "The local detach failed");
             }
-        };
-        if held_count >= self.max_held {
+        }
+    }
+
+    pub fn admit_wake(&self, db: Db) -> Result<WakePermit> {
+        let holdings = self.holdings.lock();
+        let occupied = holdings.entries.get(&db).is_some_and(|entry| !matches!(entry.state, TenancyState::Released));
+        if !occupied && holdings.occupied >= self.max_held {
             return Err(ResidencyOverload::AwakeState.into_anomaly());
         }
-        let mut current = self.wakes_in_flight.load(Ordering::Acquire);
-        loop {
-            if current >= self.max_wakes_in_flight {
-                return Err(ResidencyOverload::WakesInFlight.into_anomaly());
-            }
-            match self.wakes_in_flight.compare_exchange_weak(
-                current,
-                current + 1,
-                Ordering::AcqRel,
-                Ordering::Acquire,
-            ) {
-                Ok(_) => return Ok(WakePermit { in_flight: Arc::clone(&self.wakes_in_flight) }),
-                Err(actual) => current = actual,
-            }
-        }
+        self.wakes_in_flight.fetch_update(Ordering::AcqRel, Ordering::Acquire, |current| {
+            (current < self.max_wakes_in_flight).then(|| current + 1)
+        }).map_err(|_| ResidencyOverload::WakesInFlight.into_anomaly())?;
+        Ok(WakePermit { in_flight: Arc::clone(&self.wakes_in_flight) })
     }
 
-    /// Removes `db` from the registry once its [`Tenancy`] is [`TenancyState::Released`].
-    pub fn prune_if_released(&self, db: Db) -> bool {
-        let mut map = self.tenancies.lock();
-        if map.get(&db).is_some_and(|t| t.is_released()) {
-            map.remove(&db);
-            return true;
-        }
-        false
-    }
-
-    /// Every database currently held (non-`Released`) on this node.
     pub fn held_databases(&self) -> Vec<Db> {
-        self.tenancies
-            .lock()
-            .iter()
-            .filter_map(|(&db, tenancy)| (!tenancy.is_released()).then_some(db))
+        self.holdings.lock().entries.iter()
+            .filter_map(|(&db, entry)| (!matches!(entry.state, TenancyState::Released)).then_some(db))
             .collect()
     }
 
-    pub fn held_count(&self) -> usize {
-        self.tenancies.lock().values().filter(|t| !t.is_released()).count()
-    }
+    pub fn held_count(&self) -> usize { self.holdings.lock().occupied }
 }
 
 #[cfg(test)]
@@ -253,26 +407,24 @@ mod tests {
     use uuid::Uuid;
 
     #[tokio::test]
-    async fn residency_swaps_tenancy_state_and_enforces_admission_limits() {
+    async fn releasing_a_tenancy_preserves_its_turn_for_waiting_callers() {
         let residency = Residency::new(2, 1);
-        let db1 = Db(Uuid::from_u128(1));
-        let db2 = Db(Uuid::from_u128(2));
-
-        let permit = residency.admit_wake(db1).unwrap();
-        assert_eq!(
-            residency.admit_wake(db2).err().unwrap().code.name,
-            "rtdb/overloaded-wakes-in-flight"
-        );
-        drop(permit);
-
-        let t1 = residency.tenancy(db1);
-        let _turn = t1.lock_turn().await;
-        t1.swap_state(TenancyState::Waking { expected_version: 1 });
-        assert_eq!(residency.held_databases(), vec![db1]);
-        assert!(!residency.prune_if_released(db1));
-
-        t1.swap_state(TenancyState::Released);
-        assert!(residency.prune_if_released(db1));
-        assert!(residency.held_databases().is_empty());
+        let db = Db(Uuid::from_u128(1));
+        let tenancy = residency.tenancy(db);
+        let waiting = residency.tenancy(db);
+        let turn = tenancy.lock_turn().await;
+        tenancy.swap_state(TenancyState::Waking { expected_version: 1 });
+        assert_eq!(residency.held_databases(), [db]);
+        tenancy.swap_state(TenancyState::Released);
+        let arriving = residency.tenancy(db);
+        assert!(waiting.turn.as_ref().unwrap().try_lock().is_err());
+        assert!(arriving.turn.as_ref().unwrap().try_lock().is_err());
+        drop(turn);
+        drop((tenancy, arriving));
+        waiting.swap_state(TenancyState::Waking { expected_version: 2 });
+        assert_eq!(residency.held_count(), 1);
+        waiting.swap_state(TenancyState::Released);
+        drop(waiting);
+        assert!(residency.get(db).is_none());
     }
 }

@@ -7,7 +7,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{decide::Outcome, lifecycle::{DispatchBudget, dispatch_unavailable}, membership::WriterPeer, peer::{self, Answer, Dialer, NodeRef, Request, Verdict}};
 
-use super::{NodePresence, residency::{InUse, Residency, WakeKind, not_held}};
+use super::{NodePresence, residency::{InUse, NodeServing, WakeKind, not_held}};
 
 const TAKEOVER_WITHIN: Duration = Duration::from_secs(30);
 /// How long a read waits for a follower to accept its relay before it tries the next one.
@@ -27,7 +27,7 @@ pub enum AdapterWriter {
 
 pub struct Mover {
     wall: Arc<dyn WallClock>,
-    residency: Arc<Residency>,
+    residency: Arc<NodeServing>,
     presence: Arc<NodePresence>,
     dialer: Dialer,
     /// Dials the followers reads are relayed to.
@@ -38,7 +38,7 @@ pub struct Mover {
 
 impl Mover {
     pub(super) fn new(
-        network: Arc<dyn rtdb_net::Network>, identity: NodeIdentity, wall: Arc<dyn WallClock>, residency: Arc<Residency>,
+        network: Arc<dyn rtdb_net::Network>, identity: NodeIdentity, wall: Arc<dyn WallClock>, residency: Arc<NodeServing>,
         presence: Arc<NodePresence>, drain_per_second: u32, exit: CancellationToken,
     ) -> Result<Self> {
         Ok(Self {

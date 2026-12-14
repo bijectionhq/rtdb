@@ -173,13 +173,6 @@ pub fn seat_refused(db: Db, refusal: Refusal) -> Anomaly {
     }
 }
 
-/// The end of the serving region of a writer seated here (Pass C §3.2): the node stops answering for the database
-/// (its view closes and its serving bookkeeping goes) before the writer shuts down. The agent's residency answers it.
-#[async_trait::async_trait]
-pub trait ServingEnds: Send + Sync {
-    async fn end(&self, db: Db);
-}
-
 /// What a fenced roll holds while it tears the writer down and seats a fresh one: the agent's reopen of the
 /// database's serving attachment, so a session reads on across the roll. A roll in place reopens nothing.
 pub type Reopening = Box<dyn FnOnce() -> Box<dyn Send> + Send>;
@@ -199,7 +192,6 @@ pub struct SeatsParts {
     pub databases: Arc<dyn WriterDatabases>,
     pub registers: Registers,
     pub residency: Arc<Residency>,
-    pub ends: Arc<dyn ServingEnds>,
 }
 
 /// Passive writer-bound authority of one pool node (Pass C §3.2: the acting node owns head authority).
@@ -213,16 +205,15 @@ pub struct Seats {
     registers: Registers,
     records: ControlRecords,
     residency: Arc<Residency>,
-    ends: Arc<dyn ServingEnds>,
     fresh: FreshProbes,
 }
 
 impl Seats {
     pub fn new(parts: SeatsParts) -> Self {
-        let SeatsParts { cell, pool, node, me, own, databases, registers, residency, ends } = parts;
+        let SeatsParts { cell, pool, node, me, own, databases, registers, residency } = parts;
         let fresh = FreshProbes::new(own.clone());
         let records = registers.control_records();
-        Self { cell, pool, node, me, own, databases, registers, records, residency, ends, fresh }
+        Self { cell, pool, node, me, own, databases, registers, records, residency, fresh }
     }
 
     pub fn me(&self) -> KeyDigest { self.me }
@@ -279,9 +270,9 @@ impl Seats {
     pub async fn release(&self, db: Db) {
         let Some(tenancy) = self.residency.get(db) else { return };
         let prior = tenancy.swap_state(TenancyState::Released);
-        self.residency.prune_if_released(db);
+
         if let TenancyState::Held(Seated { seat, .. }) = prior {
-            self.ends.end(db).await;
+            self.residency.stop_serving(db).await;
             if let Err(error) = seat.shutdown().await {
                 tracing::warn!(target: "rtdb_multi::cell", %db, code = %error.code.name, "The writer did not shut down cleanly");
             }
@@ -561,7 +552,7 @@ impl Seats {
     /// this node. Answers whether this node held a writer to fence.
     pub async fn fence_for_move(&self, db: Db) -> Result<bool> {
         let Some(serving) = self.held(db) else { return Ok(false) };
-        self.ends.end(db).await;
+        self.residency.stop_serving(db).await;
         let fenced = match serving.fence_for_move().await {
             Ok(_) => Ok(()),
             Err(error) => match self.observe(db).await? {

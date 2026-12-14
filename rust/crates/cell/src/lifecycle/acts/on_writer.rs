@@ -67,7 +67,7 @@ impl LifecycleActs {
             let _turn = tenancy.lock_turn().await;
             self.on_writer_locked(db, &tenancy, act).await
         };
-        self.residency.prune_if_released(db);
+
         acted
     }
 

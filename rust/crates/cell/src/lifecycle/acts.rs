@@ -402,7 +402,7 @@ impl LifecycleActs {
             mark: Quarantine { evidence_digest: digest, verified_through: None },
         }).await?;
         tenancy.swap_state(TenancyState::Released);
-        self.residency.prune_if_released(db);
+
         Ok(())
     }
 
@@ -449,7 +449,7 @@ impl LifecycleActs {
         // hygiene failures are retried separately without leaving a seat held on Suspended/Ended.
         if releases_tenancy {
             tenancy.swap_state(TenancyState::Released);
-            self.residency.prune_if_released(db);
+
         }
 
         // 3. Create-only post-seal record writes.

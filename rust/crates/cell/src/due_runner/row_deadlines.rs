@@ -543,7 +543,7 @@ mod tests {
                 acts::LifecycleActs,
                 node_heads::NodeHeads,
                 pool_heads::PoolHeads,
-                seats::{Seats, SeatsParts, ServingEnds},
+                seats::{Seats, SeatsParts},
             },
             name::DatabaseName,
             records::{LifecycleOutcome, Relocation, RouteClaim, RouteGeneration},
@@ -580,11 +580,7 @@ mod tests {
             fn collection(&self) -> &crate::erasure_bridge::DomainCollection { &self.collection }
             fn jobs(&self) -> &Arc<rtdb_maintenance::jobs::DomainJobs> { &self.jobs }
         }
-        struct NoopEnds;
-        #[async_trait::async_trait]
-        impl ServingEnds for NoopEnds {
-            async fn end(&self, _: Db) {}
-        }
+
 
         let cell = HostedCell::new(Arc::new(|| Timestamp(100)));
         let objects = Arc::clone(cell.store());
@@ -626,7 +622,6 @@ mod tests {
                 databases: Arc::clone(&databases),
                 registers: registers.clone(),
                 residency: Arc::clone(&residency),
-                ends: Arc::new(NoopEnds),
             }));
             let heads = PoolHeads::new(Cell::new("cell"), pool.clone(), own, logs.clone(), registers.control_records());
             let node_heads = Arc::new(NodeHeads::new(heads, seats, logs.clone(), Arc::clone(&monotonic)));

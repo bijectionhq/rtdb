@@ -46,7 +46,7 @@ pub(crate) use rtdb_cell::lifecycle::acts::{Created, LifecycleActs};
 pub(crate) use rtdb_cell::lifecycle::desk::IdClaim;
 pub(crate) use rtdb_cell::lifecycle::node_heads::NodeHeads;
 pub(crate) use rtdb_cell::lifecycle::pool_heads::PoolHeads;
-pub(crate) use rtdb_cell::lifecycle::seats::{SeatKind, Seats, SeatsParts, ServingEnds};
+pub(crate) use rtdb_cell::lifecycle::seats::{SeatKind, Seats, SeatsParts};
 pub(crate) use rtdb_cell::name::DatabaseName;
 pub(crate) use rtdb_cell::records::{DatabaseClass, LifecycleOutcome, MemberRecord, MemberRole};
 pub(crate) use rtdb_cell::registers::Registers;
@@ -258,12 +258,6 @@ impl WriterDatabases for TestDatabases {
     }
 }
 
-struct NoServingEnds;
-
-#[async_trait]
-impl ServingEnds for NoServingEnds {
-    async fn end(&self, _db: Db) {}
-}
 
 // -------------------------------------------------------------------------------------------------
 // Logs
@@ -786,7 +780,6 @@ fn node_with_logs<L>(
         databases: Arc::clone(&databases),
         registers: registers.clone(),
         residency: Arc::clone(&tenancies),
-        ends: Arc::new(NoServingEnds),
     }));
     let pool_heads = PoolHeads::new(
         cell.clone(),
