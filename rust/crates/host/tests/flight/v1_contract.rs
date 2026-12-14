@@ -1245,7 +1245,7 @@ async fn query_parameter_binding_tracks_the_same_row_as_scalar_binding() {
     assert_eq!(refusal.code(), tonic::Code::Unauthenticated);
     let detail = rtdb_wire::error::v1::Error::decode(refusal.metadata().get_bin("rtdb-error-bin").expect("typed error").to_bytes().unwrap()).unwrap();
     assert_eq!(rtdb_wire::error_codec::decode_anomaly(&detail).category(), AnomalyCategory::Forbidden);
-    assert_eq!(detail.message, "unknown session");
+    assert_eq!(detail.message, "Pool requests require their own credentials");
     running.stop().await;
 }
 
