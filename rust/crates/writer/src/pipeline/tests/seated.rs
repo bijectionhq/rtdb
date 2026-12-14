@@ -676,10 +676,12 @@ async fn stamped_head_restore_appends_one_beacon_and_replays_its_receipt() {
     use rtdb_value::coord::{TerminalCut, Version};
 
     let cell = Cell::new();
-    let log = Mem::new();
-    let (handle, cold) = born(&cell, &log).await;
+    let handle = cell.logs.scoped_log(1, DATABASE);
+    let empty = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).unwrap();
+    rtdb_fold_persisted::durable_roots::put_birth_root(cell.store.as_ref(), DATABASE, &empty, None).await.unwrap();
+    let cold = handle.create(empty.root).await.unwrap();
     let mut writer = wake(&cell, &handle, cold).await;
-    let cut = writer.apply_transaction(&put(1, 1, "kept")).await.unwrap();
+    let written = writer.apply_transaction(&put(1, 1, "kept")).await.unwrap();
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
     let base = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
     let epoch = handle.observe_head().await.unwrap().writer_epoch;
@@ -690,8 +692,10 @@ async fn stamped_head_restore_appends_one_beacon_and_replays_its_receipt() {
         pool: handle.db.pool.name.as_str().into(), cell: handle.db.cell.as_str().into(),
         cut_time_micros: None, proof: None,
     };
-    let to = TerminalCut { position: cut.basis.position(), time_micros: Some(cut.system_time.0) };
-    let mut reader = cell.storage.reader_state(DATABASE).await.unwrap();
+    let mut reader = cell.storage.recorded_reader_state_at_head(handle.clone(), base.clone()).await.unwrap();
+    let applied = reader.state().stream.version(reader.state().head).unwrap();
+    assert!(applied > written.basis.version());
+    let to = TerminalCut { position: applied.0, time_micros: Some(written.system_time.0) };
     assert_eq!(
         reader.forks().restore_cold_cut(&handle, to, base.version, scope.clone(), None).await.unwrap(),
         (base.clone(), None),

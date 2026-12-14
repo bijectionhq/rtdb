@@ -114,6 +114,13 @@ impl CellLogs {
         self.database_log(Arc::new(self.handle(OBSERVER)), db_id)
     }
 
+    pub(crate) fn scoped_log(&self, node: u8, db: Uuid) -> DatabaseLog {
+        let (log, registers) = self.keepers.scoped_handle(
+            node, self.storage.parent_roots(), rtdb_fold_persisted::durable_roots::cold_root_time,
+        );
+        self.database_log(log, db).pool().with_scoped_heads(registers).database(db)
+    }
+
     pub fn keeper_time(&self, db_id: Uuid) -> rtdb_log::KeeperTime {
         rtdb_log::KeeperTime::new(&self.observer(db_id))
     }
