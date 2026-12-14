@@ -7459,3 +7459,8 @@ Rust regressions and the new static mutation control are written and remain unru
 - Run `cargo test --locked -p rtdb-store --lib register::tests`, `cargo test --locked -p rtdb-cell --lib records::tests`, `cargo test --locked -p rtdb-cell --lib terminal_activation_refuses_legacy_evidence_and_unexpired_receipts`, and `cargo test --locked -p rtdb-identity-aws --lib`.
 - Re-run the mounted S3 capture and the AWS root mock suites from the baseline debt. Exercise the exact home issuer record reads and the account and PoolDomain absence-confirmation requests with the materialized policy.
 - Run the updated control-route and issuer mutation controls in `ShellTests.test_route_journal_intents_cannot_be_forged_by_a_node`, `ShellTests.test_issuer_follows_the_home_membership_authority` and `ShellTests.test_typed_register_iam_uses_the_mounted_namespace`.
+
+## PC-D30 Wave 4 · pinned keeper fleet fixture
+
+- Run `terraform -chdir=aws/terraform/rtdb-cell/keeper-fleet test` after init and re-run `cargo test --locked -p rtdb-deploy --lib mounted_s3_registers_and_logkeeper_use_independent_physical_namespaces` for the added hint write and advance-directory head read capture.
+- Qualify full keeper publication and directory advancement, including immutable delta puts and tagged directory-head swaps, under the fleet's actual principal and pinned image. Probe foreign bucket, cell, domain and pool and missing directory grants in an isolated managed deployment.

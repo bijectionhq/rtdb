@@ -3,7 +3,8 @@ use std::{collections::BTreeMap, num::NonZeroUsize, sync::Arc, time::{Duration, 
 use aws_sdk_s3::config::{Credentials, SharedCredentialsProvider};
 use bytes::Bytes;
 use logkeeper::{Condition, Objects, RegisterError, Tag, head_key};
-use logkeeper_contract::{CellId, DbId, DbRef, DomainId, KeeperId, PoolId, PoolName};
+use logkeeper_contract::{CellId, DbId, DbRef, DomainId, KeeperId, PoolId, PoolName, Scope};
+use logkeeper_proto::{ViewFollower, ViewUpdate};
 use rtdb_blob::{ObjectKey, ReadContext};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::records::ControlFamily;
@@ -62,9 +63,9 @@ async fn mounted_s3_registers_and_logkeeper_use_independent_physical_namespaces(
         let hint = logkeeper_proto::hint_object_key("c1", KeeperId(1));
         let enrollments = ControlFamily::FenceEnrollment.declaration();
         let enrollment = enrollments.key("c1", &["ns", "ledger", "database"]).unwrap();
-        let requests = capture(root, &head, &annex, &hint, enrollment.as_str()).await;
-        let [register_read, list_family, list_namespace, head_create, stale_swap, annex_read, hint_read, census] =
-            <[SignedRequest; 8]>::try_from(requests).ok().unwrap();
+        let requests = capture(root, &db, &annex, &hint, enrollment.as_str()).await;
+        let [register_read, list_family, list_namespace, head_create, stale_swap, annex_read, hint_read, census, hint_write, advance_read] =
+            <[SignedRequest; 10]>::try_from(requests).ok().unwrap();
         register_read.assert_object("GET", &format!("{register_path}/{}", enrollment.as_str()));
         list_family.assert_list(&format!("{register_path}/rtdb/cell/c1/cell-create/rtdb-cell/fence-enrollment/"));
         list_namespace.assert_list(&format!("{register_path}/rtdb/cell/c1/cell-create/rtdb-cell/fence-enrollment/ns/"));
@@ -77,13 +78,16 @@ async fn mounted_s3_registers_and_logkeeper_use_independent_physical_namespaces(
         annex_read.assert_object("GET", &annex);
         hint_read.assert_object("GET", &hint);
         census.assert_list("head/");
+        hint_write.assert_object("PUT", &hint);
+        assert_eq!(hint_write.headers["if-none-match"], "*");
+        advance_read.assert_object("GET", "dir/c1/d1/p1/head");
         assert!(head.starts_with("head/d1/"));
         assert!(annex.starts_with("head-annex/d1/"));
         assert!(hint.starts_with("hint/c1/"));
     }
 }
 
-async fn capture(root: Option<&str>, head: &str, annex: &str, hint: &str, enrollment: &str) -> Vec<SignedRequest> {
+async fn capture(root: Option<&str>, db: &DbRef, annex: &str, hint: &str, enrollment: &str) -> Vec<SignedRequest> {
     let timeout = Duration::from_secs(10);
     let effects = rtdb_effects::system::effects();
     let authority = LocalAuthority::serving(
@@ -130,6 +134,8 @@ async fn capture(root: Option<&str>, head: &str, annex: &str, hint: &str, enroll
             ("200 OK", "etag: \"fixture\"\r\n", "annex"),
             ("200 OK", "etag: \"fixture\"\r\n", "hint"),
             ("200 OK", "", LIST),
+            ("200 OK", "etag: \"fixture\"\r\n", ""),
+            ("404 Not Found", "", "<Error><Code>NoSuchKey</Code></Error>"),
         ];
         let mut requests = Vec::new();
         for (status, response_headers, body) in replies {
@@ -168,12 +174,17 @@ async fn capture(root: Option<&str>, head: &str, annex: &str, hint: &str, enroll
             let prefix = family.prefix("c1", suffix).unwrap();
             assert!(family.list_page(&prefix, None, 1).await.unwrap().is_empty());
         }
-        media.put_if(head, Bytes::from_static(b"head"), Condition::Absent).await.unwrap();
-        let stale = media.put_if(head, Bytes::from_static(b"head"), Condition::Matches(Tag("\"stale\"".into()))).await;
+        let head = head_key(db);
+        media.put_if(&head, Bytes::from_static(b"head"), Condition::Absent).await.unwrap();
+        let stale = media.put_if(&head, Bytes::from_static(b"head"), Condition::Matches(Tag("\"stale\"".into()))).await;
         assert!(matches!(stale, Err(RegisterError::Lost)));
         assert_eq!(media.get(annex).await.unwrap().unwrap().0, "annex");
         assert_eq!(media.get(hint).await.unwrap().unwrap().0, "hint");
-        assert!(HeadCensus::new(media).keys().await.unwrap().is_empty());
+        assert!(HeadCensus::new(media.clone()).keys().await.unwrap().is_empty());
+        media.put_if(hint, Bytes::from_static(b"hint"), Condition::Absent).await.unwrap();
+        let verifier = logkeeper_net::CaIdentityVerifier::new(authority.trust().root_store());
+        let mut directory = ViewFollower::new(Scope { cell: db.cell.clone(), pool: db.pool.clone() });
+        assert_eq!(directory.refresh(media.as_ref(), &verifier).await.unwrap(), ViewUpdate::Unchanged);
     };
     let (requests, ()) = tokio::time::timeout(timeout, async { tokio::join!(serve, exercise) }).await.unwrap();
     requests
