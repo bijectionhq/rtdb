@@ -155,6 +155,9 @@ The summary (`membership-summary`), replaced by CAS at every refresher publish, 
 Every projection uses the held publication strictly before its refresh deadline on the membership lease clock.
 A usable publication conveys a live lease only while its expiry is strictly after the same clock reading.
 A pool envelope requires a fresh, complete publication and reads it from memory.
+Membership supplies job dispatch with live, undrained workers from the pool's current publication.
+After TLS the job sender rechecks the worker's lease and publication and requires the certificate to name the selected cell, pool and node.
+The certificate's member role authenticates the node identity, and the worker role comes from that node's advertisement.
 Membership projects Control discovery, ranking and exact peer admission from the dedicated roster CAS.
 The certificate authenticates the Control node.
 Before releasing a framed request, the outbound Control dial compares the selected registration with the live entry in the current roster.

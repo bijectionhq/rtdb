@@ -363,6 +363,23 @@ rule FenceRecoveryPeerDispatched {
         frame.destination = peer
 }
 
+rule WorkerJobPeerDispatched {
+    -- Membership selects an undrained worker from a publication under its exact cell and pool.
+    -- The worker's advertisement and publication must remain fresh after the peer authenticates.
+    when: WorkerJobPeerWrite(candidate, peer, frame, now)
+    requires: candidate.role == Worker
+        and not candidate.draining
+        and peer.cell == candidate.cell
+        and peer.pool == candidate.pool
+        and peer.role == Member
+        and peer.node == candidate.node
+        and now < candidate.expires_at
+        and now < candidate.refresh_by
+
+    ensures:
+        frame.destination = peer
+}
+
 rule HomeWriterPeerDispatched {
     -- Home resolves the writer from a checked advertisement in its exact cell and pool.
     -- The local pool can inspect member advertisements; a different pool uses its joined publication.

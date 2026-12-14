@@ -149,6 +149,23 @@
     },
     {
       "paths": [
+        "rust/crates/cell/src/membership.rs"
+      ],
+      "require": {
+        "job dispatch receives only live workers with the earlier lease and summary cutoff": "fn resolve_workers\\([\\s\\S]*?if !view\\.is_fresh\\(now\\) \\{ return Vec::new\\(\\); \\}[\\s\\S]*?record\\.is_worker\\(now\\)[\\s\\S]*?valid_before: view\\.refresh_by\\(\\)\\.min\\(record\\.expires_at_millis\\)",
+        "worker evidence compares freshness and the exact authenticated member": "impl WorkerPeer \\{[\\s\\S]*?fn authenticates\\([\\s\\S]*?now < self\\.valid_before\\s*&& peer\\.scope\\.is_data\\(\\)\\s*&& peer\\.scope\\.same_pool\\(&self\\.scope\\)\\s*&& peer\\.role == rtdb_identity::PoolRole::Member\\s*&& peer\\.node == self\\.node"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/databases.rs"
+      ],
+      "require": {
+        "the exact published worker authenticates after TLS and before job frame release": "self\\.membership\\.resolve_workers\\(&self\\.scope, crate::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\)\\)[\\s\\S]*?crate::peer::admit_tls_peer\\([\\s\\S]*?if !worker\\.authenticates\\(&peer, crate::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\)\\)\\s*\\{[\\s\\S]*?return Err\\(worker_unreachable\\([\\s\\S]*?request_job\\(&mut stream, request\\)\\.await"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/cell/src/membership.rs",
         "rust/crates/cell/src/membership/snapshot_step.rs",
         "rust/crates/cell/src/pool_envelope.rs"

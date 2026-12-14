@@ -14,8 +14,8 @@ use rtdb_store::register::{Cell, Pool};
 use {rtdb_keys::StorageDomain, rtdb_unit_store::keyrings::LeaseClock};
 use crate::erasure_bridge::DomainCollection;
 use crate::registers::Registers;
-use crate::membership::Membership;
-use rtdb_identity::{NodeIdentity, PeerPolicy};
+use crate::membership::{Membership, WorkerPeer};
+use rtdb_identity::{NodeIdentity, PeerPolicy, PoolAddress};
 use rtdb_value::{error::{Anomaly, Result}, names::NodeId};
 
 use rtdb_value::coord::DatabaseId;
@@ -131,7 +131,7 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 pub struct MemberWorkers {
     network: Arc<dyn Network>,
     membership: Arc<Membership>,
-    pool: Pool,
+    scope: PoolAddress,
     wall: Arc<dyn rtdb_effects::WallClock>,
     tls: Arc<rustls::ClientConfig>,
     trust: rtdb_identity::Trust,
@@ -144,31 +144,28 @@ impl MemberWorkers {
         identity: &NodeIdentity,
         wall: Arc<dyn rtdb_effects::WallClock>,
     ) -> Result<Self> {
-        let pool = crate::peer::own_pool(&identity.scope())?;
-        let tls = identity.client_config(PeerPolicy::Pool(identity.scope()))?;
-        Ok(Self { network, membership, pool, wall, tls, trust: identity.trust().clone() })
+        let scope = identity.scope();
+        crate::peer::own_pool(&scope)?;
+        let tls = identity.client_config(PeerPolicy::Pool(scope.clone()))?;
+        Ok(Self { network, membership, scope, wall, tls, trust: identity.trust().clone() })
     }
 
-    fn worker_routes(&self) -> Vec<(NodeId, String)> {
-        let now = self.wall.now().as_millis().max(0);
-        let Some(snapshot) = self.membership.pool(&self.pool) else { return Vec::new() };
-        snapshot.workers.iter()
-            .filter(|record| record.is_worker(now))
-            .filter_map(|record| {
-                let node = uuid::Uuid::parse_str(record.node.as_str()).ok().and_then(|id| NodeId::new(id).ok())?;
-                Some((node, record.addr().to_owned()))
-            })
-            .collect()
+    fn worker_peers(&self) -> Vec<WorkerPeer> {
+        self.membership.resolve_workers(&self.scope, crate::wall_millis(self.wall.as_ref()))
     }
 
-    async fn request_at(&self, address: &str, request: &JobRequest) -> Result<JobReply> {
-        let mut stream = timeout(self.network.monotonic().as_ref(), CONNECT_TIMEOUT, async {
+    async fn request_to(&self, worker: &WorkerPeer, request: &JobRequest) -> Result<JobReply> {
+        let address = worker.addr();
+        let (mut stream, peer) = timeout(self.network.monotonic().as_ref(), CONNECT_TIMEOUT, async {
             let stream = dial_name(self.network.as_ref(), address, CONNECT_TIMEOUT).await?;
             let name = rustls::pki_types::ServerName::try_from("rtdb-peer").expect("valid peer name");
             let stream = stream.secure_client(name, self.tls.clone(), CONNECT_TIMEOUT).await?;
-            crate::peer::admit_tls_peer(stream, &self.trust, Arc::clone(&self.wall), rtdb_identity::Usage::Server).map(|(stream, _)| stream)
+            crate::peer::admit_tls_peer(stream, &self.trust, Arc::clone(&self.wall), rtdb_identity::Usage::Server)
         }).await.ok_or_else(|| worker_unreachable(format!("Connecting to {address} timed out")))?
             .map_err(worker_unreachable)?;
+        if !worker.authenticates(&peer, crate::wall_millis(self.wall.as_ref())) {
+            return Err(worker_unreachable(format!("Worker {} no longer matches the published membership", worker.node())));
+        }
         request_job(&mut stream, request).await
     }
 }
@@ -176,13 +173,13 @@ impl MemberWorkers {
 #[async_trait::async_trait]
 impl JobWorkers for MemberWorkers {
     async fn workers(&self, _domain: &StorageDomain) -> Result<Vec<NodeId>> {
-        Ok(self.worker_routes().into_iter().map(|(node, _)| node).collect())
+        Ok(self.worker_peers().iter().map(WorkerPeer::node).collect())
     }
 
     async fn request(&self, worker: NodeId, request: &JobRequest) -> Result<JobReply> {
-        let (_, address) = self.worker_routes().into_iter().find(|(node, _)| node == &worker)
+        let member = self.worker_peers().into_iter().find(|member| member.node() == worker)
             .ok_or_else(|| worker_unreachable(format!("Worker {worker} is absent from the live pool membership")))?;
-        self.request_at(&address, request).await
+        self.request_to(&member, request).await
     }
 }
 
@@ -193,10 +190,12 @@ fn worker_unreachable(message: impl std::fmt::Display) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_identity::{NodeSubject, PoolAddress, UrnSubjectCodec, local::LocalAuthority};
+    use std::sync::atomic::{AtomicI64, Ordering};
+    use rtdb_identity::{NodeSubject, UrnSubjectCodec, local::LocalAuthority};
     use rtdb_maintenance::jobs::{JobBuilder, JobKind, JobRoot, serve_connection};
     use rtdb_net::{Acceptance, MemoryNetwork, NetAddress};
     use rtdb_value::{id::TableRef, timestamp::Timestamp};
+    use tokio::io::AsyncReadExt;
     use tokio_util::sync::CancellationToken;
 
     struct Unoffered;
@@ -209,10 +208,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn dispatches_to_a_live_worker_advertised_by_dns_name() {
+    async fn a_job_frame_requires_the_selected_worker_and_fresh_membership() {
         use crate::records::{MemberRecord, MemberRole};
         let now = rtdb_effects::system::wall().now();
-        let wall = rtdb_effects::manual::FixedWall::at_micros(now.as_micros());
+        let micros = Arc::new(AtomicI64::new(now.as_micros()));
+        let wall = rtdb_effects::manual::SharedWall::over(micros.clone());
         let authority = LocalAuthority::new(wall.clone(), Duration::from_secs(60), UrnSubjectCodec::rtdb()).unwrap();
         let scope = PoolAddress::new("cell", "pool").unwrap();
         let issue = |node| authority.caller(NodeSubject::member(node, scope.clone()));
@@ -224,35 +224,55 @@ mod tests {
         let net = Arc::new(MemoryNetwork::new(rtdb_effects::system::monotonic()));
         let address = "worker.test:7000";
         let mut listener = net.bind(NetAddress::memory(address)).await.unwrap();
-        let tls = Acceptance::Tls(worker.server_config(PeerPolicy::Pool(scope)).unwrap());
+        let tls = Acceptance::Tls(worker.server_config(PeerPolicy::Pool(scope.clone())).unwrap());
         let serving = tokio::spawn(async move {
+            for _ in 0..2 {
+                let mut stream = listener.accept().await.unwrap().secure_server(&tls, CONNECT_TIMEOUT).await.unwrap();
+                let mut byte = [0];
+                assert_eq!(stream.read(&mut byte).await.unwrap_or(0), 0);
+            }
             let mut stream = listener.accept().await.unwrap().secure_server(&tls, CONNECT_TIMEOUT).await.unwrap();
             serve_connection(&mut stream, &Unoffered, &CancellationToken::new()).await.unwrap();
         });
 
         let pool = Pool::new("pool");
         let now = wall.now().as_millis();
-        let members = [
-            (rtdb_store::register::NodeId::new(writer.node().to_string()), MemberRole::Node {
-                writer_key: writer.key_digest(), addr: "mem://writer".into(),
-                peer_cache: None, cache: None, schemas: Default::default(), draining: false,
-            }),
-            (rtdb_store::register::NodeId::new(worker.node().to_string()), MemberRole::Worker {
+        let refresh_by = now + 1_000;
+        let advertised = |node: NodeId| MemberRecord {
+            node: rtdb_store::register::NodeId::new(node.to_string()),
+            role: MemberRole::Worker {
                 addr: address.into(), peer_cache: None, cache: None, schemas: Default::default(), draining: false,
-            }),
-        ].into_iter().map(|(node, role)| MemberRecord {
-            node, role, instance: Default::default(), zone: "zone".into(),
+            },
+            instance: Default::default(), zone: "zone".into(),
             expires_at_millis: now + 60_000, utilization: 0.0, writer_append_capacity: None, placement_load: None,
-        }).collect();
+        };
         let membership = Arc::new(Membership::default());
-        membership.replace(&pool, None, Some(crate::membership::PoolView::published(1, now, now + 60_000, members)));
-        let workers = MemberWorkers::new(net, membership, &writer, wall).unwrap();
+        let publish = |version, updated, refresh, member| {
+            let current = membership.pool(&pool);
+            membership.replace(&pool, current.as_deref(), Some(crate::membership::PoolView::published(
+                version, updated, refresh, vec![advertised(member)],
+            )));
+        };
+        let workers = MemberWorkers::new(net, membership.clone(), &writer, wall).unwrap();
         let request = JobRequest {
             database_id: [1; 16],
             root: JobRoot::covering(1, 1, [0; 32], Timestamp::MIN, 1),
             ledger: rtdb_fold_core::erasure::LedgerMark::empty(),
             job: JobKind::Compaction { table: TableRef::new("public", "docs"), output: "unplanned".into() },
         };
+        publish(1, now, refresh_by, writer_id);
+        assert_eq!(workers.request(writer_id, &request).await.unwrap_err().code, crate::errors::WORKER_UNREACHABLE);
+
+        publish(2, now, refresh_by, worker_id);
+        let [selected]: [WorkerPeer; 1] = membership.resolve_workers(&scope, now).try_into().ok().unwrap();
+        assert_eq!(selected.node(), worker_id);
+        micros.store(refresh_by * 1_000, Ordering::SeqCst);
+        assert!(workers.worker_peers().is_empty());
+        assert_eq!(workers.request_to(&selected, &request).await.unwrap_err().code, crate::errors::WORKER_UNREACHABLE);
+
+        publish(3, refresh_by, now + 60_000, worker_id);
+        let domain = StorageDomain::new("pool").unwrap();
+        assert_eq!(workers.workers(&domain).await.unwrap(), [worker_id]);
         assert!(matches!(workers.request(worker_id, &request).await.unwrap(), JobReply::NotOffered));
         serving.await.unwrap();
     }

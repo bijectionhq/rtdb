@@ -7490,6 +7490,9 @@ Rust regressions and the new static mutation control are written and remain unru
 - pc-d37 pool placement and balancing capacity.
   Run `cargo test --locked -p rtdb-cell --lib placement_excludes_stale_and_saturated_views_and_weights_the_rest_by_free_capacity`, `cargo test --locked -p rtdb-cell --lib an_interrupted_census_still_supplies_positive_member_evidence`, and `cargo test --locked -p rtdb-cell --lib an_unreadable_advertisement_does_not_block_the_first_membership_view`.
   Qualify the route-journal placement mutants, a pool crossing refresh equality between admission I/O and selection, and balancing against an enumerated partial census.
+- pc-d37 worker membership projection.
+  Run `cargo test --locked -p rtdb-cell --lib a_job_frame_requires_the_selected_worker_and_fresh_membership`.
+  Qualify the DNS endpoint with a substituted same-pool member and equality at the earlier lease or publication cutoff after TLS.
 
 ## Land4 Wave 3 · retained trust admission
 

@@ -116,6 +116,28 @@ impl FollowerPeer {
     }
 }
 
+/// A checked worker advertisement from a fresh publication.
+pub(crate) struct WorkerPeer {
+    scope: rtdb_identity::PoolAddress,
+    node: names::NodeId,
+    addr: String,
+    valid_before: Millis,
+}
+
+impl WorkerPeer {
+    pub(crate) fn node(&self) -> names::NodeId { self.node }
+
+    pub(crate) fn addr(&self) -> &str { &self.addr }
+
+    pub(crate) fn authenticates(&self, peer: &rtdb_identity::Certified, now: Millis) -> bool {
+        now < self.valid_before
+            && peer.scope.is_data()
+            && peer.scope.same_pool(&self.scope)
+            && peer.role == rtdb_identity::PoolRole::Member
+            && peer.node == self.node
+    }
+}
+
 pub(crate) const POLL_EVERY: Duration = Duration::from_secs(2);
 const DISCOVER_EVERY: Duration = Duration::from_secs(10);
 const REFRESHERS: usize = 3;
@@ -280,7 +302,7 @@ pub struct PoolView {
     nodes: Vec<Candidate>,
     node_positions: BTreeMap<NodeId, usize>,
     repair_expiry: RingExpiry,
-    pub(crate) workers: Vec<MemberRecord>,
+    workers: Vec<MemberRecord>,
     /// The pool's read followers, every one the summary leases, sorted by ring key.
     followers: Vec<Candidate>,
     cache_zones: BTreeMap<String, CachePeers>,
@@ -702,6 +724,20 @@ impl Membership {
             placed.rotate_left(first);
         }
         placed
+    }
+
+    pub(crate) fn resolve_workers(&self, scope: &rtdb_identity::PoolAddress, now: Millis) -> Vec<WorkerPeer> {
+        let Some(view) = self.pool(&Pool::new(scope.pool())) else { return Vec::new() };
+        if !view.is_fresh(now) { return Vec::new(); }
+        view.workers.iter().filter(|record| record.is_worker(now)).filter_map(|record| {
+            let node = uuid::Uuid::parse_str(record.node.as_str()).ok().and_then(|id| names::NodeId::new(id).ok())?;
+            Some(WorkerPeer {
+                scope: scope.clone(),
+                node,
+                addr: record.addr().to_owned(),
+                valid_before: view.refresh_by().min(record.expires_at_millis),
+            })
+        }).collect()
     }
 
     /// Admit a TLS-authenticated data peer against its exact advertisement after the read settles.
