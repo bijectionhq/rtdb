@@ -1539,23 +1539,24 @@ fn installed(cases: &[HeadRecord]) -> Vec<SegmentId> {
 async fn put_after_roll(node: &Node, db: Db, rows: &[(i64, &str)]) {
     const RETRIED: [&str; 5] = ["rtdb/no-writer", "rtdb/writer-fenced", "rtdb/segment-expired", "rtdb/log-unavailable", "rtdb/speculative-write-withdrawn"];
     let key = uuid::Uuid::new_v4().into_bytes();
-    for _ in 0..100 {
-        match node.put_keyed(db, rows, key).await {
-            Ok(()) => {
-                let id = rows[0].0;
-                let landed = versions(node, db, id).await;
-                while let Err(error) = node.put_keyed(db, rows, key).await {
-                    assert!(RETRIED.contains(&error.code.name), "{error:?}");
-                    tokio::time::sleep(Duration::from_millis(100)).await;
+    let write = async || {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                match node.put_keyed(db, rows, key).await {
+                    Ok(()) => return,
+                    Err(error) if error.is_not_here() || RETRIED.contains(&error.code.name)
+                        || error.code.name == rtdb_value::error::WRITE_OUTCOME_UNKNOWN => {}
+                    Err(error) => panic!("{error:?}"),
                 }
-                assert_eq!(versions(node, db, id).await, landed, "a retry of the acknowledged key applies nothing");
-                return;
+                tokio::time::sleep(Duration::from_millis(100)).await;
             }
-            Err(error) if RETRIED.contains(&error.code.name) => tokio::time::sleep(Duration::from_millis(100)).await,
-            Err(error) => panic!("{error:?}"),
-        }
-    }
-    panic!("the write did not land within 10s of the roll");
+        }).await.expect("the keyed write lands within 10s of the roll");
+    };
+    write().await;
+    let id = rows[0].0;
+    let landed = versions(node, db, id).await;
+    write().await;
+    assert_eq!(versions(node, db, id).await, landed, "a retry of the acknowledged key applies nothing");
 }
 
 /// Whether `segment`'s K_S is deleted within 10s.
