@@ -644,7 +644,8 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
     let kept_pos = child.adapter_submit(child_epoch, [4; 32], submit(3, 220, vec![put(b"child_kept", b"ok", b"unit-kept")]),
         adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap().0.basis.position();
 
-    child.park().await.unwrap();
+    let parked = child.park_cold().await.unwrap();
+    assert!(matches!(child.seal_parked(parked).await.unwrap().value, logkeeper_contract::Head::Cold(_)));
     drop(child);
 
     let follower = Arc::new(DatabaseHandle::follow(std::sync::Arc::new(cell.reader(child_db.0).await)).await.unwrap());
