@@ -67,7 +67,6 @@ pub(crate) struct Column { pub name: String, pub ty: PgType, pub format: Format 
 pub(crate) struct Writer<W> {
     output: W,
     memory: Arc<MemoryBudget>,
-    gateway: bool,
     handoff: DeliveryHandoff,
 }
 impl<W: AsyncWrite + Unpin> Writer<W> {
@@ -75,11 +74,9 @@ impl<W: AsyncWrite + Unpin> Writer<W> {
         Self {
             output,
             memory,
-            gateway: false,
             handoff: DeliveryHandoff::new(),
         }
     }
-    pub fn through_gateway(mut self, enabled: bool) -> Self { self.gateway = enabled; self }
     pub fn with_handoff(
         mut self,
         handoff: DeliveryHandoff,
@@ -107,19 +104,6 @@ impl<W: AsyncWrite + Unpin> Writer<W> {
     }
     async fn send_header(&mut self, tag: u8, body_len: usize) -> Step<()> {
         let length = i32::try_from(body_len.checked_add(4).ok_or_else(|| protocol("Output message too large"))?).map_err(|_| protocol("Output message too large"))?;
-        if self.gateway && let Some(deadline) = self.handoff.current_cutoff() {
-            let cutoff = i64::try_from(
-                deadline.wire_nanos().ok_or_else(|| delivery("The answer deadline cannot be relayed"))?,
-            ).map_err(|_| delivery("The answer deadline overflows the wire frame"))?;
-            let frame = crate::handoff::encode_answer_deadline(cutoff);
-            let frame_len = i32::try_from(frame.len().checked_add(4).ok_or_else(|| protocol("Gateway deadline frame too large"))?)
-                .map_err(|_| protocol("Gateway deadline frame too large"))?;
-            self.packet_header(crate::GATEWAY_SESSION_STATE_TAG, frame_len).await?;
-            self.output.write_all(&frame).await.map_err(delivery)?;
-        }
-        self.packet_header(tag, length).await
-    }
-    async fn packet_header(&mut self, tag: u8, length: i32) -> Step<()> {
         self.output.write_u8(tag).await.map_err(delivery)?;
         self.output.write_i32(length).await.map_err(delivery)
     }
@@ -140,10 +124,6 @@ impl<W: AsyncWrite + Unpin> Writer<W> {
     }
     pub async fn auth(&mut self, method: i32) -> Step<()> { self.send(b'R', &method.to_be_bytes()).await?; self.flush().await }
     pub async fn parameter(&mut self, key: &str, value: &str) -> Step<()> { self.record(b'S', key.len() + value.len() + 2, |bytes| { cstring(bytes, key)?; cstring(bytes, value) }).await?; self.flush().await }
-    pub async fn gateway_state(&mut self, sealed: &rtdb_session::portable::Sealed<crate::handoff::PgHandoff>) -> Step<()> {
-        let encoded = crate::handoff::encode_node_state(sealed);
-        self.send(crate::GATEWAY_SESSION_STATE_TAG, &encoded).await
-    }
     pub async fn ready(&mut self, status: u8) -> Step<()> { self.send(b'Z', &[status]).await?; self.flush().await }
     pub async fn backend_key(&mut self, process: i32) -> Step<()> { self.record(b'K', 8, |bytes| { bytes.extend_from_slice(&process.to_be_bytes()); bytes.extend_from_slice(&0i32.to_be_bytes()); Ok(()) }).await }
     pub async fn parameters(&mut self, oids: &[i32]) -> Step<()> { self.record(b't', 2 + oids.len() * 4, |bytes| { count(bytes, oids.len())?; for oid in oids { bytes.extend_from_slice(&(if *oid == 0 { 25 } else { *oid }).to_be_bytes()); } Ok(()) }).await }
@@ -283,7 +263,7 @@ mod tests {
             (BusyKind::SpanBusy, "rtdb/span-busy", "55P03"),
         ] {
             let error = Anomaly::from_code(Code::new(producer_code, Kind::Busy(leaf)), "busy");
-            let mut writer = Writer::new(Vec::new(), MemoryBudget::new(1 << 20)).through_gateway(true);
+            let mut writer = Writer::new(Vec::new(), MemoryBudget::new(1 << 20));
             writer.error(&error, false).await.unwrap();
             let bytes = writer.into_inner();
             let fields = bytes[5..].split(|byte| *byte == 0);
@@ -314,7 +294,7 @@ mod tests {
         let field = |error: &Anomaly| {
             let error = error.clone();
             async move {
-                let mut writer = Writer::new(Vec::new(), MemoryBudget::new(1 << 20)).through_gateway(true);
+                let mut writer = Writer::new(Vec::new(), MemoryBudget::new(1 << 20));
                 writer.error(&error, false).await.unwrap();
                 let bytes = writer.into_inner();
                 bytes[5..].split(|byte| *byte == 0).find_map(|field| field.strip_prefix(&[ANOMALY_CODE_FIELD]).map(<[u8]>::to_vec))
@@ -333,7 +313,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_moved_refusal_names_its_pool_and_route_generation_in_typed_fields() {
-        let mut writer = Writer::new(Vec::new(), MemoryBudget::new(1 << 20)).through_gateway(true);
+        let mut writer = Writer::new(Vec::new(), MemoryBudget::new(1 << 20));
         writer.error(&Anomaly::moved("pool-b", 9), true).await.unwrap();
         let bytes = writer.into_inner();
         let fields: Vec<Vec<u8>> = bytes[5..].split(|byte| *byte == 0).map(<[u8]>::to_vec).collect();

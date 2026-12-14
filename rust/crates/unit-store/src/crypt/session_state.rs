@@ -1,5 +1,5 @@
 //! The pool's session-state key generations (Pass N §3.4): the one symmetric key every node of a pool seals portable
-//! session state under (await floors, read points, tickets, gateway handoffs), so a record sealed on one pool node
+//! session state under (await floors, read points, tickets), so a record sealed on one pool node
 //! opens on any other. Each generation is wrapped under the domain KMS key and kept in both key buckets.
 
 use std::sync::Arc;

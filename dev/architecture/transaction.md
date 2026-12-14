@@ -59,8 +59,6 @@ The commit's statement deadline is `SessionSettings::statement_timeout`, carried
 `SessionState::image` carries the floor, settings and SQL PREPARE definitions in `SessionImage`, and restore takes the per-database maximum even for databases the node does not currently hold.
 Each SQL PREPARE records its source, binding search path and timezone, and the receiving session can bind its logical plan on first use.
 SQL EXECUTE resolves names in those definitions, while pgwire owns its named Parse registrations and projects result descriptors for the protocol.
-Pgwire's `PgHandoff { image, statements }` includes named Parse registrations and is sent to a gateway when the image's digest or a named Parse registration changes.
-The gateway receives the new image before the command acknowledgement for a standalone autocommit SQL PREPARE.
 SQL and Flight transaction inspection project the effective floor through the node's current attachments to produce the await token.
 The node's one `rtdb_session::host::SessionHost` holds the pool's `SessionStateKeyring`: the host stages its key through `rtdb_unit_store::crypt::session_state::SessionStateKeys` (a `pool_keys::PoolKeys` purpose beside the due-signing keys, wrapped under the domain KMS key in both key buckets), so every node of a pool seals and opens portable session state under the same key.
 pgwire, Flight SQL (`ServerDriver::*(…, sessions: SessionHost, …)`, tickets sealed under the host's keyring) and native (`NativeService::new(sessions, …)`) are all built over that one `SessionHost`.

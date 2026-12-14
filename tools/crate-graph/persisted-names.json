@@ -1204,7 +1204,6 @@
    "rtdb.pgwire/copy-output",
    "rtdb.pgwire/dml-in-read-only-server",
    "rtdb.pgwire/dml-in-read-only-tx",
-   "rtdb.pgwire/handoff-principal-mismatch",
    "rtdb.pgwire/installation",
    "rtdb.pgwire/invalid-arg-binary",
    "rtdb.pgwire/invalid-arg-text",
@@ -5444,9 +5443,6 @@
    "rtdb.format.trie.TerminalPublication.etag=2",
    "rtdb.format.trie.TrieMetadata.row_count=2",
    "rtdb.format.trie.TrieMetadata.temporal_metadata=1",
-   "rtdb.gateway.v1.GatewayFrame.restore=1",
-   "rtdb.gateway.v1.NodeFrame.answer_deadline=2",
-   "rtdb.gateway.v1.NodeFrame.state=1",
    "rtdb.gateway.v1.PoolTarget.authorized_pool=2",
    "rtdb.gateway.v1.PoolTarget.pool=1",
    "rtdb.gateway.v1.RoutedClient.address=2",
@@ -7475,8 +7471,6 @@
    "rtdb.format.trie.TemporalMetadata",
    "rtdb.format.trie.TerminalPublication",
    "rtdb.format.trie.TrieMetadata",
-   "rtdb.gateway.v1.GatewayFrame",
-   "rtdb.gateway.v1.NodeFrame",
    "rtdb.gateway.v1.PoolTarget",
    "rtdb.gateway.v1.RoutedClient",
    "rtdb.history.Admission",
@@ -16350,6 +16344,17 @@
     "error.code rtdb.flight-sql/development-tls"
    ],
    "reason": "The gRPC listener owns its address; Flight SQL no longer validates a development TLS listener address."
+  },
+  {
+   "names": [
+    "error.code rtdb.pgwire/handoff-principal-mismatch",
+    "proto.field rtdb.gateway.v1.GatewayFrame.restore=1",
+    "proto.field rtdb.gateway.v1.NodeFrame.answer_deadline=2",
+    "proto.field rtdb.gateway.v1.NodeFrame.state=1",
+    "proto.message rtdb.gateway.v1.GatewayFrame",
+    "proto.message rtdb.gateway.v1.NodeFrame"
+   ],
+   "reason": "Retire the unwired pgwire gateway handoff: no gateway ever spoke rtdb.gateway.v1 NodeFrame or GatewayFrame"
   }
  ]
 }

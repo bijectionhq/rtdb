@@ -598,12 +598,9 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- SQL EXECUTE resolves a name in the session's definitions, and pgwire Describe of such an EXECUTE uses the resolved definition's result columns.
 -- A malformed pgwire Bind argument is InvalidArgText (22P02) or InvalidArgBinary (22P03) according to its declared format.
 -- Exhausting the argument memory budget is ResourceExhausted (53000).
--- A pgwire handoff is the session's image and the connection's named Parse registrations.
--- Portals and the unnamed Parse registration belong to the live connection.
--- A gateway connection is sent an idle handoff when the image or a named Parse registration changes.
--- The gateway receives the idle handoff for a standalone autocommit SQL PREPARE before the command's acknowledgement.
--- Portable session state (await floors, read points, tickets, gateway handoffs) is sealed under the pool's one session-state key, staged in the storage domain's key home in both key buckets before any node seals under it, so a record sealed on one node of a pool opens on every node of that pool and on no node of another pool.
--- Every frontend of a node (pgwire handoffs, Flight SQL tickets, native) seals under that one key through the node's session host.
+-- Pgwire Parse registrations and portals belong to the live connection.
+-- Portable session state (await floors, read points, tickets) is sealed under the pool's one session-state key, staged in the storage domain's key home in both key buckets before any node seals under it, so a record sealed on one node of a pool opens on every node of that pool and on no node of another pool.
+-- Every frontend of a node that seals portable state (Flight SQL tickets, native) seals under that one key through the node's session host.
 -- Flight SQL ends a transaction via EndTransaction with an explicit Commit or Rollback.
 -- An unspecified or unknown terminal action is refused before claiming the transaction handle.
 

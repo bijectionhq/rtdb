@@ -18,10 +18,6 @@ impl DeliveryHandoff {
     pub fn new() -> Self {
         Self::default()
     }
-
-    pub fn current_cutoff(&self) -> Option<DeliveryCutoff> {
-        self.0.current_deadline().map(DeliveryCutoff::from)
-    }
 }
 
 /// Applies the explicit answer handoff custody fence at each socket write and flush.
@@ -191,17 +187,4 @@ impl super::DatabaseHandle {
             Ok((value, answer))
         }
     }
-}
-
-#[cfg(test)]
-#[tokio::test]
-async fn the_relay_observes_the_active_answer_cutoff_only_within_delivery() {
-    let cutoff = DeliveryCutoff::answer_window(rtdb_effects::system::monotonic(), rtdb_effects::system::wall());
-    let handoff = DeliveryHandoff::new();
-    assert!(handoff.current_cutoff().is_none());
-    cutoff.0.writing(&handoff.0, async {
-        assert_eq!(handoff.current_cutoff().unwrap().wire_nanos(), cutoff.wire_nanos());
-        Ok(())
-    }).await.unwrap();
-    assert!(handoff.current_cutoff().is_none());
 }

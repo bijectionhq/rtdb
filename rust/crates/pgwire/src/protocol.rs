@@ -21,11 +21,10 @@ use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, value::Value};
 use tokio::io::AsyncWrite;
 use tokio_util::sync::CancellationToken;
 use crate::{
-    GATEWAY_SESSION_STATE_TAG, ServerConfig,
+    ServerConfig,
     compat::{SimpleQueryMarker, normalized_simple_text, simple_query_marker},
     connection::{Startup, apply_startup, display_parameter},
     error::{Failure, Step, cancelled, failed_transaction, protocol},
-    handoff::{PgHandoff, PreparedPgStatement, decode_gateway_restore, open_handoff, seal_handoff},
     server::CancellationSlot,
     wire::{Column, Frame, Input, Writer},
 };
@@ -255,15 +254,7 @@ pub(crate) struct ProtocolSession {
     extended: bool,
     skip_until_sync: bool,
     implicit: bool,
-    first_message_received: bool,
-    /// Whether a named statement changed since the last `State` frame; the session's image is compared by digest.
-    handoff_dirty: bool,
-    /// Whether the peer declared itself a gateway with its first message (a restore frame, empty for a fresh session):
-    /// only such a connection is sent `State` frames, so a client on a gateway listener never sees the reserved tag.
-    gateway_attached: bool,
     transaction_generation: u64,
-    /// The digest of the session image the last `State` frame carried.
-    reported_image: Option<[u8; 32]>,
     statements: BTreeMap<String, RegisteredStatement>,
     portals: BTreeMap<String, Portal>,
     /// Portals a finished transaction closed, dropped once the message that closed them has been answered.
@@ -274,8 +265,8 @@ pub(crate) struct ProtocolSession {
 }
 impl ProtocolSession {
     pub fn new(session: Session, host: SessionHost, config: Arc<ServerConfig>, startup: Startup, cancellations: Arc<CancellationSlot>) -> Self {
-        Self { session, host, config, startup, cancellations, extended: false, skip_until_sync: false, implicit: false, first_message_received: false, handoff_dirty: false, gateway_attached: false, transaction_generation: 0,
-            reported_image: None, statements: BTreeMap::new(), portals: BTreeMap::new(), retired: BTreeMap::new(), copy: CopyMode::Idle, environment_cache: None }
+        Self { session, host, config, startup, cancellations, extended: false, skip_until_sync: false, implicit: false, transaction_generation: 0,
+            statements: BTreeMap::new(), portals: BTreeMap::new(), retired: BTreeMap::new(), copy: CopyMode::Idle, environment_cache: None }
     }
     pub fn extended(&self) -> bool { self.extended }
     pub fn portal_deadline(&self) -> Option<tokio::time::Instant> {
@@ -309,54 +300,7 @@ impl ProtocolSession {
     }
     fn ready(&self) -> u8 { match self.session.state().status() { TransactionStatus::Idle => b'I', TransactionStatus::Failed => b'E', _ => b'T' } }
     async fn report_ready<W: AsyncWrite + Unpin>(&mut self, writer: &mut Writer<W>) -> Step<()> {
-        self.report_idle_state(writer).await?;
         writer.ready(self.ready()).await
-    }
-
-    async fn report_idle_state<W: AsyncWrite + Unpin>(&mut self, writer: &mut Writer<W>) -> Step<()> {
-        if self.ready() == b'I' && self.gateway_attached {
-            let image = self.session.state().image()?;
-            let digest = image.digest()?;
-            if self.handoff_dirty || self.reported_image != Some(digest) {
-                let handoff = self.capture_handoff(image);
-                let sealed = seal_handoff(&handoff, self.host.keyring(), None)?;
-                writer.gateway_state(&sealed).await?;
-                self.reported_image = Some(digest);
-                self.handoff_dirty = false;
-            }
-        }
-        Ok(())
-    }
-
-    /// The connection's handoff includes the session image and named protocol Parse registrations.
-    fn capture_handoff(&self, image: rtdb_session::portable::SessionImage) -> PgHandoff {
-        let state = self.session.state();
-        let statements = self
-            .statements
-            .iter()
-            .filter(|(name, _)| !name.is_empty())
-            .filter_map(|(name, registered)| {
-                let text = registered.prepared.source().to_owned();
-                let result_types = registered
-                    .prepared
-                    .columns
-                    .as_ref()
-                    .map(|cols| cols.iter().map(|c| c.ty).collect())
-                    .unwrap_or_default();
-                Some(PreparedPgStatement {
-                    name: name.clone(),
-                    text,
-                    declared_oids: registered.prepared.oids.clone(),
-                    result_types,
-                })
-            })
-            .collect();
-        PgHandoff {
-            database_id: self.startup.database_id,
-            principal: state.user().unwrap_or_default().to_owned(),
-            image,
-            statements,
-        }
     }
     fn options(&self) -> StatementOptions { StatementOptions::with_search_path(self.session.state().settings().search_path().to_vec()) }
     fn begin_implicit(&mut self, read_only: Option<bool>) -> Result<()> { if self.session.state().status() != TransactionStatus::Idle { return Ok(()); } let mut settings = rtdb_session::session::TransactionSettings::default(); settings.access = read_only.map(|read_only| if read_only { rtdb_session::session::AccessSettings::ReadOnly(Default::default()) } else { rtdb_session::session::AccessSettings::ReadWrite(Default::default()) }); self.session.state_mut().begin_with(settings)?; self.implicit = true; Ok(()) }
@@ -419,8 +363,6 @@ impl ProtocolSession {
     }
 
     async fn message<W: AsyncWrite + Unpin>(&mut self, frame: &Frame, writer: &mut Writer<W>) -> Step<()> {
-        let was_first = !self.first_message_received;
-        self.first_message_received = true;
         let mut input = Input::new(&frame.body);
         match frame.tag {
             b'Q' => { let sql = input.string()?; input.end()?; Box::pin(self.simple(sql, writer)).await?; }
@@ -431,9 +373,6 @@ impl ProtocolSession {
                 Self::planning_warnings(&prepared, writer).await?;
                 self.register_statement(Cow::Borrowed(name), prepared)?;
                 writer.empty(b'1').await?;
-                if self.startup.gateway_listener && !name.is_empty() {
-                    self.handoff_dirty = true;
-                }
             }
             b'B' => {
                 self.extended = true;
@@ -567,28 +506,6 @@ impl ProtocolSession {
                 self.copy = CopyMode::Idle;
                 if self.extended { return Err(protocol("COPY input was cancelled").into()); }
                 self.report_ready(writer).await?;
-            }
-            GATEWAY_SESSION_STATE_TAG => {
-                if !self.startup.gateway_listener {
-                    return Err(protocol("Gateway frames are only accepted on a gateway listener").into());
-                }
-                if !was_first || self.copy.is_streaming() || self.ready() != b'I' {
-                    return Err(protocol("Gateway restore is only admitted as the first post-authentication message on an idle session").into());
-                }
-                self.gateway_attached = true;
-                let Some(sealed) = decode_gateway_restore(&frame.body)? else {
-                    return Ok(());
-                };
-                let keyring = self.host.keyring();
-                let expected_principal = self.session.state().user().unwrap_or_default().to_owned();
-                let handoff = open_handoff(&sealed, keyring, self.startup.database_id, &expected_principal)?;
-                self.session.state_mut().restore(handoff.image)?;
-                for statement in handoff.statements {
-                    let prepared = Box::pin(self.prepare_client(&statement.text, statement.declared_oids, None)).await?;
-                    self.register_statement(Cow::Owned(statement.name), prepared)?;
-                }
-                self.reported_image = Some(self.session.state().image()?.digest()?);
-                self.handoff_dirty = false;
             }
             b'p' => (),
             _ => return Err(Anomaly::from_code(crate::errors::UNKNOWN_CLIENT_MSG, format!("unknown client message: {}", frame.tag)).into()),
@@ -753,7 +670,6 @@ impl ProtocolSession {
         if complete_implicit {
             self.settle_simple_transaction().await?;
         }
-        self.report_idle_state(writer).await?;
         writer.string(b'C', "PREPARE").await
     }
 
@@ -939,7 +855,6 @@ impl ProtocolSession {
                         if let Some((name, value)) = parameter_status { writer.parameter(display_parameter(&name), if name == "standard_conforming_strings" { "on" } else { &value }).await?; }
                         if matches!(statement.kind(), ControlKind::DiscardAll) {
                             self.end_transaction();
-                            self.handoff_dirty |= self.statements.keys().any(|name| !name.is_empty());
                             self.statements.clear();
                             apply_startup(&mut self.session, &self.startup.parameters, writer).await?;
                         }
@@ -1896,7 +1811,7 @@ mod tests {
         let session = node.session("rtdb", identity).unwrap();
         let keyring = Arc::new(rtdb_session::portable::SessionStateKeyring::new(rtdb_session::portable::SessionStateKey::new(1, [0x47; 32])));
         let host = SessionHost::new(node, keyring);
-        let startup = Startup { parameters: BTreeMap::new(), gateway_listener: false, database_id: *database.as_bytes(), _reservation: host.memory().reserve(0).unwrap() };
+        let startup = Startup { parameters: BTreeMap::new(), _reservation: host.memory().reserve(0).unwrap() };
         let frontend = ProtocolSession::new(session, host, Arc::new(ServerConfig::default()), startup, Arc::new(CancellationSlot::default()));
         (frontend, driver, LocalTestCell { _lease: lease, _world: world })
     }
@@ -1921,35 +1836,6 @@ mod tests {
         }
         drop(frontend);
         driver.close().await;
-    }
-
-    async fn gateway_frames_after(declare: bool) -> Vec<u8> {
-        let (mut frontend, driver, _cell) = test_frontend().await;
-        frontend.startup.gateway_listener = true;
-        let host = frontend.host.clone();
-        let memory = Arc::clone(host.memory());
-        let mut writer = Writer::new(Vec::new(), Arc::clone(&memory));
-        if declare {
-            let restore = Frame { tag: GATEWAY_SESSION_STATE_TAG, body: crate::handoff::encode_gateway_restore(None), charge: memory.reserve(0).unwrap() };
-            frontend.message(&restore, &mut writer).await.unwrap();
-        }
-        let mut query = b"SET TIME ZONE 'Europe/Paris'".to_vec();
-        query.push(0);
-        let set = Frame { tag: b'Q', body: query, charge: memory.reserve(0).unwrap() };
-        frontend.message(&set, &mut writer).await.unwrap();
-        let bytes = writer.into_inner();
-        let mut reader = crate::wire::Reader::new(bytes.as_slice(), Arc::clone(&memory));
-        let mut tags = Vec::new();
-        while let Some(frame) = reader.read(1 << 20).await.unwrap() { tags.push(frame.tag); }
-        drop(frontend);
-        driver.close().await;
-        tags
-    }
-
-    #[tokio::test]
-    async fn only_a_connection_that_declared_itself_a_gateway_is_sent_session_state() {
-        assert!(!gateway_frames_after(false).await.contains(&GATEWAY_SESSION_STATE_TAG));
-        assert!(gateway_frames_after(true).await.contains(&GATEWAY_SESSION_STATE_TAG));
     }
 
     #[tokio::test]
@@ -2009,121 +1895,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_handoff_separates_sql_preparations_and_named_parse_registrations() {
-        let (mut frontend, driver, _cell) = test_frontend().await;
-        frontend.session.state_mut().set_parameter("statement_timeout", Some("5s".into())).unwrap();
-        frontend.session.state_mut().set_parameter("datestyle", Some("ISO".into())).unwrap();
-        let prepared = frontend.prepare_client("SET TIME ZONE 'UTC'", Vec::new(), None).await.unwrap();
-        frontend.register_statement(Cow::Borrowed("zone"), Arc::clone(&prepared)).unwrap();
-        frontend.session.state_mut().install_sql_preparation("zone".into(), prepared.source().into(), prepared.sql_body().unwrap()).unwrap();
-        frontend.register_statement(Cow::Borrowed(""), prepared).unwrap();
-        let image = frontend.session.state().image().unwrap();
-        let handoff = frontend.capture_handoff(image.clone());
-        assert_eq!(handoff.image, image);
-        assert_eq!(&handoff.image.settings, frontend.session.state().settings());
-        assert_eq!(handoff.image.settings.statement_timeout(), Some(std::time::Duration::from_secs(5)));
-        assert_eq!(handoff.image.prepared["zone"].source, "SET TIME ZONE 'UTC'");
-        assert_eq!(handoff.statements.iter().map(|statement| statement.name.as_str()).collect::<Vec<_>>(), ["zone"]);
-        let unchanged = frontend.session.state().image().unwrap().digest().unwrap();
-        assert_eq!(unchanged, image.digest().unwrap(), "an unchanged session reports no new state");
-        frontend.session.state_mut().set_parameter("datestyle", None).unwrap();
-        assert_ne!(frontend.session.state().image().unwrap().digest().unwrap(), unchanged);
-        frontend.close();
-        driver.close().await;
-    }
-
-    #[tokio::test]
-    async fn a_lost_prepare_reply_restores_the_sql_definition_and_describes_execute() {
-        use prost::Message;
-        use rtdb_session::portable::Sealed;
-        use rtdb_wire::gateway::v1::{NodeFrame, node_frame};
-
-        let (mut original, original_driver, _original_cell) = test_frontend().await;
-        original.startup.gateway_listener = true;
-        let memory = Arc::clone(original.host.memory());
-        let mut writer = Writer::new(Vec::new(), Arc::clone(&memory));
-        original.message(&Frame {
-            tag: GATEWAY_SESSION_STATE_TAG, body: crate::handoff::encode_gateway_restore(None),
-            charge: memory.reserve(0).unwrap(),
-        }, &mut writer).await.unwrap();
-        original.simple("PREPARE named AS SELECT 7 AS n", &mut writer).await.unwrap();
-        let bytes = writer.into_inner();
-        let mut reader = crate::wire::Reader::new(bytes.as_slice(), memory);
-        let state = reader.read(1 << 20).await.unwrap().unwrap();
-        assert_eq!(state.tag, GATEWAY_SESSION_STATE_TAG);
-        let Some(node_frame::Frame::State(sealed)) = NodeFrame::decode(state.body.as_slice()).unwrap().frame else {
-            panic!("expected gateway handoff");
-        };
-        assert_eq!(reader.read(1 << 20).await.unwrap().unwrap().tag, b'C');
-        original.close();
-        original_driver.close().await;
-
-        let (mut replacement, driver, _replacement_cell) = test_frontend().await;
-        replacement.startup.gateway_listener = true;
-        let memory = Arc::clone(replacement.host.memory());
-        let mut writer = Writer::new(Vec::new(), Arc::clone(&memory));
-        let sealed = Sealed::from_bytes(sealed);
-        replacement.message(&Frame {
-            tag: GATEWAY_SESSION_STATE_TAG, body: crate::handoff::encode_gateway_restore(Some(&sealed)),
-            charge: memory.reserve(0).unwrap(),
-        }, &mut writer).await.unwrap();
-        assert!(replacement.statements.is_empty());
-        let execute = replacement.prepare_client("EXECUTE named", Vec::new(), None).await.unwrap();
-        replacement.register_statement(Cow::Borrowed("run"), execute).unwrap();
-        let mut body = vec![b'S'];
-        crate::wire::cstring(&mut body, "run").unwrap();
-        let charge = memory.reserve(body.len()).unwrap();
-        replacement.message(&Frame { tag: b'D', body, charge }, &mut writer).await.unwrap();
-        let description = writer.into_inner();
-        let mut reader = crate::wire::Reader::new(description.as_slice(), Arc::clone(&memory));
-        let parameters = reader.read(1 << 20).await.unwrap().unwrap();
-        assert_eq!(parameters.tag, b't');
-        assert_eq!(parameters.body, b"\0\0");
-        let columns = reader.read(1 << 20).await.unwrap().unwrap();
-        assert_eq!(columns.tag, b'T');
-        assert_eq!(&columns.body[..4], b"\0\x01n\0");
-
-        let mut writer = Writer::new(Vec::new(), Arc::clone(&memory));
-        replacement.simple("EXECUTE named", &mut writer).await.unwrap();
-        let bytes = writer.into_inner();
-        let mut reader = crate::wire::Reader::new(bytes.as_slice(), memory);
-        assert_eq!(reader.read(1 << 20).await.unwrap().unwrap().tag, b'T');
-        let row = reader.read(1 << 20).await.unwrap().unwrap();
-        assert_eq!(row.tag, b'D');
-        assert_eq!(row.body, b"\0\x01\0\0\0\x017");
-        replacement.close();
-        driver.close().await;
-    }
-
-    #[tokio::test]
-    async fn scalar_membership_handoff_preserves_null_oid_and_saved_signature() {
+    async fn a_scalar_membership_over_null_describes_a_null_oid_and_admits_only_a_null_signature() {
         use crate::signature::{PREPARED_QUERY_OUT_OF_DATE, PgSignature};
 
         let (mut frontend, driver, _cell) = test_frontend().await;
-        frontend.startup.gateway_listener = true;
         let host = frontend.host.clone();
         let memory = Arc::clone(host.memory());
-        let handoff = PgHandoff {
-            database_id: frontend.startup.database_id,
-            principal: frontend.session.state().user().unwrap_or_default().to_owned(),
-            image: frontend.session.state().image().unwrap(),
-            statements: vec![PreparedPgStatement {
-                name: "old_null_in".into(),
-                text: "SELECT NULL IN (1) AS m".into(),
-                declared_oids: vec![],
-                result_types: vec![PgType::Null],
-            }],
-        };
-        let sealed = seal_handoff(&handoff, host.keyring(), None).unwrap();
-        let saved = open_handoff(&sealed, host.keyring(), handoff.database_id, &handoff.principal).unwrap();
-        let [saved] = saved.statements.as_slice() else { panic!("one saved registration") };
-        assert_eq!(saved.result_types, [PgType::Null]);
-
         let mut writer = Writer::new(Vec::new(), Arc::clone(&memory));
         for (tag, body) in [
-            (GATEWAY_SESSION_STATE_TAG, crate::handoff::encode_gateway_restore(Some(&sealed))),
-            (b'D', b"Sold_null_in\0".to_vec()),
-            (b'B', b"p\0old_null_in\0\0\0\0\0\0\0".to_vec()),
+            (b'P', b"null_in\0SELECT NULL IN (1) AS m\0\0\0".to_vec()),
+            (b'D', b"Snull_in\0".to_vec()),
+            (b'B', b"p\0null_in\0\0\0\0\0\0\0".to_vec()),
             (b'E', b"p\0\0\0\0\0".to_vec()),
         ] {
             let charge = memory.reserve(body.len()).unwrap();
@@ -2131,6 +1913,7 @@ mod tests {
         }
         let frames = writer.into_inner();
         let mut reader = crate::wire::Reader::new(frames.as_slice(), Arc::clone(&memory));
+        assert_eq!(reader.read(1 << 20).await.unwrap().unwrap().tag, b'1');
         let parameters = reader.read(1 << 20).await.unwrap().unwrap();
         assert_eq!((parameters.tag, parameters.body.as_slice()), (b't', b"\0\0".as_slice()));
         let description = reader.read(1 << 20).await.unwrap().unwrap();
@@ -2156,7 +1939,7 @@ mod tests {
             let Some(PreparedKind::Query(query)) = prepared.ordinary_kind() else { panic!("query") };
             let admission = frontend.session.admit_statement_read(&CancellationToken::new()).await.unwrap();
             let cursor = admission.execute_rows(query, None).await.unwrap();
-            let outcome = PgSignature::admits_logical(&saved.result_types, cursor.runtime_schema()).err();
+            let outcome = PgSignature::admits_logical(&[PgType::Null], cursor.runtime_schema()).err();
             assert_eq!(outcome.as_ref().map(|error| &error.code), error.as_ref(), "{source}");
             if let Some(error) = outcome {
                 assert_eq!(crate::sqlstate::sqlstate(&error.kind).as_str(), "0A000");

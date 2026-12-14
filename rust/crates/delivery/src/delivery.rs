@@ -584,7 +584,8 @@ impl AnswerHandoff {
         Self::default()
     }
 
-    pub fn current_deadline(&self) -> Option<DeliveryDeadline> {
+    #[cfg(test)]
+    fn current_deadline(&self) -> Option<DeliveryDeadline> {
         self.0.lock().as_ref().map(|handoff| handoff.deadline.clone())
     }
 

@@ -7291,9 +7291,6 @@ class ShellTests(unittest.TestCase):
         for law, original, replacement in (
             ("the idle session captures and restores its own SQL preparations",
              "self.sql_preparations = preparations;", "drop(preparations);"),
-            ("an idle SQL PREPARE publishes its new session image before acknowledgement",
-             "self.report_idle_state(writer).await?;\n        writer.string(b'C', \"PREPARE\").await",
-             "writer.string(b'C', \"PREPARE\").await?;\n        self.report_idle_state(writer).await"),
             ("SQL EXECUTE and its description resolve the definition from the session",
              "let inner = self.statement_for_sql(&name).await?",
              "let inner = self.statements.get(&name).map(|entry| Arc::clone(&entry.prepared))"),

@@ -642,7 +642,7 @@ async fn ssl_decline_can_continue_to_startup_and_oversized_preauth_frame_is_reje
 
 #[tokio::test]
 async fn a_placed_server_refuses_unknown_rtdb_startup_parameters() {
-    let running = Running::start(ServerConfig { gateway_listener: true, ..Default::default() }, None).await;
+    let running = Running::start(ServerConfig::default(), None).await;
     let mut stream = TcpStream::connect(running.server.address().as_tcp().unwrap()).await.unwrap();
     let mut startup = 196608i32.to_be_bytes().to_vec();
     startup.extend_from_slice(b"user\0rtdb\0database\0rtdb\0");

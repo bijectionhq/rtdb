@@ -19,8 +19,6 @@ use crate::{
 
 pub(crate) struct Startup {
     pub parameters: BTreeMap<String, String>,
-    pub gateway_listener: bool,
-    pub database_id: [u8; 16],
     pub _reservation: Arc<MemoryReservation>,
 }
 
@@ -109,7 +107,6 @@ impl ConnectionDriver {
         if let Some(observer) = self.host.execution_observer() {
             observer.connection_event(rtdb_observe::ConnectionEvent::Opened);
         }
-        let gateway = settings.gateway_listener;
         let monotonic = self.host.monotonic();
         let mut protocol = crate::protocol::ProtocolSession::new(
             session,
@@ -123,7 +120,6 @@ impl ConnectionDriver {
         );
         let mut reader = Reader::new(read, Arc::clone(&memory));
         let mut writer = Writer::new(tokio::io::BufWriter::with_capacity(64 * 1024, write), memory)
-            .through_gateway(gateway)
             .with_handoff(self.handoff);
         let reader_stop = self.cancellation.child_token();
         let (sender, mut receiver) = mpsc::channel(64);
@@ -337,8 +333,6 @@ async fn startup(
                     session,
                     Startup {
                         parameters,
-                        gateway_listener: config.gateway_listener,
-                        database_id,
                         _reservation: reservation,
                     },
                 )));

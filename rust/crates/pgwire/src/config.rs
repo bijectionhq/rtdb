@@ -39,8 +39,6 @@ pub struct ServerConfig {
     pub read_only: bool,
     pub transport: ListenerTransport,
     pub parameters: BTreeMap<String, String>,
-    /// True only on mTLS-authenticated gateway listeners that speak `rtdb.gateway.v1` on the reserved tag.
-    pub gateway_listener: bool,
 }
 
 impl Default for ServerConfig {
@@ -55,7 +53,6 @@ impl Default for ServerConfig {
             maximum_copy_bytes: 1024 * 1024 * 1024,
             read_only: false,
             transport: ListenerTransport::Plain,
-            gateway_listener: false,
             parameters: BTreeMap::from([
                 ("server_version".into(), "16".into()),
                 ("server_encoding".into(), "UTF8".into()),

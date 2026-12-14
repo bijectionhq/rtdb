@@ -229,8 +229,7 @@ impl ServerDriver {
                 let bound = listener.local_addr();
                 config.require_bound_local_root_loopback(bound.as_tcp())?;
                 let mut configuration = rtdb_pgwire::ServerConfig { address: bound, maximum_connections: settings.connections,
-                    pending_connections: settings.connections, read_only, transport,
-                    gateway_listener: true, ..Default::default() };
+                    pending_connections: settings.connections, read_only, transport, ..Default::default() };
                 configuration.parameters.insert("timezone".into(), timezone.clone());
                 // A chain in a startup's `rtdb.capability_chain` is admitted under the same trust roots as Flight SQL's.
                 let roots = config.trust_roots.clone();
