@@ -15,6 +15,7 @@ pub use rtdb_session::admission::ExactReplicaTarget;
 #[async_trait::async_trait]
 pub trait ExactReplicaRead: Send + Sync {
     fn database_id(&self) -> [u8; 16];
+    fn capability_scope(&self) -> Option<(&str, &[u8])>;
     fn read_tokens(&self) -> ReadTokens;
 
     /// The read `at` admits for the statements of `sql` against `database` (Pass J §3.1 stage 1).
@@ -32,6 +33,8 @@ pub trait ExactReplicaRead: Send + Sync {
 #[async_trait::async_trait]
 impl ExactReplicaRead for Attachment {
     fn database_id(&self) -> [u8; 16] { self.placed().database_id() }
+
+    fn capability_scope(&self) -> Option<(&str, &[u8])> { self.placed().capability_scope() }
 
     fn read_tokens(&self) -> ReadTokens { self.placed().read_tokens() }
 
@@ -63,7 +66,8 @@ pub struct ExactReplicaAttachment {
 }
 
 /// The node's exact replica enrollment authority.
-/// A resolution verifies the name's current birth, installation and replica instance together.
+/// A resolution verifies the name's current birth, logical pool, immutable publication audience,
+/// installation and replica instance together.
 pub trait ExactReplicaResolver: std::fmt::Debug + Send + Sync {
     fn resolve(&self, database: &str) -> Option<ExactReplicaAttachment>;
 }

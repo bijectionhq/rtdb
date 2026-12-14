@@ -70,7 +70,7 @@ async fn database_read_permit_checks_full_capability_target() {
     use rtdb_auth::Principal;
     use rtdb_crypto::signed::Signed;
     use rtdb_effects::WallTime;
-    use rtdb_session::connection::{Caller, CallerOwner};
+    use rtdb_session::{admission::ExactReplicaTarget, connection::{Caller, CallerOwner}};
     use rtdb_trust::{
         capability::{
             Chain, Coverage, LabelCoverage, Leaf, PoolRoots, PoolSigner, RootCeiling, RootRef, RootRule, RootSet,
@@ -80,6 +80,7 @@ async fn database_read_permit_checks_full_capability_target() {
     };
     use rtdb_value::{
         names::{CellName, PoolName, RootId},
+        tenant::{TenantSelector, TenantSelectors},
         timestamp::Timestamp,
     };
     use tokio_util::sync::CancellationToken;
@@ -92,6 +93,18 @@ async fn database_read_permit_checks_full_capability_target() {
     let root = RootId::try_from("fixture-root".to_owned()).unwrap();
     let cell = CellName::try_from("cell".to_owned()).unwrap();
     let right = RightSet::only(Right::Read);
+    let subject_key = [9; 32];
+    let reader = |key_digest| {
+        let identities = TenantSelectors::provision(
+            TenantSelector::CapabilityKey { cell: cell.clone(), key_digest }, None,
+        ).unwrap();
+        AttachmentAccess::Restricted { realm: cell.clone(), identities }
+    };
+    let replica = ExactReplicaTarget {
+        database: "replica".into(), id: database.database_id(), birth_key: birth.to_vec(),
+        cell: cell.clone(), pool: PoolName::try_from(pool.to_owned()).unwrap(), access: reader(subject_key),
+        installation: uuid::Uuid::from_u128(22), instance: uuid::Uuid::from_u128(23),
+    };
     let roots = RootSet::genesis()
         .apply(RootTransition::Register {
             id: root.clone(),
@@ -113,7 +126,7 @@ async fn database_read_permit_checks_full_capability_target() {
             root: RootRef::Operator(root.clone()),
             root_version: 1,
             parent_digest: [0; 32],
-            subject_key: [9; 32],
+            subject_key,
             coverage: Coverage::Database { id: database.database_id(), birth_key, labels: LabelCoverage::All },
             rights: right,
             expires_at: Timestamp(node.now().0 + 1_000_000),
@@ -129,6 +142,18 @@ async fn database_read_permit_checks_full_capability_target() {
         };
         let admission = rtdb_session::ServiceAdmission::new(node.clone());
         assert_eq!(admission.admit_database(&caller, &database, Right::Read, &cancel).is_ok(), expected);
+        assert_eq!(admission.admit_exact_replica(&caller.principal, &replica, &cancel).is_ok(), expected);
+        if expected {
+            let foreign_cell = ExactReplicaTarget {
+                cell: CellName::try_from("other-cell".to_owned()).unwrap(), ..replica.clone()
+            };
+            let foreign_tenant = ExactReplicaTarget { access: reader([3; 32]), ..replica.clone() };
+            let unpublished = ExactReplicaTarget { access: AttachmentAccess::Closed, ..replica.clone() };
+            for target in [foreign_cell, foreign_tenant, unpublished] {
+                let error = admission.admit_exact_replica(&caller.principal, &target, &cancel).unwrap_err();
+                assert_eq!(error.code, rtdb_auth::errors::DATABASE_NOT_GRANTED);
+            }
+        }
     }
     drop(database);
     world.stop().await;

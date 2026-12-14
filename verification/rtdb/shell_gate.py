@@ -1977,6 +1977,26 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("terminal-principal-revocations", law, original, mutants)
 
+    def test_exact_replica_admission_mutants(self):
+        for law, original, mutant in (
+            ("exact replica admission proves tenant membership before checking rights",
+             "if !target.access.admits(principal.tenant_member()) {",
+             "if false {"),
+            ("exact replica capability admission shares the cell pool and birth decision",
+             "if capability.cell() != &target.cell {",
+             "if false {"),
+            ("exact replica capability admission shares the cell pool and birth decision",
+             "target.pool.as_str(), target.id, &target.birth_key, RightSet::only(Right::Read),",
+             "capability.pool().as_str(), target.id, &target.birth_key, RightSet::only(Right::Read),"),
+            ("native compares the replica to the exact target before opening it",
+             "|| replica.read.capability_scope() != Some((target.pool.as_str(), target.birth_key.as_slice()))",
+             ""),
+            ("native reopens the same replica target and read port before release",
+             "if current.target != replica.target || !Arc::ptr_eq(&current.read, &replica.read) {",
+             "if !Arc::ptr_eq(&current.read, &replica.read) {"),
+        ):
+            self.check_rejected_replacements("exact-replica-admission", law, original, (mutant,))
+
     def test_public_health_uses_listener_lifecycle_mutants(self):
         for law, original, mutant in (
             ("the bound listener passes only its shutdown signal to public probes",

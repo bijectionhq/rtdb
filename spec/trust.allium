@@ -146,6 +146,9 @@ rule RetireTokenKeyGeneration {
 -- An operation without a row visibility filter requires unrestricted reader scope after checking a configured right.
 -- A grant limited to public rows or selected labels receives Unsupported(row-visibility) at that boundary.
 -- Session admission, exact replicas, owner feeds and sealed reads use an admitted scope to apply the grant's visibility.
+-- Exact replica enrollment binds the cell, logical pool, database birth and publication audience with the installation and replica instance.
+-- The native read port's pool and birth key must equal the enrollment before the port opens a read or a token.
+-- Exact replica admission intersects the enrolled audience with the configured grant or the capability's exact cell, logical pool, database birth and Read right.
 -- An account's database grant can assert reader scope when it explicitly grants that right, write access and all labels.
 -- OIDC grants match the subject only under the configured issuer.
 -- The configured single-root mode grants its built-in local account access independently of user-list and OIDC grants.

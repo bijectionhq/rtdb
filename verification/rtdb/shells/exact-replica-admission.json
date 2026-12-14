@@ -1,0 +1,23 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/session/src/admission.rs"],
+      "require": {
+        "exact replica admission proves tenant membership before checking rights": "if !target\\.access\\.admits\\(principal\\.tenant_member\\(\\)\\) \\{\\s*return Err\\(catalog_not_admitted\\(\\)\\);\\s*\\}\\s*if let Some\\(capability\\)",
+        "exact replica capability admission shares the cell pool and birth decision": "if capability\\.cell\\(\\) != &target\\.cell \\{\\s*return Err\\(catalog_not_admitted\\(\\)\\);\\s*\\}\\s*capability\\.authorize_database\\(\\s*target\\.pool\\.as_str\\(\\), target\\.id, &target\\.birth_key, RightSet::only\\(Right::Read\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/native-api/src/grpc/session_service.rs"],
+      "require": {
+        "native compares the replica to the exact target before opening it": "target\\.id != replica\\.read\\.database_id\\(\\)[\\s\\S]+?\\|\\| replica\\.read\\.capability_scope\\(\\) != Some\\(\\(target\\.pool\\.as_str\\(\\), target\\.birth_key\\.as_slice\\(\\)\\)\\)[\\s\\S]+?self\\.admission\\.admit_exact_replica"
+      }
+    },
+    {
+      "paths": ["rust/crates/native-api/src/grpc/query.rs"],
+      "require": {
+        "native reopens the same replica target and read port before release": "if current\\.target != replica\\.target \\|\\| !Arc::ptr_eq\\(&current\\.read, &replica\\.read\\) \\{[\\s\\S]+?self\\.admit_exact_replica\\(call, &current\\)"
+      }
+    }
+  ]
+}

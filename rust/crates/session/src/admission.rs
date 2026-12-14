@@ -10,8 +10,9 @@ use {
 };
 use tokio_util::sync::CancellationToken;
 
-use rtdb_auth::{AccessTarget, LabelCoverage, Principal, Right, RightSet};
-use rtdb_value::labels::ReaderScope;
+use rtdb_auth::{LabelCoverage, Principal, Right, RightSet};
+use rtdb_database::serving::AttachmentAccess;
+use rtdb_value::{labels::ReaderScope, names::{CellName, PoolName}};
 use crate::{
     AdmittedQuery, NativeWrite, ServingScope, StatementRead, TransactionWriter,
     connection::Caller,
@@ -49,7 +50,9 @@ pub struct ExactReplicaTarget {
     pub database: String,
     pub id: [u8; 16],
     pub birth_key: Vec<u8>,
-    pub cell: String,
+    pub cell: CellName,
+    pub pool: PoolName,
+    pub access: AttachmentAccess,
     pub installation: uuid::Uuid,
     pub instance: uuid::Uuid,
 }
@@ -101,18 +104,19 @@ impl ServiceAdmission {
         if cancellation.is_cancelled() {
             return Err(Anomaly::from_code(crate::errors::CONNECTION_CANCELLED, "The replica read was cancelled"));
         }
+        if !target.access.admits(principal.tenant_member()) {
+            return Err(catalog_not_admitted());
+        }
         if let Some(capability) = principal.capability() {
-            let access = AccessTarget::Database {
-                id: target.id, birth_key: &target.birth_key, labels: capability.label_coverage(),
-            };
-            if capability.cell().as_str() != target.cell
-                || !capability.rights_on(access, WallTime::from_micros(self.node.now().0))?.contains(Right::Read)
-            {
-                return Err(Anomaly::from_code(rtdb_auth::errors::CAPABILITY_TARGET, "The capability cannot read the enrolled replica target"));
+            if capability.cell() != &target.cell {
+                return Err(catalog_not_admitted());
             }
-            Ok(capability.reader_scope())
+            capability.authorize_database(
+                target.pool.as_str(), target.id, &target.birth_key, RightSet::only(Right::Read),
+                WallTime::from_micros(self.node.now().0),
+            ).map_err(|_| catalog_not_admitted())
         } else {
-            principal.authorize_scoped(&target.database, Right::Read)
+            principal.authorize_scoped(&target.database, Right::Read).map_err(|_| catalog_not_admitted())
         }
     }
 

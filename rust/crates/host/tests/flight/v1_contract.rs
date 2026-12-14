@@ -218,6 +218,8 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
     impl ExactReplicaRead for CountedReplica {
         fn database_id(&self) -> [u8; 16] { self.inner.placed().database_id() }
 
+        fn capability_scope(&self) -> Option<(&str, &[u8])> { self.inner.placed().capability_scope() }
+
         fn read_tokens(&self) -> ReadTokens {
             self.tokens.fetch_add(1, Ordering::Relaxed);
             self.inner.read_tokens()
@@ -264,7 +266,9 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
     let counted = Arc::new(CountedReplica { inner: driver.clone(), opens: AtomicUsize::new(0), tokens: AtomicUsize::new(0) });
     *resolver.0.lock().unwrap() = Some(ExactReplicaAttachment {
         target: ExactReplicaTarget {
-            database: "replica-only".into(), id, birth_key: id.to_vec(), cell: "cell".into(), installation, instance,
+            database: "replica-only".into(), id, birth_key: id.to_vec(),
+            cell: "cell".to_owned().try_into().unwrap(), pool: "pool".to_owned().try_into().unwrap(),
+            access: rtdb_database::serving::AttachmentAccess::Open, installation, instance,
         },
         storage: driver.placed().files().clone(),
         read: counted.clone(),
@@ -327,6 +331,19 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
     let (batches, trailer): (Vec<RecordBatch>, v1::QueryTrailer) = get(&mut replica, at_least_request(first.clone(), None)).await.unwrap();
     assert_eq!(ints(&batches), vec![1, 2]);
     assert_eq!(trailer.basis.unwrap().value, second.value);
+
+    let enrolled = resolver.0.lock().unwrap().clone().unwrap();
+    let mut wrong_pool = enrolled.clone();
+    wrong_pool.target.pool = "other-pool".to_owned().try_into().unwrap();
+    let mut wrong_birth = enrolled.clone();
+    wrong_birth.target.birth_key.push(1);
+    for different_attachment in [wrong_pool, wrong_birth] {
+        *resolver.0.lock().unwrap() = Some(different_attachment);
+        let before = (counted.opens.load(Ordering::Relaxed), counted.tokens.load(Ordering::Relaxed));
+        assert!(get::<_, v1::QueryTrailer>(&mut replica, exact_request(first.clone())).await.is_err());
+        assert_eq!((counted.opens.load(Ordering::Relaxed), counted.tokens.load(Ordering::Relaxed)), before);
+    }
+    *resolver.0.lock().unwrap() = Some(enrolled);
 
     let (batches, page_one): (Vec<RecordBatch>, v1::QueryTrailer) = get(
         &mut replica,
@@ -592,6 +609,8 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     #[async_trait]
     impl rtdb_native_api::grpc::ExactReplicaRead for FencedExactDriver {
         fn database_id(&self) -> [u8; 16] { self.inner.placed().database_id() }
+
+        fn capability_scope(&self) -> Option<(&str, &[u8])> { self.inner.placed().capability_scope() }
         fn read_tokens(&self) -> rtdb_database::read_tokens::ReadTokens {
             rtdb_database::read_tokens::ReadTokens::new(
                 self.database,
@@ -676,7 +695,8 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     let attachment = |attached_instance| ExactReplicaAttachment {
         target: ExactReplicaTarget {
             database: "replica-only".into(), id: *database.as_bytes(), birth_key: database.as_bytes().to_vec(),
-            cell: "cell".into(), installation, instance: attached_instance,
+            cell: "cell".to_owned().try_into().unwrap(), pool: "pool".to_owned().try_into().unwrap(),
+            access: rtdb_database::serving::AttachmentAccess::Open, installation, instance: attached_instance,
         },
         read: fenced.clone(),
         storage: storage.clone(),

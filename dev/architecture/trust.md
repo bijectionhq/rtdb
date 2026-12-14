@@ -50,6 +50,9 @@ An account-bound chain matches its proved account.
 The tenant check intersects the configured name grant or the capability's coverage, rights and validity.
 Trust checks database capability uses against the attachment's exact birth key, database id and logical pool, with all requested rights required together.
 Session admission and Data binding use that same check.
+Exact-replica enrollment provides the authenticated cell, logical pool, database birth and immutable publication audience.
+Native compares the enrollment with the read attachment's database id, birth key and logical pool before opening a read.
+Session checks the publication audience for every exact replica reader, and a chain requires the enrolled cell as well as the shared exact database check.
 Cell-heads reads and pool attachments use the same policy for a database birth.
 Pool readers receive the same typed Gone refusal for an absent name and a denied attachment.
 The host Prometheus scrape requires Control on the system database to include series whose database label is absent or empty.

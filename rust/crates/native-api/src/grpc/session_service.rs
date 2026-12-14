@@ -321,6 +321,7 @@ impl NativeService {
     ) -> Result<ReaderScope, Status> {
         let target = &replica.target;
         if target.database != call.database || target.id != replica.read.database_id() || target.birth_key.is_empty()
+            || replica.read.capability_scope() != Some((target.pool.as_str(), target.birth_key.as_slice()))
             || self.node().catalog().database(&call.database).is_ok()
         {
             return Err(status::map_status(placement_changed()));
