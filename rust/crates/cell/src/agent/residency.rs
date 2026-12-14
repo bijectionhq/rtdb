@@ -197,6 +197,7 @@ impl Drop for Parking {
         {
             tenancy.usage = Usage::Serving(0);
         }
+        residency.parking_finished.notify_waiters();
     }
 }
 
@@ -243,6 +244,7 @@ pub struct Residency {
     /// This node's pool reads: the databases it follows to serve reads of databases it does not write.
     reads: crate::pool_reads::PoolReads,
     rescheduled: Notify,
+    parking_finished: Notify,
     admission: Admission,
     cover_failures: AtomicU64,
     job_delay: Duration,
@@ -278,6 +280,7 @@ impl Residency {
             me, monotonic, acts, seats, presence, standing, databases, jobs, attachments, reads,
             holdings: Default::default(),
             rescheduled: Notify::new(),
+            parking_finished: Notify::new(),
             admission,
             cover_failures: AtomicU64::new(0),
             job_delay: options.job_every,
@@ -413,13 +416,32 @@ impl Residency {
     /// Once the adapter handoff withdraws a writer, redirects follow the successor's checked head.
     async fn held_verdict(&self, db_id: DatabaseId, kind: WakeKind, budget: DispatchBudget) -> Option<Result<(Verdict, Option<InUse>)>> {
         let db = Db(db_id.uuid());
-        match self.use_holding_for(db_id, kind) {
-            Ok(Some(hold)) => return Some(self.confirm_use(db, hold).await),
-            Err(error) => return Some(Err(error)),
-            Ok(None) => {}
-        }
-        if !handed_off(&self.holdings.lock().get(&db_id)?.serving) {
-            return Some(Err(not_held()));
+        loop {
+            let finished = self.parking_finished.notified();
+            let (entered, usage, withdrawn) = {
+                let mut holdings = self.holdings.lock();
+                let entered = holdings.enter(db_id, kind);
+                let current = holdings.get(&db_id)?;
+                (entered, current.usage, handed_off(&current.serving))
+            };
+            if let Some(entered) = entered {
+                return Some(match entered {
+                    Ok(attachment) => self.confirm_use(db, InUse { residency: self.me.clone(), db_id, attachment }).await,
+                    Err(error) => Err(error),
+                });
+            }
+            if matches!(kind, WakeKind::Erasure) && usage == Usage::Parking {
+                // A concurrent erase can seat the Cold successor after the
+                // idle park. The current seat cannot admit it while closing.
+                if budget.run(finished).await.is_none() {
+                    return Some(Err(dispatch_unavailable()));
+                }
+                continue;
+            }
+            if !withdrawn {
+                return Some(Err(not_held()));
+            }
+            break;
         }
         Some(match handed_off_writer(self.log(), db, self.seats.me()).await {
             Ok(Some(writer)) => Ok((Verdict::Redirect { to: self.presence.node_of(self.seats.cell(), writer, budget).await }, None)),
