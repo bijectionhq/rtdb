@@ -759,7 +759,6 @@ mod tests {
         carried: Mutex<Standing>,
         place: Mutex<Option<Place>>,
         verified_bound: Mutex<Option<u64>>,
-        writer_epoch_seen: Mutex<u64>,
         successor_outside_bound: Mutex<bool>,
     }
 
@@ -1027,7 +1026,7 @@ mod tests {
 
         async fn head_view(&self, _db: Db) -> Result<Option<HeadView>> {
             let (version, position, standing) = self.standing.lock().clone();
-            Ok(Some(HeadView { version, position, time_micros: None, writer_epoch: *self.writer_epoch_seen.lock(), standing }))
+            Ok(Some(HeadView { version, position, time_micros: None, writer_epoch: *self.epoch.lock(), standing }))
         }
 
         async fn verify_fork_log_cut(&self, _: Db, _: TerminalCut, _: &[u8]) -> Result<()> { Ok(()) }
@@ -1042,7 +1041,7 @@ mod tests {
 
         async fn resolve_restore_time(&self, _db: Db, as_of_micros: i64) -> Result<(u64, TerminalCut)> {
             self.events.lock().push(format!("restore-time:{as_of_micros}"));
-            Ok((*self.writer_epoch_seen.lock(), TerminalCut { position: 7, time_micros: Some(as_of_micros) }))
+            Ok((*self.epoch.lock(), TerminalCut { position: 7, time_micros: Some(as_of_micros) }))
         }
 
         async fn prepare_terminal_seal(&self, _db: Db, expected_version: u64, _evidence: &TerminalSealEvidenceRecord) -> Result<u64> {
@@ -1987,7 +1986,7 @@ mod tests {
         use crate::lifecycle::desk::{LifecycleRead, LifecycleReadAnswer};
         let (trace, acts, _, _) = harness((4, 10, Standing::default()));
         let db = Db(Uuid::from_u128(110));
-        *trace.writer_epoch_seen.lock() = 3;
+        *trace.epoch.lock() = 3;
 
         let LifecycleReadAnswer::Head(Some(view)) = acts.read(LifecycleRead::Head { db }).await.unwrap() else {
             panic!("a born database answers its head");
