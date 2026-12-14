@@ -833,6 +833,28 @@ impl LifecycleActs {
         retry_digest: [u8; 32],
         custody_edep: Option<u64>,
     ) -> Result<LifecycleOutcome> {
+        if keep_as.as_ref().is_some_and(|(_, child)| *child == db) {
+            return Err(Anomaly::from_code(crate::errors::FORK, "A preserved pre-restore fork requires a distinct child database"));
+        }
+        let restored = {
+            let tenancy = self.residency.tenancy(db);
+            let _turn = tenancy.lock_turn().await;
+            self.restore_locked(&tenancy, db, target_position, keep_as, window, retry_digest, custody_edep).await
+        };
+        self.residency.prune_if_released(db);
+        restored
+    }
+
+    async fn restore_locked(
+        &self,
+        tenancy: &Tenancy,
+        db: Db,
+        target_position: Version,
+        keep_as: Option<(DatabaseName, Db)>,
+        window: Duration,
+        retry_digest: [u8; 32],
+        custody_edep: Option<u64>,
+    ) -> Result<LifecycleOutcome> {
         if let Some((recorded_kept, receipt)) = self.heads.recorded_restore(db, retry_digest).await? {
             let marker_position = receipt.restored.as_ref().map(crate::records::RestoredCut::marker_lsn)
                 .transpose()?.or(receipt.marker_home_lsn).ok_or_else(|| {
@@ -893,7 +915,7 @@ impl LifecycleActs {
             exact: after,
             successor_version: version + 1,
         };
-        match self.execute_seal_plan(db, plan, Vec::new()).await? {
+        match self.execute_seal_plan_locked(db, tenancy, plan, Vec::new()).await? {
             SealOutcome::Sealed { writer_epoch, lsn: marker_position, .. } => {
                 let recorded = self.heads.recorded_restore(db, retry_digest).await?;
                 let (kept, receipt, marker_position, writer_epoch) = match recorded {
