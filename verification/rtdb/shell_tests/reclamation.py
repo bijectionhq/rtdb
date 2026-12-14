@@ -293,6 +293,8 @@ class ReclamationShellTests(ShellCase):
              "for catalog in plan.retained_catalogs(member).await? {", "for catalog in [Arc::clone(&member.catalog)] {"),
             ("the erase walk follows committed child edges once and opens each member catalog",
              "pending.extend(lineage::children(store, database).await?);", ""),
+            ("a disposed member uses a checked protected image",
+             "self.newest_protected_image(database).await?", "newest_cold(store.as_ref(), database).await?"),
             ("the purge plans objects through each retained root of the member",
              "for root in birth.iter().map(|birth| birth.fork().catalog_root()).chain(published) {", "for root in published {"),
         ):

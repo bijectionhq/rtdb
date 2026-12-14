@@ -86,7 +86,7 @@
         "rust/crates/erasure/src/passes/erasure/plan.rs"
       ],
       "require": {
-        "K11 reads the root registry before the pins and includes registered birth catalogs": "read_root_register\\(database\\)\\.await\\?[\\s\\S]*?named\\.extend\\(lineage\\(store, database\\)\\.await\\?\\.edges\\.values\\(\\)\\.flat_map\\(\\|edge\\| edge\\.pinned\\(\\)\\.copied\\(\\)\\)\\);[\\s\\S]*?let birth = RegisteredForkBirth::current\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\), member\\.database\\)\\.await\\?;\\s*let published = self\\.retained_roots\\(member\\.database\\)\\.await\\?;\\s*for root in birth\\.iter\\(\\)\\.map\\(\\|birth\\| birth\\.fork\\(\\)\\.catalog_root\\(\\)\\)\\.chain\\(published\\)"
+        "K11 reads the root registry before the pins and includes registered birth catalogs": "read_root_register\\(database\\)\\.await\\?[\\s\\S]*?named\\.extend\\(lineage\\(store, database\\)\\.await\\?\\.edges\\.values\\(\\)\\.flat_map\\(\\|edge\\| edge\\.pinned\\(\\)\\.copied\\(\\)\\)\\);[\\s\\S]*?let birth = if self\\.storage\\.disposed\\(member\\.database\\)\\.await\\? \\{\\s*None\\s*\\} else \\{\\s*RegisteredForkBirth::current\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\), member\\.database\\)\\.await\\?\\s*\\};\\s*let published = self\\.retained_roots\\(member\\.database\\)\\.await\\?;\\s*for root in birth\\.iter\\(\\)\\.map\\(\\|birth\\| birth\\.fork\\(\\)\\.catalog_root\\(\\)\\)\\.chain\\(published\\)"
       }
     },
     {
