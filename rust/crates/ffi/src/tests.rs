@@ -258,6 +258,8 @@ fn a_supplied_root_name_cannot_open_an_ffi_session_in_either_world() {
 
     let mut replies = Vec::new();
     for world in [&absent, &present] {
+        let region = Arc::clone(&handles::database(world.database).unwrap().0);
+        let before = region.catalog_lookup_count();
         let (mut principal, mut error) = (0, 0);
         let status = unsafe {
             (abi().database_authenticate)(world.database, 1, user.as_ptr(), user.len(), std::ptr::null(), 0,
@@ -273,10 +275,22 @@ fn a_supplied_root_name_cannot_open_an_ffi_session_in_either_world() {
         };
         assert_eq!(session, 0);
         replies.push((authenticate, wire_refusal(status, error)));
+        assert_eq!(region.catalog_lookup_count(), before);
     }
     assert_eq!(replies[0], replies[1]);
     let refusal = rtdb_wire::error_codec::decode_error_bytes(&replies[0].0).unwrap();
     assert_eq!(refusal.kind, rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid));
+
+    let region = Arc::clone(&handles::database(present.database).unwrap().0);
+    let before = region.catalog_lookup_count();
+    let (mut session, mut error) = (0, 0);
+    ok(unsafe {
+        (abi().session_open)(present.database, name.as_ptr(), name.len(), app.as_ptr(), app.len(), 0,
+            std::ptr::null(), 0, std::ptr::null(), 0, &mut session, &mut error)
+    }, error);
+    assert_eq!(region.catalog_lookup_count(), before + 1);
+    ok(unsafe { (abi().close)(session, &mut error) }, error);
+    ok(unsafe { (abi().release)(session, &mut error) }, error);
 }
 
 #[test]

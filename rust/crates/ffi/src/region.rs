@@ -64,6 +64,8 @@ pub(crate) struct EmbeddedRegion {
     /// The attached database, the node's running driver, and any ephemeral memory media, until closed.
     node: Mutex<Option<RunningNode>>,
     admission: Admission,
+    #[cfg(test)]
+    catalog_lookups: std::sync::atomic::AtomicUsize,
     _reservation: Arc<MemoryReservation>,
 }
 
@@ -167,6 +169,8 @@ impl EmbeddedRegion {
             server, name, catalog, runtime, handle,
             node: Mutex::new(Some(RunningNode { attachment, driver, ephemeral })),
             admission: Admission { closing: AtomicBool::new(false), calls: RwLock::new(()) },
+            #[cfg(test)]
+            catalog_lookups: std::sync::atomic::AtomicUsize::new(0),
             _reservation: reservation,
         }))
     }
@@ -178,8 +182,14 @@ impl EmbeddedRegion {
     }
     /// The catalog name a session opens `name` under: only the attached database is served.
     pub(crate) fn catalog(&self, name: &str) -> Result<&str> {
+        #[cfg(test)]
+        self.catalog_lookups.fetch_add(1, Ordering::Relaxed);
         if name == self.name { Ok(&self.catalog) }
         else { Err(rtdb_session::catalog_not_admitted()) }
+    }
+    #[cfg(test)]
+    pub(crate) fn catalog_lookup_count(&self) -> usize {
+        self.catalog_lookups.load(Ordering::Relaxed)
     }
     pub(crate) fn enter(&self) -> Result<RwLockReadGuard<'_, ()>> {
         let guard = self.admission.calls.read();

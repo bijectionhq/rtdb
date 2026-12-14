@@ -1,0 +1,17 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/ffi/src/region.rs"],
+      "require": {
+        "the counter is on the embedded catalog lookup": "pub\\(crate\\) fn catalog\\(&self, name: &str\\) -> Result<&str> \\{\\s*#\\[cfg\\(test\\)\\]\\s*self\\.catalog_lookups\\.fetch_add\\(1, Ordering::Relaxed\\);\\s*if name == self\\.name"
+      }
+    },
+    {
+      "paths": ["rust/crates/ffi/src/tests.rs"],
+      "require": {
+        "both denied sessions leave their own catalog lookup baseline fixed": "for world in \\[&absent, &present\\] \\{[\\s\\S]+?let before = region\\.catalog_lookup_count\\(\\);[\\s\\S]+?\\(abi\\(\\)\\.session_open\\)\\(world\\.database,[\\s\\S]+?assert_eq!\\(region\\.catalog_lookup_count\\(\\), before\\);",
+        "opening the same database as the configured owner exercises the counted port": "\\(abi\\(\\)\\.session_open\\)\\(present\\.database, name\\.as_ptr\\(\\), name\\.len\\(\\), app\\.as_ptr\\(\\), app\\.len\\(\\), 0,[\\s\\S]+?assert_eq!\\(region\\.catalog_lookup_count\\(\\), before \\+ 1\\);"
+      }
+    }
+  ]
+}

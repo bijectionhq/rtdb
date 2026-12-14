@@ -990,6 +990,17 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("authz-deny-by-default", law, original, (mutant,))
 
+    def test_embedded_work_class_mutants(self):
+        for law, original, mutant in (
+            ("the counter is on the embedded catalog lookup",
+             "self.catalog_lookups.fetch_add(1, Ordering::Relaxed);", ""),
+            ("both denied sessions leave their own catalog lookup baseline fixed",
+             "assert_eq!(region.catalog_lookup_count(), before);", ""),
+            ("opening the same database as the configured owner exercises the counted port",
+             "assert_eq!(region.catalog_lookup_count(), before + 1);", ""),
+        ):
+            self.check_rejected_replacements("authz-embedded-work-classes", law, original, (mutant,))
+
     def test_explicit_erasure_mutants(self):
         for law, original, mutant in (
             ("erasure occupies ordinal nine outside the aggregate rights",

@@ -84,6 +84,10 @@ Unresolved dynamic calls, escapes to external code and unknown destructor effect
 
 ## Noninterference qualification
 
+The embedded FFI pair invokes the actual ABI in the FFI crate, which depends on Host.
+Its catalog lookup counter checks work before the attached database can be opened.
+The configured embedded owner opening the same name exercises that counter.
+
 The host integration tests compare client-visible outcomes with the same caller and request in two worlds that differ only in hidden rows or an invisible tenant attachment.
 They compare schemas, values, counts, logical work, protocol refusals, and plain EXPLAIN.
 Dedicated OPEN cases let an invisible write advance the database position and compare native and Data observations that carry cuts.

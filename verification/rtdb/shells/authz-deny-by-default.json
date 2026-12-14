@@ -24,7 +24,7 @@
         "rust/crates/ffi/src/region.rs"
       ],
       "require": {
-        "FFI database mismatches use the session's database admission refusal": "pub\\(crate\\) fn catalog\\([^)]*\\) -> Result<&str> \\{\\s*if name == self\\.name \\{ Ok\\(&self\\.catalog\\) \\}\\s*else \\{ Err\\(rtdb_session::catalog_not_admitted\\(\\)\\) \\}"
+        "FFI database mismatches use the session's database admission refusal": "pub\\(crate\\) fn catalog\\([^)]*\\) -> Result<&str> \\{\\s*#\\[cfg\\(test\\)\\]\\s*self\\.catalog_lookups\\.fetch_add\\(1, Ordering::Relaxed\\);\\s*if name == self\\.name \\{ Ok\\(&self\\.catalog\\) \\}\\s*else \\{ Err\\(rtdb_session::catalog_not_admitted\\(\\)\\) \\}"
       }
     },
     {
