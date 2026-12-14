@@ -181,6 +181,35 @@ impl CellLogs {
         rtdb_log::ended::LogEnded::checked(db_id, rtdb_log::ended::EndWitness::Drop(&current.value))
     }
 
+    /// Seals a declared loss from a Hot head using the checkpoint its successor inherited.
+    pub async fn declare_loss(&self, lost: Uuid, successor: Uuid, at: u64) -> Result<rtdb_log::lost_end::LostEnd> {
+        use logkeeper_contract::LossEvidence;
+
+        let image = rtdb_fold_persisted::durable_roots::object_at(self.store.as_ref(), lost, Lsn(at)).await?;
+        let RootBasis::Checkpoint(checkpoint) = image.basis else {
+            panic!("a durable loss point has a checkpoint");
+        };
+        let head = self.head(lost).await?;
+        let Head::Hot { genesis, .. } = head.value else {
+            panic!("a declared loss seals a Hot predecessor");
+        };
+        let keepers: Vec<_> = genesis.members[..2].iter().map(|member| member.keeper).collect();
+        let log = self.observer(lost);
+        let now = self.keeper_time(lost).witness().await?.lower().0;
+        for &keeper in &keepers {
+            self.replace_keeper(keeper, now);
+        }
+        tokio::time::sleep(QUIET).await;
+        let stamps = log.checkpoint_stamps(&checkpoint).await;
+        let next = Next::End(Ending::Lost {
+            evidence: LossEvidence { keepers, statement: bytes::Bytes::from_static(b"lost quorum") },
+            durable: Some((*checkpoint, stamps)),
+            successor: Some(rtdb_log::log_address::successor_ref(Self::scope().pool, successor)),
+        });
+        let sealed = log.seal(head.version, next).await.map_err(write_anomaly)?.into_head();
+        rtdb_log::lost_end::LostEnd::checked(lost, &sealed.value)
+    }
+
     /// Builds in this process every compaction `writer`'s root of `db_id` offers, and has `writer` accept each one, as a
     /// writer's job loop does with no workers to dispatch to.
     pub async fn compact_all(&self, db_id: Uuid, writer: &mut WriterCore) -> Result<()> {

@@ -3367,17 +3367,21 @@ async fn a_dropped_databases_unfinished_disposal_whose_drop_register_is_unreadab
     assert!(cell.incidents.count(rtdb_erasure::incidents::DROP_UNREADABLE_LATE_TOTAL) > before, "an unread deadline cannot be judged clear of the margin");
 }
 
-/// `DATABASE` with one row rooted at the root its declared-loss successor `CHILD` is born on, and `DATABASE`'s writer.
-async fn a_lost_database_and_its_successor() -> (Cell, WriterCore, rtdb_value::coord::TimedCut) {
+/// Bears the successor on a checkpoint shared with the Hot predecessor.
+async fn bear_loss_successor(cell: &Cell, lost: &mut WriterCore) -> u64 {
+    let (at, root) = lost.forks().retained_root(None).await.unwrap();
+    lost.forks().fork(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
+    cell.loss_successor(DATABASE, at, root).await;
+    at
+}
+
+async fn a_lost_database_and_its_successor() -> (Cell, WriterCore, u64) {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut lost = cell.writer(DATABASE, 1).await;
     lost.writes().transact(&put(1, 1, "shared")).await.unwrap();
-    let (at, root) = lost.forks().retained_root(None).await.unwrap();
-    lost.forks().fork(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
-    cell.loss_successor(DATABASE, at, root).await;
-    let birth = cell.reader(CHILD).await.head().cut();
-    (cell, lost, birth)
+    let at = bear_loss_successor(&cell, &mut lost).await;
+    (cell, lost, at)
 }
 
 /// Roots `CHILD`, the successor, on a root of its own, and closes the fork edge its birth opened.
@@ -3391,11 +3395,12 @@ async fn root_the_successor(cell: &Cell) {
 
 #[tokio::test]
 async fn a_released_lost_database_loses_the_files_only_it_reached_and_its_successor_reads_its_birth_cut() {
-    let (cell, mut lost, birth) = a_lost_database_and_its_successor().await;
+    let (cell, mut lost, at) = a_lost_database_and_its_successor().await;
+    let birth = cell.reader(CHILD).await.head().cut();
     let shared = stored_keys(&cell).await;
     lost.writes().transact(&put(2, 2, "only the lost database")).await.unwrap();
     lost.forks().retained_root(None).await.unwrap();
-    lost.flush_writer().park().await.unwrap();
+    let witness = cell.logs.declare_loss(DATABASE, CHILD, at).await.unwrap();
     let only_lost: std::collections::BTreeSet<_> = stored_keys(&cell).await.difference(&shared)
         .filter(|key| key.as_str().starts_with("catalog/") || key.as_str().starts_with("~objects/")).cloned().collect();
     assert!(!only_lost.is_empty(), "the lost database's last root reaches files of its own");
@@ -3404,7 +3409,6 @@ async fn a_released_lost_database_loses_the_files_only_it_reached_and_its_succes
     assert!(!reached.is_empty(), "the successor is born on the lost database's published files");
 
     let collection = rtdb_unit_store::reclaim_ledger::CollectionRecords::new(cell.store.as_ref());
-    let witness = lost_to_at(DATABASE, CHILD, cell.committed(DATABASE).await);
     let refused = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).release_lost(witness).await.unwrap_err();
     assert_eq!(
         refused,
@@ -3431,16 +3435,37 @@ async fn a_released_lost_database_loses_the_files_only_it_reached_and_its_succes
 
 #[tokio::test]
 async fn a_released_loss_is_collected_when_its_last_child_leaves_the_lineage() {
-    let (cell, mut lost, _) = a_lost_database_and_its_successor().await;
-    lost.flush_writer().park().await.unwrap();
+    use rtdb_history::lineage::restore::RestoreScopeChange;
+    use rtdb_value::coord::TerminalCut;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut lost = cell.writer(DATABASE, 1).await;
+    let kept = lost.apply_transaction(&put(1, 1, "shared")).await.unwrap();
+    lost.apply_transaction(&put(2, 2, "undone")).await.unwrap();
+    let parked = lost.seat_lifecycle().park_cold().await.unwrap();
+    let base = lost.seat_lifecycle().seal_parked(parked).await.unwrap();
+
+    let log = cell.logs.database_log(Arc::new(cell.logs.handle(1)), DATABASE);
+    let retry = [7; 32];
+    let scope = RestoreScopeChange {
+        database: DATABASE.into_bytes(), retry_digest: retry, kept_database: None,
+        predecessor_epoch: base.version.0, successor_epoch: base.version.0 + 1,
+        pool: log.db.pool.name.as_str().into(), cell: log.db.cell.as_str().into(),
+        cut_time_micros: None, proof: None,
+    };
+    let to = TerminalCut { position: kept.basis.position(), time_micros: Some(kept.system_time.0) };
+    let mut restorer = cell.reader(DATABASE).await;
+    let (_, recorded) = restorer.forks().restore_cold_cut(&log, to, base.version, scope, None).await.unwrap();
+    assert!(recorded.is_some());
+
+    let durable = rtdb_fold_persisted::durable_roots::newest_root(cell.store.as_ref(), DATABASE).await.unwrap().unwrap();
+    cell.loss_successor(DATABASE, durable.through.0, durable.root_publish.root).await;
+    let _lost = cell.writer(DATABASE, 1).await;
+    let witness = cell.logs.declare_loss(DATABASE, CHILD, durable.through.0).await.unwrap();
     root_the_successor(&cell).await;
     let store = cell.store.as_ref();
     let reclamation = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE));
-    let witness = lost_to_at(DATABASE, CHILD, cell.committed(DATABASE).await);
-    let retry = [7; 32];
-    rtdb_unit_store::receipt_seals::record_restore(cell.units().as_ref(), "test", DATABASE, &retry, bytes::Bytes::from_static(b"seal"))
-        .await.unwrap();
-
     let collection = rtdb_unit_store::reclaim_ledger::CollectionRecords::new(store);
     reclamation.release_lost(witness).await.unwrap();
     assert!(collection.has_final_retirement(DATABASE).await.unwrap());
@@ -3452,23 +3477,24 @@ async fn a_released_loss_is_collected_when_its_last_child_leaves_the_lineage() {
     Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(CHILD), cell.end(CHILD).await).await.unwrap();
     settled_disposal(&cell, CHILD).await;
     assert!(database_id_objects(&cell, DATABASE).await.is_empty());
-    assert!(listed(&cell, &format!("lineage/{}", DATABASE.simple())).await.is_empty());
     assert!(rtdb_unit_store::receipt_seals::restore(store, "test", DATABASE, &retry).await.unwrap().is_none());
     assert_eq!(rtdb_unit_store::crypt::lineage_secrets::lineage_of(store, DATABASE).await.unwrap_err().code.name, "rtdb/lineage-unresolved");
     assert!(!collection.has_final_retirement(DATABASE).await.unwrap());
     assert!(!cell.storage.disposed(DATABASE).await.unwrap());
     assert_eq!(reclamation.release_lost(witness).await.unwrap(), Collected::default());
+    let lineage = listed(&cell, &format!("lineage/{}", DATABASE.simple())).await;
+    assert!(lineage.is_empty(), "{lineage:?}");
 }
 
 #[tokio::test]
 async fn a_disposal_retries_the_released_predecessor_while_a_fork_edge_keeps_it() {
-    let (cell, mut lost, _) = a_lost_database_and_its_successor().await;
-    lost.flush_writer().park().await.unwrap();
+    let (cell, _lost, at) = a_lost_database_and_its_successor().await;
+    let witness = cell.logs.declare_loss(DATABASE, CHILD, at).await.unwrap();
     root_the_successor(&cell).await;
     let store = cell.store.as_ref();
     let collection = rtdb_unit_store::reclaim_ledger::CollectionRecords::new(store);
     let reclamation = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE));
-    reclamation.release_lost(lost_to_at(DATABASE, CHILD, cell.committed(DATABASE).await)).await.unwrap();
+    reclamation.release_lost(witness).await.unwrap();
     let pending = Uuid::from_u128(42);
     rtdb_unit_store::crypt::lineage::open_edge(store, DATABASE, pending, 0, None).await.unwrap();
 
@@ -3485,19 +3511,19 @@ async fn a_disposal_retries_the_released_predecessor_while_a_fork_edge_keeps_it(
 
 #[tokio::test]
 async fn dropping_an_unrooted_loss_successor_releases_and_collects_its_predecessor() {
-    let (cell, mut lost, _) = a_lost_database_and_its_successor().await;
-    lost.flush_writer().park().await.unwrap();
+    let (cell, _lost, at) = a_lost_database_and_its_successor().await;
+    let witness = cell.logs.declare_loss(DATABASE, CHILD, at).await.unwrap();
     Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).close_fork_edge(&cell.logs.observer(DATABASE), CHILD).await.unwrap();
     let store = cell.store.as_ref();
     let collection = rtdb_unit_store::reclaim_ledger::CollectionRecords::new(store);
     assert!(!collection.has_registered_root(CHILD).await.unwrap());
-    let dropped = cell.end(CHILD).await;
     let reclamation = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE));
-    let end = cell.committed(DATABASE).await;
-    reclamation.release_lost_to_dropped(lost_to_at(DATABASE, OTHER, end), dropped).await.unwrap();
+    cell.create(OTHER).await;
+    reclamation.release_lost_to_dropped(witness, cell.end(OTHER).await).await.unwrap();
     assert!(!collection.has_final_retirement(DATABASE).await.unwrap());
 
-    reclamation.release_lost_to_dropped(lost_to_at(DATABASE, CHILD, end), dropped).await.unwrap();
+    let dropped = cell.end(CHILD).await;
+    reclamation.release_lost_to_dropped(witness, dropped).await.unwrap();
     assert!(collection.has_final_retirement(DATABASE).await.unwrap());
     Collector::over(&cell.passes, cell.keeper_time(DATABASE)).dispose(&cell.logs.observer(dropped.db()), dropped).await.unwrap();
     settled_disposal(&cell, CHILD).await;
@@ -3507,13 +3533,15 @@ async fn dropping_an_unrooted_loss_successor_releases_and_collects_its_predecess
 
 #[tokio::test]
 async fn a_release_that_stopped_after_its_marker_deregisters_the_lost_roots_on_retry() {
-    let (cell, lost, _) = a_lost_database_and_its_successor().await;
-    drop(lost);
-    root_the_successor(&cell).await;
+    let (cell, _lost, at) = a_lost_database_and_its_successor().await;
+    let witness = cell.logs.declare_loss(DATABASE, CHILD, at).await.unwrap();
+    let mut successor = cell.writer(CHILD, 1).await;
+    successor.writes().transact(&put(3, 3, "successor")).await.unwrap();
+    successor.forks().retained_root(None).await.unwrap();
     let collection = rtdb_unit_store::reclaim_ledger::CollectionRecords::new(cell.store.as_ref());
     collection.write_final_retirement(&rtdb_unit_store::reclaim_ledger::FinalRetirement::new(DATABASE, rtdb_unit_store::reclaim_ledger::DisposalEnd::DeclaredLoss, Default::default())).await.unwrap();
     assert!(collection.has_registered_root(DATABASE).await.unwrap(), "the stop left its roots registered");
-    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).release_lost(lost_to(DATABASE, CHILD)).await.unwrap();
+    Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).release_lost(witness).await.unwrap();
     assert!(!collection.has_registered_root(DATABASE).await.unwrap(), "the retry finishes the release");
 }
 
