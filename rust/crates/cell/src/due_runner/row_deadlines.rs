@@ -788,7 +788,8 @@ mod tests {
         assert!(!timers.armed(&follow_up).await.unwrap());
         assert!(!timers.armed(&staged).await.unwrap());
         let fired_head = to_db.head().await.unwrap();
-        assert_eq!(destination.adopt(db, Some(&orders), from.clone(), &authority).await.unwrap_err().code, crate::errors::MOVE_CONFLICT);
+        assert_eq!(destination.adopt(db, Some(&orders), from.clone(), &authority).await.unwrap_err().code, rtdb_log::errors::HEAD_MOVED);
+        assert_eq!(to_db.head().await.unwrap(), fired_head);
         assert!(fire(&registers, &to_log, &staged).await.unwrap());
         assert_eq!(to_db.head().await.unwrap(), fired_head);
         let after = pending().await.ok().expect("expected both pending dues");
