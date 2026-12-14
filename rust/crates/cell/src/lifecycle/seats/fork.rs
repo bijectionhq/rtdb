@@ -226,10 +226,8 @@ impl Seats {
                 ForkCut::Exact { position, time, .. } => position == fork.cut.position && Some(time.0) == fork.cut.time_micros,
                 ForkCut::DeclaredLoss { .. } => false,
             }
-            && let RootBasis::Fork { parent, .. } = &cold.basis
-            && let Some(image) = image.checkpoint_image(parent)?
+            && matches!(&cold.basis, RootBasis::Fork { .. })
         {
-            self.databases.opener().parent_roots().remember_object(parent.db.clone(), &image);
             return Ok(Some((cold.root, cold.basis)));
         }
         Err(Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN, "The child id already belongs to another birth"))
