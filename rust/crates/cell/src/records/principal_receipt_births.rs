@@ -116,9 +116,13 @@ impl ControlRecords {
                 return Err(not_admitted());
             }
 
-            owner.claim(self, cell, Ok(())).await?;
+            let actor = digest(Purpose::TerminalRevocation, &owner.actor);
             let row = ReceiptBirthRow { owner: owner.clone(), birth };
-            match register.create(&key, &row).await.map_err(Anomaly::with_prior_use_unknown)? {
+            let created = self.order_with_terminal_revocations(cell, |snapshot| {
+                if snapshot.get(&actor).is_some() { return Err(not_admitted()); }
+                Ok(register.create(&key, &row))
+            }).await.map_err(Anomaly::with_prior_use_unknown)?;
+            match created {
                 CasOutcome::Applied(_) => Ok(row.birth),
                 CasOutcome::Conflict => read_birth(&register, &key, &owner).await?.ok_or_else(unknown_birth),
             }

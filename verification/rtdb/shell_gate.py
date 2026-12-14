@@ -944,8 +944,14 @@ class ShellTests(unittest.TestCase):
             ("existing birth beats the proposed birth and CAS conflict reads the winner",
              "CasOutcome::Conflict => read_birth(&register, &key, &owner).await?.ok_or_else(unknown_birth)",
              "CasOutcome::Conflict => Ok(row.birth)"),
+            ("existing birth beats the proposed birth and CAS conflict reads the winner",
+             "let created = self.order_with_terminal_revocations(cell, |snapshot| {\n"
+             "                if snapshot.get(&actor).is_some() { return Err(not_admitted()); }\n"
+             "                Ok(register.create(&key, &row))\n            }).await.map_err(Anomaly::with_prior_use_unknown)?;",
+             "let created = register.create(&key, &row).await.map_err(Anomaly::with_prior_use_unknown)?;"),
             ("the exact actor claims the prepared answer under the current complete observation",
-             "snapshot.get(&actor).is_some()", "false"),
+             "control.claim_with_terminal_revocations(cell, |snapshot| {\n            if snapshot.get(&actor).is_some()",
+             "control.claim_with_terminal_revocations(cell, |snapshot| {\n            if false"),
             ("opening a directory key claims the actor before lookup and again at reply",
              "let prepared = read_birth(&self.receipt_births(), &key, owner).await;\n        owner.claim(self, cell, prepared).await",
              "read_birth(&self.receipt_births(), &key, owner).await"),
@@ -2277,8 +2283,8 @@ class ShellTests(unittest.TestCase):
             ),
             (
                 "one deadline covers both scans and every verification read",
-                "tokio::time::timeout(crate::control::ACT_TIMEOUT, async {",
-                ("(async {",),
+                "tokio::time::timeout(crate::control::ACT_TIMEOUT, async {\n            let register = self.revocations();",
+                ("(async {\n            let register = self.revocations();",),
             ),
             (
                 "one deadline covers both scans and every verification read",
@@ -2324,6 +2330,11 @@ class ShellTests(unittest.TestCase):
                 "a complete scan is accepted under the latest observation guard",
                 "if !observed.covers(accepted) {",
                 ("if false {", "if !accepted.covers(&observed) {"),
+            ),
+            (
+                "a private Control order keeps its cell observation guard through the conditional write",
+                "let outcome = use_current(current)?.await;\n        drop(held);\n        outcome",
+                ("let write = use_current(current)?;\n        drop(held);\n        write.await",),
             ),
             (
                 "coverage preserves identical rows in the same cell",

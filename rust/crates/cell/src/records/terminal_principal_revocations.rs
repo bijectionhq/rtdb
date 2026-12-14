@@ -1,6 +1,6 @@
 //! Cell Control's permanent trust facts, keyed by authenticated Submit principal.
 
-use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, future::{Future, ready}, num::NonZeroUsize, sync::Arc};
 
 use parking_lot::Mutex;
 use rtdb_blob::{ChildCursor, ChildRequest, ChildTail};
@@ -17,13 +17,20 @@ const PAGE_LIMIT: NonZeroUsize = NonZeroUsize::new(1_000).unwrap();
 /// Passive observations held by one register assembly, separately for each cell.
 #[derive(Default)]
 pub(crate) struct AcceptedRevocations {
-    cells: Mutex<BTreeMap<String, Arc<PrincipalRevocations>>>,
+    cells: Mutex<BTreeMap<String, Arc<AcceptedCell>>>,
 }
 
+type AcceptedCell = tokio::sync::Mutex<Option<Arc<PrincipalRevocations>>>;
+
 impl AcceptedRevocations {
-    fn accept(&self, observed: PrincipalRevocations) -> Result<Arc<PrincipalRevocations>> {
-        let mut cells = self.cells.lock();
-        if let Some(accepted) = cells.get(observed.cell()) {
+    fn cell(&self, name: &str) -> Arc<AcceptedCell> {
+        Arc::clone(self.cells.lock().entry(name.to_owned()).or_default())
+    }
+
+    async fn accept(&self, observed: PrincipalRevocations) -> Result<Arc<PrincipalRevocations>> {
+        let cell = self.cell(observed.cell());
+        let mut held = cell.lock().await;
+        if let Some(accepted) = held.as_ref() {
             if !observed.covers(accepted) {
                 return Err(unavailable("The terminal revocation snapshot lost an accepted row"));
             }
@@ -31,18 +38,26 @@ impl AcceptedRevocations {
                 return Ok(Arc::clone(accepted));
             }
         }
-        let cell = observed.cell().to_owned();
         let observed = Arc::new(observed);
-        cells.insert(cell, Arc::clone(&observed));
+        *held = Some(Arc::clone(&observed));
         Ok(observed)
     }
 
-    fn claim<T>(&self, based_on: &PrincipalRevocations, use_current: impl FnOnce(&PrincipalRevocations) -> Result<T>) -> Result<T> {
-        let cells = self.cells.lock();
-        let current = cells.get(based_on.cell())
+    async fn claim<T>(&self, based_on: &PrincipalRevocations, use_current: impl FnOnce(&PrincipalRevocations) -> Result<T>) -> Result<T> {
+        self.order(based_on, |current| Ok(ready(use_current(current)))).await
+    }
+
+    async fn order<T, F: Future<Output = Result<T>>>(
+        &self, based_on: &PrincipalRevocations, use_current: impl FnOnce(&PrincipalRevocations) -> Result<F>,
+    ) -> Result<T> {
+        let cell = self.cell(based_on.cell());
+        let held = cell.lock().await;
+        let current = held.as_ref()
             .filter(|accepted| accepted.covers(based_on))
             .ok_or_else(|| unavailable("Terminal revocations cannot support this use"))?;
-        use_current(current)
+        let outcome = use_current(current)?.await;
+        drop(held);
+        outcome
     }
 }
 
@@ -64,7 +79,7 @@ impl ControlRecords {
     /// Two complete strong scans of the create-only prefix agree at the boundary between the scans.
     /// The immutable rows may be read after that boundary.
     pub async fn terminal_principal_revocations(&self, cell: &Cell) -> Result<Arc<PrincipalRevocations>> {
-        let rows: Result<PrincipalRevocations> = tokio::time::timeout(crate::control::ACT_TIMEOUT, async {
+        tokio::time::timeout(crate::control::ACT_TIMEOUT, async {
             let register = self.revocations();
             let prefix = register.prefix(cell.as_str(), &[])?;
             let keys = scan(&register, &prefix).await?;
@@ -76,16 +91,26 @@ impl ControlRecords {
                 tokio::task::consume_budget().await;
                 rows.observe(read_revocation(&register, cell, &key).await?)?;
             }
-            Ok(rows)
-        }).await.map_err(|_| unavailable("The terminal revocation snapshot exceeded its deadline"))?;
-        self.revocation_observations.accept(rows?)
+            self.revocation_observations.accept(rows).await
+        }).await.map_err(|_| unavailable("The terminal revocation snapshot exceeded its deadline"))?
     }
 
     pub(crate) async fn claim_with_terminal_revocations<T>(
         &self, cell: &Cell, use_current: impl FnOnce(&PrincipalRevocations) -> Result<T>,
     ) -> Result<T> {
         let observed = self.terminal_principal_revocations(cell).await?;
-        self.revocation_observations.claim(&observed, use_current)
+        tokio::time::timeout(crate::control::ACT_TIMEOUT, self.revocation_observations.claim(&observed, use_current))
+            .await.map_err(|_| unavailable("The terminal revocation claim exceeded its deadline"))?
+    }
+
+    /// Orders a private owner effect against the same cell's locally accepted revocations.
+    pub(crate) async fn order_with_terminal_revocations<T, F: Future<Output = Result<T>>>(
+        &self, cell: &Cell, use_current: impl FnOnce(&PrincipalRevocations) -> Result<F>,
+    ) -> Result<T> {
+        tokio::time::timeout(crate::control::ACT_TIMEOUT, async {
+            let observed = self.terminal_principal_revocations(cell).await?;
+            self.revocation_observations.order(&observed, use_current).await
+        }).await.map_err(|_| unavailable("The terminal revocation order exceeded its deadline"))?
     }
 
     /// Claims the current terminal observation for this exact, already authenticated application actor.
@@ -240,8 +265,8 @@ mod tests {
         assert!(control.terminal_principal_revocations(&other).await.unwrap().rows().eq([&separate]));
     }
 
-    #[test]
-    fn delayed_or_conflicting_terminal_snapshots_cannot_replace_the_latest_observation() {
+    #[tokio::test]
+    async fn delayed_or_conflicting_terminal_snapshots_cannot_replace_the_latest_observation() {
         let cell = "cell-one";
         let snapshot = |rows: &[(u8, u128)]| {
             let mut observed = PrincipalRevocations::empty(cell.into());
@@ -253,31 +278,55 @@ mod tests {
         };
         let snapshots = AcceptedRevocations::default();
         let initial = snapshot(&[(1, 200)]);
-        snapshots.accept(initial.clone()).unwrap();
+        snapshots.accept(initial.clone()).await.unwrap();
 
         let advanced = snapshot(&[(1, 200), (2, 100)]);
-        let accepted = snapshots.accept(advanced.clone()).unwrap();
+        let accepted = snapshots.accept(advanced.clone()).await.unwrap();
         for invalid in [initial, snapshot(&[(2, 100), (3, 300)]), snapshot(&[(1, 200), (2, 999)])] {
-            assert_eq!(snapshots.accept(invalid).unwrap_err().code, rtdb_store::errors::STORE);
+            assert_eq!(snapshots.accept(invalid).await.unwrap_err().code, rtdb_store::errors::STORE);
         }
-        assert!(Arc::ptr_eq(&accepted, &snapshots.accept(advanced).unwrap()));
+        assert!(Arc::ptr_eq(&accepted, &snapshots.accept(advanced).await.unwrap()));
     }
 
-    #[test]
-    fn a_claim_prepared_before_advancement_checks_the_accepted_successor() {
+    #[tokio::test]
+    async fn a_claim_prepared_before_advancement_checks_the_accepted_successor() {
         let cell = "cell-one";
         let snapshots = AcceptedRevocations::default();
-        let before = snapshots.accept(PrincipalRevocations::empty(cell.into())).unwrap();
+        let before = snapshots.accept(PrincipalRevocations::empty(cell.into())).await.unwrap();
         let principal = [1; 32];
         let revoked = || Anomaly::from_code(crate::errors::ACCESS_DENIED, "The actor was revoked");
         let claim = |current: &PrincipalRevocations| {
             if current.get(&principal).is_some() { Err(revoked()) } else { Ok("prepared answer") }
         };
-        assert_eq!(snapshots.claim(&before, claim).unwrap(), "prepared answer");
+        assert_eq!(snapshots.claim(&before, claim).await.unwrap(), "prepared answer");
         let mut after = PrincipalRevocations::empty(cell.into());
         after.observe(TerminalPrincipalRevocation::new(cell.into(), principal, Uuid::from_u128(73)).unwrap()).unwrap();
-        snapshots.accept(after).unwrap();
-        assert_eq!(snapshots.claim(&before, claim).unwrap_err().code, revoked().code);
+        snapshots.accept(after).await.unwrap();
+        assert_eq!(snapshots.claim(&before, claim).await.unwrap_err().code, revoked().code);
+    }
+
+    #[tokio::test]
+    async fn a_cell_cannot_accept_a_new_snapshot_through_an_inflight_directory_order() {
+        let cell = "cell-one";
+        let snapshots = AcceptedRevocations::default();
+        let before = snapshots.accept(PrincipalRevocations::empty(cell.into())).await.unwrap();
+        let principal = [1; 32];
+        let (settle, held) = tokio::sync::oneshot::channel();
+        let mut order = std::pin::pin!(snapshots.order(&before, |current| {
+            assert!(current.get(&principal).is_none());
+            Ok(async { Ok(held.await.unwrap()) })
+        }));
+        assert!(futures::poll!(&mut order).is_pending());
+
+        let mut after = PrincipalRevocations::empty(cell.into());
+        after.observe(TerminalPrincipalRevocation::new(cell.into(), principal, Uuid::from_u128(73)).unwrap()).unwrap();
+        let mut advance = std::pin::pin!(snapshots.accept(after));
+        assert!(futures::poll!(&mut advance).is_pending());
+        assert!(snapshots.accept(PrincipalRevocations::empty("cell-two".into())).await.unwrap().is_empty());
+
+        settle.send(37).unwrap();
+        assert_eq!(order.await.unwrap(), 37);
+        assert!(advance.await.unwrap().get(&principal).is_some());
     }
 
     #[tokio::test]
