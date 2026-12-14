@@ -1145,8 +1145,9 @@ async fn retained_place_census_on_a_fork_includes_its_inherited_cap_and_own_hist
     let child = Arc::new(cell.writer(child_id, 2).await);
     let child_epoch = child.adapter_writer().await.unwrap().epoch;
     clock.store(130, Ordering::SeqCst);
-    child.adapter_submit(child_epoch, [4; 32], batch(child_id, 1, vec![at_place(b"local", b"own", b"unit-own")]),
+    let (own_write, _) = child.adapter_submit(child_epoch, [4; 32], batch(child_id, 5, vec![at_place(b"local", b"own", b"unit-own")]),
         adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+    assert!(matches!(own_write.adapter, Some(adapter::Evidence::Applied { .. })), "{:?}", own_write.adapter);
     let driver = HostedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&child))), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open);
     let cancellation = CancellationToken::new();
     let request = || Request { table: table(), start: Start::Head, limit: NonZeroUsize::new(16).unwrap(), hold: None };
@@ -1346,9 +1347,10 @@ async fn family_subject_scan_finds_a_parked_child_binding_for_root_erasure() {
     let adapter::Mutation::Put { table, mut row } = put(b"child-row", b"value", b"unit-fixture") else { unreachable!() };
     row.units.clear();
     clock.store(105, Ordering::SeqCst);
-    child.adapter_submit(child_epoch, [4; 32], batch(child_id, 1, vec![
+    let (own_write, _) = child.adapter_submit(child_epoch, [4; 32], batch(child_id, 3, vec![
         adapter::Mutation::PutBound { table, row, bindings: vec![binding] },
     ]), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+    assert!(matches!(own_write.adapter, Some(adapter::Evidence::Applied { .. })), "{:?}", own_write.adapter);
     let member_database_id = DatabaseId::from(child_id);
     let expected = vec![SubjectHit { member_database_id, unit, place: place.clone() }];
     let pool = Pool::new("pool");
