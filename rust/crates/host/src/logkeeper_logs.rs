@@ -165,18 +165,15 @@ impl LogkeeperLogs {
             let roots_weak = Arc::downgrade(&parent_roots);
             let heads = Arc::clone(&built);
             let verifier = Arc::clone(&verifier);
+            let objects = rtdb_writer::root_fetch::BlockingFetch::start(runtime.clone()).ok();
             parent_roots.set_sync_fallback(Arc::new(move |parent, digest| {
                 let roots = roots_weak.upgrade()?;
-                if let Some(store) = roots.object_store() {
+                if let (Some(store), Some(objects)) = (roots.object_store(), &objects) {
                     let (db, digest) = (parent.clone(), *digest);
-                    let rt = runtime.clone();
-                    let (sent, received) = std::sync::mpsc::sync_channel(1);
-                    if std::thread::Builder::new().name("rtdb-root-fetch".into()).spawn(move || {
-                        let _ = sent.send(rt.block_on(rtdb_fold_persisted::durable_roots::fetch_from_store(store.as_ref(), &db, &digest)));
-                    }).is_ok()
-                        && let Ok(rtdb_fold_persisted::durable_roots::RootFetchOutcome::Found(root)) =
-                            received.recv_timeout(rtdb_fold_persisted::durable_roots::STORE_BOUND)
-                    {
+                    let fetched = objects.run(rtdb_fold_persisted::durable_roots::STORE_BOUND, async move {
+                        rtdb_fold_persisted::durable_roots::fetch_from_store(store.as_ref(), &db, &digest).await
+                    });
+                    if let Some(rtdb_fold_persisted::durable_roots::RootFetchOutcome::Found(root)) = fetched {
                         return Some(root);
                     }
                 }

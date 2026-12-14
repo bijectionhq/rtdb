@@ -530,17 +530,23 @@ impl crate::reclaim::WriterReclaim for DatabaseOpener {
 }
 
 fn attach_root_objects(roots: &rtdb_fold_persisted::durable_roots::ParentRoots, store: Arc<UnitStore>) {
+    use rtdb_fold_persisted::durable_roots::{RootFetchOutcome, STORE_BOUND, fetch_from_store};
+
     roots.read_objects(Arc::clone(&store));
+    let worker = std::sync::OnceLock::<crate::root_fetch::BlockingFetch>::new();
     roots.set_sync_fallback_if_absent(Arc::new(move |parent, digest| {
-        let runtime = tokio::runtime::Handle::try_current().ok()?;
+        // The worker starts on the first miss asked on a runtime, and serves every later one.
+        let worker = match worker.get() {
+            Some(worker) => worker,
+            None => {
+                let started = crate::root_fetch::BlockingFetch::start(tokio::runtime::Handle::try_current().ok()?).ok()?;
+                worker.get_or_init(|| started)
+            }
+        };
         let (store, db, digest) = (Arc::clone(&store), parent.clone(), *digest);
-        let (sent, received) = std::sync::mpsc::sync_channel(1);
-        std::thread::Builder::new().name("rtdb-root-fetch".into()).spawn(move || {
-            let _ = sent.send(runtime.block_on(rtdb_fold_persisted::durable_roots::fetch_from_store(store.as_ref(), &db, &digest)));
-        }).ok()?;
-        match received.recv_timeout(rtdb_fold_persisted::durable_roots::STORE_BOUND) {
-            Ok(rtdb_fold_persisted::durable_roots::RootFetchOutcome::Found(root)) => Some(root),
-            _ => None,
+        match worker.run(STORE_BOUND, async move { fetch_from_store(store.as_ref(), &db, &digest).await })? {
+            RootFetchOutcome::Found(root) => Some(root),
+            RootFetchOutcome::Absent | RootFetchOutcome::Unavailable(_) => None,
         }
     }));
 }

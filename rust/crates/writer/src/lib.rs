@@ -37,3 +37,4 @@ pub mod record_protection;
 pub use record_protection::DomainRecordKeys;
 pub mod reclaim;
 pub mod recovery;
+pub mod root_fetch;
