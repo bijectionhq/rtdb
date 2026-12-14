@@ -1503,6 +1503,11 @@ impl ResolvedTransact {
 
     pub fn receipt(&self) -> &Receipt { &self.receipt }
 
+    /// The write admission carried by the committed transaction entry.
+    pub(crate) fn into_write_admission(self) -> Option<rtdb_format::event::EventAdmission> {
+        self.write_admission
+    }
+
     pub fn tx_key(&self) -> TxKey {
         TxKey { namespace: self.receipt_namespace, key: self.receipt.key.clone() }
     }

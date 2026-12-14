@@ -668,14 +668,14 @@ pub fn committed_write_admission(
     entry: &Entry<Record>, key: &[u8], facts: &dyn RecordFacts,
 ) -> Result<Option<rtdb_format::event::EventAdmission>> {
     if let Some(EntryBatch::Application(tx)) = EntryBatch::read(&entry.sections, facts)?
-        && tx.receipt.key == key
+        && tx.receipt().key == key
     {
-        return Ok(tx.write_admission);
+        return Ok(tx.into_write_admission());
     }
     for transaction in record_projection(&entry.record, facts)?.transactions() {
         let TransactionRecord::Tx(tx) = share_transaction(transaction.as_ref(), facts)?;
-        if tx.receipt.key == key {
-            return Ok(tx.write_admission);
+        if tx.receipt().key == key {
+            return Ok(tx.into_write_admission());
         }
     }
     Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "The receipt's position holds no decision under its key"))
