@@ -750,7 +750,10 @@ fn stage_over(
     // A held copy and its index entries are addressed at the copy's source row's cell, where they lie (SHARD-v2 R33, R57 §1, R75).
     // The record's metadata folds ahead of its rows (Pass B §3.4): a definition takes effect at the transaction's start.
     for (table, definition) in metadata.defines() {
-        buffer.declare_table(table.clone(), definition.schema.columns().into_keys())?;
+        let columns = definition.schema.columns().into_iter().collect::<Vec<_>>();
+        buffer.declare_table(table.clone(), columns.iter().map(|(name, _)| name.clone()))?;
+        // Scoped SQL binds to declared columns, independent of the rows it can see.
+        buffer.record_sql_declaration(table, &columns)?;
     }
     let mut meta = metadata.fold(&before.advance_at(cut, census_moment)?, floor, &addresses, kept_owner)?;
     if let Some(edit) = metadata.staging() {
