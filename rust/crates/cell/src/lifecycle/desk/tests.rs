@@ -1086,6 +1086,9 @@ async fn a_terminal_source_settles_the_move_loser_and_releases_its_admission() {
     let (source, destination) = (Pool::new("p1"), Pool::new("p2"));
     let cell = Cell::new("c1");
     let db = Db(Uuid::from_u128(77));
+    let domain = rtdb_store::register::Domain::new("one");
+    records.bind_pool_domain(&source, &domain).await.unwrap();
+    records.bind_pool_domain(&destination, &domain).await.unwrap();
     records.publish_unnamed_route(&cell, &source, db).await.unwrap();
     let desk = LifecycleDesk::new(cell.clone(), records.clone(), HistoryPolicy::default(), 30_000,
         Arc::new(AllowAll), Arc::new(EndedSource(db)), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
