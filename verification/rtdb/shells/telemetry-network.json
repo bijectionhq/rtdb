@@ -1,7 +1,7 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/network-caps/src/lib.rs"],
+      "paths": ["rust/crates/outbound/src/binding.rs"],
       "require": {
         "each export uses an exact origin without metadata": "let endpoint = InfrastructureEndpoint::new\\(&settings\\.url, settings\\.anchors\\)\\?;\\s*let scope = Infrastructure::new\\(Arc::clone\\(network\\), vec!\\[endpoint\\], None\\)\\?;",
         "the posted URI and limits come from the binding": "\\*request\\.uri_mut\\(\\) = self\\.uri\\.clone\\(\\);[\\s\\S]*?self\\.client\\.stream\\(request, self\\.timeout, MAX_EXPORT_RESPONSE\\)"
