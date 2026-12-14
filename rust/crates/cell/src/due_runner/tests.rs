@@ -101,8 +101,8 @@ async fn a_claimed_fire_reads_its_payload_from_the_claim_and_disposes_the_armed_
     let pool = Pool::new("p");
     let timers = registers.timers();
     let db = Db(Uuid::from_u128(79));
-    let row = rtdb_fold_persisted::row_deadlines::RowDeadlineTimer {
-        target: rtdb_fold_persisted::row_deadlines::DueTarget::Unsharded,
+    let row = rtdb_row_deadlines::RowDeadlineTimer {
+        target: rtdb_row_deadlines::DueTarget::Unsharded,
         table: TableRef::new("public", "seats"), row_key: b"seat".to_vec(), role: "hold".into(), at_micros: 0,
         event_id: Uuid::from_u128(80),
     };
@@ -161,7 +161,7 @@ async fn a_home_router_retirement_is_one_due_per_erase_and_fires_at_the_issuer()
 async fn retired_payloads_refuse_before_relocation_move_wait_or_claim() {
     use crate::due::{AfterErase, DueTarget};
     use crate::due_queue::Invitation;
-    use rtdb_fold_persisted::row_deadlines::RowDeadlineTimer;
+    use rtdb_row_deadlines::RowDeadlineTimer;
 
     let pool = Pool::new("p");
     let db = Db(Uuid::from_u128(79));
@@ -218,7 +218,7 @@ async fn retired_payloads_refuse_before_relocation_move_wait_or_claim() {
 #[tokio::test]
 async fn a_retired_erase_key_does_not_strand_a_home_deadline_on_rebuild_or_repair() {
     use crate::{due_queue::Invitation, records::ControlFamily};
-    use rtdb_fold_persisted::row_deadlines::{DueTarget, RowDeadlineTimer};
+    use rtdb_row_deadlines::{DueTarget, RowDeadlineTimer};
 
     let exec = Arc::new(MockExecutor::default());
     let (registers, runner) = runner(exec.clone());
@@ -379,7 +379,7 @@ async fn amendment_7_row_deadlines_defer_while_suspended_and_fire_after_resume()
     let db = Db(Uuid::from_u128(3));
     let event_id = Uuid::from_u128(99);
     let row = RowDeadlineDue {
-        target: rtdb_fold_persisted::row_deadlines::DueTarget::Unsharded,
+        target: rtdb_row_deadlines::DueTarget::Unsharded,
         table: TableRef::new("public", "tasks"),
         row_key: vec![1],
         role: "due".into(),
@@ -564,8 +564,8 @@ async fn reconciling_row_deadlines_keeps_a_claimed_deadline_and_clears_only_one_
     let pool = Pool::new("p");
     let timers = registers.timers();
     let db = Db(Uuid::from_u128(92));
-    let row = rtdb_fold_persisted::row_deadlines::RowDeadlineTimer {
-        target: rtdb_fold_persisted::row_deadlines::DueTarget::Unsharded,
+    let row = rtdb_row_deadlines::RowDeadlineTimer {
+        target: rtdb_row_deadlines::DueTarget::Unsharded,
         table: TableRef::new("public", "seats"), row_key: b"seat".to_vec(), role: "hold".into(), at_micros: 0,
         event_id: Uuid::from_u128(93),
     };

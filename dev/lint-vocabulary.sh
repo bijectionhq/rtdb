@@ -55,7 +55,7 @@ self_describing_skips=(
   'rust/crates/fold-persisted/src/meta/fold_meta/custody.rs:(created_at|original|releases|reservations|revoked_at)'
   # The placement map is reached only through fold metadata's CBOR.
   # A row-deadline timer is JSON alone: an invitation's payload and the fired index's register envelope.
-  'rust/crates/fold-persisted/src/row_deadlines.rs:(target|escrow)'
+  'rust/crates/row-deadlines/src/lib.rs:(target|escrow)'
   'rust/crates/plan/src/relation.rs:(ascending_id|corpus|nullness|offset|ordered_top_k|score)'
   'rust/crates/storage/src/reclaim/image.rs:key_settlements'
   # The root register is a JSON collection envelope.

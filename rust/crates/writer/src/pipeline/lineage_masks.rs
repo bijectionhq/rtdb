@@ -8,7 +8,7 @@ use std::sync::Arc;
 use rtdb_fold_core::erasure::LedgerMark;
 use rtdb_fold_persisted::exact_mirror::ExactMasking;
 use rtdb_fold_persisted::history::{DbHead, MaskedTextSubjects, record_masked_text_subjects};
-use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex, RowRemovals};
+use rtdb_row_deadlines::{RowDeadlineIndex, RowRemovals};
 use rtdb_log::deadline::RowDeadlineHead;
 use rtdb_store::register::{Db, Pool};
 use rtdb_value::error::Result;

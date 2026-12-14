@@ -137,7 +137,6 @@ pub const ROOT_MALFORMED: Code = Code::new("rtdb/root-malformed", Kind::Fault(Fa
 pub const ROOT_MISMATCH: Code = Code::new("rtdb/root-mismatch", Kind::Fault(FaultKind::Internal));
 pub const ROOT_MISSING: Code = Code::new("rtdb/root-missing", Kind::Fault(FaultKind::Internal));
 pub const ROOT_NAME: Code = Code::new("rtdb.catalog/root-name", Kind::Incorrect(IncorrectKind::Invalid));
-pub const ROW_DEADLINE_INDEX: Code = Code::new("rtdb.fold/row-deadline-index", Kind::Fault(FaultKind::Internal));
 pub const RTDB_HISTORY_WINDOW: Code = Code::new("rtdb/history-window", Kind::Incorrect(IncorrectKind::Invalid));
 pub const SCAN_LIMIT: Code = Code::new("rtdb/scan-limit", Kind::Fault(FaultKind::Internal));
 pub const SCHEMA_KEY: Code = Code::new("rtdb/schema-key", Kind::Incorrect(IncorrectKind::Invalid));

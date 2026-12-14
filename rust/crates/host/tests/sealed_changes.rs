@@ -886,7 +886,7 @@ async fn reaction_debt_observes_the_armed_successor_at_the_conversion_root() {
     use std::collections::BTreeMap;
 
     use proto::reaction_debt_reply::Outcome;
-    use rtdb_fold_persisted::row_deadlines::{DueTarget, RowDeadlineIndex};
+    use rtdb_row_deadlines::{DueTarget, RowDeadlineIndex};
     use rtdb_history::row_deadline::{REACTION_PURPOSE, RowAddress, Slots};
     use rtdb_log::deadline::RowDeadlineRoots;
     use rtdb_typed::{

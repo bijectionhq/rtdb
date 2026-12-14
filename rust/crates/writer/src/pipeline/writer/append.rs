@@ -12,8 +12,8 @@ pub(in crate::pipeline) struct Append {
     pub(in crate::pipeline) at: Lsn,
     pub(in crate::pipeline) entry: Entry<Record>,
     /// Rows removed by this control decision's head transition.
-    pub(super) head_removals: rtdb_fold_persisted::row_deadlines::RowRemovals,
-    pub(super) automatic_expiries: BTreeMap<rtdb_fold_persisted::row_deadlines::ExpiryDeadline, bool>,
+    pub(super) head_removals: rtdb_row_deadlines::RowRemovals,
+    pub(super) automatic_expiries: BTreeMap<rtdb_row_deadlines::ExpiryDeadline, bool>,
     pub(super) reaction_edits: bool,
     pub(super) reaction_receipts: Option<Arc<rtdb_fold_persisted::history::IndexHead>>,
     /// An earlier automatic deadline armed by the exact acknowledged record.

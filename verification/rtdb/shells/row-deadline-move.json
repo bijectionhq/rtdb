@@ -26,7 +26,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/row_deadlines.rs"
+        "rust/crates/row-deadlines/src/lib.rs"
       ],
       "require": {
         "the copy walks the pages of the slot and fired roots": "let mut root_ids = source\\.reaction_cut_roots\\(roots\\)\\.await\\?;\\s*root_ids\\.extend\\(\\[roots\\.slots, roots\\.fired\\]\\.into_iter\\(\\)\\.flatten\\(\\)\\);[\\s\\S]*?for root in root_ids\\.into_iter\\(\\)\\.map\\(PageDigest\\) \\{[\\s\\S]*?references\\.push\\(reference\\);[\\s\\S]*?rtdb_cow_tree::reachable_many\\(&source\\.pages, references\\)\\.await\\?[\\s\\S]*?self\\.pages\\.put_copied\\(&page, bytes\\)\\.await\\?;",

@@ -41,10 +41,8 @@ pub use row_deadlines::{
 pub use crate::fired_dues::{FiredDue, FiredDuePosition, FiredSelection, FiredTables};
 pub use crate::due_queue::{ArmedDeadlinePage, ArmedDeadlinePosition, ArmedRowDeadline};
 pub use rtdb_store::register::{Db, Pool};
-pub use rtdb_fold_persisted::{
-    census::GroupTotals,
-    row_deadlines::RowDeadlineTimer,
-};
+pub use rtdb_fold_persisted::census::GroupTotals;
+pub use rtdb_row_deadlines::RowDeadlineTimer;
 
 pub struct HeadAccess {
     registers: Registers,

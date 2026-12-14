@@ -5218,7 +5218,7 @@ No shared descriptor source changed in S3E.
 
 - `kept-settlement` · a kept event names the shard owning its row's cell at the cut moves to a kept event names the owner authenticated for the ending record · `rust/crates/tx/src/transact/db_writer.rs`
 - `owner-catalog-maintenance` · a shard's root names its shard as the owner, home's names none (SHARD-v2 §2) moves to a retained job root names a non-Home owner and omits the Home ordinal · `rust/crates/maintenance/src/jobs.rs`
-- `shard-due-route` · a due's target is typed: unsharded, or a shard of a database of shards, never a shard number (SHARD-v2 R4) moves to a retained due target keeps the Home default and the retired owner payload · `rust/crates/fold-persisted/src/row_deadlines.rs`
+- `shard-due-route` · a due's target is typed: unsharded, or a shard of a database of shards, never a shard number (SHARD-v2 R4) moves to a retained due target keeps the Home default and the retired owner payload · `rust/crates/row-deadlines/src/lib.rs`
 
 ### S3E GONE-WITH-MECHANISM additional placed laws
 

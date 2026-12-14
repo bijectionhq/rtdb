@@ -33,7 +33,7 @@ fn deps_stay_within_the_kernel_dag() {
         ("rtdb-fold-persisted", &[
             "rtdb-blob", "rtdb-budget", "rtdb-columnar", "rtdb-cow-tree", "rtdb-effects", "rtdb-fold-core", "rtdb-format",
             "rtdb-geometry", "rtdb-history", "rtdb-index", "rtdb-keys", "rtdb-log", "rtdb-observe",
-            "rtdb-seal", "rtdb-store", "rtdb-text", "rtdb-typed", "rtdb-unit-store", "rtdb-value",
+            "rtdb-row-deadlines", "rtdb-seal", "rtdb-store", "rtdb-text", "rtdb-typed", "rtdb-unit-store", "rtdb-value",
         ][..]),
         ("rtdb-format", &["rtdb-budget", "rtdb-columnar", "rtdb-seal", "rtdb-value"][..]),
         ("rtdb-geometry", &["rtdb-value"][..]),
@@ -44,6 +44,10 @@ fn deps_stay_within_the_kernel_dag() {
         ("rtdb-observe", &["rtdb-budget", "rtdb-effects", "rtdb-value"][..]),
         ("rtdb-read-tiers", &["rtdb-blob", "rtdb-budget", "rtdb-effects", "rtdb-value"][..]),
         ("rtdb-reclaim", &["rtdb-blob", "rtdb-value"][..]),
+        ("rtdb-row-deadlines", &[
+            "rtdb-budget", "rtdb-cow-tree", "rtdb-fold-core", "rtdb-format", "rtdb-history",
+            "rtdb-log", "rtdb-store", "rtdb-typed", "rtdb-value",
+        ][..]),
         ("rtdb-scratch", &["rtdb-crypto", "rtdb-effects", "rtdb-seal", "rtdb-value"][..]),
         ("rtdb-seal", &["rtdb-crypto", "rtdb-effects", "rtdb-value"][..]),
         ("rtdb-store", &["rtdb-blob", "rtdb-value"][..]),

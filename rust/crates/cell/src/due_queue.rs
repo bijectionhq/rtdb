@@ -252,7 +252,7 @@ impl DueMarker {
             .then_some((self.db()?, enrollment, rtdb_value::coord::Version(generation)))
     }
 
-    pub fn of_row_deadline(pool: Pool, db: Db, row: &rtdb_fold_persisted::row_deadlines::RowDeadlineTimer) -> Self {
+    pub fn of_row_deadline(pool: Pool, db: Db, row: &rtdb_row_deadlines::RowDeadlineTimer) -> Self {
         Self { pool, at: pacing_millis(row.at_micros), kind: DueKind::RowDeadline, id: format!("{db}-{}", row.event_id.simple()) }
     }
 
@@ -629,7 +629,7 @@ impl DueBucketSummary {
 pub struct ArmedRowDeadline {
     pub db: Db,
     pub due_at: Millis,
-    pub timer: rtdb_fold_persisted::row_deadlines::RowDeadlineTimer,
+    pub timer: rtdb_row_deadlines::RowDeadlineTimer,
 }
 
 /// Where a page of [`DueRegisters::armed_row_deadlines`] stopped: the shard it was paging and the last time-index key
@@ -1252,7 +1252,7 @@ impl DueRegisters<'_> {
     /// not at all, so a reader polls.
     pub async fn armed_row_deadlines(
         &self, pool: &Pool, window: (Millis, Millis), resume: Option<&ArmedDeadlinePosition>, limit: usize, scan: usize,
-        select: impl Fn(Db, &rtdb_fold_persisted::row_deadlines::RowDeadlineTimer) -> bool,
+        select: impl Fn(Db, &rtdb_row_deadlines::RowDeadlineTimer) -> bool,
     ) -> Result<ArmedDeadlinePage> {
         check_component(pool.as_str())?;
         let (from, through) = (window.0.max(0), window.1);
@@ -1284,7 +1284,7 @@ impl DueRegisters<'_> {
                     let Some(entry) = self.entry(&work.marker).await? else { continue };
                     if entry.generation != work.generation || entry.shard != work.shard { continue; }
                     let Some(payload) = entry.body.name else { continue };
-                    let timer: rtdb_fold_persisted::row_deadlines::RowDeadlineTimer = serde_json::from_str(&payload)
+                    let timer: rtdb_row_deadlines::RowDeadlineTimer = serde_json::from_str(&payload)
                         .map_err(|_| invalid_key(&after))?;
                     if timer.event_id != event_id || !select(db, &timer) { continue; }
                     deadlines.push(ArmedRowDeadline { db, due_at: work.marker.at, timer });
@@ -2050,14 +2050,14 @@ mod tests {
 
     #[tokio::test]
     async fn armed_row_deadlines_page_the_pool_by_due_time_and_selection_and_skip_other_kinds_and_cleared_ones() {
-        use rtdb_fold_persisted::row_deadlines::RowDeadlineTimer;
+        use rtdb_row_deadlines::RowDeadlineTimer;
         use rtdb_value::id::TableRef;
 
         let registers = Registers::in_memory();
         let pool = Pool::new("p");
         let timers = registers.timers();
         let timer = |row_key: &[u8], role: &str, at_millis: i64, event: u128| RowDeadlineTimer {
-            target: rtdb_fold_persisted::row_deadlines::DueTarget::Unsharded,
+            target: rtdb_row_deadlines::DueTarget::Unsharded,
             table: TableRef::new("app", "ranges"), row_key: row_key.to_vec(), role: role.into(),
             at_micros: at_millis * 1_000, event_id: uuid::Uuid::from_u128(event),
         };

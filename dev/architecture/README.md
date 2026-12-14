@@ -13,8 +13,8 @@ An unlisted dependency is forbidden unless its exact edge is recorded under [Kno
 | Subsystem | Spec | Lean namespace | Record | Owning crates |
 | --- | --- | --- | --- | --- |
 | `rtdb` | [rtdb.allium](../../spec/rtdb.allium) | `RTDB.Env`, `RTDB.System` | [README.md](README.md) | workspace-wide guarantees and premises |
-| `history` | [history.allium](../../spec/history.allium) | `RTDB.Core.History` | [history.md](history.md) | `rtdb-history`, `rtdb-format`, `rtdb-cow-tree`, `rtdb-fold-core`, `rtdb-fold-persisted` |
-| `writer` | [writer.allium](../../spec/writer.allium) | `RTDB.Writer` | [writer.md](writer.md) | `rtdb-writer`, `rtdb-tx`, `rtdb-resolve` |
+| `history` | [history.allium](../../spec/history.allium) | `RTDB.Core.History` | [history.md](history.md) | `rtdb-history`, `rtdb-format`, `rtdb-cow-tree`, `rtdb-fold-core`, `rtdb-fold-persisted`, `rtdb-row-deadlines` |
+| `writer` | [writer.allium](../../spec/writer.allium) | `RTDB.Writer` | [writer.md](writer.md) | `rtdb-writer`, `rtdb-tx`, `rtdb-resolve`, `rtdb-row-deadlines` |
 | `read` | [read.allium](../../spec/read.allium) | `RTDB.Read` | [read.md](read.md) | `rtdb-database`, `rtdb-embedded`, `rtdb-fold-persisted`, `rtdb-query`, `rtdb-query-scan`, `rtdb-query-operators`, `rtdb-session` |
 | `catalog` | [catalog.allium](../../spec/catalog.allium) | `RTDB.Catalog` | [catalog.md](catalog.md) | `rtdb-fold-persisted`, `rtdb-format` |
 | `compaction` | [compaction.allium](../../spec/compaction.allium) | `RTDB.Reclaim.Compaction` | [compaction.md](compaction.md) | `rtdb-maintenance` |
@@ -158,19 +158,21 @@ The host assembles certificate identity with the keeper transport.
 
 ## 3. Index
 
-**Crates.** `rtdb-cow-tree`, `rtdb-fold-core`, `rtdb-fold-persisted`.
+**Crates.** `rtdb-cow-tree`, `rtdb-fold-core`, `rtdb-fold-persisted`, `rtdb-row-deadlines`.
 
 **Owns.** `rtdb-fold-core` calculates log-fold, temporal visibility and erase-mask decisions from supplied inputs.
 `rtdb-fold-persisted` owns the installed catalog and live index, catalog pages, placed roots, persisted reads and snapshots.
 It stores the projections, signed version-exact entries, additive summaries and generations used by the shared `rtdb-index` model.
 It applies fold decisions to captured heads and exposes read metadata directly through `IndexHead` and `DbHead`.
 `rtdb-cow-tree` owns copy-on-write page traversal and editing through separate page reader and store ports.
+`rtdb-row-deadlines` owns folded row-deadline slots, automatic expiry timers and reaction lanes.
 
 **Forbidden knowledge.** The index is independent of writer orchestration, compaction and erasure scheduling, query plans, database lifecycle and transport.
 
 **Allowed dependencies.** `rtdb-fold-core` may depend on Foundation only.
 `rtdb-cow-tree` may use Foundation and the non-leaf crates of Storage and log.
-`rtdb-fold-persisted` may use Foundation, the non-leaf crates of Storage and log, `rtdb-cow-tree` and `rtdb-fold-core`.
+`rtdb-row-deadlines` may use Foundation, the non-leaf crates of Storage and log, `rtdb-cow-tree` and `rtdb-fold-core`.
+`rtdb-fold-persisted` may use Foundation, the non-leaf crates of Storage and log, `rtdb-cow-tree`, `rtdb-fold-core` and `rtdb-row-deadlines`.
 
 ## 4. Write path
 
@@ -372,9 +374,11 @@ The layer permissions alone would admit some of them, so each is its own rule in
 | `rtdb-adapter-server` | `rtdb-session` | The adapter uses placed database contracts. |
 | `rtdb-flight-sql` | `rtdb-cow-tree` | The session provides the protocol translator's read ports. |
 | `rtdb-flight-sql` | `rtdb-fold-persisted` | The session provides the protocol translator's read ports. |
+| `rtdb-flight-sql` | `rtdb-row-deadlines` | The session provides the protocol translator's read ports. |
 | `rtdb-flight-sql` | `rtdb-store` | The database serving layer owns access to stored objects. |
 | `rtdb-native-api` | `rtdb-cow-tree` | The session provides the protocol translator's read ports. |
 | `rtdb-native-api` | `rtdb-fold-persisted` | The session provides the protocol translator's read ports. |
+| `rtdb-native-api` | `rtdb-row-deadlines` | The session provides the protocol translator's read ports. |
 | `rtdb-native-api` | `rtdb-store` | The database serving layer owns access to stored objects. |
 | `rtdb-ordered-index` | `rtdb-store` | Section objects are reached only through the ordered-index section media. |
 | `rtdb-ordered-index` | `tokio` | Runtime and file access go through ports the host implements. |
@@ -382,6 +386,7 @@ The layer permissions alone would admit some of them, so each is its own rule in
 | `rtdb-session` | `rtdb-fold-core` | The database serving layer provides session's read and write ports. |
 | `rtdb-session` | `rtdb-cow-tree` | The database serving layer provides session's read and write ports. |
 | `rtdb-session` | `rtdb-fold-persisted` | The database serving layer provides session's read and write ports. |
+| `rtdb-session` | `rtdb-row-deadlines` | The database serving layer provides session's read and write ports. |
 | `rtdb-session` | `rtdb-store` | The database serving layer owns access to stored objects. |
 | `rtdb-session` | `rtdb-writer` | The database serving layer provides session's read and write ports. |
 

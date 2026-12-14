@@ -566,7 +566,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_single_stream_fork_keeps_reactions_at_its_inherited_version() {
-        use crate::row_deadlines::RowDeadlineIndex;
+        use rtdb_row_deadlines::RowDeadlineIndex;
         use rtdb_log::deadline::RowDeadlineRoots;
         use rtdb_store::register::{Db, Pool, RegisterStore};
         use rtdb_typed::{model::TableName, submit::reaction::ReactionInterest};

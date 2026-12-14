@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 use std::pin::Pin;
 
-pub use rtdb_fold_persisted::row_deadlines::DueTarget;
+pub use rtdb_row_deadlines::DueTarget;
 use rtdb_value::{coord::Lsn, error::Result, id::TableRef};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -33,8 +33,8 @@ pub struct RowDeadlineDue {
     pub target: DueTarget,
 }
 
-impl From<&rtdb_fold_persisted::row_deadlines::RowDeadlineTimer> for RowDeadlineDue {
-    fn from(timer: &rtdb_fold_persisted::row_deadlines::RowDeadlineTimer) -> Self {
+impl From<&rtdb_row_deadlines::RowDeadlineTimer> for RowDeadlineDue {
+    fn from(timer: &rtdb_row_deadlines::RowDeadlineTimer) -> Self {
         Self {
             table: timer.table.clone(),
             row_key: timer.row_key.clone(),
@@ -46,7 +46,7 @@ impl From<&rtdb_fold_persisted::row_deadlines::RowDeadlineTimer> for RowDeadline
     }
 }
 
-impl From<&RowDeadlineDue> for rtdb_fold_persisted::row_deadlines::RowDeadlineTimer {
+impl From<&RowDeadlineDue> for rtdb_row_deadlines::RowDeadlineTimer {
     fn from(due: &RowDeadlineDue) -> Self {
         Self {
             table: due.table.clone(),
@@ -776,7 +776,7 @@ mod tests {
             has_open_erase: true,
             erase_due_micros: Some(100),
             row_deadlines: vec![RowDeadlineDue {
-                target: rtdb_fold_persisted::row_deadlines::DueTarget::Unsharded,
+                target: rtdb_row_deadlines::DueTarget::Unsharded,
                 table: TableRef::new("public", "jobs"),
                 row_key: vec![9],
                 role: "retry".into(),

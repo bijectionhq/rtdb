@@ -21,7 +21,7 @@
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use rtdb_fold_persisted::row_deadlines::RowDeadlineTimer;
+use rtdb_row_deadlines::RowDeadlineTimer;
 use rtdb_store::register::{Db, Pool, RegisterStore, check_component, decode_envelope, encode_envelope};
 use rtdb_typed::model::typed_table;
 use rtdb_value::{error::Result, id::TableRef};
@@ -298,7 +298,7 @@ mod tests {
         FiredDue {
             db: Db(Uuid::from_u128(db)),
             timer: RowDeadlineTimer {
-                target: rtdb_fold_persisted::row_deadlines::DueTarget::Unsharded,
+                target: rtdb_row_deadlines::DueTarget::Unsharded,
                 table: TableRef::new("app", table), row_key: row_key.to_vec(), role: purpose.into(), at_micros: 5_000,
                 event_id: Uuid::from_u128(event),
             },

@@ -1,0 +1,3 @@
+= rtdb-row-deadlines
+
+Owns folded row-deadline slots, automatic expiry timers and reaction lanes.

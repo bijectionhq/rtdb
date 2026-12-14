@@ -738,7 +738,7 @@ impl Forks<'_> {
     async fn stage_restored_row_deadlines(
         &self, log: &DatabaseLog, base: &Versioned<Head>, position: u64, cap: Timestamp, restore_at: u64,
     ) -> Result<Option<rtdb_log::deadline::RowDeadlineRoots>> {
-        use rtdb_fold_persisted::row_deadlines::RowDeadlineIndex;
+        use rtdb_row_deadlines::RowDeadlineIndex;
         use rtdb_log::deadline::{RowDeadlineHead, RowDeadlineRoots};
         use rtdb_store::register::Pool;
 
@@ -768,7 +768,7 @@ impl Forks<'_> {
     async fn reconcile_awake_row_deadlines(
         &mut self, log: &DatabaseLog, position: u64, cap: Timestamp, restore_at: u64, witnessed_upper: Timestamp,
     ) -> Result<()> {
-        use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex, armed_timers, pending_timers};
+        use rtdb_row_deadlines::{RowDeadlineIndex, armed_timers, pending_timers};
         use rtdb_log::deadline::{RowDeadlineHead, RowDeadlineRoots};
         use rtdb_store::register::Pool;
 

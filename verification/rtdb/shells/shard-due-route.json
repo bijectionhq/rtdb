@@ -19,7 +19,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/row_deadlines.rs"
+        "rust/crates/row-deadlines/src/lib.rs"
       ],
       "require": {
         "a retained due target keeps the Home default and the retired owner payload": "pub enum DueTarget\\s*\\{(?:\\s*///[^\\n]*)*\\s*#\\[default\\]\\s*Unsharded,(?:\\s*///[^\\n]*)*\\s*Shard\\(u32\\),\\s*\\}",

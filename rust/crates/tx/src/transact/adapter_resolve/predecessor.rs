@@ -35,7 +35,7 @@ pub(in crate::transact) fn read_keys(
     }
     for (table, key) in submit.removable() {
         keys.extend(deadline_ranges(&table.table_ref(), key.as_deref()).into_iter().map(|range| ReadKey::Seek {
-            table: rtdb_fold_persisted::row_deadlines::row_deadlines_table(), lo: range.0, hi: range.1,
+            table: rtdb_row_deadlines::row_deadlines_table(), lo: range.0, hi: range.1,
         }));
     }
     for guard in submit.selection_guards() {

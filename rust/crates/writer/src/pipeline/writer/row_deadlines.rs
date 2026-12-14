@@ -4,7 +4,7 @@ use rtdb_value::coord::HOME_OWNER;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use logkeeper_contract::{Head, Lsn, Record as KeeperRecord, Refusal, SegmentId, Versioned, WriteError};
-use rtdb_fold_persisted::row_deadlines::{DeadlineTransition, ExpiryDeadline, RowDeadlineIndex, RowRemovals, enrollments::ReactionEnrollment};
+use rtdb_row_deadlines::{DeadlineTransition, ExpiryDeadline, RowDeadlineIndex, RowRemovals, enrollments::ReactionEnrollment};
 use rtdb_history::row_deadline::{REACTION_PURPOSE, RowAddress};
 use rtdb_budget::memory::MemoryBudget;
 use {
@@ -724,7 +724,7 @@ impl DeadlineEdits {
         let mut roots = roots;
         if let Some(rewind) = &self.rewind {
             let (next, rearmed) = index.stage_reaction_rewind(roots, rewind.position, rewind.cap, rewind.at).await?;
-            for arm in rtdb_fold_persisted::row_deadlines::armed_timers(&rearmed) {
+            for arm in rtdb_row_deadlines::armed_timers(&rearmed) {
                 let row = RowAddress { table: arm.table.clone(), row_key: arm.row_key.clone() };
                 timers.insert((row, arm.role.clone()), RowDeadlineDue::from(&arm));
             }
@@ -745,7 +745,7 @@ impl DeadlineEdits {
                         let (next, withdrawn) = index.stage_reaction_withdraw(roots, *principal, *id).await?;
                         if let Some(withdrawn) = withdrawn {
                             for (address, slot) in index.reaction_slots(roots, &withdrawn).await? {
-                                cancelled.extend(slot.armed().map(|(role, armed)| rtdb_fold_persisted::row_deadlines::RowDeadlineTimer {
+                                cancelled.extend(slot.armed().map(|(role, armed)| rtdb_row_deadlines::RowDeadlineTimer {
                                     table: address.table.clone(), row_key: address.row_key.clone(), role: role.to_owned(),
                                     at_micros: armed.at_micros, event_id: armed.event_id, target: self.target,
                                 }));
@@ -1109,7 +1109,7 @@ impl MemoryDeadlines {
 
     /// What an exact restore of this custody to `cut` adopts, as the custody root's index answers it
     /// (`RowDeadlineIndex::reaction_restore_basis`, SHARD-v2 R73 at N > 1): `None` where it never held reaction custody.
-    pub fn reaction_restore_basis(&self, cut: Version) -> Option<rtdb_fold_persisted::row_deadlines::ReactionBasis> {
+    pub fn reaction_restore_basis(&self, cut: Version) -> Option<rtdb_row_deadlines::ReactionBasis> {
         let current = self.reactions.lock().unwrap_or_else(|error| error.into_inner()).clone();
         let checkpoints = self.checkpoints.lock().unwrap_or_else(|error| error.into_inner());
         let latest = checkpoints.last_key_value().map(|(_, newest)| newest);
@@ -1117,7 +1117,7 @@ impl MemoryDeadlines {
         let selected = checkpoints.range(..=cut).next_back();
         let held: BTreeSet<Uuid> = selected.map(|(_, at_cut)| at_cut.enrollments.keys().copied().collect()).unwrap_or_default();
         let later = current.enrollments.values().chain(latest.into_iter().flat_map(|newest| newest.enrollments.values()));
-        Some(rtdb_fold_persisted::row_deadlines::ReactionBasis::judge(selected.map(|(at, _)| *at), &held, later, cut))
+        Some(rtdb_row_deadlines::ReactionBasis::judge(selected.map(|(at, _)| *at), &held, later, cut))
     }
 
     /// Rewinds this custody to its exact checkpoint at `cut` under the restore marker `marker` and the cap `cap`, as the
@@ -1262,7 +1262,7 @@ mod tests {
     /// its wake back, the wake re-keyed under the marker, and nothing decided above the cut kept; run again it changes nothing.
     #[test]
     fn a_memory_custody_restores_its_exact_checkpoint_at_the_cut_once_per_marker() {
-        use rtdb_fold_persisted::row_deadlines::ReactionBasis;
+        use rtdb_row_deadlines::ReactionBasis;
         let deadlines = MemoryDeadlines::default();
         assert_eq!(deadlines.reaction_restore_basis(Version(5)), None, "a custody that never reacted has nothing to restore");
         let table = rtdb_typed::model::TableName::new("app", "jobs").unwrap();

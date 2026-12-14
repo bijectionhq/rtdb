@@ -3979,6 +3979,7 @@ dependencies = [
  "rtdb-maintenance",
  "rtdb-net",
  "rtdb-observe",
+ "rtdb-row-deadlines",
  "rtdb-store",
  "rtdb-trust",
  "rtdb-tx",
@@ -4119,6 +4120,7 @@ dependencies = [
  "rtdb-observe",
  "rtdb-read-tiers",
  "rtdb-reclaim",
+ "rtdb-row-deadlines",
  "rtdb-store",
  "rtdb-trust",
  "rtdb-tx",
@@ -4551,6 +4553,7 @@ dependencies = [
  "rtdb-keys",
  "rtdb-log",
  "rtdb-observe",
+ "rtdb-row-deadlines",
  "rtdb-seal",
  "rtdb-store",
  "rtdb-text",
@@ -4753,6 +4756,7 @@ dependencies = [
  "rtdb-read-tiers",
  "rtdb-reclaim",
  "rtdb-resolve",
+ "rtdb-row-deadlines",
  "rtdb-search",
  "rtdb-session",
  "rtdb-spatial",
@@ -5386,6 +5390,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-row-deadlines"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "rtdb-budget",
+ "rtdb-cow-tree",
+ "rtdb-fold-core",
+ "rtdb-format",
+ "rtdb-history",
+ "rtdb-log",
+ "rtdb-store",
+ "rtdb-typed",
+ "rtdb-value",
+ "serde",
+ "serde_json",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "rtdb-s3"
 version = "0.1.0"
 dependencies = [
@@ -5658,6 +5683,7 @@ dependencies = [
  "rtdb-index",
  "rtdb-keys",
  "rtdb-log",
+ "rtdb-row-deadlines",
  "rtdb-typed",
  "rtdb-unit-store",
  "rtdb-value",
@@ -5809,6 +5835,7 @@ dependencies = [
  "rtdb-observe",
  "rtdb-read-tiers",
  "rtdb-reclaim",
+ "rtdb-row-deadlines",
  "rtdb-seal",
  "rtdb-store",
  "rtdb-tx",

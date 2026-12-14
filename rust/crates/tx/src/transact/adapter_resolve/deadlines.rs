@@ -5,7 +5,7 @@ use super::*;
 /// The folded deadline table's key ranges that hold the deadlines of the row at storage key `key` of `table`, with the
 /// markers that end them, or with no key every row's of `table`.
 pub(super) fn deadline_ranges(table: &TableRef, key: Option<&[u8]>) -> Vec<KeyRange> {
-    use rtdb_fold_persisted::row_deadlines::{folded_row_ranges, folded_table_range};
+    use rtdb_row_deadlines::{folded_row_ranges, folded_table_range};
     match key {
         Some(key) => folded_row_ranges(table, key).into_iter().collect(),
         None => vec![folded_table_range(table)],
@@ -16,7 +16,7 @@ pub(super) fn deadline_ranges(table: &TableRef, key: Option<&[u8]>) -> Vec<KeyRa
 /// the slots its folded entries leave live ([`rtdb_history::row_deadline::armings::live_folded_slots`]), each read at the
 /// commit that wrote it. A fire changes no folded entry, so a fired, unclaimed deadline is among them.
 pub(super) fn held_deadlines(view: &View<'_>, table: &TableRef, key: Option<&[u8]>) -> Result<Vec<HeldDeadline>> {
-    use rtdb_fold_persisted::row_deadlines::{ROW_DEADLINE_VALUE_COLUMN, decode_folded_row_deadline, row_deadlines_table};
+    use rtdb_row_deadlines::{ROW_DEADLINE_VALUE_COLUMN, decode_folded_row_deadline, row_deadlines_table};
     use rtdb_history::row_deadline::armings::{SlotWrite, live_folded_slots};
     let folded = row_deadlines_table();
     if !view.head.catalog().tables().any(|existing| *existing == folded) && !view.head.snapshot().contains_table(&folded) {
@@ -40,7 +40,7 @@ pub(super) fn held_deadlines(view: &View<'_>, table: &TableRef, key: Option<&[u8
 
 /// The cancellation evidence of a write with no typed submit frame, in row and role order.
 pub(in crate::transact) fn cancelled_deadlines(
-    view: &View<'_>, removals: &rtdb_fold_persisted::row_deadlines::RowRemovals,
+    view: &View<'_>, removals: &rtdb_row_deadlines::RowRemovals,
 ) -> Result<Vec<adapter::CancelledDeadline>> {
     let rows = removals.rows.iter().filter(|row| !removals.tables.contains(&row.table))
         .map(|row| (&row.table, Some(row.row_key.as_slice())));

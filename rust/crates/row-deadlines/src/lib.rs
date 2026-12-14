@@ -1,3 +1,8 @@
+#![forbid(unsafe_code)]
+#![deny(clippy::disallowed_methods)]
+
+pub mod errors;
+
 pub mod enrollments;
 mod lanes;
 pub use lanes::{HandedReactionLanes, StagedReactionLanes};

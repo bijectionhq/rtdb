@@ -1502,7 +1502,7 @@ async fn restricted_deadline_discovery_refuses_before_cursors_or_watch_pages() {
     use crate::protocol::verbs::{self, WatchRequest, WatchSubscription};
     use proto::{armed_deadlines_reply, fired_deadlines_reply, pool_watch_reply, watch_session_reply, watch_session_request};
     use rtdb_cell::due_queue::DueMarker;
-    use rtdb_fold_persisted::row_deadlines::{DueTarget, RowDeadlineTimer};
+    use rtdb_row_deadlines::{DueTarget, RowDeadlineTimer};
     use rtdb_trust::capability::Coverage;
     use rtdb_value::labels::LabelScope;
 
@@ -3378,7 +3378,7 @@ async fn fired_deadline_prefix_pages_skip_unreadable_tables_before_counting_or_r
     use rtdb_unit_store::crypt::lineage_secrets::write_birth;
     use proto::fired_deadlines_page::Remainder;
     use rtdb_cell::{fired_dues::FiredDue, grant_roots::GrantRoots};
-use rtdb_fold_persisted::row_deadlines::{DueTarget, RowDeadlineIndex, RowDeadlineTimer};
+use rtdb_row_deadlines::{DueTarget, RowDeadlineIndex, RowDeadlineTimer};
     use rtdb_history::row_deadline::RowAddress;
     use rtdb_trust::capability::RootVersions;
     use rtdb_history::row_deadline::{Edit, Slots};

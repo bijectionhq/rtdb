@@ -7,7 +7,7 @@
       "require": {
         "a fire records its fired index entry before the head CAS that publishes it": "registers\\.fired_dues\\(\\)\\.record\\(pool, &FiredDue \\{ db, timer: due\\.clone\\(\\) \\}\\)\\.await\\?;\\s+match log\\.publish_row_deadline_fire\\(observed, next\\)\\.await",
         "a pool move indexes the destination's pending fires before it adopts the head": "(?s)destination\\.visit_fired\\(roots\\.fired, RowRange \\{ table: None, start: b\\\"\\\", end: None \\}, None, \\|fired\\| \\{\\s*pending\\.push\\(RowDeadlineTimer \\{.*?\\}\\)\\.await\\?;\\s*for \\(enrollment, generation\\) in destination\\.reaction_conversions_due\\(roots\\)\\.await\\? \\{.*?timers\\.arm_at_move\\(&marker, armed_by, None, guard\\)\\.await\\?;\\s*\\}\\s*registers\\.fired_dues\\(\\)\\.reconcile_move\\(guard, &pending\\)\\.await",
-        "a parked restore re-indexes the restored pending fires": "let pending = rtdb_fold_persisted::row_deadlines::pending_timers\\(&slots\\);\\s+arm_conversion_sweeps\\(registers, pool, db, &index, roots, armed_by\\)\\.await\\?;\\s+registers\\.fired_dues\\(\\)\\.reconcile\\(pool, db, &pending\\)\\.await"
+        "a parked restore re-indexes the restored pending fires": "let pending = rtdb_row_deadlines::pending_timers\\(&slots\\);\\s+arm_conversion_sweeps\\(registers, pool, db, &index, roots, armed_by\\)\\.await\\?;\\s+registers\\.fired_dues\\(\\)\\.reconcile\\(pool, db, &pending\\)\\.await"
       }
     },
     {
@@ -16,12 +16,12 @@
       ],
       "require": {
         "an awake restore re-indexes the restored pending fires": "row_deadlines::reconcile_timers\\(&self\\.registers, &self\\.pool, Db\\(database\\), &timers, &self\\.armed_by\\)\\.await\\?;\\s+self\\.registers\\.fired_dues\\(\\)\\.reconcile\\(&self\\.pool, Db\\(database\\), &pending\\)\\.await",
-        "the pool forgets every fired slot a settled write ended": "for due in ended \\{\\s+let timer = rtdb_fold_persisted::row_deadlines::RowDeadlineTimer::from\\(due\\);\\s+let marker = DueMarker::of_row_deadline\\(self\\.pool\\.clone\\(\\), Db\\(database\\), &timer\\);\\s+let timers = self\\.registers\\.timers\\(\\);\\s+for invitation in timers\\.markers_of\\(&self\\.pool, &marker\\.id\\)\\.await\\? \\{\\s+timers\\.clear\\(&invitation\\)\\.await\\?;\\s+\\}\\s+fired\\.forget\\(&self\\.pool, &crate::fired_dues::FiredDue \\{ db: Db\\(database\\), timer \\}\\)\\.await\\?;\\s+\\}"
+        "the pool forgets every fired slot a settled write ended": "for due in ended \\{\\s+let timer = rtdb_row_deadlines::RowDeadlineTimer::from\\(due\\);\\s+let marker = DueMarker::of_row_deadline\\(self\\.pool\\.clone\\(\\), Db\\(database\\), &timer\\);\\s+let timers = self\\.registers\\.timers\\(\\);\\s+for invitation in timers\\.markers_of\\(&self\\.pool, &marker\\.id\\)\\.await\\? \\{\\s+timers\\.clear\\(&invitation\\)\\.await\\?;\\s+\\}\\s+fired\\.forget\\(&self\\.pool, &crate::fired_dues::FiredDue \\{ db: Db\\(database\\), timer \\}\\)\\.await\\?;\\s+\\}"
       }
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/row_deadlines.rs"
+        "rust/crates/row-deadlines/src/lib.rs"
       ],
       "require": {
         "a write ends every fired slot pending before it and not pending under that firing after it": "for \\(role, fired\\) in &previous \\{\\s+if pending\\.get\\(role\\) != Some\\(fired\\) \\{\\s+fired_edits\\.insert\\(FiredKey::new\\(&row, fired\\.fired_at_micros, fired\\.armed\\.event_id\\)\\.into_bytes\\(\\), None\\);\\s+ended\\.push\\(FiredRow \\{ row: row\\.clone\\(\\), role: \\(\\*role\\)\\.to_owned\\(\\), slot: \\*fired \\}\\);"

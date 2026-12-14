@@ -7,7 +7,7 @@ use super::{StoredEvent, StoredOperation};
 use crate::snapshot::{ReadBasis, hides_stored_event, masked_stored_event, unit_mask_columns};
 use super::visible;
 use crate::catalog::Admission;
-use crate::row_deadlines::{RowDeadlineIndex, decode_folded_row_deadline, row_deadlines_table, ROW_DEADLINE_VALUE_COLUMN};
+use rtdb_row_deadlines::{RowDeadlineIndex, decode_folded_row_deadline, row_deadlines_table, ROW_DEADLINE_VALUE_COLUMN};
 use rtdb_history::row_deadline::{RowAddress, armings::{Armings, FoldedRowDeadline, SlotWrite, live_folded_slots}};
 use {rtdb_log::{DatabaseLog, deadline::RowDeadlineHead}, rtdb_history::row_deadline::Armed};
 use rtdb_store::register::{Db, Pool, RegisterStore};

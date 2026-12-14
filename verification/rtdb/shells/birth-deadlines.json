@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/fold-persisted/src/row_deadlines.rs"
+        "rust/crates/row-deadlines/src/lib.rs"
       ],
       "require": {
         "a row at Home is taken from home's listing alone (SHARD-v2 R60 P1 §4)": "rtdb_value::cell::Cell::Home\\ =>\\ \\*home,",
@@ -12,7 +12,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/row_deadlines/reaction_cuts.rs"
+        "rust/crates/row-deadlines/src/reaction_cuts.rs"
       ],
       "require": {
         "a custody slot several holders held at u is joined by the handoff's rule (SHARD-v2 R60 P1 §4)": "Some\\(_\\)\\ =>\\ forked\\.reconcile_reaction\\(\\&self\\.slots\\(child,\\ \\&row\\)\\.await\\?\\)\\.0,",

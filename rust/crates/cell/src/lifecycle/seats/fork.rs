@@ -242,7 +242,8 @@ impl Seats {
     pub(super) async fn fork_reaction_roots(
         &self, registered: &RegisteredForkBirth, folded: &rtdb_fold_persisted::history::DbHead,
     ) -> Result<rtdb_log::deadline::RowDeadlineRoots> {
-        use rtdb_fold_persisted::{durable_roots::ForkCut, row_deadlines::RowDeadlineIndex};
+        use rtdb_fold_persisted::durable_roots::ForkCut;
+        use rtdb_row_deadlines::RowDeadlineIndex;
         use rtdb_log::deadline::RowDeadlineRoots;
         use rtdb_store::register::Pool;
 

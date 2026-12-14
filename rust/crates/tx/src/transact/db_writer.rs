@@ -21,7 +21,7 @@ use rtdb_fold_persisted::live::StagedWrite;
 use rtdb_fold_persisted::catalog::TableCatalog;
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_fold_persisted::persisted::{ReadKey, ReadSet};
-use rtdb_fold_persisted::row_deadlines::{RowRemovals};
+use rtdb_row_deadlines::{RowRemovals};
 use rtdb_fold_persisted::sections::{KeyedRowAddress, RowAddress as ChangeAddress, RowAddresses, RowSlot, SqlTextWriteProjections, TextEraseCorrections, TextEraseSources, TextWriteProjections, TextWriteUpdates};
 use rtdb_value::schema::Schema;
 use rtdb_history::row_deadline::RowAddress;
@@ -906,10 +906,10 @@ fn stage_over(
         },
         None => Vec::new(),
     };
-    let table = rtdb_fold_persisted::row_deadlines::row_deadlines_table();
+    let table = rtdb_row_deadlines::row_deadlines_table();
     let has_table = base.catalog().tables().any(|existing| *existing == table) || base.snapshot().contains_table(&table);
     if !row_deadlines.is_empty() || (has_table && !removals.is_empty()) {
-        use rtdb_fold_persisted::row_deadlines::{
+        use rtdb_row_deadlines::{
             ROW_DEADLINE_COLUMNS, row_deadline_armed_cells, row_deadline_cleared_cells, row_deadline_slot_id, row_deadline_table_cleared_cells,
         };
         buffer.declare_table(table.clone(), ROW_DEADLINE_COLUMNS.map(str::to_owned))?;

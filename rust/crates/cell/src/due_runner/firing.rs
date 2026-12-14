@@ -295,7 +295,7 @@ impl DueRunner {
 
 fn row_payload(marker: &DueMarker, payload: &str) -> Result<(Db, RowDeadlineDue)> {
     let (db, event_id) = marker.row_deadline_subject().ok_or_else(|| malformed(marker, "row deadline"))?;
-    let timer: rtdb_fold_persisted::row_deadlines::RowDeadlineTimer =
+    let timer: rtdb_row_deadlines::RowDeadlineTimer =
         serde_json::from_str(payload).map_err(|_| malformed(marker, "row deadline payload"))?;
     row_deadlines::require_home_target(timer.target)?;
     if timer.event_id != event_id {

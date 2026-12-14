@@ -1868,7 +1868,7 @@ impl Writes<'_> {
 
     pub(super) async fn append_lineage_mask(
         &mut self, writer_epoch: AppendAuthority, sections: rtdb_history::Entry,
-        removals: rtdb_fold_persisted::row_deadlines::RowRemovals,
+        removals: rtdb_row_deadlines::RowRemovals,
     ) -> Result<()> {
         let mut write = self.reserve_control(writer_epoch, Record::Beacon)?;
         write.entry.sections = sections;

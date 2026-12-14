@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use rtdb_fold_persisted::history::RestoreCoverage;
 use rtdb_writer::cut_evidence::HOME_OWNER;
-use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex};
+use rtdb_row_deadlines::{RowDeadlineIndex};
 use rtdb_history::row_deadline::{FiredKey, FiredRow, RowAddress, RowRange};
 use rtdb_budget::memory::MemoryBudget;
 use {

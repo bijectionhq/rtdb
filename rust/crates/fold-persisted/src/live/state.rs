@@ -781,7 +781,7 @@ pub struct StagedWrite {
     /// The signed index entries this write derives, which applying it adds to the head sections.
     index: rtdb_index::section::IndexDelta,
     /// The automatic row deadline changes for this ordered write's head reservation.
-    automatic_expiries: BTreeMap<crate::row_deadlines::ExpiryDeadline, bool>,
+    automatic_expiries: BTreeMap<rtdb_row_deadlines::ExpiryDeadline, bool>,
     segments: OnceLock<BTreeMap<TableRef, Arc<LiveTable>>>,
 }
 impl StagedWrite {
@@ -853,12 +853,12 @@ impl StagedWrite {
 
     pub fn index(&self) -> &rtdb_index::section::IndexDelta { &self.index }
 
-    pub fn with_automatic_expiries(mut self, expiries: BTreeMap<crate::row_deadlines::ExpiryDeadline, bool>) -> Self {
+    pub fn with_automatic_expiries(mut self, expiries: BTreeMap<rtdb_row_deadlines::ExpiryDeadline, bool>) -> Self {
         self.automatic_expiries = expiries;
         self
     }
 
-    pub fn automatic_expiries(&self) -> &BTreeMap<crate::row_deadlines::ExpiryDeadline, bool> {
+    pub fn automatic_expiries(&self) -> &BTreeMap<rtdb_row_deadlines::ExpiryDeadline, bool> {
         &self.automatic_expiries
     }
 

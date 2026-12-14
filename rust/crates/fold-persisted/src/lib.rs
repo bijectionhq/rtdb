@@ -20,7 +20,6 @@ mod partition;
 pub mod persisted;
 pub mod durable_roots;
 pub mod read;
-pub mod row_deadlines;
 #[cfg(test)]
 mod row_address;
 pub mod sections;

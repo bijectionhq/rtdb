@@ -21,6 +21,7 @@ rtdb-effects.workspace = true
 rtdb-value = { workspace = true, features = ["arrow"] }
 rtdb-fold-core.workspace = true
 rtdb-cow-tree.workspace = true
+rtdb-row-deadlines.workspace = true
 arrow-buffer.workspace = true
 arrow-ipc.workspace = true
 rtdb-keys.workspace = true

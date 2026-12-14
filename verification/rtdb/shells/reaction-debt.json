@@ -12,7 +12,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/row_deadlines.rs"
+        "rust/crates/row-deadlines/src/lib.rs"
       ],
       "require": {
         "the persisted fold applies debt edits to the same slot root as the slot replacements": "(?s)pub async fn stage_rows_ending\\(.*?debt_changes\\.extend\\(ReactionDebtChange::between\\(&row, &before, &next\\)\\);.*?slot_edits\\.insert\\(key, slots\\);\\s*\\}\\s*self\\.stage_reaction_debt_changes\\(base\\.as_ref\\(\\), debt_changes, &mut slot_edits\\)\\.await\\?;\\s*let slots = self\\.apply\\(roots\\.slots, base\\.as_ref\\(\\), slot_edits\\)\\.await\\?;"
@@ -20,7 +20,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/row_deadlines/lanes.rs"
+        "rust/crates/row-deadlines/src/lanes.rs"
       ],
       "require": {
         "conversion retires the superseded slot and stages its successor rows in one fold": "(?s)let mut rows = BTreeMap::from\\(\\[\\(old_address\\.row\\(\\)\\.clone\\(\\), Slots::default\\(\\)\\)\\]\\);.*?rows\\.insert\\(wake\\.row, slots\\);\\s*\\}\\s*let roots = self\\.stage_rows\\(roots, rows\\)\\.await\\?;"
@@ -28,7 +28,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/row_deadlines/reaction_cuts.rs"
+        "rust/crates/row-deadlines/src/reaction_cuts.rs"
       ],
       "require": {
         "fork and rewind route the resulting slots through the same debt-maintaining fold": "(?s)pub async fn stage_fork_reactions_into\\(.*?self\\.stage_rows\\(child, slots\\)\\.await.*?pub async fn stage_reaction_rewind\\(.*?let restored = self\\.stage_rows\\(restored, changes\\)\\.await\\?;"
@@ -36,7 +36,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/row_deadlines/reaction_debt.rs"
+        "rust/crates/row-deadlines/src/reaction_debt.rs"
       ],
       "require": {
         "hosted reads the exact count and at most one first due at the same slot root through the shared observation": "(?s)pub async fn reaction_debt\\([^\\n]*\\n(?!(?:(?!\\n    \\}).)*(?:read_slots|all_slots|reaction_slots|\\.lanes\\(|rtdb_cow_tree::(?:scan|visit)))[ \\t]*let Some\\(root\\) = self\\.pages\\.root\\(roots\\.slots\\)\\.await\\? else \\{ return Ok\\(ReactionDebt::default\\(\\)\\); \\};\\s*let counts = self\\.debt_counts\\(&root, place\\)\\.await\\?;(?:(?!\\n    \\}).)*?let earliest = if counts\\.has_armed\\(\\) \\{ self\\.first_armed_due\\(&root, place\\)\\.await\\? \\} else \\{ None \\};\\s*counts\\.observation\\(earliest\\)",

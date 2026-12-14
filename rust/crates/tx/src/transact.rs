@@ -1256,7 +1256,7 @@ impl ResolvedTransact {
     pub fn metadata(&self) -> &Metadata { &self.metadata }
 
     /// The rows it removes, whose row deadlines end with it ([`db_writer::row_removals`]).
-    pub fn row_removals(&self) -> rtdb_fold_persisted::row_deadlines::RowRemovals {
+    pub fn row_removals(&self) -> rtdb_row_deadlines::RowRemovals {
         let cut = Cut { basis: self.receipt.basis, system_time: self.receipt.system_time };
         db_writer::row_removals(cut, &self.metadata, &self.effects)
     }

@@ -1,7 +1,7 @@
 use rtdb_value::coord::HOME_OWNER;
 use logkeeper_contract::{Head, Refusal, WriteError};
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex, RowDeadlineTimer};
+use rtdb_row_deadlines::{RowDeadlineIndex, RowDeadlineTimer};
 use rtdb_history::row_deadline::{RowAddress, RowRange};
 use rtdb_log::{DatabaseLog, KeeperTime, PoolLog, deadline::{RowDeadlineHead, RowDeadlineRoots}};
 use rtdb_store::register::{Cell, Db, Pool};
@@ -54,9 +54,9 @@ pub(crate) async fn reconcile_restored(
     let memory = MemoryBudget::new(1 << 20);
     let index = RowDeadlineIndex::new(registers.shared().objects(), &memory, pool, db);
     let slots = index.all_slots(roots).await?;
-    let armed = rtdb_fold_persisted::row_deadlines::armed_timers(&slots);
+    let armed = rtdb_row_deadlines::armed_timers(&slots);
     reconcile_timers(registers, pool, db, &armed, armed_by).await?;
-    let pending = rtdb_fold_persisted::row_deadlines::pending_timers(&slots);
+    let pending = rtdb_row_deadlines::pending_timers(&slots);
     arm_conversion_sweeps(registers, pool, db, &index, roots, armed_by).await?;
     registers.fired_dues().reconcile(pool, db, &pending).await
 }
@@ -89,7 +89,7 @@ pub(crate) async fn stage_move(
     let mut pending = Vec::new();
     destination.visit_fired(roots.fired, RowRange { table: None, start: b"", end: None }, None, |fired| {
         pending.push(RowDeadlineTimer {
-            target: rtdb_fold_persisted::row_deadlines::DueTarget::Unsharded,
+            target: rtdb_row_deadlines::DueTarget::Unsharded,
             table: fired.row.table, row_key: fired.row.row_key, role: fired.role,
             at_micros: fired.slot.armed.at_micros, event_id: fired.slot.armed.event_id,
         });
@@ -212,7 +212,7 @@ pub(crate) async fn convert_reaction_due(
     use rtdb_history::row_deadline::REACTION_PURPOSE;
     use rtdb_typed::submit::reaction::{ReactionAddress, ReactionFiring};
 
-    if due.role != REACTION_PURPOSE || !matches!(due.target, rtdb_fold_persisted::row_deadlines::DueTarget::Unsharded) {
+    if due.role != REACTION_PURPOSE || !matches!(due.target, rtdb_row_deadlines::DueTarget::Unsharded) {
         return Ok(false);
     }
     let Some(firing) = ReactionFiring::new(due.table.clone(), &due.row_key, due.event_id) else { return Ok(false); };
@@ -365,7 +365,7 @@ mod tests {
         };
         let row = RowAddress { table: TableRef::new("public", "seats"), row_key: b"seat".to_vec() };
         let timer = |role: &str, id| RowDeadlineTimer {
-            target: rtdb_fold_persisted::row_deadlines::DueTarget::Unsharded,
+            target: rtdb_row_deadlines::DueTarget::Unsharded,
             table: row.table.clone(), row_key: row.row_key.clone(), role: role.to_owned(), at_micros: 0, event_id: Uuid::from_u128(id),
         };
         let ready = timer("ready", 8);
@@ -684,7 +684,7 @@ mod tests {
         drop(writer);
 
         let timer = |role: &str, at_micros, id| RowDeadlineTimer {
-            target: rtdb_fold_persisted::row_deadlines::DueTarget::Unsharded,
+            target: rtdb_row_deadlines::DueTarget::Unsharded,
             table: row.table.clone(), row_key: row.row_key.clone(), role: role.to_owned(), at_micros, event_id: Uuid::from_u128(id),
         };
         let ready = timer("ready", 0, 18);
@@ -826,7 +826,7 @@ mod tests {
         let created = log.create(Bytes::from_static(b"root")).await.unwrap();
         let row = RowAddress { table: TableRef::new("public", "seats"), row_key: b"seat".to_vec() };
         let ready = RowDeadlineTimer {
-            target: rtdb_fold_persisted::row_deadlines::DueTarget::Unsharded,
+            target: rtdb_row_deadlines::DueTarget::Unsharded,
             table: row.table.clone(), row_key: row.row_key.clone(), role: "ready".into(), at_micros: 0, event_id: Uuid::from_u128(18),
         };
         let memory = MemoryBudget::new(1 << 20);
@@ -937,7 +937,7 @@ mod tests {
         drop(writer);
 
         let timer = |role: &str, at_micros, id| RowDeadlineTimer {
-            target: rtdb_fold_persisted::row_deadlines::DueTarget::Unsharded,
+            target: rtdb_row_deadlines::DueTarget::Unsharded,
             table: row.table.clone(), row_key: row.row_key.clone(), role: role.to_owned(), at_micros, event_id: Uuid::from_u128(id),
         };
         let earlier_fired = timer("earlier", 0, 28);
@@ -1185,7 +1185,7 @@ mod tests {
 
         // Fire both fire_above and armed_above while parked at 50 ms (> cap 10 ms).
         let timer = |role: &str, at_micros, event_id| RowDeadlineTimer {
-            target: rtdb_fold_persisted::row_deadlines::DueTarget::Unsharded,
+            target: rtdb_row_deadlines::DueTarget::Unsharded,
             table: row.table.clone(), row_key: row.row_key.clone(), role: role.to_owned(), at_micros, event_id,
         };
         assert!(fire(&registers, &pool_log, &DueMarker::of_row_deadline(pool.clone(), db, &timer("fire_above", 20_000, fire_above_id))).await.unwrap());
@@ -1325,7 +1325,7 @@ mod tests {
 
         let table = TableRef::new("app", "ranges");
         let timer = |row_key: &[u8], role: &str, id| RowDeadlineTimer {
-            target: rtdb_fold_persisted::row_deadlines::DueTarget::Unsharded,
+            target: rtdb_row_deadlines::DueTarget::Unsharded,
             table: table.clone(), row_key: row_key.to_vec(), role: role.into(), at_micros: 0, event_id: Uuid::from_u128(id),
         };
         let fired = [
@@ -1419,7 +1419,7 @@ mod tests {
         rearm.edit("owner", Edit::Set { at_micros: 90_000_000_000 }, || Uuid::from_u128(20)).unwrap();
         let (next, ended) = index.stage_rows_ending(
             roots, BTreeMap::from([(row_of(claimed), claim), (row_of(rearmed), rearm)]),
-            rtdb_fold_persisted::row_deadlines::DeadlineTransition::Transaction,
+            rtdb_row_deadlines::DeadlineTransition::Transaction,
         ).await.unwrap();
         assert_eq!(ended.len(), 2);
         log.compare_row_deadline_roots(head, next).await.unwrap();

@@ -24,7 +24,7 @@ use std::sync::Arc;
 
 use rtdb_fold_persisted::{head::HeadState, index::{Maintained, Projections, SectionDerivation, derive::{derive_event, derive_events, derive_file, version_of}, sql::SqlDerivation}, live::StagedWrite, snapshot::Snapshot};
 use rtdb_fold_persisted::sections::{SqlTextWriteProjections, TextEraseSources, TextWriteEdit, TextWriteProjections, TextWriteUpdates};
-use rtdb_fold_persisted::row_deadlines::ExpiryDeadline;
+use rtdb_row_deadlines::ExpiryDeadline;
 use rtdb_index::section::IndexDelta;
 use rtdb_history::row_deadline::RowAddress;
 use rtdb_unit_store::cache::BufferPool;

@@ -29,6 +29,7 @@ rtdb-auth = { path = "rust/crates/auth" }
 rtdb-cow-tree = { path = "rust/crates/cow-tree" }
 rtdb-fold-core = { path = "rust/crates/fold-core" }
 rtdb-fold-persisted = { path = "rust/crates/fold-persisted" }
+rtdb-row-deadlines = { path = "rust/crates/row-deadlines" }
 rtdb-value = { path = "rust/crates/value" }
 rtdb-wire = { path = "rust/crates/wire" }
 rtdb-columnar = { path = "rust/crates/columnar" }

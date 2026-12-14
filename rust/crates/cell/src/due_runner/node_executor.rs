@@ -243,7 +243,7 @@ impl PoolDueWork for NodePoolDueWork {
     async fn convert_reaction_due(&self, db: Db, due: &RowDeadlineDue) -> Result<bool> {
         row_deadlines::convert_reaction_due(
             &self.registers, &self.log.database(db.0), &self.pool, db,
-            self.databases.opener(), &rtdb_fold_persisted::row_deadlines::RowDeadlineTimer::from(due),
+            self.databases.opener(), &rtdb_row_deadlines::RowDeadlineTimer::from(due),
         ).await
     }
 

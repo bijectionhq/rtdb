@@ -94,7 +94,7 @@ impl WriterCore {
         &self, log: &rtdb_log::DatabaseLog, observed: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
         cap: Option<Version>,
     ) -> Result<Option<Version>> {
-        use rtdb_fold_persisted::row_deadlines::RowDeadlineIndex;
+        use rtdb_row_deadlines::RowDeadlineIndex;
         use rtdb_log::deadline::RowDeadlineRoots;
         use rtdb_store::register::{Db, Pool};
 

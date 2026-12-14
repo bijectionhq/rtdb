@@ -743,7 +743,7 @@ impl DueReporter for CellDueReporter {
         database: Uuid,
         row: &'a RowDeadlineDue,
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
-        let timer = rtdb_fold_persisted::row_deadlines::RowDeadlineTimer::from(row);
+        let timer = rtdb_row_deadlines::RowDeadlineTimer::from(row);
         Box::pin(async move {
             row_deadlines::arm(&self.registers, &self.pool, Db(database), &timer, &self.armed_by).await
         })
@@ -755,10 +755,10 @@ impl DueReporter for CellDueReporter {
         armed: &'a [RowDeadlineDue],
         fired: &'a [RowDeadlineDue],
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
-        let timers: Vec<rtdb_fold_persisted::row_deadlines::RowDeadlineTimer> =
-            armed.iter().map(rtdb_fold_persisted::row_deadlines::RowDeadlineTimer::from).collect();
-        let pending: Vec<rtdb_fold_persisted::row_deadlines::RowDeadlineTimer> =
-            fired.iter().map(rtdb_fold_persisted::row_deadlines::RowDeadlineTimer::from).collect();
+        let timers: Vec<rtdb_row_deadlines::RowDeadlineTimer> =
+            armed.iter().map(rtdb_row_deadlines::RowDeadlineTimer::from).collect();
+        let pending: Vec<rtdb_row_deadlines::RowDeadlineTimer> =
+            fired.iter().map(rtdb_row_deadlines::RowDeadlineTimer::from).collect();
         Box::pin(async move {
             row_deadlines::reconcile_timers(&self.registers, &self.pool, Db(database), &timers, &self.armed_by).await?;
             self.registers.fired_dues().reconcile(&self.pool, Db(database), &pending).await
@@ -773,7 +773,7 @@ impl DueReporter for CellDueReporter {
         Box::pin(async move {
             let fired = self.registers.fired_dues();
             for due in ended {
-                let timer = rtdb_fold_persisted::row_deadlines::RowDeadlineTimer::from(due);
+                let timer = rtdb_row_deadlines::RowDeadlineTimer::from(due);
                 let marker = DueMarker::of_row_deadline(self.pool.clone(), Db(database), &timer);
                 let timers = self.registers.timers();
                 for invitation in timers.markers_of(&self.pool, &marker.id).await? {

@@ -27,7 +27,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/row_deadlines/lanes.rs"
+        "rust/crates/row-deadlines/src/lanes.rs"
       ],
       "require": {
         "a lane edit derives its selector range and initial frontier from the authenticated enrollment (R74)": "(?s)async fn initial_progress.*?enrollment\\.enrolled_at\\.0\\.checked_sub\\(1\\).*?LaneProgress::new\\(WriterChangeCursor::commit\\(origin\\.initial_after\\(Version\\(first\\)\\)\\)\\).*?async fn keyed_at.*?self\\.reaction_enrollment\\(roots, id\\)\\.await\\?.*?entry\\.require_principal\\(principal\\)\\?;.*?entry\\.layout\\(\\).*?pub async fn stage_reaction_lane.*?self\\.keyed_at\\(roots, address, Some\\(principal\\), predecessor\\)\\.await\\?;.*?validate_cursor\\(key, lane, through\\).*?newest\\(key, lane\\)"
@@ -78,7 +78,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/row_deadlines/enrollments.rs"
+        "rust/crates/row-deadlines/src/enrollments.rs"
       ],
       "require": {
         "an active declared key covers Changes only since its enrollment (R74)": "(?s)pub async fn covers_declared_key.*?self\\.reaction_interests\\(roots, table\\)\\.await\\?\\.iter\\(\\)\\.any\\(\\|entry\\| \\{\\s*entry\\.enrolled_at\\.0\\.saturating_sub\\(1\\) <= predecessor\\.0\\s*&& entry\\.interest\\.keyed\\(\\)\\.is_some_and\\(\\|keyed\\| keyed\\.key\\(\\) == key\\)"
@@ -154,7 +154,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/row_deadlines/lanes.rs"
+        "rust/crates/row-deadlines/src/lanes.rs"
       ],
       "require": {
         "one reserved deadline checkpoint holds both successor guards and successor dues (R74)": "(?s)let Some\\(decision\\) = LanePublication::stage\\(layout, &prior, commit, at, slot,.*?let ended = slot\\.map\\(\\|slot\\| timer\\(target, lane_address\\.row\\(\\), slot\\)\\).*?let roots = self\\.stage_rows\\(roots, BTreeMap::from\\(\\[\\(lane_address\\.row\\(\\)\\.clone\\(\\), decision\\.successor\\)\\]\\)\\)\\.await\\?;\\s*let roots = self\\.write_reaction_progress\\(roots, address, &decision\\.progress\\)\\.await\\?;\\s*let roots = self\\.record_reaction_cut\\(roots, at\\)\\.await\\?;\\s*Ok\\(StagedReactionLanes \\{ roots, armed, ended \\}\\)"
@@ -211,7 +211,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/row_deadlines/enrollments.rs"
+        "rust/crates/row-deadlines/src/enrollments.rs"
       ],
       "require": {
         "repartition guards and replaces only the by-ID layout (R74)": "(?s)pub async fn stage_repartition\\([^\\{]*\\{\\s*let root = self\\.pages\\.root\\(roots\\.slots\\)\\.await\\?;\\s*let mut entry = self\\.enrollment_at\\(root\\.as_ref\\(\\), id\\)\\.await\\?\\.ok_or_else\\(absent\\)\\?;\\s*entry\\.repartition\\(principal, expected, count, at\\)\\?;\\s*self\\.write_reaction_layouts\\(roots, \\[entry\\]\\)\\.await\\s*\\}.*?edits\\.insert\\(id_key\\(entry\\.interest\\.id\\), Some\\(encode_envelope\\(ENROLLMENT_FORMAT, &entry\\)\\?\\)\\);"
@@ -227,7 +227,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/row_deadlines/lanes.rs"
+        "rust/crates/row-deadlines/src/lanes.rs"
       ],
       "require": {
         "conversion retires only the exact old generation and coalesces current slots (R74)": "(?s)pub async fn stage_reaction_conversion.*?firing\\.exact_slot\\(self\\.reaction_firing_slot\\(roots, firing\\)\\.await\\?\\).*?if !firing\\.is_superseded_by\\(layout\\) \\{ return Ok\\(None\\); \\}.*?stored_reaction_progress\\(roots, address, at\\).*?\\[\\(old_address\\.row\\(\\)\\.clone\\(\\), Slots::default\\(\\)\\)\\].*?for wake in firing\\.conversion_wakes\\(layout, &progress, at, \\|lane\\| newest\\(key, lane\\)\\).*?let mut slots = self\\.slots\\(roots, &wake\\.row\\)\\.await\\?;.*?wake\\.observe\\(&mut slots\\)\\?.*?rows\\.insert\\(wake\\.row, slots\\);.*?self\\.stage_rows\\(roots, rows\\)\\.await\\?;",
@@ -245,7 +245,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/row_deadlines/lanes.rs"
+        "rust/crates/row-deadlines/src/lanes.rs"
       ],
       "require": {
         "place progress materializes in the posting reservation and keeps its seed (R74)": "(?s)pub async fn stage_reaction_observation.*?stored_reaction_progress\\(roots, address, at\\).*?Some\\(_\\) => roots,\\s*None => self\\.write_reaction_progress\\(roots, address, &self\\.initial_progress\\(roots, &entry\\)\\.await\\?\\)\\.await\\?,"
@@ -264,7 +264,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/row_deadlines/reaction_cuts.rs"
+        "rust/crates/row-deadlines/src/reaction_cuts.rs"
       ],
       "require": {
         "persisted rewind keeps superseded slots at their checkpoint addresses (R74)": "(?s)pub async fn stage_reaction_rewind.*?self\\.reaction_enrollments\\(historical\\).*?self\\.reaction_slots\\(historical, &entry\\).*?ReactionAddress::reopened_lane\\(&row, entry\\.layout\\(\\), marker\\)\\.unwrap_or_else\\(\\|\\| row\\.clone\\(\\)\\).*?changes\\.insert\\(reopened, state\\);"

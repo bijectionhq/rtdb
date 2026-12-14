@@ -1,7 +1,8 @@
 use std::{collections::BTreeMap, num::NonZeroUsize, time::Duration};
 
 use logkeeper_contract::{Head, Refusal as LogRefusal, Versioned, WriteError};
-use rtdb_fold_persisted::{HeadState, row_deadlines::{ExpiryDeadline, RowDeadlineIndex, RowRemovals}};
+use rtdb_fold_persisted::HeadState;
+use rtdb_row_deadlines::{ExpiryDeadline, RowDeadlineIndex, RowRemovals};
 use rtdb_history::row_deadline::RowAddress;
 use rtdb_log::{deadline::{RowDeadlineHead, RowDeadlineRoots}, segment_log::SeatedLog};
 use rtdb_store::register::{Db, Pool};

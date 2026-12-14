@@ -349,11 +349,11 @@ mod tests {
         let birth = [9; 32];
         let all = |_: &RowAddress| true;
         let acc = child.stage_fork_reactions_into(
-            RowDeadlineRoots::default(), &home, home_roots, Version(4), birth, None, &crate::row_deadlines::RowSelector::Rows(&all),
+            RowDeadlineRoots::default(), &home, home_roots, Version(4), birth, None, &crate::RowSelector::Rows(&all),
         ).await.unwrap();
         assert!(child.reaction_cut(acc, Version(u64::MAX)).await.unwrap().is_none(), "no cut until every listing is folded");
         let acc = child.stage_fork_reactions_into(
-            acc, &shard, shard_roots, Version(4), birth, None, &crate::row_deadlines::RowSelector::Rows(&all),
+            acc, &shard, shard_roots, Version(4), birth, None, &crate::RowSelector::Rows(&all),
         ).await.unwrap();
         let born = child.finish_fork_reactions(acc, Version(4)).await.unwrap();
         let joined = shard_slot.fork_reaction(birth).reconcile_reaction(&home_slot.fork_reaction(birth)).0;
@@ -364,10 +364,10 @@ mod tests {
 
         let none = |_: &RowAddress| false;
         let acc = child.stage_fork_reactions_into(
-            RowDeadlineRoots::default(), &home, home_roots, Version(4), birth, None, &crate::row_deadlines::RowSelector::Rows(&all),
+            RowDeadlineRoots::default(), &home, home_roots, Version(4), birth, None, &crate::RowSelector::Rows(&all),
         ).await.unwrap();
         let acc = child.stage_fork_reactions_into(
-            acc, &shard, shard_roots, Version(4), birth, None, &crate::row_deadlines::RowSelector::Rows(&none),
+            acc, &shard, shard_roots, Version(4), birth, None, &crate::RowSelector::Rows(&none),
         ).await.unwrap();
         let born = child.finish_fork_reactions(acc, Version(4)).await.unwrap();
         assert_eq!(child.slots(born, &row).await.unwrap(), home_slot.fork_reaction(birth), "a listing that held no cell of the place gives nothing");
