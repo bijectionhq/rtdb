@@ -478,6 +478,61 @@ async fn submit_refusals_report_only_the_work_this_attempt_reached() {
 }
 
 #[tokio::test]
+async fn recovery_certificate_read_requires_exact_current_unrestricted_authority() {
+    use proto::{read_recovery_certificate_reply::Outcome, refusal::{GoneCause, Reason}};
+    use rtdb_auth::{AuthConfig, Method, MethodRule, PasswordHash, PolicyGrant, Right, RightSet};
+
+    let password = PasswordHash::bcrypt("secret").unwrap();
+    let auth = AuthConfig::UserList {
+        users: [("full".into(), password.clone()), ("public".into(), password)].into(),
+        rules: vec![MethodRule::any(Method::Password)],
+        grants: [
+            ("full".into(), [("tenant".into(), PolicyGrant::rights(RightSet::only(Right::Read).with(Right::ReadProtected)))].into()),
+            ("public".into(), [("tenant".into(), PolicyGrant::rights(RightSet::only(Right::Read)))].into()),
+        ].into(),
+    };
+    let running = Running::start_with_grpc(
+        None, FlightTransport::default(), FlightPorts::default(),
+        Grpc { data: Some(DataRoutes::Catalog), auth: Some(auth), ..Default::default() }, &["tenant"],
+    ).await;
+    let epoch = running.seat("tenant").handle().adapter_writer().await.unwrap().epoch;
+    let request = proto::ReadRecoveryCertificateRequest {
+        database_id: Bytes::copy_from_slice(&running.database_id("tenant")), database: "tenant".into(),
+        expected_writer_epoch: epoch, challenge: Bytes::from_static(&[25; 32]),
+    };
+
+    let mut full = Data::connect(&running.server, Some("full:secret")).await;
+    let reply = full.client.read_recovery_certificate(full.request(request.clone())).await.unwrap().into_inner();
+    assert_eq!(reply.outcome, Some(Outcome::RecoveryCertificateUnavailable(proto::Empty {})));
+
+    let stale = proto::ReadRecoveryCertificateRequest { expected_writer_epoch: epoch + 1, ..request.clone() };
+    let reply = full.client.read_recovery_certificate(full.request(stale)).await.unwrap().into_inner();
+    assert!(matches!(reply.outcome, Some(Outcome::Refusal(refused))
+        if matches!(refused.reason, Some(Reason::WriterEpochStale(_)))));
+
+    let rebound = proto::ReadRecoveryCertificateRequest { database_id: Bytes::from_static(&[42; 16]), ..request.clone() };
+    let error = full.client.read_recovery_certificate(full.request(rebound)).await.unwrap_err();
+    assert!(matches!(decode_status_refusal(&error).unwrap().reason, Some(Reason::Gone(gone))
+        if gone.cause == GoneCause::Rebound as i32));
+
+    for malformed in [
+        proto::ReadRecoveryCertificateRequest { database_id: Bytes::from_static(&[1; 15]), ..request.clone() },
+        proto::ReadRecoveryCertificateRequest { database_id: Bytes::from_static(&[0; 16]), ..request.clone() },
+        proto::ReadRecoveryCertificateRequest { database: String::new(), ..request.clone() },
+        proto::ReadRecoveryCertificateRequest { expected_writer_epoch: 0, ..request.clone() },
+        proto::ReadRecoveryCertificateRequest { challenge: Bytes::from_static(&[1; 31]), ..request.clone() },
+    ] {
+        assert_eq!(full.client.read_recovery_certificate(full.request(malformed)).await.unwrap_err().code(), Code::InvalidArgument);
+    }
+
+    let mut public = Data::connect(&running.server, Some("public:secret")).await;
+    let error = public.client.read_recovery_certificate(public.request(request)).await.unwrap_err();
+    assert!(matches!(decode_status_refusal(&error).unwrap().reason, Some(Reason::Unsupported(feature))
+        if feature.feature == rtdb_auth::ROW_VISIBILITY));
+    running.stop().await;
+}
+
+#[tokio::test]
 async fn bound_submit_replays_the_receipt_on_the_successor() {
     use proto::{refusal::{Effect, Reason}, submit_reply::Outcome};
 

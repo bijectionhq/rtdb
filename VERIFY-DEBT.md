@@ -7656,6 +7656,10 @@ Rust regressions and the new static mutation control are written and remain unru
 
 ## Erase B Wave 3 · E2 bucket recovery and E4 activation gate
 
+- Written and unrun: `cargo test --locked -p rtdb-host --test flight recovery_certificate_read_requires_exact_current_unrestricted_authority` and `cargo test --locked -p rtdb-adapter-api --lib every_data_rpc_travels_on_its_own_path`.
+  The disabled read must report typed unavailability after live scope admission, including on peer relay.
+  Before enabling success, mount the authoritative publication lookup and checked regional opening, verify freshness across the live destruction and issuance state and the current writer and pool signing slot, and check read authority again before releasing the answer.
+  Qualify malformed and replayed challenges, stale routes, revoked Read, a missing committed object, and an ambiguous newer publication which must hold the client's effect.
 - E2 stays disabled until the final owner phase passes FamilyHead.tla through TLC with the declared mutants and reachability controls, qualifies the durable two-of-three witness in three independent regions with quorum-confirmed ReadIndex and no leader leases, and passes concrete runtime fault tests for a partitioned former leader and disk-loss rejoin under a newly committed voter identity.
 - E2 runtime wiring still needs that witness provider, create-only regional family-material and bucket adapters, durable shipping registrations and destruction and issuance journals, keeper-derived tenure and time, and the PC-D1 checked image installer with exact registration CAS and original outcome lookup. Qualify per-class independent current-image restart, the recovery window, restore through later closures, and worst-case physical key and issuance destruction in both regions. An unavailable region has no finite Replica settlement bound.
 - Written and unrun: `cargo test --locked -p rtdb-keys --lib family_head::recovery` and `cargo test --locked -p rtdb-keys --lib recovery_chain_opens_the_exact_committed_revision_and_requires_fresh_quorum`.

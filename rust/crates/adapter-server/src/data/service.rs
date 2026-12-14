@@ -17,6 +17,7 @@ mod globals;
 mod owner_counters;
 mod index_coverage;
 mod reaction_lanes;
+mod recovery;
 mod family;
 mod unary;
 mod directory;
@@ -155,7 +156,7 @@ impl AdmittedRoutes for DataService {
             data_paths::FAMILY_RELAY_CAPABILITIES => Some(Route::FamilyRelayCapabilities),
             data_paths::FAMILY_MEMBER_PAGE | data_paths::DESCENDANT_BINDING_PROBE => Some(Route::FamilyMember),
             data_paths::SUBMIT | data_paths::ADMIT_PUBLICATION_PART | data_paths::PUBLISH | data_paths::PUBLISH_PAGES | data_paths::ABANDON
-            | data_paths::ERASE_STATUS | data_paths::PIN_FEED | data_paths::RELEASE_FEED_PIN
+            | data_paths::ERASE_STATUS | data_paths::READ_RECOVERY_CERTIFICATE | data_paths::PIN_FEED | data_paths::RELEASE_FEED_PIN
             | data_paths::HANDOFF | data_paths::RAISE_FLOOR | data_paths::READ_INDEX | data_paths::SWAP_FENCE_LINEAGE
                 => Some(Route::Writer),
             data_paths::READ | data_paths::FAMILY_SCAN | data_paths::PLACE | data_paths::PLACE_CENSUS | data_paths::READ_FENCES
@@ -1523,6 +1524,9 @@ impl DataService {
             data_paths::ERASE_STATUS => {
                 unary_route!(service, request, erase_status, proto::EraseStatusRequest, proto::EraseStatusReply)
             }
+            data_paths::READ_RECOVERY_CERTIFICATE => {
+                unary_route!(service, request, read_recovery_certificate, proto::ReadRecoveryCertificateRequest, proto::ReadRecoveryCertificateReply)
+            }
             data_paths::RAISE_FLOOR => {
                 unary_route!(service, request, raise_floor, proto::RaiseFloorRequest, proto::RaiseFloorReply)
             }
@@ -1554,6 +1558,7 @@ mod tests {
             Verb::Place, Verb::PlaceCensus, Verb::Changes, Verb::ReadFences,
             Verb::LookupReactionLayout, Verb::LookupReactionLane, Verb::ReadGlobalGenerations,
             Verb::OwnerCounterPage, Verb::WatchIndexCoverage, Verb::EraseStatus,
+            Verb::ReadRecoveryCertificate,
         ] {
             for peer in [Status::unavailable("disconnected"), Status::cancelled("stream reset")] {
                 let code = peer.code();
@@ -1651,7 +1656,7 @@ mod tests {
     fn read_and_writer_calls_can_be_relayed_and_directory_calls_are_ordinary() {
         for path in [
             data_paths::SUBMIT, data_paths::ADMIT_PUBLICATION_PART, data_paths::PUBLISH, data_paths::PUBLISH_PAGES, data_paths::ABANDON,
-            data_paths::ERASE_STATUS, data_paths::PIN_FEED, data_paths::RELEASE_FEED_PIN,
+            data_paths::ERASE_STATUS, data_paths::READ_RECOVERY_CERTIFICATE, data_paths::PIN_FEED, data_paths::RELEASE_FEED_PIN,
             data_paths::HANDOFF, data_paths::RAISE_FLOOR, data_paths::READ_INDEX,
         ] {
             assert_eq!(DataService::route(path), Some(Route::Writer), "{path}");

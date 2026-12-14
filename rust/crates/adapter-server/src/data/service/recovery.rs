@@ -1,0 +1,38 @@
+//! Authenticated reads of recovery coverage at the database's current writer.
+
+use super::*;
+
+impl DataService {
+    pub(super) async fn read_recovery_certificate(
+        &self, request: Request<proto::ReadRecoveryCertificateRequest>,
+    ) -> Result<Response<proto::ReadRecoveryCertificateReply>, Status> {
+        use proto::read_recovery_certificate_reply::Outcome;
+
+        let request = self.unary_request(request, UnaryBudget::Read(2))?;
+        let body = &request.body;
+        let database = crate::protocol::decode::data::database(&body.database_id)?;
+        crate::protocol::fields::require(database != DatabaseId::default(), "A recovery certificate read requires a nonzero database UUID")?;
+        crate::protocol::fields::require(!body.database.is_empty(), "A recovery certificate read requires the database name")?;
+        crate::protocol::fields::require(body.expected_writer_epoch > 0, "A recovery certificate read requires a positive writer epoch")?;
+        crate::protocol::fields::require(body.challenge.len() == 32, "A recovery certificate read requires a 32-byte challenge")?;
+
+        rtdb_auth::require_unrestricted_read(&request.admitted.principal().reader_scope(&body.database)).map_err(pre)?;
+        self.unary_writer_read(
+            Verb::ReadRecoveryCertificate, request,
+            |body| (&body.database, Some(body.expected_writer_epoch), &body.database_id),
+            "Recovery certificate read refused",
+            |call, _, _| async move {
+                let outcome = match call.bound_scope().await {
+                    Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::ReadRecoveryCertificate, reason, false)),
+                    Ok(()) => {
+                        rtdb_auth::require_unrestricted_read(&call.reader_scope()).map_err(pre)?;
+                        // The disabled E2 assembly has no certificate publication authority.
+                        Outcome::RecoveryCertificateUnavailable(proto::Empty {})
+                    }
+                };
+                Ok(proto::ReadRecoveryCertificateReply { outcome: Some(outcome) })
+            },
+            |mut client, request| async move { client.read_recovery_certificate(request).await },
+        ).await
+    }
+}

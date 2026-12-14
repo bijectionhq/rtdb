@@ -152,6 +152,11 @@ It also models a version shared between a pinned unit and a closed unit, a read 
 E2 uses verified Raft or an existing proven consensus implementation, quorum-confirmed ReadIndex and a fresh membership identity after disk loss.
 E2 and E4 activation require final-phase TLC results and concrete E2 fault evidence as recorded in `VERIFY-DEBT.md`.
 
+`Data.ReadRecoveryCertificate` uses the database's writer route and verifies the exact database and writer generation for a caller with unrestricted Read.
+The serving writer revalidates the bound scope before answering.
+While E2 is disabled the endpoint answers `recovery_certificate_unavailable`.
+Only an activated authority can affirm that no eligible certificate exists or return a challenge-bound certificate attestation from the current pool signing slot.
+
 The passive key-home protocol settles each registered preparation against the witness entry at its original revision.
 Each regional adapter fences late writers and releases that preparation's custody idempotently.
 An object whose preparation epoch has closed can be reclaimed when the committed chain and all other protected custody exclude its digest.

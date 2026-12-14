@@ -20,7 +20,7 @@ import "rtdb.admission.v1.proto";
 //                                       one typed change feed over a
 //                                       persistent interest index
 //   /rtdb.data.v1.Data/SealedChanges, SealedRead, PendingRowDues, ReactionDebt, Hold, Unhold,
-//     Handoff, EraseStatus, RetainedFootprint, RestorableFloors, LogicalCensus
+//     Handoff, EraseStatus, ReadRecoveryCertificate, RetainedFootprint, RestorableFloors, LogicalCensus
 //                                       unary: the same-named Request -> Reply
 //   /rtdb.data.v1.Data/Capabilities     unary: Empty -> Capabilities
 // Cell lifecycle, head inspection, the watch session and the pool feed live in
@@ -3718,6 +3718,67 @@ message EraseStatusReply {
   }
 }
 
+// Current recovery evidence for the exact database and writer generation.
+// The caller supplies a fresh 32-byte challenge for each dispatch decision.
+message ReadRecoveryCertificateRequest {
+  bytes database_id = 1;
+  string database = 2;
+  uint64 expected_writer_epoch = 3;
+  bytes challenge = 4;
+}
+
+message ReadRecoveryCertificateReply {
+  oneof outcome {
+    RecoveryCertificateRead certificate = 1;
+    // Current authority affirmatively found no eligible certificate.
+    Empty no_recovery_certificate = 2;
+    // Recovery is disabled or current authoritative evidence is unavailable.
+    Empty recovery_certificate_unavailable = 3;
+    // Required authenticated evidence failed to open or disagreed.
+    Empty recovery_certificate_integrity = 4;
+    Refusal refusal = 5;
+  }
+}
+
+message RecoveryCertificateRead {
+  bytes sealed_certificate = 1;
+  RecoveryCertifiedHead certified_head = 2;
+  RecoveryFamilyHead checked_family_head = 3;
+  sint64 witnessed_now_micros = 4;
+  uint64 route_generation = 5;
+  // COSE_Sign1 by the current pool slot under rtdb.data.v1/recovery-certificate-read/v1.
+  bytes seal = 6;
+}
+
+message RecoveryCertifiedHead {
+  // The inclusive logical version and authenticated time on this database's history line.
+  Cut cut = 1;
+  uint64 writer_epoch = 2;
+  string storage_domain = 3;
+  bytes founder_id = 4;
+  string retention_class = 5;
+  uint64 format_epoch = 6;
+  sint64 bucket_start_micros = 7;
+  sint64 bucket_end_micros = 8;
+  sint64 bucket_expires_at_micros = 9;
+  // Exactly two distinct regions in ascending order.
+  repeated RecoveryCertificateRegionalKey regional_keys = 10;
+  uint64 escrow_generation = 11;
+  RecoveryFamilyHead certified_family_head = 12;
+  // Exact physical keeper position covered by the signed inventory.
+  uint64 covered_log_position = 13;
+}
+
+message RecoveryCertificateRegionalKey {
+  string region = 1;
+  uint64 generation = 2;
+}
+
+message RecoveryFamilyHead {
+  uint64 revision = 1;
+  bytes digest = 2;
+}
+
 message HeadQuery {
   reserved 2;
   reserved "since_last";
@@ -4815,6 +4876,7 @@ service Data {
   rpc ReleaseFeedPin(ReleaseFeedPinRequest) returns (ReleaseFeedPinReply);
   rpc Handoff(HandoffRequest) returns (HandoffReply);
   rpc EraseStatus(EraseStatusRequest) returns (EraseStatusReply);
+  rpc ReadRecoveryCertificate(ReadRecoveryCertificateRequest) returns (ReadRecoveryCertificateReply);
   rpc RetainedFootprint(RetainedFootprintRequest) returns (RetainedFootprintReply);
   rpc RestorableFloors(RestorableFloorsRequest) returns (RestorableFloorsReply);
   rpc RetainedFloor(RetainedFloorRequest) returns (RetainedFloorReply);

@@ -50,6 +50,7 @@ verbs! {
     ReleaseFeedPin,
     Handoff,
     EraseStatus,
+    ReadRecoveryCertificate,
     RetainedFootprint,
     RestorableFloors,
     RetainedFloor,

@@ -19,6 +19,10 @@
 -- Certificate preparation, publication retry and restore compare the covered position with the signed restorable floor from the live bucket opening.
 -- A cut at the floor is eligible only while the bucket is live.
 -- A cut below the floor refuses before regional object I/O, and reopening the bucket after a certificate read rechecks the floor before decoding.
+-- ReadRecoveryCertificate routes to the exact named database and positive writer epoch under current unrestricted Read.
+-- The client contributes a fresh 32-byte challenge, and the serving writer checks current authority before answering.
+-- With E2 disabled, the admitted read returns RecoveryCertificateUnavailable and releases no coverage evidence.
+-- NoRecoveryCertificate requires affirmative evidence from the activated recovery authority.
 -- Erasure of typed rows by unit: which versions an erase reaches, how it masks them in every database of its fork
 -- family, how the purge leaves them in place, and the status and receipt an erase answers.
 -- Client erasure requires the independent Erase right, a proved actor and whole-target label coverage.
