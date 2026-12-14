@@ -125,7 +125,8 @@ pub struct SignedEntry {
 }
 
 impl SignedEntry {
-    pub(crate) fn temporal_bounds(&self) -> Option<(ValidSlice, i64)> { temporal_bounds(self) }
+    /// The entry’s valid slice and expiration time, when it carries temporal bounds.
+    pub fn temporal_bounds(&self) -> Option<(ValidSlice, i64)> { temporal_bounds(self) }
 
     /// The entry's contribution to a summary: its summary, negated for a retraction.
     pub fn signed_summary(&self) -> WideSummary {

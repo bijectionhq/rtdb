@@ -4360,6 +4360,7 @@ dependencies = [
 name = "rtdb-index-witness"
 version = "0.1.0"
 dependencies = [
+ "arrow-buffer",
  "bincode",
  "rtdb-index",
  "rtdb-text",

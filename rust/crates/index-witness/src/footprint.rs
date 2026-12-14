@@ -6,7 +6,7 @@ use rtdb_text::score::stability::{TextStability, TextStatistics};
 use rtdb_value::index_key::{KeyRange, ordered_place, prefix_range, split_ordered_place};
 use serde::{Deserialize, Serialize};
 
-use super::section::{Sign, SignedEntry};
+use rtdb_index::section::{Sign, SignedEntry};
 
 /// A read's candidate key ranges and, for text, the ranges supplying its corpus statistics.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
