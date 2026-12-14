@@ -1100,11 +1100,28 @@ async fn pin_feed(client: &mut Data, request: proto::PinFeedRequest) -> proto::p
     client.client.pin_feed(request).await.unwrap().into_inner().outcome.unwrap()
 }
 
+async fn start_feed_pin_fixture() -> Running {
+    use rtdb_auth::{AuthConfig, Method, MethodRule, PasswordHash, PolicyGrant, Right, RightSet};
+
+    let rights = RightSet::only(Right::Read).with(Right::Write).with(Right::ReadProtected);
+    let users = ["rtdb", "other"];
+    let password = PasswordHash::bcrypt("feed-pin").unwrap();
+    let auth = AuthConfig::UserList {
+        users: users.into_iter().map(|user| (user.into(), password.clone())).collect(),
+        rules: vec![MethodRule::any(Method::Password)],
+        grants: users.into_iter().map(|user| (user.into(), [("tenant".into(), PolicyGrant::rights(rights))].into())).collect(),
+    };
+    Running::start_with_grpc(
+        None, FlightTransport::default(), FlightPorts::default(),
+        super::support::Grpc { data: Some(DataRoutes::Catalog), auth: Some(auth), ..Default::default() }, &["tenant"],
+    ).await
+}
+
 #[tokio::test]
 async fn adapter_hold_is_recorded_on_its_database_and_one_naming_another_database_is_gone() {
-    let running = Running::start_with_data(None, FlightTransport::default(), FlightPorts::default(), DataRoutes::Catalog, &["tenant"]).await;
-    let mut sql = Client::connect_with_database(&running.server, Some("rtdb:"), Some("tenant")).await;
-    let mut client = Data::connect(&running.server, Some("rtdb:")).await;
+    let running = start_feed_pin_fixture().await;
+    let mut sql = Client::connect_with_database(&running.server, Some("rtdb:feed-pin"), Some("tenant")).await;
+    let mut client = Data::connect(&running.server, Some("rtdb:feed-pin")).await;
     let seat = running.seat("tenant");
     let maintenance = seat.maintenance();
     let database = DatabaseId(running.database_id("tenant"));
@@ -1133,10 +1150,10 @@ async fn release_feed_pin(client: &mut Data, database: DatabaseId, pin_id: u64) 
 async fn adapter_unhold_releases_only_the_callers_pin_and_a_second_release_succeeds() {
     use proto::release_feed_pin_reply::Outcome::{Refusal, Released};
 
-    let running = Running::start_with_data(None, FlightTransport::default(), FlightPorts::default(), DataRoutes::Catalog, &["tenant"]).await;
-    let mut sql = Client::connect_with_database(&running.server, Some("rtdb:"), Some("tenant")).await;
-    let mut owner = Data::connect(&running.server, Some("rtdb:")).await;
-    let mut other = Data::connect(&running.server, Some("other:")).await;
+    let running = start_feed_pin_fixture().await;
+    let mut sql = Client::connect_with_database(&running.server, Some("rtdb:feed-pin"), Some("tenant")).await;
+    let mut owner = Data::connect(&running.server, Some("rtdb:feed-pin")).await;
+    let mut other = Data::connect(&running.server, Some("other:feed-pin")).await;
     let seat = running.seat("tenant");
     let maintenance = seat.maintenance();
     let database = DatabaseId(running.database_id("tenant"));
@@ -1154,14 +1171,14 @@ async fn adapter_unhold_releases_only_the_callers_pin_and_a_second_release_succe
     assert_eq!(release_feed_pin(&mut other, database, 3).await, Released(proto::Empty {}));
     let held = maintenance.applied_head().await.unwrap();
     assert_eq!(held.meta.pins().count(), 1);
-    assert_eq!(held.cut().basis.position(), recorded.position);
+    assert_eq!(held.applied_version().0, recorded.position);
 
     assert_eq!(release_feed_pin(&mut owner, database, 3).await, Released(proto::Empty {}));
     let released = maintenance.applied_head().await.unwrap();
     assert_eq!(released.meta.pins().count(), 0);
-    assert!(released.cut().basis.position() > recorded.position);
+    assert!(released.applied_version().0 > recorded.position);
     assert_eq!(release_feed_pin(&mut owner, database, 3).await, Released(proto::Empty {}));
-    assert_eq!(maintenance.applied_head().await.unwrap().cut(), released.cut());
+    assert_eq!(maintenance.applied_head().await.unwrap().applied_version(), released.applied_version());
     running.stop().await;
 }
 
