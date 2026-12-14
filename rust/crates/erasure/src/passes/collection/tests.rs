@@ -548,11 +548,11 @@ async fn home_reclamation_walks_the_scan_snapshot_after_the_current_root_changes
     records.hold_first_split_root(DATABASE, 1, snapshot).await.unwrap();
     records.write_root_register(DATABASE, 1, [compacted], None).await.unwrap();
     let roots = super::current_roots(store.as_ref(), DATABASE, false).await.unwrap();
-    assert!(roots.contains(&(DATABASE, snapshot.0, snapshot.1)));
-    assert!(roots.contains(&(DATABASE, compacted.0, compacted.1)));
+    assert!(roots.all.contains(&(DATABASE, snapshot.0, snapshot.1)));
+    assert!(roots.all.contains(&(DATABASE, compacted.0, compacted.1)));
     records.release_first_split_root(DATABASE, 1, snapshot).await.unwrap();
     let roots = super::current_roots(store.as_ref(), DATABASE, false).await.unwrap();
-    assert!(!roots.contains(&(DATABASE, snapshot.0, snapshot.1)));
+    assert!(!roots.all.contains(&(DATABASE, snapshot.0, snapshot.1)));
 }
 
 #[tokio::test]

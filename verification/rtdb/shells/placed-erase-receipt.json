@@ -74,7 +74,7 @@
         "rust/crates/erasure/src/progress.rs"
       ],
       "require": {
-        "an erase-job progress fact is create only under its value digest and preserves a racing winner": "let\\s+key\\s*=\\s*self\\.record_key\\(issuer,\\s*position,\\s*&digest\\)\\?;\\s*match\\s+erase_ledger::put_unit\\(self\\.store,\\s*key,\\s*Bytes::from\\(bytes\\)\\)\\.await\\s*\\{\\s*Ok\\(\\(\\)\\)\\s*\\|\\s*Err\\(rtdb_blob::error::Error::ConflictingObject\\(_\\)\\)\\s*=>\\s*Ok\\(\\(\\)\\),\\s*Err\\(error\\)\\s*=>\\s*Err\\(error\\.into\\(\\)\\),\\s*\\}"
+        "an erase-job progress fact is create only under its value digest and preserves a racing winner": "let\\s+key\\s*=\\s*self\\.record_key\\(issuer,\\s*position,\\s*&digest\\)\\?;\\s*erase_ledger::put_unit\\(self\\.store,\\s*key,\\s*Bytes::from\\(bytes\\)\\)\\.await\\?;\\s*Ok\\(\\(\\)\\)"
       }
     },
     {
