@@ -1585,6 +1585,7 @@ mod tests {
         let store = rtdb_unit_store::memory::units();
         let db = Uuid::from_u128(1);
         let founder = Uuid::from_u128(2);
+        lineage_secrets::write_birth(&store, founder, founder).await.unwrap();
         lineage_secrets::write_birth(&store, db, founder).await.unwrap();
         let address = PhysicalObjectName { database_id: db, sequence: 3 };
         let object = ObjectKey::new(address.to_string()).unwrap();

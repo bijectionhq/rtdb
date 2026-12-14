@@ -95,12 +95,12 @@ async fn a_payload_sealed_at_one_address_refuses_to_open_at_another_version_stre
 }
 
 #[tokio::test]
-async fn puncturing_a_frame_by_its_address_spares_another_frame_at_the_same_version() {
+async fn puncturing_one_home_frame_spares_the_other_frame_in_its_keyring() {
     use rtdb_value::coord::Version;
     let keyrings = memory_keyrings(Arc::new(ManualLeaseClock::default())).await.unwrap();
     let keys = RecordKeys::new(keyrings, LineageId([2; 16]), uuid::Uuid::from_u128(1));
     let first = FrameAddress { stream: 0, version: Version(5), ordinal: 0 };
-    let second = FrameAddress { ordinal: 1, ..first };
+    let second = FrameAddress { version: Version(6), ..first };
     let mut sealed = Vec::new();
     for (address, plain) in [(first, b"first".as_slice()), (second, b"second")] {
         let payload = RecordPayload::new(plain).unwrap();

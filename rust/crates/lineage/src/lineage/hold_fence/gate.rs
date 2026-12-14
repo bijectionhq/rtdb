@@ -395,7 +395,7 @@ mod tests {
         let denied = Anomaly::from_code(rtdb_blob::error::PERMISSION_DENIED, "permission denied");
         let corrupt = malformed();
         for error in [unsupported, denied, corrupt] {
-            let code = error.code;
+            let code = error.code.clone();
             assert_eq!(gate_error(error).code, code);
         }
         let busy = Anomaly::from_code(rtdb_store::errors::CONTENDED, "lost the tag");
