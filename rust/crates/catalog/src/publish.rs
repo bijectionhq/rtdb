@@ -170,11 +170,66 @@ impl Leaf {
     pub fn is_empty(&self) -> bool { self.live.is_empty() && self.life.is_empty() }
 }
 
+/// A table's partition pages and the location of each file whose lifetime they hold.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TableLeaves {
+    by_prefix: OrdMap<Vec<u8>, Arc<Leaf>>,
+    by_name: OrdMap<ObjectName, Vec<u8>>,
+}
+
+impl TableLeaves {
+    pub fn from_pages(by_prefix: OrdMap<Vec<u8>, Arc<Leaf>>) -> Result<Self> {
+        let mut by_name = OrdMap::new();
+        for (prefix, leaf) in &by_prefix {
+            for name in leaf.life.keys() {
+                if by_name.insert(*name, prefix.clone()).is_some() {
+                    return Err(rtdb_value::error::Anomaly::from_code(crate::errors::INVALID_TABLE_CATALOG,
+                        format!("File {name:?} has a lifetime in two partitions")));
+                }
+            }
+            if leaf.live.iter().any(|(name, file)| !leaf.life.contains_key(name) || file.meta().part != *prefix) {
+                return Err(rtdb_value::error::Anomaly::from_code(crate::errors::INVALID_TABLE_CATALOG,
+                    "A live file requires a lifetime in the partition named by its descriptor"));
+            }
+        }
+        Ok(Self { by_prefix, by_name })
+    }
+
+    pub fn by_prefix(&self) -> &OrdMap<Vec<u8>, Arc<Leaf>> { &self.by_prefix }
+
+    fn of(&self, name: &ObjectName) -> Option<&Leaf> {
+        self.by_prefix.get(self.by_name.get(name)?).map(Arc::as_ref)
+    }
+
+    fn admit(&mut self, file: LiveFile, life: Life) -> &mut Leaf {
+        let name = file.meta().object.name;
+        let prefix = file.meta().part.clone();
+        if self.by_name.get(&name).is_some_and(|previous| *previous != prefix) {
+            self.edit(&name, |leaf| { leaf.life.remove(&name); });
+        }
+        self.by_name.insert(name, prefix.clone());
+        let leaf = Arc::make_mut(self.by_prefix.entry(prefix).or_default());
+        leaf.life.insert(name, life);
+        leaf.live.insert(name, file);
+        leaf
+    }
+
+    fn edit(&mut self, name: &ObjectName, edit: impl FnOnce(&mut Leaf)) {
+        let Some(prefix) = self.by_name.get(name) else { return; };
+        let leaf = Arc::make_mut(self.by_prefix.get_mut(prefix).expect("indexed leaf"));
+        edit(leaf);
+        if !leaf.life.contains_key(name) {
+            if leaf.is_empty() { self.by_prefix.remove(prefix); }
+            self.by_name.remove(name);
+        }
+    }
+}
+
 /// `TableCat := { live, life, flushed, last_write, last_erase, floor, retired }`, with `live` and `life`
 /// partitioned into leaves by IID partition prefix.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TableCat {
-    pub leaves: OrdMap<Vec<u8>, Arc<Leaf>>,
+    pub leaves: TableLeaves,
     pub flushed: Version,
     pub last_write: Version,
     pub last_erase: Option<Version>,
@@ -219,16 +274,16 @@ impl CatalogEvent {
 
 impl TableCat {
     pub fn live(&self) -> impl Iterator<Item = &FileMeta> { self.live_files().map(LiveFile::meta) }
-    pub fn live_files(&self) -> impl Iterator<Item = &LiveFile> { self.leaves.values().flat_map(|leaf| leaf.live.values()) }
-    pub fn life(&self) -> impl Iterator<Item = (&ObjectName, &Life)> { self.leaves.values().flat_map(|leaf| leaf.life.iter()) }
+    pub fn live_files(&self) -> impl Iterator<Item = &LiveFile> { self.leaves.by_prefix.values().flat_map(|leaf| leaf.live.values()) }
+    pub fn life(&self) -> impl Iterator<Item = (&ObjectName, &Life)> { self.leaves.by_prefix.values().flat_map(|leaf| leaf.life.iter()) }
     pub fn live_file(&self, name: &ObjectName) -> Option<&FileMeta> { self.live_entry(name).map(LiveFile::meta) }
-    pub fn live_entry(&self, name: &ObjectName) -> Option<&LiveFile> { self.leaves.values().find_map(|leaf| leaf.live.get(name)) }
-    pub fn life_of(&self, name: &ObjectName) -> Option<&Life> { self.leaves.values().find_map(|leaf| leaf.life.get(name)) }
+    pub fn live_entry(&self, name: &ObjectName) -> Option<&LiveFile> { self.leaves.of(name)?.live.get(name) }
+    pub fn life_of(&self, name: &ObjectName) -> Option<&Life> { self.leaves.of(name)?.life.get(name) }
     /// The owned-cells mask of the live file `name`, `None` for a file read whole that no composition ever masked.
-    pub fn owned_of(&self, name: &ObjectName) -> Option<&OwnedCells> { self.leaves.values().find_map(|leaf| leaf.masks.get(name)) }
+    pub fn owned_of(&self, name: &ObjectName) -> Option<&OwnedCells> { self.leaves.of(name)?.masks.get(name) }
     /// How many live files are read at fewer cells than their span: what materialization rewrites, and zero at N = 1.
     pub fn masked_files(&self) -> usize {
-        self.leaves.values().map(|leaf| leaf.masks.values().filter(|owned| owned.owned.is_some()).count()).sum()
+        self.leaves.by_prefix.values().map(|leaf| leaf.masks.values().filter(|owned| owned.owned.is_some()).count()).sum()
     }
     pub fn l0_count(&self) -> u32 {
         self.live().filter(|file| file.class == FileClass::L0).count().try_into().unwrap_or(u32::MAX)
@@ -407,17 +462,14 @@ impl TableCat {
             .chain(p.tail.map(|(lo, _)| Version(lo.0.saturating_add(1)))).min().unwrap_or(at);
         let mut next = self.clone();
         for input in &p.inputs {
-            next.edit_leaf_of(input, |leaf| {
+            next.leaves.edit(input, |leaf| {
                 leaf.live.remove(input);
                 leaf.masks.remove(input);
                 if let Some(life) = leaf.life.get_mut(input) && life.removed.is_none() { life.removed = Some(at); }
             });
         }
         for file in record.files() {
-            let meta = file.meta();
-            let leaf = Arc::make_mut(next.leaves.entry(meta.part.clone()).or_default());
-            leaf.life.insert(meta.object.name, Life { admitted: at, removed: None, first, producer: own, source_catalog });
-            leaf.live.insert(meta.object.name, file.clone());
+            next.leaves.admit(file.clone(), Life { admitted: at, removed: None, first, producer: own, source_catalog });
         }
         if let Some((_, hi)) = p.tail { next.flushed = hi; }
         Ok(next)
@@ -457,7 +509,7 @@ impl TableCat {
     fn compose_merge_share(&self, at: Version, place: Version, own: SpaceId, replaced: &CellMask, received: &CellMask, giver: Option<(&TableCat, SpaceId)>) -> Self {
         if self.retired.is_some() || received.is_empty() { return self.clone(); }
         let mut next = self.clone();
-        for (prefix, leaf) in &self.leaves {
+        for (prefix, leaf) in &self.leaves.by_prefix {
             let narrowed: Vec<(ObjectName, Option<CellMask>)> = leaf.live.iter()
                 .filter(|(name, _)| leaf.life.get(*name).is_some_and(|life| life.admitted_in(own) < place))
                 .filter_map(|(name, file)| {
@@ -467,7 +519,7 @@ impl TableCat {
                 })
                 .collect();
             if narrowed.is_empty() { continue; }
-            let updated = Arc::make_mut(next.leaves.get_mut(prefix).expect("source leaf"));
+            let updated = Arc::make_mut(next.leaves.by_prefix.get_mut(prefix).expect("source leaf"));
             for (name, owned) in narrowed {
                 updated.masks.insert(name, OwnedCells { owned, mask_at: at });
             }
@@ -484,23 +536,21 @@ impl TableCat {
                 let joined = reads.union(&contributed);
                 if joined != reads {
                     let owned = OwnedCells { owned: normalized(joined, &span), mask_at: at };
-                    next.edit_leaf_of(&name, |leaf| { leaf.masks.insert(name, owned); });
+                    next.leaves.edit(&name, |leaf| { leaf.masks.insert(name, owned); });
                 }
                 continue;
             }
             let erased = given.last_erase
                 .is_some_and(|erase| !erase_witness_covers_input(life.admitted_in(giver_id).0, erase.0, None));
-            let leaf = Arc::make_mut(next.leaves.entry(file.meta().part.clone()).or_default());
-            leaf.life.insert(name, Life {
+            let leaf = next.leaves.admit(file.clone(), Life {
                 admitted: if erased { Version(0) } else { at }, removed: None, first: life.first, producer: own,
                 source_catalog: life.source_catalog,
             });
-            leaf.live.insert(name, file.clone());
             leaf.masks.insert(name, OwnedCells { owned: normalized(contributed, &span), mask_at: at });
         }
         // A file both catalogs list that the two steps leave reading the cells it read before, such as one read whole by
         // both, keeps its entry as it was: its mask did not change, and no publication planned over it is refused.
-        let unchanged: Vec<(ObjectName, Option<OwnedCells>)> = next.leaves.values()
+        let unchanged: Vec<(ObjectName, Option<OwnedCells>)> = next.leaves.by_prefix.values()
             .flat_map(|leaf| leaf.masks.iter().filter(|(_, owned)| owned.mask_at == at))
             .filter_map(|(name, owned)| {
                 let span = file_span(&self.live_file(name)?.part);
@@ -509,7 +559,7 @@ impl TableCat {
             })
             .collect();
         for (name, was) in unchanged {
-            next.edit_leaf_of(&name, |leaf| match was {
+            next.leaves.edit(&name, |leaf| match was {
                 Some(was) => { leaf.masks.insert(name, was); }
                 None => { leaf.masks.remove(&name); }
             });
@@ -550,7 +600,7 @@ impl TableCat {
                 if contributed.is_empty() { continue; }
                 if let Some(held) = cells.get_mut(&name) {
                     *held = held.union(&contributed);
-                    next.edit_leaf_of(&name, |leaf| {
+                    next.leaves.edit(&name, |leaf| {
                         let Some(kept) = leaf.life.get_mut(&name) else { return };
                         if life.admitted < kept.admitted {
                             kept.admitted = life.admitted;
@@ -561,16 +611,13 @@ impl TableCat {
                     continue;
                 }
                 cells.insert(name, contributed);
-                let leaf = Arc::make_mut(next.leaves.entry(file.meta().part.clone()).or_default());
-                leaf.life.insert(name, Life { removed: None, ..life });
-                // The whole descriptor, by reference, so a file's unit filter and derived files come with it.
-                leaf.live.insert(name, LiveFile::clone(file));
+                next.leaves.admit(file.clone(), Life { removed: None, ..life });
             }
         }
         for (name, read) in cells {
             let Some(span) = next.live_file(&name).map(|file| file_span(&file.part)) else { continue };
             if let Some(owned) = normalized(read, &span) {
-                next.edit_leaf_of(&name, |leaf| { leaf.masks.insert(name, OwnedCells { owned: Some(owned), mask_at: basis }); });
+                next.leaves.edit(&name, |leaf| { leaf.masks.insert(name, OwnedCells { owned: Some(owned), mask_at: basis }); });
             }
         }
         next
@@ -588,9 +635,9 @@ impl TableCat {
         let retire_object = |object: &publication::PhysicalObject| record.retirements().iter().any(|retirement| retirement.matches_object(object));
         let retiring = |file: &publication::File| record.retirements().iter().any(|retirement| retires(file, retirement));
         if !record.retirements().is_empty() {
-            for (prefix, leaf) in &self.leaves {
+            for (prefix, leaf) in &self.leaves.by_prefix {
                 if !leaf.live.values().any(|live| retiring(&live.descriptor)) { continue; }
-                let updated = Arc::make_mut(next.leaves.get_mut(prefix).expect("source leaf"));
+                let updated = Arc::make_mut(next.leaves.by_prefix.get_mut(prefix).expect("source leaf"));
                 for (name, entry) in &leaf.live {
                     if retiring(&entry.descriptor) {
                         let live = updated.live.get_mut(name).expect("source live file");
@@ -613,7 +660,7 @@ impl TableCat {
             }
         }
         for derivation in record.derivations() {
-            next.edit_leaf_of(&derivation.trie(), |leaf| {
+            next.leaves.edit(&derivation.trie(), |leaf| {
                 let Some(live) = leaf.live.get_mut(&derivation.trie()) else { return; };
                 let descriptor = Arc::make_mut(&mut live.descriptor);
                 if let Some((key, backfill)) = derivation.backfill() {
@@ -636,15 +683,15 @@ impl TableCat {
             return Err(CatalogRefusal(Decision::RemovedLive(*name)));
         }
         let mut next = self.clone();
-        for name in names { next.edit_leaf_of(name, |leaf| { leaf.life.remove(name); }); }
+        for name in names { next.leaves.edit(name, |leaf| { leaf.life.remove(name); }); }
         Ok(next)
     }
 
     pub fn retire(&self, retirement: TableRetirement) -> Self {
         if self.retired.is_some() { return self.clone(); }
         let mut next = self.clone();
-        for (prefix, leaf) in &self.leaves {
-            let updated = Arc::make_mut(next.leaves.get_mut(prefix).expect("source leaf"));
+        for (prefix, leaf) in &self.leaves.by_prefix {
+            let updated = Arc::make_mut(next.leaves.by_prefix.get_mut(prefix).expect("source leaf"));
             updated.live.clear();
             updated.masks.clear();
             for (name, life) in &leaf.life {
@@ -657,13 +704,6 @@ impl TableCat {
         next
     }
 
-    fn edit_leaf_of(&mut self, name: &ObjectName, edit: impl FnOnce(&mut Leaf)) {
-        let Some(prefix) = self.leaves.iter().find(|(_, leaf)| leaf.life.contains_key(name) || leaf.live.contains_key(name))
-            .map(|(prefix, _)| prefix.clone()) else { return; };
-        let leaf = self.leaves.get_mut(&prefix).expect("located leaf");
-        edit(Arc::make_mut(leaf));
-        if leaf.is_empty() { self.leaves.remove(&prefix); }
-    }
 }
 
 fn retires(file: &publication::File, retirement: &crate::Retirement) -> bool {
@@ -737,6 +777,25 @@ mod tests {
             "a re-applied publication whose receipt names are removed refuses without change (CB-2)");
         assert_eq!(removed.decide(Version(11), PRODUCER, &record(compact(10, &[3], 1)), MergeFence::NONE), Decision::Applied,
             "a removed name is forgotten: its freshness rests on the writer's create-only naming (FreshOutputs)");
+    }
+
+    #[test]
+    fn the_leaf_index_tracks_checkpoint_load_supersession_and_removal() {
+        let home = TableCat::default().publish(Version(6), PRODUCER, PRODUCER, &record(flush(0, 5, 1)), MergeFence::NONE).unwrap();
+        let publication = compact(6, &[1], 2);
+        let mut wire = record(publication.clone()).wire().outputs[0].clone();
+        let prefix = vec![2, 0, 1, 3];
+        wire.trie_key = Some(rtdb_format::table_keys::TrieKey::new(4, None, prefix.clone(), Version(5)).unwrap().to_string());
+        let published = home.publish(Version(7), PRODUCER, PRODUCER,
+            &PublishRecord::new(&publication, vec![wire]).unwrap(), MergeFence::NONE).unwrap();
+        let leaves = TableLeaves::from_pages(published.leaves.by_prefix().clone()).unwrap();
+        let restored = TableCat { leaves, ..published };
+        assert_eq!(restored.live_file(&name(2)).unwrap().part, prefix);
+        assert!(restored.live_file(&name(1)).is_none());
+        assert_eq!(restored.life_of(&name(1)).unwrap().removed, Some(Version(7)));
+        let removed = restored.remove(&[name(1)]).unwrap();
+        assert!(removed.life_of(&name(1)).is_none());
+        assert_eq!(removed.leaves.by_prefix().keys().collect::<Vec<_>>(), [&prefix]);
     }
 
     #[test]

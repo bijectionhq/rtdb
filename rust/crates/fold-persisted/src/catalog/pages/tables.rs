@@ -135,11 +135,11 @@ impl TopTables {
             if !fresh(&slot.page) { continue; }
             let body = slot.body.as_ref().ok_or_else(|| Anomaly::from_code(crate::errors::DELTA, "A changed table's leaves are not resident"))?;
             for (prefix, page) in body.leaves.iter().filter(|(_, page)| fresh(page)) {
-                let leaf = body.cat.leaves.get(prefix).ok_or_else(|| Anomaly::from_code(crate::errors::DELTA, "A leaf page has no leaf"))?;
+                let leaf = body.cat.leaves.by_prefix().get(prefix).ok_or_else(|| Anomaly::from_code(crate::errors::DELTA, "A leaf page has no leaf"))?;
                 pages.push((page.name, encode(&LeafPage::of(leaf))?));
             }
             for (prefix, page) in body.masks.iter().filter(|(_, page)| fresh(page)) {
-                let mask = body.cat.leaves.get(prefix).and_then(|leaf| MaskPage::of(leaf))
+                let mask = body.cat.leaves.by_prefix().get(prefix).and_then(|leaf| MaskPage::of(leaf))
                     .ok_or_else(|| Anomaly::from_code(crate::errors::DELTA, "A mask page has no masked leaf"))?;
                 pages.push((page.name, encode(&mask)?));
             }
@@ -196,8 +196,8 @@ impl TopTables {
         };
         let mut leaves = OrdMap::new();
         let mut masks = OrdMap::new();
-        for (prefix, leaf) in cat.leaves.iter() {
-            let old = previous.as_ref().and_then(|body| Some((body, body.cat.leaves.get(prefix)?)));
+        for (prefix, leaf) in cat.leaves.by_prefix().iter() {
+            let old = previous.as_ref().and_then(|body| Some((body, body.cat.leaves.by_prefix().get(prefix)?)));
             // A leaf whose files and lifetimes are the ones stored keeps its page, though its masks changed (SHARD-v2 R60 P1).
             let unchanged = old.and_then(|(body, old)| {
                 (Arc::ptr_eq(old, leaf) || (old.live.ptr_eq(&leaf.live) && old.life.ptr_eq(&leaf.life)))

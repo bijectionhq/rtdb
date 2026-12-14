@@ -919,8 +919,12 @@ fn a_birth_admits_a_shared_name_once_at_its_lower_admission_and_honours_each_lis
     let record = |event: CatalogEvent| match event { CatalogEvent::Publish(record) => record, _ => unreachable!("a flush") };
     let early = TableCat::default().publish(Version(2), own, own, &record(flush(0, 1, 101)), MergeFence::NONE).unwrap();
     fn edit_leaves(cat: &mut TableCat, edit: impl Fn(&mut Leaf)) {
-        let prefixes: Vec<Vec<u8>> = cat.leaves.keys().cloned().collect();
-        for prefix in prefixes { edit(Arc::make_mut(cat.leaves.get_mut(&prefix).unwrap())); }
+        let leaves = cat.leaves.by_prefix().iter().map(|(prefix, leaf)| {
+            let mut leaf = Arc::clone(leaf);
+            edit(Arc::make_mut(&mut leaf));
+            (prefix.clone(), leaf)
+        }).collect();
+        cat.leaves = TableLeaves::from_pages(leaves).unwrap();
     }
     let mut late = early.clone();
     edit_leaves(&mut late, |leaf: &mut Leaf| { if let Some(life) = leaf.life.get_mut(&output(101).name) { life.admitted = Version(7); life.first = Version(3); } });

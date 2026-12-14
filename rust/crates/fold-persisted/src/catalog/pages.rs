@@ -48,7 +48,7 @@ use sha2::{Digest as _, Sha256};
 
 use rtdb_catalog::{Decision, NoSuccessors, Successors};
 
-use rtdb_catalog::publish::{CatalogEvent, CatalogRefusal, Leaf, Life, LiveFile, MergeFence, OwnedCells, TableCat, TableRetirement};
+use rtdb_catalog::publish::{CatalogEvent, CatalogRefusal, Leaf, Life, LiveFile, MergeFence, OwnedCells, TableCat, TableLeaves, TableRetirement};
 use rtdb_value::cell::CellMask;
 use rtdb_fold_core::publish_step::{accepts_erase_position, covers_cut};
 use rtdb_catalog::{SketchDrop, SketchGeneration, TableCatalog};
@@ -144,7 +144,7 @@ fn table_pages(slot: Option<&TableSlot>, body: Option<&TableBody>) -> HashSet<Pa
 /// Every object a live file of the table's leaves names: its data, its metadata and each derived file.
 fn table_objects(body: Option<&TableBody>) -> BTreeSet<ObjectName> {
     body.into_iter()
-        .flat_map(|body| body.cat.leaves.values())
+        .flat_map(|body| body.cat.leaves.by_prefix().values())
         .flat_map(|leaf| leaf.live.values())
         .flat_map(|file| file.descriptor().object_names().collect::<Vec<_>>())
         .collect()
@@ -376,7 +376,7 @@ pub struct TableTries {
 
 impl TableTries {
     fn of(table: &TableRef, body: Option<&TableBody>, last_erase: Option<Version>, own: SpaceId) -> Self {
-        let files = body.into_iter().flat_map(|body| body.cat.leaves.values()).flat_map(|leaf| {
+        let files = body.into_iter().flat_map(|body| body.cat.leaves.by_prefix().values()).flat_map(|leaf| {
             leaf.live.iter().map(move |(name, file)| {
                 let life = &leaf.life[name];
                 let admitted = life.admitted_in(own);
@@ -443,7 +443,7 @@ impl BoundedCatalog {
         let at = self.at();
         let life = Life { admitted: at, removed: None, first: Version(1), producer: self.database_id(), source_catalog: self.root.version_line };
         let leaf = Leaf { live: OrdMap::unit(name, file), life: OrdMap::unit(name, life), masks: OrdMap::new() };
-        let cat = TableCat { leaves: OrdMap::unit(Vec::new(), Arc::new(leaf)), flushed: at, last_write: at, ..TableCat::default() };
+        let cat = TableCat { leaves: TableLeaves::from_pages(OrdMap::unit(Vec::new(), Arc::new(leaf)))?, flushed: at, last_write: at, ..TableCat::default() };
         next.tables.put_table(table, cat, &mut next.root, &next.store, &next.cache);
         Ok(next)
     }

@@ -45,18 +45,14 @@ impl PageStore {
         let mut weight = bytes.len();
         let page = decode_table(&bytes)?;
         page.require_masks(&slot.masks)?;
-        let mut cat = TableCat {
-            leaves: OrdMap::new(), flushed: slot.scalars.flushed, last_write: slot.scalars.last_write,
-            last_erase: slot.scalars.last_erase, floor: slot.scalars.floor,
-            retired: slot.scalars.retired,
-        };
+        let mut partitions = OrdMap::new();
         let mut leaves = OrdMap::new();
         for (prefix, wire) in page.leaves {
             let reference = wire.into_ref();
             let raw = self.fetch(reference).await?;
             weight = weight.saturating_add(raw.len());
             let leaf: LeafPage = decode(&raw)?;
-            cat.leaves.insert(prefix.clone(), Arc::new(leaf.into_leaf(table)?));
+            partitions.insert(prefix.clone(), Arc::new(leaf.into_leaf(table)?));
             leaves.insert(prefix, reference);
         }
         let mut masks = OrdMap::new();
@@ -65,10 +61,15 @@ impl PageStore {
             let raw = self.fetch(reference).await?;
             weight = weight.saturating_add(raw.len());
             let mask: MaskPage = decode(&raw)?;
-            let leaf = cat.leaves.get_mut(prefix).ok_or_else(|| corrupt("A table page names a mask page of no leaf"))?;
+            let leaf = partitions.get_mut(prefix).ok_or_else(|| corrupt("A table page names a mask page of no leaf"))?;
             mask.restore(Arc::make_mut(leaf))?;
             masks.insert(prefix.clone(), reference);
         }
+        let cat = TableCat {
+            leaves: super::TableLeaves::from_pages(partitions)?,
+            flushed: slot.scalars.flushed, last_write: slot.scalars.last_write, last_erase: slot.scalars.last_erase,
+            floor: slot.scalars.floor, retired: slot.scalars.retired,
+        };
         if cat.masked_files() as u64 != slot.scalars.masked {
             return Err(corrupt("A table's mask pages disagree with its masked file count"));
         }
