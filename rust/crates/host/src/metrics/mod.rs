@@ -1,6 +1,7 @@
 //! Runtime metrics and trace recordings.
 
 pub(crate) mod histogram;
+mod accept;
 mod incidents;
 mod meter;
 mod trace;

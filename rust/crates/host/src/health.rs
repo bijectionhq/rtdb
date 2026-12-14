@@ -37,7 +37,7 @@ impl HealthHandle {
     pub fn shutdown(&self) { self.cancellation.cancel(); }
 }
 
-pub struct HealthDriver { listener: Listening, application: Arc<HealthApplication>, config: HealthConfig, cancellation: CancellationToken }
+pub struct HealthDriver { listener: Listening, accept: Arc<AcceptMetrics>, application: Arc<HealthApplication>, config: HealthConfig, cancellation: CancellationToken }
 impl HealthDriver {
     /// Binds without spawning; the caller runs and joins the returned driver before releasing the node.
     pub async fn bind(
@@ -53,16 +53,20 @@ impl HealthDriver {
         let cancellation = parent.child_token();
         let checks = HealthChecks::new(cancellation.clone());
         let handle = HealthHandle { address, cancellation: cancellation.clone() };
+        let accept = Arc::new(AcceptMetrics::default());
         let listener = Listening::new(
             listener,
             ListenerMode::Plain,
             AcceptConfig { max_connections: config.maximum_connections, ..Default::default() },
-            Arc::new(AcceptMetrics::default()),
+            Arc::clone(&accept),
             network.monotonic().clone(),
             cancellation.clone(),
         ).with_shutdown_grace(config.drain_timeout);
-        Ok((handle, Self { listener, application: Arc::new(HealthApplication { checks, admin, memory }), config, cancellation }))
+        Ok((handle, Self { listener, accept, application: Arc::new(HealthApplication { checks, admin, memory }), config, cancellation }))
     }
+
+    /// The accept loop's totals, for the owner to publish.
+    pub(crate) fn accept_metrics(&self) -> &Arc<AcceptMetrics> { &self.accept }
 
     pub async fn run(self) -> Result<()> {
         self.listener.run(move |stream| {

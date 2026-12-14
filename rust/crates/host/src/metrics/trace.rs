@@ -1,4 +1,4 @@
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 use parking_lot::Mutex;
 use prost::Message;
@@ -332,8 +332,46 @@ impl TraceReceiver {
 impl Drop for TraceReceiver {
     fn drop(&mut self) { let mut queue = self.shared.queue.lock(); queue.closed = true; self.shared.dropped.fetch_add(queue.records.len() as u64, Ordering::Relaxed); queue.records.clear(); drop(queue); self.shared.ready.notify_waiters(); }
 }
+impl crate::metrics::Registry {
+    /// Publishes `recorder`'s dropped, exported and failed span totals for as long as the registration is kept.
+    pub(crate) fn register_trace_stats(&self, recorder: Arc<TraceRecorder>) -> Result<crate::metrics::MetricRegistration> {
+        let series = ["rtdb.trace.dropped", "rtdb.trace.exported", "rtdb.trace.failed"].into_iter()
+            .map(|name| crate::metrics::ObservedSeries { name, tags: BTreeMap::new() })
+            .collect();
+        let totals = move || { let stats = recorder.stats(); vec![stats.dropped, stats.exported, stats.failed] };
+        self.register_observed_counters(series, Arc::new(totals), crate::metrics::MetricScope::Process)
+    }
+}
 fn nanos(time: WallTime) -> u64 {
     u64::try_from(time.as_micros().max(0)).unwrap_or(0).saturating_mul(1_000)
 }
 fn size(left: usize, right: usize) -> Result<usize> { left.checked_add(right).ok_or_else(overflow) }
 fn overflow() -> Anomaly { Anomaly::from_code(crate::metrics::errors::SIZE, "Trace allocation size overflow") }
+
+#[cfg(test)]
+mod tests {
+    use rtdb_observe::{CatalogMetric, CatalogMetrics};
+
+    use super::*;
+
+    #[test]
+    fn trace_totals_are_published_through_the_registry() {
+        let memory = MemoryBudget::new(1 << 22);
+        let registry = crate::metrics::Registry::new("node", Arc::clone(&memory), rtdb_effects::system::monotonic()).unwrap();
+        let (recorder, receiver) = TraceRecorder::new(
+            Arc::clone(&memory), 1, true, false,
+            rtdb_effects::system::monotonic(), rtdb_effects::system::wall(), rtdb_effects::system::entropy(),
+        ).unwrap();
+        let _registration = registry.register_trace_stats(Arc::clone(&recorder)).unwrap();
+        drop(recorder.start(None, "kept", &[]));
+        drop(recorder.start(None, "dropped", &[]));
+        receiver.exported();
+        receiver.failed();
+        let rows = registry.metrics().unwrap();
+        let count = |expected: &str| rows.rows().iter().find_map(|row| match row {
+            CatalogMetric::Counter { name, count, .. } if name == expected => Some(*count),
+            _ => None,
+        });
+        assert_eq!((count("rtdb.trace.dropped"), count("rtdb.trace.exported"), count("rtdb.trace.failed")), (Some(1.0), Some(1.0), Some(1.0)));
+    }
+}

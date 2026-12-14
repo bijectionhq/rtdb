@@ -209,6 +209,9 @@ impl ServerDriver {
         let cancellation = CancellationToken::new();
         let listeners = async {
         registrations.push(metrics.register_provider(node.metrics_provider()?, crate::metrics::MetricScope::Process)?);
+        if let Some((handle, _)) = &tracing {
+            registrations.push(metrics.register_trace_stats(Arc::clone(handle.recorder()))?);
+        }
         if let Some(home) = key_home {
             registrations.push(crate::prometheus::register_key_home(&metrics, home)?);
         }
@@ -236,11 +239,13 @@ impl ServerDriver {
                 let (handle, driver) = rtdb_pgwire::ServerDriver::without_listener(configuration, sessions.clone(), auth.clone(), roots)?;
                 registrations.push(metrics.register_provider(handle.metrics_provider()?, crate::metrics::MetricScope::Process)?);
                 if read_only { addresses.read_only_pgwire = Some(handle.address().clone()); } else { addresses.pgwire = Some(handle.address().clone()); }
+                let accept_metrics = Arc::new(AcceptMetrics::default());
+                registrations.push(metrics.register_accept(if read_only { "pgwire_ro" } else { "pgwire" }, Arc::clone(&accept_metrics))?);
                 let accept = Listening::new(
                     listener,
                     ListenerMode::Plain,
                     AcceptConfig { max_connections: settings.connections, ..AcceptConfig::default() },
-                    Arc::new(AcceptMetrics::default()),
+                    accept_metrics,
                     Arc::clone(effects.monotonic()),
                     cancellation.child_token(),
                 );
@@ -312,11 +317,14 @@ impl ServerDriver {
                 flight = Some((flight_handle, flight_driver));
             }
             addresses.grpc = Some(handle.address().clone());
+            // Flight SQL shares this listener, so its connections are counted under `grpc`.
+            let accept_metrics = Arc::new(AcceptMetrics::default());
+            registrations.push(metrics.register_accept("grpc", Arc::clone(&accept_metrics))?);
             let accept = Listening::new(
                 listener,
                 ListenerMode::Plain,
                 AcceptConfig::default(),
-                Arc::new(AcceptMetrics::default()),
+                accept_metrics,
                 Arc::clone(effects.monotonic()),
                 cancellation.child_token(),
             );
@@ -327,6 +335,7 @@ impl ServerDriver {
             Some(settings) if settings.port >= 0 => {
                 let configuration = HealthConfig { address: address(network.as_ref(), &settings.host, settings.port).await?, ..Default::default() };
                 let (handle, driver) = HealthDriver::bind(configuration, network.as_ref(), node.clone(), metrics.clone(), auth.clone(), &cancellation).await?;
+                registrations.push(metrics.register_accept("health", Arc::clone(driver.accept_metrics()))?);
                 addresses.health = Some(handle.address().clone());
                 Some((handle, driver))
             }
