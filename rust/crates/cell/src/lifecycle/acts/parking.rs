@@ -1,0 +1,31 @@
+//! Brackets a park with its due reports under the writer turn.
+
+use rtdb_store::register::Db;
+use rtdb_value::error::Result;
+use super::*;
+use crate::due::Disposition;
+use crate::residency::Tenancy;
+use rtdb_standing::Standing;
+use super::verbs::ended;
+
+impl LifecycleActs {
+    /// Idle park of a held database: the plan writes both cover and exact (its cover equals its
+    /// exact set) after the serving region ended, and releases the tenancy once the seal lands.
+    pub async fn park(&self, db: Db) -> Result<SealOutcome> {
+        let tenancy = self.residency.tenancy(db);
+        let _turn = tenancy.lock_turn().await;
+        self.park_locked(db, &tenancy).await
+    }
+
+    /// [`Self::park`] for a caller that already holds `tenancy`'s turn.
+    pub(super) async fn park_locked(&self, db: Db, tenancy: &Tenancy) -> Result<SealOutcome> {
+        let (version, _, current) = self.heads.read_standing(db).await?;
+        if let Standing::Ended(_) = current {
+            return Err(ended(db));
+        }
+        current.require_not_resuming()?;
+        let parked = self.heads.derive(db, Disposition::Parked).await?;
+        let plan = SealPlan::for_park(parked, SealOp::Park { expected_version: version, standing: current }, version + 1);
+        self.execute_seal_plan_locked(db, tenancy, plan, Vec::new()).await
+    }
+}

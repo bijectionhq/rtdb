@@ -1,0 +1,475 @@
+//! Creation, fork preparation, attachment and discard.
+
+use std::time::Duration;
+use rtdb_history::fork_filter::ForkFilter;
+use rtdb_store::register::Db;
+use rtdb_store::register::CasOutcome;
+use rtdb_value::coord::Lsn;
+use rtdb_value::error::{Anomaly, Result};
+use rtdb_database::attached::TenantAccess;
+use rtdb_database::serving::AttachmentAccess;
+use rtdb_format::census::CensusRegister;
+use super::*;
+use crate::decide::Outcome;
+use crate::due::{Disposition, EndDisposition};
+use rtdb_history::fork_filter::admit_fork_filter;
+use crate::lifecycle::desk::{GenesisDatabase, IdClaim};
+use crate::name::DatabaseName;
+use crate::records::{DatabaseClass, DiscardedBirth, ForkDiscard, ForkDiscardFence, ForkDiscardTarget, ForkDisposition, ForkSource, LifecycleOutcome, NamedRecord, RouteClaim};
+use crate::lifecycle::pool_heads::RetireOutcome;
+use crate::lifecycle::seats::SeatKind;
+use crate::residency::Tenancy;
+use rtdb_standing::{Standing, StandingEvent, TerminalDecision};
+use super::verbs::{ended, quarantined_during};
+
+fn discard_fence_bytes(fence: &ForkDiscardFence) -> Result<Vec<u8>> {
+    match fence {
+        ForkDiscardFence::Unborn(bytes) => Ok(bytes.clone()),
+        born @ ForkDiscardFence::Born { .. } => serde_json::to_vec(born)
+            .map_err(|error| Anomaly::from_code(crate::errors::FORK_DISCARD_RECEIPT, error.to_string())),
+    }
+}
+
+fn birth_conflict(db: Db) -> Anomaly {
+    Anomaly::from_code(crate::errors::CLAIMED_ID_BOUND, format!("{db} is already bound to another name"))
+}
+
+/// What a create births: its history window, class and census register.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Created {
+    pub custody_edep: Option<u64>,
+    pub window: Duration,
+    pub class: DatabaseClass,
+    pub census: CensusRegister,
+    pub access: TenantAccess,
+    pub claim: IdClaim,
+}
+
+impl LifecycleActs {
+    /// Births `db` under its turn, records its create-only birth binding and claims the pool name and route.
+    /// It then reports the exact `Cold` birth and runs hygiene. There is no cover: nothing stood before a birth. A
+    /// declared loss's successor takes the lost database's name only once the loss is sealed.
+    pub(super) async fn execute_birth(
+        &self,
+        db: Db,
+        plan: BirthPlan,
+        named: NamedRecord,
+        claim: IdClaim,
+    ) -> Result<Born> {
+        let born = {
+            let tenancy = self.residency.tenancy(db);
+            let _turn = tenancy.lock_turn().await;
+            self.birth_under_turn(db, &tenancy, plan, named, claim).await
+        };
+
+        born
+    }
+
+    async fn birth_under_turn(
+        &self,
+        db: Db,
+        tenancy: &Tenancy,
+        plan: BirthPlan,
+        named: NamedRecord,
+        claim: IdClaim,
+    ) -> Result<Born> {
+        let takes_name = !matches!(plan, BirthPlan::LossSuccessor { .. });
+        let name = named.name.as_deref().ok_or_else(|| {
+            Anomaly::from_code(crate::errors::NAME_TRANSITION, "A named birth requires a name")
+        })?;
+        if claim == IdClaim::Genesis {
+            self.claim_genesis_birth(db, name, &named).await?;
+        }
+        // A first claim is born only where nothing ever used the id, unless the name already binds it: the
+        // create was decided, and only its answer was lost.
+        if claim == IdClaim::First
+            && self.records.name(&self.pool, name).await?.and_then(|observed| observed.value.serving()) != Some(db)
+        {
+            self.heads.require_unclaimed(db).await?;
+        }
+        let born = self.heads.birth(db, plan).await?;
+        if claim != IdClaim::Genesis
+            && let CasOutcome::Conflict = self.records.create_named(&self.cell, db, &named).await?
+        {
+            let bound = self.records.binding(&self.cell, db).await?;
+            if bound.as_ref().is_none_or(|bound| {
+                bound.birth.name != named.name || bound.birth.class != named.class || bound.birth.fork_source != named.fork_source
+                    || bound.birth.birth_access != named.birth_access
+            }) {
+                return Err(birth_conflict(db));
+            }
+        }
+        if takes_name {
+            self.records.bind_name(&self.cell, &self.pool, name, db, RouteClaim::Claim).await?;
+        }
+        let exact = self.heads.derive(db, Disposition::Parked).await?;
+        self.due_reporter.report(db.0, crate::due::ReportPosition::sealed(born.version, Lsn(born.lsn)), &exact).await?;
+        self.heads.run_hygiene(db).await?;
+        Ok(born)
+    }
+
+    async fn claim_genesis_birth(&self, db: Db, name: &str, named: &NamedRecord) -> Result<()> {
+        let name = DatabaseName::parse(name)?;
+        let access = named.birth_access.as_ref().ok_or_else(|| {
+            Anomaly::from_code(crate::errors::CONFIGURATION, "A genesis birth requires creator access")
+        })?;
+        let declaration = GenesisDatabase::require_pending(&self.records, &self.cell, &self.pool, &name, db, access).await?;
+        let claim = self.heads.require_unclaimed(db).await;
+        if claim.is_ok() {
+            let _ = self.records.create_named(&self.cell, db, named).await?;
+        }
+        // The birth binding precedes storage writes so a replica can distinguish an interrupted
+        // genesis from a pre-existing, unrelated use of this id.
+        match self.records.named(&self.cell, db).await?.map(|record| record.value) {
+            Some(bound) if GenesisDatabase::matches_birth(&name, access, &bound) => Ok(()),
+            Some(_) => Err(declaration.conflict()),
+            None => {
+                claim?;
+                Err(Anomaly::from_code(crate::errors::ACT_OUTCOME, format!("Genesis birth binding for {db} is unavailable")))
+            }
+        }
+    }
+
+    /// Create: births `db` `Cold(Empty)` under its window and census register, and binds `name` to it with its class, fixed for the database's life.
+    pub async fn create(&self, db: Db, name: &DatabaseName, created: Created) -> Result<LifecycleOutcome> {
+        let Created { window, class, census, access, claim, custody_edep } = created;
+        let founder = self.records.open_founder_birth(&self.cell, db, &self.pool).await?;
+        let named = NamedRecord { class, birth_access: Some(access), ..NamedRecord::new(name.as_str()) };
+        let born = self.execute_birth(db, BirthPlan::Created { founder, window, census, custody_edep }, named, claim).await?;
+        Ok(LifecycleOutcome::Created {
+            database: db,
+            writer_epoch: born.writer_epoch,
+            pool: self.pool.clone(),
+            birth_bytes: born.birth_bytes,
+        })
+    }
+
+    /// Fork: births `child` `Cold{ForkRoot}` from `parent` at `cut_position`, filtered to admitted
+    /// key ranges, and binds `name` with the fork source.
+    pub async fn fork(
+        &self,
+        parent: Db,
+        child: Db,
+        name: &DatabaseName,
+        cut_position: u64,
+        filter: Option<ForkFilter>,
+        window: Duration,
+        custody_edep: Option<u64>,
+    ) -> Result<LifecycleOutcome> {
+        if let Some(filter) = &filter {
+            admit_fork_filter(filter)?;
+        }
+        self.records.require_rebuildable(&self.cell, parent).await?;
+        let named = NamedRecord {
+            birth_access: Some(self.inherited_tenant_access(parent).await?),
+            fork_source: Some(ForkSource {
+                parent,
+                cut: rtdb_value::coord::TerminalCut { position: cut_position, time_micros: None },
+            }),
+            ..NamedRecord::new(name.as_str())
+        };
+        let plan = BirthPlan::Forked { parent, cut_position, filter, window, custody_edep };
+        let born = self.execute_birth(child, plan, named, IdClaim::Again).await?;
+        Ok(LifecycleOutcome::Forked {
+            child,
+            parent,
+            writer_epoch: born.writer_epoch,
+            pool: self.pool.clone(),
+            birth_bytes: born.birth_bytes,
+        })
+    }
+
+    pub(super) async fn inherited_tenant_access(&self, source: Db) -> Result<TenantAccess> {
+        let binding = self.records.binding(&self.cell, source).await?;
+        Ok(match binding.map(|binding| binding.access) {
+            Some(AttachmentAccess::Open) => TenantAccess::Open,
+            Some(AttachmentAccess::Restricted { identities, .. }) => TenantAccess::restricted(identities),
+            Some(AttachmentAccess::Closed) | None => TenantAccess::Hidden,
+        })
+    }
+
+    /// Two-phase fork preparation (`PrepareFork` / `PrepareFilteredFork`): verifies parent cut evidence and
+    /// cut time, stages and adopts the child's root under its turn, then seats its writer to commit the
+    /// signed birth proof. Attach publishes the route and any pool name.
+    pub async fn prepare_fork(&self, child: Db, fork: PreparedFork) -> Result<LifecycleOutcome> {
+        if fork.parent == child {
+            return Err(Anomaly::from_code(crate::errors::FORK, "A fork requires a distinct child database"));
+        }
+        if let Some(filter) = &fork.filter {
+            admit_fork_filter(filter)?;
+            if fork.cut.time_micros.is_none() {
+                return Err(Anomaly::from_code(crate::errors::FORK_EVIDENCE, "A filtered fork requires an exact cut time"));
+            }
+        }
+        self.records.require_rebuildable(&self.cell, fork.parent).await?;
+        let prepared = {
+            let tenancy = self.residency.tenancy(child);
+            let _turn = tenancy.lock_turn().await;
+            self.prepare_fork_under_turn(child, &tenancy, fork).await
+        };
+
+        prepared
+    }
+
+    async fn prepare_fork_under_turn(&self, child: Db, tenancy: &Tenancy, fork: PreparedFork) -> Result<LifecycleOutcome> {
+        if self.records.fork_disposition(&self.pool, child).await?.is_some_and(|state| {
+            matches!(state.value, ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. })
+        }) {
+            return Err(Anomaly::gone("Discard owns the reserved fork"));
+        }
+        let parent = fork.parent;
+        let cut = fork.cut;
+        let expected_feed_key = rtdb_log::feed_key::at_birth(&fork.feed_key, child.0);
+        let born = self.heads.prepare_fork(child, fork).await?;
+        let named = NamedRecord {
+            feed_key: expected_feed_key.clone(),
+            fork_source: Some(ForkSource { parent, cut }),
+            fork_reservation_pool: Some(self.pool.clone()),
+            ..NamedRecord::at_birth(None)
+        };
+        match self.records.create_named(&self.cell, child, &named).await? {
+            CasOutcome::Applied(_) => {}
+            CasOutcome::Conflict => {
+                let bound = self.records.named(&self.cell, child).await?.map(|tagged| tagged.value);
+                if bound.as_ref().is_none_or(|bound| {
+                    bound.fork_source != named.fork_source || bound.feed_key != expected_feed_key
+                        || bound.fork_reservation_pool != named.fork_reservation_pool
+                }) {
+                    return Err(birth_conflict(child));
+                }
+            }
+        }
+        let (writer_epoch, birth_bytes) = if born.birth_bytes.is_empty() {
+            let _permit = self.residency.admit_wake(child)?;
+            if !matches!(self.wake_locked(child, tenancy, true, SeatKind::Serving, None).await?, Outcome::Writing { .. }) {
+                return Err(Anomaly::from_code(crate::errors::ACT_OUTCOME, "The prepared fork is waiting for its birth writer"));
+            }
+            let birth_bytes = self.heads.fork_birth(child).await?.ok_or_else(|| {
+                Anomaly::from_code(crate::errors::ACT_OUTCOME, "The prepared fork has no signed birth record")
+            })?;
+            let head = self.heads.head_view(child).await?.ok_or_else(|| {
+                Anomaly::from_code(crate::errors::ACT_OUTCOME, "The prepared fork has no committed head")
+            })?;
+            (head.writer_epoch, birth_bytes)
+        } else {
+            let exact = self.heads.derive(child, self.standing_disposition(child)).await?;
+            self.due_reporter.report(child.0, crate::due::ReportPosition::sealed(born.version, Lsn(born.lsn)), &exact).await?;
+            self.heads.run_hygiene(child).await?;
+            (born.writer_epoch, born.birth_bytes)
+        };
+        Ok(LifecycleOutcome::Forked {
+            child,
+            parent,
+            writer_epoch,
+            pool: self.pool.clone(),
+            birth_bytes,
+        })
+    }
+
+    /// Publishes the prepared fork with a database route and, if supplied, a name binding.
+    pub async fn attach(&self, db: Db, name: Option<&DatabaseName>) -> Result<LifecycleOutcome> {
+        let attached = {
+            let tenancy = self.residency.tenancy(db);
+            let _turn = tenancy.lock_turn().await;
+            self.attach_under_turn(db, name).await
+        };
+
+        attached
+    }
+
+    async fn attach_under_turn(&self, db: Db, name: Option<&DatabaseName>) -> Result<LifecycleOutcome> {
+        if let Some(reservation) = self.records.named(&self.cell, db).await?.and_then(|record| record.value.fork_reservation_pool) {
+            if self.records.fork_disposition(&reservation, db).await?.is_some_and(|state| {
+                matches!(state.value, ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. })
+            }) {
+                return Err(Anomaly::from_code(crate::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork"));
+            }
+        }
+        let Some(before) = self.heads.head_for_attach(db).await? else {
+            return Err(Anomaly::from_code(crate::errors::UNKNOWN_DATABASE, format!("{db} does not exist")));
+        };
+        if before.standing.is_ended() {
+            return Err(ended(db));
+        }
+        if let Some(name) = name {
+            self.records.bind_name(&self.cell, &self.pool, name.as_str(), db, RouteClaim::Claim).await?;
+        } else {
+            self.records.publish_unnamed_route(&self.cell, &self.pool, db).await?;
+        }
+        let after = self.heads.head_for_attach(db).await?;
+        if after.as_ref().is_none_or(|head| head.standing.is_ended()) {
+            if let Some(name) = name {
+                self.records.drop_name(&self.pool, name.as_str(), db).await?;
+            }
+            return Err(Anomaly::from_code(crate::errors::LIFECYCLE_CONFLICT, format!("{db}: the fork ended before publication; retry")));
+        }
+        let birth_bytes = self.heads.fork_birth(db).await?.unwrap_or_default();
+        self.heads.run_hygiene(db).await?;
+        Ok(LifecycleOutcome::Created {
+            database: db,
+            writer_epoch: before.writer_epoch,
+            pool: self.pool.clone(),
+            birth_bytes,
+        })
+    }
+
+    /// Discards a reserved fork that was never attached: verifies `(parent, cut, filter, feed_key)`
+    /// against the child's reservation, rejects if `Attach` already owns it, retires an unborn child
+    /// (or verifies the birth and ends a born child by drop) under its turn, and records the discard
+    /// fence before answering.
+    pub async fn discard_fork(
+        &self,
+        child: Db,
+        order: ForkDiscard,
+        target: ForkDiscardTarget,
+    ) -> Result<LifecycleOutcome> {
+        if target.parent == child {
+            return Err(Anomaly::from_code(crate::errors::FORK, "A fork requires a distinct child database"));
+        }
+        if let Some(filter) = &target.filter {
+            admit_fork_filter(filter)?;
+            if target.cut.time_micros.is_none() {
+                return Err(Anomaly::from_code(crate::errors::FORK_EVIDENCE, "A filtered fork requires an exact cut time"));
+            }
+        }
+        let discarded = {
+            let tenancy = self.residency.tenancy(child);
+            let _turn = tenancy.lock_turn().await;
+            self.discard_under_turn(child, order, &target).await
+        };
+
+        discarded
+    }
+
+    async fn discard_under_turn(
+        &self,
+        child: Db,
+        order: ForkDiscard,
+        target: &ForkDiscardTarget,
+    ) -> Result<LifecycleOutcome> {
+        let conflict = || {
+            Anomaly::from_code(rtdb_log::errors::FORK_DISPOSITION, format!("{child}: the disposal names another fork reservation"))
+        };
+        let expected_feed_key = rtdb_log::feed_key::at_birth(&target.feed_key, child.0);
+        let expected_source = ForkSource { parent: target.parent, cut: target.cut };
+        let named = NamedRecord {
+            feed_key: expected_feed_key.clone(),
+            fork_source: Some(expected_source),
+            fork_reservation_pool: Some(self.pool.clone()),
+            ..NamedRecord::at_birth(None)
+        };
+        match self.records.create_named(&self.cell, child, &named).await? {
+            CasOutcome::Applied(_) => {}
+            CasOutcome::Conflict => {
+                let recorded = self.records.named(&self.cell, child).await?.map(|tagged| tagged.value);
+                if recorded.as_ref().is_none_or(|record| {
+                    record.feed_key != expected_feed_key || record.fork_source != Some(expected_source)
+                        || record.fork_reservation_pool != named.fork_reservation_pool
+                }) {
+                    return Err(conflict());
+                }
+            }
+        }
+
+        let observed = self.records.fork_disposition(&self.pool, child).await?;
+        let (prior_tag, known_fence) = match observed.as_ref().map(|tagged| &tagged.value) {
+            Some(ForkDisposition::Attaching { .. } | ForkDisposition::Attached { .. }) => {
+                return Err(Anomaly::from_code(crate::errors::FORK_ATTACH_SELECTED, "Attach owns the reserved fork"));
+            }
+            Some(ForkDisposition::Discarded { order: recorded, fence }) if *recorded == order => {
+                self.heads.run_hygiene(child).await?;
+                return Ok(LifecycleOutcome::ForkDiscarded {
+                    child,
+                    pool: self.pool.clone(),
+                    fence_bytes: discard_fence_bytes(fence)?,
+                });
+            }
+            Some(ForkDisposition::Discarding { order: recorded, fence }) if *recorded == order => {
+                (observed.as_ref().map(|t| t.tag.clone()), fence.clone())
+            }
+            Some(ForkDisposition::Discarded { .. } | ForkDisposition::Discarding { .. }) => {
+                return Err(conflict());
+            }
+            None => {
+                let claim = ForkDisposition::Discarding { order, fence: None };
+                match self.records.put_fork_disposition(&self.pool, child, None, &claim).await? {
+                    CasOutcome::Applied(tag) => (Some(tag), None),
+                    CasOutcome::Conflict => {
+                        return Err(Anomaly::from_code(crate::errors::FORK_DISPOSITION_MOVED, format!("{child}'s fork disposition moved under the discard; retry")));
+                    }
+                }
+            }
+        };
+
+        let fence = match known_fence {
+            Some(fence) => fence,
+            None => match self.heads.retire_unborn(child, order, &expected_feed_key).await? {
+                RetireOutcome::Unborn(bytes) => ForkDiscardFence::Unborn(bytes),
+                RetireOutcome::Occupied => {
+                    let prior_birth = self.heads.verify_discard_birth(child, target).await?;
+                    let (version, lsn, current) = self.heads.read_standing(child).await?;
+                    let dropped_set = self.heads.derive(child, Disposition::Ended(EndDisposition::Dropped)).await?;
+                    let (end_version, end_position) = match current {
+                        Standing::Ended(TerminalDecision::Dropped { end_position }) => {
+                            let original = self.heads.selected_drop(child, version).await?;
+                            if original != (DropEvidence::ForkDiscard { order, target: Box::new(target.clone()) }) {
+                                return Err(conflict());
+                            }
+                            (version, end_position)
+                        }
+                        Standing::Ended(_) => return Err(conflict()),
+                        Standing::Live { .. } => {
+                            let decision = TerminalDecision::Dropped { end_position: lsn };
+                            current.step(StandingEvent::End(decision.clone())).map_err(|r| r.into_anomaly())?;
+                            let standing = self.heads.derive(child, self.standing_disposition(child)).await?;
+                            let plan = SealPlan::for_drop(
+                                &standing,
+                                dropped_set,
+                                SealOp::Drop {
+                                    expected_version: version,
+                                    evidence: DropEvidence::ForkDiscard { order, target: Box::new(target.clone()) },
+                                },
+                                version + 1,
+                            );
+                            let tenancy = self.residency.tenancy(child);
+                            match self.execute_seal_plan_locked(child, &tenancy, plan, Vec::new()).await? {
+                                SealOutcome::Sealed { version: v, lsn: pos, .. } => (v, pos),
+                                SealOutcome::Equivocated(_) => return Err(quarantined_during("fork discard")),
+                            }
+                        }
+                    };
+                    let birth = match prior_birth {
+                        VerifiedDiscardBirth::Sealed(bytes) => DiscardedBirth::Sealed(bytes),
+                        VerifiedDiscardBirth::Unsealed { root_lsn } if Lsn(end_position) == root_lsn => {
+                            DiscardedBirth::EndedBeforeSeal
+                        }
+                        VerifiedDiscardBirth::Unsealed { .. } => return Err(conflict()),
+                    };
+                    ForkDiscardFence::Born {
+                        head_version: end_version,
+                        position: end_position,
+                        unreadable_by_micros: 0,
+                        birth,
+                    }
+                }
+            },
+        };
+
+        let finished = ForkDisposition::Discarded { order, fence: fence.clone() };
+        match self.records.put_fork_disposition(&self.pool, child, prior_tag.as_ref(), &finished).await? {
+            CasOutcome::Applied(_) => {}
+            CasOutcome::Conflict => {
+                let latest = self.records.fork_disposition(&self.pool, child).await?.map(|t| t.value);
+                if latest != Some(finished) {
+                    return Err(Anomaly::from_code(crate::errors::FORK_DISPOSITION_MOVED, format!("{child}'s fork disposition moved under the discard; retry")));
+                }
+            }
+        }
+        self.heads.run_hygiene(child).await?;
+        Ok(LifecycleOutcome::ForkDiscarded {
+            child,
+            pool: self.pool.clone(),
+            fence_bytes: discard_fence_bytes(&fence)?,
+        })
+    }
+}

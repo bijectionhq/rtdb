@@ -23,7 +23,7 @@ use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::timestamp::Timestamp;
 use rtdb_writer::{WriterHandle, runtime::{ForkImageRequest, ForkRequest, RuntimeBundle}};
 
-use super::Seats;
+use super::*;
 use crate::decide::{self, Place};
 use crate::due_queue::{DueKind, DueMarker};
 use crate::lifecycle::acts::{Born, PreparedFork};
@@ -538,5 +538,157 @@ impl Seats {
                 log.clone(), observed.head.clone(), storage.buffers().object_store().as_ref(), None,
             ).await,
         }
+    }
+}
+
+impl Seats {
+    /// Checks the occupied child's signed birth or registered birth image against the discard request.
+    pub async fn verify_discard_birth(&self, child: Db, target: &ForkDiscardTarget) -> Result<VerifiedDiscardBirth> {
+        let conflict = || {
+            Anomaly::from_code(rtdb_log::errors::FORK_DISPOSITION, "The disposal names another fork reservation")
+        };
+        let log = self.log(child);
+        let expected_key = rtdb_log::feed_key::at_birth(&target.feed_key, child.0);
+        let feed_key = logkeeper_contract::FeedKey::new(expected_key).ok_or_else(conflict)?;
+        let observed = self.observe(child).await?.ok_or_else(conflict)?;
+        let birth = if log.scoped_heads.is_some() {
+            observed.fork_birth(&log.db).map_err(log_error)?
+        } else {
+            log.fork_birth_evidence(&observed.head.value).await?
+        };
+        let requested = Version(target.cut.position);
+        if let Some(birth) = birth {
+            let point = birth.branch(log.facts())?.ok_or_else(conflict)?;
+            if !birth.witness.genesis.db.same_database(&log.db)
+                || birth.witness.genesis.feed_key != feed_key
+                || point.cut.basis.database.0 != target.parent.0.into_bytes()
+                || point.cut.basis.version() != requested
+                || point.time_micros() != target.cut.time_micros
+                || point.filter.is_some() != target.filter.is_some()
+            {
+                return Err(conflict());
+            }
+            return Ok(VerifiedDiscardBirth::Sealed(birth.encode()?));
+        }
+        let storage = self.databases.opener();
+        let buffers = storage.buffers();
+        let registered = rtdb_fold_persisted::durable_roots::retained::RegisteredForkBirth::current(
+            buffers.object_store().as_ref(), child.0,
+        ).await?.ok_or_else(conflict)?;
+        let image = registered.image();
+        let basis = match &observed.head.value {
+            Head::Cold(cold) if cold.root == image.root => &cold.basis,
+            Head::Hot { genesis, .. } if genesis.feed_key == feed_key => match &genesis.predecessor {
+                Predecessor::Root { basis, digest, through, .. }
+                    if *through == image.through && *digest == logkeeper_contract::root_digest(&image.root) => basis,
+                _ => return Err(conflict()),
+            },
+            Head::End { root, end, basis, .. } if *end == image.through
+                && root.as_ref().is_none_or(|root| root == &image.root) => basis,
+            _ => return Err(conflict()),
+        };
+        let fork = registered.fork();
+        use rtdb_fold_persisted::durable_roots::ForkCut;
+        if basis != &image.basis || fork.parent != target.parent.0 || matches!(fork.cut, ForkCut::DeclaredLoss { .. }) {
+            return Err(conflict());
+        }
+        let time_micros = match fork.cut {
+            ForkCut::Exact { time, .. } => Some(time.0),
+            _ => fork.as_of().map(|time| time.0),
+        };
+        let time_micros = fork.filtered_child(fork.parent, child.0).map(|filtered| filtered.time.0).or(time_micros);
+        let staged = storage.record_keys().open_staged_fork_filter(child.0, fork).await?;
+        if time_micros != target.cut.time_micros
+            || fork.filtered.is_some() != target.filter.is_some()
+            || staged.as_ref().map(|opening| &opening.filter) != target.filter.as_ref()
+        {
+            return Err(conflict());
+        }
+        let folded = self.fold_fork_birth(&registered).await?;
+        if folded.inherited_birth_version() != Some(requested) {
+            return Err(conflict());
+        }
+        Ok(VerifiedDiscardBirth::Unsealed { root_lsn: rtdb_value::coord::Lsn(image.through.0) })
+    }
+
+    /// The root `child` is born on as a fork of `parent` at `cut_position`, optionally filtered: from the parent's
+    /// writer when it is seated here (it rolls in place inside the fork when it must), else from its newest
+    /// root. Every staged upload runs under a fork-staging attempt whose collection is armed before any write.
+    pub(super) async fn fork_root(
+        &self, parent: Db, child: Db, cut_position: u64, filter: Option<&ForkFilter>, window: Duration,
+        custody_edep: Option<u64>,
+    ) -> Result<(Bytes, RootBasis)> {
+        let observed = self.observe(parent).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+        let moving = self.require_fork_parent(&self.log(parent), &observed, Version(cut_position)).await?;
+        let move_parent = moving.then_some(&observed);
+        let selection = match filter {
+            Some(filter) => {
+                rtdb_history::fork_filter::admit_fork_filter(filter)?;
+                let time_micros = match move_parent {
+                    Some(observed) => self.cut_time_at(parent, observed, Version(cut_position)).await?,
+                    None => self.cut_time(parent, Version(cut_position)).await?,
+                }.ok_or_else(|| Anomaly::from_code(crate::errors::FORK_EVIDENCE, "A filtered fork requires an exact cut time"))?;
+                let cut = rtdb_value::coord::TimedCut {
+                    basis: rtdb_value::coord::Cut::new(*parent.0.as_bytes(), cut_position),
+                    system_time: Timestamp(time_micros),
+                };
+                Some((filter.clone(), cut))
+            }
+            None => None,
+        };
+        let from = ForkFrom::Position(cut_position);
+        let cold = self.write_fork_staging(child, |staging| {
+            self.ordinary_fork_image(parent, child, from, window, selection, staging, move_parent)
+        }).await?;
+        self.publish_birth_root(parent, child, cold.with_birth_custody_edep(custody_edep)?).await
+    }
+
+    /// Runs `write` under a fresh fork-staging attempt of `child`. The preparer publishes its own cleanup (the
+    /// pool-level collection item) before admitting any storage write, then checks after publishing `Writing`
+    /// that no disposition owns the reservation and no head exists, so a disposer that closes the reservation
+    /// either sees this attempt or wins before it touches storage.
+    pub(super) async fn write_fork_staging<T, F: Future<Output = Result<T>>>(
+        &self, child: Db, write: impl FnOnce(WritingForkStaging) -> F,
+    ) -> Result<T> {
+        let attempt = uuid::Uuid::new_v4();
+        let token = attempt.simple().to_string();
+        let stages = self.databases.collection().fork_staging(child)?;
+        let wall = self.databases.opener().settings().wall.now().as_millis().max(0);
+        let mut due = DueMarker::of_db(self.pool.clone(), wall.saturating_add(crate::lifecycle::millis(STAGING_BOUND)), DueKind::ForkStaging, child);
+        due.id = format!("{child}.{token}");
+        let preparing = stages.prepare(attempt, due.at).await?;
+        self.registers.timers().arm_named(&due, self.node.as_str(), Some(&token)).await?;
+        let writing = stages.start(preparing).await?;
+        let admission = async {
+            if self.records.fork_disposition(&self.pool, child).await?.is_some() {
+                return Err(Anomaly::gone("The fork reservation has a disposition"));
+            }
+            if self.observe(child).await?.is_some() {
+                return Err(staging_pending());
+            }
+            Ok(())
+        }.await;
+        if let Err(error) = admission {
+            writing.finish().await?;
+            return Err(error);
+        }
+        let staged = write(writing.clone()).await?;
+        writing.finish().await?;
+        Ok(staged)
+    }
+
+    /// The signed birth `child`'s head carries, once it has one.
+    pub async fn fork_birth(&self, child: Db) -> Result<Option<Vec<u8>>> {
+        let Some(observed) = self.observe(child).await? else { return Ok(None) };
+        self.log(child).fork_birth_evidence(&observed.head.value).await?.map(|birth| birth.encode()).transpose()
+    }
+
+    /// The keepers' witnessed time, checked against this cell: a fork's evidence expires by it.
+    pub async fn fork_time(&self) -> Result<(i64, i64)> {
+        let witness = self.own.clock.witness(&self.own.scope).await.map_err(log_error)?;
+        let time = witness.check(&self.own.scope.cell, self.own.verifier.as_ref()).map_err(|error| {
+            Anomaly::from_code(crate::errors::WITNESS_UNCHECKED, format!("The keepers' time witness for fork expiry does not check ({error}); retry"))
+        })?;
+        Ok((time.lo, time.hi))
     }
 }

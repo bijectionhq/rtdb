@@ -1,0 +1,198 @@
+//! Seals a writer cold and retains its exact evidence.
+
+use super::*;
+
+impl Seats {
+    /// Park of the `Hot{me}` head this node holds (`Hot{me} → Cold{R′}`): the writer rolls first when it must
+    /// (Logkeeper refuses an expired segment's appends before the tick rolls it), then storage stops, flushes,
+    /// fences and cuts a root exact at the recovered end and seals it. Once the `Cold` head is confirmed the
+    /// parker keeps the exact seal of its cut and drops the segment the `Hot` head named. The writer is released
+    /// whatever the outcome; a failed park leaves the head `Hot{me}` for the next wake to seal onward.
+    pub async fn park(&self, db: Db) -> Result<Versioned<Head>> {
+        self.park_for(db, ParkPurpose::Idle).await
+    }
+
+    /// A park may advance past annex edits that preserve the selected writer and Standing.
+    pub(in crate::lifecycle) async fn park_selected(&self, db: Db, expected: HeadVersion, standing: &Standing) -> Result<Versioned<Head>> {
+        let log = self.log(db);
+        let observed = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+        log.require_not_moving(&observed.head).await.map_err(log_error)?;
+        if observed.head.pool != log.db.pool || !matches!(decide::place(&observed.head, self.me, &self.pool), Place::Here)
+            || observed.last_seal.0 > expected.0 || observed.head.version.0 < expected.0
+            || Standing::read_live(&log, &observed.head).await? != *standing
+        {
+            return Err(head_moved(db, "the writer or Standing selected for Park changed"));
+        }
+        self.park(db).await
+    }
+
+    pub(in crate::lifecycle) async fn park_suspended(&self, db: Db, expected_version: u64, identity: SuspensionId) -> Result<Versioned<Head>> {
+        let log = self.log(db);
+        let before = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+        if before.head.version.0 != expected_version || before.writer_epoch != identity.writer_epoch
+            || before.head.pool != log.db.pool || identity.database_id != db.0
+        {
+            return Err(head_moved(db, "the writer to suspend has changed"));
+        }
+        if log.scoped_heads.is_none() { return Err(log_error(Refusal::InvalidBasis)); }
+        let standing = Standing::read_live(&log, &before.head).await?;
+        standing.require_unquarantined(db)?;
+        if !matches!(&standing, Standing::Live { service: Service::Serving { .. }, .. }) {
+            return Err(Anomaly::from_code(STANDING_STATE, "The selected writer is not serving"));
+        }
+        self.park_for(db, ParkPurpose::Suspend { identity, standing }).await
+    }
+
+    pub(super) async fn park_for(&self, db: Db, purpose: ParkPurpose) -> Result<Versioned<Head>> {
+        if self.held(db).is_none() { return Err(not_held(db)) }
+        if let Rolled::Released = self.roll(db, no_reopening()).await? { return Err(not_held(db)) }
+        let serving = self.held(db).ok_or_else(|| not_held(db))?;
+        let before = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+        let purpose = if matches!(&purpose, ParkPurpose::Idle)
+            && self.residency.get(db).and_then(|tenancy| tenancy.held()).is_some_and(|held| held.transient_erase())
+        {
+            let standing = Standing::read_live(&self.log(db), &before.head).await?;
+            ParkPurpose::Erase { writer_epoch: before.writer_epoch, standing }
+        } else {
+            purpose
+        };
+        let authority = match &purpose {
+            ParkPurpose::Idle => None,
+            ParkPurpose::Suspend { identity, standing } => Some((identity.writer_epoch, standing)),
+            ParkPurpose::Erase { writer_epoch, standing } | ParkPurpose::Move { writer_epoch, standing, .. } => {
+                Some((*writer_epoch, standing))
+            }
+        };
+        if let Some((epoch, allowed)) = authority
+            && (before.writer_epoch != epoch || Standing::read_live(&self.log(db), &before.head).await? != *allowed)
+        {
+            return Err(head_moved(db, "the writer changed before the controlled Park"));
+        }
+        let segment = decide::parked_segment(&before.head.value, self.me);
+        let parked = match serving.park_cold().await {
+            Ok(parked) => parked,
+            Err(error) => match decide::park_refused(&error.kind) {
+                decide::ParkRefused::Again if matches!(&purpose, ParkPurpose::Idle) => {
+                    // The segment expired under the park: roll onto a fresh segment of this node and park once more.
+                    if !matches!(self.roll(db, no_reopening()).await?, Rolled::Reseated | Rolled::InPlace) {
+                        return Err(error);
+                    }
+                    let serving = self.held(db).ok_or_else(|| not_held(db))?;
+                    return self.seal_park(db, &serving, serving.park_cold().await?, segment, ParkPurpose::Idle).await;
+                }
+                decide::ParkRefused::Again | decide::ParkRefused::SealOnward | decide::ParkRefused::Fail => {
+                    self.release(db).await;
+                    return Err(error);
+                }
+            },
+        };
+        self.seal_park(db, &serving, parked, segment, purpose).await
+    }
+
+    async fn seal_park(
+        &self, db: Db, serving: &Seat, parked: rtdb_writer::ColdParked, segment: Option<SegmentRef>,
+        purpose: ParkPurpose,
+    ) -> Result<Versioned<Head>> {
+        // The cover can predate an admitted write. Report from the fenced root before making it Cold.
+        let reported = async {
+            if parked.owes_maintenance {
+                let marker = DueMarker::of_db(self.pool.clone(), 0, DueKind::Maintenance, db);
+                self.registers.timers().arm(&marker, self.node.as_str()).await?;
+            }
+            let current = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+            let successor = current.head.version.0.checked_add(1).ok_or_else(|| log_error(Refusal::Exhausted))?;
+            self.report_due(db, ReportPosition::cover(successor), &parked.due).await?;
+            let recorded = if parked.root.through.0 == 0 { Default::default() } else { parked.recorded_cut() };
+            let cut = SuspensionCut {
+                head_position: parked.root.through.0, head_version: successor,
+                time_micros: recorded.time_micros, frame_digest: recorded.frame_digest,
+            };
+            let log = self.log(db);
+            match purpose {
+                ParkPurpose::Idle => Ok(None),
+                ParkPurpose::Erase { writer_epoch, mut standing } => {
+                    if current.writer_epoch != writer_epoch || Standing::read_live(&log, &current.head).await? != standing {
+                        return Err(head_moved(db, "the transient erase-only writer changed before Park"));
+                    }
+                    standing.close_erase_seat(cut, writer_epoch)?;
+                    Ok(Some(rtdb_writer::ParkControl::Suspension { expected: current.head.version, standing: standing.encode()? }))
+                }
+                ParkPurpose::Suspend { identity, standing } => {
+                    if current.writer_epoch != identity.writer_epoch || !matches!(&current.head.value, Head::Hot { .. })
+                        || Standing::read_live(&log, &current.head).await? != standing
+                    {
+                        return Err(head_moved(db, "the writer changed while preparing suspension"));
+                    }
+                    let standing = standing.suspend_at(identity, cut)?;
+                    Ok(Some(rtdb_writer::ParkControl::Suspension { expected: current.head.version, standing: standing.encode()? }))
+                }
+                ParkPurpose::Move { destination, authority, writer_epoch, standing } => {
+                    if current.writer_epoch != writer_epoch || !matches!(&current.head.value, Head::Hot { .. })
+                        || Standing::read_live(&log, &current.head).await? != standing
+                    {
+                        return Err(head_moved(db, "the writer changed while preparing Move"));
+                    }
+                    MoveGuard {
+                        records: &self.records, cell: &self.cell, database: db, from: &self.pool,
+                        to: &destination, authority: &authority, phase: MovePhase::Adopt,
+                    }.check().await?;
+                    let fence = MoveFence {
+                        database: db, source: self.pool.clone(), destination, authority,
+                        predecessor: current.head.version.0, cut, standing, original_digest: None,
+                    };
+                    Ok(Some(rtdb_writer::ParkControl::Move {
+                        expected: current.head.version, id: fence.id()?, envelope: fence.encode()?,
+                    }))
+                }
+            }
+        }.await;
+        let standing = match reported {
+            Ok(standing) => standing,
+            Err(error) => {
+                self.release(db).await;
+                return Err(error);
+            }
+        };
+        // What the park reads of its settled head is never the park's to fail on.
+        let settled = serving.writer().settled_head().await.unwrap_or_else(|error| {
+            tracing::debug!(target: "rtdb_multi::cell", %db, code = %error.code.name, "A park settled with no frame or seal read");
+            None
+        });
+        let due = parked.due.clone();
+        let sealed = serving.writer().seal_parked_under(parked, standing).await;
+        self.release(db).await;
+        let head = sealed?;
+        let through = head.value.recorded().0;
+        self.report_due(db, ReportPosition::sealed(head.version.0, rtdb_value::coord::Lsn(through)), &due).await?;
+        if let Some(segment) = &segment {
+            let kept = settled.as_ref().and_then(|(position, _, sealed)| {
+                sealed.as_ref().filter(|seal| {
+                    *position == through && seal.genesis.id() == segment.id && seal.seal.is_some_and(|batch| batch.last.0 == through)
+                })
+            });
+            match kept.cloned().or_else(|| sealed_at_park(segment, &head.value)) {
+                Some(exact) => self.keep_parked_exact(db, head.version.0, &exact).await?,
+                None => keep_parked_fence(&self.registers, &self.cell, &self.log(db), &head, head.version.0).await?,
+            }
+            self.drop_parked_segment(segment, &head).await?;
+        }
+        Ok(head)
+    }
+
+    pub(super) async fn keep_parked_exact(&self, db: Db, writer_epoch: u64, seal: &WriterSeal) -> Result<()> {
+        let sealed = seal.bytes().ok_or_else(|| Anomaly::from_code(crate::errors::PARKED_SEAL, "A parked seal carries no seal"))?;
+        keep_parked_seal(&self.registers, &self.cell, db, &ParkedSeal::Exact { writer_epoch, sealed }).await
+    }
+
+    /// The parker is the dropper of the segment a park leaves behind (IDEAL §0.1): once the `Cold` head is
+    /// confirmed, Logkeeper's `drop_segment` deletes the segment under the park's own checkpoint as coverage. The
+    /// drop fails closed and its refusal is the park's: the head stays `Cold`, and the next writer drops it.
+    async fn drop_parked_segment(&self, segment: &SegmentRef, parked: &Versioned<Head>) -> Result<()> {
+        let Head::Cold(..) = &parked.value else { return Ok(()) };
+        let coverage = parked.value.checkpoint()
+            .ok_or_else(|| Anomaly::from_code(crate::errors::PARK_UNCHECKED, "A park from a Hot head carries no checkpoint"))?;
+        let log = self.own.database(log_address::database(segment.db()));
+        let reader = self.databases.reader_database(DatabaseId::from(log.database())).await?;
+        reader.drop_parked_history(&log, segment, coverage).await
+    }
+}

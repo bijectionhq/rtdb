@@ -1,0 +1,262 @@
+//! Seats a writer or rolls its segment.
+
+use super::*;
+
+impl Seats {
+    /// Seals `db`'s head at `expected_version` to `Hot{me}` and opens its writer under the grant `next_standing`
+    /// admits ([`seat_kind`], [`seat_grant`]), then commits `next_standing` in the annex of the head it sealed. A
+    /// writer already held here answers the committed head: a wake keeps it. The seat refuses an epoch below
+    /// `writer_epoch`, the successor of every retired epoch: such a writer would serve nothing.
+    pub async fn seat(&self, db: Db, expected_version: u64, writer_epoch: u64, next_standing: &Standing) -> Result<SealOutcome> {
+        let kind = seat_kind(next_standing);
+        let grant = seat_grant(next_standing, kind)?;
+        if let Some(held) = self.residency.get(db).and_then(|tenancy| tenancy.held()) {
+            if !held.seat.writer().status().handed_off {
+                let committed = self.committed(db).await?;
+                if matches!(next_standing, Standing::Live { service: Service::Resuming { .. }, .. })
+                    && (held.kind != kind || held.grant != grant
+                        || matches!(&committed, SealOutcome::Sealed { version, writer_epoch: actual, .. }
+                            if *version != expected_version || *actual < writer_epoch))
+                {
+                    return Err(log_error(Refusal::Busy));
+                }
+                return Ok(committed);
+            }
+            // Storage withdrew it on its own (an adapter handoff whose successor never sealed): seal onward.
+            self.release(db).await;
+        }
+        let current = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+        self.log(db).require_not_moving(&current.head).await.map_err(log_error)?;
+        let current_standing = Standing::read_live(&self.log(db), &current.head).await?;
+        let is_resume = matches!(next_standing, Standing::Live { service: Service::Resuming { .. }, .. });
+        if is_resume {
+            if current_standing != *next_standing { return Err(head_moved(db, "the selected Resume changed")); }
+        } else {
+            current_standing.require_not_resuming()?;
+        }
+        if current.head.version.0 != expected_version {
+            return Err(head_moved(db, format!("expected version {expected_version}, found {}", current.head.version.0)));
+        }
+        if let Place::Ended { .. } = decide::place(&current.head, self.me, &self.pool) {
+            return Err(ended(db));
+        }
+        let log = self.log(db);
+        // The log checks a `Cold` head's checkpoint against the root bytes it names before it seals `Hot` over
+        // it, and the parking node, which alone cached them, may be gone.
+        if let Head::Cold(..) = &current.head.value {
+            self.databases.opener().parent_roots().remember(log.db.clone(), &current.head.value, self.own.verifier.as_ref());
+        }
+        let loss_predecessor = match &current.head.value {
+            Head::Cold(image) => loss_predecessor(image)?,
+            _ => None,
+        };
+        let sealed = if is_resume {
+            use rtdb_log::database_scope::ResumeSeat;
+            match log.resume_seat_at(&current).await.map_err(write_error)? {
+                ResumeSeat::Installed { head, writer } => Sealed::Hot { head, writer },
+                ResumeSeat::Replayed(head) if head.version.0 == writer_epoch => {
+                    return Ok(SealOutcome::Sealed {
+                        version: head.version.0, lsn: head.value.recorded().0, writer_epoch,
+                    });
+                }
+                ResumeSeat::Replayed(_) => return Err(head_moved(db, "the recorded Resume epoch differs from its selection")),
+            }
+        } else {
+            match self.seal_hot(db, current.head.version, loss_predecessor).await? {
+                Ok(sealed) => sealed,
+                Err(refusal) => return Err(seat_refused(db, refusal)),
+            }
+        };
+        let Sealed::Hot { head: won, writer } = sealed else {
+            return Err(Anomaly::from_code(crate::errors::SEAT, "A seat installed a head that is not Hot"));
+        };
+        let seat_version = won.version.0;
+        if is_resume && seat_version != writer_epoch { return Err(head_moved(db, "the sealed Resume epoch differs from its selection")); }
+        let (serving, opened) = self.open(db, log.clone(), won, writer, current.head.value, grant).await?;
+        if let Some(report) = serving.writer().take_equivocation().await? {
+            let _ = serving.shutdown().await;
+            return Ok(SealOutcome::Equivocated(report));
+        }
+        let tenancy = self.residency.tenancy(db);
+        tenancy.swap_state(TenancyState::Held(Seated { seat_version, grant, seat: Arc::clone(&serving), opened, kind }));
+        let committed = match self.commit_seated_standing(db, next_standing).await {
+            Ok(committed) => committed,
+            Err(error) => {
+                self.release(db).await;
+                return Err(error);
+            }
+        };
+        if let SealOutcome::Sealed { writer_epoch: seated, .. } = &committed
+            && *seated < writer_epoch
+        {
+            self.release(db).await;
+            return Err(Anomaly::from_code(crate::errors::SEAT_EPOCH, format!("{db}: the seat landed at writer epoch {seated}, below the retired floor's successor {writer_epoch}")));
+        }
+        Ok(committed)
+    }
+
+    /// The committed head of a database seated here, as a [`SealOutcome`].
+    pub(super) async fn committed(&self, db: Db) -> Result<SealOutcome> {
+        let observed = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+        Ok(SealOutcome::Sealed {
+            version: observed.head.version.0,
+            lsn: observed.head.value.recorded().0,
+            writer_epoch: observed.writer_epoch,
+        })
+    }
+
+    /// Commits `next` in the annex of the `Hot` head this node just sealed, unless it already carries it: an
+    /// annex-only CAS on a `Hot` head keeps the writer epoch (Pass C §3.1, pass L).
+    pub(super) async fn commit_seated_standing(&self, db: Db, next: &Standing) -> Result<SealOutcome> {
+        let observed = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+        if Standing::read_live(&self.log(db), &observed.head).await? == *next {
+            return Ok(SealOutcome::Sealed {
+                version: observed.head.version.0,
+                lsn: observed.head.value.recorded().0,
+                writer_epoch: observed.writer_epoch,
+            });
+        }
+        let log = self.log(db);
+        let head = log.compare_control_annex(observed.head.clone(), next.encode()?).await.map_err(write_error)?;
+        Ok(SealOutcome::Sealed { version: head.version.0, lsn: head.value.recorded().0, writer_epoch: observed.writer_epoch })
+    }
+
+    /// The `Hot` seal of `db` from `expected`. A seal Logkeeper could not settle is never answered as a refusal
+    /// (API-v1 §5.3): the head is read again; a head still at `expected` is sealed again, any other move answers
+    /// `HeadMoved`, and the next wake seals onward from the observed version, fencing a segment this seal may
+    /// have installed with no capability returned.
+    pub(super) async fn seal_hot(
+        &self, db: Db, expected: HeadVersion, loss_predecessor: Option<DatabaseId>,
+    ) -> Result<std::result::Result<Sealed, Refusal>> {
+        let log = self.log(db);
+        let next = Next::Hot { checkpoint: None, last_allowed: None };
+        for _ in 0..SEAL_ATTEMPTS {
+            match rtdb_log::seat::Seat::seal_hot(&log, expected, loss_predecessor).await? {
+                Ok(sealed) => return Ok(Ok(sealed)),
+                Err(WriteError::Definite(refusal)) => return Ok(Err(refusal)),
+                Err(WriteError::Unknown(unknown)) => {
+                    let observed = log.observe_head().await.map_err(log_error)?;
+                    rtdb_log::checked_head(&log, &observed.head.value)?;
+                    let attempted = if observed.last_seal <= expected { observed.head.version } else { expected };
+                    match decide::after_unknown_seal(&next, attempted, &observed.head) {
+                        AfterUnknown::Retry => {
+                            tracing::debug!(target: "rtdb_multi::cell", %db, cause = ?unknown.cause,
+                                "A hot seal's outcome was unknown and the head did not move; sealing again");
+                        }
+                        AfterUnknown::Landed => return Ok(Ok(Sealed::Settled(observed.head))),
+                        AfterUnknown::Moved => return Ok(Err(Refusal::HeadMoved { current: Box::new(observed.head) })),
+                    }
+                }
+            }
+        }
+        Err(Anomaly::from_code(rtdb_log::errors::LOG_UNKNOWN,
+            format!("{db}: the log could not settle a seal's outcome; retry")))
+    }
+
+    /// Opens a writer on the `Hot` head `won` this node's seal installed. A wake opens from the `Cold` head it
+    /// sealed, with no tail; a failover or planned move opens from the newest root object, with the fenced
+    /// segments above it. `writer` is the only capability that appends to the segment `won` names; any refusal
+    /// here drops it, which zeroizes its keys.
+    pub(super) async fn open(
+        &self, db: Db, log: DatabaseLog, won: Versioned<Head>, writer: Box<dyn LogWriter>, previous: Head, grant: SeatGrant,
+    ) -> Result<(Arc<Seat>, Opened)> {
+        let Some(segment) = won.value.segment() else {
+            return Err(Anomaly::from_code(crate::errors::OPEN, "A writer opens only on a Hot head"));
+        };
+        if segment.id != writer.segment().id {
+            return Err(Anomaly::from_code(crate::errors::OPEN, "The seal's writer does not write the segment its head names"));
+        }
+        rtdb_log::checked_head(&log, &previous)?;
+        // The woken segment continues the parked end and chain.
+        if let Head::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, chain, .. }, .. }) = &previous
+            && !match &segment.genesis.predecessor {
+                Predecessor::Empty => through.0 == 0,
+                Predecessor::Checkpoint(checkpoint) => checkpoint.through == *through && checkpoint.chain == *chain,
+                Predecessor::Root { through: from, chain: continued, .. } => from == through && continued == chain,
+                Predecessor::Segment { .. } => false,
+            }
+        {
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH, "The woken segment does not continue the parked head's end and chain"));
+        }
+        let won = match previous {
+            cold @ Head::Cold(..) => Won {
+                log, writer, version: won.version,
+                root: RootImage::of_cold_head(&cold).ok_or_else(|| Anomaly::from_code(crate::errors::OPEN, "A Cold head names no root"))?,
+                tail: Vec::new(),
+            },
+            Head::Hot { .. } => {
+                let buffers = self.databases.opener().buffers();
+                Won::failover(log, writer, buffers.object_store().as_ref(), won).await?
+            }
+            Head::End { .. } => return Err(Anomaly::from_code(crate::errors::OPEN, "An ended head has no writer to open")),
+        };
+        self.open_won(db, won, grant).await
+    }
+
+    /// Opens a fresh writer of `db` on `won` under `grant`, answering what it opened on. A roll, a failover or a
+    /// move leaves fenced segments below the new one (`won`'s tail): a pending flush cut of another writer's carries
+    /// its committed seal, so the new writer covers and drops them as it would its own.
+    pub(super) async fn open_won(&self, db: Db, won: Won, grant: SeatGrant) -> Result<(Arc<Seat>, Opened)> {
+        let opened = Opened {
+            segment: won.segment().id.0,
+            feed_key: won.segment().genesis.feed_key.as_bytes().to_vec(),
+            rolled: !won.tail.is_empty(),
+        };
+        let database = self.databases.writer_database(DatabaseId::from(db.0)).await?;
+        database.read_fresh(self.fresh.of(db)).await?;
+        database.open_writer_with_grant(won, grant).await?;
+        let seat = Arc::new(Seat::new(database));
+        Ok((seat, opened))
+    }
+
+    /// The writer's roll, checked on every writer tick and after an append error. A writer whose segment is
+    /// unfenced, due by its lifetime or record count or degraded by a lost member rolls in place. A fenced roll
+    /// never rolls in place: the writer is withdrawn once every append in flight returned, its capability
+    /// reseals the segment onto fresh members (`Withdrawn::reseal`), and a fresh writer opens on the `Won` it
+    /// returns under the same grant. A lost roll releases the writer and never tries again in place. `reopening` is
+    /// called once the roll will tear the writer down, and what it returns is held until the fresh writer is seated.
+    pub async fn roll(&self, db: Db, reopening: Reopening) -> Result<Rolled> {
+        let Some(tenancy) = self.residency.get(db) else { return Ok(Rolled::Kept) };
+        let Some(Seated { grant, seat: serving, kind, .. }) = tenancy.held() else { return Ok(Rolled::Kept) };
+        let status = serving.writer().status();
+        match decide::reseal(status.needs_reseal, status.handed_off) {
+            Reseal::Keep => return Ok(Rolled::Kept),
+            Reseal::Drop => {
+                self.release(db).await;
+                return Ok(Rolled::Released);
+            }
+            Reseal::Reseal => {}
+        }
+        match serving.writer().roll().await? {
+            Roll::InPlace(_) => return Ok(Rolled::InPlace),
+            Roll::NotDue => return Ok(Rolled::Kept),
+            Roll::Lost => {
+                self.release(db).await;
+                return Ok(Rolled::Released);
+            }
+            Roll::Fenced => {}
+        }
+        let _reopen = reopening();
+        let withdrawn = serving.writer().withdraw().await;
+        self.release(db).await;
+        // No capability to reseal with (an adapter handoff took it, or an earlier withdrawal): the head stays
+        // `Hot{me}` with no writer here, which the next wake seals onward.
+        let Some(withdrawn) = withdrawn? else { return Ok(Rolled::Released) };
+        let buffers = self.databases.opener().buffers();
+        let store = buffers.object_store();
+        let won = match withdrawn.reseal(store.as_ref()).await {
+            Ok(won) => won,
+            Err(ResealRefused { anomaly, withdrawn: Some(kept) }) => {
+                tracing::warn!(target: "rtdb_multi::cell", %db, code = %anomaly.code.name,
+                    "A self-seal was refused before any fence; the writer reopens on its segment");
+                let head = kept.log.head().await.map_err(log_error)?;
+                Won::failover(kept.log, kept.writer, store.as_ref(), head).await?
+            }
+            Err(ResealRefused { anomaly, withdrawn: None }) => return Err(anomaly),
+        };
+        let seat_version = won.version.0;
+        let (serving, opened) = self.open_won(db, won, grant).await?;
+        self.residency.tenancy(db).swap_state(TenancyState::Held(Seated { seat_version, grant, seat: serving, opened, kind }));
+        Ok(Rolled::Reseated)
+    }
+}
