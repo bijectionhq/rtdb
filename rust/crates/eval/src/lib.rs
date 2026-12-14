@@ -22,7 +22,7 @@ pub use parameters::{ParameterValues, Parameters};
 pub use program::{
     LikePattern, LoweredNode, Program, ProgramNode, RowOnlyNode, RunConstSlot, is_compute_expr,
 };
-pub use regex_cache::{REGEX_SIZE_LIMIT, compile_like_pattern, compile_regex};
+pub use regex_cache::{REGEX_SIZE_LIMIT, compile_like_pattern};
 pub use run::{ExpressionRow, ProgramRun, RowInput};
 pub use selection::{RowMask, SelectionNode};
 
