@@ -1,5 +1,12 @@
 # Shell Law Audit (`ec352c5cfc` and `d3b8d044b9`)
 
+## Granted writer erasure
+
+| Prior law | Disposition | Binding and mutation controls |
+| --- | --- | --- |
+| A granted erasure passes a suspended scope only under erase rights. | Strengthened to require erasure authority for every possible erasure before deciding which writer seat is eligible. | `suspension.json` checks the effect union before seat classification, including on an ordinary writer. Mutants remove the erasure check, classify only erase-exclusive requests or admit ordinary writes to the erasure seat. |
+| A serial grant checks the scope using its erase rights. | Preserved at the fresh-order boundary and now propagates an authorization refusal from classification. | The existing bypass and ordinary-scope substitution mutants remain in `shell_gate.py`. |
+
 This document records the mandatory law check (per `holistic-rtdb/implementation/rules.md`, "Deleting a shell: mandatory law check") for every proof-shell rule removed or renamed in commits `ec352c5cfc` and `d3b8d044b9`.
 
 Each rule is classified as:

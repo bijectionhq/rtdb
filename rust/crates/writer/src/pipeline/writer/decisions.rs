@@ -489,7 +489,7 @@ impl WriterCore {
     /// A granted transaction's scope: the grant's writer epoch, and, unless the transaction is a granted erasure
     /// ([`granted_kind`]), an unsuspended database. A suspension never blocks the right to erasure.
     pub(in crate::pipeline) async fn require_granted_scope(&self, request: &GuardedWrite, epoch: u64, erases: bool) -> Result<()> {
-        self.require_scope_admitting(epoch, None, granted_kind(request, erases)).await
+        self.require_scope_admitting(epoch, None, granted_kind(request, erases)?).await
     }
 
     /// Compares the receipt at the durable owner before admitting a fresh order.

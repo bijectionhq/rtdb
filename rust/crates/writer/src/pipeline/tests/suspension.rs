@@ -63,7 +63,7 @@ async fn a_granted_erasure_passes_the_suspended_scope_only_under_erase_rights() 
     assert_eq!(writer.require_granted_scope(&typed(vec![erase()]), epoch.0 + 1, true).await.unwrap_err().code.name,
         WRITER_EPOCH_STALE, "the scope is still checked");
     assert_eq!(writer.require_granted_scope(&typed(vec![erase()]), epoch.0, false).await.unwrap_err().code.name,
-        SUSPENDED, "a grant without erase rights");
+        crate::errors::WORKLOAD_GRANT.name, "a grant without erase rights");
     assert_eq!(writer.require_granted_scope(&typed(vec![erase(), delete()]), epoch.0, true).await.unwrap_err().code.name,
         SUSPENDED, "a mixed submit is a write");
     assert_eq!(writer.require_granted_scope(&put(4, 4, "after"), epoch.0, true).await.unwrap_err().code.name,

@@ -2219,14 +2219,12 @@ pub(super) fn transact_kind(request: &GuardedWrite) -> RequestKind {
     if erase_only { RequestKind::Erasure } else { RequestKind::Write }
 }
 
-/// The request kind a granted transaction's scope is checked as: the erasure kind only for a transaction that is
-/// erasure by its own operations ([`transact_kind`]) under a grant that carries erase rights; every other granted
-/// transaction is [`RequestKind::Write`], refused while the database is suspended. The epoch is checked either way.
-pub fn granted_kind(request: &GuardedWrite, erases: bool) -> RequestKind {
-    match transact_kind(request) {
-        RequestKind::Erasure if erases => RequestKind::Erasure,
-        _ => RequestKind::Write,
+/// A grant that can order this transaction must allow erasure in every possible branch.
+fn granted_kind(request: &GuardedWrite, erases: bool) -> Result<RequestKind> {
+    if request.uses_erasure() && !erases {
+        return Err(Anomaly::from_code(crate::errors::WORKLOAD_GRANT, "The workload grant does not authorize erasure"));
     }
+    Ok(transact_kind(request))
 }
 
 #[cfg(test)]
@@ -2299,12 +2297,21 @@ mod transact_kind_tests {
     }
 
     #[test]
-    fn a_granted_transaction_is_the_erasure_kind_only_when_it_erases_under_a_grant_that_erases() {
-        assert_eq!(granted_kind(&submit(vec![erase()], None), true), RequestKind::Erasure, "an erase-only submit under erase rights");
-        assert_eq!(granted_kind(&submit(vec![erase()], None), false), RequestKind::Write, "a grant without erase rights");
-        assert_eq!(granted_kind(&submit(vec![erase(), delete()], None), true), RequestKind::Write, "a mixed submit");
-        assert_eq!(granted_kind(&submit(vec![delete()], None), true), RequestKind::Write, "a write under erase rights");
-        assert_eq!(granted_kind(&submit(Vec::new(), None), true), RequestKind::Write, "an empty submit");
+    fn denying_erasure_in_the_grant_refuses_mixed_and_conditional_writes() {
+        let erase_only = submit(vec![erase()], None);
+        let mixed = submit(vec![erase(), delete()], None);
+        let alternative = Alternative {
+            condition: Condition::Adds(BoundedAddGroup::new(vec![add()]).unwrap()), on_false: vec![erase()],
+        };
+        let conditional = submit(vec![delete()], Some(alternative));
+        for request in [&erase_only, &mixed, &conditional] {
+            assert_eq!(granted_kind(request, false).unwrap_err().code, crate::errors::WORKLOAD_GRANT);
+        }
+        assert_eq!(granted_kind(&erase_only, true).unwrap(), RequestKind::Erasure);
+        assert_eq!(granted_kind(&mixed, true).unwrap(), RequestKind::Write);
+        assert_eq!(granted_kind(&conditional, true).unwrap(), RequestKind::Write);
+        assert_eq!(granted_kind(&submit(vec![delete()], None), false).unwrap(), RequestKind::Write);
+        assert_eq!(granted_kind(&submit(Vec::new(), None), true).unwrap(), RequestKind::Write);
     }
 
     #[test]

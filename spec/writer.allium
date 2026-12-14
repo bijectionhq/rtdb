@@ -364,6 +364,8 @@ rule GroupCommitQueuedWrites {
     -- A protected-row refusal discloses no work.
     -- A suspended open can wake for erasure only when the admitted first transaction is erase-only.
     -- A typed submit that can erase checks its writer scope before dispatch, including when it carries a speculative basis.
+    -- At fresh order a workload grant that lacks erasure authority refuses any primary or alternate branch that can erase, even on an unsuspended writer.
+    -- A grant that carries erasure authority still requires an ordinary writer seat when the request can also make an ordinary write.
     -- A batchable write (no erase, not validation-only) is decided in arrival order on the speculative head, so each decision reads the head every earlier decision of its group staged, and a later write's guards see an earlier write's effects.
     -- Each grouped write decides at the version and system time of its own witnessed grant, using the prior staged decision as its predecessor when present.
     -- A write whose order fails at its decision (a typed submit's bound epoch or speculative basis, a grant's scope or expiry) is refused before it is decided and takes no position.

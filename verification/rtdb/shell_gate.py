@@ -15656,20 +15656,19 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
 
     def test_a_granted_erasure_passes_a_suspended_scope_only_under_erase_rights(self):
-        law = "a granted erasure passes a suspended scope only under erase rights"
-        kind = "RequestKind::Erasure if erases => RequestKind::Erasure,\n        _ => RequestKind::Write,"
+        law = "every possible erasure in a granted transaction requires erase rights before seat classification"
         self.check_rejected_replacements(
-            "suspension", law, kind,
-            # A granted erase-only submit whose grant lacks erase rights would pass the suspended scope;
-            ("RequestKind::Erasure => RequestKind::Erasure,\n        _ => RequestKind::Write,",
-             # every granted transaction, writes included, would pass it.
-             "RequestKind::Erasure if erases => RequestKind::Erasure,\n        _ => RequestKind::Erasure,"),
+            "suspension", law, "if request.uses_erasure() && !erases {",
+            ("if transact_kind(request) == RequestKind::Erasure && !erases {", "if false {"),
+        )
+        self.check_rejected_replacements(
+            "suspension", law, "Ok(transact_kind(request))", ("Ok(RequestKind::Erasure)",),
         )
         for source_law, original, replacement in (
             # The grant's rights are ignored: a grant without erase rights erases.
             ("a serial grant checks the scope using its erase rights",
-             "self.require_scope_admitting(epoch, None, granted_kind(request, erases)).await",
-             "self.require_scope_admitting(epoch, None, granted_kind(request, true)).await"),
+             "self.require_scope_admitting(epoch, None, granted_kind(request, erases)?).await",
+             "self.require_scope_admitting(epoch, None, granted_kind(request, true)?).await"),
             # The granted order checks the write kind's scope: a suspension blocks the granted erasure.
             ("a serial grant checks the scope using its erase rights",
              "self.require_granted_scope(request, epoch, erases).await.map_err(Anomaly::with_prior_use_unknown)?;",
