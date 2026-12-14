@@ -1,7 +1,5 @@
 use {rtdb_value::{error::{Anomaly, Result}, ordered_hex::lex_hex}, rtdb_value::position::StorageEpoch, rtdb_value::position::StorageVersion};
 
-pub const CURRENT_STORAGE_VERSION: StorageVersion = StorageVersion(6);
-
 pub fn storage_root(version: StorageVersion, epoch: StorageEpoch, partition: u32, partitions: u32) -> Result<String> {
     Ok(StorageRoot::partitioned(version, epoch, partition, partitions)?.key())
 }

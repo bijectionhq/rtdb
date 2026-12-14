@@ -1,7 +1,4 @@
-use std::{fs::File, io::{self, Read}, path::Path, sync::atomic::{AtomicU64, Ordering}};
-
-use bytes::Bytes;
-use rtdb_blob::error::Error;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use rtdb_value::object::PhysicalObjectName;
 use rtdb_value::error::{Anomaly, Result};
@@ -44,36 +41,6 @@ impl ObjectAllocator {
     pub fn database_id(&self) -> Uuid {
         self.database_id
     }
-}
-
-pub fn snapshot_file(path: &Path, length: u64) -> Result<Bytes> {
-    let mut source = File::open(path).map_err(|error| Error::io(path, error))?;
-    let directory = path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    let mut snapshot =
-        tempfile::tempfile_in(directory).map_err(|error| Error::io(directory, error))?;
-    let copied = io::copy(&mut source.by_ref().take(length), &mut snapshot)
-        .map_err(|error| Error::io(path, error))?;
-    let mut extra = [0];
-    if copied != length
-        || source
-            .read(&mut extra)
-            .map_err(|error| Error::io(path, error))?
-            != 0
-    {
-        return Err(Anomaly::from_code(
-            crate::errors::ALLOCATION_FILE_LENGTH,
-            "The completed file length differs from its recorded length",
-        ));
-    }
-    if length == 0 {
-        return Ok(Bytes::new());
-    }
-    // SAFETY: this anonymous snapshot has no other writer and this handle only maps it before closing.
-    let map = unsafe { memmap2::Mmap::map(&snapshot) }.map_err(|error| Error::io(path, error))?;
-    Ok(Bytes::from_owner(map))
 }
 
 #[cfg(test)]

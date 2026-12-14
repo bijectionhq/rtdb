@@ -1,7 +1,7 @@
 use crate::unit_store::UnitStore;
 use rtdb_store::ObjectRead;
 use std::fs::{File, OpenOptions};
-use std::io::{Seek, SeekFrom, Write};
+use std::io::Write;
 use std::path::Path;
 use std::sync::Arc;
 use rtdb_budget::memory::MemoryBudget;
@@ -22,15 +22,6 @@ fn closed() -> rtdb_value::error::Anomaly {
 
 pub fn create_file(path: &Path) -> Result<File> {
     OpenOptions::new().create_new(true).write(true).read(true).open(path).map_err(invalid)
-}
-
-pub async fn download(store: &UnitStore, memory: &Arc<MemoryBudget>, key: &ObjectKey, path: &Path, cancellation: &CancellationToken) -> Result<File> {
-    let size = store.head(key).await?.size;
-    if cancellation.is_cancelled() { return Err(closed()); }
-    let mut file = create_file(path)?;
-    download_to(store, memory, key, &mut file, size, cancellation).await?;
-    file.seek(SeekFrom::Start(0)).map_err(invalid)?;
-    Ok(file)
 }
 
 fn reserve_input_read(

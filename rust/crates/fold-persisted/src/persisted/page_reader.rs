@@ -268,14 +268,6 @@ fn decode_projected_page(
 }
 
 #[doc(hidden)]
-pub async fn visit_trie_events(
-    storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
-    slug: &TableSlug, trie: &CatalogTrie, put_columns: &[String], visit: impl FnMut(&EventBatch) -> Result<()>,
-) -> Result<()> {
-    visit_trie_events_as(storage, memory, cancellation, slug, trie, DataProjection::PutColumns(put_columns), visit).await
-}
-
-#[doc(hidden)]
 pub async fn visit_full_trie_events(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
     slug: &TableSlug, trie: &CatalogTrie, visit: impl FnMut(&EventBatch) -> Result<()>,
@@ -292,23 +284,6 @@ async fn visit_trie_events_as(
     for page in 0..pages {
         if cancellation.is_cancelled() { return Err(point_cancelled()); }
         let (batch, _charge) = file.decode_event_page(page, memory, projection, true).await?;
-        visit(&EventBatch::new(batch)?)?;
-    }
-    Ok(())
-}
-
-#[doc(hidden)]
-pub async fn visit_projected_data_events(
-    storage: &Arc<BufferPool>, key: &ObjectKey, memory: &Arc<MemoryBudget>, put_columns: &[String],
-    check_cancelled: impl Fn() -> Result<()>, mut visit: impl FnMut(&EventBatch) -> Result<()>,
-) -> Result<()> {
-    check_cancelled()?;
-    let mut file = PageReader::new(storage, key.clone());
-    let pages = file.open(memory).await?.layout.decoder.page_count();
-    for page in 0..pages {
-        check_cancelled()?;
-        let (batch, _charge) = file.decode_event_page(page, memory, DataProjection::PutColumns(put_columns), false).await?;
-        check_cancelled()?;
         visit(&EventBatch::new(batch)?)?;
     }
     Ok(())

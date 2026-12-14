@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use rtdb_blob::{error::Error, error::Result, key::ObjectKey, read_reservation::ReadReservation};
+use rtdb_blob::{key::ObjectKey, read_reservation::ReadReservation};
 
 /// What a unit write stored: the SHA-256 digest of the bytes stored, the plaintext length readers address, and the
 /// publication keyring object those bytes are sealed as, which is `None` for a store that does not seal.
@@ -33,13 +33,4 @@ pub struct ScanRead {
     pub ranges: Vec<ScanRange>,
     /// A scan can fall back to individual reads when its budget cannot hold a sealed window.
     pub scratch: std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
-}
-
-pub fn checked_range(key: &ObjectKey, range: Range<u64>, length: u64) -> Result<Range<usize>> {
-    if range.start > range.end || range.end > length || range.end > usize::MAX as u64 {
-        return Err(Error::InvalidRange {
-            key: key.to_string(), start: range.start, end: range.end, length,
-        });
-    }
-    Ok(range.start as usize..range.end as usize)
 }

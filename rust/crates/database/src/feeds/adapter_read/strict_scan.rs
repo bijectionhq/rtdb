@@ -9,8 +9,6 @@ use rtdb_value::cell::CellRange;
 
 use super::*;
 
-const RUNS_PER_PAGE: NonZeroUsize = NonZeroUsize::new(16).unwrap();
-
 #[derive(Debug)]
 pub struct ScanPage {
     pub window: CellRange,

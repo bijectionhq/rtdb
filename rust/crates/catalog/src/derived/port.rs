@@ -1,9 +1,6 @@
 use std::{
     path::PathBuf,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::Arc,
 };
 
 use async_trait::async_trait;
@@ -19,30 +16,6 @@ use super::KindDescriptor;
 /// Pure synchronous cancellation check passed to passive derived builders without binding them to a runtime.
 pub trait CancelCheck: Send + Sync {
     fn is_cancelled(&self) -> bool;
-}
-
-/// Pure atomic cancellation flag for callers and tests without a Tokio `CancellationToken`.
-#[derive(Clone, Debug, Default)]
-pub struct CancelFlag(Arc<AtomicBool>);
-
-impl CancelFlag {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn cancel(&self) {
-        self.0.store(true, Ordering::Release);
-    }
-
-    pub fn is_cancelled(&self) -> bool {
-        self.0.load(Ordering::Acquire)
-    }
-}
-
-impl CancelCheck for CancelFlag {
-    fn is_cancelled(&self) -> bool {
-        Self::is_cancelled(self)
-    }
 }
 
 impl CancelCheck for tokio_util::sync::CancellationToken {

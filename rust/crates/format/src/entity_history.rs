@@ -43,10 +43,6 @@ pub fn owner(slug: &TableSlug, trie: &TrieKey) -> [u8; 32] {
     Sha256::digest(format!("rtdb/entity-history/{}/{}", slug.as_str(), trie).as_bytes()).into()
 }
 
-pub fn forward_owner(slug: &TableSlug, trie: &TrieKey, definition: &crate::table_keys::ArtefactId, generation: i64) -> [u8; 32] {
-    Sha256::digest(format!("rtdb/search-forward/{}/{trie}/{definition}/{generation}", slug.as_str()).as_bytes()).into()
-}
-
 #[derive(Clone, Copy)]
 pub struct HistoryRoot { pub offset: u64, pub length: u32, digest: [u8; 32] }
 

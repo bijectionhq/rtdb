@@ -18,10 +18,6 @@ use rtdb_value::{
 
 use super::WriterCore;
 
-/// Reads the wall in microseconds, to arm a timer and bound what a pass nominates; no decision reads it (SHARD-v2 §6). A
-/// shard holds this reading and never the wall clock itself.
-pub type ArmingClock = Arc<dyn Fn() -> i64 + Send + Sync>;
-
 impl WriterCore {
 }
 

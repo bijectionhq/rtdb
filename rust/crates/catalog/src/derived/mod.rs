@@ -5,7 +5,7 @@ pub mod entity_history;
 mod port;
 mod staged;
 
-pub use port::{BuiltDerived, CancelCheck, CancelFlag, DerivedBuilder, DerivedStager, OwnerEvents, StagedObject};
+pub use port::{BuiltDerived, CancelCheck, DerivedBuilder, DerivedStager, OwnerEvents, StagedObject};
 pub use staged::StagedDerived;
 mod publication;
 

@@ -537,11 +537,6 @@ pub fn stream_allocation_bound(bytes: &[u8]) -> Result<usize> {
     stream_bound(bytes, false, row_descriptors)
 }
 
-/// Checks a complete, bounded IPC stream before decoding it one batch at a time.
-pub fn validate_complete_stream(bytes: &[u8]) -> Result<()> {
-    stream_bound(bytes, true, arrow_descriptors).map(drop)
-}
-
 fn stream_bound(bytes: &[u8], terminated: bool, field_bound: fn(usize) -> Result<usize>) -> Result<usize> {
     let mut bound = 8192;
     visit_stream_frames(bytes, terminated, |frame| {
@@ -611,12 +606,3 @@ pub(super) fn allocation_add(left: usize, right: usize) -> Result<usize> { left.
 pub(super) fn allocation_mul(left: usize, right: usize) -> Result<usize> { left.checked_mul(right).ok_or_else(|| invalid("Arrow allocation exceeds addressable memory")) }
 
 pub(super) fn dictionary_count(schema: &Schema) -> Result<usize> { Ok(rtdb_columnar::ipc::schema_metrics(schema, 64)?.1) }
-
-/// Validates the schema metadata and bounds decoding an unframed IPC Schema header with no body.
-pub fn schema_header_allocation_bound(header: &[u8]) -> Result<usize> {
-    let message = arrow_ipc::root_as_message(header).map_err(invalid)?;
-    let schema = message.header_as_schema().ok_or_else(|| invalid("Arrow stream has no schema"))?;
-    if message.bodyLength() != 0 { return Err(invalid("Arrow schema has a body")); }
-    let header_work = allocation_add(8192, allocation_mul(header.len(), 16)?)?;
-    stream_schema_bound(schema, header_work)
-}
