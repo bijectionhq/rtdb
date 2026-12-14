@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/cell/lifecycle.rs"
+        "rust/crates/adapter-cell/src/lifecycle.rs"
       ],
       "require": {
         "first attachment requires explicit Export before resolving a fresh source": "(?s)AttachAudience::Fresh\\(_\\)\\)\\).*?self\\.capability\\.rights\\(\\)\\.contains\\(rtdb_auth::Right::Export\\).*?Access::admits_copy_export.*?return Err\\(Reason::Forbidden\\(Empty \\{\\}\\)\\);.*?self\\.api\\.dispatch"

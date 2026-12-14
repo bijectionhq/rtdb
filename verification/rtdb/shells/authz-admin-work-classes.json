@@ -10,7 +10,7 @@
       }
     },
     {
-      "paths": ["rust/crates/adapter-server/src/cell/lifecycle.rs"],
+      "paths": ["rust/crates/adapter-cell/src/lifecycle.rs"],
       "require": {
         "both lifecycle verbs settle under the same current exact actor": "(?s)impl InstallationLifecycle for PoolLifecycle.*?async fn create_installation.*?self\\.api\\.require_current_installation_actor\\(actor\\)\\.await\\?;.*?principal: rtdb_trust::actor::installation_principal\\(actor\\).*?match self\\.api\\.create_installation.*?self\\.api\\.require_current_installation_actor\\(actor\\)\\.await\\?;\\s*response.*?async fn delete_installation.*?self\\.api\\.require_current_installation_actor\\(actor\\)\\.await\\?;.*?principal: rtdb_trust::actor::installation_principal\\(actor\\).*?match self\\.api\\.delete_installation.*?self\\.api\\.require_current_installation_actor\\(actor\\)\\.await\\?;\\s*response"
       }

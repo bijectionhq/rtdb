@@ -1,7 +1,8 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use rtdb_adapter_api::cell::v1 as cell;
-use rtdb_adapter_server::{cell::heads::route::NodeHeads, protocol::verbs};
+use rtdb_adapter_cell::heads::route::NodeHeads;
+use rtdb_adapter_server::verbs;
 use rtdb_cell::{
     PoolLogs,
     head_access::{HeadAccess, SealedChangesReader},
